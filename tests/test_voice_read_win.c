@@ -25,6 +25,7 @@ typedef struct {
     int view_on, view_reading, view_disabled;
     int resolve_calls;
     int quit2, view2, stop2, view2_reading;
+    int sreg, sunreg;
 } Fk;
 
 static Fk g;
@@ -78,12 +79,15 @@ static void f_view2(HWND panel, int on, int reading, int disabled)
     (void)panel; (void)on; (void)disabled; g.view2++; g.view2_reading = reading;
 }
 
+static int f_sreg(void) { g.sreg++; return 1; }
+static void f_sunreg(void) { g.sunreg++; }
+
 static const VoiceReadOps FAKE = { f_start, f_speak, f_stop, f_quit, f_turn_text, f_view,
-                                   f_note, f_binding, f_resolve, f_gen };
+                                   f_note, f_binding, f_resolve, f_gen, f_sreg, f_sunreg };
 static const VoiceReadOps NOGEN = { f_start, f_speak, f_stop, f_quit, f_turn_text, f_view,
-                                    f_note, f_binding, f_resolve, NULL };
+                                    f_note, f_binding, f_resolve, NULL, f_sreg, f_sunreg };
 static const VoiceReadOps OTHER = { f_start, f_speak, f_stop2, f_quit2, f_turn_text, f_view2,
-                                    f_note, f_binding, f_resolve, f_gen };
+                                    f_note, f_binding, f_resolve, f_gen, f_sreg, f_sunreg };
 
 static Settings S(int engine)
 {
@@ -728,6 +732,112 @@ int test_vread_win_kept_context_reused(void)
     voice_read_win_press(&s, 7, 0);
     ASSERT_EQ(g.start, 1);
     ASSERT_EQ(g.speak, 4);
+    done();
+    TEST_END();
+}
+
+/* The session-lock registration follows the reading: once per reading, balanced. */
+int test_vread_win_session_reg_follows_reading(void)
+{
+    TEST_BEGIN();
+    Settings s = S(VOICE_SPEECH_AI);
+    begin(&s);
+    ASSERT_EQ(g.sreg, 0);                       /* nothing before a press */
+    voice_read_win_press(&s, 7, 0);
+    ASSERT_EQ(g.sreg, 1);
+    ASSERT_EQ(g.sunreg, 0);
+    voice_read_win_press(&s, 7, 0);             /* the second press stops */
+    ASSERT_EQ(g.sreg, 1);
+    ASSERT_EQ(g.sunreg, 1);
+    voice_read_win_press(&s, 7, 0);             /* done */
+    ASSERT_EQ(g.sreg, 2);
+    msg(VTT_DONE, VOICE_READ_TOKEN, g_next_gen, g.speak_id, 0);
+    ASSERT_EQ(g.sunreg, 2);
+    voice_read_win_press(&s, 7, 0);             /* Escape */
+    voice_read_win_stop(VRX_ESCAPE);
+    ASSERT_EQ(g.sreg, 3);
+    ASSERT_EQ(g.sunreg, 3);
+    voice_read_win_press(&s, 7, 0);             /* engine error */
+    msg(VTT_ERROR, VOICE_READ_TOKEN, g_next_gen, g.speak_id, HR_FAIL);
+    ASSERT_EQ(g.sreg, 4);
+    ASSERT_EQ(g.sunreg, 4);
+    voice_read_win_press(&s, 7, 0);             /* chat change */
+    g_binding.conv_gen++;
+    voice_read_win_chat_check();
+    ASSERT_EQ(g.sreg, 5);
+    ASSERT_EQ(g.sunreg, 5);
+    g_binding.conv_gen = 1;
+    voice_read_win_press(&s, 7, 0);             /* settings apply */
+    Settings t = s;
+    snprintf(t.voice_ai_voice, sizeof t.voice_ai_voice, "%s", "alloy");
+    voice_read_win_apply(&t, 1);
+    ASSERT_EQ(g.sreg, 6);
+    ASSERT_EQ(g.sunreg, 6);
+    voice_read_win_press(&t, 7, 0);             /* detach */
+    ASSERT_EQ(g.sreg, 7);
+    voice_read_win_set_ops(NULL);
+    ASSERT_EQ(g.sunreg, 7);
+    TEST_END();
+}
+
+int test_vread_win_session_reg_refused_press_balanced(void)
+{
+    TEST_BEGIN();
+    Settings s = S(VOICE_SPEECH_AI);
+    begin(&s);
+    voice_read_win_set_ops(&NOGEN);             /* no context_gen: refused */
+    voice_read_win_apply(&s, 1);
+    voice_read_win_press(&s, 7, 0);
+    ASSERT_EQ(g.sreg, g.sunreg);
+    ASSERT_EQ(voice_read_win_active(), 0);
+    voice_read_win_set_ops(&FAKE);
+    voice_read_win_apply(&s, 1);
+    g_start_ok = 0;                             /* start fails */
+    voice_read_win_press(&s, 7, 0);
+    ASSERT_EQ(g.sreg, g.sunreg);
+    ASSERT_EQ(voice_read_win_active(), 0);
+    g_start_ok = 1;
+    g_gen_zero = 1;                             /* start succeeds, no generation */
+    voice_read_win_press(&s, 7, 0);
+    ASSERT_EQ(g.sreg, g.sunreg);
+    ASSERT_EQ(voice_read_win_active(), 0);
+    done();
+    TEST_END();
+}
+
+/* Fix 3: the last chat going away releases the context; a change to another chat keeps it. */
+int test_vread_win_chat_gone_releases_context(void)
+{
+    TEST_BEGIN();
+    Settings s = S(VOICE_SPEECH_AI);
+    begin(&s);
+    voice_read_win_press(&s, 7, 0);
+    g_binding.conv_gen++;                       /* another chat: stop, keep */
+    voice_read_win_chat_check();
+    ASSERT_EQ(g.quit, 0);
+    ASSERT_EQ(voice_read_win_active(), 0);
+    g_binding.conv_gen = 1;
+    voice_read_win_press(&s, 7, 0);
+    memset(&g_binding, 0, sizeof g_binding);    /* no session left */
+    voice_read_win_chat_check();
+    ASSERT_EQ(g.quit, 1);
+    ASSERT_EQ(voice_read_win_active(), 0);
+    done();
+    TEST_END();
+}
+
+int test_vread_win_chat_gone_while_idle_releases_context(void)
+{
+    TEST_BEGIN();
+    Settings s = S(VOICE_SPEECH_AI);
+    begin(&s);
+    voice_read_win_press(&s, 7, 0);
+    msg(VTT_DONE, VOICE_READ_TOKEN, 10, 1, 0);  /* idle, context kept */
+    voice_read_win_chat_check();
+    ASSERT_EQ(g.quit, 0);
+    memset(&g_binding, 0, sizeof g_binding);
+    voice_read_win_chat_check();
+    ASSERT_EQ(g.quit, 1);
     done();
     TEST_END();
 }

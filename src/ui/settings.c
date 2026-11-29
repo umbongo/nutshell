@@ -1257,7 +1257,6 @@ static int voice_speech_apply(SettingsDlgData *d, int speech)
  * shows in the dim note under the meter; nothing is sent when it fails. */
 static void voice_play_sample(SettingsDlgData *d)
 {
-    voice_read_win_stop(VRX_SAMPLE);   /* the reading stops cleanly before the sample takes the voice */
     HWND owner = GetWindow(GetParent(d->hPage), GW_OWNER);
     if (!owner) return;
     if (voice_speech_selected(d) == VOICE_SPEECH_AI) {
@@ -1267,14 +1266,14 @@ static void voice_play_sample(SettingsDlgData *d)
         char err[160];
         if (!voice_ais_resolve(c, &t, err, sizeof(err))) {
             voice_test_note(d, err);
-        } else if (!voice_ais_sample(owner, &t, voice_ais_key(c, &t))) {
-            voice_test_note(d, "Voice is not running.");
         } else {
-            voice_test_note(d, "");
+            voice_read_win_stop(VRX_SAMPLE);   /* only now that a sample can start */
+            voice_test_note(d, voice_ais_sample(owner, &t, voice_ais_key(c, &t)) ? "" : "Voice is not running.");
         }
         voice_page_free(c);
         return;
     }
+    voice_read_win_stop(VRX_SAMPLE);   /* the reading stops cleanly before the sample takes the voice */
     (void)voice_tts_sample(owner, voice_win_chosen_id(d));
 }
 

@@ -282,6 +282,38 @@ int test_chat_turn_no_user_row_at_head(void)
     TEST_END();
 }
 
+/* A Nutshell continue note (a marked user row) does not split the turn; an unmarked one does. */
+int test_chat_turn_nutshell_note_is_not_a_boundary(void)
+{
+    TEST_BEGIN();
+    ChatMsgList l; chat_msg_list_init(&l);
+    U(&l, "Hi");
+    ChatMsgItem *a1 = A(&l, "Let me check");
+    ChatMsgItem *n = U(&l, "continue");
+    n->nutshell_note = 1;
+    ChatMsgItem *a2 = A(&l, "All good");
+    ASSERT_EQ(chat_turn_carries_button(&l, a1->id, 0), 0);
+    ASSERT_EQ(chat_turn_carries_button(&l, a2->id, 0), 1);
+    ASSERT_EQ(chat_turn_refresh(&l, 1, 0), 1);
+    ASSERT_EQ(a1->u.ai.turn_btn, 0);
+    ASSERT_EQ(a2->u.ai.turn_btn, 1);
+    char *t = chat_turn_text(&l, a2->id, 0);
+    ASSERT_NOT_NULL(t);
+    if (t) ASSERT_STR_EQ(t, "Let me check. All good");
+    free(t);
+    /* the same shape with an ordinary user row splits */
+    n->nutshell_note = 0;
+    chat_turn_refresh(&l, 1, 0);
+    ASSERT_EQ(a1->u.ai.turn_btn, 1);
+    ASSERT_EQ(a2->u.ai.turn_btn, 1);
+    char *t2 = chat_turn_text(&l, a2->id, 0);
+    ASSERT_NOT_NULL(t2);
+    if (t2) ASSERT_STR_EQ(t2, "All good");
+    free(t2);
+    chat_msg_list_clear(&l);
+    TEST_END();
+}
+
 int test_chat_turn_consecutive_user_rows(void)
 {
     TEST_BEGIN();

@@ -690,7 +690,7 @@ void voice_on_chat_stop(void)
 void voice_on_chat_changed(void)
 {
     /* Called from inside ai_chat: only a post, never a synchronous re-entry. */
-    if (g_main && g_audio_up && (g_dict.state != VDS_IDLE || voice_conv_running() || voice_read_win_active()))
+    if (g_main && g_audio_up && (g_dict.state != VDS_IDLE || voice_conv_running() || voice_read_win_holds_context()))
         PostMessage(g_main, WM_VOICE_CHAT, 0, 0);
 }
 
@@ -906,6 +906,8 @@ static int rc_ai_resolve_error(char *out, size_t cap)
     return voice_ais_resolve(s, &t, out, cap) ? 0 : 1;
 }
 static int rc_lock_reg(void) { return voice_lock_register(g_main); }
+static int rd_session_reg(void) { return voice_lock_register_for(VLK_READ, g_main); }
+static void rd_session_unreg(void) { voice_lock_unregister_for(VLK_READ, g_main); }
 static void rc_lock_unreg(void) { voice_lock_unregister(g_main); }
 
 static int rc_dialog_open(void)
@@ -1024,7 +1026,8 @@ static const VoiceConvOps k_conv_ops = {
 /* The Read aloud reader's real ops (voice_read_win.h): the speech router above, the panel below. */
 static const VoiceReadOps k_read_ops = {
     rc_tts_start, rc_tts_speak, rc_tts_stop, rc_tts_quit,
-    rd_turn_text, rd_view, rc_note, rd_binding, rc_ai_resolve_error, rd_context_gen
+    rd_turn_text, rd_view, rc_note, rd_binding, rc_ai_resolve_error, rd_context_gen,
+    rd_session_reg, rd_session_unreg
 };
 
 /* What window.c and the panel route to the conversation (each is a no-op with none running). */

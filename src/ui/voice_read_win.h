@@ -41,6 +41,12 @@ typedef struct {
      * 0 after a successful start quits that context and counts as a refused
      * start. Messages of any other generation are dropped. */
     unsigned (*context_gen)(unsigned token);
+    /* Session-lock notifications (WM_WTSSESSION_CHANGE reaches the window only
+     * while registered): session_reg when a reading leaves idle, session_unreg
+     * when it is idle again. Each is called once per reading, balanced; NULL
+     * is allowed (nothing is registered). */
+    int  (*session_reg)(void);
+    void (*session_unreg)(void);
 } VoiceReadOps;
 
 void voice_read_win_set_ops(const VoiceReadOps *ops);       /* NULL detaches; resets the machine */
@@ -50,6 +56,7 @@ void voice_read_win_on_tts(const VoiceTtsMsg *m);           /* observes; never f
 void voice_read_win_apply(const Settings *s, int running);  /* after every voice_feature_apply */
 void voice_read_win_set_recording(int on);
 void voice_read_win_chat_check(void);                       /* VRX_CHAT when the binding changed */
+int  voice_read_win_holds_context(void);                    /* 1 while an engine context is kept, idle or not */
 int  voice_read_win_active(void);                           /* 1 while a reading runs */
 void voice_read_win_view_sync(HWND panel);
 

@@ -46,6 +46,10 @@ typedef struct ChatMsgItem {
     TextRuns pinned_runs;
     int painted_height;
 
+    /* A CHAT_ITEM_USER row rebuilt from a Nutshell continue note (AiMessage.nutshell_note): not
+     * something the user typed, so it is no turn boundary (chat_turn.c). 0 for every live row. */
+    int nutshell_note;
+
     union {
         struct {
             char *thinking_text;

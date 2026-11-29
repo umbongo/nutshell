@@ -2569,8 +2569,10 @@ static void create_demo_session(HWND hwnd)
     /* "voice-recording", "voice-transcribing" and "settings-voice" show voice
      * as on, again without touching Settings: the gate's override only.
      * Nothing starts the audio thread, COM or the push-to-talk filter
-     * (voice_feature_apply is not called). "voice-read-aloud" sets its view
-     * directly and needs no override. */
+     * (the demo itself does not call voice_feature_apply). "voice-read-aloud" sets its view
+     * directly and needs no override. With Voice saved on in the config, create_demo_session
+     * -> ai_feature_on -> voice_feature_apply runs as in normal use, so the reader is live and a
+     * press on a demo button starts a real reading. */
     if (ui_demo_is_voice_input_state(state) || strcmp(state, "settings-voice") == 0)
         voice_gate_set_demo_override(1);
     int demo_local = (strcmp(state, "local") == 0);

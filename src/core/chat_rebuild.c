@@ -268,7 +268,8 @@ void chat_rebuild_replay(ChatMsgList *list, const AiConversation *conv,
         const AiMessage *msg = &conv->messages[i];
 
         if (msg->role == AI_ROLE_USER) {
-            chat_msg_append(list, CHAT_ITEM_USER, ai_msg_content(msg));
+            ChatMsgItem *urow = chat_msg_append(list, CHAT_ITEM_USER, ai_msg_content(msg));
+            if (urow) urow->nutshell_note = msg->nutshell_note ? 1 : 0;
             continue;
         }
 

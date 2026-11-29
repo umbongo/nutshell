@@ -13,6 +13,12 @@ int chat_turn_is_text(const ChatMsgItem *it)
     return 0;
 }
 
+/* A user row that starts or ends a turn: not a Nutshell continue note. */
+static int is_boundary(const ChatMsgItem *it)
+{
+    return it->type == CHAT_ITEM_USER && !it->nutshell_note;
+}
+
 /* Is this command row keeping its turn open? */
 static int cmd_open(const ChatMsgItem *it)
 {
@@ -23,7 +29,7 @@ static int cmd_open(const ChatMsgItem *it)
 /* First row of the turn that holds `it`. */
 static const ChatMsgItem *turn_start(const ChatMsgItem *it)
 {
-    while (it->prev && it->prev->type != CHAT_ITEM_USER) it = it->prev;
+    while (it->prev && !is_boundary(it->prev)) it = it->prev;
     return it;
 }
 
@@ -36,8 +42,8 @@ static const ChatMsgItem *turn_scan(const ChatMsgItem *start, int tail_busy,
     const ChatMsgItem *last = NULL;
     const ChatMsgItem *it = start;
     *open = 0;
-    if (it && it->type == CHAT_ITEM_USER) it = it->next;
-    for (; it && it->type != CHAT_ITEM_USER; it = it->next) {
+    if (it && is_boundary(it)) it = it->next;
+    for (; it && !is_boundary(it); it = it->next) {
         if (chat_turn_is_text(it)) last = it;
         else if (it->type == CHAT_ITEM_COMMAND && cmd_open(it)) *open = 1;
         if (!it->next && tail_busy) *open = 1;

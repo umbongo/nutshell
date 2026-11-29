@@ -3106,7 +3106,9 @@ void ai_chat_apply_demo_extras(HWND hwnd, const char *state,
 
     /* "voice-read-aloud": the Read aloud button under both finished replies,
      * the earlier one idle and the later one reading (accent Stop). The view
-     * is set directly: no speech engine, no reader, no COM. */
+     * is set directly and the demo itself starts nothing. With Voice saved on in the config the
+     * feature is running as in normal use (create_demo_session reaches voice_feature_apply), so
+     * a press on a demo button is a real press and starts a real reading. */
     if (state && strcmp(state, "voice-read-aloud") == 0 && d->hChatList) {
         int first_id = -1, later_id = -1;
         chat_turn_refresh(&d->msg_list, 1, 0);

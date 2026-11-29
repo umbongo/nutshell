@@ -55,6 +55,38 @@ int test_voice_lock_register_balances(void)
     TEST_END();
 }
 
+/* The reader and a recording or conversation hold the registration together: ending one leaves
+ * the other's in force. */
+int test_voice_lock_owners_share_registration(void)
+{
+    TEST_BEGIN();
+    voice_ledger_reset();
+    HWND w = CreateWindowExW(0, L"STATIC", L"lock-test2", WS_POPUP, 0, 0, 1, 1,
+                             NULL, NULL, GetModuleHandleW(NULL), NULL);
+    ASSERT_TRUE(w != NULL);
+    ai_gate_set_enabled(1);
+    voice_gate_set_enabled(1);
+    if (!voice_lock_register_for(VLK_READ, w)) {
+        printf("  SKIP: WTSRegisterSessionNotification refused; owner check skipped\n");
+    } else {
+        ASSERT_EQ(voice_lock_register(w), 1);                       /* a recording as well */
+        ASSERT_EQ(voice_ledger_count(VRES_SESSION_LOCK), 1);
+        voice_lock_unregister(w);                                   /* the recording ends */
+        ASSERT_EQ(voice_lock_registered(), 1);                      /* the reading still has it */
+        ASSERT_EQ(voice_lock_register(w), 1);
+        voice_lock_unregister_for(VLK_READ, w);                     /* the reading ends */
+        ASSERT_EQ(voice_lock_registered(), 1);                      /* the recording still has it */
+        voice_lock_unregister(w);
+        ASSERT_EQ(voice_lock_registered(), 0);
+        ASSERT_EQ(voice_ledger_count(VRES_SESSION_LOCK), 0);
+    }
+    ASSERT_EQ(voice_ledger_underflow(), 0);
+    voice_gate_set_enabled(0);
+    ai_gate_set_enabled(0);
+    DestroyWindow(w);
+    TEST_END();
+}
+
 int test_voice_lock_is_lock_event(void)
 {
     TEST_BEGIN();

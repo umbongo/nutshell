@@ -15,6 +15,7 @@ static VoiceBinding g_bind;     /* the chat the press came from */
 static uint64_t g_digest;       /* voice_settings_digest at the held context's start */
 static unsigned g_gen;          /* generation of the held context; 0 = none held */
 static int g_running, g_shown, g_recording;
+static int g_sess;              /* 1 while session_reg is in force */
 
 static void text_drop(void)
 {
@@ -81,6 +82,16 @@ static void run(VoiceReadOut o, const Settings *s)
         push_view(NULL);
     if (g_m.state == VRS_IDLE)
         text_drop();
+    /* The lock notification follows the reading: a locked screen must stop it. */
+    if (g_m.state != VRS_IDLE && !g_sess) {
+        g_sess = 1;
+        if (g_ops->session_reg != NULL)
+            (void)g_ops->session_reg();
+    } else if (g_m.state == VRS_IDLE && g_sess) {
+        g_sess = 0;
+        if (g_ops->session_unreg != NULL)
+            g_ops->session_unreg();
+    }
 }
 
 void voice_read_win_set_ops(const VoiceReadOps *ops)
@@ -98,6 +109,9 @@ void voice_read_win_set_ops(const VoiceReadOps *ops)
         }
     }
     text_drop();
+    if (g_sess && g_ops != NULL && g_ops->session_unreg != NULL)
+        g_ops->session_unreg();
+    g_sess = 0;
     g_ops = ops;
     voice_read_init(&g_m);
     memset(&g_bind, 0, sizeof g_bind);
@@ -191,12 +205,19 @@ void voice_read_win_set_recording(int on)
 void voice_read_win_chat_check(void)
 {
     VoiceBinding cur;
-    if (g_ops == NULL || g_ops->binding == NULL || g_m.state == VRS_IDLE)
+    if (g_ops == NULL || g_ops->binding == NULL || (g_m.state == VRS_IDLE && !g_m.ctx))
         return;
     memset(&cur, 0, sizeof cur);
     g_ops->binding(&cur);
-    if (!voice_binding_same(&g_bind, &cur))
+    if (cur.session == NULL)                      /* no chat left to show a button: release */
+        voice_read_win_stop(VRX_PANEL);
+    else if (g_m.state != VRS_IDLE && !voice_binding_same(&g_bind, &cur))
         voice_read_win_stop(VRX_CHAT);
+}
+
+int voice_read_win_holds_context(void)
+{
+    return g_m.ctx;
 }
 
 int voice_read_win_active(void)

@@ -2875,6 +2875,8 @@ int test_rebuild_replay_over_cap_call_is_shown_with_the_live_card(void);
 int test_rebuild_replay_over_cap_call_is_shown_with_the_record(void);
 int test_rebuild_replay_refused_call_is_shown_with_the_card(void);
 int test_rebuild_replay_record_without_the_new_fields_rebuilds_as_before(void);
+int test_rebuild_replay_marks_nutshell_note_rows(void);
+int test_chat_turn_nutshell_note_is_not_a_boundary(void);
 
 /* test_ai_stream.c */
 int test_ai_conv_take_moves_overflow_and_clears_source(void);
@@ -8109,6 +8111,8 @@ int main(void) {
     failed += test_rebuild_replay_over_cap_call_is_shown_with_the_record();
     failed += test_rebuild_replay_refused_call_is_shown_with_the_card();
     failed += test_rebuild_replay_record_without_the_new_fields_rebuilds_as_before();
+    failed += test_rebuild_replay_marks_nutshell_note_rows();
+    failed += test_chat_turn_nutshell_note_is_not_a_boundary();
 
     printf("\n--- Pending command batches: cmd_batch ---\n");
     failed += test_cmd_batch_set_init_empty();
