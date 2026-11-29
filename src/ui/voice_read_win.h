@@ -55,7 +55,7 @@ void voice_read_win_stop(VoiceReadStop why);
 void voice_read_win_on_tts(const VoiceTtsMsg *m);           /* observes; never frees or consumes */
 void voice_read_win_apply(const Settings *s, int running);  /* after every voice_feature_apply */
 void voice_read_win_set_recording(int on);
-void voice_read_win_chat_check(void);                       /* VRX_CHAT when the binding changed */
+void voice_read_win_chat_check(void);                       /* VRX_CHAT when the binding changed; VRX_PANEL (stop and release) when there is no session */
 int  voice_read_win_holds_context(void);                    /* 1 while an engine context is kept, idle or not */
 int  voice_read_win_active(void);                           /* 1 while a reading runs */
 void voice_read_win_view_sync(HWND panel);

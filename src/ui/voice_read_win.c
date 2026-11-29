@@ -109,6 +109,7 @@ void voice_read_win_set_ops(const VoiceReadOps *ops)
         }
     }
     text_drop();
+    /* A guard for a future path that leaves the reader non-idle without run(). */
     if (g_sess && g_ops != NULL && g_ops->session_unreg != NULL)
         g_ops->session_unreg();
     g_sess = 0;

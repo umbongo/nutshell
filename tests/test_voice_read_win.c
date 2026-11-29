@@ -788,17 +788,23 @@ int test_vread_win_session_reg_refused_press_balanced(void)
     voice_read_win_set_ops(&NOGEN);             /* no context_gen: refused */
     voice_read_win_apply(&s, 1);
     voice_read_win_press(&s, 7, 0);
+    ASSERT_EQ(g.sreg, 0);
+    ASSERT_EQ(g.sunreg, 0);
     ASSERT_EQ(g.sreg, g.sunreg);
     ASSERT_EQ(voice_read_win_active(), 0);
     voice_read_win_set_ops(&FAKE);
     voice_read_win_apply(&s, 1);
     g_start_ok = 0;                             /* start fails */
     voice_read_win_press(&s, 7, 0);
+    ASSERT_EQ(g.sreg, 0);
+    ASSERT_EQ(g.sunreg, 0);
     ASSERT_EQ(g.sreg, g.sunreg);
     ASSERT_EQ(voice_read_win_active(), 0);
     g_start_ok = 1;
     g_gen_zero = 1;                             /* start succeeds, no generation */
     voice_read_win_press(&s, 7, 0);
+    ASSERT_EQ(g.sreg, 0);
+    ASSERT_EQ(g.sunreg, 0);
     ASSERT_EQ(g.sreg, g.sunreg);
     ASSERT_EQ(voice_read_win_active(), 0);
     done();

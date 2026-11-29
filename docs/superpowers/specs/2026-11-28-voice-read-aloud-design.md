@@ -115,6 +115,9 @@ says so is shown in Dictation mode too.
    each other (Windows voice) or the sample would take the audio output
    away from the reading (AI speech); the reading stops first, cleanly, and
    is not reported as an error.
+7. **A workstation lock, or a remote or console disconnect.** The reading
+   stops and the speech context is released (the maintainer's main session
+   ruled this on 2026-11-28; it was not in the approved spec).
 
 Sending a new message does **not** stop a reading: listening to an older
 reply while typing the next question is the use the maintainer described.

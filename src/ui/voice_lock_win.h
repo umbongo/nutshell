@@ -5,7 +5,8 @@
 
 /*
  * voice_lock_win -- session-lock notifications for a recording. wtsapi32.dll is
- * delay-loaded, so it is only asked for when a recording starts. A lock ends the
+ * delay-loaded, so it is only asked for when a recording starts, a conversation
+ * runs, or a reading starts (at the press); never at launch. A lock ends the
  * recording (the window receives WM_WTSSESSION_CHANGE).
  */
 

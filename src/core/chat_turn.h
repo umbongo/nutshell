@@ -7,8 +7,10 @@
  * 2026-11-28-voice-read-aloud-design.md section 2.
  *
  * A turn is the run of rows after a CHAT_ITEM_USER row (or from the list
- * head) up to the next CHAT_ITEM_USER row or the end. Status, tool and
- * command rows belong to the turn they sit in; they never end it.
+ * head) up to the next CHAT_ITEM_USER row or the end, except a USER row
+ * with nutshell_note set (Nutshell's own continue note), which does not end
+ * a turn. Status, tool and command rows belong to the turn they sit in; they
+ * never end it.
  *
  * Assistant text (chat_turn_is_text): a CHAT_ITEM_AI_TEXT row whose text
  * holds a byte above ' '. A row with only thinking is not text.
