@@ -55,7 +55,7 @@ that cost model credits. `-Tier nightly` is empty. Logs and screenshots go to
 
 6. **`ui_gallery`**
    Do: Run `-Only ui_gallery`.
-   Expect: Pass with screenshots of every demo state on four themes (the notes say 22 states x 4 = 88 captures after the voice states, with `header-status`, `runlist`, `thinking-compact`, `thinking-open` and `thinking-extended` added since it last ran).
+   Expect: Pass with screenshots of every demo state on four themes (the notes say 24 states x 4 = 96 captures after the voice and Read aloud states, with `header-status`, `runlist`, `thinking-compact`, `thinking-open` and `thinking-extended` added since it last ran).
    If it fails: Note the state and theme.
    Result:
 
