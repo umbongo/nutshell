@@ -62,6 +62,9 @@
  * with the cue, with no audio thread and no COM. "settings-voice" opens
  * Settings on the Voice page (voice and AI ticked in memory only). None is
  * part of "all": it keeps its pinned shape, and the settings page is modal.
+ * "voice-read-aloud" (2026-11-28) builds "chat" then "tool" (two finished
+ * replies); the win32 side shows the Read aloud button under each, the first
+ * idle and the second reading, with no speech engine. Not part of "all".
  *
  * "header-status" (2026-11-24) builds "executing"'s content, and the win32
  * side puts the long note ui_demo_header_status() returns into the panel
@@ -106,6 +109,12 @@ void ui_demo_run_log(const char *state, CmdRunLog *log, const AiConversation *co
 /* 1 if `state` is a recognised demo state name, 0 otherwise (including
  * NULL). */
 int ui_demo_state_valid(const char *state);
+
+/* 1 for "voice-recording" and "voice-transcribing", the demo states that put
+ * the mic button in a look over the empty-state panel (window.c opens the
+ * voice gate's demo override for them, ai_chat.c forces the empty state); 0
+ * for every other state, "voice-read-aloud" and NULL included. */
+int ui_demo_is_voice_input_state(const char *state);
 
 /* 1 if `state`'s canned reply is long enough that the AI chat panel's
  * initial scroll-to-bottom would push the Thinking disclosure off the top

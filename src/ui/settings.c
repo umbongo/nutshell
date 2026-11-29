@@ -45,6 +45,7 @@
 #include "voice_stt.h"
 #include "voice_live.h"
 #include "voice_win.h"
+#include "voice_read_win.h"
 #include "voice_conv_win.h"
 #include "voice_tts_win.h"
 #include "voice_voices_win.h"
@@ -227,7 +228,7 @@ typedef struct {
     /* The Voice page: the rows that come and go, and the dim notes. */
     HWND     hVoiceBlock;    /* dim "Needs the AI assistant" under Enable voice */
     HWND     hVoiceAiNote;   /* dim reason "Use current AI assistant" cannot be ticked */
-    HWND     hVoiceHead[3];  /* "Speech to Text" / "Microphone" / "Conversation" section labels */
+    HWND     hVoiceHead[4];  /* "Speech to Text" / "Microphone" / "Conversation" / "Speech" section labels */
     HWND     hVoiceUrlWarn;  /* warning-coloured "not encrypted" line under the voice Base URL */
     SettingsCtrl *ctrl_voice_block;
     SettingsCtrl *ctrl_voice_ai_note;
@@ -1196,8 +1197,8 @@ static void voice_tts_key_show(SettingsDlgData *d, const char *text)
 /* The speech rows for the page's own state: which show, the key edit following
  * the provider binding while the user has not touched it (a saved key shows
  * only for the provider it was entered for, R43), and the privacy line.
- * conv is the Conversation section's state. Returns 1 when a row came or went. */
-static int voice_speech_apply(SettingsDlgData *d, int conv)
+ * speech is the Speech section's state (Voice on, either mode). Returns 1 when a row came or went. */
+static int voice_speech_apply(SettingsDlgData *d, int speech)
 {
     if (!d->ctrl_tts_provider) return 0;
     Settings *c = voice_page_copy(d);
@@ -1212,7 +1213,7 @@ static int voice_speech_apply(SettingsDlgData *d, int conv)
     }
     const int shared = voice_ais_key_shared(c) != VAIS_KEY_OWN;
     VoiceSpeechEnables en;
-    voice_speech_enables(conv, c->voice_speech_engine, c->voice_tts_provider, shared,
+    voice_speech_enables(speech, c->voice_speech_engine, c->voice_tts_provider, shared,
                          d->voice_uk_installed, &en);
     char host[256];
     host[0] = '\0';
@@ -1265,14 +1266,14 @@ static void voice_play_sample(SettingsDlgData *d)
         char err[160];
         if (!voice_ais_resolve(c, &t, err, sizeof(err))) {
             voice_test_note(d, err);
-        } else if (!voice_ais_sample(owner, &t, voice_ais_key(c, &t))) {
-            voice_test_note(d, "Voice is not running.");
         } else {
-            voice_test_note(d, "");
+            voice_read_win_stop(VRX_SAMPLE);   /* only now that a sample can start */
+            voice_test_note(d, voice_ais_sample(owner, &t, voice_ais_key(c, &t)) ? "" : "Voice is not running.");
         }
         voice_page_free(c);
         return;
     }
+    voice_read_win_stop(VRX_SAMPLE);   /* the reading stops cleanly before the sample takes the voice */
     (void)voice_tts_sample(owner, voice_win_chosen_id(d));
 }
 
@@ -1311,7 +1312,8 @@ static void voice_enable_sync(SettingsDlgData *d)
     if (test)
         EnableWindow(test, (on && d->voice_dev_listed) ? TRUE : FALSE);
     /* Mode: Conversation greys Key mode, the Mic start delay and auto-send;
-     * Dictation greys the whole Conversation section, Play sample included. */
+     * Dictation greys the Conversation section; the Speech section (Windows
+     * voice, AI speech rows, Play sample) is live whenever Voice is on. */
     {
         VoiceModeEnables en;
         voice_mode_enables(on, voice_mode_selected(d),
@@ -1322,11 +1324,12 @@ static void voice_enable_sync(SettingsDlgData *d)
         voice_row_enable(d, IDC_VOICE_AUTO_SEND, en.auto_send);
         voice_row_enable(d, IDC_VOICE_PAUSE, en.conversation);
         voice_row_enable(d, IDC_VOICE_MUTE_SPEAKING, en.conversation);
-        voice_row_enable(d, IDC_VOICE_WIN_VOICE, en.conversation);
-        voice_row_enable(d, IDC_VOICE_PLAY_SAMPLE, en.conversation);
+        voice_row_enable(d, IDC_VOICE_WIN_VOICE, en.speech);
+        voice_row_enable(d, IDC_VOICE_PLAY_SAMPLE, en.speech);
         if (d->hVoiceHead[2]) EnableWindow(d->hVoiceHead[2], en.conversation ? TRUE : FALSE);
-        if (d->hVoiceNoteVoice) EnableWindow(d->hVoiceNoteVoice, en.conversation ? TRUE : FALSE);
-        if (d->hVoiceNoteUk) EnableWindow(d->hVoiceNoteUk, en.conversation ? TRUE : FALSE);
+        if (d->hVoiceHead[3]) EnableWindow(d->hVoiceHead[3], en.speech ? TRUE : FALSE);
+        if (d->hVoiceNoteVoice) EnableWindow(d->hVoiceNoteVoice, en.speech ? TRUE : FALSE);
+        if (d->hVoiceNoteUk) EnableWindow(d->hVoiceNoteUk, en.speech ? TRUE : FALSE);
         if (d->hVoiceNoteAec) EnableWindow(d->hVoiceNoteAec, en.conversation ? TRUE : FALSE);
         /* The ducking line is for Conversation mode only. */
         if (d->ctrl_voice_note_duck) {
@@ -1334,7 +1337,7 @@ static void voice_enable_sync(SettingsDlgData *d)
             if (d->ctrl_voice_note_duck->visible != show) changed = 1;
             d->ctrl_voice_note_duck->visible = show;
         }
-        if (voice_speech_apply(d, en.conversation)) changed = 1;
+        if (voice_speech_apply(d, en.speech)) changed = 1;
     }
     if (changed && d->cur_page == SETTINGS_PAGE_VOICE) {
         relayout(GetParent(d->hPage), d);
@@ -3143,25 +3146,9 @@ static LRESULT CALLBACK SettingsWndProc(HWND hwnd, UINT umsg,
                 add_ctrl(nd, NULL, chk, NULL, SETTINGS_PAGE_VOICE, 0, 0, 1, 0, 1, 1);
             }
             {
-                nd->hVoiceHead[2] = make_hint(nd, "Conversation");
-                add_ctrl(nd, NULL, nd->hVoiceHead[2], NULL, SETTINGS_PAGE_VOICE,
+                nd->hVoiceHead[3] = make_hint(nd, "Speech");
+                add_ctrl(nd, NULL, nd->hVoiceHead[3], NULL, SETTINGS_PAGE_VOICE,
                          0, 0, 1, 0, 1, 1);
-            }
-            {
-                /* Pause before sending: seconds with one decimal; Save clamps to 0.5..3.0. */
-                char pbuf[16];
-                voice_pause_format(vs->voice_pause_ms, pbuf, sizeof(pbuf));
-                HWND lbl = make_label2(nd, SH_VOICE_PAUSE);
-                HWND ed = make_edit2(nd, pbuf, IDC_VOICE_PAUSE, 0, SH_VOICE_PAUSE);
-                SendMessage(ed, EM_SETLIMITTEXT, 8, 0);
-                HWND secs = make_hint(nd, "seconds");
-                add_ctrl(nd, lbl, ed, secs, SETTINGS_PAGE_VOICE, 140, 70, 1, 0, 1, 0);
-            }
-            {
-                HWND chk = make_check2(nd, IDC_VOICE_MUTE_SPEAKING, SH_VOICE_MUTE_SPEAKING);
-                SendMessage(chk, BM_SETCHECK,
-                            vs->voice_conv_mute_speaking ? BST_CHECKED : BST_UNCHECKED, 0);
-                add_ctrl(nd, NULL, chk, NULL, SETTINGS_PAGE_VOICE, 0, 0, 1, 0, 1, 1);
             }
             {
                 HWND lbl = make_label2(nd, SH_VOICE_SPEECH);
@@ -3310,6 +3297,27 @@ static LRESULT CALLBACK SettingsWndProc(HWND hwnd, UINT umsg,
                 add_ctrl(nd, NULL, btn, NULL, SETTINGS_PAGE_VOICE, 140, 0, 1, 0, 1, 1);
             }
             {
+                nd->hVoiceHead[2] = make_hint(nd, "Conversation");
+                add_ctrl(nd, NULL, nd->hVoiceHead[2], NULL, SETTINGS_PAGE_VOICE,
+                         0, 0, 1, 0, 1, 1);
+            }
+            {
+                /* Pause before sending: seconds with one decimal; Save clamps to 0.5..3.0. */
+                char pbuf[16];
+                voice_pause_format(vs->voice_pause_ms, pbuf, sizeof(pbuf));
+                HWND lbl = make_label2(nd, SH_VOICE_PAUSE);
+                HWND ed = make_edit2(nd, pbuf, IDC_VOICE_PAUSE, 0, SH_VOICE_PAUSE);
+                SendMessage(ed, EM_SETLIMITTEXT, 8, 0);
+                HWND secs = make_hint(nd, "seconds");
+                add_ctrl(nd, lbl, ed, secs, SETTINGS_PAGE_VOICE, 140, 70, 1, 0, 1, 0);
+            }
+            {
+                HWND chk = make_check2(nd, IDC_VOICE_MUTE_SPEAKING, SH_VOICE_MUTE_SPEAKING);
+                SendMessage(chk, BM_SETCHECK,
+                            vs->voice_conv_mute_speaking ? BST_CHECKED : BST_UNCHECKED, 0);
+                add_ctrl(nd, NULL, chk, NULL, SETTINGS_PAGE_VOICE, 0, 0, 1, 0, 1, 1);
+            }
+            {
                 nd->hVoiceNoteAec = make_hint(nd,
                     "Your microphone reports no echo cancellation: a headset works best");
                 nd->ctrl_voice_note_aec = add_ctrl(nd, NULL, nd->hVoiceNoteAec, NULL,
@@ -3412,8 +3420,8 @@ static LRESULT CALLBACK SettingsWndProc(HWND hwnd, UINT umsg,
                 EnumChildWindows(hwnd, SetFontProc, (LPARAM)nd->hDlgFont);
             if (nd->hBoldFont && nd->hPageTitle)
                 SendMessage(nd->hPageTitle, WM_SETFONT, (WPARAM)nd->hBoldFont, TRUE);
-            /* The Voice page's three section labels use the heading font too. */
-            for (int vi = 0; vi < 3; vi++)
+            /* The Voice page's four section labels use the heading font too. */
+            for (int vi = 0; vi < 4; vi++)
                 if (nd->hBoldFont && nd->hVoiceHead[vi])
                     SendMessage(nd->hVoiceHead[vi], WM_SETFONT,
                                 (WPARAM)nd->hBoldFont, TRUE);

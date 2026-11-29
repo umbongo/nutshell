@@ -415,6 +415,12 @@ void voice_tts_reap(unsigned token, unsigned gen)
     voice_tts_quit(token, 1000);
 }
 
+unsigned voice_tts_gen(unsigned token)
+{
+    TtsCtx *c = find(token);
+    return c != NULL ? c->gen : 0;
+}
+
 void voice_tts_stop(unsigned token)
 {
     TtsCtx *c = find(token);
@@ -475,6 +481,13 @@ int voice_tts_running(void)
 {
     for (int i = 0; i < TTS_MAX_CTX; i++) if (g_ctx[i] != NULL) return 1;
     return 0;
+}
+
+int voice_tts_count(void)
+{
+    int n = 0;
+    for (int i = 0; i < TTS_MAX_CTX; i++) if (g_ctx[i] != NULL) n++;
+    return n;
 }
 
 int voice_tts_sample(HWND notify, const char *voice_id)

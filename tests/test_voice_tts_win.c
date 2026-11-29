@@ -139,6 +139,7 @@ int test_voice_tts_gate_off(void)
     ASSERT_EQ(voice_tts_sample(NULL, NULL), 0);
     ASSERT_EQ(voice_tts_selftest_hold(), 0);
     ASSERT_EQ(voice_tts_running(), 0);
+    ASSERT_EQ(voice_tts_count(), 0);
     ASSERT_EQ(voice_ledger_count(VRES_SPVOICE), 0);
     ASSERT_EQ(dll_record_was_requested("sapi.dll"), 0);
     voice_tts_speak(5u, 1, "x", 0);   /* no thread: harmless */
@@ -191,6 +192,7 @@ int test_voice_tts_start_quit_wine(void)
     ASSERT_EQ(voice_tts_start(w, 9u, NULL), 1);           /* idempotent: still one */
     ASSERT_EQ(voice_ledger_count(VRES_SPVOICE), 1);
     ASSERT_EQ(voice_tts_running(), 1);
+    ASSERT_EQ(voice_tts_count(), 1);                       /* a count, not a yes/no */
 
     VoiceTtsMsg *m = wait_msg(9u, (1u << VTT_READY) | (1u << VTT_ERROR), 5000);
     ASSERT_TRUE(m != NULL);                                /* a defined outcome, no hang */
@@ -204,6 +206,7 @@ int test_voice_tts_start_quit_wine(void)
     ASSERT_TRUE(GetTickCount() - t0 < 3500);
     ASSERT_EQ(voice_ledger_count(VRES_SPVOICE), 0);
     ASSERT_EQ(voice_tts_running(), 0);
+    ASSERT_EQ(voice_tts_count(), 0);
     ASSERT_EQ(dll_record_was_requested("sapi.dll"), 1);
     voice_tts_quit(9u, 100);                               /* idempotent */
     ASSERT_EQ(voice_ledger_underflow(), 0);
@@ -401,11 +404,16 @@ int test_voice_tts_reap_by_generation(void)
     HWND w = tt_window();
     ASSERT_TRUE(w != NULL);
     gates(1);
+    ASSERT_EQ(voice_tts_gen(31u), 0u);                     /* none held: 0 */
     ASSERT_EQ(voice_tts_start(w, 31u, NULL), 1);
+    const unsigned held_gen = voice_tts_gen(31u);
+    ASSERT_TRUE(held_gen != 0u);
+    ASSERT_EQ(voice_tts_gen(32u), 0u);                     /* another token: 0 */
     VoiceTtsMsg *m = wait_msg(31u, 1u << VTT_EXITED | 1u << VTT_READY, 5000);
     ASSERT_TRUE(m != NULL);
     const int exited = (m->kind == VTT_EXITED);
     const unsigned gen1 = m->gen;
+    ASSERT_EQ(gen1, held_gen);                             /* the getter is the message's gen */
     free(m);
     if (!exited) {
         printf("  SKIP: SAPI is present: no start-time exit to restart over\n");
@@ -419,9 +427,11 @@ int test_voice_tts_reap_by_generation(void)
         ASSERT_TRUE(gen1 != gen2);
         voice_tts_reap(31u, gen1);                         /* the stale one: a no-op */
         ASSERT_EQ(voice_tts_running(), 1);
+        ASSERT_EQ(voice_tts_count(), 1);
         ASSERT_EQ(voice_ledger_count(VRES_SPVOICE), 1);
         voice_tts_reap(31u, gen2);                         /* the current one: freed */
         ASSERT_EQ(voice_tts_running(), 0);
+        ASSERT_EQ(voice_tts_count(), 0);
         ASSERT_EQ(voice_ledger_count(VRES_SPVOICE), 0);
         voice_tts_reap(31u, gen2);                         /* idempotent */
         ASSERT_EQ(voice_ledger_underflow(), 0);

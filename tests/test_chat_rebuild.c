@@ -288,6 +288,35 @@ int test_rebuild_replay_plain_turns(void) {
     TEST_END();
 }
 
+/* A Nutshell continue note (a USER message marked nutshell_note) is a user row that
+ * carries the mark; an ordinary user message does not. */
+int test_rebuild_replay_marks_nutshell_note_rows(void) {
+    TEST_BEGIN();
+    AiConversation conv;
+    conv_start(&conv);
+    ai_conv_add(&conv, AI_ROLE_USER, "hello");
+    ai_conv_add(&conv, AI_ROLE_ASSISTANT, "Let me check.");
+    ai_conv_add(&conv, AI_ROLE_USER, "continue note");
+    conv.messages[conv.msg_count - 1].nutshell_note = 1;
+    ai_conv_add(&conv, AI_ROLE_ASSISTANT, "All good.");
+    ChatMsgList list;
+    chat_msg_list_init(&list);
+    chat_rebuild_replay(&list, &conv, NULL, NULL, NULL);
+    const ChatMsgItem *it = list.head;
+    ASSERT_NOT_NULL(it);
+    ASSERT_EQ(it->type, CHAT_ITEM_USER);
+    ASSERT_EQ(it->nutshell_note, 0);
+    it = it->next->next;
+    ASSERT_NOT_NULL(it);
+    ASSERT_EQ(it->type, CHAT_ITEM_USER);
+    ASSERT_STR_EQ(it->text, "continue note");
+    ASSERT_EQ(it->nutshell_note, 1);
+    ASSERT_EQ(it->next->nutshell_note, 0);
+    chat_msg_list_clear(&list);
+    ai_conv_reset(&conv);
+    TEST_END();
+}
+
 int test_rebuild_replay_thinking_and_empty_reply(void) {
     TEST_BEGIN();
     AiConversation conv;

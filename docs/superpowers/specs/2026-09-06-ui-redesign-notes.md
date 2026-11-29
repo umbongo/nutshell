@@ -9,7 +9,7 @@ libssh2, PR #122's head, 2026-11-28; 4,632 with the libssh2 stub on `automaton`;
 `wintest` 257 run, 0 failed, 6 skipped under Wine). Integration suite (`tests/integration/Run-Integration.ps1`): twelve case files
 (`cases\10-terminal` … `97-voice`, `85-telnet` new in PR #81), 94 registered cases
 (the README's case tables and the telnet file), manual only since 2026-09-15, DPI-aware since
-PR #71; `ui_gallery` captures 22 `--ui-demo` states x 4 themes = 88 images. Next action is sub-project 3 (main window
+PR #71; `ui_gallery` captures 24 `--ui-demo` states x 4 themes = 96 images. Next action is sub-project 3 (main window
 chrome: single toolbar replacing the menu bar, tab strip, status). Resume
 from "Todo" below.
 
@@ -541,6 +541,12 @@ Done, in order (details in the commit messages and the specs named):
   clearer redirect reason, and a one-line triple-backtick span in a list item no longer
   opens a fence. New setting "Mute the microphone while a reply is spoken" (the maintainer's
   request of 2026-11-28, a fallback for PCs where echo cancellation does not work).
+- Read aloud, v1.3.8 (PR pending; spec `2026-11-28-voice-read-aloud-design.md`, plan
+  `docs/superpowers/plans/2026-11-28-voice-read-aloud.md`, hand checks in
+  `docs/test-log/v1.3.8-voice-read-aloud.md`): in Dictation mode each finished AI reply gets one
+  speaker button under its last text row; it reads the whole turn aloud with the Windows voice
+  or AI speech, shows an accent Stop while it runs, and stops on dictation, Escape in the panel,
+  a tab or chat change, Settings changes, Play sample or a session lock.
 
 Open, in priority order:
 - [ ] **Windows hand checks never recorded as run** (2026-11-12 retrospective, F1). Each PR
@@ -902,6 +908,19 @@ Open, in priority order:
       automated test, so only the hand checks cover it. From PR #108, not built: the live
       level bar under the input; Gemini's default model `gemini-2.5-flash` is unconfirmed
       on Google's page.
+- [ ] **Read aloud: nothing run on Windows** (v1.3.8; the checks are in
+      `docs/test-log/v1.3.8-voice-read-aloud.md`).
+- [ ] After a rebuild of the chat list (tab switch, undock/redock), Nutshell's own continue
+      notes (`nutshell_note` USER messages, e.g. "The commands above have been executed..."
+      and "NOTE: N command(s) were NOT run because...") are drawn as ordinary user bubbles, as
+      if the user typed them, one per `[EXEC]` round; live they add no row. Found during the
+      read-aloud final review (2026-11-29); proposed: hide `nutshell_note` rows in
+      `chat_rebuild_replay`'s output, keeping the field read-aloud now carries.
+- [ ] Read aloud follow-ups, not built: the reader is never tested against the real speech
+      engines (the Wine fixtures in `test_voice_tts_win.c`/`test_voice_aispeech_win.c` are
+      static; about 100 lines to share); a Windows voice that never reports ready leaves the
+      button on Stop with no time-out (unverified); with Voice saved on in the config, the
+      `--ui-demo` buttons are live (the maintainer may want demo states to refuse a press).
 - [ ] **The notice move (feat/notice-msgboxes, 2026-11-23), harness cases changed and
       unrun** (no `pwsh` on `automaton`): `ai_panel_docks_with_key` and
       `ai_panel_opens_without_key` (20-ai.ps1) now look for a `#32770` or a

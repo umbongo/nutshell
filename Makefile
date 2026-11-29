@@ -155,7 +155,7 @@ WIN_ONLY_TESTS = tests/test_winhttp_open_win.c tests/test_icons.c tests/test_loc
                  tests/test_md_render_win.c tests/test_chat_select_win.c \
                  tests/test_pw_reveal_win.c tests/test_telnet_io_win.c \
                  tests/test_ns_tip_win.c tests/test_settings_label_win.c \
-                 tests/test_notice_dlg_win.c tests/test_voice_audio_win.c tests/test_voice_render_win.c tests/test_voice_stt_win.c tests/test_voice_net_win.c tests/test_voice_ptt_win.c tests/test_voice_ws_win.c tests/test_voice_live_win.c tests/test_voice_lock_win.c tests/test_voice_tts_win.c tests/test_voice_aispeech_win.c tests/test_voice_conv_win.c tests/ws_loopback_win.c tests/http_loopback_win.c tests/test_ns_slider_win.c tests/test_ns_draw_level_meter_win.c tests/test_ai_netcancel_win.c
+                 tests/test_notice_dlg_win.c tests/test_voice_audio_win.c tests/test_voice_render_win.c tests/test_voice_stt_win.c tests/test_voice_net_win.c tests/test_voice_ptt_win.c tests/test_voice_ws_win.c tests/test_voice_live_win.c tests/test_voice_lock_win.c tests/test_voice_tts_win.c tests/test_voice_aispeech_win.c tests/test_voice_conv_win.c tests/test_voice_read_win.c tests/ws_loopback_win.c tests/http_loopback_win.c tests/test_ns_slider_win.c tests/test_ns_draw_level_meter_win.c tests/test_ai_netcancel_win.c
 
 # Exclude SSH/knownhosts networking files when libssh2 is unavailable
 # (tests then compile against the stub header in tests/stubs/)
@@ -293,6 +293,7 @@ WIN_TEST_SRCS    = src/ui/icons.c src/ui/local_pty.c \
                    src/core/ns_scale.c src/core/ns_type.c src/core/cmd_policy.c \
                    src/ui/chat_listview.c src/ui/clipboard.c src/ui/ns_font.c \
                    src/core/chat_msg.c src/core/chat_copy.c src/core/chat_exec.c \
+                   src/core/chat_turn.c \
                    src/core/exec_scan.c \
                    src/core/md_blocks.c src/core/ns_layout.c src/core/ns_hover.c \
                    src/core/stick_scroll.c src/core/ai_panel_layout.c \
@@ -325,6 +326,7 @@ WIN_TEST_SRCS    = src/ui/icons.c src/ui/local_pty.c \
                    src/ui/voice_tts_win.c src/ui/voice_voices_win.c src/core/voice_speak.c src/core/voice_voices.c tests/test_voice_tts_win.c \
                    src/ui/voice_conv_win.c src/core/voice_conv.c src/core/voice_echo.c src/core/voice_transcript.c tests/test_voice_conv_win.c \
                    src/ui/voice_aispeech_win.c src/core/voice_aispeech.c src/core/voice_wavstream.c src/core/sse_line.c tests/test_voice_aispeech_win.c \
+                   src/ui/voice_read_win.c src/core/voice_read.c tests/test_voice_read_win.c \
                    tests/win_runner.c
 WIN_TEST_CFLAGS  = -std=c11 -Wall -Wextra -Werror -Wpedantic -Wshadow \
                    -Wformat=2 -Wconversion \
@@ -489,7 +491,12 @@ endif
 # msftedit.dll and winhttp.dll (one session opened and closed) must have
 # been. Three runs: off (AI off, voice ticked in the file: the dependency keeps
 # it off, so no mmdevapi.dll), voiceoff (AI on, voice off) and on (both on:
-# mmdevapi.dll must have been requested). Uses $(TARGET) as it stands: a UPX-packed exe
+# mmdevapi.dll must have been requested), plus conv, sapi, ai and dictai (Dictation,
+# AI speech configured, nothing pressed, -nc so no AI panel: an idle launch
+# creates no speech context and requests neither sapi.dll nor wtsapi32.dll; AI
+# speech contexts take no ledger entry, so voice-speech-contexts is the only line
+# that would show one; that a press alone starts speech is proven by the
+# voice_read_win unit tests, not by this run). Uses $(TARGET) as it stands: a UPX-packed exe
 # (make release) works as well as an unpacked one. A private Wine prefix
 # keeps the shared ~/.wine untouched; the first run takes a minute.
 SELFTEST_DIR    = build/selftest
@@ -500,7 +507,7 @@ selftest-wine: $(TARGET)
 		echo "[skip] selftest-wine needs wine and xvfb-run"; \
 	else \
 		set -e; \
-		for m in off voiceoff on conv sapi ai; do \
+		for m in off voiceoff on conv sapi ai dictai; do \
 			rm -rf $(SELFTEST_DIR)/$$m; mkdir -p $(SELFTEST_DIR)/$$m; \
 			cp $(TARGET) $(SELFTEST_DIR)/$$m/nutshell.exe; \
 			case $$m in \
@@ -511,6 +518,9 @@ selftest-wine: $(TARGET)
 			on) cp tests/selftest/nutshell-voice-on.config $(SELFTEST_DIR)/$$m/nutshell.config ;; \
 			conv|sapi) cp tests/selftest/nutshell-voice-conv.config $(SELFTEST_DIR)/$$m/nutshell.config ;; \
 			ai) cp tests/selftest/nutshell-voice-ai.config $(SELFTEST_DIR)/$$m/nutshell.config ;; \
+			dictai) sed 's/"voice_mode": "conversation"/"voice_mode": "dictation"/' tests/selftest/nutshell-voice-ai.config > $(SELFTEST_DIR)/$$m/nutshell.config; \
+				grep -q '"voice_mode": "dictation"' $(SELFTEST_DIR)/$$m/nutshell.config \
+					|| { echo "FAIL: the dictai config is not Dictation (the sed matched nothing)"; exit 1; } ;; \
 			esac; \
 			extra=; [ $$m = sapi ] && extra=--self-report-sapi; \
 			( cd $(SELFTEST_DIR)/$$m && WINEPREFIX=$(SELFTEST_PREFIX) WINEDEBUG=-all \

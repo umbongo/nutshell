@@ -2738,6 +2738,29 @@ int test_cmd_classify_session_contradicted_device_examples(void);
 int test_cmd_classify_session_not_contradicted_is_plain(void);
 int test_cmd_classify_session_worse_of_two_property(void);
 
+/* test_chat_turn.c */
+int test_chat_turn_plain(void);
+int test_chat_turn_tools_three_rows(void);
+int test_chat_turn_still_streaming(void);
+int test_chat_turn_awaiting_approval(void);
+int test_chat_turn_running_command_no_button(void);
+int test_chat_turn_no_text(void);
+int test_chat_turn_last_turn(void);
+int test_chat_turn_stopped(void);
+int test_chat_turn_status_after_reply_keeps_button(void);
+int test_chat_turn_refresh_off_clears(void);
+int test_chat_turn_text_join(void);
+int test_chat_turn_refresh_open_turn(void);
+int test_chat_turn_flag_moves(void);
+int test_chat_turn_no_user_row_at_head(void);
+int test_chat_turn_consecutive_user_rows(void);
+int test_chat_turn_user_row_at_tail_busy(void);
+int test_chat_turn_quoted_command_does_not_open(void);
+int test_chat_turn_code_only_reply(void);
+int test_chat_turn_join_rules(void);
+int test_chat_turn_thinking_and_status_rows_keep_button(void);
+int test_chat_turn_status_rows_terminate(void);
+
 /* test_chat_msg.c */
 int test_chat_msg_list_init(void);
 int test_chat_msg_append_user(void);
@@ -2852,6 +2875,8 @@ int test_rebuild_replay_over_cap_call_is_shown_with_the_live_card(void);
 int test_rebuild_replay_over_cap_call_is_shown_with_the_record(void);
 int test_rebuild_replay_refused_call_is_shown_with_the_card(void);
 int test_rebuild_replay_record_without_the_new_fields_rebuilds_as_before(void);
+int test_rebuild_replay_marks_nutshell_note_rows(void);
+int test_chat_turn_nutshell_note_is_not_a_boundary(void);
 
 /* test_ai_stream.c */
 int test_ai_conv_take_moves_overflow_and_clears_source(void);
@@ -4070,6 +4095,7 @@ int test_voice_pause_parse(void);
 int test_voice_pause_format(void);
 int test_voice_mode_enables(void);
 int test_voice_speech_enables(void);
+int test_voice_speech_rows_follow_voice_on(void);
 int test_voice_config_stt_key_foreign_blob_preserved(void);
 int test_voice_config_save_aborts_when_stt_encrypt_fails(void);
 int test_voice_config_validate_clamps(void);
@@ -4079,6 +4105,30 @@ int test_opt_feature_voice_rows(void);
 int test_voice_gate(void);
 int test_notice_upgrade_folds_voice_keys(void);
 int test_notice_upgrade_lists_voice_subkey_when_switch_present(void);
+/* test_voice_read.c */
+int test_vread_gate(void);
+int test_vread_press_refused_by_gate(void);
+int test_vread_ai_press_starts_then_speaks(void);
+int test_vread_windows_waits_ready(void);
+int test_vread_second_press_reuses_context(void);
+int test_vread_ready_after_stop_is_silent(void);
+int test_vread_press_reading_reply_stops(void);
+int test_vread_press_other_reply_switches(void);
+int test_vread_late_reply_of_first_ignored(void);
+int test_vread_error_while_speaking_releases(void);
+int test_vread_error_while_starting(void);
+int test_vread_start_refused(void);
+int test_vread_error_after_stop_silent_release(void);
+int test_vread_stop_reasons(void);
+int test_vread_empty_reply(void);
+int test_vread_engine_change_restarts(void);
+int test_vread_unexpected_messages(void);
+int test_vread_error_text(void);
+int test_vread_late_reply_windows(void);
+int test_vread_error_zero_while_speaking(void);
+int test_vread_held_not_ready_press_waits(void);
+int test_vread_messages_after_hard_stop_of_unready(void);
+int test_vread_old_context_messages_cannot_reach_new(void);
 /* test_voice_ptt.c */
 int test_voice_classify_right_ctrl(void);
 int test_voice_classify_left_ctrl_and_altgr_are_not_ptt(void);
@@ -4429,6 +4479,7 @@ int test_settings_help_labels_match_sources(void);
 int test_settings_help_every_id_in_settings_c(void);
 int test_settings_help_ai_enable_entry(void);
 int test_settings_help_voice_entries(void);
+int test_settings_help_speech_both_modes(void);
 int test_settings_help_voice_mute_text(void);
 
 /* test_profile_help.c */
@@ -4780,6 +4831,7 @@ int test_ai_panel_state_titles_actions_and_suggestions_flag(void);
 int test_ai_panel_state_null_for_bad_id(void);
 int test_ai_panel_state_body_empty_substitutes_thousands(void);
 int test_ai_panel_voice_hint_wordings(void);
+int test_read_button_layout_96_and_144(void);
 int test_ai_panel_state_body_other_states_ignore_context_lines(void);
 int test_ai_panel_suggestions_exactly_three_nonempty(void);
 
@@ -5182,6 +5234,7 @@ int test_ui_demo_settings_debug_is_an_empty_state(void);
 int test_ui_demo_shortcuts_is_an_empty_state(void);
 int test_ui_demo_notice_states_are_empty_states(void);
 int test_ui_demo_voice_states_are_empty_states(void);
+int test_ui_demo_voice_read_aloud(void);
 int test_ui_demo_header_status_state(void);
 int test_ui_demo_policy_auto_is_executing_with_auto_on(void);
 int test_ui_demo_policy_compact_matches_approval(void);
@@ -7922,6 +7975,29 @@ int main(void) {
     failed += test_cmd_classify_session_worse_of_two_property();
 
     printf("\n--- Chat Message List ---\n");
+    failed += test_chat_turn_plain();
+    failed += test_chat_turn_tools_three_rows();
+    failed += test_chat_turn_still_streaming();
+    failed += test_chat_turn_awaiting_approval();
+    failed += test_chat_turn_running_command_no_button();
+    failed += test_chat_turn_no_text();
+    failed += test_chat_turn_last_turn();
+    failed += test_chat_turn_stopped();
+    failed += test_chat_turn_status_after_reply_keeps_button();
+    failed += test_chat_turn_refresh_off_clears();
+    failed += test_chat_turn_text_join();
+    failed += test_chat_turn_refresh_open_turn();
+    failed += test_chat_turn_flag_moves();
+    failed += test_chat_turn_no_user_row_at_head();
+    failed += test_chat_turn_consecutive_user_rows();
+    failed += test_chat_turn_user_row_at_tail_busy();
+    failed += test_chat_turn_quoted_command_does_not_open();
+    failed += test_chat_turn_code_only_reply();
+    failed += test_chat_turn_join_rules();
+    failed += test_chat_turn_thinking_and_status_rows_keep_button();
+    failed += test_chat_turn_status_rows_terminate();
+
+    printf("\n--- Chat Message List ---\n");
     failed += test_chat_msg_list_init();
     failed += test_chat_msg_append_user();
     failed += test_chat_msg_append_order();
@@ -8035,6 +8111,8 @@ int main(void) {
     failed += test_rebuild_replay_over_cap_call_is_shown_with_the_record();
     failed += test_rebuild_replay_refused_call_is_shown_with_the_card();
     failed += test_rebuild_replay_record_without_the_new_fields_rebuilds_as_before();
+    failed += test_rebuild_replay_marks_nutshell_note_rows();
+    failed += test_chat_turn_nutshell_note_is_not_a_boundary();
 
     printf("\n--- Pending command batches: cmd_batch ---\n");
     failed += test_cmd_batch_set_init_empty();
@@ -9108,6 +9186,7 @@ int main(void) {
     failed += test_voice_pause_format();
     failed += test_voice_mode_enables();
     failed += test_voice_speech_enables();
+    failed += test_voice_speech_rows_follow_voice_on();
     failed += test_voice_config_stt_key_foreign_blob_preserved();
     failed += test_voice_config_save_aborts_when_stt_encrypt_fails();
     failed += test_voice_config_validate_clamps();
@@ -9138,6 +9217,29 @@ int main(void) {
     failed += test_voice_binding_same();
     failed += test_voice_err_route();
     failed += test_voice_busy_text();
+    failed += test_vread_gate();
+    failed += test_vread_press_refused_by_gate();
+    failed += test_vread_ai_press_starts_then_speaks();
+    failed += test_vread_windows_waits_ready();
+    failed += test_vread_second_press_reuses_context();
+    failed += test_vread_ready_after_stop_is_silent();
+    failed += test_vread_press_reading_reply_stops();
+    failed += test_vread_press_other_reply_switches();
+    failed += test_vread_late_reply_of_first_ignored();
+    failed += test_vread_error_while_speaking_releases();
+    failed += test_vread_error_while_starting();
+    failed += test_vread_start_refused();
+    failed += test_vread_error_after_stop_silent_release();
+    failed += test_vread_stop_reasons();
+    failed += test_vread_empty_reply();
+    failed += test_vread_engine_change_restarts();
+    failed += test_vread_unexpected_messages();
+    failed += test_vread_error_text();
+    failed += test_vread_late_reply_windows();
+    failed += test_vread_error_zero_while_speaking();
+    failed += test_vread_held_not_ready_press_waits();
+    failed += test_vread_messages_after_hard_stop_of_unready();
+    failed += test_vread_old_context_messages_cannot_reach_new();
     failed += test_voice_ptt_capture_ended_first();
     failed += test_voice_ptt_escape_out_of_panel_keeps_recording();
     failed += test_voice_ptt_live_cap();
@@ -9587,6 +9689,7 @@ int main(void) {
     failed += test_settings_help_ai_enable_entry();
     failed += test_settings_help_search_url_says_how_the_query_is_added();
     failed += test_settings_help_voice_entries();
+    failed += test_settings_help_speech_both_modes();
     failed += test_settings_help_voice_mute_text();
 
     printf("\n--- Design System: scale & type ---\n");
@@ -9805,6 +9908,7 @@ int main(void) {
     failed += test_ai_panel_state_null_for_bad_id();
     failed += test_ai_panel_state_body_empty_substitutes_thousands();
     failed += test_ai_panel_voice_hint_wordings();
+    failed += test_read_button_layout_96_and_144();
     failed += test_ai_panel_state_body_other_states_ignore_context_lines();
     failed += test_ai_panel_suggestions_exactly_three_nonempty();
 
@@ -10264,6 +10368,7 @@ int main(void) {
     failed += test_ui_demo_shortcuts_is_an_empty_state();
     failed += test_ui_demo_notice_states_are_empty_states();
     failed += test_ui_demo_voice_states_are_empty_states();
+    failed += test_ui_demo_voice_read_aloud();
     failed += test_ui_demo_header_status_state();
     failed += test_ui_demo_policy_auto_is_executing_with_auto_on();
     failed += test_ui_demo_policy_compact_matches_approval();

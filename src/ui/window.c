@@ -51,6 +51,7 @@
 #include "voice_gate.h"
 #include "settings_layout.h"
 #include "voice_win.h"
+#include "voice_read_win.h"
 #include "voice_conv_win.h"
 #include "voice_tts_win.h"
 #include "voice_aispeech_win.h"
@@ -2537,6 +2538,7 @@ static HWND create_ai_chat(HWND parent)
         ai_chat_set_thinking_pref(hwnd, g_config->settings.ai_thinking_mode);
         if (voice_feature_running())
             ai_chat_voice_attach(hwnd, 1);   /* the mic button, while voice is on */
+        voice_read_win_view_sync(hwnd);      /* g_hwndAiChat is not set yet: tell the new panel */
     }
     return hwnd;
 }
@@ -2564,10 +2566,14 @@ static void create_demo_session(HWND hwnd)
     ai_feature_on(hwnd);
 
     const char *state = g_startup_demo_state[0] ? g_startup_demo_state : "all";
-    /* The three voice states show voice as on, again without touching
-     * Settings: the gate's override only. Nothing starts the audio thread,
-     * COM or the push-to-talk filter (voice_feature_apply is not called). */
-    if (strncmp(state, "voice-", 6) == 0 || strcmp(state, "settings-voice") == 0)
+    /* "voice-recording", "voice-transcribing" and "settings-voice" show voice
+     * as on, again without touching Settings: the gate's override only.
+     * Nothing starts the audio thread, COM or the push-to-talk filter
+     * (the demo itself does not call voice_feature_apply). "voice-read-aloud" sets its view
+     * directly and needs no override. With Voice saved on in the config, create_demo_session
+     * -> ai_feature_on -> voice_feature_apply runs as in normal use, so the reader is live and a
+     * press on a demo button starts a real reading. */
+    if (ui_demo_is_voice_input_state(state) || strcmp(state, "settings-voice") == 0)
         voice_gate_set_demo_override(1);
     int demo_local = (strcmp(state, "local") == 0);
 

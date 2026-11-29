@@ -8,6 +8,7 @@
 #include "dll_record.h"
 #include "notice_dlg.h"
 #include "voice_win.h"
+#include "chat_turn.h"
 #include "voice_config.h"
 #include "voice_ptt.h"
 
@@ -1237,6 +1238,13 @@ static LRESULT CALLBACK AiChatWndProc(HWND hwnd, UINT msg,
                 if (owner)
                     SendMessage(owner, WM_COMMAND,
                                 MAKEWPARAM(IDC_CHAT_THINKING_MODE, 0), lParam);
+                return 0;
+            }
+
+            /* IDC_CHAT_READ_ALOUD → the Read aloud button under a finished turn
+             * (lParam is the button row's item id; the reader decides). */
+            if (d && ctl_id == IDC_CHAT_READ_ALOUD) {
+                voice_read_clicked((int)lParam);
                 return 0;
             }
 
@@ -3070,9 +3078,10 @@ void ai_chat_apply_demo_extras(HWND hwnd, const char *state,
         if (strcmp(state, "empty") == 0) forced = AI_STATE_EMPTY;
         else if (strcmp(state, "nokey") == 0) forced = AI_STATE_NO_KEY;
         else if (strcmp(state, "nosession") == 0) forced = AI_STATE_NO_SESSION;
-        /* The voice states show the "Ask about this session" empty state, so
-         * the voice hint under it is on screen next to the mic button. */
-        else if (strncmp(state, "voice-", 6) == 0) forced = AI_STATE_EMPTY;
+        /* "voice-recording" and "voice-transcribing" show the "Ask about this
+         * session" empty state, so the voice hint under it is on screen next
+         * to the mic button. */
+        else if (ui_demo_is_voice_input_state(state)) forced = AI_STATE_EMPTY;
     }
     ai_chat_force_state(hwnd, forced);
 
@@ -3093,6 +3102,23 @@ void ai_chat_apply_demo_extras(HWND hwnd, const char *state,
         } else {
             ai_chat_voice_set_ui(hwnd, AIV_TRANSCRIBING, "Transcribing\xE2\x80\xA6");
         }
+    }
+
+    /* "voice-read-aloud": the Read aloud button under both finished replies,
+     * the earlier one idle and the later one reading (accent Stop). The view
+     * is set directly and the demo itself starts nothing. With Voice saved on in the config the
+     * feature is running as in normal use (create_demo_session reaches voice_feature_apply), so
+     * a press on a demo button is a real press and starts a real reading. */
+    if (state && strcmp(state, "voice-read-aloud") == 0 && d->hChatList) {
+        int first_id = -1, later_id = -1;
+        chat_turn_refresh(&d->msg_list, 1, 0);
+        for (ChatMsgItem *it = d->msg_list.head; it; it = it->next) {
+            if (it->type != CHAT_ITEM_AI_TEXT || !it->u.ai.turn_btn) continue;
+            if (first_id < 0) first_id = it->id;
+            later_id = it->id;
+        }
+        if (later_id == first_id) later_id = -1;   /* fewer than two buttons: none reads */
+        chat_listview_set_read_aloud(d->hChatList, 1, later_id, 0);
     }
 
     /* The Thinking row's mode in the gallery: "thinking" collapsed,
