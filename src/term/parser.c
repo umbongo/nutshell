@@ -828,6 +828,7 @@ void term_process(Terminal *term, const char *data, size_t len) {
                     term->csi_sub_mask = 0;
                     term->csi_overflow = false;
                     term->csi_private = false;
+                    term->csi_ignore = false;
                 } else if (c == ']') {
                     term->state = TERM_STATE_OSC;
                     term->osc_len = 0;
@@ -900,6 +901,16 @@ void term_process(Terminal *term, const char *data, size_t len) {
             case TERM_STATE_CSI:
                 if (c == '?') {
                     term->csi_private = true;
+                } else if ((c >= 0x3C && c <= 0x3E) || (c >= 0x20 && c <= 0x2F)) {
+                    /* A '<', '=' or '>' prefix or an intermediate byte makes
+                     * this a different control function from the plain
+                     * sequence with the same final byte, and none of those
+                     * is implemented: ESC[>4m is xterm's modifyOtherKeys,
+                     * not SGR 4 (underline), and ESC[<u is the kitty
+                     * keyboard pop, not restore-cursor. Dropping the byte
+                     * and running the rest left every row underlined after
+                     * a program that sets modifyOtherKeys had run. */
+                    term->csi_ignore = true;
                 } else if (isdigit(c)) {
                     if (term->csi_overflow) break; /* past the cap: dropped */
                     if (term->csi_param_count == 0) term->csi_param_count = 1;
@@ -940,16 +951,25 @@ void term_process(Terminal *term, const char *data, size_t len) {
                      * next one: only a CUP/HVP that homes sets it again. */
                     bool after_home = term->after_cup_home;
                     term->after_cup_home = false;
-                    if (term->csi_sub_mask != 0 &&
+                    if (term->csi_ignore) {
+                        /* Not a sequence this emulator implements. */
+                    } else if (term->csi_sub_mask != 0 &&
                             !(c == 'm' && !term->csi_private)) {
                         /* Only SGR defines sub-parameters; any other CSI
                          * carrying one is ignored whole (xterm, VTE). */
                     } else if (term->csi_private && (c == 'h' || c == 'l')) {
                         handle_private_mode(term, c == 'h');
+                    } else if (term->csi_private && c != 'J' && c != 'K') {
+                        /* '?' is DEC's private marker. DECSED and DECSEL
+                         * (ESC[?J, ESC[?K) erase like ED and EL here; any
+                         * other private sequence is not its plain namesake
+                         * (ESC[?u is the kitty keyboard query, ESC[?4m
+                         * XTQMODKEYS) and is ignored. */
                     } else {
                         handle_csi(term, (char)c, after_home);
                     }
                     term->csi_private = false;
+                    term->csi_ignore = false;
                     term->state = TERM_STATE_NORMAL;
                 }
                 break;
