@@ -632,3 +632,127 @@ int test_term_ich_raises_len(void) {
     term_free(t);
     TEST_END();
 }
+
+/* ---- CSI prefix and intermediate bytes ----
+ * A CSI sequence that starts with '<', '=' or '>' or carries an intermediate
+ * byte (0x20-0x2F) is a different control function from the plain sequence
+ * with the same final byte. ESC[>4m is xterm's modifyOtherKeys reset, not
+ * SGR 4: run as SGR it underlined every cell written afterwards. */
+
+static uint8_t cell_flags(Terminal *t, int row, int col) {
+    return t->lines[term_screen_to_phys(t, row)]->cells[col].attr.flags;
+}
+
+int test_term_csi_gt_m_is_not_sgr(void) {
+    TEST_BEGIN();
+    Terminal *t = term_init(5, 20, 20);
+    feed(t, "\x1B[>4mA");               /* modifyOtherKeys reset */
+    ASSERT_EQ(cell_flags(t, 0, 0) & TERM_ATTR_UNDERLINE, 0);
+    feed(t, "\x1B[>4;2mB");             /* modifyOtherKeys level 2 */
+    ASSERT_EQ(cell_flags(t, 0, 1) & (TERM_ATTR_UNDERLINE | TERM_ATTR_DIM), 0);
+    feed(t, "\x1B[>1mC");               /* would be bold */
+    ASSERT_EQ(cell_flags(t, 0, 2) & TERM_ATTR_BOLD, 0);
+    ASSERT_EQ(t->current_attr.flags, 0);
+    term_free(t);
+    TEST_END();
+}
+
+int test_term_csi_gt_m_does_not_reset_sgr(void) {
+    TEST_BEGIN();
+    Terminal *t = term_init(5, 20, 20);
+    feed(t, "\x1B[1m\x1B[>m\x1B[>0mA"); /* ESC[>m is not SGR 0 either */
+    ASSERT_TRUE((cell_flags(t, 0, 0) & TERM_ATTR_BOLD) != 0);
+    term_free(t);
+    TEST_END();
+}
+
+int test_term_csi_prefixed_u_keeps_cursor(void) {
+    TEST_BEGIN();
+    /* The kitty keyboard protocol's push, pop, set and query all end in
+     * 'u'; none is SCORC (restore cursor). */
+    static const char *const seqs[] = {
+        "\x1B[<u", "\x1B[<1u", "\x1B[>1u", "\x1B[=1;1u", "\x1B[?u"
+    };
+    for (size_t i = 0; i < sizeof seqs / sizeof seqs[0]; i++) {
+        Terminal *t = term_init(10, 20, 20);
+        feed(t, "\x1B[s");              /* save at 0,0 */
+        feed(t, "\x1B[4;6H");
+        feed(t, seqs[i]);
+        ASSERT_EQ(t->cursor.row, 3);
+        ASSERT_EQ(t->cursor.col, 5);
+        term_free(t);
+    }
+    TEST_END();
+}
+
+int test_term_csi_private_other_finals_ignored(void) {
+    TEST_BEGIN();
+    Terminal *t = term_init(10, 20, 20);
+    feed(t, "\x1B[?4mA");               /* XTQMODKEYS, not SGR 4 */
+    ASSERT_EQ(cell_flags(t, 0, 0) & TERM_ATTR_UNDERLINE, 0);
+    feed(t, "\x1B[4;6H\x1B[?1;2r");     /* XTRESTORE, not DECSTBM */
+    ASSERT_EQ(t->cursor.row, 3);
+    ASSERT_EQ(t->scroll_top, 0);
+    term_free(t);
+    TEST_END();
+}
+
+int test_term_csi_intermediate_ignored(void) {
+    TEST_BEGIN();
+    Terminal *t = term_init(10, 20, 20);
+    feed(t, "abc\r");
+    feed(t, "\x1B[2 @");                /* SL (shift left), not ICH */
+    ASSERT_EQ(cp(t, 0, 0), (uint32_t)'a');
+    feed(t, "\x1B[2 q");                /* DECSCUSR */
+    feed(t, "\x1B[!p");                 /* DECSTR */
+    feed(t, "\x1B[4;6H\x1B[2;5$r");     /* DECCARA, not DECSTBM */
+    ASSERT_EQ(t->scroll_top, 0);
+    ASSERT_EQ(t->cursor.row, 3);
+    ASSERT_EQ(t->cursor.col, 5);
+    ASSERT_EQ(cp(t, 0, 0), (uint32_t)'a');
+    term_free(t);
+    TEST_END();
+}
+
+int test_term_csi_ignore_does_not_leak(void) {
+    TEST_BEGIN();
+    Terminal *t = term_init(10, 20, 20);
+    feed(t, "\x1B[>4m\x1B[4mA");        /* the plain SGR after it still runs */
+    ASSERT_TRUE((cell_flags(t, 0, 0) & TERM_ATTR_UNDERLINE) != 0);
+    feed(t, "\x1B[0m\x1B[>c\x1B[>0q\x1B[?25l");
+    ASSERT_EQ(t->cursor.visible, false);
+    feed(t, "\x1B[<u\x1B[?25h");
+    ASSERT_EQ(t->cursor.visible, true);
+    feed(t, "\x1B[s\x1B[4;6H\x1B[>1u\x1B[u");
+    ASSERT_EQ(t->cursor.row, 0);        /* plain ESC[u still restores */
+    term_free(t);
+    TEST_END();
+}
+
+int test_term_csi_prefix_split_across_reads(void) {
+    TEST_BEGIN();
+    Terminal *t = term_init(5, 20, 20);
+    feed(t, "\x1B[>");
+    feed(t, "4");
+    feed(t, "mA");
+    ASSERT_EQ(cell_flags(t, 0, 0) & TERM_ATTR_UNDERLINE, 0);
+    term_free(t);
+    TEST_END();
+}
+
+int test_term_csi_private_erase_still_runs(void) {
+    TEST_BEGIN();
+    /* DECSED and DECSEL (ESC[?J, ESC[?K) erase like ED and EL here, and the
+     * private modes keep working. */
+    Terminal *t = term_init(5, 20, 20);
+    feed(t, "abc\x1B[1;1H\x1B[?K");
+    ASSERT_TRUE(cp(t, 0, 0) != (uint32_t)'a');
+    feed(t, "abc\x1B[?2J");
+    ASSERT_TRUE(cp(t, 0, 0) != (uint32_t)'a');
+    feed(t, "\x1B[?1049h");
+    ASSERT_TRUE(t->alt_screen_active);
+    feed(t, "\x1B[?1049l");
+    ASSERT_TRUE(!t->alt_screen_active);
+    term_free(t);
+    TEST_END();
+}

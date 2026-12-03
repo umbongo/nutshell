@@ -91,6 +91,7 @@ Terminal *term_init(int rows, int cols, int max_scrollback) {
     term->csi_sub_mask = 0;
     term->csi_overflow = false;
     term->csi_private = false;
+    term->csi_ignore = false;
     term->osc_len = 0;
 
     term->saved_cursor.row = 0;

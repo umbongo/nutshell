@@ -90,6 +90,8 @@ typedef struct {
      * the last slot. */
     bool csi_overflow;
     bool csi_private;     /* true when CSI sequence has '?' prefix */
+    bool csi_ignore;      /* '<', '=', '>' prefix or an intermediate byte seen:
+                           * the sequence is consumed and not run */
     char osc_buffer[256];
     int osc_len;
     TermCursor saved_cursor;
