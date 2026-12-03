@@ -2,7 +2,7 @@
 
 # Nutshell SSH
 
-**Version**: v1.3.8 \
+**Version**: v1.3.9 \
 **Author**: Thomas Sulkiewicz
 
 ## Overview

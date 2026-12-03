@@ -693,6 +693,7 @@ int test_term_csi_private_other_finals_ignored(void) {
     feed(t, "\x1B[4;6H\x1B[?1;2r");     /* XTRESTORE, not DECSTBM */
     ASSERT_EQ(t->cursor.row, 3);
     ASSERT_EQ(t->scroll_top, 0);
+    ASSERT_EQ(t->scroll_bot, 9);        /* run as DECSTBM it would be 1 */
     term_free(t);
     TEST_END();
 }
@@ -707,6 +708,7 @@ int test_term_csi_intermediate_ignored(void) {
     feed(t, "\x1B[!p");                 /* DECSTR */
     feed(t, "\x1B[4;6H\x1B[2;5$r");     /* DECCARA, not DECSTBM */
     ASSERT_EQ(t->scroll_top, 0);
+    ASSERT_EQ(t->scroll_bot, 9);
     ASSERT_EQ(t->cursor.row, 3);
     ASSERT_EQ(t->cursor.col, 5);
     ASSERT_EQ(cp(t, 0, 0), (uint32_t)'a');

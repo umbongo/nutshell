@@ -1197,6 +1197,14 @@ Open, in priority order:
       never runs while the mouse is captured; tests that write fixed file names under the
       shared temp directory collide when several worktrees test at once (give each run its
       own directory).
+- [ ] Parser gaps found in the review of PR #133 (v1.3.9, prefixed CSI sequences; hand
+      checks in `docs/test-log/v1.3.9-csi-prefix.md`), all older than it: a C0 byte, ESC,
+      CAN or SUB inside a CSI is dropped (xterm runs the C0, restarts on ESC, cancels on
+      CAN and SUB), so a cut-short sequence followed by `ESC[1mX` prints `1mX`;
+      `handle_private_mode` acts on the first parameter only (`ESC[?12;25h` does not show
+      the cursor); there is no string state for DCS, APC, PM or SOS and only `( ) * + #`
+      take a following byte after ESC, so an XTGETTCAP or kitty-graphics query prints
+      its payload.
 
 Process (CLAUDE.md): hand off wherever possible; Opus orchestrates a multi-step
 package and reviews diffs, Sonnet writes code and tests, the main session keeps the
