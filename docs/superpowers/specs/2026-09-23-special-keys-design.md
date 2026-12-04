@@ -71,7 +71,8 @@ the transport kind, tested natively for every row:
 - Insert/Delete/PgUp/PgDn `CSI 2/3/5/6;m ~`;
 - F1-F4 `SS3 P/Q/R/S`, modified `CSI 1;m P-S`; F5-F12 `CSI 15/17/18/19/20/21/23/24;m ~`;
 - Shift+Tab `CSI Z`; Ctrl+Space `0x00`;
-- Backspace: `0x7F` for a local session, `0x08` for SSH (section 7);
+- Backspace: `0x7F`; with Ctrl, `0x08` over SSH and telnet (decided 2026-12-04, section 7;
+  until v1.3.9 it was `0x08` for SSH);
 - Alt with a printable key: `ESC` followed by the character (xterm's `metaSendsEscape`);
   Alt with a special key: the `;m` form. Ctrl+Alt+letter: `ESC` then the control byte.
 

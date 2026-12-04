@@ -19,7 +19,8 @@
  *   F5-F12              CSI 15/17/18/19/20/21/23/24 ~, with ;m before the ~
  *   Tab                 0x09; Shift+Tab CSI Z; Alt prefixes ESC; Ctrl ignored
  *   Backspace           0x7F; with Ctrl, 0x08 over SSH or telnet (section 7);
- *                       Alt prefixes ESC; Ctrl and Shift are ignored
+ *                       Alt prefixes ESC; Shift is ignored, and Ctrl in a
+ *                       local session
  *   a character         the byte itself; with Ctrl, X11's control mapping
  *                       (below); with Alt, ESC then the (possibly
  *                       control-mapped) byte -- so Ctrl+Alt+f is ESC 0x06
