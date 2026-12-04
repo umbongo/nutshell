@@ -664,14 +664,29 @@ int test_local_pty_records_mouse_modes(void)
     raw[got] = '\0';
     dlog_shutdown();
 
-    RPT("  [mouse modes] child ready=%s; raw output (%u bytes) contains: "
-        "?1000h %s, ?1002h %s, ?1003h %s, ?1006h %s\n",
+    /* Scan every "\e[?<params>h" (the recorder shows ESC as \e), split the
+     * parameters on ';', so a combined request such as ?1003;1006h counts. */
+    static const int MODES[4] = { 1000, 1002, 1003, 1006 };
+    int seen[4] = { 0, 0, 0, 0 };
+    for (const char *q = raw; (q = strstr(q, "\\e[?")) != NULL; q += 4) {
+        const char *p = q + 4;
+        const char *e = p;
+        while ((*e >= '0' && *e <= '9') || *e == ';') e++;
+        if (*e != 'h') continue;
+        while (p < e) {
+            int v = 0;
+            while (p < e && *p != ';') v = v * 10 + (*p++ - '0');
+            if (p < e) p++;
+            for (int m = 0; m < 4; m++)
+                if (v == MODES[m]) seen[m] = 1;
+        }
+    }
+    RPT("  [mouse modes] child ready=%s; raw output (%u bytes) asks for: "
+        "?1000h %s, ?1002h %s, ?1003h %s, ?1006h %s (alone or combined)\n",
         ready ? "yes" : "NO", (unsigned)got,
-        strstr(raw, "\\e[?1000h") ? "YES" : "no",
-        strstr(raw, "\\e[?1002h") ? "YES" : "no",
-        strstr(raw, "\\e[?1003h") ? "YES" : "no",
-        strstr(raw, "\\e[?1006h") ? "YES" : "no");
-    print_escaped("mouse modes", raw, got < 300u ? got : 300u);
+        seen[0] ? "YES" : "no", seen[1] ? "YES" : "no",
+        seen[2] ? "YES" : "no", seen[3] ? "YES" : "no");
+    print_escaped("mouse modes", raw, got);
 
     local_pty_close(pty);
     term_free(term);
