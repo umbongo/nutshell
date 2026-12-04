@@ -4,6 +4,7 @@
 #include <stdint.h>
 #include <stdbool.h>
 #include <stddef.h>
+#include "mouse_report.h"
 
 #define TERM_ATTR_BOLD      (1 << 0)
 #define TERM_ATTR_UNDERLINE (1 << 1)
@@ -149,6 +150,9 @@ typedef struct {
     /* Bracketed paste mode (?2004h/l): when true, wrap paste with \033[200~/201~ */
     bool bracketed_paste_mode;
 
+    /* Mouse reporting modes (?9, ?1000-1007, ?1015); see mouse_report.h. */
+    MouseModes mouse;
+
     /* Incremented in term_process() whenever it is called with len > 0.
      * Cheap "did anything arrive" signal for callers (e.g. the AI command
      * dispatcher) that need to detect terminal quiescence without diffing
@@ -217,6 +221,8 @@ void term_scroll(Terminal *term);
  * (application cursor keys, insert, bracketed paste). Keeps the scrollback and
  * the title; bumps erase_seq like ED 2; asks for a full redraw. */
 void term_reset(Terminal *term);
+/* Back to the default mouse modes (none, alt-scroll on); nothing else changes. */
+void term_reset_mouse(Terminal *term);
 /* Tab stops back to the default, every 8 columns (term_init, RIS). */
 void term_tabs_reset(Terminal *term);
 void term_scroll_up(Terminal *term, int top, int bot, int n);

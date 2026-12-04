@@ -1201,8 +1201,7 @@ Open, in priority order:
       checks in `docs/test-log/v1.3.9-csi-prefix.md`), all older than it: a C0 byte, ESC,
       CAN or SUB inside a CSI is dropped (xterm runs the C0, restarts on ESC, cancels on
       CAN and SUB), so a cut-short sequence followed by `ESC[1mX` prints `1mX`;
-      `handle_private_mode` acts on the first parameter only (`ESC[?12;25h` does not show
-      the cursor); there is no string state for DCS, APC, PM or SOS and only `( ) * + #`
+      there is no string state for DCS, APC, PM or SOS and only `( ) * + #`
       take a following byte after ESC, so an XTGETTCAP or kitty-graphics query prints
       its payload.
 

@@ -758,3 +758,72 @@ int test_term_csi_private_erase_still_runs(void) {
     term_free(t);
     TEST_END();
 }
+
+int test_term_private_mode_multi_param(void) {
+    TEST_BEGIN();
+    Terminal *t = term_init(5, 20, 20);
+    feed(t, "\x1B[?25l");
+    ASSERT_TRUE(!t->cursor.visible);
+    feed(t, "\x1B[?12;25h");
+    ASSERT_TRUE(t->cursor.visible);
+    feed(t, "\x1B[?1049h\x1B[?25h");
+    ASSERT_TRUE(t->alt_screen_active);
+    feed(t, "\x1B[?1049;25l");
+    ASSERT_TRUE(!t->alt_screen_active);
+    ASSERT_TRUE(!t->cursor.visible);
+    term_free(t);
+    TEST_END();
+}
+
+int test_term_mouse_modes_from_parser(void) {
+    TEST_BEGIN();
+    Terminal *t = term_init(5, 20, 20);
+    feed(t, "\x1B[?1000;1006h");
+    ASSERT_EQ(t->mouse.tracking, MOUSE_TRACK_NORMAL);
+    ASSERT_TRUE(t->mouse.sgr);
+    feed(t, "\x1B[?1003h");
+    ASSERT_EQ(t->mouse.tracking, MOUSE_TRACK_ANY);
+    feed(t, "\x1B[?1000l");
+    ASSERT_EQ(t->mouse.tracking, MOUSE_TRACK_NONE);
+    ASSERT_TRUE(t->mouse.alt_scroll);
+    feed(t, "\x1B[?1007l");
+    ASSERT_TRUE(!t->mouse.alt_scroll);
+    term_free(t);
+    TEST_END();
+}
+
+int test_term_reset_clears_mouse_modes(void) {
+    TEST_BEGIN();
+    Terminal *t = term_init(5, 20, 20);
+    feed(t, "\x1B[?1003;1006h\x1B[?1007l");
+    feed(t, "\x1B" "c");
+    ASSERT_EQ(t->mouse.tracking, MOUSE_TRACK_NONE);
+    ASSERT_TRUE(!t->mouse.sgr);
+    ASSERT_TRUE(t->mouse.alt_scroll);
+    term_free(t);
+    TEST_END();
+}
+
+int test_term_reset_mouse_helper(void) {
+    TEST_BEGIN();
+    Terminal *t = term_init(5, 20, 20);
+    feed(t, "\x1B[?25l\x1B[?2004h\x1B[?1002;1006h");
+    ASSERT_EQ(t->mouse.tracking, MOUSE_TRACK_BUTTON);
+    term_reset_mouse(t);
+    ASSERT_EQ(t->mouse.tracking, MOUSE_TRACK_NONE);
+    ASSERT_TRUE(!t->mouse.sgr);
+    ASSERT_TRUE(t->mouse.alt_scroll);
+    ASSERT_TRUE(!t->cursor.visible);
+    ASSERT_TRUE(t->bracketed_paste_mode);
+    term_free(t);
+    TEST_END();
+}
+
+int test_term_alt_exit_keeps_mouse_modes(void) {
+    TEST_BEGIN();
+    Terminal *t = term_init(5, 20, 20);
+    feed(t, "\x1B[?1049h\x1B[?1000h\x1B[?1049l");
+    ASSERT_EQ(t->mouse.tracking, MOUSE_TRACK_NORMAL);
+    term_free(t);
+    TEST_END();
+}
