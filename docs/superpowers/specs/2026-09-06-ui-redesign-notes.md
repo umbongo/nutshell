@@ -1033,7 +1033,7 @@ Open, in priority order:
       ramp; a hand-designed 16-colour palette per light theme would restore the distinctions.
       Also from that spec's Out of scope: answer OSC 11 (background colour query) so programs
       can detect a light background; default text on an explicit background stays raw.
-- [ ] Terminal selection follow-ups (spec `2026-10-20-putty-selection-design.md` section 4;
+- [x] Terminal selection follow-ups (spec `2026-10-20-putty-selection-design.md` section 4;
       the selection shipped in PR #74, Shift+click and middle-click extend, the click cycle,
       combining marks and the reflow drop order in PR #76; middle-click now extends, so
       middle-button paste is off the list; the scrollback-size setting and lazy allocation
@@ -1204,6 +1204,7 @@ Open, in priority order:
       there is no string state for DCS, APC, PM or SOS and only `( ) * + #`
       take a following byte after ESC, so an XTGETTCAP or kitty-graphics query prints
       its payload.
+- [ ] Mouse reporting (v1.3.11, PR pending; hand checks in `docs/test-log/v1.3.11-mouse-reporting.md`), follow-ups from the reviews: the wheel on a dead tab still on the alternate screen sends arrow keys to the closed connection (no regression: it did nothing before); `alt_tap_mouse_press` is not called for a reported `WM_RBUTTONDBLCLK`; a clamped release stores the unclamped `last_col`; the build/route/report block repeats in five handlers (a helper would do); `hwheel_accum` is not per session; the splitter's `SetCapture` is unguarded; a colon sub-parameter in a private-mode request is applied as its own mode; test gaps (two held buttons in motion, default-encoding modifier release and motion, utf8/urxvt cleared by ESC c, `Terminal.mouse` after `term_init`, a mislabelled Shift test); the ConPTY probe's digit accumulator can overflow on absurd input; `91-mouse.ps1` case (c) needs a positive click after the Shift click, (b) exactly-once checks.
 
 Process (CLAUDE.md): hand off wherever possible; Opus orchestrates a multi-step
 package and reviews diffs, Sonnet writes code and tests, the main session keeps the
