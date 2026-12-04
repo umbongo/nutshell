@@ -845,6 +845,8 @@ static void end_terminal_drag(HWND hwnd)
 {
     g_drag_session = NULL;
     g_drag_button = 0;
+    /* A reported button still held keeps the capture; its release gives it up. */
+    if (g_active_session && g_active_session->mouse.buttons_down != 0) return;
     if (hwnd && GetCapture() == hwnd) ReleaseCapture();
 }
 
@@ -904,7 +906,7 @@ static void start_terminal_drag(HWND hwnd, Session *s, int px, int py, int click
     if (g_drag_session && g_drag_session != s && g_drag_session->term)
         (void)selection_finish(&g_drag_session->sel, g_drag_session->term);
     g_drag_session = NULL;          /* a WM_CAPTURECHANGED from SetCapture finds no drag */
-    SetCapture(hwnd);
+    if (GetCapture() != hwnd) SetCapture(hwnd);   /* may already hold a reported button's */
     g_drag_session = s;
     g_drag_button = MK_LBUTTON;
     int row = 0, col = 0;
@@ -929,7 +931,7 @@ static void extend_terminal_drag_from(HWND hwnd, Session *s, int px, int py, int
     if (g_drag_session && g_drag_session != s && g_drag_session->term)
         (void)selection_finish(&g_drag_session->sel, g_drag_session->term);
     g_drag_session = NULL;          /* a WM_CAPTURECHANGED from SetCapture finds no drag */
-    SetCapture(hwnd);
+    if (GetCapture() != hwnd) SetCapture(hwnd);   /* may already hold a reported button's */
     g_drag_session = s;
     g_drag_button = button;
     int row = 0, col = 0;
@@ -4089,10 +4091,14 @@ static void mouse_send_event(HWND hwnd, Session *s, const MouseEvent *ev)
         mouse_trace(s, ev, n);
         session_send_bytes_to(hwnd, s, buf, n);
     }
-    if (ev->kind == MOUSE_EV_PRESS && s->mouse.buttons_down != 0 && !g_drag_session)
-        SetCapture(hwnd);
-    else if (ev->kind == MOUSE_EV_RELEASE)
+    /* Take the capture once (SetCapture on the window that holds it would
+     * send WM_CAPTURECHANGED to itself); give it back whenever no button is
+     * held, whatever the event was (tracking can go off while one is). */
+    if (ev->kind == MOUSE_EV_PRESS && s->mouse.buttons_down != 0 && !g_drag_session) {
+        if (GetCapture() != hwnd) SetCapture(hwnd);
+    } else {
         mouse_release_capture(hwnd, s);
+    }
 }
 
 /* Encode one key for the active session and send it. */
@@ -6809,6 +6815,11 @@ static LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lPara
         }
 
         case WM_CAPTURECHANGED: {
+            /* The capture moved to this very window (a second SetCapture, a
+             * selection drag starting while a reported button is held): it
+             * has not been lost, so neither the drag nor the program's
+             * buttons end. */
+            if ((HWND)lParam == hwnd) break;
             /* Capture taken away mid-drag (a dialog, Alt+Tab, another
              * SetCapture): end the drag where it stands, without copying.
              * With no drag (our own end_terminal_drag(), the splitter) it is
