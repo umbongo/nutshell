@@ -1123,9 +1123,16 @@ static SessionIo *session_io_ptr(Session *s)
  * (session_io_ssh(), src/config/ssh_io.c), so both pointers are cleared here.
  * A session that got as far as ssh_session_new() but never opened a channel
  * has no io at all; its session is freed directly. */
+static void mouse_release_capture(HWND hwnd, const Session *s);
 static void session_close_io(Session *s)
 {
     if (!s) return;
+    /* A dead transport cannot take the program's mouse: the tab goes back to
+     * local selection and wheel, and any capture a held button took is let go. */
+    if (s->term) term_reset_mouse(s->term);
+    mouse_tracker_forget(&s->mouse);
+    if (!g_active_session || g_active_session == s || g_active_session->mouse.buttons_down == 0)
+        mouse_release_capture(g_hwndTabs ? GetParent(g_hwndTabs) : NULL, s);
     if (s->io.ctx && s->io.close) {
         s->io.close(s->io.ctx);
         s->channel = NULL;
@@ -4054,7 +4061,7 @@ static void mouse_release_all(HWND hwnd, Session *s)
              "kind=release_all len=%zu", n);
         session_send_bytes_to(hwnd, s, buf, n);
     }
-    if (s == g_active_session) mouse_release_capture(hwnd, s);
+    mouse_release_capture(hwnd, s);
 }
 
 /* The MouseEvent for a client-area point (x, y) of the active session. */
@@ -4090,6 +4097,9 @@ static void mouse_send_event(HWND hwnd, Session *s, const MouseEvent *ev)
     if (n > 0) {
         mouse_trace(s, ev, n);
         session_send_bytes_to(hwnd, s, buf, n);
+        /* Reported clicks are user activity: the idle timeout and the AI
+         * keystroke guard must see them like keys and the wheel. */
+        s->last_user_input_tick = s->last_term_input_tick = GetTickCount();
     }
     /* Take the capture once (SetCapture on the window that holds it would
      * send WM_CAPTURECHANGED to itself); give it back whenever no button is
@@ -6616,12 +6626,14 @@ static LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lPara
         }
 
         case WM_RBUTTONDOWN:
+        case WM_RBUTTONDBLCLK:
         case WM_RBUTTONUP: {
+            bool rpress = (msg != WM_RBUTTONUP);
             if (msg == WM_RBUTTONDOWN && (GetKeyState(VK_MENU) & 0x8000)) alt_tap_mouse_press(&g_alt_tap);
             Session *ms = g_active_session;
             if (ms && ms->term) {
                 MouseEvent rev = mouse_make_event(ms,
-                    msg == WM_RBUTTONDOWN ? MOUSE_EV_PRESS : MOUSE_EV_RELEASE, 2,
+                    rpress ? MOUSE_EV_PRESS : MOUSE_EV_RELEASE, 2,
                     GET_X_LPARAM(lParam), GET_Y_LPARAM(lParam), (wParam & MK_CONTROL) != 0);
                 if (mouse_route_of(ms, &rev, wParam) == MOUSE_ROUTE_REPORT) {
                     /* A drag in progress owns the capture: no reported press. */
@@ -6630,7 +6642,7 @@ static LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lPara
                     return 0;
                 }
             }
-            if (msg == WM_RBUTTONUP) break;
+            if (msg == WM_RBUTTONUP || msg == WM_RBUTTONDBLCLK) break;
             /* Right-click pastes the clipboard */
             do_paste(hwnd);
             return 0;

@@ -113,7 +113,7 @@ The terminal emulates a VT100/ANSI-compatible display. It supports:
 - **Alternate screen buffer** (used by vim, nano, less, htop, etc.)
 - **Scroll regions** (DECSTBM — used by ncurses applications for smooth scrolling)
 - **Application cursor keys** mode (programs like vim switch arrow key sequences)
-- **xterm mouse tracking** (modes 9, 1000, 1002 and 1003, with SGR 1006 and the older encodings): a program that turns it on gets clicks, drags, motion and the wheel
+- **xterm mouse tracking** (modes 9, 1000, 1002 and 1003, in SGR (1006) or the default encoding): a program that turns it on gets clicks, drags, motion and the wheel
 - **OSC title** — accepted and stored, but not yet shown in the window or tab
 - **10,000-line scrollback** by default (configurable 100 to 50,000)
 
@@ -129,14 +129,14 @@ The terminal emulates a VT100/ANSI-compatible display. It supports:
 
 A program can ask for the mouse. htop, vim with `set mouse=a`, tmux with `set -g mouse on`, mc and Claude Code do. While one has it, Nutshell sends it clicks, drags, motion and the wheel instead of selecting, pasting or scrolling the history.
 
-- **Hold Shift** to get the mouse back: Shift+drag selects, Shift+click extends the selection, Shift+wheel scrolls the history and a Shift+right-click pastes
+- **Hold Shift** to get the mouse back: Shift+drag selects (Shift+click starts a new selection; Shift+middle-click extends it; add Alt for a rectangle), Shift+wheel scrolls the history and a Shift+right-click pastes
 - In **less** and **man**, which use the alternate screen but do not ask for the mouse, the wheel sends the arrow keys, so it scrolls the page
 - The mouse is the program's only while you are looking at the live screen; scroll back into history and it is yours again
 - If a program crashes and leaves the mouse on, so that clicks print stray characters, type `reset` to clear it. A new connection starts with the mouse off
 
 #### Text Selection and Clipboard
 
-These apply when no program has the mouse, or with Shift held.
+These apply when no program has the mouse. While one has it, hold Shift: Shift+click starts a selection, Shift+middle-click extends it and Shift+Alt+drag selects a rectangle.
 
 - **Click and drag** on the terminal to select text. Dragging above or below the terminal scrolls the history and the selection follows, so a selection can be longer than the window; the wheel still scrolls while you drag. The selection is held in the history, not the window: scrolling with the wheel, the scrollbar or Page Up/Down keeps it. Hold Alt while dragging to select a rectangle; each row's slice is copied as its own line.
 - **Double-click** selects a word (a path or a simple URL is one word, even when it wraps onto the next row); **triple-click** selects the whole line. Dragging after either extends by whole words or lines

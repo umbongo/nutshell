@@ -513,15 +513,16 @@ void term_tabs_reset(Terminal *term) {
         term->tab_stops[c / 8] |= (uint8_t)(1u << (c % 8));
 }
 
-/* RIS (ESC c): leave the alternate screen, then blank the primary screen and
- * put every piece of state the parser keeps back to its term_init value. The
- * scrollback and the window title stay (xterm keeps both). */
 void term_reset_mouse(Terminal *term) {
+    if (!term) return;
     mouse_modes_reset(&term->mouse);
     DLOG(DLOG_TERM, DLOG_DEBUG, term->log_id, "term.mouse_mode",
          "reset tracking=0 sgr=0 alt_scroll=1");
 }
 
+/* RIS (ESC c): leave the alternate screen, then blank the primary screen and
+ * put every piece of state the parser keeps back to its term_init value. The
+ * scrollback and the window title stay (xterm keeps both). */
 void term_reset(Terminal *term) {
     if (!term) return;
     term_alt_screen_exit(term);

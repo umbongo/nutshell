@@ -83,6 +83,14 @@ static size_t encode(const MouseModes *m, int b, bool release, int row, int col,
         memcpy(out, buf, (size_t)n);
         return (size_t)n;
     }
+    if (release) {
+        /* A release past the limit is sent at the limit, so the program
+         * never keeps a button down. */
+        if (col >= DEFAULT_MAX_CELL) col = DEFAULT_MAX_CELL - 1;
+        if (row >= DEFAULT_MAX_CELL) row = DEFAULT_MAX_CELL - 1;
+        x = col + 1;
+        y = row + 1;
+    }
     if (col < 0 || row < 0 || col >= DEFAULT_MAX_CELL || row >= DEFAULT_MAX_CELL) return 0;
     if (cap < 6) return 0;
     out[0] = '\x1b';

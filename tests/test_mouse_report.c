@@ -362,13 +362,42 @@ int test_mouse_release_clears_bit_when_nothing_sent(void)
     ASSERT_EQ(t.buttons_down, 0u);
     ASSERT_TRUE(!t.have_last);
 
-    /* default encoding: release past the 223 limit sends nothing, bit clears */
+    /* default encoding: release past the 223 limit is clamped, bit clears */
     memset(&t, 0, sizeof(t));
     modes_with(&m, 1000, false);
     e = ev(MOUSE_EV_PRESS, 0, 1, 1);
     ASSERT_TRUE(mouse_report_event(&t, &m, &e, out, sizeof(out)) > 0);
     e = ev(MOUSE_EV_RELEASE, 0, 1, 223);
-    ASSERT_EQ(mouse_report_event(&t, &m, &e, out, sizeof(out)), 0u);
+    ASSERT_EQ(mouse_report_event(&t, &m, &e, out, sizeof(out)), 6u);
+    ASSERT_EQ((unsigned char)out[4], 255u);
     ASSERT_EQ(t.buttons_down, 0u);
+    TEST_END();
+}
+
+int test_mouse_default_release_clamped(void)
+{
+    TEST_BEGIN();
+    MouseModes m;
+    MouseTracker t;
+    char out[MOUSE_REPORT_MAX];
+    MouseEvent e;
+
+    memset(&t, 0, sizeof(t));
+    modes_with(&m, 1000, false);
+    e = ev(MOUSE_EV_PRESS, 0, 5, 222);
+    ASSERT_EQ(mouse_report_event(&t, &m, &e, out, sizeof(out)), 6u);
+    e = ev(MOUSE_EV_RELEASE, 0, 5, 300);
+    ASSERT_EQ(mouse_report_event(&t, &m, &e, out, sizeof(out)), 6u);
+    ASSERT_EQ(out[0], '\x1b');
+    ASSERT_EQ(out[1], '[');
+    ASSERT_EQ(out[2], 'M');
+    ASSERT_EQ(out[3], '\x23');
+    ASSERT_EQ((unsigned char)out[4], 255u);
+    ASSERT_EQ((unsigned char)out[5], 32u + 6u);
+    ASSERT_EQ(t.buttons_down, 0u);
+
+    /* a press or motion past the limit is still dropped */
+    e = ev(MOUSE_EV_PRESS, 0, 5, 300);
+    ASSERT_EQ(mouse_report_event(&t, &m, &e, out, sizeof(out)), 0u);
     TEST_END();
 }

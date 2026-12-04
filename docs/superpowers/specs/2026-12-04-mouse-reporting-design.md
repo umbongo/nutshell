@@ -132,8 +132,8 @@ adds 32; modifier bits as above.
   release, where a release carries the released button's own code. The wheel has no
   release.
 - **Default encoding**: `CSI M` followed by three bytes `32+b`, `32+x`, `32+y`; a release
-  is button 3. An event whose column or row is above 223 is not sent (it cannot be
-  encoded); the program misses it, as with xterm.
+  is button 3. A press, motion or wheel event whose column or row is above 223 is not sent
+  (it cannot be encoded); a release is sent at 223, so the program never keeps a button down.
 
 ### 6.4 Capture and stuck buttons
 
@@ -145,7 +145,8 @@ adds 32; modifier bits as above.
   reported cell, then forgets them.
 - A release whose press was not reported (the press was Nutshell's, for example because
   Shift was down) is not reported; a press reported without Shift whose release comes with
-  Shift down is still reported. The decision follows the press.
+  Shift down is still reported. The decision follows the press. Any release clears its
+  button, whether or not bytes go out.
 - Tracking turned off while a button is reported down: forget the buttons, send nothing.
 - `session_send_bytes` writes to the active session and snaps its view live, so on a tab
   switch the releases for the old tab go out before the active session changes, or

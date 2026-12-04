@@ -218,7 +218,8 @@ void term_scroll(Terminal *term);
 /* RIS (ESC c), a full reset: leaves the alternate screen, blanks the primary
  * screen, and restores the attributes, cursor (shown, at home), saved cursor,
  * full-screen scroll region, tab stops and the modes the terminal keeps
- * (application cursor keys, insert, bracketed paste). Keeps the scrollback and
+ * (application cursor keys, insert, bracketed paste) and the mouse modes
+ * (term_reset_mouse). Keeps the scrollback and
  * the title; bumps erase_seq like ED 2; asks for a full redraw. */
 void term_reset(Terminal *term);
 /* Back to the default mouse modes (none, alt-scroll on); nothing else changes. */
