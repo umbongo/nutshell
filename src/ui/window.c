@@ -4390,11 +4390,13 @@ static bool key_on_keydown(HWND hwnd, WPARAM vk, LPARAM lParam)
             return true;
         }
     }
-    /* Backspace: DEL for a local session, BS over SSH (with Alt, ESC
-     * first). Ctrl+Backspace is left to its WM_CHAR (0x7F) as before. */
-    if (vk == VK_BACK && !ctrl) {
+    /* Backspace: DEL (with Alt, ESC first). Ctrl+Backspace: BS over SSH
+     * or telnet, DEL for a local session. The encoder decides; the queued
+     * WM_CHAR (0x08, or 0x7F with Ctrl) is dropped. Ctrl with Alt (AltGr)
+     * is left to its WM_CHAR as before. */
+    if (vk == VK_BACK && (!ctrl || ctrl_only)) {
         drop_queued_char(hwnd, lParam);
-        session_send_key(hwnd, NSK_BACKSPACE, 0, key_mods(shift, false, alt));
+        session_send_key(hwnd, NSK_BACKSPACE, 0, key_mods(shift, ctrl, alt));
         return true;
     }
     /* Shift+Tab: back-tab, CSI Z. Plain Tab is its WM_CHAR. */
