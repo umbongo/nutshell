@@ -137,6 +137,7 @@ Rules the code must follow (from the spec, sections 6.1-6.4):
 **Files:**
 - Modify: `src/ui/window.c`: the `Session` struct (about line 200, beside `wheel_accum`): add `MouseTracker mouse;`. Handlers: `WM_MOUSEWHEEL` (about 6435), `WM_RBUTTONDOWN` (6472), `WM_LBUTTONDOWN/DBLCLK` (about 6498), `WM_MBUTTONDOWN/DBLCLK` (6543), `WM_MOUSEMOVE` (6567), `WM_LBUTTONUP` (6593), `WM_MBUTTONUP` (6603), `WM_CAPTURECHANGED` (6608), `WM_KILLFOCUS` (6427), `WM_ACTIVATEAPP` (6360); add `WM_RBUTTONUP` and `WM_MOUSEHWHEEL`. Tab switch `on_tab_select` (about 1190). Reconnect (about 2946-2975). `session_send_bytes` (about 3986).
 - Modify: `src/core/shortcuts.c` rows at about lines 94-100, and README.md's generated block (regenerate with the recipe in `tests/test_shortcuts.c` around line 318).
+- Modify: README.md's prose (the maintainer asked on 2026-12-04 for the README to be updated): the **Features** list (about line 32) gains a line for mouse reporting; **Terminal** (about line 106) gains a bullet for xterm mouse tracking (modes 9, 1000, 1002, 1003, SGR 1006); a new `#### Mouse in programs` subsection after **Scrolling** says which programs get the mouse (htop, vim with `set mouse=a`, tmux with `set -g mouse on`, mc, Claude Code), that Shift gives it back for select, paste and scroll, that the wheel sends arrow keys in less and man, and that `reset` clears a mode a crashed program left on; the **Scrolling** "Mouse wheel" bullet and the **Text Selection** bullets say they apply when no program has the mouse, or with Shift. Plain prose in the README's existing style.
 - Modify: `docs/superpowers/specs/2026-09-06-ui-redesign-notes.md` lines about 1040 and 1104, which list mouse reporting as still to do: say it is built in this change.
 
 **Interfaces:**
@@ -157,7 +158,7 @@ Behaviour (spec 6.2-6.4, plus one call made while planning):
 - [ ] **Step 1: Update** `tests/test_shortcuts.c`'s expectations only if it pins row counts or text (read it first); regenerate README's block after Step 3. No new native test: this task is `src/ui` (the logic it calls is Task 1's).
 - [ ] **Step 2: Implement** the behaviour above in `window.c` and the rows in `shortcuts.c`.
 - [ ] **Step 3: Verify the build.** On `automaton`: `make -j3 release 2>&1 | grep -E "error|warning" ; echo $?` shows no error or warning (do not commit the exe); then `git restore build/win/nutshell.exe`. `make test 2>&1 | tail -1` (0 failed, the README block matches). `xvfb-run -a make wintest 2>&1 | grep -E "^Tests Run"` (0 failed). `make selftest-wine` (PASS).
-- [ ] **Step 4: Commit** `window.c`, `shortcuts.c`, `README.md` and the notes: `feat(ui): send the mouse to programs that ask for it; Shift keeps it`.
+- [ ] **Step 4: Commit** `window.c`, `shortcuts.c`, `README.md` (generated block and prose) and the notes: `feat(ui): send the mouse to programs that ask for it; Shift keeps it`.
 
 ---
 
