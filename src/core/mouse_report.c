@@ -110,7 +110,10 @@ size_t mouse_report_event(MouseTracker *t, const MouseModes *m, const MouseEvent
     bool x10 = (m->tracking == MOUSE_TRACK_X10);
     size_t n;
 
-    if (m->tracking == MOUSE_TRACK_NONE) return 0;
+    if (m->tracking == MOUSE_TRACK_NONE) {
+        mouse_tracker_forget(t);
+        return 0;
+    }
 
     switch (ev->kind) {
     case MOUSE_EV_PRESS:
@@ -118,7 +121,9 @@ size_t mouse_report_event(MouseTracker *t, const MouseModes *m, const MouseEvent
         b = ev->button;
         break;
     case MOUSE_EV_RELEASE:
-        if (x10 || ev->button < 0 || ev->button > 2) return 0;
+        if (ev->button < 0 || ev->button > 2) return 0;
+        t->buttons_down &= ~(1u << ev->button);   /* cleared even if nothing is sent */
+        if (x10) return 0;
         b = m->sgr ? ev->button : BTN_NONE;
         release = true;
         break;
@@ -148,7 +153,6 @@ size_t mouse_report_event(MouseTracker *t, const MouseModes *m, const MouseEvent
     if (n == 0) return 0;
 
     if (ev->kind == MOUSE_EV_PRESS) t->buttons_down |= 1u << ev->button;
-    else if (ev->kind == MOUSE_EV_RELEASE) t->buttons_down &= ~(1u << ev->button);
     t->last_row = ev->row;
     t->last_col = ev->col;
     t->have_last = true;

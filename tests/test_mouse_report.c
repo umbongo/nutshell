@@ -219,9 +219,11 @@ int test_mouse_x10_filter(void)
     e.ctrl = true; e.alt = true;
     n = mouse_report_event(&t, &m, &e, out, sizeof(out));
     ASSERT_TRUE(BEQ(out, n, "\x1b[<0;1;1M"));
+    ASSERT_EQ(t.buttons_down, 1u);
     e = ev(MOUSE_EV_RELEASE, 0, 0, 0);
     n = mouse_report_event(&t, &m, &e, out, sizeof(out));
     ASSERT_EQ(n, 0u);
+    ASSERT_EQ(t.buttons_down, 0u);
     e = ev(MOUSE_EV_MOTION, 0, 0, 1);
     n = mouse_report_event(&t, &m, &e, out, sizeof(out));
     ASSERT_EQ(n, 0u);
@@ -338,5 +340,35 @@ int test_mouse_encode_small_buffer(void)
     memset(&t, 0, sizeof(t));
     modes_with(&m, 1000, true);
     ASSERT_EQ(mouse_report_event(&t, &m, &e, out, sizeof(out)), 0u);
+    TEST_END();
+}
+
+int test_mouse_release_clears_bit_when_nothing_sent(void)
+{
+    TEST_BEGIN();
+    MouseModes m;
+    MouseTracker t;
+    char out[MOUSE_REPORT_MAX];
+    MouseEvent e;
+
+    /* tracking reset while held: the next event forgets the buttons */
+    memset(&t, 0, sizeof(t));
+    modes_with(&m, 1000, true);
+    e = ev(MOUSE_EV_PRESS, 0, 1, 1);
+    ASSERT_TRUE(mouse_report_event(&t, &m, &e, out, sizeof(out)) > 0);
+    mouse_modes_set(&m, 1000, false);
+    e = ev(MOUSE_EV_RELEASE, 0, 1, 1);
+    ASSERT_EQ(mouse_report_event(&t, &m, &e, out, sizeof(out)), 0u);
+    ASSERT_EQ(t.buttons_down, 0u);
+    ASSERT_TRUE(!t.have_last);
+
+    /* default encoding: release past the 223 limit sends nothing, bit clears */
+    memset(&t, 0, sizeof(t));
+    modes_with(&m, 1000, false);
+    e = ev(MOUSE_EV_PRESS, 0, 1, 1);
+    ASSERT_TRUE(mouse_report_event(&t, &m, &e, out, sizeof(out)) > 0);
+    e = ev(MOUSE_EV_RELEASE, 0, 1, 223);
+    ASSERT_EQ(mouse_report_event(&t, &m, &e, out, sizeof(out)), 0u);
+    ASSERT_EQ(t.buttons_down, 0u);
     TEST_END();
 }

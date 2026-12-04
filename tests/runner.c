@@ -3269,6 +3269,7 @@ int test_mouse_tracker_release_once(void);
 int test_mouse_tracker_motion_after_forget_cell(void);
 int test_mouse_release_all_tracking_off(void);
 int test_mouse_encode_small_buffer(void);
+int test_mouse_release_clears_bit_when_nothing_sent(void);
 
 /* test_key_encode.c */
 int test_key_arrows_unmodified_normal(void);
@@ -5682,6 +5683,7 @@ int main(void) {
     failed += test_mouse_tracker_motion_after_forget_cell();
     failed += test_mouse_release_all_tracking_off();
     failed += test_mouse_encode_small_buffer();
+    failed += test_mouse_release_clears_bit_when_nothing_sent();
 
     printf("\n--- Key Encode ---\n");
     failed += test_key_arrows_unmodified_normal();
