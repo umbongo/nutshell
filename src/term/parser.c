@@ -429,15 +429,28 @@ osc_done:
 
 static void handle_private_mode(Terminal *term, bool set)
 {
-    int mode = (term->csi_param_count > 0) ? term->csi_params[0] : 0;
-    switch (mode) {
-        case 1:    term->app_cursor_keys = set; break;
-        case 25:   term->cursor.visible  = set; break;
-        case 1049: if (set) term_alt_screen_enter(term);
-                   else     term_alt_screen_exit(term);
-                   break;
-        case 2004: term->bracketed_paste_mode = set; break;
-        default:   break; /* ignore unknown private modes */
+    MouseTracking old_track = term->mouse.tracking;
+    bool old_sgr = term->mouse.sgr;
+    bool old_scroll = term->mouse.alt_scroll;
+    int count = (term->csi_param_count > 0) ? term->csi_param_count : 1;
+    for (int i = 0; i < count; i++) {
+        int mode = (term->csi_param_count > 0) ? term->csi_params[i] : 0;
+        switch (mode) {
+            case 1:    term->app_cursor_keys = set; break;
+            case 25:   term->cursor.visible  = set; break;
+            case 1049: if (set) term_alt_screen_enter(term);
+                       else     term_alt_screen_exit(term);
+                       break;
+            case 2004: term->bracketed_paste_mode = set; break;
+            default:   (void)mouse_modes_set(&term->mouse, mode, set); break;
+        }
+    }
+    if (term->mouse.tracking != old_track || term->mouse.sgr != old_sgr ||
+        term->mouse.alt_scroll != old_scroll) {
+        DLOG(DLOG_TERM, DLOG_DEBUG, term->log_id, "term.mouse_mode",
+             "tracking=%d->%d sgr=%d->%d alt_scroll=%d->%d",
+             (int)old_track, (int)term->mouse.tracking,
+             old_sgr, term->mouse.sgr, old_scroll, term->mouse.alt_scroll);
     }
 }
 

@@ -870,6 +870,11 @@ int test_term_csi_intermediate_ignored(void);
 int test_term_csi_ignore_does_not_leak(void);
 int test_term_csi_prefix_split_across_reads(void);
 int test_term_csi_private_erase_still_runs(void);
+int test_term_private_mode_multi_param(void);
+int test_term_mouse_modes_from_parser(void);
+int test_term_reset_clears_mouse_modes(void);
+int test_term_reset_mouse_helper(void);
+int test_term_alt_exit_keeps_mouse_modes(void);
 int test_term_hts_in_pending_wrap(void);
 int test_term_tbc_in_pending_wrap(void);
 int test_term_wrap_flag_below_region(void);
@@ -3253,6 +3258,24 @@ int test_vais_sse_null_error_member(void);
 int test_vais_sse_unknown_event_name(void);
 int test_vais_resolve_shared_key_message(void);
 int test_framework_skip_after_failure_fails(void);
+
+/* test_mouse_report.c */
+int test_mouse_modes_defaults(void);
+int test_mouse_modes_last_set_wins(void);
+int test_mouse_modes_unknown(void);
+int test_mouse_route_table(void);
+int test_mouse_route_wheel_arrows(void);
+int test_mouse_encode_sgr(void);
+int test_mouse_encode_default(void);
+int test_mouse_encode_default_limit(void);
+int test_mouse_x10_filter(void);
+int test_mouse_motion_modes(void);
+int test_mouse_tracker_release_once(void);
+int test_mouse_tracker_motion_after_forget_cell(void);
+int test_mouse_release_all_tracking_off(void);
+int test_mouse_encode_small_buffer(void);
+int test_mouse_release_clears_bit_when_nothing_sent(void);
+int test_mouse_default_release_clamped(void);
 
 /* test_key_encode.c */
 int test_key_arrows_unmodified_normal(void);
@@ -5650,6 +5673,24 @@ int main(void) {
     failed += test_base64_small_buffer();
     failed += test_base64_binary();
     failed += test_base64_decode_roundtrip();
+
+    printf("\n--- Mouse Report ---\n");
+    failed += test_mouse_modes_defaults();
+    failed += test_mouse_modes_last_set_wins();
+    failed += test_mouse_modes_unknown();
+    failed += test_mouse_route_table();
+    failed += test_mouse_route_wheel_arrows();
+    failed += test_mouse_encode_sgr();
+    failed += test_mouse_encode_default();
+    failed += test_mouse_encode_default_limit();
+    failed += test_mouse_x10_filter();
+    failed += test_mouse_motion_modes();
+    failed += test_mouse_tracker_release_once();
+    failed += test_mouse_tracker_motion_after_forget_cell();
+    failed += test_mouse_release_all_tracking_off();
+    failed += test_mouse_encode_small_buffer();
+    failed += test_mouse_release_clears_bit_when_nothing_sent();
+    failed += test_mouse_default_release_clamped();
 
     printf("\n--- Key Encode ---\n");
     failed += test_key_arrows_unmodified_normal();
@@ -8407,6 +8448,11 @@ int main(void) {
     failed += test_term_csi_ignore_does_not_leak();
     failed += test_term_csi_prefix_split_across_reads();
     failed += test_term_csi_private_erase_still_runs();
+    failed += test_term_private_mode_multi_param();
+    failed += test_term_mouse_modes_from_parser();
+    failed += test_term_reset_clears_mouse_modes();
+    failed += test_term_reset_mouse_helper();
+    failed += test_term_alt_exit_keeps_mouse_modes();
     failed += test_term_hts_in_pending_wrap();
     failed += test_term_tbc_in_pending_wrap();
     failed += test_term_wrap_flag_below_region();

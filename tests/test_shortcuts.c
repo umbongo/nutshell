@@ -453,7 +453,7 @@ int test_shortcuts_filtered_off_drops_ai_rows(void)
     ASSERT_EQ((int)k, 6);
     int mouse = 0;
     for (size_t i = 0; i < n; i++) if (strcmp(out[i].section, "Mouse") == 0) mouse++;
-    ASSERT_EQ(mouse, 7);
+    ASSERT_EQ(mouse, 9);
     TEST_END();
 }
 

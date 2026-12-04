@@ -1033,12 +1033,12 @@ Open, in priority order:
       ramp; a hand-designed 16-colour palette per light theme would restore the distinctions.
       Also from that spec's Out of scope: answer OSC 11 (background colour query) so programs
       can detect a light background; default text on an explicit background stays raw.
-- [ ] Terminal selection follow-ups (spec `2026-10-20-putty-selection-design.md` section 4;
+- [x] Terminal selection follow-ups (spec `2026-10-20-putty-selection-design.md` section 4;
       the selection shipped in PR #74, Shift+click and middle-click extend, the click cycle,
       combining marks and the reflow drop order in PR #76; middle-click now extends, so
       middle-button paste is off the list; the scrollback-size setting and lazy allocation
-      shipped in PR #93): mouse reporting to applications is what is left (see
-      "Local shell follow-ups").
+      shipped in PR #93): mouse reporting to applications is built in the
+      mouse-reporting change (spec `2026-12-04-mouse-reporting-design.md`); nothing is left here.
 - [ ] Top-anchored reflow for ConPTY sessions, slices 3-6 of
       `2026-10-19-conpty-resize-probe-and-reflow.md` (top mode and the reconnect push,
       the 100 ms throttle with its starved-timer check, DPI reorder, logging, the
@@ -1101,8 +1101,8 @@ Open, in priority order:
       is gone as a shell (maintainer, 2026-09-24; v1.2.14), so no embedding decision is
       needed; move the dispatcher out of `src/ui` so it can
       be tested natively; a timeout for commands that never return; WSL; tab title from
-      the shell's directory (OSC 7); mouse reporting (special-keys spec section 5, own
-      spec); Backspace on SSH and a per-profile terminal type (special-keys spec 7).
+      the shell's directory (OSC 7); (mouse reporting is built in the 2026-12-04
+      mouse-reporting change); Backspace on SSH and a per-profile terminal type (special-keys spec 7).
 - [ ] CI review follow-ups (2026-09-10 review; the libssh2 part was done 2026-09-24):
       `src/ui` is never scanned (since PR #81 that includes the telnet socket backend
       `src/ui/telnet_io.c`) -- consider a Windows CodeQL run; `.gitattributes` exists
@@ -1201,10 +1201,10 @@ Open, in priority order:
       checks in `docs/test-log/v1.3.9-csi-prefix.md`), all older than it: a C0 byte, ESC,
       CAN or SUB inside a CSI is dropped (xterm runs the C0, restarts on ESC, cancels on
       CAN and SUB), so a cut-short sequence followed by `ESC[1mX` prints `1mX`;
-      `handle_private_mode` acts on the first parameter only (`ESC[?12;25h` does not show
-      the cursor); there is no string state for DCS, APC, PM or SOS and only `( ) * + #`
+      there is no string state for DCS, APC, PM or SOS and only `( ) * + #`
       take a following byte after ESC, so an XTGETTCAP or kitty-graphics query prints
       its payload.
+- [ ] Mouse reporting (v1.3.11, PR pending; hand checks in `docs/test-log/v1.3.11-mouse-reporting.md`), follow-ups from the reviews: the wheel on a dead tab still on the alternate screen sends arrow keys to the closed connection (no regression: it did nothing before); `alt_tap_mouse_press` is not called for a reported `WM_RBUTTONDBLCLK`; a clamped release stores the unclamped `last_col`; the build/route/report block repeats in five handlers (a helper would do); `hwheel_accum` is not per session; the splitter's `SetCapture` is unguarded; a colon sub-parameter in a private-mode request is applied as its own mode; test gaps (two held buttons in motion, default-encoding modifier release and motion, utf8/urxvt cleared by ESC c, `Terminal.mouse` after `term_init`, a mislabelled Shift test); the ConPTY probe's digit accumulator can overflow on absurd input; `91-mouse.ps1` case (c) needs a positive click after the Shift click, (b) exactly-once checks.
 
 Process (CLAUDE.md): hand off wherever possible; Opus orchestrates a multi-step
 package and reviews diffs, Sonnet writes code and tests, the main session keeps the

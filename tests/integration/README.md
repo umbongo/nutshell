@@ -51,6 +51,7 @@ driver in name order (so they share its scope — `Invoke-Case`, `$Artifacts`,
 | `cases\80-local-shell.ps1` | `local_shell` (`--local`: echo, exit, silent reconnect) and `local_shell_powershell` (a saved local profile running `powershell.exe -NoLogo`: prompt, two-line paste, Ctrl+C on `Start-Sleep`, exit) |
 | `cases\85-telnet.ps1` | telnet against a scripted loopback responder (`Start-TelnetResponder`/`Stop-TelnetResponder`, a `TcpListener` in its own runspace; no real device): `telnet_autologin_never_logs_password`, `telnet_port_refused_reports_in_tab`, `telnet_port_check_is_passive_and_echoes_locally`, `telnet_password_box_asks_and_sends`, plus `ssh_password_box_cancel_reports_in_tab` (needs the SSH host). Status lines are written to the terminal only, so they are read back with Edit > Select All and the clipboard, not from the session log |
 | `cases\90-keys.ps1` | special keys: F-keys, Alt+letter, Shift+Tab/Ctrl+arrows, Ctrl+Space, PgUp/PgDn by screen, the Send Key menu (including "Send Next Key with Alt"), Backspace over SSH, Ctrl+W/T vs. Ctrl+Shift+W/T |
+| `cases\91-mouse.ps1` | mouse reporting: SGR and default-encoding click reports, Shift+click kept for Nutshell, the wheel in `less` on the alternate screen |
 | `cases\95-ai-select.ps1` | character selection in the AI panel under `--ui-demo=chat`: exact copy, across items, auto-scroll, Edit > Copy and focus |
 | `cases\97-voice.ps1` | `voice_live_dictation_fixture` and `voice_conversation_card_fixture`: voice fed from a synthesised WAV through the harness-only exe `build\win\nutshell-it.exe` (written, unrun; tier `ai`) |
 
@@ -269,6 +270,10 @@ touches before marking its pull request ready.
 | `send_key_alt_next_prefixes_escape` | Edit > Send Key > Send Next Key with Alt (`WM_COMMAND` 2059) arms the one-shot; a plain `f` key-down with no Alt held arrives as exactly one `^[f`, proving the one-shot -- not a real Alt chord -- supplied the ESC prefix |
 | `backspace_sends_del_over_ssh` | Backspace sends DEL (`^?`, 0x7F) over SSH, read back from `cat -v` |
 | `ctrl_backspace_sends_bs_over_ssh` | Ctrl+Backspace sends BS (`^H`, 0x08) over SSH and its `WM_CHAR` (DEL) does not leak: exactly one `^H`, no `^?` |
+| `mouse_click_reports_sgr` | (written, unrun) with `?1000;1006h` set, a posted left click at row 3, col 4 reaches `cat -v` as exactly one `^[[<0;5;4M` press and one `^[[<0;5;4m` release |
+| `mouse_click_reports_default_encoding` | (written, unrun) with only `?1000h`, the click arrives as `ESC [ M` plus three bytes (press ` %$`, release `#%$`) and no SGR report |
+| `mouse_shift_click_not_reported` | (written, unrun) with `?1000;1006h`, a click posted with `MK_SHIFT` in its wParam sends nothing to the program |
+| `mouse_wheel_scrolls_less` | (written, unrun) in `less` on a 200-line file (alternate screen, no mouse mode) one posted wheel notch down moves the view: a line number past the first screen is drawn |
 | `ai_panel_select_copy` | `--ui-demo=chat`: drag over "mounts first:" in the reply (rects from `Get-NutshellChatWordRect`, no hardcoded coordinates), nothing copied on release, Ctrl+C posted to the list copies exactly `mounts first:`; no SSH host or AI key needed |
 | `ai_panel_select_across_items` | `--ui-demo=chat`: drag from "disk" in the user bubble to "found" in the reply, across the open Thinking body and an `[EXEC]` command; the clipboard equals the golden of `tests/test_ui_demo.c` exactly |
 | `ai_panel_select_scrolls` | `--ui-demo=chat` in a short window: the reply's last line starts below the list; a drag held past the bottom edge auto-scrolls and the copy runs from "disk" to the reply's last line |

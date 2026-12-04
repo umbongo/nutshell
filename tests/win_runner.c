@@ -343,12 +343,14 @@ int test_local_pty_close_with_sleeping_grandchild(void);
 int test_local_pty_records_opening_bytes(void);
 int test_local_pty_records_key_mapping(void);
 int test_local_pty_records_fullscreen_modes(void);
+int test_local_pty_records_mouse_modes(void);
 int test_local_pty_powershell_settles_after_command_error(void);
 int test_key_layout_records_ctrl_space(void);
 int test_local_pty_open_ex_passes_pcon_flags(void);
 int test_local_pty_console_probe_dumps(void);
 int test_local_pty_resize_parity(void);
 int nspty_key_dump_main(void);
+int nspty_mouse_probe_main(void);
 int nsprobe_console_main(const char *scenario, const char *dump_path);
 
 /* ---- why the ConPTY cases run in a re-executed child --------------------
@@ -389,10 +391,13 @@ int nsprobe_console_main(const char *scenario, const char *dump_path);
 /* test_local_pty_records_key_mapping runs this executable again, under a
  * pseudo-console, as the program whose console input it records. */
 #define KEY_DUMP_FLAG  "--dump-keys"
+/* test_local_pty_records_mouse_modes runs this executable again as a console
+ * program that enables mouse input. */
+#define MOUSE_PROBE_FLAG "--mouse-probe"
 /* test_local_pty_console_probe_dumps (and the resize parity case) run this
  * executable again as the console program whose buffer they read back. */
 #define CONSOLE_PROBE_FLAG "--console-probe"
-#define PTY_CASE_COUNT 10
+#define PTY_CASE_COUNT 11
 
 struct PtyCase { const char *name; int (*fn)(void); };
 
@@ -408,6 +413,8 @@ static int run_pty_cases(void)
           test_local_pty_records_key_mapping },
         { "test_local_pty_records_fullscreen_modes",
           test_local_pty_records_fullscreen_modes },
+        { "test_local_pty_records_mouse_modes",
+          test_local_pty_records_mouse_modes },
         { "test_local_pty_powershell_settles_after_command_error",
           test_local_pty_powershell_settles_after_command_error },
         { "test_key_layout_records_ctrl_space",
@@ -526,6 +533,8 @@ int main(int argc, char **argv)
 {
     if (argc >= 2 && strcmp(argv[1], KEY_DUMP_FLAG) == 0)
         return nspty_key_dump_main();
+    if (argc >= 2 && strcmp(argv[1], MOUSE_PROBE_FLAG) == 0)
+        return nspty_mouse_probe_main();
     if (argc >= 4 && strcmp(argv[1], CONSOLE_PROBE_FLAG) == 0)
         return nsprobe_console_main(argv[2], argv[3]);
     if (argc >= 3 && strcmp(argv[1], PTY_CHILD_FLAG) == 0) {

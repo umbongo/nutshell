@@ -115,6 +115,7 @@ Terminal *term_init(int rows, int cols, int max_scrollback) {
     term->primary_lines       = NULL;
     term->full_redraw_needed  = false;
     term->bracketed_paste_mode = false;
+    mouse_modes_reset(&term->mouse);
     term->write_seq            = 0;
     term->log_id               = 0;
     term->lines_recycled         = 0;
@@ -512,6 +513,13 @@ void term_tabs_reset(Terminal *term) {
         term->tab_stops[c / 8] |= (uint8_t)(1u << (c % 8));
 }
 
+void term_reset_mouse(Terminal *term) {
+    if (!term) return;
+    mouse_modes_reset(&term->mouse);
+    DLOG(DLOG_TERM, DLOG_DEBUG, term->log_id, "term.mouse_mode",
+         "reset tracking=0 sgr=0 alt_scroll=1");
+}
+
 /* RIS (ESC c): leave the alternate screen, then blank the primary screen and
  * put every piece of state the parser keeps back to its term_init value. The
  * scrollback and the window title stay (xterm keeps both). */
@@ -540,6 +548,7 @@ void term_reset(Terminal *term) {
     term->app_cursor_keys = false;
     term->insert_mode = false;
     term->bracketed_paste_mode = false;
+    mouse_modes_reset(&term->mouse);
     term_tabs_reset(term);
 
     term->erase_seq++;              /* a whole-screen erase, as ED 2 counts */

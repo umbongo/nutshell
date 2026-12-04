@@ -580,6 +580,119 @@ int test_local_pty_records_fullscreen_modes(void)
     TEST_END();
 }
 
+/* The mouse probe child: `test_runner.exe --mouse-probe` (tests/win_runner.c)
+ * lands here. It turns on console mouse input the way a mouse-aware console
+ * program does (ENABLE_MOUSE_INPUT with ENABLE_EXTENDED_FLAGS, quick-edit
+ * off) so the parent can see whether ConPTY asks the terminal for xterm
+ * mouse modes. 'Q' (or 20 s) ends it. */
+int nspty_mouse_probe_main(void)
+{
+    HANDLE in = GetStdHandle(STD_INPUT_HANDLE);
+    (void)SetConsoleMode(in, ENABLE_EXTENDED_FLAGS | ENABLE_MOUSE_INPUT
+                             | ENABLE_WINDOW_INPUT);
+    printf("MOUSEPROBE READY\r\n");
+    fflush(stdout);
+    ULONGLONG deadline = GetTickCount64() + 20000u;
+    while (GetTickCount64() < deadline) {
+        if (WaitForSingleObject(in, 200u) != WAIT_OBJECT_0) continue;
+        INPUT_RECORD rec[16];
+        DWORD n = 0;
+        if (!ReadConsoleInputW(in, rec, 16u, &n)) break;
+        for (DWORD i = 0; i < n; i++) {
+            if (rec[i].EventType == KEY_EVENT && rec[i].Event.KeyEvent.bKeyDown
+                && rec[i].Event.KeyEvent.uChar.UnicodeChar == L'Q')
+                return 0;
+        }
+    }
+    return 0;
+}
+
+/* Run a console program that enables mouse input under the pseudo-console
+ * and record whether ConPTY asks the terminal for xterm mouse reporting
+ * (?1000h, ?1002h, ?1003h, ?1006h). Records only: Wine and Windows differ
+ * (mouse-reporting design spec, 6.5). */
+int test_local_pty_records_mouse_modes(void)
+{
+    TEST_BEGIN();
+
+    char self[MAX_PATH];
+    (void)GetModuleFileNameA(NULL, self, (DWORD)sizeof(self));
+    char cmd[MAX_PATH * 2];
+    (void)snprintf(cmd, sizeof(cmd), "\"%s\" --mouse-probe", self);
+
+    LocalShellSpec spec;
+    spec_for(&spec, cmd);
+    char err[512];
+    err[0] = '\0';
+    LocalPty *pty = local_pty_open(&spec, 100, 30, err, sizeof(err));
+    if (!pty) {
+        RPT("  [mouse modes] local_pty_open failed: %s\n", err);
+        TEST_END();
+    }
+    Terminal *term = term_init(30, 100, 200);
+    if (!term) { local_pty_close(pty); TEST_END(); }
+
+    char tmp_dir[MAX_PATH];
+    DWORD n = GetTempPathA((DWORD)sizeof(tmp_dir), tmp_dir);
+    if (n == 0u || n >= sizeof(tmp_dir)) tmp_dir[0] = '\0';
+    {
+        DlogStartInfo si;
+        memset(&si, 0, sizeof(si));
+        si.exe_dir = tmp_dir;
+        si.exe_path = "test_runner.exe";
+        si.version = "wintest";
+        si.pid = (unsigned)GetCurrentProcessId();
+        (void)dlog_start(&si);
+        DlogConfig cfg;
+        dlog_config_defaults(&cfg);
+        cfg.enabled = 1;
+        cfg.levels[DLOG_TERM] = DLOG_LVL_TRACE;
+        cfg.include_content = 1;
+        cfg.recorder = 1;
+        cfg.recorder_level = DLOG_LVL_TRACE;
+        (void)snprintf(cfg.dir, sizeof(cfg.dir), "%.200snutshell_wintest_logs", tmp_dir);
+        dlog_apply(&cfg);
+    }
+
+    int ready = wait_for_screen(pty, term, "MOUSEPROBE READY", 5000);
+    drain(pty, term, 1500);
+    (void)local_pty_write(pty, "Q", 1);
+    drain(pty, term, 500);
+
+    static char raw[262144];
+    size_t got = dlog_recorder_copy(raw, sizeof(raw) - 1u);
+    raw[got] = '\0';
+    dlog_shutdown();
+
+    /* Scan every "\e[?<params>h" (the recorder shows ESC as \e), split the
+     * parameters on ';', so a combined request such as ?1003;1006h counts. */
+    static const int MODES[4] = { 1000, 1002, 1003, 1006 };
+    int seen[4] = { 0, 0, 0, 0 };
+    for (const char *q = raw; (q = strstr(q, "\\e[?")) != NULL; q += 4) {
+        const char *p = q + 4;
+        const char *e = p;
+        while ((*e >= '0' && *e <= '9') || *e == ';') e++;
+        if (*e != 'h') continue;
+        while (p < e) {
+            int v = 0;
+            while (p < e && *p != ';') v = v * 10 + (*p++ - '0');
+            if (p < e) p++;
+            for (int m = 0; m < 4; m++)
+                if (v == MODES[m]) seen[m] = 1;
+        }
+    }
+    RPT("  [mouse modes] child ready=%s; raw output (%u bytes) asks for: "
+        "?1000h %s, ?1002h %s, ?1003h %s, ?1006h %s (alone or combined)\n",
+        ready ? "yes" : "NO", (unsigned)got,
+        seen[0] ? "YES" : "no", seen[1] ? "YES" : "no",
+        seen[2] ? "YES" : "no", seen[3] ? "YES" : "no");
+    print_escaped("mouse modes", raw, got);
+
+    local_pty_close(pty);
+    term_free(term);
+    TEST_END();
+}
+
 /* ---- 7. does the dispatcher's readiness gate ever recover after a
  * PowerShell command errors, sent with no Ctrl+E Ctrl+U prefix? ----------
  *
