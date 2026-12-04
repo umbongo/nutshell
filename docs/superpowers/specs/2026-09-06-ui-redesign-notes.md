@@ -1037,8 +1037,8 @@ Open, in priority order:
       the selection shipped in PR #74, Shift+click and middle-click extend, the click cycle,
       combining marks and the reflow drop order in PR #76; middle-click now extends, so
       middle-button paste is off the list; the scrollback-size setting and lazy allocation
-      shipped in PR #93): mouse reporting to applications is what is left (see
-      "Local shell follow-ups").
+      shipped in PR #93): mouse reporting to applications is built in the
+      mouse-reporting change (spec `2026-12-04-mouse-reporting-design.md`); nothing is left here.
 - [ ] Top-anchored reflow for ConPTY sessions, slices 3-6 of
       `2026-10-19-conpty-resize-probe-and-reflow.md` (top mode and the reconnect push,
       the 100 ms throttle with its starved-timer check, DPI reorder, logging, the
@@ -1101,8 +1101,8 @@ Open, in priority order:
       is gone as a shell (maintainer, 2026-09-24; v1.2.14), so no embedding decision is
       needed; move the dispatcher out of `src/ui` so it can
       be tested natively; a timeout for commands that never return; WSL; tab title from
-      the shell's directory (OSC 7); mouse reporting (special-keys spec section 5, own
-      spec); Backspace on SSH and a per-profile terminal type (special-keys spec 7).
+      the shell's directory (OSC 7); (mouse reporting is built in the 2026-12-04
+      mouse-reporting change); Backspace on SSH and a per-profile terminal type (special-keys spec 7).
 - [ ] CI review follow-ups (2026-09-10 review; the libssh2 part was done 2026-09-24):
       `src/ui` is never scanned (since PR #81 that includes the telnet socket backend
       `src/ui/telnet_io.c`) -- consider a Windows CodeQL run; `.gitattributes` exists

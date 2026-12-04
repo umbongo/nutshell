@@ -61,6 +61,7 @@
 #include "ui_demo.h"
 #include "cmd_policy.h"
 #include "selection.h"
+#include "mouse_report.h"
 #include "app_font.h"
 #include "ns_font.h"
 #include "ns_scale.h"
@@ -203,6 +204,9 @@ typedef struct Session {
      * smooth-scroll mice send deltas below one notch, which would truncate to
      * zero lines each time (term_wheel_lines()). */
     int       wheel_accum;
+    /* Mouse buttons a program has been told are down (xterm mouse
+     * reporting, src/core/mouse_report.h). Reset in create_session(). */
+    MouseTracker mouse;
     uint64_t  prev_bytes_read;        /* SshSession.bytes_read_total snapshot */
     /* The terminal selection, PuTTY style (spec
      * docs/superpowers/specs/2026-10-20-putty-selection-design.md): per
@@ -1097,6 +1101,7 @@ static Session *create_session(int rows, int cols) {
     s->last_recv_tick        = 0;
     write_stats_init(&s->wstats);
     s->wheel_accum           = 0;
+    mouse_tracker_forget(&s->mouse);
     s->prev_bytes_read       = 0;
     s->next = g_session_list;
     g_session_list = s;
@@ -1128,6 +1133,10 @@ static void session_close_io(Session *s)
     if (s->ssh) { ssh_session_free(s->ssh); s->ssh = NULL; }
     s->channel = NULL;
 }
+
+/* Defined with session_send_bytes(); the session teardown paths need them. */
+static void session_send_bytes_to(HWND hwnd, Session *s, const char *bytes, size_t n);
+static void mouse_release_all(HWND hwnd, Session *s);
 
 /* Drop the AI panel's pointers into this session before its transport dies.
  * The panel holds a SessionIo * into the Session struct, so it must be
@@ -1168,6 +1177,7 @@ static void free_session(Session *s) {
             conn_job_release(s->conn_job);
             s->conn_job = NULL;
         }
+        mouse_release_all(GetParent(g_hwndTabs), s);   /* before the transport goes */
         session_close_io(s);
         if (s->session_log) fclose(s->session_log);
         DLOG_EV(DLOG_GENERAL, DLOG_INFO, s->log_id, "session.free");
@@ -1194,6 +1204,10 @@ static void on_tab_select(int index, void *user_data) {
             (void)selection_finish(&g_drag_session->sel, g_drag_session->term);
         end_terminal_drag(GetParent(g_hwndTabs));
     }
+    /* A program that was told a button is down is told it is up before the
+     * tab changes. */
+    if (g_active_session && g_active_session != (Session *)user_data)
+        mouse_release_all(GetParent(g_hwndTabs), g_active_session);
     g_active_session = (Session *)user_data;
     if (g_active_session)
         g_active_session->last_user_input_tick = GetTickCount();
@@ -2953,6 +2967,8 @@ static void on_status_click(int index, void *user_data, TabStatus status) {
         }
         /* Clean up any leftover transport state */
         session_close_io(s);
+        term_reset_mouse(s->term);     /* a new connection starts with the mouse off */
+        mouse_tracker_forget(&s->mouse);
         if (s->session_log) { fclose(s->session_log); s->session_log = NULL; }
         DLOG_EV(DLOG_GENERAL, DLOG_INFO, s->log_id, "session.reconnect");
 
@@ -3983,9 +3999,8 @@ static NsKey key_special_from_vk(WPARAM vk)
  * data, and the transport's retry loop blocks the UI thread -- a deadlock
  * that silently drops keystrokes), then return a scrolled-back view to the
  * live screen. */
-static void session_send_bytes(HWND hwnd, const char *bytes, size_t n)
+static void session_send_bytes_to(HWND hwnd, Session *s, const char *bytes, size_t n)
 {
-    Session *s = g_active_session;
     if (!s || !s->term || n == 0) return;
     if (s->io.ctx) {
         if (s->io.poll(s->io.ctx, s->term, s->session_log) > 0)
@@ -3994,9 +4009,90 @@ static void session_send_bytes(HWND hwnd, const char *bytes, size_t n)
     }
     if (s->term->scrollback_offset != 0) {
         s->term->scrollback_offset = 0;
-        update_scrollbar(hwnd);
-        invalidate_terminal_why(hwnd, "scroll_to_live");
+        if (s == g_active_session) {
+            update_scrollbar(hwnd);
+            invalidate_terminal_why(hwnd, "scroll_to_live");
+        }
     }
+}
+
+static void session_send_bytes(HWND hwnd, const char *bytes, size_t n)
+{
+    session_send_bytes_to(hwnd, g_active_session, bytes, n);
+}
+
+/* ---- xterm mouse reporting (spec 2026-12-04-mouse-reporting-design.md) ---- */
+
+/* Trace one event sent to the host. */
+static void mouse_trace(const Session *s, const MouseEvent *ev, size_t len)
+{
+    DLOG(DLOG_TERM, DLOG_TRACE, s->log_id, "term.mouse_tx",
+         "kind=%d button=%d row=%d col=%d len=%zu",
+         (int)ev->kind, ev->button, ev->row, ev->col, len);
+}
+
+/* Give up the capture a reported press took, once no button is held and no
+ * selection drag or splitter drag needs it. */
+static void mouse_release_capture(HWND hwnd, const Session *s)
+{
+    if (s->mouse.buttons_down == 0 && !g_drag_session && !g_ai_splitter_dragging &&
+        hwnd && GetCapture() == hwnd)
+        ReleaseCapture();
+}
+
+/* Tell the program every button it thinks is down is up (focus, capture,
+ * tab or session lost), then let go of the capture. */
+static void mouse_release_all(HWND hwnd, Session *s)
+{
+    if (!s || !s->term || s->mouse.buttons_down == 0) return;
+    char buf[MOUSE_REPORT_MAX];
+    size_t n = mouse_report_release_all(&s->mouse, &s->term->mouse, buf, sizeof(buf));
+    if (n > 0) {
+        DLOG(DLOG_TERM, DLOG_TRACE, s->log_id, "term.mouse_tx",
+             "kind=release_all len=%zu", n);
+        session_send_bytes_to(hwnd, s, buf, n);
+    }
+    if (s == g_active_session) mouse_release_capture(hwnd, s);
+}
+
+/* The MouseEvent for a client-area point (x, y) of the active session. */
+static MouseEvent mouse_make_event(const Session *s, MouseEvKind kind, int button,
+                                   int x, int y, bool ctrl)
+{
+    MouseEvent ev;
+    memset(&ev, 0, sizeof(ev));
+    ev.kind = kind;
+    ev.button = button;
+    ev.ctrl = ctrl;
+    ev.alt = (GetKeyState(VK_MENU) & 0x8000) != 0;
+    selection_pixel_to_cell(x - g_left_margin, y, g_renderer.charWidth, g_renderer.charHeight,
+                            g_tab_height, s->term->rows, s->term->cols, &ev.row, &ev.col);
+    return ev;
+}
+
+/* Where an event goes; wParam's MK_SHIFT is the Shift state (the harness
+ * posts its messages from another thread, so not GetKeyState). */
+static MouseRoute mouse_route_of(const Session *s, const MouseEvent *ev, WPARAM wParam)
+{
+    return mouse_route(&s->term->mouse, &s->mouse, ev, (wParam & MK_SHIFT) != 0,
+                       s->term->alt_screen_active, s->term->scrollback_offset == 0);
+}
+
+/* Send a routed REPORT event: encode, write, trace, and keep the capture
+ * while a reported button is held. An event the filters drop sends nothing
+ * but is still swallowed by the caller. */
+static void mouse_send_event(HWND hwnd, Session *s, const MouseEvent *ev)
+{
+    char buf[MOUSE_REPORT_MAX];
+    size_t n = mouse_report_event(&s->mouse, &s->term->mouse, ev, buf, sizeof(buf));
+    if (n > 0) {
+        mouse_trace(s, ev, n);
+        session_send_bytes_to(hwnd, s, buf, n);
+    }
+    if (ev->kind == MOUSE_EV_PRESS && s->mouse.buttons_down != 0 && !g_drag_session)
+        SetCapture(hwnd);
+    else if (ev->kind == MOUSE_EV_RELEASE)
+        mouse_release_capture(hwnd, s);
 }
 
 /* Encode one key for the active session and send it. */
@@ -6363,6 +6459,7 @@ static LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lPara
              * ends a push-to-talk recording; a conversation pauses (and resumes
              * when either comes back). */
             if (!wParam) voice_on_deactivate();
+            if (msg == WM_ACTIVATEAPP && !wParam) mouse_release_all(hwnd, g_active_session);
             if (msg == WM_ACTIVATEAPP) voice_on_activateapp(wParam != 0);
             if (msg == WM_ENABLE && wParam) PostMessage(hwnd, WM_VOICE_ACTIVATION, 0, 0);
             else voice_on_activation();
@@ -6430,6 +6527,7 @@ static LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lPara
              * lands somewhere else entirely. */
             key_oneshot_clear();
             alt_tap_reset(&g_alt_tap);
+            mouse_release_all(hwnd, g_active_session);
             break;
 
         case WM_MOUSEWHEEL: {
@@ -6450,6 +6548,30 @@ static LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lPara
                 g_active_session->last_user_input_tick = GetTickCount();
                 Terminal *t = g_active_session->term;
                 int delta = GET_WHEEL_DELTA_WPARAM(wParam);
+                /* A program that has the mouse gets one wheel event per
+                 * notch; on the alternate screen with none, the wheel sends
+                 * arrow keys. WM_MOUSEWHEEL's lParam is in screen pixels. */
+                {
+                    Session *ms = g_active_session;
+                    POINT wp = { GET_X_LPARAM(lParam), GET_Y_LPARAM(lParam) };
+                    ScreenToClient(hwnd, &wp);
+                    MouseEvent wev = mouse_make_event(ms, MOUSE_EV_WHEEL, delta > 0 ? 0 : 1,
+                                                      wp.x, wp.y, false);
+                    MouseRoute wr = mouse_route_of(ms, &wev, wParam);
+                    if (wr == MOUSE_ROUTE_REPORT) {
+                        int notches = term_wheel_lines(delta, WHEEL_DELTA, 1, &ms->wheel_accum);
+                        wev.button = notches > 0 ? 0 : 1;
+                        for (int i = 0; i < abs(notches); i++)
+                            mouse_send_event(hwnd, ms, &wev);
+                        return 0;
+                    }
+                    if (wr == MOUSE_ROUTE_ARROWS) {
+                        int lines = term_wheel_lines(delta, WHEEL_DELTA, 3, &ms->wheel_accum);
+                        for (int i = 0; i < abs(lines); i++)
+                            session_send_key(hwnd, lines > 0 ? NSK_UP : NSK_DOWN, 0, 0);
+                        return 0;
+                    }
+                }
                 /* 3 lines per notch, with sub-notch deltas (precision
                  * touchpads, smooth-scroll mice) accumulated per session
                  * rather than truncated to zero. */
@@ -6469,8 +6591,40 @@ static LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lPara
             return 0;
         }
 
-        case WM_RBUTTONDOWN: {
-            if (GetKeyState(VK_MENU) & 0x8000) alt_tap_mouse_press(&g_alt_tap);
+        case WM_MOUSEHWHEEL: {
+            /* Horizontal wheel: only a program that has the mouse wants it. */
+            Session *ms = g_active_session;
+            if (!ms || !ms->term) break;
+            static int hwheel_accum = 0;
+            POINT wp = { GET_X_LPARAM(lParam), GET_Y_LPARAM(lParam) };
+            ScreenToClient(hwnd, &wp);
+            MouseEvent wev = mouse_make_event(ms, MOUSE_EV_WHEEL, 3, wp.x, wp.y,
+                                              (wParam & MK_CONTROL) != 0);
+            if (mouse_route_of(ms, &wev, wParam) != MOUSE_ROUTE_REPORT) break;
+            int notches = term_wheel_lines(GET_WHEEL_DELTA_WPARAM(wParam), WHEEL_DELTA, 1,
+                                           &hwheel_accum);
+            wev.button = notches > 0 ? 3 : 2;
+            for (int i = 0; i < abs(notches); i++)
+                mouse_send_event(hwnd, ms, &wev);
+            return 0;
+        }
+
+        case WM_RBUTTONDOWN:
+        case WM_RBUTTONUP: {
+            if (msg == WM_RBUTTONDOWN && (GetKeyState(VK_MENU) & 0x8000)) alt_tap_mouse_press(&g_alt_tap);
+            Session *ms = g_active_session;
+            if (ms && ms->term) {
+                MouseEvent rev = mouse_make_event(ms,
+                    msg == WM_RBUTTONDOWN ? MOUSE_EV_PRESS : MOUSE_EV_RELEASE, 2,
+                    GET_X_LPARAM(lParam), GET_Y_LPARAM(lParam), (wParam & MK_CONTROL) != 0);
+                if (mouse_route_of(ms, &rev, wParam) == MOUSE_ROUTE_REPORT) {
+                    /* A drag in progress owns the capture: no reported press. */
+                    if (!(rev.kind == MOUSE_EV_PRESS && g_drag_session))
+                        mouse_send_event(hwnd, ms, &rev);
+                    return 0;
+                }
+            }
+            if (msg == WM_RBUTTONUP) break;
             /* Right-click pastes the clipboard */
             do_paste(hwnd);
             return 0;
@@ -6518,12 +6672,23 @@ static LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lPara
             }
             if (!g_active_session || !g_active_session->term) break;
             SetFocus(hwnd);  /* reclaim keyboard focus from AI panel */
+            {
+                MouseEvent lev = mouse_make_event(g_active_session, MOUSE_EV_PRESS, 0, mx, my,
+                                                  (wParam & MK_CONTROL) != 0);
+                if (mouse_route_of(g_active_session, &lev, wParam) == MOUSE_ROUTE_REPORT) {
+                    /* A drag in progress owns the capture: no reported press. */
+                    if (!g_drag_session) mouse_send_event(hwnd, g_active_session, &lev);
+                    return 0;
+                }
+            }
             if (g_drag_session && g_drag_button != MK_LBUTTON) return 0;  /* the middle button's drag */
             const bool block_press = selection_block_modifiers(alt_press, (GetKeyState(VK_CONTROL) & 0x8000) != 0);
             /* Shift+click extends the selection (PuTTY); with none it is a
              * plain press. Shift comes from the message, not GetKeyState:
              * the harness posts its clicks from another thread. */
-            if ((wParam & MK_SHIFT)) {
+            if ((wParam & MK_SHIFT) &&
+                !mouse_reporting(&g_active_session->term->mouse,
+                                 g_active_session->term->scrollback_offset == 0)) {
                 (void)sync_selection(hwnd, g_active_session);
                 if (g_active_session->sel.valid) {
                     extend_terminal_drag_from(hwnd, g_active_session,
@@ -6558,6 +6723,14 @@ static LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lPara
             }
             if (!g_active_session || !g_active_session->term) break;
             SetFocus(hwnd);
+            {
+                MouseEvent mev = mouse_make_event(g_active_session, MOUSE_EV_PRESS, 1, mx, my,
+                                                  (wParam & MK_CONTROL) != 0);
+                if (mouse_route_of(g_active_session, &mev, wParam) == MOUSE_ROUTE_REPORT) {
+                    if (!g_drag_session) mouse_send_event(hwnd, g_active_session, &mev);
+                    return 0;
+                }
+            }
             if (g_drag_session && g_drag_button != MK_MBUTTON) return 0;  /* the left button's drag */
             (void)sync_selection(hwnd, g_active_session);
             extend_terminal_drag_from(hwnd, g_active_session, mx - g_left_margin, my, MK_MBUTTON);
@@ -6580,6 +6753,18 @@ static LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lPara
                              RDW_INVALIDATE | RDW_UPDATENOW | RDW_ALLCHILDREN);
                 return 0;
             }
+            /* A program tracking motion gets it, unless a selection drag is
+             * running (the drag keeps its own moves). */
+            if (!g_drag_session && g_active_session && g_active_session->term) {
+                Session *ms = g_active_session;
+                MouseEvent mev = mouse_make_event(ms, MOUSE_EV_MOTION, 0,
+                                                  GET_X_LPARAM(lParam), GET_Y_LPARAM(lParam),
+                                                  (wParam & MK_CONTROL) != 0);
+                if (mouse_route_of(ms, &mev, wParam) == MOUSE_ROUTE_REPORT) {
+                    mouse_send_event(hwnd, ms, &mev);
+                    return 0;
+                }
+            }
             Session *ds = g_drag_session;
             if (!ds || !ds->term || !ds->sel.active) break;
             /* A move without the button (the one Windows synthesises when
@@ -6596,11 +6781,29 @@ static LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lPara
                 ReleaseCapture();
                 return 0;
             }
+            if (g_active_session && g_active_session->term) {
+                Session *ms = g_active_session;
+                MouseEvent rev = mouse_make_event(ms, MOUSE_EV_RELEASE, 0, GET_X_LPARAM(lParam),
+                                                  GET_Y_LPARAM(lParam), (wParam & MK_CONTROL) != 0);
+                if (mouse_route_of(ms, &rev, wParam) == MOUSE_ROUTE_REPORT) {
+                    mouse_send_event(hwnd, ms, &rev);
+                    return 0;
+                }
+            }
             if (!release_terminal_drag(hwnd, lParam, MK_LBUTTON)) break;
             return 0;
         }
 
         case WM_MBUTTONUP: {
+            if (g_active_session && g_active_session->term) {
+                Session *ms = g_active_session;
+                MouseEvent rev = mouse_make_event(ms, MOUSE_EV_RELEASE, 1, GET_X_LPARAM(lParam),
+                                                  GET_Y_LPARAM(lParam), (wParam & MK_CONTROL) != 0);
+                if (mouse_route_of(ms, &rev, wParam) == MOUSE_ROUTE_REPORT) {
+                    mouse_send_event(hwnd, ms, &rev);
+                    return 0;
+                }
+            }
             if (!release_terminal_drag(hwnd, lParam, MK_MBUTTON)) break;
             return 0;
         }
@@ -6619,6 +6822,9 @@ static LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lPara
                     force_full_terminal_repaint(hwnd, ds->term);
                 }
             }
+            /* The capture a reported press holds is gone: the program is told
+             * its buttons are up (a no-op when our own release caused this). */
+            mouse_release_all(hwnd, g_active_session);
             break;
         }
 

@@ -36,6 +36,7 @@ A ready-to-run Windows executable is available at `build/win/nutshell.exe` — n
 - **Telnet** sessions for devices that only speak telnet, with auto-login at the login and password prompts, and port checks ([see below](#telnet))
 - **Local shell** sessions over ConPTY — the same window, terminal and assistant with no remote host at all ([see below](#local-shell))
 - VT100/ANSI terminal emulator — 256-colour, truecolor, alt screen, scroll regions, app cursor keys
+- Mouse reporting to programs that ask for it (htop, vim, tmux, mc, Claude Code), with Shift to select, paste and scroll as usual ([see below](#mouse-in-programs))
 - Password, SSH key and keyboard-interactive authentication (one-time-password, PAM and TACACS-style prompts, shown one at a time), with a passphrase prompt, retry, and a hold-to-reveal eye on every password field
 - Windows DPAPI password encryption at rest, per-user (legacy AES-256-GCM configs migrate automatically)
 - TOFU host key verification (first-connect dialog, mismatch warning)
@@ -112,18 +113,30 @@ The terminal emulates a VT100/ANSI-compatible display. It supports:
 - **Alternate screen buffer** (used by vim, nano, less, htop, etc.)
 - **Scroll regions** (DECSTBM — used by ncurses applications for smooth scrolling)
 - **Application cursor keys** mode (programs like vim switch arrow key sequences)
+- **xterm mouse tracking** (modes 9, 1000, 1002 and 1003, with SGR 1006 and the older encodings): a program that turns it on gets clicks, drags, motion and the wheel
 - **OSC title** — accepted and stored, but not yet shown in the window or tab
 - **10,000-line scrollback** by default (configurable 100 to 50,000)
 
 #### Scrolling
 
-- **Mouse wheel** scrolls through scrollback history
+- **Mouse wheel** scrolls through scrollback history when no program has the mouse, or with Shift held (see [Mouse in programs](#mouse-in-programs))
 - **Page Up / Page Down** scroll a full page (screen height minus one line) at a time at a normal shell prompt (the primary screen); when a full-screen program is running (vim, less, man, Edit — the alternate screen) they're sent to the program instead
 - **Shift+Page Up / Shift+Page Down** always scroll the history, even over a full-screen program
 - One catch: a pager started with `-X` (git's default `LESS=FRX`) stays on the primary screen, so there Page Up scrolls the history rather than paging; Space and the arrows still page it
 - **Vertical scrollbar** on the right tracks the scrollback position (drag to seek)
 
+#### Mouse in programs
+
+A program can ask for the mouse. htop, vim with `set mouse=a`, tmux with `set -g mouse on`, mc and Claude Code do. While one has it, Nutshell sends it clicks, drags, motion and the wheel instead of selecting, pasting or scrolling the history.
+
+- **Hold Shift** to get the mouse back: Shift+drag selects, Shift+click extends the selection, Shift+wheel scrolls the history and a Shift+right-click pastes
+- In **less** and **man**, which use the alternate screen but do not ask for the mouse, the wheel sends the arrow keys, so it scrolls the page
+- The mouse is the program's only while you are looking at the live screen; scroll back into history and it is yours again
+- If a program crashes and leaves the mouse on, so that clicks print stray characters, type `reset` to clear it. A new connection starts with the mouse off
+
 #### Text Selection and Clipboard
+
+These apply when no program has the mouse, or with Shift held.
 
 - **Click and drag** on the terminal to select text. Dragging above or below the terminal scrolls the history and the selection follows, so a selection can be longer than the window; the wheel still scrolls while you drag. The selection is held in the history, not the window: scrolling with the wheel, the scrollbar or Page Up/Down keeps it. Hold Alt while dragging to select a rectangle; each row's slice is copied as its own line.
 - **Double-click** selects a word (a path or a simple URL is one word, even when it wraps onto the next row); **triple-click** selects the whole line. Dragging after either extends by whole words or lines
@@ -496,12 +509,14 @@ two disagree: change the table, then regenerate this block (the recipe is in
 
 | Shortcut | Action | Note |
 | --- | --- | --- |
-| **Drag** | Select and copy; Shift/middle-click extends | |
+| **Drag** | Select and copy; Shift/middle-click extends | when no program has the mouse, or with Shift |
 | **Double-click** | Select a word | |
 | **Triple-click** | Select a line | a fourth click starts over |
 | **Drag past the edge** | Scroll while selecting | |
-| **Right-click** | Paste, as Ctrl+V | |
-| **Wheel** | Scroll three lines | |
+| **Right-click** | Paste, as Ctrl+V | when no program has the mouse, or with Shift |
+| **Wheel** | Scroll three lines | when no program has the mouse, or with Shift |
+| **Shift+drag, click, wheel** | Select, paste, scroll when a program has it | |
+| **Wheel in less, man** | Arrow keys, on the alternate screen | |
 | **Ctrl+Wheel** | Zoom the terminal font | |
 | **Drag in the AI panel** | Select text | nothing copied until Ctrl+C |
 | **Double-click in the AI panel** | Select a word | |
