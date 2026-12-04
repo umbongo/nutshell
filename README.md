@@ -464,7 +464,7 @@ two disagree: change the table, then regenerate this block (the recipe is in
 | **Alt+key** | ESC, then the key | with no live session: the menu |
 | **Ctrl+Alt+letter** | ESC, then the control byte | unless the layout makes it a character |
 | **F10, Shift+F10** | Sent to the shell, not the menu | F10 with no live session: the menu |
-| **Backspace** | BS over SSH, DEL in a local shell | |
+| **Backspace** | DEL; with Ctrl, BS over SSH or telnet | |
 | **Edit > Send Key** | Send the next key raw, or with Alt | |
 
 #### AI Assist panel

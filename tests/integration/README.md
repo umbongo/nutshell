@@ -267,7 +267,7 @@ touches before marking its pull request ready.
 | `send_key_menu_posts_f1` | Edit > Send Key > F1 (`WM_COMMAND` 2040) writes `ESC O P` to the active session with no dialog up |
 | `ctrl_w_reaches_shell_and_shift_closes_tab` | plain Ctrl+W/Ctrl+T now reach the shell as `^W`/`^T` (moved off tab close/new-session); Ctrl+Shift+W closes the active tab (tab strip back to the one-tab hash) without leaking a `^W` into the surviving tab's `cat -v` |
 | `send_key_alt_next_prefixes_escape` | Edit > Send Key > Send Next Key with Alt (`WM_COMMAND` 2059) arms the one-shot; a plain `f` key-down with no Alt held arrives as exactly one `^[f`, proving the one-shot -- not a real Alt chord -- supplied the ESC prefix |
-| `backspace_sends_bs_over_ssh` | Backspace sends BS (`^H`, 0x08) over SSH, read back from `cat -v` |
+| `backspace_sends_del_over_ssh` | Backspace sends DEL (`^?`, 0x7F) over SSH, read back from `cat -v` |
 | `ai_panel_select_copy` | `--ui-demo=chat`: drag over "mounts first:" in the reply (rects from `Get-NutshellChatWordRect`, no hardcoded coordinates), nothing copied on release, Ctrl+C posted to the list copies exactly `mounts first:`; no SSH host or AI key needed |
 | `ai_panel_select_across_items` | `--ui-demo=chat`: drag from "disk" in the user bubble to "found" in the reply, across the open Thinking body and an `[EXEC]` command; the clipboard equals the golden of `tests/test_ui_demo.c` exactly |
 | `ai_panel_select_scrolls` | `--ui-demo=chat` in a short window: the reply's last line starts below the list; a drag held past the bottom edge auto-scrolls and the copy runs from "disk" to the reply's last line |

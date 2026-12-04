@@ -3279,6 +3279,7 @@ int test_key_backspace_local(void);
 int test_key_backspace_alt_ssh(void);
 int test_key_backspace_alt_local(void);
 int test_key_backspace_ctrl_shift_ignored(void);
+int test_key_backspace_ctrl_ssh_sends_bs(void);
 int test_key_char_plain_printable(void);
 int test_key_char_shift_ignored(void);
 int test_key_ctrl_space(void);
@@ -5675,6 +5676,7 @@ int main(void) {
     failed += test_key_backspace_alt_ssh();
     failed += test_key_backspace_alt_local();
     failed += test_key_backspace_ctrl_shift_ignored();
+    failed += test_key_backspace_ctrl_ssh_sends_bs();
     failed += test_key_char_plain_printable();
     failed += test_key_char_shift_ignored();
     failed += test_key_ctrl_space();

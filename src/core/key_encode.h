@@ -18,7 +18,7 @@
  *   F1-F4               SS3 P-S, CSI 1;m P-S with modifiers
  *   F5-F12              CSI 15/17/18/19/20/21/23/24 ~, with ;m before the ~
  *   Tab                 0x09; Shift+Tab CSI Z; Alt prefixes ESC; Ctrl ignored
- *   Backspace           0x7F for a local session, 0x08 for SSH (section 7);
+ *   Backspace           0x7F; with Ctrl, 0x08 over SSH or telnet (section 7);
  *                       Alt prefixes ESC; Ctrl and Shift are ignored
  *   a character         the byte itself; with Ctrl, X11's control mapping
  *                       (below); with Alt, ESC then the (possibly

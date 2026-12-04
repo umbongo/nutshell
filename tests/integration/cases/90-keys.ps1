@@ -357,8 +357,8 @@ Invoke-Case "send_key_alt_next_prefixes_escape" @{} {
     "Send Key menu's Send Next Key with Alt (WM_COMMAND 2059) armed the one-shot; a plain 'f' (no Alt held) arrived as ^[f"
 }
 
-# ---- Backspace sends BS (0x08) over SSH --------------------------------------------
-Invoke-Case "backspace_sends_bs_over_ssh" @{} {
+# ---- Backspace sends DEL (0x7F) over SSH -------------------------------------------
+Invoke-Case "backspace_sends_del_over_ssh" @{} {
     param($s)
     Start-NutshellLogging -Session $s | Out-Null
     Wait-NutshellShell -Session $s
@@ -369,7 +369,8 @@ Invoke-Case "backspace_sends_bs_over_ssh" @{} {
 
     $region = Get-NutshellKeysRegion -Session $s
     Assert-True ($null -ne $region) "no captured region between KEYS_BEGIN/KEYS_END"
-    $hits = [regex]::Matches($region, [regex]::Escape('^H'))
-    Assert-True ($hits.Count -eq 1) "expected exactly one ^H (BS, 0x08) from Backspace over SSH, got $($hits.Count) in: $region"
-    "Backspace -> ^H (0x08) over SSH"
+    $hits = [regex]::Matches($region, [regex]::Escape('^?'))
+    Assert-True ($hits.Count -eq 1) "expected exactly one ^? (DEL, 0x7F) from Backspace over SSH, got $($hits.Count) in: $region"
+    Assert-True (-not $region.Contains('^H')) "Backspace over SSH sent ^H (BS, 0x08): $region"
+    "Backspace -> ^? (0x7F) over SSH"
 }

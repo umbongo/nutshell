@@ -58,7 +58,7 @@ static const Shortcut TABLE[] = {
       "unless the layout makes it a character", 0u, 0 },
     { S4, "F10, Shift+F10",  "Sent to the shell, not the menu",
       "F10 with no live session: the menu", 0u, 0 },
-    { S4, "Backspace",       "BS over SSH, DEL in a local shell", "", 0u, 0 },
+    { S4, "Backspace",       "DEL; with Ctrl, BS over SSH or telnet", "", 0u, 0 },
     { S4, "Edit > Send Key", "Send the next key raw, or with Alt", "",
       SC_MENU_PATH, 0 },
 
