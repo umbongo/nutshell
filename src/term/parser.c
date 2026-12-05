@@ -103,12 +103,15 @@ static void row_erase_head_len(TermRow *row, int last) {
 /* Blank cells [from, to) of a row with the current attributes, drop their
  * marks (the whole store, and the pad flag, when the range is the row) and
  * make the pairs the erase cut whole again (spec 6.4's helper table). len is
- * the caller's. */
-static void row_erase(Terminal *term, TermRow *row, int from, int to) {
+ * the caller's. Returns the effective exclusive end: to + 1 when the erase
+ * ended on a lead and the repair blanked its continuation at to, else to. */
+static int row_erase(Terminal *term, TermRow *row, int from, int to) {
     int cols = term->cols;
     if (from < 0) from = 0;
     if (to > cols) to = cols;
-    if (from >= to) return;
+    if (from >= to) return to;
+    int eff = to;
+    if (to < cols && row->cells[to].codepoint == TERM_CELL_CONT) eff = to + 1;
     for (int c = from; c < to; c++) {
         row->cells[c].codepoint = 0;
         row->cells[c].attr = term->current_attr;
@@ -116,10 +119,15 @@ static void row_erase(Terminal *term, TermRow *row, int from, int to) {
     if (from == 0 && to == cols) {
         if (row->marks) term_marks_free(row);
         row->wide_pad = false;
-        return;
+        return eff;
     }
     if (row->marks) term_marks_clear(row, from, to);
     term_row_fix_pairs(row, cols, from, to);
+    if (from == 0 && eff == cols) {
+        if (row->marks) term_marks_free(row);
+        row->wide_pad = false;
+    }
+    return eff;
 }
 
 static void clamp_cursor(Terminal *term) {
@@ -679,9 +687,9 @@ static void handle_csi(Terminal *term, char final, bool after_home) {
                      * TermCell past the row allocation. */
                     int cc = term->cursor.col;
                     if (cc > term->cols - 1) cc = term->cols - 1;
-                    row_erase(term, cr1, 0, cc + 1);
-                    row_erase_head_len(cr1, cc);
-                    if (cc >= term->cols - 1) cr1->wrapped = false;    /* whole row erased */
+                    int eff1 = row_erase(term, cr1, 0, cc + 1);
+                    row_erase_head_len(cr1, eff1 - 1);
+                    if (eff1 >= term->cols) cr1->wrapped = false;    /* whole row erased */
                     cr1->dirty = true;
                 }
             } else if (n == 2) {
@@ -724,15 +732,15 @@ static void handle_csi(Terminal *term, char final, bool after_home) {
                 else if (n == 1) end = cc + 1; // Start to cursor
                 // n=2 is entire line (0 to cols)
 
-                row_erase(term, row, start, end);
-                if (n == 1) row_erase_head_len(row, cc);
+                int eff = row_erase(term, row, start, end);
+                if (n == 1) row_erase_head_len(row, eff - 1);
                 else        row_erase_tail_len(row, start);   /* EL 0 and EL 2 */
                 /* A whole-row erase ends the soft wrap onto this row (spec
                  * 2026-10-20 section 2.4): EL 2, EL 0 from column 0, or EL 1
                  * to the last column. Cursor motion never touches the flag -- readline moves
                  * onto a continuation row with a bare LF and back with CUU. */
                 if (n == 2 || (n == 0 && cc == 0)
-                    || (n == 1 && cc >= term->cols - 1)) row->wrapped = false;
+                    || (n == 1 && eff >= term->cols)) row->wrapped = false;
                 row->dirty = true;
             }
             break;
@@ -873,9 +881,7 @@ static void handle_csi(Terminal *term, char final, bool after_home) {
                     dch_row->cells[dc].attr = term->current_attr;
                 }
                 if (term->cursor.col < term->cols) {
-                    int dch_eff = term->cols - term->cursor.col;
-                    if (dch_n < dch_eff) dch_eff = dch_n;
-                    term_marks_shift(dch_row, term->cols, term->cursor.col, -dch_eff);
+                    term_marks_shift(dch_row, term->cols, term->cursor.col, -dch_n);
                     dch_row->wide_pad = false;
                     term_row_fix_pairs(dch_row, term->cols, term->cursor.col, term->cols);
                 }
@@ -894,9 +900,9 @@ static void handle_csi(Terminal *term, char final, bool after_home) {
             if (ech_n > term->cols) ech_n = term->cols;  /* H9/L4 */
             TermRow *ech_row = get_screen_row(term, term->cursor.row);
             if (ech_row) {
-                row_erase(term, ech_row, term->cursor.col, term->cursor.col + ech_n);
+                int ech_eff = row_erase(term, ech_row, term->cursor.col, term->cursor.col + ech_n);
                 /* An erase that reaches the row's content ends it there. */
-                if (term->cursor.col + ech_n >= ech_row->len)
+                if (ech_eff >= ech_row->len)
                     row_erase_tail_len(ech_row, term->cursor.col);
                 ech_row->dirty = true;
             }

@@ -5212,6 +5212,8 @@ int test_wide_dch_on_continuation(void);
 int test_wide_erase_clears_marks(void);
 int test_wide_ich_dch_clear_wide_pad(void);
 int test_wide_erase_pending_wrap_after_pair(void);
+int test_wide_erase_len_and_wrap_on_effective_end(void);
+int test_wide_ich_dch_marked_cells(void);
 /* test_term_anchor.c */
 int test_anchor_default_is_bottom(void);
 int test_anchor_top_grow_cursor_bottom(void);
@@ -10523,6 +10525,8 @@ int main(void) {
     failed += test_wide_erase_clears_marks();
     failed += test_wide_ich_dch_clear_wide_pad();
     failed += test_wide_erase_pending_wrap_after_pair();
+    failed += test_wide_erase_len_and_wrap_on_effective_end();
+    failed += test_wide_ich_dch_marked_cells();
     failed += test_anchor_default_is_bottom();
     failed += test_anchor_top_grow_cursor_bottom();
     failed += test_anchor_top_grow_cursor_mid();

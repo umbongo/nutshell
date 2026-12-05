@@ -821,6 +821,7 @@ int test_wide_el1_on_lead(void) {
     ASSERT_EQ(cell(t, 0, 1).codepoint, 0u);
     ASSERT_EQ(cell(t, 0, 2).codepoint, 0u);
     ASSERT_EQ(cell(t, 0, 3).codepoint, (uint32_t)'b');
+    ASSERT_EQ(srow(t, 0)->len, 6);
     ASSERT_TRUE(term_check_pairs(t));
     term_free(t);
     TEST_END();
@@ -846,6 +847,7 @@ int test_wide_ed0_ed1_on_continuation(void) {
     ASSERT_EQ(cell(t, 0, 0).codepoint, (uint32_t)'a');
     ASSERT_EQ(cell(t, 0, 1).codepoint, 0u);
     ASSERT_EQ(cell(t, 0, 2).codepoint, 0u);
+    ASSERT_EQ(srow(t, 0)->len, 1);
     ASSERT_TRUE(term_check_pairs(t));
     term_free(t);
 
@@ -853,7 +855,53 @@ int test_wide_ed0_ed1_on_continuation(void) {
     feed(t, "\x1b[1;5H\x1b[1J");
     ASSERT_EQ(cell(t, 0, 4).codepoint, 0u);
     ASSERT_EQ(cell(t, 0, 5).codepoint, 0u);
+    ASSERT_EQ(srow(t, 0)->len, 0);
     ASSERT_TRUE(term_check_pairs(t));
+    term_free(t);
+    TEST_END();
+}
+
+int test_wide_erase_len_and_wrap_on_effective_end(void) {
+    TEST_BEGIN();
+    Terminal *t = erase_fixture();
+    feed(t, "\x1b[1;2H\x1b[4X");
+    ASSERT_EQ(cell(t, 0, 0).codepoint, (uint32_t)'a');
+    ASSERT_EQ(cell(t, 0, 5).codepoint, 0u);
+    ASSERT_EQ(srow(t, 0)->len, 1);
+    ASSERT_TRUE(term_check_pairs(t));
+    term_free(t);
+
+    t = term_init(5, 10, 10);
+    feed(t, "aaaaaaaaaabbbbbbbb" ZHONG);
+    ASSERT_TRUE(srow(t, 1)->wrapped);
+    feed(t, "\x1b[2;9H\x1b[1K");
+    ASSERT_EQ(cell(t, 1, 9).codepoint, 0u);
+    ASSERT_EQ(srow(t, 1)->len, 0);
+    ASSERT_FALSE(srow(t, 1)->wrapped);
+    ASSERT_TRUE(term_check_pairs(t));
+    term_free(t);
+    TEST_END();
+}
+
+int test_wide_ich_dch_marked_cells(void) {
+    TEST_BEGIN();
+    Terminal *t = term_init(5, 10, 10);
+    feed(t, "aaaaaaaaae" ACUTE);
+    ASSERT_EQ(marks_at(srow(t, 0), 9), 1);
+    feed(t, "\x1b[1;1H\x1b[3@");
+    ASSERT_EQ(marks_at(srow(t, 0), 9), 0);
+    for (int c = 0; c < 10; c++) ASSERT_EQ(marks_at(srow(t, 0), c), 0);
+    ASSERT_NULL(srow(t, 0)->marks);
+    term_free(t);
+
+    t = term_init(5, 10, 10);
+    feed(t, "ae" ACUTE "e" ACUTE);
+    ASSERT_EQ(marks_at(srow(t, 0), 1), 1);
+    ASSERT_EQ(marks_at(srow(t, 0), 2), 1);
+    feed(t, "\x1b[1;2H\x1b[1P");
+    ASSERT_EQ(cell(t, 0, 1).codepoint, (uint32_t)'e');
+    ASSERT_EQ(marks_at(srow(t, 0), 1), 1);
+    ASSERT_EQ(marks_at(srow(t, 0), 2), 0);
     term_free(t);
     TEST_END();
 }
