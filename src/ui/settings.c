@@ -241,6 +241,11 @@ typedef struct {
     HWND     hDlg;                /* the dialog window (timers, relayout) */
     HWND     hVoiceTestNote;      /* dim "No microphone was found." under the meter */
     SettingsCtrl *ctrl_voice_test_note;
+    HWND     hVoiceKeyHint;       /* the Other push-to-talk key box's hint, under the key row */
+    SettingsCtrl *ctrl_voice_ptt;        /* the Push-to-talk key row (its extra is the Other box) */
+    SettingsCtrl *ctrl_voice_ptt_hint;
+    int      voice_key_tone;      /* 0 neutral, 1 error: its hint's colour */
+    int      voice_key_prev;      /* the key saved when the page was built */
     HWND     hVoiceLangHint;      /* the Other language box's hint, under the Language row */
     SettingsCtrl *ctrl_voice_lang;       /* the Language row (its extra is the Other box) */
     SettingsCtrl *ctrl_voice_lang_hint;
@@ -278,6 +283,7 @@ typedef struct {
     int      voice_lang_tone;     /* 0 neutral, 1 error: the hint's colour */
     char     voice_lang_prev[32]; /* the language saved when the page was built */
     char     voice_lang_loaded_other[32]; /* what the Other box was filled with at load ("" if not Other) */
+    unsigned voice_gen;           /* the running Test capture's generation (0: none); stale levels/errors are dropped */
     int      voice_testing;       /* the Test runs until a stop trigger (voice_test_next owns it) */
     VoiceMeter vmeter;            /* the meter's ballistics, hold tick and 1 s window */
     ULONGLONG vmeter_tick;        /* GetTickCount64 of the last VAM_LEVEL (or the start) */
@@ -1404,6 +1410,35 @@ static void voice_lang_sync(SettingsDlgData *d, int relay)
     }
 }
 
+static int voice_key_is_other(const SettingsDlgData *d)
+{
+    return (int)SendDlgItemMessage(d->hPage, IDC_VOICE_PTT_KEY, CB_GETCURSEL, 0, 0)
+           == (int)VOICE_PTT_COUNT;
+}
+
+/* The Other key box and its hint show only while "Other..." is picked (as the Language row). */
+static void voice_key_sync(SettingsDlgData *d, int relay)
+{
+    if (!d || !d->hPage || !d->ctrl_voice_ptt || !d->ctrl_voice_ptt_hint) return;
+    int other = voice_key_is_other(d);
+    int changed = (d->ctrl_voice_ptt->extra_off == other) ||
+                  (d->ctrl_voice_ptt_hint->visible != other);
+    d->ctrl_voice_ptt->extra_off = other ? 0 : 1;
+    d->ctrl_voice_ptt_hint->visible = other;
+    if (other) {
+        char txt[64], hint[160];
+        txt[0] = '\0';
+        GetDlgItemText(d->hPage, IDC_VOICE_PTT_KEY_OTHER, txt, (int)sizeof(txt));
+        d->voice_key_tone = voice_ptt_other_hint(txt, hint, sizeof(hint));
+        SetWindowText(d->hVoiceKeyHint, hint);
+        InvalidateRect(d->hVoiceKeyHint, NULL, TRUE);
+    }
+    if (relay && changed && d->cur_page == SETTINGS_PAGE_VOICE) {
+        relayout(GetParent(d->hPage), d);
+        InvalidateRect(d->hPage, NULL, TRUE);
+    }
+}
+
 static void voice_meter_redraw(SettingsDlgData *d)
 {
     HWND m = GetDlgItem(d->hPage, IDC_VOICE_METER);
@@ -1472,7 +1507,7 @@ static int voice_test_begin(SettingsDlgData *d)
     voice_test_note(d, "");
     voice_meter_reset(&d->vmeter);
     d->vmeter_tick = GetTickCount64();
-    voice_audio_capture_begin(voice_dev_selected_id(d), 0, 1, voice_gain_now(d), VOICE_CAP_MS, 0);
+    d->voice_gen = voice_audio_capture_begin(voice_dev_selected_id(d), 0, 1, voice_gain_now(d), VOICE_CAP_MS, 0);
     return 1;
 }
 
@@ -1556,7 +1591,7 @@ static void voice_dev_take_list(SettingsDlgData *d, const VoiceDeviceList *l)
 void settings_voice_sample_failed(long hr)
 {
     SettingsDlgData *d = g_voice_dlg;   /* cleared in WM_DESTROY before the dialog's data is freed */
-    if (!d || !d->hDlg || !IsWindow(d->hDlg) || !d->hPage || d->cur_page != SETTINGS_PAGE_VOICE) return;
+    if (!d || !d->hDlg || !IsWindow(d->hDlg) || !d->hPage) return;
     char note[256];
     voice_ais_sample_failure_note_for(voice_ais_page_provider(d) ? voice_ais_page_provider(d)->id : NULL, hr, note, sizeof(note));
     voice_test_note(d, note);
@@ -1575,9 +1610,9 @@ int settings_voice_on_audio(WPARAM wp, LPARAM lp)
         voice_audio_enumerate();
         return 1;
     case VAM_LEVEL:
-        if (d->voice_testing) {
+        if (d->voice_testing && voice_cap_gen_accept(VOICE_LEVEL_GEN(lp), d->voice_gen)) {
             {   /* raw window peak 0..32768 into the meter, with the time since the last one */
-                int pk = (int)lp < 0 ? 0 : ((int)lp > 32768 ? 32768 : (int)lp);
+                int pk = VOICE_LEVEL_PEAK(lp) > 32768 ? 32768 : VOICE_LEVEL_PEAK(lp);
                 ULONGLONG now = GetTickCount64();
                 ULONGLONG dt = now - d->vmeter_tick;
                 d->vmeter_tick = now;
@@ -1589,9 +1624,10 @@ int settings_voice_on_audio(WPARAM wp, LPARAM lp)
     case VAM_ERROR:
         /* Only a capture error is the Test's result; an enumeration failure
          * (VAE_COM_FAILED) arriving meanwhile is not. */
-        if (d->voice_testing && (VoiceAudioErr)lp != VAE_COM_FAILED) {
+        if (d->voice_testing && VOICE_ERR_CODE(lp) != VAE_COM_FAILED
+            && voice_cap_gen_accept(VOICE_ERR_GEN(lp), d->voice_gen)) {
             voice_test_apply(d, VT_EV_CAPTURE_FAILED);
-            switch ((VoiceAudioErr)lp) {
+            switch (VOICE_ERR_CODE(lp)) {
             case VAE_NO_DEVICE:    voice_test_note(d, "No microphone was found."); break;
             case VAE_DEVICE_LOST:  voice_test_note(d, "The microphone stopped responding."); break;
             case VAE_ACCESS_DENIED:
@@ -1721,7 +1757,8 @@ static LRESULT CALLBACK SettingsPageProc(HWND hwnd, UINT umsg,
                 SetBkColor((HDC)wParam, theme_cr(d->theme->bg_primary));
                 return (LRESULT)d->hBrBgPrimary;
             }
-            if (d->hVoiceLangHint && hCtl == d->hVoiceLangHint && d->voice_lang_tone == 1) {
+            if ((d->hVoiceLangHint && hCtl == d->hVoiceLangHint && d->voice_lang_tone == 1) ||
+                (d->hVoiceKeyHint && hCtl == d->hVoiceKeyHint && d->voice_key_tone == 1)) {
                 SetTextColor((HDC)wParam, theme_cr(ns_tokens()->warning.base));
                 SetBkColor((HDC)wParam, theme_cr(d->theme->bg_primary));
                 return (LRESULT)d->hBrBgPrimary;
@@ -1730,7 +1767,7 @@ static LRESULT CALLBACK SettingsPageProc(HWND hwnd, UINT umsg,
                        hCtl == d->hCtxHint || hCtl == d->hToolTimeoutNote ||
                        hCtl == d->hToolRoundsNote ||
                        hCtl == d->hVoiceBlock || hCtl == d->hVoiceAiNote ||
-                       hCtl == d->hVoiceLangHint || hCtl == d->hVoicePrivacy);
+                       hCtl == d->hVoiceLangHint || hCtl == d->hVoiceKeyHint || hCtl == d->hVoicePrivacy);
             for (int di = 0; di < d->n_dbg_dim && !dim; di++)
                 dim = (hCtl == d->hDbgDim[di]);
             SetTextColor((HDC)wParam,
@@ -2202,7 +2239,10 @@ static void voice_page_read(SettingsDlgData *d, Settings *s)
     {
         int sel = (int)SendDlgItemMessage(d->hPage, IDC_VOICE_PTT_KEY,
                                           CB_GETCURSEL, 0, 0);
-        if (sel >= 0 && sel < VOICE_PTT_COUNT) s->voice_ptt_key = sel;
+        char other[64];
+        other[0] = '\0';
+        GetDlgItemText(d->hPage, IDC_VOICE_PTT_KEY_OTHER, other, (int)sizeof(other));
+        s->voice_ptt_key = voice_ptt_save_value(sel, other, d->voice_key_prev);
         sel = (int)SendDlgItemMessage(d->hPage, IDC_VOICE_PTT_MODE,
                                       CB_GETCURSEL, 0, 0);
         if (sel >= 0 && sel < VOICE_MODE_COUNT) s->voice_ptt_mode = sel;
@@ -2279,13 +2319,9 @@ static void voice_page_read(SettingsDlgData *d, Settings *s)
         /* The speech key is rebound to the provider on the page only when the user
          * edited it this session (R43); a stale preserved blob goes with a new key. */
         /* A key typed for another binding than the page has now is dropped, not rebound. */
-        if (d->voice_tts_key_touched) {
-            char now[CFG_STR_MAX];
-            voice_ais_binding(s, now, sizeof(now));
-            if (!voice_ais_key_still_bound(d->voice_tts_key_bound, now))
-                d->voice_tts_key_touched = 0;
-        }
-        if (d->voice_tts_key_touched) {
+        char now[CFG_STR_MAX];
+        voice_ais_binding(s, now, sizeof(now));
+        if (voice_ais_key_save_decision(&d->voice_tts_key_touched, d->voice_tts_key_bound, now)) {
             GetDlgItemText(d->hPage, IDC_VOICE_TTS_KEY, s->tts_api_key, (int)sizeof(s->tts_api_key));
             voice_ais_binding(s, s->tts_api_key_for, sizeof(s->tts_api_key_for));
             config_secret_drop_stale_preserved(s->tts_api_key,
@@ -2508,8 +2544,41 @@ static int settings_key_pretranslate(HWND hwnd, const MSG *msg)
         help_pop_show(d);
         return 1;
     case VK_ESCAPE:
-        if (d->tip_focus) { help_pop_hide(d); return 1; }
-        return 0;
+    case VK_RETURN: {
+        if (msg->wParam == VK_ESCAPE && d->tip_focus) {
+            help_pop_hide(d);
+            return 1;
+        }
+        HWND f = focus_owner(GetFocus());
+        SettingsKeyFocus kind = SKEY_FOCUS_OTHER;
+        if (f) {
+            char cls[16] = "";
+            LONG_PTR st = GetWindowLongPtr(f, GWL_STYLE);
+            GetClassNameA(f, cls, (int)sizeof cls);
+            if (is_combo_class(f)) {
+                if (SendMessage(f, CB_GETDROPPEDSTATE, 0, 0))
+                    kind = SKEY_FOCUS_DROPPED_COMBO;
+            } else if (lstrcmpiA(cls, "Edit") == 0) {
+                if (st & ES_MULTILINE) kind = SKEY_FOCUS_MULTILINE;
+            } else if (lstrcmpiA(cls, "Button") == 0) {
+                LONG_PTR bt = st & BS_TYPEMASK;
+                if (bt == BS_PUSHBUTTON || bt == BS_DEFPUSHBUTTON ||
+                    bt == BS_OWNERDRAW)
+                    kind = SKEY_FOCUS_PUSH_BUTTON;
+            }
+        }
+        SettingsKeyAction act = settings_key_action((unsigned)msg->wParam, kind);
+        if (act == SKEY_NONE) return 0;
+        if (act == SKEY_CLICK_FOCUSED) {
+            /* Enter on a push button presses that button, not OK. */
+            SendMessage(f, BM_CLICK, 0, 0);
+            return 1;
+        }
+        SendMessage(hwnd, WM_COMMAND,
+                    MAKEWPARAM(act == SKEY_OK ? IDOK : IDCANCEL, BN_CLICKED),
+                    0);
+        return 1;
+    }
     default:
         return 0;
     }
@@ -3121,10 +3190,25 @@ static LRESULT CALLBACK SettingsWndProc(HWND hwnd, UINT umsg,
                                        SH_VOICE_PTT_KEY);
                 for (int i = 0; i < VOICE_PTT_COUNT; i++)
                     SendMessage(cmb, CB_ADDSTRING, 0, (LPARAM)voice_ptt_key_label(i));
-                int ksel = vs->voice_ptt_key;
-                if (ksel < 0 || ksel >= VOICE_PTT_COUNT) ksel = VOICE_PTT_RIGHT_SHIFT;
-                SendMessage(cmb, CB_SETCURSEL, (WPARAM)ksel, 0);
-                add_ctrl(nd, lbl, cmb, NULL, SETTINGS_PAGE_VOICE, 0, 0, 1, 0, 1, 0);
+                voice_combo_add_utf8(cmb, "Other\xE2\x80\xA6");   /* "Other..." with the real ellipsis */
+                nd->voice_key_prev = voice_ptt_key_valid(vs->voice_ptt_key) ? vs->voice_ptt_key
+                                                                          : (int)VOICE_PTT_RIGHT_SHIFT;
+                SendMessage(cmb, CB_SETCURSEL, (WPARAM)voice_ptt_combo_index(nd->voice_key_prev), 0);
+                HWND ed = make_edit2(nd, voice_ptt_other_text(nd->voice_key_prev),
+                                     IDC_VOICE_PTT_KEY_OTHER, 0, SH_VOICE_PTT_KEY_OTHER);
+                SendMessage(ed, EM_SETLIMITTEXT, 31, 0);
+                {
+                    wchar_t cue[96];
+                    if (MultiByteToWideChar(CP_UTF8, 0, VOICE_PTT_OTHER_CUE, -1, cue,
+                                            (int)(sizeof(cue) / sizeof(cue[0]))) > 0)
+                        SendMessageW(ed, EM_SETCUEBANNER, TRUE, (LPARAM)cue);   /* TRUE: still shown while focused */
+                }
+                nd->ctrl_voice_ptt = add_ctrl(nd, lbl, cmb, ed, SETTINGS_PAGE_VOICE,
+                                              0, 270, 1, 0, 1, 0);
+                nd->hVoiceKeyHint = make_hint(nd, "");
+                nd->ctrl_voice_ptt_hint = add_ctrl(nd, NULL, nd->hVoiceKeyHint, NULL,
+                    SETTINGS_PAGE_VOICE, 0, 0, 2, 0, 0, 0);   /* control column, under the combo */
+                voice_key_sync(nd, 0);
             }
             {
                 HWND lbl = make_label2(nd, SH_VOICE_PTT_MODE);
@@ -3820,6 +3904,18 @@ static LRESULT CALLBACK SettingsWndProc(HWND hwnd, UINT umsg,
 
         case IDC_VOICE_LANG_OTHER:
             if (d && HIWORD(wParam) == EN_CHANGE) voice_lang_sync(d, 1);
+            break;
+
+        case IDC_VOICE_PTT_KEY:
+            if (d && HIWORD(wParam) == CBN_SELCHANGE) {
+                voice_key_sync(d, 1);
+                if (voice_key_is_other(d))
+                    SetFocus(GetDlgItem(d->hPage, IDC_VOICE_PTT_KEY_OTHER));
+            }
+            break;
+
+        case IDC_VOICE_PTT_KEY_OTHER:
+            if (d && HIWORD(wParam) == EN_CHANGE) voice_key_sync(d, 1);
             break;
 
         case IDC_VOICE_TEST:

@@ -121,6 +121,7 @@ typedef struct {
     int       live;      /* VC_BEGIN: feed the live session */
     unsigned  token2;    /* VC_CONV_ATTACH: the live session's token; VC_R_*: the reply id (min reply for a flush) */
     unsigned  chunk;     /* VC_R_DATA */
+    unsigned  gen;       /* VC_BEGIN, test_only: the Test capture generation echoed in VAM_LEVEL / VAM_ERROR */
     int16_t  *data;      /* VC_TEST_CONV_INGEST: owned by the command, wiped and freed when run */
     size_t    n;
 } VaCmd;
@@ -138,6 +139,7 @@ struct VaCtx {
     VaCmd           *q;          /* grown by va_push under qcs */
     int              qn, qcap;
     int              hold;       /* under qcs: test seam, the thread pops nothing */
+    unsigned         gen;        /* audio thread only: the open Test capture's generation, else 0 */
     VaNotify         nc;
     int              exited;     /* under g_cs: the thread is done with ctx */
     int              orphaned;   /* under g_cs: stop() gave up waiting */
@@ -188,7 +190,7 @@ static void va_post(VaCtx *c, VoiceAudioMsg m, LPARAM lp)
 /* token: the push-to-talk recording the error belongs to, 0 for none. */
 static void va_post_err(VaCtx *c, VoiceAudioErr e, unsigned token)
 {
-    va_post(c, VAM_ERROR, VOICE_ERR_PACK(e, token));   /* nothing to allocate or free */
+    va_post(c, VAM_ERROR, VOICE_ERR_PACK_GEN(e, token, c->gen));   /* nothing to allocate or free */
 }
 
 /* ---- the notification client (a C vtable; callbacks only PostMessage) --- */
@@ -788,6 +790,7 @@ static void va_begin(VaState *st, const VaCmd *c)
 {
     if (st->conv) va_conv_preempted(st);
     else if (st->active) va_finish(st, 0);
+    st->ctx->gen = c->flag ? c->gen : 0;   /* errors of this open carry it too */
     if (!va_open_endpoint(st, c->id, c->token, NULL, NULL)) return;
     pcm_init(&st->pcm, va_cap_samples(c->cap_ms));
     st->token = c->token;
@@ -822,6 +825,7 @@ static VaConv *va_conv_new(VaState *st, unsigned token, int pause_ms, int gain_d
 
 static void va_conv_begin(VaState *st, const VaCmd *c)
 {
+    st->ctx->gen = 0;
     VaConv *cv = va_conv_new(st, c->token, c->pause_ms, c->gain_db);
     if (!cv) return;
     int echo = 0;
@@ -953,7 +957,7 @@ static void va_level(VaState *st, ULONGLONG now)
     st->t_last_level = now;
     int pk = st->level_peak > 32768 ? 32768 : st->level_peak;
     st->level_peak = 0;
-    va_post(st->ctx, VAM_LEVEL, (LPARAM)pk);
+    va_post(st->ctx, VAM_LEVEL, (LPARAM)VOICE_LEVEL_PACK(pk, st->test_only ? st->ctx->gen : 0));
 }
 
 /* An enumeration failure is VAE_COM_FAILED, never a capture error, so the
@@ -1561,6 +1565,10 @@ int voice_audio_wait_ready(DWORD ms)
     return WaitForSingleObject(g_ctx->ready, ms) == WAIT_OBJECT_0;
 }
 
+/* The generation the next VC_BEGIN is stamped with (set by voice_audio_capture_begin, main thread). */
+static unsigned g_begin_gen;
+static unsigned g_gen_counter;
+
 static void va_push(VaCmdKind k, const char *id, unsigned token, int flag, int gain_db,
                     int cap_ms, int live)
 {
@@ -1601,6 +1609,7 @@ static void va_push(VaCmdKind k, const char *id, unsigned token, int flag, int g
         c->gain_db = gain_db;
         c->cap_ms = cap_ms;
         c->live = live;
+        c->gen = (k == VC_BEGIN) ? g_begin_gen : 0;
         cx->pushed++;
     }
     LeaveCriticalSection(&cx->qcs);
@@ -1631,9 +1640,14 @@ int voice_audio_queue_cap(void)
 }
 
 void voice_audio_enumerate(void) { va_push(VC_ENUM, NULL, 0, 0, 0, 0, 0); }
-void voice_audio_capture_begin(const char *id, unsigned token, int test_only, int gain_db,
-                               int cap_ms, int live)
-{ va_push(VC_BEGIN, id ? id : "", token, test_only ? 1 : 0, gain_db, cap_ms, live ? 1 : 0); }
+unsigned voice_audio_capture_begin(const char *id, unsigned token, int test_only, int gain_db,
+                                   int cap_ms, int live)
+{
+    g_gen_counter = voice_cap_gen_next(g_gen_counter);
+    g_begin_gen = test_only ? g_gen_counter : 0;
+    va_push(VC_BEGIN, id ? id : "", token, test_only ? 1 : 0, gain_db, cap_ms, live ? 1 : 0);
+    return g_begin_gen;
+}
 void voice_audio_capture_end(int keep) { va_push(VC_END, NULL, 0, keep ? 1 : 0, 0, 0, 0); }
 void voice_audio_watch_devices(int on) { va_push(VC_WATCH, NULL, 0, on ? 1 : 0, 0, 0, 0); }
 void voice_audio_set_gain(int gain_db) { va_push(VC_SET_GAIN, NULL, 0, 0, gain_db, 0, 0); }

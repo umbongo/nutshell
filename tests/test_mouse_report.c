@@ -118,7 +118,7 @@ int test_mouse_route_table(void)
     modes_with(&m, 1003, true);
     ASSERT_EQ(mouse_route(&m, &t, &mo, false, false, true), MOUSE_ROUTE_REPORT);
     ASSERT_EQ(mouse_route(&m, &t, &mo, true, false, true), MOUSE_ROUTE_LOCAL);
-    /* press not reported (Shift) then release -> LOCAL */
+    /* a release with no button held is LOCAL */
     r.button = 0;
     ASSERT_EQ(mouse_route(&m, &t, &r, false, false, true), MOUSE_ROUTE_LOCAL);
     TEST_END();
@@ -399,5 +399,102 @@ int test_mouse_default_release_clamped(void)
     /* a press or motion past the limit is still dropped */
     e = ev(MOUSE_EV_PRESS, 0, 5, 300);
     ASSERT_EQ(mouse_report_event(&t, &m, &e, out, sizeof(out)), 0u);
+    TEST_END();
+}
+
+int test_mouse_clamped_release_stores_clamped_cell(void)
+{
+    TEST_BEGIN();
+    MouseModes m;
+    MouseTracker t;
+    char out[MOUSE_REPORT_MAX];
+    MouseEvent e;
+
+    memset(&t, 0, sizeof(t));
+    modes_with(&m, 1003, false);
+    e = ev(MOUSE_EV_PRESS, 0, 5, 222);
+    ASSERT_EQ(mouse_report_event(&t, &m, &e, out, sizeof(out)), 6u);
+    e = ev(MOUSE_EV_RELEASE, 0, 5, 300);
+    ASSERT_EQ(mouse_report_event(&t, &m, &e, out, sizeof(out)), 6u);
+    ASSERT_EQ(t.last_col, 222);
+    ASSERT_EQ(t.last_row, 5);
+    /* the program already sits at the limit: motion there is a repeat */
+    e = ev(MOUSE_EV_MOTION, 0, 5, 222);
+    ASSERT_EQ(mouse_report_event(&t, &m, &e, out, sizeof(out)), 0u);
+    /* SGR keeps the true cell */
+    memset(&t, 0, sizeof(t));
+    modes_with(&m, 1003, true);
+    e = ev(MOUSE_EV_PRESS, 0, 5, 10);
+    mouse_report_event(&t, &m, &e, out, sizeof(out));
+    e = ev(MOUSE_EV_RELEASE, 0, 5, 300);
+    ASSERT_TRUE(mouse_report_event(&t, &m, &e, out, sizeof(out)) > 0);
+    ASSERT_EQ(t.last_col, 300);
+    TEST_END();
+}
+
+int test_mouse_two_held_buttons_motion_uses_lowest(void)
+{
+    TEST_BEGIN();
+    MouseModes m;
+    MouseTracker t;
+    char out[MOUSE_REPORT_MAX];
+    size_t n;
+    MouseEvent p0 = ev(MOUSE_EV_PRESS, 0, 0, 0);
+    MouseEvent p2 = ev(MOUSE_EV_PRESS, 2, 0, 0);
+    MouseEvent r0 = ev(MOUSE_EV_RELEASE, 0, 0, 0);
+    MouseEvent mo = ev(MOUSE_EV_MOTION, 0, 1, 2);
+
+    memset(&t, 0, sizeof(t));
+    modes_with(&m, 1002, true);
+    mouse_report_event(&t, &m, &p0, out, sizeof(out));
+    mouse_report_event(&t, &m, &p2, out, sizeof(out));
+    n = mouse_report_event(&t, &m, &mo, out, sizeof(out));
+    ASSERT_TRUE(BEQ(out, n, "\x1b[<32;3;2M"));       /* left is the lowest */
+    mouse_report_event(&t, &m, &r0, out, sizeof(out));
+    mo.row = 2;
+    n = mouse_report_event(&t, &m, &mo, out, sizeof(out));
+    ASSERT_TRUE(BEQ(out, n, "\x1b[<34;3;3M"));       /* right remains */
+    TEST_END();
+}
+
+int test_mouse_default_encoding_modifiers_on_release_and_motion(void)
+{
+    TEST_BEGIN();
+    MouseModes m;
+    MouseTracker t;
+    char out[MOUSE_REPORT_MAX];
+    size_t n;
+    MouseEvent e;
+
+    memset(&t, 0, sizeof(t));
+    modes_with(&m, 1002, false);
+    e = ev(MOUSE_EV_PRESS, 0, 0, 0);
+    mouse_report_event(&t, &m, &e, out, sizeof(out));
+    /* motion with the left button held and Ctrl: 32 + 0 + 16 */
+    e = ev(MOUSE_EV_MOTION, 0, 0, 1);
+    e.ctrl = true;
+    n = mouse_report_event(&t, &m, &e, out, sizeof(out));
+    ASSERT_TRUE(BEQ(out, n, "\x1b[MP\x22\x21"));
+    /* release with Ctrl: 3 + 16 */
+    e = ev(MOUSE_EV_RELEASE, 0, 0, 1);
+    e.ctrl = true;
+    n = mouse_report_event(&t, &m, &e, out, sizeof(out));
+    ASSERT_TRUE(BEQ(out, n, "\x1b[M3\x22\x21"));
+    /* any-event motion with nothing held and Alt: 32 + 3 + 8 */
+    memset(&t, 0, sizeof(t));
+    modes_with(&m, 1003, false);
+    e = ev(MOUSE_EV_MOTION, 0, 0, 1);
+    e.alt = true;
+    n = mouse_report_event(&t, &m, &e, out, sizeof(out));
+    ASSERT_TRUE(BEQ(out, n, "\x1b[MK\x22\x21"));
+    /* release with Alt: 3 + 8 */
+    memset(&t, 0, sizeof(t));
+    modes_with(&m, 1000, false);
+    e = ev(MOUSE_EV_PRESS, 1, 0, 0);
+    mouse_report_event(&t, &m, &e, out, sizeof(out));
+    e = ev(MOUSE_EV_RELEASE, 1, 0, 0);
+    e.alt = true;
+    n = mouse_report_event(&t, &m, &e, out, sizeof(out));
+    ASSERT_TRUE(BEQ(out, n, "\x1b[M+!!"));
     TEST_END();
 }

@@ -4,6 +4,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <openssl/crypto.h>
 #include "core/build_info.h"
 #include "core/cli_args.h"
 #include "core/cli_sink.h"
@@ -313,6 +314,15 @@ int WINAPI WinMain(HINSTANCE hInstance, HINSTANCE hPrevInstance, LPSTR lpCmdLine
     SetDefaultDllDirectories(LOAD_LIBRARY_SEARCH_SYSTEM32);
     SetDllDirectoryW(L"");
 
+    /* Do not let the bundled OpenSSL read a config file. Its OPENSSLDIR is
+     * "/etc/ssl", which on Windows resolves to \etc\ssl\openssl.cnf on the
+     * current drive (C:\ in practice), a place any local user can create; that
+     * file's engines section can make OpenSSL load a DLL the first time an SSH
+     * session starts libssh2. Opting out here, before anything can reach
+     * libssh2 or OpenSSL, closes it. Interim fix: the vcpkg OpenSSL should be
+     * rebuilt with no-autoload-config and no-engine (notes, Open). */
+    int ossl_noconf_ok = OPENSSL_init_crypto(OPENSSL_INIT_NO_LOAD_CONFIG, NULL);
+
     char **argv = NULL;
     int argc = build_utf8_argv(&argv);
     CliOptions opts;
@@ -354,6 +364,9 @@ int WINAPI WinMain(HINSTANCE hInstance, HINSTANCE hPrevInstance, LPSTR lpCmdLine
     ui_set_self_report_sapi(opts.self_report[0] != '\0' && opts.self_report_sapi);
 
     start_debug_log();
+    if (!ossl_noconf_ok)
+        DLOG(DLOG_GENERAL, DLOG_ERROR, 0u, "openssl.noconf",
+             "OPENSSL_init_crypto(NO_LOAD_CONFIG) failed; OpenSSL may read its default config file");
 
     /* I-2: initialise WSA once for the process lifetime */
     WSADATA wsadata;

@@ -671,7 +671,7 @@ Open, in priority order:
       not-recognised hint shows and the old language is kept. (ar) The Voice page at 125 %
       and 200 %: every row reachable by scrolling, nothing overlapping. (as) The harness
       `ui_gallery` case (30-ui-demo.ps1, with the new header-status state) has not been run.
-- [ ] Voice follow-up (final review, 2026-11-24, M3): after a device-change restart of
+- [x] Voice follow-up (final review, 2026-11-24, M3) (small batch 2026-12-05): after a device-change restart of
       Test, a stale VAE_DEVICE_LOST or level from the old capture can stop or blip the new
       one; fix: a capture generation in VaCmd echoed in VAM_LEVEL and VAM_ERROR.
 - [ ] Voice follow-up (final review, 2026-11-24, M5): a 1.2.93 exe reading a 1.2.94 config
@@ -686,8 +686,9 @@ Open, in priority order:
 - [ ] Review the AI panel's header status (feat/voice-improvements, v1.2.94) at a later date:
       it works, but the maintainer does not like it (2026-11-24). Design to be revisited; no
       direction given yet.
-- [ ] Settings > Voice: the Push-to-talk key dropdown needs an "Other..." choice in the same
-      style as the Language dropdown (maintainer, 2026-11-24): pick Other..., a box with a cue
+- [x] Settings > Voice: the Push-to-talk key dropdown needs an "Other..." choice in the same
+      style as the Language dropdown (maintainer, 2026-11-24) (small batch 2026-12-05; Other takes
+      a typed key name: F1-F24 less F10, Pause, Scroll Lock, Insert; stored as the key name): pick Other..., a box with a cue
       for the expected format, a hover tooltip saying how to use it, and a not-recognised hint
       that keeps the old key.
 - [ ] Windows hand check: Extended thinking mode (25 lines) streams, follows the tail,
@@ -893,7 +894,7 @@ Open, in priority order:
       reply gives "AI speech is off for this conversation: unsupported audio format" (before
       v1.3.1 every reply failed in passing). That is the capture's question (R25) answered by
       ear: report it and the fix is the `pcm` path.
-- [ ] Follow-ups from the final review of AI speech, not built:
+- [x] Follow-ups from the final review of AI speech (small batch 2026-12-05):
       The typed-key decision in `src/ui/settings.c` (`voice_tts_key_touched`,
       `voice_tts_key_bound`, the reset in `voice_page_read`) has no test; move it to a pure
       function in `src/core/voice_aispeech.c`.
@@ -944,7 +945,8 @@ Open, in priority order:
       two nested ones (e.g. two tabs failing at once). Also: a notice raised while the main
       window is minimized appears centred on its restored position, with a taskbar on the
       top or left edge.
-- [ ] OpenAI's batch speech-to-text models `gpt-4o-mini-transcribe` (the default,
+- [x] (done, small batch 2026-12-05: `gpt-transcribe` is the default, the retired names are
+      dropped from the list and map to it on load and at resolve) OpenAI's batch speech-to-text models `gpt-4o-mini-transcribe` (the default,
       `src/core/voice_stt.c:14`), `gpt-4o-transcribe`, `whisper-1` and `-diarize` shut down on
       2027-02-26, replaced by `gpt-transcribe` or `gpt-live-transcribe`; the
       `-2025-03-20` snapshot shuts down on 2027-01-20. Source:
@@ -1003,11 +1005,12 @@ Open, in priority order:
       `term->title` and nothing reads it, so it is never shown (a tab title or the window
       caption could).
 - [ ] Settings follow-ups (PR #93 and its spec's non-goals): a generated README settings
-      block (*reported*); the automatic log opened at connect (`open_session_log`) still
-      fails silently (Start Logging tells the user since v1.3.4); Enter and Escape do not
-      act as OK and Cancel in Settings; the main window's `ns_font_flush` on its own
-      `WM_DPICHANGED` can delete fonts an open dialog still holds (found in the v1.3.5
-      review, not fixed).
+      block (*reported*); ~~the automatic log opened at connect (`open_session_log`) still
+      fails silently~~ done (small batch 2026-12-05: a line on the tab's screen and a debug
+      log entry); ~~Enter and Escape do not act as OK and Cancel in Settings~~ done (small
+      batch 2026-12-05); ~~the main window's `ns_font_flush` on its own `WM_DPICHANGED`
+      can delete fonts an open dialog still holds~~ done (small batch 2026-12-05: the
+      flush is gone, the cache is per DPI).
 - [ ] Other, from the PR #94 session (*reported*): resize cost with a full history (PR #93
       measured 14 ms at 10,000 lines and 66 ms at 50,000 for 200 columns); a user-supplied
       issue log can hold a typed secret, so `term.rx`/`term.key` payloads are never printed
@@ -1018,12 +1021,14 @@ Open, in priority order:
       the UI thread or make them non-blocking with a queue. Also from #79 (*reported*): a
       "Mark Issue Ctrl+Shift+M" tooltip drawn over terminal row 2 in the maintainer's
       screenshot, not investigated.
+- [ ] Rebuild the vcpkg OpenSSL with no-autoload-config no-engine (security review 2026-12-05 H3; the startup call is the interim fix).
 - [ ] Telnet has no stall warning (v1.3.14: its output queue is NULL in `SessionIo`, so the tab dot never warns on a stalled telnet peer; the SSH send queue does).
 - [ ] The local shell's pipe write (`local_pty_write`) is blocking and can stall the UI thread when the child stops reading (found in the v1.3.14 plan; not reproduced).
 - [ ] Telnet follow-ups (PR #81): `tests/integration/cases/85-telnet.ps1` (five cases) has
       never been parsed or run -- no `pwsh` on `automaton`, so the Windows box is the first
       place it can run (`-Only telnet_autologin_never_logs_password,...`); a stray `IAC SB`
-      with no `IAC SE` swallows later output (PuTTY does the same); the minor test gaps in
+      with no `IAC SE` swallows later output (PuTTY does the same) -- DONE: abandoned
+      after `TN_SB_LIMIT` bytes (small batch 2026-12-05); the minor test gaps in
       #81's final review. From PR #80: no Wine test separates "mask after every edit
       message" from a message whitelist.
 - [x] SSH agent / Pageant authentication: declined by the maintainer on 2026-12-05 ("remove
@@ -1134,7 +1139,8 @@ Open, in priority order:
       reply or the 300 ms after it is lost, and a key press just after that ends the
       conversation instead of interrupting; the Wine harness's source list
       (`WIN_TEST_SRCS`) must gain every new `src/core` file a harness-linked `src/ui` file
-      calls, and nothing checks that before the build.
+      calls -- DONE: `test_win_test_srcs_cover_ui_includes` checks the includes (small batch
+      2026-12-05).
 - [ ] v1.2.15 review follow-ups: a local custom command that is an SSH client to a
       device (`ssh.exe`, plink) is locked to the unresolved ruleset, which is looser
       than device rulesets -- keep detecting on strict-locked sessions and add a
@@ -1191,12 +1197,13 @@ Open, in priority order:
       idea of the cursor column. Pre-existing; needs a width table and two-cell rendering.
 - [ ] v1.3.5 follow-ups (combined close-out build of 2026-11-28; hand checks in
       `docs/test-log/v1.3.5-*.md`): an empty key path makes the SSH login ask for a
-      passphrase and report "Wrong passphrase for ." (found in the Settings review, in the
-      connect code, not fixed); a tool round sent as text followed by a typed message still
+      passphrase and report "Wrong passphrase for ." (found in the Settings review; FIXED in the
+      small batch 2026-12-05: a blank key path skips the publickey step, `ssh_auth_key_file_given`); a tool round sent as text followed by a typed message still
       gives two user turns in a row (older than v1.3.5); the I-beam's drag case probably
       never runs while the mouse is captured; tests that write fixed file names under the
       shared temp directory collide when several worktrees test at once (give each run its
-      own directory).
+      own directory) -- DONE: `TEST_TMP(name)` adds a per-process prefix (small batch
+      2026-12-05).
 - [x] Closed in v1.3.14 (C0, ESC, CAN and SUB inside a CSI; DCS, APC, PM and SOS strings): parser gaps found in the review of PR #133 (v1.3.9, prefixed CSI sequences; hand
       checks closed 2026-12-05, `docs/test-log/done/v1.3.9-csi-prefix.md`), all older than it: a C0 byte, ESC,
       CAN or SUB inside a CSI is dropped (xterm runs the C0, restarts on ESC, cancels on
@@ -1204,7 +1211,7 @@ Open, in priority order:
       there is no string state for DCS, APC, PM or SOS and only `( ) * + #`
       take a following byte after ESC, so an XTGETTCAP or kitty-graphics query prints
       its payload.
-- [ ] Mouse reporting (v1.3.11, PR #135; hand checks passed on Windows 2026-12-05, `docs/test-log/done/v1.3.11-mouse-reporting.md`, the local shell included; the `91-mouse.ps1` harness cases have never run), follow-ups from the reviews: the wheel on a dead tab still on the alternate screen sends arrow keys to the closed connection (no regression: it did nothing before); `alt_tap_mouse_press` is not called for a reported `WM_RBUTTONDBLCLK`; a clamped release stores the unclamped `last_col`; the build/route/report block repeats in five handlers (a helper would do); `hwheel_accum` is not per session; the splitter's `SetCapture` is unguarded; a colon sub-parameter in a private-mode request is applied as its own mode; test gaps (two held buttons in motion, default-encoding modifier release and motion, utf8/urxvt cleared by ESC c, `Terminal.mouse` after `term_init`, a mislabelled Shift test); the ConPTY probe's digit accumulator can overflow on absurd input; `91-mouse.ps1` case (c) needs a positive click after the Shift click, (b) exactly-once checks.
+- [ ] Mouse reporting (v1.3.11, PR #135; hand checks passed on Windows 2026-12-05, `docs/test-log/done/v1.3.11-mouse-reporting.md`, the local shell included; the `91-mouse.ps1` harness cases have never run), follow-ups from the reviews: ~~the wheel on a dead tab ... sends arrow keys~~, ~~`alt_tap_mouse_press` not called for `WM_RBUTTONDBLCLK`~~, ~~a clamped release stores the unclamped `last_col`~~, ~~`hwheel_accum` not per session~~, ~~the splitter's `SetCapture` unguarded~~ all done (small batch 2026-12-05); still open: the build/route/report block repeats in five handlers (a helper would do); a colon sub-parameter in a private-mode request is applied as its own mode; ~~test gaps (two held buttons in motion, default-encoding modifier release and motion, utf8/urxvt cleared by ESC c, `Terminal.mouse` after `term_init`, a mislabelled Shift test)~~ done (small batch 2026-12-05); the ConPTY probe's digit accumulator can overflow on absurd input; `91-mouse.ps1` case (c) needs a positive click after the Shift click, (b) exactly-once checks.
 
 Process (CLAUDE.md): hand off wherever possible; Opus orchestrates a multi-step
 package and reviews diffs, Sonnet writes code and tests, the main session keeps the

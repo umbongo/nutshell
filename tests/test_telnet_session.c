@@ -216,7 +216,7 @@ int test_tn_session_local_echo_suppressed_at_password_prompt(void)
 {
     TEST_BEGIN();
     char path[256];
-    snprintf(path, sizeof(path), "%s/tn_session_log.txt", TEST_TMP_DIR);
+    snprintf(path, sizeof(path), "%s", TEST_TMP("tn_session_log.txt"));
     FILE *log = test_fopen_private(path);
     ASSERT_NOT_NULL(log);
     Terminal *t = term_init(24, 80, 100);
