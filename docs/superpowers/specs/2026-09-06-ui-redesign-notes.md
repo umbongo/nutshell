@@ -1192,8 +1192,8 @@ Open, in priority order:
       idea of the cursor column. Pre-existing; needs a width table and two-cell rendering.
 - [ ] v1.3.5 follow-ups (combined close-out build of 2026-11-28; hand checks in
       `docs/test-log/v1.3.5-*.md`): an empty key path makes the SSH login ask for a
-      passphrase and report "Wrong passphrase for ." (found in the Settings review, in the
-      connect code, not fixed); a tool round sent as text followed by a typed message still
+      passphrase and report "Wrong passphrase for ." (found in the Settings review; FIXED in the
+      small batch 2026-12-05: a blank key path skips the publickey step, `ssh_auth_key_file_given`); a tool round sent as text followed by a typed message still
       gives two user turns in a row (older than v1.3.5); the I-beam's drag case probably
       never runs while the mouse is captured; tests that write fixed file names under the
       shared temp directory collide when several worktrees test at once (give each run its

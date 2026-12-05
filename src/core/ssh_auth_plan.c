@@ -92,6 +92,20 @@ void ssh_auth_plan_init(SshAuthPlan *p, int is_key, const char *saved, unsigned 
     p->offered = offered;
 }
 
+int ssh_auth_key_file_given(const char *key_path)
+{
+    if (!key_path) return 0;
+    for (; *key_path; key_path++)
+        if (*key_path != ' ' && *key_path != '\t' && *key_path != '\r' && *key_path != '\n')
+            return 1;
+    return 0;
+}
+
+void ssh_auth_plan_no_key_file(SshAuthPlan *p)
+{
+    p->tried |= 1u << (unsigned)SSH_STEP_PUBLICKEY;
+}
+
 static int was_tried(const SshAuthPlan *p, SshAuthStep s)
 {
     return (p->tried & (1u << (unsigned)s)) != 0;

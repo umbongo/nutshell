@@ -1984,6 +1984,8 @@ static int conn_authenticate(ConnJob *j)
     conn_log_auth_methods(j, offered);
 
     ssh_auth_plan_init(&p, is_key, info->password, offered);
+    if (is_key && !ssh_auth_key_file_given(info->key_path))
+        ssh_auth_plan_no_key_file(&p);   /* no key file: never ask for its passphrase */
     kctx.ask            = conn_kbd_ask;
     kctx.ui_user        = &ui;
     kctx.is_key         = is_key;

@@ -637,3 +637,38 @@ int test_ssh_kbd_sanitize_utf8_and_cap(void)
     ASSERT_EQ(n, 4u);
     TEST_END();
 }
+
+/* An empty or blank key path is no key file: the publickey step is skipped,
+ * never run (it would ask for a passphrase for "" and report "Wrong
+ * passphrase for ."). */
+int test_ssh_auth_key_file_given(void)
+{
+    TEST_BEGIN();
+    ASSERT_EQ(ssh_auth_key_file_given(NULL), 0);
+    ASSERT_EQ(ssh_auth_key_file_given(""), 0);
+    ASSERT_EQ(ssh_auth_key_file_given("   "), 0);
+    ASSERT_EQ(ssh_auth_key_file_given(" \t\r\n"), 0);
+    ASSERT_EQ(ssh_auth_key_file_given("id_rsa"), 1);
+    ASSERT_EQ(ssh_auth_key_file_given("  C:\\k\\id "), 1);
+    TEST_END();
+}
+
+int test_ssh_auth_no_key_file_skips_publickey(void)
+{
+    TEST_BEGIN();
+    SshAuthPlan p;
+    ssh_auth_plan_init(&p, 1, "", PK | KBD);
+    ssh_auth_plan_no_key_file(&p);
+    ASSERT_EQ(ssh_auth_next(&p), SSH_STEP_KBDINT);
+    ssh_auth_plan_record(&p, SSH_STEP_KBDINT, 0);
+    ASSERT_EQ(ssh_auth_next(&p), SSH_STEP_DONE);
+    /* publickey only: nothing left to try */
+    ssh_auth_plan_init(&p, 1, "", PK);
+    ssh_auth_plan_no_key_file(&p);
+    ASSERT_EQ(ssh_auth_next(&p), SSH_STEP_DONE);
+    ASSERT_EQ(p.attempts, 0);
+    /* a key path present leaves the plan alone */
+    ssh_auth_plan_init(&p, 1, "", PK | KBD);
+    ASSERT_EQ(ssh_auth_next(&p), SSH_STEP_PUBLICKEY);
+    TEST_END();
+}

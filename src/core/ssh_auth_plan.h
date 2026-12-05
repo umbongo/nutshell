@@ -55,6 +55,14 @@ typedef struct {
  * profile); only its non-emptiness is kept. */
 void ssh_auth_plan_init(SshAuthPlan *p, int is_key, const char *saved, unsigned offered);
 
+/* 1 when `key_path` names a key file: not NULL, not empty, not only blanks. */
+int ssh_auth_key_file_given(const char *key_path);
+
+/* A key profile without a key file: marks the publickey step as run (no
+ * attempt counted) so the plan goes on to the next method and never asks for
+ * a passphrase. */
+void ssh_auth_plan_no_key_file(SshAuthPlan *p);
+
 /* The next step to run, or SSH_STEP_DONE (nothing left, or the attempt cap). */
 SshAuthStep ssh_auth_next(const SshAuthPlan *p);
 
