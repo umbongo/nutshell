@@ -39,6 +39,7 @@
 #include "log_format.h"
 #include "edit_scroll.h"
 #include "write_stats.h"
+#include "write_stall.h"
 #include "paste_dlg.h"
 #include "clipboard.h"
 #include "paste_filter.h"
@@ -202,6 +203,9 @@ typedef struct Session {
      * which last_term_input_tick records). Zeroed in create_session(). */
     DWORD      last_recv_tick;
     WriteStats wstats;
+    /* The tab's stall warning: the outgoing queue holds bytes the server has
+     * not accepted for WRITE_STALL_MS (src/core/write_stall.h). Zero = idle. */
+    WriteStall wstall;
     /* Mouse-wheel remainder in WHEEL_DELTA units: precision touchpads and
      * smooth-scroll mice send deltas below one notch, which would truncate to
      * zero lines each time (term_wheel_lines()). */
@@ -1197,6 +1201,7 @@ static void session_close_io(Session *s)
         s->ssh     = NULL;
     }
     memset(&s->io, 0, sizeof(s->io));
+    write_stall_init(&s->wstall);
     if (s->ssh) { ssh_session_free(s->ssh); s->ssh = NULL; }
     s->channel = NULL;
 }
@@ -4330,6 +4335,12 @@ static void fill_issue_snapshot(HWND hwnd, DlogSnapshot *snap, unsigned char *di
                                                     act->wstats.last_write_tick);
             st->last_write_rc      = act->wstats.last_rc;
             st->write_fail_count   = act->wstats.fail_count;
+            if (act->io.ctx && act->io.queued) {
+                unsigned long stalled = 0;
+                st->out_queued = (unsigned long long)act->io.queued(
+                    act->io.ctx, (unsigned long)now, &stalled);
+                st->out_stalled_ms = stalled;
+            }
         }
         (void)term_dirty_row_flags(t, dirty, dirty_cap);
         st->dirty   = dirty;
@@ -5566,6 +5577,31 @@ static LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lPara
                                                   poll_rc > 0 ? 1 : 0, &stuck_ticks))
                                 DLOG(DLOG_RENDER, DLOG_INFO, s->log_id, "render.stuck_dirty",
                                      "src=poll rows=%d ticks=%d active=0", bg_dirty, stuck_ticks);
+                        }
+                        /* The stall warning: queued bytes the server has not
+                         * accepted for WRITE_STALL_MS put a warning dot and a
+                         * tooltip line on the tab; it clears when the queue
+                         * moves or empties. */
+                        if (s->io.ctx && s->io.queued) {
+                            unsigned long stalled = 0;
+                            const size_t queued = s->io.queued(s->io.ctx,
+                                                               (unsigned long)GetTickCount(),
+                                                               &stalled);
+                            const WriteStallEvent ev = write_stall_step(&s->wstall, queued, stalled);
+                            const int tidx_st = tabs_find(g_hwndTabs, s);
+                            if (ev == WRITE_STALL_BEGIN)
+                                DLOG(DLOG_SSH, DLOG_INFO, s->log_id, "ssh.write_stalled",
+                                     "queued=%llu", (unsigned long long)queued);
+                            else if (ev == WRITE_STALL_END)
+                                DLOG(DLOG_SSH, DLOG_INFO, s->log_id, "ssh.write_resumed",
+                                     "queued=%llu stalled_ms=%lu",
+                                     (unsigned long long)queued, s->wstall.episode_ms);
+                            if (tidx_st >= 0) {
+                                if (s->wstall.shown)
+                                    tabs_set_stalled(g_hwndTabs, tidx_st, queued);
+                                else if (ev == WRITE_STALL_END)
+                                    tabs_set_stalled(g_hwndTabs, tidx_st, 0);
+                            }
                         }
                         /* Only the active session's terminal is painted, so
                          * only it may ask for a paint (paint_poll_decide()):

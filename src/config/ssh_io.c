@@ -106,6 +106,15 @@ static int ssh_io_vt_resize(void *ctx, int cols, int rows)
 
 /* Releases the channel and then the session it was opened on -- the two
  * halves the close paths in window.c used to free one after the other. */
+static size_t ssh_io_vt_queued(void *ctx, unsigned long now_tick, unsigned long *stalled_ms)
+{
+    SSHChannel *ch = (SSHChannel *)ctx;
+    if (stalled_ms) *stalled_ms = 0;
+    if (!ch) return 0;
+    if (stalled_ms) *stalled_ms = outq_stalled_ms(&ch->outq, now_tick);
+    return outq_len(&ch->outq);
+}
+
 static void ssh_io_vt_close(void *ctx)
 {
     SSHChannel *ch = (SSHChannel *)ctx;
@@ -128,6 +137,7 @@ SessionIo session_io_ssh(SshSession *ssh, SSHChannel *channel)
     io.write  = ssh_io_vt_write;
     io.resize = ssh_io_vt_resize;
     io.close  = ssh_io_vt_close;
+    io.queued = ssh_io_vt_queued;
     io.ctx    = channel;
     return io;
 }

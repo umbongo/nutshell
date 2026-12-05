@@ -48,6 +48,11 @@ typedef struct SessionIo {
      * input line while a keystroke the user just made has not been
      * echoed into the terminal buffer yet. */
     const unsigned long *last_input_tick;
+    /* Bytes accepted for sending but not yet in the transport, and how long
+     * (ms) that queue has made no progress, as of now_tick. NULL for local
+     * and telnet (constructors memset to 0): callers treat that as nothing
+     * queued. */
+    size_t (*queued)(void *ctx, unsigned long now_tick, unsigned long *stalled_ms);
 } SessionIo;
 
 #endif /* NUTSHELL_SESSION_IO_H */

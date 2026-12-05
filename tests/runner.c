@@ -976,6 +976,7 @@ int test_tabmgr_status_click_disconnected(void);
 int test_tabmgr_status_click_connecting(void);
 int test_tabmgr_status_click_idle(void);
 int test_tabmgr_status_click_correct_tab(void);
+int test_tabmgr_stalled_cleared_by_status(void);
 
 /* test_tooltip.c */
 int test_tooltip_format_3661(void);
@@ -992,6 +993,8 @@ int test_tooltip_null_name(void);
 int test_tooltip_empty_name(void);
 int test_tooltip_logging_enabled(void);
 int test_tooltip_logging_disabled(void);
+int test_tooltip_append_stall(void);
+int test_tooltip_append_stall_truncates(void);
 
 /* test_paste_preview.c */
 int test_paste_format_lines_single(void);
@@ -1624,6 +1627,12 @@ int test_log_open_error_no_errno_and_no_path(void);
 int test_log_open_error_truncates_safely(void);
 int test_log_open_error_long_path_fits_notice(void);
 
+/* test_write_stall.c */
+int test_write_stall_begins_at_5s(void);
+int test_write_stall_empty_queue_ends(void);
+int test_write_stall_empty_never_begins(void);
+int test_write_stall_kb(void);
+
 /* test_out_queue.c */
 int test_outq_order_across_blocks(void);
 int test_outq_span_stable_across_pushes(void);
@@ -2125,6 +2134,7 @@ int test_dlog_snapshot_format_via_field(void);
 int test_dlog_flush_repeats_emits_pending_runs_at_once(void);
 int test_dlog_issue_mark_flushes_pending_repeats_first(void);
 int test_dlog_snapshot_format_focus_and_write_diagnostics(void);
+int test_dlog_snapshot_out_queue_fields(void);
 int test_dlog_snapshot_format_focus_defaults_when_unset(void);
 int test_scroll_needed_overflow(void);
 int test_scroll_needed_exact_fit(void);
@@ -2296,6 +2306,8 @@ int test_ssh_drain_partial_write(void);
 int test_ssh_drain_pty_first(void);
 int test_ssh_drain_pty_pending_holds_data(void);
 int test_ssh_drain_pty_pending_retries_inflight_span(void);
+int test_ssh_drain_pty_pending_retry_progress(void);
+int test_ssh_drain_pty_pending_retry_hard_error(void);
 int test_ssh_drain_pty_hard_error_sends_data(void);
 int test_ssh_drain_hard_error_is_dead(void);
 int test_ssh_drain_zero_is_try_later(void);
@@ -6318,6 +6330,7 @@ int main(void) {
     failed += test_tabmgr_status_click_connecting();
     failed += test_tabmgr_status_click_idle();
     failed += test_tabmgr_status_click_correct_tab();
+    failed += test_tabmgr_stalled_cleared_by_status();
 
     /* Tooltip */
     failed += test_tooltip_format_3661();
@@ -6334,6 +6347,8 @@ int main(void) {
     failed += test_tooltip_empty_name();
     failed += test_tooltip_logging_enabled();
     failed += test_tooltip_logging_disabled();
+    failed += test_tooltip_append_stall();
+    failed += test_tooltip_append_stall_truncates();
 
     /* Paste Preview */
     printf("\n--- Paste Preview ---\n");
@@ -7303,6 +7318,7 @@ int main(void) {
     failed += test_dlog_flush_repeats_emits_pending_runs_at_once();
     failed += test_dlog_issue_mark_flushes_pending_repeats_first();
     failed += test_dlog_snapshot_format_focus_and_write_diagnostics();
+    failed += test_dlog_snapshot_out_queue_fields();
     failed += test_dlog_snapshot_format_focus_defaults_when_unset();
 
     printf("\n--- Scroll Needed ---\n");
@@ -7554,6 +7570,10 @@ int main(void) {
     failed += test_outq_wipes_freed_blocks();
     failed += test_outq_push_oom_leaves_queue();
     failed += test_outq_push_after_drain_to_empty();
+    failed += test_write_stall_begins_at_5s();
+    failed += test_write_stall_empty_queue_ends();
+    failed += test_write_stall_empty_never_begins();
+    failed += test_write_stall_kb();
     printf("\n--- Channel Write ---\n");
     failed += test_ssh_drain_sends_all();
     failed += test_ssh_drain_eagain_repeats_same_span();
@@ -7561,6 +7581,8 @@ int main(void) {
     failed += test_ssh_drain_pty_first();
     failed += test_ssh_drain_pty_pending_holds_data();
     failed += test_ssh_drain_pty_pending_retries_inflight_span();
+    failed += test_ssh_drain_pty_pending_retry_progress();
+    failed += test_ssh_drain_pty_pending_retry_hard_error();
     failed += test_ssh_drain_pty_hard_error_sends_data();
     failed += test_ssh_drain_hard_error_is_dead();
     failed += test_ssh_drain_zero_is_try_later();

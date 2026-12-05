@@ -88,12 +88,13 @@ size_t dlog_snapshot_format(const DlogSnapshot *s, DlogSnapLine *out, size_t max
                        "kind=%s connected=%d grid=%dx%d lines_count=%d lines_start=%d lines_capacity=%d "
                        "scrollback_offset=%d cursor=%d,%d cursor_visible=%d alt=%d region=%d-%d "
                        "full_redraw=%d write_seq=%llu since_recv_ms=%ld since_key_write_ms=%ld "
-                       "last_write_rc=%ld write_fails=%u dirty=%s anchor=%s",
+                       "last_write_rc=%ld write_fails=%u out_queued=%llu out_stalled_ms=%lu dirty=%s anchor=%s",
                        kind, t->connected, t->rows, t->cols, t->lines_count, t->lines_start,
                        t->lines_capacity, t->scrollback_offset, t->cursor_row, t->cursor_col,
                        t->cursor_visible, t->alt_screen, t->scroll_top, t->scroll_bottom,
                        t->full_redraw_needed, t->write_seq, t->ms_since_recv, t->ms_since_key_write,
-                       t->last_write_rc, t->write_fail_count, dirty, anchor);
+                       t->last_write_rc, t->write_fail_count, t->out_queued,
+                       t->out_stalled_ms, dirty, anchor);
         n++;
     }
 
