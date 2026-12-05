@@ -302,8 +302,8 @@ int test_term_conpty_ps51_tab_completion_token_is_floored(void)
 
 /* The rest of PSReadLine 2.0's palette as it arrives: command tokens 93,
  * arguments 37, parameters 90, and the error record in 256-colour 9. All
- * on the default background, so all floored on the light themes and raw on
- * the dark ones. */
+ * on the default background, so on the light themes they take the designed
+ * 0-15 (the 256-colour 9 too) and on the dark ones the raw palette. */
 int test_term_conpty_ps51_commands_are_floored(void)
 {
     TEST_BEGIN();

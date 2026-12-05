@@ -30,7 +30,7 @@
 # the capture shows the Thinking box at its 50-line cap with a scrollbar.
 # "ansi" (2026-10-19) is the 16-colour palette as swatches, so the contact
 # sheet shows what each theme's contrast floor does to it (raw on the dark
-# themes, floored to 4.5:1 on the light ones).
+# themes; on the light ones 0-15 are the designed palette of 2026-12-05).
 # "voice-recording" and "voice-transcribing" (2026-11-23) show the mic button
 # in its two busy looks with the cue under the input, with no audio thread
 # and no COM; "settings-voice" (modal, like "shortcuts") is captured by
@@ -190,7 +190,7 @@ if (($ActiveTiers -contains "gate") -and ($Only.Count -eq 0 -or $Only -contains 
     [void]$results.Add([pscustomobject]@{ Name = $name; Passed = $ok; Detail = $detail })
 }
 
-# ---- Light-theme ANSI contrast (spec 2026-10-19-light-theme-ansi-contrast-design.md, section 6) ----
+# ---- Light-theme ANSI contrast (specs 2026-10-19-light-theme-ansi-contrast-design.md, section 6, and 2026-12-05-light-theme-palette-design.md) ----
 # Both cases run --ui-demo=ansi: 17 swatch lines (palette entries 0-15, then
 # dim bright white; src/core/ui_demo.c's ANSI_TERM_TEXT), docked at the narrow
 # policy-compact width. Each line's sample is the centre of its second block
@@ -339,7 +339,7 @@ if (($ActiveTiers -contains "gate") -and ($Only.Count -eq 0 -or $Only -contains 
                     for ($i = 0; $i -le 15; $i++) {
                         $floor = if ($i -le 7) { 4.4 } else { 3.0 }   # the designed table: normal >= 4.5, bright >= 3.11
                         $c = Get-AnsiDemoContrast -A $s[$i].Rgb -B $bgRgb
-                        Assert-True ($c -ge $floor) ("{0} line {1} is {2}, {3:N2}:1 against terminal_bg (want >= {4})" -f $themeName, $i, $s[$i].Hex, $c, $floor)
+                        Assert-True ($c -ge $floor) ("{0} line {1} is {2}, {3:N2}:1 against terminal_bg (want >= {4:N1})" -f $themeName, $i, $s[$i].Hex, $c, $floor)
                     }
                     Assert-True (Test-AnsiDemoNear -Rgb $s[11].Rgb -Want @(0x9A, 0x67, 0x00)) "$themeName line 11 (SGR 93) is $($s[11].Hex), expected 9A6700"
                     $l7 = Get-AnsiDemoLStar -Rgb $s[7].Rgb
