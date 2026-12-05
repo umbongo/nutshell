@@ -33,6 +33,7 @@ DEP_INC   =
 DEP_LIB   =
 ZLIB      = -lz
 LINK_MODE = -static
+FMT_FIX   =
 EXE       = .exe
 else
 VCPKG_LIB = $(HOME)/vcpkg/installed/x64-mingw-gcc-static/lib
@@ -41,10 +42,19 @@ DEP_INC   = -I$(VCPKG_INC)
 DEP_LIB   = -L$(VCPKG_LIB)
 ZLIB      = -lzlib
 LINK_MODE =
+# mingw-w64 13 headers (Ubuntu 26.04 cross-compiler) declare the printf/scanf family
+# with an asm label to __mingw_* (gnu_printf checking) instead of defining them inline,
+# so GCC's builtin for each name now checks the same call a second time with its
+# ms_printf/ms_scanf format, which rejects %z and %hh (-Werror then fails the build).
+# Dropping the builtin leaves only the header's gnu_printf check. Runtime is unchanged:
+# same CRT (msvcrt.dll), same __mingw_* callees. vsnprintf/vsprintf are inline in the
+# header and unaffected. Not set for the MSYS2 toolchain (unproven there).
+FMT_FIX   = -fno-builtin-printf -fno-builtin-fprintf -fno-builtin-sprintf -fno-builtin-snprintf \
+            -fno-builtin-vprintf -fno-builtin-vfprintf -fno-builtin-scanf -fno-builtin-fscanf -fno-builtin-sscanf
 EXE       =
 endif
 
-CFLAGS = -std=c11 -Wall -Wextra -Werror -Wpedantic -Wshadow -Wformat=2 -Wconversion \
+CFLAGS = -std=c11 -Wall -Wextra -Werror -Wpedantic -Wshadow -Wformat=2 -Wconversion $(FMT_FIX) \
          -Os -ffunction-sections -fdata-sections -flto \
          -Isrc -Isrc/core -Isrc/config -Isrc/crypto $(DEP_INC) -Isrc/term -Isrc/ssh -Isrc/ui
 LDFLAGS = -mwindows -Os -flto -Wl,--gc-sections -s $(LINK_MODE) \
@@ -335,7 +345,7 @@ WIN_TEST_SRCS    = src/ui/icons.c src/ui/local_pty.c \
                    src/core/chat_rebuild.c src/core/cmd_run_log.c src/core/cmd_batch.c src/core/chat_approval.c src/core/ai_prompt.c src/core/ai_agentic.c src/core/ai_conv_guard.c src/core/ai_data_block.c src/core/ai_tools.c src/core/cmd_classify.c src/core/run_command.c src/core/dlog_query.c \
                    tests/win_runner.c
 WIN_TEST_CFLAGS  = -std=c11 -Wall -Wextra -Werror -Wpedantic -Wshadow \
-                   -Wformat=2 -Wconversion \
+                   -Wformat=2 -Wconversion $(FMT_FIX) \
                    -Isrc -Isrc/core -Isrc/config -Isrc/crypto \
                    $(DEP_INC) -Isrc/term -Isrc/ssh -Isrc/ui -Itests
 WIN_TEST_LDFLAGS = $(DEP_LIB) -lcrypto -lgdiplus -lgdi32 -luser32 -lcomctl32 -lws2_32 -lwinhttp -lole32 -lcrypt32 -lwtsapi32
