@@ -1771,6 +1771,52 @@ int test_chat_fold_refresh_unfolds_when_work_returns(void) {
     TEST_END();
 }
 
+int test_chat_msg_fold_batch_split_by_fetch_row(void) {
+    TEST_BEGIN();
+    ChatMsgList list;
+    chat_msg_list_init(&list);
+    ChatMsgItem *a = add_row(&list, 5, 1, 0, 0, CHAT_RUN_DONE, 1);
+    ChatMsgItem *st = chat_msg_append(&list, CHAT_ITEM_STATUS, "web_fetch is off");
+    ChatMsgItem *b = add_row(&list, 5, 1, 0, 0, CHAT_RUN_DONE, 1);
+    ChatMsgItem *c = add_row(&list, 5, 1, 0, 0, CHAT_RUN_DONE, 1);
+    ASSERT_EQ(chat_msg_fold_refresh(&list), 3);
+    ASSERT_EQ(a->u.cmd.fold, CHAT_FOLD_CLOSED);
+    ASSERT_EQ(a->u.cmd.fold_hidden, 0);
+    ASSERT_EQ(b->u.cmd.fold_hidden, 1);
+    ASSERT_EQ(c->u.cmd.fold_hidden, 1);
+    ASSERT_EQ(st->type, CHAT_ITEM_STATUS);
+    /* stable on a second pass */
+    ASSERT_EQ(chat_msg_fold_refresh(&list), 0);
+    /* work returning to one row unfolds the whole group */
+    c->u.cmd.run = CHAT_RUN_RUNNING;
+    ASSERT_EQ(chat_msg_fold_refresh(&list), 3);
+    ASSERT_EQ(a->u.cmd.fold, CHAT_FOLD_NONE);
+    ASSERT_EQ(b->u.cmd.fold_hidden, 0);
+    chat_msg_list_clear(&list);
+    TEST_END();
+}
+
+int test_chat_msg_fold_batch_split_by_prose(void) {
+    TEST_BEGIN();
+    ChatMsgList list;
+    chat_msg_list_init(&list);
+    ChatMsgItem *a = add_row(&list, 6, 1, 0, 0, CHAT_RUN_DONE, 1);
+    ChatMsgItem *p = chat_msg_append(&list, CHAT_ITEM_AI_TEXT, "Now the next one.");
+    ChatMsgItem *b = add_row(&list, 6, 1, 0, 0, CHAT_RUN_DONE, 1);
+    ChatMsgItem *c = add_row(&list, 6, 1, 0, 0, CHAT_RUN_DONE, 1);
+    ChatMsgItem *other = add_row(&list, 9, 1, 0, 0, CHAT_RUN_DONE, 1);
+    ASSERT_EQ(chat_msg_fold_refresh(&list), 4);
+    ASSERT_EQ(a->u.cmd.fold, CHAT_FOLD_CLOSED);
+    ASSERT_EQ(b->u.cmd.fold_hidden, 1);
+    ASSERT_EQ(c->u.cmd.fold_hidden, 1);
+    ASSERT_EQ(p->type, CHAT_ITEM_AI_TEXT);
+    /* the other batch's single row folded on its own */
+    ASSERT_EQ(other->u.cmd.fold, CHAT_FOLD_CLOSED);
+    ASSERT_EQ(other->u.cmd.fold_hidden, 0);
+    chat_msg_list_clear(&list);
+    TEST_END();
+}
+
 int test_chat_fold_refresh_open_choice(void) {
     TEST_BEGIN();
     ChatMsgList list;
@@ -1830,21 +1876,6 @@ int test_chat_fold_refresh_adjacent_batches_separate(void) {
     ASSERT_EQ(b1->u.cmd.fold, CHAT_FOLD_NONE);
     ASSERT_EQ(b1->u.cmd.fold_hidden, 0);
     ASSERT_EQ(b2->u.cmd.fold_hidden, 0);
-    chat_msg_list_clear(&list);
-    TEST_END();
-}
-
-int test_chat_fold_refresh_split_batch_stays_whole(void) {
-    TEST_BEGIN();
-    ChatMsgList list;
-    chat_msg_list_init(&list);
-    /* a batch's rows with prose between them are not one group: never fold */
-    ChatMsgItem *a = add_row(&list, 5, 1, 0, 0, CHAT_RUN_DONE, 1);
-    chat_msg_append(&list, CHAT_ITEM_STATUS, "between");
-    ChatMsgItem *b = add_row(&list, 5, 1, 0, 0, CHAT_RUN_DONE, 1);
-    ASSERT_EQ(chat_msg_fold_refresh(&list), 0);
-    ASSERT_EQ(a->u.cmd.fold, CHAT_FOLD_NONE);
-    ASSERT_EQ(b->u.cmd.fold_hidden, 0);
     chat_msg_list_clear(&list);
     TEST_END();
 }

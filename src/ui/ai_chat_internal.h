@@ -654,8 +654,10 @@ void ai_chat_cancel_active_stream(AiChatData *d);
 void ai_chat_cancel_active_stream_why(AiChatData *d, AiReplyEnd why);
 void ai_chat_send_user_message(AiChatData *d);
 VoiceSendStatus ai_chat_send_user_message_ex(AiChatData *d, int voice_turn);
-void ai_chat_send_continue_message(AiChatData *d, const char *msg_text,
-                                   int unattended);
+/* 0: a stream launched (or the text rides a pending relaunch); -1: nothing
+ * launched (the next waiting batch has been started). */
+int ai_chat_send_continue_message(AiChatData *d, const char *msg_text,
+                                  int unattended);
 /* Relaunch from a conversation that now ends on a run_command results turn: no
  * USER turn. Same guard as the continue message; counts as a round
  * (ai_rounds_continue), flushes the displayed session's queued notes and

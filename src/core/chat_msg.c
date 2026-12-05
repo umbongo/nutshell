@@ -550,6 +550,15 @@ static int fold_candidate(const ChatMsgItem *it)
            !it->u.cmd.tool && it->u.cmd.batch != 0;
 }
 
+/* 1 when an earlier row of the list is a fold candidate of `it`'s batch: `it`
+ * is then a later member of a group its head handles. */
+static int fold_has_earlier_member(const ChatMsgItem *it)
+{
+    for (const ChatMsgItem *p = it->prev; p; p = p->prev)
+        if (fold_candidate(p) && p->u.cmd.batch == it->u.cmd.batch) return 1;
+    return 0;
+}
+
 int chat_msg_fold_refresh(ChatMsgList *list)
 {
     if (!list) return 0;
@@ -557,30 +566,37 @@ int chat_msg_fold_refresh(ChatMsgList *list)
     ChatMsgItem *it = list->head;
     while (it) {
         if (it->type != CHAT_ITEM_COMMAND) { it = it->next; continue; }
+
+        /* A later member of a batch whose head came first: the head's pass
+         * has set it (rows of one batch may have other rows between them,
+         * a status row or the model's prose). */
+        if (fold_candidate(it) && fold_has_earlier_member(it)) {
+            it = it->next;
+            continue;
+        }
         it->u.cmd.fold_changed = 0;
 
         int want_fold = CHAT_FOLD_NONE;
         int want_hidden = 0;
-        ChatMsgItem *end = it->next;   /* one past the run, or past it */
         if (fold_candidate(it)) {
             const int batch = it->u.cmd.batch;
-            int run = 1;
-            while (end && fold_candidate(end) && end->u.cmd.batch == batch) {
-                run++;
-                end = end->next;
-            }
+            int run = 0;
+            for (const ChatMsgItem *m = it; m; m = m->next)
+                if (fold_candidate(m) && m->u.cmd.batch == batch) run++;
             ChatBatchCounts c;
             chat_msg_batch_counts(list, batch, &c);
-            /* The whole batch must be this one run: otherwise rows of it sit
-             * elsewhere (apart, or as a tool row) and the counts would not
-             * describe the group. */
+            /* Every row of the batch must be a candidate of this group:
+             * otherwise rows of it sit elsewhere (a tool row, or one not yet
+             * settled) and the counts would not describe the group. Other
+             * rows between the members do not matter. */
             if (chat_batch_is_final(&c) && c.n == run) {
                 want_fold = it->u.cmd.fold_open ? CHAT_FOLD_OPEN
                                                 : CHAT_FOLD_CLOSED;
                 want_hidden = want_fold == CHAT_FOLD_CLOSED;
             }
             int group_changed = 0;
-            for (ChatMsgItem *m = it; m != end; m = m->next) {
+            for (ChatMsgItem *m = it; m; m = m->next) {
+                if (!fold_candidate(m) || m->u.cmd.batch != batch) continue;
                 m->u.cmd.fold_changed = 0;
                 int f = (m == it) ? want_fold : CHAT_FOLD_NONE;
                 int h = (m == it) ? 0 : want_hidden;
@@ -596,9 +612,10 @@ int chat_msg_fold_refresh(ChatMsgList *list)
              * and hidden rows) and where the summary line sits (the last
              * row), so the layout remeasures all of them -- and only them. */
             if (group_changed)
-                for (ChatMsgItem *m = it; m != end; m = m->next)
-                    m->dirty = 1;
-            it = end;
+                for (ChatMsgItem *m = it; m; m = m->next)
+                    if (fold_candidate(m) && m->u.cmd.batch == batch)
+                        m->dirty = 1;
+            it = it->next;
             continue;
         }
         if (it->u.cmd.fold != CHAT_FOLD_NONE || it->u.cmd.fold_hidden) {

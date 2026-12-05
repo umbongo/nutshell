@@ -3,6 +3,8 @@
 #include "test_framework.h"
 #include "chat_msg.h"
 #include "chat_turn.h"
+#include "chat_rebuild.h"
+#include "ai_prompt.h"
 #include <stdlib.h>
 #include <string.h>
 
@@ -311,6 +313,38 @@ int test_chat_turn_nutshell_note_is_not_a_boundary(void)
     if (t2) ASSERT_STR_EQ(t2, "All good");
     free(t2);
     chat_msg_list_clear(&l);
+    TEST_END();
+}
+
+/* After the replay skips a continue note, the reply that follows is in the
+ * question's turn: only the last text row carries the button, and the turn's
+ * text joins both replies. */
+int test_chat_turn_groups_after_note_skip(void)
+{
+    TEST_BEGIN();
+    AiConversation conv;
+    ai_conv_init(&conv, "m");
+    ai_conv_add(&conv, AI_ROLE_SYSTEM, "SYSTEM");
+    ai_conv_add(&conv, AI_ROLE_USER, "U1");
+    ai_conv_add(&conv, AI_ROLE_ASSISTANT, "A1");
+    ai_conv_add(&conv, AI_ROLE_USER, "continue");
+    conv.messages[conv.msg_count - 1].nutshell_note = 1;
+    ai_conv_add(&conv, AI_ROLE_ASSISTANT, "A2");
+    ChatMsgList l; chat_msg_list_init(&l);
+    chat_rebuild_replay(&l, &conv, NULL, 0, NULL, NULL);
+    ChatMsgItem *u = l.head;
+    ChatMsgItem *a1 = u ? u->next : NULL;
+    ChatMsgItem *a2 = a1 ? a1->next : NULL;
+    ASSERT_NOT_NULL(a2);
+    ASSERT_NULL(a2->next);
+    ASSERT_EQ(chat_turn_carries_button(&l, a1->id, 0), 0);
+    ASSERT_EQ(chat_turn_carries_button(&l, a2->id, 0), 1);
+    char *t = chat_turn_text(&l, a2->id, 0);
+    ASSERT_NOT_NULL(t);
+    if (t) ASSERT_STR_EQ(t, "A1. A2");
+    free(t);
+    chat_msg_list_clear(&l);
+    ai_conv_reset(&conv);
     TEST_END();
 }
 

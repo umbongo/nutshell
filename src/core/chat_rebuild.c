@@ -195,6 +195,50 @@ static void append_batch_after(ChatMsgList *list, const CmdBatch *b)
             chat_msg_append(list, CHAT_ITEM_STATUS, row);
 }
 
+/* The message index each record of the run log belongs to: its reply_msg, or,
+ * for a record keyed -1, the newest assistant turn whose reply hash equals the
+ * record's and that no other batch record claims. Records are taken newest
+ * first so the newest record gets the newest turn. NULL when there is no log
+ * (or no memory: records then match by reply_msg alone). */
+static int *claim_records(const AiConversation *conv, const CmdRunLog *rlog)
+{
+    if (!rlog || rlog->count <= 0) return NULL;
+    int *claim = (int *)malloc((size_t)rlog->count * sizeof(int));
+    if (!claim) return NULL;
+    for (int ri = 0; ri < rlog->count; ri++) claim[ri] = rlog->rec[ri]->reply_msg;
+    for (int ri = rlog->count - 1; ri >= 0; ri--) {
+        const CmdRunRecord *rec = rlog->rec[ri];
+        if (rec->reply_msg >= 0 || rec->turn_hash == 0) continue;
+        for (int j = conv->msg_count - 1; j >= 1; j--) {
+            const AiMessage *m = &conv->messages[j];
+            if (m->role != AI_ROLE_ASSISTANT) continue;
+            const AiToolCall *calls = m->tool_calls;
+            if (cmd_run_log_reply_hash(ai_msg_content(m), m->content_len, calls,
+                                       calls ? m->n_tool_calls : 0)
+                != rec->turn_hash)
+                continue;
+            int taken = 0;
+            for (int k = 0; rec->n > 0 && k < rlog->count && !taken; k++)
+                if (k != ri && rlog->rec[k]->n > 0 && claim[k] == j &&
+                    rlog->rec[k]->turn_hash == rec->turn_hash)
+                    taken = 1;
+            if (taken) continue;
+            claim[ri] = j;
+            break;
+        }
+    }
+    return claim;
+}
+
+/* 1 when record `ri` belongs to assistant turn `i` whose reply hash is `hash`. */
+static int rec_matches(const CmdRunLog *rlog, const int *claim, int ri, int i,
+                       uint32_t hash)
+{
+    const CmdRunRecord *rec = rlog->rec[ri];
+    if (!claim) return cmd_run_record_matches_hash(rec, i, 1, hash);
+    return claim[ri] == i && rec->turn_hash == hash;
+}
+
 /* A live non-tool batch keyed to message `idx` with this hash and a row. */
 static int live_batch_matches(const CmdBatch *b, int idx, uint32_t hash)
 {
@@ -208,7 +252,8 @@ static int live_batch_matches(const CmdBatch *b, int idx, uint32_t hash)
  * *no_card, a matching record says the reply was answered without a card.
  * Returns the turn's hash. */
 static uint32_t turn_cards(const AiConversation *conv, int i,
-                           const CmdRunLog *rlog, const CmdBatchSet *batches,
+                           const CmdRunLog *rlog, const int *claim,
+                           const CmdBatchSet *batches,
                            int *has_record, int *card_rows, int *live_card,
                            int *no_card)
 {
@@ -221,7 +266,7 @@ static uint32_t turn_cards(const AiConversation *conv, int i,
         ai_msg_content(msg), msg->content_len, calls, n_calls);
     *has_record = *card_rows = *live_card = *no_card = 0;
     for (int ri = 0; rlog && ri < rlog->count; ri++) {
-        if (!cmd_run_record_matches_hash(rlog->rec[ri], i, 1, hash)) continue;
+        if (!rec_matches(rlog, claim, ri, i, hash)) continue;
         *has_record = 1;
         if (rlog->rec[ri]->n > 0) *card_rows = 1;
         if (rlog->rec[ri]->no_card) *no_card = 1;
@@ -256,13 +301,14 @@ void chat_rebuild_replay(ChatMsgList *list, const AiConversation *conv,
     /* A reply that went through tool rounds is stored as a turn per round,
      * and its record or batch is keyed to the last turn: the rounds before a
      * turn that carries commands are split at the marker too. */
+    int *claim = claim_records(conv, rlog);
     unsigned char *earlier = conv->msg_count > 0
         ? (unsigned char *)calloc((size_t)conv->msg_count, 1) : NULL;
     for (int j = 2; earlier && j < conv->msg_count; j++) {
         if (conv->messages[j].role != AI_ROLE_ASSISTANT) continue;
         if (ai_msg_stop_status(&conv->messages[j])) continue;   /* no cards */
         int hr, cr, lc, nc;
-        (void)turn_cards(conv, j, rlog, batches, &hr, &cr, &lc, &nc);
+        (void)turn_cards(conv, j, rlog, claim, batches, &hr, &cr, &lc, &nc);
         if (hr || lc) mark_earlier_rounds(conv, j, earlier);
     }
 
@@ -277,8 +323,9 @@ void chat_rebuild_replay(ChatMsgList *list, const AiConversation *conv,
             chat_msg_append(list, CHAT_ITEM_STATUS, AI_SEND_DIVIDER_TEXT);
 
         if (msg->role == AI_ROLE_USER) {
-            ChatMsgItem *urow = chat_msg_append(list, CHAT_ITEM_USER, ai_msg_content(msg));
-            if (urow) urow->nutshell_note = msg->nutshell_note ? 1 : 0;
+            /* A Nutshell continue note draws no row, as live adds none. */
+            if (msg->nutshell_note) continue;
+            chat_msg_append(list, CHAT_ITEM_USER, ai_msg_content(msg));
             continue;
         }
 
@@ -309,7 +356,7 @@ void chat_rebuild_replay(ChatMsgList *list, const AiConversation *conv,
         /* What carries this reply's commands: records of the displayed
          * session's run log, and live batches (a card still up). */
         int has_record, card_rows, live_card, no_card;
-        const uint32_t turn_hash = turn_cards(conv, i, rlog, batches,
+        const uint32_t turn_hash = turn_cards(conv, i, rlog, claim, batches,
                                               &has_record, &card_rows,
                                               &live_card, &no_card);
 
@@ -376,15 +423,15 @@ void chat_rebuild_replay(ChatMsgList *list, const AiConversation *conv,
          * results, then the quoted markers no card took (live, after the
          * status row of a reply answered without a card). */
         for (int ri = 0; rlog && ri < rlog->count; ri++)
-            if (cmd_run_record_matches_hash(rlog->rec[ri], i, 1, turn_hash)) {
+            if (rec_matches(rlog, claim, ri, i, turn_hash)) {
                 append_record_rows(list, rlog->rec[ri], -(ri + 1));
                 append_record_after(list, rlog->rec[ri]);
             }
         for (int ri = 0; rlog && ri < rlog->count; ri++)
-            if (cmd_run_record_matches_hash(rlog->rec[ri], i, 1, turn_hash))
+            if (rec_matches(rlog, claim, ri, i, turn_hash))
                 append_record_status(list, rlog->rec[ri]);
         for (int ri = 0; rlog && ri < rlog->count; ri++)
-            if (cmd_run_record_matches_hash(rlog->rec[ri], i, 1, turn_hash))
+            if (rec_matches(rlog, claim, ri, i, turn_hash))
                 append_record_quoted(list, rlog->rec[ri]);
 
         if (tm) i++;   /* the results turn is drawn */
@@ -399,4 +446,5 @@ void chat_rebuild_replay(ChatMsgList *list, const AiConversation *conv,
         append_batch_after(list, batches->b[bi]);
     }
     free(earlier);
+    free(claim);
 }

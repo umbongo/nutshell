@@ -4052,3 +4052,36 @@ int test_provider_tools_note_table(void)
         "[Note: web search/fetch tools are offered to Anthropic, OpenAI, DeepSeek and Moonshot; Gemini gets them with Settings > Provider > Commands as tool calls set to On]");
     TEST_END();
 }
+
+/* The row a cause adds when its results are stored: none for SESSION_ENDED
+ * (the dispatcher tick draws the one "session ended" row), the whole-reply
+ * causes keep theirs, everything else adds none. */
+int test_runcmd_cancel_cause_row_session_ended(void)
+{
+    TEST_BEGIN();
+    ASSERT_EQ((int)runcmd_cancel_cause_row(RUNCMD_CAUSE_SESSION_ENDED, 0),
+              (int)RUNCMD_ROW_NONE);
+    ASSERT_EQ((int)runcmd_cancel_cause_row(RUNCMD_CAUSE_SESSION_ENDED, 1),
+              (int)RUNCMD_ROW_NONE);
+    static const struct { RunCmdCause c; RunCmdStatusRow row; } table[] = {
+        { RUNCMD_CAUSE_SETTLED,        RUNCMD_ROW_NONE },
+        { RUNCMD_CAUSE_DECIDED,        RUNCMD_ROW_NONE },
+        { RUNCMD_CAUSE_TIMEOUT,        RUNCMD_ROW_NONE },
+        { RUNCMD_CAUSE_RETRY,          RUNCMD_ROW_NONE },
+        { RUNCMD_CAUSE_STOP,           RUNCMD_ROW_NONE },
+        { RUNCMD_CAUSE_TAB_SWITCH,     RUNCMD_ROW_NONE },
+        { RUNCMD_CAUSE_TYPED,          RUNCMD_ROW_NONE },
+        { RUNCMD_CAUSE_NEW_CHAT,       RUNCMD_ROW_NONE },
+        { RUNCMD_CAUSE_SESSION_CLOSED, RUNCMD_ROW_NONE },
+        { RUNCMD_CAUSE_PANEL_CLOSED,   RUNCMD_ROW_NONE },
+        { RUNCMD_CAUSE_EVICTED,        RUNCMD_ROW_NONE },
+        { RUNCMD_CAUSE_NO_SLOT,        RUNCMD_ROW_NO_SLOT },
+        { RUNCMD_CAUSE_SESSION_GONE,   RUNCMD_ROW_SESSION_GONE },
+        { RUNCMD_CAUSE_SET_FULL,       RUNCMD_ROW_SET_FULL },
+    };
+    for (size_t i = 0; i < sizeof(table) / sizeof(table[0]); i++) {
+        ASSERT_EQ((int)runcmd_cancel_cause_row(table[i].c, 1), (int)table[i].row);
+        ASSERT_EQ((int)runcmd_cancel_cause_row(table[i].c, 0), (int)table[i].row);
+    }
+    TEST_END();
+}

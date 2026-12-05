@@ -390,6 +390,13 @@ typedef enum {
     RUNCMD_ROW_STORE_FAILED    /* the results could not be stored: out of memory (negative store) */
 } RunCmdStatusRow;
 
+/* The status row a cause adds when its results are stored (`no_card` 1: a
+ * whole reply answered without a card; 0: a card's batch). Only the
+ * whole-reply causes SESSION_GONE, SET_FULL and NO_SLOT add one; every other
+ * cause adds none, SESSION_ENDED included: the dispatcher's tick already drew
+ * the one "session ended" row, so the batch's store must not draw a second. */
+RunCmdStatusRow runcmd_cancel_cause_row(RunCmdCause c, int no_card);
+
 /* Write the row's text into buf and return its length; 0 and "" (when cap > 0)
  * for NONE, an unknown kind, a NULL buf or a cap too small. `n` is the reply's
  * number of calls: for NO_SLOT every call of the reply (none of them could

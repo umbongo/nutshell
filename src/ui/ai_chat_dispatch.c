@@ -231,10 +231,7 @@ void ai_chat_runcmd_answer_reply(AiChatData *d, AiSessionState *owner,
         ai_chat_runcmd_answer_oom(d, owner);
         return;
     }
-    RunCmdStatusRow row = RUNCMD_ROW_NONE;
-    if (cause == RUNCMD_CAUSE_SESSION_GONE) row = RUNCMD_ROW_SESSION_GONE;
-    else if (cause == RUNCMD_CAUSE_SET_FULL) row = RUNCMD_ROW_SET_FULL;
-    else if (cause == RUNCMD_CAUSE_NO_SLOT) row = RUNCMD_ROW_NO_SLOT;
+    const RunCmdStatusRow row = runcmd_cancel_cause_row(cause, 1);
     /* "N refused" counts every call of the reply: none of them could run. */
     (void)runcmd_store_results(d, owner, res, n, row, n, 1);
     free_results(res, n);
@@ -302,7 +299,8 @@ void ai_chat_runcmd_finish(AiChatData *d, AiSessionState *owner, CmdBatch *batch
                                                    sizeof(*res));
         if (res && runcmd_build_results(r, &batch->q, cause, res) == n) {
             const int rc = runcmd_store_results(d, owner, res, n,
-                                                RUNCMD_ROW_NONE, 0, 0);
+                                                runcmd_cancel_cause_row(cause, 0),
+                                                0, 0);
             stored = (rc >= 0);
         } else {
             /* No answer could be built: the one that needs no plan, else the
@@ -857,7 +855,7 @@ void ai_chat_dispatch_cancel(AiChatData *d, const char *status_msg, int notify,
     if (runcmd_batch)
         ai_chat_runcmd_finish(d, d->active_state, runcmd_batch, cause);
     else if (have_continue)
-        ai_chat_send_continue_message(d, continue_text, unattended);
+        (void)ai_chat_send_continue_message(d, continue_text, unattended);
 }
 
 /* Diagnostic only, for dispatch_log_stall_if_due() below -- never used by
@@ -1384,7 +1382,17 @@ void ai_chat_dispatch_tick(AiChatData *d)
             InvalidateRect(d->hSendBtn, NULL, TRUE);
         }
 
-        if (have_continue) ai_chat_send_continue_message(d, continue_text, unattended);
+        /* The batch is settled (removed and recorded) above. A continue that
+         * cannot launch leaves no request in flight: the activity line must
+         * not keep reading "Executing" (the next waiting batch was started
+         * by the failed send itself). */
+        if (have_continue &&
+            ai_chat_send_continue_message(d, continue_text, unattended) < 0 &&
+            d->activity.phase == ACTIVITY_EXECUTING) {
+            chat_activity_reset(&d->activity);
+            ai_chat_header_invalidate(d);
+            ai_chat_update_context_bar(d);
+        }
     }
 }
 

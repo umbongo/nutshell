@@ -202,7 +202,9 @@ int test_cmd_run_log_refusals(void)
     TEST_END();
 }
 
-int test_cmd_run_log_drops_oldest(void)
+/* The log grows like the conversation: 40 records are all kept, in order, and
+ * each still matches its own reply at rebuild. */
+int test_cmd_run_log_keeps_40_records(void)
 {
     TEST_BEGIN();
     CmdBatchSet set;
@@ -211,20 +213,25 @@ int test_cmd_run_log_drops_oldest(void)
     CmdRunLog log;
     cmd_run_log_init(&log);
 
-    for (int i = 1; i <= CMD_RUN_LOG_MAX + 1; i++) {
+    for (int i = 1; i <= 40; i++) {
         b->reply_msg = i;
         ASSERT_EQ(cmd_run_log_record(&log, b, (uint32_t)i, 0), 0);
-        ASSERT_EQ(log.count, i <= CMD_RUN_LOG_MAX ? i : CMD_RUN_LOG_MAX);
+        ASSERT_EQ(log.count, i);
     }
-    ASSERT_EQ(log.count, 16);
-    ASSERT_EQ(log.rec[0]->reply_msg, 2);                 /* the 1st was dropped */
-    ASSERT_EQ(log.rec[15]->reply_msg, 17);               /* newest last */
     for (int i = 0; i < log.count; i++) {
         ASSERT_NOT_NULL(log.rec[i]);
-        ASSERT_EQ(log.rec[i]->reply_msg, i + 2);
+        ASSERT_EQ(log.rec[i]->reply_msg, i + 1);
+        ASSERT_EQ(cmd_run_record_matches_hash(log.rec[i], i + 1, 1, (uint32_t)(i + 1)), 1);
     }
+    /* forget drops only the one keyed record; the rest keep their order */
+    ASSERT_EQ(cmd_run_log_forget(&log, 7), 1);
+    ASSERT_EQ(log.count, 39);
+    ASSERT_EQ(log.rec[6]->reply_msg, 8);
+    ASSERT_EQ(log.rec[38]->reply_msg, 40);
 
     cmd_run_log_free(&log);
+    ASSERT_EQ(log.count, 0);
+    ASSERT_NULL(log.rec);
     cmd_batch_set_free(&set);
     TEST_END();
 }
@@ -243,7 +250,7 @@ int test_cmd_run_log_free(void)
 
     cmd_run_log_free(&log);
     ASSERT_EQ(log.count, 0);
-    ASSERT_NULL(log.rec[0]);
+    ASSERT_NULL(log.rec);
     cmd_run_log_free(&log);          /* twice is safe */
     ASSERT_EQ(log.count, 0);
     cmd_run_log_free(NULL);          /* NULL is safe */
@@ -416,11 +423,11 @@ int test_cmd_run_log_record_status(void)
     const char *longrow[1] = { big };
     ASSERT_EQ(cmd_run_log_record_status(&log, 3, h, longrow, 1, 0), 0);
     ASSERT_EQ((int)strlen(log.rec[1]->status[0]), CMD_RUN_STATUS_MAX - 1);
-    /* the 17th record drops the oldest, as for a batch */
+    /* nothing is dropped as the log grows */
     for (int i = 0; i < 15; i++)
         ASSERT_EQ(cmd_run_log_record_status(&log, 10 + i, h, texts, 1, 0), 0);
-    ASSERT_EQ(log.count, CMD_RUN_LOG_MAX);
-    ASSERT_EQ(log.rec[0]->reply_msg, 3);              /* the reply_msg 2 record went */
+    ASSERT_EQ(log.count, 17);
+    ASSERT_EQ(log.rec[0]->reply_msg, 2);
     cmd_run_log_free(&log);
     TEST_END();
 }
@@ -467,24 +474,24 @@ int test_cmd_run_log_oom_records_nothing(void)
         ASSERT_TRUE(log.rec[0] == kept);
     }
 
-    /* A full log keeps its oldest record when the new one cannot be made. */
-    for (int i = 0; i < CMD_RUN_LOG_MAX - 1; i++) {
+    /* A grown log keeps its oldest record when the new one cannot be made. */
+    for (int i = 0; i < 15; i++) {
         g_alloc_calls = 0;
         g_alloc_fail_at = 0;
         ASSERT_EQ(cmd_run_log_record(&log, b, 33, 0), 0);
     }
-    ASSERT_EQ(log.count, CMD_RUN_LOG_MAX);
+    ASSERT_EQ(log.count, 16);
     g_alloc_calls = 0;
     g_alloc_fail_at = 3;
     ASSERT_EQ(cmd_run_log_record(&log, b, 44, 0), -1);
-    ASSERT_EQ(log.count, CMD_RUN_LOG_MAX);
+    ASSERT_EQ(log.count, 16);
     ASSERT_TRUE(log.rec[0] == kept);
 
     /* With no failure the same call goes through. */
     g_alloc_calls = 0;
     g_alloc_fail_at = 0;
     ASSERT_EQ(cmd_run_log_record(&log, b, 44, 0), 0);
-    ASSERT_EQ(log.count, CMD_RUN_LOG_MAX);
+    ASSERT_EQ(log.count, 17);
     ASSERT_EQ(g_alloc_calls, 4);
 
     cmd_run_log_set_alloc_for_test(NULL);      /* restore the default */

@@ -288,30 +288,24 @@ int test_rebuild_replay_plain_turns(void) {
     TEST_END();
 }
 
-/* A Nutshell continue note (a USER message marked nutshell_note) is a user row that
- * carries the mark; an ordinary user message does not. */
-int test_rebuild_replay_marks_nutshell_note_rows(void) {
+/* A Nutshell continue note (a USER message marked nutshell_note) draws no row:
+ * live adds none either. An ordinary user message does. */
+int test_chat_rebuild_skips_nutshell_note_rows(void) {
     TEST_BEGIN();
     AiConversation conv;
     conv_start(&conv);
-    ai_conv_add(&conv, AI_ROLE_USER, "hello");
-    ai_conv_add(&conv, AI_ROLE_ASSISTANT, "Let me check.");
-    ai_conv_add(&conv, AI_ROLE_USER, "continue note");
+    ai_conv_add(&conv, AI_ROLE_USER, "U1");
+    ai_conv_add(&conv, AI_ROLE_ASSISTANT, "A1");
+    ai_conv_add(&conv, AI_ROLE_USER, "continue");
     conv.messages[conv.msg_count - 1].nutshell_note = 1;
-    ai_conv_add(&conv, AI_ROLE_ASSISTANT, "All good.");
+    ai_conv_add(&conv, AI_ROLE_ASSISTANT, "A2");
     ChatMsgList list;
     chat_msg_list_init(&list);
     chat_rebuild_replay(&list, &conv, NULL, 0, NULL, NULL);
-    const ChatMsgItem *it = list.head;
-    ASSERT_NOT_NULL(it);
-    ASSERT_EQ(it->type, CHAT_ITEM_USER);
-    ASSERT_EQ(it->nutshell_note, 0);
-    it = it->next->next;
-    ASSERT_NOT_NULL(it);
-    ASSERT_EQ(it->type, CHAT_ITEM_USER);
-    ASSERT_STR_EQ(it->text, "continue note");
-    ASSERT_EQ(it->nutshell_note, 1);
-    ASSERT_EQ(it->next->nutshell_note, 0);
+    char out[256];
+    dump(&list, out, sizeof(out));
+    ASSERT_STR_EQ(out, "U:U1\nA:A1\nA:A2\n");
+    ASSERT_TRUE(strstr(out, "continue") == NULL);
     chat_msg_list_clear(&list);
     ai_conv_reset(&conv);
     TEST_END();
@@ -440,6 +434,100 @@ static void record_batch(CmdRunLog *log, const AiConversation *conv, int idx,
         cmd_run_log_reply_hash(ai_msg_content(m), m->content_len,
                                m->tool_calls, m->n_tool_calls), 0);
     cmd_batch_set_free(&set);
+}
+
+/* A reply whose recorded batch was keyed -1 (reply_msg unknown) is matched by
+ * its reply hash. */
+static void record_unkeyed(CmdRunLog *log, uint32_t hash, const char *cmd)
+{
+    CmdBatchSet set;
+    cmd_batch_set_init(&set);
+    CmdBatch *b = cmd_batch_add(&set, NULL, NULL);
+    chat_approval_add(&b->q, cmd, CMD_PLATFORM_LINUX);
+    b->q.entries[0].status = APPROVE_COMPLETED;
+    b->reply_msg = -1;
+    cmd_run_log_record(log, b, hash, 0);
+    cmd_batch_set_free(&set);
+}
+
+int test_chat_rebuild_settled_rows_from_run_log(void) {
+    TEST_BEGIN();
+    AiConversation conv;
+    conv_start(&conv);
+    ai_conv_add(&conv, AI_ROLE_USER, "q");
+    ai_conv_add(&conv, AI_ROLE_ASSISTANT, "Checking. [EXEC]ls[/EXEC]");
+    ai_conv_add(&conv, AI_ROLE_USER, "done");
+    conv.messages[conv.msg_count - 1].nutshell_note = 1;
+    CmdRunLog log;
+    cmd_run_log_init(&log);
+    record_batch(&log, &conv, 2, "ls", APPROVE_COMPLETED);
+    ChatMsgList list;
+    chat_msg_list_init(&list);
+    chat_rebuild_replay(&list, &conv, NULL, 0, &log, NULL);
+    char out[256];
+    dump(&list, out, sizeof(out));
+    ASSERT_STR_EQ(out, "U:q\nA:Checking. \nK:ls\n");
+    const ChatMsgItem *k = list.head->next->next;
+    ASSERT_EQ(k->type, CHAT_ITEM_COMMAND);
+    ASSERT_EQ(k->u.cmd.settled, 1);
+    ASSERT_EQ(k->u.cmd.batch, -1);
+    chat_msg_list_clear(&list);
+    cmd_run_log_free(&log);
+    ai_conv_reset(&conv);
+    TEST_END();
+}
+
+int test_chat_rebuild_record_without_reply_msg_matches_hash(void) {
+    TEST_BEGIN();
+    AiConversation conv;
+    conv_start(&conv);
+    ai_conv_add(&conv, AI_ROLE_USER, "q");
+    ai_conv_add(&conv, AI_ROLE_ASSISTANT, "Checking. [EXEC]ls[/EXEC]");
+    const AiMessage *m = &conv.messages[2];
+    CmdRunLog log;
+    cmd_run_log_init(&log);
+    record_unkeyed(&log, cmd_run_log_reply_hash(ai_msg_content(m), m->content_len,
+                                                NULL, 0), "ls");
+    ChatMsgList list;
+    chat_msg_list_init(&list);
+    chat_rebuild_replay(&list, &conv, NULL, 0, &log, NULL);
+    char out[256];
+    dump(&list, out, sizeof(out));
+    /* the settled row after the text before the marker; no inline [EXEC] */
+    ASSERT_STR_EQ(out, "U:q\nA:Checking. \nK:ls\n");
+    ASSERT_TRUE(strstr(out, "[EXEC]") == NULL);
+    chat_msg_list_clear(&list);
+    cmd_run_log_free(&log);
+    ai_conv_reset(&conv);
+    TEST_END();
+}
+
+/* Two identical replies, two unkeyed records: the newest record takes the
+ * newest reply, and no turn is claimed twice. */
+int test_chat_rebuild_unkeyed_records_take_distinct_turns(void) {
+    TEST_BEGIN();
+    AiConversation conv;
+    conv_start(&conv);
+    ai_conv_add(&conv, AI_ROLE_USER, "q");
+    ai_conv_add(&conv, AI_ROLE_ASSISTANT, "Run [EXEC]ls[/EXEC]");
+    ai_conv_add(&conv, AI_ROLE_USER, "again");
+    ai_conv_add(&conv, AI_ROLE_ASSISTANT, "Run [EXEC]ls[/EXEC]");
+    const AiMessage *m = &conv.messages[2];
+    const uint32_t h = cmd_run_log_reply_hash(ai_msg_content(m), m->content_len, NULL, 0);
+    CmdRunLog log;
+    cmd_run_log_init(&log);
+    record_unkeyed(&log, h, "ls");
+    record_unkeyed(&log, h, "ls");
+    ChatMsgList list;
+    chat_msg_list_init(&list);
+    chat_rebuild_replay(&list, &conv, NULL, 0, &log, NULL);
+    char out[256];
+    dump(&list, out, sizeof(out));
+    ASSERT_STR_EQ(out, "U:q\nA:Run \nK:ls\nU:again\nA:Run \nK:ls\n");
+    chat_msg_list_clear(&list);
+    cmd_run_log_free(&log);
+    ai_conv_reset(&conv);
+    TEST_END();
 }
 
 int test_rebuild_replay_runcmd_with_record_is_shown_once(void) {
@@ -1211,13 +1299,9 @@ int test_rebuild_replay_record_without_the_new_fields_rebuilds_as_before(void) {
 
     CmdRunLog log;
     cmd_run_log_init(&log);
-    CmdRunRecord *old = calloc(1, sizeof(*old));
-    ASSERT_NOT_NULL(old);
-    old->reply_msg = idx;
-    old->turn_hash = reply_hash_of(&conv, idx);
-    old->n_status = 1;
-    snprintf(old->status[0], sizeof(old->status[0]), "[old status row]");
-    log.rec[log.count++] = old;
+    const char *old_rows[1] = { "[old status row]" };
+    ASSERT_EQ(cmd_run_log_record_status(&log, idx, reply_hash_of(&conv, idx),
+                                        old_rows, 1, 0), 0);
 
     ChatMsgList list;
     chat_msg_list_init(&list);

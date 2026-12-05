@@ -138,16 +138,23 @@ static int copy_after_rows(CmdRunRecord *r, const RunCmdReply *rc)
     return 0;
 }
 
-/* Append a complete record; the 17th drops the oldest first. */
-static void push_record(CmdRunLog *log, CmdRunRecord *r)
+/* Append a complete record, growing the array like the conversation does;
+ * records are dropped only by cmd_run_log_forget() and cmd_run_log_free().
+ * Returns 0, or -1 with `r` freed and the log unchanged when it cannot grow. */
+static int push_record(CmdRunLog *log, CmdRunRecord *r)
 {
-    if (log->count >= CMD_RUN_LOG_MAX) {
-        free_record(log->rec[0]);
-        for (int i = 1; i < log->count; i++) log->rec[i - 1] = log->rec[i];
-        log->count--;
-        log->rec[log->count] = NULL;
+    if (log->count >= log->cap) {
+        const int cap = log->cap > 0 ? log->cap * 2 : 16;
+        CmdRunRecord **grown = realloc(log->rec, (size_t)cap * sizeof(*grown));
+        if (!grown) {
+            free_record(r);
+            return -1;
+        }
+        log->rec = grown;
+        log->cap = cap;
     }
     log->rec[log->count++] = r;
+    return 0;
 }
 
 int cmd_run_log_record(CmdRunLog *log, const CmdBatch *batch, uint32_t turn_hash,
@@ -186,8 +193,7 @@ int cmd_run_log_record(CmdRunLog *log, const CmdBatch *batch, uint32_t turn_hash
         return -1;
     }
 
-    push_record(log, r);
-    return 0;
+    return push_record(log, r);
 }
 
 int cmd_run_log_record_quoted(CmdRunLog *log, int reply_msg, uint32_t turn_hash,
@@ -214,8 +220,7 @@ int cmd_run_log_record_quoted(CmdRunLog *log, int reply_msg, uint32_t turn_hash,
         }
         r->n_quoted = i + 1;
     }
-    push_record(log, r);
-    return 0;
+    return push_record(log, r);
 }
 
 int cmd_run_log_record_status(CmdRunLog *log, int reply_msg, uint32_t turn_hash,
@@ -237,8 +242,7 @@ int cmd_run_log_record_status(CmdRunLog *log, int reply_msg, uint32_t turn_hash,
         r->status[i][len] = '\0';
     }
     r->n_status = n_texts;
-    push_record(log, r);
-    return 0;
+    return push_record(log, r);
 }
 
 int cmd_run_record_matches(const CmdRunRecord *rec, int msg_index,
@@ -296,5 +300,6 @@ void cmd_run_log_free(CmdRunLog *log)
 {
     if (!log) return;
     for (int i = 0; i < log->count; i++) free_record(log->rec[i]);
+    free(log->rec);
     cmd_run_log_init(log);
 }

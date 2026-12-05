@@ -801,6 +801,17 @@ int runcmd_oom_results(const AiToolCall *calls, int n, AiToolResult *out)
 
 #define ROW_TAIL "; type a message to carry on]"
 
+RunCmdStatusRow runcmd_cancel_cause_row(RunCmdCause c, int no_card)
+{
+    (void)no_card;
+    switch (c) {
+    case RUNCMD_CAUSE_SESSION_GONE: return RUNCMD_ROW_SESSION_GONE;
+    case RUNCMD_CAUSE_SET_FULL:     return RUNCMD_ROW_SET_FULL;
+    case RUNCMD_CAUSE_NO_SLOT:      return RUNCMD_ROW_NO_SLOT;
+    default:                        return RUNCMD_ROW_NONE;
+    }
+}
+
 int runcmd_status_text(RunCmdStatusRow kind, int n, char *buf, size_t cap)
 {
     if (!buf || cap == 0) return 0;

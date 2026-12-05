@@ -474,6 +474,11 @@ unsigned __stdcall ai_chat_stream_thread_proc(void *raw_arg)
     int last_sent_estimate = 0;   /* the latest request's own estimate */
     int reported_estimate = 0;    /* the estimate of the request whose count won (the marker's ratio) */
     int loop_done = 0;
+    /* The tool round (agentic.loop_iter) that already posted "web_fetch is
+     * off": one row per round, however many fetch calls the round made and
+     * whichever of the two sites below saw them first. A new round (the
+     * iteration advanced) posts again. */
+    int fetch_off_posted_iter = -1;
     int line_skip_noted = 0;   /* the "line skipped" row went out (once per stream) */
     int reply_stored = 0;   /* the normal end's ai_conv_add() of the reply took */
     /* A run_command reply's calls, copied from the stored turn and handed to
@@ -711,7 +716,10 @@ unsigned __stdcall ai_chat_stream_thread_proc(void *raw_arg)
                     if (tool_dispatch_rule(handoff_calls[fi].name,
                             ai_tools_find(&s->tools, handoff_calls[fi].name) != NULL) ==
                         TOOL_DISPATCH_FETCH_OFF)
-                        post_tool_msg(s, CHAT_ITEM_STATUS, tool_fetch_off_row());
+                        if (fetch_off_posted_iter != agentic.loop_iter) {
+                            fetch_off_posted_iter = agentic.loop_iter;
+                            post_tool_msg(s, CHAT_ITEM_STATUS, tool_fetch_off_row());
+                        }
                 }
                 DLOG(DLOG_AI, DLOG_INFO, 0, "stream.runcmd_stop",
                      "stream=%u iter=%d calls=%d", stream_id,
@@ -752,7 +760,10 @@ unsigned __stdcall ai_chat_stream_thread_proc(void *raw_arg)
                     DLOG(DLOG_AI, DLOG_INFO, 0, "tool.call",
                          "stream=%u tool=%s ok=0 fetch_off=1",
                          stream_id, call->name);
-                    post_tool_msg(s, CHAT_ITEM_STATUS, tool_fetch_off_row());
+                    if (fetch_off_posted_iter != agentic.loop_iter) {
+                        fetch_off_posted_iter = agentic.loop_iter;
+                        post_tool_msg(s, CHAT_ITEM_STATUS, tool_fetch_off_row());
+                    }
                     continue;
                 }
 

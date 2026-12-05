@@ -791,12 +791,14 @@ void ai_chat_stop_work(AiChatData *d)
  * the caller via ai_build_continue_text() -- rule 4). `unattended` is 1 when
  * the batch that just finished ran without the user acting on it by hand
  * (CmdBatch.user_acted == 0): it counts towards the Auto-approve round cap,
- * while an attended batch resets the count (ai_rounds_continue()). */
-void ai_chat_send_continue_message(AiChatData *d, const char *msg_text,
+ * while an attended batch resets the count (ai_rounds_continue()).
+ * Returns 0 when a stream was launched (or the text was queued to ride the
+ * relaunch of an open run_command turn), -1 when nothing launched. */
+int ai_chat_send_continue_message(AiChatData *d, const char *msg_text,
                                   int unattended)
 {
-    if (!d || !d->active_state || d->active_state->busy) return;
-    if (!msg_text || !msg_text[0]) return;
+    if (!d || !d->active_state || d->active_state->busy) return -1;
+    if (!msg_text || !msg_text[0]) return -1;
 
     /* Through the door like every Nutshell USER turn. Queued behind an open
      * run_command turn (1): nothing launches, the text rides the relaunch.
@@ -814,7 +816,7 @@ void ai_chat_send_continue_message(AiChatData *d, const char *msg_text,
          * waiting behind this one must not be stranded. No-op while a
          * dispatch runs or a stream is busy. */
         ai_chat_maybe_start_next_batch(d);
-        return;
+        return note_rc < 0 ? -1 : 0;   /* 1: the text rides the relaunch */
     }
 
     ai_rounds_continue(d->active_state, unattended);
@@ -822,6 +824,12 @@ void ai_chat_send_continue_message(AiChatData *d, const char *msg_text,
     ai_chat_start_indicator(d, "continuing");
 
     ai_chat_launch_stream_thread(d, "continue");
+    if (d->active_state->busy) return 0;
+    /* The launch failed (it said so in a status row): no stream will end in
+     * ai_chat_maybe_start_next_batch(), so an approved batch waiting behind
+     * this one starts here, not never. */
+    ai_chat_maybe_start_next_batch(d);
+    return -1;
 }
 
 int ai_chat_send_tool_results(AiChatData *d, int unattended)

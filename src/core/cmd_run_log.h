@@ -11,8 +11,9 @@
  * cmd_run_log -- a record of every command batch the AI panel has finished
  * with, so a rebuilt display (tab switch and back, undock) can show again
  * which commands ran and which did not (spec 2026-11-05 run-command tool,
- * decision 21). One log per session, on AiSessionState: up to CMD_RUN_LOG_MAX
- * records, the oldest dropped first.
+ * decision 21). One log per session, on AiSessionState: as many
+ * records as the conversation holds batches, dropped only by
+ * cmd_run_log_forget() and cmd_run_log_free().
  *
  * A record is taken from a batch's queue just before the batch is freed. It
  * holds a heap copy of each command and the inputs chat_cmd_label() needs
@@ -24,8 +25,6 @@
  *
  * Pure, portable, no windows.h -- fully testable on Linux.
  */
-
-#define CMD_RUN_LOG_MAX 16
 
 typedef struct {
     char *command;                       /* heap copy */
@@ -70,8 +69,9 @@ typedef struct {
 } CmdRunRecord;
 
 typedef struct {
-    CmdRunRecord *rec[CMD_RUN_LOG_MAX];
+    CmdRunRecord **rec;                  /* heap array, grows with the conversation */
     int count;                           /* rec[0] is the oldest */
+    int cap;
 } CmdRunLog;
 
 /* Empty the log without freeing (use on a log that holds nothing). NULL-safe. */
@@ -115,8 +115,7 @@ void cmd_run_row_from_entry(const ApprovalEntry *e, int batch_ending,
  * conversation, hashes the reply at batch->reply_msg). Returns 0 when
  * recorded; -1, with nothing recorded and the log unchanged, for a NULL log
  * or batch, a tool batch (cmd_batch_is_tool), an empty queue, or an
- * allocation failure. A record that would be the 17th frees and drops the
- * oldest, but only once the new one is complete. */
+ * allocation failure. */
 int cmd_run_log_record(CmdRunLog *log, const CmdBatch *batch, uint32_t turn_hash,
                        int batch_ending);
 
@@ -124,8 +123,7 @@ int cmd_run_log_record(CmdRunLog *log, const CmdBatch *batch, uint32_t turn_hash
  * a record with no command rows (n 0) and `n_texts` (1 to
  * CMD_RUN_STATUS_ROWS) non-empty texts, each cut to CMD_RUN_STATUS_MAX - 1
  * bytes, keyed to `reply_msg` with `turn_hash` (cmd_run_log_reply_hash of the
- * stored turn) like any record, so Retry's cmd_run_log_forget() and the
- * oldest-dropped rule treat it the same. `no_card` is stored in the record
+ * stored turn) like any record, so Retry's cmd_run_log_forget() treats it the same. `no_card` is stored in the record
  * (see CmdRunRecord): 1 when the reply was answered without a card, 0 for the
  * store of a card's results. Returns 0 when recorded; -1, nothing recorded and
  * the log unchanged, for a NULL log or texts, n_texts outside the range, an

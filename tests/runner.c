@@ -2962,7 +2962,6 @@ int test_chat_fold_refresh_unfolds_when_work_returns(void);
 int test_chat_fold_refresh_open_choice(void);
 int test_chat_fold_refresh_skips_tools_and_batch_zero(void);
 int test_chat_fold_refresh_adjacent_batches_separate(void);
-int test_chat_fold_refresh_split_batch_stays_whole(void);
 int test_chat_fold_refresh_held_row_on_card_never_folds(void);
 int test_chat_fold_refresh_rebuilt_negative_batch_folds(void);
 int test_chat_fold_refresh_open_choice_survives_unfold_refold(void);
@@ -3012,8 +3011,15 @@ int test_rebuild_replay_over_cap_call_is_shown_with_the_live_card(void);
 int test_rebuild_replay_over_cap_call_is_shown_with_the_record(void);
 int test_rebuild_replay_refused_call_is_shown_with_the_card(void);
 int test_rebuild_replay_record_without_the_new_fields_rebuilds_as_before(void);
-int test_rebuild_replay_marks_nutshell_note_rows(void);
+int test_chat_rebuild_skips_nutshell_note_rows(void);
 int test_chat_turn_nutshell_note_is_not_a_boundary(void);
+int test_chat_turn_groups_after_note_skip(void);
+int test_chat_rebuild_settled_rows_from_run_log(void);
+int test_chat_rebuild_record_without_reply_msg_matches_hash(void);
+int test_chat_rebuild_unkeyed_records_take_distinct_turns(void);
+int test_chat_msg_fold_batch_split_by_fetch_row(void);
+int test_chat_msg_fold_batch_split_by_prose(void);
+int test_runcmd_cancel_cause_row_session_ended(void);
 
 /* test_ai_stream.c */
 int test_ai_conv_take_moves_overflow_and_clears_source(void);
@@ -3132,7 +3138,7 @@ int test_cmd_batch_reply_msg_defaults_unset(void);
 int test_cmd_run_row_every_state(void);
 int test_cmd_run_log_record_copies(void);
 int test_cmd_run_log_refusals(void);
-int test_cmd_run_log_drops_oldest(void);
+int test_cmd_run_log_keeps_40_records(void);
 int test_cmd_run_log_free(void);
 int test_cmd_run_log_turn_hash(void);
 int test_cmd_run_record_matches_rule(void);
@@ -8393,7 +8399,6 @@ int main(void) {
     failed += test_chat_fold_refresh_open_choice();
     failed += test_chat_fold_refresh_skips_tools_and_batch_zero();
     failed += test_chat_fold_refresh_adjacent_batches_separate();
-    failed += test_chat_fold_refresh_split_batch_stays_whole();
     failed += test_chat_fold_refresh_held_row_on_card_never_folds();
     failed += test_chat_fold_refresh_rebuilt_negative_batch_folds();
     failed += test_chat_fold_refresh_open_choice_survives_unfold_refold();
@@ -8443,8 +8448,15 @@ int main(void) {
     failed += test_rebuild_replay_over_cap_call_is_shown_with_the_record();
     failed += test_rebuild_replay_refused_call_is_shown_with_the_card();
     failed += test_rebuild_replay_record_without_the_new_fields_rebuilds_as_before();
-    failed += test_rebuild_replay_marks_nutshell_note_rows();
+    failed += test_chat_rebuild_skips_nutshell_note_rows();
     failed += test_chat_turn_nutshell_note_is_not_a_boundary();
+    failed += test_chat_turn_groups_after_note_skip();
+    failed += test_chat_rebuild_settled_rows_from_run_log();
+    failed += test_chat_rebuild_record_without_reply_msg_matches_hash();
+    failed += test_chat_rebuild_unkeyed_records_take_distinct_turns();
+    failed += test_chat_msg_fold_batch_split_by_fetch_row();
+    failed += test_chat_msg_fold_batch_split_by_prose();
+    failed += test_runcmd_cancel_cause_row_session_ended();
 
     printf("\n--- Pending command batches: cmd_batch ---\n");
     failed += test_cmd_batch_set_init_empty();
@@ -8464,7 +8476,7 @@ int main(void) {
     failed += test_cmd_run_row_every_state();
     failed += test_cmd_run_log_record_copies();
     failed += test_cmd_run_log_refusals();
-    failed += test_cmd_run_log_drops_oldest();
+    failed += test_cmd_run_log_keeps_40_records();
     failed += test_cmd_run_log_free();
     failed += test_cmd_run_log_turn_hash();
     failed += test_cmd_run_record_matches_rule();
