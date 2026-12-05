@@ -545,3 +545,39 @@ Invoke-Case "output_into_selection_clears_it" $script:SelSettings {
     Assert-True ((Get-SelClipboard) -eq "STALE_MARKER_9") "Ctrl+Shift+C copied a selection the output had overwritten"
     "the next write cleared the selection; Ctrl+Shift+C copied nothing"
 }
+
+# ---- ssh_anchor_follows_profile -----------------------------------------------
+# conpty-anchor spec 4.6 / 7.2. The profile's top_anchor field reaches the
+# session without a Windows server: the generated profile (Auto) against the
+# harness's Linux host logs ssh.anchor mode=auto anchor=bottom, and a copy of
+# it with top_anchor = "on" logs anchor=top, and a resize on it logs
+# term.resize anchor=top.
+$script:AnchorSettings = @{ debug_enabled = $true; debug_level_ssh = "debug"; debug_level_term = "debug"; debug_log_dir = "debuglogs" }
+
+Invoke-Case "ssh_anchor_follows_profile" $script:AnchorSettings {
+    param($s)
+    Start-NutshellLogging -Session $s | Out-Null
+    Wait-NutshellShell -Session $s
+    Assert-True (Wait-NutshellDebugLog -Session $s -Pattern 'ssh\.anchor .*mode=auto .*anchor=bottom' -TimeoutSec 10) `
+        "the generated (Auto) profile did not log ssh.anchor mode=auto ... anchor=bottom against a Linux host"
+    "Auto against the Linux host logged ssh.anchor mode=auto anchor=bottom"
+}
+
+$script:AnchorTopProfile = @{
+    name = "ittop"; kind = "ssh"; host = $HostName; port = 22; username = $User
+    auth_type = "key"; password = ""; key_path = $KeyPath; top_anchor = "on"
+}
+Invoke-Case "ssh_anchor_follows_profile_on" $script:AnchorSettings {
+    param($s)
+    Start-NutshellLogging -Session $s | Out-Null
+    Wait-NutshellShell -Session $s
+    Assert-True (Wait-NutshellDebugLog -Session $s -Pattern 'ssh\.anchor .*mode=on .*anchor=top' -TimeoutSec 10) `
+        "the top_anchor = on profile did not log ssh.anchor mode=on ... anchor=top"
+    $wa = Get-NutshellWorkArea
+    Set-NutshellWindowSize -Session $s -Width ([int]($wa.Width * 0.9)) -Height ([int]($wa.Height * 0.9)) | Out-Null
+    Start-Sleep -Milliseconds 500
+    Set-NutshellWindowSize -Session $s -Width ([int]($wa.Width * 0.6)) -Height ([int]($wa.Height * 0.6)) | Out-Null
+    Assert-True (Wait-NutshellDebugLog -Session $s -Pattern 'term\.resize .*anchor=top .*why=size' -TimeoutSec 10) `
+        "a resize on the top_anchor = on profile did not log term.resize anchor=top why=size"
+    "top_anchor = on logged ssh.anchor mode=on anchor=top, and a resize logged term.resize anchor=top"
+} -ExtraArgs @("-sn", "ittop") -ExtraProfiles @($script:AnchorTopProfile)

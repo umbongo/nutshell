@@ -74,6 +74,7 @@ Open the **Session Manager** with **Ctrl+Shift+T** or by clicking the **+** area
 | **Username** | Login username |
 | **Auth Type** | Password or SSH Key |
 | **Platform** | Which CLI this host speaks, used to classify command safety. **Auto-detect** (the default) reads the login banner and prompt; pin it explicitly to Linux/Unix, Cisco IOS/IOS-XE, Cisco NX-OS, Cisco ASA, HP ProCurve, HPE Comware, Aruba OS-CX, ArubaOS, PAN-OS, Junos, FortiOS, VyOS or RouterOS when you'd rather not rely on detection |
+| **Resize** | SSH only: which line of the screen stays put when the window is resized. **Auto-detect** (the default) keeps the top line when the server says it is OpenSSH for Windows and the bottom line otherwise; **Off** keeps the bottom line, as before; **On** always keeps the top line. Local shells always keep the top line, Telnet the bottom |
 | **Password / Key Path** | Password for password auth, or path to private key file for key auth |
 | **Passphrase** | Passphrase for encrypted SSH keys (shown when auth type is Key) |
 | **Shell command** | Local sessions only: the command line to run, blank for automatic detection |

@@ -676,7 +676,8 @@ function New-NutshellTestEnv {
                          SSH one, each a hashtable of the same fields
                          New-NutshellTestEnv itself writes (name/host/port/
                          username/auth_type/password/key_path/ai_notes, plus
-                         kind/shell/platform -- see src/config/loader.c's
+                         kind/shell/platform/top_anchor ("auto", "on" or "off";
+                         the generated profile leaves it to Auto) -- see src/config/loader.c's
                          profile loader for the full field list). Missing
                          fields are left out of the JSON, so the app's own
                          config_profile_new() defaults apply (kind "ssh",
