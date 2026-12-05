@@ -3,6 +3,7 @@
 #include "shell_prompt.h"
 #include "dlog.h"
 #include "term_wide.h"
+#include "unicode_width.h"
 #include <limits.h>
 #include <string.h>
 #include <stdlib.h>
@@ -322,11 +323,42 @@ static bool term_reflow_buffer(
                 if (write && OUT_IDX(cur_new_row) >= 0) OUT_ROW(cur_new_row)->wrapped = true;
             }
 
+            /* A pad is not text: a source row flagged wide_pad whose last
+             * cell is blank loses that cell, whichever rule set the limit. */
+            if (old_row->wide_pad && old_cols > 0 && cell_limit >= old_cols &&
+                old_row->cells[old_cols - 1].codepoint == 0)
+                cell_limit = old_cols - 1;
+
+            /* The walk copies units: a narrow cell, or a lead with its
+             * continuation (spec 6.6.5). lead_row/lead_col are where the
+             * latest lead landed, for the cursor on its continuation. */
+            int lead_row = 0, lead_col = 0;
             for (int c = 0; c < cell_limit; c++) {
-                /* Exact width (spec section 2): wrap when the next cell of the
-                 * same logical line arrives, never after the last one, so a row
-                 * that ends exactly at new_cols gains no blank wrapped row. */
-                if (cur_new_col >= new_cols) {
+                TermCell cell = old_row->cells[c];
+                int unit_w = 1;
+                if (cell.codepoint == TERM_CELL_CONT) {
+                    bool has_lead = c > 0 &&
+                        old_row->cells[c - 1].codepoint != TERM_CELL_CONT &&
+                        uc_width(old_row->cells[c - 1].codepoint) == 2;
+                    if (has_lead) {
+                        if (i == cursor_logical && c == cur_col) {
+                            new_cursor_row = lead_row;
+                            new_cursor_col = lead_col + 1;
+                        }
+                        continue;
+                    }
+                    cell.codepoint = 0;   /* no lead: a blank */
+                } else if (new_cols >= 2 && uc_width(cell.codepoint) == 2) {
+                    unit_w = 2;
+                }
+                /* Exact width (spec section 2): wrap when the next unit of the
+                 * same logical line does not fit, never after the last one, so
+                 * a row that ends exactly at new_cols gains no blank wrapped
+                 * row. A pair with one column left leaves it blank (a pad). */
+                if (cur_new_col + unit_w > new_cols) {
+                    if (unit_w == 2 && cur_new_col == new_cols - 1 &&
+                        write && OUT_IDX(cur_new_row) >= 0)
+                        OUT_ROW(cur_new_row)->wide_pad = true;
                     cur_new_row++;
                     cur_new_col = 0;
                     if (OUT_IDX(cur_new_row) >= limit) break;
@@ -337,12 +369,28 @@ static bool term_reflow_buffer(
                     new_cursor_row = cur_new_row;
                     new_cursor_col = cur_new_col;
                 }
+                lead_row = cur_new_row;
+                lead_col = cur_new_col;
                 if (write && OUT_IDX(cur_new_row) >= 0) {
-                    OUT_ROW(cur_new_row)->cells[cur_new_col] = old_row->cells[c];
-                    OUT_ROW(cur_new_row)->len = cur_new_col + 1;
+                    TermRow *out = OUT_ROW(cur_new_row);
+                    out->cells[cur_new_col] = cell;
+                    if (unit_w == 2) {
+                        TermCell cont = cell;
+                        if (c + 1 < old_cols &&
+                            old_row->cells[c + 1].codepoint == TERM_CELL_CONT)
+                            cont = old_row->cells[c + 1];
+                        cont.codepoint = TERM_CELL_CONT;
+                        out->cells[cur_new_col + 1] = cont;
+                    }
+                    if (cell.codepoint != 0 &&
+                        term_marks_copy(old_row, c, out, cur_new_col) != 0) {
+                        term_ring_free(new_lines, new_capacity);
+                        return false;
+                    }
+                    out->len = cur_new_col + unit_w;
                 }
                 last_content_row = cur_new_row;
-                cur_new_col++;
+                cur_new_col += unit_w;
             }
             if (i == view_src && cell_limit == 0) view_row = cur_new_row;
             /* A cursor past the content keeps its distance from it (spec
