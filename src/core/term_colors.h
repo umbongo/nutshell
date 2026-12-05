@@ -10,9 +10,10 @@
  * built by ui_theme_resolve()). On a theme whose floor is non-zero (the
  * light themes) the 256 indexed foregrounds are floored to that contrast
  * ratio against the theme's terminal background (indices 0-15 instead come
- * from the theme's designed table when it has one, unfloored), and only cells drawn on
- * that background use the floored table; cells with an explicit background
- * keep the raw palette on both sides. Truecolour is never floored. */
+ * from the theme's designed table when it has one, unfloored), and only
+ * cells drawn on that background use the floored table; cells with an
+ * explicit background keep the raw palette on both sides. Truecolour is
+ * never floored. */
 
 #include <stdint.h>
 #include "term.h"
@@ -25,7 +26,9 @@ typedef struct {
     uint32_t default_fg, default_bg;  /* the theme's terminal_fg / terminal_bg */
     double   min_contrast;            /* 0 = off: raw table, dim ignored */
     uint32_t fg_on_default[256];      /* color256_to_rgb(i), floored against default_bg
-                                         when min_contrast > 0, else a raw copy */
+                                         when min_contrast > 0, else a raw copy;
+                                         0-15 are the theme's designed colours
+                                         (unfloored) when it has them */
 } TermPalette;
 
 /* Fill *p for one theme. min_contrast <= 0 (or NaN) stores 0: the table is

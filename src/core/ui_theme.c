@@ -2,6 +2,13 @@
 #include "theme.h"
 #include <string.h>
 
+/* The designed ANSI 0-15 of both light themes (GitHub Light style; spec
+ * docs/superpowers/specs/2026-12-05-light-theme-palette-design.md). */
+static const uint32_t LIGHT_THEME_ANSI[16] = {
+    0x24292F, 0xCF222E, 0x116329, 0x7D4E00, 0x0969DA, 0x8250DF, 0x177880, 0x57606A,
+    0x6E7781, 0xA40E26, 0x1A7F37, 0x9A6700, 0x218BFF, 0x9A68F2, 0x3192AA, 0x7F8892
+};
+
 /* Intent colours are hand-picked per theme (Design-System Foundation,
  * spec section 1): success/warning/danger seed from each theme's chat
  * activity-dot colours, then all five (plus, for Onyx Light, the new
@@ -11,13 +18,6 @@
  * tests/test_ui_tokens.c for the exact numbers this was tuned against.
  * text_dim in every theme was similarly nudged so it clears 4.5:1 against
  * `raised` (bg_secondary shifted one UI_THEME_STEP, see ui_theme_resolve). */
-/* The designed ANSI 0-15 of both light themes (GitHub Light style; spec
- * docs/superpowers/specs/2026-12-05-light-theme-palette-design.md). */
-static const uint32_t LIGHT_THEME_ANSI[16] = {
-    0x24292F, 0xCF222E, 0x116329, 0x7D4E00, 0x0969DA, 0x8250DF, 0x177880, 0x57606A,
-    0x6E7781, 0xA40E26, 0x1A7F37, 0x9A6700, 0x218BFF, 0x9A68F2, 0x3192AA, 0x7F8892
-};
-
 static const ThemeColors k_themes[NUM_UI_THEMES] = {
     {
         .name         = "Onyx Synapse",

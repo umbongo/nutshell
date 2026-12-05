@@ -122,7 +122,8 @@ typedef struct {
     unsigned int md_structure, md_code;
     unsigned int terminal_fg, terminal_bg;
     /* The terminal's colour tables for this theme (src/core/term_colors.h):
-     * built from terminal_fg/terminal_bg/terminal_min_contrast by every
+     * built from terminal_fg/terminal_bg/terminal_min_contrast (and
+     * terminal_ansi, the source of indices 0-15 when set) by every
      * ui_theme_resolve(), for every theme. renderer.c paints every cell
      * through term_colors_resolve(&ns_tokens()->term, ...). */
     TermPalette term;
