@@ -33,6 +33,7 @@ DEP_INC   =
 DEP_LIB   =
 ZLIB      = -lz
 LINK_MODE = -static
+FMT_FIX   =
 EXE       = .exe
 else
 VCPKG_LIB = $(HOME)/vcpkg/installed/x64-mingw-gcc-static/lib
@@ -41,10 +42,17 @@ DEP_INC   = -I$(VCPKG_INC)
 DEP_LIB   = -L$(VCPKG_LIB)
 ZLIB      = -lzlib
 LINK_MODE =
+# mingw-w64 13 headers (Ubuntu 26.04 cross-compiler): GCC checks the builtin printf
+# family with its own ms_printf format, which rejects %z (and -Werror then fails the
+# build) even though the headers route these calls to __mingw_printf and its gnu_printf
+# checking; the same code built clean against 11.0.1. Without the builtin the header's
+# declaration, and so the correct check, applies. Runtime is unchanged: same CRT, same
+# __mingw_* printf. Not needed with the MSYS2 toolchain, so only set here.
+FMT_FIX   = -fno-builtin-printf -fno-builtin-fprintf -fno-builtin-sprintf -fno-builtin-snprintf
 EXE       =
 endif
 
-CFLAGS = -std=c11 -Wall -Wextra -Werror -Wpedantic -Wshadow -Wformat=2 -Wconversion \
+CFLAGS = -std=c11 -Wall -Wextra -Werror -Wpedantic -Wshadow -Wformat=2 -Wconversion $(FMT_FIX) \
          -Os -ffunction-sections -fdata-sections -flto \
          -Isrc -Isrc/core -Isrc/config -Isrc/crypto $(DEP_INC) -Isrc/term -Isrc/ssh -Isrc/ui
 LDFLAGS = -mwindows -Os -flto -Wl,--gc-sections -s $(LINK_MODE) \
@@ -331,7 +339,7 @@ WIN_TEST_SRCS    = src/ui/icons.c src/ui/local_pty.c \
                    src/core/chat_rebuild.c src/core/cmd_run_log.c src/core/cmd_batch.c src/core/chat_approval.c src/core/ai_prompt.c src/core/ai_agentic.c src/core/ai_conv_guard.c src/core/ai_data_block.c src/core/ai_tools.c src/core/cmd_classify.c src/core/run_command.c src/core/dlog_query.c \
                    tests/win_runner.c
 WIN_TEST_CFLAGS  = -std=c11 -Wall -Wextra -Werror -Wpedantic -Wshadow \
-                   -Wformat=2 -Wconversion \
+                   -Wformat=2 -Wconversion $(FMT_FIX) \
                    -Isrc -Isrc/core -Isrc/config -Isrc/crypto \
                    $(DEP_INC) -Isrc/term -Isrc/ssh -Isrc/ui -Itests
 WIN_TEST_LDFLAGS = $(DEP_LIB) -lcrypto -lgdiplus -lgdi32 -luser32 -lcomctl32 -lws2_32 -lwinhttp -lole32 -lcrypt32 -lwtsapi32
