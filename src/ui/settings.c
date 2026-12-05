@@ -2709,6 +2709,18 @@ static LRESULT CALLBACK SettingsWndProc(HWND hwnd, UINT umsg,
                         nd->cfg->settings.clear_erases_scrollback ? BST_CHECKED : BST_UNCHECKED, 0);
             add_ctrl(nd, NULL, chk, NULL, SETTINGS_PAGE_TERMINAL, 0, 0, 1, 0, 1, 1);
         }
+        {
+            /* "Mouse wheel in full-screen programs": the item index is the
+             * ALT_WHEEL_* value (Do nothing 0, Send arrow keys 1). */
+            HWND lbl = make_label2(nd, SH_ALT_WHEEL);
+            HWND cmb = make_combo2(nd, IDC_ALT_WHEEL, CBS_DROPDOWNLIST, SH_ALT_WHEEL);
+            SendMessage(cmb, CB_ADDSTRING, 0, (LPARAM)"Do nothing");
+            SendMessage(cmb, CB_ADDSTRING, 0, (LPARAM)"Send arrow keys");
+            SendMessage(cmb, CB_SETCURSEL,
+                        (WPARAM)(nd->cfg->settings.alt_screen_wheel == ALT_WHEEL_ARROWS
+                                 ? ALT_WHEEL_ARROWS : ALT_WHEEL_NOTHING), 0);
+            add_ctrl(nd, lbl, cmb, NULL, SETTINGS_PAGE_TERMINAL, 0, 0, 1, 0, 1, 0);
+        }
 
         /* ==== LOGGING ==== */
         {
@@ -4190,6 +4202,9 @@ static LRESULT CALLBACK SettingsWndProc(HWND hwnd, UINT umsg,
                                  == BST_CHECKED) ? 1 : 0;
             s->clear_erases_scrollback = (IsDlgButtonChecked(d->hPage, IDC_CLEAR_SCROLLBACK)
                                           == BST_CHECKED) ? 1 : 0;
+            s->alt_screen_wheel = (SendDlgItemMessage(d->hPage, IDC_ALT_WHEEL,
+                                                      CB_GETCURSEL, 0, 0) == ALT_WHEEL_ARROWS)
+                                  ? ALT_WHEEL_ARROWS : ALT_WHEEL_NOTHING;
 
             /* Log directory & format */
             GetDlgItemText(d->hPage, IDC_LOG_DIR_EDIT,

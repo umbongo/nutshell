@@ -785,6 +785,8 @@ int test_term_mouse_modes_from_parser(void) {
     ASSERT_EQ(t->mouse.tracking, MOUSE_TRACK_ANY);
     feed(t, "\x1B[?1000l");
     ASSERT_EQ(t->mouse.tracking, MOUSE_TRACK_NONE);
+    ASSERT_TRUE(!t->mouse.alt_scroll);       /* the default is "Do nothing" */
+    feed(t, "\x1B[?1007h");
     ASSERT_TRUE(t->mouse.alt_scroll);
     feed(t, "\x1B[?1007l");
     ASSERT_TRUE(!t->mouse.alt_scroll);
@@ -795,11 +797,11 @@ int test_term_mouse_modes_from_parser(void) {
 int test_term_reset_clears_mouse_modes(void) {
     TEST_BEGIN();
     Terminal *t = term_init(5, 20, 20);
-    feed(t, "\x1B[?1003;1006h\x1B[?1007l");
+    feed(t, "\x1B[?1003;1006h\x1B[?1007h");
     feed(t, "\x1B" "c");
     ASSERT_EQ(t->mouse.tracking, MOUSE_TRACK_NONE);
     ASSERT_TRUE(!t->mouse.sgr);
-    ASSERT_TRUE(t->mouse.alt_scroll);
+    ASSERT_TRUE(!t->mouse.alt_scroll);
     term_free(t);
     TEST_END();
 }
@@ -812,7 +814,7 @@ int test_term_reset_mouse_helper(void) {
     term_reset_mouse(t);
     ASSERT_EQ(t->mouse.tracking, MOUSE_TRACK_NONE);
     ASSERT_TRUE(!t->mouse.sgr);
-    ASSERT_TRUE(t->mouse.alt_scroll);
+    ASSERT_TRUE(!t->mouse.alt_scroll);
     ASSERT_TRUE(!t->cursor.visible);
     ASSERT_TRUE(t->bracketed_paste_mode);
     term_free(t);
@@ -1113,7 +1115,7 @@ int test_term_init_mouse_modes_default(void) {
     ASSERT_TRUE(!t->mouse.sgr);
     ASSERT_TRUE(!t->mouse.utf8);
     ASSERT_TRUE(!t->mouse.urxvt);
-    ASSERT_TRUE(t->mouse.alt_scroll);
+    ASSERT_TRUE(!t->mouse.alt_scroll);
     term_free(t);
     TEST_END();
 }
@@ -1129,6 +1131,110 @@ int test_term_reset_clears_utf8_and_urxvt_mouse_encodings(void) {
     ASSERT_TRUE(!t->mouse.utf8);
     ASSERT_TRUE(!t->mouse.urxvt);
     ASSERT_EQ(t->mouse.tracking, MOUSE_TRACK_NONE);
+    term_free(t);
+    TEST_END();
+}
+
+/* The bytes GNU screen sent when do-release-upgrade re-ran inside it: the
+ * alternate screen with no mouse tracking. */
+#define SCREEN_STARTUP "\x1B[r\x1B[m\x1B[2J\x1B[H\x1B[?7h\x1B[?1;4;6l\x1B[?1049h" \
+                       "\x1B[22;0;0t\x1B[4l\x1B[?1h\x1B=\x1B[1;25r" "Continue [yN]? "
+
+static MouseRoute wheel_route(const Terminal *t, bool shift)
+{
+    MouseTracker tr;
+    memset(&tr, 0, sizeof tr);
+    MouseEvent w;
+    memset(&w, 0, sizeof w);
+    w.kind = MOUSE_EV_WHEEL;
+    w.button = 0;
+    return mouse_route(&t->mouse, &tr, &w, shift, t->alt_screen_active, true);
+}
+
+int test_term_wheel_screen_startup_does_nothing(void) {
+    TEST_BEGIN();
+    Terminal *t = term_init(25, 80, 100);
+    feed(t, SCREEN_STARTUP);
+    ASSERT_TRUE(t->alt_screen_active);
+    ASSERT_EQ(t->mouse.tracking, MOUSE_TRACK_NONE);
+    ASSERT_TRUE(t->app_cursor_keys);
+    ASSERT_EQ(wheel_route(t, false), MOUSE_ROUTE_LOCAL);   /* no arrow keys */
+    ASSERT_EQ(wheel_route(t, true), MOUSE_ROUTE_LOCAL);
+    term_free(t);
+    TEST_END();
+}
+
+int test_term_wheel_screen_startup_send_arrows_setting(void) {
+    TEST_BEGIN();
+    Terminal *t = term_init(25, 80, 100);
+    term_set_alt_scroll_default(t, true);                   /* "Send arrow keys" */
+    feed(t, SCREEN_STARTUP);
+    ASSERT_TRUE(t->alt_screen_active);
+    ASSERT_EQ(wheel_route(t, false), MOUSE_ROUTE_ARROWS);
+    ASSERT_TRUE(wheel_route(t, true) != MOUSE_ROUTE_ARROWS);    /* Shift never */
+    term_free(t);
+    TEST_END();
+}
+
+int test_term_wheel_1007_overrides_setting(void) {
+    TEST_BEGIN();
+    Terminal *t = term_init(25, 80, 100);
+    feed(t, "\x1B[?1049h");
+    ASSERT_EQ(wheel_route(t, false), MOUSE_ROUTE_LOCAL);
+    feed(t, "\x1B[?1007h");
+    ASSERT_EQ(wheel_route(t, false), MOUSE_ROUTE_ARROWS);
+    ASSERT_TRUE(wheel_route(t, true) != MOUSE_ROUTE_ARROWS);
+    term_free(t);
+    t = term_init(25, 80, 100);
+    term_set_alt_scroll_default(t, true);
+    feed(t, "\x1B[?1049h\x1B[?1007l");
+    ASSERT_EQ(wheel_route(t, false), MOUSE_ROUTE_LOCAL);
+    term_free(t);
+    TEST_END();
+}
+
+int test_term_wheel_setting_survives_reset(void) {
+    TEST_BEGIN();
+    Terminal *t = term_init(25, 80, 100);
+    term_set_alt_scroll_default(t, true);
+    ASSERT_TRUE(t->mouse.alt_scroll);
+    feed(t, "\x1B[?1007l");
+    ASSERT_TRUE(!t->mouse.alt_scroll);
+    feed(t, "\x1B" "c");                                    /* RIS */
+    ASSERT_TRUE(t->mouse.alt_scroll);
+    feed(t, "\x1B[?1007l");
+    term_reset_mouse(t);                                    /* a new connection */
+    ASSERT_TRUE(t->mouse.alt_scroll);
+    feed(t, "\x1B[?1007l");
+    term_set_alt_scroll_default(t, false);                  /* the setting changes */
+    ASSERT_TRUE(!t->mouse.alt_scroll);
+    feed(t, "\x1B[?1007h\x1B" "c");
+    ASSERT_TRUE(!t->mouse.alt_scroll);
+    term_free(t);
+    TEST_END();
+}
+
+int test_term_reset_modes_keeps_screen(void) {
+    TEST_BEGIN();
+    Terminal *t = term_init(5, 20, 50);
+    feed(t, "keep\r\nme");
+    feed(t, "\x1B[?1049h\x1B[?1h\x1B[?2004h\x1B[?1003;1006h\x1B[?25l\x1B[4h\x1B[2;4r");
+    ASSERT_TRUE(t->alt_screen_active);
+    term_reset_modes(t);
+    ASSERT_TRUE(!t->alt_screen_active);
+    ASSERT_TRUE(!t->app_cursor_keys);
+    ASSERT_TRUE(!t->bracketed_paste_mode);
+    ASSERT_TRUE(!t->insert_mode);
+    ASSERT_EQ(t->mouse.tracking, MOUSE_TRACK_NONE);
+    ASSERT_TRUE(t->cursor.visible);
+    ASSERT_EQ(t->scroll_top, 0);
+    ASSERT_EQ(t->scroll_bot, 4);
+    /* the primary screen's text is still there */
+    ASSERT_EQ(cp(t, 0, 0), (uint32_t)'k');
+    ASSERT_EQ(cp(t, 1, 1), (uint32_t)'e');
+    term_reset_modes(t);                                    /* idempotent, no alt screen */
+    ASSERT_TRUE(!t->alt_screen_active);
+    term_reset_modes(NULL);
     term_free(t);
     TEST_END();
 }

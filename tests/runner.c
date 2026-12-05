@@ -488,6 +488,9 @@ int test_config_report_lists_missing_keys_in_order(void);
 int test_config_fullscreen_typing_default_on(void);
 int test_config_fullscreen_typing_roundtrip(void);
 int test_config_fullscreen_typing_missing_is_reported(void);
+int test_config_alt_screen_wheel_default_nothing(void);
+int test_config_alt_screen_wheel_roundtrip(void);
+int test_config_alt_screen_wheel_missing_is_reported(void);
 int test_config_save_reasoning_default_ask(void);
 int test_config_save_reasoning_roundtrip(void);
 int test_config_save_reasoning_invalid_is_ask(void);
@@ -3411,6 +3414,7 @@ int test_mouse_modes_last_set_wins(void);
 int test_mouse_modes_unknown(void);
 int test_mouse_route_table(void);
 int test_mouse_route_wheel_arrows(void);
+int test_mouse_route_wheel_setting_nothing(void);
 int test_mouse_encode_sgr(void);
 int test_mouse_encode_default(void);
 int test_mouse_encode_default_limit(void);
@@ -3426,6 +3430,11 @@ int test_mouse_clamped_release_stores_clamped_cell(void);
 int test_mouse_two_held_buttons_motion_uses_lowest(void);
 int test_mouse_default_encoding_modifiers_on_release_and_motion(void);
 int test_term_init_mouse_modes_default(void);
+int test_term_wheel_screen_startup_does_nothing(void);
+int test_term_wheel_screen_startup_send_arrows_setting(void);
+int test_term_wheel_1007_overrides_setting(void);
+int test_term_wheel_setting_survives_reset(void);
+int test_term_reset_modes_keeps_screen(void);
 int test_term_reset_clears_utf8_and_urxvt_mouse_encodings(void);
 
 /* test_key_encode.c */
@@ -4663,6 +4672,7 @@ int test_settings_help_ai_enable_entry(void);
 int test_settings_help_voice_entries(void);
 int test_settings_help_speech_both_modes(void);
 int test_settings_help_voice_mute_text(void);
+int test_settings_help_alt_wheel_entry(void);
 
 /* test_profile_help.c */
 int test_profile_help_table_matches_enum(void);
@@ -5944,6 +5954,7 @@ int main(void) {
     failed += test_mouse_modes_unknown();
     failed += test_mouse_route_table();
     failed += test_mouse_route_wheel_arrows();
+    failed += test_mouse_route_wheel_setting_nothing();
     failed += test_mouse_encode_sgr();
     failed += test_mouse_encode_default();
     failed += test_mouse_encode_default_limit();
@@ -5959,6 +5970,11 @@ int main(void) {
     failed += test_mouse_two_held_buttons_motion_uses_lowest();
     failed += test_mouse_default_encoding_modifiers_on_release_and_motion();
     failed += test_term_init_mouse_modes_default();
+    failed += test_term_wheel_screen_startup_does_nothing();
+    failed += test_term_wheel_screen_startup_send_arrows_setting();
+    failed += test_term_wheel_1007_overrides_setting();
+    failed += test_term_wheel_setting_survives_reset();
+    failed += test_term_reset_modes_keeps_screen();
     failed += test_term_reset_clears_utf8_and_urxvt_mouse_encodings();
 
     printf("\n--- Key Encode ---\n");
@@ -6162,6 +6178,9 @@ int main(void) {
     failed += test_config_fullscreen_typing_default_on();
     failed += test_config_fullscreen_typing_roundtrip();
     failed += test_config_fullscreen_typing_missing_is_reported();
+    failed += test_config_alt_screen_wheel_default_nothing();
+    failed += test_config_alt_screen_wheel_roundtrip();
+    failed += test_config_alt_screen_wheel_missing_is_reported();
     failed += test_config_save_reasoning_default_ask();
     failed += test_config_save_reasoning_roundtrip();
     failed += test_config_save_reasoning_invalid_is_ask();
@@ -10211,6 +10230,7 @@ int main(void) {
     failed += test_settings_help_voice_entries();
     failed += test_settings_help_speech_both_modes();
     failed += test_settings_help_voice_mute_text();
+    failed += test_settings_help_alt_wheel_entry();
 
     printf("\n--- Design System: scale & type ---\n");
     failed += test_ns_scale_identity_at_96();

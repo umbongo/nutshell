@@ -7,6 +7,11 @@
 #define CONFIG_FILENAME "nutshell.config"
 
 #define CFG_STR_MAX ((size_t)256)
+
+/* Settings.alt_screen_wheel: what the wheel does on the alternate screen when
+ * the program has not turned mouse tracking on. A host's ESC[?1007h/l still
+ * overrides it for the session. */
+enum { ALT_WHEEL_NOTHING = 0, ALT_WHEEL_ARROWS = 1 };
 #ifndef AI_NOTES_MAX
 #define AI_NOTES_MAX ((size_t)2560)
 #endif
@@ -76,6 +81,7 @@ typedef struct Settings {
     char auto_connect_session[CFG_STR_MAX];  /* session name (or host) to auto-connect */
     int  paste_confirm;                  /* confirm before pasting: 1 = on (default) */
     int  clear_erases_scrollback;        /* ESC[3J erases the scrollback: 1 = on (default) */
+    int  alt_screen_wheel;               /* wheel in a full-screen program that has no mouse tracking: ALT_WHEEL_NOTHING 0 (default) or ALT_WHEEL_ARROWS 1; JSON "nothing"/"arrows" */
     int  open_session_manager_at_start;  /* show Session Manager at startup: 0 = off (default) */
     CmdPolicy ai_policy_default;         /* Command policy a new AI session starts from:
                                            * the `allowed` ceiling and the `unattended`

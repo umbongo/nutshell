@@ -23,6 +23,7 @@
 #define IDM_EDIT_PASTE        2011
 #define IDM_EDIT_SELECT_ALL   2012
 #define IDM_EDIT_SETTINGS     2013
+#define IDM_EDIT_RESET_MODES  2014  /* Edit > Reset Terminal Modes: the way out of a stuck mouse or full-screen state */
 #define IDM_VIEW_AI_CHAT      2020
 #define IDM_VIEW_FULLSCREEN   2021
 #define IDM_VIEW_AI_UNDOCK    2022
@@ -157,5 +158,6 @@
 #define IDC_CLEAR_SCROLLBACK     3131 /* Settings: let clear erase the scrollback checkbox */
 #define IDC_AI_FULLSCREEN_TYPING 3132 /* Settings: "Let the AI type at a prompt inside full-screen programs (tmux)" tickbox */
 #define IDC_AI_SAVE_REASONING    3130 /* Settings: "Include thinking when saving a chat" combo (Ask each time, Yes, No) */
+#define IDC_ALT_WHEEL            3133 /* Settings: "Mouse wheel in full-screen programs" combo (Do nothing, Send arrow keys) */
 
 #endif

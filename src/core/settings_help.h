@@ -15,7 +15,7 @@
 typedef enum {
     SH_NONE = -1,
     SH_COLOUR_SCHEME, SH_TERMINAL_FONT, SH_FONT_SIZE, SH_AI_FONT,      /* Appearance */
-    SH_SCROLLBACK, SH_PASTE_DELAY, SH_PASTE_CONFIRM, SH_CLEAR_SCROLLBACK, /* Terminal */
+    SH_SCROLLBACK, SH_PASTE_DELAY, SH_PASTE_CONFIRM, SH_CLEAR_SCROLLBACK, SH_ALT_WHEEL, /* Terminal */
     SH_LOG_DIR, SH_LOG_FORMAT,                                         /* Logging */
     SH_SSH_IDLE,                                                       /* SSH */
     SH_SESSION_MGR_STARTUP, SH_AUTOCONNECT, SH_AUTOCONNECT_SESSION,    /* Startup */
