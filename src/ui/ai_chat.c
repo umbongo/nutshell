@@ -1229,12 +1229,6 @@ static LRESULT CALLBACK AiChatWndProc(HWND hwnd, UINT msg,
                                                  d->conv.msg_count - 1);
                         (void)cmd_run_batches_unkey(&d->active_state->batches,
                                                     d->conv.msg_count - 1);
-                        /* The tool cards of its calls are keyed by call id. */
-                        const AiMessage *popped =
-                            &d->conv.messages[d->conv.msg_count - 1];
-                        (void)cmd_run_log_forget_calls(
-                            &d->active_state->run_log, popped->tool_calls,
-                            popped->n_tool_calls);
                     }
                     ai_msg_free(&d->conv.messages[--d->conv.msg_count]);
                     ai_conv_snapshot_trim(&d->conv);   /* R40: after every pop */
@@ -2841,12 +2835,15 @@ static void do_session_switch(AiChatData *d,
     /* The snapshot length belongs to the session whose request carried it;
      * zero it when the displayed session changes (the meter then falls back
      * to the conversation alone until the next launch). */
-    if (new_state != d->active_state)
+    /* The "session ended" row is out per session: a different session
+     * (even an ended one, io NULL) is owed its own. */
+    const int session_changed = (new_state != d->active_state);
+    if (session_changed)
         d->last_snapshot_len = 0;
     d->active_state = new_state;
     d->active_term = term;
     d->active_io = io;
-    if (io) d->session_end_row_posted = 0;
+    if (io || session_changed) d->session_end_row_posted = 0;
 
     /* Update notes */
     if (session_notes)

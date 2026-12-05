@@ -1842,6 +1842,25 @@ int test_chat_msg_fold_many_batches(void) {
     TEST_END();
 }
 
+/* A refresh with no batch row (the path that allocates nothing) still clears
+ * a stale fold_changed flag and reports no change; a row holding a fold
+ * state is still unfolded. */
+int test_chat_msg_fold_refresh_clears_flags_without_batches(void) {
+    TEST_BEGIN();
+    ChatMsgList list;
+    chat_msg_list_init(&list);
+    ChatMsgItem *a = add_row(&list, 0, 1, 0, 0, CHAT_RUN_DONE, 1);
+    a->u.cmd.fold_changed = 1;
+    ASSERT_EQ(chat_msg_fold_refresh(&list), 0);
+    ASSERT_EQ(a->u.cmd.fold_changed, 0);
+    a->u.cmd.fold = CHAT_FOLD_CLOSED;
+    ASSERT_EQ(chat_msg_fold_refresh(&list), 1);
+    ASSERT_EQ(a->u.cmd.fold, CHAT_FOLD_NONE);
+    ASSERT_EQ(chat_msg_fold_refresh(&list), 0);
+    chat_msg_list_clear(&list);
+    TEST_END();
+}
+
 /* chat_msg_batch_is_folded() sees a fold wherever the batch's rows sit. */
 int test_chat_msg_batch_is_folded_split(void) {
     TEST_BEGIN();

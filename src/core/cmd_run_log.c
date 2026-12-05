@@ -255,24 +255,6 @@ int cmd_run_log_find_tool(const CmdRunLog *log, const char *call_id)
     return -1;
 }
 
-int cmd_run_log_forget_calls(CmdRunLog *log, const AiToolCall *calls, int n)
-{
-    if (!log || !calls || n <= 0) return 0;
-    int kept = 0;
-    for (int i = 0; i < log->count; i++) {
-        int drop = 0;
-        if (log->rec[i]->call_id[0])
-            for (int c = 0; c < n && !drop; c++)
-                drop = strcmp(log->rec[i]->call_id, calls[c].id) == 0;
-        if (drop) free_record(log->rec[i]);
-        else      log->rec[kept++] = log->rec[i];
-    }
-    const int dropped = log->count - kept;
-    for (int i = kept; i < log->count; i++) log->rec[i] = NULL;
-    log->count = kept;
-    return dropped;
-}
-
 int cmd_run_log_record_quoted(CmdRunLog *log, int reply_msg, uint32_t turn_hash,
                               const char *const *cmds, int n_cmds)
 {

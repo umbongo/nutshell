@@ -587,8 +587,18 @@ int chat_msg_fold_refresh(ChatMsgList *list)
     /* Pass 1: collect each batch's members once, so the whole refresh is
      * linear in the rows however many batches there are. */
     size_t ncmd = 0;
-    for (const ChatMsgItem *it = list->head; it; it = it->next)
-        if (it->type == CHAT_ITEM_COMMAND && it->u.cmd.batch != 0) ncmd++;
+    int stale = 0;      /* a command row still carries a fold state */
+    for (ChatMsgItem *it = list->head; it; it = it->next) {
+        if (it->type != CHAT_ITEM_COMMAND) continue;
+        /* Cleared here, before the allocation below can fail: a flag left
+         * from the last refresh must not outlive this call. */
+        it->u.cmd.fold_changed = 0;
+        if (it->u.cmd.batch != 0) ncmd++;
+        if (it->u.cmd.fold != CHAT_FOLD_NONE || it->u.cmd.fold_hidden)
+            stale = 1;
+    }
+    /* No batch and nothing to unfold: the common case allocates nothing. */
+    if (ncmd == 0 && !stale) return 0;
     size_t cap = 8;
     while (cap < ncmd * 2) cap <<= 1;
     FoldSlot *tab = calloc(cap, sizeof(*tab));

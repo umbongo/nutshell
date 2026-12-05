@@ -146,11 +146,6 @@ int cmd_run_log_record_tool(CmdRunLog *log, const CmdBatch *batch, int outcome);
  * more than one), or -1 for a NULL log or id, "" or no match. */
 int cmd_run_log_find_tool(const CmdRunLog *log, const char *call_id);
 
-/* Drop every tool record whose call id is one of the `n` `calls`: Retry pops
- * the reply that made them. Returns the number dropped; NULL log or calls is
- * 0. */
-int cmd_run_log_forget_calls(CmdRunLog *log, const AiToolCall *calls, int n);
-
 /* Record the status rows of a reply that was answered without a card (R64):
  * a record with no command rows (n 0) and `n_texts` (1 to
  * CMD_RUN_STATUS_ROWS) non-empty texts, each cut to CMD_RUN_STATUS_MAX - 1

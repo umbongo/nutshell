@@ -997,45 +997,6 @@ int test_cmd_run_log_record_tool_refusals(void)
     TEST_END();
 }
 
-/* Retry pops the reply that made the tool calls: their records go, the
- * others stay. */
-int test_cmd_run_log_forget_calls_drops_tool_records(void)
-{
-    TEST_BEGIN();
-    CmdRunLog log;
-    cmd_run_log_init(&log);
-    const char *ids[] = { "a", "b", "c" };
-    for (int i = 0; i < 3; i++) {
-        CmdBatchSet set;
-        CmdBatch *tb = make_tool_batch(&set, ids[i]);
-        ASSERT_NOT_NULL(tb);
-        ASSERT_EQ(cmd_run_log_record_tool(&log, tb, (int)TOOL_DECISION_RUN), 0);
-        cmd_batch_set_free(&set);
-    }
-    CmdBatchSet cs;
-    CmdBatch *cb = make_batch(&cs, 1, 4);
-    ASSERT_EQ(cmd_run_log_record(&log, cb, 5u, 0), 0);
-    cmd_batch_set_free(&cs);
-    ASSERT_EQ(log.count, 4);
-
-    AiToolCall calls[2];
-    memset(calls, 0, sizeof(calls));
-    snprintf(calls[0].id, sizeof(calls[0].id), "a");
-    snprintf(calls[1].id, sizeof(calls[1].id), "c");
-    ASSERT_EQ(cmd_run_log_forget_calls(&log, calls, 2), 2);
-    ASSERT_EQ(log.count, 2);
-    ASSERT_EQ(cmd_run_log_find_tool(&log, "a"), -1);
-    ASSERT_EQ(cmd_run_log_find_tool(&log, "b"), 0);
-    ASSERT_EQ(cmd_run_log_find_tool(&log, "c"), -1);
-    ASSERT_EQ(log.rec[1]->reply_msg, 4);             /* the command record stays */
-    ASSERT_EQ(cmd_run_log_forget_calls(&log, calls, 2), 0);
-    ASSERT_EQ(cmd_run_log_forget_calls(NULL, calls, 2), 0);
-    ASSERT_EQ(cmd_run_log_forget_calls(&log, NULL, 2), 0);
-    ASSERT_EQ(cmd_run_log_forget_calls(&log, calls, 0), 0);
-    cmd_run_log_free(&log);
-    TEST_END();
-}
-
 /* A record's rows follow n: a status-only record holds none, a one-command
  * record one row, not APPROVAL_MAX_CMDS of them. */
 int test_cmd_run_log_record_size_follows_n(void)
