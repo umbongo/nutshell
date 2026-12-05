@@ -4545,6 +4545,7 @@ int test_ai_gate_override_only(void);
 int test_ai_gate_override_does_not_change_enabled(void);
 /* test_win_only_list.c */
 int test_win_only_list_every_win_file_is_listed(void);
+int test_win_test_srcs_cover_ui_includes(void);
 
 /* test_shortcuts.c */
 int test_shortcuts_every_row_has_section_chord_action(void);
@@ -9871,6 +9872,7 @@ int main(void) {
     failed += test_ai_gate_override_only();
     failed += test_ai_gate_override_does_not_change_enabled();
     failed += test_win_only_list_every_win_file_is_listed();
+    failed += test_win_test_srcs_cover_ui_includes();
     failed += test_shortcuts_every_row_has_section_chord_action();
     failed += test_shortcuts_sections_contiguous_and_in_fixed_order();
     failed += test_shortcuts_no_chord_and_condition_repeat_within_a_section();
