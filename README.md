@@ -239,8 +239,8 @@ There is no on/off switch here. Start or stop logging for one tab with **File > 
 - **Idle timeout** — disconnect an SSH tab after this many minutes with no user activity, 0 to 10,080 (one week); 0 never disconnects (default). Local shell and telnet tabs are never disconnected by it. Keystrokes, mouse-wheel scrolling, tab switches and AI chat input all count as activity.
 
 #### Connection > Startup
-- **Open Session Manager at startup** — show the Session Manager as soon as Nutshell launches (default: off). Ignored when auto-connect fires, and suppressed by `-nc`, by naming a session on the command line (`-sn`, `-h`) and by `--local`.
-- **Auto-connect at startup** — connect to a saved session as soon as Nutshell launches
+- **Open Session Manager at startup** — show the Session Manager as soon as Nutshell launches (default: on). Ignored when auto-connect fires, and suppressed by `-nc`, by naming a session on the command line (`-sn`, `-h`) and by `--local`.
+- **Auto-connect at startup** — connect to a saved session as soon as Nutshell launches (default: off). Security risk: it connects without asking, so a config file from someone else could connect a session, or a local profile that runs any command, at launch; a warning shows while the box is ticked
 - **Session** — which saved session to open. Command-line options override this; start with `-nc` to skip auto-connect once.
 
 #### AI Assistant > Provider

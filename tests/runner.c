@@ -4653,6 +4653,8 @@ int test_settings_help_get_out_of_range(void);
 int test_settings_help_labels_and_pages(void);
 int test_settings_help_text_shape(void);
 int test_settings_help_defaults_match_config(void);
+int test_settings_autoconnect_warning_rule(void);
+int test_config_saved_session_manager_off_stays_off(void);
 int test_settings_help_model_names_default(void);
 int test_settings_help_ranges_in_text(void);
 int test_settings_help_ranges_match_validate(void);
@@ -10201,6 +10203,8 @@ int main(void) {
     failed += test_settings_help_labels_and_pages();
     failed += test_settings_help_text_shape();
     failed += test_settings_help_defaults_match_config();
+    failed += test_settings_autoconnect_warning_rule();
+    failed += test_config_saved_session_manager_off_stays_off();
     failed += test_settings_help_model_names_default();
     failed += test_settings_help_ranges_in_text();
     failed += test_settings_help_ranges_match_validate();

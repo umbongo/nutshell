@@ -162,8 +162,8 @@ static const SettingsHelp k_help[SH_COUNT] = {
       "soon as Nutshell starts, so you can pick a session straight away. "
       "It does not open when Auto-connect at startup connects a session, "
       "when a session is named on the command line, or when Nutshell is "
-      "started with -nc or --local.\nDefault: off.",
-      "off",
+      "started with -nc or --local.\nDefault: on.",
+      "on",
       0, 0, 0u),
     E(SH_AUTOCONNECT, SETTINGS_PAGE_STARTUP, SH_KIND_SETTING,
       "Auto-connect at startup",
@@ -172,7 +172,11 @@ static const SettingsHelp k_help[SH_COUNT] = {
       "below, as soon as Nutshell starts. A session named on the command "
       "line is opened instead, and starting Nutshell with -nc skips "
       "auto-connect once. If the chosen session no longer exists, "
-      "Nutshell says so and opens the Session Manager.\nDefault: off.",
+      "Nutshell says so and opens the Session Manager.\nSecurity risk: it "
+      "connects without asking, so a config file from someone else could "
+      "connect a session, or a local profile that runs any command, as "
+      "soon as Nutshell starts. Keep it off unless you need it.\n"
+      "Default: off.",
       "off",
       0, 0, 0u),
     E(SH_AUTOCONNECT_SESSION, SETTINGS_PAGE_STARTUP, SH_KIND_SETTING,
@@ -958,4 +962,16 @@ const SettingsHelp *settings_help_table(size_t *count)
 {
     if (count != NULL) *count = (size_t)SH_COUNT;
     return k_help;
+}
+
+int settings_autoconnect_warning_visible(int ticked)
+{
+    return ticked != 0;
+}
+
+const char *settings_autoconnect_warning_text(void)
+{
+    return "Security risk: a session connects as soon as Nutshell starts, "
+           "without asking. A config file from someone else could use this "
+           "to run a command on this PC.";
 }
