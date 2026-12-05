@@ -139,6 +139,10 @@ int test_pty_resize_initial_state(void) {
     ASSERT_EQ(ssh_pty_resize(&ch, 0, 0), -1);  /* NULL channel wins over dedup */
     ASSERT_EQ(ssh_pty_resize(&ch, 80, 24), -1); /* NULL channel → -1 */
 
+    /* The wish is recorded before any early return. */
+    ASSERT_EQ(ssh_pty_resize(&ch, 100, 30), -1);
+    ASSERT_EQ(ch.want_cols, 100);
+
     TEST_END();
 }
 

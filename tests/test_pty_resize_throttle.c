@@ -31,6 +31,10 @@ int test_prt_drag_with_takes_five_sends(void)
     }
     ASSERT_EQ(next, 12);
     ASSERT_EQ(n, 5);
+    {
+        int fc, fr;
+        ASSERT_EQ(prt_flush(&t, 520, &fc, &fr), 0);       /* nothing left held */
+    }
     ASSERT_EQ(out[0].cols, 157); ASSERT_EQ((int)out[0].ms, 91);
     ASSERT_EQ(out[1].cols, 144); ASSERT_EQ((int)out[1].ms, 200);
     ASSERT_EQ(out[2].cols, 132); ASSERT_EQ((int)out[2].ms, 300);
@@ -125,6 +129,7 @@ int test_prt_wraps_at_2_32(void)
     int c = 0, r = 0;
     prt_init(&t);
     ASSERT_EQ(prt_request(&t, 100, 30, 0xFFFFFFF0u), 1);
+    ASSERT_EQ(prt_request(&t, 95, 30, 0xFFFFFFF8u), 0);   /* +8 ms, before the wrap */
     ASSERT_EQ(prt_request(&t, 90, 30, 0x10u), 0);
     ASSERT_EQ(prt_take(&t, 0x50u, &c, &r), 0);
     ASSERT_EQ(prt_take(&t, 0x54u, &c, &r), 1);
