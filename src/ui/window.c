@@ -20,6 +20,7 @@
 #include <time.h>
 #include <stdint.h>
 #include "ssh_timeout.h"
+#include "utf16_input.h"
 #include "resource.h"
 #include "session_manager.h"
 #include "settings_dlg.h"
@@ -110,8 +111,11 @@ static void term_say(Terminal *t, const char *text, size_t len)
 
 static void hide_ai_panel(HWND parent);
 
-static const char *CLASS_NAME = "Nutshell_Window";
+static const wchar_t *CLASS_NAME = L"Nutshell_Window";   /* a Unicode class: WM_CHAR is UTF-16 */
 static const char *APP_TITLE = "Nutshell - v" APP_VERSION;
+#define NS_WIDEN2(x) L##x
+#define NS_WIDEN(x) NS_WIDEN2(x)
+static const wchar_t *APP_TITLE_W = L"Nutshell - v" NS_WIDEN(APP_VERSION);
 
 
 #define TAB_HEIGHT_BASE 32
@@ -4888,14 +4892,34 @@ static bool key_on_syschar(HWND hwnd, WPARAM ch, LPARAM lParam)
     return true;
 }
 
+/* One decoder for the window: a UTF-16 unit from WM_CHAR, a surrogate pair
+ * arriving as two of them. WM_IME_CHAR reaches DefWindowProcW, which turns it
+ * into WM_CHARs for this window, so IME text takes the same path. */
+static Utf16Input g_char_in;
+
 /* WM_CHAR: a character from the layout -- printable, Ctrl+letter's control
- * byte, Enter, Tab, Escape. */
+ * byte, Enter, Tab, Escape; any character from U+0080 up goes to the host as
+ * UTF-8, one write per character. */
 static void key_on_char(HWND hwnd, WPARAM wParam)
 {
     if (!g_active_session || !g_active_session->term) return;
-    unsigned char c = (unsigned char)wParam;
+    unsigned char u8[8];
+    size_t u8n = utf16_input_feed(&g_char_in, (uint16_t)wParam, u8);
+    if (u8n == 0) return;                    /* a high surrogate, held */
     KeyOneShot shot = g_key_oneshot_char;
     g_key_oneshot_char = KEY_ONESHOT_NONE;
+    if (u8n > 1 || u8[0] >= 0x80u) {
+        if (shot == KEY_ONESHOT_ALT) {
+            char buf[9];
+            buf[0] = '\x1b';
+            memcpy(buf + 1, u8, u8n);
+            session_send_bytes(hwnd, buf, u8n + 1);
+        } else {
+            session_send_bytes(hwnd, (const char *)u8, u8n);
+        }
+        return;
+    }
+    unsigned char c = u8[0];
 
     if (shot == KEY_ONESHOT_NONE) {
         if (c == 0x16) return;  /* Ctrl+V -- handled via do_paste in WM_KEYDOWN */
@@ -6869,7 +6893,7 @@ static LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lPara
 
         case WM_NCPAINT: {
             /* Let Windows paint the non-client area first */
-            DefWindowProc(hwnd, msg, wParam, lParam);
+            DefWindowProcW(hwnd, msg, wParam, lParam);
 
             /* Paint over the bright 1px line at the bottom of the menu bar.
              * Windows draws this line in the system highlight color, which
@@ -6917,7 +6941,7 @@ static LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lPara
         case WM_NCACTIVATE: {
             /* Repaint non-client area on activation change to keep the
              * menu bar line covered after Windows redraws it. */
-            LRESULT res = DefWindowProc(hwnd, msg, wParam, lParam);
+            LRESULT res = DefWindowProcW(hwnd, msg, wParam, lParam);
             SendMessage(hwnd, WM_NCPAINT, 0, 0);
             return res;
         }
@@ -6952,7 +6976,7 @@ static LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lPara
                 /* Sent to the shell, but the key-down still reaches
                  * DefWindowProc so Windows' "Alt pressed alone" tracking
                  * clears as it would for any key it handled itself. */
-                return DefWindowProc(hwnd, msg, wParam, lParam);
+                return DefWindowProcW(hwnd, msg, wParam, lParam);
             break;  /* SYSKEYDOWN_NOT_HANDLED: Alt+F4, Alt+numpad, a lone Alt, ... */
         }
 
@@ -7366,7 +7390,7 @@ static LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lPara
             PostQuitMessage(0);
             return 0;
     }
-    return DefWindowProc(hwnd, msg, wParam, lParam);
+    return DefWindowProcW(hwnd, msg, wParam, lParam);
 }
 
 void ui_set_startup_action(CliAction action, const char *arg,
@@ -7398,8 +7422,8 @@ int ui_self_report_failed(void)
 }
 
 void ui_init(HINSTANCE instance) {
-    WNDCLASSEX wc = {0};
-    wc.cbSize = sizeof(WNDCLASSEX);
+    WNDCLASSEXW wc = {0};
+    wc.cbSize = sizeof(WNDCLASSEXW);
     wc.style = CS_HREDRAW | CS_VREDRAW | CS_DBLCLKS;
     wc.lpfnWndProc = WndProc;
     wc.hInstance = instance;
@@ -7416,7 +7440,7 @@ void ui_init(HINSTANCE instance) {
     wc.hbrBackground = (HBRUSH)(COLOR_WINDOW + 1); /* Will be overwritten by WM_PAINT */
     wc.lpszClassName = CLASS_NAME;
 
-    if (!RegisterClassEx(&wc)) {
+    if (!RegisterClassExW(&wc)) {
         DLOG_EV(DLOG_GENERAL, DLOG_ERROR, 0, "window.register_failed");
         MessageBox(NULL, "Window Registration Failed!", "Error", MB_ICONEXCLAMATION | MB_OK);
         return;
@@ -7434,10 +7458,10 @@ void ui_init(HINSTANCE instance) {
     int x = (screenW - winW) / 2;
     int y = (screenH - winH) / 2;
 
-    HWND hwnd = CreateWindowEx(
+    HWND hwnd = CreateWindowExW(
         0,
         CLASS_NAME,
-        APP_TITLE,
+        APP_TITLE_W,
         WS_OVERLAPPEDWINDOW | WS_CLIPCHILDREN,
         x, y, winW, winH,
         NULL, NULL, instance, NULL
