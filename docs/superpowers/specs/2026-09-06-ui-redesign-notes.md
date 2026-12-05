@@ -1157,8 +1157,8 @@ Open, in priority order:
       panel's active ones, and the switch to stop cancelling. Own spec first.
 - [ ] AI command origin marker (external reviewer, 2026-09-25): a bar in the terminal's
       left margin on rows carrying an AI-dispatched command, stamped at write time —
-      spec `2026-09-25-ai-command-origin-marker-design.md` (DRAFT, critique and seven
-      open questions before implementation; ConPTY repaint behaviour to measure first).
+      spec `2026-12-05-ai-command-marker-design.md` (DRAFT, the seven questions decided
+      unattended on 2026-12-05 and awaiting approval; replaces the 2026-09-25 draft).
 - [ ] `md_render.c` renders at raw 96-DPI pixels — fold into sub-project 3.
 - [ ] Sub-project 3 (main window chrome): spec first, mockups before choosing, as with
       sub-project 2.
