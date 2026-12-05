@@ -4,9 +4,9 @@
 #include <string.h>
 
 /* The marks of one row: an array of entries, one per column that has marks,
- * in no order. The array is exactly as long as it needs to be when it grows
- * (rows with marks are rare and short), and growing allocates a new array,
- * copies and frees the old one, so a failed growth leaves the store intact. */
+ * in no order. The array doubles when it is full (from 4), so n marked
+ * columns cost O(log n) allocations; growing allocates a new array, copies
+ * and frees the old one, so a failed growth leaves the store intact. */
 typedef struct {
     int      col;
     int      n;
@@ -49,7 +49,8 @@ static MarkEntry *add_entry(TermRow *row, int col) {
         fresh = true;
     }
     if (m->count == m->cap) {
-        MarkEntry *grown = term_calloc((size_t)m->cap + 1u, sizeof *grown);
+        int newcap = m->cap ? m->cap * 2 : 4;
+        MarkEntry *grown = term_calloc((size_t)newcap, sizeof *grown);
         if (!grown) {
             if (fresh) free(m);
             return NULL;
@@ -57,7 +58,7 @@ static MarkEntry *add_entry(TermRow *row, int col) {
         if (m->count > 0) memcpy(grown, m->e, (size_t)m->count * sizeof *grown);
         free(m->e);
         m->e = grown;
-        m->cap++;
+        m->cap = newcap;
     }
     row->marks = m;
     MarkEntry *ent = &m->e[m->count++];
@@ -66,8 +67,8 @@ static MarkEntry *add_entry(TermRow *row, int col) {
     return ent;
 }
 
-int term_marks_attach(TermRow *row, int col, uint32_t cp) {
-    if (!row) return -1;
+int term_marks_attach(TermRow *row, int cols, int col, uint32_t cp) {
+    if (!row || col < 0 || col >= cols) return -1;
     MarkEntry *ent = find(row->marks, col);
     if (ent) {
         if (ent->n >= TERM_MARKS_MAX) return -1;
@@ -182,10 +183,10 @@ bool term_cell_has_cursor(const Terminal *term, int screen_row, int col) {
     if (screen_row != term->cursor.row) return false;
     if (screen_row < 0 || screen_row >= term->rows || col < 0 || col >= term->cols) return false;
     const TermRow *row = term->lines[term_screen_to_phys(term, screen_row)];
-    if (!row) return col == term->cursor.col;
     int cc = term->cursor.col;
     if (cc > term->cols - 1) cc = term->cols - 1;
     if (cc < 0) cc = 0;
+    if (!row) return col == cc;
     return term_unit_start(row, term->cols, col) == term_unit_start(row, term->cols, cc);
 }
 

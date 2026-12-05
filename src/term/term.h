@@ -60,8 +60,8 @@ typedef struct {
     int len;
     bool dirty;
     bool wrapped;
-    uint64_t gen;      /* Terminal.write_gen at this row's last write (term_row_stamp) */
     bool wide_pad;     /* the last column was left blank because a wide character did not fit */
+    uint64_t gen;      /* Terminal.write_gen at this row's last write (term_row_stamp) */
     TermMarks *marks;  /* combining marks, NULL when the row has none */
 } TermRow;
 
