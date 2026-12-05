@@ -1254,6 +1254,21 @@ Open, in priority order:
       there is no string state for DCS, APC, PM or SOS and only `( ) * + #`
       take a following byte after ESC, so an XTGETTCAP or kitty-graphics query prints
       its payload.
+- [ ] AI assistant batch follow-ups (final review of 2026-12-05; hand checks in `docs/test-log/v1.3.16-ai-assistant-batch.md`):
+      (a) finished `web_fetch` cards do not replay for the displayed session when the reply ends
+      in text (`ai_chat.c` takes the stream's conversation only for a background session or a
+      `run_command` handoff, so `chat_rebuild_replay` never sees the call id); fixing it changes
+      what the model is sent on later turns, so it needs the maintainer's design call.
+      (b) Tool cards are keyed by the raw provider call id, not the stored turn's id
+      (`ai_chat_stream.c`, `make_ids_unique` in `ai_agentic.c`): an empty id gets no record, a
+      reused id replays the newest record for every occurrence; fix together with the orphan
+      records left after Stop, an error or Retry (parked Task 10 Minors 1 and 2).
+      (c) Dragging inside a long Thinking box re-wraps the whole text per mouse move
+      (`clv_drag_think_scroll` to `clv_think_body`): cache the body rect and full height from the
+      last paint, and fold in Task 7 Minor 6 (`clv_think_body` duplicates the wheel geometry).
+      (d) `AiMessage` still holds 16 KB inline per slot; a heap-content refactor (parked Task 1
+      Minor 6). (e) Inside tmux `run_command`'s capture on the alternate screen returns the whole
+      visible screen (status bar, other panes, only the last screenful of a long output).
 - [ ] Mouse reporting (v1.3.11, PR #135; hand checks passed on Windows 2026-12-05, `docs/test-log/done/v1.3.11-mouse-reporting.md`, the local shell included; the `91-mouse.ps1` harness cases have never run), follow-ups from the reviews: ~~the wheel on a dead tab ... sends arrow keys~~, ~~`alt_tap_mouse_press` not called for `WM_RBUTTONDBLCLK`~~, ~~a clamped release stores the unclamped `last_col`~~, ~~`hwheel_accum` not per session~~, ~~the splitter's `SetCapture` unguarded~~ all done (small batch 2026-12-05); still open: the build/route/report block repeats in five handlers (a helper would do); a colon sub-parameter in a private-mode request is applied as its own mode; ~~test gaps (two held buttons in motion, default-encoding modifier release and motion, utf8/urxvt cleared by ESC c, `Terminal.mouse` after `term_init`, a mislabelled Shift test)~~ done (small batch 2026-12-05); the ConPTY probe's digit accumulator can overflow on absurd input; `91-mouse.ps1` case (c) needs a positive click after the Shift click, (b) exactly-once checks.
 
 Process (CLAUDE.md): hand off wherever possible; Opus orchestrates a multi-step
