@@ -100,6 +100,28 @@ static void row_erase_head_len(TermRow *row, int last) {
     if (row->len <= last + 1) row->len = 0;
 }
 
+/* Blank cells [from, to) of a row with the current attributes, drop their
+ * marks (the whole store, and the pad flag, when the range is the row) and
+ * make the pairs the erase cut whole again (spec 6.4's helper table). len is
+ * the caller's. */
+static void row_erase(Terminal *term, TermRow *row, int from, int to) {
+    int cols = term->cols;
+    if (from < 0) from = 0;
+    if (to > cols) to = cols;
+    if (from >= to) return;
+    for (int c = from; c < to; c++) {
+        row->cells[c].codepoint = 0;
+        row->cells[c].attr = term->current_attr;
+    }
+    if (from == 0 && to == cols) {
+        if (row->marks) term_marks_free(row);
+        row->wide_pad = false;
+        return;
+    }
+    if (row->marks) term_marks_clear(row, from, to);
+    term_row_fix_pairs(row, cols, from, to);
+}
+
 static void clamp_cursor(Terminal *term) {
     if (term->cursor.row < 0) term->cursor.row = 0;
     if (term->cursor.row >= term->rows) term->cursor.row = term->rows - 1;
@@ -623,10 +645,7 @@ static void handle_csi(Terminal *term, char final, bool after_home) {
                     term->erase_seq++;
                 TermRow *cr0 = get_screen_row(term, term->cursor.row);
                 if (cr0) {
-                    for (int c = term->cursor.col; c < term->cols; c++) {
-                        cr0->cells[c].codepoint = 0;
-                        cr0->cells[c].attr = term->current_attr;
-                    }
+                    row_erase(term, cr0, term->cursor.col, term->cols);
                     row_erase_tail_len(cr0, term->cursor.col);
                     if (term->cursor.col == 0) cr0->wrapped = false;   /* whole row erased */
                     cr0->dirty = true;
@@ -634,10 +653,7 @@ static void handle_csi(Terminal *term, char final, bool after_home) {
                 for (int r = term->cursor.row + 1; r < term->rows; r++) {
                     TermRow *rr = get_screen_row(term, r);
                     if (rr) {
-                        for (int c = 0; c < term->cols; c++) {
-                            rr->cells[c].codepoint = 0;
-                            rr->cells[c].attr = term->current_attr;
-                        }
+                        row_erase(term, rr, 0, term->cols);
                         rr->len = 0;
                         rr->wrapped = false;
                         rr->dirty = true;
@@ -648,10 +664,7 @@ static void handle_csi(Terminal *term, char final, bool after_home) {
                 for (int r = 0; r < term->cursor.row; r++) {
                     TermRow *rr = get_screen_row(term, r);
                     if (rr) {
-                        for (int c = 0; c < term->cols; c++) {
-                            rr->cells[c].codepoint = 0;
-                            rr->cells[c].attr = term->current_attr;
-                        }
+                        row_erase(term, rr, 0, term->cols);
                         rr->len = 0;
                         rr->wrapped = false;
                         rr->dirty = true;
@@ -666,10 +679,7 @@ static void handle_csi(Terminal *term, char final, bool after_home) {
                      * TermCell past the row allocation. */
                     int cc = term->cursor.col;
                     if (cc > term->cols - 1) cc = term->cols - 1;
-                    for (int c = 0; c <= cc; c++) {
-                        cr1->cells[c].codepoint = 0;
-                        cr1->cells[c].attr = term->current_attr;
-                    }
+                    row_erase(term, cr1, 0, cc + 1);
                     row_erase_head_len(cr1, cc);
                     if (cc >= term->cols - 1) cr1->wrapped = false;    /* whole row erased */
                     cr1->dirty = true;
@@ -680,10 +690,7 @@ static void handle_csi(Terminal *term, char final, bool after_home) {
                 for (int r = 0; r < term->rows; r++) {
                     TermRow *rr = get_screen_row(term, r);
                     if (rr) {
-                        for (int c = 0; c < term->cols; c++) {
-                            rr->cells[c].codepoint = 0;
-                            rr->cells[c].attr = term->current_attr;
-                        }
+                        row_erase(term, rr, 0, term->cols);
                         rr->len = 0;
                         rr->dirty = true;
                         rr->wrapped = false;
@@ -717,10 +724,7 @@ static void handle_csi(Terminal *term, char final, bool after_home) {
                 else if (n == 1) end = cc + 1; // Start to cursor
                 // n=2 is entire line (0 to cols)
 
-                for (int c = start; c < end; c++) {
-                    row->cells[c].codepoint = 0;
-                    row->cells[c].attr = term->current_attr;
-                }
+                row_erase(term, row, start, end);
                 if (n == 1) row_erase_head_len(row, cc);
                 else        row_erase_tail_len(row, start);   /* EL 0 and EL 2 */
                 /* A whole-row erase ends the soft wrap onto this row (spec
@@ -837,6 +841,11 @@ static void handle_csi(Terminal *term, char final, bool after_home) {
                     ich_row->cells[ic].codepoint = 0;
                     ich_row->cells[ic].attr = term->current_attr;
                 }
+                if (term->cursor.col < term->cols) {
+                    term_marks_shift(ich_row, term->cols, term->cursor.col, ich_n);
+                    ich_row->wide_pad = false;
+                    term_row_fix_pairs(ich_row, term->cols, term->cursor.col, term->cols);
+                }
                 /* Content at or right of the cursor moves right by n; what
                  * passes the last column is lost. Blanks past the content
                  * are not content. */
@@ -863,6 +872,13 @@ static void handle_csi(Terminal *term, char final, bool after_home) {
                     dch_row->cells[dc].codepoint = 0;
                     dch_row->cells[dc].attr = term->current_attr;
                 }
+                if (term->cursor.col < term->cols) {
+                    int dch_eff = term->cols - term->cursor.col;
+                    if (dch_n < dch_eff) dch_eff = dch_n;
+                    term_marks_shift(dch_row, term->cols, term->cursor.col, -dch_eff);
+                    dch_row->wide_pad = false;
+                    term_row_fix_pairs(dch_row, term->cols, term->cursor.col, term->cols);
+                }
                 /* Content right of the deleted cells moves left by n; the
                  * cells before the cursor stay. */
                 if (term->cursor.col < dch_row->len) {
@@ -878,11 +894,7 @@ static void handle_csi(Terminal *term, char final, bool after_home) {
             if (ech_n > term->cols) ech_n = term->cols;  /* H9/L4 */
             TermRow *ech_row = get_screen_row(term, term->cursor.row);
             if (ech_row) {
-                for (int ec = term->cursor.col;
-                     ec < term->cursor.col + ech_n && ec < term->cols; ec++) {
-                    ech_row->cells[ec].codepoint = 0;
-                    ech_row->cells[ec].attr = term->current_attr;
-                }
+                row_erase(term, ech_row, term->cursor.col, term->cursor.col + ech_n);
                 /* An erase that reaches the row's content ends it there. */
                 if (term->cursor.col + ech_n >= ech_row->len)
                     row_erase_tail_len(ech_row, term->cursor.col);
