@@ -671,7 +671,7 @@ Open, in priority order:
       not-recognised hint shows and the old language is kept. (ar) The Voice page at 125 %
       and 200 %: every row reachable by scrolling, nothing overlapping. (as) The harness
       `ui_gallery` case (30-ui-demo.ps1, with the new header-status state) has not been run.
-- [ ] Voice follow-up (final review, 2026-11-24, M3): after a device-change restart of
+- [x] Voice follow-up (final review, 2026-11-24, M3) (small batch 2026-12-05): after a device-change restart of
       Test, a stale VAE_DEVICE_LOST or level from the old capture can stop or blip the new
       one; fix: a capture generation in VaCmd echoed in VAM_LEVEL and VAM_ERROR.
 - [ ] Voice follow-up (final review, 2026-11-24, M5): a 1.2.93 exe reading a 1.2.94 config

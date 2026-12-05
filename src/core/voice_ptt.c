@@ -249,6 +249,19 @@ VoiceErrRoute voice_err_route(unsigned err_token, unsigned cur_token, int captur
     return VOICE_ERR_STALE;
 }
 
+unsigned voice_cap_gen_next(unsigned gen)
+{
+    gen = (gen + 1u) & VOICE_GEN_MASK;
+    return gen ? gen : 1u;
+}
+
+int voice_cap_gen_accept(unsigned msg_gen, unsigned cur_gen)
+{
+    msg_gen &= VOICE_GEN_MASK;
+    cur_gen &= VOICE_GEN_MASK;
+    return cur_gen != 0 && msg_gen == cur_gen;
+}
+
 const char *voice_busy_text(int pending, int no_session)
 {
     if (no_session) return "Connect a session first";

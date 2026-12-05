@@ -4298,6 +4298,7 @@ int test_voice_next_deadline(void);
 int test_voice_deliver(void);
 int test_voice_binding_same(void);
 int test_voice_err_route(void);
+int test_voice_cap_gen(void);
 int test_voice_busy_text(void);
 int test_voice_ptt_capture_ended_first(void);
 int test_voice_ptt_escape_out_of_panel_keeps_recording(void);
@@ -9564,6 +9565,7 @@ int main(void) {
     failed += test_voice_deliver();
     failed += test_voice_binding_same();
     failed += test_voice_err_route();
+    failed += test_voice_cap_gen();
     failed += test_voice_busy_text();
     failed += test_vread_gate();
     failed += test_vread_press_refused_by_gate();

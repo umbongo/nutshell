@@ -278,6 +278,7 @@ typedef struct {
     int      voice_lang_tone;     /* 0 neutral, 1 error: the hint's colour */
     char     voice_lang_prev[32]; /* the language saved when the page was built */
     char     voice_lang_loaded_other[32]; /* what the Other box was filled with at load ("" if not Other) */
+    unsigned voice_gen;           /* the running Test capture's generation (0: none); stale levels/errors are dropped */
     int      voice_testing;       /* the Test runs until a stop trigger (voice_test_next owns it) */
     VoiceMeter vmeter;            /* the meter's ballistics, hold tick and 1 s window */
     ULONGLONG vmeter_tick;        /* GetTickCount64 of the last VAM_LEVEL (or the start) */
@@ -1472,7 +1473,7 @@ static int voice_test_begin(SettingsDlgData *d)
     voice_test_note(d, "");
     voice_meter_reset(&d->vmeter);
     d->vmeter_tick = GetTickCount64();
-    voice_audio_capture_begin(voice_dev_selected_id(d), 0, 1, voice_gain_now(d), VOICE_CAP_MS, 0);
+    d->voice_gen = voice_audio_capture_begin(voice_dev_selected_id(d), 0, 1, voice_gain_now(d), VOICE_CAP_MS, 0);
     return 1;
 }
 
@@ -1575,9 +1576,9 @@ int settings_voice_on_audio(WPARAM wp, LPARAM lp)
         voice_audio_enumerate();
         return 1;
     case VAM_LEVEL:
-        if (d->voice_testing) {
+        if (d->voice_testing && voice_cap_gen_accept(VOICE_LEVEL_GEN(lp), d->voice_gen)) {
             {   /* raw window peak 0..32768 into the meter, with the time since the last one */
-                int pk = (int)lp < 0 ? 0 : ((int)lp > 32768 ? 32768 : (int)lp);
+                int pk = VOICE_LEVEL_PEAK(lp) > 32768 ? 32768 : VOICE_LEVEL_PEAK(lp);
                 ULONGLONG now = GetTickCount64();
                 ULONGLONG dt = now - d->vmeter_tick;
                 d->vmeter_tick = now;
@@ -1589,9 +1590,10 @@ int settings_voice_on_audio(WPARAM wp, LPARAM lp)
     case VAM_ERROR:
         /* Only a capture error is the Test's result; an enumeration failure
          * (VAE_COM_FAILED) arriving meanwhile is not. */
-        if (d->voice_testing && (VoiceAudioErr)lp != VAE_COM_FAILED) {
+        if (d->voice_testing && VOICE_ERR_CODE(lp) != VAE_COM_FAILED
+            && voice_cap_gen_accept(VOICE_ERR_GEN(lp), d->voice_gen)) {
             voice_test_apply(d, VT_EV_CAPTURE_FAILED);
-            switch ((VoiceAudioErr)lp) {
+            switch (VOICE_ERR_CODE(lp)) {
             case VAE_NO_DEVICE:    voice_test_note(d, "No microphone was found."); break;
             case VAE_DEVICE_LOST:  voice_test_note(d, "The microphone stopped responding."); break;
             case VAE_ACCESS_DENIED:
