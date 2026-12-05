@@ -66,6 +66,7 @@ typedef struct Settings {
     int  ai_runcmd_mode;             /* "Commands as tool calls": AI_RUNCMD_AUTO 0 (default), AI_RUNCMD_ON 1, AI_RUNCMD_OFF 2 (ai_prompt.h); JSON "automatic"/"on"/"off" */
     int  ai_fullscreen_typing;       /* "ai_fullscreen_typing" (JSON bool): 1 = queued AI commands also run at a shell prompt on the alternate screen (tmux), default on */
     int  ai_thinking_mode;           /* Thinking row display: a ThinkPref (thinking_mode.h), AUTO 0 (default), COLLAPSED 1, COMPACT 2, OPEN 3, EXTENDED 4; JSON "auto"/"collapsed"/"compact"/"open"/"extended" */
+    int  ai_save_reasoning;          /* "Include thinking when saving a chat": AI_SAVE_REASONING_ASK 0 (default), _YES 1, _NO 2 (ai_prompt.h); JSON "ask"/"yes"/"no" */
     int  ssh_user_idle_timeout_mins; /* 0 = never; default 0 */
     int  markdown_render_enabled;    /* render AI replies as markdown */
     int  ai_max_context_lines;       /* terminal lines sent to the AI; 1-50000, default 1000 */

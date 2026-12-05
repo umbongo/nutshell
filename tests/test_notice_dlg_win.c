@@ -68,7 +68,8 @@ typedef enum {
     PLAN_NEST_OUTER,           /* open an inner notice over this one (see below) */
     PLAN_NEST_INNER,           /* press the outer's OK, see it hidden, Escape */
     PLAN_ESC_PLAIN,            /* Escape (the owner subclass does the watching) */
-    PLAN_REPEAT_ENTER          /* an auto-repeat Enter is ignored, then a real one */
+    PLAN_REPEAT_ENTER,         /* an auto-repeat Enter is ignored, then a real one */
+    PLAN_READ_OK_ENTER         /* read the OK button's text, then Enter */
 } Plan;
 
 static Plan g_plan;
@@ -77,6 +78,7 @@ static HWND g_dlg;
 static HWND g_owner;
 static char g_class[64], g_caption[256];
 static char g_title[256], g_open[800], g_close[300];
+static char g_ok_text[80];
 static char g_label0[80], g_value0[200], g_label1[80], g_value1[200];
 static int  g_has_action, g_has_ok, g_has_closing;
 static HWND g_focus[4];
@@ -233,6 +235,11 @@ static VOID CALLBACK notice_timer(HWND h, UINT m, UINT_PTR id, DWORD t)
             key(dlg, VK_RETURN);
         }
         break;
+    case PLAN_READ_OK_ENTER:
+        GetWindowTextA(g_ok_h, g_ok_text, sizeof g_ok_text);
+        KillTimer(NULL, id);
+        key(dlg, VK_RETURN);
+        break;
     case PLAN_FIT:
         fit_check(dlg);
         KillTimer(NULL, id);
@@ -251,6 +258,18 @@ static int run(HWND owner, const Notice *n, Plan plan)
     g_owner = owner;
     SetTimer(NULL, 0, 100, notice_timer);
     return notice_dlg_show(owner, n, ui_theme_get(0));
+}
+
+static int run_ask(HWND owner, const Notice *n, Plan plan)
+{
+    tokens();
+    g_plan = plan;
+    g_step = 0;
+    g_dlg = NULL;
+    memset(g_focus, 0, sizeof g_focus);
+    g_owner = owner;
+    SetTimer(NULL, 0, 100, notice_timer);
+    return notice_dlg_ask(owner, n, ui_theme_get(0));
 }
 
 static int run_msg(HWND owner, NoticeMsgId id, Plan plan)
@@ -532,6 +551,46 @@ int test_notice_dlg_win_held_enter_does_not_dismiss(void)
     g_repeat_left_open = -1;
     ASSERT_EQ(run(NULL, &n, PLAN_REPEAT_ENTER), 0);   /* the real Enter closed it: OK */
     ASSERT_EQ(g_repeat_left_open, 1);
+    TEST_END();
+}
+
+int test_notice_dlg_ask_action_win(void)
+{
+    TEST_BEGIN();
+    Notice n;
+    notice_save_thinking_ask(&n);
+    ASSERT_EQ(run_ask(NULL, &n, PLAN_TAB_ENTER), 1);
+    ASSERT_FALSE(IsWindow(g_dlg));
+    TEST_END();
+}
+
+int test_notice_dlg_ask_ok_win(void)
+{
+    TEST_BEGIN();
+    Notice n;
+    notice_save_thinking_ask(&n);
+    g_ok_text[0] = '\0';
+    ASSERT_EQ(run_ask(NULL, &n, PLAN_READ_OK_ENTER), 0);
+    ASSERT_STR_EQ(g_ok_text, "Leave it out");
+    TEST_END();
+}
+
+int test_notice_dlg_ask_escape_win(void)
+{
+    TEST_BEGIN();
+    Notice n;
+    notice_save_thinking_ask(&n);
+    ASSERT_EQ(run_ask(NULL, &n, PLAN_ESC), -1);
+    ASSERT_FALSE(IsWindow(g_dlg));
+    TEST_END();
+}
+
+int test_notice_dlg_show_escape_still_zero_win(void)
+{
+    TEST_BEGIN();
+    Notice n;
+    notice_save_thinking_ask(&n);
+    ASSERT_EQ(run(NULL, &n, PLAN_ESC), 0);
     TEST_END();
 }
 

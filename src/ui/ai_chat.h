@@ -145,6 +145,10 @@ void ai_chat_set_runcmd_mode(HWND hwnd, int mode);
  * shell prompt on the alternate screen (tmux) as ready. Read at every tick. */
 void ai_chat_set_fullscreen_typing(HWND hwnd, int on);
 
+/* The setting "Include thinking when saving a chat" (settings.ai_save_reasoning,
+ * AI_SAVE_REASONING_*): read when Save AI Chat is pressed. */
+void ai_chat_set_save_reasoning(HWND hwnd, int pref);
+
 /* --ui-demo only: layer the canned approval queue(s) and small activity
  * flourishes onto a conversation already loaded via ai_chat_show()'s
  * initial_state or ai_chat_switch_session() (see ui_demo_build() in

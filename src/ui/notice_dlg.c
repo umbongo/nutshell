@@ -30,6 +30,7 @@ typedef struct {
     int     dpi;
     int     closing;           /* set by a button, Escape, WM_CLOSE; ends the loop */
     int     result;            /* 1 = action pressed */
+    int     ask;               /* notice_dlg_ask: Escape and the close box give -1 */
     int     level;             /* nesting depth of its loop, 1 = outermost */
     NoticeLayout lay;
     HWND    h_title, h_opening, h_closing, h_action, h_ok;
@@ -259,7 +260,7 @@ static int notice_key(HWND hwnd, NoticeDlg *d, WPARAM vk, LPARAM lp)
         notice_close(hwnd, d, (d->h_action && GetFocus() == d->h_action) ? 1 : 0);
         return 1;
     case VK_ESCAPE:
-        notice_close(hwnd, d, 0);
+        notice_close(hwnd, d, d->ask ? -1 : 0);
         return 1;
     case VK_TAB:
         notice_tab(d);
@@ -296,7 +297,7 @@ static LRESULT CALLBACK notice_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
             d->h_closing = mk_static(hwnd, d->n.closing, NOTICE_ID_CLOSING, 0);
         /* Tab order: the action, then OK (OK is the default focus). */
         if (d->n.action[0]) d->h_action = mk_button(hwnd, d->n.action, NOTICE_ID_ACTION);
-        d->h_ok = mk_button(hwnd, "OK", NOTICE_ID_OK);
+        d->h_ok = mk_button(hwnd, d->n.ok_label[0] ? d->n.ok_label : "OK", NOTICE_ID_OK);
         return 0;
     }
     case WM_ERASEBKGND:
@@ -351,13 +352,13 @@ static LRESULT CALLBACK notice_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
         if (!d) break;
         switch (LOWORD(wp)) {
         case NOTICE_ID_ACTION: notice_close(hwnd, d, 1); break;
-        case NOTICE_ID_OK:
-        case IDCANCEL:         notice_close(hwnd, d, 0); break;
+        case NOTICE_ID_OK:     notice_close(hwnd, d, 0); break;
+        case IDCANCEL:         notice_close(hwnd, d, d->ask ? -1 : 0); break;
         default: break;
         }
         return 0;
-    case WM_CLOSE:                      /* the caption's X means OK */
-        if (d) notice_close(hwnd, d, 0);
+    case WM_CLOSE:                      /* the caption's X means OK (Escape in an ask) */
+        if (d) notice_close(hwnd, d, d->ask ? -1 : 0);
         return 0;
     case WM_DPICHANGED:
         if (d) {
@@ -385,9 +386,9 @@ static LRESULT CALLBACK notice_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
     return DefWindowProcA(hwnd, msg, wp, lp);
 }
 
-int notice_dlg_show(HWND owner, const Notice *n, const ThemeColors *theme)
+static int notice_run(HWND owner, const Notice *n, const ThemeColors *theme, int ask)
 {
-    if (!n) return 0;
+    if (!n) return ask ? -1 : 0;
     /* MessageBox takes the root owner: a child window (a tab pane, say) owns
      * nothing, and disabling only it would leave the top-level usable. */
     if (owner && IsWindow(owner) && (GetWindowLongA(owner, GWL_STYLE) & WS_CHILD))
@@ -406,8 +407,9 @@ int notice_dlg_show(HWND owner, const Notice *n, const ThemeColors *theme)
     }
 
     NoticeDlg *d = (NoticeDlg *)calloc(1, sizeof(*d));
-    if (!d) return 0;
+    if (!d) return ask ? -1 : 0;
     d->n = *n;
+    d->ask = ask;
     d->theme = theme ? theme : ui_theme_get(0);
     d->dpi = get_window_dpi(owner);
 
@@ -449,7 +451,7 @@ int notice_dlg_show(HWND owner, const Notice *n, const ThemeColors *theme)
     HWND dlg = CreateWindowExA(NOTICE_EXSTYLE, NOTICE_CLASS, d->n.title, NOTICE_STYLE,
                                anchor.left, anchor.top, 100, 100,
                                owner, NULL, inst, d);
-    if (!dlg) { free(d); return 0; }
+    if (!dlg) { free(d); return ask ? -1 : 0; }
     d->dpi = get_window_dpi(dlg);   /* the monitor it was created on */
     notice_fit(dlg, d, &anchor);
 
@@ -478,7 +480,7 @@ int notice_dlg_show(HWND owner, const Notice *n, const ThemeColors *theme)
     }
 
     g_notice_depth--;
-    int result = d->closing ? d->result : 0;
+    int result = d->closing ? d->result : (ask ? -1 : 0);
     if (owner && !was_disabled) EnableWindow(owner, TRUE);
     if (owner && IsWindow(owner)) SetForegroundWindow(owner);   /* before the destroy */
     if (IsWindow(dlg)) DestroyWindow(dlg);
@@ -489,6 +491,16 @@ int notice_dlg_show(HWND owner, const Notice *n, const ThemeColors *theme)
      * in it and must not be forwarded. */
     if (gm == 0) PostQuitMessage((int)m.wParam);
     return result;
+}
+
+int notice_dlg_show(HWND owner, const Notice *n, const ThemeColors *theme)
+{
+    return notice_run(owner, n, theme, 0);
+}
+
+int notice_dlg_ask(HWND owner, const Notice *n, const ThemeColors *theme)
+{
+    return notice_run(owner, n, theme, 1);
 }
 
 int notice_dlg_msg(HWND owner, NoticeMsgId id, const char *arg, const ThemeColors *theme)

@@ -339,6 +339,17 @@ static const SettingsHelp k_help[SH_COUNT] = {
       "panel changes when you press Save.\nDefault: on.",
       "on",
       0, 0, 0u),
+    E(SH_AI_SAVE_REASONING, SETTINGS_PAGE_AI_BEHAVIOUR, SH_KIND_SETTING,
+      "Include thinking when saving a chat",
+      NULL,
+      "Include thinking when saving a chat\n\n"
+      "Chooses whether Save AI Chat writes the AI's thinking into the file "
+      "beside its replies. Ask each time shows a question when you press "
+      "Save and the chat has thinking in it; Yes always includes it; No "
+      "never does. A chat with no thinking is saved without asking.\n"
+      "Default: Ask each time.",
+      "Ask each time",
+      0, 0, 0u),
     E(SH_AI_POLICY_ALLOWED, SETTINGS_PAGE_AI_BEHAVIOUR, SH_KIND_SETTING,
       "Allowed:",
       NULL,

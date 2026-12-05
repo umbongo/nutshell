@@ -850,14 +850,32 @@ static LRESULT CALLBACK AiChatWndProc(HWND hwnd, UINT msg,
             return 0;
         case IDC_CHAT_SAVE:
             if (d) {
+                /* Whether the thinking goes in: the setting, or a question
+                 * (only when the chat has any thinking). */
+                int with_thinking = 0;
+                switch (ai_save_thinking_plan(
+                            d->save_reasoning,
+                            ai_thinking_any(&d->conv, d->thinking_history,
+                                            d->thinking_cap))) {
+                case AI_SAVE_THINKING_INCLUDE:
+                    with_thinking = 1;
+                    break;
+                case AI_SAVE_THINKING_ASK: {
+                    Notice ask;
+                    notice_save_thinking_ask(&ask);
+                    int ans = notice_dlg_ask(hwnd, &ask, d->theme);
+                    if (ans < 0) return 0;   /* Escape or the close box: no save */
+                    with_thinking = ans;
+                    break;
+                }
+                default:
+                    break;
+                }
                 /* Build save text from conversation: a heap string of any
                  * length, written whole. */
                 size_t n = 0;
                 char *save_buf = ai_build_save_text(&d->conv,
-                    d->thinking_history, d->thinking_cap,
-                    think_mode_effective((ThinkPref)d->thinking_pref, 0)
-                        != THINK_MODE_COLLAPSED,
-                    &n);
+                    d->thinking_history, d->thinking_cap, with_thinking, &n);
                 if (!save_buf) {
                     (void)notice_dlg_msg(hwnd, NOTICE_MSG_CHAT_SAVE_FAILED,
                                          NULL, d->theme);
@@ -2731,6 +2749,15 @@ void ai_chat_set_runcmd_mode(HWND hwnd, int mode)
      * uses the new value. */
     d->runcmd_mode = (mode == AI_RUNCMD_ON || mode == AI_RUNCMD_OFF)
                      ? mode : AI_RUNCMD_AUTO;
+}
+
+void ai_chat_set_save_reasoning(HWND hwnd, int pref)
+{
+    if (!hwnd || !IsWindow(hwnd)) return;
+    AiChatData *d = (AiChatData *)(LONG_PTR)GetWindowLongPtr(hwnd, GWLP_USERDATA);
+    if (!d) return;
+    d->save_reasoning = (pref == AI_SAVE_REASONING_YES || pref == AI_SAVE_REASONING_NO)
+                            ? pref : AI_SAVE_REASONING_ASK;
 }
 
 void ai_chat_set_fullscreen_typing(HWND hwnd, int on)

@@ -174,6 +174,16 @@ void notice_save_failed_launch(Notice *n)
         "at the next start.");
 }
 
+void notice_save_thinking_ask(Notice *n)
+{
+    blank(n, NOTICE_INFO);
+    set(n->title, sizeof(n->title), "Save AI Chat");
+    set(n->opening, sizeof(n->opening), "Include the AI's thinking in the saved chat?");
+    set(n->action, sizeof(n->action), "Include thinking");
+    set(n->ok_label, sizeof(n->ok_label), "Leave it out");
+    n->action_page = -1;
+}
+
 void notice_save_failed(Notice *n, const char *text)
 {
     blank(n, NOTICE_WARNING);

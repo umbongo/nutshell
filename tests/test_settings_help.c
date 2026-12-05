@@ -89,7 +89,7 @@ static const struct { SettingsHelpId id; const char *name; } k_names[] = {
     N(SH_SESSION_MGR_STARTUP), N(SH_AUTOCONNECT), N(SH_AUTOCONNECT_SESSION),
     N(SH_AI_ENABLE), N(SH_AI_PROVIDER), N(SH_AI_KEY), N(SH_AI_MODEL), N(SH_AI_REFRESH), N(SH_AI_BASE_URL),
     N(SH_AI_RUNCMD_MODE),
-    N(SH_AI_CONTEXT_LINES), N(SH_AI_SYSTEM_NOTES), N(SH_AI_MARKDOWN), N(SH_AI_THINKING_MODE), N(SH_AI_FULLSCREEN_TYPING),
+    N(SH_AI_CONTEXT_LINES), N(SH_AI_SYSTEM_NOTES), N(SH_AI_MARKDOWN), N(SH_AI_THINKING_MODE), N(SH_AI_FULLSCREEN_TYPING), N(SH_AI_SAVE_REASONING),
     N(SH_AI_POLICY_ALLOWED), N(SH_AI_POLICY_AUTO), N(SH_AI_TOOL_TIMEOUT), N(SH_AI_TOOL_ROUNDS),
     N(SH_VOICE_ENABLE), N(SH_VOICE_STT_USE_AI), N(SH_VOICE_STT_PROVIDER), N(SH_VOICE_STT_KEY),
     N(SH_VOICE_STT_URL), N(SH_VOICE_STT_MODEL), N(SH_VOICE_STT_LIVE_MODEL), N(SH_VOICE_LANGUAGE), N(SH_VOICE_LANGUAGE_OTHER), N(SH_VOICE_DEVICE),
@@ -113,7 +113,7 @@ int test_settings_help_table_matches_enum(void) {
     const SettingsHelp *t = settings_help_table(&n);
     ASSERT_NOT_NULL(t);
     ASSERT_EQ(n, (size_t)SH_COUNT);
-    ASSERT_EQ(SH_COUNT, 81);
+    ASSERT_EQ(SH_COUNT, 82);
     ASSERT_EQ(sizeof(k_names) / sizeof(k_names[0]), (size_t)SH_COUNT);
     ASSERT_NOT_NULL(settings_help_table(NULL));
     if (t != NULL && n == (size_t)SH_COUNT) {
@@ -386,6 +386,11 @@ static int render_default(const Settings *s, int id, char *out, size_t n)
     if (id == SH_AI_RUNCMD_MODE) {
         (void)snprintf(out, n, "%s", s->ai_runcmd_mode == AI_RUNCMD_ON ? "On"
                                      : s->ai_runcmd_mode == AI_RUNCMD_OFF ? "Off" : "Automatic");
+        return 1;
+    }
+    if (id == SH_AI_SAVE_REASONING) {
+        (void)snprintf(out, n, "%s", s->ai_save_reasoning == AI_SAVE_REASONING_YES ? "Yes"
+                                     : s->ai_save_reasoning == AI_SAVE_REASONING_NO ? "No" : "Ask each time");
         return 1;
     }
     if (id == SH_AI_THINKING_MODE) {

@@ -3002,6 +3002,25 @@ char *ai_build_save_text(const AiConversation *conv, char *const *thinking,
     return sb.p;
 }
 
+int ai_thinking_any(const AiConversation *conv, char *const *thinking,
+                    int n_thinking)
+{
+    if (!conv || !thinking) return 0;
+    for (int i = 1; i < conv->msg_count && i < n_thinking; i++)
+        if (conv->messages[i].role == AI_ROLE_ASSISTANT && thinking[i] &&
+            thinking[i][0])
+            return 1;
+    return 0;
+}
+
+AiSaveThinking ai_save_thinking_plan(int pref, int has_thinking)
+{
+    if (!has_thinking) return AI_SAVE_THINKING_OMIT;
+    if (pref == AI_SAVE_REASONING_YES) return AI_SAVE_THINKING_INCLUDE;
+    if (pref == AI_SAVE_REASONING_NO) return AI_SAVE_THINKING_OMIT;
+    return AI_SAVE_THINKING_ASK;
+}
+
 void ai_build_auth_headers(const char *provider, const char *api_key,
                             char *hdr0, size_t hdr0_size,
                             char *hdr1, size_t hdr1_size,

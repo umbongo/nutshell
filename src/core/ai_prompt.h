@@ -852,6 +852,20 @@ char *ai_build_save_text(const AiConversation *conv, char *const *thinking,
                          int n_thinking, int include_thinking,
                          size_t *len_out);
 
+/* The setting "Include thinking when saving a chat" (Settings.ai_save_reasoning):
+ * Ask each time, Yes, No. */
+enum { AI_SAVE_REASONING_ASK = 0, AI_SAVE_REASONING_YES = 1, AI_SAVE_REASONING_NO = 2 };
+
+typedef enum { AI_SAVE_THINKING_OMIT, AI_SAVE_THINKING_INCLUDE, AI_SAVE_THINKING_ASK } AiSaveThinking;
+
+/* 1 when an assistant message in [1, msg_count) has a non-empty entry in
+ * thinking[0, n_thinking). NULL conv or thinking: 0. */
+int ai_thinking_any(const AiConversation *conv, char *const *thinking, int n_thinking);
+
+/* What Save AI Chat does with the thinking: no thinking at all -> OMIT
+ * whatever the preference; YES -> INCLUDE; NO -> OMIT; ASK -> ASK. */
+AiSaveThinking ai_save_thinking_plan(int pref, int has_thinking);
+
 /* Key action for AI chat input field. */
 typedef enum {
     AI_INPUT_SEND,       /* Enter without Shift: send message */

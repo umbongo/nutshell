@@ -731,7 +731,7 @@ function New-NutshellTestEnv {
         ai_api_key = ""; ai_system_notes = ""
         ai_search_provider = "none"; ai_search_url = ""; ai_max_search_results = 7
         ai_web_fetch_enabled = $false
-        ai_runcmd_mode = "automatic"; ai_thinking_mode = "auto"; ai_fullscreen_typing = $true
+        ai_runcmd_mode = "automatic"; ai_thinking_mode = "auto"; ai_fullscreen_typing = $true; ai_save_reasoning = "ask"
         ssh_user_idle_timeout_mins = 0
         markdown_render_enabled = $true; ai_max_context_lines = 1000
         ai_tool_timeout_sec = 60; ai_tool_auto_rounds = 3

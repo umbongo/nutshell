@@ -3470,6 +3470,93 @@ int test_config_fullscreen_typing_missing_is_reported(void)
     TEST_END();
 }
 
+int test_config_save_reasoning_default_ask(void)
+{
+    TEST_BEGIN();
+    Settings s;
+    memset(&s, 0, sizeof(s));
+    config_default_settings(&s);
+    ASSERT_EQ(s.ai_save_reasoning, AI_SAVE_REASONING_ASK);
+    TEST_END();
+}
+
+int test_config_save_reasoning_roundtrip(void)
+{
+    TEST_BEGIN();
+    static const struct { int v; const char *txt; } k[] = {
+        { AI_SAVE_REASONING_ASK, "\"ai_save_reasoning\": \"ask\"" },
+        { AI_SAVE_REASONING_YES, "\"ai_save_reasoning\": \"yes\"" },
+        { AI_SAVE_REASONING_NO,  "\"ai_save_reasoning\": \"no\"" },
+    };
+    for (int i = 0; i < 3; i++) {
+        Config *cfg = config_new_default();
+        cfg->settings.ai_save_reasoning = k[i].v;
+        ASSERT_EQ(config_save(cfg, TMP_CFG), 0);
+        config_free(cfg);
+        char *txt = cfg_read_text();
+        ASSERT_NOT_NULL(txt);
+        if (txt) ASSERT_TRUE(strstr(txt, k[i].txt) != NULL);
+        free(txt);
+        Config *back = config_load(TMP_CFG);
+        ASSERT_NOT_NULL(back);
+        if (back) ASSERT_EQ(back->settings.ai_save_reasoning, k[i].v);
+        config_free(back);
+        remove(TMP_CFG);
+    }
+    TEST_END();
+}
+
+int test_config_save_reasoning_invalid_is_ask(void)
+{
+    TEST_BEGIN();
+    Config *cfg = config_new_default();
+    cfg->settings.ai_save_reasoning = AI_SAVE_REASONING_NO;
+    ASSERT_EQ(config_save(cfg, TMP_CFG), 0);
+    config_free(cfg);
+    char *txt = cfg_read_text();
+    ASSERT_NOT_NULL(txt);
+    if (txt) {
+        char *p = strstr(txt, "\"ai_save_reasoning\": \"no\"");
+        ASSERT_NOT_NULL(p);
+        if (p) {
+            /* "no" -> "maybe" */
+            FILE *f = fopen(TMP_CFG, "wb");
+            ASSERT_NOT_NULL(f);
+            if (f) {
+                fwrite(txt, 1, (size_t)(p - txt), f);
+                fputs("\"ai_save_reasoning\": \"maybe\"", f);
+                fputs(p + strlen("\"ai_save_reasoning\": \"no\""), f);
+                fclose(f);
+            }
+        }
+    }
+    free(txt);
+    Config *back = config_load(TMP_CFG);
+    ASSERT_NOT_NULL(back);
+    if (back) ASSERT_EQ(back->settings.ai_save_reasoning, AI_SAVE_REASONING_ASK);
+    config_free(back);
+    remove(TMP_CFG);
+    TEST_END();
+}
+
+int test_config_save_reasoning_missing_is_reported(void)
+{
+    TEST_BEGIN();
+    Config *cfg = config_new_default();
+    cfg->settings.ai_save_reasoning = AI_SAVE_REASONING_NO;
+    ASSERT_EQ(config_save(cfg, TMP_CFG), 0);
+    config_free(cfg);
+    ASSERT_TRUE(cfg_drop_key_line("ai_save_reasoning"));
+    ConfigLoadReport rep;
+    Config *back = config_load_report(TMP_CFG, &rep);
+    ASSERT_NOT_NULL(back);
+    if (back) ASSERT_EQ(back->settings.ai_save_reasoning, AI_SAVE_REASONING_ASK);
+    ASSERT_EQ(cfg_report_has_missing(&rep, "ai_save_reasoning"), 1);
+    config_free(back);
+    remove(TMP_CFG);
+    TEST_END();
+}
+
 int test_config_report_legacy_key_counts_present(void)
 {
     TEST_BEGIN();
@@ -3535,7 +3622,7 @@ int test_config_keys_match_saved_file(void)
     size_t n = 0;
     const ConfigSettingKey *keys = config_setting_keys(&n);
     ASSERT_TRUE(n <= CFG_KEYS_MAX);
-    ASSERT_EQ(n, (size_t)71);
+    ASSERT_EQ(n, (size_t)72);
     /* the table plus the internal voice_defaults_rev marker, always last */
     ASSERT_EQ(vec_size(&jset->as.obj.keys), n + 1u);
     ASSERT_STR_EQ((const char *)vec_get(&jset->as.obj.keys, n), "voice_defaults_rev");

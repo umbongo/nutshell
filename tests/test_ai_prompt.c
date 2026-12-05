@@ -2214,6 +2214,70 @@ int test_save_text_thinking_hidden(void)
     TEST_END();
 }
 
+int test_save_thinking_plan(void)
+{
+    TEST_BEGIN();
+    ASSERT_EQ((int)ai_save_thinking_plan(AI_SAVE_REASONING_YES, 1), (int)AI_SAVE_THINKING_INCLUDE);
+    ASSERT_EQ((int)ai_save_thinking_plan(AI_SAVE_REASONING_NO, 1), (int)AI_SAVE_THINKING_OMIT);
+    ASSERT_EQ((int)ai_save_thinking_plan(AI_SAVE_REASONING_ASK, 1), (int)AI_SAVE_THINKING_ASK);
+    ASSERT_EQ((int)ai_save_thinking_plan(AI_SAVE_REASONING_ASK, 0), (int)AI_SAVE_THINKING_OMIT);
+    ASSERT_EQ((int)ai_save_thinking_plan(AI_SAVE_REASONING_YES, 0), (int)AI_SAVE_THINKING_OMIT);
+    ASSERT_EQ((int)ai_save_thinking_plan(AI_SAVE_REASONING_NO, 0), (int)AI_SAVE_THINKING_OMIT);
+    TEST_END();
+}
+
+int test_thinking_any(void)
+{
+    TEST_BEGIN();
+    AiConversation conv;
+    ai_conv_init(&conv, "test");
+    ai_conv_add(&conv, AI_ROLE_SYSTEM, "sys");
+    ai_conv_add(&conv, AI_ROLE_USER, "q");
+    ai_conv_add(&conv, AI_ROLE_ASSISTANT, "a");
+    char *none[8] = {0};
+    ASSERT_EQ(ai_thinking_any(&conv, none, 8), 0);
+    ASSERT_EQ(ai_thinking_any(&conv, NULL, 0), 0);
+    ASSERT_EQ(ai_thinking_any(NULL, none, 8), 0);
+    char *empty[8] = {0};
+    empty[2] = "";
+    ASSERT_EQ(ai_thinking_any(&conv, empty, 8), 0);
+    char *some[8] = {0};
+    some[2] = "t";
+    ASSERT_EQ(ai_thinking_any(&conv, some, 8), 1);
+    /* an entry on a user message does not count */
+    char *user[8] = {0};
+    user[1] = "t";
+    ASSERT_EQ(ai_thinking_any(&conv, user, 8), 0);
+    /* an entry past msg_count does not count */
+    char *past[8] = {0};
+    past[5] = "t";
+    ASSERT_EQ(ai_thinking_any(&conv, past, 8), 0);
+    /* n_thinking shorter than the index */
+    ASSERT_EQ(ai_thinking_any(&conv, some, 2), 0);
+    ai_conv_reset(&conv);
+    TEST_END();
+}
+
+int test_save_text_with_and_without_thinking(void)
+{
+    TEST_BEGIN();
+    AiConversation conv;
+    ai_conv_init(&conv, "test");
+    ai_conv_add(&conv, AI_ROLE_SYSTEM, "sys");
+    ai_conv_add(&conv, AI_ROLE_USER, "q");
+    ai_conv_add(&conv, AI_ROLE_ASSISTANT, "answer");
+    char *thinking[8] = {0};
+    thinking[2] = "T1";
+    char buf[4096];
+    save_into(&conv, thinking, 8, 1, buf, sizeof(buf));
+    ASSERT_TRUE(strstr(buf, "--- Thinking ---\nT1\n\n--- AI ---\n") != NULL);
+    save_into(&conv, thinking, 8, 0, buf, sizeof(buf));
+    ASSERT_TRUE(strstr(buf, "--- Thinking ---") == NULL);
+    ASSERT_TRUE(strstr(buf, "--- AI ---") != NULL);
+    ai_conv_reset(&conv);
+    TEST_END();
+}
+
 int test_save_text_skips_system(void)
 {
     TEST_BEGIN();

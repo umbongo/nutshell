@@ -282,6 +282,7 @@ typedef struct {
     DWORD dispatch_last_progress_tick;
     DWORD dispatch_last_diag_log_tick;
     DispatchAltStall alt_stall;   /* the 3 s "full-screen program is open" status row (dispatch_alt_stall.h) */
+    int save_reasoning;           /* "ai_save_reasoning": AI_SAVE_REASONING_*; ai_chat_set_save_reasoning() sets it, Ask until the host pushes it */
     int fullscreen_typing;        /* "ai_fullscreen_typing": ai_chat_set_fullscreen_typing() sets it; 0 until the host pushes it */
     int stream_phase;  /* 0=not started, 1=in thinking, 2=in content */
 
