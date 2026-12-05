@@ -475,6 +475,8 @@ typedef struct {
     char *thinking;
     int input_tokens;          /* actual input token count from API (0 if unavailable) */
     int output_tokens;         /* actual output token count from API (0 if unavailable) */
+    int sent_estimate;         /* our estimate of the last request's input tokens, for
+                                * ai_conv_record_input_ratio (0 on an error message) */
     int reply_stored;          /* 1 when the stream thread's own ai_conv_add() of
                                 * the reply into its conversation succeeded: the
                                 * reply is then that conversation's last message.
@@ -648,8 +650,8 @@ void ai_chat_send_continue_message(AiChatData *d, const char *msg_text,
                                    int unattended);
 /* Relaunch from a conversation that now ends on a run_command results turn: no
  * USER turn. Same guard as the continue message; counts as a round
- * (ai_rounds_continue), flushes the displayed session's queued notes leaving
- * the reply's slot free, and launches the stream. Returns 1 when a stream is
+ * (ai_rounds_continue), flushes the displayed session's queued notes and
+ * launches the stream. Returns 1 when a stream is
  * in flight, 0 when nothing launched (the guard, or a launch that failed and
  * said so in a status row): the run_command finish then takes its no-relaunch
  * tail. */

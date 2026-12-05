@@ -5446,11 +5446,54 @@ int test_save_text_larger_than_body_max(void)
         ASSERT_TRUE(strstr(text, last_marker) != NULL);
         char *tail_start = strstr(text, last_marker);
         ASSERT_TRUE(tail_start != NULL && tail_start[sizeof(last_marker) - 1] == '\n');
+        /* the whole last message, not only its end marker (big still holds it) */
+        ASSERT_TRUE(tail_start != NULL &&
+                    memcmp(tail_start + sizeof(last_marker) - 1 - 16000, big, 16000) == 0);
         /* the first message is whole too */
         ASSERT_TRUE(strstr(text, "--- You ---\naaaa") != NULL);
     }
     free(text);
     free(big);
+    ai_conv_reset(&conv);
+    TEST_END();
+}
+
+/* The save text carries the send marker's divider line. */
+int test_save_text_writes_divider_line(void)
+{
+    TEST_BEGIN();
+    AiConversation conv;
+    ai_conv_init(&conv, "m");
+    ai_conv_add(&conv, AI_ROLE_SYSTEM, "sys");
+    for (int t = 1; t <= 5; t++) {
+        char q[32], r[32];
+        snprintf(q, sizeof(q), "question %d", t);
+        snprintf(r, sizeof(r), "reply %d", t);
+        ai_conv_add(&conv, AI_ROLE_USER, q);
+        ai_conv_add(&conv, AI_ROLE_ASSISTANT, r);
+    }
+    conv.sent_from = 5;
+    size_t len = 0;
+    char *text = ai_build_save_text(&conv, NULL, 0, 0, &len);
+    ASSERT_NOT_NULL(text);
+    if (text) {
+        const char *want =
+            "\nEarlier messages are no longer sent to the AI (context limit)."
+            "\n\n--- You ---\nquestion 3\n";
+        char *at = strstr(text, want);
+        ASSERT_TRUE(at != NULL);
+        ASSERT_TRUE(strstr(text, "question 1") != NULL);   /* still saved */
+        ASSERT_TRUE(at == NULL || strstr(text, "question 2") < at);
+        /* exactly one divider */
+        char *first = strstr(text, "Earlier messages are no longer");
+        ASSERT_TRUE(first != NULL && strstr(first + 1, "Earlier messages are no longer") == NULL);
+        conv.sent_from = 0;
+        free(text);
+        text = ai_build_save_text(&conv, NULL, 0, 0, &len);
+        ASSERT_NOT_NULL(text);
+        ASSERT_TRUE(text == NULL || strstr(text, "Earlier messages are no longer") == NULL);
+    }
+    free(text);
     ai_conv_reset(&conv);
     TEST_END();
 }

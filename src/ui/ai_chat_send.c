@@ -6,6 +6,7 @@
 
 #include "ai_chat_internal.h"
 #include "ai_conv_guard.h"
+#include "ai_send_window.h"
 #include "run_command.h"
 #include "thread_join.h"
 
@@ -201,6 +202,43 @@ int ai_chat_launch_stream_thread(AiChatData *d, const char *src)
                                     d->ctx_term, d->ctx_term_cap);
         ai_conv_launch_snapshot(&d->conv, n > 0 ? d->ctx_term : NULL, n,
                                 offers_runcmd);
+    }
+
+    /* The send marker (spec 2026-12-05 section 6.2): the one place it moves,
+     * before the copy the stream carries, so every UI-launched request agrees.
+     * The tools array is measured the way the request serializes it (without
+     * read_debug_log, which joins later: a few hundred bytes). */
+    {
+        size_t tools_len = 0;
+        if (use_tools && launch_reg) {
+            char *scratch = (char *)malloc(sizeof(s->tools_json));
+            if (scratch) {
+                scratch[0] = '\0';
+                if (strcmp(d->provider, "anthropic") == 0)
+                    ai_tools_serialize_anthropic(launch_reg, scratch,
+                                                 sizeof(s->tools_json));
+                else
+                    ai_tools_serialize_openai(launch_reg, scratch,
+                                              sizeof(s->tools_json));
+                tools_len = strlen(scratch);
+                free(scratch);
+            }
+        }
+        AiSendBudget budget;
+        budget.context_limit = d->context_limit;
+        budget.snapshot_len = ai_conv_has_snapshot(&d->conv) ? d->conv.snapshot_len : 0;
+        budget.provider = d->provider;
+        budget.tools_json_len = tools_len;
+        budget.body_max = AI_BODY_MAX;
+        const int from_before = d->conv.sent_from;
+        if (ai_send_window_advance(&d->conv, &budget)) {
+            DLOG(DLOG_AI, DLOG_INFO, 0, "ai.send_window",
+                 "from=%d to=%d tokens=%d limit=%d", from_before,
+                 d->conv.sent_from,
+                 ai_send_scaled_tokens(&d->conv, budget.snapshot_len),
+                 d->context_limit);
+            ai_chat_rebuild_display(d);
+        }
     }
 
     if (ai_conv_copy(&s->conv, &d->conv) != 0) {
@@ -645,15 +683,31 @@ VoiceSendStatus ai_chat_send_user_message_ex(AiChatData *d, int voice_turn)
     d->active_state->last_turn_error = 0;
     ai_tool_rounds_reset(d->active_state);   /* ... and so are the tool rounds */
 
-    SetWindowText(d->hInput, "");
-
     /* An open run_command batch ends with this message (spec decision 8): its
-     * results go in first, then the typed turn. The finish leaves two slots
-     * free (this message's and its reply's, R47) and settles the card above
-     * the typed message. It relaunches nothing: the typed message does. */
+     * results go in first, then the typed turn. The finish settles the card
+     * above the typed message. It relaunches nothing: the typed message does. */
     if (ends_runcmd_batch)
         ai_chat_runcmd_finish(d, d->active_state, runcmd_batch,
                               runcmd_path_plan(RUNCMD_PATH_TYPED).cause);
+
+    /* The system prompt is built at launch (ai_chat_launch_stream_thread, the
+     * one place, spec 2026-11-05 run-command decision 3); here the
+     * conversation only needs a system turn to put it in. A turn that cannot
+     * be stored (out of memory) is not sent: the text stays in the box, no
+     * image is attached and nothing launches. */
+    if ((d->conv.msg_count == 0 &&
+         ai_conv_add(&d->conv, AI_ROLE_SYSTEM, "") != 0) ||
+        ai_conv_add(&d->conv, AI_ROLE_USER, input) != 0) {
+        chat_msg_append(&d->msg_list, CHAT_ITEM_STATUS,
+                        "[out of memory starting the AI request]");
+        if (d->hChatList) chat_listview_invalidate(d->hChatList);
+        if (ends_runcmd_batch)
+            ai_chat_maybe_start_next_batch(d);
+        secure_zero(input, input_len);
+        free(input);
+        return VSS_LAUNCH_FAILED;
+    }
+    SetWindowText(d->hInput, "");
 
     /* Display user message in ChatListView */
     chat_msg_append(&d->msg_list, CHAT_ITEM_USER, input);
@@ -661,14 +715,6 @@ VoiceSendStatus ai_chat_send_user_message_ex(AiChatData *d, int voice_turn)
         chat_listview_invalidate(d->hChatList);
         chat_listview_scroll_to_bottom(d->hChatList);
     }
-
-    /* The system prompt is built at launch (ai_chat_launch_stream_thread, the
-     * one place, spec 2026-11-05 run-command decision 3); here the
-     * conversation only needs a system turn to put it in. */
-    if (d->conv.msg_count == 0)
-        ai_conv_add(&d->conv, AI_ROLE_SYSTEM, "");
-
-    ai_conv_add(&d->conv, AI_ROLE_USER, input);
 
     /* Attach pending image to the user message just added */
     if (d->pending_attachment) {

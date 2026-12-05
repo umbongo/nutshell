@@ -11,6 +11,7 @@
 #include "markdown.h"
 #include "md_table.h"
 #include "exec_scan.h"
+#include "ai_send_window.h"
 #include <limits.h>
 #include <stdarg.h>
 #include <ctype.h>
@@ -226,6 +227,21 @@ void ai_conv_init(AiConversation *conv, const char *model)
         snprintf(conv->model, sizeof(conv->model), "%s", model);
 }
 
+int ai_conv_sent_start(const AiConversation *conv)
+{
+    if (!conv || conv->sent_from <= 1) return 1;
+    return conv->sent_from < conv->msg_count ? conv->sent_from : conv->msg_count;
+}
+
+void ai_conv_record_input_ratio(AiConversation *conv, int reported_input_tokens,
+                                int estimated_tokens)
+{
+    if (!conv || reported_input_tokens <= 0 || estimated_tokens <= 0) return;
+    long long r = (long long)reported_input_tokens * 1000 / estimated_tokens;
+    if (r > 1000000) r = 1000000;
+    conv->input_ratio_pm = (int)r;
+}
+
 void ai_conv_reset(AiConversation *conv)
 {
     if (!conv) return;
@@ -266,6 +282,8 @@ int ai_conv_copy(AiConversation *dst, const AiConversation *src)
     if (dst == src) return 0;
     ai_conv_reset(dst);
     memcpy(dst->model, src->model, sizeof(dst->model));
+    dst->sent_from = src->sent_from;
+    dst->input_ratio_pm = src->input_ratio_pm;
 
     int n = src->msg_count;
     if (n < 0) n = 0;
@@ -766,7 +784,9 @@ size_t ai_tool_wire_bytes(const AiConversation *conv, int escaped, int age_keep)
 {
     if (!conv) return 0;
     size_t total = 0;
+    const int sent = ai_conv_sent_start(conv);
     for (int i = 0; i < conv->msg_count; i++) {
+        if (i >= 1 && i < sent) { i = sent - 1; continue; }   /* not sent */
         const AiMessage *m = &conv->messages[i];
         if (m->tool_calls && m->n_tool_calls > 0) {
             total += AI_TOOL_WIRE_MSG;
@@ -799,7 +819,9 @@ int ai_context_estimate_tokens(const AiConversation *conv)
 {
     if (!conv) return 0;
     int total_chars = 0;
+    const int sent = ai_conv_sent_start(conv);
     for (int i = 0; i < conv->msg_count; i++) {
+        if (i >= 1 && i < sent) { i = sent - 1; continue; }   /* not sent */
         const AiMessage *m = &conv->messages[i];
         total_chars += (int)strlen(ai_msg_content(m));
         /* a results turn: what each part sends, its output and its note */
@@ -1214,7 +1236,9 @@ int ai_body_refuses_cut_reasoning(const AiConversation *conv, const char *provid
                                   const char *tools_json)
 {
     if (!conv || !deepseek_reasoning_applies(provider, tools_json)) return 0;
+    const int sent = ai_conv_sent_start(conv);
     for (int i = 0; i < conv->msg_count; i++) {
+        if (i >= 1 && i < sent) { i = sent - 1; continue; }   /* not sent */
         const AiMessage *m = &conv->messages[i];
         if (m->role == AI_ROLE_ASSISTANT && m->reasoning_cut &&
             !turn_as_text(m, tools_json, provider, conv->model) &&
@@ -1443,7 +1467,10 @@ static size_t build_body_core(const AiConversation *conv,
     /* Track whether we emitted at least one message (for comma placement) */
     int emitted = 0;
 
+    const int sent_start = ai_conv_sent_start(conv);
     for (int i = msg_start; i < conv->msg_count; i++) {
+        /* the send marker: messages 1 .. sent_start - 1 are not sent */
+        if (i >= 1 && i < sent_start) { i = sent_start - 1; continue; }
         const AiMessage *msg = &conv->messages[i];
 
         /* ---- A tool turn sent as text: the assistant turn, then the results
@@ -2941,9 +2968,12 @@ char *ai_build_save_text(const AiConversation *conv, char *const *thinking,
              "========================================\n\n",
              conv->model);
 
+    const int sent_start = ai_conv_sent_start(conv);
     for (int i = 1; i < conv->msg_count && !sb.oom; i++) {
         const AiMessage *msg = &conv->messages[i];
 
+        if (i == sent_start && sent_start > 1)
+            save_put(&sb, "%s\n\n", AI_SEND_DIVIDER_TEXT);
         if (msg->role == AI_ROLE_USER) {
             save_put(&sb, "--- You ---\n%s\n\n", ai_msg_content(msg));
         } else if (msg->role == AI_ROLE_ASSISTANT) {

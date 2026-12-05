@@ -2,6 +2,7 @@
 #include "chat_rebuild.h"
 #include "ai_agentic.h"
 #include "ai_conv_guard.h"
+#include "ai_send_window.h"
 #include "ai_tool_web_fetch.h"
 #include "run_command.h"
 #include <stdio.h>
@@ -265,8 +266,15 @@ void chat_rebuild_replay(ChatMsgList *list, const AiConversation *conv,
         if (hr || lc) mark_earlier_rounds(conv, j, earlier);
     }
 
+    /* When the earlier[] calloc above failed, earlier is NULL and the marker
+     * pass is skipped silently (cosmetic, out of memory only). */
+    const int sent_start = ai_conv_sent_start(conv);
     for (int i = 1; i < conv->msg_count; i++) {
         const AiMessage *msg = &conv->messages[i];
+
+        /* the send marker: one divider before the first message that is sent */
+        if (i == sent_start && sent_start > 1)
+            chat_msg_append(list, CHAT_ITEM_STATUS, AI_SEND_DIVIDER_TEXT);
 
         if (msg->role == AI_ROLE_USER) {
             ChatMsgItem *urow = chat_msg_append(list, CHAT_ITEM_USER, ai_msg_content(msg));

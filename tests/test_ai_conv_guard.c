@@ -1711,7 +1711,6 @@ int test_conv_growth_keeps_open_turn_valid(void)
             ai_conv_add(c, AI_ROLE_USER, "x");
         ASSERT_EQ(add_asst(c, 2, calls), 0);
         ASSERT_EQ(c->msg_count, c->msg_cap);   /* the next add must grow */
-        AiMessage *before = c->messages;
         const AiToolCall *open_calls = c->messages[c->msg_count - 1].tool_calls;
         char id0[AI_TOOL_ID_MAX], id1[AI_TOOL_ID_MAX];
         snprintf(id0, sizeof(id0), "%s", open_calls[0].id);
@@ -1726,7 +1725,9 @@ int test_conv_growth_keeps_open_turn_valid(void)
             r[i].content_len = 3;
         }
         ASSERT_EQ(agentic_add_tool_results(c, c->messages[c->msg_count - 1].tool_calls, r, 2), 0);
-        ASSERT_TRUE(c->messages != before || c->msg_cap > AI_CONV_INITIAL_CAP);
+        /* The test's teeth are ASan (make test SAN=1): open_calls points into
+         * the array that this growth freed, and a stale read is reported. */
+        ASSERT_TRUE(c->msg_cap > AI_CONV_INITIAL_CAP);
         const AiMessage *tool = &c->messages[c->msg_count - 1];
         ASSERT_EQ((int)tool->role, (int)AI_ROLE_TOOL);
         ASSERT_EQ(tool->n_parts, 2);

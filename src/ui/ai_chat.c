@@ -1190,8 +1190,8 @@ static LRESULT CALLBACK AiChatWndProc(HWND hwnd, UINT msg,
                         ai_chat_runcmd_finish(d, d->active_state, retry_batch,
                                               retry_cause);
                     /* A RETRY finish starts the next approved batch itself
-                     * never (a request follows). When none followed (no room,
-                     * the door full, a failed launch), an approved batch
+                     * never (a request follows). When none followed (the door
+                     * refused, a failed launch), an approved batch
                      * waiting behind this one must not be stranded; the call
                      * is a no-op while the relaunch's stream is busy. */
                     ai_chat_maybe_start_next_batch(d);
@@ -1607,8 +1607,7 @@ next_coalesce:;
                 if (inert) reply_record_quoted(d, src, quoted_msg, &mk);
                 /* Notes queued while the stream ran follow the reply (spec
                  * decision 19), after the batch above took its reply's
-                 * index; the slots for a continue text and its reply stay
-                 * free. A taken run_command turn is still open: no-op. */
+                 * index. A taken run_command turn is still open: no-op. */
                 (void)ai_conv_flush_notes(&src->conv, &src->notes);
                 if (inert) {
                     /* One note for every marker of a reply with no
@@ -1698,6 +1697,10 @@ next_coalesce:;
                                       &reply_reasoning);
             ai_msg_free(&reply_reasoning);   /* what was not moved */
             const int reply_stored = took_calls || added_here;
+            /* The send marker's measure: what the provider counted against what
+             * we estimated for the same request (ai_send_window_advance). */
+            ai_conv_record_input_ratio(&d->conv, rmsg->input_tokens,
+                                       rmsg->sent_estimate);
             /* The reply's index, taken now: the NOTEs added below make
              * conv_mark - 1 a user turn, and the run log keys a batch to
              * the reply that produced it (cmd_run_log.h). When the reply was
@@ -1768,8 +1771,7 @@ next_coalesce:;
             d->stream_phase = 0;
 
             /* Notes queued while the stream ran follow the reply (spec
-             * decision 19); the slots for a continue text and its reply stay
-             * free. A taken run_command turn is still open: no-op. */
+             * decision 19). A taken run_command turn is still open: no-op. */
             (void)ai_conv_flush_notes(&d->conv, &src->notes);
 
             /* C1: tell both the user and the model when one or more

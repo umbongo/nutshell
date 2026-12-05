@@ -86,8 +86,11 @@ int ai_conv_drop_open_tool_turn(AiConversation *conv)
 int ai_conv_tool_pairs_well_formed(const AiConversation *conv)
 {
     if (!conv) return 0;
+    /* only what is sent: message 0, then from the send marker on */
+    const int sent = ai_conv_sent_start(conv);
     int i = 0;
     while (i < conv->msg_count) {
+        if (i >= 1 && i < sent) { i = sent; continue; }
         const AiMessage *m = &conv->messages[i];
         if (m->role == AI_ROLE_TOOL) return 0;       /* no tool_use before it */
         if (!is_tool_turn(m)) { i++; continue; }

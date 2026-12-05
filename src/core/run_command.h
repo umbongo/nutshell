@@ -393,8 +393,7 @@ typedef enum {
 /* Write the row's text into buf and return its length; 0 and "" (when cap > 0)
  * for NONE, an unknown kind, a NULL buf or a cap too small. `n` is the reply's
  * number of calls: for NO_SLOT every call of the reply (none of them could
- * run: refused, invalid, another tool, or over the cap), for FULL the calls
- * not run. */
+ * run: refused, invalid, another tool, or over the cap). */
 int runcmd_status_text(RunCmdStatusRow kind, int n, char *buf, size_t cap);
 
 /* The rows a reply's card does not show (fix round 3, H3): a status row for a

@@ -853,7 +853,9 @@ size_t runcmd_request_estimate(const AiConversation *conv, const char *provider,
     /* DeepSeek sends every assistant turn's reasoning back, but only on a
      * request that carries tools */
     int deepseek = provider && strcmp(provider, "deepseek") == 0 && tools_json_len > 0;
+    const int sent = ai_conv_sent_start(conv);
     for (int i = 0; i < conv->msg_count; i++) {
+        if (i >= 1 && i < sent) { i = sent - 1; continue; }   /* not sent */
         const AiMessage *m = &conv->messages[i];
         const char *content = ai_msg_content(m);
         total += escaped_len(content, strlen(content));

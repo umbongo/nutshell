@@ -1373,3 +1373,58 @@ int test_chat_rebuild_replay_200_messages(void)
     ai_conv_reset(&conv);
     TEST_END();
 }
+
+/* ---- the send marker's divider ---- */
+
+#define DIV_TEXT "Earlier messages are no longer sent to the AI (context limit)."
+
+/* sys, then n question/reply pairs: "question k" and "reply k". */
+static void marker_conv(AiConversation *conv, int turns)
+{
+    conv_start(conv);
+    for (int t = 1; t <= turns; t++) {
+        char q[32], r[32];
+        snprintf(q, sizeof(q), "question %d", t);
+        snprintf(r, sizeof(r), "reply %d", t);
+        ai_conv_add(conv, AI_ROLE_USER, q);
+        ai_conv_add(conv, AI_ROLE_ASSISTANT, r);
+    }
+}
+
+int test_chat_rebuild_divider_at_marker(void) {
+    TEST_BEGIN();
+    AiConversation conv;
+    marker_conv(&conv, 5);
+    conv.sent_from = 5;   /* message 5 is "question 3" */
+    ChatMsgList list;
+    chat_msg_list_init(&list);
+    chat_rebuild_replay(&list, &conv, NULL, 0, NULL, NULL);
+    char out[1024];
+    dump(&list, out, sizeof(out));
+    ASSERT_STR_EQ(out,
+        "U:question 1\nA:reply 1\nU:question 2\nA:reply 2\n"
+        "S:" DIV_TEXT "\n"
+        "U:question 3\nA:reply 3\nU:question 4\nA:reply 4\nU:question 5\nA:reply 5\n");
+    chat_msg_list_clear(&list);
+    ai_conv_reset(&conv);
+    TEST_END();
+}
+
+int test_chat_rebuild_no_divider_without_marker(void) {
+    TEST_BEGIN();
+    AiConversation conv;
+    marker_conv(&conv, 3);
+    for (int from = 0; from <= 1; from++) {
+        conv.sent_from = from;
+        ChatMsgList list;
+        chat_msg_list_init(&list);
+        chat_rebuild_replay(&list, &conv, NULL, 0, NULL, NULL);
+        char out[1024];
+        dump(&list, out, sizeof(out));
+        ASSERT_TRUE(strstr(out, DIV_TEXT) == NULL);
+        ASSERT_TRUE(strstr(out, "U:question 1\n") != NULL);
+        chat_msg_list_clear(&list);
+    }
+    ai_conv_reset(&conv);
+    TEST_END();
+}

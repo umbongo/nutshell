@@ -173,7 +173,26 @@ typedef struct {
     char *snapshot;
     size_t snapshot_len;
     int snapshot_msg;
+
+    /* The send marker (spec 2026-12-05 section 6.2): messages 1 .. sent_from - 1
+     * stay in the conversation and on screen but are not sent. 0 or 1 = all
+     * are sent; message 0 (the system prompt) is always sent. Moved only by
+     * ai_send_window_advance, never backwards. Indices elsewhere stay
+     * absolute. */
+    int sent_from;
+    /* Provider input tokens per 1000 estimated, at the last reply; 0 = unknown
+     * (ai_conv_record_input_ratio). */
+    int input_ratio_pm;
 } AiConversation;
+
+/* The first message index sent after message 0: 1 when sent_from <= 1, else
+ * min(sent_from, msg_count). NULL-safe (1). */
+int ai_conv_sent_start(const AiConversation *conv);
+
+/* Store reported * 1000 / estimated in input_ratio_pm when both are > 0;
+ * otherwise leave it. NULL-safe. */
+void ai_conv_record_input_ratio(AiConversation *conv, int reported_input_tokens,
+                                int estimated_tokens);
 
 /* Initialize a conversation (zeroes and sets model). */
 void ai_conv_init(AiConversation *conv, const char *model);

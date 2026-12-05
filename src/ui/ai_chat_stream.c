@@ -349,7 +349,7 @@ void ai_response_msg_free(AiResponseMsg *m)
 static void post_response_ex(AiStream *s, WPARAM kind, const char *content,
                              const char *thinking, int in_tok, int out_tok,
                              int reply_stored, AiToolCall *calls, int n_calls,
-                             int fetch_registered)
+                             int fetch_registered, int sent_estimate)
 {
     AiResponseMsg *rmsg = (AiResponseMsg *)calloc(1, sizeof(*rmsg));
     if (!rmsg) {
@@ -366,6 +366,7 @@ static void post_response_ex(AiStream *s, WPARAM kind, const char *content,
     rmsg->thinking = (thinking && thinking[0]) ? _strdup(thinking) : NULL;
     rmsg->input_tokens = in_tok;
     rmsg->output_tokens = out_tok;
+    rmsg->sent_estimate = sent_estimate;
     rmsg->reply_stored = reply_stored;
     rmsg->calls = calls;
     rmsg->n_calls = calls ? n_calls : 0;
@@ -383,7 +384,7 @@ static void post_response(AiStream *s, WPARAM kind, const char *content,
                           int reply_stored)
 {
     post_response_ex(s, kind, content, thinking, in_tok, out_tok,
-                     reply_stored, NULL, 0, 0);
+                     reply_stored, NULL, 0, 0, 0);
 }
 
 static void post_error_response(AiStream *s, const char *msg)
@@ -470,6 +471,7 @@ unsigned __stdcall ai_chat_stream_thread_proc(void *raw_arg)
     char final_content[AI_MSG_MAX] = "";
     char final_thinking[AI_MSG_MAX] = "";
     int total_input_tokens = 0, total_output_tokens = 0;
+    int last_sent_estimate = 0;   /* the last request's own estimate (the send marker's ratio) */
     int loop_done = 0;
     int line_skip_noted = 0;   /* the "line skipped" row went out (once per stream) */
     int reply_stored = 0;   /* the normal end's ai_conv_add() of the reply took */
@@ -495,6 +497,8 @@ unsigned __stdcall ai_chat_stream_thread_proc(void *raw_arg)
 
         int status = 0;
         char errbuf[256] = "";
+        last_sent_estimate = ai_context_estimate_tokens_ex(
+            &s->conv, ai_conv_has_snapshot(&s->conv) ? s->conv.snapshot_len : 0);
         int rc = ai_http_post_stream(url, req_headers, s->body, s->body_len,
                                      stream_callback, &ctx,
                                      &status, errbuf, sizeof(errbuf), &s->nc);
@@ -974,7 +978,8 @@ unsigned __stdcall ai_chat_stream_thread_proc(void *raw_arg)
     if (!ai_stream_aborted(s)) {
         post_response_ex(s, 2, final_content, final_thinking,
                          total_input_tokens, total_output_tokens, reply_stored,
-                         handoff_calls, handoff_n, handoff_fetch_registered);
+                         handoff_calls, handoff_n, handoff_fetch_registered,
+                         last_sent_estimate);
         handoff_calls = NULL;   /* the message owns them now, posted or freed */
     }
 
