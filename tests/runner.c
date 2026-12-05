@@ -5314,6 +5314,12 @@ int test_utf8_cut_at_ascii_truncates_to_max_minus_one(void);
 int test_utf8_cut_at_does_not_split_multibyte(void);
 int test_utf8_cut_at_degenerate_args(void);
 
+/* test_unicode_width.c */
+int test_uc_width_spec_values(void);
+int test_uc_width_fast_path_below_0x300(void);
+int test_uc_width_tables_sorted_disjoint(void);
+int test_uc_width_version(void);
+
 /* test_ns_layout.c */
 int test_hit_copy_appended_without_renumbering(void);
 int test_approval_card_layout_copy_rect_placement_96(void);
@@ -10779,6 +10785,11 @@ int main(void) {
     failed += test_utf8_cut_at_ascii_truncates_to_max_minus_one();
     failed += test_utf8_cut_at_does_not_split_multibyte();
     failed += test_utf8_cut_at_degenerate_args();
+
+    failed += test_uc_width_spec_values();
+    failed += test_uc_width_fast_path_below_0x300();
+    failed += test_uc_width_tables_sorted_disjoint();
+    failed += test_uc_width_version();
 
     failed += test_hit_copy_appended_without_renumbering();
     failed += test_approval_card_layout_copy_rect_placement_96();
