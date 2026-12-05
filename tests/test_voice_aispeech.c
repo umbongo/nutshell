@@ -197,6 +197,20 @@ int test_vais_key_rebind(void)
     ASSERT_EQ(voice_ais_key_still_bound(a, now), 0);
     ASSERT_EQ(voice_ais_key_still_bound(NULL, now), 0);
     ASSERT_EQ(voice_ais_key_still_bound(a, NULL), 0);
+    /* the Save decision: touched and still bound writes and rebinds the key */
+    int touched = 1;
+    ASSERT_EQ(voice_ais_key_save_decision(&touched, a, a), 1);
+    ASSERT_EQ(touched, 1);
+    /* touched but rebound elsewhere: not written, and the touched flag is reset */
+    ASSERT_EQ(voice_ais_key_save_decision(&touched, a, now), 0);
+    ASSERT_EQ(touched, 0);
+    /* untouched: nothing to write, whatever the bindings */
+    ASSERT_EQ(voice_ais_key_save_decision(&touched, a, a), 0);
+    ASSERT_EQ(touched, 0);
+    touched = 1;
+    ASSERT_EQ(voice_ais_key_save_decision(&touched, NULL, now), 0);
+    ASSERT_EQ(touched, 0);
+    ASSERT_EQ(voice_ais_key_save_decision(NULL, a, a), 0);
     TEST_END();
 }
 

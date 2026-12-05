@@ -1557,7 +1557,7 @@ static void voice_dev_take_list(SettingsDlgData *d, const VoiceDeviceList *l)
 void settings_voice_sample_failed(long hr)
 {
     SettingsDlgData *d = g_voice_dlg;   /* cleared in WM_DESTROY before the dialog's data is freed */
-    if (!d || !d->hDlg || !IsWindow(d->hDlg) || !d->hPage || d->cur_page != SETTINGS_PAGE_VOICE) return;
+    if (!d || !d->hDlg || !IsWindow(d->hDlg) || !d->hPage) return;
     char note[256];
     voice_ais_sample_failure_note_for(voice_ais_page_provider(d) ? voice_ais_page_provider(d)->id : NULL, hr, note, sizeof(note));
     voice_test_note(d, note);
@@ -2281,13 +2281,9 @@ static void voice_page_read(SettingsDlgData *d, Settings *s)
         /* The speech key is rebound to the provider on the page only when the user
          * edited it this session (R43); a stale preserved blob goes with a new key. */
         /* A key typed for another binding than the page has now is dropped, not rebound. */
-        if (d->voice_tts_key_touched) {
-            char now[CFG_STR_MAX];
-            voice_ais_binding(s, now, sizeof(now));
-            if (!voice_ais_key_still_bound(d->voice_tts_key_bound, now))
-                d->voice_tts_key_touched = 0;
-        }
-        if (d->voice_tts_key_touched) {
+        char now[CFG_STR_MAX];
+        voice_ais_binding(s, now, sizeof(now));
+        if (voice_ais_key_save_decision(&d->voice_tts_key_touched, d->voice_tts_key_bound, now)) {
             GetDlgItemText(d->hPage, IDC_VOICE_TTS_KEY, s->tts_api_key, (int)sizeof(s->tts_api_key));
             voice_ais_binding(s, s->tts_api_key_for, sizeof(s->tts_api_key_for));
             config_secret_drop_stale_preserved(s->tts_api_key,

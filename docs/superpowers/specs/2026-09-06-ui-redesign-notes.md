@@ -893,7 +893,7 @@ Open, in priority order:
       reply gives "AI speech is off for this conversation: unsupported audio format" (before
       v1.3.1 every reply failed in passing). That is the capture's question (R25) answered by
       ear: report it and the fix is the `pcm` path.
-- [ ] Follow-ups from the final review of AI speech, not built:
+- [x] Follow-ups from the final review of AI speech (small batch 2026-12-05):
       The typed-key decision in `src/ui/settings.c` (`voice_tts_key_touched`,
       `voice_tts_key_bound`, the reset in `voice_page_read`) has no test; move it to a pure
       function in `src/core/voice_aispeech.c`.
