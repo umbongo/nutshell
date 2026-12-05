@@ -1579,3 +1579,88 @@ int test_local_pty_resize_parity(void)
 }
 
 #endif /* _WIN32 */
+
+/* ---- 11. which column does the character after a wide one land in ------
+ *
+ * ConPTY decides the width of U+4E2D (2) and of U+2764 U+FE0F (a text-style
+ * heart made emoji by the selector) on its own, and the emulator has to
+ * agree with it, or every later character on the line is off. The child
+ * prints `<wide>a` and `<heart+VS16>a`; the parent drains the bytes into a
+ * Terminal and prints the column each `a` landed in. Recorded, not asserted:
+ * Wine's conhost is not Windows'. It fails only when the child cannot be
+ * started. */
+
+/* `test_runner.exe --wide-probe` lands here: two lines through the console's
+ * wide-character call, then a pause so the parent can read them. */
+int nspty_wide_probe_main(void)
+{
+    static const WCHAR LINE1[] = { 0x4E2D, L'a', L'\r', L'\n', 0 };
+    static const WCHAR LINE2[] = { 0x2764, 0xFE0F, L'a', L'\r', L'\n', 0 };
+    HANDLE out = GetStdHandle(STD_OUTPUT_HANDLE);
+    DWORD wrote = 0;
+    (void)WriteConsoleW(out, LINE1, (DWORD)wcslen(LINE1), &wrote, NULL);
+    (void)WriteConsoleW(out, LINE2, (DWORD)wcslen(LINE2), &wrote, NULL);
+    Sleep(4000);
+    return 0;
+}
+
+/* The column of the first 'a' on the screen row, or -1. */
+static int column_of_a(const Terminal *term, int screen_row)
+{
+    /* Rows are allocated as they are written: a fresh screen is sparse, so
+     * a slot may be NULL (the renderer reads rows the same way). */
+    int idx = term_view_to_logical(term, screen_row);
+    if (idx < 0 || idx >= term->lines_capacity) return -1;
+    const TermRow *row =
+        term->lines[(term->lines_start + idx) % term->lines_capacity];
+    if (!row) return -1;
+    for (int c = 0; c < row->len; c++)
+        if (row->cells[c].codepoint == (uint32_t)'a') return c;
+    return -1;
+}
+
+int test_local_pty_records_wide_columns(void)
+{
+    TEST_BEGIN();
+
+    char self[MAX_PATH];
+    (void)GetModuleFileNameA(NULL, self, (DWORD)sizeof(self));
+    char cmd[MAX_PATH * 2];
+    (void)snprintf(cmd, sizeof(cmd), "\"%s\" --wide-probe", self);
+    LocalShellSpec spec;
+    spec_for(&spec, cmd);
+    char err[512];
+    err[0] = '\0';
+    LocalPty *pty = local_pty_open(&spec, 40, 10, err, sizeof(err));
+    if (!pty) {
+        RPT("  [skip] local_pty_open failed: %s\n", err);
+        ASSERT_TRUE(err[0] != '\0');
+        TEST_END();
+    }
+    Terminal *term = term_init(10, 40, 100);
+    ASSERT_NOT_NULL(term);
+
+    /* Wait for both 'a's (two screen rows, each holding one), bounded. */
+    int col1 = -1, col2 = -1, row1 = -1, row2 = -1;
+    for (int waited = 0; waited < 8000; waited += 50) {
+        (void)local_pty_poll(pty, term, NULL);
+        row1 = row2 = -1;
+        for (int r = 0; r < term->rows; r++) {
+            if (column_of_a(term, r) < 0) continue;
+            if (row1 < 0) row1 = r;
+            else if (row2 < 0) row2 = r;
+        }
+        if (row2 >= 0) break;
+        Sleep(50);
+    }
+    if (row1 >= 0) col1 = column_of_a(term, row1);
+    if (row2 >= 0) col2 = column_of_a(term, row2);
+    RPT("  [wide] U+4E2D then 'a': 'a' in column %d (a pair puts it at 2)\n",
+        col1);
+    RPT("  [wide] U+2764 U+FE0F then 'a': 'a' in column %d (a pair puts it at "
+        "2, a narrow heart at 1)\n", col2);
+
+    local_pty_close(pty);
+    term_free(term);
+    TEST_END();
+}

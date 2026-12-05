@@ -151,7 +151,7 @@ endif
 NON_TEST_SRCS = src/main.c $(wildcard src/ui/*.c)
 
 # Win32-only tests belong to the `wintest` harness, never to `test`
-WIN_ONLY_TESTS = tests/test_winhttp_open_win.c tests/test_icons.c tests/test_local_pty.c tests/win_runner.c tests/test_ns_check_win.c \
+WIN_ONLY_TESTS = tests/test_winhttp_open_win.c tests/test_icons.c tests/test_local_pty.c tests/test_renderer_wide_win.c tests/win_runner.c tests/test_ns_check_win.c \
                  tests/test_md_render_win.c tests/test_chat_select_win.c tests/test_ai_input_text_win.c \
                  tests/test_pw_reveal_win.c tests/test_telnet_io_win.c \
                  tests/test_ns_tip_win.c tests/test_settings_label_win.c \
@@ -285,6 +285,9 @@ WIN_TEST_SRCS    = src/ui/icons.c src/ui/local_pty.c \
                    src/core/xmalloc.c \
                    src/term/buffer.c src/term/parser.c src/term/term.c src/core/mouse_report.c \
                    src/term/term_wide.c src/core/unicode_width.c \
+                   src/ui/renderer.c src/core/blink.c src/core/display_buffer.c \
+                   src/core/paint_cover.c src/core/selection.c src/core/term_runs.c \
+                   src/core/term_underline.c src/core/paint_poll.c src/core/render_stuck.c \
                    src/core/term_extract.c \
                    src/core/dlog.c src/core/dlog_format.c src/core/dlog_files.c \
                    src/core/dlog_types.c src/core/dlog_snapshot.c src/core/dlog_sys.c \
@@ -301,7 +304,7 @@ WIN_TEST_SRCS    = src/ui/icons.c src/ui/local_pty.c \
                    src/core/ai_panel_states.c src/core/chat_activity.c \
                    src/core/tool_decision.c src/core/thinking_mode.c \
                    src/core/main_chords.c src/core/chat_cursor.c \
-                   tests/test_icons.c tests/test_local_pty.c tests/conpty_expect.c \
+                   tests/test_icons.c tests/test_local_pty.c tests/test_renderer_wide_win.c tests/conpty_expect.c \
                    tests/test_md_render_win.c tests/test_chat_select_win.c \
                    src/ui/pw_reveal.c src/core/pw_reveal_state.c src/ui/pw_prompt.c src/ui/dwm_util.c \
                    src/core/pw_prompt_layout.c \
