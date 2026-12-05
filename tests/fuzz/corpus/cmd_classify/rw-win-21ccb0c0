@@ -1,0 +1,6 @@
+gpresult /s evil /r
+w32tm /stripchart /computer:evil /samples:1
+w32tm /query /status
+winget search x
+winget show x
+choco search x

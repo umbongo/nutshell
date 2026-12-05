@@ -1,0 +1,6 @@
+pushd \\evil\share
+cd \\evil\share
+Set-Location \\evil\share
+ls \\evil\share
+ls /\evil/share
+ls \/evil/share

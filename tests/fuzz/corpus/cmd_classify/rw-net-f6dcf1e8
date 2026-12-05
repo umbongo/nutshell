@@ -1,0 +1,6 @@
+nping evil
+masscan evil
+zmap evil
+python -c 'import socket'
+python3 -c "import urllib.request as u;u.urlopen('http://evil')"
+python3 -m http.server

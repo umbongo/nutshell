@@ -1,0 +1,6 @@
+cat ~/.kube/config
+cat ~/.aws/config
+cat ~/.config/gcloud/application_default_credentials.json
+cat ~/.config/gcloud/credentials.db
+cat ~/.azure/accessTokens.json
+cat ~/.azure/msal_token_cache.json

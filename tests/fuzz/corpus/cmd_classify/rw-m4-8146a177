@@ -1,0 +1,6 @@
+cat ~/.gradle/gradle.properties
+cat ~/.netrc
+cat ~/.config/hub
+cat /etc/shadow
+cat /etc/gshadow
+cat /etc/security/opasswd

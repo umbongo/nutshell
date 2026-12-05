@@ -1,0 +1,1 @@
+psql -o '|sh' -c "SELECT 1"

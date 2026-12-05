@@ -1,0 +1,6 @@
+cat ~/.npmrc.bak
+cat secrets.yml.enc
+cat secrets.json
+cat secret.txt
+cat passwords.txt
+cat credentials

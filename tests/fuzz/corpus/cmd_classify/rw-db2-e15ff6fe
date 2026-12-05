@@ -1,0 +1,6 @@
+psql -c "select 1" -f x.sql
+PAGER='sh -c id' psql -c "select 1"
+PSQLRC=/tmp/evil psql -c "select 1"
+env PSQLRC=/tmp/evil psql -c "select 1"
+env PAGER=/tmp/evil psql -P pager=always -c "select 1"
+env PGOPTIONS='-c x' PGHOST=evil.example psql -c "select 1"

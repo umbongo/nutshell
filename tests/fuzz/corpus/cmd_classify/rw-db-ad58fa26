@@ -1,0 +1,6 @@
+UPDATE t SET a=1"
+mysql -e "explain analyze select 1"
+mysql -e "SHOW TABLES" prod
+mysql prod "-e" "UPDATE t set a=1"
+mysql prod -"e" "UPDATE t set a=1"
+mysql -e $'UPDATE t SET a=1'

@@ -1,0 +1,6 @@
+docker inspect x
+docker images
+docker logs x
+git --git-dir=//evil/x log
+git -C //evil/share log
+git log --remotes

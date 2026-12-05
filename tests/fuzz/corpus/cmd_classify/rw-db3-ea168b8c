@@ -1,0 +1,1 @@
+mongosh --eval "db.users.find().count() || db['users']['dr'+'op']()"

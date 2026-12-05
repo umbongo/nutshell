@@ -1,0 +1,6 @@
+psql -c '\copy t from program "id"'
+psql -c '\d t \\ \! id'
+psql -c '\dt \! id'
+psql -c '\d \\! id'
+psql -c '\dt
+\! id'

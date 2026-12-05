@@ -1,0 +1,6 @@
+docker -H ssh://evil ps
+DOCKER_HOST=tcp://evil docker ps
+podman --url tcp://evil ps
+podman --remote ps
+virsh -c qemu+ssh://evil/system list
+df -h

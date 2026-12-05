@@ -1,0 +1,6 @@
+kubectl get Secret
+kubectl get sa default -o yaml
+kubectl config view --raw
+kubectl config view
+kubectl exec x -- env
+kubectl get pod x -o yaml

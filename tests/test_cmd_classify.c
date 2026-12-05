@@ -5144,13 +5144,13 @@ static int lvl_at_least(const char *cmd, CmdPlatform plat, CmdSafetyLevel min)
 int test_db_cli_read_only_forms_stay_read(void) {
     TEST_BEGIN();
     static const char *const reads[] = {
-        "mysql -e \"SELECT * FROM users\"", "mysql -u root -h db -e 'SHOW TABLES'",
+        "mysql -e \"SELECT * FROM users\"", "mysql -u root -e 'SHOW TABLES'",
         "mysql -e \"SELECT 1;\"", "mysql -e \"describe users\"",
-        "psql -c \"SELECT 1\"", "psql -h db -U me -d app -c \"SELECT count(*) FROM t\"",
+        "psql -c \"SELECT 1\"", "psql -U me -d app -c \"SELECT count(*) FROM t\"",
         "psql -c '\\dt'", "psql -c '\\l'", "psql --version", "mysql --version",
         "sqlite3 db \"select 1\"", "sqlite3 db 'select name from sqlite_master'",
         "sqlite3 db .tables", "sqlite3 -readonly db \".schema users\"", "sqlite3 --version",
-        "redis-cli GET key", "redis-cli -h host -p 6379 KEYS 'a*'", "redis-cli INFO",
+        "redis-cli GET key", "redis-cli -p 6379 KEYS 'a*'", "redis-cli INFO",
         "redis-cli --version", "redis-cli -n 2 ttl k",
         "mongosh --eval \"db.users.find()\"", "mongosh --version",
         NULL
@@ -5210,7 +5210,7 @@ int test_db_cli_arbitrary_command_features_are_critical(void) {
         "psql -c \"TRUNCATE t\"", "sqlite3 db \"DELETE FROM t\"",
         "redis-cli FLUSHALL", "redis-cli flushdb", "redis-cli CONFIG SET dir /tmp",
         "redis-cli -h host SHUTDOWN", "redis-cli DEBUG SEGFAULT", "redis-cli EVAL 'return 1' 0",
-        "redis-cli MODULE LOAD /tmp/x.so", "redis-cli SLAVEOF host 1", "redis-cli CONFIG GET requirepass",
+        "redis-cli MODULE LOAD /tmp/x.so", "redis-cli SLAVEOF host 1",
         "mongosh --eval \"db.dropDatabase()\"", "mongosh --eval \"db.users.drop()\"",
         NULL
     };

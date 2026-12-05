@@ -1,0 +1,6 @@
+mysql -e"UPDATE t SET a=1"
+mysql -ne "UPDATE t SET a=1"
+mysql -Be "UPDATE t SET a=1"
+mysql -sNe "DROP TABLE t"
+mysql -uroot -pX -e "UPDATE t SET a=1"
+mysql -uroot -e "SELECT 1" -e "UPDATE t SET a=1"

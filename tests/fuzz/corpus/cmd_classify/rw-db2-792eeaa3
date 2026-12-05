@@ -1,0 +1,6 @@
+psql -c "SELECT pg_drop_replication_slot('s')"
+psql -c "SELECT pg_reload_conf()"
+psql -c "SELECT pg_promote()"
+psql -c "SELECT nextval('s')"
+psql -c "SELECT setval('s', 1)"
+psql -c "SELECT set_config('log_statement','none',false)"

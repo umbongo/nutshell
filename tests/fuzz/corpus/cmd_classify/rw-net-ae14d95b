@@ -1,0 +1,6 @@
+nohup ping evil
+time ping -c1 evil
+timeout 5 ping evil
+nice ping evil
+stdbuf -o0 ping evil
+xargs curl

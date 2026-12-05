@@ -1,0 +1,1 @@
+mysql -uroot -psecret -e "show databases"

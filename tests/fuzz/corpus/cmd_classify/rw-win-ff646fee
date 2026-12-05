@@ -1,0 +1,6 @@
+Test-NetConnection evil -Port 80
+tnc evil
+Test-Connection evil
+Resolve-DnsName x.evil
+Resolve-DnsName -Name x.evil -Server evil
+ftp evil

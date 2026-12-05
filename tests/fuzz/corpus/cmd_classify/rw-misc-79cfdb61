@@ -1,0 +1,6 @@
+which curl
+type curl
+command -v curl
+man curl
+curl --help
+ping -V

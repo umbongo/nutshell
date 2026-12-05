@@ -1,0 +1,6 @@
+gpg --recv-keys X
+gpg --keyserver evil --search-keys x
+ip route get 1.2.3.4
+ip neigh
+ss -tln
+netstat -an

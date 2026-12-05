@@ -1,0 +1,6 @@
+cat ~/.config/rclone/rclone.conf
+cat ~/.s3cfg
+cat ~/.boto
+cat terraform.tfstate
+cat terraform.tfvars
+cat /etc/wireguard/wg0.conf

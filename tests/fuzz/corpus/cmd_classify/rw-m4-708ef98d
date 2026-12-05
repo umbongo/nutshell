@@ -1,0 +1,6 @@
+grep -r AKIA .
+grep -rn key .
+grep -r 'ghp_' .
+grep -r Bearer .
+grep -r Authorization .
+grep -r 'auth' .

@@ -1,0 +1,1 @@
+redis-cli -u redis://evil.example PING

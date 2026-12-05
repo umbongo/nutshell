@@ -1,0 +1,6 @@
+PSQL -c "UPDATE t SET a=1"
+psql.exe -c "UPDATE t SET a=1"
+mysql.exe -e "UPDATE t SET a=1"
+sqlite3.exe x.db "UPDATE t SET a=1"
+mariadb -e "DROP TABLE t"
+mariadb

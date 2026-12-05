@@ -1220,113 +1220,648 @@ static CmdSafetyLevel scan_pipe_target(const char *seg)
     return CMD_READ;
 }
 
-/* ----- SQL in database CLI detection ----- */
+/* ----- Database CLIs: an allow-list -----
+ *
+ * A database CLI is READ only when everything on its line is provably
+ * harmless:
+ *   (a) every option is on that CLI's allow-list (user, database, port,
+ *       output format, quiet and the like: never a host, URL, socket, output
+ *       or log file, init command, pager, pipe or script). Short options are
+ *       read as clusters ("-sNe", "-Atc"); a long option is matched exactly or
+ *       by a unique prefix ("--exec=" is "--execute=");
+ *   (b) there is exactly one statement, and its raw span (what the shell
+ *       passed, quotes included) holds no backslash, backtick or '|', and no
+ *       expansion;
+ *   (c) the statement is a plain SELECT/SHOW/DESCRIBE/EXPLAIN whose function
+ *       calls are on a short list, or one of a few exact commands (psql
+ *       "\d...", "\l", "\conninfo"; sqlite ".tables" and ".schema [name]"; a
+ *       read-only redis verb with plain arguments; mongo
+ *       db.<name>.find/findOne/count/countDocuments/stats(...)).
+ * Anything else is not READ: UNKNOWN for a session that shows no statement
+ * (a REPL, an expansion, another host); WRITE for a statement that is not
+ * provably read-only, a script file, an output or log option, an option the
+ * allow-list does not know, a stdin script or a pipe feeding the CLI;
+ * CRITICAL for a feature that runs a program or destroys data. */
+
+#define DB_WORD_MAX 1024
+
+static void sens_note_net(const char *host, size_t host_len);
+static void sens_host_of(const char *a, const char **h, size_t *hl);
+
+/* Set by classify_pass while it classifies a segment fed by a pipe (and
+ * inherited by an inner pass: "echo x | sh -c 'mysql'"). */
+static _Thread_local int seg_piped_in = 0;
 
 static int is_db_cli(const char *tok, size_t len)
 {
-    return tok_eq(tok, len, "mysql") || tok_eq(tok, len, "psql")
-        || tok_eq(tok, len, "mongo") || tok_eq(tok, len, "mongosh")
-        || tok_eq(tok, len, "redis-cli") || tok_eq(tok, len, "sqlite3");
+    return tok_eq_ci(tok, len, "mysql") || tok_eq_ci(tok, len, "mariadb")
+        || tok_eq_ci(tok, len, "psql") || tok_eq_ci(tok, len, "mongo")
+        || tok_eq_ci(tok, len, "mongosh") || tok_eq_ci(tok, len, "redis-cli")
+        || tok_eq_ci(tok, len, "valkey-cli") || tok_eq_ci(tok, len, "sqlite3");
 }
 
-/* A database CLI is READ only when what it runs is provably read-only: a
- * single SELECT/SHOW/DESCRIBE/EXPLAIN statement (or a known read-only
- * dot/backslash/redis command), with nothing chained, no file or program
- * output and no stdin script. Anything else is at least WRITE; the features
- * that run an arbitrary command or destroy data are CRITICAL; a session that
- * shows no statement (a REPL, SQL piped in) is UNKNOWN. */
+typedef enum { DBK_MYSQL, DBK_PSQL, DBK_SQLITE, DBK_REDIS, DBK_MONGO } DbKind;
 
-/* 1 when `w` occurs in `s` as a whole word (letters, digits and '_' join),
- * ASCII case-insensitive. */
-static int db_has_word(const char *s, const char *w)
-{
-    size_t wl = strlen(w);
-    for (const char *q = s; *q; q++) {
-        if (ci_memcmp(q, w, wl) != 0) continue;
-        int before = q > s && (isalnum((unsigned char)q[-1]) || q[-1] == '_');
-        int after = isalnum((unsigned char)q[wl]) || q[wl] == '_';
-        if (!before && !after) return 1;
-    }
-    return 0;
-}
+enum {
+    OP_FLAG,    /* harmless, no value */
+    OP_VAL,     /* harmless, one value: the next word or "=value" */
+    OP_STMT,    /* the statement (a value) */
+    OP_PASS,    /* a password: attached only, never the next word */
+    OP_HELP,    /* version or help */
+    OP_RMODE,   /* a read-only mode that stands in for a statement (redis --scan) */
+    OP_HOST,    /* a host (value) */
+    OP_URI,     /* a connection URI (value) */
+    OP_SOCK,    /* a socket path (value) */
+    OP_DBNAME,  /* a database name, which psql also accepts as a connection string */
+    OP_OUT,     /* an output or log file (value); "|cmd" runs a program */
+    OP_WFILE,   /* a file the CLI reads or writes (value) */
+    OP_WFLAG,   /* a mode that writes, or reads statements from stdin (no value) */
+    OP_INIT,    /* a statement run first (value) */
+    OP_CRIT,    /* runs a program (value) */
+    OP_SETVAR,  /* psql -v NAME=value */
+    OP_PSET     /* psql -P name=value */
+};
 
-static int db_has_any_word(const char *s, const char *const *words)
-{
-    for (int i = 0; words[i]; i++)
-        if (db_has_word(s, words[i])) return 1;
-    return 0;
-}
+typedef struct { const char *name; int kind; } DbOpt;
 
-/* The level of one statement string handed to a SQL/dot-command CLI. */
-static CmdSafetyLevel db_sql_level(const char *s, const char **why)
+static const DbOpt db_mysql_opts[] = {
+    { "-s", OP_FLAG }, { "-N", OP_FLAG }, { "-B", OP_FLAG }, { "-E", OP_FLAG },
+    { "-t", OP_FLAG }, { "-X", OP_FLAG }, { "-H", OP_FLAG }, { "-n", OP_FLAG },
+    { "-q", OP_FLAG }, { "-r", OP_FLAG }, { "-v", OP_FLAG }, { "-C", OP_FLAG },
+    { "-f", OP_FLAG }, { "-A", OP_FLAG },
+    { "-u", OP_VAL }, { "-D", OP_VAL }, { "-P", OP_VAL }, { "-e", OP_STMT },
+    { "-p", OP_PASS }, { "-h", OP_HOST }, { "-S", OP_SOCK },
+    { "-V", OP_HELP }, { "-?", OP_HELP }, { "-I", OP_HELP },
+    { "--user", OP_VAL }, { "--database", OP_VAL }, { "--port", OP_VAL },
+    { "--default-character-set", OP_VAL }, { "--connect-timeout", OP_VAL },
+    { "--ssl-mode", OP_VAL }, { "--execute", OP_STMT }, { "--password", OP_PASS },
+    { "--host", OP_HOST }, { "--socket", OP_SOCK },
+    { "--silent", OP_FLAG }, { "--skip-column-names", OP_FLAG }, { "--batch", OP_FLAG },
+    { "--raw", OP_FLAG }, { "--table", OP_FLAG }, { "--vertical", OP_FLAG },
+    { "--html", OP_FLAG }, { "--xml", OP_FLAG }, { "--unbuffered", OP_FLAG },
+    { "--quick", OP_FLAG }, { "--compress", OP_FLAG }, { "--force", OP_FLAG },
+    { "--no-auto-rehash", OP_FLAG }, { "--column-names", OP_FLAG },
+    { "--verbose", OP_FLAG }, { "--no-defaults", OP_FLAG }, { "--show-warnings", OP_FLAG },
+    { "--binary-mode", OP_FLAG }, { "--ssl", OP_FLAG }, { "--skip-ssl", OP_FLAG },
+    { "--version", OP_HELP }, { "--help", OP_HELP },
+    { "--init-command", OP_INIT }, { "--tee", OP_WFILE }, { "--defaults-file", OP_WFILE },
+    { "--defaults-extra-file", OP_WFILE }, { "--defaults-group-suffix", OP_WFILE },
+    { "--login-path", OP_WFILE }, { "--plugin-dir", OP_WFILE }, { "--default-auth", OP_WFILE },
+    { "--delimiter", OP_WFILE }, { "--local-infile", OP_WFLAG }, { "--pager", OP_CRIT },
+    { NULL, 0 }
+};
+
+static const DbOpt db_psql_opts[] = {
+    { "-A", OP_FLAG }, { "-t", OP_FLAG }, { "-q", OP_FLAG }, { "-x", OP_FLAG },
+    { "-X", OP_FLAG }, { "-1", OP_FLAG }, { "-a", OP_FLAG }, { "-b", OP_FLAG },
+    { "-e", OP_FLAG }, { "-E", OP_FLAG }, { "-H", OP_FLAG }, { "-n", OP_FLAG },
+    { "-s", OP_FLAG }, { "-S", OP_FLAG }, { "-w", OP_FLAG }, { "-W", OP_FLAG },
+    { "-l", OP_FLAG }, { "-z", OP_FLAG }, { "-0", OP_FLAG },
+    { "-U", OP_VAL }, { "-p", OP_VAL }, { "-F", OP_VAL }, { "-R", OP_VAL }, { "-T", OP_VAL },
+    { "-d", OP_DBNAME }, { "-c", OP_STMT }, { "-h", OP_HOST },
+    { "-o", OP_OUT }, { "-L", OP_OUT }, { "-f", OP_WFILE },
+    { "-v", OP_SETVAR }, { "-P", OP_PSET }, { "-V", OP_HELP }, { "-?", OP_HELP },
+    { "--no-align", OP_FLAG }, { "--tuples-only", OP_FLAG }, { "--quiet", OP_FLAG },
+    { "--expanded", OP_FLAG }, { "--no-psqlrc", OP_FLAG }, { "--single-transaction", OP_FLAG },
+    { "--echo-all", OP_FLAG }, { "--echo-errors", OP_FLAG }, { "--echo-queries", OP_FLAG },
+    { "--echo-hidden", OP_FLAG }, { "--html", OP_FLAG }, { "--no-readline", OP_FLAG },
+    { "--single-step", OP_FLAG }, { "--single-line", OP_FLAG }, { "--no-password", OP_FLAG },
+    { "--password", OP_FLAG }, { "--csv", OP_FLAG }, { "--list", OP_FLAG },
+    { "--field-separator-zero", OP_FLAG }, { "--record-separator-zero", OP_FLAG },
+    { "--username", OP_VAL }, { "--port", OP_VAL }, { "--field-separator", OP_VAL },
+    { "--record-separator", OP_VAL }, { "--table-attr", OP_VAL },
+    { "--dbname", OP_DBNAME }, { "--command", OP_STMT }, { "--host", OP_HOST },
+    { "--output", OP_OUT }, { "--log-file", OP_OUT }, { "--file", OP_WFILE },
+    { "--set", OP_SETVAR }, { "--variable", OP_SETVAR }, { "--pset", OP_PSET },
+    { "--version", OP_HELP }, { "--help", OP_HELP },
+    { NULL, 0 }
+};
+
+static const DbOpt db_sqlite_opts[] = {
+    { "-readonly", OP_FLAG }, { "-bail", OP_FLAG }, { "-batch", OP_FLAG }, { "-csv", OP_FLAG },
+    { "-column", OP_FLAG }, { "-header", OP_FLAG }, { "-noheader", OP_FLAG },
+    { "-line", OP_FLAG }, { "-list", OP_FLAG }, { "-html", OP_FLAG }, { "-markdown", OP_FLAG },
+    { "-table", OP_FLAG }, { "-box", OP_FLAG }, { "-json", OP_FLAG }, { "-ascii", OP_FLAG },
+    { "-quote", OP_FLAG }, { "-tabs", OP_FLAG }, { "-echo", OP_FLAG }, { "-safe", OP_FLAG },
+    { "-nofollow", OP_FLAG }, { "-stats", OP_FLAG },
+    { "-nullvalue", OP_VAL }, { "-separator", OP_VAL }, { "-newline", OP_VAL },
+    { "-cmd", OP_STMT }, { "-init", OP_WFILE },
+    { "-version", OP_HELP }, { "-help", OP_HELP },
+    { NULL, 0 }
+};
+
+static const DbOpt db_redis_opts[] = {
+    { "-3", OP_FLAG }, { "-c", OP_FLAG }, { "-e", OP_FLAG }, { "--raw", OP_FLAG },
+    { "--no-raw", OP_FLAG }, { "--csv", OP_FLAG }, { "--no-auth-warning", OP_FLAG },
+    { "--scan", OP_RMODE }, { "--bigkeys", OP_RMODE }, { "--memkeys", OP_RMODE },
+    { "-p", OP_VAL }, { "--port", OP_VAL }, { "-a", OP_VAL }, { "--user", OP_VAL },
+    { "--pass", OP_VAL }, { "-n", OP_VAL }, { "-r", OP_VAL }, { "-i", OP_VAL },
+    { "--pattern", OP_VAL }, { "--count", OP_VAL },
+    { "-h", OP_HOST }, { "-u", OP_URI }, { "-s", OP_SOCK },
+    { "--pipe", OP_WFLAG }, { "-x", OP_WFLAG }, { "--replica", OP_WFLAG },
+    { "--rdb", OP_WFILE }, { "--functions-rdb", OP_WFILE }, { "--eval", OP_CRIT },
+    { "--version", OP_HELP }, { "-v", OP_HELP }, { "--help", OP_HELP },
+    { NULL, 0 }
+};
+
+static const DbOpt db_mongo_opts[] = {
+    { "--quiet", OP_FLAG }, { "--norc", OP_FLAG }, { "--ipv6", OP_FLAG },
+    { "--port", OP_VAL }, { "--username", OP_VAL }, { "-u", OP_VAL }, { "--password", OP_VAL },
+    { "-p", OP_VAL }, { "--authenticationDatabase", OP_VAL },
+    { "--eval", OP_STMT }, { "--host", OP_HOST }, { "--uri", OP_URI },
+    { "--file", OP_WFILE }, { "-f", OP_WFILE }, { "--loadfile", OP_WFILE },
+    { "--shell", OP_WFLAG },
+    { "--version", OP_HELP }, { "--help", OP_HELP }, { "-h", OP_HELP },
+    { NULL, 0 }
+};
+
+/* An option by exact name, or (long options, allow_prefix) by a unique
+ * prefix of the table's long names. */
+static const DbOpt *db_opt_find(const DbOpt *tab, const char *name, size_t n, int allow_prefix)
 {
-    static const char *const crit_words[] = {
-        "DROP", "DELETE", "TRUNCATE", "PROGRAM", "xp_cmdshell", "load_extension",
-        "SHUTDOWN", NULL
-    };
-    static const char *const write_words[] = {
-        "INSERT", "UPDATE", "ALTER", "CREATE", "GRANT", "REVOKE", "REPLACE", "CALL",
-        "EXEC", "EXECUTE", "MERGE", "SET", "LOCK", "INTO", "OUTFILE", "DUMPFILE",
-        "ANALYZE", "COPY", "VACUUM", "REINDEX", "ATTACH", "DETACH", "PRAGMA", "LOAD",
-        "load_file", "lo_import", "lo_export", "pg_read_file", "pg_read_binary_file",
-        "pg_ls_dir", "pg_sleep", "sleep", "benchmark", "dblink", "KILL", "BEGIN",
-        "COMMIT", "SOURCE", NULL
-    };
-    static const char *const read_dots[] = {
-        ".tables", ".schema", ".databases", ".indexes", ".help", ".dbinfo", NULL
-    };
-    while (*s == ' ' || *s == '\t' || *s == '\n' || *s == '\r') s++;
-    *why = "SQL that is not read-only";
-    if (*s == '!' || (s[0] == '\\' && s[1] == '!')) { *why = "runs a shell command"; return CMD_CRITICAL; }
-    if (db_has_word(s, "PROGRAM") || db_has_word(s, "xp_cmdshell") ||
-        db_has_word(s, "load_extension") ||
-        (tok_prefix_ci(s, 6, "system") && !isalnum((unsigned char)s[6]) && s[6] != '_')) {
-        *why = "runs a shell command";
-        return CMD_CRITICAL;
-    }
-    if (db_has_any_word(s, crit_words)) { *why = "destructive SQL"; return CMD_CRITICAL; }
-    if (*s == '.') {
-        size_t n = 0;
-        while (s[n] && s[n] != ' ' && s[n] != '\t') n++;
-        if (tok_eq_ci(s, n, ".shell") || tok_eq_ci(s, n, ".system") || tok_eq_ci(s, n, ".load")) {
-            *why = tok_eq_ci(s, n, ".load") ? "loads native code" : "runs a shell command";
-            return CMD_CRITICAL;
+    const DbOpt *hit = NULL;
+    int hits = 0;
+    for (int i = 0; tab[i].name; i++)
+        if (strlen(tab[i].name) == n && memcmp(tab[i].name, name, n) == 0) return &tab[i];
+    if (!allow_prefix || n < 3) return NULL;
+    for (int i = 0; tab[i].name; i++)
+        if (tab[i].name[0] == '-' && tab[i].name[1] == '-' && strlen(tab[i].name) > n &&
+            memcmp(tab[i].name, name, n) == 0) {
+            hit = &tab[i];
+            hits++;
         }
-        for (int i = 0; read_dots[i]; i++)
-            if (tok_eq_ci(s, n, read_dots[i])) {
-                const char *r = s + n;
-                while (*r == ' ' || *r == '\t') r++;
-                return *r == '\0' || *r == '%' || isalnum((unsigned char)*r) || *r == '_'
-                           ? CMD_READ : CMD_WRITE;
+    return hits == 1 ? hit : NULL;
+}
+
+/* Facts about the raw span of a word (what the shell was given, quotes in). */
+typedef struct { int bs, bt, pipe, expand; } DbRaw;
+
+static DbRaw db_raw_flags(const char *rs, const char *re)
+{
+    DbRaw f = { 0, 0, 0, 0 };
+    int sq = 0, dq = 0;
+    for (const char *q = rs; q < re; q++) {
+        char c = *q;
+        if (c == '\\') f.bs++;
+        if (c == '`') f.bt = 1;
+        if (c == '|') f.pipe = 1;
+        if (sq) { if (c == '\'') sq = 0; continue; }
+        if (c == '$' && (q + 1 < re && q[1] == '\'')) f.expand = 1;
+        else if (c == '$') f.expand = 1;
+        if (c == '\\' && q + 1 < re) { q++; continue; }
+        if (c == '\'' && !dq) sq = 1;
+        else if (c == '"') dq = !dq;
+    }
+    return f;
+}
+
+static int db_ident_char(int c) { return isalnum((unsigned char)c) || c == '_'; }
+static int db_space(int c) { return c == ' ' || c == '\t' || c == '\n' || c == '\r'; }
+
+/* A copy of s with every quoted string or quoted name replaced by an empty
+ * pair of its quotes (a doubled quote is part of the string). 0 when a
+ * quote is left open. */
+static int db_strip_strings(const char *s, char *out, size_t cap)
+{
+    size_t o = 0;
+    for (size_t i = 0; s[i] && o + 3 < cap; i++) {
+        char c = s[i];
+        if (c == '\'' || c == '"') {
+            size_t j = i + 1;
+            for (;;) {
+                if (!s[j]) return 0;
+                if (s[j] == c) {
+                    if (s[j + 1] == c) { j += 2; continue; }
+                    break;
+                }
+                j++;
             }
-        *why = "a dot-command that is not read-only";
-        return CMD_WRITE;
+            out[o++] = c;
+            out[o++] = c;
+            i = j;
+            continue;
+        }
+        out[o++] = c;
     }
-    if (s[0] == '\\') {
-        /* psql meta-commands: \d... describe, \l list, \conninfo */
-        if (s[1] == 'd' || strncmp(s, "\\conninfo", 9) == 0)
-            return strchr(s, ';') ? CMD_WRITE : CMD_READ;
-        if (s[1] == 'l' && (s[2] == '\0' || s[2] == '+' || s[2] == ' ')) return CMD_READ;
-        *why = "a psql meta-command that is not read-only";
-        return CMD_WRITE;
+    out[o] = '\0';
+    return 1;
+}
+
+static int db_tok_is(const char *t, size_t n, const char *lit) { return tok_eq_ci(t, n, lit); }
+
+static int db_tok_in(const char *t, size_t n, const char *const *list)
+{
+    for (int i = 0; list[i]; i++)
+        if (tok_eq_ci(t, n, list[i])) return 1;
+    return 0;
+}
+
+/* Function names a read-only SELECT may call. */
+static const char *const db_fn_ok[] = {
+    "count", "sum", "min", "max", "avg", "length", "char_length", "character_length",
+    "octet_length", "lower", "upper", "coalesce", "now", "date", "year", "month", "day",
+    "hour", "minute", "second", "ifnull", "nullif", "abs", "round", "floor", "ceil",
+    "ceiling", "concat", "concat_ws", "substr", "substring", "trim", "ltrim", "rtrim",
+    "left", "right", "cast", "convert", "greatest", "least", "version", "database",
+    "current_database", "current_user", "user", "schema", "date_format", "to_char",
+    "date_trunc", "extract", "curdate", "curtime", "timestamp", "unix_timestamp",
+    "from_unixtime", "group_concat", "string_agg", "array_agg", "if", "pg_size_pretty",
+    "pg_database_size", "pg_table_size", "pg_relation_size", "pg_total_relation_size",
+    "row_number", "rank", "dense_rank", NULL
+};
+
+/* Words that precede a '(' without being a call. */
+static const char *const db_paren_words[] = {
+    "in", "exists", "and", "or", "not", "from", "join", "on", "where", "select", "union",
+    "all", "any", "some", "as", "by", "having", "when", "then", "else", "using", "values",
+    "over", "partition", "between", "like", "inner", "outer", "cross", "intersect",
+    "except", "distinct", "case", "is", "limit", "offset", "with", NULL
+};
+
+/* Words that make a SELECT something other than a read. */
+static const char *const db_select_bad[] = {
+    "into", "outfile", "dumpfile", "procedure", "for", "lock", "insert", "update", "alter",
+    "create", "grant", "revoke", "call", "exec", "execute", "merge", "set", "analyze",
+    "copy", "vacuum", "reindex", "attach", "detach", "pragma", "load", "load_file",
+    "lo_import", "lo_export", "pg_sleep", "sleep", "benchmark", "dblink", "kill", "begin",
+    "commit", "source", "handler", "do", "use", "optimize", "flush", "reset", NULL
+};
+
+/* Words that run a program, load code or destroy data, wherever they stand
+ * outside a string. */
+static const char *const db_crit_words[] = {
+    "drop", "delete", "truncate", "alter", "shutdown", "program", "xp_cmdshell",
+    "load_extension", "sys_exec", "sys_eval", "pg_terminate_backend", NULL
+};
+
+static int db_has_file(const char *t, size_t n)
+{
+    for (size_t k = 3; k + 4 <= n; k++)
+        if (ci_memcmp(t + k, "file", 4) == 0) return 1;
+    return 0;
+}
+
+/* The first critical feature in the statement `u` (its strings stripped when
+ * they close, else its raw decoded text), or NULL: a backslash command that
+ * runs a program, a sqlite shell or load command at the start of a line, and
+ * the words that run a program, load code, read or write a server file or
+ * destroy data. */
+static const char *db_crit_scan(const char *u)
+{
+    for (const char *q = u; *q; q++) {
+        if (*q == '\\') {
+            char c = q[1];
+            if (c == '!' || c == '.' || c == 'i' || c == 'e') return "runs a shell command";
+            if (c == '\\') q++;
+        }
     }
-    if (strstr(s, "/*") || strstr(s, "--") || strchr(s, '\\')) return CMD_WRITE;
-    /* One statement: a single trailing ';' only. */
-    size_t len = strlen(s);
-    while (len > 0 && (s[len - 1] == ' ' || s[len - 1] == '\t' || s[len - 1] == '\n')) len--;
-    if (len > 0 && s[len - 1] == ';') len--;
-    for (size_t i = 0; i < len; i++)
-        if (s[i] == ';') { *why = "more than one SQL statement"; return CMD_WRITE; }
-    if (!(tok_prefix_ci(s, len, "select") || tok_prefix_ci(s, len, "show") ||
-          tok_prefix_ci(s, len, "describe") || tok_prefix_ci(s, len, "desc ") ||
-          tok_prefix_ci(s, len, "explain")))
-        return CMD_WRITE;
-    if (db_has_any_word(s, write_words)) return CMD_WRITE;
+    for (const char *q = u;;) {
+        while (*q == ' ' || *q == '\t') q++;
+        if (*q == '.') {
+            size_t n = 1;
+            while (isalpha((unsigned char)q[n])) n++;
+            if (tok_eq_ci(q, n, ".shell") || tok_eq_ci(q, n, ".system")) return "runs a shell command";
+            if (tok_eq_ci(q, n, ".load")) return "loads native code";
+        }
+        const char *nl = strchr(q, '\n');
+        if (!nl) break;
+        q = nl + 1;
+    }
+    int first = 1;
+    for (size_t i = 0; u[i];) {
+        if (!db_ident_char(u[i])) { i++; continue; }
+        size_t st = i;
+        while (db_ident_char(u[i])) i++;
+        size_t n = i - st;
+        const char *t = u + st;
+        size_t j = i;
+        while (db_space(u[j])) j++;
+        int call = u[j] == '(';
+        if (first && tok_eq_ci(t, n, "system")) return "runs a shell command";
+        first = 0;
+        if (db_tok_in(t, n, db_crit_words)) {
+            if (tok_eq_ci(t, n, "program") || tok_eq_ci(t, n, "xp_cmdshell") ||
+                tok_eq_ci(t, n, "sys_exec") || tok_eq_ci(t, n, "sys_eval"))
+                return "runs a shell command";
+            if (tok_eq_ci(t, n, "load_extension")) return "loads native code";
+            if (tok_eq_ci(t, n, "pg_terminate_backend")) return "ends a database session";
+            return "destructive SQL";
+        }
+        if (call && (tok_eq_ci(t, n, "edit") || tok_eq_ci(t, n, "writefile") ||
+                     tok_eq_ci(t, n, "readfile")))
+            return "reads or writes a file or runs a program";
+        if (tok_prefix_ci(t, n, "lo_") || (tok_prefix_ci(t, n, "pg_") && db_has_file(t, n)))
+            return "reads or writes a server file";
+    }
+    return NULL;
+}
+
+/* Checks the stripped statement `u` for what a read-only one may not hold:
+ * characters outside the allow-list, a comment, a second statement, a call
+ * that is not on the list, and (select != 0) the words of a write or lock. */
+static CmdSafetyLevel db_scan_sql(const char *u, int select, const char **why)
+{
+    size_t n = strlen(u);
+    while (n > 0 && (db_space(u[n - 1]))) n--;
+    if (n > 0 && u[n - 1] == ';') n--;
+    for (size_t i = 0; i < n; i++) {
+        unsigned char c = (unsigned char)u[i];
+        if (c == ';') { *why = "more than one SQL statement"; return CMD_WRITE; }
+        if (!(db_ident_char(c) || db_space(c) || strchr(".,*()=<>!+-/%@:'\"", c))) {
+            *why = "SQL that is not read-only";
+            return CMD_WRITE;
+        }
+        if ((c == '-' && i + 1 < n && u[i + 1] == '-') || (c == '/' && i + 1 < n && u[i + 1] == '*')) {
+            *why = "SQL with a comment";
+            return CMD_WRITE;
+        }
+    }
+    for (size_t i = 0; i < n;) {
+        if (!db_ident_char(u[i])) {
+            if (u[i] == '(') {
+                /* a '(' straight after a quoted name is a call of an unknown name */
+                size_t k = i;
+                while (k > 0 && db_space(u[k - 1])) k--;
+                if (k > 0 && (u[k - 1] == '"' || u[k - 1] == '\'')) {
+                    *why = "calls a function that is not on the read-only list";
+                    return CMD_WRITE;
+                }
+            }
+            i++;
+            continue;
+        }
+        size_t st = i;
+        while (i < n && db_ident_char(u[i])) i++;
+        size_t tl = i - st;
+        const char *t = u + st;
+        size_t j = i;
+        while (j < n && db_space(u[j])) j++;
+        int call = j < n && u[j] == '(';
+        if (select && db_tok_in(t, tl, db_select_bad)) {
+            *why = "SQL that is not read-only";
+            return CMD_WRITE;
+        }
+        if (!select && (db_tok_is(t, tl, "into") || db_tok_is(t, tl, "outfile") ||
+                        db_tok_is(t, tl, "dumpfile"))) {
+            *why = "SQL that is not read-only";
+            return CMD_WRITE;
+        }
+        if (call && !db_tok_in(t, tl, db_paren_words)) {
+            int qualified = st > 0 && u[st - 1] == '.';
+            if (qualified || !db_tok_in(t, tl, db_fn_ok)) {
+                *why = "calls a function that is not on the read-only list";
+                return CMD_WRITE;
+            }
+        }
+    }
     return CMD_READ;
 }
 
+/* "\d...", "\l" and "\conninfo", each with at most a plain name. */
+static CmdSafetyLevel db_psql_meta(const char *s, int bt, const char **why)
+{
+    if (bt) { *why = "runs a shell command"; return CMD_CRITICAL; }
+    for (const char *q = s + 1; *q; q++)
+        if (*q == '\\') {
+            if (q[1] == '!' || q[1] == '.' || q[1] == 'i' || q[1] == 'e') {
+                *why = "runs a shell command";
+                return CMD_CRITICAL;
+            }
+            *why = "a psql meta-command that is not read-only";
+            return CMD_WRITE;
+        }
+    *why = "a psql meta-command that is not read-only";
+    size_t n = 1;
+    while (isalpha((unsigned char)s[n]) || s[n] == '+') n++;
+    int ok = (s[1] == 'd' && n >= 2) ||
+             (s[1] == 'l' && (n == 2 || (n == 3 && s[2] == '+'))) ||
+             (n == 9 && memcmp(s, "\\conninfo", 9) == 0);
+    if (!ok) return CMD_WRITE;
+    const char *r = s + n;
+    while (*r == ' ' || *r == '\t') r++;
+    if (!*r) return CMD_READ;
+    for (const char *q = r; *q; q++)
+        if (!(db_ident_char(*q) || *q == '.' || *q == '*' || *q == '?' || *q == '%' ||
+              *q == '_' || *q == '-'))
+            return CMD_WRITE;
+    return CMD_READ;
+}
+
+/* ".tables [name]" and ".schema [name]". */
+static CmdSafetyLevel db_sqlite_dot(const char *s, const char **why)
+{
+    size_t n = 1;
+    while (isalpha((unsigned char)s[n])) n++;
+    *why = "a dot-command that is not read-only";
+    if (!(tok_eq_ci(s, n, ".tables") || tok_eq_ci(s, n, ".schema"))) return CMD_WRITE;
+    const char *r = s + n;
+    while (*r == ' ' || *r == '\t') r++;
+    size_t m = 0;
+    while (r[m] && !db_space(r[m])) {
+        if (!(db_ident_char(r[m]) || r[m] == '%' || r[m] == '.')) return CMD_WRITE;
+        m++;
+    }
+    const char *after = r + m;
+    while (db_space(*after)) after++;
+    return *after ? CMD_WRITE : CMD_READ;
+}
+
+/* The level of one statement handed to a SQL CLI. s is its decoded text, rs
+ * and re its raw span. */
+static CmdSafetyLevel db_sql_level(DbKind kind, const char *s0, const char *rs, const char *re,
+                                   const char **why)
+{
+    char buf[DB_WORD_MAX], u[DB_WORD_MAX];
+    DbRaw rf = db_raw_flags(rs, re);
+    size_t n = 0;
+    while (db_space(*s0)) s0++;
+    n = strlen(s0);
+    if (n >= sizeof buf) n = sizeof buf - 1;
+    memcpy(buf, s0, n);
+    buf[n] = '\0';
+    while (n > 0 && db_space(buf[n - 1])) buf[--n] = '\0';
+    *why = "SQL that is not read-only";
+    if (kind == DBK_MYSQL && n >= 2 && buf[n - 2] == '\\' && (buf[n - 1] == 'G' || buf[n - 1] == 'g')) {
+        buf[n - 2] = '\0';
+        n -= 2;
+        while (n > 0 && db_space(buf[n - 1])) buf[--n] = '\0';
+        if (rf.bs > 0) rf.bs--;
+    }
+    if (n == 0) return CMD_WRITE;
+    int closed = db_strip_strings(buf, u, sizeof u);
+    const char *crit = db_crit_scan(closed ? u : buf);
+    if (crit) { *why = crit; return CMD_CRITICAL; }
+    if (rf.bs && rf.pipe) { *why = "pipes output to a command"; return CMD_CRITICAL; }
+    if (kind == DBK_PSQL && buf[0] == '\\') return db_psql_meta(buf, rf.bt, why);
+    if (rf.bt) { *why = "SQL with a backtick"; return CMD_WRITE; }
+    if (rf.bs) { *why = "SQL with a backslash"; return CMD_WRITE; }
+    if (rf.pipe) { *why = "SQL with a pipe"; return CMD_WRITE; }
+    if (!closed) { *why = "SQL with an open quote"; return CMD_WRITE; }
+    if (kind == DBK_SQLITE && buf[0] == '.') {
+        if (strchr(buf, '\n')) return CMD_WRITE;
+        return db_sqlite_dot(buf, why);
+    }
+    if (buf[0] == '.' || buf[0] == '\\') { *why = "a command that is not read-only"; return CMD_WRITE; }
+    if (rf.expand) { *why = "expands a shell variable or substitution"; return CMD_UNKNOWN; }
+    for (const char *q = buf; *q; q++)
+        if (*q == '\n' && kind == DBK_SQLITE) {
+            const char *l = q + 1;
+            while (*l == ' ' || *l == '\t') l++;
+            if (*l == '.') return CMD_WRITE;
+        }
+    size_t vl = 0;
+    while (db_ident_char(u[vl])) vl++;
+    if (db_tok_is(u, vl, "select")) return db_scan_sql(u, 1, why);
+    if (db_tok_is(u, vl, "show") || db_tok_is(u, vl, "describe") || db_tok_is(u, vl, "desc"))
+        return db_scan_sql(u, 0, why);
+    if (db_tok_is(u, vl, "explain")) {
+        /* EXPLAIN [options] SELECT ...: never ANALYZE, which runs it. */
+        const char *r = u + vl;
+        for (;;) {
+            while (db_space(*r)) r++;
+            size_t wl = 0;
+            while (db_ident_char(r[wl])) wl++;
+            if (wl == 0) break;
+            if (db_tok_is(r, wl, "extended") || db_tok_is(r, wl, "partitions") ||
+                db_tok_is(r, wl, "verbose") || db_tok_is(r, wl, "format") ||
+                db_tok_is(r, wl, "json") || db_tok_is(r, wl, "tree") ||
+                db_tok_is(r, wl, "traditional") || db_tok_is(r, wl, "query") ||
+                db_tok_is(r, wl, "plan")) {
+                r += wl;
+                while (db_space(*r) || *r == '=') r++;
+                continue;
+            }
+            break;
+        }
+        size_t wl = 0;
+        while (db_ident_char(r[wl])) wl++;
+        if (db_tok_is(r, wl, "select")) return db_scan_sql(r, 1, why);
+        return CMD_WRITE;
+    }
+    return CMD_WRITE;
+}
+
+/* A Mongo --eval: db.<name>.find/findOne/count/countDocuments/stats(object),
+ * optionally followed by .pretty(), .limit(n), .skip(n) or .sort(object); or
+ * db.getCollectionNames(). The arguments hold no call, no bare name and no
+ * operator that runs code. */
+static int db_mongo_args_ok(const char *a, size_t n, int allow_obj)
+{
+    static const char *const ops[] = {
+        "gt", "gte", "lt", "lte", "ne", "eq", "in", "nin", "exists", "regex", "options", "and", "or",
+        "nor", "not", "type", "size", "all", "elemMatch", NULL
+    };
+    for (size_t i = 0; i < n;) {
+        unsigned char c = (unsigned char)a[i];
+        if (db_ident_char(c) || c == '$') {
+            size_t st = i;
+            int dollar = c == '$';
+            if (dollar) i++;
+            size_t ts = i;
+            while (i < n && db_ident_char(a[i])) i++;
+            size_t tl = i - ts;
+            size_t j = i;
+            while (j < n && db_space(a[j])) j++;
+            int key = j < n && a[j] == ':';
+            if (dollar) {
+                int okop = 0;
+                for (int k = 0; ops[k]; k++)
+                    if (strlen(ops[k]) == tl && memcmp(ops[k], a + ts, tl) == 0) okop = 1;
+                if (!okop || !key) return 0;
+                continue;
+            }
+            if (isdigit((unsigned char)a[st])) {
+                for (size_t k = st; k < i; k++)
+                    if (!isdigit((unsigned char)a[k])) return 0;
+                continue;
+            }
+            if (key) { if (!allow_obj) return 0; continue; }
+            if (tok_eq(a + st, tl, "true") || tok_eq(a + st, tl, "false") || tok_eq(a + st, tl, "null"))
+                continue;
+            return 0;
+        }
+        if (strchr("{}[]:,.- +'\"", (char)c) || db_space(c)) { i++; continue; }
+        return 0;
+    }
+    return 1;
+}
+
+static CmdSafetyLevel db_mongo_level(const char *s0, const char *rs, const char *re, const char **why)
+{
+    static const char *const crit_words[] = {
+        "require", "runProgram", "load", "eval", "drop", "dropDatabase", "dropIndex",
+        "dropIndexes", "remove", "deleteOne", "deleteMany", "shutdownServer", NULL
+    };
+    char buf[DB_WORD_MAX], u[DB_WORD_MAX];
+    DbRaw rf = db_raw_flags(rs, re);
+    size_t n;
+    while (db_space(*s0)) s0++;
+    n = strlen(s0);
+    if (n >= sizeof buf) n = sizeof buf - 1;
+    memcpy(buf, s0, n);
+    buf[n] = '\0';
+    while (n > 0 && db_space(buf[n - 1])) buf[--n] = '\0';
+    *why = "script that is not read-only";
+    int closed = db_strip_strings(buf, u, sizeof u);
+    const char *scan = closed ? u : buf;
+    for (size_t i = 0; scan[i];) {
+        if (!db_ident_char(scan[i])) { i++; continue; }
+        size_t st = i;
+        while (db_ident_char(scan[i])) i++;
+        if (db_tok_in(scan + st, i - st, crit_words)) {
+            int destroys = !(tok_eq(scan + st, i - st, "require") || tok_eq(scan + st, i - st, "runProgram") ||
+                             tok_eq(scan + st, i - st, "load") || tok_eq(scan + st, i - st, "eval"));
+            *why = destroys ? "destructive command" : "runs code";
+            return CMD_CRITICAL;
+        }
+    }
+    if (rf.bs || rf.bt || rf.pipe || !closed) return CMD_WRITE;
+    if (rf.expand) { *why = "expands a shell variable or substitution"; return CMD_UNKNOWN; }
+    const char *p = u;
+    size_t len = strlen(u);
+    if (len > 0 && u[len - 1] == ';') len--;
+    if (len < 4 || memcmp(p, "db.", 3) != 0) return CMD_WRITE;
+    if (len == strlen("db.getCollectionNames()") && memcmp(p, "db.getCollectionNames()", len) == 0)
+        return CMD_READ;
+    size_t i = 3;
+    size_t cs = i;
+    while (i < len && db_ident_char(p[i])) i++;
+    if (i == cs || i >= len || p[i] != '.') return CMD_WRITE;
+    i++;
+    size_t ms = i;
+    while (i < len && db_ident_char(p[i])) i++;
+    size_t ml = i - ms;
+    static const char *const methods[] = {
+        "find", "findOne", "count", "countDocuments", "stats", NULL
+    };
+    int ok = 0;
+    for (int k = 0; methods[k]; k++)
+        if (strlen(methods[k]) == ml && memcmp(methods[k], p + ms, ml) == 0) ok = 1;
+    if (!ok) return CMD_WRITE;
+    for (;;) {
+        if (i >= len || p[i] != '(') return CMD_WRITE;
+        size_t as = ++i;
+        while (i < len && p[i] != ')') {
+            if (p[i] == '(') return CMD_WRITE;
+            i++;
+        }
+        if (i >= len) return CMD_WRITE;
+        if (!db_mongo_args_ok(p + as, i - as, 1)) return CMD_WRITE;
+        i++;
+        if (i == len) return CMD_READ;
+        if (p[i] != '.') return CMD_WRITE;
+        i++;
+        size_t cs2 = i;
+        while (i < len && db_ident_char(p[i])) i++;
+        size_t cl = i - cs2;
+        if (!(tok_eq(p + cs2, cl, "pretty") || tok_eq(p + cs2, cl, "limit") ||
+              tok_eq(p + cs2, cl, "skip") || tok_eq(p + cs2, cl, "sort")))
+            return CMD_WRITE;
+    }
+}
+
 /* redis-cli verbs: read-only, and the ones that run code or reconfigure. */
-static CmdSafetyLevel db_redis_level(const char *verb, const char **why)
+static CmdSafetyLevel db_redis_level(const char *verb, const char *sub, const char **why)
 {
     static const char *const read_verbs[] = {
         "get", "mget", "keys", "scan", "sscan", "hscan", "zscan", "hget", "hgetall",
@@ -1337,10 +1872,19 @@ static CmdSafetyLevel db_redis_level(const char *verb, const char **why)
     };
     static const char *const crit_verbs[] = {
         "eval", "evalsha", "eval_ro", "evalsha_ro", "script", "function", "fcall",
-        "fcall_ro", "config", "flushall", "flushdb", "shutdown", "debug", "module",
-        "slaveof", "replicaof", "migrate", "monitor", "acl", "bgrewriteaof", NULL
+        "fcall_ro", "flushall", "flushdb", "shutdown", "debug", "module",
+        "slaveof", "replicaof", "migrate", "monitor", "acl", "bgrewriteaof", "bgsave",
+        "save", "failover", NULL
     };
     size_t n = strlen(verb);
+    if (tok_eq_ci(verb, n, "config")) {
+        if (tok_eq_ci(sub, strlen(sub), "get")) {
+            *why = "a redis command that reads the server configuration";
+            return CMD_WRITE;
+        }
+        *why = "a redis command that runs code, wipes data or reconfigures the server";
+        return CMD_CRITICAL;
+    }
     for (int i = 0; crit_verbs[i]; i++)
         if (tok_eq_ci(verb, n, crit_verbs[i])) {
             *why = "a redis command that runs code, wipes data or reconfigures the server";
@@ -1365,158 +1909,336 @@ static int db_has_stdin_redirect(const char *p, const char *end)
     return 0;
 }
 
-#define DB_WORD_MAX 1024
+typedef struct {
+    CmdSafetyLevel level;
+    const char *why;
+    int n_stmt, have_help, have_mode, trunc;
+} DbAcc;
 
-/* Options of each CLI that take a separate value, so the value is not taken
- * for a statement or a verb. */
-static int db_flag_takes_value(const char *base, size_t bl, const char *w)
+static void db_raise(DbAcc *a, CmdSafetyLevel l, const char *why)
 {
-    static const char *const redis_vals[] = {
-        "-h", "-p", "-a", "-n", "-u", "-s", "-r", "-i", "-d", "-D", "--user", "--pass",
-        "--pattern", "--count", "--sni", "--cacert", "--cert", "--key", "--tls-ciphers", NULL
-    };
-    static const char *const sql_vals[] = {
-        "-u", "-h", "-P", "-D", "-S", "-U", "-d",
-        "--user", "--host", "--port", "--database", "--dbname", "--socket", "--username",
-        "--defaults-file", "--defaults-extra-file", "--protocol", "--ssl-ca", NULL
-    };
-    static const char *const sqlite_vals[] = {
-        "-separator", "-newline", "-nullvalue", "-vfs", "-A", "-maxsize", "-pagecache", NULL
-    };
-    const char *const *list = tok_eq(base, bl, "redis-cli") ? redis_vals :
-                              tok_eq(base, bl, "sqlite3") ? sqlite_vals : sql_vals;
-    if (tok_eq(base, bl, "psql") &&
-        (strcmp(w, "-p") == 0 || strcmp(w, "-o") == 0 || strcmp(w, "-v") == 0 ||
-         strcmp(w, "-F") == 0 || strcmp(w, "-R") == 0 || strcmp(w, "-L") == 0))
-        return 1;
-    for (int i = 0; list[i]; i++)
-        if (strcmp(w, list[i]) == 0) return 1;
-    return 0;
+    if (l > a->level) { a->level = l; a->why = why; }
 }
 
-static CmdSafetyLevel scan_db_cli_args(const char *base, size_t bl, const char *p,
+static int db_loopback(const char *h, size_t n)
+{
+    return tok_eq_ci(h, n, "localhost") || tok_eq(h, n, "127.0.0.1") || tok_eq(h, n, "::1") ||
+           tok_eq(h, n, "[::1]");
+}
+
+/* A host or URI value: noted as a destination unless it is loopback. */
+static void db_note_host(DbAcc *a, const char *v)
+{
+    const char *h;
+    size_t hl;
+    sens_host_of(v, &h, &hl);
+    if (hl == 0 || db_loopback(h, hl)) return;
+    sens_note_net(h, hl);
+    db_raise(a, CMD_UNKNOWN, "connects to another host");
+}
+
+/* A psql database name that may be a connection string. */
+static void db_psql_dbname(DbAcc *a, const char *v)
+{
+    int plain = v[0] != '\0';
+    for (const char *q = v; *q; q++)
+        if (!(db_ident_char(*q) || *q == '.' || *q == '-')) plain = 0;
+    if (plain) return;
+    if (strstr(v, "://")) { db_note_host(a, v); db_raise(a, CMD_UNKNOWN, "connects with a connection string"); return; }
+    for (const char *q = v; *q; q++) {
+        if ((q == v || q[-1] == ' ') && (strncmp(q, "host=", 5) == 0 || strncmp(q, "hostaddr=", 9) == 0)) {
+            const char *val = strchr(q, '=') + 1;
+            char hb[256];
+            size_t k = 0;
+            if (*val == '\'') val++;
+            while (*val && *val != ' ' && *val != '\'' && k + 1 < sizeof hb) hb[k++] = *val++;
+            hb[k] = '\0';
+            db_note_host(a, hb);
+        }
+    }
+    db_raise(a, CMD_UNKNOWN, "connects with a connection string");
+}
+
+/* Copies at most cap - 1 bytes of s to dst (a word too long for a verb or a
+ * sub-command is not one the allow-list names, so the cut changes nothing). */
+static void db_copy(char *dst, size_t cap, const char *s)
+{
+    size_t n = strlen(s);
+    if (n >= cap) n = cap - 1;
+    memcpy(dst, s, n);
+    dst[n] = '\0';
+}
+
+static int db_plain_name(const char *v)
+{
+    if (!v[0]) return 0;
+    for (const char *q = v; *q; q++)
+        if (!(db_ident_char(*q) || *q == '.' || *q == '-' || *q == '$' || *q == ':' || *q == '~' ||
+              *q == '/'))
+            return 0;
+    return 1;
+}
+
+static int db_redis_plain_arg(const char *v)
+{
+    for (const char *q = v; *q; q++)
+        if (!(db_ident_char(*q) || strchr(":.*?[]^@/+%=,#- ", *q))) return 0;
+    return 1;
+}
+
+/* The word at [rs, re) as a POSIX shell reads it: '...' literal; "..." where
+ * a backslash keeps itself unless it escapes $ ` " \ or a newline; outside
+ * quotes a backslash escapes the next character. next_shell_word() drops the
+ * backslash in every double-quoted case, which would hide "\!" from the
+ * statement rules, so statements are decoded again here. 1 when truncated. */
+static int db_decode(const char *rs, const char *re, char *out, size_t cap)
+{
+    size_t n = 0;
+    int sq = 0, dq = 0, trunc = 0;
+    for (const char *q = rs; q < re; q++) {
+        char c = *q;
+        if (sq) {
+            if (c == '\'') { sq = 0; continue; }
+        } else if (dq) {
+            if (c == '"') { dq = 0; continue; }
+            if (c == '\\' && q + 1 < re && strchr("$`\"\\\n", q[1])) {
+                q++;
+                c = *q;
+                if (c == '\n') continue;
+            }
+        } else if (c == '\'') { sq = 1; continue; }
+        else if (c == '"') { dq = 1; continue; }
+        else if (c == '\\' && q + 1 < re) {
+            q++;
+            c = *q;
+            if (c == '\n') continue;
+        }
+        if (n + 1 < cap) out[n++] = c;
+        else trunc = 1;
+    }
+    out[n] = '\0';
+    return trunc;
+}
+
+/* One option value or statement, applied to the accumulator. */
+static void db_apply(DbAcc *a, DbKind kind, const DbOpt *o, const char *val, size_t off,
+                     const char *rs, const char *re, int val_trunc)
+{
+    const char *why = "";
+    char dec[DB_WORD_MAX];
+    if (o->kind == OP_STMT || o->kind == OP_INIT) {
+        /* The statement as the shell passes it, backslashes kept as bash keeps them. */
+        if (db_decode(rs, re, dec, sizeof dec)) val_trunc = 1;
+        if (strlen(dec) >= off) val = dec + off;
+    }
+    switch (o->kind) {
+    case OP_HELP: a->have_help = 1; break;
+    case OP_RMODE: a->have_mode = 1; break;
+    case OP_STMT:
+        a->n_stmt++;
+        if (val_trunc) { a->trunc = 1; break; }
+        if (kind == DBK_MONGO) {
+            CmdSafetyLevel l = db_mongo_level(val, rs, re, &why);
+            db_raise(a, l, why);
+        } else {
+            CmdSafetyLevel l = db_sql_level(kind, val, rs, re, &why);
+            db_raise(a, l, why);
+        }
+        break;
+    case OP_HOST: db_note_host(a, val); break;
+    case OP_URI:
+        db_note_host(a, val);
+        db_raise(a, CMD_UNKNOWN, "connects with a connection string");
+        break;
+    case OP_SOCK: db_raise(a, CMD_UNKNOWN, "connects through a socket path"); break;
+    case OP_DBNAME: db_psql_dbname(a, val); break;
+    case OP_OUT:
+        if (val[0] == '|') db_raise(a, CMD_CRITICAL, "pipes output to a command");
+        else db_raise(a, CMD_WRITE, "writes output to a file");
+        break;
+    case OP_WFILE: db_raise(a, CMD_WRITE, "reads or writes a file"); break;
+    case OP_WFLAG: db_raise(a, CMD_WRITE, "a mode that writes or reads statements from stdin"); break;
+    case OP_CRIT: db_raise(a, CMD_CRITICAL, "runs a program"); break;
+    case OP_INIT: {
+        CmdSafetyLevel l = db_sql_level(kind, val, rs, re, &why);
+        if (l < CMD_WRITE) { l = CMD_WRITE; why = "runs a statement before the one given"; }
+        db_raise(a, l, why);
+        break;
+    }
+    case OP_SETVAR: {
+        const char *q = val;
+        int ok = isalpha((unsigned char)*q) || *q == '_';
+        while (db_ident_char(*q)) q++;
+        if (*q == '=') {
+            q++;
+            while (db_ident_char(*q) || *q == '.' || *q == ',' || *q == ':' || *q == '-') q++;
+        }
+        if (!ok || *q) db_raise(a, CMD_WRITE, "sets a variable to something unusual");
+        break;
+    }
+    case OP_PSET: {
+        static const char *const names[] = {
+            "format", "border", "expanded", "null", "fieldsep", "recordsep", "tuples_only",
+            "footer", "title", "tableattr", "columns", "numericlocale", "linestyle",
+            "unicode_border_linestyle", NULL
+        };
+        size_t nl = strcspn(val, "=");
+        int ok = 0;
+        for (int i = 0; names[i]; i++)
+            if (strlen(names[i]) == nl && memcmp(names[i], val, nl) == 0) ok = 1;
+        if (!ok) db_raise(a, CMD_WRITE, "sets a print option that is not on the allow-list");
+        break;
+    }
+    default: break;
+    }
+}
+
+static int db_opt_has_value(int k)
+{
+    return k == OP_VAL || k == OP_STMT || k == OP_HOST || k == OP_URI || k == OP_SOCK ||
+           k == OP_DBNAME || k == OP_OUT || k == OP_WFILE || k == OP_INIT || k == OP_CRIT ||
+           k == OP_SETVAR || k == OP_PSET;
+}
+
+static __attribute__((noinline)) CmdSafetyLevel scan_db_cli_args(const char *base, size_t bl, const char *p,
                                        const char *end, const char **why)
 {
-    int is_redis = tok_eq(base, bl, "redis-cli");
-    int is_sqlite = tok_eq(base, bl, "sqlite3");
-    int is_psql = tok_eq(base, bl, "psql");
-    int is_mongo = tok_eq(base, bl, "mongo") || tok_eq(base, bl, "mongosh");
-    CmdSafetyLevel level = CMD_READ;
-    int have_stmt = 0, have_help = 0, positional = 0, trunc_seen = 0;
-    char w[DB_WORD_MAX], sqlbuf[DB_WORD_MAX];
+    DbKind kind;
+    const DbOpt *tab;
+    int cluster = 0;
+    if (tok_eq_ci(base, bl, "psql")) { kind = DBK_PSQL; tab = db_psql_opts; cluster = 1; }
+    else if (tok_eq_ci(base, bl, "sqlite3")) { kind = DBK_SQLITE; tab = db_sqlite_opts; }
+    else if (tok_eq_ci(base, bl, "redis-cli") || tok_eq_ci(base, bl, "valkey-cli")) {
+        kind = DBK_REDIS; tab = db_redis_opts;
+    } else if (tok_eq_ci(base, bl, "mongo") || tok_eq_ci(base, bl, "mongosh")) {
+        kind = DBK_MONGO; tab = db_mongo_opts;
+    } else { kind = DBK_MYSQL; tab = db_mysql_opts; cluster = 1; }
+
+    DbAcc a = { CMD_READ, "", 0, 0, 0, 0 };
+    int positional = 0, after_dd = 0;
+    char verb[128], sub[128];
+    int have_verb = 0;
+    char w[DB_WORD_MAX], v[DB_WORD_MAX];
     int tr;
     const char *rs, *re;
-    *why = "";
+    verb[0] = sub[0] = '\0';
 
-    if (db_has_stdin_redirect(p, end)) { level = CMD_WRITE; *why = "runs a script from stdin"; }
+    if (seg_piped_in) db_raise(&a, CMD_WRITE, "reads statements piped in");
+    if (db_has_stdin_redirect(p, end)) db_raise(&a, CMD_WRITE, "runs a script from stdin");
 
     while (next_shell_word(&p, end, w, sizeof w, &tr, &rs, &re)) {
-        const char *sql = NULL;
-        CmdSafetyLevel l = CMD_READ;
-        const char *lw = "";
-        if (tr) { trunc_seen = 1; continue; }
-        if (is_redis) {
-            if (strcmp(w, "--version") == 0 || strcmp(w, "-v") == 0 || strcmp(w, "--help") == 0) {
-                have_help = 1;
-                continue;
-            }
-            if (w[0] == '-' && w[1]) {
-                if (db_flag_takes_value(base, bl, w)) {
-                    const char *q = p;
-                    char skip[DB_WORD_MAX];
-                    int t2; const char *a, *b;
-                    (void)next_shell_word(&q, end, skip, sizeof skip, &t2, &a, &b);
-                    p = q;
+        if (tr) { a.trunc = 1; continue; }
+        if (!after_dd && strcmp(w, "--") == 0) { after_dd = 1; continue; }
+        if (!after_dd && w[0] == '-' && w[1] &&
+            !(kind == DBK_REDIS && positional > 0 && (isdigit((unsigned char)w[1])))) {
+            const DbOpt *o = NULL;
+            const char *eq = NULL;
+            size_t nl;
+            if (cluster && w[1] != '-') {
+                /* "-sNe": letters in turn; the first that takes a value
+                 * keeps the rest of the word, or the next word, for it. */
+                for (size_t i = 1; w[i]; i++) {
+                    char key[3] = { '-', w[i], '\0' };
+                    o = db_opt_find(tab, key, 2, 0);
+                    if (!o) { db_raise(&a, CMD_WRITE, "an option outside the known-safe set"); break; }
+                    if (o->kind == OP_HELP) { a.have_help = 1; continue; }
+                    if (o->kind == OP_PASS) break;   /* the rest of the word is the password */
+                    if (!db_opt_has_value(o->kind)) {
+                        if (o->kind == OP_WFLAG) db_raise(&a, CMD_WRITE, "a mode that writes or reads statements from stdin");
+                        continue;
+                    }
+                    const char *val = w + i + 1;
+                    const char *vrs = rs, *vre = re;
+                    size_t voff = i + 1;
+                    int vt = 0;
+                    if (!*val) {
+                        int t2;
+                        voff = 0;
+                        if (next_shell_word(&p, end, v, sizeof v, &t2, &vrs, &vre)) { val = v; vt = t2; }
+                        else val = "";
+                    }
+                    db_apply(&a, kind, o, val, voff, vrs, vre, vt);
+                    break;
                 }
                 continue;
             }
-            if (!positional++) {
-                l = db_redis_level(w, &lw);
-                have_stmt = 1;
-                if (l > level) { level = l; *why = lw; }
-            }
-            continue;
-        }
-        if (strcmp(w, "--version") == 0 || strcmp(w, "-V") == 0 || strcmp(w, "-version") == 0 ||
-            strcmp(w, "--help") == 0 || strcmp(w, "-help") == 0 || strcmp(w, "-?") == 0) {
-            have_help = 1;
-            continue;
-        }
-        /* Statement-carrying options. */
-        if (strcmp(w, "-e") == 0 || strcmp(w, "--execute") == 0 ||
-            strcmp(w, "--command") == 0 || strcmp(w, "--eval") == 0 ||
-            (is_psql && strcmp(w, "-c") == 0) || (is_sqlite && strcmp(w, "-cmd") == 0)) {
-            int t2; const char *a, *b;
-            if (next_shell_word(&p, end, sqlbuf, sizeof sqlbuf, &t2, &a, &b) && !t2) sql = sqlbuf;
-            else { trunc_seen = 1; continue; }
-        } else if (strncmp(w, "--execute=", 10) == 0) sql = w + 10;
-        else if (strncmp(w, "--command=", 10) == 0) sql = w + 10;
-        else if (strncmp(w, "--eval=", 7) == 0) sql = w + 7;
-        else if (!is_mongo && !is_sqlite && w[0] == '-' && w[1] == 'e' && w[2]) sql = w + 2;
-        else if (is_psql && w[0] == '-' && w[1] == 'c' && w[2]) sql = w + 2;
-        else if (strcmp(w, "-f") == 0 || strcmp(w, "--file") == 0 || strncmp(w, "--file=", 7) == 0 ||
-                 strcmp(w, "-init") == 0) {
-            if (level < CMD_WRITE) { level = CMD_WRITE; *why = "runs a script file"; }
-            have_stmt = 1;
-            if (!strchr(w, '=')) {
-                char v[DB_WORD_MAX];
-                int t2; const char *a, *b;
-                (void)next_shell_word(&p, end, v, sizeof v, &t2, &a, &b);
-            }
-            continue;
-        } else if (w[0] == '-' && w[1]) {
-            if (db_flag_takes_value(base, bl, w)) {
-                char v[DB_WORD_MAX];
-                int t2; const char *a, *b;
-                (void)next_shell_word(&p, end, v, sizeof v, &t2, &a, &b);
-            }
-            continue;
-        } else {
-            /* Positional: sqlite3's first is the database, later ones are
-             * statements; mongo's is a host/db or a script file. */
-            positional++;
-            if (is_sqlite && positional >= 2) sql = w;
-            else if (is_mongo && strlen(w) > 3 && strcmp(w + strlen(w) - 3, ".js") == 0) {
-                if (level < CMD_WRITE) { level = CMD_WRITE; *why = "runs a script file"; }
-                have_stmt = 1;
+            eq = strchr(w, '=');
+            nl = eq ? (size_t)(eq - w) : strlen(w);
+            if (w[1] != '-' && kind == DBK_SQLITE) o = db_opt_find(tab, w, nl, 0);
+            else if (w[1] == '-' && kind == DBK_SQLITE) o = db_opt_find(tab, w + 1, nl - 1, 0);
+            else o = db_opt_find(tab, w, nl, w[1] == '-');
+            if (!o) {
+                db_raise(&a, CMD_WRITE, "an option outside the known-safe set");
                 continue;
-            } else continue;
-        }
-        have_stmt = 1;
-        if (is_mongo) {
-            static const char *const mongo_bad[] = {
-                "drop", "remove", "delete", "deleteOne", "deleteMany", "update", "insert",
-                "save", "eval", "load", "run", "function", "dropDatabase", "shutdownServer",
-                "runCommand", "adminCommand", "createCollection", "rename", "sleep",
-                "forEach", "map", "getSiblingDB", NULL
-            };
-            static const char *const mongo_crit[] = {
-                "drop", "dropDatabase", "remove", "deleteMany", "deleteOne", "shutdownServer", NULL
-            };
-            if (db_has_any_word(sql, mongo_crit)) { l = CMD_CRITICAL; lw = "destructive command"; }
-            else if (strchr(sql, ';') || strstr(sql, "=>") || strchr(sql, '$') ||
-                     db_has_any_word(sql, mongo_bad)) { l = CMD_WRITE; lw = "script that is not read-only"; }
-            else {
-                const char *s = sql;
-                while (*s == ' ') s++;
-                int ok = tok_prefix_ci(s, strlen(s), "db.") &&
-                         (strstr(s, ".find(") || strstr(s, ".findOne(") ||
-                          strstr(s, ".countDocuments(") || strstr(s, ".count(") ||
-                          strstr(s, ".getCollectionNames(") || strstr(s, ".stats("));
-                if (tok_prefix_ci(s, strlen(s), "show ")) ok = 1;
-                if (!ok) { l = CMD_WRITE; lw = "script that is not read-only"; }
             }
-        } else {
-            l = db_sql_level(sql, &lw);
+            if (o->kind == OP_WFLAG) { db_raise(&a, CMD_WRITE, "a mode that writes or reads statements from stdin"); continue; }
+            if (!db_opt_has_value(o->kind)) {
+                if (o->kind == OP_HELP) a.have_help = 1;
+                else if (o->kind == OP_RMODE) a.have_mode = 1;
+                continue;
+            }
+            const char *val = eq ? eq + 1 : NULL;
+            const char *vrs = rs, *vre = re;
+            size_t voff = eq ? nl + 1 : 0;
+            int vt = 0;
+            if (!val) {
+                int t2;
+                if (next_shell_word(&p, end, v, sizeof v, &t2, &vrs, &vre)) { val = v; vt = t2; }
+                else val = "";
+            }
+            db_apply(&a, kind, o, val, voff, vrs, vre, vt);
+            continue;
         }
-        if (l > level) { level = l; *why = lw; }
+        /* A positional word. */
+        positional++;
+        switch (kind) {
+        case DBK_MYSQL:
+            if (!db_plain_name(w)) db_raise(&a, CMD_UNKNOWN, "a database name that is not plain");
+            break;
+        case DBK_PSQL:
+            if (positional == 1) db_psql_dbname(&a, w);
+            else if (!db_plain_name(w)) db_raise(&a, CMD_UNKNOWN, "a user name that is not plain");
+            break;
+        case DBK_SQLITE:
+            if (positional == 1) {
+                if (!db_plain_name(w) && strcmp(w, ":memory:") != 0)
+                    db_raise(&a, CMD_UNKNOWN, "a database file name that is not plain");
+            } else {
+                DbOpt stmt = { "(statement)", OP_STMT };
+                db_apply(&a, kind, &stmt, w, 0, rs, re, 0);
+            }
+            break;
+        case DBK_REDIS:
+            if (positional == 1) { db_copy(verb, sizeof verb, w); have_verb = 1; }
+            else {
+                if (positional == 2) db_copy(sub, sizeof sub, w);
+                if (!db_redis_plain_arg(w)) db_raise(&a, CMD_UNKNOWN, "an argument that is not plain");
+            }
+            break;
+        case DBK_MONGO: {
+            size_t wl = strlen(w);
+            if (wl > 3 && strcmp(w + wl - 3, ".js") == 0) db_raise(&a, CMD_WRITE, "runs a script file");
+            else if (!db_plain_name(w) || strchr(w, '/') || strchr(w, ':') || strchr(w, '.')) {
+                db_note_host(&a, w);
+                db_raise(&a, CMD_UNKNOWN, "connects to another host");
+            }
+            break;
+        }
+        }
     }
-    if (trunc_seen && level < CMD_WRITE) { level = CMD_WRITE; *why = "arguments too long to check"; }
-    if (!have_stmt && !have_help && level < CMD_UNKNOWN) {
-        level = CMD_UNKNOWN;
-        *why = "opens a session or reads statements from stdin";
+    if (kind == DBK_REDIS && have_verb) {
+        const char *rw = "";
+        CmdSafetyLevel l = db_redis_level(verb, sub, &rw);
+        a.n_stmt++;
+        db_raise(&a, l, rw);
     }
-    return level;
+    if (a.trunc) db_raise(&a, CMD_WRITE, "arguments too long to check");
+    if (a.n_stmt > 1)
+        db_raise(&a, CMD_WRITE, kind == DBK_MONGO ? "more than one script" : "more than one SQL statement");
+    if (a.n_stmt == 0 && !a.have_help && !a.have_mode)
+        db_raise(&a, CMD_UNKNOWN, "opens a session or reads statements from stdin");
+    *why = a.why;
+    return a.level;
 }
 
 /* ----- Flag-and-argument hardening helpers -----
@@ -2938,28 +3660,80 @@ static void sens_host_of(const char *a, const char **h, size_t *hl)
 }
 
 static _Thread_local char sens_phrase[CMD_REASON_MAX];
-static _Thread_local char sens_net_phrase[CMD_REASON_MAX];
 static _Thread_local int sens_cmd_rules = 0;
+
+/* The network marker: how many times it was noted, and the destinations
+ * (host names) that came with it, in the order found. */
+#define SENS_NET_KEEP 4
+#define SENS_NET_HOST_MAX 160
+static _Thread_local char sens_net_host[SENS_NET_KEEP][SENS_NET_HOST_MAX];
+static _Thread_local int sens_net_stored = 0;
+static _Thread_local int sens_net_any = 0;
+
+static void sens_net_reset(void)
+{
+    sens_net_stored = 0;
+    sens_net_any = 0;
+}
 
 static void sens_note(const char *phrase)
 {
     if (!sens_phrase[0]) snprintf(sens_phrase, sizeof sens_phrase, "%s", phrase);
 }
 
-/* Notes "reaches the network: <host>" (or the bare phrase without a host).
- * The network marker rides the sensitive bit: a command that sends data to
- * a host of the model's choosing never runs unattended, at any policy. It is
- * kept apart from the first-found phrase and used only when no credential,
- * history or environment phrase exists, so "cat ~/.ssh/id_rsa | nc h 1"
- * still says what it reads. */
+/* Notes that the command reaches the network, with the host when one is
+ * known. The marker rides the sensitive bit: a command that sends data to a
+ * host of the model's choosing never runs unattended, at any policy. The
+ * hosts are kept apart from the first-found phrase and used only when no
+ * credential, history or environment phrase exists, so
+ * "cat ~/.ssh/id_rsa | nc h 1" still says what it reads. A host longer than
+ * the room keeps its tail, which is the domain that receives the data. */
 static void sens_note_net(const char *host, size_t host_len)
 {
-    char ph[CMD_REASON_MAX];
-    if (host && host_len > 0)
-        snprintf(ph, sizeof ph, SENS_NET_PREFIX ": %.*s", (int)host_len, host);
-    else
-        snprintf(ph, sizeof ph, "%s", SENS_NET_PREFIX);
-    if (!sens_net_phrase[0]) snprintf(sens_net_phrase, sizeof sens_net_phrase, "%s", ph);
+    sens_net_any = 1;
+    if (!host || host_len == 0) return;
+    if (host_len >= SENS_NET_HOST_MAX) {
+        host += host_len - (SENS_NET_HOST_MAX - 1);
+        host_len = SENS_NET_HOST_MAX - 1;
+    }
+    for (int i = 0; i < sens_net_stored; i++)
+        if (strlen(sens_net_host[i]) == host_len && ci_memcmp(sens_net_host[i], host, host_len) == 0)
+            return;
+    if (sens_net_stored >= SENS_NET_KEEP) return;
+    memcpy(sens_net_host[sens_net_stored], host, host_len);
+    sens_net_host[sens_net_stored][host_len] = '\0';
+    sens_net_stored++;
+}
+
+/* "reaches the network: a, b" in at most CMD_REASON_MAX - 1 bytes; each name
+ * that does not fit is cut from its head ("...tail"). 0 when nothing was
+ * noted. */
+static int sens_net_phrase_build(char *out, size_t cap)
+{
+    if (!sens_net_any) return 0;
+    int shown = sens_net_stored > 3 ? 3 : sens_net_stored;
+    if (shown == 0) {
+        snprintf(out, cap, "%s", SENS_NET_PREFIX);
+        return 1;
+    }
+    size_t room = cap - 1 - (sizeof SENS_NET_PREFIX ": " - 1);
+    size_t each = (room - (size_t)(shown - 1) * 2) / (size_t)shown;
+    size_t o = (size_t)snprintf(out, cap, "%s: ", SENS_NET_PREFIX);
+    for (int i = 0; i < shown; i++) {
+        const char *h = sens_net_host[i];
+        size_t hl = strlen(h);
+        if (i > 0 && o + 2 < cap) { out[o++] = ','; out[o++] = ' '; }
+        if (hl <= each) {
+            memcpy(out + o, h, hl);
+            o += hl;
+        } else {
+            memcpy(out + o, "...", 3);
+            memcpy(out + o + 3, h + hl - (each - 3), each - 3);
+            o += each;
+        }
+    }
+    out[o] = '\0';
+    return 1;
 }
 
 static int sens_ci_eq(const char *a, size_t al, const char *lit)
@@ -3128,7 +3902,16 @@ static const char *sens_path_phrase(const char *t, size_t n)
             sens_ci_eq(cs, cl, "secrets.yaml") ||
             sens_ci_suffix(cs, cl, ".p12") || sens_ci_suffix(cs, cl, ".pfx") ||
             sens_ci_suffix(cs, cl, ".kdbx") ||
-            (sens_ci_prefix(cs, cl, "ssh_host_") && sens_ci_suffix(cs, cl, "_key")) ||
+            (sens_ci_prefix(cs, cl, "ssh_host_") &&
+             (sens_ci_suffix(cs, cl, "_key") || memchr(cs, '*', cl) || memchr(cs, '?', cl) ||
+              memchr(cs, '[', cl))) ||
+            (prev && sens_ci_eq(prev, prev_len, "ssh") &&
+             (memchr(cs, '*', cl) || memchr(cs, '?', cl) || memchr(cs, '[', cl))) ||
+            sens_ci_eq(cs, cl, ".htpasswd") || sens_ci_prefix(cs, cl, "terraform.tfstate") ||
+            sens_ci_suffix(cs, cl, ".keytab") ||
+            sens_ci_eq(cs, cl, "application_default_credentials.json") ||
+            sens_ci_eq(cs, cl, ".s3cfg") ||
+            (sens_ci_prefix(cs, cl, "client_secret") && sens_ci_suffix(cs, cl, ".json")) ||
             (prev && sens_ci_eq(prev, prev_len, ".docker") && sens_ci_eq(cs, cl, "config.json")) ||
             (prev && sens_ci_eq(prev, prev_len, "gh") && sens_ci_eq(cs, cl, "hosts.yml")) ||
             sens_ci_eq(cs, cl, ".git-credentials") ||
@@ -3179,27 +3962,305 @@ static int sens_is_word_break(char c)
            c == '&' || c == '<' || c == '>' || c == '(' || c == ')';
 }
 
-/* 1 when a word names a network location: a UNC path (\\\\host\\share, seen
- * here as //host/share, also after a '=' as in --file=//host/x) or a bash
- * /dev/tcp or /dev/udp socket. */
-static int sens_word_is_net(const char *t, size_t n)
+/* ----- Where a command reaches the network, read from its decoded words -----
+ *
+ * The text of a segment is decoded the way a shell reads it ('...', "...",
+ * $'...' and backslashes resolved), into words, each tagged as an ordinary
+ * word or the target of a redirection. A second reading keeps backslashes
+ * (a Windows path). On the words: a UNC path (\\host\share or //host/share,
+ * also after "--opt="), a bash /dev/tcp or /dev/udp socket, a scheme://
+ * address, a proxy or host variable ("PGHOST=x"), and the .NET network
+ * classes. echo and printf only print their arguments, and grep, sed and awk
+ * take a pattern or a script, which is data and not a destination. */
+
+#define SENS_W_ARG 1
+#define SENS_W_REDIR 2
+
+/* Decodes seg[0..n) into out (room for 2 * n + 4 bytes); returns its length.
+ * Each word is introduced by SENS_W_ARG or SENS_W_REDIR. bs_literal keeps
+ * every backslash. */
+static size_t sens_decode_words(const char *seg, size_t n, char *out, int bs_literal)
 {
-    for (size_t i = 0; i + 2 < n; i++) {
-        const char *hs = NULL;
-        if ((i == 0 || t[i - 1] == '=') && t[i] == '/' && t[i + 1] == '/' &&
-            t[i + 2] != '/' && t[i + 2] != '\0')
-            hs = t + i + 2;
-        else if (t[i] == '/' && i + 9 <= n && ci_memcmp(t + i, "/dev/", 5) == 0 &&
-                 (ci_memcmp(t + i + 5, "tcp/", 4) == 0 || ci_memcmp(t + i + 5, "udp/", 4) == 0))
-            hs = t + i + 9;
-        if (hs) {
-            size_t hl = 0;
-            while (hs + hl < t + n && hs[hl] != '/' && hs[hl] != '@' && hs[hl] != ':') hl++;
-            sens_note_net(hs, hl);
-            return 1;
+    size_t o = 0;
+    int in_word = 0, redir = 0;
+#define SENS_PUT(ch) do { if (!in_word) { out[o++] = (char)(redir ? SENS_W_REDIR : SENS_W_ARG); \
+                                          in_word = 1; redir = 0; } out[o++] = (char)(ch); } while (0)
+#define SENS_BEGIN() do { if (!in_word) { out[o++] = (char)(redir ? SENS_W_REDIR : SENS_W_ARG); \
+                                          in_word = 1; redir = 0; } } while (0)
+    for (size_t i = 0; i < n; i++) {
+        char c = seg[i];
+        if (c == '\'') {
+            SENS_BEGIN();
+            for (i++; i < n && seg[i] != '\''; i++) out[o++] = seg[i];
+            continue;
+        }
+        if (c == '"') {
+            SENS_BEGIN();
+            for (i++; i < n && seg[i] != '"'; i++) {
+                if (seg[i] == '\\' && i + 1 < n && !bs_literal && strchr("$`\"\\\n", seg[i + 1])) {
+                    i++;
+                    if (seg[i] == '\n') continue;
+                }
+                out[o++] = seg[i];
+            }
+            continue;
+        }
+        if (c == '$' && i + 1 < n && seg[i + 1] == '\'') {
+            SENS_BEGIN();
+            for (i += 2; i < n && seg[i] != '\''; i++) {
+                if (seg[i] != '\\' || i + 1 >= n) { out[o++] = seg[i]; continue; }
+                char e = seg[++i];
+                switch (e) {
+                case 'n': out[o++] = '\n'; break;
+                case 't': out[o++] = '\t'; break;
+                case 'r': out[o++] = '\r'; break;
+                case 'a': out[o++] = '\a'; break;
+                case 'b': out[o++] = '\b'; break;
+                case 'f': out[o++] = '\f'; break;
+                case 'v': out[o++] = '\v'; break;
+                case 'e': case 'E': out[o++] = 0x1b; break;
+                case 'x': {
+                    int v = 0, k = 0;
+                    while (k < 2 && i + 1 < n && isxdigit((unsigned char)seg[i + 1])) {
+                        char h = seg[++i];
+                        v = v * 16 + (h <= '9' ? h - '0' : (h | 0x20) - 'a' + 10);
+                        k++;
+                    }
+                    if (k) out[o++] = (char)v;
+                    break;
+                }
+                default:
+                    if (e >= '0' && e <= '7') {
+                        int v = e - '0', k = 1;
+                        while (k < 3 && i + 1 < n && seg[i + 1] >= '0' && seg[i + 1] <= '7') {
+                            v = v * 8 + (seg[++i] - '0');
+                            k++;
+                        }
+                        out[o++] = (char)v;
+                    } else out[o++] = e;
+                }
+            }
+            continue;
+        }
+        if (c == '\\' && !bs_literal && i + 1 < n) {
+            i++;
+            if (seg[i] != '\n') SENS_PUT(seg[i]);
+            continue;
+        }
+        if (c == ' ' || c == '\t' || c == '\n' || c == '\r' || c == '(' || c == ')' ||
+            c == ';' || c == '&' || c == '|') {
+            in_word = 0;
+            continue;
+        }
+        if (c == '<' || c == '>') {
+            in_word = 0;
+            while (i + 1 < n && (seg[i + 1] == '<' || seg[i + 1] == '>' || seg[i + 1] == '&' ||
+                                 seg[i + 1] == '|'))
+                i++;
+            redir = !(i + 1 < n && seg[i + 1] == '(');
+            continue;
+        }
+        SENS_PUT(c);
+    }
+#undef SENS_PUT
+#undef SENS_BEGIN
+    return o;
+}
+
+/* A UNC path or a /dev/tcp socket named by one decoded word: notes the host
+ * and returns 1. */
+static int sens_word_unc(const char *t, size_t n)
+{
+    size_t k = 0;
+    int bs = 0;
+    while (k < n && (t[k] == '/' || t[k] == '\\')) {
+        if (t[k] == '\\') bs = 1;
+        k++;
+    }
+    if (k < 2 || k >= n || (!bs && k > 2)) return 0;
+    const char *h = t + k;
+    size_t rem = n - k;
+    if ((h[0] == '?' || h[0] == '.') && rem > 1 && (h[1] == '/' || h[1] == '\\')) {
+        h += 2;
+        rem -= 2;
+        if (rem >= 4 && ci_memcmp(h, "UNC", 3) == 0 && (h[3] == '/' || h[3] == '\\')) {
+            h += 4;
+            rem -= 4;
+        } else return 0;
+    }
+    if (rem == 0 || !(isalnum((unsigned char)h[0]) || h[0] == '[')) return 0;
+    size_t hl = 0;
+    while (hl < rem && h[hl] != '/' && h[hl] != '\\') hl++;
+    sens_note_net(h, hl);
+    return 1;
+}
+
+static void sens_word_devtcp(const char *t, size_t n)
+{
+    for (size_t i = 0; i + 9 <= n; i++) {
+        if (t[i] != '/' || ci_memcmp(t + i, "/dev/", 5) != 0) continue;
+        if (ci_memcmp(t + i + 5, "tcp/", 4) != 0 && ci_memcmp(t + i + 5, "udp/", 4) != 0) continue;
+        const char *h = t + i + 9;
+        size_t hl = 0;
+        while (i + 9 + hl < n && h[hl] != '/') hl++;
+        sens_note_net(h, hl);
+        return;
+    }
+}
+
+/* A scheme://host address anywhere in the word. */
+static void sens_word_scheme(const char *t, size_t n)
+{
+    for (size_t i = 0; i + 3 <= n; i++) {
+        if (t[i] != ':' || t[i + 1] != '/' || t[i + 2] != '/') continue;
+        size_t s = i;
+        while (s > 0 && (isalnum((unsigned char)t[s - 1]) || t[s - 1] == '+' ||
+                         t[s - 1] == '-' || t[s - 1] == '.'))
+            s--;
+        if (i - s < 2 || !isalpha((unsigned char)t[s])) continue;
+        char hb[SENS_NET_HOST_MAX];
+        size_t take = n - s;
+        if (take >= sizeof hb) take = sizeof hb - 1;
+        memcpy(hb, t + s, take);
+        hb[take] = '\0';
+        const char *h;
+        size_t hl;
+        sens_host_of(hb, &h, &hl);
+        while (hl > 0 && (h[hl - 1] == ')' || h[hl - 1] == ',' || h[hl - 1] == ';')) hl--;
+        sens_note_net(h, hl);
+        return;
+    }
+}
+
+/* Variables that point a client at a host or a proxy. */
+static int sens_name_is_host_var(const char *n, size_t len)
+{
+    static const char *const exact[] = {
+        "PGHOST", "PGHOSTADDR", "MYSQL_HOST", "REDIS_HOST", "DOCKER_HOST", "REDISCLI_HOST",
+        "KUBERNETES_MASTER", "AWS_ENDPOINT_URL", "REDIS_URL", "DATABASE_URL", NULL
+    };
+    for (int i = 0; exact[i]; i++)
+        if (sens_ci_eq(n, len, exact[i])) return 1;
+    return len > 6 && ci_memcmp(n + len - 6, "_PROXY", 6) == 0;
+}
+
+static void sens_word_hostvar(const char *t, size_t n)
+{
+    size_t k = 0;
+    while (k < n && (isalnum((unsigned char)t[k]) || t[k] == '_')) k++;
+    if (k == 0 || k >= n || t[k] != '=' || isdigit((unsigned char)t[0])) return;
+    if (!sens_name_is_host_var(t, k) || k + 1 >= n) return;
+    char hb[SENS_NET_HOST_MAX];
+    size_t take = n - k - 1;
+    if (take >= sizeof hb) take = sizeof hb - 1;
+    memcpy(hb, t + k + 1, take);
+    hb[take] = '\0';
+    const char *h;
+    size_t hl;
+    sens_host_of(hb, &h, &hl);
+    if (hl == 0 || tok_eq_ci(h, hl, "localhost") || tok_eq(h, hl, "127.0.0.1") || tok_eq(h, hl, "::1"))
+        return;
+    sens_note_net(h, hl);
+}
+
+/* The words one reading splits into. */
+static void sens_scan_net_reading(const char *d, size_t m, int scheme_too, int bs_reading)
+{
+    /* The command word: past assignments and the shell's own keywords. */
+    int cmd_exempt = 0;    /* echo, printf: every plain word is data */
+    int pat_cmd = 0;       /* grep, sed, awk: the first plain word is a pattern or script */
+    int seen_cmd = 0, skip_next = 0, pat_left = 0;
+    for (size_t i = 0; i < m;) {
+        int kind = (unsigned char)d[i];
+        size_t st = i + 1;
+        size_t e = st;
+        while (e < m && (unsigned char)d[e] != SENS_W_ARG && (unsigned char)d[e] != SENS_W_REDIR) e++;
+        const char *t = d + st;
+        size_t n = e - st;
+        i = e;
+        if (!seen_cmd && kind == SENS_W_ARG) {
+            static const char *const peel[] = {
+                "{", "}", "!", "exec", "builtin", "command", "if", "then", "else", "elif", "while",
+                "until", "do", "time", "nohup", "env", NULL
+            };
+            int isassign = 0;
+            if (n > 0 && (isalpha((unsigned char)t[0]) || t[0] == '_')) {
+                size_t k = 0;
+                while (k < n && (isalnum((unsigned char)t[k]) || t[k] == '_')) k++;
+                isassign = k < n && t[k] == '=';
+            }
+            int peeled = 0;
+            for (int k = 0; peel[k]; k++)
+                if (strlen(peel[k]) == n && memcmp(peel[k], t, n) == 0) peeled = 1;
+            if (!isassign && !peeled) {
+                size_t bl2;
+                const char *b = strip_path(t, n, &bl2);
+                static const char *const greps[] = {
+                    "grep", "egrep", "fgrep", "rg", "ag", "ack", "sed", "awk", "gawk", "mawk", "zgrep", NULL
+                };
+                seen_cmd = 1;
+                if (sens_ci_eq(b, bl2, "echo") || sens_ci_eq(b, bl2, "printf")) cmd_exempt = 1;
+                for (int k = 0; greps[k]; k++)
+                    if (sens_ci_eq(b, bl2, greps[k])) pat_cmd = 1;
+                pat_left = pat_cmd ? 1 : 0;
+                continue;
+            }
+        } else if (seen_cmd && kind == SENS_W_ARG && pat_cmd) {
+            if (skip_next) { skip_next = 0; continue; }
+            if (n > 0 && t[0] == '-') {
+                if ((n == 2 && (t[1] == 'e' || t[1] == 'f')) || tok_eq(t, n, "--regexp") ||
+                    tok_eq(t, n, "--expression") || tok_eq(t, n, "--file")) {
+                    skip_next = 1;
+                    pat_left = 0;
+                }
+            } else if (pat_left > 0) {
+                pat_left--;
+                continue;
+            }
+        }
+        /* A variable that points a client at a host, whatever the command. */
+        sens_word_hostvar(t, n);
+        int data = seen_cmd && kind == SENS_W_ARG;   /* a plain argument, not a redirect target */
+        if (data && cmd_exempt) continue;            /* echo "//evil/x" prints a string */
+        if (!sens_word_unc(t, n) && n > 0 && t[0] == '-') {
+            const char *eq = memchr(t, '=', n);
+            if (eq) (void)sens_word_unc(eq + 1, n - (size_t)(eq + 1 - t));
+        }
+        if (!bs_reading) {
+            sens_word_devtcp(t, n);
+            if (scheme_too && !(data && pat_cmd)) sens_word_scheme(t, n);
         }
     }
+}
+
+/* 1 when the lower- or upper-case text `lit` (lower case) is in s[0..n). */
+static int sens_has_ci(const char *s, size_t n, const char *lit)
+{
+    size_t ll = strlen(lit);
+    for (size_t i = 0; i + ll <= n; i++)
+        if (ci_memcmp(s + i, lit, ll) == 0) return 1;
     return 0;
+}
+
+static void sens_scan_net(const char *seg, size_t n, int scheme_too)
+{
+    char stack_buf[1024];
+    char *buf = stack_buf;
+    if (2 * n + 4 > sizeof stack_buf) {
+        buf = (char *)malloc(2 * n + 4);
+        if (!buf) { sens_note_net(NULL, 0); return; }
+    }
+    size_t m = sens_decode_words(seg, n, buf, 0);
+    sens_scan_net_reading(buf, m, scheme_too, 0);
+    if (memchr(seg, '\\', n)) {
+        m = sens_decode_words(seg, n, buf, 1);
+        sens_scan_net_reading(buf, m, scheme_too, 1);
+    }
+    /* The .NET network classes, on the plain text. */
+    if (scheme_too && (sens_has_ci(seg, n, "net.webclient") || sens_has_ci(seg, n, "net.sockets") ||
+                       sens_has_ci(seg, n, "system.net.http")))
+        sens_note_net(NULL, 0);
+    if (buf != stack_buf) free(buf);
 }
 
 /* The first sensitive phrase in one normalised reading, word by word. */
@@ -3212,7 +4273,6 @@ static const char *sens_scan_reading(const char *s, size_t n)
         while (i < n && !sens_is_word_break(s[i])) i++;
         if (i == st) continue;
         if (sens_var_in_word(s + st, i - st)) return SENS_VAR;
-        (void)sens_word_is_net(s + st, i - st);
         /* "--file=~/.netrc", "host:~/.ssh/id_rsa", "if=.env": the path is
          * the part after an '=' or ':'. */
         size_t a = st;
@@ -3232,6 +4292,7 @@ static const char *sens_scan_reading(const char *s, size_t n)
  * recursion depth. Allocation failure fails closed. */
 static __attribute__((noinline)) void sens_scan_text(const char *seg, size_t n)
 {
+    sens_scan_net(seg, n, sens_cmd_rules);
     char stack_buf[512];
     char *buf = stack_buf;
     if (n + 1 > sizeof stack_buf) {
@@ -3258,7 +4319,7 @@ static __attribute__((noinline)) void sens_scan_text(const char *seg, size_t n)
 /* ----- Command rules ----- */
 
 #define SENS_ARGS_MAX 12
-#define SENS_ARG_LEN 48
+#define SENS_ARG_LEN 160
 
 typedef struct {
     char a[SENS_ARGS_MAX][SENS_ARG_LEN];
@@ -3331,7 +4392,12 @@ static int sens_is_net_cmd(const char *base, size_t bl)
         "socat", "telnet", "ssh", "scp", "sftp", "rsync", "ftp", "tftp", "nmap", "whois",
         "iwr", "irm", "invoke-webrequest", "invoke-restmethod", "test-netconnection",
         "test-connection", "resolve-dnsname", "aria2c", "lynx", "w3m", "links", "http",
-        "https", "xh", "fetch", "drill", "delv", "arping", "hping3", NULL
+        "https", "xh", "fetch", "drill", "delv", "arping", "hping3",
+        "tnc", "bitsadmin", "nping", "fping", "httping", "masscan", "zmap", "iperf", "iperf3",
+        "snmpwalk", "snmpget", "snmpset", "snmpgetnext", "snmpbulkwalk", "ntpdate", "ntpq",
+        "rpcinfo", "showmount", "smbclient", "nmblookup", "kdig", "avahi-resolve", "resolvectl",
+        "systemd-resolve", "finger", "rsh", "rlogin", "mosh", "ldapsearch", "ldapwhoami", "ldapadd",
+        "nsupdate", "ab", "dnslookup", "mail", "mailx", "sendmail", "gh", "az", NULL
     };
     if (bl > 4 && ci_memcmp(base + bl - 4, ".exe", 4) == 0) bl -= 4;
     for (int i = 0; net[i]; i++)
@@ -3339,11 +4405,48 @@ static int sens_is_net_cmd(const char *base, size_t bl)
     return 0;
 }
 
-/* The destination of a network command, for the reason line only (every
- * invocation is marked whether or not a host is found): a URL argument; for
- * ssh, scp, sftp, rsync, telnet, nc and friends the first argument that is
- * not a flag or a flag's value (the part before ':' for host:path); for the
- * rest the last argument that is not a flag. */
+/* 1 when the only argument is a version or help flag: asking a client what it
+ * is reaches nothing. */
+static int sens_help_only(const SensArgs *g)
+{
+    static const char *const h[] = { "--version", "-V", "--help", "-version", "-help", "-?", NULL };
+    if (g->total != 1) return 0;
+    for (int i = 0; h[i]; i++)
+        if (strcmp(g->a[0], h[i]) == 0) return 1;
+    return 0;
+}
+
+/* 1 when `f` is a flag of curl, or of wget, that takes a separate value. */
+static int sens_client_value_flag(int wget, const char *f)
+{
+    static const char *const curl_v[] = {
+        "-H", "-d", "-o", "-X", "-A", "-e", "-u", "-x", "-T", "-F", "-b", "-c", "-m", "-w", "-K",
+        "-r", "-E", "-y", "-Y", "-z", "-C", "-D", "-U", "-Q", "-P", "--header", "--data",
+        "--data-raw", "--data-binary", "--data-urlencode", "--output", "--request",
+        "--user-agent", "--user", "--proxy", "--cookie", "--cookie-jar", "--max-time",
+        "--connect-timeout", "--referer", "--form", "--upload-file", "--cacert", "--cert",
+        "--key", "--resolve", "--retry", "--limit-rate", "--proxy-user", NULL
+    };
+    static const char *const wget_v[] = {
+        "-O", "-o", "-P", "-U", "-T", "-t", "-w", "-i", "-a", "-B", "-Q", "-e", "-l", "-I", "-X",
+        "-R", "-A", "-D", "--output-document", "--directory-prefix", "--user-agent", "--header",
+        "--post-data", "--post-file", "--timeout", "--tries", "--wait", "--execute",
+        "--proxy-user", "--http-user", "--http-password", "--user", "--password",
+        "--limit-rate", NULL
+    };
+    const char *const *l = wget ? wget_v : curl_v;
+    for (int i = 0; l[i]; i++)
+        if (strcmp(f, l[i]) == 0) return 1;
+    return 0;
+}
+
+/* The destinations of a network command, for the reason line (every
+ * invocation is marked whether or not a host is found): the host of each URL
+ * argument; failing that, for ssh, scp, sftp, rsync, telnet, nc and friends
+ * the first argument that is not a flag or a flag's value (the part before ':'
+ * for host:path), for curl and wget the first that is not a flag's value, for
+ * the rest the last argument that is not a flag; then a dig-style "@server"
+ * and a curl or wget proxy. */
 static void sens_net_rule(const char *base, size_t bl, const char *args)
 {
     static const char *const first_arg[] = {
@@ -3353,30 +4456,362 @@ static void sens_net_rule(const char *base, size_t bl, const char *args)
     static const char *const flag_vals = " -i -p -l -o -F -J -L -R -D -b -c -m -w -e -E -S -W -B -P -s -q -u ";
     SensArgs g;
     sens_args_read(&g, args);
-    const char *pick = NULL;
-    for (int i = 0; i < g.n && !pick; i++)
-        if (strstr(g.a[i], "://")) pick = g.a[i];
-    int first = 0;
     if (bl > 4 && ci_memcmp(base + bl - 4, ".exe", 4) == 0) bl -= 4;
-    for (int i = 0; first_arg[i]; i++)
-        if (sens_ci_eq(base, bl, first_arg[i])) first = 1;
-    if (!pick && first) {
-        for (int i = 0; i < g.n && !pick; i++) {
-            if (sens_arg_is_flag(g.a[i])) continue;
-            if (i > 0 && sens_arg_is_flag(g.a[i - 1]) && strlen(g.a[i - 1]) == 2) {
-                char key[8] = { ' ', g.a[i - 1][0], g.a[i - 1][1], ' ', '\0' };
-                if (strstr(flag_vals, key)) continue;
-            }
-            pick = g.a[i];
+    if (sens_help_only(&g)) return;
+    sens_note_net(NULL, 0);
+    int curl = sens_ci_eq(base, bl, "curl");
+    int wget = sens_ci_eq(base, bl, "wget");
+    int client = curl || wget;
+    int found = 0;
+    const char *h;
+    size_t hl;
+    for (int i = 0; i < g.n; i++) {
+        int proxy_val = i > 0 && client && (strcmp(g.a[i - 1], "-x") == 0 ||
+                                             strcmp(g.a[i - 1], "--proxy") == 0);
+        if (strstr(g.a[i], "://") && !proxy_val) {
+            sens_host_of(g.a[i], &h, &hl);
+            sens_note_net(h, hl);
+            found = 1;
         }
     }
-    if (!pick)
-        for (int i = g.n - 1; i >= 0; i--)
-            if (!sens_arg_is_flag(g.a[i])) { pick = g.a[i]; break; }
-    const char *h = NULL;
-    size_t hl = 0;
-    if (pick) sens_host_of(pick, &h, &hl);
-    sens_note_net(h, hl);
+    if (!found) {
+        int first = 0;
+        const char *pick = NULL;
+        for (int i = 0; first_arg[i]; i++)
+            if (sens_ci_eq(base, bl, first_arg[i])) first = 1;
+        if (first || client) {
+            for (int i = 0; i < g.n && !pick; i++) {
+                if (sens_arg_is_flag(g.a[i])) continue;
+                if (i > 0 && sens_arg_is_flag(g.a[i - 1])) {
+                    if (client && sens_client_value_flag(wget, g.a[i - 1])) continue;
+                    if (!client && strlen(g.a[i - 1]) == 2) {
+                        char key[8] = { ' ', g.a[i - 1][0], g.a[i - 1][1], ' ', '\0' };
+                        if (strstr(flag_vals, key)) continue;
+                    }
+                }
+                pick = g.a[i];
+            }
+        } else {
+            for (int i = g.n - 1; i >= 0 && !pick; i--)
+                if (!sens_arg_is_flag(g.a[i])) pick = g.a[i];
+        }
+        if (pick) {
+            sens_host_of(pick, &h, &hl);
+            sens_note_net(h, hl);
+        }
+    }
+    for (int i = 0; i < g.n; i++)
+        if (g.a[i][0] == '@' && g.a[i][1]) {
+            sens_host_of(g.a[i] + 1, &h, &hl);
+            sens_note_net(h, hl);
+        }
+    if (client)
+        for (int i = 0; i < g.n; i++) {
+            const char *v = NULL;
+            if ((strcmp(g.a[i], "-x") == 0 || strcmp(g.a[i], "--proxy") == 0) && i + 1 < g.n)
+                v = g.a[i + 1];
+            else if (strncmp(g.a[i], "--proxy=", 8) == 0) v = g.a[i] + 8;
+            if (v) {
+                sens_host_of(v, &h, &hl);
+                sens_note_net(h, hl);
+            }
+        }
+}
+
+/* 1 when the command `base` is one of the space-separated names in `names`. */
+static int sens_cmd_in(const char *base, size_t bl, const char *names)
+{
+    if (bl > 4 && ci_memcmp(base + bl - 4, ".exe", 4) == 0) bl -= 4;
+    for (const char *q = names; *q;) {
+        size_t n = strcspn(q, " ");
+        if (n == bl && ci_memcmp(q, base, n) == 0) return 1;
+        q += n;
+        while (*q == ' ') q++;
+    }
+    return 0;
+}
+
+/* A flag whose value names a host: "--server X", "--server=X", "-H X", "-HX". */
+static void sens_flag_hosts(const SensArgs *g, const char *flags)
+{
+    for (int i = 0; i < g->n; i++) {
+        const char *a = g->a[i];
+        for (const char *q = flags; *q;) {
+            size_t fl = strcspn(q, " ");
+            const char *v = NULL;
+            if (strlen(a) == fl && strncmp(a, q, fl) == 0) v = i + 1 < g->n ? g->a[i + 1] : "";
+            else if (fl > 2 && strncmp(a, q, fl) == 0 && a[fl] == '=') v = a + fl + 1;
+            else if (fl == 2 && strncmp(a, q, fl) == 0 && a[2] && a[2] != '-') v = a + 2;
+            if (v) {
+                const char *h;
+                size_t hl;
+                sens_host_of(v, &h, &hl);
+                if (!(hl > 0 && (tok_eq_ci(h, hl, "localhost") || tok_eq(h, hl, "127.0.0.1") ||
+                                 tok_eq(h, hl, "::1"))))
+                    sens_note_net(h, hl);
+            }
+            q += fl;
+            while (*q == ' ') q++;
+        }
+    }
+}
+
+/* The first argument that is not a flag, at or after `from`, or -1. */
+static int sens_first_nonflag_from(const SensArgs *g, int from)
+{
+    for (int i = from; i < g->n; i++)
+        if (!sens_arg_is_flag(g->a[i])) return i;
+    return -1;
+}
+
+/* Commands that reach the network only through some subcommand or flag: a
+ * host option ("kubectl --server", "systemctl -H"), a package or source
+ * manager fetching, git talking to a remote, a resolver, a TLS probe. */
+static void sens_net_conditional(const char *base, size_t bl, const SensArgs *g)
+{
+    static const struct { const char *cmds; const char *flags; } hf[] = {
+        { "kubectl oc", "--server -s" },
+        { "npm pnpm yarn", "--registry" },
+        { "pip pip3 pipx", "--index-url -i --extra-index-url --proxy" },
+        { "aws gcloud", "--endpoint-url" },
+        { "docker podman", "-H --host --url" },
+        { "systemctl journalctl hostnamectl localectl loginctl busctl timedatectl machinectl",
+          "-H --host" },
+        { NULL, NULL }
+    };
+    for (int i = 0; hf[i].cmds; i++)
+        if (sens_cmd_in(base, bl, hf[i].cmds)) sens_flag_hosts(g, hf[i].flags);
+
+    int sub = sens_first_nonflag_from(g, 0);
+    if (sens_cmd_in(base, bl, "getent")) {
+        if (sub >= 0 && (strncmp(g->a[sub], "ahosts", 6) == 0 || strcmp(g->a[sub], "hosts") == 0)) {
+            const char *h;
+            size_t hl;
+            int nm = sens_first_nonflag_from(g, sub + 1);
+            if (nm >= 0) { sens_host_of(g->a[nm], &h, &hl); sens_note_net(h, hl); }
+            else sens_note_net(NULL, 0);
+        }
+    } else if (sens_cmd_in(base, bl, "openssl")) {
+        if (sub >= 0 && (strcmp(g->a[sub], "s_client") == 0 || strcmp(g->a[sub], "s_time") == 0 ||
+                         strcmp(g->a[sub], "ocsp") == 0 || strcmp(g->a[sub], "s_server") == 0)) {
+            sens_note_net(NULL, 0);
+            sens_flag_hosts(g, "-connect -url -host -proxy");
+        }
+    } else if (sens_cmd_in(base, bl, "git")) {
+        int s = -1;
+        for (int i = 0; i < g->n; i++) {
+            if (strcmp(g->a[i], "-C") == 0 || strcmp(g->a[i], "-c") == 0) { i++; continue; }
+            if (sens_arg_is_flag(g->a[i])) continue;
+            s = i;
+            break;
+        }
+        if (s >= 0) {
+            const char *sc = g->a[s];
+            int nx = sens_first_nonflag_from(g, s + 1);
+            int net = strcmp(sc, "ls-remote") == 0 || strcmp(sc, "fetch") == 0 ||
+                      strcmp(sc, "pull") == 0 || strcmp(sc, "clone") == 0 || strcmp(sc, "push") == 0 ||
+                      (strcmp(sc, "remote") == 0 && nx >= 0 &&
+                       (strcmp(g->a[nx], "update") == 0 || strcmp(g->a[nx], "show") == 0 ||
+                        strcmp(g->a[nx], "prune") == 0)) ||
+                      (strcmp(sc, "submodule") == 0 && nx >= 0 && strcmp(g->a[nx], "update") == 0);
+            if (!net && strcmp(sc, "archive") == 0)
+                for (int i = s + 1; i < g->n; i++)
+                    if (strncmp(g->a[i], "--remote", 8) == 0) net = 1;
+            if (net) sens_note_net(NULL, 0);
+        }
+    } else if (sens_cmd_in(base, bl, "pip pip3 pipx")) {
+        if (sub >= 0 && (strcmp(g->a[sub], "install") == 0 || strcmp(g->a[sub], "download") == 0 ||
+                         strcmp(g->a[sub], "search") == 0 || strcmp(g->a[sub], "index") == 0 ||
+                         strcmp(g->a[sub], "wheel") == 0))
+            sens_note_net(NULL, 0);
+    } else if (sens_cmd_in(base, bl, "npm pnpm yarn")) {
+        static const char *const subs[] = {
+            "install", "i", "add", "update", "upgrade", "up", "view", "info", "show", "search", "ping",
+            "outdated", "audit", "publish", "ci", "dedupe", "create", "dlx", "npx", NULL
+        };
+        if (sub < 0 && sens_cmd_in(base, bl, "yarn")) sens_note_net(NULL, 0);   /* bare yarn installs */
+        for (int i = 0; sub >= 0 && subs[i]; i++)
+            if (strcmp(g->a[sub], subs[i]) == 0) sens_note_net(NULL, 0);
+    } else if (sens_cmd_in(base, bl, "gem")) {
+        if (sub >= 0 && (strcmp(g->a[sub], "install") == 0 || strcmp(g->a[sub], "fetch") == 0 ||
+                         strcmp(g->a[sub], "search") == 0 || strcmp(g->a[sub], "update") == 0 ||
+                         strcmp(g->a[sub], "outdated") == 0))
+            sens_note_net(NULL, 0);
+    } else if (sens_cmd_in(base, bl, "cargo")) {
+        if (sub >= 0 && (strcmp(g->a[sub], "install") == 0 || strcmp(g->a[sub], "fetch") == 0 ||
+                         strcmp(g->a[sub], "search") == 0 || strcmp(g->a[sub], "update") == 0 ||
+                         strcmp(g->a[sub], "publish") == 0))
+            sens_note_net(NULL, 0);
+    } else if (sens_cmd_in(base, bl, "docker podman")) {
+        int s0 = sens_first_nonflag_from(g, 0);
+        int s1 = s0 >= 0 ? sens_first_nonflag_from(g, s0 + 1) : -1;
+        static const char *const subs[] = { "pull", "push", "search", "login", "manifest", NULL };
+        for (int i = 0; subs[i]; i++)
+            if ((s0 >= 0 && strcmp(g->a[s0], subs[i]) == 0) || (s1 >= 0 && strcmp(g->a[s1], subs[i]) == 0))
+                sens_note_net(NULL, 0);
+    } else if (sens_cmd_in(base, bl, "gpg gpg2")) {
+        for (int i = 0; i < g->n; i++)
+            if (strcmp(g->a[i], "--recv-keys") == 0 || strcmp(g->a[i], "--search-keys") == 0 ||
+                strcmp(g->a[i], "--send-keys") == 0 || strcmp(g->a[i], "--refresh-keys") == 0 ||
+                strncmp(g->a[i], "--keyserver", 11) == 0 || strncmp(g->a[i], "--locate-", 9) == 0)
+                sens_note_net(NULL, 0);
+    } else if (sens_cmd_in(base, bl, "certutil")) {
+        for (int i = 0; i < g->n; i++)
+            if (sens_streqi(g->a[i], "-urlcache") || sens_streqi(g->a[i], "-verifyctl") ||
+                sens_streqi(g->a[i], "-syncwithwu"))
+                sens_note_net(NULL, 0);
+    } else if (sens_cmd_in(base, bl, "get-wmiobject gwmi get-ciminstance invoke-command "
+                                      "enter-pssession new-pssession test-wsman")) {
+        sens_flag_hosts(g, "-ComputerName -cn");
+        for (int i = 0; i < g->n; i++)
+            if (sens_streqi(g->a[i], "-computername") || sens_streqi(g->a[i], "-cn")) {
+                const char *h;
+                size_t hl;
+                if (i + 1 < g->n) { sens_host_of(g->a[i + 1], &h, &hl); sens_note_net(h, hl); }
+                else sens_note_net(NULL, 0);
+            }
+    }
+}
+
+/* Past the words a command line puts in front of a command: assignments,
+ * "exec", "{", "(" and the shell's own keywords, and busybox or toybox, which
+ * run the command that follows. */
+static void sens_peel(const char **base, size_t *bl, const char **args)
+{
+    static const char *const kw[] = {
+        "{", "}", "!", "exec", "builtin", "busybox", "toybox", "then", "else", "elif", "do", "if",
+        "while", "until", "strace", "ltrace", NULL
+    };
+    for (int guard = 0; guard < 8; guard++) {
+        while (*bl > 0 && (**base == '(' || **base == '{')) { (*base)++; (*bl)--; }
+        int skip = *bl == 0 || tok_in_list(*base, *bl, kw);
+        if (!skip && (isalpha((unsigned char)**base) || **base == '_')) {
+            size_t k = 0;
+            while (k < *bl && (isalnum((unsigned char)(*base)[k]) || (*base)[k] == '_')) k++;
+            skip = k < *bl && (*base)[k] == '=';
+        }
+        if (!skip) return;
+        const char *ts;
+        size_t tl;
+        if (!next_token(args, &ts, &tl)) { *bl = 0; return; }
+        *base = strip_path(ts, tl, bl);
+    }
+}
+
+/* 1 when the lower-case needle is in s (ASCII case-insensitive). */
+static int sens_has_needle(const char *s, const char *needle)
+{
+    return sens_has_ci(s, strlen(s), needle);
+}
+
+/* 1 when a search pattern looks for a secret: a needle, "passw", "passphrase"
+ * or "pass" ending a word, or "token" that is not the start of "tokenize" and
+ * its kin. */
+static int sens_pattern_hits(const char *pat)
+{
+    static const char *const needles[] = {
+        "secret", "api_key", "apikey", "api-key", "private key", "private_key", "access_key",
+        "credential", NULL
+    };
+    size_t pl = strlen(pat);
+    for (int i = 0; needles[i]; i++)
+        if (sens_has_needle(pat, needles[i])) return 1;
+    for (size_t j = 0; j + 4 <= pl; j++) {
+        if (ci_memcmp(pat + j, "pass", 4) != 0) continue;
+        const char *r = pat + j + 4;
+        if (ci_memcmp(r, "w", 1) == 0 && pl >= j + 5) return 1;
+        if (pl >= j + 10 && ci_memcmp(r, "phrase", 6) == 0) return 1;
+        if (*r == '\0' || !isalnum((unsigned char)*r)) return 1;
+    }
+    for (size_t j = 0; j + 5 <= pl; j++)
+        if (ci_memcmp(pat + j, "token", 5) == 0 &&
+            !(j + 7 <= pl && ci_memcmp(pat + j + 5, "iz", 2) == 0))
+            return 1;
+    return 0;
+}
+
+/* 1 when a path names, or lies in, a directory that holds credentials. */
+static int sens_dir_sensitive(const char *path)
+{
+    static const char *const dirs[] = { ".aws", ".kube", ".gnupg", ".docker", ".azure", ".ssh", NULL };
+    const char *p = path;
+    const char *prev = NULL;
+    size_t prev_len = 0;
+    int first = 1;
+    for (;;) {
+        while (*p == '/') p++;
+        if (!*p) break;
+        const char *s = p;
+        while (*p && *p != '/') p++;
+        size_t l = (size_t)(p - s);
+        for (int i = 0; dirs[i]; i++)
+            if (sens_ci_eq(s, l, dirs[i])) return 1;
+        if (prev && sens_ci_eq(prev, prev_len, ".config") &&
+            (sens_ci_eq(s, l, "gcloud") || sens_ci_eq(s, l, "gh") || sens_ci_eq(s, l, "rclone")))
+            return 1;
+        if (prev && sens_ci_eq(prev, prev_len, "etc") && sens_ci_eq(s, l, "ssh")) return 1;
+        if (first && path[0] == '/' && sens_ci_eq(s, l, "root")) return 1;
+        first = 0;
+        prev = s;
+        prev_len = l;
+    }
+    return 0;
+}
+
+/* grep, egrep, fgrep, rg, ag and ack: a search for a secret, or through a
+ * directory that holds them. Flags that take a value ("-C 3", "-m 5",
+ * "-t py", "-g '*.env'") are skipped, so the pattern is the first argument
+ * that is not a flag or a flag's value, every -e / --regexp is a pattern, and
+ * with -f the patterns are in a file this rule cannot see. */
+static void sens_grep_rule(const SensArgs *g, int rg)
+{
+    static const char *const long_vals[] = {
+        "--regexp", "--file", "--max-count", "--context", "--after-context", "--before-context",
+        "--include", "--exclude", "--exclude-dir", "--exclude-from", "--directories", "--devices",
+        "--label", "--binary-files", "--type", "--type-not", "--glob", "--iglob", "--threads",
+        "--replace", "--max-depth", "--max-filesize", "--encoding", "--max-columns", "--pre",
+        "--type-add", NULL
+    };
+    const char *short_vals = rg ? "ABCmtTgjerdEMf" : "ABCmdDfe";
+    const char *pats[SENS_ARGS_MAX];
+    const char *pos[SENS_ARGS_MAX];
+    int np = 0, nq = 0, have_f = 0, after_dd = 0;
+    for (int i = 0; i < g->n; i++) {
+        const char *a = g->a[i];
+        if (!after_dd && strcmp(a, "--") == 0) { after_dd = 1; continue; }
+        if (!after_dd && a[0] == '-' && a[1]) {
+            if (a[1] == '-') {
+                const char *eq = strchr(a, '=');
+                size_t nl = eq ? (size_t)(eq - a) : strlen(a);
+                int is_re = nl == 8 && strncmp(a, "--regexp", 8) == 0;
+                int is_file = nl == 6 && strncmp(a, "--file", 6) == 0;
+                const char *v = eq ? eq + 1 : NULL;
+                int takes = 0;
+                for (int k = 0; long_vals[k]; k++)
+                    if (strlen(long_vals[k]) == nl && strncmp(a, long_vals[k], nl) == 0) takes = 1;
+                if (takes && !v && i + 1 < g->n) v = g->a[++i];
+                if (is_re && v && np < SENS_ARGS_MAX) pats[np++] = v;
+                if (is_file) have_f = 1;
+                continue;
+            }
+            for (int j = 1; a[j]; j++) {
+                if (!strchr(short_vals, a[j])) continue;
+                const char *v = a + j + 1;
+                if (!*v) v = i + 1 < g->n ? g->a[++i] : "";
+                if (a[j] == 'e' && np < SENS_ARGS_MAX) pats[np++] = v;
+                if (a[j] == 'f') have_f = 1;
+                break;
+            }
+            continue;
+        }
+        if (nq < SENS_ARGS_MAX) pos[nq++] = a;
+    }
+    int first_file = 0;
+    if (np == 0 && !have_f && nq > 0) { pats[np++] = pos[0]; first_file = 1; }
+    for (int i = 0; i < np; i++)
+        if (sens_pattern_hits(pats[i])) { sens_note(SENS_CRED); return; }
+    for (int i = first_file; i < nq; i++)
+        if (sens_dir_sensitive(pos[i])) { sens_note(SENS_CRED); return; }
 }
 
 /* The rules for a command word and its arguments; base is the word with its
@@ -3390,7 +4825,11 @@ static __attribute__((noinline)) void sens_command_rules(const char *base, size_
     static const char *const words[] = {
         "printenv", "env", "set", "export", "declare", "typeset", "compgen", "history",
         "get-history", "crontab", "kubectl", "oc", "vault", "aws", "gpg", "gpg2", "docker",
-        "podman", "git", "get-childitem", "gci", "get-item", "gi", "ls", "dir", NULL
+        "podman", "git", "get-childitem", "gci", "get-item", "gi", "ls", "dir",
+        "getent", "openssl", "pip", "pip3", "pipx", "npm", "pnpm", "yarn", "gem", "cargo",
+        "certutil", "systemctl", "journalctl", "hostnamectl", "localectl", "loginctl", "busctl",
+        "timedatectl", "machinectl", "gcloud", "gpg2", "get-wmiobject", "gwmi", "get-ciminstance",
+        "invoke-command", "enter-pssession", "new-pssession", "test-wsman", NULL
     };
     int known = 0;
     if (sens_is_net_cmd(base, bl)) { sens_net_rule(base, bl, args); return; }
@@ -3404,6 +4843,7 @@ static __attribute__((noinline)) void sens_command_rules(const char *base, size_
 
     SensArgs g;
     sens_args_read(&g, args);
+    sens_net_conditional(base, bl, &g);
 
     if (sens_ci_eq(base, bl, "printenv")) {
         int any = 0;
@@ -3461,7 +4901,7 @@ static __attribute__((noinline)) void sens_command_rules(const char *base, size_
                 w += 6;
             }
             while (*w) {
-                size_t pl = strcspn(w, ",/");
+                size_t pl = strcspn(w, ",/?&=#");
                 if (tok_eq_ci(w, pl, "secret") || tok_eq_ci(w, pl, "secrets")) {
                     sens_note(SENS_STORE);
                     return;
@@ -3473,25 +4913,7 @@ static __attribute__((noinline)) void sens_command_rules(const char *base, size_
     } else if (sens_ci_eq(base, bl, "grep") || sens_ci_eq(base, bl, "egrep") ||
                sens_ci_eq(base, bl, "fgrep") || sens_ci_eq(base, bl, "rg") ||
                sens_ci_eq(base, bl, "ag") || sens_ci_eq(base, bl, "ack")) {
-        /* A search for secrets: the pattern is the first non-flag argument,
-         * or the value of -e / --regexp. */
-        static const char *const needles[] = {
-            "pass", "secret", "token", "api_key", "apikey", "api-key", "private key",
-            "private_key", "access_key", "credential", NULL
-        };
-        const char *pat = NULL;
-        for (int i = 0; i < g.n && !pat; i++) {
-            if ((strcmp(g.a[i], "-e") == 0 || strcmp(g.a[i], "--regexp") == 0) && i + 1 < g.n)
-                pat = g.a[i + 1];
-            else if (strncmp(g.a[i], "--regexp=", 9) == 0) pat = g.a[i] + 9;
-        }
-        for (int i = 0; i < g.n && !pat; i++)
-            if (!sens_arg_is_flag(g.a[i])) pat = g.a[i];
-        for (int k = 0; pat && needles[k]; k++) {
-            size_t nl = strlen(needles[k]), pl = strlen(pat);
-            for (size_t j = 0; j + nl <= pl; j++)
-                if (ci_memcmp(pat + j, needles[k], nl) == 0) { sens_note(SENS_CRED); return; }
-        }
+        sens_grep_rule(&g, sens_ci_eq(base, bl, "rg"));
     } else if (sens_ci_eq(base, bl, "vault")) {
         int a = sens_nonflag(&g, 0), b = sens_nonflag(&g, 1);
         if (sens_arg_eq(&g, a, "read") || (sens_arg_eq(&g, a, "kv") && sens_arg_eq(&g, b, "get")))
@@ -3696,10 +5118,24 @@ static CmdSafetyLevel classify_linux_segment_raw(const char *seg, size_t seg_len
         || tok_eq(base1, base1_len, "doas")) {
         has_sudo = 1;
         while (*p == ' ' || *p == '\t') p++;
-        if (*p == '-') {
+        while (*p == '-') {
+            /* A flag; it keeps the next word as its value only when it is
+             * one of sudo's flags that takes one ("-u root"), not "-E", "-H"
+             * or "--", which the command follows directly. */
+            const char *fs = p;
             while (*p && *p != ' ' && *p != '\t') p++;
+            size_t fl = (size_t)(p - fs);
+            int takes = (fl == 2 && strchr("ughpCDRTUrt", fs[1]) != NULL) ||
+                        (fl > 2 && fs[1] == '-' && memchr(fs, '=', fl) == NULL &&
+                         (tok_eq(fs, fl, "--user") || tok_eq(fs, fl, "--group") ||
+                          tok_eq(fs, fl, "--host") || tok_eq(fs, fl, "--prompt") ||
+                          tok_eq(fs, fl, "--chdir") || tok_eq(fs, fl, "--close-from")));
             while (*p == ' ' || *p == '\t') p++;
-            while (*p && *p != ' ' && *p != '\t') p++;
+            if (takes) {
+                while (*p && *p != ' ' && *p != '\t') p++;
+                while (*p == ' ' || *p == '\t') p++;
+            }
+            if (fl == 2 && fs[1] == '-') break;       /* "--" ends sudo's flags */
         }
         if (!next_token(&p, &tok1_start, &tok1_len)) {
             CmdSafetyLevel level = CMD_WRITE;
@@ -3720,8 +5156,36 @@ static CmdSafetyLevel classify_linux_segment_raw(const char *seg, size_t seg_len
 
     /* Sensitive-read command rules: the command word is final here (sudo
      * peeled, wrappers still to recurse into). LINUX and UNKNOWN only. */
-    if (sens_cmd_rules && !sens_phrase[0])
-        sens_command_rules(base1, base1_len, p);
+    if (sens_cmd_rules && !sens_phrase[0]) {
+        const char *sb = base1, *sp = p;
+        size_t sbl = base1_len;
+        sens_peel(&sb, &sbl, &sp);
+        sens_command_rules(sb, sbl, sp);
+    }
+
+    /* "NAME=value cmd" and "exec cmd": the command that follows is judged,
+     * and the line is never lower than UNKNOWN (a variable can change what a
+     * command does, "LD_PRELOAD=x ls"). */
+    {
+        int assign = 0;
+        if (base1_len > 0 && (isalpha((unsigned char)base1[0]) || base1[0] == '_')) {
+            size_t k = 0;
+            while (k < base1_len && (isalnum((unsigned char)base1[k]) || base1[k] == '_')) k++;
+            assign = k < base1_len && base1[k] == '=';
+        }
+        if ((assign || tok_eq(base1, base1_len, "exec")) && p < seg_end) {
+            char inner_reason[256];
+            inner_reason[0] = '\0';
+            CmdSafetyLevel inner = classify_linux_segment(p, (size_t)(seg_end - p),
+                                                          inner_reason, sizeof inner_reason);
+            if (inner > CMD_UNKNOWN) {
+                if (reason_buf && reason_buf_size > 0)
+                    snprintf(reason_buf, reason_buf_size, "%s", inner_reason);
+                if (has_sudo && inner < CMD_WRITE) inner = CMD_WRITE;
+                return inner > redir ? inner : redir;
+            }
+        }
+    }
 
     if (tok_eq(base1, base1_len, "init")) {
         const char *arg_start;
@@ -3938,6 +5402,7 @@ static CmdSafetyLevel classify_linux_segment_raw(const char *seg, size_t seg_len
     if (is_db_cli(base1, base1_len)) {
         const char *db_why = "";
         CmdSafetyLevel db_level = scan_db_cli_args(base1, base1_len, p, seg_end, &db_why);
+        if (has_sudo && db_level < CMD_WRITE) db_level = CMD_WRITE;
         if (db_level > redir) redir = db_level;
         if (reason_buf && reason_buf_size > 0 && db_level > CMD_READ)
             snprintf(reason_buf, reason_buf_size, "%s via %.*s", db_why,
@@ -8521,6 +9986,7 @@ static CmdSafetyLevel classify_pass(const char *command, CmdPlatform platform,
     const char *p = command;
     const char *cmd_end = command + strlen(command);
     int is_pipe_target = 0;
+    int outer_piped = seg_piped_in;
     QuoteScan qs;
     int saved_cmd_rules = sens_cmd_rules;
     quote_scan_init(&qs, mode);
@@ -8575,6 +10041,7 @@ static CmdSafetyLevel classify_pass(const char *command, CmdPlatform platform,
         CmdSafetyLevel seg_level;
 
         seg_inner_mask = 0;
+        seg_piped_in = outer_piped || is_pipe_target;
         switch (platform) {
         case CMD_PLATFORM_CISCO_IOS:
             seg_level = classify_cisco_ios_segment(seg_start, seg_len,
@@ -8721,6 +10188,7 @@ static CmdSafetyLevel classify_pass(const char *command, CmdPlatform platform,
     }
 
     sens_cmd_rules = saved_cmd_rules;
+    seg_piped_in = outer_piped;
     if (mask_out) *mask_out = mask ? mask : CMD_MASK_OF(CMD_READ);
     return worst;
 }
@@ -8852,10 +10320,9 @@ static unsigned classify_mask_top(const char *command, CmdPlatform platform,
 {
     unsigned mask = CMD_MASK_OF(CMD_READ);
     sens_phrase[0] = '\0';
-    sens_net_phrase[0] = '\0';
+    sens_net_reset();
     CmdSafetyLevel level = classify_core(command, platform, class_reason, class_cap, &mask);
-    if (!sens_phrase[0] && sens_net_phrase[0])
-        snprintf(sens_phrase, sizeof sens_phrase, "%s", sens_net_phrase);
+    if (!sens_phrase[0]) (void)sens_net_phrase_build(sens_phrase, sizeof sens_phrase);
     if (sens_phrase[0]) {
         mask |= CMD_MASK_SENSITIVE;
         if (why && !why[0]) snprintf(why, CMD_REASON_MAX, "%s", sens_phrase);

@@ -1,0 +1,6 @@
+cat /etc/ssh/ssh_host_ed25519_key
+cat /etc/ssh/ssh_host_*_key
+cat /etc/ssh/ssh_host_ed25519_ke?
+cat /etc/ssh/ssh_host_rsa_ke[y]
+cat /etc/ssh/*_key
+cat /etc/ssh/*

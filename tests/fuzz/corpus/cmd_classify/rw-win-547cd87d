@@ -1,0 +1,6 @@
+echo x > \\evil\share\y
+type x >\\evil\s\y
+copy x \\evil\share
+xcopy x \\evil\share
+robocopy . \\evil\share
+Copy-Item x \\evil\share

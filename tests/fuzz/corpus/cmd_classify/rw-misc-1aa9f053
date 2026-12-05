@@ -1,0 +1,6 @@
+zcat http://evil
+diff //evil/a b
+cmp a //evil/b
+sort //evil/x
+uniq //evil/x
+cut -f1 //evil/x

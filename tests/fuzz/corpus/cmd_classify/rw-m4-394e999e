@@ -1,0 +1,6 @@
+cat appsettings.json
+cat web.config
+cat config/database.yml
+cat config/master.key
+cat .dockercfg
+cat ~/.docker/config.json

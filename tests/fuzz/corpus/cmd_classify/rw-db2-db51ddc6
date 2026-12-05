@@ -1,0 +1,6 @@
+sqlite3 x.db ".schem"
+sqlite3 x.db ".tables x; "
+sqlite3 x.db " .shell id"
+sqlite3 x.db "select 1" "select load_extension('/tmp/e')"
+sqlite3 x.db "select writefile('/tmp/x','y')"
+sqlite3 x.db "select readfile('/etc/shadow')"
