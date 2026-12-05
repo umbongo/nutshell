@@ -4,6 +4,78 @@ Every change to `.claude/memory/` or `.claude/skills/` gets a dated entry
 here in the same commit. Newest first. Git history has the diffs; this file
 has the why.
 
+## 2026-12-05 — retrospective of PRs #123-#140, concurrent agents and the VM
+
+Session: https://claude.ai/code/session_01AHuBtCaWViDD7R37MENSWy, on `automaton`.
+Models: claude-opus-5-5 (retrospective, edits); claude-sonnet-5-5 (merge record and PR-body
+follow-ups); claude-fable-5-2 (critique of the process edits).
+
+The maintainer asked for a retrospective after PR #138, with an extra brief: how concurrent
+agents are going, how to improve them while using tokens well, and whether to give the
+Hyper-V VM more resources. `docs/retrospectives/2026-12-05-seventeen-merges-retrospective.md`
+has the measurements.
+
+- **`memory/MEMORY.md`**: the last-retrospective marker moves to `ce84b54`; v1.3.14 is the
+  first release since v1.1.21 and the first run of the `.sha256` step; `automaton` is a
+  resizable Hyper-V VM, with its load on 2026-12-05 (CPU saturated at seven or eight
+  agents, memory idle, saturation rare, `sar` keeps 7 days); the Wine sentence corrected
+  (`selftest-wine` always had its own prefix; `wintest` now runs in the worktree's own
+  prefix too); how a sub-agent's long command, Monitor and `TaskStop` behave; the main
+  session's background wait is not a sub-agent's; test baselines 5,159 / 5,117 / 312; the
+  token-use judgement of the 2026-11-26 loop change; the Open summary and file sizes.
+- **`skills/feature-workflow/SKILL.md`** ("Running a plan"): every brief that builds or runs
+  Wine says to run long `make` targets in the foreground with `timeout` 600000, never to
+  poll its own command or start a Monitor, to run `wintest` in the worktree's own prefix,
+  to write logs as `*.log` in the worktree, and not to hand back while a command runs.
+  Step 7's "only safe wait" is now the main session's.
+- **`skills/checkpoint/SKILL.md`** (step 1): host load from `sar` beside the agents running,
+  and agents the main session had to stop, at every retrospective.
+- **CLAUDE.md** ("Building on Linux"): `WINEPREFIX="$PWD/build/wineprefix" xvfb-run -a make
+  wintest`, and `wineserver -k` scoped to that prefix.
+
+Critique (claude-fable-5-2, high effort), each finding and its disposition:
+
+1. The `flock` around `wintest` had no timeout and its fd would pass to Wine children, so
+   an orphan could block every later run. *Accepted*: the lock is gone; finding 3 replaces
+   it.
+2. The lock bound only briefs that carry it, while CLAUDE.md's command stayed unlocked.
+   *Accepted*: the command now lives in CLAUDE.md, and with per-worktree prefixes an
+   unprefixed run no longer collides with them.
+3. Cheaper: `WINEPREFIX="$PWD/build/wineprefix"` works without a Makefile change, since
+   the recipe runs bare `wine`. *Accepted*: applied. Unproven until its first run that
+   `wintest` passes in a fresh prefix; the skill says a difference is reported.
+4. Past the 600000 timeout a command is moved to the background, not killed; a block over
+   5 minutes expires the cache, so the 10% saving is not net. *Accepted*: memory, the
+   skill, the retrospective and the token README say so; the list of long targets now
+   names `test SAN=1` and `fuzz-run` too.
+5. "TaskStop every background command" is unreachable (a deferred tool) and unsafe (it
+   could stop a `make clean && make release` half way and leave the exe deleted).
+   *Accepted*: "do not hand back while a command runs; start no Monitor"; `TaskStop` named
+   as deferred, never on a release mid-run; memory says it stops a task by id.
+6. The new bullet contradicted step 7's "the only safe wait is a background command (or
+   Monitor)" and the same advice in memory. *Accepted*: both now say that is the main
+   session's way.
+7. The VM case rests on about 90 minutes in 9 days and the RAM half has no support; the
+   CPU figures were `%user` only. *Accepted*: the recommendation is 8 vCPU only if such
+   days recur, memory unchanged unless a parallel LTO link lands; figures corrected to
+   65-74% total busy.
+8. The cap of four compiling agents was not derived from the data. *Accepted*: dropped;
+   `make -j3 -l4` noted as an option.
+9. `-flto=auto` is unmeasured, may take every core per link without a `+` recipe, and a
+   byte-identical check needs two builds of one version. *Accepted*: now "time the link
+   first", with the `+`, and no byte-identical check.
+10. Running `wintest` only once per branch drops each task's only MinGW strict-warning
+    compile. *Accepted*: dropped.
+11. P1 (per-worktree prefix in the Makefile with a lock) was redundant and needed a bump.
+    *Accepted*: dropped in favour of finding 3.
+12. The host-load step could not be repeated as written: `HISTORY=7`, no wait-turn measure
+    in the script, no source for "agents running". *Accepted*: the step names the 7-day
+    limit, the transcripts' timestamps and the `TaskStop` calls, and no longer asks for the
+    wait cost.
+13. `build/` is not ignored, so a log named otherwise would be a `??` line. *Accepted*:
+    "`*.log` files inside the worktree".
+14. The changelog entry was missing. *Accepted*: this entry.
+
 ## 2026-12-05 — the test log lists only what automation cannot reach
 
 Session: https://claude.ai/code/session_01AHuBtCaWViDD7R37MENSWy, on `automaton`.

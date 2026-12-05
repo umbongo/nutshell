@@ -5,8 +5,9 @@ session through the `@.claude/memory/MEMORY.md` import in CLAUDE.md. Keep
 entries short and factual; the reasoning lives in the docs they cite.
 Every edit here gets a dated entry in `.claude/CHANGELOG.md`.
 
-Last updated: 2026-12-05 (the test log lists only what automation cannot reach; the
-v1.3.11 backup branch). Before that 2026-11-28 (merge when ready and the Windows test log;
+Last updated: 2026-12-05 (the retrospective of PRs #123-#140: v1.3.14 released, host load
+and Wine facts, sub-agent waits). Earlier that day: the test log lists only what automation
+cannot reach; the v1.3.11 backup branch. Before that 2026-11-28 (merge when ready and the Windows test log;
 the same day, the retrospective of PRs #102-#122).
 
 ## Retrospectives: ask after each merge (maintainer's rule, 2026-11-04)
@@ -29,22 +30,25 @@ the same day, the retrospective of PRs #102-#122).
   maintainer declined a retrospective on 2026-11-04 and asked for none
   until the backlog was cleared (*reported*), so the 2026-11-12 one covered
   14 merges.
-- **Last retrospective:** 2026-11-28, marker commit `4897425` (merge of
-  PR #122, the first todo-list batch; it covered 20 merges, #102 to #122,
-  and was asked for at 20 after "No retro yet" at 17). The next one covers
-  the merges since it
-  (`git log --merges --first-parent 4897425..origin/main`); move this
+- **Last retrospective:** 2026-12-05, marker commit `ce84b54` (merge of
+  PR #138, v1.3.14; it covered 17 merges, #123 to #140, no #132). The
+  next one covers the merges since it
+  (`git log --merges --first-parent ce84b54..origin/main`); move this
   marker at every retrospective.
 - **Token use is measured at each retrospective** (the `checkpoint`
   skill's step 1; the maintainer asked on 2026-11-26 for a comparison
   before and after that day's loop change): the files are in
   `docs/token-usage/`, and the next window starts at the newest file's
-  `until` (2026-11-28T07:25 UTC). The first window after
+  `until` (2026-12-05T08:50 UTC). The first window after
   the 2026-11-26 loop change (the main session runs a plan itself) was too
   short to judge the expected 14-17% saving: 2.3 days, 2 implementer
   agents. Idle cache rewrites fell from 106 to 3; the controller's share
   from 40% to 34%. The window from 2026-11-28 holds the todo batches and
-  is the one to judge by.
+  was the one to judge by. Judged on 2026-12-05 (189 agents, 37
+  implementers): controller cost per implementer agent 1.23M, level with
+  the baseline's 1.25M; controller share 27% (was 40%); idle rewrites 22
+  (3%). Wait-and-poll turns were about 10% of the sub-agents' cost on
+  2026-12-05 (that retrospective, F2).
 
 ## Token use, facts measured on 2026-11-26
 
@@ -104,10 +108,26 @@ the same day, the retrospective of PRs #102-#122).
   Windows box can check one. Before a push the PRs of 2026-11 ran
   `make -j test`, `make test SAN=1`, `make lint-gate`, `make fuzz-run`,
   `xvfb-run -a make wintest` and, since PR #106, `make selftest-wine`
-  here. One Wine run at a time: the prefix is shared.
-- `automaton` has 4 cores and 7 GB of RAM (2026-11-28). An unbounded
-  `make -j release` was killed for memory during PR #120; `make release`
-  or `-j3` is safe. The root filesystem is 249 GB, 25% used (it was 76 GB
+  here. `selftest-wine` uses the worktree's own prefix
+  (`build/wineprefix`, gitignored, about 690 MB, made on first run);
+  `wintest` runs bare `wine`, so it uses `~/.wine` unless `WINEPREFIX` is
+  set. Since 2026-12-05 CLAUDE.md runs it as
+  `WINEPREFIX="$PWD/build/wineprefix" xvfb-run -a make wintest`, so
+  worktrees no longer queue for Wine; two runs in one prefix collide
+  (fixed temp names, HKCU). Unproven until its first run: that `wintest`
+  passes in a fresh prefix as it does in `~/.wine`.
+- `automaton` is a Hyper-V VM the maintainer can resize: 4 vCPU and 7.9 GB
+  (3.8 GB swap file) on 2026-12-05. An unbounded `make -j release` was
+  killed for memory during PR #120; `make release` or `-j3` is safe. With
+  seven or eight agents building at once on 2026-12-05 the load average
+  reached 18.6 and the CPU was 65-74% busy over 10 minutes, while
+  available memory never fell below 5.2 GB and memory pressure stayed at
+  zero: CPU is the limit at that concurrency, not RAM. Saturation is
+  rare: over 50% busy for six 10-minute intervals on 2026-11-28, three on
+  2026-12-05, none on the seven days between (`sar -u`/`-q`/`-r` on
+  `/var/log/sysstat/saDD`; `HISTORY=7`, so a week is kept). The release link prints "using
+  serial compilation of 19 LTRANS jobs" (`-flto` without a job count).
+  The root filesystem is 249 GB, 23% used on 2026-12-05 (it was 76 GB
   and full on 2026-11-21).
 - **Never wait with `pgrep -f`.** `while pgrep -f 'make fuzz-long'; do
   sleep 5; done` matches its own `bash -c` command line and never exits:
@@ -115,8 +135,23 @@ the same day, the retrospective of PRs #102-#122).
   "running" until the maintainer noticed (*reported*). `pgrep -x` matches
   the process name, not its arguments, and a PID wait fails too (`wait`
   works only for a child of the same shell, `kill -0` loops risk PID
-  reuse). Run the job as a background command and take its completion
-  notification (or Monitor).
+  reuse). In the main session, run the job as a background command and
+  take its completion notification (or Monitor); a sub-agent runs it in
+  the foreground with a timeout (next entry).
+- **How a sub-agent's long command behaves** (transcripts of 2026-12-05):
+  a Bash call with no `timeout` is moved to the background after 120 s
+  (some calls showed 180 s); `timeout: 600000` keeps it in the foreground
+  for up to 10 minutes, and one still running then is moved to the
+  background, not killed. Under load a clean `make -j3 release` took 2 to
+  over 3 minutes and `wintest` 3 to 6. A background command notifies when
+  it exits; a Monitor watch notifies on each event and once more at its
+  expiry (3 to 20 minutes). Either notice wakes an agent that has already
+  called `SubagentHandback`, which keeps it alive: the main session
+  stopped 9 such agents on 2026-12-05. `TaskStop` (a deferred tool in a
+  sub-agent, like Monitor: ToolSearch `select:TaskStop`) stops one
+  background task or Monitor by its id; a foreground `sleep N; cmd` is
+  refused by the harness. The brief lines are in `feature-workflow`
+  ("Running a plan").
 - **When every Bash call fails, check the disk first** (`df -h /`):
   Claude Code writes each command's output under `/tmp/claude-1000`, so a
   full root filesystem fails every Bash call with ENOSPC. On 2026-11-21 the
@@ -164,17 +199,18 @@ the same day, the retrospective of PRs #102-#122).
   and `mingw32-make wintest`, and can build too. Command blocks written for
   the maintainer there prefix a local file with `.\` and carry no `#`
   comment lines (maintainer, *reported* 2026-11).
-- Native suite baseline: 4,673 run, 0 failed, 3 skipped, in the hosted
-  `Native tests` run on PR #122's head (real libssh2, 2026-11-28); 4,632
-  run, 3 skipped on `automaton` with the libssh2 stub. The 3 skips are the
+- Native suite baseline: 5,159 run, 0 failed, 3 skipped, in the hosted
+  `Native tests` run on PR #138's head (real libssh2, 2026-12-05); 5,117
+  run, 3 skipped on `automaton` with the libssh2 stub. Before that 4,673
+  hosted and 4,632 stub (PR #122). The 3 skips are the
   missing Mistral capture fixtures and stay until they are captured
   (PR #120, gate waived). Earlier hosted counts: 4,133 (#101), 4,132 (#96
   to #100), 4,118 (#94), 3,736 (#93), 3,314 (#81). Earlier stub counts:
   4,092 (#101), 4,077 (#94), 3,279 (2026-11-03), 3,035 (2026-10-19), 2,485
   (2026-10-13), 1,960 (2026-09-21). The two counts differ by the
-  libssh2-gated files, so compare like with like. `wintest`: 257 run, 6
-  skipped after PR #122 (5 for Wine's WinHTTP, 1 capture); 58 after
-  PR #101, 45 on 2026-11-03.
+  libssh2-gated files, so compare like with like. `wintest`: 312 run, 8
+  skipped after PR #138; 257 run, 6 skipped after PR #122 (5 for Wine's
+  WinHTTP, 1 capture); 58 after PR #101, 45 on 2026-11-03.
 - After any change to `NutshellIT.psm1`'s `Add-Type` sources, run the
   harness from a fresh PowerShell window; the module stops at load and says
   so (`tests/integration/README.md`).
@@ -250,8 +286,9 @@ the same day, the retrospective of PRs #102-#122).
 - Nothing rebuilds anywhere in CI. `release.yml` fires on a `v*` tag (or
   manual dispatch), re-verifies tag == `resource.h` == exe version, and
   publishes the committed exe with `gh release create`, with
-  `nutshell.exe.sha256` beside it since PR #87. It has not run since
-  v1.1.21, so that addition is untried.
+  `nutshell.exe.sha256` beside it since PR #87. v1.3.14 (tag at `ce84b54`,
+  2026-12-05) was the first release since v1.1.21 and the first run of the
+  `.sha256` step; both assets published, workflow green.
 - CodeQL (`codeql.yml`) runs on pull requests and on pushes to `main`,
   builds `make test` on ubuntu; since 2026-09-24 it installs `libssh2-1-dev`
   too, so the SSH files are scanned for real. `src/ui` is still never
@@ -317,7 +354,7 @@ the same day, the retrospective of PRs #102-#122).
 ## Open items worth knowing before starting work
 
 See the "Open" list in the notes document for the authoritative version.
-As of 2026-11-28, except where an entry is dated later (`main` was at v1.3.4 after PR #126; it is at v1.3.11 since PR #135, 2026-12-04; open pull requests:
+As of 2026-12-05 (`main` at v1.3.14 since PR #138, released; open pull requests:
 `gh pr list`; no open CodeQL alert):
 
 - **Windows testing** (2026-12-05): v1.3.11's mouse checks were walked
@@ -339,15 +376,16 @@ As of 2026-11-28, except where an entry is dated later (`main` was at v1.3.4 aft
   (`web_search`, `web_fetch`, `winhttp_open`) and the voice follow-ups are
   held back. Batch 1 was PR #122. Check `gh pr list` and
   `~/nutshell-wt/*` before starting an Open item: a branch may hold it.
-- Still open and larger: `web_search` does not URL-encode its query; `ssh_channel_write` can block the
-  UI thread for up to 5 s per write; `run_command` live rounds on five of
-  six providers; harness cases never run (telnet, `97-voice.ps1`,
-  `settings_help_tool_count`, `ui_gallery`); no release since v1.1.21;
-  web_fetch watchdog and TLS fail-closed; light-theme ANSI palette;
-  top-anchored ConPTY reflow; sub-project 3 needs a spec first.
+- Still open and larger: `run_command` live rounds on five of six
+  providers; harness cases never run (telnet, `97-voice.ps1`,
+  `settings_help_tool_count`, `ui_gallery`, PR #140's three anchor cases);
+  sub-project 3 needs a spec first. Closed in the 2026-12-05 window:
+  `web_search` encoding, the web_fetch watchdog and TLS fail-closed (#130),
+  the light-theme palette (#139), top-anchored ConPTY reflow (#140), SSH
+  writes off the UI thread (#138), the release (v1.3.14).
 
-`src/ui/window.c` is 6,698 lines, `settings.c` 4,164, `chat_listview.c`
-4,913, `ai_chat.c` 3,174 (the eight `ai_chat*.c` files 8,268).
+`src/ui/window.c` is 7,332 lines, `settings.c` 4,469, `chat_listview.c`
+5,141, `ai_chat.c` 3,241 (the eight `ai_chat*.c` files 8,504) on 2026-12-05.
 
 ## Local shell and keys, facts that outlive the session
 
