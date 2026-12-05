@@ -2,7 +2,7 @@
 
 # Nutshell SSH
 
-**Version**: v1.3.15 \
+**Version**: v1.3.16 \
 **Author**: Thomas Sulkiewicz
 
 ## Overview
@@ -185,7 +185,7 @@ Only one option may be given at a time, except `--theme`, which goes with `--ui-
 
 - **File**: New Session, Close Tab, Session Manager..., Disconnect, Start Logging, Stop Logging, Save AI Chat..., Exit
 - **Edit**: Copy, Paste, Select All, Send Key, Settings...
-- **View**: AI Assist, Undock AI Assist, Fullscreen (the two AI Assist items, and File > Save AI Chat..., are present only while the AI assistant is enabled, see [AI Assistant > Provider](#ai-assistant--provider))
+- **View**: AI Assist, Undock AI Assist, AI Approval (the approval level and Auto, the same choice as the panel's pill), Fullscreen (the AI Assist and AI Approval items, and File > Save AI Chat..., are present only while the AI assistant is enabled, see [AI Assistant > Provider](#ai-assistant--provider))
 - **Help**: Keyboard Shortcuts..., User Guide, Mark Issue, Open Debug Log Folder, About
 
 ### Settings
@@ -254,6 +254,8 @@ There is no on/off switch here. Start or stop logging for one tab with **File > 
 #### AI Assistant > Behaviour
 - **Max terminal lines** — how much of the terminal the assistant reads as context, from 1 to 50,000 lines (default: 1,000). Each line becomes part of the context sent with every message: a larger window gives the assistant more of your session to reason about, at a proportionate cost in tokens. It can read no more than the tab keeps, which is Scrollback lines plus the rows on screen.
 - **System instructions** — global instructions included in every AI conversation (a session's AI Notes are sent after them and add detail for one server)
+- **Let the AI type at a prompt inside full-screen programs** — on (default): queued AI commands run at a shell prompt inside a full-screen program such as tmux, which lets a batch work in a tmux pane. Off: a batch waiting on a full-screen program stalls for 3 seconds and then says so, rather than typing into it
+- **Include thinking when saving a chat** — Yes, No or Ask (default, asks at each save)
 - **Thinking display** — how the Thinking row of a reply shows the model's reasoning: Automatic (default; the last 25 lines while a reply streams, collapsed once it has finished), Always collapsed, Always compact (the last four lines), Always extended (the last 25 lines) or Always open (all of it). Clicking a Thinking row in the chat cycles the same choice and saves it; Automatic is the reset; see [Thought Process](#thought-process)
 - **Render AI markdown** — format AI replies as markdown; turn off to see raw text. Headings, list/blockquote markers, and table header text pick up the theme's link hue, and code (inline and fenced) picks up the theme's info hue, so the structure of a reply reads at a glance
 - **Tool approval timeout** — how long a tool approval card waits before it expires: 15 to 3,600 seconds, 0 to wait until you answer (default: 60). See [Tool Calls](#tool-calls)
@@ -275,9 +277,8 @@ The AI assistant can see the recent history of your terminal output (1,000 lines
 
 #### Header
 
-- The session name, in the title font
-- The panel's **status**, right after the session name and the full width up to the buttons: the activity dot and word (Processing, Thinking, Responding, Executing, Waiting) and any status note (Continuing, Retrying, Running 2/3 · waiting for prompt, the voice notes). It is cut with an ellipsis only when the header cannot hold it all, and hovering it shows the full text. The model name is on each reply and in the context meter's tooltip, not in the header
-- Three icon buttons, each with a tooltip: **New chat** (clear the conversation and start fresh), **Save chat** (export the conversation as a plain text file), and **Undock/Dock** (pop the panel into its own window, or dock it back into the main frame)
+- The panel's **status**, from the left edge and the full width up to the buttons: the activity dot and word (Processing, Thinking, Responding, Executing, Waiting) and any status note (Continuing, Retrying, Running 2/3 · waiting for prompt, the voice notes). It is cut with an ellipsis only when the header cannot hold it all, and hovering it shows the full text. The session name is not in the header (a floating panel's title bar names it); the model name is on each reply and in the context meter's tooltip
+- Three icon buttons, each with a tooltip: **New chat** (clear the conversation and start fresh), **Save chat** (export the conversation as a plain text file; with **Include thinking when saving a chat** on Ask it first asks whether the model's thinking goes into the file), and **Undock/Dock** (pop the panel into its own window, or dock it back into the main frame)
 
 #### Status Line
 
@@ -288,7 +289,7 @@ A line above the input box, always visible once a session is connected:
   - **Auto-approve** runs commands up to the level without asking — the stops it covers turn solid. Turning it on at Critical (or moving to Critical while it is on) asks you to confirm first. A reply that arrives while its tab is hidden always waits for you, so keep the tab shown to let the panel work unattended
 
   The control takes its colour from the level (green at Read, blue at Unknown, amber at Write, red at Critical), so a permissive session stays visible at a glance. On a narrow panel the labels shorten to **R U W C** and **Auto**; hover any stop or the button for a short description. A new session starts from **Allowed** / **Auto-approve by default** in Settings under AI Assistant > Behaviour; clicking here only changes the current session
-- **Context meter** — a small bar plus `used / limit` numbers showing how much of the model's context window the conversation is using; hover it for the exact token counts and the model. Status notes no longer appear here; they are in the header (above)
+- **Context meter** — a small bar plus `used / limit` numbers showing how much of the model's context window the conversation is using; hover it for the exact token counts and the model. Status notes no longer appear here; they are in the header (above). A conversation has no message cap: when it nears the model's context window the oldest turns stop being sent, stay readable above a divider that says "earlier messages not sent", and the meter drops after the next reply
 
 #### Sending Messages
 

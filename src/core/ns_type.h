@@ -25,6 +25,7 @@ enum {
     SZ_TAG_H     = 20,
     SZ_AVATAR    = 20,
     SZ_CHECK     = 20,   /* checkbox square (ns_check); its check-mark pen scales with DPI, the one stroke exception */
+    SZ_MENU_MARK_COL = 18, /* the check / radio mark column of an owner-drawn menu item */
     SZ_BTN_MIN_W = 80
 };
 

@@ -13,6 +13,7 @@
 
 #include "ai_prompt.h"
 #include "ai_conv_guard.h"
+#include "dispatch_alt_stall.h"
 #include "thinking_mode.h"
 #include "ai_tools.h"
 #include "ai_tool_web_search.h"
@@ -105,7 +106,10 @@ typedef struct {
 #define IDC_CHAT_THINKING 4006
 /* 4007/4008 (IDC_CONTEXT_BAR/IDC_CONTEXT_LABEL) retired with the boxed
  * context label -- the meter is painted in the status line now. */
-#define IDC_SESSION_LABEL 4009
+/* 4009 (IDC_SESSION_LABEL) retired with the header's session name. */
+/* Tooltip text buffer: the longest header status (context_label[256], at up
+ * to two ANSI bytes a character) and CMD_POLICY_TIP_MAX both fit. */
+#define AI_TOOLTIP_BUF_MAX 1024
 #define IDC_CHAT_SAVE     4010
 #define IDC_CHAT_ALLOW    4011
 #define IDC_THINKING_BOX  4014
@@ -250,6 +254,9 @@ typedef struct {
      * dispatcher only ever runs one at a time -- dispatch_batch_id says
      * which. See ai_chat_dispatch_start()/ai_chat_dispatch_tick(). */
     int dispatch_active;             /* 1 while the dispatcher is running */
+    int session_end_row_posted;      /* the "session ended" row is out for the
+                                      * session now attached; reset when a
+                                      * session is (re)attached */
     int dispatch_batch_id;           /* CmdBatch id currently being dispatched, or 0 */
     unsigned long dispatch_seq;      /* last-seen active_term->write_seq */
     int dispatch_await_echo;         /* 1 until the terminal changes after a send */
@@ -280,6 +287,9 @@ typedef struct {
     DWORD dispatch_start_tick;
     DWORD dispatch_last_progress_tick;
     DWORD dispatch_last_diag_log_tick;
+    DispatchAltStall alt_stall;   /* the 3 s "full-screen program is open" status row (dispatch_alt_stall.h) */
+    int save_reasoning;           /* "ai_save_reasoning": AI_SAVE_REASONING_*; ai_chat_set_save_reasoning() sets it, Ask until the host pushes it */
+    int fullscreen_typing;        /* "ai_fullscreen_typing": ai_chat_set_fullscreen_typing() sets it; 0 until the host pushes it */
     int stream_phase;  /* 0=not started, 1=in thinking, 2=in content */
 
     /* AI notes for system prompt context */
@@ -317,8 +327,8 @@ typedef struct {
     /* Per-session conversation tracking */
     AiSessionState *active_state;     /* points to current session's ai_state */
 
-    /* Session name label */
-    HWND hSessionLabel;
+    /* Session name: the undocked window's title, "AI Assist - <name>" (the
+     * header shows none); kept up to date by ai_chat_switch_session(). */
     char session_name[256];
 
     /* Custom scrollbar for chat display */
@@ -329,22 +339,26 @@ typedef struct {
      * window any more -- see ai_chat_get_status_paint()). */
     int  context_limit;       /* token limit for model, 0=unknown */
     /* Status note ("Continuing", "Retrying", the voice notes...): when
-     * non-empty, painted in the panel header after the session name (not in
+     * non-empty, painted in the panel header's status (not in
      * the status strip; 2026-11-24). Set by ai_chat_start_indicator() and
      * ai_chat_voice_status(), cleared by ai_chat_update_context_bar(). */
     char context_label[256];
+    unsigned header_tip_hash;  /* hash of the status the header tip last saw */
     int  actual_input_tokens;  /* last known input tokens from API (0 if unavailable) */
     int  actual_output_tokens; /* last known output tokens from API (0 if unavailable) */
 
     /* Buffer for the status-line tooltips' text (cells, button, meter). Filled on
      * each TTN_GETDISPINFO callback so the tip always reflects the
      * latest token state. */
-    char tooltip_buf[CMD_POLICY_TIP_MAX];
+    char tooltip_buf[AI_TOOLTIP_BUF_MAX];
 
     /* Thinking history: per-assistant-message thinking text.
      * Indexed by conv.messages[] index (only meaningful for ASSISTANT roles).
-     * Heap-allocated strings; NULL if no thinking for that message. */
-    char *thinking_history[AI_MAX_MESSAGES];
+     * Heap array of thinking_cap heap strings (NULL while thinking_cap is 0);
+     * NULL entry if no thinking for that message. Grown by
+     * ai_chat_thinking_set. */
+    char **thinking_history;
+    int thinking_cap;
 
     /* Live stream thinking accumulation (UI thread only) */
     char stream_thinking[AI_MSG_MAX];
@@ -386,7 +400,7 @@ typedef struct {
      * hChatFont/hBoldFont/hMonoFont are zoomable and apply to chat
      * content (user messages + AI responses) and the user input
      * textbox. The UI font (d->hFont) and d->hSmallFont stay fixed so
-     * buttons, context bar, and indicator labels are not affected by
+     * buttons, the context bar and the status are not affected by
      * Ctrl+/Ctrl- zoom. */
     HFONT hChatFont;
     HFONT hBoldFont;
@@ -472,6 +486,8 @@ typedef struct {
     char *thinking;
     int input_tokens;          /* actual input token count from API (0 if unavailable) */
     int output_tokens;         /* actual output token count from API (0 if unavailable) */
+    int sent_estimate;         /* our estimate of the last request's input tokens, for
+                                * ai_conv_record_input_ratio (0 on an error message) */
     int reply_stored;          /* 1 when the stream thread's own ai_conv_add() of
                                 * the reply into its conversation succeeded: the
                                 * reply is then that conversation's last message.
@@ -508,6 +524,8 @@ typedef struct {
     ToolSafety safety;
     char       row[256], detail[1024];
     char       name[AI_TOOL_NAME_MAX];   /* the tool's name: voice_card_kind() */
+    char       call_id[AI_TOOL_ID_MAX];  /* the call's id: keys the finished
+                                          * card's run-log record */
 } AiToolDecideMsg;
 
 /* Status-line hover/hit ids for ns_hover: 0..3 the four cells, 4 the
@@ -548,7 +566,7 @@ LRESULT CALLBACK ai_chat_input_subclass_proc(HWND hwnd, UINT msg,
                                              WPARAM wParam, LPARAM lParam,
                                              UINT_PTR uIdSubclass,
                                              DWORD_PTR dwRefData);
-int ai_chat_input_paste_text(HWND hInput, HWND clip_owner);
+int ai_chat_input_paste_text(HWND hInput);
 void ai_chat_input_sync_scroll(AiChatData *d);
 
 /* ai_chat_dispatch.c */
@@ -563,14 +581,10 @@ AiConversation *ai_chat_owner_conv(AiChatData *d, AiSessionState *owner);
  * `owner` is still registered (its thread works on a copy of the
  * conversation, so a turn stored now would be lost by the take; inside
  * WM_AI_RESPONSE the stream is already finished and nothing defers).
- * `keep_free` is 1 when the text launches a request (the continue text), 0
- * otherwise. `owner` NULL means the panel's own conversation with no queue.
- * Returns the door's result (0 stored, 1 queued, 2 conversation full, -1
- * failed). On 2 a row is shown when `owner` is the displayed session: the
- * conversation-full notice for a launching text, "a Nutshell note was not
- * stored" otherwise; a background owner's list is not drawn. */
+ * `owner` NULL means the panel's own conversation with no queue.
+ * Returns the door's result (0 stored, 1 queued, -1 failed). */
 int ai_chat_owner_add_note(AiChatData *d, AiSessionState *owner,
-                           const char *text, int keep_free);
+                           const char *text);
 /* Record a command batch in `owner`'s run log (cmd_run_log.h), then remove it
  * from the owner's set and free it: the one way a command batch leaves the
  * set, so a rebuilt display can show what ran (spec 2026-11-05 run-command
@@ -588,8 +602,7 @@ void ai_chat_batch_record_oldest_if_full(AiChatData *d, AiSessionState *owner);
  * under `cause`: NO_SLOT, SESSION_GONE or SET_FULL), fitted to the budget and
  * stored in `owner`'s conversation against the open assistant tool turn, its
  * calls passed in the stored order so each part is recognised as run_command;
- * then runcmd_age_results and a flush of the owner's queued notes (keep_free
- * 0). The return of the store is handled as spec decision 25: 1, -1 and -2
+ * then runcmd_age_results and a flush of the owner's queued notes. The return of the store is handled as spec decision 25: 1 and a negative
  * each show a status row (the turn is already dropped on a negative one).
  * Appends the status row of spec decision 5 for `cause` when `owner` is
  * displayed (a background owner's list is not drawn; the rebuild shows the
@@ -640,22 +653,20 @@ void ai_chat_register_tools(AiChatData *d, const char *search_provider,
                             const char *search_url, int max_search_results,
                             int web_fetch_enabled);
 int  ai_chat_launch_stream_thread(AiChatData *d, const char *src);   /* 1 launched, 0 failed (a status row says why) */
-/* `keep_free`: the slots the flush of the owner's queued notes leaves free: 1
- * where a launch follows the abort (Retry: runcmd_cause_keep_free of RETRY),
- * 0 otherwise (Stop, New Chat, a closed session, the reaper, WM_DESTROY). */
-void ai_chat_abort_session_stream(AiChatData *d, AiSessionState *state,
-                                  int keep_free);
+void ai_chat_abort_session_stream(AiChatData *d, AiSessionState *state);
 void ai_chat_drain_stream_messages(HWND hwnd);
 void ai_chat_cancel_active_stream(AiChatData *d);
 void ai_chat_cancel_active_stream_why(AiChatData *d, AiReplyEnd why);
 void ai_chat_send_user_message(AiChatData *d);
 VoiceSendStatus ai_chat_send_user_message_ex(AiChatData *d, int voice_turn);
-void ai_chat_send_continue_message(AiChatData *d, const char *msg_text,
-                                   int unattended);
+/* 0: a stream launched (or the text rides a pending relaunch); -1: nothing
+ * launched (the next waiting batch has been started). */
+int ai_chat_send_continue_message(AiChatData *d, const char *msg_text,
+                                  int unattended);
 /* Relaunch from a conversation that now ends on a run_command results turn: no
  * USER turn. Same guard as the continue message; counts as a round
- * (ai_rounds_continue), flushes the displayed session's queued notes leaving
- * the reply's slot free, and launches the stream. Returns 1 when a stream is
+ * (ai_rounds_continue), flushes the displayed session's queued notes and
+ * launches the stream. Returns 1 when a stream is
  * in flight, 0 when nothing launched (the guard, or a launch that failed and
  * said so in a status row): the run_command finish then takes its no-relaunch
  * tail. */
@@ -684,6 +695,10 @@ int ai_chat_unscale(int px, int dpi);
 int ai_chat_input_h(const AiChatData *d);
 void ai_chat_update_panel_state(AiChatData *d);
 void ai_chat_thinking_history_clear(AiChatData *d);
+/* Store a copy of `text` as the thinking of message `idx` (NULL clears it),
+ * growing thinking_history to idx + 1 entries. Returns 0, or -1 when `idx` is
+ * negative or out of memory (nothing stored). */
+int ai_chat_thinking_set(AiChatData *d, int idx, const char *text);
 
 /* Settle `batch`'s rows in the displayed list (chat_msg_batch_settle) and
  * remember it on the batch (CmdBatch.settled), which a rebuild reads. The one

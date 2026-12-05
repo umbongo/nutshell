@@ -405,3 +405,103 @@ int test_chat_sel_all_spans_text_items(void)
     ASSERT_FALSE(got);
     TEST_END();
 }
+
+/* ── chat_sel_step_char ─────────────────────────────────────────────── */
+
+int test_chat_sel_step_char_within_part(void)
+{
+    TEST_BEGIN();
+    ChatMsgList l;
+    chat_msg_list_init(&l);
+    ChatMsgItem *u = chat_msg_append(&l, CHAT_ITEM_USER, "h\xC3\xA9llo");
+    ChatSelPos p = { u->id, TR_PART_MAIN, 1 };
+    p = chat_sel_step_char(&l, p, 1);
+    ASSERT_EQ(p.off, 3);                       /* over the two-byte e-acute */
+    p = chat_sel_step_char(&l, p, -1);
+    ASSERT_EQ(p.off, 1);
+    p = chat_sel_step_char(&l, p, -1);
+    ASSERT_EQ(p.off, 0);
+    chat_msg_list_clear(&l);
+    TEST_END();
+}
+
+int test_chat_sel_step_char_across_parts_and_items(void)
+{
+    TEST_BEGIN();
+    ChatMsgList l;
+    build_list(&l, 1);          /* user, AI (think open), card, status */
+    int u = l.head->id, ai = l.head->next->id, st = l.tail->id;
+    ChatSelPos p = { u, TR_PART_MAIN, 11 };    /* end of "hello world" */
+    p = chat_sel_step_char(&l, p, 1);
+    ASSERT_EQ(p.msg_id, ai);
+    ASSERT_EQ(p.part, TR_PART_THINKING);
+    ASSERT_EQ(p.off, 0);
+    p.off = 5;                                 /* end of "think" */
+    p = chat_sel_step_char(&l, p, 1);
+    ASSERT_EQ(p.part, TR_PART_MAIN);
+    ASSERT_EQ(p.off, 0);
+    p = chat_sel_step_char(&l, p, -1);         /* back to the part before */
+    ASSERT_EQ(p.part, TR_PART_THINKING);
+    ASSERT_EQ(p.off, 5);
+    ChatSelPos e = { ai, TR_PART_MAIN, (int)l.head->next->text_len };
+    e = chat_sel_step_char(&l, e, 1);          /* the card is skipped */
+    ASSERT_EQ(e.msg_id, st);
+    ASSERT_EQ(e.off, 0);
+    e = chat_sel_step_char(&l, e, -1);
+    ASSERT_EQ(e.msg_id, ai);
+    ASSERT_EQ(e.off, (int)l.head->next->text_len);
+    /* a collapsed Thinking body is not stepped into */
+    l.head->next->u.ai.thinking_mode = THINK_MODE_COLLAPSED;
+    ChatSelPos q = { u, TR_PART_MAIN, 11 };
+    q = chat_sel_step_char(&l, q, 1);
+    ASSERT_EQ(q.part, TR_PART_MAIN);
+    ASSERT_EQ(q.msg_id, ai);
+    chat_msg_list_clear(&l);
+    TEST_END();
+}
+
+int test_chat_sel_step_char_stops_at_list_ends(void)
+{
+    TEST_BEGIN();
+    ChatMsgList l;
+    build_list(&l, 0);
+    ChatSelPos a = { l.head->id, TR_PART_MAIN, 0 };
+    ChatSelPos r = chat_sel_step_char(&l, a, -1);
+    ASSERT_EQ(chat_sel_cmp(a, r), 0);
+    ChatSelPos z = { l.tail->id, TR_PART_MAIN, (int)l.tail->text_len };
+    r = chat_sel_step_char(&l, z, 1);
+    ASSERT_EQ(chat_sel_cmp(z, r), 0);
+    ChatSelPos gone = { 9999, TR_PART_MAIN, 1 };
+    r = chat_sel_step_char(&l, gone, 1);
+    ASSERT_EQ(chat_sel_cmp(gone, r), 0);
+    chat_msg_list_clear(&l);
+    TEST_END();
+}
+
+int test_chat_sel_step_char_never_inside_a_cluster(void)
+{
+    TEST_BEGIN();
+    ChatMsgList l;
+    chat_msg_list_init(&l);
+    ChatMsgItem *u = chat_msg_append(&l, CHAT_ITEM_USER,
+                                     "a\xF0\x9F\x91\x8B\xF0\x9F\x8F\xBD" "b");
+    ChatSelPos p = { u->id, TR_PART_MAIN, 1 };
+    p = chat_sel_step_char(&l, p, 1);
+    ASSERT_EQ(p.off, 9);                       /* over all 8 bytes at once */
+    p = chat_sel_step_char(&l, p, -1);
+    ASSERT_EQ(p.off, 1);
+    ChatSelPos mid = { u->id, TR_PART_MAIN, 5 };   /* inside the cluster */
+    mid = chat_sel_step_char(&l, mid, 1);
+    ASSERT_EQ(mid.off, 9);
+    mid.off = 5;
+    mid = chat_sel_step_char(&l, mid, -1);
+    ASSERT_EQ(mid.off, 1);
+    mid.off = 2;                               /* mid code point */
+    mid = chat_sel_step_char(&l, mid, 1);
+    ASSERT_EQ(mid.off, 9);
+    mid.off = 6;
+    mid = chat_sel_step_char(&l, mid, 1);
+    ASSERT_EQ(mid.off, 9);
+    chat_msg_list_clear(&l);
+    TEST_END();
+}

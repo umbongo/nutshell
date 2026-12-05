@@ -166,6 +166,69 @@ int test_notice_upgrade_other_keys_and_none(void)
     TEST_END();
 }
 
+int test_notice_upgrade_fullscreen_typing_item(void)
+{
+    TEST_BEGIN();
+    Notice n;
+    ConfigLoadReport r;
+    Settings s;
+    config_default_settings(&s);
+    rep_init(&r, CONFIG_LOAD_OK);
+    rep_add(&r, "ai_fullscreen_typing");
+    ASSERT_EQ(notice_upgrade(&n, "1.3.12", &r, &s), 1);
+    ASSERT_EQ(n.item_count, 1);
+    ASSERT_STR_EQ(n.items[0].label,
+                  "Let the AI type at a prompt inside full-screen programs (tmux)");
+    ASSERT_STR_EQ(n.items[0].value, "on");
+    TEST_END();
+}
+
+int test_notice_upgrade_save_reasoning_item(void)
+{
+    TEST_BEGIN();
+    Notice n;
+    ConfigLoadReport r;
+    Settings s;
+    config_default_settings(&s);
+    rep_init(&r, CONFIG_LOAD_OK);
+    rep_add(&r, "ai_save_reasoning");
+    ASSERT_EQ(notice_upgrade(&n, "1.3.12", &r, &s), 1);
+    ASSERT_EQ(n.item_count, 1);
+    ASSERT_STR_EQ(n.items[0].label, "Include thinking when saving a chat");
+    ASSERT_STR_EQ(n.items[0].value, "Ask each time");
+    TEST_END();
+}
+
+int test_notice_save_thinking_ask_text(void)
+{
+    TEST_BEGIN();
+    Notice n;
+    notice_save_thinking_ask(&n);
+    ASSERT_EQ((int)n.tone, (int)NOTICE_INFO);
+    ASSERT_STR_EQ(n.title, "Save AI Chat");
+    ASSERT_STR_EQ(n.opening, "Include the AI's thinking in the saved chat?");
+    ASSERT_STR_EQ(n.action, "Include thinking");
+    ASSERT_STR_EQ(n.ok_label, "Leave it out");
+    ASSERT_EQ(n.action_page, -1);
+    ASSERT_EQ(n.item_count, 0);
+    ASSERT_STR_EQ(n.closing, "");
+    TEST_END();
+}
+
+int test_notice_plain_text_unchanged_by_ok_label(void)
+{
+    TEST_BEGIN();
+    Notice n;
+    notice_save_thinking_ask(&n);
+    char a[512], b[512];
+    notice_plain_text(&n, a, sizeof(a));
+    n.ok_label[0] = '\0';
+    notice_plain_text(&n, b, sizeof(b));
+    ASSERT_STR_EQ(a, b);
+    ASSERT_STR_EQ(a, "Save AI Chat\n\nInclude the AI's thinking in the saved chat?\n");
+    TEST_END();
+}
+
 int test_notice_upgrade_caps_items(void)
 {
     TEST_BEGIN();

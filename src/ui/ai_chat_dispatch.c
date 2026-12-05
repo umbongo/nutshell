@@ -32,38 +32,34 @@ AiConversation *ai_chat_owner_conv(AiChatData *d, AiSessionState *owner)
 }
 
 int ai_chat_owner_add_note(AiChatData *d, AiSessionState *owner,
-                           const char *text, int keep_free)
+                           const char *text)
 {
     if (!d || !text) return -1;
     AiConversation *conv = owner ? ai_chat_owner_conv(d, owner) : &d->conv;
     AiNoteQueue *q = owner ? &owner->notes : NULL;
     const int defer = owner &&
         ai_stream_table_find_owner(&d->streams, owner) != NULL;
-    const int rc = ai_conv_add_user_note(conv, q, defer, keep_free, text);
+    const int rc = ai_conv_add_user_note(conv, q, defer, text);
     if (rc < 0)   /* the note's text is never logged */
         DLOG(DLOG_AI, DLOG_WARN, 0, "note.door_failed",
-             "rc=%d keep_free=%d defer=%d displayed=%d", rc, keep_free,
-             defer, (!owner || owner == d->active_state) ? 1 : 0);
-    if (rc == 2 && (!owner || owner == d->active_state)) {
-        /* Nothing was stored or queued: say so, so no note is lost silently
-         * (spec decisions 19 and 24). */
-        chat_msg_append(&d->msg_list, CHAT_ITEM_STATUS,
-            keep_free > 0
-                ? "[conversation full: the command results were not sent; "
-                  "start a New Chat]"
-                : "[conversation full: a Nutshell note was not stored; "
-                  "start a New Chat]");
-        if (d->hChatList) chat_listview_invalidate(d->hChatList);
-    }
+             "rc=%d defer=%d displayed=%d", rc, defer,
+             (!owner || owner == d->active_state) ? 1 : 0);
     return rc;
 }
 
-/* Record a command batch's rows in the owner's run log. A tool batch, an
- * empty queue or an allocation failure records nothing (the log refuses). */
+/* Record a finished batch in the owner's run log: a command batch's rows, or a
+ * tool card's one settled row (keyed by its call id, with the outcome the card
+ * ended with: CmdBatch.tool_outcome). An empty queue or an allocation failure
+ * records nothing (the log refuses). */
 static void batch_record(AiChatData *d, AiSessionState *owner,
                          const CmdBatch *batch, int batch_ending)
 {
-    if (!d || !owner || !batch || cmd_batch_is_tool(batch)) return;
+    if (!d || !owner || !batch) return;
+    if (cmd_batch_is_tool(batch)) {
+        (void)cmd_run_log_record_tool(&owner->run_log, batch,
+                                      batch->tool_outcome);
+        return;
+    }
     /* The hash is the one the batch took from its reply when it was created
      * (CmdBatch.reply_hash), not read from a conversation now: a tab switch
      * has already moved the working copy away, and Retry may have replaced
@@ -158,8 +154,7 @@ static void owner_status_row(AiChatData *d, const AiSessionState *owner,
 }
 
 /* Fit `res` (n results, heap) and store them against the owner's open tool
- * turn; age, flush the owner's notes (`keep_free` slots left free: 0 where
- * nothing relaunches, runcmd_cause_keep_free otherwise) and say what happened: the
+ * turn; age, flush the owner's notes and say what happened: the
  * row for the store's return and `cause_row` (RUNCMD_ROW_NONE: none) when the
  * results are stored. Each row is shown when the owner is displayed and, with
  * the turn kept, recorded in the owner's run log keyed to that reply (R64), so
@@ -168,17 +163,20 @@ static void owner_status_row(AiChatData *d, const AiSessionState *owner,
  * live view drew none of its run_command calls, and the rebuild draws none),
  * 0 for the results of a card's batch.
  * The caller frees `res` and each content. Returns the store's return (0, 1,
- * -1, -2). */
+ * negative: out of memory). */
 static int runcmd_store_results(AiChatData *d, AiSessionState *owner,
                                 AiToolResult *res, int n,
                                 RunCmdStatusRow cause_row, int cause_n,
-                                int keep_free, int no_card)
+                                int no_card)
 {
     AiConversation *conv = ai_chat_owner_conv(d, owner);
     const AiMessage *turn = ai_conv_open_tool_turn(conv);
     if (!turn) return -1;
-    /* The key of the record, taken now: a negative return frees the turn. */
+    /* Everything read from the turn is taken now: a negative return frees it,
+     * and the append grows (and moves) the message array, so `turn` is not
+     * read after the store. */
     const int reply_msg = (int)(turn - conv->messages);
+    const AiToolCall *turn_calls = turn->tool_calls;
     const uint32_t reply_hash = cmd_run_log_reply_hash(
         ai_msg_content(turn), turn->content_len, turn->tool_calls,
         turn->n_tool_calls);
@@ -191,9 +189,9 @@ static int runcmd_store_results(AiChatData *d, AiSessionState *owner,
     /* The stored turn's calls, in result order: without them no part is
      * recognised as run_command (framed, aged, exempt from the cap). A negative
      * return frees the turn, so nothing below reads it. */
-    const int rc = agentic_add_tool_results(conv, turn->tool_calls, res, n);
+    const int rc = agentic_add_tool_results(conv, turn_calls, res, n);
     if (rc >= 0) runcmd_age_results(conv);
-    (void)ai_conv_flush_notes(conv, &owner->notes, keep_free);
+    (void)ai_conv_flush_notes(conv, &owner->notes);
 
     char rows[CMD_RUN_STATUS_ROWS][CMD_RUN_STATUS_MAX];
     const char *texts[CMD_RUN_STATUS_ROWS];
@@ -201,12 +199,10 @@ static int runcmd_store_results(AiChatData *d, AiSessionState *owner,
     RunCmdStatusRow kinds[2];
     int ks = 0;
     if (rc == 1) kinds[ks++] = RUNCMD_ROW_REDUCED;
-    else if (rc == -1) kinds[ks++] = RUNCMD_ROW_FULL;
     else if (rc < 0) kinds[ks++] = RUNCMD_ROW_STORE_FAILED;
     if (rc >= 0 && cause_row != RUNCMD_ROW_NONE) kinds[ks++] = cause_row;
     for (int k = 0; k < ks; k++) {
-        if (runcmd_status_text(kinds[k], kinds[k] == RUNCMD_ROW_FULL ? n : cause_n,
-                               rows[nt], sizeof(rows[nt])) == 0)
+        if (runcmd_status_text(kinds[k], cause_n, rows[nt], sizeof(rows[nt])) == 0)
             continue;
         owner_status_row(d, owner, rows[nt]);
         texts[nt] = rows[nt];
@@ -242,12 +238,9 @@ void ai_chat_runcmd_answer_reply(AiChatData *d, AiSessionState *owner,
         ai_chat_runcmd_answer_oom(d, owner);
         return;
     }
-    RunCmdStatusRow row = RUNCMD_ROW_NONE;
-    if (cause == RUNCMD_CAUSE_SESSION_GONE) row = RUNCMD_ROW_SESSION_GONE;
-    else if (cause == RUNCMD_CAUSE_SET_FULL) row = RUNCMD_ROW_SET_FULL;
-    else if (cause == RUNCMD_CAUSE_NO_SLOT) row = RUNCMD_ROW_NO_SLOT;
+    const RunCmdStatusRow row = runcmd_cancel_cause_row(cause, 1);
     /* "N refused" counts every call of the reply: none of them could run. */
-    (void)runcmd_store_results(d, owner, res, n, row, n, 0, 1);
+    (void)runcmd_store_results(d, owner, res, n, row, n, 1);
     free_results(res, n);
     runcmd_reply_free(r);
 }
@@ -268,14 +261,11 @@ void ai_chat_runcmd_answer_oom(AiChatData *d, AiSessionState *owner)
             owner_status_row(d, owner, row);
         return;
     }
-    (void)runcmd_store_results(d, owner, res, n, RUNCMD_ROW_PLANNER_OOM, n, 0, 1);
+    (void)runcmd_store_results(d, owner, res, n, RUNCMD_ROW_PLANNER_OOM, n, 1);
     free_results(res, n);
 }
 
 /* ---- run_command: the one end of a batch (spec decisions 8, 9 and 10) ---- */
-
-static const char RUNCMD_NO_ROOM_ROW[] =
-    "[conversation full: the command results were not sent; start a New Chat]";
 
 /* Read back the output of the call whose entry is `entry` (once: the capture's
  * own flag makes every later call a no-op). UI thread only: it reads the
@@ -299,7 +289,6 @@ void ai_chat_runcmd_finish(AiChatData *d, AiSessionState *owner, CmdBatch *batch
     const int user_acted = batch->user_acted;
     const RunCmdReply *r = batch->runcmd;
     int stored = 0;
-    int room = 0;
 
     if (r && runcmd_cause_captures(cause) && displayed) {
         /* The terminal may be gone (SESSION_ENDED, PANEL_CLOSED): no capture
@@ -311,20 +300,14 @@ void ai_chat_runcmd_finish(AiChatData *d, AiSessionState *owner, CmdBatch *batch
     }
 
     if (r && runcmd_cause_appends(cause)) {
-        AiConversation *conv = ai_chat_owner_conv(d, owner);
-        /* R45: the owner's queue, read here on the UI thread. Taken before the
-         * append, as the budget below is. The assistant tool turn is already
-         * stored, so only the results and the reply are still to come (not the
-         * stream thread's pre-store check, which counts the turn as well). */
-        room = agentic_room_for_finish(conv, &owner->notes);
         const int n = r->n_calls;
         /* 64 results are about 40 KB: on the heap. */
         AiToolResult *res = (AiToolResult *)calloc((size_t)(n > 0 ? n : 1),
                                                    sizeof(*res));
         if (res && runcmd_build_results(r, &batch->q, cause, res) == n) {
             const int rc = runcmd_store_results(d, owner, res, n,
-                                                RUNCMD_ROW_NONE, 0,
-                                                runcmd_cause_keep_free(cause), 0);
+                                                runcmd_cancel_cause_row(cause, 0),
+                                                0, 0);
             stored = (rc >= 0);
         } else {
             /* No answer could be built: the one that needs no plan, else the
@@ -345,11 +328,9 @@ void ai_chat_runcmd_finish(AiChatData *d, AiSessionState *owner, CmdBatch *batch
      * relaunch, so a batch waiting behind this one is not stranded and the
      * activity line does not keep reading "Executing". */
     int launched = 0;
-    if (runcmd_finish_relaunches(cause, displayed, owner->busy, stored, room))
+    if (runcmd_finish_relaunches(cause, displayed, owner->busy, stored))
         launched = ai_chat_send_tool_results(d, !user_acted);
     if (!launched) {
-        if (runcmd_cause_relaunches(cause) && displayed && stored && !room)
-            chat_msg_append(&d->msg_list, CHAT_ITEM_STATUS, RUNCMD_NO_ROOM_ROW);
         /* No request follows: the activity line must not keep reading
          * "Executing" for a command that is no longer running. */
         if (displayed && d->activity.phase == ACTIVITY_EXECUTING) {
@@ -426,6 +407,7 @@ void ai_chat_tool_card_answer(AiChatData *d, CmdBatch *batch, ToolDecision answe
     const int batch_id = batch->id;
 
     const ToolDecision res = ai_chat_tool_slot_answer(d, batch, answer);
+    batch->tool_outcome = (int)res;
     tool_rows_set_outcome(d, batch_id, res);
 
     for (int i = 0; i < batch->q.count; i++) {
@@ -488,13 +470,15 @@ void ai_chat_on_tool_decide(AiChatData *d, AiToolDecideMsg *m)
             }
         }
         if (b) {
+            b->tool_outcome = (int)TOOL_DECISION_EXPIRED;
             if (displayed) tool_rows_set_outcome(d, b->id, TOOL_DECISION_EXPIRED);
             for (int i = 0; i < b->q.count; i++)
                 if (b->q.entries[i].tool) chat_approval_deny(&b->q, i);
             if (displayed) {
                 ai_chat_settle_batch_if_done(d, b);   /* frees b */
             } else {
-                cmd_batch_remove(&owner->batches, b->id);
+                /* A background owner has no rows: its record is the row. */
+                ai_chat_batch_remove_recorded(d, owner, b, 0);
             }
         }
         if (displayed) {
@@ -538,21 +522,22 @@ void ai_chat_on_tool_decide(AiChatData *d, AiToolDecideMsg *m)
         return;
     }
 
-    /* ASK. When only the round cap forced it, say so once. */
-    if (displayed && tool_gate_decide(m->safety, p, 0) == TOOL_GATE_RUN &&
-        ai_tool_rounds_take_pause_row(owner)) {
-        char pause_row[96];
-        ai_tool_pause_row(pause_row, sizeof(pause_row), stream->tool_auto_rounds);
-        chat_msg_append(&d->msg_list, CHAT_ITEM_STATUS, pause_row);
-        if (d->hChatList) chat_listview_invalidate(d->hChatList);
-    }
-
     /* A tool batch never evicts another card. */
     if (cmd_batch_full(&owner->batches)) {
         (void)tool_decision_answer(&stream->decision, m->gen,
                                    TOOL_DECISION_TOO_MANY);
         free(m);
         return;
+    }
+
+    /* ASK. When only the round cap forced it, say so once -- only now that
+     * a card will follow. */
+    if (displayed && tool_gate_decide(m->safety, p, 0) == TOOL_GATE_RUN &&
+        ai_tool_rounds_take_pause_row(owner)) {
+        char pause_row[96];
+        ai_tool_pause_row(pause_row, sizeof(pause_row), stream->tool_auto_rounds);
+        chat_msg_append(&d->msg_list, CHAT_ITEM_STATUS, pause_row);
+        if (d->hChatList) chat_listview_invalidate(d->hChatList);
     }
     CmdBatch *b = cmd_batch_add(&owner->batches, NULL, NULL);
     if (b) ai_chat_voice_busy_changed(d);
@@ -564,6 +549,8 @@ void ai_chat_on_tool_decide(AiChatData *d, AiToolDecideMsg *m)
     }
     b->tool_stream_id = m->stream_id;
     b->tool_gen = m->gen;
+    m->call_id[sizeof(m->call_id) - 1] = '\0';
+    snprintf(b->tool_call_id, sizeof(b->tool_call_id), "%s", m->call_id);
     if (chat_approval_add_tool(&b->q, m->row, m->detail,
                                (CmdSafetyLevel)m->safety) < 0) {
         /* Answer the slot first, then drop the batch (decision 20). */
@@ -611,11 +598,12 @@ void ai_chat_cancel_tool_batches(AiChatData *d, AiSessionState *state)
         const int batch_id = b->id;
         ToolDecision res = ai_chat_tool_slot_answer(d, b, TOOL_DECISION_CANCELLED);
         if (res == TOOL_DECISION_NONE) res = TOOL_DECISION_CANCELLED;
+        b->tool_outcome = (int)res;
         if (displayed) {
             tool_rows_set_outcome(d, batch_id, res);
             ai_chat_batch_settle_rows(d, b);
         }
-        cmd_batch_remove(&state->batches, batch_id);   /* frees b */
+        ai_chat_batch_remove_recorded(d, state, b, 0);   /* records, frees b */
         swept++;
     }
     if (swept == 0) return;
@@ -736,6 +724,7 @@ void ai_chat_dispatch_start(AiChatData *d, int batch_id)
     d->dispatch_stall_reported = 0;
     d->dispatch_ambiguous_since_tick = 0;
     d->dispatch_ambiguous_reported = 0;
+    dispatch_alt_stall_reset(&d->alt_stall);
     d->dispatch_start_tick = now;
     d->dispatch_last_progress_tick = now;
     d->dispatch_last_diag_log_tick = 0;
@@ -815,6 +804,7 @@ void ai_chat_dispatch_cancel(AiChatData *d, const char *status_msg, int notify,
     d->dispatch_stall_reported = 0;
     d->dispatch_ambiguous_since_tick = 0;
     d->dispatch_ambiguous_reported = 0;
+    dispatch_alt_stall_reset(&d->alt_stall);
 
     char continue_text[4096] = "";
     int have_continue = 0;
@@ -863,7 +853,7 @@ void ai_chat_dispatch_cancel(AiChatData *d, const char *status_msg, int notify,
      * away so the next thing the user types isn't swallowed by it. At a
      * primary prompt nothing is sent, as before. */
     if (notify && d->active_io && d->active_io->write && d->active_term &&
-        term_at_continuation_prompt(d->active_term))
+        term_at_continuation_prompt_ex(d->active_term, d->fullscreen_typing))
         d->active_io->write(d->active_io->ctx, "\x03", 1);
 
     if (status_msg) {
@@ -878,8 +868,15 @@ void ai_chat_dispatch_cancel(AiChatData *d, const char *status_msg, int notify,
 
     if (runcmd_batch)
         ai_chat_runcmd_finish(d, d->active_state, runcmd_batch, cause);
-    else if (have_continue)
-        ai_chat_send_continue_message(d, continue_text, unattended);
+    else if (have_continue &&
+             ai_chat_send_continue_message(d, continue_text, unattended) < 0 &&
+             !d->dispatch_active && d->activity.phase == ACTIVITY_EXECUTING) {
+        /* A cancel's continue that cannot launch leaves no request in
+         * flight: the line must not keep reading "Executing". */
+        chat_activity_reset(&d->activity);
+        ai_chat_header_invalidate(d);
+        ai_chat_update_context_bar(d);
+    }
 }
 
 /* Diagnostic only, for dispatch_log_stall_if_due() below -- never used by
@@ -897,13 +894,14 @@ void ai_chat_dispatch_cancel(AiChatData *d, const char *status_msg, int notify,
  * the reason, including -- for the one case worth pinpointing -- the
  * column and codepoint of the non-blank cell found after the cursor.
  * Returns 1/0 matching term_cursor_row_text()'s own return. */
-static int describe_cursor_row(const Terminal *term, char *buf, size_t buf_size)
+static int describe_cursor_row(const Terminal *term, char *buf, size_t buf_size,
+                               int allow_alt)
 {
     if (!buf || buf_size == 0) return 0;
     buf[0] = '\0';
 
     if (!term) { snprintf(buf, buf_size, "no terminal"); return 0; }
-    if (term->alt_screen_active) {
+    if (term->alt_screen_active && !allow_alt) {
         snprintf(buf, buf_size, "alt screen active");
         return 0;
     }
@@ -997,9 +995,9 @@ static void dispatch_log_stall_if_due(AiChatData *d, CmdBatch *batch)
     int next_idx = chat_approval_next_approved(&batch->q);
     unsigned long seq = term ? term->write_seq : 0;
     int quiet = (int)((now - d->dispatch_last_change_tick) >= PROMPT_QUIET_MS);
-    int at_prompt = term_at_prompt(term);
-    int unambiguous = term_at_unambiguous_prompt(term);
-    int continuation = term_at_continuation_prompt(term);
+    int at_prompt = term_at_prompt_ex(term, d->fullscreen_typing);
+    int unambiguous = term_at_unambiguous_prompt_ex(term, d->fullscreen_typing);
+    int continuation = term_at_continuation_prompt_ex(term, d->fullscreen_typing);
     int windows_prompt = term_cursor_row_is_windows_prompt(term);
 
     DispatchLineClearMode mode = dispatch_line_clear_mode(
@@ -1011,7 +1009,8 @@ static void dispatch_log_stall_if_due(AiChatData *d, CmdBatch *batch)
                  (unsigned long)(now - *d->active_io->last_input_tick));
 
     char row_desc[220];
-    int row_ok = describe_cursor_row(term, row_desc, sizeof(row_desc));
+    int row_ok = describe_cursor_row(term, row_desc, sizeof(row_desc),
+                                    d->fullscreen_typing);
 
     char idx_desc[16];
     if (next_idx >= 0)
@@ -1027,14 +1026,15 @@ static void dispatch_log_stall_if_due(AiChatData *d, CmdBatch *batch)
          "batch=%d next=%s sent=%d await_echo=%d quiet=%d quiet_ms=%lu "
          "write_seq=%lu dispatch_seq=%lu at_prompt=%d unambiguous=%d "
          "continuation=%d windows_prompt=%d mode=%s keystroke_ms=%s "
-         "alt_screen=%d row=%d col=%d rows=%d cols=%d row_ok=%d",
+         "alt_screen=%d fullscreen_typing=%d row=%d col=%d rows=%d cols=%d "
+         "row_ok=%d",
          batch->id, idx_desc, d->dispatch_sent_count, d->dispatch_await_echo,
          quiet, (unsigned long)(now - d->dispatch_last_change_tick),
          seq, d->dispatch_seq, at_prompt, unambiguous, continuation,
          windows_prompt,
          mode == DISPATCH_LINE_CLEAR_READLINE ? "READLINE" : "NONE",
          keystroke_desc,
-         term ? (int)term->alt_screen_active : -1,
+         term ? (int)term->alt_screen_active : -1, d->fullscreen_typing,
          term ? term->cursor.row : -1, term ? term->cursor.col : -1,
          term ? term->rows : -1, term ? term->cols : -1,
          row_ok);
@@ -1057,9 +1057,14 @@ void ai_chat_dispatch_tick(AiChatData *d)
      * closing it at EOF), and the batch must be abandoned visibly rather
      * than waiting for a prompt that cannot come. */
     if (!d->active_term || !d->active_io) {
-        chat_msg_append(&d->msg_list, CHAT_ITEM_STATUS,
-                        "[session ended -- remaining commands cancelled]");
-        if (d->hChatList) chat_listview_invalidate(d->hChatList);
+        /* One row per ended session: a later auto-approved batch dispatched
+         * into the same ended session cancels without another. */
+        if (!d->session_end_row_posted) {
+            d->session_end_row_posted = 1;
+            chat_msg_append(&d->msg_list, CHAT_ITEM_STATUS,
+                            "[session ended -- remaining commands cancelled]");
+            if (d->hChatList) chat_listview_invalidate(d->hChatList);
+        }
         /* notify: the model is told which commands ran and which did not,
          * rather than being left to assume the whole batch executed. No
          * Ctrl+C -- active_io is already gone, which is why we're here. */
@@ -1082,6 +1087,7 @@ void ai_chat_dispatch_tick(AiChatData *d)
         d->dispatch_stall_reported = 0;
         d->dispatch_ambiguous_since_tick = 0;
         d->dispatch_ambiguous_reported = 0;
+        dispatch_alt_stall_reset(&d->alt_stall);
         if (d->hSendBtn) {
             SetWindowText(d->hSendBtn, ">");
             InvalidateRect(d->hSendBtn, NULL, TRUE);
@@ -1092,7 +1098,9 @@ void ai_chat_dispatch_tick(AiChatData *d)
     dispatch_log_stall_if_due(d, batch);
 
     unsigned long seq = d->active_term->write_seq;
+    int output_arrived = 0;
     if (seq != d->dispatch_seq) {
+        output_arrived = 1;
         d->dispatch_seq = seq;
         d->dispatch_last_change_tick = GetTickCount();
         d->dispatch_await_echo = 0;
@@ -1110,8 +1118,30 @@ void ai_chat_dispatch_tick(AiChatData *d)
 
     int quiet = (GetTickCount() - d->dispatch_last_change_tick) >= PROMPT_QUIET_MS;
     int ready = !d->dispatch_await_echo && quiet &&
-                term_at_prompt(d->active_term);
+                term_at_prompt_ex(d->active_term, d->fullscreen_typing);
     if (!ready) {
+        /* A command is ready to send but a full-screen program (tmux, vim...)
+         * holds the alternate screen: after 3 s say why, once per wait
+         * (dispatch_alt_stall.h). Leaving the alternate screen, a send,
+         * a cancel or the batch ending resets the tracker. */
+        {
+            /* Not while the continuation report below fires, and with the
+             * switch on not while an echo is awaited (the dispatcher's own
+             * send is still landing). */
+            int blocked_on_alt = chat_approval_next_approved(&batch->q) >= 0 &&
+                                 d->active_term->alt_screen_active &&
+                                 !(d->fullscreen_typing && d->dispatch_await_echo) &&
+                                 !term_at_continuation_prompt_ex(
+                                     d->active_term, d->fullscreen_typing);
+            const char *alt_msg = dispatch_alt_stall_step(
+                &d->alt_stall, blocked_on_alt, d->fullscreen_typing,
+                output_arrived,
+                (unsigned long long)GetTickCount64());
+            if (alt_msg) {
+                chat_msg_append(&d->msg_list, CHAT_ITEM_STATUS, alt_msg);
+                if (d->hChatList) chat_listview_invalidate(d->hChatList);
+            }
+        }
         /* A shell waiting for the rest of an unfinished line looks exactly
          * like a hang from here: no output, and no primary prompt to send
          * the next command to. Say so once per stall and keep waiting --
@@ -1121,7 +1151,8 @@ void ai_chat_dispatch_tick(AiChatData *d)
          * whether or not a command has been sent, so a quote the user
          * opened by hand before the batch is reported too. */
         if (quiet && !d->dispatch_await_echo && !d->dispatch_stall_reported &&
-            term_at_continuation_prompt(d->active_term)) {
+            term_at_continuation_prompt_ex(d->active_term,
+                                           d->fullscreen_typing)) {
             d->dispatch_stall_reported = 1;
             chat_msg_append(&d->msg_list, CHAT_ITEM_STATUS,
                 "[the shell is waiting for more input (a \">\" or \">>\" prompt). "
@@ -1130,6 +1161,7 @@ void ai_chat_dispatch_tick(AiChatData *d)
         }
         return;
     }
+    dispatch_alt_stall_reset(&d->alt_stall);   /* the wait (if any) is over */
 
     int idx = chat_approval_next_approved(&batch->q);
     if (idx >= 0) {
@@ -1210,7 +1242,8 @@ void ai_chat_dispatch_tick(AiChatData *d)
              * default "$P $G" renders as "C:\x >"; a themed prompt like
              * "[main] >"), so this alone must not cancel the batch
              * outright. */
-            if (!term_at_unambiguous_prompt(d->active_term)) {
+            if (!term_at_unambiguous_prompt_ex(d->active_term,
+                                               d->fullscreen_typing)) {
                 /* Not something waiting out can necessarily fix -- unlike
                  * a continuation prompt, finishing the command does not
                  * make an oddly-shaped prompt stop looking ambiguous --
@@ -1317,6 +1350,7 @@ void ai_chat_dispatch_tick(AiChatData *d)
             d->dispatch_stall_reported = 0;
             d->dispatch_ambiguous_since_tick = 0;
             d->dispatch_ambiguous_reported = 0;
+            dispatch_alt_stall_reset(&d->alt_stall);
             if (d->hSendBtn) {
                 SetWindowText(d->hSendBtn, ">");
                 InvalidateRect(d->hSendBtn, NULL, TRUE);
@@ -1363,6 +1397,7 @@ void ai_chat_dispatch_tick(AiChatData *d)
         d->dispatch_stall_reported = 0;
         d->dispatch_ambiguous_since_tick = 0;
         d->dispatch_ambiguous_reported = 0;
+        dispatch_alt_stall_reset(&d->alt_stall);
 
         ai_chat_batch_settle_rows(d, batch);
         ai_chat_batch_remove_recorded(d, d->active_state, batch, 1);
@@ -1373,7 +1408,17 @@ void ai_chat_dispatch_tick(AiChatData *d)
             InvalidateRect(d->hSendBtn, NULL, TRUE);
         }
 
-        if (have_continue) ai_chat_send_continue_message(d, continue_text, unattended);
+        /* The batch is settled (removed and recorded) above. A continue that
+         * cannot launch leaves no request in flight: the activity line must
+         * not keep reading "Executing" (the next waiting batch was started
+         * by the failed send itself). */
+        if (have_continue &&
+            ai_chat_send_continue_message(d, continue_text, unattended) < 0 &&
+            !d->dispatch_active && d->activity.phase == ACTIVITY_EXECUTING) {
+            chat_activity_reset(&d->activity);
+            ai_chat_header_invalidate(d);
+            ai_chat_update_context_bar(d);
+        }
     }
 }
 

@@ -562,27 +562,24 @@ int test_runcmd_reply_has_call(void)
 
 /* ---- The stream thread's stop (Task B13) ---- */
 
-int test_runcmd_round_plan(void)
+int test_runcmd_round_plan_no_room_arg(void)
 {
     TEST_BEGIN();
     AiToolCall web, cmd, both[2];
     set_call(&web, "a", "web_search", "{\"query\":\"x\"}");
     set_cmd_call(&cmd, 1);
     both[0] = web; both[1] = cmd;
-    /* no room beats everything: the text is stored, nothing is handed over */
-    ASSERT_EQ((int)runcmd_round_plan(0, 1, &cmd, 1), (int)RUNCMD_ROUND_FULL);
-    ASSERT_EQ((int)runcmd_round_plan(0, 0, &web, 1), (int)RUNCMD_ROUND_FULL);
     /* a run_command call in a stream that registered the tool stops */
-    ASSERT_EQ((int)runcmd_round_plan(1, 1, &cmd, 1), (int)RUNCMD_ROUND_STOP);
-    ASSERT_EQ((int)runcmd_round_plan(1, 1, both, 2), (int)RUNCMD_ROUND_STOP);
+    ASSERT_EQ((int)runcmd_round_plan(1, &cmd, 1), (int)RUNCMD_ROUND_STOP);
+    ASSERT_EQ((int)runcmd_round_plan(1, both, 2), (int)RUNCMD_ROUND_STOP);
     /* web tools only: today's loop */
-    ASSERT_EQ((int)runcmd_round_plan(1, 1, &web, 1), (int)RUNCMD_ROUND_LOOP);
+    ASSERT_EQ((int)runcmd_round_plan(1, &web, 1), (int)RUNCMD_ROUND_LOOP);
     /* a stream that did not register run_command never stops for one: a call
      * to it is answered by the executor as an unknown tool, as before */
-    ASSERT_EQ((int)runcmd_round_plan(1, 0, &cmd, 1), (int)RUNCMD_ROUND_LOOP);
-    ASSERT_EQ((int)runcmd_round_plan(1, 0, both, 2), (int)RUNCMD_ROUND_LOOP);
-    ASSERT_EQ((int)runcmd_round_plan(1, 1, NULL, 0), (int)RUNCMD_ROUND_LOOP);
-    ASSERT_EQ((int)runcmd_round_plan(1, 1, &cmd, 0), (int)RUNCMD_ROUND_LOOP);
+    ASSERT_EQ((int)runcmd_round_plan(0, &cmd, 1), (int)RUNCMD_ROUND_LOOP);
+    ASSERT_EQ((int)runcmd_round_plan(0, both, 2), (int)RUNCMD_ROUND_LOOP);
+    ASSERT_EQ((int)runcmd_round_plan(1, NULL, 0), (int)RUNCMD_ROUND_LOOP);
+    ASSERT_EQ((int)runcmd_round_plan(1, &cmd, 0), (int)RUNCMD_ROUND_LOOP);
     TEST_END();
 }
 
@@ -2619,13 +2616,13 @@ int test_runcmd_retry_plan_degenerate(void)
     ASSERT_EQ(c->msg_count, 1);
     ai_conv_reset(c);
     free(c);
-    /* a full conversation ending on a plain assistant turn */
+    /* a long conversation ending on a plain assistant turn */
     c = (AiConversation *)calloc(1, sizeof(*c));
     ASSERT_NOT_NULL(c);
     ai_conv_init(c, "m");
-    while (c->msg_count < AI_MAX_MESSAGES - 1) ai_conv_add(c, AI_ROLE_USER, "x");
+    while (c->msg_count < 99) ai_conv_add(c, AI_ROLE_USER, "x");
     ai_conv_add(c, AI_ROLE_ASSISTANT, "last");
-    ASSERT_EQ(c->msg_count, AI_MAX_MESSAGES);
+    ASSERT_EQ(c->msg_count, 100);
     ASSERT_EQ(runcmd_retry_plan(c, 0), RUNCMD_RETRY_POP_ASSISTANT);
     ai_conv_reset(c);
     free(c);
@@ -3742,8 +3739,6 @@ int test_runcmd_status_text(void)
     ASSERT_STR_EQ(buf, "[no command in this reply could run: Nutshell ran out of memory; type a message to carry on]");
     ASSERT_TRUE(runcmd_status_text(RUNCMD_ROW_REDUCED, 2, buf, sizeof(buf)) > 0);
     ASSERT_STR_EQ(buf, "[some results were reduced to notes: Nutshell ran out of memory]");
-    ASSERT_TRUE(runcmd_status_text(RUNCMD_ROW_FULL, 2, buf, sizeof(buf)) > 0);
-    ASSERT_STR_EQ(buf, "[conversation full: 2 tool call(s) not run; start a New Chat]");
     ASSERT_TRUE(runcmd_status_text(RUNCMD_ROW_STORE_FAILED, 2, buf, sizeof(buf)) > 0);
     ASSERT_STR_EQ(buf, "[the command results could not be stored: Nutshell ran out of memory]");
     /* none, NULL and a buffer too small give nothing */
@@ -3822,38 +3817,19 @@ int test_runcmd_cause_captures_table(void)
     TEST_END();
 }
 
-int test_runcmd_cause_keep_free_table(void)
-{
-    TEST_BEGIN();
-    /* R47: a flush before a relaunch leaves the reply's slot, a typed
-     * message's finish leaves its own and the reply's, any other leaves none */
-    static const struct { RunCmdCause c; int keep; } t[] = {
-        { RUNCMD_CAUSE_SETTLED, 1 },        { RUNCMD_CAUSE_TIMEOUT, 1 },
-        { RUNCMD_CAUSE_RETRY, 1 },          { RUNCMD_CAUSE_TYPED, 2 },
-        { RUNCMD_CAUSE_DECIDED, 0 },        { RUNCMD_CAUSE_STOP, 0 },
-        { RUNCMD_CAUSE_TAB_SWITCH, 0 },     { RUNCMD_CAUSE_SESSION_ENDED, 0 },
-        { RUNCMD_CAUSE_NEW_CHAT, 0 },       { RUNCMD_CAUSE_SESSION_CLOSED, 0 },
-        { RUNCMD_CAUSE_PANEL_CLOSED, 0 },   { RUNCMD_CAUSE_EVICTED, 0 },
-        { RUNCMD_CAUSE_NO_SLOT, 0 } };
-    for (size_t i = 0; i < sizeof(t) / sizeof(t[0]); i++)
-        ASSERT_EQ(runcmd_cause_keep_free(t[i].c), t[i].keep);
-    TEST_END();
-}
-
 int test_runcmd_finish_relaunches_conditions(void)
 {
     TEST_BEGIN();
     /* the three causes that relaunch do so only for the displayed, idle owner
-     * whose results were stored and who has room (governing principle) */
+     * whose results were stored (governing principle) */
     static const RunCmdCause relaunching[] = {
         RUNCMD_CAUSE_SETTLED, RUNCMD_CAUSE_TIMEOUT, RUNCMD_CAUSE_RETRY };
     for (size_t i = 0; i < sizeof(relaunching) / sizeof(relaunching[0]); i++) {
         const RunCmdCause c = relaunching[i];
-        ASSERT_EQ(runcmd_finish_relaunches(c, 1, 0, 1, 1), 1);
-        ASSERT_EQ(runcmd_finish_relaunches(c, 0, 0, 1, 1), 0);   /* a background owner */
-        ASSERT_EQ(runcmd_finish_relaunches(c, 1, 1, 1, 1), 0);   /* a stream is running */
-        ASSERT_EQ(runcmd_finish_relaunches(c, 1, 0, 0, 1), 0);   /* results not stored */
-        ASSERT_EQ(runcmd_finish_relaunches(c, 1, 0, 1, 0), 0);   /* no room for a round */
+        ASSERT_EQ(runcmd_finish_relaunches(c, 1, 0, 1), 1);
+        ASSERT_EQ(runcmd_finish_relaunches(c, 0, 0, 1), 0);   /* a background owner */
+        ASSERT_EQ(runcmd_finish_relaunches(c, 1, 1, 1), 0);   /* a stream is running */
+        ASSERT_EQ(runcmd_finish_relaunches(c, 1, 0, 0), 0);   /* results not stored */
     }
     /* every other cause never relaunches, whatever the conditions say */
     static const RunCmdCause quiet[] = {
@@ -3863,7 +3839,7 @@ int test_runcmd_finish_relaunches_conditions(void)
         RUNCMD_CAUSE_EVICTED, RUNCMD_CAUSE_NO_SLOT, RUNCMD_CAUSE_SESSION_GONE,
         RUNCMD_CAUSE_SET_FULL };
     for (size_t i = 0; i < sizeof(quiet) / sizeof(quiet[0]); i++)
-        ASSERT_EQ(runcmd_finish_relaunches(quiet[i], 1, 0, 1, 1), 0);
+        ASSERT_EQ(runcmd_finish_relaunches(quiet[i], 1, 0, 1), 0);
     TEST_END();
 }
 
@@ -3905,19 +3881,6 @@ int test_runcmd_results_unsent_command(void)
     ASSERT_EQ(res[4].is_error, 1);
     free_results(res, 5);
     runcmd_reply_free(r);
-    TEST_END();
-}
-
-/* The abort before a Retry keeps the reply's slot: the flush's keep_free is
- * the RETRY cause's, 1; Stop, New Chat and a closed session pass 0. */
-int test_runcmd_abort_keep_free_by_cause(void)
-{
-    TEST_BEGIN();
-    ASSERT_EQ(runcmd_cause_keep_free(RUNCMD_CAUSE_RETRY), 1);
-    ASSERT_EQ(runcmd_cause_keep_free(RUNCMD_CAUSE_STOP), 0);
-    ASSERT_EQ(runcmd_cause_keep_free(RUNCMD_CAUSE_NEW_CHAT), 0);
-    ASSERT_EQ(runcmd_cause_keep_free(RUNCMD_CAUSE_SESSION_CLOSED), 0);
-    ASSERT_EQ(runcmd_cause_keep_free(RUNCMD_CAUSE_PANEL_CLOSED), 0);
     TEST_END();
 }
 
@@ -4087,5 +4050,38 @@ int test_provider_tools_note_table(void)
         "[Note: a Custom endpoint gets tools only with Settings > Provider > Commands as tool calls set to On]");
     ASSERT_STR_EQ(ai_provider_tools_note_text(1),
         "[Note: web search/fetch tools are offered to Anthropic, OpenAI, DeepSeek and Moonshot; Gemini gets them with Settings > Provider > Commands as tool calls set to On]");
+    TEST_END();
+}
+
+/* The row a cause adds when its results are stored: none for SESSION_ENDED
+ * (the dispatcher tick draws the one "session ended" row), the whole-reply
+ * causes keep theirs, everything else adds none. */
+int test_runcmd_cancel_cause_row_session_ended(void)
+{
+    TEST_BEGIN();
+    ASSERT_EQ((int)runcmd_cancel_cause_row(RUNCMD_CAUSE_SESSION_ENDED, 0),
+              (int)RUNCMD_ROW_NONE);
+    ASSERT_EQ((int)runcmd_cancel_cause_row(RUNCMD_CAUSE_SESSION_ENDED, 1),
+              (int)RUNCMD_ROW_NONE);
+    static const struct { RunCmdCause c; RunCmdStatusRow row; } table[] = {
+        { RUNCMD_CAUSE_SETTLED,        RUNCMD_ROW_NONE },
+        { RUNCMD_CAUSE_DECIDED,        RUNCMD_ROW_NONE },
+        { RUNCMD_CAUSE_TIMEOUT,        RUNCMD_ROW_NONE },
+        { RUNCMD_CAUSE_RETRY,          RUNCMD_ROW_NONE },
+        { RUNCMD_CAUSE_STOP,           RUNCMD_ROW_NONE },
+        { RUNCMD_CAUSE_TAB_SWITCH,     RUNCMD_ROW_NONE },
+        { RUNCMD_CAUSE_TYPED,          RUNCMD_ROW_NONE },
+        { RUNCMD_CAUSE_NEW_CHAT,       RUNCMD_ROW_NONE },
+        { RUNCMD_CAUSE_SESSION_CLOSED, RUNCMD_ROW_NONE },
+        { RUNCMD_CAUSE_PANEL_CLOSED,   RUNCMD_ROW_NONE },
+        { RUNCMD_CAUSE_EVICTED,        RUNCMD_ROW_NONE },
+        { RUNCMD_CAUSE_NO_SLOT,        RUNCMD_ROW_NO_SLOT },
+        { RUNCMD_CAUSE_SESSION_GONE,   RUNCMD_ROW_SESSION_GONE },
+        { RUNCMD_CAUSE_SET_FULL,       RUNCMD_ROW_SET_FULL },
+    };
+    for (size_t i = 0; i < sizeof(table) / sizeof(table[0]); i++) {
+        ASSERT_EQ((int)runcmd_cancel_cause_row(table[i].c, 1), (int)table[i].row);
+        ASSERT_EQ((int)runcmd_cancel_cause_row(table[i].c, 0), (int)table[i].row);
+    }
     TEST_END();
 }

@@ -136,10 +136,10 @@ int test_vconv_each_send_status(void)
 {
     TEST_BEGIN();
     VoiceConv c; VoiceConvOut o;
-    static const VoiceSendStatus st[4] = { VSS_BUSY, VSS_NO_SESSION, VSS_FULL, VSS_LAUNCH_FAILED };
-    static const VoiceConvNote nt[4] = { VCN_BUSY, VCN_NO_SESSION, VCN_FULL, VCN_LAUNCH };
+    static const VoiceSendStatus st[3] = { VSS_BUSY, VSS_NO_SESSION, VSS_LAUNCH_FAILED };
+    static const VoiceConvNote nt[3] = { VCN_BUSY, VCN_NO_SESSION, VCN_LAUNCH };
     int i;
-    for (i = 0; i < 4; i++) {
+    for (i = 0; i < 3; i++) {
         goto_state(&c, VCS_ENDING, 1);
         run(&c, VCE_LINK_FINAL, 0, 0, 300);
         run(&c, VCE_TRANSCRIPT, VTC_TEXT, 0, 310);
@@ -667,7 +667,6 @@ int test_vconv_texts(void)
     ASSERT_STR_EQ(voice_conv_note_text(VCN_END_CHAT), "Conversation ended: the chat changed");
     ASSERT_STR_EQ(voice_conv_note_text(VCN_BUSY), "The assistant is busy");
     ASSERT_STR_EQ(voice_conv_note_text(VCN_NO_SESSION), "Connect a session first");
-    ASSERT_STR_EQ(voice_conv_note_text(VCN_FULL), "The conversation is full: start a New Chat");
     ASSERT_STR_EQ(voice_conv_note_text(VCN_LAUNCH), "The request could not start");
     ASSERT_STR_EQ(voice_conv_note_text(VCN_NO_SPEECH), "Could not speak the reply: it is on screen");
     ASSERT_STR_EQ(voice_conv_phrase_text(VCPH_NONE), "");
@@ -1598,7 +1597,7 @@ int test_vconv_refusal_phrase_keeps_silence_clock(void)
     goto_state(&c, VCS_ENDING, 0);
     run(&c, VCE_BATCH_OK, 0, 0, 200);
     run(&c, VCE_TRANSCRIPT, VTC_TEXT, 0, 210);
-    o = run(&c, VCE_SENT, VSS_FULL, 0, 220);
+    o = run(&c, VCE_SENT, VSS_LAUNCH_FAILED, 0, 220);
     ASSERT_EQ(c.state, VCS_SPEAKING);
     ASSERT_TRUE(has(o, VCA_SPEAK_PHRASE));
     run(&c, VCE_SPEECH_DONE, 0, 0, 170000);

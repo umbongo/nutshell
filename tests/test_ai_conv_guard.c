@@ -364,8 +364,8 @@ int test_body_does_not_invent_a_stopped_reply(void)
         ASSERT_NOT_NULL(c);
         if (!c) continue;
         ai_conv_add(c, AI_ROLE_ASSISTANT, "a1");
-        ASSERT_EQ(ai_conv_add_user_note(c, NULL, 0, 0, "note one"), 0);
-        ASSERT_EQ(ai_conv_add_user_note(c, NULL, 0, 0, "note two"), 0);
+        ASSERT_EQ(ai_conv_add_user_note(c, NULL, 0, "note one"), 0);
+        ASSERT_EQ(ai_conv_add_user_note(c, NULL, 0, "note two"), 0);
         ASSERT_TRUE(roles_for(c, providers[k], roles, sizeof roles, body, sizeof body));
         ASSERT_TRUE(strstr(body, "reply stopped") == NULL);
         ASSERT_EQ(turn_count(body, "assistant"), 1);
@@ -379,7 +379,7 @@ int test_body_does_not_invent_a_stopped_reply(void)
         ASSERT_NOT_NULL(c);
         if (!c) continue;
         ai_conv_add(c, AI_ROLE_ASSISTANT, "a1");
-        ASSERT_EQ(ai_conv_add_user_note(c, NULL, 0, 0, "note one"), 0);
+        ASSERT_EQ(ai_conv_add_user_note(c, NULL, 0, "note one"), 0);
         ai_conv_add(c, AI_ROLE_USER, "typed");
         ASSERT_TRUE(roles_for(c, providers[k], roles, sizeof roles, body, sizeof body));
         ASSERT_TRUE(strstr(body, "reply stopped") == NULL);
@@ -588,14 +588,14 @@ int test_conv_note_queued_while_open(void)
     if (c) {
         ASSERT_EQ(add_asst(c, 1, calls), 0);
         int before = c->msg_count;
-        ASSERT_EQ(ai_conv_add_user_note(c, &q, 0, 0, "policy raised"), 1);
+        ASSERT_EQ(ai_conv_add_user_note(c, &q, 0, "policy raised"), 1);
         ASSERT_EQ(c->msg_count, before);
         ASSERT_EQ(q.count, 1);
         /* flush does nothing while open */
-        ASSERT_EQ(ai_conv_flush_notes(c, &q, 0), 0);
+        ASSERT_EQ(ai_conv_flush_notes(c, &q), 0);
         ASSERT_EQ(q.count, 1);
         ASSERT_EQ(add_results(c, calls, 0, 1), 0);
-        ASSERT_EQ(ai_conv_flush_notes(c, &q, 0), 1);
+        ASSERT_EQ(ai_conv_flush_notes(c, &q), 1);
         ASSERT_EQ(q.count, 0);
         AiMessage *last = &c->messages[c->msg_count - 1];
         ASSERT_EQ((int)last->role, (int)AI_ROLE_USER);
@@ -615,28 +615,28 @@ int test_conv_note_deferred_while_busy(void)
     ASSERT_NOT_NULL(c);
     if (c) {
         int before = c->msg_count;
-        ASSERT_EQ(ai_conv_add_user_note(c, &q, 1, 0, "first"), 1);
-        ASSERT_EQ(ai_conv_add_user_note(c, &q, 1, 0, "second"), 1);
+        ASSERT_EQ(ai_conv_add_user_note(c, &q, 1, "first"), 1);
+        ASSERT_EQ(ai_conv_add_user_note(c, &q, 1, "second"), 1);
         ASSERT_EQ(c->msg_count, before);
         ASSERT_EQ(q.count, 2);
-        ASSERT_EQ(ai_conv_flush_notes(c, &q, 0), 2);
+        ASSERT_EQ(ai_conv_flush_notes(c, &q), 2);
         ASSERT_EQ(c->msg_count, before + 2);
         ASSERT_STR_EQ(c->messages[before].content, "first");
         ASSERT_STR_EQ(c->messages[before + 1].content, "second");
         ASSERT_EQ(q.count, 0);
         /* closed and not busy: appended at once */
-        ASSERT_EQ(ai_conv_add_user_note(c, &q, 0, 0, "direct"), 0);
+        ASSERT_EQ(ai_conv_add_user_note(c, &q, 0, "direct"), 0);
         ASSERT_EQ(c->msg_count, before + 3);
         ASSERT_EQ(q.count, 0);
         /* a queued note is never overtaken by a later direct one */
-        ASSERT_EQ(ai_conv_add_user_note(c, &q, 1, 0, "queued"), 1);
-        ASSERT_EQ(ai_conv_add_user_note(c, &q, 0, 0, "later"), 0);
+        ASSERT_EQ(ai_conv_add_user_note(c, &q, 1, "queued"), 1);
+        ASSERT_EQ(ai_conv_add_user_note(c, &q, 0, "later"), 0);
         ASSERT_EQ(q.count, 0);
         ASSERT_STR_EQ(c->messages[c->msg_count - 2].content, "queued");
         ASSERT_STR_EQ(c->messages[c->msg_count - 1].content, "later");
         /* NULL queue: appended when it can be, refused when it cannot queue */
-        ASSERT_EQ(ai_conv_add_user_note(c, NULL, 0, 0, "no queue"), 0);
-        ASSERT_EQ(ai_conv_add_user_note(c, NULL, 1, 0, "no queue"), -1);
+        ASSERT_EQ(ai_conv_add_user_note(c, NULL, 0, "no queue"), 0);
+        ASSERT_EQ(ai_conv_add_user_note(c, NULL, 1, "no queue"), -1);
     }
     free_conv(c);
     TEST_END();
@@ -650,29 +650,28 @@ int test_conv_note_refusals(void)
     memset(&q, 0, sizeof(q));
     ASSERT_NOT_NULL(c);
     if (c) {
-        ASSERT_EQ(ai_conv_add_user_note(c, &q, 0, 0, NULL), -1);
-        ASSERT_EQ(ai_conv_add_user_note(c, &q, 0, 0, ""), -1);
-        ASSERT_EQ(ai_conv_add_user_note(NULL, &q, 0, 0, "x"), -1);
+        ASSERT_EQ(ai_conv_add_user_note(c, &q, 0, NULL), -1);
+        ASSERT_EQ(ai_conv_add_user_note(c, &q, 0, ""), -1);
+        ASSERT_EQ(ai_conv_add_user_note(NULL, &q, 0, "x"), -1);
         for (int i = 0; i < AI_NOTE_QUEUE_MAX; i++)
-            ASSERT_EQ(ai_conv_add_user_note(c, &q, 1, 0, "n"), 1);
-        ASSERT_EQ(ai_conv_add_user_note(c, &q, 1, 0, "fifth"), -1);
+            ASSERT_EQ(ai_conv_add_user_note(c, &q, 1, "n"), 1);
+        ASSERT_EQ(ai_conv_add_user_note(c, &q, 1, "fifth"), -1);
         ASSERT_EQ(q.count, AI_NOTE_QUEUE_MAX);
 
-        /* a full conversation refuses a direct note */
+        /* a long conversation takes a direct note, and queued notes follow
+         * in order: there is no "full" */
         ai_conv_reset(c);
-        while (c->msg_count < AI_MAX_MESSAGES)
+        while (c->msg_count < 100)
             ai_conv_add(c, AI_ROLE_USER, "fill");
         AiNoteQueue q2;
         memset(&q2, 0, sizeof(q2));
-        ASSERT_EQ(ai_conv_add_user_note(c, &q2, 0, 0, "no room"), 2);   /* full: neither stored nor queued (R54) */
-        ASSERT_EQ(c->msg_count, AI_MAX_MESSAGES);
+        ASSERT_EQ(ai_conv_add_user_note(c, &q2, 0, "no limit"), 0);
+        ASSERT_EQ(c->msg_count, 101);
+        ASSERT_EQ(ai_conv_add_user_note(c, &q2, 1, "queued"), 1);
+        ASSERT_EQ(ai_conv_flush_notes(c, &q2), 1);
         ASSERT_EQ(q2.count, 0);
-        /* queued notes that no longer fit stay queued (review of B1-B11) */
-        ASSERT_EQ(ai_conv_add_user_note(c, &q2, 1, 0, "queued"), 1);
-        ASSERT_EQ(ai_conv_flush_notes(c, &q2, 0), 0);
-        ASSERT_EQ(q2.count, 1);
-        ASSERT_STR_EQ(q2.text[0], "queued");
-        ASSERT_EQ(c->msg_count, AI_MAX_MESSAGES);
+        ASSERT_STR_EQ(c->messages[101].content, "queued");
+        ASSERT_EQ(c->msg_count, 102);
     }
     free_conv(c);
     TEST_END();
@@ -705,14 +704,14 @@ int test_conv_note_long_text_cut(void)
         /* 4095 bytes fit whole */
         memset(text, 'x', 4095);
         text[4095] = '\0';
-        ASSERT_EQ(ai_conv_add_user_note(c, &q, 1, 0, text), 1);
+        ASSERT_EQ(ai_conv_add_user_note(c, &q, 1, text), 1);
         ASSERT_EQ(strlen(q.text[0]), 4095);
         ASSERT_STR_EQ(q.text[0], text);
 
         /* 5000 bytes are cut, with the marker, still fitting a slot */
         memset(text, 'y', 5000);
         text[5000] = '\0';
-        ASSERT_EQ(ai_conv_add_user_note(c, &q, 1, 0, text), 1);
+        ASSERT_EQ(ai_conv_add_user_note(c, &q, 1, text), 1);
         size_t n = strlen(q.text[1]);
         ASSERT_TRUE(n < (size_t)AI_NOTE_TEXT_MAX);
         const char *marker = " [\xE2\x80\xA6 cut]";
@@ -725,7 +724,7 @@ int test_conv_note_long_text_cut(void)
             memcpy(text + i, "\xE2\x82\xAC", 3);   /* the euro sign */
         text[4998] = 'z'; text[4999] = 'z';
         text[5000] = '\0';
-        ASSERT_EQ(ai_conv_add_user_note(c, &q, 1, 0, text), 1);
+        ASSERT_EQ(ai_conv_add_user_note(c, &q, 1, text), 1);
         ASSERT_TRUE(utf8_valid(q.text[2]));
         n = strlen(q.text[2]);
         ASSERT_STR_EQ(q.text[2] + n - strlen(marker), marker);
@@ -735,34 +734,10 @@ int test_conv_note_long_text_cut(void)
         memset(&q2, 0, sizeof(q2));
         memset(text, 'q', 5000);
         text[5000] = '\0';
-        ASSERT_EQ(ai_conv_add_user_note(c, &q2, 0, 0, text), 0);
+        ASSERT_EQ(ai_conv_add_user_note(c, &q2, 0, text), 0);
         const AiMessage *m = &c->messages[c->msg_count - 1];
         ASSERT_TRUE(m->content_len < (size_t)AI_NOTE_TEXT_MAX);
         ASSERT_TRUE(strstr(m->content, "cut]") != NULL);
-    }
-    free_conv(c);
-    TEST_END();
-}
-
-int test_conv_room_for_send(void)
-{
-    TEST_BEGIN();
-    AiConversation *c = (AiConversation *)calloc(1, sizeof(*c));
-    ASSERT_NOT_NULL(c);
-    if (c) {
-        ai_conv_init(c, "m");
-        while (c->msg_count < 62) ai_conv_add(c, AI_ROLE_USER, "x");
-        ASSERT_EQ(ai_conv_room_for_send(c, 0, NULL), 1);
-        ASSERT_EQ(ai_conv_room_for_send(c, 1, NULL), 0);
-        ai_conv_add(c, AI_ROLE_USER, "x");
-        ASSERT_EQ(c->msg_count, 63);
-        ASSERT_EQ(ai_conv_room_for_send(c, 0, NULL), 0);
-        ASSERT_EQ(ai_conv_room_for_send(NULL, 0, NULL), 0);
-        /* the typed "stop, don't do that" is refused, nothing stored: the
-         * caller's check is the only gate, and it says no */
-        if (ai_conv_room_for_send(c, 0, NULL))
-            ai_conv_add(c, AI_ROLE_USER, "stop, don't do that");
-        ASSERT_EQ(c->msg_count, 63);
     }
     free_conv(c);
     TEST_END();
@@ -925,294 +900,6 @@ static void queue_notes(AiNoteQueue *q, int n)
     }
 }
 
-/* Review Focus 1's own sequence, run for real (review of the fix wave,
- * 2026-11-11): an open run_command turn with notes queued, then the typed
- * message's finish (the results stored), the flush that leaves the typed
- * message's slot and its reply's (2), the typed add and the reply. When
- * ai_conv_room_for_send says yes everything is stored and nothing waits; when
- * it says no the notes that do not fit stay queued and neither the typed
- * message nor the reply is lost. */
-int test_conv_room_counts_queued_notes(void)
-{
-    TEST_BEGIN();
-    AiConversation *c = new_conv();
-    AiToolCall calls[1];
-    AiNoteQueue q;
-    ASSERT_NOT_NULL(c);
-    if (c) {
-        /* 59 messages, the last the open turn, two notes: room says yes */
-        conv_open_at(c, 59, calls);
-        ASSERT_EQ(c->msg_count, 59);
-        queue_notes(&q, 2);
-        ASSERT_EQ(ai_conv_room_for_send(c, 1, NULL), 1);
-        ASSERT_EQ(ai_conv_room_for_send(c, 1, &q), 1);      /* 59 + 3 + 2 = 64 */
-        ASSERT_EQ(add_results(c, calls, 0, 1), 0);          /* 60 */
-        ASSERT_EQ(ai_conv_flush_notes(c, &q, 2), 2);        /* 62 */
-        ASSERT_EQ(q.count, 0);
-        ASSERT_EQ(ai_conv_add(c, AI_ROLE_USER, "typed"), 0);   /* 63 */
-        ASSERT_EQ(ai_conv_add(c, AI_ROLE_ASSISTANT, "reply"), 0);   /* 64 */
-        ASSERT_EQ(c->msg_count, 64);
-        ASSERT_STR_EQ(c->messages[60].content, "note1");
-        ASSERT_STR_EQ(c->messages[61].content, "note2");
-        ASSERT_STR_EQ(c->messages[62].content, "typed");
-        ASSERT_STR_EQ(c->messages[63].content, "reply");
-        ASSERT_EQ(ai_conv_tool_pairs_well_formed(c), 1);
-
-        /* 61 messages, two notes: room says no (61 + 3 + 2 = 66) ... */
-        ai_conv_reset(c);
-        ai_conv_add(c, AI_ROLE_SYSTEM, "SYS");
-        ai_conv_add(c, AI_ROLE_USER, "go");
-        conv_open_at(c, 61, calls);
-        queue_notes(&q, 2);
-        ASSERT_EQ(ai_conv_room_for_send(c, 1, NULL), 1);    /* 61 + 3 <= 64 */
-        ASSERT_EQ(ai_conv_room_for_send(c, 1, &q), 0);
-        /* ... and run anyway, the way a stale check would: the results (62),
-         * a flush leaving 2 stores no note (62 + 1 + 2 > 64), the typed
-         * message (63) and the reply (64) are both stored, both notes wait */
-        ASSERT_EQ(add_results(c, calls, 0, 1), 0);
-        ASSERT_EQ(ai_conv_flush_notes(c, &q, 2), 0);
-        ASSERT_EQ(q.count, 2);
-        ASSERT_EQ(ai_conv_add(c, AI_ROLE_USER, "typed"), 0);
-        ASSERT_EQ(ai_conv_add(c, AI_ROLE_ASSISTANT, "reply"), 0);
-        ASSERT_EQ(c->msg_count, 64);
-        ASSERT_STR_EQ(q.text[0], "note1");
-        ASSERT_STR_EQ(q.text[1], "note2");
-        ASSERT_EQ(ai_conv_tool_pairs_well_formed(c), 1);
-
-        /* an emptied queue counts nothing */
-        q.count = 0;
-        ASSERT_EQ(ai_conv_room_for_send(c, 1, &q), 0);      /* 64 + 3 */
-        ai_conv_reset(c);
-        while (c->msg_count < 61) ai_conv_add(c, AI_ROLE_USER, "x");
-        ASSERT_EQ(ai_conv_room_for_send(c, 1, &q), 1);      /* 61 + 3 <= 64 */
-
-        /* no batch open: 60 + 2 + 2 = 64 fits, 61 + 2 + 2 does not */
-        ai_conv_reset(c);
-        while (c->msg_count < 60) ai_conv_add(c, AI_ROLE_USER, "x");
-        queue_notes(&q, 2);
-        ASSERT_EQ(ai_conv_room_for_send(c, 0, &q), 1);
-        ai_conv_add(c, AI_ROLE_USER, "x");
-        ASSERT_EQ(ai_conv_room_for_send(c, 0, &q), 0);
-        ASSERT_EQ(ai_conv_room_for_send(c, 0, NULL), 1);
-    }
-    free_conv(c);
-    TEST_END();
-}
-
-/* SETTLED: the results plus the flushed notes must not take the slot §4's +3
- * keeps for the reply. */
-int test_agentic_room_counts_queued_notes(void)
-{
-    TEST_BEGIN();
-    AiConversation *c = new_conv();
-    AiNoteQueue q;
-    ASSERT_NOT_NULL(c);
-    if (c) {
-        queue_notes(&q, 2);
-        while (c->msg_count < 59) ai_conv_add(c, AI_ROLE_USER, "x");
-        ASSERT_EQ(agentic_room_for_tool_round(c, NULL), 1);   /* 59 + 3 */
-        ASSERT_EQ(agentic_room_for_tool_round(c, &q), 1);     /* 59 + 3 + 2 = 64 */
-        ai_conv_add(c, AI_ROLE_USER, "x");
-        ASSERT_EQ(agentic_room_for_tool_round(c, NULL), 1);   /* 60 + 3 */
-        ASSERT_EQ(agentic_room_for_tool_round(c, &q), 0);     /* 65 */
-        queue_notes(&q, 0);
-        ASSERT_EQ(agentic_room_for_tool_round(c, &q), 1);
-        ASSERT_EQ(agentic_room_for_tool_round(NULL, &q), 0);
-    }
-    free_conv(c);
-    TEST_END();
-}
-
-/* A note that cannot be stored stays queued, in order; nothing is dropped. */
-int test_conv_flush_keeps_what_does_not_fit(void)
-{
-    TEST_BEGIN();
-    AiConversation *c = new_conv();
-    AiNoteQueue q;
-    ASSERT_NOT_NULL(c);
-    if (c) {
-        while (c->msg_count < AI_MAX_MESSAGES - 2) ai_conv_add(c, AI_ROLE_USER, "x");
-        queue_notes(&q, 4);
-        ASSERT_EQ(ai_conv_flush_notes(c, &q, 0), 2);
-        ASSERT_EQ(c->msg_count, AI_MAX_MESSAGES);
-        ASSERT_STR_EQ(c->messages[AI_MAX_MESSAGES - 2].content, "note1");
-        ASSERT_STR_EQ(c->messages[AI_MAX_MESSAGES - 1].content, "note2");
-        ASSERT_EQ(q.count, 2);
-        ASSERT_STR_EQ(q.text[0], "note3");
-        ASSERT_STR_EQ(q.text[1], "note4");
-        /* nothing more fits: nothing more moves */
-        ASSERT_EQ(ai_conv_flush_notes(c, &q, 0), 0);
-        ASSERT_EQ(q.count, 2);
-        /* a new note never overtakes them, and is not queued behind them
-         * either: the conversation is full (2), the queue keeps its two (C0, R54) */
-        ai_conv_reset(c);
-        ai_conv_add(c, AI_ROLE_USER, "x");
-        while (c->msg_count < AI_MAX_MESSAGES) ai_conv_add(c, AI_ROLE_USER, "x");
-        ASSERT_EQ(ai_conv_add_user_note(c, &q, 0, 0, "later"), 2);
-        ASSERT_EQ(q.count, 2);
-        ASSERT_STR_EQ(q.text[0], "note3");
-        ASSERT_STR_EQ(q.text[1], "note4");
-        ASSERT_EQ(c->msg_count, AI_MAX_MESSAGES);
-    }
-    free_conv(c);
-    TEST_END();
-}
-
-/* The real sequence at 61 messages (review of the fix wave, 2026-11-11, R47):
- * the assistant tool turn, notes queued through the door while it is open, the
- * results stored, the flush that precedes a relaunch leaving 1 free, then the
- * reply. Without the slot kept free the second note would take the reply's. */
-int test_conv_flush_leaves_the_reply_slot(void)
-{
-    TEST_BEGIN();
-    AiConversation *c = new_conv();
-    AiToolCall calls[1];
-    AiNoteQueue q;
-    memset(&q, 0, sizeof(q));
-    ASSERT_NOT_NULL(c);
-    if (c) {
-        while (c->msg_count < 60) ai_conv_add(c, AI_ROLE_USER, "x");
-        ASSERT_EQ(add_asst(c, 1, calls), 0);
-        ASSERT_EQ(c->msg_count, 61);
-        ASSERT_EQ(ai_conv_add_user_note(c, &q, 0, 0, "note1"), 1);
-        ASSERT_EQ(ai_conv_add_user_note(c, &q, 0, 0, "note2"), 1);
-        ASSERT_EQ(q.count, 2);
-        ASSERT_EQ(add_results(c, calls, 0, 1), 0);
-        ASSERT_EQ(c->msg_count, 62);
-
-        ASSERT_EQ(ai_conv_flush_notes(c, &q, 1), 1);   /* 63: one slot stays */
-        ASSERT_EQ(c->msg_count, 63);
-        ASSERT_STR_EQ(c->messages[62].content, "note1");
-        ASSERT_EQ(c->messages[62].nutshell_note, 1);
-        ASSERT_EQ(q.count, 1);                         /* note2 waits, in order */
-        ASSERT_STR_EQ(q.text[0], "note2");
-
-        /* the reply is stored */
-        ASSERT_EQ(ai_conv_add(c, AI_ROLE_ASSISTANT, "reply"), 0);
-        ASSERT_EQ(c->msg_count, 64);
-        ASSERT_STR_EQ(c->messages[63].content, "reply");
-        ASSERT_EQ((int)c->messages[63].role, (int)AI_ROLE_ASSISTANT);
-        ASSERT_EQ(ai_conv_tool_pairs_well_formed(c), 1);
-        ASSERT_EQ(body_ok(c, "openai"), 1);
-        ASSERT_EQ(body_ok(c, "anthropic"), 1);
-        ASSERT_EQ(q.count, 1);                         /* nothing dropped */
-
-        /* one note that fits is stored and the reply still fits */
-        ai_conv_reset(c);
-        ai_conv_add(c, AI_ROLE_SYSTEM, "SYS");
-        ai_conv_add(c, AI_ROLE_USER, "go");
-        while (c->msg_count < 60) ai_conv_add(c, AI_ROLE_USER, "x");
-        ASSERT_EQ(add_asst(c, 1, calls), 0);
-        memset(&q, 0, sizeof(q));
-        ASSERT_EQ(ai_conv_add_user_note(c, &q, 0, 0, "only"), 1);
-        ASSERT_EQ(add_results(c, calls, 0, 1), 0);     /* 62 */
-        ASSERT_EQ(ai_conv_flush_notes(c, &q, 1), 1);   /* 63 */
-        ASSERT_EQ(q.count, 0);
-        ASSERT_EQ(ai_conv_add(c, AI_ROLE_ASSISTANT, "reply"), 0);
-        ASSERT_EQ(c->msg_count, 64);
-    }
-    free_conv(c);
-    TEST_END();
-}
-
-/* The real sequence at 61 messages (C0, R54; review of the fix wave's door
- * experiment): a system turn and 60 USER turns, two notes queued while a
- * stream ran, then the [EXEC] continue text through the door. The text that
- * launches a request passes keep_free 1: the door's own flush leaves the
- * text's slot and the reply's, so the reply is never the message that fails
- * to store. When the notes and the text cannot all be stored that way, no
- * text is stored and the door says full (2). */
-int test_conv_note_door_keeps_the_reply_slot(void)
-{
-    TEST_BEGIN();
-    AiConversation *c = new_conv();
-    AiNoteQueue q;
-    memset(&q, 0, sizeof(q));
-    ASSERT_NOT_NULL(c);
-    if (c) {
-        ai_conv_add(c, AI_ROLE_SYSTEM, "S");
-        while (c->msg_count < 61) ai_conv_add(c, AI_ROLE_USER, "x");
-        ASSERT_EQ(ai_conv_add_user_note(c, &q, 1, 0, "note1"), 1);
-        ASSERT_EQ(ai_conv_add_user_note(c, &q, 1, 0, "note2"), 1);
-        ASSERT_EQ(q.count, 2);
-
-        /* the text launches (keep_free 1): note1 fits with two slots left, note2
-         * would take the text's, so the text is not stored: full */
-        ASSERT_EQ(ai_conv_add_user_note(c, &q, 0, 1, "[EXEC] continue text"), 2);
-        ASSERT_EQ(c->msg_count, 62);
-        ASSERT_STR_EQ(c->messages[61].content, "note1");
-        ASSERT_EQ(q.count, 1);                         /* note2 still waits, in order */
-        ASSERT_STR_EQ(q.text[0], "note2");
-        ASSERT_TRUE(AI_MAX_MESSAGES - c->msg_count >= 1);
-        ASSERT_EQ(ai_conv_add(c, AI_ROLE_ASSISTANT, "reply"), 0);   /* a reply would fit */
-
-        /* the text does not launch (keep_free 0): both notes then the text, in order */
-        ai_conv_reset(c);
-        ai_conv_add(c, AI_ROLE_SYSTEM, "S");
-        while (c->msg_count < 61) ai_conv_add(c, AI_ROLE_USER, "x");
-        memset(&q, 0, sizeof(q));
-        ASSERT_EQ(ai_conv_add_user_note(c, &q, 1, 0, "note1"), 1);
-        ASSERT_EQ(ai_conv_add_user_note(c, &q, 1, 0, "note2"), 1);
-        ASSERT_EQ(ai_conv_add_user_note(c, &q, 0, 0, "[EXEC] continue text"), 0);
-        ASSERT_EQ(c->msg_count, 64);
-        ASSERT_STR_EQ(c->messages[61].content, "note1");
-        ASSERT_STR_EQ(c->messages[62].content, "note2");
-        ASSERT_STR_EQ(c->messages[63].content, "[EXEC] continue text");
-        ASSERT_EQ(c->messages[63].nutshell_note, 1);
-        ASSERT_EQ(q.count, 0);
-    }
-    free_conv(c);
-    TEST_END();
-}
-
-/* The door's other outcomes with keep_free: no queued notes, the text alone;
- * deferring still queues on a full conversation; refusals are still -1. */
-int test_conv_note_door_keep_free_values(void)
-{
-    TEST_BEGIN();
-    AiConversation *c = new_conv();
-    AiNoteQueue q;
-    memset(&q, 0, sizeof(q));
-    ASSERT_NOT_NULL(c);
-    if (c) {
-        ai_conv_add(c, AI_ROLE_SYSTEM, "S");
-        while (c->msg_count < 62) ai_conv_add(c, AI_ROLE_USER, "x");
-        /* 62 messages: a launching text stores and leaves the reply's slot */
-        ASSERT_EQ(ai_conv_add_user_note(c, &q, 0, 1, "launch"), 0);
-        ASSERT_EQ(c->msg_count, 63);
-        /* 63 messages: a launching text would take the reply's slot: full, nothing stored */
-        ASSERT_EQ(ai_conv_add_user_note(c, &q, 0, 1, "launch again"), 2);
-        ASSERT_EQ(c->msg_count, 63);
-        ASSERT_EQ(q.count, 0);                         /* and not queued */
-        /* a text that does not launch takes the last slot */
-        ASSERT_EQ(ai_conv_add_user_note(c, &q, 0, 0, "plain"), 0);
-        ASSERT_EQ(c->msg_count, 64);
-        /* 64: nothing stores, whatever keep_free says; a negative value counts as 0 */
-        ASSERT_EQ(ai_conv_add_user_note(c, &q, 0, 0, "full"), 2);
-        ASSERT_EQ(ai_conv_add_user_note(c, &q, 0, -3, "full"), 2);
-        ASSERT_EQ(c->msg_count, 64);
-        ASSERT_EQ(q.count, 0);
-        /* deferring on a full conversation still queues (1): the queue is not the conversation */
-        ASSERT_EQ(ai_conv_add_user_note(c, &q, 1, 0, "later"), 1);
-        ASSERT_EQ(q.count, 1);
-        /* with that note queued and no room, the next text is full, never queued behind it */
-        ASSERT_EQ(ai_conv_add_user_note(c, &q, 0, 0, "next"), 2);
-        ASSERT_EQ(q.count, 1);
-        ASSERT_STR_EQ(q.text[0], "later");
-        /* bad arguments are -1 whatever keep_free is */
-        ASSERT_EQ(ai_conv_add_user_note(c, &q, 0, 1, NULL), -1);
-        ASSERT_EQ(ai_conv_add_user_note(c, &q, 0, 1, ""), -1);
-        ASSERT_EQ(ai_conv_add_user_note(NULL, &q, 0, 1, "x"), -1);
-        /* NULL queue: the text alone, same room rule */
-        ai_conv_reset(c);
-        while (c->msg_count < 63) ai_conv_add(c, AI_ROLE_USER, "x");
-        ASSERT_EQ(ai_conv_add_user_note(c, NULL, 0, 1, "launch"), 2);
-        ASSERT_EQ(ai_conv_add_user_note(c, NULL, 0, 0, "plain"), 0);
-    }
-    free_conv(c);
-    TEST_END();
-}
-
 /* An append that fails once (the test hook): the door says -1, never "full",
  * and stores no text; the notes the failure stopped stay queued, in order. */
 static int g_add_calls, g_add_fail_at;
@@ -1222,7 +909,7 @@ static int failing_add(AiConversation *conv, AiRole role, const char *text)
     return ai_conv_add(conv, role, text);
 }
 
-int test_conv_note_door_out_of_memory_is_not_full(void)
+int test_conv_note_door_out_of_memory(void)
 {
     TEST_BEGIN();
     AiConversation *c = new_conv();
@@ -1231,13 +918,13 @@ int test_conv_note_door_out_of_memory_is_not_full(void)
     ASSERT_NOT_NULL(c);
     if (c) {
         int before = c->msg_count;
-        ASSERT_EQ(ai_conv_add_user_note(c, &q, 1, 0, "note1"), 1);
-        ASSERT_EQ(ai_conv_add_user_note(c, &q, 1, 0, "note2"), 1);
+        ASSERT_EQ(ai_conv_add_user_note(c, &q, 1, "note1"), 1);
+        ASSERT_EQ(ai_conv_add_user_note(c, &q, 1, "note2"), 1);
         /* the first append (note1, in the door's flush) fails: -1, nothing stored */
         ai_conv_guard_set_add_for_test(failing_add);
         g_add_calls = 0;
         g_add_fail_at = 1;
-        ASSERT_EQ(ai_conv_add_user_note(c, &q, 0, 1, "text"), -1);
+        ASSERT_EQ(ai_conv_add_user_note(c, &q, 0, "text"), -1);
         ASSERT_EQ(c->msg_count, before);
         ASSERT_EQ(q.count, 2);
         ASSERT_STR_EQ(q.text[0], "note1");
@@ -1245,7 +932,7 @@ int test_conv_note_door_out_of_memory_is_not_full(void)
         /* the second append (note2) fails: note1 stored, note2 stays, text not stored */
         g_add_calls = 0;
         g_add_fail_at = 2;
-        ASSERT_EQ(ai_conv_add_user_note(c, &q, 0, 1, "text"), -1);
+        ASSERT_EQ(ai_conv_add_user_note(c, &q, 0, "text"), -1);
         ASSERT_EQ(c->msg_count, before + 1);
         ASSERT_STR_EQ(c->messages[before].content, "note1");
         ASSERT_EQ(q.count, 1);
@@ -1253,78 +940,14 @@ int test_conv_note_door_out_of_memory_is_not_full(void)
         /* the text's own append fails with nothing queued before it */
         g_add_calls = 0;
         g_add_fail_at = 2;
-        ASSERT_EQ(ai_conv_add_user_note(c, &q, 0, 1, "text"), -1);
+        ASSERT_EQ(ai_conv_add_user_note(c, &q, 0, "text"), -1);
         ASSERT_EQ(c->msg_count, before + 2);                 /* note2 stored, text not */
         ASSERT_EQ(q.count, 0);
         ai_conv_guard_set_add_for_test(NULL);
         /* and it works again */
-        ASSERT_EQ(ai_conv_add_user_note(c, &q, 0, 1, "text"), 0);
+        ASSERT_EQ(ai_conv_add_user_note(c, &q, 0, "text"), 0);
         ASSERT_EQ(c->msg_count, before + 3);
         ASSERT_STR_EQ(c->messages[before + 2].content, "text");
-
-        /* a failure with no room anyway is still "full" (2), not -1 */
-        ai_conv_reset(c);
-        ai_conv_add(c, AI_ROLE_SYSTEM, "S");
-        while (c->msg_count < 61) ai_conv_add(c, AI_ROLE_USER, "x");
-        memset(&q, 0, sizeof(q));
-        ASSERT_EQ(ai_conv_add_user_note(c, &q, 1, 0, "n1"), 1);
-        ASSERT_EQ(ai_conv_add_user_note(c, &q, 1, 0, "n2"), 1);
-        ASSERT_EQ(ai_conv_add_user_note(c, &q, 0, 1, "text"), 2);   /* n1 fits (62), n2 would not */
-        ASSERT_EQ(c->msg_count, 62);
-        ASSERT_EQ(q.count, 1);
-    }
-    free_conv(c);
-    TEST_END();
-}
-
-/* keep_free beyond the conversation is clamped: nothing fits (2), nothing
- * is stored or queued, and keep_free + 1 never overflows. */
-int test_conv_note_door_keep_free_huge(void)
-{
-    TEST_BEGIN();
-    AiConversation *c = new_conv();
-    AiNoteQueue q;
-    memset(&q, 0, sizeof(q));
-    ASSERT_NOT_NULL(c);
-    if (c) {
-        int before = c->msg_count;
-        ASSERT_EQ(ai_conv_add_user_note(c, &q, 0, 2147483647, "text"), 2);
-        ASSERT_EQ(ai_conv_add_user_note(c, &q, 0, AI_MAX_MESSAGES, "text"), 2);
-        ASSERT_EQ(c->msg_count, before);
-        ASSERT_EQ(q.count, 0);
-        ASSERT_EQ(ai_conv_add_user_note(c, &q, 1, 2147483647, "queued"), 1);   /* defer ignores it */
-        ASSERT_EQ(q.count, 1);
-    }
-    free_conv(c);
-    TEST_END();
-}
-
-/* keep_free: 0 is the old flush, a negative value counts as 0, a value larger
- * than the room appends nothing and drops nothing. */
-int test_conv_flush_keep_free_values(void)
-{
-    TEST_BEGIN();
-    AiConversation *c = new_conv();
-    AiNoteQueue q;
-    ASSERT_NOT_NULL(c);
-    if (c) {
-        while (c->msg_count < 61) ai_conv_add(c, AI_ROLE_USER, "x");
-        queue_notes(&q, 4);
-        ASSERT_EQ(ai_conv_flush_notes(c, &q, 4), 0);   /* 61 + 1 + 4 > 64 */
-        ASSERT_EQ(c->msg_count, 61);
-        ASSERT_EQ(q.count, 4);
-        ASSERT_EQ(ai_conv_flush_notes(c, &q, 2), 1);   /* 61 + 1 + 2 = 64 */
-        ASSERT_EQ(c->msg_count, 62);
-        ASSERT_EQ(q.count, 3);
-        ASSERT_STR_EQ(q.text[0], "note2");
-        ASSERT_STR_EQ(q.text[2], "note4");
-        ASSERT_EQ(ai_conv_flush_notes(c, &q, -5), 2);  /* negative: 0 */
-        ASSERT_EQ(c->msg_count, 64);
-        ASSERT_EQ(q.count, 1);
-        ASSERT_STR_EQ(q.text[0], "note4");
-        ASSERT_EQ(ai_conv_flush_notes(c, &q, 0), 0);
-        ASSERT_EQ(ai_conv_flush_notes(NULL, &q, 1), 0);
-        ASSERT_EQ(ai_conv_flush_notes(c, NULL, 1), 0);
     }
     free_conv(c);
     TEST_END();
@@ -1707,6 +1330,12 @@ static void *fail_nth_alloc(size_t n)
     return g_n == g_fail_at ? NULL : malloc(n);
 }
 
+static void *no_realloc(void *p, size_t n)
+{
+    (void)p; (void)n;
+    return NULL;
+}
+
 int test_agentic_results_return_values(void)
 {
     TEST_BEGIN();
@@ -1741,14 +1370,17 @@ int test_agentic_results_return_values(void)
         ASSERT_EQ(c->msg_count, before);
         ASSERT_EQ(ai_conv_tool_pairs_well_formed(c), 1);
 
-        /* -1: the conversation is full: nothing stored, the turn dropped */
+        /* -2: no room to grow the conversation: nothing stored, the turn
+         * dropped, still well-formed */
         ai_conv_reset(c);
-        while (c->msg_count < AI_MAX_MESSAGES - 1) ai_conv_add(c, AI_ROLE_USER, "x");
+        while (c->msg_count < AI_CONV_INITIAL_CAP - 1) ai_conv_add(c, AI_ROLE_USER, "x");
         ASSERT_EQ(add_asst(c, 2, calls), 0);
-        ASSERT_EQ(c->msg_count, AI_MAX_MESSAGES);
+        ASSERT_EQ(c->msg_count, c->msg_cap);
         ASSERT_EQ(ai_conv_tool_calls_open(c), 1);
-        ASSERT_EQ(add_results(c, calls, 0, 2), -1);
-        ASSERT_EQ(c->msg_count, AI_MAX_MESSAGES - 1);
+        ai_conv_set_realloc_for_test(no_realloc);
+        ASSERT_EQ(add_results(c, calls, 0, 2), -2);
+        ai_conv_set_realloc_for_test(NULL);
+        ASSERT_EQ(c->msg_count, AI_CONV_INITIAL_CAP - 1);
         ASSERT_EQ(ai_conv_tool_calls_open(c), 0);
         ASSERT_EQ(ai_conv_tool_pairs_well_formed(c), 1);
     }
@@ -1826,7 +1458,7 @@ int test_launch_snapshot_after_note_keeps_question(void)
     if (c && body) {
         ASSERT_EQ(ai_conv_launch_snapshot(c, "screen-A", 8, 1), 1);
         ai_conv_add(c, AI_ROLE_ASSISTANT, "reply");
-        ASSERT_EQ(ai_conv_add_user_note(c, NULL, 0, 0, "policy raised"), 0);
+        ASSERT_EQ(ai_conv_add_user_note(c, NULL, 0, "policy raised"), 0);
         /* a run_command launch right after a note: the screen is not retaken */
         ASSERT_EQ(ai_conv_launch_snapshot(c, "screen-NEW", 10, 1), 1);
         ASSERT_STR_EQ(c->snapshot, "screen-A");
@@ -1857,7 +1489,7 @@ int test_launch_snapshot_exec_note_does_not_carry_over(void)
     ASSERT_NOT_NULL(c); ASSERT_NOT_NULL(body);
     if (c && body) {
         ai_conv_add(c, AI_ROLE_ASSISTANT, "[EXEC]ls[/EXEC]");
-        ASSERT_EQ(ai_conv_add_user_note(c, NULL, 0, 0, "continue text"), 0);
+        ASSERT_EQ(ai_conv_add_user_note(c, NULL, 0, "continue text"), 0);
         /* an [EXEC] launch freezes a fresh one onto the note, as today */
         ASSERT_EQ(ai_conv_launch_snapshot(c, "screen-X", 8, 0), 1);
         ASSERT_EQ(c->snapshot_msg, c->msg_count - 1);
@@ -1893,7 +1525,7 @@ int test_launch_snapshot_exec_after_note_is_fresh(void)
     if (c) {
         ASSERT_EQ(ai_conv_launch_snapshot(c, "screen-A", 8, 0), 1);
         ai_conv_add(c, AI_ROLE_ASSISTANT, "reply");
-        ASSERT_EQ(ai_conv_add_user_note(c, NULL, 0, 0, "a note"), 0);
+        ASSERT_EQ(ai_conv_add_user_note(c, NULL, 0, "a note"), 0);
         ASSERT_EQ(ai_conv_launch_snapshot(c, "screen-B", 8, 0), 1);
         ASSERT_STR_EQ(c->snapshot, "screen-B");
         ASSERT_EQ(c->snapshot_msg, 3);
@@ -2062,5 +1694,69 @@ int test_launch_tools_json_matches_runcmd_predicate(void)
         }
     }
     free(reg); free(json);
+    TEST_END();
+}
+
+/* Review Focus 1: the results are added while the open turn sits in the last
+ * slot, so the add grows (and moves) the array. The caller's `calls` pointer is
+ * the turn's heap array and stays valid; the new results turn pairs by id. */
+int test_conv_growth_keeps_open_turn_valid(void)
+{
+    TEST_BEGIN();
+    AiConversation *c = new_conv();
+    AiToolCall calls[2];
+    ASSERT_NOT_NULL(c);
+    if (c) {
+        while (c->msg_count < AI_CONV_INITIAL_CAP - 1)
+            ai_conv_add(c, AI_ROLE_USER, "x");
+        ASSERT_EQ(add_asst(c, 2, calls), 0);
+        ASSERT_EQ(c->msg_count, c->msg_cap);   /* the next add must grow */
+        const AiToolCall *open_calls = c->messages[c->msg_count - 1].tool_calls;
+        char id0[AI_TOOL_ID_MAX], id1[AI_TOOL_ID_MAX];
+        snprintf(id0, sizeof(id0), "%s", open_calls[0].id);
+        snprintf(id1, sizeof(id1), "%s", open_calls[1].id);
+
+        AiToolResult r[2];
+        char text[] = "out";
+        memset(r, 0, sizeof(r));
+        for (int i = 0; i < 2; i++) {
+            snprintf(r[i].tool_use_id, sizeof(r[i].tool_use_id), "%s", open_calls[i].id);
+            r[i].content = text;
+            r[i].content_len = 3;
+        }
+        ASSERT_EQ(agentic_add_tool_results(c, c->messages[c->msg_count - 1].tool_calls, r, 2), 0);
+        /* The test's teeth are ASan (make test SAN=1): open_calls points into
+         * the array that this growth freed, and a stale read is reported. */
+        ASSERT_TRUE(c->msg_cap > AI_CONV_INITIAL_CAP);
+        const AiMessage *tool = &c->messages[c->msg_count - 1];
+        ASSERT_EQ((int)tool->role, (int)AI_ROLE_TOOL);
+        ASSERT_EQ(tool->n_parts, 2);
+        ASSERT_STR_EQ(tool->parts[0].tool_call_id, id0);
+        ASSERT_STR_EQ(tool->parts[1].tool_call_id, id1);
+        ASSERT_EQ(ai_conv_tool_pairs_well_formed(c), 1);
+    }
+    free_conv(c);
+    TEST_END();
+}
+
+int test_user_note_door_past_64(void)
+{
+    TEST_BEGIN();
+    AiConversation *c = new_conv();
+    AiNoteQueue q;
+    memset(&q, 0, sizeof(q));
+    ASSERT_NOT_NULL(c);
+    if (c) {
+        while (c->msg_count < 100)
+            ai_conv_add(c, AI_ROLE_USER, "x");
+        ASSERT_EQ(ai_conv_tool_calls_open(c), 0);
+        ASSERT_EQ(ai_conv_add_user_note(c, &q, 0, "note"), 0);
+        ASSERT_EQ(c->msg_count, 101);
+        const AiMessage *last = &c->messages[c->msg_count - 1];
+        ASSERT_EQ((int)last->role, (int)AI_ROLE_USER);
+        ASSERT_EQ(last->nutshell_note, 1);
+        ASSERT_STR_EQ(ai_msg_content(last), "note");
+    }
+    free_conv(c);
     TEST_END();
 }

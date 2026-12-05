@@ -350,6 +350,14 @@ int term_at_prompt(const Terminal *term);
  * rest of a multi-line command rather than a new one. */
 int term_at_continuation_prompt(const Terminal *term);
 
+/* The three prompt tests above with allow_alt: 1 reads the alternate screen's
+ * cursor row like the main screen's (a shell prompt inside tmux), 0 is the
+ * plain form (the alternate screen never counts). The cursor-row rules,
+ * nothing non-blank after the cursor included, are unchanged. */
+int term_at_prompt_ex(const Terminal *term, int allow_alt);
+int term_at_unambiguous_prompt_ex(const Terminal *term, int allow_alt);
+int term_at_continuation_prompt_ex(const Terminal *term, int allow_alt);
+
 /* Same cursor-row text as term_at_prompt(), tested against the stricter
  * shell_prompt_line_unambiguous() instead: true only when the row is a
  * bare prompt with nothing else typed on it, safe for a caller that will

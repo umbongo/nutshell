@@ -19,52 +19,32 @@
 int ai_conv_tool_calls_open(const AiConversation *conv);
 
 /* Append a USER turn with `text`, the only way Nutshell's own notes enter a
- * session's conversation. `keep_free` is the number of slots the caller needs
- * left free once the text is stored: 1 when the text launches a request (its
- * reply must fit), 0 otherwise; a negative value counts as 0. Returns:
+ * session's conversation. Returns:
  *   0  appended;
  *   1  queued: `defer` is non-zero (the owner is busy) or
  *      ai_conv_tool_calls_open(conv) is 1, so a copy waits in `q` and
  *      ai_conv_flush_notes() appends it later (nothing else queues a text);
- *   2  the conversation is full: the text is neither stored nor queued. The
- *      queued notes that fit with the text's slot and keep_free more left free
- *      were flushed first (in order, so notes keep their order); the rest stay
- *      queued, in order, and the text is never stored ahead of a queued note.
- *      The caller shows the conversation-full notice (spec decision 24);
  *   -1 a NULL conv or text, an empty text, a full queue or a NULL queue when
  *      one is needed (the caller shows a row), or an allocation failed (the
  *      text is not stored; queued notes that the failure stopped stay queued,
- *      in order). Out of memory is never reported as 2.
- * keep_free is clamped to AI_MAX_MESSAGES (nothing then fits: 2).
- * A text of AI_NOTE_TEXT_MAX bytes or more is cut on a UTF-8 boundary and
- * ends " [\xE2\x80\xA6 cut]" (both ways of storing it). */
+ *      in order, and the text is never stored ahead of one).
+ * Queued notes waiting go in first, in order. A text of AI_NOTE_TEXT_MAX
+ * bytes or more is cut on a UTF-8 boundary and ends " [\xE2\x80\xA6 cut]"
+ * (both ways of storing it). */
 int ai_conv_add_user_note(AiConversation *conv, AiNoteQueue *q, int defer,
-                          int keep_free, const char *text);
+                          const char *text);
 
 /* TEST ONLY. Replace the function the door and ai_conv_flush_notes() append a
  * turn with (default ai_conv_add; NULL restores it), so a test can fail one
  * append. Not for product code. */
 void ai_conv_guard_set_add_for_test(int (*add)(AiConversation *, AiRole, const char *));
 
-/* 1 when a typed message can be stored with its reply:
- * msg_count + 2 (+ 1 when a run_command batch is open, since the typed
- * message finishes it with a results turn) + q->count (the notes the finish
- * flushes into the conversation; NULL counts 0) <= AI_MAX_MESSAGES. NULL conv
- * gives 0. */
-int ai_conv_room_for_send(const AiConversation *conv, int open_batch,
-                          const AiNoteQueue *q);
-
 /* While no tool call is open, append the queued notes in order and return how
- * many were appended, leaving `keep_free` slots of the conversation free: a
- * flush that precedes a relaunch passes 1 (the reply), one before a typed
- * message and its reply passes 2, any other 0. (A launching [EXEC] continue
- * text does not call this itself: ai_conv_add_user_note(..., keep_free 1, ...)
- * flushes with the text's slot added, C0.) A note the conversation cannot
- * store without taking one of those slots stops the flush: it and every later
- * note stay queued, in order, at the front of `q`, for the next flush; nothing
- * is dropped. While a call is open, return 0 and leave `q` alone. A negative
- * keep_free counts as 0. NULL-safe (0). */
-int ai_conv_flush_notes(AiConversation *conv, AiNoteQueue *q, int keep_free);
+ * many were appended. A note the conversation cannot store (out of memory)
+ * stops the flush: it and every later note stay queued, in order, at the
+ * front of `q`, for the next flush; nothing is dropped. While a call is open,
+ * return 0 and leave `q` alone. NULL-safe (0). */
+int ai_conv_flush_notes(AiConversation *conv, AiNoteQueue *q);
 
 /* The assistant turn whose tool calls are still unanswered at the end of the
  * conversation (the one ai_conv_tool_calls_open() sees, and the one
@@ -84,7 +64,8 @@ int ai_conv_drop_open_tool_turn(AiConversation *conv);
  * turn whose parts answer every call once, ids matching, and no id repeated
  * within the turn (a run of parts-less
  * AI_ROLE_TOOL messages, each one part with its tool_call_id, counts as that
- * one turn), before any other turn; no AI_ROLE_TOOL turn follows anything but
+ * one turn), before any other turn; it checks message 0 and the sent part
+ * (from sent_from) only, the older turns are not sent; no AI_ROLE_TOOL turn follows anything but
  * such an assistant turn; no open assistant turn ends the conversation.
  * Every request body builder returns 0 when this is 0. NULL gives 0. */
 int ai_conv_tool_pairs_well_formed(const AiConversation *conv);
@@ -124,7 +105,7 @@ void ai_conv_snapshot_frame(const AiConversation *conv, AiBodyFrame *frame);
  * stopped_reply flag is set. Returns 1 when appended, 0 when nothing was
  * owed (a NULL conv, an empty conversation, the last message is not a USER
  * turn: a second Stop, or a stop after a tool round whose results are the last
- * turn), the conversation is full, or -1 when an allocation failed. `partial`
+ * turn), or -1 when an allocation failed. `partial`
  * may be NULL or empty (`len` 0). */
 int ai_conv_add_stopped_reply(AiConversation *conv, const char *partial, size_t len);
 

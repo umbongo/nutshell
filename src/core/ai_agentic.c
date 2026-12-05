@@ -104,7 +104,7 @@ int agentic_add_assistant_tool_msg_ex(AiConversation *conv,
                                        const char *thought_sig)
 {
     if (!conv) return -1;
-    if (conv->msg_count >= AI_MAX_MESSAGES) return -1;
+    if (ai_conv_reserve(conv, 1) != 0) return -1;
 
     AiMessage *msg = &conv->messages[conv->msg_count];
     memset(msg, 0, sizeof(*msg));
@@ -342,11 +342,11 @@ int agentic_add_tool_results(AiConversation *conv,
 {
     if (!conv || !results) return -1;
     if (n_results <= 0) return 0;
-    if (conv->msg_count + 1 > AI_MAX_MESSAGES) {
-        /* Full: nothing is stored, and the open assistant turn goes, so the
-         * conversation passes ai_conv_tool_pairs_well_formed. */
+    if (ai_conv_reserve(conv, 1) != 0) {
+        /* Out of memory: nothing is stored, and the open assistant turn goes,
+         * so the conversation passes ai_conv_tool_pairs_well_formed. */
         ai_conv_drop_open_tool_turn(conv);
-        return -1;
+        return -2;
     }
 
     /* The calls this round answers are the stored turn's, in order. */
@@ -423,39 +423,14 @@ int agentic_sanitize_tool_inputs(AiToolCall *calls, int n)
     return fixed;
 }
 
-int agentic_room_for_tool_round(const AiConversation *conv,
-                                const AiNoteQueue *q)
-{
-    if (!conv) return 0;
-    int notes = q && q->count > 0 ? q->count : 0;
-    return conv->msg_count + 3 + notes <= AI_MAX_MESSAGES;
-}
-
-int agentic_room_for_finish(const AiConversation *conv, const AiNoteQueue *q)
-{
-    if (!conv) return 0;
-    int notes = q && q->count > 0 ? q->count : 0;
-    return conv->msg_count + 2 + notes <= AI_MAX_MESSAGES;
-}
-
 AgenticStep agentic_results_step(int rc)
 {
     if (rc == 0) return AGENTIC_STEP_GO;
     if (rc > 0) return AGENTIC_STEP_NOTE;
-    return AGENTIC_STEP_FULL;
+    return AGENTIC_STEP_FAIL;
 }
 
 AgenticStep agentic_turn_step(int rc)
 {
-    if (rc == 0) return AGENTIC_STEP_GO;
-    if (rc == -1) return AGENTIC_STEP_FULL;
-    return AGENTIC_STEP_FAIL;
-}
-
-int agentic_full_row(int n_calls, char *buf, size_t cap)
-{
-    if (!buf || cap == 0) return 0;
-    return snprintf(buf, cap,
-                    "[conversation full: %d tool call(s) not run; start a New Chat]",
-                    n_calls);
+    return rc == 0 ? AGENTIC_STEP_GO : AGENTIC_STEP_FAIL;
 }

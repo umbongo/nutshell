@@ -212,12 +212,12 @@ static VoiceConvOut on_sent(VoiceConv *c, int status, unsigned long now)
         return out(a, c->pause != VCP_NONE ? pause_header(c) : VCH_WORKING);
     case VSS_EMPTY:
         return ending_to_listening(c, 0, VCH_DIDNT_CATCH);
-    case VSS_BUSY: case VSS_NO_SESSION: case VSS_FULL: case VSS_LAUNCH_FAILED:
+    case VSS_BUSY: case VSS_NO_SESSION: case VSS_LAUNCH_FAILED:
         a = release_link(c) | release_batch(c) | release_typing(c);
         if (c->pause != VCP_NONE) {   /* nothing is spoken while paused: the note shows */
             o = enter_listening(c, a, VCH_NONE);
             o.note = status == VSS_BUSY ? VCN_BUSY : status == VSS_NO_SESSION ? VCN_NO_SESSION
-                   : status == VSS_FULL ? VCN_FULL : VCN_LAUNCH;
+                   : VCN_LAUNCH;
             return o;
         }
         o = enter_speaking(c, VCA_SPEAK_PHRASE, VCPH_NOT_SENT, 0);
@@ -226,7 +226,7 @@ static VoiceConvOut on_sent(VoiceConv *c, int status, unsigned long now)
         /* a refusal's phrase is not a Stop-caption moment */
         if (o.actions & VCA_STOP_CAPTION) { o.actions &= ~(unsigned)VCA_STOP_CAPTION; c->stopcap = 0; }
         o.note = status == VSS_BUSY ? VCN_BUSY : status == VSS_NO_SESSION ? VCN_NO_SESSION
-               : status == VSS_FULL ? VCN_FULL : VCN_LAUNCH;
+               : VCN_LAUNCH;
         return o;
     default:
         return out(0, VCH_NONE);
@@ -663,7 +663,6 @@ const char *voice_conv_note_text(VoiceConvNote n)
     case VCN_END_STUCK:    return "Conversation ended: the last turn took too long";
     case VCN_BUSY:         return "The assistant is busy";
     case VCN_NO_SESSION:   return "Connect a session first";
-    case VCN_FULL:         return "The conversation is full: start a New Chat";
     case VCN_LAUNCH:       return "The request could not start";
     case VCN_NO_SPEECH:    return "Could not speak the reply: it is on screen";
     case VCN_NONE:

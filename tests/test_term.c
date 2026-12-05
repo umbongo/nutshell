@@ -917,6 +917,92 @@ int test_term_at_prompt_alt_screen_active(void) {
     TEST_END();
 }
 
+/* ---- term_at_prompt_ex(): a shell prompt on the alternate screen (tmux) --- */
+
+int test_term_alt_prompt_row_passes(void) {
+    TEST_BEGIN();
+    Terminal *t = term_init(24, 80, 100);
+    term_process(t, "\x1b[?1049h", 8);
+    term_process(t, "user@host:~$ ", 13);
+    ASSERT_EQ(t->alt_screen_active, 1);
+    ASSERT_EQ(term_at_prompt_ex(t, 1), 1);
+    ASSERT_EQ(term_at_unambiguous_prompt_ex(t, 1), 1);
+    ASSERT_EQ(term_at_continuation_prompt_ex(t, 1), 0);
+    ASSERT_EQ(term_at_prompt_ex(t, 0), 0);
+    ASSERT_EQ(term_at_unambiguous_prompt_ex(t, 0), 0);
+    ASSERT_EQ(term_at_prompt(t), 0);
+    term_free(t);
+    TEST_END();
+}
+
+int test_term_alt_status_bar_row_fails(void) {
+    TEST_BEGIN();
+    Terminal *t = term_init(24, 80, 100);
+    term_process(t, "\x1b[?1049h", 8);
+    term_process(t, "$ ", 2);
+    term_process(t, "\x1b[1;40H[0] 0:bash", 17);
+    term_process(t, "\x1b[1;3H", 6);
+    ASSERT_EQ(t->cursor.col, 2);
+    ASSERT_EQ(term_at_prompt_ex(t, 1), 0);
+    ASSERT_EQ(term_at_unambiguous_prompt_ex(t, 1), 0);
+    term_free(t);
+    TEST_END();
+}
+
+int test_term_alt_split_pane_neighbour_fails(void) {
+    TEST_BEGIN();
+    Terminal *t = term_init(24, 80, 100);
+    term_process(t, "\x1b[?1049h", 8);
+    term_process(t, "$ ", 2);
+    const char *nb = "\x1b[1;42H\xe2\x94\x82 top - 10:00";
+    term_process(t, nb, (int)strlen(nb));
+    term_process(t, "\x1b[1;3H", 6);
+    ASSERT_EQ(term_at_prompt_ex(t, 1), 0);
+    term_free(t);
+    TEST_END();
+}
+
+int test_term_alt_vim_row_fails(void) {
+    TEST_BEGIN();
+    const char *rows[] = { "~", "int main(void) {", "-- INSERT --" };
+    for (int i = 0; i < 3; i++) {
+        Terminal *t = term_init(24, 80, 100);
+        term_process(t, "\x1b[?1049h", 8);
+        term_process(t, rows[i], (int)strlen(rows[i]));
+        ASSERT_EQ(t->alt_screen_active, 1);
+        ASSERT_EQ(term_at_prompt_ex(t, 1), 0);
+        ASSERT_EQ(term_at_unambiguous_prompt_ex(t, 1), 0);
+        term_free(t);
+    }
+    TEST_END();
+}
+
+/* A row ending "<div>" with the cursor at its end and nothing after it passes
+ * on the alternate screen. Accepted by spec section 6.1: the row cannot be
+ * told from a prompt ending in ">", and the quiet wait plus the unambiguous
+ * check bound the risk. */
+int test_term_alt_row_ending_angle_bracket_accepted(void) {
+    TEST_BEGIN();
+    Terminal *t = term_init(24, 80, 100);
+    term_process(t, "\x1b[?1049h", 8);
+    term_process(t, "<div>", 5);
+    ASSERT_EQ(t->alt_screen_active, 1);
+    ASSERT_EQ(term_at_prompt_ex(t, 1), 1);
+    term_free(t);
+    TEST_END();
+}
+
+int test_term_main_screen_unchanged(void) {
+    TEST_BEGIN();
+    Terminal *t = term_init(24, 80, 100);
+    term_process(t, "$ ", 2);
+    ASSERT_EQ(term_at_prompt_ex(t, 0), 1);
+    ASSERT_EQ(term_at_prompt_ex(t, 1), 1);
+    ASSERT_EQ(term_at_prompt(t), 1);
+    term_free(t);
+    TEST_END();
+}
+
 int test_term_at_prompt_trailing_content_after_cursor(void) {
     TEST_BEGIN();
     Terminal *t = term_init(24, 80, 100);

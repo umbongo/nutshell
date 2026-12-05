@@ -3,7 +3,9 @@
 #endif
 
 #include "ai_chat_internal.h"
+#include "ai_input_text.h"
 #include "ai_conv_guard.h"
+#include "ai_header_layout.h"
 #include "main_chord_win.h"
 #include "dll_record.h"
 #include "notice_dlg.h"
@@ -51,7 +53,8 @@ static void reply_batch_append_row(AiChatData *d, const CmdBatch *batch, int qi)
     chat_msg_set_command(item, e->command, e->safety,
                          e->status == APPROVE_BLOCKED);
     chat_msg_set_quoted(item, e->quoted);
-    chat_msg_set_reason(item, e->reason);
+    chat_msg_set_reason(item, (e->safety_mask & CMD_MASK_SENSITIVE) ? e->reason : "");
+    chat_msg_set_why(item, e->reason);
     chat_msg_set_batch(item, batch->id);
     chat_msg_set_note(item, e->note);
 }
@@ -344,14 +347,6 @@ static LRESULT CALLBACK AiChatWndProc(HWND hwnd, UINT msg,
         chat_activity_init(&nd->activity);
         ns_hover_init(&nd->status_hover);
 
-        /* Session name label (left of the header, FONT_TITLE) -- the model
-         * chip to its right is painted, not a child window. */
-        nd->hSessionLabel = CreateWindow("STATIC",
-            nd->session_name[0] ? nd->session_name : "",
-            WS_VISIBLE | WS_CHILD | SS_LEFT | SS_CENTERIMAGE | SS_ENDELLIPSIS,
-            0, 0, 1, 1,
-            hwnd, (HMENU)IDC_SESSION_LABEL, NULL, NULL);
-
         /* Chat display: owner-drawn ChatListView replaces RichEdit.
          * In docked mode the initial window may be 1x1, so clamp
          * all dimensions to >=1 — ai_chat_relayout() fixes them on first WM_SIZE. */
@@ -388,7 +383,7 @@ static LRESULT CALLBACK AiChatWndProc(HWND hwnd, UINT msg,
 
         /* Input field: multiline, Enter sends via subclass, Shift+Enter = newline */
         int send_w = ns_scale(40, nd->dpi);
-        nd->hInput = CreateWindow("EDIT", "",
+        nd->hInput = CreateWindowW(L"EDIT", L"",
             WS_VISIBLE | WS_CHILD | WS_BORDER |
             ES_MULTILINE | ES_AUTOVSCROLL | ES_WANTRETURN,
             margin, 0, 1, input_h,
@@ -461,10 +456,6 @@ static LRESULT CALLBACK AiChatWndProc(HWND hwnd, UINT msg,
             SelectObject(hdc_m, old_m);
             ReleaseDC(nd->hInput, hdc_m);
         }
-        /* Session name reads at FONT_TITLE per the header design. */
-        SendMessage(nd->hSessionLabel, WM_SETFONT,
-                    (WPARAM)ns_font(FONT_TITLE, nd->dpi), TRUE);
-
         /* Apply theme title bar + borders */
         if (nd->theme) {
             themed_apply_title_bar(hwnd, nd->theme);
@@ -480,7 +471,8 @@ static LRESULT CALLBACK AiChatWndProc(HWND hwnd, UINT msg,
             WS_POPUP | TTS_ALWAYSTIP | TTS_NOPREFIX,
             0, 0, 0, 0, hwnd, NULL, NULL, NULL);
         if (nd->hTooltip) {
-            SendMessage(nd->hTooltip, TTM_SETMAXTIPWIDTH, 0, 400);
+            SendMessage(nd->hTooltip, TTM_SETMAXTIPWIDTH, 0,
+                        ns_scale(400, nd->dpi));   /* a long status wraps */
             ai_chat_add_tooltip(nd->hTooltip, nd->hNewChatBtn,
                 "New chat\nClear the conversation and start fresh.");
             ai_chat_add_tooltip(nd->hTooltip, nd->hSaveBtn,
@@ -591,10 +583,14 @@ static LRESULT CALLBACK AiChatWndProc(HWND hwnd, UINT msg,
                 /* The header status in full (it may be ellipsised there),
                  * as the ANSI text the tooltip control takes. */
                 const char *full = ai_chat_header_text(d, NULL);
-                wchar_t wbuf[300];
-                if (full && MultiByteToWideChar(CP_UTF8, 0, full, -1, wbuf, 300) > 0)
+                d->tooltip_buf[0] = '\0';
+                int wn = full ? MultiByteToWideChar(CP_UTF8, 0, full, -1, NULL, 0) : 0;
+                wchar_t *wbuf = wn > 0
+                    ? (wchar_t *)malloc((size_t)wn * sizeof(wchar_t)) : NULL;
+                if (wbuf && MultiByteToWideChar(CP_UTF8, 0, full, -1, wbuf, wn) > 0)
                     WideCharToMultiByte(CP_ACP, 0, wbuf, -1, d->tooltip_buf,
                                         (int)sizeof(d->tooltip_buf), "?", NULL);
+                free(wbuf);
                 d->tooltip_buf[sizeof(d->tooltip_buf) - 1] = '\0';
             } else if (t == STATUS_TOOL_METER && sp.has_meter) {
                 int actual = d->actual_input_tokens + d->actual_output_tokens;
@@ -756,7 +752,7 @@ static LRESULT CALLBACK AiChatWndProc(HWND hwnd, UINT msg,
             int count = 0;
             const char *const *sugg = ai_panel_suggestions(&count);
             if (i >= 0 && i < count) {
-                SetWindowText(d->hInput, sugg[i]);
+                ai_input_set_utf8(d->hInput, sugg[i]);
                 if (ai_chat_send_user_message_ex(d, 0) == VSS_SENT)
                     voice_on_external_send();   /* R23: a chip sent while a conversation runs */
                 SetFocus(d->hInput);
@@ -843,43 +839,63 @@ static LRESULT CALLBACK AiChatWndProc(HWND hwnd, UINT msg,
                     chat_listview_invalidate(d->hChatList);
                 ai_chat_update_panel_state(d);
                 /* Clear input field */
-                SetWindowText(d->hInput, "");
+                ai_input_set_utf8(d->hInput, "");
                 SetFocus(d->hInput);
                 ai_chat_update_context_bar(d);
             }
             return 0;
         case IDC_CHAT_SAVE:
             if (d) {
-                /* Build save text from conversation */
-                char *save_buf = (char *)malloc(AI_BODY_MAX);
-                if (save_buf) {
-                    size_t n = ai_build_save_text(&d->conv,
-                        d->thinking_history,
-                        think_mode_effective((ThinkPref)d->thinking_pref, 0)
-                            != THINK_MODE_COLLAPSED,
-                        save_buf, AI_BODY_MAX);
-                    if (n > 0) {
-                        char fname[MAX_PATH] = "ai_chat.txt";
-                        OPENFILENAME ofn;
-                        memset(&ofn, 0, sizeof(ofn));
-                        ofn.lStructSize = sizeof(ofn);
-                        ofn.hwndOwner = hwnd;
-                        ofn.lpstrFilter = "Text Files (*.txt)\0*.txt\0"
-                                          "All Files (*.*)\0*.*\0";
-                        ofn.lpstrFile = fname;
-                        ofn.nMaxFile = MAX_PATH;
-                        ofn.Flags = OFN_OVERWRITEPROMPT | OFN_PATHMUSTEXIST
-                                    | OFN_NOCHANGEDIR;
-                        ofn.lpstrDefExt = "txt";
-                        if (GetSaveFileName(&ofn)) {
-                            FILE *f = fopen(fname, "w");
-                            if (f) {
-                                fwrite(save_buf, 1, n, f);
-                                fclose(f);
-                            } else {
-                                (void)notice_dlg_msg(hwnd, NOTICE_MSG_CHAT_SAVE_FAILED,
-                                                     NULL, d->theme);
-                            }
+                /* Whether the thinking goes in: the setting, or a question
+                 * (only when the chat has any thinking). */
+                int with_thinking = 0;
+                switch (ai_save_thinking_plan(
+                            d->save_reasoning,
+                            ai_thinking_any(&d->conv, d->thinking_history,
+                                            d->thinking_cap))) {
+                case AI_SAVE_THINKING_INCLUDE:
+                    with_thinking = 1;
+                    break;
+                case AI_SAVE_THINKING_ASK: {
+                    Notice ask;
+                    notice_save_thinking_ask(&ask);
+                    int ans = notice_dlg_ask(hwnd, &ask, d->theme);
+                    if (ans < 0) return 0;   /* Escape or the close box: no save */
+                    with_thinking = ans;
+                    break;
+                }
+                default:
+                    break;
+                }
+                /* Build save text from conversation: a heap string of any
+                 * length, written whole. */
+                size_t n = 0;
+                char *save_buf = ai_build_save_text(&d->conv,
+                    d->thinking_history, d->thinking_cap, with_thinking, &n);
+                if (!save_buf) {
+                    (void)notice_dlg_msg(hwnd, NOTICE_MSG_CHAT_SAVE_FAILED,
+                                         NULL, d->theme);
+                } else {
+                    char fname[MAX_PATH] = "ai_chat.txt";
+                    OPENFILENAME ofn;
+                    memset(&ofn, 0, sizeof(ofn));
+                    ofn.lStructSize = sizeof(ofn);
+                    ofn.hwndOwner = hwnd;
+                    ofn.lpstrFilter = "Text Files (*.txt)\0*.txt\0"
+                                      "All Files (*.*)\0*.*\0";
+                    ofn.lpstrFile = fname;
+                    ofn.nMaxFile = MAX_PATH;
+                    ofn.Flags = OFN_OVERWRITEPROMPT | OFN_PATHMUSTEXIST
+                                | OFN_NOCHANGEDIR;
+                    ofn.lpstrDefExt = "txt";
+                    if (GetSaveFileName(&ofn)) {
+                        FILE *f = fopen(fname, "w");
+                        if (f) {
+                            fwrite(save_buf, 1, n, f);
+                            fclose(f);
+                        } else {
+                            (void)notice_dlg_msg(hwnd, NOTICE_MSG_CHAT_SAVE_FAILED,
+                                                 NULL, d->theme);
                         }
                     }
                     free(save_buf);
@@ -1142,11 +1158,9 @@ static LRESULT CALLBACK AiChatWndProc(HWND hwnd, UINT msg,
             /* IDC_ACTIVITY_RETRY → cancel current request and resend */
             if (d && ctl_id == IDC_ACTIVITY_RETRY) {
                 /* Cancel current stream if possible, reset activity. The
-                 * abort also flushes the notes queued behind the stream
-                 * (keep_free 1: Retry relaunches, the reply keeps its slot),
+                 * abort also flushes the notes queued behind the stream,
                  * so the retried body carries them. */
-                ai_chat_abort_session_stream(d, d->active_state,
-                    runcmd_cause_keep_free(RUNCMD_CAUSE_RETRY));   /* Retry relaunches */
+                ai_chat_abort_session_stream(d, d->active_state);
                 KillTimer(hwnd, TIMER_HEARTBEAT);
                 chat_activity_reset(&d->activity);
                 ai_chat_header_invalidate(d);
@@ -1190,8 +1204,8 @@ static LRESULT CALLBACK AiChatWndProc(HWND hwnd, UINT msg,
                         ai_chat_runcmd_finish(d, d->active_state, retry_batch,
                                               retry_cause);
                     /* A RETRY finish starts the next approved batch itself
-                     * never (a request follows). When none followed (no room,
-                     * the door full, a failed launch), an approved batch
+                     * never (a request follows). When none followed (the door
+                     * refused, a failed launch), an approved batch
                      * waiting behind this one must not be stranded; the call
                      * is a no-op while the relaunch's stream is busy. */
                     ai_chat_maybe_start_next_batch(d);
@@ -1271,7 +1285,7 @@ static LRESULT CALLBACK AiChatWndProc(HWND hwnd, UINT msg,
                     HWND top = GetAncestor(hwnd, GA_ROOT);
                     cmd_detail_show(top ? top : hwnd, dcmd ? dcmd : "",
                                     it->u.cmd.note ? it->u.cmd.note : "",
-                                    it->u.cmd.reason,
+                                    it->u.cmd.why,
                                     it->u.cmd.safety, it->u.cmd.tool,
                                     get_window_dpi(hwnd));
                     break;
@@ -1281,7 +1295,7 @@ static LRESULT CALLBACK AiChatWndProc(HWND hwnd, UINT msg,
 
             /* IDC_CHATLIST_PASTE → right-click paste from chat listview */
             if (d && ctl_id == IDC_CHATLIST_PASTE) {
-                if (d->hInput && ai_chat_input_paste_text(d->hInput, hwnd))
+                if (d->hInput && ai_chat_input_paste_text(d->hInput))
                     SetFocus(d->hInput);
                 return 0;
             }
@@ -1504,11 +1518,17 @@ next_coalesce:;
         if (wParam == 2 && (src != d->active_state || took_calls)) {
             AiConversation *oc = ai_chat_owner_conv(d, src);
             ai_conv_take(oc, &resp_stream->conv);
-            if (src != d->active_state) src->valid = 1;
-            /* A flush that precedes a relaunch leaves the reply's slot. The
-             * turn is still open, so it queues nothing until the results are
-             * stored; notes that do not fit stay queued, in order. */
-            if (took_calls) (void)ai_conv_flush_notes(oc, &src->notes, 1);
+            if (src != d->active_state) {
+                src->valid = 1;
+                /* A background reply records its measure too (spec 6.2:
+                 * the ratio is per conversation, from its last reply). */
+                ai_conv_record_input_ratio(oc, rmsg->input_tokens,
+                                           rmsg->sent_estimate);
+            }
+            /* The turn is still open, so the flush queues nothing until the
+             * results are stored; notes that cannot be stored stay queued, in
+             * order. */
+            if (took_calls) (void)ai_conv_flush_notes(oc, &src->notes);
         }
         /* The displayed session's plain reply is stored again below, from the
          * message text, into the working copy; the thread stored it with its
@@ -1589,8 +1609,8 @@ next_coalesce:;
                      * (the run log's key, cmd_run_log.h). */
                     const AiMessage *last = src->conv.msg_count > 0
                         ? &src->conv.messages[src->conv.msg_count - 1] : NULL;
-                    /* The worker's own add may have failed (a full
-                     * conversation): it says so in reply_stored, and the
+                    /* The worker's own add may have failed (out of
+                     * memory): it says so in reply_stored, and the
                      * rows then match no turn. Its text is not compared
                      * with the posted one, which joins a tool round's
                      * iterations while the conversation holds the last. */
@@ -1607,9 +1627,8 @@ next_coalesce:;
                 if (inert) reply_record_quoted(d, src, quoted_msg, &mk);
                 /* Notes queued while the stream ran follow the reply (spec
                  * decision 19), after the batch above took its reply's
-                 * index; the slots for a continue text and its reply stay
-                 * free. A taken run_command turn is still open: no-op. */
-                (void)ai_conv_flush_notes(&src->conv, &src->notes, 2);
+                 * index. A taken run_command turn is still open: no-op. */
+                (void)ai_conv_flush_notes(&src->conv, &src->notes);
                 if (inert) {
                     /* One note for every marker of a reply with no
                      * run_command call (spec decision 3); a reply with calls
@@ -1619,7 +1638,7 @@ next_coalesce:;
                     if (!took_calls &&
                         ai_build_runcmd_marker_note(total, mnote,
                                                     sizeof(mnote)) > 0)
-                        (void)ai_chat_owner_add_note(d, src, mnote, 0);
+                        (void)ai_chat_owner_add_note(d, src, mnote);
                 } else {
                     if (rejected_long > 0) {
                         char lnote[256];
@@ -1629,7 +1648,7 @@ next_coalesce:;
                             "block. Do not claim they ran. Break the work into "
                             "smaller steps (write a file a few lines at a time) "
                             "and send them again.", rejected_long, 1023);
-                        (void)ai_chat_owner_add_note(d, src, lnote, 0);
+                        (void)ai_chat_owner_add_note(d, src, lnote);
                     }
                     if (rejected > 0) {
                         char note[256];
@@ -1639,7 +1658,7 @@ next_coalesce:;
                             "escape, etc.) or bidirectional text formatting "
                             "characters. Put exactly one single-line command "
                             "in each EXEC block.", rejected);
-                        (void)ai_chat_owner_add_note(d, src, note, 0);
+                        (void)ai_chat_owner_add_note(d, src, note);
                     }
                     if (nquoted > 0) {
                         char qnote[256];
@@ -1647,17 +1666,17 @@ next_coalesce:;
                             "NOTE: %d [EXEC] marker(s) were inside a code block "
                             "or inline code and were NOT run. Put each marker on "
                             "its own line, outside any code fence.", nquoted);
-                        (void)ai_chat_owner_add_note(d, src, qnote, 0);
+                        (void)ai_chat_owner_add_note(d, src, qnote);
                     }
                 }
             }
             /* A background stream that ended in an error: no reply follows to
              * flush the notes queued while it ran, so they are stored now
-             * (keep_free 0, no launch follows), as for the displayed owner
+             * (no launch follows), as for the displayed owner
              * below. With a tool call open the flush appends nothing, so no
              * note lands between a tool_use and its results. */
             if (wParam != 2 && src)
-                (void)ai_conv_flush_notes(&src->conv, &src->notes, 0);
+                (void)ai_conv_flush_notes(&src->conv, &src->notes);
             if (src) {
                 src->busy = 0;
                 src->activity_phase = (int)ACTIVITY_IDLE;
@@ -1698,11 +1717,15 @@ next_coalesce:;
                                       &reply_reasoning);
             ai_msg_free(&reply_reasoning);   /* what was not moved */
             const int reply_stored = took_calls || added_here;
+            /* The send marker's measure: what the provider counted against what
+             * we estimated for the same request (ai_send_window_advance). */
+            ai_conv_record_input_ratio(&d->conv, rmsg->input_tokens,
+                                       rmsg->sent_estimate);
             /* The reply's index, taken now: the NOTEs added below make
              * conv_mark - 1 a user turn, and the run log keys a batch to
-             * the reply that produced it (cmd_run_log.h). A full
-             * conversation refuses the add, and then the last message is an
-             * older turn: -1, so the batch's rows match no turn. */
+             * the reply that produced it (cmd_run_log.h). When the reply was
+             * not stored (out of memory) the last message is an older turn:
+             * -1, so the batch's rows match no turn. */
             const int reply_msg = cmd_run_reply_index(
                 reply_stored, d->conv.msg_count,
                 d->conv.msg_count > 0 &&
@@ -1719,9 +1742,7 @@ next_coalesce:;
                     think_idx--;
             if (d->stream_thinking_len > 0 && think_idx >= 0) {
                 int idx = think_idx;
-                free(d->thinking_history[idx]);
-                d->thinking_history[idx] =
-                    _strdup(d->stream_thinking);
+                (void)ai_chat_thinking_set(d, idx, d->stream_thinking);
             }
             d->stream_thinking[0] = '\0';
             d->stream_thinking_len = 0;
@@ -1759,7 +1780,8 @@ next_coalesce:;
                 } else {
                     chat_msg_set_text(d->stream_ai_item, text);
                 }
-                if (think_idx >= 0 && d->thinking_history[think_idx])
+                if (think_idx >= 0 && think_idx < d->thinking_cap &&
+                    d->thinking_history[think_idx])
                     chat_msg_set_thinking(d->stream_ai_item,
                         d->thinking_history[think_idx]);
                 d->stream_ai_item->u.ai.thinking_complete = 1;
@@ -1769,9 +1791,8 @@ next_coalesce:;
             d->stream_phase = 0;
 
             /* Notes queued while the stream ran follow the reply (spec
-             * decision 19); the slots for a continue text and its reply stay
-             * free. A taken run_command turn is still open: no-op. */
-            (void)ai_conv_flush_notes(&d->conv, &src->notes, 2);
+             * decision 19). A taken run_command turn is still open: no-op. */
+            (void)ai_conv_flush_notes(&d->conv, &src->notes);
 
             /* C1: tell both the user and the model when one or more
              * [EXEC] blocks were dropped for containing control
@@ -1799,7 +1820,7 @@ next_coalesce:;
                     "a file a few lines at a time) and send them again.",
                     rejected_long, 1023);
                 if (!inert)
-                    (void)ai_chat_owner_add_note(d, src, long_note, 0);
+                    (void)ai_chat_owner_add_note(d, src, long_note);
             }
 
             if (rejected > 0) {
@@ -1818,7 +1839,7 @@ next_coalesce:;
                     "Put exactly one single-line command in each EXEC "
                     "block.", rejected);
                 if (!inert)
-                    (void)ai_chat_owner_add_note(d, src, rej_note, 0);
+                    (void)ai_chat_owner_add_note(d, src, rej_note);
             }
 
             /* A marker the model wrote inside a code block or inline code
@@ -1831,7 +1852,7 @@ next_coalesce:;
                     "NOTE: %d [EXEC] marker(s) were inside a code block or "
                     "inline code and were NOT run. Put each marker on its "
                     "own line, outside any code fence.", nquoted);
-                (void)ai_chat_owner_add_note(d, src, quote_note, 0);
+                (void)ai_chat_owner_add_note(d, src, quote_note);
             }
 
             /* One note for every marker of a reply with no run_command call
@@ -1840,7 +1861,7 @@ next_coalesce:;
                 char mnote[256];
                 if (ai_build_runcmd_marker_note(ncmds + rejected + rejected_long,
                                                 mnote, sizeof(mnote)) > 0)
-                    (void)ai_chat_owner_add_note(d, src, mnote, 0);
+                    (void)ai_chat_owner_add_note(d, src, mnote);
             }
 
             /* Pending command batches: earlier cards are never touched by
@@ -1884,7 +1905,7 @@ next_coalesce:;
                         char bmsg[2048];
                         if (ai_build_policy_blocked_note(list, bmsg, sizeof(bmsg)) > 0) {
                             (void)ai_chat_owner_add_note(d, d->active_state,
-                                                         bmsg, 0);
+                                                         bmsg);
                         }
                     }
                 }
@@ -1975,13 +1996,13 @@ next_coalesce:;
             /* The stream ended in an error, so no reply follows to flush the
              * notes queued while it ran: they go out now, before the next
              * typed message, as they did when they sat in the conversation.
-             * keep_free 0: no launch follows. The displayed owner's; a
+             * No launch follows. The displayed owner's; a
              * background owner's error is flushed in the block above that
              * returns early. A note that does not fit, or an open tool call,
              * keeps them queued. */
             if (src)
                 (void)ai_conv_flush_notes(ai_chat_owner_conv(d, src),
-                                          &src->notes, 0);
+                                          &src->notes);
         }
 
         if (src) src->busy = 0;
@@ -2020,7 +2041,7 @@ next_coalesce:;
                                     AI_LOST_STATUS_TEXT);
                     if (d->hChatList) chat_listview_invalidate(d->hChatList);
                 } else {
-                    ai_chat_abort_session_stream(d, (AiSessionState *)lost, 0);
+                    ai_chat_abort_session_stream(d, (AiSessionState *)lost);
                 }
             }
             if (d->streams.count == 0)
@@ -2141,7 +2162,7 @@ next_coalesce:;
              * one-word status inside ai_chat_paint_header() is the only piece
              * that's conditional on d->activity.phase. */
             PAINTSTRUCT ps;
-            ai_chat_header_sync(d); /* the name's room follows the word */
+            ai_chat_header_sync(d); /* the status tip follows the status */
             HDC hdc = BeginPaint(hwnd, &ps);
             ai_chat_paint_header(d, hdc);
             ai_chat_paint_status_line(d, hdc);
@@ -2294,7 +2315,7 @@ next_coalesce:;
                 AiSessionState *owner =
                     (AiSessionState *)ai_stream_table_owner_at(&d->streams, 0);
                 if (owner)
-                    ai_chat_abort_session_stream(d, owner, 0);
+                    ai_chat_abort_session_stream(d, owner);
                 else
                     ai_stream_table_abort_owner(&d->streams, NULL);
             }
@@ -2399,6 +2420,19 @@ void ai_chat_init(HINSTANCE hInstance)
     RegisterClassEx(&wc);
 }
 
+/* The window title: "AI Assist - <session name>" (just "AI Assist" with no
+ * name). Only the undocked window shows it; set it as Unicode, since the
+ * window class is ANSI and a profile name may not be ASCII. */
+static void ai_chat_set_window_title(AiChatData *d)
+{
+    if (!d || !d->hwnd) return;
+    char title[300];
+    wchar_t wtitle[300];
+    ai_window_title(d->session_name, title, sizeof(title));
+    if (MultiByteToWideChar(CP_UTF8, 0, title, -1, wtitle, 300) > 0)
+        DefWindowProcW(d->hwnd, WM_SETTEXT, 0, (LPARAM)wtitle);
+}
+
 HWND ai_chat_show(HWND parent, const char *api_key, const char *provider,
                   const char *custom_url, const char *custom_model,
                   int paste_delay_ms, const char *font_name,
@@ -2493,6 +2527,8 @@ HWND ai_chat_show(HWND parent, const char *api_key, const char *provider,
             ai_conv_take(&initial_state->conv, &d->conv);
         ai_conv_reset(&d->conv);
         free(d);
+    } else {
+        ai_chat_set_window_title(d);
     }
 
     return hwnd;
@@ -2505,6 +2541,7 @@ void ai_chat_set_session(HWND hwnd, Terminal *term, SessionIo *io)
     if (!d) return;
     d->active_term = term;
     d->active_io = io;
+    if (io) d->session_end_row_posted = 0;
     d->last_snapshot_len = 0;   /* the old terminal's snapshot is not this one's */
     ai_chat_update_panel_state(d);
 }
@@ -2598,11 +2635,6 @@ void ai_chat_refresh_fonts(HWND hwnd)
     }
 
     d->hFont = ns_font(FONT_BODY, d->dpi);
-    /* The session label's font comes from the same cache (ns_font_flush()
-     * invalidates the handle it was last given), so re-fetch it here. */
-    if (d->hSessionLabel)
-        SendMessage(d->hSessionLabel, WM_SETFONT,
-                    (WPARAM)ns_font(FONT_TITLE, d->dpi), TRUE);
     InvalidateRect(hwnd, NULL, TRUE);
 }
 
@@ -2726,6 +2758,23 @@ void ai_chat_set_runcmd_mode(HWND hwnd, int mode)
                      ? mode : AI_RUNCMD_AUTO;
 }
 
+void ai_chat_set_save_reasoning(HWND hwnd, int pref)
+{
+    if (!hwnd || !IsWindow(hwnd)) return;
+    AiChatData *d = (AiChatData *)(LONG_PTR)GetWindowLongPtr(hwnd, GWLP_USERDATA);
+    if (!d) return;
+    d->save_reasoning = (pref == AI_SAVE_REASONING_YES || pref == AI_SAVE_REASONING_NO)
+                            ? pref : AI_SAVE_REASONING_ASK;
+}
+
+void ai_chat_set_fullscreen_typing(HWND hwnd, int on)
+{
+    if (!hwnd || !IsWindow(hwnd)) return;
+    AiChatData *d = (AiChatData *)(LONG_PTR)GetWindowLongPtr(hwnd, GWLP_USERDATA);
+    if (!d) return;
+    d->fullscreen_typing = on ? 1 : 0;
+}
+
 /* Internal helper: perform the actual session switch (save/load/rebuild).
  * Safe to call even while busy — each thread targets its own session. */
 static void do_session_switch(AiChatData *d,
@@ -2786,11 +2835,15 @@ static void do_session_switch(AiChatData *d,
     /* The snapshot length belongs to the session whose request carried it;
      * zero it when the displayed session changes (the meter then falls back
      * to the conversation alone until the next launch). */
-    if (new_state != d->active_state)
+    /* The "session ended" row is out per session: a different session
+     * (even an ended one, io NULL) is owed its own. */
+    const int session_changed = (new_state != d->active_state);
+    if (session_changed)
         d->last_snapshot_len = 0;
     d->active_state = new_state;
     d->active_term = term;
     d->active_io = io;
+    if (io || session_changed) d->session_end_row_posted = 0;
 
     /* Update notes */
     if (session_notes)
@@ -2802,13 +2855,13 @@ static void do_session_switch(AiChatData *d,
     else
         d->system_notes[0] = '\0';
 
-    /* Update session name label */
+    /* Remember the session name and put it in the window title (only the
+     * undocked window shows one; the header carries no name). */
     if (session_name)
         strncpy(d->session_name, session_name, sizeof(d->session_name) - 1);
     else
         d->session_name[0] = '\0';
-    if (d->hSessionLabel)
-        SetWindowText(d->hSessionLabel, d->session_name);
+    ai_chat_set_window_title(d);
 
     /* Reset transient UI state */
     d->indicator_pos = -1;
@@ -2948,7 +3001,7 @@ void ai_chat_notify_session_closed(HWND hwnd, AiSessionState *state)
     /* Abort and orphan its reply in flight, if any: the thread frees its
      * own stream, and its late messages no longer resolve to this state.
      * Also frees the session's stream buffers and clears busy. */
-    ai_chat_abort_session_stream(d, state, 0);
+    ai_chat_abort_session_stream(d, state);
 
     /* Free every pending batch (the caller frees the AiSessionState itself
      * right after this call returns). */
@@ -2991,8 +3044,7 @@ void ai_chat_apply_demo_extras(HWND hwnd, const char *state,
     if (state && (strcmp(state, "chat") == 0 || strcmp(state, "all") == 0) &&
         d->conv.msg_count > 2 &&
         d->conv.messages[2].role == AI_ROLE_ASSISTANT) {
-        free(d->thinking_history[2]);
-        d->thinking_history[2] = _strdup(ui_demo_thinking_text());
+        (void)ai_chat_thinking_set(d, 2, ui_demo_thinking_text());
     }
     /* "thinking": same reply, but with the much longer reasoning block --
      * see ui_demo_thinking_text_long()'s comment for why (the 50-line
@@ -3000,8 +3052,7 @@ void ai_chat_apply_demo_extras(HWND hwnd, const char *state,
     if (ui_demo_is_thinking_state(state) &&
         d->conv.msg_count > 2 &&
         d->conv.messages[2].role == AI_ROLE_ASSISTANT) {
-        free(d->thinking_history[2]);
-        d->thinking_history[2] = _strdup(ui_demo_thinking_text_long());
+        (void)ai_chat_thinking_set(d, 2, ui_demo_thinking_text_long());
     }
 
     /* Pending command batches: build real CmdBatch entries (real, unique
@@ -3217,6 +3268,28 @@ int ai_chat_dispatch_running(HWND hwnd)
     if (!hwnd || !IsWindow(hwnd)) return 0;
     AiChatData *d = (AiChatData *)(LONG_PTR)GetWindowLongPtr(hwnd, GWLP_USERDATA);
     return d && d->dispatch_active;
+}
+
+int ai_chat_get_policy(HWND panel, CmdPolicy *out)
+{
+    if (!panel || !IsWindow(panel) || !out) return 0;
+    AiChatData *d = (AiChatData *)(LONG_PTR)GetWindowLongPtr(panel, GWLP_USERDATA);
+    if (!d) return 0;
+    *out = d->approval_q.policy;
+    return 1;
+}
+
+void ai_chat_set_level(HWND panel, int stop)
+{
+    if (!panel || !IsWindow(panel) || stop < 0 || stop >= NS_POLICY_STOPS) return;
+    SendMessage(panel, WM_COMMAND,
+                MAKEWPARAM(IDC_CHAT_POLICY_ALLOW_BASE + stop, 0), 0);
+}
+
+void ai_chat_toggle_auto(HWND panel)
+{
+    if (!panel || !IsWindow(panel)) return;
+    SendMessage(panel, WM_COMMAND, MAKEWPARAM(IDC_CHAT_AUTOAPPROVE, 0), 0);
 }
 
 int ai_chat_has_content(HWND hwnd)

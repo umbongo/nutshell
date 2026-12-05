@@ -2923,6 +2923,27 @@ static LRESULT CALLBACK SettingsWndProc(HWND hwnd, UINT umsg,
             add_ctrl(nd, lbl, cmb, NULL, SETTINGS_PAGE_AI_BEHAVIOUR, 0, 0, 1, 0, 1, 0);
         }
         {
+            HWND chk = make_check2(nd, IDC_AI_FULLSCREEN_TYPING, SH_AI_FULLSCREEN_TYPING);
+            SendMessage(chk, BM_SETCHECK,
+                        nd->cfg->settings.ai_fullscreen_typing ? BST_CHECKED : BST_UNCHECKED, 0);
+            add_ctrl(nd, NULL, chk, NULL, SETTINGS_PAGE_AI_BEHAVIOUR, 0, 0, 1, 0, 1, 1);
+        }
+        {
+            /* "Include thinking when saving a chat": the item index is the
+             * AI_SAVE_REASONING_* value (Ask each time 0, Yes 1, No 2). */
+            HWND lbl = make_label2(nd, SH_AI_SAVE_REASONING);
+            HWND cmb = make_combo2(nd, IDC_AI_SAVE_REASONING, CBS_DROPDOWNLIST,
+                                   SH_AI_SAVE_REASONING);
+            static const char *const k_save_reasoning[] = { "Ask each time", "Yes", "No" };
+            for (int i = 0; i < 3; i++)
+                SendMessage(cmb, CB_ADDSTRING, 0, (LPARAM)k_save_reasoning[i]);
+            int ssel = nd->cfg->settings.ai_save_reasoning;
+            if (ssel != AI_SAVE_REASONING_YES && ssel != AI_SAVE_REASONING_NO)
+                ssel = AI_SAVE_REASONING_ASK;
+            SendMessage(cmb, CB_SETCURSEL, (WPARAM)ssel, 0);
+            add_ctrl(nd, lbl, cmb, NULL, SETTINGS_PAGE_AI_BEHAVIOUR, 0, 0, 1, 0, 1, 0);
+        }
+        {
             /* The one policy setting: the level, and whether a new session
              * starts with Auto-approve on -- the pill and the button on the
              * AI panel's status line (spec 2026-10-18 section 2). */
@@ -4218,6 +4239,19 @@ static LRESULT CALLBACK SettingsWndProc(HWND hwnd, UINT umsg,
                 if (sel >= THINK_PREF_AUTO && sel <= THINK_PREF_MAX &&
                     sel != d->think_initial)
                     s->ai_thinking_mode = sel;
+            }
+
+            /* Let the AI type at a prompt inside full-screen programs */
+            s->ai_fullscreen_typing = (IsDlgButtonChecked(d->hPage, IDC_AI_FULLSCREEN_TYPING)
+                                        == BST_CHECKED) ? 1 : 0;
+
+            /* Include thinking when saving a chat: the item index is the value */
+            {
+                int sel = (int)SendDlgItemMessage(d->hPage, IDC_AI_SAVE_REASONING,
+                                                  CB_GETCURSEL, 0, 0);
+                if (sel == AI_SAVE_REASONING_ASK || sel == AI_SAVE_REASONING_YES ||
+                    sel == AI_SAVE_REASONING_NO)
+                    s->ai_save_reasoning = sel;
             }
 
             /* AI model — read combo text (works for both selection and free-text) */

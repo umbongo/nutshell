@@ -2,6 +2,9 @@
 #include "cmd_run_log.h"
 #include "chat_msg.h"
 #include "run_command.h"
+#include "tool_decision.h"
+#include "utf8_cut.h"
+#include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 
@@ -54,8 +57,10 @@ void cmd_run_row_from_entry(const ApprovalEntry *e, int batch_ending,
     memset(out, 0, sizeof(*out));
     out->safety = e->safety;
     out->quoted = e->quoted;
-    memcpy(out->reason, e->reason, sizeof(out->reason));
-    out->reason[sizeof(out->reason) - 1] = '\0';
+    out->tool = e->tool ? 1 : 0;
+    utf8_cut_copy(out->why, sizeof(out->why), e->reason, 1);
+    utf8_cut_copy(out->reason, sizeof(out->reason),
+                  (e->safety_mask & CMD_MASK_SENSITIVE) ? e->reason : "", 0);
     memcpy(out->note, e->note, sizeof(out->note));
     out->note[sizeof(out->note) - 1] = '\0';
     out->run = CHAT_RUN_NONE;
@@ -99,7 +104,8 @@ static void free_list(char **list, int n)
 static void free_record(CmdRunRecord *r)
 {
     if (!r) return;
-    for (int i = 0; i < r->n; i++) free(r->rows[i].command);
+    for (int i = 0; r->rows && i < r->n; i++) free(r->rows[i].command);
+    free(r->rows);
     free_list(r->after_rows, r->n_after);
     free_list(r->quoted, r->n_quoted);
     free(r);
@@ -138,16 +144,23 @@ static int copy_after_rows(CmdRunRecord *r, const RunCmdReply *rc)
     return 0;
 }
 
-/* Append a complete record; the 17th drops the oldest first. */
-static void push_record(CmdRunLog *log, CmdRunRecord *r)
+/* Append a complete record, growing the array like the conversation does;
+ * records are dropped only by cmd_run_log_forget() and cmd_run_log_free().
+ * Returns 0, or -1 with `r` freed and the log unchanged when it cannot grow. */
+static int push_record(CmdRunLog *log, CmdRunRecord *r)
 {
-    if (log->count >= CMD_RUN_LOG_MAX) {
-        free_record(log->rec[0]);
-        for (int i = 1; i < log->count; i++) log->rec[i - 1] = log->rec[i];
-        log->count--;
-        log->rec[log->count] = NULL;
+    if (log->count >= log->cap) {
+        const int cap = log->cap > 0 ? log->cap * 2 : 16;
+        CmdRunRecord **grown = realloc(log->rec, (size_t)cap * sizeof(*grown));
+        if (!grown) {
+            free_record(r);
+            return -1;
+        }
+        log->rec = grown;
+        log->cap = cap;
     }
     log->rec[log->count++] = r;
+    return 0;
 }
 
 int cmd_run_log_record(CmdRunLog *log, const CmdBatch *batch, uint32_t turn_hash,
@@ -166,6 +179,11 @@ int cmd_run_log_record(CmdRunLog *log, const CmdBatch *batch, uint32_t turn_hash
 
     int n = batch->q.count < APPROVAL_MAX_CMDS ? batch->q.count
                                                : APPROVAL_MAX_CMDS;
+    r->rows = g_alloc((size_t)n * sizeof(*r->rows));
+    if (!r->rows) {
+        free_record(r);
+        return -1;
+    }
     for (int i = 0; i < n; i++) {
         const ApprovalEntry *e = &batch->q.entries[i];
         const char *nul = memchr(e->command, '\0', sizeof(e->command));
@@ -186,8 +204,55 @@ int cmd_run_log_record(CmdRunLog *log, const CmdBatch *batch, uint32_t turn_hash
         return -1;
     }
 
-    push_record(log, r);
-    return 0;
+    return push_record(log, r);
+}
+
+int cmd_run_log_record_tool(CmdRunLog *log, const CmdBatch *batch, int outcome)
+{
+    if (!log || !batch || !cmd_batch_is_tool(batch) || batch->q.count <= 0 ||
+        !batch->tool_call_id[0])
+        return -1;
+    const ApprovalEntry *e = &batch->q.entries[0];
+    if (!e->tool) return -1;
+
+    CmdRunRecord *r = g_alloc(sizeof(*r));
+    if (!r) return -1;
+    memset(r, 0, sizeof(*r));
+    r->reply_msg = -1;
+    r->turn_hash = 0;
+    snprintf(r->call_id, sizeof(r->call_id), "%s", batch->tool_call_id);
+    r->rows = g_alloc(sizeof(*r->rows));
+    if (!r->rows) {
+        free_record(r);
+        return -1;
+    }
+    const char *nul = memchr(e->command, '\0', sizeof(e->command));
+    const size_t len = nul ? (size_t)(nul - e->command) : sizeof(e->command) - 1;
+    char *copy = copy_str(e->command, len);
+    if (!copy) {
+        free_record(r);
+        return -1;
+    }
+    cmd_run_row_from_entry(e, 0, &r->rows[0]);
+    r->rows[0].command = copy;
+    r->rows[0].run = CHAT_RUN_NONE;
+    r->rows[0].tool = 1;
+    r->rows[0].tool_outcome =
+        (outcome == (int)TOOL_DECISION_NONE ||
+         outcome == (int)TOOL_DECISION_PENDING)
+            ? (int)TOOL_DECISION_CANCELLED : outcome;
+    r->n = 1;
+    return push_record(log, r);
+}
+
+int cmd_run_log_find_tool(const CmdRunLog *log, const char *call_id)
+{
+    if (!log || !call_id || !call_id[0]) return -1;
+    for (int i = log->count - 1; i >= 0; i--)
+        if (log->rec[i]->call_id[0] &&
+            strcmp(log->rec[i]->call_id, call_id) == 0)
+            return i;
+    return -1;
 }
 
 int cmd_run_log_record_quoted(CmdRunLog *log, int reply_msg, uint32_t turn_hash,
@@ -214,8 +279,7 @@ int cmd_run_log_record_quoted(CmdRunLog *log, int reply_msg, uint32_t turn_hash,
         }
         r->n_quoted = i + 1;
     }
-    push_record(log, r);
-    return 0;
+    return push_record(log, r);
 }
 
 int cmd_run_log_record_status(CmdRunLog *log, int reply_msg, uint32_t turn_hash,
@@ -237,8 +301,7 @@ int cmd_run_log_record_status(CmdRunLog *log, int reply_msg, uint32_t turn_hash,
         r->status[i][len] = '\0';
     }
     r->n_status = n_texts;
-    push_record(log, r);
-    return 0;
+    return push_record(log, r);
 }
 
 int cmd_run_record_matches(const CmdRunRecord *rec, int msg_index,
@@ -296,5 +359,6 @@ void cmd_run_log_free(CmdRunLog *log)
 {
     if (!log) return;
     for (int i = 0; i < log->count; i++) free_record(log->rec[i]);
+    free(log->rec);
     cmd_run_log_init(log);
 }

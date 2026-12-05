@@ -386,3 +386,41 @@ int test_text_line_at_and_next_line(void)
     ASSERT_EQ(le, 3);                          /* a lone CR is text */
     TEST_END();
 }
+
+int test_text_runs_locate_and_pitch(void)
+{
+    TEST_BEGIN();
+    TextRuns r;
+    build_fixture(&r);
+    int x = -1, y = -1, h = -1;
+    ASSERT_TRUE(text_runs_locate(&r, TR_PART_MAIN, 3, &x, &y, &h));
+    ASSERT_EQ(x, 10 + 3 * 6);
+    ASSERT_EQ(y, 0);
+    ASSERT_EQ(h, 10);
+    /* a boundary two runs share belongs to the later one */
+    ASSERT_TRUE(text_runs_locate(&r, TR_PART_MAIN, 6, &x, &y, &h));
+    ASSERT_EQ(x, 46);
+    /* after the two-byte o-umlaut: one 6 px unit */
+    ASSERT_TRUE(text_runs_locate(&r, TR_PART_MAIN, 9, &x, &y, &h));
+    ASSERT_EQ(x, 46 + 6 * 2);
+    /* the item's end sits at the end of its last run */
+    ASSERT_TRUE(text_runs_locate(&r, TR_PART_MAIN, 19, &x, &y, &h));
+    ASSERT_EQ(x, 26 + 4 * 6);
+    ASSERT_EQ(y, 14);
+    ASSERT_FALSE(text_runs_locate(&r, TR_PART_MAIN, 40, &x, &y, &h));
+    ASSERT_FALSE(text_runs_locate(&r, TR_PART_THINKING, 3, &x, &y, &h));
+    ASSERT_EQ(text_runs_line_pitch(&r, TR_PART_MAIN, 0), 14);
+    ASSERT_EQ(text_runs_line_pitch(&r, TR_PART_MAIN, 14), 0);
+    TextRuns one;
+    text_runs_init(&one);
+    add_run(&one, FIX, 0, 6, 10, 0, TR_PART_MAIN, 0);
+    ASSERT_EQ(text_runs_line_pitch(&one, TR_PART_MAIN, 0), 0);
+    /* mixed parts: another part's lines do not count */
+    add_run(&one, FIX, 0, 6, 10, 5, TR_PART_THINKING, 0);
+    add_run(&one, FIX, 0, 6, 10, 20, TR_PART_MAIN, 0);
+    ASSERT_EQ(text_runs_line_pitch(&one, TR_PART_MAIN, 0), 20);
+    ASSERT_EQ(text_runs_line_pitch(&one, TR_PART_THINKING, 5), 0);
+    text_runs_free(&one);
+    text_runs_free(&r);
+    TEST_END();
+}

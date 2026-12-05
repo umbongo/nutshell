@@ -70,6 +70,7 @@ static int stream_post_tool_decide(AiStream *s, unsigned gen, int loop_iter,
     m->kind = kind;
     m->safety = safety;
     snprintf(m->name, sizeof(m->name), "%s", call->name);
+    snprintf(m->call_id, sizeof(m->call_id), "%s", call->id);
     /* -1 (a web_fetch without a url) still fills a row the user can read. */
     /* The Details cap is CMD_NOTE_MAX, the size of the approval entry's note
      * it is copied into: ai_tool_card_text cuts on an escape boundary, and
@@ -349,7 +350,7 @@ void ai_response_msg_free(AiResponseMsg *m)
 static void post_response_ex(AiStream *s, WPARAM kind, const char *content,
                              const char *thinking, int in_tok, int out_tok,
                              int reply_stored, AiToolCall *calls, int n_calls,
-                             int fetch_registered)
+                             int fetch_registered, int sent_estimate)
 {
     AiResponseMsg *rmsg = (AiResponseMsg *)calloc(1, sizeof(*rmsg));
     if (!rmsg) {
@@ -366,6 +367,7 @@ static void post_response_ex(AiStream *s, WPARAM kind, const char *content,
     rmsg->thinking = (thinking && thinking[0]) ? _strdup(thinking) : NULL;
     rmsg->input_tokens = in_tok;
     rmsg->output_tokens = out_tok;
+    rmsg->sent_estimate = sent_estimate;
     rmsg->reply_stored = reply_stored;
     rmsg->calls = calls;
     rmsg->n_calls = calls ? n_calls : 0;
@@ -383,7 +385,7 @@ static void post_response(AiStream *s, WPARAM kind, const char *content,
                           int reply_stored)
 {
     post_response_ex(s, kind, content, thinking, in_tok, out_tok,
-                     reply_stored, NULL, 0, 0);
+                     reply_stored, NULL, 0, 0, 0);
 }
 
 static void post_error_response(AiStream *s, const char *msg)
@@ -470,7 +472,14 @@ unsigned __stdcall ai_chat_stream_thread_proc(void *raw_arg)
     char final_content[AI_MSG_MAX] = "";
     char final_thinking[AI_MSG_MAX] = "";
     int total_input_tokens = 0, total_output_tokens = 0;
+    int last_sent_estimate = 0;   /* the latest request's own estimate */
+    int reported_estimate = 0;    /* the estimate of the request whose count won (the marker's ratio) */
     int loop_done = 0;
+    /* The tool round (agentic.loop_iter) that already posted "web_fetch is
+     * off": one row per round, however many fetch calls the round made and
+     * whichever of the two sites below saw them first. A new round (the
+     * iteration advanced) posts again. */
+    int fetch_off_posted_iter = -1;
     int line_skip_noted = 0;   /* the "line skipped" row went out (once per stream) */
     int reply_stored = 0;   /* the normal end's ai_conv_add() of the reply took */
     /* A run_command reply's calls, copied from the stored turn and handed to
@@ -495,6 +504,8 @@ unsigned __stdcall ai_chat_stream_thread_proc(void *raw_arg)
 
         int status = 0;
         char errbuf[256] = "";
+        last_sent_estimate = ai_context_estimate_tokens_ex(
+            &s->conv, ai_conv_has_snapshot(&s->conv) ? s->conv.snapshot_len : 0);
         int rc = ai_http_post_stream(url, req_headers, s->body, s->body_len,
                                      stream_callback, &ctx,
                                      &status, errbuf, sizeof(errbuf), &s->nc);
@@ -597,7 +608,8 @@ unsigned __stdcall ai_chat_stream_thread_proc(void *raw_arg)
 
         /* Accumulate token counts (last non-zero value wins) */
         if (ctx.input_tokens > 0)
-            total_input_tokens = ctx.input_tokens;
+            { total_input_tokens = ctx.input_tokens;
+              reported_estimate = last_sent_estimate; }
         if (ctx.output_tokens > 0)
             total_output_tokens = ctx.output_tokens;
 
@@ -645,13 +657,9 @@ unsigned __stdcall ai_chat_stream_thread_proc(void *raw_arg)
                      "stream=%u iter=%d replaced=%d", stream_id,
                      agentic.loop_iter, replaced);
 
-            /* No room for a round (the assistant turn, the results and the
-             * reply that follows): the text is stored as a plain turn and
-             * nothing runs, a web tool included. The thread never reads the
-             * owner's note queue, so it passes NULL (R45). */
-            const RunCmdRound plan = runcmd_round_plan(
-                agentic_room_for_tool_round(&s->conv, NULL), s->run_command,
-                pending, n_calls);
+            /* run_command stops the loop for the panel; any other tool loops. */
+            const RunCmdRound plan = runcmd_round_plan(s->run_command,
+                                                       pending, n_calls);
 
             /* Add assistant message with tool_use blocks */
             /* ctx.full_thinking is this turn's reasoning; the builder sends it
@@ -659,15 +667,13 @@ unsigned __stdcall ai_chat_stream_thread_proc(void *raw_arg)
              * turn's, for "deepseek". It makes
              * up an empty or repeated call id (call_<n>): read ids from the
              * stored turn, never from `pending`. */
-            AgenticStep turn_step = AGENTIC_STEP_FULL;
-            if (plan != RUNCMD_ROUND_FULL)
-                turn_step = agentic_turn_step(
-                    agentic_add_assistant_tool_msg_ex(&s->conv,
-                                                      ctx.full_content,
-                                                      ctx.full_thinking,
-                                                      s->provider, s->conv.model,
-                                                      pending, n_calls,
-                                                      tool_stream_ptr->sig));
+            const AgenticStep turn_step = agentic_turn_step(
+                agentic_add_assistant_tool_msg_ex(&s->conv,
+                                                  ctx.full_content,
+                                                  ctx.full_thinking,
+                                                  s->provider, s->conv.model,
+                                                  pending, n_calls,
+                                                  tool_stream_ptr->sig));
             if (turn_step == AGENTIC_STEP_FAIL) {
                 /* Results must never go out without their tool-call turn. */
                 stream_failed = 1;
@@ -677,21 +683,6 @@ unsigned __stdcall ai_chat_stream_thread_proc(void *raw_arg)
                 post_error_response(s, "Error: out of memory for the tool call");
                 goto out;
             }
-            if (turn_step == AGENTIC_STEP_FULL) {
-                /* The text of the reply is kept as a plain assistant turn (an
-                 * empty one is not: no provider takes an empty turn). */
-                char full_row[128];
-                if (ctx.full_content[0])
-                    reply_stored = store_plain_reply(&s->conv, s, &ctx);
-                (void)agentic_full_row(n_calls, full_row, sizeof(full_row));
-                DLOG(DLOG_AI, DLOG_WARN, 0, "stream.round_full",
-                     "stream=%u iter=%d calls=%d stage=turn", stream_id,
-                     agentic.loop_iter, n_calls);
-                post_tool_msg(s, CHAT_ITEM_STATUS, full_row);
-                loop_done = 1;
-                continue;
-            }
-
             /* The turn is stored: say so when its reasoning is not the whole
              * of what the model streamed (the accumulator dropped some). */
             if (ctx.thinking_cut && s->conv.msg_count > 0)
@@ -725,8 +716,12 @@ unsigned __stdcall ai_chat_stream_thread_proc(void *raw_arg)
                 for (int fi = 0; fi < stored_n; fi++) {
                     if (tool_dispatch_rule(handoff_calls[fi].name,
                             ai_tools_find(&s->tools, handoff_calls[fi].name) != NULL) ==
-                        TOOL_DISPATCH_FETCH_OFF)
-                        post_tool_msg(s, CHAT_ITEM_STATUS, tool_fetch_off_row());
+                        TOOL_DISPATCH_FETCH_OFF) {
+                        if (fetch_off_posted_iter != agentic.loop_iter) {
+                            fetch_off_posted_iter = agentic.loop_iter;
+                            post_tool_msg(s, CHAT_ITEM_STATUS, tool_fetch_off_row());
+                        }
+                    }
                 }
                 DLOG(DLOG_AI, DLOG_INFO, 0, "stream.runcmd_stop",
                      "stream=%u iter=%d calls=%d", stream_id,
@@ -767,7 +762,10 @@ unsigned __stdcall ai_chat_stream_thread_proc(void *raw_arg)
                     DLOG(DLOG_AI, DLOG_INFO, 0, "tool.call",
                          "stream=%u tool=%s ok=0 fetch_off=1",
                          stream_id, call->name);
-                    post_tool_msg(s, CHAT_ITEM_STATUS, tool_fetch_off_row());
+                    if (fetch_off_posted_iter != agentic.loop_iter) {
+                        fetch_off_posted_iter = agentic.loop_iter;
+                        post_tool_msg(s, CHAT_ITEM_STATUS, tool_fetch_off_row());
+                    }
                     continue;
                 }
 
@@ -892,7 +890,7 @@ unsigned __stdcall ai_chat_stream_thread_proc(void *raw_arg)
                 }
             }
 
-            /* Add tool results to conversation. -1 and -2 stored nothing and
+            /* Add tool results to conversation. A negative return stored nothing and
              * already dropped the open turn (R37), so the conversation is
              * well-formed: end the loop here, or the next round would run the
              * same tool again and fail to store it again. 1 stored a
@@ -914,13 +912,12 @@ unsigned __stdcall ai_chat_stream_thread_proc(void *raw_arg)
             if (ai_stream_aborted(s))
                 goto out;
 
-            if (results_step == AGENTIC_STEP_FULL) {
-                char full_row[128];
-                (void)agentic_full_row(n_round, full_row, sizeof(full_row));
-                DLOG(DLOG_AI, DLOG_WARN, 0, "stream.round_full",
+            if (results_step == AGENTIC_STEP_FAIL) {
+                DLOG(DLOG_AI, DLOG_WARN, 0, "stream.round_oom",
                      "stream=%u iter=%d calls=%d stage=results", stream_id,
                      agentic.loop_iter, n_round);
-                post_tool_msg(s, CHAT_ITEM_STATUS, full_row);
+                post_tool_msg(s, CHAT_ITEM_STATUS,
+                              "[tool loop stopped: out of memory]");
                 loop_done = 1;
                 continue;
             }
@@ -984,7 +981,7 @@ unsigned __stdcall ai_chat_stream_thread_proc(void *raw_arg)
             reply_stored = store_plain_reply(&s->conv, s, &ctx);
             if (!reply_stored)   /* the reply stays on screen, but not in the conversation */
                 post_tool_msg(s, CHAT_ITEM_STATUS,
-                              "[reply not stored: conversation full; start a New Chat]");
+                              "[reply not stored: Nutshell ran out of memory]");
         }
     } /* end agentic loop */
 
@@ -996,7 +993,8 @@ unsigned __stdcall ai_chat_stream_thread_proc(void *raw_arg)
     if (!ai_stream_aborted(s)) {
         post_response_ex(s, 2, final_content, final_thinking,
                          total_input_tokens, total_output_tokens, reply_stored,
-                         handoff_calls, handoff_n, handoff_fetch_registered);
+                         handoff_calls, handoff_n, handoff_fetch_registered,
+                         reported_estimate);
         handoff_calls = NULL;   /* the message owns them now, posted or freed */
     }
 

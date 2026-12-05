@@ -1,6 +1,7 @@
 /* src/core/chat_approval.c */
 #include "chat_approval.h"
 #include "paste_filter.h"
+#include "utf8_cut.h"
 #include <string.h>
 #include <ctype.h>
 
@@ -59,15 +60,13 @@ static int approval_add(ApprovalQueue *q, const char *command,
     e->tool = 0;
     e->safety = cmd_classify_session(command, platform, contradicted);
     {
-        char why[CMD_REASON_MAX];
+        char why[256];
         why[0] = '\0';
         e->safety_mask = cmd_classify_mask_session_ex(command, platform,
                                                       contradicted, why, sizeof(why));
-        /* Only the sensitive phrase is kept; the class reason is not. */
-        if (e->safety_mask & CMD_MASK_SENSITIVE) {
-            memcpy(e->reason, why, sizeof(e->reason));
-            e->reason[sizeof(e->reason) - 1] = '\0';
-        }
+        /* The classifier's reason for every level: the sensitive phrase when
+         * CMD_MASK_SENSITIVE is set, else the class reason. */
+        utf8_cut_copy(e->reason, sizeof(e->reason), why, 1);
     }
 
     if (quoted || cmd_policy_blocks(q->policy, e->safety)) {

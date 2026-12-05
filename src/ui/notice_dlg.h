@@ -45,6 +45,12 @@
  * returns, never from inside it. `theme` may be NULL (the first theme). */
 int notice_dlg_show(HWND owner, const Notice *n, const ThemeColors *theme);
 
+/* The same dialog as a question: returns 1 for the action button (or Enter on
+ * it), 0 for the OK button (Enter on it included; its text is n->ok_label),
+ * -1 for Escape, the close box or a WM_QUIT (reposted for the main loop).
+ * Also -1 when the dialog cannot be created. */
+int notice_dlg_ask(HWND owner, const Notice *n, const ThemeColors *theme);
+
 /* One-call form for the fixed OK-only messages of notice.h: builds `id` with
  * notice_msg() (`arg` fills its %s, may be NULL) and shows it. Returns 0 at
  * once, showing nothing, for a bad id; otherwise what notice_dlg_show returns. */

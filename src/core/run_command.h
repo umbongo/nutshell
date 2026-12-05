@@ -163,19 +163,16 @@ RunCmdCall *runcmd_call_for_entry(RunCmdReply *r, int entry);
 int runcmd_reply_has_call(const AiToolCall *calls, int n_calls);
 
 /* What the stream thread does with a reply that made tool calls (Task B13),
- * decided in this order: no room for a round anywhere (`room` 0, from
- * agentic_room_for_tool_round) is FULL for every tool, run_command or not;
- * then a stream that registered run_command (`run_command` 1) whose reply
- * holds a run_command call is STOP (the turn is stored and the calls go to the
- * panel); anything else is today's LOOP. */
+ * decided so: a stream that registered run_command (`run_command` 1)
+ * whose reply holds a run_command call is STOP (the turn is stored and the
+ * calls go to the panel); anything else is today's LOOP. */
 typedef enum {
     RUNCMD_ROUND_LOOP,   /* today's tool loop */
-    RUNCMD_ROUND_FULL,   /* the text becomes a plain turn; "conversation full" row */
     RUNCMD_ROUND_STOP    /* store the tool turn, hand the calls to the panel */
 } RunCmdRound;
 
-RunCmdRound runcmd_round_plan(int room, int run_command,
-                              const AiToolCall *calls, int n_calls);
+RunCmdRound runcmd_round_plan(int run_command, const AiToolCall *calls,
+                              int n_calls);
 
 /* ---- Capture: where a call's output starts and what it reads back ---- */
 
@@ -272,11 +269,6 @@ int runcmd_cause_appends(RunCmdCause c);
  * 1 for every other cause. */
 int runcmd_cause_captures(RunCmdCause c);
 
-/* The slots the flush of the owner's queued notes leaves free (R47): 1 for a
- * cause that relaunches (the reply's), 2 for TYPED (the typed message's and
- * its reply's), 0 for every other. */
-int runcmd_cause_keep_free(RunCmdCause c);
-
 /* 1 when a finish that starts no request of its own may start the next
  * approved batch (ai_chat_maybe_start_next_batch): the panel and the session
  * stay in place: SETTLED, DECIDED, TIMEOUT, STOP. 0 for the teardown causes
@@ -288,12 +280,10 @@ int runcmd_cause_starts_next(RunCmdCause c);
 /* 1 when the finish of a batch starts the next model request: the cause
  * relaunches (runcmd_cause_relaunches), the owner is the displayed session
  * (`displayed`) and has no stream running (`busy` 0), the results were stored
- * (`stored`: the store returned 0 or 1) and the conversation has room for the
- * round (`room`: agentic_room_for_finish with the owner's queue). Any
+ * (`stored`: the store returned 0 or 1). Any
  * other combination starts nothing (spec decision 8 and the governing
  * principle). */
-int runcmd_finish_relaunches(RunCmdCause c, int displayed, int busy, int stored,
-                             int room);
+int runcmd_finish_relaunches(RunCmdCause c, int displayed, int busy, int stored);
 
 /* ---- Retry and the removal paths (spec decisions 8, 9 and 14) ---- */
 
@@ -397,15 +387,20 @@ typedef enum {
     RUNCMD_ROW_NO_SLOT,        /* "... N refused ...": n the reply's calls, none could run */
     RUNCMD_ROW_PLANNER_OOM,    /* "... Nutshell ran out of memory ..." */
     RUNCMD_ROW_REDUCED,        /* the results were stored as notes only (store returned 1) */
-    RUNCMD_ROW_FULL,           /* the conversation is full: n tool calls not run (-1) */
-    RUNCMD_ROW_STORE_FAILED    /* not even the notes-only answer could be stored (-2) */
+    RUNCMD_ROW_STORE_FAILED    /* the results could not be stored: out of memory (negative store) */
 } RunCmdStatusRow;
+
+/* The status row a cause adds when its results are stored (`no_card` 1: a
+ * whole reply answered without a card; 0: a card's batch). Only the
+ * whole-reply causes SESSION_GONE, SET_FULL and NO_SLOT add one; every other
+ * cause adds none, SESSION_ENDED included: the dispatcher's tick already drew
+ * the one "session ended" row, so the batch's store must not draw a second. */
+RunCmdStatusRow runcmd_cancel_cause_row(RunCmdCause c, int no_card);
 
 /* Write the row's text into buf and return its length; 0 and "" (when cap > 0)
  * for NONE, an unknown kind, a NULL buf or a cap too small. `n` is the reply's
  * number of calls: for NO_SLOT every call of the reply (none of them could
- * run: refused, invalid, another tool, or over the cap), for FULL the calls
- * not run. */
+ * run: refused, invalid, another tool, or over the cap). */
 int runcmd_status_text(RunCmdStatusRow kind, int n, char *buf, size_t cap);
 
 /* The rows a reply's card does not show (fix round 3, H3): a status row for a
@@ -444,7 +439,7 @@ size_t runcmd_quoted_row(const char *command, char *out, size_t cap);
  * the append about to happen will age (a command round with at least
  * RUNCMD_AGE_ROUNDS - 1 command rounds after it) is counted as the stub, which
  * is what the next request carries (the append being a command round). NULL conv: tools and snapshot only.
- * provider may be NULL. */
+ * provider may be NULL. Covers message 0 plus the sent part (from sent_from). */
 size_t runcmd_request_estimate(const AiConversation *conv, const char *provider,
                                size_t tools_json_len, size_t snapshot_len);
 

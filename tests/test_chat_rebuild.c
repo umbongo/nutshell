@@ -6,6 +6,7 @@
 #include "ai_agentic.h"
 #include "ui_demo.h"
 #include "run_command.h"
+#include "tool_decision.h"
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -279,7 +280,7 @@ int test_rebuild_replay_plain_turns(void) {
     ai_conv_add(&conv, AI_ROLE_USER, "bye");
     ChatMsgList list;
     chat_msg_list_init(&list);
-    chat_rebuild_replay(&list, &conv, NULL, NULL, NULL);
+    chat_rebuild_replay(&list, &conv, NULL, 0, NULL, NULL);
     char out[512];
     dump(&list, out, sizeof(out));
     ASSERT_STR_EQ(out, "U:hello\nA:hi there\nU:bye\n");
@@ -288,30 +289,24 @@ int test_rebuild_replay_plain_turns(void) {
     TEST_END();
 }
 
-/* A Nutshell continue note (a USER message marked nutshell_note) is a user row that
- * carries the mark; an ordinary user message does not. */
-int test_rebuild_replay_marks_nutshell_note_rows(void) {
+/* A Nutshell continue note (a USER message marked nutshell_note) draws no row:
+ * live adds none either. An ordinary user message does. */
+int test_chat_rebuild_skips_nutshell_note_rows(void) {
     TEST_BEGIN();
     AiConversation conv;
     conv_start(&conv);
-    ai_conv_add(&conv, AI_ROLE_USER, "hello");
-    ai_conv_add(&conv, AI_ROLE_ASSISTANT, "Let me check.");
-    ai_conv_add(&conv, AI_ROLE_USER, "continue note");
+    ai_conv_add(&conv, AI_ROLE_USER, "U1");
+    ai_conv_add(&conv, AI_ROLE_ASSISTANT, "A1");
+    ai_conv_add(&conv, AI_ROLE_USER, "continue");
     conv.messages[conv.msg_count - 1].nutshell_note = 1;
-    ai_conv_add(&conv, AI_ROLE_ASSISTANT, "All good.");
+    ai_conv_add(&conv, AI_ROLE_ASSISTANT, "A2");
     ChatMsgList list;
     chat_msg_list_init(&list);
-    chat_rebuild_replay(&list, &conv, NULL, NULL, NULL);
-    const ChatMsgItem *it = list.head;
-    ASSERT_NOT_NULL(it);
-    ASSERT_EQ(it->type, CHAT_ITEM_USER);
-    ASSERT_EQ(it->nutshell_note, 0);
-    it = it->next->next;
-    ASSERT_NOT_NULL(it);
-    ASSERT_EQ(it->type, CHAT_ITEM_USER);
-    ASSERT_STR_EQ(it->text, "continue note");
-    ASSERT_EQ(it->nutshell_note, 1);
-    ASSERT_EQ(it->next->nutshell_note, 0);
+    chat_rebuild_replay(&list, &conv, NULL, 0, NULL, NULL);
+    char out[256];
+    dump(&list, out, sizeof(out));
+    ASSERT_STR_EQ(out, "U:U1\nA:A1\nA:A2\n");
+    ASSERT_TRUE(strstr(out, "continue") == NULL);
     chat_msg_list_clear(&list);
     ai_conv_reset(&conv);
     TEST_END();
@@ -323,13 +318,13 @@ int test_rebuild_replay_thinking_and_empty_reply(void) {
     conv_start(&conv);
     ai_conv_add(&conv, AI_ROLE_USER, "q");
     ai_conv_add(&conv, AI_ROLE_ASSISTANT, "answer");
-    char *thinking[AI_MAX_MESSAGES];
+    char *thinking[8];
     memset(thinking, 0, sizeof(thinking));
     char why[] = "because";
     thinking[2] = why;
     ChatMsgList list;
     chat_msg_list_init(&list);
-    chat_rebuild_replay(&list, &conv, thinking, NULL, NULL);
+    chat_rebuild_replay(&list, &conv, thinking, 8, NULL, NULL);
     ASSERT_EQ(list.count, 2);
     ASSERT_EQ(list.tail->type, CHAT_ITEM_AI_TEXT);
     ASSERT_STR_EQ(list.tail->u.ai.thinking_text, "because");
@@ -357,7 +352,7 @@ int test_rebuild_replay_web_rounds_interleave_call_and_result(void) {
 
     ChatMsgList list;
     chat_msg_list_init(&list);
-    chat_rebuild_replay(&list, &conv, NULL, NULL, NULL);
+    chat_rebuild_replay(&list, &conv, NULL, 0, NULL, NULL);
     char out[1024];
     dump(&list, out, sizeof(out));
     ASSERT_STR_EQ(out,
@@ -389,7 +384,7 @@ int test_rebuild_replay_results_matched_by_id_not_position(void) {
 
     ChatMsgList list;
     chat_msg_list_init(&list);
-    chat_rebuild_replay(&list, &conv, NULL, NULL, NULL);
+    chat_rebuild_replay(&list, &conv, NULL, 0, NULL, NULL);
     char out[512];
     dump(&list, out, sizeof(out));
     ASSERT_STR_EQ(out,
@@ -415,7 +410,7 @@ int test_rebuild_replay_runcmd_without_record_shows_row_and_note(void) {
 
     ChatMsgList list;
     chat_msg_list_init(&list);
-    chat_rebuild_replay(&list, &conv, NULL, NULL, NULL);
+    chat_rebuild_replay(&list, &conv, NULL, 0, NULL, NULL);
     char out[512];
     dump(&list, out, sizeof(out));
     /* The row, its note, and no preview of the output. */
@@ -442,6 +437,145 @@ static void record_batch(CmdRunLog *log, const AiConversation *conv, int idx,
     cmd_batch_set_free(&set);
 }
 
+/* A reply whose recorded batch was keyed -1 (reply_msg unknown) is matched by
+ * its reply hash. */
+static void record_unkeyed(CmdRunLog *log, uint32_t hash, const char *cmd)
+{
+    CmdBatchSet set;
+    cmd_batch_set_init(&set);
+    CmdBatch *b = cmd_batch_add(&set, NULL, NULL);
+    chat_approval_add(&b->q, cmd, CMD_PLATFORM_LINUX);
+    b->q.entries[0].status = APPROVE_COMPLETED;
+    b->reply_msg = -1;
+    cmd_run_log_record(log, b, hash, 0);
+    cmd_batch_set_free(&set);
+}
+
+int test_chat_rebuild_settled_rows_from_run_log(void) {
+    TEST_BEGIN();
+    AiConversation conv;
+    conv_start(&conv);
+    ai_conv_add(&conv, AI_ROLE_USER, "q");
+    ai_conv_add(&conv, AI_ROLE_ASSISTANT, "Checking. [EXEC]ls[/EXEC]");
+    ai_conv_add(&conv, AI_ROLE_USER, "done");
+    conv.messages[conv.msg_count - 1].nutshell_note = 1;
+    CmdRunLog log;
+    cmd_run_log_init(&log);
+    record_batch(&log, &conv, 2, "ls", APPROVE_COMPLETED);
+    ChatMsgList list;
+    chat_msg_list_init(&list);
+    chat_rebuild_replay(&list, &conv, NULL, 0, &log, NULL);
+    char out[256];
+    dump(&list, out, sizeof(out));
+    ASSERT_STR_EQ(out, "U:q\nA:Checking. \nK:ls\n");
+    const ChatMsgItem *k = list.head->next->next;
+    ASSERT_EQ(k->type, CHAT_ITEM_COMMAND);
+    ASSERT_EQ(k->u.cmd.settled, 1);
+    ASSERT_EQ(k->u.cmd.batch, -1);
+    chat_msg_list_clear(&list);
+    cmd_run_log_free(&log);
+    ai_conv_reset(&conv);
+    TEST_END();
+}
+
+int test_chat_rebuild_record_without_reply_msg_matches_hash(void) {
+    TEST_BEGIN();
+    AiConversation conv;
+    conv_start(&conv);
+    ai_conv_add(&conv, AI_ROLE_USER, "q");
+    ai_conv_add(&conv, AI_ROLE_ASSISTANT, "Checking. [EXEC]ls[/EXEC]");
+    const AiMessage *m = &conv.messages[2];
+    CmdRunLog log;
+    cmd_run_log_init(&log);
+    record_unkeyed(&log, cmd_run_log_reply_hash(ai_msg_content(m), m->content_len,
+                                                NULL, 0), "ls");
+    ChatMsgList list;
+    chat_msg_list_init(&list);
+    chat_rebuild_replay(&list, &conv, NULL, 0, &log, NULL);
+    char out[256];
+    dump(&list, out, sizeof(out));
+    /* the settled row after the text before the marker; no inline [EXEC] */
+    ASSERT_STR_EQ(out, "U:q\nA:Checking. \nK:ls\n");
+    ASSERT_TRUE(strstr(out, "[EXEC]") == NULL);
+    chat_msg_list_clear(&list);
+    cmd_run_log_free(&log);
+    ai_conv_reset(&conv);
+    TEST_END();
+}
+
+/* Two identical replies, two unkeyed records: the newest record takes the
+ * newest reply, and no turn is claimed twice. */
+int test_chat_rebuild_unkeyed_records_take_distinct_turns(void) {
+    TEST_BEGIN();
+    AiConversation conv;
+    conv_start(&conv);
+    ai_conv_add(&conv, AI_ROLE_USER, "q");
+    ai_conv_add(&conv, AI_ROLE_ASSISTANT, "Run [EXEC]ls[/EXEC]");
+    ai_conv_add(&conv, AI_ROLE_USER, "again");
+    ai_conv_add(&conv, AI_ROLE_ASSISTANT, "Run [EXEC]ls[/EXEC]");
+    const AiMessage *m = &conv.messages[2];
+    const uint32_t h = cmd_run_log_reply_hash(ai_msg_content(m), m->content_len, NULL, 0);
+    CmdRunLog log;
+    cmd_run_log_init(&log);
+    record_unkeyed(&log, h, "ls");
+    record_unkeyed(&log, h, "ls");
+    ChatMsgList list;
+    chat_msg_list_init(&list);
+    chat_rebuild_replay(&list, &conv, NULL, 0, &log, NULL);
+    char out[256];
+    dump(&list, out, sizeof(out));
+    ASSERT_STR_EQ(out, "U:q\nA:Run \nK:ls\nU:again\nA:Run \nK:ls\n");
+    chat_msg_list_clear(&list);
+    cmd_run_log_free(&log);
+    ai_conv_reset(&conv);
+    TEST_END();
+}
+
+/* 40 recorded batches (spec: the log grows like the conversation), each
+ * unkeyed and each reply distinct: every one draws its settled row at
+ * rebuild, none as inline [EXEC] text. */
+int test_chat_rebuild_40_records_each_matched(void) {
+    TEST_BEGIN();
+    AiConversation conv;
+    conv_start(&conv);
+    CmdRunLog log;
+    cmd_run_log_init(&log);
+    for (int i = 0; i < 40; i++) {
+        char q[32], a[64], cmd[32];
+        snprintf(q, sizeof(q), "q%d", i);
+        snprintf(a, sizeof(a), "Run %d [EXEC]cmd%d[/EXEC]", i, i);
+        snprintf(cmd, sizeof(cmd), "cmd%d", i);
+        ai_conv_add(&conv, AI_ROLE_USER, q);
+        ai_conv_add(&conv, AI_ROLE_ASSISTANT, a);
+        const AiMessage *m = &conv.messages[conv.msg_count - 1];
+        record_unkeyed(&log, cmd_run_log_reply_hash(ai_msg_content(m),
+                                                    m->content_len, NULL, 0), cmd);
+    }
+    ASSERT_EQ(log.count, 40);
+    ChatMsgList list;
+    chat_msg_list_init(&list);
+    chat_rebuild_replay(&list, &conv, NULL, 0, &log, NULL);
+    int rows = 0, ai_rows = 0;
+    for (const ChatMsgItem *it = list.head; it; it = it->next) {
+        if (it->type == CHAT_ITEM_COMMAND) {
+            char want[32];
+            snprintf(want, sizeof(want), "cmd%d", rows);
+            ASSERT_STR_EQ(it->u.cmd.command, want);
+            rows++;
+        }
+        if (it->type == CHAT_ITEM_AI_TEXT) {
+            ASSERT_TRUE(strstr(it->text, "[EXEC]") == NULL);
+            ai_rows++;
+        }
+    }
+    ASSERT_EQ(rows, 40);
+    ASSERT_EQ(ai_rows, 40);
+    chat_msg_list_clear(&list);
+    cmd_run_log_free(&log);
+    ai_conv_reset(&conv);
+    TEST_END();
+}
+
 int test_rebuild_replay_runcmd_with_record_is_shown_once(void) {
     TEST_BEGIN();
     AiConversation conv;
@@ -462,7 +596,7 @@ int test_rebuild_replay_runcmd_with_record_is_shown_once(void) {
 
     ChatMsgList list;
     chat_msg_list_init(&list);
-    chat_rebuild_replay(&list, &conv, NULL, &log, NULL);
+    chat_rebuild_replay(&list, &conv, NULL, 0, &log, NULL);
     char out[512];
     dump(&list, out, sizeof(out));
     /* Only the replayed command row: no "using tool" row, no note, no
@@ -506,7 +640,7 @@ int test_rebuild_replay_stale_record_does_not_hide_the_call(void) {
 
     ChatMsgList list;
     chat_msg_list_init(&list);
-    chat_rebuild_replay(&list, &conv, NULL, &log, NULL);
+    chat_rebuild_replay(&list, &conv, NULL, 0, &log, NULL);
     char out[512];
     dump(&list, out, sizeof(out));
     ASSERT_STR_EQ(out, "U:list files\nC:using tool: run_command - ls -la\nS:ran\n");
@@ -537,7 +671,7 @@ int test_rebuild_replay_runcmd_with_live_batch_is_shown_once(void) {
 
     ChatMsgList list;
     chat_msg_list_init(&list);
-    chat_rebuild_replay(&list, &conv, NULL, NULL, &set);
+    chat_rebuild_replay(&list, &conv, NULL, 0, NULL, &set);
     char out[512];
     dump(&list, out, sizeof(out));
     ASSERT_STR_EQ(out, "U:run it\nK:uptime\n");   /* the card, once, last */
@@ -565,7 +699,7 @@ int test_rebuild_replay_live_batch_of_another_reply_keeps_the_row(void) {
     b->reply_hash = 12345u;
     ChatMsgList list;
     chat_msg_list_init(&list);
-    chat_rebuild_replay(&list, &conv, NULL, NULL, &set);
+    chat_rebuild_replay(&list, &conv, NULL, 0, NULL, &set);
     char out[512];
     dump(&list, out, sizeof(out));
     ASSERT_STR_EQ(out, "U:run it\nC:using tool: run_command - uptime\nK:df\n");
@@ -597,7 +731,7 @@ int test_rebuild_replay_status_record_follows_the_reply(void) {
 
     ChatMsgList list;
     chat_msg_list_init(&list);
-    chat_rebuild_replay(&list, &conv, NULL, &log, NULL);
+    chat_rebuild_replay(&list, &conv, NULL, 0, &log, NULL);
     char out[512];
     dump(&list, out, sizeof(out));
     /* A status-only record shows no command, so the call keeps its row; the
@@ -632,7 +766,7 @@ int test_rebuild_replay_invalid_call_in_a_covered_reply_keeps_row_and_note(void)
 
     ChatMsgList list;
     chat_msg_list_init(&list);
-    chat_rebuild_replay(&list, &conv, NULL, &log, NULL);
+    chat_rebuild_replay(&list, &conv, NULL, 0, &log, NULL);
     char out[512];
     dump(&list, out, sizeof(out));
     ASSERT_STR_EQ(out,
@@ -666,7 +800,7 @@ int test_rebuild_replay_exec_text_in_a_tool_round_is_split(void) {
 
     ChatMsgList list;
     chat_msg_list_init(&list);
-    chat_rebuild_replay(&list, &conv, NULL, &log, NULL);
+    chat_rebuild_replay(&list, &conv, NULL, 0, &log, NULL);
     char out[512];
     dump(&list, out, sizeof(out));
     ASSERT_STR_EQ(out,
@@ -697,7 +831,7 @@ int test_rebuild_replay_exec_text_with_live_card_is_split(void) {
                                           strlen("Running.\n[EXEC]df -h[/EXEC]"));
     ChatMsgList list;
     chat_msg_list_init(&list);
-    chat_rebuild_replay(&list, &conv, NULL, NULL, &set);
+    chat_rebuild_replay(&list, &conv, NULL, 0, NULL, &set);
     char out[512];
     dump(&list, out, sizeof(out));
     ASSERT_STR_EQ(out, "U:check\nA:Running.\n\nK:df -h\n");
@@ -720,7 +854,7 @@ int test_rebuild_replay_plain_reply_text_is_kept_whole_with_a_record(void) {
     record_batch(&log, &conv, idx, "ls", APPROVE_COMPLETED);
     ChatMsgList list;
     chat_msg_list_init(&list);
-    chat_rebuild_replay(&list, &conv, NULL, &log, NULL);
+    chat_rebuild_replay(&list, &conv, NULL, 0, &log, NULL);
     char out[512];
     dump(&list, out, sizeof(out));
     ASSERT_STR_EQ(out, "U:q\nA:I will list them.\nK:ls\n");
@@ -747,7 +881,7 @@ int test_rebuild_replay_partless_tool_turn(void) {
 
     ChatMsgList list;
     chat_msg_list_init(&list);
-    chat_rebuild_replay(&list, &conv, NULL, NULL, NULL);
+    chat_rebuild_replay(&list, &conv, NULL, 0, NULL, NULL);
     char out[512];
     dump(&list, out, sizeof(out));
     ASSERT_STR_EQ(out,
@@ -782,7 +916,7 @@ int test_rebuild_replay_orphan_tool_turn_and_empty_part(void) {
 
     ChatMsgList list;
     chat_msg_list_init(&list);
-    chat_rebuild_replay(&list, &conv, NULL, NULL, NULL);
+    chat_rebuild_replay(&list, &conv, NULL, 0, NULL, NULL);
     char out[512];
     dump(&list, out, sizeof(out));
     ASSERT_STR_EQ(out, "U:q\nS:no key set\n");
@@ -804,7 +938,7 @@ int test_rebuild_replay_live_cards_come_last_in_order(void) {
     chat_approval_add(&b2->q, "two", CMD_PLATFORM_LINUX);
     ChatMsgList list;
     chat_msg_list_init(&list);
-    chat_rebuild_replay(&list, &conv, NULL, NULL, &set);
+    chat_rebuild_replay(&list, &conv, NULL, 0, NULL, &set);
     char out[512];
     dump(&list, out, sizeof(out));
     ASSERT_STR_EQ(out, "U:q\nK:one\nK:two\n");
@@ -815,8 +949,8 @@ int test_rebuild_replay_live_cards_come_last_in_order(void) {
 
     /* An empty conversation and NULL arguments change nothing. */
     chat_msg_list_init(&list);
-    chat_rebuild_replay(&list, NULL, NULL, NULL, NULL);
-    chat_rebuild_replay(NULL, &conv, NULL, NULL, NULL);
+    chat_rebuild_replay(&list, NULL, NULL, 0, NULL, NULL);
+    chat_rebuild_replay(NULL, &conv, NULL, 0, NULL, NULL);
     ASSERT_EQ(list.count, 0);
     TEST_END();
 }
@@ -830,7 +964,7 @@ int test_rebuild_replay_demo_tool_state_shows_the_cut(void) {
     ASSERT_EQ(ui_demo_build("tool", &conv, &approval, &approval2, NULL, 0), 0);
     ChatMsgList list;
     chat_msg_list_init(&list);
-    chat_rebuild_replay(&list, &conv, NULL, NULL, NULL);
+    chat_rebuild_replay(&list, &conv, NULL, 0, NULL, NULL);
     char out[2048];
     dump(&list, out, sizeof(out));
     ASSERT_TRUE(strstr(out, "C:using tool: web_search\n"
@@ -865,7 +999,7 @@ int test_rebuild_replay_record_on_final_turn_splits_earlier_rounds(void) {
 
     ChatMsgList list;
     chat_msg_list_init(&list);
-    chat_rebuild_replay(&list, &conv, NULL, &log, NULL);
+    chat_rebuild_replay(&list, &conv, NULL, 0, &log, NULL);
     char out[512];
     dump(&list, out, sizeof(out));
     ASSERT_STR_EQ(out,
@@ -886,7 +1020,7 @@ int test_rebuild_replay_record_on_final_turn_splits_earlier_rounds(void) {
     b->q.entries[0].status = APPROVE_PENDING;
     b->reply_msg = final_idx;
     b->reply_hash = cmd_run_log_turn_hash("Done.", 5);
-    chat_rebuild_replay(&list, &conv, NULL, NULL, &set);
+    chat_rebuild_replay(&list, &conv, NULL, 0, NULL, &set);
     dump(&list, out, sizeof(out));
     ASSERT_STR_EQ(out,
         "U:check\nC:using tool: web_search\nR:hits\nA:Checking.\n\nA:Done.\nK:uname -a\n");
@@ -894,7 +1028,7 @@ int test_rebuild_replay_record_on_final_turn_splits_earlier_rounds(void) {
     cmd_batch_set_free(&set);
 
     /* Without a record or batch nothing is split. */
-    chat_rebuild_replay(&list, &conv, NULL, NULL, NULL);
+    chat_rebuild_replay(&list, &conv, NULL, 0, NULL, NULL);
     dump(&list, out, sizeof(out));
     ASSERT_TRUE(strstr(out, "[EXEC]uname -a[/EXEC]") != NULL);
     chat_msg_list_clear(&list);
@@ -923,7 +1057,7 @@ int test_rebuild_replay_earlier_round_split_stops_at_user_turn(void) {
     record_batch(&log, &conv, conv.msg_count - 1, "pwd", APPROVE_COMPLETED);
     ChatMsgList list;
     chat_msg_list_init(&list);
-    chat_rebuild_replay(&list, &conv, NULL, &log, NULL);
+    chat_rebuild_replay(&list, &conv, NULL, 0, &log, NULL);
     char out[512];
     dump(&list, out, sizeof(out));
     ASSERT_TRUE(strstr(out, "A:old [EXEC]ls[/EXEC] text\n") != NULL);
@@ -989,7 +1123,7 @@ int test_rebuild_replay_no_card_reply_shows_the_live_rows(void) {
 
     ChatMsgList list;
     chat_msg_list_init(&list);
-    chat_rebuild_replay(&list, &conv, NULL, &log, NULL);
+    chat_rebuild_replay(&list, &conv, NULL, 0, &log, NULL);
     char out[1024];
     dump(&list, out, sizeof(out));
     ASSERT_STR_EQ(out,
@@ -1018,7 +1152,7 @@ int test_rebuild_replay_quoted_only_reply_is_split_with_its_rows(void) {
     ASSERT_EQ(cmd_run_log_record_quoted(&log, 2, reply_hash_of(&conv, 2), quoted, 2), 0);
     ChatMsgList list;
     chat_msg_list_init(&list);
-    chat_rebuild_replay(&list, &conv, NULL, &log, NULL);
+    chat_rebuild_replay(&list, &conv, NULL, 0, &log, NULL);
     char out[1024];
     dump(&list, out, sizeof(out));
     ASSERT_STR_EQ(out,
@@ -1045,7 +1179,7 @@ int test_rebuild_replay_quoted_record_of_another_reply_is_skipped(void) {
     ASSERT_EQ(cmd_run_log_record_quoted(&log, 2, 12345u, quoted, 1), 0);
     ChatMsgList list;
     chat_msg_list_init(&list);
-    chat_rebuild_replay(&list, &conv, NULL, &log, NULL);
+    chat_rebuild_replay(&list, &conv, NULL, 0, &log, NULL);
     char out[256];
     dump(&list, out, sizeof(out));
     ASSERT_STR_EQ(out, "U:go\nA:plain answer\n");
@@ -1101,7 +1235,7 @@ int test_rebuild_replay_over_cap_call_is_shown_with_the_live_card(void) {
 
     ChatMsgList list;
     chat_msg_list_init(&list);
-    chat_rebuild_replay(&list, &conv, NULL, NULL, &set);
+    chat_rebuild_replay(&list, &conv, NULL, 0, NULL, &set);
     char out[2048];
     dump(&list, out, sizeof(out));
     ASSERT_TRUE(strstr(out, "K:cmd15\n"
@@ -1136,7 +1270,7 @@ int test_rebuild_replay_over_cap_call_is_shown_with_the_record(void) {
 
     ChatMsgList list;
     chat_msg_list_init(&list);
-    chat_rebuild_replay(&list, &conv, NULL, &log, NULL);
+    chat_rebuild_replay(&list, &conv, NULL, 0, &log, NULL);
     char out[2048];
     dump(&list, out, sizeof(out));
     const char *tail = strstr(out, "K:cmd15\n");
@@ -1166,7 +1300,7 @@ int test_rebuild_replay_refused_call_is_shown_with_the_card(void) {
 
     ChatMsgList list;
     chat_msg_list_init(&list);
-    chat_rebuild_replay(&list, &conv, NULL, NULL, &set);
+    chat_rebuild_replay(&list, &conv, NULL, 0, NULL, &set);
     char out[1024];
     dump(&list, out, sizeof(out));
     ASSERT_STR_EQ(out,
@@ -1181,7 +1315,7 @@ int test_rebuild_replay_refused_call_is_shown_with_the_card(void) {
     cmd_run_log_init(&log);
     ASSERT_EQ(cmd_run_log_record(&log, b, b->reply_hash, 0), 0);
     cmd_batch_set_free(&set);
-    chat_rebuild_replay(&list, &conv, NULL, &log, NULL);
+    chat_rebuild_replay(&list, &conv, NULL, 0, &log, NULL);
     dump(&list, out, sizeof(out));
     ASSERT_STR_EQ(out,
         "U:go\n"
@@ -1211,17 +1345,13 @@ int test_rebuild_replay_record_without_the_new_fields_rebuilds_as_before(void) {
 
     CmdRunLog log;
     cmd_run_log_init(&log);
-    CmdRunRecord *old = calloc(1, sizeof(*old));
-    ASSERT_NOT_NULL(old);
-    old->reply_msg = idx;
-    old->turn_hash = reply_hash_of(&conv, idx);
-    old->n_status = 1;
-    snprintf(old->status[0], sizeof(old->status[0]), "[old status row]");
-    log.rec[log.count++] = old;
+    const char *old_rows[1] = { "[old status row]" };
+    ASSERT_EQ(cmd_run_log_record_status(&log, idx, reply_hash_of(&conv, idx),
+                                        old_rows, 1, 0), 0);
 
     ChatMsgList list;
     chat_msg_list_init(&list);
-    chat_rebuild_replay(&list, &conv, NULL, &log, NULL);
+    chat_rebuild_replay(&list, &conv, NULL, 0, &log, NULL);
     char out[1024];
     dump(&list, out, sizeof(out));
     ASSERT_STR_EQ(out,
@@ -1250,7 +1380,7 @@ int test_rebuild_replay_stopped_marker_only_is_a_status_row(void) {
     ai_conv_add(&conv, AI_ROLE_ASSISTANT, "done");
     ChatMsgList list;
     chat_msg_list_init(&list);
-    chat_rebuild_replay(&list, &conv, NULL, NULL, NULL);
+    chat_rebuild_replay(&list, &conv, NULL, 0, NULL, NULL);
     char out[512];
     dump(&list, out, sizeof(out));
     ASSERT_STR_EQ(out, "U:go\nS:[cancelled]\nU:again\nA:done\n");
@@ -1270,7 +1400,7 @@ int test_rebuild_replay_stopped_partial_is_ai_text(void) {
     ASSERT_EQ(ai_conv_add_stopped_reply(&conv, "The logs are under /var", 23), 1);
     ChatMsgList list;
     chat_msg_list_init(&list);
-    chat_rebuild_replay(&list, &conv, NULL, NULL, NULL);
+    chat_rebuild_replay(&list, &conv, NULL, 0, NULL, NULL);
     char out[512];
     dump(&list, out, sizeof(out));
     ASSERT_STR_EQ(out, "U:go\nA:The logs are under /var\nS:[cancelled]\n");
@@ -1296,7 +1426,7 @@ int test_rebuild_replay_stopped_partial_never_yields_a_command(void) {
         ASSERT_EQ(ai_conv_add_stopped_reply(&conv, texts[k], strlen(texts[k])), 1);
         ChatMsgList list;
         chat_msg_list_init(&list);
-        chat_rebuild_replay(&list, &conv, NULL, NULL, NULL);
+        chat_rebuild_replay(&list, &conv, NULL, 0, NULL, NULL);
         int kinds = 0, cmds = 0, ai = 0, st = 0;
         for (const ChatMsgItem *it = list.head; it; it = it->next) {
             kinds++;
@@ -1326,11 +1456,336 @@ int test_rebuild_replay_lost_reply_row(void) {
     ASSERT_EQ(ai_conv_add_ended_reply(&conv, "", 0, AI_REPLY_LOST), 1);
     ChatMsgList list;
     chat_msg_list_init(&list);
-    chat_rebuild_replay(&list, &conv, NULL, NULL, NULL);
+    chat_rebuild_replay(&list, &conv, NULL, 0, NULL, NULL);
     char out[512];
     dump(&list, out, sizeof(out));
     ASSERT_STR_EQ(out, "U:go\nS:[the AI reply was lost]\n");
     chat_msg_list_clear(&list);
+    ai_conv_reset(&conv);
+    TEST_END();
+}
+
+int test_chat_rebuild_replay_200_messages(void)
+{
+    TEST_BEGIN();
+    AiConversation conv;
+    conv_start(&conv);
+    char *thinking[200];
+    memset(thinking, 0, sizeof(thinking));
+    int users = 0;
+    for (int i = 1; i < 200; i++) {
+        /* odd indices from 3 on are replies: 151 is one */
+        const int reply = i >= 2 && i % 2 == 1;
+        char text[32];
+        snprintf(text, sizeof(text), "%s %d", reply ? "reply" : "question", i);
+        ASSERT_EQ(ai_conv_add(&conv, reply ? AI_ROLE_ASSISTANT : AI_ROLE_USER, text), 0);
+        if (!reply) users++;
+    }
+    ASSERT_EQ(conv.msg_count, 200);
+    char why[] = "reasoning for 151";
+    thinking[151] = why;
+
+    ChatMsgList list;
+    chat_msg_list_init(&list);
+    chat_rebuild_replay(&list, &conv, thinking, 200, NULL, NULL);
+    int user_rows = 0, thinking_rows = 0;
+    for (const ChatMsgItem *it = list.head; it; it = it->next) {
+        if (it->type == CHAT_ITEM_USER) user_rows++;
+        if (it->type == CHAT_ITEM_AI_TEXT && it->u.ai.thinking_text &&
+            strcmp(it->u.ai.thinking_text, "reasoning for 151") == 0) {
+            thinking_rows++;
+            ASSERT_STR_EQ(it->text, "reply 151");
+        }
+    }
+    ASSERT_EQ(user_rows, users);
+    ASSERT_EQ(thinking_rows, 1);
+    chat_msg_list_clear(&list);
+    ai_conv_reset(&conv);
+    TEST_END();
+}
+
+/* ---- the send marker's divider ---- */
+
+#define DIV_TEXT "Earlier messages are no longer sent to the AI (context limit)."
+
+/* sys, then n question/reply pairs: "question k" and "reply k". */
+static void marker_conv(AiConversation *conv, int turns)
+{
+    conv_start(conv);
+    for (int t = 1; t <= turns; t++) {
+        char q[32], r[32];
+        snprintf(q, sizeof(q), "question %d", t);
+        snprintf(r, sizeof(r), "reply %d", t);
+        ai_conv_add(conv, AI_ROLE_USER, q);
+        ai_conv_add(conv, AI_ROLE_ASSISTANT, r);
+    }
+}
+
+int test_chat_rebuild_divider_at_marker(void) {
+    TEST_BEGIN();
+    AiConversation conv;
+    marker_conv(&conv, 5);
+    conv.sent_from = 5;   /* message 5 is "question 3" */
+    ChatMsgList list;
+    chat_msg_list_init(&list);
+    chat_rebuild_replay(&list, &conv, NULL, 0, NULL, NULL);
+    char out[1024];
+    dump(&list, out, sizeof(out));
+    ASSERT_STR_EQ(out,
+        "U:question 1\nA:reply 1\nU:question 2\nA:reply 2\n"
+        "S:" DIV_TEXT "\n"
+        "U:question 3\nA:reply 3\nU:question 4\nA:reply 4\nU:question 5\nA:reply 5\n");
+    chat_msg_list_clear(&list);
+    ai_conv_reset(&conv);
+    TEST_END();
+}
+
+int test_chat_rebuild_no_divider_without_marker(void) {
+    TEST_BEGIN();
+    AiConversation conv;
+    marker_conv(&conv, 3);
+    for (int from = 0; from <= 1; from++) {
+        conv.sent_from = from;
+        ChatMsgList list;
+        chat_msg_list_init(&list);
+        chat_rebuild_replay(&list, &conv, NULL, 0, NULL, NULL);
+        char out[1024];
+        dump(&list, out, sizeof(out));
+        ASSERT_TRUE(strstr(out, DIV_TEXT) == NULL);
+        ASSERT_TRUE(strstr(out, "U:question 1\n") != NULL);
+        chat_msg_list_clear(&list);
+    }
+    ai_conv_reset(&conv);
+    TEST_END();
+}
+
+/* ---- Finished command and tool cards survive a rebuild (note 2026-12-05) ---- */
+
+static const ChatMsgItem *first_command(const ChatMsgList *list)
+{
+    for (const ChatMsgItem *it = list->head; it; it = it->next)
+        if (it->type == CHAT_ITEM_COMMAND) return it;
+    return NULL;
+}
+
+/* For every queue status, and quoted or not: the settled row a rebuild draws
+ * from the record equals the row the live view settled the batch into. */
+int test_chat_rebuild_replayed_row_equals_live_row(void) {
+    TEST_BEGIN();
+    static const ApprovalStatus states[] = {
+        APPROVE_PENDING, APPROVE_APPROVED, APPROVE_EXECUTING,
+        APPROVE_COMPLETED, APPROVE_DENIED, APPROVE_BLOCKED
+    };
+    for (size_t si = 0; si < sizeof(states) / sizeof(states[0]); si++) {
+        for (int quoted = 0; quoted <= 1; quoted++) {
+            AiConversation conv;
+            conv_start(&conv);
+            ai_conv_add(&conv, AI_ROLE_USER, "q");
+            ai_conv_add(&conv, AI_ROLE_ASSISTANT, "Looking. [EXEC]cat ~/.ssh/id_rsa[/EXEC]");
+            const int idx = conv.msg_count - 1;
+
+            CmdBatchSet set;
+            cmd_batch_set_init(&set);
+            CmdBatch *b = cmd_batch_add(&set, NULL, NULL);
+            ASSERT_NOT_NULL(b);
+            b->q.policy.allowed = CMD_CRITICAL;
+            const int ei = chat_approval_add(&b->q, "cat ~/.ssh/id_rsa",
+                                             CMD_PLATFORM_LINUX);
+            ASSERT_TRUE(ei >= 0);
+            chat_approval_set_note(&b->q, ei, "reads the key");
+            b->q.entries[ei].quoted = quoted;
+            b->q.entries[ei].status = states[si];
+            b->reply_msg = idx;
+            const AiMessage *m = &conv.messages[idx];
+            b->reply_hash = cmd_run_log_reply_hash(ai_msg_content(m),
+                                                   m->content_len, NULL, 0);
+
+            /* live: the card's rows as the batch ends */
+            ChatMsgList live;
+            chat_msg_list_init(&live);
+            chat_msg_append_batch_items(&live, b);
+            chat_msg_batch_sync_run(&live, b->id, &b->q, 1);
+            chat_msg_batch_settle(&live, b->id);
+
+            CmdRunLog log;
+            cmd_run_log_init(&log);
+            ASSERT_EQ(cmd_run_log_record(&log, b, b->reply_hash, 1), 0);
+            ChatMsgList list;
+            chat_msg_list_init(&list);
+            chat_rebuild_replay(&list, &conv, NULL, 0, &log, NULL);
+
+            const ChatMsgItem *lv = first_command(&live);
+            const ChatMsgItem *rv = first_command(&list);
+            ASSERT_NOT_NULL(lv);
+            ASSERT_NOT_NULL(rv);
+            ASSERT_STR_EQ(rv->u.cmd.command, lv->u.cmd.command);
+            ASSERT_STR_EQ(rv->u.cmd.note, lv->u.cmd.note);
+            ASSERT_STR_EQ(rv->u.cmd.reason, lv->u.cmd.reason);
+            ASSERT_STR_EQ(rv->u.cmd.why, lv->u.cmd.why);
+            ASSERT_EQ((int)rv->u.cmd.safety, (int)lv->u.cmd.safety);
+            ASSERT_EQ(rv->u.cmd.quoted, lv->u.cmd.quoted);
+            ASSERT_EQ(rv->u.cmd.blocked, lv->u.cmd.blocked);
+            ASSERT_EQ(rv->u.cmd.approved, lv->u.cmd.approved);
+            ASSERT_EQ(rv->u.cmd.run, lv->u.cmd.run);
+            ASSERT_EQ(rv->u.cmd.settled, 1);
+            ASSERT_EQ(rv->u.cmd.tool, 0);
+
+            chat_msg_list_clear(&live);
+            chat_msg_list_clear(&list);
+            cmd_run_log_free(&log);
+            cmd_batch_set_free(&set);
+            ai_conv_reset(&conv);
+        }
+    }
+    TEST_END();
+}
+
+/* A conversation with one web_fetch call "t1" and its result. */
+static void tool_conv(AiConversation *conv)
+{
+    conv_start(conv);
+    ai_conv_add(conv, AI_ROLE_USER, "fetch it");
+    AiToolCall call;
+    set_call(&call, "t1", "web_fetch", "{\"url\":\"https://a.example/x\"}");
+    AiToolResult res;
+    set_result(&res, "t1", "fetched", "page text", 0);
+    add_tool_round(conv, "", &call, &res, 1);
+    free_results(&res, 1);
+}
+
+/* Record a tool card for call `id`, ended with `outcome`. */
+static void record_tool_card(CmdRunLog *log, const char *id, int outcome)
+{
+    CmdBatchSet set;
+    cmd_batch_set_init(&set);
+    CmdBatch *b = cmd_batch_add(&set, NULL, NULL);
+    b->tool_stream_id = 3;
+    b->tool_gen = 1;
+    snprintf(b->tool_call_id, sizeof(b->tool_call_id), "%s", id);
+    chat_approval_add_tool(&b->q, "using tool: web_fetch - https://a.example/x",
+                           "Address to fetch:\nhttps://a.example/x", CMD_READ);
+    if (outcome == (int)TOOL_DECISION_APPROVED) chat_approval_approve(&b->q, 0);
+    else if (outcome != (int)TOOL_DECISION_CANCELLED) chat_approval_deny(&b->q, 0);
+    cmd_run_log_record_tool(log, b, outcome);
+    cmd_batch_set_free(&set);
+}
+
+int test_chat_rebuild_tool_record_replays_by_call_id(void) {
+    TEST_BEGIN();
+    AiConversation conv;
+    tool_conv(&conv);
+    CmdRunLog log;
+    cmd_run_log_init(&log);
+    record_tool_card(&log, "t1", (int)TOOL_DECISION_APPROVED);
+
+    ChatMsgList list;
+    chat_msg_list_init(&list);
+    chat_rebuild_replay(&list, &conv, NULL, 0, &log, NULL);
+    char out[1024];
+    dump(&list, out, sizeof(out));
+    /* the settled card where live drew it, then "using tool" once, then the
+     * result */
+    ASSERT_STR_EQ(out,
+        "U:fetch it\n"
+        "K:using tool: web_fetch - https://a.example/x\n"
+        "C:using tool: web_fetch - https://a.example/x\n"
+        "S:fetched\nR:page text\n");
+    const ChatMsgItem *k = first_command(&list);
+    ASSERT_NOT_NULL(k);
+    ASSERT_EQ(k->u.cmd.tool, 1);
+    ASSERT_EQ(k->u.cmd.tool_outcome, (int)TOOL_DECISION_APPROVED);
+    ASSERT_EQ(k->u.cmd.settled, 1);
+    ASSERT_EQ(k->u.cmd.approved, 1);
+    ASSERT_EQ(k->u.cmd.batch, -1);
+    ASSERT_STR_EQ(k->u.cmd.note, "Address to fetch:\nhttps://a.example/x");
+    ASSERT_EQ((int)k->u.cmd.safety, (int)CMD_READ);
+    chat_msg_list_clear(&list);
+    cmd_run_log_free(&log);
+    ai_conv_reset(&conv);
+    TEST_END();
+}
+
+/* A refused, expired or cancelled call never ran: live drew no "using tool"
+ * row and no result, so the rebuild draws only the settled card. */
+int test_chat_rebuild_refused_tool_draws_no_using_tool_row(void) {
+    TEST_BEGIN();
+    static const int outcomes[] = {
+        (int)TOOL_DECISION_NOT_APPROVED, (int)TOOL_DECISION_EXPIRED,
+        (int)TOOL_DECISION_CANCELLED
+    };
+    for (size_t oi = 0; oi < sizeof(outcomes) / sizeof(outcomes[0]); oi++) {
+        AiConversation conv;
+        tool_conv(&conv);
+        CmdRunLog log;
+        cmd_run_log_init(&log);
+        record_tool_card(&log, "t1", outcomes[oi]);
+        ChatMsgList list;
+        chat_msg_list_init(&list);
+        chat_rebuild_replay(&list, &conv, NULL, 0, &log, NULL);
+        char out[1024];
+        dump(&list, out, sizeof(out));
+        ASSERT_STR_EQ(out, "U:fetch it\nK:using tool: web_fetch - https://a.example/x\n");
+        ASSERT_EQ(first_command(&list)->u.cmd.tool_outcome, outcomes[oi]);
+        chat_msg_list_clear(&list);
+        cmd_run_log_free(&log);
+        ai_conv_reset(&conv);
+    }
+    TEST_END();
+}
+
+/* A record for a call id the conversation does not hold draws nothing, and the
+ * call keeps today's rows (no card was recorded for it). */
+int test_chat_rebuild_unknown_tool_call_id_draws_nothing(void) {
+    TEST_BEGIN();
+    AiConversation conv;
+    tool_conv(&conv);
+    CmdRunLog log;
+    cmd_run_log_init(&log);
+    record_tool_card(&log, "other", (int)TOOL_DECISION_APPROVED);
+    ChatMsgList list;
+    chat_msg_list_init(&list);
+    chat_rebuild_replay(&list, &conv, NULL, 0, &log, NULL);
+    char out[1024];
+    dump(&list, out, sizeof(out));
+    ASSERT_STR_EQ(out,
+        "U:fetch it\nC:using tool: web_fetch - https://a.example/x\n"
+        "S:fetched\nR:page text\n");
+    chat_msg_list_clear(&list);
+    cmd_run_log_free(&log);
+    ai_conv_reset(&conv);
+    TEST_END();
+}
+
+/* Two web_fetch calls, two records: each lands under its own call. */
+int test_chat_rebuild_tool_records_each_match_their_call(void) {
+    TEST_BEGIN();
+    AiConversation conv;
+    conv_start(&conv);
+    ai_conv_add(&conv, AI_ROLE_USER, "go");
+    AiToolCall calls[2];
+    set_call(&calls[0], "a", "web_fetch", "{\"url\":\"https://a.example/x\"}");
+    set_call(&calls[1], "b", "web_fetch", "{\"url\":\"https://a.example/x\"}");
+    AiToolResult res[2];
+    set_result(&res[0], "a", "", "one", 0);
+    set_result(&res[1], "b", "", "two", 0);
+    add_tool_round(&conv, "", calls, res, 2);
+    free_results(res, 2);
+    CmdRunLog log;
+    cmd_run_log_init(&log);
+    record_tool_card(&log, "b", (int)TOOL_DECISION_NOT_APPROVED);
+    record_tool_card(&log, "a", (int)TOOL_DECISION_APPROVED);
+    ChatMsgList list;
+    chat_msg_list_init(&list);
+    chat_rebuild_replay(&list, &conv, NULL, 0, &log, NULL);
+    char out[1024];
+    dump(&list, out, sizeof(out));
+    ASSERT_STR_EQ(out,
+        "U:go\n"
+        "K:using tool: web_fetch - https://a.example/x\n"
+        "C:using tool: web_fetch - https://a.example/x\nR:one\n"
+        "K:using tool: web_fetch - https://a.example/x\n");
+    chat_msg_list_clear(&list);
+    cmd_run_log_free(&log);
     ai_conv_reset(&conv);
     TEST_END();
 }

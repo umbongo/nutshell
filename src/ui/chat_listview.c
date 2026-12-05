@@ -36,6 +36,8 @@
 #include "main_chord_win.h"
 #include "chat_exec.h"
 #include "chat_copy.h"
+#include "grapheme.h"
+#include "selection.h"
 #include "chat_cursor.h"
 #include "text_runs.h"
 #include "secure_zero.h"
@@ -593,7 +595,7 @@ static ChatSelPos clv_item_edge(const ChatMsgItem *it, int end)
  * or an item this frame did not paint -- resolves to the nearer edge of the
  * nearest item that has runs; below every item, the end of the last one.
  * Returns 0 when no painted item has text. */
-static int clv_hit(ChatListView *lv, int mx, int my, ChatSelPos *out)
+static int clv_hit_raw(ChatListView *lv, int mx, int my, ChatSelPos *out)
 {
     if (!lv->msg_list) return 0;
 
@@ -647,6 +649,21 @@ static int clv_hit(ChatListView *lv, int mx, int my, ChatSelPos *out)
         *out = clv_item_edge(next, 0);
     else
         *out = clv_item_edge(last, 1);
+    return 1;
+}
+
+/* clv_hit() with the offset moved back to the start of the cluster that
+ * holds it, so a selection edge never splits a combining sequence, a
+ * surrogate pair or an emoji sequence. */
+static int clv_hit(ChatListView *lv, int mx, int my, ChatSelPos *out)
+{
+    if (!clv_hit_raw(lv, mx, my, out)) return 0;
+    ChatMsgItem *it = chat_msg_find(lv->msg_list, out->msg_id);
+    if (it) {
+        int len = 0;
+        const char *t = clv_part_text(it, out->part, &len);
+        out->off = (int)grapheme_floor(t, (size_t)len, (size_t)out->off);
+    }
     return 1;
 }
 
@@ -776,6 +793,7 @@ static void sel_select_all(ChatListView *lv)
 
 static void sel_clear(ChatListView *lv)
 {
+    lv->sel_keys = 0;
     if (lv->sel_valid || lv->sel_active) {
         lv->sel_valid = 0;
         lv->sel_active = 0;
@@ -1217,12 +1235,8 @@ static int clv_batch_summary_text(const ChatListView *lv, const ChatMsgItem *ite
         if (it->type == CHAT_ITEM_COMMAND && it->u.cmd.batch == batch)
             return 0;   /* a later row of the batch carries the line */
     /* A folded group (its fold row, open or closed, already shows the same
-     * counts) draws no summary line. The group is the contiguous run of
-     * this batch ending at `item`; its first row carries the fold. */
-    for (const ChatMsgItem *h = item; h; h = h->prev) {
-        if (h->type != CHAT_ITEM_COMMAND || h->u.cmd.batch != batch) break;
-        if (h->u.cmd.fold != CHAT_FOLD_NONE) return 0;
-    }
+     * counts) draws no summary line; its rows may be split by other rows. */
+    if (chat_msg_batch_is_folded(lv->msg_list, batch)) return 0;
     ChatBatchCounts c;
     chat_msg_batch_counts(lv->msg_list, batch, &c);
     return chat_batch_summary_text(&c, buf, cap) > 0;
@@ -1792,6 +1806,208 @@ static int clv_sel_ordered(const ChatListView *lv, ChatSelPos *a, ChatSelPos *b)
     return chat_sel_cmp(*a, *b) < 0;
 }
 
+/* ── Selection: keys and the Thinking box under a drag ─────────────── */
+
+/* The client y of the top of `target`'s band, or INT_MIN when it is not in
+ * the list (the walk on_paint() and clv_hit() use). */
+static int clv_item_top_y(const ChatListView *lv, const ChatMsgItem *target)
+{
+    int y = lv->msg_gap - lv->scroll_y;
+    if (!lv->msg_list) return INT_MIN;
+    for (const ChatMsgItem *it = lv->msg_list->head; it; it = it->next) {
+        int h = it->measured_height;
+        if (h == 0) continue;
+        if (it == target) return y;
+        y += h + lv->msg_gap;
+    }
+    return INT_MIN;
+}
+
+/* The visible body rect of `it`'s Thinking box (the geometry the wheel
+ * handler uses) and the wrapped text's full height. Returns 0 when the
+ * item has no scrollable Thinking box. */
+static int clv_think_body(ChatListView *lv, ChatMsgItem *it, RECT *body,
+                          int *full_h, int *line_h)
+{
+    if (it->type != CHAT_ITEM_AI_TEXT || !it->u.ai.thinking_text ||
+        !it->u.ai.thinking_text[0] ||
+        !think_mode_wheel_scrolls((ThinkMode)it->u.ai.thinking_mode))
+        return 0;
+    int top = clv_item_top_y(lv, it);
+    if (top == INT_MIN) return 0;
+    int dpi = CLV_DPI(lv);
+    int side_pad = ns_scale(BASE_SIDE_PAD, dpi);
+    RECT crc;
+    GetClientRect(lv->hwnd, &crc);
+    HDC dc = GetDC(lv->hwnd);
+    if (!dc) return 0;
+    ThinkingLayout tl;
+    int fh = 0;
+    build_thinking_layout(lv, dc, it, side_pad + lv->ai_indent,
+                          (crc.right - crc.left) - 2 * side_pad,
+                          top + ns_scale(BASE_ICON_SIZE, dpi) + ns_scale(4, dpi),
+                          &tl, &fh);
+    HGDIOBJ old = SelectObject(dc, clv_font(lv));
+    TEXTMETRIC tm;
+    GetTextMetrics(dc, &tm);
+    SelectObject(dc, old);
+    ReleaseDC(lv->hwnd, dc);
+    SetRect(body, tl.body.x, tl.body.y, tl.body.x + tl.body.w,
+            tl.body.y + tl.body.h);
+    *full_h = fh;
+    *line_h = tm.tmHeight > 0 ? tm.tmHeight : ns_scale(16, dpi);
+    return 1;
+}
+
+/* Scroll the Thinking body by `lines` lines (negative: up). Returns 1 when
+ * it moved. */
+static int clv_think_scroll_by(ChatListView *lv, ChatMsgItem *it, int lines)
+{
+    RECT body;
+    int full_h = 0, line_h = 0;
+    if (!clv_think_body(lv, it, &body, &full_h, &line_h)) return 0;
+    int max_scroll = full_h - (body.bottom - body.top);
+    if (max_scroll <= 0) return 0;
+    int old_sy = it->u.ai.thinking_scroll_y;
+    int sy = old_sy + lines * line_h;
+    if (sy > max_scroll) sy = max_scroll;
+    if (sy < 0) sy = 0;
+    if (sy == old_sy) return 0;
+    it->u.ai.thinking_scroll_y = sy;
+    it->u.ai.thinking_autoscroll = stick_scroll_after_user(sy, max_scroll);
+    InvalidateRect(lv->hwnd, NULL, FALSE);
+    return 1;
+}
+
+/* A drag whose pointer is above or below the Thinking box the focus is
+ * in scrolls that box by selection_autoscroll_step() lines per drag event,
+ * as the list does at its own edges. */
+static void clv_drag_think_scroll(ChatListView *lv, int my)
+{
+    ChatMsgItem *it = NULL;
+    if (lv->sel_focus.part != TR_PART_THINKING) return;
+    it = chat_msg_find(lv->msg_list, lv->sel_focus.msg_id);
+    if (!it) return;
+    RECT body;
+    int full_h = 0, line_h = 0;
+    if (!clv_think_body(lv, it, &body, &full_h, &line_h)) return;
+    int step = selection_autoscroll_step(my, body.top, body.bottom, line_h);
+    if (step != 0) clv_think_scroll_by(lv, it, step);
+}
+
+/* After the focus moved: scroll the list (and the Thinking box the focus is
+ * in) until the focus's line is on screen. `dir` is the direction the focus
+ * travelled, for a line the box has clipped away. */
+static void clv_focus_into_view(ChatListView *lv, int dir)
+{
+    for (int tries = 0; tries < 6; tries++) {
+        UpdateWindow(lv->hwnd);                 /* current runs */
+        if (!lv->sel_valid && !lv->sel_keys) return;
+        ChatMsgItem *it = chat_msg_find(lv->msg_list, lv->sel_focus.msg_id);
+        if (!it) return;
+        int x = 0, y = 0, h = 0;
+        if (!text_runs_locate(&it->runs, lv->sel_focus.part,
+                              lv->sel_focus.off, &x, &y, &h)) {
+            /* Not painted: a line the Thinking box clips away, or an item
+             * outside the viewport. */
+            if (lv->sel_focus.part == TR_PART_THINKING &&
+                clv_think_scroll_by(lv, it, dir < 0 ? -1 : 1))
+                continue;
+            int top = clv_item_top_y(lv, it);
+            int ih = it->measured_height;
+            if (top == INT_MIN) return;
+            int old = lv->scroll_y;
+            if (top < 0 || ih >= lv->viewport_height)
+                lv->scroll_y += top - lv->msg_gap;
+            else
+                lv->scroll_y += top + ih + lv->msg_gap - lv->viewport_height;
+            clamp_scroll(lv);
+            if (lv->scroll_y == old) return;
+            after_user_scroll(lv);
+            continue;
+        }
+        int old = lv->scroll_y;
+        if (y < lv->sticky_bottom) lv->scroll_y += y - lv->sticky_bottom;
+        else if (y + h > lv->viewport_height)
+            lv->scroll_y += y + h - lv->viewport_height;
+        clamp_scroll(lv);
+        if (lv->scroll_y != old) after_user_scroll(lv);
+        return;
+    }
+}
+
+/* clv_hit() for the item content only: the pinned copy of a user bubble,
+ * which covers the top of the list, does not answer. */
+static int clv_hit_content(ChatListView *lv, int mx, int my, ChatSelPos *out)
+{
+    int pinned = lv->pinned_id;
+    lv->pinned_id = 0;
+    int ok = clv_hit(lv, mx, my, out);
+    lv->pinned_id = pinned;
+    return ok;
+}
+
+/* Shift+arrow with a selection: move the focus by a cluster (Left, Right)
+ * or a line (Up, Down). Returns 1 when the key was taken. */
+static int clv_shift_arrow(ChatListView *lv, WPARAM vk)
+{
+    if (!(lv->sel_valid || lv->sel_keys) || lv->sel_active || !lv->msg_list)
+        return 0;
+    int dir = (vk == VK_LEFT || vk == VK_UP) ? -1 : 1;
+    ChatSelPos np = lv->sel_focus;
+    if (vk == VK_LEFT || vk == VK_RIGHT) {
+        np = chat_sel_step_char(lv->msg_list, lv->sel_focus, dir);
+    } else {
+        UpdateWindow(lv->hwnd);                 /* hit-test against current runs */
+        ChatMsgItem *it = chat_msg_find(lv->msg_list, lv->sel_focus.msg_id);
+        if (!it) return 1;
+        for (int tries = 0; tries < 2; tries++) {
+            int x = 0, y = 0, h = 0;
+            if (!text_runs_locate(&it->runs, lv->sel_focus.part,
+                                  lv->sel_focus.off, &x, &y, &h))
+                break;
+            int pitch = text_runs_line_pitch(&it->runs, lv->sel_focus.part, y);
+            if (pitch <= 0) pitch = h > 0 ? h : 1;
+            int ty = y + h / 2 + dir * pitch;
+            if (lv->sel_focus.part == TR_PART_THINKING && tries == 0) {
+                /* Runs exist only for the rows the box shows: with none
+                 * further in the direction of travel, the box scrolls one
+                 * line first. */
+                int row_there = 0;          /* a painted row in that direction */
+                for (int i = 0; i < it->runs.n && !row_there; i++) {
+                    const TextRun *r = &it->runs.v[i];
+                    if (r->part == TR_PART_THINKING &&
+                        (dir > 0 ? r->y > y : r->y < y))
+                        row_there = 1;
+                }
+                RECT body;
+                int full_h = 0, line_h = 0;
+                if (!row_there &&
+                    clv_think_body(lv, it, &body, &full_h, &line_h) &&
+                    clv_think_scroll_by(lv, it, dir)) {
+                    UpdateWindow(lv->hwnd);
+                    if (!lv->sel_valid && !lv->sel_keys) return 1;
+                    continue;               /* locate the focus again */
+                }
+            }
+            ChatSelPos hit;
+            if (clv_hit_content(lv, x, ty, &hit) &&
+                chat_sel_cmp(hit, lv->sel_focus) * dir > 0)
+                np = hit;
+            break;
+        }
+        if (chat_sel_cmp(np, lv->sel_focus) == 0)   /* no line there: a step */
+            np = chat_sel_step_char(lv->msg_list, lv->sel_focus, dir);
+    }
+    if (chat_sel_cmp(np, lv->sel_focus) == 0) return 1;
+    lv->sel_focus = np;
+    lv->sel_valid = chat_sel_cmp(lv->sel_anchor, lv->sel_focus) != 0;
+    lv->sel_keys = !lv->sel_valid;      /* back on the anchor: still live */
+    InvalidateRect(lv->hwnd, NULL, FALSE);
+    clv_focus_into_view(lv, dir);
+    return 1;
+}
+
 /* The run context for painting part `part` (part_len bytes) of `item`:
  * runs go to `runs`, text[0] of what is painted is source offset `base`,
  * and the selection range is the part of the current selection that lies
@@ -2276,7 +2492,8 @@ static int paint_ai_item(ChatListView *lv, HDC hdc, ChatMsgItem *item,
 
 /* Draw a command row's text in `text_rc` (one line, vertically centred):
  * the command in the mono font, ellipsised when it does not fit, and --
- * only when the row has a reason -- the reason after it in FONT_CAPTION and
+ * only when the row has a sensitive reason (u.cmd.reason; the class reason
+ * u.cmd.why never paints here) -- the reason after it in FONT_CAPTION and
  * the warning colour. When both fit the reason follows the command at an
  * SP_SM gap; when they do not, the reason keeps up to half the width at the
  * right edge and the command gives way. `flags` are the command's DrawText
@@ -3423,6 +3640,7 @@ static void paint_frame(ChatListView *lv, HDC hdc)
         (!chat_msg_find(lv->msg_list, lv->sel_anchor.msg_id) ||
          !chat_msg_find(lv->msg_list, lv->sel_focus.msg_id))) {
         lv->sel_valid = 0;
+        lv->sel_keys = 0;
         lv->sel_active = 0;
     }
 
@@ -4619,6 +4837,7 @@ static LRESULT CALLBACK ChatListWndProc(HWND hwnd, UINT msg,
         lv->sel_anchor = p;
         lv->sel_focus = p;
         lv->sel_valid = 0;
+        lv->sel_keys = 0;
         lv->sel_active = 1;
         lv->sel_moved = 0;
         lv->sel_down_x = lv->sel_last_x = mx;
@@ -4714,6 +4933,7 @@ static LRESULT CALLBACK ChatListWndProc(HWND hwnd, UINT msg,
             clamp_scroll(lv);
             after_user_scroll(lv);
         }
+        clv_drag_think_scroll(lv, my);
         clv_drag_to(lv, mx, my);
         return 0;
     }
@@ -5085,10 +5305,20 @@ static LRESULT CALLBACK ChatListWndProc(HWND hwnd, UINT msg,
             return 0;
         }
         /* Escape: clear selection */
-        if (wParam == VK_ESCAPE && lv->sel_valid) {
+        if (wParam == VK_ESCAPE && (lv->sel_valid || lv->sel_keys)) {
             sel_clear(lv);
             return 0;
         }
+
+        /* Shift+arrow: extend the selection (only while one exists). */
+        if ((GetKeyState(VK_SHIFT) & 0x8000) &&
+            (wParam == VK_LEFT || wParam == VK_RIGHT ||
+             wParam == VK_UP   || wParam == VK_DOWN) &&
+            clv_shift_arrow(lv, wParam))
+            return 0;
+        /* Any other key ends the keyboard's hold on an empty selection. */
+        if (wParam != VK_SHIFT && wParam != VK_CONTROL && wParam != VK_MENU)
+            lv->sel_keys = 0;
 
         int old_pos = lv->scroll_y;
         int line_h  = lv->msg_gap > 0 ? lv->msg_gap * 3 : 36;
