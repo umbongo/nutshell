@@ -101,10 +101,10 @@ int text_runs_hit(const TextRuns *r, int x, int y, int *part_out);
 int text_runs_locate(const TextRuns *r, int part, int off,
                      int *x, int *y, int *h);
 
-/* The distance between two adjacent visual lines as painted: the smallest
- * positive difference between the y of two runs; 0 when every run is on one
- * line. */
-int text_runs_line_pitch(const TextRuns *r);
+/* The distance from the visual line at `y` in `part` to the next one below it
+ * in the same part, as painted: the smallest y greater than `y` among that
+ * part's runs, minus `y`; 0 when there is none. */
+int text_runs_line_pitch(const TextRuns *r, int part, int y);
 
 /* Index of the run whose rect holds the point, or -1. */
 int text_runs_run_at(const TextRuns *r, int x, int y);

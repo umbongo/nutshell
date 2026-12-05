@@ -409,11 +409,17 @@ int test_text_runs_locate_and_pitch(void)
     ASSERT_EQ(y, 14);
     ASSERT_FALSE(text_runs_locate(&r, TR_PART_MAIN, 40, &x, &y, &h));
     ASSERT_FALSE(text_runs_locate(&r, TR_PART_THINKING, 3, &x, &y, &h));
-    ASSERT_EQ(text_runs_line_pitch(&r), 14);
+    ASSERT_EQ(text_runs_line_pitch(&r, TR_PART_MAIN, 0), 14);
+    ASSERT_EQ(text_runs_line_pitch(&r, TR_PART_MAIN, 14), 0);
     TextRuns one;
     text_runs_init(&one);
     add_run(&one, FIX, 0, 6, 10, 0, TR_PART_MAIN, 0);
-    ASSERT_EQ(text_runs_line_pitch(&one), 0);
+    ASSERT_EQ(text_runs_line_pitch(&one, TR_PART_MAIN, 0), 0);
+    /* mixed parts: another part's lines do not count */
+    add_run(&one, FIX, 0, 6, 10, 5, TR_PART_THINKING, 0);
+    add_run(&one, FIX, 0, 6, 10, 20, TR_PART_MAIN, 0);
+    ASSERT_EQ(text_runs_line_pitch(&one, TR_PART_MAIN, 0), 20);
+    ASSERT_EQ(text_runs_line_pitch(&one, TR_PART_THINKING, 5), 0);
     text_runs_free(&one);
     text_runs_free(&r);
     TEST_END();

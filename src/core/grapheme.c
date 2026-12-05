@@ -46,9 +46,10 @@ static int gr_is_extend(uint32_t cp)
            (cp >= 0xE0020u && cp <= 0xE007Fu);
 }
 
-size_t grapheme_next(const char *s, size_t len, size_t off)
+/* The end of the cluster that begins at `off`, which must be a boundary. */
+static size_t next_from_boundary(const char *s, size_t len, size_t off)
 {
-    if (!s || off >= len) return len;
+    if (off >= len) return len;
     uint32_t cp;
     size_t pos = off + gr_decode(s, len, off, &cp);
     if (cp == '\r') {
@@ -79,6 +80,15 @@ size_t grapheme_next(const char *s, size_t len, size_t off)
     return pos;
 }
 
+size_t grapheme_floor(const char *s, size_t len, size_t off);
+
+size_t grapheme_next(const char *s, size_t len, size_t off)
+{
+    if (!s || off >= len) return len;
+    size_t f = grapheme_floor(s, len, off);
+    return next_from_boundary(s, len, f);
+}
+
 size_t grapheme_floor(const char *s, size_t len, size_t off)
 {
     if (!s || off >= len) return len;
@@ -87,7 +97,7 @@ size_t grapheme_floor(const char *s, size_t len, size_t off)
     size_t pos = off;
     while (pos > 0 && s[pos - 1] != '\n') pos--;
     for (;;) {
-        size_t nx = grapheme_next(s, len, pos);
+        size_t nx = next_from_boundary(s, len, pos);
         if (nx > off) return pos;
         pos = nx;
     }

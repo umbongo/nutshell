@@ -73,6 +73,17 @@ int ai_input_replace_sel_utf8_ex(HWND edit, const char *utf8, int can_undo)
     return 0;
 }
 
+int ai_input_replace_from_utf8(HWND edit, size_t from, const char *utf8)
+{
+    if (!edit || !utf8) return -1;
+    wchar_t *w = utf8_to_edit_wide(utf8);
+    if (!w) return -1;
+    SendMessageW(edit, EM_SETSEL, (WPARAM)from, (LPARAM)-1);
+    SendMessageW(edit, EM_REPLACESEL, FALSE, (LPARAM)w);
+    wipe_free_wide(w);
+    return 0;
+}
+
 int ai_input_replace_sel_utf8(HWND edit, const char *utf8)
 {
     return ai_input_replace_sel_utf8_ex(edit, utf8, 1);
@@ -88,8 +99,10 @@ static wchar_t *clip_text_for_edit(HWND owner)
     HGLOBAL hg = GetClipboardData(CF_UNICODETEXT);
     const wchar_t *src = hg ? (const wchar_t *)GlobalLock(hg) : NULL;
     if (src) {
+        /* Bounded by the block, whether or not it ends in a NUL. */
+        const size_t cap = GlobalSize(hg) / sizeof(wchar_t);
         size_t n = 0, extra = 0;
-        for (; src[n]; n++)
+        for (; n < cap && src[n]; n++)
             if (src[n] == L'\n' && (n == 0 || src[n - 1] != L'\r')) extra++;
         out = (wchar_t *)malloc((n + extra + 1) * sizeof(wchar_t));
         if (out) {

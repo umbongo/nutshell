@@ -300,8 +300,8 @@ size_t ai_chat_voice_live_replace(HWND panel, size_t from, const char *text_utf8
 {
     AiChatData *d = panel_data(panel);
     if (!d || !d->hInput || !text_utf8) return 0;
-    SendMessageW(d->hInput, EM_SETSEL, (WPARAM)from, (LPARAM)-1);
-    if (ai_input_replace_sel_utf8_ex(d->hInput, text_utf8, 0) != 0)   /* no undo entry */
+    /* Out of memory leaves the box and its selection untouched. */
+    if (ai_input_replace_from_utf8(d->hInput, from, text_utf8) != 0)
         return box_end_pos(d->hInput);
     /* The caret is at the end after the replace; keep the newest words in view. */
     SendMessageW(d->hInput, EM_SCROLLCARET, 0, 0);

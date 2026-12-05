@@ -1339,7 +1339,91 @@ int test_chat_select_shift_down_extends_a_line_win(void)
             free(out);
             /* and back up again */
             send_shift_key(tv.lv, VK_UP);
-            ASSERT_TRUE(lv->sel_focus.off <= 15);
+            /* same x on line 1 as where the focus started: "first" ends at 5 */
+            ASSERT_EQ(lv->sel_focus.off, 5);
+        }
+    }
+    view_close(&tv);
+    chat_msg_list_clear(&list);
+    TEST_END();
+}
+
+/* Shift+Left back to the anchor keeps the anchor and the keys live: one more
+ * Shift+Left selects a cluster on the other side, as in an editor. */
+int test_chat_select_shift_crosses_the_anchor_win(void)
+{
+    TEST_BEGIN();
+    ChatMsgList list;
+    chat_msg_list_init(&list);
+    chat_msg_append(&list, CHAT_ITEM_USER, "abcdef");
+    TestView tv;
+    int opened = view_open(&tv, &list, 760, 96, 0);
+    ASSERT_TRUE(opened);
+    if (opened) {
+        view_paint(&tv, 760);
+        ASSERT_TRUE(drag_bytes(&tv, list.head, 2, 4));
+        ASSERT_TRUE(sel_is(tv.lv, &list, "cd"));
+        send_shift_key(tv.lv, VK_RIGHT);
+        ASSERT_TRUE(sel_is(tv.lv, &list, "cde"));
+        send_shift_key(tv.lv, VK_LEFT);
+        send_shift_key(tv.lv, VK_LEFT);
+        send_shift_key(tv.lv, VK_LEFT);        /* focus back on the anchor */
+        ChatListView *lv = lv_of(tv.lv);
+        ASSERT_TRUE(lv && lv->sel_focus.off == 2 && lv->sel_anchor.off == 2);
+        send_shift_key(tv.lv, VK_LEFT);        /* across it */
+        ASSERT_TRUE(sel_is(tv.lv, &list, "b"));
+        ASSERT_TRUE(lv && lv->sel_anchor.off == 2 && lv->sel_focus.off == 1);
+    }
+    view_close(&tv);
+    chat_msg_list_clear(&list);
+    TEST_END();
+}
+
+/* Shift+Down inside an overflowing Thinking box moves line by line, the box
+ * scrolling under the focus; it never jumps into the answer while reasoning
+ * lines remain. */
+int test_chat_select_shift_down_through_clipped_thinking_win(void)
+{
+    TEST_BEGIN();
+    ChatMsgList list;
+    TestView tv;
+    ChatMsgItem *ai = think_view(&tv, &list, 12, 0, THINK_PREF_COMPACT, 1);
+    ASSERT_NOT_NULL(ai);
+    if (!ai) return 1;
+    ChatListView *lv = lv_of(tv.lv);
+    ASSERT_NOT_NULL(lv);
+    if (lv) {
+        ai->u.ai.thinking_scroll_y = 0;
+        ai->u.ai.thinking_autoscroll = 0;
+        InvalidateRect(tv.lv, NULL, FALSE);
+        view_paint(&tv, 420);
+        /* Shown, so the key handler's UpdateWindow really paints. */
+        ShowWindow(tv.host, SW_SHOWNOACTIVATE);
+        UpdateWindow(tv.host);
+        UpdateWindow(tv.lv);
+        ChatSelPos a = { ai->id, TR_PART_THINKING, 2 };
+        ChatSelPos f = { ai->id, TR_PART_THINKING, 4 };
+        chat_listview_set_selection(tv.lv, a, f);
+        int prev_line = 0;
+        for (int k = 0; k < 9; k++) {
+            send_shift_key(tv.lv, VK_DOWN);
+            int line = 0;
+            for (int i = 0; i < lv->sel_focus.off; i++)
+                if (ai->u.ai.thinking_text[i] == '\n') line++;
+            ASSERT_EQ(lv->sel_focus.part, TR_PART_THINKING);
+            ASSERT_EQ(line, prev_line + 1);
+            prev_line = line;
+        }
+        ASSERT_TRUE(ai->u.ai.thinking_scroll_y > 0);
+        /* and back up through the clipped top */
+        for (int k = 0; k < 9; k++) {
+            send_shift_key(tv.lv, VK_UP);
+            int line = 0;
+            for (int i = 0; i < lv->sel_focus.off; i++)
+                if (ai->u.ai.thinking_text[i] == '\n') line++;
+            ASSERT_EQ(lv->sel_focus.part, TR_PART_THINKING);
+            ASSERT_EQ(line, prev_line - 1);
+            prev_line = line;
         }
     }
     view_close(&tv);

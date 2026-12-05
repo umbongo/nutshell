@@ -496,6 +496,12 @@ int test_chat_sel_step_char_never_inside_a_cluster(void)
     mid.off = 5;
     mid = chat_sel_step_char(&l, mid, -1);
     ASSERT_EQ(mid.off, 1);
+    mid.off = 2;                               /* mid code point */
+    mid = chat_sel_step_char(&l, mid, 1);
+    ASSERT_EQ(mid.off, 9);
+    mid.off = 6;
+    mid = chat_sel_step_char(&l, mid, 1);
+    ASSERT_EQ(mid.off, 9);
     chat_msg_list_clear(&l);
     TEST_END();
 }

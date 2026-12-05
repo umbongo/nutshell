@@ -42,6 +42,8 @@ int test_ai_input_wm_char_wide_pump_win(void);
 int test_chat_select_win_mouse_and_keys(void);
 int test_chat_select_shift_right_extends_one_cluster_win(void);
 int test_chat_select_shift_down_extends_a_line_win(void);
+int test_chat_select_shift_crosses_the_anchor_win(void);
+int test_chat_select_shift_down_through_clipped_thinking_win(void);
 int test_chat_select_highlight_lines_meet_win(void);
 int test_chat_select_win_query_word(void);
 int test_chat_select_win_drag_ignores_buttonless_move(void);
@@ -590,6 +592,8 @@ int main(int argc, char **argv)
     failed += test_chat_select_win_mouse_and_keys();
     failed += test_chat_select_shift_right_extends_one_cluster_win();
     failed += test_chat_select_shift_down_extends_a_line_win();
+    failed += test_chat_select_shift_crosses_the_anchor_win();
+    failed += test_chat_select_shift_down_through_clipped_thinking_win();
     failed += test_chat_select_highlight_lines_meet_win();
     failed += test_chat_select_win_query_word();
     failed += test_chat_select_win_drag_ignores_buttonless_move();

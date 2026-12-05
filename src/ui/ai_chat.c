@@ -1294,7 +1294,7 @@ static LRESULT CALLBACK AiChatWndProc(HWND hwnd, UINT msg,
 
             /* IDC_CHATLIST_PASTE → right-click paste from chat listview */
             if (d && ctl_id == IDC_CHATLIST_PASTE) {
-                if (d->hInput && ai_chat_input_paste_text(d->hInput, hwnd))
+                if (d->hInput && ai_chat_input_paste_text(d->hInput))
                     SetFocus(d->hInput);
                 return 0;
             }

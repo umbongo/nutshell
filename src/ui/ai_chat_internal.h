@@ -564,7 +564,7 @@ LRESULT CALLBACK ai_chat_input_subclass_proc(HWND hwnd, UINT msg,
                                              WPARAM wParam, LPARAM lParam,
                                              UINT_PTR uIdSubclass,
                                              DWORD_PTR dwRefData);
-int ai_chat_input_paste_text(HWND hInput, HWND clip_owner);
+int ai_chat_input_paste_text(HWND hInput);
 void ai_chat_input_sync_scroll(AiChatData *d);
 
 /* ai_chat_dispatch.c */

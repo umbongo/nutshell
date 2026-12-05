@@ -96,9 +96,8 @@ static AiAttachment *clipboard_to_png_attachment(HWND owner)
  * breaks on (the transcript copies lines joined with LF). Returns 1 when text
  * was inserted, 0 when there was none (the caller then lets the control
  * paste). The clipboard is opened for the box itself. */
-int ai_chat_input_paste_text(HWND hInput, HWND clip_owner)
+int ai_chat_input_paste_text(HWND hInput)
 {
-    (void)clip_owner;
     return hInput && ai_input_paste(hInput) == 0;
 }
 
@@ -144,7 +143,7 @@ LRESULT CALLBACK ai_chat_input_subclass_proc(HWND hwnd, UINT msg,
         }
         /* Text: LF -> CRLF so pasted lines stay lines. Our own insert
          * replaces the control's, so it must not run a second time. */
-        if (ai_chat_input_paste_text(hwnd, hwnd)) return 0;
+        if (ai_chat_input_paste_text(hwnd)) return 0;
         /* Fall through to the control's own paste */
     }
     if (msg == WM_KEYDOWN && wParam == VK_RETURN) {

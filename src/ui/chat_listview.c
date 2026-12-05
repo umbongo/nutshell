@@ -793,6 +793,7 @@ static void sel_select_all(ChatListView *lv)
 
 static void sel_clear(ChatListView *lv)
 {
+    lv->sel_keys = 0;
     if (lv->sel_valid || lv->sel_active) {
         lv->sel_valid = 0;
         lv->sel_active = 0;
@@ -1878,16 +1879,14 @@ static int clv_think_scroll_by(ChatListView *lv, ChatMsgItem *it, int lines)
     return 1;
 }
 
-/* A drag whose pointer is above or below the Thinking box the selection is
+/* A drag whose pointer is above or below the Thinking box the focus is
  * in scrolls that box by selection_autoscroll_step() lines per drag event,
  * as the list does at its own edges. */
 static void clv_drag_think_scroll(ChatListView *lv, int my)
 {
     ChatMsgItem *it = NULL;
-    const ChatSelPos *ends[2] = { &lv->sel_anchor, &lv->sel_focus };
-    for (int k = 0; k < 2 && !it; k++)
-        if (ends[k]->part == TR_PART_THINKING)
-            it = chat_msg_find(lv->msg_list, ends[k]->msg_id);
+    if (lv->sel_focus.part != TR_PART_THINKING) return;
+    it = chat_msg_find(lv->msg_list, lv->sel_focus.msg_id);
     if (!it) return;
     RECT body;
     int full_h = 0, line_h = 0;
@@ -1903,7 +1902,7 @@ static void clv_focus_into_view(ChatListView *lv, int dir)
 {
     for (int tries = 0; tries < 6; tries++) {
         UpdateWindow(lv->hwnd);                 /* current runs */
-        if (!lv->sel_valid) return;
+        if (!lv->sel_valid && !lv->sel_keys) return;
         ChatMsgItem *it = chat_msg_find(lv->msg_list, lv->sel_focus.msg_id);
         if (!it) return;
         int x = 0, y = 0, h = 0;
@@ -1928,7 +1927,7 @@ static void clv_focus_into_view(ChatListView *lv, int dir)
             continue;
         }
         int old = lv->scroll_y;
-        if (y < 0) lv->scroll_y += y;
+        if (y < lv->sticky_bottom) lv->scroll_y += y - lv->sticky_bottom;
         else if (y + h > lv->viewport_height)
             lv->scroll_y += y + h - lv->viewport_height;
         clamp_scroll(lv);
@@ -1937,29 +1936,65 @@ static void clv_focus_into_view(ChatListView *lv, int dir)
     }
 }
 
+/* clv_hit() for the item content only: the pinned copy of a user bubble,
+ * which covers the top of the list, does not answer. */
+static int clv_hit_content(ChatListView *lv, int mx, int my, ChatSelPos *out)
+{
+    int pinned = lv->pinned_id;
+    lv->pinned_id = 0;
+    int ok = clv_hit(lv, mx, my, out);
+    lv->pinned_id = pinned;
+    return ok;
+}
+
 /* Shift+arrow with a selection: move the focus by a cluster (Left, Right)
  * or a line (Up, Down). Returns 1 when the key was taken. */
 static int clv_shift_arrow(ChatListView *lv, WPARAM vk)
 {
-    if (!lv->sel_valid || lv->sel_active || !lv->msg_list) return 0;
+    if (!(lv->sel_valid || lv->sel_keys) || lv->sel_active || !lv->msg_list)
+        return 0;
     int dir = (vk == VK_LEFT || vk == VK_UP) ? -1 : 1;
     ChatSelPos np = lv->sel_focus;
     if (vk == VK_LEFT || vk == VK_RIGHT) {
         np = chat_sel_step_char(lv->msg_list, lv->sel_focus, dir);
     } else {
         UpdateWindow(lv->hwnd);                 /* hit-test against current runs */
-        if (!lv->sel_valid) return 1;
         ChatMsgItem *it = chat_msg_find(lv->msg_list, lv->sel_focus.msg_id);
-        int x = 0, y = 0, h = 0;
-        int found = it && text_runs_locate(&it->runs, lv->sel_focus.part,
-                                           lv->sel_focus.off, &x, &y, &h);
-        if (found) {
-            int pitch = text_runs_line_pitch(&it->runs);
+        if (!it) return 1;
+        for (int tries = 0; tries < 2; tries++) {
+            int x = 0, y = 0, h = 0;
+            if (!text_runs_locate(&it->runs, lv->sel_focus.part,
+                                  lv->sel_focus.off, &x, &y, &h))
+                break;
+            int pitch = text_runs_line_pitch(&it->runs, lv->sel_focus.part, y);
             if (pitch <= 0) pitch = h > 0 ? h : 1;
+            int ty = y + h / 2 + dir * pitch;
+            if (lv->sel_focus.part == TR_PART_THINKING && tries == 0) {
+                /* Runs exist only for the rows the box shows: with none
+                 * further in the direction of travel, the box scrolls one
+                 * line first. */
+                int row_there = 0;          /* a painted row in that direction */
+                for (int i = 0; i < it->runs.n && !row_there; i++) {
+                    const TextRun *r = &it->runs.v[i];
+                    if (r->part == TR_PART_THINKING &&
+                        (dir > 0 ? r->y > y : r->y < y))
+                        row_there = 1;
+                }
+                RECT body;
+                int full_h = 0, line_h = 0;
+                if (!row_there &&
+                    clv_think_body(lv, it, &body, &full_h, &line_h) &&
+                    clv_think_scroll_by(lv, it, dir)) {
+                    UpdateWindow(lv->hwnd);
+                    if (!lv->sel_valid && !lv->sel_keys) return 1;
+                    continue;               /* locate the focus again */
+                }
+            }
             ChatSelPos hit;
-            if (clv_hit(lv, x, y + h / 2 + dir * pitch, &hit) &&
+            if (clv_hit_content(lv, x, ty, &hit) &&
                 chat_sel_cmp(hit, lv->sel_focus) * dir > 0)
                 np = hit;
+            break;
         }
         if (chat_sel_cmp(np, lv->sel_focus) == 0)   /* no line there: a step */
             np = chat_sel_step_char(lv->msg_list, lv->sel_focus, dir);
@@ -1967,6 +2002,7 @@ static int clv_shift_arrow(ChatListView *lv, WPARAM vk)
     if (chat_sel_cmp(np, lv->sel_focus) == 0) return 1;
     lv->sel_focus = np;
     lv->sel_valid = chat_sel_cmp(lv->sel_anchor, lv->sel_focus) != 0;
+    lv->sel_keys = !lv->sel_valid;      /* back on the anchor: still live */
     InvalidateRect(lv->hwnd, NULL, FALSE);
     clv_focus_into_view(lv, dir);
     return 1;
@@ -3603,6 +3639,7 @@ static void paint_frame(ChatListView *lv, HDC hdc)
         (!chat_msg_find(lv->msg_list, lv->sel_anchor.msg_id) ||
          !chat_msg_find(lv->msg_list, lv->sel_focus.msg_id))) {
         lv->sel_valid = 0;
+        lv->sel_keys = 0;
         lv->sel_active = 0;
     }
 
@@ -4799,6 +4836,7 @@ static LRESULT CALLBACK ChatListWndProc(HWND hwnd, UINT msg,
         lv->sel_anchor = p;
         lv->sel_focus = p;
         lv->sel_valid = 0;
+        lv->sel_keys = 0;
         lv->sel_active = 1;
         lv->sel_moved = 0;
         lv->sel_down_x = lv->sel_last_x = mx;
@@ -5266,7 +5304,7 @@ static LRESULT CALLBACK ChatListWndProc(HWND hwnd, UINT msg,
             return 0;
         }
         /* Escape: clear selection */
-        if (wParam == VK_ESCAPE && lv->sel_valid) {
+        if (wParam == VK_ESCAPE && (lv->sel_valid || lv->sel_keys)) {
             sel_clear(lv);
             return 0;
         }
@@ -5277,6 +5315,9 @@ static LRESULT CALLBACK ChatListWndProc(HWND hwnd, UINT msg,
              wParam == VK_UP   || wParam == VK_DOWN) &&
             clv_shift_arrow(lv, wParam))
             return 0;
+        /* Any other key ends the keyboard's hold on an empty selection. */
+        if (wParam != VK_SHIFT && wParam != VK_CONTROL && wParam != VK_MENU)
+            lv->sel_keys = 0;
 
         int old_pos = lv->scroll_y;
         int line_h  = lv->msg_gap > 0 ? lv->msg_gap * 3 : 36;

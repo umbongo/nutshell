@@ -271,16 +271,16 @@ int text_runs_locate(const TextRuns *r, int part, int off,
     return 1;
 }
 
-int text_runs_line_pitch(const TextRuns *r)
+int text_runs_line_pitch(const TextRuns *r, int part, int y)
 {
     if (!r) return 0;
-    int best = 0;
-    for (int i = 0; i < r->n; i++)
-        for (int j = 0; j < r->n; j++) {
-            int d = r->v[j].y - r->v[i].y;
-            if (d > 0 && (best == 0 || d < best)) best = d;
-        }
-    return best;
+    int next = 0;
+    for (int i = 0; i < r->n; i++) {
+        const TextRun *t = &r->v[i];
+        if (t->part == part && t->y > y && (next == 0 || t->y < next))
+            next = t->y;
+    }
+    return next ? next - y : 0;
 }
 
 int text_runs_run_at(const TextRuns *r, int x, int y)

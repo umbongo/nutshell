@@ -49,6 +49,11 @@ int test_grapheme_skin_tone(void)
     ASSERT_EQ((int)N(s), 8);
     ASSERT_EQ((int)grapheme_next(s, N(s), 0), 8);
     ASSERT_EQ((int)grapheme_floor(s, N(s), 4), 0);
+    {
+        const char w[] = "a\xF0\x9F\x91\x8B\xF0\x9F\x8F\xBD" "b";
+        ASSERT_EQ((int)grapheme_next(w, N(w), 2), 9);
+        ASSERT_EQ((int)grapheme_next(w, N(w), 6), 9);
+    }
     TEST_END();
 }
 
@@ -60,6 +65,7 @@ int test_grapheme_flags(void)
     ASSERT_EQ((int)grapheme_next(s, N(s), 8), 16);
     ASSERT_EQ((int)grapheme_floor(s, N(s), 4), 0);
     ASSERT_EQ((int)grapheme_floor(s, N(s), 12), 8);
+    ASSERT_EQ((int)grapheme_next(s, N(s), 4), 8);   /* mid pair: its cluster's end */
     ASSERT_EQ((int)grapheme_prev(s, N(s), 16), 8);
     TEST_END();
 }
