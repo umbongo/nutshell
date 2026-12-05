@@ -4,16 +4,16 @@
 landed at v1.0.92/v1.0.96 (see "Todo" below for what's
 shipped since — approval-card fixes, prompt-gated dispatch, four-level auto
 approve, markdown tables, role colour, smart scrolling, and pending command
-batches). Native suite: **4,673 tests**, 0 failures, 3 skipped (hosted `Native tests`, real
-libssh2, PR #122's head, 2026-11-28; 4,632 with the libssh2 stub on `automaton`;
-`wintest` 257 run, 0 failed, 6 skipped under Wine). Integration suite (`tests/integration/Run-Integration.ps1`): twelve case files
+batches). Native suite: **5,159 tests**, 0 failures, 3 skipped (hosted `Native tests`, real
+libssh2, PR #138's head, 2026-12-05; 5,117 with the libssh2 stub on `automaton`;
+`wintest` 312 run, 0 failed, 8 skipped under Wine). Integration suite (`tests/integration/Run-Integration.ps1`): twelve case files
 (`cases\10-terminal` … `97-voice`, `85-telnet` new in PR #81), 94 registered cases
 (the README's case tables and the telnet file), manual only since 2026-09-15, DPI-aware since
 PR #71; `ui_gallery` captures 24 `--ui-demo` states x 4 themes = 96 images. Next action is sub-project 3 (main window
 chrome: single toolbar replacing the menu bar, tab strip, status). Resume
 from "Todo" below.
 
-Branch: `main` — the redesign branch `ui-polish` was renamed to `main` on 2026-09-07 (the pre-redesign main was kept as branch `v1.0.76`). Now at v1.3.2 (2026-11-28).
+Branch: `main` — the redesign branch `ui-polish` was renamed to `main` on 2026-09-07 (the pre-redesign main was kept as branch `v1.0.76`). Now at v1.3.14 (2026-12-05), released as v1.3.14 the same day (the first release since v1.1.21).
 
 ## Decisions so far
 
@@ -521,7 +521,7 @@ Done, in order (details in the commit messages and the specs named):
   a stream posting during the AI panel's destruction no longer leaks its payload (f2cb01d:
   a failed post frees its payload, and `WM_DESTROY` drains the queued stream messages);
   the integration suite's case count corrected from 84 to 94 (counted from the cases).
-- v1.3.5 (PR pending; combined close-out of five reviewed branches, hand checks in
+- v1.3.5 (PR #129, c58a668; combined close-out of five reviewed branches, hand checks in
   `docs/test-log/v1.3.5-*.md`): the AI panel shows an I-beam over text, a stopped reply keeps
   its partial text and no longer leaves two user turns in a row, NX-OS and ASA `do CMD` have
   their own tables, a sensitive row is in `--ui-demo`, class reasons are full phrases, and
@@ -531,7 +531,7 @@ Done, in order (details in the commit messages and the specs named):
   Ctrl+Shift+Tab and Ctrl+0, and the main-window chords forwarded from the AI panel; Settings
   has a Tab order, F1 help, `WM_DPICHANGED`, `WM_GETMINMAXINFO`, no Debugging overflow and
   help tips in the profile editor. Approve/deny keys were decided against on 2026-11-28.
-- v1.3.7 (PR pending; second combined close-out build of 2026-11-28, hand checks in
+- v1.3.7 (PR #130, 6759d7a; v1.3.6 was the first push, rebuilt after CodeQL; second combined close-out build of 2026-11-28, hand checks in
   `docs/test-log/v1.3.7-*.md`): Alt+drag block selection; `ESC c` is a full reset; EL, ED,
   ECH, DCH and ICH keep `TermRow.len` right, with the reflow rule for a row followed by a
   continuation; the Session Manager's empty list shows its hint; `web_search` URL-encodes its
@@ -541,12 +541,43 @@ Done, in order (details in the commit messages and the specs named):
   clearer redirect reason, and a one-line triple-backtick span in a list item no longer
   opens a fence. New setting "Mute the microphone while a reply is spoken" (the maintainer's
   request of 2026-11-28, a fallback for PCs where echo cancellation does not work).
-- Read aloud, v1.3.8 (PR pending; spec `2026-11-28-voice-read-aloud-design.md`, plan
+- Read aloud, v1.3.8 (PR #131, ffad951; spec `2026-11-28-voice-read-aloud-design.md`, plan
   `docs/superpowers/plans/2026-11-28-voice-read-aloud.md`, hand checks in
   `docs/test-log/v1.3.8-voice-read-aloud.md`): in Dictation mode each finished AI reply gets one
   speaker button under its last text row; it reads the whole turn aloud with the Windows voice
   or AI speech, shows an accent Stop while it runs, and stops on dictation, Escape in the panel,
   a tab or chat change, Settings changes, Play sample or a session lock.
+
+- Merge record, 2026-11-28 to 2026-12-05 (the 2026-12-05 retrospective): process and tests,
+  PRs #124 (retrospective, fc14c9e), #125 (merge when ready and the test log, b562e0c), #127
+  (R3, R4, R7, `vcpkg.json`, the runner installer removed, 37e56d9), #128 (vim, htop and less
+  replayed against tmux, ecf2950), #136 (v1.3.11's Windows checks: 15 passed, 3 not run,
+  b653373; the `v1.3.11` backup branch), #137 (the test log lists only what automation cannot
+  reach, 2de38cd).
+- v1.3.3 (PR #123, ed946f1): terminal escapes and underline from the todo list; tab stops,
+  wrap and the alternate screen are portable and tested, the underline is Win32 drawing.
+- v1.3.4 (PR #126, b36c2fe): session I/O fixes: a paced paste no longer glues the next line
+  onto a cut-off one, a resize during a pending pty request is kept, `test_ai_netcancel_win.c`
+  joins `WIN_ONLY_TESTS`. Hand checks in `docs/test-log/v1.3.4-session-io.md`.
+- v1.3.9 (PR #133, a36ee1c): a CSI sequence with a `<`, `=` or `>` prefix or an intermediate
+  byte is consumed whole. Closed through use 2026-12-05.
+- v1.3.10 (PR #134, 2f38893): Backspace sends DEL (0x7F) over SSH and telnet. Closed through
+  use 2026-12-05.
+- v1.3.11 (PR #135, 474de76): mouse reporting to programs that ask for it (X10, normal,
+  button and any-motion; SGR, UTF-8 and urxvt encodings; the wheel in less and man); Shift
+  keeps the mouse for Nutshell. Spec `2026-12-04-mouse-reporting-design.md`.
+- v1.3.12 (PR #139, 3e681cb): Onyx Light and Moss & Mist get a designed 16-colour palette;
+  colours 16-255 stay as they were.
+- v1.3.13 (PR #140, 289f5ca): top-anchored reflow for ConPTY far ends (local shells, OpenSSH
+  for Windows), a per-profile Resize setting (Auto, Off, On), resizes throttled to one per
+  100 ms. Spec `2026-12-05-conpty-anchor-design.md`.
+- v1.3.14 (PR #138, ce84b54): SSH writes go through a send queue (a stall dot on the tab, a
+  16 MB paste cap); a dead channel ends the session at once; the parser is reset before
+  Nutshell's own lines; "Let clear erase the scrollback" setting; C0, ESC, CAN and SUB inside
+  a CSI; DCS, APC, PM and SOS swallowed; OSC 10/11 answered; blink at 1 Hz; the caption shows
+  the program's title. Hand checks in `docs/test-log/v1.3.14-terminal-ssh-fixes.md`. Tagged
+  and released as v1.3.14 on 2026-12-05 (`release.yml` green, `nutshell.exe.sha256`
+  published for the first time).
 
 Open, in priority order:
 - [ ] **Windows hand checks never recorded as run** (2026-11-12 retrospective, F1). Each PR
@@ -1057,13 +1088,18 @@ Open, in priority order:
       PR #101's `extended_box` and `mode_change_holds_reader_place`, and
       `test_settings_label_win_labels_fit_column`) have no recorded run on Windows, only
       under Wine.
-- [ ] No release since v1.1.21 (2026-09-14); `main` is at v1.3.2, which adds telnet, the
-      password eye, keyboard-interactive auth, the tool gate, `run_command`, the Thinking
-      row modes (four since PR #101), the AI switch, the notice dialog and voice (dictation,
-      conversation mode, AI speech) since then.
-      The first tag will also be the first run of `release.yml`'s `.sha256` step (PR #87).
-      Tagging is the maintainer's call (`feature-workflow` step 10), best after the Windows
-      checks in the first item.
+- [x] ~~No release since v1.1.21~~ DONE: v1.3.14 tagged at ce84b54 and released on
+      2026-12-05 on the maintainer's word; `release.yml` passed and published
+      `nutshell.exe` with `nutshell.exe.sha256` (PR #87's step, first run).
+- [ ] Harness work found unrun at the 2026-12-05 retrospective (no `pwsh` on `automaton`):
+      no case was written for the chords added in v1.3.5 (Ctrl+Tab, Ctrl+Shift+Tab, Ctrl+0,
+      the main-window chords forwarded from the AI panel; PR #129); PR #140's new cases
+      `local_resize_keeps_history`, `ssh_anchor_follows_profile` and
+      `ssh_anchor_follows_profile_on` have never been parsed or run.
+- [ ] `mingw32-make test` on the Windows box for v1.3.14 (PR #138 asked for it: MSYS2's
+      newer gcc warns where the cross-compiler does not, e.g. `-Wformat-truncation`).
+- [ ] Mouse reporting: a drag past column 223 (the X10 encoding's limit) was accepted
+      untested by the maintainer (PR #136).
 - [ ] AI panel: commands of a **finished** batch have no details popup and no copy icon
       after a session switch. `cmd_batch_remove` drops the batch, so `chat_rebuild_display`
       shows them only as inline `[EXEC]` segments of the AI text. Either keep finished

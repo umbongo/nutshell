@@ -5,7 +5,7 @@ description: Run the Nutshell checkpoint or retrospective ritual — compact the
 
 # Checkpoint and retrospective
 
-Last updated: 2026-11-28 (the compaction leaves in-flight branches' Open items alone; before that, token use measured at every retrospective). Changes are recorded in `.claude/CHANGELOG.md`.
+Last updated: 2026-12-05 (host load measured at every retrospective). Before that 2026-11-28 (the compaction leaves in-flight branches' Open items alone; before that, token use measured at every retrospective). Changes are recorded in `.claude/CHANGELOG.md`.
 
 ## When it runs
 
@@ -70,6 +70,15 @@ worktrees and leaves the tree ready for a new session.
    files, and record the result in `docs/token-usage/README.md`. Claude
    Code can delete transcripts after `cleanupPeriodDays` (30 by default);
    if a window's early requests are gone, say so rather than compare.
+   **Host load** (maintainer, 2026-12-05: `automaton` is a Hyper-V VM
+   that can be resized), on `automaton`: for the busiest days of the
+   window, `sar -q`, `sar -u` and `sar -r` on `/var/log/sysstat/saDD` give
+   the peak load average, the CPU's busy share (100 minus `%idle`) and the
+   lowest available memory per 10 minutes. Only the last 7 days are kept
+   (`HISTORY=7`); say so for an older part of the window. Set them beside
+   the number of agents running at the time (each sub-agent transcript's
+   first and last timestamp) and name any agent the main session stopped
+   after its report (`TaskStop` calls in the main transcript).
 2. **Compact the notes document.** Move finished items to "Done" with the
    PR number and commit, keep "Open" in priority order, fix any counts.
    Do not delete history; the done list is the project's memory of why.
