@@ -1160,6 +1160,7 @@ int test_ssh_channel_safety(void);
 int test_ssh_io_safety(void);
 int test_ssh_pty_safety(void);
 int test_pty_resize_dedup(void);
+int test_pty_resize_records_wanted_size(void);
 int test_pty_resize_initial_state(void);
 int test_ssh_connect_fail(void);
 int test_ssh_session_blocking(void);
@@ -1644,6 +1645,16 @@ int test_paste_write_negative_stops_at_once(void);
 int test_paste_write_short_then_stop_is_one_failure(void);
 int test_paste_stopped_text_says_how_much(void);
 int test_paste_translated_len_matches_write(void);
+
+/* test_pty_resize_throttle.c */
+int test_prt_drag_with_takes_five_sends(void);
+int test_prt_drag_no_takes_flush(void);
+int test_prt_lone_request_sends_at_once(void);
+int test_prt_equal_to_sent_clears_pending(void);
+int test_prt_no_pending_no_send(void);
+int test_prt_init_first_request_sends(void);
+int test_prt_wraps_at_2_32(void);
+int test_prt_init_forgets_last_sent(void);
 
 /* test_pty_size.c */
 int test_pty_size_first_send(void);
@@ -6467,6 +6478,7 @@ int main(void) {
     failed += test_ssh_io_safety();
     failed += test_ssh_pty_safety();
     failed += test_pty_resize_dedup();
+    failed += test_pty_resize_records_wanted_size();
     failed += test_pty_resize_initial_state();
     failed += test_ssh_connect_fail();
     failed += test_ssh_session_blocking();
@@ -7559,6 +7571,16 @@ int main(void) {
     failed += test_pty_size_retry_then_grid_changed();
     failed += test_pty_size_wanted_survives_second_again();
     failed += test_pty_size_pending_rule();
+
+    printf("\n--- PTY Resize Throttle ---\n");
+    failed += test_prt_drag_with_takes_five_sends();
+    failed += test_prt_drag_no_takes_flush();
+    failed += test_prt_lone_request_sends_at_once();
+    failed += test_prt_equal_to_sent_clears_pending();
+    failed += test_prt_no_pending_no_send();
+    failed += test_prt_init_first_request_sends();
+    failed += test_prt_wraps_at_2_32();
+    failed += test_prt_init_forgets_last_sent();
 
     printf("\n--- Connect Animation ---\n");
     failed += test_anim_dots_zero_elapsed();

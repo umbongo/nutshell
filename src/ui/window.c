@@ -9,6 +9,7 @@
 #include "term.h"
 #include "conpty_anchor.h"
 #include "session_io.h"
+#include "pty_resize_throttle.h"
 #include "tabs.h"
 #include "xmalloc.h"
 #include "config.h"
@@ -213,6 +214,10 @@ typedef struct Session {
      * docs/superpowers/specs/2026-10-20-putty-selection-design.md): per
      * session, buffer-absolute, zeroed in create_session(). */
     Selection sel;
+    /* Throttle for a top-anchored session's transport resizes (spec section
+     * 5.2): prt_init() in create_session() and again wherever a transport is
+     * published, so no connection inherits the last one's state. */
+    PtyResizeThrottle resize_thr;
     struct Session *next;
 } Session;
 
@@ -730,6 +735,42 @@ static void force_full_terminal_repaint(HWND hwnd, Terminal *term)
     invalidate_terminal_why(hwnd, "full");
 }
 
+/* Send a size to the transport now and log it (resize.send, spec 6.2). */
+static void session_resize_now(Session *s, int cols, int rows, const char *edge)
+{
+    DLOG(s->io.kind == SESSION_LOCAL ? DLOG_SHELL : DLOG_SSH, DLOG_DEBUG, s->log_id,
+         "resize.send", "cols=%d rows=%d edge=%s", cols, rows, edge);
+    (void)s->io.resize(s->io.ctx, cols, rows);
+}
+
+/* The one way the window asks a transport to change size. A bottom-anchored
+ * session sends at once. A top-anchored one (ConPTY redraws from the top on
+ * every size change) goes through the throttle: at most one resize per
+ * PTY_RESIZE_INTERVAL_MS, the newest size winning; the held one goes out
+ * from the poll tick (session_take_resize) or WM_EXITSIZEMOVE. */
+static void session_send_resize(Session *s, int cols, int rows)
+{
+    if (!s || !s->io.ctx || !s->io.resize) return;
+    if (s->term && s->term->anchor == TERM_ANCHOR_TOP) {
+        if (prt_request(&s->resize_thr, cols, rows, (unsigned)GetTickCount()))
+            session_resize_now(s, cols, rows, "lead");
+    } else {
+        session_resize_now(s, cols, rows, "direct");
+    }
+}
+
+/* Send the size the throttle held, once its interval has passed (flush: at
+ * once). */
+static void session_take_resize(Session *s, int flush)
+{
+    int cols = 0, rows = 0;
+    if (!s || !s->io.ctx || !s->io.resize) return;
+    unsigned now = (unsigned)GetTickCount();
+    if (flush ? prt_flush(&s->resize_thr, now, &cols, &rows)
+              : prt_take(&s->resize_thr, now, &cols, &rows))
+        session_resize_now(s, cols, rows, flush ? "flush" : "trail");
+}
+
 /* Bring a session's terminal grid and remote PTY up to the current client
  * area. WM_SIZE only touches the active session, so this is needed whenever a
  * session becomes visible after the window may have changed size without it:
@@ -765,7 +806,7 @@ static void sync_session_grid(HWND hwnd, Session *s)
         if (term_resize(s->term, rows, cols)) {
             term_mark_all_dirty(s->term);
             dispbuf_resize(&g_renderer.dispbuf, rows, cols);
-            if (s->io.ctx) s->io.resize(s->io.ctx, cols, rows);
+            session_send_resize(s, cols, rows);
         }
     }
 }
@@ -1066,6 +1107,7 @@ static Session *create_session(int rows, int cols) {
     s->channel = NULL;
     memset(&s->io, 0, sizeof(s->io));
     memset(&s->sel, 0, sizeof(s->sel));   /* xmalloc() does not zero */
+    prt_init(&s->resize_thr);
     s->session_log = NULL;
     s->conn_state = CONN_IDLE;
     s->conn_job = NULL;
@@ -1523,6 +1565,7 @@ static int start_local_shell(HWND hwnd, Session *s, int tidx)
         SessionIo io = session_io_local(pty);
         io.last_input_tick = &s->last_term_input_tick;
         s->io = io;
+        prt_init(&s->resize_thr);   /* a new transport starts a fresh throttle */
     }
 
     /* The shell's name, for the AI system prompt (spec section 6). A custom
@@ -5303,6 +5346,7 @@ static LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lPara
                 Session *s = g_session_list;
                 while (s) {
                     if (s->io.ctx && s->conn_state == CONN_IDLE) {
+                        session_take_resize(s, 0);
                         int poll_rc = s->io.poll(s->io.ctx, s->term,
                                                       s->session_log);
 
@@ -6037,6 +6081,7 @@ static LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lPara
                 } else {
                     tio.last_input_tick = &s->last_term_input_tick;
                     s->io = tio;
+                    prt_init(&s->resize_thr);
                 }
             }
 
@@ -6086,13 +6131,13 @@ static LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lPara
                     SessionIo io = session_io_ssh(s->ssh, s->channel);
                     io.last_input_tick = &s->last_term_input_tick;
                     s->io = io;
+                    prt_init(&s->resize_thr);
                     /* The grid may have changed while connecting: the pty was
                      * requested with the size snapshotted at connect start and
                      * resizes in between were skipped (no transport yet). Send
                      * the current size; ssh_pty_resize() sends nothing when it
                      * is the size the pty already has. */
-                    if (s->io.ctx && s->io.resize)
-                        (void)s->io.resize(s->io.ctx, s->term->cols, s->term->rows);
+                    session_send_resize(s, s->term->cols, s->term->rows);
                     term_process(s->term, "\r\nConnected.\r\n", 14);
                 }
                 /* Keep a log the user already started from the File menu
@@ -6170,6 +6215,16 @@ static LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lPara
             return TRUE;
         }
 
+        case WM_EXITSIZEMOVE: {
+            /* The drag is over: send any size the throttle still holds, then
+             * let DefWindowProc finish the modal loop as before. */
+            for (Session *fs = g_session_list; fs; fs = fs->next) {
+                if (fs->io.ctx && fs->conn_state == CONN_IDLE)
+                    session_take_resize(fs, 1);
+            }
+            break;
+        }
+
         case WM_SIZE: {
             /* Minimise reports a 0x0 client. Fitting the grid to that
              * (1x1) and pushing it to the remote PTY made the shell redraw
@@ -6235,8 +6290,7 @@ static LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lPara
                     if (term_resize(g_active_session->term, rows, cols)) {
                         term_mark_all_dirty(g_active_session->term);
                         dispbuf_resize(&g_renderer.dispbuf, rows, cols);
-                        if (g_active_session->io.ctx)
-                            g_active_session->io.resize(g_active_session->io.ctx, cols, rows);
+                        session_send_resize(g_active_session, cols, rows);
                     }
                 }
             }

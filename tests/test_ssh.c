@@ -88,11 +88,34 @@ int test_pty_resize_dedup(void) {
     ch.last_rows = 24;
     ch.pending_cols = 0;
     ch.pending_rows = 0;
+    ch.want_cols = 0;
+    ch.want_rows = 0;
 
     /* Same dimensions → early return 0, no libssh2 call, fields unchanged */
     ASSERT_EQ(ssh_pty_resize(&ch, 80, 24), 0);
     ASSERT_EQ(ch.last_cols, 80);
     ASSERT_EQ(ch.last_rows, 24);
+
+    TEST_END();
+}
+
+int test_pty_resize_records_wanted_size(void) {
+    TEST_BEGIN();
+
+    SSHChannel ch;
+    ch.channel   = (LIBSSH2_CHANNEL *)(void *)1; /* sentinel, never dereferenced */
+    ch.ssh       = NULL;
+    ch.last_cols = 80;
+    ch.last_rows = 24;
+    ch.pending_cols = 0;
+    ch.pending_rows = 0;
+    ch.want_cols = 0;
+    ch.want_rows = 0;
+
+    /* The same-size path never reaches libssh2, yet the wish is recorded. */
+    ASSERT_EQ(ssh_pty_resize(&ch, 80, 24), 0);
+    ASSERT_EQ(ch.want_cols, 80);
+    ASSERT_EQ(ch.want_rows, 24);
 
     TEST_END();
 }
@@ -110,6 +133,8 @@ int test_pty_resize_initial_state(void) {
     ch.last_rows = 0;
     ch.pending_cols = 0;
     ch.pending_rows = 0;
+    ch.want_cols = 0;
+    ch.want_rows = 0;
 
     ASSERT_EQ(ssh_pty_resize(&ch, 0, 0), -1);  /* NULL channel wins over dedup */
     ASSERT_EQ(ssh_pty_resize(&ch, 80, 24), -1); /* NULL channel → -1 */

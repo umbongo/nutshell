@@ -11,6 +11,8 @@ typedef struct {
     int last_rows;
     int pending_cols;         /* a size request that returned EAGAIN; see pty_size.h */
     int pending_rows;
+    int want_cols;            /* the size the window wants; ssh_io_poll() keeps the pty at it */
+    int want_rows;
 } SSHChannel;
 
 SSHChannel *ssh_channel_open(SshSession *session);
