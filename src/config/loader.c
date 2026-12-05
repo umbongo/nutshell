@@ -558,6 +558,7 @@ static const ConfigSettingKey k_setting_keys[] = {
     CK("ai_web_fetch_enabled",          NULL, NULL, SH_AI_WEB_FETCH, NULL),
     CK("ai_runcmd_mode",                NULL, NULL, SH_AI_RUNCMD_MODE, NULL),
     CK("ai_thinking_mode",              NULL, NULL, SH_AI_THINKING_MODE, NULL),
+    CK("ai_fullscreen_typing",          NULL, NULL, SH_AI_FULLSCREEN_TYPING, NULL),
     CK("ssh_user_idle_timeout_mins",    NULL, NULL, SH_SSH_IDLE, NULL),
     CK("markdown_render_enabled",       NULL, NULL, SH_AI_MARKDOWN, NULL),
     CK("ai_max_context_lines",          NULL, NULL, SH_AI_CONTEXT_LINES, NULL),
@@ -630,6 +631,7 @@ void settings_validate(Settings *s)
         s->ai_runcmd_mode = AI_RUNCMD_AUTO;
     if (s->ai_thinking_mode < THINK_PREF_AUTO || s->ai_thinking_mode > THINK_PREF_MAX)
         s->ai_thinking_mode = THINK_PREF_AUTO;
+    s->ai_fullscreen_typing = s->ai_fullscreen_typing ? 1 : 0;
     if (s->ai_max_context_lines < 1)     s->ai_max_context_lines = 1;
     if (s->ai_max_context_lines > 50000) s->ai_max_context_lines = 50000;
     /* 0 = never expire; 1..14 and negatives take the 15 s floor */
@@ -701,6 +703,7 @@ void config_default_settings(Settings *s)
     s->ai_web_fetch_enabled = 0;
     s->ai_runcmd_mode = AI_RUNCMD_AUTO;
     s->ai_thinking_mode = THINK_PREF_AUTO;
+    s->ai_fullscreen_typing = 1;
     s->ssh_user_idle_timeout_mins = 0;
     s->markdown_render_enabled = 1;
     s->ai_max_context_lines = 1000;
@@ -896,6 +899,8 @@ Config *config_load_report(const char *path, ConfigLoadReport *rep)
         }
         /* Thinking row display: an unknown, absent or non-string value is Automatic. */
         s->ai_thinking_mode = (int)think_pref_parse(json_obj_str(jset, "ai_thinking_mode"));
+        s->ai_fullscreen_typing = json_obj_bool(jset, "ai_fullscreen_typing",
+                                                s->ai_fullscreen_typing);
         s->ssh_user_idle_timeout_mins =
             (int)json_obj_num(jset, "ssh_user_idle_timeout_mins",
                               (double)s->ssh_user_idle_timeout_mins);
@@ -1403,6 +1408,8 @@ int config_save(const Config *cfg, const char *path)
             : s->ai_runcmd_mode == AI_RUNCMD_OFF ? "off" : "automatic");
     fprintf(f, "    \"ai_thinking_mode\": \"%s\",\n",
             think_pref_name((ThinkPref)s->ai_thinking_mode));
+    fprintf(f, "    \"ai_fullscreen_typing\": %s,\n",
+            s->ai_fullscreen_typing ? "true" : "false");
     fprintf(f, "    \"ssh_user_idle_timeout_mins\": %d,\n",
             s->ssh_user_idle_timeout_mins);
     fprintf(f, "    \"markdown_render_enabled\": %s,\n",

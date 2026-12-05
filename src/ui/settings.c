@@ -2923,6 +2923,12 @@ static LRESULT CALLBACK SettingsWndProc(HWND hwnd, UINT umsg,
             add_ctrl(nd, lbl, cmb, NULL, SETTINGS_PAGE_AI_BEHAVIOUR, 0, 0, 1, 0, 1, 0);
         }
         {
+            HWND chk = make_check2(nd, IDC_AI_FULLSCREEN_TYPING, SH_AI_FULLSCREEN_TYPING);
+            SendMessage(chk, BM_SETCHECK,
+                        nd->cfg->settings.ai_fullscreen_typing ? BST_CHECKED : BST_UNCHECKED, 0);
+            add_ctrl(nd, NULL, chk, NULL, SETTINGS_PAGE_AI_BEHAVIOUR, 0, 0, 1, 0, 1, 1);
+        }
+        {
             /* The one policy setting: the level, and whether a new session
              * starts with Auto-approve on -- the pill and the button on the
              * AI panel's status line (spec 2026-10-18 section 2). */
@@ -4219,6 +4225,10 @@ static LRESULT CALLBACK SettingsWndProc(HWND hwnd, UINT umsg,
                     sel != d->think_initial)
                     s->ai_thinking_mode = sel;
             }
+
+            /* Let the AI type at a prompt inside full-screen programs */
+            s->ai_fullscreen_typing = (IsDlgButtonChecked(d->hPage, IDC_AI_FULLSCREEN_TYPING)
+                                        == BST_CHECKED) ? 1 : 0;
 
             /* AI model — read combo text (works for both selection and free-text) */
             GetDlgItemText(d->hPage, IDC_AI_CUSTOM_MODEL,

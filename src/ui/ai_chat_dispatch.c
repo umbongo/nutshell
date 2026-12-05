@@ -712,6 +712,7 @@ void ai_chat_dispatch_start(AiChatData *d, int batch_id)
     d->dispatch_stall_reported = 0;
     d->dispatch_ambiguous_since_tick = 0;
     d->dispatch_ambiguous_reported = 0;
+    dispatch_alt_stall_reset(&d->alt_stall);
     d->dispatch_start_tick = now;
     d->dispatch_last_progress_tick = now;
     d->dispatch_last_diag_log_tick = 0;
@@ -791,6 +792,7 @@ void ai_chat_dispatch_cancel(AiChatData *d, const char *status_msg, int notify,
     d->dispatch_stall_reported = 0;
     d->dispatch_ambiguous_since_tick = 0;
     d->dispatch_ambiguous_reported = 0;
+    dispatch_alt_stall_reset(&d->alt_stall);
 
     char continue_text[4096] = "";
     int have_continue = 0;
@@ -873,13 +875,14 @@ void ai_chat_dispatch_cancel(AiChatData *d, const char *status_msg, int notify,
  * the reason, including -- for the one case worth pinpointing -- the
  * column and codepoint of the non-blank cell found after the cursor.
  * Returns 1/0 matching term_cursor_row_text()'s own return. */
-static int describe_cursor_row(const Terminal *term, char *buf, size_t buf_size)
+static int describe_cursor_row(const Terminal *term, char *buf, size_t buf_size,
+                               int allow_alt)
 {
     if (!buf || buf_size == 0) return 0;
     buf[0] = '\0';
 
     if (!term) { snprintf(buf, buf_size, "no terminal"); return 0; }
-    if (term->alt_screen_active) {
+    if (term->alt_screen_active && !allow_alt) {
         snprintf(buf, buf_size, "alt screen active");
         return 0;
     }
@@ -973,9 +976,9 @@ static void dispatch_log_stall_if_due(AiChatData *d, CmdBatch *batch)
     int next_idx = chat_approval_next_approved(&batch->q);
     unsigned long seq = term ? term->write_seq : 0;
     int quiet = (int)((now - d->dispatch_last_change_tick) >= PROMPT_QUIET_MS);
-    int at_prompt = term_at_prompt(term);
-    int unambiguous = term_at_unambiguous_prompt(term);
-    int continuation = term_at_continuation_prompt(term);
+    int at_prompt = term_at_prompt_ex(term, d->fullscreen_typing);
+    int unambiguous = term_at_unambiguous_prompt_ex(term, d->fullscreen_typing);
+    int continuation = term_at_continuation_prompt_ex(term, d->fullscreen_typing);
     int windows_prompt = term_cursor_row_is_windows_prompt(term);
 
     DispatchLineClearMode mode = dispatch_line_clear_mode(
@@ -987,7 +990,8 @@ static void dispatch_log_stall_if_due(AiChatData *d, CmdBatch *batch)
                  (unsigned long)(now - *d->active_io->last_input_tick));
 
     char row_desc[220];
-    int row_ok = describe_cursor_row(term, row_desc, sizeof(row_desc));
+    int row_ok = describe_cursor_row(term, row_desc, sizeof(row_desc),
+                                    d->fullscreen_typing);
 
     char idx_desc[16];
     if (next_idx >= 0)
@@ -1003,14 +1007,15 @@ static void dispatch_log_stall_if_due(AiChatData *d, CmdBatch *batch)
          "batch=%d next=%s sent=%d await_echo=%d quiet=%d quiet_ms=%lu "
          "write_seq=%lu dispatch_seq=%lu at_prompt=%d unambiguous=%d "
          "continuation=%d windows_prompt=%d mode=%s keystroke_ms=%s "
-         "alt_screen=%d row=%d col=%d rows=%d cols=%d row_ok=%d",
+         "alt_screen=%d fullscreen_typing=%d row=%d col=%d rows=%d cols=%d "
+         "row_ok=%d",
          batch->id, idx_desc, d->dispatch_sent_count, d->dispatch_await_echo,
          quiet, (unsigned long)(now - d->dispatch_last_change_tick),
          seq, d->dispatch_seq, at_prompt, unambiguous, continuation,
          windows_prompt,
          mode == DISPATCH_LINE_CLEAR_READLINE ? "READLINE" : "NONE",
          keystroke_desc,
-         term ? (int)term->alt_screen_active : -1,
+         term ? (int)term->alt_screen_active : -1, d->fullscreen_typing,
          term ? term->cursor.row : -1, term ? term->cursor.col : -1,
          term ? term->rows : -1, term ? term->cols : -1,
          row_ok);
@@ -1058,6 +1063,7 @@ void ai_chat_dispatch_tick(AiChatData *d)
         d->dispatch_stall_reported = 0;
         d->dispatch_ambiguous_since_tick = 0;
         d->dispatch_ambiguous_reported = 0;
+        dispatch_alt_stall_reset(&d->alt_stall);
         if (d->hSendBtn) {
             SetWindowText(d->hSendBtn, ">");
             InvalidateRect(d->hSendBtn, NULL, TRUE);
@@ -1086,8 +1092,23 @@ void ai_chat_dispatch_tick(AiChatData *d)
 
     int quiet = (GetTickCount() - d->dispatch_last_change_tick) >= PROMPT_QUIET_MS;
     int ready = !d->dispatch_await_echo && quiet &&
-                term_at_prompt(d->active_term);
+                term_at_prompt_ex(d->active_term, d->fullscreen_typing);
     if (!ready) {
+        /* A command is ready to send but a full-screen program (tmux, vim...)
+         * holds the alternate screen: after 3 s say why, once per wait
+         * (dispatch_alt_stall.h). Leaving the alternate screen, a send,
+         * a cancel or the batch ending resets the tracker. */
+        {
+            int blocked_on_alt = chat_approval_next_approved(&batch->q) >= 0 &&
+                                 d->active_term->alt_screen_active;
+            const char *alt_msg = dispatch_alt_stall_step(
+                &d->alt_stall, blocked_on_alt, d->fullscreen_typing,
+                (unsigned long long)GetTickCount64());
+            if (alt_msg) {
+                chat_msg_append(&d->msg_list, CHAT_ITEM_STATUS, alt_msg);
+                if (d->hChatList) chat_listview_invalidate(d->hChatList);
+            }
+        }
         /* A shell waiting for the rest of an unfinished line looks exactly
          * like a hang from here: no output, and no primary prompt to send
          * the next command to. Say so once per stall and keep waiting --
@@ -1097,7 +1118,8 @@ void ai_chat_dispatch_tick(AiChatData *d)
          * whether or not a command has been sent, so a quote the user
          * opened by hand before the batch is reported too. */
         if (quiet && !d->dispatch_await_echo && !d->dispatch_stall_reported &&
-            term_at_continuation_prompt(d->active_term)) {
+            term_at_continuation_prompt_ex(d->active_term,
+                                           d->fullscreen_typing)) {
             d->dispatch_stall_reported = 1;
             chat_msg_append(&d->msg_list, CHAT_ITEM_STATUS,
                 "[the shell is waiting for more input (a \">\" or \">>\" prompt). "
@@ -1106,6 +1128,7 @@ void ai_chat_dispatch_tick(AiChatData *d)
         }
         return;
     }
+    dispatch_alt_stall_reset(&d->alt_stall);   /* the wait (if any) is over */
 
     int idx = chat_approval_next_approved(&batch->q);
     if (idx >= 0) {
@@ -1186,7 +1209,8 @@ void ai_chat_dispatch_tick(AiChatData *d)
              * default "$P $G" renders as "C:\x >"; a themed prompt like
              * "[main] >"), so this alone must not cancel the batch
              * outright. */
-            if (!term_at_unambiguous_prompt(d->active_term)) {
+            if (!term_at_unambiguous_prompt_ex(d->active_term,
+                                               d->fullscreen_typing)) {
                 /* Not something waiting out can necessarily fix -- unlike
                  * a continuation prompt, finishing the command does not
                  * make an oddly-shaped prompt stop looking ambiguous --
@@ -1293,6 +1317,7 @@ void ai_chat_dispatch_tick(AiChatData *d)
             d->dispatch_stall_reported = 0;
             d->dispatch_ambiguous_since_tick = 0;
             d->dispatch_ambiguous_reported = 0;
+            dispatch_alt_stall_reset(&d->alt_stall);
             if (d->hSendBtn) {
                 SetWindowText(d->hSendBtn, ">");
                 InvalidateRect(d->hSendBtn, NULL, TRUE);
@@ -1339,6 +1364,7 @@ void ai_chat_dispatch_tick(AiChatData *d)
         d->dispatch_stall_reported = 0;
         d->dispatch_ambiguous_since_tick = 0;
         d->dispatch_ambiguous_reported = 0;
+        dispatch_alt_stall_reset(&d->alt_stall);
 
         ai_chat_batch_settle_rows(d, batch);
         ai_chat_batch_remove_recorded(d, d->active_state, batch, 1);

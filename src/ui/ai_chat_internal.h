@@ -13,6 +13,7 @@
 
 #include "ai_prompt.h"
 #include "ai_conv_guard.h"
+#include "dispatch_alt_stall.h"
 #include "thinking_mode.h"
 #include "ai_tools.h"
 #include "ai_tool_web_search.h"
@@ -280,6 +281,8 @@ typedef struct {
     DWORD dispatch_start_tick;
     DWORD dispatch_last_progress_tick;
     DWORD dispatch_last_diag_log_tick;
+    DispatchAltStall alt_stall;   /* the 3 s "full-screen program is open" status row (dispatch_alt_stall.h) */
+    int fullscreen_typing;        /* "ai_fullscreen_typing": ai_chat_set_fullscreen_typing() sets it; 0 until the host pushes it */
     int stream_phase;  /* 0=not started, 1=in thinking, 2=in content */
 
     /* AI notes for system prompt context */

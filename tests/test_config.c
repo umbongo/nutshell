@@ -3423,6 +3423,53 @@ int test_config_report_lists_missing_keys_in_order(void)
     TEST_END();
 }
 
+int test_config_fullscreen_typing_default_on(void)
+{
+    TEST_BEGIN();
+    Settings s;
+    memset(&s, 0, sizeof(s));
+    config_default_settings(&s);
+    ASSERT_EQ(s.ai_fullscreen_typing, 1);
+    TEST_END();
+}
+
+int test_config_fullscreen_typing_roundtrip(void)
+{
+    TEST_BEGIN();
+    Config *cfg = config_new_default();
+    cfg->settings.ai_fullscreen_typing = 0;
+    ASSERT_EQ(config_save(cfg, TMP_CFG), 0);
+    config_free(cfg);
+    char *txt = cfg_read_text();
+    ASSERT_NOT_NULL(txt);
+    if (txt) ASSERT_TRUE(strstr(txt, "\"ai_fullscreen_typing\": false") != NULL);
+    free(txt);
+    Config *back = config_load(TMP_CFG);
+    ASSERT_NOT_NULL(back);
+    if (back) ASSERT_EQ(back->settings.ai_fullscreen_typing, 0);
+    config_free(back);
+    remove(TMP_CFG);
+    TEST_END();
+}
+
+int test_config_fullscreen_typing_missing_is_reported(void)
+{
+    TEST_BEGIN();
+    Config *cfg = config_new_default();
+    cfg->settings.ai_fullscreen_typing = 0;
+    ASSERT_EQ(config_save(cfg, TMP_CFG), 0);
+    config_free(cfg);
+    ASSERT_TRUE(cfg_drop_key_line("ai_fullscreen_typing"));
+    ConfigLoadReport rep;
+    Config *back = config_load_report(TMP_CFG, &rep);
+    ASSERT_NOT_NULL(back);
+    if (back) ASSERT_EQ(back->settings.ai_fullscreen_typing, 1);
+    ASSERT_EQ(cfg_report_has_missing(&rep, "ai_fullscreen_typing"), 1);
+    config_free(back);
+    remove(TMP_CFG);
+    TEST_END();
+}
+
 int test_config_report_legacy_key_counts_present(void)
 {
     TEST_BEGIN();

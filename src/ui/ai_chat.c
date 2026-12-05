@@ -2733,6 +2733,14 @@ void ai_chat_set_runcmd_mode(HWND hwnd, int mode)
                      ? mode : AI_RUNCMD_AUTO;
 }
 
+void ai_chat_set_fullscreen_typing(HWND hwnd, int on)
+{
+    if (!hwnd || !IsWindow(hwnd)) return;
+    AiChatData *d = (AiChatData *)(LONG_PTR)GetWindowLongPtr(hwnd, GWLP_USERDATA);
+    if (!d) return;
+    d->fullscreen_typing = on ? 1 : 0;
+}
+
 /* Internal helper: perform the actual session switch (save/load/rebuild).
  * Safe to call even while busy — each thread targets its own session. */
 static void do_session_switch(AiChatData *d,

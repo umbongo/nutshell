@@ -325,6 +325,20 @@ static const SettingsHelp k_help[SH_COUNT] = {
       "Default: Automatic.",
       "Automatic",
       0, 0, 0u),
+    E(SH_AI_FULLSCREEN_TYPING, SETTINGS_PAGE_AI_BEHAVIOUR, SH_KIND_SETTING,
+      "Let the AI type at a prompt inside full-screen programs (tmux)",
+      NULL,
+      "Let the AI type at a prompt inside full-screen programs (tmux)\n\n"
+      "Lets queued AI commands run at a shell prompt inside tmux and "
+      "similar programs. Untick it if a program such as vim shows a line "
+      "that looks like a shell prompt: the AI would then type its command "
+      "into that program. You can tell it happened when AI commands appear "
+      "inside vim, less or another program instead of at the shell. With "
+      "it off, the AI waits while a full-screen program is open and the "
+      "panel asks you to leave the program or press Stop. The open AI "
+      "panel changes when you press Save.\nDefault: on.",
+      "on",
+      0, 0, 0u),
     E(SH_AI_POLICY_ALLOWED, SETTINGS_PAGE_AI_BEHAVIOUR, SH_KIND_SETTING,
       "Allowed:",
       NULL,

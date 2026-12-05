@@ -140,6 +140,11 @@ void ai_chat_set_tool_rounds(HWND hwnd, int rounds);
  * changes finishes as it was built. */
 void ai_chat_set_runcmd_mode(HWND hwnd, int mode);
 
+/* The setting "Let the AI type at a prompt inside full-screen programs"
+ * (settings.ai_fullscreen_typing, 0 or 1): whether the dispatcher counts a
+ * shell prompt on the alternate screen (tmux) as ready. Read at every tick. */
+void ai_chat_set_fullscreen_typing(HWND hwnd, int on);
+
 /* --ui-demo only: layer the canned approval queue(s) and small activity
  * flourishes onto a conversation already loaded via ai_chat_show()'s
  * initial_state or ai_chat_switch_session() (see ui_demo_build() in

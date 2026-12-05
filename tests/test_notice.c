@@ -166,6 +166,23 @@ int test_notice_upgrade_other_keys_and_none(void)
     TEST_END();
 }
 
+int test_notice_upgrade_fullscreen_typing_item(void)
+{
+    TEST_BEGIN();
+    Notice n;
+    ConfigLoadReport r;
+    Settings s;
+    config_default_settings(&s);
+    rep_init(&r, CONFIG_LOAD_OK);
+    rep_add(&r, "ai_fullscreen_typing");
+    ASSERT_EQ(notice_upgrade(&n, "1.3.12", &r, &s), 1);
+    ASSERT_EQ(n.item_count, 1);
+    ASSERT_STR_EQ(n.items[0].label,
+                  "Let the AI type at a prompt inside full-screen programs (tmux)");
+    ASSERT_STR_EQ(n.items[0].value, "on");
+    TEST_END();
+}
+
 int test_notice_upgrade_caps_items(void)
 {
     TEST_BEGIN();
