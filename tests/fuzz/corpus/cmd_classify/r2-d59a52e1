@@ -1,0 +1,1 @@
+PAGER='sh -c id' psql -c "select 1"

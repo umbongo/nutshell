@@ -1,0 +1,1 @@
+mysql -u !* -e "select 1"

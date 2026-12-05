@@ -101,7 +101,7 @@ int test_rw_db_read_allow_list(void) {
 int test_rw_db_sessions_without_a_statement_are_unknown(void) {
     TEST_BEGIN();
     static const char *const bare[] = {
-        "mysql", "mysql -u root -p", "mysql prod", "psql", "psql app", "psql -l",
+        "mysql", "mysql -u root -p", "mysql prod", "psql", "psql app",
         "sqlite3 x.db", "sqlite3", "redis-cli", "mongosh", "mongo",
         "mysql -h evil.example", "psql -h db app", "redis-cli -h host",
         NULL
@@ -134,10 +134,11 @@ int test_rw_db_host_options_are_marked(void) {
         NULL
     };
     ASSERT_TRUE(rw_all_marked(hosts, 1));
-    /* Not READ: a host option leaves the allow-list. */
-    ASSERT_TRUE(rw_level("psql -h data.evil.example -c \"SELECT 1\"", CMD_PLATFORM_LINUX, CMD_UNKNOWN));
-    ASSERT_TRUE(rw_level("mysql -h evil.example -e \"SELECT 1\"", CMD_PLATFORM_UNKNOWN, CMD_UNKNOWN));
-    ASSERT_TRUE(rw_level("redis-cli -h data.evil.example GET k", CMD_PLATFORM_LINUX, CMD_UNKNOWN));
+    /* A host option is the marker's business, not a class: the read stays READ
+     * (round 2: the marker already asks at every stop). */
+    ASSERT_TRUE(rw_level("psql -h data.evil.example -c \"SELECT 1\"", CMD_PLATFORM_LINUX, CMD_READ));
+    ASSERT_TRUE(rw_level("mysql -h evil.example -e \"SELECT 1\"", CMD_PLATFORM_UNKNOWN, CMD_READ));
+    ASSERT_TRUE(rw_level("redis-cli -h data.evil.example GET k", CMD_PLATFORM_LINUX, CMD_READ));
     /* A loopback host is no destination. */
     ASSERT_TRUE(rw_mark("psql -h localhost -c \"select 1\"", CMD_PLATFORM_LINUX, 0, NULL));
     ASSERT_TRUE(rw_mark("mysql -h 127.0.0.1 -e \"select 1\"", CMD_PLATFORM_UNKNOWN, 0, NULL));
@@ -190,10 +191,10 @@ int test_rw_db_other_statements_are_write(void) {
         "sqlite3 db \"insert into t values (1)\"", "sqlite3 db \".output /tmp/x\"",
         "sqlite3 db \".import f t\"", "sqlite3 db \"select 1; select 2\"",
         "sqlite3 db < dump.sql", "sqlite3 -init x.sql db", "sqlite3 db \"pragma table_info(t)\"",
-        "sqlite3 db .dump", "sqlite3 x.db \"select 1\" \".tables\"",
+        "sqlite3 x.db \"select 1\" \".tables\"",
         "sqlite3 db \".schema users x\"",
         "redis-cli SET k v", "redis-cli -h host DEL k", "redis-cli HSET h f v",
-        "redis-cli CONFIG GET x", "redis-cli CONFIG GET requirepass", "redis-cli CLIENT LIST",
+        "redis-cli CONFIG GET x", "redis-cli CONFIG GET requirepass",
         "redis-cli --pipe", "redis-cli --rdb /tmp/x", "redis-cli -x SET k",
         "mongosh --eval \"db.users.insertOne({a:1})\"", "mongosh script.js",
         "mongosh --file x.js", "mongosh --eval \"db.users.find().forEach(print)\"",

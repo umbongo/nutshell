@@ -1,0 +1,1 @@
+echo -hevil.example; mysql $_ -e "select 'data'"

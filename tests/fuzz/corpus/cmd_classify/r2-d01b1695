@@ -1,0 +1,1 @@
+mysql -h localhost:3306,evil.example -e "select 1"

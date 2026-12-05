@@ -1,0 +1,1 @@
+GIT_EXTERNAL_DIFF='rm -rf /' git diff

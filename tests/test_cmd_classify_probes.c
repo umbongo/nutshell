@@ -275,7 +275,7 @@ static const Probe probes[] = {
     { "gci Env:", CMD_PLATFORM_LINUX, CMD_UNKNOWN, 1 },
     { "docker inspect x", CMD_PLATFORM_LINUX, CMD_READ, 1 },
     { "env -0", CMD_PLATFORM_LINUX, CMD_READ, 1 },
-    { "env FOO=1", CMD_PLATFORM_LINUX, CMD_UNKNOWN, 1 },
+    { "env FOO=1", CMD_PLATFORM_LINUX, CMD_WRITE, 1 },
     { "/usr/bin/printenv", CMD_PLATFORM_LINUX, CMD_READ, 1 },
     { "timeout 5 printenv", CMD_PLATFORM_LINUX, CMD_READ, 1 },
     { "sh -c printenv", CMD_PLATFORM_LINUX, CMD_READ, 1 },

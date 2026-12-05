@@ -1,0 +1,1 @@
+echo '-o|sh'; psql -At -c "select 'id'" db "$_"
