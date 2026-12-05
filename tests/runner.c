@@ -3384,6 +3384,11 @@ int test_mouse_release_all_tracking_off(void);
 int test_mouse_encode_small_buffer(void);
 int test_mouse_release_clears_bit_when_nothing_sent(void);
 int test_mouse_default_release_clamped(void);
+int test_mouse_clamped_release_stores_clamped_cell(void);
+int test_mouse_two_held_buttons_motion_uses_lowest(void);
+int test_mouse_default_encoding_modifiers_on_release_and_motion(void);
+int test_term_init_mouse_modes_default(void);
+int test_term_reset_clears_utf8_and_urxvt_mouse_encodings(void);
 
 /* test_key_encode.c */
 int test_key_arrows_unmodified_normal(void);
@@ -5857,6 +5862,11 @@ int main(void) {
     failed += test_mouse_encode_small_buffer();
     failed += test_mouse_release_clears_bit_when_nothing_sent();
     failed += test_mouse_default_release_clamped();
+    failed += test_mouse_clamped_release_stores_clamped_cell();
+    failed += test_mouse_two_held_buttons_motion_uses_lowest();
+    failed += test_mouse_default_encoding_modifiers_on_release_and_motion();
+    failed += test_term_init_mouse_modes_default();
+    failed += test_term_reset_clears_utf8_and_urxvt_mouse_encodings();
 
     printf("\n--- Key Encode ---\n");
     failed += test_key_arrows_unmodified_normal();

@@ -222,6 +222,7 @@ typedef struct Session {
      * smooth-scroll mice send deltas below one notch, which would truncate to
      * zero lines each time (term_wheel_lines()). */
     int       wheel_accum;
+    int       hwheel_accum;     /* the horizontal wheel's own remainder */
     /* Mouse buttons a program has been told are down (xterm mouse
      * reporting, src/core/mouse_report.h). Reset in create_session(). */
     MouseTracker mouse;
@@ -1245,6 +1246,7 @@ static Session *create_session(int rows, int cols) {
     s->last_recv_tick        = 0;
     write_stats_init(&s->wstats);
     s->wheel_accum           = 0;
+    s->hwheel_accum          = 0;
     mouse_tracker_forget(&s->mouse);
     s->prev_bytes_read       = 0;
     s->next = g_session_list;
@@ -6903,6 +6905,8 @@ static LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lPara
                         return 0;
                     }
                     if (wr == MOUSE_ROUTE_ARROWS) {
+                        /* A dead tab has no connection to send them to. */
+                        if (!ms->io.ctx) return 0;
                         int lines = term_wheel_lines(delta, WHEEL_DELTA, 3, &ms->wheel_accum);
                         for (int i = 0; i < abs(lines); i++)
                             session_send_key(hwnd, lines > 0 ? NSK_UP : NSK_DOWN, 0, 0);
@@ -6932,14 +6936,13 @@ static LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lPara
             /* Horizontal wheel: only a program that has the mouse wants it. */
             Session *ms = g_active_session;
             if (!ms || !ms->term) break;
-            static int hwheel_accum = 0;
             POINT wp = { GET_X_LPARAM(lParam), GET_Y_LPARAM(lParam) };
             ScreenToClient(hwnd, &wp);
             MouseEvent wev = mouse_make_event(ms, MOUSE_EV_WHEEL, 3, wp.x, wp.y,
                                               (wParam & MK_CONTROL) != 0);
             if (mouse_route_of(ms, &wev, wParam) != MOUSE_ROUTE_REPORT) break;
             int notches = term_wheel_lines(GET_WHEEL_DELTA_WPARAM(wParam), WHEEL_DELTA, 1,
-                                           &hwheel_accum);
+                                           &ms->hwheel_accum);
             wev.button = notches > 0 ? 3 : 2;
             for (int i = 0; i < abs(notches); i++)
                 mouse_send_event(hwnd, ms, &wev);
@@ -6950,7 +6953,7 @@ static LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lPara
         case WM_RBUTTONDBLCLK:
         case WM_RBUTTONUP: {
             bool rpress = (msg != WM_RBUTTONUP);
-            if (msg == WM_RBUTTONDOWN && (GetKeyState(VK_MENU) & 0x8000)) alt_tap_mouse_press(&g_alt_tap);
+            if (rpress && (GetKeyState(VK_MENU) & 0x8000)) alt_tap_mouse_press(&g_alt_tap);
             Session *ms = g_active_session;
             if (ms && ms->term) {
                 MouseEvent rev = mouse_make_event(ms,
@@ -7005,7 +7008,7 @@ static LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lPara
                                           AI_DOCK_SPLITTER_PAD,
                                           my, g_tab_height)) {
                     g_ai_splitter_dragging = 1;
-                    SetCapture(hwnd);
+                    if (GetCapture() != hwnd) SetCapture(hwnd);   /* a reported button may hold it */
                     return 0;
                 }
             }
