@@ -448,7 +448,7 @@ static LRESULT CALLBACK TabsWndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM l
                     tooltip_build_text(e->status, e->title, e->host,
                                        e->username, elapsed, log_path,
                                        tip_buf, sizeof(tip_buf));
-                    if (e->stalled_bytes > 0)
+                    if (e->status == TAB_CONNECTED && e->stalled_bytes > 0)
                         tooltip_append_stall(tip_buf, sizeof(tip_buf), e->stalled_bytes);
                     ttt->lpszText = tip_buf;
                 } else {

@@ -5588,7 +5588,8 @@ static LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lPara
                                                                (unsigned long)GetTickCount(),
                                                                &stalled);
                             const WriteStallEvent ev = write_stall_step(&s->wstall, queued, stalled);
-                            const int tidx_st = tabs_find(g_hwndTabs, s);
+                            const int tidx_st = (ev != WRITE_STALL_NONE || s->wstall.shown)
+                                              ? tabs_find(g_hwndTabs, s) : -1;
                             if (ev == WRITE_STALL_BEGIN)
                                 DLOG(DLOG_SSH, DLOG_INFO, s->log_id, "ssh.write_stalled",
                                      "queued=%llu", (unsigned long long)queued);
