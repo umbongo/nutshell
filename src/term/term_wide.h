@@ -57,6 +57,15 @@ int term_unit_start(const TermRow *row, int cols, int col);
 /* 2 for a lead whose continuation follows, else 1. */
 int term_unit_cells(const TermRow *row, int cols, int col);
 
+/* The text of the cell at col as UTF-8 into out (room for TERM_CELL_TEXT_MAX):
+ * the base as cell_text_codepoint maps it, then its marks. Returns the byte
+ * count; 0 for a continuation. No NUL is written. */
+size_t term_cell_text(const TermRow *row, int col, char *out);
+
+/* The columns of a row of `cols` that hold text: cols, less 1 when wide_pad
+ * is set and the last cell is blank (the pad is not text). */
+int term_row_text_cols(const TermRow *row, int cols);
+
 /* Whether the cell at (screen_row, col) is part of the cursor's character: the
  * cursor is visible, the view is at the live screen (scrollback_offset 0), the
  * rows match and both columns have the same unit start (the cursor's column

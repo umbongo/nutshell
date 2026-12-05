@@ -4085,3 +4085,20 @@ int test_runcmd_cancel_cause_row_session_ended(void)
     }
     TEST_END();
 }
+
+int test_runcmd_capture_wide_and_marks(void)
+{
+    TEST_BEGIN();
+    Terminal *t = term_init(10, 40, 100);
+    RunCmdCapture c;
+    memset(&c, 0, sizeof c);
+    rc_feed(t, "$ ");
+    runcmd_capture_start(&c, t);
+    rc_feed(t, "ls\r\n\xE4\xB8\xAD\xE6\x96\x87 e\xCC\x81\r\n$ ");
+    ASSERT_EQ(runcmd_capture_take(&c, t, "ls", 4096), 1);
+    ASSERT_NOT_NULL(c.head);
+    ASSERT_STR_EQ(c.head, "\xE4\xB8\xAD\xE6\x96\x87 e\xCC\x81");
+    cap_free(&c);
+    term_free(t);
+    TEST_END();
+}

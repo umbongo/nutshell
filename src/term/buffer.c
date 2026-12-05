@@ -1254,13 +1254,17 @@ static int term_cursor_row_text(const Terminal *term, char *buf, size_t buf_size
     int n = col;
     if (n > (int)buf_size - 1) n = (int)buf_size - 1;
     int start = col - n;
+    int out = 0;
     for (int i = 0; i < n; i++) {
         uint32_t cp = row->cells[start + i].codepoint;
-        if (cp == 0) buf[i] = ' ';
-        else if (cp < 0x80) buf[i] = (char)cp;
-        else buf[i] = '?';
+        if (cp == TERM_CELL_CONT) continue;     /* one '?' per wide character */
+        if (i == n - 1 && row->wide_pad && start + i == term->cols - 1 && cp == 0)
+            continue;                           /* the pad is not text */
+        if (cp == 0) buf[out++] = ' ';
+        else if (cp < 0x80) buf[out++] = (char)cp;
+        else buf[out++] = '?';
     }
-    buf[n] = '\0';
+    buf[out] = '\0';
 
     return 1;
 }

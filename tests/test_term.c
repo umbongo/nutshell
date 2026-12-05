@@ -1951,3 +1951,25 @@ int test_term_non_sgr_csi_with_colon_is_ignored(void) {
     term_free(t);
     TEST_END();
 }
+
+int test_term_at_prompt_wide(void) {
+    TEST_BEGIN();
+    Terminal *t = term_init(24, 80, 100);
+    const char *p = "\xE4\xB8\xAD\xE6\x96\x87$ ";
+    term_process(t, p, strlen(p));
+    ASSERT_EQ(term_at_prompt(t), 1);
+    term_free(t);
+    TEST_END();
+}
+
+int test_term_at_prompt_cursor_on_continuation(void) {
+    TEST_BEGIN();
+    Terminal *t = term_init(24, 80, 100);
+    const char *p = "\xE4\xB8\xAD\xE6\x96\x87$ ";
+    term_process(t, p, strlen(p));
+    term_process(t, "\x1b[1;4H", 6);   /* col index 3: the continuation of the second wide char */
+    ASSERT_EQ(t->cursor.col, 3);
+    ASSERT_EQ(term_at_prompt(t), 0);
+    term_free(t);
+    TEST_END();
+}
