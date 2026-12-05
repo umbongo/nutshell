@@ -46,7 +46,8 @@ int test_vais_provider_table(void)
     ASSERT_STR_EQ(p[n - 1].id, "custom");
     ASSERT_TRUE(voice_ais_provider_find("mistral") != NULL);
     ASSERT_TRUE(voice_ais_provider_find("custom") != NULL);
-    ASSERT_NULL(voice_ais_provider_find("openai"));
+    ASSERT_TRUE(voice_ais_provider_find("openai") != NULL);
+    ASSERT_TRUE(voice_ais_provider_find("siliconflow") != NULL);
     ASSERT_NULL(voice_ais_provider_find("groq"));
     ASSERT_NULL(voice_ais_provider_find(""));
     ASSERT_NULL(voice_ais_provider_find(NULL));
@@ -149,8 +150,8 @@ int test_vais_unknown_provider(void)
     static Settings s;
     VoiceAisTarget t;
     char err[200];
-    static const char *const ids[] = {"openai", "gemini", "groq", ""};
-    for (size_t i = 0; i < 4; i++) {
+    static const char *const ids[] = {"gemini", "groq", ""};
+    for (size_t i = 0; i < 3; i++) {
         base_settings(&s);
         snprintf(s.voice_tts_provider, sizeof s.voice_tts_provider, "%s", ids[i]);
         snprintf(s.tts_api_key, sizeof s.tts_api_key, "k");
@@ -1742,5 +1743,32 @@ int test_vais_same_origin(void)
     ASSERT_EQ(voice_ais_same_origin("https://h.example/v1", "https://H.Example/other"), 1);
     ASSERT_EQ(voice_ais_same_origin("https://h.example", "https://o.example"), 0);
     ASSERT_EQ(voice_ais_same_origin("nonsense", "https://h.example"), 0);
+    TEST_END();
+}
+
+int test_vais_openai_defaults(void)
+{
+    TEST_BEGIN();
+    Settings s;
+    VoiceAisTarget t;
+    base_settings(&s);
+    snprintf(s.voice_tts_provider, sizeof s.voice_tts_provider, "openai");
+    snprintf(s.stt_api_key, sizeof s.stt_api_key, "k");     /* shared at the default base */
+    ASSERT_EQ(voice_ais_resolve(&s, &t, NULL, 0), 1);
+    ASSERT_STR_EQ(t.voice, "marin");
+    ASSERT_STR_EQ(t.model, "gpt-4o-mini-tts");
+    ASSERT_STR_EQ(t.url, "https://api.openai.com/v1/audio/speech");
+    TEST_END();
+}
+
+int test_vais_openai_shares_stt_key(void)
+{
+    TEST_BEGIN();
+    Settings s;
+    base_settings(&s);
+    snprintf(s.voice_tts_provider, sizeof s.voice_tts_provider, "openai");
+    ASSERT_EQ(voice_ais_key_shared(&s), VAIS_KEY_STT);
+    snprintf(s.voice_tts_base, sizeof s.voice_tts_base, "https://proxy.example.com/v1");
+    ASSERT_EQ(voice_ais_key_shared(&s), VAIS_KEY_OWN);
     TEST_END();
 }

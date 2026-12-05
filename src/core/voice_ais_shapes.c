@@ -68,10 +68,22 @@ char *voice_ais_body(const VoiceAisTarget *t, const char *text, size_t len, size
             out_lit(&o, "{\"model\":");
             out_str(&o, t->model, model_len);
             out_lit(&o, ",\"voice\":");
-            out_str(&o, t->voice, voice_len);
+            if ((t->flags & VAIS_F_MODEL_VOICE) && strchr(t->voice, ':') == NULL) {
+                /* "<model>:<voice>", composed here and never stored (SiliconFlow) */
+                char *mv = (char *)malloc(model_len + 1 + voice_len + 1);
+                if (!mv) { o.ok = 0; }
+                else {
+                    snprintf(mv, model_len + 1 + voice_len + 1, "%s:%s", t->model, t->voice);
+                    out_str(&o, mv, model_len + 1 + voice_len);
+                    free(mv);
+                }
+            } else {
+                out_str(&o, t->voice, voice_len);
+            }
             out_lit(&o, ",\"input\":");
             out_str(&o, mapped, len);
             out_lit(&o, ",\"response_format\":\"" CUSTOM_FORMAT "\"");
+            if (t->flags & VAIS_F_RATE_24K) out_lit(&o, ",\"sample_rate\":24000");
             if (t->send_instructions && style_len) {
                 out_lit(&o, ",\"instructions\":");
                 out_str(&o, t->style, style_len);

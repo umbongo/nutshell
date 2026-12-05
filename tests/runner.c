@@ -3419,11 +3419,18 @@ int test_vais_set_provider(void);
 int test_vais_save_normalise_base(void);
 int test_vais_resolve_builtin_binding_too_long(void);
 int test_vais_same_origin(void);
+int test_vais_openai_defaults(void);
+int test_vais_openai_shares_stt_key(void);
 /* test_voice_ais_shapes.c */
 int test_vais_auth_line(void);
 int test_vais_auth_line_refuses(void);
 int test_vais_shape_headers(void);
 int test_vais_key_header_safe(void);
+int test_vais_body_openai_gpt_style(void);
+int test_vais_resolve_openai_tts1_no_instructions(void);
+int test_vais_body_siliconflow(void);
+int test_vais_resolve_siliconflow_no_style(void);
+int test_vais_body_openai_nasty(void);
 
 /* test_mouse_report.c */
 int test_mouse_modes_defaults(void);
@@ -9892,6 +9899,13 @@ int main(void) {
     failed += test_vais_auth_line_refuses();
     failed += test_vais_shape_headers();
     failed += test_vais_key_header_safe();
+    failed += test_vais_body_openai_gpt_style();
+    failed += test_vais_resolve_openai_tts1_no_instructions();
+    failed += test_vais_body_siliconflow();
+    failed += test_vais_resolve_siliconflow_no_style();
+    failed += test_vais_body_openai_nasty();
+    failed += test_vais_openai_defaults();
+    failed += test_vais_openai_shares_stt_key();
     failed += test_selftest_all_configs_clean();
     failed += test_framework_skip_after_failure_fails();
     failed += test_dlog_configure_registers_the_tts_key_as_a_secret();

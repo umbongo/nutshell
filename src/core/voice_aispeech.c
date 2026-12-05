@@ -21,9 +21,20 @@ static const char *const k_mistral_voices[] = {
 static const char *const k_custom_models[] = {"kokoro", NULL};
 static const char *const k_custom_voices[] = {"bf_emma", "af_heart", NULL};
 
+static const char *const k_openai_models[] = {"gpt-4o-mini-tts", "tts-1", "tts-1-hd", NULL};
+static const char *const k_openai_voices[] = {"marin", "cedar", "coral", "alloy", NULL};
+static const char *const k_silicon_models[] = {
+    "FunAudioLLM/CosyVoice2-0.5B", "fishaudio/fish-speech-1.5", "IndexTeam/IndexTTS-2", NULL};
+static const char *const k_silicon_voices[] = {"anna", "claire", "alex", "david", NULL};
+
 static const VoiceAisProvider k_providers[] = {
     {"mistral", "Mistral", "https://api.mistral.ai/v1", SPEECH_SUFFIX, k_mistral_models,
      k_mistral_voices, VAIS_SHAPE_MISTRAL, VAIS_AUTH_BEARER, 1, 1, 0, 0},
+    {"openai", "OpenAI", "https://api.openai.com/v1", SPEECH_SUFFIX, k_openai_models,
+     k_openai_voices, VAIS_SHAPE_OPENAI, VAIS_AUTH_BEARER, 1, 1, 1, 0},
+    {"siliconflow", "SiliconFlow", "https://api.siliconflow.com/v1", SPEECH_SUFFIX,
+     k_silicon_models, k_silicon_voices, VAIS_SHAPE_OPENAI, VAIS_AUTH_BEARER, 1, 1, 0,
+     VAIS_F_RATE_24K | VAIS_F_MODEL_VOICE},
     {"custom", "Custom", "", SPEECH_SUFFIX, k_custom_models, k_custom_voices, VAIS_SHAPE_OPENAI,
      VAIS_AUTH_BEARER, 0, 1, 1, 0},
 };
@@ -359,7 +370,10 @@ int voice_ais_resolve(const Settings *s, VoiceAisTarget *t, char *err, size_t ca
                                           : (p->has_model && p->models ? p->models[0] : ""));
         snprintf(t->voice, sizeof t->voice, "%s",
                  s->voice_ai_voice[0] ? s->voice_ai_voice : p->voices[0]);
-        if (p->style && !blank(s->voice_ai_style)) {
+        /* OpenAI documents instructions for its gpt- models only; any other model drops the
+         * style silently (spec 6.1). */
+        if (p->style && !blank(s->voice_ai_style) &&
+            (strcmp(p->id, "openai") != 0 || strncmp(t->model, "gpt-", 4) == 0)) {
             snprintf(t->style, sizeof t->style, "%s", s->voice_ai_style);
             t->send_instructions = 1;
         }

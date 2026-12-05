@@ -1,7 +1,9 @@
 /* tests/test_voice_ais_shapes.c -- the speech auth lines and shape headers. */
 #include "test_framework.h"
+#include "config.h"
 #include "voice_aispeech.h"
 #include "voice_ais_shapes.h"
+#include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 
@@ -71,5 +73,119 @@ int test_vais_key_header_safe(void)
     char *l = voice_ais_auth_line(VAIS_AUTH_XI, "sk-abc123", &cap);
     ASSERT_NOT_NULL(l);
     free(l);
+    TEST_END();
+}
+
+/* ---- request bodies, the OpenAI group ---- */
+
+static const char k_nasty[] =
+    "He said \"hi\" \\ \x01\t & <b> 'q' [x] caf\xC3\xA9 \xE4\xBD\xA0\xE5\xA5\xBD";
+
+static void shapes_settings(Settings *s, const char *provider, const char *model,
+                            const char *voice, const char *style)
+{
+    memset(s, 0, sizeof *s);
+    snprintf(s->voice_tts_provider, sizeof s->voice_tts_provider, "%s", provider);
+    snprintf(s->voice_ai_tts_model, sizeof s->voice_ai_tts_model, "%s", model);
+    snprintf(s->voice_ai_voice, sizeof s->voice_ai_voice, "%s", voice);
+    snprintf(s->voice_ai_style, sizeof s->voice_ai_style, "%s", style);
+    snprintf(s->tts_api_key, sizeof s->tts_api_key, "k");
+    voice_ais_binding(s, s->tts_api_key_for, sizeof s->tts_api_key_for);
+}
+
+int test_vais_body_openai_gpt_style(void)
+{
+    TEST_BEGIN();
+    Settings s;
+    VoiceAisTarget t;
+    shapes_settings(&s, "openai", "gpt-4o-mini-tts", "marin", "calm");
+    ASSERT_EQ(voice_ais_resolve(&s, &t, NULL, 0), 1);
+    ASSERT_EQ(t.send_instructions, 1);
+    char *b = voice_ais_body(&t, "Hello.", 6, NULL);
+    ASSERT_NOT_NULL(b);
+    if (b) {
+        ASSERT_STR_EQ(b, "{\"model\":\"gpt-4o-mini-tts\",\"voice\":\"marin\",\"input\":\"Hello.\","
+                         "\"response_format\":\"wav\",\"instructions\":\"calm\"}");
+        free(b);
+    }
+    TEST_END();
+}
+
+int test_vais_resolve_openai_tts1_no_instructions(void)
+{
+    TEST_BEGIN();
+    Settings s;
+    VoiceAisTarget t;
+    shapes_settings(&s, "openai", "tts-1", "marin", "calm");
+    ASSERT_EQ(voice_ais_resolve(&s, &t, NULL, 0), 1);
+    ASSERT_EQ(t.send_instructions, 0);
+    char *b = voice_ais_body(&t, "Hello.", 6, NULL);
+    ASSERT_NOT_NULL(b);
+    if (b) {
+        ASSERT_TRUE(strstr(b, "instructions") == NULL);
+        free(b);
+    }
+    TEST_END();
+}
+
+int test_vais_body_siliconflow(void)
+{
+    TEST_BEGIN();
+    Settings s;
+    VoiceAisTarget t;
+    shapes_settings(&s, "siliconflow", "FunAudioLLM/CosyVoice2-0.5B", "anna", "");
+    ASSERT_EQ(voice_ais_resolve(&s, &t, NULL, 0), 1);
+    char *b = voice_ais_body(&t, "Hello.", 6, NULL);
+    ASSERT_NOT_NULL(b);
+    if (b) {
+        ASSERT_STR_EQ(b, "{\"model\":\"FunAudioLLM/CosyVoice2-0.5B\","
+                         "\"voice\":\"FunAudioLLM/CosyVoice2-0.5B:anna\",\"input\":\"Hello.\","
+                         "\"response_format\":\"wav\",\"sample_rate\":24000}");
+        free(b);
+    }
+    /* the composed voice is never stored */
+    ASSERT_STR_EQ(t.voice, "anna");
+    shapes_settings(&s, "siliconflow", "FunAudioLLM/CosyVoice2-0.5B", "speech:my-voice:abc", "");
+    ASSERT_EQ(voice_ais_resolve(&s, &t, NULL, 0), 1);
+    b = voice_ais_body(&t, "Hello.", 6, NULL);
+    ASSERT_NOT_NULL(b);
+    if (b) {
+        ASSERT_TRUE(strstr(b, "\"voice\":\"speech:my-voice:abc\"") != NULL);
+        free(b);
+    }
+    TEST_END();
+}
+
+int test_vais_resolve_siliconflow_no_style(void)
+{
+    TEST_BEGIN();
+    Settings s;
+    VoiceAisTarget t;
+    shapes_settings(&s, "siliconflow", "FunAudioLLM/CosyVoice2-0.5B", "anna", "calm");
+    ASSERT_EQ(voice_ais_resolve(&s, &t, NULL, 0), 1);
+    ASSERT_EQ(t.send_instructions, 0);
+    char *b = voice_ais_body(&t, "Hello.", 6, NULL);
+    ASSERT_NOT_NULL(b);
+    if (b) {
+        ASSERT_TRUE(strstr(b, "instructions") == NULL);
+        free(b);
+    }
+    TEST_END();
+}
+
+int test_vais_body_openai_nasty(void)
+{
+    TEST_BEGIN();
+    Settings s;
+    VoiceAisTarget t;
+    shapes_settings(&s, "openai", "gpt-4o-mini-tts", "marin", "");
+    ASSERT_EQ(voice_ais_resolve(&s, &t, NULL, 0), 1);
+    char *b = voice_ais_body(&t, k_nasty, sizeof k_nasty - 1, NULL);
+    ASSERT_NOT_NULL(b);
+    if (b) {
+        ASSERT_TRUE(strstr(b, "\"input\":\"He said \\\"hi\\\" \\\\ \\u0001\\t & <b> 'q' (x) "
+                              "caf\xC3\xA9 \xE4\xBD\xA0\xE5\xA5\xBD\",") != NULL);
+        free(b);
+    }
     TEST_END();
 }
