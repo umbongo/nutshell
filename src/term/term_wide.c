@@ -186,7 +186,7 @@ bool term_cell_has_cursor(const Terminal *term, int screen_row, int col) {
     if (screen_row < 0 || screen_row >= term->rows || col < 0 || col >= term->cols) return false;
     const TermRow *row = term->lines[term_screen_to_phys(term, screen_row)];
     int cc = term->cursor.col;
-    if (cc > term->cols - 1) cc = term->cols - 1;
+    if (cc >= term->cols) return false;   /* a pending wrap draws no cursor */
     if (cc < 0) cc = 0;
     if (!row) return col == cc;
     return term_unit_start(row, term->cols, col) == term_unit_start(row, term->cols, cc);

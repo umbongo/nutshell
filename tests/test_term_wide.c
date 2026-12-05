@@ -227,6 +227,19 @@ int test_unit_start_and_cells(void) {
     TEST_END();
 }
 
+int test_cell_has_cursor_pending_wrap_none(void) {
+    TEST_BEGIN();
+    Terminal *t = term_init(3, 10, 10);
+    t->cursor.row = 1;
+    t->cursor.col = 10;
+    t->cursor.visible = true;
+    for (int c = 0; c < 10; c++) ASSERT_FALSE(term_cell_has_cursor(t, 1, c));
+    t->cursor.col = 9;
+    ASSERT_TRUE(term_cell_has_cursor(t, 1, 9));
+    term_free(t);
+    TEST_END();
+}
+
 int test_cell_has_cursor_either_half(void) {
     TEST_BEGIN();
     Terminal *t = term_init(3, 10, 10);

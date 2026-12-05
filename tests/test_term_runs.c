@@ -26,11 +26,8 @@ static void styles_init(TermRunStyle *st, int n) {
     }
 }
 
-static TermRun *g_run;
-static TermRun *run(void) {
-    if (!g_run) g_run = (TermRun *)malloc(sizeof(TermRun));
-    return g_run;
-}
+static TermRun g_run;
+static TermRun *run(void) { return &g_run; }
 
 int test_runs_ascii_one_wchar_per_cell(void) {
     TEST_BEGIN();
@@ -165,6 +162,34 @@ int test_runs_buffer_full_never_splits(void) {
     TEST_END();
 }
 
+int test_runs_buffer_full_large_units(void) {
+    TEST_BEGIN();
+    int cols = 1200;
+    Terminal *t = term_init(2, cols, 10);
+    for (int i = 0; i < cols; i++) {
+        term_process(t, "e", 1);
+        for (int m = 0; m < 16; m++) term_process(t, "\xCC\x81", 2);
+    }
+    TermRunStyle *st = (TermRunStyle *)malloc(sizeof(TermRunStyle) * (size_t)cols);
+    styles_init(st, cols);
+    TermRun *o = run();
+    int col = 0, runs = 0;
+    while (col < cols && term_run_next(row0(t), cols, col, cols, CW, st, o)) {
+        ASSERT_TRUE(o->n <= TERM_RUN_MAX);
+        ASSERT_EQ(o->start_col, col);
+        ASSERT_EQ(o->n, 17 * (o->end_col - o->start_col));
+        ASSERT_TRUE(o->end_col > o->start_col);
+        col = o->end_col;
+        runs++;
+        if (_tf_local_fail) break;
+    }
+    ASSERT_EQ(col, cols);
+    ASSERT_TRUE(runs >= 20);
+    free(st);
+    term_free(t);
+    TEST_END();
+}
+
 int test_runs_pair_clean_only_if_both(void) {
     TEST_BEGIN();
     Terminal *t = mk(4, "\xE4\xB8\xAD" "ab");
@@ -223,6 +248,5 @@ int test_runs_none_left(void) {
     ASSERT_TRUE(term_run_next(row0(t), 4, 0, 4, CW, st, o));
     ASSERT_EQ(o->start_col, 3);
     term_free(t);
-    free(g_run); g_run = NULL;
     TEST_END();
 }

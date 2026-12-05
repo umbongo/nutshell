@@ -326,6 +326,7 @@ builder**. The renderer then only resolves colours, calls it and draws. The cont
   rectangle whose left edge falls mid-pair redraws the whole glyph (GDI clips to the update
   region). A run never ends between a lead and its continuation. A unit that would overflow the
   WCHAR buffer ends the run before it, never split.
+- **C1 controls** U+0080-U+009F that reach a cell draw as a space, matching copy.
 - **A pair's style is its lead's.** Cursor and selection are resolved so that both halves agree
   (below). The run breaks on a style change only between units.
 - **Dirtiness:** a pair is clean only if both halves are clean in the display buffer, so the
