@@ -2,6 +2,7 @@
 #include "xmalloc.h"
 #include "shell_prompt.h"
 #include "dlog.h"
+#include "term_wide.h"
 #include <limits.h>
 #include <string.h>
 #include <stdlib.h>
@@ -17,6 +18,10 @@ void term_set_calloc(TermCallocFn fn) {
     s_calloc = fn;
 }
 
+void *term_calloc(size_t n, size_t size) {
+    return (s_calloc ? s_calloc : calloc)(n, size);
+}
+
 static TermRow *term_row_alloc(int cols) {
     TermRow *row = xmalloc(sizeof(TermRow));
     row->cells = xcalloc((size_t)cols, sizeof(TermCell));
@@ -24,17 +29,21 @@ static TermRow *term_row_alloc(int cols) {
     row->dirty = true;
     row->wrapped = false;
     row->gen = 0;
+    row->wide_pad = false;
+    row->marks = NULL;
     return row;
 }
 
 static void term_row_free(TermRow *row) {
     if (row) {
+        term_marks_free(row);
         free(row->cells);
         free(row);
     }
 }
 
 static void term_row_fill(TermRow *row, int cols, TermAttr attr) {
+    term_marks_free(row);
     for (int i = 0; i < cols; i++) {
         row->cells[i].codepoint = 0; // Empty
         row->cells[i].attr = attr;
@@ -42,6 +51,7 @@ static void term_row_fill(TermRow *row, int cols, TermAttr attr) {
     row->len = 0;
     row->dirty = true;
     row->wrapped = false;
+    row->wide_pad = false;
 }
 
 /* A new row, filled as term_row_fill() fills one, through the replaceable
