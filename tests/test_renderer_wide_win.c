@@ -40,6 +40,10 @@ int test_renderer_pair_draws_one_glyph_win(void)
 
     Terminal *term = term_init(2, COLS, 0);
     ASSERT_NOT_NULL(term);
+    if (!term) {
+        renderer_free(&r);
+        TEST_END();
+    }
     term->cursor.visible = false;
     /* U+4E2D (two columns), then 'a' in column 2. */
     term_process(term, "\xE4\xB8\xAD" "a", 4);
@@ -58,6 +62,14 @@ int test_renderer_pair_draws_one_glyph_win(void)
     void *bits = NULL;
     HBITMAP bmp = CreateDIBSection(mem, &bmi, DIB_RGB_COLORS, &bits, NULL, 0);
     ASSERT_NOT_NULL(bits);
+    if (!bits) {
+        if (bmp) DeleteObject(bmp);
+        DeleteDC(mem);
+        ReleaseDC(NULL, screen);
+        term_free(term);
+        renderer_free(&r);
+        TEST_END();
+    }
     HGDIOBJ old = SelectObject(mem, bmp);
 
     RECT rc = { 0, 0, w, h };
@@ -71,9 +83,11 @@ int test_renderer_pair_draws_one_glyph_win(void)
     COLORREF bg = RGB(corner[2], corner[1], corner[0]);
     int stride = w * 4;
     int wide = ink_in(px, stride, r.charHeight, r.charWidth, 0, 2, bg);
+    int col1 = ink_in(px, stride, r.charHeight, r.charWidth, 1, 2, bg);
     int a    = ink_in(px, stride, r.charHeight, r.charWidth, 2, 3, bg);
     int past = ink_in(px, stride, r.charHeight, r.charWidth, 3, COLS, bg);
     ASSERT_TRUE(wide > 0);   /* the pair's glyph, in columns 0 and 1 */
+    ASSERT_TRUE(col1 > 0);   /* the pair's right half is not clipped away */
     ASSERT_TRUE(a > 0);      /* 'a' lands in column 2 */
     ASSERT_EQ(past, 0);      /* nothing spills right of it */
 
