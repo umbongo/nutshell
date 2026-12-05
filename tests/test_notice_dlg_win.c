@@ -582,6 +582,8 @@ int test_notice_dlg_ask_escape_win(void)
     notice_save_thinking_ask(&n);
     ASSERT_EQ(run_ask(NULL, &n, PLAN_ESC), -1);
     ASSERT_FALSE(IsWindow(g_dlg));
+    ASSERT_EQ(run_ask(NULL, &n, PLAN_CLOSE_BOX), -1);   /* the close box cancels too */
+    ASSERT_FALSE(IsWindow(g_dlg));
     TEST_END();
 }
 
