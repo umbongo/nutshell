@@ -445,3 +445,24 @@ int test_tn_session_echo_precedes_server_reply(void)
     term_free(t);
     TEST_END();
 }
+
+int test_telnet_reply_write_keeps_login_armed(void)
+{
+    TEST_BEGIN();
+    Terminal *t = term_init(24, 80, 100);
+    TnSession *s = mk("admin", "pw");
+    ASSERT_EQ(tn_session_login_armed(s), 1);
+    const char *r = "\x1b]11;rgb:1e1e/1e1e/2e2e\x07";
+    ASSERT_EQ(tn_session_reply_write(s, r, 24), 24);
+    ASSERT_EQ(tn_session_login_armed(s), 1);
+    size_t n = 0;
+    const unsigned char *q = tn_session_outq(s, &n);
+    ASSERT_EQ((int)n, 24);
+    ASSERT_TRUE(memcmp(q, r, 24) == 0);
+    tn_session_outq_consume(s, n);
+    ASSERT_EQ(tn_session_user_write(s, "a", 1), 1);
+    ASSERT_EQ(tn_session_login_armed(s), 0);
+    tn_session_free(s);
+    term_free(t);
+    TEST_END();
+}

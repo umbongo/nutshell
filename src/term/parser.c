@@ -397,7 +397,35 @@ static void handle_sgr(Terminal *term) {
 
 /* ---- OSC / Private-mode helpers ------------------------------------------ */
 
-static void process_osc(Terminal *term)
+/* Adds one reply for the host, whole or not at all. */
+static void reply_append(Terminal *term, int code, const char *data, size_t len)
+{
+    if (len > sizeof(term->reply) - term->reply_len) {
+        DLOG(DLOG_TERM, DLOG_DEBUG, term->log_id, "term.reply_dropped",
+             "bytes=%d", (int)len);
+        return;
+    }
+    memcpy(term->reply + term->reply_len, data, len);
+    term->reply_len += len;
+    DLOG(DLOG_TERM, DLOG_DEBUG, term->log_id, "term.reply",
+         "code=%d bytes=%d", code, (int)len);
+}
+
+/* OSC 10 / 11 with the text "?": answer with the theme's colour, ended the
+ * way the query was (ESC \ when st, else BEL). */
+static void osc_colour_query(Terminal *term, int code, bool st)
+{
+    if (!term->default_colors_set) return;
+    uint32_t rgb = (code == 10) ? term->default_fg : term->default_bg;
+    unsigned r = (rgb >> 16) & 0xFFu, g = (rgb >> 8) & 0xFFu, b = rgb & 0xFFu;
+    char tmp[64];
+    int n = snprintf(tmp, sizeof(tmp), "\x1b]%d;rgb:%02x%02x/%02x%02x/%02x%02x%s",
+                     code, r, r, g, g, b, b, st ? "\x1b\\" : "\x07");
+    if (n > 0 && (size_t)n < sizeof(tmp)) reply_append(term, code, tmp, (size_t)n);
+}
+
+/* st: the sequence ended with ESC (ST), not BEL. */
+static void process_osc(Terminal *term, bool st)
 {
     /* OSC buffer format: "Ps;Pt" where Ps is numeric code, Pt is text */
     int semi = -1;
@@ -418,9 +446,22 @@ static void process_osc(Terminal *term)
 
     if (code == 0 || code == 2) {
         const char *text = term->osc_buffer + semi + 1;
-        (void)snprintf(term->title, sizeof(term->title), "%s", text);
+        size_t n = strlen(text);
+        if (n > sizeof(term->title) - 1u) {
+            n = sizeof(term->title) - 1u;
+            /* never cut inside a UTF-8 sequence: text[n] is the first byte
+             * dropped, so while it is a continuation byte step back to the
+             * lead byte, which goes too */
+            while (n > 0 && ((unsigned char)text[n] & 0xC0u) == 0x80u) n--;
+        }
+        memcpy(term->title, text, n);
+        term->title[n] = '\0';
+        term->title_seq++;
         DLOG_CONTENT(DLOG_TERM, DLOG_DEBUG, term->log_id, "term.title", "text",
                      text, strlen(text));
+    } else if (code == 10 || code == 11) {
+        const char *text = term->osc_buffer + semi + 1;
+        if (text[0] == '?' && text[1] == '\0') osc_colour_query(term, code, st);
     }
 osc_done:
     term->osc_len = 0;
@@ -1056,10 +1097,10 @@ void term_process(Terminal *term, const char *data, size_t len) {
 
             case TERM_STATE_OSC:
                 if (c == 0x07) { /* BEL terminates OSC */
-                    process_osc(term);
+                    process_osc(term, false);
                     term->state = TERM_STATE_NORMAL;
                 } else if (c == 0x1B) { /* ESC starts ST (ESC \) — process OSC now */
-                    process_osc(term);
+                    process_osc(term, true);
                     term->state = TERM_STATE_ESC; /* consume the following '\' */
                 } else if (c == 0x18 || c == 0x1A) {
                     term->state = TERM_STATE_NORMAL; /* abandoned unprocessed */

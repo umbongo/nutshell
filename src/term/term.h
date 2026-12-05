@@ -118,6 +118,17 @@ typedef struct {
 
     /* Window title (set by OSC 0/2) */
     char title[128];
+    /* Bumped by every OSC 0/2 and by term_clear_title; the window compares it
+     * to know when the caption needs rebuilding. */
+    uint32_t title_seq;
+
+    /* Replies owed to the host (OSC 10/11 colour queries), written out by the
+     * window after each poll (term_take_reply). Whole replies only. */
+    char   reply[256];
+    size_t reply_len;
+    /* The theme's terminal colours (0xRRGGBB), the answer to OSC 10/11. */
+    uint32_t default_fg, default_bg;
+    bool     default_colors_set;
 
     /* Terminal modes */
     bool app_cursor_keys; /* ?1h/l  — application cursor key sequences */
@@ -258,6 +269,15 @@ void term_clear_scrollback(Terminal *term);
 void term_reset(Terminal *term);
 /* Back to the default mouse modes (none, alt-scroll on); nothing else changes. */
 void term_reset_mouse(Terminal *term);
+/* Copies the pending replies to buf and empties them; returns their length.
+ * Returns 0 when there are none, or when cap < reply_len (then they are kept). */
+size_t term_take_reply(Terminal *term, char *buf, size_t cap);
+/* Forgets pending replies (a transport closed: they belong to a dead host). */
+void term_drop_reply(Terminal *term);
+/* The colours OSC 10/11 queries are answered with; until set, none is. */
+void term_set_default_colors(Terminal *term, uint32_t fg, uint32_t bg);
+/* Title to "" and title_seq++ (a new connection starts with no title). */
+void term_clear_title(Terminal *term);
 /* Tab stops back to the default, every 8 columns (term_init, RIS). */
 void term_tabs_reset(Terminal *term);
 void term_scroll_up(Terminal *term, int top, int bot, int n);

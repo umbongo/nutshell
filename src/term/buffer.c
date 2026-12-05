@@ -104,6 +104,11 @@ Terminal *term_init(int rows, int cols, int max_scrollback) {
     term->utf8_hi = 0xBF;
 
     term->title[0]         = '\0';
+    term->title_seq        = 0;
+    term->reply_len        = 0;
+    term->default_fg       = 0;
+    term->default_bg       = 0;
+    term->default_colors_set = false;
     term->app_cursor_keys  = false;
     term->insert_mode      = false;
     term->scroll_top       = 0;
@@ -632,6 +637,31 @@ void term_reset_mouse(Terminal *term) {
     mouse_modes_reset(&term->mouse);
     DLOG(DLOG_TERM, DLOG_DEBUG, term->log_id, "term.mouse_mode",
          "reset tracking=0 sgr=0 alt_scroll=1");
+}
+
+size_t term_take_reply(Terminal *term, char *buf, size_t cap) {
+    if (!term || !buf || term->reply_len == 0 || cap < term->reply_len) return 0;
+    size_t n = term->reply_len;
+    memcpy(buf, term->reply, n);
+    term->reply_len = 0;
+    return n;
+}
+
+void term_drop_reply(Terminal *term) {
+    if (term) term->reply_len = 0;
+}
+
+void term_set_default_colors(Terminal *term, uint32_t fg, uint32_t bg) {
+    if (!term) return;
+    term->default_fg = fg & 0xFFFFFFu;
+    term->default_bg = bg & 0xFFFFFFu;
+    term->default_colors_set = true;
+}
+
+void term_clear_title(Terminal *term) {
+    if (!term) return;
+    term->title[0] = '\0';
+    term->title_seq++;
 }
 
 /* RIS (ESC c): leave the alternate screen, then blank the primary screen and

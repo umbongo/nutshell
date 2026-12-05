@@ -40,6 +40,7 @@
 #include "edit_scroll.h"
 #include "write_stats.h"
 #include "write_stall.h"
+#include "caption_text.h"
 #include "paste_dlg.h"
 #include "clipboard.h"
 #include "paste_filter.h"
@@ -1120,6 +1121,58 @@ static void apply_terminal_settings(Session *s) {
     s->term->ed3_clears = !g_config || g_config->settings.clear_erases_scrollback != 0;
 }
 
+/* ---- Caption: the program's title (OSC 0/2) after "Nutshell - " ---------- */
+
+static bool    g_issue_flash = false;       /* Mark Issue's caption is showing */
+static Session *g_cap_session = NULL;       /* the pair the shown text was built from */
+static uint32_t g_cap_seq     = 0;
+static char    g_cap_text[512];             /* the text last set (or due) */
+static bool    g_cap_have_text = false;
+
+/* Rebuilds the caption from the active tab's title. Sets it only when the text
+ * changed, or when force is set (the issue flash overwrote it). While the
+ * flash shows, nothing is set. */
+static void window_caption_refresh(HWND hwnd, bool force)
+{
+    char text[512];
+    const char *title = (g_active_session && g_active_session->term)
+                            ? g_active_session->term->title : "";
+    (void)caption_format(title, APP_TITLE, text, sizeof(text));
+    g_cap_session = g_active_session;
+    g_cap_seq = (g_active_session && g_active_session->term)
+                    ? g_active_session->term->title_seq : 0u;
+    if (g_issue_flash || !hwnd) return;
+    if (!force && g_cap_have_text && strcmp(text, g_cap_text) == 0) return;
+    wchar_t wide[512];
+    int n = MultiByteToWideChar(CP_UTF8, 0, text, -1, wide, 512);
+    if (n <= 0) return;
+    SetWindowTextW(hwnd, wide);
+    memcpy(g_cap_text, text, sizeof(g_cap_text));
+    g_cap_have_text = true;
+}
+
+/* The poll tick: rebuild when the active tab or its title changed. */
+static void window_caption_tick(HWND hwnd)
+{
+    uint32_t seq = (g_active_session && g_active_session->term)
+                       ? g_active_session->term->title_seq : 0u;
+    if (g_active_session != g_cap_session || seq != g_cap_seq)
+        window_caption_refresh(hwnd, false);
+}
+
+/* Sends the replies the parser queued (OSC colour queries) to the host. They
+ * are the terminal's, not the user's: no write accounting, no input tick, no
+ * scroll to the bottom. Runs after every io.poll. */
+static void session_send_reply(Session *s)
+{
+    if (!s || !s->term) return;
+    char buf[256];
+    size_t n = term_take_reply(s->term, buf, sizeof(buf));
+    if (n == 0 || !s->io.ctx) return;
+    if (s->io.write_reply) (void)s->io.write_reply(s->io.ctx, buf, n);
+    else if (s->io.write)  (void)s->io.write(s->io.ctx, buf, n);
+}
+
 static Session *create_session(int rows, int cols) {
     Session *s = xmalloc(sizeof(Session));
     s->term = term_init(rows, cols,
@@ -1127,6 +1180,7 @@ static Session *create_session(int rows, int cols) {
     s->log_id = ++g_next_log_id;
     s->term->log_id = s->log_id;
     apply_terminal_settings(s);
+    if (g_theme) term_set_default_colors(s->term, g_theme->terminal_fg, g_theme->terminal_bg);
     render_stuck_init(&s->poll_stuck);
     s->last_poll_paint_tick = 0;
     DLOG(DLOG_GENERAL, DLOG_INFO, s->log_id, "session.new", "rows=%d cols=%d", rows, cols);
@@ -1200,6 +1254,8 @@ static void session_close_io(Session *s)
     /* A dead transport cannot take the program's mouse: the tab goes back to
      * local selection and wheel, and any capture a held button took is let go. */
     if (s->term) term_reset_mouse(s->term);
+    /* A reply owed to the dead host must not reach the next connection. */
+    if (s->term) term_drop_reply(s->term);
     mouse_tracker_forget(&s->mouse);
     if (!g_active_session || g_active_session == s || g_active_session->mouse.buttons_down == 0)
         mouse_release_capture(g_hwndTabs ? GetParent(g_hwndTabs) : NULL, s);
@@ -1292,6 +1348,7 @@ static void on_tab_select(int index, void *user_data) {
     if (g_active_session)
         g_active_session->last_user_input_tick = GetTickCount();
     HWND hParent = GetParent(g_hwndTabs);
+    window_caption_refresh(hParent, false);
     /* WM_SIZE only resizes the active session, so a tab that sat in the
      * background during a resize still has the old grid and PTY size.
      * Bring it up to date before painting it. */
@@ -1366,6 +1423,7 @@ static void on_tab_close(int index, void *user_data) {
      * neighbour that takes over, which re-points g_active_session at it and
      * repaints its terminal.  Closing a non-active tab leaves it untouched. */
     tabs_remove(g_hwndTabs, index);
+    window_caption_refresh(GetParent(g_hwndTabs), false);
 
     /* Auto-hide AI panel when no active session remains */
     if (!g_active_session)
@@ -2473,6 +2531,8 @@ static void apply_config_colors(void)
     unsigned int tbg = g_theme->terminal_bg;
     g_renderer.defaultFg = RGB((tfg >> 16) & 0xFF, (tfg >> 8) & 0xFF, tfg & 0xFF);
     g_renderer.defaultBg = RGB((tbg >> 16) & 0xFF, (tbg >> 8) & 0xFF, tbg & 0xFF);
+    for (Session *cs = g_session_list; cs; cs = cs->next)
+        if (cs->term) term_set_default_colors(cs->term, tfg, tbg);
 }
 
 /* initial_page: a SETTINGS_PAGE_* to open Settings on, or -1 for the
@@ -3043,6 +3103,7 @@ static void on_status_click(int index, void *user_data, TabStatus status) {
                 tabs_set_logging(g_hwndTabs, tidx, 0);
             }
             force_full_terminal_repaint(hParent, s->term);
+            window_caption_refresh(hParent, false);
         }
     } else if (status == TAB_DISCONNECTED) {
         /* Attempt reconnect using stored profile */
@@ -3055,6 +3116,8 @@ static void on_status_click(int index, void *user_data, TabStatus status) {
         /* Clean up any leftover transport state */
         session_close_io(s);
         term_reset_mouse(s->term);     /* a new connection starts with the mouse off */
+        term_clear_title(s->term);     /* and with no program title */
+        window_caption_refresh(hParent, false);
         mouse_tracker_forget(&s->mouse);
         if (s->session_log) { fclose(s->session_log); s->session_log = NULL; }
         DLOG_EV(DLOG_GENERAL, DLOG_INFO, s->log_id, "session.reconnect");
@@ -4093,6 +4156,7 @@ static void session_send_bytes_to(HWND hwnd, Session *s, const char *bytes, size
     if (s->io.ctx) {
         if (s->io.poll(s->io.ctx, s->term, s->session_log) > 0)
             s->last_recv_tick = GetTickCount();
+        session_send_reply(s);
         (void)session_write_noted(s, bytes, n, "key");
     }
     if (s->term->scrollback_offset != 0) {
@@ -4416,6 +4480,7 @@ static void mark_issue(HWND hwnd, const char *via)
         (void)snprintf(title, sizeof(title), "%s - Issue %u marked", APP_TITLE, iss.n);
     else
         (void)snprintf(title, sizeof(title), "%s - Issue not marked (logger unavailable)", APP_TITLE);
+    g_issue_flash = true;
     SetWindowTextA(hwnd, title);
     SetTimer(hwnd, IDT_ISSUE_TITLE, 2500, NULL);
 }
@@ -5380,6 +5445,7 @@ static LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lPara
                         session_take_resize(s, 0);
                         int poll_rc = s->io.poll(s->io.ctx, s->term,
                                                       s->session_log);
+                        session_send_reply(s);
 
                         /* ConPTY never delivers a real pipe EOF just because
                          * the shell exited -- conhost keeps the session
@@ -5655,6 +5721,7 @@ static LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lPara
                 }
                 /* Outside the per-session io.ctx/CONN_IDLE gate above. */
                 selection_tick(hwnd);
+                window_caption_tick(hwnd);
             } else if (wParam == 2) {
                 /* 500ms animation: append dots to each connecting session */
                 BOOL needs_repaint = FALSE;
@@ -5678,7 +5745,8 @@ static LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lPara
                 if (needs_repaint) invalidate_terminal_why(hwnd, "connect_anim");
             } else if (wParam == IDT_ISSUE_TITLE) {
                 KillTimer(hwnd, IDT_ISSUE_TITLE);
-                SetWindowTextA(hwnd, APP_TITLE);
+                g_issue_flash = false;
+                window_caption_refresh(hwnd, true);
             } else if (wParam == VOICE_TIMER_ID) {
                 voice_on_timer();
             } else if (wParam == VOICE_CONV_TIMER_ID) {
@@ -6216,6 +6284,7 @@ static LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lPara
                                          s->conn_profile.host,
                                          (unsigned long long)GetTickCount64());
                     tabs_set_status(g_hwndTabs, tidx, TAB_CONNECTED);
+                    window_caption_refresh(hwnd, false);
                     /* Sync L indicator with actual logging state */
                     tabs_set_logging(g_hwndTabs, tidx,
                                      s->session_log ? 1 : 0);
