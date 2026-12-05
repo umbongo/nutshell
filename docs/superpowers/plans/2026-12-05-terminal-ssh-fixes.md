@@ -78,7 +78,7 @@ void          outq_init(OutQueue *q, size_t cap);     /* cap 0 = OUTQ_CAP_DEFAUL
 long          outq_push(OutQueue *q, const void *data, size_t len, unsigned long now_tick);
               /* len when queued; 0 for len 0; -1 refused (cap) or out of memory: nothing queued */
 const char   *outq_head(OutQueue *q, size_t *len);    /* NULL and *len 0 when empty */
-void          outq_consume(OutQueue *q, size_t n);    /* n outside 1..span_len: ignored */
+void          outq_consume_at(OutQueue *q, size_t n, unsigned long now_tick); /* n outside 1..span_len: ignored */
 size_t        outq_len(const OutQueue *q);
 unsigned long outq_stalled_ms(const OutQueue *q, unsigned long now_tick);  /* 0 when empty */
 void          outq_free(OutQueue *q);                 /* wipes and frees; leaves an empty queue */
@@ -101,7 +101,7 @@ int ssh_channel_drain(SSHChannel *ch);   /* 0, or -1 when the channel is dead */
 
 Rules:
 - `outq_push`: a push of more than `OUTQ_SMALL_WRITE` bytes is refused when `len + queued > cap`. A push of at most `OUTQ_SMALL_WRITE` bytes is refused only when `len + queued > cap + OUTQ_SMALL_ROOM`. Bytes are copied into the tail block, with new blocks appended as needed, and no block ever moves. When a needed block cannot be allocated, the blocks added by this push are freed and the queue is left exactly as it was. A push to an empty queue sets `progress_tick = now_tick`.
-- `outq_head` returns the unsent part of the head block and records it as the span. While a span is in flight, it returns that same pointer and length even after pushes append to the head block. `outq_consume(n)` wipes the first `n` bytes of the span with `secure_zero`, then clears the span and sets `progress_tick`. A block it empties is wiped whole, passed to the release hook, and freed. When that block was also the tail, `tail` becomes NULL (Review Focus 1).
+- `outq_head` returns the unsent part of the head block and records it as the span. While a span is in flight, it returns that same pointer and length even after pushes append to the head block. `outq_consume_at(n, now_tick)` wipes the first `n` bytes of the span with `secure_zero`, then clears the span and sets `progress_tick`. A block it empties is wiped whole, passed to the release hook, and freed. When that block was also the tail, `tail` becomes NULL (Review Focus 1).
 - `outq_stalled_ms` is `(unsigned long)(now_tick - progress_tick)`, which is wrap-safe.
 - `ssh_drain`:
   1. When `pty_size_pending(pty)`, it calls `pty_size_apply(pty, pty->pending_cols, pty->pending_rows, pty_send, pty_ctx, (int)again_rc)`. If the request is still pending afterwards: retry whatever is in flight (one `send` of the same span, same pointer and length, if `q->span` is set); new data waits behind a pending size request.
@@ -122,10 +122,10 @@ Rules:
 
 - [ ] **Step 1: Write the failing tests.**
   - `tests/test_out_queue.c`:
-    - `test_outq_order_across_blocks`: push 40,000 bytes of `i % 251`. Repeated `outq_head` + full `outq_consume` gives spans of at most 16,384 bytes that concatenate to the input. `outq_len` is then 0.
+    - `test_outq_order_across_blocks`: push 40,000 bytes of `i % 251`. Repeated `outq_head` + full `outq_consume_at` gives spans of at most 16,384 bytes that concatenate to the input. `outq_len` is then 0.
     - `test_outq_span_stable_across_pushes`: push `"abc"`; `p = outq_head(&q, &n)` gives `n == 3`. Push `"def"`; `outq_head` returns `p` again with `n == 3`. Consume 3; `outq_head` gives `"def"` with `n == 3`.
     - `test_outq_partial_consume`: push `"hello"`, take the head, consume 2. The head is now `p + 2` with `n == 3`.
-    - `test_outq_consume_out_of_range_ignored`: `outq_consume(&q, 0)` and `outq_consume(&q, 6)` on a 5-byte span change nothing (`outq_len` 5, same span).
+    - `test_outq_consume_out_of_range_ignored`: `outq_consume_at(&q, 0, t)` and `outq_consume_at(&q, 6, t)` on a 5-byte span change nothing (`outq_len` 5, same span).
     - `test_outq_cap_refuses_whole`: cap 1000. Push 900 returns 900. Push 101 returns -1 and the length stays 900. Push 100 returns 100.
     - `test_outq_small_write_room`: cap 1000, filled to 1000. 1,024 pushes of 64 bytes are each accepted (66,536 total). The next 64-byte push returns -1, a 1-byte push returns -1, and a 65-byte push into a queue at 999 returns -1.
     - `test_outq_default_cap`: `outq_init(&q, 0)` gives `q.cap == 16777216`.

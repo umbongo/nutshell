@@ -167,6 +167,48 @@ int test_ssh_drain_pty_pending_retries_inflight_span(void)
     ASSERT_TRUE(s.ptrs[0] == first);
     ASSERT_EQ(s.lens[0], n);
     ASSERT_EQ(r.dead, 0);
+    ASSERT_EQ(r.sent, (size_t)0);
+    ASSERT_EQ(outq_len(&q), (size_t)2);
+    outq_free(&q);
+    TEST_END();
+}
+
+int test_ssh_drain_pty_pending_retry_progress(void)
+{
+    TEST_BEGIN();
+    OutQueue q; outq_init(&q, 0);
+    PtySizeState pty; pty_size_init(&pty);
+    pty.pending_cols = 100; pty.pending_rows = 30;
+    PtyScript ps = {0}; ps.rc = (int)EAGAIN_RC;
+    Script s; script_init(&s, 2);
+    outq_push(&q, "abcd", 4, 1);
+    size_t n = 0;
+    ASSERT_NOT_NULL(outq_head(&q, &n));      /* span in flight */
+    SshDrainResult r = drain(&q, &pty, &ps, &s);
+    ASSERT_EQ(s.calls, 1);                   /* one retry, no further span */
+    ASSERT_EQ(r.sent, (size_t)2);
+    ASSERT_EQ(r.dead, 0);
+    ASSERT_EQ(outq_len(&q), (size_t)2);
+    ASSERT_EQ(outq_stalled_ms(&q, 100), 0UL); /* the progress tick moved to 100 */
+    outq_free(&q);
+    TEST_END();
+}
+
+int test_ssh_drain_pty_pending_retry_hard_error(void)
+{
+    TEST_BEGIN();
+    OutQueue q; outq_init(&q, 0);
+    PtySizeState pty; pty_size_init(&pty);
+    pty.pending_cols = 100; pty.pending_rows = 30;
+    PtyScript ps = {0}; ps.rc = (int)EAGAIN_RC;
+    Script s; script_init(&s, -9);
+    outq_push(&q, "hi", 2, 1);
+    size_t n = 0;
+    ASSERT_NOT_NULL(outq_head(&q, &n));
+    SshDrainResult r = drain(&q, &pty, &ps, &s);
+    ASSERT_EQ(s.calls, 1);
+    ASSERT_EQ(r.dead, 1);
+    ASSERT_EQ(r.sent, (size_t)0);
     ASSERT_EQ(outq_len(&q), (size_t)2);
     outq_free(&q);
     TEST_END();

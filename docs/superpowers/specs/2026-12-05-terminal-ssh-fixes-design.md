@@ -109,14 +109,14 @@ A first-in, first-out byte queue whose head stays put while a write of it is ret
 - **The in-flight span.** `outq_head(q, &len)` returns the unsent part of the head block
   (pointer and length) and records it as in flight. While a span is in flight every call
   to `outq_head` returns exactly that span, even if pushes have since appended to the
-  same block. `outq_consume(q, n)` (n from 1 to the span's length) accepts the first n
+  same block. `outq_consume_at(q, n, now_tick)` (n from 1 to the span's length) accepts the first n
   bytes, wipes them with `secure_zero`, frees a block once it is emptied (wiped first)
   and clears the in-flight span; the rest of the block becomes the next span.
 - **Push** `outq_push(q, data, len, now_tick)` copies the whole write or nothing, and
   returns `len` or -1. It refuses when the queued total plus `len` would pass the cap
   (6.1.3). A zero-length push returns 0.
 - **Progress clock.** The queue keeps the tick of its last progress: the last
-  `outq_consume`, or the push that made an empty queue non-empty. `outq_stalled_ms(q,
+  `outq_consume_at`, or the push that made an empty queue non-empty. `outq_stalled_ms(q,
   now_tick)` is 0 for an empty queue, else the milliseconds since that tick (wrap-safe,
   as `write_ms_since`).
 - `outq_len(q)` is the queued total; `outq_free(q)` wipes and frees every block.
