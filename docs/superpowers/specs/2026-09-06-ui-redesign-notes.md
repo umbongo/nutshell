@@ -1039,12 +1039,11 @@ Open, in priority order:
       middle-button paste is off the list; the scrollback-size setting and lazy allocation
       shipped in PR #93): mouse reporting to applications is built in the
       mouse-reporting change (spec `2026-12-04-mouse-reporting-design.md`); nothing is left here.
-- [ ] Top-anchored reflow for ConPTY sessions, slices 3-6 of
-      `2026-10-18-conpty-resize-anchor-design.md` (top mode and the reconnect push,
-      the 100 ms throttle with its starved-timer check, DPI reorder, logging, the
-      integration case). The 2026-10-21 probe confirmed spec section 1 as written and
-      ruled out the quirk flag, so this is unblocked; until it ships a grow still
-      strands the prompt mid-screen between the resize and conhost's repaint.
+- [ ] Top-anchored reflow for ConPTY sessions (v1.3.13, branch feat/conpty-anchor,
+      spec `2026-12-05-conpty-anchor-design.md`): built; the Windows checks are
+      pending in `docs/test-log/v1.3.13-conpty-anchor.md`. Open: Win32-OpenSSH without
+      ConPTY (`ssh-shellhost`) is unmeasured, Auto picks top for it too and Off is the
+      escape hatch (spec 13.4); the cursor-pushed-out case is unprobed (spec 3.3).
 - [ ] Harness cases on `main`: `resize_applies_to_inactive_tab` fails on every run
       (since v1.2.13); `ctrl_w_reaches_shell_and_shift_closes_tab` failed the v1.2.36 and
       v1.2.37 gate runs and passed the v1.2.41 one, so it is intermittent -- both are
