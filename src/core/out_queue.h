@@ -37,9 +37,7 @@ long          outq_push(OutQueue *q, const void *data, size_t len, unsigned long
 const char   *outq_head(OutQueue *q, size_t *len);
 
 /* Accepts the first n bytes of the span (n outside 1..span_len: ignored). Wipes
- * them and clears the span. outq_consume leaves the progress clock alone;
- * outq_consume_at also restarts it at now_tick (the drain uses this one). */
-void          outq_consume(OutQueue *q, size_t n);
+ * them, clears the span and restarts the progress clock at now_tick. */
 void          outq_consume_at(OutQueue *q, size_t n, unsigned long now_tick);
 
 size_t        outq_len(const OutQueue *q);

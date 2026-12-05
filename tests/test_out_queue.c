@@ -11,7 +11,7 @@ static size_t take_all(OutQueue *q, unsigned char *dst, size_t room)
     const char *p = outq_head(q, &n);
     if (!p || n > room) return 0;
     memcpy(dst, p, n);
-    outq_consume(q, n);
+    outq_consume_at(q, n, 0);
     return n;
 }
 
@@ -50,7 +50,7 @@ int test_outq_span_stable_across_pushes(void)
     const char *p2 = outq_head(&q, &n2);
     ASSERT_TRUE(p2 == p);
     ASSERT_EQ(n2, (size_t)3);
-    outq_consume(&q, 3);
+    outq_consume_at(&q, 3, 0);
     const char *p3 = outq_head(&q, &n);
     ASSERT_EQ(n, (size_t)3);
     ASSERT_TRUE(p3 != NULL && memcmp(p3, "def", 3) == 0);
@@ -65,7 +65,7 @@ int test_outq_partial_consume(void)
     outq_push(&q, "hello", 5, 1);
     size_t n = 0;
     const char *p = outq_head(&q, &n);
-    outq_consume(&q, 2);
+    outq_consume_at(&q, 2, 0);
     size_t n2 = 0;
     const char *p2 = outq_head(&q, &n2);
     ASSERT_TRUE(p2 == p + 2);
@@ -81,8 +81,8 @@ int test_outq_consume_out_of_range_ignored(void)
     outq_push(&q, "hello", 5, 1);
     size_t n = 0;
     const char *p = outq_head(&q, &n);
-    outq_consume(&q, 0);
-    outq_consume(&q, 6);
+    outq_consume_at(&q, 0, 0);
+    outq_consume_at(&q, 6, 0);
     ASSERT_EQ(outq_len(&q), (size_t)5);
     size_t n2 = 0;
     ASSERT_TRUE(outq_head(&q, &n2) == p);
@@ -175,7 +175,7 @@ int test_outq_wipes_consumed_bytes(void)
     outq_push(&q, "secret", 6, 1);
     size_t n;
     const char *p = outq_head(&q, &n);
-    outq_consume(&q, 3);
+    outq_consume_at(&q, 3, 0);
     ASSERT_EQ(p[0], '\0');
     ASSERT_EQ(p[1], '\0');
     ASSERT_EQ(p[2], '\0');
@@ -201,7 +201,7 @@ int test_outq_wipes_freed_blocks(void)
     outq_push(&q, in, sizeof in, 1);
     size_t n;
     (void)outq_head(&q, &n);
-    outq_consume(&q, n);                 /* the whole first block */
+    outq_consume_at(&q, n, 0);                 /* the whole first block */
     ASSERT_EQ(n, (size_t)16384);
     ASSERT_EQ(g_rel_calls, 1);
     ASSERT_EQ(g_rel_dirty, 0);
@@ -253,14 +253,14 @@ int test_outq_push_after_drain_to_empty(void)
         outq_push(&q, "ab", 2, 10);
         size_t n;
         (void)outq_head(&q, &n);
-        outq_consume(&q, 2);
+        outq_consume_at(&q, 2, 0);
         ASSERT_EQ(outq_len(&q), (size_t)0);
         outq_push(&q, "cd", 2, 50);
         const char *p = outq_head(&q, &n);
         ASSERT_EQ(n, (size_t)2);
         ASSERT_TRUE(p != NULL && memcmp(p, "cd", 2) == 0);
         ASSERT_EQ(outq_stalled_ms(&q, 60), 10UL);
-        outq_consume(&q, 2);
+        outq_consume_at(&q, 2, 0);
     }
     outq_free(&q);
     TEST_END();

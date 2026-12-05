@@ -680,13 +680,22 @@ static void execute_command(AiChatData *d, const char *cmd,
      * already confirmed the line is otherwise empty and quiet since the
      * user's last keystroke when no prefix is about to be sent -- see
      * term_at_unambiguous_prompt() and dispatch_keystroke_too_recent(). */
-    if (line_clear_mode == DISPATCH_LINE_CLEAR_READLINE) {
-        io->write(io->ctx, "\x05\x15", 2);
-    }
+    int wrote_ok = 1;
+    if (line_clear_mode == DISPATCH_LINE_CLEAR_READLINE)
+        wrote_ok = io->write(io->ctx, "\x05\x15", 2) >= 0;
 
-    /* Send command + CR to the session (CR = Enter key, same as WM_CHAR) */
-    io->write(io->ctx, cmd, (size_t)strlen(cmd));
-    io->write(io->ctx, "\r", 1);
+    /* Send command + CR to the session (CR = Enter key, same as WM_CHAR).
+     * The outgoing queue refuses a long write at its cap while it still
+     * takes one byte, so a refused command must not be followed by a bare
+     * Enter. */
+    if (wrote_ok) wrote_ok = io->write(io->ctx, cmd, (size_t)strlen(cmd)) >= 0;
+    if (wrote_ok) wrote_ok = io->write(io->ctx, "\r", 1) >= 0;
+    if (!wrote_ok) {
+        chat_msg_append(&d->msg_list, CHAT_ITEM_STATUS,
+                        "[error: the command could not be sent (the session is not accepting input)]");
+        if (d->hChatList) chat_listview_invalidate(d->hChatList);
+        if (call) call->unsent = RUNCMD_UNSENT_NO_SESSION;
+    }
 
 }
 

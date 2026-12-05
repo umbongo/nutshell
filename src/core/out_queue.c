@@ -119,7 +119,7 @@ const char *outq_head(OutQueue *q, size_t *len)
     return q->span;
 }
 
-void outq_consume(OutQueue *q, size_t n)
+static void consume_core(OutQueue *q, size_t n)
 {
     if (!q || !q->span || n < 1 || n > q->span_len) return;
     OutBlock *b = q->head;
@@ -138,7 +138,7 @@ void outq_consume(OutQueue *q, size_t n)
 void outq_consume_at(OutQueue *q, size_t n, unsigned long now_tick)
 {
     if (!q || !q->span || n < 1 || n > q->span_len) return;
-    outq_consume(q, n);
+    consume_core(q, n);
     q->progress_tick = now_tick;
 }
 

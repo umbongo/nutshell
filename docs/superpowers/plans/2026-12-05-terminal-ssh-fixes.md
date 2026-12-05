@@ -104,7 +104,7 @@ Rules:
 - `outq_head` returns the unsent part of the head block and records it as the span. While a span is in flight, it returns that same pointer and length even after pushes append to the head block. `outq_consume(n)` wipes the first `n` bytes of the span with `secure_zero`, then clears the span and sets `progress_tick`. A block it empties is wiped whole, passed to the release hook, and freed. When that block was also the tail, `tail` becomes NULL (Review Focus 1).
 - `outq_stalled_ms` is `(unsigned long)(now_tick - progress_tick)`, which is wrap-safe.
 - `ssh_drain`:
-  1. When `pty_size_pending(pty)`, it calls `pty_size_apply(pty, pty->pending_cols, pty->pending_rows, pty_send, pty_ctx, (int)again_rc)`. If the request is still pending afterwards, it returns with no data sent.
+  1. When `pty_size_pending(pty)`, it calls `pty_size_apply(pty, pty->pending_cols, pty->pending_rows, pty_send, pty_ctx, (int)again_rc)`. If the request is still pending afterwards: retry whatever is in flight (one `send` of the same span, same pointer and length, if `q->span` is set); new data waits behind a pending size request.
   2. Then, up to `SSH_DRAIN_MAX_WRITES` times while the queue is not empty, it calls `send` on the span:
      - `rc > 0` consumes `rc` bytes (at most `span_len`).
      - `rc == again_rc` or `rc == 0` stops the drain and leaves the span in flight.
@@ -150,7 +150,8 @@ Rules:
     - `test_ssh_drain_eagain_repeats_same_span`: the first call returns -37 (`again_rc` -37). The queue still holds 5. Push `"more"`. The second drain's first call has the same pointer and length 5.
     - `test_ssh_drain_partial_write`: 10 bytes; the sender returns 4, then -37. `sent == 4`, `outq_len == 6`. The next drain's call is at the first pointer + 4 with length 6.
     - `test_ssh_drain_pty_first`: pending 100x30; the pty sender returns 0. The pty call comes before the data call, and `pty_size_pending` is 0 afterwards.
-    - `test_ssh_drain_pty_pending_holds_data`: the pty sender returns -37. No data call, `sent == 0`, `dead == 0`, the queue is intact.
+    - `test_ssh_drain_pty_pending_holds_data`: the pty sender returns -37, no span in flight. No data call, `sent == 0`, `dead == 0`, the queue is intact.
+    - `test_ssh_drain_pty_pending_retries_inflight_span`: the pty sender returns -37, a span in flight from an earlier -37: exactly one data call with the same pointer and length.
     - `test_ssh_drain_pty_hard_error_sends_data`: the pty sender returns -1. The data goes in the same drain.
     - `test_ssh_drain_hard_error_is_dead`: the sender returns -7. `dead == 1`, `last_rc == -7`, `outq_len` is still 5.
     - `test_ssh_drain_zero_is_try_later` (Review Focus 2): the sender returns 0. Exactly one call, `sent == 0`, `dead == 0`, the queue is intact.

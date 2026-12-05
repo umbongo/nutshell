@@ -132,9 +132,11 @@ A first-in, first-out byte queue whose head stays put while a write of it is ret
   never sets `SO_SNDTIMEO`; both are removed, with the comment that justified them.
 - **Drain** (`ssh_channel_drain`, called from `ssh_io_poll` after the reads, and from the
   write above):
-  1. A pty-size request left pending by EAGAIN goes first (`ssh_pty_retry_pending`). If it
-     is still pending, no data is sent this round: a half-sent request blocks every other
-     packet anyway.
+  1. A pty-size request left pending by EAGAIN is retried first. If it is still pending,
+     retry whatever is in flight; new data waits behind a pending size request. A half-sent
+     data packet blocks the size request (libssh2 refuses a different packet until the stored
+     one flushes), so the in-flight span is sent once more, same pointer and length; with no
+     span in flight, no data is sent this round.
   2. Then, while the queue is not empty: `libssh2_channel_write` of the in-flight span.
      A positive return consumes that many bytes. `LIBSSH2_ERROR_EAGAIN` stops the drain and
      leaves the span in flight, unchanged, for the next attempt. Any other negative return
@@ -453,7 +455,8 @@ Native first; everything new in `src/core` and `src/term` is covered there.
   `libssh2_channel_write` results; `tests/test_channel_write.c`, whose model of the
   blocking switch is replaced): EAGAIN leaves the span and the next call repeats the same
   pointer and length; a partial write consumes that much; a pending pty-size request is
-  sent before data, and data waits while it is still pending; a hard error is reported;
+  sent before data, new data waits while it is still pending, and a span already in flight
+  is retried (same pointer and length) so neither side deadlocks; a hard error is reported;
   no call to `libssh2_session_set_blocking` or `setsockopt` from the write path; the
   64-write bound. Where the stub cannot reach (the real libssh2 build in `Native tests`),
   the module tests carry the rules.

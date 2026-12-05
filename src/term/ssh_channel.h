@@ -7,7 +7,7 @@
 
 typedef struct {
     LIBSSH2_CHANNEL *channel;
-    SshSession *ssh;          /* back-pointer for waitsocket in writes */
+    SshSession *ssh;          /* the session this channel belongs to */
     int last_cols;
     int last_rows;
     int pending_cols;         /* a size request that returned EAGAIN; see pty_size.h */

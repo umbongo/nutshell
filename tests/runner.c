@@ -2295,6 +2295,7 @@ int test_ssh_drain_eagain_repeats_same_span(void);
 int test_ssh_drain_partial_write(void);
 int test_ssh_drain_pty_first(void);
 int test_ssh_drain_pty_pending_holds_data(void);
+int test_ssh_drain_pty_pending_retries_inflight_span(void);
 int test_ssh_drain_pty_hard_error_sends_data(void);
 int test_ssh_drain_hard_error_is_dead(void);
 int test_ssh_drain_zero_is_try_later(void);
@@ -7433,8 +7434,6 @@ int main(void) {
     failed += test_utf8_ansi_misinterpretation_pattern();
     failed += test_utf8_exec_block_preserves_multibyte();
 
-    printf("\n--- Channel Write ---\n");
-
     printf("\n--- UI Theme ---\n");
     failed += test_ui_theme_count();
     failed += test_ui_theme_get_valid();
@@ -7541,7 +7540,7 @@ int main(void) {
     failed += test_log_open_error_truncates_safely();
     failed += test_log_open_error_long_path_fits_notice();
 
-    printf("\n--- Paste write ---\n");
+    printf("\n--- Out queue ---\n");
     failed += test_outq_order_across_blocks();
     failed += test_outq_span_stable_across_pushes();
     failed += test_outq_partial_consume();
@@ -7555,17 +7554,21 @@ int main(void) {
     failed += test_outq_wipes_freed_blocks();
     failed += test_outq_push_oom_leaves_queue();
     failed += test_outq_push_after_drain_to_empty();
+    printf("\n--- Channel Write ---\n");
     failed += test_ssh_drain_sends_all();
     failed += test_ssh_drain_eagain_repeats_same_span();
     failed += test_ssh_drain_partial_write();
     failed += test_ssh_drain_pty_first();
     failed += test_ssh_drain_pty_pending_holds_data();
+    failed += test_ssh_drain_pty_pending_retries_inflight_span();
     failed += test_ssh_drain_pty_hard_error_sends_data();
     failed += test_ssh_drain_hard_error_is_dead();
     failed += test_ssh_drain_zero_is_try_later();
     failed += test_ssh_drain_bound_64();
     failed += test_ssh_drain_empty_queue_no_calls();
     failed += test_ssh_channel_source_never_blocks();
+
+    printf("\n--- Paste write ---\n");
     failed += test_paste_write_stops_at_queue_cap();
     failed += test_paste_write_empty();
     failed += test_paste_write_one_byte();
