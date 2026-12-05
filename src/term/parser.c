@@ -963,6 +963,7 @@ void term_process(Terminal *term, const char *data, size_t len) {
             case TERM_STATE_CSI:
                 if (c == 0x1B) {
                     term->state = TERM_STATE_ESC;
+                    term->after_cup_home = false;
                     term->csi_private = false;
                     term->csi_ignore = false;
                 } else if (c == 0x18 || c == 0x1A) {

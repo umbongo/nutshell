@@ -886,6 +886,9 @@ int test_term_can_sub_cancel(void) {
     ASSERT_EQ(cp(t, 0, 0), (uint32_t)'m');
     ASSERT_EQ(cp(t, 0, 1), (uint32_t)'X');
     ASSERT_EQ(cell_flags(t, 0, 1) & TERM_ATTR_BOLD, 0);
+    feed(t, "Z");
+    ASSERT_EQ(cp(t, 0, 2), (uint32_t)'Z');
+    ASSERT_EQ(t->state, TERM_STATE_NORMAL);
     term_free(t);
 
     static const char *const cases[] = {
@@ -1016,6 +1019,9 @@ int test_term_large_apc_split_reads(void) {
         term_process(t, buf, sizeof buf);
     feed(t, "\x1b\\after");
     ASSERT_EQ(cp(t, 0, 0), (uint32_t)'a');
+    ASSERT_EQ(cp(t, 0, 1), (uint32_t)'f');
+    ASSERT_EQ(cp(t, 0, 2), (uint32_t)'t');
+    ASSERT_EQ(cp(t, 0, 3), (uint32_t)'e');
     ASSERT_EQ(cp(t, 0, 4), (uint32_t)'r');
     int found = 0;
     for (int r = 0; r < 24; r++)
@@ -1023,6 +1029,78 @@ int test_term_large_apc_split_reads(void) {
             if (cp(t, r, c) == (uint32_t)'A') found = 1;
     ASSERT_TRUE(!found);
     ASSERT_EQ(t->state, TERM_STATE_NORMAL);
+    term_free(t);
+    TEST_END();
+}
+
+int test_term_esc_cuts_csi_not_straight_after_home(void) {
+    TEST_BEGIN();
+    for (int split = 0; split < 2; split++) {
+        Terminal *t = term_init(10, 20, 20);
+        feed_mode(t, "abc\x1b[5;5H", split);
+        uint32_t seq = t->erase_seq;
+        feed_mode(t, "\x1b[H\x1b[1\x1b[J", split);   /* the ESC cuts the CSI short */
+        ASSERT_EQ((int)t->erase_seq, (int)seq);
+        feed_mode(t, "\x1b[H\x1b[J", split);          /* a real clear still counts */
+        ASSERT_EQ((int)t->erase_seq, (int)seq + 1);
+        term_free(t);
+    }
+    TEST_END();
+}
+
+int test_term_del_inside_sequences_ignored(void) {
+    TEST_BEGIN();
+    for (int split = 0; split < 2; split++) {
+        Terminal *t = term_init(24, 80, 20);
+        feed_mode(t, "\x1b[1\x7f" "mX", split);
+        ASSERT_EQ(cp(t, 0, 0), (uint32_t)'X');
+        ASSERT_TRUE((cell_flags(t, 0, 0) & TERM_ATTR_BOLD) != 0);
+        ASSERT_TRUE(is_blank(t, 0, 1));
+        term_free(t);
+
+        t = term_init(24, 80, 20);
+        feed_mode(t, "\x1b\x7f[1mX", split);
+        ASSERT_EQ(cp(t, 0, 0), (uint32_t)'X');
+        ASSERT_TRUE((cell_flags(t, 0, 0) & TERM_ATTR_BOLD) != 0);
+        term_free(t);
+    }
+    TEST_END();
+}
+
+int test_term_esc_inter_controls_and_ends(void) {
+    TEST_BEGIN();
+    for (int split = 0; split < 2; split++) {
+        /* C0 inside ESC_INTER executes and the sequence goes on */
+        Terminal *t = term_init(24, 80, 20);
+        feed_mode(t, "\x1b(\nBZ", split);
+        ASSERT_EQ(cp(t, 1, 0), (uint32_t)'Z');
+        ASSERT_EQ(t->state, TERM_STATE_NORMAL);
+        term_free(t);
+
+        /* CAN cancels: the B is printed */
+        t = term_init(24, 80, 20);
+        feed_mode(t, "\x1b(\x18" "BZ", split);
+        ASSERT_EQ(cp(t, 0, 0), (uint32_t)'B');
+        ASSERT_EQ(cp(t, 0, 1), (uint32_t)'Z');
+        term_free(t);
+
+        /* a byte >= 0x80 ends the sequence without printing it */
+        t = term_init(24, 80, 20);
+        feed_mode(t, "\x1b(\xc3Z", split);
+        ASSERT_EQ(t->state, TERM_STATE_NORMAL);
+        ASSERT_TRUE(cp(t, 0, 0) == (uint32_t)'Z' || cp(t, 0, 1) == (uint32_t)'Z');
+        term_free(t);
+    }
+    TEST_END();
+}
+
+int test_term_osc_ended_by_esc_split(void) {
+    TEST_BEGIN();
+    Terminal *t = term_init(24, 80, 20);
+    feed_mode(t, "\x1b]2;t\x1b[1mX", 1);
+    ASSERT_STR_EQ(t->title, "t");
+    ASSERT_EQ(cp(t, 0, 0), (uint32_t)'X');
+    ASSERT_TRUE((cell_flags(t, 0, 0) & TERM_ATTR_BOLD) != 0);
     term_free(t);
     TEST_END();
 }
