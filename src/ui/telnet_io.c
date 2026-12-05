@@ -165,6 +165,16 @@ static int telnet_io_write(void *ctx, const char *data, size_t len)
     return rc;
 }
 
+static int telnet_io_write_reply(void *ctx, const char *data, size_t len)
+{
+    TelnetIo *t = (TelnetIo *)ctx;
+    if (!t || t->closed) return -1;
+    int rc = tn_session_reply_write(t->sess, data, len);
+    if (rc < 0) return -1;
+    flush_out(t);
+    return rc;
+}
+
 static int telnet_io_resize(void *ctx, int cols, int rows)
 {
     TelnetIo *t = (TelnetIo *)ctx;
@@ -216,6 +226,7 @@ SessionIo session_io_telnet(SOCKET sock, const TnSessionOpts *opts)
 
     io.poll   = telnet_io_poll;
     io.write  = telnet_io_write;
+    io.write_reply = telnet_io_write_reply;
     io.resize = telnet_io_resize;
     io.close  = telnet_io_close;
     io.ctx    = t;

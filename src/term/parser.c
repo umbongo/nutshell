@@ -397,7 +397,35 @@ static void handle_sgr(Terminal *term) {
 
 /* ---- OSC / Private-mode helpers ------------------------------------------ */
 
-static void process_osc(Terminal *term)
+/* Adds one reply for the host, whole or not at all. */
+static void reply_append(Terminal *term, int code, const char *data, size_t len)
+{
+    if (len > sizeof(term->reply) - term->reply_len) {
+        DLOG(DLOG_TERM, DLOG_DEBUG, term->log_id, "term.reply_dropped",
+             "bytes=%d", (int)len);
+        return;
+    }
+    memcpy(term->reply + term->reply_len, data, len);
+    term->reply_len += len;
+    DLOG(DLOG_TERM, DLOG_DEBUG, term->log_id, "term.reply",
+         "code=%d bytes=%d", code, (int)len);
+}
+
+/* OSC 10 / 11 with the text "?": answer with the theme's colour, ended the
+ * way the query was (ESC \ when st, else BEL). */
+static void osc_colour_query(Terminal *term, int code, bool st)
+{
+    if (!term->default_colors_set) return;
+    uint32_t rgb = (code == 10) ? term->default_fg : term->default_bg;
+    unsigned r = (rgb >> 16) & 0xFFu, g = (rgb >> 8) & 0xFFu, b = rgb & 0xFFu;
+    char tmp[64];
+    int n = snprintf(tmp, sizeof(tmp), "\x1b]%d;rgb:%02x%02x/%02x%02x/%02x%02x%s",
+                     code, r, r, g, g, b, b, st ? "\x1b\\" : "\x07");
+    if (n > 0 && (size_t)n < sizeof(tmp)) reply_append(term, code, tmp, (size_t)n);
+}
+
+/* st: the sequence ended with ESC (ST), not BEL. */
+static void process_osc(Terminal *term, bool st)
 {
     /* OSC buffer format: "Ps;Pt" where Ps is numeric code, Pt is text */
     int semi = -1;
@@ -418,9 +446,22 @@ static void process_osc(Terminal *term)
 
     if (code == 0 || code == 2) {
         const char *text = term->osc_buffer + semi + 1;
-        (void)snprintf(term->title, sizeof(term->title), "%s", text);
+        size_t n = strlen(text);
+        if (n > sizeof(term->title) - 1u) {
+            n = sizeof(term->title) - 1u;
+            /* never cut inside a UTF-8 sequence: text[n] is the first byte
+             * dropped, so while it is a continuation byte step back to the
+             * lead byte, which goes too */
+            while (n > 0 && ((unsigned char)text[n] & 0xC0u) == 0x80u) n--;
+        }
+        memcpy(term->title, text, n);
+        term->title[n] = '\0';
+        term->title_seq++;
         DLOG_CONTENT(DLOG_TERM, DLOG_DEBUG, term->log_id, "term.title", "text",
                      text, strlen(text));
+    } else if (code == 10 || code == 11) {
+        const char *text = term->osc_buffer + semi + 1;
+        if (text[0] == '?' && text[1] == '\0') osc_colour_query(term, code, st);
     }
 osc_done:
     term->osc_len = 0;
@@ -581,6 +622,10 @@ static void handle_csi(Terminal *term, char final, bool after_home) {
                 DLOG(DLOG_TERM, DLOG_DEBUG, term->log_id, "term.clear",
                      "mode=2 alt=%d cursor_row=%d", term->alt_screen_active ? 1 : 0,
                      term->cursor.row);
+            } else if (n == 3) {
+                /* ED 3: erase the saved lines (`clear` on most Linux systems
+                 * sends ESC[H ESC[2J ESC[3J), behind the Settings switch. */
+                if (term->ed3_clears) term_clear_scrollback(term);
             }
             break;
         case 'K': // EL - Erase in Line
@@ -777,6 +822,26 @@ static void handle_csi(Terminal *term, char final, bool after_home) {
 
 /* ---- State Machine -------------------------------------------------------- */
 
+/* The C0 controls this emulator acts on, shared by every state: CR, LF, BS
+ * and HT run as in NORMAL; BEL and the rest are ignored. Any C0 ends
+ * "straight after a CUP/HVP home". */
+static void execute_c0(Terminal *term, unsigned char c) {
+    term->after_cup_home = false;
+    if (c == '\r') {
+        term->cursor.col = 0;
+    } else if (c == '\n') {
+        if (term->cursor.row == term->scroll_bot) {
+            term_scroll_up(term, term->scroll_top, term->scroll_bot, 1);
+        } else if (term->cursor.row < term->rows - 1) {
+            term->cursor.row++;
+        }
+    } else if (c == '\b') {
+        if (term->cursor.col > 0) term->cursor.col--;
+    } else if (c == '\t') {
+        tab_forward(term, 1);
+    }
+}
+
 void term_process(Terminal *term, const char *data, size_t len) {
     if (!term || !data) return;
     if (len > 0) term->write_seq++;
@@ -814,25 +879,27 @@ void term_process(Terminal *term, const char *data, size_t len) {
                 }
                 if (c == 0x1B) {
                     term->state = TERM_STATE_ESC;
-                } else if (c == '\r') {
-                    term->cursor.col = 0;
-                } else if (c == '\n') {
-                    if (term->cursor.row == term->scroll_bot) {
-                        term_scroll_up(term, term->scroll_top,
-                                       term->scroll_bot, 1);
-                    } else if (term->cursor.row < term->rows - 1) {
-                        term->cursor.row++;
-                    }
-                } else if (c == '\b') {
-                    if (term->cursor.col > 0) term->cursor.col--;
-                } else if (c == '\t') {
-                    tab_forward(term, 1);
+                } else if (c == '\r' || c == '\n' || c == '\b' || c == '\t') {
+                    execute_c0(term, c);
                 } else if (c >= 0x20) {
                     term_put_char_utf8(term, c);
                 }
                 break;
 
             case TERM_STATE_ESC:
+                if (c == 0x1B) {
+                    /* ESC restarts the escape */
+                    term->csi_private = false;
+                    term->csi_ignore = false;
+                    break;
+                }
+                if (c == 0x18 || c == 0x1A) {
+                    term->after_cup_home = false;
+                    term->state = TERM_STATE_NORMAL;
+                    break;
+                }
+                if (c < 0x20) { execute_c0(term, c); break; }
+                if (c == 0x7F) break;
                 if (c != '[') term->after_cup_home = false;
                 if (c == '[') {
                     term->state = TERM_STATE_CSI;
@@ -896,23 +963,64 @@ void term_process(Terminal *term, const char *data, size_t len) {
                         term->cursor.row++;
                     }
                     term->state = TERM_STATE_NORMAL;
-                } else if (c == '(' || c == ')' || c == '*' ||
-                           c == '+' || c == '#') {
-                    /* SCS / DECDHL / DECALN — consume the next byte */
-                    term->state = TERM_STATE_SCS;
+                } else if (c == 'P' || c == '_' || c == '^' || c == 'X') {
+                    /* DCS, APC, PM, SOS: swallowed to their terminator */
+                    term->state = TERM_STATE_STRING;
+                } else if (c >= 0x20 && c <= 0x2F) {
+                    /* SCS, DECDHL, DECALN, S7C1T ...: none implemented */
+                    term->state = TERM_STATE_ESC_INTER;
                 } else {
                     term->state = TERM_STATE_NORMAL;
                 }
                 break;
 
-            case TERM_STATE_SCS:
-                /* Consume charset designator or line-attribute byte.
-                 * We don't implement alternate charsets — just eat it. */
-                term->state = TERM_STATE_NORMAL;
+            case TERM_STATE_ESC_INTER:
+                if (c == 0x1B) {
+                    term->state = TERM_STATE_ESC;
+                    term->csi_private = false;
+                    term->csi_ignore = false;
+                } else if (c == 0x18 || c == 0x1A) {
+                    term->after_cup_home = false;
+                    term->state = TERM_STATE_NORMAL;
+                } else if (c < 0x20) {
+                    execute_c0(term, c);
+                } else if (c == 0x7F) {
+                    /* ignored */
+                } else if (c >= 0x30) {
+                    /* final byte (0x30-0x7E) or a byte >= 0x80: ignored */
+                    term->after_cup_home = false;
+                    term->state = TERM_STATE_NORMAL;
+                }
+                /* 0x20-0x2F: another intermediate, stay */
+                break;
+
+            case TERM_STATE_STRING:
+                /* DCS/APC/PM/SOS: every byte swallowed, nothing buffered. */
+                if (c == 0x1B) {
+                    term->state = TERM_STATE_ESC;
+                    term->csi_private = false;
+                    term->csi_ignore = false;
+                } else if (c == 0x18 || c == 0x1A) {
+                    term->state = TERM_STATE_NORMAL;
+                }
                 break;
 
             case TERM_STATE_CSI:
-                if (c == '?') {
+                if (c == 0x1B) {
+                    term->state = TERM_STATE_ESC;
+                    term->after_cup_home = false;
+                    term->csi_private = false;
+                    term->csi_ignore = false;
+                } else if (c == 0x18 || c == 0x1A) {
+                    term->after_cup_home = false;
+                    term->csi_private = false;
+                    term->csi_ignore = false;
+                    term->state = TERM_STATE_NORMAL;
+                } else if (c < 0x20) {
+                    execute_c0(term, c);
+                } else if (c == 0x7F) {
+                    /* ignored */
+                } else if (c == '?') {
                     term->csi_private = true;
                 } else if ((c >= 0x3C && c <= 0x3E) || (c >= 0x20 && c <= 0x2F)) {
                     /* A '<', '=' or '>' prefix or an intermediate byte makes
@@ -989,11 +1097,15 @@ void term_process(Terminal *term, const char *data, size_t len) {
 
             case TERM_STATE_OSC:
                 if (c == 0x07) { /* BEL terminates OSC */
-                    process_osc(term);
+                    process_osc(term, false);
                     term->state = TERM_STATE_NORMAL;
                 } else if (c == 0x1B) { /* ESC starts ST (ESC \) — process OSC now */
-                    process_osc(term);
+                    process_osc(term, true);
                     term->state = TERM_STATE_ESC; /* consume the following '\' */
+                } else if (c == 0x18 || c == 0x1A) {
+                    term->state = TERM_STATE_NORMAL; /* abandoned unprocessed */
+                } else if (c < 0x20) {
+                    /* other C0: dropped, not stored */
                 } else {
                     if (term->osc_len < 255) {
                         term->osc_buffer[term->osc_len++] = (char)c;

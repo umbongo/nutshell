@@ -73,6 +73,19 @@ void tabmgr_set_status(TabManager *m, int index, TabStatus status)
 {
     if (index < 0 || index >= m->count) return;
     m->tabs[index].status = status;
+    if (status != TAB_CONNECTED) m->tabs[index].stalled_bytes = 0;
+}
+
+void tabmgr_set_stalled(TabManager *m, int index, size_t queued)
+{
+    if (index < 0 || index >= m->count) return;
+    m->tabs[index].stalled_bytes = queued;
+}
+
+size_t tabmgr_get_stalled(const TabManager *m, int index)
+{
+    if (index < 0 || index >= m->count) return 0;
+    return m->tabs[index].stalled_bytes;
 }
 
 TabStatus tabmgr_get_status(const TabManager *m, int index)

@@ -222,3 +222,50 @@ int test_render_stuck_poll_new_bytes_reset_the_streak(void)
     ASSERT_EQ(render_stuck_poll(&st, 2, 3, 0, 0, NULL), 1);
     TEST_END();
 }
+
+static int storm_feed(RenderStorm *st, PaintPollAction a, int out, int n, int *last_streak)
+{
+    int fired = 0;
+    for (int i = 0; i < n; i++) {
+        int s = 0;
+        int r = render_storm_poll(st, a, out, &s);
+        if (r && last_streak) *last_streak = s;
+        fired += r;
+    }
+    return fired;
+}
+
+int test_render_storm_fires_once_at_30(void)
+{
+    TEST_BEGIN();
+    RenderStorm st; render_storm_init(&st);
+    int s = 0;
+    ASSERT_EQ(storm_feed(&st, PAINT_POLL_INVALIDATE, 0, 29, &s), 0);
+    ASSERT_EQ(render_storm_poll(&st, PAINT_POLL_INVALIDATE, 0, &s), 1);
+    ASSERT_EQ(s, 30);
+    ASSERT_EQ(render_storm_poll(&st, PAINT_POLL_INVALIDATE, 0, &s), 0);
+    ASSERT_EQ(render_storm_poll(&st, PAINT_POLL_NONE, 0, &s), 0);
+    ASSERT_EQ(storm_feed(&st, PAINT_POLL_INVALIDATE, 0, 30, NULL), 1);
+    TEST_END();
+}
+
+int test_render_storm_output_resets(void)
+{
+    TEST_BEGIN();
+    RenderStorm st; render_storm_init(&st);
+    ASSERT_EQ(storm_feed(&st, PAINT_POLL_INVALIDATE, 0, 20, NULL), 0);
+    ASSERT_EQ(storm_feed(&st, PAINT_POLL_INVALIDATE, 1, 1, NULL), 0);
+    ASSERT_EQ(storm_feed(&st, PAINT_POLL_INVALIDATE, 0, 29, NULL), 0);
+    TEST_END();
+}
+
+int test_render_storm_cooldown_skip_keeps_streak(void)
+{
+    TEST_BEGIN();
+    RenderStorm st; render_storm_init(&st);
+    ASSERT_EQ(storm_feed(&st, PAINT_POLL_INVALIDATE, 0, 15, NULL), 0);
+    ASSERT_EQ(storm_feed(&st, PAINT_POLL_COOLDOWN_SKIP, 0, 5, NULL), 0);
+    ASSERT_EQ(storm_feed(&st, PAINT_POLL_INVALIDATE, 0, 14, NULL), 0);
+    ASSERT_EQ(storm_feed(&st, PAINT_POLL_INVALIDATE, 0, 1, NULL), 1);
+    TEST_END();
+}

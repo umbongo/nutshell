@@ -37,4 +37,9 @@ PaintPollAction paint_poll_decide(int is_active, int got_output,
                                   unsigned long since_paint_ms,
                                   unsigned long cooldown_ms);
 
+/* The renderer paints every row (not just the dirty ones) when the view's
+ * scrollback offset differs from the one last fully painted (last_offset is
+ * -1 before the first paint) or a full redraw is pending. */
+int paint_force_rows(int offset, int last_offset, int full_redraw);
+
 #endif

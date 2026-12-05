@@ -14,6 +14,8 @@
 #ifndef NUTSHELL_CORE_RENDER_STUCK_H
 #define NUTSHELL_CORE_RENDER_STUCK_H
 
+#include "paint_poll.h"
+
 /* Consecutive paints that leave a row dirty before render.stuck_dirty is
  * written. Around half a second of a 60 fps paint loop. */
 #define RENDER_STUCK_DIRTY_PAINTS 30
@@ -52,5 +54,24 @@ int render_stuck_update(RenderStuck *st, unsigned sid, int rows_dirty,
  * the streak length is returned through *ticks_out. NULL st returns 0. */
 int render_stuck_poll(RenderStuck *st, unsigned sid, int rows_dirty, int is_active,
                       int got_bytes, int *ticks_out);
+
+/* The scrolled-back repaint storm: consecutive 10 ms poll ticks of the active
+ * session that decided INVALIDATE with no new output. 30 make a storm. */
+#define RENDER_POLL_STORM_PAINTS 30
+
+typedef struct {
+    int streak;   /* consecutive output-less INVALIDATE ticks */
+    int fired;    /* this episode has already been reported   */
+} RenderStorm;
+
+void render_storm_init(RenderStorm *st);
+
+/* One poll decision of the active session. INVALIDATE with got_output == 0
+ * extends the streak; INVALIDATE with output, or NONE, ends the episode
+ * (streak 0, re-armed); COOLDOWN_SKIP leaves it. Returns 1 once per episode,
+ * on the call where the streak reaches RENDER_POLL_STORM_PAINTS, with the
+ * streak in *streak_out (optional). NULL st returns 0. */
+int render_storm_poll(RenderStorm *st, PaintPollAction act, int got_output,
+                      int *streak_out);
 
 #endif /* NUTSHELL_CORE_RENDER_STUCK_H */

@@ -33,4 +33,8 @@ void tooltip_build_text(TabStatus status,
                         const char *log_path,
                         char *buf, size_t n);
 
+/* Append the stall line (a newline, then the warning with write_stall_kb of
+ * queued) to the NUL-terminated text in buf, cut to n. */
+void tooltip_append_stall(char *buf, size_t n, size_t queued);
+
 #endif

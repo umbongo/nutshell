@@ -1,6 +1,7 @@
 #include "ssh_io.h"
 #include "string_utils.h"
 #include "dlog.h"
+#include "ssh_timeout.h"
 #include "../term/ssh_pty.h"
 #include <libssh2.h>
 #include <stdio.h>
@@ -42,6 +43,7 @@ int ssh_io_poll(SSHChannel *channel, Terminal *term, FILE *log_file) {
     size_t total_read = 0;  /* L-5: use size_t to avoid int overflow */
     int loops = 0;
     const int MAX_LOOPS = 10;
+    int read_err = 0;
 
     while (loops < MAX_LOOPS) {
         int work_done = 0;
@@ -56,9 +58,11 @@ int ssh_io_poll(SSHChannel *channel, Terminal *term, FILE *log_file) {
             total_read += (size_t)rc;
             work_done = 1;
         } else if (rc == LIBSSH2_ERROR_EAGAIN || rc == 0) {
-            if (libssh2_channel_eof(channel->channel)) return -2; /* EOF */
+            if (libssh2_channel_eof(channel->channel))
+                return ssh_poll_verdict(total_read, 1, 0, 0); /* EOF */
         } else {
-            return -1; /* Error */
+            read_err = 1;
+            break;
         }
 
         /* Read stderr */
@@ -76,7 +80,11 @@ int ssh_io_poll(SSHChannel *channel, Terminal *term, FILE *log_file) {
         loops++;
     }
 
-    return (total_read > 0) ? 1 : 0;
+    /* Move queued output into the transport; never blocks. */
+    int dead = channel->dead || ssh_channel_drain(channel) < 0;
+
+    /* Output and EOF read above win over a dead channel (ssh_poll_verdict). */
+    return ssh_poll_verdict(total_read, 0, read_err, dead);
 }
 
 /* ---- SessionIo vtable (spec section 2) ---------------------------------- *
@@ -99,6 +107,15 @@ static int ssh_io_vt_write(void *ctx, const char *data, size_t len)
 static int ssh_io_vt_resize(void *ctx, int cols, int rows)
 {
     return ssh_pty_resize((SSHChannel *)ctx, cols, rows);
+}
+
+static size_t ssh_io_vt_queued(void *ctx, unsigned long now_tick, unsigned long *stalled_ms)
+{
+    SSHChannel *ch = (SSHChannel *)ctx;
+    if (stalled_ms) *stalled_ms = 0;
+    if (!ch) return 0;
+    if (stalled_ms) *stalled_ms = outq_stalled_ms(&ch->outq, now_tick);
+    return outq_len(&ch->outq);
 }
 
 /* Releases the channel and then the session it was opened on -- the two
@@ -125,6 +142,7 @@ SessionIo session_io_ssh(SshSession *ssh, SSHChannel *channel)
     io.write  = ssh_io_vt_write;
     io.resize = ssh_io_vt_resize;
     io.close  = ssh_io_vt_close;
+    io.queued = ssh_io_vt_queued;
     io.ctx    = channel;
     return io;
 }

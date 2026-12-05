@@ -8,6 +8,10 @@
  * transport (issue.term: last_write_rc, write_fails, since_key_write_ms; the
  * term.write_fail WARN). Pure: ticks are passed in as unsigned long
  * (GetTickCount() milliseconds; 0 means "never").
+ *
+ * An SSH write's success means queued: the bytes are in the channel's
+ * outgoing queue (src/core/out_queue.h), not necessarily sent yet. A failed
+ * SSH write means the queue was full or the channel is dead.
  */
 
 typedef struct {

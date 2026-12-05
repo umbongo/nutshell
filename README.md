@@ -2,7 +2,7 @@
 
 # Nutshell SSH
 
-**Version**: v1.3.13 \
+**Version**: v1.3.14 \
 **Author**: Thomas Sulkiewicz
 
 ## Overview
@@ -110,12 +110,12 @@ Each tab has an **[L]** button, green while that tab is logging and grey otherwi
 The terminal emulates a VT100/ANSI-compatible display. It supports:
 
 - **16, 256, and truecolor** (24-bit RGB) rendering
-- **Bold, dim, reverse video** text attributes (underline and blink are parsed but not drawn)
+- **Bold, dim, underline, blink and reverse video** text attributes (blinking text is steady when Windows' animation effects are off)
 - **Alternate screen buffer** (used by vim, nano, less, htop, etc.)
 - **Scroll regions** (DECSTBM — used by ncurses applications for smooth scrolling)
 - **Application cursor keys** mode (programs like vim switch arrow key sequences)
 - **xterm mouse tracking** (modes 9, 1000, 1002 and 1003, in SGR (1006) or the default encoding): a program that turns it on gets clicks, drags, motion and the wheel
-- **OSC title** — accepted and stored, but not yet shown in the window or tab
+- **OSC title** — the program's title is shown in the window caption as "Nutshell - <title>"; tab names are unchanged
 - **10,000-line scrollback** by default (configurable 100 to 50,000)
 
 #### Scrolling
@@ -147,6 +147,7 @@ These apply when no program has the mouse. While one has it, hold Shift: Shift+c
 - **Releasing the mouse button** copies the selection to the clipboard, and the highlight stays; **Ctrl+Shift+C** or **Edit > Copy** copies it again (never sent to the shell). **Ctrl+C** always sends SIGINT to the shell, with or without a selection, as in PuTTY
 - **Edit > Select All** selects everything from the oldest line held to the last line with text, and copies it
 - **Confirm before pasting** (Settings > Terminal, on by default) shows a preview dialog before every paste, so you can review what's about to be sent. The **Paste** button has the focus, so **Enter** pastes; **Tab** moves to **Cancel** (Enter then cancels) and **Escape** cancels
+- **Let clear erase the scrollback** (Settings > Terminal, on by default): `clear` and other programs that ask for it also drop the history above the screen; untick it to keep the history
 - **Paste delay**: an optional inter-line delay (0 to 5000 ms) can be set in Settings for servers that need time between lines. It is skipped when the program has turned on bracketed paste, which sends the whole paste at once
 - **Control characters are stripped** from every paste: ESC, other C0 and C1 controls, DEL and bidi override characters. Tab, line feed and carriage return stay. The confirmation dialog shows each stripped character as a visible marker
 
@@ -217,6 +218,7 @@ scrolls if you shrink it below the content.
 - **Scrollback lines** — lines kept above the screen once they scroll off, 100 to 50,000 (default: 10,000). A change applies to tabs opened after Save; tabs already open keep their size. Memory is used only as lines are kept: a new tab costs little, and a full buffer on a 200-column tab takes about 40 MB at 10,000 lines and 200 MB at 50,000, and briefly about as much again while the tab is resized. The assistant can read no more than the tab keeps, whatever Max terminal lines says
 - **Paste delay** — inter-line delay in milliseconds (0 to 5000; default: 350)
 - **Confirm before pasting** — show a preview dialog before every paste (default: on)
+- **Let clear erase the scrollback** — `clear` also drops the history above the screen (default: on)
 
 #### General > Logging
 - **Log directory** — where log files are saved (default: same directory as the executable)

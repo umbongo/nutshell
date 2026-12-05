@@ -1,5 +1,6 @@
 #include "test_framework.h"
 #include "paste_write.h"
+#include "out_queue.h"
 
 #include <string.h>
 
@@ -343,5 +344,29 @@ int test_paste_translated_len_matches_write(void)
     ASSERT_EQ(paste_translated_len("\xc3\xa9", 2, 0), (size_t)2);
     ASSERT_EQ(paste_translated_len(NULL, 3, 0), (size_t)0);
     ASSERT_EQ(paste_translated_len("", 0, 0), (size_t)0);
+    TEST_END();
+}
+
+static int outq_paste_write(void *ctx, const char *d, size_t len)
+{
+    long rc = outq_push((OutQueue *)ctx, d, len, 1);
+    return rc < 0 ? -1 : (int)rc;
+}
+
+/* An SSH write is "queued"; a paste stops at the queue's cap and the closing
+ * bracketed-paste marker (6 bytes) still fits in the small-write room. */
+int test_paste_write_stops_at_queue_cap(void)
+{
+    TEST_BEGIN();
+    OutQueue q; outq_init(&q, 65536);
+    static char in[100000];
+    memset(in, 'a', sizeof in);
+    PasteWriteResult r = paste_write_chunked_ex(in, sizeof in, 0, outq_paste_write,
+                                                &q, 4096, NULL);
+    ASSERT_EQ(r.stopped, 1);
+    ASSERT_EQ(r.accepted, (size_t)65536);
+    ASSERT_EQ(r.expected, (size_t)100000);
+    ASSERT_EQ(outq_push(&q, "\x1b[201~", 6, 1), 6L);
+    outq_free(&q);
     TEST_END();
 }

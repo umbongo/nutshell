@@ -102,6 +102,17 @@ static const SettingsHelp k_help[SH_COUNT] = {
       "every paste whether this is ticked or not.\nDefault: on.",
       "on",
       0, 0, 0u),
+    E(SH_CLEAR_SCROLLBACK, SETTINGS_PAGE_TERMINAL, SH_KIND_SETTING,
+      "Let clear erase the scrollback",
+      NULL,
+      "Let clear erase the scrollback\n\nWhen a program asks the terminal to "
+      "erase its saved lines (clear does on most Linux systems), the "
+      "scrollback above the screen is removed, as in other terminals. Turn "
+      "this off to keep the history: clear then blanks only the screen, and "
+      "earlier output stays reachable with the wheel and Page Up."
+      "\nDefault: on.",
+      "on",
+      0, 0, 0u),
 
     /* LOGGING */
     E(SH_LOG_DIR, SETTINGS_PAGE_LOGGING, SH_KIND_SETTING,

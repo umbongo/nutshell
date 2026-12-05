@@ -443,11 +443,13 @@ static LRESULT CALLBACK TabsWndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM l
                         ULONGLONG now_ms = GetTickCount64();
                         elapsed = (unsigned long)((now_ms - e->connect_ms) / 1000ULL);
                     }
-                    static char tip_buf[256];
+                    static char tip_buf[512];
                     const char *log_path = e->logging ? "active" : NULL;
                     tooltip_build_text(e->status, e->title, e->host,
                                        e->username, elapsed, log_path,
                                        tip_buf, sizeof(tip_buf));
+                    if (e->status == TAB_CONNECTED && e->stalled_bytes > 0)
+                        tooltip_append_stall(tip_buf, sizeof(tip_buf), e->stalled_bytes);
                     ttt->lpszText = tip_buf;
                 } else {
                     ttt->lpszText = (LPSTR)"";
@@ -575,6 +577,9 @@ static LRESULT CALLBACK TabsWndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM l
                 int indY = tabY + (tabH - indicH) / 2;
                 {
                     COLORREF sCol = status_color(data->m.tabs[i].status);
+                    if (data->m.tabs[i].status == TAB_CONNECTED &&
+                        data->m.tabs[i].stalled_bytes > 0)
+                        sCol = tc(ns_tokens()->warning.base);
                     HBRUSH sBrush = CreateSolidBrush(sCol);
                     HPEN sPen     = CreatePen(PS_SOLID, 1, sCol);
                     HPEN hOldSPen  = (HPEN)SelectObject(hdc, sPen);
@@ -942,6 +947,16 @@ void tabs_set_status(HWND hwnd, int index, TabStatus status)
     if (!data) return;
     tabmgr_set_status(&data->m, index, status);
     InvalidateRect(hwnd, NULL, FALSE);
+}
+
+void tabs_set_stalled(HWND hwnd, int index, size_t queued)
+{
+    TabControlData *data = (TabControlData *)GetWindowLongPtr(hwnd, GWLP_USERDATA);
+    if (!data) return;
+    const int was = tabmgr_get_stalled(&data->m, index) > 0;
+    tabmgr_set_stalled(&data->m, index, queued);
+    const int now = tabmgr_get_stalled(&data->m, index) > 0;
+    if (was != now) InvalidateRect(hwnd, NULL, FALSE);
 }
 
 TabStatus tabs_get_status(HWND hwnd, int index)

@@ -104,6 +104,11 @@ Terminal *term_init(int rows, int cols, int max_scrollback) {
     term->utf8_hi = 0xBF;
 
     term->title[0]         = '\0';
+    term->title_seq        = 0;
+    term->reply_len        = 0;
+    term->default_fg       = 0;
+    term->default_bg       = 0;
+    term->default_colors_set = false;
     term->app_cursor_keys  = false;
     term->insert_mode      = false;
     term->scroll_top       = 0;
@@ -114,6 +119,7 @@ Terminal *term_init(int rows, int cols, int max_scrollback) {
     term->alt_screen_active   = false;
     term->primary_lines       = NULL;
     term->full_redraw_needed  = false;
+    term->ed3_clears          = true;
     term->bracketed_paste_mode = false;
     mouse_modes_reset(&term->mouse);
     term->write_seq            = 0;
@@ -633,6 +639,49 @@ void term_reset_mouse(Terminal *term) {
          "reset tracking=0 sgr=0 alt_scroll=1");
 }
 
+size_t term_take_reply(Terminal *term, char *buf, size_t cap) {
+    if (!term || !buf || term->reply_len == 0 || cap < term->reply_len) return 0;
+    size_t n = term->reply_len;
+    memcpy(buf, term->reply, n);
+    term->reply_len = 0;
+    return n;
+}
+
+void term_drop_reply(Terminal *term) {
+    if (term) term->reply_len = 0;
+}
+
+void term_set_default_colors(Terminal *term, uint32_t fg, uint32_t bg) {
+    if (!term) return;
+    term->default_fg = fg & 0xFFFFFFu;
+    term->default_bg = bg & 0xFFFFFFu;
+    term->default_colors_set = true;
+}
+
+void term_clear_title(Terminal *term) {
+    if (!term) return;
+    term->title[0] = '\0';
+    term->title_seq++;
+}
+
+/* Back to the ground state between sequences: no half-read CSI, string or
+ * UTF-8 sequence carries into the text that follows. Called before
+ * Nutshell's own status lines and at a reconnect. */
+void term_reset_parser(Terminal *term) {
+    if (!term) return;
+    term->state = TERM_STATE_NORMAL;
+    term->csi_param_count = 0;
+    term->csi_sub_mask = 0;
+    term->csi_overflow = false;
+    term->csi_private = false;
+    term->csi_ignore = false;
+    term->osc_len = 0;
+    term->utf8_codepoint = 0;
+    term->utf8_remaining = 0;
+    term->utf8_lo = 0x80;
+    term->utf8_hi = 0xBF;
+}
+
 /* RIS (ESC c): leave the alternate screen, then blank the primary screen and
  * put every piece of state the parser keeps back to its term_init value. The
  * scrollback and the window title stay (xterm keeps both). */
@@ -667,6 +716,59 @@ void term_reset(Terminal *term) {
     term->erase_seq++;              /* a whole-screen erase, as ED 2 counts */
     term->after_cup_home = false;
     term->full_redraw_needed = true;
+}
+
+/* Reverse slots [lo, hi) of a ring array in place. */
+static void ring_reverse(TermRow **a, int lo, int hi) {
+    for (hi--; lo < hi; lo++, hi--) {
+        TermRow *t = a[lo];
+        a[lo] = a[hi];
+        a[hi] = t;
+    }
+}
+
+void term_clear_scrollback(Terminal *term) {
+    if (!term || term->alt_screen_active) return;
+    if (term->lines_count <= term->rows) return;     /* sparse or no history */
+
+    int cap = term->lines_capacity;
+    int dropped = term->lines_count - term->rows;
+    int first = term_screen_to_phys(term, 0);        /* the screen's first slot */
+
+    /* The history is the `dropped` slots from lines_start. */
+    for (int i = 0; i < dropped; i++) {
+        int idx = (term->lines_start + i) % cap;
+        term_row_free(term->lines[idx]);
+        term->lines[idx] = NULL;
+    }
+
+    /* Rotate the whole slot array left by `first` (three reversals): the
+     * screen's rows land in slots 0..rows-1, everything else is NULL. */
+    if (first != 0 && first + term->rows <= cap) {
+        /* The screen does not wrap the array end: move just its `rows`
+         * pointers to slots 0..rows-1, O(rows) not O(capacity). */
+        memmove(term->lines, term->lines + first,
+                (size_t)term->rows * sizeof(term->lines[0]));
+        int from = first > term->rows ? first : term->rows;
+        for (int i = from; i < first + term->rows; i++)
+            term->lines[i] = NULL;
+    } else if (first != 0) {
+        ring_reverse(term->lines, 0, first);
+        ring_reverse(term->lines, first, cap);
+        ring_reverse(term->lines, 0, cap);
+    }
+
+    term->lines_start = 0;
+    term->lines_count = term->rows;
+    term->lines_recycled += (uint64_t)dropped;
+    term->scrollback_offset = 0;
+    for (int r = 0; r < term->rows; r++) {
+        TermRow *row = term->lines[r];
+        if (row) row->dirty = true;
+    }
+    term->full_redraw_needed = true;
+    DLOG(DLOG_TERM, DLOG_DEBUG, term->log_id, "term.scrollback_clear",
+         "dropped=%d", dropped);
 }
 
 void term_scroll(Terminal *term) {
@@ -932,6 +1034,43 @@ bool term_has_dirty_rows(Terminal *term)
             return true;
     }
     return false;
+}
+
+static TermRow *view_row_at(const Terminal *term, int i)
+{
+    int lg = term_view_to_logical(term, i);
+    if (lg < 0 || lg >= term_logical_rows(term) || term->lines_capacity <= 0)
+        return NULL;
+    return term->lines[(term->lines_start + lg) % term->lines_capacity];
+}
+
+bool term_has_dirty_rows_in_view(const Terminal *term)
+{
+    if (!term) return false;
+    for (int i = 0; i < term->rows; i++) {
+        TermRow *row = view_row_at(term, i);
+        if (row && row->dirty) return true;
+    }
+    return false;
+}
+
+int term_mark_blink_rows_dirty(Terminal *term)
+{
+    if (!term) return 0;
+    int n = 0;
+    for (int i = 0; i < term->rows; i++) {
+        TermRow *row = view_row_at(term, i);
+        if (!row || !row->cells) continue;
+        int len = row->len < term->cols ? row->len : term->cols;
+        for (int c = 0; c < len; c++) {
+            if (row->cells[c].attr.flags & TERM_ATTR_BLINK) {
+                row->dirty = true;
+                n++;
+                break;
+            }
+        }
+    }
+    return n;
 }
 
 void term_mark_all_dirty(Terminal *term)

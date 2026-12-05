@@ -626,3 +626,22 @@ int test_tabmgr_status_click_correct_tab(void)
     ASSERT_EQ(tabmgr_get_status(&m, 2), TAB_CONNECTING);
     TEST_END();
 }
+
+/* ---- tabmgr_set_stalled -------------------------------------------------- */
+
+int test_tabmgr_stalled_cleared_by_status(void)
+{
+    TEST_BEGIN();
+    TabManager m;
+    tabmgr_init(&m);
+    tabmgr_add(&m, "A", NULL);
+    tabmgr_set_status(&m, 0, TAB_CONNECTED);
+    tabmgr_set_stalled(&m, 0, 5000);
+    ASSERT_EQ(tabmgr_get_stalled(&m, 0), (size_t)5000);
+    tabmgr_set_stalled(&m, 99, 7);          /* bad index ignored */
+    ASSERT_EQ(tabmgr_get_stalled(&m, 99), (size_t)0);
+    ASSERT_EQ(tabmgr_get_stalled(&m, 0), (size_t)5000);
+    tabmgr_set_status(&m, 0, TAB_DISCONNECTED);
+    ASSERT_EQ(tabmgr_get_stalled(&m, 0), (size_t)0);
+    TEST_END();
+}

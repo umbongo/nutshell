@@ -54,6 +54,8 @@ typedef struct {
     long ms_since_key_write;      /* ms since the last keystroke/paste write; -1 never */
     long last_write_rc;           /* return code of that write (bytes, or negative error) */
     unsigned write_fail_count;    /* failed or short writes so far */
+    unsigned long long out_queued;   /* bytes queued, not yet in the transport */
+    unsigned long      out_stalled_ms; /* ms that queue has made no progress */
     const unsigned char *dirty;   /* one flag per row (non-zero = dirty), may be NULL */
     int dirty_n;
     const char *anchor;           /* "top", "bottom"; NULL = "-" */
@@ -98,7 +100,7 @@ typedef struct {
 typedef struct {
     const char *event;
     unsigned    sid;
-    char        fields[640];
+    char        fields[1024];
 } DlogSnapLine;
 
 /* Rows flagged dirty as ranges: "none", "5", "0-72", "0-3,7,10-11". A list that
