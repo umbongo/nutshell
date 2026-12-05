@@ -1,7 +1,7 @@
 # ConPTY top anchoring, throttled resizes and Windows SSH hosts
 
 **Date**: 2026-12-05
-**Status**: DRAFT, for the maintainer's approval before any code is written.
+**Status**: Approved by the maintainer on 2026-12-05 ("proced with all 3").
 **Branch**: `feat/conpty-anchor` (cut from `main` at `2de38cd`, v1.3.11)
 **Supersedes**: slices 3 to 6 of `2026-10-18-conpty-resize-anchor-design.md` (its
 sections 1, 3, 4 and 5, its integration and manual tests, and its section 6 "SSH, including
