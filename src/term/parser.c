@@ -777,6 +777,26 @@ static void handle_csi(Terminal *term, char final, bool after_home) {
 
 /* ---- State Machine -------------------------------------------------------- */
 
+/* The C0 controls this emulator acts on, shared by every state: CR, LF, BS
+ * and HT run as in NORMAL; BEL and the rest are ignored. Any C0 ends
+ * "straight after a CUP/HVP home". */
+static void execute_c0(Terminal *term, unsigned char c) {
+    term->after_cup_home = false;
+    if (c == '\r') {
+        term->cursor.col = 0;
+    } else if (c == '\n') {
+        if (term->cursor.row == term->scroll_bot) {
+            term_scroll_up(term, term->scroll_top, term->scroll_bot, 1);
+        } else if (term->cursor.row < term->rows - 1) {
+            term->cursor.row++;
+        }
+    } else if (c == '\b') {
+        if (term->cursor.col > 0) term->cursor.col--;
+    } else if (c == '\t') {
+        tab_forward(term, 1);
+    }
+}
+
 void term_process(Terminal *term, const char *data, size_t len) {
     if (!term || !data) return;
     if (len > 0) term->write_seq++;
@@ -814,25 +834,27 @@ void term_process(Terminal *term, const char *data, size_t len) {
                 }
                 if (c == 0x1B) {
                     term->state = TERM_STATE_ESC;
-                } else if (c == '\r') {
-                    term->cursor.col = 0;
-                } else if (c == '\n') {
-                    if (term->cursor.row == term->scroll_bot) {
-                        term_scroll_up(term, term->scroll_top,
-                                       term->scroll_bot, 1);
-                    } else if (term->cursor.row < term->rows - 1) {
-                        term->cursor.row++;
-                    }
-                } else if (c == '\b') {
-                    if (term->cursor.col > 0) term->cursor.col--;
-                } else if (c == '\t') {
-                    tab_forward(term, 1);
+                } else if (c == '\r' || c == '\n' || c == '\b' || c == '\t') {
+                    execute_c0(term, c);
                 } else if (c >= 0x20) {
                     term_put_char_utf8(term, c);
                 }
                 break;
 
             case TERM_STATE_ESC:
+                if (c == 0x1B) {
+                    /* ESC restarts the escape */
+                    term->csi_private = false;
+                    term->csi_ignore = false;
+                    break;
+                }
+                if (c == 0x18 || c == 0x1A) {
+                    term->after_cup_home = false;
+                    term->state = TERM_STATE_NORMAL;
+                    break;
+                }
+                if (c < 0x20) { execute_c0(term, c); break; }
+                if (c == 0x7F) break;
                 if (c != '[') term->after_cup_home = false;
                 if (c == '[') {
                     term->state = TERM_STATE_CSI;
@@ -896,23 +918,63 @@ void term_process(Terminal *term, const char *data, size_t len) {
                         term->cursor.row++;
                     }
                     term->state = TERM_STATE_NORMAL;
-                } else if (c == '(' || c == ')' || c == '*' ||
-                           c == '+' || c == '#') {
-                    /* SCS / DECDHL / DECALN — consume the next byte */
-                    term->state = TERM_STATE_SCS;
+                } else if (c == 'P' || c == '_' || c == '^' || c == 'X') {
+                    /* DCS, APC, PM, SOS: swallowed to their terminator */
+                    term->state = TERM_STATE_STRING;
+                } else if (c >= 0x20 && c <= 0x2F) {
+                    /* SCS, DECDHL, DECALN, S7C1T ...: none implemented */
+                    term->state = TERM_STATE_ESC_INTER;
                 } else {
                     term->state = TERM_STATE_NORMAL;
                 }
                 break;
 
-            case TERM_STATE_SCS:
-                /* Consume charset designator or line-attribute byte.
-                 * We don't implement alternate charsets — just eat it. */
-                term->state = TERM_STATE_NORMAL;
+            case TERM_STATE_ESC_INTER:
+                if (c == 0x1B) {
+                    term->state = TERM_STATE_ESC;
+                    term->csi_private = false;
+                    term->csi_ignore = false;
+                } else if (c == 0x18 || c == 0x1A) {
+                    term->after_cup_home = false;
+                    term->state = TERM_STATE_NORMAL;
+                } else if (c < 0x20) {
+                    execute_c0(term, c);
+                } else if (c == 0x7F) {
+                    /* ignored */
+                } else if (c >= 0x30) {
+                    /* final byte (0x30-0x7E) or a byte >= 0x80: ignored */
+                    term->after_cup_home = false;
+                    term->state = TERM_STATE_NORMAL;
+                }
+                /* 0x20-0x2F: another intermediate, stay */
+                break;
+
+            case TERM_STATE_STRING:
+                /* DCS/APC/PM/SOS: every byte swallowed, nothing buffered. */
+                if (c == 0x1B) {
+                    term->state = TERM_STATE_ESC;
+                    term->csi_private = false;
+                    term->csi_ignore = false;
+                } else if (c == 0x18 || c == 0x1A) {
+                    term->state = TERM_STATE_NORMAL;
+                }
                 break;
 
             case TERM_STATE_CSI:
-                if (c == '?') {
+                if (c == 0x1B) {
+                    term->state = TERM_STATE_ESC;
+                    term->csi_private = false;
+                    term->csi_ignore = false;
+                } else if (c == 0x18 || c == 0x1A) {
+                    term->after_cup_home = false;
+                    term->csi_private = false;
+                    term->csi_ignore = false;
+                    term->state = TERM_STATE_NORMAL;
+                } else if (c < 0x20) {
+                    execute_c0(term, c);
+                } else if (c == 0x7F) {
+                    /* ignored */
+                } else if (c == '?') {
                     term->csi_private = true;
                 } else if ((c >= 0x3C && c <= 0x3E) || (c >= 0x20 && c <= 0x2F)) {
                     /* A '<', '=' or '>' prefix or an intermediate byte makes
@@ -994,6 +1056,10 @@ void term_process(Terminal *term, const char *data, size_t len) {
                 } else if (c == 0x1B) { /* ESC starts ST (ESC \) — process OSC now */
                     process_osc(term);
                     term->state = TERM_STATE_ESC; /* consume the following '\' */
+                } else if (c == 0x18 || c == 0x1A) {
+                    term->state = TERM_STATE_NORMAL; /* abandoned unprocessed */
+                } else if (c < 0x20) {
+                    /* other C0: dropped, not stored */
                 } else {
                     if (term->osc_len < 255) {
                         term->osc_buffer[term->osc_len++] = (char)c;

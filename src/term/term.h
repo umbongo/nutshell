@@ -21,7 +21,8 @@ typedef enum {
     TERM_STATE_ESC,
     TERM_STATE_CSI,
     TERM_STATE_OSC,
-    TERM_STATE_SCS     /* consuming one byte after ESC ( ) * + # */
+    TERM_STATE_ESC_INTER, /* collecting 0x20-0x2F after ESC; a final byte ends it */
+    TERM_STATE_STRING  /* DCS, APC, PM, SOS: swallowed until ESC, CAN or SUB */
 } TermState;
 
 /* How a cell's fg/bg colour was specified. */
