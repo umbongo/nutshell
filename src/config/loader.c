@@ -12,6 +12,7 @@
 #include "settings_help.h"
 #include "voice_config.h"
 #include "voice_lang.h"
+#include "voice_stt.h"
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -1020,6 +1021,9 @@ Config *config_load_report(const char *path, ConfigLoadReport *rep)
         }
         if ((sv = json_obj_str(jset, "voice_stt_model"))) {
             field_copy(s->voice_stt_model, sizeof(s->voice_stt_model), sv);
+            /* a retired OpenAI model loads as its replacement */
+            voice_stt_model_migrate(s->voice_stt_provider, s->voice_stt_model,
+                                    s->voice_stt_model, sizeof(s->voice_stt_model));
         }
         if ((sv = json_obj_str(jset, "voice_stt_live_model"))) {
             field_copy(s->voice_stt_live_model, sizeof(s->voice_stt_live_model), sv);

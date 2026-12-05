@@ -60,7 +60,10 @@ int test_voice_stt_provider_table(void)
     ASSERT_STR_EQ(t[4].id, "custom");
     ASSERT_STR_EQ(t[0].label, "OpenAI");
     ASSERT_STR_EQ(t[3].label, "Google Gemini");
-    ASSERT_STR_EQ(t[0].models[0], "gpt-4o-mini-transcribe");
+    ASSERT_STR_EQ(t[0].models[0], "gpt-transcribe");
+    ASSERT_TRUE(!has_model(&t[0], "gpt-4o-mini-transcribe"));
+    ASSERT_TRUE(!has_model(&t[0], "gpt-4o-transcribe"));
+    ASSERT_TRUE(!has_model(&t[0], "whisper-1"));
     ASSERT_STR_EQ(t[1].models[0], "whisper-large-v3-turbo");
     ASSERT_STR_EQ(t[2].models[0], "voxtral-mini-transcribe-3");
     ASSERT_STR_EQ(t[3].models[0], "gemini-2.5-flash");
@@ -141,7 +144,7 @@ int test_voice_stt_resolve_use_ai(void)
     ASSERT_STR_EQ(t.url, "https://api.openai.com/v1/audio/transcriptions");
     ASSERT_EQ(t.key_from_chat, 1);
     ASSERT_EQ(t.shape, STT_SHAPE_OPENAI);
-    ASSERT_STR_EQ(t.model, "gpt-4o-mini-transcribe");
+    ASSERT_STR_EQ(t.model, "gpt-transcribe");
 
     strcpy(s.ai_provider, "custom");
     strcpy(s.ai_custom_url, "https://h/v1/chat/completions");
@@ -216,6 +219,47 @@ int test_voice_stt_resolve_separate(void)
     ASSERT_STR_EQ(t.model, "x");
     ASSERT_STR_EQ(t.language, "en");
     TEST_END();
+}
+
+/* Retired OpenAI batch models map to gpt-transcribe; nothing else is touched. */
+int test_voice_stt_model_migrate(void)
+{
+    TEST_BEGIN();
+    char out[64];
+    const char *old[] = { "gpt-4o-mini-transcribe", "gpt-4o-transcribe", "whisper-1",
+                          "gpt-4o-transcribe-diarize", "gpt-4o-mini-transcribe-2025-03-20" };
+    for (size_t i = 0; i < sizeof old / sizeof old[0]; i++) {
+        ASSERT_EQ(voice_stt_model_migrate("openai", old[i], out, sizeof out), 1);
+        ASSERT_STR_EQ(out, "gpt-transcribe");
+    }
+    ASSERT_EQ(voice_stt_model_migrate("openai", "gpt-transcribe", out, sizeof out), 0);
+    ASSERT_EQ(voice_stt_model_migrate("openai", "", out, sizeof out), 0);
+    ASSERT_EQ(voice_stt_model_migrate("openai", "my-model", out, sizeof out), 0);
+    ASSERT_EQ(voice_stt_model_migrate("groq", "whisper-1", out, sizeof out), 0);
+    ASSERT_EQ(voice_stt_model_migrate("custom", "whisper-1", out, sizeof out), 0);
+    ASSERT_EQ(voice_stt_model_migrate(NULL, "whisper-1", out, sizeof out), 0);
+    ASSERT_EQ(voice_stt_model_migrate("openai", NULL, out, sizeof out), 0);
+    TEST_END();
+}
+
+/* A saved retired name resolves to gpt-transcribe for OpenAI, both routes. */
+int test_voice_stt_resolve_retired_model(void)
+{
+    TEST_BEGIN();
+    Settings s;
+    SttTarget t;
+    char err[200];
+    base_settings(&s);
+    strcpy(s.voice_stt_provider, "openai");
+    strcpy(s.voice_stt_model, "gpt-4o-mini-transcribe");
+    ASSERT_EQ(voice_stt_resolve(&s, &t, err, sizeof err), 1);
+    ASSERT_STR_EQ(t.model, "gpt-transcribe");
+    s.voice_stt_use_ai = 1;
+    strcpy(s.ai_provider, "openai");
+    strcpy(s.voice_stt_model, "whisper-1");
+    ASSERT_EQ(voice_stt_resolve(&s, &t, err, sizeof err), 1);
+    ASSERT_STR_EQ(t.model, "gpt-transcribe");
+        TEST_END();
 }
 
 /* The body is sized exactly up front (no realloc, so no unwiped copy of the
@@ -639,7 +683,7 @@ int test_voice_stt_multipart_en_us_no_prompt(void)
     char *b = voice_stt_multipart("b0", w4, sizeof w4, &t, &len);
     ASSERT_NOT_NULL(b);
     if (b) {
-        ASSERT_NOT_NULL(find_str(b, len, "name=\"language\"\r\n\r\nen\r\n"));
+        ASSERT_NOT_NULL(find_str(b, len, "name=\"languages[]\"\r\n\r\nen\r\n"));
         ASSERT_NULL(find_str(b, len, "name=\"prompt\""));
         free(b);
     }

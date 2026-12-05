@@ -4345,6 +4345,7 @@ int test_settings_help_search_url_says_how_the_query_is_added(void);
 int test_selftest_configs_complete(void);
 int test_selftest_conv_config_mode(void);
 int test_voice_config_load_defaults_and_saved_choices(void);
+int test_voice_config_migrates_retired_stt_model(void);
 /* test_voice_lang.c */
 int test_voice_lang_table_order(void);
 int test_voice_lang_find(void);
@@ -4362,6 +4363,8 @@ int test_voice_base_url_normalise(void);
 int test_voice_stt_use_ai_reason(void);
 int test_voice_stt_resolve_use_ai(void);
 int test_voice_stt_resolve_separate(void);
+int test_voice_stt_model_migrate(void);
+int test_voice_stt_resolve_retired_model(void);
 int test_voice_stt_multipart(void);
 int test_voice_stt_multipart_exact_size_long_fields(void);
 int test_voice_stt_gemini_body(void);
@@ -9583,6 +9586,7 @@ int main(void) {
     failed += test_voice_right_shift_chord_then_clean_press_still_works();
     failed += test_voice_config_names_round_trip_and_modifier();
     failed += test_voice_config_load_defaults_and_saved_choices();
+    failed += test_voice_config_migrates_retired_stt_model();
     failed += test_voice_config_migrates_untouched_defaults();
     failed += test_voice_config_migration_leaves_other_choices();
     failed += test_voice_config_new_config_writes_marker();
@@ -9680,6 +9684,8 @@ int main(void) {
     failed += test_voice_stt_use_ai_reason();
     failed += test_voice_stt_resolve_use_ai();
     failed += test_voice_stt_resolve_separate();
+    failed += test_voice_stt_model_migrate();
+    failed += test_voice_stt_resolve_retired_model();
     failed += test_voice_stt_multipart();
     failed += test_voice_stt_multipart_exact_size_long_fields();
     failed += test_voice_stt_gemini_body();

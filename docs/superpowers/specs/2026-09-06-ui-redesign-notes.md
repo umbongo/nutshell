@@ -944,7 +944,8 @@ Open, in priority order:
       two nested ones (e.g. two tabs failing at once). Also: a notice raised while the main
       window is minimized appears centred on its restored position, with a taskbar on the
       top or left edge.
-- [ ] OpenAI's batch speech-to-text models `gpt-4o-mini-transcribe` (the default,
+- [x] (done, small batch 2026-12-05: `gpt-transcribe` is the default, the retired names are
+      dropped from the list and map to it on load and at resolve) OpenAI's batch speech-to-text models `gpt-4o-mini-transcribe` (the default,
       `src/core/voice_stt.c:14`), `gpt-4o-transcribe`, `whisper-1` and `-diarize` shut down on
       2027-02-26, replaced by `gpt-transcribe` or `gpt-live-transcribe`; the
       `-2025-03-20` snapshot shuts down on 2027-01-20. Source:

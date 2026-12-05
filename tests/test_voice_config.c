@@ -124,6 +124,32 @@ int test_voice_config_names_round_trip_and_modifier(void)
     TEST_END();
 }
 
+/* A saved retired OpenAI speech-to-text model loads as gpt-transcribe; other
+ * providers' names and a typed custom name stay. */
+int test_voice_config_migrates_retired_stt_model(void)
+{
+    TEST_BEGIN();
+    remove(VCFG);
+    ASSERT_TRUE(vcfg_write("{\"settings\": {\"voice_stt_provider\": \"openai\", "
+                           "\"voice_stt_model\": \"gpt-4o-mini-transcribe\"}, \"profiles\": []}"));
+    Config *cfg = config_load(VCFG);
+    ASSERT_NOT_NULL(cfg);
+    if (cfg) {
+        ASSERT_STR_EQ(cfg->settings.voice_stt_model, "gpt-transcribe");
+        config_free(cfg);
+    }
+    ASSERT_TRUE(vcfg_write("{\"settings\": {\"voice_stt_provider\": \"custom\", "
+                           "\"voice_stt_model\": \"whisper-1\"}, \"profiles\": []}"));
+    cfg = config_load(VCFG);
+    ASSERT_NOT_NULL(cfg);
+    if (cfg) {
+        ASSERT_STR_EQ(cfg->settings.voice_stt_model, "whisper-1");
+        config_free(cfg);
+    }
+    remove(VCFG);
+    TEST_END();
+}
+
 /* A config with no voice keys loads as Right Shift / Toggle; saved choices stay. */
 int test_voice_config_load_defaults_and_saved_choices(void)
 {
