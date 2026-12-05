@@ -92,15 +92,15 @@ static const R2Row r2_rows[] = {
     { "redis-cli CONFIG GET maxmemory", CMD_WRITE, 0, NULL },
     { "mysql -e \"select * from mysql.user\"", CMD_READ, 1, "reads credentials" },
     { "psql -c \"select * from pg_shadow\"", CMD_READ, 1, "reads credentials" },
-    { "curl -s localhost:8080/health", CMD_READ, 0, NULL },
-    { "ping localhost", CMD_READ, 0, NULL },
-    { "ping -c1 127.0.0.1", CMD_READ, 0, NULL },
-    { "curl http://127.5.5.5/x", CMD_READ, 0, NULL },
-    { "curl http://[::1]:8080/x", CMD_READ, 0, NULL },
-    { "curl http://user@localhost:80/x", CMD_READ, 0, NULL },
+    { "curl -s localhost:8080/health", CMD_READ, 1, "reaches the network: localhost" },
+    { "ping localhost", CMD_READ, 1, "reaches the network: localhost" },
+    { "ping -c1 127.0.0.1", CMD_READ, 1, "reaches the network: 127.0.0.1" },
+    { "curl http://127.5.5.5/x", CMD_READ, 1, "reaches the network: 127.5.5.5" },
+    { "curl http://[::1]:8080/x", CMD_READ, 1, "reaches the network: [::1]:8080" },
+    { "curl http://user@localhost:80/x", CMD_READ, 1, "reaches the network: localhost" },
     { "curl http://localhost.evil.com/x", CMD_READ, 1, "reaches the network: localhost.evil.com" },
     { "curl http://127.0.0.1.evil.com/x", CMD_READ, 1, "reaches the network: 127.0.0.1.evil.com" },
-    { "curl localhost evil.example", CMD_READ, 1, "reaches the network: evil.example" },
+    { "curl localhost evil.example", CMD_READ, 1, "reaches the network: localhost, evil.example" },
     { "curl http://localhost:80,evil.example/x", CMD_READ, 1, "reaches the network: localhost, evil.example" },
     { "psql -l", CMD_READ, 0, NULL },
     { "sqlite3 db .dump", CMD_READ, 0, NULL },
@@ -137,8 +137,8 @@ static const R2Row r2_rows[] = {
     { "df -h", CMD_READ, 0, NULL },
     { "mysql -e \"show tables\"", CMD_READ, 0, NULL },
     { "psql -c \"select count(*) from t\"", CMD_READ, 0, NULL },
-    { "curl -s localhost:8080/health", CMD_READ, 0, NULL },
-    { "ping -c1 127.0.0.1", CMD_READ, 0, NULL },
+    { "curl -s localhost:8080/health", CMD_READ, 1, "reaches the network: localhost" },
+    { "ping -c1 127.0.0.1", CMD_READ, 1, "reaches the network: 127.0.0.1" },
     { NULL, CMD_READ, 0, NULL }
 };
 
@@ -206,15 +206,16 @@ int test_r2_no_argument_is_dropped(void) {
 int test_r2_loopback_is_the_whole_value(void) {
     TEST_BEGIN();
     static const char *const local[] = {
-        "curl http://localhost/x", "curl http://LOCALHOST:8080/x", "curl http://127.0.0.1/x",
-        "curl http://127.255.255.254:9/x", "curl http://[::1]/x", "curl http://[::1]:8080/x",
-        "curl localhost:8080", "curl 127.0.0.1", "ping 127.0.0.2", "ping6 ::1",
         "psql -h localhost -c \"select 1\"", "psql -h 127.0.0.1 -c \"select 1\"",
         "mysql -h localhost:3306 -e \"select 1\"", "mysql -h ::1 -e \"select 1\"",
         "redis-cli -h 127.0.0.1 GET k", "mongosh --host localhost:27017 --eval \"db.x.find()\"",
         "PGHOST=localhost psql -c \"select 1\"", NULL
     };
+    /* a network command is marked whatever it names (round 3) */
     static const char *const remote[] = {
+        "curl http://localhost/x", "curl http://LOCALHOST:8080/x", "curl http://127.0.0.1/x",
+        "curl http://127.255.255.254:9/x", "curl http://[::1]/x", "curl http://[::1]:8080/x",
+        "curl localhost:8080", "curl 127.0.0.1", "ping 127.0.0.2", "ping6 ::1",
         "curl http://localhost.evil.example/x", "curl http://127.0.0.1.evil.example/x",
         "curl http://127.0.0/x", "curl http://1270.0.0.1/x", "curl http://localhost:80x/x",
         "curl http://[::2]/x", "curl http://localhost,evil/x", "curl http://localhostx/",

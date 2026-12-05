@@ -1908,6 +1908,18 @@ static CmdSafetyLevel db_mongo_level(const char *s0, const char *rs, const char 
     }
 }
 
+/* A CONFIG GET parameter that prints a secret: a glob, or a name holding
+ * pass, auth, secret, key or token (requirepass, masterauth, ...). */
+static int db_redis_cfg_secret(const char *arg)
+{
+    static const char *const secret[] = { "pass", "auth", "secret", "key", "token", NULL };
+    if (strpbrk(arg, "*?[")) return 1;
+    for (int k = 0; secret[k]; k++)
+        for (size_t i = 0; arg[i]; i++)
+            if (ci_memcmp(arg + i, secret[k], strlen(secret[k])) == 0) return 1;
+    return 0;
+}
+
 /* redis-cli verbs: read-only, and the ones that run code or reconfigure. */
 static CmdSafetyLevel db_redis_level(const char *verb, const char *sub, const char *sub2,
                                      const char **why)
@@ -1929,11 +1941,7 @@ static CmdSafetyLevel db_redis_level(const char *verb, const char *sub, const ch
     if (tok_eq_ci(verb, n, "config")) {
         if (tok_eq_ci(sub, strlen(sub), "get")) {
             /* CONFIG GET requirepass prints the password; a glob prints it too. */
-            static const char *const secret[] = { "pass", "auth", "secret", "key", "token", NULL };
-            int cred = strpbrk(sub2, "*?[") != NULL;
-            for (int k = 0; secret[k] && !cred; k++)
-                for (size_t i = 0; sub2[i] && !cred; i++)
-                    if (ci_memcmp(sub2 + i, secret[k], strlen(secret[k])) == 0) cred = 1;
+            int cred = db_redis_cfg_secret(sub2);
             if (cred) sens_note("reads credentials");
             *why = "a redis command that reads the server configuration";
             return CMD_WRITE;
@@ -2328,6 +2336,9 @@ static __attribute__((noinline)) CmdSafetyLevel scan_db_cli_args(const char *bas
             else {
                 if (positional == 2) db_copy(sub, sizeof sub, w);
                 if (positional == 3) db_copy(sub2, sizeof sub2, w);
+                if (positional >= 4 && tok_eq_ci(verb, strlen(verb), "config") &&
+                    tok_eq_ci(sub, strlen(sub), "get") && db_redis_cfg_secret(w))
+                    sens_note("reads credentials");
                 if (!db_redis_plain_arg(w)) db_raise(&a, CMD_UNKNOWN, "an argument that is not plain");
             }
             break;
@@ -3306,6 +3317,38 @@ static int env_var_is_benign(const char *name, size_t len)
     return 0;
 }
 
+/* The one assignment recogniser: the length of NAME when the word is
+ * "NAME=...", "NAME+=...", or begins "${NAME:=" / "${NAME=" (after any
+ * quote), else 0. */
+static size_t assign_name_len(const char *ts, size_t tl)
+{
+    size_t k = 0;
+    if (tl > 0 && (isalpha((unsigned char)ts[0]) || ts[0] == '_')) {
+        while (k < tl && (isalnum((unsigned char)ts[k]) || ts[k] == '_')) k++;
+        if (k < tl && ts[k] == '=') return k;
+        if (k + 1 < tl && ts[k] == '+' && ts[k + 1] == '=') return k;
+    }
+    return 0;
+}
+
+/* The first non-benign variable a word assigns: with `plain`, "NAME=" or
+ * "NAME+=" (only the command word is read that way); always an embedded "${NAME:=x}" or "${NAME=x}". Sets *nl; NULL when none. */
+static const char *assign_in_word(const char *ts, size_t tl, size_t *nl, int plain)
+{
+    size_t k = plain ? assign_name_len(ts, tl) : 0;
+    if (k && !env_var_is_benign(ts, k)) { *nl = k; return ts; }
+    for (size_t i = 0; i + 3 < tl; i++) {
+        if (ts[i] != '$' || ts[i + 1] != '{') continue;
+        size_t j = i + 2, e = j;
+        while (e < tl && (isalnum((unsigned char)ts[e]) || ts[e] == '_')) e++;
+        if (e == j || isdigit((unsigned char)ts[j])) continue;
+        if ((e + 1 < tl && ts[e] == ':' && ts[e + 1] == '=') || (e < tl && ts[e] == '=')) {
+            if (!env_var_is_benign(ts + j, e - j)) { *nl = e - j; return ts + j; }
+        }
+    }
+    return NULL;
+}
+
 /* The raw word ts[0..tl) with its quotes and escapes removed (tok_mode). */
 static void tok_unquote(const char *ts, size_t tl, char *out, size_t out_size)
 {
@@ -3820,16 +3863,35 @@ static int sens_loopback_one(const char *h, size_t n)
     if (hn < 9 || hn > 15 || memcmp(h, "127.", 4) != 0) return 0;
     int dots = 0;
     size_t seg = 0;
+    int val = 0;
     for (size_t i = 0; i < hn; i++) {
         if (h[i] == '.') {
             if (seg == 0) return 0;
             dots++;
             seg = 0;
+            val = 0;
         } else if (isdigit((unsigned char)h[i])) {
-            if (++seg > 3) return 0;
+            val = val * 10 + (h[i] - '0');
+            if (++seg > 3 || val > 255) return 0;
         } else return 0;
     }
     return dots == 3 && seg > 0;
+}
+
+/* A database host value counts as loopback only when it is a bare name or
+ * address (no path, user info, query or fragment) or a URL with no '@', '?'
+ * or '#' anywhere and a scheme without "+srv" (a SRV record names the real
+ * host). */
+static int sens_value_loopback_plain(const char *v)
+{
+    const char *sch = strstr(v, "://");
+    if (sch) {
+        if (strpbrk(v, "@?#")) return 0;
+        for (const char *q = v; q < sch; q++)
+            if (*q == '+') return 0;
+        return 1;
+    }
+    return strpbrk(v, "/\\@?#") == NULL;
 }
 
 /* The whole authority is loopback: no comma list, no second host. */
@@ -3842,13 +3904,13 @@ static int sens_is_loopback(const char *h, size_t n)
 /* Notes the destination of one host value or URL: each host of a comma list.
  * Nothing when the whole value is loopback or empty. Returns 1 when noted, -1
  * for loopback, 0 for no host at all. */
-static int sens_net_dest(const char *v)
+static int sens_net_dest_x(const char *v, int exempt)
 {
     const char *h;
     size_t n;
     sens_authority_of(v, &h, &n);
     if (n == 0) return 0;
-    if (sens_is_loopback(h, n)) return -1;
+    if (exempt && sens_is_loopback(h, n) && sens_value_loopback_plain(v)) return -1;
     for (size_t i = 0; i <= n;) {
         size_t j = i;
         while (j < n && h[j] != ',') j++;
@@ -3864,8 +3926,11 @@ static int sens_net_dest(const char *v)
     return 1;
 }
 
+static int sens_net_dest(const char *v) { return sens_net_dest_x(v, 1); }
+
 static _Thread_local char sens_phrase[CMD_REASON_MAX];
 static _Thread_local int sens_cmd_rules = 0;
+static _Thread_local int sens_caret_ruleset = 0;   /* the Unknown ruleset: ^ is cmd's escape */
 
 /* The network marker: how many times it was noted, and the destinations
  * (host names) that came with it, in the order found. */
@@ -3976,15 +4041,18 @@ static int sens_name_is_secret(const char *n, size_t len)
 
 /* A word with the quotes and escapes of every reading taken off, copied to
  * out (NUL-terminated, truncated to cap). */
-static void sens_plain(const char *tok, size_t len, char *out, size_t cap)
+static int sens_plain(const char *tok, size_t len, char *out, size_t cap)
 {
     size_t o = 0;
-    for (size_t i = 0; i < len && o + 1 < cap; i++) {
+    int cut = 0;
+    for (size_t i = 0; i < len; i++) {
         char c = tok[i];
         if (c == '\'' || c == '"' || c == '\\') continue;
+        if (o + 1 >= cap) { cut = 1; break; }
         out[o++] = c;
     }
     out[o] = '\0';
+    return cut;
 }
 
 /* The $VAR, ${VAR...}, %VAR%, $env:VAR and ${env:VAR} forms in one word
@@ -4085,6 +4153,88 @@ static int sens_name_is_wg(const char *n, size_t len)
     return i + 5 == len;
 }
 
+/* The phrase for one component cs[0..cl) of a path, given the component
+ * before it, whether it is the last one and whether a "proc" came before. */
+static const char *sens_comp_phrase(const char *cs, size_t cl, const char *prev, size_t prev_len,
+                                    int last, int saw_proc)
+{
+    if (sens_ci_eq(cs, cl, ".ssh") ||
+        sens_ci_prefix(cs, cl, "id_rsa") || sens_ci_prefix(cs, cl, "id_ed25519") ||
+        sens_ci_prefix(cs, cl, "id_ecdsa") || sens_ci_prefix(cs, cl, "id_dsa") ||
+        sens_ci_suffix(cs, cl, ".pem") || sens_ci_suffix(cs, cl, ".key") ||
+        sens_ci_eq(cs, cl, ".netrc") || sens_ci_eq(cs, cl, "_netrc") ||
+        sens_ci_eq(cs, cl, ".pgpass") || sens_ci_eq(cs, cl, ".my.cnf") ||
+        sens_ci_eq(cs, cl, ".mylogin.cnf") || sens_ci_eq(cs, cl, "wp-config.php") ||
+        sens_ci_eq(cs, cl, ".npmrc") || sens_ci_eq(cs, cl, ".pypirc") ||
+        sens_ci_eq(cs, cl, ".terraformrc") || sens_ci_eq(cs, cl, ".vault-token") ||
+        sens_ci_eq(cs, cl, "credentials.json") || sens_ci_eq(cs, cl, "secrets.yml") ||
+        sens_ci_eq(cs, cl, "secrets.yaml") ||
+        sens_ci_suffix(cs, cl, ".p12") || sens_ci_suffix(cs, cl, ".pfx") ||
+        sens_ci_suffix(cs, cl, ".kdbx") ||
+        (sens_ci_prefix(cs, cl, "ssh_host_") &&
+         (sens_ci_suffix(cs, cl, "_key") || memchr(cs, '*', cl) || memchr(cs, '?', cl) ||
+          memchr(cs, '[', cl))) ||
+        (prev && sens_ci_eq(prev, prev_len, "ssh") &&
+         (memchr(cs, '*', cl) || memchr(cs, '?', cl) || memchr(cs, '[', cl))) ||
+        sens_ci_eq(cs, cl, ".htpasswd") || sens_ci_prefix(cs, cl, "terraform.tfstate") ||
+        sens_ci_suffix(cs, cl, ".keytab") ||
+        sens_ci_eq(cs, cl, "application_default_credentials.json") ||
+        sens_ci_eq(cs, cl, ".s3cfg") || sens_ci_eq(cs, cl, ".boto") ||
+        sens_ci_suffix(cs, cl, ".ppk") || sens_ci_suffix(cs, cl, ".ovpn") ||
+        sens_ci_suffix(cs, cl, ".tfvars") || sens_ci_suffix(cs, cl, ".tfvars.json") ||
+        sens_ci_eq(cs, cl, "credentials.tfrc.json") ||
+        (sens_ci_prefix(cs, cl, "wg") && sens_ci_suffix(cs, cl, ".conf") &&
+         sens_name_is_wg(cs, cl)) ||
+        (sens_ci_prefix(cs, cl, "client_secret") && sens_ci_suffix(cs, cl, ".json")) ||
+        (prev && sens_ci_eq(prev, prev_len, ".docker") && sens_ci_eq(cs, cl, "config.json")) ||
+        (prev && sens_ci_eq(prev, prev_len, "gh") && sens_ci_eq(cs, cl, "hosts.yml")) ||
+        sens_ci_eq(cs, cl, ".git-credentials") ||
+        (last && (sens_ci_eq(cs, cl, ".env") || sens_ci_prefix(cs, cl, ".env."))) ||
+        (prev && sens_ci_eq(prev, prev_len, ".aws") && sens_ci_eq(cs, cl, "credentials")) ||
+        (prev && sens_ci_eq(prev, prev_len, ".kube") && sens_ci_eq(cs, cl, "config")) ||
+        (prev && sens_ci_eq(prev, prev_len, "etc") &&
+         (sens_ci_eq(cs, cl, "shadow") || sens_ci_eq(cs, cl, "gshadow") ||
+          sens_ci_eq(cs, cl, "sudoers") || sens_ci_eq(cs, cl, "sudoers.d"))))
+        return SENS_CRED;
+    if (sens_ci_eq(cs, cl, ".history") || sens_ci_suffix(cs, cl, "_history") ||
+        sens_ci_eq(cs, cl, "ConsoleHost_history.txt"))
+        return SENS_HIST;
+    if (saw_proc && sens_ci_eq(cs, cl, "environ")) return SENS_ENV;
+    return NULL;
+}
+
+/* Names a glob component is tried against: a pattern that can match one of
+ * them ("shad*", ".en?", "enviro?") names it. */
+static const char *const sens_glob_names[] = {
+    ".ssh", "id_rsa", "id_ed25519", "id_ecdsa", "id_dsa", ".netrc", "_netrc", ".pgpass",
+    ".my.cnf", ".mylogin.cnf", "wp-config.php", ".npmrc", ".pypirc", ".terraformrc",
+    ".vault-token", "credentials.json", "secrets.yml", "secrets.yaml", ".htpasswd", ".s3cfg",
+    ".boto", ".git-credentials", ".env", "shadow", "gshadow", "sudoers", "sudoers.d",
+    "credentials", "config", "hosts.yml", "config.json", ".history", ".bash_history",
+    ".zsh_history", "environ", "application_default_credentials.json", NULL
+};
+
+/* Case-insensitive glob match: '*' any run, '?' any one character, '[...]'
+ * any one character (a class is read as a wildcard, never missing a match). */
+static int sens_glob_match(const char *p, size_t pl, const char *s, size_t sl)
+{
+    if (pl == 0) return sl == 0;
+    if (p[0] == '*') {
+        for (size_t k = 0; k <= sl; k++)
+            if (sens_glob_match(p + 1, pl - 1, s + k, sl - k)) return 1;
+        return 0;
+    }
+    if (sl == 0) return 0;
+    if (p[0] == '[') {
+        size_t e = 1;
+        while (e < pl && p[e] != ']') e++;
+        if (e < pl) return sens_glob_match(p + e + 1, pl - e - 1, s + 1, sl - 1);
+    }
+    if (p[0] == '?' || tolower((unsigned char)p[0]) == tolower((unsigned char)s[0]))
+        return sens_glob_match(p + 1, pl - 1, s + 1, sl - 1);
+    return 0;
+}
+
 /* The phrase for one path-like token, NULL when it names nothing sensitive.
  * Components are separated by '/', and by '\' once the caller has turned it
  * into '/'. */
@@ -4102,48 +4252,24 @@ static const char *sens_path_phrase(const char *t, size_t n)
         cs = ns; cl = nl;
         have_next = sens_comp_next(&p, end, &ns, &nl);
         int last = !have_next;
-        if (sens_ci_eq(cs, cl, ".ssh") ||
-            sens_ci_prefix(cs, cl, "id_rsa") || sens_ci_prefix(cs, cl, "id_ed25519") ||
-            sens_ci_prefix(cs, cl, "id_ecdsa") || sens_ci_prefix(cs, cl, "id_dsa") ||
-            sens_ci_suffix(cs, cl, ".pem") || sens_ci_suffix(cs, cl, ".key") ||
-            sens_ci_eq(cs, cl, ".netrc") || sens_ci_eq(cs, cl, "_netrc") ||
-            sens_ci_eq(cs, cl, ".pgpass") || sens_ci_eq(cs, cl, ".my.cnf") ||
-            sens_ci_eq(cs, cl, ".mylogin.cnf") || sens_ci_eq(cs, cl, "wp-config.php") ||
-            sens_ci_eq(cs, cl, ".npmrc") || sens_ci_eq(cs, cl, ".pypirc") ||
-            sens_ci_eq(cs, cl, ".terraformrc") || sens_ci_eq(cs, cl, ".vault-token") ||
-            sens_ci_eq(cs, cl, "credentials.json") || sens_ci_eq(cs, cl, "secrets.yml") ||
-            sens_ci_eq(cs, cl, "secrets.yaml") ||
-            sens_ci_suffix(cs, cl, ".p12") || sens_ci_suffix(cs, cl, ".pfx") ||
-            sens_ci_suffix(cs, cl, ".kdbx") ||
-            (sens_ci_prefix(cs, cl, "ssh_host_") &&
-             (sens_ci_suffix(cs, cl, "_key") || memchr(cs, '*', cl) || memchr(cs, '?', cl) ||
-              memchr(cs, '[', cl))) ||
-            (prev && sens_ci_eq(prev, prev_len, "ssh") &&
-             (memchr(cs, '*', cl) || memchr(cs, '?', cl) || memchr(cs, '[', cl))) ||
-            sens_ci_eq(cs, cl, ".htpasswd") || sens_ci_prefix(cs, cl, "terraform.tfstate") ||
-            sens_ci_suffix(cs, cl, ".keytab") ||
-            sens_ci_eq(cs, cl, "application_default_credentials.json") ||
-            sens_ci_eq(cs, cl, ".s3cfg") || sens_ci_eq(cs, cl, ".boto") ||
-            sens_ci_suffix(cs, cl, ".ppk") || sens_ci_suffix(cs, cl, ".ovpn") ||
-            sens_ci_suffix(cs, cl, ".tfvars") || sens_ci_suffix(cs, cl, ".tfvars.json") ||
-            sens_ci_eq(cs, cl, "credentials.tfrc.json") ||
-            (sens_ci_prefix(cs, cl, "wg") && sens_ci_suffix(cs, cl, ".conf") &&
-             sens_name_is_wg(cs, cl)) ||
-            (sens_ci_prefix(cs, cl, "client_secret") && sens_ci_suffix(cs, cl, ".json")) ||
-            (prev && sens_ci_eq(prev, prev_len, ".docker") && sens_ci_eq(cs, cl, "config.json")) ||
-            (prev && sens_ci_eq(prev, prev_len, "gh") && sens_ci_eq(cs, cl, "hosts.yml")) ||
-            sens_ci_eq(cs, cl, ".git-credentials") ||
-            (last && (sens_ci_eq(cs, cl, ".env") || sens_ci_prefix(cs, cl, ".env."))) ||
-            (prev && sens_ci_eq(prev, prev_len, ".aws") && sens_ci_eq(cs, cl, "credentials")) ||
-            (prev && sens_ci_eq(prev, prev_len, ".kube") && sens_ci_eq(cs, cl, "config")) ||
-            (prev && sens_ci_eq(prev, prev_len, "etc") &&
-             (sens_ci_eq(cs, cl, "shadow") || sens_ci_eq(cs, cl, "gshadow") ||
-              sens_ci_eq(cs, cl, "sudoers") || sens_ci_eq(cs, cl, "sudoers.d"))))
-            return SENS_CRED;
-        if (sens_ci_eq(cs, cl, ".history") || sens_ci_suffix(cs, cl, "_history") ||
-            sens_ci_eq(cs, cl, "ConsoleHost_history.txt"))
-            return SENS_HIST;
-        if (saw_proc && sens_ci_eq(cs, cl, "environ")) return SENS_ENV;
+        const char *ph = sens_comp_phrase(cs, cl, prev, prev_len, last, saw_proc);
+        if (ph) return ph;
+        /* A glob that can match a sensitive name: it opens with at least three
+         * literal characters ("shad*", ".en?", "enviro?"; "*" and "s?" name
+         * nothing in particular). */
+        int glob = 0;
+        size_t lit = 0;
+        while (lit < cl && !strchr("*?[", cs[lit])) lit++;
+        for (size_t i = lit; i < cl; i++) if (strchr("*?[", cs[i])) glob = 1;
+        if (lit < cl) glob = 1;
+        if (glob && lit >= 3 && cl < 128) {
+            for (int g = 0; sens_glob_names[g]; g++) {
+                if (!sens_glob_match(cs, cl, sens_glob_names[g], strlen(sens_glob_names[g]))) continue;
+                ph = sens_comp_phrase(sens_glob_names[g], strlen(sens_glob_names[g]), prev, prev_len,
+                                      last, saw_proc);
+                if (ph) return ph;
+            }
+        }
         if (sens_ci_eq(cs, cl, "proc")) saw_proc = 1;
         prev = cs; prev_len = cl;
     }
@@ -4287,6 +4413,74 @@ static size_t sens_decode_words(const char *seg, size_t n, char *out, int bs_lit
 
 static int sens_is_sep(char c) { return c == '/' || c == '\\'; }
 
+/* ----- Brace expansion: the shell turns "{a,b}" into several words ----- */
+
+#define SENS_ALT_LEN 256
+#define SENS_ALT_MAX 64
+
+/* The first brace group of w[0..n) that holds a top-level comma and does not
+ * follow a '$': its '{' at *open, its '}' at *close, and up to 16 comma
+ * positions in comma[] (count in *nc). 1 when found. */
+static int sens_brace_group(const char *w, size_t n, size_t *open, size_t *close, size_t *comma,
+                            size_t *nc)
+{
+    for (size_t i = 0; i < n; i++) {
+        if (w[i] != '{' || (i > 0 && w[i - 1] == '$')) continue;
+        size_t depth = 1, c = 0, j = i + 1;
+        int dots = 0;
+        for (; j < n && depth > 0; j++) {
+            if (w[j] == '{') depth++;
+            else if (w[j] == '}') { if (--depth == 0) break; }
+            else if (w[j] == ',' && depth == 1) { if (c < 16) comma[c] = j; c++; }
+            else if (w[j] == '.' && j + 1 < n && w[j + 1] == '.' && depth == 1) dots = 1;
+        }
+        if (depth == 0 && (c > 0 || dots)) {
+            *open = i;
+            *close = j;
+            *nc = c > 16 ? 16 : c;
+            return c > 0;
+        }
+    }
+    return 0;
+}
+
+/* 1 when the word holds a brace list ("{a,b}") the shell would expand. */
+static int sens_has_brace_list(const char *w, size_t n)
+{
+    size_t o, c, cm[16], nc;
+    return sens_brace_group(w, n, &o, &c, cm, &nc);
+}
+
+/* The words one brace-bearing word expands to, in order, one per alternative
+ * (nested and repeated groups multiply). Returns 0 when it holds more than
+ * `cap` words or one is longer than SENS_ALT_LEN - 1: the caller fails closed. */
+static int sens_brace_expand(const char *w, size_t n, char (*out)[SENS_ALT_LEN], int cap,
+                             int *cnt, int depth)
+{
+    size_t o, c, cm[16], nc;
+    if (depth > 8) return 0;
+    if (!sens_brace_group(w, n, &o, &c, cm, &nc)) {
+        if (n >= SENS_ALT_LEN || *cnt >= cap) return 0;
+        memcpy(out[*cnt], w, n);
+        out[*cnt][n] = '\0';
+        (*cnt)++;
+        return 1;
+    }
+    size_t start = o + 1;
+    for (size_t k = 0; k <= nc; k++) {
+        size_t end = k < nc ? cm[k] : c;
+        char tmp[SENS_ALT_LEN];
+        size_t pre = o, alt = end - start, suf = n - c - 1;
+        if (pre + alt + suf >= sizeof tmp) return 0;
+        memcpy(tmp, w, pre);
+        memcpy(tmp + pre, w + start, alt);
+        memcpy(tmp + pre + alt, w + c + 1, suf);
+        if (!sens_brace_expand(tmp, pre + alt + suf, out, cap, cnt, depth + 1)) return 0;
+        start = end + 1;
+    }
+    return 1;
+}
+
 /* The host of what follows "\\" (or "//"): h[0..rem). Notes it and returns 1;
  * 0 for a local form (\\?\C:\x, \\.\C:). "\\?\" and "\\.\" are the device
  * namespace: network unless a drive letter follows ("\\?\UNC\host" names a
@@ -4320,7 +4514,7 @@ static int sens_unc_host(const char *h, size_t rem)
  * stands in the word ("x,\\h\s", "-Path:\\h\s", "FileSystem::\\h\s", and a
  * host spelled with a caret, a %VAR% or a ${var}); the forward-slash form only
  * at the start of the word, or after an option's "=". */
-static int sens_word_unc(const char *t, size_t n)
+static int sens_word_unc_core(const char *t, size_t n)
 {
     for (size_t i = 0; i + 1 < n; i++) {
         if (t[i] != '\\' || t[i + 1] != '\\') continue;
@@ -4329,6 +4523,13 @@ static int sens_word_unc(const char *t, size_t n)
         /* "C:\\Users": a drive path whose backslash was doubled */
         if (i >= 2 && t[i - 1] == ':' && isalpha((unsigned char)t[i - 2]) &&
             (i == 2 || !isalnum((unsigned char)t[i - 3]))) {
+            i = k - 1;
+            continue;
+        }
+        /* "a\\b", "%p\\n", "{{.Names}}\\t", ".\\x": a doubled backslash that
+         * follows a name character is a local path or an escape. A UNC path
+         * starts at a word or path-component start. */
+        if (i > 0 && (isalnum((unsigned char)t[i - 1]) || strchr("._-/%}*", t[i - 1]))) {
             i = k - 1;
             continue;
         }
@@ -4348,6 +4549,55 @@ static int sens_word_unc(const char *t, size_t n)
         !(isalnum((unsigned char)h[0]) || h[0] == '['))
         return 0;
     return sens_unc_host(h, rem);
+}
+
+/* The word with the shell's and cmd's escapes taken out: ^ and ` characters,
+ * "" pairs and %NAME% groups. A UNC path written as "\\^\\evil" or
+ * "\\%X%\\evil" is one again. */
+static size_t sens_word_unescaped(const char *t, size_t n, char *out, size_t cap)
+{
+    size_t o = 0;
+    for (size_t i = 0; i < n && o + 1 < cap; i++) {
+        if (t[i] == '^' || t[i] == '`') continue;
+        if (t[i] == '"' && i + 1 < n && t[i + 1] == '"') { i++; continue; }
+        if (t[i] == '%') {
+            size_t j = i + 1;
+            while (j < n && t[j] != '%' && !isspace((unsigned char)t[j])) j++;
+            if (j < n && t[j] == '%' && j > i + 1) { i = j; continue; }
+        }
+        out[o++] = t[i];
+    }
+    out[o] = '\0';
+    return o;
+}
+
+/* A UNC path named by one decoded word (see sens_word_unc_core), also read
+ * with its escapes removed, and through each alternative of a brace list. */
+static int sens_word_unc(const char *t, size_t n)
+{
+    if (sens_word_unc_core(t, n)) return 1;
+    char buf[SENS_ALT_LEN * 2];
+    if (n > 0 && n < sizeof buf && memchr(t, '\\', n) &&
+        (memchr(t, '^', n) || memchr(t, '`', n) || memchr(t, '%', n) || memchr(t, '"', n))) {
+        size_t m = sens_word_unescaped(t, n, buf, sizeof buf);
+        if (m != n && sens_word_unc_core(buf, m)) return 1;
+    }
+    if (sens_has_brace_list(t, n)) {
+        char (*alts)[SENS_ALT_LEN] = (char (*)[SENS_ALT_LEN])malloc((size_t)SENS_ALT_MAX * SENS_ALT_LEN);
+        int cnt = 0, hit = 0;
+        if (!alts || !sens_brace_expand(t, n, alts, SENS_ALT_MAX, &cnt, 0)) {
+            free(alts);
+            sens_note_net(NULL, 0);
+            return 1;
+        }
+        for (int i = 0; i < cnt; i++) {
+            size_t al = strlen(alts[i]);
+            if (!hit && sens_word_unc_core(alts[i], al)) hit = 1;
+        }
+        free(alts);
+        return hit;
+    }
+    return 0;
 }
 
 static void sens_word_devtcp(const char *t, size_t n)
@@ -4609,7 +4859,25 @@ static void sens_args_read(SensArgs *g, const char *p)
     while (next_token(&p, &ts, &tl)) {
         if (g->n >= SENS_ARGS_MAX) { g->over = 1; g->total++; break; }
         g->total++;
-        sens_plain(ts, tl, g->a[g->n], SENS_ARG_LEN);
+        if (sens_plain(ts, tl, g->a[g->n], SENS_ARG_LEN)) g->over = 1;
+        if (sens_has_brace_list(g->a[g->n], strlen(g->a[g->n]))) {
+            /* "{-H,host}" is two words to the shell: store each one. */
+            char (*alts)[SENS_ALT_LEN] = (char (*)[SENS_ALT_LEN])malloc((size_t)SENS_ALT_MAX * SENS_ALT_LEN);
+            int cnt = 0;
+            if (!alts || !sens_brace_expand(g->a[g->n], strlen(g->a[g->n]), alts, SENS_ALT_MAX,
+                                            &cnt, 0) ||
+                g->n + cnt > SENS_ARGS_MAX) {
+                g->over = 1;
+            } else {
+                for (int k = 0; k < cnt; k++) {
+                    snprintf(g->a[g->n], SENS_ARG_LEN, "%s", alts[k]);
+                    if (strlen(alts[k]) >= SENS_ARG_LEN) g->over = 1;
+                    g->n++;
+                }
+                g->n--;
+            }
+            free(alts);
+        }
         g->n++;
     }
 }
@@ -4748,8 +5016,6 @@ static void sens_net_rule_body(const char *base, size_t bl, const SensArgs *g)
     int curl = sens_ci_eq(base, bl, "curl");
     int wget = sens_ci_eq(base, bl, "wget");
     int client = curl || wget;
-    int loop_ok = client || sens_ci_eq(base, bl, "ping") || sens_ci_eq(base, bl, "ping6");
-    int named = 0;     /* a destination was found, loopback or not */
     int hosted = 0;    /* the marker was set with a host */
     int found = 0;
     if (g->over) hosted = 1, sens_note_net(NULL, 0);
@@ -4757,8 +5023,7 @@ static void sens_net_rule_body(const char *base, size_t bl, const SensArgs *g)
         int proxy_val = i > 0 && client && (strcmp(g->a[i - 1], "-x") == 0 ||
                                              strcmp(g->a[i - 1], "--proxy") == 0);
         if (strstr(g->a[i], "://") && !proxy_val) {
-            int r = sens_net_dest(g->a[i]);
-            if (r) named = 1;
+            int r = sens_net_dest_x(g->a[i], 0);
             found = 1;
             if (r > 0) hosted = 1;
         }
@@ -4784,8 +5049,7 @@ static void sens_net_rule_body(const char *base, size_t bl, const SensArgs *g)
                     }
                 }
                 if (client) {
-                    int r = sens_net_dest(g->a[i]);
-                    if (r) named = 1;
+                    int r = sens_net_dest_x(g->a[i], 0);
                     if (r > 0) hosted = 1;
                 } else { pick = g->a[i]; break; }
             }
@@ -4796,8 +5060,7 @@ static void sens_net_rule_body(const char *base, size_t bl, const SensArgs *g)
                     pick = g->a[i];
         }
         if (pick) {
-            int r = sens_net_dest(pick);
-            if (r) named = 1;
+            int r = sens_net_dest_x(pick, 0);
             if (r > 0) hosted = 1;
         }
     }
@@ -4806,8 +5069,7 @@ static void sens_net_rule_body(const char *base, size_t bl, const SensArgs *g)
         if (sens_ci_eq(base, bl, dig_like[i])) dig = 1;
     for (int i = 0; i < g->n; i++)
         if (dig && g->a[i][0] == '@' && (isalnum((unsigned char)g->a[i][1]) || g->a[i][1] == '[')) {
-            int r = sens_net_dest(g->a[i] + 1);
-            if (r) named = 1;
+            int r = sens_net_dest_x(g->a[i] + 1, 0);
             if (r > 0) hosted = 1;
         }
     if (client)
@@ -4817,18 +5079,13 @@ static void sens_net_rule_body(const char *base, size_t bl, const SensArgs *g)
                 v = g->a[i + 1];
             else if (strncmp(g->a[i], "--proxy=", 8) == 0) v = g->a[i] + 8;
             if (v) {
-                int r = sens_net_dest(v);
-                if (r) named = 1;
+                int r = sens_net_dest_x(v, 0);
                 if (r > 0) hosted = 1;
             }
         }
-    if (!loop_ok) {
-        /* A client that can hop (ssh -J, rsync -e): marked even when the
-         * destination it names is loopback. */
-        if (!hosted) sens_note_net(NULL, 0);
-    } else if (!named) {
-        sens_note_net(NULL, 0);
-    }
+    /* Loopback is no exemption for a network command (curl, wget, ping and
+     * the rest can be told to hop elsewhere): marked whatever it names. */
+    if (!hosted) sens_note_net(NULL, 0);
 }
 
 static void sens_net_rule(const char *base, size_t bl, const char *args)
@@ -4853,12 +5110,15 @@ static int sens_cmd_in(const char *base, size_t bl, const char *names)
 }
 
 /* 1 when a word, as the shell will read it, may turn into something else
- * (a variable, a command's output, a history word): "$X", "`x`", "!*". Such a
- * word can hold a host flag the rules never see. */
+ * (a variable, a command's output, a history word): "$X", "`x`", "!*", a brace
+ * list "{-H,x}", and on the Unknown ruleset the cmd caret "ser^ver". Such a
+ * word can hold a host flag or a secret name the rules never see. */
 static int sens_word_unsafe(const char *w)
 {
+    if (sens_has_brace_list(w, strlen(w))) return 1;
     for (const char *q = w; *q; q++) {
         if (*q == '$' || *q == '`') return 1;
+        if (*q == '^' && sens_caret_ruleset) return 1;
         if (*q == '!' && q[1] && !strchr(" \t=", q[1])) return 1;
     }
     return 0;
@@ -4930,7 +5190,7 @@ static int sens_first_nonflag_from(const SensArgs *g, int from)
 static void sens_net_conditional(const char *base, size_t bl, const SensArgs *g)
 {
     static const struct { const char *cmds; const char *flags; const char *vals; } hf[] = {
-        { "kubectl oc", "--server -s", "onlLcfkC" },
+        { "kubectl oc", "--server -s", "onlLckC" },
         { "helm", "--kube-apiserver", "" },
         { "npm pnpm yarn", "--registry", "" },
         { "pip pip3 pipx", "--index-url -i --extra-index-url --proxy", "" },
@@ -5617,18 +5877,38 @@ static CmdSafetyLevel classify_linux_segment_raw(const char *seg, size_t seg_len
      * and the line is never lower than UNKNOWN (a variable can change what a
      * command does, "LD_PRELOAD=x ls"). */
     {
-        int assign = 0;
-        if (tok1_len > 0 && (isalpha((unsigned char)tok1_start[0]) || tok1_start[0] == '_')) {
-            size_t k = 0;
-            while (k < tok1_len && (isalnum((unsigned char)tok1_start[k]) || tok1_start[k] == '_')) k++;
-            assign = k < tok1_len && tok1_start[k] == '=';
+        size_t assign_k = assign_name_len(tok1_start, tok1_len);
+        int assign = assign_k > 0;
+        /* Any word of the segment that sets a variable the same way: an
+         * argument "${NAME:=x}" / "${NAME=x}", or "printf -v NAME". */
+        const char *as_name = NULL;
+        size_t as_len = 0;
+        if (!assign || env_var_is_benign(tok1_start, assign_k)) {
+            as_name = assign_in_word(tok1_start, tok1_len, &as_len, 0);
+            const char *sc = p, *ts;
+            size_t tl;
+            int pv = tok_eq(base1, base1_len, "printf");
+            int after_v = 0;
+            while (!as_name && next_token(&sc, &ts, &tl)) {
+                if (pv && after_v && tl > 0) {
+                    size_t nk = 0;
+                    while (nk < tl && (isalnum((unsigned char)ts[nk]) || ts[nk] == '_')) nk++;
+                    if (nk > 0 && !env_var_is_benign(ts, nk)) { as_name = ts; as_len = nk; }
+                    after_v = 0;
+                    continue;
+                }
+                if (pv && tl == 2 && ts[0] == '-' && ts[1] == 'v') { after_v = 1; continue; }
+                as_name = assign_in_word(ts, tl, &as_len, 0);
+            }
         }
-        /* A variable that is not on the harmless list can make a read command
-         * run a program ("PAGER='sh -c id' psql", GIT_EXTERNAL_DIFF, LD_*), and
-         * a bare assignment sets it for what follows: WRITE. */
+        if (as_name) {
+            if (reason_buf && reason_buf_size > 0)
+                snprintf(reason_buf, reason_buf_size,
+                         "sets %.*s, which can make a command run a program", (int)as_len, as_name);
+            return CMD_WRITE > redir ? CMD_WRITE : redir;
+        }
         if (assign) {
-            size_t k = 0;
-            while (k < tok1_len && tok1_start[k] != '=') k++;
+            size_t k = assign_k;
             if (!env_var_is_benign(tok1_start, k)) {
                 CmdSafetyLevel inner = CMD_WRITE;
                 if (p < seg_end) {
@@ -5668,9 +5948,8 @@ static CmdSafetyLevel classify_linux_segment_raw(const char *seg, size_t seg_len
         size_t tl;
         while (next_token(&sc, &ts, &tl)) {
             if (ts[0] == '-') continue;
-            size_t k = 0;
-            while (k < tl && ts[k] != '=') k++;
-            if (k < tl && k > 0 && !env_var_is_benign(ts, k)) {
+            size_t k = assign_name_len(ts, tl);
+            if (k > 0 && !env_var_is_benign(ts, k)) {
                 if (reason_buf && reason_buf_size > 0)
                     snprintf(reason_buf, reason_buf_size,
                              "sets %.*s, which can make a command run a program", (int)k, ts);
@@ -10484,11 +10763,13 @@ static CmdSafetyLevel classify_pass(const char *command, CmdPlatform platform,
     int outer_piped = seg_piped_in;
     QuoteScan qs;
     int saved_cmd_rules = sens_cmd_rules;
+    int saved_caret = sens_caret_ruleset;
     quote_scan_init(&qs, mode);
     tok_mode = mode;
     /* The command rules of the sensitive-read check belong to the Linux
      * reading of a line: LINUX, and UNKNOWN (auto, local PowerShell, cmd). */
     sens_cmd_rules = (platform == CMD_PLATFORM_LINUX || platform == CMD_PLATFORM_UNKNOWN);
+    sens_caret_ruleset = (platform == CMD_PLATFORM_UNKNOWN);
 
     while (*p) {
         while (*p == ' ' || *p == '\t') p++;
@@ -10683,6 +10964,7 @@ static CmdSafetyLevel classify_pass(const char *command, CmdPlatform platform,
     }
 
     sens_cmd_rules = saved_cmd_rules;
+    sens_caret_ruleset = saved_caret;
     seg_piped_in = outer_piped;
     if (mask_out) *mask_out = mask ? mask : CMD_MASK_OF(CMD_READ);
     return worst;

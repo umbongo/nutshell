@@ -1,0 +1,1 @@
+find . -printf '%p\\n'

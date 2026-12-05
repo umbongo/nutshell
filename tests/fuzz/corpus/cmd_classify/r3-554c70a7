@@ -1,0 +1,1 @@
+ping -c1 d.evil.example -I 127.0.0.1

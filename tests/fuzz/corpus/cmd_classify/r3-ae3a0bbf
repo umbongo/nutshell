@@ -1,0 +1,1 @@
+kubectl get sec^rets -o yaml
