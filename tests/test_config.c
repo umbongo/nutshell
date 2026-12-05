@@ -3520,7 +3520,7 @@ int test_config_save_reasoning_invalid_is_ask(void)
         ASSERT_NOT_NULL(p);
         if (p) {
             /* "no" -> "maybe" */
-            FILE *f = fopen(TMP_CFG, "wb");
+            FILE *f = test_fopen_private(TMP_CFG);
             ASSERT_NOT_NULL(f);
             if (f) {
                 fwrite(txt, 1, (size_t)(p - txt), f);
