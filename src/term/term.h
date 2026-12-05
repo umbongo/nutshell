@@ -269,6 +269,9 @@ void term_clear_scrollback(Terminal *term);
 void term_reset(Terminal *term);
 /* Back to the default mouse modes (none, alt-scroll on); nothing else changes. */
 void term_reset_mouse(Terminal *term);
+/* Return the escape-sequence parser to its ground state (an unfinished DCS,
+ * OSC, CSI or UTF-8 sequence is dropped) before Nutshell writes its own text. */
+void term_reset_parser(Terminal *term);
 /* Copies the pending replies to buf and empties them; returns their length.
  * Returns 0 when there are none, or when cap < reply_len (then they are kept). */
 size_t term_take_reply(Terminal *term, char *buf, size_t cap);

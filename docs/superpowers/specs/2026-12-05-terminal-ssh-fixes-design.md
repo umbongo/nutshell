@@ -140,8 +140,11 @@ A first-in, first-out byte queue whose head stays put while a write of it is ret
   2. Then, while the queue is not empty: `libssh2_channel_write` of the in-flight span.
      A positive return consumes that many bytes. `LIBSSH2_ERROR_EAGAIN` stops the drain and
      leaves the span in flight, unchanged, for the next attempt. Any other negative return
-     is a dead channel: the drain reports it and `ssh_io_poll` returns -1, which the poll
-     tick already treats as a lost connection.
+     is a dead channel: the drain reports it and `ssh_io_poll` returns -1. `ssh_io_poll`
+     checks `dead` only after its reads (pending output and a clean EOF, -2, win and are
+     delivered first; the rule is `ssh_poll_verdict`, `src/core/ssh_timeout.c`), and the
+     poll tick treats an SSH -1 as a lost connection: the banner "[Connection lost]", the
+     tab marked disconnected, the I/O closed.
   3. At most 64 writes per drain *(designer's call)*, so a fast link and a huge queue
      cannot hold the UI thread for long; the next tick carries on.
 - `ssh_io_poll` keeps its order: size check, reads, then drain. Reading first is what lets
@@ -342,11 +345,11 @@ behaviour: the request is ignored and nothing changes.
   none, or when no tab is active. Tab names are unchanged.
 - **Formatting in `src/core/caption_text.{c,h}`** (new, pure):
   `caption_format(title_utf8, app_title, out, cap)` builds UTF-8 text. It drops C0, DEL
-  and C1 controls, the Unicode bidirectional controls (U+200E, U+200F, U+202A-U+202E,
-  U+2066-U+2069) so a title cannot reorder the "Nutshell - " prefix, and invalid UTF-8
+  and C1 controls, the Unicode bidirectional controls (U+061C, U+200E, U+200F,
+  U+202A-U+202E, U+2066-U+2069) and the line and paragraph separators (U+2028, U+2029) so a title cannot reorder the "Nutshell - " prefix, and invalid UTF-8
   (each bad sequence becomes U+FFFD); it trims leading and trailing spaces; an empty result
   gives the app title. The result is cut only at a whole code point. `window.c` converts it
-  with `MultiByteToWideChar` and calls `SetWindowTextW`.
+  with `MultiByteToWideChar` and sends it with `DefWindowProcW(WM_SETTEXT)`.
 - **The parser's copy** into `term->title` (128 bytes) is cut at a whole UTF-8 sequence,
   not mid-character, and bumps a new `title_seq` counter. OSC 0 and 2 set it; an empty
   OSC 2 clears it.
@@ -368,9 +371,10 @@ behaviour: the request is ignored and nothing changes.
 ### 6.6 Blink
 
 - **Phase** *(maintainer's decision: blink drawn blinking)*: `src/core/blink.{c,h}` (new,
-  pure), `blink_text_visible(now_ms, reduced_motion)`: visible in the first 500 ms of
-  every second of the tick count, hidden in the second; always visible when reduced
-  motion is on. About 1 Hz, from the existing permanent 500 ms timer (`WM_TIMER` id 2,
+  pure), `blink_text_visible(tick_count, reduced_motion)`: it alternates with the parity of
+  the tick count (visible on an even tick, hidden on an odd one), so timer jitter cannot
+  repeat a phase; always visible when reduced motion is on. About 1 Hz, from the existing
+  permanent 500 ms timer (the counter is incremented on every tick) (`WM_TIMER` id 2,
   the connect-dots timer). No new timer.
 - **Timer 2.** Computes the phase; when it differs from the renderer's current phase it
   stores it in the renderer (`blink_hidden`) and calls a new
@@ -497,8 +501,8 @@ Native first; everything new in `src/core` and `src/term` is covered there.
   give the app title; C0, DEL, C1 and the bidi controls removed; invalid UTF-8 becomes
   U+FFFD; cutting at `cap` never splits a code point; a 4-byte emoji. Parser: a 200-byte
   UTF-8 title is cut at a character boundary and `title_seq` bumps; an empty OSC 2 clears.
-- **Blink** (`tests/test_blink.c`, new): the phase at 0, 499, 500, 999 and 1000 ms and
-  across tick wrap; always visible with reduced motion. `term_mark_blink_rows_dirty`: marks
+- **Blink** (`tests/test_blink.c`, new): the phase by tick parity, including across the
+  32-bit boundary; always visible with reduced motion. `term_mark_blink_rows_dirty`: marks
   only visible rows with blink cells, counts them, follows the scrolled view.
 - **Repaint storm** (`tests/test_paint_poll.c` or `tests/test_dirty.c`): the reproduction
   is a terminal with every row dirty, scrolled back by 6, the view rows cleared as the

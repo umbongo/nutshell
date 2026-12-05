@@ -903,3 +903,24 @@ int test_ed3_then_alt_screen_roundtrip(void)
     term_free(t);
     TEST_END();
 }
+
+int test_term_reset_parser_unsticks_string(void)
+{
+    TEST_BEGIN();
+    Terminal *t = term_init(5, 30, 10);
+    feed(t, "hello\r\n\x1bPq");          /* a DCS the host never finished */
+    term_reset_parser(t);
+    feed(t, "[Connection Closed]");
+    const TermRow *row = t->lines[term_screen_to_phys(t, 1)];
+    ASSERT_EQ((int)row->cells[0].codepoint, (int)'[');
+    ASSERT_EQ((int)row->cells[1].codepoint, (int)'C');
+    term_free(t);
+    /* without the reset the banner is swallowed */
+    t = term_init(5, 30, 10);
+    feed(t, "hello\r\n\x1bPq");
+    feed(t, "[Connection Closed]");
+    row = t->lines[term_screen_to_phys(t, 1)];
+    ASSERT_TRUE(row->cells[0].codepoint != (uint32_t)'[');
+    term_free(t);
+    TEST_END();
+}

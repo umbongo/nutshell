@@ -667,6 +667,20 @@ void term_clear_title(Terminal *term) {
 /* RIS (ESC c): leave the alternate screen, then blank the primary screen and
  * put every piece of state the parser keeps back to its term_init value. The
  * scrollback and the window title stay (xterm keeps both). */
+void term_reset_parser(Terminal *term) {
+    term->state = TERM_STATE_NORMAL;
+    term->csi_param_count = 0;
+    term->csi_sub_mask = 0;
+    term->csi_overflow = false;
+    term->csi_private = false;
+    term->csi_ignore = false;
+    term->osc_len = 0;
+    term->utf8_codepoint = 0;
+    term->utf8_remaining = 0;
+    term->utf8_lo = 0x80;
+    term->utf8_hi = 0xBF;
+}
+
 void term_reset(Terminal *term) {
     if (!term) return;
     term_alt_screen_exit(term);
@@ -726,7 +740,15 @@ void term_clear_scrollback(Terminal *term) {
 
     /* Rotate the whole slot array left by `first` (three reversals): the
      * screen's rows land in slots 0..rows-1, everything else is NULL. */
-    if (first != 0) {
+    if (first != 0 && first + term->rows <= cap) {
+        /* The screen does not wrap the array end: move just its `rows`
+         * pointers to slots 0..rows-1, O(rows) not O(capacity). */
+        memmove(term->lines, term->lines + first,
+                (size_t)term->rows * sizeof(term->lines[0]));
+        int from = first > term->rows ? first : term->rows;
+        for (int i = from; i < first + term->rows; i++)
+            term->lines[i] = NULL;
+    } else if (first != 0) {
         ring_reverse(term->lines, 0, first);
         ring_reverse(term->lines, first, cap);
         ring_reverse(term->lines, 0, cap);

@@ -406,6 +406,8 @@ int test_ssh_idle_huge_timeout_clamps(void);
 int test_ssh_setup_timeout_text_stages(void);
 int test_ssh_setup_timeout_text_rounds_up(void);
 int test_ssh_kbd_rearm_ms(void);
+int test_ssh_poll_verdict(void);
+int test_term_reset_parser_unsticks_string(void);
 int test_ssh_setup_timeout_text_ipv6_host(void);
 int test_ssh_setup_timeout_text_small_buf(void);
 
@@ -5969,6 +5971,8 @@ int main(void) {
     failed += test_ssh_setup_timeout_text_ipv6_host();
     failed += test_ssh_setup_timeout_text_small_buf();
     failed += test_ssh_kbd_rearm_ms();
+    failed += test_ssh_poll_verdict();
+    failed += test_term_reset_parser_unsticks_string();
 
     /* Config */
     failed += test_config_default_settings();

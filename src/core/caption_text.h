@@ -11,8 +11,8 @@
  * cap > 0) and returns the bytes written, without the NUL.
  *
  * title_utf8 is host-controlled text. It is cleaned first: C0, DEL, C1 and the
- * bidi marks and overrides (U+200E, U+200F, U+202A-U+202E, U+2066-U+2069) are
- * dropped, invalid UTF-8 becomes U+FFFD, and leading and trailing ASCII spaces
+ * bidi marks and overrides (U+061C, U+200E, U+200F, U+202A-U+202E,
+ * U+2066-U+2069) and the separators U+2028 and U+2029 are dropped, invalid UTF-8 becomes U+FFFD, and leading and trailing ASCII spaces
  * go. An empty result (also NULL or "") gives app_title instead. Otherwise the
  * caption is CAPTION_PREFIX plus the cleaned title. Either is cut to cap - 1
  * bytes at a whole code point. */

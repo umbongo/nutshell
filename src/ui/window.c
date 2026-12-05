@@ -98,6 +98,15 @@
 #include <windowsx.h>  /* GET_X_LPARAM, GET_Y_LPARAM */
 #include <gdiplus.h>       /* GDI+ flat API (includes gdiplusflat.h) */
 
+/* Nutshell's own status text goes through a parser reset first: a connection
+ * lost mid DCS/OSC would otherwise swallow it and the next session. */
+static void term_say(Terminal *t, const char *text, size_t len)
+{
+    term_reset_parser(t);
+    term_process(t, text, len);
+}
+
+
 static void hide_ai_panel(HWND parent);
 
 static const char *CLASS_NAME = "Nutshell_Window";
@@ -1597,7 +1606,7 @@ static int start_local_shell(HWND hwnd, Session *s, int tidx)
      * the heap keeps it honest either way. */
     LocalShellSpec *spec = (LocalShellSpec *)calloc(1u, sizeof(*spec));
     if (!spec) {
-        term_process(s->term, "\r\nOut of memory starting the local shell.\r\n", 43);
+        term_say(s->term, "\r\nOut of memory starting the local shell.\r\n", 43);
         if (tidx >= 0) tabs_set_status(g_hwndTabs, tidx, TAB_DISCONNECTED);
         return 0;
     }
@@ -1642,7 +1651,7 @@ static int start_local_shell(HWND hwnd, Session *s, int tidx)
         char msg[600];
         int n = snprintf(msg, sizeof(msg), "\r\n%s\r\n",
                          err[0] ? err : "Could not start the local shell.");
-        if (n > 0) term_process(s->term, msg, strlen(msg));
+        if (n > 0) term_say(s->term, msg, strlen(msg));
         if (tidx >= 0) tabs_set_status(g_hwndTabs, tidx, TAB_DISCONNECTED);
         free(spec);
         return 0;
@@ -2467,9 +2476,9 @@ static void on_session_connect(const Profile *info) {
             char line[300];
             size_t n = tn_status_line(TN_LINE_CONNECTING, info->host, info->port,
                                       line, sizeof(line));
-            term_process(s->term, line, n);   /* dots appended by 500ms timer */
+            term_say(s->term, line, n);   /* dots appended by 500ms timer */
         } else {
-            term_process(s->term, "Connecting", 10); /* dots appended by 500ms timer */
+            term_say(s->term, "Connecting", 10); /* dots appended by 500ms timer */
         }
     }
 
@@ -2514,7 +2523,7 @@ static void on_session_connect(const Profile *info) {
     s->conn_dots     = 0;
 
     if (!start_connection(s, GetParent(g_hwndTabs))) {
-        term_process(s->term, "\r\nFailed to start connection thread.\r\n", 38);
+        term_say(s->term, "\r\nFailed to start connection thread.\r\n", 38);
         tabs_set_status(g_hwndTabs, idx, TAB_DISCONNECTED);
         s->conn_state = CONN_IDLE;
     }
@@ -2782,7 +2791,7 @@ static void create_demo_session(HWND hwnd)
     s->ai_state.policy = ui_demo_policy(state);
     s->ai_state.policy_seeded = 1;
 
-    term_process(s->term, term_buf, strlen(term_buf));
+    term_say(s->term, term_buf, strlen(term_buf));
 
     int idx = tabs_add(g_hwndTabs, demo_local ? "Local shell" : "demo", s);
     if (idx < 0) {
@@ -3101,7 +3110,7 @@ static void on_status_click(int index, void *user_data, TabStatus status) {
         if (ans == IDYES) {
             if (g_paste.io_ctx == s->io.ctx)
                 paste_cancel();
-            term_process(s->term, "\r\n[Disconnected by user]\r\n", 25);
+            term_say(s->term, "\r\n[Disconnected by user]\r\n", 25);
             ai_panel_detach(s);
             session_close_io(s);
             if (s->session_log) { fclose(s->session_log); s->session_log = NULL; }
@@ -3152,7 +3161,7 @@ static void on_status_click(int index, void *user_data, TabStatus status) {
             s->conn_state = CONN_IDLE;
             s->conn_error[0] = '\0';
             s->shell_name[0] = '\0';
-            term_process(s->term, "\r\n", 2);
+            term_say(s->term, "\r\n", 2);
             start_local_shell(hParent, s, tidx);
             update_scrollbar(hParent);
             force_full_terminal_repaint(hParent, s->term);
@@ -3165,9 +3174,9 @@ static void on_status_click(int index, void *user_data, TabStatus status) {
             size_t n = tn_status_line(TN_LINE_CONNECTING, s->conn_profile.host,
                                       s->conn_profile.port, line + 2,
                                       sizeof(line) - 2);
-            term_process(s->term, line, n + 2);
+            term_say(s->term, line, n + 2);
         } else {
-            term_process(s->term, "\r\nReconnecting", 14);
+            term_say(s->term, "\r\nReconnecting", 14);
         }
 
         if (tidx >= 0)
@@ -3179,7 +3188,7 @@ static void on_status_click(int index, void *user_data, TabStatus status) {
         s->conn_dots     = 0;
 
         if (!start_connection(s, hParent)) {
-            term_process(s->term, "\r\nFailed to start connection thread.\r\n", 38);
+            term_say(s->term, "\r\nFailed to start connection thread.\r\n", 38);
             if (tidx >= 0)
                 tabs_set_status(g_hwndTabs, tidx, TAB_DISCONNECTED);
             s->conn_state = CONN_IDLE;
@@ -3578,6 +3587,7 @@ static void update_scrollbar(HWND hwnd)
 #include "main_chords.h"
 #include "main_chord_win.h"
 #include "connect_anim.h"
+
 
 /* Return total non-client pixel size (border + title bar) for hwnd. */
 static void get_nc_size(HWND hwnd, int *nc_w, int *nc_h)
@@ -5576,7 +5586,7 @@ static LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lPara
                                     paste_cancel();
                                 DLOG(DLOG_SSH, DLOG_WARN, s->log_id, "ssh.timeout.network",
                                      "silent_ms=%lu", (unsigned long)(now_tick - s->last_socket_data_tick));
-                                term_process(s->term,
+                                term_say(s->term,
                                              "\r\n[Connection timed out]\r\n", 26);
                                 ai_panel_detach(s);
                                 session_close_io(s);
@@ -5603,7 +5613,7 @@ static LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lPara
                                     paste_cancel();
                                 DLOG(DLOG_SSH, DLOG_INFO, s->log_id, "ssh.timeout.idle", "mins=%d",
                                      g_config->settings.ssh_user_idle_timeout_mins);
-                                term_process(s->term, banner, (size_t)n);
+                                term_say(s->term, banner, (size_t)n);
                                 ai_panel_detach(s);
                                 session_close_io(s);
                                 int tidx_idle = tabs_find(g_hwndTabs, s);
@@ -5611,6 +5621,25 @@ static LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lPara
                                     tabs_set_status(g_hwndTabs, tidx_idle, TAB_DISCONNECTED);
                                 if (s == g_active_session) hide_ai_panel(hwnd);
                             }
+                        }
+
+                        if (poll_rc == -1 && s->io.kind == SESSION_SSH && s->io.ctx) {
+                            /* A dead channel or a transport error: the link is
+                             * gone, so say so now rather than leaving the tab
+                             * connected until the network rail times out. */
+                            s->term->full_redraw_needed = true;
+                            if (g_paste.io_ctx == s->io.ctx)
+                                paste_cancel();
+                            DLOG(DLOG_SSH, DLOG_WARN, s->log_id, "ssh.connection_lost",
+                                 "kind=%s", session_kind_name(s->io.kind));
+                            term_say(s->term, "\r\n[Connection lost]\r\n", 21);
+                            ai_panel_detach(s);
+                            session_close_io(s);
+                            int tidx_lost = tabs_find(g_hwndTabs, s);
+                            if (tidx_lost >= 0)
+                                tabs_set_status(g_hwndTabs, tidx_lost, TAB_DISCONNECTED);
+                            if (s == g_active_session)
+                                hide_ai_panel(hwnd);
                         }
 
                         if (poll_rc == -2) {
@@ -5631,9 +5660,9 @@ static LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lPara
                                     s->conn_profile.host, s->conn_profile.port,
                                     line + 2, sizeof(line) - 4);
                                 line[n + 2] = '\r'; line[n + 3] = '\n';
-                                term_process(s->term, line, n + 4);
+                                term_say(s->term, line, n + 4);
                             } else {
-                                term_process(s->term, "\r\n[Connection Closed]\r\n", 23);
+                                term_say(s->term, "\r\n[Connection Closed]\r\n", 23);
                             }
                             ai_panel_detach(s);
                             session_close_io(s);
@@ -6261,13 +6290,13 @@ static LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lPara
                                           s->conn_profile.host, s->conn_profile.port,
                                           line + 2, sizeof(line) - 4);
                 line[n + 2] = '\r'; line[n + 3] = '\n';
-                term_process(s->term, line, n + 4);
+                term_say(s->term, line, n + 4);
                 if (tidx >= 0)
                     tabs_set_status(g_hwndTabs, tidx, TAB_DISCONNECTED);
             } else if (conn_result != 0) {
                 char errmsg[600];
                 snprintf(errmsg, sizeof(errmsg), "\r\n%s\r\n", conn_error);
-                term_process(s->term, errmsg, strlen(errmsg));
+                term_say(s->term, errmsg, strlen(errmsg));
                 if (conn_result != 4)   /* 4 = the user cancelled the password box */
                     (void)notice_dlg_msg(hwnd, NOTICE_MSG_CONNECTION_ERROR,
                                          conn_error, g_theme);
@@ -6293,7 +6322,7 @@ static LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lPara
                                               s->conn_profile.port, line + 2,
                                               sizeof(line) - 4);
                     line[n + 2] = '\r'; line[n + 3] = '\n';
-                    term_process(s->term, line, n + 4);
+                    term_say(s->term, line, n + 4);
                 } else {
                     SessionIo io = session_io_ssh(s->ssh, s->channel);
                     io.last_input_tick = &s->last_term_input_tick;
@@ -6305,7 +6334,7 @@ static LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lPara
                      * the current size; ssh_pty_resize() sends nothing when it
                      * is the size the pty already has. */
                     session_send_resize(s, s->term->cols, s->term->rows);
-                    term_process(s->term, "\r\nConnected.\r\n", 14);
+                    term_say(s->term, "\r\nConnected.\r\n", 14);
                 }
                 /* Keep a log the user already started from the File menu
                  * while the tab was still connecting; only auto-open one

@@ -100,7 +100,7 @@ typedef struct {
 typedef struct {
     const char *event;
     unsigned    sid;
-    char        fields[768];
+    char        fields[1024];
 } DlogSnapLine;
 
 /* Rows flagged dirty as ranges: "none", "5", "0-72", "0-3,7,10-11". A list that
