@@ -5764,11 +5764,12 @@ static LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lPara
                 }
                 if (needs_repaint) invalidate_terminal_why(hwnd, "connect_anim");
 
-                /* Blink phase: 500 ms shown, 500 ms hidden; steady when the
-                 * system's animation effects are off. Only rows holding a
-                 * blink cell are repainted. */
+                /* Blink phase: flips on every tick of this 500 ms timer;
+                 * steady when the system's animation effects are off. Only
+                 * rows holding a blink cell are repainted. */
                 {
-                    const int vis = blink_text_visible(GetTickCount64(),
+                    static unsigned long long s_blink_ticks;
+                    const int vis = blink_text_visible(s_blink_ticks++,
                                                        ns_reduced_motion());
                     if (g_renderer.blink_hidden == (vis != 0)) {
                         g_renderer.blink_hidden = !vis;

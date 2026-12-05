@@ -6,21 +6,19 @@
 int test_blink_phase(void)
 {
     TEST_BEGIN();
-    ASSERT_EQ(blink_text_visible(0, 0), 1);
-    ASSERT_EQ(blink_text_visible(499, 0), 1);
-    ASSERT_EQ(blink_text_visible(500, 0), 0);
-    ASSERT_EQ(blink_text_visible(999, 0), 0);
-    ASSERT_EQ(blink_text_visible(1000, 0), 1);
+    /* alternates on every tick */
+    for (unsigned long long n = 0; n < 8; n++)
+        ASSERT_EQ(blink_text_visible(n, 0), (n & 1ULL) ? 0 : 1);
     ASSERT_EQ(blink_text_visible(4294967296ULL, 0), 1);
-    ASSERT_EQ(blink_text_visible(4294967796ULL, 0), 0);
+    ASSERT_EQ(blink_text_visible(4294967297ULL, 0), 0);
     TEST_END();
 }
 
 int test_blink_reduced_motion_steady(void)
 {
     TEST_BEGIN();
-    ASSERT_EQ(blink_text_visible(500, 1), 1);
-    ASSERT_EQ(blink_text_visible(999, 1), 1);
+    for (unsigned long long n = 0; n < 4; n++)
+        ASSERT_EQ(blink_text_visible(n, 1), 1);
     TEST_END();
 }
 

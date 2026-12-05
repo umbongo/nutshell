@@ -5,8 +5,9 @@
 #include <stdint.h>
 
 /* 1 when blinking text is shown: always when reduced_motion (steady text),
- * otherwise for the first 500 ms of every 1000 ms. */
-int blink_text_visible(unsigned long long now_ms, int reduced_motion);
+ * otherwise it alternates with every blink tick (the parity of tick_count,
+ * a counter the 500 ms timer increments), so jitter cannot repeat a phase. */
+int blink_text_visible(unsigned long long tick_count, int reduced_motion);
 
 /* While hidden, a cell with TERM_ATTR_BLINK draws as a blank: *cp = 0 and
  * TERM_ATTR_UNDERLINE is cleared. Any other cell is unchanged. */

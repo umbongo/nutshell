@@ -560,6 +560,7 @@ int test_dirty_in_view_offset0_matches(void)
     ASSERT_EQ(term_has_dirty_rows_in_view(t), term_has_dirty_rows(t));
     term_mark_all_dirty(t);
     ASSERT_TRUE(term_has_dirty_rows_in_view(t));
+    ASSERT_EQ(term_has_dirty_rows_in_view(t), term_has_dirty_rows(t));
     ASSERT_FALSE(term_has_dirty_rows_in_view(NULL));
     term_free(t);
     TEST_END();

@@ -210,7 +210,7 @@ void renderer_draw(Renderer *r, HDC hdc, Terminal *term, int x, int y, const REC
     /* Returning from the scrollback (or moving within it) changes which rows
      * the window shows without dirtying them: paint every row, comparing
      * against the shadow as usual, but do not invalidate it. */
-    if (term->scrollback_offset != r->last_paint_offset)
+    if (paint_force_rows(term->scrollback_offset, r->last_paint_offset, 0))
         force_all_rows = true;
     if (term->full_redraw_needed) {
         dispbuf_invalidate(&r->dispbuf);
@@ -439,7 +439,10 @@ void renderer_draw(Renderer *r, HDC hdc, Terminal *term, int x, int y, const REC
 
     /* Restore normal font */
     SelectObject(hdc, oldFont);
-    r->last_paint_offset = term->scrollback_offset;
+    /* Only a paint that covered every row settles the offset: a partial
+     * paint leaves the next one still forcing rows. */
+    if (rows_covered == term->rows)
+        r->last_paint_offset = term->scrollback_offset;
 
     /* What this paint left behind, and the events that describe it. The
      * rows still dirty are the ones a partial update region could not
