@@ -30,7 +30,7 @@
 # the capture shows the Thinking box at its 50-line cap with a scrollbar.
 # "ansi" (2026-10-19) is the 16-colour palette as swatches, so the contact
 # sheet shows what each theme's contrast floor does to it (raw on the dark
-# themes, floored to 4.5:1 on the light ones).
+# themes; on the light ones 0-15 are the designed palette of 2026-12-05).
 # "voice-recording" and "voice-transcribing" (2026-11-23) show the mic button
 # in its two busy looks with the cue under the input, with no audio thread
 # and no COM; "settings-voice" (modal, like "shortcuts") is captured by
@@ -190,7 +190,7 @@ if (($ActiveTiers -contains "gate") -and ($Only.Count -eq 0 -or $Only -contains 
     [void]$results.Add([pscustomobject]@{ Name = $name; Passed = $ok; Detail = $detail })
 }
 
-# ---- Light-theme ANSI contrast (spec 2026-10-19-light-theme-ansi-contrast-design.md, section 6) ----
+# ---- Light-theme ANSI contrast (specs 2026-10-19-light-theme-ansi-contrast-design.md, section 6, and 2026-12-05-light-theme-palette-design.md) ----
 # Both cases run --ui-demo=ansi: 17 swatch lines (palette entries 0-15, then
 # dim bright white; src/core/ui_demo.c's ANSI_TERM_TEXT), docked at the narrow
 # policy-compact width. Each line's sample is the centre of its second block
@@ -292,16 +292,20 @@ function Get-AnsiDemoSwatch {
 function Get-AnsiDemoSamples {
     <# Size the window to the work area's full height, capture it, read the
        grid, refuse to sample a grid the 17 swatch lines do not fit, and check
-       alignment on lines 0 and 1 (palette black and red, the same on every
-       theme: above 4.5 on the light ones, raw on the dark ones). Returns the
-       17 samples and the geometry. #>
-    param([Parameter(Mandatory)] $Session, [Parameter(Mandatory)] [string] $Path, [Parameter(Mandatory)] [string] $What)
+       alignment on lines 0 and 1 (the theme's own black and red: the designed
+       24292F/CF222E on the light themes, pass -Light; the raw 000000/CC3333 on
+       the dark ones). Returns the 17 samples and the geometry. #>
+    param([Parameter(Mandatory)] $Session, [Parameter(Mandatory)] [string] $Path, [Parameter(Mandatory)] [string] $What, [switch] $Light)
     Save-NutshellScreenshot -Session $Session -Path $Path | Out-Null
     $geo = Get-AnsiDemoGeometry -Session $Session
     if ($geo.Rows -lt 17 -or $geo.Cols -lt 24) { throw "$What grid too small to sample: $($geo.Text)" }
     $s = @(for ($i = 0; $i -le 16; $i++) { Get-AnsiDemoSwatch -Path $Path -Geo $geo -Line $i })
-    Assert-True (Test-AnsiDemoNear -Rgb $s[0].Rgb -Want @(0x00, 0x00, 0x00)) "$What line 0 is $($s[0].Hex), expected 000000: the swatches are not where the grid says ($($geo.Text))"
-    Assert-True (Test-AnsiDemoNear -Rgb $s[1].Rgb -Want @(0xCC, 0x33, 0x33)) "$What line 1 is $($s[1].Hex), expected CC3333: the swatches are not where the grid says ($($geo.Text))"
+    $want0 = if ($Light) { @(0x24, 0x29, 0x2F) } else { @(0x00, 0x00, 0x00) }
+    $want1 = if ($Light) { @(0xCF, 0x22, 0x2E) } else { @(0xCC, 0x33, 0x33) }
+    $hex0 = if ($Light) { "24292F" } else { "000000" }
+    $hex1 = if ($Light) { "CF222E" } else { "CC3333" }
+    Assert-True (Test-AnsiDemoNear -Rgb $s[0].Rgb -Want $want0) "$What line 0 is $($s[0].Hex), expected ${hex0}: the swatches are not where the grid says ($($geo.Text))"
+    Assert-True (Test-AnsiDemoNear -Rgb $s[1].Rgb -Want $want1) "$What line 1 is $($s[1].Hex), expected ${hex1}: the swatches are not where the grid says ($($geo.Text))"
     return [pscustomobject]@{ Samples = $s; Geo = $geo }
 }
 
@@ -326,17 +330,22 @@ if (($ActiveTiers -contains "gate") -and ($Only.Count -eq 0 -or $Only -contains 
             try {
                 $session = Start-AnsiDemo -TestEnv $testEnv -Theme $themeName
                 $path = Join-Path $Artifacts ("{0}-{1}.png" -f $name, (ConvertTo-NutshellFileToken $themeName))
-                $r = Get-AnsiDemoSamples -Session $session -Path $path -What $themeName
+                $isLight = ($themeName -eq "Onyx Light")
+                $r = Get-AnsiDemoSamples -Session $session -Path $path -What $themeName -Light:$isLight
                 $s = $r.Samples
                 if ($themeName -eq "Onyx Light") {
                     $bg = Get-NutshellThemeColor -Name $themeName -Token "terminal_bg"
                     $bgRgb = @($bg.R, $bg.G, $bg.B)
                     for ($i = 0; $i -le 15; $i++) {
+                        $floor = if ($i -le 7) { 4.4 } else { 3.0 }   # the designed table: normal >= 4.5, bright >= 3.11
                         $c = Get-AnsiDemoContrast -A $s[$i].Rgb -B $bgRgb
-                        Assert-True ($c -ge 4.4) ("{0} line {1} is {2}, {3:N2}:1 against terminal_bg (want >= 4.4)" -f $themeName, $i, $s[$i].Hex, $c)
+                        Assert-True ($c -ge $floor) ("{0} line {1} is {2}, {3:N2}:1 against terminal_bg (want >= {4:N1})" -f $themeName, $i, $s[$i].Hex, $c, $floor)
                     }
-                    Assert-True (Test-AnsiDemoNear -Rgb $s[11].Rgb -Want @(0x72, 0x72, 0x23)) "$themeName line 11 (SGR 93) is $($s[11].Hex), expected 727223"
+                    Assert-True (Test-AnsiDemoNear -Rgb $s[11].Rgb -Want @(0x9A, 0x67, 0x00)) "$themeName line 11 (SGR 93) is $($s[11].Hex), expected 9A6700"
+                    $l7 = Get-AnsiDemoLStar -Rgb $s[7].Rgb
+                    $l8 = Get-AnsiDemoLStar -Rgb $s[8].Rgb
                     $l15 = Get-AnsiDemoLStar -Rgb $s[15].Rgb
+                    Assert-True (($l7 -lt $l8) -and ($l8 -lt $l15)) ("{0} grey ramp: line 7 (37) is {1}, L* {2:N1}; line 8 (90) is {3}, L* {4:N1}; line 15 (97) is {5}, L* {6:N1}: want 57606A < 6E7781 < 7F8892 in lightness" -f $themeName, $s[7].Hex, $l7, $s[8].Hex, $l8, $s[15].Hex, $l15)
                     $l16 = Get-AnsiDemoLStar -Rgb $s[16].Rgb
                     Assert-True ($l16 -ge $l15 + 10.0) ("{0} line 16 (dim 97) is {1}, L* {2:N1}; line 15 (97) is {3}, L* {4:N1}: dim should be at least 10 L* lighter" -f $themeName, $s[16].Hex, $l16, $s[15].Hex, $l15)
                 } else {
@@ -383,10 +392,10 @@ if (($ActiveTiers -contains "gate") -and ($Only.Count -eq 0 -or $Only -contains 
         Close-NutshellDialog -Dialog $dlg -Button OK          # Settings' IDOK is Save
         Start-Sleep -Milliseconds 1500
 
-        $after = Get-AnsiDemoSamples -Session $session -Path (Join-Path $Artifacts "$name-after.png") -What "after the switch"
+        $after = Get-AnsiDemoSamples -Session $session -Path (Join-Path $Artifacts "$name-after.png") -What "after the switch" -Light
         $s = $after.Samples
-        Assert-True (Test-AnsiDemoNear -Rgb $s[11].Rgb -Want @(0x72, 0x72, 0x23)) "after the switch line 11 is $($s[11].Hex), expected Onyx Light's 727223 (FFFF55 means the row kept Onyx Synapse's pixels)"
-        Assert-True (Test-AnsiDemoNear -Rgb $s[15].Rgb -Want @(0x6C, 0x6C, 0x6C)) "after the switch line 15 is $($s[15].Hex), expected Onyx Light's 6C6C6C (FFFFFF means the row kept Onyx Synapse's pixels)"
+        Assert-True (Test-AnsiDemoNear -Rgb $s[11].Rgb -Want @(0x9A, 0x67, 0x00)) "after the switch line 11 is $($s[11].Hex), expected Onyx Light's 9A6700 (FFFF55 means the row kept Onyx Synapse's pixels)"
+        Assert-True (Test-AnsiDemoNear -Rgb $s[15].Rgb -Want @(0x7F, 0x88, 0x92)) "after the switch line 15 is $($s[15].Hex), expected Onyx Light's 7F8892 (FFFFFF means the row kept Onyx Synapse's pixels)"
         $detail = "Onyx Synapse -> Onyx Light in Settings: line 11 $($s[11].Hex), line 15 $($s[15].Hex) ($($after.Geo.Text))"
         $ok = $true
     } catch {

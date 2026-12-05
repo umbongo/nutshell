@@ -101,7 +101,8 @@ static TermRow *get_visible_row(Terminal *term, int screen_row) {
 }
 
 /* Resolve a cell's fg, bg, and bold flag. Every colour decision -- the
- * theme's floored table, explicit backgrounds, dim, reverse, the cursor
+ * theme's colour table (designed 0-15 on the light themes, floored above),
+ * explicit backgrounds, dim, reverse, the cursor
  * and the selection -- is term_colors_resolve()'s (src/core/term_colors.c,
  * tested natively); this only says which cell is the cursor and which are
  * selected, and converts to COLORREF. */

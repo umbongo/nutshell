@@ -1028,11 +1028,11 @@ Open, in priority order:
       non-goal). Low priority; a profile that needs the agent has to use a key file or a
       password today.
 - [ ] Designed light-theme ANSI palette (follow-up to the contrast floor, maintainer's
-      decision 3 of 2026-10-19): on Onyx Light and Moss & Mist the floor makes normal and
-      bright colours converge (90 and 97 both paint `6C6C6C`) and flattens the 232-255 grey
-      ramp; a hand-designed 16-colour palette per light theme would restore the distinctions.
-      Also from that spec's Out of scope: answer OSC 11 (background colour query) so programs
-      can detect a light background; default text on an explicit background stays raw.
+      decision 3 of 2026-10-19): the palette part is done in v1.3.12 (spec
+      `2026-12-05-light-theme-palette-design.md`, test log `docs/test-log/v1.3.12-light-palette.md`):
+      a designed GitHub-Light-style 0-15 on Onyx Light and Moss & Mist, unfloored; 16-255
+      floored; explicit backgrounds raw. Still open: answer OSC 11 (background colour query)
+      so programs can detect a light background; `feat/terminal-ssh-batch` answers OSC 10/11.
 - [x] Terminal selection follow-ups (spec `2026-10-20-putty-selection-design.md` section 4;
       the selection shipped in PR #74, Shift+click and middle-click extend, the click cycle,
       combining marks and the reflow drop order in PR #76; middle-click now extends, so
