@@ -4,6 +4,15 @@ Every change to `.claude/memory/` or `.claude/skills/` gets a dated entry
 here in the same commit. Newest first. Git history has the diffs; this file
 has the why.
 
+## 2026-12-05 — backup branch v1.3.11
+
+Session: https://claude.ai/code/session_01AHuBtCaWViDD7R37MENSWy, on `automaton`.
+Models: claude-opus-5-5 (main session, the edit).
+
+The maintainer asked for "a new remote branch for long term backup". `v1.3.11` was pushed at
+`474de76` (merge of PR #135, mouse reporting; `main` at v1.3.11). **`memory/MEMORY.md`**
+("Repository facts") adds it to the snapshot branches that are never deleted.
+
 ## 2026-11-28 — the retrospective's recommendations R7, R3 and R4, accepted
 
 Session: https://claude.ai/code/session_01AHuBtEd8Zi2fpsjiKHXZt4, on `automaton`.
