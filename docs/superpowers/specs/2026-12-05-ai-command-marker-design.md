@@ -3,7 +3,9 @@
 **Date**: 2026-12-05
 **Status**: DRAFT. Every decision was made unattended by the designer (claude-opus-5-5) at the
 maintainer's request of 2026-12-05. Each one is labelled **Call** so it can be overturned.
-Nothing is built until the maintainer approves.
+The maintainer answered the four questions on 2026-12-05 (section "Decisions of the
+maintainer"). Nothing is built until the maintainer approves the build, which waits for
+`feat/wide-chars` to merge.
 **Replaces**: `2026-09-25-ai-command-origin-marker-design.md` (kept for its history). This
 spec answers its seven open questions, re-grounds it against `main` at v1.3.13 (`289f5ca`),
 and adds what the 2026-09-25 draft lacked: a lifecycle that keeps a mark from ever claiming a
@@ -15,7 +17,7 @@ user-typed commands" (notes, Open list).
 `2026-12-05-wide-characters-design.md` (approved, on `feat/wide-chars`),
 `2026-09-07-design-system-foundation-design.md`.
 **Branch**: not started. It takes the next free patch version, after `feat/wide-chars` and
-`feat/terminal-ssh-batch` have merged (Question 1 below).
+`feat/terminal-ssh-batch` have merged (Decision 1 below; the second has merged, PR #138).
 
 ---
 
@@ -342,17 +344,16 @@ order); the Windows test log file for W1-W5.
 
 ---
 
-## Questions for the maintainer
+## Decisions of the maintainer
 
-1. **Order**: build this after `feat/wide-chars` and `feat/terminal-ssh-batch` have merged?
-   All three touch `TermRow`, reflow's copy loop and the ED handling. *Recommended: yes, after
-   both.*
-2. **The trade**: the design hides a bar whenever its rows are later shown with different
-   text (section 5), so after some resizes a real AI command can lose its bar. Is that the
-   right price for never showing a bar beside a typed line? *Recommended: yes.*
-3. **After the assistant is switched off**: rows stamped before then keep their bars in
-   scrollback, and nothing new is stamped. Keep showing them, or hide all bars while the
-   assistant is off? *Recommended: keep. They are history, and nothing of the assistant runs.*
-4. **Colour**: `info` is also the UNKNOWN risk chip's colour ("needs attention"). Is sharing
-   it acceptable, or should the bar use the neutral `focus` hue (5.15 / 5.33 / 6.13 / 4.85
-   on the four themes)? *Recommended: `info`, which matches the "running" card.*
+1. **Order. Decided (maintainer, 2026-12-05):** "After wide chars". The marker is built after
+   the wide-characters branch (`feat/wide-chars`) merges; `feat/terminal-ssh-batch` has
+   already merged (PR #138).
+2. **The trade. Decided (maintainer, 2026-12-05):** "Accept". A bar is hidden whenever its
+   rows are later shown with different text (section 5), so after some resizes a real AI
+   command can lose its bar; the build keeps that as designed.
+3. **After the assistant is switched off. Decided (maintainer, 2026-12-05):** "Keep them".
+   Existing markers stay visible in scrollback while the assistant is off, and nothing new is
+   stamped.
+4. **Colour. Decided (maintainer, 2026-12-05):** "Keep 'info'". The bar uses the `info`
+   intent token, shared with the UNKNOWN risk chip.
