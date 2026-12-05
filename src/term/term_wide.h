@@ -19,9 +19,10 @@
  * term_set_calloc()'s hook when one is installed, else calloc. buffer.c. */
 void *term_calloc(size_t n, size_t size);
 
-/* Attach a combining mark to the cell at col. 0 attached; -1 dropped (the
- * cell holds 16 marks already, or memory ran out); the row is unchanged then. */
-int term_marks_attach(TermRow *row, int col, uint32_t cp);
+/* Attach a combining mark to the cell at col. 0 attached; -1 dropped (col is
+ * outside [0, cols), the cell holds 16 marks already, or memory ran
+ * out); the row is unchanged then. */
+int term_marks_attach(TermRow *row, int cols, int col, uint32_t cp);
 
 /* The marks of col, in the order attached: the count 0..16, *out the codepoints
  * (NULL for 0), valid until the store changes. */

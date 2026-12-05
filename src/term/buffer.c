@@ -58,9 +58,9 @@ static void term_row_fill(TermRow *row, int cols, TermAttr attr) {
  * allocator: the TermRow, then its cells. NULL when either fails; the first
  * is freed when the second does, so a failure leaks nothing. */
 static TermRow *term_row_try_alloc(int cols, TermAttr attr) {
-    TermRow *row = (s_calloc ? s_calloc : calloc)(1, sizeof(TermRow));
+    TermRow *row = term_calloc(1, sizeof(TermRow));
     if (!row) return NULL;
-    row->cells = (s_calloc ? s_calloc : calloc)((size_t)cols, sizeof(TermCell));
+    row->cells = term_calloc((size_t)cols, sizeof(TermCell));
     if (!row->cells) {
         free(row);
         return NULL;
@@ -263,7 +263,7 @@ static bool term_reflow_buffer(
 
         if (write) {
             allocated = needed > new_rows ? needed : new_rows;
-            new_lines = (s_calloc ? s_calloc : calloc)((size_t)new_capacity, sizeof(TermRow *));
+            new_lines = term_calloc((size_t)new_capacity, sizeof(TermRow *));
             if (!new_lines) return false;
             for (int i = 0; i < allocated; i++) {
                 new_lines[i] = term_row_try_alloc(new_cols, fill_attr);
@@ -1101,7 +1101,7 @@ void term_alt_screen_enter(Terminal *term)
      * saving anything: on a failure the terminal stays on the primary screen,
      * every field unchanged, and the matching ?1049l does nothing. */
     int cap = term->rows;
-    TermRow **alt = (s_calloc ? s_calloc : calloc)((size_t)cap, sizeof(TermRow *));
+    TermRow **alt = term_calloc((size_t)cap, sizeof(TermRow *));
     bool alt_ok = alt != NULL;
     for (int i = 0; alt_ok && i < cap; i++) {
         alt[i] = term_row_try_alloc(term->cols, term->current_attr);

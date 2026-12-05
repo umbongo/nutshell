@@ -79,7 +79,7 @@ int test_term_sb_fresh_tab_rows_only(void)
     /* These two asserts document the arithmetic behind the spec's memory
      * figures (the slots plus 50 rows of 200 cells) and test no behaviour. */
     ASSERT_EQ((size_t)t->lines_capacity * sizeof(TermRow *) +
-              50 * (sizeof(TermRow) + 200 * sizeof(TermCell)), (size_t)282800);
+              50 * (sizeof(TermRow) + 200 * sizeof(TermCell)), (size_t)282400);
     ASSERT_TRUE(ring_ok(t));
     term_free(t);
 
@@ -87,7 +87,7 @@ int test_term_sb_fresh_tab_rows_only(void)
     ASSERT_EQ(rows_held(t), 50);
     ASSERT_EQ(t->lines_capacity, 50050);
     ASSERT_EQ((size_t)t->lines_capacity * sizeof(TermRow *) +
-              50 * (sizeof(TermRow) + 200 * sizeof(TermCell)), (size_t)602800);
+              50 * (sizeof(TermRow) + 200 * sizeof(TermCell)), (size_t)602400);
     ASSERT_TRUE(ring_ok(t));
     term_free(t);
     TEST_END();

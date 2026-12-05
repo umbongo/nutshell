@@ -27,8 +27,8 @@ int test_marks_attach_get_order(void) {
     TEST_BEGIN();
     Terminal *t = term_init(5, 10, 10);
     TermRow *row = srow(t, 0);
-    ASSERT_EQ(term_marks_attach(row, 3, 0x301), 0);
-    ASSERT_EQ(term_marks_attach(row, 3, 0x302), 0);
+    ASSERT_EQ(term_marks_attach(row, 10, 3, 0x301), 0);
+    ASSERT_EQ(term_marks_attach(row, 10, 3, 0x302), 0);
     const uint32_t *m = NULL;
     ASSERT_EQ(term_marks_get(row, 3, &m), 2);
     ASSERT_TRUE(m != NULL && m[0] == 0x301 && m[1] == 0x302);
@@ -42,8 +42,8 @@ int test_marks_cap_16(void) {
     Terminal *t = term_init(5, 10, 10);
     TermRow *row = srow(t, 0);
     for (int i = 0; i < 16; i++)
-        ASSERT_EQ(term_marks_attach(row, 1, 0x300u + (uint32_t)i), 0);
-    ASSERT_EQ(term_marks_attach(row, 1, 0x340), -1);
+        ASSERT_EQ(term_marks_attach(row, 10, 1, 0x300u + (uint32_t)i), 0);
+    ASSERT_EQ(term_marks_attach(row, 10, 1, 0x340), -1);
     ASSERT_EQ(marks_at(row, 1), 16);
     term_free(t);
     TEST_END();
@@ -54,14 +54,16 @@ int test_marks_attach_oom_drops_one(void) {
     Terminal *t = term_init(5, 10, 10);
     TermRow *row = srow(t, 0);
     term_set_calloc(failing_calloc);
-    ASSERT_EQ(term_marks_attach(row, 1, 0x301), -1);
+    ASSERT_EQ(term_marks_attach(row, 10, 1, 0x301), -1);
     ASSERT_NULL(row->marks);
     term_set_calloc(NULL);
-    ASSERT_EQ(term_marks_attach(row, 1, 0x301), 0);
-    term_set_calloc(failing_calloc);
-    ASSERT_EQ(term_marks_attach(row, 5, 0x302), -1);
+    ASSERT_EQ(term_marks_attach(row, 10, 1, 0x301), 0);
+    for (int c = 2; c <= 4; c++) ASSERT_EQ(term_marks_attach(row, 10, c, 0x301), 0);
+    term_set_calloc(failing_calloc);      /* the store is full (4 entries): growth fails */
+    ASSERT_EQ(term_marks_attach(row, 10, 5, 0x302), -1);
     term_set_calloc(NULL);
     ASSERT_EQ(marks_at(row, 1), 1);
+    ASSERT_EQ(marks_at(row, 4), 1);
     ASSERT_EQ(marks_at(row, 5), 0);
     term_free(t);
     TEST_END();
@@ -71,7 +73,7 @@ int test_marks_clear_range(void) {
     TEST_BEGIN();
     Terminal *t = term_init(5, 10, 10);
     TermRow *row = srow(t, 0);
-    for (int c = 1; c <= 3; c++) term_marks_attach(row, c, 0x301);
+    for (int c = 1; c <= 3; c++) term_marks_attach(row, 10, c, 0x301);
     term_marks_clear(row, 2, 4);
     ASSERT_EQ(marks_at(row, 1), 1);
     ASSERT_EQ(marks_at(row, 2), 0);
@@ -86,8 +88,8 @@ int test_marks_shift_right_left(void) {
     TEST_BEGIN();
     Terminal *t = term_init(5, 10, 10);
     TermRow *row = srow(t, 0);
-    term_marks_attach(row, 2, 0x301);
-    term_marks_attach(row, 9, 0x302);
+    term_marks_attach(row, 10, 2, 0x301);
+    term_marks_attach(row, 10, 9, 0x302);
     term_marks_shift(row, 10, 2, 2);
     ASSERT_EQ(marks_at(row, 2), 0);
     ASSERT_EQ(marks_at(row, 4), 1);
@@ -106,12 +108,13 @@ int test_marks_copy_between_rows(void) {
     TEST_BEGIN();
     Terminal *t = term_init(5, 10, 10);
     TermRow *a = srow(t, 0), *b = srow(t, 1);
-    term_marks_attach(a, 3, 0x301);
-    term_marks_attach(a, 3, 0x302);
+    term_marks_attach(a, 10, 3, 0x301);
+    term_marks_attach(a, 10, 3, 0x302);
     ASSERT_EQ(term_marks_copy(a, 3, b, 0), 0);
     const uint32_t *m = NULL;
     ASSERT_EQ(term_marks_get(b, 0, &m), 2);
     ASSERT_TRUE(m != NULL && m[0] == 0x301 && m[1] == 0x302);
+    for (int c = 1; c <= 3; c++) term_marks_attach(b, 10, c, 0x303);   /* b's store is full */
     term_set_calloc(failing_calloc);
     ASSERT_EQ(term_marks_copy(a, 3, b, 6), -1);
     term_set_calloc(NULL);
@@ -124,10 +127,10 @@ int test_marks_copy_between_rows(void) {
 int test_row_fill_and_free_release_marks(void) {
     TEST_BEGIN();
     Terminal *t = term_init(5, 10, 10);
-    for (int r = 0; r < 5; r++) term_marks_attach(srow(t, r), r, 0x301);
+    for (int r = 0; r < 5; r++) term_marks_attach(srow(t, r), 10, r, 0x301);
     term_process(t, "\033c", 2);
     for (int r = 0; r < 5; r++) ASSERT_NULL(srow(t, r)->marks);
-    term_marks_attach(srow(t, 0), 1, 0x301);
+    term_marks_attach(srow(t, 0), 10, 1, 0x301);
     term_free(t);   /* the sanitizer build reports a leak */
     TEST_END();
 }
@@ -136,10 +139,10 @@ int test_scroll_and_alt_screen_keep_marks(void) {
     TEST_BEGIN();
     Terminal *t = term_init(3, 10, 10);
     term_process(t, "\033[3;1H", 6);
-    term_marks_attach(srow(t, 2), 4, 0x301);
+    term_marks_attach(srow(t, 2), 10, 4, 0x301);
     term_process(t, "\n", 1);
     ASSERT_EQ(marks_at(srow(t, 1), 4), 1);
-    term_marks_attach(srow(t, 0), 2, 0x302);
+    term_marks_attach(srow(t, 0), 10, 2, 0x302);
     term_process(t, "\033[?1049h", 8);
     ASSERT_EQ(marks_at(srow(t, 0), 2), 0);
     term_process(t, "\033[?1049l", 8);
@@ -174,7 +177,7 @@ int test_fix_pairs_orphan_lead_blanked(void) {
     Terminal *t = term_init(3, 10, 10);
     TermRow *row = srow(t, 0);
     put_pair(row, 4);
-    term_marks_attach(row, 4, 0x301);
+    term_marks_attach(row, 10, 4, 0x301);
     row->cells[5].codepoint = 'y';
     row->len = 6;
     term_row_fix_pairs(row, 10, 5, 6);
@@ -258,10 +261,94 @@ int test_check_pairs_detects_breaks(void) {
     ASSERT_FALSE(term_check_pairs(t));          /* lead without continuation */
     row->cells[3].codepoint = TERM_CELL_CONT;
     ASSERT_TRUE(term_check_pairs(t));
-    term_marks_attach(row, 3, 0x301);
+    term_marks_attach(row, 10, 3, 0x301);
     ASSERT_FALSE(term_check_pairs(t));          /* marks on a continuation */
     term_marks_clear(row, 0, 10);
     ASSERT_TRUE(term_check_pairs(t));
     term_free(t);
+    TEST_END();
+}
+
+static int g_allocs;
+static void *counting_calloc(size_t n, size_t size) {
+    g_allocs++;
+    return calloc(n, size);
+}
+
+int test_marks_growth_is_geometric(void) {
+    TEST_BEGIN();
+    Terminal *t = term_init(2, 400, 10);
+    TermRow *row = srow(t, 0);
+    g_allocs = 0;
+    term_set_calloc(counting_calloc);
+    for (int c = 0; c < 400; c++) ASSERT_EQ(term_marks_attach(row, 400, c, 0x301), 0);
+    term_set_calloc(NULL);
+    ASSERT_TRUE(g_allocs <= 12);        /* the store, then 4, 8 ... 512 entries */
+    for (int c = 0; c < 400; c++) ASSERT_EQ(marks_at(row, c), 1);
+    term_free(t);
+    TEST_END();
+}
+
+int test_marks_attach_rejects_out_of_range(void) {
+    TEST_BEGIN();
+    Terminal *t = term_init(2, 10, 10);
+    TermRow *row = srow(t, 0);
+    ASSERT_EQ(term_marks_attach(row, 10, -1, 0x301), -1);
+    ASSERT_EQ(term_marks_attach(row, 10, 10, 0x301), -1);
+    ASSERT_EQ(term_marks_attach(row, 10, 99, 0x301), -1);
+    ASSERT_NULL(row->marks);
+    ASSERT_EQ(term_marks_attach(row, 10, 9, 0x301), 0);
+    term_free(t);
+    TEST_END();
+}
+
+int test_fix_pairs_column_zero_orphan_cont_with_marks(void) {
+    TEST_BEGIN();
+    Terminal *t = term_init(2, 10, 10);
+    TermRow *row = srow(t, 0);
+    row->cells[0].codepoint = TERM_CELL_CONT;
+    ASSERT_EQ(term_marks_attach(row, 10, 0, 0x301), 0);
+    term_row_fix_pairs(row, 10, 0, 1);
+    ASSERT_EQ(row->cells[0].codepoint, 0u);
+    ASSERT_EQ(marks_at(row, 0), 0);
+    ASSERT_NULL(row->marks);
+    ASSERT_TRUE(term_check_pairs(t));
+    term_free(t);
+    TEST_END();
+}
+
+int test_alt_screen_marks_freed_on_exit(void) {
+    TEST_BEGIN();
+    Terminal *t = term_init(3, 10, 10);
+    term_process(t, "\033[?1049h", 8);
+    for (int r = 0; r < 3; r++) ASSERT_EQ(term_marks_attach(srow(t, r), 10, r, 0x301), 0);
+    term_process(t, "\033[?1049l", 8);
+    ASSERT_FALSE(t->alt_screen_active);
+    term_free(t);   /* the sanitizer build reports a leak of the alt rows' stores */
+    TEST_END();
+}
+
+int test_scrollback_eviction_and_clear_free_marks(void) {
+    TEST_BEGIN();
+    for (int n = 0; n <= 24; n++) {
+        Terminal *t = term_init(3, 10, 5);        /* a ring of 8 slots */
+        t->ed3_clears = true;
+        term_process(t, "\033[3;1H", 6);
+        for (int i = 0; i < n; i++) {
+            ASSERT_EQ(term_marks_attach(srow(t, 2), 10, 3, 0x301), 0);
+            ASSERT_EQ(term_marks_attach(srow(t, 2), 10, 4, 0x302), 0);
+            term_process(t, "\n", 1);
+        }
+        ASSERT_TRUE(term_check_pairs(t));
+        if (n % 2) term_clear_scrollback(t);
+        else term_process(t, "\033[3J", 4);
+        ASSERT_EQ(t->lines_count, 3);
+        if (n > 0) {
+            ASSERT_EQ(marks_at(srow(t, 1), 3), 1);
+            ASSERT_EQ(marks_at(srow(t, 1), 4), 1);
+        }
+        ASSERT_TRUE(term_check_pairs(t));
+        term_free(t);   /* the sanitizer build reports any leaked store */
+    }
     TEST_END();
 }
