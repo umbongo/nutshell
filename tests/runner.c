@@ -4236,6 +4236,7 @@ int test_vt_invalid_utf8(void);
 int test_vt_finished_ids_ignored(void);
 /* test_voice_config.c */
 int test_voice_config_defaults(void);
+int test_voice_config_other_keys(void);
 int test_voice_config_json_names(void);
 int test_voice_config_roundtrip(void);
 int test_voice_config_first_load_voice_off(void);
@@ -4298,6 +4299,7 @@ int test_voice_next_deadline(void);
 int test_voice_deliver(void);
 int test_voice_binding_same(void);
 int test_voice_err_route(void);
+int test_voice_classify_other_key(void);
 int test_voice_cap_gen(void);
 int test_voice_busy_text(void);
 int test_voice_ptt_capture_ended_first(void);
@@ -9528,6 +9530,7 @@ int main(void) {
     failed += test_vt_invalid_utf8();
     failed += test_vt_finished_ids_ignored();
     failed += test_voice_config_defaults();
+    failed += test_voice_config_other_keys();
     failed += test_voice_config_json_names();
     failed += test_voice_config_roundtrip();
     failed += test_voice_config_first_load_voice_off();
@@ -9565,6 +9568,7 @@ int main(void) {
     failed += test_voice_deliver();
     failed += test_voice_binding_same();
     failed += test_voice_err_route();
+    failed += test_voice_classify_other_key();
     failed += test_voice_cap_gen();
     failed += test_voice_busy_text();
     failed += test_vread_gate();

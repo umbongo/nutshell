@@ -36,6 +36,7 @@ VoiceInput voice_ptt_classify(unsigned msg, uintptr_t wparam, intptr_t lparam, i
         if (ptt_key == VOICE_PTT_F8) is_ptt = (vk == VK_F8);
         else if (ptt_key == VOICE_PTT_F9) is_ptt = (vk == VK_F9);
         else if (ptt_key == VOICE_PTT_RIGHT_SHIFT) is_ptt = is_right_shift(vk, lp);
+        else if (voice_ptt_key_is_other(ptt_key)) is_ptt = ((int)vk == voice_ptt_key_vk(ptt_key));
         else if (ptt_key == VOICE_PTT_RIGHT_CTRL)
             is_ptt = ((vk == VK_CONTROL || vk == VK_RCONTROL) && (lp & LP_EXTENDED));
         if (is_ptt) {

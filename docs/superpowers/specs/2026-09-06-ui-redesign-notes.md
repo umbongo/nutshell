@@ -686,8 +686,9 @@ Open, in priority order:
 - [ ] Review the AI panel's header status (feat/voice-improvements, v1.2.94) at a later date:
       it works, but the maintainer does not like it (2026-11-24). Design to be revisited; no
       direction given yet.
-- [ ] Settings > Voice: the Push-to-talk key dropdown needs an "Other..." choice in the same
-      style as the Language dropdown (maintainer, 2026-11-24): pick Other..., a box with a cue
+- [x] Settings > Voice: the Push-to-talk key dropdown needs an "Other..." choice in the same
+      style as the Language dropdown (maintainer, 2026-11-24) (small batch 2026-12-05; Other takes
+      a typed key name: F1-F24 less F10, Pause, Scroll Lock, Insert; stored as the key name): pick Other..., a box with a cue
       for the expected format, a hover tooltip saying how to use it, and a not-recognised hint
       that keeps the old key.
 - [ ] Windows hand check: Extended thinking mode (25 lines) streams, follows the tail,

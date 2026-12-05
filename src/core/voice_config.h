@@ -2,6 +2,7 @@
 #define NUTSHELL_VOICE_CONFIG_H
 
 #include "../config/config.h"
+#include <stddef.h>
 #include <stdint.h>
 
 /*
@@ -46,7 +47,25 @@ typedef enum {
 const char *voice_ptt_key_json(int key);        /* "right_shift" "right_ctrl" "f8" "f9"; default for out of range */
 int voice_ptt_key_from_json(const char *s);     /* unknown/NULL -> VOICE_PTT_RIGHT_SHIFT */
 const char *voice_ptt_key_label(int key);       /* "Right Shift" "Right Ctrl" "F8" "F9" */
-int voice_ptt_key_is_modifier(int key);         /* Right Shift, Right Ctrl: a press is never consumed */
+int voice_ptt_key_is_modifier(int key);
+
+/* "Other..." push-to-talk keys: F1 to F24 except F8, F9 (listed rows) and F10 (Windows sends it as a menu key), Pause, Scroll Lock and Insert (keys that type
+ * nothing). Settings.voice_ptt_key holds VOICE_PTT_OTHER_BASE + the Windows virtual-key code;
+ * the JSON name is the lower-case token ("f10", "pause", "scroll_lock", "insert"), so an older
+ * exe reads it as an unknown key and falls back to Right Shift. */
+#define VOICE_PTT_OTHER_BASE 0x100
+#define VOICE_PTT_OTHER_CUE "key name, e.g. F7, Pause or Insert"
+int voice_ptt_key_is_other(int key);                       /* a valid VOICE_PTT_OTHER_BASE + vk */
+int voice_ptt_key_vk(int key);                             /* the virtual-key code of an Other key, else 0 */
+int voice_ptt_other_parse(const char *text, int *key);     /* 1 and the key when text names one (case, spaces and "_" ignored) */
+int voice_ptt_other_hint(const char *text, char *out, size_t cap);  /* inline hint; returns the tone: 0 neutral, 1 error */
+int voice_ptt_key_valid(int key);                          /* a listed key or a valid Other key */
+int voice_ptt_combo_index(int key);                        /* the dropdown row: the key, or VOICE_PTT_COUNT (Other...) for an Other key */
+/* What Save stores: sel is the dropdown row (VOICE_PTT_COUNT = Other...). A listed row gives
+ * itself; Other gives the parsed key when the box text is recognised, else prev is kept. */
+int voice_ptt_save_value(int sel, const char *other_text, int prev);
+/* The text the Other box starts with for a saved key ("" unless it is an Other key). */
+const char *voice_ptt_other_text(int key);         /* Right Shift, Right Ctrl: a press is never consumed */
 const char *voice_ptt_mode_json(int mode);      /* "toggle" "hold"; default for out of range */
 int voice_ptt_mode_from_json(const char *s);    /* unknown/NULL -> VOICE_MODE_TOGGLE */
 const char *voice_ptt_mode_label(int mode);     /* "Toggle" "Hold to talk"; default for out of range */

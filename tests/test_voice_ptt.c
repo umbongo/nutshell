@@ -27,6 +27,18 @@ int test_voice_classify_right_ctrl(void)
     TEST_END();
 }
 
+int test_voice_classify_other_key(void)
+{
+    TEST_BEGIN();
+    const int f7 = VOICE_PTT_OTHER_BASE + 0x76;   /* F7 */
+    ASSERT_EQ(voice_ptt_classify(WM_KEYDOWN, 0x76, 0, f7), VI_PTT_DOWN);
+    ASSERT_EQ(voice_ptt_classify(WM_KEYDOWN, 0x76, REP, f7), VI_PTT_REPEAT);
+    ASSERT_EQ(voice_ptt_classify(WM_KEYUP, 0x76, 0, f7), VI_PTT_UP);
+    ASSERT_EQ(voice_ptt_classify(WM_KEYDOWN, VK_F8, 0, f7), VI_OTHER);
+    ASSERT_EQ(voice_ptt_classify(WM_KEYDOWN, VK_ESCAPE, 0, f7), VI_ESCAPE);
+    TEST_END();
+}
+
 int test_voice_classify_left_ctrl_and_altgr_are_not_ptt(void)
 {
     TEST_BEGIN();

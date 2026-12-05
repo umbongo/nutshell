@@ -241,6 +241,11 @@ typedef struct {
     HWND     hDlg;                /* the dialog window (timers, relayout) */
     HWND     hVoiceTestNote;      /* dim "No microphone was found." under the meter */
     SettingsCtrl *ctrl_voice_test_note;
+    HWND     hVoiceKeyHint;       /* the Other push-to-talk key box's hint, under the key row */
+    SettingsCtrl *ctrl_voice_ptt;        /* the Push-to-talk key row (its extra is the Other box) */
+    SettingsCtrl *ctrl_voice_ptt_hint;
+    int      voice_key_tone;      /* 0 neutral, 1 error: its hint's colour */
+    int      voice_key_prev;      /* the key saved when the page was built */
     HWND     hVoiceLangHint;      /* the Other language box's hint, under the Language row */
     SettingsCtrl *ctrl_voice_lang;       /* the Language row (its extra is the Other box) */
     SettingsCtrl *ctrl_voice_lang_hint;
@@ -1405,6 +1410,35 @@ static void voice_lang_sync(SettingsDlgData *d, int relay)
     }
 }
 
+static int voice_key_is_other(const SettingsDlgData *d)
+{
+    return (int)SendDlgItemMessage(d->hPage, IDC_VOICE_PTT_KEY, CB_GETCURSEL, 0, 0)
+           == (int)VOICE_PTT_COUNT;
+}
+
+/* The Other key box and its hint show only while "Other..." is picked (as the Language row). */
+static void voice_key_sync(SettingsDlgData *d, int relay)
+{
+    if (!d || !d->hPage || !d->ctrl_voice_ptt || !d->ctrl_voice_ptt_hint) return;
+    int other = voice_key_is_other(d);
+    int changed = (d->ctrl_voice_ptt->extra_off == other) ||
+                  (d->ctrl_voice_ptt_hint->visible != other);
+    d->ctrl_voice_ptt->extra_off = other ? 0 : 1;
+    d->ctrl_voice_ptt_hint->visible = other;
+    if (other) {
+        char txt[64], hint[160];
+        txt[0] = '\0';
+        GetDlgItemText(d->hPage, IDC_VOICE_PTT_KEY_OTHER, txt, (int)sizeof(txt));
+        d->voice_key_tone = voice_ptt_other_hint(txt, hint, sizeof(hint));
+        SetWindowText(d->hVoiceKeyHint, hint);
+        InvalidateRect(d->hVoiceKeyHint, NULL, TRUE);
+    }
+    if (relay && changed && d->cur_page == SETTINGS_PAGE_VOICE) {
+        relayout(GetParent(d->hPage), d);
+        InvalidateRect(d->hPage, NULL, TRUE);
+    }
+}
+
 static void voice_meter_redraw(SettingsDlgData *d)
 {
     HWND m = GetDlgItem(d->hPage, IDC_VOICE_METER);
@@ -1723,7 +1757,8 @@ static LRESULT CALLBACK SettingsPageProc(HWND hwnd, UINT umsg,
                 SetBkColor((HDC)wParam, theme_cr(d->theme->bg_primary));
                 return (LRESULT)d->hBrBgPrimary;
             }
-            if (d->hVoiceLangHint && hCtl == d->hVoiceLangHint && d->voice_lang_tone == 1) {
+            if ((d->hVoiceLangHint && hCtl == d->hVoiceLangHint && d->voice_lang_tone == 1) ||
+                (d->hVoiceKeyHint && hCtl == d->hVoiceKeyHint && d->voice_key_tone == 1)) {
                 SetTextColor((HDC)wParam, theme_cr(ns_tokens()->warning.base));
                 SetBkColor((HDC)wParam, theme_cr(d->theme->bg_primary));
                 return (LRESULT)d->hBrBgPrimary;
@@ -1732,7 +1767,7 @@ static LRESULT CALLBACK SettingsPageProc(HWND hwnd, UINT umsg,
                        hCtl == d->hCtxHint || hCtl == d->hToolTimeoutNote ||
                        hCtl == d->hToolRoundsNote ||
                        hCtl == d->hVoiceBlock || hCtl == d->hVoiceAiNote ||
-                       hCtl == d->hVoiceLangHint || hCtl == d->hVoicePrivacy);
+                       hCtl == d->hVoiceLangHint || hCtl == d->hVoiceKeyHint || hCtl == d->hVoicePrivacy);
             for (int di = 0; di < d->n_dbg_dim && !dim; di++)
                 dim = (hCtl == d->hDbgDim[di]);
             SetTextColor((HDC)wParam,
@@ -2204,7 +2239,10 @@ static void voice_page_read(SettingsDlgData *d, Settings *s)
     {
         int sel = (int)SendDlgItemMessage(d->hPage, IDC_VOICE_PTT_KEY,
                                           CB_GETCURSEL, 0, 0);
-        if (sel >= 0 && sel < VOICE_PTT_COUNT) s->voice_ptt_key = sel;
+        char other[64];
+        other[0] = '\0';
+        GetDlgItemText(d->hPage, IDC_VOICE_PTT_KEY_OTHER, other, (int)sizeof(other));
+        s->voice_ptt_key = voice_ptt_save_value(sel, other, d->voice_key_prev);
         sel = (int)SendDlgItemMessage(d->hPage, IDC_VOICE_PTT_MODE,
                                       CB_GETCURSEL, 0, 0);
         if (sel >= 0 && sel < VOICE_MODE_COUNT) s->voice_ptt_mode = sel;
@@ -3147,10 +3185,25 @@ static LRESULT CALLBACK SettingsWndProc(HWND hwnd, UINT umsg,
                                        SH_VOICE_PTT_KEY);
                 for (int i = 0; i < VOICE_PTT_COUNT; i++)
                     SendMessage(cmb, CB_ADDSTRING, 0, (LPARAM)voice_ptt_key_label(i));
-                int ksel = vs->voice_ptt_key;
-                if (ksel < 0 || ksel >= VOICE_PTT_COUNT) ksel = VOICE_PTT_RIGHT_SHIFT;
-                SendMessage(cmb, CB_SETCURSEL, (WPARAM)ksel, 0);
-                add_ctrl(nd, lbl, cmb, NULL, SETTINGS_PAGE_VOICE, 0, 0, 1, 0, 1, 0);
+                voice_combo_add_utf8(cmb, "Other\xE2\x80\xA6");   /* "Other..." with the real ellipsis */
+                nd->voice_key_prev = voice_ptt_key_valid(vs->voice_ptt_key) ? vs->voice_ptt_key
+                                                                          : (int)VOICE_PTT_RIGHT_SHIFT;
+                SendMessage(cmb, CB_SETCURSEL, (WPARAM)voice_ptt_combo_index(nd->voice_key_prev), 0);
+                HWND ed = make_edit2(nd, voice_ptt_other_text(nd->voice_key_prev),
+                                     IDC_VOICE_PTT_KEY_OTHER, 0, SH_VOICE_PTT_KEY_OTHER);
+                SendMessage(ed, EM_SETLIMITTEXT, 31, 0);
+                {
+                    wchar_t cue[96];
+                    if (MultiByteToWideChar(CP_UTF8, 0, VOICE_PTT_OTHER_CUE, -1, cue,
+                                            (int)(sizeof(cue) / sizeof(cue[0]))) > 0)
+                        SendMessageW(ed, EM_SETCUEBANNER, TRUE, (LPARAM)cue);   /* TRUE: still shown while focused */
+                }
+                nd->ctrl_voice_ptt = add_ctrl(nd, lbl, cmb, ed, SETTINGS_PAGE_VOICE,
+                                              0, 270, 1, 0, 1, 0);
+                nd->hVoiceKeyHint = make_hint(nd, "");
+                nd->ctrl_voice_ptt_hint = add_ctrl(nd, NULL, nd->hVoiceKeyHint, NULL,
+                    SETTINGS_PAGE_VOICE, 0, 0, 2, 0, 0, 0);   /* control column, under the combo */
+                voice_key_sync(nd, 0);
             }
             {
                 HWND lbl = make_label2(nd, SH_VOICE_PTT_MODE);
@@ -3846,6 +3899,18 @@ static LRESULT CALLBACK SettingsWndProc(HWND hwnd, UINT umsg,
 
         case IDC_VOICE_LANG_OTHER:
             if (d && HIWORD(wParam) == EN_CHANGE) voice_lang_sync(d, 1);
+            break;
+
+        case IDC_VOICE_PTT_KEY:
+            if (d && HIWORD(wParam) == CBN_SELCHANGE) {
+                voice_key_sync(d, 1);
+                if (voice_key_is_other(d))
+                    SetFocus(GetDlgItem(d->hPage, IDC_VOICE_PTT_KEY_OTHER));
+            }
+            break;
+
+        case IDC_VOICE_PTT_KEY_OTHER:
+            if (d && HIWORD(wParam) == EN_CHANGE) voice_key_sync(d, 1);
             break;
 
         case IDC_VOICE_TEST:

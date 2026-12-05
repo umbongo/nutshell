@@ -93,7 +93,7 @@ static const struct { SettingsHelpId id; const char *name; } k_names[] = {
     N(SH_AI_POLICY_ALLOWED), N(SH_AI_POLICY_AUTO), N(SH_AI_TOOL_TIMEOUT), N(SH_AI_TOOL_ROUNDS),
     N(SH_VOICE_ENABLE), N(SH_VOICE_STT_USE_AI), N(SH_VOICE_STT_PROVIDER), N(SH_VOICE_STT_KEY),
     N(SH_VOICE_STT_URL), N(SH_VOICE_STT_MODEL), N(SH_VOICE_STT_LIVE_MODEL), N(SH_VOICE_LANGUAGE), N(SH_VOICE_LANGUAGE_OTHER), N(SH_VOICE_DEVICE),
-    N(SH_VOICE_TEST), N(SH_VOICE_MIC_GAIN), N(SH_VOICE_PTT_KEY), N(SH_VOICE_PTT_MODE), N(SH_VOICE_MIC_DELAY),
+    N(SH_VOICE_TEST), N(SH_VOICE_MIC_GAIN), N(SH_VOICE_PTT_KEY), N(SH_VOICE_PTT_KEY_OTHER), N(SH_VOICE_PTT_MODE), N(SH_VOICE_MIC_DELAY),
     N(SH_VOICE_AUTO_SEND),
     N(SH_VOICE_MODE), N(SH_VOICE_PAUSE), N(SH_VOICE_MUTE_SPEAKING), N(SH_VOICE_WIN_VOICE), N(SH_VOICE_WIN_VOICE_NAME),
     N(SH_VOICE_SPEECH), N(SH_VOICE_TTS_PROVIDER), N(SH_VOICE_TTS_URL), N(SH_VOICE_TTS_KEY),
@@ -347,7 +347,13 @@ static int render_default(const Settings *s, int id, char *out, size_t n)
         return 1;
     }
     if (id == SH_VOICE_PTT_KEY) {
-        (void)snprintf(out, n, "%s", voice_ptt_key_label(s->voice_ptt_key));
+        (void)snprintf(out, n, "%s", voice_ptt_key_is_other(s->voice_ptt_key) ? "Other"
+                                     : voice_ptt_key_label(s->voice_ptt_key));
+        return 1;
+    }
+    if (id == SH_VOICE_PTT_KEY_OTHER) {
+        (void)snprintf(out, n, "%s", voice_ptt_key_is_other(s->voice_ptt_key)
+                                     ? voice_ptt_key_label(s->voice_ptt_key) : "empty");
         return 1;
     }
     if (id == SH_VOICE_PTT_MODE) {
@@ -735,8 +741,8 @@ int test_settings_help_voice_entries(void) {
         ASSERT_EQ(e->kind, (id == (int)SH_VOICE_TEST || id == (int)SH_VOICE_PLAY_SAMPLE)
                          ? SH_KIND_ACTION : SH_KIND_SETTING);
     }
-    ASSERT_EQ((int)SH_VOICE_WIN_VOICE_NAME - (int)SH_VOICE_ENABLE + 1, 21);
-    ASSERT_EQ((int)SH_VOICE_PLAY_SAMPLE - (int)SH_VOICE_ENABLE + 1, 29);
+    ASSERT_EQ((int)SH_VOICE_WIN_VOICE_NAME - (int)SH_VOICE_ENABLE + 1, 22);
+    ASSERT_EQ((int)SH_VOICE_PLAY_SAMPLE - (int)SH_VOICE_ENABLE + 1, 30);
     /* between the AI Behaviour and the AI Web entries */
     ASSERT_EQ(settings_help_get((int)SH_VOICE_ENABLE - 1)->page, SETTINGS_PAGE_AI_BEHAVIOUR);
     ASSERT_EQ(settings_help_get((int)SH_VOICE_PLAY_SAMPLE + 1)->page, SETTINGS_PAGE_AI_WEB);

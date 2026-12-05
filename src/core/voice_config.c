@@ -9,8 +9,108 @@ static const char *const k_key_label[VOICE_PTT_COUNT] = { "Right Shift", "Right 
 static const char *const k_mode_json[VOICE_MODE_COUNT] = { "toggle", "hold" };
 static const char *const k_mode_label[VOICE_MODE_COUNT] = { "Toggle", "Hold to talk" };
 
+typedef struct { const char *json; const char *label; int vk; } OtherKey;
+#define OTHER_FN(n) { "f" #n, "F" #n, 0x70 + (n) - 1 }
+static const OtherKey k_other[] = {
+    OTHER_FN(1), OTHER_FN(2), OTHER_FN(3), OTHER_FN(4), OTHER_FN(5), OTHER_FN(6),
+    OTHER_FN(7), OTHER_FN(11), OTHER_FN(12),
+    OTHER_FN(13), OTHER_FN(14), OTHER_FN(15), OTHER_FN(16), OTHER_FN(17), OTHER_FN(18),
+    OTHER_FN(19), OTHER_FN(20), OTHER_FN(21), OTHER_FN(22), OTHER_FN(23), OTHER_FN(24),
+    { "pause", "Pause", 0x13 }, { "scroll_lock", "Scroll Lock", 0x91 }, { "insert", "Insert", 0x2D },
+};
+#define N_OTHER (sizeof(k_other) / sizeof(k_other[0]))
+
+static const OtherKey *other_find_vk(int vk)
+{
+    for (size_t i = 0; i < N_OTHER; i++)
+        if (k_other[i].vk == vk) return &k_other[i];
+    return NULL;
+}
+
+static const OtherKey *other_find_key(int key)
+{
+    return key >= VOICE_PTT_OTHER_BASE ? other_find_vk(key - VOICE_PTT_OTHER_BASE) : NULL;
+}
+
+int voice_ptt_key_is_other(int key) { return other_find_key(key) != NULL; }
+int voice_ptt_key_vk(int key) { return voice_ptt_key_is_other(key) ? key - VOICE_PTT_OTHER_BASE : 0; }
+int voice_ptt_key_valid(int key)
+{
+    return (key >= 0 && key < (int)VOICE_PTT_COUNT) || voice_ptt_key_is_other(key);
+}
+
+/* Lower-case text with spaces, tabs and '_' removed, for matching ("Scroll Lock" = "scroll_lock"). */
+static void other_norm(const char *in, char *out, size_t cap)
+{
+    size_t o = 0;
+    for (; in && *in && o + 1 < cap; in++) {
+        char ch = *in;
+        if (ch == ' ' || ch == '\t' || ch == '_') continue;
+        if (ch >= 'A' && ch <= 'Z') ch = (char)(ch - 'A' + 'a');
+        out[o++] = ch;
+    }
+    out[o] = '\0';
+}
+
+int voice_ptt_other_parse(const char *text, int *key)
+{
+    char t[40];
+    other_norm(text, t, sizeof t);
+    if (!t[0]) return 0;
+    /* F8 and F9 are listed rows of their own: typing one gives that row's key */
+    if (strcmp(t, "f8") == 0 || strcmp(t, "f9") == 0) {
+        if (key) *key = t[1] == '8' ? (int)VOICE_PTT_F8 : (int)VOICE_PTT_F9;
+        return 1;
+    }
+    for (size_t i = 0; i < N_OTHER; i++) {
+        char j[40];
+        other_norm(k_other[i].json, j, sizeof j);
+        if (strcmp(t, j) == 0) {
+            if (key) *key = VOICE_PTT_OTHER_BASE + k_other[i].vk;
+            return 1;
+        }
+    }
+    return 0;
+}
+
+int voice_ptt_other_hint(const char *text, char *out, size_t cap)
+{
+    int key = 0;
+    if (!out || cap == 0) return 0;
+    out[0] = '\0';
+    if (!text || !text[0]) return 0;
+    if (voice_ptt_other_parse(text, &key)) {
+        (void)snprintf(out, cap, "%s", voice_ptt_key_label(key));
+        return 0;
+    }
+    (void)snprintf(out, cap, "Not recognised: the key will not be changed");
+    return 1;
+}
+
+int voice_ptt_combo_index(int key)
+{
+    return voice_ptt_key_is_other(key) ? (int)VOICE_PTT_COUNT
+         : (key >= 0 && key < (int)VOICE_PTT_COUNT) ? key : (int)VOICE_PTT_RIGHT_SHIFT;
+}
+
+int voice_ptt_save_value(int sel, const char *other_text, int prev)
+{
+    int key = 0;
+    if (sel >= 0 && sel < (int)VOICE_PTT_COUNT) return sel;
+    if (sel == (int)VOICE_PTT_COUNT && voice_ptt_other_parse(other_text, &key)) return key;
+    return voice_ptt_key_valid(prev) ? prev : (int)VOICE_PTT_RIGHT_SHIFT;
+}
+
+const char *voice_ptt_other_text(int key)
+{
+    const OtherKey *o = other_find_key(key);
+    return o ? o->label : "";
+}
+
 const char *voice_ptt_key_json(int key)
 {
+    const OtherKey *o = other_find_key(key);
+    if (o) return o->json;
     return (key >= 0 && key < (int)VOICE_PTT_COUNT) ? k_key_json[key] : k_key_json[0];
 }
 
@@ -19,12 +119,16 @@ int voice_ptt_key_from_json(const char *s)
     if (s) {
         for (int i = 0; i < (int)VOICE_PTT_COUNT; i++)
             if (strcmp(s, k_key_json[i]) == 0) return i;
+        for (size_t i = 0; i < N_OTHER; i++)
+            if (strcmp(s, k_other[i].json) == 0) return VOICE_PTT_OTHER_BASE + k_other[i].vk;
     }
     return (int)VOICE_PTT_RIGHT_SHIFT;
 }
 
 const char *voice_ptt_key_label(int key)
 {
+    const OtherKey *o = other_find_key(key);
+    if (o) return o->label;
     return (key >= 0 && key < (int)VOICE_PTT_COUNT) ? k_key_label[key] : k_key_label[0];
 }
 
@@ -208,7 +312,7 @@ void voice_settings_validate(Settings *s)
     if (s->voice_mode != VOICE_MODE_CONVERSATION) s->voice_mode = VOICE_MODE_DICTATION;
     s->voice_pause_ms = voice_pause_clamp(s->voice_pause_ms);
     s->voice_conv_mute_speaking = s->voice_conv_mute_speaking ? 1 : 0;
-    if (s->voice_ptt_key < 0 || s->voice_ptt_key >= (int)VOICE_PTT_COUNT)
+    if (!voice_ptt_key_valid(s->voice_ptt_key))
         s->voice_ptt_key = (int)VOICE_PTT_RIGHT_SHIFT;
     if (s->voice_ptt_mode < 0 || s->voice_ptt_mode >= (int)VOICE_MODE_COUNT)
         s->voice_ptt_mode = (int)VOICE_MODE_TOGGLE;

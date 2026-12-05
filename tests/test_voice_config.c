@@ -109,6 +109,81 @@ int test_voice_config_json_names(void)
     TEST_END();
 }
 
+int test_voice_config_other_keys(void)
+{
+    TEST_BEGIN();
+    int k = -1;
+    /* typed names: any case, spaces and underscores ignored */
+    ASSERT_EQ(voice_ptt_other_parse("F7", &k), 1);
+    ASSERT_EQ(k, VOICE_PTT_OTHER_BASE + 0x76);
+    ASSERT_EQ(voice_ptt_other_parse("  f24 ", &k), 1);
+    ASSERT_EQ(k, VOICE_PTT_OTHER_BASE + 0x87);
+    ASSERT_EQ(voice_ptt_other_parse("Scroll Lock", &k), 1);
+    ASSERT_EQ(k, VOICE_PTT_OTHER_BASE + 0x91);
+    ASSERT_EQ(voice_ptt_other_parse("scroll_lock", &k), 1);
+    ASSERT_EQ(voice_ptt_other_parse("PAUSE", &k), 1);
+    ASSERT_EQ(k, VOICE_PTT_OTHER_BASE + 0x13);
+    ASSERT_EQ(voice_ptt_other_parse("Insert", &k), 1);
+    /* not accepted: F10 (a menu key), F25, letters, empty, NULL */
+    ASSERT_EQ(voice_ptt_other_parse("F10", &k), 0);
+    ASSERT_EQ(voice_ptt_other_parse("F25", &k), 0);
+    ASSERT_EQ(voice_ptt_other_parse("a", &k), 0);
+    ASSERT_EQ(voice_ptt_other_parse("", &k), 0);
+    ASSERT_EQ(voice_ptt_other_parse(NULL, &k), 0);
+    /* every Other key round-trips through its JSON name and has a label */
+    int n = 0;
+    for (int vk = 0; vk < 0x100; vk++) {
+        int key = VOICE_PTT_OTHER_BASE + vk;
+        if (!voice_ptt_key_is_other(key)) continue;
+        n++;
+        ASSERT_EQ(voice_ptt_key_from_json(voice_ptt_key_json(key)), key);
+        ASSERT_EQ(voice_ptt_key_vk(key), vk);
+        ASSERT_EQ(voice_ptt_other_parse(voice_ptt_key_label(key), &k), 1);
+        ASSERT_EQ(k, key);
+        ASSERT_EQ(voice_ptt_combo_index(key), (int)VOICE_PTT_COUNT);
+        ASSERT_STR_EQ(voice_ptt_other_text(key), voice_ptt_key_label(key));
+    }
+    ASSERT_EQ(n, 24);   /* F1-F24 less F8, F9, F10, plus Pause, Scroll Lock, Insert */
+    ASSERT_EQ(voice_ptt_other_parse("f8", &k), 1);
+    ASSERT_EQ(k, (int)VOICE_PTT_F8);
+    ASSERT_EQ(voice_ptt_other_parse("F9", &k), 1);
+    ASSERT_EQ(k, (int)VOICE_PTT_F9);
+    ASSERT_EQ(voice_ptt_key_is_other(VOICE_PTT_OTHER_BASE + 0x41), 0);
+    ASSERT_EQ(voice_ptt_key_is_other((int)VOICE_PTT_F8), 0);
+    ASSERT_EQ(voice_ptt_key_valid(VOICE_PTT_OTHER_BASE + 0x41), 0);
+    ASSERT_EQ(voice_ptt_key_valid((int)VOICE_PTT_F9), 1);
+    ASSERT_EQ(voice_ptt_key_valid(-1), 0);
+    ASSERT_EQ(voice_ptt_key_is_modifier(VOICE_PTT_OTHER_BASE + 0x76), 0);
+    ASSERT_EQ(voice_ptt_key_from_json("f10"), (int)VOICE_PTT_RIGHT_SHIFT);   /* unknown name: the default */
+    ASSERT_EQ(voice_ptt_combo_index((int)VOICE_PTT_F8), (int)VOICE_PTT_F8);
+    ASSERT_STR_EQ(voice_ptt_other_text((int)VOICE_PTT_F8), "");
+    /* Save: a listed row wins; Other takes the parsed key, else keeps the old one */
+    ASSERT_EQ(voice_ptt_save_value((int)VOICE_PTT_F9, "pause", (int)VOICE_PTT_RIGHT_CTRL), (int)VOICE_PTT_F9);
+    ASSERT_EQ(voice_ptt_save_value((int)VOICE_PTT_COUNT, "F7", (int)VOICE_PTT_RIGHT_CTRL), VOICE_PTT_OTHER_BASE + 0x76);
+    ASSERT_EQ(voice_ptt_save_value((int)VOICE_PTT_COUNT, "xx", (int)VOICE_PTT_RIGHT_CTRL), (int)VOICE_PTT_RIGHT_CTRL);
+    ASSERT_EQ(voice_ptt_save_value((int)VOICE_PTT_COUNT, "xx", VOICE_PTT_OTHER_BASE + 0x13), VOICE_PTT_OTHER_BASE + 0x13);
+    ASSERT_EQ(voice_ptt_save_value(99, "F7", VOICE_PTT_OTHER_BASE + 0x13), VOICE_PTT_OTHER_BASE + 0x13);
+    ASSERT_EQ(voice_ptt_save_value(99, "F7", 12345), (int)VOICE_PTT_RIGHT_SHIFT);
+    /* hint: neutral with the key's label, error with the keep-old wording */
+    char h[96];
+    ASSERT_EQ(voice_ptt_other_hint("scroll lock", h, sizeof h), 0);
+    ASSERT_STR_EQ(h, "Scroll Lock");
+    ASSERT_EQ(voice_ptt_other_hint("xx", h, sizeof h), 1);
+    ASSERT_TRUE(strstr(h, "not be changed") != NULL);
+    ASSERT_EQ(voice_ptt_other_hint("", h, sizeof h), 0);
+    ASSERT_STR_EQ(h, "");
+    /* validate keeps an Other key and resets a bad one */
+    Settings s;
+    memset(&s, 0, sizeof s);
+    s.voice_ptt_key = VOICE_PTT_OTHER_BASE + 0x76;
+    voice_settings_validate(&s);
+    ASSERT_EQ(s.voice_ptt_key, VOICE_PTT_OTHER_BASE + 0x76);
+    s.voice_ptt_key = VOICE_PTT_OTHER_BASE + 0x41;
+    voice_settings_validate(&s);
+    ASSERT_EQ(s.voice_ptt_key, (int)VOICE_PTT_RIGHT_SHIFT);
+    TEST_END();
+}
+
 int test_voice_config_names_round_trip_and_modifier(void)
 {
     TEST_BEGIN();
