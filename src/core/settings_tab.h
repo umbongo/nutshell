@@ -44,11 +44,12 @@ typedef enum {
     SKEY_FOCUS_PUSH_BUTTON   /* a push button: Enter belongs to the button   */
 } SettingsKeyFocus;
 
-typedef enum { SKEY_NONE = 0, SKEY_OK, SKEY_CANCEL } SettingsKeyAction;
+typedef enum { SKEY_NONE = 0, SKEY_OK, SKEY_CANCEL, SKEY_CLICK_FOCUSED } SettingsKeyAction;
 
 /* vk is VK_RETURN (0x0D) or VK_ESCAPE (0x1B); anything else is SKEY_NONE.
- * Enter is OK unless focus is a multiline edit, an open drop-down or a push
- * button; Escape is Cancel unless a drop-down is open. */
+ * Enter is OK unless focus is a multiline edit (SKEY_NONE), an open drop-down
+ * (SKEY_NONE) or a push button (SKEY_CLICK_FOCUSED: the caller sends it
+ * BM_CLICK); Escape is Cancel unless a drop-down is open. */
 SettingsKeyAction settings_key_action(unsigned vk, SettingsKeyFocus focus);
 
 #endif

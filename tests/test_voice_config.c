@@ -124,8 +124,10 @@ int test_voice_config_other_keys(void)
     ASSERT_EQ(voice_ptt_other_parse("PAUSE", &k), 1);
     ASSERT_EQ(k, VOICE_PTT_OTHER_BASE + 0x13);
     ASSERT_EQ(voice_ptt_other_parse("Insert", &k), 1);
-    /* not accepted: F10 (a menu key), F25, letters, empty, NULL */
+    /* not accepted: F10 (a menu key), F11 (Fullscreen), F25, letters, empty, NULL */
     ASSERT_EQ(voice_ptt_other_parse("F10", &k), 0);
+    ASSERT_EQ(voice_ptt_other_parse("F11", &k), 0);
+    ASSERT_EQ(voice_ptt_key_valid(VOICE_PTT_OTHER_BASE + 0x7A), 0);
     ASSERT_EQ(voice_ptt_other_parse("F25", &k), 0);
     ASSERT_EQ(voice_ptt_other_parse("a", &k), 0);
     ASSERT_EQ(voice_ptt_other_parse("", &k), 0);
@@ -143,7 +145,7 @@ int test_voice_config_other_keys(void)
         ASSERT_EQ(voice_ptt_combo_index(key), (int)VOICE_PTT_COUNT);
         ASSERT_STR_EQ(voice_ptt_other_text(key), voice_ptt_key_label(key));
     }
-    ASSERT_EQ(n, 24);   /* F1-F24 less F8, F9, F10, plus Pause, Scroll Lock, Insert */
+    ASSERT_EQ(n, 23);   /* F1-F24 less F8, F9, F10, F11, plus Pause, Scroll Lock, Insert */
     ASSERT_EQ(voice_ptt_other_parse("f8", &k), 1);
     ASSERT_EQ(k, (int)VOICE_PTT_F8);
     ASSERT_EQ(voice_ptt_other_parse("F9", &k), 1);
@@ -205,7 +207,7 @@ int test_voice_config_migrates_retired_stt_model(void)
 {
     TEST_BEGIN();
     remove(VCFG);
-    ASSERT_TRUE(vcfg_write("{\"settings\": {\"voice_stt_provider\": \"openai\", "
+    ASSERT_TRUE(vcfg_write("{\"settings\": {\"voice_stt_use_ai\": false, \"voice_stt_provider\": \"openai\", "
                            "\"voice_stt_model\": \"gpt-4o-mini-transcribe\"}, \"profiles\": []}"));
     Config *cfg = config_load(VCFG);
     ASSERT_NOT_NULL(cfg);
@@ -213,12 +215,32 @@ int test_voice_config_migrates_retired_stt_model(void)
         ASSERT_STR_EQ(cfg->settings.voice_stt_model, "gpt-transcribe");
         config_free(cfg);
     }
-    ASSERT_TRUE(vcfg_write("{\"settings\": {\"voice_stt_provider\": \"custom\", "
+    ASSERT_TRUE(vcfg_write("{\"settings\": {\"voice_stt_use_ai\": false, \"voice_stt_provider\": \"custom\", "
                            "\"voice_stt_model\": \"whisper-1\"}, \"profiles\": []}"));
     cfg = config_load(VCFG);
     ASSERT_NOT_NULL(cfg);
     if (cfg) {
         ASSERT_STR_EQ(cfg->settings.voice_stt_model, "whisper-1");
+        config_free(cfg);
+    }
+    /* use-AI on: the AI provider transcribes, so a custom AI provider keeps whisper-1 */
+    ASSERT_TRUE(vcfg_write("{\"settings\": {\"voice_stt_use_ai\": true, \"ai_provider\": \"custom\", "
+                           "\"voice_stt_provider\": \"openai\", "
+                           "\"voice_stt_model\": \"whisper-1\"}, \"profiles\": []}"));
+    cfg = config_load(VCFG);
+    ASSERT_NOT_NULL(cfg);
+    if (cfg) {
+        ASSERT_STR_EQ(cfg->settings.voice_stt_model, "whisper-1");
+        config_free(cfg);
+    }
+    /* use-AI off: the voice provider decides */
+    ASSERT_TRUE(vcfg_write("{\"settings\": {\"voice_stt_use_ai\": false, \"ai_provider\": \"custom\", "
+                           "\"voice_stt_provider\": \"openai\", "
+                           "\"voice_stt_model\": \"whisper-1\"}, \"profiles\": []}"));
+    cfg = config_load(VCFG);
+    ASSERT_NOT_NULL(cfg);
+    if (cfg) {
+        ASSERT_STR_EQ(cfg->settings.voice_stt_model, "gpt-transcribe");
         config_free(cfg);
     }
     remove(VCFG);

@@ -1021,6 +1021,7 @@ Open, in priority order:
       the UI thread or make them non-blocking with a queue. Also from #79 (*reported*): a
       "Mark Issue Ctrl+Shift+M" tooltip drawn over terminal row 2 in the maintainer's
       screenshot, not investigated.
+- [ ] Rebuild the vcpkg OpenSSL with no-autoload-config no-engine (security review 2026-12-05 H3; the startup call is the interim fix).
 - [ ] Telnet has no stall warning (v1.3.14: its output queue is NULL in `SessionIo`, so the tab dot never warns on a stalled telnet peer; the SSH send queue does).
 - [ ] The local shell's pipe write (`local_pty_write`) is blocking and can stall the UI thread when the child stops reading (found in the v1.3.14 plan; not reproduced).
 - [ ] Telnet follow-ups (PR #81): `tests/integration/cases/85-telnet.ps1` (five cases) has

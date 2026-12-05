@@ -2156,6 +2156,7 @@ static int conn_authenticate(ConnJob *j)
     }
 
     /* Nothing left to try, or the transport is gone. */
+    ssh_auth_note_no_key_file(is_key, info->key_path, extra, sizeof(extra));
     if (ssh_auth_fail_text(info->username, info->host, is_key, p.offered, display, extra,
                            j->error, sizeof(j->error)) == 0 &&
         ssh_auth_fail_text(info->username, info->host, is_key, p.offered, display, NULL,
@@ -7120,7 +7121,9 @@ static LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lPara
         case WM_LBUTTONUP: {
             if (g_ai_splitter_dragging) {
                 g_ai_splitter_dragging = 0;
-                ReleaseCapture();
+                /* A reported button still held keeps the capture (as end_terminal_drag). */
+                if (!g_active_session || g_active_session->mouse.buttons_down == 0)
+                    ReleaseCapture();
                 return 0;
             }
             if (g_active_session && g_active_session->term) {

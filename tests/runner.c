@@ -3048,6 +3048,7 @@ int test_ssh_auth_saved_for(void);
 int test_ssh_auth_transport_dead(void);
 int test_ssh_auth_may_continue(void);
 int test_ssh_auth_key_file_given(void);
+int test_ssh_auth_note_no_key_file(void);
 int test_ssh_auth_no_key_file_skips_publickey(void);
 int test_ssh_auth_requery_rule(void);
 int test_ssh_auth_fail_text(void);
@@ -10530,6 +10531,7 @@ int main(void) {
     failed += test_ssh_auth_transport_dead();
     failed += test_ssh_auth_may_continue();
     failed += test_ssh_auth_key_file_given();
+    failed += test_ssh_auth_note_no_key_file();
     failed += test_ssh_auth_no_key_file_skips_publickey();
     failed += test_ssh_auth_requery_rule();
     failed += test_ssh_auth_fail_text();

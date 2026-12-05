@@ -58,6 +58,13 @@ void ssh_auth_plan_init(SshAuthPlan *p, int is_key, const char *saved, unsigned 
 /* 1 when `key_path` names a key file: not NULL, not empty, not only blanks. */
 int ssh_auth_key_file_given(const char *key_path);
 
+/* When the profile uses key authentication but names no key file, appends
+ * "No key file is set in this profile." to `extra` (one space after any text
+ * already there), so a failure on a publickey-only server says why. Does
+ * nothing for password profiles or when a key file is given, and never
+ * overruns cap (the note is dropped if it does not fit). */
+void ssh_auth_note_no_key_file(int is_key, const char *key_path, char *extra, size_t cap);
+
 /* A key profile without a key file: marks the publickey step as run (no
  * attempt counted) so the plan goes on to the next method and never asks for
  * a passphrase. */

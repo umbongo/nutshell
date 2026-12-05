@@ -142,7 +142,7 @@ int test_stab_key_enter_is_ok_escape_is_cancel(void) {
 int test_stab_key_enter_left_to_multiline_button_and_dropdown(void) {
     TEST_BEGIN();
     ASSERT_EQ(settings_key_action(0x0D, SKEY_FOCUS_MULTILINE), SKEY_NONE);
-    ASSERT_EQ(settings_key_action(0x0D, SKEY_FOCUS_PUSH_BUTTON), SKEY_NONE);
+    ASSERT_EQ(settings_key_action(0x0D, SKEY_FOCUS_PUSH_BUTTON), SKEY_CLICK_FOCUSED);
     ASSERT_EQ(settings_key_action(0x0D, SKEY_FOCUS_DROPPED_COMBO), SKEY_NONE);
     ASSERT_EQ(settings_key_action(0x1B, SKEY_FOCUS_DROPPED_COMBO), SKEY_NONE);
     TEST_END();

@@ -62,6 +62,7 @@ typedef enum { VAE_NONE = 0, VAE_NO_DEVICE, VAE_DEVICE_LOST, VAE_OPEN_FAILED,
     ((LPARAM)((((uintptr_t)((token) & VOICE_TOKEN_MASK)) << 8) | ((uintptr_t)(err) & 0xFFu)))
 /* A Settings Test capture's generation rides above the token (bits 32..39; LPARAM is 64-bit on
  * the only target, x86_64): VOICE_ERR_PACK_GEN. 0 for every other capture. */
+_Static_assert(sizeof(LPARAM) >= 8, "VOICE_ERR_PACK_GEN needs a 64-bit LPARAM: the generation rides in bits 32..39");
 #define VOICE_ERR_PACK_GEN(err, token, gen) \
     ((LPARAM)((unsigned long long)VOICE_ERR_PACK(err, token) \
               | ((unsigned long long)((gen) & VOICE_GEN_MASK) << 32)))

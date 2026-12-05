@@ -49,7 +49,7 @@ int voice_ptt_key_from_json(const char *s);     /* unknown/NULL -> VOICE_PTT_RIG
 const char *voice_ptt_key_label(int key);       /* "Right Shift" "Right Ctrl" "F8" "F9" */
 int voice_ptt_key_is_modifier(int key);
 
-/* "Other..." push-to-talk keys: F1 to F24 except F8, F9 (listed rows) and F10 (Windows sends it as a menu key), Pause, Scroll Lock and Insert (keys that type
+/* "Other..." push-to-talk keys: F1 to F24 except F8, F9 (listed rows), F10 (Windows sends it as a menu key) and F11 (Fullscreen), Pause, Scroll Lock and Insert (keys that type
  * nothing). Settings.voice_ptt_key holds VOICE_PTT_OTHER_BASE + the Windows virtual-key code;
  * the JSON name is the lower-case token ("f10", "pause", "scroll_lock", "insert"), so an older
  * exe reads it as an unknown key and falls back to Right Shift. */

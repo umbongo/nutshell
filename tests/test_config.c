@@ -30,9 +30,12 @@ static int test_config_find_latest_bad_backup(char *out, size_t out_cap)
     if (!d) return 0;
     char latest_name[300] = "";
     int found = 0;
+    char bad_prefix[300];
+    (void)snprintf(bad_prefix, sizeof(bad_prefix), "%s", BAD_PREFIX_NAME);
+    size_t bad_len = strlen(bad_prefix);
     struct dirent *de;
     while ((de = readdir(d)) != NULL) {
-        if (strstr(de->d_name, BAD_PREFIX_NAME) != de->d_name) continue;
+        if (strncmp(de->d_name, bad_prefix, bad_len) != 0) continue;
         found = 1;
         if (strcmp(de->d_name, latest_name) > 0) {
             (void)snprintf(latest_name, sizeof(latest_name), "%s", de->d_name);
@@ -49,9 +52,12 @@ static void test_config_remove_all_bad_backups(void)
 {
     DIR *d = opendir(TEST_TMP_DIR);
     if (!d) return;
+    char bad_prefix[300];
+    (void)snprintf(bad_prefix, sizeof(bad_prefix), "%s", BAD_PREFIX_NAME);
+    size_t bad_len = strlen(bad_prefix);
     struct dirent *de;
     while ((de = readdir(d)) != NULL) {
-        if (strstr(de->d_name, BAD_PREFIX_NAME) != de->d_name) continue;
+        if (strncmp(de->d_name, bad_prefix, bad_len) != 0) continue;
         char full[600];
         (void)snprintf(full, sizeof(full), "%s/%s", TEST_TMP_DIR, de->d_name);
         (void)remove(full);
@@ -2847,9 +2853,12 @@ int test_config_backup_unparseable_never_clobbers_same_second(void)
     DIR *d = opendir(TEST_TMP_DIR);
     ASSERT_NOT_NULL(d);
     int count = 0;
+    char bad_prefix[300];
+    (void)snprintf(bad_prefix, sizeof(bad_prefix), "%s", BAD_PREFIX_NAME);
+    size_t bad_len = strlen(bad_prefix);
     struct dirent *de;
     while ((de = readdir(d)) != NULL) {
-        if (strstr(de->d_name, BAD_PREFIX_NAME) == de->d_name) count++;
+        if (strncmp(de->d_name, bad_prefix, bad_len) == 0) count++;
     }
     closedir(d);
     ASSERT_EQ(count, 2);

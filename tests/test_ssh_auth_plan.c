@@ -653,6 +653,28 @@ int test_ssh_auth_key_file_given(void)
     TEST_END();
 }
 
+int test_ssh_auth_note_no_key_file(void)
+{
+    TEST_BEGIN();
+    char b[128];
+    snprintf(b, sizeof b, "%s", "");
+    ssh_auth_note_no_key_file(1, "", b, sizeof b);
+    ASSERT_STR_EQ(b, "No key file is set in this profile.");
+    snprintf(b, sizeof b, "%s", "Too many prompts.");
+    ssh_auth_note_no_key_file(1, NULL, b, sizeof b);
+    ASSERT_STR_EQ(b, "Too many prompts. No key file is set in this profile.");
+    snprintf(b, sizeof b, "%s", "");
+    ssh_auth_note_no_key_file(0, "", b, sizeof b);      /* password profile: no note */
+    ASSERT_STR_EQ(b, "");
+    ssh_auth_note_no_key_file(1, "id_rsa", b, sizeof b); /* key given: no note */
+    ASSERT_STR_EQ(b, "");
+    char small[10] = "";
+    ssh_auth_note_no_key_file(1, "", small, sizeof small);   /* does not fit: dropped */
+    ASSERT_STR_EQ(small, "");
+    ssh_auth_note_no_key_file(1, "", NULL, 0);
+    TEST_END();
+}
+
 int test_ssh_auth_no_key_file_skips_publickey(void)
 {
     TEST_BEGIN();

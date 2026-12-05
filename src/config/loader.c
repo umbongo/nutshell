@@ -645,6 +645,14 @@ void settings_validate(Settings *s)
     if (s->clear_erases_scrollback != 0) s->clear_erases_scrollback = 1;
     if (s->open_session_manager_at_start != 0) s->open_session_manager_at_start = 1;
     cmd_policy_clamp(&s->ai_policy_default);
+    /* A retired OpenAI speech model loads as its replacement. Done once the
+     * whole object is read: with "use the AI provider" on, the provider that
+     * transcribes is ai_provider, not voice_stt_provider. */
+    {
+        const char *eff = s->voice_stt_use_ai ? s->ai_provider : s->voice_stt_provider;
+        voice_stt_model_migrate(eff, s->voice_stt_model,
+                                s->voice_stt_model, sizeof(s->voice_stt_model));
+    }
     voice_settings_validate(s);
     /* debug log */
     s->debug_enabled = s->debug_enabled ? 1 : 0;
@@ -1021,9 +1029,6 @@ Config *config_load_report(const char *path, ConfigLoadReport *rep)
         }
         if ((sv = json_obj_str(jset, "voice_stt_model"))) {
             field_copy(s->voice_stt_model, sizeof(s->voice_stt_model), sv);
-            /* a retired OpenAI model loads as its replacement */
-            voice_stt_model_migrate(s->voice_stt_provider, s->voice_stt_model,
-                                    s->voice_stt_model, sizeof(s->voice_stt_model));
         }
         if ((sv = json_obj_str(jset, "voice_stt_live_model"))) {
             field_copy(s->voice_stt_live_model, sizeof(s->voice_stt_live_model), sv);

@@ -259,7 +259,7 @@ int test_voice_stt_resolve_retired_model(void)
     strcpy(s.voice_stt_model, "whisper-1");
     ASSERT_EQ(voice_stt_resolve(&s, &t, err, sizeof err), 1);
     ASSERT_STR_EQ(t.model, "gpt-transcribe");
-        TEST_END();
+    TEST_END();
 }
 
 /* The body is sized exactly up front (no realloc, so no unwiped copy of the

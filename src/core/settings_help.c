@@ -515,7 +515,7 @@ static const SettingsHelp k_help[SH_COUNT] = {
       "Other key:",
       NULL,
       "Other key:\n\nType the name of the key to use for push-to-talk: F1 to "
-      "F24 (not F10, which Windows keeps for the menu bar), Pause, Scroll Lock "
+      "F24 (not F10, which Windows keeps for the menu bar, nor F11, which is Fullscreen), Pause, Scroll Lock "
       "or Insert. Keys that type text are not offered, because the key is "
       "taken whenever the AI panel has focus. A name that is not recognised "
       "is not saved and the key stays as it was.\nDefault: empty.",

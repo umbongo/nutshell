@@ -2569,6 +2569,11 @@ static int settings_key_pretranslate(HWND hwnd, const MSG *msg)
         }
         SettingsKeyAction act = settings_key_action((unsigned)msg->wParam, kind);
         if (act == SKEY_NONE) return 0;
+        if (act == SKEY_CLICK_FOCUSED) {
+            /* Enter on a push button presses that button, not OK. */
+            SendMessage(f, BM_CLICK, 0, 0);
+            return 1;
+        }
         SendMessage(hwnd, WM_COMMAND,
                     MAKEWPARAM(act == SKEY_OK ? IDOK : IDCANCEL, BN_CLICKED),
                     0);

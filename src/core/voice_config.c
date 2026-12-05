@@ -13,7 +13,7 @@ typedef struct { const char *json; const char *label; int vk; } OtherKey;
 #define OTHER_FN(n) { "f" #n, "F" #n, 0x70 + (n) - 1 }
 static const OtherKey k_other[] = {
     OTHER_FN(1), OTHER_FN(2), OTHER_FN(3), OTHER_FN(4), OTHER_FN(5), OTHER_FN(6),
-    OTHER_FN(7), OTHER_FN(11), OTHER_FN(12),
+    OTHER_FN(7), OTHER_FN(12),
     OTHER_FN(13), OTHER_FN(14), OTHER_FN(15), OTHER_FN(16), OTHER_FN(17), OTHER_FN(18),
     OTHER_FN(19), OTHER_FN(20), OTHER_FN(21), OTHER_FN(22), OTHER_FN(23), OTHER_FN(24),
     { "pause", "Pause", 0x13 }, { "scroll_lock", "Scroll Lock", 0x91 }, { "insert", "Insert", 0x2D },
