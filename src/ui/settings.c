@@ -1155,6 +1155,14 @@ static void voice_base_set(SettingsDlgData *d, HWND cb, const char *txt)
     d->voice_base_seeding = 0;
 }
 
+/* The text the Base URL box shows: the typed base, else a built-in's default and Custom's
+ * (or an unknown provider's) empty. The one rule for the seed and the row's creation. */
+static const char *voice_ais_base_text(const VoiceAisProvider *p, const char *base_txt)
+{
+    if (base_txt && base_txt[0]) return base_txt;
+    return p && strcmp(p->id, "custom") != 0 ? p->base : "";
+}
+
 /* Fills the AI voice and AI speech model lists from the provider's seeds, the
  * default first. voice_txt / model_txt / base_txt are the text to show; NULL (or "" for a
  * built-in) means "a provider change": a built-in's voice and model seeds [0] and its
@@ -1184,7 +1192,7 @@ static void voice_ais_seed(SettingsDlgData *d, const char *voice_txt, const char
     const char *dm = deflt && p->models && p->models[0] ? p->models[0] : "";
     SetWindowText(cv, voice_txt ? (voice_txt[0] ? voice_txt : dv) : dv);
     SetWindowText(cm, model_txt ? (model_txt[0] ? model_txt : dm) : dm);
-    if (cb) voice_base_set(d, cb, base_txt && base_txt[0] ? base_txt : (deflt ? p->base : ""));
+    if (cb) voice_base_set(d, cb, voice_ais_base_text(p, base_txt));
 }
 
 /* A copy of the saved settings with the Voice page's current values read into
@@ -3364,8 +3372,7 @@ static LRESULT CALLBACK SettingsWndProc(HWND hwnd, UINT umsg,
                 HWND lbl = make_label2(nd, SH_VOICE_TTS_BASE);
                 /* created with the text voice_ais_seed would show, so the seed changes nothing */
                 const VoiceAisProvider *bp = voice_ais_provider_find(vs->voice_tts_provider);
-                HWND ed = make_edit2(nd, vs->voice_tts_base[0] ? vs->voice_tts_base
-                                         : (bp && strcmp(bp->id, "custom") != 0 ? bp->base : ""),
+                HWND ed = make_edit2(nd, voice_ais_base_text(bp, vs->voice_tts_base),
                                      IDC_VOICE_TTS_BASE, 0, SH_VOICE_TTS_BASE);
                 SendMessage(ed, EM_SETLIMITTEXT, (WPARAM)(CFG_STR_MAX - 1), 0);
                 nd->ctrl_tts_base = add_ctrl(nd, lbl, ed, NULL,

@@ -9,6 +9,7 @@
 #include "base64.h"
 #include "json_parser.h"
 #include "secure_zero.h"
+#include <stdarg.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -66,6 +67,9 @@ int test_vais_provider_table(void)
     ASSERT_STR_EQ(c->voices[1], "af_heart");
     ASSERT_EQ(c->shape, VAIS_SHAPE_OPENAI);
     ASSERT_EQ(c->needs_key, 0);
+    /* the gpt- rule is a table flag, on OpenAI alone */
+    for (size_t i = 0; i < n; i++)
+        ASSERT_EQ((p[i].flags & VAIS_F_STYLE_GPT_ONLY) != 0, strcmp(p[i].id, "openai") == 0);
     TEST_END();
 }
 
@@ -1445,7 +1449,25 @@ static int skipping_test(void)
     TEST_END();
 }
 
+/* The demonstration below fails on purpose. Its framework lines are printed through this
+ * filter so that the expected "[FAIL]" reads "[expected-fail]", and a grep for FAIL in the
+ * suite's output finds only real failures. The framework's own macros still run unchanged. */
+static int expected_printf(const char *fmt, ...) __attribute__((format(printf, 1, 2)));
+static int expected_printf(const char *fmt, ...)
+{
+    char buf[512];
+    va_list ap;
+    va_start(ap, fmt);
+    vsnprintf(buf, sizeof buf, fmt, ap);
+    va_end(ap);
+    const char *hit = strstr(buf, "[FAIL]");
+    if (hit)
+        return printf("%.*s[expected-fail]%s", (int)(hit - buf), buf, hit + 6);
+    return printf("%s", buf);
+}
+
 /* A test that has already failed must not hide it behind a skip. */
+#define printf expected_printf
 static int fail_then_skip(void)
 {
     TEST_BEGIN();
@@ -1453,12 +1475,13 @@ static int fail_then_skip(void)
     TEST_SKIP("framework self-test, not counted");
     TEST_END();
 }
+#undef printf
 
 int test_framework_skip_after_failure_fails(void)
 {
     TEST_BEGIN();
     int skipped0 = _tf_skipped, failed0 = _tf_failed, run0 = _tf_run;
-    printf("  (framework self-test: the next FAIL line is expected)\n");
+    printf("  (framework self-test: the next [expected-fail] line is expected)\n");
     int rc = fail_then_skip();
     ASSERT_EQ(rc, 1);
     ASSERT_EQ(_tf_failed - failed0, 1);

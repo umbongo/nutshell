@@ -19,6 +19,7 @@ typedef enum { VAIS_KEY_OWN = 0, VAIS_KEY_STT, VAIS_KEY_CHAT } VoiceAisKey;
 typedef enum { VAIS_AUTH_BEARER = 0, VAIS_AUTH_GOOG, VAIS_AUTH_AZURE, VAIS_AUTH_XI } VoiceAisAuth;
 #define VAIS_F_RATE_24K    1u   /* OPENAI body adds "sample_rate":24000 (SiliconFlow) */
 #define VAIS_F_MODEL_VOICE 2u   /* a voice without ':' is sent as "<model>:<voice>" (SiliconFlow) */
+#define VAIS_F_STYLE_GPT_ONLY 4u /* the style is sent only with a "gpt-" model (OpenAI, spec 6.1) */
 
 typedef struct {
     const char *id, *label, *base;
@@ -47,7 +48,7 @@ typedef struct {
     VoiceAisKey key_from;
     VoiceAisAuth auth;
     unsigned flags;                  /* VAIS_F_* of the provider */
-    int send_instructions;           /* 1: an entry with style, and a style typed */
+    int send_instructions;           /* 1: an entry with style, a style typed and, for VAIS_F_STYLE_GPT_ONLY, a gpt- model */
 } VoiceAisTarget;
 
 /* 1 and *t filled, or 0 with a user-facing reason in err (err may be NULL). The

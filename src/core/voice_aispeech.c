@@ -31,7 +31,7 @@ static const VoiceAisProvider k_providers[] = {
     {"mistral", "Mistral", "https://api.mistral.ai/v1", SPEECH_SUFFIX, k_mistral_models,
      k_mistral_voices, VAIS_SHAPE_MISTRAL, VAIS_AUTH_BEARER, 1, 1, 0, 0},
     {"openai", "OpenAI", "https://api.openai.com/v1", SPEECH_SUFFIX, k_openai_models,
-     k_openai_voices, VAIS_SHAPE_OPENAI, VAIS_AUTH_BEARER, 1, 1, 1, 0},
+     k_openai_voices, VAIS_SHAPE_OPENAI, VAIS_AUTH_BEARER, 1, 1, 1, VAIS_F_STYLE_GPT_ONLY},
     {"siliconflow", "SiliconFlow", "https://api.siliconflow.com/v1", SPEECH_SUFFIX,
      k_silicon_models, k_silicon_voices, VAIS_SHAPE_OPENAI, VAIS_AUTH_BEARER, 1, 1, 0,
      VAIS_F_RATE_24K | VAIS_F_MODEL_VOICE},
@@ -373,7 +373,7 @@ int voice_ais_resolve(const Settings *s, VoiceAisTarget *t, char *err, size_t ca
         /* OpenAI documents instructions for its gpt- models only; any other model drops the
          * style silently (spec 6.1). */
         if (p->style && !blank(s->voice_ai_style) &&
-            (strcmp(p->id, "openai") != 0 || strncmp(t->model, "gpt-", 4) == 0)) {
+            (!(p->flags & VAIS_F_STYLE_GPT_ONLY) || strncmp(t->model, "gpt-", 4) == 0)) {
             snprintf(t->style, sizeof t->style, "%s", s->voice_ai_style);
             t->send_instructions = 1;
         }

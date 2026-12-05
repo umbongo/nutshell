@@ -51,7 +51,10 @@ char *voice_ais_body(const VoiceAisTarget *t, const char *text, size_t len, size
         mapped[i] = c == '[' ? '(' : c == ']' ? ')' : c;
     }
     Out o;
-    o.cap = 6 * (len + model_len + voice_len + style_len) + 256;
+    /* worst case every byte escapes to 6 ("\u00XX"); a composed voice carries the model a
+     * second time, and the fixed literals (sample_rate included) fit the constant */
+    size_t composed = (t->flags & VAIS_F_MODEL_VOICE) ? model_len + 1 : 0;
+    o.cap = 6 * (len + model_len + voice_len + composed + style_len) + 256;
     o.buf = (char *)malloc(o.cap);
     o.pos = 0;
     o.ok = o.buf != NULL;

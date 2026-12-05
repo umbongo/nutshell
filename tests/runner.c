@@ -224,6 +224,7 @@ int test_dlog_config_from_settings_copies_and_clamps(void);
 int test_dlog_apply_sets_the_flags_and_status(void);
 int test_dlog_configure_registers_the_api_key_as_a_secret(void);
 int test_dlog_configure_registers_the_stt_key_as_a_secret(void);
+int test_dlog_configure_registers_the_tts_key_as_a_secret(void);
 int test_dlog_shutdown_wipes_secrets(void);
 int test_dlog_fmt_value_standalone(void);
 int test_dlog_fake_put_file_pads_once(void);
@@ -3429,6 +3430,7 @@ int test_vais_key_header_safe(void);
 int test_vais_body_openai_gpt_style(void);
 int test_vais_resolve_openai_tts1_no_instructions(void);
 int test_vais_body_siliconflow(void);
+int test_vais_body_siliconflow_long_escaped_model(void);
 int test_vais_resolve_siliconflow_no_style(void);
 int test_vais_body_openai_nasty(void);
 
@@ -4411,9 +4413,6 @@ int test_voice_default_tts_base_empty(void);
 int test_voice_digest_covers_tts_base(void);
 int test_voice_ais_long_stt_blob_preserved_not_truncated(void);
 int test_voice_ais_empty_key_drops_binding(void);
-int test_dlog_configure_registers_the_tts_key_as_a_secret(void);
-int test_settings_help_play_sample(void);
-int test_settings_help_search_url_says_how_the_query_is_added(void);
 int test_voice_config_load_defaults_and_saved_choices(void);
 int test_voice_config_migrates_retired_stt_model(void);
 /* test_selftest_configs.c */
@@ -4683,6 +4682,8 @@ int test_thinking_box_scroll_mode_change_holds_place(void);
 /* test_settings_help.c */
 int test_settings_help_tts_provider_texts(void);
 int test_settings_help_table_matches_enum(void);
+int test_settings_help_play_sample(void);
+int test_settings_help_search_url_says_how_the_query_is_added(void);
 int test_settings_help_get_out_of_range(void);
 int test_settings_help_labels_and_pages(void);
 int test_settings_help_text_shape(void);
@@ -5859,6 +5860,7 @@ int main(void) {
     failed += test_dlog_apply_sets_the_flags_and_status();
     failed += test_dlog_configure_registers_the_api_key_as_a_secret();
     failed += test_dlog_configure_registers_the_stt_key_as_a_secret();
+    failed += test_dlog_configure_registers_the_tts_key_as_a_secret();
     failed += test_dlog_shutdown_wipes_secrets();
     failed += test_dlog_fmt_value_standalone();
     failed += test_dlog_fake_put_file_pads_once();
@@ -9902,15 +9904,13 @@ int main(void) {
     failed += test_vais_body_openai_gpt_style();
     failed += test_vais_resolve_openai_tts1_no_instructions();
     failed += test_vais_body_siliconflow();
+    failed += test_vais_body_siliconflow_long_escaped_model();
     failed += test_vais_resolve_siliconflow_no_style();
     failed += test_vais_body_openai_nasty();
     failed += test_vais_openai_defaults();
     failed += test_vais_openai_shares_stt_key();
     failed += test_selftest_all_configs_clean();
     failed += test_framework_skip_after_failure_fails();
-    failed += test_dlog_configure_registers_the_tts_key_as_a_secret();
-    failed += test_settings_help_play_sample();
-    failed += test_settings_help_tts_provider_texts();
     failed += test_selftest_configs_complete();
     failed += test_selftest_conv_config_mode();
     failed += test_voice_lang_table_order();
@@ -10264,6 +10264,8 @@ int main(void) {
     failed += test_config_profile_top_anchor_missing_no_notice();
     failed += test_config_profile_top_anchor_unknown_kept();
     failed += test_settings_help_table_matches_enum();
+    failed += test_settings_help_play_sample();
+    failed += test_settings_help_tts_provider_texts();
     failed += test_settings_help_get_out_of_range();
     failed += test_settings_help_labels_and_pages();
     failed += test_settings_help_text_shape();

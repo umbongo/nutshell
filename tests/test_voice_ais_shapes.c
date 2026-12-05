@@ -3,6 +3,7 @@
 #include "config.h"
 #include "voice_aispeech.h"
 #include "voice_ais_shapes.h"
+#include "secure_zero.h"
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -151,6 +152,33 @@ int test_vais_body_siliconflow(void)
     ASSERT_NOT_NULL(b);
     if (b) {
         ASSERT_TRUE(strstr(b, "\"voice\":\"speech:my-voice:abc\"") != NULL);
+        free(b);
+    }
+    TEST_END();
+}
+
+/* The body's capacity counts the composed voice's second copy of the model: a long model of
+ * bytes that all escape to six used to overrun the estimate and return NULL. */
+int test_vais_body_siliconflow_long_escaped_model(void)
+{
+    TEST_BEGIN();
+    VoiceAisTarget t;
+    memset(&t, 0, sizeof t);
+    t.shape = VAIS_SHAPE_OPENAI;
+    t.flags = VAIS_F_RATE_24K | VAIS_F_MODEL_VOICE;
+    memset(t.model, 0x01, 200);
+    snprintf(t.voice, sizeof t.voice, "v");
+    size_t n = 0;
+    char *b = voice_ais_body(&t, "x", 1, &n);
+    ASSERT_NOT_NULL(b);
+    if (b) {
+        ASSERT_EQ(strlen(b), n);
+        ASSERT_TRUE(strstr(b, ",\"sample_rate\":24000}") != NULL);
+        /* the model appears twice: as the model and inside the composed voice */
+        size_t hits = 0;
+        for (const char *q = b; (q = strstr(q, "\\u0001")) != NULL; q += 6) hits++;
+        ASSERT_EQ(hits, (size_t)400);
+        secure_zero(b, n);
         free(b);
     }
     TEST_END();
