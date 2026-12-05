@@ -1284,7 +1284,7 @@ void voice_on_audio_msg(WPARAM wp, LPARAM lp)
         const VoiceErrRoute route = voice_err_route(VOICE_ERR_TOKEN(lp), g_cap_token,
                                                     g_capturing && g_audio_up);
         if (route == VOICE_ERR_CAPTURE) on_capture_error(err);
-        else if (route == VOICE_ERR_SETTINGS) (void)settings_voice_on_audio(wp, (LPARAM)err);
+        else if (route == VOICE_ERR_SETTINGS) (void)settings_voice_on_audio(wp, lp);
         return;   /* a stale recording's error changes nothing */
     }
     /* An open Settings page takes the device list, levels and errors; what

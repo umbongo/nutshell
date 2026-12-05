@@ -158,9 +158,9 @@ static void tmp_path(char *buf, size_t n, const char *name)
 #ifdef _WIN32
     char tmp[MAX_PATH];
     GetTempPathA((DWORD)n, tmp);
-    snprintf(buf, n, "%s%s", tmp, name);
+    snprintf(buf, n, "%sp%ld_%s", tmp, TEST_GETPID(), name);
 #else
-    snprintf(buf, n, TEST_TMP_DIR "/%s", name);
+    snprintf(buf, n, "%s", TEST_TMP(name));
 #endif
 }
 

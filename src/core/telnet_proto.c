@@ -137,6 +137,7 @@ void tn_proto_rx(TnProto *p, const unsigned char *in, size_t len,
             } else if (c == TN_SB) {
                 p->sb_len = 0;
                 p->sb_overflow = 0;
+                p->sb_total = 0;
                 p->state = ST_SB;
             } else if (c >= TN_WILL && c <= TN_DONT) {
                 p->verb = c;
@@ -150,6 +151,12 @@ void tn_proto_rx(TnProto *p, const unsigned char *in, size_t len,
             p->state = ST_DATA;
             break;
         case ST_SB:
+            if (++p->sb_total > TN_SB_LIMIT) {
+                /* never closed: stop swallowing output */
+                if (c == TN_IAC) p->state = ST_IAC;
+                else { p->state = ST_DATA; data[dl++] = c; }
+                break;
+            }
             if (c == TN_IAC) {
                 p->state = ST_SB_IAC;
             } else if (p->sb_len < sizeof(p->sb)) {

@@ -251,6 +251,46 @@ int test_voice_audio_bad_id_falls_back(void)
     TEST_END();
 }
 
+/* The error a failed capture posts carries the capture's generation: a test_only begin returns
+ * a non-zero generation and its error (no device, so Wine reaches it) has the same one; the next
+ * test begin gets a different one; a push-to-talk begin's error carries 0. */
+int test_voice_audio_error_carries_generation(void)
+{
+    TEST_BEGIN();
+    va_begin_test();
+    HWND w = va_window();
+    ASSERT_NOT_NULL(w);
+    ASSERT_EQ(voice_audio_start(w), 1);
+    ASSERT_EQ(voice_audio_wait_ready(5000), 1);
+    unsigned g1 = voice_audio_capture_begin("{bogus}", 0, 1, 0, VOICE_CAP_MS, 0);
+    ASSERT_TRUE(g1 != 0);
+    WPARAM wp = 0; LPARAM lp = 0;
+    int got = va_wait(BIT(VAM_ERROR) | BIT(VAM_CAPTURED), 5000, &wp, &lp);
+    ASSERT_TRUE(got);
+    if (got && wp == VAM_ERROR) {
+        ASSERT_EQ(VOICE_ERR_GEN(lp), g1);
+        unsigned g2 = voice_audio_capture_begin("{bogus}", 0, 1, 0, VOICE_CAP_MS, 0);
+        ASSERT_TRUE(g2 != 0);
+        ASSERT_TRUE(g2 != g1);
+        got = va_wait(BIT(VAM_ERROR) | BIT(VAM_CAPTURED), 5000, &wp, &lp);
+        ASSERT_TRUE(got);
+        if (got && wp == VAM_ERROR) ASSERT_EQ(VOICE_ERR_GEN(lp), g2);
+        unsigned g0 = voice_audio_capture_begin("{bogus}", 3, 0, 0, VOICE_CAP_MS, 0);
+        ASSERT_EQ(g0, 0u);
+        got = va_wait(BIT(VAM_ERROR) | BIT(VAM_CAPTURED), 5000, &wp, &lp);
+        ASSERT_TRUE(got);
+        if (got && wp == VAM_ERROR) {
+            ASSERT_EQ(VOICE_ERR_GEN(lp), 0u);
+            ASSERT_EQ((int)VOICE_ERR_TOKEN(lp), 3);
+        }
+    } else {
+        /* an endpoint exists: the bogus id fell back to it, so there is no error to read */
+        printf("    [voice_audio] a capture device is present; generation check skipped\n");
+    }
+    va_end_test(w);
+    TEST_END();
+}
+
 /* The command queue never drops begin/end: after a burst of enumerations,
  * a begin and an end both reach the thread, so a message carrying the
  * recording's token comes back (an error under Wine's no endpoint, or the

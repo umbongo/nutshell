@@ -1105,3 +1105,30 @@ int test_term_osc_ended_by_esc_split(void) {
     term_free(t);
     TEST_END();
 }
+
+int test_term_init_mouse_modes_default(void) {
+    TEST_BEGIN();
+    Terminal *t = term_init(5, 20, 20);
+    ASSERT_EQ(t->mouse.tracking, MOUSE_TRACK_NONE);
+    ASSERT_TRUE(!t->mouse.sgr);
+    ASSERT_TRUE(!t->mouse.utf8);
+    ASSERT_TRUE(!t->mouse.urxvt);
+    ASSERT_TRUE(t->mouse.alt_scroll);
+    term_free(t);
+    TEST_END();
+}
+
+int test_term_reset_clears_utf8_and_urxvt_mouse_encodings(void) {
+    TEST_BEGIN();
+    Terminal *t = term_init(5, 20, 20);
+    feed(t, "\x1B[?1000;1005h");
+    ASSERT_TRUE(t->mouse.utf8);
+    feed(t, "\x1B[?1015h");
+    ASSERT_TRUE(t->mouse.urxvt);
+    feed(t, "\x1B" "c");
+    ASSERT_TRUE(!t->mouse.utf8);
+    ASSERT_TRUE(!t->mouse.urxvt);
+    ASSERT_EQ(t->mouse.tracking, MOUSE_TRACK_NONE);
+    term_free(t);
+    TEST_END();
+}

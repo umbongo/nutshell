@@ -124,3 +124,61 @@ Reading it:
   Do not read it as a saving from the loop.
 - The 14-17% saving is not measured: it needs a window with a comparable
   amount of implementer work. Not measured.
+
+## Second window after the loop change: 2026-11-28T07:25 to 2026-12-05T08:50 UTC (`2026-12-05-seventeen-merges.json`)
+
+Command:
+
+```
+python3 .claude/skills/checkpoint/token-usage.py --since 2026-11-28T07:25:11 \
+  --until 2026-12-05T08:50:37 --repo ~/nutshell \
+  --compare docs/token-usage/2026-11-28-first-window-after-loop-change.json \
+  --json docs/token-usage/2026-12-05-seventeen-merges.json
+```
+
+7.1 days, 17 merges (#123 to #140, no #132), 189 agents, 7,165 model requests. No
+transcripts are missing. Sessions were still running when it was taken (this
+retrospective, the AI assistant batch, wide characters, the small-fix batch); their
+requests after `--until` fall in the next window. This is the window with enough
+implementer work to judge the loop change by: 37 implementer agents.
+
+| Measure | Baseline (2026-11-21 to 26) | First window | This window |
+|---|---|---|---|
+| Controller cost per implementer agent | 1.25M (77) | 3.18M (2) | 1.23M (37) |
+| Controller share of the index | 40% | 34% | 27% |
+| Cache rewrites after a wait over 5 minutes | 106 (15%) | 3 (3%) | 22 (3.4M tokens, 3%) |
+| Compactions | 4 | 1 | 6 (all in main sessions) |
+| Sub-agent start-up context, median | 56k | 54k | 49k (186 agents) |
+| By model | Opus 56%, Sonnet 38%, Fable 6% | Fable 44%, Opus 32%, Sonnet 24% | Sonnet 41%, Opus 39%, Fable 20% |
+| Cost index, total / per merge | 242.5M / 14.3M | 18.6M / 3.7M | 166.0M / 9.8M |
+
+| Role (the script's classes) | Agents | Share | Peak context |
+|---|---|---|---|
+| Main session | 3 | 27% | 967k |
+| Fix | 65 | 25% | 330k |
+| Implement | 37 | 17% | 289k |
+| Review | 42 | 16% | 369k |
+| Other | 29 | 9% | 223k |
+| Plan or spec | 3 | 4% | 349k |
+| Survey, critique | 10 | 2% | |
+
+Reading it:
+
+- The controller's cost per implementer is level with the baseline (1.23M against
+  1.25M), and its share fell from 40% to 27%. The 14-17% saving the critique predicted
+  is not visible per implementer; it shows as the orchestrators' share moving to the
+  main session, which has the 1-hour cache. Idle rewrites stay at 3%.
+- The fix role is now the largest sub-agent class (25%, 65 agents), more than the
+  implementers (17%). The script counts fix waves, fresh fixers and resumed fix rounds
+  together. On 2026-12-05 a fresh fixer cost 0.33M on average (9 agents) and a warm
+  resume of the implementer 0.06-0.10M (2).
+- Wait-and-poll turns (a `sleep`, `tail` or `ps` loop, a Monitor, a reply to a stale
+  notice) were about 5.6M of the 54.7M that 2026-12-05's sub-agents cost, 10%; one
+  implementer spent 2.07M on them. The 2026-12-05 retrospective (F2) has the fix; the net
+  saving is smaller, since a foreground wait over 5 minutes lets the cache expire.
+- The start-up median fell 5k, to 49k; the trimmed `settings.local.json` may now be in
+  effect for part of the window. Not checked with `/plugin`.
+- Per merge, 9.8M against 3.7M: this window holds four feature series built and merged
+  inside it (mouse reporting, the light palette, ConPTY anchoring, the terminal and SSH
+  batch) and the start of three more that merge after it (the AI assistant batch, wide
+  characters, the small-fix batch), so the per-merge figure overstates.

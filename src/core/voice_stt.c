@@ -11,7 +11,7 @@
 #include <string.h>
 
 static const char *const k_openai_models[] = {
-    "gpt-4o-mini-transcribe", "gpt-transcribe", "gpt-4o-transcribe", "whisper-1", NULL};
+    "gpt-transcribe", NULL};
 static const char *const k_groq_models[] = {
     "whisper-large-v3-turbo", "whisper-large-v3", NULL};
 static const char *const k_mistral_models[] = {
@@ -123,11 +123,23 @@ static void put_err(char *err, size_t cap, const char *msg)
     if (err && cap) snprintf(err, cap, "%s", msg);
 }
 
+int voice_stt_model_migrate(const char *provider, const char *model, char *out, size_t cap)
+{
+    if (!provider || !model || !out || cap < sizeof "gpt-transcribe") return 0;
+    if (strcmp(provider, "openai") != 0) return 0;
+    if (strncmp(model, "gpt-4o-mini-transcribe", 22) != 0 &&
+        strncmp(model, "gpt-4o-transcribe", 17) != 0 &&
+        strncmp(model, "whisper-1", 9) != 0) return 0;
+    snprintf(out, cap, "gpt-transcribe");
+    return 1;
+}
+
 static void fill_common(const Settings *s, SttTarget *t, const SttProvider *p,
                         const char *fallback_model)
 {
     snprintf(t->model, sizeof t->model, "%s",
              s->voice_stt_model[0] ? s->voice_stt_model : fallback_model);
+    voice_stt_model_migrate(p->id, t->model, t->model, sizeof t->model);
     snprintf(t->language, sizeof t->language, "%s", s->voice_stt_language);
     snprintf(t->provider, sizeof t->provider, "%s", p->id);
     /* Mistral's context_bias is vocabulary biasing, not a spelling switch, and the
