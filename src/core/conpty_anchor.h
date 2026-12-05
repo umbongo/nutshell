@@ -29,6 +29,12 @@ int ssh_banner_is_windows(const char *banner);
  * top for On, and for Auto top exactly when the banner says Windows. */
 TermAnchor session_anchor_for(ProfileKind kind, TopAnchorMode mode, const char *banner);
 
+/* The Session Manager's carry for a profile saved as local or telnet, whose
+ * form does not set the Resize token: when dst is empty it takes `stored` (the
+ * profile's existing token, NULL or empty for none), else "auto". A non-empty
+ * dst is left alone. */
+void top_anchor_carry(char *dst, size_t cap, const char *stored);
+
 /* The most banner bytes the log shows; a buffer of SSH_BANNER_LOG_MAX + 1
  * holds any result. */
 #define SSH_BANNER_LOG_MAX 64

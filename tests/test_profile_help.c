@@ -189,8 +189,8 @@ int test_profile_help_every_editable_field_is_mapped(void) {
             line = nl ? nl + 1 : NULL;
         }
     }
-    /* Type, Name, Host, Port, User, Auth, Platform, Resize, Password, Key,
-     * Browse, Shell, AI notes: one per help entry. */
+    /* Type, Name, Host, Port, User, Auth, Platform, Password, Key,
+     * Browse, Shell, Resize, AI notes: one per help entry. */
     ASSERT_EQ(editable, (int)PH_COUNT);
     free(rc);
     free(src);

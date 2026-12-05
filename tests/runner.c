@@ -4533,6 +4533,7 @@ int test_ssh_banner_is_windows_accepts(void);
 int test_ssh_banner_is_windows_rejects(void);
 int test_session_anchor_for_table(void);
 int test_ssh_banner_for_log(void);
+int test_top_anchor_carry(void);
 int test_config_profile_top_anchor_default_auto(void);
 int test_config_profile_top_anchor_roundtrip(void);
 int test_config_profile_top_anchor_missing_no_notice(void);
@@ -9790,6 +9791,7 @@ int main(void) {
     failed += test_ssh_banner_is_windows_rejects();
     failed += test_session_anchor_for_table();
     failed += test_ssh_banner_for_log();
+    failed += test_top_anchor_carry();
     failed += test_config_profile_top_anchor_default_auto();
     failed += test_config_profile_top_anchor_roundtrip();
     failed += test_config_profile_top_anchor_missing_no_notice();

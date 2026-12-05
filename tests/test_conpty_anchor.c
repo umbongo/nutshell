@@ -3,6 +3,7 @@
 
 #include "test_framework.h"
 #include "conpty_anchor.h"
+#include <stdio.h>
 #include <string.h>
 
 int test_top_anchor_mode_names_round_trip(void)
@@ -77,6 +78,31 @@ int test_session_anchor_for_table(void)
               (int)TERM_ANCHOR_TOP);
     ASSERT_EQ((int)session_anchor_for(PROFILE_KIND_SSH, TOP_ANCHOR_AUTO, banners[2]),
               (int)TERM_ANCHOR_BOTTOM);
+    TEST_END();
+}
+
+int test_top_anchor_carry(void)
+{
+    TEST_BEGIN();
+    char t[16] = "";
+    top_anchor_carry(t, sizeof t, "on");
+    ASSERT_STR_EQ(t, "on");
+    snprintf(t, sizeof t, "%s", "off");
+    top_anchor_carry(t, sizeof t, "on");
+    ASSERT_STR_EQ(t, "off");
+    t[0] = '\0';
+    top_anchor_carry(t, sizeof t, NULL);
+    ASSERT_STR_EQ(t, "auto");
+    t[0] = '\0';
+    top_anchor_carry(t, sizeof t, "");
+    ASSERT_STR_EQ(t, "auto");
+    t[0] = '\0';
+    top_anchor_carry(t, sizeof t, "sideways");
+    ASSERT_STR_EQ(t, "sideways");
+    char small[4] = "";
+    top_anchor_carry(small, sizeof small, "sideways");
+    ASSERT_STR_EQ(small, "sid");
+    top_anchor_carry(NULL, 0, "on");
     TEST_END();
 }
 

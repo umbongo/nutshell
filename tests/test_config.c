@@ -3158,7 +3158,7 @@ int test_config_profile_top_anchor_default_auto(void)
     Profile *p = config_profile_new();
     ASSERT_NOT_NULL(p);
     ASSERT_STR_EQ(p->top_anchor, "auto");
-    free(p);
+    config_profile_free(p);
     TEST_END();
 }
 

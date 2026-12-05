@@ -47,6 +47,16 @@ TermAnchor session_anchor_for(ProfileKind kind, TopAnchorMode mode, const char *
     return ssh_banner_is_windows(banner) ? TERM_ANCHOR_TOP : TERM_ANCHOR_BOTTOM;
 }
 
+void top_anchor_carry(char *dst, size_t cap, const char *stored)
+{
+    if (!dst || cap == 0 || dst[0] != '\0') return;
+    const char *src = (stored && stored[0]) ? stored : "auto";
+    size_t n = strlen(src);
+    if (n > cap - 1) n = cap - 1;
+    memcpy(dst, src, n);
+    dst[n] = '\0';
+}
+
 void ssh_banner_for_log(const char *banner, char *out, size_t cap)
 {
     if (!out || cap == 0) return;
@@ -55,7 +65,7 @@ void ssh_banner_for_log(const char *banner, char *out, size_t cap)
         else out[0] = '\0';
         return;
     }
-    size_t limit = cap - 1 < SSH_BANNER_LOG_MAX ? cap - 1 : SSH_BANNER_LOG_MAX;
+    size_t limit = cap - 1 < (size_t)SSH_BANNER_LOG_MAX ? cap - 1 : (size_t)SSH_BANNER_LOG_MAX;
     size_t n = 0;
     while (n < limit && banner[n]) {
         unsigned char c = (unsigned char)banner[n];

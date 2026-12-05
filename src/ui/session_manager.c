@@ -603,7 +603,8 @@ static int form_read(HWND hwnd, const SessMgrState *st, Profile *pr)
     const char *plat_tok = cmd_platform_choice_name(plat_idx);
     snprintf(pr->platform, sizeof(pr->platform), "%s", plat_tok ? plat_tok : "auto");
 
-    /* Resize is SSH's; local and telnet keep the stored token. */
+    /* Resize is SSH's; local and telnet leave it empty and the Save handler
+     * carries the stored token (top_anchor_carry). */
     if (kind == PROFILE_KIND_SSH) {
         int anchor_idx = (int)SendMessage(GetDlgItem(hwnd, IDC_COMBO_ANCHOR),
                                           CB_GETCURSEL, 0, 0);
@@ -1038,6 +1039,10 @@ static INT_PTR CALLBACK SessMgrDlgProc(HWND hwnd, UINT msg,
                  * always wins and replaces it. */
                 memcpy(tmp.password_enc_preserved, pr->password_enc_preserved,
                        sizeof(tmp.password_enc_preserved));
+                /* Likewise Resize: a local or telnet save leaves tmp's token
+                 * empty, so keep the stored one for a switch back to SSH. */
+                top_anchor_carry(tmp.top_anchor, sizeof(tmp.top_anchor),
+                                 pr->top_anchor);
                 /* M-4: ... but if the user just typed a new password into
                  * the form, drop that carried-forward blob rather than
                  * leaving it sitting in tmp (and then pr) unused. Otherwise
@@ -1050,6 +1055,12 @@ static INT_PTR CALLBACK SessMgrDlgProc(HWND hwnd, UINT msg,
             } else {
                 Profile *pr = config_profile_new();
                 *pr = tmp;
+                top_anchor_carry(pr->top_anchor, sizeof(pr->top_anchor),
+                    (st->edit_idx >= 0 &&
+                     (size_t)st->edit_idx < vec_size(&st->cfg->profiles))
+                        ? ((const Profile *)vec_get(&st->cfg->profiles,
+                                                    (size_t)st->edit_idx))->top_anchor
+                        : NULL);
                 /* Duplicating a profile ("save as new", the Yes answer
                  * above): carry the source profile's preserved blob to the
                  * duplicate only when the password field was left
