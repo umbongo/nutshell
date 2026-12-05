@@ -645,13 +645,9 @@ unsigned __stdcall ai_chat_stream_thread_proc(void *raw_arg)
                      "stream=%u iter=%d replaced=%d", stream_id,
                      agentic.loop_iter, replaced);
 
-            /* No room for a round (the assistant turn, the results and the
-             * reply that follows): the text is stored as a plain turn and
-             * nothing runs, a web tool included. The thread never reads the
-             * owner's note queue, so it passes NULL (R45). */
-            const RunCmdRound plan = runcmd_round_plan(
-                agentic_room_for_tool_round(&s->conv, NULL), s->run_command,
-                pending, n_calls);
+            /* run_command stops the loop for the panel; any other tool loops. */
+            const RunCmdRound plan = runcmd_round_plan(s->run_command,
+                                                       pending, n_calls);
 
             /* Add assistant message with tool_use blocks */
             /* ctx.full_thinking is this turn's reasoning; the builder sends it
@@ -659,15 +655,13 @@ unsigned __stdcall ai_chat_stream_thread_proc(void *raw_arg)
              * turn's, for "deepseek". It makes
              * up an empty or repeated call id (call_<n>): read ids from the
              * stored turn, never from `pending`. */
-            AgenticStep turn_step = AGENTIC_STEP_FULL;
-            if (plan != RUNCMD_ROUND_FULL)
-                turn_step = agentic_turn_step(
-                    agentic_add_assistant_tool_msg_ex(&s->conv,
-                                                      ctx.full_content,
-                                                      ctx.full_thinking,
-                                                      s->provider, s->conv.model,
-                                                      pending, n_calls,
-                                                      tool_stream_ptr->sig));
+            const AgenticStep turn_step = agentic_turn_step(
+                agentic_add_assistant_tool_msg_ex(&s->conv,
+                                                  ctx.full_content,
+                                                  ctx.full_thinking,
+                                                  s->provider, s->conv.model,
+                                                  pending, n_calls,
+                                                  tool_stream_ptr->sig));
             if (turn_step == AGENTIC_STEP_FAIL) {
                 /* Results must never go out without their tool-call turn. */
                 stream_failed = 1;
@@ -677,21 +671,6 @@ unsigned __stdcall ai_chat_stream_thread_proc(void *raw_arg)
                 post_error_response(s, "Error: out of memory for the tool call");
                 goto out;
             }
-            if (turn_step == AGENTIC_STEP_FULL) {
-                /* The text of the reply is kept as a plain assistant turn (an
-                 * empty one is not: no provider takes an empty turn). */
-                char full_row[128];
-                if (ctx.full_content[0])
-                    reply_stored = store_plain_reply(&s->conv, s, &ctx);
-                (void)agentic_full_row(n_calls, full_row, sizeof(full_row));
-                DLOG(DLOG_AI, DLOG_WARN, 0, "stream.round_full",
-                     "stream=%u iter=%d calls=%d stage=turn", stream_id,
-                     agentic.loop_iter, n_calls);
-                post_tool_msg(s, CHAT_ITEM_STATUS, full_row);
-                loop_done = 1;
-                continue;
-            }
-
             /* The turn is stored: say so when its reasoning is not the whole
              * of what the model streamed (the accumulator dropped some). */
             if (ctx.thinking_cut && s->conv.msg_count > 0)
@@ -892,7 +871,7 @@ unsigned __stdcall ai_chat_stream_thread_proc(void *raw_arg)
                 }
             }
 
-            /* Add tool results to conversation. -1 and -2 stored nothing and
+            /* Add tool results to conversation. A negative return stored nothing and
              * already dropped the open turn (R37), so the conversation is
              * well-formed: end the loop here, or the next round would run the
              * same tool again and fail to store it again. 1 stored a
@@ -914,13 +893,12 @@ unsigned __stdcall ai_chat_stream_thread_proc(void *raw_arg)
             if (ai_stream_aborted(s))
                 goto out;
 
-            if (results_step == AGENTIC_STEP_FULL) {
-                char full_row[128];
-                (void)agentic_full_row(n_round, full_row, sizeof(full_row));
-                DLOG(DLOG_AI, DLOG_WARN, 0, "stream.round_full",
+            if (results_step == AGENTIC_STEP_FAIL) {
+                DLOG(DLOG_AI, DLOG_WARN, 0, "stream.round_oom",
                      "stream=%u iter=%d calls=%d stage=results", stream_id,
                      agentic.loop_iter, n_round);
-                post_tool_msg(s, CHAT_ITEM_STATUS, full_row);
+                post_tool_msg(s, CHAT_ITEM_STATUS,
+                              "[tool loop stopped: out of memory]");
                 loop_done = 1;
                 continue;
             }
@@ -984,7 +962,7 @@ unsigned __stdcall ai_chat_stream_thread_proc(void *raw_arg)
             reply_stored = store_plain_reply(&s->conv, s, &ctx);
             if (!reply_stored)   /* the reply stays on screen, but not in the conversation */
                 post_tool_msg(s, CHAT_ITEM_STATUS,
-                              "[reply not stored: conversation full; start a New Chat]");
+                              "[reply not stored: Nutshell ran out of memory]");
         }
     } /* end agentic loop */
 

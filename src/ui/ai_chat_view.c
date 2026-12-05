@@ -14,6 +14,7 @@
 
 #ifdef _WIN32
 #include <stdio.h>
+#include <stdlib.h>
 
 /* Subclass for owner-drawn buttons: suppress WM_ERASEBKGND to prevent
  * white flicker during parent resize.  WM_DRAWITEM already fills the
@@ -139,12 +140,39 @@ void ai_chat_start_indicator(AiChatData *d, const char *base)
 /* Free all thinking history entries. */
 void ai_chat_thinking_history_clear(AiChatData *d)
 {
-    for (int i = 0; i < AI_MAX_MESSAGES; i++) {
+    for (int i = 0; i < d->thinking_cap; i++)
         free(d->thinking_history[i]);
-        d->thinking_history[i] = NULL;
-    }
+    free(d->thinking_history);
+    d->thinking_history = NULL;
+    d->thinking_cap = 0;
     d->stream_thinking[0] = '\0';
     d->stream_thinking_len = 0;
+}
+
+int ai_chat_thinking_set(AiChatData *d, int idx, const char *text)
+{
+    if (!d || idx < 0) return -1;
+    char *copy = NULL;
+    if (text) {
+        copy = _strdup(text);
+        if (!copy) return -1;
+    }
+    if (idx >= d->thinking_cap) {
+        int cap = d->thinking_cap > 0 ? d->thinking_cap : AI_CONV_INITIAL_CAP;
+        while (cap <= idx) cap *= 2;
+        char **np = (char **)realloc(d->thinking_history,
+                                     (size_t)cap * sizeof(char *));
+        if (!np) {
+            free(copy);
+            return -1;
+        }
+        for (int i = d->thinking_cap; i < cap; i++) np[i] = NULL;
+        d->thinking_history = np;
+        d->thinking_cap = cap;
+    }
+    free(d->thinking_history[idx]);
+    d->thinking_history[idx] = copy;
+    return 0;
 }
 
 /* Rebuild the chat display from the conversation history.
@@ -165,6 +193,7 @@ void ai_chat_rebuild_display(AiChatData *d)
      * messages replayed) is painted by chat_listview as the empty/no-key/
      * no-session state instead (see ai_chat_update_panel_state()). */
     chat_rebuild_replay(&d->msg_list, &d->conv, d->thinking_history,
+                        d->thinking_cap,
                         d->active_state ? &d->active_state->run_log : NULL,
                         d->active_state ? &d->active_state->batches : NULL);
 

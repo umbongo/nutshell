@@ -52,6 +52,7 @@ int test_ai_http_stub_conversation_flow(void) {
     char cmd[256];
     ASSERT_EQ(ai_extract_command(content, cmd, sizeof(cmd)), 1);
     ASSERT_STR_EQ(cmd, "ls -la");
+    ai_conv_reset(&conv);
     TEST_END();
 }
 

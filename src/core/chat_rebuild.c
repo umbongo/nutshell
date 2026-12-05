@@ -5,6 +5,7 @@
 #include "ai_tool_web_fetch.h"
 #include "run_command.h"
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 
 #define CALL_ROW_MAX 1280    /* "using tool: run_command - " + a 1023-byte command */
@@ -246,17 +247,17 @@ static void mark_earlier_rounds(const AiConversation *conv, int j,
 }
 
 void chat_rebuild_replay(ChatMsgList *list, const AiConversation *conv,
-                         char *const *thinking, const CmdRunLog *rlog,
-                         const CmdBatchSet *batches)
+                         char *const *thinking, int n_thinking,
+                         const CmdRunLog *rlog, const CmdBatchSet *batches)
 {
     if (!list || !conv) return;
 
     /* A reply that went through tool rounds is stored as a turn per round,
      * and its record or batch is keyed to the last turn: the rounds before a
      * turn that carries commands are split at the marker too. */
-    unsigned char earlier[AI_MAX_MESSAGES];
-    memset(earlier, 0, sizeof(earlier));
-    for (int j = 2; j < conv->msg_count && j < AI_MAX_MESSAGES; j++) {
+    unsigned char *earlier = conv->msg_count > 0
+        ? (unsigned char *)calloc((size_t)conv->msg_count, 1) : NULL;
+    for (int j = 2; earlier && j < conv->msg_count; j++) {
         if (conv->messages[j].role != AI_ROLE_ASSISTANT) continue;
         if (ai_msg_stop_status(&conv->messages[j])) continue;   /* no cards */
         int hr, cr, lc, nc;
@@ -346,13 +347,13 @@ void chat_rebuild_replay(ChatMsgList *list, const AiConversation *conv,
         /* The reply's text. With a card or a record it is only what the model
          * wrote before its first command, as live. */
         const int split_text = has_record || live_card ||
-                               (i < AI_MAX_MESSAGES && earlier[i]);
+                               (earlier && earlier[i]);
         char pre_text[AI_MSG_MAX];
         const char *shown = content;
         if (split_text && content &&
             ai_response_split(content, pre_text, sizeof(pre_text), NULL, 0) > 0)
             shown = pre_text;
-        const int has_thinking = thinking && i < AI_MAX_MESSAGES &&
+        const int has_thinking = thinking && i < n_thinking &&
                                  thinking[i] && thinking[i][0];
         if (shown && (shown[0] != '\0' || (split_text && has_thinking))) {
             ChatMsgItem *item = chat_msg_append(list, CHAT_ITEM_AI_TEXT, shown);
@@ -389,4 +390,5 @@ void chat_rebuild_replay(ChatMsgList *list, const AiConversation *conv,
         chat_msg_append_batch_items(list, batches->b[bi]);
         append_batch_after(list, batches->b[bi]);
     }
+    free(earlier);
 }

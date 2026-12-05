@@ -397,8 +397,7 @@ int ai_chat_join_streams(DWORD ms)
 /* Abort and orphan the reply `state` has in flight, and put the session
  * back to idle: its busy flag and its stream accumulators. Touches no
  * panel UI -- see ai_chat_cancel_active_stream() for that. Safe with no stream. */
-void ai_chat_abort_session_stream(AiChatData *d, AiSessionState *state,
-                                  int keep_free)
+void ai_chat_abort_session_stream(AiChatData *d, AiSessionState *state)
 {
     if (!d || !state) return;
     /* Answer and remove the session's tool cards first, so no stream thread
@@ -416,11 +415,9 @@ void ai_chat_abort_session_stream(AiChatData *d, AiSessionState *state,
     state->stream_phase = 0;
     state->activity_phase = (int)ACTIVITY_IDLE;
     /* A stopped stream's reply never arrives to flush the notes queued behind
-     * it. keep_free is the caller's: 1 where a launch follows (Retry), so a
-     * note never takes the reply's slot. A note that does not fit stays
-     * queued; an open tool call keeps them all. */
-    (void)ai_conv_flush_notes(ai_chat_owner_conv(d, state), &state->notes,
-                              keep_free);
+     * it. A note that cannot be stored stays queued; an open tool call keeps
+     * them all. */
+    (void)ai_conv_flush_notes(ai_chat_owner_conv(d, state), &state->notes);
 }
 
 /* Free the payloads of stream messages still queued for a panel that is
@@ -468,7 +465,7 @@ void ai_chat_cancel_active_stream_why(AiChatData *d, AiReplyEnd why)
 
     /* Abort and orphan this session's stream only -- another tab's reply
      * keeps running -- and put the session back to idle. */
-    ai_chat_abort_session_stream(d, d->active_state, 0);
+    ai_chat_abort_session_stream(d, d->active_state);
 
     /* Kill timers */
     KillTimer(d->hwnd, TIMER_HEARTBEAT);
@@ -637,29 +634,10 @@ VoiceSendStatus ai_chat_send_user_message_ex(AiChatData *d, int voice_turn)
         return VSS_EMPTY;
     }
 
-    /* Room for the typed message and its reply (spec decision 24), checked on
-     * every typed message before anything is changed: an open run_command
-     * batch (a card nobody ran) also needs a slot for the results turn its
-     * finish stores first, and the queued notes the finish flushes count too.
-     * Without room nothing is sent, the text stays in the box and the round
-     * counters stay as they were. */
+    /* An open run_command batch (a card nobody ran) ends with this message:
+     * its finish stores the results turn first. */
     CmdBatch *runcmd_batch = cmd_batch_runcmd(&d->active_state->batches);
     const int ends_runcmd_batch = (runcmd_batch != NULL);   /* the finish frees it */
-    if (!ai_conv_room_for_send(&d->conv, ends_runcmd_batch,
-                               &d->active_state->notes)) {
-        chat_msg_append(&d->msg_list, CHAT_ITEM_STATUS,
-            "[conversation full: your message was not sent; start a New Chat]");
-        if (d->hChatList) {
-            chat_listview_invalidate(d->hChatList);
-            chat_listview_scroll_to_bottom(d->hChatList);
-        }
-        secure_zero(input, input_len);
-        free(input);
-        /* Nothing launched: an approved batch waiting must not be stranded
-         * (a no-op while a dispatch runs or a stream is busy). */
-        ai_chat_maybe_start_next_batch(d);
-        return VSS_FULL;
-    }
 
     /* The user is talking again: the unattended-round count starts over
      * (guard-rails spec 2026-11-04 section 1). */
@@ -773,12 +751,10 @@ void ai_chat_send_continue_message(AiChatData *d, const char *msg_text,
     if (!d || !d->active_state || d->active_state->busy) return;
     if (!msg_text || !msg_text[0]) return;
 
-    /* Through the door like every Nutshell USER turn, leaving the reply's
-     * slot (keep_free 1). Queued behind an open run_command turn (1): nothing
-     * launches, the text rides the relaunch. Full (2): the door's wrapper
-     * shows the notice and nothing launches. Failed (-1): nothing launches
-     * either, a request without its text would end on the assistant's turn. */
-    const int note_rc = ai_chat_owner_add_note(d, d->active_state, msg_text, 1);
+    /* Through the door like every Nutshell USER turn. Queued behind an open
+     * run_command turn (1): nothing launches, the text rides the relaunch.
+     * Failed (-1): nothing launches either, a request without its text would end on the assistant's turn. */
+    const int note_rc = ai_chat_owner_add_note(d, d->active_state, msg_text);
     if (note_rc != 0) {
         if (note_rc < 0) {
             chat_msg_append(&d->msg_list, CHAT_ITEM_STATUS,
@@ -807,9 +783,9 @@ int ai_chat_send_tool_results(AiChatData *d, int unattended)
 
     ai_rounds_continue(d->active_state, unattended);
 
-    /* Notes the finish could not store ahead of the results (R47): the
-     * reply's slot stays free, a note that does not fit stays queued. */
-    (void)ai_conv_flush_notes(&d->conv, &d->active_state->notes, 1);
+    /* Notes the finish could not store ahead of the results (R47): a note
+     * that cannot be stored stays queued. */
+    (void)ai_conv_flush_notes(&d->conv, &d->active_state->notes);
 
     ai_chat_start_indicator(d, "continuing");
 

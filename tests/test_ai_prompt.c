@@ -25,16 +25,19 @@ int test_ai_conv_add_user(void) {
     ASSERT_EQ(conv.msg_count, 1);
     ASSERT_EQ((int)conv.messages[0].role, (int)AI_ROLE_USER);
     ASSERT_STR_EQ(conv.messages[0].content, "hello");
+    ai_conv_reset(&conv);
     TEST_END();
 }
 
-int test_ai_conv_add_full(void) {
+int test_ai_conv_add_has_no_cap(void) {
     TEST_BEGIN();
     AiConversation conv;
     ai_conv_init(&conv, "test");
-    for (int i = 0; i < AI_MAX_MESSAGES; i++)
+    for (int i = 0; i < 300; i++)
         ASSERT_EQ(ai_conv_add(&conv, AI_ROLE_USER, "msg"), 0);
-    ASSERT_EQ(ai_conv_add(&conv, AI_ROLE_USER, "overflow"), -1);
+    ASSERT_EQ(conv.msg_count, 300);
+    ASSERT_TRUE(conv.msg_cap >= 300);
+    ai_conv_reset(&conv);
     TEST_END();
 }
 
@@ -63,6 +66,7 @@ int test_ai_build_body_basic(void) {
     ASSERT_TRUE(strstr(buf, "\"stream\":false") != NULL);
     ASSERT_TRUE(strstr(buf, "You are helpful.") != NULL);
     ASSERT_TRUE(strstr(buf, "Hello") != NULL);
+    ai_conv_reset(&conv);
     TEST_END();
 }
 
@@ -80,6 +84,7 @@ int test_ai_build_body_escapes(void) {
     ASSERT_TRUE(strstr(buf, "\\\"quoted\\\"") != NULL);
     /* Raw newline should NOT appear in JSON output */
     ASSERT_TRUE(strchr(buf, '\n') == NULL);
+    ai_conv_reset(&conv);
     TEST_END();
 }
 
@@ -92,6 +97,7 @@ int test_ai_build_body_overflow(void) {
     char buf[10]; /* way too small */
     size_t n = ai_build_request_body(&conv, buf, sizeof(buf));
     ASSERT_EQ((int)n, 0);
+    ai_conv_reset(&conv);
     TEST_END();
 }
 
@@ -1317,6 +1323,7 @@ int test_ai_conv_reset_allows_reuse(void) {
     ASSERT_EQ(ai_conv_add(&conv, AI_ROLE_USER, "new msg"), 0);
     ASSERT_EQ(conv.msg_count, 1);
     ASSERT_STR_EQ(conv.messages[0].content, "new msg");
+    ai_conv_reset(&conv);
     TEST_END();
 }
 
@@ -1752,6 +1759,7 @@ int test_ai_build_body_stream_true(void) {
     ASSERT_TRUE(n > 0);
     ASSERT_TRUE(strstr(buf, "\"stream\":true") != NULL);
     ASSERT_TRUE(strstr(buf, "\"stream\":false") == NULL);
+    ai_conv_reset(&conv);
     TEST_END();
 }
 
@@ -1765,6 +1773,7 @@ int test_ai_build_body_stream_false(void) {
     ASSERT_TRUE(n > 0);
     ASSERT_TRUE(strstr(buf, "\"stream\":false") != NULL);
     ASSERT_TRUE(strstr(buf, "\"stream\":true") == NULL);
+    ai_conv_reset(&conv);
     TEST_END();
 }
 
@@ -1779,6 +1788,7 @@ int test_ai_build_body_ex_matches_original(void) {
     size_t n2 = ai_build_request_body_ex(&conv, NULL, buf2, sizeof(buf2), 0, NULL);
     ASSERT_EQ((int)n1, (int)n2);
     ASSERT_STR_EQ(buf1, buf2);
+    ai_conv_reset(&conv);
     TEST_END();
 }
 
@@ -1799,6 +1809,7 @@ int test_ai_build_body_anthropic_system(void) {
     ASSERT_TRUE(strstr(buf, "\"role\":\"user\"") != NULL);
     /* max_tokens required by Anthropic */
     ASSERT_TRUE(strstr(buf, "\"max_tokens\"") != NULL);
+    ai_conv_reset(&conv);
     TEST_END();
 }
 
@@ -1813,6 +1824,7 @@ int test_ai_build_body_anthropic_no_system(void) {
     ASSERT_TRUE(strstr(buf, "\"role\":\"user\"") != NULL);
     ASSERT_TRUE(strstr(buf, "\"max_tokens\"") != NULL);
     ASSERT_TRUE(strstr(buf, "\"role\":\"system\"") == NULL);
+    ai_conv_reset(&conv);
     TEST_END();
 }
 
@@ -1941,20 +1953,24 @@ int test_session_save_restore(void) {
     /* Save to session state */
     AiSessionState state;
     memset(&state, 0, sizeof(state));
-    memcpy(&state.conv, &conv, sizeof(AiConversation));
+    ASSERT_EQ(ai_conv_copy(&state.conv, &conv), 0);
     state.valid = 1;
 
     /* Start a fresh working conv */
     AiConversation work;
+    memset(&work, 0, sizeof(work));
     ai_conv_init(&work, "test-model");
     ASSERT_EQ(work.msg_count, 0);
 
     /* Restore from session state */
-    memcpy(&work, &state.conv, sizeof(AiConversation));
+    ASSERT_EQ(ai_conv_copy(&work, &state.conv), 0);
     ASSERT_EQ(work.msg_count, 3);
     ASSERT_STR_EQ(work.messages[1].content, "hello");
     ASSERT_STR_EQ(work.messages[2].content, "hi there");
     ASSERT_STR_EQ(work.model, "test-model");
+    ai_conv_reset(&conv);
+    ai_conv_reset(&work);
+    ai_conv_reset(&state.conv);
     TEST_END();
 }
 
@@ -1978,19 +1994,23 @@ int test_session_conv_independence(void) {
 
     /* Simulate: load s1 into working conv */
     AiConversation work;
-    memcpy(&work, &s1.conv, sizeof(AiConversation));
+    memset(&work, 0, sizeof(work));
+    ASSERT_EQ(ai_conv_copy(&work, &s1.conv), 0);
     ASSERT_EQ(work.msg_count, 1);
     ASSERT_STR_EQ(work.messages[0].content, "msg for server A");
 
     /* Save back to s1, load s2 */
-    memcpy(&s1.conv, &work, sizeof(AiConversation));
-    memcpy(&work, &s2.conv, sizeof(AiConversation));
+    ASSERT_EQ(ai_conv_copy(&s1.conv, &work), 0);
+    ASSERT_EQ(ai_conv_copy(&work, &s2.conv), 0);
     ASSERT_EQ(work.msg_count, 2);
     ASSERT_STR_EQ(work.messages[0].content, "msg for server B");
 
     /* Verify s1 wasn't corrupted */
     ASSERT_EQ(s1.conv.msg_count, 1);
     ASSERT_STR_EQ(s1.conv.messages[0].content, "msg for server A");
+    ai_conv_reset(&work);
+    ai_conv_reset(&s1.conv);
+    ai_conv_reset(&s2.conv);
     TEST_END();
 }
 
@@ -2004,7 +2024,9 @@ int test_session_new_chat_reset(void) {
 
     /* Simulate New Chat: reset both working conv and state */
     AiConversation work;
-    memcpy(&work, &state.conv, sizeof(AiConversation));
+    memset(&work, 0, sizeof(work));
+    memset(&work, 0, sizeof(work));
+    ASSERT_EQ(ai_conv_copy(&work, &state.conv), 0);
     ASSERT_EQ(work.msg_count, 1);
 
     ai_conv_reset(&work);
@@ -2088,13 +2110,30 @@ int test_cmd_waiting_null_buf(void)
 
 /* ---- ai_build_save_text tests ---- */
 
+/* The old buffer form of ai_build_save_text for the cases below: the text
+ * copied into buf, cut to fit, its (cut) length returned. */
+static size_t save_into(const AiConversation *conv, char *const *thinking,
+                        int n_thinking, int include_thinking, char *buf,
+                        size_t cap)
+{
+    size_t len = 0;
+    char *t = ai_build_save_text(conv, thinking, n_thinking, include_thinking,
+                                 &len);
+    if (!t || cap == 0) { free(t); if (cap) buf[0] = '\0'; return 0; }
+    if (len > cap - 1) len = cap - 1;
+    memcpy(buf, t, len);
+    buf[len] = '\0';
+    free(t);
+    return len;
+}
+
 int test_save_text_empty_conv(void)
 {
     TEST_BEGIN();
     AiConversation conv;
     ai_conv_init(&conv, "test");
     char buf[4096];
-    size_t n = ai_build_save_text(&conv, NULL, 0, buf, sizeof(buf));
+    size_t n = save_into(&conv, NULL, 0, 0, buf, sizeof(buf));
     /* Empty conversation still produces header */
     ASSERT_TRUE(n > 0);
     ASSERT_TRUE(strstr(buf, "AI Assist") != NULL);
@@ -2109,10 +2148,11 @@ int test_save_text_user_message(void)
     ai_conv_add(&conv, AI_ROLE_SYSTEM, "system prompt");
     ai_conv_add(&conv, AI_ROLE_USER, "hello world");
     char buf[4096];
-    size_t n = ai_build_save_text(&conv, NULL, 0, buf, sizeof(buf));
+    size_t n = save_into(&conv, NULL, 0, 0, buf, sizeof(buf));
     ASSERT_TRUE(n > 0);
     ASSERT_TRUE(strstr(buf, "--- You ---") != NULL);
     ASSERT_TRUE(strstr(buf, "hello world") != NULL);
+    ai_conv_reset(&conv);
     TEST_END();
 }
 
@@ -2125,10 +2165,11 @@ int test_save_text_assistant_message(void)
     ai_conv_add(&conv, AI_ROLE_USER, "hi");
     ai_conv_add(&conv, AI_ROLE_ASSISTANT, "hello back");
     char buf[4096];
-    size_t n = ai_build_save_text(&conv, NULL, 0, buf, sizeof(buf));
+    size_t n = save_into(&conv, NULL, 0, 0, buf, sizeof(buf));
     ASSERT_TRUE(n > 0);
     ASSERT_TRUE(strstr(buf, "--- AI ---") != NULL);
     ASSERT_TRUE(strstr(buf, "hello back") != NULL);
+    ai_conv_reset(&conv);
     TEST_END();
 }
 
@@ -2141,13 +2182,14 @@ int test_save_text_with_thinking(void)
     ai_conv_add(&conv, AI_ROLE_USER, "q");
     ai_conv_add(&conv, AI_ROLE_ASSISTANT, "answer");
     /* thinking_history[2] corresponds to msg index 2 (the assistant msg) */
-    char *thinking[AI_MAX_MESSAGES] = {0};
+    char *thinking[8] = {0};
     thinking[2] = "let me reason about this";
     char buf[4096];
-    size_t n = ai_build_save_text(&conv, thinking, 1, buf, sizeof(buf));
+    size_t n = save_into(&conv, thinking, 8, 1, buf, sizeof(buf));
     ASSERT_TRUE(n > 0);
     ASSERT_TRUE(strstr(buf, "--- Thinking ---") != NULL);
     ASSERT_TRUE(strstr(buf, "let me reason about this") != NULL);
+    ai_conv_reset(&conv);
     TEST_END();
 }
 
@@ -2159,15 +2201,16 @@ int test_save_text_thinking_hidden(void)
     ai_conv_add(&conv, AI_ROLE_SYSTEM, "sys");
     ai_conv_add(&conv, AI_ROLE_USER, "q");
     ai_conv_add(&conv, AI_ROLE_ASSISTANT, "answer");
-    char *thinking[AI_MAX_MESSAGES] = {0};
+    char *thinking[8] = {0};
     thinking[2] = "secret reasoning";
     char buf[4096];
     /* show_thinking=0 — thinking should NOT appear */
-    size_t n = ai_build_save_text(&conv, thinking, 0, buf, sizeof(buf));
+    size_t n = save_into(&conv, thinking, 8, 0, buf, sizeof(buf));
     ASSERT_TRUE(n > 0);
     ASSERT_TRUE(strstr(buf, "--- Thinking ---") == NULL);
     ASSERT_TRUE(strstr(buf, "secret reasoning") == NULL);
     ASSERT_TRUE(strstr(buf, "answer") != NULL);
+    ai_conv_reset(&conv);
     TEST_END();
 }
 
@@ -2179,20 +2222,22 @@ int test_save_text_skips_system(void)
     ai_conv_add(&conv, AI_ROLE_SYSTEM, "SECRET_SYSTEM_PROMPT");
     ai_conv_add(&conv, AI_ROLE_USER, "visible");
     char buf[4096];
-    size_t n = ai_build_save_text(&conv, NULL, 0, buf, sizeof(buf));
+    size_t n = save_into(&conv, NULL, 0, 0, buf, sizeof(buf));
     ASSERT_TRUE(n > 0);
     /* System prompt should not appear in save output */
     ASSERT_TRUE(strstr(buf, "SECRET_SYSTEM_PROMPT") == NULL);
     ASSERT_TRUE(strstr(buf, "visible") != NULL);
+    ai_conv_reset(&conv);
     TEST_END();
 }
 
 int test_save_text_null_safety(void)
 {
     TEST_BEGIN();
-    ASSERT_EQ(ai_build_save_text(NULL, NULL, 0, NULL, 0), 0);
-    char buf[64];
-    ASSERT_EQ(ai_build_save_text(NULL, NULL, 0, buf, sizeof(buf)), 0);
+    size_t n = 99;
+    ASSERT_NULL(ai_build_save_text(NULL, NULL, 0, 0, &n));
+    ASSERT_EQ(n, 0);
+    ASSERT_NULL(ai_build_save_text(NULL, NULL, 0, 0, NULL));
     TEST_END();
 }
 
@@ -2207,7 +2252,7 @@ int test_save_text_multi_exchange(void)
     ai_conv_add(&conv, AI_ROLE_USER, "second question");
     ai_conv_add(&conv, AI_ROLE_ASSISTANT, "second answer");
     char buf[4096];
-    size_t n = ai_build_save_text(&conv, NULL, 0, buf, sizeof(buf));
+    size_t n = save_into(&conv, NULL, 0, 0, buf, sizeof(buf));
     ASSERT_TRUE(n > 0);
     /* Both exchanges present */
     ASSERT_TRUE(strstr(buf, "first question") != NULL);
@@ -2219,6 +2264,7 @@ int test_save_text_multi_exchange(void)
     ASSERT_NOT_NULL(p);
     p = strstr(p + 1, "--- You ---");
     ASSERT_NOT_NULL(p);
+    ai_conv_reset(&conv);
     TEST_END();
 }
 
@@ -2247,16 +2293,20 @@ int test_session_state_save_restore(void)
     ai_conv_add(&conv, AI_ROLE_USER, "hello");
     ai_conv_add(&conv, AI_ROLE_ASSISTANT, "hi back");
 
-    memcpy(&state.conv, &conv, sizeof(AiConversation));
+    ASSERT_EQ(ai_conv_copy(&state.conv, &conv), 0);
     state.valid = 1;
 
     /* Simulate restore: copy state.conv to a fresh conv */
     AiConversation restored;
-    memcpy(&restored, &state.conv, sizeof(AiConversation));
+    memset(&restored, 0, sizeof(restored));
+    ASSERT_EQ(ai_conv_copy(&restored, &state.conv), 0);
     ASSERT_EQ(restored.msg_count, 3);
     ASSERT_STR_EQ(restored.model, "test-model");
     ASSERT_STR_EQ(restored.messages[1].content, "hello");
     ASSERT_STR_EQ(restored.messages[2].content, "hi back");
+    ai_conv_reset(&conv);
+    ai_conv_reset(&restored);
+    ai_conv_reset(&state.conv);
     TEST_END();
 }
 
@@ -2283,6 +2333,8 @@ int test_session_state_two_sessions_isolated(void)
     ASSERT_EQ(state_a.conv.msg_count, 3);
     ASSERT_EQ(state_b.conv.msg_count, 2);
     ASSERT_STR_EQ(state_a.conv.messages[2].content, "answer-a");
+    ai_conv_reset(&state_a.conv);
+    ai_conv_reset(&state_b.conv);
     TEST_END();
 }
 
@@ -2307,16 +2359,17 @@ int test_session_state_switch_preserves_old(void)
 
     /* Working conv starts as session A */
     AiConversation working;
+    memset(&working, 0, sizeof(working));
     ai_conv_init(&working, "model-a");
     ai_conv_add(&working, AI_ROLE_SYSTEM, "sys-a");
     ai_conv_add(&working, AI_ROLE_USER, "q-a");
 
     /* Step 2: save working to state A */
-    memcpy(&state_a.conv, &working, sizeof(AiConversation));
+    ASSERT_EQ(ai_conv_copy(&state_a.conv, &working), 0);
     state_a.valid = 1;
 
     /* Step 3: load state B */
-    memcpy(&working, &state_b.conv, sizeof(AiConversation));
+    ASSERT_EQ(ai_conv_copy(&working, &state_b.conv), 0);
 
     /* Step 4: verify state A is untouched */
     ASSERT_EQ(state_a.conv.msg_count, 2);
@@ -2325,6 +2378,9 @@ int test_session_state_switch_preserves_old(void)
     /* And working now has B's data */
     ASSERT_EQ(working.msg_count, 3);
     ASSERT_STR_EQ(working.messages[2].content, "a-b");
+    ai_conv_reset(&working);
+    ai_conv_reset(&state_a.conv);
+    ai_conv_reset(&state_b.conv);
     TEST_END();
 }
 
@@ -2354,7 +2410,8 @@ int test_session_state_busy_commit_to_original(void)
     /* Simulate: busy_state = &state_a, user switches, working = state_b */
     AiSessionState *busy_state = &state_a;
     AiConversation working;
-    memcpy(&working, &state_b.conv, sizeof(AiConversation));
+    memset(&working, 0, sizeof(working));
+    ASSERT_EQ(ai_conv_copy(&working, &state_b.conv), 0);
 
     /* Thread finishes: active != busy, so commit to busy_state */
     ai_conv_add(&busy_state->conv, AI_ROLE_ASSISTANT, "response-for-a");
@@ -2366,6 +2423,9 @@ int test_session_state_busy_commit_to_original(void)
     /* State B and working are untouched */
     ASSERT_EQ(state_b.conv.msg_count, 1);
     ASSERT_EQ(working.msg_count, 1);
+    ai_conv_reset(&working);
+    ai_conv_reset(&state_a.conv);
+    ai_conv_reset(&state_b.conv);
     TEST_END();
 }
 
@@ -2385,10 +2445,13 @@ int test_session_state_switch_back_has_response(void)
 
     /* Simulate switch back: load state_a into working */
     AiConversation working;
-    memcpy(&working, &state_a.conv, sizeof(AiConversation));
+    memset(&working, 0, sizeof(working));
+    ASSERT_EQ(ai_conv_copy(&working, &state_a.conv), 0);
 
     ASSERT_EQ(working.msg_count, 3);
     ASSERT_STR_EQ(working.messages[2].content, "answer");
+    ai_conv_reset(&working);
+    ai_conv_reset(&state_a.conv);
     TEST_END();
 }
 
@@ -2439,7 +2502,8 @@ int test_new_chat_only_resets_active_session(void)
 
     /* Working conv mirrors session A (the active one) */
     AiConversation working;
-    memcpy(&working, &state_a.conv, sizeof(AiConversation));
+    memset(&working, 0, sizeof(working));
+    ASSERT_EQ(ai_conv_copy(&working, &state_a.conv), 0);
 
     /* New Chat: reset working + active_state (A) */
     ai_conv_reset(&working);
@@ -2456,6 +2520,9 @@ int test_new_chat_only_resets_active_session(void)
     ASSERT_STR_EQ(state_b.conv.messages[1].content, "q-b");
     ASSERT_STR_EQ(state_b.conv.messages[2].content, "a-b");
     ASSERT_EQ(state_b.valid, 1);
+    ai_conv_reset(&working);
+    ai_conv_reset(&state_a.conv);
+    ai_conv_reset(&state_b.conv);
     TEST_END();
 }
 
@@ -2480,7 +2547,8 @@ int test_new_chat_then_switch_preserves_other(void)
 
     /* Working = A initially */
     AiConversation working;
-    memcpy(&working, &state_a.conv, sizeof(AiConversation));
+    memset(&working, 0, sizeof(working));
+    ASSERT_EQ(ai_conv_copy(&working, &state_a.conv), 0);
 
     /* New Chat on A */
     ai_conv_reset(&working);
@@ -2488,8 +2556,8 @@ int test_new_chat_then_switch_preserves_other(void)
     state_a.valid = 1;
 
     /* Switch to B: save working to state_a (already empty), load state_b */
-    memcpy(&state_a.conv, &working, sizeof(AiConversation));
-    memcpy(&working, &state_b.conv, sizeof(AiConversation));
+    ASSERT_EQ(ai_conv_copy(&state_a.conv, &working), 0);
+    ASSERT_EQ(ai_conv_copy(&working, &state_b.conv), 0);
 
     /* B is loaded correctly */
     ASSERT_EQ(working.msg_count, 3);
@@ -2498,6 +2566,9 @@ int test_new_chat_then_switch_preserves_other(void)
 
     /* A stays empty */
     ASSERT_EQ(state_a.conv.msg_count, 0);
+    ai_conv_reset(&working);
+    ai_conv_reset(&state_a.conv);
+    ai_conv_reset(&state_b.conv);
     TEST_END();
 }
 
@@ -2519,7 +2590,9 @@ int test_new_chat_then_switch_back_stays_empty(void)
     state_b.valid = 1;
 
     AiConversation working;
-    memcpy(&working, &state_a.conv, sizeof(AiConversation));
+
+    memset(&working, 0, sizeof(working));
+    ASSERT_EQ(ai_conv_copy(&working, &state_a.conv), 0);
 
     /* New Chat on A */
     ai_conv_reset(&working);
@@ -2527,16 +2600,19 @@ int test_new_chat_then_switch_back_stays_empty(void)
     state_a.valid = 1;
 
     /* Switch to B */
-    memcpy(&state_a.conv, &working, sizeof(AiConversation));
-    memcpy(&working, &state_b.conv, sizeof(AiConversation));
+    ASSERT_EQ(ai_conv_copy(&state_a.conv, &working), 0);
+    ASSERT_EQ(ai_conv_copy(&working, &state_b.conv), 0);
 
     /* Switch back to A */
-    memcpy(&state_b.conv, &working, sizeof(AiConversation));
-    memcpy(&working, &state_a.conv, sizeof(AiConversation));
+    ASSERT_EQ(ai_conv_copy(&state_b.conv, &working), 0);
+    ASSERT_EQ(ai_conv_copy(&working, &state_a.conv), 0);
 
     /* A is still empty */
     ASSERT_EQ(working.msg_count, 0);
     ASSERT_STR_EQ(working.model, "model");
+    ai_conv_reset(&working);
+    ai_conv_reset(&state_a.conv);
+    ai_conv_reset(&state_b.conv);
     TEST_END();
 }
 
@@ -2553,7 +2629,9 @@ int test_new_chat_preserves_model(void)
     state.valid = 1;
 
     AiConversation working;
-    memcpy(&working, &state.conv, sizeof(AiConversation));
+
+    memset(&working, 0, sizeof(working));
+    ASSERT_EQ(ai_conv_copy(&working, &state.conv), 0);
 
     ai_conv_reset(&working);
     ai_conv_reset(&state.conv);
@@ -2604,6 +2682,7 @@ int test_new_chat_multiple_sessions_all_isolated(void)
     ASSERT_EQ(states[2].conv.msg_count, 3);
     ASSERT_STR_EQ(states[2].conv.messages[1].content, "question-2");
     ASSERT_STR_EQ(states[2].conv.messages[2].content, "answer-2");
+    for (int i = 0; i < 3; i++) ai_conv_reset(&states[i].conv);
     TEST_END();
 }
 
@@ -2933,6 +3012,8 @@ int test_session_state_concurrent_busy(void)
     ASSERT_EQ(state_b.busy, 0);
     ASSERT_EQ(state_b.conv.msg_count, 3);
     ASSERT_STR_EQ(state_b.conv.messages[2].content, "answer-b");
+    ai_conv_reset(&state_a.conv);
+    ai_conv_reset(&state_b.conv);
     TEST_END();
 }
 
@@ -3107,6 +3188,8 @@ int test_session_state_switch_while_both_busy(void)
     ASSERT_EQ(state_b.busy, 0);
     ASSERT_STR_EQ(state_a.conv.messages[1].content, "answer-a");
     ASSERT_STR_EQ(state_b.conv.messages[1].content, "answer-b");
+    ai_conv_reset(&state_a.conv);
+    ai_conv_reset(&state_b.conv);
     TEST_END();
 }
 
@@ -3144,6 +3227,7 @@ int test_session_state_switch_back_restores_stream(void)
 
     free(state_a.stream_content);
     free(state_a.stream_thinking);
+    ai_conv_reset(&state_a.conv);
     TEST_END();
 }
 
@@ -3438,7 +3522,7 @@ int test_ai_build_body_tool_result_anthropic(void) {
     ASSERT_TRUE(strstr(buf, "\"role\":\"tool\"") == NULL);
 
     /* Cleanup */
-    free(conv.messages[2].tool_calls);
+    ai_conv_reset(&conv);
     TEST_END();
 }
 
@@ -3476,7 +3560,7 @@ int test_ai_build_body_assistant_tool_use_anthropic(void) {
     /* Should NOT have OpenAI tool_calls array */
     ASSERT_TRUE(strstr(buf, "\"tool_calls\"") == NULL);
 
-    free(conv.messages[1].tool_calls);
+    ai_conv_reset(&conv);
     TEST_END();
 }
 
@@ -3517,7 +3601,7 @@ int test_ai_build_body_tool_result_openai(void) {
     /* Must NOT use Anthropic tool_result format */
     ASSERT_TRUE(strstr(buf, "\"type\":\"tool_result\"") == NULL);
 
-    free(conv.messages[1].tool_calls);
+    ai_conv_reset(&conv);
     TEST_END();
 }
 
@@ -3555,7 +3639,7 @@ int test_ai_build_body_assistant_tool_use_openai(void) {
     /* Must NOT use Anthropic tool_use format */
     ASSERT_TRUE(strstr(buf, "\"type\":\"tool_use\"") == NULL);
 
-    free(conv.messages[1].tool_calls);
+    ai_conv_reset(&conv);
     TEST_END();
 }
 
@@ -3612,7 +3696,7 @@ int test_ai_build_body_tool_result_grouping_anthropic(void) {
     ASSERT_TRUE(strstr(buf, "result from tool_a") != NULL);
     ASSERT_TRUE(strstr(buf, "result from tool_b") != NULL);
 
-    free(conv.messages[1].tool_calls);
+    ai_conv_reset(&conv);
     TEST_END();
 }
 
@@ -3631,6 +3715,7 @@ int test_ai_build_body_tools_null_tools_json(void) {
                                             buf2, sizeof(buf2), 0, "anthropic");
     ASSERT_EQ((int)n1, (int)n2);
     ASSERT_STR_EQ(buf1, buf2);
+    ai_conv_reset(&conv);
     TEST_END();
 }
 
@@ -3650,6 +3735,7 @@ int test_ai_build_body_tools_with_tools_json(void) {
     ASSERT_TRUE(strstr(buf, "my_tool") != NULL);
     /* Top-level object still closes properly */
     ASSERT_EQ(buf[n - 1], '}');
+    ai_conv_reset(&conv);
     TEST_END();
 }
 
@@ -4432,7 +4518,7 @@ int test_save_text_tool_round(void)
         ASSERT_EQ(agentic_add_tool_results(c, calls, r, 3), 0);
         ai_conv_add(c, AI_ROLE_ASSISTANT, "done");
 
-        size_t n = ai_build_save_text(c, NULL, 0, buf, 8192);
+        size_t n = save_into(c, NULL, 0, 0, buf, 8192);
         ASSERT_TRUE(n > 0);
         const char *p_ai = strstr(buf, "--- AI ---\nchecking\n");
         const char *p_cmd = strstr(buf, "$ ls -la\n");
@@ -4457,7 +4543,7 @@ int test_save_text_tool_round(void)
 
         /* a buffer too small is cut, never overrun */
         char small[48];
-        size_t m = ai_build_save_text(c, NULL, 0, small, sizeof(small));
+        size_t m = save_into(c, NULL, 0, 0, small, sizeof(small));
         ASSERT_TRUE(m < sizeof(small));
         ASSERT_EQ(strlen(small), m);
     }
@@ -4550,7 +4636,7 @@ int test_save_text_tool_turns(void)
         tt_result(&r[1], &calls[1], page, NULL);
         ASSERT_EQ(agentic_add_tool_results(c, calls, r, 2), 0);
 
-        size_t n = ai_build_save_text(c, NULL, 0, buf, 8192);
+        size_t n = save_into(c, NULL, 0, 0, buf, 8192);
         ASSERT_TRUE(n > 0);
         const char *p_ai = strstr(buf, "--- AI ---\nChecking.\n");
         const char *p_ls = strstr(buf, "$ ls\n");
@@ -5018,7 +5104,7 @@ int test_body_moonshot_pinned_snapshot(void)
         ai_conv_set_system(c3, "You are a test.");
         ai_conv_add(c3, AI_ROLE_USER, "remove the build cache");
         ai_conv_add(c3, AI_ROLE_ASSISTANT, "I will clear it.\n[EXEC]rm -rf build[/EXEC]");
-        ASSERT_EQ(ai_conv_add_user_note(c3, NULL, 0, 0,
+        ASSERT_EQ(ai_conv_add_user_note(c3, NULL, 0,
                       "NOTE: 1 [EXEC] command(s) were NOT run because they exceed "
                       "the command policy ceiling."), 0);
         ASSERT_EQ(c3->messages[c3->msg_count - 1].nutshell_note, 1);
@@ -5232,5 +5318,139 @@ int test_body_deepseek_cut_refused_only_with_runcmd(void)
     }
     if (c) ai_conv_reset(c);
     free(buf); free(c);
+    TEST_END();
+}
+
+/* ---- Growable conversation storage (no message cap) ---- */
+
+int test_conv_grows_past_64(void)
+{
+    TEST_BEGIN();
+    AiConversation conv, copy, taken;
+    ai_conv_init(&conv, "m");
+    memset(&copy, 0, sizeof(copy));
+    memset(&taken, 0, sizeof(taken));
+    ASSERT_EQ(ai_conv_add(&conv, AI_ROLE_SYSTEM, "sys"), 0);
+    for (int i = 1; i < 200; i++) {
+        char text[32];
+        snprintf(text, sizeof(text), "message %d", i);
+        ASSERT_EQ(ai_conv_add(&conv, i % 2 ? AI_ROLE_USER : AI_ROLE_ASSISTANT, text), 0);
+    }
+    ASSERT_EQ(conv.msg_count, 200);
+    ASSERT_TRUE(conv.msg_cap >= 200);
+    ASSERT_STR_EQ(ai_msg_content(&conv.messages[150]), "message 150");
+
+    ASSERT_EQ(ai_conv_copy(&copy, &conv), 0);
+    ASSERT_EQ(copy.msg_count, 200);
+    ASSERT_TRUE(copy.messages != conv.messages);
+    for (int i = 0; i < 200; i++)
+        ASSERT_STR_EQ(ai_msg_content(&copy.messages[i]), ai_msg_content(&conv.messages[i]));
+
+    ai_conv_take(&taken, &conv);
+    ASSERT_EQ(taken.msg_count, 200);
+    ASSERT_STR_EQ(ai_msg_content(&taken.messages[150]), "message 150");
+    ASSERT_EQ(conv.msg_count, 0);
+    ASSERT_NULL(conv.messages);
+    ASSERT_EQ(conv.msg_cap, 0);
+
+    ai_conv_reset(&taken);
+    ASSERT_EQ(taken.msg_cap, 0);
+    ASSERT_NULL(taken.messages);
+    ai_conv_reset(&copy);
+    ai_conv_reset(&conv);
+    TEST_END();
+}
+
+/* A copy of a small conversation still gets AI_CONV_INITIAL_CAP slots. */
+int test_conv_copy_capacity(void)
+{
+    TEST_BEGIN();
+    AiConversation a, b;
+    ai_conv_init(&a, "m");
+    memset(&b, 0, sizeof(b));
+    ASSERT_EQ(ai_conv_copy(&b, &a), 0);   /* empty: nothing allocated */
+    ASSERT_EQ(b.msg_count, 0);
+    ai_conv_add(&a, AI_ROLE_USER, "x");
+    ASSERT_EQ(ai_conv_copy(&b, &a), 0);
+    ASSERT_EQ(b.msg_cap, AI_CONV_INITIAL_CAP);
+    ai_conv_reset(&a);
+    ai_conv_reset(&b);
+    TEST_END();
+}
+
+static int g_realloc_fail;
+
+static void *flaky_realloc(void *p, size_t n)
+{
+    return g_realloc_fail ? NULL : realloc(p, n);
+}
+
+int test_conv_add_oom_leaves_conv_intact(void)
+{
+    TEST_BEGIN();
+    AiConversation conv;
+    ai_conv_init(&conv, "m");
+    ai_conv_set_realloc_for_test(flaky_realloc);
+    g_realloc_fail = 0;
+    for (int i = 0; i < AI_CONV_INITIAL_CAP; i++) {
+        char text[32];
+        snprintf(text, sizeof(text), "keep %d", i);
+        ASSERT_EQ(ai_conv_add(&conv, AI_ROLE_USER, text), 0);
+    }
+    ASSERT_EQ(conv.msg_count, conv.msg_cap);
+    AiMessage *before = conv.messages;
+    const int cap = conv.msg_cap;
+
+    g_realloc_fail = 1;
+    ASSERT_EQ(ai_conv_add(&conv, AI_ROLE_USER, "lost"), -1);
+    ASSERT_EQ(ai_conv_reserve(&conv, 1), -1);
+    ASSERT_EQ(conv.msg_count, cap);
+    ASSERT_EQ(conv.msg_cap, cap);
+    ASSERT_TRUE(conv.messages == before);
+    ASSERT_STR_EQ(ai_msg_content(&conv.messages[0]), "keep 0");
+    ASSERT_STR_EQ(ai_msg_content(&conv.messages[cap - 1]), "keep 15");
+
+    /* growth works again once the allocator does */
+    g_realloc_fail = 0;
+    ASSERT_EQ(ai_conv_add(&conv, AI_ROLE_USER, "later"), 0);
+    ASSERT_EQ(conv.msg_cap, cap * 2);
+    ASSERT_STR_EQ(ai_msg_content(&conv.messages[0]), "keep 0");
+    ai_conv_set_realloc_for_test(NULL);
+    ai_conv_reset(&conv);
+    TEST_END();
+}
+
+/* Review Focus 3: a conversation over 512 KB saves whole. */
+int test_save_text_larger_than_body_max(void)
+{
+    TEST_BEGIN();
+    AiConversation conv;
+    ai_conv_init(&conv, "m");
+    ai_conv_add(&conv, AI_ROLE_SYSTEM, "sys");
+    char *big = (char *)malloc(16001);
+    ASSERT_NOT_NULL(big);
+    char last_marker[] = "THE-LAST-MESSAGE-ENDS-HERE";
+    for (int i = 0; i < 40; i++) {
+        memset(big, 'a' + (i % 26), 16000);
+        big[16000] = '\0';
+        if (i == 39)
+            memcpy(big + 16000 - sizeof(last_marker) + 1, last_marker, sizeof(last_marker) - 1);
+        ASSERT_EQ(ai_conv_add(&conv, i % 2 ? AI_ROLE_ASSISTANT : AI_ROLE_USER, big), 0);
+    }
+    size_t len = 0;
+    char *text = ai_build_save_text(&conv, NULL, 0, 0, &len);
+    ASSERT_NOT_NULL(text);
+    if (text) {
+        ASSERT_TRUE(len > (size_t)AI_BODY_MAX);
+        ASSERT_EQ(strlen(text), len);
+        ASSERT_TRUE(strstr(text, last_marker) != NULL);
+        char *tail_start = strstr(text, last_marker);
+        ASSERT_TRUE(tail_start != NULL && tail_start[sizeof(last_marker) - 1] == '\n');
+        /* the first message is whole too */
+        ASSERT_TRUE(strstr(text, "--- You ---\naaaa") != NULL);
+    }
+    free(text);
+    free(big);
+    ai_conv_reset(&conv);
     TEST_END();
 }

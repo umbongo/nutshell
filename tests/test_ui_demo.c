@@ -692,7 +692,7 @@ int test_ui_demo_voice_read_aloud(void)
         ASSERT_EQ(a1.count, 0);
         ChatMsgList l;
         chat_msg_list_init(&l);
-        chat_rebuild_replay(&l, &conv, NULL, NULL, NULL);
+        chat_rebuild_replay(&l, &conv, NULL, 0, NULL, NULL);
         ASSERT_EQ(chat_turn_refresh(&l, 1, 0), 2);   /* one button per turn */
         const ChatMsgItem *first_btn = NULL, *last_btn = NULL, *first_ai = NULL;
         int buttons = 0;

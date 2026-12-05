@@ -343,8 +343,11 @@ typedef struct {
 
     /* Thinking history: per-assistant-message thinking text.
      * Indexed by conv.messages[] index (only meaningful for ASSISTANT roles).
-     * Heap-allocated strings; NULL if no thinking for that message. */
-    char *thinking_history[AI_MAX_MESSAGES];
+     * Heap array of thinking_cap heap strings (NULL while thinking_cap is 0);
+     * NULL entry if no thinking for that message. Grown by
+     * ai_chat_thinking_set. */
+    char **thinking_history;
+    int thinking_cap;
 
     /* Live stream thinking accumulation (UI thread only) */
     char stream_thinking[AI_MSG_MAX];
@@ -563,14 +566,10 @@ AiConversation *ai_chat_owner_conv(AiChatData *d, AiSessionState *owner);
  * `owner` is still registered (its thread works on a copy of the
  * conversation, so a turn stored now would be lost by the take; inside
  * WM_AI_RESPONSE the stream is already finished and nothing defers).
- * `keep_free` is 1 when the text launches a request (the continue text), 0
- * otherwise. `owner` NULL means the panel's own conversation with no queue.
- * Returns the door's result (0 stored, 1 queued, 2 conversation full, -1
- * failed). On 2 a row is shown when `owner` is the displayed session: the
- * conversation-full notice for a launching text, "a Nutshell note was not
- * stored" otherwise; a background owner's list is not drawn. */
+ * `owner` NULL means the panel's own conversation with no queue.
+ * Returns the door's result (0 stored, 1 queued, -1 failed). */
 int ai_chat_owner_add_note(AiChatData *d, AiSessionState *owner,
-                           const char *text, int keep_free);
+                           const char *text);
 /* Record a command batch in `owner`'s run log (cmd_run_log.h), then remove it
  * from the owner's set and free it: the one way a command batch leaves the
  * set, so a rebuilt display can show what ran (spec 2026-11-05 run-command
@@ -588,8 +587,7 @@ void ai_chat_batch_record_oldest_if_full(AiChatData *d, AiSessionState *owner);
  * under `cause`: NO_SLOT, SESSION_GONE or SET_FULL), fitted to the budget and
  * stored in `owner`'s conversation against the open assistant tool turn, its
  * calls passed in the stored order so each part is recognised as run_command;
- * then runcmd_age_results and a flush of the owner's queued notes (keep_free
- * 0). The return of the store is handled as spec decision 25: 1, -1 and -2
+ * then runcmd_age_results and a flush of the owner's queued notes. The return of the store is handled as spec decision 25: 1 and a negative
  * each show a status row (the turn is already dropped on a negative one).
  * Appends the status row of spec decision 5 for `cause` when `owner` is
  * displayed (a background owner's list is not drawn; the rebuild shows the
@@ -640,11 +638,7 @@ void ai_chat_register_tools(AiChatData *d, const char *search_provider,
                             const char *search_url, int max_search_results,
                             int web_fetch_enabled);
 int  ai_chat_launch_stream_thread(AiChatData *d, const char *src);   /* 1 launched, 0 failed (a status row says why) */
-/* `keep_free`: the slots the flush of the owner's queued notes leaves free: 1
- * where a launch follows the abort (Retry: runcmd_cause_keep_free of RETRY),
- * 0 otherwise (Stop, New Chat, a closed session, the reaper, WM_DESTROY). */
-void ai_chat_abort_session_stream(AiChatData *d, AiSessionState *state,
-                                  int keep_free);
+void ai_chat_abort_session_stream(AiChatData *d, AiSessionState *state);
 void ai_chat_drain_stream_messages(HWND hwnd);
 void ai_chat_cancel_active_stream(AiChatData *d);
 void ai_chat_cancel_active_stream_why(AiChatData *d, AiReplyEnd why);
@@ -684,6 +678,10 @@ int ai_chat_unscale(int px, int dpi);
 int ai_chat_input_h(const AiChatData *d);
 void ai_chat_update_panel_state(AiChatData *d);
 void ai_chat_thinking_history_clear(AiChatData *d);
+/* Store a copy of `text` as the thinking of message `idx` (NULL clears it),
+ * growing thinking_history to idx + 1 entries. Returns 0, or -1 when `idx` is
+ * negative or out of memory (nothing stored). */
+int ai_chat_thinking_set(AiChatData *d, int idx, const char *text);
 
 /* Settle `batch`'s rows in the displayed list (chat_msg_batch_settle) and
  * remember it on the batch (CmdBatch.settled), which a rebuild reads. The one

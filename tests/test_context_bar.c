@@ -26,6 +26,7 @@ int test_context_tokens_single_message(void) {
     /* 40 chars / 4 = 10 tokens */
     ai_conv_add(&conv, AI_ROLE_USER, "1234567890123456789012345678901234567890");
     ASSERT_EQ(ai_context_estimate_tokens(&conv), 10);
+    ai_conv_reset(&conv);
     TEST_END();
 }
 
@@ -38,6 +39,7 @@ int test_context_tokens_multiple_messages(void) {
     ai_conv_add(&conv, AI_ROLE_ASSISTANT, "12345678"); /* 8 chars */
     /* 24 chars / 4 = 6 tokens */
     ASSERT_EQ(ai_context_estimate_tokens(&conv), 6);
+    ai_conv_reset(&conv);
     TEST_END();
 }
 
@@ -47,6 +49,7 @@ int test_context_tokens_rounding_down(void) {
     ai_conv_init(&conv, "test");
     ai_conv_add(&conv, AI_ROLE_USER, "123"); /* 3 chars / 4 = 0 */
     ASSERT_EQ(ai_context_estimate_tokens(&conv), 0);
+    ai_conv_reset(&conv);
     TEST_END();
 }
 

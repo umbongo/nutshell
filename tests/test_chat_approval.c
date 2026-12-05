@@ -570,6 +570,7 @@ int test_policy_raised_note_lands_last_in_the_conversation(void) {
     /* The stale blocked note is still there, one above it -- the real code
      * appends rather than rewriting history. */
     ASSERT_TRUE(strstr(conv.messages[last - 1].content, "NOT executed") != NULL);
+    ai_conv_reset(&conv);
     TEST_END();
 }
 

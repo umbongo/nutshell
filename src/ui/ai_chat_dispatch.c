@@ -32,29 +32,18 @@ AiConversation *ai_chat_owner_conv(AiChatData *d, AiSessionState *owner)
 }
 
 int ai_chat_owner_add_note(AiChatData *d, AiSessionState *owner,
-                           const char *text, int keep_free)
+                           const char *text)
 {
     if (!d || !text) return -1;
     AiConversation *conv = owner ? ai_chat_owner_conv(d, owner) : &d->conv;
     AiNoteQueue *q = owner ? &owner->notes : NULL;
     const int defer = owner &&
         ai_stream_table_find_owner(&d->streams, owner) != NULL;
-    const int rc = ai_conv_add_user_note(conv, q, defer, keep_free, text);
+    const int rc = ai_conv_add_user_note(conv, q, defer, text);
     if (rc < 0)   /* the note's text is never logged */
         DLOG(DLOG_AI, DLOG_WARN, 0, "note.door_failed",
-             "rc=%d keep_free=%d defer=%d displayed=%d", rc, keep_free,
-             defer, (!owner || owner == d->active_state) ? 1 : 0);
-    if (rc == 2 && (!owner || owner == d->active_state)) {
-        /* Nothing was stored or queued: say so, so no note is lost silently
-         * (spec decisions 19 and 24). */
-        chat_msg_append(&d->msg_list, CHAT_ITEM_STATUS,
-            keep_free > 0
-                ? "[conversation full: the command results were not sent; "
-                  "start a New Chat]"
-                : "[conversation full: a Nutshell note was not stored; "
-                  "start a New Chat]");
-        if (d->hChatList) chat_listview_invalidate(d->hChatList);
-    }
+             "rc=%d defer=%d displayed=%d", rc, defer,
+             (!owner || owner == d->active_state) ? 1 : 0);
     return rc;
 }
 
@@ -158,8 +147,7 @@ static void owner_status_row(AiChatData *d, const AiSessionState *owner,
 }
 
 /* Fit `res` (n results, heap) and store them against the owner's open tool
- * turn; age, flush the owner's notes (`keep_free` slots left free: 0 where
- * nothing relaunches, runcmd_cause_keep_free otherwise) and say what happened: the
+ * turn; age, flush the owner's notes and say what happened: the
  * row for the store's return and `cause_row` (RUNCMD_ROW_NONE: none) when the
  * results are stored. Each row is shown when the owner is displayed and, with
  * the turn kept, recorded in the owner's run log keyed to that reply (R64), so
@@ -168,17 +156,20 @@ static void owner_status_row(AiChatData *d, const AiSessionState *owner,
  * live view drew none of its run_command calls, and the rebuild draws none),
  * 0 for the results of a card's batch.
  * The caller frees `res` and each content. Returns the store's return (0, 1,
- * -1, -2). */
+ * negative: out of memory). */
 static int runcmd_store_results(AiChatData *d, AiSessionState *owner,
                                 AiToolResult *res, int n,
                                 RunCmdStatusRow cause_row, int cause_n,
-                                int keep_free, int no_card)
+                                int no_card)
 {
     AiConversation *conv = ai_chat_owner_conv(d, owner);
     const AiMessage *turn = ai_conv_open_tool_turn(conv);
     if (!turn) return -1;
-    /* The key of the record, taken now: a negative return frees the turn. */
+    /* Everything read from the turn is taken now: a negative return frees it,
+     * and the append grows (and moves) the message array, so `turn` is not
+     * read after the store. */
     const int reply_msg = (int)(turn - conv->messages);
+    const AiToolCall *turn_calls = turn->tool_calls;
     const uint32_t reply_hash = cmd_run_log_reply_hash(
         ai_msg_content(turn), turn->content_len, turn->tool_calls,
         turn->n_tool_calls);
@@ -191,9 +182,9 @@ static int runcmd_store_results(AiChatData *d, AiSessionState *owner,
     /* The stored turn's calls, in result order: without them no part is
      * recognised as run_command (framed, aged, exempt from the cap). A negative
      * return frees the turn, so nothing below reads it. */
-    const int rc = agentic_add_tool_results(conv, turn->tool_calls, res, n);
+    const int rc = agentic_add_tool_results(conv, turn_calls, res, n);
     if (rc >= 0) runcmd_age_results(conv);
-    (void)ai_conv_flush_notes(conv, &owner->notes, keep_free);
+    (void)ai_conv_flush_notes(conv, &owner->notes);
 
     char rows[CMD_RUN_STATUS_ROWS][CMD_RUN_STATUS_MAX];
     const char *texts[CMD_RUN_STATUS_ROWS];
@@ -201,12 +192,10 @@ static int runcmd_store_results(AiChatData *d, AiSessionState *owner,
     RunCmdStatusRow kinds[2];
     int ks = 0;
     if (rc == 1) kinds[ks++] = RUNCMD_ROW_REDUCED;
-    else if (rc == -1) kinds[ks++] = RUNCMD_ROW_FULL;
     else if (rc < 0) kinds[ks++] = RUNCMD_ROW_STORE_FAILED;
     if (rc >= 0 && cause_row != RUNCMD_ROW_NONE) kinds[ks++] = cause_row;
     for (int k = 0; k < ks; k++) {
-        if (runcmd_status_text(kinds[k], kinds[k] == RUNCMD_ROW_FULL ? n : cause_n,
-                               rows[nt], sizeof(rows[nt])) == 0)
+        if (runcmd_status_text(kinds[k], cause_n, rows[nt], sizeof(rows[nt])) == 0)
             continue;
         owner_status_row(d, owner, rows[nt]);
         texts[nt] = rows[nt];
@@ -247,7 +236,7 @@ void ai_chat_runcmd_answer_reply(AiChatData *d, AiSessionState *owner,
     else if (cause == RUNCMD_CAUSE_SET_FULL) row = RUNCMD_ROW_SET_FULL;
     else if (cause == RUNCMD_CAUSE_NO_SLOT) row = RUNCMD_ROW_NO_SLOT;
     /* "N refused" counts every call of the reply: none of them could run. */
-    (void)runcmd_store_results(d, owner, res, n, row, n, 0, 1);
+    (void)runcmd_store_results(d, owner, res, n, row, n, 1);
     free_results(res, n);
     runcmd_reply_free(r);
 }
@@ -268,14 +257,11 @@ void ai_chat_runcmd_answer_oom(AiChatData *d, AiSessionState *owner)
             owner_status_row(d, owner, row);
         return;
     }
-    (void)runcmd_store_results(d, owner, res, n, RUNCMD_ROW_PLANNER_OOM, n, 0, 1);
+    (void)runcmd_store_results(d, owner, res, n, RUNCMD_ROW_PLANNER_OOM, n, 1);
     free_results(res, n);
 }
 
 /* ---- run_command: the one end of a batch (spec decisions 8, 9 and 10) ---- */
-
-static const char RUNCMD_NO_ROOM_ROW[] =
-    "[conversation full: the command results were not sent; start a New Chat]";
 
 /* Read back the output of the call whose entry is `entry` (once: the capture's
  * own flag makes every later call a no-op). UI thread only: it reads the
@@ -299,7 +285,6 @@ void ai_chat_runcmd_finish(AiChatData *d, AiSessionState *owner, CmdBatch *batch
     const int user_acted = batch->user_acted;
     const RunCmdReply *r = batch->runcmd;
     int stored = 0;
-    int room = 0;
 
     if (r && runcmd_cause_captures(cause) && displayed) {
         /* The terminal may be gone (SESSION_ENDED, PANEL_CLOSED): no capture
@@ -311,20 +296,13 @@ void ai_chat_runcmd_finish(AiChatData *d, AiSessionState *owner, CmdBatch *batch
     }
 
     if (r && runcmd_cause_appends(cause)) {
-        AiConversation *conv = ai_chat_owner_conv(d, owner);
-        /* R45: the owner's queue, read here on the UI thread. Taken before the
-         * append, as the budget below is. The assistant tool turn is already
-         * stored, so only the results and the reply are still to come (not the
-         * stream thread's pre-store check, which counts the turn as well). */
-        room = agentic_room_for_finish(conv, &owner->notes);
         const int n = r->n_calls;
         /* 64 results are about 40 KB: on the heap. */
         AiToolResult *res = (AiToolResult *)calloc((size_t)(n > 0 ? n : 1),
                                                    sizeof(*res));
         if (res && runcmd_build_results(r, &batch->q, cause, res) == n) {
             const int rc = runcmd_store_results(d, owner, res, n,
-                                                RUNCMD_ROW_NONE, 0,
-                                                runcmd_cause_keep_free(cause), 0);
+                                                RUNCMD_ROW_NONE, 0, 0);
             stored = (rc >= 0);
         } else {
             /* No answer could be built: the one that needs no plan, else the
@@ -345,11 +323,9 @@ void ai_chat_runcmd_finish(AiChatData *d, AiSessionState *owner, CmdBatch *batch
      * relaunch, so a batch waiting behind this one is not stranded and the
      * activity line does not keep reading "Executing". */
     int launched = 0;
-    if (runcmd_finish_relaunches(cause, displayed, owner->busy, stored, room))
+    if (runcmd_finish_relaunches(cause, displayed, owner->busy, stored))
         launched = ai_chat_send_tool_results(d, !user_acted);
     if (!launched) {
-        if (runcmd_cause_relaunches(cause) && displayed && stored && !room)
-            chat_msg_append(&d->msg_list, CHAT_ITEM_STATUS, RUNCMD_NO_ROOM_ROW);
         /* No request follows: the activity line must not keep reading
          * "Executing" for a command that is no longer running. */
         if (displayed && d->activity.phase == ACTIVITY_EXECUTING) {

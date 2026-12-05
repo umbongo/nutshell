@@ -21,7 +21,7 @@
 typedef enum { VCS_IDLE = 0, VCS_LISTENING, VCS_HEARING, VCS_ENDING, VCS_WORKING,
                VCS_SPEAKING } VoiceConvState;
 typedef enum { VCP_NONE = 0, VCP_BACKGROUND, VCP_DIALOG } VoiceConvPause;
-typedef enum { VSS_SENT = 0, VSS_BUSY, VSS_NO_SESSION, VSS_FULL, VSS_LAUNCH_FAILED,
+typedef enum { VSS_SENT = 0, VSS_BUSY, VSS_NO_SESSION, VSS_LAUNCH_FAILED,
                VSS_EMPTY } VoiceSendStatus;
 typedef enum { VCARD_COMMAND = 0, VCARD_WRITE, VCARD_OTHER } VoiceCardKind;
 typedef enum { VCX_PANEL_CLOSED = 1, VCX_OFF, VCX_SETTINGS, VCX_LOCK, VCX_CHAT_CHANGED,
@@ -78,7 +78,7 @@ typedef enum { VCH_NONE = 0, VCH_LISTENING, VCH_HEARING, VCH_SENDING, VCH_TRANSC
                VCH_LIVE_UNAVAILABLE, VCH_LIVE_STOPPED, VCH_AI_FAILED,
                VCH_SPEAKING_MUTED } VoiceConvHeader;
 typedef enum { VCN_NONE = 0, VCN_END_SETTINGS, VCN_END_LOCK, VCN_END_SILENCE, VCN_END_CHAT,
-               VCN_END_STUCK, VCN_BUSY, VCN_NO_SESSION, VCN_FULL, VCN_LAUNCH, VCN_NO_SPEECH } VoiceConvNote;
+               VCN_END_STUCK, VCN_BUSY, VCN_NO_SESSION, VCN_LAUNCH, VCN_NO_SPEECH } VoiceConvNote;
 typedef enum { VCPH_NONE = 0, VCPH_APPROVE_COMMAND, VCPH_APPROVE_WRITE, VCPH_APPROVE_OTHER,
                VCPH_NOT_SENT, VCPH_WENT_WRONG } VoiceConvPhrase;
 typedef struct { unsigned actions; VoiceConvHeader header; VoiceConvNote note;

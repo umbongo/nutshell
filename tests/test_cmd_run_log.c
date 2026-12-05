@@ -504,12 +504,12 @@ int test_cmd_run_reply_index_rule(void)
     /* Stored, last message an assistant turn: its index. */
     ASSERT_EQ(cmd_run_reply_index(1, 5, 1), 4);
     ASSERT_EQ(cmd_run_reply_index(1, 1, 1), 0);
-    ASSERT_EQ(cmd_run_reply_index(1, AI_MAX_MESSAGES, 1), AI_MAX_MESSAGES - 1);
+    ASSERT_EQ(cmd_run_reply_index(1, 200, 1), 199);
 
-    /* The add failed (a full conversation): the last message is an older
+    /* The add failed (out of memory): the last message is an older
      * turn, never the reply. */
     ASSERT_EQ(cmd_run_reply_index(0, 5, 1), -1);
-    ASSERT_EQ(cmd_run_reply_index(0, AI_MAX_MESSAGES, 1), -1);
+    ASSERT_EQ(cmd_run_reply_index(0, 200, 1), -1);
 
     /* Last message is a user turn. */
     ASSERT_EQ(cmd_run_reply_index(1, 5, 0), -1);
