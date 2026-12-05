@@ -42,13 +42,15 @@ DEP_INC   = -I$(VCPKG_INC)
 DEP_LIB   = -L$(VCPKG_LIB)
 ZLIB      = -lzlib
 LINK_MODE =
-# mingw-w64 13 headers (Ubuntu 26.04 cross-compiler): GCC checks the builtin printf
-# family with its own ms_printf format, which rejects %z (and -Werror then fails the
-# build) even though the headers route these calls to __mingw_printf and its gnu_printf
-# checking; the same code built clean against 11.0.1. Without the builtin the header's
-# declaration, and so the correct check, applies. Runtime is unchanged: same CRT, same
-# __mingw_* printf. Not needed with the MSYS2 toolchain, so only set here.
-FMT_FIX   = -fno-builtin-printf -fno-builtin-fprintf -fno-builtin-sprintf -fno-builtin-snprintf
+# mingw-w64 13 headers (Ubuntu 26.04 cross-compiler) declare the printf/scanf family
+# with an asm label to __mingw_* (gnu_printf checking) instead of defining them inline,
+# so GCC's builtin for each name now checks the same call a second time with its
+# ms_printf/ms_scanf format, which rejects %z and %hh (-Werror then fails the build).
+# Dropping the builtin leaves only the header's gnu_printf check. Runtime is unchanged:
+# same CRT (msvcrt.dll), same __mingw_* callees. vsnprintf/vsprintf are inline in the
+# header and unaffected. Not set for the MSYS2 toolchain (unproven there).
+FMT_FIX   = -fno-builtin-printf -fno-builtin-fprintf -fno-builtin-sprintf -fno-builtin-snprintf \
+            -fno-builtin-vprintf -fno-builtin-vfprintf -fno-builtin-scanf -fno-builtin-fscanf -fno-builtin-sscanf
 EXE       =
 endif
 
