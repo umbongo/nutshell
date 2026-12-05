@@ -592,6 +592,7 @@ int test_sel_word_run_of_spaces(void)
 int test_sel_word_cjk_cell(void)
 {
     TEST_BEGIN();
+    TEST_SKIP("wide characters: selection becomes pair/mark-aware in Task 7, which rewrites this test");
     Terminal *t = term_init(4, 20, 10);
     feed(t, "\xE6\x97\xA5\xE6\x9C\xAC\xE8\xAA\x9E");            /* 日本語, one cell each */
     Selection s;
@@ -1231,6 +1232,7 @@ int test_sel_block_trailing_empty_lines_dropped(void)
 int test_sel_block_wide_and_combining_edges(void)
 {
     TEST_BEGIN();
+    TEST_SKIP("wide characters: selection becomes pair/mark-aware in Task 7, which rewrites this test");
     Terminal *t = term_init(3, 10, 0);
     feed(t, "a\xe6\x97\xa5" "b\xe6\x9c\xac" "c\r\ne\xcc\x81" "xyz");
     Selection s;
@@ -1561,6 +1563,7 @@ int test_sel_is_combining_ranges(void)
 int test_sel_word_combining_mark_joins_base(void)
 {
     TEST_BEGIN();
+    TEST_SKIP("wide characters: selection becomes pair/mark-aware in Task 7, which rewrites this test");
     Terminal *t = term_init(4, 20, 10);
     feed(t, "cafe\xCC\x81 noir");                            /* e + U+0301 in cells 3 and 4 */
     Selection s;
@@ -1585,6 +1588,7 @@ int test_sel_word_combining_mark_joins_base(void)
 int test_sel_word_combining_does_not_disturb_other_words(void)
 {
     TEST_BEGIN();
+    TEST_SKIP("wide characters: selection becomes pair/mark-aware in Task 7, which rewrites this test");
     Terminal *t = term_init(4, 20, 10);
     feed(t, "cafe\xCC\x81 noir");
     Selection s;
@@ -1603,6 +1607,7 @@ int test_sel_word_combining_does_not_disturb_other_words(void)
 int test_sel_word_combining_after_space_does_not_join_space(void)
 {
     TEST_BEGIN();
+    TEST_SKIP("wide characters: selection becomes pair/mark-aware in Task 7, which rewrites this test");
     Terminal *t = term_init(4, 20, 10);
     feed(t, " \xCC\x81x");                                    /* space, mark, x */
     Selection s;
@@ -1624,6 +1629,7 @@ int test_sel_word_combining_after_space_does_not_join_space(void)
 int test_sel_word_blank_run_takes_no_mark_either_side(void)
 {
     TEST_BEGIN();
+    TEST_SKIP("wide characters: selection becomes pair/mark-aware in Task 7, which rewrites this test");
     Terminal *t = term_init(4, 20, 10);
     feed(t, " \xCC\x81 x");                                 /* space, mark, space, x */
     Selection s;

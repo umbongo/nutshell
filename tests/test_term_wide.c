@@ -352,3 +352,320 @@ int test_scrollback_eviction_and_clear_free_marks(void) {
     }
     TEST_END();
 }
+
+/* ---- Task 4: printing wide characters and marks ---- */
+
+static TermCell cell(Terminal *t, int r, int c) {
+    return srow(t, r)->cells[c];
+}
+
+static void feed(Terminal *t, const char *s) {
+    term_process(t, s, strlen(s));
+}
+
+static bool pair_at(Terminal *t, int r, int c, uint32_t lead) {
+    return cell(t, r, c).codepoint == lead && cell(t, r, c + 1).codepoint == TERM_CELL_CONT;
+}
+
+#define ZHONG "\xe4\xb8\xad"      /* U+4E2D */
+#define WEN   "\xe6\x96\x87"      /* U+6587 */
+#define ACUTE "\xcc\x81"          /* U+0301 */
+
+int test_wide_advances_two(void) {
+    TEST_BEGIN();
+    Terminal *t = term_init(5, 10, 10);
+    feed(t, ZHONG);
+    ASSERT_EQ(cell(t, 0, 0).codepoint, 0x4E2Du);
+    ASSERT_EQ(cell(t, 0, 1).codepoint, TERM_CELL_CONT);
+    ASSERT_TRUE(memcmp(&srow(t, 0)->cells[0].attr, &srow(t, 0)->cells[1].attr, sizeof(TermAttr)) == 0);
+    ASSERT_EQ(t->cursor.col, 2);
+    ASSERT_EQ(srow(t, 0)->len, 2);
+    ASSERT_TRUE(term_check_pairs(t));
+    term_free(t);
+    TEST_END();
+}
+
+int test_wide_at_last_column_pads(void) {
+    TEST_BEGIN();
+    Terminal *t = term_init(5, 10, 10);
+    feed(t, "aaaaaaaaa" ZHONG);
+    ASSERT_EQ(cell(t, 0, 9).codepoint, 0u);
+    ASSERT_TRUE(srow(t, 0)->wide_pad);
+    ASSERT_TRUE(srow(t, 1)->wrapped);
+    ASSERT_TRUE(pair_at(t, 1, 0, 0x4E2Du));
+    ASSERT_EQ(t->cursor.row, 1);
+    ASSERT_EQ(t->cursor.col, 2);
+    ASSERT_TRUE(term_check_pairs(t));
+    term_free(t);
+    TEST_END();
+}
+
+int test_wide_after_pending_wrap(void) {
+    TEST_BEGIN();
+    Terminal *t = term_init(5, 10, 10);
+    feed(t, "aaaaaaaaaa" ZHONG);
+    ASSERT_TRUE(pair_at(t, 1, 0, 0x4E2Du));
+    ASSERT_FALSE(srow(t, 0)->wide_pad);
+    ASSERT_EQ(cell(t, 0, 9).codepoint, (uint32_t)'a');
+    ASSERT_TRUE(term_check_pairs(t));
+    term_free(t);
+    TEST_END();
+}
+
+int test_wide_last_row_below_region(void) {
+    TEST_BEGIN();
+    Terminal *t = term_init(24, 80, 10);
+    feed(t, "\033[1;5r\033[24;80H");
+    feed(t, ZHONG);
+    ASSERT_EQ(t->cursor.row, 23);
+    ASSERT_EQ(cell(t, 23, 79).codepoint, 0u);
+    ASSERT_TRUE(srow(t, 23)->wide_pad);
+    ASSERT_TRUE(pair_at(t, 23, 0, 0x4E2Du));
+    ASSERT_FALSE(srow(t, 23)->wrapped);
+    ASSERT_EQ(t->lines_count, 24);
+    ASSERT_TRUE(term_check_pairs(t));
+    term_free(t);
+    TEST_END();
+}
+
+int test_wide_insert_mode_shifts_two(void) {
+    TEST_BEGIN();
+    Terminal *t = term_init(5, 10, 10);
+    feed(t, "abc\033[1;2H\033[4h" ZHONG);
+    ASSERT_EQ(cell(t, 0, 0).codepoint, (uint32_t)'a');
+    ASSERT_TRUE(pair_at(t, 0, 1, 0x4E2Du));
+    ASSERT_EQ(cell(t, 0, 3).codepoint, (uint32_t)'b');
+    ASSERT_EQ(cell(t, 0, 4).codepoint, (uint32_t)'c');
+    ASSERT_EQ(srow(t, 0)->len, 5);
+    ASSERT_TRUE(term_check_pairs(t));
+    term_free(t);
+    TEST_END();
+}
+
+int test_wide_overwrite_lead(void) {
+    TEST_BEGIN();
+    Terminal *t = term_init(5, 10, 10);
+    feed(t, ZHONG "\rx");
+    ASSERT_EQ(cell(t, 0, 0).codepoint, (uint32_t)'x');
+    ASSERT_EQ(cell(t, 0, 1).codepoint, 0u);
+    ASSERT_TRUE(term_check_pairs(t));
+    term_free(t);
+    TEST_END();
+}
+
+int test_wide_overwrite_continuation(void) {
+    TEST_BEGIN();
+    Terminal *t = term_init(5, 10, 10);
+    feed(t, ZHONG "\033[1;2Hx");
+    ASSERT_EQ(cell(t, 0, 0).codepoint, 0u);
+    ASSERT_EQ(cell(t, 0, 1).codepoint, (uint32_t)'x');
+    ASSERT_TRUE(term_check_pairs(t));
+    term_free(t);
+    TEST_END();
+}
+
+int test_wide_over_continuation(void) {
+    TEST_BEGIN();
+    Terminal *t = term_init(5, 10, 10);
+    feed(t, ZHONG ZHONG "\033[1;2H" WEN);
+    ASSERT_EQ(cell(t, 0, 0).codepoint, 0u);
+    ASSERT_TRUE(pair_at(t, 0, 1, 0x6587u));
+    ASSERT_EQ(cell(t, 0, 3).codepoint, 0u);
+    ASSERT_TRUE(term_check_pairs(t));
+    term_free(t);
+    TEST_END();
+}
+
+int test_wide_bs_moves_one(void) {
+    TEST_BEGIN();
+    Terminal *t = term_init(5, 10, 10);
+    feed(t, ZHONG "\b");
+    ASSERT_EQ(t->cursor.col, 1);
+    ASSERT_TRUE(term_check_pairs(t));
+    term_free(t);
+    TEST_END();
+}
+
+int test_wide_one_column_terminal(void) {
+    TEST_BEGIN();
+    Terminal *t = term_init(5, 1, 0);
+    feed(t, ZHONG);
+    ASSERT_EQ(cell(t, 0, 0).codepoint, 0x4E2Du);
+    ASSERT_EQ(t->cursor.col, 1);
+    ASSERT_TRUE(term_check_pairs(t));
+    term_free(t);
+    TEST_END();
+}
+
+int test_wide_split_across_calls(void) {
+    TEST_BEGIN();
+    Terminal *t = term_init(5, 10, 10);
+    const char *s = ZHONG;
+    for (int i = 0; i < 3; i++) term_process(t, s + i, 1);
+    ASSERT_TRUE(pair_at(t, 0, 0, 0x4E2Du));
+    ASSERT_EQ(t->cursor.col, 2);
+    ASSERT_TRUE(term_check_pairs(t));
+    term_free(t);
+    TEST_END();
+}
+
+int test_wide_mark_after_narrow(void) {
+    TEST_BEGIN();
+    Terminal *t = term_init(5, 10, 10);
+    feed(t, "e" ACUTE);
+    const uint32_t *m = NULL;
+    ASSERT_EQ(cell(t, 0, 0).codepoint, (uint32_t)'e');
+    ASSERT_EQ(term_marks_get(srow(t, 0), 0, &m), 1);
+    ASSERT_EQ(m[0], 0x301u);
+    ASSERT_EQ(t->cursor.col, 1);
+    ASSERT_TRUE(term_check_pairs(t));
+    term_free(t);
+    TEST_END();
+}
+
+int test_wide_mark_after_pair(void) {
+    TEST_BEGIN();
+    Terminal *t = term_init(5, 10, 10);
+    feed(t, ZHONG ACUTE);
+    ASSERT_EQ(marks_at(srow(t, 0), 0), 1);
+    ASSERT_EQ(marks_at(srow(t, 0), 1), 0);
+    ASSERT_EQ(t->cursor.col, 2);
+    ASSERT_TRUE(term_check_pairs(t));
+    term_free(t);
+    TEST_END();
+}
+
+int test_wide_mark_pending_wrap(void) {
+    TEST_BEGIN();
+    Terminal *t = term_init(5, 10, 10);
+    feed(t, "aaaaaaaaaa" ACUTE);
+    ASSERT_EQ(marks_at(srow(t, 0), 9), 1);
+    ASSERT_EQ(t->cursor.col, 10);
+    ASSERT_EQ(t->cursor.row, 0);
+    ASSERT_FALSE(srow(t, 1)->wrapped);
+    ASSERT_TRUE(term_check_pairs(t));
+    term_free(t);
+    TEST_END();
+}
+
+int test_wide_mark_pending_wrap_after_pair(void) {
+    TEST_BEGIN();
+    Terminal *t = term_init(5, 10, 10);
+    feed(t, "aaaaaaaa" ZHONG ACUTE);
+    ASSERT_EQ(t->cursor.col, 10);
+    ASSERT_EQ(marks_at(srow(t, 0), 8), 1);
+    ASSERT_EQ(marks_at(srow(t, 0), 9), 0);
+    ASSERT_TRUE(term_check_pairs(t));
+    term_free(t);
+    TEST_END();
+}
+
+int test_wide_mark_after_blank(void) {
+    TEST_BEGIN();
+    Terminal *t = term_init(5, 10, 10);
+    feed(t, "\033[1;3H" ACUTE);
+    ASSERT_EQ(cell(t, 0, 1).codepoint, (uint32_t)' ');
+    ASSERT_EQ(marks_at(srow(t, 0), 1), 1);
+    ASSERT_EQ(srow(t, 0)->len, 2);
+    ASSERT_EQ(t->cursor.col, 2);
+    ASSERT_TRUE(term_check_pairs(t));
+    term_free(t);
+    TEST_END();
+}
+
+int test_wide_mark_col0_wrapped_row(void) {
+    TEST_BEGIN();
+    Terminal *t = term_init(5, 10, 10);
+    feed(t, "aaaaaaaaaab\r" ACUTE);
+    ASSERT_TRUE(srow(t, 1)->wrapped);
+    ASSERT_EQ(marks_at(srow(t, 0), 9), 1);
+    ASSERT_EQ(marks_at(srow(t, 1), 0), 0);
+    ASSERT_EQ(t->cursor.col, 0);
+    ASSERT_TRUE(term_check_pairs(t));
+    term_free(t);
+    TEST_END();
+}
+
+int test_wide_mark_col0_after_padded_row(void) {
+    TEST_BEGIN();
+    Terminal *t = term_init(5, 10, 10);
+    feed(t, "aaaaaaa" ZHONG ZHONG "\r" ACUTE);
+    ASSERT_TRUE(srow(t, 0)->wide_pad);
+    ASSERT_EQ(marks_at(srow(t, 0), 7), 1);
+    ASSERT_EQ(marks_at(srow(t, 0), 9), 0);
+    ASSERT_EQ(marks_at(srow(t, 0), 8), 0);
+    ASSERT_TRUE(term_check_pairs(t));
+    term_free(t);
+    TEST_END();
+}
+
+int test_wide_mark_col0_fresh_row(void) {
+    TEST_BEGIN();
+    Terminal *t = term_init(5, 10, 10);
+    feed(t, ACUTE);
+    ASSERT_EQ(cell(t, 0, 0).codepoint, 0x301u);
+    ASSERT_EQ(marks_at(srow(t, 0), 0), 0);
+    ASSERT_EQ(t->cursor.col, 1);
+    ASSERT_TRUE(term_check_pairs(t));
+    term_free(t);
+    TEST_END();
+}
+
+int test_wide_write_clears_marks(void) {
+    TEST_BEGIN();
+    Terminal *t = term_init(5, 10, 10);
+    feed(t, "e" ACUTE "\rx");
+    ASSERT_EQ(cell(t, 0, 0).codepoint, (uint32_t)'x');
+    ASSERT_EQ(marks_at(srow(t, 0), 0), 0);
+    ASSERT_TRUE(term_check_pairs(t));
+    term_free(t);
+    TEST_END();
+}
+
+int test_wide_zwj_family_three_pairs(void) {
+    TEST_BEGIN();
+    Terminal *t = term_init(5, 10, 10);
+    feed(t, "\xf0\x9f\x91\xa8\xe2\x80\x8d\xf0\x9f\x91\xa9\xe2\x80\x8d\xf0\x9f\x91\xa7");
+    ASSERT_TRUE(pair_at(t, 0, 0, 0x1F468u));
+    ASSERT_TRUE(pair_at(t, 0, 2, 0x1F469u));
+    ASSERT_TRUE(pair_at(t, 0, 4, 0x1F467u));
+    ASSERT_EQ(marks_at(srow(t, 0), 0), 1);
+    ASSERT_EQ(marks_at(srow(t, 0), 2), 1);
+    ASSERT_EQ(marks_at(srow(t, 0), 4), 0);
+    ASSERT_EQ(t->cursor.col, 6);
+    ASSERT_TRUE(term_check_pairs(t));
+    term_free(t);
+    TEST_END();
+}
+
+int test_wide_vs16_heart_one_cell(void) {
+    TEST_BEGIN();
+    Terminal *t = term_init(5, 10, 10);
+    feed(t, "\xe2\x9d\xa4\xef\xb8\x8f");
+    const uint32_t *m = NULL;
+    ASSERT_EQ(cell(t, 0, 0).codepoint, 0x2764u);
+    ASSERT_EQ(term_marks_get(srow(t, 0), 0, &m), 1);
+    ASSERT_EQ(m[0], 0xFE0Fu);
+    ASSERT_EQ(t->cursor.col, 1);
+    ASSERT_TRUE(term_check_pairs(t));
+    term_free(t);
+    TEST_END();
+}
+
+int test_wide_ascii_unchanged(void) {
+    TEST_BEGIN();
+    Terminal *t = term_init(5, 20, 10);
+    feed(t, "hello\tworld\r\nhello\tworld\r\n");
+    for (int r = 0; r < 2; r++) {
+        const char *want = "hello\0\0\0world";
+        for (int c = 0; c < 13; c++)
+            ASSERT_EQ(cell(t, r, c).codepoint, (uint32_t)(unsigned char)want[c]);
+        ASSERT_EQ(srow(t, r)->len, 13);
+        ASSERT_EQ(marks_at(srow(t, r), 0), 0);
+    }
+    ASSERT_EQ(t->cursor.row, 2);
+    ASSERT_EQ(t->cursor.col, 0);
+    ASSERT_TRUE(term_check_pairs(t));
+    term_free(t);
+    TEST_END();
+}
