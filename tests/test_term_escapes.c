@@ -632,3 +632,476 @@ int test_term_ich_raises_len(void) {
     term_free(t);
     TEST_END();
 }
+
+/* ---- CSI prefix and intermediate bytes ----
+ * A CSI sequence that starts with '<', '=' or '>' or carries an intermediate
+ * byte (0x20-0x2F) is a different control function from the plain sequence
+ * with the same final byte. ESC[>4m is xterm's modifyOtherKeys reset, not
+ * SGR 4: run as SGR it underlined every cell written afterwards. */
+
+static uint8_t cell_flags(Terminal *t, int row, int col) {
+    return t->lines[term_screen_to_phys(t, row)]->cells[col].attr.flags;
+}
+
+int test_term_csi_gt_m_is_not_sgr(void) {
+    TEST_BEGIN();
+    Terminal *t = term_init(5, 20, 20);
+    feed(t, "\x1B[>4mA");               /* modifyOtherKeys reset */
+    ASSERT_EQ(cell_flags(t, 0, 0) & TERM_ATTR_UNDERLINE, 0);
+    feed(t, "\x1B[>4;2mB");             /* modifyOtherKeys level 2 */
+    ASSERT_EQ(cell_flags(t, 0, 1) & (TERM_ATTR_UNDERLINE | TERM_ATTR_DIM), 0);
+    feed(t, "\x1B[>1mC");               /* would be bold */
+    ASSERT_EQ(cell_flags(t, 0, 2) & TERM_ATTR_BOLD, 0);
+    ASSERT_EQ(t->current_attr.flags, 0);
+    term_free(t);
+    TEST_END();
+}
+
+int test_term_csi_gt_m_does_not_reset_sgr(void) {
+    TEST_BEGIN();
+    Terminal *t = term_init(5, 20, 20);
+    feed(t, "\x1B[1m\x1B[>m\x1B[>0mA"); /* ESC[>m is not SGR 0 either */
+    ASSERT_TRUE((cell_flags(t, 0, 0) & TERM_ATTR_BOLD) != 0);
+    term_free(t);
+    TEST_END();
+}
+
+int test_term_csi_prefixed_u_keeps_cursor(void) {
+    TEST_BEGIN();
+    /* The kitty keyboard protocol's push, pop, set and query all end in
+     * 'u'; none is SCORC (restore cursor). */
+    static const char *const seqs[] = {
+        "\x1B[<u", "\x1B[<1u", "\x1B[>1u", "\x1B[=1;1u", "\x1B[?u"
+    };
+    for (size_t i = 0; i < sizeof seqs / sizeof seqs[0]; i++) {
+        Terminal *t = term_init(10, 20, 20);
+        feed(t, "\x1B[s");              /* save at 0,0 */
+        feed(t, "\x1B[4;6H");
+        feed(t, seqs[i]);
+        ASSERT_EQ(t->cursor.row, 3);
+        ASSERT_EQ(t->cursor.col, 5);
+        term_free(t);
+    }
+    TEST_END();
+}
+
+int test_term_csi_private_other_finals_ignored(void) {
+    TEST_BEGIN();
+    Terminal *t = term_init(10, 20, 20);
+    feed(t, "\x1B[?4mA");               /* XTQMODKEYS, not SGR 4 */
+    ASSERT_EQ(cell_flags(t, 0, 0) & TERM_ATTR_UNDERLINE, 0);
+    feed(t, "\x1B[4;6H\x1B[?1;2r");     /* XTRESTORE, not DECSTBM */
+    ASSERT_EQ(t->cursor.row, 3);
+    ASSERT_EQ(t->scroll_top, 0);
+    ASSERT_EQ(t->scroll_bot, 9);        /* run as DECSTBM it would be 1 */
+    term_free(t);
+    TEST_END();
+}
+
+int test_term_csi_intermediate_ignored(void) {
+    TEST_BEGIN();
+    Terminal *t = term_init(10, 20, 20);
+    feed(t, "abc\r");
+    feed(t, "\x1B[2 @");                /* SL (shift left), not ICH */
+    ASSERT_EQ(cp(t, 0, 0), (uint32_t)'a');
+    feed(t, "\x1B[2 q");                /* DECSCUSR */
+    feed(t, "\x1B[!p");                 /* DECSTR */
+    feed(t, "\x1B[4;6H\x1B[2;5$r");     /* DECCARA, not DECSTBM */
+    ASSERT_EQ(t->scroll_top, 0);
+    ASSERT_EQ(t->scroll_bot, 9);
+    ASSERT_EQ(t->cursor.row, 3);
+    ASSERT_EQ(t->cursor.col, 5);
+    ASSERT_EQ(cp(t, 0, 0), (uint32_t)'a');
+    term_free(t);
+    TEST_END();
+}
+
+int test_term_csi_ignore_does_not_leak(void) {
+    TEST_BEGIN();
+    Terminal *t = term_init(10, 20, 20);
+    feed(t, "\x1B[>4m\x1B[4mA");        /* the plain SGR after it still runs */
+    ASSERT_TRUE((cell_flags(t, 0, 0) & TERM_ATTR_UNDERLINE) != 0);
+    feed(t, "\x1B[0m\x1B[>c\x1B[>0q\x1B[?25l");
+    ASSERT_EQ(t->cursor.visible, false);
+    feed(t, "\x1B[<u\x1B[?25h");
+    ASSERT_EQ(t->cursor.visible, true);
+    feed(t, "\x1B[s\x1B[4;6H\x1B[>1u\x1B[u");
+    ASSERT_EQ(t->cursor.row, 0);        /* plain ESC[u still restores */
+    term_free(t);
+    TEST_END();
+}
+
+int test_term_csi_prefix_split_across_reads(void) {
+    TEST_BEGIN();
+    Terminal *t = term_init(5, 20, 20);
+    feed(t, "\x1B[>");
+    feed(t, "4");
+    feed(t, "mA");
+    ASSERT_EQ(cell_flags(t, 0, 0) & TERM_ATTR_UNDERLINE, 0);
+    term_free(t);
+    TEST_END();
+}
+
+int test_term_csi_private_erase_still_runs(void) {
+    TEST_BEGIN();
+    /* DECSED and DECSEL (ESC[?J, ESC[?K) erase like ED and EL here, and the
+     * private modes keep working. */
+    Terminal *t = term_init(5, 20, 20);
+    feed(t, "abc\x1B[1;1H\x1B[?K");
+    ASSERT_TRUE(cp(t, 0, 0) != (uint32_t)'a');
+    feed(t, "abc\x1B[?2J");
+    ASSERT_TRUE(cp(t, 0, 0) != (uint32_t)'a');
+    feed(t, "\x1B[?1049h");
+    ASSERT_TRUE(t->alt_screen_active);
+    feed(t, "\x1B[?1049l");
+    ASSERT_TRUE(!t->alt_screen_active);
+    term_free(t);
+    TEST_END();
+}
+
+int test_term_private_mode_multi_param(void) {
+    TEST_BEGIN();
+    Terminal *t = term_init(5, 20, 20);
+    feed(t, "\x1B[?25l");
+    ASSERT_TRUE(!t->cursor.visible);
+    feed(t, "\x1B[?12;25h");
+    ASSERT_TRUE(t->cursor.visible);
+    feed(t, "\x1B[?1049h\x1B[?25h");
+    ASSERT_TRUE(t->alt_screen_active);
+    feed(t, "\x1B[?1049;25l");
+    ASSERT_TRUE(!t->alt_screen_active);
+    ASSERT_TRUE(!t->cursor.visible);
+    term_free(t);
+    TEST_END();
+}
+
+int test_term_mouse_modes_from_parser(void) {
+    TEST_BEGIN();
+    Terminal *t = term_init(5, 20, 20);
+    feed(t, "\x1B[?1000;1006h");
+    ASSERT_EQ(t->mouse.tracking, MOUSE_TRACK_NORMAL);
+    ASSERT_TRUE(t->mouse.sgr);
+    feed(t, "\x1B[?1003h");
+    ASSERT_EQ(t->mouse.tracking, MOUSE_TRACK_ANY);
+    feed(t, "\x1B[?1000l");
+    ASSERT_EQ(t->mouse.tracking, MOUSE_TRACK_NONE);
+    ASSERT_TRUE(t->mouse.alt_scroll);
+    feed(t, "\x1B[?1007l");
+    ASSERT_TRUE(!t->mouse.alt_scroll);
+    term_free(t);
+    TEST_END();
+}
+
+int test_term_reset_clears_mouse_modes(void) {
+    TEST_BEGIN();
+    Terminal *t = term_init(5, 20, 20);
+    feed(t, "\x1B[?1003;1006h\x1B[?1007l");
+    feed(t, "\x1B" "c");
+    ASSERT_EQ(t->mouse.tracking, MOUSE_TRACK_NONE);
+    ASSERT_TRUE(!t->mouse.sgr);
+    ASSERT_TRUE(t->mouse.alt_scroll);
+    term_free(t);
+    TEST_END();
+}
+
+int test_term_reset_mouse_helper(void) {
+    TEST_BEGIN();
+    Terminal *t = term_init(5, 20, 20);
+    feed(t, "\x1B[?25l\x1B[?2004h\x1B[?1002;1006h");
+    ASSERT_EQ(t->mouse.tracking, MOUSE_TRACK_BUTTON);
+    term_reset_mouse(t);
+    ASSERT_EQ(t->mouse.tracking, MOUSE_TRACK_NONE);
+    ASSERT_TRUE(!t->mouse.sgr);
+    ASSERT_TRUE(t->mouse.alt_scroll);
+    ASSERT_TRUE(!t->cursor.visible);
+    ASSERT_TRUE(t->bracketed_paste_mode);
+    term_free(t);
+    TEST_END();
+}
+
+int test_term_alt_exit_keeps_mouse_modes(void) {
+    TEST_BEGIN();
+    Terminal *t = term_init(5, 20, 20);
+    feed(t, "\x1B[?1049h\x1B[?1000h\x1B[?1049l");
+    ASSERT_EQ(t->mouse.tracking, MOUSE_TRACK_NORMAL);
+    term_free(t);
+    TEST_END();
+}
+
+/* ---- Parser: controls inside sequences, ESC intermediates, strings ---- */
+
+/* Feed a string whole (split == 0) or one byte per term_process call. */
+static void feed_mode(Terminal *t, const char *s, int split) {
+    size_t n = strlen(s);
+    if (!split) { term_process(t, s, n); return; }
+    for (size_t i = 0; i < n; i++) term_process(t, s + i, 1);
+}
+
+static int is_blank(Terminal *t, int row, int col) {
+    uint32_t c = cp(t, row, col);
+    return c == 0 || c == (uint32_t)' ';
+}
+
+static int row_is_blank(Terminal *t, int row, int cols) {
+    for (int c = 0; c < cols; c++) if (!is_blank(t, row, c)) return 0;
+    return 1;
+}
+
+int test_term_c0_inside_csi_executes(void) {
+    TEST_BEGIN();
+    for (int split = 0; split < 2; split++) {
+        Terminal *t = term_init(24, 80, 20);
+        feed_mode(t, "AAA\r\nBBB\r\nCCC", split);
+        feed_mode(t, "\x1b[H", split);
+        uint32_t seq = t->erase_seq;
+        feed_mode(t, "\x1b[\nJ", split);
+        ASSERT_EQ(cp(t, 0, 0), (uint32_t)'A');
+        ASSERT_TRUE(row_is_blank(t, 1, 80));
+        ASSERT_TRUE(row_is_blank(t, 2, 80));
+        ASSERT_EQ(t->cursor.row, 1);
+        ASSERT_EQ((int)t->erase_seq, (int)seq);
+        term_free(t);
+    }
+    TEST_END();
+}
+
+int test_term_esc_inside_csi_restarts(void) {
+    TEST_BEGIN();
+    for (int split = 0; split < 2; split++) {
+        Terminal *t = term_init(24, 80, 20);
+        feed_mode(t, "\x1b[1", split);
+        feed_mode(t, "\x1b[1mX", split);
+        ASSERT_EQ(cp(t, 0, 0), (uint32_t)'X');
+        ASSERT_TRUE((cell_flags(t, 0, 0) & TERM_ATTR_BOLD) != 0);
+        ASSERT_TRUE(is_blank(t, 0, 1));
+        term_free(t);
+    }
+    TEST_END();
+}
+
+int test_term_can_sub_cancel(void) {
+    TEST_BEGIN();
+    Terminal *t = term_init(24, 80, 20);
+    feed(t, "\x1b[1\x18mX");
+    ASSERT_EQ(cp(t, 0, 0), (uint32_t)'m');
+    ASSERT_EQ(cp(t, 0, 1), (uint32_t)'X');
+    ASSERT_EQ(cell_flags(t, 0, 1) & TERM_ATTR_BOLD, 0);
+    feed(t, "Z");
+    ASSERT_EQ(cp(t, 0, 2), (uint32_t)'Z');
+    ASSERT_EQ(t->state, TERM_STATE_NORMAL);
+    term_free(t);
+
+    static const char *const cases[] = {
+        "\x1b[1\x1a", "\x1b\x18", "\x1b(\x1a", "\x1bPxyz\x18"
+    };
+    for (size_t i = 0; i < sizeof cases / sizeof cases[0]; i++) {
+        t = term_init(24, 80, 20);
+        feed(t, cases[i]);
+        feed(t, "Z");
+        ASSERT_EQ(cp(t, 0, 0), (uint32_t)'Z');
+        ASSERT_TRUE(is_blank(t, 0, 1));
+        term_free(t);
+    }
+
+    t = term_init(24, 80, 20);
+    feed(t, "\x1b]2;abc\x18Z");
+    ASSERT_STR_EQ(t->title, "");
+    ASSERT_EQ(cp(t, 0, 0), (uint32_t)'Z');
+    term_free(t);
+    TEST_END();
+}
+
+int test_term_esc_esc_restarts(void) {
+    TEST_BEGIN();
+    Terminal *t = term_init(24, 80, 20);
+    feed(t, "junk");
+    feed(t, "\x1b\x1b[2J");
+    ASSERT_TRUE(row_is_blank(t, 0, 80));
+    term_free(t);
+    TEST_END();
+}
+
+int test_term_c0_inside_esc_executes(void) {
+    TEST_BEGIN();
+    Terminal *t = term_init(24, 80, 20);
+    feed(t, "\x1b\n[1mX");
+    ASSERT_EQ(cp(t, 1, 0), (uint32_t)'X');
+    ASSERT_TRUE((cell_flags(t, 1, 0) & TERM_ATTR_BOLD) != 0);
+    term_free(t);
+    TEST_END();
+}
+
+int test_term_esc_intermediates_swallowed(void) {
+    TEST_BEGIN();
+    static const char *const cases[] = {
+        "\x1b(B", "\x1b#8", "\x1b F", "\x1b((B"
+    };
+    for (int split = 0; split < 2; split++) {
+        for (size_t i = 0; i < sizeof cases / sizeof cases[0]; i++) {
+            Terminal *t = term_init(24, 80, 20);
+            feed_mode(t, cases[i], split);
+            feed_mode(t, "Z", split);
+            ASSERT_EQ(cp(t, 0, 0), (uint32_t)'Z');
+            ASSERT_TRUE(is_blank(t, 0, 1));
+            ASSERT_EQ(t->state, TERM_STATE_NORMAL);
+            term_free(t);
+        }
+    }
+    TEST_END();
+}
+
+int test_term_dcs_xtgettcap_swallowed(void) {
+    TEST_BEGIN();
+    for (int split = 0; split < 2; split++) {
+        Terminal *t = term_init(24, 80, 20);
+        feed_mode(t, "\x1bP+q544e\x1b\\Z", split);
+        ASSERT_EQ(cp(t, 0, 0), (uint32_t)'Z');
+        ASSERT_TRUE(is_blank(t, 0, 1));
+        term_free(t);
+    }
+    TEST_END();
+}
+
+int test_term_apc_pm_sos_swallowed_with_bel(void) {
+    TEST_BEGIN();
+    static const char *const cases[] = {
+        "\x1b_Gf=24;\x07" "AAAA\x1b\\Z", "\x1b^pm\x07x\x1b\\Z",
+        "\x1bXsos\x07x\x1b\\Z"
+    };
+    for (size_t i = 0; i < sizeof cases / sizeof cases[0]; i++) {
+        Terminal *t = term_init(24, 80, 20);
+        feed(t, cases[i]);
+        ASSERT_EQ(cp(t, 0, 0), (uint32_t)'Z');
+        ASSERT_TRUE(is_blank(t, 0, 1));
+        term_free(t);
+    }
+    TEST_END();
+}
+
+int test_term_string_ended_by_csi(void) {
+    TEST_BEGIN();
+    Terminal *t = term_init(24, 80, 20);
+    feed(t, "\x1bPabc\x1b[1mX");
+    ASSERT_EQ(cp(t, 0, 0), (uint32_t)'X');
+    ASSERT_TRUE((cell_flags(t, 0, 0) & TERM_ATTR_BOLD) != 0);
+    term_free(t);
+    TEST_END();
+}
+
+int test_term_osc_c0_not_stored(void) {
+    TEST_BEGIN();
+    Terminal *t = term_init(24, 80, 20);
+    feed(t, "\x1b]2;ab\ncd\x07");
+    ASSERT_STR_EQ(t->title, "abcd");
+    ASSERT_EQ(t->cursor.row, 0);
+    term_free(t);
+    TEST_END();
+}
+
+int test_term_osc_esc_then_csi(void) {
+    TEST_BEGIN();
+    Terminal *t = term_init(24, 80, 20);
+    feed(t, "\x1b]2;t\x1b[1mX");
+    ASSERT_STR_EQ(t->title, "t");
+    ASSERT_EQ(cp(t, 0, 0), (uint32_t)'X');
+    ASSERT_TRUE((cell_flags(t, 0, 0) & TERM_ATTR_BOLD) != 0);
+    term_free(t);
+    TEST_END();
+}
+
+int test_term_large_apc_split_reads(void) {
+    TEST_BEGIN();
+    Terminal *t = term_init(24, 80, 20);
+    char buf[4096];
+    memset(buf, 'A', sizeof buf);
+    feed(t, "\x1b_G");
+    for (size_t sent = 0; sent < 1048576u; sent += sizeof buf)
+        term_process(t, buf, sizeof buf);
+    feed(t, "\x1b\\after");
+    ASSERT_EQ(cp(t, 0, 0), (uint32_t)'a');
+    ASSERT_EQ(cp(t, 0, 1), (uint32_t)'f');
+    ASSERT_EQ(cp(t, 0, 2), (uint32_t)'t');
+    ASSERT_EQ(cp(t, 0, 3), (uint32_t)'e');
+    ASSERT_EQ(cp(t, 0, 4), (uint32_t)'r');
+    int found = 0;
+    for (int r = 0; r < 24; r++)
+        for (int c = 0; c < 80; c++)
+            if (cp(t, r, c) == (uint32_t)'A') found = 1;
+    ASSERT_TRUE(!found);
+    ASSERT_EQ(t->state, TERM_STATE_NORMAL);
+    term_free(t);
+    TEST_END();
+}
+
+int test_term_esc_cuts_csi_not_straight_after_home(void) {
+    TEST_BEGIN();
+    for (int split = 0; split < 2; split++) {
+        Terminal *t = term_init(10, 20, 20);
+        feed_mode(t, "abc\x1b[5;5H", split);
+        uint32_t seq = t->erase_seq;
+        feed_mode(t, "\x1b[H\x1b[1\x1b[J", split);   /* the ESC cuts the CSI short */
+        ASSERT_EQ((int)t->erase_seq, (int)seq);
+        feed_mode(t, "\x1b[H\x1b[J", split);          /* a real clear still counts */
+        ASSERT_EQ((int)t->erase_seq, (int)seq + 1);
+        term_free(t);
+    }
+    TEST_END();
+}
+
+int test_term_del_inside_sequences_ignored(void) {
+    TEST_BEGIN();
+    for (int split = 0; split < 2; split++) {
+        Terminal *t = term_init(24, 80, 20);
+        feed_mode(t, "\x1b[1\x7f" "mX", split);
+        ASSERT_EQ(cp(t, 0, 0), (uint32_t)'X');
+        ASSERT_TRUE((cell_flags(t, 0, 0) & TERM_ATTR_BOLD) != 0);
+        ASSERT_TRUE(is_blank(t, 0, 1));
+        term_free(t);
+
+        t = term_init(24, 80, 20);
+        feed_mode(t, "\x1b\x7f[1mX", split);
+        ASSERT_EQ(cp(t, 0, 0), (uint32_t)'X');
+        ASSERT_TRUE((cell_flags(t, 0, 0) & TERM_ATTR_BOLD) != 0);
+        term_free(t);
+    }
+    TEST_END();
+}
+
+int test_term_esc_inter_controls_and_ends(void) {
+    TEST_BEGIN();
+    for (int split = 0; split < 2; split++) {
+        /* C0 inside ESC_INTER executes and the sequence goes on */
+        Terminal *t = term_init(24, 80, 20);
+        feed_mode(t, "\x1b(\nBZ", split);
+        ASSERT_EQ(cp(t, 1, 0), (uint32_t)'Z');
+        ASSERT_EQ(t->state, TERM_STATE_NORMAL);
+        term_free(t);
+
+        /* CAN cancels: the B is printed */
+        t = term_init(24, 80, 20);
+        feed_mode(t, "\x1b(\x18" "BZ", split);
+        ASSERT_EQ(cp(t, 0, 0), (uint32_t)'B');
+        ASSERT_EQ(cp(t, 0, 1), (uint32_t)'Z');
+        term_free(t);
+
+        /* a byte >= 0x80 ends the sequence without printing it */
+        t = term_init(24, 80, 20);
+        feed_mode(t, "\x1b(\xc3Z", split);
+        ASSERT_EQ(t->state, TERM_STATE_NORMAL);
+        ASSERT_EQ(cp(t, 0, 0), (uint32_t)'Z');
+        ASSERT_TRUE(cp(t, 0, 1) == 0 || cp(t, 0, 1) == (uint32_t)' ');
+        term_free(t);
+    }
+    TEST_END();
+}
+
+int test_term_osc_ended_by_esc_split(void) {
+    TEST_BEGIN();
+    Terminal *t = term_init(24, 80, 20);
+    feed_mode(t, "\x1b]2;t\x1b[1mX", 1);
+    ASSERT_STR_EQ(t->title, "t");
+    ASSERT_EQ(cp(t, 0, 0), (uint32_t)'X');
+    ASSERT_TRUE((cell_flags(t, 0, 0) & TERM_ATTR_BOLD) != 0);
+    term_free(t);
+    TEST_END();
+}

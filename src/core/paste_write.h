@@ -6,9 +6,10 @@
 
 /*
  * Writes pasted text to a transport in chunks instead of one byte per call.
- * A paste over SSH used to be one channel write per byte; each write flips
- * the session to blocking mode and back (src/term/ssh_channel.c), so a large
- * paste cost thousands of those round trips.
+ * A paste over SSH used to be one channel write per byte, each a round trip
+ * through the transport. An SSH write now queues the bytes (src/term/
+ * ssh_channel.c, src/core/out_queue.h), and a write returns -1 when the
+ * queue is full, which stops the paste.
  *
  * Line ends are mapped the way paste_chunk_write() always did: '\r' is
  * dropped, and '\n' becomes '\r' when `local` is set (a console child reads

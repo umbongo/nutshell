@@ -324,8 +324,10 @@ int test_key_backspace_ssh(void)
 {
     TEST_BEGIN();
     char out[KEY_ENCODE_MAX];
+    /* DEL, as xterm and PuTTY send: a Linux tty's erase character. BS made
+     * a program with no line editor of its own (nslookup, cat) echo ^H. */
     size_t n = key_encode(NSK_BACKSPACE, 0, 0, 0, out, sizeof(out));
-    ASSERT_TRUE(bytes_eq(out, n, "\x08"));
+    ASSERT_TRUE(bytes_eq(out, n, "\x7f"));
     TEST_END();
 }
 
@@ -343,7 +345,7 @@ int test_key_backspace_alt_ssh(void)
     TEST_BEGIN();
     char out[KEY_ENCODE_MAX];
     size_t n = key_encode(NSK_BACKSPACE, 0, NSK_MOD_ALT, 0, out, sizeof(out));
-    ASSERT_TRUE(bytes_eq(out, n, "\x1b\x08"));
+    ASSERT_TRUE(bytes_eq(out, n, "\x1b\x7f"));
     TEST_END();
 }
 
@@ -360,10 +362,30 @@ int test_key_backspace_ctrl_shift_ignored(void)
 {
     TEST_BEGIN();
     char out[KEY_ENCODE_MAX];
-    size_t n = key_encode(NSK_BACKSPACE, 0, NSK_MOD_CTRL | NSK_MOD_SHIFT, 0, out, sizeof(out));
-    ASSERT_TRUE(bytes_eq(out, n, "\x08"));
+    /* Shift changes nothing on either transport. */
+    size_t n = key_encode(NSK_BACKSPACE, 0, NSK_MOD_SHIFT, 0, out, sizeof(out));
+    ASSERT_TRUE(bytes_eq(out, n, "\x7f"));
+    n = key_encode(NSK_BACKSPACE, 0, NSK_MOD_SHIFT, NSK_FLAG_LOCAL, out, sizeof(out));
+    ASSERT_TRUE(bytes_eq(out, n, "\x7f"));
+    /* Ctrl changes nothing in a local session. */
     n = key_encode(NSK_BACKSPACE, 0, NSK_MOD_CTRL | NSK_MOD_SHIFT, NSK_FLAG_LOCAL, out, sizeof(out));
     ASSERT_TRUE(bytes_eq(out, n, "\x7f"));
+    n = key_encode(NSK_BACKSPACE, 0, NSK_MOD_CTRL, NSK_FLAG_LOCAL, out, sizeof(out));
+    ASSERT_TRUE(bytes_eq(out, n, "\x7f"));
+    TEST_END();
+}
+
+int test_key_backspace_ctrl_ssh_sends_bs(void)
+{
+    TEST_BEGIN();
+    char out[KEY_ENCODE_MAX];
+    /* Ctrl+Backspace is the way to send BS (^H) to a host that wants it. */
+    size_t n = key_encode(NSK_BACKSPACE, 0, NSK_MOD_CTRL, 0, out, sizeof(out));
+    ASSERT_TRUE(bytes_eq(out, n, "\x08"));
+    n = key_encode(NSK_BACKSPACE, 0, NSK_MOD_CTRL | NSK_MOD_SHIFT, 0, out, sizeof(out));
+    ASSERT_TRUE(bytes_eq(out, n, "\x08"));
+    n = key_encode(NSK_BACKSPACE, 0, NSK_MOD_CTRL | NSK_MOD_ALT, 0, out, sizeof(out));
+    ASSERT_TRUE(bytes_eq(out, n, "\x1b\x08"));
     TEST_END();
 }
 
@@ -627,7 +649,9 @@ int test_key_unknown_flag_bits_ignored(void)
 {
     TEST_BEGIN();
     char out[KEY_ENCODE_MAX];
-    size_t n = key_encode(NSK_BACKSPACE, 0, 0, 0xF0u, out, sizeof(out));
+    /* Ctrl+Backspace is the one key whose bytes NSK_FLAG_LOCAL changes:
+     * BS here shows the unknown bits did not read as that flag. */
+    size_t n = key_encode(NSK_BACKSPACE, 0, NSK_MOD_CTRL, 0xF0u, out, sizeof(out));
     ASSERT_TRUE(bytes_eq(out, n, "\x08"));
     TEST_END();
 }

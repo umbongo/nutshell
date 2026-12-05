@@ -46,6 +46,13 @@ static const ProfileHelp TABLE[PH_COUNT] = {
        "Automatic (the first choice) picks one installed on this PC: "
        "PowerShell 7, Windows PowerShell, Git Bash, MSYS2 bash or cmd, in "
        "that order."),
+    PH(PH_RESIZE, "Resize",
+       "What stays in place when the window is resized. A Windows server "
+       "(OpenSSH for Windows) redraws its screen from the top after a resize, "
+       "so the top line must stay put or the redraw overwrites lines. "
+       "Auto-detect does that when the server says it is OpenSSH for Windows. "
+       "Off keeps the bottom line in place, as before; On always keeps the "
+       "top line."),
     PH(PH_AI_NOTES, "AI Notes",
        "Notes about this server for the AI assistant, such as what it is used "
        "for or what to avoid, up to about 400 words. They are sent to your AI "

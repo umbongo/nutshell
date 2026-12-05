@@ -147,6 +147,17 @@ dirty across `RENDER_STUCK_DIRTY_PAINTS` consecutive paints (a named constant in
 it writes one line per episode. That is the 2026-10-14 background tab that drove 22,000 no-op
 paints announcing itself instead of being found afterwards.
 
+The `term` category's resize events (ConPTY anchoring,
+`2026-12-05-conpty-anchor-design.md` section 6.2):
+
+| Event | Level | Fields |
+|---|---|---|
+| `term.resize` | Debug | `rows_before`, `rows`, `cols_before`, `cols`, `lines_before`, `lines`, `alt`, then `cursor_before=r,c`, `cursor=r,c` (0-based), `anchor` (`top`/`bottom`: the terminal's mode; the alt screen always reflows bottom), `dropped` (rows the reflow dropped, oldest first; on the alt screen the alt buffer's count, the saved primary's drop is not logged), `why` (`size`, `dpi`, `zoom`, `ai_dock`, `settings`, `sync`, `other`) |
+| `resize.send` | Debug | `shell` category for a local session, `ssh` for SSH and telnet: `cols`, `rows`, `edge` (`direct`, `lead`, `trail`, `flush`) |
+| `ssh.anchor` | Info | `mode`, `windows` (`yes`/`no`: the banner names OpenSSH for Windows), `banner`, `anchor`: the Resize setting, the server's identification string and the anchor the session took; `banner` shows `-` unless "Include terminal content" is on |
+
+`issue.term` ends with `anchor=top|bottom` (`-` when unknown).
+
 Other categories start with a deliberately small set of sites (`app.start`, `config.load`,
 `crash`; `resize`, `alt_screen.*`, `rx` counts; `stream.*`, `tool.call`, `dispatch.*`;
 `connect.*`, `hostkey`; `resolve`, `spawn`, `exit`), added to as diagnoses need them. The

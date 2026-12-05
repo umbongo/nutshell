@@ -56,8 +56,11 @@ BEGIN
     LTEXT           "Shell (blank = automatic):", IDC_STATIC_SHELL, 198, 40, 160, 8
     COMBOBOX        IDC_EDIT_SHELL,                   198,  52, 320, 100, CBS_DROPDOWN | CBS_AUTOHSCROLL | WS_VSCROLL | WS_TABSTOP
 
-    RTEXT           "AI Notes:",        -1,           191, 153,  42,   8
-    EDITTEXT        IDC_EDIT_AI_NOTES,                237, 150, 267, 117, ES_MULTILINE | ES_AUTOVSCROLL | ES_WANTRETURN
+    RTEXT           "Resize:",          IDC_STATIC_ANCHOR,181, 152,  52,   8
+    COMBOBOX        IDC_COMBO_ANCHOR,                 237, 150, 281,  60, CBS_DROPDOWNLIST | WS_VSCROLL | WS_TABSTOP
+
+    RTEXT           "AI Notes:",        -1,           191, 171,  42,   8
+    EDITTEXT        IDC_EDIT_AI_NOTES,                237, 168, 267,  99, ES_MULTILINE | ES_AUTOVSCROLL | ES_WANTRETURN
 
     PUSHBUTTON      "Save",             IDC_BTN_SAVE, 198, 282,  50,  14
     DEFPUSHBUTTON   "Connect",          IDOK,         412, 282,  55,  14

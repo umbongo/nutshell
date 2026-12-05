@@ -83,6 +83,11 @@ int ssh_auth_kbdint(SshSession *s, const char *user, SshKbdCtx *ctx);
  * interactive.  NULL-safe. */
 void ssh_session_set_keepalive(SshSession *s, int interval_s);
 
+/* The server's identification line, as libssh2 holds it (with or without the
+ * "SSH-2.0-" prefix), or NULL for NULL or when there is none.  Valid while the
+ * session lives. */
+const char *ssh_session_banner(const SshSession *s);
+
 /* Sets libssh2's API timeout for blocking calls on this session; 0 means no
  * limit.  NULL-safe. */
 void ssh_session_set_timeout(SshSession *s, long ms);

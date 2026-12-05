@@ -1,4 +1,5 @@
 #include "tooltip.h"
+#include "write_stall.h"
 #include <stdio.h>
 #include <string.h>
 
@@ -66,4 +67,15 @@ void tooltip_build_text(TabStatus status,
                    "Logging: %s\n\n"
                    "[L] = toggle session logging",
                    nm, h, u, state_str, dur, log_str);
+}
+
+void tooltip_append_stall(char *buf, size_t n, size_t queued)
+{
+    if (!buf || n == 0) return;
+    size_t len = strlen(buf);
+    if (len >= n) return;
+    (void)snprintf(buf + len, n - len,
+                   "\nWaiting for the server to accept input: %llu KB not sent yet. "
+                   "Close the tab to give up.",
+                   (unsigned long long)write_stall_kb(queued));
 }

@@ -114,7 +114,13 @@ size_t key_encode(NsKey key, unsigned char ch, unsigned int mods,
 
     case NSK_BACKSPACE: {
         size_t p = 0;
-        unsigned char base = (flags & NSK_FLAG_LOCAL) ? 0x7Fu : 0x08u;
+        /* DEL, as xterm and PuTTY send: it is the erase character of a
+         * Linux tty, so a program with no line editor of its own (nslookup,
+         * cat) erases instead of echoing ^H. Over SSH or telnet Ctrl sends
+         * BS, for a host that wants that. A local session sends DEL with
+         * or without Ctrl, as it did before. */
+        unsigned char base = 0x7Fu;
+        if ((mods & NSK_MOD_CTRL) && !(flags & NSK_FLAG_LOCAL)) base = 0x08u;
         if (mods & NSK_MOD_ALT) buf[p++] = 0x1B;
         buf[p++] = (char)base;
         len = p;

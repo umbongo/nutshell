@@ -347,13 +347,24 @@ feature's design still needs my approval before it is built, and a release tag
 still needs my word.
 
 **Keep the Windows test log** (same rule: "keep a log of what needs to be
-tested that you can guide me on when I say I'm ready to test"). Every pull
+tested that you can guide me on when I say I'm ready to test"). A pull
 request that changes `src/` adds a file `docs/test-log/vX.Y.Z-<topic>.md`
-listing what it leaves unrun on Windows: what to do, what to expect, what to
-note if it fails (the format is in `docs/test-log/README.md`). When I say I am
-ready to test, take me through the open files one group at a time, newest
-build first, record each result in the file, and move a file whose checks all
-passed to `docs/test-log/done/`.
+for the checks only a person on Windows can make, and only those (my rule of
+2026-12-05: "I dont want to run manual tests if i can avoid it"). A check
+belongs there when no automated suite (`make test`, `wintest`,
+`selftest-wine`, the hosted checks) can reach it: what Wine does not show
+(Win32 windows and dialogs, DPI, the title bar, sound, audio devices, speech,
+cancelling a blocked WinHTTP call), a real server, device or provider, or how
+something looks and feels. Nothing the automated tests already prove goes in.
+A change they cover exactly adds no file, and its pull request body says so in
+one line. Each check says what to do, what to expect and what to note if it
+fails (the format is in `docs/test-log/README.md`). When I say I am ready to
+test, take me through the open files one group at a time, newest build first,
+record each result in the file, and move a file whose checks are all settled
+to `docs/test-log/done/`. When I confirm that everyday use has shown a check's
+behaviour, record it as passed through use, quoting what I said, without a
+test session; a check an automated test proves exactly is closed as not
+needed, naming the test.
 
 `Sanitizers`, `Lint` and `Fuzz` (`.github/workflows/quality.yml`) are
 deterministic, expected green before a merge and not in the ruleset; the

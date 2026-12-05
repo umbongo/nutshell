@@ -676,7 +676,8 @@ function New-NutshellTestEnv {
                          SSH one, each a hashtable of the same fields
                          New-NutshellTestEnv itself writes (name/host/port/
                          username/auth_type/password/key_path/ai_notes, plus
-                         kind/shell/platform -- see src/config/loader.c's
+                         kind/shell/platform/top_anchor ("auto", "on" or "off";
+                         the generated profile leaves it to Auto) -- see src/config/loader.c's
                          profile loader for the full field list). Missing
                          fields are left out of the JSON, so the app's own
                          config_profile_new() defaults apply (kind "ssh",
@@ -735,7 +736,7 @@ function New-NutshellTestEnv {
         markdown_render_enabled = $true; ai_max_context_lines = 1000
         ai_tool_timeout_sec = 60; ai_tool_auto_rounds = 3
         auto_connect = $false; auto_connect_session = ""
-        paste_confirm = $true; open_session_manager_at_start = $false
+        paste_confirm = $true; clear_erases_scrollback = $true; open_session_manager_at_start = $false
         ai_policy_default = "read/none"
         voice_enabled = $false; voice_stt_use_ai = $true
         voice_stt_provider = "openai"; voice_stt_url = ""; voice_stt_model = ""
@@ -1325,7 +1326,7 @@ function Set-NutshellWindowSize {
 
        Assertions about rows/columns/pixel positions belong on Client* or on a
        comparison between two achieved sizes, never on the requested numbers. #>
-    param([Parameter(Mandatory)] $Session, [int] $X = 40, [int] $Y = 40, [Parameter(Mandatory)] [int] $Width, [Parameter(Mandatory)] [int] $Height)
+    param([Parameter(Mandatory)] $Session, [int] $X = 40, [int] $Y = 40, [Parameter(Mandatory)] [int] $Width, [Parameter(Mandatory)] [int] $Height, [int] $SettleMs = 600)
     $wa = Get-NutshellWorkArea
     $w = [Math]::Min($Width,  $wa.Width)
     $h = [Math]::Min($Height, $wa.Height)
@@ -1335,7 +1336,7 @@ function Set-NutshellWindowSize {
     if (($x + $w) -gt ($wa.X + $wa.Width))  { $x = $wa.X + $wa.Width  - $w }
     if (($y + $h) -gt ($wa.Y + $wa.Height)) { $y = $wa.Y + $wa.Height - $h }
     [NutshellNative]::SetWindowPos($Session.Main, [IntPtr]::Zero, $x, $y, $w, $h, 0x0004) | Out-Null
-    Start-Sleep -Milliseconds 600
+    if ($SettleMs -gt 0) { Start-Sleep -Milliseconds $SettleMs }
     $c = [NutshellNative]::ClientSize($Session.Main)
     return [pscustomobject]@{
         RequestedWidth = $Width; RequestedHeight = $Height

@@ -3,6 +3,7 @@
 #include "config.h"
 #include "thinking_mode.h"
 #include "cmd_classify.h"
+#include "conpty_anchor.h"
 #include "crypto.h"
 #include "crypto_dpapi.h"
 #include "fake_dpapi.h"
@@ -3151,6 +3152,89 @@ int test_config_ai_enabled_missing_no_key_off(void)
     TEST_END();
 }
 
+int test_config_profile_top_anchor_default_auto(void)
+{
+    TEST_BEGIN();
+    Profile *p = config_profile_new();
+    ASSERT_NOT_NULL(p);
+    ASSERT_STR_EQ(p->top_anchor, "auto");
+    config_profile_free(p);
+    TEST_END();
+}
+
+int test_config_profile_top_anchor_roundtrip(void)
+{
+    TEST_BEGIN();
+    const char *vals[2] = { "on", "off" };
+    for (int i = 0; i < 2; i++) {
+        Config *orig = config_new_default();
+        ASSERT_NOT_NULL(orig);
+        Profile *p = config_profile_new();
+        (void)snprintf(p->host, sizeof(p->host), "%s", "win.example.com");
+        (void)snprintf(p->top_anchor, sizeof(p->top_anchor), "%s", vals[i]);
+        vec_push(&orig->profiles, p);
+        ASSERT_EQ(config_save(orig, TMP_CFG), 0);
+        Config *loaded = config_load(TMP_CFG);
+        ASSERT_NOT_NULL(loaded);
+        Profile *lp = (Profile *)vec_get(&loaded->profiles, 0u);
+        ASSERT_NOT_NULL(lp);
+        ASSERT_STR_EQ(lp->top_anchor, vals[i]);
+        config_free(orig);
+        config_free(loaded);
+        remove(TMP_CFG);
+    }
+    TEST_END();
+}
+
+int test_config_profile_top_anchor_missing_no_notice(void)
+{
+    TEST_BEGIN();
+    ASSERT_TRUE(cfg_write_text("{\"settings\": {}, \"profiles\": ["
+                               "{\"name\": \"A\", \"host\": \"a.example.com\"}]}"));
+    ConfigLoadReport rep_missing;
+    Config *c1 = config_load_report(TMP_CFG, &rep_missing);
+    ASSERT_NOT_NULL(c1);
+    Profile *p1 = (Profile *)vec_get(&c1->profiles, 0u);
+    ASSERT_NOT_NULL(p1);
+    ASSERT_STR_EQ(p1->top_anchor, "auto");
+    config_free(c1);
+
+    ASSERT_TRUE(cfg_write_text("{\"settings\": {}, \"profiles\": ["
+                               "{\"name\": \"A\", \"host\": \"a.example.com\", "
+                               "\"top_anchor\": \"auto\"}]}"));
+    ConfigLoadReport rep_present;
+    Config *c2 = config_load_report(TMP_CFG, &rep_present);
+    ASSERT_NOT_NULL(c2);
+    config_free(c2);
+    remove(TMP_CFG);
+    ASSERT_EQ((int)rep_missing.missing_count, (int)rep_present.missing_count);
+    TEST_END();
+}
+
+int test_config_profile_top_anchor_unknown_kept(void)
+{
+    TEST_BEGIN();
+    ASSERT_TRUE(cfg_write_text("{\"settings\": {}, \"profiles\": ["
+                               "{\"name\": \"A\", \"host\": \"a.example.com\", "
+                               "\"top_anchor\": \"sideways\"}]}"));
+    Config *c = config_load(TMP_CFG);
+    ASSERT_NOT_NULL(c);
+    Profile *p = (Profile *)vec_get(&c->profiles, 0u);
+    ASSERT_NOT_NULL(p);
+    ASSERT_STR_EQ(p->top_anchor, "sideways");
+    ASSERT_EQ((int)top_anchor_mode_from_name(p->top_anchor), (int)TOP_ANCHOR_AUTO);
+    ASSERT_EQ(config_save(c, TMP_CFG), 0);
+    config_free(c);
+    Config *c2 = config_load(TMP_CFG);
+    ASSERT_NOT_NULL(c2);
+    Profile *p2 = (Profile *)vec_get(&c2->profiles, 0u);
+    ASSERT_NOT_NULL(p2);
+    ASSERT_STR_EQ(p2->top_anchor, "sideways");
+    config_free(c2);
+    remove(TMP_CFG);
+    TEST_END();
+}
+
 int test_config_ai_enabled_missing_with_key_on(void)
 {
     TEST_BEGIN();
@@ -3393,7 +3477,7 @@ int test_config_keys_match_saved_file(void)
     size_t n = 0;
     const ConfigSettingKey *keys = config_setting_keys(&n);
     ASSERT_TRUE(n <= CFG_KEYS_MAX);
-    ASSERT_EQ(n, (size_t)70);
+    ASSERT_EQ(n, (size_t)71);
     /* the table plus the internal voice_defaults_rev marker, always last */
     ASSERT_EQ(vec_size(&jset->as.obj.keys), n + 1u);
     ASSERT_STR_EQ((const char *)vec_get(&jset->as.obj.keys, n), "voice_defaults_rev");
@@ -3573,3 +3657,68 @@ int test_config_save_write_failure_keeps_original(void)
     TEST_END();
 }
 #endif
+
+int test_config_clear_scrollback_default_on(void)
+{
+    TEST_BEGIN();
+    Settings s;
+    config_default_settings(&s);
+    ASSERT_EQ(s.clear_erases_scrollback, 1);
+    TEST_END();
+}
+
+int test_config_clear_scrollback_roundtrip(void)
+{
+    TEST_BEGIN();
+    Config *orig = config_new_default();
+    ASSERT_NOT_NULL(orig);
+    orig->settings.clear_erases_scrollback = 0;
+    ASSERT_EQ(config_save(orig, TMP_CFG), 0);
+    char *txt = cfg_read_text();
+    ASSERT_NOT_NULL(txt);
+    ASSERT_TRUE(strstr(txt, "\"clear_erases_scrollback\": false") != NULL);
+    free(txt);
+    Config *loaded = config_load(TMP_CFG);
+    ASSERT_NOT_NULL(loaded);
+    ASSERT_EQ(loaded->settings.clear_erases_scrollback, 0);
+    config_free(loaded);
+
+    orig->settings.clear_erases_scrollback = 1;
+    ASSERT_EQ(config_save(orig, TMP_CFG), 0);
+    txt = cfg_read_text();
+    ASSERT_NOT_NULL(txt);
+    ASSERT_TRUE(strstr(txt, "\"clear_erases_scrollback\": true") != NULL);
+    free(txt);
+    loaded = config_load(TMP_CFG);
+    ASSERT_NOT_NULL(loaded);
+    ASSERT_EQ(loaded->settings.clear_erases_scrollback, 1);
+    config_free(loaded);
+    config_free(orig);
+    remove(TMP_CFG);
+    TEST_END();
+}
+
+int test_config_clear_scrollback_normalised(void)
+{
+    TEST_BEGIN();
+    Settings s;
+    config_default_settings(&s);
+    s.clear_erases_scrollback = 7;
+    settings_validate(&s);
+    ASSERT_EQ(s.clear_erases_scrollback, 1);
+    TEST_END();
+}
+
+int test_config_clear_scrollback_missing_reported(void)
+{
+    TEST_BEGIN();
+    ASSERT_TRUE(cfg_write_text("{\"settings\": {\"font\": \"Consolas\"}, \"profiles\": []}"));
+    ConfigLoadReport rep;
+    Config *cfg = config_load_report(TMP_CFG, &rep);
+    ASSERT_NOT_NULL(cfg);
+    ASSERT_EQ(cfg->settings.clear_erases_scrollback, 1);
+    ASSERT_TRUE(cfg_report_has_missing(&rep, "clear_erases_scrollback"));
+    config_free(cfg);
+    remove(TMP_CFG);
+    TEST_END();
+}

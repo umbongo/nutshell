@@ -42,6 +42,10 @@ void tn_session_tick(TnSession *s, Terminal *term, FILE *log, unsigned long now_
  * queues local echo when the server does not echo. Returns (int)len, or -1
  * when the queue would pass TN_OUTQ_MAX (nothing queued). */
 int  tn_session_user_write(TnSession *s, const char *data, size_t len);
+/* The terminal's own answers to the host (OSC colour queries): queued like a
+ * key but without tn_login_on_user_input, so an answer never switches the
+ * automatic login off. Same return and cap as tn_session_user_write. */
+int  tn_session_reply_write(TnSession *s, const char *data, size_t len);
 
 void tn_session_resize(TnSession *s, int cols, int rows);     /* queues NAWS when agreed */
 int  tn_session_take_password_request(TnSession *s);          /* 1 once after ASK_PASSWORD */

@@ -843,3 +843,24 @@ int test_term_extract_cursor_prefix(void) {
     term_free(t);
     TEST_END();
 }
+
+int test_ed3_capture_start_recycled(void) {
+    TEST_BEGIN();
+    Terminal *t = term_init(5, 10, 100);
+    char buf[16];
+    for (int i = 0; i < 30; i++) {
+        int n = snprintf(buf, sizeof buf, "%sL%02d", i ? "\r\n" : "", i);
+        term_process(t, buf, (size_t)n);
+    }
+    uint64_t first = t->lines_recycled + 10;
+    term_process(t, "\x1b[3J", 4);
+    size_t len = 0;
+    unsigned flags = 0;
+    char *txt = term_extract_abs_range_dup(t, first, first + 30, NULL, &len, &flags);
+    ASSERT_NOT_NULL(txt);
+    ASSERT_TRUE((flags & TERM_RANGE_START_RECYCLED) != 0);
+    ASSERT_TRUE(strncmp(txt, "L25", 3) == 0);
+    free(txt);
+    term_free(t);
+    TEST_END();
+}

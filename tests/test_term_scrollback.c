@@ -5,6 +5,7 @@
 #include "test_framework.h"
 #include "term.h"
 #include "selection.h"
+#include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 
@@ -636,18 +637,25 @@ int test_term_sb_guard_region_scroll_null_row(void)
     TEST_END();
 }
 
-int test_term_sb_clear_keeps_rows(void)
+int test_term_sb_clear_switch_off_keeps_on_frees(void)
 {
     TEST_BEGIN();
     Terminal *t = make_partly();
     int count = t->lines_count, held = rows_held(t);
     hook(0);
     feed(t, "\x1b[2J");
+    t->ed3_clears = false;                /* ED 3 with the switch off */
+    feed(t, "\x1b[3J");
+    ASSERT_EQ(g_calls, 0);
+    ASSERT_EQ(t->lines_count, count);
+    ASSERT_EQ(rows_held(t), held);
+    ASSERT_TRUE(ring_ok(t));
+    t->ed3_clears = true;                 /* on: the history goes, no allocation */
     feed(t, "\x1b[3J");
     ASSERT_EQ(g_calls, 0);
     unhook();
-    ASSERT_EQ(t->lines_count, count);
-    ASSERT_EQ(rows_held(t), held);
+    ASSERT_EQ(t->lines_count, t->rows);
+    ASSERT_EQ(rows_held(t), t->rows);
     ASSERT_TRUE(ring_ok(t));
     term_free(t);
     TEST_END();
@@ -708,6 +716,211 @@ int test_term_sb_free_all_states(void)
     feed(t, "\x1b[?1049h");
     ASSERT_TRUE(t->alt_screen_active);
     feed(t, "alt");
+    term_free(t);
+    TEST_END();
+}
+
+/* ---- ED 3 clears the scrollback (spec 6.3) ------------------------------- */
+
+/* term_init(5, 20, sb) after `lines` lines "L00".., the view scrolled back 3. */
+static Terminal *ed3_base(int sb, int lines)
+{
+    Terminal *t = term_init(5, 20, sb);
+    char buf[16];
+    for (int i = 0; i < lines; i++) {
+        int n = snprintf(buf, sizeof buf, "%sL%02d", i ? "\r\n" : "", i);
+        term_process(t, buf, (size_t)n);
+    }
+    t->scrollback_offset = 3;
+    return t;
+}
+
+/* Screen row r reads "L%02d" of want. */
+static int screen_reads(const Terminal *t, int r, int want)
+{
+    char buf[8];
+    snprintf(buf, sizeof buf, "L%02d", want);
+    const TermRow *row = t->lines[term_screen_to_phys(t, r)];
+    for (int c = 0; c < 3; c++)
+        if (row->cells[c].codepoint != (uint32_t)(unsigned char)buf[c]) return 0;
+    return 1;
+}
+
+static int ed3_check_cleared(Terminal *t, const char *seq, int first_kept)
+{
+    uint64_t recycled = t->lines_recycled;
+    int before = t->lines_count;
+    int crow = t->cursor.row, ccol = t->cursor.col;
+    uint64_t abs_cur = term_abs_cursor_line(t);
+    uint64_t epoch = t->epoch;
+    uint32_t eseq = t->erase_seq;
+    for (int r = 0; r < 5; r++) {
+        TermRow *dr = t->lines[term_screen_to_phys(t, r)];
+        if (dr) dr->dirty = false;
+    }
+    feed(t, seq);
+    int ok = t->lines_count == 5 && t->lines_start == 0
+          && t->lines_recycled == recycled + (uint64_t)(before - 5);
+    for (int i = 5; i < t->lines_capacity; i++) ok = ok && t->lines[i] == NULL;
+    for (int r = 0; r < 5; r++) ok = ok && screen_reads(t, r, first_kept + r);
+    ok = ok && t->cursor.row == crow && t->cursor.col == ccol
+          && term_abs_cursor_line(t) == abs_cur
+          && t->epoch == epoch && t->erase_seq == eseq
+          && t->scrollback_offset == 0 && t->full_redraw_needed
+          && term_dirty_row_flags(t, NULL, 0) == 5 && ring_ok(t);
+    return ok;
+}
+
+int test_ed3_clears_history(void)
+{
+    TEST_BEGIN();
+    Terminal *t = ed3_base(100, 30);
+    ASSERT_TRUE(ed3_check_cleared(t, "\x1b[3J", 25));
+    term_free(t);
+    TEST_END();
+}
+
+int test_ed3_private_form(void)
+{
+    TEST_BEGIN();
+    Terminal *t = ed3_base(100, 30);
+    ASSERT_TRUE(ed3_check_cleared(t, "\x1b[?3J", 25));
+    term_free(t);
+    TEST_END();
+}
+
+int test_ed3_ring_wrapped(void)
+{
+    TEST_BEGIN();
+    Terminal *t = ed3_base(10, 50);
+    ASSERT_TRUE(t->lines_start != 0);
+    ASSERT_TRUE(ed3_check_cleared(t, "\x1b[3J", 45));
+    term_free(t);
+    TEST_END();
+}
+
+int test_ed3_ignored_on_alt_screen(void)
+{
+    TEST_BEGIN();
+    Terminal *t = ed3_base(100, 30);
+    feed(t, "\x1b[?1049h\x1b[3J\x1b[?1049l");
+    ASSERT_EQ(t->lines_count, 30);
+    ASSERT_TRUE(ring_ok(t));
+    term_free(t);
+    TEST_END();
+}
+
+int test_ed3_sparse_ring_untouched(void)
+{
+    TEST_BEGIN();
+    Terminal *t = term_init(5, 20, 100);
+    feed(t, "a\r\nb\r\nc");
+    ASSERT_TRUE(term_resize(t, 10, 20));
+    int count = t->lines_count, start = t->lines_start;
+    uint64_t rec = t->lines_recycled;
+    feed(t, "\x1b[3J");
+    ASSERT_EQ(t->lines_count, count);
+    ASSERT_EQ(t->lines_start, start);
+    ASSERT_TRUE(t->lines_recycled == rec);
+    ASSERT_TRUE(ring_ok(t));
+    term_free(t);
+    TEST_END();
+}
+
+int test_ed3_then_scroll_and_reflow(void)
+{
+    TEST_BEGIN();
+    Terminal *t = ed3_base(100, 30);
+    feed(t, "\x1b[3J");
+    char buf[16];
+    for (int i = 30; i < 50; i++) {
+        int n = snprintf(buf, sizeof buf, "\r\nL%02d", i);
+        term_process(t, buf, (size_t)n);
+    }
+    ASSERT_EQ(t->lines_count, 25);
+    ASSERT_TRUE(ring_ok(t));
+    ASSERT_TRUE(term_resize(t, 5, 12));
+    ASSERT_TRUE(ring_ok(t));
+    ASSERT_TRUE(screen_reads(t, 4, 49) || screen_reads(t, 3, 49));
+    term_free(t);
+    TEST_END();
+}
+
+int test_ed3_switch_off_ignores(void)
+{
+    TEST_BEGIN();
+    Terminal *t = ed3_base(100, 30);
+    t->ed3_clears = false;
+    term_process(t, "", 0);
+    for (int r = 0; r < 5; r++) {
+        TermRow *dr = t->lines[term_screen_to_phys(t, r)];
+        if (dr) dr->dirty = false;
+    }
+    unsigned char dirty0[5];
+    term_dirty_row_flags(t, dirty0, 5);
+    bool redraw = t->full_redraw_needed;
+    int count = t->lines_count, start = t->lines_start, off = t->scrollback_offset;
+    uint64_t rec = t->lines_recycled;
+    feed(t, "\x1b[3J");
+    feed(t, "\x1b[?3J");
+    unsigned char dirty1[5];
+    term_dirty_row_flags(t, dirty1, 5);
+    ASSERT_EQ(t->lines_count, count);
+    ASSERT_EQ(t->lines_start, start);
+    ASSERT_TRUE(t->lines_recycled == rec);
+    ASSERT_EQ(t->scrollback_offset, off);
+    ASSERT_TRUE(memcmp(dirty0, dirty1, 5) == 0);
+    ASSERT_TRUE(t->full_redraw_needed == redraw);
+    term_free(t);
+    TEST_END();
+}
+
+int test_ed3_term_init_on(void)
+{
+    TEST_BEGIN();
+    Terminal *t = term_init(5, 20, 100);
+    ASSERT_TRUE(t->ed3_clears);
+    term_free(t);
+    TEST_END();
+}
+
+int test_ed3_then_alt_screen_roundtrip(void)
+{
+    TEST_BEGIN();
+    Terminal *t = ed3_base(100, 30);
+    feed(t, "\x1b[3J");
+    feed(t, "\x1b[?1049hvim\x1b[?1049l");
+    for (int r = 0; r < 5; r++) ASSERT_TRUE(screen_reads(t, r, 25 + r));
+    ASSERT_EQ(t->lines_count, 5);
+    ASSERT_TRUE(ring_ok(t));
+    char buf[16];
+    for (int i = 0; i < 10; i++) {
+        int n = snprintf(buf, sizeof buf, "\r\nL%02d", 30 + i);
+        term_process(t, buf, (size_t)n);
+    }
+    ASSERT_EQ(t->lines_count, 15);
+    ASSERT_TRUE(ring_ok(t));
+    term_free(t);
+    TEST_END();
+}
+
+int test_term_reset_parser_unsticks_string(void)
+{
+    TEST_BEGIN();
+    Terminal *t = term_init(5, 30, 10);
+    feed(t, "hello\r\n\x1bPq");          /* a DCS the host never finished */
+    term_reset_parser(t);
+    feed(t, "[Connection Closed]");
+    const TermRow *row = t->lines[term_screen_to_phys(t, 1)];
+    ASSERT_EQ((int)row->cells[0].codepoint, (int)'[');
+    ASSERT_EQ((int)row->cells[1].codepoint, (int)'C');
+    term_free(t);
+    /* without the reset the banner is swallowed */
+    t = term_init(5, 30, 10);
+    feed(t, "hello\r\n\x1bPq");
+    feed(t, "[Connection Closed]");
+    row = t->lines[term_screen_to_phys(t, 1)];
+    ASSERT_TRUE(row->cells[0].codepoint != (uint32_t)'[');
     term_free(t);
     TEST_END();
 }

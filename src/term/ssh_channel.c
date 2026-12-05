@@ -1,17 +1,26 @@
 #include "ssh_channel.h"
 #include "../core/xmalloc.h"
-#include "ssh_pty.h"
+#include "../core/ssh_drain.h"
+#include "../core/pty_size.h"
 #include <stdlib.h>
 
 #ifdef _WIN32
 #include <winsock2.h>
+#include <windows.h>
 #else
-#include <sys/socket.h>
-#include <sys/select.h>  /* select, fd_set: not pulled in by libssh2.h on Linux */
-#include <sys/time.h>    /* struct timeval under _POSIX_C_SOURCE */
+#include <time.h>
 #endif
 
-
+static unsigned long now_tick(void)
+{
+#ifdef _WIN32
+    return (unsigned long)GetTickCount();
+#else
+    struct timespec ts;
+    clock_gettime(CLOCK_MONOTONIC, &ts);
+    return (unsigned long)ts.tv_sec * 1000UL + (unsigned long)(ts.tv_nsec / 1000000L);
+#endif
+}
 
 SSHChannel *ssh_channel_open(SshSession *s) {
     if (!s || !s->session || !s->connected) return NULL;
@@ -26,11 +35,16 @@ SSHChannel *ssh_channel_open(SshSession *s) {
     ch->last_rows = 0;
     ch->pending_cols = 0;
     ch->pending_rows = 0;
+    ch->want_cols = 0;
+    ch->want_rows = 0;
+    outq_init(&ch->outq, 0);
+    ch->dead = 0;
     return ch;
 }
 
 void ssh_channel_free(SSHChannel *ch) {
     if (ch) {
+        outq_free(&ch->outq);
         if (ch->channel) {
             libssh2_channel_close(ch->channel);
             libssh2_channel_free(ch->channel);
@@ -39,54 +53,39 @@ void ssh_channel_free(SSHChannel *ch) {
     }
 }
 
+static long drain_send(void *ctx, const char *data, size_t len)
+{
+    return (long)libssh2_channel_write((LIBSSH2_CHANNEL *)ctx, data, len);
+}
+
+static int drain_pty_send(void *ctx, int cols, int rows)
+{
+    return libssh2_channel_request_pty_size_ex((LIBSSH2_CHANNEL *)ctx, cols, rows, 0, 0);
+}
+
+int ssh_channel_drain(SSHChannel *ch)
+{
+    if (!ch || !ch->channel || ch->dead) return -1;
+    PtySizeState st = { ch->last_cols, ch->last_rows,
+                        ch->pending_cols, ch->pending_rows };
+    SshDrainResult r = ssh_drain(&ch->outq, &st, drain_pty_send, ch->channel,
+                                 drain_send, ch->channel,
+                                 (long)LIBSSH2_ERROR_EAGAIN, now_tick());
+    ch->last_cols = st.cols;
+    ch->last_rows = st.rows;
+    ch->pending_cols = st.pending_cols;
+    ch->pending_rows = st.pending_rows;
+    if (r.dead) {
+        ch->dead = 1;
+        return -1;
+    }
+    return 0;
+}
 
 int ssh_channel_write(SSHChannel *ch, const char *data, size_t len) {
-    if (!ch || !ch->channel) return -1;
-
-    /* Temporarily switch to blocking mode so the transport layer fully
-     * processes any pending protocol work (e.g. SSH window adjustments
-     * after a large read).  In non-blocking mode, libssh2_channel_write
-     * can return EAGAIN indefinitely when residual transport-level
-     * inbound data hasn't been flushed — the retry loop with waitsocket
-     * doesn't clear it because each call only makes partial progress.
-     * Blocking mode forces the library to finish all pending work before
-     * returning.  For single-byte keystrokes this is effectively instant.
-     *
-     * A 5-second send timeout prevents indefinite UI freezes if the
-     * remote end stalls. */
-    if (ch->ssh && ch->ssh->session) {
-        /* Set a socket-level send timeout to prevent indefinite blocking */
-#ifdef _WIN32
-        DWORD timeout_ms = 5000;
-        setsockopt((SOCKET)ch->ssh->socket, SOL_SOCKET, SO_SNDTIMEO,
-                   (const char *)&timeout_ms, sizeof(timeout_ms));
-#else
-        struct timeval tv = { .tv_sec = 5, .tv_usec = 0 };
-        setsockopt(ch->ssh->socket, SOL_SOCKET, SO_SNDTIMEO,
-                   &tv, sizeof(tv));
-#endif
-        libssh2_session_set_blocking(ch->ssh->session, 1);
-        /* A size request left half-sent by EAGAIN blocks every other packet
-         * until it is finished; finish it here, where we are blocking. A
-         * failure is not the write's failure. */
-        (void)ssh_pty_retry_pending(ch);
-    }
-
-    ssize_t rc = libssh2_channel_write(ch->channel, data, len);
-
-    if (ch->ssh && ch->ssh->session) {
-        libssh2_session_set_blocking(ch->ssh->session, 0);
-        /* Remove the send timeout (0 = no timeout) */
-#ifdef _WIN32
-        DWORD no_timeout = 0;
-        setsockopt((SOCKET)ch->ssh->socket, SOL_SOCKET, SO_SNDTIMEO,
-                   (const char *)&no_timeout, sizeof(no_timeout));
-#else
-        struct timeval tv = { .tv_sec = 0, .tv_usec = 0 };
-        setsockopt(ch->ssh->socket, SOL_SOCKET, SO_SNDTIMEO,
-                   &tv, sizeof(tv));
-#endif
-    }
-
-    return (int)rc;
+    if (!ch || !ch->channel || ch->dead) return -1;
+    if (outq_push(&ch->outq, data, len, now_tick()) < 0) return -1;
+    /* A hard error found here sets dead; the next poll reports it. */
+    (void)ssh_channel_drain(ch);
+    return (int)len;
 }

@@ -957,7 +957,7 @@ Open, in priority order:
       lost. Left: the harness case that resizes mid-connect and reads `stty size` is not
       written (no existing case gives the pattern); the hand check is in
       `docs/test-log/v1.3.4-session-io.md`.
-- [ ] `ssh_channel_write` on a stalled peer: the 5 s `SO_SNDTIMEO` it sets limits nothing,
+- [x] Closed in v1.3.14 (send queue drained by the poll, stall warning on the tab dot): `ssh_channel_write` on a stalled peer: the 5 s `SO_SNDTIMEO` it sets limits nothing,
       because libssh2 makes the socket non-blocking at the handshake, so a blocking write
       waits in `poll` without a limit and the UI thread with it (reasoned from the libssh2
       1.11.1 source in the review of PR #126's branch, not reproduced). The earlier note
@@ -994,8 +994,8 @@ Open, in priority order:
       status dot's size written twice, the rounds note's spare row, two "web_fetch is off"
       rows in one round).
 - [ ] Terminal escapes: replay `mc` against tmux as vim, htop and less were (PR #128; mc is not
-      installed on `automaton`); ED 3 (erase scrollback) is not handled.
-- [ ] Terminal attributes (found 2026-11-12 while checking this list): underline is drawn
+      installed on `automaton`). ED 3 (erase scrollback) is handled since v1.3.14 (setting "Let clear erase the scrollback").
+- [x] Terminal attributes: closed in v1.3.14 (blink drawn at about 1 Hz, steady under reduced motion; the OSC 0/2 title shown in the window caption; hand checks in `docs/test-log/v1.3.14-terminal-ssh-fixes.md`). Found 2026-11-12 while checking this list: underline is drawn
       since v1.3.3 (Windows hand check not run: `printf '\033[4munderlined\033[0m plain\n'`
       at 100 % and 150 % scaling, on a line with a missing glyph too, and a line under
       bold and under reverse video). Blink (`TERM_ATTR_BLINK`) is parsed and not drawn,
@@ -1012,39 +1012,39 @@ Open, in priority order:
       measured 14 ms at 10,000 lines and 66 ms at 50,000 for 200 columns); a user-supplied
       issue log can hold a typed secret, so `term.rx`/`term.key` payloads are never printed
       and tests use synthetic text.
-- [ ] `ssh_channel_write` blocks the UI thread for up to its 5 s send timeout per write
+- [x] Closed in v1.3.14 (the same write queue): `ssh_channel_write` blocks the UI thread for up to its 5 s send timeout per write
       when the remote window is full (found by PR #79, left alone). The same class of
       symptom as #79's lost input: keys stop while the UI thread waits. Move SSH writes off
       the UI thread or make them non-blocking with a queue. Also from #79 (*reported*): a
       "Mark Issue Ctrl+Shift+M" tooltip drawn over terminal row 2 in the maintainer's
       screenshot, not investigated.
+- [ ] Telnet has no stall warning (v1.3.14: its output queue is NULL in `SessionIo`, so the tab dot never warns on a stalled telnet peer; the SSH send queue does).
+- [ ] The local shell's pipe write (`local_pty_write`) is blocking and can stall the UI thread when the child stops reading (found in the v1.3.14 plan; not reproduced).
 - [ ] Telnet follow-ups (PR #81): `tests/integration/cases/85-telnet.ps1` (five cases) has
       never been parsed or run -- no `pwsh` on `automaton`, so the Windows box is the first
       place it can run (`-Only telnet_autologin_never_logs_password,...`); a stray `IAC SB`
       with no `IAC SE` swallows later output (PuTTY does the same); the minor test gaps in
       #81's final review. From PR #80: no Wine test separates "mask after every edit
       message" from a message whitelist.
-- [ ] SSH agent / Pageant authentication: not supported (keyboard-interactive spec,
-      non-goal). Low priority; a profile that needs the agent has to use a key file or a
-      password today.
+- [x] SSH agent / Pageant authentication: declined by the maintainer on 2026-12-05 ("remove
+      adding logins through an ssh agent or pagent from the todo list, i dont want this
+      feature"). Not to be proposed again.
 - [ ] Designed light-theme ANSI palette (follow-up to the contrast floor, maintainer's
-      decision 3 of 2026-10-19): on Onyx Light and Moss & Mist the floor makes normal and
-      bright colours converge (90 and 97 both paint `6C6C6C`) and flattens the 232-255 grey
-      ramp; a hand-designed 16-colour palette per light theme would restore the distinctions.
-      Also from that spec's Out of scope: answer OSC 11 (background colour query) so programs
-      can detect a light background; default text on an explicit background stays raw.
-- [ ] Terminal selection follow-ups (spec `2026-10-20-putty-selection-design.md` section 4;
+      decision 3 of 2026-10-19): the palette part is done in v1.3.12 (spec
+      `2026-12-05-light-theme-palette-design.md`, test log `docs/test-log/v1.3.12-light-palette.md`):
+      a designed GitHub-Light-style 0-15 on Onyx Light and Moss & Mist, unfloored; 16-255
+      floored; explicit backgrounds raw. OSC 10/11 (colour queries) are answered since v1.3.14, so programs detect a light background; nothing is left here.
+- [x] Terminal selection follow-ups (spec `2026-10-20-putty-selection-design.md` section 4;
       the selection shipped in PR #74, Shift+click and middle-click extend, the click cycle,
       combining marks and the reflow drop order in PR #76; middle-click now extends, so
       middle-button paste is off the list; the scrollback-size setting and lazy allocation
-      shipped in PR #93): mouse reporting to applications is what is left (see
-      "Local shell follow-ups").
-- [ ] Top-anchored reflow for ConPTY sessions, slices 3-6 of
-      `2026-10-19-conpty-resize-probe-and-reflow.md` (top mode and the reconnect push,
-      the 100 ms throttle with its starved-timer check, DPI reorder, logging, the
-      integration case). The 2026-10-21 probe confirmed spec section 1 as written and
-      ruled out the quirk flag, so this is unblocked; until it ships a grow still
-      strands the prompt mid-screen between the resize and conhost's repaint.
+      shipped in PR #93): mouse reporting to applications is built in the
+      mouse-reporting change (spec `2026-12-04-mouse-reporting-design.md`); nothing is left here.
+- [ ] Top-anchored reflow for ConPTY sessions (v1.3.13, branch feat/conpty-anchor,
+      spec `2026-12-05-conpty-anchor-design.md`): built; the Windows checks are
+      pending in `docs/test-log/v1.3.13-conpty-anchor.md`. Open: Win32-OpenSSH without
+      ConPTY (`ssh-shellhost`) is unmeasured, Auto picks top for it too and Off is the
+      escape hatch (spec 13.4); the cursor-pushed-out case is unprobed (spec 3.3).
 - [ ] Harness cases on `main`: `resize_applies_to_inactive_tab` fails on every run
       (since v1.2.13); `ctrl_w_reaches_shell_and_shift_closes_tab` failed the v1.2.36 and
       v1.2.37 gate runs and passed the v1.2.41 one, so it is intermittent -- both are
@@ -1101,15 +1101,15 @@ Open, in priority order:
       is gone as a shell (maintainer, 2026-09-24; v1.2.14), so no embedding decision is
       needed; move the dispatcher out of `src/ui` so it can
       be tested natively; a timeout for commands that never return; WSL; tab title from
-      the shell's directory (OSC 7); mouse reporting (special-keys spec section 5, own
-      spec); Backspace on SSH and a per-profile terminal type (special-keys spec 7).
+      the shell's directory (OSC 7); (mouse reporting is built in the 2026-12-04
+      mouse-reporting change); Backspace on SSH and a per-profile terminal type (special-keys spec 7).
 - [ ] CI review follow-ups (2026-09-10 review; the libssh2 part was done 2026-09-24):
       `src/ui` is never scanned (since PR #81 that includes the telnet socket backend
       `src/ui/telnet_io.c`) -- consider a Windows CodeQL run; `.gitattributes` exists
       but holds only `tests/fixtures/*.bin binary`, so add eol rules and renormalise the
       93 CRLF-indexed files (2026-11-28) in a lone PR when nothing else is in flight;
       mark `tests/fuzz/corpus/**` binary first, since eight seeds there carry CR bytes as
-      test input. (Untracking `build/win/nutshell.exe` is off the list: the gate
+      test input (it stays tied to this item: no eol rule converts them today). (Untracking `build/win/nutshell.exe` is off the list: the gate
       now relies on the committed exe being built from `APP_VERSION`.)
 - [ ] Harness batches B (sessions, auth, host key, connection), C (terminal, clipboard,
       settings), D (AI extras) — 31 cases planned; the suite has since grown to 94 cases, so reconcile the plan with what exists first; `bvtuser` exists on tompi for auth cases.
@@ -1169,7 +1169,7 @@ Open, in priority order:
       path). Fixed in v1.3.4: a background session's dirty row no longer makes the timer
       invalidate the window at 60 fps, and the cooldown tick is per session. One weakness
       the REDRAW_DEBUG log exposed remains: (b) the poll path calls
-      `dispbuf_invalidate()` without `force_all_rows`, so a shadow-invalidating repaint
+      `dispbuf_invalidate()` without `force_all_rows` (closed in v1.3.14), so a shadow-invalidating repaint
       cannot rescue a row already marked clean — consider making `dispbuf_invalidate`
       also mark all rows dirty, or routing it through `full_redraw_needed`. Also noted by
       the review: the poll
@@ -1177,7 +1177,7 @@ Open, in priority order:
       tab that takes a partial paint waits for the next full invalidate from elsewhere
       (as before); and `rcPaint` is the update region's bounding box, which the per-row
       shadow poisoning now makes harmless.
-- [ ] Scrolled-back repaint storm (2026-10-18 `issue3.log` lines 11761-12797, out of scope of
+- [x] Closed in v1.3.14 (only a paint that covered every row records the offset; debug log shows rows_covered): scrolled-back repaint storm (2026-10-18 `issue3.log` lines 11761-12797, out of scope of
       `2026-10-18-conpty-resize-anchor-design.md`): with `scrollback_offset` 12..6, 186 paints
       in 4.4 s had `dirty_rows` equal to the offset, driven by `poll.invalidate poll_rc=0`
       every ~16 ms, `rows_left_dirty=0`, and `render.stuck_dirty` never fired. The live rows
@@ -1197,6 +1197,14 @@ Open, in priority order:
       never runs while the mouse is captured; tests that write fixed file names under the
       shared temp directory collide when several worktrees test at once (give each run its
       own directory).
+- [x] Closed in v1.3.14 (C0, ESC, CAN and SUB inside a CSI; DCS, APC, PM and SOS strings): parser gaps found in the review of PR #133 (v1.3.9, prefixed CSI sequences; hand
+      checks closed 2026-12-05, `docs/test-log/done/v1.3.9-csi-prefix.md`), all older than it: a C0 byte, ESC,
+      CAN or SUB inside a CSI is dropped (xterm runs the C0, restarts on ESC, cancels on
+      CAN and SUB), so a cut-short sequence followed by `ESC[1mX` prints `1mX`;
+      there is no string state for DCS, APC, PM or SOS and only `( ) * + #`
+      take a following byte after ESC, so an XTGETTCAP or kitty-graphics query prints
+      its payload.
+- [ ] Mouse reporting (v1.3.11, PR #135; hand checks passed on Windows 2026-12-05, `docs/test-log/done/v1.3.11-mouse-reporting.md`, the local shell included; the `91-mouse.ps1` harness cases have never run), follow-ups from the reviews: the wheel on a dead tab still on the alternate screen sends arrow keys to the closed connection (no regression: it did nothing before); `alt_tap_mouse_press` is not called for a reported `WM_RBUTTONDBLCLK`; a clamped release stores the unclamped `last_col`; the build/route/report block repeats in five handlers (a helper would do); `hwheel_accum` is not per session; the splitter's `SetCapture` is unguarded; a colon sub-parameter in a private-mode request is applied as its own mode; test gaps (two held buttons in motion, default-encoding modifier release and motion, utf8/urxvt cleared by ESC c, `Terminal.mouse` after `term_init`, a mislabelled Shift test); the ConPTY probe's digit accumulator can overflow on absurd input; `91-mouse.ps1` case (c) needs a positive click after the Shift click, (b) exactly-once checks.
 
 Process (CLAUDE.md): hand off wherever possible; Opus orchestrates a multi-step
 package and reviews diffs, Sonnet writes code and tests, the main session keeps the

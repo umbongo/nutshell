@@ -406,6 +406,8 @@ int test_ssh_idle_huge_timeout_clamps(void);
 int test_ssh_setup_timeout_text_stages(void);
 int test_ssh_setup_timeout_text_rounds_up(void);
 int test_ssh_kbd_rearm_ms(void);
+int test_ssh_poll_verdict(void);
+int test_term_reset_parser_unsticks_string(void);
 int test_ssh_setup_timeout_text_ipv6_host(void);
 int test_ssh_setup_timeout_text_small_buf(void);
 
@@ -854,6 +856,30 @@ int test_json_fuzz_obj_str_on_null_node(void);
 int test_json_fuzz_obj_num_on_null_node(void);
 int test_json_fuzz_obj_bool_on_null_node(void);
 
+/* test_term_osc.c, test_caption_text.c, telnet reply */
+int test_osc11_query_bel(void);
+int test_osc10_query_st(void);
+int test_osc_query_split_reads(void);
+int test_osc_reply_lower_case(void);
+int test_osc_query_before_colors_set(void);
+int test_osc_set_or_double_query_ignored(void);
+int test_osc_two_queries_in_order(void);
+int test_osc_reply_full_drops_whole(void);
+int test_term_take_reply_small_cap_keeps(void);
+int test_term_drop_reply(void);
+int test_osc_title_utf8_cut_whole_char(void);
+int test_osc_title_empty_clears(void);
+int test_osc0_sets_title(void);
+int test_title_survives_ris_cleared_by_clear_title(void);
+int test_caption_plain(void);
+int test_caption_empty_gives_app_title(void);
+int test_caption_controls_removed(void);
+int test_caption_bidi_removed(void);
+int test_caption_invalid_utf8(void);
+int test_caption_trims_spaces(void);
+int test_caption_cut_whole_code_point(void);
+int test_telnet_reply_write_keeps_login_armed(void);
+
 /* test_term_escapes.c */
 int test_term_wrap_scrolls_region_only(void);
 int test_term_wrap_full_screen_unchanged(void);
@@ -862,6 +888,19 @@ int test_term_wrap_inside_region_moves_down(void);
 int test_term_alt_screen_keeps_region(void);
 int test_term_alt_screen_region_resize(void);
 int test_term_alt_screen_grow_then_scrolls(void);
+int test_term_csi_gt_m_is_not_sgr(void);
+int test_term_csi_gt_m_does_not_reset_sgr(void);
+int test_term_csi_prefixed_u_keeps_cursor(void);
+int test_term_csi_private_other_finals_ignored(void);
+int test_term_csi_intermediate_ignored(void);
+int test_term_csi_ignore_does_not_leak(void);
+int test_term_csi_prefix_split_across_reads(void);
+int test_term_csi_private_erase_still_runs(void);
+int test_term_private_mode_multi_param(void);
+int test_term_mouse_modes_from_parser(void);
+int test_term_reset_clears_mouse_modes(void);
+int test_term_reset_mouse_helper(void);
+int test_term_alt_exit_keeps_mouse_modes(void);
 int test_term_hts_in_pending_wrap(void);
 int test_term_tbc_in_pending_wrap(void);
 int test_term_wrap_flag_below_region(void);
@@ -878,6 +917,39 @@ int test_term_tab_hts_and_tbc(void);
 int test_term_tab_clear_all(void);
 int test_term_tab_cht_count_beyond_stops(void);
 int test_term_tab_reset_resize_alt(void);
+int test_term_c0_inside_csi_executes(void);
+int test_term_esc_inside_csi_restarts(void);
+int test_term_can_sub_cancel(void);
+int test_term_esc_esc_restarts(void);
+int test_term_c0_inside_esc_executes(void);
+int test_term_esc_intermediates_swallowed(void);
+int test_term_dcs_xtgettcap_swallowed(void);
+int test_term_apc_pm_sos_swallowed_with_bel(void);
+int test_term_string_ended_by_csi(void);
+int test_term_osc_c0_not_stored(void);
+int test_term_osc_esc_then_csi(void);
+int test_term_large_apc_split_reads(void);
+int test_term_esc_cuts_csi_not_straight_after_home(void);
+int test_term_del_inside_sequences_ignored(void);
+int test_term_esc_inter_controls_and_ends(void);
+int test_term_osc_ended_by_esc_split(void);
+int test_ed3_clears_history(void);
+int test_ed3_private_form(void);
+int test_ed3_ring_wrapped(void);
+int test_ed3_ignored_on_alt_screen(void);
+int test_ed3_sparse_ring_untouched(void);
+int test_ed3_then_scroll_and_reflow(void);
+int test_ed3_switch_off_ignores(void);
+int test_ed3_term_init_on(void);
+int test_ed3_then_alt_screen_roundtrip(void);
+int test_ed3_selection_partly_dropped(void);
+int test_ed3_selection_wholly_dropped(void);
+int test_ed3_capture_start_recycled(void);
+int test_config_clear_scrollback_default_on(void);
+int test_config_clear_scrollback_roundtrip(void);
+int test_config_clear_scrollback_normalised(void);
+int test_config_clear_scrollback_missing_reported(void);
+int test_notice_upgrade_clear_scrollback_item(void);
 int test_term_ris_full_reset(void);
 int test_term_el_updates_len(void);
 int test_term_ed_updates_len(void);
@@ -963,6 +1035,7 @@ int test_tabmgr_status_click_disconnected(void);
 int test_tabmgr_status_click_connecting(void);
 int test_tabmgr_status_click_idle(void);
 int test_tabmgr_status_click_correct_tab(void);
+int test_tabmgr_stalled_cleared_by_status(void);
 
 /* test_tooltip.c */
 int test_tooltip_format_3661(void);
@@ -979,6 +1052,8 @@ int test_tooltip_null_name(void);
 int test_tooltip_empty_name(void);
 int test_tooltip_logging_enabled(void);
 int test_tooltip_logging_disabled(void);
+int test_tooltip_append_stall(void);
+int test_tooltip_append_stall_truncates(void);
 
 /* test_paste_preview.c */
 int test_paste_format_lines_single(void);
@@ -1147,6 +1222,7 @@ int test_ssh_channel_safety(void);
 int test_ssh_io_safety(void);
 int test_ssh_pty_safety(void);
 int test_pty_resize_dedup(void);
+int test_pty_resize_records_wanted_size(void);
 int test_pty_resize_initial_state(void);
 int test_ssh_connect_fail(void);
 int test_ssh_session_blocking(void);
@@ -1403,6 +1479,11 @@ int test_term_colors_swaps(void);
 int test_term_colors_null_args_are_noops(void);
 int test_term_colors_every_theme_has_its_table(void);
 int test_term_colors_theme_switch_recolours_stored_cell(void);
+int test_term_palette_build_copies_designed_16(void);
+int test_term_colors_designed_palette_by_theme(void);
+int test_term_colors_light_sgr_forms_agree(void);
+int test_term_colors_light_explicit_bg_stays_raw(void);
+int test_term_colors_light_swaps_use_designed(void);
 /* test_reflow_fixes.c */
 int test_reflow_exact_width_height_grow_adds_no_row(void);
 int test_reflow_exact_width_narrow_and_back_is_one_row(void);
@@ -1438,7 +1519,7 @@ int test_term_sb_grow_failure_selection_matches_full_ring(void);
 int test_term_sb_guard_select_all_null_row(void);
 int test_term_sb_guard_scroll_dirty_null_row(void);
 int test_term_sb_guard_region_scroll_null_row(void);
-int test_term_sb_clear_keeps_rows(void);
+int test_term_sb_clear_switch_off_keeps_on_frees(void);
 int test_term_sb_limit_100(void);
 int test_term_sb_limit_50000(void);
 int test_term_sb_free_all_states(void);
@@ -1598,6 +1679,7 @@ int test_paint_poll_background_critical_ignored(void);
 int test_paint_poll_cooldown_edges(void);
 int test_paint_poll_critical_bypasses_cooldown(void);
 int test_paint_poll_cooldown_boundary_scales_with_cooldown(void);
+int test_paint_force_rows(void);
 
 /* test_log_open_error.c */
 int test_log_open_error_names_path_and_reason(void);
@@ -1605,7 +1687,29 @@ int test_log_open_error_no_errno_and_no_path(void);
 int test_log_open_error_truncates_safely(void);
 int test_log_open_error_long_path_fits_notice(void);
 
+/* test_write_stall.c */
+int test_write_stall_begins_at_5s(void);
+int test_write_stall_empty_queue_ends(void);
+int test_write_stall_empty_never_begins(void);
+int test_write_stall_kb(void);
+
+/* test_out_queue.c */
+int test_outq_order_across_blocks(void);
+int test_outq_span_stable_across_pushes(void);
+int test_outq_partial_consume(void);
+int test_outq_consume_out_of_range_ignored(void);
+int test_outq_cap_refuses_whole(void);
+int test_outq_small_write_room(void);
+int test_outq_default_cap(void);
+int test_outq_zero_length_push(void);
+int test_outq_progress_clock(void);
+int test_outq_wipes_consumed_bytes(void);
+int test_outq_wipes_freed_blocks(void);
+int test_outq_push_oom_leaves_queue(void);
+int test_outq_push_after_drain_to_empty(void);
+
 /* test_paste_write.c */
+int test_paste_write_stops_at_queue_cap(void);
 int test_paste_write_empty(void);
 int test_paste_write_one_byte(void);
 int test_paste_write_chunk_boundary(void);
@@ -1626,6 +1730,16 @@ int test_paste_write_negative_stops_at_once(void);
 int test_paste_write_short_then_stop_is_one_failure(void);
 int test_paste_stopped_text_says_how_much(void);
 int test_paste_translated_len_matches_write(void);
+
+/* test_pty_resize_throttle.c */
+int test_prt_drag_with_takes_five_sends(void);
+int test_prt_drag_no_takes_flush(void);
+int test_prt_lone_request_sends_at_once(void);
+int test_prt_equal_to_sent_clears_pending(void);
+int test_prt_no_pending_no_send(void);
+int test_prt_init_first_request_sends(void);
+int test_prt_wraps_at_2_32(void);
+int test_prt_init_forgets_last_sent(void);
 
 /* test_pty_size.c */
 int test_pty_size_first_send(void);
@@ -2080,6 +2194,7 @@ int test_dlog_snapshot_format_via_field(void);
 int test_dlog_flush_repeats_emits_pending_runs_at_once(void);
 int test_dlog_issue_mark_flushes_pending_repeats_first(void);
 int test_dlog_snapshot_format_focus_and_write_diagnostics(void);
+int test_dlog_snapshot_out_queue_fields(void);
 int test_dlog_snapshot_format_focus_defaults_when_unset(void);
 int test_scroll_needed_overflow(void);
 int test_scroll_needed_exact_fit(void);
@@ -2245,16 +2360,20 @@ int test_utf8_ansi_misinterpretation_pattern(void);
 int test_utf8_exec_block_preserves_multibyte(void);
 
 /* test_channel_write.c */
-int test_channel_write_immediate_success(void);
-int test_channel_write_eagain_then_success(void);
-int test_channel_write_eagain_exhausted(void);
-int test_channel_write_null_channel(void);
-int test_channel_write_enter_is_cr(void);
-int test_channel_write_predrain_fixes_eagain(void);
-int test_channel_write_no_predrain_loses_keystroke(void);
-int test_channel_write_nonblocking_fails_after_output(void);
-int test_channel_write_blocking_succeeds_after_output(void);
-int test_channel_write_blocking_multiple_keystrokes(void);
+int test_ssh_drain_sends_all(void);
+int test_ssh_drain_eagain_repeats_same_span(void);
+int test_ssh_drain_partial_write(void);
+int test_ssh_drain_pty_first(void);
+int test_ssh_drain_pty_pending_holds_data(void);
+int test_ssh_drain_pty_pending_retries_inflight_span(void);
+int test_ssh_drain_pty_pending_retry_progress(void);
+int test_ssh_drain_pty_pending_retry_hard_error(void);
+int test_ssh_drain_pty_hard_error_sends_data(void);
+int test_ssh_drain_hard_error_is_dead(void);
+int test_ssh_drain_zero_is_try_later(void);
+int test_ssh_drain_bound_64(void);
+int test_ssh_drain_empty_queue_no_calls(void);
+int test_ssh_channel_source_never_blocks(void);
 
 /* test_menubar_line.c */
 int test_menubar_line_matches_border(void);
@@ -3246,6 +3365,24 @@ int test_vais_sse_unknown_event_name(void);
 int test_vais_resolve_shared_key_message(void);
 int test_framework_skip_after_failure_fails(void);
 
+/* test_mouse_report.c */
+int test_mouse_modes_defaults(void);
+int test_mouse_modes_last_set_wins(void);
+int test_mouse_modes_unknown(void);
+int test_mouse_route_table(void);
+int test_mouse_route_wheel_arrows(void);
+int test_mouse_encode_sgr(void);
+int test_mouse_encode_default(void);
+int test_mouse_encode_default_limit(void);
+int test_mouse_x10_filter(void);
+int test_mouse_motion_modes(void);
+int test_mouse_tracker_release_once(void);
+int test_mouse_tracker_motion_after_forget_cell(void);
+int test_mouse_release_all_tracking_off(void);
+int test_mouse_encode_small_buffer(void);
+int test_mouse_release_clears_bit_when_nothing_sent(void);
+int test_mouse_default_release_clamped(void);
+
 /* test_key_encode.c */
 int test_key_arrows_unmodified_normal(void);
 int test_key_arrows_unmodified_app_mode(void);
@@ -3271,6 +3408,7 @@ int test_key_backspace_local(void);
 int test_key_backspace_alt_ssh(void);
 int test_key_backspace_alt_local(void);
 int test_key_backspace_ctrl_shift_ignored(void);
+int test_key_backspace_ctrl_ssh_sends_bs(void);
 int test_key_char_plain_printable(void);
 int test_key_char_shift_ignored(void);
 int test_key_ctrl_space(void);
@@ -4488,6 +4626,19 @@ int test_profile_help_texts_shape(void);
 int test_profile_help_fields_say_what_empty_means(void);
 int test_profile_help_review_wording(void);
 int test_profile_help_every_editable_field_is_mapped(void);
+int test_profile_help_resize_text(void);
+/* test_conpty_anchor.c */
+int test_top_anchor_mode_names_round_trip(void);
+int test_top_anchor_mode_unknown_is_auto(void);
+int test_ssh_banner_is_windows_accepts(void);
+int test_ssh_banner_is_windows_rejects(void);
+int test_session_anchor_for_table(void);
+int test_ssh_banner_for_log(void);
+int test_top_anchor_carry(void);
+int test_config_profile_top_anchor_default_auto(void);
+int test_config_profile_top_anchor_roundtrip(void);
+int test_config_profile_top_anchor_missing_no_notice(void);
+int test_config_profile_top_anchor_unknown_kept(void);
 
 /* test_settings_layout.c */
 int test_sl_scale_identity_at_96(void);
@@ -4999,6 +5150,32 @@ int test_term_conpty_ps51_tab_completion_token_is_floored(void);
 int test_term_conpty_ps51_commands_are_floored(void);
 int test_term_conpty_pwsh7_prediction_synthetic(void);
 int test_term_conpty_resize_marker_is_inert(void);
+/* test_term_anchor.c */
+int test_anchor_default_is_bottom(void);
+int test_anchor_top_grow_cursor_bottom(void);
+int test_anchor_top_grow_cursor_mid(void);
+int test_anchor_top_shrink_cursor_bottom(void);
+int test_anchor_top_shrink_blank_below(void);
+int test_anchor_top_shrink_below_fits(void);
+int test_anchor_top_shrink_below_pushes_cursor_out(void);
+int test_anchor_top_stale_len_extent(void);
+int test_anchor_top_straddle_height_only(void);
+int test_anchor_top_straddle_width(void);
+int test_anchor_top_width_rewrap(void);
+int test_anchor_top_capacity_drops_oldest(void);
+int test_anchor_top_scroll_offset_kept(void);
+int test_anchor_top_round_trip(void);
+int test_anchor_top_alt_screen(void);
+int test_anchor_push_screen_to_scrollback(void);
+int test_anchor_bottom_witness_log_sequence(void);
+int test_anchor_fixture_replays(void);
+int test_anchor_top_cursor_in_straddling_line(void);
+int test_anchor_top_one_row_and_back(void);
+int test_anchor_top_pending_wrap_matches_bottom(void);
+int test_anchor_top_stale_wrapped_past_segment(void);
+int test_anchor_resize_log_fields(void);
+int test_anchor_resize_why_log(void);
+int test_dlog_snapshot_format_anchor_null_is_dash(void);
 /* test_conpty_expect.c */
 int test_cpx_place_inside_and_past_content(void);
 int test_cpx_scenarios_are_listed_and_writable(void);
@@ -5259,6 +5436,19 @@ int test_render_stuck_a_clean_paint_before_the_threshold_resets_the_count(void);
 int test_render_stuck_switching_session_starts_a_new_episode(void);
 int test_render_stuck_the_number_of_dirty_rows_does_not_matter_only_that_one_is(void);
 int test_render_stuck_null_state_is_safe(void);
+/* test_blink.c, Task 6 additions */
+int test_blink_phase(void);
+int test_blink_reduced_motion_steady(void);
+int test_blink_cell_apply(void);
+int test_mark_blink_rows_dirty(void);
+int test_mark_blink_rows_follows_view(void);
+int test_dirty_in_view_scrolled_back_storm(void);
+int test_dirty_in_view_offset0_matches(void);
+int test_dirty_in_view_output_while_scrolled(void);
+int test_dirty_in_view_sparse(void);
+int test_render_storm_fires_once_at_30(void);
+int test_render_storm_output_resets(void);
+int test_render_storm_cooldown_skip_keeps_streak(void);
 /* test_tool_decision.c */
 int test_tool_gate_matrix(void);
 int test_tool_gate_levels_follow_cmd_safety_order(void);
@@ -5642,6 +5832,24 @@ int main(void) {
     failed += test_base64_binary();
     failed += test_base64_decode_roundtrip();
 
+    printf("\n--- Mouse Report ---\n");
+    failed += test_mouse_modes_defaults();
+    failed += test_mouse_modes_last_set_wins();
+    failed += test_mouse_modes_unknown();
+    failed += test_mouse_route_table();
+    failed += test_mouse_route_wheel_arrows();
+    failed += test_mouse_encode_sgr();
+    failed += test_mouse_encode_default();
+    failed += test_mouse_encode_default_limit();
+    failed += test_mouse_x10_filter();
+    failed += test_mouse_motion_modes();
+    failed += test_mouse_tracker_release_once();
+    failed += test_mouse_tracker_motion_after_forget_cell();
+    failed += test_mouse_release_all_tracking_off();
+    failed += test_mouse_encode_small_buffer();
+    failed += test_mouse_release_clears_bit_when_nothing_sent();
+    failed += test_mouse_default_release_clamped();
+
     printf("\n--- Key Encode ---\n");
     failed += test_key_arrows_unmodified_normal();
     failed += test_key_arrows_unmodified_app_mode();
@@ -5667,6 +5875,7 @@ int main(void) {
     failed += test_key_backspace_alt_ssh();
     failed += test_key_backspace_alt_local();
     failed += test_key_backspace_ctrl_shift_ignored();
+    failed += test_key_backspace_ctrl_ssh_sends_bs();
     failed += test_key_char_plain_printable();
     failed += test_key_char_shift_ignored();
     failed += test_key_ctrl_space();
@@ -5762,6 +5971,8 @@ int main(void) {
     failed += test_ssh_setup_timeout_text_ipv6_host();
     failed += test_ssh_setup_timeout_text_small_buf();
     failed += test_ssh_kbd_rearm_ms();
+    failed += test_ssh_poll_verdict();
+    failed += test_term_reset_parser_unsticks_string();
 
     /* Config */
     failed += test_config_default_settings();
@@ -6194,6 +6405,7 @@ int main(void) {
     failed += test_tabmgr_status_click_connecting();
     failed += test_tabmgr_status_click_idle();
     failed += test_tabmgr_status_click_correct_tab();
+    failed += test_tabmgr_stalled_cleared_by_status();
 
     /* Tooltip */
     failed += test_tooltip_format_3661();
@@ -6210,6 +6422,8 @@ int main(void) {
     failed += test_tooltip_empty_name();
     failed += test_tooltip_logging_enabled();
     failed += test_tooltip_logging_disabled();
+    failed += test_tooltip_append_stall();
+    failed += test_tooltip_append_stall_truncates();
 
     /* Paste Preview */
     printf("\n--- Paste Preview ---\n");
@@ -6375,6 +6589,7 @@ int main(void) {
     failed += test_ssh_io_safety();
     failed += test_ssh_pty_safety();
     failed += test_pty_resize_dedup();
+    failed += test_pty_resize_records_wanted_size();
     failed += test_pty_resize_initial_state();
     failed += test_ssh_connect_fail();
     failed += test_ssh_session_blocking();
@@ -6622,6 +6837,11 @@ int main(void) {
     failed += test_term_colors_null_args_are_noops();
     failed += test_term_colors_every_theme_has_its_table();
     failed += test_term_colors_theme_switch_recolours_stored_cell();
+    failed += test_term_palette_build_copies_designed_16();
+    failed += test_term_colors_designed_palette_by_theme();
+    failed += test_term_colors_light_sgr_forms_agree();
+    failed += test_term_colors_light_explicit_bg_stays_raw();
+    failed += test_term_colors_light_swaps_use_designed();
     failed += test_reflow_exact_width_height_grow_adds_no_row();
     failed += test_reflow_exact_width_narrow_and_back_is_one_row();
     failed += test_reflow_line_one_past_width_still_wraps();
@@ -6655,7 +6875,7 @@ int main(void) {
     failed += test_term_sb_guard_select_all_null_row();
     failed += test_term_sb_guard_scroll_dirty_null_row();
     failed += test_term_sb_guard_region_scroll_null_row();
-    failed += test_term_sb_clear_keeps_rows();
+    failed += test_term_sb_clear_switch_off_keeps_on_frees();
     failed += test_term_sb_limit_100();
     failed += test_term_sb_limit_50000();
     failed += test_term_sb_free_all_states();
@@ -7173,6 +7393,7 @@ int main(void) {
     failed += test_dlog_flush_repeats_emits_pending_runs_at_once();
     failed += test_dlog_issue_mark_flushes_pending_repeats_first();
     failed += test_dlog_snapshot_format_focus_and_write_diagnostics();
+    failed += test_dlog_snapshot_out_queue_fields();
     failed += test_dlog_snapshot_format_focus_defaults_when_unset();
 
     printf("\n--- Scroll Needed ---\n");
@@ -7304,18 +7525,6 @@ int main(void) {
     failed += test_utf8_ansi_misinterpretation_pattern();
     failed += test_utf8_exec_block_preserves_multibyte();
 
-    printf("\n--- Channel Write ---\n");
-    failed += test_channel_write_immediate_success();
-    failed += test_channel_write_eagain_then_success();
-    failed += test_channel_write_eagain_exhausted();
-    failed += test_channel_write_null_channel();
-    failed += test_channel_write_enter_is_cr();
-    failed += test_channel_write_predrain_fixes_eagain();
-    failed += test_channel_write_no_predrain_loses_keystroke();
-    failed += test_channel_write_nonblocking_fails_after_output();
-    failed += test_channel_write_blocking_succeeds_after_output();
-    failed += test_channel_write_blocking_multiple_keystrokes();
-
     printf("\n--- UI Theme ---\n");
     failed += test_ui_theme_count();
     failed += test_ui_theme_get_valid();
@@ -7415,6 +7624,7 @@ int main(void) {
     failed += test_paint_poll_cooldown_edges();
     failed += test_paint_poll_critical_bypasses_cooldown();
     failed += test_paint_poll_cooldown_boundary_scales_with_cooldown();
+    failed += test_paint_force_rows();
 
     printf("\n--- Log open error ---\n");
     failed += test_log_open_error_names_path_and_reason();
@@ -7422,7 +7632,42 @@ int main(void) {
     failed += test_log_open_error_truncates_safely();
     failed += test_log_open_error_long_path_fits_notice();
 
+    printf("\n--- Out queue ---\n");
+    failed += test_outq_order_across_blocks();
+    failed += test_outq_span_stable_across_pushes();
+    failed += test_outq_partial_consume();
+    failed += test_outq_consume_out_of_range_ignored();
+    failed += test_outq_cap_refuses_whole();
+    failed += test_outq_small_write_room();
+    failed += test_outq_default_cap();
+    failed += test_outq_zero_length_push();
+    failed += test_outq_progress_clock();
+    failed += test_outq_wipes_consumed_bytes();
+    failed += test_outq_wipes_freed_blocks();
+    failed += test_outq_push_oom_leaves_queue();
+    failed += test_outq_push_after_drain_to_empty();
+    failed += test_write_stall_begins_at_5s();
+    failed += test_write_stall_empty_queue_ends();
+    failed += test_write_stall_empty_never_begins();
+    failed += test_write_stall_kb();
+    printf("\n--- Channel Write ---\n");
+    failed += test_ssh_drain_sends_all();
+    failed += test_ssh_drain_eagain_repeats_same_span();
+    failed += test_ssh_drain_partial_write();
+    failed += test_ssh_drain_pty_first();
+    failed += test_ssh_drain_pty_pending_holds_data();
+    failed += test_ssh_drain_pty_pending_retries_inflight_span();
+    failed += test_ssh_drain_pty_pending_retry_progress();
+    failed += test_ssh_drain_pty_pending_retry_hard_error();
+    failed += test_ssh_drain_pty_hard_error_sends_data();
+    failed += test_ssh_drain_hard_error_is_dead();
+    failed += test_ssh_drain_zero_is_try_later();
+    failed += test_ssh_drain_bound_64();
+    failed += test_ssh_drain_empty_queue_no_calls();
+    failed += test_ssh_channel_source_never_blocks();
+
     printf("\n--- Paste write ---\n");
+    failed += test_paste_write_stops_at_queue_cap();
     failed += test_paste_write_empty();
     failed += test_paste_write_one_byte();
     failed += test_paste_write_chunk_boundary();
@@ -7462,6 +7707,16 @@ int main(void) {
     failed += test_pty_size_retry_then_grid_changed();
     failed += test_pty_size_wanted_survives_second_again();
     failed += test_pty_size_pending_rule();
+
+    printf("\n--- PTY Resize Throttle ---\n");
+    failed += test_prt_drag_with_takes_five_sends();
+    failed += test_prt_drag_no_takes_flush();
+    failed += test_prt_lone_request_sends_at_once();
+    failed += test_prt_equal_to_sent_clears_pending();
+    failed += test_prt_no_pending_no_send();
+    failed += test_prt_init_first_request_sends();
+    failed += test_prt_wraps_at_2_32();
+    failed += test_prt_init_forgets_last_sent();
 
     printf("\n--- Connect Animation ---\n");
     failed += test_anim_dots_zero_elapsed();
@@ -8389,6 +8644,19 @@ int main(void) {
     failed += test_term_alt_screen_keeps_region();
     failed += test_term_alt_screen_region_resize();
     failed += test_term_alt_screen_grow_then_scrolls();
+    failed += test_term_csi_gt_m_is_not_sgr();
+    failed += test_term_csi_gt_m_does_not_reset_sgr();
+    failed += test_term_csi_prefixed_u_keeps_cursor();
+    failed += test_term_csi_private_other_finals_ignored();
+    failed += test_term_csi_intermediate_ignored();
+    failed += test_term_csi_ignore_does_not_leak();
+    failed += test_term_csi_prefix_split_across_reads();
+    failed += test_term_csi_private_erase_still_runs();
+    failed += test_term_private_mode_multi_param();
+    failed += test_term_mouse_modes_from_parser();
+    failed += test_term_reset_clears_mouse_modes();
+    failed += test_term_reset_mouse_helper();
+    failed += test_term_alt_exit_keeps_mouse_modes();
     failed += test_term_hts_in_pending_wrap();
     failed += test_term_tbc_in_pending_wrap();
     failed += test_term_wrap_flag_below_region();
@@ -8403,6 +8671,61 @@ int main(void) {
     failed += test_term_tab_clear_all();
     failed += test_term_tab_cht_count_beyond_stops();
     failed += test_term_tab_reset_resize_alt();
+    failed += test_term_c0_inside_csi_executes();
+    failed += test_term_esc_inside_csi_restarts();
+    failed += test_term_can_sub_cancel();
+    failed += test_term_esc_esc_restarts();
+    failed += test_term_c0_inside_esc_executes();
+    failed += test_term_esc_intermediates_swallowed();
+    failed += test_term_dcs_xtgettcap_swallowed();
+    failed += test_term_apc_pm_sos_swallowed_with_bel();
+    failed += test_term_string_ended_by_csi();
+    failed += test_term_osc_c0_not_stored();
+    failed += test_term_osc_esc_then_csi();
+    failed += test_term_large_apc_split_reads();
+    failed += test_term_esc_cuts_csi_not_straight_after_home();
+    failed += test_term_del_inside_sequences_ignored();
+    failed += test_term_esc_inter_controls_and_ends();
+    failed += test_term_osc_ended_by_esc_split();
+    failed += test_osc11_query_bel();
+    failed += test_osc10_query_st();
+    failed += test_osc_query_split_reads();
+    failed += test_osc_reply_lower_case();
+    failed += test_osc_query_before_colors_set();
+    failed += test_osc_set_or_double_query_ignored();
+    failed += test_osc_two_queries_in_order();
+    failed += test_osc_reply_full_drops_whole();
+    failed += test_term_take_reply_small_cap_keeps();
+    failed += test_term_drop_reply();
+    failed += test_osc_title_utf8_cut_whole_char();
+    failed += test_osc_title_empty_clears();
+    failed += test_osc0_sets_title();
+    failed += test_title_survives_ris_cleared_by_clear_title();
+    failed += test_caption_plain();
+    failed += test_caption_empty_gives_app_title();
+    failed += test_caption_controls_removed();
+    failed += test_caption_bidi_removed();
+    failed += test_caption_invalid_utf8();
+    failed += test_caption_trims_spaces();
+    failed += test_caption_cut_whole_code_point();
+    failed += test_telnet_reply_write_keeps_login_armed();
+    failed += test_ed3_clears_history();
+    failed += test_ed3_private_form();
+    failed += test_ed3_ring_wrapped();
+    failed += test_ed3_ignored_on_alt_screen();
+    failed += test_ed3_sparse_ring_untouched();
+    failed += test_ed3_then_scroll_and_reflow();
+    failed += test_ed3_switch_off_ignores();
+    failed += test_ed3_term_init_on();
+    failed += test_ed3_then_alt_screen_roundtrip();
+    failed += test_ed3_selection_partly_dropped();
+    failed += test_ed3_selection_wholly_dropped();
+    failed += test_ed3_capture_start_recycled();
+    failed += test_config_clear_scrollback_default_on();
+    failed += test_config_clear_scrollback_roundtrip();
+    failed += test_config_clear_scrollback_normalised();
+    failed += test_config_clear_scrollback_missing_reported();
+    failed += test_notice_upgrade_clear_scrollback_item();
     failed += test_term_ris_full_reset();
     failed += test_term_el_updates_len();
     failed += test_term_ed_updates_len();
@@ -9674,6 +9997,18 @@ int main(void) {
     failed += test_profile_help_fields_say_what_empty_means();
     failed += test_profile_help_review_wording();
     failed += test_profile_help_every_editable_field_is_mapped();
+    failed += test_profile_help_resize_text();
+    failed += test_top_anchor_mode_names_round_trip();
+    failed += test_top_anchor_mode_unknown_is_auto();
+    failed += test_ssh_banner_is_windows_accepts();
+    failed += test_ssh_banner_is_windows_rejects();
+    failed += test_session_anchor_for_table();
+    failed += test_ssh_banner_for_log();
+    failed += test_top_anchor_carry();
+    failed += test_config_profile_top_anchor_default_auto();
+    failed += test_config_profile_top_anchor_roundtrip();
+    failed += test_config_profile_top_anchor_missing_no_notice();
+    failed += test_config_profile_top_anchor_unknown_kept();
     failed += test_settings_help_table_matches_enum();
     failed += test_settings_help_get_out_of_range();
     failed += test_settings_help_labels_and_pages();
@@ -10059,6 +10394,31 @@ int main(void) {
     failed += test_term_replay_vim_120x40();
     failed += test_term_replay_htop_80x24();
     failed += test_term_replay_htop_120x40();
+    failed += test_anchor_default_is_bottom();
+    failed += test_anchor_top_grow_cursor_bottom();
+    failed += test_anchor_top_grow_cursor_mid();
+    failed += test_anchor_top_shrink_cursor_bottom();
+    failed += test_anchor_top_shrink_blank_below();
+    failed += test_anchor_top_shrink_below_fits();
+    failed += test_anchor_top_shrink_below_pushes_cursor_out();
+    failed += test_anchor_top_stale_len_extent();
+    failed += test_anchor_top_straddle_height_only();
+    failed += test_anchor_top_straddle_width();
+    failed += test_anchor_top_width_rewrap();
+    failed += test_anchor_top_capacity_drops_oldest();
+    failed += test_anchor_top_scroll_offset_kept();
+    failed += test_anchor_top_round_trip();
+    failed += test_anchor_top_alt_screen();
+    failed += test_anchor_push_screen_to_scrollback();
+    failed += test_anchor_bottom_witness_log_sequence();
+    failed += test_anchor_fixture_replays();
+    failed += test_anchor_top_cursor_in_straddling_line();
+    failed += test_anchor_top_one_row_and_back();
+    failed += test_anchor_top_pending_wrap_matches_bottom();
+    failed += test_anchor_top_stale_wrapped_past_segment();
+    failed += test_anchor_resize_log_fields();
+    failed += test_anchor_resize_why_log();
+    failed += test_dlog_snapshot_format_anchor_null_is_dash();
     failed += test_term_conpty_ls_screen_contents();
     failed += test_term_conpty_ls_byte_at_a_time_matches();
     failed += test_term_conpty_opening_sequence_is_consumed();
@@ -10393,6 +10753,18 @@ int main(void) {
     failed += test_render_stuck_switching_session_starts_a_new_episode();
     failed += test_render_stuck_the_number_of_dirty_rows_does_not_matter_only_that_one_is();
     failed += test_render_stuck_null_state_is_safe();
+    failed += test_blink_phase();
+    failed += test_blink_reduced_motion_steady();
+    failed += test_blink_cell_apply();
+    failed += test_mark_blink_rows_dirty();
+    failed += test_mark_blink_rows_follows_view();
+    failed += test_dirty_in_view_scrolled_back_storm();
+    failed += test_dirty_in_view_offset0_matches();
+    failed += test_dirty_in_view_output_while_scrolled();
+    failed += test_dirty_in_view_sparse();
+    failed += test_render_storm_fires_once_at_30();
+    failed += test_render_storm_output_resets();
+    failed += test_render_storm_cooldown_skip_keeps_streak();
     /* test_tool_decision.c */
     failed += test_tool_gate_matrix();
     failed += test_tool_gate_levels_follow_cmd_safety_order();

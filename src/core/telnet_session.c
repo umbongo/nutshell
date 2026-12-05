@@ -268,6 +268,17 @@ int tn_session_user_write(TnSession *s, const char *data, size_t len)
     return (int)len;
 }
 
+int tn_session_reply_write(TnSession *s, const char *data, size_t len)
+{
+    if (!s || (!data && len > 0u)) return -1;
+    if (len > TN_OUTQ_MAX || s->qlen + 2u * len > TN_OUTQ_MAX) return -1;
+    /* No local echo either: the host asked, the user typed nothing. A reply
+     * that arrives while the automatic login is still typing is queued in the
+     * same stream; that is accepted, it is inherent to answering. */
+    q_encode(s, (const unsigned char *)data, len);
+    return (int)len;
+}
+
 void tn_session_resize(TnSession *s, int cols, int rows)
 {
     if (!s) return;

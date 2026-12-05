@@ -94,3 +94,15 @@ int test_paint_poll_cooldown_boundary_scales_with_cooldown(void)
     ASSERT_EQ(paint_poll_decide(1, 1, 1, 0, 0, 0), PAINT_POLL_INVALIDATE);
     TEST_END();
 }
+
+int test_paint_force_rows(void)
+{
+    TEST_BEGIN();
+    ASSERT_TRUE(paint_force_rows(5, 0, 0));      /* offset changed */
+    ASSERT_TRUE(paint_force_rows(0, 5, 0));      /* back to the live view */
+    ASSERT_FALSE(paint_force_rows(5, 5, 0));     /* unchanged */
+    ASSERT_FALSE(paint_force_rows(0, 0, 0));
+    ASSERT_TRUE(paint_force_rows(0, -1, 0));     /* before the first paint */
+    ASSERT_TRUE(paint_force_rows(5, 5, 1));      /* full redraw pending */
+    TEST_END();
+}

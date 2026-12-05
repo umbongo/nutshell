@@ -4,6 +4,7 @@
 #include <stdint.h>
 #include <stdbool.h>
 #include <stddef.h>
+#include "mouse_report.h"
 
 #define TERM_ATTR_BOLD      (1 << 0)
 #define TERM_ATTR_UNDERLINE (1 << 1)
@@ -20,7 +21,8 @@ typedef enum {
     TERM_STATE_ESC,
     TERM_STATE_CSI,
     TERM_STATE_OSC,
-    TERM_STATE_SCS     /* consuming one byte after ESC ( ) * + # */
+    TERM_STATE_ESC_INTER, /* collecting 0x20-0x2F after ESC; a final byte ends it */
+    TERM_STATE_STRING  /* DCS, APC, PM, SOS: swallowed until ESC, CAN or SUB */
 } TermState;
 
 /* How a cell's fg/bg colour was specified. */
@@ -61,6 +63,14 @@ typedef struct {
     bool visible;
 } TermCursor;
 
+/* How term_resize() lays the old text into the new screen. BOTTOM keeps the
+ * cursor's end of the text at the bottom of the screen (an SSH or telnet
+ * host repaints below it). TOP keeps the old screen's top row where it is
+ * and carries the rows down to the cursor or the last non-blank row, which is
+ * what ConPTY does; the owner of the session sets it
+ * (docs/superpowers/specs/2026-12-05-conpty-anchor-design.md section 3). */
+typedef enum { TERM_ANCHOR_BOTTOM = 0, TERM_ANCHOR_TOP = 1 } TermAnchor;
+
 typedef struct {
     int rows;
     int cols;
@@ -90,6 +100,8 @@ typedef struct {
      * the last slot. */
     bool csi_overflow;
     bool csi_private;     /* true when CSI sequence has '?' prefix */
+    bool csi_ignore;      /* '<', '=', '>' prefix or an intermediate byte seen:
+                           * the sequence is consumed and not run */
     char osc_buffer[256];
     int osc_len;
     TermCursor saved_cursor;
@@ -106,6 +118,17 @@ typedef struct {
 
     /* Window title (set by OSC 0/2) */
     char title[128];
+    /* Bumped by every OSC 0/2 and by term_clear_title; the window compares it
+     * to know when the caption needs rebuilding. */
+    uint32_t title_seq;
+
+    /* Replies owed to the host (OSC 10/11 colour queries), written out by the
+     * window after each poll (term_take_reply). Whole replies only. */
+    char   reply[256];
+    size_t reply_len;
+    /* The theme's terminal colours (0xRRGGBB), the answer to OSC 10/11. */
+    uint32_t default_fg, default_bg;
+    bool     default_colors_set;
 
     /* Terminal modes */
     bool app_cursor_keys; /* ?1h/l  — application cursor key sequences */
@@ -147,6 +170,9 @@ typedef struct {
     /* Bracketed paste mode (?2004h/l): when true, wrap paste with \033[200~/201~ */
     bool bracketed_paste_mode;
 
+    /* Mouse reporting modes (?9, ?1000-1007, ?1015); see mouse_report.h. */
+    MouseModes mouse;
+
     /* Incremented in term_process() whenever it is called with len > 0.
      * Cheap "did anything arrive" signal for callers (e.g. the AI command
      * dispatcher) that need to detect terminal quiescence without diffing
@@ -183,14 +209,17 @@ typedef struct {
      * escape sequence, between the two. An ED 0 that reaches the home position
      * any other way (a transient prompt's \r ESC[1A ESC[J) is not counted.
      * Nothing else bumps it: no cursor move (CUP, CUU, RI, DECRC), no other
-     * erase. ED 3 is not handled by the parser, so it bumps
-     * nothing and moves nothing; RIS (ESC c, term_reset) counts like ED 2; the alternate screen does not touch it; a
+     * erase. ED 3 (term_clear_scrollback) moves nothing that erase_seq counts
+     * and bumps nothing; RIS (ESC c, term_reset) counts like ED 2; the alternate screen does not touch it; a
      * failed term_resize leaves it, a committed one does not touch it.
      * after_cup_home: the parser's memory of that "straight after" (true from
      * a CUP/HVP that homed the cursor until the next byte that is not the
      * start of an escape sequence; not part of the interface). */
     uint32_t erase_seq;
     bool after_cup_home;
+    /* Whether ED 3 (ESC[3J, ESC[?3J) erases the scrollback: term_init sets
+     * true; window.c sets it from Settings.clear_erases_scrollback. */
+    bool ed3_clears;
     uint64_t write_gen;
 
     /* The debug log's session id (the "s3" in a log line; 0 prints "-").
@@ -198,23 +227,60 @@ typedef struct {
      * the buffer and parser events (term.resize, term.alt_screen.*,
      * term.clear) carry it. */
     unsigned log_id;
+
+    /* The resize mode; term_init() sets TERM_ANCHOR_BOTTOM. Read at each
+     * resize, never moves content by itself. */
+    TermAnchor anchor;
 } Terminal;
 
 Terminal *term_init(int rows, int cols, int max_scrollback);
 void term_free(Terminal *term);
+/* A reconnect keeps the old screen: leaves the alternate screen if it is up,
+ * scrolls every row from 0 to the later of the cursor's row and the last
+ * non-blank screen row into the scrollback (term_scroll(), so the recycled
+ * count and smart scrolling stay right; the scroll itself does not bump
+ * epoch, leaving the alternate screen does, as always), and puts the
+ * cursor at (0,0). NULL is tolerated. */
+void term_push_screen_to_scrollback(Terminal *term);
 /* Resize to rows x cols, reflowing the text. Returns false only when an
  * allocation failed, and then the Terminal is exactly as it was (callers keep
  * their display buffer and the remote end at the old size too). A NULL term, a
  * size of 0 or less, and the size it already has return true: nothing to do. */
 bool term_resize(Terminal *term, int rows, int cols);
+/* term_resize() with the reason the term.resize log line carries (why=):
+ * "size", "dpi", "zoom", "ai_dock", "settings", "sync"; NULL logs "other",
+ * which term_resize() passes. */
+bool term_resize_why(Terminal *term, int rows, int cols, const char *why);
 void term_process(Terminal *term, const char *data, size_t len);
 void term_scroll(Terminal *term);
+/* ED 3: drop every history row (the lines above the screen) and move the
+ * screen's rows to slots 0..rows-1 in place, without allocating. Does nothing
+ * on the alternate screen or in the sparse state (lines_count <= rows).
+ * lines_recycled grows by the rows dropped, so absolute line numbers of the
+ * rows kept stay as they were; epoch, erase_seq, the cursor and the cells are
+ * untouched; the view goes to the bottom and every row is redrawn. */
+void term_clear_scrollback(Terminal *term);
 /* RIS (ESC c), a full reset: leaves the alternate screen, blanks the primary
  * screen, and restores the attributes, cursor (shown, at home), saved cursor,
  * full-screen scroll region, tab stops and the modes the terminal keeps
- * (application cursor keys, insert, bracketed paste). Keeps the scrollback and
+ * (application cursor keys, insert, bracketed paste) and the mouse modes
+ * (term_reset_mouse). Keeps the scrollback and
  * the title; bumps erase_seq like ED 2; asks for a full redraw. */
 void term_reset(Terminal *term);
+/* Back to the default mouse modes (none, alt-scroll on); nothing else changes. */
+void term_reset_mouse(Terminal *term);
+/* Return the escape-sequence parser to its ground state (an unfinished DCS,
+ * OSC, CSI or UTF-8 sequence is dropped) before Nutshell writes its own text. */
+void term_reset_parser(Terminal *term);
+/* Copies the pending replies to buf and empties them; returns their length.
+ * Returns 0 when there are none, or when cap < reply_len (then they are kept). */
+size_t term_take_reply(Terminal *term, char *buf, size_t cap);
+/* Forgets pending replies (a transport closed: they belong to a dead host). */
+void term_drop_reply(Terminal *term);
+/* The colours OSC 10/11 queries are answered with; until set, none is. */
+void term_set_default_colors(Terminal *term, uint32_t fg, uint32_t bg);
+/* Title to "" and title_seq++ (a new connection starts with no title). */
+void term_clear_title(Terminal *term);
 /* Tab stops back to the default, every 8 columns (term_init, RIS). */
 void term_tabs_reset(Terminal *term);
 void term_scroll_up(Terminal *term, int top, int bot, int n);
@@ -246,6 +312,16 @@ void term_clear_dirty(Terminal *term);
 
 /* Return true if any visible row has its dirty flag set. */
 bool term_has_dirty_rows(Terminal *term);
+
+/* Like term_has_dirty_rows() at scrollback offset 0, but over the rows the
+ * view shows (term_view_to_logical()). Rows past term_logical_rows() or NULL
+ * are skipped. The poll tick uses it: while scrolled back the live screen's
+ * dirty flags are not painted, so they must not request a paint. */
+bool term_has_dirty_rows_in_view(const Terminal *term);
+
+/* Mark dirty every row of the view that holds a TERM_ATTR_BLINK cell and
+ * return how many rows that was. NULL term returns 0. */
+int term_mark_blink_rows_dirty(Terminal *term);
 
 /* How many visible rows are dirty. When flags is non-NULL the first
  * min(rows, max) entries are filled, 1 = dirty (the issue snapshot and the

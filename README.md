@@ -2,7 +2,7 @@
 
 # Nutshell SSH
 
-**Version**: v1.3.8 \
+**Version**: v1.3.14 \
 **Author**: Thomas Sulkiewicz
 
 ## Overview
@@ -36,6 +36,7 @@ A ready-to-run Windows executable is available at `build/win/nutshell.exe` — n
 - **Telnet** sessions for devices that only speak telnet, with auto-login at the login and password prompts, and port checks ([see below](#telnet))
 - **Local shell** sessions over ConPTY — the same window, terminal and assistant with no remote host at all ([see below](#local-shell))
 - VT100/ANSI terminal emulator — 256-colour, truecolor, alt screen, scroll regions, app cursor keys
+- Mouse reporting to programs that ask for it (htop, vim, tmux, mc, Claude Code), with Shift to select, paste and scroll as usual ([see below](#mouse-in-programs))
 - Password, SSH key and keyboard-interactive authentication (one-time-password, PAM and TACACS-style prompts, shown one at a time), with a passphrase prompt, retry, and a hold-to-reveal eye on every password field
 - Windows DPAPI password encryption at rest, per-user (legacy AES-256-GCM configs migrate automatically)
 - TOFU host key verification (first-connect dialog, mismatch warning)
@@ -73,6 +74,7 @@ Open the **Session Manager** with **Ctrl+Shift+T** or by clicking the **+** area
 | **Username** | Login username |
 | **Auth Type** | Password or SSH Key |
 | **Platform** | Which CLI this host speaks, used to classify command safety. **Auto-detect** (the default) reads the login banner and prompt; pin it explicitly to Linux/Unix, Cisco IOS/IOS-XE, Cisco NX-OS, Cisco ASA, HP ProCurve, HPE Comware, Aruba OS-CX, ArubaOS, PAN-OS, Junos, FortiOS, VyOS or RouterOS when you'd rather not rely on detection |
+| **Resize** | SSH only: which line of the screen stays put when the window is resized. **Auto-detect** (the default) keeps the top line when the server says it is OpenSSH for Windows and the bottom line otherwise; **Off** keeps the bottom line, as before; **On** always keeps the top line. Local shells always keep the top line, Telnet the bottom |
 | **Password / Key Path** | Password for password auth, or path to private key file for key auth |
 | **Passphrase** | Passphrase for encrypted SSH keys (shown when auth type is Key) |
 | **Shell command** | Local sessions only: the command line to run, blank for automatic detection |
@@ -108,22 +110,34 @@ Each tab has an **[L]** button, green while that tab is logging and grey otherwi
 The terminal emulates a VT100/ANSI-compatible display. It supports:
 
 - **16, 256, and truecolor** (24-bit RGB) rendering
-- **Bold, dim, reverse video** text attributes (underline and blink are parsed but not drawn)
+- **Bold, dim, underline, blink and reverse video** text attributes (blinking text is steady when Windows' animation effects are off)
 - **Alternate screen buffer** (used by vim, nano, less, htop, etc.)
 - **Scroll regions** (DECSTBM — used by ncurses applications for smooth scrolling)
 - **Application cursor keys** mode (programs like vim switch arrow key sequences)
-- **OSC title** — accepted and stored, but not yet shown in the window or tab
+- **xterm mouse tracking** (modes 9, 1000, 1002 and 1003, in SGR (1006) or the default encoding): a program that turns it on gets clicks, drags, motion and the wheel
+- **OSC title** — the program's title is shown in the window caption as "Nutshell - <title>"; tab names are unchanged
 - **10,000-line scrollback** by default (configurable 100 to 50,000)
 
 #### Scrolling
 
-- **Mouse wheel** scrolls through scrollback history
+- **Mouse wheel** scrolls through scrollback history when no program has the mouse, or with Shift held (see [Mouse in programs](#mouse-in-programs))
 - **Page Up / Page Down** scroll a full page (screen height minus one line) at a time at a normal shell prompt (the primary screen); when a full-screen program is running (vim, less, man, Edit — the alternate screen) they're sent to the program instead
 - **Shift+Page Up / Shift+Page Down** always scroll the history, even over a full-screen program
 - One catch: a pager started with `-X` (git's default `LESS=FRX`) stays on the primary screen, so there Page Up scrolls the history rather than paging; Space and the arrows still page it
 - **Vertical scrollbar** on the right tracks the scrollback position (drag to seek)
 
+#### Mouse in programs
+
+A program can ask for the mouse. htop, vim with `set mouse=a`, tmux with `set -g mouse on`, mc and Claude Code do. While one has it, Nutshell sends it clicks, drags, motion and the wheel instead of selecting, pasting or scrolling the history.
+
+- **Hold Shift** to get the mouse back: Shift+drag selects (Shift+click starts a new selection; Shift+middle-click extends it; add Alt for a rectangle), Shift+wheel scrolls the history and a Shift+right-click pastes
+- In **less** and **man**, which use the alternate screen but do not ask for the mouse, the wheel sends the arrow keys, so it scrolls the page
+- The mouse is the program's only while you are looking at the live screen; scroll back into history and it is yours again
+- If a program crashes and leaves the mouse on, so that clicks print stray characters, type `reset` to clear it. A new connection starts with the mouse off
+
 #### Text Selection and Clipboard
+
+These apply when no program has the mouse. While one has it, hold Shift: Shift+click starts a selection, Shift+middle-click extends it and Shift+Alt+drag selects a rectangle.
 
 - **Click and drag** on the terminal to select text. Dragging above or below the terminal scrolls the history and the selection follows, so a selection can be longer than the window; the wheel still scrolls while you drag. The selection is held in the history, not the window: scrolling with the wheel, the scrollbar or Page Up/Down keeps it. Hold Alt while dragging to select a rectangle; each row's slice is copied as its own line.
 - **Double-click** selects a word (a path or a simple URL is one word, even when it wraps onto the next row); **triple-click** selects the whole line. Dragging after either extends by whole words or lines
@@ -133,6 +147,7 @@ The terminal emulates a VT100/ANSI-compatible display. It supports:
 - **Releasing the mouse button** copies the selection to the clipboard, and the highlight stays; **Ctrl+Shift+C** or **Edit > Copy** copies it again (never sent to the shell). **Ctrl+C** always sends SIGINT to the shell, with or without a selection, as in PuTTY
 - **Edit > Select All** selects everything from the oldest line held to the last line with text, and copies it
 - **Confirm before pasting** (Settings > Terminal, on by default) shows a preview dialog before every paste, so you can review what's about to be sent. The **Paste** button has the focus, so **Enter** pastes; **Tab** moves to **Cancel** (Enter then cancels) and **Escape** cancels
+- **Let clear erase the scrollback** (Settings > Terminal, on by default): `clear` and other programs that ask for it also drop the history above the screen; untick it to keep the history
 - **Paste delay**: an optional inter-line delay (0 to 5000 ms) can be set in Settings for servers that need time between lines. It is skipped when the program has turned on bracketed paste, which sends the whole paste at once
 - **Control characters are stripped** from every paste: ESC, other C0 and C1 controls, DEL and bidi override characters. Tab, line feed and carriage return stay. The confirmation dialog shows each stripped character as a visible marker
 
@@ -203,6 +218,7 @@ scrolls if you shrink it below the content.
 - **Scrollback lines** — lines kept above the screen once they scroll off, 100 to 50,000 (default: 10,000). A change applies to tabs opened after Save; tabs already open keep their size. Memory is used only as lines are kept: a new tab costs little, and a full buffer on a 200-column tab takes about 40 MB at 10,000 lines and 200 MB at 50,000, and briefly about as much again while the tab is resized. The assistant can read no more than the tab keeps, whatever Max terminal lines says
 - **Paste delay** — inter-line delay in milliseconds (0 to 5000; default: 350)
 - **Confirm before pasting** — show a preview dialog before every paste (default: on)
+- **Let clear erase the scrollback** — `clear` also drops the history above the screen (default: on)
 
 #### General > Logging
 - **Log directory** — where log files are saved (default: same directory as the executable)
@@ -464,7 +480,7 @@ two disagree: change the table, then regenerate this block (the recipe is in
 | **Alt+key** | ESC, then the key | with no live session: the menu |
 | **Ctrl+Alt+letter** | ESC, then the control byte | unless the layout makes it a character |
 | **F10, Shift+F10** | Sent to the shell, not the menu | F10 with no live session: the menu |
-| **Backspace** | BS over SSH, DEL in a local shell | |
+| **Backspace** | DEL; with Ctrl, BS over SSH or telnet | |
 | **Edit > Send Key** | Send the next key raw, or with Alt | |
 
 #### AI Assist panel
@@ -496,12 +512,14 @@ two disagree: change the table, then regenerate this block (the recipe is in
 
 | Shortcut | Action | Note |
 | --- | --- | --- |
-| **Drag** | Select and copy; Shift/middle-click extends | |
+| **Drag** | Select and copy; Shift/middle-click extends | when no program has the mouse, or with Shift |
 | **Double-click** | Select a word | |
 | **Triple-click** | Select a line | a fourth click starts over |
 | **Drag past the edge** | Scroll while selecting | |
-| **Right-click** | Paste, as Ctrl+V | |
-| **Wheel** | Scroll three lines | |
+| **Right-click** | Paste, as Ctrl+V | when no program has the mouse, or with Shift |
+| **Wheel** | Scroll three lines | when no program has the mouse, or with Shift |
+| **Shift+drag, click, wheel** | Select, paste, scroll when a program has it | |
+| **Wheel in less, man** | Arrow keys, on the alternate screen | |
 | **Ctrl+Wheel** | Zoom the terminal font | |
 | **Drag in the AI panel** | Select text | nothing copied until Ctrl+C |
 | **Double-click in the AI panel** | Select a word | |

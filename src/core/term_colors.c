@@ -2,13 +2,17 @@
 #include "theme.h"
 
 void term_palette_build(TermPalette *p, uint32_t default_fg, uint32_t default_bg,
-                        double min_contrast)
+                        double min_contrast, const uint32_t *ansi16)
 {
     if (!p) return;
     p->default_fg = default_fg;
     p->default_bg = default_bg;
     p->min_contrast = (min_contrast > 0.0) ? min_contrast : 0.0;
     for (int i = 0; i < 256; i++) {
+        if (i < 16 && ansi16) {
+            p->fg_on_default[i] = ansi16[i];
+            continue;
+        }
         uint32_t raw = color256_to_rgb((uint8_t)i);
         p->fg_on_default[i] = (p->min_contrast > 0.0)
             ? theme_min_contrast_color(raw, default_bg, p->min_contrast)

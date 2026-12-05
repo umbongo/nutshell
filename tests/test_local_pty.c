@@ -580,6 +580,119 @@ int test_local_pty_records_fullscreen_modes(void)
     TEST_END();
 }
 
+/* The mouse probe child: `test_runner.exe --mouse-probe` (tests/win_runner.c)
+ * lands here. It turns on console mouse input the way a mouse-aware console
+ * program does (ENABLE_MOUSE_INPUT with ENABLE_EXTENDED_FLAGS, quick-edit
+ * off) so the parent can see whether ConPTY asks the terminal for xterm
+ * mouse modes. 'Q' (or 20 s) ends it. */
+int nspty_mouse_probe_main(void)
+{
+    HANDLE in = GetStdHandle(STD_INPUT_HANDLE);
+    (void)SetConsoleMode(in, ENABLE_EXTENDED_FLAGS | ENABLE_MOUSE_INPUT
+                             | ENABLE_WINDOW_INPUT);
+    printf("MOUSEPROBE READY\r\n");
+    fflush(stdout);
+    ULONGLONG deadline = GetTickCount64() + 20000u;
+    while (GetTickCount64() < deadline) {
+        if (WaitForSingleObject(in, 200u) != WAIT_OBJECT_0) continue;
+        INPUT_RECORD rec[16];
+        DWORD n = 0;
+        if (!ReadConsoleInputW(in, rec, 16u, &n)) break;
+        for (DWORD i = 0; i < n; i++) {
+            if (rec[i].EventType == KEY_EVENT && rec[i].Event.KeyEvent.bKeyDown
+                && rec[i].Event.KeyEvent.uChar.UnicodeChar == L'Q')
+                return 0;
+        }
+    }
+    return 0;
+}
+
+/* Run a console program that enables mouse input under the pseudo-console
+ * and record whether ConPTY asks the terminal for xterm mouse reporting
+ * (?1000h, ?1002h, ?1003h, ?1006h). Records only: Wine and Windows differ
+ * (mouse-reporting design spec, 6.5). */
+int test_local_pty_records_mouse_modes(void)
+{
+    TEST_BEGIN();
+
+    char self[MAX_PATH];
+    (void)GetModuleFileNameA(NULL, self, (DWORD)sizeof(self));
+    char cmd[MAX_PATH * 2];
+    (void)snprintf(cmd, sizeof(cmd), "\"%s\" --mouse-probe", self);
+
+    LocalShellSpec spec;
+    spec_for(&spec, cmd);
+    char err[512];
+    err[0] = '\0';
+    LocalPty *pty = local_pty_open(&spec, 100, 30, err, sizeof(err));
+    if (!pty) {
+        RPT("  [mouse modes] local_pty_open failed: %s\n", err);
+        TEST_END();
+    }
+    Terminal *term = term_init(30, 100, 200);
+    if (!term) { local_pty_close(pty); TEST_END(); }
+
+    char tmp_dir[MAX_PATH];
+    DWORD n = GetTempPathA((DWORD)sizeof(tmp_dir), tmp_dir);
+    if (n == 0u || n >= sizeof(tmp_dir)) tmp_dir[0] = '\0';
+    {
+        DlogStartInfo si;
+        memset(&si, 0, sizeof(si));
+        si.exe_dir = tmp_dir;
+        si.exe_path = "test_runner.exe";
+        si.version = "wintest";
+        si.pid = (unsigned)GetCurrentProcessId();
+        (void)dlog_start(&si);
+        DlogConfig cfg;
+        dlog_config_defaults(&cfg);
+        cfg.enabled = 1;
+        cfg.levels[DLOG_TERM] = DLOG_LVL_TRACE;
+        cfg.include_content = 1;
+        cfg.recorder = 1;
+        cfg.recorder_level = DLOG_LVL_TRACE;
+        (void)snprintf(cfg.dir, sizeof(cfg.dir), "%.200snutshell_wintest_logs", tmp_dir);
+        dlog_apply(&cfg);
+    }
+
+    int ready = wait_for_screen(pty, term, "MOUSEPROBE READY", 5000);
+    drain(pty, term, 1500);
+    (void)local_pty_write(pty, "Q", 1);
+    drain(pty, term, 500);
+
+    static char raw[262144];
+    size_t got = dlog_recorder_copy(raw, sizeof(raw) - 1u);
+    raw[got] = '\0';
+    dlog_shutdown();
+
+    /* Scan every "\e[?<params>h" (the recorder shows ESC as \e), split the
+     * parameters on ';', so a combined request such as ?1003;1006h counts. */
+    static const int MODES[4] = { 1000, 1002, 1003, 1006 };
+    int seen[4] = { 0, 0, 0, 0 };
+    for (const char *q = raw; (q = strstr(q, "\\e[?")) != NULL; q += 4) {
+        const char *p = q + 4;
+        const char *e = p;
+        while ((*e >= '0' && *e <= '9') || *e == ';') e++;
+        if (*e != 'h') continue;
+        while (p < e) {
+            int v = 0;
+            while (p < e && *p != ';') v = v * 10 + (*p++ - '0');
+            if (p < e) p++;
+            for (int m = 0; m < 4; m++)
+                if (v == MODES[m]) seen[m] = 1;
+        }
+    }
+    RPT("  [mouse modes] child ready=%s; raw output (%u bytes) asks for: "
+        "?1000h %s, ?1002h %s, ?1003h %s, ?1006h %s (alone or combined)\n",
+        ready ? "yes" : "NO", (unsigned)got,
+        seen[0] ? "YES" : "no", seen[1] ? "YES" : "no",
+        seen[2] ? "YES" : "no", seen[3] ? "YES" : "no");
+    print_escaped("mouse modes", raw, got);
+
+    local_pty_close(pty);
+    term_free(term);
+    TEST_END();
+}
+
 /* ---- 7. does the dispatcher's readiness gate ever recover after a
  * PowerShell command errors, sent with no Ctrl+E Ctrl+U prefix? ----------
  *
@@ -1031,29 +1144,6 @@ static void probe_command(char *out, size_t out_size, const char *scenario,
                    scenario, dump_path);
 }
 
-/* The model's screen in the same shape as a dump, so the two compare. */
-static void model_view(const Terminal *term, CpxView *v)
-{
-    memset(v, 0, sizeof(*v));
-    v->rows = term->rows < CPX_MAX_ROWS ? term->rows : CPX_MAX_ROWS;
-    v->cols = term->cols;
-    v->cursor_row = term->cursor.row;
-    v->cursor_col = term->cursor.col;
-    for (int r = 0; r < v->rows; r++) {
-        const TermRow *row = term->lines[term_screen_to_phys(term, r)];
-        int n = row->len < term->cols ? row->len : term->cols;
-        if (n > CPX_MAX_COLS) n = CPX_MAX_COLS;
-        int k = 0;
-        for (int c = 0; c < n; c++) {
-            uint32_t cp = row->cells[c].codepoint;
-            v->text[r][k++] = (cp >= 0x20u && cp < 0x7Fu) ? (char)cp
-                            : (cp == 0u ? ' ' : '?');
-        }
-        while (k > 0 && v->text[r][k - 1] == ' ') k--;
-        v->text[r][k] = '\0';
-    }
-}
-
 /* The geometry of the dump probe_wait_dump() just read, labelled so the
  * report can answer "is conhost's buffer the viewport?":
  *   [who] dump N: conhost buffer=40x12 window=40x12 (rect 0,0,39,11) ... */
@@ -1158,7 +1248,7 @@ int test_local_pty_console_probe_dumps(void)
         if (have_want == 0)
             (void)report_views("smoke", "dump 0: conhost vs scenario layout",
                                &want, &got);
-        model_view(term, &model);
+        cpx_model_view(term, &model);
         (void)report_views("smoke", "dump 0: conhost vs model", &model, &got);
     }
 
@@ -1327,6 +1417,7 @@ static int probe_scenario(const CpxScenario *s, unsigned long flags,
         (void)DeleteFileA(dump_path);
         return 1;
     }
+    term->anchor = TERM_ANCHOR_TOP;
 
     /* The scenario, drained at the old size. */
     static CpxView want0, got0, want1, got1, model1, model2;
@@ -1359,7 +1450,7 @@ static int probe_scenario(const CpxScenario *s, unsigned long flags,
     if (!on_wine) ASSERT_EQ(resized, 0);
 
     /* The model before ConPTY's post-resize bytes reach it. */
-    model_view(term, &model1);
+    cpx_model_view(term, &model1);
     count_tags(s, term, after);
     for (int i = 0; i < s->line_count; i++) {
         if (before[i] < 0) continue;
@@ -1426,7 +1517,7 @@ static int probe_scenario(const CpxScenario *s, unsigned long flags,
         print_escaped(label, raw, got);
     }
     if (ok1) {
-        model_view(term, &model2);
+        cpx_model_view(term, &model2);
         (void)report_views(who, "after the repaint: conhost vs the model",
                            &model2, &got1);
     }

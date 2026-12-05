@@ -60,6 +60,7 @@ typedef struct {
     unsigned int terminal_bg;   /* Terminal default background */
     double terminal_min_contrast; /* Floor for indexed terminal text on terminal_bg
                                    * (WCAG ratio; 0 = off: raw palette, SGR 2 ignored) */
+    const uint32_t *terminal_ansi; /* designed 0-15, or NULL: the global PALETTE floored by terminal_min_contrast */
     unsigned int success;       /* Intent: success / allow */
     unsigned int warning;       /* Intent: warning / write commands */
     unsigned int danger;        /* Intent: danger / deny / critical */
@@ -121,7 +122,8 @@ typedef struct {
     unsigned int md_structure, md_code;
     unsigned int terminal_fg, terminal_bg;
     /* The terminal's colour tables for this theme (src/core/term_colors.h):
-     * built from terminal_fg/terminal_bg/terminal_min_contrast by every
+     * built from terminal_fg/terminal_bg/terminal_min_contrast (and
+     * terminal_ansi, the source of indices 0-15 when set) by every
      * ui_theme_resolve(), for every theme. renderer.c paints every cell
      * through term_colors_resolve(&ns_tokens()->term, ...). */
     TermPalette term;
