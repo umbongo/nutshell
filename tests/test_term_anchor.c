@@ -788,6 +788,7 @@ int test_anchor_resize_log_fields(void)
     (void)snprintf(want, sizeof want, " cursor=%d,%d anchor=top dropped=0 why=other",
                    t->cursor.row, t->cursor.col);
     ASSERT_TRUE(strstr(alt, want) != NULL);
+    ASSERT_TRUE(strstr(alt, " cursor=5,3 anchor=top dropped=0 why=other") != NULL);
     term_free(t);
     log_end();
     TEST_END();
@@ -823,9 +824,13 @@ int test_anchor_resize_why_log(void)
         (void)snprintf(l, sizeof l, i ? "\r\nline-number-%02d-xxx" : "line-number-%02d-xxx", i);
         feed(o, l);
     }
+    const long rec_before = (long)o->lines_recycled;
     ASSERT_TRUE(term_resize_why(o, 5, 5, "sync"));
     ASSERT_TRUE(last_resize_line(line, sizeof line));
-    ASSERT_TRUE(strstr(line, "dropped=0 ") == NULL);
+    char dwant[32];
+    (void)snprintf(dwant, sizeof dwant, " dropped=%ld ", (long)o->lines_recycled - rec_before);
+    ASSERT_TRUE((long)o->lines_recycled - rec_before > 0);
+    ASSERT_TRUE(strstr(line, dwant) != NULL);
     ASSERT_TRUE(strstr(line, "why=sync") != NULL);
     term_free(o);
     log_end();

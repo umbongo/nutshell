@@ -152,9 +152,9 @@ The `term` category's resize events (ConPTY anchoring,
 
 | Event | Level | Fields |
 |---|---|---|
-| `term.resize` | Debug | `rows_before`, `rows`, `cols_before`, `cols`, `lines_before`, `lines`, `alt`, then `cursor_before=r,c`, `cursor=r,c` (0-based), `anchor` (`top`/`bottom`), `dropped` (rows the reflow dropped, oldest first), `why` (`size`, `dpi`, `zoom`, `ai_dock`, `settings`, `sync`, `other`) |
+| `term.resize` | Debug | `rows_before`, `rows`, `cols_before`, `cols`, `lines_before`, `lines`, `alt`, then `cursor_before=r,c`, `cursor=r,c` (0-based), `anchor` (`top`/`bottom`: the terminal's mode; the alt screen always reflows bottom), `dropped` (rows the reflow dropped, oldest first; on the alt screen the alt buffer's count, the saved primary's drop is not logged), `why` (`size`, `dpi`, `zoom`, `ai_dock`, `settings`, `sync`, `other`) |
 | `resize.send` | Debug | `shell` category for a local session, `ssh` for SSH and telnet: `cols`, `rows`, `edge` (`direct`, `lead`, `trail`, `flush`) |
-| `ssh.anchor` | Info | `mode`, `banner`, `anchor`: the Resize setting, the server's identification string and the anchor the session took |
+| `ssh.anchor` | Info | `mode`, `windows` (`yes`/`no`: the banner names OpenSSH for Windows), `banner`, `anchor`: the Resize setting, the server's identification string and the anchor the session took; `banner` shows `-` unless "Include terminal content" is on |
 
 `issue.term` ends with `anchor=top|bottom` (`-` when unknown).
 

@@ -3051,6 +3051,10 @@ static void on_status_click(int index, void *user_data, TabStatus status) {
             if (pr)
                 memcpy(s->conn_profile.password, pr->password,
                        sizeof(s->conn_profile.password));
+            /* An edited Resize setting applies to the new connection. */
+            if (pr)
+                memcpy(s->conn_profile.top_anchor, pr->top_anchor,
+                       sizeof(s->conn_profile.top_anchor));
         }
 
         int tidx = tabs_find(g_hwndTabs, s);
@@ -6043,10 +6047,17 @@ static LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lPara
                     s->term->anchor = session_anchor_for(PROFILE_KIND_SSH, anchor_mode,
                                                          anchor_banner);
                     char banner_log[SSH_BANNER_LOG_MAX + 1];
-                    ssh_banner_for_log(anchor_banner, banner_log, sizeof(banner_log));
+                    /* The server's banner is content: only with the
+                     * "Include terminal content" option. */
+                    if (dlog_content_enabled())
+                        ssh_banner_for_log(anchor_banner, banner_log, sizeof(banner_log));
+                    else
+                        snprintf(banner_log, sizeof(banner_log), "-");
                     DLOG(DLOG_SSH, DLOG_INFO, s->log_id, "ssh.anchor",
-                         "mode=%s banner=%s anchor=%s",
-                         top_anchor_mode_name(anchor_mode), banner_log,
+                         "mode=%s windows=%s banner=%s anchor=%s",
+                         top_anchor_mode_name(anchor_mode),
+                         ssh_banner_is_windows(anchor_banner) ? "yes" : "no",
+                         banner_log,
                          s->term->anchor == TERM_ANCHOR_TOP ? "top" : "bottom");
                 }
                 /* H-3: the session's copy of the password is not needed
@@ -6332,6 +6343,10 @@ static LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lPara
                           g_config->settings.font_size, newDpi);
             apply_config_colors();
             renderer_apply_theme(hwnd, g_renderer.defaultBg);
+            /* The grid may stay the same size, so the WM_SIZE below need not
+             * mark any row dirty: repaint every row at the new DPI. */
+            if (g_active_session && g_active_session->term)
+                force_full_terminal_repaint(hwnd, g_active_session->term);
 
             /* DPI changed: every cached role/dpi/face slot is now stale for
              * this window, so flush the whole cache once and let each

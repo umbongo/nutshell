@@ -1326,7 +1326,7 @@ function Set-NutshellWindowSize {
 
        Assertions about rows/columns/pixel positions belong on Client* or on a
        comparison between two achieved sizes, never on the requested numbers. #>
-    param([Parameter(Mandatory)] $Session, [int] $X = 40, [int] $Y = 40, [Parameter(Mandatory)] [int] $Width, [Parameter(Mandatory)] [int] $Height)
+    param([Parameter(Mandatory)] $Session, [int] $X = 40, [int] $Y = 40, [Parameter(Mandatory)] [int] $Width, [Parameter(Mandatory)] [int] $Height, [int] $SettleMs = 600)
     $wa = Get-NutshellWorkArea
     $w = [Math]::Min($Width,  $wa.Width)
     $h = [Math]::Min($Height, $wa.Height)
@@ -1336,7 +1336,7 @@ function Set-NutshellWindowSize {
     if (($x + $w) -gt ($wa.X + $wa.Width))  { $x = $wa.X + $wa.Width  - $w }
     if (($y + $h) -gt ($wa.Y + $wa.Height)) { $y = $wa.Y + $wa.Height - $h }
     [NutshellNative]::SetWindowPos($Session.Main, [IntPtr]::Zero, $x, $y, $w, $h, 0x0004) | Out-Null
-    Start-Sleep -Milliseconds 600
+    if ($SettleMs -gt 0) { Start-Sleep -Milliseconds $SettleMs }
     $c = [NutshellNative]::ClientSize($Session.Main)
     return [pscustomobject]@{
         RequestedWidth = $Width; RequestedHeight = $Height

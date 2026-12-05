@@ -289,14 +289,13 @@ Invoke-Case "local_resize_keeps_history" @{ debug_enabled = $true; debug_level_t
     $base = @(Get-NutshellResizeEvents -Session $s).Count
     $baseSend = @(Get-NutshellResizeSends -Session $s).Count
 
-    # Five quick steps down, ~20 ms apart.
+    # Five quick steps down, back to back (-SettleMs 0: no sleep between them).
     $prevW = $r0.ClientWidth
     for ($i = 1; $i -le 5; $i++) {
         $f = 0.9 - 0.08 * $i
-        $r = Set-NutshellWindowSize -Session $s -Width ([int]($wa.Width * $f)) -Height ([int]($wa.Height * $f))
+        $r = Set-NutshellWindowSize -Session $s -Width ([int]($wa.Width * $f)) -Height ([int]($wa.Height * $f)) -SettleMs 0
         Assert-True ($r.ClientWidth -lt $prevW) "shrink step ${i} did not shrink the window: client $prevW -> $($r.ClientWidth)"
         $prevW = $r.ClientWidth
-        Start-Sleep -Milliseconds 20
     }
     Start-Sleep -Milliseconds 1500
     $ev = @(Get-NutshellResizeEvents -Session $s)
@@ -321,10 +320,9 @@ Invoke-Case "local_resize_keeps_history" @{ debug_enabled = $true; debug_level_t
     $baseSend = $sends.Count
     for ($i = 4; $i -ge 0; $i--) {
         $f = 0.9 - 0.08 * $i
-        $r = Set-NutshellWindowSize -Session $s -Width ([int]($wa.Width * $f)) -Height ([int]($wa.Height * $f))
+        $r = Set-NutshellWindowSize -Session $s -Width ([int]($wa.Width * $f)) -Height ([int]($wa.Height * $f)) -SettleMs 0
         Assert-True ($r.ClientWidth -gt $prevW) "grow step did not grow the window: client $prevW -> $($r.ClientWidth)"
         $prevW = $r.ClientWidth
-        Start-Sleep -Milliseconds 20
     }
     Start-Sleep -Milliseconds 1500
     $grow = @(@(Get-NutshellResizeEvents -Session $s) | Select-Object -Skip $base)
