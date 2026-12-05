@@ -276,6 +276,7 @@ typedef struct {
     int      voice_uk_installed;  /* a British English woman's voice is installed */
     int      voice_tts_key_touched; /* the user edited the speech key this session (R43) */
     int      voice_tts_key_setting; /* the page itself is setting the key edit's text */
+    int      voice_base_seeding;    /* voice_ais_seed is setting the Base URL edit's text */
     char     voice_tts_key_bound[CFG_STR_MAX]; /* the page binding when the key was last typed (R43) */
     HWND     hVoiceLiveNote;      /* dim "Live text as you speak needs OpenAI or Mistral" */
     SettingsCtrl *ctrl_voice_live;       /* the Live model row (OpenAI or Mistral) */
@@ -1141,6 +1142,19 @@ static const VoiceAisProvider *voice_ais_page_provider(const SettingsDlgData *d)
     return (sel >= 0 && (size_t)sel < n) ? &tab[sel] : NULL;
 }
 
+/* Sets the Base URL edit's text only when it differs, and without the EN_CHANGE reaching
+ * voice_enable_sync: the caller syncs once after a provider change, and page creation has
+ * not built the later rows yet. */
+static void voice_base_set(SettingsDlgData *d, HWND cb, const char *txt)
+{
+    char cur[CFG_STR_MAX];
+    GetWindowText(cb, cur, (int)sizeof cur);
+    if (strcmp(cur, txt) == 0) return;
+    d->voice_base_seeding = 1;
+    SetWindowText(cb, txt);
+    d->voice_base_seeding = 0;
+}
+
 /* Fills the AI voice and AI speech model lists from the provider's seeds, the
  * default first. voice_txt / model_txt / base_txt are the text to show; NULL (or "" for a
  * built-in) means "a provider change": a built-in's voice and model seeds [0] and its
@@ -1158,7 +1172,7 @@ static void voice_ais_seed(SettingsDlgData *d, const char *voice_txt, const char
     if (!p) {
         if (voice_txt) SetWindowText(cv, voice_txt);
         if (model_txt) SetWindowText(cm, model_txt);
-        if (base_txt && cb) SetWindowText(cb, base_txt);
+        if (base_txt && cb) voice_base_set(d, cb, base_txt);
         return;
     }
     for (size_t i = 0; p->voices && p->voices[i]; i++)
@@ -1170,7 +1184,7 @@ static void voice_ais_seed(SettingsDlgData *d, const char *voice_txt, const char
     const char *dm = deflt && p->models && p->models[0] ? p->models[0] : "";
     SetWindowText(cv, voice_txt ? (voice_txt[0] ? voice_txt : dv) : dv);
     SetWindowText(cm, model_txt ? (model_txt[0] ? model_txt : dm) : dm);
-    if (cb) SetWindowText(cb, base_txt && base_txt[0] ? base_txt : (deflt ? p->base : ""));
+    if (cb) voice_base_set(d, cb, base_txt && base_txt[0] ? base_txt : (deflt ? p->base : ""));
 }
 
 /* A copy of the saved settings with the Voice page's current values read into
@@ -3348,8 +3362,11 @@ static LRESULT CALLBACK SettingsWndProc(HWND hwnd, UINT umsg,
             }
             {
                 HWND lbl = make_label2(nd, SH_VOICE_TTS_BASE);
-                HWND ed = make_edit2(nd, vs->voice_tts_base, IDC_VOICE_TTS_BASE, 0,
-                                     SH_VOICE_TTS_BASE);
+                /* created with the text voice_ais_seed would show, so the seed changes nothing */
+                const VoiceAisProvider *bp = voice_ais_provider_find(vs->voice_tts_provider);
+                HWND ed = make_edit2(nd, vs->voice_tts_base[0] ? vs->voice_tts_base
+                                         : (bp && strcmp(bp->id, "custom") != 0 ? bp->base : ""),
+                                     IDC_VOICE_TTS_BASE, 0, SH_VOICE_TTS_BASE);
                 SendMessage(ed, EM_SETLIMITTEXT, (WPARAM)(CFG_STR_MAX - 1), 0);
                 nd->ctrl_tts_base = add_ctrl(nd, lbl, ed, NULL,
                     SETTINGS_PAGE_VOICE, 0, 0, 1, 0, 0, 0);
@@ -3996,7 +4013,7 @@ static LRESULT CALLBACK SettingsWndProc(HWND hwnd, UINT umsg,
 
         case IDC_VOICE_TTS_URL:
         case IDC_VOICE_TTS_BASE:
-            if (d && HIWORD(wParam) == EN_CHANGE)
+            if (d && HIWORD(wParam) == EN_CHANGE && !d->voice_base_seeding)
                 voice_enable_sync(d);
             break;
 

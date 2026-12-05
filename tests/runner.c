@@ -3401,6 +3401,7 @@ int test_vais_resolve_base_url_binding_boundary(void);
 int test_vais_resolve_refuses_userinfo_and_ipv6(void);
 int test_vais_resolve_refuses_hostile_base_urls(void);
 int test_framework_skip_counts(void);
+int test_framework_skip_after_failure_fails(void);
 int test_vais_capture_error_check_not_empty(void);
 int test_vais_sse_unknown_event_non_json_ignored(void);
 int test_vais_sse_null_error_member(void);
@@ -3423,7 +3424,6 @@ int test_vais_auth_line(void);
 int test_vais_auth_line_refuses(void);
 int test_vais_shape_headers(void);
 int test_vais_key_header_safe(void);
-int test_framework_skip_after_failure_fails(void);
 
 /* test_mouse_report.c */
 int test_mouse_modes_defaults(void);
@@ -4406,13 +4406,13 @@ int test_voice_ais_long_stt_blob_preserved_not_truncated(void);
 int test_voice_ais_empty_key_drops_binding(void);
 int test_dlog_configure_registers_the_tts_key_as_a_secret(void);
 int test_settings_help_play_sample(void);
-int test_settings_help_tts_provider_texts(void);
 int test_settings_help_search_url_says_how_the_query_is_added(void);
+int test_voice_config_load_defaults_and_saved_choices(void);
+int test_voice_config_migrates_retired_stt_model(void);
+/* test_selftest_configs.c */
 int test_selftest_configs_complete(void);
 int test_selftest_all_configs_clean(void);
 int test_selftest_conv_config_mode(void);
-int test_voice_config_load_defaults_and_saved_choices(void);
-int test_voice_config_migrates_retired_stt_model(void);
 /* test_voice_lang.c */
 int test_voice_lang_table_order(void);
 int test_voice_lang_find(void);
@@ -4674,6 +4674,7 @@ int test_thinking_box_scroll_follow_hold_resume(void);
 int test_thinking_box_scroll_mode_change_holds_place(void);
 
 /* test_settings_help.c */
+int test_settings_help_tts_provider_texts(void);
 int test_settings_help_table_matches_enum(void);
 int test_settings_help_get_out_of_range(void);
 int test_settings_help_labels_and_pages(void);

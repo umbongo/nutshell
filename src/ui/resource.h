@@ -146,7 +146,7 @@
 #define IDC_VOICE_WIN_VOICE      3119 /* Conversation: Windows voice combo (Automatic first) */
 #define IDC_VOICE_PLAY_SAMPLE    3120 /* Conversation: "Play sample" button */
 #define IDC_VOICE_SPEECH         3121 /* Conversation: Speech combo (Windows speech / AI speech) */
-#define IDC_VOICE_TTS_PROVIDER   3122 /* AI speech: provider combo (Mistral / Custom) */
+#define IDC_VOICE_TTS_PROVIDER   3122 /* AI speech: provider combo (one entry per speech provider) */
 #define IDC_VOICE_TTS_URL        3123 /* AI speech: Custom base URL edit */
 #define IDC_VOICE_TTS_KEY        3124 /* AI speech: API key edit */
 #define IDC_VOICE_AI_VOICE       3125 /* AI speech: voice (editable combo) */
