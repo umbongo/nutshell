@@ -2,7 +2,7 @@
 
 # Nutshell SSH
 
-**Version**: v1.3.14 \
+**Version**: v1.3.15 \
 **Author**: Thomas Sulkiewicz
 
 ## Overview
@@ -23,7 +23,7 @@ The standout feature: an integrated AI panel that sits alongside your terminal s
 - **Safety controls** — one policy scale (Read › Unknown › Write › Critical) for how far the AI is *allowed* to go, plus an **Auto-approve** button that lets it run commands up to that level without asking — sits directly above the input, next to a context-usage meter
 - **Guided empty states** — the panel always opens: it shows starter suggestions with nothing to ask yet, a button straight to Settings when no API key is set, and a button to the Session Manager when no session is connected
 
-**Voice input** (off by default; Settings > Voice, needs the AI assistant): with the AI panel focused, press **Right Shift** (or choose Right Ctrl, F8 or F9, or Hold to talk mode, in Settings), speak, and press it again to stop. The recording is sent to the speech-to-text provider you pick (your AI provider's, or OpenAI, Groq, Mistral, Gemini or a custom endpoint) and the transcript appears in the message box for you to review and send with Enter; tick "Send automatically when I finish speaking" in Settings > Voice and it goes straight through the chat's normal send path instead, so every approval works as before. With OpenAI or Mistral the words appear in the box as you speak (live, up to 10 minutes; typing is paused until the last words arrive, and pressing Send stops the recording and sends once they are in); if the live connection fails, the whole recording is transcribed once when you stop. Settings > Voice has a Live model row for those two providers. **Esc** with the AI panel focused cancels and removes the recording's words; in the terminal Esc goes to the terminal. Settings > Voice has a Microphone gain slider and a level meter (Test runs until you stop it), and Language defaults to English (UK), with British spelling where the provider supports it (Other... takes any ISO 639-1 language). Nothing of the audio code is loaded while voice is off, and Right Shift keeps its usual chords (capitals, Shift+click, Shift+arrows, Ctrl+Shift+C).
+**Voice input** (off by default; Settings > Voice, needs the AI assistant): with the AI panel focused, press **Right Shift** (or choose Right Ctrl, F8 or F9, or Other... for another key such as F7, Pause, Scroll Lock or Insert, or Hold to talk mode, in Settings), speak, and press it again to stop. The recording is sent to the speech-to-text provider you pick (your AI provider's, or OpenAI, Groq, Mistral, Gemini or a custom endpoint) and the transcript appears in the message box for you to review and send with Enter; tick "Send automatically when I finish speaking" in Settings > Voice and it goes straight through the chat's normal send path instead, so every approval works as before. With OpenAI or Mistral the words appear in the box as you speak (live, up to 10 minutes; typing is paused until the last words arrive, and pressing Send stops the recording and sends once they are in); if the live connection fails, the whole recording is transcribed once when you stop. Settings > Voice has a Live model row for those two providers. **Esc** with the AI panel focused cancels and removes the recording's words; in the terminal Esc goes to the terminal. Settings > Voice has a Microphone gain slider and a level meter (Test runs until you stop it), and Language defaults to English (UK), with British spelling where the provider supports it (Other... takes any ISO 639-1 language). Nothing of the audio code is loaded while voice is off, and Right Shift keeps its usual chords (capitals, Shift+click, Shift+arrows, Ctrl+Shift+C).
 
 ## Pre-built Binary
 
@@ -399,7 +399,7 @@ Global **System instructions** (Settings > AI Assistant > Behaviour) are include
 
 ### Session Logging
 
-A session writes a log file with ANSI escape codes stripped (plain text only). Start it for one tab with **File > Start Logging** (stop with **Stop Logging**) or by clicking the tab's **[L]** button. Setting `"logging_enabled": true` in `nutshell.config` starts a log for every session as it connects; Settings has no control for it.
+A session writes a log file with ANSI escape codes stripped (plain text only). Start it for one tab with **File > Start Logging** (stop with **Stop Logging**) or by clicking the tab's **[L]** button. Setting `"logging_enabled": true` in `nutshell.config` starts a log for every session as it connects; Settings has no control for it. If the log file cannot be opened (an unwritable folder, say), the connection goes ahead and a yellow line in the terminal says so.
 
 - Log files are named `<Log Name Format>_<name>.log` under the configured Log Directory — `<name>` is the session's profile name, falling back to its host. Log Name Format is a strftime format string (default: `%Y-%m-%d_%H-%M-%S`, e.g. `2026-09-07_14-30-00_myserver.log`). An empty or invalid format falls back to the default.
 - The **[L]** button on a tab is green while that tab is logging and grey otherwise; click it to start or stop the log for that tab
