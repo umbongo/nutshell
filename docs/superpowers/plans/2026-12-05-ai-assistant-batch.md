@@ -573,6 +573,34 @@ Models: claude-sonnet-5-5 (implementation)
 Co-Authored-By: Claude Sonnet 5.5 <noreply@anthropic.com>
 ```
 
+### Task 9: Typed characters reach the host as UTF-8
+
+Added by the maintainer on 2026-12-05 ("proceed with all 3"), after the wide-characters survey found it: the main window class is ANSI and `key_on_char` (`src/ui/window.c` ~:4643) sends `(unsigned char)wParam`, one byte, so a typed é, ü, CJK character or IME text reaches the host as a code-page byte, not UTF-8. Paste is unaffected. Task 7 switches the message loop to the wide calls; this task builds on that.
+
+**Files:**
+- Create: `src/core/utf16_input.h`, `src/core/utf16_input.c`, `tests/test_utf16_input.c`
+- Modify: `src/ui/window.c` (main window class to `RegisterClassExW`/`CreateWindowExW` if Task 7 did not; `WM_CHAR` and `WM_IME_CHAR` through the new decoder; `key_on_char`), `Makefile` (new core source), `tests/runner.c`
+- Test: `tests/test_utf16_input.c`; a wintest case in an existing `*_win.c` file if one already posts `WM_CHAR` to the main window, else none
+
+**Interfaces:**
+- Consumes: Task 7's wide message loop.
+- Produces:
+
+```c
+typedef struct { uint16_t high; } Utf16Input;      /* pending high surrogate, 0 if none */
+/* Feed one UTF-16 unit; writes 0..4 UTF-8 bytes to out and returns the count.
+ * A high surrogate is held until its low half; a lone low half, or a high half followed by
+ * anything but a low half, yields U+FFFD (EF BF BD) for the broken unit. */
+size_t utf16_input_feed(Utf16Input *st, uint16_t unit, unsigned char out[8]);
+void   utf16_input_reset(Utf16Input *st);
+```
+
+- [ ] **Step 1: Write the failing tests** `test_utf16_input_ascii` ('a' -> 1 byte 0x61), `test_utf16_input_latin1` (U+00E9 -> C3 A9), `test_utf16_input_cjk` (U+4E2D -> E4 B8 AD), `test_utf16_input_surrogate_pair` (D83D then DE00 -> 0 bytes, then F0 9F 98 80), `test_utf16_input_lone_low` (DE00 -> EF BF BD), `test_utf16_input_high_then_ascii` (D83D then 'a' -> EF BF BD 61), `test_utf16_input_control_bytes_unchanged` (0x03, 0x0D, 0x1B pass through as one byte each).
+- [ ] **Step 2: Run them; expect a build failure.**
+- [ ] **Step 3: Implement `utf16_input_feed`/`utf16_input_reset`; route `WM_CHAR` (and `WM_IME_CHAR`, which carries one UTF-16 unit on a Unicode window) through one per-window `Utf16Input`.** Every existing rule in `key_on_char` is kept for units below 0x80 (Ctrl+V 0x16 swallow, the Ctrl+Shift+C 0x03 swallow, Ctrl+Space to NUL, the Alt one-shot as an ESC prefix); a code point of 0x80 or above is sent as its UTF-8 bytes through the same send path the paste uses for text (one write per character, never split). Check that the queued-character removal by scan code (`window.c` ~:4132) still matches on a wide window, and that `DefWindowProcW` is used wherever the class became wide. Local ConPTY sessions get the same UTF-8 (ConPTY's input is UTF-8).
+- [ ] **Step 4: The task check** (Global Constraints), plus `xvfb-run -a make wintest` and `make selftest-wine`.
+- [ ] **Step 5: Commit** `fix(input): typed characters reach the host as UTF-8` with the Global Constraints trailer. The Windows test log gets: type é, ü, ß and a CJK character with an IME into an SSH bash and into the local shell; `printf '%s' "é" | xxd` style echo shows `c3 a9`.
+
 ---
 
 ## After the last task
