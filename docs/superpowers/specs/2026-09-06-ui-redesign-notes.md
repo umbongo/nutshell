@@ -1025,7 +1025,8 @@ Open, in priority order:
 - [ ] Telnet follow-ups (PR #81): `tests/integration/cases/85-telnet.ps1` (five cases) has
       never been parsed or run -- no `pwsh` on `automaton`, so the Windows box is the first
       place it can run (`-Only telnet_autologin_never_logs_password,...`); a stray `IAC SB`
-      with no `IAC SE` swallows later output (PuTTY does the same); the minor test gaps in
+      with no `IAC SE` swallows later output (PuTTY does the same) -- DONE: abandoned
+      after `TN_SB_LIMIT` bytes (small batch 2026-12-05); the minor test gaps in
       #81's final review. From PR #80: no Wine test separates "mask after every edit
       message" from a message whitelist.
 - [x] SSH agent / Pageant authentication: declined by the maintainer on 2026-12-05 ("remove
@@ -1136,7 +1137,8 @@ Open, in priority order:
       reply or the 300 ms after it is lost, and a key press just after that ends the
       conversation instead of interrupting; the Wine harness's source list
       (`WIN_TEST_SRCS`) must gain every new `src/core` file a harness-linked `src/ui` file
-      calls, and nothing checks that before the build.
+      calls -- DONE: `test_win_test_srcs_cover_ui_includes` checks the includes (small batch
+      2026-12-05).
 - [ ] v1.2.15 review follow-ups: a local custom command that is an SSH client to a
       device (`ssh.exe`, plink) is locked to the unresolved ruleset, which is looser
       than device rulesets -- keep detecting on strict-locked sessions and add a
@@ -1198,7 +1200,8 @@ Open, in priority order:
       gives two user turns in a row (older than v1.3.5); the I-beam's drag case probably
       never runs while the mouse is captured; tests that write fixed file names under the
       shared temp directory collide when several worktrees test at once (give each run its
-      own directory).
+      own directory) -- DONE: `TEST_TMP(name)` adds a per-process prefix (small batch
+      2026-12-05).
 - [x] Closed in v1.3.14 (C0, ESC, CAN and SUB inside a CSI; DCS, APC, PM and SOS strings): parser gaps found in the review of PR #133 (v1.3.9, prefixed CSI sequences; hand
       checks closed 2026-12-05, `docs/test-log/done/v1.3.9-csi-prefix.md`), all older than it: a C0 byte, ESC,
       CAN or SUB inside a CSI is dropped (xterm runs the C0, restarts on ESC, cancels on

@@ -1375,6 +1375,9 @@ int test_tn_proto_split_at_every_offset_equals_whole(void);
 int test_tn_proto_long_subnegotiation_is_ignored(void);
 int test_tn_proto_random_bytes_are_bounded(void);
 int test_tn_proto_reply_cap_is_enforced(void);
+int test_tn_proto_unclosed_subnegotiation_is_abandoned(void);
+int test_tn_proto_unclosed_subnegotiation_limit_edge_iac(void);
+int test_tn_proto_long_closed_subnegotiation_under_limit_is_ignored(void);
 int test_tn_proto_encode_escapes_and_expands(void);
 int test_tn_proto_encode_cr_lf_not_doubled_across_writes(void);
 
@@ -6759,6 +6762,9 @@ int main(void) {
     failed += test_tn_proto_long_subnegotiation_is_ignored();
     failed += test_tn_proto_random_bytes_are_bounded();
     failed += test_tn_proto_reply_cap_is_enforced();
+    failed += test_tn_proto_unclosed_subnegotiation_is_abandoned();
+    failed += test_tn_proto_unclosed_subnegotiation_limit_edge_iac();
+    failed += test_tn_proto_long_closed_subnegotiation_under_limit_is_ignored();
     failed += test_tn_proto_encode_escapes_and_expands();
     failed += test_tn_proto_encode_cr_lf_not_doubled_across_writes();
     failed += test_tn_line_prompt_forms();
