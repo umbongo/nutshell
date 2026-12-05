@@ -62,6 +62,14 @@ typedef struct {
     bool visible;
 } TermCursor;
 
+/* How term_resize() lays the old text into the new screen. BOTTOM keeps the
+ * cursor's end of the text at the bottom of the screen (an SSH or telnet
+ * host repaints below it). TOP keeps the old screen's top row where it is
+ * and carries the rows down to the cursor or the last non-blank row, which is
+ * what ConPTY does; the owner of the session sets it
+ * (docs/superpowers/specs/2026-12-05-conpty-anchor-design.md section 3). */
+typedef enum { TERM_ANCHOR_BOTTOM = 0, TERM_ANCHOR_TOP = 1 } TermAnchor;
+
 typedef struct {
     int rows;
     int cols;
@@ -204,10 +212,20 @@ typedef struct {
      * the buffer and parser events (term.resize, term.alt_screen.*,
      * term.clear) carry it. */
     unsigned log_id;
+
+    /* The resize mode; term_init() sets TERM_ANCHOR_BOTTOM. Read at each
+     * resize, never moves content by itself. */
+    TermAnchor anchor;
 } Terminal;
 
 Terminal *term_init(int rows, int cols, int max_scrollback);
 void term_free(Terminal *term);
+/* A reconnect keeps the old screen: leaves the alternate screen if it is up,
+ * scrolls every row from 0 to the later of the cursor's row and the last
+ * non-blank screen row into the scrollback (term_scroll(), so the recycled
+ * count and smart scrolling stay right; epoch is not bumped), and puts the
+ * cursor at (0,0). NULL is tolerated. */
+void term_push_screen_to_scrollback(Terminal *term);
 /* Resize to rows x cols, reflowing the text. Returns false only when an
  * allocation failed, and then the Terminal is exactly as it was (callers keep
  * their display buffer and the remote end at the old size too). A NULL term, a
