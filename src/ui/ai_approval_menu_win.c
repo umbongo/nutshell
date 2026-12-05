@@ -70,7 +70,8 @@ int ai_approval_menu_make_ownerdraw(HMENU sub, AiApprovalDataFn make_data, void 
         mi.cbSize = sizeof(mi);
         mi.fMask = MIIM_FTYPE | MIIM_DATA;
         mi.fType = (UINT)(MFT_OWNERDRAW |
-                          (mark == AI_APPROVAL_MARK_NONE ? MFT_SEPARATOR : 0));
+                          (mark == AI_APPROVAL_MARK_NONE ? MFT_SEPARATOR : 0) |
+                          (mark == AI_APPROVAL_MARK_RADIO ? MFT_RADIOCHECK : 0));
         mi.dwItemData = (ULONG_PTR)data;
         if (SetMenuItemInfoA(sub, (UINT)pos, TRUE, &mi)) done++;
     }

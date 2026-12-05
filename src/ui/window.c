@@ -3688,8 +3688,20 @@ static int g_menu_item_count;
 
 static MenuItemData *alloc_menu_item(void)
 {
-    if (g_menu_item_count >= MAX_MENU_ITEMS) return &g_menu_items[0];
-    return &g_menu_items[g_menu_item_count++];
+    if (g_menu_item_count >= MAX_MENU_ITEMS) {
+        static int warned;
+        if (!warned) {
+            warned = 1;
+            DLOG(DLOG_GENERAL, DLOG_ERROR, 0u, "menu.pool_full",
+                 "max=%d", MAX_MENU_ITEMS);
+        }
+        return NULL;
+    }
+    /* Slots are reused on every menu rebuild: clear the whole slot so no
+     * field (mark, nested) survives from the item that held it before. */
+    MenuItemData *mi = &g_menu_items[g_menu_item_count++];
+    memset(mi, 0, sizeof(*mi));
+    return mi;
 }
 
 /* Helper: add an owner-draw item to a menu. The accelerator text is the
@@ -3698,6 +3710,7 @@ static MenuItemData *alloc_menu_item(void)
 static void menu_add_item(HMENU menu, UINT id, const char *label)
 {
     MenuItemData *mi = alloc_menu_item();
+    if (!mi) { AppendMenu(menu, MF_STRING, id, label); return; }
     mi->id   = id;
     mi->hSub = NULL;
     mi->is_separator = 0;
@@ -3714,6 +3727,7 @@ static void *ai_menu_item_data(UINT id, int mark, const char *label, void *ctx)
 {
     (void)ctx;
     MenuItemData *mi = alloc_menu_item();
+    if (!mi) return NULL;
     mi->id = id;
     mi->hSub = NULL;
     mi->is_separator = (mark == AI_APPROVAL_MARK_NONE);
@@ -3727,6 +3741,7 @@ static void *ai_menu_item_data(UINT id, int mark, const char *label, void *ctx)
 static void menu_add_separator(HMENU menu)
 {
     MenuItemData *mi = alloc_menu_item();
+    if (!mi) { AppendMenu(menu, MF_SEPARATOR, 0, NULL); return; }
     mi->id = 0;
     mi->hSub = NULL;
     mi->is_separator = 1;
@@ -3739,6 +3754,7 @@ static void menu_add_separator(HMENU menu)
 static MenuItemData *menu_add_popup(HMENU bar, HMENU sub, const char *label)
 {
     MenuItemData *mi = alloc_menu_item();
+    if (!mi) { AppendMenu(bar, MF_POPUP, (UINT_PTR)sub, label); return NULL; }
     mi->id   = 0;
     mi->hSub = sub;
     mi->is_separator = 0;
@@ -3753,7 +3769,8 @@ static MenuItemData *menu_add_popup(HMENU bar, HMENU sub, const char *label)
  * with room for the arrow Windows draws, not like a menu-bar title. */
 static void menu_add_submenu(HMENU menu, HMENU sub, const char *label)
 {
-    menu_add_popup(menu, sub, label)->nested = 1;
+    MenuItemData *mi = menu_add_popup(menu, sub, label);
+    if (mi) mi->nested = 1;
 }
 
 /* Apply theme background to a menu handle */

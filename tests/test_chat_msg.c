@@ -2057,6 +2057,26 @@ int test_chat_msg_class_reason_popup_only(void) {
     ASSERT_STR_EQ(it->u.cmd.reason, "");
     ASSERT_STR_EQ(it->u.cmd.why, q.entries[idx].reason);
     /* a sensitive row keeps its chip */
+    /* The batch path (a rebuilt display) gives the same split. */
+    {
+        CmdBatchSet bs;
+        cmd_batch_set_init(&bs);
+        CmdBatch *b = cmd_batch_add(&bs, NULL, NULL);
+        ASSERT_NOT_NULL(b);
+        int bi = chat_approval_add_session(&b->q, "touch /tmp/x", CMD_PLATFORM_LINUX, 0);
+        ASSERT_TRUE(bi >= 0);
+        ChatMsgList bl;
+        chat_msg_list_init(&bl);
+        chat_msg_append_batch_items(&bl, b);
+        ChatMsgItem *bit = bl.head;
+        while (bit && bit->type != CHAT_ITEM_COMMAND) bit = bit->next;
+        ASSERT_NOT_NULL(bit);
+        ASSERT_STR_EQ(bit->u.cmd.reason, "");
+        ASSERT_TRUE(bit->u.cmd.why[0] != '\0');
+        ASSERT_STR_EQ(bit->u.cmd.why, b->q.entries[bi].reason);
+        chat_msg_list_clear(&bl);
+        cmd_batch_set_free(&bs);
+    }
     int s = chat_approval_add_session(&q, "cat ~/.ssh/id_rsa", CMD_PLATFORM_LINUX, 0);
     ASSERT_TRUE(s >= 0);
     cmd_run_row_from_entry(&q.entries[s], 0, &row);
@@ -2070,6 +2090,9 @@ int test_chat_msg_class_reason_popup_only(void) {
      * (2 bytes) straddles the cut; the result ends in the ellipsis. */
     char longr[300];
     size_t n = 0;
+    /* A leading ASCII byte puts the characters on odd offsets, so the cut
+     * (an even offset) lands inside one; 201 bytes > the field. */
+    longr[n++] = 'a';
     for (int i = 0; i < 100; i++) { longr[n++] = '\xC3'; longr[n++] = '\xA9'; }
     longr[n] = '\0';
     chat_msg_set_why(it, longr);
@@ -2077,7 +2100,9 @@ int test_chat_msg_class_reason_popup_only(void) {
     ASSERT_TRUE(wl <= CMD_CLASS_REASON_MAX - 1);
     ASSERT_TRUE(wl >= 3);
     ASSERT_EQ(memcmp(it->u.cmd.why + wl - 3, "\xE2\x80\xA6", 3), 0);
-    for (size_t i = 0; i + 3 < wl; i += 2) {   /* whole characters only */
+    ASSERT_TRUE(strlen(longr) > CMD_CLASS_REASON_MAX);
+    ASSERT_EQ((int)(unsigned char)it->u.cmd.why[0], 'a');
+    for (size_t i = 1; i + 3 < wl; i += 2) {   /* whole characters only */
         ASSERT_EQ((int)(unsigned char)it->u.cmd.why[i], 0xC3);
         ASSERT_EQ((int)(unsigned char)it->u.cmd.why[i + 1], 0xA9);
     }

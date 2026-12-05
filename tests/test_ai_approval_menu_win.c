@@ -102,7 +102,17 @@ int test_ai_approval_menu_ownerdraw_win(void) {
         UINT type = 0;
         UINT st = state_of(m, (UINT)(IDM_VIEW_AI_LEVEL_BASE + i), &type);
         ASSERT_TRUE((type & MFT_OWNERDRAW) != 0);
+        ASSERT_TRUE((type & MFT_RADIOCHECK) != 0);   /* the dot survives */
         ASSERT_EQ((st & MFS_CHECKED) != 0, i == 2);
+    }
+    /* a second call finds the radio type and passes the same marks again */
+    g_made = 0;
+    ASSERT_EQ(ai_approval_menu_make_ownerdraw(m, fake_data, NULL),
+              AI_APPROVAL_MENU_ITEMS + 1);
+    for (int i = 0; i < 4; i++) {
+        UINT type = 0;
+        state_of(m, (UINT)(IDM_VIEW_AI_LEVEL_BASE + i), &type);
+        ASSERT_TRUE((type & MFT_RADIOCHECK) != 0);
     }
     UINT at = 0;
     UINT ast = state_of(m, IDM_VIEW_AI_AUTO, &at);
