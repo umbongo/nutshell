@@ -3,7 +3,10 @@
 **Status**: DRAFT, for the maintainer's approval. Written 2026-12-05. Nothing is
 built. Decisions are marked **(maintainer)** where the maintainer made them and
 **(call: writer)** where the author of this document chose and the maintainer may
-overrule. Everything else is left to the builder (§13).
+overrule, **(call: controller)** where the controller settled a point after the
+builder check of 2026-12-05. Everything else is left to the builder (§13). The
+maintainer's answers of 2026-12-05 to the questions this draft asked are written in
+as decisions (Q1 to Q3 in §12).
 
 It extends the AI speech design: `2026-11-24-voice-live-conversation-design.md`
 §8.4, §8.5, §11.3 and §16 "Decisions of 2026-11-25: AI speech provider", and the
@@ -37,8 +40,8 @@ as the "own server" choice.
 
 **Goals**
 - G1. Phase-1 providers in the Speech provider list **(maintainer)**:
-  - the OpenAI-compatible group: OpenAI, Groq, SiliconFlow (CosyVoice and Fish
-    voices, international account);
+  - the OpenAI-compatible group: OpenAI (kept knowingly, §6.1), SiliconFlow
+    (CosyVoice and Fish voices, international account);
   - Google Cloud Text-to-Speech (Standard, WaveNet, Neural2, Chirp 3 HD voices);
   - Google Gemini TTS;
   - Azure AI Speech (neural voices);
@@ -50,18 +53,28 @@ as the "own server" choice.
   **(maintainer)**. Custom stays the "own base URL" option **(maintainer)**.
 - G3. Models and voices are editable combos seeded per provider, as today, with
   an English and, where the provider offers one, a Mandarin voice.
-- G4. A style (tone) box where the provider takes free-text instructions.
+- G4. A style (tone) box where the provider takes free-text instructions, enabled
+  by provider entry (§5).
+- G5. No real-key capture gates the merge **(maintainer)**: fixtures are written
+  from each provider's documentation, and each provider's first real call is a
+  check in the Windows test log (§11).
 
 **Non-goals (this phase)**
 - Phase 2 **(maintainer)**: Amazon Polly (needs AWS SigV4 signing), Fish Audio,
   Deepgram, Cartesia.
+- Groq, dropped from phase 1 **(maintainer, 2026-12-05)**: Orpheus is still
+  Preview, English only, 200 characters per request and about 100 requests a day.
+  It can come back in phase 2 if those limits change. Custom can still point at
+  `https://api.groq.com/openai/v1`.
 - Skipped altogether **(maintainer)**: Tencent, iFlytek, Baidu and mainland
   Volcengine (request signing, China-account oriented).
 - MP3, Opus, AAC or FLAC decoding. Every provider is asked for WAV or raw PCM
   (voice spec §5).
 - WebSocket speech transports (Alibaba CosyVoice is WebSocket-only there;
   SiliconFlow is the HTTP route to CosyVoice).
-- Request signing of any kind, OAuth or service-account tokens.
+- Request signing of any kind, OAuth or service-account tokens. If the
+  maintainer's first real call shows Google Cloud TTS refuses a plain API key
+  (§6.2), that row is removed in a follow-up; OAuth is not added.
 - Voice cloning, voice design, reference audio, multi-speaker dialogue.
 - Resampling. The decoder stays "exactly 24,000 Hz" (ruling of 2026-11-25); every
   provider is asked for 24 kHz.
@@ -125,9 +138,10 @@ as the "own server" choice.
 
 **Settled decisions this document changes** (each needs the maintainer's yes,
 which approving this document gives):
-- "The AI speech providers are Mistral and Custom; OpenAI is not a preset" and
-  "Groq is cut" (rulings of 2026-11-25). The maintainer now asks for both. OpenAI's
-  shutdown is still real; see Q1 in §12. Groq's limits are handled in §6.1.
+- "The AI speech providers are Mistral and Custom; OpenAI is not a preset"
+  (ruling of 2026-11-25). The maintainer now asks for OpenAI **(maintainer,
+  2026-12-05)**, knowing it shuts down on 2027-01-06 (§6.1, Q1). "Groq is cut"
+  stands: the maintainer dropped Groq from phase 1 again (Q2).
 - "An unknown provider id, openai and gemini included, is a resolve error": the
   rule stays for unknown ids, but `openai` and `gemini` become known ids.
 - "Base URL (Custom only)" (§11.3 of the live spec): every provider gets the row.
@@ -165,9 +179,11 @@ cap and 6-minute wall-clock cap per request; `[` and `]` sent as `(` and `)`.
   `VAIS_AUTH_GOOG` for `x-goog-api-key`, `VAIS_AUTH_AZURE` for
   `Ocp-Apim-Subscription-Key`, `VAIS_AUTH_XI` for `xi-api-key`);
 - `suffix`, the path appended to the base;
-- `max_chunk`, the largest chunk in bytes (0 = the chunker's 1,000);
-- `has_model` (the model row shows), `style` (the style box is enabled: never,
-  always, or only for some models, §6.1).
+- `max_chunk`, the largest chunk in bytes (0 = the chunker's 1,000); only Qwen
+  sets it (600);
+- `has_model` (the model row shows), `style` (the style box is enabled for this
+  provider entry: yes or no) **(call: controller)**. It is decided by the entry
+  alone, never by the model name; what OpenAI does with the text is in §6.1.
 
 Seeds are the combo's lists; `[0]` is the provider's default, used when the field
 is empty, as Mistral's is today. Custom keeps no defaults.
@@ -180,15 +196,18 @@ is empty, as Mistral's is today. Custom keeps no defaults.
 | `elevenlabs` | ElevenLabs | `https://api.elevenlabs.io/v1` | `/text-to-speech/{voice}/stream?output_format=pcm_24000` | ELEVEN | xi | `eleven_flash_v2_5`, `eleven_v4`, `eleven_multilingual_v2` | `6WwXjDDEMyNmFG95zycZ` (Eldrin, British), `WQP7cQUF5aAS6Axh5yaa` (Elara), `BFd5oBc2DDna33pSi4Gf` (Alicia) | no | PCM16 24 kHz raw |
 | `google` | Google Cloud TTS | `https://texttospeech.googleapis.com/v1` | `/text:synthesize` | GOOGLE | goog | (row hidden) | `en-GB-Chirp3-HD-Kore`, `en-GB-Neural2-A`, `en-GB-Wavenet-A`, `en-GB-Standard-A`, `cmn-CN-Chirp3-HD-Kore`, `cmn-CN-Wavenet-A` | no | `LINEAR16` at 24,000 Hz (WAV) |
 | `gemini` | Google Gemini | `https://generativelanguage.googleapis.com/v1beta` | `/interactions` | GEMINI | goog | `gemini-3.8-flash-tts`, `gemini-3.8-flash-lite-tts` | `Kore`, `Aoede`, `Charon`, `Puck` | yes | `audio/wav` (24 kHz) |
-| `groq` | Groq | `https://api.groq.com/openai/v1` | `/audio/speech` | OPENAI | Bearer | `canopylabs/orpheus-v1-english` | `troy`, `hannah`, `austin` | no | WAV |
 | `minimax` | MiniMax (international) | `https://api.minimax.io/v1` | `/t2a_v2` | MINIMAX | Bearer | `speech-2.8-turbo`, `speech-2.8-hd`, `speech-2.6-turbo` | `English_Graceful_Lady`, `English_Insightful_Speaker`, `Chinese (Mandarin)_Lyrical_Voice`, `Chinese (Mandarin)_HK_Flight_Attendant` | no | WAV 24 kHz mono, hex |
-| `openai` | OpenAI | `https://api.openai.com/v1` | `/audio/speech` | OPENAI | Bearer | `gpt-4o-mini-tts`, `tts-1`, `tts-1-hd` | `marin`, `cedar`, `coral`, `alloy` | `gpt-` models | WAV (see Q1) |
+| `openai` | OpenAI | `https://api.openai.com/v1` | `/audio/speech` | OPENAI | Bearer | `gpt-4o-mini-tts`, `tts-1`, `tts-1-hd` | `marin`, `cedar`, `coral`, `alloy` | yes (sent for `gpt-` models only) | WAV (see Q1) |
 | `siliconflow` | SiliconFlow | `https://api.siliconflow.com/v1` | `/audio/speech` | OPENAI (+`sample_rate`) | Bearer | `FunAudioLLM/CosyVoice2-0.5B`, `fishaudio/fish-speech-1.5`, `IndexTeam/IndexTTS-2` | `anna`, `claire`, `alex`, `david` | no | WAV 24 kHz |
 | `custom` | Custom | (empty) | `/audio/speech` | OPENAI | Bearer, optional | `kokoro` | `bf_emma`, `af_heart` | yes | WAV |
 
 Notes on the table:
+- **Left out means absent** **(call: controller)**: a provider that is left out
+  (Groq, or a row removed later) is not in `k_providers[]` at all: no hidden or
+  flagged rows. No test hard-codes the number of providers; tests iterate the
+  table.
 - **Order** **(call: writer)**: Mistral first (the default), then the rest by label,
-  Custom last. The combo is a flat drop-down list; eleven entries need no
+  Custom last. The combo is a flat drop-down list; ten entries need no
   grouping, and Win32 combos have no group headers. The labels carry
   "(international)" where the provider has a separate China endpoint.
 - **Azure's default region** **(call: writer)**: `eastus`, the first region in
@@ -200,9 +219,9 @@ Notes on the table:
   separately. Azure likewise.
 - **Mandarin**: Azure, Google and MiniMax have Mandarin-named voices; Qwen's eight
   voices all speak Mandarin and English; Gemini, ElevenLabs and CosyVoice detect
-  the language from the text. Groq's Orpheus is English only.
+  the language from the text.
 - **The 2026-12 deadlines found while checking**: OpenAI's three speech models
-  shut down on 2027-01-06 (Q1); Gemini's preview TTS models shut down on
+  shut down on 2027-01-06 (Q1, kept by the maintainer's decision); Gemini's preview TTS models shut down on
   2026-12-18, so only the 3.8 models are seeded; ElevenLabs' "Default" voices
   expire on 2026-12-31, so the seeds are the "Infinity" voices ElevenLabs names as
   their replacements.
@@ -232,24 +251,25 @@ Three reply readers cover every shape:
     28.9 MB for hex). A reply over the cap fails the chunk as `VOICE_AIS_HR_STREAM`,
     as the frame cap does today.
 
-### 6.1 OPENAI group (OpenAI, Groq, SiliconFlow, Custom)
+### 6.1 OPENAI group (OpenAI, SiliconFlow, Custom)
 
 `POST {base}/audio/speech`, `Authorization: Bearer`, JSON `model`, `voice`,
 `input`, `response_format: "wav"`, as Custom's body is today
 (`voice_aispeech.c:256-307`). The reply is the WAV file, chunked.
-- **OpenAI**: `instructions` carries the style, sent only when a style is typed and
-  the model starts with `gpt-` **(call: writer)**: OpenAI documents instructions
-  for `gpt-4o-mini-tts` and says nothing for `tts-1`. Its PCM is 24 kHz 16-bit;
-  its WAV rate is not stated on the guide page, and the earlier capture design
-  assumed 24 kHz (**unverified**).
-- **Groq**: Orpheus is still marked Preview. It takes at most 200 characters per
-  request, so `max_chunk` is 200 **(call: writer)** (bytes are never fewer than
-  characters, so 200 bytes is always within the limit). Its WAV rate is not
-  stated (**unverified**; a rate other than 24 kHz fails as "unsupported audio
-  format" and the provider is then dropped, §13). The 2026-11-25 check found 10
-  requests a minute and 100 a day; not rechecked. At 200 bytes a chunk, a long reply
-  takes several requests, so Groq suits short replies. Orpheus's bracketed vocal
-  directions cannot be used, since brackets are sent as parentheses.
+- **OpenAI** **(maintainer: add it anyway)**: the row stays although OpenAI retires
+  `tts-1`, `tts-1-hd` and `gpt-4o-mini-tts` on 2027-01-06 (Q1). After that date the
+  provider returns OpenAI's error and the failure reason shows it; nothing is
+  special-cased. The row is removed in a later release (an Open-list item).
+  - The style box is enabled for the OpenAI entry **(call: controller)**.
+    `instructions` carries the style, sent only when a style is typed and the model
+    starts with `gpt-`, and silently omitted for any other model **(call:
+    writer)**: OpenAI documents instructions for `gpt-4o-mini-tts` and says nothing
+    for `tts-1`. The style help says so.
+  - Its PCM is 24 kHz 16-bit; its WAV rate is not stated on the guide page, and the
+    earlier capture design assumed 24 kHz (**unverified**).
+- **Groq** is not a preset (§2). A user can point Custom at it; Orpheus takes at
+  most 200 characters per request, which Custom's chunker does not honour, so long
+  replies may fail there.
 - **SiliconFlow**: the body adds `"sample_rate": 24000` (its WAV default is
   44,100 Hz) **(call: writer: a per-provider flag)**. Its voices are written
   `<model>:<voice>`; the adapter prefixes `<model>:` when the voice has no `:`, so
@@ -270,13 +290,14 @@ so the key is not in a URL). Body:
 - Reply: JSON `audioContent`, base64. For LINEAR16 Google documents that "we
   include the WAV header", so it goes through the WAV decoder. Google converts to
   the requested rate.
-- **Unverified, and a build gate**: Google's Text-to-Speech pages document only
-  OAuth and Application Default Credentials. Google's general API-key page says
-  the header form works for "APIs that accept API keys" without naming this one.
-  Many clients use a key with this API, but the builder confirms it with a real
-  key before the row ships. If keys are refused, the row is left out (an absent
-  provider rather than a broken one, as the voice spec did for Gemini), since
-  OAuth is a non-goal.
+- **Unverified, a real risk, not a build gate** **(maintainer: captures waived;
+  call: controller)**: Google's Text-to-Speech pages document only OAuth and
+  Application Default Credentials. Google's general API-key page says the header
+  form works for "APIs that accept API keys" without naming this one. Many clients
+  use a key with this API, but there is no capture. The builder ships the row as
+  designed. If the maintainer's first real call shows Google refuses a plain key,
+  the row is removed in a follow-up (an absent provider rather than a broken one,
+  as the voice spec did for Gemini), since OAuth is a non-goal.
 
 ### 6.3 GEMINI (Gemini API speech generation)
 
@@ -290,8 +311,8 @@ When a style is typed, the text item carries
 - Unary replies are WAV, 24 kHz, mono, 16-bit, base64 in the step whose `type` is
   `model_output`, content item `type` `audio`, member `data`. The full reply JSON
   is not shown in the docs (**unverified**): the reader walks `steps` for the
-  first `model_output` with an `audio` item, rather than a fixed index. A capture
-  settles it (§11).
+  first `model_output` with an `audio` item, rather than a fixed index. The first
+  real call settles it (§11).
 - Gemini reads `<sigh>`, `<laugh>` and similar angle-bracket tags inside the text.
   For Gemini, `<` and `>` are also sent as `(` and `)`, byte for byte, extending
   the bracket rule **(call: writer)**, so a reply cannot steer the voice.
@@ -358,8 +379,9 @@ When a style is typed, the text item carries
   stream ends at the event whose `output.finish_reason` is `stop`, or at the end
   of the body after audio.
 - The PCM format is not stated; Alibaba's playback examples use 24,000 Hz, 16-bit,
-  mono, little-endian (**unverified**; a capture settles it).
-- Text limit 600 characters, so `max_chunk` is 600.
+  mono, little-endian (**unverified**; the first real call settles it).
+- Text limit 600 characters, so `max_chunk` is 600 (the only provider that sets
+  it).
 - Singapore and Beijing keys differ. The Beijing endpoint (believed to be
   `dashscope.aliyuncs.com`, **unverified**) is typed into the Base URL.
 - `qwen3-tts-instruct-flash` and its instruction field are not confirmed for the
@@ -376,13 +398,22 @@ provider; empty means the provider's default **(call: writer)**. Custom keeps
   provider, so a config whose provider is Mistral may still hold an old Custom URL.
   Reading that field as Mistral's base after the upgrade would send Mistral's text
   and key to the old Custom server. A new field has no such past.
-- One field, not one per provider: changing the provider and saving resets it to
-  "" (the new provider's default). Cost: an edited Azure region is lost when the
-  user saves another provider and comes back. Accepted for one field and one
-  notice line instead of eleven.
+- One field, not one per provider. **(call: controller)** The reset to ""
+  (the new provider's default) happens wherever product code changes the provider:
+  the Settings save, and any setter that changes `voice_tts_provider` (for example
+  the AI settings tool of spec PR #141, when it exists). It does not happen at
+  load: a base a person typed by hand into the config for the current provider is
+  their own choice and is used. Cost: an edited Azure region is lost when the user
+  saves another provider and comes back. Accepted for one field and one notice
+  line instead of ten.
+- **A provider change also reseeds the model and the voice** to the new provider's
+  defaults, as Mistral does today, even if the user had typed a voice **(call:
+  controller)**: voice ids are provider-specific (an ElevenLabs id is a URL path
+  segment and is validated). The style text is kept, being free text, but is sent
+  only where §5 and §6.1 allow.
 - The Settings row shows the default when the field is empty and saves "" when
   the edit equals the default (normalised), as the model and voice do.
-- Normalising (`voice_base_url_normalise`) trims slashes and strips a pasted
+- Normalising for use (`voice_base_url_normalise`) trims slashes and strips a pasted
   `/audio/speech`. It also strips the selected provider's own suffix, so a pasted
   full endpoint works for every provider **(call: writer)**.
 - `base_unreadable()` checks every base, built-in or Custom. Plain `http://` is
@@ -396,26 +427,31 @@ provider; empty means the provider's default **(call: writer)**. Custom keeps
 ### 7.2 One bound key, not one per provider
 
 The speech key stays one DPAPI secret bound to its provider **(call: writer)**.
-- The binding becomes: `<id>` when the provider uses its default base, and
-  `<id> <normalised base>` when the base is edited; Custom stays
-  `custom <normalised base>`. A saved Mistral key's binding, `mistral`, is
-  therefore unchanged and keeps working after the upgrade. A key entered for
+- Bases are compared after normalising **(call: controller)**: lower-case scheme
+  and host, the default port made explicit, the trailing slash removed. The
+  binding becomes `<id>` when the normalised base equals the normalised default
+  base, else `<id> <normalised base>`; Custom stays `custom <normalised base>`.
+  Typing the default URL with a trailing slash or in different case therefore does
+  not ask for the key again. A saved Mistral key's binding, `mistral`, is
+  unchanged and keeps working after the upgrade. A key entered for
   Azure in `uksouth` is not sent once the region is edited to `westeurope`; it is
   asked for again.
-- Why not per-provider keys: eleven secret fields, each with its preserved twin,
-  would add up to 22 config keys and notice lines and eleven save paths. The cost
+- Why not per-provider keys: ten secret fields, each with its preserved twin,
+  would add up to 20 config keys and notice lines and ten save paths. The cost
   of one key is the one R43 already accepted: changing the provider asks for the
   key again. If the maintainer switches providers often, a later change can hold
   several `<binding>\n<key>` pairs in the same encrypted value without a new
   config key; this is noted, not designed.
 - **Sharing** with the speech-to-text or chat key (`voice_ais_key_shared`) widens
-  from Mistral and Custom to every id both lists know: `openai`, `groq`, `gemini`,
+  from Mistral and Custom to every id both lists know: `openai`, `gemini`,
   `mistral`, `custom`. For a built-in provider a key is shared only when the speech
-  base's scheme, host and port equal those of the speech-to-text target's URL
-  **(call: writer)**. That is the host, not the full base, because Gemini's
-  speech-to-text base is `…/v1beta/openai` and its speech base is `…/v1beta` on the
-  same host. Custom keeps its whole-base rule. An edited base on another host never
-  receives the shared key, which is anti-goal 3.
+  base's scheme, host and port (normalised as above) equal those of the
+  speech-to-text target's URL **(call: writer)**. The rule applies to every
+  provider, Mistral included, because Mistral's speech-to-text base can now be
+  edited **(call: controller)**. That is the host, not the full base, because
+  Gemini's speech-to-text base is `…/v1beta/openai` and its speech base is
+  `…/v1beta` on the same host. Custom keeps its whole-base rule. An edited base on
+  another host never receives the shared key, which is anti-goal 3.
 
 ## 8. Failures
 
@@ -443,20 +479,21 @@ Rows under Speech (live spec §11.3), changed per provider **(call: writer)**:
 
 | Row | Shows for |
 |---|---|
-| Speech provider | AI speech (unchanged), now eleven entries |
+| Speech provider | AI speech (unchanged), now ten entries |
 | Base URL, with the clear-text warning | every provider (was Custom only) |
 | API key | every provider unless shared (unchanged rule) |
 | AI voice | every provider |
 | AI speech model | every provider except Google Cloud TTS and Azure |
-| Accent and style | enabled for Custom, OpenAI and Gemini; greyed otherwise |
+| Accent and style | enabled by provider entry for Custom, OpenAI and Gemini, not by model name; greyed otherwise. OpenAI sends it only to `gpt-` models; the help says so |
 | Privacy line | unchanged: "Each spoken reply's text is sent to <host>." |
 
 - `voice_speech_enables()` takes the provider's table entry, not only its id, so
   the rules follow `has_model` and `style` instead of `strcmp(provider,
-  "custom")`.
+  "custom")`; it never looks at the model name **(call: controller)**.
 - `voice_ais_seed()` fills the default voice and model for every built-in
   provider (today only Mistral's), and the Base URL edit with the provider's
-  default. Save stores a voice, model or base equal to its default as "" for every
+  default. A provider change in the combo reseeds the model, voice and base
+  (§7.1). Save stores a voice, model or base equal to its default as "" for every
   built-in provider (today only Mistral's).
 - Help (`settings_help`): the Base URL help names the provider's default and, for
   Azure, the region; the AI voice help says the voice name chooses the language
@@ -477,9 +514,11 @@ Rows under Speech (live spec §11.3), changed per provider **(call: writer)**:
 
 ## 11. Testing
 
-**Native (`make test`)**, all in `src/core`, from documentation-derived fixtures
-until captures exist (named `provisional_*` under `tests/fixtures/voice_tts/`, as
-Mistral's were):
+**Native (`make test`)**, all in `src/core`, from fixtures written from each
+provider's documentation (named `provisional_*` under `tests/fixtures/voice_tts/`,
+as Mistral's were; they stay provisional **(maintainer: captures waived)**). Tests
+iterate `k_providers[]`; none hard-codes the number of providers **(call:
+controller)**:
 - Per shape: the URL, the header list and the body, byte for byte, for a plain
   chunk, a chunk with `"`, `\`, control characters, `&<>'`, brackets and
   multi-byte UTF-8; Gemini's `<` `>` mapping; SiliconFlow's voice prefixing;
@@ -493,15 +532,25 @@ Mistral's were):
 - Decoder: the new raw 16-bit mono mode (`VWS_RAW_S16_MONO`, 24 kHz): odd byte
   counts across feeds, an embedded `RIFF????WAVE` as today's error, and the frame
   cap.
-- Chunker: `max_chunk` 200 and 600, on English and Mandarin text, never splitting
+- Chunker: `max_chunk` 600 (Qwen) and the default, on English and Mandarin text, never splitting
   a UTF-8 character.
 - Keys: the binding with the default and an edited base; a pre-upgrade `mistral`
   binding still matching; sharing per id with the host rule (Gemini shares across
-  the two bases; an edited OpenAI base on another host does not).
+  the two bases; an edited OpenAI base on another host does not; an edited Mistral
+  speech-to-text base, which the rule now covers). One row each **(call:
+  controller)** for: the default base typed with a trailing slash, the default
+  base typed in upper case, and an explicit default port (`:443`), each still
+  binding as `<id>` and not asking for the key again.
+- Provider change: reseeds model and voice (a typed voice is replaced), resets
+  `voice_tts_base`, keeps the style text; a hand-edited `voice_tts_base` in a loaded
+  config is used, not reset; the settings-tool setter resets the base once it
+  exists.
 - Config: `voice_tts_base` load, save, default, the notice line, and an old config
   whose provider is Mistral and whose `voice_tts_url` holds a URL still resolving
   to `api.mistral.ai`.
-- Settings rules: `voice_speech_enables()` for each provider.
+- Settings rules: `voice_speech_enables()` for each provider (the style row follows
+  the entry, whatever the model name); OpenAI's `instructions` sent for a `gpt-`
+  model and omitted for `tts-1`.
 
 **`make wintest` (Wine)**, through the existing `http_loopback_win` server: one case
 per reader (RAW WAV, RAW PCM16, WHOLE-JSON base64, WHOLE-JSON hex, Qwen SSE),
@@ -513,41 +562,45 @@ MiniMax `base_resp` error is classified as §8 says.
 the requested-DLL list. The existing tests cover it; the builder confirms they
 still pass and adds nothing.
 
-**Captures** **(call: writer)**: the reply shapes marked unverified (Gemini's
-reply JSON, Qwen's PCM rate and events, Groq's WAV rate, Google's acceptance of a
-key) are settled by one real request each, saved as a fixture with the audio cut
-to a few frames and no key or account data. A provider whose capture is not made
-ships only with the maintainer's explicit waiver, as Mistral's capture gate was
-waived.
+**Captures are waived** **(maintainer, 2026-12-05)**: no real-key capture gates the
+merge. The reply shapes marked unverified (Gemini's reply JSON, Qwen's PCM rate
+and events, OpenAI's WAV rate, Google's acceptance of a key) are written from the
+documentation and settled by the maintainer's first real call to each provider.
+A provider that misbehaves then is fixed then.
 
-**Windows test log**: only what automation cannot reach: hearing each provider the
-maintainer has a key for, through Play sample and one spoken reply (the voice, the
-language, no clicks between chunks), and the clear-text warning on an edited
-`http://` base.
+**Windows test log**: only what automation cannot reach. One check per provider,
+its first real call: hearing it through Play sample and one spoken reply (the
+voice, the language, no clicks between chunks), with what to note if it fails
+(for Google, whether a plain key is accepted; for OpenAI, that it works until
+2027-01-06). Also the clear-text warning on an edited `http://` base.
 
 ## 12. Open questions for the maintainer, and what was not verified
 
-- **Q1, OpenAI**: OpenAI's deprecations page (read 2026-12-05) says `tts-1`,
-  `tts-1-hd` and `gpt-4o-mini-tts` (with both dated snapshots) shut down on
-  **2027-01-06**, a month away. Their replacement, `gpt-realtime-2.1-mini`, "isn't a
-  supported model for `/v1/audio/speech`". After that date OpenAI has no model on
-  this endpoint. The writer recommends leaving the OpenAI entry out: Custom with
-  `https://api.openai.com/v1` reaches it until the shutdown, and nothing needs
-  removing afterwards. If the maintainer wants it anyway, the row costs a few
-  lines (same adapter), and its help states the shutdown date.
-- **Q2, Groq**: kept as asked, at 200 characters a request, Preview status and the
-  daily limit found on 2026-11-25. Still wanted?
-- **Unverified** (each marked above): Google API-key acceptance (build gate);
+- **Q1, OpenAI: decided, add it anyway** **(maintainer, 2026-12-05)**. OpenAI's
+  deprecations page (read 2026-12-05) says `tts-1`, `tts-1-hd` and
+  `gpt-4o-mini-tts` (with both dated snapshots) shut down on **2027-01-06**; their
+  replacement, `gpt-realtime-2.1-mini`, "isn't a supported model for
+  `/v1/audio/speech`". The row stays, with the `gpt-` `instructions` logic. After
+  the shutdown the provider returns OpenAI's error and the failure reason shows it.
+  The row is removed in a later release: an Open-list item, to be added to the
+  notes document when this is built.
+- **Q2, Groq: decided, dropped from phase 1** **(maintainer, 2026-12-05)**:
+  Preview, English only, 200 characters and about 100 requests a day. Listed with
+  phase 2 in §2; Custom can still point at it.
+- **Q3, captures: decided, waived** **(maintainer, 2026-12-05)**: fixtures from the
+  documentation; the first real call to each provider is a Windows test-log check
+  (§11). The Google API-key question is a real risk, handled in §6.2.
+- **Unverified** (each marked above; settled by the first real call, §11): Google
+  API-key acceptance (a risk, §6.2);
   Gemini's full reply JSON; Qwen's PCM format, the Beijing host and the instruct
-  model abroad; Groq's WAV rate and current limits; OpenAI's WAV rate; MiniMax's
+  model abroad; OpenAI's WAV rate; MiniMax's
   China host, error codes and stream framing; whether ElevenLabs Infinity voices
   need adding to My Voices; the Google seed voice names `en-GB-Chirp3-HD-Kore` and
   `cmn-CN-Chirp3-HD-Kore` (built from the documented
   `<locale>-Chirp3-HD-<voice>` pattern), `en-GB-Neural2-A`, `en-GB-Wavenet-A`,
   `en-GB-Standard-A` and `cmn-CN-Wavenet-A` (from memory); Azure's
   `zh-CN-XiaoxiaoNeural` (the page was cut before the zh-CN rows; `zh-CN-YunxiNeural`
-  is in Microsoft's sample); Groq's voices beyond the three in its examples;
-  `IndexTeam/IndexTTS-2`'s voice naming on SiliconFlow.
+  is in Microsoft's sample); `IndexTeam/IndexTTS-2`'s voice naming on SiliconFlow.
 
 ## 13. Left to the builder
 
@@ -560,18 +613,22 @@ language, no clicks between chunks), and the clear-text warning on an edited
 - Whether `voice_tts_base` needs its own settings-help id or shares
   `SH_VOICE_TTS_URL` with `voice_tts_url`.
 - Delivery: the writer suggests two pull requests **(call: writer)**: (1) the table,
-  the base field, keys, Settings, the OPENAI group, Azure, ElevenLabs and the PCM16
-  mode; (2) the WHOLE-JSON readers (Google, Gemini, MiniMax) and Qwen's SSE. Each
-  bumps the version once, after its final review.
-- A provider whose capture shows a rate other than 24 kHz, or no usable WAV or
-  PCM, is left out of the list (absent, not broken) and reported to the
-  maintainer; resampling stays a non-goal.
+  the base field, keys, Settings, the OPENAI group (OpenAI, SiliconFlow, Custom),
+  Azure, ElevenLabs and the PCM16 mode; (2) the WHOLE-JSON readers (Google, Gemini,
+  MiniMax) and Qwen's SSE. Each bumps the version once, after its final review. No
+  capture gates either; each adds its Windows test-log file with one first-real-call
+  check per new provider.
+- A provider whose first real call shows a rate other than 24 kHz, or no usable WAV
+  or PCM, is fixed or removed from `k_providers[]` in a follow-up and reported to
+  the maintainer; resampling stays a non-goal. The builder ships every row as
+  designed, Google's included.
+- Add to the notes document's Open list: removing the OpenAI row after 2027-01-06.
 
 ## Sources (read 2026-12-05)
 
 - OpenAI: `developers.openai.com/api/docs/deprecations.md`,
   `developers.openai.com/api/docs/guides/text-to-speech.md`.
-- Groq: `console.groq.com/docs/text-to-speech`,
+- Groq (read for the decision to drop it): `console.groq.com/docs/text-to-speech`,
   `console.groq.com/docs/model/canopylabs/orpheus-v1-english`.
 - SiliconFlow: `docs.siliconflow.com/en/api-reference/audio/create-speech`,
   `docs.siliconflow.cn/en/userguide/capabilities/text-to-speech`,
