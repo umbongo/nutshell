@@ -5433,6 +5433,19 @@ int test_render_stuck_a_clean_paint_before_the_threshold_resets_the_count(void);
 int test_render_stuck_switching_session_starts_a_new_episode(void);
 int test_render_stuck_the_number_of_dirty_rows_does_not_matter_only_that_one_is(void);
 int test_render_stuck_null_state_is_safe(void);
+/* test_blink.c, Task 6 additions */
+int test_blink_phase(void);
+int test_blink_reduced_motion_steady(void);
+int test_blink_cell_apply(void);
+int test_mark_blink_rows_dirty(void);
+int test_mark_blink_rows_follows_view(void);
+int test_dirty_in_view_scrolled_back_storm(void);
+int test_dirty_in_view_offset0_matches(void);
+int test_dirty_in_view_output_while_scrolled(void);
+int test_dirty_in_view_sparse(void);
+int test_render_storm_fires_once_at_30(void);
+int test_render_storm_output_resets(void);
+int test_render_storm_cooldown_skip_keeps_streak(void);
 /* test_tool_decision.c */
 int test_tool_gate_matrix(void);
 int test_tool_gate_levels_follow_cmd_safety_order(void);
@@ -10734,6 +10747,18 @@ int main(void) {
     failed += test_render_stuck_switching_session_starts_a_new_episode();
     failed += test_render_stuck_the_number_of_dirty_rows_does_not_matter_only_that_one_is();
     failed += test_render_stuck_null_state_is_safe();
+    failed += test_blink_phase();
+    failed += test_blink_reduced_motion_steady();
+    failed += test_blink_cell_apply();
+    failed += test_mark_blink_rows_dirty();
+    failed += test_mark_blink_rows_follows_view();
+    failed += test_dirty_in_view_scrolled_back_storm();
+    failed += test_dirty_in_view_offset0_matches();
+    failed += test_dirty_in_view_output_while_scrolled();
+    failed += test_dirty_in_view_sparse();
+    failed += test_render_storm_fires_once_at_30();
+    failed += test_render_storm_output_resets();
+    failed += test_render_storm_cooldown_skip_keeps_streak();
     /* test_tool_decision.c */
     failed += test_tool_gate_matrix();
     failed += test_tool_gate_levels_follow_cmd_safety_order();

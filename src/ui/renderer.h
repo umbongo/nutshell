@@ -24,6 +24,8 @@ typedef struct {
     DisplayBuffer dispbuf;
     int prev_cursor_row;
     int prev_cursor_col;
+    bool blink_hidden;        /* blink phase: SGR 5 cells draw blank while set */
+    int  last_paint_offset;   /* scrollback_offset at the last paint; -1 = none */
 #endif
     int charWidth;
     int charHeight;

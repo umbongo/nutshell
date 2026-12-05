@@ -1,6 +1,7 @@
 #include "test_framework.h"
 #include "term.h"
 #include "display_buffer.h"
+#include "paint_poll.h"
 #include <string.h>
 
 static void feed(Terminal *t, const char *s) {
@@ -471,6 +472,123 @@ int test_term_log_id_defaults_to_zero(void)
     term_resize(t, 4, 9);                                     /* emits term.resize; must not crash with no logger */
     ASSERT_EQ(t->rows, 4);
     ASSERT_EQ(t->log_id, 7u);
+    term_free(t);
+    TEST_END();
+}
+
+/* ---- Task 6: blink rows and the view-only dirty test --------------------- */
+
+static void clear_view_dirty(Terminal *t)
+{
+    for (int i = 0; i < t->rows; i++) {
+        int lg = term_view_to_logical(t, i);
+        int slot = (t->lines_start + lg) % t->lines_capacity;
+        if (lg < term_logical_rows(t) && t->lines[slot]) t->lines[slot]->dirty = false;
+    }
+}
+
+static int row_dirty_at_view(Terminal *t, int i)
+{
+    int lg = term_view_to_logical(t, i);
+    int slot = (t->lines_start + lg) % t->lines_capacity;
+    return t->lines[slot] && t->lines[slot]->dirty ? 1 : 0;
+}
+
+int test_mark_blink_rows_dirty(void)
+{
+    TEST_BEGIN();
+    Terminal *t = term_init(5, 10, 20);
+    feed(t, "\r\n\x1b[5mX\x1b[0m\r\n\r\n\x1b[5mY\x1b[0m");
+    term_clear_dirty(t);
+    ASSERT_EQ(term_mark_blink_rows_dirty(t), 2);
+    unsigned char f[5];
+    ASSERT_EQ(term_dirty_row_flags(t, f, 5), 2);
+    ASSERT_EQ(f[1], 1);
+    ASSERT_EQ(f[3], 1);
+    term_free(t);
+
+    t = term_init(5, 10, 20);
+    feed(t, "plain\r\ntext");
+    term_clear_dirty(t);
+    ASSERT_EQ(term_mark_blink_rows_dirty(t), 0);
+    ASSERT_EQ(term_dirty_row_flags(t, NULL, 0), 0);
+    ASSERT_EQ(term_mark_blink_rows_dirty(NULL), 0);
+    term_free(t);
+    TEST_END();
+}
+
+int test_mark_blink_rows_follows_view(void)
+{
+    TEST_BEGIN();
+    Terminal *t = term_init(5, 10, 100);
+    feed(t, "\x1b[5mB\x1b[0m\r\n");
+    for (int i = 0; i < 10; i++) feed(t, "p\r\n");
+    term_clear_dirty(t);
+    ASSERT_EQ(term_mark_blink_rows_dirty(t), 0);
+    t->scrollback_offset = term_max_scroll_offset(t);
+    clear_view_dirty(t);
+    ASSERT_EQ(term_mark_blink_rows_dirty(t), 1);
+    ASSERT_EQ(row_dirty_at_view(t, 0), 1);
+    term_free(t);
+    TEST_END();
+}
+
+int test_dirty_in_view_scrolled_back_storm(void)
+{
+    TEST_BEGIN();
+    Terminal *t = term_init(10, 10, 100);
+    for (int i = 0; i < 30; i++) feed(t, "line\r\n");
+    term_mark_all_dirty(t);
+    t->scrollback_offset = 6;
+    clear_view_dirty(t);
+    ASSERT_TRUE(term_has_dirty_rows(t));
+    ASSERT_FALSE(term_has_dirty_rows_in_view(t));
+    ASSERT_EQ(paint_poll_decide(1, 0, term_has_dirty_rows_in_view(t), 0, 1000, 16),
+              PAINT_POLL_NONE);
+    term_free(t);
+    TEST_END();
+}
+
+int test_dirty_in_view_offset0_matches(void)
+{
+    TEST_BEGIN();
+    Terminal *t = term_init(5, 10, 20);
+    term_clear_dirty(t);
+    ASSERT_EQ(term_has_dirty_rows_in_view(t), term_has_dirty_rows(t));
+    feed(t, "x");
+    ASSERT_TRUE(term_has_dirty_rows_in_view(t));
+    ASSERT_EQ(term_has_dirty_rows_in_view(t), term_has_dirty_rows(t));
+    term_mark_all_dirty(t);
+    ASSERT_TRUE(term_has_dirty_rows_in_view(t));
+    ASSERT_FALSE(term_has_dirty_rows_in_view(NULL));
+    term_free(t);
+    TEST_END();
+}
+
+int test_dirty_in_view_output_while_scrolled(void)
+{
+    TEST_BEGIN();
+    Terminal *t = term_init(10, 10, 100);
+    for (int i = 0; i < 30; i++) feed(t, "line\r\n");
+    term_mark_all_dirty(t);
+    t->scrollback_offset = 6;
+    clear_view_dirty(t);
+    feed(t, "x\r\n");
+    ASSERT_TRUE(term_has_dirty_rows_in_view(t));
+    ASSERT_EQ(paint_poll_decide(1, 1, 1, 0, 1000, 16), PAINT_POLL_INVALIDATE);
+    term_free(t);
+    TEST_END();
+}
+
+int test_dirty_in_view_sparse(void)
+{
+    TEST_BEGIN();
+    Terminal *t = term_init(5, 10, 20);
+    feed(t, "a\r\nb\r\nc");
+    term_resize(t, 10, 20);
+    ASSERT_EQ(term_has_dirty_rows_in_view(t), term_has_dirty_rows(t));
+    term_clear_dirty(t);
+    ASSERT_EQ(term_has_dirty_rows_in_view(t), term_has_dirty_rows(t));
     term_free(t);
     TEST_END();
 }

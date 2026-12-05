@@ -310,6 +310,16 @@ void term_clear_dirty(Terminal *term);
 /* Return true if any visible row has its dirty flag set. */
 bool term_has_dirty_rows(Terminal *term);
 
+/* Like term_has_dirty_rows() at scrollback offset 0, but over the rows the
+ * view shows (term_view_to_logical()). Rows past term_logical_rows() or NULL
+ * are skipped. The poll tick uses it: while scrolled back the live screen's
+ * dirty flags are not painted, so they must not request a paint. */
+bool term_has_dirty_rows_in_view(const Terminal *term);
+
+/* Mark dirty every row of the view that holds a TERM_ATTR_BLINK cell and
+ * return how many rows that was. NULL term returns 0. */
+int term_mark_blink_rows_dirty(Terminal *term);
+
 /* How many visible rows are dirty. When flags is non-NULL the first
  * min(rows, max) entries are filled, 1 = dirty (the issue snapshot and the
  * render log events use this). NULL term returns 0. */

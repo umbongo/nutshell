@@ -1010,6 +1010,43 @@ bool term_has_dirty_rows(Terminal *term)
     return false;
 }
 
+static TermRow *view_row_at(const Terminal *term, int i)
+{
+    int lg = term_view_to_logical(term, i);
+    if (lg < 0 || lg >= term_logical_rows(term) || term->lines_capacity <= 0)
+        return NULL;
+    return term->lines[(term->lines_start + lg) % term->lines_capacity];
+}
+
+bool term_has_dirty_rows_in_view(const Terminal *term)
+{
+    if (!term) return false;
+    for (int i = 0; i < term->rows; i++) {
+        TermRow *row = view_row_at(term, i);
+        if (row && row->dirty) return true;
+    }
+    return false;
+}
+
+int term_mark_blink_rows_dirty(Terminal *term)
+{
+    if (!term) return 0;
+    int n = 0;
+    for (int i = 0; i < term->rows; i++) {
+        TermRow *row = view_row_at(term, i);
+        if (!row || !row->cells) continue;
+        int len = row->len < term->cols ? row->len : term->cols;
+        for (int c = 0; c < len; c++) {
+            if (row->cells[c].attr.flags & TERM_ATTR_BLINK) {
+                row->dirty = true;
+                n++;
+                break;
+            }
+        }
+    }
+    return n;
+}
+
 void term_mark_all_dirty(Terminal *term)
 {
     if (!term) return;

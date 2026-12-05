@@ -7,6 +7,7 @@
 #include "term_underline.h"
 #include "ns_tokens.h"
 #include "dlog.h"
+#include "blink.h"
 #include <stdio.h>
 #include <string.h>
 
@@ -24,6 +25,7 @@ void renderer_init(Renderer *r, const char *fontName, int fontSize, int dpi) {
     int height = -MulDiv(fontSize, dpi, 72);
     r->dpi = dpi;
     r->charAscent = 13;
+    r->last_paint_offset = -1;
 
     r->hFont = CreateFont(height, 0, 0, 0, FW_NORMAL, FALSE, FALSE, FALSE,
                           DEFAULT_CHARSET, OUT_TT_PRECIS,
@@ -125,21 +127,31 @@ static void resolve_cell(const TermPalette *pal, const TermCell *cell,
     *out_bold = (cell->attr.flags & TERM_ATTR_BOLD) != 0;
 }
 
+/* A blinking cell is not underlined while the blink phase hides it. */
+static bool cell_underlined(const TermCell *c, bool blink_hidden)
+{
+    uint32_t cp = c->codepoint;
+    uint8_t fl = c->attr.flags;
+    blink_cell_apply(blink_hidden, &cp, &fl);
+    return (fl & TERM_ATTR_UNDERLINE) != 0;
+}
+
 /* Fill the underline bar of every TERM_ATTR_UNDERLINE cell in columns
  * [from, to) of a row, in `colour`, merging neighbours into one bar. The
  * geometry is term_underline_geom()'s. The bar is a background-colour fill
  * (an empty ETO_OPAQUE text out), as the other solid fills here are. The
  * background colour is restored to what the caller had set. */
 static void draw_underlines(HDC hdc, const Renderer *r, const TermRow *row,
-                            int from, int to, int x, LONG py, COLORREF colour)
+                            int from, int to, int x, LONG py, COLORREF colour,
+                            bool blink_hidden)
 {
     int ul_top, ul_h;
     term_underline_geom(r->charHeight, r->charAscent, r->dpi, &ul_top, &ul_h);
     COLORREF saved_bk = GetBkColor(hdc);
     for (int ci = from; ci < to; ) {
-        if (!(row->cells[ci].attr.flags & TERM_ATTR_UNDERLINE)) { ci++; continue; }
+        if (!cell_underlined(&row->cells[ci], blink_hidden)) { ci++; continue; }
         int cj = ci;
-        while (cj < to && (row->cells[cj].attr.flags & TERM_ATTR_UNDERLINE)) cj++;
+        while (cj < to && cell_underlined(&row->cells[cj], blink_hidden)) cj++;
         RECT bar = {(LONG)x + (LONG)ci * r->charWidth, py + ul_top,
                     (LONG)x + (LONG)cj * r->charWidth, py + ul_top + ul_h};
         SetBkColor(hdc, colour);
@@ -195,6 +207,11 @@ void renderer_draw(Renderer *r, HDC hdc, Terminal *term, int x, int y, const REC
      * Also bypass the row-level dirty skip so every row reaches the
      * cell-level shadow check (defense-in-depth). */
     bool force_all_rows = false;
+    /* Returning from the scrollback (or moving within it) changes which rows
+     * the window shows without dirtying them: paint every row, comparing
+     * against the shadow as usual, but do not invalidate it. */
+    if (term->scrollback_offset != r->last_paint_offset)
+        force_all_rows = true;
     if (term->full_redraw_needed) {
         dispbuf_invalidate(&r->dispbuf);
         term->full_redraw_needed = false;
@@ -279,6 +296,7 @@ void renderer_draw(Renderer *r, HDC hdc, Terminal *term, int x, int y, const REC
             resolve_cell(pal, cell, term, row_idx, col_idx, sel, &fg, &bg, &bold);
             uint32_t cp = cell->codepoint;
             uint8_t aflags = cell->attr.flags;
+            blink_cell_apply(r->blink_hidden, &cp, &aflags);
 
             /* Cell-level dirty check: skip if the display buffer already
              * has this exact content painted. */
@@ -321,6 +339,7 @@ void renderer_draw(Renderer *r, HDC hdc, Terminal *term, int x, int y, const REC
                 if (fg != run_fg || bg != run_bg || bold != run_bold) break;
                 cp = cell->codepoint;
                 aflags = cell->attr.flags;
+                blink_cell_apply(r->blink_hidden, &cp, &aflags);
                 if (cp == 0) {
                     run_buf[run_len] = L' ';
                     run_dx[run_len] = r->charWidth;
@@ -409,7 +428,7 @@ void renderer_draw(Renderer *r, HDC hdc, Terminal *term, int x, int y, const REC
              * against whatever background the cell has and adjacent
              * underlined cells join. Drawn after the fallback overdraw,
              * whose opaque cell rectangles would cover it. */
-            draw_underlines(hdc, r, row, run_start, col_idx, x, py, run_fg);
+            draw_underlines(hdc, r, row, run_start, col_idx, x, py, run_fg, r->blink_hidden);
         }
 
         if (covered)
@@ -420,6 +439,7 @@ void renderer_draw(Renderer *r, HDC hdc, Terminal *term, int x, int y, const REC
 
     /* Restore normal font */
     SelectObject(hdc, oldFont);
+    r->last_paint_offset = term->scrollback_offset;
 
     /* What this paint left behind, and the events that describe it. The
      * rows still dirty are the ones a partial update region could not

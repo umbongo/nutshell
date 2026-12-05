@@ -78,6 +78,7 @@
 #include "build_info.h"
 #include "ns_motion.h"
 #include "ns_reduced_motion.h"
+#include "blink.h"
 #include "custom_scrollbar.h"
 #include "menubar_line.h"
 #include "dpi_util.h"
@@ -166,6 +167,7 @@ typedef struct Session {
     FILE       *session_log;   /* NULL when logging disabled */
     unsigned    log_id;        /* debug-log session id: prints as s<N> (0 = none) */
     DWORD       last_poll_paint_tick; /* this session's last poll-driven invalidate (the cooldown is per session) */
+    RenderStorm poll_storm;    /* render.poll_storm: poll invalidates with no output (scrolled back) */
     RenderStuck poll_stuck;    /* render.stuck_dirty from the poll tick: a background tab's dirty row */
     /* Connection thread state */
     ConnState       conn_state;
@@ -1188,6 +1190,7 @@ static Session *create_session(int rows, int cols) {
     apply_terminal_settings(s);
     if (g_theme) term_set_default_colors(s->term, g_theme->terminal_fg, g_theme->terminal_bg);
     render_stuck_init(&s->poll_stuck);
+    render_storm_init(&s->poll_storm);
     s->last_poll_paint_tick = 0;
     DLOG(DLOG_GENERAL, DLOG_INFO, s->log_id, "session.new", "rows=%d cols=%d", rows, cols);
     s->ssh = NULL;
@@ -5568,7 +5571,7 @@ static LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lPara
                                 ssh_network_should_timeout(now_tick,
                                                            s->last_socket_data_tick,
                                                            NETWORK_FAILURE_TIMEOUT_MS)) {
-                                dispbuf_invalidate(&g_renderer.dispbuf);
+                                s->term->full_redraw_needed = true;
                                 if (g_paste.io_ctx == s->io.ctx)
                                     paste_cancel();
                                 DLOG(DLOG_SSH, DLOG_WARN, s->log_id, "ssh.timeout.network",
@@ -5595,7 +5598,7 @@ static LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lPara
                                                  g_config->settings.ssh_user_idle_timeout_mins);
                                 if (n < 0) n = 0;
                                 if (n > (int)sizeof(banner)) n = (int)sizeof(banner) - 1;
-                                dispbuf_invalidate(&g_renderer.dispbuf);
+                                s->term->full_redraw_needed = true;
                                 if (g_paste.io_ctx == s->io.ctx)
                                     paste_cancel();
                                 DLOG(DLOG_SSH, DLOG_INFO, s->log_id, "ssh.timeout.idle", "mins=%d",
@@ -5615,7 +5618,7 @@ static LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lPara
                              * sequence) was already fed to term_process by
                              * the transport poll, so force a full display-buffer
                              * invalidation before handling the disconnect. */
-                            dispbuf_invalidate(&g_renderer.dispbuf);
+                            s->term->full_redraw_needed = true;
                             if (g_paste.io_ctx == s->io.ctx)
                                 paste_cancel();
                             DLOG(s->io.kind == SESSION_LOCAL ? DLOG_SHELL : DLOG_SSH, DLOG_INFO,
@@ -5701,9 +5704,20 @@ static LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lPara
                                 (unsigned long)(DWORD)(now - s->last_poll_paint_tick);
                             const PaintPollAction act = paint_poll_decide(
                                 is_active ? 1 : 0, poll_rc > 0 ? 1 : 0,
-                                term_has_dirty_rows(s->term) ? 1 : 0,
+                                term_has_dirty_rows_in_view(s->term) ? 1 : 0,
                                 critical ? 1 : 0, since, PAINT_COOLDOWN_MS);
+                            if (is_active) {
+                                int storm_n = 0;
+                                if (render_storm_poll(&s->poll_storm, act, poll_rc > 0 ? 1 : 0,
+                                                      &storm_n))
+                                    DLOG(DLOG_RENDER, DLOG_INFO, s->log_id, "render.poll_storm",
+                                         "rows=%d offset=%d",
+                                         term_dirty_row_flags(s->term, NULL, 0),
+                                         s->term->scrollback_offset);
+                            }
                             if (act == PAINT_POLL_INVALIDATE) {
+                                /* Only reaches dirty rows, which are painted anyway;
+                                 * a full redraw goes through full_redraw_needed. */
                                 if (poll_rc > 0 || critical)
                                     dispbuf_invalidate(&g_renderer.dispbuf);
                                 DLOG(DLOG_RENDER, DLOG_TRACE, s->log_id, "poll.invalidate",
@@ -5749,6 +5763,20 @@ static LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lPara
                     s = s->next;
                 }
                 if (needs_repaint) invalidate_terminal_why(hwnd, "connect_anim");
+
+                /* Blink phase: 500 ms shown, 500 ms hidden; steady when the
+                 * system's animation effects are off. Only rows holding a
+                 * blink cell are repainted. */
+                {
+                    const int vis = blink_text_visible(GetTickCount64(),
+                                                       ns_reduced_motion());
+                    if (g_renderer.blink_hidden == (vis != 0)) {
+                        g_renderer.blink_hidden = !vis;
+                        if (g_active_session && g_active_session->term &&
+                            term_mark_blink_rows_dirty(g_active_session->term) > 0)
+                            invalidate_terminal_why(hwnd, "blink");
+                    }
+                }
             } else if (wParam == IDT_ISSUE_TITLE) {
                 KillTimer(hwnd, IDT_ISSUE_TITLE);
                 g_issue_flash = false;
@@ -6496,6 +6524,14 @@ static LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lPara
 
         case WM_SETTINGCHANGE:
             refresh_reduced_motion();
+            /* Animation effects just went off while the text was hidden:
+             * show it now rather than at the next blink tick. */
+            if (ns_reduced_motion() && g_renderer.blink_hidden) {
+                g_renderer.blink_hidden = false;
+                if (g_active_session && g_active_session->term &&
+                    term_mark_blink_rows_dirty(g_active_session->term) > 0)
+                    invalidate_terminal_why(hwnd, "blink");
+            }
             return 0;
 
         case WM_PAINT: {
