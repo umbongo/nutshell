@@ -122,6 +122,17 @@ void ai_chat_set_markdown(HWND hwnd, int enabled);
  * the setting itself changes, and once right after the panel is created. */
 void ai_chat_set_policy_default(HWND hwnd, CmdPolicy policy);
 
+/* The View > AI Approval menu's view of the panel: the active session's
+ * approval policy. Returns 1 when the panel answered (`*out` set), else 0. */
+int ai_chat_get_policy(HWND panel, CmdPolicy *out);
+
+/* Put the approval level on `stop` (0..3) exactly as clicking that stop does
+ * (the Critical-with-Auto confirmation included). */
+void ai_chat_set_level(HWND panel, int stop);
+
+/* Toggle Auto-approve exactly as its button does. */
+void ai_chat_toggle_auto(HWND panel);
+
 /* Set how many terminal lines are sent to the AI as context (1-50000). */
 void ai_chat_set_context_lines(HWND hwnd, int lines);
 

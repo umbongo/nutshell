@@ -37,10 +37,10 @@ typedef struct {
                                   * block: the row is shown but can never run, so
                                   * it is always APPROVE_BLOCKED and no policy
                                   * change releases it. Zeroed on every add. */
-    char reason[CMD_REASON_MAX]; /* why the row always asks: the sensitive phrase
-                                  * ("reads credentials", ...) when safety_mask has
-                                  * CMD_MASK_SENSITIVE, else "". Zeroed on every add.
-                                  * The class reason is not stored. */
+    char reason[CMD_CLASS_REASON_MAX]; /* the classifier's why: the sensitive
+                                  * phrase ("reads credentials", ...) when
+                                  * safety_mask has CMD_MASK_SENSITIVE, else the
+                                  * class reason, uncut. Zeroed on every add. */
     char note[CMD_NOTE_MAX];    /* the assistant's explanation for this command
                                   * (may be empty); set with
                                   * chat_approval_set_note(), zeroed on add */

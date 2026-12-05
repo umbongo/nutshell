@@ -49,6 +49,7 @@
 #include "paint_poll.h"
 #include "ai_chat.h"
 #include "ai_gate.h"
+#include "ai_approval_menu_win.h"
 #include "voice_audio_win.h"
 #include "voice_live_win.h"
 #include "voice_stt_win.h"
@@ -590,6 +591,7 @@ static char g_self_report_path[CLI_REPORT_MAX];
 static int  g_self_report_failed;
 static int  g_self_report_sapi;       /* --self-report-sapi */
 static HWND g_hwndAiChat = NULL;
+static HMENU g_hAiApprovalMenu = NULL;   /* View > AI Approval, NULL while the AI is off */
 static HFONT g_hMenuFont = NULL;
 static HWND g_hwndScrollbar = NULL;
 static const ThemeColors *g_theme = NULL;
@@ -3810,6 +3812,13 @@ static HMENU create_app_menu(void)
     if (ai_gate_on()) {
         menu_add_item(hView, IDM_VIEW_AI_CHAT, "AI Assist");
         menu_add_item(hView, IDM_VIEW_AI_UNDOCK, "Undock AI Assist");
+        AiApprovalMenuItem ai_items[AI_APPROVAL_MENU_ITEMS];
+        int ai_n = ai_approval_menu_build(1, 0, cmd_policy_default(), ai_items);
+        g_hAiApprovalMenu = ai_approval_menu_create(ai_items, ai_n);
+        if (g_hAiApprovalMenu)
+            menu_add_submenu(hView, g_hAiApprovalMenu, "AI Approval");
+    } else {
+        g_hAiApprovalMenu = NULL;
     }
     menu_add_item(hView, IDM_VIEW_FULLSCREEN, "Fullscreen");
     menu_add_popup(hMenu, hView, "View");
@@ -5230,6 +5239,17 @@ static LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lPara
             return 0;
 
         case WM_INITMENUPOPUP: {
+            /* View > AI Approval: the panel's current level and Auto state */
+            if (g_hAiApprovalMenu && (HMENU)wParam == g_hAiApprovalMenu) {
+                int open = g_hwndAiChat && IsWindow(g_hwndAiChat)
+                           && IsWindowVisible(g_hwndAiChat);
+                CmdPolicy pol = cmd_policy_default();
+                if (open && !ai_chat_get_policy(g_hwndAiChat, &pol)) open = 0;
+                AiApprovalMenuItem ai_items[AI_APPROVAL_MENU_ITEMS];
+                int ai_n = ai_approval_menu_build(ai_gate_on(), open, pol, ai_items);
+                ai_approval_menu_sync(g_hAiApprovalMenu, ai_items, ai_n);
+                break;
+            }
             /* Grey out "Save AI Chat..." when no content or panel hidden */
             HMENU hBar = GetMenu(hwnd);
             if (hBar) {
@@ -5339,6 +5359,20 @@ static LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lPara
                 case IDM_VIEW_AI_UNDOCK:
                     if (!ai_gate_on()) return 0;
                     on_ai_dock_toggle(hwnd);
+                    return 0;
+                case IDM_VIEW_AI_LEVEL_BASE:
+                case IDM_VIEW_AI_LEVEL_BASE + 1:
+                case IDM_VIEW_AI_LEVEL_BASE + 2:
+                case IDM_VIEW_AI_LEVEL_BASE + 3:
+                case IDM_VIEW_AI_AUTO:
+                    if (!ai_gate_on() || !g_hwndAiChat || !IsWindow(g_hwndAiChat)
+                        || !IsWindowVisible(g_hwndAiChat))
+                        return 0;
+                    if (LOWORD(wParam) == IDM_VIEW_AI_AUTO)
+                        ai_chat_toggle_auto(g_hwndAiChat);
+                    else
+                        ai_chat_set_level(g_hwndAiChat,
+                                          (int)LOWORD(wParam) - IDM_VIEW_AI_LEVEL_BASE);
                     return 0;
                 case IDM_VIEW_FULLSCREEN: {
                     static WINDOWPLACEMENT wp_prev;

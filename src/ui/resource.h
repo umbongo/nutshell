@@ -26,6 +26,8 @@
 #define IDM_VIEW_AI_CHAT      2020
 #define IDM_VIEW_FULLSCREEN   2021
 #define IDM_VIEW_AI_UNDOCK    2022
+#define IDM_VIEW_AI_LEVEL_BASE 2023 /* View > AI Approval: 2023..2026 = Read..Critical */
+#define IDM_VIEW_AI_AUTO      2027  /* View > AI Approval > Auto-approve */
 #define IDM_HELP_GUIDE        2029
 #define IDM_ABOUT             2030
 #define IDM_HELP_MARK_ISSUE   2031  /* Help > Mark Issue (Ctrl+Shift+M): snapshot + recorder dump */

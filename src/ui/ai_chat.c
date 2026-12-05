@@ -3266,6 +3266,28 @@ int ai_chat_dispatch_running(HWND hwnd)
     return d && d->dispatch_active;
 }
 
+int ai_chat_get_policy(HWND panel, CmdPolicy *out)
+{
+    if (!panel || !IsWindow(panel) || !out) return 0;
+    AiChatData *d = (AiChatData *)(LONG_PTR)GetWindowLongPtr(panel, GWLP_USERDATA);
+    if (!d) return 0;
+    *out = d->approval_q.policy;
+    return 1;
+}
+
+void ai_chat_set_level(HWND panel, int stop)
+{
+    if (!panel || !IsWindow(panel) || stop < 0 || stop >= NS_POLICY_STOPS) return;
+    SendMessage(panel, WM_COMMAND,
+                MAKEWPARAM(IDC_CHAT_POLICY_ALLOW_BASE + stop, 0), 0);
+}
+
+void ai_chat_toggle_auto(HWND panel)
+{
+    if (!panel || !IsWindow(panel)) return;
+    SendMessage(panel, WM_COMMAND, MAKEWPARAM(IDC_CHAT_AUTOAPPROVE, 0), 0);
+}
+
 int ai_chat_has_content(HWND hwnd)
 {
     if (!hwnd || !IsWindow(hwnd)) return 0;

@@ -365,7 +365,8 @@ int test_ui_demo_approval_has_a_sensitive_row(void)
     for (int i = 0; i < approval.count; i++) {
         const ApprovalEntry *e = &approval.entries[i];
         if (!(e->safety_mask & CMD_MASK_SENSITIVE)) {
-            ASSERT_EQ((int)e->reason[0], 0); /* only a sensitive row carries a reason */
+            /* a row above READ carries the class reason; a READ row none */
+            ASSERT_EQ(e->reason[0] != '\0', e->safety > CMD_READ);
             continue;
         }
         n_sensitive++;
