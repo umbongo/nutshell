@@ -1004,11 +1004,12 @@ Open, in priority order:
       `term->title` and nothing reads it, so it is never shown (a tab title or the window
       caption could).
 - [ ] Settings follow-ups (PR #93 and its spec's non-goals): a generated README settings
-      block (*reported*); the automatic log opened at connect (`open_session_log`) still
-      fails silently (Start Logging tells the user since v1.3.4); Enter and Escape do not
-      act as OK and Cancel in Settings; the main window's `ns_font_flush` on its own
-      `WM_DPICHANGED` can delete fonts an open dialog still holds (found in the v1.3.5
-      review, not fixed).
+      block (*reported*); ~~the automatic log opened at connect (`open_session_log`) still
+      fails silently~~ done (small batch 2026-12-05: a line on the tab's screen and a debug
+      log entry); ~~Enter and Escape do not act as OK and Cancel in Settings~~ done (small
+      batch 2026-12-05); ~~the main window's `ns_font_flush` on its own `WM_DPICHANGED`
+      can delete fonts an open dialog still holds~~ done (small batch 2026-12-05: the
+      flush is gone, the cache is per DPI).
 - [ ] Other, from the PR #94 session (*reported*): resize cost with a full history (PR #93
       measured 14 ms at 10,000 lines and 66 ms at 50,000 for 200 columns); a user-supplied
       issue log can hold a typed secret, so `term.rx`/`term.key` payloads are never printed
@@ -1205,7 +1206,7 @@ Open, in priority order:
       there is no string state for DCS, APC, PM or SOS and only `( ) * + #`
       take a following byte after ESC, so an XTGETTCAP or kitty-graphics query prints
       its payload.
-- [ ] Mouse reporting (v1.3.11, PR #135; hand checks passed on Windows 2026-12-05, `docs/test-log/done/v1.3.11-mouse-reporting.md`, the local shell included; the `91-mouse.ps1` harness cases have never run), follow-ups from the reviews: the wheel on a dead tab still on the alternate screen sends arrow keys to the closed connection (no regression: it did nothing before); `alt_tap_mouse_press` is not called for a reported `WM_RBUTTONDBLCLK`; a clamped release stores the unclamped `last_col`; the build/route/report block repeats in five handlers (a helper would do); `hwheel_accum` is not per session; the splitter's `SetCapture` is unguarded; a colon sub-parameter in a private-mode request is applied as its own mode; test gaps (two held buttons in motion, default-encoding modifier release and motion, utf8/urxvt cleared by ESC c, `Terminal.mouse` after `term_init`, a mislabelled Shift test); the ConPTY probe's digit accumulator can overflow on absurd input; `91-mouse.ps1` case (c) needs a positive click after the Shift click, (b) exactly-once checks.
+- [ ] Mouse reporting (v1.3.11, PR #135; hand checks passed on Windows 2026-12-05, `docs/test-log/done/v1.3.11-mouse-reporting.md`, the local shell included; the `91-mouse.ps1` harness cases have never run), follow-ups from the reviews: ~~the wheel on a dead tab ... sends arrow keys~~, ~~`alt_tap_mouse_press` not called for `WM_RBUTTONDBLCLK`~~, ~~a clamped release stores the unclamped `last_col`~~, ~~`hwheel_accum` not per session~~, ~~the splitter's `SetCapture` unguarded~~ all done (small batch 2026-12-05); still open: the build/route/report block repeats in five handlers (a helper would do); a colon sub-parameter in a private-mode request is applied as its own mode; ~~test gaps (two held buttons in motion, default-encoding modifier release and motion, utf8/urxvt cleared by ESC c, `Terminal.mouse` after `term_init`, a mislabelled Shift test)~~ done (small batch 2026-12-05); the ConPTY probe's digit accumulator can overflow on absurd input; `91-mouse.ps1` case (c) needs a positive click after the Shift click, (b) exactly-once checks.
 
 Process (CLAUDE.md): hand off wherever possible; Opus orchestrates a multi-step
 package and reviews diffs, Sonnet writes code and tests, the main session keeps the
