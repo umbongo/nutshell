@@ -2617,6 +2617,20 @@ int test_dispbuf_resize_all_dirty(void);
 int test_dispbuf_resize_dimensions_sync(void);
 int test_dispbuf_resize_shrink_dimensions(void);
 int test_dispbuf_invalidate_row_only_that_row(void);
+int test_dispbuf_marks_never_clean(void);
+int test_dispbuf_lost_marks_not_clean(void);
+/* test_term_runs.c */
+int test_runs_ascii_one_wchar_per_cell(void);
+int test_runs_pair_one_wchar(void);
+int test_runs_surrogate_emoji(void);
+int test_runs_marks_zero_dx(void);
+int test_runs_start_on_continuation_backs_up(void);
+int test_runs_style_break_between_units(void);
+int test_runs_buffer_full_never_splits(void);
+int test_runs_pair_clean_only_if_both(void);
+int test_runs_marks_never_clean(void);
+int test_runs_hidden_unit_blank(void);
+int test_runs_none_left(void);
 
 /* test_color.c */
 int test_color256_palette_ansi(void);
@@ -7815,6 +7829,19 @@ int main(void) {
     failed += test_dispbuf_resize_dimensions_sync();
     failed += test_dispbuf_resize_shrink_dimensions();
     failed += test_dispbuf_invalidate_row_only_that_row();
+    failed += test_dispbuf_marks_never_clean();
+    failed += test_dispbuf_lost_marks_not_clean();
+    failed += test_runs_ascii_one_wchar_per_cell();
+    failed += test_runs_pair_one_wchar();
+    failed += test_runs_surrogate_emoji();
+    failed += test_runs_marks_zero_dx();
+    failed += test_runs_start_on_continuation_backs_up();
+    failed += test_runs_style_break_between_units();
+    failed += test_runs_buffer_full_never_splits();
+    failed += test_runs_pair_clean_only_if_both();
+    failed += test_runs_marks_never_clean();
+    failed += test_runs_hidden_unit_blank();
+    failed += test_runs_none_left();
 
     printf("\n--- Color ---\n");
     failed += test_color256_palette_ansi();

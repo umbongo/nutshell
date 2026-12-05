@@ -24,7 +24,7 @@ int test_dispbuf_resize_clears(void) {
     DisplayBuffer db;
     dispbuf_init(&db, 2, 5);
     /* Write something */
-    dispbuf_cell_update(&db, 0, 0, 'A', 0xFF, 0x00, 1);
+    dispbuf_cell_update(&db, 0, 0, 'A', 0xFF, 0x00, 1, 0);
     /* Resize clears everything */
     dispbuf_resize(&db, 3, 8);
     ASSERT_EQ(db.rows, 3);
@@ -40,8 +40,8 @@ int test_dispbuf_cell_match(void) {
     TEST_BEGIN();
     DisplayBuffer db;
     dispbuf_init(&db, 1, 1);
-    dispbuf_cell_update(&db, 0, 0, 'X', 0xAA, 0xBB, 2);
-    ASSERT_TRUE(dispbuf_cell_clean(&db, 0, 0, 'X', 0xAA, 0xBB, 2));
+    dispbuf_cell_update(&db, 0, 0, 'X', 0xAA, 0xBB, 2, 0);
+    ASSERT_TRUE(dispbuf_cell_clean(&db, 0, 0, 'X', 0xAA, 0xBB, 2, 0));
     dispbuf_free(&db);
     TEST_END();
 }
@@ -50,8 +50,8 @@ int test_dispbuf_cell_codepoint_diff(void) {
     TEST_BEGIN();
     DisplayBuffer db;
     dispbuf_init(&db, 1, 1);
-    dispbuf_cell_update(&db, 0, 0, 'A', 0xAA, 0xBB, 0);
-    ASSERT_FALSE(dispbuf_cell_clean(&db, 0, 0, 'B', 0xAA, 0xBB, 0));
+    dispbuf_cell_update(&db, 0, 0, 'A', 0xAA, 0xBB, 0, 0);
+    ASSERT_FALSE(dispbuf_cell_clean(&db, 0, 0, 'B', 0xAA, 0xBB, 0, 0));
     dispbuf_free(&db);
     TEST_END();
 }
@@ -60,8 +60,8 @@ int test_dispbuf_cell_fg_diff(void) {
     TEST_BEGIN();
     DisplayBuffer db;
     dispbuf_init(&db, 1, 1);
-    dispbuf_cell_update(&db, 0, 0, 'A', 0xFF, 0x00, 0);
-    ASSERT_FALSE(dispbuf_cell_clean(&db, 0, 0, 'A', 0xFE, 0x00, 0));
+    dispbuf_cell_update(&db, 0, 0, 'A', 0xFF, 0x00, 0, 0);
+    ASSERT_FALSE(dispbuf_cell_clean(&db, 0, 0, 'A', 0xFE, 0x00, 0, 0));
     dispbuf_free(&db);
     TEST_END();
 }
@@ -70,8 +70,8 @@ int test_dispbuf_cell_bg_diff(void) {
     TEST_BEGIN();
     DisplayBuffer db;
     dispbuf_init(&db, 1, 1);
-    dispbuf_cell_update(&db, 0, 0, 'A', 0xFF, 0x11, 0);
-    ASSERT_FALSE(dispbuf_cell_clean(&db, 0, 0, 'A', 0xFF, 0x22, 0));
+    dispbuf_cell_update(&db, 0, 0, 'A', 0xFF, 0x11, 0, 0);
+    ASSERT_FALSE(dispbuf_cell_clean(&db, 0, 0, 'A', 0xFF, 0x22, 0, 0));
     dispbuf_free(&db);
     TEST_END();
 }
@@ -81,14 +81,14 @@ int test_dispbuf_invalidate_all(void) {
     DisplayBuffer db;
     dispbuf_init(&db, 2, 3);
     /* Update some cells to real content */
-    dispbuf_cell_update(&db, 0, 0, 'A', 0, 0, 0);
-    dispbuf_cell_update(&db, 1, 2, ' ', 0, 0, 0);
+    dispbuf_cell_update(&db, 0, 0, 'A', 0, 0, 0, 0);
+    dispbuf_cell_update(&db, 1, 2, ' ', 0, 0, 0, 0);
     /* Invalidate — every cell should compare as dirty */
     dispbuf_invalidate(&db);
-    ASSERT_FALSE(dispbuf_cell_clean(&db, 0, 0, 'A', 0, 0, 0));
-    ASSERT_FALSE(dispbuf_cell_clean(&db, 1, 2, ' ', 0, 0, 0));
+    ASSERT_FALSE(dispbuf_cell_clean(&db, 0, 0, 'A', 0, 0, 0, 0));
+    ASSERT_FALSE(dispbuf_cell_clean(&db, 1, 2, ' ', 0, 0, 0, 0));
     /* Even a zero cell won't match the sentinel */
-    ASSERT_FALSE(dispbuf_cell_clean(&db, 0, 1, 0, 0, 0, 0));
+    ASSERT_FALSE(dispbuf_cell_clean(&db, 0, 1, 0, 0, 0, 0, 0));
     dispbuf_free(&db);
     TEST_END();
 }
@@ -112,7 +112,7 @@ int test_dispbuf_init_all_dirty(void) {
      * This must NOT match the initial display buffer state. */
     for (int r = 0; r < 2; r++)
         for (int c = 0; c < 3; c++)
-            ASSERT_FALSE(dispbuf_cell_clean(&db, r, c, 0, 0, 0, 0));
+            ASSERT_FALSE(dispbuf_cell_clean(&db, r, c, 0, 0, 0, 0, 0));
     dispbuf_free(&db);
     TEST_END();
 }
@@ -122,11 +122,11 @@ int test_dispbuf_resize_all_dirty(void) {
     TEST_BEGIN();
     DisplayBuffer db;
     dispbuf_init(&db, 2, 3);
-    dispbuf_cell_update(&db, 0, 0, 'A', 0xFF, 0x00, 1);
+    dispbuf_cell_update(&db, 0, 0, 'A', 0xFF, 0x00, 1, 0);
     dispbuf_resize(&db, 4, 5);
     for (int r = 0; r < 4; r++)
         for (int c = 0; c < 5; c++)
-            ASSERT_FALSE(dispbuf_cell_clean(&db, r, c, 0, 0, 0, 0));
+            ASSERT_FALSE(dispbuf_cell_clean(&db, r, c, 0, 0, 0, 0, 0));
     dispbuf_free(&db);
     TEST_END();
 }
@@ -145,9 +145,9 @@ int test_dispbuf_resize_dimensions_sync(void) {
     ASSERT_EQ(db.cols, 80);
 
     /* Populate some cells to simulate rendered content */
-    dispbuf_cell_update(&db, 0, 0, 'l', 0xFFFFFF, 0x000000, 0);
-    dispbuf_cell_update(&db, 0, 1, 's', 0xFFFFFF, 0x000000, 0);
-    ASSERT_TRUE(dispbuf_cell_clean(&db, 0, 0, 'l', 0xFFFFFF, 0x000000, 0));
+    dispbuf_cell_update(&db, 0, 0, 'l', 0xFFFFFF, 0x000000, 0, 0);
+    dispbuf_cell_update(&db, 0, 1, 's', 0xFFFFFF, 0x000000, 0, 0);
+    ASSERT_TRUE(dispbuf_cell_clean(&db, 0, 0, 'l', 0xFFFFFF, 0x000000, 0, 0));
 
     /* Maximize window: resize to larger dimensions (e.g., 40 rows × 120 cols)
      * This simulates WM_SIZE handler calling dispbuf_resize() */
@@ -160,12 +160,12 @@ int test_dispbuf_resize_dimensions_sync(void) {
     /* All cells must be marked dirty (including the new cells) */
     for (int r = 0; r < 40; r++) {
         for (int c = 0; c < 120; c++) {
-            ASSERT_FALSE(dispbuf_cell_clean(&db, r, c, 0, 0, 0, 0));
+            ASSERT_FALSE(dispbuf_cell_clean(&db, r, c, 0, 0, 0, 0, 0));
         }
     }
 
     /* Old content should not persist */
-    ASSERT_FALSE(dispbuf_cell_clean(&db, 0, 0, 'l', 0xFFFFFF, 0x000000, 0));
+    ASSERT_FALSE(dispbuf_cell_clean(&db, 0, 0, 'l', 0xFFFFFF, 0x000000, 0, 0));
 
     dispbuf_free(&db);
     TEST_END();
@@ -191,7 +191,7 @@ int test_dispbuf_resize_shrink_dimensions(void) {
     /* All cells in the new smaller buffer must be dirty */
     for (int r = 0; r < 20; r++) {
         for (int c = 0; c < 60; c++) {
-            ASSERT_FALSE(dispbuf_cell_clean(&db, r, c, 0, 0, 0, 0));
+            ASSERT_FALSE(dispbuf_cell_clean(&db, r, c, 0, 0, 0, 0, 0));
         }
     }
 
@@ -210,19 +210,41 @@ int test_dispbuf_invalidate_row_only_that_row(void)
     dispbuf_init(&db, 4, 3);
     for (int r = 0; r < 4; r++)
         for (int c = 0; c < 3; c++)
-            dispbuf_cell_update(&db, r, c, 'a', 1, 2, 0);
+            dispbuf_cell_update(&db, r, c, 'a', 1, 2, 0, 0);
     dispbuf_invalidate_row(&db, 2);
-    ASSERT_FALSE(dispbuf_cell_clean(&db, 2, 0, 'a', 1, 2, 0));
-    ASSERT_FALSE(dispbuf_cell_clean(&db, 2, 1, 'a', 1, 2, 0));
-    ASSERT_FALSE(dispbuf_cell_clean(&db, 2, 2, 'a', 1, 2, 0));
-    ASSERT_TRUE(dispbuf_cell_clean(&db, 1, 0, 'a', 1, 2, 0));
-    ASSERT_TRUE(dispbuf_cell_clean(&db, 1, 2, 'a', 1, 2, 0));
-    ASSERT_TRUE(dispbuf_cell_clean(&db, 3, 0, 'a', 1, 2, 0));
+    ASSERT_FALSE(dispbuf_cell_clean(&db, 2, 0, 'a', 1, 2, 0, 0));
+    ASSERT_FALSE(dispbuf_cell_clean(&db, 2, 1, 'a', 1, 2, 0, 0));
+    ASSERT_FALSE(dispbuf_cell_clean(&db, 2, 2, 'a', 1, 2, 0, 0));
+    ASSERT_TRUE(dispbuf_cell_clean(&db, 1, 0, 'a', 1, 2, 0, 0));
+    ASSERT_TRUE(dispbuf_cell_clean(&db, 1, 2, 'a', 1, 2, 0, 0));
+    ASSERT_TRUE(dispbuf_cell_clean(&db, 3, 0, 'a', 1, 2, 0, 0));
     dispbuf_invalidate_row(&db, -1);
     dispbuf_invalidate_row(&db, 4);
     dispbuf_invalidate_row(NULL, 0);
-    ASSERT_TRUE(dispbuf_cell_clean(&db, 0, 0, 'a', 1, 2, 0));
-    ASSERT_TRUE(dispbuf_cell_clean(&db, 3, 2, 'a', 1, 2, 0));
+    ASSERT_TRUE(dispbuf_cell_clean(&db, 0, 0, 'a', 1, 2, 0, 0));
+    ASSERT_TRUE(dispbuf_cell_clean(&db, 3, 2, 'a', 1, 2, 0, 0));
+    dispbuf_free(&db);
+    TEST_END();
+}
+
+int test_dispbuf_marks_never_clean(void) {
+    TEST_BEGIN();
+    DisplayBuffer db;
+    dispbuf_init(&db, 1, 2);
+    dispbuf_cell_update(&db, 0, 0, 'e', 1, 2, 0, 1);
+    ASSERT_FALSE(dispbuf_cell_clean(&db, 0, 0, 'e', 1, 2, 0, 1));
+    dispbuf_cell_update(&db, 0, 1, 'e', 1, 2, 0, 0);
+    ASSERT_TRUE(dispbuf_cell_clean(&db, 0, 1, 'e', 1, 2, 0, 0));
+    dispbuf_free(&db);
+    TEST_END();
+}
+
+int test_dispbuf_lost_marks_not_clean(void) {
+    TEST_BEGIN();
+    DisplayBuffer db;
+    dispbuf_init(&db, 1, 1);
+    dispbuf_cell_update(&db, 0, 0, 'e', 1, 2, 0, 1);
+    ASSERT_FALSE(dispbuf_cell_clean(&db, 0, 0, 'e', 1, 2, 0, 0));
     dispbuf_free(&db);
     TEST_END();
 }
