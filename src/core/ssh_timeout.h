@@ -20,6 +20,14 @@ bool ssh_idle_should_timeout(uint32_t now,
                              uint32_t last_input_tick,
                              int timeout_mins);
 
+/* What one ssh_io_poll tick reports once its reads are done. `got` bytes were
+ * already fed to the terminal this tick, `eof` is a clean end of the remote
+ * channel, `read_err` a hard read error, `dead` a channel already marked dead
+ * (or one the drain just found dead). Output and EOF win over a dead channel:
+ * -2 for EOF, 1 for output, -1 for a lost connection only when nothing was
+ * read (the next tick then reports it), else 0. */
+int ssh_poll_verdict(size_t got, int eof, int read_err, int dead);
+
 /* Connection-setup stages that share the 15 s limit (the limit covers setup
  * only, never an established session). */
 typedef enum {

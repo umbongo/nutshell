@@ -232,6 +232,68 @@ int test_tn_proto_long_subnegotiation_is_ignored(void)
     TEST_END();
 }
 
+/* A stray IAC SB with no IAC SE must not swallow output for ever: after
+ * TN_SB_LIMIT bytes the subnegotiation is abandoned and text flows again. */
+int test_tn_proto_unclosed_subnegotiation_is_abandoned(void)
+{
+    TEST_BEGIN();
+    enum { N = 6000 };
+    static unsigned char in[3 + N], data[3 + N], reply[TN_REPLY_CAP(3 + N)];
+    TnProto p;
+    size_t dl = 0, rl = 0;
+    in[0] = 0xFF; in[1] = 0xFA; in[2] = 0x18;
+    for (size_t i = 0; i < N; i++) in[3 + i] = (unsigned char)('a' + i % 26);
+    tn_proto_init(&p, 80, 24);
+    tn_proto_rx(&p, in, sizeof in, data, &dl, reply, sizeof reply, &rl);
+    /* the first TN_SB_LIMIT bytes after IAC SB are lost, the rest is data */
+    ASSERT_EQ((int)dl, (int)(sizeof in - 2 - TN_SB_LIMIT));
+    ASSERT_TRUE(memcmp(data, in + 2 + TN_SB_LIMIT, dl) == 0);
+    ASSERT_EQ((int)rl, 0);
+    /* and the parser is back in step: a DO is answered */
+    TnOut o;
+    RX(&p, &o, 0xFF, 0xFD, 0x03);
+    ASSERT_TRUE(o.reply_len > 0);
+    TEST_END();
+}
+
+/* An IAC arriving as the first byte past the limit starts a command; it is
+ * not emitted as text. */
+int test_tn_proto_unclosed_subnegotiation_limit_edge_iac(void)
+{
+    TEST_BEGIN();
+    static unsigned char in[3 + TN_SB_LIMIT + 4];
+    unsigned char out[sizeof in]; unsigned char reply[TN_REPLY_CAP(sizeof in)];
+    size_t dl = 0, rl = 0, k = 0;
+    TnProto p;
+    in[k++] = 0xFF; in[k++] = 0xFA; in[k++] = 0x18;
+    memset(in + k, 'x', TN_SB_LIMIT - 1); k += TN_SB_LIMIT - 1;   /* with the option byte, exactly the limit */
+    in[k++] = 0xFF; in[k++] = 0xFD; in[k++] = 0x03; in[k++] = 'o';
+    tn_proto_init(&p, 80, 24);
+    tn_proto_rx(&p, in, k, out, &dl, reply, sizeof reply, &rl);
+    ASSERT_EQ((int)dl, 1);
+    ASSERT_EQ(out[0], 'o');
+    ASSERT_TRUE(rl > 0u);       /* the DO SGA was answered */
+    TEST_END();
+}
+
+/* A closed subnegotiation just under the limit is still consumed whole. */
+int test_tn_proto_long_closed_subnegotiation_under_limit_is_ignored(void)
+{
+    TEST_BEGIN();
+    static unsigned char in[3 + (TN_SB_LIMIT - 10) + 4];
+    unsigned char data[sizeof in]; unsigned char reply[TN_REPLY_CAP(sizeof in)];
+    size_t dl = 0, rl = 0, k = 0;
+    TnProto p;
+    in[k++] = 0xFF; in[k++] = 0xFA; in[k++] = 0x18;
+    memset(in + k, 'a', TN_SB_LIMIT - 10); k += TN_SB_LIMIT - 10;
+    in[k++] = 0xFF; in[k++] = 0xF0; in[k++] = 'o'; in[k++] = 'k';
+    tn_proto_init(&p, 80, 24);
+    tn_proto_rx(&p, in, k, data, &dl, reply, sizeof reply, &rl);
+    ASSERT_EQ((int)dl, 2);
+    ASSERT_TRUE(memcmp(data, "ok", 2) == 0);
+    TEST_END();
+}
+
 int test_tn_proto_random_bytes_are_bounded(void)
 {
     TEST_BEGIN();

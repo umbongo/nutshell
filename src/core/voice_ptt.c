@@ -36,6 +36,7 @@ VoiceInput voice_ptt_classify(unsigned msg, uintptr_t wparam, intptr_t lparam, i
         if (ptt_key == VOICE_PTT_F8) is_ptt = (vk == VK_F8);
         else if (ptt_key == VOICE_PTT_F9) is_ptt = (vk == VK_F9);
         else if (ptt_key == VOICE_PTT_RIGHT_SHIFT) is_ptt = is_right_shift(vk, lp);
+        else if (voice_ptt_key_is_other(ptt_key)) is_ptt = ((int)vk == voice_ptt_key_vk(ptt_key));
         else if (ptt_key == VOICE_PTT_RIGHT_CTRL)
             is_ptt = ((vk == VK_CONTROL || vk == VK_RCONTROL) && (lp & LP_EXTENDED));
         if (is_ptt) {
@@ -247,6 +248,19 @@ VoiceErrRoute voice_err_route(unsigned err_token, unsigned cur_token, int captur
     if (err_token == 0) return VOICE_ERR_SETTINGS;
     if (capturing && cur_token != 0 && err_token == cur_token) return VOICE_ERR_CAPTURE;
     return VOICE_ERR_STALE;
+}
+
+unsigned voice_cap_gen_next(unsigned gen)
+{
+    gen = (gen + 1u) & VOICE_GEN_MASK;
+    return gen ? gen : 1u;
+}
+
+int voice_cap_gen_accept(unsigned msg_gen, unsigned cur_gen)
+{
+    msg_gen &= VOICE_GEN_MASK;
+    cur_gen &= VOICE_GEN_MASK;
+    return cur_gen != 0 && msg_gen == cur_gen;
 }
 
 const char *voice_busy_text(int pending, int no_session)

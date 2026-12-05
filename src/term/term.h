@@ -21,7 +21,8 @@ typedef enum {
     TERM_STATE_ESC,
     TERM_STATE_CSI,
     TERM_STATE_OSC,
-    TERM_STATE_SCS     /* consuming one byte after ESC ( ) * + # */
+    TERM_STATE_ESC_INTER, /* collecting 0x20-0x2F after ESC; a final byte ends it */
+    TERM_STATE_STRING  /* DCS, APC, PM, SOS: swallowed until ESC, CAN or SUB */
 } TermState;
 
 /* How a cell's fg/bg colour was specified. */
@@ -117,6 +118,17 @@ typedef struct {
 
     /* Window title (set by OSC 0/2) */
     char title[128];
+    /* Bumped by every OSC 0/2 and by term_clear_title; the window compares it
+     * to know when the caption needs rebuilding. */
+    uint32_t title_seq;
+
+    /* Replies owed to the host (OSC 10/11 colour queries), written out by the
+     * window after each poll (term_take_reply). Whole replies only. */
+    char   reply[256];
+    size_t reply_len;
+    /* The theme's terminal colours (0xRRGGBB), the answer to OSC 10/11. */
+    uint32_t default_fg, default_bg;
+    bool     default_colors_set;
 
     /* Terminal modes */
     bool app_cursor_keys; /* ?1h/l  — application cursor key sequences */
@@ -197,14 +209,17 @@ typedef struct {
      * escape sequence, between the two. An ED 0 that reaches the home position
      * any other way (a transient prompt's \r ESC[1A ESC[J) is not counted.
      * Nothing else bumps it: no cursor move (CUP, CUU, RI, DECRC), no other
-     * erase. ED 3 is not handled by the parser, so it bumps
-     * nothing and moves nothing; RIS (ESC c, term_reset) counts like ED 2; the alternate screen does not touch it; a
+     * erase. ED 3 (term_clear_scrollback) moves nothing that erase_seq counts
+     * and bumps nothing; RIS (ESC c, term_reset) counts like ED 2; the alternate screen does not touch it; a
      * failed term_resize leaves it, a committed one does not touch it.
      * after_cup_home: the parser's memory of that "straight after" (true from
      * a CUP/HVP that homed the cursor until the next byte that is not the
      * start of an escape sequence; not part of the interface). */
     uint32_t erase_seq;
     bool after_cup_home;
+    /* Whether ED 3 (ESC[3J, ESC[?3J) erases the scrollback: term_init sets
+     * true; window.c sets it from Settings.clear_erases_scrollback. */
+    bool ed3_clears;
     uint64_t write_gen;
 
     /* The debug log's session id (the "s3" in a log line; 0 prints "-").
@@ -238,6 +253,13 @@ bool term_resize(Terminal *term, int rows, int cols);
 bool term_resize_why(Terminal *term, int rows, int cols, const char *why);
 void term_process(Terminal *term, const char *data, size_t len);
 void term_scroll(Terminal *term);
+/* ED 3: drop every history row (the lines above the screen) and move the
+ * screen's rows to slots 0..rows-1 in place, without allocating. Does nothing
+ * on the alternate screen or in the sparse state (lines_count <= rows).
+ * lines_recycled grows by the rows dropped, so absolute line numbers of the
+ * rows kept stay as they were; epoch, erase_seq, the cursor and the cells are
+ * untouched; the view goes to the bottom and every row is redrawn. */
+void term_clear_scrollback(Terminal *term);
 /* RIS (ESC c), a full reset: leaves the alternate screen, blanks the primary
  * screen, and restores the attributes, cursor (shown, at home), saved cursor,
  * full-screen scroll region, tab stops and the modes the terminal keeps
@@ -247,6 +269,18 @@ void term_scroll(Terminal *term);
 void term_reset(Terminal *term);
 /* Back to the default mouse modes (none, alt-scroll on); nothing else changes. */
 void term_reset_mouse(Terminal *term);
+/* Return the escape-sequence parser to its ground state (an unfinished DCS,
+ * OSC, CSI or UTF-8 sequence is dropped) before Nutshell writes its own text. */
+void term_reset_parser(Terminal *term);
+/* Copies the pending replies to buf and empties them; returns their length.
+ * Returns 0 when there are none, or when cap < reply_len (then they are kept). */
+size_t term_take_reply(Terminal *term, char *buf, size_t cap);
+/* Forgets pending replies (a transport closed: they belong to a dead host). */
+void term_drop_reply(Terminal *term);
+/* The colours OSC 10/11 queries are answered with; until set, none is. */
+void term_set_default_colors(Terminal *term, uint32_t fg, uint32_t bg);
+/* Title to "" and title_seq++ (a new connection starts with no title). */
+void term_clear_title(Terminal *term);
 /* Tab stops back to the default, every 8 columns (term_init, RIS). */
 void term_tabs_reset(Terminal *term);
 void term_scroll_up(Terminal *term, int top, int bot, int n);
@@ -278,6 +312,16 @@ void term_clear_dirty(Terminal *term);
 
 /* Return true if any visible row has its dirty flag set. */
 bool term_has_dirty_rows(Terminal *term);
+
+/* Like term_has_dirty_rows() at scrollback offset 0, but over the rows the
+ * view shows (term_view_to_logical()). Rows past term_logical_rows() or NULL
+ * are skipped. The poll tick uses it: while scrolled back the live screen's
+ * dirty flags are not painted, so they must not request a paint. */
+bool term_has_dirty_rows_in_view(const Terminal *term);
+
+/* Mark dirty every row of the view that holds a TERM_ATTR_BLINK cell and
+ * return how many rows that was. NULL term returns 0. */
+int term_mark_blink_rows_dirty(Terminal *term);
 
 /* How many visible rows are dirty. When flags is non-NULL the first
  * min(rows, max) entries are filled, 1 = dirty (the issue snapshot and the

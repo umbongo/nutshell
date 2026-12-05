@@ -5,7 +5,7 @@ description: The end-to-end workflow for a Nutshell feature or fix, how work is 
 
 # Feature workflow and bot allocation
 
-Last updated: 2026-12-05 (the test log lists only what automation cannot reach). Before that 2026-11-28 (the review of a branch with no plan; build once, after the fix wave; merge when ready and the Windows test log). Changes are recorded in `.claude/CHANGELOG.md`.
+Last updated: 2026-12-05 (briefs that build or run Wine: foreground with a timeout, wintest in the worktree's own prefix, no hand-back while a command runs; earlier that day the test log lists only what automation cannot reach). Before that 2026-11-28 (the review of a branch with no plan; build once, after the fix wave; merge when ready and the Windows test log). Changes are recorded in `.claude/CHANGELOG.md`.
 The rules live in CLAUDE.md ("Software Development Rules", "Branches, pull
 requests and the merge gate"); this skill walks through them in order, and
 CLAUDE.md wins where they disagree. History and rationale: the retrospectives.
@@ -96,6 +96,25 @@ verification (a Sonnet agent). No sub-agent spans two of these jobs.
   few minutes ago. Otherwise, and overriding that skill, a fresh fixer gets
   the findings and the files: a cold resume rewrites the implementer's
   whole context.
+- **Every brief that builds or runs Wine carries these lines** (the
+  2026-12-05 retrospective: turns that only waited were about 10% of that
+  day's sub-agent cost, and 9 agents stayed alive after their report).
+  Run long `make` targets (`release`, `test SAN=1`, `wintest`,
+  `selftest-wine`, `fuzz-run`) in the foreground with the Bash `timeout`
+  at 600000 and read the result. A command still running at 10 minutes is
+  moved to the background, not killed: then wait for its one completion
+  notification. Never wait on your own command with `sleep` or `ps`
+  loops, and start no Monitor. Run `wintest` in the worktree's own prefix,
+  `WINEPREFIX="$PWD/build/wineprefix" xvfb-run -a make wintest` (CLAUDE.md,
+  "Building on Linux"), so no worktree waits for another's Wine run; a
+  failure there that does not happen in `~/.wine` is a prefix difference
+  to report. Write logs as `*.log` files inside the worktree (ignored),
+  never to a shared name such as `/tmp/claude-1000/wt.log`. Do not call
+  `SubagentHandback` while a command of yours is still running; if a
+  Monitor or background task of yours is left, stop it first with
+  `TaskStop` (a deferred tool: ToolSearch `select:TaskStop`), but never
+  one that is mid-`make clean && make release` (it would leave the exe
+  deleted).
 - **A per-task orchestrator** (Opus) only for a task whose own loop the
   main session should not hold. It is spawned for that task and ends with
   it. After a review it returns the findings and its rulings and stops; the
@@ -187,8 +206,9 @@ open as drafts, ending with the `Models:` line and the Claude Code footer.
    quality jobs skip their work but report green). Only the first two are
    required, but none is merged red. `mergeable_state` should be `clean`
    and the branch up to date with `main`. Checks run on `pull_request`
-   only, so a red gate is always the PR's. **The only safe wait is a
-   background command and its completion notification (or Monitor)**:
+   only, so a red gate is always the PR's. **In the main session the only
+   safe wait is a background command and its completion notification (or
+   Monitor)**; a sub-agent's builds follow "Running a plan":
    `gh pr checks N --watch --interval 30; id=$(gh api repos/umbongo/nutshell/commits/<sha>/check-runs -q '.check_runs[] | select(.name=="Native tests") | .id'); gh run view --job "$id" --log | grep "Tests Run"; gh pr view N --json mergeStateStatus,isDraft,headRefOid`
    Chain with `;`, not `&&`, so a red check still reads the log and the
    state. Never wait on a PID (`wait` works only for a child of the same

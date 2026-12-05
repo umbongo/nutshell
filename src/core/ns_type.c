@@ -40,7 +40,7 @@ int ns_type_line_px(NsFontRole role, int dpi)
 
 /* ---- Font cache slot key ---------------------------------------------------- */
 
-static const int NS_DPI_TABLE[NS_DPI_TABLE_COUNT] = { 96, 120, 144, 168, 192, 216, 240, 288 };
+static const int NS_DPI_TABLE[NS_DPI_TABLE_COUNT] = { 96, 120, 144, 168, 192, 216, 240, 288, 336, 384, 432, 480 };
 
 static int ns_dpi_nearest_index(int dpi)
 {

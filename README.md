@@ -2,7 +2,7 @@
 
 # Nutshell SSH
 
-**Version**: v1.3.13 \
+**Version**: v1.3.15 \
 **Author**: Thomas Sulkiewicz
 
 ## Overview
@@ -23,7 +23,7 @@ The standout feature: an integrated AI panel that sits alongside your terminal s
 - **Safety controls** — one policy scale (Read › Unknown › Write › Critical) for how far the AI is *allowed* to go, plus an **Auto-approve** button that lets it run commands up to that level without asking — sits directly above the input, next to a context-usage meter
 - **Guided empty states** — the panel always opens: it shows starter suggestions with nothing to ask yet, a button straight to Settings when no API key is set, and a button to the Session Manager when no session is connected
 
-**Voice input** (off by default; Settings > Voice, needs the AI assistant): with the AI panel focused, press **Right Shift** (or choose Right Ctrl, F8 or F9, or Hold to talk mode, in Settings), speak, and press it again to stop. The recording is sent to the speech-to-text provider you pick (your AI provider's, or OpenAI, Groq, Mistral, Gemini or a custom endpoint) and the transcript appears in the message box for you to review and send with Enter; tick "Send automatically when I finish speaking" in Settings > Voice and it goes straight through the chat's normal send path instead, so every approval works as before. With OpenAI or Mistral the words appear in the box as you speak (live, up to 10 minutes; typing is paused until the last words arrive, and pressing Send stops the recording and sends once they are in); if the live connection fails, the whole recording is transcribed once when you stop. Settings > Voice has a Live model row for those two providers. **Esc** with the AI panel focused cancels and removes the recording's words; in the terminal Esc goes to the terminal. Settings > Voice has a Microphone gain slider and a level meter (Test runs until you stop it), and Language defaults to English (UK), with British spelling where the provider supports it (Other... takes any ISO 639-1 language). Nothing of the audio code is loaded while voice is off, and Right Shift keeps its usual chords (capitals, Shift+click, Shift+arrows, Ctrl+Shift+C).
+**Voice input** (off by default; Settings > Voice, needs the AI assistant): with the AI panel focused, press **Right Shift** (or choose Right Ctrl, F8 or F9, or Other... for another key such as F7, Pause, Scroll Lock or Insert, or Hold to talk mode, in Settings), speak, and press it again to stop. The recording is sent to the speech-to-text provider you pick (your AI provider's, or OpenAI, Groq, Mistral, Gemini or a custom endpoint) and the transcript appears in the message box for you to review and send with Enter; tick "Send automatically when I finish speaking" in Settings > Voice and it goes straight through the chat's normal send path instead, so every approval works as before. With OpenAI or Mistral the words appear in the box as you speak (live, up to 10 minutes; typing is paused until the last words arrive, and pressing Send stops the recording and sends once they are in); if the live connection fails, the whole recording is transcribed once when you stop. Settings > Voice has a Live model row for those two providers. **Esc** with the AI panel focused cancels and removes the recording's words; in the terminal Esc goes to the terminal. Settings > Voice has a Microphone gain slider and a level meter (Test runs until you stop it), and Language defaults to English (UK), with British spelling where the provider supports it (Other... takes any ISO 639-1 language). Nothing of the audio code is loaded while voice is off, and Right Shift keeps its usual chords (capitals, Shift+click, Shift+arrows, Ctrl+Shift+C).
 
 ## Pre-built Binary
 
@@ -110,12 +110,12 @@ Each tab has an **[L]** button, green while that tab is logging and grey otherwi
 The terminal emulates a VT100/ANSI-compatible display. It supports:
 
 - **16, 256, and truecolor** (24-bit RGB) rendering
-- **Bold, dim, reverse video** text attributes (underline and blink are parsed but not drawn)
+- **Bold, dim, underline, blink and reverse video** text attributes (blinking text is steady when Windows' animation effects are off)
 - **Alternate screen buffer** (used by vim, nano, less, htop, etc.)
 - **Scroll regions** (DECSTBM — used by ncurses applications for smooth scrolling)
 - **Application cursor keys** mode (programs like vim switch arrow key sequences)
 - **xterm mouse tracking** (modes 9, 1000, 1002 and 1003, in SGR (1006) or the default encoding): a program that turns it on gets clicks, drags, motion and the wheel
-- **OSC title** — accepted and stored, but not yet shown in the window or tab
+- **OSC title** — the program's title is shown in the window caption as "Nutshell - <title>"; tab names are unchanged
 - **10,000-line scrollback** by default (configurable 100 to 50,000)
 
 #### Scrolling
@@ -147,6 +147,7 @@ These apply when no program has the mouse. While one has it, hold Shift: Shift+c
 - **Releasing the mouse button** copies the selection to the clipboard, and the highlight stays; **Ctrl+Shift+C** or **Edit > Copy** copies it again (never sent to the shell). **Ctrl+C** always sends SIGINT to the shell, with or without a selection, as in PuTTY
 - **Edit > Select All** selects everything from the oldest line held to the last line with text, and copies it
 - **Confirm before pasting** (Settings > Terminal, on by default) shows a preview dialog before every paste, so you can review what's about to be sent. The **Paste** button has the focus, so **Enter** pastes; **Tab** moves to **Cancel** (Enter then cancels) and **Escape** cancels
+- **Let clear erase the scrollback** (Settings > Terminal, on by default): `clear` and other programs that ask for it also drop the history above the screen; untick it to keep the history
 - **Paste delay**: an optional inter-line delay (0 to 5000 ms) can be set in Settings for servers that need time between lines. It is skipped when the program has turned on bracketed paste, which sends the whole paste at once
 - **Control characters are stripped** from every paste: ESC, other C0 and C1 controls, DEL and bidi override characters. Tab, line feed and carriage return stay. The confirmation dialog shows each stripped character as a visible marker
 
@@ -217,6 +218,7 @@ scrolls if you shrink it below the content.
 - **Scrollback lines** — lines kept above the screen once they scroll off, 100 to 50,000 (default: 10,000). A change applies to tabs opened after Save; tabs already open keep their size. Memory is used only as lines are kept: a new tab costs little, and a full buffer on a 200-column tab takes about 40 MB at 10,000 lines and 200 MB at 50,000, and briefly about as much again while the tab is resized. The assistant can read no more than the tab keeps, whatever Max terminal lines says
 - **Paste delay** — inter-line delay in milliseconds (0 to 5000; default: 350)
 - **Confirm before pasting** — show a preview dialog before every paste (default: on)
+- **Let clear erase the scrollback** — `clear` also drops the history above the screen (default: on)
 
 #### General > Logging
 - **Log directory** — where log files are saved (default: same directory as the executable)
@@ -397,7 +399,7 @@ Global **System instructions** (Settings > AI Assistant > Behaviour) are include
 
 ### Session Logging
 
-A session writes a log file with ANSI escape codes stripped (plain text only). Start it for one tab with **File > Start Logging** (stop with **Stop Logging**) or by clicking the tab's **[L]** button. Setting `"logging_enabled": true` in `nutshell.config` starts a log for every session as it connects; Settings has no control for it.
+A session writes a log file with ANSI escape codes stripped (plain text only). Start it for one tab with **File > Start Logging** (stop with **Stop Logging**) or by clicking the tab's **[L]** button. Setting `"logging_enabled": true` in `nutshell.config` starts a log for every session as it connects; Settings has no control for it. If the log file cannot be opened (an unwritable folder, say), the connection goes ahead and a yellow line in the terminal says so.
 
 - Log files are named `<Log Name Format>_<name>.log` under the configured Log Directory — `<name>` is the session's profile name, falling back to its host. Log Name Format is a strftime format string (default: `%Y-%m-%d_%H-%M-%S`, e.g. `2026-09-07_14-30-00_myserver.log`). An empty or invalid format falls back to the default.
 - The **[L]** button on a tab is green while that tab is logging and grey otherwise; click it to start or stop the log for that tab

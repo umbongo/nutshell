@@ -102,6 +102,17 @@ static const SettingsHelp k_help[SH_COUNT] = {
       "every paste whether this is ticked or not.\nDefault: on.",
       "on",
       0, 0, 0u),
+    E(SH_CLEAR_SCROLLBACK, SETTINGS_PAGE_TERMINAL, SH_KIND_SETTING,
+      "Let clear erase the scrollback",
+      NULL,
+      "Let clear erase the scrollback\n\nWhen a program asks the terminal to "
+      "erase its saved lines (clear does on most Linux systems), the "
+      "scrollback above the screen is removed, as in other terminals. Turn "
+      "this off to keep the history: clear then blanks only the screen, and "
+      "earlier output stays reachable with the wheel and Page Up."
+      "\nDefault: on.",
+      "on",
+      0, 0, 0u),
 
     /* LOGGING */
     E(SH_LOG_DIR, SETTINGS_PAGE_LOGGING, SH_KIND_SETTING,
@@ -489,7 +500,8 @@ static const SettingsHelp k_help[SH_COUNT] = {
       "Push-to-talk key:",
       NULL,
       "Push-to-talk key:\n\nThe key you press to speak while the AI panel "
-      "has focus: Right Shift, Right Ctrl, F8 or F9. Right Shift chords "
+      "has focus: Right Shift, Right Ctrl, F8 or F9, or Other... to type a key "
+      "name such as F7, Pause, Scroll Lock or Insert. Right Shift chords "
       "such as a capital letter, Shift+click, Shift+Insert, Shift+arrows "
       "and Ctrl+Shift+C keep working as they always did, because the "
       "microphone opens only on a clean press of the key alone; a press with "
@@ -498,6 +510,16 @@ static const SettingsHelp k_help[SH_COUNT] = {
       "hold it cancels the recording; in Toggle the recording carries on.\n"
       "Default: Right Shift.",
       "Right Shift",
+      0, 0, 0u),
+    E(SH_VOICE_PTT_KEY_OTHER, SETTINGS_PAGE_VOICE, SH_KIND_SETTING,
+      "Other key:",
+      NULL,
+      "Other key:\n\nType the name of the key to use for push-to-talk: F1 to "
+      "F24 (not F10, which Windows keeps for the menu bar, nor F11, which is Fullscreen), Pause, Scroll Lock "
+      "or Insert. Keys that type text are not offered, because the key is "
+      "taken whenever the AI panel has focus. A name that is not recognised "
+      "is not saved and the key stays as it was.\nDefault: empty.",
+      "empty",
       0, 0, 0u),
     E(SH_VOICE_PTT_MODE, SETTINGS_PAGE_VOICE, SH_KIND_SETTING,
       "Key mode:",

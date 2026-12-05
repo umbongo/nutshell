@@ -75,3 +75,11 @@ long ssh_kbd_rearm_ms(long long entry_s, long long now_s, long limit_ms)
     if (lim > room || room - lim < 1000) return LONG_MAX;
     return (long)(ms + lim + 1000);
 }
+
+int ssh_poll_verdict(size_t got, int eof, int read_err, int dead)
+{
+    if (eof) return -2;
+    if (got > 0u) return 1;
+    if (read_err || dead) return -1;
+    return 0;
+}

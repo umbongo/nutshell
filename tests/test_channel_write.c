@@ -1,346 +1,311 @@
 #include "test_framework.h"
+#include "out_queue.h"
+#include "ssh_drain.h"
+#include "pty_size.h"
+#include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
-#include <sys/types.h>
 
-/* Mock libssh2_channel_write that simulates EAGAIN then success */
-#define LIBSSH2_ERROR_EAGAIN -37
-typedef struct _LIBSSH2_CHANNEL LIBSSH2_CHANNEL;
+#define EAGAIN_RC (-37L)
 
-static int g_eagain_count;    /* how many EAGAINs before success */
-static int g_call_count;      /* total calls made */
-static char g_written[256];   /* data that was "written" */
-static size_t g_written_len;
+/* A scripted data sender: returns rcs[] in order (the last one repeats) and
+ * records each call's pointer and length. */
+typedef struct {
+    long        rcs[80];
+    int         nrc;
+    int         calls;
+    const char *ptrs[80];
+    size_t      lens[80];
+    int         order;       /* shared call counter */
+    int         at[80];
+} Script;
 
-static ssize_t mock_channel_write(LIBSSH2_CHANNEL *ch, const char *data, size_t len)
+static int g_order;
+
+static long script_send(void *ctx, const char *data, size_t len)
 {
-    (void)ch;
-    g_call_count++;
-    if (g_eagain_count > 0) {
-        g_eagain_count--;
-        return LIBSSH2_ERROR_EAGAIN;
-    }
-    if (len > sizeof(g_written) - g_written_len)
-        len = sizeof(g_written) - g_written_len;
-    memcpy(g_written + g_written_len, data, len);
-    g_written_len += len;
-    return (ssize_t)len;
+    Script *s = (Script *)ctx;
+    int i = s->calls < 80 ? s->calls : 79;
+    s->ptrs[i] = data;
+    s->lens[i] = len;
+    s->at[i] = ++g_order;
+    long rc = s->rcs[s->calls < s->nrc ? s->calls : s->nrc - 1];
+    s->calls++;
+    return rc;
 }
 
-/* Replicate the retry logic from ssh_channel_write so we can test it
- * without needing real libssh2 linked.  Retry limit must match the
- * real code in ssh_channel.c (currently 20). */
-typedef struct { LIBSSH2_CHANNEL *channel; } TestChannel;
+typedef struct { int rc; int calls; int at; int cols, rows; } PtyScript;
 
-#define WRITE_MAX_RETRIES 20
-
-static int channel_write_retry(TestChannel *ch, const char *data, size_t len)
+static int pty_script_send(void *ctx, int cols, int rows)
 {
-    if (!ch || !ch->channel) return -1;
-    ssize_t rc;
-    int retries = 0;
-    do {
-        rc = mock_channel_write(ch->channel, data, len);
-    } while (rc == LIBSSH2_ERROR_EAGAIN && ++retries < WRITE_MAX_RETRIES);
-    return (int)rc;
+    PtyScript *p = (PtyScript *)ctx;
+    p->calls++;
+    p->at = ++g_order;
+    p->cols = cols; p->rows = rows;
+    return p->rc;
 }
 
-int test_channel_write_immediate_success(void) {
-    TEST_BEGIN();
-    TestChannel ch;
-    ch.channel = (LIBSSH2_CHANNEL *)(void *)1;
-    g_eagain_count = 0;
-    g_call_count = 0;
-    g_written_len = 0;
-
-    int rc = channel_write_retry(&ch, "\r", 1);
-    ASSERT_EQ(rc, 1);
-    ASSERT_EQ(g_call_count, 1);
-    ASSERT_EQ((int)g_written_len, 1);
-    ASSERT_EQ(g_written[0], '\r');
-    TEST_END();
-}
-
-int test_channel_write_eagain_then_success(void) {
-    TEST_BEGIN();
-    TestChannel ch;
-    ch.channel = (LIBSSH2_CHANNEL *)(void *)1;
-    g_eagain_count = 3; /* 3 EAGAINs, then success */
-    g_call_count = 0;
-    g_written_len = 0;
-
-    int rc = channel_write_retry(&ch, "\r", 1);
-    ASSERT_EQ(rc, 1);           /* eventually succeeds */
-    ASSERT_EQ(g_call_count, 4); /* 3 retries + 1 success */
-    ASSERT_EQ((int)g_written_len, 1);
-    ASSERT_EQ(g_written[0], '\r');
-    TEST_END();
-}
-
-int test_channel_write_eagain_exhausted(void) {
-    TEST_BEGIN();
-    TestChannel ch;
-    ch.channel = (LIBSSH2_CHANNEL *)(void *)1;
-    g_eagain_count = 100; /* never succeeds within retry limit */
-    g_call_count = 0;
-    g_written_len = 0;
-
-    int rc = channel_write_retry(&ch, "\r", 1);
-    ASSERT_EQ(rc, LIBSSH2_ERROR_EAGAIN);          /* gives up */
-    ASSERT_EQ(g_call_count, WRITE_MAX_RETRIES);   /* 1 initial + retries */
-    ASSERT_EQ((int)g_written_len, 0);    /* nothing written */
-    TEST_END();
-}
-
-int test_channel_write_null_channel(void) {
-    TEST_BEGIN();
-    g_call_count = 0;
-    ASSERT_EQ(channel_write_retry(NULL, "\r", 1), -1);
-    TestChannel ch;
-    ch.channel = NULL;
-    ASSERT_EQ(channel_write_retry(&ch, "\r", 1), -1);
-    ASSERT_EQ(g_call_count, 0); /* mock never called */
-    TEST_END();
-}
-
-int test_channel_write_enter_is_cr(void) {
-    TEST_BEGIN();
-    /* Verify that Enter key must send CR (\r), not LF (\n).
-     * The SSH PTY line discipline expects CR to execute commands. */
-    TestChannel ch;
-    ch.channel = (LIBSSH2_CHANNEL *)(void *)1;
-    g_eagain_count = 0;
-    g_call_count = 0;
-    g_written_len = 0;
-
-    /* Simulate typing "ls" then Enter */
-    channel_write_retry(&ch, "l", 1);
-    channel_write_retry(&ch, "s", 1);
-    channel_write_retry(&ch, "\r", 1); /* CR, not LF */
-
-    ASSERT_EQ((int)g_written_len, 3);
-    ASSERT_EQ(g_written[0], 'l');
-    ASSERT_EQ(g_written[1], 's');
-    ASSERT_EQ(g_written[2], '\r'); /* must be CR */
-    TEST_END();
-}
-
-/*
- * Regression test: simulate the pre-drain pattern used in window.c.
- *
- * Bug: in non-blocking mode, libssh2_channel_write returns EAGAIN when
- * the session has pending inbound transport data.  The retry loop in
- * ssh_channel_write blocks the UI thread (via waitsocket/select), which
- * prevents WM_TIMER from firing ssh_io_poll to drain the data — deadlock.
- * After the retry limit, the write fails silently and the keystroke is lost.
- *
- * Fix: call ssh_io_poll (which reads/processes pending data) BEFORE
- * attempting the write.  This clears the transport so the write succeeds
- * on the first attempt.
- *
- * This test simulates: write fails with EAGAIN when pending reads exist,
- * but succeeds immediately after reads are drained.
- */
-static int g_pending_reads;  /* simulate pending inbound data */
-
-static ssize_t mock_channel_write_with_transport(LIBSSH2_CHANNEL *ch,
-                                                  const char *data, size_t len)
+static void script_init(Script *s, long rc)
 {
-    (void)ch;
-    g_call_count++;
-
-    /* Simulate EAGAIN when there is pending inbound data */
-    if (g_pending_reads > 0) {
-        return LIBSSH2_ERROR_EAGAIN;
-    }
-
-    if (len > sizeof(g_written) - g_written_len)
-        len = sizeof(g_written) - g_written_len;
-    memcpy(g_written + g_written_len, data, len);
-    g_written_len += len;
-    return (ssize_t)len;
+    memset(s, 0, sizeof *s);
+    s->rcs[0] = rc; s->nrc = 1;
 }
 
-/* Simulate ssh_io_poll: drains pending reads */
-static void mock_io_poll(void) { g_pending_reads = 0; }
-
-int test_channel_write_predrain_fixes_eagain(void) {
-    TEST_BEGIN();
-    TestChannel ch;
-    ch.channel = (LIBSSH2_CHANNEL *)(void *)1;
-    g_call_count = 0;
-    g_written_len = 0;
-
-    /* Simulate: server sent data, transport has pending reads */
-    g_pending_reads = 1;
-
-    /* WITHOUT pre-drain: write returns EAGAIN every time */
-    ssize_t rc = mock_channel_write_with_transport(ch.channel, "\r", 1);
-    ASSERT_EQ((int)rc, LIBSSH2_ERROR_EAGAIN);
-    ASSERT_EQ((int)g_written_len, 0);
-
-    /* Pre-drain the transport (simulates ssh_io_poll before write) */
-    mock_io_poll();
-
-    /* NOW write succeeds on first attempt */
-    rc = mock_channel_write_with_transport(ch.channel, "\r", 1);
-    ASSERT_EQ((int)rc, 1);
-    ASSERT_EQ((int)g_written_len, 1);
-    ASSERT_EQ(g_written[0], '\r');
-    TEST_END();
-}
-
-int test_channel_write_no_predrain_loses_keystroke(void) {
-    TEST_BEGIN();
-    /* Demonstrate the bug: without pre-drain, repeated writes fail
-     * when there are pending reads — keystrokes are silently lost. */
-    TestChannel ch;
-    ch.channel = (LIBSSH2_CHANNEL *)(void *)1;
-    g_call_count = 0;
-    g_written_len = 0;
-    g_pending_reads = 1;
-
-    /* Simulate 3 Enter presses, each going through retry loop.
-     * The mock never clears pending_reads (no io_poll runs because
-     * the UI thread is blocked), so all writes fail. */
-    for (int i = 0; i < 3; i++) {
-        ssize_t rc;
-        int retries = 0;
-        do {
-            rc = mock_channel_write_with_transport(ch.channel, "\r", 1);
-        } while (rc == LIBSSH2_ERROR_EAGAIN && ++retries < WRITE_MAX_RETRIES);
-    }
-
-    /* All 3 keystrokes lost — nothing written */
-    ASSERT_EQ((int)g_written_len, 0);
-    /* Total calls: 3 × WRITE_MAX_RETRIES */
-    ASSERT_EQ(g_call_count, 3 * WRITE_MAX_RETRIES);
-    TEST_END();
-}
-
-/*
- * Regression: after a command like 'll' outputs a large listing, subsequent
- * Enter presses stop working.  Pre-drain alone isn't sufficient because the
- * transport may have residual protocol-level work (e.g. SSH window adjust
- * messages) that causes non-blocking writes to return EAGAIN even after
- * reads are drained.
- *
- * Fix: ssh_channel_write temporarily switches to blocking mode, which
- * guarantees the transport is fully processed (reads + protocol messages)
- * before the write completes.  For 1-byte keystrokes this is effectively
- * instant.
- *
- * This mock simulates: non-blocking write returns EAGAIN due to residual
- * transport work (g_transport_busy), but in blocking mode the library
- * internally flushes everything and the write succeeds.
- */
-static int g_transport_busy;  /* simulate residual SSH protocol work */
-static int g_blocking_mode;   /* 1 = blocking (write always succeeds) */
-
-static ssize_t mock_channel_write_transport_busy(LIBSSH2_CHANNEL *ch,
-                                                  const char *data, size_t len)
+static SshDrainResult drain(OutQueue *q, PtySizeState *pty, PtyScript *ps, Script *s)
 {
-    (void)ch;
-    g_call_count++;
-
-    /* In blocking mode, transport is fully flushed — write always succeeds */
-    if (g_blocking_mode) {
-        if (len > sizeof(g_written) - g_written_len)
-            len = sizeof(g_written) - g_written_len;
-        memcpy(g_written + g_written_len, data, len);
-        g_written_len += len;
-        return (ssize_t)len;
-    }
-
-    /* Non-blocking: EAGAIN when transport has residual work */
-    if (g_transport_busy > 0) {
-        g_transport_busy--;  /* each call makes partial progress */
-        return LIBSSH2_ERROR_EAGAIN;
-    }
-
-    if (len > sizeof(g_written) - g_written_len)
-        len = sizeof(g_written) - g_written_len;
-    memcpy(g_written + g_written_len, data, len);
-    g_written_len += len;
-    return (ssize_t)len;
+    return ssh_drain(q, pty, pty_script_send, ps, script_send, s, EAGAIN_RC, 100);
 }
 
-/* Simulate the blocking write approach: set blocking, write, restore */
-static int channel_write_blocking(TestChannel *ch, const char *data, size_t len)
+int test_ssh_drain_sends_all(void)
 {
-    if (!ch || !ch->channel) return -1;
-    g_blocking_mode = 1;
-    ssize_t rc = mock_channel_write_transport_busy(ch->channel, data, len);
-    g_blocking_mode = 0;
-    return (int)rc;
-}
-
-/* Non-blocking retry loop using the transport-busy mock */
-static int channel_write_retry_transport(TestChannel *ch, const char *data, size_t len)
-{
-    if (!ch || !ch->channel) return -1;
-    ssize_t rc;
-    int retries = 0;
-    do {
-        rc = mock_channel_write_transport_busy(ch->channel, data, len);
-    } while (rc == LIBSSH2_ERROR_EAGAIN && ++retries < WRITE_MAX_RETRIES);
-    return (int)rc;
-}
-
-int test_channel_write_nonblocking_fails_after_output(void) {
     TEST_BEGIN();
-    /* After 'll' output, transport has ~50 units of residual protocol
-     * work.  Non-blocking retry (20 attempts) can't clear it all. */
-    TestChannel ch;
-    ch.channel = (LIBSSH2_CHANNEL *)(void *)1;
-    g_call_count = 0;
-    g_written_len = 0;
-    g_blocking_mode = 0;
-    g_transport_busy = 50;  /* more than WRITE_MAX_RETRIES */
-
-    int rc = channel_write_retry_transport(&ch, "\r", 1);
-    /* Non-blocking retry exhausted — keystroke lost */
-    ASSERT_EQ(rc, LIBSSH2_ERROR_EAGAIN);
-    ASSERT_EQ((int)g_written_len, 0);
+    OutQueue q; outq_init(&q, 0);
+    PtySizeState pty; pty_size_init(&pty);
+    PtyScript ps = {0}; Script s; script_init(&s, 5);
+    outq_push(&q, "hello", 5, 1);
+    SshDrainResult r = drain(&q, &pty, &ps, &s);
+    ASSERT_EQ(r.sent, (size_t)5);
+    ASSERT_EQ(r.writes, 1);
+    ASSERT_EQ(r.dead, 0);
+    ASSERT_EQ(outq_len(&q), (size_t)0);
+    outq_free(&q);
     TEST_END();
 }
 
-int test_channel_write_blocking_succeeds_after_output(void) {
+int test_ssh_drain_eagain_repeats_same_span(void)
+{
     TEST_BEGIN();
-    /* Same scenario: transport busy, but blocking write succeeds because
-     * blocking mode forces full transport flush internally. */
-    TestChannel ch;
-    ch.channel = (LIBSSH2_CHANNEL *)(void *)1;
-    g_call_count = 0;
-    g_written_len = 0;
-    g_blocking_mode = 0;
-    g_transport_busy = 50;
-
-    int rc = channel_write_blocking(&ch, "\r", 1);
-    ASSERT_EQ(rc, 1);              /* write succeeds */
-    ASSERT_EQ((int)g_written_len, 1);
-    ASSERT_EQ(g_written[0], '\r');
+    OutQueue q; outq_init(&q, 0);
+    PtySizeState pty; pty_size_init(&pty);
+    PtyScript ps = {0}; Script s; script_init(&s, EAGAIN_RC);
+    outq_push(&q, "hello", 5, 1);
+    SshDrainResult r = drain(&q, &pty, &ps, &s);
+    ASSERT_EQ(r.sent, (size_t)0);
+    ASSERT_EQ(r.dead, 0);
+    ASSERT_EQ(outq_len(&q), (size_t)5);
+    outq_push(&q, "more", 4, 2);
+    r = drain(&q, &pty, &ps, &s);
+    ASSERT_EQ(s.calls, 2);
+    ASSERT_TRUE(s.ptrs[1] == s.ptrs[0]);
+    ASSERT_EQ(s.lens[1], (size_t)5);
+    outq_free(&q);
     TEST_END();
 }
 
-int test_channel_write_blocking_multiple_keystrokes(void) {
+int test_ssh_drain_partial_write(void)
+{
     TEST_BEGIN();
-    /* Simulate: 'll' + Enter, then 3 Enter presses after output.
-     * All should succeed with blocking write. */
-    TestChannel ch;
-    ch.channel = (LIBSSH2_CHANNEL *)(void *)1;
-    g_call_count = 0;
-    g_written_len = 0;
-    g_blocking_mode = 0;
-    g_transport_busy = 100;  /* lots of residual work */
+    OutQueue q; outq_init(&q, 0);
+    PtySizeState pty; pty_size_init(&pty);
+    PtyScript ps = {0}; Script s; script_init(&s, 4);
+    s.rcs[1] = EAGAIN_RC; s.nrc = 2;
+    outq_push(&q, "0123456789", 10, 1);
+    SshDrainResult r = drain(&q, &pty, &ps, &s);
+    ASSERT_EQ(r.sent, (size_t)4);
+    ASSERT_EQ(outq_len(&q), (size_t)6);
+    s.rcs[2] = 6; s.nrc = 3;
+    r = drain(&q, &pty, &ps, &s);
+    ASSERT_TRUE(s.ptrs[2] == s.ptrs[0] + 4);
+    ASSERT_EQ(s.lens[2], (size_t)6);
+    outq_free(&q);
+    TEST_END();
+}
 
-    for (int i = 0; i < 3; i++) {
-        int rc = channel_write_blocking(&ch, "\r", 1);
-        ASSERT_EQ(rc, 1);
+int test_ssh_drain_pty_first(void)
+{
+    TEST_BEGIN();
+    g_order = 0;
+    OutQueue q; outq_init(&q, 0);
+    PtySizeState pty; pty_size_init(&pty);
+    pty.pending_cols = 100; pty.pending_rows = 30;
+    PtyScript ps = {0}; Script s; script_init(&s, 2);
+    outq_push(&q, "hi", 2, 1);
+    SshDrainResult r = drain(&q, &pty, &ps, &s);
+    ASSERT_EQ(ps.calls, 1);
+    ASSERT_EQ(ps.cols, 100);
+    ASSERT_EQ(ps.rows, 30);
+    ASSERT_EQ(s.calls, 1);
+    ASSERT_TRUE(ps.at < s.at[0]);
+    ASSERT_EQ(pty_size_pending(&pty), 0);
+    ASSERT_EQ(r.sent, (size_t)2);
+    outq_free(&q);
+    TEST_END();
+}
+
+int test_ssh_drain_pty_pending_holds_data(void)
+{
+    TEST_BEGIN();
+    OutQueue q; outq_init(&q, 0);
+    PtySizeState pty; pty_size_init(&pty);
+    pty.pending_cols = 100; pty.pending_rows = 30;
+    PtyScript ps = {0}; ps.rc = (int)EAGAIN_RC;
+    Script s; script_init(&s, 2);
+    outq_push(&q, "hi", 2, 1);
+    SshDrainResult r = drain(&q, &pty, &ps, &s);
+    ASSERT_EQ(s.calls, 0);
+    ASSERT_EQ(r.sent, (size_t)0);
+    ASSERT_EQ(r.dead, 0);
+    ASSERT_EQ(outq_len(&q), (size_t)2);
+    outq_free(&q);
+    TEST_END();
+}
+
+int test_ssh_drain_pty_pending_retries_inflight_span(void)
+{
+    TEST_BEGIN();
+    OutQueue q; outq_init(&q, 0);
+    PtySizeState pty; pty_size_init(&pty);
+    pty.pending_cols = 100; pty.pending_rows = 30;
+    PtyScript ps = {0}; ps.rc = (int)EAGAIN_RC;
+    Script s; script_init(&s, EAGAIN_RC);
+    outq_push(&q, "hi", 2, 1);
+    size_t n = 0;
+    const char *first = outq_head(&q, &n);   /* in flight from an earlier -37 */
+    ASSERT_NOT_NULL(first);
+    SshDrainResult r = drain(&q, &pty, &ps, &s);
+    ASSERT_EQ(s.calls, 1);
+    ASSERT_TRUE(s.ptrs[0] == first);
+    ASSERT_EQ(s.lens[0], n);
+    ASSERT_EQ(r.dead, 0);
+    ASSERT_EQ(r.sent, (size_t)0);
+    ASSERT_EQ(outq_len(&q), (size_t)2);
+    outq_free(&q);
+    TEST_END();
+}
+
+int test_ssh_drain_pty_pending_retry_progress(void)
+{
+    TEST_BEGIN();
+    OutQueue q; outq_init(&q, 0);
+    PtySizeState pty; pty_size_init(&pty);
+    pty.pending_cols = 100; pty.pending_rows = 30;
+    PtyScript ps = {0}; ps.rc = (int)EAGAIN_RC;
+    Script s; script_init(&s, 2);
+    outq_push(&q, "abcd", 4, 1);
+    size_t n = 0;
+    ASSERT_NOT_NULL(outq_head(&q, &n));      /* span in flight */
+    SshDrainResult r = drain(&q, &pty, &ps, &s);
+    ASSERT_EQ(s.calls, 1);                   /* one retry, no further span */
+    ASSERT_EQ(r.sent, (size_t)2);
+    ASSERT_EQ(r.dead, 0);
+    ASSERT_EQ(outq_len(&q), (size_t)2);
+    ASSERT_EQ(outq_stalled_ms(&q, 100), 0UL); /* the progress tick moved to 100 */
+    outq_free(&q);
+    TEST_END();
+}
+
+int test_ssh_drain_pty_pending_retry_hard_error(void)
+{
+    TEST_BEGIN();
+    OutQueue q; outq_init(&q, 0);
+    PtySizeState pty; pty_size_init(&pty);
+    pty.pending_cols = 100; pty.pending_rows = 30;
+    PtyScript ps = {0}; ps.rc = (int)EAGAIN_RC;
+    Script s; script_init(&s, -9);
+    outq_push(&q, "hi", 2, 1);
+    size_t n = 0;
+    ASSERT_NOT_NULL(outq_head(&q, &n));
+    SshDrainResult r = drain(&q, &pty, &ps, &s);
+    ASSERT_EQ(s.calls, 1);
+    ASSERT_EQ(r.dead, 1);
+    ASSERT_EQ(r.sent, (size_t)0);
+    ASSERT_EQ(outq_len(&q), (size_t)2);
+    outq_free(&q);
+    TEST_END();
+}
+
+int test_ssh_drain_pty_hard_error_sends_data(void)
+{
+    TEST_BEGIN();
+    OutQueue q; outq_init(&q, 0);
+    PtySizeState pty; pty_size_init(&pty);
+    pty.pending_cols = 100; pty.pending_rows = 30;
+    PtyScript ps = {0}; ps.rc = -1;
+    Script s; script_init(&s, 2);
+    outq_push(&q, "hi", 2, 1);
+    SshDrainResult r = drain(&q, &pty, &ps, &s);
+    ASSERT_EQ(s.calls, 1);
+    ASSERT_EQ(r.sent, (size_t)2);
+    ASSERT_EQ(r.dead, 0);
+    outq_free(&q);
+    TEST_END();
+}
+
+int test_ssh_drain_hard_error_is_dead(void)
+{
+    TEST_BEGIN();
+    OutQueue q; outq_init(&q, 0);
+    PtySizeState pty; pty_size_init(&pty);
+    PtyScript ps = {0}; Script s; script_init(&s, -7);
+    outq_push(&q, "hello", 5, 1);
+    SshDrainResult r = drain(&q, &pty, &ps, &s);
+    ASSERT_EQ(r.dead, 1);
+    ASSERT_EQ(r.last_rc, -7L);
+    ASSERT_EQ(outq_len(&q), (size_t)5);
+    outq_free(&q);
+    TEST_END();
+}
+
+int test_ssh_drain_zero_is_try_later(void)
+{
+    TEST_BEGIN();
+    OutQueue q; outq_init(&q, 0);
+    PtySizeState pty; pty_size_init(&pty);
+    PtyScript ps = {0}; Script s; script_init(&s, 0);
+    outq_push(&q, "hello", 5, 1);
+    SshDrainResult r = drain(&q, &pty, &ps, &s);
+    ASSERT_EQ(s.calls, 1);
+    ASSERT_EQ(r.sent, (size_t)0);
+    ASSERT_EQ(r.dead, 0);
+    ASSERT_EQ(outq_len(&q), (size_t)5);
+    outq_free(&q);
+    TEST_END();
+}
+
+int test_ssh_drain_bound_64(void)
+{
+    TEST_BEGIN();
+    OutQueue q; outq_init(&q, 0);
+    PtySizeState pty; pty_size_init(&pty);
+    PtyScript ps = {0}; Script s; script_init(&s, 1);
+    char buf[100]; memset(buf, 'a', sizeof buf);
+    outq_push(&q, buf, sizeof buf, 1);
+    SshDrainResult r = drain(&q, &pty, &ps, &s);
+    ASSERT_EQ(s.calls, 64);
+    ASSERT_EQ(r.writes, 64);
+    ASSERT_EQ(outq_len(&q), (size_t)36);
+    outq_free(&q);
+    TEST_END();
+}
+
+int test_ssh_drain_empty_queue_no_calls(void)
+{
+    TEST_BEGIN();
+    OutQueue q; outq_init(&q, 0);
+    PtySizeState pty; pty_size_init(&pty);
+    PtyScript ps = {0}; Script s; script_init(&s, 1);
+    SshDrainResult r = drain(&q, &pty, &ps, &s);
+    ASSERT_EQ(s.calls, 0);
+    ASSERT_EQ(r.sent, (size_t)0);
+    ASSERT_EQ(r.dead, 0);
+    outq_free(&q);
+    TEST_END();
+}
+
+int test_ssh_channel_source_never_blocks(void)
+{
+    TEST_BEGIN();
+    FILE *f = fopen("src/term/ssh_channel.c", "rb");
+    ASSERT_NOT_NULL(f);
+    if (f) {
+        static char src[65536];
+        size_t n = fread(src, 1, sizeof src - 1, f);
+        src[n] = '\0';
+        fclose(f);
+        ASSERT_TRUE(n > 0);
+        ASSERT_NULL(strstr(src, "libssh2_session_set_blocking"));
+        ASSERT_NULL(strstr(src, "setsockopt"));
+        ASSERT_NULL(strstr(src, "SO_SNDTIMEO"));
     }
-    /* All 3 keystrokes written */
-    ASSERT_EQ((int)g_written_len, 3);
-    ASSERT_EQ(g_written[0], '\r');
-    ASSERT_EQ(g_written[1], '\r');
-    ASSERT_EQ(g_written[2], '\r');
     TEST_END();
 }

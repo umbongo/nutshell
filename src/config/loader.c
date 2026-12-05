@@ -12,6 +12,7 @@
 #include "settings_help.h"
 #include "voice_config.h"
 #include "voice_lang.h"
+#include "voice_stt.h"
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -565,6 +566,7 @@ static const ConfigSettingKey k_setting_keys[] = {
     CK("auto_connect",                  NULL, NULL, SH_AUTOCONNECT, NULL),
     CK("auto_connect_session",          NULL, NULL, SH_AUTOCONNECT_SESSION, NULL),
     CK("paste_confirm",                 NULL, NULL, SH_PASTE_CONFIRM, NULL),
+    CK("clear_erases_scrollback",       NULL, NULL, SH_CLEAR_SCROLLBACK, NULL),
     CK("open_session_manager_at_start", NULL, NULL, SH_SESSION_MGR_STARTUP, NULL),
     CK("ai_policy_default",             "ai_auto_approve_mode", "ai_auto_approve_default",
                                         SH_AI_POLICY_ALLOWED, NULL),
@@ -640,8 +642,17 @@ void settings_validate(Settings *s)
     if (s->ssh_user_idle_timeout_mins > 10080) s->ssh_user_idle_timeout_mins = 10080;
     if (s->auto_connect != 0) s->auto_connect = 1;
     if (s->paste_confirm != 0) s->paste_confirm = 1;
+    if (s->clear_erases_scrollback != 0) s->clear_erases_scrollback = 1;
     if (s->open_session_manager_at_start != 0) s->open_session_manager_at_start = 1;
     cmd_policy_clamp(&s->ai_policy_default);
+    /* A retired OpenAI speech model loads as its replacement. Done once the
+     * whole object is read: with "use the AI provider" on, the provider that
+     * transcribes is ai_provider, not voice_stt_provider. */
+    {
+        const char *eff = s->voice_stt_use_ai ? s->ai_provider : s->voice_stt_provider;
+        voice_stt_model_migrate(eff, s->voice_stt_model,
+                                s->voice_stt_model, sizeof(s->voice_stt_model));
+    }
     voice_settings_validate(s);
     /* debug log */
     s->debug_enabled = s->debug_enabled ? 1 : 0;
@@ -698,6 +709,7 @@ void config_default_settings(Settings *s)
     s->auto_connect = 0;
     /* auto_connect_session defaults to empty (already zeroed by memset) */
     s->paste_confirm = 1;
+    s->clear_erases_scrollback = 1;
     s->open_session_manager_at_start = 0;
     s->ai_policy_default = cmd_policy_default();
     voice_settings_default(s);
@@ -901,6 +913,8 @@ Config *config_load_report(const char *path, ConfigLoadReport *rep)
                        sizeof(s->auto_connect_session), sv);
         }
         s->paste_confirm = json_obj_bool(jset, "paste_confirm", s->paste_confirm);
+        s->clear_erases_scrollback = json_obj_bool(jset, "clear_erases_scrollback",
+                                                   s->clear_erases_scrollback);
         s->open_session_manager_at_start =
             json_obj_bool(jset, "open_session_manager_at_start",
                           s->open_session_manager_at_start);
@@ -1403,6 +1417,8 @@ int config_save(const Config *cfg, const char *path)
     fputs(",\n", f);
     fprintf(f, "    \"paste_confirm\": %s,\n",
             s->paste_confirm ? "true" : "false");
+    fprintf(f, "    \"clear_erases_scrollback\": %s,\n",
+            s->clear_erases_scrollback ? "true" : "false");
     fprintf(f, "    \"open_session_manager_at_start\": %s,\n",
             s->open_session_manager_at_start ? "true" : "false");
     {

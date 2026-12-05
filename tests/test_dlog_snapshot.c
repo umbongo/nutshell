@@ -297,3 +297,24 @@ int test_dlog_snapshot_format_session_overflow_is_clamped(void)
     ASSERT_EQ(n, (size_t)4);           /* window, term, render, ai */
     TEST_END();
 }
+
+int test_dlog_snapshot_out_queue_fields(void)
+{
+    TEST_BEGIN();
+    static unsigned char dirty[100];
+    for (int i = 0; i < 100; i++) dirty[i] = (unsigned char)(i % 2);
+    DlogSnapshot s = sample();
+    s.term.out_queued = 8000000ULL;
+    s.term.out_stalled_ms = 6200UL;
+    s.term.dirty = dirty; s.term.dirty_n = 100;
+    DlogSnapLine lines[16];
+    (void)dlog_snapshot_format(&s, lines, 16);
+    ASSERT_TRUE(strstr(lines[1].fields, "out_queued=8000000") != NULL);
+    ASSERT_TRUE(strstr(lines[1].fields, "out_stalled_ms=6200") != NULL);
+    /* The queue fields come before dirty=, so a truncated line keeps them. */
+    const char *os_ = strstr(lines[1].fields, "out_stalled_ms=");
+    const char *dr_ = strstr(lines[1].fields, "dirty=");
+    ASSERT_TRUE(os_ != NULL && dr_ != NULL);
+    ASSERT_TRUE(os_ < dr_);
+    TEST_END();
+}

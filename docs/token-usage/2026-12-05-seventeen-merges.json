@@ -1,0 +1,155 @@
+{
+ "merges": 17,
+ "peak_context": {
+  "critique": 132257,
+  "fix": 330236,
+  "implement": 289316,
+  "main": 966822,
+  "other": 223213,
+  "plan/spec": 349387,
+  "review": 369261,
+  "survey": 161855
+ },
+ "since": "2026-11-28T07:25:11+00:00",
+ "subagent_start_median": 48600,
+ "subagent_start_n": 186,
+ "totals": {
+  "all:all": {
+   "agents": 189,
+   "cache_read": 1010923298,
+   "compactions": 6,
+   "cost_index": 166005832.04999965,
+   "fresh_input": 26861981,
+   "idle_rewrite_cost": 5366532.5,
+   "idle_rewrite_tokens": 3381217,
+   "idle_rewrites": 22,
+   "output": 5640992,
+   "requests": 7165
+  },
+  "model:<synthetic>": {
+   "cache_read": 0,
+   "cost_index": 0.0,
+   "fresh_input": 0,
+   "output": 0,
+   "requests": 3
+  },
+  "model:fable-5-2": {
+   "cache_read": 227226119,
+   "cost_index": 33491578.400000032,
+   "fresh_input": 4005876,
+   "idle_rewrite_cost": 2108921.75,
+   "idle_rewrite_tokens": 1190041,
+   "idle_rewrites": 4,
+   "output": 849339,
+   "requests": 630
+  },
+  "model:opus-5-5": {
+   "cache_read": 372060223,
+   "cost_index": 64392434.55000007,
+   "fresh_input": 11132285,
+   "idle_rewrite_cost": 2097877.0,
+   "idle_rewrite_tokens": 1263389,
+   "idle_rewrites": 9,
+   "output": 2330588,
+   "requests": 2635
+  },
+  "model:sonnet-5-5": {
+   "cache_read": 411636956,
+   "cost_index": 68121819.10000001,
+   "fresh_input": 11723820,
+   "idle_rewrite_cost": 1159733.75,
+   "idle_rewrite_tokens": 927787,
+   "idle_rewrites": 9,
+   "output": 2461065,
+   "requests": 3897
+  },
+  "role:critique": {
+   "agents": 4,
+   "cache_read": 3854584,
+   "compactions": 0,
+   "cost_index": 891203.1499999998,
+   "fresh_input": 243327,
+   "output": 40322,
+   "requests": 48
+  },
+  "role:fix": {
+   "agents": 65,
+   "cache_read": 234476270,
+   "compactions": 0,
+   "cost_index": 40734029.5,
+   "fresh_input": 7542726,
+   "idle_rewrite_cost": 704143.75,
+   "idle_rewrite_tokens": 563315,
+   "idle_rewrites": 5,
+   "output": 1571818,
+   "requests": 2171
+  },
+  "role:implement": {
+   "agents": 37,
+   "cache_read": 176391707,
+   "compactions": 0,
+   "cost_index": 28169675.699999962,
+   "fresh_input": 4375350,
+   "idle_rewrite_cost": 181725.0,
+   "idle_rewrite_tokens": 145380,
+   "idle_rewrites": 1,
+   "output": 1012416,
+   "requests": 1504
+  },
+  "role:main": {
+   "agents": 3,
+   "cache_read": 321318216,
+   "compactions": 6,
+   "cost_index": 45350194.59999999,
+   "fresh_input": 4182238,
+   "idle_rewrite_cost": 3040030.0,
+   "idle_rewrite_tokens": 1520015,
+   "idle_rewrites": 8,
+   "output": 971277,
+   "requests": 978
+  },
+  "role:other": {
+   "agents": 29,
+   "cache_read": 83196668,
+   "compactions": 0,
+   "cost_index": 15294329.300000004,
+   "fresh_input": 3082230,
+   "idle_rewrite_cost": 451312.5,
+   "idle_rewrite_tokens": 361050,
+   "idle_rewrites": 4,
+   "output": 624467,
+   "requests": 902
+  },
+  "role:plan/spec": {
+   "agents": 3,
+   "cache_read": 40126552,
+   "compactions": 0,
+   "cost_index": 6315331.45,
+   "fresh_input": 792467,
+   "output": 262443,
+   "requests": 243
+  },
+  "role:review": {
+   "agents": 42,
+   "cache_read": 142661551,
+   "compactions": 0,
+   "cost_index": 27180177.85000001,
+   "fresh_input": 6046867,
+   "idle_rewrite_cost": 989321.25,
+   "idle_rewrite_tokens": 791457,
+   "idle_rewrites": 4,
+   "output": 1071208,
+   "requests": 1200
+  },
+  "role:survey": {
+   "agents": 6,
+   "cache_read": 8897750,
+   "compactions": 0,
+   "cost_index": 2070890.4999999993,
+   "fresh_input": 596776,
+   "output": 87041,
+   "requests": 119
+  }
+ },
+ "until": "2026-12-05T08:50:37+00:00"
+}

@@ -225,3 +225,20 @@ int test_ssh_kbd_rearm_ms(void)
     ASSERT_TRUE(ssh_kbd_rearm_ms(5, 6, -1) == 2000L);
     TEST_END();
 }
+
+int test_ssh_poll_verdict(void)
+{
+    TEST_BEGIN();
+    ASSERT_EQ(ssh_poll_verdict(0u, 0, 0, 0), 0);
+    ASSERT_EQ(ssh_poll_verdict(5u, 0, 0, 0), 1);
+    /* a dead channel with nothing read is a lost connection */
+    ASSERT_EQ(ssh_poll_verdict(0u, 0, 0, 1), -1);
+    ASSERT_EQ(ssh_poll_verdict(0u, 0, 1, 0), -1);
+    /* pending output wins over a dead channel or a read error */
+    ASSERT_EQ(ssh_poll_verdict(7u, 0, 0, 1), 1);
+    ASSERT_EQ(ssh_poll_verdict(7u, 0, 1, 1), 1);
+    /* a clean EOF wins over everything */
+    ASSERT_EQ(ssh_poll_verdict(0u, 1, 0, 1), -2);
+    ASSERT_EQ(ssh_poll_verdict(9u, 1, 1, 1), -2);
+    TEST_END();
+}

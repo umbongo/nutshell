@@ -5,6 +5,8 @@
  * Provides the data model behind the Win32 tab-strip widget in tabs.c,
  * and is the layer exercised by the native-Linux unit tests. */
 
+#include <stddef.h>
+
 #define TABS_MAX 32
 
 typedef enum {
@@ -24,6 +26,7 @@ typedef struct {
     char               host[128];
     unsigned long long connect_ms;    /* millisecond timestamp at connect; 0 = not set */
     int                logging;       /* 1 = session logging active */
+    size_t             stalled_bytes; /* queued bytes the server is not accepting; 0 = not stalled */
 } TabEntry;
 
 typedef struct {
@@ -49,6 +52,10 @@ int       tabmgr_get_active  (const TabManager *m);
 void     *tabmgr_get_user_data(const TabManager *m, int index);
 void      tabmgr_set_status  (TabManager *m, int index, TabStatus status);
 TabStatus tabmgr_get_status  (const TabManager *m, int index);
+/* Stall warning: queued bytes the server has not accepted (0 clears). Any
+ * status other than TAB_CONNECTED clears it. A bad index is ignored. */
+void      tabmgr_set_stalled (TabManager *m, int index, size_t queued);
+size_t    tabmgr_get_stalled (const TabManager *m, int index);
 int       tabmgr_count       (const TabManager *m);
 int       tabmgr_get_id      (const TabManager *m, int index);
 /* Find by user_data pointer; returns index or -1. */

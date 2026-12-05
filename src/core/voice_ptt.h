@@ -164,6 +164,18 @@ typedef enum { VOICE_ERR_STALE = 0, VOICE_ERR_CAPTURE, VOICE_ERR_SETTINGS } Voic
 #define VOICE_TOKEN_MASK 0xFFFFFFu   /* recording tokens are compared in their low 24 bits */
 VoiceErrRoute voice_err_route(unsigned err_token, unsigned cur_token, int capturing);
 
+/* Capture generation (final review M3): each Settings Test capture carries one, echoed in its
+ * VAM_LEVEL and VAM_ERROR messages, so a message of a capture that a device-change restart has
+ * replaced is dropped. 8 bits, wrapping, never 0 (0 = no Test capture is current). */
+#define VOICE_GEN_MASK 0xFFu
+unsigned voice_cap_gen_next(unsigned gen);
+int voice_cap_gen_accept(unsigned msg_gen, unsigned cur_gen);   /* 1: the current capture's */
+/* VAM_LEVEL lParam: the raw peak 0..32768 in the low 16 bits, the generation above. */
+#define VOICE_LEVEL_PACK(peak, gen) \
+    ((long long)(((unsigned)(peak) & 0xFFFFu) | (((unsigned)(gen) & VOICE_GEN_MASK) << 16)))
+#define VOICE_LEVEL_PEAK(lp) ((int)((unsigned long long)(lp) & 0xFFFFu))
+#define VOICE_LEVEL_GEN(lp)  ((unsigned)(((unsigned long long)(lp) >> 16) & VOICE_GEN_MASK))
+
 /* The status line for a start refused at the start point: "Connect a session
  * first" with no active session, else the transcribing/busy text. */
 const char *voice_busy_text(int pending, int no_session);

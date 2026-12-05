@@ -1,6 +1,7 @@
 #include "test_framework.h"
 #include "tooltip.h"
 #include <string.h>
+#include <stdio.h>
 
 /* ---- tooltip_format_duration -------------------------------------------- */
 
@@ -182,5 +183,29 @@ int test_tooltip_logging_disabled(void)
                        "host.com", "alice",
                        60, NULL, buf, sizeof(buf));
     ASSERT_TRUE(strstr(buf, "Logging: disabled") != NULL);
+    TEST_END();
+}
+
+/* ---- tooltip_append_stall ------------------------------------------------ */
+
+int test_tooltip_append_stall(void)
+{
+    TEST_BEGIN();
+    char buf[512];
+    (void)snprintf(buf, sizeof(buf), "Name\nuser@host");
+    tooltip_append_stall(buf, sizeof(buf), 8000000);
+    ASSERT_STR_EQ(buf, "Name\nuser@host\nWaiting for the server to accept input: "
+                       "7813 KB not sent yet. Close the tab to give up.");
+    TEST_END();
+}
+
+int test_tooltip_append_stall_truncates(void)
+{
+    TEST_BEGIN();
+    char buf[10];
+    (void)snprintf(buf, sizeof(buf), "Name");
+    tooltip_append_stall(buf, sizeof(buf), 8000000);
+    ASSERT_TRUE(strlen(buf) < sizeof(buf));
+    ASSERT_TRUE(strncmp(buf, "Name\nWait", 9) == 0);
     TEST_END();
 }

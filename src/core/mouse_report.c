@@ -163,6 +163,12 @@ size_t mouse_report_event(MouseTracker *t, const MouseModes *m, const MouseEvent
     if (ev->kind == MOUSE_EV_PRESS) t->buttons_down |= 1u << ev->button;
     t->last_row = ev->row;
     t->last_col = ev->col;
+    if (release && !m->sgr) {
+        /* The release went out at the limit (see encode): that is where the
+         * program thinks the pointer is, so motion is deduplicated against it. */
+        if (t->last_row >= DEFAULT_MAX_CELL) t->last_row = DEFAULT_MAX_CELL - 1;
+        if (t->last_col >= DEFAULT_MAX_CELL) t->last_col = DEFAULT_MAX_CELL - 1;
+    }
     t->have_last = true;
     return n;
 }

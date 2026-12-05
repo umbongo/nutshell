@@ -108,7 +108,7 @@ int test_selftest_conv_config_mode(void)
         if (!t) continue;
         /* load a copy: a load may re-save the file */
         char tmp[256];
-        snprintf(tmp, sizeof tmp, "%s/selftest_conv_%zu.config", TEST_TMP_DIR, i);
+        snprintf(tmp, sizeof tmp, "%s/p%ld_selftest_conv_%zu.config", TEST_TMP_DIR, TEST_GETPID(), i);
         FILE *f = test_fopen_private(tmp);
         ASSERT_NOT_NULL(f);
         if (f) { fwrite(t, 1, strlen(t), f); fclose(f); }

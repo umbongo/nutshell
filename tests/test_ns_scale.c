@@ -29,7 +29,7 @@ int test_ns_scale_monotonic_across_dpis(void) {
 
 int test_ns_scale_never_zero_for_positive_px(void) {
     TEST_BEGIN();
-    int dpi_table[] = { 96, 120, 144, 168, 192, 216, 240, 288 };
+    int dpi_table[] = { 96, 120, 144, 168, 192, 216, 240, 288, 336, 384, 432, 480 };
     for (size_t i = 0; i < sizeof(dpi_table) / sizeof(dpi_table[0]); i++) {
         ASSERT_TRUE(ns_scale(1, dpi_table[i]) >= 1);
     }
@@ -139,7 +139,7 @@ int test_ns_type_font_role_oob_returns_body(void) {
 
 int test_ns_type_font_slot_unique_and_bounded(void) {
     TEST_BEGIN();
-    int dpi_table[] = { 96, 120, 144, 168, 192, 216, 240, 288 };
+    int dpi_table[] = { 96, 120, 144, 168, 192, 216, 240, 288, 336, 384, 432, 480 };
     int n_dpi = (int)(sizeof(dpi_table) / sizeof(dpi_table[0]));
     int total = FONT_ROLE_COUNT * n_dpi * 4;
     int *seen = (int *)malloc((size_t)total * sizeof(int));
@@ -178,6 +178,10 @@ int test_ns_type_font_slot_nearest_dpi_mapping(void) {
     ASSERT_EQ(ns_type_font_slot(FONT_BODY, 150, 0), ns_type_font_slot(FONT_BODY, 144, 0));
     ASSERT_EQ(ns_type_font_slot(FONT_BODY, 100, 0), ns_type_font_slot(FONT_BODY, 96, 0));
     ASSERT_TRUE(ns_type_font_slot(FONT_BODY, 96, 0) != ns_type_font_slot(FONT_BODY, 144, 0));
+    /* 400% and 500% scaling are table entries of their own, not clamped to 288 */
+    ASSERT_TRUE(ns_type_font_slot(FONT_BODY, 384, 0) != ns_type_font_slot(FONT_BODY, 288, 0));
+    ASSERT_TRUE(ns_type_font_slot(FONT_BODY, 480, 0) != ns_type_font_slot(FONT_BODY, 384, 0));
+    ASSERT_EQ(ns_type_font_slot(FONT_BODY, 600, 0), ns_type_font_slot(FONT_BODY, 480, 0));
     TEST_END();
 }
 

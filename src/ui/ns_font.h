@@ -39,8 +39,9 @@ HFONT ns_font_bold(NsFontRole role, int dpi);
  * settings change. */
 void ns_font_set_faces(const char *ui_face, const char *mono_face, int mono_pt);
 
-/* Delete every cached HFONT and empty the cache. The whole of what
- * WM_DPICHANGED and a font-setting change need to do; callers that keep a
+/* Delete every cached HFONT and empty the cache. For a font-setting change
+ * and exit only: never on WM_DPICHANGED, the slots are per DPI and an open
+ * dialog may still hold fonts at the old one. Callers that keep a
  * font handle in a struct across paints must re-fetch it from ns_font()
  * afterwards (the old handle is no longer valid). */
 void ns_font_flush(void);

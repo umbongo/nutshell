@@ -39,6 +39,8 @@
 #include "log_format.h"
 #include "edit_scroll.h"
 #include "write_stats.h"
+#include "write_stall.h"
+#include "caption_text.h"
 #include "paste_dlg.h"
 #include "clipboard.h"
 #include "paste_filter.h"
@@ -76,6 +78,7 @@
 #include "build_info.h"
 #include "ns_motion.h"
 #include "ns_reduced_motion.h"
+#include "blink.h"
 #include "custom_scrollbar.h"
 #include "menubar_line.h"
 #include "dpi_util.h"
@@ -94,6 +97,15 @@
 #include <shellapi.h>   /* ShellExecuteA: Help > Open Debug Log Folder */
 #include <windowsx.h>  /* GET_X_LPARAM, GET_Y_LPARAM */
 #include <gdiplus.h>       /* GDI+ flat API (includes gdiplusflat.h) */
+
+/* Nutshell's own status text goes through a parser reset first: a connection
+ * lost mid DCS/OSC would otherwise swallow it and the next session. */
+static void term_say(Terminal *t, const char *text, size_t len)
+{
+    term_reset_parser(t);
+    term_process(t, text, len);
+}
+
 
 static void hide_ai_panel(HWND parent);
 
@@ -164,6 +176,7 @@ typedef struct Session {
     FILE       *session_log;   /* NULL when logging disabled */
     unsigned    log_id;        /* debug-log session id: prints as s<N> (0 = none) */
     DWORD       last_poll_paint_tick; /* this session's last poll-driven invalidate (the cooldown is per session) */
+    RenderStorm poll_storm;    /* render.poll_storm: poll invalidates with no output (scrolled back) */
     RenderStuck poll_stuck;    /* render.stuck_dirty from the poll tick: a background tab's dirty row */
     /* Connection thread state */
     ConnState       conn_state;
@@ -202,10 +215,14 @@ typedef struct Session {
      * which last_term_input_tick records). Zeroed in create_session(). */
     DWORD      last_recv_tick;
     WriteStats wstats;
+    /* The tab's stall warning: the outgoing queue holds bytes the server has
+     * not accepted for WRITE_STALL_MS (src/core/write_stall.h). Zero = idle. */
+    WriteStall wstall;
     /* Mouse-wheel remainder in WHEEL_DELTA units: precision touchpads and
      * smooth-scroll mice send deltas below one notch, which would truncate to
      * zero lines each time (term_wheel_lines()). */
     int       wheel_accum;
+    int       hwheel_accum;     /* the horizontal wheel's own remainder */
     /* Mouse buttons a program has been told are down (xterm mouse
      * reporting, src/core/mouse_report.h). Reset in create_session(). */
     MouseTracker mouse;
@@ -1109,13 +1126,81 @@ static void selection_tick(HWND hwnd)
         (void)sync_selection(hwnd, s);
 }
 
+/* Settings that reach a live terminal: applied when a session is created and
+ * again for every open tab after Settings saves. */
+static void apply_terminal_settings(Session *s) {
+    if (!s || !s->term) return;
+    s->term->ed3_clears = !g_config || g_config->settings.clear_erases_scrollback != 0;
+}
+
+/* ---- Caption: the program's title (OSC 0/2) after "Nutshell - " ---------- */
+
+static bool    g_issue_flash = false;       /* Mark Issue's caption is showing */
+static Session *g_cap_session = NULL;       /* the pair the shown text was built from */
+static uint32_t g_cap_seq     = 0;
+static char    g_cap_text[512];             /* the text last set (or due) */
+static bool    g_cap_have_text = false;
+
+/* Rebuilds the caption from the active tab's title. Sets it only when the text
+ * changed, or when force is set (the issue flash overwrote it). While the
+ * flash shows, nothing is set. */
+static void window_caption_refresh(HWND hwnd, bool force)
+{
+    char text[512];
+    const char *title = (g_active_session && g_active_session->term)
+                            ? g_active_session->term->title : "";
+    (void)caption_format(title, APP_TITLE, text, sizeof(text));
+    g_cap_session = g_active_session;
+    g_cap_seq = (g_active_session && g_active_session->term)
+                    ? g_active_session->term->title_seq : 0u;
+    if (g_issue_flash || !hwnd) return;
+    if (!force && g_cap_have_text && strcmp(text, g_cap_text) == 0) return;
+    wchar_t wide[512];
+    int n = MultiByteToWideChar(CP_UTF8, 0, text, -1, wide, 512);
+    if (n <= 0) return;
+    /* The window class is ANSI, so SetWindowTextW would thunk through the code
+     * page; DefWindowProcW stores the Unicode text and repaints the caption. */
+    (void)DefWindowProcW(hwnd, WM_SETTEXT, 0, (LPARAM)wide);
+    memcpy(g_cap_text, text, sizeof(g_cap_text));
+    g_cap_have_text = true;
+}
+
+/* The poll tick: rebuild when the active tab or its title changed. */
+static void window_caption_tick(HWND hwnd)
+{
+    uint32_t seq = (g_active_session && g_active_session->term)
+                       ? g_active_session->term->title_seq : 0u;
+    if (g_active_session != g_cap_session || seq != g_cap_seq)
+        window_caption_refresh(hwnd, false);
+}
+
+/* Sends the replies the parser queued (OSC colour queries) to the host. They
+ * are the terminal's, not the user's: no write accounting, no input tick, no
+ * scroll to the bottom. Runs after every io.poll. */
+static void session_send_reply(Session *s)
+{
+    if (!s || !s->term) return;
+    char buf[256];
+    size_t n = term_take_reply(s->term, buf, sizeof(buf));
+    if (n == 0 || !s->io.ctx) return;
+    int w = -1;
+    if (s->io.write_reply) w = s->io.write_reply(s->io.ctx, buf, n);
+    else if (s->io.write)  w = s->io.write(s->io.ctx, buf, n);
+    if (w < 0)
+        DLOG(DLOG_TERM, DLOG_DEBUG, s->log_id, "term.reply_dropped",
+             "bytes=%d", (int)n);
+}
+
 static Session *create_session(int rows, int cols) {
     Session *s = xmalloc(sizeof(Session));
     s->term = term_init(rows, cols,
                         settings_scrollback_for_new_tab(g_config ? &g_config->settings : NULL));
     s->log_id = ++g_next_log_id;
     s->term->log_id = s->log_id;
+    apply_terminal_settings(s);
+    if (g_theme) term_set_default_colors(s->term, g_theme->terminal_fg, g_theme->terminal_bg);
     render_stuck_init(&s->poll_stuck);
+    render_storm_init(&s->poll_storm);
     s->last_poll_paint_tick = 0;
     DLOG(DLOG_GENERAL, DLOG_INFO, s->log_id, "session.new", "rows=%d cols=%d", rows, cols);
     s->ssh = NULL;
@@ -1161,6 +1246,7 @@ static Session *create_session(int rows, int cols) {
     s->last_recv_tick        = 0;
     write_stats_init(&s->wstats);
     s->wheel_accum           = 0;
+    s->hwheel_accum          = 0;
     mouse_tracker_forget(&s->mouse);
     s->prev_bytes_read       = 0;
     s->next = g_session_list;
@@ -1188,6 +1274,8 @@ static void session_close_io(Session *s)
     /* A dead transport cannot take the program's mouse: the tab goes back to
      * local selection and wheel, and any capture a held button took is let go. */
     if (s->term) term_reset_mouse(s->term);
+    /* A reply owed to the dead host must not reach the next connection. */
+    if (s->term) term_drop_reply(s->term);
     mouse_tracker_forget(&s->mouse);
     if (!g_active_session || g_active_session == s || g_active_session->mouse.buttons_down == 0)
         mouse_release_capture(g_hwndTabs ? GetParent(g_hwndTabs) : NULL, s);
@@ -1197,6 +1285,7 @@ static void session_close_io(Session *s)
         s->ssh     = NULL;
     }
     memset(&s->io, 0, sizeof(s->io));
+    write_stall_init(&s->wstall);
     if (s->ssh) { ssh_session_free(s->ssh); s->ssh = NULL; }
     s->channel = NULL;
 }
@@ -1279,6 +1368,7 @@ static void on_tab_select(int index, void *user_data) {
     if (g_active_session)
         g_active_session->last_user_input_tick = GetTickCount();
     HWND hParent = GetParent(g_hwndTabs);
+    window_caption_refresh(hParent, false);
     /* WM_SIZE only resizes the active session, so a tab that sat in the
      * background during a resize still has the old grid and PTY size.
      * Bring it up to date before painting it. */
@@ -1353,6 +1443,7 @@ static void on_tab_close(int index, void *user_data) {
      * neighbour that takes over, which re-points g_active_session at it and
      * repaints its terminal.  Closing a non-active tab leaves it untouched. */
     tabs_remove(g_hwndTabs, index);
+    window_caption_refresh(GetParent(g_hwndTabs), false);
 
     /* Auto-hide AI panel when no active session remains */
     if (!g_active_session)
@@ -1436,7 +1527,7 @@ static void save_prompted_password(const Profile *session_profile, const char *p
  * name falls back to hostname (then "session") when empty.
  * Returns NULL if logging_enabled is false or on any error.
  * Caller is responsible for fclose(). */
-static FILE *open_session_log(const char *name, const char *hostname)
+static FILE *open_session_log(Session *s, const char *name, const char *hostname)
 {
     if (!g_config || !g_config->settings.logging_enabled) return NULL;
 
@@ -1464,7 +1555,29 @@ static FILE *open_session_log(const char *name, const char *hostname)
     log_format_filename(safe_name, log_dir, g_config->settings.log_format,
                         localtime(&now), path, sizeof(path));
 
-    return fopen(path, "ab");
+    errno = 0;
+    FILE *f = fopen(path, "ab");
+    if (!f) {
+        /* Say so on the tab's own screen (a modal notice at connect would
+         * stall the connect): the indicator stays off and the line says why. */
+        const int open_err = errno;
+        const char *why = open_err ? strerror(open_err) : "unknown error";
+        DLOG(DLOG_GENERAL, DLOG_WARN, s ? s->log_id : 0u, "log.open.fail",
+             "err=%d", open_err);
+        if (s && s->term) {
+            char line[MAX_PATH + 160];
+            int n = snprintf(line, sizeof(line),
+                             "\r\n\x1b[33mLogging was not started: could not "
+                             "open %s for writing (%s). Check the log folder "
+                             "in Settings.\x1b[0m\r\n",
+                             path, why ? why : "unknown error");
+            if (n > 0)
+                term_say(s->term, line,
+                         (size_t)(n < (int)sizeof(line) ? n
+                                  : (int)sizeof(line) - 1));
+        }
+    }
+    return f;
 }
 
 /* ---- Local shell sessions (spec 2026-09-22-local-shell-design.md) -------- */
@@ -1517,7 +1630,7 @@ static int start_local_shell(HWND hwnd, Session *s, int tidx)
      * the heap keeps it honest either way. */
     LocalShellSpec *spec = (LocalShellSpec *)calloc(1u, sizeof(*spec));
     if (!spec) {
-        term_process(s->term, "\r\nOut of memory starting the local shell.\r\n", 43);
+        term_say(s->term, "\r\nOut of memory starting the local shell.\r\n", 43);
         if (tidx >= 0) tabs_set_status(g_hwndTabs, tidx, TAB_DISCONNECTED);
         return 0;
     }
@@ -1562,7 +1675,7 @@ static int start_local_shell(HWND hwnd, Session *s, int tidx)
         char msg[600];
         int n = snprintf(msg, sizeof(msg), "\r\n%s\r\n",
                          err[0] ? err : "Could not start the local shell.");
-        if (n > 0) term_process(s->term, msg, strlen(msg));
+        if (n > 0) term_say(s->term, msg, strlen(msg));
         if (tidx >= 0) tabs_set_status(g_hwndTabs, tidx, TAB_DISCONNECTED);
         free(spec);
         return 0;
@@ -1641,7 +1754,7 @@ static int start_local_shell(HWND hwnd, Session *s, int tidx)
     if (!s->session_log) {
         /* Host is empty for a local profile, so the log is named after the
          * profile (spec section 5). */
-        s->session_log = open_session_log(s->conn_profile.name, "local");
+        s->session_log = open_session_log(s, s->conn_profile.name, "local");
     }
 
     if (tidx >= 0) {
@@ -1895,6 +2008,8 @@ static int conn_authenticate(ConnJob *j)
     conn_log_auth_methods(j, offered);
 
     ssh_auth_plan_init(&p, is_key, info->password, offered);
+    if (is_key && !ssh_auth_key_file_given(info->key_path))
+        ssh_auth_plan_no_key_file(&p);   /* no key file: never ask for its passphrase */
     kctx.ask            = conn_kbd_ask;
     kctx.ui_user        = &ui;
     kctx.is_key         = is_key;
@@ -2041,6 +2156,7 @@ static int conn_authenticate(ConnJob *j)
     }
 
     /* Nothing left to try, or the transport is gone. */
+    ssh_auth_note_no_key_file(is_key, info->key_path, extra, sizeof(extra));
     if (ssh_auth_fail_text(info->username, info->host, is_key, p.offered, display, extra,
                            j->error, sizeof(j->error)) == 0 &&
         ssh_auth_fail_text(info->username, info->host, is_key, p.offered, display, NULL,
@@ -2387,9 +2503,9 @@ static void on_session_connect(const Profile *info) {
             char line[300];
             size_t n = tn_status_line(TN_LINE_CONNECTING, info->host, info->port,
                                       line, sizeof(line));
-            term_process(s->term, line, n);   /* dots appended by 500ms timer */
+            term_say(s->term, line, n);   /* dots appended by 500ms timer */
         } else {
-            term_process(s->term, "Connecting", 10); /* dots appended by 500ms timer */
+            term_say(s->term, "Connecting", 10); /* dots appended by 500ms timer */
         }
     }
 
@@ -2434,7 +2550,7 @@ static void on_session_connect(const Profile *info) {
     s->conn_dots     = 0;
 
     if (!start_connection(s, GetParent(g_hwndTabs))) {
-        term_process(s->term, "\r\nFailed to start connection thread.\r\n", 38);
+        term_say(s->term, "\r\nFailed to start connection thread.\r\n", 38);
         tabs_set_status(g_hwndTabs, idx, TAB_DISCONNECTED);
         s->conn_state = CONN_IDLE;
     }
@@ -2460,6 +2576,8 @@ static void apply_config_colors(void)
     unsigned int tbg = g_theme->terminal_bg;
     g_renderer.defaultFg = RGB((tfg >> 16) & 0xFF, (tfg >> 8) & 0xFF, tfg & 0xFF);
     g_renderer.defaultBg = RGB((tbg >> 16) & 0xFF, (tbg >> 8) & 0xFF, tbg & 0xFF);
+    for (Session *cs = g_session_list; cs; cs = cs->next)
+        if (cs->term) term_set_default_colors(cs->term, tfg, tbg);
 }
 
 /* initial_page: a SETTINGS_PAGE_* to open Settings on, or -1 for the
@@ -2474,6 +2592,8 @@ static void on_settings_clicked_page(int initial_page) {
      * (WM_DESTROY clears g_config): touch nothing more. */
     if (!g_config || !IsWindow(parent)) return;
     dlog_configure(&g_config->settings);
+    for (Session *ts = g_session_list; ts; ts = ts->next)
+        apply_terminal_settings(ts);
 
     /* The Enable AI assistant switch: apply a change at once, no restart.
      * Off tears the panel and every conversation down; on builds nothing
@@ -2698,7 +2818,7 @@ static void create_demo_session(HWND hwnd)
     s->ai_state.policy = ui_demo_policy(state);
     s->ai_state.policy_seeded = 1;
 
-    term_process(s->term, term_buf, strlen(term_buf));
+    term_say(s->term, term_buf, strlen(term_buf));
 
     int idx = tabs_add(g_hwndTabs, demo_local ? "Local shell" : "demo", s);
     if (idx < 0) {
@@ -3017,7 +3137,7 @@ static void on_status_click(int index, void *user_data, TabStatus status) {
         if (ans == IDYES) {
             if (g_paste.io_ctx == s->io.ctx)
                 paste_cancel();
-            term_process(s->term, "\r\n[Disconnected by user]\r\n", 25);
+            term_say(s->term, "\r\n[Disconnected by user]\r\n", 25);
             ai_panel_detach(s);
             session_close_io(s);
             if (s->session_log) { fclose(s->session_log); s->session_log = NULL; }
@@ -3028,6 +3148,7 @@ static void on_status_click(int index, void *user_data, TabStatus status) {
                 tabs_set_logging(g_hwndTabs, tidx, 0);
             }
             force_full_terminal_repaint(hParent, s->term);
+            window_caption_refresh(hParent, false);
         }
     } else if (status == TAB_DISCONNECTED) {
         /* Attempt reconnect using stored profile */
@@ -3040,6 +3161,8 @@ static void on_status_click(int index, void *user_data, TabStatus status) {
         /* Clean up any leftover transport state */
         session_close_io(s);
         term_reset_mouse(s->term);     /* a new connection starts with the mouse off */
+        term_clear_title(s->term);     /* and with no program title */
+        window_caption_refresh(hParent, false);
         mouse_tracker_forget(&s->mouse);
         if (s->session_log) { fclose(s->session_log); s->session_log = NULL; }
         DLOG_EV(DLOG_GENERAL, DLOG_INFO, s->log_id, "session.reconnect");
@@ -3065,7 +3188,7 @@ static void on_status_click(int index, void *user_data, TabStatus status) {
             s->conn_state = CONN_IDLE;
             s->conn_error[0] = '\0';
             s->shell_name[0] = '\0';
-            term_process(s->term, "\r\n", 2);
+            term_say(s->term, "\r\n", 2);
             start_local_shell(hParent, s, tidx);
             update_scrollbar(hParent);
             force_full_terminal_repaint(hParent, s->term);
@@ -3078,9 +3201,9 @@ static void on_status_click(int index, void *user_data, TabStatus status) {
             size_t n = tn_status_line(TN_LINE_CONNECTING, s->conn_profile.host,
                                       s->conn_profile.port, line + 2,
                                       sizeof(line) - 2);
-            term_process(s->term, line, n + 2);
+            term_say(s->term, line, n + 2);
         } else {
-            term_process(s->term, "\r\nReconnecting", 14);
+            term_say(s->term, "\r\nReconnecting", 14);
         }
 
         if (tidx >= 0)
@@ -3092,7 +3215,7 @@ static void on_status_click(int index, void *user_data, TabStatus status) {
         s->conn_dots     = 0;
 
         if (!start_connection(s, hParent)) {
-            term_process(s->term, "\r\nFailed to start connection thread.\r\n", 38);
+            term_say(s->term, "\r\nFailed to start connection thread.\r\n", 38);
             if (tidx >= 0)
                 tabs_set_status(g_hwndTabs, tidx, TAB_DISCONNECTED);
             s->conn_state = CONN_IDLE;
@@ -3491,6 +3614,7 @@ static void update_scrollbar(HWND hwnd)
 #include "main_chords.h"
 #include "main_chord_win.h"
 #include "connect_anim.h"
+
 
 /* Return total non-client pixel size (border + title bar) for hwnd. */
 static void get_nc_size(HWND hwnd, int *nc_w, int *nc_h)
@@ -4067,18 +4191,18 @@ static NsKey key_special_from_vk(WPARAM vk)
     return NSK_NONE;
 }
 
-/* Write bytes to the active session: drain pending transport data first so
- * the write can succeed in non-blocking mode (without it
- * libssh2_channel_write returns EAGAIN when the session has unread inbound
- * data, and the transport's retry loop blocks the UI thread -- a deadlock
- * that silently drops keystrokes), then return a scrolled-back view to the
- * live screen. */
+/* Write bytes to the session and return a scrolled-back view to the live
+ * screen. The poll first is kept but is no longer needed for correctness: an
+ * SSH write only queues the bytes and makes one non-blocking attempt (the
+ * outgoing queue, src/core/out_queue.h), so it cannot block or drop a key
+ * for want of a read. */
 static void session_send_bytes_to(HWND hwnd, Session *s, const char *bytes, size_t n)
 {
     if (!s || !s->term || n == 0) return;
     if (s->io.ctx) {
         if (s->io.poll(s->io.ctx, s->term, s->session_log) > 0)
             s->last_recv_tick = GetTickCount();
+        session_send_reply(s);
         (void)session_write_noted(s, bytes, n, "key");
     }
     if (s->term->scrollback_offset != 0) {
@@ -4331,6 +4455,12 @@ static void fill_issue_snapshot(HWND hwnd, DlogSnapshot *snap, unsigned char *di
                                                     act->wstats.last_write_tick);
             st->last_write_rc      = act->wstats.last_rc;
             st->write_fail_count   = act->wstats.fail_count;
+            if (act->io.ctx && act->io.queued) {
+                unsigned long stalled = 0;
+                st->out_queued = (unsigned long long)act->io.queued(
+                    act->io.ctx, (unsigned long)now, &stalled);
+                st->out_stalled_ms = stalled;
+            }
         }
         (void)term_dirty_row_flags(t, dirty, dirty_cap);
         st->dirty   = dirty;
@@ -4396,6 +4526,7 @@ static void mark_issue(HWND hwnd, const char *via)
         (void)snprintf(title, sizeof(title), "%s - Issue %u marked", APP_TITLE, iss.n);
     else
         (void)snprintf(title, sizeof(title), "%s - Issue not marked (logger unavailable)", APP_TITLE);
+    g_issue_flash = true;
     SetWindowTextA(hwnd, title);
     SetTimer(hwnd, IDT_ISSUE_TITLE, 2500, NULL);
 }
@@ -5360,6 +5491,7 @@ static LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lPara
                         session_take_resize(s, 0);
                         int poll_rc = s->io.poll(s->io.ctx, s->term,
                                                       s->session_log);
+                        session_send_reply(s);
 
                         /* ConPTY never delivers a real pipe EOF just because
                          * the shell exited -- conhost keeps the session
@@ -5476,12 +5608,12 @@ static LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lPara
                                 ssh_network_should_timeout(now_tick,
                                                            s->last_socket_data_tick,
                                                            NETWORK_FAILURE_TIMEOUT_MS)) {
-                                dispbuf_invalidate(&g_renderer.dispbuf);
+                                s->term->full_redraw_needed = true;
                                 if (g_paste.io_ctx == s->io.ctx)
                                     paste_cancel();
                                 DLOG(DLOG_SSH, DLOG_WARN, s->log_id, "ssh.timeout.network",
                                      "silent_ms=%lu", (unsigned long)(now_tick - s->last_socket_data_tick));
-                                term_process(s->term,
+                                term_say(s->term,
                                              "\r\n[Connection timed out]\r\n", 26);
                                 ai_panel_detach(s);
                                 session_close_io(s);
@@ -5503,12 +5635,12 @@ static LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lPara
                                                  g_config->settings.ssh_user_idle_timeout_mins);
                                 if (n < 0) n = 0;
                                 if (n > (int)sizeof(banner)) n = (int)sizeof(banner) - 1;
-                                dispbuf_invalidate(&g_renderer.dispbuf);
+                                s->term->full_redraw_needed = true;
                                 if (g_paste.io_ctx == s->io.ctx)
                                     paste_cancel();
                                 DLOG(DLOG_SSH, DLOG_INFO, s->log_id, "ssh.timeout.idle", "mins=%d",
                                      g_config->settings.ssh_user_idle_timeout_mins);
-                                term_process(s->term, banner, (size_t)n);
+                                term_say(s->term, banner, (size_t)n);
                                 ai_panel_detach(s);
                                 session_close_io(s);
                                 int tidx_idle = tabs_find(g_hwndTabs, s);
@@ -5518,12 +5650,31 @@ static LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lPara
                             }
                         }
 
+                        if (poll_rc == -1 && s->io.kind == SESSION_SSH && s->io.ctx) {
+                            /* A dead channel or a transport error: the link is
+                             * gone, so say so now rather than leaving the tab
+                             * connected until the network rail times out. */
+                            s->term->full_redraw_needed = true;
+                            if (g_paste.io_ctx == s->io.ctx)
+                                paste_cancel();
+                            DLOG(DLOG_SSH, DLOG_WARN, s->log_id, "ssh.connection_lost",
+                                 "kind=%s", session_kind_name(s->io.kind));
+                            term_say(s->term, "\r\n[Connection lost]\r\n", 21);
+                            ai_panel_detach(s);
+                            session_close_io(s);
+                            int tidx_lost = tabs_find(g_hwndTabs, s);
+                            if (tidx_lost >= 0)
+                                tabs_set_status(g_hwndTabs, tidx_lost, TAB_DISCONNECTED);
+                            if (s == g_active_session)
+                                hide_ai_panel(hwnd);
+                        }
+
                         if (poll_rc == -2) {
                             /* EOF — the final data chunk (e.g. alt-screen-exit
                              * sequence) was already fed to term_process by
                              * the transport poll, so force a full display-buffer
                              * invalidation before handling the disconnect. */
-                            dispbuf_invalidate(&g_renderer.dispbuf);
+                            s->term->full_redraw_needed = true;
                             if (g_paste.io_ctx == s->io.ctx)
                                 paste_cancel();
                             DLOG(s->io.kind == SESSION_LOCAL ? DLOG_SHELL : DLOG_SSH, DLOG_INFO,
@@ -5536,9 +5687,9 @@ static LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lPara
                                     s->conn_profile.host, s->conn_profile.port,
                                     line + 2, sizeof(line) - 4);
                                 line[n + 2] = '\r'; line[n + 3] = '\n';
-                                term_process(s->term, line, n + 4);
+                                term_say(s->term, line, n + 4);
                             } else {
-                                term_process(s->term, "\r\n[Connection Closed]\r\n", 23);
+                                term_say(s->term, "\r\n[Connection Closed]\r\n", 23);
                             }
                             ai_panel_detach(s);
                             session_close_io(s);
@@ -5568,6 +5719,32 @@ static LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lPara
                                 DLOG(DLOG_RENDER, DLOG_INFO, s->log_id, "render.stuck_dirty",
                                      "src=poll rows=%d ticks=%d active=0", bg_dirty, stuck_ticks);
                         }
+                        /* The stall warning: queued bytes the server has not
+                         * accepted for WRITE_STALL_MS put a warning dot and a
+                         * tooltip line on the tab; it clears when the queue
+                         * moves or empties. */
+                        if (s->io.ctx && s->io.queued) {
+                            unsigned long stalled = 0;
+                            const size_t queued = s->io.queued(s->io.ctx,
+                                                               (unsigned long)GetTickCount(),
+                                                               &stalled);
+                            const WriteStallEvent ev = write_stall_step(&s->wstall, queued, stalled);
+                            const int tidx_st = (ev != WRITE_STALL_NONE || s->wstall.shown)
+                                              ? tabs_find(g_hwndTabs, s) : -1;
+                            if (ev == WRITE_STALL_BEGIN)
+                                DLOG(DLOG_SSH, DLOG_INFO, s->log_id, "ssh.write_stalled",
+                                     "queued=%llu", (unsigned long long)queued);
+                            else if (ev == WRITE_STALL_END)
+                                DLOG(DLOG_SSH, DLOG_INFO, s->log_id, "ssh.write_resumed",
+                                     "queued=%llu stalled_ms=%lu",
+                                     (unsigned long long)queued, s->wstall.episode_ms);
+                            if (tidx_st >= 0) {
+                                if (s->wstall.shown)
+                                    tabs_set_stalled(g_hwndTabs, tidx_st, queued);
+                                else if (ev == WRITE_STALL_END)
+                                    tabs_set_stalled(g_hwndTabs, tidx_st, 0);
+                            }
+                        }
                         /* Only the active session's terminal is painted, so
                          * only it may ask for a paint (paint_poll_decide()):
                          * a background tab's rows stay dirty until it is
@@ -5583,9 +5760,20 @@ static LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lPara
                                 (unsigned long)(DWORD)(now - s->last_poll_paint_tick);
                             const PaintPollAction act = paint_poll_decide(
                                 is_active ? 1 : 0, poll_rc > 0 ? 1 : 0,
-                                term_has_dirty_rows(s->term) ? 1 : 0,
+                                term_has_dirty_rows_in_view(s->term) ? 1 : 0,
                                 critical ? 1 : 0, since, PAINT_COOLDOWN_MS);
+                            if (is_active) {
+                                int storm_n = 0;
+                                if (render_storm_poll(&s->poll_storm, act, poll_rc > 0 ? 1 : 0,
+                                                      &storm_n))
+                                    DLOG(DLOG_RENDER, DLOG_INFO, s->log_id, "render.poll_storm",
+                                         "rows=%d offset=%d",
+                                         term_dirty_row_flags(s->term, NULL, 0),
+                                         s->term->scrollback_offset);
+                            }
                             if (act == PAINT_POLL_INVALIDATE) {
+                                /* Only reaches dirty rows, which are painted anyway;
+                                 * a full redraw goes through full_redraw_needed. */
                                 if (poll_rc > 0 || critical)
                                     dispbuf_invalidate(&g_renderer.dispbuf);
                                 DLOG(DLOG_RENDER, DLOG_TRACE, s->log_id, "poll.invalidate",
@@ -5609,6 +5797,7 @@ static LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lPara
                 }
                 /* Outside the per-session io.ctx/CONN_IDLE gate above. */
                 selection_tick(hwnd);
+                window_caption_tick(hwnd);
             } else if (wParam == 2) {
                 /* 500ms animation: append dots to each connecting session */
                 BOOL needs_repaint = FALSE;
@@ -5630,9 +5819,25 @@ static LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lPara
                     s = s->next;
                 }
                 if (needs_repaint) invalidate_terminal_why(hwnd, "connect_anim");
+
+                /* Blink phase: flips on every tick of this 500 ms timer;
+                 * steady when the system's animation effects are off. Only
+                 * rows holding a blink cell are repainted. */
+                {
+                    static unsigned long long s_blink_ticks;
+                    const int vis = blink_text_visible(s_blink_ticks++,
+                                                       ns_reduced_motion());
+                    if (g_renderer.blink_hidden == (vis != 0)) {
+                        g_renderer.blink_hidden = !vis;
+                        if (g_active_session && g_active_session->term &&
+                            term_mark_blink_rows_dirty(g_active_session->term) > 0)
+                            invalidate_terminal_why(hwnd, "blink");
+                    }
+                }
             } else if (wParam == IDT_ISSUE_TITLE) {
                 KillTimer(hwnd, IDT_ISSUE_TITLE);
-                SetWindowTextA(hwnd, APP_TITLE);
+                g_issue_flash = false;
+                window_caption_refresh(hwnd, true);
             } else if (wParam == VOICE_TIMER_ID) {
                 voice_on_timer();
             } else if (wParam == VOICE_CONV_TIMER_ID) {
@@ -6112,13 +6317,13 @@ static LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lPara
                                           s->conn_profile.host, s->conn_profile.port,
                                           line + 2, sizeof(line) - 4);
                 line[n + 2] = '\r'; line[n + 3] = '\n';
-                term_process(s->term, line, n + 4);
+                term_say(s->term, line, n + 4);
                 if (tidx >= 0)
                     tabs_set_status(g_hwndTabs, tidx, TAB_DISCONNECTED);
             } else if (conn_result != 0) {
                 char errmsg[600];
                 snprintf(errmsg, sizeof(errmsg), "\r\n%s\r\n", conn_error);
-                term_process(s->term, errmsg, strlen(errmsg));
+                term_say(s->term, errmsg, strlen(errmsg));
                 if (conn_result != 4)   /* 4 = the user cancelled the password box */
                     (void)notice_dlg_msg(hwnd, NOTICE_MSG_CONNECTION_ERROR,
                                          conn_error, g_theme);
@@ -6144,7 +6349,7 @@ static LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lPara
                                               s->conn_profile.port, line + 2,
                                               sizeof(line) - 4);
                     line[n + 2] = '\r'; line[n + 3] = '\n';
-                    term_process(s->term, line, n + 4);
+                    term_say(s->term, line, n + 4);
                 } else {
                     SessionIo io = session_io_ssh(s->ssh, s->channel);
                     io.last_input_tick = &s->last_term_input_tick;
@@ -6156,13 +6361,13 @@ static LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lPara
                      * the current size; ssh_pty_resize() sends nothing when it
                      * is the size the pty already has. */
                     session_send_resize(s, s->term->cols, s->term->rows);
-                    term_process(s->term, "\r\nConnected.\r\n", 14);
+                    term_say(s->term, "\r\nConnected.\r\n", 14);
                 }
                 /* Keep a log the user already started from the File menu
                  * while the tab was still connecting; only auto-open one
                  * (per the logging_enabled setting) if none is open. */
                 if (!s->session_log)
-                    s->session_log = open_session_log(s->conn_profile.name,
+                    s->session_log = open_session_log(s, s->conn_profile.name,
                                                       s->conn_profile.host);
                 if (tidx >= 0) {
                     tabs_set_connect_info(g_hwndTabs, tidx,
@@ -6170,6 +6375,7 @@ static LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lPara
                                          s->conn_profile.host,
                                          (unsigned long long)GetTickCount64());
                     tabs_set_status(g_hwndTabs, tidx, TAB_CONNECTED);
+                    window_caption_refresh(hwnd, false);
                     /* Sync L indicator with actual logging state */
                     tabs_set_logging(g_hwndTabs, tidx,
                                      s->session_log ? 1 : 0);
@@ -6348,10 +6554,13 @@ static LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lPara
             if (g_active_session && g_active_session->term)
                 force_full_terminal_repaint(hwnd, g_active_session->term);
 
-            /* DPI changed: every cached role/dpi/face slot is now stale for
-             * this window, so flush the whole cache once and let each
-             * consumer re-fetch at the new DPI. */
-            ns_font_flush();
+            /* DPI changed: the cache is keyed by (role, dpi, face), so the
+             * slots for the new DPI are different slots, created on the
+             * first ns_font() below. Nothing is flushed: an open dialog
+             * (Settings, a notice) still holds old-DPI fonts, and deleting
+             * them under it breaks its next paint. The old-DPI slots stay
+             * until a font-setting change or exit flushes the cache (a
+             * handful of handles at most: one set per DPI step visited). */
             g_hMenuFont = ns_font(FONT_BODY, g_dpi);
             tabs_set_font(g_hwndTabs, g_config->settings.font, newDpi);
             if (g_hwndAiChat && IsWindow(g_hwndAiChat))
@@ -6375,6 +6584,14 @@ static LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lPara
 
         case WM_SETTINGCHANGE:
             refresh_reduced_motion();
+            /* Animation effects just went off while the text was hidden:
+             * show it now rather than at the next blink tick. */
+            if (ns_reduced_motion() && g_renderer.blink_hidden) {
+                g_renderer.blink_hidden = false;
+                if (g_active_session && g_active_session->term &&
+                    term_mark_blink_rows_dirty(g_active_session->term) > 0)
+                    invalidate_terminal_why(hwnd, "blink");
+            }
             return 0;
 
         case WM_PAINT: {
@@ -6689,6 +6906,8 @@ static LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lPara
                         return 0;
                     }
                     if (wr == MOUSE_ROUTE_ARROWS) {
+                        /* A dead tab has no connection to send them to. */
+                        if (!ms->io.ctx) return 0;
                         int lines = term_wheel_lines(delta, WHEEL_DELTA, 3, &ms->wheel_accum);
                         for (int i = 0; i < abs(lines); i++)
                             session_send_key(hwnd, lines > 0 ? NSK_UP : NSK_DOWN, 0, 0);
@@ -6718,14 +6937,13 @@ static LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lPara
             /* Horizontal wheel: only a program that has the mouse wants it. */
             Session *ms = g_active_session;
             if (!ms || !ms->term) break;
-            static int hwheel_accum = 0;
             POINT wp = { GET_X_LPARAM(lParam), GET_Y_LPARAM(lParam) };
             ScreenToClient(hwnd, &wp);
             MouseEvent wev = mouse_make_event(ms, MOUSE_EV_WHEEL, 3, wp.x, wp.y,
                                               (wParam & MK_CONTROL) != 0);
             if (mouse_route_of(ms, &wev, wParam) != MOUSE_ROUTE_REPORT) break;
             int notches = term_wheel_lines(GET_WHEEL_DELTA_WPARAM(wParam), WHEEL_DELTA, 1,
-                                           &hwheel_accum);
+                                           &ms->hwheel_accum);
             wev.button = notches > 0 ? 3 : 2;
             for (int i = 0; i < abs(notches); i++)
                 mouse_send_event(hwnd, ms, &wev);
@@ -6736,7 +6954,7 @@ static LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lPara
         case WM_RBUTTONDBLCLK:
         case WM_RBUTTONUP: {
             bool rpress = (msg != WM_RBUTTONUP);
-            if (msg == WM_RBUTTONDOWN && (GetKeyState(VK_MENU) & 0x8000)) alt_tap_mouse_press(&g_alt_tap);
+            if (rpress && (GetKeyState(VK_MENU) & 0x8000)) alt_tap_mouse_press(&g_alt_tap);
             Session *ms = g_active_session;
             if (ms && ms->term) {
                 MouseEvent rev = mouse_make_event(ms,
@@ -6791,7 +7009,7 @@ static LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lPara
                                           AI_DOCK_SPLITTER_PAD,
                                           my, g_tab_height)) {
                     g_ai_splitter_dragging = 1;
-                    SetCapture(hwnd);
+                    if (GetCapture() != hwnd) SetCapture(hwnd);   /* a reported button may hold it */
                     return 0;
                 }
             }
@@ -6903,7 +7121,9 @@ static LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lPara
         case WM_LBUTTONUP: {
             if (g_ai_splitter_dragging) {
                 g_ai_splitter_dragging = 0;
-                ReleaseCapture();
+                /* A reported button still held keeps the capture (as end_terminal_drag). */
+                if (!g_active_session || g_active_session->mouse.buttons_down == 0)
+                    ReleaseCapture();
                 return 0;
             }
             if (g_active_session && g_active_session->term) {
