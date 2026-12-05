@@ -9,7 +9,8 @@
  * Every theme's resolved tokens carry one TermPalette (ThemeTokens.term,
  * built by ui_theme_resolve()). On a theme whose floor is non-zero (the
  * light themes) the 256 indexed foregrounds are floored to that contrast
- * ratio against the theme's terminal background, and only cells drawn on
+ * ratio against the theme's terminal background (indices 0-15 instead come
+ * from the theme's designed table when it has one, unfloored), and only cells drawn on
  * that background use the floored table; cells with an explicit background
  * keep the raw palette on both sides. Truecolour is never floored. */
 
@@ -28,9 +29,11 @@ typedef struct {
 } TermPalette;
 
 /* Fill *p for one theme. min_contrast <= 0 (or NaN) stores 0: the table is
- * a raw copy of color256_to_rgb() and dim is ignored. NULL p is a no-op. */
+ * a raw copy of color256_to_rgb() and dim is ignored. NULL p is a no-op.
+ * A non-NULL ansi16 (16 entries) replaces indices 0-15, copied unfloored:
+ * the theme's designed colours. 16-255 are floored (or copied) as before. */
 void term_palette_build(TermPalette *p, uint32_t default_fg, uint32_t default_bg,
-                        double min_contrast);
+                        double min_contrast, const uint32_t *ansi16);
 
 #define TERM_DRAW_CURSOR   1u
 #define TERM_DRAW_SELECTED 2u

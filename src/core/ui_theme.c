@@ -11,6 +11,13 @@
  * tests/test_ui_tokens.c for the exact numbers this was tuned against.
  * text_dim in every theme was similarly nudged so it clears 4.5:1 against
  * `raised` (bg_secondary shifted one UI_THEME_STEP, see ui_theme_resolve). */
+/* The designed ANSI 0-15 of both light themes (GitHub Light style; spec
+ * docs/superpowers/specs/2026-12-05-light-theme-palette-design.md). */
+static const uint32_t LIGHT_THEME_ANSI[16] = {
+    0x24292F, 0xCF222E, 0x116329, 0x7D4E00, 0x0969DA, 0x8250DF, 0x177880, 0x57606A,
+    0x6E7781, 0xA40E26, 0x1A7F37, 0x9A6700, 0x218BFF, 0x9A68F2, 0x3192AA, 0x7F8892
+};
+
 static const ThemeColors k_themes[NUM_UI_THEMES] = {
     {
         .name         = "Onyx Synapse",
@@ -90,6 +97,7 @@ static const ThemeColors k_themes[NUM_UI_THEMES] = {
         .terminal_fg  = 0x1D1D1F,
         .terminal_bg  = 0xF5F5F7,
         .terminal_min_contrast = 4.5, /* indexed text floored to WCAG AA */
+        .terminal_ansi = LIGHT_THEME_ANSI,
         .success      = 0x1C883B,
         .warning      = 0x886208, /* darkened 15 L* to read as text; white label 5.53:1 */
         .danger       = 0xD32F2F,
@@ -173,6 +181,7 @@ static const ThemeColors k_themes[NUM_UI_THEMES] = {
         .terminal_fg  = 0x354F52,
         .terminal_bg  = 0xF1F3F0,
         .terminal_min_contrast = 4.5, /* indexed text floored to WCAG AA */
+        .terminal_ansi = LIGHT_THEME_ANSI,
         .success      = 0x2C8654, /* darkened from indicator_green 0x52B788 */
         .warning      = 0x845F08, /* indicator_yellow 0xE9C46A darkened 7 L* from 0x9A6F08; white label 5.80:1 */
         .danger       = 0xC1440E, /* darkened from indicator_red 0xE76F51 */
@@ -360,7 +369,7 @@ void ui_theme_resolve(const ThemeColors *base, ThemeTokens *out)
     out->terminal_fg = base->terminal_fg;
     out->terminal_bg = base->terminal_bg;
     term_palette_build(&out->term, base->terminal_fg, base->terminal_bg,
-                       base->terminal_min_contrast);
+                       base->terminal_min_contrast, base->terminal_ansi);
 
     out->chat = base->chat;
 }

@@ -228,8 +228,9 @@ static uint32_t painted_fg(int t, const TermCell *cell)
     return fg;
 }
 
-/* What a palette cell must paint on every theme: the floored value on the
- * light themes (and at least their ratio), the raw palette on the dark. */
+/* What a palette cell must paint on every theme: the designed value on the
+ * light themes (indices 0-15 at least 3:1, 16-255 at least their floor), the
+ * raw palette on the dark. */
 static void check_indexed(const TermCell *cell, uint8_t mode, uint8_t index,
                           uint32_t on_onyx_light, uint32_t on_moss_mist, int *fail)
 {
@@ -252,8 +253,9 @@ static void check_indexed(const TermCell *cell, uint8_t mode, uint8_t index,
                    base->name, (unsigned)fg, (unsigned)want);
             *fail = 1;
         }
-        if (base->terminal_min_contrast > 0.0 &&
-            theme_contrast(fg, base->terminal_bg) < base->terminal_min_contrast) {
+        double need = base->terminal_min_contrast;
+        if (base->terminal_ansi != NULL && index < 16) need = 3.0;
+        if (need > 0.0 && theme_contrast(fg, base->terminal_bg) < need) {
             printf("  index %d on %s is below its floor\n", (int)index, base->name);
             *fail = 1;
         }
@@ -262,7 +264,7 @@ static void check_indexed(const TermCell *cell, uint8_t mode, uint8_t index,
 
 /* PSReadLine 2.0's command token (SGR 93), redrawn on every Tab with
  * cursor moves, ECH and Backspace, fed a byte at a time: it ends as
- * "Clear-Host" in palette index 11, floored to 727223 on the light themes
+ * "Clear-Host" in palette index 11, the designed 9A6700 on the light themes
  * and the raw FFFF55 on the dark ones. */
 int test_term_conpty_ps51_tab_completion_token_is_floored(void)
 {
@@ -287,7 +289,7 @@ int test_term_conpty_ps51_tab_completion_token_is_floored(void)
     ASSERT_EQ(term->cursor.col, 29);
     int fail = 0;
     for (int c = 19; c < 29; c++)
-        check_indexed(&row->cells[c], COLOR_ANSI16, 11, 0x727223u, 0x727223u, &fail);
+        check_indexed(&row->cells[c], COLOR_ANSI16, 11, 0x9A6700u, 0x9A6700u, &fail);
     ASSERT_EQ(fail, 0);
     ASSERT_EQ(row->cells[0].attr.fg_mode, COLOR_DEFAULT);
     int onyx_light = ui_theme_find("Onyx Light");
@@ -334,12 +336,12 @@ int test_term_conpty_ps51_commands_are_floored(void)
     ASSERT_NOT_NULL(err);
     int fail = 0;
     if (cmd) {
-        check_indexed(&cmd->cells[19], COLOR_ANSI16, 11, 0x727223u, 0x727223u, &fail); /* G of Get-Command */
-        check_indexed(&cmd->cells[31], COLOR_ANSI16, 7,  0x707070u, 0x6B6B6Bu, &fail); /* p of pwsh */
-        check_indexed(&cmd->cells[36], COLOR_ANSI16, 8,  0x6C6C6Cu, 0x6C6C6Cu, &fail); /* - of -ErrorAction */
+        check_indexed(&cmd->cells[19], COLOR_ANSI16, 11, 0x9A6700u, 0x9A6700u, &fail); /* G of Get-Command */
+        check_indexed(&cmd->cells[31], COLOR_ANSI16, 7,  0x57606Au, 0x57606Au, &fail); /* p of pwsh */
+        check_indexed(&cmd->cells[36], COLOR_ANSI16, 8,  0x6E7781u, 0x6E7781u, &fail); /* - of -ErrorAction */
     }
     if (err)
-        check_indexed(&err->cells[0], COLOR_256, 9, 0xC24040u, 0xC24040u, &fail);    /* I of InvalidArgument */
+        check_indexed(&err->cells[0], COLOR_256, 9, 0xA40E26u, 0xA40E26u, &fail);    /* I of InvalidArgument */
     ASSERT_EQ(fail, 0);
     term_free(term);
     free(bytes);
@@ -359,7 +361,7 @@ int test_term_conpty_pwsh7_prediction_synthetic(void)
     TEST_BEGIN();
     static const struct { const char *bytes; uint32_t on_onyx_light, on_moss_mist; } v[2] = {
         { "\x1b[2J\x1b[HPS C:\\> \x1b[93mG\x1b[97;2;3met-ChildItem\x1b[0m\x1b[12D",
-          0xA3A3A4u, 0xA1A2A1u },
+          0xAEB4BAu, 0xADB3B8u },
         { "\x1b[2J\x1b[HPS C:\\> \x1b[93mG\x1b[38;5;238met-ChildItem\x1b[0m\x1b[12D",
           0x444444u, 0x444444u },
     };

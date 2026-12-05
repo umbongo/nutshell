@@ -1416,6 +1416,11 @@ int test_term_colors_swaps(void);
 int test_term_colors_null_args_are_noops(void);
 int test_term_colors_every_theme_has_its_table(void);
 int test_term_colors_theme_switch_recolours_stored_cell(void);
+int test_term_palette_build_copies_designed_16(void);
+int test_term_colors_designed_palette_by_theme(void);
+int test_term_colors_light_sgr_forms_agree(void);
+int test_term_colors_light_explicit_bg_stays_raw(void);
+int test_term_colors_light_swaps_use_designed(void);
 /* test_reflow_fixes.c */
 int test_reflow_exact_width_height_grow_adds_no_row(void);
 int test_reflow_exact_width_narrow_and_back_is_one_row(void);
@@ -6673,6 +6678,11 @@ int main(void) {
     failed += test_term_colors_null_args_are_noops();
     failed += test_term_colors_every_theme_has_its_table();
     failed += test_term_colors_theme_switch_recolours_stored_cell();
+    failed += test_term_palette_build_copies_designed_16();
+    failed += test_term_colors_designed_palette_by_theme();
+    failed += test_term_colors_light_sgr_forms_agree();
+    failed += test_term_colors_light_explicit_bg_stays_raw();
+    failed += test_term_colors_light_swaps_use_designed();
     failed += test_reflow_exact_width_height_grow_adds_no_row();
     failed += test_reflow_exact_width_narrow_and_back_is_one_row();
     failed += test_reflow_line_one_past_width_still_wraps();

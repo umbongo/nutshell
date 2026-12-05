@@ -60,6 +60,7 @@ typedef struct {
     unsigned int terminal_bg;   /* Terminal default background */
     double terminal_min_contrast; /* Floor for indexed terminal text on terminal_bg
                                    * (WCAG ratio; 0 = off: raw palette, SGR 2 ignored) */
+    const uint32_t *terminal_ansi; /* designed 0-15, or NULL: the global PALETTE floored by terminal_min_contrast */
     unsigned int success;       /* Intent: success / allow */
     unsigned int warning;       /* Intent: warning / write commands */
     unsigned int danger;        /* Intent: danger / deny / critical */
