@@ -5,8 +5,9 @@ session through the `@.claude/memory/MEMORY.md` import in CLAUDE.md. Keep
 entries short and factual; the reasoning lives in the docs they cite.
 Every edit here gets a dated entry in `.claude/CHANGELOG.md`.
 
-Last updated: 2026-11-28 (merge when ready and the Windows test log; the same day, the
-retrospective of PRs #102-#122).
+Last updated: 2026-12-05 (the test log lists only what automation cannot reach; the
+v1.3.11 backup branch). Before that 2026-11-28 (merge when ready and the Windows test log;
+the same day, the retrospective of PRs #102-#122).
 
 ## Retrospectives: ask after each merge (maintainer's rule, 2026-11-04)
 
@@ -190,8 +191,9 @@ retrospective of PRs #102-#122).
   fix). `v1.2.89` is a branch only, at `4c1a4e7` (merge of PR #104), the
   backup the maintainer asked for on 2026-11-23 before the AI switch and
   voice work: a backup branch is named `v` + the version on `main`.
-  `v1.3.11` is a branch only, at `474de76` (merge of PR #135, mouse
-  reporting), the long-term backup asked for on 2026-12-05.
+  `v1.3.11` is a branch only, at `b653373` (merge of PR #136, the docs
+  after PR #135's mouse reporting), the long-term backup asked for on
+  2026-12-05.
 - `main` was the redesign branch `ui-polish`, renamed on 2026-09-07. The
   pre-redesign main lives on as branch **and** tag `v1.0.76`. `v1.1.21` is
   also both a branch and a tag; the branch is fully contained in `main`.
@@ -315,14 +317,18 @@ retrospective of PRs #102-#122).
 ## Open items worth knowing before starting work
 
 See the "Open" list in the notes document for the authoritative version.
-As of 2026-11-28 (`main` at v1.3.4 after PR #126; open pull requests:
+As of 2026-11-28, except where an entry is dated later (`main` was at v1.3.4 after PR #126; it is at v1.3.11 since PR #135, 2026-12-04; open pull requests:
 `gh pr list`; no open CodeQL alert):
 
-- **Nothing merged since v1.2.94 is recorded as run on Windows** (the
-  maintainer tried v1.2.94 on 2026-11-24, *reported*, not itemised).
-  `docs/test-log/` lists every check still to run, one file per build,
-  written to be walked through with the maintainer when they say they are
-  ready to test. The hand
+- **Windows testing** (2026-12-05): v1.3.11's mouse checks were walked
+  through with the maintainer (15 passed, 3 not run), and v1.3.9 and
+  v1.3.10 closed as passed through use. The logs for v1.2.89 to v1.3.8 are
+  still open (v1.2.93 and v1.2.94 were tried once, not itemised). The maintainer wants as few hand tests as possible (rule of
+  2026-12-05, CLAUDE.md "Keep the Windows test log"): a log lists only
+  what no automated suite reaches, and checks they confirm through
+  everyday use are closed without a session. The open logs written before
+  that rule may hold checks the tests already prove. `docs/test-log/` holds
+  one file per build, walked through on "I'm ready to test". The hand
   checks for the AI assistant switch (#106), the notice dialog (#107),
   voice input (#108 to #110), live dictation (#112), conversation mode
   (#117) and AI speech (#120) are in the Open list, with the older backlog

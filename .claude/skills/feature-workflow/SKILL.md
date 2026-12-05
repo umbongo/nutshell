@@ -5,7 +5,7 @@ description: The end-to-end workflow for a Nutshell feature or fix, how work is 
 
 # Feature workflow and bot allocation
 
-Last updated: 2026-11-28 (the review of a branch with no plan; build once, after the fix wave; merge when ready and the Windows test log). Changes are recorded in `.claude/CHANGELOG.md`.
+Last updated: 2026-12-05 (the test log lists only what automation cannot reach). Before that 2026-11-28 (the review of a branch with no plan; build once, after the fix wave; merge when ready and the Windows test log). Changes are recorded in `.claude/CHANGELOG.md`.
 The rules live in CLAUDE.md ("Software Development Rules", "Branches, pull
 requests and the merge gate"); this skill walks through them in order, and
 CLAUDE.md wins where they disagree. History and rationale: the retrospectives.
@@ -195,18 +195,26 @@ open as drafts, ending with the `Models:` line and the Claude Code footer.
    shell, `kill -0` loops risk PID reuse) or with `pgrep` (`-x` matches the
    process name, not its arguments; `-f` matches its own command line).
 8. **Windows checks and the test log.** Wine is not Windows (PR #90), and
-   nothing built on `automaton` has run there. Every pull request that
+   nothing built on `automaton` has run there. A pull request that
    changes `src/` adds `docs/test-log/vX.Y.Z-<topic>.md` in the build
-   commit: each check it leaves unrun, as Do / Expect / If it fails /
-   Result (`docs/test-log/README.md` has the format). The notes' Open list
+   commit for the checks only a person on Windows can make, as Do /
+   Expect / If it fails / Result (`docs/test-log/README.md` has the
+   format). Only what no automated suite reaches goes in (maintainer,
+   2026-12-05): Win32 windows and dialogs, DPI, sound, audio, speech,
+   WinHTTP cancellation, a real server, device or provider, look and
+   feel. A change the automated tests cover exactly adds no file; its
+   pull request body says so in one line. The notes' Open list
    keeps the item and points at the file; it does not repeat the steps.
    Never add it as a late push to a PR whose checks are green (that reruns
    all seven and moves the head). The integration tier
    (`Run-Integration.ps1 -Tier gate`) is the maintainer's to run on
    Windows and is not a gate. When the maintainer says they are ready to
    test, guide them from the open files, one group at a time, newest build
-   first; record each result in the file and move a file whose checks all
-   passed to `docs/test-log/done/` (a docs-only PR).
+   first; record each result in the file and move a file whose checks are
+   all settled to `docs/test-log/done/` (a docs-only PR). A check the
+   maintainer confirms through everyday use is recorded as passed through
+   use, with their words, without a test session; one an automated test
+   proves exactly is closed as not needed, naming the test.
 9. **Merge when ready** (maintainer, 2026-11-28: "Always merge when
    ready"; it replaces the per-merge go-ahead of 2026-11-12). Ready means
    all seven checks green on the latest commit, the branch up to date with

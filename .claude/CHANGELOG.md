@@ -4,6 +4,30 @@ Every change to `.claude/memory/` or `.claude/skills/` gets a dated entry
 here in the same commit. Newest first. Git history has the diffs; this file
 has the why.
 
+## 2026-12-05 — the test log lists only what automation cannot reach
+
+Session: https://claude.ai/code/session_01AHuBtCaWViDD7R37MENSWy, on `automaton`.
+Models: claude-opus-5-5 (main session, the edits).
+
+After walking through v1.3.11's checks the maintainer said "i dont want to run manual tests
+if i can avoid it", asked what the v1.3.9 and v1.3.10 checks were for, and answered the
+proposal to list only what automation cannot reach with "yes please, make that a standing
+rule".
+
+- **CLAUDE.md** ("Keep the Windows test log"), **`skills/feature-workflow/SKILL.md`**
+  (step 8) and `docs/test-log/README.md`: a code pull request's test log holds only the
+  checks no automated suite can reach (what Wine does not show, a real server, device or
+  provider, look and feel); a change the tests cover exactly adds no file and says so in
+  its body; a check the maintainer confirms through everyday use is recorded as passed
+  through use without a test session.
+- **`memory/MEMORY.md`**: the Windows-testing entry now says what was tested on
+  2026-12-05 and states the rule; the `v1.3.11` backup branch moved to `b653373` at the
+  maintainer's request ("sync it with the long term backup").
+- Review by claude-fable-5-2 before the merge: results that claimed more than was shown were
+  softened (v1.3.10's Ctrl+Backspace check is "not run", not "not needed"), the README
+  defines `pass through use`, `not needed`, `not run` and `DONE`, and the stale dates in
+  this memory were updated.
+
 ## 2026-12-05 — backup branch v1.3.11
 
 Session: https://claude.ai/code/session_01AHuBtCaWViDD7R37MENSWy, on `automaton`.

@@ -1,8 +1,8 @@
 # Windows test log
 
 This folder lists what still has to be tested by hand on Windows. The exe is
-built on Linux (`automaton`) and has not been run on Windows since v1.2.94
-(2026-11-24).
+built on Linux (`automaton`). The last build run on Windows is v1.3.11
+(2026-12-05), for its own mouse checks only; older builds' logs remain open.
 Wine runs the automated tests there, but it cannot show a real microphone,
 real speakers, the Windows 11 title bar, sound, DPI changes or a real
 provider.
@@ -13,8 +13,15 @@ minute or two and be judged by eye or ear.
 
 ## One file per build
 
-Every code pull request adds one file here, named `vX.Y.Z-<topic>.md`, for
-the checks it leaves unrun. Docs-only pull requests add nothing.
+A code pull request adds one file here, named `vX.Y.Z-<topic>.md`, for the
+checks only a person on Windows can make. Only what no automated suite
+(`make test`, `wintest`, `selftest-wine`, the hosted checks) can reach goes
+in: what Wine does not show (Win32 windows and dialogs, DPI, the title bar,
+sound, audio devices, speech, cancelling a blocked WinHTTP call), a real
+server, device or provider, and how something looks and feels (maintainer,
+2026-12-05: "I dont want to run manual tests if i can avoid it"). A change
+the automated tests cover exactly adds no file; its pull request says so.
+Docs-only pull requests add nothing.
 
 Each file starts like this:
 
@@ -62,8 +69,19 @@ An old copy in OneDrive or elsewhere can be stale.
 The session fills in each check's `Result:` line with `pass` or `fail`, what
 was seen, and the date (for example `pass, 2026-12-01` or `fail, 2026-12-01:
 the line was missing`). It changes `**Status**:` to `PARTIAL` while some
-checks are open and `PASSED` when all are done. A file whose checks all passed
-is moved to `docs/test-log/done/`. A failed check stays in its file until the
+checks are open and `PASSED` when all passed. Three more results settle a
+check without a pass:
+
+- `pass through use`: the maintainer confirms the behaviour from everyday
+  use; record the date and their words. No test session is needed.
+- `not needed`: an automated test proves exactly what the check looks at;
+  name the test.
+- `not run`: the maintainer accepts it untested, or it is left to a harness
+  case; say which, and name the case in `harness.md`.
+
+When every check is settled but not all passed, `**Status**:` becomes `DONE`
+with the counts of each result. A file whose checks are all settled is moved
+to `docs/test-log/done/`. A failed check stays in its file until the
 fix has been built and the check passes again.
 
 Nothing here asks you to change the configuration of a router, switch or
