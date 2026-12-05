@@ -610,6 +610,11 @@ static void on_ai_clicked(void);         /* forward declaration */
 static void ai_feature_on(HWND hwnd);    /* forward declaration */
 static void ai_feature_off(HWND hwnd);   /* forward declaration */
 static void key_oneshot_clear(void);     /* forward declaration */
+/* g_char_in is the one decoder for the window: a UTF-16 unit from WM_CHAR or
+ * WM_SYSCHAR, a surrogate pair arriving as two of them. WM_IME_CHAR reaches
+ * DefWindowProcW, which turns it into WM_CHARs for this window, so IME text
+ * takes the same path. */
+static Utf16Input g_char_in;
 
 /* ---- Docked AI panel state ---- */
 #include "ai_dock.h"
@@ -4199,6 +4204,7 @@ static void key_oneshot_clear(void)
 {
     g_key_oneshot      = KEY_ONESHOT_NONE;
     g_key_oneshot_char = KEY_ONESHOT_NONE;
+    utf16_input_reset(&g_char_in);   /* a held high surrogate dies with it */
 }
 
 static bool key_is_down(int vk)
@@ -4887,15 +4893,20 @@ static bool key_on_syschar(HWND hwnd, WPARAM ch, LPARAM lParam)
     UINT scan = (UINT)(((ULONG_PTR)lParam >> 16) & 0xFFu);
     if (!(lParam & (1L << 24)) && scan >= 0x47u && scan <= 0x53u) return false;
 
-    g_key_oneshot_char = KEY_ONESHOT_NONE;
+    {
+        unsigned char ob[10];
+        size_t on = 0;
+        Utf16Route rt = utf16_input_route(&g_char_in, (uint16_t)ch, true, ob, &on);
+        if (rt == UTF16_ROUTE_HELD) return true;      /* a high surrogate, held */
+        g_key_oneshot_char = KEY_ONESHOT_NONE;
+        if (rt == UTF16_ROUTE_SEND) {
+            session_send_bytes(hwnd, (const char *)ob, on);   /* ESC + UTF-8 */
+            return true;
+        }
+    }
     session_send_key(hwnd, NSK_CHAR, (unsigned char)ch, NSK_MOD_ALT);
     return true;
 }
-
-/* One decoder for the window: a UTF-16 unit from WM_CHAR, a surrogate pair
- * arriving as two of them. WM_IME_CHAR reaches DefWindowProcW, which turns it
- * into WM_CHARs for this window, so IME text takes the same path. */
-static Utf16Input g_char_in;
 
 /* WM_CHAR: a character from the layout -- printable, Ctrl+letter's control
  * byte, Enter, Tab, Escape; any character from U+0080 up goes to the host as
@@ -4903,20 +4914,16 @@ static Utf16Input g_char_in;
 static void key_on_char(HWND hwnd, WPARAM wParam)
 {
     if (!g_active_session || !g_active_session->term) return;
-    unsigned char u8[8];
-    size_t u8n = utf16_input_feed(&g_char_in, (uint16_t)wParam, u8);
-    if (u8n == 0) return;                    /* a high surrogate, held */
+    unsigned char u8[10];
+    size_t u8n = 0;
+    Utf16Route rt = utf16_input_route(&g_char_in, (uint16_t)wParam,
+                                      g_key_oneshot_char == KEY_ONESHOT_ALT,
+                                      u8, &u8n);
+    if (rt == UTF16_ROUTE_HELD) return;      /* a high surrogate, held */
     KeyOneShot shot = g_key_oneshot_char;
     g_key_oneshot_char = KEY_ONESHOT_NONE;
-    if (u8n > 1 || u8[0] >= 0x80u) {
-        if (shot == KEY_ONESHOT_ALT) {
-            char buf[9];
-            buf[0] = '\x1b';
-            memcpy(buf + 1, u8, u8n);
-            session_send_bytes(hwnd, buf, u8n + 1);
-        } else {
-            session_send_bytes(hwnd, (const char *)u8, u8n);
-        }
+    if (rt == UTF16_ROUTE_SEND) {
+        session_send_bytes(hwnd, (const char *)u8, u8n);
         return;
     }
     unsigned char c = u8[0];
@@ -7480,7 +7487,8 @@ void ui_init(HINSTANCE instance) {
 void ui_run(void) {
     MSG msg;
     /* A wide loop: a Unicode window (the AI message box) gets the typed
-     * character itself, an ANSI one (the main window) its code-page byte. */
+     * character itself; the main window is one too, so WM_CHAR and WM_SYSCHAR
+     * carry UTF-16 units. */
     while (GetMessageW(&msg, NULL, 0, 0) > 0) {
         pump_dispatch(&msg);
     }

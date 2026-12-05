@@ -49,3 +49,28 @@ size_t utf16_input_feed(Utf16Input *st, uint16_t unit, unsigned char out[8])
         return n + put_cp(0xFFFDu, out + n);
     return n + put_cp(unit, out + n);
 }
+
+Utf16Route utf16_input_route(Utf16Input *st, uint16_t unit, bool alt,
+                             unsigned char out[10], size_t *n)
+{
+    unsigned char u8[8];
+    size_t k;
+    if (n) *n = 0;
+    if (!st || !out || !n) return UTF16_ROUTE_HELD;
+    k = utf16_input_feed(st, unit, u8);
+    if (k == 0) return UTF16_ROUTE_HELD;
+    if (k == 1 && u8[0] < 0x80u) {
+        out[0] = u8[0];
+        *n = 1;
+        return UTF16_ROUTE_RULES;
+    }
+    if (alt) {
+        out[0] = 0x1Bu;
+        for (size_t i = 0; i < k; i++) out[1 + i] = u8[i];
+        *n = k + 1;
+    } else {
+        for (size_t i = 0; i < k; i++) out[i] = u8[i];
+        *n = k;
+    }
+    return UTF16_ROUTE_SEND;
+}
