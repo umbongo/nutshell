@@ -12,6 +12,7 @@
 #include "settings_help.h"
 #include "voice_config.h"
 #include "voice_lang.h"
+#include "voice_stt.h"
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -644,6 +645,14 @@ void settings_validate(Settings *s)
     if (s->clear_erases_scrollback != 0) s->clear_erases_scrollback = 1;
     if (s->open_session_manager_at_start != 0) s->open_session_manager_at_start = 1;
     cmd_policy_clamp(&s->ai_policy_default);
+    /* A retired OpenAI speech model loads as its replacement. Done once the
+     * whole object is read: with "use the AI provider" on, the provider that
+     * transcribes is ai_provider, not voice_stt_provider. */
+    {
+        const char *eff = s->voice_stt_use_ai ? s->ai_provider : s->voice_stt_provider;
+        voice_stt_model_migrate(eff, s->voice_stt_model,
+                                s->voice_stt_model, sizeof(s->voice_stt_model));
+    }
     voice_settings_validate(s);
     /* debug log */
     s->debug_enabled = s->debug_enabled ? 1 : 0;

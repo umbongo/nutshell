@@ -1375,6 +1375,9 @@ int test_tn_proto_split_at_every_offset_equals_whole(void);
 int test_tn_proto_long_subnegotiation_is_ignored(void);
 int test_tn_proto_random_bytes_are_bounded(void);
 int test_tn_proto_reply_cap_is_enforced(void);
+int test_tn_proto_unclosed_subnegotiation_is_abandoned(void);
+int test_tn_proto_unclosed_subnegotiation_limit_edge_iac(void);
+int test_tn_proto_long_closed_subnegotiation_under_limit_is_ignored(void);
 int test_tn_proto_encode_escapes_and_expands(void);
 int test_tn_proto_encode_cr_lf_not_doubled_across_writes(void);
 
@@ -3044,6 +3047,9 @@ int test_ssh_auth_attempt_cap(void);
 int test_ssh_auth_saved_for(void);
 int test_ssh_auth_transport_dead(void);
 int test_ssh_auth_may_continue(void);
+int test_ssh_auth_key_file_given(void);
+int test_ssh_auth_note_no_key_file(void);
+int test_ssh_auth_no_key_file_skips_publickey(void);
 int test_ssh_auth_requery_rule(void);
 int test_ssh_auth_fail_text(void);
 int test_ssh_kbd_matcher_positive(void);
@@ -3382,6 +3388,11 @@ int test_mouse_release_all_tracking_off(void);
 int test_mouse_encode_small_buffer(void);
 int test_mouse_release_clears_bit_when_nothing_sent(void);
 int test_mouse_default_release_clamped(void);
+int test_mouse_clamped_release_stores_clamped_cell(void);
+int test_mouse_two_held_buttons_motion_uses_lowest(void);
+int test_mouse_default_encoding_modifiers_on_release_and_motion(void);
+int test_term_init_mouse_modes_default(void);
+int test_term_reset_clears_utf8_and_urxvt_mouse_encodings(void);
 
 /* test_key_encode.c */
 int test_key_arrows_unmodified_normal(void);
@@ -4226,6 +4237,7 @@ int test_vt_invalid_utf8(void);
 int test_vt_finished_ids_ignored(void);
 /* test_voice_config.c */
 int test_voice_config_defaults(void);
+int test_voice_config_other_keys(void);
 int test_voice_config_json_names(void);
 int test_voice_config_roundtrip(void);
 int test_voice_config_first_load_voice_off(void);
@@ -4288,6 +4300,8 @@ int test_voice_next_deadline(void);
 int test_voice_deliver(void);
 int test_voice_binding_same(void);
 int test_voice_err_route(void);
+int test_voice_classify_other_key(void);
+int test_voice_cap_gen(void);
 int test_voice_busy_text(void);
 int test_voice_ptt_capture_ended_first(void);
 int test_voice_ptt_escape_out_of_panel_keeps_recording(void);
@@ -4345,6 +4359,7 @@ int test_settings_help_search_url_says_how_the_query_is_added(void);
 int test_selftest_configs_complete(void);
 int test_selftest_conv_config_mode(void);
 int test_voice_config_load_defaults_and_saved_choices(void);
+int test_voice_config_migrates_retired_stt_model(void);
 /* test_voice_lang.c */
 int test_voice_lang_table_order(void);
 int test_voice_lang_find(void);
@@ -4362,6 +4377,8 @@ int test_voice_base_url_normalise(void);
 int test_voice_stt_use_ai_reason(void);
 int test_voice_stt_resolve_use_ai(void);
 int test_voice_stt_resolve_separate(void);
+int test_voice_stt_model_migrate(void);
+int test_voice_stt_resolve_retired_model(void);
 int test_voice_stt_multipart(void);
 int test_voice_stt_multipart_exact_size_long_fields(void);
 int test_voice_stt_gemini_body(void);
@@ -4535,6 +4552,7 @@ int test_ai_gate_override_only(void);
 int test_ai_gate_override_does_not_change_enabled(void);
 /* test_win_only_list.c */
 int test_win_only_list_every_win_file_is_listed(void);
+int test_win_test_srcs_cover_ui_includes(void);
 
 /* test_shortcuts.c */
 int test_shortcuts_every_row_has_section_chord_action(void);
@@ -4723,6 +4741,9 @@ int test_stab_order_degenerate_inputs(void);
 int test_stab_step_forward_backward_wrap(void);
 int test_stab_step_unknown_current_enters_at_the_ends(void);
 int test_stab_step_empty_and_single(void);
+int test_stab_key_enter_is_ok_escape_is_cancel(void);
+int test_stab_key_enter_left_to_multiline_button_and_dropdown(void);
+int test_stab_key_other_keys_do_nothing(void);
 
 /* test_ns_scale.c */
 int test_ns_scale_identity_at_96(void);
@@ -5849,6 +5870,11 @@ int main(void) {
     failed += test_mouse_encode_small_buffer();
     failed += test_mouse_release_clears_bit_when_nothing_sent();
     failed += test_mouse_default_release_clamped();
+    failed += test_mouse_clamped_release_stores_clamped_cell();
+    failed += test_mouse_two_held_buttons_motion_uses_lowest();
+    failed += test_mouse_default_encoding_modifiers_on_release_and_motion();
+    failed += test_term_init_mouse_modes_default();
+    failed += test_term_reset_clears_utf8_and_urxvt_mouse_encodings();
 
     printf("\n--- Key Encode ---\n");
     failed += test_key_arrows_unmodified_normal();
@@ -6740,6 +6766,9 @@ int main(void) {
     failed += test_tn_proto_long_subnegotiation_is_ignored();
     failed += test_tn_proto_random_bytes_are_bounded();
     failed += test_tn_proto_reply_cap_is_enforced();
+    failed += test_tn_proto_unclosed_subnegotiation_is_abandoned();
+    failed += test_tn_proto_unclosed_subnegotiation_limit_edge_iac();
+    failed += test_tn_proto_long_closed_subnegotiation_under_limit_is_ignored();
     failed += test_tn_proto_encode_escapes_and_expands();
     failed += test_tn_proto_encode_cr_lf_not_doubled_across_writes();
     failed += test_tn_line_prompt_forms();
@@ -9502,6 +9531,7 @@ int main(void) {
     failed += test_vt_invalid_utf8();
     failed += test_vt_finished_ids_ignored();
     failed += test_voice_config_defaults();
+    failed += test_voice_config_other_keys();
     failed += test_voice_config_json_names();
     failed += test_voice_config_roundtrip();
     failed += test_voice_config_first_load_voice_off();
@@ -9539,6 +9569,8 @@ int main(void) {
     failed += test_voice_deliver();
     failed += test_voice_binding_same();
     failed += test_voice_err_route();
+    failed += test_voice_classify_other_key();
+    failed += test_voice_cap_gen();
     failed += test_voice_busy_text();
     failed += test_vread_gate();
     failed += test_vread_press_refused_by_gate();
@@ -9583,6 +9615,7 @@ int main(void) {
     failed += test_voice_right_shift_chord_then_clean_press_still_works();
     failed += test_voice_config_names_round_trip_and_modifier();
     failed += test_voice_config_load_defaults_and_saved_choices();
+    failed += test_voice_config_migrates_retired_stt_model();
     failed += test_voice_config_migrates_untouched_defaults();
     failed += test_voice_config_migration_leaves_other_choices();
     failed += test_voice_config_new_config_writes_marker();
@@ -9680,6 +9713,8 @@ int main(void) {
     failed += test_voice_stt_use_ai_reason();
     failed += test_voice_stt_resolve_use_ai();
     failed += test_voice_stt_resolve_separate();
+    failed += test_voice_stt_model_migrate();
+    failed += test_voice_stt_resolve_retired_model();
     failed += test_voice_stt_multipart();
     failed += test_voice_stt_multipart_exact_size_long_fields();
     failed += test_voice_stt_gemini_body();
@@ -9850,6 +9885,7 @@ int main(void) {
     failed += test_ai_gate_override_only();
     failed += test_ai_gate_override_does_not_change_enabled();
     failed += test_win_only_list_every_win_file_is_listed();
+    failed += test_win_test_srcs_cover_ui_includes();
     failed += test_shortcuts_every_row_has_section_chord_action();
     failed += test_shortcuts_sections_contiguous_and_in_fixed_order();
     failed += test_shortcuts_no_chord_and_condition_repeat_within_a_section();
@@ -9968,6 +10004,9 @@ int main(void) {
     failed += test_stab_step_forward_backward_wrap();
     failed += test_stab_step_unknown_current_enters_at_the_ends();
     failed += test_stab_step_empty_and_single();
+    failed += test_stab_key_enter_is_ok_escape_is_cancel();
+    failed += test_stab_key_enter_left_to_multiline_button_and_dropdown();
+    failed += test_stab_key_other_keys_do_nothing();
 
     failed += test_search_providers_table();
     failed += test_search_provider_index_case_and_unknown();
@@ -10491,6 +10530,9 @@ int main(void) {
     failed += test_ssh_auth_saved_for();
     failed += test_ssh_auth_transport_dead();
     failed += test_ssh_auth_may_continue();
+    failed += test_ssh_auth_key_file_given();
+    failed += test_ssh_auth_note_no_key_file();
+    failed += test_ssh_auth_no_key_file_skips_publickey();
     failed += test_ssh_auth_requery_rule();
     failed += test_ssh_auth_fail_text();
     failed += test_ssh_kbd_matcher_positive();

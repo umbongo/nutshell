@@ -12,6 +12,10 @@ enum { TN_SE = 240, TN_SB = 250, TN_WILL = 251, TN_WONT = 252, TN_DO = 253, TN_D
 enum { TN_OPT_ECHO = 1, TN_OPT_SGA = 3, TN_OPT_TTYPE = 24, TN_OPT_NAWS = 31 };
 enum { TN_TTYPE_IS = 0, TN_TTYPE_SEND = 1 };
 
+/* A subnegotiation longer than this many bytes is taken as never closed (a
+ * stray IAC SB) and abandoned: the bytes after it are terminal data again. */
+#define TN_SB_LIMIT 1024u
+
 /* Reply buffer that can never overflow for n input bytes. */
 #define TN_REPLY_CAP(n) (4u * (size_t)(n) + 32u)
 
@@ -21,6 +25,7 @@ typedef struct {
     unsigned char sb[32];
     size_t sb_len;
     int sb_overflow;
+    size_t sb_total;                     /* bytes seen in the open subnegotiation */
     unsigned char us[256], him[256];     /* option enabled on our side / the server's side */
     int cols, rows;
     int cr_expanded;                     /* last encode ended in a CR we expanded */

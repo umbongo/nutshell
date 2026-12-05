@@ -222,6 +222,7 @@ typedef struct Session {
      * smooth-scroll mice send deltas below one notch, which would truncate to
      * zero lines each time (term_wheel_lines()). */
     int       wheel_accum;
+    int       hwheel_accum;     /* the horizontal wheel's own remainder */
     /* Mouse buttons a program has been told are down (xterm mouse
      * reporting, src/core/mouse_report.h). Reset in create_session(). */
     MouseTracker mouse;
@@ -1245,6 +1246,7 @@ static Session *create_session(int rows, int cols) {
     s->last_recv_tick        = 0;
     write_stats_init(&s->wstats);
     s->wheel_accum           = 0;
+    s->hwheel_accum          = 0;
     mouse_tracker_forget(&s->mouse);
     s->prev_bytes_read       = 0;
     s->next = g_session_list;
@@ -1525,7 +1527,7 @@ static void save_prompted_password(const Profile *session_profile, const char *p
  * name falls back to hostname (then "session") when empty.
  * Returns NULL if logging_enabled is false or on any error.
  * Caller is responsible for fclose(). */
-static FILE *open_session_log(const char *name, const char *hostname)
+static FILE *open_session_log(Session *s, const char *name, const char *hostname)
 {
     if (!g_config || !g_config->settings.logging_enabled) return NULL;
 
@@ -1553,7 +1555,29 @@ static FILE *open_session_log(const char *name, const char *hostname)
     log_format_filename(safe_name, log_dir, g_config->settings.log_format,
                         localtime(&now), path, sizeof(path));
 
-    return fopen(path, "ab");
+    errno = 0;
+    FILE *f = fopen(path, "ab");
+    if (!f) {
+        /* Say so on the tab's own screen (a modal notice at connect would
+         * stall the connect): the indicator stays off and the line says why. */
+        const int open_err = errno;
+        const char *why = open_err ? strerror(open_err) : "unknown error";
+        DLOG(DLOG_GENERAL, DLOG_WARN, s ? s->log_id : 0u, "log.open.fail",
+             "err=%d", open_err);
+        if (s && s->term) {
+            char line[MAX_PATH + 160];
+            int n = snprintf(line, sizeof(line),
+                             "\r\n\x1b[33mLogging was not started: could not "
+                             "open %s for writing (%s). Check the log folder "
+                             "in Settings.\x1b[0m\r\n",
+                             path, why ? why : "unknown error");
+            if (n > 0)
+                term_say(s->term, line,
+                         (size_t)(n < (int)sizeof(line) ? n
+                                  : (int)sizeof(line) - 1));
+        }
+    }
+    return f;
 }
 
 /* ---- Local shell sessions (spec 2026-09-22-local-shell-design.md) -------- */
@@ -1730,7 +1754,7 @@ static int start_local_shell(HWND hwnd, Session *s, int tidx)
     if (!s->session_log) {
         /* Host is empty for a local profile, so the log is named after the
          * profile (spec section 5). */
-        s->session_log = open_session_log(s->conn_profile.name, "local");
+        s->session_log = open_session_log(s, s->conn_profile.name, "local");
     }
 
     if (tidx >= 0) {
@@ -1984,6 +2008,8 @@ static int conn_authenticate(ConnJob *j)
     conn_log_auth_methods(j, offered);
 
     ssh_auth_plan_init(&p, is_key, info->password, offered);
+    if (is_key && !ssh_auth_key_file_given(info->key_path))
+        ssh_auth_plan_no_key_file(&p);   /* no key file: never ask for its passphrase */
     kctx.ask            = conn_kbd_ask;
     kctx.ui_user        = &ui;
     kctx.is_key         = is_key;
@@ -2130,6 +2156,7 @@ static int conn_authenticate(ConnJob *j)
     }
 
     /* Nothing left to try, or the transport is gone. */
+    ssh_auth_note_no_key_file(is_key, info->key_path, extra, sizeof(extra));
     if (ssh_auth_fail_text(info->username, info->host, is_key, p.offered, display, extra,
                            j->error, sizeof(j->error)) == 0 &&
         ssh_auth_fail_text(info->username, info->host, is_key, p.offered, display, NULL,
@@ -6340,7 +6367,7 @@ static LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lPara
                  * while the tab was still connecting; only auto-open one
                  * (per the logging_enabled setting) if none is open. */
                 if (!s->session_log)
-                    s->session_log = open_session_log(s->conn_profile.name,
+                    s->session_log = open_session_log(s, s->conn_profile.name,
                                                       s->conn_profile.host);
                 if (tidx >= 0) {
                     tabs_set_connect_info(g_hwndTabs, tidx,
@@ -6527,10 +6554,13 @@ static LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lPara
             if (g_active_session && g_active_session->term)
                 force_full_terminal_repaint(hwnd, g_active_session->term);
 
-            /* DPI changed: every cached role/dpi/face slot is now stale for
-             * this window, so flush the whole cache once and let each
-             * consumer re-fetch at the new DPI. */
-            ns_font_flush();
+            /* DPI changed: the cache is keyed by (role, dpi, face), so the
+             * slots for the new DPI are different slots, created on the
+             * first ns_font() below. Nothing is flushed: an open dialog
+             * (Settings, a notice) still holds old-DPI fonts, and deleting
+             * them under it breaks its next paint. The old-DPI slots stay
+             * until a font-setting change or exit flushes the cache (a
+             * handful of handles at most: one set per DPI step visited). */
             g_hMenuFont = ns_font(FONT_BODY, g_dpi);
             tabs_set_font(g_hwndTabs, g_config->settings.font, newDpi);
             if (g_hwndAiChat && IsWindow(g_hwndAiChat))
@@ -6876,6 +6906,8 @@ static LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lPara
                         return 0;
                     }
                     if (wr == MOUSE_ROUTE_ARROWS) {
+                        /* A dead tab has no connection to send them to. */
+                        if (!ms->io.ctx) return 0;
                         int lines = term_wheel_lines(delta, WHEEL_DELTA, 3, &ms->wheel_accum);
                         for (int i = 0; i < abs(lines); i++)
                             session_send_key(hwnd, lines > 0 ? NSK_UP : NSK_DOWN, 0, 0);
@@ -6905,14 +6937,13 @@ static LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lPara
             /* Horizontal wheel: only a program that has the mouse wants it. */
             Session *ms = g_active_session;
             if (!ms || !ms->term) break;
-            static int hwheel_accum = 0;
             POINT wp = { GET_X_LPARAM(lParam), GET_Y_LPARAM(lParam) };
             ScreenToClient(hwnd, &wp);
             MouseEvent wev = mouse_make_event(ms, MOUSE_EV_WHEEL, 3, wp.x, wp.y,
                                               (wParam & MK_CONTROL) != 0);
             if (mouse_route_of(ms, &wev, wParam) != MOUSE_ROUTE_REPORT) break;
             int notches = term_wheel_lines(GET_WHEEL_DELTA_WPARAM(wParam), WHEEL_DELTA, 1,
-                                           &hwheel_accum);
+                                           &ms->hwheel_accum);
             wev.button = notches > 0 ? 3 : 2;
             for (int i = 0; i < abs(notches); i++)
                 mouse_send_event(hwnd, ms, &wev);
@@ -6923,7 +6954,7 @@ static LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lPara
         case WM_RBUTTONDBLCLK:
         case WM_RBUTTONUP: {
             bool rpress = (msg != WM_RBUTTONUP);
-            if (msg == WM_RBUTTONDOWN && (GetKeyState(VK_MENU) & 0x8000)) alt_tap_mouse_press(&g_alt_tap);
+            if (rpress && (GetKeyState(VK_MENU) & 0x8000)) alt_tap_mouse_press(&g_alt_tap);
             Session *ms = g_active_session;
             if (ms && ms->term) {
                 MouseEvent rev = mouse_make_event(ms,
@@ -6978,7 +7009,7 @@ static LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lPara
                                           AI_DOCK_SPLITTER_PAD,
                                           my, g_tab_height)) {
                     g_ai_splitter_dragging = 1;
-                    SetCapture(hwnd);
+                    if (GetCapture() != hwnd) SetCapture(hwnd);   /* a reported button may hold it */
                     return 0;
                 }
             }
@@ -7090,7 +7121,9 @@ static LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lPara
         case WM_LBUTTONUP: {
             if (g_ai_splitter_dragging) {
                 g_ai_splitter_dragging = 0;
-                ReleaseCapture();
+                /* A reported button still held keeps the capture (as end_terminal_drag). */
+                if (!g_active_session || g_active_session->mouse.buttons_down == 0)
+                    ReleaseCapture();
                 return 0;
             }
             if (g_active_session && g_active_session->term) {

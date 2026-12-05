@@ -61,6 +61,10 @@ void voice_ais_binding(const Settings *s, char *out, size_t cap);
  * user's for the binding now on the page only when the two are equal; otherwise it is not
  * kept (and never rebound), and the key is asked for again. NULL is never kept. */
 int  voice_ais_key_still_bound(const char *typed_for, const char *now);
+/* Save-time decision on the typed speech key: 1 when *touched and the key is still bound
+ * (write it and rebind it to `now`); otherwise 0, and a touched flag that is no longer valid
+ * is reset to 0 so the stale key is not kept. NULL touched: 0. */
+int  voice_ais_key_save_decision(int *touched, const char *typed_for, const char *now);
 
 /* The key the speech provider shares with the effective speech-to-text target: its
  * own key (VAIS_KEY_CHAT when it reads the AI assistant's, else VAIS_KEY_STT) when

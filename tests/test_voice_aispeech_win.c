@@ -1002,7 +1002,7 @@ static int vr_expect_stream_fail(int mode) { return vr_expect_stream_fail_hr(mod
 int test_voice_ais_sse_wav_then_error_event(void)
 {
     TEST_BEGIN();
-    static const char *const path = TEST_TMP_DIR "/nutshell_vais_wavthenerr.sse";
+    const char *path = TEST_TMP("nutshell_vais_wavthenerr.sse");
     static const char err_ev[] = "event: error\ndata: {\"error\": {\"message\": \"interrupted\", "
                                  "\"type\": \"server_error\", \"code\": 500}}\n\n";
     HWND w = vr_begin();
@@ -1112,7 +1112,7 @@ int test_voice_ais_http_404_and_422(void)
 int test_voice_ais_oversized_line_fails(void)
 {
     TEST_BEGIN();
-    static const char *const path = TEST_TMP_DIR "/nutshell_vais_oversize.sse";
+    const char *path = TEST_TMP("nutshell_vais_oversize.sse");
     HWND w = vr_begin();
     ASSERT_NOT_NULL(w);
     size_t n = 0;
@@ -1147,7 +1147,7 @@ int test_voice_ais_oversized_line_fails(void)
 int test_voice_ais_mistral_no_done_fails(void)
 {
     TEST_BEGIN();
-    static const char *const path = TEST_TMP_DIR "/nutshell_vais_nodone.sse";
+    const char *path = TEST_TMP("nutshell_vais_nodone.sse");
     HWND w = vr_begin();
     ASSERT_NOT_NULL(w);
     size_t n = 0;
@@ -1178,7 +1178,7 @@ int test_voice_ais_mistral_no_done_fails(void)
 int test_voice_ais_partial_frame_fails(void)
 {
     TEST_BEGIN();
-    static const char *const path = TEST_TMP_DIR "/nutshell_vais_partial.sse";
+    const char *path = TEST_TMP("nutshell_vais_partial.sse");
     HWND w = vr_begin();
     ASSERT_NOT_NULL(w);
     unsigned char wav[44 + 5];
