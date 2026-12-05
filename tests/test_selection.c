@@ -1246,6 +1246,39 @@ int test_sel_block_wide_and_combining_edges(void)
     TEST_END();
 }
 
+/* The widening is per row: the rectangle's edge cuts a pair on the middle
+ * row and falls between narrow cells on the rows that hold the drag's ends. */
+int test_sel_block_edge_cuts_pair_on_one_row_only(void)
+{
+    TEST_BEGIN();
+    Terminal *t = term_init(4, 10, 0);
+    feed(t, "abcd\r\na\xe6\x97\xa5" "b\r\nabcd");          /* abcd | a, wide at 1-2, b | abcd */
+    Selection s;
+    ASSERT_TRUE(bdrag(&s, t, 0, 2, 2, 3));               /* left edge on the continuation of row 1 */
+    ASSERT_TRUE(block_copy_is(&s, t, "cd\r\n\xe6\x97\xa5" "b\r\ncd"));
+    ASSERT_FALSE(selection_contains(&s, t, 0, 1));
+    ASSERT_TRUE(selection_contains(&s, t, 1, 1));
+    ASSERT_TRUE(bdrag(&s, t, 0, 0, 2, 1));               /* right edge on the lead of row 1's pair */
+    ASSERT_TRUE(block_copy_is(&s, t, "ab\r\na\xe6\x97\xa5\r\nab"));
+    ASSERT_TRUE(selection_contains(&s, t, 1, 2));
+    ASSERT_FALSE(selection_contains(&s, t, 0, 2));
+    term_free(t);
+    TEST_END();
+}
+
+/* A mark at column 0 has no base inside the rectangle: it is left out. */
+int test_sel_block_mark_at_left_edge_left_out(void)
+{
+    TEST_BEGIN();
+    Terminal *t = term_init(2, 10, 0);
+    feed(t, "\xCC\x81xy");                                 /* mark at col 0 (own cell), x, y */
+    Selection s;
+    ASSERT_TRUE(bdrag(&s, t, 0, 0, 0, 2));
+    ASSERT_TRUE(block_copy_is(&s, t, "xy"));
+    term_free(t);
+    TEST_END();
+}
+
 /* Insert-character moves cells right without raising the row's len: the
  * block copy must see what the highlight shows, as the stream copy does. */
 int test_sel_block_copy_past_row_len(void)
@@ -1595,20 +1628,20 @@ int test_sel_word_combining_does_not_disturb_other_words(void)
     TEST_END();
 }
 
-/* A mark after a blank has nothing to combine with: it neither extends the
- * blank's run nor pulls the next word back over it. */
+/* A mark at column 0 has no base: it keeps a cell of its own, which neither
+ * extends the blank's run nor pulls the next word back over it. */
 int test_sel_word_combining_after_space_does_not_join_space(void)
 {
     TEST_BEGIN();
     Terminal *t = term_init(4, 20, 10);
-    feed(t, " \xCC\x81x");                                    /* a space carrying the mark, then x */
+    feed(t, "\xCC\x81 x");                                    /* mark at col 0 (own cell), space, x */
     Selection s;
-    ASSERT_TRUE(click_n(&s, t, 0, 0, 2));                     /* the space */
+    ASSERT_TRUE(click_n(&s, t, 0, 0, 2));                     /* the mark */
     ASSERT_EQ(s.start.col, 0);
     ASSERT_EQ(s.end.col, 0);
-    ASSERT_TRUE(click_n(&s, t, 0, 1, 2));                     /* the x */
-    ASSERT_EQ(s.start.col, 1);
-    ASSERT_EQ(s.end.col, 1);
+    ASSERT_TRUE(click_n(&s, t, 0, 2, 2));                     /* the x */
+    ASSERT_EQ(s.start.col, 2);
+    ASSERT_EQ(s.end.col, 2);
     char *txt = copy_str(&s, t);
     ASSERT_STR_EQ(txt, "x");
     free(txt);
@@ -1616,20 +1649,38 @@ int test_sel_word_combining_after_space_does_not_join_space(void)
     TEST_END();
 }
 
-/* A marked blank is still a blank: it joins the blank run beside it and
- * pulls neither that run nor the next word over the word's own cells. */
+/* A blank run takes in no mark from either side: the column-0 mark has a
+ * cell of its own, so the blank after it is a run of one. */
 int test_sel_word_blank_run_takes_no_mark_either_side(void)
 {
     TEST_BEGIN();
     Terminal *t = term_init(4, 20, 10);
-    feed(t, " \xCC\x81 x");                                 /* marked space, space, x */
+    feed(t, "\xCC\x81 x");                                 /* mark at col 0, space, x */
     Selection s;
-    ASSERT_TRUE(click_n(&s, t, 0, 0, 2));
-    ASSERT_EQ(s.start.col, 0);
+    ASSERT_TRUE(click_n(&s, t, 0, 1, 2));
+    ASSERT_EQ(s.start.col, 1);
     ASSERT_EQ(s.end.col, 1);
     ASSERT_TRUE(click_n(&s, t, 0, 2, 2));
     ASSERT_EQ(s.start.col, 2);
     ASSERT_EQ(s.end.col, 2);
+    term_free(t);
+    TEST_END();
+}
+
+/* A blank that received a mark is still a blank (U+0020 with marks): it joins
+ * the blank run beside it and leaves the word after the run alone. */
+int test_sel_word_marked_blank_joins_blank_run(void)
+{
+    TEST_BEGIN();
+    Terminal *t = term_init(4, 20, 10);
+    feed(t, "a \xCC\x81 x");                               /* a, marked space, space, x */
+    Selection s;
+    ASSERT_TRUE(click_n(&s, t, 0, 2, 2));
+    ASSERT_EQ(s.start.col, 1);
+    ASSERT_EQ(s.end.col, 2);
+    ASSERT_TRUE(click_n(&s, t, 0, 3, 2));
+    ASSERT_EQ(s.start.col, 3);
+    ASSERT_EQ(s.end.col, 3);
     term_free(t);
     TEST_END();
 }
@@ -1813,6 +1864,22 @@ int test_sel_stream_copy_padded_wrap(void)
     TEST_END();
 }
 
+/* A triple-click on a row that wraps at a pad takes the whole logical line:
+ * no pad space, no line break. */
+int test_sel_line_copy_padded_wrap(void)
+{
+    TEST_BEGIN();
+    Terminal *t = term_init(4, 10, 10);
+    feed(t, "aaaaaaaaa\xe4\xb8\xad" "b");
+    Selection s;
+    ASSERT_TRUE(click_n(&s, t, 0, 0, 3));
+    char *txt = copy_str(&s, t);
+    ASSERT_STR_EQ(txt, "aaaaaaaaa\xe4\xb8\xad" "b");
+    free(txt);
+    term_free(t);
+    TEST_END();
+}
+
 int test_sel_copy_marks_follow_base(void)
 {
     TEST_BEGIN();
@@ -1847,7 +1914,7 @@ int test_sel_pair_in_scrollback(void)
     Terminal *t = term_init(4, 10, 50);
     feed(t, "\xe4\xb8\xad\xe6\x96\x87");
     feed_lines(t, 0, 30);
-    t->scrollback_offset = 27;                        /* row 0 shows the first line */
+    t->scrollback_offset = term_max_scroll_offset(t);  /* row 0 shows the first line */
     Selection s;
     ASSERT_TRUE(drag(&s, t, 0, 1, 0, 1));
     char *txt = copy_str(&s, t);

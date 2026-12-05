@@ -69,8 +69,8 @@ static bool sel_next_cell(const Terminal *t, SelPoint *p)
 /* The maximal run of cells of p's class, following soft wraps. A combining
  * mark belongs to the cell before it: pressed on, it takes that cell's class;
  * scanning forward it always continues a word; scanning back it is stepped
- * over to the cell it belongs to. A blank has nothing to combine with, so a
- * mark after a blank keeps a class of its own and joins no blank run. */
+ * over to the cell it belongs to. Only a mark at column 0 of a row has no
+ * cell before it: it keeps a cell of its own and joins no blank run. */
 static void sel_word_bounds(const Terminal *t, SelPoint p, SelPoint *first, SelPoint *last)
 {
     uint32_t pcp = sel_cp(t, p);
@@ -433,9 +433,9 @@ bool selection_contains(const Selection *s, const Terminal *t, int screen_row, i
     if (logical < 0) return false;
     uint64_t line = t->lines_recycled + (uint64_t)logical;
     if (line < s->start.line || line > s->end.line) return false;
+    const TermRow *br = sel_row(t, line);
     if (s->block) {
         /* A pair is in the rectangle when either half is. */
-        const TermRow *br = sel_row(t, line);
         int u0 = col, u1 = col;
         if (br && col >= 0 && col < t->cols) {
             u0 = term_unit_start(br, t->cols, col);
@@ -449,8 +449,7 @@ bool selection_contains(const Selection *s, const Terminal *t, int screen_row, i
     if (!s->active) {
         /* Written since the release: no longer what was selected, so the
          * highlight goes row by row as the output overwrites it. */
-        const TermRow *r = sel_row(t, line);
-        if (!r || sel_gen_newer(r->gen, s->gen)) return false;
+        if (!br || sel_gen_newer(br->gen, s->gen)) return false;
     }
     return true;
 }
@@ -466,8 +465,8 @@ bool selection_in_view(const Selection *s, const Terminal *t)
 /* The rectangle as text: each row's slice is one line with trailing blanks
  * trimmed, a row too short for the left edge an empty line, CRLF between
  * lines. Wrapped flags are ignored (a block is by screen row). A wide pair is
- * copied whole when either half lies in the rectangle, and the pad cell a
- * wrapped row may end in is skipped; a cell's combining marks go with it. A
+ * copied whole when either half lies in the rectangle, and the pad cell of
+ * a row that wraps at a pad is skipped; a cell's combining marks go with it. A
  * stray mark cell at the left edge (its base lies outside the rectangle) is
  * left out. Like the stream copy, trailing empty lines are dropped,
  * so a rectangle over nothing copies "". */
