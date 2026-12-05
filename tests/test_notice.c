@@ -514,3 +514,19 @@ int test_notice_msg_bad_id(void)
     ASSERT_EQ(notice_msg(NULL, NOTICE_MSG_TAB_LIMIT, NULL), 0);
     TEST_END();
 }
+
+int test_notice_upgrade_clear_scrollback_item(void)
+{
+    TEST_BEGIN();
+    Notice n;
+    ConfigLoadReport r;
+    Settings s;
+    config_default_settings(&s);
+    rep_init(&r, CONFIG_LOAD_OK);
+    rep_add(&r, "clear_erases_scrollback");
+    ASSERT_EQ(notice_upgrade(&n, "1.2.90", &r, &s), 1);
+    ASSERT_EQ(n.item_count, 1);
+    ASSERT_STR_EQ(n.items[0].label, "Let clear erase the scrollback");
+    ASSERT_STR_EQ(n.items[0].value, "on");
+    TEST_END();
+}

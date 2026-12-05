@@ -151,5 +151,6 @@
 #define IDC_VOICE_AI_MODEL       3126 /* AI speech: model (editable combo) */
 #define IDC_VOICE_AI_STYLE       3127 /* AI speech: accent and style (multi-line edit) */
 #define IDC_VOICE_MUTE_SPEAKING  3128 /* Conversation: "Mute the microphone while a reply is spoken" tickbox */
+#define IDC_CLEAR_SCROLLBACK     3131 /* Settings: let clear erase the scrollback checkbox */
 
 #endif

@@ -3477,7 +3477,7 @@ int test_config_keys_match_saved_file(void)
     size_t n = 0;
     const ConfigSettingKey *keys = config_setting_keys(&n);
     ASSERT_TRUE(n <= CFG_KEYS_MAX);
-    ASSERT_EQ(n, (size_t)70);
+    ASSERT_EQ(n, (size_t)71);
     /* the table plus the internal voice_defaults_rev marker, always last */
     ASSERT_EQ(vec_size(&jset->as.obj.keys), n + 1u);
     ASSERT_STR_EQ((const char *)vec_get(&jset->as.obj.keys, n), "voice_defaults_rev");
@@ -3657,3 +3657,68 @@ int test_config_save_write_failure_keeps_original(void)
     TEST_END();
 }
 #endif
+
+int test_config_clear_scrollback_default_on(void)
+{
+    TEST_BEGIN();
+    Settings s;
+    config_default_settings(&s);
+    ASSERT_EQ(s.clear_erases_scrollback, 1);
+    TEST_END();
+}
+
+int test_config_clear_scrollback_roundtrip(void)
+{
+    TEST_BEGIN();
+    Config *orig = config_new_default();
+    ASSERT_NOT_NULL(orig);
+    orig->settings.clear_erases_scrollback = 0;
+    ASSERT_EQ(config_save(orig, TMP_CFG), 0);
+    char *txt = cfg_read_text();
+    ASSERT_NOT_NULL(txt);
+    ASSERT_TRUE(strstr(txt, "\"clear_erases_scrollback\": false") != NULL);
+    free(txt);
+    Config *loaded = config_load(TMP_CFG);
+    ASSERT_NOT_NULL(loaded);
+    ASSERT_EQ(loaded->settings.clear_erases_scrollback, 0);
+    config_free(loaded);
+
+    orig->settings.clear_erases_scrollback = 1;
+    ASSERT_EQ(config_save(orig, TMP_CFG), 0);
+    txt = cfg_read_text();
+    ASSERT_NOT_NULL(txt);
+    ASSERT_TRUE(strstr(txt, "\"clear_erases_scrollback\": true") != NULL);
+    free(txt);
+    loaded = config_load(TMP_CFG);
+    ASSERT_NOT_NULL(loaded);
+    ASSERT_EQ(loaded->settings.clear_erases_scrollback, 1);
+    config_free(loaded);
+    config_free(orig);
+    remove(TMP_CFG);
+    TEST_END();
+}
+
+int test_config_clear_scrollback_normalised(void)
+{
+    TEST_BEGIN();
+    Settings s;
+    config_default_settings(&s);
+    s.clear_erases_scrollback = 7;
+    settings_validate(&s);
+    ASSERT_EQ(s.clear_erases_scrollback, 1);
+    TEST_END();
+}
+
+int test_config_clear_scrollback_missing_reported(void)
+{
+    TEST_BEGIN();
+    ASSERT_TRUE(cfg_write_text("{\"settings\": {\"font\": \"Consolas\"}, \"profiles\": []}"));
+    ConfigLoadReport rep;
+    Config *cfg = config_load_report(TMP_CFG, &rep);
+    ASSERT_NOT_NULL(cfg);
+    ASSERT_EQ(cfg->settings.clear_erases_scrollback, 1);
+    ASSERT_TRUE(cfg_report_has_missing(&rep, "clear_erases_scrollback"));
+    config_free(cfg);
+    remove(TMP_CFG);
+    TEST_END();
+}

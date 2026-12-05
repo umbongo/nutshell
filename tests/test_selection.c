@@ -1680,3 +1680,37 @@ int test_alt_tap_press_with_alt_already_down(void)
     ASSERT_TRUE(alt_tap_key_up(&a));
     TEST_END();
 }
+
+/* ---- ED 3 (clear the scrollback) under a selection ---------------------- */
+
+int test_ed3_selection_partly_dropped(void)
+{
+    TEST_BEGIN();
+    Terminal *t = term_init(5, 10, 100);
+    feed_lines(t, 0, 30);                         /* L00..L29 */
+    t->scrollback_offset = 2;                     /* view L23..L27 */
+    Selection s;
+    ASSERT_TRUE(drag(&s, t, 0, 0, 4, 2));         /* L23 .. L27 */
+    feed(t, "\x1b[3J");
+    ASSERT_EQ(t->lines_recycled, (uint64_t)25);
+    selection_sync(&s, t);
+    ASSERT_TRUE(s.valid);
+    ASSERT_EQ(s.start.line, t->lines_recycled);
+    term_free(t);
+    TEST_END();
+}
+
+int test_ed3_selection_wholly_dropped(void)
+{
+    TEST_BEGIN();
+    Terminal *t = term_init(5, 10, 100);
+    feed_lines(t, 0, 30);
+    t->scrollback_offset = 15;                    /* view L10..L14 */
+    Selection s;
+    ASSERT_TRUE(drag(&s, t, 0, 0, 4, 2));
+    feed(t, "\x1b[3J");
+    ASSERT_TRUE(selection_sync(&s, t));
+    ASSERT_FALSE(s.valid);
+    term_free(t);
+    TEST_END();
+}

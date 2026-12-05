@@ -114,6 +114,7 @@ Terminal *term_init(int rows, int cols, int max_scrollback) {
     term->alt_screen_active   = false;
     term->primary_lines       = NULL;
     term->full_redraw_needed  = false;
+    term->ed3_clears          = true;
     term->bracketed_paste_mode = false;
     mouse_modes_reset(&term->mouse);
     term->write_seq            = 0;
@@ -667,6 +668,51 @@ void term_reset(Terminal *term) {
     term->erase_seq++;              /* a whole-screen erase, as ED 2 counts */
     term->after_cup_home = false;
     term->full_redraw_needed = true;
+}
+
+/* Reverse slots [lo, hi) of a ring array in place. */
+static void ring_reverse(TermRow **a, int lo, int hi) {
+    for (hi--; lo < hi; lo++, hi--) {
+        TermRow *t = a[lo];
+        a[lo] = a[hi];
+        a[hi] = t;
+    }
+}
+
+void term_clear_scrollback(Terminal *term) {
+    if (!term || term->alt_screen_active) return;
+    if (term->lines_count <= term->rows) return;     /* sparse or no history */
+
+    int cap = term->lines_capacity;
+    int dropped = term->lines_count - term->rows;
+    int first = term_screen_to_phys(term, 0);        /* the screen's first slot */
+
+    /* The history is the `dropped` slots from lines_start. */
+    for (int i = 0; i < dropped; i++) {
+        int idx = (term->lines_start + i) % cap;
+        term_row_free(term->lines[idx]);
+        term->lines[idx] = NULL;
+    }
+
+    /* Rotate the whole slot array left by `first` (three reversals): the
+     * screen's rows land in slots 0..rows-1, everything else is NULL. */
+    if (first != 0) {
+        ring_reverse(term->lines, 0, first);
+        ring_reverse(term->lines, first, cap);
+        ring_reverse(term->lines, 0, cap);
+    }
+
+    term->lines_start = 0;
+    term->lines_count = term->rows;
+    term->lines_recycled += (uint64_t)dropped;
+    term->scrollback_offset = 0;
+    for (int r = 0; r < term->rows; r++) {
+        TermRow *row = term->lines[r];
+        if (row) row->dirty = true;
+    }
+    term->full_redraw_needed = true;
+    DLOG(DLOG_TERM, DLOG_DEBUG, term->log_id, "term.scrollback_clear",
+         "dropped=%d", dropped);
 }
 
 void term_scroll(Terminal *term) {

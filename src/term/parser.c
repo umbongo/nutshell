@@ -581,6 +581,10 @@ static void handle_csi(Terminal *term, char final, bool after_home) {
                 DLOG(DLOG_TERM, DLOG_DEBUG, term->log_id, "term.clear",
                      "mode=2 alt=%d cursor_row=%d", term->alt_screen_active ? 1 : 0,
                      term->cursor.row);
+            } else if (n == 3) {
+                /* ED 3: erase the saved lines (`clear` on most Linux systems
+                 * sends ESC[H ESC[2J ESC[3J), behind the Settings switch. */
+                if (term->ed3_clears) term_clear_scrollback(term);
             }
             break;
         case 'K': // EL - Erase in Line

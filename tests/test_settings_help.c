@@ -83,7 +83,7 @@ static int count_substr(const char *s, const char *sub)
 #define N(x) { x, #x }
 static const struct { SettingsHelpId id; const char *name; } k_names[] = {
     N(SH_COLOUR_SCHEME), N(SH_TERMINAL_FONT), N(SH_FONT_SIZE), N(SH_AI_FONT),
-    N(SH_SCROLLBACK), N(SH_PASTE_DELAY), N(SH_PASTE_CONFIRM),
+    N(SH_SCROLLBACK), N(SH_PASTE_DELAY), N(SH_PASTE_CONFIRM), N(SH_CLEAR_SCROLLBACK),
     N(SH_LOG_DIR), N(SH_LOG_FORMAT),
     N(SH_SSH_IDLE),
     N(SH_SESSION_MGR_STARTUP), N(SH_AUTOCONNECT), N(SH_AUTOCONNECT_SESSION),
@@ -113,7 +113,7 @@ int test_settings_help_table_matches_enum(void) {
     const SettingsHelp *t = settings_help_table(&n);
     ASSERT_NOT_NULL(t);
     ASSERT_EQ(n, (size_t)SH_COUNT);
-    ASSERT_EQ(SH_COUNT, 78);
+    ASSERT_EQ(SH_COUNT, 79);
     ASSERT_EQ(sizeof(k_names) / sizeof(k_names[0]), (size_t)SH_COUNT);
     ASSERT_NOT_NULL(settings_help_table(NULL));
     if (t != NULL && n == (size_t)SH_COUNT) {
@@ -302,6 +302,7 @@ static int render_default(const Settings *s, int id, char *out, size_t n)
     int flag = -1;
     switch (id) {
     case SH_PASTE_CONFIRM:        flag = s->paste_confirm; break;
+    case SH_CLEAR_SCROLLBACK:     flag = s->clear_erases_scrollback; break;
     case SH_SESSION_MGR_STARTUP:  flag = s->open_session_manager_at_start; break;
     case SH_AUTOCONNECT:          flag = s->auto_connect; break;
     case SH_AI_MARKDOWN:          flag = s->markdown_render_enabled; break;

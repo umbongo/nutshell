@@ -198,14 +198,17 @@ typedef struct {
      * escape sequence, between the two. An ED 0 that reaches the home position
      * any other way (a transient prompt's \r ESC[1A ESC[J) is not counted.
      * Nothing else bumps it: no cursor move (CUP, CUU, RI, DECRC), no other
-     * erase. ED 3 is not handled by the parser, so it bumps
-     * nothing and moves nothing; RIS (ESC c, term_reset) counts like ED 2; the alternate screen does not touch it; a
+     * erase. ED 3 (term_clear_scrollback) moves nothing that erase_seq counts
+     * and bumps nothing; RIS (ESC c, term_reset) counts like ED 2; the alternate screen does not touch it; a
      * failed term_resize leaves it, a committed one does not touch it.
      * after_cup_home: the parser's memory of that "straight after" (true from
      * a CUP/HVP that homed the cursor until the next byte that is not the
      * start of an escape sequence; not part of the interface). */
     uint32_t erase_seq;
     bool after_cup_home;
+    /* Whether ED 3 (ESC[3J, ESC[?3J) erases the scrollback: term_init sets
+     * true; window.c sets it from Settings.clear_erases_scrollback. */
+    bool ed3_clears;
     uint64_t write_gen;
 
     /* The debug log's session id (the "s3" in a log line; 0 prints "-").
@@ -239,6 +242,13 @@ bool term_resize(Terminal *term, int rows, int cols);
 bool term_resize_why(Terminal *term, int rows, int cols, const char *why);
 void term_process(Terminal *term, const char *data, size_t len);
 void term_scroll(Terminal *term);
+/* ED 3: drop every history row (the lines above the screen) and move the
+ * screen's rows to slots 0..rows-1 in place, without allocating. Does nothing
+ * on the alternate screen or in the sparse state (lines_count <= rows).
+ * lines_recycled grows by the rows dropped, so absolute line numbers of the
+ * rows kept stay as they were; epoch, erase_seq, the cursor and the cells are
+ * untouched; the view goes to the bottom and every row is redrawn. */
+void term_clear_scrollback(Terminal *term);
 /* RIS (ESC c), a full reset: leaves the alternate screen, blanks the primary
  * screen, and restores the attributes, cursor (shown, at home), saved cursor,
  * full-screen scroll region, tab stops and the modes the terminal keeps

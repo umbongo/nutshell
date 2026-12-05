@@ -1113,12 +1113,20 @@ static void selection_tick(HWND hwnd)
         (void)sync_selection(hwnd, s);
 }
 
+/* Settings that reach a live terminal: applied when a session is created and
+ * again for every open tab after Settings saves. */
+static void apply_terminal_settings(Session *s) {
+    if (!s || !s->term) return;
+    s->term->ed3_clears = g_config && g_config->settings.clear_erases_scrollback != 0;
+}
+
 static Session *create_session(int rows, int cols) {
     Session *s = xmalloc(sizeof(Session));
     s->term = term_init(rows, cols,
                         settings_scrollback_for_new_tab(g_config ? &g_config->settings : NULL));
     s->log_id = ++g_next_log_id;
     s->term->log_id = s->log_id;
+    apply_terminal_settings(s);
     render_stuck_init(&s->poll_stuck);
     s->last_poll_paint_tick = 0;
     DLOG(DLOG_GENERAL, DLOG_INFO, s->log_id, "session.new", "rows=%d cols=%d", rows, cols);
@@ -2479,6 +2487,8 @@ static void on_settings_clicked_page(int initial_page) {
      * (WM_DESTROY clears g_config): touch nothing more. */
     if (!g_config || !IsWindow(parent)) return;
     dlog_configure(&g_config->settings);
+    for (Session *ts = g_session_list; ts; ts = ts->next)
+        apply_terminal_settings(ts);
 
     /* The Enable AI assistant switch: apply a change at once, no restart.
      * Off tears the panel and every conversation down; on builds nothing

@@ -2634,6 +2634,12 @@ static LRESULT CALLBACK SettingsWndProc(HWND hwnd, UINT umsg,
                         nd->cfg->settings.paste_confirm ? BST_CHECKED : BST_UNCHECKED, 0);
             add_ctrl(nd, NULL, chk, NULL, SETTINGS_PAGE_TERMINAL, 0, 0, 1, 0, 1, 1);
         }
+        {
+            HWND chk = make_check2(nd, IDC_CLEAR_SCROLLBACK, SH_CLEAR_SCROLLBACK);
+            SendMessage(chk, BM_SETCHECK,
+                        nd->cfg->settings.clear_erases_scrollback ? BST_CHECKED : BST_UNCHECKED, 0);
+            add_ctrl(nd, NULL, chk, NULL, SETTINGS_PAGE_TERMINAL, 0, 0, 1, 0, 1, 1);
+        }
 
         /* ==== LOGGING ==== */
         {
@@ -4065,6 +4071,8 @@ static LRESULT CALLBACK SettingsWndProc(HWND hwnd, UINT umsg,
             /* Confirm before pasting */
             s->paste_confirm = (IsDlgButtonChecked(d->hPage, IDC_PASTE_CONFIRM)
                                  == BST_CHECKED) ? 1 : 0;
+            s->clear_erases_scrollback = (IsDlgButtonChecked(d->hPage, IDC_CLEAR_SCROLLBACK)
+                                          == BST_CHECKED) ? 1 : 0;
 
             /* Log directory & format */
             GetDlgItemText(d->hPage, IDC_LOG_DIR_EDIT,
