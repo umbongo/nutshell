@@ -5,6 +5,7 @@
 #include "test_framework.h"
 #include "term.h"
 #include "term_wide.h"
+#include "unicode_width.h"
 #include <stdlib.h>
 #include <string.h>
 
@@ -415,6 +416,7 @@ int test_wide_after_pending_wrap(void) {
 int test_wide_last_row_below_region(void) {
     TEST_BEGIN();
     Terminal *t = term_init(24, 80, 10);
+    feed(t, "\033[1;1Hr1\033[2;1Hr2\033[3;1Hr3\033[4;1Hr4\033[5;1Hr5");
     feed(t, "\033[1;5r\033[24;80H");
     feed(t, ZHONG);
     ASSERT_EQ(t->cursor.row, 23);
@@ -423,6 +425,8 @@ int test_wide_last_row_below_region(void) {
     ASSERT_TRUE(pair_at(t, 23, 0, 0x4E2Du));
     ASSERT_FALSE(srow(t, 23)->wrapped);
     ASSERT_EQ(t->lines_count, 24);
+    for (int r = 0; r < 5; r++)
+        ASSERT_EQ(cell(t, r, 1).codepoint, (uint32_t)('1' + r));    /* the region did not scroll */
     ASSERT_TRUE(term_check_pairs(t));
     term_free(t);
     TEST_END();
@@ -608,6 +612,96 @@ int test_wide_mark_col0_fresh_row(void) {
     ASSERT_EQ(t->cursor.col, 1);
     ASSERT_TRUE(term_check_pairs(t));
     term_free(t);
+    TEST_END();
+}
+
+int test_wide_mark_col0_no_stamp_on_cursor_row(void) {
+    TEST_BEGIN();
+    Terminal *t = term_init(5, 10, 10);
+    feed(t, "aaaaaaaaaab\r");
+    uint64_t cur_gen = srow(t, 1)->gen;
+    uint64_t up_gen = srow(t, 0)->gen;
+    feed(t, ACUTE);
+    ASSERT_EQ(marks_at(srow(t, 0), 9), 1);
+    ASSERT_TRUE(srow(t, 1)->gen == cur_gen);        /* unchanged row, unstamped */
+    ASSERT_TRUE(srow(t, 0)->gen > up_gen);          /* the changed row is stamped */
+    term_free(t);
+    TEST_END();
+}
+
+int test_wide_mark_attach_failure_changes_nothing(void) {
+    TEST_BEGIN();
+    Terminal *t = term_init(5, 10, 10);
+    feed(t, "\033[1;3H");
+    uint64_t gen = srow(t, 0)->gen;
+    int len = srow(t, 0)->len;
+    term_set_calloc(failing_calloc);
+    feed(t, ACUTE);
+    term_set_calloc(NULL);
+    ASSERT_EQ(cell(t, 0, 1).codepoint, 0u);
+    ASSERT_EQ(srow(t, 0)->len, len);
+    ASSERT_EQ(marks_at(srow(t, 0), 1), 0);
+    ASSERT_TRUE(srow(t, 0)->gen == gen);
+    ASSERT_EQ(t->cursor.col, 2);
+    /* the cap: a 17th mark is dropped, the cell and len stay */
+    feed(t, "\rx");
+    for (int i = 0; i < 17; i++) feed(t, ACUTE);
+    ASSERT_EQ(marks_at(srow(t, 0), 0), 16);
+    ASSERT_EQ(srow(t, 0)->len, 1);
+    ASSERT_TRUE(term_check_pairs(t));
+    term_free(t);
+    TEST_END();
+}
+
+int test_wide_mark_col0_row0_targets_scrollback(void) {
+    TEST_BEGIN();
+    Terminal *t = term_init(5, 10, 10);
+    for (int i = 0; i < 8; i++) feed(t, "x\r\n");
+    feed(t, "\033[1;1H");
+    srow(t, 0)->wrapped = true;
+    ASSERT_TRUE(t->lines_count > t->rows);
+    int top = t->lines_count - t->rows;
+    TermRow *prev = t->lines[(t->lines_start + top - 1) % t->lines_capacity];
+    feed(t, ACUTE);
+    ASSERT_EQ(marks_at(prev, 9), 1);
+    ASSERT_EQ(prev->cells[9].codepoint, 0x20u);
+    ASSERT_EQ(marks_at(srow(t, 0), 0), 0);
+    ASSERT_EQ(t->cursor.col, 0);
+    term_free(t);
+    TEST_END();
+}
+
+int test_wide_mark_col0_row0_no_scrollback(void) {
+    TEST_BEGIN();
+    Terminal *t = term_init(5, 10, 10);
+    srow(t, 0)->wrapped = true;
+    feed(t, ACUTE);
+    ASSERT_EQ(cell(t, 0, 0).codepoint, 0x301u);
+    ASSERT_EQ(marks_at(srow(t, 0), 0), 0);
+    ASSERT_EQ(t->cursor.col, 1);
+    term_free(t);
+    TEST_END();
+}
+
+int test_wide_mark_after_backspace_onto_cont(void) {
+    TEST_BEGIN();
+    Terminal *t = term_init(5, 10, 10);
+    feed(t, ZHONG "\b" ACUTE);
+    ASSERT_EQ(marks_at(srow(t, 0), 0), 1);
+    ASSERT_EQ(marks_at(srow(t, 0), 1), 0);
+    ASSERT_EQ(t->cursor.col, 1);
+    ASSERT_TRUE(term_check_pairs(t));
+    term_free(t);
+    TEST_END();
+}
+
+int test_wide_no_wide_codepoint_below_1100(void) {
+    TEST_BEGIN();
+    const UcRange *r = NULL;
+    size_t n = uc_width_ranges(2, &r);
+    ASSERT_TRUE(n > 0 && r != NULL);
+    ASSERT_TRUE(r[0].lo >= 0x1100u);
+    for (uint32_t cp = 0; cp < 0x1100u; cp++) ASSERT_TRUE(uc_width(cp) != 2);
     TEST_END();
 }
 

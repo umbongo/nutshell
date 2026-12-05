@@ -139,27 +139,30 @@ static bool put_mark(Terminal *term, uint32_t c) {
     TermRow *row = NULL;
     int col;
     if (term->cursor.col > 0) {
-        row = get_screen_row(term, term->cursor.row);
+        row = (term->cursor.row >= 0 && term->cursor.row < term->rows)
+            ? term->lines[term_screen_to_phys(term, term->cursor.row)] : NULL;
         if (!row) return false;
         col = term->cursor.col < cols ? term->cursor.col - 1 : cols - 1;
     } else {
-        TermRow *cur = get_screen_row(term, term->cursor.row);
+        /* Read unstamped: the cursor row changes only if the mark lands on it. */
+        TermRow *cur = (term->cursor.row >= 0 && term->cursor.row < term->rows)
+            ? term->lines[term_screen_to_phys(term, term->cursor.row)] : NULL;
         if (!cur || !cur->wrapped) return false;
         int top = (term->lines_count >= term->rows) ? (term->lines_count - term->rows) : 0;
         int logical = top + term->cursor.row - 1;
         if (logical < 0) return false;
         row = term->lines[(term->lines_start + logical) % term->lines_capacity];
         if (!row) return false;
-        term_row_stamp(term, row);
         col = cols - 1;
         if (row->wide_pad && cols >= 2 && row->cells[col].codepoint == 0) col = cols - 2;
     }
     col = term_unit_start(row, cols, col);
+    if (term_marks_attach(row, cols, col, c) != 0) return true;   /* dropped: nothing changes */
     if (row->cells[col].codepoint == 0) {
         row->cells[col].codepoint = 0x20u;
         if (col >= row->len) row->len = col + 1;
     }
-    (void)term_marks_attach(row, cols, col, c);
+    term_row_stamp(term, row);
     row->dirty = true;
     return true;
 }
@@ -180,7 +183,7 @@ static void term_put_char(Terminal *term, uint32_t c) {
         TermRow *prow = get_screen_row(term, term->cursor.row);
         if (prow) {
             prow->cells[cols - 1].codepoint = 0u;
-            term_marks_clear(prow, cols - 1, cols);
+            if (prow->marks) term_marks_clear(prow, cols - 1, cols);
             term_row_fix_pairs(prow, cols, cols - 1, cols);
             prow->wide_pad = true;
             prow->dirty = true;
@@ -206,7 +209,7 @@ static void term_put_char(Terminal *term, uint32_t c) {
             row->cells[col + 1].codepoint = TERM_CELL_CONT;
             row->cells[col + 1].attr = term->current_attr;
         }
-        term_marks_clear(row, col, col + w);
+        if (row->marks) term_marks_clear(row, col, col + w);
         term_row_fix_pairs(row, cols, col, term->insert_mode ? cols : col + w);
         if (col + w >= cols) row->wide_pad = false;
         row->dirty = true;
