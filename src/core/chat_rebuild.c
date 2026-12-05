@@ -150,6 +150,7 @@ static void append_record_rows(ChatMsgList *list, const CmdRunRecord *rec,
                              r->blocked);
         chat_msg_set_quoted(item, r->quoted);
         chat_msg_set_reason(item, r->reason);
+        chat_msg_set_why(item, r->why);
         chat_msg_set_batch(item, batch_id);
         chat_msg_set_note(item, r->note);
         item->u.cmd.approved = r->approved;

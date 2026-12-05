@@ -53,7 +53,8 @@ static void reply_batch_append_row(AiChatData *d, const CmdBatch *batch, int qi)
     chat_msg_set_command(item, e->command, e->safety,
                          e->status == APPROVE_BLOCKED);
     chat_msg_set_quoted(item, e->quoted);
-    chat_msg_set_reason(item, e->reason);
+    chat_msg_set_reason(item, (e->safety_mask & CMD_MASK_SENSITIVE) ? e->reason : "");
+    chat_msg_set_why(item, e->reason);
     chat_msg_set_batch(item, batch->id);
     chat_msg_set_note(item, e->note);
 }
@@ -1284,7 +1285,7 @@ static LRESULT CALLBACK AiChatWndProc(HWND hwnd, UINT msg,
                     HWND top = GetAncestor(hwnd, GA_ROOT);
                     cmd_detail_show(top ? top : hwnd, dcmd ? dcmd : "",
                                     it->u.cmd.note ? it->u.cmd.note : "",
-                                    it->u.cmd.reason,
+                                    it->u.cmd.why,
                                     it->u.cmd.safety, it->u.cmd.tool,
                                     get_window_dpi(hwnd));
                     break;

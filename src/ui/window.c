@@ -3678,10 +3678,11 @@ typedef struct {
     char   accel[32];    /* accelerator text (after \t), or "" */
     int    is_separator; /* 1 = separator line */
     int    nested;       /* 1 = a submenu inside a drop-down, not on the bar */
+    int    mark;         /* AI_APPROVAL_MARK_*: a dot / tick drawn for ODS_CHECKED */
 } MenuItemData;
 
 /* Small pool of MenuItemData — never freed (lives for app lifetime) */
-#define MAX_MENU_ITEMS 64
+#define MAX_MENU_ITEMS 128
 static MenuItemData g_menu_items[MAX_MENU_ITEMS];
 static int g_menu_item_count;
 
@@ -3705,6 +3706,22 @@ static void menu_add_item(HMENU menu, UINT id, const char *label)
     (void)snprintf(mi->accel, sizeof(mi->accel), "%s",
                    shortcuts_menu_accel((int)id));
     AppendMenu(menu, MF_OWNERDRAW, id, (LPCSTR)mi);
+}
+
+/* The data callback for ai_approval_menu_make_ownerdraw(): the same pool and
+ * the same drawing as every other menu item, plus the check/radio mark. */
+static void *ai_menu_item_data(UINT id, int mark, const char *label, void *ctx)
+{
+    (void)ctx;
+    MenuItemData *mi = alloc_menu_item();
+    mi->id = id;
+    mi->hSub = NULL;
+    mi->is_separator = (mark == AI_APPROVAL_MARK_NONE);
+    mi->nested = 0;
+    mi->mark = mark;
+    mi->accel[0] = '\0';
+    (void)snprintf(mi->text, sizeof(mi->text), "%s", label ? label : "");
+    return mi;
 }
 
 static void menu_add_separator(HMENU menu)
@@ -3816,6 +3833,9 @@ static HMENU create_app_menu(void)
         int ai_n = ai_approval_menu_build(1, 0, cmd_policy_default(), ai_items);
         g_hAiApprovalMenu = ai_approval_menu_create(ai_items, ai_n);
         if (g_hAiApprovalMenu)
+            ai_approval_menu_make_ownerdraw(g_hAiApprovalMenu,
+                                            ai_menu_item_data, NULL);
+        if (g_hAiApprovalMenu)
             menu_add_submenu(hView, g_hAiApprovalMenu, "AI Approval");
     } else {
         g_hAiApprovalMenu = NULL;
@@ -3841,6 +3861,7 @@ static HMENU create_app_menu(void)
         menu_set_bg(hEdit, bg);
         menu_set_bg(hSendKey, bg);
         menu_set_bg(hView, bg);
+        if (g_hAiApprovalMenu) menu_set_bg(g_hAiApprovalMenu, bg);
         menu_set_bg(hHelp, bg);
     }
 
@@ -5439,6 +5460,7 @@ static LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lPara
                     int hpad = (mi->hSub && !mi->nested) ? ns_scale(10, g_dpi)
                                                          : ns_scale(24, g_dpi);
                     mis->itemWidth = (UINT)sz.cx + (UINT)hpad;
+                    if (mi->mark) mis->itemWidth += (UINT)ns_scale(SZ_MENU_MARK_COL, g_dpi);
                     if (mi->accel[0]) {
                         SIZE az;
                         GetTextExtentPoint32A(hdc, mi->accel, (int)strlen(mi->accel), &az);
@@ -5461,7 +5483,8 @@ static LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lPara
                 HDC hdc = dis->hDC;
                 HFONT oldFont = g_hMenuFont ? (HFONT)SelectObject(hdc, g_hMenuFont) : NULL;
                 RECT rcItem = dis->rcItem;
-                int selected = (dis->itemState & ODS_SELECTED) != 0;
+                int grayed = (dis->itemState & ODS_GRAYED) != 0;
+                int selected = (dis->itemState & ODS_SELECTED) != 0 && !grayed;
 
                 /* Theme colours */
                 COLORREF cBg   = g_theme ? menu_tc(g_theme->bg_secondary) : GetSysColor(COLOR_MENU);
@@ -5499,12 +5522,41 @@ static LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lPara
                 DeleteObject(itemBr);
 
                 SetBkMode(hdc, TRANSPARENT);
-                SetTextColor(hdc, selected ? cSelFg : cFg);
+                COLORREF cText = grayed ? cDim : (selected ? cSelFg : cFg);
+                SetTextColor(hdc, cText);
 
                 /* Text — left aligned with padding */
                 int xPad = ns_scale(8, g_dpi);
                 RECT rcText = rcItem;
                 rcText.left += xPad;
+                if (mid->mark) {
+                    /* A mark column before the text: a dot for the radio
+                     * group, a tick for a check, drawn when ODS_CHECKED. */
+                    if (dis->itemState & ODS_CHECKED) {
+                        int col = ns_scale(SZ_MENU_MARK_COL, g_dpi);
+                        int cx = rcText.left + col / 2 - ns_scale(SP_XS, g_dpi);
+                        int cy = (rcItem.top + rcItem.bottom) / 2;
+                        int r = ns_scale(3, g_dpi);
+                        if (mid->mark == AI_APPROVAL_MARK_RADIO) {
+                            HBRUSH dot = CreateSolidBrush(cText);
+                            HPEN nop = (HPEN)SelectObject(hdc, GetStockObject(NULL_PEN));
+                            HGDIOBJ ob = SelectObject(hdc, dot);
+                            Ellipse(hdc, cx - r, cy - r, cx + r + 1, cy + r + 1);
+                            SelectObject(hdc, ob);
+                            SelectObject(hdc, nop);
+                            DeleteObject(dot);
+                        } else {
+                            HPEN tick = CreatePen(PS_SOLID, ns_scale(STROKE_RULE, g_dpi), cText);
+                            HPEN op = (HPEN)SelectObject(hdc, tick);
+                            MoveToEx(hdc, cx - r, cy, NULL);
+                            LineTo(hdc, cx - r / 3, cy + r);
+                            LineTo(hdc, cx + r + 1, cy - r);
+                            SelectObject(hdc, op);
+                            DeleteObject(tick);
+                        }
+                    }
+                    rcText.left += ns_scale(SZ_MENU_MARK_COL, g_dpi);
+                }
                 DrawTextA(hdc, mid->text, -1, &rcText,
                           DT_LEFT | DT_VCENTER | DT_SINGLELINE);
 

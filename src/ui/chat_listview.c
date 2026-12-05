@@ -2492,7 +2492,8 @@ static int paint_ai_item(ChatListView *lv, HDC hdc, ChatMsgItem *item,
 
 /* Draw a command row's text in `text_rc` (one line, vertically centred):
  * the command in the mono font, ellipsised when it does not fit, and --
- * only when the row has a reason -- the reason after it in FONT_CAPTION and
+ * only when the row has a sensitive reason (u.cmd.reason; the class reason
+ * u.cmd.why never paints here) -- the reason after it in FONT_CAPTION and
  * the warning colour. When both fit the reason follows the command at an
  * SP_SM gap; when they do not, the reason keeps up to half the width at the
  * right edge and the command gives way. `flags` are the command's DrawText

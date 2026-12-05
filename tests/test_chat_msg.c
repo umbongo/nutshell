@@ -3,6 +3,8 @@
 #include "chat_msg.h"
 #include "tool_decision.h"
 #include "cmd_batch.h"
+#include "cmd_run_log.h"
+#include "chat_approval.h"
 #include <string.h>
 #include <stdlib.h>
 
@@ -2024,6 +2026,67 @@ int test_chat_fold_refresh_marks_changed_group_dirty(void) {
     ASSERT_EQ(b->dirty, 1);
     ASSERT_EQ(c->dirty, 1);
     ASSERT_EQ(o->dirty, 0);
+    chat_msg_list_clear(&list);
+    TEST_END();
+}
+
+/* The class reason lives in u.cmd.why (popup only); the chip field stays
+ * sensitive-only. One cut length, on a UTF-8 boundary, with an ellipsis. */
+int test_chat_msg_class_reason_popup_only(void) {
+    TEST_BEGIN();
+    /* A non-sensitive Write entry: chip empty, class reason non-empty, and
+     * both survive the run log (the replayed row's popup matches the live one). */
+    ApprovalQueue q;
+    chat_approval_init(&q);
+    int idx = chat_approval_add_session(&q, "touch /tmp/x", CMD_PLATFORM_LINUX, 0);
+    ASSERT_TRUE(idx >= 0);
+    ASSERT_TRUE(q.entries[idx].reason[0] != '\0');
+    ASSERT_EQ((int)(q.entries[idx].safety_mask & CMD_MASK_SENSITIVE), 0);
+    CmdRunRow row;
+    cmd_run_row_from_entry(&q.entries[idx], 0, &row);
+    ASSERT_STR_EQ(row.reason, "");
+    ASSERT_STR_EQ(row.why, q.entries[idx].reason);
+
+    ChatMsgList list;
+    chat_msg_list_init(&list);
+    ChatMsgItem *it = chat_msg_append(&list, CHAT_ITEM_COMMAND, "");
+    ASSERT_NOT_NULL(it);
+    chat_msg_set_command(it, "touch /tmp/x", CMD_WRITE, 0);
+    chat_msg_set_reason(it, row.reason);
+    chat_msg_set_why(it, row.why);
+    ASSERT_STR_EQ(it->u.cmd.reason, "");
+    ASSERT_STR_EQ(it->u.cmd.why, q.entries[idx].reason);
+    /* a sensitive row keeps its chip */
+    int s = chat_approval_add_session(&q, "cat ~/.ssh/id_rsa", CMD_PLATFORM_LINUX, 0);
+    ASSERT_TRUE(s >= 0);
+    cmd_run_row_from_entry(&q.entries[s], 0, &row);
+    ASSERT_STR_EQ(row.reason, "reads credentials");
+    ASSERT_STR_EQ(row.why, "reads credentials");
+    /* set_command clears a stale why */
+    chat_msg_set_command(it, "ls", CMD_READ, 0);
+    ASSERT_STR_EQ(it->u.cmd.why, "");
+
+    /* Cut at CMD_CLASS_REASON_MAX across every copy, on a boundary: an "é"
+     * (2 bytes) straddles the cut; the result ends in the ellipsis. */
+    char longr[300];
+    size_t n = 0;
+    for (int i = 0; i < 100; i++) { longr[n++] = '\xC3'; longr[n++] = '\xA9'; }
+    longr[n] = '\0';
+    chat_msg_set_why(it, longr);
+    size_t wl = strlen(it->u.cmd.why);
+    ASSERT_TRUE(wl <= CMD_CLASS_REASON_MAX - 1);
+    ASSERT_TRUE(wl >= 3);
+    ASSERT_EQ(memcmp(it->u.cmd.why + wl - 3, "\xE2\x80\xA6", 3), 0);
+    for (size_t i = 0; i + 3 < wl; i += 2) {   /* whole characters only */
+        ASSERT_EQ((int)(unsigned char)it->u.cmd.why[i], 0xC3);
+        ASSERT_EQ((int)(unsigned char)it->u.cmd.why[i + 1], 0xA9);
+    }
+    ApprovalEntry e;
+    memset(&e, 0, sizeof(e));
+    memcpy(e.reason, longr, sizeof(e.reason) - 1);
+    e.reason[sizeof(e.reason) - 1] = '\0';
+    cmd_run_row_from_entry(&e, 0, &row);
+    ASSERT_TRUE(strlen(row.why) <= CMD_CLASS_REASON_MAX - 1);
     chat_msg_list_clear(&list);
     TEST_END();
 }

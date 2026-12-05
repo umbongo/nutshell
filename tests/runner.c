@@ -3990,6 +3990,7 @@ int test_chat_card_header_noun(void);
 int test_chat_msg_set_tool_and_outcome(void);
 int test_chat_msg_apply_ceiling_skips_tool(void);
 int test_chat_msg_set_reason(void);
+int test_chat_msg_class_reason_popup_only(void);
 int test_continue_text_quoted_entry(void);
 
 /* test_chat_approval.c — permit-write toggle */
@@ -9385,6 +9386,7 @@ int main(void) {
     failed += test_chat_msg_set_tool_and_outcome();
     failed += test_chat_msg_apply_ceiling_skips_tool();
     failed += test_chat_msg_set_reason();
+    failed += test_chat_msg_class_reason_popup_only();
     failed += test_continue_text_quoted_entry();
 
     printf("\n--- Permit-Write Toggle ---\n");

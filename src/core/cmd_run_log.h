@@ -30,7 +30,9 @@ typedef struct {
     char *command;                       /* heap copy */
     CmdSafetyLevel safety;
     int quoted;
-    char reason[CMD_REASON_MAX];
+    char reason[CMD_REASON_MAX];         /* the sensitive phrase (the row's chip) */
+    char why[CMD_CLASS_REASON_MAX];      /* the class reason, every level: the
+                                          * details popup's "Why:" line */
     char note[CMD_NOTE_MAX];             /* the assistant's note for the command
                                           * (the live entry's), so a replayed
                                           * row's details popup is not blank */

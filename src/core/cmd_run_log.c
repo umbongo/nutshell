@@ -2,6 +2,7 @@
 #include "cmd_run_log.h"
 #include "chat_msg.h"
 #include "run_command.h"
+#include "utf8_cut.h"
 #include <stdlib.h>
 #include <string.h>
 
@@ -54,8 +55,9 @@ void cmd_run_row_from_entry(const ApprovalEntry *e, int batch_ending,
     memset(out, 0, sizeof(*out));
     out->safety = e->safety;
     out->quoted = e->quoted;
-    memcpy(out->reason, e->reason, sizeof(out->reason));
-    out->reason[sizeof(out->reason) - 1] = '\0';
+    utf8_cut_copy(out->why, sizeof(out->why), e->reason, 1);
+    utf8_cut_copy(out->reason, sizeof(out->reason),
+                  (e->safety_mask & CMD_MASK_SENSITIVE) ? e->reason : "", 0);
     memcpy(out->note, e->note, sizeof(out->note));
     out->note[sizeof(out->note) - 1] = '\0';
     out->run = CHAT_RUN_NONE;

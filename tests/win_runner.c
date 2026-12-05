@@ -62,6 +62,7 @@ int test_chat_read_win_off_paints_as_never_on(void);
 int test_ai_approval_menu_absent_win(void);
 int test_ai_approval_menu_greyed_win(void);
 int test_ai_approval_menu_radio_win(void);
+int test_ai_approval_menu_ownerdraw_win(void);
 
 /* test_ns_slider_win.c */
 int test_ns_slider_win_keys_and_notify(void);
@@ -663,6 +664,7 @@ int main(int argc, char **argv)
     failed += test_ai_approval_menu_absent_win();
     failed += test_ai_approval_menu_greyed_win();
     failed += test_ai_approval_menu_radio_win();
+    failed += test_ai_approval_menu_ownerdraw_win();
     failed += test_ns_font_win_bold_is_cached_and_bold();
     failed += test_telnet_io_win_connect_ok_and_refused();
     failed += test_telnet_io_win_resolve_fails();

@@ -2,6 +2,7 @@
 #include "chat_msg.h"
 #include "secure_zero.h"
 #include "tool_decision.h"
+#include "utf8_cut.h"
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -50,6 +51,7 @@ ChatMsgItem *chat_msg_append(ChatMsgList *list, ChatItemType type, const char *t
         item->u.cmd.command = NULL;
         item->u.cmd.note = NULL;
         item->u.cmd.reason[0] = '\0';
+        item->u.cmd.why[0] = '\0';
         item->u.cmd.safety = CMD_READ;
         item->u.cmd.approved = -1;
         item->u.cmd.blocked = 0;
@@ -170,6 +172,7 @@ int chat_msg_set_command(ChatMsgItem *item, const char *command,
     }
     item->u.cmd.command = new_cmd;
     item->u.cmd.reason[0] = '\0';    /* a reused item keeps no stale reason */
+    item->u.cmd.why[0] = '\0';
     item->u.cmd.safety = safety;
     item->u.cmd.approved = -1;
     item->u.cmd.blocked = blocked;
@@ -204,17 +207,13 @@ int chat_msg_set_note(ChatMsgItem *item, const char *note)
 void chat_msg_set_reason(ChatMsgItem *item, const char *reason)
 {
     if (!item || item->type != CHAT_ITEM_COMMAND) return;
-    if (!reason) reason = "";
-    size_t len = strlen(reason);
-    size_t max = sizeof(item->u.cmd.reason) - 1;
-    if (len > max) {
-        /* reason[max] is the first byte that does not fit: back up while it
-         * is a UTF-8 continuation byte so no character is split. */
-        len = max;
-        while (len > 0 && ((unsigned char)reason[len] & 0xC0) == 0x80) len--;
-    }
-    memcpy(item->u.cmd.reason, reason, len);
-    item->u.cmd.reason[len] = '\0';
+    utf8_cut_copy(item->u.cmd.reason, sizeof(item->u.cmd.reason), reason, 0);
+}
+
+void chat_msg_set_why(ChatMsgItem *item, const char *why)
+{
+    if (!item || item->type != CHAT_ITEM_COMMAND) return;
+    utf8_cut_copy(item->u.cmd.why, sizeof(item->u.cmd.why), why, 1);
 }
 
 void chat_msg_set_batch(ChatMsgItem *item, int batch)
@@ -679,7 +678,8 @@ void chat_msg_append_batch_items(ChatMsgList *list, const CmdBatch *batch)
         chat_msg_set_command(item, e->command, e->safety,
                              e->status == APPROVE_BLOCKED);
         chat_msg_set_quoted(item, e->quoted);
-        chat_msg_set_reason(item, e->reason);
+        chat_msg_set_reason(item, (e->safety_mask & CMD_MASK_SENSITIVE) ? e->reason : "");
+        chat_msg_set_why(item, e->reason);
         chat_msg_set_batch(item, batch->id);
         chat_msg_set_note(item, e->note);
         /* A tool call's row (outcome PENDING until its slot is answered). */

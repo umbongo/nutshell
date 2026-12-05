@@ -40,7 +40,8 @@ typedef struct {
     char reason[CMD_CLASS_REASON_MAX]; /* the classifier's why: the sensitive
                                   * phrase ("reads credentials", ...) when
                                   * safety_mask has CMD_MASK_SENSITIVE, else the
-                                  * class reason, uncut. Zeroed on every add. */
+                                  * class reason, cut to CMD_CLASS_REASON_MAX
+                                  * with "…". Zeroed on every add. */
     char note[CMD_NOTE_MAX];    /* the assistant's explanation for this command
                                   * (may be empty); set with
                                   * chat_approval_set_note(), zeroed on add */

@@ -45,6 +45,38 @@ HMENU ai_approval_menu_create(const AiApprovalMenuItem *items, int n)
     return sub;
 }
 
+int ai_approval_menu_make_ownerdraw(HMENU sub, AiApprovalDataFn make_data, void *ctx)
+{
+    if (!sub || !make_data) return 0;
+    int done = 0;
+    int count = GetMenuItemCount(sub);
+    for (int pos = 0; pos < count; pos++) {
+        char label[64];
+        MENUITEMINFOA mi;
+        ZeroMemory(&mi, sizeof(mi));
+        mi.cbSize = sizeof(mi);
+        mi.fMask = MIIM_ID | MIIM_FTYPE | MIIM_STRING;
+        mi.dwTypeData = label;
+        mi.cch = sizeof(label);
+        label[0] = '\0';
+        if (!GetMenuItemInfoA(sub, (UINT)pos, TRUE, &mi)) continue;
+        int mark = AI_APPROVAL_MARK_NONE;
+        if (!(mi.fType & MFT_SEPARATOR))
+            mark = (mi.fType & MFT_RADIOCHECK) ? AI_APPROVAL_MARK_RADIO
+                                               : AI_APPROVAL_MARK_CHECK;
+        void *data = make_data(mi.wID, mark, label, ctx);
+        if (!data) continue;
+        ZeroMemory(&mi, sizeof(mi));
+        mi.cbSize = sizeof(mi);
+        mi.fMask = MIIM_FTYPE | MIIM_DATA;
+        mi.fType = (UINT)(MFT_OWNERDRAW |
+                          (mark == AI_APPROVAL_MARK_NONE ? MFT_SEPARATOR : 0));
+        mi.dwItemData = (ULONG_PTR)data;
+        if (SetMenuItemInfoA(sub, (UINT)pos, TRUE, &mi)) done++;
+    }
+    return done;
+}
+
 void ai_approval_menu_sync(HMENU sub, const AiApprovalMenuItem *items, int n)
 {
     if (!sub || !items) return;

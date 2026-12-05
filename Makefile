@@ -292,7 +292,7 @@ WIN_TEST_SRCS    = src/ui/icons.c src/ui/local_pty.c \
                    src/core/term_colors.c \
                    src/core/ns_scale.c src/core/ns_type.c src/core/cmd_policy.c \
                    src/ui/chat_listview.c src/ui/clipboard.c src/ui/ns_font.c \
-                   src/core/chat_msg.c src/core/chat_copy.c src/core/chat_exec.c \
+                   src/core/chat_msg.c src/core/utf8_cut.c src/core/chat_copy.c src/core/chat_exec.c \
                    src/core/chat_turn.c \
                    src/core/exec_scan.c \
                    src/core/md_blocks.c src/core/ns_layout.c src/core/ns_hover.c \

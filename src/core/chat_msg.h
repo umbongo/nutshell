@@ -82,8 +82,11 @@ typedef struct ChatMsgItem {
                                   * with the item like `command` */
             char reason[CMD_REASON_MAX]; /* why a sensitive command always
                                   * asks ("reads credentials"), "" when it
-                                  * is not sensitive; copied from the
-                                  * ApprovalEntry by chat_msg_set_reason() */
+                                  * is not sensitive: the row's chip; set by
+                                  * chat_msg_set_reason() */
+            char why[CMD_CLASS_REASON_MAX]; /* the class reason for any level,
+                                  * read only by the details popup's "Why:"
+                                  * line; set by chat_msg_set_why() */
             CmdSafetyLevel safety;
             int approved;       /* -1=pending, 0=denied, 1=approved */
             int blocked;
@@ -155,6 +158,11 @@ int chat_msg_set_command(ChatMsgItem *item, const char *command,
  * dirty: the row's height does not depend on it. chat_msg_set_command()
  * clears it, so call this after that. */
 void chat_msg_set_reason(ChatMsgItem *item, const char *reason);
+
+/* Set the class reason (u.cmd.why) the details popup shows after "Why:",
+ * copied and cut to CMD_CLASS_REASON_MAX - 1 bytes on a UTF-8 boundary with
+ * "…". Never painted on the row. Same no-ops as chat_msg_set_reason(). */
+void chat_msg_set_why(ChatMsgItem *item, const char *why);
 
 /* Set (copy) or clear (NULL) the note on a CHAT_ITEM_COMMAND item. Returns 0
  * on success, -1 for a NULL or non-command item or allocation failure. Does
