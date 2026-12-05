@@ -25,6 +25,7 @@ enum {
     SZ_TAG_H     = 20,
     SZ_AVATAR    = 20,
     SZ_CHECK     = 20,   /* checkbox square (ns_check); its check-mark pen scales with DPI, the one stroke exception */
+    SZ_MENU_MARK_COL = 18, /* the check / radio mark column of an owner-drawn menu item */
     SZ_BTN_MIN_W = 80
 };
 
@@ -74,7 +75,7 @@ int ns_type_line_px(NsFontRole role, int dpi);
  * role x a fixed DPI table x face_id.
  *
  * The DPI table (NS_DPI_TABLE_COUNT entries) is:
- *   { 96, 120, 144, 168, 192, 216, 240, 288 }
+ *   { 96, 120, 144, 168, 192, 216, 240, 288, 336, 384, 432, 480 }
  * A dpi that isn't in the table maps to its nearest entry, ties favouring
  * the lower entry (e.g. 150 -> 144, 100 -> 96).
  *
@@ -91,7 +92,7 @@ int ns_type_line_px(NsFontRole role, int dpi);
  * the capacity ns_font.c must allocate for its cache array. Every
  * (role, dpi, face_id) with face_id in [0, NS_FACE_COUNT) maps to a
  * distinct slot < NS_FONT_SLOTS. */
-enum { NS_DPI_TABLE_COUNT = 8, NS_FACE_COUNT = 4 };
+enum { NS_DPI_TABLE_COUNT = 12, NS_FACE_COUNT = 4 };
 #define NS_FONT_SLOTS (FONT_ROLE_COUNT * NS_DPI_TABLE_COUNT * NS_FACE_COUNT)
 
 int ns_type_font_slot(NsFontRole role, int dpi, int face_id);

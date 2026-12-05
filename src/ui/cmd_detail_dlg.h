@@ -17,8 +17,9 @@
 /* Show the popup modally over `owner` (disabled while it is open) and return
  * when it closes (Close, Esc, Enter outside the text box, or the close box).
  * `command` and `note` are UTF-8; `note` may be NULL or empty, which shows
- * "The assistant gave no explanation for this command.". `reason` is why
- * the row always asks ("reads credentials"); non-empty adds a "Why: <reason>"
+ * "The assistant gave no explanation for this command.". `reason` is the
+ * class reason (or, for a sensitive command, why it always asks: "reads
+ * credentials"); non-empty adds a "Why: <reason>"
  * line under the note, NULL or "" adds nothing. `tool` non-zero marks a tool
  * call's card: `command` is its row text, `note` its Details text (the
  * address, escaped), shown under "Address to fetch:" and wrapped in full (no

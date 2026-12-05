@@ -82,8 +82,11 @@ typedef struct ChatMsgItem {
                                   * with the item like `command` */
             char reason[CMD_REASON_MAX]; /* why a sensitive command always
                                   * asks ("reads credentials"), "" when it
-                                  * is not sensitive; copied from the
-                                  * ApprovalEntry by chat_msg_set_reason() */
+                                  * is not sensitive: the row's chip; set by
+                                  * chat_msg_set_reason() */
+            char why[CMD_CLASS_REASON_MAX]; /* the class reason for any level,
+                                  * read only by the details popup's "Why:"
+                                  * line; set by chat_msg_set_why() */
             CmdSafetyLevel safety;
             int approved;       /* -1=pending, 0=denied, 1=approved */
             int blocked;
@@ -155,6 +158,11 @@ int chat_msg_set_command(ChatMsgItem *item, const char *command,
  * dirty: the row's height does not depend on it. chat_msg_set_command()
  * clears it, so call this after that. */
 void chat_msg_set_reason(ChatMsgItem *item, const char *reason);
+
+/* Set the class reason (u.cmd.why) the details popup shows after "Why:",
+ * copied and cut to CMD_CLASS_REASON_MAX - 1 bytes on a UTF-8 boundary with
+ * "…". Never painted on the row. Same no-ops as chat_msg_set_reason(). */
+void chat_msg_set_why(ChatMsgItem *item, const char *why);
 
 /* Set (copy) or clear (NULL) the note on a CHAT_ITEM_COMMAND item. Returns 0
  * on success, -1 for a NULL or non-command item or allocation failure. Does
@@ -305,6 +313,12 @@ typedef struct {
  * 0 when `list` or `out` is NULL (out is still zeroed when non-NULL). */
 int chat_msg_batch_counts(const ChatMsgList *list, int batch_id,
                           ChatBatchCounts *out);
+
+/* 1 when any non-tool command row of batch `batch_id` carries a fold (its
+ * group is folded, open or closed, wherever its rows sit in the list), so
+ * the fold row already shows the batch's counts and no summary line is
+ * drawn. 0 for batch 0 or NULL. */
+int chat_msg_batch_is_folded(const ChatMsgList *list, int batch_id);
 
 /* The summary line for a batch: "<n> commands: " then the non-zero parts as
  * "<count> <word>" joined by ", ", in the order ran, running, unfinished,

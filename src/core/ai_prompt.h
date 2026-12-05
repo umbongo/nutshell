@@ -14,7 +14,8 @@
 
 #define AI_MSG_MAX     16384
 #define AI_BODY_MAX    524288   /* 512KB — accommodates base64 images */
-#define AI_MAX_MESSAGES 64
+/* The conversation's message array starts at this many slots and doubles. */
+#define AI_CONV_INITIAL_CAP 16
 
 #define AI_CONTEXT_LINES_DEFAULT 1000
 #define AI_CONTEXT_LINES_MAX     50000
@@ -43,7 +44,7 @@ typedef struct {
 
 /* One tool call's answer inside a stored results turn (spec 2026-11-05
  * run_command decision 11). An AI_ROLE_TOOL message holds all of one round's
- * answers as parts, so a round costs one slot of AI_MAX_MESSAGES, not one per
+ * answers as parts, so a round costs one message, not one per
  * call. content is heap (NULL: a notes-only answer, nothing to send but the
  * note) and omit_at / omitted_bytes record a cut (the output is the head
  * content[0, omit_at) and the tail after it, omitted_bytes left out between;
@@ -158,8 +159,9 @@ typedef struct {
 
 typedef struct {
     char model[64];
-    AiMessage messages[AI_MAX_MESSAGES];
+    AiMessage *messages;   /* heap, msg_cap slots; NULL while msg_cap is 0 */
     int msg_count;
+    int msg_cap;
 
     /* The terminal text the launch took for one user turn, frozen to it
      * (spec decision 22): heap, snapshot_len bytes, NULL and 0 when none;
@@ -171,12 +173,32 @@ typedef struct {
     char *snapshot;
     size_t snapshot_len;
     int snapshot_msg;
+
+    /* The send marker (spec 2026-12-05 section 6.2): messages 1 .. sent_from - 1
+     * stay in the conversation and on screen but are not sent. 0 or 1 = all
+     * are sent; message 0 (the system prompt) is always sent. Moved only by
+     * ai_send_window_advance, never backwards. Indices elsewhere stay
+     * absolute. */
+    int sent_from;
+    /* Provider input tokens per 1000 estimated, at the last reply; 0 = unknown
+     * (ai_conv_record_input_ratio). */
+    int input_ratio_pm;
 } AiConversation;
+
+/* The first message index sent after message 0: 1 when sent_from <= 1, else
+ * min(sent_from, msg_count). NULL-safe (1). */
+int ai_conv_sent_start(const AiConversation *conv);
+
+/* Store reported * 1000 / estimated in input_ratio_pm when both are > 0;
+ * otherwise leave it. NULL-safe. */
+void ai_conv_record_input_ratio(AiConversation *conv, int reported_input_tokens,
+                                int estimated_tokens);
 
 /* Initialize a conversation (zeroes and sets model). */
 void ai_conv_init(AiConversation *conv, const char *model);
 
-/* Reset a conversation: clear all messages but keep the model. */
+/* Reset a conversation: clear all messages (and free the array: msg_cap 0)
+ * but keep the model. */
 void ai_conv_reset(AiConversation *conv);
 
 /* Move a conversation: free dst's messages, give dst every message of src
@@ -231,7 +253,18 @@ int ai_conv_has_snapshot(const AiConversation *conv);
  * message appended there inherits the old screen text. */
 void ai_conv_snapshot_trim(AiConversation *conv);
 
-/* Add a message. Returns 0 on success, -1 if full. */
+/* Make room for `more` further messages: grows the array (doubling from
+ * AI_CONV_INITIAL_CAP) through the allocator of ai_conv_set_realloc_for_test.
+ * Returns 0, or -1 when out of memory (the conversation is unchanged). Any
+ * pointer into conv->messages is stale after a 0 that had to grow: every
+ * in-place append reserves first, and callers re-take their pointers. */
+int ai_conv_reserve(AiConversation *conv, int more);
+
+/* TEST ONLY. Replace the realloc ai_conv_reserve() grows with (NULL restores
+ * realloc), so a test can fail a growth. Not for product code. */
+void ai_conv_set_realloc_for_test(void *(*re)(void *, size_t));
+
+/* Add a message. Returns 0 on success, -1 on a NULL argument or out of memory. */
 int ai_conv_add(AiConversation *conv, AiRole role, const char *content);
 
 /* Replace the content of the system message (messages[0]) in place, without
@@ -687,7 +720,7 @@ void ai_msg_move_reasoning(AiMessage *dst, AiMessage *src);
  * nothing but the DeepSeek reasoning rule (R68: DeepSeek gets back only the
  * reasoning it wrote). `reasoning` is stored with ai_msg_set_reasoning;
  * reasoning_cut is set when `reasoning_cut` is nonzero as well as by that
- * call's own cut. Returns 0, or -1 when ai_conv_add refuses (full, no memory):
+ * call's own cut. Returns 0, or -1 when ai_conv_add refuses (no memory):
  * nothing is stored then. */
 int ai_conv_add_reply(AiConversation *conv, const char *content,
                       const char *reasoning, int reasoning_cut,
@@ -760,7 +793,8 @@ int ai_model_context_limit(const char *model);
  * what a request body sends: every message's text, and for a conversation
  * with tool turns also what ai_tool_wire_bytes() adds (the calls' ids, names
  * and inputs, the answers' ids and framing, the JSON around them). A
- * conversation with no tool turns counts its text alone, as it always did. */
+ * conversation with no tool turns counts its text alone, as it always did.
+ * Covers message 0 plus the sent part (from sent_from), as a request does. */
 int ai_context_estimate_tokens(const AiConversation *conv);
 
 /* The bytes a request body adds around the text of the tool turns, so the
@@ -772,7 +806,8 @@ int ai_context_estimate_tokens(const AiConversation *conv);
  * a conversation with neither. The turns' content and notes are not counted
  * here. age_keep > 0: a run_command part that runcmd_part_ages() says is aged
  * with that many newest command rounds kept is counted as the stub (the size
- * of a request once the coming append has aged it); 0: parts as stored. */
+ * of a request once the coming append has aged it); 0: parts as stored.
+ * Covers message 0 plus the sent part (from sent_from). */
 #define AI_TOOL_WIRE_CALL 64u  /* the JSON around one tool_use / tool_calls entry (the larger form) */
 #define AI_TOOL_WIRE_PART 52u  /* the JSON around one tool_result / "tool" message */
 #define AI_TOOL_WIRE_MSG  32u  /* the message around a tool turn's blocks */
@@ -795,11 +830,6 @@ size_t ai_tool_frame_bytes(const char *tool_name, size_t content_len,
  * meter has to add it. */
 int ai_context_estimate_tokens_ex(const AiConversation *conv, size_t snapshot_len);
 
-/* Compact a conversation: keep system prompt (msg[0]) and last
- * keep_recent*2 messages (user+assistant pairs). Removes older messages.
- * Returns number of messages removed, or 0 if nothing to compact. */
-int ai_conv_compact(AiConversation *conv, int keep_recent);
-
 /* Format a command execution progress string.
  * current: 1-based index of current command.
  * total: total number of commands.
@@ -813,13 +843,28 @@ int ai_cmd_progress_text(int current, int total, char *buf, size_t buf_size);
 int ai_cmd_waiting_text(char *buf, size_t buf_size);
 
 /* Build a plain-text save of a conversation for "Save As".
- * Skips the system prompt (msg[0]).  If show_thinking is non-zero and
- * thinking[i] is non-NULL for an assistant message at index i, a
- * "--- Thinking ---" block is included before the AI response.
- * Returns bytes written (excluding NUL), or 0 on error. */
-size_t ai_build_save_text(const AiConversation *conv,
-                           char *const *thinking, int show_thinking,
-                           char *buf, size_t buf_size);
+ * Skips the system prompt (msg[0]).  If include_thinking is non-zero and
+ * thinking[i] is non-NULL for an assistant message at index i (i <
+ * n_thinking), a "--- Thinking ---" block is included before the AI response.
+ * Returns a heap string of any length (free() it; *len_out is its length,
+ * NULL len_out is allowed), or NULL on a NULL conversation or out of memory. */
+char *ai_build_save_text(const AiConversation *conv, char *const *thinking,
+                         int n_thinking, int include_thinking,
+                         size_t *len_out);
+
+/* The setting "Include thinking when saving a chat" (Settings.ai_save_reasoning):
+ * Ask each time, Yes, No. */
+enum { AI_SAVE_REASONING_ASK = 0, AI_SAVE_REASONING_YES = 1, AI_SAVE_REASONING_NO = 2 };
+
+typedef enum { AI_SAVE_THINKING_OMIT, AI_SAVE_THINKING_INCLUDE, AI_SAVE_THINKING_ASK } AiSaveThinking;
+
+/* 1 when an assistant message in [1, msg_count) has a non-empty entry in
+ * thinking[0, n_thinking). NULL conv or thinking: 0. */
+int ai_thinking_any(const AiConversation *conv, char *const *thinking, int n_thinking);
+
+/* What Save AI Chat does with the thinking: no thinking at all -> OMIT
+ * whatever the preference; YES -> INCLUDE; NO -> OMIT; ASK -> ASK. */
+AiSaveThinking ai_save_thinking_plan(int pref, int has_thinking);
 
 /* Key action for AI chat input field. */
 typedef enum {

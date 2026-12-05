@@ -14,7 +14,9 @@
 #include <stdlib.h>
 #include <dirent.h>
 
-#define TMP_CFG TEST_TMP_DIR "/nutshell_test.config"
+#define TMP_CFG TEST_TMP("nutshell_test.config")
+/* File name (no directory) a bad-config backup of TMP_CFG starts with. */
+#define BAD_PREFIX_NAME TEST_TMP_NAME("nutshell_test.config.bad-")
 
 /* Any config_load() of an unparseable TMP_CFG renames it to
  * "nutshell_test.config.bad-<timestamp>" beside it (config_backup_unparseable_file()
@@ -28,9 +30,12 @@ static int test_config_find_latest_bad_backup(char *out, size_t out_cap)
     if (!d) return 0;
     char latest_name[300] = "";
     int found = 0;
+    char bad_prefix[300];
+    (void)snprintf(bad_prefix, sizeof(bad_prefix), "%s", BAD_PREFIX_NAME);
+    size_t bad_len = strlen(bad_prefix);
     struct dirent *de;
     while ((de = readdir(d)) != NULL) {
-        if (strstr(de->d_name, "nutshell_test.config.bad-") != de->d_name) continue;
+        if (strncmp(de->d_name, bad_prefix, bad_len) != 0) continue;
         found = 1;
         if (strcmp(de->d_name, latest_name) > 0) {
             (void)snprintf(latest_name, sizeof(latest_name), "%s", de->d_name);
@@ -47,9 +52,12 @@ static void test_config_remove_all_bad_backups(void)
 {
     DIR *d = opendir(TEST_TMP_DIR);
     if (!d) return;
+    char bad_prefix[300];
+    (void)snprintf(bad_prefix, sizeof(bad_prefix), "%s", BAD_PREFIX_NAME);
+    size_t bad_len = strlen(bad_prefix);
     struct dirent *de;
     while ((de = readdir(d)) != NULL) {
-        if (strstr(de->d_name, "nutshell_test.config.bad-") != de->d_name) continue;
+        if (strncmp(de->d_name, bad_prefix, bad_len) != 0) continue;
         char full[600];
         (void)snprintf(full, sizeof(full), "%s/%s", TEST_TMP_DIR, de->d_name);
         (void)remove(full);
@@ -2845,9 +2853,12 @@ int test_config_backup_unparseable_never_clobbers_same_second(void)
     DIR *d = opendir(TEST_TMP_DIR);
     ASSERT_NOT_NULL(d);
     int count = 0;
+    char bad_prefix[300];
+    (void)snprintf(bad_prefix, sizeof(bad_prefix), "%s", BAD_PREFIX_NAME);
+    size_t bad_len = strlen(bad_prefix);
     struct dirent *de;
     while ((de = readdir(d)) != NULL) {
-        if (strstr(de->d_name, "nutshell_test.config.bad-") == de->d_name) count++;
+        if (strncmp(de->d_name, bad_prefix, bad_len) == 0) count++;
     }
     closedir(d);
     ASSERT_EQ(count, 2);
@@ -2866,7 +2877,7 @@ int test_config_load_ex_missing_reports_missing(void)
 {
     TEST_BEGIN();
     ConfigLoadStatus st = CONFIG_LOAD_OK;
-    Config *cfg = config_load_ex(TEST_TMP_DIR "/nutshell_missing_xyz.json", &st);
+    Config *cfg = config_load_ex(TEST_TMP("nutshell_missing_xyz.json"), &st);
     ASSERT_NULL(cfg);
     ASSERT_EQ((int)st, (int)CONFIG_LOAD_MISSING);
     TEST_END();
@@ -2885,7 +2896,7 @@ int test_config_load_ex_null_path_reports_missing(void)
 int test_config_load_ex_null_status_out_is_safe(void)
 {
     TEST_BEGIN();
-    Config *cfg = config_load_ex(TEST_TMP_DIR "/nutshell_missing_xyz.json", NULL);
+    Config *cfg = config_load_ex(TEST_TMP("nutshell_missing_xyz.json"), NULL);
     ASSERT_NULL(cfg);
     TEST_END();
 }
@@ -3412,6 +3423,140 @@ int test_config_report_lists_missing_keys_in_order(void)
     TEST_END();
 }
 
+int test_config_fullscreen_typing_default_on(void)
+{
+    TEST_BEGIN();
+    Settings s;
+    memset(&s, 0, sizeof(s));
+    config_default_settings(&s);
+    ASSERT_EQ(s.ai_fullscreen_typing, 1);
+    TEST_END();
+}
+
+int test_config_fullscreen_typing_roundtrip(void)
+{
+    TEST_BEGIN();
+    Config *cfg = config_new_default();
+    cfg->settings.ai_fullscreen_typing = 0;
+    ASSERT_EQ(config_save(cfg, TMP_CFG), 0);
+    config_free(cfg);
+    char *txt = cfg_read_text();
+    ASSERT_NOT_NULL(txt);
+    if (txt) ASSERT_TRUE(strstr(txt, "\"ai_fullscreen_typing\": false") != NULL);
+    free(txt);
+    Config *back = config_load(TMP_CFG);
+    ASSERT_NOT_NULL(back);
+    if (back) ASSERT_EQ(back->settings.ai_fullscreen_typing, 0);
+    config_free(back);
+    remove(TMP_CFG);
+    TEST_END();
+}
+
+int test_config_fullscreen_typing_missing_is_reported(void)
+{
+    TEST_BEGIN();
+    Config *cfg = config_new_default();
+    cfg->settings.ai_fullscreen_typing = 0;
+    ASSERT_EQ(config_save(cfg, TMP_CFG), 0);
+    config_free(cfg);
+    ASSERT_TRUE(cfg_drop_key_line("ai_fullscreen_typing"));
+    ConfigLoadReport rep;
+    Config *back = config_load_report(TMP_CFG, &rep);
+    ASSERT_NOT_NULL(back);
+    if (back) ASSERT_EQ(back->settings.ai_fullscreen_typing, 1);
+    ASSERT_EQ(cfg_report_has_missing(&rep, "ai_fullscreen_typing"), 1);
+    config_free(back);
+    remove(TMP_CFG);
+    TEST_END();
+}
+
+int test_config_save_reasoning_default_ask(void)
+{
+    TEST_BEGIN();
+    Settings s;
+    memset(&s, 0, sizeof(s));
+    config_default_settings(&s);
+    ASSERT_EQ(s.ai_save_reasoning, AI_SAVE_REASONING_ASK);
+    TEST_END();
+}
+
+int test_config_save_reasoning_roundtrip(void)
+{
+    TEST_BEGIN();
+    static const struct { int v; const char *txt; } k[] = {
+        { AI_SAVE_REASONING_ASK, "\"ai_save_reasoning\": \"ask\"" },
+        { AI_SAVE_REASONING_YES, "\"ai_save_reasoning\": \"yes\"" },
+        { AI_SAVE_REASONING_NO,  "\"ai_save_reasoning\": \"no\"" },
+    };
+    for (int i = 0; i < 3; i++) {
+        Config *cfg = config_new_default();
+        cfg->settings.ai_save_reasoning = k[i].v;
+        ASSERT_EQ(config_save(cfg, TMP_CFG), 0);
+        config_free(cfg);
+        char *txt = cfg_read_text();
+        ASSERT_NOT_NULL(txt);
+        if (txt) ASSERT_TRUE(strstr(txt, k[i].txt) != NULL);
+        free(txt);
+        Config *back = config_load(TMP_CFG);
+        ASSERT_NOT_NULL(back);
+        if (back) ASSERT_EQ(back->settings.ai_save_reasoning, k[i].v);
+        config_free(back);
+        remove(TMP_CFG);
+    }
+    TEST_END();
+}
+
+int test_config_save_reasoning_invalid_is_ask(void)
+{
+    TEST_BEGIN();
+    Config *cfg = config_new_default();
+    cfg->settings.ai_save_reasoning = AI_SAVE_REASONING_NO;
+    ASSERT_EQ(config_save(cfg, TMP_CFG), 0);
+    config_free(cfg);
+    char *txt = cfg_read_text();
+    ASSERT_NOT_NULL(txt);
+    if (txt) {
+        char *p = strstr(txt, "\"ai_save_reasoning\": \"no\"");
+        ASSERT_NOT_NULL(p);
+        if (p) {
+            /* "no" -> "maybe" */
+            FILE *f = test_fopen_private(TMP_CFG);
+            ASSERT_NOT_NULL(f);
+            if (f) {
+                fwrite(txt, 1, (size_t)(p - txt), f);
+                fputs("\"ai_save_reasoning\": \"maybe\"", f);
+                fputs(p + strlen("\"ai_save_reasoning\": \"no\""), f);
+                fclose(f);
+            }
+        }
+    }
+    free(txt);
+    Config *back = config_load(TMP_CFG);
+    ASSERT_NOT_NULL(back);
+    if (back) ASSERT_EQ(back->settings.ai_save_reasoning, AI_SAVE_REASONING_ASK);
+    config_free(back);
+    remove(TMP_CFG);
+    TEST_END();
+}
+
+int test_config_save_reasoning_missing_is_reported(void)
+{
+    TEST_BEGIN();
+    Config *cfg = config_new_default();
+    cfg->settings.ai_save_reasoning = AI_SAVE_REASONING_NO;
+    ASSERT_EQ(config_save(cfg, TMP_CFG), 0);
+    config_free(cfg);
+    ASSERT_TRUE(cfg_drop_key_line("ai_save_reasoning"));
+    ConfigLoadReport rep;
+    Config *back = config_load_report(TMP_CFG, &rep);
+    ASSERT_NOT_NULL(back);
+    if (back) ASSERT_EQ(back->settings.ai_save_reasoning, AI_SAVE_REASONING_ASK);
+    ASSERT_EQ(cfg_report_has_missing(&rep, "ai_save_reasoning"), 1);
+    config_free(back);
+    remove(TMP_CFG);
+    TEST_END();
+}
+
 int test_config_report_legacy_key_counts_present(void)
 {
     TEST_BEGIN();
@@ -3477,7 +3622,7 @@ int test_config_keys_match_saved_file(void)
     size_t n = 0;
     const ConfigSettingKey *keys = config_setting_keys(&n);
     ASSERT_TRUE(n <= CFG_KEYS_MAX);
-    ASSERT_EQ(n, (size_t)71);
+    ASSERT_EQ(n, (size_t)73);
     /* the table plus the internal voice_defaults_rev marker, always last */
     ASSERT_EQ(vec_size(&jset->as.obj.keys), n + 1u);
     ASSERT_STR_EQ((const char *)vec_get(&jset->as.obj.keys, n), "voice_defaults_rev");
@@ -3511,7 +3656,9 @@ int test_config_report_invalid_names_bad_path(void)
     Config *cfg = config_load_report(TMP_CFG, &rep);
     ASSERT_NULL(cfg);
     ASSERT_EQ(rep.status, CONFIG_LOAD_INVALID);
-    ASSERT_TRUE(strncmp(rep.bad_path, TMP_CFG ".bad-", strlen(TMP_CFG ".bad-")) == 0);
+    char bad_pre[400];
+    snprintf(bad_pre, sizeof bad_pre, "%s.bad-", TMP_CFG);
+    ASSERT_TRUE(strncmp(rep.bad_path, bad_pre, strlen(bad_pre)) == 0);
     FILE *f = fopen(rep.bad_path, "r");
     ASSERT_NOT_NULL(f);
     if (f) fclose(f);
@@ -3577,9 +3724,9 @@ int test_config_save_fails_when_dir_unwritable(void)
 {
     TEST_BEGIN();
     if (geteuid() == 0) { TEST_END(); }
-    const char *dir = TEST_TMP_DIR "/nutshell_ro_dir";
-    const char *path = TEST_TMP_DIR "/nutshell_ro_dir/cfg";
-    const char *tmp = TEST_TMP_DIR "/nutshell_ro_dir/cfg.tmp";
+    const char *dir = TEST_TMP("nutshell_ro_dir");
+    const char *path = TEST_TMP("nutshell_ro_dir/cfg");
+    const char *tmp = TEST_TMP("nutshell_ro_dir/cfg.tmp");
     (void)mkdir(dir, 0700);
     remove(path);
     FILE *f = test_fopen_private(path);
@@ -3608,8 +3755,8 @@ int test_config_save_fails_when_dir_unwritable(void)
 int test_config_save_rename_failure_removes_tmp(void)
 {
     TEST_BEGIN();
-    const char *path = TEST_TMP_DIR "/nutshell_rename_fail.config";
-    const char *tmp = TEST_TMP_DIR "/nutshell_rename_fail.config.tmp";
+    const char *path = TEST_TMP("nutshell_rename_fail.config");
+    const char *tmp = TEST_TMP("nutshell_rename_fail.config.tmp");
     remove(tmp);
     (void)rmdir(path);
     ASSERT_EQ(mkdir(path, 0700), 0);
@@ -3629,8 +3776,8 @@ int test_config_save_rename_failure_removes_tmp(void)
 int test_config_save_write_failure_keeps_original(void)
 {
     TEST_BEGIN();
-    const char *path = TEST_TMP_DIR "/nutshell_write_fail.config";
-    const char *tmp = TEST_TMP_DIR "/nutshell_write_fail.config.tmp";
+    const char *path = TEST_TMP("nutshell_write_fail.config");
+    const char *tmp = TEST_TMP("nutshell_write_fail.config.tmp");
     remove(tmp);
     FILE *f = test_fopen_private(path);
     ASSERT_NOT_NULL(f);

@@ -81,6 +81,11 @@ unsigned cmd_classify_mask_session(const char *command, CmdPlatform platform,
  * recognise is not flagged. */
 #define CMD_MASK_SENSITIVE (1u << 4)
 #define CMD_REASON_MAX 64
+/* The one length a class reason is kept at, end to end (ApprovalEntry, the chat
+ * item, CmdRunRow and the details popup), NUL included. A longer reason is cut
+ * on a UTF-8 boundary with "…" (utf8_cut_copy()). The classifier itself may
+ * produce more (nested wrappers); its buffers are sized separately. */
+#define CMD_CLASS_REASON_MAX 128
 
 /* cmd_classify_mask_session() plus the "why". When CMD_MASK_SENSITIVE is set,
  * `reason` gets the first sensitive phrase in token order, bare ("reads

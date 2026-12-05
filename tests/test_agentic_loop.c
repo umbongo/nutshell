@@ -133,6 +133,7 @@ int test_agentic_add_assistant_tool_msg(void)
     ASSERT_STR_EQ(msg->tool_calls[0].name, "web_search");
 
     ai_msg_free(msg);
+    ai_conv_reset(&conv);
     TEST_END();
 }
 
@@ -182,26 +183,25 @@ int test_agentic_add_tool_results(void)
     ASSERT_EQ(m0->parts[1].is_error, 1);
 
     ai_msg_free(m0);
+    ai_conv_reset(&conv);
     TEST_END();
 }
 
-int test_agentic_conversation_full(void)
+/* No cap: the conversation grows past what a fixed array held. */
+int test_agentic_conversation_grows(void)
 {
     TEST_BEGIN();
     AiConversation conv;
     ai_conv_init(&conv, "test-model");
 
-    /* Fill conversation to capacity */
-    for (int i = 0; i < AI_MAX_MESSAGES; i++) {
+    for (int i = 0; i < 80; i++) {
         ASSERT_EQ(ai_conv_add(&conv, AI_ROLE_USER, "msg"), 0);
     }
-    ASSERT_EQ(conv.msg_count, AI_MAX_MESSAGES);
+    ASSERT_EQ(conv.msg_count, 80);
 
-    /* agentic_add_assistant_tool_msg should fail */
-    int rc = agentic_add_assistant_tool_msg(&conv, "text", NULL, 0);
-    ASSERT_EQ(rc, -1);
+    ASSERT_EQ(agentic_add_assistant_tool_msg(&conv, "text", NULL, 0), 0);
+    ASSERT_EQ(conv.msg_count, 81);
 
-    /* agentic_add_tool_results should also fail */
     const char *content = "result";
     AiToolCall calls[1];
     memset(calls, 0, sizeof(calls));
@@ -211,9 +211,10 @@ int test_agentic_conversation_full(void)
     memset(results, 0, sizeof(results));
     results[0].content = (char *)(uintptr_t)content;
     results[0].content_len = strlen(content);
-    rc = agentic_add_tool_results(&conv, calls, results, 1);
-    ASSERT_EQ(rc, -1);
+    ASSERT_EQ(agentic_add_tool_results(&conv, calls, results, 1), 0);
+    ASSERT_EQ(conv.msg_count, 82);
 
+    ai_conv_reset(&conv);
     TEST_END();
 }
 
@@ -393,60 +394,6 @@ int test_agentic_sanitize_exactly_one_object(void)
     TEST_END();
 }
 
-int test_agentic_room_for_tool_round(void)
-{
-    TEST_BEGIN();
-    AiConversation conv;
-    memset(&conv, 0, sizeof(conv));
-    conv.msg_count = 61;
-    ASSERT_EQ(agentic_room_for_tool_round(&conv, NULL), 1);
-    conv.msg_count = 62;
-    ASSERT_EQ(agentic_room_for_tool_round(&conv, NULL), 0);
-    conv.msg_count = 0;
-    ASSERT_EQ(agentic_room_for_tool_round(&conv, NULL), 1);
-    conv.msg_count = AI_MAX_MESSAGES;
-    ASSERT_EQ(agentic_room_for_tool_round(&conv, NULL), 0);
-    ASSERT_EQ(agentic_room_for_tool_round(NULL, NULL), 0);
-    TEST_END();
-}
-
-/* The finish's room (review M1): the assistant tool turn is already stored, so
- * only the results and the reply are still to come. */
-int test_agentic_room_for_finish(void)
-{
-    TEST_BEGIN();
-    AiConversation conv;
-    memset(&conv, 0, sizeof(conv));
-    conv.msg_count = 62;
-    ASSERT_EQ(agentic_room_for_finish(&conv, NULL), 1);
-    conv.msg_count = 63;
-    ASSERT_EQ(agentic_room_for_finish(&conv, NULL), 0);
-    conv.msg_count = 0;
-    ASSERT_EQ(agentic_room_for_finish(&conv, NULL), 1);
-    conv.msg_count = AI_MAX_MESSAGES;
-    ASSERT_EQ(agentic_room_for_finish(&conv, NULL), 0);
-    ASSERT_EQ(agentic_room_for_finish(NULL, NULL), 0);
-
-    /* queued notes count one slot each; an empty queue counts nothing */
-    AiNoteQueue q;
-    memset(&q, 0, sizeof(q));
-    conv.msg_count = 60;
-    q.count = 2;
-    ASSERT_EQ(agentic_room_for_finish(&conv, &q), 1);   /* 60 + 2 + 2 = 64 */
-    conv.msg_count = 61;
-    ASSERT_EQ(agentic_room_for_finish(&conv, &q), 0);   /* 61 + 2 + 2 = 65 */
-    q.count = 1;
-    ASSERT_EQ(agentic_room_for_finish(&conv, &q), 1);   /* 61 + 2 + 1 = 64 */
-    q.count = 0;
-    ASSERT_EQ(agentic_room_for_finish(&conv, &q), 1);
-    TEST_END();
-}
-
-/* The sequence the review ran at 61 messages: the thread's check passes, the
- * turn is stored (62), the finish stores the results (63), relaunches, and the
- * reply is stored (64). The thread's function counts the turn a second time
- * once it is stored, so it said "no room" here and the commands' results were
- * never sent. */
 int test_agentic_finish_sequence_at_61(void)
 {
     TEST_BEGIN();
@@ -456,9 +403,6 @@ int test_agentic_finish_sequence_at_61(void)
         ASSERT_EQ(ai_conv_add(&conv, AI_ROLE_USER, "x"), 0);
     ASSERT_EQ(conv.msg_count, 61);
 
-    /* the stream thread's check, before the turn is stored */
-    ASSERT_EQ(agentic_room_for_tool_round(&conv, NULL), 1);
-
     AiToolCall call;
     memset(&call, 0, sizeof(call));
     snprintf(call.id, sizeof(call.id), "toolu_1");
@@ -467,10 +411,6 @@ int test_agentic_finish_sequence_at_61(void)
     ASSERT_EQ(agentic_add_assistant_tool_msg_ex(&conv, "", NULL, NULL, NULL,
                                                 &call, 1, NULL), 0);
     ASSERT_EQ(conv.msg_count, 62);
-
-    /* the finish's check, with the turn stored */
-    ASSERT_EQ(agentic_room_for_tool_round(&conv, NULL), 0);   /* the old test */
-    ASSERT_EQ(agentic_room_for_finish(&conv, NULL), 1);
 
     static const char out[] = "files";
     AiToolResult res;
@@ -1065,10 +1005,10 @@ int test_ai_conv_add_reply_records_issuer(void)
     ASSERT_EQ(ai_conv_add_reply(&conv, NULL, NULL, 0, NULL, NULL), -1);
     ASSERT_EQ(conv.msg_count, 2);
 
-    /* a full conversation stores nothing */
-    while (conv.msg_count < AI_MAX_MESSAGES) ai_conv_add(&conv, AI_ROLE_USER, "u");
-    ASSERT_EQ(ai_conv_add_reply(&conv, "x", "r", 0, "a", "b"), -1);
-    ASSERT_EQ(conv.msg_count, AI_MAX_MESSAGES);
+    /* a long conversation still takes the reply */
+    while (conv.msg_count < 70) ai_conv_add(&conv, AI_ROLE_USER, "u");
+    ASSERT_EQ(ai_conv_add_reply(&conv, "x", "r", 0, "a", "b"), 0);
+    ASSERT_EQ(conv.msg_count, 71);
     ai_conv_reset(&conv);
     TEST_END();
 }
@@ -1108,23 +1048,7 @@ int test_ai_reasoning_copy_take_compact(void)
     ai_conv_take(&c, &b);
     ASSERT_STR_EQ(c.messages[2].reasoning, "kept thoughts");
     ASSERT_EQ(b.msg_count, 0);
-    ASSERT_NULL(b.messages[2].reasoning);
-
-    /* compact drops the reasoning of removed messages and keeps the rest */
-    AiConversation t;
-    ai_conv_init(&t, "m");
-    ai_conv_add(&t, AI_ROLE_SYSTEM, "sys");
-    AiToolCall call;
-    memset(&call, 0, sizeof(call));
-    snprintf(call.id, sizeof(call.id), "c");
-    snprintf(call.name, sizeof(call.name), "web_fetch");
-    for (int i = 0; i < 4; i++) {
-        ai_conv_add(&t, AI_ROLE_USER, "u");
-        agentic_add_assistant_tool_msg_ex(&t, "", i == 3 ? "last" : "old", NULL, NULL, &call, 1, NULL);
-    }
-    ASSERT_TRUE(ai_conv_compact(&t, 1) > 0);
-    ASSERT_STR_EQ(t.messages[t.msg_count - 1].reasoning, "last");
-    ai_conv_reset(&t);
+    ASSERT_NULL(b.messages);
 
     ai_conv_reset(&a);
     ai_conv_reset(&c);
@@ -1361,8 +1285,8 @@ int test_agentic_results_one_turn(void)
         ASSERT_EQ(conv.msg_count, 0);
         ASSERT_EQ(moved->messages[2].n_parts, 5);
         ASSERT_STR_EQ(moved->messages[2].parts[2].tool_call_id, "call_2");
-        ASSERT_EQ(conv.messages[2].n_parts, 0);
-        ASSERT_NULL(conv.messages[2].parts);
+        ASSERT_NULL(conv.messages);
+        ASSERT_EQ(conv.msg_cap, 0);
         ai_conv_reset(copy);
         ai_conv_reset(moved);
     }
@@ -1371,16 +1295,16 @@ int test_agentic_results_one_turn(void)
     free(moved);
     for (int i = 0; i < 5; i++) free(bufs[i]);
 
-    /* Full: one slot is all a round needs, none left stores nothing. */
+    /* A long conversation: the round is stored, as the 65th message too. */
     AiConversation full;
     ai_conv_init(&full, "m");
-    for (int i = 0; i < AI_MAX_MESSAGES - 1; i++)
+    for (int i = 0; i < 63; i++)
         ai_conv_add(&full, AI_ROLE_USER, "x");
     five_calls(calls, res, bufs);
     ASSERT_EQ(agentic_add_tool_results(&full, calls, res, 5), 0);
-    ASSERT_EQ(full.msg_count, AI_MAX_MESSAGES);
-    ASSERT_EQ(agentic_add_tool_results(&full, calls, res, 5), -1);
-    ASSERT_EQ(full.msg_count, AI_MAX_MESSAGES);
+    ASSERT_EQ(full.msg_count, 64);
+    ASSERT_EQ(agentic_add_tool_results(&full, calls, res, 5), 0);
+    ASSERT_EQ(full.msg_count, 65);
     ai_conv_reset(&full);
     for (int i = 0; i < 5; i++) free(bufs[i]);
 
@@ -1648,9 +1572,9 @@ int test_agentic_results_step_from_return(void)
     TEST_BEGIN();
     ASSERT_EQ((int)agentic_results_step(0), (int)AGENTIC_STEP_GO);
     ASSERT_EQ((int)agentic_results_step(1), (int)AGENTIC_STEP_NOTE);
-    ASSERT_EQ((int)agentic_results_step(-1), (int)AGENTIC_STEP_FULL);
-    ASSERT_EQ((int)agentic_results_step(-2), (int)AGENTIC_STEP_FULL);
-    ASSERT_EQ((int)agentic_results_step(-7), (int)AGENTIC_STEP_FULL);
+    ASSERT_EQ((int)agentic_results_step(-1), (int)AGENTIC_STEP_FAIL);
+    ASSERT_EQ((int)agentic_results_step(-2), (int)AGENTIC_STEP_FAIL);
+    ASSERT_EQ((int)agentic_results_step(-7), (int)AGENTIC_STEP_FAIL);
     TEST_END();
 }
 
@@ -1658,28 +1582,16 @@ int test_agentic_turn_step_from_return(void)
 {
     TEST_BEGIN();
     ASSERT_EQ((int)agentic_turn_step(0), (int)AGENTIC_STEP_GO);
-    /* -1 is "the conversation filled meanwhile"; anything else is a failure
-     * to allocate, which is not a full conversation */
-    ASSERT_EQ((int)agentic_turn_step(-1), (int)AGENTIC_STEP_FULL);
+    /* anything but 0 is a failure to allocate */
+    ASSERT_EQ((int)agentic_turn_step(-1), (int)AGENTIC_STEP_FAIL);
     ASSERT_EQ((int)agentic_turn_step(-2), (int)AGENTIC_STEP_FAIL);
     ASSERT_EQ((int)agentic_turn_step(1), (int)AGENTIC_STEP_FAIL);
     TEST_END();
 }
 
-int test_agentic_stop_row_texts(void)
+int test_agentic_reduced_row_text(void)
 {
     TEST_BEGIN();
-    char buf[128];
-    ASSERT_EQ(agentic_full_row(3, buf, sizeof(buf)) > 0, 1);
-    ASSERT_STR_EQ(buf, "[conversation full: 3 tool call(s) not run; start a New Chat]");
-    agentic_full_row(1, buf, sizeof(buf));
-    ASSERT_STR_EQ(buf, "[conversation full: 1 tool call(s) not run; start a New Chat]");
-    /* a small buffer cuts, never overruns */
-    char tiny[12];
-    memset(tiny, 'x', sizeof(tiny));
-    agentic_full_row(2, tiny, sizeof(tiny));
-    ASSERT_EQ((int)strlen(tiny), 11);
-    ASSERT_EQ(agentic_full_row(2, NULL, 0), 0);
     ASSERT_STR_EQ(AGENTIC_REDUCED_ROW,
                   "[some results were reduced to notes: Nutshell ran out of memory]");
     TEST_END();
@@ -1840,5 +1752,39 @@ int test_conv_thought_sig_owned_copied_moved(void)
 
     ai_conv_reset(&taken);
     ai_conv_reset(&copy);
+    TEST_END();
+}
+
+/* A tool round at 80 messages: the turn and its results are stored. */
+int test_agentic_round_past_64_messages(void)
+{
+    TEST_BEGIN();
+    AiConversation conv;
+    ai_conv_init(&conv, "m");
+    ai_conv_add(&conv, AI_ROLE_SYSTEM, "sys");
+    for (int i = 1; i < 80; i++)
+        ASSERT_EQ(ai_conv_add(&conv, i % 2 ? AI_ROLE_USER : AI_ROLE_ASSISTANT, "x"), 0);
+    ASSERT_EQ(conv.msg_count, 80);
+
+    AiToolCall call;
+    memset(&call, 0, sizeof(call));
+    snprintf(call.id, sizeof(call.id), "toolu_1");
+    snprintf(call.name, sizeof(call.name), "web_search");
+    snprintf(call.input_json, sizeof(call.input_json), "{\"query\":\"q\"}");
+    ASSERT_EQ(agentic_add_assistant_tool_msg_ex(&conv, "", NULL, NULL, NULL,
+                                                &call, 1, NULL), 0);
+    ASSERT_EQ((int)agentic_turn_step(0), (int)AGENTIC_STEP_GO);
+
+    static const char out[] = "found";
+    AiToolResult res;
+    memset(&res, 0, sizeof(res));
+    snprintf(res.tool_use_id, sizeof(res.tool_use_id), "toolu_1");
+    res.content = (char *)(uintptr_t)out;
+    res.content_len = strlen(out);
+    ASSERT_EQ((int)agentic_results_step(agentic_add_tool_results(&conv, &call, &res, 1)),
+              (int)AGENTIC_STEP_GO);
+    ASSERT_EQ(conv.msg_count, 82);
+    ASSERT_EQ(ai_conv_tool_pairs_well_formed(&conv), 1);
+    ai_conv_reset(&conv);
     TEST_END();
 }

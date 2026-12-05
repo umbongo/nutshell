@@ -27,6 +27,18 @@ int test_voice_classify_right_ctrl(void)
     TEST_END();
 }
 
+int test_voice_classify_other_key(void)
+{
+    TEST_BEGIN();
+    const int f7 = VOICE_PTT_OTHER_BASE + 0x76;   /* F7 */
+    ASSERT_EQ(voice_ptt_classify(WM_KEYDOWN, 0x76, 0, f7), VI_PTT_DOWN);
+    ASSERT_EQ(voice_ptt_classify(WM_KEYDOWN, 0x76, REP, f7), VI_PTT_REPEAT);
+    ASSERT_EQ(voice_ptt_classify(WM_KEYUP, 0x76, 0, f7), VI_PTT_UP);
+    ASSERT_EQ(voice_ptt_classify(WM_KEYDOWN, VK_F8, 0, f7), VI_OTHER);
+    ASSERT_EQ(voice_ptt_classify(WM_KEYDOWN, VK_ESCAPE, 0, f7), VI_ESCAPE);
+    TEST_END();
+}
+
 int test_voice_classify_left_ctrl_and_altgr_are_not_ptt(void)
 {
     TEST_BEGIN();
@@ -459,6 +471,30 @@ int test_voice_binding_same(void)
     ASSERT_EQ(voice_binding_same(&a, &b), 0);
     VoiceBinding n1 = { NULL, 1, 1 }, n2 = { NULL, 1, 1 };
     ASSERT_EQ(voice_binding_same(&n1, &n2), 0);
+    TEST_END();
+}
+
+int test_voice_cap_gen(void)
+{
+    TEST_BEGIN();
+    /* only the current generation is accepted */
+    ASSERT_EQ(voice_cap_gen_accept(3, 3), 1);
+    ASSERT_EQ(voice_cap_gen_accept(2, 3), 0);
+    ASSERT_EQ(voice_cap_gen_accept(4, 3), 0);
+    /* no current capture (0): everything is stale, even a 0 message */
+    ASSERT_EQ(voice_cap_gen_accept(0, 0), 0);
+    ASSERT_EQ(voice_cap_gen_accept(3, 0), 0);
+    /* generations wrap in 8 bits and are compared masked */
+    ASSERT_EQ(voice_cap_gen_accept(0x103u, 3), 1);
+    ASSERT_EQ(voice_cap_gen_accept(3, 0x203u), 1);
+    /* next never yields 0 and wraps past the mask */
+    ASSERT_EQ((int)voice_cap_gen_next(0), 1);
+    ASSERT_EQ((int)voice_cap_gen_next(1), 2);
+    ASSERT_EQ((int)voice_cap_gen_next(VOICE_GEN_MASK), 1);
+    /* a level lParam packs the generation above the 16-bit peak */
+    ASSERT_EQ(VOICE_LEVEL_PEAK(VOICE_LEVEL_PACK(32768, 7)), 32768);
+    ASSERT_EQ((int)VOICE_LEVEL_GEN(VOICE_LEVEL_PACK(32768, 7)), 7);
+    ASSERT_EQ(VOICE_LEVEL_PEAK(VOICE_LEVEL_PACK(0, 255)), 0);
     TEST_END();
 }
 

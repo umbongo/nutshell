@@ -49,7 +49,7 @@ typedef struct {
     char    *command;       /* UTF-8, for the clipboard */
     wchar_t *command_w;     /* UTF-16 with CRLF line ends, for the EDIT */
     wchar_t *note_w;        /* UTF-16, "" when there is no note */
-    wchar_t *why_w;         /* UTF-16 "Why: <reason>", "" when not sensitive */
+    wchar_t *why_w;         /* UTF-16 "Why: <class reason>", "" when there is none */
     int why_h;              /* height reserved under the note for it, or 0 */
     int tool;               /* 1 = a tool call's card: the note is the address */
     int note_need_h;        /* height the note and "Why:" line want, uncapped
@@ -484,7 +484,7 @@ void cmd_detail_show(HWND owner, const char *command, const char *note,
     d.command_w = to_wide(command, 1);
     d.note_w = to_wide(note, 0);
     if (reason && reason[0]) {
-        char why[CMD_REASON_MAX + 8];
+        char why[CMD_CLASS_REASON_MAX + 8];
         snprintf(why, sizeof(why), "Why: %s", reason);
         d.why_w = to_wide(why, 0);
     } else {

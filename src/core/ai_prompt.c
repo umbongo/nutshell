@@ -11,6 +11,8 @@
 #include "markdown.h"
 #include "md_table.h"
 #include "exec_scan.h"
+#include "ai_send_window.h"
+#include <limits.h>
 #include <stdarg.h>
 #include <ctype.h>
 #include <stdio.h>
@@ -225,11 +227,27 @@ void ai_conv_init(AiConversation *conv, const char *model)
         snprintf(conv->model, sizeof(conv->model), "%s", model);
 }
 
+int ai_conv_sent_start(const AiConversation *conv)
+{
+    if (!conv || conv->sent_from <= 1) return 1;
+    return conv->sent_from < conv->msg_count ? conv->sent_from : conv->msg_count;
+}
+
+void ai_conv_record_input_ratio(AiConversation *conv, int reported_input_tokens,
+                                int estimated_tokens)
+{
+    if (!conv || reported_input_tokens <= 0 || estimated_tokens <= 0) return;
+    long long r = (long long)reported_input_tokens * 1000 / estimated_tokens;
+    if (r > 1000000) r = 1000000;
+    conv->input_ratio_pm = (int)r;
+}
+
 void ai_conv_reset(AiConversation *conv)
 {
     if (!conv) return;
     for (int i = 0; i < conv->msg_count; i++)
         ai_msg_free(&conv->messages[i]);
+    free(conv->messages);
     free(conv->snapshot);
     char model[64];
     memcpy(model, conv->model, sizeof(model));
@@ -264,10 +282,18 @@ int ai_conv_copy(AiConversation *dst, const AiConversation *src)
     if (dst == src) return 0;
     ai_conv_reset(dst);
     memcpy(dst->model, src->model, sizeof(dst->model));
+    dst->sent_from = src->sent_from;
+    dst->input_ratio_pm = src->input_ratio_pm;
 
     int n = src->msg_count;
     if (n < 0) n = 0;
-    if (n > AI_MAX_MESSAGES) n = AI_MAX_MESSAGES;
+    if (n > src->msg_cap) n = src->msg_cap;
+    if (n > 0) {
+        int cap = n > AI_CONV_INITIAL_CAP ? n : AI_CONV_INITIAL_CAP;
+        dst->messages = (AiMessage *)calloc((size_t)cap, sizeof(AiMessage));
+        if (!dst->messages) return -1;
+        dst->msg_cap = cap;
+    }
     for (int i = 0; i < n; i++) {
         const AiMessage *sm = &src->messages[i];
         AiMessage *m = &dst->messages[i];
@@ -396,10 +422,38 @@ void ai_conv_snapshot_trim(AiConversation *conv)
     conv->snapshot_msg = -1;
 }
 
+/* The allocator ai_conv_reserve() grows with (see ai_conv_set_realloc_for_test). */
+static void *(*g_realloc)(void *, size_t) = realloc;
+
+void ai_conv_set_realloc_for_test(void *(*re)(void *, size_t))
+{
+    g_realloc = re ? re : realloc;
+}
+
+int ai_conv_reserve(AiConversation *conv, int more)
+{
+    if (!conv || more < 0) return -1;
+    if (conv->msg_count + more <= conv->msg_cap) return 0;
+    int cap = conv->msg_cap > 0 ? conv->msg_cap : AI_CONV_INITIAL_CAP;
+    while (cap < conv->msg_count + more) {
+        if (cap > INT_MAX / 2) return -1;
+        cap *= 2;
+    }
+    AiMessage *np = (AiMessage *)g_realloc(conv->messages,
+                                           (size_t)cap * sizeof(AiMessage));
+    if (!np) return -1;
+    /* the new slots start zeroed, like a fresh conversation's */
+    memset(np + conv->msg_cap, 0,
+           (size_t)(cap - conv->msg_cap) * sizeof(AiMessage));
+    conv->messages = np;
+    conv->msg_cap = cap;
+    return 0;
+}
+
 int ai_conv_add(AiConversation *conv, AiRole role, const char *content)
 {
     if (!conv || !content) return -1;
-    if (conv->msg_count >= AI_MAX_MESSAGES) return -1;
+    if (ai_conv_reserve(conv, 1) != 0) return -1;
 
     AiMessage *m = &conv->messages[conv->msg_count];
     m->role = role;
@@ -730,7 +784,9 @@ size_t ai_tool_wire_bytes(const AiConversation *conv, int escaped, int age_keep)
 {
     if (!conv) return 0;
     size_t total = 0;
+    const int sent = ai_conv_sent_start(conv);
     for (int i = 0; i < conv->msg_count; i++) {
+        if (i >= 1 && i < sent) { i = sent - 1; continue; }   /* not sent */
         const AiMessage *m = &conv->messages[i];
         if (m->tool_calls && m->n_tool_calls > 0) {
             total += AI_TOOL_WIRE_MSG;
@@ -763,7 +819,9 @@ int ai_context_estimate_tokens(const AiConversation *conv)
 {
     if (!conv) return 0;
     int total_chars = 0;
+    const int sent = ai_conv_sent_start(conv);
     for (int i = 0; i < conv->msg_count; i++) {
+        if (i >= 1 && i < sent) { i = sent - 1; continue; }   /* not sent */
         const AiMessage *m = &conv->messages[i];
         total_chars += (int)strlen(ai_msg_content(m));
         /* a results turn: what each part sends, its output and its note */
@@ -926,49 +984,6 @@ int ai_format_context_tooltip(int actual_in, int actual_out,
     buf[copy_len] = '\0';
     return (int)copy_len;
 }
-
-int ai_conv_compact(AiConversation *conv, int keep_recent)
-{
-    if (!conv || keep_recent <= 0) return 0;
-    int keep_msgs = keep_recent * 2;
-    if (conv->msg_count <= 1 + keep_msgs) return 0;
-
-    int remove_start = 1;
-    int remove_end = conv->msg_count - keep_msgs;
-    int remove_count = remove_end - remove_start;
-    if (remove_count <= 0) return 0;
-
-    int old_msg_count = conv->msg_count;
-
-    /* Free heap resources (content_overflow, attachment, tool_calls) owned
-     * by the messages being dropped, before their slots are overwritten. */
-    for (int i = remove_start; i < remove_end; i++)
-        ai_msg_free(&conv->messages[i]);
-
-    memmove(&conv->messages[remove_start],
-            &conv->messages[remove_end],
-            (size_t)(conv->msg_count - remove_end) * sizeof(AiMessage));
-    conv->msg_count -= remove_count;
-
-    /* The tail slots now hold stale duplicates of pointers that were just
-     * relocated (or already-freed pointers from the loop above) — clear
-     * them so nothing dangling is left behind. */
-    memset(&conv->messages[conv->msg_count], 0,
-           (size_t)(old_msg_count - conv->msg_count) * sizeof(AiMessage));
-
-    /* The frozen snapshot follows its message down, or goes with it. */
-    if (conv->snapshot_msg >= remove_end) {
-        conv->snapshot_msg -= remove_count;
-    } else if (conv->snapshot_msg >= 0) {
-        free(conv->snapshot);
-        conv->snapshot = NULL;
-        conv->snapshot_len = 0;
-        conv->snapshot_msg = -1;
-    }
-
-    return remove_count;
-}
-
 
 static const char *role_str(AiRole role)
 {
@@ -1221,7 +1236,9 @@ int ai_body_refuses_cut_reasoning(const AiConversation *conv, const char *provid
                                   const char *tools_json)
 {
     if (!conv || !deepseek_reasoning_applies(provider, tools_json)) return 0;
+    const int sent = ai_conv_sent_start(conv);
     for (int i = 0; i < conv->msg_count; i++) {
+        if (i >= 1 && i < sent) { i = sent - 1; continue; }   /* not sent */
         const AiMessage *m = &conv->messages[i];
         if (m->role == AI_ROLE_ASSISTANT && m->reasoning_cut &&
             !turn_as_text(m, tools_json, provider, conv->model) &&
@@ -1450,7 +1467,10 @@ static size_t build_body_core(const AiConversation *conv,
     /* Track whether we emitted at least one message (for comma placement) */
     int emitted = 0;
 
+    const int sent_start = ai_conv_sent_start(conv);
     for (int i = msg_start; i < conv->msg_count; i++) {
+        /* the send marker: messages 1 .. sent_start - 1 are not sent */
+        if (i >= 1 && i < sent_start) { i = sent_start - 1; continue; }
         const AiMessage *msg = &conv->messages[i];
 
         /* ---- A tool turn sent as text: the assistant turn, then the results
@@ -2866,101 +2886,139 @@ int ai_cmd_waiting_text(char *buf, size_t buf_size)
     return snprintf(buf, buf_size, "(waiting for output.)");
 }
 
-/* Append formatted text to the save buffer, never past its end: pos stops at
- * buf_size - 1 once the text no longer fits. */
-static void save_put(char *buf, size_t buf_size, size_t *pos,
-                     const char *fmt, ...)
+/* The save text under construction: a heap string that grows as it is
+ * written (no cap). oom is set by the first failed allocation. */
+typedef struct {
+    char *p;
+    size_t len, cap;
+    int oom;
+} SaveBuf;
+
+/* Append formatted text, growing the buffer to fit. */
+static void save_put(SaveBuf *sb, const char *fmt, ...)
 {
-    if (*pos + 1 >= buf_size) return;
+    if (sb->oom) return;
     va_list ap;
     va_start(ap, fmt);
-    int n = vsnprintf(buf + *pos, buf_size - *pos, fmt, ap);
+    va_list ap2;
+    va_copy(ap2, ap);
+    int n = vsnprintf(NULL, 0, fmt, ap);
     va_end(ap);
-    if (n < 0) return;
-    size_t room = buf_size - *pos - 1;
-    *pos += (size_t)n < room ? (size_t)n : room;
+    if (n < 0) { va_end(ap2); return; }
+    size_t need = sb->len + (size_t)n + 1;
+    if (need > sb->cap) {
+        size_t cap = sb->cap ? sb->cap : 4096;
+        while (cap < need) cap *= 2;
+        char *np = (char *)realloc(sb->p, cap);
+        if (!np) { sb->oom = 1; va_end(ap2); return; }
+        sb->p = np;
+        sb->cap = cap;
+    }
+    (void)vsnprintf(sb->p + sb->len, sb->cap - sb->len, fmt, ap2);
+    va_end(ap2);
+    sb->len += (size_t)n;
 }
 
 /* The calls of an assistant turn, one line each: "$ <command>" for a
  * run_command call whose input reads, "[tool: <name>]" for anything else. */
-static void save_put_calls(char *buf, size_t buf_size, size_t *pos,
-                           const AiMessage *msg)
+static void save_put_calls(SaveBuf *sb, const AiMessage *msg)
 {
     for (int t = 0; msg->tool_calls && t < msg->n_tool_calls; t++) {
         const AiToolCall *tc = &msg->tool_calls[t];
         char cmd[RUNCMD_COMMAND_MAX + 1];
         if (strcmp(tc->name, RUNCMD_TOOL_NAME) == 0 &&
             runcmd_describe(tc->input_json, cmd, sizeof(cmd)))
-            save_put(buf, buf_size, pos, "$ %s\n", cmd);
+            save_put(sb, "$ %s\n", cmd);
         else
-            save_put(buf, buf_size, pos, "[tool: %s]\n", tc->name);
+            save_put(sb, "[tool: %s]\n", tc->name);
     }
 }
 
 /* One part of a results turn as an output block: head, the omission marker
  * when the output was cut, tail, then Nutshell's note. */
-static void save_put_part(char *buf, size_t buf_size, size_t *pos,
-                          const ToolView *v, size_t omit_at, size_t omitted)
+static void save_put_part(SaveBuf *sb, const ToolView *v, size_t omit_at,
+                          size_t omitted)
 {
-    save_put(buf, buf_size, pos, "--- Output (%s) ---\n", v->name);
+    save_put(sb, "--- Output (%s) ---\n", v->name);
     if (v->content_len > 0) {
         if (omitted > 0 && omit_at <= v->content_len) {
-            save_put(buf, buf_size, pos, "%.*s\n", (int)omit_at, v->content);
-            save_put(buf, buf_size, pos, RUNCMD_OMIT_MARKER_FMT "\n", omitted);
-            save_put(buf, buf_size, pos, "%.*s\n",
-                     (int)(v->content_len - omit_at), v->content + omit_at);
+            save_put(sb, "%.*s\n", (int)omit_at, v->content);
+            save_put(sb, RUNCMD_OMIT_MARKER_FMT "\n", omitted);
+            save_put(sb, "%.*s\n", (int)(v->content_len - omit_at),
+                     v->content + omit_at);
         } else {
-            save_put(buf, buf_size, pos, "%.*s\n", (int)v->content_len,
-                     v->content);
+            save_put(sb, "%.*s\n", (int)v->content_len, v->content);
         }
     }
     if (v->note[0])
-        save_put(buf, buf_size, pos, "%s\n", v->note);
-    save_put(buf, buf_size, pos, "\n");
+        save_put(sb, "%s\n", v->note);
+    save_put(sb, "\n");
 }
 
-size_t ai_build_save_text(const AiConversation *conv,
-                           char *const *thinking, int show_thinking,
-                           char *buf, size_t buf_size)
+char *ai_build_save_text(const AiConversation *conv, char *const *thinking,
+                         int n_thinking, int include_thinking,
+                         size_t *len_out)
 {
-    if (!conv || !buf || buf_size == 0) return 0;
+    if (len_out) *len_out = 0;
+    if (!conv) return NULL;
 
-    size_t pos = 0;
-    buf[0] = '\0';
-
-    save_put(buf, buf_size, &pos, "AI Assist Conversation\n"
+    SaveBuf sb = {0};
+    save_put(&sb, "AI Assist Conversation\n"
              "Model: %s\n"
              "========================================\n\n",
              conv->model);
 
-    for (int i = 1; i < conv->msg_count && pos + 1 < buf_size; i++) {
+    const int sent_start = ai_conv_sent_start(conv);
+    for (int i = 1; i < conv->msg_count && !sb.oom; i++) {
         const AiMessage *msg = &conv->messages[i];
 
+        if (i == sent_start && sent_start > 1)
+            save_put(&sb, "%s\n\n", AI_SEND_DIVIDER_TEXT);
         if (msg->role == AI_ROLE_USER) {
-            save_put(buf, buf_size, &pos, "--- You ---\n%s\n\n",
-                     ai_msg_content(msg));
+            save_put(&sb, "--- You ---\n%s\n\n", ai_msg_content(msg));
         } else if (msg->role == AI_ROLE_ASSISTANT) {
-            if (show_thinking && thinking && thinking[i] &&
-                thinking[i][0]) {
-                save_put(buf, buf_size, &pos, "--- Thinking ---\n%s\n\n",
-                         thinking[i]);
+            if (include_thinking && thinking && i < n_thinking &&
+                thinking[i] && thinking[i][0]) {
+                save_put(&sb, "--- Thinking ---\n%s\n\n", thinking[i]);
             }
-            save_put(buf, buf_size, &pos, "--- AI ---\n%s\n",
-                     ai_msg_content(msg));
-            save_put_calls(buf, buf_size, &pos, msg);
-            save_put(buf, buf_size, &pos, "\n");
+            save_put(&sb, "--- AI ---\n%s\n", ai_msg_content(msg));
+            save_put_calls(&sb, msg);
+            save_put(&sb, "\n");
         } else if (msg->role == AI_ROLE_TOOL && msg->parts &&
                    msg->n_parts > 0) {
             for (int k = 0; k < msg->n_parts; k++) {
                 ToolView tv = tool_view_get(msg, k);
-                save_put_part(buf, buf_size, &pos, &tv, msg->parts[k].omit_at,
+                save_put_part(&sb, &tv, msg->parts[k].omit_at,
                               msg->parts[k].omitted_bytes);
             }
         }
     }
 
-    buf[pos < buf_size ? pos : buf_size - 1] = '\0';
-    return pos < buf_size ? pos : buf_size - 1;
+    if (sb.oom) {
+        free(sb.p);
+        return NULL;
+    }
+    if (len_out) *len_out = sb.len;
+    return sb.p;
+}
+
+int ai_thinking_any(const AiConversation *conv, char *const *thinking,
+                    int n_thinking)
+{
+    if (!conv || !thinking) return 0;
+    for (int i = 1; i < conv->msg_count && i < n_thinking; i++)
+        if (conv->messages[i].role == AI_ROLE_ASSISTANT && thinking[i] &&
+            thinking[i][0])
+            return 1;
+    return 0;
+}
+
+AiSaveThinking ai_save_thinking_plan(int pref, int has_thinking)
+{
+    if (!has_thinking) return AI_SAVE_THINKING_OMIT;
+    if (pref == AI_SAVE_REASONING_YES) return AI_SAVE_THINKING_INCLUDE;
+    if (pref == AI_SAVE_REASONING_NO) return AI_SAVE_THINKING_OMIT;
+    return AI_SAVE_THINKING_ASK;
 }
 
 void ai_build_auth_headers(const char *provider, const char *api_key,

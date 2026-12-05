@@ -2,7 +2,7 @@
 
 # Nutshell SSH
 
-**Version**: v1.3.14 \
+**Version**: v1.3.17 \
 **Author**: Thomas Sulkiewicz
 
 ## Overview
@@ -23,7 +23,7 @@ The standout feature: an integrated AI panel that sits alongside your terminal s
 - **Safety controls** — one policy scale (Read › Unknown › Write › Critical) for how far the AI is *allowed* to go, plus an **Auto-approve** button that lets it run commands up to that level without asking — sits directly above the input, next to a context-usage meter
 - **Guided empty states** — the panel always opens: it shows starter suggestions with nothing to ask yet, a button straight to Settings when no API key is set, and a button to the Session Manager when no session is connected
 
-**Voice input** (off by default; Settings > Voice, needs the AI assistant): with the AI panel focused, press **Right Shift** (or choose Right Ctrl, F8 or F9, or Hold to talk mode, in Settings), speak, and press it again to stop. The recording is sent to the speech-to-text provider you pick (your AI provider's, or OpenAI, Groq, Mistral, Gemini or a custom endpoint) and the transcript appears in the message box for you to review and send with Enter; tick "Send automatically when I finish speaking" in Settings > Voice and it goes straight through the chat's normal send path instead, so every approval works as before. With OpenAI or Mistral the words appear in the box as you speak (live, up to 10 minutes; typing is paused until the last words arrive, and pressing Send stops the recording and sends once they are in); if the live connection fails, the whole recording is transcribed once when you stop. Settings > Voice has a Live model row for those two providers. **Esc** with the AI panel focused cancels and removes the recording's words; in the terminal Esc goes to the terminal. Settings > Voice has a Microphone gain slider and a level meter (Test runs until you stop it), and Language defaults to English (UK), with British spelling where the provider supports it (Other... takes any ISO 639-1 language). Nothing of the audio code is loaded while voice is off, and Right Shift keeps its usual chords (capitals, Shift+click, Shift+arrows, Ctrl+Shift+C).
+**Voice input** (off by default; Settings > Voice, needs the AI assistant): with the AI panel focused, press **Right Shift** (or choose Right Ctrl, F8 or F9, or Other... for another key such as F7, Pause, Scroll Lock or Insert, or Hold to talk mode, in Settings), speak, and press it again to stop. The recording is sent to the speech-to-text provider you pick (your AI provider's, or OpenAI, Groq, Mistral, Gemini or a custom endpoint) and the transcript appears in the message box for you to review and send with Enter; tick "Send automatically when I finish speaking" in Settings > Voice and it goes straight through the chat's normal send path instead, so every approval works as before. With OpenAI or Mistral the words appear in the box as you speak (live, up to 10 minutes; typing is paused until the last words arrive, and pressing Send stops the recording and sends once they are in); if the live connection fails, the whole recording is transcribed once when you stop. Settings > Voice has a Live model row for those two providers. **Esc** with the AI panel focused cancels and removes the recording's words; in the terminal Esc goes to the terminal. Settings > Voice has a Microphone gain slider and a level meter (Test runs until you stop it), and Language defaults to English (UK), with British spelling where the provider supports it (Other... takes any ISO 639-1 language). Nothing of the audio code is loaded while voice is off, and Right Shift keeps its usual chords (capitals, Shift+click, Shift+arrows, Ctrl+Shift+C).
 
 ## Pre-built Binary
 
@@ -185,7 +185,7 @@ Only one option may be given at a time, except `--theme`, which goes with `--ui-
 
 - **File**: New Session, Close Tab, Session Manager..., Disconnect, Start Logging, Stop Logging, Save AI Chat..., Exit
 - **Edit**: Copy, Paste, Select All, Send Key, Settings...
-- **View**: AI Assist, Undock AI Assist, Fullscreen (the two AI Assist items, and File > Save AI Chat..., are present only while the AI assistant is enabled, see [AI Assistant > Provider](#ai-assistant--provider))
+- **View**: AI Assist, Undock AI Assist, AI Approval (the approval level and Auto, the same choice as the panel's pill), Fullscreen (the AI Assist and AI Approval items, and File > Save AI Chat..., are present only while the AI assistant is enabled, see [AI Assistant > Provider](#ai-assistant--provider))
 - **Help**: Keyboard Shortcuts..., User Guide, Mark Issue, Open Debug Log Folder, About
 
 ### Settings
@@ -254,6 +254,8 @@ There is no on/off switch here. Start or stop logging for one tab with **File > 
 #### AI Assistant > Behaviour
 - **Max terminal lines** — how much of the terminal the assistant reads as context, from 1 to 50,000 lines (default: 1,000). Each line becomes part of the context sent with every message: a larger window gives the assistant more of your session to reason about, at a proportionate cost in tokens. It can read no more than the tab keeps, which is Scrollback lines plus the rows on screen.
 - **System instructions** — global instructions included in every AI conversation (a session's AI Notes are sent after them and add detail for one server)
+- **Let the AI type at a prompt inside full-screen programs** — on (default): queued AI commands run at a shell prompt inside a full-screen program such as tmux, which lets a batch work in a tmux pane. Off: a batch waiting on a full-screen program stalls for 3 seconds and then says so, rather than typing into it
+- **Include thinking when saving a chat** — Yes, No or Ask (default, asks at each save)
 - **Thinking display** — how the Thinking row of a reply shows the model's reasoning: Automatic (default; the last 25 lines while a reply streams, collapsed once it has finished), Always collapsed, Always compact (the last four lines), Always extended (the last 25 lines) or Always open (all of it). Clicking a Thinking row in the chat cycles the same choice and saves it; Automatic is the reset; see [Thought Process](#thought-process)
 - **Render AI markdown** — format AI replies as markdown; turn off to see raw text. Headings, list/blockquote markers, and table header text pick up the theme's link hue, and code (inline and fenced) picks up the theme's info hue, so the structure of a reply reads at a glance
 - **Tool approval timeout** — how long a tool approval card waits before it expires: 15 to 3,600 seconds, 0 to wait until you answer (default: 60). See [Tool Calls](#tool-calls)
@@ -275,9 +277,8 @@ The AI assistant can see the recent history of your terminal output (1,000 lines
 
 #### Header
 
-- The session name, in the title font
-- The panel's **status**, right after the session name and the full width up to the buttons: the activity dot and word (Processing, Thinking, Responding, Executing, Waiting) and any status note (Continuing, Retrying, Running 2/3 · waiting for prompt, the voice notes). It is cut with an ellipsis only when the header cannot hold it all, and hovering it shows the full text. The model name is on each reply and in the context meter's tooltip, not in the header
-- Three icon buttons, each with a tooltip: **New chat** (clear the conversation and start fresh), **Save chat** (export the conversation as a plain text file), and **Undock/Dock** (pop the panel into its own window, or dock it back into the main frame)
+- The panel's **status**, from the left edge and the full width up to the buttons: the activity dot and word (Processing, Thinking, Responding, Executing, Waiting) and any status note (Continuing, Retrying, Running 2/3 · waiting for prompt, the voice notes). It is cut with an ellipsis only when the header cannot hold it all, and hovering it shows the full text. The session name is not in the header (a floating panel's title bar names it); the model name is on each reply and in the context meter's tooltip
+- Three icon buttons, each with a tooltip: **New chat** (clear the conversation and start fresh), **Save chat** (export the conversation as a plain text file; with **Include thinking when saving a chat** on Ask it first asks whether the model's thinking goes into the file), and **Undock/Dock** (pop the panel into its own window, or dock it back into the main frame)
 
 #### Status Line
 
@@ -288,7 +289,7 @@ A line above the input box, always visible once a session is connected:
   - **Auto-approve** runs commands up to the level without asking — the stops it covers turn solid. Turning it on at Critical (or moving to Critical while it is on) asks you to confirm first. A reply that arrives while its tab is hidden always waits for you, so keep the tab shown to let the panel work unattended
 
   The control takes its colour from the level (green at Read, blue at Unknown, amber at Write, red at Critical), so a permissive session stays visible at a glance. On a narrow panel the labels shorten to **R U W C** and **Auto**; hover any stop or the button for a short description. A new session starts from **Allowed** / **Auto-approve by default** in Settings under AI Assistant > Behaviour; clicking here only changes the current session
-- **Context meter** — a small bar plus `used / limit` numbers showing how much of the model's context window the conversation is using; hover it for the exact token counts and the model. Status notes no longer appear here; they are in the header (above)
+- **Context meter** — a small bar plus `used / limit` numbers showing how much of the model's context window the conversation is using; hover it for the exact token counts and the model. Status notes no longer appear here; they are in the header (above). A conversation has no message cap: when it nears the model's context window the oldest turns stop being sent, stay readable above a divider that says "earlier messages not sent", and the meter drops after the next reply
 
 #### Sending Messages
 
@@ -399,7 +400,7 @@ Global **System instructions** (Settings > AI Assistant > Behaviour) are include
 
 ### Session Logging
 
-A session writes a log file with ANSI escape codes stripped (plain text only). Start it for one tab with **File > Start Logging** (stop with **Stop Logging**) or by clicking the tab's **[L]** button. Setting `"logging_enabled": true` in `nutshell.config` starts a log for every session as it connects; Settings has no control for it.
+A session writes a log file with ANSI escape codes stripped (plain text only). Start it for one tab with **File > Start Logging** (stop with **Stop Logging**) or by clicking the tab's **[L]** button. Setting `"logging_enabled": true` in `nutshell.config` starts a log for every session as it connects; Settings has no control for it. If the log file cannot be opened (an unwritable folder, say), the connection goes ahead and a yellow line in the terminal says so.
 
 - Log files are named `<Log Name Format>_<name>.log` under the configured Log Directory — `<name>` is the session's profile name, falling back to its host. Log Name Format is a strftime format string (default: `%Y-%m-%d_%H-%M-%S`, e.g. `2026-09-07_14-30-00_myserver.log`). An empty or invalid format falls back to the default.
 - The **[L]** button on a tab is green while that tab is logging and grey otherwise; click it to start or stop the log for that tab

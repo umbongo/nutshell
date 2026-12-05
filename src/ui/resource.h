@@ -1,8 +1,8 @@
 #ifndef NUTSHELL_RESOURCE_H
 #define NUTSHELL_RESOURCE_H
 
-#define APP_VERSION        "1.3.14"
-#define APP_VERSION_BINARY  1,3,14,0
+#define APP_VERSION        "1.3.17"
+#define APP_VERSION_BINARY  1,3,17,0
 
 #define IDI_APPICON         100
 #define IDD_SESSION_MANAGER 101
@@ -26,6 +26,8 @@
 #define IDM_VIEW_AI_CHAT      2020
 #define IDM_VIEW_FULLSCREEN   2021
 #define IDM_VIEW_AI_UNDOCK    2022
+#define IDM_VIEW_AI_LEVEL_BASE 2023 /* View > AI Approval: 2023..2026 = Read..Critical */
+#define IDM_VIEW_AI_AUTO      2027  /* View > AI Approval > Auto-approve */
 #define IDM_HELP_GUIDE        2029
 #define IDM_ABOUT             2030
 #define IDM_HELP_MARK_ISSUE   2031  /* Help > Mark Issue (Ctrl+Shift+M): snapshot + recorder dump */
@@ -150,7 +152,10 @@
 #define IDC_VOICE_AI_VOICE       3125 /* AI speech: voice (editable combo) */
 #define IDC_VOICE_AI_MODEL       3126 /* AI speech: model (editable combo) */
 #define IDC_VOICE_AI_STYLE       3127 /* AI speech: accent and style (multi-line edit) */
+#define IDC_VOICE_PTT_KEY_OTHER  3129 /* the Other push-to-talk key box, shown while "Other..." is picked */
 #define IDC_VOICE_MUTE_SPEAKING  3128 /* Conversation: "Mute the microphone while a reply is spoken" tickbox */
 #define IDC_CLEAR_SCROLLBACK     3131 /* Settings: let clear erase the scrollback checkbox */
+#define IDC_AI_FULLSCREEN_TYPING 3132 /* Settings: "Let the AI type at a prompt inside full-screen programs (tmux)" tickbox */
+#define IDC_AI_SAVE_REASONING    3130 /* Settings: "Include thinking when saving a chat" combo (Ask each time, Yes, No) */
 
 #endif

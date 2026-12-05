@@ -325,6 +325,31 @@ static const SettingsHelp k_help[SH_COUNT] = {
       "Default: Automatic.",
       "Automatic",
       0, 0, 0u),
+    E(SH_AI_FULLSCREEN_TYPING, SETTINGS_PAGE_AI_BEHAVIOUR, SH_KIND_SETTING,
+      "Let the AI type at a prompt inside full-screen programs (tmux)",
+      NULL,
+      "Let the AI type at a prompt inside full-screen programs (tmux)\n\n"
+      "Lets queued AI commands run at a shell prompt inside tmux and "
+      "similar programs. Untick it if a program such as vim shows a line "
+      "that looks like a shell prompt: the AI would then type its command "
+      "into that program. You can tell it happened when AI commands appear "
+      "inside vim, less or another program instead of at the shell. With "
+      "it off, the AI waits while a full-screen program is open and the "
+      "panel asks you to leave the program or press Stop. The open AI "
+      "panel changes when you press Save.\nDefault: on.",
+      "on",
+      0, 0, 0u),
+    E(SH_AI_SAVE_REASONING, SETTINGS_PAGE_AI_BEHAVIOUR, SH_KIND_SETTING,
+      "Include thinking when saving a chat",
+      NULL,
+      "Include thinking when saving a chat\n\n"
+      "Chooses whether Save AI Chat writes the AI's thinking into the file "
+      "beside its replies. Ask each time shows a question when you press "
+      "Save and the chat has thinking in it; Yes always includes it; No "
+      "never does. A chat with no thinking is saved without asking.\n"
+      "Default: Ask each time.",
+      "Ask each time",
+      0, 0, 0u),
     E(SH_AI_POLICY_ALLOWED, SETTINGS_PAGE_AI_BEHAVIOUR, SH_KIND_SETTING,
       "Allowed:",
       NULL,
@@ -500,7 +525,8 @@ static const SettingsHelp k_help[SH_COUNT] = {
       "Push-to-talk key:",
       NULL,
       "Push-to-talk key:\n\nThe key you press to speak while the AI panel "
-      "has focus: Right Shift, Right Ctrl, F8 or F9. Right Shift chords "
+      "has focus: Right Shift, Right Ctrl, F8 or F9, or Other... to type a key "
+      "name such as F7, Pause, Scroll Lock or Insert. Right Shift chords "
       "such as a capital letter, Shift+click, Shift+Insert, Shift+arrows "
       "and Ctrl+Shift+C keep working as they always did, because the "
       "microphone opens only on a clean press of the key alone; a press with "
@@ -509,6 +535,16 @@ static const SettingsHelp k_help[SH_COUNT] = {
       "hold it cancels the recording; in Toggle the recording carries on.\n"
       "Default: Right Shift.",
       "Right Shift",
+      0, 0, 0u),
+    E(SH_VOICE_PTT_KEY_OTHER, SETTINGS_PAGE_VOICE, SH_KIND_SETTING,
+      "Other key:",
+      NULL,
+      "Other key:\n\nType the name of the key to use for push-to-talk: F1 to "
+      "F24 (not F10, which Windows keeps for the menu bar, nor F11, which is Fullscreen), Pause, Scroll Lock "
+      "or Insert. Keys that type text are not offered, because the key is "
+      "taken whenever the AI panel has focus. A name that is not recognised "
+      "is not saved and the key stays as it was.\nDefault: empty.",
+      "empty",
       0, 0, 0u),
     E(SH_VOICE_PTT_MODE, SETTINGS_PAGE_VOICE, SH_KIND_SETTING,
       "Key mode:",

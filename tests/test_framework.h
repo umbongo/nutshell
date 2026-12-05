@@ -27,6 +27,38 @@
 #define TEST_TMP_DIR "/tmp"
 #endif
 
+/* Per-run scratch path: TEST_TMP_DIR + "/p<pid>_" + name.  Fixed names in the
+ * shared temp directory collide when several worktrees or runs test at once;
+ * the process id keeps each run's files apart.  The result lives in one of 32
+ * rotating buffers, so keep it only while the test runs (not across calls
+ * that make 32 more).  Create with test_fopen_private(), remove when done. */
+#ifdef _WIN32
+#include <process.h>
+#define TEST_GETPID() ((long)_getpid())
+#else
+#include <unistd.h>
+#define TEST_GETPID() ((long)getpid())
+#endif
+static inline const char *test_tmp_path(const char *name)
+{
+    static char ring[32][320];
+    static unsigned next;
+    char *b = ring[next++ % 32u];
+    (void)snprintf(b, sizeof ring[0], "%s/p%ld_%s", TEST_TMP_DIR, TEST_GETPID(), name);
+    return b;
+}
+/* The file-name prefix test_tmp_path() puts before NAME, for tests that scan
+ * the directory for files a function created beside theirs. */
+static inline const char *test_tmp_prefix(void)
+{
+    static char pre[32];
+    (void)snprintf(pre, sizeof pre, "p%ld_", TEST_GETPID());
+    return pre;
+}
+#define TEST_TMP(name) test_tmp_path(name)
+/* Just the file name (no directory) of TEST_TMP(name). */
+#define TEST_TMP_NAME(name) (test_tmp_path(name) + strlen(TEST_TMP_DIR) + 1)
+
 /* Create a scratch file for writing, readable and writable only by its owner.
  * A plain fopen() creates with 0666 masked by the umask, which on a shared
  * machine can leave a world-writable file behind -- and which CodeQL's

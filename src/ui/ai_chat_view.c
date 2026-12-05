@@ -14,6 +14,7 @@
 
 #ifdef _WIN32
 #include <stdio.h>
+#include <stdlib.h>
 
 /* Subclass for owner-drawn buttons: suppress WM_ERASEBKGND to prevent
  * white flicker during parent resize.  WM_DRAWITEM already fills the
@@ -139,12 +140,39 @@ void ai_chat_start_indicator(AiChatData *d, const char *base)
 /* Free all thinking history entries. */
 void ai_chat_thinking_history_clear(AiChatData *d)
 {
-    for (int i = 0; i < AI_MAX_MESSAGES; i++) {
+    for (int i = 0; i < d->thinking_cap; i++)
         free(d->thinking_history[i]);
-        d->thinking_history[i] = NULL;
-    }
+    free(d->thinking_history);
+    d->thinking_history = NULL;
+    d->thinking_cap = 0;
     d->stream_thinking[0] = '\0';
     d->stream_thinking_len = 0;
+}
+
+int ai_chat_thinking_set(AiChatData *d, int idx, const char *text)
+{
+    if (!d || idx < 0) return -1;
+    char *copy = NULL;
+    if (text) {
+        copy = _strdup(text);
+        if (!copy) return -1;
+    }
+    if (idx >= d->thinking_cap) {
+        int cap = d->thinking_cap > 0 ? d->thinking_cap : AI_CONV_INITIAL_CAP;
+        while (cap <= idx) cap *= 2;
+        char **np = (char **)realloc(d->thinking_history,
+                                     (size_t)cap * sizeof(char *));
+        if (!np) {
+            free(copy);
+            return -1;
+        }
+        for (int i = d->thinking_cap; i < cap; i++) np[i] = NULL;
+        d->thinking_history = np;
+        d->thinking_cap = cap;
+    }
+    free(d->thinking_history[idx]);
+    d->thinking_history[idx] = copy;
+    return 0;
 }
 
 /* Rebuild the chat display from the conversation history.
@@ -165,6 +193,7 @@ void ai_chat_rebuild_display(AiChatData *d)
      * messages replayed) is painted by chat_listview as the empty/no-key/
      * no-session state instead (see ai_chat_update_panel_state()). */
     chat_rebuild_replay(&d->msg_list, &d->conv, d->thinking_history,
+                        d->thinking_cap,
                         d->active_state ? &d->active_state->run_log : NULL,
                         d->active_state ? &d->active_state->batches : NULL);
 
@@ -221,8 +250,7 @@ void ai_chat_draw_header_icon_button(LPDRAWITEMSTRUCT dis,
     ns_icon_draw(hdc, icon, &rc, fg, (UINT)dpi);
 }
 
-/* The one-word activity status the header shows next to the session name;
- * "" while idle. */
+/* The one-word activity status the header shows; "" while idle. */
 static const char *ai_chat_header_word(const AiChatData *d)
 {
     switch (d->activity.phase) {
@@ -260,21 +288,27 @@ static int ai_chat_header_widen(const char *u, wchar_t *w, int cap)
 
 #define HEADER_TEXT_MAX 300
 
+/* The activity dot's diameter, px; the width below and the paint both come
+ * from it. */
+static int ai_chat_header_dot_sz(const AiChatData *d)
+{
+    return ns_scale(6, d->dpi);
+}
+
 /* Width of the activity dot and the gap after it; 0 while idle. */
 static int ai_chat_header_dot_w(const AiChatData *d)
 {
     if (d->activity.phase == ACTIVITY_IDLE) return 0;
-    return ns_scale(6, d->dpi) + ns_scale(SP_XS, d->dpi);
+    return ai_chat_header_dot_sz(d) + ns_scale(SP_XS, d->dpi);
 }
 
-/* Header geometry, shared by ai_chat_relayout() (buttons and the session
- * label), ai_chat_header_sync() (the label and the status tooltip, as the
- * status comes and goes) and the header paint: measures the session name
- * (FONT_TITLE, the label's own font) and the status (the activity dot, if
- * any, plus the picked text in FONT_CAPTION), then lets ai_header_layout()
- * place the row so the status follows the name and can never land under the
- * buttons. `hdc` may be NULL (an unclipped name and no status are assumed);
- * pass a real one for accurate sizes. */
+/* Header geometry, shared by ai_chat_relayout() (the buttons),
+ * ai_chat_header_sync() (the status tooltip, as the status comes and goes)
+ * and the header paint: measures the status (the activity dot, if any,
+ * plus the picked text in FONT_CAPTION), then lets ai_header_layout() place
+ * the row so the status starts at the left pad and can never land under the
+ * buttons. `hdc` may be NULL (no status is assumed); pass a real one for
+ * accurate sizes. */
 static void ai_chat_header_layout(AiChatData *d, NsRect header, HDC hdc,
                                   AiHeaderLayout *out)
 {
@@ -285,34 +319,16 @@ static void ai_chat_header_layout(AiChatData *d, NsRect header, HDC hdc,
     m.gap          = pad_sm;
     m.btn_h        = ns_scale(SZ_CTRL_H, d->dpi);
     m.buttons_w    = 3 * m.btn_h + 2 * pad_sm;
-    m.name_w       = header.w;
-    m.min_name_w   = 0;
     m.status_w     = 0;
     m.min_status_w = 0;
 
     if (hdc) {
-        SIZE sz = {0, 0};
-        HFONT title = ns_font(FONT_TITLE, d->dpi);
-        HGDIOBJ old = title ? SelectObject(hdc, title) : NULL;
-
-        /* A little slack so the label's own ellipsis never trims a name
-         * that the layout has judged to fit. */
-        int nlen = (int)strlen(d->session_name);
-        if (nlen > 0) GetTextExtentPoint32A(hdc, d->session_name, nlen, &sz);
-        m.name_w = sz.cx + ns_scale(SP_XS, d->dpi) / 2;
-        /* The name is never narrowed below its first ~8 characters. */
-        sz.cx = 0; sz.cy = 0;
-        if (nlen > 0)
-            GetTextExtentPoint32A(hdc, d->session_name, nlen < 8 ? nlen : 8, &sz);
-        m.min_name_w = sz.cx;
-
         const char *text = ai_chat_header_text(d, NULL);
         if (text) {
+            SIZE sz = {0, 0};
             wchar_t w[HEADER_TEXT_MAX];
             int wl = ai_chat_header_widen(text, w, HEADER_TEXT_MAX);
-            HFONT cap = ns_font(FONT_CAPTION, d->dpi);
-            if (cap) SelectObject(hdc, cap);
-            sz.cx = 0; sz.cy = 0;
+            HGDIOBJ old = SelectObject(hdc, ns_font(FONT_CAPTION, d->dpi));
             if (wl > 0) GetTextExtentPoint32W(hdc, w, wl, &sz);
             int dot_w = ai_chat_header_dot_w(d);
             m.status_w = dot_w + sz.cx + ns_scale(SP_XS, d->dpi) / 2;
@@ -321,26 +337,10 @@ static void ai_chat_header_layout(AiChatData *d, NsRect header, HDC hdc,
             GetTextExtentPoint32W(hdc, L"mmm", 3, &three);
             m.min_status_w = dot_w + three.cx;
             if (m.min_status_w > m.status_w) m.min_status_w = m.status_w;
+            if (old) SelectObject(hdc, old);
         }
-        if (old) SelectObject(hdc, old);
     }
     ai_header_layout(&m, out);
-}
-
-/* Move the session label to the rect the header layout gives it (only when
- * it changed, so a paint that finds nothing to do moves nothing). */
-static void ai_chat_header_place_label(AiChatData *d, const AiHeaderLayout *hl)
-{
-    if (!d->hSessionLabel) return;
-    RECT cur;
-    GetWindowRect(d->hSessionLabel, &cur);
-    MapWindowPoints(NULL, d->hwnd, (POINT *)&cur, 2);
-    if (cur.left == hl->name.x && cur.top == hl->name.y &&
-        cur.right - cur.left == hl->name.w &&
-        cur.bottom - cur.top == hl->name.h)
-        return;
-    MoveWindow(d->hSessionLabel, hl->name.x, hl->name.y, hl->name.w,
-               hl->name.h, TRUE);
 }
 
 /* Move the header status's tooltip tool onto the status slot (an empty rect
@@ -365,19 +365,18 @@ static void ai_chat_header_tip_update(AiChatData *d, const AiHeaderLayout *hl)
     SendMessage(d->hTooltip, TTM_NEWTOOLRECT, 0, (LPARAM)&ti);
 }
 
-/* Re-place the session label for the current status. Called before
- * the panel paints: the word (and so the name's room) changes with the
- * phase, between resizes. */
+/* Re-place the status tooltip for the current status. Called before
+ * the panel paints: the word (and so its width) changes with the phase,
+ * between resizes. */
 void ai_chat_header_sync(AiChatData *d)
 {
-    if (!d || !d->hwnd || !d->hSessionLabel) return;
+    if (!d || !d->hwnd) return;
     AiPanelLayout l;
     ai_chat_compute_layout(d, &l);
     HDC hdc = GetDC(d->hwnd);
     AiHeaderLayout hl;
     ai_chat_header_layout(d, l.header, hdc, &hl);
     if (hdc) ReleaseDC(d->hwnd, hdc);
-    ai_chat_header_place_label(d, &hl);
     ai_chat_header_tip_update(d, &hl);
 }
 
@@ -395,9 +394,9 @@ void ai_chat_relayout(AiChatData *d)
     AiPanelLayout l;
     ai_chat_compute_layout(d, &l);
 
-    /* ---- Header: session name (left), the status (painted -- see
-     * WM_PAINT) after it, three icon buttons right-aligned; all
-     * placed by ai_header_layout(). ---- */
+    /* ---- Header: the status (painted -- see WM_PAINT) from the left,
+     * three icon buttons right-aligned; both placed by
+     * ai_header_layout(). ---- */
     {
         int btn_h = ns_scale(SZ_CTRL_H, d->dpi);
         int pad_sm = ns_scale(SP_SM, d->dpi);
@@ -416,7 +415,6 @@ void ai_chat_relayout(AiChatData *d)
         bx -= pad_sm + btn_h;
         if (d->hNewChatBtn)
             MoveWindow(d->hNewChatBtn, bx, by, btn_h, btn_h, TRUE);
-        ai_chat_header_place_label(d, &hl);
     }
 
     /* ---- Thread: the chat list fills l.thread. ---- */
@@ -475,13 +473,29 @@ void ai_chat_header_invalidate(AiChatData *d)
     ai_chat_compute_layout(d, &l);
     RECT rc = ai_chat_to_RECT(l.header);
     InvalidateRect(d->hwnd, &rc, FALSE);
+    /* The status text changed: an open tip re-asks for it. Sent only on a
+     * change, not on every heartbeat (FNV-1a of the picked text; 0 = none). */
+    if (d->hTooltip) {
+        const char *t = ai_chat_header_text(d, NULL);
+        unsigned h = 0;
+        if (t) {
+            h = 2166136261u;
+            for (const unsigned char *p = (const unsigned char *)t; *p; p++)
+                h = (h ^ *p) * 16777619u;
+            if (h == 0) h = 1;
+        }
+        if (h != d->header_tip_hash) {
+            d->header_tip_hash = h;
+            SendMessage(d->hTooltip, TTM_UPDATE, 0, 0);
+        }
+    }
 }
 
 /* Paint the header's status: while a session is active the activity dot,
  * then the status text (a note in text_dim, or the activity word in its
- * health colour), after the session label. Every rect comes from
- * ai_header_layout(): the slot follows the name and is left out when the
- * row has no room for it. */
+ * health colour), from the left pad. Every rect comes from
+ * ai_header_layout(): the slot is left out when the row has no room for
+ * it. */
 void ai_chat_paint_header(AiChatData *d, HDC hdc)
 {
     const ThemeTokens *tok = ns_tokens();
@@ -492,12 +506,12 @@ void ai_chat_paint_header(AiChatData *d, HDC hdc)
     ai_chat_header_layout(d, l.header, hdc, &hl);
 
     /* The header is not erased on a repaint (the heartbeat invalidates it
-     * with bErase FALSE, so as not to flicker the label and buttons), so
-     * the strip the status can occupy -- from the end of the name to the
-     * buttons -- is filled with the panel background here first. It is also
-     * what clears the status when it goes away. */
+     * with bErase FALSE, so as not to flicker the buttons), so the strip
+     * the status can occupy -- from the left edge to the buttons -- is
+     * filled with the panel background here first. It is also what clears
+     * the status when it goes away. */
     {
-        int x0 = hl.name.x + hl.name.w;
+        int x0 = l.header.x;
         int x1 = hl.buttons.x;
         if (x1 > x0 && hl.status.h > 0) {
             RECT strip = { x0, hl.status.y, x1, hl.status.y + hl.status.h };
@@ -514,7 +528,7 @@ void ai_chat_paint_header(AiChatData *d, HDC hdc)
     COLORREF text_clr = theme_cr(tok->text_dim);
 
     if (dot_w > 0) {
-        int dot_sz = ns_scale(6, d->dpi);
+        int dot_sz = ai_chat_header_dot_sz(d);
         int dot_x = hl.status.x;
         int dot_y = hl.status.y + (hl.status.h - dot_sz) / 2;
 
@@ -577,8 +591,7 @@ void ai_chat_paint_header(AiChatData *d, HDC hdc)
 
 /* Zoom the AI chat content fonts. Resizes the chat ListView fonts
  * (user messages + AI responses) and the user input textbox font.
- * Buttons keep the UI font; context bar and session label keep the
- * small font. */
+ * Buttons keep the UI font; the context bar keeps the small font. */
 void ai_chat_apply_zoom(AiChatData *d, int delta)
 {
     if (!d) return;
@@ -652,10 +665,9 @@ void ai_chat_apply_dpi(AiChatData *d, int dpi)
     if (dpi <= 0) dpi = 96;
     d->dpi = dpi;
 
+    if (d->hTooltip)
+        SendMessage(d->hTooltip, TTM_SETMAXTIPWIDTH, 0, ns_scale(400, dpi));
     d->hFont = ns_font(FONT_BODY, dpi);
-    if (d->hSessionLabel)
-        SendMessage(d->hSessionLabel, WM_SETFONT,
-                    (WPARAM)ns_font(FONT_TITLE, dpi), TRUE);
 
     HFONT old_small = d->hSmallFont;
     d->hSmallFont = CreateFont(app_font_px_height(8, dpi), 0, 0, 0, FW_BOLD,

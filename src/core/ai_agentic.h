@@ -30,7 +30,7 @@ void agentic_record_tool_call(AgenticState *state, const char *tool_name);
  * assistant_text: the text content from the assistant response (may be empty).
  * calls: array of tool calls from the response.
  * n_calls: number of tool calls.
- * Returns 0 on success, -1 if conversation is full.
+ * Returns 0 on success, -1 out of memory.
  * An empty call id, or one repeated within the turn, is stored as call_<n>,
  * n the smallest number from 1 that no id in the turn or the conversation
  * uses; a turn whose ids are unique and non-empty is stored byte for byte.
@@ -103,10 +103,11 @@ int agentic_cap_tool_result(AiToolResult *r);
  * place therefore fails ai_conv_tool_pairs_well_formed instead of being
  * paired by position.
  * Returns 0 when the results are stored; 1 when an allocation failure left only
- * the notes-only answer stored; -1 when the conversation is full; -2 when even
- * the notes-only array could not be had. On -1 and -2 nothing is stored and the
- * open assistant tool turn is dropped (ai_conv_drop_open_tool_turn), so after
- * any return the conversation passes ai_conv_tool_pairs_well_formed. */
+ * the notes-only answer stored; -2 out of memory (no room to grow the
+ * conversation, or not even the notes-only array could be had). On -2 nothing
+ * is stored and the open assistant tool turn is dropped
+ * (ai_conv_drop_open_tool_turn), so after any return the conversation passes
+ * ai_conv_tool_pairs_well_formed. */
 int agentic_add_tool_results(AiConversation *conv,
                              const AiToolCall *calls,
                              const AiToolResult *results, int n_results);
@@ -135,45 +136,23 @@ int agentic_truncation_warning(const char *tool_name, size_t omitted_bytes,
  * a string, an unknown escape, nesting past its limit), is replaced with "{}". The overflowed flag is left set. Returns how many were replaced. */
 int agentic_sanitize_tool_inputs(AiToolCall *calls, int n);
 
-/* 1 when the conversation has room for one tool round (the assistant turn,
- * the results turn and a closing reply) and for the notes queued in `q` (NULL
- * counts 0), which the settle flushes after the results:
- * msg_count + 3 + q->count <= AI_MAX_MESSAGES. 0 for a NULL conversation. The
- * stream thread passes NULL (it never reads the owner's queue); the reply's
- * slot is then kept by the flush itself (ai_conv_flush_notes' keep_free). */
-int agentic_room_for_tool_round(const AiConversation *conv,
-                                const AiNoteQueue *q);
-
-/* 1 when, with the assistant tool turn ALREADY stored, the conversation has
- * room for the results turn, the reply that follows and the notes queued in
- * `q` (NULL counts 0): msg_count + 2 + q->count <= AI_MAX_MESSAGES. 0 for a
- * NULL conversation. The run_command finish's relaunch check; it must not use
- * agentic_room_for_tool_round, which counts the stored turn a second time. */
-int agentic_room_for_finish(const AiConversation *conv, const AiNoteQueue *q);
-
 /* What the stream thread does after the conversation took (or refused) a tool
  * turn or a round's results (Task B13; spec decision 25, R37). */
 typedef enum {
     AGENTIC_STEP_GO,     /* stored: carry on */
     AGENTIC_STEP_NOTE,   /* stored as notes only: carry on, say AGENTIC_REDUCED_ROW */
-    AGENTIC_STEP_FULL,   /* conversation full: end with agentic_full_row() */
     AGENTIC_STEP_FAIL    /* could not store (out of memory): end with an error */
 } AgenticStep;
 
-/* agentic_add_tool_results' return value: 0 GO, 1 NOTE, negative (-1 full,
- * -2 not even the notes-only array) FULL. The turn is already dropped then. */
+/* agentic_add_tool_results' return value: 0 GO, 1 NOTE, negative (out of
+ * memory) FAIL. The turn is already dropped then. */
 AgenticStep agentic_results_step(int rc);
 
-/* agentic_add_assistant_tool_msg_ex' return value: 0 GO, -1 FULL (the
- * conversation filled meanwhile), anything else FAIL. */
+/* agentic_add_assistant_tool_msg_ex' return value: 0 GO, anything else FAIL
+ * (out of memory). */
 AgenticStep agentic_turn_step(int rc);
 
 #define AGENTIC_REDUCED_ROW \
     "[some results were reduced to notes: Nutshell ran out of memory]"
-
-/* The status row for a round that is not stored for want of room:
- * "[conversation full: N tool call(s) not run; start a New Chat]". Returns
- * snprintf's value; 0 and nothing written for a NULL or empty buffer. */
-int agentic_full_row(int n_calls, char *buf, size_t cap);
 
 #endif /* NUTSHELL_AI_AGENTIC_H */

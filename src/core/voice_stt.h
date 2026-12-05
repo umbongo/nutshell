@@ -39,6 +39,12 @@ typedef struct {
     int key_from_chat;    /* 1: use Settings.ai_api_key; 0: stt_api_key */
 } SttTarget;
 
+/* OpenAI retired its batch models (gpt-4o-mini-transcribe, gpt-4o-transcribe and
+ * -diarize, whisper-1, dated snapshots) for gpt-transcribe. 1 and "gpt-transcribe"
+ * in out when provider is "openai" and model names a retired one, else 0 and out
+ * untouched. Other providers keep their own whisper-1 and the like. */
+int voice_stt_model_migrate(const char *provider, const char *model, char *out, size_t cap);
+
 /* 1 and *t filled, or 0 with a user-facing reason in err. */
 int voice_stt_resolve(const Settings *s, SttTarget *t, char *err, size_t cap);
 

@@ -27,7 +27,7 @@
 typedef enum {
     VAM_READY = 1,        /* lParam 0: thread up, enumerator created (or failed: VAM_ERROR first) */
     VAM_DEVICES,          /* lParam = VoiceDeviceList* (receiver frees with voice_audio_free_devices) */
-    VAM_LEVEL,            /* lParam = raw peak 0..32768 of the last ~50 ms, after gain */
+    VAM_LEVEL,            /* lParam = VOICE_LEVEL_PACK(raw peak 0..32768 of the last ~50 ms after gain, Test generation or 0) */
     VAM_CAPTURED,         /* lParam = VoiceCapture* (receiver frees with voice_audio_free_capture) */
     VAM_ERROR,            /* lParam = VOICE_ERR_PACK(err, token): nothing to free */
     VAM_DEVICES_CHANGED,  /* lParam 0: from IMMNotificationClient; re-enumerate */
@@ -60,6 +60,13 @@ typedef enum { VAE_NONE = 0, VAE_NO_DEVICE, VAE_DEVICE_LOST, VAE_OPEN_FAILED,
  * error code in the low byte. Tokens wrap, so every comparison is masked. */
 #define VOICE_ERR_PACK(err, token) \
     ((LPARAM)((((uintptr_t)((token) & VOICE_TOKEN_MASK)) << 8) | ((uintptr_t)(err) & 0xFFu)))
+/* A Settings Test capture's generation rides above the token (bits 32..39; LPARAM is 64-bit on
+ * the only target, x86_64): VOICE_ERR_PACK_GEN. 0 for every other capture. */
+_Static_assert(sizeof(LPARAM) >= 8, "VOICE_ERR_PACK_GEN needs a 64-bit LPARAM: the generation rides in bits 32..39");
+#define VOICE_ERR_PACK_GEN(err, token, gen) \
+    ((LPARAM)((unsigned long long)VOICE_ERR_PACK(err, token) \
+              | ((unsigned long long)((gen) & VOICE_GEN_MASK) << 32)))
+#define VOICE_ERR_GEN(lp) ((unsigned)(((unsigned long long)(lp) >> 32) & VOICE_GEN_MASK))
 #define VOICE_ERR_CODE(lp)  ((VoiceAudioErr)((uintptr_t)(lp) & 0xFFu))
 #define VOICE_ERR_TOKEN(lp) ((unsigned)(((uintptr_t)(lp) >> 8) & VOICE_TOKEN_MASK))
 
@@ -73,8 +80,8 @@ void voice_audio_enumerate(void);             /* -> VAM_DEVICES */
 /* cap_ms: this capture's own length cap (<= 0: VOICE_CAP_MS); live: 1 feeds every kept
  * sample to voice_live_feed(token, ...) and ends it with voice_live_feed_end at the
  * finish (ignored for a test_only capture). */
-void voice_audio_capture_begin(const char *device_id_utf8, unsigned token, int test_only, int gain_db,
-                               int cap_ms, int live);
+unsigned voice_audio_capture_begin(const char *device_id_utf8, unsigned token, int test_only, int gain_db,
+                                   int cap_ms, int live);   /* returns the capture's generation (non-zero) for a test_only one, else 0 */
 void voice_audio_set_gain(int gain_db);       /* software gain in dB for the running capture; coalesced, applied on the audio thread */
 void voice_audio_capture_end(int keep);       /* keep=1 -> VAM_CAPTURED; 0 -> discard (wiped) */
 void voice_audio_watch_devices(int on);       /* register/unregister the notification client */

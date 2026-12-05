@@ -570,6 +570,7 @@ int test_policy_raised_note_lands_last_in_the_conversation(void) {
     /* The stale blocked note is still there, one above it -- the real code
      * appends rather than rewriting history. */
     ASSERT_TRUE(strstr(conv.messages[last - 1].content, "NOT executed") != NULL);
+    ai_conv_reset(&conv);
     TEST_END();
 }
 
@@ -1220,5 +1221,31 @@ int test_chat_approval_policy_walks_skip_tool(void) {
     ASSERT_EQ(chat_approval_next_approved(&q), -1);
     ASSERT_EQ(chat_approval_approve(&q, c), 0);
     ASSERT_EQ(chat_approval_next_approved(&q), c);
+    TEST_END();
+}
+
+/* Every row carries the classifier's reason: the sensitive phrase when the
+ * command reads secrets, else the class reason. */
+int test_chat_approval_reason_every_level(void) {
+    TEST_BEGIN();
+    static const char *cmds[] = { "ls", "frobnicate-xyz", "touch /tmp/x", "rm -rf /" };
+    for (int i = 0; i < 4; i++) {
+        ApprovalQueue q;
+        chat_approval_init(&q);
+        int idx = chat_approval_add_session(&q, cmds[i], CMD_PLATFORM_LINUX, 0);
+        ASSERT_TRUE(idx >= 0);
+        char want[CMD_CLASS_REASON_MAX];
+        want[0] = '\0';
+        cmd_classify_mask_session_ex(cmds[i], CMD_PLATFORM_LINUX, 0, want, sizeof(want));
+        /* The classifier has no class reason for READ (nothing to explain);
+         * every level above it has one. */
+        if (i > 0) ASSERT_TRUE(q.entries[idx].reason[0] != '\0');
+        ASSERT_STR_EQ(q.entries[idx].reason, want);
+    }
+    ApprovalQueue q;
+    chat_approval_init(&q);
+    int idx = chat_approval_add_session(&q, "cat ~/.ssh/id_rsa", CMD_PLATFORM_LINUX, 0);
+    ASSERT_TRUE(idx >= 0);
+    ASSERT_STR_EQ(q.entries[idx].reason, "reads credentials");
     TEST_END();
 }

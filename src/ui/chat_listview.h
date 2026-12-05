@@ -60,6 +60,9 @@ typedef struct {
     ChatSelPos sel_focus;
     int sel_active;             /* 1 = the button is down, dragging */
     int sel_valid;              /* 1 = a non-empty selection exists */
+    int sel_keys;               /* 1 = Shift+arrow came back to the anchor:
+                                 * the empty selection still takes them,
+                                 * until another key, a click or Escape */
     int sel_moved;              /* 1 = this drag passed the 4 px threshold */
     int sel_down_x, sel_down_y; /* where the button went down */
     int sel_last_x, sel_last_y; /* last drag point, re-hit after a wheel */

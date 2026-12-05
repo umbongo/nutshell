@@ -5,6 +5,7 @@
 #endif
 
 #include "ai_chat_internal.h"
+#include "ai_input_text.h"
 #include "main_chord_win.h"
 
 #ifdef _WIN32
@@ -90,32 +91,14 @@ static AiAttachment *clipboard_to_png_attachment(HWND owner)
     return att;
 }
 
-/* Pastes the clipboard's CF_TEXT into the (ANSI) message box with every bare
- * LF turned into CRLF, which is the only line end a multiline EDIT breaks on
- * (the transcript copies lines joined with LF). Returns 1 when text was
- * inserted, 0 when there was none (the caller then lets the control paste). */
-int ai_chat_input_paste_text(HWND hInput, HWND clip_owner)
+/* Pastes the clipboard's CF_UNICODETEXT into the (Unicode) message box with
+ * every bare LF turned into CRLF, which is the only line end a multiline EDIT
+ * breaks on (the transcript copies lines joined with LF). Returns 1 when text
+ * was inserted, 0 when there was none (the caller then lets the control
+ * paste). The clipboard is opened for the box itself. */
+int ai_chat_input_paste_text(HWND hInput)
 {
-    int done = 0;
-    if (!hInput || !IsClipboardFormatAvailable(CF_TEXT)) return 0;
-    if (!OpenClipboard(clip_owner)) return 0;
-    HGLOBAL hg = GetClipboardData(CF_TEXT);
-    if (hg) {
-        const char *txt = (const char *)GlobalLock(hg);
-        if (txt) {
-            size_t need = text_lf_to_crlf(txt, NULL, 0);
-            char *buf = (char *)malloc(need + 1);
-            if (buf) {
-                text_lf_to_crlf(txt, buf, need + 1);
-                SendMessageA(hInput, EM_REPLACESEL, TRUE, (LPARAM)buf);
-                free(buf);
-                done = 1;
-            }
-            GlobalUnlock(hg);
-        }
-    }
-    CloseClipboard();
-    return done;
+    return hInput && ai_input_paste(hInput) == 0;
 }
 
 /* Subclass proc for the multiline input: Enter sends, Shift+Enter inserts newline */
@@ -154,14 +137,13 @@ LRESULT CALLBACK ai_chat_input_subclass_proc(HWND hwnd, UINT msg,
             if (att) {
                 ai_attachment_free(&pd->pending_attachment);
                 pd->pending_attachment = att;
-                SendMessageA(hwnd, EM_REPLACESEL, TRUE,
-                             (LPARAM)"[Image attached] ");
+                ai_input_replace_sel_utf8(hwnd, "[Image attached] ");
                 return 0;
             }
         }
         /* Text: LF -> CRLF so pasted lines stay lines. Our own insert
          * replaces the control's, so it must not run a second time. */
-        if (ai_chat_input_paste_text(hwnd, hwnd)) return 0;
+        if (ai_chat_input_paste_text(hwnd)) return 0;
         /* Fall through to the control's own paste */
     }
     if (msg == WM_KEYDOWN && wParam == VK_RETURN) {
@@ -184,9 +166,9 @@ LRESULT CALLBACK ai_chat_input_subclass_proc(HWND hwnd, UINT msg,
         HWND parent = GetParent(hwnd);
         const ULONG_PTR scan = ((ULONG_PTR)lParam >> 16) & 0x1FFu;
         MSG qm;
-        while (PeekMessage(&qm, hwnd, WM_CHAR, WM_DEADCHAR, PM_NOREMOVE) &&
+        while (PeekMessageW(&qm, hwnd, WM_CHAR, WM_DEADCHAR, PM_NOREMOVE) &&
                (((ULONG_PTR)qm.lParam >> 16) & 0x1FFu) == scan) {
-            (void)PeekMessage(&qm, hwnd, WM_CHAR, WM_DEADCHAR, PM_REMOVE);
+            (void)PeekMessageW(&qm, hwnd, WM_CHAR, WM_DEADCHAR, PM_REMOVE);
         }
         if (parent) SendMessage(parent, msg, wParam, lParam);
         return 0;

@@ -11,8 +11,9 @@
  * cmd_run_log -- a record of every command batch the AI panel has finished
  * with, so a rebuilt display (tab switch and back, undock) can show again
  * which commands ran and which did not (spec 2026-11-05 run-command tool,
- * decision 21). One log per session, on AiSessionState: up to CMD_RUN_LOG_MAX
- * records, the oldest dropped first.
+ * decision 21). One log per session, on AiSessionState: as many
+ * records as the conversation holds batches, dropped only by
+ * cmd_run_log_forget() and cmd_run_log_free().
  *
  * A record is taken from a batch's queue just before the batch is freed. It
  * holds a heap copy of each command and the inputs chat_cmd_label() needs
@@ -25,17 +26,20 @@
  * Pure, portable, no windows.h -- fully testable on Linux.
  */
 
-#define CMD_RUN_LOG_MAX 16
-
 typedef struct {
     char *command;                       /* heap copy */
     CmdSafetyLevel safety;
     int quoted;
-    char reason[CMD_REASON_MAX];
+    char reason[CMD_REASON_MAX];         /* the sensitive phrase (the row's chip) */
+    char why[CMD_CLASS_REASON_MAX];      /* the class reason, every level: the
+                                          * details popup's "Why:" line */
     char note[CMD_NOTE_MAX];             /* the assistant's note for the command
                                           * (the live entry's), so a replayed
                                           * row's details popup is not blank */
     int approved, blocked, run;          /* chat_cmd_label's inputs as the row ended */
+    int tool;                            /* 1: a tool call's card row (command is
+                                          * the row text, note the Details) */
+    int tool_outcome;                    /* its ToolDecision as int; 0 on a command */
 } CmdRunRow;
 
 /* A record may instead (or also) carry the status rows of a reply answered
@@ -58,7 +62,13 @@ typedef struct {
     int reply_msg;                       /* CmdBatch.reply_msg */
     uint32_t turn_hash;                  /* cmd_run_log_turn_hash() of that reply */
     int n;
-    CmdRunRow rows[APPROVAL_MAX_CMDS];
+    CmdRunRow *rows;                     /* heap, exactly n entries (NULL when n is 0):
+                                          * a status-only record is a few hundred
+                                          * bytes, not the 16-row worst case */
+    char call_id[AI_TOOL_ID_MAX];        /* a tool card's record (n == 1, rows[0].tool):
+                                          * the call it answers; "" for every other
+                                          * record. Such a record has reply_msg -1 and
+                                          * turn_hash 0 and is matched by this id. */
     int n_status;                        /* status rows: 0 for a batch's record */
     char status[CMD_RUN_STATUS_ROWS][CMD_RUN_STATUS_MAX];
     int no_card;                         /* 1: the reply was answered without a
@@ -70,8 +80,9 @@ typedef struct {
 } CmdRunRecord;
 
 typedef struct {
-    CmdRunRecord *rec[CMD_RUN_LOG_MAX];
+    CmdRunRecord **rec;                  /* heap array, grows with the conversation */
     int count;                           /* rec[0] is the oldest */
+    int cap;
 } CmdRunLog;
 
 /* Empty the log without freeing (use on a log that holds nothing). NULL-safe. */
@@ -115,17 +126,31 @@ void cmd_run_row_from_entry(const ApprovalEntry *e, int batch_ending,
  * conversation, hashes the reply at batch->reply_msg). Returns 0 when
  * recorded; -1, with nothing recorded and the log unchanged, for a NULL log
  * or batch, a tool batch (cmd_batch_is_tool), an empty queue, or an
- * allocation failure. A record that would be the 17th frees and drops the
- * oldest, but only once the new one is complete. */
+ * allocation failure. */
 int cmd_run_log_record(CmdRunLog *log, const CmdBatch *batch, uint32_t turn_hash,
                        int batch_ending);
+
+/* Record a finished tool card (`batch` is a tool batch: cmd_batch_is_tool, one
+ * entry, a non-empty tool_call_id) as a record of one row: command = the row
+ * text, note = the Details text, safety and approved as the entry ended,
+ * tool = 1, tool_outcome = `outcome` (a ToolDecision as int; PENDING and NONE
+ * read as CANCELLED, since a removed card is never still waiting). The record
+ * has reply_msg -1, turn_hash 0 and call_id = the batch's: it is found by
+ * cmd_run_log_find_tool(). Every removal of a tool batch (the click, expiry,
+ * the sweep) goes through here first. Returns 0 when recorded; -1, nothing
+ * recorded, for a NULL log or batch, a command batch, an empty queue, no call
+ * id or an allocation failure. */
+int cmd_run_log_record_tool(CmdRunLog *log, const CmdBatch *batch, int outcome);
+
+/* The index of the record that answers tool call `call_id` (the newest when
+ * more than one), or -1 for a NULL log or id, "" or no match. */
+int cmd_run_log_find_tool(const CmdRunLog *log, const char *call_id);
 
 /* Record the status rows of a reply that was answered without a card (R64):
  * a record with no command rows (n 0) and `n_texts` (1 to
  * CMD_RUN_STATUS_ROWS) non-empty texts, each cut to CMD_RUN_STATUS_MAX - 1
  * bytes, keyed to `reply_msg` with `turn_hash` (cmd_run_log_reply_hash of the
- * stored turn) like any record, so Retry's cmd_run_log_forget() and the
- * oldest-dropped rule treat it the same. `no_card` is stored in the record
+ * stored turn) like any record, so Retry's cmd_run_log_forget() treats it the same. `no_card` is stored in the record
  * (see CmdRunRecord): 1 when the reply was answered without a card, 0 for the
  * store of a card's results. Returns 0 when recorded; -1, nothing recorded and
  * the log unchanged, for a NULL log or texts, n_texts outside the range, an

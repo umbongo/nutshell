@@ -1200,10 +1200,15 @@ void term_alt_screen_exit(Terminal *term)
  * cursor column) when the terminal could plausibly be sitting at a prompt
  * of some kind, or 0 when it cannot be (in which case `buf` is untouched
  * and callers must not use it). */
-static int term_cursor_row_text(const Terminal *term, char *buf, size_t buf_size)
+static int term_cursor_row_text(const Terminal *term, char *buf, size_t buf_size,
+                                int allow_alt)
 {
     if (!term) return 0;
-    if (term->alt_screen_active) return 0;
+    /* allow_alt 1 (the "AI types inside full-screen programs" setting) skips
+     * only this guard: while the alternate screen is active its rows are in
+     * term->lines, so everything below reads them as it reads the main
+     * screen's, the nothing-after-the-cursor rule included. */
+    if (term->alt_screen_active && !allow_alt) return 0;
     if (term->cursor.row < 0 || term->cursor.row >= term->rows) return 0;
     if (term->cursor.col < 0) return 0;
 
@@ -1252,33 +1257,48 @@ static int term_cursor_row_text(const Terminal *term, char *buf, size_t buf_size
 
 int term_cursor_row_prompt_text(const Terminal *term, char *buf, size_t buf_size)
 {
-    return term_cursor_row_text(term, buf, buf_size);
+    return term_cursor_row_text(term, buf, buf_size, 0);
+}
+
+int term_at_prompt_ex(const Terminal *term, int allow_alt)
+{
+    char buf[1024];
+    if (!term_cursor_row_text(term, buf, sizeof(buf), allow_alt)) return 0;
+    return shell_prompt_line(buf);
 }
 
 int term_at_prompt(const Terminal *term)
 {
+    return term_at_prompt_ex(term, 0);
+}
+
+int term_at_continuation_prompt_ex(const Terminal *term, int allow_alt)
+{
     char buf[1024];
-    if (!term_cursor_row_text(term, buf, sizeof(buf))) return 0;
-    return shell_prompt_line(buf);
+    if (!term_cursor_row_text(term, buf, sizeof(buf), allow_alt)) return 0;
+    return shell_prompt_is_continuation(buf);
 }
 
 int term_at_continuation_prompt(const Terminal *term)
 {
+    return term_at_continuation_prompt_ex(term, 0);
+}
+
+int term_at_unambiguous_prompt_ex(const Terminal *term, int allow_alt)
+{
     char buf[1024];
-    if (!term_cursor_row_text(term, buf, sizeof(buf))) return 0;
-    return shell_prompt_is_continuation(buf);
+    if (!term_cursor_row_text(term, buf, sizeof(buf), allow_alt)) return 0;
+    return shell_prompt_line_unambiguous(buf);
 }
 
 int term_at_unambiguous_prompt(const Terminal *term)
 {
-    char buf[1024];
-    if (!term_cursor_row_text(term, buf, sizeof(buf))) return 0;
-    return shell_prompt_line_unambiguous(buf);
+    return term_at_unambiguous_prompt_ex(term, 0);
 }
 
 int term_cursor_row_is_windows_prompt(const Terminal *term)
 {
     char buf[1024];
-    if (!term_cursor_row_text(term, buf, sizeof(buf))) return 0;
+    if (!term_cursor_row_text(term, buf, sizeof(buf), 0)) return 0;
     return shell_prompt_is_windows(buf);
 }

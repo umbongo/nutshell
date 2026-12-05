@@ -1,3 +1,5 @@
+> **Superseded** by `2026-12-05-ai-command-marker-design.md`, which answers the seven open questions below.
+
 # AI command origin marker: telling AI-dispatched rows from typed ones
 
 **Date**: 2026-09-25

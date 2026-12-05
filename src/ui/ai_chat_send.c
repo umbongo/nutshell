@@ -5,7 +5,9 @@
 #endif
 
 #include "ai_chat_internal.h"
+#include "ai_input_text.h"
 #include "ai_conv_guard.h"
+#include "ai_send_window.h"
 #include "run_command.h"
 #include "thread_join.h"
 
@@ -203,6 +205,44 @@ int ai_chat_launch_stream_thread(AiChatData *d, const char *src)
                                 offers_runcmd);
     }
 
+    /* The send marker (spec 2026-12-05 section 6.2): the one place it moves,
+     * before the copy the stream carries, so every UI-launched request agrees.
+     * The tools array is measured the way the request serializes it (without
+     * read_debug_log, which joins later: a few hundred bytes). */
+    {
+        size_t tools_len = 0;
+        if (use_tools && launch_reg) {
+            char *scratch = (char *)malloc(sizeof(s->tools_json));
+            if (scratch) {
+                scratch[0] = '\0';
+                if (strcmp(d->provider, "anthropic") == 0)
+                    ai_tools_serialize_anthropic(launch_reg, scratch,
+                                                 sizeof(s->tools_json));
+                else
+                    ai_tools_serialize_openai(launch_reg, scratch,
+                                              sizeof(s->tools_json));
+                tools_len = strlen(scratch);
+                free(scratch);
+            }
+        }
+        AiSendBudget budget;
+        budget.context_limit = d->context_limit;
+        budget.snapshot_len = ai_conv_has_snapshot(&d->conv) ? d->conv.snapshot_len : 0;
+        budget.provider = d->provider;
+        budget.tools_json_len = tools_len;
+        budget.body_max = AI_BODY_MAX;
+        const int from_before = d->conv.sent_from;
+        if (ai_send_window_advance(&d->conv, &budget)) {
+            DLOG(DLOG_AI, DLOG_INFO, 0, "ai.send_window",
+                 "from=%d to=%d tokens=%d limit=%d", from_before,
+                 d->conv.sent_from,
+                 ai_send_scaled_tokens(&d->conv, budget.snapshot_len),
+                 d->context_limit > 0 ? d->context_limit
+                                      : AI_CONTEXT_LIMIT_FALLBACK);
+            ai_chat_rebuild_display(d);
+        }
+    }
+
     if (ai_conv_copy(&s->conv, &d->conv) != 0) {
         free(launch_reg);
         ai_stream_discard(s);
@@ -397,8 +437,7 @@ int ai_chat_join_streams(DWORD ms)
 /* Abort and orphan the reply `state` has in flight, and put the session
  * back to idle: its busy flag and its stream accumulators. Touches no
  * panel UI -- see ai_chat_cancel_active_stream() for that. Safe with no stream. */
-void ai_chat_abort_session_stream(AiChatData *d, AiSessionState *state,
-                                  int keep_free)
+void ai_chat_abort_session_stream(AiChatData *d, AiSessionState *state)
 {
     if (!d || !state) return;
     /* Answer and remove the session's tool cards first, so no stream thread
@@ -416,11 +455,9 @@ void ai_chat_abort_session_stream(AiChatData *d, AiSessionState *state,
     state->stream_phase = 0;
     state->activity_phase = (int)ACTIVITY_IDLE;
     /* A stopped stream's reply never arrives to flush the notes queued behind
-     * it. keep_free is the caller's: 1 where a launch follows (Retry), so a
-     * note never takes the reply's slot. A note that does not fit stays
-     * queued; an open tool call keeps them all. */
-    (void)ai_conv_flush_notes(ai_chat_owner_conv(d, state), &state->notes,
-                              keep_free);
+     * it. A note that cannot be stored stays queued; an open tool call keeps
+     * them all. */
+    (void)ai_conv_flush_notes(ai_chat_owner_conv(d, state), &state->notes);
 }
 
 /* Free the payloads of stream messages still queued for a panel that is
@@ -468,7 +505,7 @@ void ai_chat_cancel_active_stream_why(AiChatData *d, AiReplyEnd why)
 
     /* Abort and orphan this session's stream only -- another tab's reply
      * keeps running -- and put the session back to idle. */
-    ai_chat_abort_session_stream(d, d->active_state, 0);
+    ai_chat_abort_session_stream(d, d->active_state);
 
     /* Kill timers */
     KillTimer(d->hwnd, TIMER_HEARTBEAT);
@@ -567,36 +604,9 @@ static int ctx_buffers_ensure(AiChatData *d)
     return (d->ctx_term && d->ctx_prompt) ? 1 : 0;
 }
 
-/* The message box's text as UTF-8 with every CR LF turned into LF (spec
- * 2026-10-18 section 2). Read as UTF-16 rather than with the ANSI
- * GetWindowText, so a user item never holds code-page bytes the selection's
- * UTF-8 boundary rules would misread. Heap (the caller frees it); NULL when
- * memory runs out. */
-static char *input_text_utf8(HWND hInput)
-{
-    int wlen = GetWindowTextLengthW(hInput);
-    if (wlen < 0) wlen = 0;
-    size_t wbytes = ((size_t)wlen + 1) * sizeof(wchar_t);
-    wchar_t *w = (wchar_t *)malloc(wbytes);
-    if (!w) return NULL;
-    int got = GetWindowTextW(hInput, w, wlen + 1);
-    if (got < 0) got = 0;
-    if (got > wlen) got = wlen;
-    w[got] = L'\0';
-    int need = WideCharToMultiByte(CP_UTF8, 0, w, got + 1, NULL, 0, NULL, NULL);
-    char *u = need > 0 ? (char *)malloc((size_t)need) : NULL;
-    if (u && WideCharToMultiByte(CP_UTF8, 0, w, got + 1, u, need,
-                                 NULL, NULL) <= 0)
-        u[0] = '\0';
-    secure_zero(w, wbytes);
-    free(w);
-    if (u) text_crlf_to_lf(u);
-    return u;
-}
-
 char *ai_chat_input_text_utf8(HWND hInput)
 {
-    return input_text_utf8(hInput);
+    return ai_input_get_utf8(hInput);
 }
 
 /* Send the input box as a user turn. voice_turn 1 (conversation mode) leaves the
@@ -613,7 +623,7 @@ VoiceSendStatus ai_chat_send_user_message_ex(AiChatData *d, int voice_turn)
     if (!d || !d->active_state) return VSS_NO_SESSION;
     if (d->active_state->busy || d->dispatch_active) return VSS_BUSY;
 
-    char *input = input_text_utf8(d->hInput);
+    char *input = ai_input_get_utf8(d->hInput);
     if (!input) return VSS_EMPTY;
     /* The text as read: the prefix strip below shortens the string, but the
      * bytes past the new end still hold the original, so the wipes cover
@@ -637,29 +647,10 @@ VoiceSendStatus ai_chat_send_user_message_ex(AiChatData *d, int voice_turn)
         return VSS_EMPTY;
     }
 
-    /* Room for the typed message and its reply (spec decision 24), checked on
-     * every typed message before anything is changed: an open run_command
-     * batch (a card nobody ran) also needs a slot for the results turn its
-     * finish stores first, and the queued notes the finish flushes count too.
-     * Without room nothing is sent, the text stays in the box and the round
-     * counters stay as they were. */
+    /* An open run_command batch (a card nobody ran) ends with this message:
+     * its finish stores the results turn first. */
     CmdBatch *runcmd_batch = cmd_batch_runcmd(&d->active_state->batches);
     const int ends_runcmd_batch = (runcmd_batch != NULL);   /* the finish frees it */
-    if (!ai_conv_room_for_send(&d->conv, ends_runcmd_batch,
-                               &d->active_state->notes)) {
-        chat_msg_append(&d->msg_list, CHAT_ITEM_STATUS,
-            "[conversation full: your message was not sent; start a New Chat]");
-        if (d->hChatList) {
-            chat_listview_invalidate(d->hChatList);
-            chat_listview_scroll_to_bottom(d->hChatList);
-        }
-        secure_zero(input, input_len);
-        free(input);
-        /* Nothing launched: an approved batch waiting must not be stranded
-         * (a no-op while a dispatch runs or a stream is busy). */
-        ai_chat_maybe_start_next_batch(d);
-        return VSS_FULL;
-    }
 
     /* The user is talking again: the unattended-round count starts over
      * (guard-rails spec 2026-11-04 section 1). */
@@ -667,15 +658,31 @@ VoiceSendStatus ai_chat_send_user_message_ex(AiChatData *d, int voice_turn)
     d->active_state->last_turn_error = 0;
     ai_tool_rounds_reset(d->active_state);   /* ... and so are the tool rounds */
 
-    SetWindowText(d->hInput, "");
-
     /* An open run_command batch ends with this message (spec decision 8): its
-     * results go in first, then the typed turn. The finish leaves two slots
-     * free (this message's and its reply's, R47) and settles the card above
-     * the typed message. It relaunches nothing: the typed message does. */
+     * results go in first, then the typed turn. The finish settles the card
+     * above the typed message. It relaunches nothing: the typed message does. */
     if (ends_runcmd_batch)
         ai_chat_runcmd_finish(d, d->active_state, runcmd_batch,
                               runcmd_path_plan(RUNCMD_PATH_TYPED).cause);
+
+    /* The system prompt is built at launch (ai_chat_launch_stream_thread, the
+     * one place, spec 2026-11-05 run-command decision 3); here the
+     * conversation only needs a system turn to put it in. A turn that cannot
+     * be stored (out of memory) is not sent: the text stays in the box, no
+     * image is attached and nothing launches. */
+    if ((d->conv.msg_count == 0 &&
+         ai_conv_add(&d->conv, AI_ROLE_SYSTEM, "") != 0) ||
+        ai_conv_add(&d->conv, AI_ROLE_USER, input) != 0) {
+        chat_msg_append(&d->msg_list, CHAT_ITEM_STATUS,
+                        "[out of memory starting the AI request]");
+        if (d->hChatList) chat_listview_invalidate(d->hChatList);
+        if (ends_runcmd_batch)
+            ai_chat_maybe_start_next_batch(d);
+        secure_zero(input, input_len);
+        free(input);
+        return VSS_LAUNCH_FAILED;
+    }
+    ai_input_set_utf8(d->hInput, "");
 
     /* Display user message in ChatListView */
     chat_msg_append(&d->msg_list, CHAT_ITEM_USER, input);
@@ -683,14 +690,6 @@ VoiceSendStatus ai_chat_send_user_message_ex(AiChatData *d, int voice_turn)
         chat_listview_invalidate(d->hChatList);
         chat_listview_scroll_to_bottom(d->hChatList);
     }
-
-    /* The system prompt is built at launch (ai_chat_launch_stream_thread, the
-     * one place, spec 2026-11-05 run-command decision 3); here the
-     * conversation only needs a system turn to put it in. */
-    if (d->conv.msg_count == 0)
-        ai_conv_add(&d->conv, AI_ROLE_SYSTEM, "");
-
-    ai_conv_add(&d->conv, AI_ROLE_USER, input);
 
     /* Attach pending image to the user message just added */
     if (d->pending_attachment) {
@@ -766,19 +765,19 @@ void ai_chat_stop_work(AiChatData *d)
  * the caller via ai_build_continue_text() -- rule 4). `unattended` is 1 when
  * the batch that just finished ran without the user acting on it by hand
  * (CmdBatch.user_acted == 0): it counts towards the Auto-approve round cap,
- * while an attended batch resets the count (ai_rounds_continue()). */
-void ai_chat_send_continue_message(AiChatData *d, const char *msg_text,
+ * while an attended batch resets the count (ai_rounds_continue()).
+ * Returns 0 when a stream was launched (or the text was queued to ride the
+ * relaunch of an open run_command turn), -1 when nothing launched. */
+int ai_chat_send_continue_message(AiChatData *d, const char *msg_text,
                                   int unattended)
 {
-    if (!d || !d->active_state || d->active_state->busy) return;
-    if (!msg_text || !msg_text[0]) return;
+    if (!d || !d->active_state || d->active_state->busy) return -1;
+    if (!msg_text || !msg_text[0]) return -1;
 
-    /* Through the door like every Nutshell USER turn, leaving the reply's
-     * slot (keep_free 1). Queued behind an open run_command turn (1): nothing
-     * launches, the text rides the relaunch. Full (2): the door's wrapper
-     * shows the notice and nothing launches. Failed (-1): nothing launches
-     * either, a request without its text would end on the assistant's turn. */
-    const int note_rc = ai_chat_owner_add_note(d, d->active_state, msg_text, 1);
+    /* Through the door like every Nutshell USER turn. Queued behind an open
+     * run_command turn (1): nothing launches, the text rides the relaunch.
+     * Failed (-1): nothing launches either, a request without its text would end on the assistant's turn. */
+    const int note_rc = ai_chat_owner_add_note(d, d->active_state, msg_text);
     if (note_rc != 0) {
         if (note_rc < 0) {
             chat_msg_append(&d->msg_list, CHAT_ITEM_STATUS,
@@ -791,14 +790,19 @@ void ai_chat_send_continue_message(AiChatData *d, const char *msg_text,
          * waiting behind this one must not be stranded. No-op while a
          * dispatch runs or a stream is busy. */
         ai_chat_maybe_start_next_batch(d);
-        return;
+        return note_rc < 0 ? -1 : 0;   /* 1: the text rides the relaunch */
     }
 
     ai_rounds_continue(d->active_state, unattended);
 
     ai_chat_start_indicator(d, "continuing");
 
-    ai_chat_launch_stream_thread(d, "continue");
+    if (ai_chat_launch_stream_thread(d, "continue")) return 0;
+    /* The launch failed (it said so in a status row): no stream will end in
+     * ai_chat_maybe_start_next_batch(), so an approved batch waiting behind
+     * this one starts here, not never. */
+    ai_chat_maybe_start_next_batch(d);
+    return -1;
 }
 
 int ai_chat_send_tool_results(AiChatData *d, int unattended)
@@ -807,9 +811,9 @@ int ai_chat_send_tool_results(AiChatData *d, int unattended)
 
     ai_rounds_continue(d->active_state, unattended);
 
-    /* Notes the finish could not store ahead of the results (R47): the
-     * reply's slot stays free, a note that does not fit stays queued. */
-    (void)ai_conv_flush_notes(&d->conv, &d->active_state->notes, 1);
+    /* Notes the finish could not store ahead of the results (R47): a note
+     * that cannot be stored stays queued. */
+    (void)ai_conv_flush_notes(&d->conv, &d->active_state->notes);
 
     ai_chat_start_indicator(d, "continuing");
 

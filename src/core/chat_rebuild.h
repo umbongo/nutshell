@@ -79,11 +79,11 @@ void chat_rebuild_part_rows(ChatMsgList *list, const char *tool_name,
  * id -(record index + 1); status rows of a record follow them.
  * Last, one card per batch of `batches`, oldest first
  * (chat_msg_append_batch_items).
- * `thinking` (AI_MAX_MESSAGES entries or NULL) holds the reasoning text of
+ * `thinking` (n_thinking entries, or NULL) holds the reasoning text of
  * each assistant turn by message index. Each argument but `list` and `conv`
  * may be NULL. */
 void chat_rebuild_replay(ChatMsgList *list, const AiConversation *conv,
-                         char *const *thinking, const CmdRunLog *rlog,
-                         const CmdBatchSet *batches);
+                         char *const *thinking, int n_thinking,
+                         const CmdRunLog *rlog, const CmdBatchSet *batches);
 
 #endif /* NUTSHELL_CHAT_REBUILD_H */

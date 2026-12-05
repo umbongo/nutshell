@@ -20,6 +20,7 @@
 #include <time.h>
 #include <stdint.h>
 #include "ssh_timeout.h"
+#include "utf16_input.h"
 #include "resource.h"
 #include "session_manager.h"
 #include "settings_dlg.h"
@@ -49,6 +50,7 @@
 #include "paint_poll.h"
 #include "ai_chat.h"
 #include "ai_gate.h"
+#include "ai_approval_menu_win.h"
 #include "voice_audio_win.h"
 #include "voice_live_win.h"
 #include "voice_stt_win.h"
@@ -109,8 +111,11 @@ static void term_say(Terminal *t, const char *text, size_t len)
 
 static void hide_ai_panel(HWND parent);
 
-static const char *CLASS_NAME = "Nutshell_Window";
+static const wchar_t *CLASS_NAME = L"Nutshell_Window";   /* a Unicode class: WM_CHAR is UTF-16 */
 static const char *APP_TITLE = "Nutshell - v" APP_VERSION;
+#define NS_WIDEN2(x) L##x
+#define NS_WIDEN(x) NS_WIDEN2(x)
+static const wchar_t *APP_TITLE_W = L"Nutshell - v" NS_WIDEN(APP_VERSION);
 
 
 #define TAB_HEIGHT_BASE 32
@@ -222,6 +227,7 @@ typedef struct Session {
      * smooth-scroll mice send deltas below one notch, which would truncate to
      * zero lines each time (term_wheel_lines()). */
     int       wheel_accum;
+    int       hwheel_accum;     /* the horizontal wheel's own remainder */
     /* Mouse buttons a program has been told are down (xterm mouse
      * reporting, src/core/mouse_report.h). Reset in create_session(). */
     MouseTracker mouse;
@@ -589,6 +595,7 @@ static char g_self_report_path[CLI_REPORT_MAX];
 static int  g_self_report_failed;
 static int  g_self_report_sapi;       /* --self-report-sapi */
 static HWND g_hwndAiChat = NULL;
+static HMENU g_hAiApprovalMenu = NULL;   /* View > AI Approval, NULL while the AI is off */
 static HFONT g_hMenuFont = NULL;
 static HWND g_hwndScrollbar = NULL;
 static const ThemeColors *g_theme = NULL;
@@ -603,6 +610,11 @@ static void on_ai_clicked(void);         /* forward declaration */
 static void ai_feature_on(HWND hwnd);    /* forward declaration */
 static void ai_feature_off(HWND hwnd);   /* forward declaration */
 static void key_oneshot_clear(void);     /* forward declaration */
+/* g_char_in is the one decoder for the window: a UTF-16 unit from WM_CHAR or
+ * WM_SYSCHAR, a surrogate pair arriving as two of them. WM_IME_CHAR reaches
+ * DefWindowProcW, which turns it into WM_CHARs for this window, so IME text
+ * takes the same path. */
+static Utf16Input g_char_in;
 
 /* ---- Docked AI panel state ---- */
 #include "ai_dock.h"
@@ -1245,6 +1257,7 @@ static Session *create_session(int rows, int cols) {
     s->last_recv_tick        = 0;
     write_stats_init(&s->wstats);
     s->wheel_accum           = 0;
+    s->hwheel_accum          = 0;
     mouse_tracker_forget(&s->mouse);
     s->prev_bytes_read       = 0;
     s->next = g_session_list;
@@ -1464,7 +1477,7 @@ static void pump_dispatch(MSG *m)
     /* Push-to-talk: NULL while voice is off, so nothing is hooked then. */
     if (g_voice_filter && g_voice_filter(m)) return;
     TranslateMessage(m);
-    DispatchMessage(m);
+    DispatchMessageW(m);
 }
 
 /* Return the directory that contains the running executable. */
@@ -1525,7 +1538,7 @@ static void save_prompted_password(const Profile *session_profile, const char *p
  * name falls back to hostname (then "session") when empty.
  * Returns NULL if logging_enabled is false or on any error.
  * Caller is responsible for fclose(). */
-static FILE *open_session_log(const char *name, const char *hostname)
+static FILE *open_session_log(Session *s, const char *name, const char *hostname)
 {
     if (!g_config || !g_config->settings.logging_enabled) return NULL;
 
@@ -1553,7 +1566,29 @@ static FILE *open_session_log(const char *name, const char *hostname)
     log_format_filename(safe_name, log_dir, g_config->settings.log_format,
                         localtime(&now), path, sizeof(path));
 
-    return fopen(path, "ab");
+    errno = 0;
+    FILE *f = fopen(path, "ab");
+    if (!f) {
+        /* Say so on the tab's own screen (a modal notice at connect would
+         * stall the connect): the indicator stays off and the line says why. */
+        const int open_err = errno;
+        const char *why = open_err ? strerror(open_err) : "unknown error";
+        DLOG(DLOG_GENERAL, DLOG_WARN, s ? s->log_id : 0u, "log.open.fail",
+             "err=%d", open_err);
+        if (s && s->term) {
+            char line[MAX_PATH + 160];
+            int n = snprintf(line, sizeof(line),
+                             "\r\n\x1b[33mLogging was not started: could not "
+                             "open %s for writing (%s). Check the log folder "
+                             "in Settings.\x1b[0m\r\n",
+                             path, why ? why : "unknown error");
+            if (n > 0)
+                term_say(s->term, line,
+                         (size_t)(n < (int)sizeof(line) ? n
+                                  : (int)sizeof(line) - 1));
+        }
+    }
+    return f;
 }
 
 /* ---- Local shell sessions (spec 2026-09-22-local-shell-design.md) -------- */
@@ -1730,7 +1765,7 @@ static int start_local_shell(HWND hwnd, Session *s, int tidx)
     if (!s->session_log) {
         /* Host is empty for a local profile, so the log is named after the
          * profile (spec section 5). */
-        s->session_log = open_session_log(s->conn_profile.name, "local");
+        s->session_log = open_session_log(s, s->conn_profile.name, "local");
     }
 
     if (tidx >= 0) {
@@ -1984,6 +2019,8 @@ static int conn_authenticate(ConnJob *j)
     conn_log_auth_methods(j, offered);
 
     ssh_auth_plan_init(&p, is_key, info->password, offered);
+    if (is_key && !ssh_auth_key_file_given(info->key_path))
+        ssh_auth_plan_no_key_file(&p);   /* no key file: never ask for its passphrase */
     kctx.ask            = conn_kbd_ask;
     kctx.ui_user        = &ui;
     kctx.is_key         = is_key;
@@ -2130,6 +2167,7 @@ static int conn_authenticate(ConnJob *j)
     }
 
     /* Nothing left to try, or the transport is gone. */
+    ssh_auth_note_no_key_file(is_key, info->key_path, extra, sizeof(extra));
     if (ssh_auth_fail_text(info->username, info->host, is_key, p.offered, display, extra,
                            j->error, sizeof(j->error)) == 0 &&
         ssh_auth_fail_text(info->username, info->host, is_key, p.offered, display, NULL,
@@ -2648,6 +2686,10 @@ static void on_settings_clicked_page(int initial_page) {
                                 g_config->settings.ai_runcmd_mode);
         ai_chat_set_thinking_pref(g_hwndAiChat,
                                   g_config->settings.ai_thinking_mode);
+        ai_chat_set_fullscreen_typing(g_hwndAiChat,
+                                      g_config->settings.ai_fullscreen_typing);
+        ai_chat_set_save_reasoning(g_hwndAiChat,
+                                   g_config->settings.ai_save_reasoning);
     }
 
     /* Resize all terminals to the new character grid */
@@ -2715,6 +2757,8 @@ static HWND create_ai_chat(HWND parent)
         ai_chat_set_runcmd_mode(hwnd, g_config->settings.ai_runcmd_mode);
         ai_chat_set_policy_default(hwnd, g_config->settings.ai_policy_default);
         ai_chat_set_thinking_pref(hwnd, g_config->settings.ai_thinking_mode);
+        ai_chat_set_fullscreen_typing(hwnd, g_config->settings.ai_fullscreen_typing);
+        ai_chat_set_save_reasoning(hwnd, g_config->settings.ai_save_reasoning);
         if (voice_feature_running())
             ai_chat_voice_attach(hwnd, 1);   /* the mic button, while voice is on */
         voice_read_win_view_sync(hwnd);      /* g_hwndAiChat is not set yet: tell the new panel */
@@ -3643,17 +3687,30 @@ typedef struct {
     char   accel[32];    /* accelerator text (after \t), or "" */
     int    is_separator; /* 1 = separator line */
     int    nested;       /* 1 = a submenu inside a drop-down, not on the bar */
+    int    mark;         /* AI_APPROVAL_MARK_*: a dot / tick drawn for ODS_CHECKED */
 } MenuItemData;
 
 /* Small pool of MenuItemData — never freed (lives for app lifetime) */
-#define MAX_MENU_ITEMS 64
+#define MAX_MENU_ITEMS 128
 static MenuItemData g_menu_items[MAX_MENU_ITEMS];
 static int g_menu_item_count;
 
 static MenuItemData *alloc_menu_item(void)
 {
-    if (g_menu_item_count >= MAX_MENU_ITEMS) return &g_menu_items[0];
-    return &g_menu_items[g_menu_item_count++];
+    if (g_menu_item_count >= MAX_MENU_ITEMS) {
+        static int warned;
+        if (!warned) {
+            warned = 1;
+            DLOG(DLOG_GENERAL, DLOG_ERROR, 0u, "menu.pool_full",
+                 "max=%d", MAX_MENU_ITEMS);
+        }
+        return NULL;
+    }
+    /* Slots are reused on every menu rebuild: clear the whole slot so no
+     * field (mark, nested) survives from the item that held it before. */
+    MenuItemData *mi = &g_menu_items[g_menu_item_count++];
+    memset(mi, 0, sizeof(*mi));
+    return mi;
 }
 
 /* Helper: add an owner-draw item to a menu. The accelerator text is the
@@ -3662,6 +3719,7 @@ static MenuItemData *alloc_menu_item(void)
 static void menu_add_item(HMENU menu, UINT id, const char *label)
 {
     MenuItemData *mi = alloc_menu_item();
+    if (!mi) { AppendMenu(menu, MF_STRING, id, label); return; }
     mi->id   = id;
     mi->hSub = NULL;
     mi->is_separator = 0;
@@ -3672,9 +3730,27 @@ static void menu_add_item(HMENU menu, UINT id, const char *label)
     AppendMenu(menu, MF_OWNERDRAW, id, (LPCSTR)mi);
 }
 
+/* The data callback for ai_approval_menu_make_ownerdraw(): the same pool and
+ * the same drawing as every other menu item, plus the check/radio mark. */
+static void *ai_menu_item_data(UINT id, int mark, const char *label, void *ctx)
+{
+    (void)ctx;
+    MenuItemData *mi = alloc_menu_item();
+    if (!mi) return NULL;
+    mi->id = id;
+    mi->hSub = NULL;
+    mi->is_separator = (mark == AI_APPROVAL_MARK_NONE);
+    mi->nested = 0;
+    mi->mark = mark;
+    mi->accel[0] = '\0';
+    (void)snprintf(mi->text, sizeof(mi->text), "%s", label ? label : "");
+    return mi;
+}
+
 static void menu_add_separator(HMENU menu)
 {
     MenuItemData *mi = alloc_menu_item();
+    if (!mi) { AppendMenu(menu, MF_SEPARATOR, 0, NULL); return; }
     mi->id = 0;
     mi->hSub = NULL;
     mi->is_separator = 1;
@@ -3687,6 +3763,7 @@ static void menu_add_separator(HMENU menu)
 static MenuItemData *menu_add_popup(HMENU bar, HMENU sub, const char *label)
 {
     MenuItemData *mi = alloc_menu_item();
+    if (!mi) { AppendMenu(bar, MF_POPUP, (UINT_PTR)sub, label); return NULL; }
     mi->id   = 0;
     mi->hSub = sub;
     mi->is_separator = 0;
@@ -3701,7 +3778,8 @@ static MenuItemData *menu_add_popup(HMENU bar, HMENU sub, const char *label)
  * with room for the arrow Windows draws, not like a menu-bar title. */
 static void menu_add_submenu(HMENU menu, HMENU sub, const char *label)
 {
-    menu_add_popup(menu, sub, label)->nested = 1;
+    MenuItemData *mi = menu_add_popup(menu, sub, label);
+    if (mi) mi->nested = 1;
 }
 
 /* Apply theme background to a menu handle */
@@ -3777,6 +3855,16 @@ static HMENU create_app_menu(void)
     if (ai_gate_on()) {
         menu_add_item(hView, IDM_VIEW_AI_CHAT, "AI Assist");
         menu_add_item(hView, IDM_VIEW_AI_UNDOCK, "Undock AI Assist");
+        AiApprovalMenuItem ai_items[AI_APPROVAL_MENU_ITEMS];
+        int ai_n = ai_approval_menu_build(1, 0, cmd_policy_default(), ai_items);
+        g_hAiApprovalMenu = ai_approval_menu_create(ai_items, ai_n);
+        if (g_hAiApprovalMenu)
+            ai_approval_menu_make_ownerdraw(g_hAiApprovalMenu,
+                                            ai_menu_item_data, NULL);
+        if (g_hAiApprovalMenu)
+            menu_add_submenu(hView, g_hAiApprovalMenu, "AI Approval");
+    } else {
+        g_hAiApprovalMenu = NULL;
     }
     menu_add_item(hView, IDM_VIEW_FULLSCREEN, "Fullscreen");
     menu_add_popup(hMenu, hView, "View");
@@ -3799,6 +3887,7 @@ static HMENU create_app_menu(void)
         menu_set_bg(hEdit, bg);
         menu_set_bg(hSendKey, bg);
         menu_set_bg(hView, bg);
+        if (g_hAiApprovalMenu) menu_set_bg(g_hAiApprovalMenu, bg);
         menu_set_bg(hHelp, bg);
     }
 
@@ -4010,7 +4099,7 @@ static void show_about_dialog(HWND parent) {
     }
 
     MSG m;
-    while (IsWindow(dlg) && GetMessage(&m, NULL, 0, 0) > 0) {
+    while (IsWindow(dlg) && GetMessageW(&m, NULL, 0, 0) > 0) {
         /* Enter/Escape close the dialog wherever the focus is: once the OK
          * button has focus the key goes to the button, not here, and
          * IsDialogMessage's default-button handling never reaches an
@@ -4021,9 +4110,9 @@ static void show_about_dialog(HWND parent) {
             DestroyWindow(dlg);
             continue;
         }
-        if (!IsDialogMessage(dlg, &m)) {
+        if (!IsDialogMessageW(dlg, &m)) {
             TranslateMessage(&m);
-            DispatchMessage(&m);
+            DispatchMessageW(&m);
         }
     }
 }
@@ -4115,6 +4204,7 @@ static void key_oneshot_clear(void)
 {
     g_key_oneshot      = KEY_ONESHOT_NONE;
     g_key_oneshot_char = KEY_ONESHOT_NONE;
+    utf16_input_reset(&g_char_in);   /* a held high surrogate dies with it */
 }
 
 static bool key_is_down(int vk)
@@ -4307,9 +4397,9 @@ static void drop_queued_char(HWND hwnd, LPARAM keydown_lparam)
     };
     for (int i = 0; i < 2; i++) {
         MSG m;
-        while (PeekMessage(&m, hwnd, ranges[i][0], ranges[i][1], PM_NOREMOVE) &&
+        while (PeekMessageW(&m, hwnd, ranges[i][0], ranges[i][1], PM_NOREMOVE) &&
                (((ULONG_PTR)m.lParam >> 16) & 0x1FFu) == scan) {
-            (void)PeekMessage(&m, hwnd, ranges[i][0], ranges[i][1], PM_REMOVE);
+            (void)PeekMessageW(&m, hwnd, ranges[i][0], ranges[i][1], PM_REMOVE);
         }
     }
 }
@@ -4803,19 +4893,40 @@ static bool key_on_syschar(HWND hwnd, WPARAM ch, LPARAM lParam)
     UINT scan = (UINT)(((ULONG_PTR)lParam >> 16) & 0xFFu);
     if (!(lParam & (1L << 24)) && scan >= 0x47u && scan <= 0x53u) return false;
 
-    g_key_oneshot_char = KEY_ONESHOT_NONE;
+    {
+        unsigned char ob[10];
+        size_t on = 0;
+        Utf16Route rt = utf16_input_route(&g_char_in, (uint16_t)ch, true, ob, &on);
+        if (rt == UTF16_ROUTE_HELD) return true;      /* a high surrogate, held */
+        g_key_oneshot_char = KEY_ONESHOT_NONE;
+        if (rt == UTF16_ROUTE_SEND) {
+            session_send_bytes(hwnd, (const char *)ob, on);   /* ESC + UTF-8 */
+            return true;
+        }
+    }
     session_send_key(hwnd, NSK_CHAR, (unsigned char)ch, NSK_MOD_ALT);
     return true;
 }
 
 /* WM_CHAR: a character from the layout -- printable, Ctrl+letter's control
- * byte, Enter, Tab, Escape. */
+ * byte, Enter, Tab, Escape; any character from U+0080 up goes to the host as
+ * UTF-8, one write per character. */
 static void key_on_char(HWND hwnd, WPARAM wParam)
 {
     if (!g_active_session || !g_active_session->term) return;
-    unsigned char c = (unsigned char)wParam;
+    unsigned char u8[10];
+    size_t u8n = 0;
+    Utf16Route rt = utf16_input_route(&g_char_in, (uint16_t)wParam,
+                                      g_key_oneshot_char == KEY_ONESHOT_ALT,
+                                      u8, &u8n);
+    if (rt == UTF16_ROUTE_HELD) return;      /* a high surrogate, held */
     KeyOneShot shot = g_key_oneshot_char;
     g_key_oneshot_char = KEY_ONESHOT_NONE;
+    if (rt == UTF16_ROUTE_SEND) {
+        session_send_bytes(hwnd, (const char *)u8, u8n);
+        return;
+    }
+    unsigned char c = u8[0];
 
     if (shot == KEY_ONESHOT_NONE) {
         if (c == 0x16) return;  /* Ctrl+V -- handled via do_paste in WM_KEYDOWN */
@@ -4909,9 +5020,9 @@ static void pump_wait_ms(DWORD timeout_ms, int (*is_done)(void))
         MsgWaitForMultipleObjects(0, NULL, FALSE, slice, QS_SENDMESSAGE);
 
         MSG msg;
-        while (PeekMessage(&msg, NULL, 0, 0, PM_REMOVE | PM_QS_SENDMESSAGE)) {
+        while (PeekMessageW(&msg, NULL, 0, 0, PM_REMOVE | PM_QS_SENDMESSAGE)) {
             TranslateMessage(&msg);
-            DispatchMessage(&msg);
+            DispatchMessageW(&msg);
         }
     }
 }
@@ -5197,6 +5308,17 @@ static LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lPara
             return 0;
 
         case WM_INITMENUPOPUP: {
+            /* View > AI Approval: the panel's current level and Auto state */
+            if (g_hAiApprovalMenu && (HMENU)wParam == g_hAiApprovalMenu) {
+                int open = g_hwndAiChat && IsWindow(g_hwndAiChat)
+                           && IsWindowVisible(g_hwndAiChat);
+                CmdPolicy pol = cmd_policy_default();
+                if (open && !ai_chat_get_policy(g_hwndAiChat, &pol)) open = 0;
+                AiApprovalMenuItem ai_items[AI_APPROVAL_MENU_ITEMS];
+                int ai_n = ai_approval_menu_build(ai_gate_on(), open, pol, ai_items);
+                ai_approval_menu_sync(g_hAiApprovalMenu, ai_items, ai_n);
+                break;
+            }
             /* Grey out "Save AI Chat..." when no content or panel hidden */
             HMENU hBar = GetMenu(hwnd);
             if (hBar) {
@@ -5307,6 +5429,20 @@ static LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lPara
                     if (!ai_gate_on()) return 0;
                     on_ai_dock_toggle(hwnd);
                     return 0;
+                case IDM_VIEW_AI_LEVEL_BASE:
+                case IDM_VIEW_AI_LEVEL_BASE + 1:
+                case IDM_VIEW_AI_LEVEL_BASE + 2:
+                case IDM_VIEW_AI_LEVEL_BASE + 3:
+                case IDM_VIEW_AI_AUTO:
+                    if (!ai_gate_on() || !g_hwndAiChat || !IsWindow(g_hwndAiChat)
+                        || !IsWindowVisible(g_hwndAiChat))
+                        return 0;
+                    if (LOWORD(wParam) == IDM_VIEW_AI_AUTO)
+                        ai_chat_toggle_auto(g_hwndAiChat);
+                    else
+                        ai_chat_set_level(g_hwndAiChat,
+                                          (int)LOWORD(wParam) - IDM_VIEW_AI_LEVEL_BASE);
+                    return 0;
                 case IDM_VIEW_FULLSCREEN: {
                     static WINDOWPLACEMENT wp_prev;
                     static int wp_init = 0;
@@ -5372,6 +5508,7 @@ static LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lPara
                     int hpad = (mi->hSub && !mi->nested) ? ns_scale(10, g_dpi)
                                                          : ns_scale(24, g_dpi);
                     mis->itemWidth = (UINT)sz.cx + (UINT)hpad;
+                    if (mi->mark) mis->itemWidth += (UINT)ns_scale(SZ_MENU_MARK_COL, g_dpi);
                     if (mi->accel[0]) {
                         SIZE az;
                         GetTextExtentPoint32A(hdc, mi->accel, (int)strlen(mi->accel), &az);
@@ -5394,7 +5531,8 @@ static LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lPara
                 HDC hdc = dis->hDC;
                 HFONT oldFont = g_hMenuFont ? (HFONT)SelectObject(hdc, g_hMenuFont) : NULL;
                 RECT rcItem = dis->rcItem;
-                int selected = (dis->itemState & ODS_SELECTED) != 0;
+                int grayed = (dis->itemState & ODS_GRAYED) != 0;
+                int selected = (dis->itemState & ODS_SELECTED) != 0 && !grayed;
 
                 /* Theme colours */
                 COLORREF cBg   = g_theme ? menu_tc(g_theme->bg_secondary) : GetSysColor(COLOR_MENU);
@@ -5432,12 +5570,41 @@ static LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lPara
                 DeleteObject(itemBr);
 
                 SetBkMode(hdc, TRANSPARENT);
-                SetTextColor(hdc, selected ? cSelFg : cFg);
+                COLORREF cText = grayed ? cDim : (selected ? cSelFg : cFg);
+                SetTextColor(hdc, cText);
 
                 /* Text — left aligned with padding */
                 int xPad = ns_scale(8, g_dpi);
                 RECT rcText = rcItem;
                 rcText.left += xPad;
+                if (mid->mark) {
+                    /* A mark column before the text: a dot for the radio
+                     * group, a tick for a check, drawn when ODS_CHECKED. */
+                    if (dis->itemState & ODS_CHECKED) {
+                        int col = ns_scale(SZ_MENU_MARK_COL, g_dpi);
+                        int cx = rcText.left + col / 2 - ns_scale(SP_XS, g_dpi);
+                        int cy = (rcItem.top + rcItem.bottom) / 2;
+                        int r = ns_scale(3, g_dpi);
+                        if (mid->mark == AI_APPROVAL_MARK_RADIO) {
+                            HBRUSH dot = CreateSolidBrush(cText);
+                            HPEN nop = (HPEN)SelectObject(hdc, GetStockObject(NULL_PEN));
+                            HGDIOBJ ob = SelectObject(hdc, dot);
+                            Ellipse(hdc, cx - r, cy - r, cx + r + 1, cy + r + 1);
+                            SelectObject(hdc, ob);
+                            SelectObject(hdc, nop);
+                            DeleteObject(dot);
+                        } else {
+                            HPEN tick = CreatePen(PS_SOLID, ns_scale(STROKE_RULE, g_dpi), cText);
+                            HPEN op = (HPEN)SelectObject(hdc, tick);
+                            MoveToEx(hdc, cx - r, cy, NULL);
+                            LineTo(hdc, cx - r / 3, cy + r);
+                            LineTo(hdc, cx + r + 1, cy - r);
+                            SelectObject(hdc, op);
+                            DeleteObject(tick);
+                        }
+                    }
+                    rcText.left += ns_scale(SZ_MENU_MARK_COL, g_dpi);
+                }
                 DrawTextA(hdc, mid->text, -1, &rcText,
                           DT_LEFT | DT_VCENTER | DT_SINGLELINE);
 
@@ -6340,7 +6507,7 @@ static LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lPara
                  * while the tab was still connecting; only auto-open one
                  * (per the logging_enabled setting) if none is open. */
                 if (!s->session_log)
-                    s->session_log = open_session_log(s->conn_profile.name,
+                    s->session_log = open_session_log(s, s->conn_profile.name,
                                                       s->conn_profile.host);
                 if (tidx >= 0) {
                     tabs_set_connect_info(g_hwndTabs, tidx,
@@ -6527,10 +6694,13 @@ static LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lPara
             if (g_active_session && g_active_session->term)
                 force_full_terminal_repaint(hwnd, g_active_session->term);
 
-            /* DPI changed: every cached role/dpi/face slot is now stale for
-             * this window, so flush the whole cache once and let each
-             * consumer re-fetch at the new DPI. */
-            ns_font_flush();
+            /* DPI changed: the cache is keyed by (role, dpi, face), so the
+             * slots for the new DPI are different slots, created on the
+             * first ns_font() below. Nothing is flushed: an open dialog
+             * (Settings, a notice) still holds old-DPI fonts, and deleting
+             * them under it breaks its next paint. The old-DPI slots stay
+             * until a font-setting change or exit flushes the cache (a
+             * handful of handles at most: one set per DPI step visited). */
             g_hMenuFont = ns_font(FONT_BODY, g_dpi);
             tabs_set_font(g_hwndTabs, g_config->settings.font, newDpi);
             if (g_hwndAiChat && IsWindow(g_hwndAiChat))
@@ -6730,7 +6900,7 @@ static LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lPara
 
         case WM_NCPAINT: {
             /* Let Windows paint the non-client area first */
-            DefWindowProc(hwnd, msg, wParam, lParam);
+            DefWindowProcW(hwnd, msg, wParam, lParam);
 
             /* Paint over the bright 1px line at the bottom of the menu bar.
              * Windows draws this line in the system highlight color, which
@@ -6778,7 +6948,7 @@ static LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lPara
         case WM_NCACTIVATE: {
             /* Repaint non-client area on activation change to keep the
              * menu bar line covered after Windows redraws it. */
-            LRESULT res = DefWindowProc(hwnd, msg, wParam, lParam);
+            LRESULT res = DefWindowProcW(hwnd, msg, wParam, lParam);
             SendMessage(hwnd, WM_NCPAINT, 0, 0);
             return res;
         }
@@ -6813,7 +6983,7 @@ static LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lPara
                 /* Sent to the shell, but the key-down still reaches
                  * DefWindowProc so Windows' "Alt pressed alone" tracking
                  * clears as it would for any key it handled itself. */
-                return DefWindowProc(hwnd, msg, wParam, lParam);
+                return DefWindowProcW(hwnd, msg, wParam, lParam);
             break;  /* SYSKEYDOWN_NOT_HANDLED: Alt+F4, Alt+numpad, a lone Alt, ... */
         }
 
@@ -6876,6 +7046,8 @@ static LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lPara
                         return 0;
                     }
                     if (wr == MOUSE_ROUTE_ARROWS) {
+                        /* A dead tab has no connection to send them to. */
+                        if (!ms->io.ctx) return 0;
                         int lines = term_wheel_lines(delta, WHEEL_DELTA, 3, &ms->wheel_accum);
                         for (int i = 0; i < abs(lines); i++)
                             session_send_key(hwnd, lines > 0 ? NSK_UP : NSK_DOWN, 0, 0);
@@ -6905,14 +7077,13 @@ static LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lPara
             /* Horizontal wheel: only a program that has the mouse wants it. */
             Session *ms = g_active_session;
             if (!ms || !ms->term) break;
-            static int hwheel_accum = 0;
             POINT wp = { GET_X_LPARAM(lParam), GET_Y_LPARAM(lParam) };
             ScreenToClient(hwnd, &wp);
             MouseEvent wev = mouse_make_event(ms, MOUSE_EV_WHEEL, 3, wp.x, wp.y,
                                               (wParam & MK_CONTROL) != 0);
             if (mouse_route_of(ms, &wev, wParam) != MOUSE_ROUTE_REPORT) break;
             int notches = term_wheel_lines(GET_WHEEL_DELTA_WPARAM(wParam), WHEEL_DELTA, 1,
-                                           &hwheel_accum);
+                                           &ms->hwheel_accum);
             wev.button = notches > 0 ? 3 : 2;
             for (int i = 0; i < abs(notches); i++)
                 mouse_send_event(hwnd, ms, &wev);
@@ -6923,7 +7094,7 @@ static LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lPara
         case WM_RBUTTONDBLCLK:
         case WM_RBUTTONUP: {
             bool rpress = (msg != WM_RBUTTONUP);
-            if (msg == WM_RBUTTONDOWN && (GetKeyState(VK_MENU) & 0x8000)) alt_tap_mouse_press(&g_alt_tap);
+            if (rpress && (GetKeyState(VK_MENU) & 0x8000)) alt_tap_mouse_press(&g_alt_tap);
             Session *ms = g_active_session;
             if (ms && ms->term) {
                 MouseEvent rev = mouse_make_event(ms,
@@ -6978,7 +7149,7 @@ static LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lPara
                                           AI_DOCK_SPLITTER_PAD,
                                           my, g_tab_height)) {
                     g_ai_splitter_dragging = 1;
-                    SetCapture(hwnd);
+                    if (GetCapture() != hwnd) SetCapture(hwnd);   /* a reported button may hold it */
                     return 0;
                 }
             }
@@ -7090,7 +7261,9 @@ static LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lPara
         case WM_LBUTTONUP: {
             if (g_ai_splitter_dragging) {
                 g_ai_splitter_dragging = 0;
-                ReleaseCapture();
+                /* A reported button still held keeps the capture (as end_terminal_drag). */
+                if (!g_active_session || g_active_session->mouse.buttons_down == 0)
+                    ReleaseCapture();
                 return 0;
             }
             if (g_active_session && g_active_session->term) {
@@ -7224,7 +7397,7 @@ static LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lPara
             PostQuitMessage(0);
             return 0;
     }
-    return DefWindowProc(hwnd, msg, wParam, lParam);
+    return DefWindowProcW(hwnd, msg, wParam, lParam);
 }
 
 void ui_set_startup_action(CliAction action, const char *arg,
@@ -7256,8 +7429,8 @@ int ui_self_report_failed(void)
 }
 
 void ui_init(HINSTANCE instance) {
-    WNDCLASSEX wc = {0};
-    wc.cbSize = sizeof(WNDCLASSEX);
+    WNDCLASSEXW wc = {0};
+    wc.cbSize = sizeof(WNDCLASSEXW);
     wc.style = CS_HREDRAW | CS_VREDRAW | CS_DBLCLKS;
     wc.lpfnWndProc = WndProc;
     wc.hInstance = instance;
@@ -7274,7 +7447,7 @@ void ui_init(HINSTANCE instance) {
     wc.hbrBackground = (HBRUSH)(COLOR_WINDOW + 1); /* Will be overwritten by WM_PAINT */
     wc.lpszClassName = CLASS_NAME;
 
-    if (!RegisterClassEx(&wc)) {
+    if (!RegisterClassExW(&wc)) {
         DLOG_EV(DLOG_GENERAL, DLOG_ERROR, 0, "window.register_failed");
         MessageBox(NULL, "Window Registration Failed!", "Error", MB_ICONEXCLAMATION | MB_OK);
         return;
@@ -7292,10 +7465,10 @@ void ui_init(HINSTANCE instance) {
     int x = (screenW - winW) / 2;
     int y = (screenH - winH) / 2;
 
-    HWND hwnd = CreateWindowEx(
+    HWND hwnd = CreateWindowExW(
         0,
         CLASS_NAME,
-        APP_TITLE,
+        APP_TITLE_W,
         WS_OVERLAPPEDWINDOW | WS_CLIPCHILDREN,
         x, y, winW, winH,
         NULL, NULL, instance, NULL
@@ -7313,7 +7486,10 @@ void ui_init(HINSTANCE instance) {
 
 void ui_run(void) {
     MSG msg;
-    while (GetMessage(&msg, NULL, 0, 0) > 0) {
+    /* A wide loop: a Unicode window (the AI message box) gets the typed
+     * character itself; the main window is one too, so WM_CHAR and WM_SYSCHAR
+     * carry UTF-16 units. */
+    while (GetMessageW(&msg, NULL, 0, 0) > 0) {
         pump_dispatch(&msg);
     }
     /* A worker still running after the bounded waits in WM_DESTROY -- a

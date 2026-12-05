@@ -26,6 +26,7 @@ typedef struct {
     char closing[256];
     char action[48];           /* "" = no action button */
     int  action_page;          /* SETTINGS_PAGE_*, -1 = none */
+    char ok_label[48];         /* "" = "OK" */
 } Notice;
 
 #define NOTICE_QUEUE_MAX 4
@@ -36,6 +37,9 @@ void notice_queue_init(NoticeQueue *q);
 /* Warnings are shown before information, each group in push order. Returns 1
  * when queued, 0 when the queue is full (or an argument is NULL). */
 int  notice_queue_push(NoticeQueue *q, const Notice *n);
+
+/* Save AI Chat: asks whether to include the AI's thinking (notice_dlg_ask). */
+void notice_save_thinking_ask(Notice *n);
 
 void notice_no_folder(Notice *n);
 void notice_unreadable(Notice *n);

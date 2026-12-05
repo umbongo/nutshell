@@ -63,9 +63,8 @@ int test_ai_conv_take_moves_overflow_and_clears_source(void)
     ASSERT_STR_EQ(dst->model, "other");   /* the destination keeps its model */
     /* The source owns nothing any more, but keeps its model. */
     ASSERT_EQ(src->msg_count, 0);
-    ASSERT_NULL(src->messages[0].content_overflow);
-    ASSERT_NULL(src->messages[1].attachment);
-    ASSERT_NULL(src->messages[2].tool_calls);
+    ASSERT_NULL(src->messages);
+    ASSERT_EQ(src->msg_cap, 0);
     ASSERT_STR_EQ(src->model, "model-x");
 
     ai_conv_reset(src);   /* would double-free under the old shallow move */
@@ -120,6 +119,7 @@ int test_ai_conv_take_keeps_destination_model(void)
 
     /* A destination with an empty model takes the source's. */
     ai_conv_add(src, AI_ROLE_USER, "again");
+    ai_conv_reset(dst);
     ai_conv_init(dst, "");
     ai_conv_take(dst, src);
     ASSERT_STR_EQ(dst->model, "a");
@@ -212,7 +212,7 @@ int test_ai_conv_take_repeated_switch_then_send(void)
         /* No buffer is owned twice. */
         ASSERT_NOT_NULL(panel->messages[0].content_overflow);
         ASSERT_EQ(sess_a->msg_count, 0);
-        ASSERT_NULL(sess_a->messages[0].content_overflow);
+        ASSERT_NULL(sess_a->messages);
         ASSERT_EQ(sess_b->msg_count, 1);
     }
 

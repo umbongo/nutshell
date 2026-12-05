@@ -36,7 +36,15 @@ int test_chat_select_win_thinking_wheel_fits_goes_to_thread(void);
 int test_chat_select_win_thinking_wheel_streaming_box_takes_it(void);
 int test_chat_select_win_thinking_wheel_mode_change_place(void);
 int test_chat_select_win_thinking_wheel_rows_keep_own_state(void);
+int test_ai_input_set_get_roundtrip_win(void);
+int test_ai_input_paste_unicode_win(void);
+int test_ai_input_wm_char_wide_pump_win(void);
 int test_chat_select_win_mouse_and_keys(void);
+int test_chat_select_shift_right_extends_one_cluster_win(void);
+int test_chat_select_shift_down_extends_a_line_win(void);
+int test_chat_select_shift_crosses_the_anchor_win(void);
+int test_chat_select_shift_down_through_clipped_thinking_win(void);
+int test_chat_select_highlight_lines_meet_win(void);
 int test_chat_select_win_query_word(void);
 int test_chat_select_win_drag_ignores_buttonless_move(void);
 int test_chat_select_win_short_list(void);
@@ -49,6 +57,13 @@ int test_chat_read_win_click_posts_id(void);
 int test_chat_read_win_reading_draws_stop(void);
 int test_chat_read_win_button_moves_to_new_row(void);
 int test_chat_read_win_off_paints_as_never_on(void);
+int test_chat_replay_win_command_and_tool_rows_click(void);
+
+/* test_ai_approval_menu_win.c */
+int test_ai_approval_menu_absent_win(void);
+int test_ai_approval_menu_greyed_win(void);
+int test_ai_approval_menu_radio_win(void);
+int test_ai_approval_menu_ownerdraw_win(void);
 
 /* test_ns_slider_win.c */
 int test_ns_slider_win_keys_and_notify(void);
@@ -102,6 +117,10 @@ int test_notice_dlg_win_minimized_owner_centres_on_normal_position(void);
 int test_notice_dlg_win_close_hides_before_inner_loop_ends(void);
 int test_notice_dlg_win_single_notice_stays_visible_until_owner_enabled(void);
 int test_notice_dlg_win_held_enter_does_not_dismiss(void);
+int test_notice_dlg_ask_action_win(void);
+int test_notice_dlg_ask_ok_win(void);
+int test_notice_dlg_ask_escape_win(void);
+int test_notice_dlg_show_escape_still_zero_win(void);
 int test_ns_font_win_bold_is_cached_and_bold(void);
 
 /* test_telnet_io_win.c */
@@ -119,6 +138,7 @@ int test_voice_audio_restart(void);
 int test_voice_audio_enumerate_defined(void);
 int test_voice_audio_capture_no_device_or_data(void);
 int test_voice_audio_bad_id_falls_back(void);
+int test_voice_audio_error_carries_generation(void);
 int test_voice_audio_queue_keeps_begin_and_end(void);
 int test_voice_audio_queue_grows_past_initial_capacity(void);
 int test_voice_audio_never_started(void);
@@ -573,7 +593,15 @@ int main(int argc, char **argv)
     failed += test_chat_select_win_thinking_wheel_streaming_box_takes_it();
     failed += test_chat_select_win_thinking_wheel_mode_change_place();
     failed += test_chat_select_win_thinking_wheel_rows_keep_own_state();
+    failed += test_ai_input_set_get_roundtrip_win();
+    failed += test_ai_input_paste_unicode_win();
+    failed += test_ai_input_wm_char_wide_pump_win();
     failed += test_chat_select_win_mouse_and_keys();
+    failed += test_chat_select_shift_right_extends_one_cluster_win();
+    failed += test_chat_select_shift_down_extends_a_line_win();
+    failed += test_chat_select_shift_crosses_the_anchor_win();
+    failed += test_chat_select_shift_down_through_clipped_thinking_win();
+    failed += test_chat_select_highlight_lines_meet_win();
     failed += test_chat_select_win_query_word();
     failed += test_chat_select_win_drag_ignores_buttonless_move();
     failed += test_chat_select_win_short_list();
@@ -586,6 +614,7 @@ int main(int argc, char **argv)
     failed += test_chat_read_win_reading_draws_stop();
     failed += test_chat_read_win_button_moves_to_new_row();
     failed += test_chat_read_win_off_paints_as_never_on();
+    failed += test_chat_replay_win_command_and_tool_rows_click();
     InitCommonControls();
     failed += test_ns_check_win_check_state_round_trips();
     failed += test_ns_check_win_click_toggles_and_paints();
@@ -630,6 +659,14 @@ int main(int argc, char **argv)
     failed += test_notice_dlg_win_close_hides_before_inner_loop_ends();
     failed += test_notice_dlg_win_single_notice_stays_visible_until_owner_enabled();
     failed += test_notice_dlg_win_held_enter_does_not_dismiss();
+    failed += test_notice_dlg_ask_action_win();
+    failed += test_notice_dlg_ask_ok_win();
+    failed += test_notice_dlg_ask_escape_win();
+    failed += test_notice_dlg_show_escape_still_zero_win();
+    failed += test_ai_approval_menu_absent_win();
+    failed += test_ai_approval_menu_greyed_win();
+    failed += test_ai_approval_menu_radio_win();
+    failed += test_ai_approval_menu_ownerdraw_win();
     failed += test_ns_font_win_bold_is_cached_and_bold();
     failed += test_telnet_io_win_connect_ok_and_refused();
     failed += test_telnet_io_win_resolve_fails();
@@ -645,6 +682,7 @@ int main(int argc, char **argv)
     failed += test_voice_audio_enumerate_defined();
     failed += test_voice_audio_capture_no_device_or_data();
     failed += test_voice_audio_bad_id_falls_back();
+    failed += test_voice_audio_error_carries_generation();
     failed += test_voice_audio_queue_keeps_begin_and_end();
     failed += test_voice_audio_queue_grows_past_initial_capacity();
     failed += test_voice_audio_never_started();

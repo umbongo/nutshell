@@ -31,7 +31,8 @@ HWND ai_chat_show(HWND parent, const char *api_key, const char *provider,
 /* Switch the AI chat to a different session's conversation.
  * Saves the current conversation, loads the new one, rebuilds the display.
  * If busy with an API call, the switch is deferred until the call completes.
- * session_name: profile name shown in the chat header (may be NULL). */
+ * session_name: profile name shown in the undocked window's title (may be
+ * NULL; the panel header shows none). */
 void ai_chat_switch_session(HWND hwnd,
                             AiSessionState *new_state,
                             Terminal *term, SessionIo *io,
@@ -121,6 +122,17 @@ void ai_chat_set_markdown(HWND hwnd, int enabled);
  * the setting itself changes, and once right after the panel is created. */
 void ai_chat_set_policy_default(HWND hwnd, CmdPolicy policy);
 
+/* The View > AI Approval menu's view of the panel: the active session's
+ * approval policy. Returns 1 when the panel answered (`*out` set), else 0. */
+int ai_chat_get_policy(HWND panel, CmdPolicy *out);
+
+/* Put the approval level on `stop` (0..3) exactly as clicking that stop does
+ * (the Critical-with-Auto confirmation included). */
+void ai_chat_set_level(HWND panel, int stop);
+
+/* Toggle Auto-approve exactly as its button does. */
+void ai_chat_toggle_auto(HWND panel);
+
 /* Set how many terminal lines are sent to the AI as context (1-50000). */
 void ai_chat_set_context_lines(HWND hwnd, int lines);
 
@@ -139,6 +151,15 @@ void ai_chat_set_tool_rounds(HWND hwnd, int rounds);
  * requests launched after the call; a run_command batch that is open when it
  * changes finishes as it was built. */
 void ai_chat_set_runcmd_mode(HWND hwnd, int mode);
+
+/* The setting "Let the AI type at a prompt inside full-screen programs"
+ * (settings.ai_fullscreen_typing, 0 or 1): whether the dispatcher counts a
+ * shell prompt on the alternate screen (tmux) as ready. Read at every tick. */
+void ai_chat_set_fullscreen_typing(HWND hwnd, int on);
+
+/* The setting "Include thinking when saving a chat" (settings.ai_save_reasoning,
+ * AI_SAVE_REASONING_*): read when Save AI Chat is pressed. */
+void ai_chat_set_save_reasoning(HWND hwnd, int pref);
 
 /* --ui-demo only: layer the canned approval queue(s) and small activity
  * flourishes onto a conversation already loaded via ai_chat_show()'s

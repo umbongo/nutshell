@@ -282,10 +282,9 @@ int runcmd_reply_has_call(const AiToolCall *calls, int n_calls)
     return 0;
 }
 
-RunCmdRound runcmd_round_plan(int room, int run_command,
-                              const AiToolCall *calls, int n_calls)
+RunCmdRound runcmd_round_plan(int run_command, const AiToolCall *calls,
+                              int n_calls)
 {
-    if (!room) return RUNCMD_ROUND_FULL;
     if (run_command && n_calls > 0 && runcmd_reply_has_call(calls, n_calls))
         return RUNCMD_ROUND_STOP;
     return RUNCMD_ROUND_LOOP;
@@ -520,22 +519,15 @@ int runcmd_cause_captures(RunCmdCause c)
     return c != RUNCMD_CAUSE_NEW_CHAT && c != RUNCMD_CAUSE_SESSION_CLOSED;
 }
 
-int runcmd_cause_keep_free(RunCmdCause c)
-{
-    if (runcmd_cause_relaunches(c)) return 1;
-    return c == RUNCMD_CAUSE_TYPED ? 2 : 0;
-}
-
 int runcmd_cause_starts_next(RunCmdCause c)
 {
     return c == RUNCMD_CAUSE_SETTLED || c == RUNCMD_CAUSE_DECIDED ||
            c == RUNCMD_CAUSE_TIMEOUT || c == RUNCMD_CAUSE_STOP;
 }
 
-int runcmd_finish_relaunches(RunCmdCause c, int displayed, int busy, int stored,
-                             int room)
+int runcmd_finish_relaunches(RunCmdCause c, int displayed, int busy, int stored)
 {
-    return runcmd_cause_relaunches(c) && displayed && !busy && stored && room;
+    return runcmd_cause_relaunches(c) && displayed && !busy && stored;
 }
 
 RunCmdRetry runcmd_retry_plan(const AiConversation *conv, int has_runcmd_batch)
@@ -809,6 +801,17 @@ int runcmd_oom_results(const AiToolCall *calls, int n, AiToolResult *out)
 
 #define ROW_TAIL "; type a message to carry on]"
 
+RunCmdStatusRow runcmd_cancel_cause_row(RunCmdCause c, int no_card)
+{
+    (void)no_card;
+    switch (c) {
+    case RUNCMD_CAUSE_SESSION_GONE: return RUNCMD_ROW_SESSION_GONE;
+    case RUNCMD_CAUSE_SET_FULL:     return RUNCMD_ROW_SET_FULL;
+    case RUNCMD_CAUSE_NO_SLOT:      return RUNCMD_ROW_NO_SLOT;
+    default:                        return RUNCMD_ROW_NONE;
+    }
+}
+
 int runcmd_status_text(RunCmdStatusRow kind, int n, char *buf, size_t cap)
 {
     if (!buf || cap == 0) return 0;
@@ -829,9 +832,6 @@ int runcmd_status_text(RunCmdStatusRow kind, int n, char *buf, size_t cap)
         break;
     case RUNCMD_ROW_REDUCED:
         len = snprintf(buf, cap, "%s", "[some results were reduced to notes: Nutshell ran out of memory]");
-        break;
-    case RUNCMD_ROW_FULL:
-        len = snprintf(buf, cap, "[conversation full: %d tool call(s) not run; start a New Chat]", n);
         break;
     case RUNCMD_ROW_STORE_FAILED:
         len = snprintf(buf, cap, "%s", "[the command results could not be stored: Nutshell ran out of memory]");
@@ -864,7 +864,9 @@ size_t runcmd_request_estimate(const AiConversation *conv, const char *provider,
     /* DeepSeek sends every assistant turn's reasoning back, but only on a
      * request that carries tools */
     int deepseek = provider && strcmp(provider, "deepseek") == 0 && tools_json_len > 0;
+    const int sent = ai_conv_sent_start(conv);
     for (int i = 0; i < conv->msg_count; i++) {
+        if (i >= 1 && i < sent) { i = sent - 1; continue; }   /* not sent */
         const AiMessage *m = &conv->messages[i];
         const char *content = ai_msg_content(m);
         total += escaped_len(content, strlen(content));

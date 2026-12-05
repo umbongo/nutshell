@@ -8,8 +8,7 @@ void ai_header_layout(const AiHeaderMeasure *m, AiHeaderLayout *out)
 
     int pad = nonneg(m->pad), gap = nonneg(m->gap);
     int buttons_w = nonneg(m->buttons_w), btn_h = nonneg(m->btn_h);
-    int status_w = nonneg(m->status_w), name_w = nonneg(m->name_w);
-    int min_name = nonneg(m->min_name_w), min_status = nonneg(m->min_status_w);
+    int status_w = nonneg(m->status_w), min_status = nonneg(m->min_status_w);
 
     int left = m->header.x + pad;
     int right = m->header.x + m->header.w - pad;
@@ -23,49 +22,19 @@ void ai_header_layout(const AiHeaderMeasure *m, AiHeaderLayout *out)
 
     int avail = nonneg(right - left);
 
-    out->status.y = m->header.y;
-    out->status.h = m->header.h;
-    out->status.w = 0;
     out->status.x = left;
+    out->status.y = m->header.y;
+    out->status.w = 0;
+    out->status.h = m->header.h;
     out->status_shown = 0;
     out->status_clipped = 0;
-    out->name.x = left;
-    out->name.y = m->header.y;
-    out->name.h = m->header.h;
-    out->name_clipped = 0;
 
-    int name_gap = name_w > 0 ? gap : 0;
-    if (min_name > name_w) min_name = name_w;
-    if (min_name > avail) min_name = avail;
-
-    if (status_w > 0 && name_w + name_gap + status_w <= avail) {
-        /* Everything fits: the status follows the name. */
-        out->name.w = name_w;
-        out->status.x = left + name_w + name_gap;
-        out->status.w = status_w;
-        out->status_shown = 1;
-        return;
-    }
-    if (status_w > 0) {
-        /* The status takes what it needs, down to the name's minimum. */
-        int slot = avail - min_name - (min_name > 0 ? gap : 0);
-        int sw = status_w < slot ? status_w : slot;
-        if (sw >= min_status && sw > 0) {
-            out->status.w = sw;
-            out->status.x = right - sw;
-            out->status_shown = 1;
-            out->status_clipped = sw < status_w;
-            int nw = avail - sw - gap;
-            if (nw < min_name) nw = min_name;   /* only when sw was clipped */
-            if (nw > name_w) nw = name_w;
-            out->name.w = nonneg(nw);
-            out->name_clipped = out->name.w < name_w;
-            return;
-        }
-    }
-    /* No status, or no room for it: the name gets the whole span. */
-    out->name.w = name_w < avail ? name_w : avail;
-    out->name_clipped = name_w > avail;
+    if (status_w <= 0) return;
+    int sw = status_w < avail ? status_w : avail;
+    if (sw < min_status || sw <= 0) return;
+    out->status.w = sw;
+    out->status_shown = 1;
+    out->status_clipped = sw < status_w;
 }
 
 const char *ai_header_status_pick(const char *transient, const char *voice_cue,
@@ -75,4 +44,25 @@ const char *ai_header_status_pick(const char *transient, const char *voice_cue,
     if (voice_cue && voice_cue[0]) return voice_cue;
     if (activity_word && activity_word[0]) return activity_word;
     return NULL;
+}
+
+size_t ai_window_title(const char *session_name, char *out, size_t cap)
+{
+    if (!out || cap == 0) return 0;
+    static const char base[] = "AI Assist";
+    size_t n = 0;
+    for (const char *p = base; *p && n + 1 < cap; p++) out[n++] = *p;
+    if (session_name && session_name[0] && n == sizeof(base) - 1) {
+        static const char sep[] = " - ";
+        for (const char *p = sep; *p && n + 1 < cap; p++) out[n++] = *p;
+        size_t start = n;
+        for (const char *p = session_name; *p && n + 1 < cap; p++) out[n++] = *p;
+        /* Cut mid-character: back up to the lead byte and drop it. */
+        if (session_name[n - start] != '\0') {
+            while (n > start && ((unsigned char)out[n - 1] & 0xC0) == 0x80) n--;
+            if (n > start && ((unsigned char)out[n - 1] & 0x80)) n--;
+        }
+    }
+    out[n] = '\0';
+    return n;
 }

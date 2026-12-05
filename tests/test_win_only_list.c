@@ -15,7 +15,7 @@
 #include <string.h>
 #include <dirent.h>
 
-#define WOL_MAX_FILES 256
+#define WOL_MAX_FILES 512
 #define WOL_NAME_MAX  128
 
 /* Whole file, as bytes; NULL when it cannot be read. */
@@ -41,9 +41,8 @@ static int wol_is_space(char c)
 
 /* Collect the words of the WIN_ONLY_TESTS assignment (continued lines joined
  * by a trailing backslash, LF or CRLF) into names. Returns the count. */
-static size_t wol_parse_list(const char *mk, char names[][WOL_NAME_MAX], size_t cap)
+static size_t wol_parse_named(const char *mk, const char *key, char names[][WOL_NAME_MAX], size_t cap)
 {
-    const char *key = "WIN_ONLY_TESTS";
     size_t n = 0u;
     const char *p = mk;
     for (;;) {
@@ -74,6 +73,11 @@ static size_t wol_parse_list(const char *mk, char names[][WOL_NAME_MAX], size_t 
         }
     }
     return n;
+}
+
+static size_t wol_parse_list(const char *mk, char names[][WOL_NAME_MAX], size_t cap)
+{
+    return wol_parse_named(mk, "WIN_ONLY_TESTS", names, cap);
 }
 
 static int wol_in_list(char names[][WOL_NAME_MAX], size_t n, const char *path)
@@ -124,5 +128,112 @@ int test_win_only_list_every_win_file_is_listed(void)
     }
     closedir(d);
     ASSERT_TRUE(win_files > 0u);
+    TEST_END();
+}
+
+/* Headers a harness-linked src/ui file includes for types or constants only:
+ * the Makefile leaves their .c out of WIN_TEST_SRCS on purpose, and the link
+ * would fail if a harness file called them. */
+static const char *const wol_type_only[] = {
+    "src/core/chat_approval.c",
+    "src/core/ai_prompt.c",
+    "src/core/app_font.c",
+};
+
+static int wol_allowed(const char *c)
+{
+    for (size_t i = 0u; i < sizeof wol_type_only / sizeof wol_type_only[0]; i++)
+        if (strcmp(wol_type_only[i], c) == 0) return 1;
+    return 0;
+}
+
+/* Does src/<dir>/<base>.c exist? */
+static int wol_exists(const char *c)
+{
+    FILE *f = fopen(c, "rb");
+    if (!f) return 0;
+    fclose(f);
+    return 1;
+}
+
+/* Every project header a src/ui file in WIN_TEST_SRCS includes whose .c lives
+ * in src/core, src/term, src/config or src/crypto must have that .c in
+ * WIN_TEST_SRCS too (or be in wol_type_only): the harness links only that
+ * list, so a missing one is an undefined reference at the Wine/MinGW link,
+ * which nothing else catches before the build. Returns the number missing;
+ * *checked counts the src/ui files read. */
+static int wol_check_includes(char names[][WOL_NAME_MAX], size_t n, size_t *checked)
+{
+    static const char *const dirs[] = { "core", "term", "config", "crypto" };
+    int missing = 0;
+    for (size_t i = 0u; i < n; i++) {
+        if (strncmp(names[i], "src/ui/", 7) != 0) continue;
+        char *src = wol_read_whole(names[i]);
+        if (!src) { printf("  %s (in WIN_TEST_SRCS) not readable\n", names[i]); missing++; continue; }
+        (*checked)++;
+        const char *p = src;
+        while ((p = strstr(p, "#include \"")) != NULL) {
+            p += 10;
+            const char *e = strchr(p, '"');
+            if (!e) break;
+            size_t len = (size_t)(e - p);
+            if (len < 3u || strncmp(e - 2, ".h", 2) != 0) { p = e; continue; }
+            const char *slash = NULL;
+            for (const char *q = p; q < e; q++) if (*q == '/') slash = q;
+            const char *base = slash ? slash + 1 : p;
+            size_t blen = (size_t)(e - base) - 2u;
+            for (size_t d = 0u; d < sizeof dirs / sizeof dirs[0]; d++) {
+                char c[WOL_NAME_MAX];
+                int w = snprintf(c, sizeof c, "src/%s/%.*s.c", dirs[d], (int)blen, base);
+                if (w < 0 || (size_t)w >= sizeof c) continue;
+                if (!wol_exists(c) || wol_in_list(names, n, c) || wol_allowed(c)) continue;
+                printf("  %s includes %.*s, but %s is not in WIN_TEST_SRCS\n",
+                       names[i], (int)len, p, c);
+                missing++;
+            }
+            p = e;
+        }
+        free(src);
+    }
+    return missing;
+}
+
+int test_win_test_srcs_cover_ui_includes(void)
+{
+    TEST_BEGIN();
+    char *mk = wol_read_whole("Makefile");
+    if (!mk) {
+        const char *ci = getenv("CI");
+        if (ci && ci[0]) {
+            printf("  Makefile not readable from the working directory under CI\n");
+            ASSERT_TRUE(0);
+        } else {
+            printf("  [win_test_srcs] Makefile not readable from cwd -- skipping\n");
+        }
+        TEST_END();
+    }
+    static char names[WOL_MAX_FILES][WOL_NAME_MAX];
+    size_t n = wol_parse_named(mk, "WIN_TEST_SRCS", names, WOL_MAX_FILES);
+    free(mk);
+
+    /* the parser itself: an empty parse would pass vacuously */
+    ASSERT_TRUE(n >= 50u);
+    ASSERT_TRUE(wol_in_list(names, n, "tests/win_runner.c"));
+
+    /* the check itself: a list lacking a file chat_listview.c needs must fail */
+    {
+        static char fake[WOL_MAX_FILES][WOL_NAME_MAX];
+        size_t m = 0u;
+        for (size_t i = 0u; i < n && m < WOL_MAX_FILES; i++) {
+            if (strcmp(names[i], "src/core/chat_turn.c") == 0) continue;
+            memcpy(fake[m++], names[i], WOL_NAME_MAX);
+        }
+        size_t chk = 0u;
+        ASSERT_TRUE(wol_check_includes(fake, m, &chk) > 0);
+    }
+
+    size_t checked = 0u;
+    ASSERT_EQ(wol_check_includes(names, n, &checked), 0);
+    ASSERT_TRUE(checked > 10u);
     TEST_END();
 }

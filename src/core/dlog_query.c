@@ -675,7 +675,7 @@ size_t dlog_query_run(const DlogQuery *q, const DlogQueryIO *io, char *out, size
             first = i;
             taken++;
         }
-        const char *names[MAX_RECENT];
+        const char *names[MAX_RECENT] = {0};
         int nn = 0;
         for (int i = first; i < nm; i++) {
             names[nn++] = mains[i].fi.name;
@@ -684,7 +684,7 @@ size_t dlog_query_run(const DlogQuery *q, const DlogQueryIO *io, char *out, size
         char files[260];
         files_text(files, sizeof(files), names, nn);
         if (nn == 0) (void)snprintf(files, sizeof(files), "none in the time window");
-        const char *inames[4];
+        const char *inames[4] = {0};
         int nin = 0;
         for (int i = ni - 1; i >= 0 && nin < 4; i--) inames[nin++] = issues[i].fi.name;
         result = q->summary ? emit_summary(&r, "", files, inames, nin, out, cap) : emit_lines(&r, "", files, out, cap);
