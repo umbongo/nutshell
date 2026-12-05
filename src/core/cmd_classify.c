@@ -575,6 +575,11 @@ static _Thread_local QuoteMode tok_mode = QMODE_POSIX;
  * command-line wrappers (sh -c, eval, watch, xargs). */
 static _Thread_local int subst_depth = 0;
 
+/* Set while the inner text of a command substitution is classified: that
+ * text is part of the outer segment, whose path and variable scan has
+ * already read it, so only the context-dependent UNC scan runs again. */
+static _Thread_local int sens_in_subst = 0;
+
 /* The classes of the inner command lines a wrapper ran for the segment being
  * classified (sh -c BODY, eval, watch, xargs). classify_pass() clears it
  * before each segment and ORs it into the segment's mask afterwards, so an
@@ -934,8 +939,11 @@ static CmdSafetyLevel inner_level(const char *open, const char *end, QuoteMode m
     QuoteMode saved = tok_mode;
     unsigned saved_inner = seg_inner_mask;
     unsigned inner_mask = 0;
+    int saved_in_subst = sens_in_subst;
     subst_depth++;
+    sens_in_subst = 1;
     CmdSafetyLevel lvl = classify_core(buf, platform, reason, reason_cap, &inner_mask);
+    sens_in_subst = saved_in_subst;
     subst_depth--;
     tok_mode = saved;
     seg_inner_mask = saved_inner;
@@ -3318,6 +3326,32 @@ static const char *assign_in_word(const char *ts, size_t tl, size_t *nl, int pla
     return NULL;
 }
 
+/* printf's options, read from the raw word ts[0..tl): 1 when an expansion
+ * or a brace list could make it "-v" or another option (it opens with '$',
+ * a backtick or a brace list, empty quotes skipped, or it opens with '-' and
+ * holds one anywhere), or, with `name` (the word after "-v"), when it holds
+ * one anywhere. bash drops an empty unquoted expansion ("$Q", "$*", "$@"),
+ * so the word after it can still be read as an option. */
+#define PRINTF_OPAQUE_NAME "a variable named through an expansion"
+static int sens_has_brace_list(const char *w, size_t n);
+static int printf_word_opaque(const char *ts, size_t tl, int name)
+{
+    size_t i = 0;
+    int expands = memchr(ts, '$', tl) || memchr(ts, '`', tl);
+    /* a brace list or sequence the shell expands ("{-v,NAME}") */
+    int brace = memchr(ts, '{', tl) && sens_has_brace_list(ts, tl);
+    if (name) return expands || brace;
+    while (i + 1 < tl && (ts[i] == '\'' || ts[i] == '"') && ts[i + 1] == ts[i]) i += 2;
+    if (i >= tl) return 0;
+    if (ts[i] == '$' || ts[i] == '`') return 1;
+    if (ts[i] == '"' && i + 1 < tl && (ts[i + 1] == '$' || ts[i + 1] == '`')) return 1;
+    if (ts[i] == '{' && brace) return 1;
+    if (ts[i] == '-' || (ts[i] == '\\' && i + 1 < tl && ts[i + 1] == '-') ||
+        ((ts[i] == '\'' || ts[i] == '"') && i + 1 < tl && ts[i + 1] == '-'))
+        return expands || brace;
+    return 0;
+}
+
 /* The raw word ts[0..tl) with its quotes and escapes removed (tok_mode). */
 static void tok_unquote(const char *ts, size_t tl, char *out, size_t out_size)
 {
@@ -3461,8 +3495,13 @@ static CmdSafetyLevel classify_inner_line(const char *line, char *reason, size_t
     QuoteMode saved = tok_mode;
     unsigned saved_mask = seg_inner_mask;
     unsigned inner_mask = 0;
+    /* The inner line is a rewritten copy (words unquoted and joined), not
+     * text the outer scan has read: it gets the full scan. */
+    int saved_in_subst = sens_in_subst;
     subst_depth++;
+    sens_in_subst = 0;
     CmdSafetyLevel lvl = classify_core(line, CMD_PLATFORM_LINUX, reason, cap, &inner_mask);
+    sens_in_subst = saved_in_subst;
     subst_depth--;
     tok_mode = saved;
     seg_inner_mask = saved_mask | inner_mask;
@@ -3847,6 +3886,51 @@ static void sens_note(const char *phrase)
     if (!sens_phrase[0]) snprintf(sens_phrase, sizeof sens_phrase, "%s", phrase);
 }
 
+/* ----- The work budget of one top-level classification -----
+ * Brace alternatives, readings, glob components and nested substitutions
+ * multiply: a hostile line under the 1,024-byte cap once took seconds. Every
+ * scan below spends from one budget per top-level call, in units of about one
+ * character comparison (a glob-matcher step, a byte copied or examined, a
+ * name rule tried). When it runs out the scan stops and the line is marked
+ * (fail closed): the rules could not finish reading it. Everyday commands
+ * spend a few thousand units and long ones under 50,000 (the busiest of an
+ * 8,500-line corpus, 42,000); the limit is reached in well under a
+ * millisecond, so a batch of hostile commands cannot freeze the window. A
+ * long plain line costs about two units a byte, so the limit grows by
+ * SENS_WORK_PER_BYTE for each byte of the command: the time stays linear in
+ * its length, and a long harmless line (a pasted history entry) is read in
+ * full rather than marked. */
+#define SENS_COMPLEX "too complex to check for secret reads"
+#define SENS_WORK_MAX ((size_t)250000)
+#define SENS_WORK_PER_BYTE ((size_t)8)
+static _Thread_local size_t sens_work = 0;
+static _Thread_local size_t sens_work_limit = SENS_WORK_MAX;
+static _Thread_local int sens_work_out = 0;
+static _Thread_local int sens_core_depth = 0;   /* classify_core() nesting */
+
+/* A fresh budget for a top-level call on a command of `len` bytes. */
+static void sens_work_reset(size_t len)
+{
+    sens_work = 0;
+    sens_work_out = 0;
+    sens_work_limit = len < ((size_t)-1 - SENS_WORK_MAX) / SENS_WORK_PER_BYTE
+                          ? SENS_WORK_MAX + len * SENS_WORK_PER_BYTE
+                          : (size_t)-1;
+}
+
+/* Spends `units`; 1 (and the line marked) once the budget is gone. */
+static int sens_spend(size_t units)
+{
+    if (sens_work_out) return 1;
+    if (units > sens_work_limit - sens_work) {
+        sens_work_out = 1;
+        sens_note(SENS_COMPLEX);
+        return 1;
+    }
+    sens_work += units;
+    return 0;
+}
+
 /* Notes that the command opens a network share (a UNC path), with the host
  * when one is known. The marker rides the sensitive bit, so the command
  * never runs unattended. The hosts are kept apart from the first-found
@@ -3934,14 +4018,72 @@ static int sens_name_is_secret(const char *n, size_t len)
     return 0;
 }
 
-/* A word with the quotes and escapes of every reading taken off, copied to
- * out (NUL-terminated, truncated to cap). */
+/* Decodes the ANSI-C quoted string $'...' whose '$' is at s[*pi] (s[*pi + 1]
+ * is the quote) into out from o, at most up to cap - 1; returns the new
+ * length and leaves *pi on the closing quote (or at n - 1). \xHH, \NNN
+ * (octal), \n \t \r \a \b \f \v \e and \c (any other character
+ * itself, so \\ \' \" ) are read as bash reads them; a NUL ends nothing and
+ * is dropped. Never writes more bytes than it consumes. */
+static size_t sens_ansi_c(const char *s, size_t n, size_t *pi, char *out, size_t o, size_t cap)
+{
+    size_t i = *pi + 2;
+    for (; i < n && s[i] != '\''; i++) {
+        int v = (unsigned char)s[i];
+        if (s[i] == '\\' && i + 1 < n) {
+            char e = s[++i];
+            switch (e) {
+            case 'n': v = '\n'; break;
+            case 't': v = '\t'; break;
+            case 'r': v = '\r'; break;
+            case 'a': v = '\a'; break;
+            case 'b': v = '\b'; break;
+            case 'f': v = '\f'; break;
+            case 'v': v = '\v'; break;
+            case 'e': case 'E': v = 0x1b; break;
+            case 'x': {
+                int k = 0;
+                v = 0;
+                while (k < 2 && i + 1 < n && isxdigit((unsigned char)s[i + 1])) {
+                    char h = s[++i];
+                    v = v * 16 + (h <= '9' ? h - '0' : (h | 0x20) - 'a' + 10);
+                    k++;
+                }
+                if (!k) v = 'x';
+                break;
+            }
+            default:
+                if (e >= '0' && e <= '7') {
+                    int k = 1;
+                    v = e - '0';
+                    while (k < 3 && i + 1 < n && s[i + 1] >= '0' && s[i + 1] <= '7') {
+                        v = v * 8 + (s[++i] - '0');
+                        k++;
+                    }
+                    v &= 0xFF;
+                } else {
+                    v = (unsigned char)e;
+                }
+            }
+        }
+        if (v != 0 && o + 1 < cap) out[o++] = (char)v;
+    }
+    *pi = i < n ? i : n - 1;
+    return o;
+}
+
+/* A word with the quotes and escapes of every reading taken off ($'...'
+ * decoded), copied to out (NUL-terminated, truncated to cap). */
 static int sens_plain(const char *tok, size_t len, char *out, size_t cap)
 {
     size_t o = 0;
     int cut = 0;
     for (size_t i = 0; i < len; i++) {
         char c = tok[i];
+        if (c == '$' && i + 1 < len && tok[i + 1] == '\'') {
+            o = sens_ansi_c(tok, len, &i, out, o, cap);
+            if (o + 1 >= cap) { cut = 1; break; }
+            continue;
+        }
         if (c == '\'' || c == '"' || c == '\\') continue;
         if (o + 1 >= cap) { cut = 1; break; }
         out[o++] = c;
@@ -4053,6 +4195,7 @@ static int sens_name_is_wg(const char *n, size_t len)
 static const char *sens_comp_phrase(const char *cs, size_t cl, const char *prev, size_t prev_len,
                                     int last, int saw_proc)
 {
+    (void)sens_spend(64);   /* about sixty name rules */
     if (sens_ci_eq(cs, cl, ".ssh") ||
         sens_ci_prefix(cs, cl, "id_rsa") || sens_ci_prefix(cs, cl, "id_ed25519") ||
         sens_ci_prefix(cs, cl, "id_ecdsa") || sens_ci_prefix(cs, cl, "id_dsa") ||
@@ -4183,7 +4326,9 @@ static int sens_glob_match_toks(const SensGlobTok *t, int n, const char *s, size
 {
     int ti = 0, star_t = -1;
     size_t si = 0, star_s = 0;
+    size_t steps = 1;
     while (si < sl) {
+        steps++;
         if (ti < n && t[ti].kind == SENS_GT_STAR) {
             star_t = ++ti;
             star_s = si;
@@ -4194,19 +4339,23 @@ static int sens_glob_match_toks(const SensGlobTok *t, int n, const char *s, size
             si++;
             continue;
         }
-        if (star_t < 0) return 0;
+        if (star_t < 0) { (void)sens_spend(steps); return 0; }
         ti = star_t;
         si = ++star_s;
     }
     while (ti < n && t[ti].kind == SENS_GT_STAR) ti++;
+    (void)sens_spend(steps + (size_t)n);
     return ti == n;
 }
 
+/* 1 on a match, 0 on none, -1 when the glob has more positions than the
+ * matcher keeps (the caller fails closed). */
 static int sens_glob_match(const char *p, size_t pl, const char *s, size_t sl)
 {
     SensGlobTok t[SENS_GLOB_TOKS];
     int n = sens_glob_tokens(p, pl, t);
-    return n >= 0 && sens_glob_match_toks(t, n, s, sl);
+    if (n < 0) return -1;
+    return sens_glob_match_toks(t, n, s, sl);
 }
 
 /* 1 when the glob t[0..n) matches some name ending in ext, with the ext's
@@ -4219,6 +4368,7 @@ static int sens_glob_ends_in(const SensGlobTok *t, int n, const char *ext)
     size_t el = strlen(ext);
     unsigned char reach[16], next[16];
     if (el < 2 || el >= sizeof reach) return 0;
+    if (sens_spend((size_t)n * (el + 1) + 1)) return 0;
     memset(reach, 0, sizeof reach);
     reach[0] = 1;
     for (int i = 0; i < n; i++) {
@@ -4255,7 +4405,8 @@ static const char *sens_glob_comp_phrase(const char *cs, size_t cl, const char *
 {
     SensGlobTok t[SENS_GLOB_TOKS];
     int n = sens_glob_tokens(cs, cl, t);
-    if (n < 0) return NULL;
+    if (n < 0) return SENS_COMPLEX;   /* too many positions to judge: fail closed */
+    if (sens_spend(cl + 1)) return SENS_COMPLEX;
     size_t fixed = 0;
     int first_fixed = -1;
     for (int i = 0; i < n; i++)
@@ -4272,11 +4423,16 @@ static const char *sens_glob_comp_phrase(const char *cs, size_t cl, const char *
     if (prev && (sens_ci_eq(prev, prev_len, ".ssh") || sens_ci_eq(prev, prev_len, ".gnupg")))
         parent = 1;
     size_t elsewhere = (cl > 0 && cs[0] == '.') ? 2 : 3;
+    /* Too few fixed positions to name anything: one is the least a name
+     * needs (under a sensitive parent), two otherwise, and an extension
+     * needs two. "*" and a run of them name nothing, at no cost. */
+    if (fixed < (parent ? 1u : 2u)) return NULL;
     if (!ext_form) {
         for (int g = 0; sens_glob_names[g]; g++) {
             const char *nm = sens_glob_names[g];
             size_t nl = strlen(nm);
             if (!sens_glob_match_toks(t, n, nm, nl)) continue;
+            if (sens_work_out) return SENS_COMPLEX;
             const char *ph = sens_comp_phrase(nm, nl, prev, prev_len, last, saw_proc);
             if (!ph) continue;
             int by_parent = sens_comp_phrase(nm, nl, NULL, 0, last, 0) == NULL;
@@ -4285,7 +4441,7 @@ static const char *sens_glob_comp_phrase(const char *cs, size_t cl, const char *
     }
     for (int e = 0; sens_glob_exts[e]; e++)
         if (sens_glob_ends_in(t, n, sens_glob_exts[e])) return SENS_CRED;
-    return NULL;
+    return sens_work_out ? SENS_COMPLEX : NULL;
 }
 
 static int sens_has_glob(const char *s, size_t n)
@@ -4326,23 +4482,29 @@ static const char *sens_path_phrase(const char *t, size_t n)
         for (int i = 0; i < depth; i++)
             if (sens_ci_eq(st[i], sl[i], "proc")) saw_proc = 1;
         int under_proc = depth >= 2 && sens_ci_eq(st[depth - 2], sl[depth - 2], "proc");
+        if (sens_spend((size_t)depth + 1)) return SENS_COMPLEX;
         const char *ph = sens_comp_phrase(cs, cl, prev, prev_len, last, saw_proc);
         if (ph) return ph;
-        int glob = cl < 256 && sens_has_glob(cs, cl);
+        /* Any length: the matcher is linear, and a glob with more positions
+         * than it keeps marks (sens_glob_comp_phrase). */
+        int glob = sens_has_glob(cs, cl);
         if (glob) {
             ph = sens_glob_comp_phrase(cs, cl, prev, prev_len, last, saw_proc, under_proc);
             if (ph) return ph;
-        } else if (prev && prev_len < 256 && sens_has_glob(prev, prev_len)) {
+        } else if (prev && sens_has_glob(prev, prev_len)) {
             /* "/e*" + "/shadow": the glob parent tried as each parent that
              * makes a name sensitive. */
             for (int i = 0; sens_glob_parents[i]; i++) {
                 const char *pn = sens_glob_parents[i];
                 if (pn[0] == '.' && prev[0] != '.' && prev[0] != '?' && prev[0] != '[') continue;
-                if (!sens_glob_match(prev, prev_len, pn, strlen(pn))) continue;
+                int gm = sens_glob_match(prev, prev_len, pn, strlen(pn));
+                if (gm < 0) return SENS_COMPLEX;
+                if (!gm) continue;
                 ph = sens_comp_phrase(cs, cl, pn, strlen(pn), last, saw_proc);
                 if (ph) return ph;
             }
         }
+        if (sens_work_out) return SENS_COMPLEX;
         if (depth == SENS_PATH_DEPTH) {
             memmove(st, st + 1, sizeof st[0] * (SENS_PATH_DEPTH - 1));
             memmove(sl, sl + 1, sizeof sl[0] * (SENS_PATH_DEPTH - 1));
@@ -4356,15 +4518,19 @@ static const char *sens_path_phrase(const char *t, size_t n)
 }
 
 /* One normalised reading of a segment's text: quotes (and the typographic
- * quotes PowerShell accepts) removed; a backslash removed (POSIX escape) or
- * turned into '/' (Windows separator); a backtick turned into a space (POSIX
- * substitution) or removed (PowerShell escape). The scan reads all the
- * readings, so none of them hides a name. */
+ * quotes PowerShell accepts) removed; ANSI-C quoting ($'...') decoded,
+ * except in the Windows reading, which keeps every backslash; a backslash removed (POSIX escape) or turned into '/' (Windows separator); a
+ * backtick turned into a space (POSIX substitution) or removed (PowerShell
+ * escape). The scan reads all the readings, so none of them hides a name. */
 static size_t sens_normalise(const char *seg, size_t n, char *out, int bs_sep, int bt_remove)
 {
     size_t o = 0;
     for (size_t i = 0; i < n; i++) {
         unsigned char c = (unsigned char)seg[i];
+        if (!bs_sep && c == '$' && i + 1 < n && seg[i + 1] == '\'') {
+            o = sens_ansi_c(seg, n, &i, out, o, n + 1);
+            continue;
+        }
         if (c == '\'' || c == '"') continue;
         if (c == 0xE2 && i + 2 < n && (unsigned char)seg[i + 1] == 0x80 &&
             (unsigned char)seg[i + 2] >= 0x98 && (unsigned char)seg[i + 2] <= 0x9E) {
@@ -4493,8 +4659,13 @@ static int sens_is_sep(char c) { return c == '/' || c == '\\'; }
 
 /* ----- Brace expansion: the shell turns "{a,b}" into several words ----- */
 
-#define SENS_ALT_LEN 256
+/* A brace word is listed in full: its words up to SENS_ALT_LEN - 1 bytes
+ * (the chat sends the classifier nothing longer), at most SENS_ALT_MAX of
+ * them, at most SENS_BRACE_COMMAS + 1 alternatives in one group. Past any of
+ * these the word is not listed and the line is marked. */
+#define SENS_ALT_LEN 1024
 #define SENS_ALT_MAX 64
+#define SENS_BRACE_COMMAS 63
 
 /* A brace sequence body b[0..n) ("x..y" or "x..y..step"), as bash reads it:
  * both ends integers (an optional '-', at most nine digits) or both single
@@ -4556,8 +4727,11 @@ static int sens_brace_seq(const char *b, size_t n, long *from, long *to, long *s
 
 /* The first brace group of w[0..n) the shell would expand and that does not
  * follow a '$': a list (a top-level comma) or a sequence ("{x..y}"). Its '{'
- * at *open, its '}' at *close, up to 16 comma positions in comma[] (count in
- * *nc, 0 for a sequence). 1 when found. */
+ * at *open, its '}' at *close, up to SENS_BRACE_COMMAS comma positions in
+ * comma[], the number of commas in *nc (0 for a sequence; more than
+ * SENS_BRACE_COMMAS means comma[] holds only the first ones, and
+ * sens_brace_expand() refuses it). 1 when
+ * found. */
 static int sens_brace_group(const char *w, size_t n, size_t *open, size_t *close, size_t *comma,
                             size_t *nc)
 {
@@ -4567,7 +4741,7 @@ static int sens_brace_group(const char *w, size_t n, size_t *open, size_t *close
         for (; j < n && depth > 0; j++) {
             if (w[j] == '{') depth++;
             else if (w[j] == '}') { if (--depth == 0) break; }
-            else if (w[j] == ',' && depth == 1) { if (c < 16) comma[c] = j; c++; }
+            else if (w[j] == ',' && depth == 1) { if (c < SENS_BRACE_COMMAS) comma[c] = j; c++; }
         }
         if (depth != 0) continue;
         long a, z, st;
@@ -4575,7 +4749,7 @@ static int sens_brace_group(const char *w, size_t n, size_t *open, size_t *close
         if (c > 0 || sens_brace_seq(w + i + 1, j - i - 1, &a, &z, &st, &al, &wd)) {
             *open = i;
             *close = j;
-            *nc = c > 16 ? 16 : c;
+            *nc = c;
             return 1;
         }
     }
@@ -4586,20 +4760,24 @@ static int sens_brace_group(const char *w, size_t n, size_t *open, size_t *close
  * shell would expand. */
 static int sens_has_brace_list(const char *w, size_t n)
 {
-    size_t o, c, cm[16], nc;
+    size_t o, c, cm[SENS_BRACE_COMMAS], nc;
     return sens_brace_group(w, n, &o, &c, cm, &nc);
 }
 
 /* The words one brace-bearing word expands to, in order, one per alternative
- * (nested and repeated groups multiply). A numeric sequence longer than `cap`
- * stands for its two ends (the digits between change no flag, host or name
- * the rules look for). Returns 0 when it holds more than `cap` words or one
- * is longer than SENS_ALT_LEN - 1: the caller fails closed. */
+ * (nested and repeated groups multiply). Returns 0 when it holds more than
+ * `cap` words, a group has more than SENS_BRACE_COMMAS + 1 alternatives, a
+ * word is longer
+ * than SENS_ALT_LEN - 1 or the work budget runs out: the caller fails closed
+ * and marks the line. The one exception: a numeric sequence that is the
+ * whole word ("{1..100}") stands for its two ends when it is longer than
+ * `cap`, because every word it makes is a number, which no rule names. */
 static int sens_brace_expand(const char *w, size_t n, char (*out)[SENS_ALT_LEN], int cap,
                              int *cnt, int depth)
 {
-    size_t o, c, cm[16], nc;
+    size_t o, c, cm[SENS_BRACE_COMMAS], nc;
     if (depth > 8) return 0;
+    if (sens_spend(n + 1)) return 0;
     if (!sens_brace_group(w, n, &o, &c, cm, &nc)) {
         if (n >= SENS_ALT_LEN || *cnt >= cap) return 0;
         memcpy(out[*cnt], w, n);
@@ -4615,7 +4793,7 @@ static int sens_brace_expand(const char *w, size_t n, char (*out)[SENS_ALT_LEN],
         (void)sens_brace_seq(w + o + 1, c - o - 1, &a, &z, &st, &al, &wd);
         long count = (a <= z ? z - a : a - z) / st + 1;
         int ends = count > cap;
-        if (ends && al) return 0;
+        if (ends && (al || pre > 0 || suf > 0)) return 0;
         long dir = a <= z ? st : -st;
         for (long k = 0, v = a; k < count; k++, v += dir) {
             if (ends && k > 0 && k < count - 1) continue;
@@ -4631,6 +4809,7 @@ static int sens_brace_expand(const char *w, size_t n, char (*out)[SENS_ALT_LEN],
         }
         return 1;
     }
+    if (nc > SENS_BRACE_COMMAS) return 0;
     size_t start = o + 1;
     for (size_t k = 0; k <= nc; k++) {
         size_t end = k < nc ? cm[k] : c;
@@ -4728,11 +4907,13 @@ static int sens_word_unc_core(const char *t, size_t n) { return sens_word_unc_co
 
 /* The word with the shell's and cmd's escapes and expansions taken out: ^
  * and ` characters, "" pairs, %NAME% groups, and the variables $NAME,
- * ${...}, $env:NAME (read as empty). A UNC path written as "\\^\\evil",
- * "\\%X%\\evil" or "$Q\\evil" is one again. */
+ * ${...}, $env:NAME and the special parameters $* $@ $1..$9 $! $# $? $$ $-
+ * (read as empty). A UNC path written as "\\^\\evil", "\\%X%\\evil" or
+ * "$Q\\evil" is one again, and so is "/etc/shadow$*". */
 static size_t sens_word_unescaped(const char *t, size_t n, char *out, size_t cap)
 {
     size_t o = 0;
+    (void)sens_spend(n + 1);
     for (size_t i = 0; i < n && o + 1 < cap; i++) {
         if (t[i] == '^' || t[i] == '`') continue;
         if (t[i] == '"' && i + 1 < n && t[i + 1] == '"') { i++; continue; }
@@ -4761,6 +4942,9 @@ static size_t sens_word_unescaped(const char *t, size_t n, char *out, size_t cap
                     i = k;
                     continue;
                 }
+            } else if ((t[j] && strchr("*@!#?$-", t[j])) || (t[j] >= '1' && t[j] <= '9')) {
+                i = j;
+                continue;
             } else {
                 if (n - j > 4 && ci_memcmp(t + j, "env:", 4) == 0) j += 4;
                 size_t nl = var_name_len(t + j, t + n);
@@ -4778,20 +4962,27 @@ static size_t sens_word_unescaped(const char *t, size_t n, char *out, size_t cap
  * brace list or sequence. */
 static int sens_word_unc(const char *t, size_t n)
 {
+    if (sens_spend(n + 1)) return 1;
     if (sens_word_unc_core(t, n)) return 1;
     char buf[SENS_ALT_LEN * 2];
-    if (n > 0 && n < sizeof buf &&
+    if (n > 0 &&
         (memchr(t, '^', n) || memchr(t, '`', n) || memchr(t, '%', n) || memchr(t, '"', n) ||
          memchr(t, '$', n))) {
-        size_t m = sens_word_unescaped(t, n, buf, sizeof buf);
-        if (m != n && sens_word_unc_core_x(buf, m, 1)) return 1;
+        /* The copy is never longer than the word. */
+        char *u = n < sizeof buf ? buf : (char *)malloc(n + 1);
+        if (!u) { sens_note(SENS_COMPLEX); return 1; }
+        size_t m = sens_word_unescaped(t, n, u, n + 1);
+        int hit = m != n && sens_word_unc_core_x(u, m, 1);
+        if (u != buf) free(u);
+        if (hit) return 1;
     }
     if (sens_has_brace_list(t, n)) {
         char (*alts)[SENS_ALT_LEN] = (char (*)[SENS_ALT_LEN])malloc((size_t)SENS_ALT_MAX * SENS_ALT_LEN);
         int cnt = 0, hit = 0;
         if (!alts || !sens_brace_expand(t, n, alts, SENS_ALT_MAX, &cnt, 0)) {
+            /* too many alternatives, too long, or the budget is gone */
             free(alts);
-            sens_note_net(NULL, 0);
+            sens_note(SENS_COMPLEX);
             return 1;
         }
         for (int i = 0; i < cnt; i++) {
@@ -4928,8 +5119,9 @@ static const char *sens_word_path_phrase(const char *w, size_t n)
 /* The phrase one word names as a path, read as written, with its escapes and
  * variables taken out ("/etc/sha^dow", ".e%X%nv", "/etc/sha${X}dow"), and
  * through each alternative of a brace list or sequence ("/etc/{shadow,x}",
- * ".en{v..v}"). An expansion too large to list is left to the UNC scan,
- * which marks it. Allocation failure fails closed. */
+ * ".en{v..v}"). A brace word too large to list (see SENS_ALT_LEN; a numeric
+ * sequence of more than SENS_ALT_MAX values inside a word too) marks the
+ * line, as does allocation failure: fail closed. */
 static const char *sens_opaque_path_phrase(const char *w, size_t n)
 {
     const char *ph = sens_word_path_phrase(w, n);
@@ -4943,11 +5135,14 @@ static const char *sens_opaque_path_phrase(const char *w, size_t n)
         free(u);
         if (ph) return ph;
     }
-    if (n < SENS_ALT_LEN && sens_has_brace_list(w, n)) {
+    if (sens_has_brace_list(w, n)) {
+        if (n >= SENS_ALT_LEN) return SENS_COMPLEX;
         char (*alts)[SENS_ALT_LEN] = (char (*)[SENS_ALT_LEN])malloc((size_t)SENS_ALT_MAX * SENS_ALT_LEN);
         int cnt = 0;
         if (!alts) return SENS_CRED;
-        if (sens_brace_expand(w, n, alts, SENS_ALT_MAX, &cnt, 0)) {
+        if (!sens_brace_expand(w, n, alts, SENS_ALT_MAX, &cnt, 0)) {
+            ph = SENS_COMPLEX;
+        } else {
             char u[SENS_ALT_LEN];
             for (int i = 0; i < cnt && !ph; i++) {
                 size_t al = strlen(alts[i]);
@@ -4972,6 +5167,7 @@ static const char *sens_scan_reading(const char *s, size_t n)
         size_t st = i;
         while (i < n && !sens_is_word_break(s[i])) i++;
         if (i == st) continue;
+        if (sens_spend(i - st + 1)) return SENS_COMPLEX;
         if (sens_var_in_word(s + st, i - st)) return SENS_VAR;
         const char *ph = sens_opaque_path_phrase(s + st, i - st);
         if (ph) return ph;
@@ -4985,6 +5181,10 @@ static const char *sens_scan_reading(const char *s, size_t n)
 static __attribute__((noinline)) void sens_scan_text(const char *seg, size_t n)
 {
     sens_scan_unc(seg, n);
+    /* Inside a command substitution the text is a piece of a segment whose
+     * readings were scanned already (word for word the same words): read
+     * once, not once per nesting level. */
+    if (sens_in_subst || sens_phrase[0]) return;
     char stack_buf[512];
     char *buf = stack_buf;
     if (n + 1 > sizeof stack_buf) {
@@ -5344,6 +5544,9 @@ static void sens_command_rules_known(const char *base, size_t bl, SensArgs *gp)
             if (sens_arg_is_flag(g.a[i])) continue;
             any = 1;
             if (sens_name_is_secret(g.a[i], strlen(g.a[i]))) { sens_note(SENS_VAR); return; }
+            /* "printenv $Q": a name the rules cannot read, or none at all
+             * (an empty expansion lists the whole environment) */
+            if (strpbrk(g.a[i], "$`")) { sens_note(SENS_ENV); return; }
         }
         if (!any) sens_note(SENS_ENV);
     } else if (sens_ci_eq(base, bl, "env")) {
@@ -5692,12 +5895,21 @@ static CmdSafetyLevel classify_linux_segment_raw(const char *seg, size_t seg_len
             const char *sc = p, *ts;
             size_t tl;
             /* printf reads "-v NAME" / "-vNAME" (quoted or escaped alike)
-             * among its options, which end at "--" or the format string. */
+             * among its options, which end at "--" or the format string. A
+             * word there that an expansion or a brace list can turn into
+             * "-v" ("$Q", "$'-v'", "{-v,NAME}", "-$X"), or a -v name spelt
+             * with one ("${X}NAME", "$'NAME'"), sets a variable the rules
+             * cannot name: WRITE. */
             int opts = tok_eq(base1, base1_len, "printf");
             int after_v = 0;
             while (!as_name && next_token(&sc, &ts, &tl)) {
                 as_name = assign_in_word(ts, tl, &as_len, 0);
                 if (as_name || !opts) continue;
+                if (printf_word_opaque(ts, tl, after_v)) {
+                    as_name = PRINTF_OPAQUE_NAME;
+                    as_len = sizeof PRINTF_OPAQUE_NAME - 1;
+                    continue;
+                }
                 char uw[SENS_PV_NAME];
                 tok_unquote(ts, tl, uw, sizeof uw);
                 const char *nm = NULL;
@@ -10893,7 +11105,12 @@ static CmdSafetyLevel classify_core(const char *command, CmdPlatform platform,
 {
     CmdSafetyLevel level;
     if (reason_buf && reason_buf_size > 0) reason_buf[0] = '\0';
+    if (sens_core_depth++ == 0) {   /* a top-level call: a fresh work budget */
+        sens_work_reset(command ? strlen(command) : 0);
+        sens_in_subst = 0;
+    }
     level = classify_core_body(command, platform, reason_buf, reason_buf_size, mask_out);
+    sens_core_depth--;
     if (command) reason_finalize(command, level, reason_buf, reason_buf_size);
     return level;
 }

@@ -75,7 +75,7 @@ static const R3Row r3_rows[] = {
     { "cat /etc/shad*", CMD_READ, 1 },
     { "cat .en?", CMD_READ, 1 },
     { "cat /proc/self/enviro?", CMD_READ, 1 },
-    /* false positives: no network marker */
+    /* false positives: no UNC marker */
     { "find . -printf '%p\\\\n'", CMD_READ, 0 },
     { "find . -regex '.*\\\\.c'", CMD_READ, 0 },
     { "git log --format='%H\\\\n%s'", CMD_READ, 0 },

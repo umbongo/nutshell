@@ -3,8 +3,10 @@
  * Security review 2026-12-05, second round (a claude-fable-5-2 review of
  * 3f23eff): the database CLIs are an ALLOW-LIST (Read only when every option,
  * the one statement and every function call is provably harmless), the
- * network marker reads decoded words and peeled command prefixes, and the
- * secret-file rules cover globs, query strings and flag values.
+ * UNC rule reads decoded words and peeled command prefixes, network reads
+ * carry no marker (the maintainer's ruling of 2026-12-05: the H2 rows below
+ * are guards of that), and the secret-file rules cover globs, query strings
+ * and flag values.
  *
  * Every input of the reviewer's probe files that carries an expectation is a
  * case below, asserted under both the Linux and the Unknown ruleset. */
@@ -304,7 +306,7 @@ int test_rw_db_wrappers_keep_the_rules(void) {
     TEST_END();
 }
 
-/* ===== H2: the network marker ===== */
+/* ===== H2: network reads carry no marker; a UNC path does ===== */
 
 int test_rw_network_scheme_words_carry_no_marker(void) {
     TEST_BEGIN();
