@@ -20,7 +20,8 @@ struct TermMarks {
 };
 
 static bool is_lead(const TermCell *c) {
-    return c->codepoint != TERM_CELL_CONT && c->codepoint != 0u && uc_width(c->codepoint) == 2;
+    /* No wide codepoint is below U+1100 (tested against the table). */
+    return c->codepoint >= 0x1100u && c->codepoint != TERM_CELL_CONT && uc_width(c->codepoint) == 2;
 }
 
 static MarkEntry *find(const TermMarks *m, int col) {
