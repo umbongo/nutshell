@@ -1,7 +1,7 @@
 # Terminal and SSH fixes: design
 
 **Date**: 2026-12-05
-**Status**: DRAFT. The items and their main behaviour are the maintainer's decisions of
+**Status**: Approved by the maintainer on 2026-12-05 ("proced with all 3"), with the clear_erases_scrollback setting and the caption "Nutshell - <title>".
 2026-12-05; every point marked *(designer's call)* is mine and open to change before the
 plan is written.
 **Branch**: `feat/terminal-ssh-batch`
