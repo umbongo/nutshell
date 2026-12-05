@@ -1251,6 +1251,145 @@ int test_chat_select_win_mouse_and_keys(void)
     TEST_END();
 }
 
+/* Shift held for one key through the real window procedure (the thread's
+ * key state, as the Ctrl+A case does). */
+static void send_shift_key(HWND lvh, WPARAM vk)
+{
+    BYTE keys[256], saved[256];
+    GetKeyboardState(saved);
+    memcpy(keys, saved, sizeof(keys));
+    keys[VK_SHIFT] = 0x80;
+    SetKeyboardState(keys);
+    SendMessageA(lvh, WM_KEYDOWN, vk, 0);
+    SetKeyboardState(saved);
+}
+
+/* Drag from byte `from` to byte `to` of the first run holding both, in the
+ * main part of `it`. Returns 1 when both points were found. */
+static int drag_bytes(TestView *tv, const ChatMsgItem *it, int from, int to)
+{
+    int x0, y0, h0, x1, y1, h1;
+    if (!text_runs_locate(&it->runs, TR_PART_MAIN, from, &x0, &y0, &h0) ||
+        !text_runs_locate(&it->runs, TR_PART_MAIN, to, &x1, &y1, &h1))
+        return 0;
+    SendMessageA(tv->lv, WM_LBUTTONDOWN, MK_LBUTTON, pt(x0 + 1, y0 + h0 / 2));
+    SendMessageA(tv->lv, WM_MOUSEMOVE, MK_LBUTTON, pt(x1, y1 + h1 / 2));
+    SendMessageA(tv->lv, WM_LBUTTONUP, 0, pt(x1, y1 + h1 / 2));
+    return 1;
+}
+
+/* Shift+Right moves the focus over a whole cluster: "ab" selected in
+ * "ab<wave, skin tone>c" grows to "ab<wave, skin tone>". */
+int test_chat_select_shift_right_extends_one_cluster_win(void)
+{
+    TEST_BEGIN();
+    ChatMsgList list;
+    chat_msg_list_init(&list);
+    chat_msg_append(&list, CHAT_ITEM_USER,
+                    "ab\xF0\x9F\x91\x8B\xF0\x9F\x8F\xBD" "c");
+    TestView tv;
+    int opened = view_open(&tv, &list, 760, 96, 0);
+    ASSERT_TRUE(opened);
+    if (opened) {
+        view_paint(&tv, 760);
+        ASSERT_TRUE(drag_bytes(&tv, list.head, 0, 2));
+        ASSERT_TRUE(sel_is(tv.lv, &list, "ab"));
+        send_shift_key(tv.lv, VK_RIGHT);
+        ASSERT_TRUE(sel_is(tv.lv, &list,
+                           "ab\xF0\x9F\x91\x8B\xF0\x9F\x8F\xBD"));
+        send_shift_key(tv.lv, VK_LEFT);
+        ASSERT_TRUE(sel_is(tv.lv, &list, "ab"));
+        /* a drag that ends inside the cluster snaps to its start */
+        ASSERT_TRUE(drag_bytes(&tv, list.head, 0, 2));
+        int x, y, h;
+        ASSERT_TRUE(text_runs_locate(&list.head->runs, TR_PART_MAIN, 6, &x, &y, &h));
+        SendMessageA(tv.lv, WM_LBUTTONDOWN, MK_LBUTTON, pt(x - 40, y + h / 2));
+        SendMessageA(tv.lv, WM_MOUSEMOVE, MK_LBUTTON, pt(x, y + h / 2));
+        SendMessageA(tv.lv, WM_LBUTTONUP, 0, pt(x, y + h / 2));
+        ChatListView *lv = lv_of(tv.lv);
+        ASSERT_TRUE(lv && lv->sel_focus.off == 2);
+    }
+    view_close(&tv);
+    chat_msg_list_clear(&list);
+    TEST_END();
+}
+
+/* Shift+Down moves the focus to the same x on the next line. */
+int test_chat_select_shift_down_extends_a_line_win(void)
+{
+    TEST_BEGIN();
+    ChatMsgList list;
+    chat_msg_list_init(&list);
+    chat_msg_append(&list, CHAT_ITEM_USER, "first line here\nsecond line here");
+    TestView tv;
+    int opened = view_open(&tv, &list, 760, 96, 0);
+    ASSERT_TRUE(opened);
+    if (opened) {
+        view_paint(&tv, 760);
+        ASSERT_TRUE(drag_bytes(&tv, list.head, 0, 5));
+        ASSERT_TRUE(sel_is(tv.lv, &list, "first"));
+        send_shift_key(tv.lv, VK_DOWN);
+        ChatListView *lv = lv_of(tv.lv);
+        ASSERT_TRUE(lv && lv->sel_valid);
+        if (lv && lv->sel_valid) {
+            char *out = NULL;
+            chat_copy_selection(&list, lv->sel_anchor, lv->sel_focus, 0, &out);
+            ASSERT_TRUE(out && strncmp(out, "first line here\n", 16) == 0);
+            ASSERT_TRUE(out && strlen(out) > 16);
+            free(out);
+            /* and back up again */
+            send_shift_key(tv.lv, VK_UP);
+            ASSERT_TRUE(lv->sel_focus.off <= 15);
+        }
+    }
+    view_close(&tv);
+    chat_msg_list_clear(&list);
+    TEST_END();
+}
+
+/* A selection across two lines is painted without a gap: a pixel column
+ * inside it, down the rows between the two lines' text, never shows the
+ * list's own background. */
+int test_chat_select_highlight_lines_meet_win(void)
+{
+    TEST_BEGIN();
+    static const int dpis[2] = { 96, 192 };
+    for (int d = 0; d < 2; d++) {
+        ChatMsgList list;
+        chat_msg_list_init(&list);
+        ChatMsgItem *ai = chat_msg_append(&list, CHAT_ITEM_AI_TEXT,
+                                          "alpha line\nbeta line");
+        TestView tv;
+        int opened = view_open(&tv, &list, 760, dpis[d], 1);
+        ASSERT_TRUE(opened);
+        if (opened) {
+            view_paint(&tv, 760);
+            ChatSelPos a = { ai->id, TR_PART_MAIN, 0 };
+            ChatSelPos b = { ai->id, TR_PART_MAIN, (int)ai->text_len };
+            chat_listview_set_selection(tv.lv, a, b);
+            DWORD *px = view_pixels(&tv, 760);
+            ASSERT_NOT_NULL(px);
+            int x0, y0, h0, x1, y1, h1;
+            ASSERT_TRUE(text_runs_locate(&ai->runs, TR_PART_MAIN, 0, &x0, &y0, &h0));
+            ASSERT_TRUE(text_runs_locate(&ai->runs, TR_PART_MAIN, 11, &x1, &y1, &h1));
+            int gap = y1 - (y0 + h0);
+            ASSERT_TRUE(gap > 0);
+            if (px) {
+                DWORD bg = px[(size_t)(y0 + h0) * 760 + 1];
+                for (int y = y0 + h0 - 1; y <= y1; y++) {
+                    DWORD v = px[(size_t)y * 760 + (size_t)(x0 + 2)];
+                    if (v == bg) printf("  bg pixel at y=%d (gap %d..%d)\n", y, y0 + h0, y1);
+                    ASSERT_TRUE(v != bg);
+                }
+            }
+            free(px);
+        }
+        view_close(&tv);
+        chat_msg_list_clear(&list);
+    }
+    TEST_END();
+}
+
 /* CLV_MSG_QUERY_WORD, the integration harness's way to find a word: off
  * until enabled, then the rect of the run that begins with the word, the
  * width cut at the word's end; the Thinking body through HIWORD = 1. */

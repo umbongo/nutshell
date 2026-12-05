@@ -5369,6 +5369,19 @@ int test_chat_copy_selection_joins_items_and_skips_cards(void);
 int test_chat_copy_selection_takes_open_thinking_only(void);
 int test_chat_copy_selection_clamps_and_drops_vanished_ids(void);
 int test_chat_sel_all_spans_text_items(void);
+int test_text_runs_locate_and_pitch(void);
+int test_grapheme_ascii(void);
+int test_grapheme_combining(void);
+int test_grapheme_zwj_family(void);
+int test_grapheme_skin_tone(void);
+int test_grapheme_flags(void);
+int test_grapheme_vs16(void);
+int test_grapheme_crlf(void);
+int test_grapheme_invalid_utf8(void);
+int test_chat_sel_step_char_within_part(void);
+int test_chat_sel_step_char_across_parts_and_items(void);
+int test_chat_sel_step_char_stops_at_list_ends(void);
+int test_chat_sel_step_char_never_inside_a_cluster(void);
 
 /* test_chat_copy_paint.c */
 int test_paint_runs_carry_the_bytes_they_draw(void);
@@ -10785,6 +10798,19 @@ int main(void) {
     failed += test_chat_copy_selection_takes_open_thinking_only();
     failed += test_chat_copy_selection_clamps_and_drops_vanished_ids();
     failed += test_chat_sel_all_spans_text_items();
+    failed += test_text_runs_locate_and_pitch();
+    failed += test_grapheme_ascii();
+    failed += test_grapheme_combining();
+    failed += test_grapheme_zwj_family();
+    failed += test_grapheme_skin_tone();
+    failed += test_grapheme_flags();
+    failed += test_grapheme_vs16();
+    failed += test_grapheme_crlf();
+    failed += test_grapheme_invalid_utf8();
+    failed += test_chat_sel_step_char_within_part();
+    failed += test_chat_sel_step_char_across_parts_and_items();
+    failed += test_chat_sel_step_char_stops_at_list_ends();
+    failed += test_chat_sel_step_char_never_inside_a_cluster();
 
     failed += test_paint_runs_carry_the_bytes_they_draw();
     failed += test_painted_words_equal_copied_text();

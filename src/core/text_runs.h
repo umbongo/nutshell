@@ -93,6 +93,19 @@ int text_runs_span_px(int run_start, int run_end,
  *    on its line, or its own end when there is none. */
 int text_runs_hit(const TextRuns *r, int x, int y, int *part_out);
 
+/* Where byte `off` of part `part` is drawn: *x the pixel of its character
+ * boundary, *y and *h the line of the run holding it. A boundary shared by
+ * two runs (the end of one, the start of the next) is the start of the
+ * later one. Returns 1, or 0 when no run of that part holds off (a
+ * synthetic run is never used). */
+int text_runs_locate(const TextRuns *r, int part, int off,
+                     int *x, int *y, int *h);
+
+/* The distance between two adjacent visual lines as painted: the smallest
+ * positive difference between the y of two runs; 0 when every run is on one
+ * line. */
+int text_runs_line_pitch(const TextRuns *r);
+
 /* Index of the run whose rect holds the point, or -1. */
 int text_runs_run_at(const TextRuns *r, int x, int y);
 

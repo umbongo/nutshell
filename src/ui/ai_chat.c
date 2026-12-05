@@ -3,6 +3,7 @@
 #endif
 
 #include "ai_chat_internal.h"
+#include "ai_input_text.h"
 #include "ai_conv_guard.h"
 #include "ai_header_layout.h"
 #include "main_chord_win.h"
@@ -381,7 +382,7 @@ static LRESULT CALLBACK AiChatWndProc(HWND hwnd, UINT msg,
 
         /* Input field: multiline, Enter sends via subclass, Shift+Enter = newline */
         int send_w = ns_scale(40, nd->dpi);
-        nd->hInput = CreateWindow("EDIT", "",
+        nd->hInput = CreateWindowW(L"EDIT", L"",
             WS_VISIBLE | WS_CHILD | WS_BORDER |
             ES_MULTILINE | ES_AUTOVSCROLL | ES_WANTRETURN,
             margin, 0, 1, input_h,
@@ -750,7 +751,7 @@ static LRESULT CALLBACK AiChatWndProc(HWND hwnd, UINT msg,
             int count = 0;
             const char *const *sugg = ai_panel_suggestions(&count);
             if (i >= 0 && i < count) {
-                SetWindowText(d->hInput, sugg[i]);
+                ai_input_set_utf8(d->hInput, sugg[i]);
                 if (ai_chat_send_user_message_ex(d, 0) == VSS_SENT)
                     voice_on_external_send();   /* R23: a chip sent while a conversation runs */
                 SetFocus(d->hInput);
@@ -837,7 +838,7 @@ static LRESULT CALLBACK AiChatWndProc(HWND hwnd, UINT msg,
                     chat_listview_invalidate(d->hChatList);
                 ai_chat_update_panel_state(d);
                 /* Clear input field */
-                SetWindowText(d->hInput, "");
+                ai_input_set_utf8(d->hInput, "");
                 SetFocus(d->hInput);
                 ai_chat_update_context_bar(d);
             }

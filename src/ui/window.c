@@ -1466,7 +1466,7 @@ static void pump_dispatch(MSG *m)
     /* Push-to-talk: NULL while voice is off, so nothing is hooked then. */
     if (g_voice_filter && g_voice_filter(m)) return;
     TranslateMessage(m);
-    DispatchMessage(m);
+    DispatchMessageW(m);
 }
 
 /* Return the directory that contains the running executable. */
@@ -4043,7 +4043,7 @@ static void show_about_dialog(HWND parent) {
     }
 
     MSG m;
-    while (IsWindow(dlg) && GetMessage(&m, NULL, 0, 0) > 0) {
+    while (IsWindow(dlg) && GetMessageW(&m, NULL, 0, 0) > 0) {
         /* Enter/Escape close the dialog wherever the focus is: once the OK
          * button has focus the key goes to the button, not here, and
          * IsDialogMessage's default-button handling never reaches an
@@ -4054,9 +4054,9 @@ static void show_about_dialog(HWND parent) {
             DestroyWindow(dlg);
             continue;
         }
-        if (!IsDialogMessage(dlg, &m)) {
+        if (!IsDialogMessageW(dlg, &m)) {
             TranslateMessage(&m);
-            DispatchMessage(&m);
+            DispatchMessageW(&m);
         }
     }
 }
@@ -4340,9 +4340,9 @@ static void drop_queued_char(HWND hwnd, LPARAM keydown_lparam)
     };
     for (int i = 0; i < 2; i++) {
         MSG m;
-        while (PeekMessage(&m, hwnd, ranges[i][0], ranges[i][1], PM_NOREMOVE) &&
+        while (PeekMessageW(&m, hwnd, ranges[i][0], ranges[i][1], PM_NOREMOVE) &&
                (((ULONG_PTR)m.lParam >> 16) & 0x1FFu) == scan) {
-            (void)PeekMessage(&m, hwnd, ranges[i][0], ranges[i][1], PM_REMOVE);
+            (void)PeekMessageW(&m, hwnd, ranges[i][0], ranges[i][1], PM_REMOVE);
         }
     }
 }
@@ -4942,9 +4942,9 @@ static void pump_wait_ms(DWORD timeout_ms, int (*is_done)(void))
         MsgWaitForMultipleObjects(0, NULL, FALSE, slice, QS_SENDMESSAGE);
 
         MSG msg;
-        while (PeekMessage(&msg, NULL, 0, 0, PM_REMOVE | PM_QS_SENDMESSAGE)) {
+        while (PeekMessageW(&msg, NULL, 0, 0, PM_REMOVE | PM_QS_SENDMESSAGE)) {
             TranslateMessage(&msg);
-            DispatchMessage(&msg);
+            DispatchMessageW(&msg);
         }
     }
 }
@@ -7352,7 +7352,9 @@ void ui_init(HINSTANCE instance) {
 
 void ui_run(void) {
     MSG msg;
-    while (GetMessage(&msg, NULL, 0, 0) > 0) {
+    /* A wide loop: a Unicode window (the AI message box) gets the typed
+     * character itself, an ANSI one (the main window) its code-page byte. */
+    while (GetMessageW(&msg, NULL, 0, 0) > 0) {
         pump_dispatch(&msg);
     }
     /* A worker still running after the bounded waits in WM_DESTROY -- a

@@ -5,6 +5,7 @@
 #endif
 
 #include "ai_chat_internal.h"
+#include "ai_input_text.h"
 #include "ai_conv_guard.h"
 #include "ai_send_window.h"
 #include "run_command.h"
@@ -603,36 +604,9 @@ static int ctx_buffers_ensure(AiChatData *d)
     return (d->ctx_term && d->ctx_prompt) ? 1 : 0;
 }
 
-/* The message box's text as UTF-8 with every CR LF turned into LF (spec
- * 2026-10-18 section 2). Read as UTF-16 rather than with the ANSI
- * GetWindowText, so a user item never holds code-page bytes the selection's
- * UTF-8 boundary rules would misread. Heap (the caller frees it); NULL when
- * memory runs out. */
-static char *input_text_utf8(HWND hInput)
-{
-    int wlen = GetWindowTextLengthW(hInput);
-    if (wlen < 0) wlen = 0;
-    size_t wbytes = ((size_t)wlen + 1) * sizeof(wchar_t);
-    wchar_t *w = (wchar_t *)malloc(wbytes);
-    if (!w) return NULL;
-    int got = GetWindowTextW(hInput, w, wlen + 1);
-    if (got < 0) got = 0;
-    if (got > wlen) got = wlen;
-    w[got] = L'\0';
-    int need = WideCharToMultiByte(CP_UTF8, 0, w, got + 1, NULL, 0, NULL, NULL);
-    char *u = need > 0 ? (char *)malloc((size_t)need) : NULL;
-    if (u && WideCharToMultiByte(CP_UTF8, 0, w, got + 1, u, need,
-                                 NULL, NULL) <= 0)
-        u[0] = '\0';
-    secure_zero(w, wbytes);
-    free(w);
-    if (u) text_crlf_to_lf(u);
-    return u;
-}
-
 char *ai_chat_input_text_utf8(HWND hInput)
 {
-    return input_text_utf8(hInput);
+    return ai_input_get_utf8(hInput);
 }
 
 /* Send the input box as a user turn. voice_turn 1 (conversation mode) leaves the
@@ -649,7 +623,7 @@ VoiceSendStatus ai_chat_send_user_message_ex(AiChatData *d, int voice_turn)
     if (!d || !d->active_state) return VSS_NO_SESSION;
     if (d->active_state->busy || d->dispatch_active) return VSS_BUSY;
 
-    char *input = input_text_utf8(d->hInput);
+    char *input = ai_input_get_utf8(d->hInput);
     if (!input) return VSS_EMPTY;
     /* The text as read: the prefix strip below shortens the string, but the
      * bytes past the new end still hold the original, so the wipes cover
@@ -708,7 +682,7 @@ VoiceSendStatus ai_chat_send_user_message_ex(AiChatData *d, int voice_turn)
         free(input);
         return VSS_LAUNCH_FAILED;
     }
-    SetWindowText(d->hInput, "");
+    ai_input_set_utf8(d->hInput, "");
 
     /* Display user message in ChatListView */
     chat_msg_append(&d->msg_list, CHAT_ITEM_USER, input);

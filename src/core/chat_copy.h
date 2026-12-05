@@ -74,4 +74,11 @@ size_t chat_copy_selection(const ChatMsgList *list, ChatSelPos a,
  * items skipped. Returns 1 and fills *a and *b, or 0 when there is none. */
 int chat_sel_all(const ChatMsgList *list, ChatSelPos *a, ChatSelPos *b);
 
+/* One cluster (grapheme.h) forward (dir > 0) or back (dir < 0) from p. Past
+ * a part's end it moves to the start of the next part that has text, across
+ * items (back: to the previous part's end); command items and a collapsed
+ * Thinking body are skipped. At either end of the list, or when p names no
+ * message or part that is shown, p is returned. */
+ChatSelPos chat_sel_step_char(const ChatMsgList *list, ChatSelPos p, int dir);
+
 #endif /* NUTSHELL_CHAT_COPY_H */

@@ -152,7 +152,7 @@ NON_TEST_SRCS = src/main.c $(wildcard src/ui/*.c)
 
 # Win32-only tests belong to the `wintest` harness, never to `test`
 WIN_ONLY_TESTS = tests/test_winhttp_open_win.c tests/test_icons.c tests/test_local_pty.c tests/win_runner.c tests/test_ns_check_win.c \
-                 tests/test_md_render_win.c tests/test_chat_select_win.c \
+                 tests/test_md_render_win.c tests/test_chat_select_win.c tests/test_ai_input_text_win.c \
                  tests/test_pw_reveal_win.c tests/test_telnet_io_win.c \
                  tests/test_ns_tip_win.c tests/test_settings_label_win.c \
                  tests/test_notice_dlg_win.c tests/test_voice_audio_win.c tests/test_voice_render_win.c tests/test_voice_stt_win.c tests/test_voice_net_win.c tests/test_voice_ptt_win.c tests/test_voice_ws_win.c tests/test_voice_live_win.c tests/test_voice_lock_win.c tests/test_voice_tts_win.c tests/test_voice_aispeech_win.c tests/test_voice_conv_win.c tests/test_voice_read_win.c tests/ws_loopback_win.c tests/http_loopback_win.c tests/test_ns_slider_win.c tests/test_ns_draw_level_meter_win.c tests/test_ai_netcancel_win.c
@@ -327,6 +327,7 @@ WIN_TEST_SRCS    = src/ui/icons.c src/ui/local_pty.c \
                    src/ui/voice_conv_win.c src/core/voice_conv.c src/core/voice_echo.c src/core/voice_transcript.c tests/test_voice_conv_win.c \
                    src/ui/voice_aispeech_win.c src/core/voice_aispeech.c src/core/voice_wavstream.c src/core/sse_line.c tests/test_voice_aispeech_win.c \
                    src/ui/voice_read_win.c src/core/voice_read.c tests/test_voice_read_win.c \
+                   src/core/grapheme.c src/core/selection.c src/core/text_lines.c src/ui/ai_input_text.c tests/test_ai_input_text_win.c \
                    tests/win_runner.c
 WIN_TEST_CFLAGS  = -std=c11 -Wall -Wextra -Werror -Wpedantic -Wshadow \
                    -Wformat=2 -Wconversion \

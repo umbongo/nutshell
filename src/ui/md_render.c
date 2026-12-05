@@ -222,6 +222,16 @@ static void md_eol_fill(HDC hdc, const MdRunCtx *rc, int off, int strict,
     md_fill(hdc, &r, rgb_alpha(rc->focus, under, MD_SEL_ALPHA));
 }
 
+/* The band of `gap` px under a source line, filled when the selection runs
+ * on past that line's '\n' (source offset `off`), so consecutive selected
+ * lines meet with no gap. */
+static void md_gap_fill(HDC hdc, const MdRunCtx *rc, int paint, int off,
+                        int x, int y, int w, int gap, COLORREF under)
+{
+    if (!paint) return;
+    md_eol_fill(hdc, rc, off, 0, x, y, x + w, gap, under);
+}
+
 /* Append a run when painting with a run list, and only when its rect meets
  * the clip band (the Thinking body is painted at full height under a clip). */
 static void md_record(MdRunCtx *rc, int x, int y, int w, int h, int s, int e,
@@ -1223,6 +1233,8 @@ static int md_render_core(HDC hdc, const char *text, int x, int y,
                                         structure_clr, code_clr,
                                         rc, src + info.content_offset,
                                         surface, 0, 1);
+            md_gap_fill(hdc, rc, paint, src + line_len, x, cur_y + h,
+                        max_width, MD_HEADING_EXTRA_V, surface);
             cur_y += h + MD_HEADING_EXTRA_V;
             SelectObject(hdc, old_font);
             if (heading_font) DeleteObject(heading_font);
@@ -1263,6 +1275,9 @@ static int md_render_core(HDC hdc, const char *text, int x, int y,
                                         theme, paint, body_clr, code_clr,
                                         rc, src + info.content_offset,
                                         surface, 0, 1);
+            md_gap_fill(hdc, rc, paint, src + line_len, x + MD_LIST_INDENT,
+                        cur_y + h, max_width - MD_LIST_INDENT,
+                        MD_LINE_SPACING, surface);
             cur_y += h + MD_LINE_SPACING;
             break;
         }
@@ -1304,6 +1319,9 @@ static int md_render_core(HDC hdc, const char *text, int x, int y,
                                         theme, paint, body_clr, code_clr,
                                         rc, src + info.content_offset,
                                         surface, 0, 1);
+            md_gap_fill(hdc, rc, paint, src + line_len, x + MD_LIST_INDENT,
+                        cur_y + h, max_width - MD_LIST_INDENT,
+                        MD_LINE_SPACING, surface);
             cur_y += h + MD_LINE_SPACING;
             break;
         }
@@ -1337,6 +1355,9 @@ static int md_render_core(HDC hdc, const char *text, int x, int y,
                 FillRect(hdc, &bar_rc, bar_br);
                 DeleteObject(bar_br);
             }
+            md_gap_fill(hdc, rc, paint, src + line_len, x + MD_BLOCKQUOTE_IND,
+                        cur_y + h, max_width - MD_BLOCKQUOTE_IND,
+                        MD_LINE_SPACING, surface);
             cur_y += h + MD_LINE_SPACING;
             break;
         }
@@ -1371,6 +1392,8 @@ static int md_render_core(HDC hdc, const char *text, int x, int y,
                 md_eol_fill(hdc, rc, src, 0, x, cur_y, x + max_width,
                             tm.tmHeight, surface);
             }
+            md_gap_fill(hdc, rc, paint, src, x, cur_y + tm.tmHeight,
+                        max_width, MD_LINE_SPACING, surface);
             cur_y += tm.tmHeight + MD_LINE_SPACING;
             break;
         }
@@ -1383,6 +1406,8 @@ static int md_render_core(HDC hdc, const char *text, int x, int y,
                                         hFont, hMonoFont, hBoldFont,
                                         theme, paint, body_clr, code_clr,
                                         rc, src, surface, 0, 1);
+            md_gap_fill(hdc, rc, paint, src + line_len, x, cur_y + h,
+                        max_width, MD_LINE_SPACING, surface);
             cur_y += h + MD_LINE_SPACING;
             break;
         }

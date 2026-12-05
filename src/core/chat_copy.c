@@ -1,5 +1,6 @@
 /* src/core/chat_copy.c -- see chat_copy.h. */
 #include "chat_copy.h"
+#include "grapheme.h"
 #include "chat_exec.h"
 #include "markdown.h"
 #include "md_table.h"
@@ -433,4 +434,82 @@ int chat_sel_all(const ChatMsgList *list, ChatSelPos *a, ChatSelPos *b)
         b->off = (int)strlen(last->u.ai.thinking_text);
     }
     return chat_sel_cmp(*a, *b) < 0;
+}
+
+/* ── stepping by one cluster ───────────────────────────────────────── */
+
+/* The text of part `part` of `it` as a selection sees it; NULL when the item
+ * has no such part to select (a command card, a hidden Thinking body). */
+static const char *step_part_text(const ChatMsgItem *it, int part, int *len)
+{
+    *len = 0;
+    if (it->type == CHAT_ITEM_COMMAND) return NULL;
+    if (part == TR_PART_THINKING) {
+        if (!thinking_shown(it)) return NULL;
+        *len = (int)strlen(it->u.ai.thinking_text);
+        return it->u.ai.thinking_text;
+    }
+    if (part != TR_PART_MAIN) return NULL;
+    *len = (int)it->text_len;
+    return it->text ? it->text : "";
+}
+
+/* The part after (dir > 0) or before (dir < 0) (it, part) that has text. */
+static int step_neighbour(const ChatMsgItem *it, int part, int dir,
+                          const ChatMsgItem **oit, int *opart)
+{
+    for (;;) {
+        if (dir > 0) {
+            if (part == TR_PART_THINKING) {
+                part = TR_PART_MAIN;
+            } else {
+                it = it->next;
+                part = TR_PART_THINKING;
+            }
+        } else {
+            if (part == TR_PART_MAIN) {
+                part = TR_PART_THINKING;
+            } else {
+                it = it->prev;
+                part = TR_PART_MAIN;
+            }
+        }
+        if (!it) return 0;
+        int len;
+        if (step_part_text(it, part, &len) && len > 0) {
+            *oit = it;
+            *opart = part;
+            return 1;
+        }
+    }
+}
+
+ChatSelPos chat_sel_step_char(const ChatMsgList *list, ChatSelPos p, int dir)
+{
+    if (!list || dir == 0) return p;
+    const ChatMsgItem *it = chat_msg_find(list, p.msg_id);
+    if (!it) return p;
+    int len = 0;
+    const char *t = step_part_text(it, p.part, &len);
+    if (!t) return p;
+    if (p.off < 0) p.off = 0;
+    if (p.off > len) p.off = len;
+    if (dir > 0) {
+        if (p.off < len) {
+            p.off = (int)grapheme_next(t, (size_t)len, (size_t)p.off);
+            return p;
+        }
+    } else if (p.off > 0) {
+        p.off = (int)grapheme_prev(t, (size_t)len, (size_t)p.off);
+        return p;
+    }
+    const ChatMsgItem *nit = NULL;
+    int npart = 0;
+    if (!step_neighbour(it, p.part, dir, &nit, &npart)) return p;
+    int nlen = 0;
+    (void)step_part_text(nit, npart, &nlen);
+    p.msg_id = nit->id;
+    p.part = npart;
+    p.off = dir > 0 ? 0 : nlen;
+    return p;
 }

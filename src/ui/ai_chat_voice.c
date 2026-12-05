@@ -7,6 +7,7 @@
 #endif
 
 #include "ai_chat_internal.h"
+#include "ai_input_text.h"
 
 #ifdef _WIN32
 #include "voice_config.h"
@@ -71,13 +72,6 @@ static wchar_t *utf8_to_wide(const char *u)
     wchar_t *w = (wchar_t *)malloc((size_t)n * sizeof(wchar_t));
     if (w && MultiByteToWideChar(CP_UTF8, 0, u, -1, w, n) <= 0) { free(w); return NULL; }
     return w;
-}
-
-static void wipe_free_wide(wchar_t *w)
-{
-    if (!w) return;
-    secure_zero(w, (wcslen(w) + 1) * sizeof(wchar_t));
-    free(w);
 }
 
 static void mic_tip_text(char *out, size_t cap)
@@ -214,19 +208,11 @@ int ai_chat_voice_deliver(HWND panel, const char *transcript, int auto_send, int
     if (dv == VD_NOTHING) {
         ai_chat_voice_status(panel, "Didn't catch that", 0);
     } else if (dv == VD_APPEND) {
-        wchar_t *w = utf8_to_wide(out + cur_len);
-        if (w) {
-            const size_t end = box_end_pos(d->hInput);   /* the control's own units */
-            SendMessageW(d->hInput, EM_SETSEL, (WPARAM)end, (LPARAM)end);
-            SendMessageW(d->hInput, EM_REPLACESEL, TRUE, (LPARAM)w);
-            wipe_free_wide(w);
-        }
+        const size_t end = box_end_pos(d->hInput);   /* the control's own units */
+        SendMessageW(d->hInput, EM_SETSEL, (WPARAM)end, (LPARAM)end);
+        (void)ai_input_replace_sel_utf8(d->hInput, out + cur_len);
     } else {   /* VD_SEND or VD_FILL: the box was empty */
-        wchar_t *w = utf8_to_wide(out);
-        if (w) {
-            SetWindowTextW(d->hInput, w);
-            wipe_free_wide(w);
-        }
+        (void)ai_input_set_utf8(d->hInput, out);
         (void)box_end_pos(d->hInput);   /* caret to the end */
     }
     if (dv != VD_NOTHING) {
@@ -314,11 +300,9 @@ size_t ai_chat_voice_live_replace(HWND panel, size_t from, const char *text_utf8
 {
     AiChatData *d = panel_data(panel);
     if (!d || !d->hInput || !text_utf8) return 0;
-    wchar_t *w = utf8_to_wide(text_utf8);
-    if (!w) return box_end_pos(d->hInput);
     SendMessageW(d->hInput, EM_SETSEL, (WPARAM)from, (LPARAM)-1);
-    SendMessageW(d->hInput, EM_REPLACESEL, FALSE, (LPARAM)w);   /* no undo entry */
-    wipe_free_wide(w);
+    if (ai_input_replace_sel_utf8_ex(d->hInput, text_utf8, 0) != 0)   /* no undo entry */
+        return box_end_pos(d->hInput);
     /* The caret is at the end after the replace; keep the newest words in view. */
     SendMessageW(d->hInput, EM_SCROLLCARET, 0, 0);
     return box_end_pos(d->hInput);

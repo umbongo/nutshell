@@ -246,6 +246,43 @@ int text_runs_hit(const TextRuns *r, int x, int y, int *part_out)
     return run_left_offset(r, left);
 }
 
+int text_runs_locate(const TextRuns *r, int part, int off,
+                     int *x, int *y, int *h)
+{
+    if (!r || !x || !y || !h) return 0;
+    int best = -1;
+    for (int i = 0; i < r->n; i++) {
+        const TextRun *t = &r->v[i];
+        if (t->part != part || t->synthetic[0] || off < t->start ||
+            off > t->end)
+            continue;
+        if (off < t->end) { best = i; break; }       /* inside, or its start */
+        best = i;                                    /* its end: keep looking */
+    }
+    if (best < 0) return 0;
+    const TextRun *t = &r->v[best];
+    int px = 0;
+    for (int k = 0; k < t->n_cum; k++)
+        if (r->cum_byte[t->first_cum + k] <= off - t->start)
+            px = r->cum[t->first_cum + k];
+    *x = t->x + px;
+    *y = t->y;
+    *h = t->h;
+    return 1;
+}
+
+int text_runs_line_pitch(const TextRuns *r)
+{
+    if (!r) return 0;
+    int best = 0;
+    for (int i = 0; i < r->n; i++)
+        for (int j = 0; j < r->n; j++) {
+            int d = r->v[j].y - r->v[i].y;
+            if (d > 0 && (best == 0 || d < best)) best = d;
+        }
+    return best;
+}
+
 int text_runs_run_at(const TextRuns *r, int x, int y)
 {
     if (!r) return -1;
