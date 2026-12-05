@@ -836,3 +836,10 @@ int test_anchor_resize_why_log(void)
     log_end();
     TEST_END();
 }
+
+/* ---- wide pairs and marks (shared cases, top anchor) ---- */
+#define RW_NAME(x) int test_anchor_top_##x
+#define RW_ANCHOR TERM_ANCHOR_TOP
+#include "reflow_wide_cases.h"
+#undef RW_NAME
+#undef RW_ANCHOR

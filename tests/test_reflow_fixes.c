@@ -528,3 +528,10 @@ int test_reflow_cursor_past_content_clamps_onto_blank_cell(void)
     term_free(t);
     TEST_END();
 }
+
+/* ---- wide pairs and marks (shared cases, bottom anchor) ---- */
+#define RW_NAME(x) int test_reflow_##x
+#define RW_ANCHOR TERM_ANCHOR_BOTTOM
+#include "reflow_wide_cases.h"
+#undef RW_NAME
+#undef RW_ANCHOR
