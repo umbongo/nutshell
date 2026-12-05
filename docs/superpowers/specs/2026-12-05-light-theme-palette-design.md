@@ -1,7 +1,7 @@
 # Light-theme terminal palette: a designed 16-colour table for Onyx Light and Moss & Mist
 
 **Date**: 2026-12-05
-**Status**: DRAFT, for the maintainer's approval before planning.
+**Status**: Approved by the maintainer on 2026-12-05 ("proced with all 3").
 **Branch**: `feat/light-palette` (cut from `main` at `2de38cd`, v1.3.11)
 **Version**: one above main's and the branch's last build, at build time.
 **Follows**: `2026-10-19-light-theme-ansi-contrast-design.md` (the 4.5:1 floor; its maintainer
