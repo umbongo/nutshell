@@ -3406,6 +3406,21 @@ int test_vais_sse_unknown_event_non_json_ignored(void);
 int test_vais_sse_null_error_member(void);
 int test_vais_sse_unknown_event_name(void);
 int test_vais_resolve_shared_key_message(void);
+int test_vais_table_well_formed(void);
+int test_vais_base_canon(void);
+int test_vais_base_strips_suffix(void);
+int test_vais_binding_pre_upgrade(void);
+int test_vais_binding_default_forms(void);
+int test_vais_edited_base_host_and_key(void);
+int test_vais_old_custom_url_ignored_for_mistral(void);
+int test_vais_bad_base(void);
+int test_vais_set_provider(void);
+int test_vais_save_normalise_base(void);
+/* test_voice_ais_shapes.c */
+int test_vais_auth_line(void);
+int test_vais_auth_line_refuses(void);
+int test_vais_shape_headers(void);
+int test_selftest_all_configs_clean(void);
 int test_framework_skip_after_failure_fails(void);
 
 /* test_mouse_report.c */
@@ -9850,6 +9865,20 @@ int main(void) {
     failed += test_vais_sse_null_error_member();
     failed += test_vais_sse_unknown_event_name();
     failed += test_vais_resolve_shared_key_message();
+    failed += test_vais_table_well_formed();
+    failed += test_vais_base_canon();
+    failed += test_vais_base_strips_suffix();
+    failed += test_vais_binding_pre_upgrade();
+    failed += test_vais_binding_default_forms();
+    failed += test_vais_edited_base_host_and_key();
+    failed += test_vais_old_custom_url_ignored_for_mistral();
+    failed += test_vais_bad_base();
+    failed += test_vais_set_provider();
+    failed += test_vais_save_normalise_base();
+    failed += test_vais_auth_line();
+    failed += test_vais_auth_line_refuses();
+    failed += test_vais_shape_headers();
+    failed += test_selftest_all_configs_clean();
     failed += test_framework_skip_after_failure_fails();
     failed += test_dlog_configure_registers_the_tts_key_as_a_secret();
     failed += test_settings_help_play_sample();

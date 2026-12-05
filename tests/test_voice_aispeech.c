@@ -3,6 +3,7 @@
 #include "test_framework.h"
 #include "config.h"
 #include "voice_aispeech.h"
+#include "voice_ais_shapes.h"
 #include "voice_config.h"
 #include "sse_line.h"
 #include "base64.h"
@@ -40,9 +41,9 @@ int test_vais_provider_table(void)
     TEST_BEGIN();
     size_t n = 0;
     const VoiceAisProvider *p = voice_ais_providers(&n);
-    ASSERT_EQ(n, (size_t)2);
+    ASSERT_TRUE(n >= 2);
     ASSERT_STR_EQ(p[0].id, "mistral");
-    ASSERT_STR_EQ(p[1].id, "custom");
+    ASSERT_STR_EQ(p[n - 1].id, "custom");
     ASSERT_TRUE(voice_ais_provider_find("mistral") != NULL);
     ASSERT_TRUE(voice_ais_provider_find("custom") != NULL);
     ASSERT_NULL(voice_ais_provider_find("openai"));
@@ -848,13 +849,13 @@ int test_vais_decoder_failure_hr(void)
 }
 
 /* F2: the Voice page's note when a Play sample fails after it resolved and started. */
-/* Mistral has no Base URL row, so its redirect reason does not send the user to one. */
+/* Every provider has a Base URL box now, so every 3xx reason points at it. */
 int test_vais_redirect_reason_per_provider(void)
 {
     TEST_BEGIN();
     char o[200];
     voice_ais_failure_reason_for("mistral", 301, NULL, o, sizeof o);
-    ASSERT_STR_EQ(o, "the server redirected the request (HTTP 301)");
+    ASSERT_STR_EQ(o, "the server redirected the request (HTTP 301): check the Base URL");
     voice_ais_failure_reason_for("custom", 301, NULL, o, sizeof o);
     ASSERT_STR_EQ(o, "the server redirected the request (HTTP 301): check the Base URL");
     voice_ais_failure_reason_for(NULL, 308, NULL, o, sizeof o);
@@ -862,7 +863,7 @@ int test_vais_redirect_reason_per_provider(void)
     voice_ais_failure_reason_for("mistral", 401, NULL, o, sizeof o);
     ASSERT_STR_EQ(o, "the speech provider refused the key (HTTP 401)");
     voice_ais_sample_failure_note_for("mistral", 302, o, sizeof o);
-    ASSERT_STR_EQ(o, "Could not play the sample: the server redirected the request (HTTP 302)");
+    ASSERT_STR_EQ(o, "Could not play the sample: the server redirected the request (HTTP 302): check the Base URL");
     voice_ais_sample_failure_note_for("custom", 302, o, sizeof o);
     ASSERT_STR_EQ(o, "Could not play the sample: the server redirected the request (HTTP 302): check the Base URL");
     TEST_END();
@@ -1479,4 +1480,228 @@ int test_framework_skip_counts(void)
     _tf_skipped = skipped0;
     _tf_run--;
         TEST_END();
+}
+
+/* ---- A2: provider table members, bases, key binding and sharing ---- */
+
+int test_vais_table_well_formed(void)
+{
+    TEST_BEGIN();
+    size_t n = 0;
+    const VoiceAisProvider *p = voice_ais_providers(&n);
+    ASSERT_TRUE(n >= 2);
+    ASSERT_STR_EQ(p[0].id, "mistral");
+    ASSERT_STR_EQ(p[n - 1].id, "custom");
+    for (size_t i = 0; i < n; i++) {
+        ASSERT_TRUE(strlen(p[i].id) <= 15);
+        for (size_t j = i + 1; j < n; j++) ASSERT_TRUE(strcmp(p[i].id, p[j].id) != 0);
+        ASSERT_TRUE(p[i].suffix != NULL && p[i].suffix[0] == '/');
+        if (i + 1 < n) {
+            ASSERT_TRUE(p[i].base[0] != '\0');
+            ASSERT_TRUE(p[i].voices && p[i].voices[0]);
+            if (p[i].has_model) ASSERT_TRUE(p[i].models && p[i].models[0]);
+        }
+        if (i > 0 && i + 1 < n) ASSERT_TRUE(strcmp(p[i - 1].label, p[i].label) < 0 || i == 1);
+    }
+    ASSERT_STR_EQ(p[n - 1].base, "");
+    TEST_END();
+}
+
+int test_vais_base_canon(void)
+{
+    TEST_BEGIN();
+    static const char *const in[] = {
+        "https://api.mistral.ai/v1", " HTTPS://API.Mistral.AI/v1/ ",
+        "https://api.mistral.ai:443/v1", "https://api.mistral.ai:/v1",
+        "https://api.mistral.ai/v1/audio/speech"};
+    char o[512];
+    for (size_t i = 0; i < sizeof in / sizeof in[0]; i++) {
+        ASSERT_EQ(voice_ais_base_normalise(in[i], "/audio/speech", 1, o, sizeof o), 1);
+        ASSERT_STR_EQ(o, "https://api.mistral.ai:443/v1");
+    }
+    ASSERT_EQ(voice_ais_base_normalise(" HTTPS://API.Mistral.AI/v1/ ", "/audio/speech", 0, o, sizeof o), 1);
+    ASSERT_STR_EQ(o, "https://api.mistral.ai/v1");
+    ASSERT_EQ(voice_ais_base_normalise("http://h/x", "/audio/speech", 1, o, sizeof o), 1);
+    ASSERT_STR_EQ(o, "http://h:80/x");
+    ASSERT_EQ(voice_ais_base_normalise("ftp://h", "/audio/speech", 1, o, sizeof o), 0);
+    ASSERT_EQ(voice_ais_base_normalise("", "/audio/speech", 1, o, sizeof o), 0);
+    ASSERT_EQ(voice_ais_base_normalise("https://", "/audio/speech", 1, o, sizeof o), 0);
+    ASSERT_EQ(voice_ais_base_normalise("https://H/Path/Case", "/audio/speech", 0, o, sizeof o), 1);
+    ASSERT_STR_EQ(o, "https://h/Path/Case");           /* the path keeps its case */
+    ASSERT_EQ(voice_ais_base_normalise("https://h/v1", "/audio/speech", 1, o, 8), 0);   /* does not fit */
+    TEST_END();
+}
+
+int test_vais_base_strips_suffix(void)
+{
+    TEST_BEGIN();
+    char o[512];
+    ASSERT_EQ(voice_ais_base_normalise("https://uksouth.tts.speech.microsoft.com/cognitiveservices/v1/",
+                                       "/cognitiveservices/v1", 0, o, sizeof o), 1);
+    ASSERT_STR_EQ(o, "https://uksouth.tts.speech.microsoft.com");
+    ASSERT_EQ(voice_ais_base_normalise(
+                  "https://api.elevenlabs.io/v1/text-to-speech/abc/stream?output_format=pcm_24000",
+                  "/text-to-speech/{voice}/stream?output_format=pcm_24000", 0, o, sizeof o), 1);
+    ASSERT_STR_EQ(o, "https://api.elevenlabs.io/v1");
+    ASSERT_EQ(voice_ais_base_normalise("https://api.openai.com/v1/audio/speech", "/audio/speech", 0, o, sizeof o), 1);
+    ASSERT_STR_EQ(o, "https://api.openai.com/v1");
+    TEST_END();
+}
+
+int test_vais_binding_pre_upgrade(void)
+{
+    TEST_BEGIN();
+    static Settings s;
+    VoiceAisTarget t;
+    char b[CFG_STR_MAX];
+    base_settings(&s);
+    snprintf(s.tts_api_key, sizeof s.tts_api_key, "sk-m");
+    snprintf(s.tts_api_key_for, sizeof s.tts_api_key_for, "mistral");
+    ASSERT_EQ(voice_ais_resolve(&s, &t, NULL, 0), 1);
+    ASSERT_STR_EQ(voice_ais_key(&s, &t), "sk-m");
+    set_custom(&s, "http://127.0.0.1:8880/v1/", "kokoro", "bf_emma");
+    snprintf(s.tts_api_key_for, sizeof s.tts_api_key_for, "custom http://127.0.0.1:8880/v1");
+    voice_ais_binding(&s, b, sizeof b);
+    ASSERT_STR_EQ(b, "custom http://127.0.0.1:8880/v1");
+    ASSERT_EQ(voice_ais_resolve(&s, &t, NULL, 0), 1);
+    ASSERT_STR_EQ(voice_ais_key(&s, &t), "sk-m");
+    TEST_END();
+}
+
+int test_vais_binding_default_forms(void)
+{
+    TEST_BEGIN();
+    static const char *const in[] = {"https://api.mistral.ai/v1/", "HTTPS://API.MISTRAL.AI/v1",
+                                     "https://api.mistral.ai:443/v1", ""};
+    static Settings s;
+    char b[CFG_STR_MAX];
+    for (size_t i = 0; i < sizeof in / sizeof in[0]; i++) {
+        base_settings(&s);
+        snprintf(s.voice_tts_base, sizeof s.voice_tts_base, "%s", in[i]);
+        voice_ais_binding(&s, b, sizeof b);
+        ASSERT_STR_EQ(b, "mistral");
+    }
+    TEST_END();
+}
+
+int test_vais_edited_base_host_and_key(void)
+{
+    TEST_BEGIN();
+    static Settings s;
+    VoiceAisTarget t;
+    char b[CFG_STR_MAX], err[200] = "";
+    base_settings(&s);
+    snprintf(s.tts_api_key, sizeof s.tts_api_key, "sk-m");
+    snprintf(s.tts_api_key_for, sizeof s.tts_api_key_for, "mistral");
+    snprintf(s.voice_tts_base, sizeof s.voice_tts_base, "https://eu.example.com/v1");
+    ASSERT_EQ(voice_ais_resolve(&s, &t, err, sizeof err), 0);
+    ASSERT_STR_EQ(err, "Enter a speech API key");
+    ASSERT_STR_EQ(t.url, "https://eu.example.com/v1/audio/speech");
+    ASSERT_STR_EQ(t.host, "eu.example.com");
+    voice_ais_binding(&s, b, sizeof b);
+    ASSERT_STR_EQ(b, "mistral https://eu.example.com:443/v1");
+    ASSERT_STR_EQ(voice_ais_key(&s, &t), "");
+    /* the speech-to-text provider is Mistral too, with its own key */
+    snprintf(s.voice_stt_provider, sizeof s.voice_stt_provider, "mistral");
+    snprintf(s.stt_api_key, sizeof s.stt_api_key, "sk-stt");
+    ASSERT_EQ(voice_ais_key_shared(&s), VAIS_KEY_OWN);
+    s.voice_tts_base[0] = '\0';
+    ASSERT_EQ(voice_ais_key_shared(&s), VAIS_KEY_STT);
+    TEST_END();
+}
+
+int test_vais_old_custom_url_ignored_for_mistral(void)
+{
+    TEST_BEGIN();
+    static Settings s;
+    VoiceAisTarget t;
+    base_settings(&s);
+    snprintf(s.voice_tts_url, sizeof s.voice_tts_url, "http://10.0.0.5:8880/v1");
+    snprintf(s.tts_api_key, sizeof s.tts_api_key, "sk-m");
+    snprintf(s.tts_api_key_for, sizeof s.tts_api_key_for, "mistral");
+    ASSERT_EQ(voice_ais_resolve(&s, &t, NULL, 0), 1);
+    ASSERT_STR_EQ(t.url, "https://api.mistral.ai/v1/audio/speech");
+    ASSERT_STR_EQ(t.host, "api.mistral.ai");
+    TEST_END();
+}
+
+int test_vais_bad_base(void)
+{
+    TEST_BEGIN();
+    static Settings s;
+    VoiceAisTarget t;
+    char err[200] = "";
+    base_settings(&s);
+    snprintf(s.tts_api_key, sizeof s.tts_api_key, "sk-m");
+    snprintf(s.voice_tts_base, sizeof s.voice_tts_base, "https://h/v1?x=1");
+    ASSERT_EQ(voice_ais_resolve(&s, &t, err, sizeof err), 0);
+    ASSERT_STR_EQ(err, "The speech Base URL is not valid");
+    snprintf(s.voice_tts_base, sizeof s.voice_tts_base, "http://127.0.0.1:9/v1");
+    snprintf(s.tts_api_key_for, sizeof s.tts_api_key_for, "mistral http://127.0.0.1:9/v1");
+    ASSERT_EQ(voice_ais_resolve(&s, &t, err, sizeof err), 1);   /* plain http is allowed */
+    ASSERT_STR_EQ(t.url, "http://127.0.0.1:9/v1/audio/speech");
+    ASSERT_STR_EQ(t.host, "127.0.0.1:9");
+    TEST_END();
+}
+
+int test_vais_set_provider(void)
+{
+    TEST_BEGIN();
+    static Settings s;
+    base_settings(&s);
+    snprintf(s.voice_tts_base, sizeof s.voice_tts_base, "https://eu.example.com/v1");
+    snprintf(s.voice_ai_voice, sizeof s.voice_ai_voice, "v");
+    snprintf(s.voice_ai_tts_model, sizeof s.voice_ai_tts_model, "m");
+    snprintf(s.voice_ai_style, sizeof s.voice_ai_style, "calm");
+    ASSERT_EQ(voice_ais_set_provider(&s, "mistral"), 0);
+    ASSERT_STR_EQ(s.voice_tts_base, "https://eu.example.com/v1");
+    ASSERT_EQ(voice_ais_set_provider(&s, "nope"), 0);
+    ASSERT_EQ(voice_ais_set_provider(&s, NULL), 0);
+    ASSERT_STR_EQ(s.voice_tts_provider, "mistral");
+    ASSERT_STR_EQ(s.voice_ai_voice, "v");
+    ASSERT_EQ(voice_ais_set_provider(&s, "custom"), 1);
+    ASSERT_STR_EQ(s.voice_tts_provider, "custom");
+    ASSERT_STR_EQ(s.voice_tts_base, "");
+    ASSERT_STR_EQ(s.voice_ai_voice, "");
+    ASSERT_STR_EQ(s.voice_ai_tts_model, "");
+    ASSERT_STR_EQ(s.voice_ai_style, "calm");
+    TEST_END();
+}
+
+int test_vais_save_normalise_base(void)
+{
+    TEST_BEGIN();
+    static const char *const dflt[] = {"", "  ", "https://api.mistral.ai/v1/", "HTTPS://api.mistral.ai:443/v1",
+                                       "https://api.mistral.ai/v1/audio/speech"};
+    static Settings s;
+    for (size_t i = 0; i < sizeof dflt / sizeof dflt[0]; i++) {
+        base_settings(&s);
+        snprintf(s.voice_tts_base, sizeof s.voice_tts_base, "%s", dflt[i]);
+        voice_ais_save_normalise(&s);
+        ASSERT_STR_EQ(s.voice_tts_base, "");
+    }
+    base_settings(&s);
+    snprintf(s.voice_tts_base, sizeof s.voice_tts_base, "https://eu.example.com/v1/");
+    voice_ais_save_normalise(&s);
+    ASSERT_STR_EQ(s.voice_tts_base, "https://eu.example.com/v1");
+    snprintf(s.voice_tts_base, sizeof s.voice_tts_base, "not a url");
+    voice_ais_save_normalise(&s);
+    ASSERT_STR_EQ(s.voice_tts_base, "not a url");
+    snprintf(s.voice_ai_voice, sizeof s.voice_ai_voice, "voice_1787");
+    snprintf(s.voice_ai_tts_model, sizeof s.voice_ai_tts_model, "voxtral-mini-tts-3-0");
+    voice_ais_save_normalise(&s);
+    ASSERT_STR_EQ(s.voice_ai_voice, "");
+    ASSERT_STR_EQ(s.voice_ai_tts_model, "");
+    snprintf(s.voice_ai_voice, sizeof s.voice_ai_voice, "voice_590");
+    voice_ais_save_normalise(&s);
+    ASSERT_STR_EQ(s.voice_ai_voice, "voice_590");
+    base_settings(&s);
+    set_custom(&s, "http://h/v1/", "kokoro", "bf_emma");
+    snprintf(s.voice_tts_base, sizeof s.voice_tts_base, "https://x.example/v1/");
+    voice_ais_save_normalise(&s);
+    ASSERT_STR_EQ(s.voice_tts_url, "http://h/v1/");
+    ASSERT_STR_EQ(s.voice_ai_voice, "bf_emma");
+    ASSERT_STR_EQ(s.voice_ai_tts_model, "kokoro");
+    ASSERT_STR_EQ(s.voice_tts_base, "https://x.example/v1/");
+    TEST_END();
 }

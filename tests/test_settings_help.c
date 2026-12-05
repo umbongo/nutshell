@@ -206,7 +206,8 @@ int test_settings_help_text_shape(void) {
         if (len == 0 || e->text[len - 1] != '.') { printf("  %s: no final period\n", e->name); ok = 0; }
         if (e->kind == SH_KIND_SETTING) {
             int sentences = count_substr(body, ". ") + 1;
-            if (sentences < 2 || sentences > 8) {
+            int cap = e->id == SH_VOICE_TTS_BASE ? 8 : 6;
+            if (sentences < 2 || sentences > cap) {
                 printf("  %s: %d sentences\n", e->name, sentences);
                 ok = 0;
             }
