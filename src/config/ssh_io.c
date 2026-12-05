@@ -25,7 +25,7 @@ static void log_chunk(FILE *f, const char *data, size_t len)
 }
 
 int ssh_io_poll(SSHChannel *channel, Terminal *term, FILE *log_file) {
-    if (!channel || !term) return -1;
+    if (!channel || !term || channel->dead) return -1;
 
     /* Keep the remote pty at the size the window last asked for
      * (channel->want_*, set by every ssh_pty_resize() call), not at
@@ -75,6 +75,9 @@ int ssh_io_poll(SSHChannel *channel, Terminal *term, FILE *log_file) {
         if (!work_done) break;
         loops++;
     }
+
+    /* Move queued output into the transport; never blocks. */
+    if (ssh_channel_drain(channel) < 0) return -1;
 
     return (total_read > 0) ? 1 : 0;
 }

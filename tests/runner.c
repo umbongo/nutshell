@@ -1624,7 +1624,23 @@ int test_log_open_error_no_errno_and_no_path(void);
 int test_log_open_error_truncates_safely(void);
 int test_log_open_error_long_path_fits_notice(void);
 
+/* test_out_queue.c */
+int test_outq_order_across_blocks(void);
+int test_outq_span_stable_across_pushes(void);
+int test_outq_partial_consume(void);
+int test_outq_consume_out_of_range_ignored(void);
+int test_outq_cap_refuses_whole(void);
+int test_outq_small_write_room(void);
+int test_outq_default_cap(void);
+int test_outq_zero_length_push(void);
+int test_outq_progress_clock(void);
+int test_outq_wipes_consumed_bytes(void);
+int test_outq_wipes_freed_blocks(void);
+int test_outq_push_oom_leaves_queue(void);
+int test_outq_push_after_drain_to_empty(void);
+
 /* test_paste_write.c */
+int test_paste_write_stops_at_queue_cap(void);
 int test_paste_write_empty(void);
 int test_paste_write_one_byte(void);
 int test_paste_write_chunk_boundary(void);
@@ -2274,16 +2290,17 @@ int test_utf8_ansi_misinterpretation_pattern(void);
 int test_utf8_exec_block_preserves_multibyte(void);
 
 /* test_channel_write.c */
-int test_channel_write_immediate_success(void);
-int test_channel_write_eagain_then_success(void);
-int test_channel_write_eagain_exhausted(void);
-int test_channel_write_null_channel(void);
-int test_channel_write_enter_is_cr(void);
-int test_channel_write_predrain_fixes_eagain(void);
-int test_channel_write_no_predrain_loses_keystroke(void);
-int test_channel_write_nonblocking_fails_after_output(void);
-int test_channel_write_blocking_succeeds_after_output(void);
-int test_channel_write_blocking_multiple_keystrokes(void);
+int test_ssh_drain_sends_all(void);
+int test_ssh_drain_eagain_repeats_same_span(void);
+int test_ssh_drain_partial_write(void);
+int test_ssh_drain_pty_first(void);
+int test_ssh_drain_pty_pending_holds_data(void);
+int test_ssh_drain_pty_hard_error_sends_data(void);
+int test_ssh_drain_hard_error_is_dead(void);
+int test_ssh_drain_zero_is_try_later(void);
+int test_ssh_drain_bound_64(void);
+int test_ssh_drain_empty_queue_no_calls(void);
+int test_ssh_channel_source_never_blocks(void);
 
 /* test_menubar_line.c */
 int test_menubar_line_matches_border(void);
@@ -7417,16 +7434,6 @@ int main(void) {
     failed += test_utf8_exec_block_preserves_multibyte();
 
     printf("\n--- Channel Write ---\n");
-    failed += test_channel_write_immediate_success();
-    failed += test_channel_write_eagain_then_success();
-    failed += test_channel_write_eagain_exhausted();
-    failed += test_channel_write_null_channel();
-    failed += test_channel_write_enter_is_cr();
-    failed += test_channel_write_predrain_fixes_eagain();
-    failed += test_channel_write_no_predrain_loses_keystroke();
-    failed += test_channel_write_nonblocking_fails_after_output();
-    failed += test_channel_write_blocking_succeeds_after_output();
-    failed += test_channel_write_blocking_multiple_keystrokes();
 
     printf("\n--- UI Theme ---\n");
     failed += test_ui_theme_count();
@@ -7535,6 +7542,31 @@ int main(void) {
     failed += test_log_open_error_long_path_fits_notice();
 
     printf("\n--- Paste write ---\n");
+    failed += test_outq_order_across_blocks();
+    failed += test_outq_span_stable_across_pushes();
+    failed += test_outq_partial_consume();
+    failed += test_outq_consume_out_of_range_ignored();
+    failed += test_outq_cap_refuses_whole();
+    failed += test_outq_small_write_room();
+    failed += test_outq_default_cap();
+    failed += test_outq_zero_length_push();
+    failed += test_outq_progress_clock();
+    failed += test_outq_wipes_consumed_bytes();
+    failed += test_outq_wipes_freed_blocks();
+    failed += test_outq_push_oom_leaves_queue();
+    failed += test_outq_push_after_drain_to_empty();
+    failed += test_ssh_drain_sends_all();
+    failed += test_ssh_drain_eagain_repeats_same_span();
+    failed += test_ssh_drain_partial_write();
+    failed += test_ssh_drain_pty_first();
+    failed += test_ssh_drain_pty_pending_holds_data();
+    failed += test_ssh_drain_pty_hard_error_sends_data();
+    failed += test_ssh_drain_hard_error_is_dead();
+    failed += test_ssh_drain_zero_is_try_later();
+    failed += test_ssh_drain_bound_64();
+    failed += test_ssh_drain_empty_queue_no_calls();
+    failed += test_ssh_channel_source_never_blocks();
+    failed += test_paste_write_stops_at_queue_cap();
     failed += test_paste_write_empty();
     failed += test_paste_write_one_byte();
     failed += test_paste_write_chunk_boundary();

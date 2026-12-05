@@ -4067,12 +4067,11 @@ static NsKey key_special_from_vk(WPARAM vk)
     return NSK_NONE;
 }
 
-/* Write bytes to the active session: drain pending transport data first so
- * the write can succeed in non-blocking mode (without it
- * libssh2_channel_write returns EAGAIN when the session has unread inbound
- * data, and the transport's retry loop blocks the UI thread -- a deadlock
- * that silently drops keystrokes), then return a scrolled-back view to the
- * live screen. */
+/* Write bytes to the session and return a scrolled-back view to the live
+ * screen. The poll first is kept but is no longer needed for correctness: an
+ * SSH write only queues the bytes and makes one non-blocking attempt (the
+ * outgoing queue, src/core/out_queue.h), so it cannot block or drop a key
+ * for want of a read. */
 static void session_send_bytes_to(HWND hwnd, Session *s, const char *bytes, size_t n)
 {
     if (!s || !s->term || n == 0) return;
