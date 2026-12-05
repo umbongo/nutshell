@@ -1817,6 +1817,48 @@ int test_chat_msg_fold_batch_split_by_prose(void) {
     TEST_END();
 }
 
+/* Many batches of two rows each, interleaved with prose: every pair folds on
+ * its own, a second call changes nothing. */
+int test_chat_msg_fold_many_batches(void) {
+    TEST_BEGIN();
+    ChatMsgList list;
+    chat_msg_list_init(&list);
+    enum { NB = 300 };
+    ChatMsgItem *head[NB], *tail[NB];
+    for (int i = 0; i < NB; i++) {
+        head[i] = add_row(&list, i + 1, 1, 0, 0, CHAT_RUN_DONE, 1);
+        chat_msg_append(&list, CHAT_ITEM_AI_TEXT, "between");
+        tail[i] = add_row(&list, i + 1, 1, 0, 0, CHAT_RUN_DONE, 1);
+    }
+    ASSERT_EQ(chat_msg_fold_refresh(&list), 2 * NB);
+    for (int i = 0; i < NB; i++) {
+        ASSERT_EQ(head[i]->u.cmd.fold, CHAT_FOLD_CLOSED);
+        ASSERT_EQ(tail[i]->u.cmd.fold_hidden, 1);
+    }
+    ASSERT_EQ(chat_msg_fold_refresh(&list), 0);
+    chat_msg_list_clear(&list);
+    TEST_END();
+}
+
+/* chat_msg_batch_is_folded() sees a fold wherever the batch's rows sit. */
+int test_chat_msg_batch_is_folded_split(void) {
+    TEST_BEGIN();
+    ChatMsgList list;
+    chat_msg_list_init(&list);
+    add_row(&list, 4, 1, 0, 0, CHAT_RUN_DONE, 1);
+    chat_msg_append(&list, CHAT_ITEM_AI_TEXT, "prose");
+    add_row(&list, 4, 1, 0, 0, CHAT_RUN_DONE, 1);
+    add_row(&list, 5, 1, 0, 0, CHAT_RUN_DONE, 0);   /* not yet settled */
+    ASSERT_EQ(chat_msg_batch_is_folded(&list, 4), 0);
+    chat_msg_fold_refresh(&list);
+    ASSERT_EQ(chat_msg_batch_is_folded(&list, 4), 1);
+    ASSERT_EQ(chat_msg_batch_is_folded(&list, 5), 0);
+    ASSERT_EQ(chat_msg_batch_is_folded(&list, 0), 0);
+    ASSERT_EQ(chat_msg_batch_is_folded(NULL, 4), 0);
+    chat_msg_list_clear(&list);
+    TEST_END();
+}
+
 int test_chat_fold_refresh_open_choice(void) {
     TEST_BEGIN();
     ChatMsgList list;

@@ -715,11 +715,12 @@ unsigned __stdcall ai_chat_stream_thread_proc(void *raw_arg)
                 for (int fi = 0; fi < stored_n; fi++) {
                     if (tool_dispatch_rule(handoff_calls[fi].name,
                             ai_tools_find(&s->tools, handoff_calls[fi].name) != NULL) ==
-                        TOOL_DISPATCH_FETCH_OFF)
+                        TOOL_DISPATCH_FETCH_OFF) {
                         if (fetch_off_posted_iter != agentic.loop_iter) {
                             fetch_off_posted_iter = agentic.loop_iter;
                             post_tool_msg(s, CHAT_ITEM_STATUS, tool_fetch_off_row());
                         }
+                    }
                 }
                 DLOG(DLOG_AI, DLOG_INFO, 0, "stream.runcmd_stop",
                      "stream=%u iter=%d calls=%d", stream_id,

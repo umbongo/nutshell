@@ -254,6 +254,9 @@ typedef struct {
      * dispatcher only ever runs one at a time -- dispatch_batch_id says
      * which. See ai_chat_dispatch_start()/ai_chat_dispatch_tick(). */
     int dispatch_active;             /* 1 while the dispatcher is running */
+    int session_end_row_posted;      /* the "session ended" row is out for the
+                                      * session now attached; reset when a
+                                      * session is (re)attached */
     int dispatch_batch_id;           /* CmdBatch id currently being dispatched, or 0 */
     unsigned long dispatch_seq;      /* last-seen active_term->write_seq */
     int dispatch_await_echo;         /* 1 until the terminal changes after a send */

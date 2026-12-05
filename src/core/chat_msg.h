@@ -306,6 +306,12 @@ typedef struct {
 int chat_msg_batch_counts(const ChatMsgList *list, int batch_id,
                           ChatBatchCounts *out);
 
+/* 1 when any non-tool command row of batch `batch_id` carries a fold (its
+ * group is folded, open or closed, wherever its rows sit in the list), so
+ * the fold row already shows the batch's counts and no summary line is
+ * drawn. 0 for batch 0 or NULL. */
+int chat_msg_batch_is_folded(const ChatMsgList *list, int batch_id);
+
 /* The summary line for a batch: "<n> commands: " then the non-zero parts as
  * "<count> <word>" joined by ", ", in the order ran, running, unfinished,
  * queued, awaiting approval, held, not run, denied, skipped, quoted (the

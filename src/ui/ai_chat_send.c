@@ -823,8 +823,7 @@ int ai_chat_send_continue_message(AiChatData *d, const char *msg_text,
 
     ai_chat_start_indicator(d, "continuing");
 
-    ai_chat_launch_stream_thread(d, "continue");
-    if (d->active_state->busy) return 0;
+    if (ai_chat_launch_stream_thread(d, "continue")) return 0;
     /* The launch failed (it said so in a status row): no stream will end in
      * ai_chat_maybe_start_next_batch(), so an approved batch waiting behind
      * this one starts here, not never. */

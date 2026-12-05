@@ -512,21 +512,22 @@ void ai_chat_on_tool_decide(AiChatData *d, AiToolDecideMsg *m)
         return;
     }
 
-    /* ASK. When only the round cap forced it, say so once. */
-    if (displayed && tool_gate_decide(m->safety, p, 0) == TOOL_GATE_RUN &&
-        ai_tool_rounds_take_pause_row(owner)) {
-        char pause_row[96];
-        ai_tool_pause_row(pause_row, sizeof(pause_row), stream->tool_auto_rounds);
-        chat_msg_append(&d->msg_list, CHAT_ITEM_STATUS, pause_row);
-        if (d->hChatList) chat_listview_invalidate(d->hChatList);
-    }
-
     /* A tool batch never evicts another card. */
     if (cmd_batch_full(&owner->batches)) {
         (void)tool_decision_answer(&stream->decision, m->gen,
                                    TOOL_DECISION_TOO_MANY);
         free(m);
         return;
+    }
+
+    /* ASK. When only the round cap forced it, say so once -- only now that
+     * a card will follow. */
+    if (displayed && tool_gate_decide(m->safety, p, 0) == TOOL_GATE_RUN &&
+        ai_tool_rounds_take_pause_row(owner)) {
+        char pause_row[96];
+        ai_tool_pause_row(pause_row, sizeof(pause_row), stream->tool_auto_rounds);
+        chat_msg_append(&d->msg_list, CHAT_ITEM_STATUS, pause_row);
+        if (d->hChatList) chat_listview_invalidate(d->hChatList);
     }
     CmdBatch *b = cmd_batch_add(&owner->batches, NULL, NULL);
     if (b) ai_chat_voice_busy_changed(d);
@@ -854,8 +855,15 @@ void ai_chat_dispatch_cancel(AiChatData *d, const char *status_msg, int notify,
 
     if (runcmd_batch)
         ai_chat_runcmd_finish(d, d->active_state, runcmd_batch, cause);
-    else if (have_continue)
-        (void)ai_chat_send_continue_message(d, continue_text, unattended);
+    else if (have_continue &&
+             ai_chat_send_continue_message(d, continue_text, unattended) < 0 &&
+             !d->dispatch_active && d->activity.phase == ACTIVITY_EXECUTING) {
+        /* A cancel's continue that cannot launch leaves no request in
+         * flight: the line must not keep reading "Executing". */
+        chat_activity_reset(&d->activity);
+        ai_chat_header_invalidate(d);
+        ai_chat_update_context_bar(d);
+    }
 }
 
 /* Diagnostic only, for dispatch_log_stall_if_due() below -- never used by
@@ -1036,9 +1044,14 @@ void ai_chat_dispatch_tick(AiChatData *d)
      * closing it at EOF), and the batch must be abandoned visibly rather
      * than waiting for a prompt that cannot come. */
     if (!d->active_term || !d->active_io) {
-        chat_msg_append(&d->msg_list, CHAT_ITEM_STATUS,
-                        "[session ended -- remaining commands cancelled]");
-        if (d->hChatList) chat_listview_invalidate(d->hChatList);
+        /* One row per ended session: a later auto-approved batch dispatched
+         * into the same ended session cancels without another. */
+        if (!d->session_end_row_posted) {
+            d->session_end_row_posted = 1;
+            chat_msg_append(&d->msg_list, CHAT_ITEM_STATUS,
+                            "[session ended -- remaining commands cancelled]");
+            if (d->hChatList) chat_listview_invalidate(d->hChatList);
+        }
         /* notify: the model is told which commands ran and which did not,
          * rather than being left to assume the whole batch executed. No
          * Ctrl+C -- active_io is already gone, which is why we're here. */
@@ -1388,7 +1401,7 @@ void ai_chat_dispatch_tick(AiChatData *d)
          * by the failed send itself). */
         if (have_continue &&
             ai_chat_send_continue_message(d, continue_text, unattended) < 0 &&
-            d->activity.phase == ACTIVITY_EXECUTING) {
+            !d->dispatch_active && d->activity.phase == ACTIVITY_EXECUTING) {
             chat_activity_reset(&d->activity);
             ai_chat_header_invalidate(d);
             ai_chat_update_context_bar(d);

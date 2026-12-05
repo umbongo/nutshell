@@ -1217,12 +1217,8 @@ static int clv_batch_summary_text(const ChatListView *lv, const ChatMsgItem *ite
         if (it->type == CHAT_ITEM_COMMAND && it->u.cmd.batch == batch)
             return 0;   /* a later row of the batch carries the line */
     /* A folded group (its fold row, open or closed, already shows the same
-     * counts) draws no summary line. The group is the contiguous run of
-     * this batch ending at `item`; its first row carries the fold. */
-    for (const ChatMsgItem *h = item; h; h = h->prev) {
-        if (h->type != CHAT_ITEM_COMMAND || h->u.cmd.batch != batch) break;
-        if (h->u.cmd.fold != CHAT_FOLD_NONE) return 0;
-    }
+     * counts) draws no summary line; its rows may be split by other rows. */
+    if (chat_msg_batch_is_folded(lv->msg_list, batch)) return 0;
     ChatBatchCounts c;
     chat_msg_batch_counts(lv->msg_list, batch, &c);
     return chat_batch_summary_text(&c, buf, cap) > 0;

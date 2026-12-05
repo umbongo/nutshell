@@ -2539,6 +2539,7 @@ void ai_chat_set_session(HWND hwnd, Terminal *term, SessionIo *io)
     if (!d) return;
     d->active_term = term;
     d->active_io = io;
+    if (io) d->session_end_row_posted = 0;
     d->last_snapshot_len = 0;   /* the old terminal's snapshot is not this one's */
     ai_chat_update_panel_state(d);
 }
@@ -2837,6 +2838,7 @@ static void do_session_switch(AiChatData *d,
     d->active_state = new_state;
     d->active_term = term;
     d->active_io = io;
+    if (io) d->session_end_row_posted = 0;
 
     /* Update notes */
     if (session_notes)

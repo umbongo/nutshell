@@ -530,6 +530,51 @@ int test_chat_rebuild_unkeyed_records_take_distinct_turns(void) {
     TEST_END();
 }
 
+/* 40 recorded batches (spec: the log grows like the conversation), each
+ * unkeyed and each reply distinct: every one draws its settled row at
+ * rebuild, none as inline [EXEC] text. */
+int test_chat_rebuild_40_records_each_matched(void) {
+    TEST_BEGIN();
+    AiConversation conv;
+    conv_start(&conv);
+    CmdRunLog log;
+    cmd_run_log_init(&log);
+    for (int i = 0; i < 40; i++) {
+        char q[32], a[64], cmd[32];
+        snprintf(q, sizeof(q), "q%d", i);
+        snprintf(a, sizeof(a), "Run %d [EXEC]cmd%d[/EXEC]", i, i);
+        snprintf(cmd, sizeof(cmd), "cmd%d", i);
+        ai_conv_add(&conv, AI_ROLE_USER, q);
+        ai_conv_add(&conv, AI_ROLE_ASSISTANT, a);
+        const AiMessage *m = &conv.messages[conv.msg_count - 1];
+        record_unkeyed(&log, cmd_run_log_reply_hash(ai_msg_content(m),
+                                                    m->content_len, NULL, 0), cmd);
+    }
+    ASSERT_EQ(log.count, 40);
+    ChatMsgList list;
+    chat_msg_list_init(&list);
+    chat_rebuild_replay(&list, &conv, NULL, 0, &log, NULL);
+    int rows = 0, ai_rows = 0;
+    for (const ChatMsgItem *it = list.head; it; it = it->next) {
+        if (it->type == CHAT_ITEM_COMMAND) {
+            char want[32];
+            snprintf(want, sizeof(want), "cmd%d", rows);
+            ASSERT_STR_EQ(it->u.cmd.command, want);
+            rows++;
+        }
+        if (it->type == CHAT_ITEM_AI_TEXT) {
+            ASSERT_TRUE(strstr(it->text, "[EXEC]") == NULL);
+            ai_rows++;
+        }
+    }
+    ASSERT_EQ(rows, 40);
+    ASSERT_EQ(ai_rows, 40);
+    chat_msg_list_clear(&list);
+    cmd_run_log_free(&log);
+    ai_conv_reset(&conv);
+    TEST_END();
+}
+
 int test_rebuild_replay_runcmd_with_record_is_shown_once(void) {
     TEST_BEGIN();
     AiConversation conv;
