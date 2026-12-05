@@ -35,7 +35,7 @@ driver in name order (so they share its scope — `Invoke-Case`, `$Artifacts`,
 
 | File | Cases |
 |---|---|
-| `cases\10-terminal.ps1` | connect, Ctrl+C, log filename, paste x4 (Enter and Tab in Confirm Paste), PTY resize, Page Up, holds position, inactive-tab resize, terminal selection x13 |
+| `cases\10-terminal.ps1` | connect, Ctrl+C, log filename, paste x4 (Enter and Tab in Confirm Paste), PTY resize, Page Up, holds position, inactive-tab resize, terminal selection x13, `ssh_anchor_follows_profile` and `ssh_anchor_follows_profile_on` (Auto logs `ssh.anchor anchor=bottom` against the Linux host; a copy of the profile with `top_anchor = "on"` logs `anchor=top` and `term.resize anchor=top`) |
 | `cases\20-ai.ps1` | the five key-gated `ai_*` cases + `ai_panel_opens_without_key` + `ai_auto_approve_critical_asks_first` (both run with `ai_enabled` true) + `launch_ai_off_no_ai_items` |
 | `cases\30-ui-demo.ps1` | `ui_gallery`, `approval_card_run_selected_settles`, `helpers_theme_pixel_matches_token`, `helpers_ansi_contrast_floor`, `helpers_theme_switch_repaints` |
 | `cases\40-helpers.ps1` | the other `helpers_*` cases |
@@ -48,7 +48,7 @@ driver in name order (so they share its scope — `Invoke-Case`, `$Artifacts`,
 | `cases\50-window.ps1` | `settings_help_tool_count`: after Edit > Settings, the Settings dialog's hidden `tooltips_class32` windows (found by walking every top-level window, since `Get-NutshellWindows` lists visible ones only) hold exactly 1, 1 and 107 tools by `TTM_GETTOOLCOUNT` (the controls' tips, the Enable AI assistant box's and the Voice page's 23 among them, and each API key eye's); a second Edit > Settings leaves one Settings window, the same one |
 | `cases\60-tabs-logging.ps1` | tabs (`TABS-*`) and logging (`LOG-*`) |
 | `cases\70-cli.ps1` | CLI flags (`CLI-1`'s several small cases), `self_report_ai_off_clean` and `self_report_voice_off_clean` |
-| `cases\80-local-shell.ps1` | `local_shell` (`--local`: echo, exit, silent reconnect) and `local_shell_powershell` (a saved local profile running `powershell.exe -NoLogo`: prompt, two-line paste, Ctrl+C on `Start-Sleep`, exit) |
+| `cases\80-local-shell.ps1` | `local_shell` (`--local`: echo, exit, silent reconnect, and the old screen kept: `RECONNECT_MARKER` once after the reconnect), `local_resize_keeps_history` (a local `cmd` tab: 120 numbered lines and `KEEP_MARKER`, five quick shrinks and five grows log `term.resize anchor=top why=size` with at most two `resize.send` per burst, and Select All + Copy holds every line once) and `local_shell_powershell` (a saved local profile running `powershell.exe -NoLogo`: prompt, two-line paste, Ctrl+C on `Start-Sleep`, exit) |
 | `cases\85-telnet.ps1` | telnet against a scripted loopback responder (`Start-TelnetResponder`/`Stop-TelnetResponder`, a `TcpListener` in its own runspace; no real device): `telnet_autologin_never_logs_password`, `telnet_port_refused_reports_in_tab`, `telnet_port_check_is_passive_and_echoes_locally`, `telnet_password_box_asks_and_sends`, plus `ssh_password_box_cancel_reports_in_tab` (needs the SSH host). Status lines are written to the terminal only, so they are read back with Edit > Select All and the clipboard, not from the session log |
 | `cases\90-keys.ps1` | special keys: F-keys, Alt+letter, Shift+Tab/Ctrl+arrows, Ctrl+Space, PgUp/PgDn by screen, the Send Key menu (including "Send Next Key with Alt"), Backspace over SSH, Ctrl+W/T vs. Ctrl+Shift+W/T |
 | `cases\91-mouse.ps1` | mouse reporting: SGR and default-encoding click reports, Shift+click kept for Nutshell, the wheel in `less` on the alternate screen |
@@ -189,6 +189,8 @@ touches before marking its pull request ready.
 | `paste_with_confirmation_enter_pastes` | Enter in Confirm Paste pastes (Paste has the focus when it opens) |
 | `paste_with_confirmation_tab_enter_cancels` | Tab moves to Cancel, and Enter then cancels |
 | `pty_resizes_with_window` | shrinking the window shrinks `tput lines`/`tput cols` |
+| `ssh_anchor_follows_profile` | the generated (Auto) profile logs `ssh.anchor mode=auto` with `anchor=bottom` against the Linux host (`ssh_anchor_follows_profile_on`: a copy with `top_anchor = "on"` logs `anchor=top`, and a resize on it `term.resize anchor=top`) |
+| `local_resize_keeps_history` | see `cases\80-local-shell.ps1` above: top-anchored local resize loses no history |
 | `page_up_scrolls_history` | evidence screenshots before/after Shift+Page Up (plain PgUp no longer reaches the shell on the primary screen — see `pgup_pages_on_alt_screen_and_scrolls_on_primary` below — so scrolling is driven with the always-scrolls Shift+PgUp chord) |
 | `terminal_holds_position_while_output_arrives` | a view scrolled back with Shift+Page Up stays on the same lines while background output arrives; Enter returns to the live view (smart scrolling) |
 | `resize_applies_to_inactive_tab` | a tab resized while in the background comes back with the same grid as the tab that was in front, and a bigger one than it had before the resize |

@@ -240,3 +240,25 @@ size_t cpx_tag(const char *line, char *out, size_t out_size)
     out[n] = '\0';
     return n;
 }
+
+void cpx_model_view(const Terminal *term, CpxView *v)
+{
+    memset(v, 0, sizeof(*v));
+    v->rows = term->rows < CPX_MAX_ROWS ? term->rows : CPX_MAX_ROWS;
+    v->cols = term->cols;
+    v->cursor_row = term->cursor.row;
+    v->cursor_col = term->cursor.col;
+    for (int r = 0; r < v->rows; r++) {
+        const TermRow *row = term->lines[term_screen_to_phys(term, r)];
+        int n = row->len < term->cols ? row->len : term->cols;
+        if (n > CPX_MAX_COLS) n = CPX_MAX_COLS;
+        int k = 0;
+        for (int c = 0; c < n; c++) {
+            uint32_t cp = row->cells[c].codepoint;
+            v->text[r][k++] = (cp >= 0x20u && cp < 0x7Fu) ? (char)cp
+                            : (cp == 0u ? ' ' : '?');
+        }
+        while (k > 0 && v->text[r][k - 1] == ' ') k--;
+        v->text[r][k] = '\0';
+    }
+}

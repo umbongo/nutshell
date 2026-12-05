@@ -371,6 +371,11 @@ int ssh_session_last_errno(const SshSession *s) {
     return libssh2_session_last_errno(s->session);
 }
 
+const char *ssh_session_banner(const SshSession *s) {
+    if (!s || !s->session) return NULL;
+    return libssh2_session_banner_get(s->session);
+}
+
 void ssh_session_set_keepalive(SshSession *s, int interval_s) {
     if (!s || !s->session) return;
     libssh2_keepalive_config(s->session, 1,

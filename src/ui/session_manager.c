@@ -10,6 +10,7 @@
 #include "../core/ui_theme.h"
 #include "../core/edit_scroll.h"
 #include "notice_dlg.h"
+#include "../core/conpty_anchor.h"
 #include "themed_button.h"
 #include "custom_scrollbar.h"
 #include "icons.h"
@@ -46,6 +47,7 @@ static const struct { int ctl; ProfileHelpId help; } k_help_map[] = {
     { IDC_EDIT_KEYPATH, PH_KEY },
     { IDC_BTN_BROWSE_KEY, PH_BROWSE },
     { IDC_EDIT_SHELL, PH_SHELL },
+    { IDC_COMBO_ANCHOR, PH_RESIZE },
     { IDC_EDIT_AI_NOTES, PH_AI_NOTES },
 };
 #define N_HELP_MAP ((int)(sizeof(k_help_map) / sizeof(k_help_map[0])))
@@ -381,6 +383,7 @@ static void form_clear(HWND hwnd, SessMgrState *st)
     SetDlgItemTextA(hwnd, IDC_EDIT_AI_NOTES, "");
     SendMessage(GetDlgItem(hwnd, IDC_COMBO_AUTH), CB_SETCURSEL, 0, 0);
     SendMessage(GetDlgItem(hwnd, IDC_COMBO_PLATFORM), CB_SETCURSEL, 0, 0);
+    SendMessage(GetDlgItem(hwnd, IDC_COMBO_ANCHOR), CB_SETCURSEL, 0, 0);
     SendMessage(GetDlgItem(hwnd, IDC_COMBO_KIND), CB_SETCURSEL,
                 (WPARAM)combo_from_kind(PROFILE_KIND_SSH), 0);
     st->last_kind = PROFILE_KIND_SSH;
@@ -423,6 +426,8 @@ static void form_load(HWND hwnd, SessMgrState *st, const Profile *pr)
     }
     SendMessage(GetDlgItem(hwnd, IDC_COMBO_PLATFORM), CB_SETCURSEL,
                 (WPARAM)plat_idx, 0);
+    SendMessage(GetDlgItem(hwnd, IDC_COMBO_ANCHOR), CB_SETCURSEL,
+                (WPARAM)top_anchor_mode_from_name(pr->top_anchor), 0);
 }
 
 /* Show/hide Key path row and update Pass cue banner based on auth type. */
@@ -453,13 +458,14 @@ static void toggle_kind_fields(HWND hwnd)
 
     static const int telnet_hide_ids[] = {
         IDC_STATIC_AUTH, IDC_COMBO_AUTH, IDC_STATIC_KEY, IDC_EDIT_KEYPATH,
-        IDC_BTN_BROWSE_KEY, IDC_STATIC_SHELL, IDC_EDIT_SHELL
+        IDC_BTN_BROWSE_KEY, IDC_STATIC_SHELL, IDC_EDIT_SHELL,
+        IDC_STATIC_ANCHOR, IDC_COMBO_ANCHOR
     };
     static const int ssh_ids[] = {
         IDC_STATIC_HOST, IDC_EDIT_HOST, IDC_STATIC_PORT, IDC_EDIT_PORT,
         IDC_STATIC_USER, IDC_EDIT_USER, IDC_STATIC_AUTH, IDC_COMBO_AUTH,
         IDC_STATIC_PASS, IDC_EDIT_PASS, IDC_STATIC_KEY, IDC_EDIT_KEYPATH,
-        IDC_BTN_BROWSE_KEY
+        IDC_BTN_BROWSE_KEY, IDC_STATIC_ANCHOR, IDC_COMBO_ANCHOR
     };
     static const int shell_ids[] = { IDC_STATIC_SHELL, IDC_EDIT_SHELL };
 
@@ -500,6 +506,8 @@ static void toggle_kind_fields(HWND hwnd)
         } else {
             ShowWindow(GetDlgItem(hwnd, IDC_STATIC_AUTH), SW_SHOW);
             ShowWindow(GetDlgItem(hwnd, IDC_COMBO_AUTH),  SW_SHOW);
+            ShowWindow(GetDlgItem(hwnd, IDC_STATIC_ANCHOR), SW_SHOW);
+            ShowWindow(GetDlgItem(hwnd, IDC_COMBO_ANCHOR),  SW_SHOW);
             /* Key row's own visibility rule (key auth only) wins; also
              * restores the SSH password cue banner. */
             toggle_auth_fields(hwnd);
@@ -595,6 +603,15 @@ static int form_read(HWND hwnd, const SessMgrState *st, Profile *pr)
     const char *plat_tok = cmd_platform_choice_name(plat_idx);
     snprintf(pr->platform, sizeof(pr->platform), "%s", plat_tok ? plat_tok : "auto");
 
+    /* Resize is SSH's; local and telnet leave it empty and the Save handler
+     * carries the stored token (top_anchor_carry). */
+    if (kind == PROFILE_KIND_SSH) {
+        int anchor_idx = (int)SendMessage(GetDlgItem(hwnd, IDC_COMBO_ANCHOR),
+                                          CB_GETCURSEL, 0, 0);
+        snprintf(pr->top_anchor, sizeof(pr->top_anchor), "%s",
+                 top_anchor_mode_name((TopAnchorMode)(anchor_idx < 0 ? 0 : anchor_idx)));
+    }
+
     BOOL ok;
     UINT port = GetDlgItemInt(hwnd, IDC_EDIT_PORT, &ok, FALSE);
     pr->port  = (ok && port >= 1u && port <= 65535u)
@@ -686,6 +703,14 @@ static INT_PTR CALLBACK SessMgrDlgProc(HWND hwnd, UINT msg,
             SendMessageA(hPlatform, CB_ADDSTRING, 0, (LPARAM)(label ? label : ""));
         }
         SendMessage(hPlatform, CB_SETCURSEL, 0, 0);
+
+        /* Resize: rows in TopAnchorMode order. */
+        HWND hAnchor = GetDlgItem(hwnd, IDC_COMBO_ANCHOR);
+        SendMessageA(hAnchor, CB_ADDSTRING, 0,
+                     (LPARAM)"Auto-detect: top line on Windows servers");
+        SendMessageA(hAnchor, CB_ADDSTRING, 0, (LPARAM)"Off: keep the bottom line");
+        SendMessageA(hAnchor, CB_ADDSTRING, 0, (LPARAM)"On: keep the top line");
+        SendMessage(hAnchor, CB_SETCURSEL, 0, 0);
 
         /* Limit AI Notes to ~400 words (2559 chars) */
         SendDlgItemMessage(hwnd, IDC_EDIT_AI_NOTES, EM_SETLIMITTEXT, 2559, 0);
@@ -1014,6 +1039,10 @@ static INT_PTR CALLBACK SessMgrDlgProc(HWND hwnd, UINT msg,
                  * always wins and replaces it. */
                 memcpy(tmp.password_enc_preserved, pr->password_enc_preserved,
                        sizeof(tmp.password_enc_preserved));
+                /* Likewise Resize: a local or telnet save leaves tmp's token
+                 * empty, so keep the stored one for a switch back to SSH. */
+                top_anchor_carry(tmp.top_anchor, sizeof(tmp.top_anchor),
+                                 pr->top_anchor);
                 /* M-4: ... but if the user just typed a new password into
                  * the form, drop that carried-forward blob rather than
                  * leaving it sitting in tmp (and then pr) unused. Otherwise
@@ -1026,6 +1055,12 @@ static INT_PTR CALLBACK SessMgrDlgProc(HWND hwnd, UINT msg,
             } else {
                 Profile *pr = config_profile_new();
                 *pr = tmp;
+                top_anchor_carry(pr->top_anchor, sizeof(pr->top_anchor),
+                    (st->edit_idx >= 0 &&
+                     (size_t)st->edit_idx < vec_size(&st->cfg->profiles))
+                        ? ((const Profile *)vec_get(&st->cfg->profiles,
+                                                    (size_t)st->edit_idx))->top_anchor
+                        : NULL);
                 /* Duplicating a profile ("save as new", the Yes answer
                  * above): carry the source profile's preserved blob to the
                  * duplicate only when the password field was left

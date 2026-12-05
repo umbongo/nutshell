@@ -15,6 +15,7 @@
  * last old_rows rows of its text laid out at old_cols. */
 
 #include <stddef.h>
+#include "term.h"
 
 #define CPX_MAX_LINES 32
 #define CPX_MAX_ROWS  48
@@ -59,6 +60,11 @@ int cpx_expected_after(const CpxScenario *s, CpxView *out);
  * shorter view count as ""), plus one for the cursor, plus one for the
  * size. 0 means equal. */
 int cpx_view_diff(const CpxView *a, const CpxView *b);
+
+/* A Terminal's screen in the shape of a dump, so the two compare: each row's
+ * text up to len, blanks and trailing spaces trimmed, plus the cursor. Shared
+ * by `make test` and the Wine/Windows parity case. */
+void cpx_model_view(const Terminal *term, CpxView *v);
 
 /* The line's tag (its text up to the first space) into out; returns its
  * length, 0 for an empty line. Tags are unique within a scenario. */

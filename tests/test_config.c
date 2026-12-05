@@ -3,6 +3,7 @@
 #include "config.h"
 #include "thinking_mode.h"
 #include "cmd_classify.h"
+#include "conpty_anchor.h"
 #include "crypto.h"
 #include "crypto_dpapi.h"
 #include "fake_dpapi.h"
@@ -3147,6 +3148,89 @@ int test_config_ai_enabled_missing_no_key_off(void)
     ASSERT_EQ(cfg->settings.ai_enabled, 0);
     ASSERT_EQ(rep.ai_enabled_decided, 1);
     config_free(cfg);
+    remove(TMP_CFG);
+    TEST_END();
+}
+
+int test_config_profile_top_anchor_default_auto(void)
+{
+    TEST_BEGIN();
+    Profile *p = config_profile_new();
+    ASSERT_NOT_NULL(p);
+    ASSERT_STR_EQ(p->top_anchor, "auto");
+    config_profile_free(p);
+    TEST_END();
+}
+
+int test_config_profile_top_anchor_roundtrip(void)
+{
+    TEST_BEGIN();
+    const char *vals[2] = { "on", "off" };
+    for (int i = 0; i < 2; i++) {
+        Config *orig = config_new_default();
+        ASSERT_NOT_NULL(orig);
+        Profile *p = config_profile_new();
+        (void)snprintf(p->host, sizeof(p->host), "%s", "win.example.com");
+        (void)snprintf(p->top_anchor, sizeof(p->top_anchor), "%s", vals[i]);
+        vec_push(&orig->profiles, p);
+        ASSERT_EQ(config_save(orig, TMP_CFG), 0);
+        Config *loaded = config_load(TMP_CFG);
+        ASSERT_NOT_NULL(loaded);
+        Profile *lp = (Profile *)vec_get(&loaded->profiles, 0u);
+        ASSERT_NOT_NULL(lp);
+        ASSERT_STR_EQ(lp->top_anchor, vals[i]);
+        config_free(orig);
+        config_free(loaded);
+        remove(TMP_CFG);
+    }
+    TEST_END();
+}
+
+int test_config_profile_top_anchor_missing_no_notice(void)
+{
+    TEST_BEGIN();
+    ASSERT_TRUE(cfg_write_text("{\"settings\": {}, \"profiles\": ["
+                               "{\"name\": \"A\", \"host\": \"a.example.com\"}]}"));
+    ConfigLoadReport rep_missing;
+    Config *c1 = config_load_report(TMP_CFG, &rep_missing);
+    ASSERT_NOT_NULL(c1);
+    Profile *p1 = (Profile *)vec_get(&c1->profiles, 0u);
+    ASSERT_NOT_NULL(p1);
+    ASSERT_STR_EQ(p1->top_anchor, "auto");
+    config_free(c1);
+
+    ASSERT_TRUE(cfg_write_text("{\"settings\": {}, \"profiles\": ["
+                               "{\"name\": \"A\", \"host\": \"a.example.com\", "
+                               "\"top_anchor\": \"auto\"}]}"));
+    ConfigLoadReport rep_present;
+    Config *c2 = config_load_report(TMP_CFG, &rep_present);
+    ASSERT_NOT_NULL(c2);
+    config_free(c2);
+    remove(TMP_CFG);
+    ASSERT_EQ((int)rep_missing.missing_count, (int)rep_present.missing_count);
+    TEST_END();
+}
+
+int test_config_profile_top_anchor_unknown_kept(void)
+{
+    TEST_BEGIN();
+    ASSERT_TRUE(cfg_write_text("{\"settings\": {}, \"profiles\": ["
+                               "{\"name\": \"A\", \"host\": \"a.example.com\", "
+                               "\"top_anchor\": \"sideways\"}]}"));
+    Config *c = config_load(TMP_CFG);
+    ASSERT_NOT_NULL(c);
+    Profile *p = (Profile *)vec_get(&c->profiles, 0u);
+    ASSERT_NOT_NULL(p);
+    ASSERT_STR_EQ(p->top_anchor, "sideways");
+    ASSERT_EQ((int)top_anchor_mode_from_name(p->top_anchor), (int)TOP_ANCHOR_AUTO);
+    ASSERT_EQ(config_save(c, TMP_CFG), 0);
+    config_free(c);
+    Config *c2 = config_load(TMP_CFG);
+    ASSERT_NOT_NULL(c2);
+    Profile *p2 = (Profile *)vec_get(&c2->profiles, 0u);
+    ASSERT_NOT_NULL(p2);
+    ASSERT_STR_EQ(p2->top_anchor, "sideways");
+    config_free(c2);
     remove(TMP_CFG);
     TEST_END();
 }

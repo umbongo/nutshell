@@ -1144,29 +1144,6 @@ static void probe_command(char *out, size_t out_size, const char *scenario,
                    scenario, dump_path);
 }
 
-/* The model's screen in the same shape as a dump, so the two compare. */
-static void model_view(const Terminal *term, CpxView *v)
-{
-    memset(v, 0, sizeof(*v));
-    v->rows = term->rows < CPX_MAX_ROWS ? term->rows : CPX_MAX_ROWS;
-    v->cols = term->cols;
-    v->cursor_row = term->cursor.row;
-    v->cursor_col = term->cursor.col;
-    for (int r = 0; r < v->rows; r++) {
-        const TermRow *row = term->lines[term_screen_to_phys(term, r)];
-        int n = row->len < term->cols ? row->len : term->cols;
-        if (n > CPX_MAX_COLS) n = CPX_MAX_COLS;
-        int k = 0;
-        for (int c = 0; c < n; c++) {
-            uint32_t cp = row->cells[c].codepoint;
-            v->text[r][k++] = (cp >= 0x20u && cp < 0x7Fu) ? (char)cp
-                            : (cp == 0u ? ' ' : '?');
-        }
-        while (k > 0 && v->text[r][k - 1] == ' ') k--;
-        v->text[r][k] = '\0';
-    }
-}
-
 /* The geometry of the dump probe_wait_dump() just read, labelled so the
  * report can answer "is conhost's buffer the viewport?":
  *   [who] dump N: conhost buffer=40x12 window=40x12 (rect 0,0,39,11) ... */
@@ -1271,7 +1248,7 @@ int test_local_pty_console_probe_dumps(void)
         if (have_want == 0)
             (void)report_views("smoke", "dump 0: conhost vs scenario layout",
                                &want, &got);
-        model_view(term, &model);
+        cpx_model_view(term, &model);
         (void)report_views("smoke", "dump 0: conhost vs model", &model, &got);
     }
 
@@ -1440,6 +1417,7 @@ static int probe_scenario(const CpxScenario *s, unsigned long flags,
         (void)DeleteFileA(dump_path);
         return 1;
     }
+    term->anchor = TERM_ANCHOR_TOP;
 
     /* The scenario, drained at the old size. */
     static CpxView want0, got0, want1, got1, model1, model2;
@@ -1472,7 +1450,7 @@ static int probe_scenario(const CpxScenario *s, unsigned long flags,
     if (!on_wine) ASSERT_EQ(resized, 0);
 
     /* The model before ConPTY's post-resize bytes reach it. */
-    model_view(term, &model1);
+    cpx_model_view(term, &model1);
     count_tags(s, term, after);
     for (int i = 0; i < s->line_count; i++) {
         if (before[i] < 0) continue;
@@ -1539,7 +1517,7 @@ static int probe_scenario(const CpxScenario *s, unsigned long flags,
         print_escaped(label, raw, got);
     }
     if (ok1) {
-        model_view(term, &model2);
+        cpx_model_view(term, &model2);
         (void)report_views(who, "after the repaint: conhost vs the model",
                            &model2, &got1);
     }

@@ -52,6 +52,14 @@ Invoke-Case "local_shell" @{} {
     Assert-True (Wait-NutshellLog -Session $s -Pattern ([regex]::Escape($marker)) -TimeoutSec 15) `
         "the local shell never echoed '$marker' into the session log -- no shell, or its output is not reaching the terminal"
 
+    # RECONNECT_MARKER is built inside the command, so the echoed command line
+    # never holds the literal; only the output does. After the reconnect the
+    # old screen stays (conpty-anchor spec 3.5), so Select All + Copy must
+    # still hold it, exactly once.
+    Send-NutshellLine -Session $s -Line 'Write-Output ("RECONNECT_" + "MARKER")'
+    Assert-True (Wait-NutshellLog -Session $s -Pattern "RECONNECT_MARKER" -TimeoutSec 15) `
+        "the local shell never printed RECONNECT_MARKER"
+
     # Write-Output ("pid-" + $PID): proof the shell is really expanding a
     # variable, not a remote host echoing a literal.
     Send-NutshellLine -Session $s -Line 'Write-Output ("pid-" + $PID)'
@@ -102,8 +110,19 @@ Invoke-Case "local_shell" @{} {
     Assert-True (Wait-NutshellLog -Session $s -Pattern ([regex]::Escape($marker2)) -TimeoutSec 15) `
         "the re-spawned local shell did not echo '$marker2' -- reconnect produced no working shell"
 
+    # 4. The reconnect keeps the old screen: Edit > Select All and Edit > Copy
+    #    (2012, 2010) hold RECONNECT_MARKER exactly once.
+    Set-Clipboard -Value "nutshell-no-selection"
+    Send-NutshellCommand -Session $s -Id 2012 -SettleMs 500
+    Send-NutshellCommand -Session $s -Id 2010 -SettleMs 500
+    $screen = Get-Clipboard -Raw
+    if ($null -eq $screen) { $screen = "" }
+    $kept = [regex]::Matches([string]$screen, "RECONNECT_MARKER").Count
+    Assert-True ($kept -eq 1) `
+        "after the reconnect the screen holds RECONNECT_MARKER $kept times, expected exactly once -- the old screen was lost or doubled"
+
     Save-NutshellScreenshot -Session $s -Path (Join-Path $Artifacts "local_shell.png") | Out-Null
-    "--local ran a shell (Write-Output + `$PID expansion), exit ended it (nothing echoed after), reconnect re-spawned it silently into a fresh log and echoed again"
+    "--local ran a shell (Write-Output + `$PID expansion), exit ended it (nothing echoed after), reconnect re-spawned it silently into a fresh log and echoed again, and kept the old screen (RECONNECT_MARKER once)"
 } -ExtraArgs @("--local")
 
 # ---- local_shell_powershell: a saved local profile whose shell is PowerShell ---
@@ -198,3 +217,142 @@ Invoke-Case "local_shell_powershell" @{ paste_confirm = $false } {
     Save-NutshellScreenshot -Session $s -Path (Join-Path $Artifacts "local_shell_powershell.png") | Out-Null
     "PowerShell prompt appeared; two-line paste ran both lines with no extra Enter; Ctrl+C interrupted Start-Sleep 30; exit ended the session with no dialog on disconnect"
 } -ExtraArgs @("-sn", "ps") -ExtraProfiles @(@{ name = "ps"; kind = "local"; shell = "powershell.exe -NoLogo" })
+
+
+# ---- local_resize_keeps_history: a drag-shrink and grow keep every line --------
+# conpty-anchor spec 7.2. A local cmd tab (saved profile "cmd", since --local
+# would pick PowerShell) prints 120 numbered lines and KEEP_MARKER; five quick
+# shrinks and five quick grows must reflow top-anchored (term.resize
+# anchor=top why=size), send at most two sizes to the ConPTY per burst, and
+# lose no line. Edit > Select All covers the scrollback too, so the clipboard
+# is the oracle for "every line once".
+function Wait-NutshellCmdPrompt {
+    <# Presses Enter (posted) until the log ends in a cmd "X:\path>" prompt. #>
+    param([Parameter(Mandatory)] $Session, [int] $TimeoutSec = 30)
+    $deadline = (Get-Date).AddSeconds($TimeoutSec)
+    while ((Get-Date) -lt $deadline) {
+        Send-NutshellKey -Session $Session -Key Enter -SettleMs 700
+        if ((Get-NutshellLogText -Session $Session) -match '[A-Za-z]:\\[^\r\n]*>\s*$') { return }
+    }
+    throw "no cmd prompt within ${TimeoutSec}s (still starting, or the shell field did not launch cmd.exe)"
+}
+
+function Get-NutshellResizeEvents {
+    <# The debug log's term.resize lines with why=size, as objects
+       (Rows, Cols, ScrollBefore = lines_before - rows_before, Scroll = lines - rows). #>
+    param([Parameter(Mandatory)] $Session)
+    $out = @()
+    foreach ($l in ((Get-NutshellDebugLogText -Session $Session) -split "`n")) {
+        if ($l -notmatch ' term\.resize ' -or $l -notmatch 'anchor=(\w+)' ) { continue }
+        $anchor = $Matches[1]
+        if ($l -notmatch 'why=size') { continue }
+        if ($l -notmatch '\brows_before=(\d+) rows=(\d+) cols_before=(\d+) cols=(\d+) lines_before=(\d+) lines=(\d+)') { continue }
+        $out += [pscustomobject]@{
+            Anchor = $anchor
+            Rows = [int]$Matches[2]; Cols = [int]$Matches[4]
+            ScrollBefore = [int]$Matches[5] - [int]$Matches[1]
+            Scroll = [int]$Matches[6] - [int]$Matches[2]
+        }
+    }
+    return $out
+}
+
+function Get-NutshellResizeSends {
+    <# The debug log's resize.send lines as objects (Cols, Rows). #>
+    param([Parameter(Mandatory)] $Session)
+    $out = @()
+    foreach ($l in ((Get-NutshellDebugLogText -Session $Session) -split "`n")) {
+        if ($l -match ' resize\.send cols=(\d+) rows=(\d+)') {
+            $out += [pscustomobject]@{ Cols = [int]$Matches[1]; Rows = [int]$Matches[2] }
+        }
+    }
+    return $out
+}
+
+Invoke-Case "local_resize_keeps_history" @{ debug_enabled = $true; debug_level_term = "debug"; debug_level_shell = "debug"; debug_log_dir = "debuglogs" } {
+    param($s)
+    Start-NutshellLogging -Session $s | Out-Null
+    Wait-NutshellCmdPrompt -Session $s
+
+    # A fixed starting size (clamped to the work area), then the output.
+    $wa = Get-NutshellWorkArea
+    $w0 = [int]($wa.Width * 0.9); $h0 = [int]($wa.Height * 0.9)
+    $r0 = Set-NutshellWindowSize -Session $s -Width $w0 -Height $h0
+    Start-Sleep -Milliseconds 800
+    Send-NutshellLine -Session $s -Line 'for /L %i in (1,1,120) do @echo %i'
+    Assert-True (Wait-NutshellLog -Session $s -Pattern "(?m)^120\s*$" -TimeoutSec 20) "the 120 numbered lines never finished printing"
+    # The caret keeps the typed command line from holding the literal marker.
+    Send-NutshellLine -Session $s -Line 'echo KEEP_^MARKER'
+    Assert-True (Wait-NutshellLog -Session $s -Pattern "(?m)^KEEP_MARKER\s*$" -TimeoutSec 15) "KEEP_MARKER never reached the log"
+    Start-Sleep -Milliseconds 800
+
+    $base = @(Get-NutshellResizeEvents -Session $s).Count
+    $baseSend = @(Get-NutshellResizeSends -Session $s).Count
+
+    # Five quick steps down, back to back (-SettleMs 0: no sleep between them).
+    $prevW = $r0.ClientWidth
+    for ($i = 1; $i -le 5; $i++) {
+        $f = 0.9 - 0.08 * $i
+        $r = Set-NutshellWindowSize -Session $s -Width ([int]($wa.Width * $f)) -Height ([int]($wa.Height * $f)) -SettleMs 0
+        Assert-True ($r.ClientWidth -lt $prevW) "shrink step ${i} did not shrink the window: client $prevW -> $($r.ClientWidth)"
+        $prevW = $r.ClientWidth
+    }
+    Start-Sleep -Milliseconds 1500
+    $ev = @(Get-NutshellResizeEvents -Session $s)
+    $shrink = @($ev | Select-Object -Skip $base)
+    Assert-True ($shrink.Count -eq 5) "expected 5 term.resize why=size lines for the shrink, found $($shrink.Count)"
+    Assert-True (@($shrink | Where-Object { $_.Anchor -ne "top" }).Count -eq 0) "a local shell resize was not anchor=top"
+    $sends = @(Get-NutshellResizeSends -Session $s)
+    $shrinkSends = @($sends | Select-Object -Skip $baseSend)
+    Assert-True ($shrinkSends.Count -ge 1 -and $shrinkSends.Count -le 2) `
+        "the shrink burst sent $($shrinkSends.Count) sizes to the ConPTY, expected at most 2 (throttle)"
+    $last = $shrink[$shrink.Count - 1]; $lastSend = $shrinkSends[$shrinkSends.Count - 1]
+    Assert-True ($lastSend.Rows -eq $last.Rows -and $lastSend.Cols -eq $last.Cols) `
+        "the last resize.send $($lastSend.Cols)x$($lastSend.Rows) is not the final grid $($last.Cols)x$($last.Rows)"
+    foreach ($e in $shrink) {
+        Assert-True ($e.Scroll -ge $e.ScrollBefore) "a shrink lowered the scrollback depth: $($e.ScrollBefore) -> $($e.Scroll)"
+    }
+    Assert-True ($last.Scroll -gt $shrink[0].ScrollBefore) `
+        "the shrink did not push any row into the scrollback: $($shrink[0].ScrollBefore) -> $($last.Scroll)"
+
+    # And five quick steps back up.
+    $base = $ev.Count
+    $baseSend = $sends.Count
+    for ($i = 4; $i -ge 0; $i--) {
+        $f = 0.9 - 0.08 * $i
+        $r = Set-NutshellWindowSize -Session $s -Width ([int]($wa.Width * $f)) -Height ([int]($wa.Height * $f)) -SettleMs 0
+        Assert-True ($r.ClientWidth -gt $prevW) "grow step did not grow the window: client $prevW -> $($r.ClientWidth)"
+        $prevW = $r.ClientWidth
+    }
+    Start-Sleep -Milliseconds 1500
+    $grow = @(@(Get-NutshellResizeEvents -Session $s) | Select-Object -Skip $base)
+    Assert-True ($grow.Count -eq 5) "expected 5 term.resize why=size lines for the grow, found $($grow.Count)"
+    Assert-True (@($grow | Where-Object { $_.Anchor -ne "top" }).Count -eq 0) "a local shell grow was not anchor=top"
+    foreach ($e in $grow) {
+        Assert-True ($e.Scroll -ge $e.ScrollBefore) "a grow lowered the scrollback depth: $($e.ScrollBefore) -> $($e.Scroll)"
+    }
+    $growSends = @(@(Get-NutshellResizeSends -Session $s) | Select-Object -Skip $baseSend)
+    Assert-True ($growSends.Count -ge 1 -and $growSends.Count -le 2) `
+        "the grow burst sent $($growSends.Count) sizes to the ConPTY, expected at most 2 (throttle)"
+    $lastGrow = $grow[$grow.Count - 1]; $lastGrowSend = $growSends[$growSends.Count - 1]
+    Assert-True ($lastGrowSend.Rows -eq $lastGrow.Rows -and $lastGrowSend.Cols -eq $lastGrow.Cols) `
+        "the last grow resize.send $($lastGrowSend.Cols)x$($lastGrowSend.Rows) is not the final grid $($lastGrow.Cols)x$($lastGrow.Rows)"
+
+    # Select All covers the scrollback: every number once, then the marker and the prompt.
+    Set-Clipboard -Value "nutshell-no-selection"
+    Send-NutshellCommand -Session $s -Id 2012 -SettleMs 500
+    Send-NutshellCommand -Session $s -Id 2010 -SettleMs 500
+    $text = Get-Clipboard -Raw
+    if ($null -eq $text) { $text = "" }
+    $lines = @(([string]$text -split "\r?\n") | ForEach-Object { $_.TrimEnd() } | Where-Object { $_ -ne "" })
+    $nums = @($lines | Where-Object { $_ -match '^\d+$' } | ForEach-Object { [int]$_ })
+    Assert-True ($nums.Count -eq 120) "the copied screen holds $($nums.Count) numbered lines, expected 120 (each once)"
+    for ($i = 0; $i -lt 120; $i++) {
+        Assert-True ($nums[$i] -eq $i + 1) "numbered line $($i + 1) is '$($nums[$i])' in the copy -- a line was lost, doubled or reordered"
+    }
+    Assert-True ($lines.Count -ge 2 -and $lines[$lines.Count - 2] -eq "KEEP_MARKER") "KEEP_MARKER is not the second-to-last line of the copy"
+    Assert-True ($lines[$lines.Count - 1] -match '[A-Za-z]:\\[^\r\n]*>$') "the prompt is not the last line of the copy: '$($lines[$lines.Count - 1])'"
+
+    Save-NutshellScreenshot -Session $s -Path (Join-Path $Artifacts "local_resize_keeps_history.png") | Out-Null
+    "5 shrinks and 5 grows: anchor=top why=size, at most 2 ConPTY sizes per burst, last = final grid, scrollback never shrank, all 120 lines once then KEEP_MARKER and the prompt"
+} -ExtraArgs @("-sn", "cmd") -ExtraProfiles @(@{ name = "cmd"; kind = "local"; shell = "cmd.exe" })

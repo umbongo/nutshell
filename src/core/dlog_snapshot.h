@@ -56,6 +56,7 @@ typedef struct {
     unsigned write_fail_count;    /* failed or short writes so far */
     const unsigned char *dirty;   /* one flag per row (non-zero = dirty), may be NULL */
     int dirty_n;
+    const char *anchor;           /* "top", "bottom"; NULL = "-" */
 } DlogSnapTerm;
 
 /* issue.render */

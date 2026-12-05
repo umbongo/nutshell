@@ -15,6 +15,7 @@ int ssh_pty_request(SSHChannel *ch, const char *term_type, int cols, int rows) {
         ch->last_rows = st.rows;
         ch->pending_cols = 0;
         ch->pending_rows = 0;
+        if (cols > 0 && rows > 0) { ch->want_cols = cols; ch->want_rows = rows; }
     }
     return rc;
 }
@@ -29,7 +30,9 @@ static int pty_size_send(void *ctx, int cols, int rows) {
 }
 
 int ssh_pty_resize(SSHChannel *ch, int cols, int rows) {
-    if (!ch || !ch->channel) return -1;
+    if (!ch) return -1;
+    if (cols > 0 && rows > 0) { ch->want_cols = cols; ch->want_rows = rows; }
+    if (!ch->channel) return -1;
     PtySizeState st = { ch->last_cols, ch->last_rows,
                         ch->pending_cols, ch->pending_rows };
     int rc = pty_size_apply(&st, cols, rows, pty_size_send, ch->channel,

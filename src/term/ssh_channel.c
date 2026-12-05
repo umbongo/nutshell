@@ -26,6 +26,8 @@ SSHChannel *ssh_channel_open(SshSession *s) {
     ch->last_rows = 0;
     ch->pending_cols = 0;
     ch->pending_rows = 0;
+    ch->want_cols = 0;
+    ch->want_rows = 0;
     return ch;
 }
 

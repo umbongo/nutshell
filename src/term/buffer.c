@@ -118,6 +118,7 @@ Terminal *term_init(int rows, int cols, int max_scrollback) {
     mouse_modes_reset(&term->mouse);
     term->write_seq            = 0;
     term->log_id               = 0;
+    term->anchor               = TERM_ANCHOR_BOTTOM;
     term->lines_recycled         = 0;
     term->primary_lines_recycled = 0;
     term->epoch                  = 0;
@@ -149,6 +150,19 @@ void term_free(Terminal *term) {
     free(term);
 }
 
+/* One past the last cell of the row, within min(len, old_cols), whose
+ * codepoint is not 0; 0 means the row is blank. ConPTY repaints with
+ * `text ESC[K CR LF`. len cannot be trusted as the extent: after a reflow it
+ * may cover trailing erased cells (the continuation rule copies full rows and
+ * sets len past them), and the reflow counts content by codepoint. Any
+ * non-zero codepoint counts, written spaces included, and so would a future
+ * wide-character sentinel. */
+static int term_row_extent(const TermRow *row, int old_cols) {
+    int n = row->len < old_cols ? row->len : old_cols;
+    while (n > 0 && row->cells[n - 1].codepoint == 0) n--;
+    return n;
+}
+
 /* Reflow old_lines (circular buffer, old_cols wide) into a newly-allocated
  * buffer at new_rows × new_cols.  Reads old_lines and never frees or changes
  * it: term_resize() frees it once every ring involved has been reflowed.
@@ -166,7 +180,15 @@ void term_free(Terminal *term) {
  * wraps lines into more rows), the OLDEST rows are dropped, as scrolling does,
  * never the newest: a first pass counts the output rows, the second writes
  * only those that fit. *out_dropped is how many were dropped; the caller adds
- * it to the ring's recycled counter so absolute line numbers stay monotonic. */
+ * it to the ring's recycled counter so absolute line numbers stay monotonic.
+ *
+ * anchor: TERM_ANCHOR_BOTTOM is the original layout. TERM_ANCHOR_TOP keeps the
+ * old screen's top row where it is (spec 2026-12-05 section 3.3): the text is
+ * carried only down to the later of the cursor and the last non-blank row,
+ * cells are counted by extent, the old screen top starts a new output row,
+ * and there is no strip and no top padding. view_src is the source row at the
+ * top of a scrolled-back view, or -1; *out_view_row is the new buffer's row
+ * on which it starts, or -1 (top mode only: dropped, or view_src -1). */
 static bool term_reflow_buffer(
     TermRow **old_lines, int old_capacity, int old_start, int old_count,
     int old_cols, int old_rows,
@@ -174,8 +196,10 @@ static bool term_reflow_buffer(
     int new_rows, int new_cols, int max_scrollback,
     TermAttr fill_attr,
     TermRow ***out_lines, int *out_capacity, int *out_count, int *out_start,
-    int *out_cursor_row, int *out_cursor_col, uint64_t *out_dropped)
+    int *out_cursor_row, int *out_cursor_col, uint64_t *out_dropped,
+    TermAnchor anchor, int view_src, int *out_view_row)
 {
+    const bool top = (anchor == TERM_ANCHOR_TOP);
     int new_capacity = new_rows + max_scrollback;
     TermRow **new_lines = NULL;
 
@@ -192,6 +216,20 @@ static bool term_reflow_buffer(
     int old_screen_top = (old_count >= old_rows) ? (old_count - old_rows) : 0;
     int cursor_logical = old_screen_top + cur_row;
 
+    /* Top mode: source rows after the later of the cursor's row and the last
+     * non-blank row of the old screen are blank and are not carried. */
+    int loop_end = old_count;
+    int seg_start = 0;   /* the output row the old screen top starts on (S) */
+    int view_row = -1;   /* the output row view_src starts on */
+    if (top) {
+        int e_src = cursor_logical;
+        for (int i = old_count - 1; i >= old_screen_top && i > e_src; i--) {
+            const TermRow *r = old_lines[(old_start + i) % old_capacity];
+            if (r && term_row_extent(r, old_cols) > 0) { e_src = i; break; }
+        }
+        if (e_src + 1 < loop_end) loop_end = e_src + 1;
+    }
+
     /* Pass 0 counts (nothing written, no capacity limit); pass 1 writes the
      * rows from output row `dropped` on. Output rows are numbered from 0 in
      * both; row r lives at new_lines[r - dropped]. */
@@ -204,6 +242,8 @@ static bool term_reflow_buffer(
         new_cursor_row = 0;
         new_cursor_col = 0;
         cursor_after_full_row = false;
+        seg_start = 0;
+        view_row = -1;
 
         if (write) {
             allocated = needed > new_rows ? needed : new_rows;
@@ -221,24 +261,36 @@ static bool term_reflow_buffer(
 #define OUT_ROW(r) (new_lines[(r) - dropped])
 #define OUT_IDX(r) ((r) - dropped)
 
-        for (int i = 0; i < old_count; i++) {
+        for (int i = 0; i < loop_end; i++) {
             int pi = (old_start + i) % old_capacity;
             TermRow *old_row = old_lines[pi];
             if (!old_row) continue;
 
-            if (!old_row->wrapped && i > 0) {
+            /* Top mode: the old screen's top row starts a new output row and
+             * is treated as unwrapped, so a line that straddles it is split
+             * there (the head is scrollback ConPTY no longer has). */
+            bool is_top_row = top && i == old_screen_top;
+            bool wrapped = old_row->wrapped && !is_top_row;
+
+            if (!wrapped && i > 0) {
                 cur_new_row++;
                 cur_new_col = 0;
             }
+            if (is_top_row) seg_start = cur_new_row;
             if (OUT_IDX(cur_new_row) >= limit) break;
 
-            /* Only reflow up to the written content width */
-            int cell_limit = old_row->len < old_cols ? old_row->len : old_cols;
+            /* Only reflow up to the written content width (top mode: the
+             * extent, since len cannot be trusted on a ConPTY screen). */
+            int cell_limit;
+            if (top) cell_limit = term_row_extent(old_row, old_cols);
+            else     cell_limit = old_row->len < old_cols ? old_row->len : old_cols;
 
             /* A row followed by a continuation reflows all its columns: the
              * wrap is recorded on the next row, and an erase may have cut len
-             * below the width the continuation was wrapped at. */
-            if (i + 1 < old_count) {
+             * below the width the continuation was wrapped at. In top mode
+             * only a next row inside the segment counts, and never the old
+             * screen top, which is unwrapped. */
+            if (i + 1 < loop_end && !(top && i + 1 == old_screen_top)) {
                 const TermRow *nx = old_lines[(old_start + i + 1) % old_capacity];
                 if (nx && nx->wrapped) cell_limit = old_cols;
             }
@@ -246,7 +298,7 @@ static bool term_reflow_buffer(
             /* A continuation row that holds the cursor but no cells still gets
              * its own output row when the row before it ended exactly at
              * new_cols, so the cursor keeps its row (spec section 2). */
-            if (old_row->wrapped && i > 0 && i == cursor_logical &&
+            if (wrapped && i > 0 && i == cursor_logical &&
                 cell_limit == 0 && cur_new_col >= new_cols) {
                 cur_new_row++;
                 cur_new_col = 0;
@@ -264,6 +316,7 @@ static bool term_reflow_buffer(
                     if (OUT_IDX(cur_new_row) >= limit) break;
                     if (write && OUT_IDX(cur_new_row) >= 0) OUT_ROW(cur_new_row)->wrapped = true;
                 }
+                if (i == view_src && c == 0) view_row = cur_new_row;
                 if (i == cursor_logical && c == cur_col) {
                     new_cursor_row = cur_new_row;
                     new_cursor_col = cur_new_col;
@@ -275,6 +328,7 @@ static bool term_reflow_buffer(
                 last_content_row = cur_new_row;
                 cur_new_col++;
             }
+            if (i == view_src && cell_limit == 0) view_row = cur_new_row;
             /* A cursor past the content keeps its distance from it (spec
              * section 2); the clamp to new_cols - 1 below bounds it, except that
              * a cursor whose row ends exactly at new_cols keeps the pending-wrap
@@ -298,6 +352,10 @@ static bool term_reflow_buffer(
             int total = last_content_row + 1;
             if (new_cursor_row + 1 > total) total = new_cursor_row + 1;
             if (total < 1) total = 1;
+            /* Top mode: at least a whole screen below the old screen top, so
+             * rows under the segment are fresh blanks and nothing is pulled
+             * down. */
+            if (top && total < seg_start + new_rows) total = seg_start + new_rows;
             dropped = total > new_capacity ? total - new_capacity : 0;
             needed = total - dropped;
         }
@@ -311,10 +369,14 @@ static bool term_reflow_buffer(
     int new_count = cur_new_row + 1;
     if (new_count > new_capacity) new_count = new_capacity;
 
+    /* Top mode keeps every row of the segment and the fresh blanks below it:
+     * no strip below and no padding after it. */
+    if (top) new_count = needed;
+
     /* Strip trailing empty rows, keeping at least the cursor row. Slots in
      * [needed, allocated) hold allocated blank rows (empty); only slots at or
      * past `allocated` are NULL. */
-    {
+    if (!top) {
         int min_count = new_cursor_row + 1;
         if (min_count < 1) min_count = 1;
         while (new_count > min_count &&
@@ -330,7 +392,7 @@ static bool term_reflow_buffer(
      * max_scrollback the two ranges overlap). There are always enough:
      * allocated >= new_rows, and the segment needs exactly new_rows. */
     int new_start = 0;
-    if (new_rows > old_rows && old_count >= old_rows && new_count < new_rows) {
+    if (!top && new_rows > old_rows && old_count >= old_rows && new_count < new_rows) {
         int pad = new_rows - new_count;
         new_start = (new_capacity - pad) % new_capacity;
         int spare = new_count;
@@ -398,16 +460,24 @@ static bool term_reflow_buffer(
     *out_cursor_row = new_cursor_row;
     *out_cursor_col = new_cursor_col;
     *out_dropped    = (uint64_t)dropped;
+    if (out_view_row)
+        *out_view_row = (top && view_row >= dropped) ? view_row - dropped : -1;
     return true;
 }
 
 bool term_resize(Terminal *term, int rows, int cols) {
+    return term_resize_why(term, rows, cols, "other");
+}
+
+bool term_resize_why(Terminal *term, int rows, int cols, const char *why) {
     if (!term || rows <= 0 || cols <= 0) return true;
     if (term->rows == rows && term->cols == cols) return true;
 
     int old_rows = term->rows;
     int old_cols = term->cols;
     int old_lines = term->lines_count;
+    int cursor_before_row = term->cursor.row;
+    int cursor_before_col = term->cursor.col;
 
     /* Reflow into locals first, committing nothing: the active buffer
      * (alt-screen or primary; the alt screen has no scrollback, so it
@@ -421,6 +491,17 @@ bool term_resize(Terminal *term, int rows, int cols) {
     TermCursor new_pcursor = term->primary_cursor;
     uint64_t dropped = 0, pdropped = 0;
 
+    /* The alternate screen has no scrollback and its program repaints it, so
+     * it is always bottom-anchored; the saved primary is the main screen and
+     * follows the terminal's mode. A scrolled-back view is kept only in top
+     * mode on the main screen: the source row at the top of the view. */
+    int view_src = -1, view_row = -1;
+    if (term->anchor == TERM_ANCHOR_TOP && !term->alt_screen_active &&
+        term->scrollback_offset > 0) {
+        view_src = old_lines - old_rows - term->scrollback_offset;
+        if (view_src < 0) view_src = -1;
+    }
+
     bool ok = term_reflow_buffer(
         term->lines, term->lines_capacity, term->lines_start, term->lines_count,
         old_cols, old_rows,
@@ -429,7 +510,9 @@ bool term_resize(Terminal *term, int rows, int cols) {
         term->alt_screen_active ? 0 : term->max_scrollback,
         term->current_attr,
         &new_lines, &new_cap, &new_count, &new_start,
-        &new_cursor.row, &new_cursor.col, &dropped);
+        &new_cursor.row, &new_cursor.col, &dropped,
+        term->alt_screen_active ? TERM_ANCHOR_BOTTOM : term->anchor,
+        view_src, &view_row);
     if (ok && term->alt_screen_active) {
         ok = term_reflow_buffer(
             term->primary_lines, term->primary_lines_capacity,
@@ -439,7 +522,8 @@ bool term_resize(Terminal *term, int rows, int cols) {
             rows, cols, term->max_scrollback,
             term->current_attr,
             &new_primary, &new_pcap, &new_pcount, &new_pstart,
-            &new_pcursor.row, &new_pcursor.col, &pdropped);
+            &new_pcursor.row, &new_pcursor.col, &pdropped,
+            term->anchor, -1, NULL);
         if (!ok) term_ring_free(new_lines, new_cap);
     }
     if (!ok) {
@@ -492,6 +576,12 @@ bool term_resize(Terminal *term, int rows, int cols) {
     term->scroll_top = 0;
     term->scroll_bot = rows - 1;
 
+    /* Top mode: the source row that was at the top of the view stays there. */
+    if (view_src != -1)
+        term->scrollback_offset = (view_row == -1)
+            ? term_max_scroll_offset(term)
+            : (term->lines_count - term->rows) - view_row;
+
     /* A view scrolled back further than the reflowed history holds would
      * show rows that do not exist (spec 2026-10-20 section 2.1). */
     {
@@ -501,10 +591,33 @@ bool term_resize(Terminal *term, int rows, int cols) {
     }
 
     DLOG(DLOG_TERM, DLOG_DEBUG, term->log_id, "term.resize",
-         "rows_before=%d rows=%d cols_before=%d cols=%d lines_before=%d lines=%d alt=%d",
+         "rows_before=%d rows=%d cols_before=%d cols=%d lines_before=%d lines=%d alt=%d "
+         "cursor_before=%d,%d cursor=%d,%d anchor=%s dropped=%llu why=%s",
          old_rows, rows, old_cols, cols, old_lines, term->lines_count,
-         term->alt_screen_active ? 1 : 0);
+         term->alt_screen_active ? 1 : 0,
+         cursor_before_row, cursor_before_col, term->cursor.row, term->cursor.col,
+         term->anchor == TERM_ANCHOR_TOP ? "top" : "bottom",
+         (unsigned long long)dropped, why ? why : "other");
     return true;
+}
+
+void term_push_screen_to_scrollback(Terminal *term) {
+    if (!term) return;
+    term_alt_screen_exit(term);
+    term->scroll_top = 0;
+    term->scroll_bot = term->rows - 1;
+
+    int last = term->cursor.row;
+    if (last >= term->rows) last = term->rows - 1;
+    if (last < 0) last = 0;
+    for (int r = term->rows - 1; r > last; r--) {
+        const TermRow *row = term->lines[term_screen_to_phys(term, r)];
+        if (row && term_row_extent(row, term->cols) > 0) { last = r; break; }
+    }
+    for (int i = 0; i <= last; i++) term_scroll(term);
+
+    term->cursor.row = 0;
+    term->cursor.col = 0;
 }
 
 void term_tabs_reset(Terminal *term) {
