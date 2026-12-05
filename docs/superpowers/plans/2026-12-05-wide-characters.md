@@ -38,26 +38,42 @@
 4. **Pairs in scrollback**: selection, highlight and copy of a pair on a row above the screen, where `sel_row` reads absolute lines and the cursor is never drawn. Test in Task 7 (`test_sel_pair_in_scrollback`).
 5. **The alternate screen and the saved primary screen across a resize** (vim on a CJK file, then the window is resized): both are reflowed bottom-anchored, with pads and pairs kept whole in each. Test in Task 8 (`test_reflow_alt_screen_and_saved_primary_keep_pairs`).
 
-## Code map (main at 2de38cd; Task 1 re-verifies after the rebase)
+## Code map (main at ce84b54, v1.3.14; re-verified by Task 1 after the rebase)
 
 | What | Where |
 |---|---|
-| `TermCell`, `TermRow` | `src/term/term.h:45-57` |
-| `term_set_calloc`, `term_row_alloc`, `term_row_free`, `term_row_fill`, `term_row_try_alloc`, `term_ring_free` | `src/term/buffer.c:16-70` |
-| `term_reflow_buffer` (wrap test, per-cell copy, cursor map, past-content rule) | `src/term/buffer.c:170-402` (`:236-244`, `:257-277`, `:267-270`, `:282-288`) |
-| `term_cursor_row_text` | `src/term/buffer.c:951-999` |
+| `TermCell`, `TermRow` | `src/term/term.h:45-58` |
+| `TermAnchor` enum; the anchor field | `src/term/term.h:72`; `Terminal.anchor` (`term.h:233`, init `term.h:127`) |
+| `term_set_calloc`, `term_row_alloc`, `term_row_free`, `term_row_fill`, `term_row_try_alloc`, `term_ring_free` | `src/term/buffer.c:16-69` |
+| `term_row_extent` (the top mode's cell limit: last non-zero codepoint; its comment already names a "future wide-character sentinel") | `src/term/buffer.c:166-170` |
+| `term_reflow_buffer` | `src/term/buffer.c:198-472` |
+| ... top branch's extent rule for the source rows to carry (`loop_end`, `e_src`) | `src/term/buffer.c:227-237` |
+| ... per-row cell limit (top: `term_row_extent`; bottom: `len` clamped; continuation rule widens it to `old_cols`) | `src/term/buffer.c:288-304` |
+| ... shared per-cell copy loop (wrap test `cur_new_col >= new_cols`, cursor map, the `cells[cur_new_col] = old_row->cells[c]` copy, `len`) | `src/term/buffer.c:316-337` |
+| ... past-content cursor rule | `src/term/buffer.c:338-350` |
+| ... top-mode row count (`total < seg_start + new_rows`) and strip skip (`if (!top)`) | `src/term/buffer.c:361-366`, `:380-391` |
+| `term_reflow_buffer`'s callers (alt screen bottom, top only when `!alt_screen_active`) | `src/term/buffer.c:501-532` |
+| `term_reset_parser` | `src/term/buffer.c:670-683` |
+| `term_reset` (RIS) | `src/term/buffer.c:688` |
+| `term_clear_scrollback` | `src/term/buffer.c:730` |
+| `term_cursor_row_text` | `src/term/buffer.c:1203-1251` |
 | `term_put_char` (deferred wrap, insert mode) | `src/term/parser.c:108-146` |
 | `row_erase_tail_len`, `row_erase_head_len` | `src/term/parser.c:90-99` |
-| ED, EL, ICH, DCH, ECH, BS | `src/term/parser.c:500-584`, `:586-616`, `:710-733`, `:735-756`, `:758-775`, `:827` |
-| `cell_text_codepoint`, `utf8_encode` | `src/core/string_utils.c:142`, `src/core/string_utils.h:33` |
+| ED, EL, ICH, DCH, ECH | `src/term/parser.c:541-630`, `:631-661`, `:755-779`, `:780-802`, `:803-819` |
+| `execute_c0` (BS: `else if (c == '\b')`, `if (term->cursor.col > 0) term->cursor.col--;`) | `src/term/parser.c:828-844` (BS at `:838-839`) |
+| `cell_text_codepoint`, `utf8_encode` | `src/core/string_utils.c:142`, `src/core/string_utils.h:33` (`utf8_encode` at `string_utils.c:105`) |
 | `row_byte_len`, `extract_rows`, `row_emit`, `join_cells`, `row_trimmed_cells`, `term_extract_cursor_prefix` | `src/core/term_extract.c:9`, `:35`, `:191`, `:206`, `:214`, `:289` |
-| `sel_cp`, `sel_word_bounds`, `sel_unit`, `selection_contains`, `sel_copy_block` and its comment, `selection_copy_text` | `src/core/selection.c:38`, `:72`, `:131`, `:402`, `:432-465`, `:467` |
-| `describe_cursor_row` | `src/ui/ai_chat_dispatch.c:891-953` |
-| `resolve_cell`, cursor-ghost invalidation, run builder, fallback overdraw | `src/ui/renderer.c:108-125`, `:178-190`, `:266-342`, `:370-403` |
+| `sel_cp`, `sel_word_bounds`, `sel_unit`, `selection_contains`, `sel_copy_block` and its comment, `selection_copy_text` | `src/core/selection.c:38`, `:72`, `:131`, `:402`, `:430-465`, `:467` |
+| `describe_cursor_row` | `src/ui/ai_chat_dispatch.c:900-965` |
+| `resolve_cell`, cursor-ghost invalidation, run builder, fallback overdraw | `src/ui/renderer.c:111-128`, `:190-203`, `:285-370`, `:372-420` |
+| renderer repaint fix: `paint_force_rows` call setting `force_all_rows` (declared `src/core/paint_poll.h:43`, defined `paint_poll.c:14`), `last_paint_offset` (field `renderer.h:28`, init `renderer.c:28`, stored at `:444-445` once `rows_covered == term->rows`) | `src/ui/renderer.c:205-220`, `:28`, `:444-445` |
+| blink: where the renderer reads a cell's codepoint (`cp = cell->codepoint; ... blink_cell_apply(r->blink_hidden, &cp, &aflags)`, first cell of a run and the accumulate loop) and the underline helper | `src/ui/renderer.c:297-299`, `:340-342`, `cell_underlined` `:131-136`; `blink_cell_apply` `src/core/blink.c:12` |
 | `DisplayCell`, `dispbuf_cell_clean`, `dispbuf_cell_update` | `src/core/display_buffer.h:9-14`, `:44-67` |
 | `check_invariant` (fuzz) | `tests/fuzz/fuzz_term.c:39` |
 | `test_term_fuzz_utf8_4byte` | `tests/test_term_fuzz.c:180-189` |
 | `WIN_TEST_SRCS` | `Makefile:282` |
+
+**Baseline** (Task 1, on main ce84b54 plus the spec, this plan and Task 2's commit): ANCHOR = yes, BATCH = yes. `make test`: Tests Run 5121, Failed 0, Skipped 3 (libssh2 stub). `wintest`: Tests Run 312, Failed 0, Skipped 8 (under Wine). Task 2 is done (commit `9870b15`).
 
 ---
 
@@ -70,11 +86,11 @@
 - Consumes: nothing.
 - Produces: a code map true on the rebased branch; a recorded baseline; two facts later tasks read: **ANCHOR** (merged, always yes) and **BATCH** (`feat/terminal-ssh-batch` merged: yes or no).
 
-- [ ] **Step 1: Rebase.** `git fetch origin && git rebase origin/main`. The branch holds only the spec and this plan, so there is no conflict to resolve in code.
-- [ ] **Step 2: Check the prerequisites.** `grep -n TERM_ANCHOR_TOP src/term/term.h` must print the enum; if it does not, stop and report that `feat/conpty-anchor` has not merged. BATCH is yes when `grep -n "execute_c0\|term_clear_scrollback\|blink" src/term/parser.c src/term/buffer.c src/ui/renderer.c` finds the batch branch's work.
-- [ ] **Step 3: Re-verify every reference.** For each row of the code map and each `file:line` in the tasks, open the file and find the symbol; correct the line numbers in place. Also record where the top branch's extent rule and the shared per-cell copy loop now sit in `term_reflow_buffer`, the anchor field's name on `Terminal`, and, if BATCH, where `execute_c0` runs BS, where the renderer reads a cell's codepoint for blink, and the renderer repaint fix's changes to the run loop.
-- [ ] **Step 4: Record the baseline.** `make test 2>&1 | tail -1` and `xvfb-run -a make wintest 2>&1 | tail -3`; write both counts and the facts ANCHOR and BATCH into a "Baseline" line under the code map.
-- [ ] **Step 5: Commit.** `git add docs/superpowers/plans/2026-12-05-wide-characters.md` and commit `docs(plan): wide characters references re-verified on main <short-sha>`, then `git push --force-with-lease`.
+- [x] **Step 1: Rebase.** `git fetch origin && git rebase origin/main`. The branch holds only the spec and this plan, so there is no conflict to resolve in code.
+- [x] **Step 2: Check the prerequisites.** `grep -n TERM_ANCHOR_TOP src/term/term.h` must print the enum; if it does not, stop and report that `feat/conpty-anchor` has not merged. BATCH is yes when `grep -n "execute_c0\|term_clear_scrollback\|blink" src/term/parser.c src/term/buffer.c src/ui/renderer.c` finds the batch branch's work.
+- [x] **Step 3: Re-verify every reference.** For each row of the code map and each `file:line` in the tasks, open the file and find the symbol; correct the line numbers in place. Also record where the top branch's extent rule and the shared per-cell copy loop now sit in `term_reflow_buffer`, the anchor field's name on `Terminal`, and, if BATCH, where `execute_c0` runs BS, where the renderer reads a cell's codepoint for blink, and the renderer repaint fix's changes to the run loop.
+- [x] **Step 4: Record the baseline.** `make test 2>&1 | tail -1` and `xvfb-run -a make wintest 2>&1 | tail -3`; write both counts and the facts ANCHOR and BATCH into a "Baseline" line under the code map.
+- [x] **Step 5: Commit.** `git add docs/superpowers/plans/2026-12-05-wide-characters.md` and commit `docs(plan): wide characters references re-verified on main <short-sha>`, then `git push --force-with-lease`.
 
 ---
 
@@ -100,7 +116,7 @@ size_t uc_width_ranges(int width, const UcRange **out);  /* width 0 or 2: the ta
 
 **Who downloads the data: the implementer**, at the time this task runs, into a scratch directory outside the tree. The UCD files are never committed and `make` never runs the generator, so no build needs the network; the generated header is the committed artifact. If the download fails, stop and ask the maintainer to put the four files in that directory.
 
-- [ ] **Step 1: Write the failing tests** in `tests/test_unicode_width.c`:
+- [x] **Step 1: Write the failing tests** in `tests/test_unicode_width.c`:
 
 ```c
 int test_uc_width_spec_values(void);      /* every value of spec section 7, as a table: */
@@ -115,12 +131,12 @@ int test_uc_width_tables_sorted_disjoint(void);  /* each table: lo <= hi, hi < n
 int test_uc_width_version(void);                 /* ASSERT_STR_EQ(uc_width_unicode_version(), "16.0.0") */
 ```
 
-- [ ] **Step 2: Run them to see them fail** (the failing-test command of the Global Constraints): a build failure, `unicode_width.h` missing.
-- [ ] **Step 3: Download the inputs.** `UCD=$(mktemp -d)/ucd-16.0.0`, then fetch into it, keeping the paths, from `https://www.unicode.org/Public/16.0.0/ucd/`: `EastAsianWidth.txt`, `extracted/DerivedGeneralCategory.txt`, `PropList.txt`, `emoji/emoji-data.txt`. Check that glibc 2.41's NEWS names Unicode 16.0.0 (spec 6.3, "the builder checks"); note the result in the commit body. If it does not, do not change the version: report it with the task.
-- [ ] **Step 4: Write `build-support/unicode/gen_width.py`.** Usage `python3 -I build-support/unicode/gen_width.py <ucd-dir> > src/core/unicode_width_table.h`. Standard library only. `UNICODE_VERSION = "16.0.0"` is a constant; each input's first line names its version (`# EastAsianWidth-16.0.0.txt`), and the script exits non-zero when any differs. The rules are spec 6.3's, in its order: width 0 is General_Category Mn, Me, Cf plus U+1160-U+11FF and U+D7B0-U+D7FF, minus U+00AD and every Prepended_Concatenation_Mark of `PropList.txt`; width 2 is East_Asian_Width W or F, applying the file's `# @missing:` defaults first and its explicit lines over them, minus width 0. Ranges below U+0300 are left out (the fast path covers them). Adjacent codepoints merge into one range. It exits non-zero, naming the codepoints, when an `Emoji_Presentation` codepoint outside U+1F1E6-U+1F1FF comes out narrow. Output: a comment with the version, the script's path and the SHA-256 of each input; `#define UC_WIDTH_UNICODE_VERSION "16.0.0"`; `static const UcRange UC_ZERO_WIDTH[]` and `static const UcRange UC_WIDE[]`, one range per line, `{0x0300, 0x036F},`.
-- [ ] **Step 5: Generate and implement.** Run the script into `src/core/unicode_width_table.h`; run it a second time into a scratch file and `cmp` the two (deterministic). `unicode_width.c` is the only file that includes the table; `uc_width` returns 1 below 0x300, else 0 or 2 by binary search of the two tables, else 1.
-- [ ] **Step 6: Verify.** The task check; the four tests pass.
-- [ ] **Step 7: Commit.**
+- [x] **Step 2: Run them to see them fail** (the failing-test command of the Global Constraints): a build failure, `unicode_width.h` missing.
+- [x] **Step 3: Download the inputs.** `UCD=$(mktemp -d)/ucd-16.0.0`, then fetch into it, keeping the paths, from `https://www.unicode.org/Public/16.0.0/ucd/`: `EastAsianWidth.txt`, `extracted/DerivedGeneralCategory.txt`, `PropList.txt`, `emoji/emoji-data.txt`. Check that glibc 2.41's NEWS names Unicode 16.0.0 (spec 6.3, "the builder checks"); note the result in the commit body. If it does not, do not change the version: report it with the task.
+- [x] **Step 4: Write `build-support/unicode/gen_width.py`.** Usage `python3 -I build-support/unicode/gen_width.py <ucd-dir> > src/core/unicode_width_table.h`. Standard library only. `UNICODE_VERSION = "16.0.0"` is a constant; each input's first line names its version (`# EastAsianWidth-16.0.0.txt`), and the script exits non-zero when any differs. The rules are spec 6.3's, in its order: width 0 is General_Category Mn, Me, Cf plus U+1160-U+11FF and U+D7B0-U+D7FF, minus U+00AD and every Prepended_Concatenation_Mark of `PropList.txt`; width 2 is East_Asian_Width W or F, applying the file's `# @missing:` defaults first and its explicit lines over them, minus width 0. Ranges below U+0300 are left out (the fast path covers them). Adjacent codepoints merge into one range. It exits non-zero, naming the codepoints, when an `Emoji_Presentation` codepoint outside U+1F1E6-U+1F1FF comes out narrow. Output: a comment with the version, the script's path and the SHA-256 of each input; `#define UC_WIDTH_UNICODE_VERSION "16.0.0"`; `static const UcRange UC_ZERO_WIDTH[]` and `static const UcRange UC_WIDE[]`, one range per line, `{0x0300, 0x036F},`.
+- [x] **Step 5: Generate and implement.** Run the script into `src/core/unicode_width_table.h`; run it a second time into a scratch file and `cmp` the two (deterministic). `unicode_width.c` is the only file that includes the table; `uc_width` returns 1 below 0x300, else 0 or 2 by binary search of the two tables, else 1.
+- [x] **Step 6: Verify.** The task check; the four tests pass.
+- [x] **Step 7: Commit.**
 
 ```bash
 git add build-support/unicode/gen_width.py src/core/unicode_width.h src/core/unicode_width.c \
