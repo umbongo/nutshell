@@ -1,7 +1,7 @@
 # Wide characters: design
 
 **Date**: 2026-12-05
-**Status**: draft, for the maintainer's approval
+**Status**: Approved by the maintainer on 2026-12-05 ("proced with all 3"). Built after feat/conpty-anchor merges.
 **Branch**: `feat/wide-chars`, built after `feat/conpty-anchor` merges
 **Version**: one above main's and the branch's last build, at build time
 **Follows**: the "Wide characters" item in the notes' Open list
