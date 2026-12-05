@@ -1795,3 +1795,74 @@ int test_vais_openai_shares_stt_key(void)
     ASSERT_EQ(voice_ais_key_shared(&s), VAIS_KEY_OWN);
     TEST_END();
 }
+
+/* ---- Azure AI Speech ---- */
+
+int test_vais_azure_resolve(void)
+{
+    TEST_BEGIN();
+    static Settings s;
+    VoiceAisTarget t;
+    char err[200] = "";
+    base_settings(&s);
+    snprintf(s.voice_tts_provider, sizeof s.voice_tts_provider, "azure");
+    snprintf(s.tts_api_key, sizeof s.tts_api_key, "az-key");
+    voice_ais_binding(&s, s.tts_api_key_for, sizeof s.tts_api_key_for);
+    ASSERT_EQ(voice_ais_resolve(&s, &t, err, sizeof err), 1);
+    ASSERT_STR_EQ(t.url, "https://eastus.tts.speech.microsoft.com/cognitiveservices/v1");
+    ASSERT_STR_EQ(t.voice, "en-GB-SoniaNeural");
+    ASSERT_STR_EQ(t.lang, "en-GB");
+    ASSERT_STR_EQ(t.model, "");
+    ASSERT_EQ(t.shape, VAIS_SHAPE_AZURE);
+    ASSERT_EQ(t.auth, VAIS_AUTH_AZURE);
+    ASSERT_EQ(t.send_instructions, 0);
+    /* a stale model setting is never sent, and a typed style is ignored (the row has none) */
+    snprintf(s.voice_ai_tts_model, sizeof s.voice_ai_tts_model, "gpt-4o-mini-tts");
+    snprintf(s.voice_ai_style, sizeof s.voice_ai_style, "calm");
+    ASSERT_EQ(voice_ais_resolve(&s, &t, err, sizeof err), 1);
+    ASSERT_STR_EQ(t.model, "");
+    ASSERT_EQ(t.send_instructions, 0);
+    /* a voice with no locale falls back to en-US */
+    snprintf(s.voice_ai_voice, sizeof s.voice_ai_voice, "MyVoice");
+    ASSERT_EQ(voice_ais_resolve(&s, &t, err, sizeof err), 1);
+    ASSERT_STR_EQ(t.voice, "MyVoice");
+    ASSERT_STR_EQ(t.lang, "en-US");
+    /* a pasted full endpoint resolves to the base plus one suffix */
+    snprintf(s.voice_tts_base, sizeof s.voice_tts_base,
+             "https://uksouth.tts.speech.microsoft.com/cognitiveservices/v1");
+    voice_ais_binding(&s, s.tts_api_key_for, sizeof s.tts_api_key_for);
+    ASSERT_EQ(voice_ais_resolve(&s, &t, err, sizeof err), 1);
+    ASSERT_STR_EQ(t.url, "https://uksouth.tts.speech.microsoft.com/cognitiveservices/v1");
+    TEST_END();
+}
+
+int test_vais_azure_region_edit_asks_key(void)
+{
+    TEST_BEGIN();
+    static Settings s;
+    VoiceAisTarget t;
+    char err[200] = "";
+    base_settings(&s);
+    snprintf(s.voice_tts_provider, sizeof s.voice_tts_provider, "azure");
+    snprintf(s.voice_tts_base, sizeof s.voice_tts_base, "https://uksouth.tts.speech.microsoft.com");
+    snprintf(s.tts_api_key, sizeof s.tts_api_key, "az-key");
+    voice_ais_binding(&s, s.tts_api_key_for, sizeof s.tts_api_key_for);
+    ASSERT_EQ(voice_ais_resolve(&s, &t, err, sizeof err), 1);
+    ASSERT_STR_EQ(voice_ais_key(&s, &t), "az-key");
+    snprintf(s.voice_tts_base, sizeof s.voice_tts_base, "https://westeurope.tts.speech.microsoft.com");
+    ASSERT_EQ(voice_ais_resolve(&s, &t, err, sizeof err), 0);
+    ASSERT_STR_EQ(err, "Enter a speech API key");
+    ASSERT_STR_EQ(voice_ais_key(&s, &t), "");
+    ASSERT_STR_EQ(t.host, "westeurope.tts.speech.microsoft.com");
+    TEST_END();
+}
+
+int test_vais_415_fatal(void)
+{
+    TEST_BEGIN();
+    ASSERT_EQ(voice_ais_failure_fatal(415), 1);
+    char r[200];
+    voice_ais_failure_reason_for("azure", 415, NULL, r, sizeof r);
+    ASSERT_STR_EQ(r, "the speech provider returned HTTP 415");
+    TEST_END();
+}

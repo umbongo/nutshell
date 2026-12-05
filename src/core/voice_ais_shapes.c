@@ -32,6 +32,24 @@ static void out_str(Out *o, const char *s, size_t n)
     o->pos = np;
 }
 
+/* XML text or attribute content: & < > ' " escaped, a control byte XML 1.0 forbids (below
+ * 0x20 except tab, LF, CR) written as a space. One byte in, at most six out. */
+static void out_xml(Out *o, const char *s, size_t n)
+{
+    static const struct { char c; const char *e; } map[] = {
+        {'&', "&amp;"}, {'<', "&lt;"}, {'>', "&gt;"}, {'\'', "&apos;"}, {'"', "&quot;"}};
+    for (size_t i = 0; i < n && o->ok; i++) {
+        char c = s[i];
+        const char *e = NULL;
+        for (size_t k = 0; k < sizeof map / sizeof map[0]; k++)
+            if (map[k].c == c) { e = map[k].e; break; }
+        if (e) { out_lit(o, e); continue; }
+        if ((unsigned char)c < 0x20 && c != '\t' && c != '\n' && c != '\r') c = ' ';
+        if (o->pos + 1 >= o->cap) { o->ok = 0; return; }
+        o->buf[o->pos++] = c;
+    }
+}
+
 static int has_crlf(const char *s)
 {
     return strchr(s, '\r') != NULL || strchr(s, '\n') != NULL;
@@ -59,7 +77,15 @@ char *voice_ais_body(const VoiceAisTarget *t, const char *text, size_t len, size
     o.pos = 0;
     o.ok = o.buf != NULL;
     if (o.ok) {
-        if (t->shape == VAIS_SHAPE_MISTRAL) {
+        if (t->shape == VAIS_SHAPE_AZURE) {
+            out_lit(&o, "<speak version='1.0' xml:lang='");
+            out_xml(&o, t->lang, strlen(t->lang));
+            out_lit(&o, "'><voice name='");
+            out_xml(&o, t->voice, voice_len);
+            out_lit(&o, "'>");
+            out_xml(&o, mapped, len);
+            out_lit(&o, "</voice></speak>");
+        } else if (t->shape == VAIS_SHAPE_MISTRAL) {
             out_lit(&o, "{\"model\":");
             out_str(&o, t->model, model_len);
             out_lit(&o, ",\"input\":");
@@ -141,6 +167,41 @@ size_t voice_ais_shape_headers(VoiceAisShape shape, const char **out, size_t cap
     size_t n = 0;
     if (!out || cap == 0) return 0;
     if (shape == VAIS_SHAPE_MISTRAL && n + 1 < cap) out[n++] = "Accept: text/event-stream";
+    if (shape == VAIS_SHAPE_AZURE && n + 1 < cap)
+        out[n++] = "X-Microsoft-OutputFormat: riff-24khz-16bit-mono-pcm";
     out[n] = NULL;
     return n;
+}
+
+const char *voice_ais_shape_content_type(VoiceAisShape shape)
+{
+    return shape == VAIS_SHAPE_AZURE ? "application/ssml+xml" : "application/json";
+}
+
+static int ascii_alpha(char c) { return (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z'); }
+static int ascii_alnum(char c) { return ascii_alpha(c) || (c >= '0' && c <= '9'); }
+
+int voice_ais_voice_locale(const char *voice, char *out, size_t cap)
+{
+    if (out && cap) out[0] = '\0';
+    if (!voice || !out || cap == 0) return 0;
+    const char *d1 = strchr(voice, '-');
+    if (!d1) return 0;
+    size_t n1 = (size_t)(d1 - voice);
+    if (n1 < 2 || n1 > 3) return 0;
+    for (size_t i = 0; i < n1; i++)
+        if (!ascii_alpha(voice[i])) return 0;
+    const char *p2 = d1 + 1;
+    const char *d2 = strchr(p2, '-');
+    if (!d2) return 0;
+    size_t n2 = (size_t)(d2 - p2);
+    if (n2 < 2 || n2 > 4) return 0;
+    for (size_t i = 0; i < n2; i++)
+        if (!ascii_alnum(p2[i])) return 0;
+    if (d2[1] == '\0') return 0;                    /* a third part must follow */
+    size_t n = n1 + 1 + n2;
+    if (n + 1 > cap) return 0;
+    memcpy(out, voice, n);
+    out[n] = '\0';
+    return 1;
 }

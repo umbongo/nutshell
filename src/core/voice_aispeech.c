@@ -2,6 +2,7 @@
  * text, the bodies, the audio and the keys are user content. */
 #include "voice_aispeech.h"
 #include "voice_stt.h"
+#include "voice_ais_shapes.h"
 #include "base64.h"
 #include "json_scan.h"
 #include "json_validate.h"
@@ -27,9 +28,15 @@ static const char *const k_silicon_models[] = {
     "FunAudioLLM/CosyVoice2-0.5B", "fishaudio/fish-speech-1.5", "IndexTeam/IndexTTS-2", NULL};
 static const char *const k_silicon_voices[] = {"anna", "claire", "alex", "david", NULL};
 
+static const char *const k_azure_voices[] = {
+    "en-GB-SoniaNeural", "en-GB-RyanNeural", "en-GB-Ada:DragonHDLatestNeural",
+    "en-US-AvaMultilingualNeural", "zh-CN-XiaoxiaoNeural", "zh-CN-YunxiNeural", NULL};
+
 static const VoiceAisProvider k_providers[] = {
     {"mistral", "Mistral", "https://api.mistral.ai/v1", SPEECH_SUFFIX, k_mistral_models,
      k_mistral_voices, VAIS_SHAPE_MISTRAL, VAIS_AUTH_BEARER, 1, 1, 0, 0},
+    {"azure", "Azure AI Speech", "https://eastus.tts.speech.microsoft.com",
+     "/cognitiveservices/v1", NULL, k_azure_voices, VAIS_SHAPE_AZURE, VAIS_AUTH_AZURE, 1, 0, 0, 0},
     {"openai", "OpenAI", "https://api.openai.com/v1", SPEECH_SUFFIX, k_openai_models,
      k_openai_voices, VAIS_SHAPE_OPENAI, VAIS_AUTH_BEARER, 1, 1, 1, VAIS_F_STYLE_GPT_ONLY},
     {"siliconflow", "SiliconFlow", "https://api.siliconflow.com/v1", SPEECH_SUFFIX,
@@ -365,11 +372,16 @@ int voice_ais_resolve(const Settings *s, VoiceAisTarget *t, char *err, size_t ca
             put_err(err, cap, "The speech Base URL is too long");
             return 0;
         }
+        /* a provider without a model row (Azure) has no model, whatever the setting holds */
         snprintf(t->model, sizeof t->model, "%s",
-                 s->voice_ai_tts_model[0] ? s->voice_ai_tts_model
-                                          : (p->has_model && p->models ? p->models[0] : ""));
+                 !p->has_model ? ""
+                               : s->voice_ai_tts_model[0] ? s->voice_ai_tts_model
+                                                          : (p->models ? p->models[0] : ""));
         snprintf(t->voice, sizeof t->voice, "%s",
                  s->voice_ai_voice[0] ? s->voice_ai_voice : p->voices[0]);
+        if (p->shape == VAIS_SHAPE_AZURE &&
+            !voice_ais_voice_locale(t->voice, t->lang, sizeof t->lang))
+            snprintf(t->lang, sizeof t->lang, "en-US");     /* spec 6.4 */
         /* OpenAI documents instructions for its gpt- models only; any other model drops the
          * style silently (spec 6.1). */
         if (p->style && !blank(s->voice_ai_style) &&
@@ -396,7 +408,7 @@ int voice_ais_failure_fatal(long hr)
 {
     return hr == VOICE_AIS_HR_RESOLVE || hr == VOICE_AIS_HR_FORMAT ||
            (hr >= 300 && hr <= 399) ||                   /* a redirect: the Base URL is wrong */
-           hr == 400 || hr == 401 || hr == 403 || hr == 404 || hr == 422;
+           hr == 400 || hr == 401 || hr == 403 || hr == 404 || hr == 415 || hr == 422;
 }
 
 long voice_ais_decoder_failure(int format_err, int notwav_err, uint64_t frames_decoded)

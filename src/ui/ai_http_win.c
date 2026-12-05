@@ -323,7 +323,7 @@ static int ai_http_post_impl(const char *url, const char * const *headers,
 /* session NULL: opens (and closes) its own with the 5 minute streaming timeouts and
  * follows redirects as WinHTTP does; a caller's session (the _ex variant) is never
  * closed here, gets 10/10/30 s/recv_ms and a request that never follows a redirect. */
-static int ai_http_post_stream_impl(void *session, int recv_ms,
+static int ai_http_post_stream_impl(void *session, int recv_ms, const char *content_type,
                                     const char *url, const char * const *headers,
                                     const char *body, size_t body_len,
                                     AiStreamCallback cb, void *userdata,
@@ -406,9 +406,15 @@ static int ai_http_post_stream_impl(void *session, int recv_ms,
         return -1;
     }
 
-    WinHttpAddRequestHeaders(hRequest,
-        L"Content-Type: application/json\r\n",
-        (DWORD)-1, WINHTTP_ADDREQ_FLAG_ADD);
+    {   /* exactly one Content-Type header, from the parameter (content_type_ok() passed) */
+        wchar_t ct_w[256];
+        int ct_n = MultiByteToWideChar(CP_UTF8, 0, content_type, -1, ct_w, 220);
+        if (ct_n > 0) {
+            wchar_t ct_hdr[260];
+            swprintf(ct_hdr, sizeof ct_hdr / sizeof ct_hdr[0], L"Content-Type: %ls\r\n", ct_w);
+            WinHttpAddRequestHeaders(hRequest, ct_hdr, (DWORD)-1, WINHTTP_ADDREQ_FLAG_ADD);
+        }
+    }
 
     if (headers) {
         for (int i = 0; headers[i]; i++) {
@@ -737,8 +743,29 @@ int ai_http_post_stream(const char *url, const char * const *headers,
                         int *status_out, char *error, size_t error_size,
                         AiNetCancel *nc)
 {
-    int rc = ai_http_post_stream_impl(NULL, 0, url, headers, body, body_len, cb, userdata,
+    int rc = ai_http_post_stream_impl(NULL, 0, "application/json", url, headers, body, body_len, cb, userdata,
                                       status_out, error, error_size, nc);
+    if (rc != 0) note_cancel(nc, error, error_size);
+    return rc;
+}
+
+int ai_http_post_stream_ct_ex(void *session, const char *url, const char * const *headers,
+                              const char *content_type, const char *body, size_t body_len,
+                              int recv_ms, AiStreamCallback cb, void *userdata,
+                              int *status_out, char *error, size_t error_size,
+                              AiNetCancel *nc)
+{
+    if (status_out) *status_out = 0;
+    if (!session) {
+        if (error && error_size > 0) snprintf(error, error_size, "No session");
+        return -1;
+    }
+    if (!content_type_ok(content_type)) {
+        if (error && error_size > 0) snprintf(error, error_size, "Invalid content type");
+        return -1;
+    }
+    int rc = ai_http_post_stream_impl(session, recv_ms, content_type, url, headers, body,
+                                      body_len, cb, userdata, status_out, error, error_size, nc);
     if (rc != 0) note_cancel(nc, error, error_size);
     return rc;
 }
@@ -749,15 +776,8 @@ int ai_http_post_stream_ex(void *session, const char *url, const char * const *h
                            int *status_out, char *error, size_t error_size,
                            AiNetCancel *nc)
 {
-    if (status_out) *status_out = 0;
-    if (!session) {
-        if (error && error_size > 0) snprintf(error, error_size, "No session");
-        return -1;
-    }
-    int rc = ai_http_post_stream_impl(session, recv_ms, url, headers, body, body_len, cb,
-                                      userdata, status_out, error, error_size, nc);
-    if (rc != 0) note_cancel(nc, error, error_size);
-    return rc;
+    return ai_http_post_stream_ct_ex(session, url, headers, "application/json", body, body_len,
+                                     recv_ms, cb, userdata, status_out, error, error_size, nc);
 }
 
 #else /* !_WIN32 — stub for non-Windows builds */
@@ -827,10 +847,24 @@ int ai_http_post_stream_ex(void *session, const char *url, const char * const *h
                            int *status_out, char *error, size_t error_size,
                            AiNetCancel *nc)
 {
+    return ai_http_post_stream_ct_ex(session, url, headers, "application/json", body, body_len,
+                                     recv_ms, cb, userdata, status_out, error, error_size, nc);
+}
+
+int ai_http_post_stream_ct_ex(void *session, const char *url, const char * const *headers,
+                              const char *content_type, const char *body, size_t body_len,
+                              int recv_ms, AiStreamCallback cb, void *userdata,
+                              int *status_out, char *error, size_t error_size,
+                              AiNetCancel *nc)
+{
     (void)recv_ms;
+    if (status_out) *status_out = 0;
     if (!session) {
-        if (status_out) *status_out = 0;
         if (error && error_size > 0) snprintf(error, error_size, "No session");
+        return -1;
+    }
+    if (!content_type_ok(content_type)) {
+        if (error && error_size > 0) snprintf(error, error_size, "Invalid content type");
         return -1;
     }
     return ai_http_post_stream(url, headers, body, body_len, cb, userdata,

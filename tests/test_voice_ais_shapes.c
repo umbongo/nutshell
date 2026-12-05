@@ -217,3 +217,119 @@ int test_vais_body_openai_nasty(void)
     }
     TEST_END();
 }
+
+/* ---- Azure: the SSML body, the locale, headers and content type ---- */
+
+int test_vais_body_azure(void)
+{
+    TEST_BEGIN();
+    Settings s;
+    VoiceAisTarget t;
+    shapes_settings(&s, "azure", "", "", "");
+    ASSERT_EQ(voice_ais_resolve(&s, &t, NULL, 0), 1);
+    ASSERT_STR_EQ(t.voice, "en-GB-SoniaNeural");
+    ASSERT_STR_EQ(t.lang, "en-GB");
+    size_t n = 0;
+    char *b = voice_ais_body(&t, "Hello.", 6, &n);
+    ASSERT_NOT_NULL(b);
+    if (b) {
+        ASSERT_STR_EQ(b, "<speak version='1.0' xml:lang='en-GB'>"
+                         "<voice name='en-GB-SoniaNeural'>Hello.</voice></speak>");
+        ASSERT_EQ(n, strlen(b));
+        free(b);
+    }
+    TEST_END();
+}
+
+int test_vais_body_azure_nasty(void)
+{
+    TEST_BEGIN();
+    Settings s;
+    VoiceAisTarget t;
+    shapes_settings(&s, "azure", "", "", "");
+    ASSERT_EQ(voice_ais_resolve(&s, &t, NULL, 0), 1);
+    char *b = voice_ais_body(&t, k_nasty, sizeof k_nasty - 1, NULL);
+    ASSERT_NOT_NULL(b);
+    if (b) {
+        /* \x01 became a space, the tab stays, [ ] became ( ) */
+        ASSERT_STR_EQ(b, "<speak version='1.0' xml:lang='en-GB'><voice name='en-GB-SoniaNeural'>"
+                         "He said &quot;hi&quot; \\ " " " "\t" " &amp; &lt;b&gt; &apos;q&apos; (x) "
+                         "caf\xC3\xA9 \xE4\xBD\xA0\xE5\xA5\xBD</voice></speak>");
+        free(b);
+    }
+    /* the other controls: LF and CR stay, 0x1F and 0x00-range bytes become spaces */
+    b = voice_ais_body(&t, "a\nb\rc\x1f" "d", 7, NULL);
+    ASSERT_NOT_NULL(b);
+    if (b) {
+        ASSERT_TRUE(strstr(b, ">a\nb\rc d</voice>") != NULL);
+        free(b);
+    }
+    TEST_END();
+}
+
+int test_vais_body_azure_voice_escaped(void)
+{
+    TEST_BEGIN();
+    VoiceAisTarget t;
+    memset(&t, 0, sizeof t);
+    t.shape = VAIS_SHAPE_AZURE;
+    snprintf(t.voice, sizeof t.voice, "a'b");
+    snprintf(t.lang, sizeof t.lang, "en-US");
+    char *b = voice_ais_body(&t, "x", 1, NULL);
+    ASSERT_NOT_NULL(b);
+    if (b) {
+        ASSERT_TRUE(strstr(b, "name='a&apos;b'") != NULL);
+        free(b);
+    }
+    /* a CR or LF in the voice is still refused */
+    snprintf(t.voice, sizeof t.voice, "a\nb");
+    ASSERT_NULL(voice_ais_body(&t, "x", 1, NULL));
+    TEST_END();
+}
+
+int test_vais_voice_locale(void)
+{
+    TEST_BEGIN();
+    static const struct { const char *voice, *want; } yes[] = {
+        {"en-GB-SoniaNeural", "en-GB"},
+        {"en-GB-Ada:DragonHDLatestNeural", "en-GB"},
+        {"cmn-CN-Wavenet-A", "cmn-CN"},
+        {"zh-CN-XiaoxiaoNeural", "zh-CN"},
+    };
+    for (size_t i = 0; i < sizeof yes / sizeof yes[0]; i++) {
+        char o[16] = "";
+        ASSERT_EQ(voice_ais_voice_locale(yes[i].voice, o, sizeof o), 1);
+        ASSERT_STR_EQ(o, yes[i].want);
+    }
+    static const char *const no[] = {"Kore", "en-GB", "e-GB-X", "english-GB-X", "", "en-G-X",
+                                     "en-GB-", "e1-GB-X", "en-G_-X"};
+    for (size_t i = 0; i < sizeof no / sizeof no[0]; i++) {
+        char o[16] = "zz";
+        ASSERT_EQ(voice_ais_voice_locale(no[i], o, sizeof o), 0);
+    }
+    char small[5];
+    ASSERT_EQ(voice_ais_voice_locale("en-GB-X", small, sizeof small), 0);   /* "en-GB" needs 6 */
+    ASSERT_EQ(voice_ais_voice_locale(NULL, small, sizeof small), 0);
+    TEST_END();
+}
+
+int test_vais_shape_headers_azure(void)
+{
+    TEST_BEGIN();
+    const char *h[4];
+    ASSERT_EQ(voice_ais_shape_headers(VAIS_SHAPE_AZURE, h, 4), (size_t)1);
+    ASSERT_STR_EQ(h[0], "X-Microsoft-OutputFormat: riff-24khz-16bit-mono-pcm");
+    ASSERT_NULL(h[1]);
+    ASSERT_EQ(voice_ais_shape_headers(VAIS_SHAPE_AZURE, h, 1), (size_t)0);
+    TEST_END();
+}
+
+int test_vais_content_type(void)
+{
+    TEST_BEGIN();
+    ASSERT_STR_EQ(voice_ais_shape_content_type(VAIS_SHAPE_AZURE), "application/ssml+xml");
+    ASSERT_STR_EQ(voice_ais_shape_content_type(VAIS_SHAPE_OPENAI), "application/json");
+    ASSERT_STR_EQ(voice_ais_shape_content_type(VAIS_SHAPE_MISTRAL), "application/json");
+    ASSERT_STR_EQ(voice_ais_shape_content_type(VAIS_SHAPE_ELEVEN), "application/json");
+    TEST_END();
+}

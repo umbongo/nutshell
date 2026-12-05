@@ -14,7 +14,10 @@
  * send_instructions and a style; with VAIS_F_MODEL_VOICE a voice without ':' goes as
  * "<model>:<voice>". In
  * the input, [ becomes ( and ] becomes ), byte for byte, so offsets stay valid; the
- * caller's text is not changed. */
+ * caller's text is not changed. AZURE: the SSML document
+ * <speak version='1.0' xml:lang='L'><voice name='V'>TEXT</voice></speak>, L = t->lang;
+ * TEXT and V escape & < > ' and ", a byte below 0x20 other than tab, LF and CR becomes a
+ * space (XML 1.0 forbids it), and in TEXT [ and ] become ( and ). */
 char *voice_ais_body(const VoiceAisTarget *t, const char *text, size_t len, size_t *out_len);
 
 /* 1 for a non-empty key with no byte < 0x20 or 0x7F: one that can go in a header. */
@@ -26,7 +29,16 @@ int voice_ais_key_header_safe(const char *key);
 char *voice_ais_auth_line(VoiceAisAuth auth, const char *key, size_t *cap_out);
 
 /* The shape's extra headers (static strings, never a key), NULL-terminated into out; returns
- * the count. Mistral: "Accept: text/event-stream". OPENAI: none. */
+ * the count. Mistral: "Accept: text/event-stream". OPENAI: none. Azure:
+ * "X-Microsoft-OutputFormat: riff-24khz-16bit-mono-pcm". */
 size_t voice_ais_shape_headers(VoiceAisShape shape, const char **out, size_t cap);
+
+/* The request's Content-Type: "application/ssml+xml" for Azure, else "application/json". */
+const char *voice_ais_shape_content_type(VoiceAisShape shape);
+
+/* The locale of a voice name: the first two '-' parts when part 1 is 2-3 ASCII letters,
+ * part 2 is 2-4 ASCII letters or digits and a non-empty third part follows ("en-GB",
+ * "cmn-CN", "zh-CN"). 1 and out, else 0 (out then holds ""). */
+int voice_ais_voice_locale(const char *voice, char *out, size_t cap);
 
 #endif /* NUTSHELL_VOICE_AIS_SHAPES_H */

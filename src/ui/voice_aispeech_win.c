@@ -456,9 +456,9 @@ static long ais_fetch(void *job, const VoiceAisTarget *t, const char *key, const
         int rc = -1;
         HINTERNET sess = voice_net_open(VNK_TTS);
         if (sess != NULL) {
-            rc = ai_http_post_stream_ex(sess, t->url, hdrs, body, body_len, AIS_RECV_MS,
-                                        fetch_stream_cb, f, &status, err, sizeof(err),
-                                        voice_ais_job_nc(job));
+            rc = ai_http_post_stream_ct_ex(sess, t->url, hdrs, voice_ais_shape_content_type(t->shape),
+                                           body, body_len, AIS_RECV_MS, fetch_stream_cb, f,
+                                           &status, err, sizeof(err), voice_ais_job_nc(job));
             WinHttpCloseHandle(sess);
         }
         secure_zero(err, sizeof(err));                    /* it may hold the server's reply body */

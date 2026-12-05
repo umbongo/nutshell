@@ -13,7 +13,7 @@
 #include <stdint.h>
 #include "../config/config.h"
 
-typedef enum { VAIS_SHAPE_OPENAI = 0, VAIS_SHAPE_MISTRAL } VoiceAisShape;
+typedef enum { VAIS_SHAPE_OPENAI = 0, VAIS_SHAPE_MISTRAL, VAIS_SHAPE_AZURE, VAIS_SHAPE_ELEVEN } VoiceAisShape;
 typedef enum { VAIS_KEY_OWN = 0, VAIS_KEY_STT, VAIS_KEY_CHAT } VoiceAisKey;
 
 typedef enum { VAIS_AUTH_BEARER = 0, VAIS_AUTH_GOOG, VAIS_AUTH_AZURE, VAIS_AUTH_XI } VoiceAisAuth;
@@ -42,7 +42,8 @@ typedef struct {
     char model[CFG_STR_MAX];
     char voice[64];
     char style[1024];                /* the typed style, for an entry with p->style */
-    char provider[16];               /* "mistral" "custom" */
+    char provider[16];               /* "mistral" "custom" "openai" "azure" ... */
+    char lang[16];                   /* Azure: the voice's locale, "en-US" when it has none */
     char host[256];                  /* for the privacy line: host[:port] the text goes to */
     VoiceAisShape shape;
     VoiceAisKey key_from;
@@ -115,7 +116,7 @@ void voice_ais_save_normalise(Settings *s);
 #define VOICE_AIS_HR_DEVICE  (-4L)   /* render lost or pre-empted while playing: passing */
 #define VOICE_AIS_HR_STREAM  (-5L)   /* a stream failure of R32: passing */
 
-/* 1 for a setting that cannot work: RESOLVE, FORMAT, 400, 401, 403, 404, 422 and 300 to 399. */
+/* 1 for a setting that cannot work: RESOLVE, FORMAT, 400, 401, 403, 404, 415, 422 and 300 to 399. */
 int  voice_ais_failure_fatal(long hr);
 /* The hr of a decoder failure of a 200 reply: VOICE_AIS_HR_FORMAT for an unsupported format
  * (format_err) and for audio that is not WAV at its start (notwav_err with no frame decoded

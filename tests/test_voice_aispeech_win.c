@@ -8,6 +8,7 @@
 
 #include <winsock2.h>
 #include <windows.h>
+#include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -22,6 +23,7 @@
 #include "voice_net_win.h"
 #include "voice_wavstream.h"
 #include "voice_aispeech.h"
+#include "ai_http.h"
 #include "base64.h"
 #include "sse_line.h"
 #include "http_loopback_win.h"
@@ -768,14 +770,14 @@ static HWND vr_begin(void)
     return w;
 }
 
-static VoiceAisTarget vr_target(int port, VoiceAisShape shape)
+static VoiceAisTarget vr_target(int port, VoiceAisShape shape, const char *provider)
 {
     VoiceAisTarget t;
     memset(&t, 0, sizeof(t));
     snprintf(t.url, sizeof(t.url), "http://127.0.0.1:%d/v1/audio/speech", port);
     snprintf(t.model, sizeof(t.model), "tts-model");
     snprintf(t.voice, sizeof(t.voice), "alloy");
-    snprintf(t.provider, sizeof(t.provider), shape == VAIS_SHAPE_MISTRAL ? "mistral" : "custom");
+    snprintf(t.provider, sizeof(t.provider), "%s", provider);
     t.shape = shape;
     return t;
 }
@@ -832,7 +834,7 @@ static int vr_mistral_file(HWND w, HttpLoop **hp, const char *path, const char *
     a.sse_file = path;
     *hp = hl_start(HLS_SSE, &a);
     if (!*hp) return 0;
-    VoiceAisTarget t = vr_target(hl_port(*hp), VAIS_SHAPE_MISTRAL);
+    VoiceAisTarget t = vr_target(hl_port(*hp), VAIS_SHAPE_MISTRAL, "mistral");
     return vr_speak(w, &t, key, "One. Two.");
 }
 
@@ -845,7 +847,7 @@ int test_voice_ais_custom_wav_done(void)
     HttpLoop *h = hl_start(HLS_WAV, &a);
     ASSERT_NOT_NULL(h);
     if (w && h) {
-        VoiceAisTarget t = vr_target(hl_port(h), VAIS_SHAPE_OPENAI);
+        VoiceAisTarget t = vr_target(hl_port(h), VAIS_SHAPE_OPENAI, "custom");
         ASSERT_EQ(vr_speak(w, &t, VR_KEY, "One. Two."), 1);
         va_pump(100);
         ASSERT_EQ(va_count(VTT_DONE, 1), 1);
@@ -868,6 +870,87 @@ int test_voice_ais_custom_wav_done(void)
     TEST_END();
 }
 
+/* Azure AI Speech (spec 11): the RAW WAV reader against a loopback server, with the SSML
+ * body, the subscription-key header and one Content-Type of application/ssml+xml. */
+int test_voice_ais_azure_wav(void)
+{
+    TEST_BEGIN();
+    HWND w = vr_begin();
+    ASSERT_NOT_NULL(w);
+    HlAudio a = { 1, 0, 0.25, NULL };
+    HttpLoop *h = hl_start(HLS_WAV, &a);
+    ASSERT_NOT_NULL(h);
+    if (w && h) {
+        VoiceAisTarget t = vr_target(hl_port(h), VAIS_SHAPE_AZURE, "azure");
+        snprintf(t.url, sizeof(t.url), "http://127.0.0.1:%d/cognitiveservices/v1", hl_port(h));
+        t.auth = VAIS_AUTH_AZURE;
+        t.model[0] = '\0';
+        snprintf(t.voice, sizeof(t.voice), "en-GB-SoniaNeural");
+        snprintf(t.lang, sizeof(t.lang), "en-GB");
+        ASSERT_EQ(vr_speak(w, &t, VR_KEY, "One. Two."), 1);
+        va_pump(100);
+        ASSERT_EQ(va_count(VTT_DONE, 1), 1);
+        ASSERT_EQ(va_count(VTT_ERROR, 1), 0);
+        const char *head = hl_request_head(h);
+        ASSERT_TRUE(strstr(head, "POST /cognitiveservices/v1") != NULL);
+        ASSERT_TRUE(strstr(head, "Ocp-Apim-Subscription-Key: " VR_KEY) != NULL);
+        ASSERT_TRUE(strstr(head, "Content-Type: application/ssml+xml") != NULL);
+        ASSERT_TRUE(strstr(head, "X-Microsoft-OutputFormat: riff-24khz-16bit-mono-pcm") != NULL);
+        ASSERT_TRUE(strstr(head, "Authorization") == NULL);
+        ASSERT_TRUE(strstr(head, "application/json") == NULL);
+        size_t ct = 0;
+        for (const char *q = head; (q = strstr(q, "Content-Type:")) != NULL; q++) ct++;
+        ASSERT_EQ((int)ct, 1);
+        size_t bn = 0;
+        const char *body = hl_request_body(h, &bn);
+        ASSERT_TRUE(body != NULL && strncmp(body, "<speak version='1.0'", 20) == 0);
+        ASSERT_TRUE(body != NULL && strstr(body, "xml:lang='en-GB'") != NULL);
+        ASSERT_TRUE(body != NULL && strstr(body, ">One. Two.</voice>") != NULL);
+        ASSERT_EQ(hl_requests(h), 1);
+        const long fr = (long)voice_audio_test_render_frames(1);
+        ASSERT_TRUE(fr > 0);
+        voice_ais_quit(VA_TOKEN, 3000);
+        ASSERT_EQ(voice_ledger_all_zero(), 1);
+    }
+    if (h) hl_stop(h);
+    va_end(w);
+    TEST_END();
+}
+
+/* ai_http_post_stream_ct_ex: no session, and a content type that cannot go on a header
+ * line is refused before anything is sent. The native build does not link ai_http_win.c. */
+int test_ai_http_post_stream_ct_ex_no_session(void)
+{
+    TEST_BEGIN();
+    int status = 99;
+    char err[64] = "";
+    ASSERT_EQ(ai_http_post_stream_ct_ex(NULL, "http://127.0.0.1:1/", NULL, "text/plain", "x", 1,
+                                        1000, NULL, NULL, &status, err, sizeof(err), NULL), -1);
+    ASSERT_EQ(status, 0);
+    ASSERT_STR_EQ(err, "No session");
+    TEST_END();
+}
+
+int test_ai_http_post_stream_ct_ex_refuses_content_type(void)
+{
+    TEST_BEGIN();
+    char longct[260];
+    memset(longct, 'a', sizeof(longct) - 1);
+    longct[sizeof(longct) - 1] = '\0';
+    const char *bad[] = { "text/plain\r\nX: y", "a\nb", "", NULL, longct };
+    for (size_t i = 0; i < sizeof(bad) / sizeof(bad[0]); i++) {
+        int status = 99;
+        char err[64] = "";
+        /* the session is never used: the refusal comes first */
+        ASSERT_EQ(ai_http_post_stream_ct_ex((void *)(uintptr_t)1, "http://127.0.0.1:1/", NULL,
+                                            bad[i], "x", 1, 1000, NULL, NULL, &status, err,
+                                            sizeof(err), NULL), -1);
+        ASSERT_EQ(status, 0);
+        ASSERT_STR_EQ(err, "Invalid content type");
+    }
+    TEST_END();
+}
+
 int test_voice_ais_custom_no_key(void)
 {
     TEST_BEGIN();
@@ -876,7 +959,7 @@ int test_voice_ais_custom_no_key(void)
     HttpLoop *h = hl_start(HLS_WAV, NULL);
     ASSERT_NOT_NULL(h);
     if (w && h) {
-        VoiceAisTarget t = vr_target(hl_port(h), VAIS_SHAPE_OPENAI);
+        VoiceAisTarget t = vr_target(hl_port(h), VAIS_SHAPE_OPENAI, "custom");
         ASSERT_EQ(vr_speak(w, &t, "", "One. Two."), 1);
         ASSERT_EQ(va_count(VTT_DONE, 1), 1);
         ASSERT_TRUE(strstr(hl_request_head(h), "Authorization") == NULL);
@@ -980,7 +1063,7 @@ static int vr_expect_stream_fail_hr(int mode, long want_hr)   /* 0 when every ch
     HttpLoop *h = hl_start(mode, NULL);
     ASSERT_NOT_NULL(h);
     if (w && h) {
-        VoiceAisTarget t = vr_target(hl_port(h), VAIS_SHAPE_MISTRAL);
+        VoiceAisTarget t = vr_target(hl_port(h), VAIS_SHAPE_MISTRAL, "mistral");
         ASSERT_EQ(vr_speak(w, &t, VR_KEY, "One. Two."), 1);
         va_pump(100);
         ASSERT_EQ(va_count(VTT_DONE, 1), 0);
@@ -1062,7 +1145,7 @@ static int vr_expect_custom(int mode, long want_hr)   /* 0 when every check held
     HttpLoop *h = hl_start(mode, NULL);
     ASSERT_NOT_NULL(h);
     if (w && h) {
-        VoiceAisTarget t = vr_target(hl_port(h), VAIS_SHAPE_OPENAI);
+        VoiceAisTarget t = vr_target(hl_port(h), VAIS_SHAPE_OPENAI, "custom");
         ASSERT_EQ(vr_speak(w, &t, VR_KEY, "One. Two."), 1);
         va_pump(100);
         ASSERT_EQ(va_count(VTT_DONE, 1), 0);
@@ -1225,7 +1308,7 @@ int test_voice_ais_endless_audio_capped(void)
     ASSERT_NOT_NULL(h);
     if (w && h) {
         voice_ais_test_max_frames(cap_frames);
-        VoiceAisTarget t = vr_target(hl_port(h), VAIS_SHAPE_OPENAI);
+        VoiceAisTarget t = vr_target(hl_port(h), VAIS_SHAPE_OPENAI, "custom");
         ASSERT_EQ(voice_ais_start(w, VA_TOKEN), 1);
         const ULONGLONG t0 = GetTickCount64();
         voice_ais_speak(VA_TOKEN, 1, "One. Two.", 0, &t, VR_KEY);
@@ -1264,7 +1347,7 @@ int test_voice_ais_request_time_capped(void)
     ASSERT_NOT_NULL(h);
     if (w && h) {
         voice_ais_test_max_request_ms(1500);
-        VoiceAisTarget t = vr_target(hl_port(h), VAIS_SHAPE_MISTRAL);
+        VoiceAisTarget t = vr_target(hl_port(h), VAIS_SHAPE_MISTRAL, "mistral");
         ASSERT_EQ(voice_ais_start(w, VA_TOKEN), 1);
         const ULONGLONG t0 = GetTickCount64();
         voice_ais_speak(VA_TOKEN, 1, "One. Two.", 0, &t, VR_KEY);
@@ -1303,7 +1386,7 @@ int test_voice_ais_quit_while_server_hangs(void)
     HttpLoop *h = hl_start(HLS_HANG, NULL);
     ASSERT_NOT_NULL(h);
     if (w && h) {
-        VoiceAisTarget t = vr_target(hl_port(h), VAIS_SHAPE_OPENAI);
+        VoiceAisTarget t = vr_target(hl_port(h), VAIS_SHAPE_OPENAI, "custom");
         ASSERT_EQ(voice_ais_start(w, VA_TOKEN), 1);
         voice_ais_speak(VA_TOKEN, 1, "One. Two.", 0, &t, VR_KEY);
         ULONGLONG end = GetTickCount64() + 6000;
