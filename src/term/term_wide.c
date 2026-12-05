@@ -1,5 +1,6 @@
 #include "term_wide.h"
 #include "unicode_width.h"
+#include "string_utils.h"
 #include <stdlib.h>
 #include <string.h>
 
@@ -224,4 +225,20 @@ bool term_check_pairs(const Terminal *term) {
                        term->primary_lines_start, term->primary_lines_count, term->cols))
         return false;
     return true;
+}
+
+size_t term_cell_text(const TermRow *row, int col, char *out) {
+    uint32_t base = row->cells[col].codepoint;
+    if (base == TERM_CELL_CONT) return 0;
+    size_t n = (size_t)utf8_encode(cell_text_codepoint(base), out);
+    const uint32_t *m = NULL;
+    int k = term_marks_get(row, col, &m);
+    for (int i = 0; i < k; i++)
+        n += (size_t)utf8_encode(m[i], out + n);
+    return n;
+}
+
+int term_row_text_cols(const TermRow *row, int cols) {
+    if (row->wide_pad && cols > 0 && row->cells[cols - 1].codepoint == 0) return cols - 1;
+    return cols;
 }
