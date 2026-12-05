@@ -113,6 +113,7 @@ typedef struct Settings {
     int  voice_speech_engine;            /* VOICE_SPEECH_WINDOWS (0) or VOICE_SPEECH_AI (1); JSON "windows"/"ai" */
     char voice_tts_provider[32];         /* "mistral" (default) or "custom"; any other id is kept as stored */
     char voice_tts_url[CFG_STR_MAX];     /* base URL, Custom only */
+    char voice_tts_base[CFG_STR_MAX];    /* base URL for the selected built-in provider; "" = its default */
     char tts_api_key[CFG_STR_MAX];       /* DPAPI; the plaintext on disk is "<binding>\n<key>" */
     char tts_api_key_for[CFG_STR_MAX];   /* runtime only, never a JSON key: the binding read with the key */
     char tts_api_key_enc_preserved[CFG_BLOB_MAX]; /* same contract as ai_api_key_enc_preserved */

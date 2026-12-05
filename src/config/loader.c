@@ -595,6 +595,7 @@ static const ConfigSettingKey k_setting_keys[] = {
     CK("voice_speech_engine",           NULL, NULL, SH_VOICE_SPEECH, "Voice: speech"),
     CK("voice_tts_provider",            NULL, NULL, SH_VOICE_TTS_PROVIDER, "Voice: speech provider"),
     CK("voice_tts_url",                 NULL, NULL, SH_VOICE_TTS_URL, "Voice: speech URL"),
+    CK("voice_tts_base",                NULL, NULL, SH_VOICE_TTS_BASE, "Voice: speech base URL"),
     CK("tts_api_key",                   NULL, NULL, SH_VOICE_TTS_KEY, "Voice: speech API key"),
     CK("voice_ai_voice",                NULL, NULL, SH_VOICE_AI_VOICE, "Voice: AI voice"),
     CK("voice_ai_tts_model",            NULL, NULL, SH_VOICE_AI_MODEL, "Voice: AI speech model"),
@@ -1088,6 +1089,9 @@ Config *config_load_report(const char *path, ConfigLoadReport *rep)
         if ((sv = json_obj_str(jset, "voice_tts_url"))) {
             field_copy(s->voice_tts_url, sizeof(s->voice_tts_url), sv);
         }
+        if ((sv = json_obj_str(jset, "voice_tts_base"))) {
+            field_copy(s->voice_tts_base, sizeof(s->voice_tts_base), sv);
+        }
         if ((sv = json_obj_str(jset, "tts_api_key"))) {
             char bound[CFG_STR_MAX * 2 + 2];
             load_secret(sv, bound, sizeof(bound),
@@ -1503,6 +1507,9 @@ int config_save(const Config *cfg, const char *path)
     fputs(",\n", f);
     fputs("    \"voice_tts_url\": ", f);
     fprint_json_str(f, s->voice_tts_url);
+    fputs(",\n", f);
+    fputs("    \"voice_tts_base\": ", f);
+    fprint_json_str(f, s->voice_tts_base);
     fputs(",\n", f);
     fputs("    \"tts_api_key\": ", f);
     fprint_json_str(f, tts_api_key_blob);

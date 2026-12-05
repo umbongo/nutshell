@@ -2000,6 +2000,28 @@ int test_voice_ais_notice_lines(void)
     TEST_END();
 }
 
+int test_voice_default_tts_base_empty(void)
+{
+    TEST_BEGIN();
+    Settings s;
+    memset(&s, 'x', sizeof s);
+    config_default_settings(&s);
+    ASSERT_STR_EQ(s.voice_tts_base, "");
+    TEST_END();
+}
+
+int test_voice_digest_covers_tts_base(void)
+{
+    TEST_BEGIN();
+    Settings a, b;
+    config_default_settings(&a);
+    config_default_settings(&b);
+    ASSERT_TRUE(voice_settings_digest(&a) == voice_settings_digest(&b));
+    snprintf(b.voice_tts_base, sizeof b.voice_tts_base, "https://eu.example.com/v1");
+    ASSERT_TRUE(voice_settings_digest(&a) != voice_settings_digest(&b));
+    TEST_END();
+}
+
 int test_voice_ais_digest(void)
 {
     TEST_BEGIN();

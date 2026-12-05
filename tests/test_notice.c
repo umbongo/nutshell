@@ -183,6 +183,22 @@ int test_notice_upgrade_fullscreen_typing_item(void)
     TEST_END();
 }
 
+int test_notice_upgrade_voice_tts_base_line(void)
+{
+    TEST_BEGIN();
+    Notice n;
+    ConfigLoadReport r;
+    Settings s;
+    config_default_settings(&s);
+    rep_init(&r, CONFIG_LOAD_OK);
+    rep_add(&r, "voice_tts_base");
+    ASSERT_EQ(notice_upgrade(&n, "1.3.12", &r, &s), 1);
+    ASSERT_EQ(n.item_count, 1);
+    ASSERT_STR_EQ(n.items[0].label, "Voice: speech base URL");
+    ASSERT_STR_EQ(n.items[0].value, "the provider's default");
+    TEST_END();
+}
+
 int test_notice_upgrade_save_reasoning_item(void)
 {
     TEST_BEGIN();

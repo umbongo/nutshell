@@ -291,6 +291,7 @@ void voice_settings_default(Settings *s)
     (void)snprintf(s->voice_tts_provider, sizeof(s->voice_tts_provider), "%s",
                    VOICE_AIS_DEFAULT_PROVIDER);
     s->voice_tts_url[0] = '\0';
+    s->voice_tts_base[0] = '\0';
     s->tts_api_key[0] = '\0';
     s->tts_api_key_for[0] = '\0';
     s->tts_api_key_enc_preserved[0] = '\0';
@@ -384,6 +385,7 @@ uint64_t voice_settings_digest(const Settings *s)
     h = fnv_int(h, s->voice_speech_engine);
     h = fnv_str(h, s->voice_tts_provider);
     h = fnv_str(h, s->voice_tts_url);
+    h = fnv_str(h, s->voice_tts_base);
     h = fnv_str(h, s->tts_api_key);
     h = fnv_str(h, s->tts_api_key_for);
     h = fnv_str(h, s->voice_ai_voice);

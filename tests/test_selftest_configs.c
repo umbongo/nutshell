@@ -113,7 +113,8 @@ int test_selftest_conv_config_mode(void)
         ASSERT_NOT_NULL(f);
         if (f) { fwrite(t, 1, strlen(t), f); fclose(f); }
         free(t);
-        Config *c = config_load(tmp);
+        ConfigLoadReport rep;
+        Config *c = config_load_report(tmp, &rep);
         ASSERT_NOT_NULL(c);
         if (c) {
             ASSERT_TRUE(c->settings.voice_enabled);
@@ -122,6 +123,8 @@ int test_selftest_conv_config_mode(void)
             /* only the ai config speaks through the AI provider */
             int is_ai = strstr(cases[i].src, "voice-ai.config") != NULL;
             ASSERT_EQ(c->settings.voice_speech_engine, is_ai ? VOICE_SPEECH_AI : VOICE_SPEECH_WINDOWS);
+            ASSERT_EQ((int)rep.missing_count, 0);
+            ASSERT_STR_EQ(c->settings.voice_tts_base, "");
             if (is_ai) {
                 ASSERT_STR_EQ(c->settings.voice_tts_provider, "custom");
                 ASSERT_STR_EQ(c->settings.voice_tts_url, "http://127.0.0.1:9/v1");

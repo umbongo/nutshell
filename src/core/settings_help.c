@@ -660,13 +660,26 @@ static const SettingsHelp k_help[SH_COUNT] = {
       "Mistral",
       0, 0, 0u),
     E(SH_VOICE_TTS_URL, SETTINGS_PAGE_VOICE, SH_KIND_SETTING,
-      "Speech base URL:",
+      "Custom server URL:",
       NULL,
-      "Speech base URL:\n\nThe address of the Custom speech server. A pasted "
+      "Custom server URL:\n\nThe address of the Custom speech server. A pasted "
       "/audio/speech is trimmed. The text of each spoken reply, and the "
       "speech key, go to this server. An http:// address is not encrypted."
       "\nDefault: none.",
       "none",
+      0, 0, 0u),
+    E(SH_VOICE_TTS_BASE, SETTINGS_PAGE_VOICE, SH_KIND_SETTING,
+      "Speech base URL:",
+      NULL,
+      "Speech base URL:\n\nWhere the speech provider's requests go. The box "
+      "starts with the selected provider's own address. Change it for another "
+      "region, a China or international endpoint, or a proxy. A pasted full "
+      "endpoint is trimmed to its base. Choosing another provider puts its "
+      "default back. For Azure, replace eastus with your resource's region. "
+      "The text of each spoken reply and the speech key go to this address. "
+      "An http:// address is not encrypted."
+      "\nDefault: the provider's default.",
+      "the provider's default",
       0, 0, 0u),
     E(SH_VOICE_TTS_KEY, SETTINGS_PAGE_VOICE, SH_KIND_SETTING,
       "Speech API key:",
