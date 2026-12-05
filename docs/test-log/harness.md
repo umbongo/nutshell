@@ -1,7 +1,7 @@
 # Integration harness cases never run
 
 **Status**: NOT RUN
-**Needs**: PowerShell 7 on the Windows box (no `pwsh` on `automaton`, so these cases have never been parsed or run); an SSH host that takes a key with no passphrase; an OpenAI key for the voice cases; `build\win\nutshell.exe` from the build under test
+**Needs**: Windows PowerShell 5.1 on the Windows box, which the harness is written for (no PowerShell on `automaton`, so these cases have never been parsed or run here); an SSH host that takes a key with no passphrase; an OpenAI key for the voice cases; `build\win\nutshell.exe` from the build under test
 **Time**: 20 minutes for the gate tier, longer for ai
 
 The harness (`tests/integration/Run-Integration.ps1`) drives the real exe. It
