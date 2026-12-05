@@ -1173,10 +1173,10 @@ static int check_error_stream(const char *path)
 int test_vais_capture_error_check_not_empty(void)
 {
     TEST_BEGIN();
-    static const char *const empty = TEST_TMP_DIR "/nutshell_vais_empty.sse";
-    static const char *const body = TEST_TMP_DIR "/nutshell_vais_body.sse";
-    static const char *const clean = TEST_TMP_DIR "/nutshell_vais_clean.sse";
-    static const char *const ignored = TEST_TMP_DIR "/nutshell_vais_ignored.sse";
+    const char *empty = TEST_TMP("nutshell_vais_empty.sse");
+    const char *body = TEST_TMP("nutshell_vais_body.sse");
+    const char *clean = TEST_TMP("nutshell_vais_clean.sse");
+    const char *ignored = TEST_TMP("nutshell_vais_ignored.sse");
     FILE *f = test_fopen_private(empty);
     ASSERT_NOT_NULL(f);
     if (f) fclose(f);
@@ -1198,7 +1198,7 @@ int test_vais_capture_error_check_not_empty(void)
     ASSERT_EQ(check_error_stream(empty), 0);       /* nothing at all proves nothing */
     ASSERT_EQ(check_error_stream(clean), 0);       /* a clean reply is not an error capture */
     ASSERT_EQ(check_error_stream(ignored), 0);     /* SSE data that the parser ignored proves nothing */
-    ASSERT_EQ(check_error_stream(TEST_TMP_DIR "/nutshell_vais_missing.sse"), 0);
+    ASSERT_EQ(check_error_stream(TEST_TMP("nutshell_vais_missing.sse")), 0);
     remove(empty);
     remove(body);
     remove(clean);

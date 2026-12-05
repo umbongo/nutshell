@@ -14,7 +14,9 @@
 #include <stdlib.h>
 #include <dirent.h>
 
-#define TMP_CFG TEST_TMP_DIR "/nutshell_test.config"
+#define TMP_CFG TEST_TMP("nutshell_test.config")
+/* File name (no directory) a bad-config backup of TMP_CFG starts with. */
+#define BAD_PREFIX_NAME TEST_TMP_NAME("nutshell_test.config.bad-")
 
 /* Any config_load() of an unparseable TMP_CFG renames it to
  * "nutshell_test.config.bad-<timestamp>" beside it (config_backup_unparseable_file()
@@ -30,7 +32,7 @@ static int test_config_find_latest_bad_backup(char *out, size_t out_cap)
     int found = 0;
     struct dirent *de;
     while ((de = readdir(d)) != NULL) {
-        if (strstr(de->d_name, "nutshell_test.config.bad-") != de->d_name) continue;
+        if (strstr(de->d_name, BAD_PREFIX_NAME) != de->d_name) continue;
         found = 1;
         if (strcmp(de->d_name, latest_name) > 0) {
             (void)snprintf(latest_name, sizeof(latest_name), "%s", de->d_name);
@@ -49,7 +51,7 @@ static void test_config_remove_all_bad_backups(void)
     if (!d) return;
     struct dirent *de;
     while ((de = readdir(d)) != NULL) {
-        if (strstr(de->d_name, "nutshell_test.config.bad-") != de->d_name) continue;
+        if (strstr(de->d_name, BAD_PREFIX_NAME) != de->d_name) continue;
         char full[600];
         (void)snprintf(full, sizeof(full), "%s/%s", TEST_TMP_DIR, de->d_name);
         (void)remove(full);
@@ -2847,7 +2849,7 @@ int test_config_backup_unparseable_never_clobbers_same_second(void)
     int count = 0;
     struct dirent *de;
     while ((de = readdir(d)) != NULL) {
-        if (strstr(de->d_name, "nutshell_test.config.bad-") == de->d_name) count++;
+        if (strstr(de->d_name, BAD_PREFIX_NAME) == de->d_name) count++;
     }
     closedir(d);
     ASSERT_EQ(count, 2);
@@ -2866,7 +2868,7 @@ int test_config_load_ex_missing_reports_missing(void)
 {
     TEST_BEGIN();
     ConfigLoadStatus st = CONFIG_LOAD_OK;
-    Config *cfg = config_load_ex(TEST_TMP_DIR "/nutshell_missing_xyz.json", &st);
+    Config *cfg = config_load_ex(TEST_TMP("nutshell_missing_xyz.json"), &st);
     ASSERT_NULL(cfg);
     ASSERT_EQ((int)st, (int)CONFIG_LOAD_MISSING);
     TEST_END();
@@ -2885,7 +2887,7 @@ int test_config_load_ex_null_path_reports_missing(void)
 int test_config_load_ex_null_status_out_is_safe(void)
 {
     TEST_BEGIN();
-    Config *cfg = config_load_ex(TEST_TMP_DIR "/nutshell_missing_xyz.json", NULL);
+    Config *cfg = config_load_ex(TEST_TMP("nutshell_missing_xyz.json"), NULL);
     ASSERT_NULL(cfg);
     TEST_END();
 }
@@ -3511,7 +3513,9 @@ int test_config_report_invalid_names_bad_path(void)
     Config *cfg = config_load_report(TMP_CFG, &rep);
     ASSERT_NULL(cfg);
     ASSERT_EQ(rep.status, CONFIG_LOAD_INVALID);
-    ASSERT_TRUE(strncmp(rep.bad_path, TMP_CFG ".bad-", strlen(TMP_CFG ".bad-")) == 0);
+    char bad_pre[400];
+    snprintf(bad_pre, sizeof bad_pre, "%s.bad-", TMP_CFG);
+    ASSERT_TRUE(strncmp(rep.bad_path, bad_pre, strlen(bad_pre)) == 0);
     FILE *f = fopen(rep.bad_path, "r");
     ASSERT_NOT_NULL(f);
     if (f) fclose(f);
@@ -3577,9 +3581,9 @@ int test_config_save_fails_when_dir_unwritable(void)
 {
     TEST_BEGIN();
     if (geteuid() == 0) { TEST_END(); }
-    const char *dir = TEST_TMP_DIR "/nutshell_ro_dir";
-    const char *path = TEST_TMP_DIR "/nutshell_ro_dir/cfg";
-    const char *tmp = TEST_TMP_DIR "/nutshell_ro_dir/cfg.tmp";
+    const char *dir = TEST_TMP("nutshell_ro_dir");
+    const char *path = TEST_TMP("nutshell_ro_dir/cfg");
+    const char *tmp = TEST_TMP("nutshell_ro_dir/cfg.tmp");
     (void)mkdir(dir, 0700);
     remove(path);
     FILE *f = test_fopen_private(path);
@@ -3608,8 +3612,8 @@ int test_config_save_fails_when_dir_unwritable(void)
 int test_config_save_rename_failure_removes_tmp(void)
 {
     TEST_BEGIN();
-    const char *path = TEST_TMP_DIR "/nutshell_rename_fail.config";
-    const char *tmp = TEST_TMP_DIR "/nutshell_rename_fail.config.tmp";
+    const char *path = TEST_TMP("nutshell_rename_fail.config");
+    const char *tmp = TEST_TMP("nutshell_rename_fail.config.tmp");
     remove(tmp);
     (void)rmdir(path);
     ASSERT_EQ(mkdir(path, 0700), 0);
@@ -3629,8 +3633,8 @@ int test_config_save_rename_failure_removes_tmp(void)
 int test_config_save_write_failure_keeps_original(void)
 {
     TEST_BEGIN();
-    const char *path = TEST_TMP_DIR "/nutshell_write_fail.config";
-    const char *tmp = TEST_TMP_DIR "/nutshell_write_fail.config.tmp";
+    const char *path = TEST_TMP("nutshell_write_fail.config");
+    const char *tmp = TEST_TMP("nutshell_write_fail.config.tmp");
     remove(tmp);
     FILE *f = test_fopen_private(path);
     ASSERT_NOT_NULL(f);

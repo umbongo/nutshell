@@ -7,7 +7,7 @@
 #include <stdlib.h>
 #include <string.h>
 
-#define CFG_PATH TEST_TMP_DIR "/nutshell_test_dlogcfg.json"
+#define CFG_PATH TEST_TMP("nutshell_test_dlogcfg.json")
 
 static Config *load_text(const char *json)
 {

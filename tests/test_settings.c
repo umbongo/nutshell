@@ -4,7 +4,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 
-#define TMP_VAL TEST_TMP_DIR "/nutshell_test_validate.json"
+#define TMP_VAL TEST_TMP("nutshell_test_validate.json")
 
 /* ---- settings_validate: valid defaults pass through unchanged ------------ */
 
@@ -313,7 +313,7 @@ int test_settings_markdown_render_default(void) {
 int test_settings_markdown_render_roundtrip_off(void) {
     TEST_BEGIN();
     /* Write a config with the flag explicitly false; verify it loads as 0. */
-    const char *path = TEST_TMP_DIR "/nutshell_test_md_off.config";
+    const char *path = TEST_TMP("nutshell_test_md_off.config");
     FILE *f = test_fopen_private(path);
     ASSERT_NOT_NULL(f);
     fputs("{ \"settings\": { \"markdown_render_enabled\": false } }", f);
@@ -329,7 +329,7 @@ int test_settings_markdown_render_roundtrip_off(void) {
 int test_settings_markdown_render_roundtrip_on(void) {
     TEST_BEGIN();
     /* Explicitly true → loads as 1. */
-    const char *path = TEST_TMP_DIR "/nutshell_test_md_on.config";
+    const char *path = TEST_TMP("nutshell_test_md_on.config");
     FILE *f = test_fopen_private(path);
     ASSERT_NOT_NULL(f);
     fputs("{ \"settings\": { \"markdown_render_enabled\": true } }", f);
@@ -345,7 +345,7 @@ int test_settings_markdown_render_roundtrip_on(void) {
 int test_settings_markdown_render_missing_field(void) {
     TEST_BEGIN();
     /* Missing field → falls back to default (1). */
-    const char *path = TEST_TMP_DIR "/nutshell_test_md_missing.config";
+    const char *path = TEST_TMP("nutshell_test_md_missing.config");
     FILE *f = test_fopen_private(path);
     ASSERT_NOT_NULL(f);
     fputs("{ \"settings\": {} }", f);
@@ -370,9 +370,9 @@ int test_config_save_creates_an_owner_only_file(void)
 {
     TEST_BEGIN();
 #ifndef _WIN32
-    const char *path = TEST_TMP_DIR "/nutshell_test_save_mode.config";
+    const char *path = TEST_TMP("nutshell_test_save_mode.config");
     remove(path);
-    remove(TEST_TMP_DIR "/nutshell_test_save_mode.config.tmp");
+    remove(TEST_TMP("nutshell_test_save_mode.config.tmp"));
 
     /* A permissive umask must not widen the file: the mode is requested at
      * creation, not left to the umask. */
@@ -402,8 +402,8 @@ int test_config_save_ignores_stale_wide_tmp(void)
 {
     TEST_BEGIN();
 #ifndef _WIN32
-    const char *path = TEST_TMP_DIR "/nutshell_test_stale_tmp.config";
-    const char *tmp  = TEST_TMP_DIR "/nutshell_test_stale_tmp.config.tmp";
+    const char *path = TEST_TMP("nutshell_test_stale_tmp.config");
+    const char *tmp  = TEST_TMP("nutshell_test_stale_tmp.config.tmp");
     remove(path);
     remove(tmp);
     int fd = open(tmp, O_WRONLY | O_CREAT, 0644);
@@ -434,8 +434,8 @@ int test_config_save_ignores_stale_wide_tmp(void)
 int test_config_save_twice_then_reload(void)
 {
     TEST_BEGIN();
-    const char *path = TEST_TMP_DIR "/nutshell_test_save_twice.config";
-    const char *tmp  = TEST_TMP_DIR "/nutshell_test_save_twice.config.tmp";
+    const char *path = TEST_TMP("nutshell_test_save_twice.config");
+    const char *tmp  = TEST_TMP("nutshell_test_save_twice.config.tmp");
     remove(path);
     remove(tmp);
     Config *cfg = config_new_default();

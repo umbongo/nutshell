@@ -15,7 +15,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 
-#define VCFG TEST_TMP_DIR "/nutshell_voice_test.config"
+#define VCFG TEST_TMP("nutshell_voice_test.config")
 
 static const char *const k_voice_keys[15] = {
     "voice_enabled", "voice_stt_use_ai", "voice_stt_provider", "voice_stt_url",
