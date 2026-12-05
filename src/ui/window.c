@@ -6529,10 +6529,13 @@ static LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lPara
             if (g_active_session && g_active_session->term)
                 force_full_terminal_repaint(hwnd, g_active_session->term);
 
-            /* DPI changed: every cached role/dpi/face slot is now stale for
-             * this window, so flush the whole cache once and let each
-             * consumer re-fetch at the new DPI. */
-            ns_font_flush();
+            /* DPI changed: the cache is keyed by (role, dpi, face), so the
+             * slots for the new DPI are different slots, created on the
+             * first ns_font() below. Nothing is flushed: an open dialog
+             * (Settings, a notice) still holds old-DPI fonts, and deleting
+             * them under it breaks its next paint. The old-DPI slots stay
+             * until a font-setting change or exit flushes the cache (a
+             * handful of handles at most: one set per DPI step visited). */
             g_hMenuFont = ns_font(FONT_BODY, g_dpi);
             tabs_set_font(g_hwndTabs, g_config->settings.font, newDpi);
             if (g_hwndAiChat && IsWindow(g_hwndAiChat))
