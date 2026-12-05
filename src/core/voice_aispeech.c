@@ -5,10 +5,10 @@
 #include "base64.h"
 #include "json_scan.h"
 #include "json_validate.h"
-#include <ctype.h>
 #include "secure_zero.h"
 #include "sse_line.h"
 #include "../config/json_parser.h"
+#include <ctype.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -102,7 +102,7 @@ static int base_unreadable(const char *url)
     return 0;
 }
 
-static int strncasecmp_ascii(const char *a, const char *lit, size_t n)
+static int prefix_ieq(const char *a, const char *lit, size_t n)
 {
     for (size_t i = 0; i < n; i++)
         if (tolower((unsigned char)a[i]) != lit[i]) return 0;
@@ -127,8 +127,8 @@ int voice_ais_base_normalise(const char *in, const char *suffix, int canon, char
     memcpy(buf, in, n);
     buf[n] = '\0';
     size_t scheme = 0;
-    if (n >= 8 && strncasecmp_ascii(buf, "https://", 8)) scheme = 8;
-    else if (n >= 7 && strncasecmp_ascii(buf, "http://", 7)) scheme = 7;
+    if (n >= 8 && prefix_ieq(buf, "https://", 8)) scheme = 8;
+    else if (n >= 7 && prefix_ieq(buf, "http://", 7)) scheme = 7;
     else return 0;
     size_t auth_end = scheme + strcspn(buf + scheme, "/");
     for (size_t i = 0; i < auth_end; i++) buf[i] = (char)tolower((unsigned char)buf[i]);
@@ -294,6 +294,16 @@ int voice_ais_key_save_decision(int *touched, const char *typed_for, const char 
     return 0;
 }
 
+/* 1 when the key binding does not fit: no own key could ever match it. That matters only when
+ * an own key is the one in use and one is typed; a keyless server, or one that shares the
+ * speech-to-text or chat key, never reads the binding. */
+static int binding_too_long(const Settings *s)
+{
+    char bind[CFG_STR_MAX];
+    voice_ais_binding(s, bind, sizeof bind);
+    return bind[0] == '\0' && voice_ais_key_shared(s) == VAIS_KEY_OWN && s->tts_api_key[0];
+}
+
 int voice_ais_resolve(const Settings *s, VoiceAisTarget *t, char *err, size_t cap)
 {
     if (!s || !t) return 0;
@@ -313,12 +323,7 @@ int voice_ais_resolve(const Settings *s, VoiceAisTarget *t, char *err, size_t ca
             return 0;
         }
         url_host(base, t->host, sizeof t->host);
-        char bind[CFG_STR_MAX];
-        voice_ais_binding(s, bind, sizeof bind);
-        /* "custom " + base does not fit: no own key could ever match. That matters only when an
-         * own key is the one in use and one is typed; a keyless server, or one that shares the
-         * speech-to-text or chat key, never reads the binding. */
-        if (bind[0] == '\0' && voice_ais_key_shared(s) == VAIS_KEY_OWN && s->tts_api_key[0]) {
+        if (binding_too_long(s)) {
             put_err(err, cap, "The speech Base URL is too long");
             return 0;
         }
@@ -345,9 +350,7 @@ int voice_ais_resolve(const Settings *s, VoiceAisTarget *t, char *err, size_t ca
             return 0;
         }
         url_host(base, t->host, sizeof t->host);
-        char bind[CFG_STR_MAX];
-        voice_ais_binding(s, bind, sizeof bind);
-        if (bind[0] == '\0' && voice_ais_key_shared(s) == VAIS_KEY_OWN && s->tts_api_key[0]) {
+        if (binding_too_long(s)) {
             put_err(err, cap, "The speech Base URL is too long");
             return 0;
         }

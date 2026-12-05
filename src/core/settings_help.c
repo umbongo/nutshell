@@ -652,10 +652,11 @@ static const SettingsHelp k_help[SH_COUNT] = {
     E(SH_VOICE_TTS_PROVIDER, SETTINGS_PAGE_VOICE, SH_KIND_SETTING,
       "Speech provider:",
       NULL,
-      "Speech provider:\n\nWho turns the reply text into speech: Mistral "
-      "(Voxtral, English (UK) voices), or Custom (an OpenAI-compatible "
-      "/audio/speech, for example a Kokoro server on your network). Shown "
-      "when Speech is AI speech."
+      "Speech provider:\n\nWho turns the reply text into speech. Each "
+      "provider needs its own account and key; the Base URL, voice and model "
+      "rows fill with the chosen provider's defaults. Custom is any "
+      "OpenAI-compatible /audio/speech server, for example Kokoro on your "
+      "network. Shown when Speech is AI speech."
       "\nDefault: Mistral.",
       "Mistral",
       0, 0, 0u),
@@ -695,9 +696,11 @@ static const SettingsHelp k_help[SH_COUNT] = {
     E(SH_VOICE_AI_VOICE, SETTINGS_PAGE_VOICE, SH_KIND_SETTING,
       "AI voice:",
       NULL,
-      "AI voice:\n\nThe voice the speech provider reads replies in. Empty "
-      "means the provider's default, which is Mary for Mistral. Custom needs "
-      "one, such as bf_emma on a Kokoro server."
+      "AI voice:\n\nThe voice the speech provider reads replies in. The "
+      "list holds the provider's voices, its default first; you can type "
+      "another. Where voice names start with a locale (en-GB-..., zh-CN-...), "
+      "the voice also chooses the language. ElevenLabs takes a voice ID, not "
+      "a name. Custom needs one, such as bf_emma on a Kokoro server."
       "\nDefault: the provider's default (for Mistral, Mary, British English).",
       "the provider's default (for Mistral, Mary, British English)",
       0, 0, 0u),
@@ -706,16 +709,17 @@ static const SettingsHelp k_help[SH_COUNT] = {
       NULL,
       "AI speech model:\n\nThe speech model the provider uses. Empty means "
       "the provider's default. Custom needs one, such as the model name your "
-      "server lists."
+      "server lists. Hidden where the voice name already chooses the model."
       "\nDefault: the provider's default.",
       "the provider's default",
       0, 0, 0u),
     E(SH_VOICE_AI_STYLE, SETTINGS_PAGE_VOICE, SH_KIND_SETTING,
       "Accent and style:",
       NULL,
-      "Accent and style:\n\nCustom only. What you type here is sent to the "
-      "speech server as instructions, for example a calm British accent. "
-      "Leave it empty to send none."
+      "Accent and style:\n\nFor Custom and OpenAI, what you type here is "
+      "sent as instructions, for example a calm British accent. OpenAI reads "
+      "it only with its gpt- models (such as gpt-4o-mini-tts) and not with "
+      "tts-1. Greyed for other providers. Leave it empty to send none."
       "\nDefault: none.",
       "none",
       0, 0, 0u),

@@ -234,18 +234,21 @@ void voice_mode_enables(int voice_on, int mode, int ptt_mode, VoiceModeEnables *
     out->speech = voice_on;
 }
 
-void voice_speech_enables(int speech_enabled, int engine, const char *provider,
+void voice_speech_enables(int speech_enabled, int engine, const VoiceAisProvider *p,
                           int key_shared, int uk_voice_installed, VoiceSpeechEnables *out)
 {
     memset(out, 0, sizeof(*out));
     if (!speech_enabled) return;
     const int ai = engine == VOICE_SPEECH_AI;
-    const int custom = provider && strcmp(provider, "custom") == 0;
+    const int custom = p && strcmp(p->id, "custom") == 0;
     out->speech = 1;
     out->ai_rows = ai;
     out->url = ai && custom;
+    out->base = ai && p && !custom;
     out->key = ai && !key_shared;
-    out->style = ai && custom;
+    out->model = ai && (!p || p->has_model);
+    out->style = ai;
+    out->style_on = ai && p && p->style;
     out->uk_line = !ai && !uk_voice_installed;
     out->privacy = ai;
 }

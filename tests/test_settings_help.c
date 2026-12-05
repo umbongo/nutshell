@@ -708,7 +708,7 @@ int test_settings_help_every_id_in_settings_c(void) {
     for (size_t i = 0; tab != NULL && i < count; i++) {
         /* Ids whose controls a later Settings UI task adds. Once settings.c
          * names one, its skip must go: no skip can rot silently. */
-        int skipped = tab[i].id == SH_VOICE_WIN_VOICE_NAME || tab[i].id == SH_VOICE_TTS_BASE;
+        int skipped = tab[i].id == SH_VOICE_WIN_VOICE_NAME;
         if (skipped) {
             int named = has_identifier(src, tab[i].name);
             if (named) printf("  %s is now in settings.c: remove its skip\n", tab[i].name);
@@ -847,5 +847,28 @@ int test_settings_help_voice_mute_text(void) {
             "on this PC.") != NULL);
         ASSERT_TRUE(strlen(e->text) <= SETTINGS_HELP_TEXT_MAX);
     }
+    TEST_END();
+}
+
+int test_settings_help_tts_provider_texts(void) {
+    TEST_BEGIN();
+    const SettingsHelp *e = settings_help_get((int)SH_VOICE_AI_STYLE);
+    ASSERT_NOT_NULL(e);
+    if (e != NULL) {
+        ASSERT_TRUE(strstr(e->text, "gpt-") != NULL);
+        ASSERT_TRUE(strlen(e->text) <= SETTINGS_HELP_TEXT_MAX);
+    }
+    e = settings_help_get((int)SH_VOICE_TTS_BASE);
+    ASSERT_NOT_NULL(e);
+    if (e != NULL) ASSERT_TRUE(strstr(e->text, "eastus") != NULL);
+    e = settings_help_get((int)SH_VOICE_TTS_PROVIDER);
+    ASSERT_NOT_NULL(e);
+    if (e != NULL) ASSERT_TRUE(strlen(e->text) <= SETTINGS_HELP_TEXT_MAX);
+    e = settings_help_get((int)SH_VOICE_AI_VOICE);
+    ASSERT_NOT_NULL(e);
+    if (e != NULL) ASSERT_TRUE(strstr(e->text, "locale") != NULL);
+    e = settings_help_get((int)SH_VOICE_AI_MODEL);
+    ASSERT_NOT_NULL(e);
+    if (e != NULL) ASSERT_TRUE(strstr(e->text, "Hidden where the voice name already chooses the model.") != NULL);
     TEST_END();
 }

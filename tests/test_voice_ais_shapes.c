@@ -33,6 +33,7 @@ int test_vais_auth_line_refuses(void)
     for (size_t i = 0; i < sizeof bad / sizeof bad[0]; i++) {
         size_t cap = 99;
         ASSERT_NULL(voice_ais_auth_line(VAIS_AUTH_BEARER, bad[i], &cap));
+        ASSERT_EQ(cap, (size_t)0);
     }
     TEST_END();
 }
@@ -43,6 +44,30 @@ int test_vais_shape_headers(void)
     const char *h[4];
     ASSERT_EQ(voice_ais_shape_headers(VAIS_SHAPE_MISTRAL, h, 4), (size_t)1);
     ASSERT_STR_EQ(h[0], "Accept: text/event-stream");
+    ASSERT_NULL(h[1]);
     ASSERT_EQ(voice_ais_shape_headers(VAIS_SHAPE_OPENAI, h, 4), (size_t)0);
+    ASSERT_NULL(h[0]);
+    /* cap == 1: room for the terminator only, so no header is added */
+    h[0] = "x";
+    ASSERT_EQ(voice_ais_shape_headers(VAIS_SHAPE_MISTRAL, h, 1), (size_t)0);
+    ASSERT_NULL(h[0]);
+    ASSERT_EQ(voice_ais_shape_headers(VAIS_SHAPE_MISTRAL, h, 0), (size_t)0);
+    TEST_END();
+}
+
+int test_vais_key_header_safe(void)
+{
+    TEST_BEGIN();
+    ASSERT_EQ(voice_ais_key_header_safe("sk-abc123"), 1);
+    ASSERT_EQ(voice_ais_key_header_safe(NULL), 0);
+    ASSERT_EQ(voice_ais_key_header_safe(""), 0);
+    ASSERT_EQ(voice_ais_key_header_safe("a\r\nX: y"), 0);
+    ASSERT_EQ(voice_ais_key_header_safe("a\tb"), 0);
+    ASSERT_EQ(voice_ais_key_header_safe("a\x7f"), 0);
+    /* a refusal and a safe key agree with the auth line */
+    size_t cap = 0;
+    char *l = voice_ais_auth_line(VAIS_AUTH_XI, "ok", &cap);
+    ASSERT_NOT_NULL(l);
+    free(l);
     TEST_END();
 }

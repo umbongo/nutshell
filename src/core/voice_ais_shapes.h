@@ -15,9 +15,12 @@
  * caller's text is not changed. */
 char *voice_ais_body(const VoiceAisTarget *t, const char *text, size_t len, size_t *out_len);
 
+/* 1 for a non-empty key with no byte < 0x20 or 0x7F: one that can go in a header. */
+int voice_ais_key_header_safe(const char *key);
+
 /* "<header>: <key>" for the auth (Bearer: "Authorization: Bearer <key>"), heap, *cap_out the
  * allocation (for secure_zero). NULL for a NULL or empty key, or one with a byte < 0x20 or
- * 0x7F (no header injection). */
+ * 0x7F (no header injection; voice_ais_key_header_safe() says which), or no memory. */
 char *voice_ais_auth_line(VoiceAisAuth auth, const char *key, size_t *cap_out);
 
 /* The shape's extra headers (static strings, never a key), NULL-terminated into out; returns

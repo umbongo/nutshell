@@ -428,10 +428,11 @@ static long ais_fetch(void *job, const VoiceAisTarget *t, const char *key, const
     const size_t klen = key != NULL ? strlen(key) : 0;
     size_t auth_cap = 0;
     char *auth = voice_ais_auth_line(t->auth, key, &auth_cap);
-    if (klen > 0 && auth == NULL) {                     /* a key that cannot go in a header */
+    if (klen > 0 && auth == NULL) {
         secure_zero(body, body_len + 1);
         free(body);
-        return VOICE_AIS_HR_RESOLVE;
+        /* a key byte that cannot go in a header cannot work; out of memory is passing */
+        return voice_ais_key_header_safe(key) ? VOICE_AIS_HR_NET : VOICE_AIS_HR_RESOLVE;
     }
     const char *hdrs[5];
     size_t nh = 0;

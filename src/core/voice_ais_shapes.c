@@ -92,6 +92,16 @@ char *voice_ais_body(const VoiceAisTarget *t, const char *text, size_t len, size
 
 /* ---- auth and headers ---- */
 
+int voice_ais_key_header_safe(const char *key)
+{
+    if (!key || key[0] == '\0') return 0;
+    for (const char *k = key; *k; k++) {
+        unsigned char u = (unsigned char)*k;
+        if (u < 0x20 || u == 0x7F) return 0;
+    }
+    return 1;
+}
+
 char *voice_ais_auth_line(VoiceAisAuth auth, const char *key, size_t *cap_out)
 {
     const char *name;
@@ -102,11 +112,7 @@ char *voice_ais_auth_line(VoiceAisAuth auth, const char *key, size_t *cap_out)
     default:              name = "Authorization: Bearer "; break;
     }
     if (cap_out) *cap_out = 0;
-    if (!key || key[0] == '\0') return NULL;
-    for (const char *k = key; *k; k++) {
-        unsigned char u = (unsigned char)*k;
-        if (u < 0x20 || u == 0x7F) return NULL;
-    }
+    if (!voice_ais_key_header_safe(key)) return NULL;
     size_t cap = strlen(name) + strlen(key) + 1;
     char *line = (char *)malloc(cap);
     if (!line) return NULL;

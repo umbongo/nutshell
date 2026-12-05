@@ -156,6 +156,7 @@
 #define IDC_VOICE_MUTE_SPEAKING  3128 /* Conversation: "Mute the microphone while a reply is spoken" tickbox */
 #define IDC_CLEAR_SCROLLBACK     3131 /* Settings: let clear erase the scrollback checkbox */
 #define IDC_AI_FULLSCREEN_TYPING 3132 /* Settings: "Let the AI type at a prompt inside full-screen programs (tmux)" tickbox */
+#define IDC_VOICE_TTS_BASE       3133 /* AI speech: a built-in provider's base URL edit */
 #define IDC_AI_SAVE_REASONING    3130 /* Settings: "Include thinking when saving a chat" combo (Ask each time, Yes, No) */
 
 #endif

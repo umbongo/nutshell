@@ -1705,3 +1705,42 @@ int test_vais_save_normalise_base(void)
     ASSERT_STR_EQ(s.voice_tts_base, "https://x.example/v1/");
     TEST_END();
 }
+
+int test_vais_resolve_builtin_binding_too_long(void)
+{
+    TEST_BEGIN();
+    static Settings s;
+    VoiceAisTarget t;
+    char err[200], b[CFG_STR_MAX];
+    base_settings(&s);
+    /* a Mistral base of 250 characters: "mistral " + its canonical form overflows CFG_STR_MAX */
+    char url[CFG_STR_MAX];
+    memcpy(url, "https://", 8);
+    memset(url + 8, 'h', 242);
+    url[250] = '\0';
+    snprintf(s.voice_tts_base, sizeof s.voice_tts_base, "%s", url);
+    voice_ais_binding(&s, b, sizeof b);
+    ASSERT_STR_EQ(b, "");
+    /* no key typed: not "too long" (a built-in then asks for its key instead) */
+    ASSERT_EQ(voice_ais_resolve(&s, &t, err, sizeof err), 0);
+    ASSERT_TRUE(strcmp(err, "The speech Base URL is too long") != 0);
+    /* an own key typed: refused as too long */
+    snprintf(s.tts_api_key, sizeof s.tts_api_key, "secret");
+    ASSERT_EQ(voice_ais_resolve(&s, &t, err, sizeof err), 0);
+    ASSERT_STR_EQ(err, "The speech Base URL is too long");
+    ASSERT_TRUE(strstr(err, "secret") == NULL);
+    TEST_END();
+}
+
+int test_vais_same_origin(void)
+{
+    TEST_BEGIN();
+    ASSERT_EQ(voice_ais_same_origin("http://h.example/v1", "https://h.example/v1"), 0);
+    ASSERT_EQ(voice_ais_same_origin("https://h.example/v1", "https://h.example:443/v1"), 1);
+    ASSERT_EQ(voice_ais_same_origin("http://h.example", "http://h.example:80/x"), 1);
+    ASSERT_EQ(voice_ais_same_origin("https://h.example/v1", "https://h.example:8443/v1"), 0);
+    ASSERT_EQ(voice_ais_same_origin("https://h.example/v1", "https://H.Example/other"), 1);
+    ASSERT_EQ(voice_ais_same_origin("https://h.example", "https://o.example"), 0);
+    ASSERT_EQ(voice_ais_same_origin("nonsense", "https://h.example"), 0);
+    TEST_END();
+}

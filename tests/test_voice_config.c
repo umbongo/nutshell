@@ -1669,43 +1669,104 @@ int test_voice_speech_enables(void)
 {
     TEST_BEGIN();
     VoiceSpeechEnables e;
+    const VoiceAisProvider *mis = voice_ais_provider_find("mistral");
+    const VoiceAisProvider *cus = voice_ais_provider_find("custom");
+    ASSERT_NOT_NULL(mis);
+    ASSERT_NOT_NULL(cus);
+    if (!mis || !cus) { TEST_END(); }
     /* Voice off (the Speech section off): everything off */
-    voice_speech_enables(0, VOICE_SPEECH_AI, "custom", 0, 0, &e);
-    ASSERT_EQ(e.speech + e.ai_rows + e.url + e.key + e.style + e.uk_line + e.privacy, 0);
+    voice_speech_enables(0, VOICE_SPEECH_AI, cus, 0, 0, &e);
+    ASSERT_EQ(e.speech + e.ai_rows + e.url + e.base + e.key + e.model + e.style + e.style_on +
+              e.uk_line + e.privacy, 0);
     /* Windows speech, no British woman's voice installed: the line, nothing of AI */
-    voice_speech_enables(1, VOICE_SPEECH_WINDOWS, "mistral", 0, 0, &e);
+    voice_speech_enables(1, VOICE_SPEECH_WINDOWS, mis, 0, 0, &e);
     ASSERT_EQ(e.speech, 1);
     ASSERT_EQ(e.uk_line, 1);
-    ASSERT_EQ(e.ai_rows + e.url + e.key + e.style + e.privacy, 0);
+    ASSERT_EQ(e.ai_rows + e.url + e.base + e.key + e.model + e.style + e.style_on + e.privacy, 0);
     /* Windows speech with such a voice installed: no line */
-    voice_speech_enables(1, VOICE_SPEECH_WINDOWS, "mistral", 0, 1, &e);
+    voice_speech_enables(1, VOICE_SPEECH_WINDOWS, mis, 0, 1, &e);
     ASSERT_EQ(e.uk_line, 0);
     ASSERT_EQ(e.speech, 1);
-    /* AI speech with Mistral, key shared: no key, url or style; privacy on; no UK line */
-    voice_speech_enables(1, VOICE_SPEECH_AI, "mistral", 1, 0, &e);
+    /* AI speech with Mistral, key shared: no key or url; the base row; privacy on; no UK line */
+    voice_speech_enables(1, VOICE_SPEECH_AI, mis, 1, 0, &e);
     ASSERT_EQ(e.ai_rows, 1);
     ASSERT_EQ(e.privacy, 1);
-    ASSERT_EQ(e.key + e.url + e.style + e.uk_line, 0);
-    /* Mistral with its own key: the key row, still no url or style */
-    voice_speech_enables(1, VOICE_SPEECH_AI, "mistral", 0, 0, &e);
+    ASSERT_EQ(e.base, 1);
+    ASSERT_EQ(e.key + e.url + e.uk_line, 0);
+    /* Mistral with its own key: the key row, no custom url, style shown but greyed */
+    voice_speech_enables(1, VOICE_SPEECH_AI, mis, 0, 0, &e);
     ASSERT_EQ(e.key, 1);
-    ASSERT_EQ(e.url + e.style, 0);
-    /* Custom: url, key and style */
-    voice_speech_enables(1, VOICE_SPEECH_AI, "custom", 0, 0, &e);
+    ASSERT_EQ(e.url, 0);
+    ASSERT_EQ(e.style, 1);
+    ASSERT_EQ(e.style_on, 0);
+    /* Custom: url (not base), key and an enabled style */
+    voice_speech_enables(1, VOICE_SPEECH_AI, cus, 0, 0, &e);
     ASSERT_EQ(e.url, 1);
+    ASSERT_EQ(e.base, 0);
     ASSERT_EQ(e.key, 1);
     ASSERT_EQ(e.style, 1);
+    ASSERT_EQ(e.style_on, 1);
     ASSERT_EQ(e.privacy, 1);
-    /* An unknown provider: the AI rows stay on, the url is off */
-    voice_speech_enables(1, VOICE_SPEECH_AI, "openai", 0, 0, &e);
-    ASSERT_EQ(e.ai_rows, 1);
-    ASSERT_EQ(e.privacy, 1);
-    ASSERT_EQ(e.url, 0);
-    ASSERT_EQ(e.style, 0);
-    /* NULL provider is unknown, not a crash */
+    TEST_END();
+}
+
+int test_voice_speech_enables_per_entry(void)
+{
+    TEST_BEGIN();
+    size_t n = 0;
+    const VoiceAisProvider *tab = voice_ais_providers(&n);
+    ASSERT_TRUE(n >= 2);
+    for (size_t i = 0; i < n; i++) {
+        const VoiceAisProvider *p = &tab[i];
+        const int is_custom = strcmp(p->id, "custom") == 0;
+        for (int shared = 0; shared <= 1; shared++) {
+            VoiceSpeechEnables e;
+            voice_speech_enables(1, VOICE_SPEECH_AI, p, shared, 0, &e);
+            ASSERT_EQ(e.ai_rows, 1);
+            ASSERT_EQ(e.url, is_custom);
+            ASSERT_EQ(e.base, !e.url);
+            ASSERT_EQ(e.model, p->has_model);
+            ASSERT_EQ(e.style, 1);
+            ASSERT_EQ(e.style_on, p->style);
+            ASSERT_EQ(e.key, !shared);
+            ASSERT_EQ(e.privacy, 1);
+            ASSERT_EQ(e.uk_line, 0);
+        }
+    }
+    TEST_END();
+}
+
+int test_voice_speech_enables_unknown(void)
+{
+    TEST_BEGIN();
+    VoiceSpeechEnables e;
     voice_speech_enables(1, VOICE_SPEECH_AI, NULL, 0, 0, &e);
     ASSERT_EQ(e.ai_rows, 1);
     ASSERT_EQ(e.url, 0);
+    ASSERT_EQ(e.base, 0);
+    ASSERT_EQ(e.model, 1);
+    ASSERT_EQ(e.style_on, 0);
+    ASSERT_EQ(e.privacy, 1);
+    TEST_END();
+}
+
+int test_voice_speech_enables_off(void)
+{
+    TEST_BEGIN();
+    VoiceSpeechEnables e;
+    size_t n = 0;
+    const VoiceAisProvider *tab = voice_ais_providers(&n);
+    for (size_t i = 0; i < n; i++) {
+        voice_speech_enables(1, VOICE_SPEECH_WINDOWS, &tab[i], 0, 0, &e);
+        ASSERT_EQ(e.speech, 1);
+        ASSERT_EQ(e.ai_rows + e.url + e.base + e.key + e.model + e.style + e.style_on + e.privacy, 0);
+        voice_speech_enables(0, VOICE_SPEECH_AI, &tab[i], 0, 0, &e);
+        ASSERT_EQ(e.speech + e.ai_rows + e.url + e.base + e.key + e.model + e.style + e.style_on +
+                  e.uk_line + e.privacy, 0);
+    }
+    voice_speech_enables(0, VOICE_SPEECH_AI, NULL, 0, 0, &e);
+    ASSERT_EQ(e.speech + e.ai_rows + e.url + e.base + e.key + e.model + e.style + e.style_on +
+              e.uk_line + e.privacy, 0);
     TEST_END();
 }
 
@@ -1715,13 +1776,15 @@ int test_voice_speech_rows_follow_voice_on(void)
     VoiceModeEnables m; VoiceSpeechEnables e;
     voice_mode_enables(1, VOICE_MODE_DICTATION, VOICE_MODE_TOGGLE, &m);
     ASSERT_EQ(m.conversation, 0);                      /* the Conversation rows unchanged */
-    voice_speech_enables(m.speech, VOICE_SPEECH_AI, "custom", 0, 0, &e);
+    const VoiceAisProvider *cus = voice_ais_provider_find("custom");
+    const VoiceAisProvider *mis = voice_ais_provider_find("mistral");
+    voice_speech_enables(m.speech, VOICE_SPEECH_AI, cus, 0, 0, &e);
     ASSERT_EQ(e.speech, 1); ASSERT_EQ(e.ai_rows, 1); ASSERT_EQ(e.privacy, 1);
     ASSERT_EQ(e.url, 1); ASSERT_EQ(e.style, 1);
-    voice_speech_enables(m.speech, VOICE_SPEECH_WINDOWS, "mistral", 0, 0, &e);
+    voice_speech_enables(m.speech, VOICE_SPEECH_WINDOWS, mis, 0, 0, &e);
     ASSERT_EQ(e.speech, 1); ASSERT_EQ(e.uk_line, 1);
     voice_mode_enables(0, VOICE_MODE_DICTATION, VOICE_MODE_TOGGLE, &m);
-    voice_speech_enables(m.speech, VOICE_SPEECH_AI, "custom", 0, 0, &e);
+    voice_speech_enables(m.speech, VOICE_SPEECH_AI, cus, 0, 0, &e);
     ASSERT_EQ(e.speech + e.ai_rows + e.url + e.key + e.style + e.uk_line + e.privacy, 0);
     TEST_END();
 }

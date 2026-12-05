@@ -23,7 +23,7 @@ typedef enum { VAIS_AUTH_BEARER = 0, VAIS_AUTH_GOOG, VAIS_AUTH_AZURE, VAIS_AUTH_
 typedef struct {
     const char *id, *label, *base;
     const char *suffix;               /* appended to the base; "{voice}" is replaced by the voice */
-    const char *const *models;        /* NULL-terminated seeds; [0] is a built-in's default; Custom has none */
+    const char *const *models;        /* NULL-terminated seeds; [0] is a built-in's default; Custom's are suggestions only */
     const char *const *voices;
     VoiceAisShape shape;
     VoiceAisAuth auth;
@@ -40,7 +40,7 @@ typedef struct {
     char url[512];                   /* the full endpoint */
     char model[CFG_STR_MAX];
     char voice[64];
-    char style[1024];                /* the typed style, Custom only */
+    char style[1024];                /* the typed style, for an entry with p->style */
     char provider[16];               /* "mistral" "custom" */
     char host[256];                  /* for the privacy line: host[:port] the text goes to */
     VoiceAisShape shape;
@@ -52,11 +52,12 @@ typedef struct {
 
 /* 1 and *t filled, or 0 with a user-facing reason in err (err may be NULL). The
  * reasons: "The speech provider is not known", "Enter the speech Base URL", "The
- * speech Base URL is not valid", "The speech Base URL is too long" (the key binding "custom "
- * + the base would not fit, and the speech key is its own and one is typed), "Enter the speech model your server uses", "Enter
- * the voice your server uses" and, when the provider needs a key and
- * voice_ais_key() gives "", "Enter a speech API key". An empty model or voice takes
- * Mistral's default; Custom has none. */
+ * speech Base URL is not valid", "The speech Base URL is too long" (any provider: the key binding
+ * would not fit CFG_STR_MAX, and the speech key is its own and one is typed), "Enter the speech
+ * model your server uses", "Enter the voice your server uses" (Custom only) and, when the
+ * provider needs a key and voice_ais_key() gives "", "Enter a speech API key". For a built-in,
+ * an empty voice takes voices[0] and an empty model takes models[0] (only when has_model);
+ * Custom has no default. */
 /* t->host (and t->provider, url, model, voice) are filled before a later error such as a
  * missing model or key, so the Settings privacy line can name the host even then. */
 int  voice_ais_resolve(const Settings *s, VoiceAisTarget *t, char *err, size_t cap);
@@ -77,7 +78,8 @@ int  voice_ais_key_save_decision(int *touched, const char *typed_for, const char
 
 /* The key the speech provider shares with the effective speech-to-text target: its
  * own key (VAIS_KEY_CHAT when it reads the AI assistant's, else VAIS_KEY_STT) when
- * the provider ids match (and for Custom the normalised bases), VAIS_KEY_OWN
+ * the provider ids match and the bases agree (Custom: the normalised bases; a built-in:
+ * voice_ais_same_origin), VAIS_KEY_OWN
  * otherwise or when that target does not resolve. Returns a VoiceAisKey. */
 int  voice_ais_key_shared(const Settings *s);
 
@@ -85,9 +87,10 @@ int  voice_ais_key_shared(const Settings *s);
  * equals the current binding exactly; "" otherwise (never NULL). */
 const char *voice_ais_key(const Settings *s, const VoiceAisTarget *t);
 
-/* Lower-cases the scheme and host, trims, strips "/audio/speech", "/audio/transcriptions" and
- * `suffix`, then strips trailing '/'. For a suffix with "{voice}" or "?", the fixed part up to
- * the first '{' or '?' is stripped together with everything after it. With canon, the default
+/* Lower-cases the scheme and host and trims. Trailing '/' go first. A suffix with "{voice}" or
+ * "?" (the template branch) strips no known suffix: only its fixed part up to the first '{' or
+ * '?', with everything after it. Any other suffix (the plain branch) strips at most one tail:
+ * "/audio/transcriptions", else "/audio/speech", else `suffix`. Then trailing '/' again. With canon, the default
  * port is made explicit (":443" https, ":80" http; an empty "h:" port too). 1, or 0 when the
  * result is not http(s) with a host, or does not fit. */
 int  voice_ais_base_normalise(const char *in, const char *suffix, int canon, char *out, size_t cap);
