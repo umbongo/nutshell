@@ -1525,7 +1525,7 @@ static void save_prompted_password(const Profile *session_profile, const char *p
  * name falls back to hostname (then "session") when empty.
  * Returns NULL if logging_enabled is false or on any error.
  * Caller is responsible for fclose(). */
-static FILE *open_session_log(const char *name, const char *hostname)
+static FILE *open_session_log(Session *s, const char *name, const char *hostname)
 {
     if (!g_config || !g_config->settings.logging_enabled) return NULL;
 
@@ -1553,7 +1553,29 @@ static FILE *open_session_log(const char *name, const char *hostname)
     log_format_filename(safe_name, log_dir, g_config->settings.log_format,
                         localtime(&now), path, sizeof(path));
 
-    return fopen(path, "ab");
+    errno = 0;
+    FILE *f = fopen(path, "ab");
+    if (!f) {
+        /* Say so on the tab's own screen (a modal notice at connect would
+         * stall the connect): the indicator stays off and the line says why. */
+        const int open_err = errno;
+        const char *why = open_err ? strerror(open_err) : "unknown error";
+        DLOG(DLOG_GENERAL, DLOG_WARN, s ? s->log_id : 0u, "log.open.fail",
+             "err=%d", open_err);
+        if (s && s->term) {
+            char line[MAX_PATH + 160];
+            int n = snprintf(line, sizeof(line),
+                             "\r\n\x1b[33mLogging was not started: could not "
+                             "open %s for writing (%s). Check the log folder "
+                             "in Settings.\x1b[0m\r\n",
+                             path, why ? why : "unknown error");
+            if (n > 0)
+                term_process(s->term, line,
+                             (size_t)(n < (int)sizeof(line) ? n
+                                      : (int)sizeof(line) - 1));
+        }
+    }
+    return f;
 }
 
 /* ---- Local shell sessions (spec 2026-09-22-local-shell-design.md) -------- */
@@ -1730,7 +1752,7 @@ static int start_local_shell(HWND hwnd, Session *s, int tidx)
     if (!s->session_log) {
         /* Host is empty for a local profile, so the log is named after the
          * profile (spec section 5). */
-        s->session_log = open_session_log(s->conn_profile.name, "local");
+        s->session_log = open_session_log(s, s->conn_profile.name, "local");
     }
 
     if (tidx >= 0) {
@@ -6342,7 +6364,7 @@ static LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lPara
                  * while the tab was still connecting; only auto-open one
                  * (per the logging_enabled setting) if none is open. */
                 if (!s->session_log)
-                    s->session_log = open_session_log(s->conn_profile.name,
+                    s->session_log = open_session_log(s, s->conn_profile.name,
                                                       s->conn_profile.host);
                 if (tidx >= 0) {
                     tabs_set_connect_info(g_hwndTabs, tidx,
