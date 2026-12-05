@@ -39,7 +39,8 @@ Seven old faults, each small, each seen by the maintainer or found in a review:
   the user is told it was not sent.
 - The parser follows xterm's rules for controls inside sequences and swallows the string
   sequences it does not implement.
-- `ESC[3J` and `ESC[?3J` clear the scrollback.
+- `ESC[3J` and `ESC[?3J` clear the scrollback, behind a Settings switch that is on by
+  default.
 - A reply path from the terminal to the host, first used by OSC 10 and OSC 11 queries.
 - The active tab's program title is in the window caption.
 - Blinking text blinks, unless Windows' animation effects are off.
@@ -62,7 +63,7 @@ Seven old faults, each small, each seen by the maintainer or found in a review:
   the 8-bit C1 forms (0x9B for CSI and so on) and VT52 mode. Only the two queries in 6.4
   are answered.
 - A tab title from OSC 0/2. Tab names stay as they are (maintainer's decision).
-- A setting to turn off blink, the caption title or ED 3.
+- A setting to turn off blink or the caption title. (ED 3 has one, 6.3.1.)
 - Wide characters and the ConPTY top-anchored reflow: other branches (section 7).
 
 ## 4. Anti-goals
@@ -259,9 +260,47 @@ freeze the window.
   lines. The AI command capture must already treat a start line below `lines_recycled` as
   lost (the ring drops its oldest rows the same way); the builder confirms it.
 - **Visible consequence, said in the pull request:** `clear` on Linux with
-  `TERM=xterm-256color` sends `ESC[H ESC[2J ESC[3J`, so `clear` now drops the history, as
-  it does in xterm and Windows Terminal.
+  `TERM=xterm-256color` sends `ESC[H ESC[2J ESC[3J`, so with the setting below on,
+  `clear` now drops the history, as it does in xterm and Windows Terminal.
 - `term.h`'s `erase_seq` comment ("ED 3 is not handled by the parser") is corrected.
+
+#### 6.3.1 The setting *(maintainer's decision, 2026-12-05)*
+
+A switch, on by default, decides whether ED 3 clears the scrollback. Off keeps today's
+behaviour: the request is ignored and nothing changes.
+
+- **Field**: `int clear_erases_scrollback` in `Settings` (`src/config/config.h`), 1 = on,
+  0 = off. Default 1 in the defaults (`loader.c`, beside `paste_confirm = 1`), loaded
+  with `json_obj_bool(jset, "clear_erases_scrollback", ...)` and normalised to 0 or 1 like
+  `paste_confirm`, saved as `"clear_erases_scrollback": true|false` beside it. It goes in
+  `k_setting_keys` (`loader.c`, the table `tests/test_config.c` compares with a saved
+  file and the upgrade notice reads), after `paste_confirm`, with its help id.
+- **The terminal**: `Terminal` gains `bool ed3_clears` (`term_init` sets it true, the
+  default). `window.c` sets it from the setting on every session's terminal when the
+  terminal is created and when Settings is saved, so a change applies at once to every
+  open tab. The parser's `case 'J'` calls `term_clear_scrollback` only when it is set;
+  otherwise ED 3 is ignored, exactly as before this change.
+- **In Settings**: a checkbox on the Terminal page, under "Confirm before pasting"
+  (`make_check2` with a new `IDC_CLEAR_SCROLLBACK` in `resource.h` and a new
+  `SH_CLEAR_SCROLLBACK` help entry in `src/core/settings_help.{h,c}`, page
+  `SETTINGS_PAGE_TERMINAL`). Label: "Let clear erase the scrollback". Hover text:
+  "Let clear erase the scrollback\n\nWhen a program asks the terminal to erase its
+  saved lines (`clear` does on most Linux systems), the scrollback above the screen is
+  removed, as in other terminals. Turn this off to keep the history: `clear` then blanks
+  only the screen, and earlier output stays reachable with the wheel and Page Up."
+- **Upgrade notice** (CLAUDE.md, "New settings are written at launch, and the user is
+  told"): a config that lacks the field gets it with value 1, the file is saved at once,
+  and the shared upgrade notice lists it as "Let clear erase the scrollback: on", through
+  the existing `k_setting_keys` / `notice_upgrade` path; nothing new is coded for it. It
+  is not an optional feature in CLAUDE.md's sense (no DLL, network destination or
+  device), so on by default is allowed. A first run with no config writes it as on.
+- **Selftest and harness configs**: the field is added, as `true`, to the five configs in
+  `tests/selftest/` (`nutshell-ai-off`, `-ai-on`, `-voice-ai`, `-voice-conv`,
+  `-voice-on`) and to the harness's default settings in
+  `tests/integration/NutshellIT.psm1` (the hashtable beside `paste_confirm`), or `make
+  selftest-wine` times out on the upgrade notice (PR #110's lesson). The demo config of
+  `--ui-demo`, if it builds one, gets it too.
+- The debug log records the value at launch with the other settings, if they are logged.
 
 ### 6.4 Replies to the host, and OSC 10/11
 
@@ -433,7 +472,18 @@ Native first; everything new in `src/core` and `src/term` is covered there.
   `lines_recycled` grown by the rows dropped, the absolute line of every screen row
   unchanged, `epoch` and `erase_seq` unchanged, offset 0, `full_redraw_needed` set; `?3J`
   the same; ignored on the alternate screen; a sparse ring after a resize; scrolling and a
-  reflow after the clear behave.
+  reflow after the clear behave. Both values of the switch: with `ed3_clears` false, `3J`
+  and `?3J` leave the ring, `lines_recycled`, the offset and the dirty flags exactly as they
+  were; with it true, the above; `term_init` starts it true.
+- **The setting** (`tests/test_config.c`): default 1 with no config; `true` and `false`
+  load as 1 and 0 and save back unchanged; a non-boolean value normalises; the saved file
+  matches `k_setting_keys` in order; a config without the field is reported missing, gets
+  1, is re-saved at once and the upgrade notice (`notice_upgrade`, `tests/test_notice.c`
+  or where its tests live) lists "Let clear erase the scrollback" with the value on; a
+  config that has it gets no notice. `tests/test_settings_help.c` (or the existing help
+  table test) finds the new entry on the Terminal page. The five selftest configs carry
+  the field (a native test may read them, as the existing "every known key is present"
+  check does if there is one; otherwise `make selftest-wine` proves it).
 - **Replies** (`tests/test_term_osc.c` or the escapes file): OSC 10 and 11 queries with BEL
   and with `ESC \` give the exact bytes, in the query's terminator; nothing before the
   default colours are set; a set request or `11;?;?` gives nothing; two queries in one read
@@ -455,7 +505,8 @@ Native first; everything new in `src/core` and `src/term` is covered there.
   storm detector's count, if it is a pure helper beside `render_stuck_poll`.
 - **Wine (`make wintest`)**: nothing here is drawn by code the Win32 harness links (it
   does not link `window.c` or `renderer.c`), so no new wintest case *(designer's call)*.
-  `make selftest-wine` must still pass; no config field is added.
+  `make selftest-wine` must pass with the new field in its configs (6.3.1), with no
+  upgrade notice raised.
 - **README**: `tests/test_shortcuts.c` still compares its block; the attribute line is
   outside it.
 
@@ -483,8 +534,15 @@ Native first; everything new in `src/core` and `src/term` is covered there.
 6. **OSC 11 on a light theme.** On Onyx Light, start vim on a real server and run
    `:set background?`: it says `light` (dark theme: `dark`).
 
-ED 3 (`clear` dropping the history), the parser rules and the scrolled-back paint count
-are proven by the native tests and the debug log; they need no hand check.
+7. **The scrollback switch in Settings.** Settings > Terminal shows "Let clear erase the
+   scrollback", ticked, under "Confirm before pasting", with its hover text. Untick, OK,
+   run `clear` over SSH in an open tab: the history is still there above the screen.
+   Tick it again, OK, `clear`: the history is gone. Note a tab that did not follow the
+   change without a reconnect. On the first launch of the new build with an older config,
+   the upgrade notice lists the setting as on.
+
+The ED 3 rules for both values of the switch, the parser rules and the scrolled-back
+paint count are proven by the native tests and the debug log; they need no hand check.
 
 ## 10. Left to the builder
 
