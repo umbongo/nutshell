@@ -284,6 +284,7 @@ WIN_TEST_SRCS    = src/ui/icons.c src/ui/local_pty.c \
                    src/core/string_utils.c src/core/shell_prompt.c \
                    src/core/xmalloc.c \
                    src/term/buffer.c src/term/parser.c src/term/term.c src/core/mouse_report.c \
+                   src/term/term_wide.c src/core/unicode_width.c \
                    src/core/term_extract.c \
                    src/core/dlog.c src/core/dlog_format.c src/core/dlog_files.c \
                    src/core/dlog_types.c src/core/dlog_snapshot.c src/core/dlog_sys.c \
