@@ -96,6 +96,12 @@ int test_caption_version_is_a_prefix_the_title_cannot_replace(void)
     fmt("Nutshell v0.0.1 - fake", o, sizeof(o));
     ASSERT_TRUE(strncmp(o, PFX, strlen(PFX)) == 0);
     ASSERT_STR_EQ(o, PFX "Nutshell v0.0.1 - fake");
-    ASSERT_EQ((int)caption_format(NULL, NULL, o, sizeof(o)), 10);   /* no version: "Nutshell v" */
+    /* no version: plain "Nutshell", no dangling " v" */
+    ASSERT_EQ((int)caption_format(NULL, NULL, o, sizeof(o)), 8);
+    ASSERT_STR_EQ(o, "Nutshell");
+    ASSERT_EQ((int)caption_format("", "", o, sizeof(o)), 8);
+    ASSERT_STR_EQ(o, "Nutshell");
+    caption_format("x", NULL, o, sizeof(o));
+    ASSERT_STR_EQ(o, "Nutshell - x");
     TEST_END();
 }

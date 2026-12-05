@@ -103,19 +103,26 @@ size_t caption_format(const char *title_utf8, const char *version,
     char app_title[48];
     size_t vlen = version ? strlen(version) : 0u;
     if (vlen > 31u) vlen = 31u;
-    memcpy(app_title, "Nutshell v", 10u);
-    if (vlen) memcpy(app_title + 10, version, vlen);
-    app_title[10 + vlen] = '\0';
-    const size_t plen = 10u + vlen + 3u;
-    memcpy(full, app_title, 10u + vlen);
-    memcpy(full + 10u + vlen, " - ", 3u);
+    /* "Nutshell v<version>", or plain "Nutshell" when there is no version. */
+    size_t alen = 8u;
+    memcpy(app_title, "Nutshell", 8u);
+    if (vlen) {
+        app_title[alen++] = ' ';
+        app_title[alen++] = 'v';
+        memcpy(app_title + alen, version, vlen);
+        alen += vlen;
+    }
+    app_title[alen] = '\0';
+    const size_t plen = alen + 3u;
+    memcpy(full, app_title, alen);
+    memcpy(full + alen, " - ", 3u);
     char *c = full + plen;
     size_t n = title_utf8 ? clean_title(title_utf8, c) : 0;
     size_t b = 0;
     while (b < n && c[b] == ' ') b++;
     while (n > b && c[n - 1u] == ' ') n--;
     if (n == b) {
-        return emit(app_title, 10u + vlen, out, cap);
+        return emit(app_title, alen, out, cap);
     }
     memmove(c, c + b, n - b);
     c[n - b] = '\0';

@@ -3871,6 +3871,20 @@ int test_config_clear_scrollback_missing_reported(void)
     TEST_END();
 }
 
+int test_config_session_manager_at_start_missing_reported(void)
+{
+    TEST_BEGIN();
+    ASSERT_TRUE(cfg_write_text("{\"settings\": {\"font\": \"Consolas\"}, \"profiles\": []}"));
+    ConfigLoadReport rep;
+    Config *cfg = config_load_report(TMP_CFG, &rep);
+    ASSERT_NOT_NULL(cfg);
+    ASSERT_EQ(cfg->settings.open_session_manager_at_start, 1);
+    ASSERT_TRUE(cfg_report_has_missing(&rep, "open_session_manager_at_start"));
+    config_free(cfg);
+    remove(TMP_CFG);
+    TEST_END();
+}
+
 /* A saved "off" stays off: the new default of on never overrides a value the
  * config already holds. */
 int test_config_saved_session_manager_off_stays_off(void)

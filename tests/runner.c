@@ -963,6 +963,7 @@ int test_config_clear_scrollback_default_on(void);
 int test_config_clear_scrollback_roundtrip(void);
 int test_config_clear_scrollback_normalised(void);
 int test_config_clear_scrollback_missing_reported(void);
+int test_config_session_manager_at_start_missing_reported(void);
 int test_notice_upgrade_clear_scrollback_item(void);
 int test_term_ris_full_reset(void);
 int test_term_el_updates_len(void);
@@ -8877,6 +8878,7 @@ int main(void) {
     failed += test_config_clear_scrollback_roundtrip();
     failed += test_config_clear_scrollback_normalised();
     failed += test_config_clear_scrollback_missing_reported();
+    failed += test_config_session_manager_at_start_missing_reported();
     failed += test_notice_upgrade_clear_scrollback_item();
     failed += test_term_ris_full_reset();
     failed += test_term_el_updates_len();
