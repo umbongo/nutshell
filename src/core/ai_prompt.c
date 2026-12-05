@@ -1,6 +1,5 @@
 #include "ai_prompt.h"
 #include "ai_tools.h"
-#include "term_wide.h"
 #include "run_command.h"
 #include "ai_conv_guard.h"
 #include "ai_data_block.h"
@@ -34,9 +33,10 @@ size_t ai_context_buf_size(int lines, int cols)
     int use_cols = (cols < 1) ? 80 : cols;
 
     size_t l = (size_t)clamped_lines;
-    /* TERM_CELL_TEXT_MAX bytes/cell worst case (a base and its marks as
-     * UTF-8), +1 for the newline */
-    size_t line_width = (size_t)use_cols * (size_t)TERM_CELL_TEXT_MAX + 1u;
+    /* 8 bytes/cell (a base and one mark as UTF-8), +1 for the newline.
+     * A row with more marks per cell than that is truncated, which fails
+     * safe; sizing for the 16-mark worst case would keep MBs alive. */
+    size_t line_width = (size_t)use_cols * 8u + 1u;
 
     /* Guard against overflow before multiplying: l * line_width + 1 */
     if (l > (SIZE_MAX - 1u) / line_width) {

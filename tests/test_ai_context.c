@@ -208,8 +208,8 @@ int test_ai_context_clamp_lines_above_max(void) {
 
 int test_ai_context_buf_size_typical(void) {
     TEST_BEGIN();
-    /* 1000 lines * (80*TERM_CELL_TEXT_MAX + 1) + 1: a base and 16 marks per cell */
-    ASSERT_EQ(ai_context_buf_size(1000, 80), (size_t)1000 * (80u * (size_t)TERM_CELL_TEXT_MAX + 1u) + 1u);
+    /* 1000 lines * (80*8 + 1) + 1: a base and one mark per cell */
+    ASSERT_EQ(ai_context_buf_size(1000, 80), (size_t)1000 * (80u * 8u + 1u) + 1u);
     TEST_END();
 }
 
@@ -267,7 +267,7 @@ int test_ai_context_buf_size_no_overflow(void) {
 
 int test_ai_context_buf_size_utf8_worst_case(void) {
     TEST_BEGIN();
-    ASSERT_TRUE(ai_context_buf_size(10, 80) >= (size_t)10 * (80u * (size_t)TERM_CELL_TEXT_MAX + 1u) + 1u);
+    ASSERT_TRUE(ai_context_buf_size(10, 80) >= (size_t)10 * (80u * 8u + 1u) + 1u);
     ASSERT_TRUE(ai_context_buf_size(1, 1) >= (size_t)6);
     ASSERT_EQ(ai_context_buf_size(AI_CONTEXT_LINES_MAX, 1000), AI_CONTEXT_BYTES_MAX);
     TEST_END();
