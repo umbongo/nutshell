@@ -4728,6 +4728,9 @@ int test_stab_order_degenerate_inputs(void);
 int test_stab_step_forward_backward_wrap(void);
 int test_stab_step_unknown_current_enters_at_the_ends(void);
 int test_stab_step_empty_and_single(void);
+int test_stab_key_enter_is_ok_escape_is_cancel(void);
+int test_stab_key_enter_left_to_multiline_button_and_dropdown(void);
+int test_stab_key_other_keys_do_nothing(void);
 
 /* test_ns_scale.c */
 int test_ns_scale_identity_at_96(void);
@@ -9976,6 +9979,9 @@ int main(void) {
     failed += test_stab_step_forward_backward_wrap();
     failed += test_stab_step_unknown_current_enters_at_the_ends();
     failed += test_stab_step_empty_and_single();
+    failed += test_stab_key_enter_is_ok_escape_is_cancel();
+    failed += test_stab_key_enter_left_to_multiline_button_and_dropdown();
+    failed += test_stab_key_other_keys_do_nothing();
 
     failed += test_search_providers_table();
     failed += test_search_provider_index_case_and_unknown();

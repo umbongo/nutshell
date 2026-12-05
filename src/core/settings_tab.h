@@ -36,4 +36,19 @@ int settings_tab_order(const SettingsTabItem *items, int n, int *out);
  * first (dir > 0) or last (dir < 0) item. -1 when the order is empty. */
 int settings_tab_step(const int *order, int count, int current, int dir);
 
+/* What Enter and Escape do in the Settings dialog, by what has focus. */
+typedef enum {
+    SKEY_FOCUS_OTHER = 0,    /* a single-line edit, a check box, the list... */
+    SKEY_FOCUS_MULTILINE,    /* a multiline edit: Enter is a new line        */
+    SKEY_FOCUS_DROPPED_COMBO,/* an open drop-down: it uses both keys itself  */
+    SKEY_FOCUS_PUSH_BUTTON   /* a push button: Enter belongs to the button   */
+} SettingsKeyFocus;
+
+typedef enum { SKEY_NONE = 0, SKEY_OK, SKEY_CANCEL } SettingsKeyAction;
+
+/* vk is VK_RETURN (0x0D) or VK_ESCAPE (0x1B); anything else is SKEY_NONE.
+ * Enter is OK unless focus is a multiline edit, an open drop-down or a push
+ * button; Escape is Cancel unless a drop-down is open. */
+SettingsKeyAction settings_key_action(unsigned vk, SettingsKeyFocus focus);
+
 #endif

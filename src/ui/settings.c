@@ -2508,8 +2508,36 @@ static int settings_key_pretranslate(HWND hwnd, const MSG *msg)
         help_pop_show(d);
         return 1;
     case VK_ESCAPE:
-        if (d->tip_focus) { help_pop_hide(d); return 1; }
-        return 0;
+    case VK_RETURN: {
+        if (msg->wParam == VK_ESCAPE && d->tip_focus) {
+            help_pop_hide(d);
+            return 1;
+        }
+        HWND f = focus_owner(GetFocus());
+        SettingsKeyFocus kind = SKEY_FOCUS_OTHER;
+        if (f) {
+            char cls[16] = "";
+            LONG_PTR st = GetWindowLongPtr(f, GWL_STYLE);
+            GetClassNameA(f, cls, (int)sizeof cls);
+            if (is_combo_class(f)) {
+                if (SendMessage(f, CB_GETDROPPEDSTATE, 0, 0))
+                    kind = SKEY_FOCUS_DROPPED_COMBO;
+            } else if (lstrcmpiA(cls, "Edit") == 0) {
+                if (st & ES_MULTILINE) kind = SKEY_FOCUS_MULTILINE;
+            } else if (lstrcmpiA(cls, "Button") == 0) {
+                LONG_PTR bt = st & BS_TYPEMASK;
+                if (bt == BS_PUSHBUTTON || bt == BS_DEFPUSHBUTTON ||
+                    bt == BS_OWNERDRAW)
+                    kind = SKEY_FOCUS_PUSH_BUTTON;
+            }
+        }
+        SettingsKeyAction act = settings_key_action((unsigned)msg->wParam, kind);
+        if (act == SKEY_NONE) return 0;
+        SendMessage(hwnd, WM_COMMAND,
+                    MAKEWPARAM(act == SKEY_OK ? IDOK : IDCANCEL, BN_CLICKED),
+                    0);
+        return 1;
+    }
     default:
         return 0;
     }

@@ -39,3 +39,13 @@ int settings_tab_step(const int *order, int count, int current, int dir)
     if (dir >= 0) return order[(pos + 1) % count];
     return order[(pos + count - 1) % count];
 }
+
+SettingsKeyAction settings_key_action(unsigned vk, SettingsKeyFocus focus)
+{
+    if (focus == SKEY_FOCUS_DROPPED_COMBO) return SKEY_NONE;
+    if (vk == 0x0Du)
+        return (focus == SKEY_FOCUS_MULTILINE || focus == SKEY_FOCUS_PUSH_BUTTON)
+               ? SKEY_NONE : SKEY_OK;
+    if (vk == 0x1Bu) return SKEY_CANCEL;
+    return SKEY_NONE;
+}

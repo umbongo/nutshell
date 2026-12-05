@@ -127,3 +127,31 @@ int test_stab_step_empty_and_single(void) {
     ASSERT_EQ(settings_tab_step(order, 1, 5, -1), 5);
     TEST_END();
 }
+
+/* ---- settings_key_action: Enter is OK, Escape is Cancel ---- */
+
+int test_stab_key_enter_is_ok_escape_is_cancel(void) {
+    TEST_BEGIN();
+    ASSERT_EQ(settings_key_action(0x0D, SKEY_FOCUS_OTHER), SKEY_OK);
+    ASSERT_EQ(settings_key_action(0x1B, SKEY_FOCUS_OTHER), SKEY_CANCEL);
+    ASSERT_EQ(settings_key_action(0x1B, SKEY_FOCUS_MULTILINE), SKEY_CANCEL);
+    ASSERT_EQ(settings_key_action(0x1B, SKEY_FOCUS_PUSH_BUTTON), SKEY_CANCEL);
+    TEST_END();
+}
+
+int test_stab_key_enter_left_to_multiline_button_and_dropdown(void) {
+    TEST_BEGIN();
+    ASSERT_EQ(settings_key_action(0x0D, SKEY_FOCUS_MULTILINE), SKEY_NONE);
+    ASSERT_EQ(settings_key_action(0x0D, SKEY_FOCUS_PUSH_BUTTON), SKEY_NONE);
+    ASSERT_EQ(settings_key_action(0x0D, SKEY_FOCUS_DROPPED_COMBO), SKEY_NONE);
+    ASSERT_EQ(settings_key_action(0x1B, SKEY_FOCUS_DROPPED_COMBO), SKEY_NONE);
+    TEST_END();
+}
+
+int test_stab_key_other_keys_do_nothing(void) {
+    TEST_BEGIN();
+    ASSERT_EQ(settings_key_action(0x41, SKEY_FOCUS_OTHER), SKEY_NONE);
+    ASSERT_EQ(settings_key_action(0x09, SKEY_FOCUS_OTHER), SKEY_NONE);
+    ASSERT_EQ(settings_key_action(0, SKEY_FOCUS_OTHER), SKEY_NONE);
+    TEST_END();
+}
