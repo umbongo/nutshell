@@ -324,7 +324,8 @@ typedef struct {
     /* Per-session conversation tracking */
     AiSessionState *active_state;     /* points to current session's ai_state */
 
-    /* Session name: the undocked window's title (the header shows none) */
+    /* Session name: the undocked window's title, "AI Assist - <name>" (the
+     * header shows none); kept up to date by ai_chat_switch_session(). */
     char session_name[256];
 
     /* Custom scrollbar for chat display */
@@ -335,10 +336,11 @@ typedef struct {
      * window any more -- see ai_chat_get_status_paint()). */
     int  context_limit;       /* token limit for model, 0=unknown */
     /* Status note ("Continuing", "Retrying", the voice notes...): when
-     * non-empty, painted in the panel header after the session name (not in
+     * non-empty, painted in the panel header's status (not in
      * the status strip; 2026-11-24). Set by ai_chat_start_indicator() and
      * ai_chat_voice_status(), cleared by ai_chat_update_context_bar(). */
     char context_label[256];
+    unsigned header_tip_hash;  /* hash of the status the header tip last saw */
     int  actual_input_tokens;  /* last known input tokens from API (0 if unavailable) */
     int  actual_output_tokens; /* last known output tokens from API (0 if unavailable) */
 
@@ -395,7 +397,7 @@ typedef struct {
      * hChatFont/hBoldFont/hMonoFont are zoomable and apply to chat
      * content (user messages + AI responses) and the user input
      * textbox. The UI font (d->hFont) and d->hSmallFont stay fixed so
-     * buttons, context bar, and indicator labels are not affected by
+     * buttons, the context bar and the status are not affected by
      * Ctrl+/Ctrl- zoom. */
     HFONT hChatFont;
     HFONT hBoldFont;

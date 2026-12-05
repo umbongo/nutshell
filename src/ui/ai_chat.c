@@ -4,6 +4,7 @@
 
 #include "ai_chat_internal.h"
 #include "ai_conv_guard.h"
+#include "ai_header_layout.h"
 #include "main_chord_win.h"
 #include "dll_record.h"
 #include "notice_dlg.h"
@@ -468,7 +469,8 @@ static LRESULT CALLBACK AiChatWndProc(HWND hwnd, UINT msg,
             WS_POPUP | TTS_ALWAYSTIP | TTS_NOPREFIX,
             0, 0, 0, 0, hwnd, NULL, NULL, NULL);
         if (nd->hTooltip) {
-            SendMessage(nd->hTooltip, TTM_SETMAXTIPWIDTH, 0, 400);   /* a long status wraps */
+            SendMessage(nd->hTooltip, TTM_SETMAXTIPWIDTH, 0,
+                        ns_scale(400, nd->dpi));   /* a long status wraps */
             ai_chat_add_tooltip(nd->hTooltip, nd->hNewChatBtn,
                 "New chat\nClear the conversation and start fresh.");
             ai_chat_add_tooltip(nd->hTooltip, nd->hSaveBtn,
@@ -579,6 +581,7 @@ static LRESULT CALLBACK AiChatWndProc(HWND hwnd, UINT msg,
                 /* The header status in full (it may be ellipsised there),
                  * as the ANSI text the tooltip control takes. */
                 const char *full = ai_chat_header_text(d, NULL);
+                d->tooltip_buf[0] = '\0';
                 int wn = full ? MultiByteToWideChar(CP_UTF8, 0, full, -1, NULL, 0) : 0;
                 wchar_t *wbuf = wn > 0
                     ? (wchar_t *)malloc((size_t)wn * sizeof(wchar_t)) : NULL;
@@ -2157,7 +2160,7 @@ next_coalesce:;
              * one-word status inside ai_chat_paint_header() is the only piece
              * that's conditional on d->activity.phase. */
             PAINTSTRUCT ps;
-            ai_chat_header_sync(d); /* the name's room follows the word */
+            ai_chat_header_sync(d); /* the status tip follows the status */
             HDC hdc = BeginPaint(hwnd, &ps);
             ai_chat_paint_header(d, hdc);
             ai_chat_paint_status_line(d, hdc);
@@ -2415,6 +2418,19 @@ void ai_chat_init(HINSTANCE hInstance)
     RegisterClassEx(&wc);
 }
 
+/* The window title: "AI Assist - <session name>" (just "AI Assist" with no
+ * name). Only the undocked window shows it; set it as Unicode, since the
+ * window class is ANSI and a profile name may not be ASCII. */
+static void ai_chat_set_window_title(AiChatData *d)
+{
+    if (!d || !d->hwnd) return;
+    char title[300];
+    wchar_t wtitle[300];
+    ai_window_title(d->session_name, title, sizeof(title));
+    if (MultiByteToWideChar(CP_UTF8, 0, title, -1, wtitle, 300) > 0)
+        DefWindowProcW(d->hwnd, WM_SETTEXT, 0, (LPARAM)wtitle);
+}
+
 HWND ai_chat_show(HWND parent, const char *api_key, const char *provider,
                   const char *custom_url, const char *custom_model,
                   int paste_delay_ms, const char *font_name,
@@ -2509,6 +2525,8 @@ HWND ai_chat_show(HWND parent, const char *api_key, const char *provider,
             ai_conv_take(&initial_state->conv, &d->conv);
         ai_conv_reset(&d->conv);
         free(d);
+    } else {
+        ai_chat_set_window_title(d);
     }
 
     return hwnd;
@@ -2830,11 +2848,13 @@ static void do_session_switch(AiChatData *d,
     else
         d->system_notes[0] = '\0';
 
-    /* Remember the session name (the undocked window's title) */
+    /* Remember the session name and put it in the window title (only the
+     * undocked window shows one; the header carries no name). */
     if (session_name)
         strncpy(d->session_name, session_name, sizeof(d->session_name) - 1);
     else
         d->session_name[0] = '\0';
+    ai_chat_set_window_title(d);
 
     /* Reset transient UI state */
     d->indicator_pos = -1;

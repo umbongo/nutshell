@@ -31,7 +31,8 @@ HWND ai_chat_show(HWND parent, const char *api_key, const char *provider,
 /* Switch the AI chat to a different session's conversation.
  * Saves the current conversation, loads the new one, rebuilds the display.
  * If busy with an API call, the switch is deferred until the call completes.
- * session_name: profile name shown in the chat header (may be NULL). */
+ * session_name: profile name shown in the undocked window's title (may be
+ * NULL; the panel header shows none). */
 void ai_chat_switch_session(HWND hwnd,
                             AiSessionState *new_state,
                             Terminal *term, SessionIo *io,

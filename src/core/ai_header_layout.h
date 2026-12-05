@@ -17,6 +17,8 @@
 
 #include "ns_layout.h"
 
+#include <stddef.h>
+
 typedef struct {
     NsRect header;     /* the header row, as ai_panel_layout() tiles it */
     int pad;           /* inset from the header's left and right edges */
@@ -45,5 +47,11 @@ void ai_header_layout(const AiHeaderMeasure *m, AiHeaderLayout *out);
  * NULL when all are empty or NULL. */
 const char *ai_header_status_pick(const char *transient, const char *voice_cue,
                                   const char *activity_word);
+
+/* The undocked panel's window title: "AI Assist - <session_name>", or just
+ * "AI Assist" when the name is NULL or empty. UTF-8, always NUL-terminated
+ * and truncated to `cap` (a name cut mid-character is cut at a character
+ * boundary). Returns the length written, 0 when out is NULL or cap is 0. */
+size_t ai_window_title(const char *session_name, char *out, size_t cap);
 
 #endif

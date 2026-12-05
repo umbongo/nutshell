@@ -68,6 +68,41 @@ int test_ai_header_layout_narrow_drops_status(void)
     TEST_END();
 }
 
+int test_ai_header_layout_slot_equal_to_min_is_kept(void)
+{
+    TEST_BEGIN();
+    AiHeaderMeasure m = base_measure(172);   /* buttons.x 44, slot 30 == min */
+    AiHeaderLayout l;
+    ai_header_layout(&m, &l);
+    ASSERT_EQ(l.status_shown, 1);
+    ASSERT_EQ(l.status.w, 30);
+    ASSERT_EQ(l.status_clipped, 1);
+    TEST_END();
+}
+
+int test_ai_window_title_names_the_session(void)
+{
+    TEST_BEGIN();
+    char b[64];
+    ai_window_title("prod-db", b, sizeof(b));
+    ASSERT_STR_EQ(b, "AI Assist - prod-db");
+    ai_window_title("", b, sizeof(b));
+    ASSERT_STR_EQ(b, "AI Assist");
+    ai_window_title(NULL, b, sizeof(b));
+    ASSERT_STR_EQ(b, "AI Assist");
+    ASSERT_EQ((int)ai_window_title("x", NULL, 8), 0);
+    ASSERT_EQ((int)ai_window_title("x", b, 0), 0);
+    /* Truncation stays terminated, and never splits a UTF-8 character. */
+    char s[16];
+    ASSERT_EQ((int)ai_window_title("prod-db", s, 14), 13);
+    ASSERT_STR_EQ(s, "AI Assist - p");
+    ai_window_title("\xC3\xA9t", s, 14);   /* cap cuts the e-acute in two */
+    ASSERT_STR_EQ(s, "AI Assist - ");
+    ai_window_title("ab", s, 5);
+    ASSERT_STR_EQ(s, "AI A");
+    TEST_END();
+}
+
 int test_ai_header_layout_no_status(void)
 {
     TEST_BEGIN();
@@ -90,6 +125,12 @@ int test_ai_header_layout_never_overlaps(void)
         AiHeaderLayout l;
         ai_header_layout(&m, &l);
         if (overlaps(l.status, l.buttons)) bad++;
+        if (hw >= m.buttons_w + 2 * m.pad && l.buttons.x < 0) bad++;
+        if (l.status_shown) {
+            if (l.status.w > m.status_w) bad++;
+            if (l.status_clipped != (l.status.w < m.status_w)) bad++;
+            if (l.status.x + l.status.w + m.gap > l.buttons.x) bad++;
+        }
         if (l.status.w > 0 &&
             (l.status.x < 0 || l.status.x + l.status.w > hw)) bad++;
         if (l.buttons.w > 0 && l.buttons.x + l.buttons.w > hw) bad++;

@@ -250,8 +250,7 @@ void ai_chat_draw_header_icon_button(LPDRAWITEMSTRUCT dis,
     ns_icon_draw(hdc, icon, &rc, fg, (UINT)dpi);
 }
 
-/* The one-word activity status the header shows next to the session name;
- * "" while idle. */
+/* The one-word activity status the header shows; "" while idle. */
 static const char *ai_chat_header_word(const AiChatData *d)
 {
     switch (d->activity.phase) {
@@ -289,11 +288,18 @@ static int ai_chat_header_widen(const char *u, wchar_t *w, int cap)
 
 #define HEADER_TEXT_MAX 300
 
+/* The activity dot's diameter, px; the width below and the paint both come
+ * from it. */
+static int ai_chat_header_dot_sz(const AiChatData *d)
+{
+    return ns_scale(6, d->dpi);
+}
+
 /* Width of the activity dot and the gap after it; 0 while idle. */
 static int ai_chat_header_dot_w(const AiChatData *d)
 {
     if (d->activity.phase == ACTIVITY_IDLE) return 0;
-    return ns_scale(6, d->dpi) + ns_scale(SP_XS, d->dpi);
+    return ai_chat_header_dot_sz(d) + ns_scale(SP_XS, d->dpi);
 }
 
 /* Header geometry, shared by ai_chat_relayout() (the buttons),
@@ -467,14 +473,21 @@ void ai_chat_header_invalidate(AiChatData *d)
     ai_chat_compute_layout(d, &l);
     RECT rc = ai_chat_to_RECT(l.header);
     InvalidateRect(d->hwnd, &rc, FALSE);
-    /* The status text may have changed: an open tip re-asks for it. */
+    /* The status text changed: an open tip re-asks for it. Sent only on a
+     * change, not on every heartbeat (FNV-1a of the picked text; 0 = none). */
     if (d->hTooltip) {
-        TOOLINFO ti;
-        memset(&ti, 0, sizeof(ti));
-        ti.cbSize = sizeof(ti);
-        ti.hwnd   = d->hwnd;
-        ti.uId    = (UINT_PTR)(STATUS_TOOL_BASE + STATUS_TOOL_HEADER);
-        SendMessage(d->hTooltip, TTM_UPDATE, 0, (LPARAM)&ti);
+        const char *t = ai_chat_header_text(d, NULL);
+        unsigned h = 0;
+        if (t) {
+            h = 2166136261u;
+            for (const unsigned char *p = (const unsigned char *)t; *p; p++)
+                h = (h ^ *p) * 16777619u;
+            if (h == 0) h = 1;
+        }
+        if (h != d->header_tip_hash) {
+            d->header_tip_hash = h;
+            SendMessage(d->hTooltip, TTM_UPDATE, 0, 0);
+        }
     }
 }
 
@@ -515,7 +528,7 @@ void ai_chat_paint_header(AiChatData *d, HDC hdc)
     COLORREF text_clr = theme_cr(tok->text_dim);
 
     if (dot_w > 0) {
-        int dot_sz = dot_w - ns_scale(SP_XS, d->dpi);
+        int dot_sz = ai_chat_header_dot_sz(d);
         int dot_x = hl.status.x;
         int dot_y = hl.status.y + (hl.status.h - dot_sz) / 2;
 
@@ -652,6 +665,8 @@ void ai_chat_apply_dpi(AiChatData *d, int dpi)
     if (dpi <= 0) dpi = 96;
     d->dpi = dpi;
 
+    if (d->hTooltip)
+        SendMessage(d->hTooltip, TTM_SETMAXTIPWIDTH, 0, ns_scale(400, dpi));
     d->hFont = ns_font(FONT_BODY, dpi);
 
     HFONT old_small = d->hSmallFont;

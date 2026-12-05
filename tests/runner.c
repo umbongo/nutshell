@@ -4961,6 +4961,8 @@ int test_ai_header_layout_status_starts_at_left_pad(void);
 int test_ai_header_layout_long_status_runs_to_buttons(void);
 int test_ai_header_layout_narrow_drops_status(void);
 int test_ai_header_layout_no_status(void);
+int test_ai_header_layout_slot_equal_to_min_is_kept(void);
+int test_ai_window_title_names_the_session(void);
 int test_ai_header_layout_never_overlaps(void);
 int test_ai_header_layout_null_arguments_do_nothing(void);
 int test_ai_header_status_pick(void);
@@ -10302,6 +10304,8 @@ int main(void) {
     failed += test_ai_header_layout_long_status_runs_to_buttons();
     failed += test_ai_header_layout_narrow_drops_status();
     failed += test_ai_header_layout_no_status();
+    failed += test_ai_header_layout_slot_equal_to_min_is_kept();
+    failed += test_ai_window_title_names_the_session();
     failed += test_ai_header_layout_never_overlaps();
     failed += test_ai_header_layout_null_arguments_do_nothing();
     failed += test_ai_header_status_pick();
