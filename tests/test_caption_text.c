@@ -45,6 +45,8 @@ int test_caption_bidi_removed(void)
     ASSERT_STR_EQ(o, "Nutshell - xyz");
     fmt("\xe2\x80\xae\x01", o, sizeof(o));
     ASSERT_STR_EQ(o, APP);
+    fmt("a\xd8\x9c" "b\xe2\x80\xa8" "c\xe2\x80\xa9" "d", o, sizeof(o));
+    ASSERT_STR_EQ(o, "Nutshell - abcd");
     TEST_END();
 }
 

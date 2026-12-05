@@ -113,8 +113,6 @@ int test_osc_two_queries_in_order(void)
     char buf[256];
     feed(t, "\x1b]10;?\x07\x1b]11;?\x07");
     size_t n = term_take_reply(t, buf, sizeof(buf));
-    const char *exp = "\x1b]10;rgb:cdcd/cdcd/d6d6\x07";
-    (void)exp;
     const char *e1 = "\x1b]10;rgb:cdcd/d6d6/f4f4\x07";
     const char *e2 = "\x1b]11;rgb:1e1e/1e1e/2e2e\x07";
     ASSERT_EQ((int)n, (int)(strlen(e1) + strlen(e2)));

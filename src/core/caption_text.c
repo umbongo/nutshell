@@ -14,7 +14,8 @@
 static int removed_cp(uint32_t cp)
 {
     return cp < 0x20u || cp == 0x7Fu || (cp >= 0x80u && cp <= 0x9Fu) ||
-           cp == 0x200Eu || cp == 0x200Fu ||
+           cp == 0x061Cu || cp == 0x200Eu || cp == 0x200Fu ||
+           cp == 0x2028u || cp == 0x2029u ||
            (cp >= 0x202Au && cp <= 0x202Eu) ||
            (cp >= 0x2066u && cp <= 0x2069u);
 }

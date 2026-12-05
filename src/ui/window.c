@@ -1146,7 +1146,9 @@ static void window_caption_refresh(HWND hwnd, bool force)
     wchar_t wide[512];
     int n = MultiByteToWideChar(CP_UTF8, 0, text, -1, wide, 512);
     if (n <= 0) return;
-    SetWindowTextW(hwnd, wide);
+    /* The window class is ANSI, so SetWindowTextW would thunk through the code
+     * page; DefWindowProcW stores the Unicode text and repaints the caption. */
+    (void)DefWindowProcW(hwnd, WM_SETTEXT, 0, (LPARAM)wide);
     memcpy(g_cap_text, text, sizeof(g_cap_text));
     g_cap_have_text = true;
 }
@@ -1169,8 +1171,12 @@ static void session_send_reply(Session *s)
     char buf[256];
     size_t n = term_take_reply(s->term, buf, sizeof(buf));
     if (n == 0 || !s->io.ctx) return;
-    if (s->io.write_reply) (void)s->io.write_reply(s->io.ctx, buf, n);
-    else if (s->io.write)  (void)s->io.write(s->io.ctx, buf, n);
+    int w = -1;
+    if (s->io.write_reply) w = s->io.write_reply(s->io.ctx, buf, n);
+    else if (s->io.write)  w = s->io.write(s->io.ctx, buf, n);
+    if (w < 0)
+        DLOG(DLOG_TERM, DLOG_DEBUG, s->log_id, "term.reply_dropped",
+             "bytes=%d", (int)n);
 }
 
 static Session *create_session(int rows, int cols) {
