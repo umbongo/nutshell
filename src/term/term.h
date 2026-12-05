@@ -223,7 +223,8 @@ void term_free(Terminal *term);
 /* A reconnect keeps the old screen: leaves the alternate screen if it is up,
  * scrolls every row from 0 to the later of the cursor's row and the last
  * non-blank screen row into the scrollback (term_scroll(), so the recycled
- * count and smart scrolling stay right; epoch is not bumped), and puts the
+ * count and smart scrolling stay right; the scroll itself does not bump
+ * epoch, leaving the alternate screen does, as always), and puts the
  * cursor at (0,0). NULL is tolerated. */
 void term_push_screen_to_scrollback(Terminal *term);
 /* Resize to rows x cols, reflowing the text. Returns false only when an

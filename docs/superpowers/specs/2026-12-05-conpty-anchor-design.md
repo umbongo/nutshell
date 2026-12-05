@@ -115,8 +115,9 @@ it makes reflow keep two-cell pairs whole (section 9).
 Terms: `T = old_screen_top` (`buffer.c:192`, the source index of the old screen's row 0). A
 row's **extent** is one past its last cell whose codepoint is not 0, scanned within
 `min(len, old_cols)`; a row is **blank** when its extent is 0. ConPTY repaints with
-`text ESC[K \r\n`, and EL does not lower `len`, so `len` cannot be trusted on a ConPTY screen
-(2026-10-18 spec, Problem); written spaces count as content. The scan is a new static helper
+`text ESC[K \r\n`. `len` cannot be trusted as the extent: after a reflow it may cover trailing
+erased cells (the continuation rule copies full rows and sets `len` past them), and the reflow
+counts content by codepoint (2026-10-18 spec, Problem); written spaces count as content. The scan is a new static helper
 `term_row_extent(const TermRow *row, int old_cols)`; any non-zero codepoint counts, so a future
 wide-character continuation sentinel counts as content with no change.
 
@@ -487,7 +488,7 @@ line. Native tests call `term_resize()` directly: no throttle is involved unless
   cursor row 3.
 - **Shrink, content below the cursor pushes the cursor's row out**: cursor row 5, text on row
   20; to 14: `excess` 7, row 0 is old row 7, cursor clamped to row 0 (pinned; unprobed).
-- **Stale `len`**: a row written 60 wide, then `\r` + `ab` + `ESC[K` (EL leaves `len` 60), has
+- **Stale `len`**: a row written 60 wide, then `\r` + `ab` + `ESC[K` (`len` forced to 60, as a reflow can leave it), has
   extent 2: a narrowing to 30 columns gives it one row, not two; a prompt `PS C:\>` with stale
   `len` 60 and the cursor at column 8 keeps column 8; a row of zero cells is blank.
 - **Straddle, height-only**: a 30-character line on 20 columns whose second row is screen row

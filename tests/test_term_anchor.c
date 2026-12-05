@@ -230,6 +230,8 @@ int test_anchor_top_stale_len_extent(void)
     ASSERT_TRUE(term_resize(t, 10, 30));
     ASSERT_EQ(t->cursor.row, 0);
     ASSERT_EQ(t->cursor.col, 8);
+    ASSERT_TRUE(row_blank(t, 1));
+    ASSERT_FALSE(screen_row_wrapped(t, 1));
     term_free(t);
 
     /* a row of zero cells is blank, whatever its len says */
@@ -390,6 +392,8 @@ int test_anchor_top_scroll_offset_kept(void)
     ASSERT_TRUE(term_resize(t, 24, 3));
     view_top_text(t, buf, sizeof buf);
     ASSERT_STR_EQ(buf, "L06");
+    logical_row_text(t, term_view_to_logical(t, 1), buf, sizeof buf);
+    ASSERT_STR_EQ(buf, "4");
     term_free(t);
 
     /* a live view keeps following */

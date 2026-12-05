@@ -1410,7 +1410,6 @@ static int probe_scenario(const CpxScenario *s, unsigned long flags,
         return 1;
     }
     Terminal *term = term_init(s->old_rows, s->old_cols, 500);
-    if (term) term->anchor = TERM_ANCHOR_TOP;
     if (!term) {
         RPT("  [%s] term_init failed\n", who);
         local_pty_close(pty);
@@ -1418,6 +1417,7 @@ static int probe_scenario(const CpxScenario *s, unsigned long flags,
         (void)DeleteFileA(dump_path);
         return 1;
     }
+    term->anchor = TERM_ANCHOR_TOP;
 
     /* The scenario, drained at the old size. */
     static CpxView want0, got0, want1, got1, model1, model2;

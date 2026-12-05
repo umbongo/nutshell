@@ -152,8 +152,11 @@ void term_free(Terminal *term) {
 
 /* One past the last cell of the row, within min(len, old_cols), whose
  * codepoint is not 0; 0 means the row is blank. ConPTY repaints with
- * `text ESC[K CR LF` and EL does not lower len, so on a ConPTY screen len
- * cannot be trusted; any non-zero codepoint counts, written spaces included. */
+ * `text ESC[K CR LF`. len cannot be trusted as the extent: after a reflow it
+ * may cover trailing erased cells (the continuation rule copies full rows and
+ * sets len past them), and the reflow counts content by codepoint. Any
+ * non-zero codepoint counts, written spaces included, and so would a future
+ * wide-character sentinel. */
 static int term_row_extent(const TermRow *row, int old_cols) {
     int n = row->len < old_cols ? row->len : old_cols;
     while (n > 0 && row->cells[n - 1].codepoint == 0) n--;
