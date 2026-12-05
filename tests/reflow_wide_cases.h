@@ -7,10 +7,7 @@
 
 #include "term_extract.h"
 #include "term_wide.h"
-#include "unicode_width.h"
 #include <stdlib.h>
-
-#define RW_LEAD(cp) (cp)
 
 static void rw_feed(Terminal *t, const char *s)
 {

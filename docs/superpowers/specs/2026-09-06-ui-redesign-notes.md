@@ -1238,6 +1238,11 @@ Open, in priority order:
 - [ ] Wide characters: the parser gives every codepoint one cell, ConPTY and most terminals
       give East Asian wide characters and most emoji two, so such rows drift from the shell's
       idea of the cursor column. Pre-existing; needs a width table and two-cell rendering.
+- [ ] Combining-mark store, accepted and bounded (final review of the wide-character
+      branch, 2026-12-05): `find` in `src/term/term_wide.c` (lines 75-80) is a linear scan
+      of a row's entries, and a hostile mark load costs about 4.6x the cell memory with
+      every cell marked and about cols^2 compares per row on a resize. A last-hit cache or
+      sorted entries if it ever shows.
 - [ ] v1.3.5 follow-ups (combined close-out build of 2026-11-28; hand checks in
       `docs/test-log/v1.3.5-*.md`): an empty key path makes the SSH login ask for a
       passphrase and report "Wrong passphrase for ." (found in the Settings review; FIXED in the

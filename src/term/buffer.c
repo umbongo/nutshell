@@ -337,9 +337,7 @@ static bool term_reflow_buffer(
                 TermCell cell = old_row->cells[c];
                 int unit_w = 1;
                 if (cell.codepoint == TERM_CELL_CONT) {
-                    bool has_lead = c > 0 &&
-                        old_row->cells[c - 1].codepoint != TERM_CELL_CONT &&
-                        uc_width(old_row->cells[c - 1].codepoint) == 2;
+                    bool has_lead = c > 0 && term_cell_is_lead(&old_row->cells[c - 1]);
                     if (has_lead) {
                         if (i == cursor_logical && c == cur_col) {
                             new_cursor_row = lead_row;
@@ -382,7 +380,7 @@ static bool term_reflow_buffer(
                         cont.codepoint = TERM_CELL_CONT;
                         out->cells[cur_new_col + 1] = cont;
                     }
-                    if (cell.codepoint != 0 &&
+                    if (cell.codepoint != 0 && old_row->marks &&
                         term_marks_copy(old_row, c, out, cur_new_col) != 0) {
                         term_ring_free(new_lines, new_capacity);
                         return false;

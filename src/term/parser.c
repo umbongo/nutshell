@@ -100,6 +100,13 @@ static void row_erase_head_len(TermRow *row, int last) {
     if (row->len <= last + 1) row->len = 0;
 }
 
+/* The column an erase from `from` really starts at: the lead's, when `from`
+ * is the continuation of a pair (the erase blanks the whole pair). */
+static int row_erase_start(const TermRow *row, int cols, int from) {
+    if (from > 0 && from < cols && row->cells[from].codepoint == TERM_CELL_CONT) return from - 1;
+    return from;
+}
+
 /* Blank cells [from, to) of a row with the current attributes, drop their
  * marks (the whole store, and the pad flag, when the range is the row) and
  * make the pairs the erase cut whole again (spec 6.4's helper table). len is
@@ -215,6 +222,9 @@ static void term_put_char(Terminal *term, uint32_t c) {
             prow->cells[cols - 1].codepoint = 0u;
             if (prow->marks) term_marks_clear(prow, cols - 1, cols);
             term_row_fix_pairs(prow, cols, cols - 1, cols);
+            /* wide_pad may stay set when the next wrap stays on this row
+             * (the cursor on the last row of a region) or after a partial
+             * erase: harmless, the flagged cell is blank either way. */
             prow->wide_pad = true;
             prow->dirty = true;
         }
@@ -653,9 +663,10 @@ static void handle_csi(Terminal *term, char final, bool after_home) {
                     term->erase_seq++;
                 TermRow *cr0 = get_screen_row(term, term->cursor.row);
                 if (cr0) {
+                    int est = row_erase_start(cr0, term->cols, term->cursor.col);
                     row_erase(term, cr0, term->cursor.col, term->cols);
                     row_erase_tail_len(cr0, term->cursor.col);
-                    if (term->cursor.col == 0) cr0->wrapped = false;   /* whole row erased */
+                    if (est == 0) cr0->wrapped = false;   /* whole row erased */
                     cr0->dirty = true;
                 }
                 for (int r = term->cursor.row + 1; r < term->rows; r++) {
@@ -732,6 +743,7 @@ static void handle_csi(Terminal *term, char final, bool after_home) {
                 else if (n == 1) end = cc + 1; // Start to cursor
                 // n=2 is entire line (0 to cols)
 
+                int est = row_erase_start(row, term->cols, start);
                 int eff = row_erase(term, row, start, end);
                 if (n == 1) row_erase_head_len(row, eff - 1);
                 else        row_erase_tail_len(row, start);   /* EL 0 and EL 2 */
@@ -739,7 +751,7 @@ static void handle_csi(Terminal *term, char final, bool after_home) {
                  * 2026-10-20 section 2.4): EL 2, EL 0 from column 0, or EL 1
                  * to the last column. Cursor motion never touches the flag -- readline moves
                  * onto a continuation row with a bare LF and back with CUU. */
-                if (n == 2 || (n == 0 && cc == 0)
+                if (n == 2 || (n == 0 && est == 0)
                     || (n == 1 && eff >= term->cols)) row->wrapped = false;
                 row->dirty = true;
             }

@@ -697,6 +697,44 @@ int test_runcmd_cut_multibyte(void)
     TEST_END();
 }
 
+int test_runcmd_cut_combining_marks(void)
+{
+    TEST_BEGIN();
+    /* cap 100: head 75 bytes, tail 25. U+0301 is "\xCC\x81", width 0. */
+    char text[401];
+    RunCmdCapture c;
+    memset(text, 'a', 400);
+    text[400] = '\0';
+
+    /* The head cut falls between e (byte 74) and its mark (bytes 75-76):
+     * the base goes with its marks, so the head stops before it. */
+    text[74] = 'e';
+    text[75] = '\xCC';
+    text[76] = '\x81';
+    memset(&c, 0, sizeof c);
+    runcmd_cut(text, 400, 100, &c);
+    ASSERT_EQ((int)c.head_len, 74);
+    ASSERT_TRUE(utf8_whole(c.head));
+    ASSERT_EQ((int)(c.head_len + c.tail_len + c.omitted_bytes), 400);
+    free(c.head);
+    free(c.tail);
+
+    /* The tail cut falls on the mark itself (byte 375): the tail starts
+     * after it, not on a mark with no base. */
+    memset(text, 'a', 400);
+    text[374] = 'e';
+    text[375] = '\xCC';
+    text[376] = '\x81';
+    memset(&c, 0, sizeof c);
+    runcmd_cut(text, 400, 100, &c);
+    ASSERT_EQ((int)c.tail_len, 23);
+    ASSERT_EQ((int)c.tail[0], 'a');
+    ASSERT_EQ((int)(c.head_len + c.tail_len + c.omitted_bytes), 400);
+    free(c.head);
+    free(c.tail);
+    TEST_END();
+}
+
 int test_runcmd_cut_replaces_and_edges(void)
 {
     TEST_BEGIN();

@@ -51,6 +51,9 @@ void term_marks_free(TermRow *row);
  * Does nothing in a row of fewer than 2 columns; never changes row->len. */
 void term_row_fix_pairs(TermRow *row, int cols, int from, int to);
 
+/* Whether the cell is the lead of a wide pair: a codepoint of width 2. */
+bool term_cell_is_lead(const TermCell *c);
+
 /* col - 1 when col is a continuation after a lead, else col. */
 int term_unit_start(const TermRow *row, int cols, int col);
 
@@ -68,8 +71,8 @@ int term_row_text_cols(const TermRow *row, int cols);
 
 /* Whether the cell at (screen_row, col) is part of the cursor's character: the
  * cursor is visible, the view is at the live screen (scrollback_offset 0), the
- * rows match and both columns have the same unit start (the cursor's column
- * is clamped to the last column when a wrap is pending). */
+ * rows match and both columns have the same unit start. A pending wrap (the
+ * cursor column at cols) draws no cursor. */
 bool term_cell_has_cursor(const Terminal *term, int screen_row, int col);
 
 /* Spec 6.1's invariant over every live row and the saved primary screen's:

@@ -1,5 +1,6 @@
 #include "test_framework.h"
 #include "ai_prompt.h"
+#include "term_wide.h"
 #include <string.h>
 #include <stdlib.h>
 #include <limits.h>
@@ -207,17 +208,18 @@ int test_ai_context_clamp_lines_above_max(void) {
 
 int test_ai_context_buf_size_typical(void) {
     TEST_BEGIN();
-    /* 1000 lines * (80*4 + 1) + 1 = 321001 — 4 bytes/cell worst-case UTF-8 */
-    ASSERT_EQ(ai_context_buf_size(1000, 80), (size_t)321001);
+    /* 1000 lines * (80*TERM_CELL_TEXT_MAX + 1) + 1: a base and 16 marks per cell */
+    ASSERT_EQ(ai_context_buf_size(1000, 80), (size_t)1000 * (80u * (size_t)TERM_CELL_TEXT_MAX + 1u) + 1u);
     TEST_END();
 }
 
 int test_ai_context_buf_size_cols_floor(void) {
     TEST_BEGIN();
     /* cols <= 0 should use the 80-column floor */
-    ASSERT_EQ(ai_context_buf_size(1000, 0), (size_t)321001);
-    ASSERT_EQ(ai_context_buf_size(1000, -1), (size_t)321001);
-    ASSERT_EQ(ai_context_buf_size(1000, -500), (size_t)321001);
+    size_t at80 = ai_context_buf_size(1000, 80);
+    ASSERT_EQ(ai_context_buf_size(1000, 0), at80);
+    ASSERT_EQ(ai_context_buf_size(1000, -1), at80);
+    ASSERT_EQ(ai_context_buf_size(1000, -500), at80);
     TEST_END();
 }
 
@@ -265,7 +267,7 @@ int test_ai_context_buf_size_no_overflow(void) {
 
 int test_ai_context_buf_size_utf8_worst_case(void) {
     TEST_BEGIN();
-    ASSERT_TRUE(ai_context_buf_size(10, 80) >= (size_t)10 * (80u * 4u + 1u) + 1u);
+    ASSERT_TRUE(ai_context_buf_size(10, 80) >= (size_t)10 * (80u * (size_t)TERM_CELL_TEXT_MAX + 1u) + 1u);
     ASSERT_TRUE(ai_context_buf_size(1, 1) >= (size_t)6);
     ASSERT_EQ(ai_context_buf_size(AI_CONTEXT_LINES_MAX, 1000), AI_CONTEXT_BYTES_MAX);
     TEST_END();

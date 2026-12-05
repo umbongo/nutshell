@@ -1958,6 +1958,9 @@ int test_term_at_prompt_wide(void) {
     const char *p = "\xE4\xB8\xAD\xE6\x96\x87$ ";
     term_process(t, p, strlen(p));
     ASSERT_EQ(term_at_prompt(t), 1);
+    char text[64];
+    ASSERT_EQ(term_cursor_row_prompt_text(t, text, sizeof text), 1);
+    ASSERT_STR_EQ(text, "??$ ");   /* one ? per wide character */
     term_free(t);
     TEST_END();
 }

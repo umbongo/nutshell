@@ -917,7 +917,7 @@ int test_extract_last_n_wide_and_marks(void) {
     TEST_END();
 }
 
-int test_extract_padded_wrap_joins(void) {
+int test_extract_last_n_joins_across_wide_pad(void) {
     TEST_BEGIN();
     Terminal *t = term_init(4, 10, 10);
     wx_feed(t, "aaaaaaaaa\xE4\xB8\xAD" "b");

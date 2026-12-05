@@ -949,6 +949,7 @@ static int describe_cursor_row(const Terminal *term, char *buf, size_t buf_size,
     for (int i = 0; i < col && pos + 5 < buf_size; i++) {
         uint32_t cp = row->cells[i].codepoint;
         if (cp == TERM_CELL_CONT) continue;     /* one entry per wide character */
+        if (row->wide_pad && i == term->cols - 1) continue;   /* the pad is not text */
         if (cp == 0) cp = ' ';
         if (cp >= 0x20 && cp < 0x7F) {
             buf[pos++] = (char)cp;

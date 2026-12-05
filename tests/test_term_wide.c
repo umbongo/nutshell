@@ -896,6 +896,33 @@ int test_wide_erase_len_and_wrap_on_effective_end(void) {
     TEST_END();
 }
 
+int test_wide_erase_unwrap_on_effective_start(void) {
+    TEST_BEGIN();
+    /* The cursor backs onto a continuation: the erase really starts at the
+     * lead in column 0, so the whole row goes and the soft wrap with it. */
+    Terminal *t = term_init(5, 10, 10);
+    feed(t, "aaaaaaaaaa" ZHONG "\b\x1b[K");
+    ASSERT_EQ(srow(t, 1)->len, 0);
+    ASSERT_FALSE(srow(t, 1)->wrapped);
+    ASSERT_TRUE(term_check_pairs(t));
+    term_free(t);
+
+    t = term_init(5, 10, 10);
+    feed(t, "aaaaaaaaaa" ZHONG "\b\x1b[J");
+    ASSERT_EQ(srow(t, 1)->len, 0);
+    ASSERT_FALSE(srow(t, 1)->wrapped);
+    ASSERT_TRUE(term_check_pairs(t));
+    term_free(t);
+
+    /* A lead at column 1 keeps its row's wrap: the erase starts at 1. */
+    t = term_init(5, 10, 10);
+    feed(t, "aaaaaaaaaaa" ZHONG "\b\x1b[K");
+    ASSERT_TRUE(srow(t, 1)->wrapped);
+    ASSERT_EQ(srow(t, 1)->len, 1);
+    term_free(t);
+    TEST_END();
+}
+
 int test_wide_ich_dch_marked_cells(void) {
     TEST_BEGIN();
     Terminal *t = term_init(5, 10, 10);
