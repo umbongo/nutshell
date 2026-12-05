@@ -1504,7 +1504,13 @@ next_coalesce:;
         if (wParam == 2 && (src != d->active_state || took_calls)) {
             AiConversation *oc = ai_chat_owner_conv(d, src);
             ai_conv_take(oc, &resp_stream->conv);
-            if (src != d->active_state) src->valid = 1;
+            if (src != d->active_state) {
+                src->valid = 1;
+                /* A background reply records its measure too (spec 6.2:
+                 * the ratio is per conversation, from its last reply). */
+                ai_conv_record_input_ratio(oc, rmsg->input_tokens,
+                                           rmsg->sent_estimate);
+            }
             /* The turn is still open, so the flush queues nothing until the
              * results are stored; notes that cannot be stored stay queued, in
              * order. */

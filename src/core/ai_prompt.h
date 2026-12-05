@@ -793,7 +793,8 @@ int ai_model_context_limit(const char *model);
  * what a request body sends: every message's text, and for a conversation
  * with tool turns also what ai_tool_wire_bytes() adds (the calls' ids, names
  * and inputs, the answers' ids and framing, the JSON around them). A
- * conversation with no tool turns counts its text alone, as it always did. */
+ * conversation with no tool turns counts its text alone, as it always did.
+ * Covers message 0 plus the sent part (from sent_from), as a request does. */
 int ai_context_estimate_tokens(const AiConversation *conv);
 
 /* The bytes a request body adds around the text of the tool turns, so the
@@ -805,7 +806,8 @@ int ai_context_estimate_tokens(const AiConversation *conv);
  * a conversation with neither. The turns' content and notes are not counted
  * here. age_keep > 0: a run_command part that runcmd_part_ages() says is aged
  * with that many newest command rounds kept is counted as the stub (the size
- * of a request once the coming append has aged it); 0: parts as stored. */
+ * of a request once the coming append has aged it); 0: parts as stored.
+ * Covers message 0 plus the sent part (from sent_from). */
 #define AI_TOOL_WIRE_CALL 64u  /* the JSON around one tool_use / tool_calls entry (the larger form) */
 #define AI_TOOL_WIRE_PART 52u  /* the JSON around one tool_result / "tool" message */
 #define AI_TOOL_WIRE_MSG  32u  /* the message around a tool turn's blocks */

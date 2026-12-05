@@ -236,7 +236,8 @@ int ai_chat_launch_stream_thread(AiChatData *d, const char *src)
                  "from=%d to=%d tokens=%d limit=%d", from_before,
                  d->conv.sent_from,
                  ai_send_scaled_tokens(&d->conv, budget.snapshot_len),
-                 d->context_limit);
+                 d->context_limit > 0 ? d->context_limit
+                                      : AI_CONTEXT_LIMIT_FALLBACK);
             ai_chat_rebuild_display(d);
         }
     }

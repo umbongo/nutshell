@@ -64,7 +64,8 @@ int ai_conv_drop_open_tool_turn(AiConversation *conv);
  * turn whose parts answer every call once, ids matching, and no id repeated
  * within the turn (a run of parts-less
  * AI_ROLE_TOOL messages, each one part with its tool_call_id, counts as that
- * one turn), before any other turn; no AI_ROLE_TOOL turn follows anything but
+ * one turn), before any other turn; it checks message 0 and the sent part
+ * (from sent_from) only, the older turns are not sent; no AI_ROLE_TOOL turn follows anything but
  * such an assistant turn; no open assistant turn ends the conversation.
  * Every request body builder returns 0 when this is 0. NULL gives 0. */
 int ai_conv_tool_pairs_well_formed(const AiConversation *conv);

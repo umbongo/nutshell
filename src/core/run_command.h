@@ -432,7 +432,7 @@ size_t runcmd_quoted_row(const char *command, char *out, size_t cap);
  * the append about to happen will age (a command round with at least
  * RUNCMD_AGE_ROUNDS - 1 command rounds after it) is counted as the stub, which
  * is what the next request carries (the append being a command round). NULL conv: tools and snapshot only.
- * provider may be NULL. */
+ * provider may be NULL. Covers message 0 plus the sent part (from sent_from). */
 size_t runcmd_request_estimate(const AiConversation *conv, const char *provider,
                                size_t tools_json_len, size_t snapshot_len);
 

@@ -286,22 +286,28 @@ int test_send_window_snapshot_turn_always_sent(void)
     TEST_BEGIN();
     AiConversation c;
     ASSERT_EQ(make_conv(&c, 5, 4000), 0);
-    AiSendBudget b = budget(10000);
-    ASSERT_EQ(ai_send_window_advance(&c, &b), 1);
     ASSERT_EQ(ai_conv_add(&c, AI_ROLE_USER, "what is on the screen"), 0);
+    /* The launch's order (ai_chat_send.c): freeze the snapshot on the typed
+     * turn, then move the marker, however tight the budget is. */
     const char snap[] = "SNAPSHOT-TEXT-OF-THE-SCREEN";
-    ASSERT_EQ(ai_conv_freeze_snapshot(&c, snap, sizeof(snap) - 1, 0), 0);
+    ASSERT_EQ(ai_conv_freeze_snapshot(&c, snap, sizeof(snap) - 1, 1), 0);
+    AiSendBudget b = budget(1000);
+    b.snapshot_len = c.snapshot_len;
+    ASSERT_EQ(ai_send_window_advance(&c, &b), 1);
     ASSERT_TRUE(c.snapshot_msg >= ai_conv_sent_start(&c));
+    const char tools[] = "[{\"type\":\"function\",\"function\":{\"name\":\"run_command\","
+                         "\"parameters\":{\"type\":\"object\"}}}]";
     AiBodyFrame f;
     memset(&f, 0, sizeof(f));
-    f.snapshot = c.snapshot;
+    ai_conv_snapshot_frame(&c, &f);
     f.delim = "DELIM";
-    f.snapshot_at = c.snapshot_msg + 1;
+    ASSERT_TRUE(f.snapshot_at > 0);
     char *buf = (char *)malloc(65536);
     ASSERT_NOT_NULL(buf);
-    size_t n = ai_build_request_body_frame(&c, NULL, NULL, &f, buf, 65536, 0, "openai");
+    size_t n = ai_build_request_body_frame(&c, NULL, tools, &f, buf, 65536, 0, "openai");
     ASSERT_TRUE(n > 0);
     ASSERT_TRUE(strstr(buf, "SNAPSHOT-TEXT-OF-THE-SCREEN") != NULL);
+    ASSERT_TRUE(strstr(buf, "what is on the screen") != NULL);
     free(buf);
     ai_conv_reset(&c);
     TEST_END();

@@ -471,7 +471,8 @@ unsigned __stdcall ai_chat_stream_thread_proc(void *raw_arg)
     char final_content[AI_MSG_MAX] = "";
     char final_thinking[AI_MSG_MAX] = "";
     int total_input_tokens = 0, total_output_tokens = 0;
-    int last_sent_estimate = 0;   /* the last request's own estimate (the send marker's ratio) */
+    int last_sent_estimate = 0;   /* the latest request's own estimate */
+    int reported_estimate = 0;    /* the estimate of the request whose count won (the marker's ratio) */
     int loop_done = 0;
     int line_skip_noted = 0;   /* the "line skipped" row went out (once per stream) */
     int reply_stored = 0;   /* the normal end's ai_conv_add() of the reply took */
@@ -601,7 +602,8 @@ unsigned __stdcall ai_chat_stream_thread_proc(void *raw_arg)
 
         /* Accumulate token counts (last non-zero value wins) */
         if (ctx.input_tokens > 0)
-            total_input_tokens = ctx.input_tokens;
+            { total_input_tokens = ctx.input_tokens;
+              reported_estimate = last_sent_estimate; }
         if (ctx.output_tokens > 0)
             total_output_tokens = ctx.output_tokens;
 
@@ -979,7 +981,7 @@ unsigned __stdcall ai_chat_stream_thread_proc(void *raw_arg)
         post_response_ex(s, 2, final_content, final_thinking,
                          total_input_tokens, total_output_tokens, reply_stored,
                          handoff_calls, handoff_n, handoff_fetch_registered,
-                         last_sent_estimate);
+                         reported_estimate);
         handoff_calls = NULL;   /* the message owns them now, posted or freed */
     }
 
