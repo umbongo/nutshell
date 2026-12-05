@@ -664,10 +664,11 @@ void term_clear_title(Terminal *term) {
     term->title_seq++;
 }
 
-/* RIS (ESC c): leave the alternate screen, then blank the primary screen and
- * put every piece of state the parser keeps back to its term_init value. The
- * scrollback and the window title stay (xterm keeps both). */
+/* Back to the ground state between sequences: no half-read CSI, string or
+ * UTF-8 sequence carries into the text that follows. Called before
+ * Nutshell's own status lines and at a reconnect. */
 void term_reset_parser(Terminal *term) {
+    if (!term) return;
     term->state = TERM_STATE_NORMAL;
     term->csi_param_count = 0;
     term->csi_sub_mask = 0;
@@ -681,6 +682,9 @@ void term_reset_parser(Terminal *term) {
     term->utf8_hi = 0xBF;
 }
 
+/* RIS (ESC c): leave the alternate screen, then blank the primary screen and
+ * put every piece of state the parser keeps back to its term_init value. The
+ * scrollback and the window title stay (xterm keeps both). */
 void term_reset(Terminal *term) {
     if (!term) return;
     term_alt_screen_exit(term);
