@@ -1572,9 +1572,9 @@ static FILE *open_session_log(Session *s, const char *name, const char *hostname
                              "in Settings.\x1b[0m\r\n",
                              path, why ? why : "unknown error");
             if (n > 0)
-                term_process(s->term, line,
-                             (size_t)(n < (int)sizeof(line) ? n
-                                      : (int)sizeof(line) - 1));
+                term_say(s->term, line,
+                         (size_t)(n < (int)sizeof(line) ? n
+                                  : (int)sizeof(line) - 1));
         }
     }
     return f;
