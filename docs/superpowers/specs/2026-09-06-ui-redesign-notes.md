@@ -997,6 +997,13 @@ Open, in priority order:
       "up to 5 s per write" is wrong.
 - [ ] The AI assistant cannot run queued commands while the session is inside tmux; they
       run only after tmux is closed (maintainer, 2026-11-25, *reported*, not investigated).
+- [ ] The AI assistant changes Nutshell's own settings when asked (maintainer, 2026-12-05: "i want AI
+      to be able to control its own settings in nutshell. if a person asks for a change to how
+      nutshell operates it should be enacted upon"). A new tool that reads and writes the
+      settings, applied at once as Settings > Save does. Needs its own spec first: which settings
+      it may touch, and the guardrails for the ones that widen what the AI may do (the approval
+      level, Auto-approve, the full-screen typing switch, keys and endpoints), which should need
+      the user's confirmation in the panel rather than the model's word alone.
 - [ ] AI panel: find a way to stop the conversation becoming full (maintainer, 2026-11-25,
       with a screenshot: "[conversation full: 1 tool call(s) not run; start a New Chat]" at
       23.8k of 1000k tokens, mid-task, the model's last tool call dropped). The limit is the
