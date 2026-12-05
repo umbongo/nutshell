@@ -1088,7 +1088,8 @@ int test_term_esc_inter_controls_and_ends(void) {
         t = term_init(24, 80, 20);
         feed_mode(t, "\x1b(\xc3Z", split);
         ASSERT_EQ(t->state, TERM_STATE_NORMAL);
-        ASSERT_TRUE(cp(t, 0, 0) == (uint32_t)'Z' || cp(t, 0, 1) == (uint32_t)'Z');
+        ASSERT_EQ(cp(t, 0, 0), (uint32_t)'Z');
+        ASSERT_TRUE(cp(t, 0, 1) == 0 || cp(t, 0, 1) == (uint32_t)' ');
         term_free(t);
     }
     TEST_END();

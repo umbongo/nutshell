@@ -1493,7 +1493,7 @@ int test_term_sb_grow_failure_selection_matches_full_ring(void);
 int test_term_sb_guard_select_all_null_row(void);
 int test_term_sb_guard_scroll_dirty_null_row(void);
 int test_term_sb_guard_region_scroll_null_row(void);
-int test_term_sb_clear_keeps_rows(void);
+int test_term_sb_clear_switch_off_keeps_on_frees(void);
 int test_term_sb_limit_100(void);
 int test_term_sb_limit_50000(void);
 int test_term_sb_free_all_states(void);
@@ -6833,7 +6833,7 @@ int main(void) {
     failed += test_term_sb_guard_select_all_null_row();
     failed += test_term_sb_guard_scroll_dirty_null_row();
     failed += test_term_sb_guard_region_scroll_null_row();
-    failed += test_term_sb_clear_keeps_rows();
+    failed += test_term_sb_clear_switch_off_keeps_on_frees();
     failed += test_term_sb_limit_100();
     failed += test_term_sb_limit_50000();
     failed += test_term_sb_free_all_states();

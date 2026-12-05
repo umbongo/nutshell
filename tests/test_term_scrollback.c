@@ -637,7 +637,7 @@ int test_term_sb_guard_region_scroll_null_row(void)
     TEST_END();
 }
 
-int test_term_sb_clear_keeps_rows(void)
+int test_term_sb_clear_switch_off_keeps_on_frees(void)
 {
     TEST_BEGIN();
     Terminal *t = make_partly();
@@ -754,13 +754,17 @@ static int ed3_check_cleared(Terminal *t, const char *seq, int first_kept)
     uint64_t abs_cur = term_abs_cursor_line(t);
     uint64_t epoch = t->epoch;
     uint32_t eseq = t->erase_seq;
+    for (int r = 0; r < 5; r++) {
+        TermRow *dr = t->lines[term_screen_to_phys(t, r)];
+        if (dr) dr->dirty = false;
+    }
     feed(t, seq);
     int ok = t->lines_count == 5 && t->lines_start == 0
           && t->lines_recycled == recycled + (uint64_t)(before - 5);
     for (int i = 5; i < t->lines_capacity; i++) ok = ok && t->lines[i] == NULL;
     for (int r = 0; r < 5; r++) ok = ok && screen_reads(t, r, first_kept + r);
     ok = ok && t->cursor.row == crow && t->cursor.col == ccol
-          && term_abs_cursor_line(t) == abs_cur - (uint64_t)(before - 5) + (uint64_t)(before - 5)
+          && term_abs_cursor_line(t) == abs_cur
           && t->epoch == epoch && t->erase_seq == eseq
           && t->scrollback_offset == 0 && t->full_redraw_needed
           && term_dirty_row_flags(t, NULL, 0) == 5 && ring_ok(t);
@@ -848,6 +852,10 @@ int test_ed3_switch_off_ignores(void)
     Terminal *t = ed3_base(100, 30);
     t->ed3_clears = false;
     term_process(t, "", 0);
+    for (int r = 0; r < 5; r++) {
+        TermRow *dr = t->lines[term_screen_to_phys(t, r)];
+        if (dr) dr->dirty = false;
+    }
     unsigned char dirty0[5];
     term_dirty_row_flags(t, dirty0, 5);
     bool redraw = t->full_redraw_needed;

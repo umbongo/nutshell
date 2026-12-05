@@ -1117,7 +1117,7 @@ static void selection_tick(HWND hwnd)
  * again for every open tab after Settings saves. */
 static void apply_terminal_settings(Session *s) {
     if (!s || !s->term) return;
-    s->term->ed3_clears = g_config && g_config->settings.clear_erases_scrollback != 0;
+    s->term->ed3_clears = !g_config || g_config->settings.clear_erases_scrollback != 0;
 }
 
 static Session *create_session(int rows, int cols) {
