@@ -7,6 +7,7 @@
 #include "open_dir.h"
 #include "renderer.h"
 #include "term.h"
+#include "conpty_anchor.h"
 #include "session_io.h"
 #include "tabs.h"
 #include "xmalloc.h"
@@ -2299,6 +2300,16 @@ static void on_session_connect(const Profile *info) {
     Session *s = create_session(rows, cols);
     s->conn_profile  = *info; /* copy profile early — tab callbacks read it */
 
+    /* A local shell is ConPTY, so it is top-anchored from creation (its error
+     * text and every reconnect too); an SSH session is bottom while it
+     * connects and decided from the server's banner at WM_CONN_DONE. */
+    {
+        ProfileKind anchor_kind = profile_kind_of(info->kind);
+        s->term->anchor = (anchor_kind == PROFILE_KIND_SSH)
+            ? TERM_ANCHOR_BOTTOM
+            : session_anchor_for(anchor_kind, TOP_ANCHOR_AUTO, NULL);
+    }
+
     /* An explicit profile setting always wins: lock the platform so the
      * poll-site detector (below) never overwrites what the operator chose.
      * "auto" (and any unrecognised token) maps to CMD_PLATFORM_UNKNOWN,
@@ -2980,6 +2991,7 @@ static void on_status_click(int index, void *user_data, TabStatus status) {
         mouse_tracker_forget(&s->mouse);
         if (s->session_log) { fclose(s->session_log); s->session_log = NULL; }
         DLOG_EV(DLOG_GENERAL, DLOG_INFO, s->log_id, "session.reconnect");
+        if (s->term->anchor == TERM_ANCHOR_TOP) term_push_screen_to_scrollback(s->term);
 
         if (!is_local) {
             /* Re-populate password from config — it was zeroed after first auth */
@@ -5971,6 +5983,21 @@ static LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lPara
                 s->channel = job->channel;
                 job->ssh     = NULL;
                 job->channel = NULL;
+                /* The server's banner decides the anchor, before the
+                 * transport is published and the grid is synced. */
+                {
+                    const TopAnchorMode anchor_mode =
+                        top_anchor_mode_from_name(s->conn_profile.top_anchor);
+                    const char *anchor_banner = ssh_session_banner(s->ssh);
+                    s->term->anchor = session_anchor_for(PROFILE_KIND_SSH, anchor_mode,
+                                                         anchor_banner);
+                    char banner_log[SSH_BANNER_LOG_MAX + 1];
+                    ssh_banner_for_log(anchor_banner, banner_log, sizeof(banner_log));
+                    DLOG(DLOG_SSH, DLOG_INFO, s->log_id, "ssh.anchor",
+                         "mode=%s banner=%s anchor=%s",
+                         top_anchor_mode_name(anchor_mode), banner_log,
+                         s->term->anchor == TERM_ANCHOR_TOP ? "top" : "bottom");
+                }
                 /* H-3: the session's copy of the password is not needed
                  * until a reconnect, which re-reads it from the config. */
                 SecureZeroMemory(s->conn_profile.password,

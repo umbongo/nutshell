@@ -119,6 +119,26 @@ int test_profile_help_review_wording(void) {
     TEST_END();
 }
 
+int test_profile_help_resize_text(void) {
+    TEST_BEGIN();
+    const ProfileHelp *e = profile_help_get((int)PH_RESIZE);
+    ASSERT_NOT_NULL(e);
+    if (!e) { TEST_END(); }
+    ASSERT_STR_EQ(e->label, "Resize");
+    ASSERT_STR_EQ(e->text,
+        "What stays in place when the window is resized. A Windows server "
+        "(OpenSSH for Windows) redraws its screen from the top after a resize, "
+        "so the top line must stay put or the redraw overwrites lines. "
+        "Auto-detect does that when the server says it is OpenSSH for Windows. "
+        "Off keeps the bottom line in place, as before; On always keeps the "
+        "top line.");
+    ASSERT_TRUE(strstr(e->text, "Auto-detect") != NULL);
+    ASSERT_TRUE(strstr(e->text, "OpenSSH for Windows") != NULL);
+    ASSERT_EQ((int)strlen(e->text), 343);
+    ASSERT_TRUE(strlen(e->text) <= PROFILE_HELP_TEXT_MAX);
+    TEST_END();
+}
+
 /* Every field the form lets the user edit has a help entry, and the dialog
  * maps it: the editable controls named in resource.rc's Session Manager
  * dialog are looked up in session_manager.c's help map. */
@@ -169,8 +189,8 @@ int test_profile_help_every_editable_field_is_mapped(void) {
             line = nl ? nl + 1 : NULL;
         }
     }
-    /* Type, Name, Host, Port, User, Auth, Platform, Password, Key, Browse,
-     * Shell, AI notes: one per help entry. */
+    /* Type, Name, Host, Port, User, Auth, Platform, Resize, Password, Key,
+     * Browse, Shell, AI notes: one per help entry. */
     ASSERT_EQ(editable, (int)PH_COUNT);
     free(rc);
     free(src);

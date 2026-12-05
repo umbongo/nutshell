@@ -52,6 +52,7 @@ typedef struct {
      * need updating if the two ever needed to diverge. */
     char shell[1024];
     char platform[32]; // Device platform token: "auto" (default), "linux", "cisco-ios", ...
+    char top_anchor[16]; // "auto" (default), "off" or "on": SSH only, see conpty_anchor.h; 16 so a longer unknown token survives
 #ifndef AI_NOTES_MAX
 #define AI_NOTES_MAX 2560
 #endif

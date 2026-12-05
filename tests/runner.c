@@ -4525,6 +4525,18 @@ int test_profile_help_texts_shape(void);
 int test_profile_help_fields_say_what_empty_means(void);
 int test_profile_help_review_wording(void);
 int test_profile_help_every_editable_field_is_mapped(void);
+int test_profile_help_resize_text(void);
+/* test_conpty_anchor.c */
+int test_top_anchor_mode_names_round_trip(void);
+int test_top_anchor_mode_unknown_is_auto(void);
+int test_ssh_banner_is_windows_accepts(void);
+int test_ssh_banner_is_windows_rejects(void);
+int test_session_anchor_for_table(void);
+int test_ssh_banner_for_log(void);
+int test_config_profile_top_anchor_default_auto(void);
+int test_config_profile_top_anchor_roundtrip(void);
+int test_config_profile_top_anchor_missing_no_notice(void);
+int test_config_profile_top_anchor_unknown_kept(void);
 
 /* test_settings_layout.c */
 int test_sl_scale_identity_at_96(void);
@@ -9771,6 +9783,17 @@ int main(void) {
     failed += test_profile_help_fields_say_what_empty_means();
     failed += test_profile_help_review_wording();
     failed += test_profile_help_every_editable_field_is_mapped();
+    failed += test_profile_help_resize_text();
+    failed += test_top_anchor_mode_names_round_trip();
+    failed += test_top_anchor_mode_unknown_is_auto();
+    failed += test_ssh_banner_is_windows_accepts();
+    failed += test_ssh_banner_is_windows_rejects();
+    failed += test_session_anchor_for_table();
+    failed += test_ssh_banner_for_log();
+    failed += test_config_profile_top_anchor_default_auto();
+    failed += test_config_profile_top_anchor_roundtrip();
+    failed += test_config_profile_top_anchor_missing_no_notice();
+    failed += test_config_profile_top_anchor_unknown_kept();
     failed += test_settings_help_table_matches_enum();
     failed += test_settings_help_get_out_of_range();
     failed += test_settings_help_labels_and_pages();

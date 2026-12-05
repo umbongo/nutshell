@@ -710,6 +710,7 @@ Profile *config_profile_new(void)
     p->auth_type = AUTH_PASSWORD;
     field_copy(p->kind, sizeof(p->kind), "ssh");
     field_copy(p->platform, sizeof(p->platform), "auto");
+    field_copy(p->top_anchor, sizeof(p->top_anchor), "auto");
     return p;
 }
 
@@ -1188,6 +1189,11 @@ Config *config_load_report(const char *path, ConfigLoadReport *rep)
             if ((sv = json_obj_str(jp, "platform"))) {
                 field_copy(pr->platform, sizeof(pr->platform), sv);
             }
+            /* Missing key keeps "auto"; an unknown token is kept verbatim
+             * and read as Auto (top_anchor_mode_from_name). */
+            if ((sv = json_obj_str(jp, "top_anchor"))) {
+                field_copy(pr->top_anchor, sizeof(pr->top_anchor), sv);
+            }
             vec_push(&cfg->profiles, pr);
         }
     }
@@ -1509,6 +1515,9 @@ int config_save(const Config *cfg, const char *path)
         fputs(",\n", f);
         fputs("      \"platform\": ", f);
         fprint_json_str(f, pr->platform);
+        fputs(",\n", f);
+        fputs("      \"top_anchor\": ", f);
+        fprint_json_str(f, pr->top_anchor);
         fputs("\n    }", f);
         if (i + 1u < n) {
             fputc(',', f);
