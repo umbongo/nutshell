@@ -28,9 +28,14 @@ void dispatch_alt_stall_reset(DispatchAltStall *s);
 /* One tick. blocked_on_alt 0 resets and returns NULL. On the first blocked
  * call the time is recorded; once DISPATCH_ALT_STALL_MS has passed and the
  * message has not been shown, it is shown (returned) once: the OFF text when
- * fullscreen_typing is 0, else the ON text. NULL otherwise. */
+ * fullscreen_typing is 0, else the ON text. NULL otherwise.
+ * output_seen (terminal output arrived since the last tick) matters only with
+ * fullscreen_typing on: the 3 s then count silence, so the clock restarts at
+ * every output (a command that is still printing is not a stall). With the
+ * switch off it is ignored. */
 const char *dispatch_alt_stall_step(DispatchAltStall *s, int blocked_on_alt,
                                     int fullscreen_typing,
+                                    int output_seen,
                                     unsigned long long now_ms);
 
 #endif

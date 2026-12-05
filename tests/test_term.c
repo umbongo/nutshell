@@ -977,6 +977,21 @@ int test_term_alt_vim_row_fails(void) {
     TEST_END();
 }
 
+/* A row ending "<div>" with the cursor at its end and nothing after it passes
+ * on the alternate screen. Accepted by spec section 6.1: the row cannot be
+ * told from a prompt ending in ">", and the quiet wait plus the unambiguous
+ * check bound the risk. */
+int test_term_alt_row_ending_angle_bracket_accepted(void) {
+    TEST_BEGIN();
+    Terminal *t = term_init(24, 80, 100);
+    term_process(t, "\x1b[?1049h", 8);
+    term_process(t, "<div>", 5);
+    ASSERT_EQ(t->alt_screen_active, 1);
+    ASSERT_EQ(term_at_prompt_ex(t, 1), 1);
+    term_free(t);
+    TEST_END();
+}
+
 int test_term_main_screen_unchanged(void) {
     TEST_BEGIN();
     Terminal *t = term_init(24, 80, 100);

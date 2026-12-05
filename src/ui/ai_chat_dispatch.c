@@ -841,7 +841,7 @@ void ai_chat_dispatch_cancel(AiChatData *d, const char *status_msg, int notify,
      * away so the next thing the user types isn't swallowed by it. At a
      * primary prompt nothing is sent, as before. */
     if (notify && d->active_io && d->active_io->write && d->active_term &&
-        term_at_continuation_prompt(d->active_term))
+        term_at_continuation_prompt_ex(d->active_term, d->fullscreen_typing))
         d->active_io->write(d->active_io->ctx, "\x03", 1);
 
     if (status_msg) {
@@ -1074,7 +1074,9 @@ void ai_chat_dispatch_tick(AiChatData *d)
     dispatch_log_stall_if_due(d, batch);
 
     unsigned long seq = d->active_term->write_seq;
+    int output_arrived = 0;
     if (seq != d->dispatch_seq) {
+        output_arrived = 1;
         d->dispatch_seq = seq;
         d->dispatch_last_change_tick = GetTickCount();
         d->dispatch_await_echo = 0;
@@ -1099,10 +1101,17 @@ void ai_chat_dispatch_tick(AiChatData *d)
          * (dispatch_alt_stall.h). Leaving the alternate screen, a send,
          * a cancel or the batch ending resets the tracker. */
         {
+            /* Not while the continuation report below fires, and with the
+             * switch on not while an echo is awaited (the dispatcher's own
+             * send is still landing). */
             int blocked_on_alt = chat_approval_next_approved(&batch->q) >= 0 &&
-                                 d->active_term->alt_screen_active;
+                                 d->active_term->alt_screen_active &&
+                                 !(d->fullscreen_typing && d->dispatch_await_echo) &&
+                                 !term_at_continuation_prompt_ex(
+                                     d->active_term, d->fullscreen_typing);
             const char *alt_msg = dispatch_alt_stall_step(
                 &d->alt_stall, blocked_on_alt, d->fullscreen_typing,
+                output_arrived,
                 (unsigned long long)GetTickCount64());
             if (alt_msg) {
                 chat_msg_append(&d->msg_list, CHAT_ITEM_STATUS, alt_msg);

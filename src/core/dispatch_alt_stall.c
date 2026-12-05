@@ -12,6 +12,7 @@ void dispatch_alt_stall_reset(DispatchAltStall *s)
 
 const char *dispatch_alt_stall_step(DispatchAltStall *s, int blocked_on_alt,
                                     int fullscreen_typing,
+                                    int output_seen,
                                     unsigned long long now_ms)
 {
     if (!s) return NULL;
@@ -24,6 +25,7 @@ const char *dispatch_alt_stall_step(DispatchAltStall *s, int blocked_on_alt,
         s->shown = 0;
         s->since_ms = now_ms;
     }
+    if (fullscreen_typing && output_seen) s->since_ms = now_ms;
     if (s->shown) return NULL;
     if (now_ms - s->since_ms < DISPATCH_ALT_STALL_MS) return NULL;
     s->shown = 1;
