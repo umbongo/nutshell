@@ -344,14 +344,6 @@ static LRESULT CALLBACK AiChatWndProc(HWND hwnd, UINT msg,
         chat_activity_init(&nd->activity);
         ns_hover_init(&nd->status_hover);
 
-        /* Session name label (left of the header, FONT_TITLE) -- the model
-         * chip to its right is painted, not a child window. */
-        nd->hSessionLabel = CreateWindow("STATIC",
-            nd->session_name[0] ? nd->session_name : "",
-            WS_VISIBLE | WS_CHILD | SS_LEFT | SS_CENTERIMAGE | SS_ENDELLIPSIS,
-            0, 0, 1, 1,
-            hwnd, (HMENU)IDC_SESSION_LABEL, NULL, NULL);
-
         /* Chat display: owner-drawn ChatListView replaces RichEdit.
          * In docked mode the initial window may be 1x1, so clamp
          * all dimensions to >=1 — ai_chat_relayout() fixes them on first WM_SIZE. */
@@ -461,10 +453,6 @@ static LRESULT CALLBACK AiChatWndProc(HWND hwnd, UINT msg,
             SelectObject(hdc_m, old_m);
             ReleaseDC(nd->hInput, hdc_m);
         }
-        /* Session name reads at FONT_TITLE per the header design. */
-        SendMessage(nd->hSessionLabel, WM_SETFONT,
-                    (WPARAM)ns_font(FONT_TITLE, nd->dpi), TRUE);
-
         /* Apply theme title bar + borders */
         if (nd->theme) {
             themed_apply_title_bar(hwnd, nd->theme);
@@ -480,7 +468,7 @@ static LRESULT CALLBACK AiChatWndProc(HWND hwnd, UINT msg,
             WS_POPUP | TTS_ALWAYSTIP | TTS_NOPREFIX,
             0, 0, 0, 0, hwnd, NULL, NULL, NULL);
         if (nd->hTooltip) {
-            SendMessage(nd->hTooltip, TTM_SETMAXTIPWIDTH, 0, 400);
+            SendMessage(nd->hTooltip, TTM_SETMAXTIPWIDTH, 0, 400);   /* a long status wraps */
             ai_chat_add_tooltip(nd->hTooltip, nd->hNewChatBtn,
                 "New chat\nClear the conversation and start fresh.");
             ai_chat_add_tooltip(nd->hTooltip, nd->hSaveBtn,
@@ -591,10 +579,13 @@ static LRESULT CALLBACK AiChatWndProc(HWND hwnd, UINT msg,
                 /* The header status in full (it may be ellipsised there),
                  * as the ANSI text the tooltip control takes. */
                 const char *full = ai_chat_header_text(d, NULL);
-                wchar_t wbuf[300];
-                if (full && MultiByteToWideChar(CP_UTF8, 0, full, -1, wbuf, 300) > 0)
+                int wn = full ? MultiByteToWideChar(CP_UTF8, 0, full, -1, NULL, 0) : 0;
+                wchar_t *wbuf = wn > 0
+                    ? (wchar_t *)malloc((size_t)wn * sizeof(wchar_t)) : NULL;
+                if (wbuf && MultiByteToWideChar(CP_UTF8, 0, full, -1, wbuf, wn) > 0)
                     WideCharToMultiByte(CP_ACP, 0, wbuf, -1, d->tooltip_buf,
                                         (int)sizeof(d->tooltip_buf), "?", NULL);
+                free(wbuf);
                 d->tooltip_buf[sizeof(d->tooltip_buf) - 1] = '\0';
             } else if (t == STATUS_TOOL_METER && sp.has_meter) {
                 int actual = d->actual_input_tokens + d->actual_output_tokens;
@@ -2623,11 +2614,6 @@ void ai_chat_refresh_fonts(HWND hwnd)
     }
 
     d->hFont = ns_font(FONT_BODY, d->dpi);
-    /* The session label's font comes from the same cache (ns_font_flush()
-     * invalidates the handle it was last given), so re-fetch it here. */
-    if (d->hSessionLabel)
-        SendMessage(d->hSessionLabel, WM_SETFONT,
-                    (WPARAM)ns_font(FONT_TITLE, d->dpi), TRUE);
     InvalidateRect(hwnd, NULL, TRUE);
 }
 
@@ -2844,13 +2830,11 @@ static void do_session_switch(AiChatData *d,
     else
         d->system_notes[0] = '\0';
 
-    /* Update session name label */
+    /* Remember the session name (the undocked window's title) */
     if (session_name)
         strncpy(d->session_name, session_name, sizeof(d->session_name) - 1);
     else
         d->session_name[0] = '\0';
-    if (d->hSessionLabel)
-        SetWindowText(d->hSessionLabel, d->session_name);
 
     /* Reset transient UI state */
     d->indicator_pos = -1;

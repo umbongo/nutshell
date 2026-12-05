@@ -106,7 +106,10 @@ typedef struct {
 #define IDC_CHAT_THINKING 4006
 /* 4007/4008 (IDC_CONTEXT_BAR/IDC_CONTEXT_LABEL) retired with the boxed
  * context label -- the meter is painted in the status line now. */
-#define IDC_SESSION_LABEL 4009
+/* 4009 (IDC_SESSION_LABEL) retired with the header's session name. */
+/* Tooltip text buffer: the longest header status (context_label[256], at up
+ * to two ANSI bytes a character) and CMD_POLICY_TIP_MAX both fit. */
+#define AI_TOOLTIP_BUF_MAX 1024
 #define IDC_CHAT_SAVE     4010
 #define IDC_CHAT_ALLOW    4011
 #define IDC_THINKING_BOX  4014
@@ -321,8 +324,7 @@ typedef struct {
     /* Per-session conversation tracking */
     AiSessionState *active_state;     /* points to current session's ai_state */
 
-    /* Session name label */
-    HWND hSessionLabel;
+    /* Session name: the undocked window's title (the header shows none) */
     char session_name[256];
 
     /* Custom scrollbar for chat display */
@@ -343,7 +345,7 @@ typedef struct {
     /* Buffer for the status-line tooltips' text (cells, button, meter). Filled on
      * each TTN_GETDISPINFO callback so the tip always reflects the
      * latest token state. */
-    char tooltip_buf[CMD_POLICY_TIP_MAX];
+    char tooltip_buf[AI_TOOLTIP_BUF_MAX];
 
     /* Thinking history: per-assistant-message thinking text.
      * Indexed by conv.messages[] index (only meaningful for ASSISTANT roles).
