@@ -37,6 +37,9 @@ typedef struct {
                                           * (the live entry's), so a replayed
                                           * row's details popup is not blank */
     int approved, blocked, run;          /* chat_cmd_label's inputs as the row ended */
+    int tool;                            /* 1: a tool call's card row (command is
+                                          * the row text, note the Details) */
+    int tool_outcome;                    /* its ToolDecision as int; 0 on a command */
 } CmdRunRow;
 
 /* A record may instead (or also) carry the status rows of a reply answered
@@ -59,7 +62,13 @@ typedef struct {
     int reply_msg;                       /* CmdBatch.reply_msg */
     uint32_t turn_hash;                  /* cmd_run_log_turn_hash() of that reply */
     int n;
-    CmdRunRow rows[APPROVAL_MAX_CMDS];
+    CmdRunRow *rows;                     /* heap, exactly n entries (NULL when n is 0):
+                                          * a status-only record is a few hundred
+                                          * bytes, not the 16-row worst case */
+    char call_id[AI_TOOL_ID_MAX];        /* a tool card's record (n == 1, rows[0].tool):
+                                          * the call it answers; "" for every other
+                                          * record. Such a record has reply_msg -1 and
+                                          * turn_hash 0 and is matched by this id. */
     int n_status;                        /* status rows: 0 for a batch's record */
     char status[CMD_RUN_STATUS_ROWS][CMD_RUN_STATUS_MAX];
     int no_card;                         /* 1: the reply was answered without a
@@ -120,6 +129,27 @@ void cmd_run_row_from_entry(const ApprovalEntry *e, int batch_ending,
  * allocation failure. */
 int cmd_run_log_record(CmdRunLog *log, const CmdBatch *batch, uint32_t turn_hash,
                        int batch_ending);
+
+/* Record a finished tool card (`batch` is a tool batch: cmd_batch_is_tool, one
+ * entry, a non-empty tool_call_id) as a record of one row: command = the row
+ * text, note = the Details text, safety and approved as the entry ended,
+ * tool = 1, tool_outcome = `outcome` (a ToolDecision as int; PENDING and NONE
+ * read as CANCELLED, since a removed card is never still waiting). The record
+ * has reply_msg -1, turn_hash 0 and call_id = the batch's: it is found by
+ * cmd_run_log_find_tool(). Every removal of a tool batch (the click, expiry,
+ * the sweep) goes through here first. Returns 0 when recorded; -1, nothing
+ * recorded, for a NULL log or batch, a command batch, an empty queue, no call
+ * id or an allocation failure. */
+int cmd_run_log_record_tool(CmdRunLog *log, const CmdBatch *batch, int outcome);
+
+/* The index of the record that answers tool call `call_id` (the newest when
+ * more than one), or -1 for a NULL log or id, "" or no match. */
+int cmd_run_log_find_tool(const CmdRunLog *log, const char *call_id);
+
+/* Drop every tool record whose call id is one of the `n` `calls`: Retry pops
+ * the reply that made them. Returns the number dropped; NULL log or calls is
+ * 0. */
+int cmd_run_log_forget_calls(CmdRunLog *log, const AiToolCall *calls, int n);
 
 /* Record the status rows of a reply that was answered without a card (R64):
  * a record with no command rows (n 0) and `n_texts` (1 to

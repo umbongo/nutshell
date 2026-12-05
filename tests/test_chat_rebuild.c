@@ -6,6 +6,7 @@
 #include "ai_agentic.h"
 #include "ui_demo.h"
 #include "run_command.h"
+#include "tool_decision.h"
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -1554,6 +1555,237 @@ int test_chat_rebuild_no_divider_without_marker(void) {
         ASSERT_TRUE(strstr(out, "U:question 1\n") != NULL);
         chat_msg_list_clear(&list);
     }
+    ai_conv_reset(&conv);
+    TEST_END();
+}
+
+/* ---- Finished command and tool cards survive a rebuild (note 2026-12-05) ---- */
+
+static const ChatMsgItem *first_command(const ChatMsgList *list)
+{
+    for (const ChatMsgItem *it = list->head; it; it = it->next)
+        if (it->type == CHAT_ITEM_COMMAND) return it;
+    return NULL;
+}
+
+/* For every queue status, and quoted or not: the settled row a rebuild draws
+ * from the record equals the row the live view settled the batch into. */
+int test_chat_rebuild_replayed_row_equals_live_row(void) {
+    TEST_BEGIN();
+    static const ApprovalStatus states[] = {
+        APPROVE_PENDING, APPROVE_APPROVED, APPROVE_EXECUTING,
+        APPROVE_COMPLETED, APPROVE_DENIED, APPROVE_BLOCKED
+    };
+    for (size_t si = 0; si < sizeof(states) / sizeof(states[0]); si++) {
+        for (int quoted = 0; quoted <= 1; quoted++) {
+            AiConversation conv;
+            conv_start(&conv);
+            ai_conv_add(&conv, AI_ROLE_USER, "q");
+            ai_conv_add(&conv, AI_ROLE_ASSISTANT, "Looking. [EXEC]cat ~/.ssh/id_rsa[/EXEC]");
+            const int idx = conv.msg_count - 1;
+
+            CmdBatchSet set;
+            cmd_batch_set_init(&set);
+            CmdBatch *b = cmd_batch_add(&set, NULL, NULL);
+            ASSERT_NOT_NULL(b);
+            b->q.policy.allowed = CMD_CRITICAL;
+            const int ei = chat_approval_add(&b->q, "cat ~/.ssh/id_rsa",
+                                             CMD_PLATFORM_LINUX);
+            ASSERT_TRUE(ei >= 0);
+            chat_approval_set_note(&b->q, ei, "reads the key");
+            b->q.entries[ei].quoted = quoted;
+            b->q.entries[ei].status = states[si];
+            b->reply_msg = idx;
+            const AiMessage *m = &conv.messages[idx];
+            b->reply_hash = cmd_run_log_reply_hash(ai_msg_content(m),
+                                                   m->content_len, NULL, 0);
+
+            /* live: the card's rows as the batch ends */
+            ChatMsgList live;
+            chat_msg_list_init(&live);
+            chat_msg_append_batch_items(&live, b);
+            chat_msg_batch_sync_run(&live, b->id, &b->q, 1);
+            chat_msg_batch_settle(&live, b->id);
+
+            CmdRunLog log;
+            cmd_run_log_init(&log);
+            ASSERT_EQ(cmd_run_log_record(&log, b, b->reply_hash, 1), 0);
+            ChatMsgList list;
+            chat_msg_list_init(&list);
+            chat_rebuild_replay(&list, &conv, NULL, 0, &log, NULL);
+
+            const ChatMsgItem *lv = first_command(&live);
+            const ChatMsgItem *rv = first_command(&list);
+            ASSERT_NOT_NULL(lv);
+            ASSERT_NOT_NULL(rv);
+            ASSERT_STR_EQ(rv->u.cmd.command, lv->u.cmd.command);
+            ASSERT_STR_EQ(rv->u.cmd.note, lv->u.cmd.note);
+            ASSERT_STR_EQ(rv->u.cmd.reason, lv->u.cmd.reason);
+            ASSERT_STR_EQ(rv->u.cmd.why, lv->u.cmd.why);
+            ASSERT_EQ((int)rv->u.cmd.safety, (int)lv->u.cmd.safety);
+            ASSERT_EQ(rv->u.cmd.quoted, lv->u.cmd.quoted);
+            ASSERT_EQ(rv->u.cmd.blocked, lv->u.cmd.blocked);
+            ASSERT_EQ(rv->u.cmd.approved, lv->u.cmd.approved);
+            ASSERT_EQ(rv->u.cmd.run, lv->u.cmd.run);
+            ASSERT_EQ(rv->u.cmd.settled, 1);
+            ASSERT_EQ(rv->u.cmd.tool, 0);
+
+            chat_msg_list_clear(&live);
+            chat_msg_list_clear(&list);
+            cmd_run_log_free(&log);
+            cmd_batch_set_free(&set);
+            ai_conv_reset(&conv);
+        }
+    }
+    TEST_END();
+}
+
+/* A conversation with one web_fetch call "t1" and its result. */
+static void tool_conv(AiConversation *conv)
+{
+    conv_start(conv);
+    ai_conv_add(conv, AI_ROLE_USER, "fetch it");
+    AiToolCall call;
+    set_call(&call, "t1", "web_fetch", "{\"url\":\"https://a.example/x\"}");
+    AiToolResult res;
+    set_result(&res, "t1", "fetched", "page text", 0);
+    add_tool_round(conv, "", &call, &res, 1);
+    free_results(&res, 1);
+}
+
+/* Record a tool card for call `id`, ended with `outcome`. */
+static void record_tool_card(CmdRunLog *log, const char *id, int outcome)
+{
+    CmdBatchSet set;
+    cmd_batch_set_init(&set);
+    CmdBatch *b = cmd_batch_add(&set, NULL, NULL);
+    b->tool_stream_id = 3;
+    b->tool_gen = 1;
+    snprintf(b->tool_call_id, sizeof(b->tool_call_id), "%s", id);
+    chat_approval_add_tool(&b->q, "using tool: web_fetch - https://a.example/x",
+                           "Address to fetch:\nhttps://a.example/x", CMD_READ);
+    if (outcome == (int)TOOL_DECISION_APPROVED) chat_approval_approve(&b->q, 0);
+    else if (outcome != (int)TOOL_DECISION_CANCELLED) chat_approval_deny(&b->q, 0);
+    cmd_run_log_record_tool(log, b, outcome);
+    cmd_batch_set_free(&set);
+}
+
+int test_chat_rebuild_tool_record_replays_by_call_id(void) {
+    TEST_BEGIN();
+    AiConversation conv;
+    tool_conv(&conv);
+    CmdRunLog log;
+    cmd_run_log_init(&log);
+    record_tool_card(&log, "t1", (int)TOOL_DECISION_APPROVED);
+
+    ChatMsgList list;
+    chat_msg_list_init(&list);
+    chat_rebuild_replay(&list, &conv, NULL, 0, &log, NULL);
+    char out[1024];
+    dump(&list, out, sizeof(out));
+    /* the settled card where live drew it, then "using tool" once, then the
+     * result */
+    ASSERT_STR_EQ(out,
+        "U:fetch it\n"
+        "K:using tool: web_fetch - https://a.example/x\n"
+        "C:using tool: web_fetch - https://a.example/x\n"
+        "S:fetched\nR:page text\n");
+    const ChatMsgItem *k = first_command(&list);
+    ASSERT_NOT_NULL(k);
+    ASSERT_EQ(k->u.cmd.tool, 1);
+    ASSERT_EQ(k->u.cmd.tool_outcome, (int)TOOL_DECISION_APPROVED);
+    ASSERT_EQ(k->u.cmd.settled, 1);
+    ASSERT_EQ(k->u.cmd.approved, 1);
+    ASSERT_EQ(k->u.cmd.batch, -1);
+    ASSERT_STR_EQ(k->u.cmd.note, "Address to fetch:\nhttps://a.example/x");
+    ASSERT_EQ((int)k->u.cmd.safety, (int)CMD_READ);
+    chat_msg_list_clear(&list);
+    cmd_run_log_free(&log);
+    ai_conv_reset(&conv);
+    TEST_END();
+}
+
+/* A refused, expired or cancelled call never ran: live drew no "using tool"
+ * row and no result, so the rebuild draws only the settled card. */
+int test_chat_rebuild_refused_tool_draws_no_using_tool_row(void) {
+    TEST_BEGIN();
+    static const int outcomes[] = {
+        (int)TOOL_DECISION_NOT_APPROVED, (int)TOOL_DECISION_EXPIRED,
+        (int)TOOL_DECISION_CANCELLED
+    };
+    for (size_t oi = 0; oi < sizeof(outcomes) / sizeof(outcomes[0]); oi++) {
+        AiConversation conv;
+        tool_conv(&conv);
+        CmdRunLog log;
+        cmd_run_log_init(&log);
+        record_tool_card(&log, "t1", outcomes[oi]);
+        ChatMsgList list;
+        chat_msg_list_init(&list);
+        chat_rebuild_replay(&list, &conv, NULL, 0, &log, NULL);
+        char out[1024];
+        dump(&list, out, sizeof(out));
+        ASSERT_STR_EQ(out, "U:fetch it\nK:using tool: web_fetch - https://a.example/x\n");
+        ASSERT_EQ(first_command(&list)->u.cmd.tool_outcome, outcomes[oi]);
+        chat_msg_list_clear(&list);
+        cmd_run_log_free(&log);
+        ai_conv_reset(&conv);
+    }
+    TEST_END();
+}
+
+/* A record for a call id the conversation does not hold draws nothing, and the
+ * call keeps today's rows (no card was recorded for it). */
+int test_chat_rebuild_unknown_tool_call_id_draws_nothing(void) {
+    TEST_BEGIN();
+    AiConversation conv;
+    tool_conv(&conv);
+    CmdRunLog log;
+    cmd_run_log_init(&log);
+    record_tool_card(&log, "other", (int)TOOL_DECISION_APPROVED);
+    ChatMsgList list;
+    chat_msg_list_init(&list);
+    chat_rebuild_replay(&list, &conv, NULL, 0, &log, NULL);
+    char out[1024];
+    dump(&list, out, sizeof(out));
+    ASSERT_STR_EQ(out,
+        "U:fetch it\nC:using tool: web_fetch - https://a.example/x\n"
+        "S:fetched\nR:page text\n");
+    chat_msg_list_clear(&list);
+    cmd_run_log_free(&log);
+    ai_conv_reset(&conv);
+    TEST_END();
+}
+
+/* Two web_fetch calls, two records: each lands under its own call. */
+int test_chat_rebuild_tool_records_each_match_their_call(void) {
+    TEST_BEGIN();
+    AiConversation conv;
+    conv_start(&conv);
+    ai_conv_add(&conv, AI_ROLE_USER, "go");
+    AiToolCall calls[2];
+    set_call(&calls[0], "a", "web_fetch", "{\"url\":\"https://a.example/x\"}");
+    set_call(&calls[1], "b", "web_fetch", "{\"url\":\"https://a.example/x\"}");
+    AiToolResult res[2];
+    set_result(&res[0], "a", "", "one", 0);
+    set_result(&res[1], "b", "", "two", 0);
+    add_tool_round(&conv, "", calls, res, 2);
+    free_results(res, 2);
+    CmdRunLog log;
+    cmd_run_log_init(&log);
+    record_tool_card(&log, "b", (int)TOOL_DECISION_NOT_APPROVED);
+    record_tool_card(&log, "a", (int)TOOL_DECISION_APPROVED);
+    ChatMsgList list;
+    chat_msg_list_init(&list);
+    chat_rebuild_replay(&list, &conv, NULL, 0, &log, NULL);
+    char out[1024];
+    dump(&list, out, sizeof(out));
+    ASSERT_STR_EQ(out,
+        "U:go\n"
+        "K:using tool: web_fetch - https://a.example/x\n"
+        "C:using tool: web_fetch - https://a.example/x\nR:one\n"
+        "K:using tool: web_fetch - https://a.example/x\n");
+    chat_msg_list_clear(&list);
+    cmd_run_log_free(&log);
     ai_conv_reset(&conv);
     TEST_END();
 }

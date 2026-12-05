@@ -524,6 +524,8 @@ typedef struct {
     ToolSafety safety;
     char       row[256], detail[1024];
     char       name[AI_TOOL_NAME_MAX];   /* the tool's name: voice_card_kind() */
+    char       call_id[AI_TOOL_ID_MAX];  /* the call's id: keys the finished
+                                          * card's run-log record */
 } AiToolDecideMsg;
 
 /* Status-line hover/hit ids for ns_hover: 0..3 the four cells, 4 the

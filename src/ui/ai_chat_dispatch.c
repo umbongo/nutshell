@@ -47,12 +47,19 @@ int ai_chat_owner_add_note(AiChatData *d, AiSessionState *owner,
     return rc;
 }
 
-/* Record a command batch's rows in the owner's run log. A tool batch, an
- * empty queue or an allocation failure records nothing (the log refuses). */
+/* Record a finished batch in the owner's run log: a command batch's rows, or a
+ * tool card's one settled row (keyed by its call id, with the outcome the card
+ * ended with: CmdBatch.tool_outcome). An empty queue or an allocation failure
+ * records nothing (the log refuses). */
 static void batch_record(AiChatData *d, AiSessionState *owner,
                          const CmdBatch *batch, int batch_ending)
 {
-    if (!d || !owner || !batch || cmd_batch_is_tool(batch)) return;
+    if (!d || !owner || !batch) return;
+    if (cmd_batch_is_tool(batch)) {
+        (void)cmd_run_log_record_tool(&owner->run_log, batch,
+                                      batch->tool_outcome);
+        return;
+    }
     /* The hash is the one the batch took from its reply when it was created
      * (CmdBatch.reply_hash), not read from a conversation now: a tab switch
      * has already moved the working copy away, and Retry may have replaced
@@ -400,6 +407,7 @@ void ai_chat_tool_card_answer(AiChatData *d, CmdBatch *batch, ToolDecision answe
     const int batch_id = batch->id;
 
     const ToolDecision res = ai_chat_tool_slot_answer(d, batch, answer);
+    batch->tool_outcome = (int)res;
     tool_rows_set_outcome(d, batch_id, res);
 
     for (int i = 0; i < batch->q.count; i++) {
@@ -462,13 +470,15 @@ void ai_chat_on_tool_decide(AiChatData *d, AiToolDecideMsg *m)
             }
         }
         if (b) {
+            b->tool_outcome = (int)TOOL_DECISION_EXPIRED;
             if (displayed) tool_rows_set_outcome(d, b->id, TOOL_DECISION_EXPIRED);
             for (int i = 0; i < b->q.count; i++)
                 if (b->q.entries[i].tool) chat_approval_deny(&b->q, i);
             if (displayed) {
                 ai_chat_settle_batch_if_done(d, b);   /* frees b */
             } else {
-                cmd_batch_remove(&owner->batches, b->id);
+                /* A background owner has no rows: its record is the row. */
+                ai_chat_batch_remove_recorded(d, owner, b, 0);
             }
         }
         if (displayed) {
@@ -539,6 +549,8 @@ void ai_chat_on_tool_decide(AiChatData *d, AiToolDecideMsg *m)
     }
     b->tool_stream_id = m->stream_id;
     b->tool_gen = m->gen;
+    m->call_id[sizeof(m->call_id) - 1] = '\0';
+    snprintf(b->tool_call_id, sizeof(b->tool_call_id), "%s", m->call_id);
     if (chat_approval_add_tool(&b->q, m->row, m->detail,
                                (CmdSafetyLevel)m->safety) < 0) {
         /* Answer the slot first, then drop the batch (decision 20). */
@@ -586,11 +598,12 @@ void ai_chat_cancel_tool_batches(AiChatData *d, AiSessionState *state)
         const int batch_id = b->id;
         ToolDecision res = ai_chat_tool_slot_answer(d, b, TOOL_DECISION_CANCELLED);
         if (res == TOOL_DECISION_NONE) res = TOOL_DECISION_CANCELLED;
+        b->tool_outcome = (int)res;
         if (displayed) {
             tool_rows_set_outcome(d, batch_id, res);
             ai_chat_batch_settle_rows(d, b);
         }
-        cmd_batch_remove(&state->batches, batch_id);   /* frees b */
+        ai_chat_batch_remove_recorded(d, state, b, 0);   /* records, frees b */
         swept++;
     }
     if (swept == 0) return;

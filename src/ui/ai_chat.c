@@ -1229,6 +1229,12 @@ static LRESULT CALLBACK AiChatWndProc(HWND hwnd, UINT msg,
                                                  d->conv.msg_count - 1);
                         (void)cmd_run_batches_unkey(&d->active_state->batches,
                                                     d->conv.msg_count - 1);
+                        /* The tool cards of its calls are keyed by call id. */
+                        const AiMessage *popped =
+                            &d->conv.messages[d->conv.msg_count - 1];
+                        (void)cmd_run_log_forget_calls(
+                            &d->active_state->run_log, popped->tool_calls,
+                            popped->n_tool_calls);
                     }
                     ai_msg_free(&d->conv.messages[--d->conv.msg_count]);
                     ai_conv_snapshot_trim(&d->conv);   /* R40: after every pop */

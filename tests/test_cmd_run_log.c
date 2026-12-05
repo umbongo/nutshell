@@ -4,6 +4,7 @@
 #include "chat_msg.h"
 #include "ai_prompt.h"
 #include "run_command.h"
+#include "tool_decision.h"
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -467,9 +468,10 @@ int test_cmd_run_log_oom_records_nothing(void)
 
     cmd_run_log_set_alloc_for_test(failing_alloc);
 
-    /* One allocation for the record, one per command copy: 4 in all. Fail
-     * each in turn, so the failure is part-way through the rows. */
-    for (int at = 1; at <= 4; at++) {
+    /* One allocation for the record, one for its rows, one per command copy:
+     * 5 in all. Fail each in turn, so the failure is part-way through the
+     * rows. */
+    for (int at = 1; at <= 5; at++) {
         g_alloc_calls = 0;
         g_alloc_fail_at = at;
         ASSERT_EQ(cmd_run_log_record(&log, b, 22, 0), -1);
@@ -495,7 +497,7 @@ int test_cmd_run_log_oom_records_nothing(void)
     g_alloc_fail_at = 0;
     ASSERT_EQ(cmd_run_log_record(&log, b, 44, 0), 0);
     ASSERT_EQ(log.count, 17);
-    ASSERT_EQ(g_alloc_calls, 4);
+    ASSERT_EQ(g_alloc_calls, 5);
 
     cmd_run_log_set_alloc_for_test(NULL);      /* restore the default */
     cmd_run_log_free(&log);
@@ -847,8 +849,8 @@ int test_cmd_run_log_record_oom_with_unqueued_rows(void)
     ASSERT_EQ(cmd_run_log_record(&log, b, 1u, 0), 0);
     const CmdRunRecord *kept = log.rec[0];
     cmd_run_log_set_alloc_for_test(failing_alloc);
-    /* record, 15 command copies, the pointer array, 3 row copies: 20 */
-    for (int at = 1; at <= 20; at++) {
+    /* record, its rows, 15 command copies, the pointer array, 3 row copies: 21 */
+    for (int at = 1; at <= 21; at++) {
         g_alloc_calls = 0;
         g_alloc_fail_at = at;
         ASSERT_EQ(cmd_run_log_record(&log, b, 2u, 0), -1);
@@ -858,5 +860,219 @@ int test_cmd_run_log_record_oom_with_unqueued_rows(void)
     cmd_run_log_set_alloc_for_test(NULL);
     cmd_run_log_free(&log);
     cmd_batch_set_free(&set);
+    TEST_END();
+}
+
+/* ---- Finished tool cards and record size (decision note 2026-12-05) ---- */
+
+static size_t g_alloc_bytes;
+static size_t g_alloc_max;
+
+static void *counting_alloc(size_t n)
+{
+    g_alloc_bytes += n;
+    if (n > g_alloc_max) g_alloc_max = n;
+    return malloc(n);
+}
+
+/* A tool batch: one card row for call `id`. */
+static CmdBatch *make_tool_batch(CmdBatchSet *set, const char *id)
+{
+    cmd_batch_set_init(set);
+    CmdBatch *b = cmd_batch_add(set, NULL, NULL);
+    if (!b) return NULL;
+    b->tool_stream_id = 9;
+    b->tool_gen = 2;
+    snprintf(b->tool_call_id, sizeof(b->tool_call_id), "%s", id);
+    if (chat_approval_add_tool(&b->q, "using tool: web_fetch - https://a.example/x",
+                               "Address to fetch:\nhttps://a.example/x",
+                               CMD_READ) < 0)
+        return NULL;
+    return b;
+}
+
+int test_cmd_run_log_record_tool_fields(void)
+{
+    TEST_BEGIN();
+    CmdBatchSet set;
+    CmdBatch *b = make_tool_batch(&set, "call_77");
+    ASSERT_NOT_NULL(b);
+    chat_approval_approve(&b->q, 0);
+    CmdRunLog log;
+    cmd_run_log_init(&log);
+    ASSERT_EQ(cmd_run_log_record_tool(&log, b, (int)TOOL_DECISION_APPROVED), 0);
+    ASSERT_EQ(log.count, 1);
+    const CmdRunRecord *r = log.rec[0];
+    ASSERT_EQ(r->n, 1);
+    ASSERT_EQ(r->reply_msg, -1);
+    ASSERT_EQ((int)r->turn_hash, 0);
+    ASSERT_STR_EQ(r->call_id, "call_77");
+    ASSERT_STR_EQ(r->rows[0].command, "using tool: web_fetch - https://a.example/x");
+    ASSERT_STR_EQ(r->rows[0].note, "Address to fetch:\nhttps://a.example/x");
+    ASSERT_EQ((int)r->rows[0].safety, (int)CMD_READ);
+    ASSERT_EQ(r->rows[0].tool, 1);
+    ASSERT_EQ(r->rows[0].tool_outcome, (int)TOOL_DECISION_APPROVED);
+    ASSERT_EQ(r->rows[0].approved, 1);
+    ASSERT_EQ(r->rows[0].run, CHAT_RUN_NONE);
+    ASSERT_EQ(cmd_run_log_find_tool(&log, "call_77"), 0);
+    ASSERT_EQ(cmd_run_log_find_tool(&log, "call_78"), -1);
+    ASSERT_EQ(cmd_run_log_find_tool(&log, ""), -1);
+    ASSERT_EQ(cmd_run_log_find_tool(NULL, "call_77"), -1);
+    ASSERT_EQ(cmd_run_log_find_tool(&log, NULL), -1);
+    cmd_run_log_free(&log);
+    cmd_batch_set_free(&set);
+    TEST_END();
+}
+
+/* The sweep (CANCELLED, the entry still pending) and expiry (EXPIRED, the
+ * entry denied) leave a record that reads as the live rows did. */
+int test_cmd_run_log_record_tool_sweep_and_expiry(void)
+{
+    TEST_BEGIN();
+    CmdBatchSet set;
+    CmdBatch *b = make_tool_batch(&set, "c1");
+    ASSERT_NOT_NULL(b);
+    CmdRunLog log;
+    cmd_run_log_init(&log);
+
+    /* swept: nothing was decided */
+    ASSERT_EQ(cmd_run_log_record_tool(&log, b, (int)TOOL_DECISION_CANCELLED), 0);
+    ASSERT_EQ(log.rec[0]->rows[0].tool_outcome, (int)TOOL_DECISION_CANCELLED);
+    ASSERT_EQ(log.rec[0]->rows[0].approved, -1);
+
+    /* expired: the entry was denied first */
+    chat_approval_deny(&b->q, 0);
+    ASSERT_EQ(cmd_run_log_record_tool(&log, b, (int)TOOL_DECISION_EXPIRED), 0);
+    ASSERT_EQ(log.rec[1]->rows[0].tool_outcome, (int)TOOL_DECISION_EXPIRED);
+    ASSERT_EQ(log.rec[1]->rows[0].approved, 0);
+
+    /* an outcome that was never set reads cancelled, never "waiting" */
+    ASSERT_EQ(cmd_run_log_record_tool(&log, b, (int)TOOL_DECISION_NONE), 0);
+    ASSERT_EQ(log.rec[2]->rows[0].tool_outcome, (int)TOOL_DECISION_CANCELLED);
+    ASSERT_EQ(cmd_run_log_record_tool(&log, b, (int)TOOL_DECISION_PENDING), 0);
+    ASSERT_EQ(log.rec[3]->rows[0].tool_outcome, (int)TOOL_DECISION_CANCELLED);
+    cmd_run_log_free(&log);
+    cmd_batch_set_free(&set);
+    TEST_END();
+}
+
+int test_cmd_run_log_record_tool_refusals(void)
+{
+    TEST_BEGIN();
+    CmdBatchSet set;
+    CmdBatch *b = make_tool_batch(&set, "c1");
+    ASSERT_NOT_NULL(b);
+    CmdRunLog log;
+    cmd_run_log_init(&log);
+    ASSERT_EQ(cmd_run_log_record_tool(NULL, b, 3), -1);
+    ASSERT_EQ(cmd_run_log_record_tool(&log, NULL, 3), -1);
+
+    b->tool_call_id[0] = '\0';                  /* no call id */
+    ASSERT_EQ(cmd_run_log_record_tool(&log, b, 3), -1);
+    b->tool_call_id[0] = 'c';
+
+    b->q.count = 0;                              /* a refused add: no row */
+    ASSERT_EQ(cmd_run_log_record_tool(&log, b, 3), -1);
+    b->q.count = 1;
+
+    b->tool_stream_id = 0;                       /* a command batch */
+    ASSERT_EQ(cmd_run_log_record_tool(&log, b, 3), -1);
+    b->tool_stream_id = 9;
+    ASSERT_EQ(log.count, 0);
+
+    /* a tool batch is never recorded as commands, nor a command batch as a tool */
+    ASSERT_EQ(cmd_run_log_record(&log, b, 1, 0), -1);
+
+    /* every allocation failing in turn records nothing */
+    cmd_run_log_set_alloc_for_test(failing_alloc);
+    for (int at = 1; at <= 3; at++) {
+        g_alloc_calls = 0;
+        g_alloc_fail_at = at;
+        ASSERT_EQ(cmd_run_log_record_tool(&log, b, 3), -1);
+        ASSERT_EQ(log.count, 0);
+    }
+    cmd_run_log_set_alloc_for_test(NULL);
+    cmd_run_log_free(&log);
+    cmd_batch_set_free(&set);
+    TEST_END();
+}
+
+/* Retry pops the reply that made the tool calls: their records go, the
+ * others stay. */
+int test_cmd_run_log_forget_calls_drops_tool_records(void)
+{
+    TEST_BEGIN();
+    CmdRunLog log;
+    cmd_run_log_init(&log);
+    const char *ids[] = { "a", "b", "c" };
+    for (int i = 0; i < 3; i++) {
+        CmdBatchSet set;
+        CmdBatch *tb = make_tool_batch(&set, ids[i]);
+        ASSERT_NOT_NULL(tb);
+        ASSERT_EQ(cmd_run_log_record_tool(&log, tb, (int)TOOL_DECISION_RUN), 0);
+        cmd_batch_set_free(&set);
+    }
+    CmdBatchSet cs;
+    CmdBatch *cb = make_batch(&cs, 1, 4);
+    ASSERT_EQ(cmd_run_log_record(&log, cb, 5u, 0), 0);
+    cmd_batch_set_free(&cs);
+    ASSERT_EQ(log.count, 4);
+
+    AiToolCall calls[2];
+    memset(calls, 0, sizeof(calls));
+    snprintf(calls[0].id, sizeof(calls[0].id), "a");
+    snprintf(calls[1].id, sizeof(calls[1].id), "c");
+    ASSERT_EQ(cmd_run_log_forget_calls(&log, calls, 2), 2);
+    ASSERT_EQ(log.count, 2);
+    ASSERT_EQ(cmd_run_log_find_tool(&log, "a"), -1);
+    ASSERT_EQ(cmd_run_log_find_tool(&log, "b"), 0);
+    ASSERT_EQ(cmd_run_log_find_tool(&log, "c"), -1);
+    ASSERT_EQ(log.rec[1]->reply_msg, 4);             /* the command record stays */
+    ASSERT_EQ(cmd_run_log_forget_calls(&log, calls, 2), 0);
+    ASSERT_EQ(cmd_run_log_forget_calls(NULL, calls, 2), 0);
+    ASSERT_EQ(cmd_run_log_forget_calls(&log, NULL, 2), 0);
+    ASSERT_EQ(cmd_run_log_forget_calls(&log, calls, 0), 0);
+    cmd_run_log_free(&log);
+    TEST_END();
+}
+
+/* A record's rows follow n: a status-only record holds none, a one-command
+ * record one row, not APPROVAL_MAX_CMDS of them. */
+int test_cmd_run_log_record_size_follows_n(void)
+{
+    TEST_BEGIN();
+    CmdRunLog log;
+    cmd_run_log_init(&log);
+    cmd_run_log_set_alloc_for_test(counting_alloc);
+
+    const char *texts[] = { "status" };
+    g_alloc_bytes = g_alloc_max = 0;
+    ASSERT_EQ(cmd_run_log_record_status(&log, 3, 1u, texts, 1, 0), 0);
+    ASSERT_EQ(log.rec[0]->n, 0);
+    ASSERT_TRUE(log.rec[0]->rows == NULL);
+    const size_t status_bytes = g_alloc_bytes;
+    ASSERT_TRUE(status_bytes <= sizeof(CmdRunRecord));
+
+    CmdBatchSet s1, s16;
+    CmdBatch *b1 = make_batch(&s1, 1, 3);
+    CmdBatch *b16 = make_batch(&s16, 16, 3);
+    ASSERT_NOT_NULL(b1);
+    ASSERT_NOT_NULL(b16);
+    g_alloc_bytes = g_alloc_max = 0;
+    ASSERT_EQ(cmd_run_log_record(&log, b1, 2u, 0), 0);
+    const size_t one_bytes = g_alloc_bytes;
+    g_alloc_bytes = g_alloc_max = 0;
+    ASSERT_EQ(cmd_run_log_record(&log, b16, 3u, 0), 0);
+    const size_t sixteen_bytes = g_alloc_bytes;
+    cmd_run_log_set_alloc_for_test(NULL);
+
+    ASSERT_TRUE(one_bytes <= sizeof(CmdRunRecord) + sizeof(CmdRunRow) + 32);
+    ASSERT_TRUE(sixteen_bytes > one_bytes + 15 * sizeof(CmdRunRow));
+    ASSERT_EQ(log.rec[1]->n, 1);
+    ASSERT_EQ(log.rec[2]->n, 16);
+    ASSERT_STR_EQ(log.rec[2]->rows[15].command, "echo row-15");
+    cmd_run_log_free(&log);
+    cmd_batch_set_free(&s1);
+    cmd_batch_set_free(&s16);
     TEST_END();
 }

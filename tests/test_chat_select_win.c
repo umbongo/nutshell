@@ -21,6 +21,11 @@
 #include "ui_theme.h"
 #include "ns_reduced_motion.h"
 #include "ai_prompt.h"
+#include "ai_agentic.h"
+#include "chat_rebuild.h"
+#include "cmd_run_log.h"
+#include "cmd_batch.h"
+#include "tool_decision.h"
 #include "ai_panel_layout.h"
 #include "thinking_mode.h"
 #include "resource.h"
@@ -33,20 +38,6 @@
 static ThemeTokens g_win_tokens;
 const ThemeTokens *ns_tokens(void) { return &g_win_tokens; }
 int ns_reduced_motion(void) { return 1; }
-
-/* ai_prompt.c drags in the HTTP and tool stack; the list view only needs
- * this for the Thinking summary's word count. */
-int ai_word_count(const char *text)
-{
-    int n = 0, in = 0;
-    for (; text && *text; text++) {
-        int sp = (*text == ' ' || *text == '\t' || *text == '\n' ||
-                  *text == '\r');
-        if (!sp && !in) n++;
-        in = !sp;
-    }
-    return n;
-}
 
 static const char FIX_USER[] =
     "Can you check disk usage?\n"
@@ -92,8 +83,18 @@ static LPARAM g_think_cmd_pref = -1;
 static int g_read_cmds = 0;
 static LPARAM g_read_cmd_id = -1;
 
+/* A click on a command row's text or tag posts IDC_CMD_DETAIL, lParam = the
+ * item id. */
+static int g_detail_cmds = 0;
+static LPARAM g_detail_cmd_id = -1;
+
 static LRESULT CALLBACK host_proc(HWND h, UINT m, WPARAM w, LPARAM l)
 {
+    if (m == WM_COMMAND && LOWORD(w) == IDC_CMD_DETAIL) {
+        g_detail_cmds++;
+        g_detail_cmd_id = l;
+        return 0;
+    }
     if (m == WM_COMMAND && LOWORD(w) == IDC_CHAT_THINKING_MODE) {
         g_think_cmds++;
         g_think_cmd_pref = l;
@@ -2199,6 +2200,156 @@ int test_chat_read_win_off_paints_as_never_on(void)
     view_close(&tb);
     chat_msg_list_clear(&la);
     chat_msg_list_clear(&lb);
+    TEST_END();
+}
+
+/* ---- Finished command and tool cards after a rebuild (decision note
+ * 2026-12-05): the settled rows chat_rebuild_replay() draws from a run log
+ * keep their copy glyph and their popup. ---------------------------------- */
+
+#define REPLAY_W 760
+#define REPLAY_H 900
+
+/* The text on the clipboard (UTF-8, "" when none). */
+static void clip_text(HWND owner, char *out, size_t cap)
+{
+    out[0] = '\0';
+    if (!OpenClipboard(owner)) return;
+    HANDLE h = GetClipboardData(CF_UNICODETEXT);
+    if (h) {
+        const wchar_t *w = (const wchar_t *)GlobalLock(h);
+        if (w) {
+            WideCharToMultiByte(CP_UTF8, 0, w, -1, out, (int)cap, NULL, NULL);
+            GlobalUnlock(h);
+        }
+    }
+    CloseClipboard();
+}
+
+static void clip_clear(HWND owner)
+{
+    if (OpenClipboard(owner)) {
+        EmptyClipboard();
+        CloseClipboard();
+    }
+}
+
+/* Click across the row's middle, left to right: the first x whose click puts
+ * `want` on the clipboard is the copy glyph, and the first that posts
+ * IDC_CMD_DETAIL for the item is its text. Returns 1 when both exist. */
+static int probe_command_row(TestView *tv, const ChatMsgItem *it,
+                             const char *want, int *copy_x, int *text_x)
+{
+    ChatListView *lv = lv_of(tv->lv);
+    const int top = item_top_of(lv, it) - lv->scroll_y;
+    *copy_x = *text_x = -1;
+    for (int y = top + 2; y < top + it->measured_height - 1; y += 6) {
+        for (int x = 2; x < REPLAY_W; x += 4) {
+            char got[512];
+            clip_clear(tv->host);
+            g_detail_cmds = 0;
+            g_detail_cmd_id = -1;
+            SendMessageA(tv->lv, WM_LBUTTONDOWN, MK_LBUTTON, pt(x, y));
+            SendMessageA(tv->lv, WM_LBUTTONUP, 0, pt(x, y));
+            pump_messages();
+            clip_text(tv->host, got, sizeof(got));
+            if (*copy_x < 0 && strcmp(got, want) == 0) *copy_x = x;
+            if (*text_x < 0 && g_detail_cmds == 1 && g_detail_cmd_id == it->id)
+                *text_x = x;
+            if (*copy_x >= 0 && *text_x >= 0) return 1;
+        }
+    }
+    printf("  row id %d (tool %d) top %d h %d: copy x %d, text x %d, sticky %d\n",
+           it->id, it->u.cmd.tool, top, it->measured_height, *copy_x, *text_x,
+           lv->sticky_bottom);
+    return 0;
+}
+
+int test_chat_replay_win_command_and_tool_rows_click(void)
+{
+    TEST_BEGIN();
+    static const char CMD[] = "ls -la /var/replay-probe";
+    static const char TOOL_ROW[] =
+        "using tool: web_fetch - https://replay.example/probe";
+
+    AiConversation conv;
+    ai_conv_init(&conv, "m");
+    ai_conv_add(&conv, AI_ROLE_SYSTEM, "SYSTEM PROMPT");
+    ai_conv_add(&conv, AI_ROLE_USER, "go");
+    char reply[160];
+    snprintf(reply, sizeof(reply), "Checking. [EXEC]%s[/EXEC]", CMD);
+    ai_conv_add(&conv, AI_ROLE_ASSISTANT, reply);
+    const int idx = conv.msg_count - 1;
+    ai_conv_add(&conv, AI_ROLE_USER, "and fetch it");
+    AiToolCall call;
+    memset(&call, 0, sizeof(call));
+    snprintf(call.id, sizeof(call.id), "t1");
+    snprintf(call.name, sizeof(call.name), "web_fetch");
+    snprintf(call.input_json, sizeof(call.input_json),
+             "{\"url\":\"https://replay.example/probe\"}");
+    AiToolResult res;
+    memset(&res, 0, sizeof(res));
+    snprintf(res.tool_use_id, sizeof(res.tool_use_id), "t1");
+    res.content = _strdup("page");
+    res.content_len = 4;
+    agentic_add_assistant_tool_msg(&conv, "", &call, 1);
+    agentic_add_tool_results(&conv, conv.messages[conv.msg_count - 1].tool_calls,
+                             &res, 1);
+    free(res.content);
+
+    /* The run log: the command batch, as finished, and the approved card. */
+    CmdBatchSet set;
+    cmd_batch_set_init(&set);
+    CmdBatch *cb = cmd_batch_add(&set, NULL, NULL);
+    ASSERT_NOT_NULL(cb);
+    const int ei = chat_approval_add(&cb->q, CMD, CMD_PLATFORM_LINUX);
+    ASSERT_TRUE(ei >= 0);
+    chat_approval_set_note(&cb->q, ei, "lists the folder");
+    cb->q.entries[ei].status = APPROVE_COMPLETED;
+    cb->reply_msg = idx;
+    const AiMessage *rm = &conv.messages[idx];
+    cb->reply_hash = cmd_run_log_reply_hash(ai_msg_content(rm), rm->content_len,
+                                            NULL, 0);
+    CmdRunLog log;
+    cmd_run_log_init(&log);
+    ASSERT_EQ(cmd_run_log_record(&log, cb, cb->reply_hash, 0), 0);
+    CmdBatch *tb = cmd_batch_add(&set, NULL, NULL);
+    ASSERT_NOT_NULL(tb);
+    tb->tool_stream_id = 4;
+    tb->tool_gen = 1;
+    snprintf(tb->tool_call_id, sizeof(tb->tool_call_id), "t1");
+    ASSERT_TRUE(chat_approval_add_tool(&tb->q, TOOL_ROW,
+                                       "Address to fetch:\nhttps://replay.example/probe",
+                                       CMD_READ) >= 0);
+    chat_approval_approve(&tb->q, 0);
+    ASSERT_EQ(cmd_run_log_record_tool(&log, tb, (int)TOOL_DECISION_APPROVED), 0);
+
+    ChatMsgList list;
+    chat_msg_list_init(&list);
+    chat_rebuild_replay(&list, &conv, NULL, 0, &log, NULL);
+    ChatMsgItem *cmd_row = NULL, *tool_row = NULL;
+    for (ChatMsgItem *it = list.head; it; it = it->next)
+        if (it->type == CHAT_ITEM_COMMAND) {
+            if (it->u.cmd.tool) tool_row = it; else cmd_row = it;
+        }
+    ASSERT_NOT_NULL(cmd_row);
+    ASSERT_NOT_NULL(tool_row);
+
+    TestView tv;
+    ASSERT_TRUE(view_open_h(&tv, &list, REPLAY_W, REPLAY_H, 96, 1));
+    view_paint(&tv, REPLAY_W);
+    ASSERT_TRUE(cmd_row->measured_height > 0);
+    ASSERT_TRUE(tool_row->measured_height > 0);
+
+    int cx = -1, tx = -1;
+    ASSERT_TRUE(probe_command_row(&tv, cmd_row, CMD, &cx, &tx));
+    ASSERT_TRUE(probe_command_row(&tv, tool_row, TOOL_ROW, &cx, &tx));
+
+    view_close(&tv);
+    chat_msg_list_clear(&list);
+    cmd_run_log_free(&log);
+    cmd_batch_set_free(&set);
+    ai_conv_reset(&conv);
     TEST_END();
 }
 

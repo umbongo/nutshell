@@ -5,6 +5,7 @@
 #include "ai_send_window.h"
 #include "ai_tool_web_fetch.h"
 #include "run_command.h"
+#include "tool_decision.h"
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -153,10 +154,22 @@ static void append_record_rows(ChatMsgList *list, const CmdRunRecord *rec,
         chat_msg_set_why(item, r->why);
         chat_msg_set_batch(item, batch_id);
         chat_msg_set_note(item, r->note);
+        if (r->tool) {
+            chat_msg_set_tool(item, 1);
+            chat_msg_set_tool_outcome(item, r->tool_outcome);
+        }
         item->u.cmd.approved = r->approved;
         item->u.cmd.run = r->run;
         item->u.cmd.settled = 1;
     }
+}
+
+/* 1 when a finished tool card's outcome means the call ran (the gate said
+ * run, or the user did): live announced "using tool" for it, and only for it. */
+static int tool_outcome_ran(int outcome)
+{
+    return outcome == (int)TOOL_DECISION_RUN ||
+           outcome == (int)TOOL_DECISION_APPROVED;
 }
 
 /* A reply answered without a card (R64): its status rows. */
@@ -374,10 +387,21 @@ void chat_rebuild_replay(ChatMsgList *list, const AiConversation *conv,
         for (int ci = 0; ci < n_calls; ci++) {
             const AiToolCall *call = &calls[ci];
             const int is_runcmd = strcmp(call->name, "run_command") == 0;
-            const int covered = is_runcmd &&
-                                ((card_rows &&
-                                  runcmd_describe(call->input_json, NULL, 0)) ||
-                                 no_card);
+            int covered = is_runcmd &&
+                          ((card_rows &&
+                            runcmd_describe(call->input_json, NULL, 0)) ||
+                           no_card);
+            /* A tool card the user (or the clock) settled: its settled row
+             * where live drew the card. Live announced "using tool" and showed
+             * the result only for a call that ran, so a refused, expired or
+             * cancelled one draws neither. */
+            const int tri = is_runcmd ? -1
+                          : cmd_run_log_find_tool(rlog, call->id);
+            if (tri >= 0) {
+                append_record_rows(list, rlog->rec[tri], -(tri + 1));
+                if (!tool_outcome_ran(rlog->rec[tri]->rows[0].tool_outcome))
+                    covered = 1;
+            }
             if (!covered) {
                 char row[CALL_ROW_MAX];
                 chat_rebuild_call_text(call, row, sizeof(row));

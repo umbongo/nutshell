@@ -3,6 +3,7 @@
 #define NUTSHELL_CMD_BATCH_H
 
 #include <stdint.h>
+#include "ai_tools.h"
 #include "chat_approval.h"
 
 /*
@@ -63,6 +64,15 @@ typedef struct {
                       * 14). 0 = a command batch. */
     unsigned tool_gen;       /* the decision slot's generation for that call
                       * (decision 20); 0 for a command batch. */
+    char tool_call_id[AI_TOOL_ID_MAX]; /* a tool card's call id (the model's), set
+                      * when the card is posted: keys the record the card
+                      * leaves in the run log, since the card is posted before
+                      * its turn is stored and so has no reply_msg. "" for a
+                      * command batch. */
+    int tool_outcome; /* a ToolDecision (tool_decision.h) as int: how the card
+                      * ended (answered, expired, cancelled), set beside the
+                      * rows' outcome and read when the batch is recorded.
+                      * 0 (NONE) until then. */
     struct RunCmdReply *runcmd; /* a run_command reply's per-call state (heap,
                       * run_command.h): NULL for every other batch. Freed by
                       * cmd_batch_release(), never by a bare free(). */
