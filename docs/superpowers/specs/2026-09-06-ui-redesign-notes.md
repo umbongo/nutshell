@@ -1024,9 +1024,9 @@ Open, in priority order:
       with no `IAC SE` swallows later output (PuTTY does the same); the minor test gaps in
       #81's final review. From PR #80: no Wine test separates "mask after every edit
       message" from a message whitelist.
-- [ ] SSH agent / Pageant authentication: not supported (keyboard-interactive spec,
-      non-goal). Low priority; a profile that needs the agent has to use a key file or a
-      password today.
+- [x] SSH agent / Pageant authentication: declined by the maintainer on 2026-12-05 ("remove
+      adding logins through an ssh agent or pagent from the todo list, i dont want this
+      feature"). Not to be proposed again.
 - [ ] Designed light-theme ANSI palette (follow-up to the contrast floor, maintainer's
       decision 3 of 2026-10-19): the palette part is done in v1.3.12 (spec
       `2026-12-05-light-theme-palette-design.md`, test log `docs/test-log/v1.3.12-light-palette.md`):
