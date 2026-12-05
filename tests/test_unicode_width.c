@@ -15,6 +15,8 @@ int test_uc_width_spec_values(void) {
         {0x3FFFD, 2}, {0xE0100, 0}, {0x10FFFF, 1}, {0xA1, 1}
     };
     for (size_t i = 0; i < sizeof t / sizeof t[0]; i++) {
+        if (uc_width(t[i].cp) != t[i].want)
+            printf("  codepoint U+%04X\n", (unsigned)t[i].cp);
         ASSERT_EQ(uc_width(t[i].cp), t[i].want);
     }
     TEST_END();
@@ -49,7 +51,8 @@ int test_uc_width_tables_sorted_disjoint(void) {
             ASSERT_TRUE(z[i].hi < w[j].lo || w[j].hi < z[i].lo);
         }
     }
-    const UcRange *o = (const UcRange *)1;
+    static const UcRange sentinel_range = {0, 0};
+    const UcRange *o = &sentinel_range;
     ASSERT_EQ(uc_width_ranges(1, &o), 0);
     ASSERT_NULL(o);
     TEST_END();
