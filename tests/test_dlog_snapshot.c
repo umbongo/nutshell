@@ -113,6 +113,7 @@ static DlogSnapshot sample(void)
     s.term.scrollback_offset = 3; s.term.cursor_row = 5; s.term.cursor_col = 9;
     s.term.cursor_visible = 1; s.term.alt_screen = 1; s.term.scroll_top = 0; s.term.scroll_bottom = 23;
     s.term.write_seq = 123456789ULL;
+    s.term.anchor = "top";
     s.term.dirty = dirty; s.term.dirty_n = 24;
     s.render.char_w = 9; s.render.char_h = 18; s.render.dispbuf_rows = 24; s.render.dispbuf_cols = 80;
     s.render.prev_cursor_row = 4; s.render.prev_cursor_col = 8;
@@ -163,6 +164,10 @@ int test_dlog_snapshot_format_fields(void)
     ASSERT_TRUE(strstr(lines[1].fields, "region=0-23") != NULL);
     ASSERT_TRUE(strstr(lines[1].fields, "write_seq=123456789") != NULL);
     ASSERT_TRUE(strstr(lines[1].fields, "dirty=0-4") != NULL);
+    {
+        size_t l = strlen(lines[1].fields);
+        ASSERT_TRUE(l > 11 && strcmp(lines[1].fields + l - 11, " anchor=top") == 0);
+    }
     ASSERT_TRUE(strstr(lines[2].fields, "char=9x18") != NULL);
     ASSERT_TRUE(strstr(lines[2].fields, "prev_cursor=4,8") != NULL);
     ASSERT_TRUE(strstr(lines[3].fields, "kind=local") != NULL);
@@ -239,6 +244,18 @@ int test_dlog_snapshot_format_no_active_term_and_no_dirty_array(void)
     n = dlog_snapshot_format(&s, lines, 16);
     ASSERT_EQ(n, (size_t)4);
     ASSERT_TRUE(strstr(lines[1].fields, "dirty=none") != NULL);
+    TEST_END();
+}
+
+int test_dlog_snapshot_format_anchor_null_is_dash(void)
+{
+    TEST_BEGIN();
+    DlogSnapshot s = sample();
+    s.term.anchor = NULL;
+    DlogSnapLine lines[16];
+    (void)dlog_snapshot_format(&s, lines, 16);
+    size_t l = strlen(lines[1].fields);
+    ASSERT_TRUE(l > 9 && strcmp(lines[1].fields + l - 9, " anchor=-") == 0);
     TEST_END();
 }
 

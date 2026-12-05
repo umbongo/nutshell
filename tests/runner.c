@@ -5083,6 +5083,9 @@ int test_anchor_top_cursor_in_straddling_line(void);
 int test_anchor_top_one_row_and_back(void);
 int test_anchor_top_pending_wrap_matches_bottom(void);
 int test_anchor_top_stale_wrapped_past_segment(void);
+int test_anchor_resize_log_fields(void);
+int test_anchor_resize_why_log(void);
+int test_dlog_snapshot_format_anchor_null_is_dash(void);
 /* test_conpty_expect.c */
 int test_cpx_place_inside_and_past_content(void);
 int test_cpx_scenarios_are_listed_and_writable(void);
@@ -10225,6 +10228,9 @@ int main(void) {
     failed += test_anchor_top_one_row_and_back();
     failed += test_anchor_top_pending_wrap_matches_bottom();
     failed += test_anchor_top_stale_wrapped_past_segment();
+    failed += test_anchor_resize_log_fields();
+    failed += test_anchor_resize_why_log();
+    failed += test_dlog_snapshot_format_anchor_null_is_dash();
     failed += test_term_conpty_ls_screen_contents();
     failed += test_term_conpty_ls_byte_at_a_time_matches();
     failed += test_term_conpty_opening_sequence_is_consumed();

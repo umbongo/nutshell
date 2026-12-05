@@ -771,6 +771,21 @@ static void session_take_resize(Session *s, int flush)
         session_resize_now(s, cols, rows, flush ? "flush" : "trail");
 }
 
+/* Why the next WM_SIZE resizes the terminal, for the term.resize log line
+ * (why=). NULL means a system WM_SIZE ("size"); the synthetic SendMessage
+ * sites below set it around the call and restore what was there. */
+static const char *g_size_why;
+
+static void send_size_why(HWND hwnd, const char *why)
+{
+    RECT rc;
+    GetClientRect(hwnd, &rc);
+    const char *saved = g_size_why;
+    g_size_why = why;
+    SendMessage(hwnd, WM_SIZE, SIZE_RESTORED, MAKELPARAM(rc.right, rc.bottom));
+    g_size_why = saved;
+}
+
 /* Bring a session's terminal grid and remote PTY up to the current client
  * area. WM_SIZE only touches the active session, so this is needed whenever a
  * session becomes visible after the window may have changed size without it:
@@ -803,7 +818,7 @@ static void sync_session_grid(HWND hwnd, Session *s)
         /* A resize that could not allocate leaves the terminal at its old
          * size: the display buffer and the remote end keep it too, and the
          * next grid sync tries again. */
-        if (term_resize(s->term, rows, cols)) {
+        if (term_resize_why(s->term, rows, cols, "sync")) {
             term_mark_all_dirty(s->term);
             dispbuf_resize(&g_renderer.dispbuf, rows, cols);
             session_send_resize(s, cols, rows);
@@ -2543,10 +2558,7 @@ static void on_settings_clicked_page(int initial_page) {
     }
 
     /* Resize all terminals to the new character grid */
-    RECT rc;
-    GetClientRect(parent, &rc);
-    SendMessage(parent, WM_SIZE, SIZE_RESTORED,
-                MAKELPARAM(rc.right, rc.bottom));
+    send_size_why(parent, "settings");
     /* WM_SIZE marks rows dirty only when the grid size changed, and
      * renderer_draw() skips clean rows before looking at a cell, so a theme
      * change alone (new terminal_fg/bg, new colour tables) would leave every
@@ -2577,10 +2589,7 @@ static void start_ai_panel_anim(HWND hwnd, int target_w)
 /* Helper: trigger relayout */
 static void relayout_main(HWND hwnd)
 {
-    RECT rc;
-    GetClientRect(hwnd, &rc);
-    SendMessage(hwnd, WM_SIZE, SIZE_RESTORED,
-                MAKELPARAM(rc.right, rc.bottom));
+    send_size_why(hwnd, "ai_dock");
 }
 
 static HWND create_ai_chat(HWND parent)
@@ -3514,10 +3523,7 @@ static void apply_zoom_size(HWND hwnd, int new_size)
     dispbuf_invalidate(&g_renderer.dispbuf);
 
     /* Send synthetic WM_SIZE so terminals resize to the new character grid. */
-    RECT rc;
-    GetClientRect(hwnd, &rc);
-    SendMessage(hwnd, WM_SIZE, SIZE_RESTORED,
-                MAKELPARAM(rc.right, rc.bottom));
+    send_size_why(hwnd, "zoom");
     invalidate_terminal(hwnd);
 }
 
@@ -4325,6 +4331,7 @@ static void fill_issue_snapshot(HWND hwnd, DlogSnapshot *snap, unsigned char *di
         (void)term_dirty_row_flags(t, dirty, dirty_cap);
         st->dirty   = dirty;
         st->dirty_n = t->rows < dirty_cap ? t->rows : dirty_cap;
+        st->anchor  = t->anchor == TERM_ANCHOR_TOP ? "top" : "bottom";
     }
 
     snap->render.char_w = g_renderer.charWidth;
@@ -6287,7 +6294,8 @@ static LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lPara
                 if (cols != g_active_session->term->cols || rows != g_active_session->term->rows) {
                     /* False: the terminal kept its old size (see the grid
                      * sync above); the next WM_SIZE tries again. */
-                    if (term_resize(g_active_session->term, rows, cols)) {
+                    if (term_resize_why(g_active_session->term, rows, cols,
+                                        g_size_why ? g_size_why : "size")) {
                         term_mark_all_dirty(g_active_session->term);
                         dispbuf_resize(&g_renderer.dispbuf, rows, cols);
                         session_send_resize(g_active_session, cols, rows);
@@ -6315,14 +6323,10 @@ static LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lPara
             if (g_ai_last_width > 0)
                 g_ai_last_width = MulDiv(g_ai_last_width, newDpi, oldDpi);
 
-            RECT *suggested = (RECT *)lParam;
-            SetWindowPos(hwnd, NULL,
-                suggested->left, suggested->top,
-                suggested->right - suggested->left,
-                suggested->bottom - suggested->top,
-                SWP_NOZORDER | SWP_NOACTIVATE);
-
-            /* Recreate renderer fonts at new DPI */
+            /* The fonts are rebuilt before SetWindowPos so the synchronous
+             * WM_SIZE it causes fits the grid with the new character size:
+             * one resize for the move, not a transient one at the old size
+             * first. No message is pumped in between. */
             renderer_free(&g_renderer);
             renderer_init(&g_renderer, g_config->settings.font,
                           g_config->settings.font_size, newDpi);
@@ -6338,11 +6342,18 @@ static LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lPara
             if (g_hwndAiChat && IsWindow(g_hwndAiChat))
                 ai_chat_refresh_fonts(g_hwndAiChat);
 
+            RECT *suggested = (RECT *)lParam;
+            const char *saved_why = g_size_why;
+            g_size_why = "dpi";
+            SetWindowPos(hwnd, NULL,
+                suggested->left, suggested->top,
+                suggested->right - suggested->left,
+                suggested->bottom - suggested->top,
+                SWP_NOZORDER | SWP_NOACTIVATE);
+            g_size_why = saved_why;
+
             /* Recalculate terminal grid via WM_SIZE */
-            RECT dpi_rc;
-            GetClientRect(hwnd, &dpi_rc);
-            SendMessage(hwnd, WM_SIZE, SIZE_RESTORED,
-                        MAKELPARAM(dpi_rc.right, dpi_rc.bottom));
+            send_size_why(hwnd, "dpi");
             InvalidateRect(hwnd, NULL, TRUE);
             return 0;
         }

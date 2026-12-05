@@ -466,12 +466,18 @@ static bool term_reflow_buffer(
 }
 
 bool term_resize(Terminal *term, int rows, int cols) {
+    return term_resize_why(term, rows, cols, "other");
+}
+
+bool term_resize_why(Terminal *term, int rows, int cols, const char *why) {
     if (!term || rows <= 0 || cols <= 0) return true;
     if (term->rows == rows && term->cols == cols) return true;
 
     int old_rows = term->rows;
     int old_cols = term->cols;
     int old_lines = term->lines_count;
+    int cursor_before_row = term->cursor.row;
+    int cursor_before_col = term->cursor.col;
 
     /* Reflow into locals first, committing nothing: the active buffer
      * (alt-screen or primary; the alt screen has no scrollback, so it
@@ -585,9 +591,13 @@ bool term_resize(Terminal *term, int rows, int cols) {
     }
 
     DLOG(DLOG_TERM, DLOG_DEBUG, term->log_id, "term.resize",
-         "rows_before=%d rows=%d cols_before=%d cols=%d lines_before=%d lines=%d alt=%d",
+         "rows_before=%d rows=%d cols_before=%d cols=%d lines_before=%d lines=%d alt=%d "
+         "cursor_before=%d,%d cursor=%d,%d anchor=%s dropped=%llu why=%s",
          old_rows, rows, old_cols, cols, old_lines, term->lines_count,
-         term->alt_screen_active ? 1 : 0);
+         term->alt_screen_active ? 1 : 0,
+         cursor_before_row, cursor_before_col, term->cursor.row, term->cursor.col,
+         term->anchor == TERM_ANCHOR_TOP ? "top" : "bottom",
+         (unsigned long long)dropped, why ? why : "other");
     return true;
 }
 

@@ -232,6 +232,10 @@ void term_push_screen_to_scrollback(Terminal *term);
  * their display buffer and the remote end at the old size too). A NULL term, a
  * size of 0 or less, and the size it already has return true: nothing to do. */
 bool term_resize(Terminal *term, int rows, int cols);
+/* term_resize() with the reason the term.resize log line carries (why=):
+ * "size", "dpi", "zoom", "ai_dock", "settings", "sync"; NULL logs "other",
+ * which term_resize() passes. */
+bool term_resize_why(Terminal *term, int rows, int cols, const char *why);
 void term_process(Terminal *term, const char *data, size_t len);
 void term_scroll(Terminal *term);
 /* RIS (ESC c), a full reset: leaves the alternate screen, blanks the primary

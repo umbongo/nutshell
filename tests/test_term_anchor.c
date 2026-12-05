@@ -7,6 +7,8 @@
 #include "term.h"
 #include "term_extract.h"
 #include "conpty_expect.h"
+#include "dlog.h"
+#include "fake_dlog.h"
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -724,5 +726,108 @@ int test_anchor_top_stale_wrapped_past_segment(void)
     ASSERT_EQ(t->cursor.row, 3);
     ASSERT_EQ(t->cursor.col, 3);
     term_free(t);
+    TEST_END();
+}
+
+/* ---- term.resize log fields and why (spec 6.2) ---- */
+
+static bool log_begin(void)
+{
+    fk_reset();
+    if (!fk_start(0, 0)) return false;
+    DlogConfig c;
+    dlog_config_defaults(&c);
+    c.enabled = 1;
+    for (int i = 0; i < DLOG_CAT_COUNT; i++) c.levels[i] = DLOG_LVL_DEBUG;
+    dlog_apply(&c);
+    return true;
+}
+
+static void log_end(void)
+{
+    dlog_shutdown();
+    fk_free();
+}
+
+/* The last line of the log containing "term.resize ", copied to out. */
+static bool last_resize_line(char *out, size_t cap)
+{
+    (void)dlog_pump();
+    const char *text = fk_text(FK_LOG_FILE);
+    const char *hit = NULL;
+    if (!text) return false;
+    for (const char *p = text; (p = strstr(p, " term.resize ")) != NULL; p++)
+        hit = p;
+    if (!hit) return false;
+    const char *e = strchr(hit, '\n');
+    size_t n = e ? (size_t)(e - hit) : strlen(hit);
+    if (n >= cap) n = cap - 1;
+    memcpy(out, hit, n);
+    out[n] = '\0';
+    return true;
+}
+
+int test_anchor_resize_log_fields(void)
+{
+    TEST_BEGIN();
+    ASSERT_TRUE(log_begin());
+    Terminal *t = term_init(10, 20, 100);
+    t->anchor = TERM_ANCHOR_TOP;
+    feed(t, "\r\n\r\n\r\n\r\n\r\nabc");
+    ASSERT_EQ(t->cursor.row, 5);
+    ASSERT_EQ(t->cursor.col, 3);
+    ASSERT_TRUE(term_resize(t, 8, 20));
+    char line[512];
+    ASSERT_TRUE(last_resize_line(line, sizeof line));
+    const char *head = "rows_before=10 rows=8 cols_before=20 cols=20 lines_before=";
+    const char *h = strstr(line, head);
+    ASSERT_NOT_NULL(h);
+    const char *alt = strstr(h, " alt=0 cursor_before=5,3 cursor=");
+    ASSERT_NOT_NULL(alt);
+    char want[64];
+    (void)snprintf(want, sizeof want, " cursor=%d,%d anchor=top dropped=0 why=other",
+                   t->cursor.row, t->cursor.col);
+    ASSERT_TRUE(strstr(alt, want) != NULL);
+    term_free(t);
+    log_end();
+    TEST_END();
+}
+
+int test_anchor_resize_why_log(void)
+{
+    TEST_BEGIN();
+    ASSERT_TRUE(log_begin());
+    char line[512];
+
+    Terminal *t = term_init(10, 20, 100);
+    t->anchor = TERM_ANCHOR_TOP;
+    ASSERT_TRUE(term_resize_why(t, 12, 20, "dpi"));
+    ASSERT_TRUE(last_resize_line(line, sizeof line));
+    ASSERT_TRUE(strstr(line, "anchor=top dropped=0 why=dpi") != NULL);
+    ASSERT_TRUE(term_resize_why(t, 11, 20, NULL));
+    ASSERT_TRUE(last_resize_line(line, sizeof line));
+    ASSERT_TRUE(strstr(line, "why=other") != NULL);
+    term_free(t);
+
+    Terminal *b = term_init(10, 20, 100);
+    ASSERT_TRUE(term_resize_why(b, 12, 20, "zoom"));
+    ASSERT_TRUE(last_resize_line(line, sizeof line));
+    ASSERT_TRUE(strstr(line, "anchor=bottom") != NULL);
+    ASSERT_TRUE(strstr(line, "why=zoom") != NULL);
+    term_free(b);
+
+    /* capacity overflow: 4 rows of scrollback, 30 lines narrowed to wrap */
+    Terminal *o = term_init(5, 20, 4);
+    for (int i = 0; i < 12; i++) {
+        char l[32];
+        (void)snprintf(l, sizeof l, i ? "\r\nline-number-%02d-xxx" : "line-number-%02d-xxx", i);
+        feed(o, l);
+    }
+    ASSERT_TRUE(term_resize_why(o, 5, 5, "sync"));
+    ASSERT_TRUE(last_resize_line(line, sizeof line));
+    ASSERT_TRUE(strstr(line, "dropped=0 ") == NULL);
+    ASSERT_TRUE(strstr(line, "why=sync") != NULL);
+    term_free(o);
+    log_end();
     TEST_END();
 }
