@@ -213,7 +213,8 @@ open as drafts, ending with the `Models:` line and the Claude Code footer.
    first; record each result in the file and move a file whose checks are
    all settled to `docs/test-log/done/` (a docs-only PR). A check the
    maintainer confirms through everyday use is recorded as passed through
-   use, with their words, without a test session.
+   use, with their words, without a test session; one an automated test
+   proves exactly is closed as not needed, naming the test.
 9. **Merge when ready** (maintainer, 2026-11-28: "Always merge when
    ready"; it replaces the per-merge go-ahead of 2026-11-12). Ready means
    all seven checks green on the latest commit, the branch up to date with

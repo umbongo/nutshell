@@ -23,6 +23,10 @@ rule".
 - **`memory/MEMORY.md`**: the Windows-testing entry now says what was tested on
   2026-12-05 and states the rule; the `v1.3.11` backup branch moved to `b653373` at the
   maintainer's request ("sync it with the long term backup").
+- Review by claude-fable-5-2 before the merge: results that claimed more than was shown were
+  softened (v1.3.10's Ctrl+Backspace check is "not run", not "not needed"), the README
+  defines `pass through use`, `not needed`, `not run` and `DONE`, and the stale dates in
+  this memory were updated.
 
 ## 2026-12-05 — backup branch v1.3.11
 

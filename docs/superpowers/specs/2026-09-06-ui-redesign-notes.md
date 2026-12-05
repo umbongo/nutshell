@@ -1198,7 +1198,7 @@ Open, in priority order:
       shared temp directory collide when several worktrees test at once (give each run its
       own directory).
 - [ ] Parser gaps found in the review of PR #133 (v1.3.9, prefixed CSI sequences; hand
-      checks in `docs/test-log/v1.3.9-csi-prefix.md`), all older than it: a C0 byte, ESC,
+      checks closed 2026-12-05, `docs/test-log/done/v1.3.9-csi-prefix.md`), all older than it: a C0 byte, ESC,
       CAN or SUB inside a CSI is dropped (xterm runs the C0, restarts on ESC, cancels on
       CAN and SUB), so a cut-short sequence followed by `ESC[1mX` prints `1mX`;
       there is no string state for DCS, APC, PM or SOS and only `( ) * + #`

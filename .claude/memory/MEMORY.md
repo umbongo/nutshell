@@ -5,8 +5,9 @@ session through the `@.claude/memory/MEMORY.md` import in CLAUDE.md. Keep
 entries short and factual; the reasoning lives in the docs they cite.
 Every edit here gets a dated entry in `.claude/CHANGELOG.md`.
 
-Last updated: 2026-11-28 (merge when ready and the Windows test log; the same day, the
-retrospective of PRs #102-#122).
+Last updated: 2026-12-05 (the test log lists only what automation cannot reach; the
+v1.3.11 backup branch). Before that 2026-11-28 (merge when ready and the Windows test log;
+the same day, the retrospective of PRs #102-#122).
 
 ## Retrospectives: ask after each merge (maintainer's rule, 2026-11-04)
 
@@ -316,13 +317,13 @@ retrospective of PRs #102-#122).
 ## Open items worth knowing before starting work
 
 See the "Open" list in the notes document for the authoritative version.
-As of 2026-11-28 (`main` at v1.3.4 after PR #126; open pull requests:
+As of 2026-11-28, except where an entry is dated later (`main` was at v1.3.4 after PR #126; it is at v1.3.11 since PR #135, 2026-12-04; open pull requests:
 `gh pr list`; no open CodeQL alert):
 
 - **Windows testing** (2026-12-05): v1.3.11's mouse checks were walked
   through with the maintainer (15 passed, 3 not run), and v1.3.9 and
-  v1.3.10 closed as passed through use. Builds v1.2.89 to v1.3.8 are still
-  unrun there. The maintainer wants as few hand tests as possible (rule of
+  v1.3.10 closed as passed through use. The logs for v1.2.89 to v1.3.8 are
+  still open (v1.2.93 and v1.2.94 were tried once, not itemised). The maintainer wants as few hand tests as possible (rule of
   2026-12-05, CLAUDE.md "Keep the Windows test log"): a log lists only
   what no automated suite reaches, and checks they confirm through
   everyday use are closed without a session. The open logs written before

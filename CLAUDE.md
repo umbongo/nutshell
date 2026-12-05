@@ -363,7 +363,8 @@ test, take me through the open files one group at a time, newest build first,
 record each result in the file, and move a file whose checks are all settled
 to `docs/test-log/done/`. When I confirm that everyday use has shown a check's
 behaviour, record it as passed through use, quoting what I said, without a
-test session.
+test session; a check an automated test proves exactly is closed as not
+needed, naming the test.
 
 `Sanitizers`, `Lint` and `Fuzz` (`.github/workflows/quality.yml`) are
 deterministic, expected green before a merge and not in the ruleset; the

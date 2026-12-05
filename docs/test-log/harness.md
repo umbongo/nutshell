@@ -26,7 +26,7 @@ that cost model credits. `-Tier nightly` is empty. Logs and screenshots go to
 1. **The whole gate tier**
    Do: Run the first command above.
    Expect: Exit code 0 and every case passes. Write down each case that fails.
-   If it fails: Note the case names and the first error line of each. Known: `resize_applies_to_inactive_tab` fails on every run since v1.2.13, and `ctrl_w_reaches_shell_and_shift_closes_tab` is intermittent.
+   If it fails: Note the case names and the first error line of each. Known: `resize_applies_to_inactive_tab` fails on every run since v1.2.13, and `ctrl_w_reaches_shell_and_shift_closes_tab` is intermittent. Never run so far, and carrying a closed log's checks: `backspace_sends_del_over_ssh` and `ctrl_backspace_sends_bs_over_ssh` (v1.3.10), and the four `mouse_*` cases of `91-mouse.ps1` (v1.3.11).
    Result:
 
 2. **`notice_dialog_gallery`**
