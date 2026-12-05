@@ -72,21 +72,21 @@ unsigned cmd_classify_mask_session(const char *command, CmdPlatform platform,
                                    int contradicted);
 
 /* A command recognised as reading credentials, secrets, the environment or
- * shell history, or as reaching the network (a client, a resolver, a UNC path,
- * a scheme:// address, a host option or flag: the destination is the model's
- * to choose), carries this bit beside its class bits. It is not a class:
- * cmd_policy_unattended_mask() never includes it, so a policy that would run
- * the command unattended still asks, and nothing derives a level from it.
- * Best effort: a read or a destination the rules do not recognise is not
- * flagged. */
+ * shell history, or as opening a UNC path (\\host\share, //host/share:
+ * Windows sends the user's NTLM hash to the host), carries this bit beside its
+ * class bits. Reading over the network is otherwise a read and carries no
+ * bit. It is not a class: cmd_policy_unattended_mask() never includes it, so
+ * a policy that would run the command unattended still asks, and nothing
+ * derives a level from it. Best effort: a read or a path the rules do not
+ * recognise is not flagged. */
 #define CMD_MASK_SENSITIVE (1u << 4)
 #define CMD_REASON_MAX 64
 
 /* cmd_classify_mask_session() plus the "why". When CMD_MASK_SENSITIVE is set,
  * `reason` gets the first sensitive phrase in token order, bare ("reads
  * credentials", "reads shell history", "reads the environment", "reads a
- * secret variable", "reads stored secrets", "reads the crontab", "reaches the
- * network: <host>[, <host>]" with each host cut from its head when long),
+ * secret variable", "reads stored secrets", "reads the crontab", "opens a
+ * network share: <host>[, <host>]" with each host cut from its head when long),
  * never a wrapper's prefix; otherwise it gets the class reason. `reason` may be NULL.
  * The path and variable rules apply under every platform ruleset; the command
  * rules (printenv, history, kubectl get secret, ...) only under LINUX and

