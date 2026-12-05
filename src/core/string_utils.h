@@ -24,7 +24,7 @@ int str_ends_with(const char *s, const char *suffix);
  * appending once this returns 0. */
 int str_append_fmt(char *buf, size_t cap, size_t *len, const char *fmt, ...)
 #if defined(__GNUC__)
-    __attribute__((format(printf, 4, 5)))
+    __attribute__((format(gnu_printf, 4, 5))) /* gnu_printf: MinGW's "printf" is the MSVCRT dialect (no %zu) */
 #endif
     ;
 
