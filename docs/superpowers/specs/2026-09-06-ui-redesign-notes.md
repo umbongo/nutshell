@@ -1040,7 +1040,7 @@ Open, in priority order:
       shipped in PR #93): mouse reporting to applications is built in the
       mouse-reporting change (spec `2026-12-04-mouse-reporting-design.md`); nothing is left here.
 - [ ] Top-anchored reflow for ConPTY sessions, slices 3-6 of
-      `2026-10-19-conpty-resize-probe-and-reflow.md` (top mode and the reconnect push,
+      `2026-10-18-conpty-resize-anchor-design.md` (top mode and the reconnect push,
       the 100 ms throttle with its starved-timer check, DPI reorder, logging, the
       integration case). The 2026-10-21 probe confirmed spec section 1 as written and
       ruled out the quirk flag, so this is unblocked; until it ships a grow still
