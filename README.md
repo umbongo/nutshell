@@ -115,7 +115,7 @@ The terminal emulates a VT100/ANSI-compatible display. It supports:
 - **Scroll regions** (DECSTBM — used by ncurses applications for smooth scrolling)
 - **Application cursor keys** mode (programs like vim switch arrow key sequences)
 - **xterm mouse tracking** (modes 9, 1000, 1002 and 1003, in SGR (1006) or the default encoding): a program that turns it on gets clicks, drags, motion and the wheel
-- **OSC title** — the program's title is shown in the window caption as "Nutshell - <title>"; tab names are unchanged
+- **OSC title** — the program's title is shown in the window caption as "Nutshell v<version> - <title>"; tab names are unchanged
 - **10,000-line scrollback** by default (configurable 100 to 50,000)
 
 #### Scrolling

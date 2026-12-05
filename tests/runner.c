@@ -891,6 +891,7 @@ int test_caption_bidi_removed(void);
 int test_caption_invalid_utf8(void);
 int test_caption_trims_spaces(void);
 int test_caption_cut_whole_code_point(void);
+int test_caption_version_is_a_prefix_the_title_cannot_replace(void);
 int test_telnet_reply_write_keeps_login_armed(void);
 
 /* test_term_escapes.c */
@@ -8856,6 +8857,7 @@ int main(void) {
     failed += test_caption_invalid_utf8();
     failed += test_caption_trims_spaces();
     failed += test_caption_cut_whole_code_point();
+    failed += test_caption_version_is_a_prefix_the_title_cannot_replace();
     failed += test_telnet_reply_write_keeps_login_armed();
     failed += test_ed3_clears_history();
     failed += test_ed3_private_form();

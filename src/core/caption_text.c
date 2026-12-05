@@ -6,7 +6,7 @@
 #define CLEAN_MAX 1000u
 
 /* Spec 6.5: a program can set the title to anything. Two things keep it from
- * passing for the application's own text: the fixed "Nutshell - " prefix, so
+ * passing for the application's own text: the fixed "Nutshell v<version> - " prefix, so
  * the program's words always come after ours, and the removal of the control
  * and bidirectional-formatting characters, which could otherwise reorder or
  * hide that prefix. That is the whole defence; the title is plain text. */
@@ -95,21 +95,27 @@ static size_t emit(const char *src, size_t len, char *out, size_t cap)
     return len;
 }
 
-size_t caption_format(const char *title_utf8, const char *app_title,
+size_t caption_format(const char *title_utf8, const char *version,
                       char *out, size_t cap)
 {
     if (cap == 0 || !out) return 0;
-    char full[CLEAN_MAX + 32];
-    const size_t plen = sizeof(CAPTION_PREFIX) - 1u;
-    memcpy(full, CAPTION_PREFIX, plen);
+    char full[CLEAN_MAX + 96];
+    char app_title[48];
+    size_t vlen = version ? strlen(version) : 0u;
+    if (vlen > 31u) vlen = 31u;
+    memcpy(app_title, "Nutshell v", 10u);
+    if (vlen) memcpy(app_title + 10, version, vlen);
+    app_title[10 + vlen] = '\0';
+    const size_t plen = 10u + vlen + 3u;
+    memcpy(full, app_title, 10u + vlen);
+    memcpy(full + 10u + vlen, " - ", 3u);
     char *c = full + plen;
     size_t n = title_utf8 ? clean_title(title_utf8, c) : 0;
     size_t b = 0;
     while (b < n && c[b] == ' ') b++;
     while (n > b && c[n - 1u] == ' ') n--;
     if (n == b) {
-        const char *a = app_title ? app_title : "";
-        return emit(a, strlen(a), out, cap);
+        return emit(app_title, 10u + vlen, out, cap);
     }
     memmove(c, c + b, n - b);
     c[n - b] = '\0';
