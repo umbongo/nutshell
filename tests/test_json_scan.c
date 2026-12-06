@@ -1,5 +1,6 @@
 #include "test_framework.h"
 #include "json_scan.h"
+#include <limits.h>
 #include <stdlib.h>
 #include <string.h>
 
@@ -167,7 +168,12 @@ int test_json_scan_number(void)
     ASSERT_EQ(num_is("{\"base_resp\":{\"status_code\":1.5}}", p, 0, 0), 1);
     ASSERT_EQ(num_is("{\"base_resp\":{\"status_code\":1e3}}", p, 0, 0), 1);
     ASSERT_EQ(num_is("{\"base_resp\":{\"status_code\":01}}", p, 0, 0), 1);
-    ASSERT_EQ(num_is("{\"base_resp\":{\"status_code\":12345678901234567890}}", p, 0, 0), 1);
+    /* a number past LONG_MAX saturates there, whatever the width of long (32 bits on MinGW) */
+    ASSERT_EQ(num_is("{\"base_resp\":{\"status_code\":12345678901234567890}}", p, 1, LONG_MAX), 1);
+    ASSERT_EQ(num_is("{\"base_resp\":{\"status_code\":4294968300}}", p, 1, sizeof(long) == 4 ? LONG_MAX : 4294968300L), 1);
+    ASSERT_EQ(num_is("{\"base_resp\":{\"status_code\":123456789012345678901234567890}}", p, 1, LONG_MAX), 1);
+    ASSERT_EQ(num_is("{\"base_resp\":{\"status_code\":123456789012345678901234567890,\"a\":1}}", p, 1, LONG_MAX), 1);
+    ASSERT_EQ(num_is("{\"base_resp\":{\"status_code\":99999999999999999999999999999x}}", p, 0, 0), 1);
     ASSERT_EQ(num_is("{\"base_resp\":{\"status_code\":null}}", p, 0, 0), 1);
     ASSERT_EQ(num_is("{\"base_resp\":{}}", p, 0, 0), 1);
     ASSERT_EQ(num_is("{\"other\":1}", p, 0, 0), 1);

@@ -496,7 +496,7 @@ static long ais_fetch(void *job, const VoiceAisTarget *t, const char *key, const
         } else if (f->failed) {
             r = voice_ais_decoder_failure(f->fmt_err, f->notwav_err, f->frames);
         } else if (whole_hr != 0) {
-            r = whole_hr;                                 /* no audio string, or one that is empty or not base64 */
+            r = whole_hr;                                 /* no audio, or audio that is empty or not decodable (base64 or hex), or a provider code */
             if (voice_ais_hr_code(r) >= 0)                /* a provider's own code: the number only, never its message */
                 DLOG(DLOG_AI, DLOG_INFO, 0, "voice.speech_error", "code=%ld", voice_ais_hr_code(r));
         } else if ((f->mistral && !f->done) ||            /* R32: cut off before the done event */

@@ -349,6 +349,26 @@ static int gemini_audio_string(const char *json, size_t len, size_t max, char **
     return 0;
 }
 
+/* Decodes str (slen bytes) into a new buffer of cap bytes with dec (hex_decode or base64_decode).
+ * On success sets *len and *hr = 0 and returns the buffer; on an empty or failed decode returns NULL
+ * and leaves *len and *hr alone. The buffer is wiped on failure. */
+static unsigned char *decode_audio(const char *str, size_t slen, size_t cap,
+                                   size_t (*dec)(const char *, size_t, unsigned char *, size_t),
+                                   size_t *len, long *hr)
+{
+    unsigned char *buf = (unsigned char *)malloc(cap);
+    if (!buf) return NULL;
+    const size_t n = dec(str, slen, buf, cap);
+    if (n == (size_t)-1 || n == 0) {
+        secure_zero(buf, cap);
+        free(buf);
+        return NULL;
+    }
+    if (len) *len = n;
+    if (hr) *hr = 0;
+    return buf;
+}
+
 unsigned char *voice_ais_whole_audio(VoiceAisWhole *w, size_t *len, long *hr)
 {
     if (len) *len = 0;
@@ -362,7 +382,7 @@ unsigned char *voice_ais_whole_audio(VoiceAisWhole *w, size_t *len, long *hr)
     if (w->shape == VAIS_SHAPE_MINIMAX) {
         long code = 0;
         if (json_scan_path_number((const char *)w->buf, w->len, mm_code_path, &code) && code != 0) {
-            const long n = code < 0 ? 0 : code > 99999 ? 99999 : code;
+            const long n = (code < 0 || code > 99999) ? 99999 : code;   /* out of range: 99999 */
             const VoiceAisCodeClass c = voice_ais_minimax_class(code);
             if (hr) *hr = c == VAIS_CODE_KEY ? VOICE_AIS_HR_CODE_KEY(n)
                         : c == VAIS_CODE_BUSY ? VOICE_AIS_HR_CODE_BUSY(n) : VOICE_AIS_HR_CODE_REQ(n);
@@ -370,21 +390,7 @@ unsigned char *voice_ais_whole_audio(VoiceAisWhole *w, size_t *len, long *hr)
         }
         if (!json_scan_path_string((const char *)w->buf, w->len, mm_audio_path, w->limit, &str, &slen))
             return NULL;
-        unsigned char *pcm = NULL;
-        if (slen > 0 && slen % 2 == 0) {
-            pcm = (unsigned char *)malloc(slen / 2);
-            if (pcm) {
-                const size_t n = hex_decode(str, slen, pcm, slen / 2);
-                if (n == (size_t)-1 || n == 0) {
-                    secure_zero(pcm, slen / 2);
-                    free(pcm);
-                    pcm = NULL;
-                } else {
-                    if (len) *len = n;
-                    if (hr) *hr = 0;
-                }
-            }
-        }
+        unsigned char *pcm = (slen > 0 && slen % 2 == 0) ? decode_audio(str, slen, slen / 2, hex_decode, len, hr) : NULL;
         secure_zero(str, slen + 1);
         free(str);
         return pcm;
@@ -394,22 +400,7 @@ unsigned char *voice_ais_whole_audio(VoiceAisWhole *w, size_t *len, long *hr)
     } else if (!json_scan_path_string((const char *)w->buf, w->len, google_path, w->limit, &str, &slen)) {
         return NULL;
     }
-    unsigned char *audio = NULL;
-    if (slen > 0) {
-        const size_t cap = slen / 4 * 3 + 3;
-        audio = (unsigned char *)malloc(cap);
-        if (audio) {
-            const size_t n = base64_decode(str, slen, audio, cap);
-            if (n == (size_t)-1 || n == 0) {
-                secure_zero(audio, cap);
-                free(audio);
-                audio = NULL;
-            } else {
-                if (len) *len = n;
-                if (hr) *hr = 0;
-            }
-        }
-    }
+    unsigned char *audio = slen > 0 ? decode_audio(str, slen, slen / 4 * 3 + 3, base64_decode, len, hr) : NULL;
     secure_zero(str, slen + 1);
     free(str);
     return audio;

@@ -27,6 +27,6 @@ int test_hex_decode_bad(void)
     /* a failure wipes what was written */
     memset(out, 0x55, sizeof out);
     ASSERT_TRUE(hex_decode("11zz", 4, out, sizeof out) == (size_t)-1);
-    ASSERT_EQ(out[0], 0);
+    for (size_t i = 0; i < sizeof out; i++) ASSERT_EQ(out[i], 0);
     TEST_END();
 }

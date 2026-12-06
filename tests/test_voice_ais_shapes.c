@@ -934,6 +934,13 @@ int test_vais_whole_minimax_code(void)
     /* a code past 99999 is clamped, and an error code wins over audio in the same reply */
     ASSERT_EQ(whole_hr_shape(VAIS_SHAPE_MINIMAX, "{\"base_resp\":{\"status_code\":123456789}}"),
               VOICE_AIS_HR_CODE_REQ(99999));
+    ASSERT_EQ(whole_hr_shape(VAIS_SHAPE_MINIMAX, "{\"base_resp\":{\"status_code\":4294968300}}"),
+              VOICE_AIS_HR_CODE_REQ(99999));
+    ASSERT_EQ(whole_hr_shape(VAIS_SHAPE_MINIMAX,
+        "{\"base_resp\":{\"status_code\":123456789012345678901234567890}}"), VOICE_AIS_HR_CODE_REQ(99999));
+    /* a negative code is out of range too */
+    ASSERT_EQ(whole_hr_shape(VAIS_SHAPE_MINIMAX, "{\"base_resp\":{\"status_code\":-5}}"),
+              VOICE_AIS_HR_CODE_REQ(99999));
     ASSERT_EQ(whole_hr_shape(VAIS_SHAPE_MINIMAX,
         "{\"data\":{\"audio\":\"00\"},\"base_resp\":{\"status_code\":1004}}"), VOICE_AIS_HR_CODE_KEY(1004));
     /* success status with no audio is a broken stream, not a code */

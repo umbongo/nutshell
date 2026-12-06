@@ -783,6 +783,8 @@ static VoiceAisTarget vr_target(int port, VoiceAisShape shape, const char *provi
     return t;
 }
 
+static VoiceAisTarget vr_minimax_target(HttpLoop *h);
+
 static int vr_under_wine(void)
 {
     HMODULE nt = GetModuleHandleA("ntdll.dll");
@@ -1004,7 +1006,7 @@ int test_voice_ais_google_whole_b64(void)
 
 /* A WHOLE-JSON reply that cannot be played fails the chunk as "the speech stream was broken",
  * never a silent success: an empty audio string, a bare 44-byte WAV header and an error body. */
-static int vr_whole_fails(const char *json)   /* 0 when every check held */
+static int vr_whole_fails_as(const char *json, int minimax)   /* 0 when every check held */
 {
     int _tf_local_fail = 0;
     const char *path = TEST_TMP("nutshell_vais_whole_fail.json");
@@ -1017,19 +1019,21 @@ static int vr_whole_fails(const char *json)   /* 0 when every check held */
     HttpLoop *h = hl_start(HLS_JSON, &a);
     ASSERT_NOT_NULL(h);
     if (w && h) {
-        VoiceAisTarget t = vr_target(hl_port(h), VAIS_SHAPE_GOOGLE, "google");
-        snprintf(t.url, sizeof(t.url), "http://127.0.0.1:%d/v1/text:synthesize", hl_port(h));
-        t.auth = VAIS_AUTH_GOOG;
-        t.model[0] = '\0';
-        snprintf(t.voice, sizeof(t.voice), "en-GB-Neural2-A");
-        snprintf(t.lang, sizeof(t.lang), "en-GB");
+        VoiceAisTarget t = minimax ? vr_minimax_target(h) : vr_target(hl_port(h), VAIS_SHAPE_GOOGLE, "google");
+        if (!minimax) {
+            snprintf(t.url, sizeof(t.url), "http://127.0.0.1:%d/v1/text:synthesize", hl_port(h));
+            t.auth = VAIS_AUTH_GOOG;
+            t.model[0] = '\0';
+            snprintf(t.voice, sizeof(t.voice), "en-GB-Neural2-A");
+            snprintf(t.lang, sizeof(t.lang), "en-GB");
+        }
         ASSERT_EQ(vr_speak(w, &t, VR_KEY, "One. Two."), 1);
         va_pump(100);
         ASSERT_EQ(va_count(VTT_DONE, 1), 0);
         ASSERT_EQ(va_count(VTT_ERROR, 1), 1);
         ASSERT_EQ((int)vr_error_hr(), (int)VOICE_AIS_HR_STREAM);
         char why[128];
-        voice_ais_failure_reason_for("google", vr_error_hr(), NULL, why, sizeof(why));
+        voice_ais_failure_reason_for(minimax ? "minimax" : "google", vr_error_hr(), NULL, why, sizeof(why));
         ASSERT_STR_EQ(why, "the speech stream was broken");
         voice_ais_quit(VA_TOKEN, 3000);
     }
@@ -1039,12 +1043,22 @@ static int vr_whole_fails(const char *json)   /* 0 when every check held */
     return _tf_local_fail;
 }
 
+static int vr_whole_fails(const char *json) { return vr_whole_fails_as(json, 0); }
+
 int test_voice_ais_google_whole_fails(void)
 {
     TEST_BEGIN();
     ASSERT_EQ(vr_whole_fails("{\"audioContent\":\"\"}"), 0);
     ASSERT_EQ(vr_whole_fails("{\"audioContent\":\"UklGRoQJAABXQVZFZm10IBAAAAABAAEAwF0AAIC7AAACABAAZGF0YQAAAAA=\"}"), 0);
     ASSERT_EQ(vr_whole_fails("{\"error\":{\"code\":400,\"message\":\"bad\"}}"), 0);
+    TEST_END();
+}
+
+/* A MiniMax hex string that decodes to a bare 44-byte WAV header (no frames) is a broken stream too. */
+int test_voice_ais_minimax_bare_header_fails(void)
+{
+    TEST_BEGIN();
+    ASSERT_EQ(vr_whole_fails_as("{\"data\":{\"audio\":\"524946468409000057415645666d74201000000001000100c05d000080bb0000020010006461746100000000\"},\"base_resp\":{\"status_code\":0}}", 1), 0);
     TEST_END();
 }
 

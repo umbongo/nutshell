@@ -2171,9 +2171,9 @@ int test_vais_code_hr(void)
     ASSERT_EQ(voice_ais_hr_code(VOICE_AIS_HR_NET), -1L);
     ASSERT_EQ(voice_ais_hr_code(VOICE_AIS_HR_STREAM), -1L);
     /* the class table */
-    static const long key[] = {1004, 1008, 2049};
-    static const long busy[] = {1000, 1001, 1002, 1013, 1039};
-    static const long req[] = {1026, 1042, 2013, 5, 99999};
+    static const long key[] = {1004, 2049};
+    static const long busy[] = {1000, 1001, 1002, 1039, 1024, 1033, 1041, 1045, 2045, 2046, 2047, 2064, 2066};
+    static const long req[] = {1008, 1013, 2053, 1026, 1042, 2013, 5, 99999};
     for (size_t i = 0; i < sizeof key / sizeof key[0]; i++)
         ASSERT_EQ((int)voice_ais_minimax_class(key[i]), (int)VAIS_CODE_KEY);
     for (size_t i = 0; i < sizeof busy / sizeof busy[0]; i++)

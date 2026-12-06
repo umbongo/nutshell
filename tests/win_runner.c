@@ -235,6 +235,7 @@ int test_voice_ais_google_whole_b64(void);
 int test_voice_ais_google_whole_fails(void);
 int test_voice_ais_minimax_whole_hex(void);
 int test_voice_ais_minimax_code_fatal(void);
+int test_voice_ais_minimax_bare_header_fails(void);
 int test_ai_http_post_stream_ct_ex_no_session(void);
 int test_ai_http_post_stream_ct_ex_refuses_content_type(void);
 int test_voice_ais_mistral_sse(void);
@@ -831,6 +832,7 @@ int main(int argc, char **argv)
     failed += test_voice_ais_google_whole_fails();
     failed += test_voice_ais_minimax_whole_hex();
     failed += test_voice_ais_minimax_code_fatal();
+    failed += test_voice_ais_minimax_bare_header_fails();
     failed += test_ai_http_post_stream_ct_ex_no_session();
     failed += test_ai_http_post_stream_ct_ex_refuses_content_type();
     failed += test_voice_ais_mistral_sse();

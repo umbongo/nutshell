@@ -3,6 +3,7 @@
 
 #include "secure_zero.h"
 
+#include <limits.h>
 #include <stdlib.h>
 #include <string.h>
 
@@ -153,8 +154,9 @@ static long array_index(const char *seg)
     return v <= 65535 ? v : -1;
 }
 
-/* p is at a value: a JSON integer of at most 18 digits (optional '-', no leading zero, no fraction
- * or exponent) ending at a delimiter or the end of the text. 1 and *num, else 0. */
+/* p is at a value: a JSON integer of any number of digits (optional '-', no leading zero, no
+ * fraction or exponent) ending at a delimiter or the end of the text. A value past LONG_MAX
+ * saturates there (long is 32 bits on MinGW). 1 and *num, else 0. */
 static int number_at(const char *p, const char *end, long *num)
 {
     const char *q = p;
@@ -163,8 +165,13 @@ static int number_at(const char *p, const char *end, long *num)
     const char *d = q;
     long v = 0;
     while (q < end && *q >= '0' && *q <= '9') {
-        if (q - d >= 18) return 0;
-        v = v * 10 + (*q - '0');
+        const long dig = *q - '0';
+        if (v > (LONG_MAX - dig) / 10) {
+            v = LONG_MAX;                       /* saturate; skip the remaining digits */
+            while (q < end && *q >= '0' && *q <= '9') q++;
+            break;
+        }
+        v = v * 10 + dig;
         q++;
     }
     if (q == d) return 0;
@@ -177,8 +184,6 @@ static int number_at(const char *p, const char *end, long *num)
 }
 
 /* p is at a value; follow path from it. */
-static int number_at(const char *p, const char *end, long *num);
-
 static int follow(const char *p, const char *end, const char *const *path, size_t max_bytes,
                   char **out, size_t *out_len, long *num)
 {

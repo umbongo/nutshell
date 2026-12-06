@@ -20,7 +20,7 @@ int json_scan_path_string(const char *json, size_t len, const char *const *path,
                           size_t max_bytes, char **out, size_t *out_len);
 
 /* The number at `path` (same path rules): a JSON integer (optional '-', plain digits, no
- * fraction or exponent, at most 18 digits) that is not inside a string. 1 and *out, else 0 (*out
+ * fraction or exponent, any number of digits; one past LONG_MAX saturates there) that is not inside a string. 1 and *out, else 0 (*out
  * is then 0). */
 int json_scan_path_number(const char *json, size_t len, const char *const *path, long *out);
 
