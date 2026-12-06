@@ -115,7 +115,7 @@ The terminal emulates a VT100/ANSI-compatible display. It supports:
 - **Scroll regions** (DECSTBM — used by ncurses applications for smooth scrolling)
 - **Application cursor keys** mode (programs like vim switch arrow key sequences)
 - **xterm mouse tracking** (modes 9, 1000, 1002 and 1003, in SGR (1006) or the default encoding): a program that turns it on gets clicks, drags, motion and the wheel
-- **OSC title** — the program's title is shown in the window caption as "Nutshell - <title>"; tab names are unchanged
+- **OSC title** — the program's title is shown in the window caption as "Nutshell v<version> - <title>"; tab names are unchanged
 - **10,000-line scrollback** by default (configurable 100 to 50,000)
 
 #### Scrolling
@@ -239,8 +239,8 @@ There is no on/off switch here. Start or stop logging for one tab with **File > 
 - **Idle timeout** — disconnect an SSH tab after this many minutes with no user activity, 0 to 10,080 (one week); 0 never disconnects (default). Local shell and telnet tabs are never disconnected by it. Keystrokes, mouse-wheel scrolling, tab switches and AI chat input all count as activity.
 
 #### Connection > Startup
-- **Open Session Manager at startup** — show the Session Manager as soon as Nutshell launches (default: off). Ignored when auto-connect fires, and suppressed by `-nc`, by naming a session on the command line (`-sn`, `-h`) and by `--local`.
-- **Auto-connect at startup** — connect to a saved session as soon as Nutshell launches
+- **Open Session Manager at startup** — show the Session Manager as soon as Nutshell launches (default: on). Ignored when auto-connect fires, and suppressed by `-nc`, by naming a session on the command line (`-sn`, `-h`) and by `--local`.
+- **Auto-connect at startup** — connect to a saved session as soon as Nutshell launches (default: off). Security risk: it connects without asking, so a config file from someone else could connect a session, or a local profile that runs any command, at launch; a warning shows while the box is ticked
 - **Session** — which saved session to open. Command-line options override this; start with `-nc` to skip auto-connect once.
 
 #### AI Assistant > Provider

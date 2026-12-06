@@ -718,7 +718,7 @@ void config_default_settings(Settings *s)
     /* auto_connect_session defaults to empty (already zeroed by memset) */
     s->paste_confirm = 1;
     s->clear_erases_scrollback = 1;
-    s->open_session_manager_at_start = 0;
+    s->open_session_manager_at_start = 1;
     s->ai_policy_default = cmd_policy_default();
     voice_settings_default(s);
 }

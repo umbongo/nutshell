@@ -891,6 +891,7 @@ int test_caption_bidi_removed(void);
 int test_caption_invalid_utf8(void);
 int test_caption_trims_spaces(void);
 int test_caption_cut_whole_code_point(void);
+int test_caption_version_is_a_prefix_the_title_cannot_replace(void);
 int test_telnet_reply_write_keeps_login_armed(void);
 
 /* test_term_escapes.c */
@@ -962,6 +963,7 @@ int test_config_clear_scrollback_default_on(void);
 int test_config_clear_scrollback_roundtrip(void);
 int test_config_clear_scrollback_normalised(void);
 int test_config_clear_scrollback_missing_reported(void);
+int test_config_session_manager_at_start_missing_reported(void);
 int test_notice_upgrade_clear_scrollback_item(void);
 int test_term_ris_full_reset(void);
 int test_term_el_updates_len(void);
@@ -4692,6 +4694,8 @@ int test_settings_help_get_out_of_range(void);
 int test_settings_help_labels_and_pages(void);
 int test_settings_help_text_shape(void);
 int test_settings_help_defaults_match_config(void);
+int test_settings_autoconnect_warning_rule(void);
+int test_config_saved_session_manager_off_stays_off(void);
 int test_settings_help_model_names_default(void);
 int test_settings_help_ranges_in_text(void);
 int test_settings_help_ranges_match_validate(void);
@@ -9015,6 +9019,7 @@ int main(void) {
     failed += test_caption_invalid_utf8();
     failed += test_caption_trims_spaces();
     failed += test_caption_cut_whole_code_point();
+    failed += test_caption_version_is_a_prefix_the_title_cannot_replace();
     failed += test_telnet_reply_write_keeps_login_armed();
     failed += test_ed3_clears_history();
     failed += test_ed3_private_form();
@@ -9032,6 +9037,7 @@ int main(void) {
     failed += test_config_clear_scrollback_roundtrip();
     failed += test_config_clear_scrollback_normalised();
     failed += test_config_clear_scrollback_missing_reported();
+    failed += test_config_session_manager_at_start_missing_reported();
     failed += test_notice_upgrade_clear_scrollback_item();
     failed += test_term_ris_full_reset();
     failed += test_term_el_updates_len();
@@ -10370,6 +10376,8 @@ int main(void) {
     failed += test_settings_help_labels_and_pages();
     failed += test_settings_help_text_shape();
     failed += test_settings_help_defaults_match_config();
+    failed += test_settings_autoconnect_warning_rule();
+    failed += test_config_saved_session_manager_off_stays_off();
     failed += test_settings_help_model_names_default();
     failed += test_settings_help_ranges_in_text();
     failed += test_settings_help_ranges_match_validate();
