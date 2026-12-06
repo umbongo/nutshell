@@ -69,6 +69,8 @@ char *voice_ais_body(const VoiceAisTarget *t, const char *text, size_t len, size
     for (size_t i = 0; i < len; i++) {
         char c = text[i];
         mapped[i] = c == '[' ? '(' : c == ']' ? ')' : c;
+        /* Gemini reads <sigh> and the like as direction: angle brackets go out as parentheses */
+        if (t->shape == VAIS_SHAPE_GEMINI) mapped[i] = c == '<' ? '(' : c == '>' ? ')' : mapped[i];
     }
     Out o;
     /* worst case every byte escapes to 6 ("\u00XX"); a composed voice carries the model a
@@ -95,6 +97,20 @@ char *voice_ais_body(const VoiceAisTarget *t, const char *text, size_t len, size
             out_lit(&o, ",\"name\":");
             out_str(&o, t->voice, voice_len);
             out_lit(&o, "},\"audioConfig\":{\"audioEncoding\":\"LINEAR16\",\"sampleRateHertz\":24000}}");
+        } else if (t->shape == VAIS_SHAPE_GEMINI) {
+            out_lit(&o, "{\"model\":");
+            out_str(&o, t->model, model_len);
+            out_lit(&o, ",\"input\":[{\"type\":\"user_input\",\"content\":[{\"type\":\"text\",\"text\":");
+            out_str(&o, mapped, len);
+            if (t->send_instructions && style_len) {
+                out_lit(&o, ",\"annotations\":[{\"type\":\"speech_metadata\",\"style\":");
+                out_str(&o, t->style, style_len);
+                out_lit(&o, "}]");
+            }
+            out_lit(&o, "}]}],\"response_format\":{\"type\":\"audio\",\"mime_type\":\"audio/wav\"},"
+                        "\"generation_config\":{\"speech_config\":[{\"voice\":");
+            out_str(&o, t->voice, voice_len);
+            out_lit(&o, "}]}}");
         } else if (t->shape == VAIS_SHAPE_ELEVEN) {
             out_lit(&o, "{\"text\":");
             out_str(&o, mapped, len);
@@ -232,7 +248,7 @@ VoiceWavRaw voice_ais_shape_decoder(VoiceAisShape shape)
 VoiceAisRead voice_ais_shape_reader(VoiceAisShape shape)
 {
     if (shape == VAIS_SHAPE_MISTRAL) return VAIS_READ_SSE;
-    if (shape == VAIS_SHAPE_GOOGLE) return VAIS_READ_WHOLE;
+    if (shape == VAIS_SHAPE_GOOGLE || shape == VAIS_SHAPE_GEMINI) return VAIS_READ_WHOLE;
     return VAIS_READ_RAW;
 }
 
@@ -244,6 +260,7 @@ const char *voice_ais_shape_name(VoiceAisShape shape)
     case VAIS_SHAPE_AZURE:   return "azure";
     case VAIS_SHAPE_ELEVEN:  return "eleven";
     case VAIS_SHAPE_GOOGLE:  return "google";
+    case VAIS_SHAPE_GEMINI:  return "gemini";
     default:                 return "";
     }
 }
@@ -286,15 +303,52 @@ int voice_ais_whole_feed(VoiceAisWhole *w, const char *data, size_t len)
     return 0;
 }
 
+/* Gemini: the first "model_output" step's first "audio" content item, its "data" (spec 6.3). At
+ * most 64 steps and 64 items are looked at. 1 and the string, or 0. */
+#define GEMINI_WALK_MAX 64
+static int gemini_audio_string(const char *json, size_t len, size_t max, char **str, size_t *slen)
+{
+    char seg_i[16], seg_j[16], *t = NULL;
+    size_t tl = 0;
+    for (int i = 0; i < GEMINI_WALK_MAX; i++) {
+        snprintf(seg_i, sizeof seg_i, "[%d]", i);
+        const char *const type_path[] = {"steps", seg_i, "type", NULL};
+        if (!json_scan_path_string(json, len, type_path, max, &t, &tl)) return 0;
+        const int out = strcmp(t, "model_output") == 0;
+        secure_zero(t, tl + 1);
+        free(t);
+        t = NULL;
+        if (!out) continue;
+        for (int j = 0; j < GEMINI_WALK_MAX; j++) {
+            snprintf(seg_j, sizeof seg_j, "[%d]", j);
+            const char *const item_type[] = {"steps", seg_i, "content", seg_j, "type", NULL};
+            if (!json_scan_path_string(json, len, item_type, max, &t, &tl)) return 0;
+            const int audio = strcmp(t, "audio") == 0;
+            secure_zero(t, tl + 1);
+            free(t);
+            t = NULL;
+            if (!audio) continue;
+            const char *const data_path[] = {"steps", seg_i, "content", seg_j, "data", NULL};
+            return json_scan_path_string(json, len, data_path, max, str, slen);
+        }
+        return 0;                                  /* the first model_output has no audio item */
+    }
+    return 0;
+}
+
 unsigned char *voice_ais_whole_audio(VoiceAisWhole *w, size_t *len, long *hr)
 {
     if (len) *len = 0;
     if (hr) *hr = VOICE_AIS_HR_STREAM;
     if (!w || w->over || !w->buf || w->len == 0) return NULL;
-    static const char *const path[] = {"audioContent", NULL};
+    static const char *const google_path[] = {"audioContent", NULL};
     char *str = NULL;
     size_t slen = 0;
-    if (!json_scan_path_string((const char *)w->buf, w->len, path, w->limit, &str, &slen)) return NULL;
+    if (w->shape == VAIS_SHAPE_GEMINI) {
+        if (!gemini_audio_string((const char *)w->buf, w->len, w->limit, &str, &slen)) return NULL;
+    } else if (!json_scan_path_string((const char *)w->buf, w->len, google_path, w->limit, &str, &slen)) {
+        return NULL;
+    }
     unsigned char *audio = NULL;
     if (slen > 0) {
         const size_t cap = slen / 4 * 3 + 3;

@@ -110,3 +110,41 @@ int test_json_scan_path(void)
     if (o) { ASSERT_STR_EQ(o, "hi"); free(o); }
     TEST_END();
 }
+
+/* Any "[N]" index, 0 to 65535 in plain decimal; "[0]" is as before. */
+int test_json_scan_index_n(void)
+{
+    TEST_BEGIN();
+    const char *j = "{\"a\":[{\"x\":\"0\"},{\"x\":\"1\"},{\"x\":\"2\"}]}";
+    const char *const p2[] = {"a", "[2]", "x", NULL};
+    const char *const p0[] = {"a", "[0]", "x", NULL};
+    const char *const p1[] = {"a", "[1]", "x", NULL};
+    const char *const p3[] = {"a", "[3]", "x", NULL};
+    const char *const bad[][4] = {{"a", "[01]", "x", NULL}, {"a", "[]", "x", NULL},
+                                  {"a", "[-1]", "x", NULL}, {"a", "[65536]", "x", NULL},
+                                  {"a", "[1x]", "x", NULL}, {"a", "[+1]", "x", NULL}};
+    char *o = NULL;
+    size_t n = 0;
+    ASSERT_EQ(json_scan_path_string(j, strlen(j), p2, 100, &o, &n), 1);
+    ASSERT_TRUE(o != NULL && strcmp(o, "2") == 0);
+    free(o);
+    ASSERT_EQ(json_scan_path_string(j, strlen(j), p0, 100, &o, &n), 1);
+    ASSERT_TRUE(o != NULL && strcmp(o, "0") == 0);
+    free(o);
+    ASSERT_EQ(json_scan_path_string(j, strlen(j), p1, 100, &o, &n), 1);
+    ASSERT_TRUE(o != NULL && strcmp(o, "1") == 0);
+    free(o);
+    ASSERT_EQ(json_scan_path_string(j, strlen(j), p3, 100, &o, &n), 0);
+    ASSERT_NULL(o);
+    for (size_t i = 0; i < sizeof bad / sizeof bad[0]; i++) {
+        ASSERT_EQ(json_scan_path_string(j, strlen(j), bad[i], 100, &o, &n), 0);
+        ASSERT_NULL(o);
+    }
+    /* elements that are strings, nested arrays and objects with commas are skipped whole */
+    const char *k = "[\"a,b\",[1,2],{\"q\":[3]},\"hit\"]";
+    const char *const p4[] = {"[3]", NULL};
+    ASSERT_EQ(json_scan_path_string(k, strlen(k), p4, 100, &o, &n), 1);
+    ASSERT_TRUE(o != NULL && strcmp(o, "hit") == 0);
+    free(o);
+    TEST_END();
+}

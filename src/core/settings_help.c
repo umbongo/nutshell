@@ -737,8 +737,8 @@ static const SettingsHelp k_help[SH_COUNT] = {
     E(SH_VOICE_AI_STYLE, SETTINGS_PAGE_VOICE, SH_KIND_SETTING,
       "Accent and style:",
       NULL,
-      "Accent and style:\n\nFor Custom and OpenAI, what you type here is "
-      "sent as instructions, for example a calm British accent. OpenAI reads "
+      "Accent and style:\n\nFor Custom, OpenAI and Gemini, what you type here "
+      "is sent as instructions, for example a calm British accent. OpenAI reads "
       "it only with its gpt- models (such as gpt-4o-mini-tts) and not with "
       "tts-1. Greyed for other providers. Leave it empty to send none."
       "\nDefault: none.",

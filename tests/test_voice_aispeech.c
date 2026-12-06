@@ -155,7 +155,7 @@ int test_vais_unknown_provider(void)
     static Settings s;
     VoiceAisTarget t;
     char err[200];
-    static const char *const ids[] = {"gemini", "groq", ""};
+    static const char *const ids[] = {"polly", "groq", ""};
     for (size_t i = 0; i < 3; i++) {
         base_settings(&s);
         snprintf(s.voice_tts_provider, sizeof s.voice_tts_provider, "%s", ids[i]);
@@ -2099,5 +2099,52 @@ int test_vais_google_voice_refused(void)
     voice_ais_binding(&s, s.tts_api_key_for, sizeof s.tts_api_key_for);
     ASSERT_EQ(voice_ais_resolve(&s, &t, err, sizeof err), 0);
     ASSERT_STR_EQ(err, "Enter a Google voice name such as en-GB-Neural2-A");
+    TEST_END();
+}
+
+/* ---- Google Gemini ---- */
+
+int test_vais_gemini_resolve(void)
+{
+    TEST_BEGIN();
+    static Settings s;
+    VoiceAisTarget t;
+    char err[200] = "";
+    base_settings(&s);
+    snprintf(s.voice_tts_provider, sizeof s.voice_tts_provider, "gemini");
+    snprintf(s.tts_api_key, sizeof s.tts_api_key, "gem-key");
+    voice_ais_binding(&s, s.tts_api_key_for, sizeof s.tts_api_key_for);
+    ASSERT_EQ(voice_ais_resolve(&s, &t, err, sizeof err), 1);
+    ASSERT_STR_EQ(t.url, "https://generativelanguage.googleapis.com/v1beta/interactions");
+    ASSERT_STR_EQ(t.host, "generativelanguage.googleapis.com");
+    ASSERT_STR_EQ(t.model, "gemini-3.8-flash-tts");
+    ASSERT_STR_EQ(t.voice, "Kore");
+    ASSERT_EQ(t.auth, VAIS_AUTH_GOOG);
+    ASSERT_EQ(t.shape, VAIS_SHAPE_GEMINI);
+    ASSERT_EQ(t.send_instructions, 0);
+    snprintf(s.voice_ai_style, sizeof s.voice_ai_style, "calm");
+    ASSERT_EQ(voice_ais_resolve(&s, &t, err, sizeof err), 1);
+    ASSERT_EQ(t.send_instructions, 1);
+    ASSERT_STR_EQ(t.style, "calm");
+    snprintf(s.voice_ai_tts_model, sizeof s.voice_ai_tts_model, "gemini-3.8-flash-lite-tts");
+    ASSERT_EQ(voice_ais_resolve(&s, &t, err, sizeof err), 1);
+    ASSERT_STR_EQ(t.model, "gemini-3.8-flash-lite-tts");
+    TEST_END();
+}
+
+/* Spec 7.2: the speech base (.../v1beta) and the speech-to-text base (.../v1beta/openai) are on
+ * one host, so the AI assistant's Gemini key serves Gemini speech; another host does not. */
+int test_vais_gemini_shares_across_bases(void)
+{
+    TEST_BEGIN();
+    static Settings s;
+    base_settings(&s);
+    snprintf(s.voice_tts_provider, sizeof s.voice_tts_provider, "gemini");
+    s.voice_stt_use_ai = 1;
+    snprintf(s.ai_provider, sizeof s.ai_provider, "gemini");
+    snprintf(s.ai_api_key, sizeof s.ai_api_key, "chat-key");
+    ASSERT_EQ(voice_ais_key_shared(&s), (int)VAIS_KEY_CHAT);
+    snprintf(s.voice_tts_base, sizeof s.voice_tts_base, "https://proxy.example.com/v1beta");
+    ASSERT_EQ(voice_ais_key_shared(&s), (int)VAIS_KEY_OWN);
     TEST_END();
 }

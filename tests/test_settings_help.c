@@ -861,6 +861,7 @@ int test_settings_help_tts_provider_texts(void) {
     ASSERT_NOT_NULL(e);
     if (e != NULL) {
         ASSERT_TRUE(strstr(e->text, "gpt-") != NULL);
+        ASSERT_TRUE(strstr(e->text, "For Custom, OpenAI and Gemini") != NULL);
         ASSERT_TRUE(strlen(e->text) <= SETTINGS_HELP_TEXT_MAX);
     }
     e = settings_help_get((int)SH_VOICE_TTS_BASE);

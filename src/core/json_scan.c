@@ -137,6 +137,22 @@ bad:
     return 0;
 }
 
+/* "[N]" with N plain decimal, 0 to 65535 (no sign, no leading zero but "0" itself): N; else -1. */
+static long array_index(const char *seg)
+{
+    if (seg[0] != '[') return -1;
+    const char *d = seg + 1;
+    size_t n = 0;
+    long v = 0;
+    while (d[n] >= '0' && d[n] <= '9') {
+        v = v * 10 + (d[n] - '0');
+        if (++n > 5) return -1;
+    }
+    if (n == 0 || d[n] != ']' || d[n + 1] != '\0') return -1;
+    if (n > 1 && d[0] == '0') return -1;
+    return v <= 65535 ? v : -1;
+}
+
 /* p is at a value; follow path from it. */
 static int follow(const char *p, const char *end, const char *const *path, size_t max_bytes,
                   char **out, size_t *out_len)
@@ -144,10 +160,19 @@ static int follow(const char *p, const char *end, const char *const *path, size_
     p = skip_ws(p, end);
     if (p >= end) return 0;
     if (!path[0]) return *p == '"' ? decode_string(p, end, max_bytes, out, out_len) : 0;
-    if (strcmp(path[0], "[0]") == 0) {
+    long idx = array_index(path[0]);
+    if (idx >= 0) {
         if (*p != '[') return 0;
         p = skip_ws(p + 1, end);
         if (p >= end || *p == ']') return 0;
+        for (long i = 0; i < idx; i++) {       /* step over the elements before the wanted one */
+            p = skip_value(p, end);
+            if (!p) return 0;
+            p = skip_ws(p, end);
+            if (p >= end || *p != ',') return 0;       /* ']' : the array is shorter */
+            p = skip_ws(p + 1, end);
+            if (p >= end || *p == ']') return 0;
+        }
         return follow(p, end, path + 1, max_bytes, out, out_len);
     }
     if (*p != '{') return 0;

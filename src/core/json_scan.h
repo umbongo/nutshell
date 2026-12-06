@@ -6,7 +6,8 @@
 /* A bounded scanner for one string value in a JSON text, for strings the JSON tokenizer
  * refuses (it caps a string token at 8,191 bytes). Pure: no logging, no I/O. */
 
-/* Find the string value at `path` (member names; "[0]" selects the first array element)
+/* Find the string value at `path` (member names; "[N]" selects the array element at index N, N plain decimal
+ * from 0 to 65535: "[0]" the first, "[01]", "[]", "[-1]" and "[65536]" never match)
  * starting from the top-level value of json[0..len), e.g. {"choices","[0]","message",
  * "content",NULL}. Other values are skipped without looking inside their strings, so a
  * key text inside a string value never matches; the first member of a given name wins.

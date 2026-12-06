@@ -14,7 +14,7 @@
 #include "../config/config.h"
 
 typedef enum { VAIS_SHAPE_OPENAI = 0, VAIS_SHAPE_MISTRAL, VAIS_SHAPE_AZURE, VAIS_SHAPE_ELEVEN,
-               VAIS_SHAPE_GOOGLE } VoiceAisShape;
+               VAIS_SHAPE_GOOGLE, VAIS_SHAPE_GEMINI } VoiceAisShape;
 typedef enum { VAIS_KEY_OWN = 0, VAIS_KEY_STT, VAIS_KEY_CHAT } VoiceAisKey;
 
 typedef enum { VAIS_AUTH_BEARER = 0, VAIS_AUTH_GOOG, VAIS_AUTH_AZURE, VAIS_AUTH_XI } VoiceAisAuth;

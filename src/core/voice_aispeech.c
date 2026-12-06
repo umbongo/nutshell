@@ -41,6 +41,10 @@ static const char *const k_google_voices[] = {
     "en-GB-Chirp3-HD-Kore", "en-GB-Neural2-A", "en-GB-Wavenet-A", "en-GB-Standard-A",
     "cmn-CN-Chirp3-HD-Kore", "cmn-CN-Wavenet-A", NULL};
 
+static const char *const k_gemini_models[] = {
+    "gemini-3.8-flash-tts", "gemini-3.8-flash-lite-tts", NULL};
+static const char *const k_gemini_voices[] = {"Kore", "Aoede", "Charon", "Puck", NULL};
+
 static const VoiceAisProvider k_providers[] = {
     {"mistral", "Mistral", "https://api.mistral.ai/v1", SPEECH_SUFFIX, k_mistral_models,
      k_mistral_voices, VAIS_SHAPE_MISTRAL, VAIS_AUTH_BEARER, 1, 1, 0, 0},
@@ -51,6 +55,8 @@ static const VoiceAisProvider k_providers[] = {
      VAIS_SHAPE_ELEVEN, VAIS_AUTH_XI, 1, 1, 0, 0},
     {"google", "Google Cloud TTS", "https://texttospeech.googleapis.com/v1", "/text:synthesize",
      NULL, k_google_voices, VAIS_SHAPE_GOOGLE, VAIS_AUTH_GOOG, 1, 0, 0, 0},
+    {"gemini", "Google Gemini", "https://generativelanguage.googleapis.com/v1beta", "/interactions",
+     k_gemini_models, k_gemini_voices, VAIS_SHAPE_GEMINI, VAIS_AUTH_GOOG, 1, 1, 1, 0},
     {"openai", "OpenAI", "https://api.openai.com/v1", SPEECH_SUFFIX, k_openai_models,
      k_openai_voices, VAIS_SHAPE_OPENAI, VAIS_AUTH_BEARER, 1, 1, 1, VAIS_F_STYLE_GPT_ONLY},
     {"siliconflow", "SiliconFlow", "https://api.siliconflow.com/v1", SPEECH_SUFFIX,
