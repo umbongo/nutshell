@@ -116,8 +116,8 @@ the same day, the retrospective of PRs #102-#122).
   worktrees no longer queue for Wine; two runs in one prefix collide
   (fixed temp names, HKCU). Unproven until its first run: that `wintest`
   passes in a fresh prefix as it does in `~/.wine`.
-- `automaton` is a Hyper-V VM the maintainer can resize: 4 vCPU and 7.9 GB
-  (3.8 GB swap file) on 2026-12-05. An unbounded `make -j release` was
+- `automaton` is a Hyper-V VM the maintainer can resize: 8 vCPU and 7.9 GB
+  (3.8 GB swap file) on 2026-12-06 (it had 4 vCPU on 2026-12-05). An unbounded `make -j release` was
   killed for memory during PR #120; `make release` or `-j3` is safe. With
   seven or eight agents building at once on 2026-12-05 the load average
   reached 18.6 and the CPU was 65-74% busy over 10 minutes, while

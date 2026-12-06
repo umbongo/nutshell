@@ -4,6 +4,14 @@ Every change to `.claude/memory/` or `.claude/skills/` gets a dated entry
 here in the same commit. Newest first. Git history has the diffs; this file
 has the why.
 
+## 2026-12-06 — automaton has 8 cores
+
+Models: claude-sonnet-5-5 (edit).
+
+- **`memory/MEMORY.md`**: the VM entry says 8 vCPU (`nproc`) and 7.9 GB (`free -m`: 7,934 MB)
+  on 2026-12-06; the maintainer resized it from 4 vCPU. The load figures after it were
+  measured on 4 cores and stay as history.
+
 ## 2026-12-05 — retrospective of PRs #123-#140, concurrent agents and the VM
 
 Session: https://claude.ai/code/session_01AHuBtCaWViDD7R37MENSWy, on `automaton`.
