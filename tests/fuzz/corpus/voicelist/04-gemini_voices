@@ -1,0 +1,25 @@
+{
+  "voices": [
+    {
+      "id": "Kore",
+      "displayName": "Kore",
+      "languageCode": "en-US",
+      "gender": "female",
+      "type": "prebuilt"
+    },
+    {
+      "id": "Aoede",
+      "displayName": "Aoede",
+      "languageCode": "en-GB",
+      "gender": "female",
+      "type": "prebuilt"
+    },
+    {
+      "id": "voice_0123456789abcdef",
+      "displayName": "My voice",
+      "languageCode": "en-GB",
+      "type": "prompted"
+    }
+  ],
+  "nextPageToken": ""
+}

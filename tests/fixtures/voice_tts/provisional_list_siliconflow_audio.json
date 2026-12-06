@@ -1,0 +1,35 @@
+{
+  "object": "list",
+  "data": [
+    {
+      "id": "FunAudioLLM/CosyVoice2-0.5B",
+      "object": "model",
+      "created": 1736000000,
+      "owned_by": ""
+    },
+    {
+      "id": "fishaudio/fish-speech-1.5",
+      "object": "model",
+      "created": 1730000000,
+      "owned_by": ""
+    },
+    {
+      "id": "IndexTeam/IndexTTS-2",
+      "object": "model",
+      "created": 1760000000,
+      "owned_by": ""
+    },
+    {
+      "id": "FunAudioLLM/SenseVoiceSmall",
+      "object": "model",
+      "created": 1722000000,
+      "owned_by": ""
+    },
+    {
+      "id": "TeleAI/TeleSpeechASR",
+      "object": "model",
+      "created": 1721000000,
+      "owned_by": ""
+    }
+  ]
+}

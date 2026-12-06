@@ -1,0 +1,17 @@
+{
+  "object": "list",
+  "data": [
+    {
+      "id": "FunAudioLLM/SenseVoiceSmall",
+      "object": "model",
+      "created": 1722000000,
+      "owned_by": ""
+    },
+    {
+      "id": "TeleAI/TeleSpeechASR",
+      "object": "model",
+      "created": 1721000000,
+      "owned_by": ""
+    }
+  ]
+}

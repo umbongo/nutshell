@@ -1,0 +1,88 @@
+{
+  "code": null,
+  "message": null,
+  "success": true,
+  "request_id": "req-qwen-list",
+  "output": {
+    "total": 3,
+    "page_no": 1,
+    "page_size": 100,
+    "models": [
+      {
+        "model": "qwen3-tts-flash",
+        "name": "qwen3-tts-flash",
+        "description": "d",
+        "provider": "qwen",
+        "capabilities": [
+          "TTS"
+        ],
+        "inference_provider": "aliyun-bailian",
+        "features": [],
+        "prices": [],
+        "published_time": "2025-09-08 00:00:00",
+        "inference_metadata": {
+          "request_modality": [
+            "Text"
+          ],
+          "response_modality": [
+            "Audio"
+          ]
+        },
+        "model_info": {
+          "context_window": null
+        }
+      },
+      {
+        "model": "qwen3-tts-instruct-flash",
+        "name": "qwen3-tts-instruct-flash",
+        "description": "d",
+        "provider": "qwen",
+        "capabilities": [
+          "TTS"
+        ],
+        "inference_provider": "aliyun-bailian",
+        "features": [],
+        "prices": [],
+        "published_time": "2026-03-01 00:00:00",
+        "inference_metadata": {
+          "request_modality": [
+            "Text"
+          ],
+          "response_modality": [
+            "Audio"
+          ]
+        },
+        "model_info": {
+          "context_window": null
+        }
+      },
+      {
+        "model": "qwen-tts-latest",
+        "name": "qwen-tts-latest",
+        "description": "d",
+        "provider": "qwen",
+        "capabilities": [
+          "TTS"
+        ],
+        "inference_provider": "aliyun-bailian",
+        "features": [],
+        "prices": [],
+        "published_time": "2025-01-10 00:00:00",
+        "inference_metadata": {
+          "request_modality": [
+            "Text"
+          ],
+          "response_modality": [
+            "Audio"
+          ]
+        },
+        "model_info": {
+          "context_window": null
+        },
+        "inference_offline_info": {
+          "offline_time": "2026-06-30 00:00:00"
+        }
+      }
+    ]
+  }
+}

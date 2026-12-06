@@ -1,0 +1,132 @@
+{
+  "models": [
+    {
+      "name": "models/gemini-3.8-flash-tts",
+      "baseModelId": "gemini-3.8-flash-tts",
+      "version": "001",
+      "displayName": "Gemini 3.8 Flash TTS",
+      "description": "d",
+      "inputTokenLimit": 32768,
+      "outputTokenLimit": 8192,
+      "supportedGenerationMethods": [
+        "generateContent"
+      ],
+      "temperature": 1.0,
+      "maxTemperature": 2.0
+    },
+    {
+      "name": "models/gemini-3.8-flash-lite-tts",
+      "baseModelId": "gemini-3.8-flash-lite-tts",
+      "version": "001",
+      "displayName": "Gemini 3.8 Flash-Lite TTS",
+      "description": "d",
+      "inputTokenLimit": 32768,
+      "outputTokenLimit": 8192,
+      "supportedGenerationMethods": [
+        "generateContent"
+      ],
+      "temperature": 1.0,
+      "maxTemperature": 2.0
+    },
+    {
+      "name": "models/gemini-3.8-flash",
+      "baseModelId": "gemini-3.8-flash",
+      "version": "001",
+      "displayName": "Gemini 3.8 Flash",
+      "description": "d",
+      "inputTokenLimit": 32768,
+      "outputTokenLimit": 8192,
+      "supportedGenerationMethods": [
+        "generateContent",
+        "countTokens"
+      ],
+      "temperature": 1.0,
+      "maxTemperature": 2.0
+    },
+    {
+      "name": "models/gemini-2.5-flash",
+      "baseModelId": "gemini-2.5-flash",
+      "version": "001",
+      "displayName": "Gemini 2.5 Flash",
+      "description": "d",
+      "inputTokenLimit": 32768,
+      "outputTokenLimit": 8192,
+      "supportedGenerationMethods": [
+        "generateContent",
+        "countTokens"
+      ],
+      "temperature": 1.0,
+      "maxTemperature": 2.0
+    },
+    {
+      "name": "models/gemini-2.5-flash-preview",
+      "baseModelId": "gemini-2.5-flash-preview",
+      "version": "001",
+      "displayName": "Gemini 2.5 Flash Preview",
+      "description": "d",
+      "inputTokenLimit": 32768,
+      "outputTokenLimit": 8192,
+      "supportedGenerationMethods": [
+        "generateContent"
+      ],
+      "temperature": 1.0,
+      "maxTemperature": 2.0
+    },
+    {
+      "name": "models/gemini-2.5-flash-image",
+      "baseModelId": "gemini-2.5-flash-image",
+      "version": "001",
+      "displayName": "Gemini 2.5 Flash Image",
+      "description": "d",
+      "inputTokenLimit": 32768,
+      "outputTokenLimit": 8192,
+      "supportedGenerationMethods": [
+        "generateContent"
+      ],
+      "temperature": 1.0,
+      "maxTemperature": 2.0
+    },
+    {
+      "name": "models/gemini-embedding-001",
+      "baseModelId": "gemini-embedding-001",
+      "version": "001",
+      "displayName": "Gemini Embedding",
+      "description": "d",
+      "inputTokenLimit": 32768,
+      "outputTokenLimit": 8192,
+      "supportedGenerationMethods": [
+        "embedContent"
+      ],
+      "temperature": 1.0,
+      "maxTemperature": 2.0
+    },
+    {
+      "name": "models/gemini-2.5-pro",
+      "baseModelId": "gemini-2.5-pro",
+      "version": "001",
+      "displayName": "Gemini 2.5 Pro",
+      "description": "d",
+      "inputTokenLimit": 32768,
+      "outputTokenLimit": 8192,
+      "supportedGenerationMethods": [
+        "countTokens"
+      ],
+      "temperature": 1.0,
+      "maxTemperature": 2.0
+    },
+    {
+      "name": "models/imagen-4.0-generate-001",
+      "baseModelId": "imagen-4.0-generate-001",
+      "version": "001",
+      "displayName": "Imagen 4",
+      "description": "d",
+      "inputTokenLimit": 32768,
+      "outputTokenLimit": 8192,
+      "supportedGenerationMethods": [
+        "predict"
+      ],
+      "temperature": 1.0,
+      "maxTemperature": 2.0
+    }
+  ]
+}

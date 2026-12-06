@@ -1,0 +1,38 @@
+{
+  "data": [
+    {
+      "created_at": "2025-10-07T20:56:01.974Z",
+      "id": "voice_1787",
+      "name": "Jane",
+      "type": "preset",
+      "user_id": null,
+      "slug": "gb_jane_neutral",
+      "languages": [
+        "en"
+      ]
+    },
+    {
+      "created_at": "2025-10-07T20:56:02.100Z",
+      "id": "voice_1786",
+      "name": "Oliver",
+      "type": "preset",
+      "user_id": null,
+      "slug": "gb_oliver_neutral",
+      "languages": [
+        "en"
+      ]
+    },
+    {
+      "created_at": "2025-11-01T09:00:00.000Z",
+      "id": "voice_590",
+      "name": "My clone",
+      "type": "custom",
+      "user_id": "user-1",
+      "slug": "my_clone",
+      "languages": [
+        "en"
+      ]
+    }
+  ],
+  "next_page_token": null
+}

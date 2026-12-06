@@ -1,0 +1,26 @@
+{
+  "voices": [
+    {
+      "voice_id": "21m00Tcm4TlvDq8ikWAM",
+      "name": "Rachel",
+      "category": "premade",
+      "labels": {
+        "accent": "american"
+      },
+      "preview_url": "https://example.invalid/rachel.mp3"
+    },
+    {
+      "voice_id": "6WwXjDDEMyNmFG95zycZ",
+      "name": "Brian",
+      "category": "premade"
+    },
+    {
+      "voice_id": "BFd5oBc2DDna33pSi4Gf",
+      "name": "Ünïcode Narrator",
+      "category": "professional"
+    }
+  ],
+  "has_more": true,
+  "total_count": 3,
+  "next_page_token": "eyJwYWdlIjoxfQ=="
+}
