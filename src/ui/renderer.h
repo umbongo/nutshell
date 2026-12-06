@@ -12,6 +12,7 @@
 #include "../core/selection.h"
 #include "../core/display_buffer.h"
 #include "../core/render_stuck.h"
+#include "../core/term_runs.h"
 
 typedef struct {
 #ifdef _WIN32
@@ -22,6 +23,9 @@ typedef struct {
     COLORREF defaultFg;
     COLORREF defaultBg;
     DisplayBuffer dispbuf;
+    TermRun run;              /* the run being drawn (22 KB: kept off the stack) */
+    TermRunStyle *run_styles; /* one per column, resolved before the runs are built */
+    int run_styles_cap;
     int prev_cursor_row;
     int prev_cursor_col;
     bool blink_hidden;        /* blink phase: SGR 5 cells draw blank while set */

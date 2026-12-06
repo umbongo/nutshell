@@ -113,12 +113,12 @@ char *selection_copy_text(const Selection *s, const Terminal *t, size_t *out_len
  * codepoint); 1 word (letters, digits, _ - . / ~ : @); 2 + cp otherwise, so
  * every other codepoint is a class of its own. "Letters" are ASCII plus
  * Latin-1 Supplement and Latin Extended-A/B (not U+00D7 or U+00F7), IPA,
- * Greek and Cyrillic; CJK and the rest stand alone (one codepoint per cell,
- * no wide-cell model). */
+ * Greek and Cyrillic; CJK and the rest stand alone (a wide character is one
+ * codepoint, whatever its width in cells). */
 int  selection_char_class(uint32_t cp);
 /* Combining marks: U+0300-036F, U+1AB0-1AFF, U+1DC0-1DFF, U+20D0-20FF and
- * U+FE20-FE2F. Each sits in a cell of its own, but a double-click treats it
- * as part of the cell before it. selection_char_class() is unchanged: a mark
+ * U+FE20-FE2F. A mark is stored with the cell it follows (the row's mark
+ * store), and a double-click treats it as part of that cell. selection_char_class() is unchanged: a mark
  * alone keeps its own class. */
 bool selection_is_combining(uint32_t cp);
 

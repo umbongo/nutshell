@@ -697,6 +697,44 @@ int test_runcmd_cut_multibyte(void)
     TEST_END();
 }
 
+int test_runcmd_cut_combining_marks(void)
+{
+    TEST_BEGIN();
+    /* cap 100: head 75 bytes, tail 25. U+0301 is "\xCC\x81", width 0. */
+    char text[401];
+    RunCmdCapture c;
+    memset(text, 'a', 400);
+    text[400] = '\0';
+
+    /* The head cut falls between e (byte 74) and its mark (bytes 75-76):
+     * the base goes with its marks, so the head stops before it. */
+    text[74] = 'e';
+    text[75] = '\xCC';
+    text[76] = '\x81';
+    memset(&c, 0, sizeof c);
+    runcmd_cut(text, 400, 100, &c);
+    ASSERT_EQ((int)c.head_len, 74);
+    ASSERT_TRUE(utf8_whole(c.head));
+    ASSERT_EQ((int)(c.head_len + c.tail_len + c.omitted_bytes), 400);
+    free(c.head);
+    free(c.tail);
+
+    /* The tail cut falls on the mark itself (byte 375): the tail starts
+     * after it, not on a mark with no base. */
+    memset(text, 'a', 400);
+    text[374] = 'e';
+    text[375] = '\xCC';
+    text[376] = '\x81';
+    memset(&c, 0, sizeof c);
+    runcmd_cut(text, 400, 100, &c);
+    ASSERT_EQ((int)c.tail_len, 23);
+    ASSERT_EQ((int)c.tail[0], 'a');
+    ASSERT_EQ((int)(c.head_len + c.tail_len + c.omitted_bytes), 400);
+    free(c.head);
+    free(c.tail);
+    TEST_END();
+}
+
 int test_runcmd_cut_replaces_and_edges(void)
 {
     TEST_BEGIN();
@@ -4083,5 +4121,22 @@ int test_runcmd_cancel_cause_row_session_ended(void)
         ASSERT_EQ((int)runcmd_cancel_cause_row(table[i].c, 1), (int)table[i].row);
         ASSERT_EQ((int)runcmd_cancel_cause_row(table[i].c, 0), (int)table[i].row);
     }
+    TEST_END();
+}
+
+int test_runcmd_capture_wide_and_marks(void)
+{
+    TEST_BEGIN();
+    Terminal *t = term_init(10, 40, 100);
+    RunCmdCapture c;
+    memset(&c, 0, sizeof c);
+    rc_feed(t, "$ ");
+    runcmd_capture_start(&c, t);
+    rc_feed(t, "ls\r\n\xE4\xB8\xAD\xE6\x96\x87 e\xCC\x81\r\n$ ");
+    ASSERT_EQ(runcmd_capture_take(&c, t, "ls", 4096), 1);
+    ASSERT_NOT_NULL(c.head);
+    ASSERT_STR_EQ(c.head, "\xE4\xB8\xAD\xE6\x96\x87 e\xCC\x81");
+    cap_free(&c);
+    term_free(t);
     TEST_END();
 }

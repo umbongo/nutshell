@@ -2,6 +2,7 @@
 #include "term_extract.h"
 #include "term.h"
 #include "ai_prompt.h"
+#include "term_wide.h"
 #include <string.h>
 #include <stdlib.h>
 #include <stdio.h>
@@ -861,6 +862,143 @@ int test_ed3_capture_start_recycled(void) {
     ASSERT_TRUE((flags & TERM_RANGE_START_RECYCLED) != 0);
     ASSERT_TRUE(strncmp(txt, "L25", 3) == 0);
     free(txt);
+    term_free(t);
+    TEST_END();
+}
+
+/* ---- Wide pairs, combining marks and the wrap pad in text ---- */
+
+static void wx_feed(Terminal *t, const char *s) { term_process(t, s, strlen(s)); }
+
+int test_cell_text_pair_and_marks(void) {
+    TEST_BEGIN();
+    Terminal *t = term_init(3, 10, 10);
+    wx_feed(t, "\xE4\xB8\xAD" "e\xCC\x81");
+    const TermRow *row = t->lines[term_screen_to_phys(t, 0)];
+    char out[TERM_CELL_TEXT_MAX];
+    ASSERT_EQ((int)term_cell_text(row, 0, out), 3);
+    ASSERT_TRUE(memcmp(out, "\xE4\xB8\xAD", 3) == 0);
+    ASSERT_EQ((int)term_cell_text(row, 1, out), 0);
+    ASSERT_EQ((int)term_cell_text(row, 2, out), 3);
+    ASSERT_TRUE(memcmp(out, "e\xCC\x81", 3) == 0);
+    term_free(t);
+    TEST_END();
+}
+
+int test_row_text_cols_pad(void) {
+    TEST_BEGIN();
+    Terminal *t = term_init(3, 10, 10);
+    wx_feed(t, "aaaaaaaaa\xE4\xB8\xAD");
+    const TermRow *r0 = t->lines[term_screen_to_phys(t, 0)];
+    ASSERT_TRUE(r0->wide_pad);
+    ASSERT_EQ(term_row_text_cols(r0, 10), 9);
+    const TermRow *r1 = t->lines[term_screen_to_phys(t, 1)];
+    ASSERT_EQ(term_row_text_cols(r1, 10), 10);
+    TermRow fake = *r0;
+    TermCell cells[10];
+    memcpy(cells, r0->cells, sizeof cells);
+    cells[9].codepoint = 'x';
+    fake.cells = cells;
+    ASSERT_EQ(term_row_text_cols(&fake, 10), 10);
+    term_free(t);
+    TEST_END();
+}
+
+int test_extract_last_n_wide_and_marks(void) {
+    TEST_BEGIN();
+    Terminal *t = term_init(3, 20, 10);
+    const char *txt = "\xE4\xB8\xAD\xE6\x96\x87" "e\xCC\x81|";
+    wx_feed(t, txt);
+    char buf[128];
+    size_t n = term_extract_last_n(t, 3, buf, sizeof buf);
+    ASSERT_EQ((int)n, (int)strlen(txt));
+    ASSERT_STR_EQ(buf, txt);
+    term_free(t);
+    TEST_END();
+}
+
+int test_extract_last_n_joins_across_wide_pad(void) {
+    TEST_BEGIN();
+    Terminal *t = term_init(4, 10, 10);
+    wx_feed(t, "aaaaaaaaa\xE4\xB8\xAD" "b");
+    size_t len = 0;
+    char *s = term_extract_last_n_dup(t, 4, &len);
+    ASSERT_NOT_NULL(s);
+    /* Rows are joined with a newline as always; the pad adds nothing. */
+    ASSERT_STR_EQ(s, "aaaaaaaaa\n\xE4\xB8\xAD" "b");
+    ASSERT_EQ((int)len, (int)strlen(s));
+    free(s);
+    term_free(t);
+    TEST_END();
+}
+
+int test_extract_abs_range_echo_across_pad(void) {
+    TEST_BEGIN();
+    Terminal *t = term_init(4, 10, 10);
+    wx_feed(t, "aaaaaaaaa\xE4\xB8\xAD" "b\r\nout");
+    unsigned flags = 0;
+    size_t len = 0;
+    char *s = term_extract_abs_range_dup(t, t->lines_recycled, t->lines_recycled + 3,
+                                         "aaaaaaaaa\xE4\xB8\xAD" "b", &len, &flags);
+    ASSERT_NOT_NULL(s);
+    ASSERT_STR_EQ(s, "out");
+    free(s);
+    term_free(t);
+    TEST_END();
+}
+
+int test_extract_cursor_prefix_wide(void) {
+    TEST_BEGIN();
+    Terminal *t = term_init(3, 10, 10);
+    wx_feed(t, "\xE4\xB8\xAD" "a");
+    char out[64];
+    ASSERT_EQ((int)term_extract_cursor_prefix(t, out, sizeof out), 4);
+    ASSERT_STR_EQ(out, "\xE4\xB8\xAD" "a");
+    wx_feed(t, "\x1b[1;2H");
+    ASSERT_EQ(t->cursor.col, 1);
+    ASSERT_EQ((int)term_extract_cursor_prefix(t, out, sizeof out), 3);
+    ASSERT_STR_EQ(out, "\xE4\xB8\xAD");
+    term_free(t);
+    TEST_END();
+}
+
+int test_extract_mark_on_trailing_space(void) {
+    TEST_BEGIN();
+    Terminal *t = term_init(3, 10, 10);
+    wx_feed(t, "ab\x1b[1;4H\xCC\x81");
+    char buf[64];
+    size_t n = term_extract_last_n(t, 3, buf, sizeof buf);
+    ASSERT_EQ((int)n, 5);
+    ASSERT_STR_EQ(buf, "ab \xCC\x81");
+    size_t len = 0;
+    char *s = term_extract_abs_range_dup(t, t->lines_recycled, t->lines_recycled + 1, NULL, &len, NULL);
+    ASSERT_NOT_NULL(s);
+    ASSERT_STR_EQ(s, "ab \xCC\x81");
+    free(s);
+    term_free(t);
+    TEST_END();
+}
+
+int test_extract_full_marks_row_sizes_match(void) {
+    TEST_BEGIN();
+    Terminal *t = term_init(3, 20, 10);
+    for (int c = 0; c < 20; c++) {
+        wx_feed(t, "e");
+        for (int k = 0; k < 16; k++) wx_feed(t, "\xCC\x81");
+    }
+    size_t len = 0;
+    char *s = term_extract_last_n_dup(t, 3, &len);
+    ASSERT_NOT_NULL(s);
+    ASSERT_EQ((int)len, (int)strlen(s));
+    ASSERT_EQ((int)len, 20 * 33);
+    free(s);
+    char *a = term_extract_abs_range_dup(t, t->lines_recycled, t->lines_recycled + 1, NULL, &len, NULL);
+    ASSERT_NOT_NULL(a);
+    ASSERT_EQ((int)len, (int)strlen(a));
+    ASSERT_EQ((int)len, 20 * 33);
+    free(a);
+    char big[2048];
+    ASSERT_EQ((int)term_extract_visible(t, big, sizeof big), 20 * 33);
     term_free(t);
     TEST_END();
 }

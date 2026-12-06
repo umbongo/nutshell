@@ -844,3 +844,24 @@ int test_settings_help_voice_mute_text(void) {
     }
     TEST_END();
 }
+
+/* The warning under Auto-connect at startup shows only while the box is
+ * ticked, and says why it matters. */
+int test_settings_autoconnect_warning_rule(void) {
+    TEST_BEGIN();
+    ASSERT_TRUE(settings_autoconnect_warning_visible(1));
+    ASSERT_TRUE(!settings_autoconnect_warning_visible(0));
+    const char *w = settings_autoconnect_warning_text();
+    ASSERT_NOT_NULL(w);
+    ASSERT_TRUE(strstr(w, "Security risk") != NULL);
+    ASSERT_TRUE(strstr(w, "without asking") != NULL);
+    /* the help entry names the risk too, and the defaults read as decided */
+    const SettingsHelp *e = settings_help_get(SH_AUTOCONNECT);
+    ASSERT_NOT_NULL(e);
+    ASSERT_TRUE(strstr(e->text, "Security risk") != NULL);
+    ASSERT_TRUE(strstr(e->text, "Default: off.") != NULL);
+    e = settings_help_get(SH_SESSION_MGR_STARTUP);
+    ASSERT_NOT_NULL(e);
+    ASSERT_TRUE(strstr(e->text, "Default: on.") != NULL);
+    TEST_END();
+}

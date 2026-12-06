@@ -1235,9 +1235,25 @@ Open, in priority order:
       shows the same full-viewport repaints after a resize as the local shell. The top-anchored
       reflow of `2026-10-18-conpty-resize-anchor-design.md` is per session: offer it as a
       profile option, or switch to it when platform detection says Windows.
-- [ ] Wide characters: the parser gives every codepoint one cell, ConPTY and most terminals
-      give East Asian wide characters and most emoji two, so such rows drift from the shell's
-      idea of the cursor column. Pre-existing; needs a width table and two-cell rendering.
+- [ ] Wide characters, phase 2 (v1.3.19 draws wide pairs and combining marks; hand checks in
+      `docs/test-log/v1.3.19-wide-characters.md`): ZWJ sequences (a family emoji) and VS16 clusters
+      are still one cell per codepoint with the joiner attached as a mark, so such a cluster is
+      three two-cell emoji, not one grapheme. Needs grapheme clustering and the 2027 mode
+      (spec section 6.9 of `2026-12-05-wide-characters-design.md`); the local shell's ConPTY
+      column count for these is recorded by test-log item 5.
+- [ ] Typed non-ASCII input and the IME: the main window class is ANSI and `key_on_char` sends
+      the low byte of `WM_CHAR`, so a character typed with a non-ASCII key or committed by an IME
+      does not reach the host as UTF-8, wide or not (spec section 3 of
+      `2026-12-05-wide-characters-design.md`). Pasting works. No `WM_IME_*` handling and no
+      composition-window positioning exist. Test-log item 6 records what arrives today.
+- [ ] CJK fallback font: Cascadia Mono and Consolas have no CJK glyphs and the only fallback
+      is "Segoe UI Symbol". Whether a CJK fallback is needed is decided by test-log item 1 of
+      `docs/test-log/v1.3.19-wide-characters.md`.
+- [ ] Combining-mark store, accepted and bounded (final review of the wide-character
+      branch, 2026-12-05): `find` in `src/term/term_wide.c` (lines 75-80) is a linear scan
+      of a row's entries, and a hostile mark load costs about 4.6x the cell memory with
+      every cell marked and about cols^2 compares per row on a resize. A last-hit cache or
+      sorted entries if it ever shows.
 - [ ] v1.3.5 follow-ups (combined close-out build of 2026-11-28; hand checks in
       `docs/test-log/v1.3.5-*.md`): an empty key path makes the SSH login ask for a
       passphrase and report "Wrong passphrase for ." (found in the Settings review; FIXED in the

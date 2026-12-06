@@ -593,11 +593,11 @@ int test_sel_word_cjk_cell(void)
 {
     TEST_BEGIN();
     Terminal *t = term_init(4, 20, 10);
-    feed(t, "\xE6\x97\xA5\xE6\x9C\xAC\xE8\xAA\x9E");            /* 日本語, one cell each */
+    feed(t, "\xE6\x97\xA5\xE6\x9C\xAC\xE8\xAA\x9E");            /* 日本語, a pair each: cols 0-1, 2-3, 4-5 */
     Selection s;
-    ASSERT_TRUE(click_n(&s, t, 0, 1, 2));
-    ASSERT_EQ(s.start.col, 1);
-    ASSERT_EQ(s.end.col, 1);
+    ASSERT_TRUE(click_n(&s, t, 0, 3, 2));                     /* the continuation of 本 */
+    ASSERT_EQ(s.start.col, 2);
+    ASSERT_EQ(s.end.col, 3);
     char *txt = copy_str(&s, t);
     ASSERT_STR_EQ(txt, "\xE6\x9C\xAC");
     free(txt);
@@ -1225,21 +1225,55 @@ int test_sel_block_trailing_empty_lines_dropped(void)
     TEST_END();
 }
 
-/* Cells hold one codepoint each: a wide character is one cell and is copied
- * whole or not at all. A combining mark at the left edge (its base outside)
- * is left out; one right after the right edge goes with its base. */
+/* A wide pair is copied whole when either half is in the rectangle; a cell's
+ * combining marks go with it. */
 int test_sel_block_wide_and_combining_edges(void)
 {
     TEST_BEGIN();
     Terminal *t = term_init(3, 10, 0);
+    /* Row 0: a, wide at 1-2, b at 3, wide at 4-5, c at 6. Row 1: e with U+0301 at 0, x, y, z. */
     feed(t, "a\xe6\x97\xa5" "b\xe6\x9c\xac" "c\r\ne\xcc\x81" "xyz");
     Selection s;
-    ASSERT_TRUE(bdrag(&s, t, 0, 1, 0, 3));             /* wide, b, wide */
+    ASSERT_TRUE(bdrag(&s, t, 0, 1, 0, 4));             /* wide, b, lead of the second wide */
     ASSERT_TRUE(block_copy_is(&s, t, "\xe6\x97\xa5" "b\xe6\x9c\xac"));
-    /* Row 1 is e, U+0301 (own cell), x, y, z. */
+    ASSERT_TRUE(bdrag(&s, t, 0, 2, 0, 3));             /* starts on a continuation: the pair is whole */
+    ASSERT_TRUE(block_copy_is(&s, t, "\xe6\x97\xa5" "b"));
     ASSERT_TRUE(bdrag(&s, t, 1, 0, 1, 0));             /* base alone: its mark follows */
     ASSERT_TRUE(block_copy_is(&s, t, "e\xcc\x81"));
-    ASSERT_TRUE(bdrag(&s, t, 1, 1, 1, 3));             /* mark at the left edge: left out */
+    ASSERT_TRUE(bdrag(&s, t, 1, 1, 1, 3));
+    ASSERT_TRUE(block_copy_is(&s, t, "xyz"));
+    term_free(t);
+    TEST_END();
+}
+
+/* The widening is per row: the rectangle's edge cuts a pair on the middle
+ * row and falls between narrow cells on the rows that hold the drag's ends. */
+int test_sel_block_edge_cuts_pair_on_one_row_only(void)
+{
+    TEST_BEGIN();
+    Terminal *t = term_init(4, 10, 0);
+    feed(t, "abcd\r\na\xe6\x97\xa5" "b\r\nabcd");          /* abcd | a, wide at 1-2, b | abcd */
+    Selection s;
+    ASSERT_TRUE(bdrag(&s, t, 0, 2, 2, 3));               /* left edge on the continuation of row 1 */
+    ASSERT_TRUE(block_copy_is(&s, t, "cd\r\n\xe6\x97\xa5" "b\r\ncd"));
+    ASSERT_FALSE(selection_contains(&s, t, 0, 1));
+    ASSERT_TRUE(selection_contains(&s, t, 1, 1));
+    ASSERT_TRUE(bdrag(&s, t, 0, 0, 2, 1));               /* right edge on the lead of row 1's pair */
+    ASSERT_TRUE(block_copy_is(&s, t, "ab\r\na\xe6\x97\xa5\r\nab"));
+    ASSERT_TRUE(selection_contains(&s, t, 1, 2));
+    ASSERT_FALSE(selection_contains(&s, t, 0, 2));
+    term_free(t);
+    TEST_END();
+}
+
+/* A mark at column 0 has no base inside the rectangle: it is left out. */
+int test_sel_block_mark_at_left_edge_left_out(void)
+{
+    TEST_BEGIN();
+    Terminal *t = term_init(2, 10, 0);
+    feed(t, "\xCC\x81xy");                                 /* mark at col 0 (own cell), x, y */
+    Selection s;
+    ASSERT_TRUE(bdrag(&s, t, 0, 0, 0, 2));
     ASSERT_TRUE(block_copy_is(&s, t, "xy"));
     term_free(t);
     TEST_END();
@@ -1562,16 +1596,12 @@ int test_sel_word_combining_mark_joins_base(void)
 {
     TEST_BEGIN();
     Terminal *t = term_init(4, 20, 10);
-    feed(t, "cafe\xCC\x81 noir");                            /* e + U+0301 in cells 3 and 4 */
+    feed(t, "cafe\xCC\x81 noir");                            /* the mark rides the e in cell 3 */
     Selection s;
     ASSERT_TRUE(click_n(&s, t, 0, 3, 2));                     /* the e */
     ASSERT_EQ(s.start.col, 0);
-    ASSERT_EQ(s.end.col, 4);
+    ASSERT_EQ(s.end.col, 3);
     char *txt = copy_str(&s, t);
-    ASSERT_STR_EQ(txt, "cafe\xCC\x81");
-    free(txt);
-    ASSERT_TRUE(click_n(&s, t, 0, 4, 2));                     /* the mark itself */
-    txt = copy_str(&s, t);
     ASSERT_STR_EQ(txt, "cafe\xCC\x81");
     free(txt);
     ASSERT_TRUE(click_n(&s, t, 0, 0, 2));                     /* the c */
@@ -1588,9 +1618,9 @@ int test_sel_word_combining_does_not_disturb_other_words(void)
     Terminal *t = term_init(4, 20, 10);
     feed(t, "cafe\xCC\x81 noir");
     Selection s;
-    ASSERT_TRUE(click_n(&s, t, 0, 7, 2));
-    ASSERT_EQ(s.start.col, 6);
-    ASSERT_EQ(s.end.col, 9);
+    ASSERT_TRUE(click_n(&s, t, 0, 6, 2));
+    ASSERT_EQ(s.start.col, 5);
+    ASSERT_EQ(s.end.col, 8);
     char *txt = copy_str(&s, t);
     ASSERT_STR_EQ(txt, "noir");
     free(txt);
@@ -1598,15 +1628,15 @@ int test_sel_word_combining_does_not_disturb_other_words(void)
     TEST_END();
 }
 
-/* A mark after a blank has nothing to combine with: it neither extends the
- * blank's run nor pulls the next word back over it. */
+/* A mark at column 0 has no base: it keeps a cell of its own, which neither
+ * extends the blank's run nor pulls the next word back over it. */
 int test_sel_word_combining_after_space_does_not_join_space(void)
 {
     TEST_BEGIN();
     Terminal *t = term_init(4, 20, 10);
-    feed(t, " \xCC\x81x");                                    /* space, mark, x */
+    feed(t, "\xCC\x81 x");                                    /* mark at col 0 (own cell), space, x */
     Selection s;
-    ASSERT_TRUE(click_n(&s, t, 0, 0, 2));                     /* the space */
+    ASSERT_TRUE(click_n(&s, t, 0, 0, 2));                     /* the mark */
     ASSERT_EQ(s.start.col, 0);
     ASSERT_EQ(s.end.col, 0);
     ASSERT_TRUE(click_n(&s, t, 0, 2, 2));                     /* the x */
@@ -1619,20 +1649,38 @@ int test_sel_word_combining_after_space_does_not_join_space(void)
     TEST_END();
 }
 
-/* A blank run takes in no mark from either side: the mark is a class of its
- * own, so a space on each side of it is a run of one. */
+/* A blank run takes in no mark from either side: the column-0 mark has a
+ * cell of its own, so the blank after it is a run of one. */
 int test_sel_word_blank_run_takes_no_mark_either_side(void)
 {
     TEST_BEGIN();
     Terminal *t = term_init(4, 20, 10);
-    feed(t, " \xCC\x81 x");                                 /* space, mark, space, x */
+    feed(t, "\xCC\x81 x");                                 /* mark at col 0, space, x */
     Selection s;
-    ASSERT_TRUE(click_n(&s, t, 0, 0, 2));
-    ASSERT_EQ(s.start.col, 0);
-    ASSERT_EQ(s.end.col, 0);
+    ASSERT_TRUE(click_n(&s, t, 0, 1, 2));
+    ASSERT_EQ(s.start.col, 1);
+    ASSERT_EQ(s.end.col, 1);
     ASSERT_TRUE(click_n(&s, t, 0, 2, 2));
     ASSERT_EQ(s.start.col, 2);
     ASSERT_EQ(s.end.col, 2);
+    term_free(t);
+    TEST_END();
+}
+
+/* A blank that received a mark is still a blank (U+0020 with marks): it joins
+ * the blank run beside it and leaves the word after the run alone. */
+int test_sel_word_marked_blank_joins_blank_run(void)
+{
+    TEST_BEGIN();
+    Terminal *t = term_init(4, 20, 10);
+    feed(t, "a \xCC\x81 x");                               /* a, marked space, space, x */
+    Selection s;
+    ASSERT_TRUE(click_n(&s, t, 0, 2, 2));
+    ASSERT_EQ(s.start.col, 1);
+    ASSERT_EQ(s.end.col, 2);
+    ASSERT_TRUE(click_n(&s, t, 0, 3, 2));
+    ASSERT_EQ(s.start.col, 3);
+    ASSERT_EQ(s.end.col, 3);
     term_free(t);
     TEST_END();
 }
@@ -1711,6 +1759,170 @@ int test_ed3_selection_wholly_dropped(void)
     feed(t, "\x1b[3J");
     ASSERT_TRUE(selection_sync(&s, t));
     ASSERT_FALSE(s.valid);
+    term_free(t);
+    TEST_END();
+}
+
+/* ---- wide pairs and marks (wide-characters spec 6.6.2) ------------------ */
+
+/* Row "ab" + 中文 + "cd": pairs at 2-3 and 4-5. */
+static Terminal *wide_term(void)
+{
+    Terminal *t = term_init(4, 10, 10);
+    feed(t, "ab\xe4\xb8\xad\xe6\x96\x87" "cd");
+    return t;
+}
+
+int test_sel_click_continuation_selects_pair(void)
+{
+    TEST_BEGIN();
+    Terminal *t = wide_term();
+    Selection s;
+    ASSERT_TRUE(drag(&s, t, 0, 3, 0, 3));
+    ASSERT_EQ(s.start.col, 2);
+    ASSERT_EQ(s.end.col, 3);
+    char *txt = copy_str(&s, t);
+    ASSERT_STR_EQ(txt, "\xe4\xb8\xad");
+    free(txt);
+    term_free(t);
+    TEST_END();
+}
+
+int test_sel_drag_end_on_lead(void)
+{
+    TEST_BEGIN();
+    Terminal *t = wide_term();
+    Selection s;
+    ASSERT_TRUE(drag(&s, t, 0, 0, 0, 2));
+    char *txt = copy_str(&s, t);
+    ASSERT_STR_EQ(txt, "ab\xe4\xb8\xad");
+    free(txt);
+    ASSERT_TRUE(selection_contains(&s, t, 0, 3));
+    ASSERT_FALSE(selection_contains(&s, t, 0, 4));
+    term_free(t);
+    TEST_END();
+}
+
+int test_sel_drag_start_on_continuation(void)
+{
+    TEST_BEGIN();
+    Terminal *t = wide_term();
+    Selection s;
+    ASSERT_TRUE(drag(&s, t, 0, 3, 0, 6));
+    char *txt = copy_str(&s, t);
+    ASSERT_STR_EQ(txt, "\xe4\xb8\xad\xe6\x96\x87" "c");
+    free(txt);
+    ASSERT_TRUE(selection_contains(&s, t, 0, 2));
+    ASSERT_FALSE(selection_contains(&s, t, 0, 1));
+    term_free(t);
+    TEST_END();
+}
+
+int test_sel_double_click_ideograph(void)
+{
+    TEST_BEGIN();
+    Terminal *t = wide_term();
+    Selection s;
+    ASSERT_TRUE(click_n(&s, t, 0, 5, 2));
+    ASSERT_EQ(s.start.col, 4);
+    ASSERT_EQ(s.end.col, 5);
+    char *txt = copy_str(&s, t);
+    ASSERT_STR_EQ(txt, "\xe6\x96\x87");
+    free(txt);
+    term_free(t);
+    TEST_END();
+}
+
+int test_sel_block_edge_through_pair(void)
+{
+    TEST_BEGIN();
+    Terminal *t = term_init(4, 10, 0);
+    feed(t, "ab\xe4\xb8\xad\xe6\x96\x87" "cd\r\nab\xe4\xb8\xad\xe6\x96\x87" "cd");
+    Selection s;
+    ASSERT_TRUE(bdrag(&s, t, 0, 3, 1, 4));            /* ends on halves of two pairs */
+    for (int r = 0; r < 2; r++) {
+        for (int c = 2; c <= 5; c++) ASSERT_TRUE(selection_contains(&s, t, r, c));
+        ASSERT_FALSE(selection_contains(&s, t, r, 1));
+        ASSERT_FALSE(selection_contains(&s, t, r, 6));
+    }
+    ASSERT_TRUE(block_copy_is(&s, t, "\xe4\xb8\xad\xe6\x96\x87\r\n\xe4\xb8\xad\xe6\x96\x87"));
+    term_free(t);
+    TEST_END();
+}
+
+int test_sel_stream_copy_padded_wrap(void)
+{
+    TEST_BEGIN();
+    Terminal *t = term_init(4, 10, 10);
+    feed(t, "aaaaaaaaa\xe4\xb8\xad" "b");                /* the pair does not fit: col 9 is a pad */
+    Selection s;
+    selection_select_all(&s, t);
+    char *txt = copy_str(&s, t);
+    ASSERT_STR_EQ(txt, "aaaaaaaaa\xe4\xb8\xad" "b");
+    free(txt);
+    term_free(t);
+    TEST_END();
+}
+
+/* A triple-click on a row that wraps at a pad takes the whole logical line:
+ * no pad space, no line break. */
+int test_sel_line_copy_padded_wrap(void)
+{
+    TEST_BEGIN();
+    Terminal *t = term_init(4, 10, 10);
+    feed(t, "aaaaaaaaa\xe4\xb8\xad" "b");
+    Selection s;
+    ASSERT_TRUE(click_n(&s, t, 0, 0, 3));
+    char *txt = copy_str(&s, t);
+    ASSERT_STR_EQ(txt, "aaaaaaaaa\xe4\xb8\xad" "b");
+    free(txt);
+    term_free(t);
+    TEST_END();
+}
+
+int test_sel_copy_marks_follow_base(void)
+{
+    TEST_BEGIN();
+    Terminal *t = term_init(4, 10, 10);
+    feed(t, "e\xcc\x81x");
+    Selection s;
+    ASSERT_TRUE(drag(&s, t, 0, 0, 0, 5));
+    char *txt = copy_str(&s, t);
+    ASSERT_STR_EQ(txt, "e\xcc\x81x");
+    free(txt);
+    term_free(t);
+    TEST_END();
+}
+
+int test_sel_copy_mark_on_blank(void)
+{
+    TEST_BEGIN();
+    Terminal *t = term_init(4, 10, 10);
+    feed(t, "ab \xcc\x81");                               /* the mark lands on the space at col 2 */
+    Selection s;
+    ASSERT_TRUE(drag(&s, t, 0, 0, 0, 6));
+    char *txt = copy_str(&s, t);
+    ASSERT_STR_EQ(txt, "ab \xcc\x81");
+    free(txt);
+    term_free(t);
+    TEST_END();
+}
+
+int test_sel_pair_in_scrollback(void)
+{
+    TEST_BEGIN();
+    Terminal *t = term_init(4, 10, 50);
+    feed(t, "\xe4\xb8\xad\xe6\x96\x87");
+    feed_lines(t, 0, 30);
+    t->scrollback_offset = term_max_scroll_offset(t);  /* row 0 shows the first line */
+    Selection s;
+    ASSERT_TRUE(drag(&s, t, 0, 1, 0, 1));
+    char *txt = copy_str(&s, t);
+    ASSERT_STR_EQ(txt, "\xe4\xb8\xad");
+    free(txt);
+    ASSERT_TRUE(selection_contains(&s, t, 0, 0));
+    ASSERT_TRUE(selection_contains(&s, t, 0, 1));
+    ASSERT_FALSE(selection_contains(&s, t, 0, 2));
     term_free(t);
     TEST_END();
 }

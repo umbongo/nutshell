@@ -11,6 +11,7 @@ typedef struct {
     uint32_t fg;       /* resolved COLORREF (0x00BBGGRR) */
     uint32_t bg;       /* resolved COLORREF (0x00BBGGRR) */
     uint8_t  flags;    /* attribute flags (bold, reverse, etc.) */
+    uint8_t  marks;    /* 1 when the cell was painted with combining marks, else 0 */
 } DisplayCell;
 
 typedef struct {
@@ -40,16 +41,19 @@ void dispbuf_invalidate(DisplayBuffer *db);
 void dispbuf_invalidate_row(DisplayBuffer *db, int row);
 
 /* Compare a cell against the shadow.  Returns true if the cell is clean
- * (i.e., codepoint, fg, bg, and flags all match). */
+ * (i.e., codepoint, fg, bg, flags and marks all match). A cell with marks
+ * (marks != 0) is never clean, so it is repainted with its row; a cell that
+ * lost its marks fails the comparison through the stored byte. */
 static inline bool dispbuf_cell_clean(const DisplayBuffer *db,
                                        int row, int col,
                                        uint32_t codepoint,
                                        uint32_t fg, uint32_t bg,
-                                       uint8_t flags)
+                                       uint8_t flags, uint8_t marks)
 {
     const DisplayCell *c = &db->cells[row * db->cols + col];
     return c->codepoint == codepoint && c->fg == fg &&
-           c->bg == bg && c->flags == flags;
+           c->bg == bg && c->flags == flags &&
+           marks == 0 && c->marks == 0;
 }
 
 /* Update the shadow after drawing a cell. */
@@ -57,13 +61,14 @@ static inline void dispbuf_cell_update(DisplayBuffer *db,
                                         int row, int col,
                                         uint32_t codepoint,
                                         uint32_t fg, uint32_t bg,
-                                        uint8_t flags)
+                                        uint8_t flags, uint8_t marks)
 {
     DisplayCell *c = &db->cells[row * db->cols + col];
     c->codepoint = codepoint;
     c->fg = fg;
     c->bg = bg;
     c->flags = flags;
+    c->marks = marks;
 }
 
 #endif
