@@ -497,6 +497,8 @@ static long ais_fetch(void *job, const VoiceAisTarget *t, const char *key, const
             r = voice_ais_decoder_failure(f->fmt_err, f->notwav_err, f->frames);
         } else if (whole_hr != 0) {
             r = whole_hr;                                 /* no audio string, or one that is empty or not base64 */
+            if (voice_ais_hr_code(r) >= 0)                /* a provider's own code: the number only, never its message */
+                DLOG(DLOG_AI, DLOG_INFO, 0, "voice.speech_error", "code=%ld", voice_ais_hr_code(r));
         } else if ((f->mistral && !f->done) ||            /* R32: cut off before the done event */
                    sse_line_skipped(&f->sse) > 0 ||       /* a line was too long and dropped */
                    !voice_wavs_finish_ok(&f->wav)) {      /* no header, no frame or half a frame */

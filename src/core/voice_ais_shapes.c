@@ -1,6 +1,7 @@
 /* src/core/voice_ais_shapes.c -- see voice_ais_shapes.h. No logging, no I/O. */
 #include "voice_ais_shapes.h"
 #include "base64.h"
+#include "hex.h"
 #include "json_scan.h"
 #include "json_validate.h"
 #include "secure_zero.h"
@@ -111,6 +112,14 @@ char *voice_ais_body(const VoiceAisTarget *t, const char *text, size_t len, size
                         "\"generation_config\":{\"speech_config\":[{\"voice\":");
             out_str(&o, t->voice, voice_len);
             out_lit(&o, "}]}}");
+        } else if (t->shape == VAIS_SHAPE_MINIMAX) {
+            out_lit(&o, "{\"model\":");
+            out_str(&o, t->model, model_len);
+            out_lit(&o, ",\"text\":");
+            out_str(&o, mapped, len);
+            out_lit(&o, ",\"stream\":false,\"output_format\":\"hex\",\"voice_setting\":{\"voice_id\":");
+            out_str(&o, t->voice, voice_len);
+            out_lit(&o, "},\"audio_setting\":{\"format\":\"wav\",\"sample_rate\":24000,\"channel\":1}}");
         } else if (t->shape == VAIS_SHAPE_ELEVEN) {
             out_lit(&o, "{\"text\":");
             out_str(&o, mapped, len);
@@ -248,7 +257,8 @@ VoiceWavRaw voice_ais_shape_decoder(VoiceAisShape shape)
 VoiceAisRead voice_ais_shape_reader(VoiceAisShape shape)
 {
     if (shape == VAIS_SHAPE_MISTRAL) return VAIS_READ_SSE;
-    if (shape == VAIS_SHAPE_GOOGLE || shape == VAIS_SHAPE_GEMINI) return VAIS_READ_WHOLE;
+    if (shape == VAIS_SHAPE_GOOGLE || shape == VAIS_SHAPE_GEMINI || shape == VAIS_SHAPE_MINIMAX)
+        return VAIS_READ_WHOLE;
     return VAIS_READ_RAW;
 }
 
@@ -261,6 +271,7 @@ const char *voice_ais_shape_name(VoiceAisShape shape)
     case VAIS_SHAPE_ELEVEN:  return "eleven";
     case VAIS_SHAPE_GOOGLE:  return "google";
     case VAIS_SHAPE_GEMINI:  return "gemini";
+    case VAIS_SHAPE_MINIMAX: return "minimax";
     default:                 return "";
     }
 }
@@ -268,7 +279,7 @@ const char *voice_ais_shape_name(VoiceAisShape shape)
 size_t voice_ais_whole_cap(VoiceAisShape shape)
 {
     if (voice_ais_shape_reader(shape) != VAIS_READ_WHOLE) return 0;
-    return VOICE_AIS_WHOLE_CAP_B64;
+    return shape == VAIS_SHAPE_MINIMAX ? VOICE_AIS_WHOLE_CAP_HEX : VOICE_AIS_WHOLE_CAP_B64;
 }
 
 void voice_ais_whole_init(VoiceAisWhole *w, VoiceAisShape shape, size_t limit)
@@ -344,8 +355,40 @@ unsigned char *voice_ais_whole_audio(VoiceAisWhole *w, size_t *len, long *hr)
     if (hr) *hr = VOICE_AIS_HR_STREAM;
     if (!w || w->over || !w->buf || w->len == 0) return NULL;
     static const char *const google_path[] = {"audioContent", NULL};
+    static const char *const mm_code_path[] = {"base_resp", "status_code", NULL};
+    static const char *const mm_audio_path[] = {"data", "audio", NULL};
     char *str = NULL;
     size_t slen = 0;
+    if (w->shape == VAIS_SHAPE_MINIMAX) {
+        long code = 0;
+        if (json_scan_path_number((const char *)w->buf, w->len, mm_code_path, &code) && code != 0) {
+            const long n = code < 0 ? 0 : code > 99999 ? 99999 : code;
+            const VoiceAisCodeClass c = voice_ais_minimax_class(code);
+            if (hr) *hr = c == VAIS_CODE_KEY ? VOICE_AIS_HR_CODE_KEY(n)
+                        : c == VAIS_CODE_BUSY ? VOICE_AIS_HR_CODE_BUSY(n) : VOICE_AIS_HR_CODE_REQ(n);
+            return NULL;
+        }
+        if (!json_scan_path_string((const char *)w->buf, w->len, mm_audio_path, w->limit, &str, &slen))
+            return NULL;
+        unsigned char *pcm = NULL;
+        if (slen > 0 && slen % 2 == 0) {
+            pcm = (unsigned char *)malloc(slen / 2);
+            if (pcm) {
+                const size_t n = hex_decode(str, slen, pcm, slen / 2);
+                if (n == (size_t)-1 || n == 0) {
+                    secure_zero(pcm, slen / 2);
+                    free(pcm);
+                    pcm = NULL;
+                } else {
+                    if (len) *len = n;
+                    if (hr) *hr = 0;
+                }
+            }
+        }
+        secure_zero(str, slen + 1);
+        free(str);
+        return pcm;
+    }
     if (w->shape == VAIS_SHAPE_GEMINI) {
         if (!gemini_audio_string((const char *)w->buf, w->len, w->limit, &str, &slen)) return NULL;
     } else if (!json_scan_path_string((const char *)w->buf, w->len, google_path, w->limit, &str, &slen)) {

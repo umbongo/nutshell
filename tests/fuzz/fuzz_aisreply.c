@@ -24,7 +24,7 @@ static void run(VoiceAisShape shape, size_t limit, const uint8_t *data, size_t s
 
 int LLVMFuzzerTestOneInput(const uint8_t *data, size_t size)
 {
-    static const VoiceAisShape whole[] = { VAIS_SHAPE_GOOGLE, VAIS_SHAPE_GEMINI };
+    static const VoiceAisShape whole[] = { VAIS_SHAPE_GOOGLE, VAIS_SHAPE_GEMINI, VAIS_SHAPE_MINIMAX };
     for (size_t i = 0; i < sizeof whole / sizeof whole[0]; i++) {
         run(whole[i], 4096, data, size, size);
         run(whole[i], 4096, data, size, size / 2);

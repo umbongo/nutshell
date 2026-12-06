@@ -2148,3 +2148,63 @@ int test_vais_gemini_shares_across_bases(void)
     ASSERT_EQ(voice_ais_key_shared(&s), (int)VAIS_KEY_OWN);
     TEST_END();
 }
+
+int test_vais_code_hr(void)
+{
+    TEST_BEGIN();
+    ASSERT_EQ(voice_ais_failure_fatal(VOICE_AIS_HR_CODE_KEY(1004)), 1);
+    ASSERT_EQ(voice_ais_failure_fatal(VOICE_AIS_HR_CODE_REQ(2013)), 1);
+    ASSERT_EQ(voice_ais_failure_fatal(VOICE_AIS_HR_CODE_BUSY(1002)), 0);
+    ASSERT_EQ(voice_ais_failure_fatal(VOICE_AIS_HR_STREAM), 0);
+    char why[128];
+    voice_ais_failure_reason_for("minimax", VOICE_AIS_HR_CODE_KEY(1004), NULL, why, sizeof why);
+    ASSERT_STR_EQ(why, "the speech provider refused the key (code 1004)");
+    voice_ais_failure_reason_for("minimax", VOICE_AIS_HR_CODE_REQ(2013), NULL, why, sizeof why);
+    ASSERT_STR_EQ(why, "the speech provider refused the request (code 2013)");
+    voice_ais_failure_reason_for("minimax", VOICE_AIS_HR_CODE_BUSY(1002), NULL, why, sizeof why);
+    ASSERT_STR_EQ(why, "the speech provider could not answer (code 1002)");
+    ASSERT_EQ(voice_ais_hr_code(VOICE_AIS_HR_CODE_KEY(1004)), 1004L);
+    ASSERT_EQ(voice_ais_hr_code(VOICE_AIS_HR_CODE_REQ(0)), 0L);
+    ASSERT_EQ(voice_ais_hr_code(VOICE_AIS_HR_CODE_BUSY(99999)), 99999L);
+    ASSERT_EQ(voice_ais_hr_code(401), -1L);
+    ASSERT_EQ(voice_ais_hr_code(0), -1L);
+    ASSERT_EQ(voice_ais_hr_code(VOICE_AIS_HR_NET), -1L);
+    ASSERT_EQ(voice_ais_hr_code(VOICE_AIS_HR_STREAM), -1L);
+    /* the class table */
+    static const long key[] = {1004, 1008, 2049};
+    static const long busy[] = {1000, 1001, 1002, 1013, 1039};
+    static const long req[] = {1026, 1042, 2013, 5, 99999};
+    for (size_t i = 0; i < sizeof key / sizeof key[0]; i++)
+        ASSERT_EQ((int)voice_ais_minimax_class(key[i]), (int)VAIS_CODE_KEY);
+    for (size_t i = 0; i < sizeof busy / sizeof busy[0]; i++)
+        ASSERT_EQ((int)voice_ais_minimax_class(busy[i]), (int)VAIS_CODE_BUSY);
+    for (size_t i = 0; i < sizeof req / sizeof req[0]; i++)
+        ASSERT_EQ((int)voice_ais_minimax_class(req[i]), (int)VAIS_CODE_REQ);
+    TEST_END();
+}
+
+int test_vais_minimax_resolve(void)
+{
+    TEST_BEGIN();
+    static Settings s;
+    VoiceAisTarget t;
+    char err[200];
+    base_settings(&s);
+    snprintf(s.voice_tts_provider, sizeof s.voice_tts_provider, "minimax");
+    snprintf(s.tts_api_key, sizeof s.tts_api_key, "k");
+    voice_ais_binding(&s, s.tts_api_key_for, sizeof s.tts_api_key_for);
+    ASSERT_EQ(voice_ais_resolve(&s, &t, err, sizeof err), 1);
+    ASSERT_STR_EQ(t.url, "https://api.minimax.io/v1/t2a_v2");
+    ASSERT_STR_EQ(t.model, "speech-2.8-turbo");
+    ASSERT_STR_EQ(t.voice, "English_Graceful_Lady");
+    ASSERT_STR_EQ(t.host, "api.minimax.io");
+    ASSERT_EQ((int)t.shape, (int)VAIS_SHAPE_MINIMAX);
+    ASSERT_EQ((int)t.auth, (int)VAIS_AUTH_BEARER);
+    ASSERT_EQ(t.send_instructions, 0);
+    /* a pasted full endpoint resolves to the base plus one suffix */
+    snprintf(s.voice_tts_base, sizeof s.voice_tts_base, "https://api.minimaxi.com/v1/t2a_v2");
+    voice_ais_binding(&s, s.tts_api_key_for, sizeof s.tts_api_key_for);   /* a new host: the key is bound again */
+    ASSERT_EQ(voice_ais_resolve(&s, &t, err, sizeof err), 1);
+    ASSERT_STR_EQ(t.url, "https://api.minimaxi.com/v1/t2a_v2");
+    TEST_END();
+}

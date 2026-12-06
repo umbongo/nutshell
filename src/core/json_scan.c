@@ -153,13 +153,41 @@ static long array_index(const char *seg)
     return v <= 65535 ? v : -1;
 }
 
+/* p is at a value: a JSON integer of at most 18 digits (optional '-', no leading zero, no fraction
+ * or exponent) ending at a delimiter or the end of the text. 1 and *num, else 0. */
+static int number_at(const char *p, const char *end, long *num)
+{
+    const char *q = p;
+    int neg = 0;
+    if (q < end && *q == '-') { neg = 1; q++; }
+    const char *d = q;
+    long v = 0;
+    while (q < end && *q >= '0' && *q <= '9') {
+        if (q - d >= 18) return 0;
+        v = v * 10 + (*q - '0');
+        q++;
+    }
+    if (q == d) return 0;
+    if (q - d > 1 && *d == '0') return 0;
+    if (q < end && *q != ',' && *q != '}' && *q != ']' && *q != ' ' && *q != '\t' && *q != '\n' &&
+        *q != '\r')
+        return 0;
+    *num = neg ? -v : v;
+    return 1;
+}
+
 /* p is at a value; follow path from it. */
+static int number_at(const char *p, const char *end, long *num);
+
 static int follow(const char *p, const char *end, const char *const *path, size_t max_bytes,
-                  char **out, size_t *out_len)
+                  char **out, size_t *out_len, long *num)
 {
     p = skip_ws(p, end);
     if (p >= end) return 0;
-    if (!path[0]) return *p == '"' ? decode_string(p, end, max_bytes, out, out_len) : 0;
+    if (!path[0]) {
+        if (num) return number_at(p, end, num);
+        return *p == '"' ? decode_string(p, end, max_bytes, out, out_len) : 0;
+    }
     long idx = array_index(path[0]);
     if (idx >= 0) {
         if (*p != '[') return 0;
@@ -173,7 +201,7 @@ static int follow(const char *p, const char *end, const char *const *path, size_
             p = skip_ws(p + 1, end);
             if (p >= end || *p == ']') return 0;
         }
-        return follow(p, end, path + 1, max_bytes, out, out_len);
+        return follow(p, end, path + 1, max_bytes, out, out_len, num);
     }
     if (*p != '{') return 0;
     size_t kl = strlen(path[0]);
@@ -189,7 +217,7 @@ static int follow(const char *p, const char *end, const char *const *path, size_
         if (p >= end || *p != ':') return 0;
         p++;
         if (klen == kl && memcmp(k, path[0], kl) == 0)
-            return follow(p, end, path + 1, max_bytes, out, out_len);
+            return follow(p, end, path + 1, max_bytes, out, out_len, num);
         p = skip_value(p, end);
         if (!p) return 0;
         p = skip_ws(p, end);
@@ -204,7 +232,7 @@ int json_scan_path_string(const char *json, size_t len, const char *const *path,
     if (out) *out = NULL;
     if (out_len) *out_len = 0;
     if (!json || !path || !out || !out_len) return 0;
-    return follow(json, json + len, path, max_bytes, out, out_len);
+    return follow(json, json + len, path, max_bytes, out, out_len, NULL);
 }
 
 int json_scan_string(const char *json, size_t len, int depth, const char *key,
@@ -215,4 +243,16 @@ int json_scan_string(const char *json, size_t len, int depth, const char *key,
     if (depth != 1 || !key) return 0;
     const char *const path[] = {key, NULL};
     return json_scan_path_string(json, len, path, max_bytes, out, out_len);
+}
+
+int json_scan_path_number(const char *json, size_t len, const char *const *path, long *out)
+{
+    if (out) *out = 0;
+    if (!json || !path || !out) return 0;
+    long v = 0;
+    char *no_str = NULL;
+    size_t no_len = 0;
+    if (!follow(json, json + len, path, 0, &no_str, &no_len, &v)) return 0;
+    *out = v;
+    return 1;
 }

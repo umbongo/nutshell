@@ -148,3 +148,31 @@ int test_json_scan_index_n(void)
     free(o);
     TEST_END();
 }
+
+static int num_is(const char *json, const char *const *path, int want_rc, long want)
+{
+    long v = 5;
+    int rc = json_scan_path_number(json, strlen(json), path, &v);
+    return rc == want_rc && (want_rc ? v == want : v == 0);
+}
+
+int test_json_scan_number(void)
+{
+    TEST_BEGIN();
+    const char *const p[] = {"base_resp", "status_code", NULL};
+    ASSERT_EQ(num_is("{\"base_resp\":{\"status_code\":1004}}", p, 1, 1004), 1);
+    ASSERT_EQ(num_is("{\"x\":\"a,b\",\"base_resp\":{\"msg\":\"q\",\"status_code\" : 0 }}", p, 1, 0), 1);
+    ASSERT_EQ(num_is("{\"base_resp\":{\"status_code\":-7}}", p, 1, -7), 1);
+    ASSERT_EQ(num_is("{\"base_resp\":{\"status_code\":\"1004\"}}", p, 0, 0), 1);
+    ASSERT_EQ(num_is("{\"base_resp\":{\"status_code\":1.5}}", p, 0, 0), 1);
+    ASSERT_EQ(num_is("{\"base_resp\":{\"status_code\":1e3}}", p, 0, 0), 1);
+    ASSERT_EQ(num_is("{\"base_resp\":{\"status_code\":01}}", p, 0, 0), 1);
+    ASSERT_EQ(num_is("{\"base_resp\":{\"status_code\":12345678901234567890}}", p, 0, 0), 1);
+    ASSERT_EQ(num_is("{\"base_resp\":{\"status_code\":null}}", p, 0, 0), 1);
+    ASSERT_EQ(num_is("{\"base_resp\":{}}", p, 0, 0), 1);
+    ASSERT_EQ(num_is("{\"other\":1}", p, 0, 0), 1);
+    ASSERT_EQ(num_is("{\"base_resp\":{\"status_code\":", p, 0, 0), 1);
+    ASSERT_EQ(num_is("{\"base_resp\":{\"status_code\":12", p, 1, 12), 1);
+    ASSERT_EQ(json_scan_path_number(NULL, 0, p, NULL), 0);
+    TEST_END();
+}

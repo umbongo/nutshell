@@ -1048,6 +1048,80 @@ int test_voice_ais_google_whole_fails(void)
     TEST_END();
 }
 
+/* MiniMax (spec 11): the WHOLE-JSON reader with hex audio (a WAV, 0.05 s, 1,200 frames); the key
+ * goes in the Bearer header only. */
+static VoiceAisTarget vr_minimax_target(HttpLoop *h)
+{
+    VoiceAisTarget t = vr_target(hl_port(h), VAIS_SHAPE_MINIMAX, "minimax");
+    snprintf(t.url, sizeof(t.url), "http://127.0.0.1:%d/v1/t2a_v2", hl_port(h));
+    snprintf(t.model, sizeof(t.model), "speech-2.8-turbo");
+    snprintf(t.voice, sizeof(t.voice), "English_Graceful_Lady");
+    return t;
+}
+
+int test_voice_ais_minimax_whole_hex(void)
+{
+    TEST_BEGIN();
+    HWND w = vr_begin();
+    ASSERT_NOT_NULL(w);
+    HlAudio a;
+    memset(&a, 0, sizeof(a));
+    a.sse_file = "tests/fixtures/voice_tts/provisional_minimax.json";
+    HttpLoop *h = hl_start(HLS_JSON, &a);
+    ASSERT_NOT_NULL(h);
+    if (w && h) {
+        VoiceAisTarget t = vr_minimax_target(h);
+        ASSERT_EQ(vr_speak(w, &t, VR_KEY, "One. Two."), 1);
+        va_pump(100);
+        ASSERT_EQ(va_count(VTT_DONE, 1), 1);
+        ASSERT_EQ(va_count(VTT_ERROR, 1), 0);
+        const char *head = hl_request_head(h);
+        ASSERT_TRUE(strstr(head, "POST /v1/t2a_v2") != NULL);
+        ASSERT_TRUE(strstr(head, "Authorization: Bearer " VR_KEY) != NULL);
+        ASSERT_TRUE(strstr(head, "Content-Type: application/json") != NULL);
+        size_t bn = 0;
+        const char *body = hl_request_body(h, &bn);
+        ASSERT_TRUE(body != NULL && strstr(body, "\"output_format\":\"hex\"") != NULL);
+        ASSERT_EQ(hl_requests(h), 1);
+        ASSERT_EQ((long)voice_audio_test_render_frames(1), 1200L);
+        voice_ais_quit(VA_TOKEN, 3000);
+        ASSERT_EQ(voice_ledger_all_zero(), 1);
+    }
+    if (h) hl_stop(h);
+    va_end(w);
+    TEST_END();
+}
+
+/* A 200 reply whose base_resp.status_code is not 0 fails the chunk with the code in the hr: a key
+ * refusal (1004) is fatal, with the exact reason (spec 8, 11). */
+int test_voice_ais_minimax_code_fatal(void)
+{
+    TEST_BEGIN();
+    HWND w = vr_begin();
+    ASSERT_NOT_NULL(w);
+    HlAudio a;
+    memset(&a, 0, sizeof(a));
+    a.sse_file = "tests/fixtures/voice_tts/provisional_minimax_error.json";
+    HttpLoop *h = hl_start(HLS_JSON, &a);
+    ASSERT_NOT_NULL(h);
+    if (w && h) {
+        VoiceAisTarget t = vr_minimax_target(h);
+        ASSERT_EQ(vr_speak(w, &t, VR_KEY, "One. Two."), 1);
+        va_pump(100);
+        ASSERT_EQ(va_count(VTT_DONE, 1), 0);
+        ASSERT_EQ(va_count(VTT_ERROR, 1), 1);
+        ASSERT_EQ(vr_error_hr(), VOICE_AIS_HR_CODE_KEY(1004));
+        ASSERT_EQ(voice_ais_failure_fatal(vr_error_hr()), 1);
+        char why[128];
+        voice_ais_failure_reason_for("minimax", vr_error_hr(), NULL, why, sizeof(why));
+        ASSERT_STR_EQ(why, "the speech provider refused the key (code 1004)");
+        voice_ais_quit(VA_TOKEN, 3000);
+    }
+    if (h) hl_stop(h);
+    va_end(w);
+    TEST_END();
+}
+
 /* ai_http_post_stream_ct_ex: no session, and a content type that cannot go on a header
  * line is refused before anything is sent. The native build does not link ai_http_win.c. */
 int test_ai_http_post_stream_ct_ex_no_session(void)

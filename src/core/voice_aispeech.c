@@ -45,6 +45,11 @@ static const char *const k_gemini_models[] = {
     "gemini-3.8-flash-tts", "gemini-3.8-flash-lite-tts", NULL};
 static const char *const k_gemini_voices[] = {"Kore", "Aoede", "Charon", "Puck", NULL};
 
+static const char *const k_minimax_models[] = {"speech-2.8-turbo", "speech-2.8-hd", "speech-2.6-turbo", NULL};
+static const char *const k_minimax_voices[] = {
+    "English_Graceful_Lady", "English_Insightful_Speaker", "Chinese (Mandarin)_Lyrical_Voice",
+    "Chinese (Mandarin)_HK_Flight_Attendant", NULL};
+
 static const VoiceAisProvider k_providers[] = {
     {"mistral", "Mistral", "https://api.mistral.ai/v1", SPEECH_SUFFIX, k_mistral_models,
      k_mistral_voices, VAIS_SHAPE_MISTRAL, VAIS_AUTH_BEARER, 1, 1, 0, 0},
@@ -57,6 +62,8 @@ static const VoiceAisProvider k_providers[] = {
      NULL, k_google_voices, VAIS_SHAPE_GOOGLE, VAIS_AUTH_GOOG, 1, 0, 0, 0},
     {"gemini", "Google Gemini", "https://generativelanguage.googleapis.com/v1beta", "/interactions",
      k_gemini_models, k_gemini_voices, VAIS_SHAPE_GEMINI, VAIS_AUTH_GOOG, 1, 1, 1, 0},
+    {"minimax", "MiniMax (international)", "https://api.minimax.io/v1", "/t2a_v2", k_minimax_models,
+     k_minimax_voices, VAIS_SHAPE_MINIMAX, VAIS_AUTH_BEARER, 1, 1, 0, 0},
     {"openai", "OpenAI", "https://api.openai.com/v1", SPEECH_SUFFIX, k_openai_models,
      k_openai_voices, VAIS_SHAPE_OPENAI, VAIS_AUTH_BEARER, 1, 1, 1, VAIS_F_STYLE_GPT_ONLY},
     {"siliconflow", "SiliconFlow", "https://api.siliconflow.com/v1", SPEECH_SUFFIX,
@@ -487,9 +494,35 @@ int voice_ais_resolve(const Settings *s, VoiceAisTarget *t, char *err, size_t ca
 
 int voice_ais_failure_fatal(long hr)
 {
+    if (hr <= -100000L && hr >= -299999L) return 1;           /* CODE_KEY and CODE_REQ */
     return hr == VOICE_AIS_HR_RESOLVE || hr == VOICE_AIS_HR_FORMAT ||
            (hr >= 300 && hr <= 399) ||                   /* a redirect: the Base URL is wrong */
            hr == 400 || hr == 401 || hr == 403 || hr == 404 || hr == 415 || hr == 422;
+}
+
+/* MiniMax's error codes (platform.minimax.io speech-t2a-http, read 2026-12-06): 1004 authentication
+ * failed; 1000 unknown error, 1001 timeout, 1002 rate limit and 1039 TPM rate limit are passing.
+ * 1008 (balance), 2049 (invalid key) and 1013 (service error) are in MiniMax's separate error-code
+ * reference, not on that page: they stay as the plan read them. The rest (1042, 2013 ...) is a
+ * refused request. */
+VoiceAisCodeClass voice_ais_minimax_class(long code)
+{
+    switch (code) {
+    case 1004: case 1008: case 2049:
+        return VAIS_CODE_KEY;
+    case 1000: case 1001: case 1002: case 1013: case 1039:
+        return VAIS_CODE_BUSY;
+    default:
+        return VAIS_CODE_REQ;
+    }
+}
+
+long voice_ais_hr_code(long hr)
+{
+    if (hr <= -100000L && hr >= -199999L) return -100000L - hr;
+    if (hr <= -200000L && hr >= -299999L) return -200000L - hr;
+    if (hr <= -300000L && hr >= -399999L) return -300000L - hr;
+    return -1;
 }
 
 long voice_ais_decoder_failure(int format_err, int notwav_err, uint64_t frames_decoded)
@@ -509,6 +542,12 @@ void voice_ais_failure_reason_for(const char *provider, long hr, const char *res
 {
     (void)provider;
     if (!out || cap == 0) return;
+    if (voice_ais_hr_code(hr) >= 0) {
+        const char *what = hr <= -300000L ? "could not answer"
+                         : hr <= -200000L ? "refused the request" : "refused the key";
+        snprintf(out, cap, "the speech provider %s (code %ld)", what, voice_ais_hr_code(hr));
+        return;
+    }
     switch (hr) {
     case 401:
     case 403:

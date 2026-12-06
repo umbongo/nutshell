@@ -19,6 +19,11 @@
 int json_scan_path_string(const char *json, size_t len, const char *const *path,
                           size_t max_bytes, char **out, size_t *out_len);
 
+/* The number at `path` (same path rules): a JSON integer (optional '-', plain digits, no
+ * fraction or exponent, at most 18 digits) that is not inside a string. 1 and *out, else 0 (*out
+ * is then 0). */
+int json_scan_path_number(const char *json, size_t len, const char *const *path, long *out);
+
 /* The string value of `key` among the members of the object at nesting depth `depth` of
  * the JSON text. Only depth 1 (the top-level object's own members) is supported; any
  * other depth returns 0. Same result rules as json_scan_path_string. */
