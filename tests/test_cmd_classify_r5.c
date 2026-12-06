@@ -22,6 +22,20 @@
 #include <stdlib.h>
 #include <string.h>
 #include <time.h>
+#include <stdarg.h>
+
+/* Appends a formatted string at offset o of b (capacity cap). A truncated or
+ * failed write leaves o unchanged, so the offset never passes the buffer. */
+static size_t r5_appendf(char *b, size_t cap, size_t o, const char *fmt, ...) __attribute__((format(printf, 4, 5)));
+static size_t r5_appendf(char *b, size_t cap, size_t o, const char *fmt, ...) {
+    if (o >= cap) return o;
+    va_list ap;
+    va_start(ap, fmt);
+    int w = vsnprintf(b + o, cap - o, fmt, ap);
+    va_end(ap);
+    if (w < 0 || (size_t)w >= cap - o) return o;
+    return o + (size_t)w;
+}
 
 #define R5_ANY_LEVEL ((CmdSafetyLevel)-1)
 #define R5_L 1   /* Linux ruleset */
@@ -224,7 +238,7 @@ int test_r5_glob_match_is_linear(void) {
     for (int h = 0; heads[h]; h++)
         for (int u = 0; units[u]; u++) {
             size_t o = (size_t)snprintf(buf, 512, "%s", heads[h]);
-            while (o + strlen(units[u]) + 2 < 201) o += (size_t)snprintf(buf + o, 512 - o, "%s", units[u]);
+            while (o + strlen(units[u]) + 2 < 201) o = r5_appendf(buf, 512, o, "%s", units[u]);
             snprintf(buf + o, 512 - o, "z");
             clock_t a = clock();
             (void)cmd_classify_mask_session_ex(buf, CMD_PLATFORM_LINUX, 0, NULL, 0);

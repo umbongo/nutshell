@@ -16,6 +16,20 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <stdarg.h>
+
+/* Appends a formatted string at offset o of b (capacity cap). A truncated or
+ * failed write leaves o unchanged, so the offset never passes the buffer. */
+static size_t r2_appendf(char *b, size_t cap, size_t o, const char *fmt, ...) __attribute__((format(printf, 4, 5)));
+static size_t r2_appendf(char *b, size_t cap, size_t o, const char *fmt, ...) {
+    if (o >= cap) return o;
+    va_list ap;
+    va_start(ap, fmt);
+    int w = vsnprintf(b + o, cap - o, fmt, ap);
+    va_end(ap);
+    if (w < 0 || (size_t)w >= cap - o) return o;
+    return o + (size_t)w;
+}
 
 typedef struct {
     const char *cmd;
@@ -181,18 +195,18 @@ int test_r2_no_argument_is_dropped(void) {
     int bad = 0;
     for (int k = 0; k < 2; k++) {
         size_t o = (size_t)snprintf(buf, 4096, "systemctl status");
-        for (int i = 0; i < 100; i++) o += (size_t)snprintf(buf + o, 4096 - o, " u%d", i);
+        for (int i = 0; i < 100; i++) o = r2_appendf(buf, 4096, o, " u%d", i);
         snprintf(buf + o, 4096 - o, " -H evil.example");
         if (!r2_check(buf, plats[k], CMD_READ, 0, NULL)) bad++;
 
         o = (size_t)snprintf(buf, 4096, "grep");
-        for (int i = 0; i < 60; i++) o += (size_t)snprintf(buf + o, 4096 - o, " -e a%d", i);
+        for (int i = 0; i < 60; i++) o = r2_appendf(buf, 4096, o, " -e a%d", i);
         snprintf(buf + o, 4096 - o, " -e password f");
         if (!r2_check(buf, plats[k], CMD_READ, 1, "reads credentials")) bad++;
 
         /* more than the limit: marked, whatever it is */
         o = (size_t)snprintf(buf, 4096, "ls");
-        for (int i = 0; i < 300; i++) o += (size_t)snprintf(buf + o, 4096 - o, " a");
+        for (int i = 0; i < 300; i++) o = r2_appendf(buf, 4096, o, " a");
         if (!r2_check(buf, plats[k], CMD_READ, 1, "too many arguments to check")) bad++;
     }
     free(buf);

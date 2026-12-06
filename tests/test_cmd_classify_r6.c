@@ -22,6 +22,20 @@
 #include <stdlib.h>
 #include <string.h>
 #include <time.h>
+#include <stdarg.h>
+
+/* Appends a formatted string at offset o of b (capacity cap). A truncated or
+ * failed write leaves o unchanged, so the offset never passes the buffer. */
+static size_t r6_appendf(char *b, size_t cap, size_t o, const char *fmt, ...) __attribute__((format(printf, 4, 5)));
+static size_t r6_appendf(char *b, size_t cap, size_t o, const char *fmt, ...) {
+    if (o >= cap) return o;
+    va_list ap;
+    va_start(ap, fmt);
+    int w = vsnprintf(b + o, cap - o, fmt, ap);
+    va_end(ap);
+    if (w < 0 || (size_t)w >= cap - o) return o;
+    return o + (size_t)w;
+}
 
 #define R6_ANY_LEVEL ((CmdSafetyLevel)-1)
 #define R6_COMPLEX "too complex to check for secret reads"
@@ -145,7 +159,7 @@ int test_r6_limits_mark(void) {
 
     /* a brace group of 70 alternatives (more than 64) */
     o = (size_t)snprintf(buf, 4096, "cat {");
-    for (int i = 0; i < 70; i++) o += (size_t)snprintf(buf + o, 4096 - o, "%sa%d", i ? "," : "", i);
+    for (int i = 0; i < 70; i++) o = r6_appendf(buf, 4096, o, "%sa%d", i ? "," : "", i);
     snprintf(buf + o, 4096 - o, "}");
     bad += r6_check_both(buf, CMD_READ, 1, R6_COMPLEX);
 
@@ -163,7 +177,7 @@ int test_r6_limits_mark(void) {
 
     /* a glob of more than 128 positions */
     o = (size_t)snprintf(buf, 4096, "cat /x/");
-    for (int i = 0; i < 70; i++) o += (size_t)snprintf(buf + o, 4096 - o, "a?");
+    for (int i = 0; i < 70; i++) o = r6_appendf(buf, 4096, o, "a?");
     bad += r6_check_both(buf, CMD_READ, 1, R6_COMPLEX);
 
     /* a 256-byte brace word whose first alternative is a secret: listed in
@@ -192,20 +206,20 @@ static char *r6_hostile(int which)
     if (!b) return NULL;
     size_t o = 0;
     if (which == 0) {          /* 111 bytes: once 1.2 s */
-        for (int i = 0; i < 10; i++) o += (size_t)snprintf(b + o, 2048 - o, "<(");
-        o += (size_t)snprintf(b + o, 2048 - o, "cat {1..64}");
-        for (int i = 0; i < 40; i++) o += (size_t)snprintf(b + o, 2048 - o, "/*");
+        for (int i = 0; i < 10; i++) o = r6_appendf(b, 2048, o, "<(");
+        o = r6_appendf(b, 2048, o, "cat {1..64}");
+        for (int i = 0; i < 40; i++) o = r6_appendf(b, 2048, o, "/*");
     } else if (which == 1) {   /* 1,016 bytes: once 14.4 s */
-        for (int i = 0; i < 10; i++) o += (size_t)snprintf(b + o, 2048 - o, "<(");
-        o += (size_t)snprintf(b + o, 2048 - o, "cat ");
+        for (int i = 0; i < 10; i++) o = r6_appendf(b, 2048, o, "<(");
+        o = r6_appendf(b, 2048, o, "cat ");
         for (int k = 0; k < 4; k++) {
-            o += (size_t)snprintf(b + o, 2048 - o, "{1..64}");
-            for (int i = 0; i < 120; i++) o += (size_t)snprintf(b + o, 2048 - o, "/*");
-            o += (size_t)snprintf(b + o, 2048 - o, " ");
+            o = r6_appendf(b, 2048, o, "{1..64}");
+            for (int i = 0; i < 120; i++) o = r6_appendf(b, 2048, o, "/*");
+            o = r6_appendf(b, 2048, o, " ");
         }
     } else {                   /* 1,012 bytes: once 0.24 s */
-        o += (size_t)snprintf(b + o, 2048 - o, "<(<(<(<(cat ");
-        for (int i = 0; i < 500; i++) o += (size_t)snprintf(b + o, 2048 - o, "/*");
+        o = r6_appendf(b, 2048, o, "<(<(<(<(cat ");
+        for (int i = 0; i < 500; i++) o = r6_appendf(b, 2048, o, "/*");
     }
     return b;
 }

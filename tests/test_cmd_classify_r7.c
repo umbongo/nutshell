@@ -16,6 +16,20 @@
 #include <stdlib.h>
 #include <string.h>
 #include <time.h>
+#include <stdarg.h>
+
+/* Appends a formatted string at offset o of b (capacity cap). A truncated or
+ * failed write leaves o unchanged, so the offset never passes the buffer. */
+static size_t r7_appendf(char *b, size_t cap, size_t o, const char *fmt, ...) __attribute__((format(printf, 4, 5)));
+static size_t r7_appendf(char *b, size_t cap, size_t o, const char *fmt, ...) {
+    if (o >= cap) return o;
+    va_list ap;
+    va_start(ap, fmt);
+    int w = vsnprintf(b + o, cap - o, fmt, ap);
+    va_end(ap);
+    if (w < 0 || (size_t)w >= cap - o) return o;
+    return o + (size_t)w;
+}
 
 #define R7_ANY_LEVEL ((CmdSafetyLevel)-1)
 
@@ -115,7 +129,7 @@ static char *r7_braces(void)
     if (!b) return NULL;
     size_t o = (size_t)snprintf(b, 1100, "cat x");
     for (int i = 0; i < 988; i++) b[o++] = '{';
-    for (int i = 0; i < 6; i++) o += (size_t)snprintf(b + o, 1100 - o, "{a,b}");
+    for (int i = 0; i < 6; i++) o = r7_appendf(b, 1100, o, "{a,b}");
     b[o] = '\0';
     return b;
 }
@@ -154,12 +168,12 @@ int test_r7_printf_brace_fails_closed_on_spent_budget(void) {
     char *b = (char *)malloc(2048);
     ASSERT_NOT_NULL(b);
     size_t o = 0;
-    for (int i = 0; i < 10; i++) o += (size_t)snprintf(b + o, 2048 - o, "<(");
-    o += (size_t)snprintf(b + o, 2048 - o, "cat ");
+    for (int i = 0; i < 10; i++) o = r7_appendf(b, 2048, o, "<(");
+    o = r7_appendf(b, 2048, o, "cat ");
     for (int k = 0; k < 4; k++) {
-        o += (size_t)snprintf(b + o, 2048 - o, "{1..64}");
-        for (int i = 0; i < 120; i++) o += (size_t)snprintf(b + o, 2048 - o, "/*");
-        o += (size_t)snprintf(b + o, 2048 - o, " ");
+        o = r7_appendf(b, 2048, o, "{1..64}");
+        for (int i = 0; i < 120; i++) o = r7_appendf(b, 2048, o, "/*");
+        o = r7_appendf(b, 2048, o, " ");
     }
     size_t base = o;
     int bad = 0;

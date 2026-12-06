@@ -19,6 +19,20 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <stdarg.h>
+
+/* Appends a formatted string at offset o of b (capacity cap). A truncated or
+ * failed write leaves o unchanged, so the offset never passes the buffer. */
+static size_t r3_appendf(char *b, size_t cap, size_t o, const char *fmt, ...) __attribute__((format(printf, 4, 5)));
+static size_t r3_appendf(char *b, size_t cap, size_t o, const char *fmt, ...) {
+    if (o >= cap) return o;
+    va_list ap;
+    va_start(ap, fmt);
+    int w = vsnprintf(b + o, cap - o, fmt, ap);
+    va_end(ap);
+    if (w < 0 || (size_t)w >= cap - o) return o;
+    return o + (size_t)w;
+}
 
 typedef struct {
     const char *cmd;
@@ -163,7 +177,7 @@ int test_r3_a_cut_argument_marks(void) {
         if (!r3_check(buf, plats[k], CMD_READ, 1)) bad++;
 
         o = (size_t)snprintf(buf, 4096, "kubectl get ");
-        for (int i = 0; i < 33; i++) o += (size_t)snprintf(buf + o, 4096 - o, "pods,");
+        for (int i = 0; i < 33; i++) o = r3_appendf(buf, 4096, o, "pods,");
         snprintf(buf + o, 4096 - o, "secrets -o yaml");
         if (!r3_check(buf, plats[k], CMD_READ, 1)) bad++;
 
