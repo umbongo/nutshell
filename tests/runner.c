@@ -3524,6 +3524,7 @@ int test_vais_body_gemini_angles(void);
 int test_vais_body_gemini_nasty(void);
 int test_vais_whole_gemini_fixture(void);
 int test_vais_whole_gemini_no_audio(void);
+int test_vais_whole_gemini_later_audio(void);
 int test_vais_gemini_resolve(void);
 int test_vais_gemini_shares_across_bases(void);
 /* test_voice_ais_shapes.c */
@@ -10268,6 +10269,7 @@ int main(void) {
     failed += test_vais_body_gemini_nasty();
     failed += test_vais_whole_gemini_fixture();
     failed += test_vais_whole_gemini_no_audio();
+    failed += test_vais_whole_gemini_later_audio();
     failed += test_vais_gemini_resolve();
     failed += test_vais_gemini_shares_across_bases();
     failed += test_config_voice_ai_voice_69_roundtrip();

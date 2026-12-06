@@ -732,6 +732,16 @@ int test_vais_body_gemini_nasty(void)
                               "caf\xC3\xA9 \xE4\xBD\xA0\xE5\xA5\xBD\"}]}]") != NULL);
         free(b);
     }
+    /* a model and a voice holding " and \: both escaped */
+    shapes_settings(&s, "gemini", "m\"o\\d", "Ko\"re\\", "");
+    ASSERT_EQ(voice_ais_resolve(&s, &t, NULL, 0), 1);
+    b = voice_ais_body(&t, "Hi", 2, NULL);
+    ASSERT_NOT_NULL(b);
+    if (b) {
+        ASSERT_TRUE(strstr(b, "{\"model\":\"m\\\"o\\\\d\",") != NULL);
+        ASSERT_TRUE(strstr(b, "\"voice\":\"Ko\\\"re\\\\\"}]}}") != NULL);
+        free(b);
+    }
     TEST_END();
 }
 
@@ -767,6 +777,27 @@ static int whole_expect_fail_shape(VoiceAisShape shape, const char *json)
     return ok;
 }
 
+int test_vais_whole_gemini_later_audio(void)
+{
+    TEST_BEGIN();
+    /* a text-only model_output step, then one with audio: the audio step is read (spec 6.3) */
+    const char *json =
+        "{\"steps\":[{\"type\":\"model_output\",\"content\":[{\"type\":\"text\",\"text\":\"a\"}]},"
+        "{\"type\":\"model_output\",\"content\":[{\"type\":\"audio\",\"data\":\"AAAA\"}]}]}";
+    VoiceAisWhole w;
+    voice_ais_whole_init(&w, VAIS_SHAPE_GEMINI, 0);
+    ASSERT_EQ(voice_ais_whole_feed(&w, json, strlen(json)), 0);
+    size_t n = 0;
+    long hr = 99;
+    unsigned char *a = voice_ais_whole_audio(&w, &n, &hr);
+    ASSERT_NOT_NULL(a);
+    ASSERT_EQ(hr, 0L);
+    ASSERT_EQ((long)n, 3L);
+    if (a) { secure_zero(a, n); free(a); }
+    voice_ais_whole_free(&w);
+    TEST_END();
+}
+
 int test_vais_whole_gemini_no_audio(void)
 {
     TEST_BEGIN();
@@ -784,9 +815,9 @@ int test_vais_whole_gemini_no_audio(void)
         "{\"steps\":[{\"type\":\"model_output\",\"content\":[{\"type\":\"audio\",\"data\":\"\"}]}]}"), 1);
     ASSERT_EQ(whole_expect_fail_shape(VAIS_SHAPE_GEMINI,
         "{\"steps\":[{\"type\":\"model_output\",\"content\":[{\"type\":\"audio\",\"data\":\"@@@\"}]}]}"), 1);
-    /* audio in a later model_output step is not read: the first model_output decides */
+    /* no model_output step has an audio item: still a failure */
     ASSERT_EQ(whole_expect_fail_shape(VAIS_SHAPE_GEMINI,
         "{\"steps\":[{\"type\":\"model_output\",\"content\":[{\"type\":\"text\",\"text\":\"a\"}]},"
-        "{\"type\":\"model_output\",\"content\":[{\"type\":\"audio\",\"data\":\"AAAA\"}]}]}"), 1);
+        "{\"type\":\"model_output\",\"content\":[{\"type\":\"text\",\"text\":\"b\"}]}]}"), 1);
     TEST_END();
 }

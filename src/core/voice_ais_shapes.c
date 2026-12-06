@@ -303,8 +303,9 @@ int voice_ais_whole_feed(VoiceAisWhole *w, const char *data, size_t len)
     return 0;
 }
 
-/* Gemini: the first "model_output" step's first "audio" content item, its "data" (spec 6.3). At
- * most 64 steps and 64 items are looked at. 1 and the string, or 0. */
+/* Gemini: the first "model_output" step that has an "audio" content item, that item's "data" (spec
+ * 6.3); a model_output step without one is skipped. At most 64 steps and 64 items per step are
+ * looked at. 1 and the string, or 0. */
 #define GEMINI_WALK_MAX 64
 static int gemini_audio_string(const char *json, size_t len, size_t max, char **str, size_t *slen)
 {
@@ -313,6 +314,8 @@ static int gemini_audio_string(const char *json, size_t len, size_t max, char **
     for (int i = 0; i < GEMINI_WALK_MAX; i++) {
         snprintf(seg_i, sizeof seg_i, "[%d]", i);
         const char *const type_path[] = {"steps", seg_i, "type", NULL};
+        /* max is the reader limit on purpose: a smaller one would end the walk on a long
+         * unknown type (the scan fails) instead of the type just not matching */
         if (!json_scan_path_string(json, len, type_path, max, &t, &tl)) return 0;
         const int out = strcmp(t, "model_output") == 0;
         secure_zero(t, tl + 1);
@@ -322,7 +325,7 @@ static int gemini_audio_string(const char *json, size_t len, size_t max, char **
         for (int j = 0; j < GEMINI_WALK_MAX; j++) {
             snprintf(seg_j, sizeof seg_j, "[%d]", j);
             const char *const item_type[] = {"steps", seg_i, "content", seg_j, "type", NULL};
-            if (!json_scan_path_string(json, len, item_type, max, &t, &tl)) return 0;
+            if (!json_scan_path_string(json, len, item_type, max, &t, &tl)) break;   /* no more items */
             const int audio = strcmp(t, "audio") == 0;
             secure_zero(t, tl + 1);
             free(t);
@@ -331,7 +334,6 @@ static int gemini_audio_string(const char *json, size_t len, size_t max, char **
             const char *const data_path[] = {"steps", seg_i, "content", seg_j, "data", NULL};
             return json_scan_path_string(json, len, data_path, max, str, slen);
         }
-        return 0;                                  /* the first model_output has no audio item */
     }
     return 0;
 }

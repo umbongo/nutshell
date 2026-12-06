@@ -155,7 +155,7 @@ int test_vais_unknown_provider(void)
     static Settings s;
     VoiceAisTarget t;
     char err[200];
-    static const char *const ids[] = {"polly", "groq", ""};
+    static const char *const ids[] = {"x", "groq", ""};
     for (size_t i = 0; i < 3; i++) {
         base_settings(&s);
         snprintf(s.voice_tts_provider, sizeof s.voice_tts_provider, "%s", ids[i]);
