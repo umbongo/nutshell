@@ -37,6 +37,10 @@ static const char *const k_eleven_models[] = {
 static const char *const k_eleven_voices[] = {
     "6WwXjDDEMyNmFG95zycZ", "WQP7cQUF5aAS6Axh5yaa", "BFd5oBc2DDna33pSi4Gf", NULL};
 
+static const char *const k_google_voices[] = {
+    "en-GB-Chirp3-HD-Kore", "en-GB-Neural2-A", "en-GB-Wavenet-A", "en-GB-Standard-A",
+    "cmn-CN-Chirp3-HD-Kore", "cmn-CN-Wavenet-A", NULL};
+
 static const VoiceAisProvider k_providers[] = {
     {"mistral", "Mistral", "https://api.mistral.ai/v1", SPEECH_SUFFIX, k_mistral_models,
      k_mistral_voices, VAIS_SHAPE_MISTRAL, VAIS_AUTH_BEARER, 1, 1, 0, 0},
@@ -45,6 +49,8 @@ static const VoiceAisProvider k_providers[] = {
     {"elevenlabs", "ElevenLabs", "https://api.elevenlabs.io/v1",
      "/text-to-speech/{voice}/stream?output_format=pcm_24000", k_eleven_models, k_eleven_voices,
      VAIS_SHAPE_ELEVEN, VAIS_AUTH_XI, 1, 1, 0, 0},
+    {"google", "Google Cloud TTS", "https://texttospeech.googleapis.com/v1", "/text:synthesize",
+     NULL, k_google_voices, VAIS_SHAPE_GOOGLE, VAIS_AUTH_GOOG, 1, 0, 0, 0},
     {"openai", "OpenAI", "https://api.openai.com/v1", SPEECH_SUFFIX, k_openai_models,
      k_openai_voices, VAIS_SHAPE_OPENAI, VAIS_AUTH_BEARER, 1, 1, 1, VAIS_F_STYLE_GPT_ONLY},
     {"siliconflow", "SiliconFlow", "https://api.siliconflow.com/v1", SPEECH_SUFFIX,
@@ -446,6 +452,11 @@ int voice_ais_resolve(const Settings *s, VoiceAisTarget *t, char *err, size_t ca
         if (p->shape == VAIS_SHAPE_AZURE &&
             !voice_ais_voice_locale(t->voice, t->lang, sizeof t->lang))
             snprintf(t->lang, sizeof t->lang, "en-US");     /* spec 6.4 */
+        if (p->shape == VAIS_SHAPE_GOOGLE &&
+            !voice_ais_voice_locale(t->voice, t->lang, sizeof t->lang)) {
+            put_err(err, cap, "Enter a Google voice name such as en-GB-Neural2-A");
+            return 0;
+        }
         /* OpenAI documents instructions for its gpt- models only; any other model drops the
          * style silently (spec 6.1). */
         if (p->style && !blank(s->voice_ai_style) &&

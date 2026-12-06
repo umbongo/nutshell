@@ -959,6 +959,49 @@ int test_voice_ais_eleven_pcm16(void)
     TEST_END();
 }
 
+/* Google Cloud TTS (spec 11): the WHOLE-JSON reader. The body is one JSON text with a base64
+ * WAV (0.05 s, 1,200 frames), read after the last byte; the key goes in x-goog-api-key only. */
+int test_voice_ais_google_whole_b64(void)
+{
+    TEST_BEGIN();
+    HWND w = vr_begin();
+    ASSERT_NOT_NULL(w);
+    HlAudio a;
+    memset(&a, 0, sizeof(a));
+    a.sse_file = "tests/fixtures/voice_tts/provisional_google.json";
+    HttpLoop *h = hl_start(HLS_JSON, &a);
+    ASSERT_NOT_NULL(h);
+    if (w && h) {
+        VoiceAisTarget t = vr_target(hl_port(h), VAIS_SHAPE_GOOGLE, "google");
+        snprintf(t.url, sizeof(t.url), "http://127.0.0.1:%d/v1/text:synthesize", hl_port(h));
+        t.auth = VAIS_AUTH_GOOG;
+        t.model[0] = '\0';
+        snprintf(t.voice, sizeof(t.voice), "en-GB-Neural2-A");
+        snprintf(t.lang, sizeof(t.lang), "en-GB");
+        ASSERT_EQ(vr_speak(w, &t, VR_KEY, "One. Two."), 1);
+        va_pump(100);
+        ASSERT_EQ(va_count(VTT_DONE, 1), 1);
+        ASSERT_EQ(va_count(VTT_ERROR, 1), 0);
+        const char *head = hl_request_head(h);
+        ASSERT_TRUE(strstr(head, "POST /v1/text:synthesize") != NULL);
+        ASSERT_TRUE(strstr(head, "x-goog-api-key: " VR_KEY) != NULL);
+        ASSERT_TRUE(strstr(head, "Content-Type: application/json") != NULL);
+        ASSERT_TRUE(strstr(head, "key=") == NULL);
+        ASSERT_TRUE(strstr(head, "Authorization") == NULL);
+        size_t bn = 0;
+        const char *body = hl_request_body(h, &bn);
+        ASSERT_TRUE(body != NULL && strncmp(body, "{\"input\":{\"text\":", 17) == 0);
+        ASSERT_TRUE(body != NULL && strstr(body, "\"languageCode\":\"en-GB\"") != NULL);
+        ASSERT_EQ(hl_requests(h), 1);
+        ASSERT_EQ((long)voice_audio_test_render_frames(1), 1200L);
+        voice_ais_quit(VA_TOKEN, 3000);
+        ASSERT_EQ(voice_ledger_all_zero(), 1);
+    }
+    if (h) hl_stop(h);
+    va_end(w);
+    TEST_END();
+}
+
 /* ai_http_post_stream_ct_ex: no session, and a content type that cannot go on a header
  * line is refused before anything is sent. The native build does not link ai_http_win.c. */
 int test_ai_http_post_stream_ct_ex_no_session(void)

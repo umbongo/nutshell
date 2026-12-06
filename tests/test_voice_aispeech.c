@@ -2060,3 +2060,44 @@ int test_vais_415_fatal(void)
     ASSERT_STR_EQ(r, "the speech provider returned HTTP 415");
     TEST_END();
 }
+
+int test_vais_google_resolve(void)
+{
+    TEST_BEGIN();
+    static Settings s;
+    VoiceAisTarget t;
+    char err[200] = "";
+    base_settings(&s);
+    snprintf(s.voice_tts_provider, sizeof s.voice_tts_provider, "google");
+    snprintf(s.tts_api_key, sizeof s.tts_api_key, "goog-key");
+    voice_ais_binding(&s, s.tts_api_key_for, sizeof s.tts_api_key_for);
+    ASSERT_EQ(voice_ais_resolve(&s, &t, err, sizeof err), 1);
+    ASSERT_STR_EQ(t.url, "https://texttospeech.googleapis.com/v1/text:synthesize");
+    ASSERT_STR_EQ(t.host, "texttospeech.googleapis.com");
+    ASSERT_STR_EQ(t.voice, "en-GB-Chirp3-HD-Kore");
+    ASSERT_STR_EQ(t.lang, "en-GB");
+    ASSERT_STR_EQ(t.model, "");
+    ASSERT_EQ(t.auth, VAIS_AUTH_GOOG);
+    ASSERT_EQ(t.shape, VAIS_SHAPE_GOOGLE);
+    ASSERT_EQ(t.send_instructions, 0);
+    snprintf(s.voice_ai_voice, sizeof s.voice_ai_voice, "cmn-CN-Wavenet-A");
+    ASSERT_EQ(voice_ais_resolve(&s, &t, err, sizeof err), 1);
+    ASSERT_STR_EQ(t.lang, "cmn-CN");
+    TEST_END();
+}
+
+int test_vais_google_voice_refused(void)
+{
+    TEST_BEGIN();
+    static Settings s;
+    VoiceAisTarget t;
+    char err[200] = "";
+    base_settings(&s);
+    snprintf(s.voice_tts_provider, sizeof s.voice_tts_provider, "google");
+    snprintf(s.tts_api_key, sizeof s.tts_api_key, "goog-key");
+    snprintf(s.voice_ai_voice, sizeof s.voice_ai_voice, "Kore");
+    voice_ais_binding(&s, s.tts_api_key_for, sizeof s.tts_api_key_for);
+    ASSERT_EQ(voice_ais_resolve(&s, &t, err, sizeof err), 0);
+    ASSERT_STR_EQ(err, "Enter a Google voice name such as en-GB-Neural2-A");
+    TEST_END();
+}

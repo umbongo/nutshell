@@ -47,4 +47,30 @@ int voice_ais_voice_locale(const char *voice, char *out, size_t cap);
  * raw float stream is its own, set by the fetch. */
 VoiceWavRaw voice_ais_shape_decoder(VoiceAisShape shape);
 
+/* Which reader a shape's reply needs: Mistral SSE, Google one whole JSON text, the rest raw
+ * audio bytes. */
+typedef enum { VAIS_READ_RAW = 0, VAIS_READ_SSE, VAIS_READ_WHOLE } VoiceAisRead;
+VoiceAisRead voice_ais_shape_reader(VoiceAisShape shape);
+/* "openai" "mistral" "azure" "eleven" "google" ...: for log lines (never a URL or a voice). */
+const char  *voice_ais_shape_name(VoiceAisShape shape);
+
+/* The WHOLE-JSON reader: the reply body is buffered up to a cap, then one string is read from
+ * it and decoded. The caps are the encoded size of VOICE_AIS_MAX_FRAMES 16-bit frames plus 64 KB
+ * (spec 6): 4 * ceil(2 * frames / 3) + 65536 for base64, 4 * frames + 65536 for hex. */
+#define VOICE_AIS_WHOLE_CAP_B64 19265536u
+#define VOICE_AIS_WHOLE_CAP_HEX 28865536u
+/* HEX for MiniMax, B64 for the other WHOLE shapes, 0 for a shape that is not WHOLE. */
+size_t voice_ais_whole_cap(VoiceAisShape shape);
+typedef struct { VoiceAisShape shape; unsigned char *buf; size_t len, cap, limit; int over; } VoiceAisWhole;
+/* limit 0: the shape's cap. */
+void voice_ais_whole_init(VoiceAisWhole *w, VoiceAisShape shape, size_t limit);
+/* 1 when the body has passed the limit: stop reading (w->over is set, nothing more is kept). */
+int  voice_ais_whole_feed(VoiceAisWhole *w, const char *data, size_t len);
+/* At the end of the body: the decoded audio (heap; the caller secure_zero()s and frees it), *len
+ * its size, *hr 0; or NULL with *hr VOICE_AIS_HR_STREAM (over the limit, no audio string, an
+ * empty or undecodable one). */
+unsigned char *voice_ais_whole_audio(VoiceAisWhole *w, size_t *len, long *hr);
+/* secure_zero, free, and the struct is empty again. */
+void voice_ais_whole_free(VoiceAisWhole *w);
+
 #endif /* NUTSHELL_VOICE_AIS_SHAPES_H */

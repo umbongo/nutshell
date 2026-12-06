@@ -36,14 +36,15 @@ enum {
     HLS_500_ENDLESS,    /* 500 with a body that never ends (until the client goes away or hl_stop) */
     HLS_SSE_KEEPALIVE,  /* 200 text/event-stream, then a keep-alive comment every 50 ms (no audio) until the client goes away or hl_stop */
     HLS_PCM16,          /* 200 application/octet-stream: the HlAudio samples as raw 16-bit LE PCM at 24 kHz, no header, the same writes as HLS_WAV */
-    HLS_TRICKLE_HEAD    /* answers one byte of the response head every 100 ms, for up to a minute (until the client goes away or hl_stop) */
+    HLS_TRICKLE_HEAD,   /* answers one byte of the response head every 100 ms, for up to a minute (until the client goes away or hl_stop) */
+    HLS_JSON            /* 200 application/json; the body is the file at HlAudio.sse_file, in the usual writes (1, 7, 4,095 and the rest) */
 };
 
 typedef struct {
     int         channels;   /* 0 means 1 */
     int         float32;    /* 0: 16-bit PCM, 1: 32-bit float */
     double      seconds;    /* 0 means 0.25 */
-    const char *sse_file;   /* HLS_SSE: a path, or NULL for the provisional fixture */
+    const char *sse_file;   /* HLS_SSE: a path, or NULL for the provisional fixture; HLS_JSON: the body's path */
 } HlAudio;
 
 /* Binds 127.0.0.1 port 0 and starts the server thread. `a` may be NULL. NULL on failure. */

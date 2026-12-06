@@ -1,5 +1,7 @@
 /* src/core/voice_ais_shapes.c -- see voice_ais_shapes.h. No logging, no I/O. */
 #include "voice_ais_shapes.h"
+#include "base64.h"
+#include "json_scan.h"
 #include "json_validate.h"
 #include "secure_zero.h"
 #include <stdio.h>
@@ -72,7 +74,7 @@ char *voice_ais_body(const VoiceAisTarget *t, const char *text, size_t len, size
     /* worst case every byte escapes to 6 ("\u00XX"); a composed voice carries the model a
      * second time, and the fixed literals (sample_rate included) fit the constant */
     size_t composed = (t->flags & VAIS_F_MODEL_VOICE) ? model_len + 1 : 0;
-    o.cap = 6 * (len + model_len + voice_len + composed + style_len) + 256;
+    o.cap = 6 * (len + model_len + voice_len + composed + style_len + strlen(t->lang)) + 256;
     o.buf = (char *)malloc(o.cap);
     o.pos = 0;
     o.ok = o.buf != NULL;
@@ -85,6 +87,14 @@ char *voice_ais_body(const VoiceAisTarget *t, const char *text, size_t len, size
             out_lit(&o, "'>");
             out_xml(&o, mapped, len);
             out_lit(&o, "</voice></speak>");
+        } else if (t->shape == VAIS_SHAPE_GOOGLE) {
+            out_lit(&o, "{\"input\":{\"text\":");
+            out_str(&o, mapped, len);
+            out_lit(&o, "},\"voice\":{\"languageCode\":");
+            out_str(&o, t->lang, strlen(t->lang));
+            out_lit(&o, ",\"name\":");
+            out_str(&o, t->voice, voice_len);
+            out_lit(&o, "},\"audioConfig\":{\"audioEncoding\":\"LINEAR16\",\"sampleRateHertz\":24000}}");
         } else if (t->shape == VAIS_SHAPE_ELEVEN) {
             out_lit(&o, "{\"text\":");
             out_str(&o, mapped, len);
@@ -215,4 +225,101 @@ int voice_ais_voice_locale(const char *voice, char *out, size_t cap)
 VoiceWavRaw voice_ais_shape_decoder(VoiceAisShape shape)
 {
     return shape == VAIS_SHAPE_ELEVEN ? VWS_RAW_S16_MONO : VWS_RAW_NONE;
+}
+
+/* ---- reply readers ---- */
+
+VoiceAisRead voice_ais_shape_reader(VoiceAisShape shape)
+{
+    if (shape == VAIS_SHAPE_MISTRAL) return VAIS_READ_SSE;
+    if (shape == VAIS_SHAPE_GOOGLE) return VAIS_READ_WHOLE;
+    return VAIS_READ_RAW;
+}
+
+const char *voice_ais_shape_name(VoiceAisShape shape)
+{
+    switch (shape) {
+    case VAIS_SHAPE_OPENAI:  return "openai";
+    case VAIS_SHAPE_MISTRAL: return "mistral";
+    case VAIS_SHAPE_AZURE:   return "azure";
+    case VAIS_SHAPE_ELEVEN:  return "eleven";
+    case VAIS_SHAPE_GOOGLE:  return "google";
+    default:                 return "";
+    }
+}
+
+size_t voice_ais_whole_cap(VoiceAisShape shape)
+{
+    if (voice_ais_shape_reader(shape) != VAIS_READ_WHOLE) return 0;
+    return VOICE_AIS_WHOLE_CAP_B64;
+}
+
+void voice_ais_whole_init(VoiceAisWhole *w, VoiceAisShape shape, size_t limit)
+{
+    if (!w) return;
+    memset(w, 0, sizeof *w);
+    w->shape = shape;
+    w->limit = limit ? limit : voice_ais_whole_cap(shape);
+}
+
+int voice_ais_whole_feed(VoiceAisWhole *w, const char *data, size_t len)
+{
+    if (!w) return 1;
+    if (w->over) return 1;
+    if (len == 0) return 0;
+    if (!data || len > w->limit - w->len) { w->over = 1; return 1; }
+    const size_t need = w->len + len;
+    if (need > w->cap) {
+        size_t cap = w->cap ? w->cap : 4096;
+        while (cap < need) cap = cap > w->limit / 2 ? w->limit : cap * 2;
+        if (cap < need) cap = need;
+        unsigned char *fresh = (unsigned char *)malloc(cap);
+        if (!fresh) { w->over = 1; return 1; }
+        if (w->len) memcpy(fresh, w->buf, w->len);
+        unsigned char *old = w->buf;
+        const size_t old_cap = w->cap;
+        w->buf = fresh;                              /* swapped in before the old block goes */
+        w->cap = cap;
+        if (old) { secure_zero(old, old_cap); free(old); }
+    }
+    memcpy(w->buf + w->len, data, len);
+    w->len = need;
+    return 0;
+}
+
+unsigned char *voice_ais_whole_audio(VoiceAisWhole *w, size_t *len, long *hr)
+{
+    if (len) *len = 0;
+    if (hr) *hr = VOICE_AIS_HR_STREAM;
+    if (!w || w->over || !w->buf || w->len == 0) return NULL;
+    static const char *const path[] = {"audioContent", NULL};
+    char *str = NULL;
+    size_t slen = 0;
+    if (!json_scan_path_string((const char *)w->buf, w->len, path, w->limit, &str, &slen)) return NULL;
+    unsigned char *audio = NULL;
+    if (slen > 0) {
+        const size_t cap = slen / 4 * 3 + 3;
+        audio = (unsigned char *)malloc(cap);
+        if (audio) {
+            const size_t n = base64_decode(str, slen, audio, cap);
+            if (n == (size_t)-1 || n == 0) {
+                secure_zero(audio, cap);
+                free(audio);
+                audio = NULL;
+            } else {
+                if (len) *len = n;
+                if (hr) *hr = 0;
+            }
+        }
+    }
+    secure_zero(str, slen + 1);
+    free(str);
+    return audio;
+}
+
+void voice_ais_whole_free(VoiceAisWhole *w)
+{
+    if (!w) return;
+    if (w->buf) { secure_zero(w->buf, w->cap); free(w->buf); }
+    memset(w, 0, sizeof *w);
 }

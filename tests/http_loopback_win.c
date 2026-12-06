@@ -272,6 +272,12 @@ static void answer(HttpLoop *h, SOCKET c)
         else send_status_body(c, "500 Internal Server Error", "{\"error\":\"fixture missing\"}");
         break;
     }
+    case HLS_JSON: {
+        unsigned char *b = h->sse_path[0] ? read_file(h->sse_path, &n) : NULL;
+        if (b) { send_wavs(c, b, n, 1, "application/json"); free(b); }
+        else send_status_body(c, "500 Internal Server Error", "{\"error\":\"fixture missing\"}");
+        break;
+    }
     case HLS_SSE_DONE_ONLY: {
         static const char done[] =
             "event: speech.audio.done\n"

@@ -409,3 +409,186 @@ int test_vais_body_siliconflow_uploaded_voice_69(void)
     }
     TEST_END();
 }
+
+/* ---- Google Cloud TTS and the WHOLE-JSON reader (Part B, task B2) ---- */
+
+int test_vais_body_google(void)
+{
+    TEST_BEGIN();
+    Settings s;
+    VoiceAisTarget t;
+    shapes_settings(&s, "google", "", "en-GB-Neural2-A", "");
+    ASSERT_EQ(voice_ais_resolve(&s, &t, NULL, 0), 1);
+    ASSERT_STR_EQ(t.lang, "en-GB");
+    char *b = voice_ais_body(&t, "Hello.", 6, NULL);
+    ASSERT_NOT_NULL(b);
+    if (b) {
+        ASSERT_STR_EQ(b, "{\"input\":{\"text\":\"Hello.\"},\"voice\":{\"languageCode\":\"en-GB\","
+                         "\"name\":\"en-GB-Neural2-A\"},\"audioConfig\":{\"audioEncoding\":"
+                         "\"LINEAR16\",\"sampleRateHertz\":24000}}");
+        free(b);
+    }
+    TEST_END();
+}
+
+int test_vais_body_google_nasty(void)
+{
+    TEST_BEGIN();
+    Settings s;
+    VoiceAisTarget t;
+    shapes_settings(&s, "google", "", "", "");
+    ASSERT_EQ(voice_ais_resolve(&s, &t, NULL, 0), 1);
+    char *b = voice_ais_body(&t, k_nasty, sizeof k_nasty - 1, NULL);
+    ASSERT_NOT_NULL(b);
+    if (b) {
+        ASSERT_TRUE(strstr(b, "{\"input\":{\"text\":\"He said \\\"hi\\\" \\\\ \\u0001\\t & <b> 'q' (x) "
+                              "caf\xC3\xA9 \xE4\xBD\xA0\xE5\xA5\xBD\"},\"voice\":{") != NULL);
+        free(b);
+    }
+    TEST_END();
+}
+
+static unsigned char *whole_read_file(const char *path, size_t *len)
+{
+    FILE *f = fopen(path, "rb");
+    if (!f) return NULL;
+    unsigned char *b = (unsigned char *)malloc(1 << 16);
+    size_t n = b ? fread(b, 1, 1 << 16, f) : 0;
+    fclose(f);
+    *len = n;
+    return b;
+}
+
+/* Feeds `data` in pieces of `piece`, takes the audio and decodes it; frames, or -1. */
+static long whole_decode(const unsigned char *data, size_t len, size_t piece, int *finish_ok)
+{
+    VoiceAisWhole w;
+    voice_ais_whole_init(&w, VAIS_SHAPE_GOOGLE, 0);
+    for (size_t off = 0; off < len; off += piece) {
+        size_t k = len - off < piece ? len - off : piece;
+        if (voice_ais_whole_feed(&w, (const char *)data + off, k)) break;
+    }
+    size_t alen = 0;
+    long hr = 99;
+    unsigned char *audio = voice_ais_whole_audio(&w, &alen, &hr);
+    long frames = -1;
+    if (finish_ok) *finish_ok = 0;
+    if (audio) {
+        VoiceWavStream ws;
+        static int16_t out[4096];
+        voice_wavs_init(&ws, VWS_RAW_NONE);
+        for (size_t off = 0; off < alen; off += 4096) {
+            size_t k = alen - off < 4096 ? alen - off : 4096;
+            voice_wavs_feed(&ws, audio + off, k, out, voice_wavs_out_max(k));
+        }
+        if (finish_ok) *finish_ok = voice_wavs_finish_ok(&ws);
+        frames = (long)voice_wavs_frames(&ws);
+        secure_zero(audio, alen);
+        free(audio);
+    }
+    voice_ais_whole_free(&w);
+    return frames;
+}
+
+int test_vais_whole_google_fixture(void)
+{
+    TEST_BEGIN();
+    size_t len = 0;
+    unsigned char *fx = whole_read_file("tests/fixtures/voice_tts/provisional_google.json", &len);
+    ASSERT_NOT_NULL(fx);
+    if (fx) {
+        int ok = 0;
+        ASSERT_EQ(whole_decode(fx, len, 1, &ok), 1200L);
+        ASSERT_EQ(ok, 1);
+        ASSERT_EQ(whole_decode(fx, len, 4095, &ok), 1200L);
+        ASSERT_EQ(ok, 1);
+        free(fx);
+    }
+    TEST_END();
+}
+
+int test_vais_whole_cap(void)
+{
+    TEST_BEGIN();
+    VoiceAisWhole w;
+    static char blob[1001];
+    memset(blob, 'a', sizeof blob);
+    voice_ais_whole_init(&w, VAIS_SHAPE_GOOGLE, 1000);
+    ASSERT_EQ(voice_ais_whole_feed(&w, blob, 1000), 0);
+    ASSERT_EQ(w.over, 0);
+    ASSERT_EQ(voice_ais_whole_feed(&w, blob, 1), 1);
+    ASSERT_EQ(w.over, 1);
+    size_t alen = 7;
+    long hr = 0;
+    ASSERT_NULL(voice_ais_whole_audio(&w, &alen, &hr));
+    ASSERT_EQ(hr, VOICE_AIS_HR_STREAM);
+    voice_ais_whole_free(&w);
+    voice_ais_whole_init(&w, VAIS_SHAPE_GOOGLE, 1000);
+    ASSERT_EQ(voice_ais_whole_feed(&w, blob, 999), 0);
+    ASSERT_EQ(voice_ais_whole_feed(&w, blob, 1), 0);
+    ASSERT_EQ(w.over, 0);
+    ASSERT_EQ(w.len, (size_t)1000);
+    voice_ais_whole_free(&w);
+    TEST_END();
+}
+
+int test_vais_whole_cap_values(void)
+{
+    TEST_BEGIN();
+    ASSERT_EQ(VOICE_AIS_WHOLE_CAP_B64, 19265536u);
+    ASSERT_EQ(VOICE_AIS_WHOLE_CAP_HEX, 28865536u);
+    ASSERT_EQ(voice_ais_whole_cap(VAIS_SHAPE_GOOGLE), (size_t)VOICE_AIS_WHOLE_CAP_B64);
+    ASSERT_EQ(voice_ais_whole_cap(VAIS_SHAPE_OPENAI), (size_t)0);
+    ASSERT_EQ(voice_ais_whole_cap(VAIS_SHAPE_MISTRAL), (size_t)0);
+    TEST_END();
+}
+
+/* 1 when the body gives no audio and VOICE_AIS_HR_STREAM. */
+static int whole_expect_fail(const char *json)
+{
+    VoiceAisWhole w;
+    voice_ais_whole_init(&w, VAIS_SHAPE_GOOGLE, 0);
+    voice_ais_whole_feed(&w, json, strlen(json));
+    size_t alen = 5;
+    long hr = 0;
+    unsigned char *a = voice_ais_whole_audio(&w, &alen, &hr);
+    const int ok = a == NULL && hr == VOICE_AIS_HR_STREAM;
+    if (a) free(a);
+    voice_ais_whole_free(&w);
+    return ok;
+}
+
+int test_vais_whole_empty_audio_fails(void)
+{
+    TEST_BEGIN();
+    ASSERT_EQ(whole_expect_fail("{\"audioContent\":\"\"}"), 1);
+    ASSERT_EQ(whole_expect_fail("{}"), 1);
+    ASSERT_EQ(whole_expect_fail("{\"audioContent\":\"@@@\"}"), 1);
+    ASSERT_EQ(whole_expect_fail("{\"error\":{\"code\":400}}"), 1);
+    /* a bare 44-byte header decodes, and the decoder says it holds no audio */
+    const char *hdr = "{\"audioContent\":\"UklGRoQJAABXQVZFZm10IBAAAAABAAEAwF0AAIC7AAACABAAZGF0YQAAAAA=\"}";
+    int ok = 1;
+    ASSERT_EQ(whole_decode((const unsigned char *)hdr, strlen(hdr), 4095, &ok), 0L);
+    ASSERT_EQ(ok, 0);
+    TEST_END();
+}
+
+int test_vais_shape_reader_and_name(void)
+{
+    TEST_BEGIN();
+    ASSERT_EQ(voice_ais_shape_reader(VAIS_SHAPE_OPENAI), VAIS_READ_RAW);
+    ASSERT_EQ(voice_ais_shape_reader(VAIS_SHAPE_MISTRAL), VAIS_READ_SSE);
+    ASSERT_EQ(voice_ais_shape_reader(VAIS_SHAPE_AZURE), VAIS_READ_RAW);
+    ASSERT_EQ(voice_ais_shape_reader(VAIS_SHAPE_ELEVEN), VAIS_READ_RAW);
+    ASSERT_EQ(voice_ais_shape_reader(VAIS_SHAPE_GOOGLE), VAIS_READ_WHOLE);
+    ASSERT_STR_EQ(voice_ais_shape_name(VAIS_SHAPE_OPENAI), "openai");
+    ASSERT_STR_EQ(voice_ais_shape_name(VAIS_SHAPE_MISTRAL), "mistral");
+    ASSERT_STR_EQ(voice_ais_shape_name(VAIS_SHAPE_AZURE), "azure");
+    ASSERT_STR_EQ(voice_ais_shape_name(VAIS_SHAPE_ELEVEN), "eleven");
+    ASSERT_STR_EQ(voice_ais_shape_name(VAIS_SHAPE_GOOGLE), "google");
+    const char *h[4];
+    ASSERT_EQ(voice_ais_shape_headers(VAIS_SHAPE_GOOGLE, h, 4), (size_t)0);
+    ASSERT_STR_EQ(voice_ais_shape_content_type(VAIS_SHAPE_GOOGLE), "application/json");
+    ASSERT_EQ(voice_ais_shape_decoder(VAIS_SHAPE_GOOGLE), VWS_RAW_NONE);
+    TEST_END();
+}
