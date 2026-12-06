@@ -1254,6 +1254,9 @@ int test_vlist_status_lines(void)
     res[VL_ROW_TTS_VOICE] = R(VLR_NET, 0, 0, "TLS failed.", -1);
     status_of(&sp, res, out, sizeof out);
     ASSERT_STR_EQ(out, "Could not reach api.example.com: TLS failed.");
+    res[VL_ROW_TTS_VOICE] = R(VLR_BADKEY, 0, 0, "", -1);           /* never sent: not "could not reach" */
+    status_of(&sp, res, out, sizeof out);
+    ASSERT_STR_EQ(out, "That key has a character a header cannot hold; check it.");
     res[VL_ROW_TTS_VOICE] = R(VLR_BAD, 200, 0, "", -1);
     status_of(&sp, res, out, sizeof out);
     ASSERT_STR_EQ(out, "The provider's list could not be read; the suggestions stay.");

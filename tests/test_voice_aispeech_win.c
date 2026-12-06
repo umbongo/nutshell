@@ -1823,6 +1823,29 @@ int test_voice_lists_fetch_no_key(void)
     TEST_END();
 }
 
+/* A key with a character a header cannot carry is not sent and is not a network failure. */
+int test_voice_lists_fetch_bad_key_char(void)
+{
+    TEST_BEGIN();
+    va_gates(1);
+    HlAudio fa = vl_audio(VL_FIX("openai_models"));
+    HttpLoop *h = hl_start(HLS_JSON, &fa);
+    ASSERT_NOT_NULL(h);
+    if (h) {
+        VoiceListAsk a = vl_ask("custom", VL_ROW_TTS_MODEL, hl_port(h));
+        VoiceList out[VL_ROW_COUNT];
+        VoiceListResult res[VL_ROW_COUNT];
+        memset(out, 0, sizeof(out));
+        voice_lists_fetch(&a, 1, "bad\nkey", VL_NOW, out, res, NULL);
+        ASSERT_EQ((int)res[VL_ROW_TTS_MODEL].o, (int)VLR_BADKEY);
+        ASSERT_EQ(hl_requests(h), 0);
+        vl_free(out);
+        hl_stop(h);
+    }
+    va_gates(0);
+    TEST_END();
+}
+
 int test_voice_lists_fetch_401_stops(void)
 {
     TEST_BEGIN();
@@ -2069,5 +2092,58 @@ int test_voice_lists_fetch_cancel(void)
     }
     va_gates(0);
     if (skipped) TEST_SKIP("Wine does not abort a synchronous WinHTTP call");
+    TEST_END();
+}
+
+/* ---- the Voice page's list combos hold UTF-8 (B7 review fixes) ---- */
+#include "voice_combo_utf8.h"
+
+static HWND vc_make(void)
+{
+    return CreateWindowW(L"COMBOBOX", L"", WS_POPUP | CBS_DROPDOWN | CBS_HASSTRINGS,
+                         0, 0, 200, 200, NULL, NULL, NULL, NULL);
+}
+
+/* A non-ASCII model set into the page and read back is the same bytes (an ANSI write turns
+ * the e-grave into two characters, and every Save doubles it). */
+int test_voice_combo_utf8_round_trip(void)
+{
+    TEST_BEGIN();
+    HWND c = vc_make();
+    ASSERT_NOT_NULL(c);
+    if (c) {
+        const char *v = "mod\xC3\xA8le-\xC3\xA9-\xE4\xB8\xAD";
+        char out[128];
+        voice_combo_set_utf8(c, v);
+        voice_combo_text_utf8(c, out, sizeof(out));
+        ASSERT_STR_EQ(out, v);
+        voice_combo_set_utf8(c, "");
+        voice_combo_text_utf8(c, out, sizeof(out));
+        ASSERT_STR_EQ(out, "");
+        int i = voice_combo_add_utf8(c, v);
+        ASSERT_TRUE(i >= 0);
+        wchar_t w[64];
+        ASSERT_TRUE(SendMessageW(c, CB_GETLBTEXT, (WPARAM)i, (LPARAM)w) > 0);
+        ASSERT_EQ((int)w[3], 0xE8);
+        ASSERT_EQ((int)w[7], 0xE9);
+        ASSERT_EQ((int)w[9], 0x4E2D);
+        DestroyWindow(c);
+    }
+    TEST_END();
+}
+
+/* A value whose UTF-8 form does not fit is cut on a character boundary, not saved empty. */
+int test_voice_combo_utf8_overflow_cuts(void)
+{
+    TEST_BEGIN();
+    HWND c = vc_make();
+    ASSERT_NOT_NULL(c);
+    if (c) {
+        char out[8];
+        voice_combo_set_utf8(c, "\xE4\xB8\xAD\xE4\xB8\xAD\xE4\xB8\xAD");   /* 9 bytes, 3 characters */
+        voice_combo_text_utf8(c, out, sizeof(out));
+        ASSERT_STR_EQ(out, "\xE4\xB8\xAD\xE4\xB8\xAD");               /* 6 bytes, no half character */
+        DestroyWindow(c);
+    }
     TEST_END();
 }

@@ -1110,6 +1110,9 @@ void voice_list_status(const VoiceListAsk *a, const VoiceListResult res[VL_ROW_C
             cat(t, sizeof t, cause(r, tmp, sizeof tmp));
             cat(t, sizeof t, "); try \xE2\x86\xBB again.");
             break;
+        case VLR_BADKEY:                                           /* nothing was sent */
+            cat(t, sizeof t, "That key has a character a header cannot hold; check it.");
+            break;
         case VLR_NET:
             cat(t, sizeof t, "Could not reach ");
             cat(t, sizeof t, a->host);

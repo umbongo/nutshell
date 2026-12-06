@@ -86,7 +86,7 @@ size_t voice_list_merge(const VoiceListAsk *a, VoiceListRow row, const VoiceList
 int voice_list_value(const char *shown, char *out, size_t cap);
 
 typedef enum { VLR_NA = 0, VLR_OK, VLR_KEY, VLR_REFUSED, VLR_NOLIST, VLR_BUSY, VLR_NET, VLR_BAD,
-               VLR_CANCELLED } VoiceListOutcome;
+               VLR_CANCELLED, VLR_BADKEY } VoiceListOutcome;
 typedef struct {
     VoiceListOutcome o;
     int    status;         /* HTTP status, 0 for none */

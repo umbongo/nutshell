@@ -165,7 +165,7 @@ the same origin, so the key still goes only where Google documents it.
   drawn like `IDC_AI_REFRESH`. No `RGB(`, `CreateFont` or `MessageBox`.
 - **Busy.** While a block fetches, its buttons are disabled and its status line reads
   "Checking the key…".
-- **Two status lines**, each a `make_hint` row: the speech-to-text block's under the Live
+- **Two status lines**, each a wide STATIC (`page_ctrl_w`) so the arrow and a provider's non-ANSI text show, in the hint rows' place: the speech-to-text block's under the Live
   model row (or its note), and the speech block's under the AI speech model row, above the
   privacy line. They show with their block's rows, start empty, and are never a MessageBox
   or a notice.
@@ -182,6 +182,8 @@ the same origin, so the key still goes only where Google documents it.
 | A network or TLS failure | "Could not reach <host>: <error>." |
 | A 2xx whose body is not the row's shape | "The provider's list could not be read; the suggestions stay." |
 | Cannot resolve | the resolve text (§5) |
+| The key holds a character a header cannot carry (nothing is sent) | "That key has a character a header cannot hold; check it." |
+| The provider has no list for the block, or the check's thread cannot start (neither should show: the buttons are greyed without a list) | "This provider has no list to fetch." / "Could not start the check." |
 | Not saved on | "Save with voice on to check the key." |
 
   - **The provider's message** comes from `error.message`, `message`, `detail.message`,

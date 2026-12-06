@@ -40,6 +40,7 @@
 #include "opt_feature.h"
 #include "voice_audio_win.h"
 #include "voice_config.h"
+#include "voice_combo_utf8.h"
 #include "voice_gate.h"
 #include "voice_level.h"
 #include "voice_test.h"
@@ -334,7 +335,6 @@ static void voice_enable_sync(SettingsDlgData *d);
 static void voice_test_apply(SettingsDlgData *d, VoiceTestEvent ev);
 static void voice_test_note(SettingsDlgData *d, const char *text);
 static void voice_page_read(SettingsDlgData *d, Settings *s);
-static int voice_combo_add_utf8(HWND cmb, const char *utf8);
 static int voice_list_status_shown(const SettingsDlgData *d, int block);
 
 /* The open Settings dialog that listens for WM_VOICE_AUDIO (UI thread only). */
@@ -1009,9 +1009,8 @@ static void voice_model_seed(SettingsDlgData *d)
     if (p == d->voice_seeded && SendMessage(cmb, CB_GETCOUNT, 0, 0) > 0) return;
     const SttProvider *prev = d->voice_seeded;
     d->voice_seeded = p;
-    char cur[CFG_STR_MAX];
-    cur[0] = '\0';
-    GetWindowText(cmb, cur, (int)sizeof(cur));
+    char cur[4 * CFG_STR_MAX];
+    voice_combo_text_utf8(cmb, cur, sizeof(cur));
     /* Empty means "the provider's default model": show that default. A text
      * that is one of the previous provider's seeds follows the provider too;
      * one the user typed is kept. */
@@ -1021,11 +1020,11 @@ static void voice_model_seed(SettingsDlgData *d)
     SendMessage(cmb, CB_RESETCONTENT, 0, 0);
     if (p && p->models)
         for (size_t i = 0; p->models[i]; i++)
-            SendMessage(cmb, CB_ADDSTRING, 0, (LPARAM)p->models[i]);
+            voice_combo_add_utf8(cmb, p->models[i]);
     if (follow && p && p->models && p->models[0])
-        SetWindowText(cmb, p->models[0]);
+        voice_combo_set_utf8(cmb, p->models[0]);
     else
-        SetWindowText(cmb, cur);
+        voice_combo_set_utf8(cmb, cur);
 }
 
 /* The page's current choice, not the saved settings: the Provider combo, or the
@@ -1057,9 +1056,8 @@ static void voice_live_seed(SettingsDlgData *d)
     (void)voice_live_page_kind(d, &p);
     if (p == VLP_NONE || (p == d->voice_live_seeded && SendMessage(cmb, CB_GETCOUNT, 0, 0) > 0))
         return;
-    char cur[CFG_STR_MAX];
-    cur[0] = '\0';
-    GetWindowText(cmb, cur, (int)sizeof(cur));
+    char cur[4 * CFG_STR_MAX];
+    voice_combo_text_utf8(cmb, cur, sizeof(cur));
     if (d->voice_live_seeded != VLP_NONE && d->voice_live_seeded != p) {
         const char *const *prev = voice_live_models(d->voice_live_seeded);
         for (size_t k = 0; prev && prev[k]; k++)
@@ -1069,8 +1067,8 @@ static void voice_live_seed(SettingsDlgData *d)
     SendMessage(cmb, CB_RESETCONTENT, 0, 0);
     const char *const *models = voice_live_models(p);
     for (size_t i = 0; models && models[i]; i++)
-        SendMessage(cmb, CB_ADDSTRING, 0, (LPARAM)models[i]);
-    SetWindowText(cmb, cur);
+        voice_combo_add_utf8(cmb, models[i]);
+    voice_combo_set_utf8(cmb, cur);
 }
 
 /* The clear-text hint tests the page copy (voice_page_copy), whose URLs are trimmed and
@@ -1229,20 +1227,20 @@ static void voice_ais_seed(SettingsDlgData *d, const char *voice_txt, const char
     SendMessage(cv, CB_RESETCONTENT, 0, 0);
     SendMessage(cm, CB_RESETCONTENT, 0, 0);
     if (!p) {
-        if (voice_txt) SetWindowText(cv, voice_txt);
-        if (model_txt) SetWindowText(cm, model_txt);
+        if (voice_txt) voice_combo_set_utf8(cv, voice_txt);
+        if (model_txt) voice_combo_set_utf8(cm, model_txt);
         if (base_txt && cb) voice_base_set(d, cb, base_txt);
         return;
     }
     for (size_t i = 0; p->voices && p->voices[i]; i++)
-        SendMessage(cv, CB_ADDSTRING, 0, (LPARAM)p->voices[i]);
+        voice_combo_add_utf8(cv, p->voices[i]);
     for (size_t i = 0; p->models && p->models[i]; i++)
-        SendMessage(cm, CB_ADDSTRING, 0, (LPARAM)p->models[i]);
+        voice_combo_add_utf8(cm, p->models[i]);
     const int deflt = strcmp(p->id, "custom") != 0;      /* Custom has no default */
     const char *dv = deflt && p->voices && p->voices[0] ? p->voices[0] : "";
     const char *dm = deflt && p->models && p->models[0] ? p->models[0] : "";
-    SetWindowText(cv, voice_txt ? (voice_txt[0] ? voice_txt : dv) : dv);
-    SetWindowText(cm, model_txt ? (model_txt[0] ? model_txt : dm) : dm);
+    voice_combo_set_utf8(cv, voice_txt ? (voice_txt[0] ? voice_txt : dv) : dv);
+    voice_combo_set_utf8(cm, model_txt ? (model_txt[0] ? model_txt : dm) : dm);
     if (cb) voice_base_set(d, cb, voice_ais_base_text(p, base_txt));
 }
 
@@ -1510,8 +1508,7 @@ static void voice_list_sync(SettingsDlgData *d)
             voice_list_status_put(d, b, VOICE_LIST_SAVE_FIRST, sig[b]);
         } else if (voice_list_status_shown(d, b)) {
             char txt[64];
-            txt[0] = '\0';
-            GetWindowText(d->hVoiceListStatus[b], txt, (int)sizeof(txt));
+            voice_combo_text_utf8(d->hVoiceListStatus[b], txt, sizeof(txt));   /* any window's text, as UTF-8 */
             if (!ticked || d->vlist_status_sig[b] != sig[b] || strcmp(txt, VOICE_LIST_SAVE_FIRST) == 0)
                 voice_list_status_put(d, b, "", sig[b]);   /* for another state, or voice is saved on now */
         }
@@ -1539,16 +1536,6 @@ static void voice_list_buttons(SettingsDlgData *d)
                        voice_list_can(b[i].row, b[i].prov) != VL_NONE;
         EnableWindow(h, en ? TRUE : FALSE);
     }
-}
-
-/* The combo's text as UTF-8 (the four list combos are wide windows). */
-static void voice_combo_text_utf8(HWND cmb, char *out, size_t cap)
-{
-    wchar_t w[CFG_STR_MAX];
-    out[0] = '\0';
-    int n = GetWindowTextW(cmb, w, (int)(sizeof(w) / sizeof(w[0])));
-    if (n <= 0) return;
-    if (WideCharToMultiByte(CP_UTF8, 0, w, -1, out, (int)cap, NULL, NULL) <= 0) out[0] = '\0';
 }
 
 /* Refills a combo with the merged list and puts back the text it had, listed or not (an empty
@@ -1976,16 +1963,6 @@ static void voice_test_apply(SettingsDlgData *d, VoiceTestEvent ev)
     }
     voice_test_button_sync(d);
     voice_meter_redraw(d);
-}
-
-/* Adds a UTF-8 name to a combo as wide text, so a non-Latin microphone name
- * shows as itself (an ANSI CB_ADDSTRING would turn it into question marks). */
-static int voice_combo_add_utf8(HWND cmb, const char *utf8)
-{
-    wchar_t w[320];
-    if (MultiByteToWideChar(CP_UTF8, 0, utf8, -1, w, (int)(sizeof(w) / sizeof(w[0]))) <= 0)
-        w[0] = L'\0';
-    return (int)SendMessageW(cmb, CB_ADDSTRING, 0, (LPARAM)w);
 }
 
 /* The device list arrived: refill the combo and keep the selection by ID. */
@@ -3564,7 +3541,7 @@ static LRESULT CALLBACK SettingsWndProc(HWND hwnd, UINT umsg,
                 HWND lbl = make_label2(nd, SH_VOICE_STT_MODEL);
                 HWND cmb = make_combo2_w(nd, IDC_VOICE_MODEL, CBS_DROPDOWN,
                                          SH_VOICE_STT_MODEL);
-                if (vs->voice_stt_model[0]) SetWindowText(cmb, vs->voice_stt_model);
+                if (vs->voice_stt_model[0]) voice_combo_set_utf8(cmb, vs->voice_stt_model);
                 HWND refresh = page_ctrl_w(nd, L"BUTTON", L"\x21BB", BS_OWNERDRAW,
                                            IDC_VOICE_MODEL_REFRESH, SH_VOICE_STT_MODEL_REFRESH);
                 add_ctrl(nd, lbl, cmb, refresh, SETTINGS_PAGE_VOICE, 0, 26, 1, 0, 1, 0);
@@ -3576,7 +3553,7 @@ static LRESULT CALLBACK SettingsWndProc(HWND hwnd, UINT umsg,
                 HWND cmb = make_combo2_w(nd, IDC_VOICE_LIVE_MODEL, CBS_DROPDOWN,
                                          SH_VOICE_STT_LIVE_MODEL);
                 if (vs->voice_stt_live_model[0])
-                    SetWindowText(cmb, vs->voice_stt_live_model);
+                    voice_combo_set_utf8(cmb, vs->voice_stt_live_model);
                 SendMessageW(cmb, CB_SETCUEBANNER, 0,
                              (LPARAM)L"the provider's default");   /* empty = the default */
                 HWND refresh = page_ctrl_w(nd, L"BUTTON", L"\x21BB", BS_OWNERDRAW,
@@ -3589,7 +3566,7 @@ static LRESULT CALLBACK SettingsWndProc(HWND hwnd, UINT umsg,
             }
             {
                 /* The speech-to-text block's status line (refresh spec 7): empty until a refresh. */
-                nd->hVoiceListStatus[1] = make_hint(nd, "");
+                nd->hVoiceListStatus[1] = page_ctrl_w(nd, L"STATIC", L"", SS_LEFT | SS_NOTIFY, 0, SH_NONE);
                 nd->ctrl_vlist_status[1] = add_ctrl(nd, NULL, nd->hVoiceListStatus[1], NULL,
                     SETTINGS_PAGE_VOICE, 0, 0, 3, 0, 0, 0);   /* control column, under the Live model row */
             }
@@ -3868,7 +3845,7 @@ static LRESULT CALLBACK SettingsWndProc(HWND hwnd, UINT umsg,
             }
             {
                 /* The speech block's status line, under the model row and above the privacy line. */
-                nd->hVoiceListStatus[0] = make_hint(nd, "");
+                nd->hVoiceListStatus[0] = page_ctrl_w(nd, L"STATIC", L"", SS_LEFT | SS_NOTIFY, 0, SH_NONE);
                 nd->ctrl_vlist_status[0] = add_ctrl(nd, NULL, nd->hVoiceListStatus[0], NULL,
                     SETTINGS_PAGE_VOICE, 0, 0, 3, 0, 0, 0);
             }
@@ -4478,16 +4455,15 @@ static LRESULT CALLBACK SettingsWndProc(HWND hwnd, UINT umsg,
                 /* A model that is empty or one of the old provider's seeds
                  * follows the provider; one the user typed is kept. */
                 const SttProvider *prev = d->voice_seeded;
-                char cur[CFG_STR_MAX];
-                cur[0] = '\0';
-                GetDlgItemText(d->hPage, IDC_VOICE_MODEL, cur, (int)sizeof(cur));
+                char cur[4 * CFG_STR_MAX];
+                voice_combo_text_utf8(GetDlgItem(d->hPage, IDC_VOICE_MODEL), cur, sizeof(cur));
                 int follow = (cur[0] == '\0');
                 for (size_t k = 0; !follow && prev && prev->models && prev->models[k]; k++)
                     if (strcmp(cur, prev->models[k]) == 0) follow = 1;
                 voice_enable_sync(d);
                 if (follow && d->voice_seeded && d->voice_seeded != prev &&
                     d->voice_seeded->models && d->voice_seeded->models[0])
-                    SetDlgItemText(d->hPage, IDC_VOICE_MODEL, d->voice_seeded->models[0]);
+                    voice_combo_set_utf8(GetDlgItem(d->hPage, IDC_VOICE_MODEL), d->voice_seeded->models[0]);
                 relayout(hwnd, d);
                 InvalidateRect(d->hPage, NULL, TRUE);
             }

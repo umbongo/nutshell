@@ -71,7 +71,9 @@ static int fetch_row(HINTERNET sess, const VoiceListAsk *a, const char *key, Voi
             if (klen > 0) {
                 auth = auth_line(req.auth, key, &auth_cap);
                 if (!auth) {
-                    set_net(r, "that key has a character a header cannot hold");
+                    memset(r, 0, sizeof(*r));                     /* nothing was sent: not a network failure */
+                    r->o = VLR_BADKEY;
+                    r->code = -1;
                     return 1;
                 }
             }
