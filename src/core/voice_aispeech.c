@@ -50,27 +50,33 @@ static const char *const k_minimax_voices[] = {
     "English_Graceful_Lady", "English_Insightful_Speaker", "Chinese (Mandarin)_Lyrical_Voice",
     "Chinese (Mandarin)_HK_Flight_Attendant", NULL};
 
+static const char *const k_qwen_models[] = {"qwen3-tts-flash", NULL};
+static const char *const k_qwen_voices[] = {"Cherry", "Serena", "Ethan", "Ryan", NULL};
+
 static const VoiceAisProvider k_providers[] = {
     {"mistral", "Mistral", "https://api.mistral.ai/v1", SPEECH_SUFFIX, k_mistral_models,
-     k_mistral_voices, VAIS_SHAPE_MISTRAL, VAIS_AUTH_BEARER, 1, 1, 0, 0},
+     k_mistral_voices, VAIS_SHAPE_MISTRAL, VAIS_AUTH_BEARER, 1, 1, 0, 0, 0},
+    {"qwen", "Alibaba Qwen (international)", "https://dashscope-intl.aliyuncs.com/api/v1",
+     "/services/aigc/multimodal-generation/generation", k_qwen_models, k_qwen_voices,
+     VAIS_SHAPE_QWEN, VAIS_AUTH_BEARER, 1, 1, 0, 0, 600},
     {"azure", "Azure AI Speech", "https://eastus.tts.speech.microsoft.com",
-     "/cognitiveservices/v1", NULL, k_azure_voices, VAIS_SHAPE_AZURE, VAIS_AUTH_AZURE, 1, 0, 0, 0},
+     "/cognitiveservices/v1", NULL, k_azure_voices, VAIS_SHAPE_AZURE, VAIS_AUTH_AZURE, 1, 0, 0, 0, 0},
     {"elevenlabs", "ElevenLabs", "https://api.elevenlabs.io/v1",
      "/text-to-speech/{voice}/stream?output_format=pcm_24000", k_eleven_models, k_eleven_voices,
-     VAIS_SHAPE_ELEVEN, VAIS_AUTH_XI, 1, 1, 0, 0},
+     VAIS_SHAPE_ELEVEN, VAIS_AUTH_XI, 1, 1, 0, 0, 0},
     {"google", "Google Cloud TTS", "https://texttospeech.googleapis.com/v1", "/text:synthesize",
-     NULL, k_google_voices, VAIS_SHAPE_GOOGLE, VAIS_AUTH_GOOG, 1, 0, 0, 0},
+     NULL, k_google_voices, VAIS_SHAPE_GOOGLE, VAIS_AUTH_GOOG, 1, 0, 0, 0, 0},
     {"gemini", "Google Gemini", "https://generativelanguage.googleapis.com/v1beta", "/interactions",
-     k_gemini_models, k_gemini_voices, VAIS_SHAPE_GEMINI, VAIS_AUTH_GOOG, 1, 1, 1, 0},
+     k_gemini_models, k_gemini_voices, VAIS_SHAPE_GEMINI, VAIS_AUTH_GOOG, 1, 1, 1, 0, 0},
     {"minimax", "MiniMax (international)", "https://api.minimax.io/v1", "/t2a_v2", k_minimax_models,
-     k_minimax_voices, VAIS_SHAPE_MINIMAX, VAIS_AUTH_BEARER, 1, 1, 0, 0},
+     k_minimax_voices, VAIS_SHAPE_MINIMAX, VAIS_AUTH_BEARER, 1, 1, 0, 0, 0},
     {"openai", "OpenAI", "https://api.openai.com/v1", SPEECH_SUFFIX, k_openai_models,
-     k_openai_voices, VAIS_SHAPE_OPENAI, VAIS_AUTH_BEARER, 1, 1, 1, VAIS_F_STYLE_GPT_ONLY},
+     k_openai_voices, VAIS_SHAPE_OPENAI, VAIS_AUTH_BEARER, 1, 1, 1, VAIS_F_STYLE_GPT_ONLY, 0},
     {"siliconflow", "SiliconFlow", "https://api.siliconflow.com/v1", SPEECH_SUFFIX,
      k_silicon_models, k_silicon_voices, VAIS_SHAPE_OPENAI, VAIS_AUTH_BEARER, 1, 1, 0,
-     VAIS_F_RATE_24K | VAIS_F_MODEL_VOICE},
+     VAIS_F_RATE_24K | VAIS_F_MODEL_VOICE, 0},
     {"custom", "Custom", "", SPEECH_SUFFIX, k_custom_models, k_custom_voices, VAIS_SHAPE_OPENAI,
-     VAIS_AUTH_BEARER, 0, 1, 1, 0},
+     VAIS_AUTH_BEARER, 0, 1, 1, 0, 0},
 };
 
 const VoiceAisProvider *voice_ais_providers(size_t *n)
@@ -480,6 +486,7 @@ int voice_ais_resolve(const Settings *s, VoiceAisTarget *t, char *err, size_t ca
     }
     t->auth = p->auth;
     t->flags = p->flags;
+    t->max_chunk = p->max_chunk;
     t->key_from = (VoiceAisKey)voice_ais_key_shared(s);
     if (p->needs_key && voice_ais_key(s, t)[0] == '\0') {
         /* A shared key is the speech-to-text one; the speech key row is hidden then (R13). */
@@ -726,7 +733,9 @@ static void handle_data(VoiceAisSse *s, const char *data, size_t len, VoiceAisEv
     snprintf(ev->event, sizeof ev->event, "%s", s->event[0] ? s->event : type_name);
 }
 
-int voice_ais_sse_line(VoiceAisSse *s, const char *line, size_t len, VoiceAisEv *ev)
+typedef void (*DataFn)(VoiceAisSse *, const char *, size_t, VoiceAisEv *);
+
+static int sse_dispatch(VoiceAisSse *s, const char *line, size_t len, VoiceAisEv *ev, DataFn data_fn)
 {
     if (!ev) return 0;
     memset(ev, 0, sizeof *ev);
@@ -742,10 +751,79 @@ int voice_ais_sse_line(VoiceAisSse *s, const char *line, size_t len, VoiceAisEv 
         memcpy(s->event, v, vl);
         s->event[vl] = '\0';
     } else if (field_value(line, len, "data:", &v, &vl)) {
-        handle_data(s, v, vl, ev);
+        data_fn(s, v, vl, ev);
         s->event[0] = '\0';
     }
     return ev->kind == VAIS_EV_DONE || ev->kind == VAIS_EV_ERROR;
+}
+
+int voice_ais_sse_line(VoiceAisSse *s, const char *line, size_t len, VoiceAisEv *ev)
+{
+    return sse_dispatch(s, line, len, ev, handle_data);
+}
+
+/* ---- Qwen's events ---- */
+
+static void qwen_data(VoiceAisSse *s, const char *data, size_t len, VoiceAisEv *ev)
+{
+    if (is_name(s->event, EV_ERROR)) { ev->kind = VAIS_EV_ERROR; return; }
+    if (len == 0) return;
+    static const char *const code_path[] = {"code", NULL};
+    static const char *const data_path[] = {"output", "audio", "data", NULL};
+    static const char *const fin_path[] = {"output", "finish_reason", NULL};
+    char *str = NULL;
+    size_t sl = 0;
+    if (json_scan_path_string(data, len, code_path, 255, &str, &sl)) {
+        free_scan(str, sl + 1);
+        if (sl > 0) { ev->kind = VAIS_EV_ERROR; return; }
+    }
+    int got_audio = 0;
+    if (json_scan_path_string(data, len, data_path, SSE_LINE_MAX, &str, &sl)) {
+        if (sl > 0) {
+            size_t cap = sl / 4 * 3 + 3;
+            unsigned char *raw = (unsigned char *)malloc(cap);
+            size_t n = raw ? base64_decode(str, sl, raw, cap) : (size_t)-1;
+            free_scan(str, sl + 1);
+            if (n == (size_t)-1) {
+                if (raw) { secure_zero(raw, cap); free(raw); }
+                ev->kind = VAIS_EV_ERROR;
+                return;
+            }
+            if (n == 0) {
+                free(raw);
+            } else {
+                s->audio_seen = 1;
+                got_audio = 1;
+                ev->kind = VAIS_EV_AUDIO;
+                ev->audio = raw;
+                ev->audio_len = n;
+            }
+        } else {
+            free_scan(str, sl + 1);
+        }
+    }
+    if (json_scan_path_string(data, len, fin_path, 15, &str, &sl)) {
+        const int stop = strcmp(str, "stop") == 0;
+        free_scan(str, sl + 1);
+        if (stop) {
+            if (got_audio) s->done_pending = 1;        /* the DONE comes with the next line */
+            else ev->kind = s->audio_seen ? VAIS_EV_DONE : VAIS_EV_ERROR;
+        }
+    }
+    if (ev->kind == VAIS_EV_NONE && s->event[0])       /* an ignored event: its name, never its data */
+        snprintf(ev->event, sizeof ev->event, "%s", s->event);
+}
+
+int voice_ais_qwen_line(VoiceAisSse *s, const char *line, size_t len, VoiceAisEv *ev)
+{
+    if (!ev) return 0;
+    if (s && s->done_pending) {
+        memset(ev, 0, sizeof *ev);
+        s->done_pending = 0;
+        ev->kind = VAIS_EV_DONE;
+        return 1;
+    }
+    return sse_dispatch(s, line, len, ev, qwen_data);
 }
 
 /* ---- the offset map ---- */

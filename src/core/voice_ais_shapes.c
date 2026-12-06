@@ -120,6 +120,14 @@ char *voice_ais_body(const VoiceAisTarget *t, const char *text, size_t len, size
             out_lit(&o, ",\"stream\":false,\"output_format\":\"hex\",\"voice_setting\":{\"voice_id\":");
             out_str(&o, t->voice, voice_len);
             out_lit(&o, "},\"audio_setting\":{\"format\":\"wav\",\"sample_rate\":24000,\"channel\":1}}");
+        } else if (t->shape == VAIS_SHAPE_QWEN) {
+            out_lit(&o, "{\"model\":");
+            out_str(&o, t->model, model_len);
+            out_lit(&o, ",\"input\":{\"text\":");
+            out_str(&o, mapped, len);
+            out_lit(&o, ",\"voice\":");
+            out_str(&o, t->voice, voice_len);
+            out_lit(&o, "}}");
         } else if (t->shape == VAIS_SHAPE_ELEVEN) {
             out_lit(&o, "{\"text\":");
             out_str(&o, mapped, len);
@@ -208,6 +216,7 @@ size_t voice_ais_shape_headers(VoiceAisShape shape, const char **out, size_t cap
     size_t n = 0;
     if (!out || cap == 0) return 0;
     if (shape == VAIS_SHAPE_MISTRAL && n + 1 < cap) out[n++] = "Accept: text/event-stream";
+    if (shape == VAIS_SHAPE_QWEN && n + 1 < cap) out[n++] = "X-DashScope-SSE: enable";
     if (shape == VAIS_SHAPE_AZURE && n + 1 < cap)
         out[n++] = "X-Microsoft-OutputFormat: riff-24khz-16bit-mono-pcm";
     out[n] = NULL;
@@ -249,14 +258,14 @@ int voice_ais_voice_locale(const char *voice, char *out, size_t cap)
 
 VoiceWavRaw voice_ais_shape_decoder(VoiceAisShape shape)
 {
-    return shape == VAIS_SHAPE_ELEVEN ? VWS_RAW_S16_MONO : VWS_RAW_NONE;
+    return shape == VAIS_SHAPE_ELEVEN || shape == VAIS_SHAPE_QWEN ? VWS_RAW_S16_MONO : VWS_RAW_NONE;
 }
 
 /* ---- reply readers ---- */
 
 VoiceAisRead voice_ais_shape_reader(VoiceAisShape shape)
 {
-    if (shape == VAIS_SHAPE_MISTRAL) return VAIS_READ_SSE;
+    if (shape == VAIS_SHAPE_MISTRAL || shape == VAIS_SHAPE_QWEN) return VAIS_READ_SSE;
     if (shape == VAIS_SHAPE_GOOGLE || shape == VAIS_SHAPE_GEMINI || shape == VAIS_SHAPE_MINIMAX)
         return VAIS_READ_WHOLE;
     return VAIS_READ_RAW;
@@ -272,6 +281,7 @@ const char *voice_ais_shape_name(VoiceAisShape shape)
     case VAIS_SHAPE_GOOGLE:  return "google";
     case VAIS_SHAPE_GEMINI:  return "gemini";
     case VAIS_SHAPE_MINIMAX: return "minimax";
+    case VAIS_SHAPE_QWEN:    return "qwen";
     default:                 return "";
     }
 }

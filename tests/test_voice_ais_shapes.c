@@ -867,6 +867,64 @@ int test_vais_body_minimax_nasty(void)
     TEST_END();
 }
 
+int test_vais_body_qwen(void)
+{
+    TEST_BEGIN();
+    Settings s;
+    VoiceAisTarget t;
+    shapes_settings(&s, "qwen", "qwen3-tts-flash", "Cherry", "");
+    ASSERT_EQ(voice_ais_resolve(&s, &t, NULL, 0), 1);
+    ASSERT_EQ((int)t.shape, (int)VAIS_SHAPE_QWEN);
+    size_t n = 0;
+    char *b = voice_ais_body(&t, "Hello.", 6, &n);
+    ASSERT_NOT_NULL(b);
+    if (b) {
+        ASSERT_STR_EQ(b, "{\"model\":\"qwen3-tts-flash\",\"input\":{\"text\":\"Hello.\",\"voice\":\"Cherry\"}}");
+        ASSERT_EQ((long)n, (long)strlen(b));
+        free(b);
+    }
+    /* the bracket mapping applies */
+    b = voice_ais_body(&t, "a [b] c", 7, NULL);
+    ASSERT_NOT_NULL(b);
+    if (b) {
+        ASSERT_TRUE(strstr(b, "\"text\":\"a (b) c\"") != NULL);
+        free(b);
+    }
+    ASSERT_EQ((int)voice_ais_shape_reader(VAIS_SHAPE_QWEN), (int)VAIS_READ_SSE);
+    ASSERT_EQ((int)voice_ais_shape_decoder(VAIS_SHAPE_QWEN), (int)VWS_RAW_S16_MONO);
+    ASSERT_STR_EQ(voice_ais_shape_name(VAIS_SHAPE_QWEN), "qwen");
+    ASSERT_STR_EQ(voice_ais_shape_content_type(VAIS_SHAPE_QWEN), "application/json");
+    TEST_END();
+}
+
+int test_vais_body_qwen_nasty(void)
+{
+    TEST_BEGIN();
+    Settings s;
+    VoiceAisTarget t;
+    shapes_settings(&s, "qwen", "m\"o\\d", "Che\"r\\ry", "");
+    ASSERT_EQ(voice_ais_resolve(&s, &t, NULL, 0), 1);
+    char *b = voice_ais_body(&t, k_nasty, sizeof k_nasty - 1, NULL);
+    ASSERT_NOT_NULL(b);
+    if (b) {
+        ASSERT_TRUE(strstr(b, "{\"model\":\"m\\\"o\\\\d\",\"input\":{\"text\":\"He said \\\"hi\\\" \\\\ \\u0001\\t & <b> 'q' (x) "
+                              "caf\xC3\xA9 \xE4\xBD\xA0\xE5\xA5\xBD\",\"voice\":\"Che\\\"r\\\\ry\"}}") != NULL);
+        free(b);
+    }
+    TEST_END();
+}
+
+int test_vais_shape_headers_qwen(void)
+{
+    TEST_BEGIN();
+    const char *h[4];
+    ASSERT_EQ(voice_ais_shape_headers(VAIS_SHAPE_QWEN, h, 4), (size_t)1);
+    ASSERT_STR_EQ(h[0], "X-DashScope-SSE: enable");
+    ASSERT_NULL(h[1]);
+    ASSERT_EQ(voice_ais_shape_headers(VAIS_SHAPE_QWEN, h, 1), (size_t)0);
+    TEST_END();
+}
+
 int test_vais_whole_minimax_fixture(void)
 {
     TEST_BEGIN();

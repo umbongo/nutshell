@@ -42,7 +42,7 @@ const char *voice_ais_shape_content_type(VoiceAisShape shape);
  * "cmn-CN", "zh-CN"). 1 and out, else 0 (out then holds ""). */
 int voice_ais_voice_locale(const char *voice, char *out, size_t cap);
 
-/* The raw-PCM decoder mode a shape's reply needs: VWS_RAW_S16_MONO for ELEVEN (raw 16-bit
+/* The raw-PCM decoder mode a shape's reply needs: VWS_RAW_S16_MONO for ELEVEN and QWEN (raw 16-bit
  * little-endian PCM at 24 kHz, no header), else VWS_RAW_NONE (a WAV header is read). Mistral's
  * raw float stream is its own, set by the fetch. */
 VoiceWavRaw voice_ais_shape_decoder(VoiceAisShape shape);

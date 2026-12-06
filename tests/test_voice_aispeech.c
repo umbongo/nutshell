@@ -912,13 +912,17 @@ typedef struct {
     size_t audio_len;
     size_t max_delta;
     int stop_on_terminal;
+    int qwen;                /* feed voice_ais_qwen_line */
+    int event_http;          /* an ev.event that held "http" */
 } EvRec;
 
 static int rec_line(const char *line, size_t len, void *ctx)
 {
     EvRec *r = (EvRec *)ctx;
     VoiceAisEv ev;
-    int rc = voice_ais_sse_line(&r->st, line, len, &ev);
+    int rc = r->qwen ? voice_ais_qwen_line(&r->st, line, len, &ev)
+                     : voice_ais_sse_line(&r->st, line, len, &ev);
+    if (strstr(ev.event, "http")) r->event_http = 1;
     if (ev.kind != VAIS_EV_NONE && r->n < MAX_EV) r->kinds[r->n++] = (int)ev.kind;
     if (ev.kind == VAIS_EV_AUDIO) {
         if (ev.audio_len > r->max_delta) r->max_delta = ev.audio_len;
@@ -2206,5 +2210,122 @@ int test_vais_minimax_resolve(void)
     voice_ais_binding(&s, s.tts_api_key_for, sizeof s.tts_api_key_for);   /* a new host: the key is bound again */
     ASSERT_EQ(voice_ais_resolve(&s, &t, err, sizeof err), 1);
     ASSERT_STR_EQ(t.url, "https://api.minimaxi.com/v1/t2a_v2");
+    TEST_END();
+}
+
+/* ---- Qwen ---- */
+
+#define FIX_QWEN     "tests/fixtures/voice_tts/provisional_qwen.sse"
+#define FIX_QWEN_ERR "tests/fixtures/voice_tts/provisional_qwen_error.sse"
+
+static void qwen_rec_init(EvRec *r)
+{
+    rec_init(r);
+    r->qwen = 1;
+}
+
+int test_vais_qwen_events_fixture(void)
+{
+    TEST_BEGIN();
+    EvRec r;
+    qwen_rec_init(&r);
+    ASSERT_EQ(feed_file(FIX_QWEN, 65536, &r), 1);
+    ASSERT_EQ(r.n, 4);
+    for (int i = 0; i < 3; i++) ASSERT_EQ(r.kinds[i], (int)VAIS_EV_AUDIO);
+    ASSERT_EQ(r.kinds[3], (int)VAIS_EV_DONE);
+    ASSERT_EQ((long)r.audio_len, 2400L);
+    ASSERT_EQ((long)r.max_delta, 800L);
+    ASSERT_EQ(r.event_http, 0);
+    rec_free(&r);
+    TEST_END();
+}
+
+int test_vais_qwen_error_event(void)
+{
+    TEST_BEGIN();
+    EvRec r;
+    qwen_rec_init(&r);
+    ASSERT_EQ(feed_file(FIX_QWEN_ERR, 65536, &r), 1);
+    ASSERT_EQ(r.n, 2);
+    ASSERT_EQ(r.kinds[0], (int)VAIS_EV_AUDIO);
+    ASSERT_EQ(r.kinds[1], (int)VAIS_EV_ERROR);
+    rec_free(&r);
+    /* a non-empty top-level code is an error without the event name; an empty one is not */
+    qwen_rec_init(&r);
+    feed_text("data: {\"code\":\"Throttling\",\"message\":\"m\"}\n\n", &r);
+    ASSERT_EQ(r.n, 1);
+    ASSERT_EQ(r.kinds[0], (int)VAIS_EV_ERROR);
+    rec_free(&r);
+    qwen_rec_init(&r);
+    feed_text("data: {\"code\":\"\",\"output\":{\"finish_reason\":null}}\n\n", &r);
+    ASSERT_EQ(r.n, 0);
+    rec_free(&r);
+    /* a stop with no audio before it is a failure; bad base64 is one too */
+    qwen_rec_init(&r);
+    feed_text("data: {\"output\":{\"finish_reason\":\"stop\",\"audio\":{\"data\":\"\"}}}\n\n", &r);
+    ASSERT_EQ(r.kinds[0], (int)VAIS_EV_ERROR);
+    rec_free(&r);
+    qwen_rec_init(&r);
+    feed_text("data: {\"output\":{\"audio\":{\"data\":\"!!!!\"}}}\n\n", &r);
+    ASSERT_EQ(r.kinds[0], (int)VAIS_EV_ERROR);
+    rec_free(&r);
+    /* audio and stop on one line: the audio, then DONE */
+    qwen_rec_init(&r);
+    feed_text("data: {\"output\":{\"finish_reason\":\"stop\",\"audio\":{\"data\":\"AAAA\"}}}\n\n", &r);
+    ASSERT_EQ(r.n, 2);
+    ASSERT_EQ(r.kinds[0], (int)VAIS_EV_AUDIO);
+    ASSERT_EQ(r.kinds[1], (int)VAIS_EV_DONE);
+    rec_free(&r);
+    TEST_END();
+}
+
+int test_vais_qwen_split_reads(void)
+{
+    TEST_BEGIN();
+    EvRec a, b;
+    qwen_rec_init(&a);
+    qwen_rec_init(&b);
+    ASSERT_EQ(feed_file(FIX_QWEN, 65536, &a), 1);
+    ASSERT_EQ(feed_file(FIX_QWEN, 1, &b), 1);
+    ASSERT_EQ(b.n, a.n);
+    for (int i = 0; i < a.n && i < b.n; i++) ASSERT_EQ(b.kinds[i], a.kinds[i]);
+    ASSERT_EQ((long)b.audio_len, (long)a.audio_len);
+    ASSERT_TRUE(a.audio && b.audio && memcmp(a.audio, b.audio, a.audio_len) == 0);
+    rec_free(&a);
+    rec_free(&b);
+    TEST_END();
+}
+
+int test_vais_qwen_resolve(void)
+{
+    TEST_BEGIN();
+    static Settings s;
+    VoiceAisTarget t;
+    char err[200];
+    base_settings(&s);
+    snprintf(s.voice_tts_provider, sizeof s.voice_tts_provider, "qwen");
+    snprintf(s.tts_api_key, sizeof s.tts_api_key, "k");
+    voice_ais_binding(&s, s.tts_api_key_for, sizeof s.tts_api_key_for);
+    ASSERT_EQ(voice_ais_resolve(&s, &t, err, sizeof err), 1);
+    ASSERT_STR_EQ(t.url, "https://dashscope-intl.aliyuncs.com/api/v1/services/aigc/multimodal-generation/generation");
+    ASSERT_STR_EQ(t.model, "qwen3-tts-flash");
+    ASSERT_STR_EQ(t.voice, "Cherry");
+    ASSERT_STR_EQ(t.host, "dashscope-intl.aliyuncs.com");
+    ASSERT_EQ((int)t.shape, (int)VAIS_SHAPE_QWEN);
+    ASSERT_EQ((int)t.auth, (int)VAIS_AUTH_BEARER);
+    ASSERT_EQ((long)t.max_chunk, 600L);
+    ASSERT_EQ(t.send_instructions, 0);
+    size_t n = 0;
+    const VoiceAisProvider *p = voice_ais_providers(&n);
+    for (size_t i = 0; i < n; i++)
+        ASSERT_EQ((long)p[i].max_chunk, strcmp(p[i].id, "qwen") == 0 ? 600L : 0L);
+    for (size_t i = 0; i < n; i++) {
+        if (strcmp(p[i].id, "qwen") == 0) continue;
+        snprintf(s.voice_tts_provider, sizeof s.voice_tts_provider, "%s", p[i].id);
+        snprintf(s.voice_tts_url, sizeof s.voice_tts_url, "https://example.com/v1");
+        voice_ais_binding(&s, s.tts_api_key_for, sizeof s.tts_api_key_for);
+        VoiceAisTarget o;
+        if (voice_ais_resolve(&s, &o, err, sizeof err)) ASSERT_EQ((long)o.max_chunk, 0L);
+    }
     TEST_END();
 }

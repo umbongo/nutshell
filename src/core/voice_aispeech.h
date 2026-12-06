@@ -14,7 +14,7 @@
 #include "../config/config.h"
 
 typedef enum { VAIS_SHAPE_OPENAI = 0, VAIS_SHAPE_MISTRAL, VAIS_SHAPE_AZURE, VAIS_SHAPE_ELEVEN,
-               VAIS_SHAPE_GOOGLE, VAIS_SHAPE_GEMINI, VAIS_SHAPE_MINIMAX } VoiceAisShape;
+               VAIS_SHAPE_GOOGLE, VAIS_SHAPE_GEMINI, VAIS_SHAPE_MINIMAX, VAIS_SHAPE_QWEN } VoiceAisShape;
 typedef enum { VAIS_KEY_OWN = 0, VAIS_KEY_STT, VAIS_KEY_CHAT } VoiceAisKey;
 
 typedef enum { VAIS_AUTH_BEARER = 0, VAIS_AUTH_GOOG, VAIS_AUTH_AZURE, VAIS_AUTH_XI } VoiceAisAuth;
@@ -33,6 +33,7 @@ typedef struct {
     int has_model;                    /* the AI speech model row shows */
     int style;                        /* the style box is enabled for this entry (spec 5) */
     unsigned flags;                   /* VAIS_F_* */
+    size_t max_chunk;                 /* largest chunk in bytes; 0 = the chunker's 1,000; only qwen sets 600 */
 } VoiceAisProvider;
 
 const VoiceAisProvider *voice_ais_providers(size_t *n);
@@ -50,6 +51,7 @@ typedef struct {
     VoiceAisKey key_from;
     VoiceAisAuth auth;
     unsigned flags;                  /* VAIS_F_* of the provider */
+    size_t max_chunk;                /* the provider's chunk limit in bytes, 0 = the default */
     int send_instructions;           /* 1: an entry with style, a style typed and, for VAIS_F_STYLE_GPT_ONLY, a gpt- model */
 } VoiceAisTarget;
 
@@ -174,7 +176,7 @@ void voice_ais_sample_failure_note_for(const char *provider, long hr, char *out,
 
 /* Mistral's stream, one SSE line at a time (lines from sse_line_feed). */
 typedef enum { VAIS_EV_NONE = 0, VAIS_EV_AUDIO, VAIS_EV_DONE, VAIS_EV_ERROR } VoiceAisEvKind;
-typedef struct { char event[64]; int audio_seen; } VoiceAisSse;
+typedef struct { char event[64]; int audio_seen; int done_pending; } VoiceAisSse;
 typedef struct {
     VoiceAisEvKind kind;
     unsigned char *audio;            /* AUDIO only: decoded bytes, the caller frees */
@@ -191,6 +193,14 @@ void voice_ais_sse_init(VoiceAisSse *s);
  * no event name or under a known one (delta, done, error) is an ERROR; anything
  * else, including non-JSON data under an unknown name, is ignored. */
 int  voice_ais_sse_line(VoiceAisSse *s, const char *line, size_t len, VoiceAisEv *ev);
+
+/* Qwen's stream, one SSE line at a time. Same contract as voice_ais_sse_line: fills *ev,
+ * returns 1 when the stream is over. Each data: line is JSON read with json_scan (the base64 may
+ * pass 8,191 bytes): an "error" event name or a non-empty top-level "code" is an ERROR; a
+ * non-empty output.audio.data is AUDIO; output.finish_reason "stop" is DONE (an ERROR when no
+ * audio came; after audio on the same line the DONE comes with the next line). Anything else,
+ * the final event's output.audio.url included, is ignored: the URL is never copied or logged. */
+int  voice_ais_qwen_line(VoiceAisSse *s, const char *line, size_t len, VoiceAisEv *ev);
 
 /* While a reply streams: 1,600 frames of 24 kHz audio per UTF-8 byte of its chunk. */
 #define VOICE_AIS_EST_FRAMES_PER_BYTE 1600

@@ -1635,3 +1635,70 @@ int test_voice_ais_quit_while_server_hangs(void)
 }
 
 #endif /* _WIN32 */
+
+/* Qwen (spec 11): the SSE reader with raw 24 kHz PCM events; 3 x 400 frames. The key is in the
+ * Bearer header, the stream header is sent, and the final event's url is never fetched: one request. */
+int test_voice_ais_qwen_sse(void)
+{
+    TEST_BEGIN();
+    HWND w = vr_begin();
+    ASSERT_NOT_NULL(w);
+    HlAudio a;
+    memset(&a, 0, sizeof(a));
+    a.sse_file = "tests/fixtures/voice_tts/provisional_qwen.sse";
+    HttpLoop *h = hl_start(HLS_SSE, &a);
+    ASSERT_NOT_NULL(h);
+    if (w && h) {
+        VoiceAisTarget t = vr_target(hl_port(h), VAIS_SHAPE_QWEN, "qwen");
+        snprintf(t.url, sizeof(t.url), "http://127.0.0.1:%d/api/v1/services/aigc/multimodal-generation/generation",
+                 hl_port(h));
+        snprintf(t.model, sizeof(t.model), "qwen3-tts-flash");
+        snprintf(t.voice, sizeof(t.voice), "Cherry");
+        t.max_chunk = 600;
+        ASSERT_EQ(vr_speak(w, &t, VR_KEY, "One. Two."), 1);
+        va_pump(100);
+        ASSERT_EQ(va_count(VTT_DONE, 1), 1);
+        ASSERT_EQ(va_count(VTT_ERROR, 1), 0);
+        const char *head = hl_request_head(h);
+        ASSERT_TRUE(strstr(head, "Authorization: Bearer " VR_KEY) != NULL);
+        ASSERT_TRUE(strstr(head, "X-DashScope-SSE: enable") != NULL);
+        size_t bn = 0;
+        const char *body = hl_request_body(h, &bn);
+        ASSERT_TRUE(body != NULL && strstr(body, "\"voice\":\"Cherry\"") != NULL);
+        ASSERT_EQ(hl_requests(h), 1);              /* no second request after the url event */
+        ASSERT_EQ((long)voice_audio_test_render_frames(1), 1200L);
+        voice_ais_quit(VA_TOKEN, 3000);
+        ASSERT_EQ(voice_ledger_all_zero(), 1);
+    }
+    if (h) hl_stop(h);
+    va_end(w);
+    TEST_END();
+}
+
+/* An error event after audio fails the chunk as a broken stream (passing). */
+int test_voice_ais_qwen_error_event(void)
+{
+    TEST_BEGIN();
+    HWND w = vr_begin();
+    ASSERT_NOT_NULL(w);
+    HlAudio a;
+    memset(&a, 0, sizeof(a));
+    a.sse_file = "tests/fixtures/voice_tts/provisional_qwen_error.sse";
+    HttpLoop *h = hl_start(HLS_SSE, &a);
+    ASSERT_NOT_NULL(h);
+    if (w && h) {
+        VoiceAisTarget t = vr_target(hl_port(h), VAIS_SHAPE_QWEN, "qwen");
+        snprintf(t.url, sizeof(t.url), "http://127.0.0.1:%d/qwen", hl_port(h));
+        snprintf(t.model, sizeof(t.model), "qwen3-tts-flash");
+        snprintf(t.voice, sizeof(t.voice), "Cherry");
+        ASSERT_EQ(vr_speak(w, &t, VR_KEY, "One. Two."), 1);
+        va_pump(100);
+        ASSERT_EQ(va_count(VTT_DONE, 1), 0);
+        ASSERT_EQ(va_count(VTT_ERROR, 1), 1);
+        ASSERT_EQ((int)vr_error_hr(), (int)VOICE_AIS_HR_STREAM);
+        voice_ais_quit(VA_TOKEN, 3000);
+    }
+    if (h) hl_stop(h);
+    va_end(w);
+    TEST_END();
+}
