@@ -1,0 +1,252 @@
+/* tests/test_term_runs.c -- the pure run builder, src/core/term_runs.c
+ * (docs/superpowers/specs/2026-12-05-wide-characters-design.md 6.6.1). */
+
+#include "test_framework.h"
+#include "term.h"
+#include "term_runs.h"
+#include "term_wide.h"
+#include <stdlib.h>
+#include <string.h>
+
+#define CW 10
+#define MAXC 1300
+
+static TermRow *row0(Terminal *t) { return t->lines[term_screen_to_phys(t, 0)]; }
+
+static Terminal *mk(int cols, const char *utf8) {
+    Terminal *t = term_init(2, cols, 10);
+    term_process(t, utf8, strlen(utf8));
+    return t;
+}
+
+static void styles_init(TermRunStyle *st, int n) {
+    for (int i = 0; i < n; i++) {
+        st[i].fg = 1; st[i].bg = 2; st[i].bold = false;
+        st[i].hidden = false; st[i].clean = false;
+    }
+}
+
+static TermRun g_run;
+static TermRun *run(void) { return &g_run; }
+
+int test_runs_ascii_one_wchar_per_cell(void) {
+    TEST_BEGIN();
+    Terminal *t = mk(6, "ab");
+    TermRunStyle st[MAXC]; styles_init(st, 6);
+    TermRun *o = run();
+    ASSERT_TRUE(term_run_next(row0(t), 6, 0, 6, CW, st, o));
+    ASSERT_EQ(o->start_col, 0);
+    ASSERT_EQ(o->end_col, 6);
+    ASSERT_EQ(o->n, 6);
+    ASSERT_EQ(o->text[0], 'a');
+    ASSERT_EQ(o->text[1], 'b');
+    ASSERT_EQ(o->text[2], ' ');
+    ASSERT_EQ(o->dx[0], 10);
+    ASSERT_EQ(o->dx[2], 10);
+    term_free(t);
+    TEST_END();
+}
+
+int test_runs_pair_one_wchar(void) {
+    TEST_BEGIN();
+    Terminal *t = mk(4, "\xE4\xB8\xAD" "a");
+    TermRunStyle st[MAXC]; styles_init(st, 4);
+    TermRun *o = run();
+    ASSERT_TRUE(term_run_next(row0(t), 4, 0, 4, CW, st, o));
+    ASSERT_EQ(o->text[0], 0x4E2D);
+    ASSERT_EQ(o->dx[0], 20);
+    ASSERT_EQ(o->text[1], 'a');
+    ASSERT_EQ(o->dx[1], 10);
+    ASSERT_EQ(o->n_units, 3);       /* pair, a, one blank */
+    ASSERT_EQ(o->units[0].cells, 2);
+    ASSERT_EQ(o->units[0].wstart, 0);
+    ASSERT_EQ(o->units[0].wcount, 1);
+    ASSERT_EQ(o->units[1].col, 2);
+    ASSERT_EQ(o->units[1].wstart, 1);
+    ASSERT_EQ(o->units[1].wcount, 1);
+    term_free(t);
+    TEST_END();
+}
+
+int test_runs_surrogate_emoji(void) {
+    TEST_BEGIN();
+    Terminal *t = mk(4, "\xF0\x9F\x98\x80");
+    TermRunStyle st[MAXC]; styles_init(st, 4);
+    TermRun *o = run();
+    ASSERT_TRUE(term_run_next(row0(t), 4, 0, 4, CW, st, o));
+    ASSERT_EQ(o->text[0], 0xD83D);
+    ASSERT_EQ(o->text[1], 0xDE00);
+    ASSERT_EQ(o->dx[0], 20);
+    ASSERT_EQ(o->dx[1], 0);
+    ASSERT_EQ(o->units[0].wcount, 2);
+    term_free(t);
+    TEST_END();
+}
+
+int test_runs_marks_zero_dx(void) {
+    TEST_BEGIN();
+    Terminal *t = mk(4, "e\xCC\x81");
+    TermRunStyle st[MAXC]; styles_init(st, 4);
+    TermRun *o = run();
+    ASSERT_TRUE(term_run_next(row0(t), 4, 0, 4, CW, st, o));
+    ASSERT_EQ(o->text[0], 'e');
+    ASSERT_EQ(o->text[1], 0x0301);
+    ASSERT_EQ(o->dx[0], 10);
+    ASSERT_EQ(o->dx[1], 0);
+    ASSERT_EQ(o->units[0].wcount, 2);
+    ASSERT_EQ(o->units[1].wstart, 2);
+    term_free(t);
+    TEST_END();
+}
+
+int test_runs_start_on_continuation_backs_up(void) {
+    TEST_BEGIN();
+    Terminal *t = mk(4, "\xE4\xB8\xAD" "a");
+    TermRunStyle st[MAXC]; styles_init(st, 4);
+    TermRun *o = run();
+    ASSERT_TRUE(term_run_next(row0(t), 4, 1, 4, CW, st, o));
+    ASSERT_EQ(o->start_col, 0);
+    ASSERT_EQ(o->units[0].col, 0);
+    ASSERT_EQ(o->units[0].cells, 2);
+    ASSERT_EQ(o->units[1].col, 2);
+    ASSERT_EQ(o->units[1].cells, 1);
+    ASSERT_EQ(o->units[1].wstart, 1);
+    ASSERT_EQ(o->units[1].wcount, 1);
+    term_free(t);
+    TEST_END();
+}
+
+int test_runs_style_break_between_units(void) {
+    TEST_BEGIN();
+    Terminal *t = mk(3, "\xE4\xB8\xAD" "a");
+    TermRunStyle st[MAXC]; styles_init(st, 3);
+    TermRun *o = run();
+    st[1].fg = 99;   /* the continuation only: the lead's style rules */
+    ASSERT_TRUE(term_run_next(row0(t), 3, 0, 3, CW, st, o));
+    ASSERT_EQ(o->end_col, 3);
+    ASSERT_EQ(o->fg, 1u);
+    styles_init(st, 3);
+    st[2].fg = 99;
+    ASSERT_TRUE(term_run_next(row0(t), 3, 0, 3, CW, st, o));
+    ASSERT_EQ(o->end_col, 2);
+    ASSERT_EQ(o->n, 1);
+    ASSERT_TRUE(term_run_next(row0(t), 3, 2, 3, CW, st, o));
+    ASSERT_EQ(o->start_col, 2);
+    ASSERT_EQ(o->fg, 99u);
+    term_free(t);
+    TEST_END();
+}
+
+int test_runs_buffer_full_never_splits(void) {
+    TEST_BEGIN();
+    int cols = 1200;
+    Terminal *t = term_init(2, cols, 10);
+    for (int i = 0; i < 600; i++) term_process(t, "\xF0\x9F\x98\x80", 4);
+    TermRunStyle *st = (TermRunStyle *)malloc(sizeof(TermRunStyle) * (size_t)cols);
+    styles_init(st, cols);
+    TermRun *o = run();
+    int col = 0, runs = 0;
+    while (col < cols && term_run_next(row0(t), cols, col, cols, CW, st, o)) {
+        ASSERT_TRUE(o->n <= TERM_RUN_MAX);
+        ASSERT_EQ(o->start_col, col);
+        ASSERT_EQ((o->end_col - o->start_col) % 2, 0);
+        ASSERT_EQ(o->n, (o->end_col - o->start_col));   /* 2 WCHARs per 2 cols */
+        col = o->end_col;
+        runs++;
+        if (_tf_local_fail) break;
+    }
+    ASSERT_EQ(col, cols);
+    ASSERT_TRUE(runs >= 2);
+    free(st);
+    term_free(t);
+    TEST_END();
+}
+
+int test_runs_buffer_full_large_units(void) {
+    TEST_BEGIN();
+    int cols = 1200;
+    Terminal *t = term_init(2, cols, 10);
+    for (int i = 0; i < cols; i++) {
+        term_process(t, "e", 1);
+        for (int m = 0; m < 16; m++) term_process(t, "\xCC\x81", 2);
+    }
+    TermRunStyle *st = (TermRunStyle *)malloc(sizeof(TermRunStyle) * (size_t)cols);
+    styles_init(st, cols);
+    TermRun *o = run();
+    int col = 0, runs = 0;
+    while (col < cols && term_run_next(row0(t), cols, col, cols, CW, st, o)) {
+        ASSERT_TRUE(o->n <= TERM_RUN_MAX);
+        ASSERT_EQ(o->start_col, col);
+        ASSERT_EQ(o->n, 17 * (o->end_col - o->start_col));
+        ASSERT_TRUE(o->end_col > o->start_col);
+        col = o->end_col;
+        runs++;
+        if (_tf_local_fail) break;
+    }
+    ASSERT_EQ(col, cols);
+    ASSERT_TRUE(runs >= 20);
+    free(st);
+    term_free(t);
+    TEST_END();
+}
+
+int test_runs_pair_clean_only_if_both(void) {
+    TEST_BEGIN();
+    Terminal *t = mk(4, "\xE4\xB8\xAD" "ab");
+    TermRunStyle st[MAXC]; styles_init(st, 4);
+    TermRun *o = run();
+    st[0].clean = true;            /* lead clean, continuation dirty */
+    ASSERT_TRUE(term_run_next(row0(t), 4, 0, 4, CW, st, o));
+    ASSERT_EQ(o->start_col, 0);
+    st[1].clean = true;            /* both clean: skipped */
+    ASSERT_TRUE(term_run_next(row0(t), 4, 0, 4, CW, st, o));
+    ASSERT_EQ(o->start_col, 2);
+    term_free(t);
+    TEST_END();
+}
+
+int test_runs_marks_never_clean(void) {
+    TEST_BEGIN();
+    Terminal *t = mk(3, "e\xCC\x81");
+    TermRunStyle st[MAXC]; styles_init(st, 3);
+    for (int i = 0; i < 3; i++) st[i].clean = true;
+    st[1].clean = false;
+    TermRun *o = run();
+    ASSERT_TRUE(term_run_next(row0(t), 3, 0, 3, CW, st, o));
+    ASSERT_EQ(o->start_col, 0);    /* 'e' has a mark: not skipped */
+    ASSERT_EQ(o->n, 4);            /* e, mark, two blanks */
+    term_free(t);
+    TEST_END();
+}
+
+int test_runs_hidden_unit_blank(void) {
+    TEST_BEGIN();
+    Terminal *t = mk(4, "\xE4\xB8\xAD");
+    TermRun *o = run();
+    TermRunStyle st[MAXC]; styles_init(st, 4);
+    ASSERT_EQ(term_marks_attach(row0(t), 4, 0, 0x301), 0);
+    st[0].hidden = true;
+    ASSERT_TRUE(term_run_next(row0(t), 4, 0, 4, CW, st, o));
+    ASSERT_EQ(o->text[0], ' ');
+    ASSERT_EQ(o->dx[0], 20);
+    ASSERT_EQ(o->units[0].wcount, 1);
+    ASSERT_EQ(o->text[1], ' ');      /* the next blank cell, not the mark */
+    ASSERT_EQ(o->dx[1], 10);
+    term_free(t);
+    TEST_END();
+}
+
+int test_runs_none_left(void) {
+    TEST_BEGIN();
+    Terminal *t = mk(4, "\xE4\xB8\xAD" "a");
+    TermRunStyle st[MAXC]; styles_init(st, 4);
+    for (int i = 0; i < 4; i++) st[i].clean = true;
+    TermRun *o = run();
+    ASSERT_FALSE(term_run_next(row0(t), 4, 0, 4, CW, st, o));
+    st[3].clean = false;
+    ASSERT_FALSE(term_run_next(row0(t), 4, 0, 3, CW, st, o));   /* right_col bounds the start */
+    ASSERT_TRUE(term_run_next(row0(t), 4, 0, 4, CW, st, o));
+    ASSERT_EQ(o->start_col, 3);
+    term_free(t);
+    TEST_END();
+}

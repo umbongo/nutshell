@@ -33,8 +33,10 @@ size_t ai_context_buf_size(int lines, int cols)
     int use_cols = (cols < 1) ? 80 : cols;
 
     size_t l = (size_t)clamped_lines;
-    /* 4 bytes/cell worst-case UTF-8 encoding, +1 for the newline */
-    size_t line_width = (size_t)use_cols * 4u + 1u;
+    /* 8 bytes/cell (a base and one mark as UTF-8), +1 for the newline.
+     * A row with more marks per cell than that is truncated, which fails
+     * safe; sizing for the 16-mark worst case would keep MBs alive. */
+    size_t line_width = (size_t)use_cols * 8u + 1u;
 
     /* Guard against overflow before multiplying: l * line_width + 1 */
     if (l > (SIZE_MAX - 1u) / line_width) {

@@ -5,6 +5,7 @@
 #include "paste_filter.h"
 #include "term_extract.h"
 #include "tool_decision.h"
+#include "unicode_width.h"
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -322,6 +323,25 @@ static char *cut_copy(const char *text, size_t n)
     return p;
 }
 
+/* Width-0 test of the UTF-8 sequence at text[i] (i < len, on a lead byte):
+ * a combining mark. *n gets the sequence length; a malformed one is width 1. */
+static int cut_is_mark(const char *text, size_t len, size_t i, size_t *n)
+{
+    unsigned char b = (unsigned char)text[i];
+    size_t k = b < 0x80u ? 1 : (b >> 5) == 6u ? 2 : (b >> 4) == 14u ? 3
+             : (b >> 3) == 30u ? 4 : 1;
+    *n = 1;
+    if (k == 1 || i + k > len) return 0;
+    uint32_t cp = b & (0xFFu >> (k + 1));
+    for (size_t j = 1; j < k; j++) {
+        unsigned char x = (unsigned char)text[i + j];
+        if ((x & 0xC0u) != 0x80u) return 0;
+        cp = (cp << 6) | (x & 0x3Fu);
+    }
+    *n = k;
+    return uc_width(cp) == 0;
+}
+
 void runcmd_cut(const char *text, size_t len, size_t cap, RunCmdCapture *c)
 {
     if (!c) return;
@@ -340,9 +360,19 @@ void runcmd_cut(const char *text, size_t len, size_t cap, RunCmdCapture *c)
     size_t head_len = head_want;
     while (head_len > 0 && ((unsigned char)text[head_len] & 0xC0u) == 0x80u)
         head_len--;
+    /* Marks go with their base: a head that would end before a mark stops
+     * before the base, a tail that would start on one starts after it. */
+    for (size_t n = 0; head_len > 0 && head_len < len
+                   && cut_is_mark(text, len, head_len, &n); ) {
+        head_len--;
+        while (head_len > 0 && ((unsigned char)text[head_len] & 0xC0u) == 0x80u)
+            head_len--;
+    }
     size_t tail_start = len - tail_want;
     while (tail_start < len && ((unsigned char)text[tail_start] & 0xC0u) == 0x80u)
         tail_start++;
+    for (size_t n = 0; tail_start < len && cut_is_mark(text, len, tail_start, &n); )
+        tail_start += n;
     size_t tail_len = len - tail_start;
 
     char *head = NULL, *tail = NULL;

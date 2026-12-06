@@ -184,6 +184,8 @@ int test_term_fuzz_utf8_4byte(void)
     /* U+1F600 grinning face: F0 9F 98 80 */
     term_process(t, "\xF0\x9F\x98\x80", 4);
     ASSERT_EQ(fuzz_get_cell(t, 0, 0).codepoint, 0x1F600);
+    ASSERT_EQ(t->cursor.col, 2);
+    ASSERT_EQ(fuzz_get_cell(t, 0, 1).codepoint, TERM_CELL_CONT);
     term_free(t);
     TEST_END();
 }

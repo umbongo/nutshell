@@ -2,7 +2,7 @@
 
 # Nutshell SSH
 
-**Version**: v1.3.18 \
+**Version**: v1.3.19 \
 **Author**: Thomas Sulkiewicz
 
 ## Overview
@@ -35,7 +35,7 @@ A ready-to-run Windows executable is available at `build/win/nutshell.exe` — n
 - Multi-tab sessions (SSH, telnet or local shell) with owner-drawn tab strip (status dots, log indicator, close button)
 - **Telnet** sessions for devices that only speak telnet, with auto-login at the login and password prompts, and port checks ([see below](#telnet))
 - **Local shell** sessions over ConPTY — the same window, terminal and assistant with no remote host at all ([see below](#local-shell))
-- VT100/ANSI terminal emulator — 256-colour, truecolor, alt screen, scroll regions, app cursor keys
+- VT100/ANSI terminal emulator — 256-colour, truecolor, alt screen, scroll regions, app cursor keys; East Asian wide characters and emoji take two cells and combining marks are drawn composed
 - Mouse reporting to programs that ask for it (htop, vim, tmux, mc, Claude Code), with Shift to select, paste and scroll as usual ([see below](#mouse-in-programs))
 - Password, SSH key and keyboard-interactive authentication (one-time-password, PAM and TACACS-style prompts, shown one at a time), with a passphrase prompt, retry, and a hold-to-reveal eye on every password field
 - Windows DPAPI password encryption at rest, per-user (legacy AES-256-GCM configs migrate automatically)
@@ -760,8 +760,11 @@ Selected files by area, not a full listing.
 │   │   ├── tab_manager.c/.h           #   Tab data model
 │   │   ├── telnet_*.c/.h              #   Telnet protocol, auto-login, session and status text (pure)
 │   │   ├── term_extract.c/.h          #   Terminal text extraction
+│   │   ├── term_runs.c/.h             #   Splits a terminal row into runs of cells drawn together (wide pairs, combining marks)
 │   │   ├── text_lines.c/.h            #   LF <-> CR LF for the message box
 │   │   ├── text_runs.c/.h             #   Painted word geometry and the hit-test behind chat selection
+│   │   ├── unicode_width.c/.h         #   Display width of a codepoint (0, 1 or 2 cells) from the generated table
+│   │   ├── unicode_width_table.h      #   Generated width table (build-support/unicode/gen_width.py); do not edit
 │   │   ├── theme.c/.h                 #   Color calculations (luminance, bg detection, per-role contrast)
 │   │   ├── thinking_mode.c/.h         #   The Thinking row's modes and the Automatic rule
 │   │   ├── tooltip.c/.h               #   Connection tooltip formatting
@@ -778,6 +781,7 @@ Selected files by area, not a full listing.
 │   │   ├── parser.c                   #   VT100/ANSI escape sequence parser
 │   │   ├── session_io.h               #   Transport-neutral session I/O (SSH, telnet, local)
 │   │   ├── term.c/.h                  #   Terminal structs, init, dirty tracking
+│   │   ├── term_wide.c/.h             #   Two-cell characters and the per-row combining-mark store
 │   │   ├── ssh_session.c/.h           #   SSH session lifecycle (connect, auth, disconnect)
 │   │   ├── ssh_channel.c/.h           #   SSH channel I/O with timeout
 │   │   ├── ssh_pty.c/.h              #   PTY allocation and resize
@@ -828,6 +832,7 @@ Selected files by area, not a full listing.
 │   ├── integration/                    #   PowerShell harness that drives nutshell.exe against a live host (manual)
 │   ├── manual/                         #   Hand tools, never run by make test (paramiko keyboard-interactive server)
 │   └── stubs/libssh2.h                 #   libssh2 stub for test builds without the real library
+├── build-support/                      # Build helpers: delay-load import libraries, unicode/ (generator of the width table)
 ├── build/win/                          # Build output (nutshell.exe)
 ├── docs/                               # Specs, retrospectives, audit tags
 ├── .github/                            # Workflows (checks, quality, CodeQL, release) and scripts
