@@ -272,7 +272,6 @@ int voice_ais_whole_feed(VoiceAisWhole *w, const char *data, size_t len)
     if (need > w->cap) {
         size_t cap = w->cap ? w->cap : 4096;
         while (cap < need) cap = cap > w->limit / 2 ? w->limit : cap * 2;
-        if (cap < need) cap = need;
         unsigned char *fresh = (unsigned char *)malloc(cap);
         if (!fresh) { w->over = 1; return 1; }
         if (w->len) memcpy(fresh, w->buf, w->len);

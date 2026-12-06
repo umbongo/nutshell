@@ -719,9 +719,9 @@ static const SettingsHelp k_help[SH_COUNT] = {
       NULL,
       "AI voice:\n\nThe voice the speech provider reads replies in. The "
       "list holds the provider's voices, its default first; you can type "
-      "another. Where voice names start with a locale (en-GB-..., zh-CN-...), "
-      "the voice also chooses the language. ElevenLabs takes a voice ID, not "
-      "a name. Custom needs one, such as bf_emma on a Kokoro server."
+      "another. The voice name chooses the language for Google and Azure: it "
+      "starts with a locale (en-GB-..., zh-CN-...). ElevenLabs takes a voice "
+      "ID, not a name. Custom needs one, such as bf_emma on a Kokoro server."
       "\nDefault: the provider's default (for Mistral, Mary, British English).",
       "the provider's default (for Mistral, Mary, British English)",
       0, 0, 0u),

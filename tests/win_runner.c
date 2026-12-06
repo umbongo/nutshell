@@ -232,6 +232,7 @@ int test_voice_ais_custom_no_key(void);
 int test_voice_ais_azure_wav(void);
 int test_voice_ais_eleven_pcm16(void);
 int test_voice_ais_google_whole_b64(void);
+int test_voice_ais_google_whole_fails(void);
 int test_ai_http_post_stream_ct_ex_no_session(void);
 int test_ai_http_post_stream_ct_ex_refuses_content_type(void);
 int test_voice_ais_mistral_sse(void);
@@ -825,6 +826,7 @@ int main(int argc, char **argv)
     failed += test_voice_ais_azure_wav();
     failed += test_voice_ais_eleven_pcm16();
     failed += test_voice_ais_google_whole_b64();
+    failed += test_voice_ais_google_whole_fails();
     failed += test_ai_http_post_stream_ct_ex_no_session();
     failed += test_ai_http_post_stream_ct_ex_refuses_content_type();
     failed += test_voice_ais_mistral_sse();

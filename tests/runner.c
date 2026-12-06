@@ -3511,6 +3511,7 @@ int test_vais_voice_path_checked(void);
 int test_vais_body_google(void);
 int test_vais_body_google_nasty(void);
 int test_vais_whole_google_fixture(void);
+int test_vais_whole_grows_past_8k(void);
 int test_vais_whole_cap(void);
 int test_vais_whole_cap_values(void);
 int test_vais_whole_empty_audio_fails(void);
@@ -10245,6 +10246,7 @@ int main(void) {
     failed += test_vais_body_google();
     failed += test_vais_body_google_nasty();
     failed += test_vais_whole_google_fixture();
+    failed += test_vais_whole_grows_past_8k();
     failed += test_vais_whole_cap();
     failed += test_vais_whole_cap_values();
     failed += test_vais_whole_empty_audio_fails();

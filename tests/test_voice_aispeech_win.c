@@ -1002,6 +1002,52 @@ int test_voice_ais_google_whole_b64(void)
     TEST_END();
 }
 
+/* A WHOLE-JSON reply that cannot be played fails the chunk as "the speech stream was broken",
+ * never a silent success: an empty audio string, a bare 44-byte WAV header and an error body. */
+static int vr_whole_fails(const char *json)   /* 0 when every check held */
+{
+    int _tf_local_fail = 0;
+    const char *path = TEST_TMP("nutshell_vais_whole_fail.json");
+    HWND w = vr_begin();
+    ASSERT_NOT_NULL(w);
+    ASSERT_EQ(vr_write(path, json, strlen(json), NULL, 0), 1);
+    HlAudio a;
+    memset(&a, 0, sizeof(a));
+    a.sse_file = path;
+    HttpLoop *h = hl_start(HLS_JSON, &a);
+    ASSERT_NOT_NULL(h);
+    if (w && h) {
+        VoiceAisTarget t = vr_target(hl_port(h), VAIS_SHAPE_GOOGLE, "google");
+        snprintf(t.url, sizeof(t.url), "http://127.0.0.1:%d/v1/text:synthesize", hl_port(h));
+        t.auth = VAIS_AUTH_GOOG;
+        t.model[0] = '\0';
+        snprintf(t.voice, sizeof(t.voice), "en-GB-Neural2-A");
+        snprintf(t.lang, sizeof(t.lang), "en-GB");
+        ASSERT_EQ(vr_speak(w, &t, VR_KEY, "One. Two."), 1);
+        va_pump(100);
+        ASSERT_EQ(va_count(VTT_DONE, 1), 0);
+        ASSERT_EQ(va_count(VTT_ERROR, 1), 1);
+        ASSERT_EQ((int)vr_error_hr(), (int)VOICE_AIS_HR_STREAM);
+        char why[128];
+        voice_ais_failure_reason_for("google", vr_error_hr(), NULL, why, sizeof(why));
+        ASSERT_STR_EQ(why, "the speech stream was broken");
+        voice_ais_quit(VA_TOKEN, 3000);
+    }
+    if (h) hl_stop(h);
+    va_end(w);
+    remove(path);
+    return _tf_local_fail;
+}
+
+int test_voice_ais_google_whole_fails(void)
+{
+    TEST_BEGIN();
+    ASSERT_EQ(vr_whole_fails("{\"audioContent\":\"\"}"), 0);
+    ASSERT_EQ(vr_whole_fails("{\"audioContent\":\"UklGRoQJAABXQVZFZm10IBAAAAABAAEAwF0AAIC7AAACABAAZGF0YQAAAAA=\"}"), 0);
+    ASSERT_EQ(vr_whole_fails("{\"error\":{\"code\":400,\"message\":\"bad\"}}"), 0);
+    TEST_END();
+}
+
 /* ai_http_post_stream_ct_ex: no session, and a content type that cannot go on a header
  * line is refused before anything is sent. The native build does not link ai_http_win.c. */
 int test_ai_http_post_stream_ct_ex_no_session(void)

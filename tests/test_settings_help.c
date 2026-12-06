@@ -879,7 +879,12 @@ int test_settings_help_tts_provider_texts(void) {
     if (e != NULL) ASSERT_TRUE(strlen(e->text) <= SETTINGS_HELP_TEXT_MAX);
     e = settings_help_get((int)SH_VOICE_AI_VOICE);
     ASSERT_NOT_NULL(e);
-    if (e != NULL) ASSERT_TRUE(strstr(e->text, "locale") != NULL);
+    if (e != NULL) {
+        ASSERT_TRUE(strstr(e->text, "locale") != NULL);
+        ASSERT_TRUE(strstr(e->text, "for Google and Azure") != NULL);
+        ASSERT_TRUE(strstr(e->text, "ElevenLabs takes a voice ID") != NULL);
+        ASSERT_TRUE(strlen(e->text) <= SETTINGS_HELP_TEXT_MAX);
+    }
     e = settings_help_get((int)SH_VOICE_AI_MODEL);
     ASSERT_NOT_NULL(e);
     if (e != NULL) ASSERT_TRUE(strstr(e->text, "Hidden where the voice name already chooses the model.") != NULL);

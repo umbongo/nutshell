@@ -445,6 +445,16 @@ int test_vais_body_google_nasty(void)
                               "caf\xC3\xA9 \xE4\xBD\xA0\xE5\xA5\xBD\"},\"voice\":{") != NULL);
         free(b);
     }
+    /* a voice past its locale may carry " and \: both are escaped in "name" */
+    shapes_settings(&s, "google", "", "en-GB-a\"b\\c", "");
+    ASSERT_EQ(voice_ais_resolve(&s, &t, NULL, 0), 1);
+    ASSERT_STR_EQ(t.lang, "en-GB");
+    b = voice_ais_body(&t, "Hi", 2, NULL);
+    ASSERT_NOT_NULL(b);
+    if (b) {
+        ASSERT_TRUE(strstr(b, "\"languageCode\":\"en-GB\",\"name\":\"en-GB-a\\\"b\\\\c\"}") != NULL);
+        free(b);
+    }
     TEST_END();
 }
 
@@ -454,6 +464,8 @@ static unsigned char *whole_read_file(const char *path, size_t *len)
     if (!f) return NULL;
     unsigned char *b = (unsigned char *)malloc(1 << 16);
     size_t n = b ? fread(b, 1, 1 << 16, f) : 0;
+    /* a file past 64 KiB fails the test loudly (NULL) instead of being cut */
+    if (b && fgetc(f) != EOF) { free(b); b = NULL; n = 0; }
     fclose(f);
     *len = n;
     return b;
@@ -504,6 +516,39 @@ int test_vais_whole_google_fixture(void)
         ASSERT_EQ(ok, 1);
         free(fx);
     }
+    TEST_END();
+}
+
+/* The growth path of the reader (the first block is 4,096 bytes): a reply of more than 8 KB,
+ * the fixture behind a long "x" member, fed in small pieces under the default limit. */
+int test_vais_whole_grows_past_8k(void)
+{
+    TEST_BEGIN();
+    size_t len = 0;
+    unsigned char *fx = whole_read_file("tests/fixtures/voice_tts/provisional_google.json", &len);
+    ASSERT_NOT_NULL(fx);
+    ASSERT_TRUE(len > 2 && fx != NULL && memcmp(fx, "{\"", 2) == 0);
+    if (fx && len > 2) {
+        static const char head[] = "{\"x\":\"";
+        const size_t pad = 9000, hl = sizeof head - 1;
+        const size_t total = hl + pad + 2 + (len - 1);
+        unsigned char *big = (unsigned char *)malloc(total);
+        ASSERT_NOT_NULL(big);
+        if (big) {
+            memcpy(big, head, hl);
+            memset(big + hl, 'a', pad);
+            memcpy(big + hl + pad, "\",", 2);
+            memcpy(big + hl + pad + 2, fx + 1, len - 1);   /* the fixture's own members */
+            ASSERT_TRUE(total > 8192);
+            int ok = 0;
+            ASSERT_EQ(whole_decode(big, total, 1000, &ok), 1200L);
+            ASSERT_EQ(ok, 1);
+            ASSERT_EQ(whole_decode(big, total, 7, &ok), 1200L);
+            ASSERT_EQ(ok, 1);
+            free(big);
+        }
+    }
+    free(fx);
     TEST_END();
 }
 
