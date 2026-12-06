@@ -8,6 +8,9 @@
 #include "ns_tokens.h"
 #include "dlog.h"
 #include "blink.h"
+#include "term_runs.h"
+#include "../term/term_wide.h"
+#include <stdlib.h>
 #include <stdio.h>
 #include <string.h>
 
@@ -21,6 +24,8 @@ static COLORREF to_colorref(uint32_t rgb) {
 
 void renderer_init(Renderer *r, const char *fontName, int fontSize, int dpi) {
     if (!r) return;
+    r->run_styles = NULL;
+    r->run_styles_cap = 0;
 
     int height = -MulDiv(fontSize, dpi, 72);
     r->dpi = dpi;
@@ -90,6 +95,9 @@ void renderer_free(Renderer *r) {
     if (r->hFallbackFont)     { DeleteObject(r->hFallbackFont);     r->hFallbackFont = NULL; }
     if (r->hBoldFallbackFont) { DeleteObject(r->hBoldFallbackFont); r->hBoldFallbackFont = NULL; }
     dispbuf_free(&r->dispbuf);
+    free(r->run_styles);
+    r->run_styles = NULL;
+    r->run_styles_cap = 0;
 }
 
 /* The TermRow shown at screen_row in the view as scrolled. It uses
@@ -115,8 +123,7 @@ static void resolve_cell(const TermPalette *pal, const TermCell *cell,
                           bool *out_bold)
 {
     unsigned draw_flags = 0u;
-    if (term->cursor.visible && term->scrollback_offset == 0 &&
-        term->cursor.row == row_idx && term->cursor.col == col_idx)
+    if (term_cell_has_cursor(term, row_idx, col_idx))
         draw_flags |= TERM_DRAW_CURSOR;
     if (sel && selection_contains(sel, term, row_idx, col_idx))
         draw_flags |= TERM_DRAW_SELECTED;
@@ -196,7 +203,7 @@ void renderer_draw(Renderer *r, HDC hdc, Terminal *term, int x, int y, const REC
         if (prev_row >= 0 && prev_row < r->dispbuf.rows &&
             prev_col >= 0 && prev_col < r->dispbuf.cols) {
             dispbuf_cell_update(&r->dispbuf, prev_row, prev_col,
-                                0xFFFFFFFF, 0, 0, 0xFF);  /* force mismatch */
+                                0xFFFFFFFF, 0, 0, 0xFF, 0);  /* force mismatch */
         }
         r->prev_cursor_row = cursor_row;
         r->prev_cursor_col = cursor_col;
@@ -254,14 +261,14 @@ void renderer_draw(Renderer *r, HDC hdc, Terminal *term, int x, int y, const REC
             /* No terminal content for this row (lines_count < rows after resize).
              * Paint background if the display buffer says these cells are dirty. */
             if (!dispbuf_cell_clean(&r->dispbuf, row_idx, 0,
-                                     0, (uint32_t)r->defaultBg, (uint32_t)r->defaultBg, 0)) {
+                                     0, (uint32_t)r->defaultBg, (uint32_t)r->defaultBg, 0, 0)) {
                 RECT emptyRect = {x, py, (LONG)x + (LONG)term->cols * r->charWidth, py + r->charHeight};
                 SetBkColor(hdc, r->defaultBg);
                 ExtTextOutW(hdc, x, (int)py, ETO_OPAQUE, &emptyRect, L"", 0, NULL);
                 /* Mark all cells in this row as painted with background */
                 for (int c = 0; c < term->cols; c++) {
                     dispbuf_cell_update(&r->dispbuf, row_idx, c,
-                                        0, (uint32_t)r->defaultBg, (uint32_t)r->defaultBg, 0);
+                                        0, (uint32_t)r->defaultBg, (uint32_t)r->defaultBg, 0, 0);
                 }
             }
             continue;
@@ -281,114 +288,103 @@ void renderer_draw(Renderer *r, HDC hdc, Terminal *term, int x, int y, const REC
             continue;
         }
 
-        for (int col_idx = 0; col_idx < term->cols; ) {
-            LONG px_start = (LONG)x + (LONG)col_idx * r->charWidth;
+        /* The paint rect's columns: the first whose cell reaches into it (a
+         * pair's lead when the rect starts on its continuation) up to the
+         * first that starts at or past its right edge. */
+        int first_col = 0;
+        while (first_col < term->cols &&
+               (LONG)x + (LONG)(first_col + 1) * r->charWidth <= paintRect->left)
+            first_col++;
+        int right_col = first_col;
+        while (right_col < term->cols &&
+               (LONG)x + (LONG)right_col * r->charWidth < paintRect->right)
+            right_col++;
+        if (first_col >= right_col) continue;
+        first_col = term_unit_start(row, term->cols, first_col);
 
-            /* Skip cols before paint rect */
-            if (px_start + r->charWidth <= paintRect->left) { col_idx++; continue; }
-            /* Stop if we're past the paint rect */
-            if (px_start >= paintRect->right) break;
-
-            /* Resolve first cell */
-            TermCell *cell = &row->cells[col_idx];
+        /* Each column's resolved style, from the first painted column to the
+         * row's end (a run may end past right_col). A pair's halves resolve
+         * the cursor together (term_cell_has_cursor). */
+        if (!r->run_styles || r->run_styles_cap < term->cols) {
+            TermRunStyle *ns = (TermRunStyle *)realloc(r->run_styles,
+                (size_t)term->cols * sizeof(TermRunStyle));
+            if (!ns) continue;
+            r->run_styles = ns;
+            r->run_styles_cap = term->cols;
+        }
+        for (int ci = first_col; ci < term->cols; ci++) {
+            const TermCell *cell = &row->cells[ci];
             COLORREF fg, bg;
             bool bold;
-            resolve_cell(pal, cell, term, row_idx, col_idx, sel, &fg, &bg, &bold);
+            resolve_cell(pal, cell, term, row_idx, ci, sel, &fg, &bg, &bold);
             uint32_t cp = cell->codepoint;
             uint8_t aflags = cell->attr.flags;
             blink_cell_apply(r->blink_hidden, &cp, &aflags);
+            TermRunStyle *st = &r->run_styles[ci];
+            st->fg = (uint32_t)fg;
+            st->bg = (uint32_t)bg;
+            st->bold = bold;
+            st->hidden = r->blink_hidden && (cell->attr.flags & TERM_ATTR_BLINK) != 0;
+            st->clean = dispbuf_cell_clean(&r->dispbuf, row_idx, ci, cp, (uint32_t)fg,
+                                           (uint32_t)bg, aflags,
+                                           term_marks_get(row, ci, NULL) > 0 ? 1u : 0u);
+        }
 
-            /* Cell-level dirty check: skip if the display buffer already
-             * has this exact content painted. */
-            if (dispbuf_cell_clean(&r->dispbuf, row_idx, col_idx,
-                                   cp, (uint32_t)fg, (uint32_t)bg, aflags)) {
-                col_idx++;
-                continue;
-            }
+        TermRun *run = &r->run;
+        for (int col_idx = first_col;
+             term_run_next(row, term->cols, col_idx, right_col, r->charWidth,
+                           r->run_styles, run);
+             col_idx = run->end_col) {
+            int run_start = run->start_col;
+            int run_len = run->n;
+            const WCHAR *run_buf = (const WCHAR *)run->text;
+            const INT *run_dx = run->dx;
 
-            COLORREF run_fg = fg, run_bg = bg;
-            bool run_bold = bold;
-            WCHAR run_buf[1024]; /* extra room for surrogate pairs */
-            INT run_dx[1024];    /* explicit spacing per WCHAR */
-            int run_start = col_idx;
-            int run_len = 0;
-            if (cp == 0) {
-                run_buf[run_len] = L' ';
-                run_dx[run_len] = r->charWidth;
-                run_len++;
-            } else if (cp > 0xFFFF) {
-                run_buf[run_len] = (WCHAR)(0xD800 + ((cp - 0x10000) >> 10));
-                run_dx[run_len] = r->charWidth;
-                run_len++;
-                run_buf[run_len] = (WCHAR)(0xDC00 + ((cp - 0x10000) & 0x3FF));
-                run_dx[run_len] = 0; /* second surrogate half takes 0 cells */
-                run_len++;
-            } else {
-                run_buf[run_len] = (WCHAR)cp;
-                run_dx[run_len] = r->charWidth;
-                run_len++;
-            }
-            dispbuf_cell_update(&r->dispbuf, row_idx, col_idx,
-                                cp, (uint32_t)fg, (uint32_t)bg, aflags);
-            col_idx++;
-
-            /* Accumulate consecutive cells with matching fg/bg/bold */
-            while (col_idx < term->cols && run_len < 1020) {
-                cell = &row->cells[col_idx];
-                resolve_cell(pal, cell, term, row_idx, col_idx, sel, &fg, &bg, &bold);
-                if (fg != run_fg || bg != run_bg || bold != run_bold) break;
-                cp = cell->codepoint;
-                aflags = cell->attr.flags;
+            /* The shadow now shows every column of the run. */
+            for (int ci = run_start; ci < run->end_col; ci++) {
+                const TermCell *cell = &row->cells[ci];
+                uint32_t cp = cell->codepoint;
+                uint8_t aflags = cell->attr.flags;
                 blink_cell_apply(r->blink_hidden, &cp, &aflags);
-                if (cp == 0) {
-                    run_buf[run_len] = L' ';
-                    run_dx[run_len] = r->charWidth;
-                    run_len++;
-                } else if (cp > 0xFFFF) {
-                    run_buf[run_len] = (WCHAR)(0xD800 + ((cp - 0x10000) >> 10));
-                    run_dx[run_len] = r->charWidth;
-                    run_len++;
-                    run_buf[run_len] = (WCHAR)(0xDC00 + ((cp - 0x10000) & 0x3FF));
-                    run_dx[run_len] = 0;
-                    run_len++;
-                } else {
-                    run_buf[run_len] = (WCHAR)cp;
-                    run_dx[run_len] = r->charWidth;
-                    run_len++;
-                }
-                dispbuf_cell_update(&r->dispbuf, row_idx, col_idx,
-                                    cp, (uint32_t)fg, (uint32_t)bg, aflags);
-                col_idx++;
+                dispbuf_cell_update(&r->dispbuf, row_idx, ci, cp,
+                                    r->run_styles[ci].fg, r->run_styles[ci].bg, aflags,
+                                    term_marks_get(row, ci, NULL) > 0 ? 1u : 0u);
             }
 
             /* Select bold/normal font for this run */
-            if (run_bold != cur_bold) {
-                SelectObject(hdc, run_bold ? r->hBoldFont : r->hFont);
-                cur_bold = run_bold;
+            if (run->bold != cur_bold) {
+                SelectObject(hdc, run->bold ? r->hBoldFont : r->hFont);
+                cur_bold = run->bold;
             }
 
+            COLORREF run_fg = (COLORREF)run->fg;
+            COLORREF run_bg = (COLORREF)run->bg;
             SetTextColor(hdc, run_fg);
             SetBkColor(hdc, run_bg);
             LONG px = (LONG)x + (LONG)run_start * r->charWidth;
-            int run_cols = col_idx - run_start;
+            int run_cols = run->end_col - run_start;
             RECT runRect = {px, py, px + (LONG)run_cols * r->charWidth, py + r->charHeight};
 
             /* Check for missing glyphs in non-ASCII runs.  Skip the API call for
              * pure ASCII (common case) to avoid unnecessary Win32 overhead.
              * Surrogate pairs (SMP characters like emoji) always return 0xFFFF from
-             * GetGlyphIndicesW since it is a BMP-only API — they automatically fall
+             * GetGlyphIndicesW since it is a BMP-only API -- they automatically fall
              * through to the fallback path where Uniscribe handles them correctly. */
             bool need_fallback_check = false;
             for (int gi = 0; gi < run_len && !need_fallback_check; gi++) {
                 if (run_buf[gi] > 0x7Fu) need_fallback_check = true;
             }
-            WORD glyph_indices[1024];
+            WORD glyph_indices[TERM_RUN_MAX];
             bool has_missing = false;
             if (need_fallback_check) {
-                GetGlyphIndicesW(hdc, run_buf, run_len, glyph_indices,
+                GetGlyphIndicesW(hdc, run_buf, (int)run_len, glyph_indices,
                                  GGI_MARK_NONEXISTING_GLYPHS);
-                for (int gi = 0; gi < run_len && !has_missing; gi++) {
-                    if (run_dx[gi] > 0 && glyph_indices[gi] == 0xFFFF) has_missing = true;
+                for (int ui = 0; ui < run->n_units && !has_missing; ui++) {
+                    const TermRunUnit *ru = &run->units[ui];
+                    for (int wi = ru->wstart; wi < ru->wstart + ru->wcount; wi++) {
+                        if (run_buf[wi] >= 0xDC00u && run_buf[wi] <= 0xDFFFu) continue;
+                        if (glyph_indices[wi] == 0xFFFF) { has_missing = true; break; }
+                    }
                 }
             }
 
@@ -396,29 +392,32 @@ void renderer_draw(Renderer *r, HDC hdc, Terminal *term, int x, int y, const REC
             ExtTextOutW(hdc, (int)px, (int)py, ETO_OPAQUE | ETO_CLIPPED, &runRect,
                         run_buf, (UINT)run_len, run_dx);
 
-            /* Overdraw missing-glyph cells using the Unicode fallback font.
-             * Each missing character is redrawn individually, clipped to its cell,
-             * so the proportional fallback font stays within the terminal grid. */
+            /* Overdraw missing-glyph units using the Unicode fallback font.
+             * Each missing unit (one cell or a pair) is redrawn on its own,
+             * clipped to its own rectangle, with its whole WCHAR span, so the
+             * proportional fallback font stays within the terminal grid. */
             if (has_missing) {
-                HFONT fb = run_bold ? r->hBoldFallbackFont : r->hFallbackFont;
+                HFONT fb = run->bold ? r->hBoldFallbackFont : r->hFallbackFont;
                 if (fb) {
                     SelectObject(hdc, fb);
-                    int cwrun = 0; /* column index within this run */
-                    for (int wi = 0; wi < run_len; wi++) {
-                        if (run_dx[wi] > 0) {
-                            if (glyph_indices[wi] == 0xFFFF) {
-                                LONG px_c = (LONG)x + (LONG)(run_start + cwrun) * r->charWidth;
-                                UINT nw = (wi + 1 < run_len && run_dx[wi + 1] == 0) ? 2u : 1u;
-                                RECT cellRect = {px_c, py, px_c + r->charWidth, py + r->charHeight};
-                                INT cell_dx[2] = {r->charWidth, 0};
-                                ExtTextOutW(hdc, (int)px_c, (int)py, ETO_OPAQUE | ETO_CLIPPED,
-                                            &cellRect, run_buf + wi, nw, cell_dx);
-                            }
-                            cwrun++;
+                    for (int ui = 0; ui < run->n_units; ui++) {
+                        const TermRunUnit *ru = &run->units[ui];
+                        bool missing = false;
+                        for (int wi = ru->wstart; wi < ru->wstart + ru->wcount; wi++) {
+                            if (run_buf[wi] >= 0xDC00u && run_buf[wi] <= 0xDFFFu) continue;
+                            if (glyph_indices[wi] == 0xFFFF) { missing = true; break; }
                         }
+                        if (!missing) continue;
+                        LONG px_c = (LONG)x + (LONG)ru->col * r->charWidth;
+                        RECT cellRect = {px_c, py,
+                                         px_c + (LONG)ru->cells * r->charWidth,
+                                         py + r->charHeight};
+                        ExtTextOutW(hdc, (int)px_c, (int)py, ETO_OPAQUE | ETO_CLIPPED,
+                                    &cellRect, run_buf + ru->wstart, (UINT)ru->wcount,
+                                    run_dx + ru->wstart);
                     }
-                    /* Restore primary font — cur_bold remains valid */
-                    SelectObject(hdc, run_bold ? r->hBoldFont : r->hFont);
+                    /* Restore primary font -- cur_bold remains valid */
+                    SelectObject(hdc, run->bold ? r->hBoldFont : r->hFont);
                 }
             }
 
@@ -428,7 +427,7 @@ void renderer_draw(Renderer *r, HDC hdc, Terminal *term, int x, int y, const REC
              * against whatever background the cell has and adjacent
              * underlined cells join. Drawn after the fallback overdraw,
              * whose opaque cell rectangles would cover it. */
-            draw_underlines(hdc, r, row, run_start, col_idx, x, py, run_fg, r->blink_hidden);
+            draw_underlines(hdc, r, row, run_start, run->end_col, x, py, run_fg, r->blink_hidden);
         }
 
         if (covered)

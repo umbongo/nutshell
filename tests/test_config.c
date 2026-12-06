@@ -1312,7 +1312,8 @@ int test_config_default_review_fix_settings(void)
     Settings s;
     config_default_settings(&s);
     ASSERT_EQ(s.paste_confirm, 1);
-    ASSERT_EQ(s.open_session_manager_at_start, 0);
+    ASSERT_EQ(s.open_session_manager_at_start, 1);   /* default on since 2026-12-05 */
+    ASSERT_EQ(s.auto_connect, 0);                    /* security review M1: off */
     ASSERT_EQ(s.ai_policy_default.allowed, (int)CMD_READ);
     ASSERT_EQ(s.ai_policy_default.unattended, POLICY_NONE);
     TEST_END();
@@ -1374,7 +1375,7 @@ int test_config_roundtrip_review_fix_settings(void)
     Config *orig = config_new_default();
     ASSERT_NOT_NULL(orig);
     orig->settings.paste_confirm = 0;
-    orig->settings.open_session_manager_at_start = 1;
+    orig->settings.open_session_manager_at_start = 0;
     orig->settings.ai_policy_default.allowed = CMD_WRITE;
     orig->settings.ai_policy_default.unattended = CMD_WRITE;
 
@@ -1384,7 +1385,7 @@ int test_config_roundtrip_review_fix_settings(void)
     Config *loaded = config_load(TMP_CFG);
     ASSERT_NOT_NULL(loaded);
     ASSERT_EQ(loaded->settings.paste_confirm, 0);
-    ASSERT_EQ(loaded->settings.open_session_manager_at_start, 1);
+    ASSERT_EQ(loaded->settings.open_session_manager_at_start, 0);
     ASSERT_EQ(loaded->settings.ai_policy_default.allowed, (int)CMD_WRITE);
     ASSERT_EQ(loaded->settings.ai_policy_default.unattended, (int)CMD_WRITE);
 
@@ -1406,7 +1407,7 @@ int test_config_load_legacy_no_review_fix_settings(void)
     Config *cfg = config_load(TMP_CFG);
     ASSERT_NOT_NULL(cfg);
     ASSERT_EQ(cfg->settings.paste_confirm, 1);
-    ASSERT_EQ(cfg->settings.open_session_manager_at_start, 0);
+    ASSERT_EQ(cfg->settings.open_session_manager_at_start, 1);
     ASSERT_EQ(cfg->settings.ai_policy_default.allowed, (int)CMD_READ);
     ASSERT_EQ(cfg->settings.ai_policy_default.unattended, POLICY_NONE);
     config_free(cfg);
@@ -3693,7 +3694,7 @@ int test_config_keys_match_saved_file(void)
     size_t n = 0;
     const ConfigSettingKey *keys = config_setting_keys(&n);
     ASSERT_TRUE(n <= CFG_KEYS_MAX);
-    ASSERT_EQ(n, (size_t)74);
+    ASSERT_EQ(n, (size_t)75);
     {
         int iu = cfg_key_index("voice_tts_url");
         ASSERT_TRUE(iu >= 0);
@@ -3941,6 +3942,108 @@ int test_config_clear_scrollback_missing_reported(void)
     ASSERT_NOT_NULL(cfg);
     ASSERT_EQ(cfg->settings.clear_erases_scrollback, 1);
     ASSERT_TRUE(cfg_report_has_missing(&rep, "clear_erases_scrollback"));
+    config_free(cfg);
+    remove(TMP_CFG);
+    TEST_END();
+}
+
+/* "Mouse wheel in full-screen programs": Do nothing (default) or Send arrow keys. */
+int test_config_alt_screen_wheel_default_nothing(void)
+{
+    TEST_BEGIN();
+    Settings s;
+    memset(&s, 0xAA, sizeof(s));
+    config_default_settings(&s);
+    ASSERT_EQ(s.alt_screen_wheel, ALT_WHEEL_NOTHING);
+    s.alt_screen_wheel = 7;
+    settings_validate(&s);
+    ASSERT_EQ(s.alt_screen_wheel, ALT_WHEEL_NOTHING);
+    s.alt_screen_wheel = -1;
+    settings_validate(&s);
+    ASSERT_EQ(s.alt_screen_wheel, ALT_WHEEL_NOTHING);
+    s.alt_screen_wheel = ALT_WHEEL_ARROWS;
+    settings_validate(&s);
+    ASSERT_EQ(s.alt_screen_wheel, ALT_WHEEL_ARROWS);
+    TEST_END();
+}
+
+int test_config_alt_screen_wheel_roundtrip(void)
+{
+    TEST_BEGIN();
+    Config *cfg = config_new_default();
+    cfg->settings.alt_screen_wheel = ALT_WHEEL_ARROWS;
+    ASSERT_EQ(config_save(cfg, TMP_CFG), 0);
+    config_free(cfg);
+    char *txt = cfg_read_text();
+    ASSERT_NOT_NULL(txt);
+    if (txt) ASSERT_TRUE(strstr(txt, "\"alt_screen_wheel\": \"arrows\"") != NULL);
+    free(txt);
+    Config *back = config_load(TMP_CFG);
+    ASSERT_NOT_NULL(back);
+    if (back) ASSERT_EQ(back->settings.alt_screen_wheel, ALT_WHEEL_ARROWS);
+    if (back) {
+        back->settings.alt_screen_wheel = ALT_WHEEL_NOTHING;
+        ASSERT_EQ(config_save(back, TMP_CFG), 0);
+    }
+    config_free(back);
+    txt = cfg_read_text();
+    ASSERT_NOT_NULL(txt);
+    if (txt) ASSERT_TRUE(strstr(txt, "\"alt_screen_wheel\": \"nothing\"") != NULL);
+    free(txt);
+    back = config_load(TMP_CFG);
+    ASSERT_NOT_NULL(back);
+    if (back) ASSERT_EQ(back->settings.alt_screen_wheel, ALT_WHEEL_NOTHING);
+    config_free(back);
+    remove(TMP_CFG);
+    TEST_END();
+}
+
+int test_config_alt_screen_wheel_missing_is_reported(void)
+{
+    TEST_BEGIN();
+    Config *cfg = config_new_default();
+    cfg->settings.alt_screen_wheel = ALT_WHEEL_ARROWS;
+    ASSERT_EQ(config_save(cfg, TMP_CFG), 0);
+    config_free(cfg);
+    ASSERT_TRUE(cfg_drop_key_line("alt_screen_wheel"));
+    ConfigLoadReport rep;
+    Config *back = config_load_report(TMP_CFG, &rep);
+    ASSERT_NOT_NULL(back);
+    if (back) ASSERT_EQ(back->settings.alt_screen_wheel, ALT_WHEEL_NOTHING);
+    ASSERT_EQ(cfg_report_has_missing(&rep, "alt_screen_wheel"), 1);
+    config_free(back);
+    remove(TMP_CFG);
+    TEST_END();
+}
+
+int test_config_session_manager_at_start_missing_reported(void)
+{
+    TEST_BEGIN();
+    ASSERT_TRUE(cfg_write_text("{\"settings\": {\"font\": \"Consolas\"}, \"profiles\": []}"));
+    ConfigLoadReport rep;
+    Config *cfg = config_load_report(TMP_CFG, &rep);
+    ASSERT_NOT_NULL(cfg);
+    ASSERT_EQ(cfg->settings.open_session_manager_at_start, 1);
+    ASSERT_TRUE(cfg_report_has_missing(&rep, "open_session_manager_at_start"));
+    config_free(cfg);
+    remove(TMP_CFG);
+    TEST_END();
+}
+
+/* A saved "off" stays off: the new default of on never overrides a value the
+ * config already holds. */
+int test_config_saved_session_manager_off_stays_off(void)
+{
+    TEST_BEGIN();
+    FILE *f = test_fopen_private(TMP_CFG);
+    ASSERT_NOT_NULL(f);
+    fputs("{\"settings\": {\"open_session_manager_at_start\": false, "
+          "\"auto_connect\": false}, \"profiles\": []}", f);
+    fclose(f);
+    Config *cfg = config_load(TMP_CFG);
+    ASSERT_NOT_NULL(cfg);
+    ASSERT_EQ(cfg->settings.open_session_manager_at_start, 0);
+    ASSERT_EQ(cfg->settings.auto_connect, 0);
     config_free(cfg);
     remove(TMP_CFG);
     TEST_END();

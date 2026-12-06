@@ -83,7 +83,7 @@ static int count_substr(const char *s, const char *sub)
 #define N(x) { x, #x }
 static const struct { SettingsHelpId id; const char *name; } k_names[] = {
     N(SH_COLOUR_SCHEME), N(SH_TERMINAL_FONT), N(SH_FONT_SIZE), N(SH_AI_FONT),
-    N(SH_SCROLLBACK), N(SH_PASTE_DELAY), N(SH_PASTE_CONFIRM), N(SH_CLEAR_SCROLLBACK),
+    N(SH_SCROLLBACK), N(SH_PASTE_DELAY), N(SH_PASTE_CONFIRM), N(SH_CLEAR_SCROLLBACK), N(SH_ALT_WHEEL),
     N(SH_LOG_DIR), N(SH_LOG_FORMAT),
     N(SH_SSH_IDLE),
     N(SH_SESSION_MGR_STARTUP), N(SH_AUTOCONNECT), N(SH_AUTOCONNECT_SESSION),
@@ -113,7 +113,7 @@ int test_settings_help_table_matches_enum(void) {
     const SettingsHelp *t = settings_help_table(&n);
     ASSERT_NOT_NULL(t);
     ASSERT_EQ(n, (size_t)SH_COUNT);
-    ASSERT_EQ(SH_COUNT, 83);
+    ASSERT_EQ(SH_COUNT, 84);
     ASSERT_EQ(sizeof(k_names) / sizeof(k_names[0]), (size_t)SH_COUNT);
     ASSERT_NOT_NULL(settings_help_table(NULL));
     if (t != NULL && n == (size_t)SH_COUNT) {
@@ -404,6 +404,11 @@ static int render_default(const Settings *s, int id, char *out, size_t n)
                        : s->ai_thinking_mode == THINK_PREF_COMPACT ? "Always compact"
                        : s->ai_thinking_mode == THINK_PREF_OPEN ? "Always open"
                        : "Automatic");
+        return 1;
+    }
+    if (id == SH_ALT_WHEEL) {
+        (void)snprintf(out, n, "%s", s->alt_screen_wheel == ALT_WHEEL_ARROWS
+                                     ? "Send arrow keys" : "Do nothing");
         return 1;
     }
     if (id == SH_AI_POLICY_ALLOWED) {
@@ -870,5 +875,42 @@ int test_settings_help_tts_provider_texts(void) {
     e = settings_help_get((int)SH_VOICE_AI_MODEL);
     ASSERT_NOT_NULL(e);
     if (e != NULL) ASSERT_TRUE(strstr(e->text, "Hidden where the voice name already chooses the model.") != NULL);
+    TEST_END();
+}
+
+int test_settings_help_alt_wheel_entry(void) {
+    TEST_BEGIN();
+    const SettingsHelp *e = settings_help_get((int)SH_ALT_WHEEL);
+    ASSERT_NOT_NULL(e);
+    if (e == NULL) { TEST_END(); }
+    ASSERT_EQ(e->page, SETTINGS_PAGE_TERMINAL);
+    ASSERT_STR_EQ(e->label, "Mouse wheel in full-screen programs:");
+    ASSERT_STR_EQ(e->default_text, "Do nothing");
+    ASSERT_TRUE(strstr(e->text, "Do nothing") != NULL);
+    ASSERT_TRUE(strstr(e->text, "Send arrow keys") != NULL);
+    ASSERT_TRUE(strstr(e->text, "less") != NULL);
+    ASSERT_TRUE(strstr(e->text, "screen") != NULL);
+    ASSERT_TRUE(strstr(e->text, "Shift") != NULL);
+    TEST_END();
+}
+
+/* The warning under Auto-connect at startup shows only while the box is
+ * ticked, and says why it matters. */
+int test_settings_autoconnect_warning_rule(void) {
+    TEST_BEGIN();
+    ASSERT_TRUE(settings_autoconnect_warning_visible(1));
+    ASSERT_TRUE(!settings_autoconnect_warning_visible(0));
+    const char *w = settings_autoconnect_warning_text();
+    ASSERT_NOT_NULL(w);
+    ASSERT_TRUE(strstr(w, "Security risk") != NULL);
+    ASSERT_TRUE(strstr(w, "without asking") != NULL);
+    /* the help entry names the risk too, and the defaults read as decided */
+    const SettingsHelp *e = settings_help_get(SH_AUTOCONNECT);
+    ASSERT_NOT_NULL(e);
+    ASSERT_TRUE(strstr(e->text, "Security risk") != NULL);
+    ASSERT_TRUE(strstr(e->text, "Default: off.") != NULL);
+    e = settings_help_get(SH_SESSION_MGR_STARTUP);
+    ASSERT_NOT_NULL(e);
+    ASSERT_TRUE(strstr(e->text, "Default: on.") != NULL);
     TEST_END();
 }

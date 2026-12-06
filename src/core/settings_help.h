@@ -15,7 +15,7 @@
 typedef enum {
     SH_NONE = -1,
     SH_COLOUR_SCHEME, SH_TERMINAL_FONT, SH_FONT_SIZE, SH_AI_FONT,      /* Appearance */
-    SH_SCROLLBACK, SH_PASTE_DELAY, SH_PASTE_CONFIRM, SH_CLEAR_SCROLLBACK, /* Terminal */
+    SH_SCROLLBACK, SH_PASTE_DELAY, SH_PASTE_CONFIRM, SH_CLEAR_SCROLLBACK, SH_ALT_WHEEL, /* Terminal */
     SH_LOG_DIR, SH_LOG_FORMAT,                                         /* Logging */
     SH_SSH_IDLE,                                                       /* SSH */
     SH_SESSION_MGR_STARTUP, SH_AUTOCONNECT, SH_AUTOCONNECT_SESSION,    /* Startup */
@@ -65,5 +65,10 @@ typedef struct {
 
 const SettingsHelp *settings_help_get(int id);          /* NULL out of range */
 const SettingsHelp *settings_help_table(size_t *count); /* dialog order */
+
+/* The warning line under Auto-connect at startup (security review M1): shown
+ * only while the box is ticked. The text lives here, in one place. */
+int         settings_autoconnect_warning_visible(int ticked);
+const char *settings_autoconnect_warning_text(void);
 
 #endif /* NUTSHELL_SETTINGS_HELP_H */

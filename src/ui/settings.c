@@ -229,6 +229,8 @@ typedef struct {
     HWND     hVoiceBlock;    /* dim "Needs the AI assistant" under Enable voice */
     HWND     hVoiceAiNote;   /* dim reason "Use current AI assistant" cannot be ticked */
     HWND     hVoiceHead[4];  /* "Speech to Text" / "Microphone" / "Conversation" / "Speech" section labels */
+    HWND     hAutoWarn;      /* warning-coloured line under Auto-connect, shown while it is ticked */
+    SettingsCtrl *ctrl_auto_warn;
     HWND     hVoiceUrlWarn;  /* warning-coloured "not encrypted" line under the voice Base URL */
     SettingsCtrl *ctrl_voice_block;
     SettingsCtrl *ctrl_voice_ai_note;
@@ -311,6 +313,7 @@ typedef struct {
 static void relayout(HWND hwnd, SettingsDlgData *d);
 static void help_pop_hide(SettingsDlgData *d);
 static void ai_url_warn_sync(SettingsDlgData *d);
+static void autoconnect_warn_update(SettingsDlgData *d);
 static void ai_url_warn_update(SettingsDlgData *d);
 static void sys_notes_sync_scroll(SettingsDlgData *d);
 static void ai_enable_sync(SettingsDlgData *d);
@@ -1394,6 +1397,17 @@ static void ai_url_warn_update(SettingsDlgData *d)
     InvalidateRect(d->hPage, NULL, TRUE);
 }
 
+static void autoconnect_warn_update(SettingsDlgData *d)
+{
+    if (!d || !d->ctrl_auto_warn) return;
+    int show = settings_autoconnect_warning_visible(
+        IsDlgButtonChecked(d->hPage, IDC_AUTOCONNECT_CHECK) == BST_CHECKED);
+    if (d->ctrl_auto_warn->visible == show) return;
+    d->ctrl_auto_warn->visible = show;
+    relayout(GetParent(d->hPage), d);
+    InvalidateRect(d->hPage, NULL, TRUE);
+}
+
 /* ---- Page host window procedure ------------------------------------------
  * Every page control is a child of this window. It handles theme colours,
  * owner-draw for the refresh button, forwards WM_COMMAND to the main
@@ -1781,6 +1795,7 @@ static LRESULT CALLBACK SettingsPageProc(HWND hwnd, UINT umsg,
         if (d && d->theme) {
             HWND hCtl = (HWND)lParam;
             if ((d->hUrlWarn && hCtl == d->hUrlWarn) ||
+                (d->hAutoWarn && hCtl == d->hAutoWarn) ||
                 (d->hVoiceUrlWarn && hCtl == d->hVoiceUrlWarn) ||
                 (d->hVoiceTtsWarn && hCtl == d->hVoiceTtsWarn)) {
                 SetTextColor((HDC)wParam, theme_cr(ns_tokens()->warning.base));
@@ -2733,6 +2748,18 @@ static LRESULT CALLBACK SettingsWndProc(HWND hwnd, UINT umsg,
                         nd->cfg->settings.clear_erases_scrollback ? BST_CHECKED : BST_UNCHECKED, 0);
             add_ctrl(nd, NULL, chk, NULL, SETTINGS_PAGE_TERMINAL, 0, 0, 1, 0, 1, 1);
         }
+        {
+            /* "Mouse wheel in full-screen programs": the item index is the
+             * ALT_WHEEL_* value (Do nothing 0, Send arrow keys 1). */
+            HWND lbl = make_label2(nd, SH_ALT_WHEEL);
+            HWND cmb = make_combo2(nd, IDC_ALT_WHEEL, CBS_DROPDOWNLIST, SH_ALT_WHEEL);
+            SendMessage(cmb, CB_ADDSTRING, 0, (LPARAM)"Do nothing");
+            SendMessage(cmb, CB_ADDSTRING, 0, (LPARAM)"Send arrow keys");
+            SendMessage(cmb, CB_SETCURSEL,
+                        (WPARAM)(nd->cfg->settings.alt_screen_wheel == ALT_WHEEL_ARROWS
+                                 ? ALT_WHEEL_ARROWS : ALT_WHEEL_NOTHING), 0);
+            add_ctrl(nd, lbl, cmb, NULL, SETTINGS_PAGE_TERMINAL, 0, 0, 1, 0, 1, 0);
+        }
 
         /* ==== LOGGING ==== */
         {
@@ -2777,6 +2804,15 @@ static LRESULT CALLBACK SettingsWndProc(HWND hwnd, UINT umsg,
             SendMessage(chk, BM_SETCHECK,
                         nd->cfg->settings.auto_connect ? BST_CHECKED : BST_UNCHECKED, 0);
             add_ctrl(nd, NULL, chk, NULL, SETTINGS_PAGE_STARTUP, 0, 0, 1, 0, 1, 1);
+        }
+        {
+            /* Shown only while Auto-connect is ticked
+             * (settings_autoconnect_warning_visible); two rows so it wraps. */
+            nd->hAutoWarn = make_hint(nd, settings_autoconnect_warning_text());
+            nd->ctrl_auto_warn = add_ctrl(nd, NULL, nd->hAutoWarn, NULL,
+                SETTINGS_PAGE_STARTUP, 0, 0, 2, 0,
+                settings_autoconnect_warning_visible(
+                    nd->cfg->settings.auto_connect), 1);
         }
         {
             HWND lbl = make_label2(nd, SH_AUTOCONNECT_SESSION);
@@ -4141,10 +4177,12 @@ static LRESULT CALLBACK SettingsWndProc(HWND hwnd, UINT umsg,
             break;
 
         case IDC_AUTOCONNECT_CHECK:
-            if (d)
+            if (d) {
                 EnableWindow(GetDlgItem(d->hPage, IDC_AUTOCONNECT_COMBO),
                              IsDlgButtonChecked(d->hPage, IDC_AUTOCONNECT_CHECK)
                                  == BST_CHECKED ? TRUE : FALSE);
+                autoconnect_warn_update(d);
+            }
             break;
 
         case IDOK: {
@@ -4225,6 +4263,9 @@ static LRESULT CALLBACK SettingsWndProc(HWND hwnd, UINT umsg,
                                  == BST_CHECKED) ? 1 : 0;
             s->clear_erases_scrollback = (IsDlgButtonChecked(d->hPage, IDC_CLEAR_SCROLLBACK)
                                           == BST_CHECKED) ? 1 : 0;
+            s->alt_screen_wheel = (SendDlgItemMessage(d->hPage, IDC_ALT_WHEEL,
+                                                      CB_GETCURSEL, 0, 0) == ALT_WHEEL_ARROWS)
+                                  ? ALT_WHEEL_ARROWS : ALT_WHEEL_NOTHING;
 
             /* Log directory & format */
             GetDlgItemText(d->hPage, IDC_LOG_DIR_EDIT,

@@ -2,7 +2,7 @@
 
 # Nutshell SSH
 
-**Version**: v1.3.17 \
+**Version**: v1.3.20 \
 **Author**: Thomas Sulkiewicz
 
 ## Overview
@@ -35,7 +35,7 @@ A ready-to-run Windows executable is available at `build/win/nutshell.exe` — n
 - Multi-tab sessions (SSH, telnet or local shell) with owner-drawn tab strip (status dots, log indicator, close button)
 - **Telnet** sessions for devices that only speak telnet, with auto-login at the login and password prompts, and port checks ([see below](#telnet))
 - **Local shell** sessions over ConPTY — the same window, terminal and assistant with no remote host at all ([see below](#local-shell))
-- VT100/ANSI terminal emulator — 256-colour, truecolor, alt screen, scroll regions, app cursor keys
+- VT100/ANSI terminal emulator — 256-colour, truecolor, alt screen, scroll regions, app cursor keys; East Asian wide characters and emoji take two cells and combining marks are drawn composed
 - Mouse reporting to programs that ask for it (htop, vim, tmux, mc, Claude Code), with Shift to select, paste and scroll as usual ([see below](#mouse-in-programs))
 - Password, SSH key and keyboard-interactive authentication (one-time-password, PAM and TACACS-style prompts, shown one at a time), with a passphrase prompt, retry, and a hold-to-reveal eye on every password field
 - Windows DPAPI password encryption at rest, per-user (legacy AES-256-GCM configs migrate automatically)
@@ -115,7 +115,7 @@ The terminal emulates a VT100/ANSI-compatible display. It supports:
 - **Scroll regions** (DECSTBM — used by ncurses applications for smooth scrolling)
 - **Application cursor keys** mode (programs like vim switch arrow key sequences)
 - **xterm mouse tracking** (modes 9, 1000, 1002 and 1003, in SGR (1006) or the default encoding): a program that turns it on gets clicks, drags, motion and the wheel
-- **OSC title** — the program's title is shown in the window caption as "Nutshell - <title>"; tab names are unchanged
+- **OSC title** — the program's title is shown in the window caption as "Nutshell v<version> - <title>"; tab names are unchanged
 - **10,000-line scrollback** by default (configurable 100 to 50,000)
 
 #### Scrolling
@@ -131,7 +131,8 @@ The terminal emulates a VT100/ANSI-compatible display. It supports:
 A program can ask for the mouse. htop, vim with `set mouse=a`, tmux with `set -g mouse on`, mc and Claude Code do. While one has it, Nutshell sends it clicks, drags, motion and the wheel instead of selecting, pasting or scrolling the history.
 
 - **Hold Shift** to get the mouse back: Shift+drag selects (Shift+click starts a new selection; Shift+middle-click extends it; add Alt for a rectangle), Shift+wheel scrolls the history and a Shift+right-click pastes
-- In **less** and **man**, which use the alternate screen but do not ask for the mouse, the wheel sends the arrow keys, so it scrolls the page
+- In a full-screen program that does not ask for the mouse (**less**, **man**, **screen**, **tmux** without its mouse mode), the wheel does nothing by default, so a stray turn can never answer a prompt. **Settings > Terminal > Mouse wheel in full-screen programs** can be set to **Send arrow keys**, which scrolls less and man (and moves a menu selection). A program that sends `ESC[?1007h` or `ESC[?1007l` overrides the setting for the session. Shift+wheel never sends keys
+- **Edit > Reset Terminal Modes** is the way out if a program leaves the terminal stuck (still on the alternate screen, the mouse on, application cursor keys, bracketed paste): it returns to the normal screen and turns those modes off; its text and the history are kept
 - The mouse is the program's only while you are looking at the live screen; scroll back into history and it is yours again
 - If a program crashes and leaves the mouse on, so that clicks print stray characters, type `reset` to clear it. A new connection starts with the mouse off
 
@@ -184,7 +185,7 @@ Only one option may be given at a time, except `--theme`, which goes with `--ui-
 ### Menus
 
 - **File**: New Session, Close Tab, Session Manager..., Disconnect, Start Logging, Stop Logging, Save AI Chat..., Exit
-- **Edit**: Copy, Paste, Select All, Send Key, Settings...
+- **Edit**: Copy, Paste, Select All, Send Key, Reset Terminal Modes, Settings...
 - **View**: AI Assist, Undock AI Assist, AI Approval (the approval level and Auto, the same choice as the panel's pill), Fullscreen (the AI Assist and AI Approval items, and File > Save AI Chat..., are present only while the AI assistant is enabled, see [AI Assistant > Provider](#ai-assistant--provider))
 - **Help**: Keyboard Shortcuts..., User Guide, Mark Issue, Open Debug Log Folder, About
 
@@ -239,8 +240,8 @@ There is no on/off switch here. Start or stop logging for one tab with **File > 
 - **Idle timeout** — disconnect an SSH tab after this many minutes with no user activity, 0 to 10,080 (one week); 0 never disconnects (default). Local shell and telnet tabs are never disconnected by it. Keystrokes, mouse-wheel scrolling, tab switches and AI chat input all count as activity.
 
 #### Connection > Startup
-- **Open Session Manager at startup** — show the Session Manager as soon as Nutshell launches (default: off). Ignored when auto-connect fires, and suppressed by `-nc`, by naming a session on the command line (`-sn`, `-h`) and by `--local`.
-- **Auto-connect at startup** — connect to a saved session as soon as Nutshell launches
+- **Open Session Manager at startup** — show the Session Manager as soon as Nutshell launches (default: on). Ignored when auto-connect fires, and suppressed by `-nc`, by naming a session on the command line (`-sn`, `-h`) and by `--local`.
+- **Auto-connect at startup** — connect to a saved session as soon as Nutshell launches (default: off). Security risk: it connects without asking, so a config file from someone else could connect a session, or a local profile that runs any command, at launch; a warning shows while the box is ticked
 - **Session** — which saved session to open. Command-line options override this; start with `-nc` to skip auto-connect once.
 
 #### AI Assistant > Provider
@@ -520,7 +521,7 @@ two disagree: change the table, then regenerate this block (the recipe is in
 | **Right-click** | Paste, as Ctrl+V | when no program has the mouse, or with Shift |
 | **Wheel** | Scroll three lines | when no program has the mouse, or with Shift |
 | **Shift+drag, click, wheel** | Select, paste, scroll when a program has it | |
-| **Wheel in less, man** | Arrow keys, on the alternate screen | |
+| **Wheel in less, man** | Nothing by default (see Settings) | |
 | **Ctrl+Wheel** | Zoom the terminal font | |
 | **Drag in the AI panel** | Select text | nothing copied until Ctrl+C |
 | **Double-click in the AI panel** | Select a word | |
@@ -760,8 +761,11 @@ Selected files by area, not a full listing.
 │   │   ├── tab_manager.c/.h           #   Tab data model
 │   │   ├── telnet_*.c/.h              #   Telnet protocol, auto-login, session and status text (pure)
 │   │   ├── term_extract.c/.h          #   Terminal text extraction
+│   │   ├── term_runs.c/.h             #   Splits a terminal row into runs of cells drawn together (wide pairs, combining marks)
 │   │   ├── text_lines.c/.h            #   LF <-> CR LF for the message box
 │   │   ├── text_runs.c/.h             #   Painted word geometry and the hit-test behind chat selection
+│   │   ├── unicode_width.c/.h         #   Display width of a codepoint (0, 1 or 2 cells) from the generated table
+│   │   ├── unicode_width_table.h      #   Generated width table (build-support/unicode/gen_width.py); do not edit
 │   │   ├── theme.c/.h                 #   Color calculations (luminance, bg detection, per-role contrast)
 │   │   ├── thinking_mode.c/.h         #   The Thinking row's modes and the Automatic rule
 │   │   ├── tooltip.c/.h               #   Connection tooltip formatting
@@ -778,6 +782,7 @@ Selected files by area, not a full listing.
 │   │   ├── parser.c                   #   VT100/ANSI escape sequence parser
 │   │   ├── session_io.h               #   Transport-neutral session I/O (SSH, telnet, local)
 │   │   ├── term.c/.h                  #   Terminal structs, init, dirty tracking
+│   │   ├── term_wide.c/.h             #   Two-cell characters and the per-row combining-mark store
 │   │   ├── ssh_session.c/.h           #   SSH session lifecycle (connect, auth, disconnect)
 │   │   ├── ssh_channel.c/.h           #   SSH channel I/O with timeout
 │   │   ├── ssh_pty.c/.h              #   PTY allocation and resize
@@ -828,6 +833,7 @@ Selected files by area, not a full listing.
 │   ├── integration/                    #   PowerShell harness that drives nutshell.exe against a live host (manual)
 │   ├── manual/                         #   Hand tools, never run by make test (paramiko keyboard-interactive server)
 │   └── stubs/libssh2.h                 #   libssh2 stub for test builds without the real library
+├── build-support/                      # Build helpers: delay-load import libraries, unicode/ (generator of the width table)
 ├── build/win/                          # Build output (nutshell.exe)
 ├── docs/                               # Specs, retrospectives, audit tags
 ├── .github/                            # Workflows (checks, quality, CodeQL, release) and scripts

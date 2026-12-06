@@ -11,6 +11,7 @@
  * resize the ring invariant is checked: exactly the live part holds rows. */
 #include "term.h"
 #include "term_extract.h"
+#include "term_wide.h"
 
 #include <stdint.h>
 #include <stddef.h>
@@ -44,6 +45,10 @@ static void check_invariant(const Terminal *t)
         !seg_ok(t->primary_lines, t->primary_lines_capacity,
                 t->primary_lines_start,
                 t->primary_lines_count > t->rows ? t->primary_lines_count : t->rows))
+        __builtin_trap();
+    /* Wide pairs and marks: a lead is followed by its continuation, a
+     * continuation has a lead, and no row holds a half pair. */
+    if (!term_check_pairs(t))
         __builtin_trap();
 }
 

@@ -102,7 +102,7 @@ static const Shortcut TABLE[] = {
       "when no program has the mouse, or with Shift", 0u, 0 },
     { S7, "Shift+drag, click, wheel",
       "Select, paste, scroll when a program has it", "", 0u, 0 },
-    { S7, "Wheel in less, man", "Arrow keys, on the alternate screen", "", 0u, 0 },
+    { S7, "Wheel in less, man", "Nothing by default (see Settings)", "", 0u, 0 },
     { S7, "Ctrl+Wheel",         "Zoom the terminal font", "", 0u, 0 },
     { S7, "Drag in the AI panel", "Select text",
       "nothing copied until Ctrl+C", SC_AI, 0 },

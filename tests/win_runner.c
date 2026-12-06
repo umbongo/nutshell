@@ -65,6 +65,9 @@ int test_ai_approval_menu_greyed_win(void);
 int test_ai_approval_menu_radio_win(void);
 int test_ai_approval_menu_ownerdraw_win(void);
 
+/* test_renderer_wide_win.c */
+int test_renderer_pair_draws_one_glyph_win(void);
+
 /* test_ns_slider_win.c */
 int test_ns_slider_win_keys_and_notify(void);
 
@@ -373,6 +376,8 @@ int test_key_layout_records_ctrl_space(void);
 int test_local_pty_open_ex_passes_pcon_flags(void);
 int test_local_pty_console_probe_dumps(void);
 int test_local_pty_resize_parity(void);
+int test_local_pty_records_wide_columns(void);
+int nspty_wide_probe_main(void);
 int nspty_key_dump_main(void);
 int nspty_mouse_probe_main(void);
 int nsprobe_console_main(const char *scenario, const char *dump_path);
@@ -421,7 +426,10 @@ int nsprobe_console_main(const char *scenario, const char *dump_path);
 /* test_local_pty_console_probe_dumps (and the resize parity case) run this
  * executable again as the console program whose buffer they read back. */
 #define CONSOLE_PROBE_FLAG "--console-probe"
-#define PTY_CASE_COUNT 11
+/* test_local_pty_records_wide_columns runs this executable again as a console
+ * program that prints a wide and a variation-selector character. */
+#define WIDE_PROBE_FLAG "--wide-probe"
+#define PTY_CASE_COUNT 12
 
 struct PtyCase { const char *name; int (*fn)(void); };
 
@@ -448,6 +456,8 @@ static int run_pty_cases(void)
         { "test_local_pty_console_probe_dumps",
           test_local_pty_console_probe_dumps },
         { "test_local_pty_resize_parity", test_local_pty_resize_parity },
+        { "test_local_pty_records_wide_columns",
+          test_local_pty_records_wide_columns },
     };
     int failed = 0;
     for (size_t i = 0; i < sizeof(CASES) / sizeof(CASES[0]); i++) {
@@ -559,6 +569,8 @@ int main(int argc, char **argv)
         return nspty_key_dump_main();
     if (argc >= 2 && strcmp(argv[1], MOUSE_PROBE_FLAG) == 0)
         return nspty_mouse_probe_main();
+    if (argc >= 2 && strcmp(argv[1], WIDE_PROBE_FLAG) == 0)
+        return nspty_wide_probe_main();
     if (argc >= 4 && strcmp(argv[1], CONSOLE_PROBE_FLAG) == 0)
         return nsprobe_console_main(argv[2], argv[3]);
     if (argc >= 3 && strcmp(argv[1], PTY_CHILD_FLAG) == 0) {
@@ -900,6 +912,7 @@ int main(int argc, char **argv)
     failed += test_ns_slider_win_keys_and_notify();
     failed += test_ns_draw_level_meter_win_zones_fill_and_hold();
     failed += run_ns_tip_tests();
+    failed += test_renderer_pair_draws_one_glyph_win();
 
     printf("\n[pty] re-executing with a console of our own "
            "(see win_runner.c for why)\n");

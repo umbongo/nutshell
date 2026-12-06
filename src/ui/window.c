@@ -112,10 +112,10 @@ static void term_say(Terminal *t, const char *text, size_t len)
 static void hide_ai_panel(HWND parent);
 
 static const wchar_t *CLASS_NAME = L"Nutshell_Window";   /* a Unicode class: WM_CHAR is UTF-16 */
-static const char *APP_TITLE = "Nutshell - v" APP_VERSION;
+static const char *APP_TITLE = "Nutshell v" APP_VERSION;
 #define NS_WIDEN2(x) L##x
 #define NS_WIDEN(x) NS_WIDEN2(x)
-static const wchar_t *APP_TITLE_W = L"Nutshell - v" NS_WIDEN(APP_VERSION);
+static const wchar_t *APP_TITLE_W = L"Nutshell v" NS_WIDEN(APP_VERSION);
 
 
 #define TAB_HEIGHT_BASE 32
@@ -1142,9 +1142,11 @@ static void selection_tick(HWND hwnd)
 static void apply_terminal_settings(Session *s) {
     if (!s || !s->term) return;
     s->term->ed3_clears = !g_config || g_config->settings.clear_erases_scrollback != 0;
+    term_set_alt_scroll_default(s->term, g_config &&
+                                g_config->settings.alt_screen_wheel == ALT_WHEEL_ARROWS);
 }
 
-/* ---- Caption: the program's title (OSC 0/2) after "Nutshell - " ---------- */
+/* ---- Caption: the program's title (OSC 0/2) after "Nutshell v<version> - " ---------- */
 
 static bool    g_issue_flash = false;       /* Mark Issue's caption is showing */
 static Session *g_cap_session = NULL;       /* the pair the shown text was built from */
@@ -1160,7 +1162,7 @@ static void window_caption_refresh(HWND hwnd, bool force)
     char text[512];
     const char *title = (g_active_session && g_active_session->term)
                             ? g_active_session->term->title : "";
-    (void)caption_format(title, APP_TITLE, text, sizeof(text));
+    (void)caption_format(title, APP_VERSION, text, sizeof(text));
     g_cap_session = g_active_session;
     g_cap_seq = (g_active_session && g_active_session->term)
                     ? g_active_session->term->title_seq : 0u;
@@ -3847,6 +3849,7 @@ static HMENU create_app_menu(void)
     menu_add_item(hSendKey, IDM_SENDKEY_RAW_NEXT, "Send Next Key Raw");
     menu_add_item(hSendKey, IDM_SENDKEY_ALT_NEXT, "Send Next Key with Alt");
     menu_add_submenu(hEdit, hSendKey, "Send Key");
+    menu_add_item(hEdit, IDM_EDIT_RESET_MODES, "Reset Terminal Modes");
     menu_add_separator(hEdit);
     menu_add_item(hEdit, IDM_EDIT_SETTINGS, "Settings...");
     menu_add_popup(hMenu, hEdit, "Edit");
@@ -5401,6 +5404,21 @@ static LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lPara
                         selection_select_all(&as->sel, as->term);
                         force_full_terminal_repaint(hwnd, as->term);
                         (void)copy_terminal_selection(hwnd, as);
+                    }
+                    return 0;
+                case IDM_EDIT_RESET_MODES:
+                    /* The way out of a stuck state: leave the alternate
+                     * screen and turn off the mouse, application cursor
+                     * keys, bracketed paste and insert mode. The text on
+                     * screen and the history stay. */
+                    if (g_active_session && g_active_session->term) {
+                        Session *as = g_active_session;
+                        mouse_release_all(hwnd, as);
+                        term_reset_modes(as->term);
+                        mouse_tracker_forget(&as->mouse);
+                        mouse_release_capture(hwnd, as);
+                        update_scrollbar(hwnd);
+                        force_full_terminal_repaint(hwnd, as->term);
                     }
                     return 0;
                 case IDM_EDIT_SETTINGS:
@@ -7049,6 +7067,11 @@ static LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lPara
                         /* A dead tab has no connection to send them to. */
                         if (!ms->io.ctx) return 0;
                         int lines = term_wheel_lines(delta, WHEEL_DELTA, 3, &ms->wheel_accum);
+                        DLOG(DLOG_GENERAL, DLOG_DEBUG, ms->log_id, "ui.wheel.arrows",
+                             "delta=%d lines=%d alt=%d alt_scroll=%d tracking=%d app_cursor=%d",
+                             delta, lines, t->alt_screen_active ? 1 : 0,
+                             t->mouse.alt_scroll ? 1 : 0, (int)t->mouse.tracking,
+                             t->app_cursor_keys ? 1 : 0);
                         for (int i = 0; i < abs(lines); i++)
                             session_send_key(hwnd, lines > 0 ? NSK_UP : NSK_DOWN, 0, 0);
                         return 0;

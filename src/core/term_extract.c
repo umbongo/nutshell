@@ -1,7 +1,30 @@
 #include "term_extract.h"
 #include "string_utils.h"
+#include "term_wide.h"
 #include <string.h>
 #include <stdlib.h>
+
+/* Cells of `row` that can hold text: the written width, less a wrap pad. */
+static int row_text_cells(const Terminal *term, const TermRow *row)
+{
+    int tc = term_row_text_cols(row, term->cols);
+    return row->len < tc ? row->len : tc;
+}
+
+/* Cells up to and including the last that is not blank (a cell with marks is
+ * content): what the writer trims a row to. A pad is never counted. */
+static int row_trimmed_cells(const Terminal *term, const TermRow *row)
+{
+    int n = row_text_cells(term, row);
+    int last = -1;
+    for (int c = 0; c < n; c++) {
+        const uint32_t *m = NULL;
+        if (cell_text_codepoint(row->cells[c].codepoint) != ' ' ||
+            term_marks_get(row, c, &m) > 0)
+            last = c;
+    }
+    return last + 1;
+}
 
 /* Returns the trimmed UTF-8 byte length of logical row `logical` (0 if the
  * row doesn't exist). Uses the same trimming rule as the writer below:
@@ -13,18 +36,11 @@ static size_t row_byte_len(const Terminal *term, int logical)
     TermRow *row = term->lines[physical];
     if (!row) return 0;
 
-    int last = -1;
-    for (int c = 0; c < row->len; c++) {
-        uint32_t cp = cell_text_codepoint(row->cells[c].codepoint);
-        if (cp != ' ') last = c;
-    }
-
+    int upto = row_trimmed_cells(term, row);
     size_t len = 0;
-    char u8[4];
-    for (int c = 0; c <= last; c++) {
-        uint32_t cp = cell_text_codepoint(row->cells[c].codepoint);
-        len += (size_t)utf8_encode(cp, u8);
-    }
+    char u8[TERM_CELL_TEXT_MAX];
+    for (int c = 0; c < upto; c++)
+        len += term_cell_text(row, c, u8);
     return len;
 }
 
@@ -77,23 +93,15 @@ static size_t extract_rows(const Terminal *term, int start_logical, int count,
         TermRow *row = term->lines[physical];
         if (!row) continue;
 
-        /* Find last non-space, non-NUL cell to trim trailing whitespace.
-         * A cell holding a stray control codepoint is blank here too. */
-        int last = -1;
-        for (int c = 0; c < row->len; c++) {
-            uint32_t cp = cell_text_codepoint(row->cells[c].codepoint);
-            if (cp != ' ') last = c;
-        }
-
-        /* Write cells [0..last] */
-        for (int c = 0; c <= last; c++) {
-            uint32_t cp = cell_text_codepoint(row->cells[c].codepoint);
-
-            char u8[4];
-            int n = utf8_encode(cp, u8);
-            if (pos + (size_t)n >= buf_size) goto done; /* leave room for NUL */
-            memcpy(buf + pos, u8, (size_t)n);
-            pos += (size_t)n;
+        /* Trim trailing whitespace (a stray control codepoint is blank
+         * here too; a cell with marks is not), then write the cells. */
+        int upto = row_trimmed_cells(term, row);
+        for (int c = 0; c < upto; c++) {
+            char u8[TERM_CELL_TEXT_MAX];
+            size_t n = term_cell_text(row, c, u8);
+            if (pos + n >= buf_size) goto done; /* leave room for NUL */
+            memcpy(buf + pos, u8, n);
+            pos += n;
         }
 
         /* Add newline between rows (not after last non-empty) */
@@ -192,10 +200,10 @@ static size_t row_emit(const TermRow *row, int upto, char *out)
 {
     size_t n = 0;
     for (int c = 0; c < upto; c++) {
-        char u8[4];
-        int k = utf8_encode(cell_text_codepoint(row->cells[c].codepoint), u8);
-        if (out) memcpy(out + n, u8, (size_t)k);
-        n += (size_t)k;
+        char u8[TERM_CELL_TEXT_MAX];
+        size_t k = term_cell_text(row, c, u8);
+        if (out) memcpy(out + n, u8, k);
+        n += k;
     }
     return n;
 }
@@ -206,17 +214,8 @@ static size_t row_emit(const TermRow *row, int upto, char *out)
 static int join_cells(const Terminal *term, const TermRow *row, int next)
 {
     const TermRow *nx = next >= 0 ? row_at(term, next) : NULL;
-    return nx && nx->wrapped ? term->cols : row->len;
-}
-
-/* Cells up to and including the last that is not blank: what the writer
- * trims a row to. */
-static int row_trimmed_cells(const TermRow *row)
-{
-    int last = -1;
-    for (int c = 0; c < row->len; c++)
-        if (cell_text_codepoint(row->cells[c].codepoint) != ' ') last = c;
-    return last + 1;
+    return nx && nx->wrapped ? term_row_text_cols(row, term->cols)
+                             : row_text_cells(term, row);
 }
 
 char *term_extract_abs_range_dup(const Terminal *term, uint64_t first, uint64_t end,
@@ -272,13 +271,13 @@ char *term_extract_abs_range_dup(const Terminal *term, uint64_t first, uint64_t 
     int last = -1;
     for (int r = s; r < e; r++) {
         const TermRow *row = row_at(term, r);
-        if (row && row_trimmed_cells(row) > 0) last = r;
+        if (row && row_trimmed_cells(term, row) > 0) last = r;
     }
 
     size_t pos = 0;
     for (int r = s; r <= last; r++) {
         const TermRow *row = row_at(term, r);
-        if (row) pos += row_emit(row, row_trimmed_cells(row), buf + pos);
+        if (row) pos += row_emit(row, row_trimmed_cells(term, row), buf + pos);
         if (r < last) buf[pos++] = '\n';
     }
     buf[pos] = '\0';
@@ -299,15 +298,19 @@ size_t term_extract_cursor_prefix(const Terminal *term, char *out, size_t cap)
     int upto = term->cursor.col;
     if (upto > term->cols) upto = term->cols;
     size_t total = 0, written = 0;
+    int tcols = term_row_text_cols(row, term->cols);
     for (int c = 0; c < upto; c++) {
-        /* A cell past the written width has never held text: a space. */
-        uint32_t cp = c < row->len ? cell_text_codepoint(row->cells[c].codepoint) : ' ';
-        char u8[4];
-        int k = utf8_encode(cp, u8);
-        total += (size_t)k;
-        if (out && cap > 0 && written + (size_t)k < cap && written == total - (size_t)k) {
-            memcpy(out + written, u8, (size_t)k);
-            written += (size_t)k;
+        /* A cell past the written width has never held text: a space. A
+         * wrap pad is not text. */
+        char u8[TERM_CELL_TEXT_MAX];
+        size_t k;
+        if (c >= tcols) continue;
+        if (c < row->len) k = term_cell_text(row, c, u8);
+        else { u8[0] = ' '; k = 1; }
+        total += k;
+        if (out && cap > 0 && written + k < cap && written == total - k) {
+            memcpy(out + written, u8, k);
+            written += k;
         }
     }
     if (out && cap > 0) out[written] = '\0';
