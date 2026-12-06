@@ -342,7 +342,7 @@ typedef struct {
     int qwen;                           /* its events are Qwen's, and it ends at the body's end after audio */
     int whole_on;                       /* WHOLE-JSON reader: the body is buffered, then decoded */
     int stopped;                        /* push refused: dead, cancelled or no render queue */
-    int done;                           /* Mistral: speech.audio.done seen */
+    int done;                           /* Mistral or Qwen: the done event seen */
     int failed;                         /* an error event, a bad delta or a decoder error */
     int fmt_err;                        /* the decoder error was "unsupported audio format" */
     int notwav_err;                     /* the decoder error was "not a WAV stream" */
@@ -502,7 +502,8 @@ static long ais_fetch(void *job, const VoiceAisTarget *t, const char *key, const
             r = whole_hr;                                 /* no audio, or audio that is empty or not decodable (base64 or hex), or a provider code */
             if (voice_ais_hr_code(r) >= 0)                /* a provider's own code: the number only, never its message */
                 DLOG(DLOG_AI, DLOG_INFO, 0, "voice.speech_error", "code=%ld", voice_ais_hr_code(r));
-        } else if ((f->mistral && !f->done && !(f->qwen && f->st.audio_seen)) ||   /* R32: cut off before the done event (Qwen: audio then the end is fine) */
+        } else if ((f->mistral && !f->done && !(f->qwen && f->st.audio_seen)) ||
+                   /* R32: cut off before the done event (Qwen: audio then the end is fine) */
                    sse_line_skipped(&f->sse) > 0 ||       /* a line was too long and dropped */
                    !voice_wavs_finish_ok(&f->wav)) {      /* no header, no frame or half a frame */
             r = VOICE_AIS_HR_STREAM;

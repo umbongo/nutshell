@@ -47,8 +47,8 @@ int voice_ais_voice_locale(const char *voice, char *out, size_t cap);
  * raw float stream is its own, set by the fetch. */
 VoiceWavRaw voice_ais_shape_decoder(VoiceAisShape shape);
 
-/* Which reader a shape's reply needs: Mistral SSE, Google and Gemini one whole JSON text, the rest raw
- * audio bytes. */
+/* Which reader a shape's reply needs: SSE (Mistral and Qwen), one whole JSON text (Google, Gemini and
+ * MiniMax), the rest raw audio bytes. */
 typedef enum { VAIS_READ_RAW = 0, VAIS_READ_SSE, VAIS_READ_WHOLE } VoiceAisRead;
 VoiceAisRead voice_ais_shape_reader(VoiceAisShape shape);
 /* "openai" "mistral" "azure" "eleven" "google" ...: for log lines (never a URL or a voice). */

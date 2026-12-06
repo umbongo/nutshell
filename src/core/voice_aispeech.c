@@ -507,19 +507,21 @@ int voice_ais_failure_fatal(long hr)
            hr == 400 || hr == 401 || hr == 403 || hr == 404 || hr == 415 || hr == 422;
 }
 
-/* MiniMax's error codes (platform.minimax.io/docs/api-reference/errorcode, read 2026-12-06): 1004
- * (not authorized) and 2049 (invalid API key) are a key the provider refused. Passing, because a
- * retry may work: 1000 unknown error, 1001 timeout, 1002 rate limit, 1039 token limit, 1024 internal
- * error, 1033 system error, 1041 connection limit, 1045 task concurrency, 2045 to 2047 growth limits,
- * 2064 high load, 2066 timed out. 1008 (insufficient balance) is the account's to fix: a refused
- * request, as is the rest (1042, 2013 ...). 1013 is not on that page and is no longer read as busy. */
+/* MiniMax's error codes (platform.minimax.io/docs/api-reference/errorcode.md, read 2026-12-06).
+ * Key (refresh and TTS spec 8: authentication AND balance): 1004 not authorized, 2049 invalid API
+ * key, 2057 not a token-plan key, 1008 insufficient balance, 2053 insufficient credit, 2067 usage
+ * limit reached with credit auto consumption off. Busy, because a retry may work: 1000 unknown
+ * error, 1001 timeout, 1002 rate limit, 1039 token limit, 1024 internal error, 1033 system error,
+ * 1041 connection limit, 1045 task concurrency, 2045 to 2047 growth limits, 2064 high load, 2066
+ * timed out, and 1013, which the plan's source calls a service error and the current page does
+ * not list. The rest (1042, 2013 ...) is a refused request. */
 VoiceAisCodeClass voice_ais_minimax_class(long code)
 {
     switch (code) {
-    case 1004: case 2049:
+    case 1004: case 1008: case 2049: case 2053: case 2057: case 2067:
         return VAIS_CODE_KEY;
-    case 1000: case 1001: case 1002: case 1039: case 1024: case 1033: case 1041: case 1045:
-    case 2045: case 2046: case 2047: case 2064: case 2066:
+    case 1000: case 1001: case 1002: case 1013: case 1039: case 1024: case 1033: case 1041:
+    case 1045: case 2045: case 2046: case 2047: case 2064: case 2066:
         return VAIS_CODE_BUSY;
     default:
         return VAIS_CODE_REQ;
@@ -773,7 +775,7 @@ static void qwen_data(VoiceAisSse *s, const char *data, size_t len, VoiceAisEv *
     static const char *const fin_path[] = {"output", "finish_reason", NULL};
     char *str = NULL;
     size_t sl = 0;
-    if (json_scan_path_string(data, len, code_path, 255, &str, &sl)) {
+    if (json_scan_path_string(data, len, code_path, SSE_LINE_MAX, &str, &sl)) {
         free_scan(str, sl + 1);
         if (sl > 0) { ev->kind = VAIS_EV_ERROR; return; }
     }

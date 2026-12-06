@@ -400,7 +400,8 @@ unsigned char *voice_ais_whole_audio(VoiceAisWhole *w, size_t *len, long *hr)
         }
         if (!json_scan_path_string((const char *)w->buf, w->len, mm_audio_path, w->limit, &str, &slen))
             return NULL;
-        unsigned char *pcm = (slen > 0 && slen % 2 == 0) ? decode_audio(str, slen, slen / 2, hex_decode, len, hr) : NULL;
+        unsigned char *pcm = (slen > 0 && slen % 2 == 0)
+                                 ? decode_audio(str, slen, slen / 2, hex_decode, len, hr) : NULL;
         secure_zero(str, slen + 1);
         free(str);
         return pcm;

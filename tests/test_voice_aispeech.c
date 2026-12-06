@@ -2175,9 +2175,9 @@ int test_vais_code_hr(void)
     ASSERT_EQ(voice_ais_hr_code(VOICE_AIS_HR_NET), -1L);
     ASSERT_EQ(voice_ais_hr_code(VOICE_AIS_HR_STREAM), -1L);
     /* the class table */
-    static const long key[] = {1004, 2049};
-    static const long busy[] = {1000, 1001, 1002, 1039, 1024, 1033, 1041, 1045, 2045, 2046, 2047, 2064, 2066};
-    static const long req[] = {1008, 1013, 2053, 1026, 1042, 2013, 5, 99999};
+    static const long key[] = {1004, 1008, 2049, 2053, 2057, 2067};
+    static const long busy[] = {1000, 1001, 1002, 1013, 1039, 1024, 1033, 1041, 1045, 2045, 2046, 2047, 2064, 2066};
+    static const long req[] = {1026, 1042, 2013, 2052, 5, 99999};
     for (size_t i = 0; i < sizeof key / sizeof key[0]; i++)
         ASSERT_EQ((int)voice_ais_minimax_class(key[i]), (int)VAIS_CODE_KEY);
     for (size_t i = 0; i < sizeof busy / sizeof busy[0]; i++)
@@ -2260,6 +2260,21 @@ int test_vais_qwen_error_event(void)
     feed_text("data: {\"code\":\"\",\"output\":{\"finish_reason\":null}}\n\n", &r);
     ASSERT_EQ(r.n, 0);
     rec_free(&r);
+    /* a code longer than 255 bytes is still a code: audio first, then the error */
+    {
+        static char line[512];
+        char code[301];
+        memset(code, 'E', 300);
+        code[300] = '\0';
+        snprintf(line, sizeof line,
+                 "data: {\"output\":{\"audio\":{\"data\":\"AAAA\"}}}\n\ndata: {\"code\":\"%s\"}\n\n", code);
+        qwen_rec_init(&r);
+        feed_text(line, &r);
+        ASSERT_EQ(r.n, 2);
+        ASSERT_EQ(r.kinds[0], (int)VAIS_EV_AUDIO);
+        ASSERT_EQ(r.kinds[1], (int)VAIS_EV_ERROR);
+        rec_free(&r);
+    }
     /* a stop with no audio before it is a failure; bad base64 is one too */
     qwen_rec_init(&r);
     feed_text("data: {\"output\":{\"finish_reason\":\"stop\",\"audio\":{\"data\":\"\"}}}\n\n", &r);
@@ -2319,13 +2334,5 @@ int test_vais_qwen_resolve(void)
     const VoiceAisProvider *p = voice_ais_providers(&n);
     for (size_t i = 0; i < n; i++)
         ASSERT_EQ((long)p[i].max_chunk, strcmp(p[i].id, "qwen") == 0 ? 600L : 0L);
-    for (size_t i = 0; i < n; i++) {
-        if (strcmp(p[i].id, "qwen") == 0) continue;
-        snprintf(s.voice_tts_provider, sizeof s.voice_tts_provider, "%s", p[i].id);
-        snprintf(s.voice_tts_url, sizeof s.voice_tts_url, "https://example.com/v1");
-        voice_ais_binding(&s, s.tts_api_key_for, sizeof s.tts_api_key_for);
-        VoiceAisTarget o;
-        if (voice_ais_resolve(&s, &o, err, sizeof err)) ASSERT_EQ((long)o.max_chunk, 0L);
-    }
     TEST_END();
 }

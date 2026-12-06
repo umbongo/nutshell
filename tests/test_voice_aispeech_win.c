@@ -1643,12 +1643,34 @@ int test_voice_ais_qwen_sse(void)
     TEST_BEGIN();
     HWND w = vr_begin();
     ASSERT_NOT_NULL(w);
+    const char *path = TEST_TMP("nutshell_vais_qwen_url.sse");
     HlAudio a;
     memset(&a, 0, sizeof(a));
-    a.sse_file = "tests/fixtures/voice_tts/provisional_qwen.sse";
+    a.sse_file = path;
     HttpLoop *h = hl_start(HLS_SSE, &a);
     ASSERT_NOT_NULL(h);
     if (w && h) {
+        /* A per-run copy whose final event's url points at this loopback: a fetch of it would show
+         * as a second request. The server reads the file when the request arrives. */
+        static const char old_url[] = "http://dashscope-result-example.oss-cn-beijing.aliyuncs.com/x.wav";
+        size_t fn = 0;
+        char *fix = vr_read("tests/fixtures/voice_tts/provisional_qwen.sse", &fn);
+        ASSERT_NOT_NULL(fix);
+        char *at = fix ? strstr(fix, old_url) : NULL;
+        ASSERT_NOT_NULL(at);
+        if (at) {
+            char url[64];
+            int ul = snprintf(url, sizeof(url), "http://127.0.0.1:%d/x.wav", hl_port(h));
+            ASSERT_EQ(vr_write(path, fix, (size_t)(at - fix), NULL, 0), 1);
+            FILE *f = fopen(path, "ab");
+            ASSERT_NOT_NULL(f);
+            if (f) {
+                fwrite(url, 1, (size_t)ul, f);
+                fwrite(at + sizeof(old_url) - 1, 1, fn - (size_t)(at - fix) - (sizeof(old_url) - 1), f);
+                fclose(f);
+            }
+        }
+        free(fix);
         VoiceAisTarget t = vr_target(hl_port(h), VAIS_SHAPE_QWEN, "qwen");
         snprintf(t.url, sizeof(t.url), "http://127.0.0.1:%d/api/v1/services/aigc/multimodal-generation/generation",
                  hl_port(h));
@@ -1672,6 +1694,7 @@ int test_voice_ais_qwen_sse(void)
     }
     if (h) hl_stop(h);
     va_end(w);
+    remove(path);
     TEST_END();
 }
 
