@@ -1287,6 +1287,10 @@ Open, in priority order:
       visible screen (status bar, other panes, only the last screenful of a long output).
 - [ ] Mouse reporting (v1.3.11, PR #135; hand checks passed on Windows 2026-12-05, `docs/test-log/done/v1.3.11-mouse-reporting.md`, the local shell included; the `91-mouse.ps1` harness cases have never run), follow-ups from the reviews: ~~the wheel on a dead tab ... sends arrow keys~~, ~~`alt_tap_mouse_press` not called for `WM_RBUTTONDBLCLK`~~, ~~a clamped release stores the unclamped `last_col`~~, ~~`hwheel_accum` not per session~~, ~~the splitter's `SetCapture` unguarded~~ all done (small batch 2026-12-05); still open: the build/route/report block repeats in five handlers (a helper would do); a colon sub-parameter in a private-mode request is applied as its own mode; ~~test gaps (two held buttons in motion, default-encoding modifier release and motion, utf8/urxvt cleared by ESC c, `Terminal.mouse` after `term_init`, a mislabelled Shift test)~~ done (small batch 2026-12-05); the ConPTY probe's digit accumulator can overflow on absurd input; `91-mouse.ps1` case (c) needs a positive click after the Shift click, (b) exactly-once checks.
 
+- [ ] Remove the OpenAI speech row after 2027-01-06, when OpenAI shuts down `gpt-4o-mini-tts` (spec `2026-12-05-tts-providers-design.md` §12 Q1, §13).
+- [ ] TTS providers Part B (Google Cloud, Gemini, MiniMax, Qwen; plan `docs/superpowers/plans/2026-12-05-tts-providers.md`). Part A (Azure, ElevenLabs, OpenAI, SiliconFlow; v1.3.22) is built; its Windows checks are in `docs/test-log/v1.3.22-tts-providers-a.md`.
+- [ ] Windows checks for TTS providers Part A: the first real call per provider, Mistral after the upgrade, the Voice page's look and the clear-text warning, all in `docs/test-log/v1.3.22-tts-providers-a.md`.
+
 Process (CLAUDE.md): hand off wherever possible; Opus orchestrates a multi-step
 package and reviews diffs, Sonnet writes code and tests, the main session keeps the
 decisions and reads the diff in full; `gh pr merge N --merge --auto` merges at once
