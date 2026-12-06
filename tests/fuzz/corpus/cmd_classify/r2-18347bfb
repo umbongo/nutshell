@@ -1,0 +1,1 @@
+docker ps -a -q -s -l --no-trunc -n 1 -f a=b -f c=d --host evil.example:2375

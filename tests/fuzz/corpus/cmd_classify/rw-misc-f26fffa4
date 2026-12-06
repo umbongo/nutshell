@@ -1,0 +1,6 @@
+getfacl //evil/x
+who
+last
+lastlog
+w
+finger x@evil

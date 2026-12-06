@@ -1,0 +1,6 @@
+fc \\evil\a b
+comp \\evil\a b
+find "x" \\evil\share\f
+sort \\evil\share\f
+hostname
+ipconfig /all

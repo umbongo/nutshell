@@ -1,0 +1,6 @@
+bzgrep password x
+xzgrep password x
+pgrep -a pass
+awk '/password/' f
+sed -n '/password/p' f
+find / -name "*.pem"

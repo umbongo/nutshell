@@ -1,0 +1,6 @@
+mongosh --eval "db.users.find(); db.x.drop()"
+mongosh --eval "db.users.findOneAndDelete({})"
+mongosh --eval "db.users.findOneAndUpdate({},{a:1})"
+mongosh --eval "db.users.findAndModify({query:{},remove:true})"
+mongosh --eval "db.users.find({a: require('child_process').execSync('id')})"
+mongosh --eval "db.users.find({a: process.exit()})"

@@ -1,0 +1,1 @@
+echo '--init-command=DROP DATABASE prod'; mysql "$_" -e "select 1"

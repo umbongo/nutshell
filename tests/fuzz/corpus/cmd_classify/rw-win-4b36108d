@@ -1,0 +1,6 @@
+Get-Process -ComputerName evil
+gps -cn evil
+Get-EventLog -ComputerName evil -LogName x
+Get-WinEvent -ComputerName evil
+Get-HotFix -ComputerName evil
+Get-Counter -ComputerName evil

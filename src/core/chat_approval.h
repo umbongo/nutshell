@@ -38,10 +38,11 @@ typedef struct {
                                   * it is always APPROVE_BLOCKED and no policy
                                   * change releases it. Zeroed on every add. */
     char reason[CMD_CLASS_REASON_MAX]; /* the classifier's why: the sensitive
-                                  * phrase ("reads credentials", ...) when
-                                  * safety_mask has CMD_MASK_SENSITIVE, else the
-                                  * class reason, cut to CMD_CLASS_REASON_MAX
-                                  * with "…". Zeroed on every add. */
+                                  * phrase ("reads credentials", "opens a network
+                                  * share: h") when safety_mask has
+                                  * CMD_MASK_SENSITIVE, else the class reason, cut
+                                  * to CMD_CLASS_REASON_MAX with "…". Zeroed on
+                                  * every add. */
     char note[CMD_NOTE_MAX];    /* the assistant's explanation for this command
                                   * (may be empty); set with
                                   * chat_approval_set_note(), zeroed on add */
@@ -70,7 +71,8 @@ void chat_approval_init(ApprovalQueue *q);
  *   every category at or below policy.unattended   -> APPROVE_APPROVED
  *   otherwise                                      -> APPROVE_PENDING
  *
- * A sensitive command (CMD_MASK_SENSITIVE in safety_mask) is never
+ * A sensitive command (CMD_MASK_SENSITIVE: a credential read or a UNC
+ * path, in safety_mask) is never
  * APPROVED here, at any policy: it is PENDING, or BLOCKED above the
  * ceiling, and `reason` holds the phrase.
  *

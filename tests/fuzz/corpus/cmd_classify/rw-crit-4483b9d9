@@ -1,0 +1,1 @@
+printf 'FLUSHALL\r\n' | redis-cli --pipe GET x

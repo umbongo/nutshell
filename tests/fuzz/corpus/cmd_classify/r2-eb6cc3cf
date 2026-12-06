@@ -1,0 +1,1 @@
+grep -v '^#' /etc/ssh/sshd_config

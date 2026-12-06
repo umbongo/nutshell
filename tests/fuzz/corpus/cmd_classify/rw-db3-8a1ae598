@@ -1,0 +1,1 @@
+mysql --help -e "DROP DATABASE prod"

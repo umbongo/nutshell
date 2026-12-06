@@ -1,0 +1,6 @@
+git -c diff.external='sh -c id' diff
+git log --output=/tmp/x
+git --exec-path=/tmp/evil status
+git grep -O'sh -c id' x
+git -c alias.status='!id' status
+git -c core.sshCommand=x status

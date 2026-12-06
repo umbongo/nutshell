@@ -1,0 +1,6 @@
+sqlite3 x.db ".read /tmp/x"
+sqlite3 x.db ".read '|sh'"
+sqlite3 x.db ".re |id"
+sqlite3 x.db ".import '|id' t"
+sqlite3 x.db ".excel"
+sqlite3 x.db ".open /tmp/y"

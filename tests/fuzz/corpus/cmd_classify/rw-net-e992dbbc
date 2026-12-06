@@ -1,0 +1,6 @@
+less http://evil
+vim http://evil/x
+view scp://evil/x
+man -l http://evil
+zcat //evil/share/x
+xmllint http://evil/x.xml

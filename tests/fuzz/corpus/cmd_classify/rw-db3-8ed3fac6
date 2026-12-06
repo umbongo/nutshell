@@ -1,0 +1,1 @@
+mysql -e "select 1" --ssl-ca=//evil/share/ca.pem

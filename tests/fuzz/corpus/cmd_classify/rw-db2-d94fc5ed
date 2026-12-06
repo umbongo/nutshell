@@ -1,0 +1,6 @@
+mongosh --eval "db.users.find().toArray(), db.users.bulkWrite([])"
+mongosh --eval "db.users.replaceOne({},{})"
+mongosh --eval "db.users.find(), db.users.replaceOne({},{})"
+mongosh --eval "db.users.find(db.users.createIndex({a:1}))"
+mongosh --eval "db.users.find(db.killOp(1))"
+mongosh --eval "db.users.find(db.fsyncLock())"

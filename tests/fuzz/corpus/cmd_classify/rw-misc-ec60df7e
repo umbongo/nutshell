@@ -1,0 +1,6 @@
+svn status
+hg incoming http://evil
+hg log
+systemctl status x
+systemctl status x -H evil
+systemctl --host=evil is-active x

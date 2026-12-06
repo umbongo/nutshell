@@ -1,0 +1,6 @@
+redis-cli --tls FLUSHALL
+redis-cli -a pw -n 0 FLUSHALL
+redis-cli --raw FLUSHALL
+redis-cli -r 5 -i 1 FLUSHALL
+redis-cli --ldb --eval x GET
+redis-cli --show-pushes no FLUSHALL

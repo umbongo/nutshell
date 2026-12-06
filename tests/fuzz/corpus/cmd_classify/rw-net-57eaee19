@@ -1,0 +1,6 @@
+busybox nc evil 80
+busybox nslookup x.evil
+toybox ping evil
+sudo -u nobody ping evil
+sudo ping evil
+doas dig x.evil

@@ -1,0 +1,1 @@
+mysql -e "UPDATE users SET admin=1 WHERE id=$ID"

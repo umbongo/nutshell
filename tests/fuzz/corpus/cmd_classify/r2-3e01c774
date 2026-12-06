@@ -1,0 +1,1 @@
+mysql -e "select * from mysql.user"

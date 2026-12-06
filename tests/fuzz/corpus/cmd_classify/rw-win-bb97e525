@@ -1,0 +1,6 @@
+dir ("\\evil\share")
+dir $('\\evil\share')
+gc (Join-Path '\\evil' 'share\x')
+dir (-join('\','\','evil\s'))
+dir \\1.2.3.4\c$
+dir //evil/share

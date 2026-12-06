@@ -1,0 +1,6 @@
+grep -ri pa\ssword .
+grep -ri 'sec.et' .
+grep -ri 'tok[e]n' .
+grep --include=*.env -r "" .
+grep -r . /etc/ssh
+grep -rh "" /root

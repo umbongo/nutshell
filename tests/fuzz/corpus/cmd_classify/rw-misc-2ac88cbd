@@ -1,0 +1,6 @@
+realpath //evil/x
+readlink -f //evil/x
+basename //evil/x
+dirname //evil/x
+echo //evil/x
+echo \\evil\x

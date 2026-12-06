@@ -1,0 +1,6 @@
+mysql db -e "handler t open"
+mysql -e "do sleep(1)"
+mysql -e "SELECT 1" --tee /tmp/x
+mysql -e "SELECT 1" -T
+mysql -e "SELECT * FROM t" > /etc/cron.d/x
+mysql -D prod -e "SELECT @@version"
