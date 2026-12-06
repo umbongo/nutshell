@@ -1149,7 +1149,7 @@ void voice_list_status(const VoiceListAsk *a, const VoiceListResult res[VL_ROW_C
 ```
 
 Rules:
-- **The tables are refresh spec §3**, verbatim: every endpoint, query, header and filter. Paging parameters: Mistral `cursor`, ElevenLabs `next_page_token`, Gemini `pageToken`, Qwen `page_no` (the cursor is the next page number); the rest are one page.
+- **The tables are refresh spec §3**, verbatim: every endpoint, query, header and filter. Paging parameters: Mistral `page_token` (reply `next_page_token`), ElevenLabs `next_page_token`, Gemini `pageToken`, Qwen `page_no` (the cursor is the next page number); the rest are one page.
 - **Auth prefixes** are the provider's speech or transcription header from spec §5, except Gemini's speech-to-text list, which uses `x-goog-api-key: ` (refresh spec §3.2). `voice_list_plan` never takes the key.
 - **Base:** `voice_list_ask_tts` uses the typed `voice_tts_base` normalised as `voice_ais_resolve` does (`voice_ais_base_normalise`), else the provider's default; Custom uses its normalised URL. `voice_list_ask_stt` uses the provider's base, Custom's normalised URL, or, with `key_from_chat`, that chat provider's speech-to-text base. `{origin}` is the base's scheme, host and port.
 - **Order, filters and drops** are refresh spec §4. Dates are read as ISO 8601 (`YYYY-MM-DD`, optionally with a time and `Z`) or unix seconds, whichever the field holds; a date that does not parse counts as none.

@@ -76,7 +76,7 @@
     {
       "id": "voxtral-tts-sunset",
       "object": "model",
-      "created": 1750000000,
+      "created": 1790000000,
       "owned_by": "mistralai",
       "capabilities": {
         "completion_chat": false,

@@ -3566,6 +3566,7 @@ int test_vlist_merge(void);
 int test_vlist_value(void);
 int test_vlist_classify(void);
 int test_vlist_status_lines(void);
+int test_vlist_review_fixes(void);
 int test_ai_http_get_ex_stub(void);
 int test_vais_gemini_resolve(void);
 int test_vais_gemini_shares_across_bases(void);
@@ -10358,6 +10359,7 @@ int main(void) {
     failed += test_vlist_value();
     failed += test_vlist_classify();
     failed += test_vlist_status_lines();
+    failed += test_vlist_review_fixes();
     failed += test_ai_http_get_ex_stub();
     failed += test_vais_gemini_resolve();
     failed += test_vais_gemini_shares_across_bases();

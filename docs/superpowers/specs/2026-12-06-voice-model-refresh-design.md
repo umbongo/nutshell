@@ -57,7 +57,7 @@ provider's speech or transcription request sends, except where marked.
 
 | Provider | AI speech model | AI voice |
 |---|---|---|
-| Mistral | ✓ `GET {base}/models`: `capabilities.audio_speech` true [M1] | ✓ `GET {origin}/v2/audio/voices?type=all&page_size=100`, cursor paging [M2] |
+| Mistral | ✓ `GET {base}/models`: `capabilities.audio_speech` true [M1] | ✓ `GET {origin}/v2/audio/voices?type=all&page_size=100`, paged with `page_token` / `next_page_token` [M2] |
 | Azure | (no model row) | ✓ `GET {base}/cognitiveservices/voices/list`, `Ocp-Apim-Subscription-Key` [A1] |
 | ElevenLabs | ✓ `GET {base}/models`: `can_do_text_to_speech` true [E1] | ✓ `GET {origin}/v2/voices?page_size=100`, `has_more` and `next_page_token` [E2] |
 | Google Cloud TTS | (no model row) | ✓ **provisional** `GET {base}/voices` with `x-goog-api-key` [G1] |
@@ -174,11 +174,11 @@ the same origin, so the key still goes only where Google documents it.
 |---|---|
 | A 2xx with entries | "Key works: <n> models, <m> voices." / "Key works: <n> speech-to-text models, <m> live." (only the rows fetched; "1 model", "1 voice") |
 | A 2xx, nothing kept | "Key works, but the provider listed none that fit; the suggestions stay." |
-| One row 2xx, the other failed (not a key refusal) | the 2xx line, then " The <model\|voice> list could not be fetched (HTTP <n>)." (without the bracket at status 0) |
-| Key refused: 401, 403, MiniMax 1004 or 2049, a 4xx with DashScope `InvalidApiKey` | "Key refused (HTTP <n>): <message>." / "Key refused (code <n>): <message>."; with no message, "Key refused (HTTP <n>)." |
+| One row 2xx, the other failed (not a key refusal) | the 2xx line, then " The <model\|voice> list could not be fetched (HTTP <n>)." (without the bracket at status 0); a 2xx reply that could not be read: " The <model\|voice> list could not be read." |
+| Key refused: 401, 403, MiniMax 1004 or 2049, a 4xx with DashScope `InvalidApiKey`, a 4xx whose `error.details[0].reason` is `API_KEY_INVALID` (Google answers a bad key with 400; documented ErrorInfo reason, docs.cloud.google.com/iam/docs/troubleshoot-auth-manager; controller's ruling 2026-12-06, serves R3) | "Key refused (HTTP <n>): <message>." / "Key refused (code <n>): <message>."; with no message, "Key refused (HTTP <n>)." |
 | Another 4xx, or another MiniMax code | "List request refused (HTTP <n>): <message>. The key could not be checked." (`code <n>` for MiniMax) |
 | 404, 405 or a refused 3xx | speech: "No list at this Base URL (HTTP <n>); the key could not be checked. Play sample checks it." speech-to-text: the same without the last sentence |
-| 429, 5xx, or a MiniMax busy code | "The provider is busy (HTTP <n>); try ↻ again." |
+| 429, 5xx, or a MiniMax busy code | "The provider is busy (HTTP <n>); try ↻ again." (`code <n>` for MiniMax) |
 | A network or TLS failure | "Could not reach <host>: <error>." |
 | A 2xx whose body is not the row's shape | "The provider's list could not be read; the suggestions stay." |
 | Cannot resolve | the resolve text (§5) |

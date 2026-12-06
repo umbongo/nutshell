@@ -106,6 +106,28 @@ static void sess_close(HINTERNET s, int own)
     if (own) WinHttpCloseHandle(s);
 }
 
+/* A reply may hold the account's own data: it grows by a new block, the old one is wiped
+ * before it is freed, and a reply that is dropped is wiped too. */
+static int reply_grow(char **buf, size_t *cap, size_t total, size_t need)
+{
+    size_t nc = (total + need + 1) * 2;
+    char *nb = malloc(nc);
+    if (!nb) return 0;
+    if (total) memcpy(nb, *buf, total);
+    secure_zero(*buf, *cap);
+    free(*buf);
+    *buf = nb;
+    *cap = nc;
+    return 1;
+}
+
+static void reply_free(char *buf, size_t cap)
+{
+    if (!buf) return;
+    secure_zero(buf, cap);
+    free(buf);
+}
+
 static volatile LONG g_fail_redirect_policy;
 
 void ai_http_test_fail_redirect_policy(int on)
@@ -288,10 +310,7 @@ static int ai_http_post_impl(const char *url, const char * const *headers,
         if (avail == 0) break;
 
         if (total + avail + 1 > cap) {
-            cap = (total + avail + 1) * 2;
-            char *nb = realloc(buf, cap);
-            if (!nb) { free(buf); buf = NULL; break; }
-            buf = nb;
+            if (!reply_grow(&buf, &cap, total, avail)) { reply_free(buf, cap); buf = NULL; break; }
         }
 
         if (!WinHttpReadData(hRequest, buf + total, avail, &bytes_read)) break;
@@ -300,7 +319,7 @@ static int ai_http_post_impl(const char *url, const char * const *headers,
 
     if (ai_nc_cancelled(nc)) {
         /* fired during the read: what arrived is a cut body, not a reply */
-        free(buf);
+        reply_free(buf, cap);
         snprintf(resp->error, sizeof(resp->error), "cancelled");
         req_close(hRequest, nc);
         WinHttpCloseHandle(hConnect);
@@ -687,7 +706,7 @@ static int ai_http_get_impl(const char *url, const char * const *headers,
         if (avail == 0) break;
 
         if (max_body > 0 && (size_t)avail > max_body - total) {
-            free(buf);
+            reply_free(buf, cap);
             snprintf(resp->error, sizeof(resp->error), "Reply too large");
             req_close(hRequest, nc);
             WinHttpCloseHandle(hConnect);
@@ -695,10 +714,7 @@ static int ai_http_get_impl(const char *url, const char * const *headers,
             return -1;
         }
         if (total + avail + 1 > cap) {
-            cap = (total + avail + 1) * 2;
-            char *nb = realloc(buf, cap);
-            if (!nb) { free(buf); buf = NULL; break; }
-            buf = nb;
+            if (!reply_grow(&buf, &cap, total, avail)) { reply_free(buf, cap); buf = NULL; break; }
         }
 
         if (!WinHttpReadData(hRequest, buf + total, avail, &bytes_read)) break;
@@ -707,7 +723,7 @@ static int ai_http_get_impl(const char *url, const char * const *headers,
 
     if (ai_nc_cancelled(nc)) {
         /* fired during the read: what arrived is a cut body, not a reply */
-        free(buf);
+        reply_free(buf, cap);
         snprintf(resp->error, sizeof(resp->error), "cancelled");
         req_close(hRequest, nc);
         WinHttpCloseHandle(hConnect);

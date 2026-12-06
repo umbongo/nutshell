@@ -1013,6 +1013,12 @@ int test_vlist_classify(void)
     r = cls("elevenlabs", 0, 401, "", "{\"detail\":{\"status\":\"invalid_api_key\",\"message\":\"Invalid API key\"}}", 0);
     ASSERT_EQ((int)r.o, (int)VLR_KEY);
     ASSERT_STR_EQ(r.detail, "Invalid API key");
+    /* Google answers a bad key with 400 and an ErrorInfo reason API_KEY_INVALID */
+    r = cls("gemini", 0, 400, "", "{\"error\":{\"code\":400,\"message\":\"API key not valid. Please pass a valid API key.\",\"status\":\"INVALID_ARGUMENT\",\"details\":[{\"@type\":\"type.googleapis.com/google.rpc.ErrorInfo\",\"reason\":\"API_KEY_INVALID\",\"domain\":\"googleapis.com\"}]}}", 0);
+    ASSERT_EQ((int)r.o, (int)VLR_KEY);
+    ASSERT_STR_EQ(r.detail, "API key not valid. Please pass a valid API key.");
+    r = cls("google", 0, 400, "", "{\"error\":{\"code\":400,\"message\":\"Bad field\",\"details\":[{\"reason\":\"OTHER_REASON\"}]}}", 0);
+    ASSERT_EQ((int)r.o, (int)VLR_REFUSED);
     r = cls("qwen", 0, 400, "", "{\"code\":\"InvalidApiKey\",\"message\":\"Invalid API-key provided.\",\"request_id\":\"x\"}", 0);
     ASSERT_EQ((int)r.o, (int)VLR_KEY);
     ASSERT_STR_EQ(r.detail, "Invalid API-key provided.");
@@ -1183,7 +1189,7 @@ int test_vlist_status_lines(void)
     ASSERT_STR_EQ(out, "Key works: 3 models. The voice list could not be fetched.");
     res[VL_ROW_TTS_VOICE] = R(VLR_BAD, 200, 0, "", -1);
     status_of(&sp, res, out, sizeof out);
-    ASSERT_STR_EQ(out, "Key works: 3 models. The voice list could not be fetched (HTTP 200).");
+    ASSERT_STR_EQ(out, "Key works: 3 models. The voice list could not be read.");
     res[VL_ROW_TTS_MODEL] = R(VLR_NOLIST, 404, 0, "", -1);
     res[VL_ROW_TTS_VOICE] = R(VLR_OK, 200, 5, "", -1);
     status_of(&sp, res, out, sizeof out);
@@ -1196,6 +1202,9 @@ int test_vlist_status_lines(void)
     res[VL_ROW_TTS_VOICE] = R(VLR_KEY, 401, 0, "Invalid key", -1);
     status_of(&sp, res, out, sizeof out);
     ASSERT_STR_EQ(out, "Key refused (HTTP 401): Invalid key.");
+    res[VL_ROW_TTS_VOICE] = R(VLR_KEY, 400, 0, "API key not valid. Please pass a valid API key.", -1);
+    status_of(&sp, res, out, sizeof out);
+    ASSERT_STR_EQ(out, "Key refused (HTTP 400): API key not valid. Please pass a valid API key.");
     res[VL_ROW_TTS_VOICE] = R(VLR_KEY, 403, 0, "Invalid key.", -1);   /* no second full stop */
     status_of(&sp, res, out, sizeof out);
     ASSERT_STR_EQ(out, "Key refused (HTTP 403): Invalid key.");
@@ -1280,5 +1289,81 @@ int test_vlist_status_lines(void)
     ASSERT_EQ((long)strlen(small), 11L);
     status_of(&st, res, small, 1);
     ASSERT_STR_EQ(small, "");
+    TEST_END();
+}
+
+/* ---- the B6 review's fixes ---- */
+
+int test_vlist_review_fixes(void)
+{
+    TEST_BEGIN();
+    VoiceListAsk a;
+    VoiceList l, o;
+    char cur[1024];
+    /* 4: a future deprecation goes last even when it is the newest model (see the Mistral fixture) */
+    /* 5: a token that does not fit the cursor buffer ends the paging, never comes back cut */
+    char big[1500];
+    size_t n = (size_t)snprintf(big, sizeof big, "{\"models\":[{\"name\":\"models/gemini-3.0-tts\"}],\"nextPageToken\":\"");
+    memset(big + n, 'T', 700);
+    n += 700;
+    snprintf(big + n, sizeof big - n, "\"}");
+    memset(&l, 0, sizeof l);
+    mkask(&a, "gemini", VL_ROW_TTS_MODEL, "https://generativelanguage.googleapis.com/v1beta",
+          "https://generativelanguage.googleapis.com/v1beta/interactions", "");
+    ASSERT_EQ(voice_list_parse(&a, 0, big, strlen(big), &l, cur, sizeof cur), 1);
+    ASSERT_EQ((long)l.n, 1L);
+    ASSERT_STR_EQ(cur, "");
+    voice_list_free(&l);
+    /* 7: Qwen drops a model whose offline_time is there but does not parse */
+    const char *qb = "{\"output\":{\"models\":[{\"model\":\"qwen3-tts-old\",\"inference_offline_info\":{\"offline_time\":\"soon-ish\"}},"
+                     "{\"model\":\"qwen3-tts-new\"},{\"model\":\"qwen3-tts-empty\",\"inference_offline_info\":{\"offline_time\":\"\"}}],"
+                     "\"total\":3,\"page_no\":1,\"page_size\":100}}";
+    mkask(&a, "qwen", VL_ROW_TTS_MODEL, "https://dashscope-intl.aliyuncs.com/api/v1",
+          "https://dashscope-intl.aliyuncs.com/api/v1/x", "");
+    memset(&l, 0, sizeof l);
+    memset(&o, 0, sizeof o);
+    ASSERT_EQ(voice_list_parse(&a, 0, qb, strlen(qb), &l, cur, sizeof cur), 1);
+    ASSERT_EQ((long)voice_list_finish(&a, VL_ROW_TTS_MODEL, &l, NULL, NOW, &o), 2L);
+    ASSERT_TRUE(has_id(&o, 0, "qwen3-tts-new"));
+    ASSERT_TRUE(has_id(&o, 1, "qwen3-tts-empty"));
+    voice_list_free(&l);
+    voice_list_free(&o);
+    /* 8: a flood of duplicates ends the read; the id after it is never reached */
+    size_t cap = 1000 * 24 + 100000 * 16 + 200, m = 0;
+    char *f = (char *)malloc(cap);
+    ASSERT_NOT_NULL(f);
+    if (f) {
+        m += (size_t)snprintf(f + m, cap - m, "{\"data\":[");
+        for (int i = 0; i < 1000; i++) m += (size_t)snprintf(f + m, cap - m, "%s{\"id\":\"m%d\"}", i ? "," : "", i);
+        for (int i = 0; i < 100000; i++) m += (size_t)snprintf(f + m, cap - m, ",{\"id\":\"m999\"}");
+        m += (size_t)snprintf(f + m, cap - m, ",{\"id\":\"tail\"}]}");
+        mkask(&a, "openai", VL_ROW_TTS_MODEL, "https://api.openai.com/v1", "https://api.openai.com/v1/x", "");
+        memset(&l, 0, sizeof l);
+        ASSERT_EQ(voice_list_parse(&a, 0, f, m, &l, cur, sizeof cur), 1);
+        ASSERT_EQ((long)l.n, 1000L);
+        voice_list_free(&l);
+        free(f);
+    }
+    /* 9: a voice id holding " · " would be cut by voice_list_value, so it is skipped */
+    const char *vb = "{\"voices\":[{\"voice_id\":\"my \xC2\xB7 clone\",\"name\":\"X\"},{\"voice_id\":\"ok1\",\"name\":\"Y\"},"
+                     "{\"voice_id\":\"a\xC2\xB7" "b\",\"name\":\"Z\"}]}";
+    mkask(&a, "elevenlabs", VL_ROW_TTS_VOICE, "https://api.elevenlabs.io/v1", "https://api.elevenlabs.io/v1/x", "");
+    memset(&l, 0, sizeof l);
+    ASSERT_EQ(voice_list_parse(&a, 0, vb, strlen(vb), &l, cur, sizeof cur), 1);
+    ASSERT_EQ((long)l.n, 2L);
+    ASSERT_TRUE(has_id(&l, 0, "ok1"));
+    ASSERT_TRUE(has_id(&l, 1, "a\xC2\xB7" "b"));
+    voice_list_free(&l);
+    /* 10: C1 controls and bidi controls leave a name; ordinary non-ASCII stays */
+    const char *nb = "{\"voices\":[{\"voice_id\":\"v\",\"name\":\"A\\u0085B\\u202eC\\u2066D\\u2069E\\u202aF\\u009fG\\u00e9\\u00a0H\\u2065\"}]}";
+    memset(&l, 0, sizeof l);
+    ASSERT_EQ(voice_list_parse(&a, 0, nb, strlen(nb), &l, cur, sizeof cur), 1);
+    ASSERT_STR_EQ(E(&l, 0)->name, "ABCDEFG\xC3\xA9\xC2\xA0H\xE2\x81\xA5");
+    voice_list_free(&l);
+    char det[128];
+    memset(det, 0, sizeof det);
+    VoiceListResult r = cls("google", 0, 401, "", "{\"error\":{\"message\":\"x\\u0085y\\u202ez\"}}", 0);
+    snprintf(det, sizeof det, "%s", r.detail);
+    ASSERT_STR_EQ(det, "xyz");
     TEST_END();
 }

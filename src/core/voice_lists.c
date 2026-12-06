@@ -306,6 +306,15 @@ static void clean_copy(const char *src, size_t srclen, char *out, size_t max)
             for (size_t k = 1; ok && k < seq; k++)
                 if (((unsigned char)src[i + k] & 0xC0) != 0x80) ok = 0;
             if (!ok) { i++; continue; }
+            /* C1 controls (U+0080-U+009F) and the bidi controls (U+202A-U+202E, U+2066-U+2069) */
+            if (seq == 2 && c == 0xC2 && (unsigned char)src[i + 1] < 0xA0) { i += seq; continue; }
+            if (seq == 3 && c == 0xE2) {
+                unsigned char c1 = (unsigned char)src[i + 1], c2 = (unsigned char)src[i + 2];
+                if ((c1 == 0x80 && c2 >= 0xAA && c2 <= 0xAE) || (c1 == 0x81 && c2 >= 0xA6 && c2 <= 0xA9)) {
+                    i += seq;
+                    continue;
+                }
+            }
         }
         if (n + seq > max) break;
         memcpy(out + n, src + i, seq);
@@ -490,9 +499,28 @@ static const char *first_string_of(const JsonNode *arr)
     return x && x->type == JSON_STRING && x->as.str_val ? x->as.str_val : NULL;
 }
 
+/* A non-empty string or a number under key. */
+static int has_value(const JsonNode *obj, const char *key)
+{
+    const JsonNode *n = json_obj_get(obj, key);
+    if (!n) return 0;
+    if (n->type == JSON_STRING) return n->as.str_val && n->as.str_val[0] != '\0';
+    return n->type == JSON_NUMBER;
+}
+
+static int voice_shape(Shape sh)
+{
+    return sh == SH_MISTRAL_VOICES || sh == SH_ELEVEN_VOICES || sh == SH_GOOGLE || sh == SH_GEMINI_VOICES ||
+           sh == SH_MINIMAX || sh == SH_SILICON_VOICES || sh == SH_AZURE;
+}
+
+#define VL_MAX_REJECTS (4u * VL_MAX_ENTRIES)   /* ids refused in one page before the read stops */
+
 static void add_items(VoiceList *l, Shape sh, const JsonNode *items)
 {
+    size_t rejects = 0;
     for (size_t i = 0; items && i < vec_size(&items->as.arr); i++) {
+        if (l->n >= VL_MAX_ENTRIES || rejects > VL_MAX_REJECTS) break;
         const JsonNode *it = (const JsonNode *)vec_get(&items->as.arr, i);
         if (!it || it->type != JSON_OBJECT) continue;
         long long created = 0, ends = 0;
@@ -531,6 +559,7 @@ static void add_items(VoiceList *l, Shape sh, const JsonNode *items)
             if (off && off->type == JSON_ARRAY && vec_size(&off->as.arr) > 0)
                 off = (const JsonNode *)vec_get(&off->as.arr, 0);
             ends = date_of(off, "offline_time");
+            if (ends == 0 && has_value(off, "offline_time")) ends = 1;   /* set, whether or not it parses: gone */
             break;
         }
         case SH_MISTRAL_VOICES:
@@ -565,13 +594,19 @@ static void add_items(VoiceList *l, Shape sh, const JsonNode *items)
         default:
             break;
         }
-        if (id) (void)list_add(l, id, name, locale, created, ends, caps);
+        if (!id) continue;
+        if (voice_shape(sh) && strstr(id, " \xC2\xB7 ")) continue;       /* voice_list_value would cut it */
+        if (!list_add(l, id, name, locale, created, ends, caps)) rejects++;
     }
 }
 
+/* A token that does not fit is dropped whole: no cursor ends the paging, a cut one would
+ * ask for a page that does not exist. */
 static void put_cursor(char *next, size_t cap, const char *s)
 {
-    if (s) snprintf(next, cap, "%s", s);
+    if (!s) return;
+    int n = snprintf(next, cap, "%s", s);
+    if (n < 0 || (size_t)n >= cap) next[0] = '\0';
 }
 
 int voice_list_parse(const VoiceListAsk *a, int pass, const char *body, size_t len,
@@ -662,7 +697,7 @@ int voice_list_parse(const VoiceListAsk *a, int pass, const char *body, size_t l
     }
     for (size_t i = 0; ok && i < nlists; i++)
         if (!lists[i]) ok = 0;
-    if (ok && cursor && cursor_cap > 0 && strlen(next) + 1 > cursor_cap) ok = 0;   /* never a cut cursor */
+    if (ok && cursor && cursor_cap > 0 && strlen(next) + 1 > cursor_cap) ok = 0;   /* the caller's buffer is too small to hold it: unreadable */
     if (ok) {
         for (size_t i = 0; i < nlists; i++) add_items(l, sh, lists[i]);
         if (cursor && cursor_cap > 0) snprintf(cursor, cursor_cap, "%s", next);
@@ -925,11 +960,17 @@ void voice_list_classify(const char *provider, int rc, int status, const char *e
     if (status == 429 || status >= 500) { r->o = VLR_BUSY; return; }
     if (status >= 400) {
         static const char *const p_code[] = {"code", NULL};
+        static const char *const p_reason[] = {"error", "details", "[0]", "reason", NULL};
         char *c = NULL;
         size_t cl = 0;
         int bad_key = 0;
         if (body && len && json_scan_path_string(body, len, p_code, 128, &c, &cl)) {
             bad_key = strcmp(c, "InvalidApiKey") == 0;
+            free(c);
+        }
+        c = NULL;                                       /* Google: 400, ErrorInfo reason API_KEY_INVALID */
+        if (!bad_key && body && len && json_scan_path_string(body, len, p_reason, 128, &c, &cl)) {
+            bad_key = strcmp(c, "API_KEY_INVALID") == 0;
             free(c);
         }
         r->o = bad_key ? VLR_KEY : VLR_REFUSED;
@@ -1034,6 +1075,10 @@ void voice_list_status(const VoiceListAsk *a, const VoiceListResult res[VL_ROW_C
             if (r->o == VLR_OK || r->o == VLR_NA || r->o == VLR_CANCELLED) continue;
             cat(t, sizeof t, " The ");
             cat(t, sizeof t, rows[i] == VL_ROW_TTS_VOICE ? "voice" : rows[i] == VL_ROW_STT_LIVE ? "live model" : "model");
+            if (r->o == VLR_BAD) {                                 /* it came, it did not read */
+                cat(t, sizeof t, " list could not be read.");
+                continue;
+            }
             cat(t, sizeof t, " list could not be fetched");
             if (r->status > 0) {
                 snprintf(tmp, sizeof tmp, " (HTTP %d)", r->status);
