@@ -96,7 +96,7 @@ static const struct { SettingsHelpId id; const char *name; } k_names[] = {
     N(SH_VOICE_TEST), N(SH_VOICE_MIC_GAIN), N(SH_VOICE_PTT_KEY), N(SH_VOICE_PTT_KEY_OTHER), N(SH_VOICE_PTT_MODE), N(SH_VOICE_MIC_DELAY),
     N(SH_VOICE_AUTO_SEND),
     N(SH_VOICE_MODE), N(SH_VOICE_PAUSE), N(SH_VOICE_MUTE_SPEAKING), N(SH_VOICE_WIN_VOICE), N(SH_VOICE_WIN_VOICE_NAME),
-    N(SH_VOICE_SPEECH), N(SH_VOICE_TTS_PROVIDER), N(SH_VOICE_TTS_URL), N(SH_VOICE_TTS_KEY),
+    N(SH_VOICE_SPEECH), N(SH_VOICE_TTS_PROVIDER), N(SH_VOICE_TTS_URL), N(SH_VOICE_TTS_BASE), N(SH_VOICE_TTS_KEY),
     N(SH_VOICE_AI_VOICE), N(SH_VOICE_AI_MODEL), N(SH_VOICE_AI_STYLE), N(SH_VOICE_PLAY_SAMPLE),
     N(SH_AI_WEB_FETCH), N(SH_AI_SEARCH), N(SH_AI_SEARCH_URL), N(SH_AI_MAX_RESULTS),
     N(SH_DBG_ENABLE), N(SH_DBG_LEVEL_RENDER), N(SH_DBG_LEVEL_TERM), N(SH_DBG_LEVEL_AI),
@@ -113,7 +113,7 @@ int test_settings_help_table_matches_enum(void) {
     const SettingsHelp *t = settings_help_table(&n);
     ASSERT_NOT_NULL(t);
     ASSERT_EQ(n, (size_t)SH_COUNT);
-    ASSERT_EQ(SH_COUNT, 83);
+    ASSERT_EQ(SH_COUNT, 84);
     ASSERT_EQ(sizeof(k_names) / sizeof(k_names[0]), (size_t)SH_COUNT);
     ASSERT_NOT_NULL(settings_help_table(NULL));
     if (t != NULL && n == (size_t)SH_COUNT) {
@@ -206,7 +206,8 @@ int test_settings_help_text_shape(void) {
         if (len == 0 || e->text[len - 1] != '.') { printf("  %s: no final period\n", e->name); ok = 0; }
         if (e->kind == SH_KIND_SETTING) {
             int sentences = count_substr(body, ". ") + 1;
-            if (sentences < 2 || sentences > 6) {
+            int cap = e->id == SH_VOICE_TTS_BASE ? 8 : 6;
+            if (sentences < 2 || sentences > cap) {
                 printf("  %s: %d sentences\n", e->name, sentences);
                 ok = 0;
             }
@@ -243,6 +244,10 @@ static int render_default(const Settings *s, int id, char *out, size_t n)
     case SH_VOICE_STT_URL:        str = s->voice_stt_url; break;
     case SH_VOICE_TTS_URL:
         (void)snprintf(out, n, "%s", s->voice_tts_url[0] != '\0' ? s->voice_tts_url : "none");
+        return 1;
+    case SH_VOICE_TTS_BASE:
+        (void)snprintf(out, n, "%s",
+                       s->voice_tts_base[0] != '\0' ? s->voice_tts_base : "the provider's default");
         return 1;
     case SH_VOICE_AI_STYLE:
         (void)snprintf(out, n, "%s", s->voice_ai_style[0] != '\0' ? s->voice_ai_style : "none");
@@ -753,7 +758,7 @@ int test_settings_help_voice_entries(void) {
                          ? SH_KIND_ACTION : SH_KIND_SETTING);
     }
     ASSERT_EQ((int)SH_VOICE_WIN_VOICE_NAME - (int)SH_VOICE_ENABLE + 1, 22);
-    ASSERT_EQ((int)SH_VOICE_PLAY_SAMPLE - (int)SH_VOICE_ENABLE + 1, 30);
+    ASSERT_EQ((int)SH_VOICE_PLAY_SAMPLE - (int)SH_VOICE_ENABLE + 1, 31);
     /* between the AI Behaviour and the AI Web entries */
     ASSERT_EQ(settings_help_get((int)SH_VOICE_ENABLE - 1)->page, SETTINGS_PAGE_AI_BEHAVIOUR);
     ASSERT_EQ(settings_help_get((int)SH_VOICE_PLAY_SAMPLE + 1)->page, SETTINGS_PAGE_AI_WEB);
@@ -847,6 +852,37 @@ int test_settings_help_voice_mute_text(void) {
             "on this PC.") != NULL);
         ASSERT_TRUE(strlen(e->text) <= SETTINGS_HELP_TEXT_MAX);
     }
+    TEST_END();
+}
+
+int test_settings_help_tts_provider_texts(void) {
+    TEST_BEGIN();
+    const SettingsHelp *e = settings_help_get((int)SH_VOICE_AI_STYLE);
+    ASSERT_NOT_NULL(e);
+    if (e != NULL) {
+        ASSERT_TRUE(strstr(e->text, "gpt-") != NULL);
+        ASSERT_TRUE(strlen(e->text) <= SETTINGS_HELP_TEXT_MAX);
+    }
+    e = settings_help_get((int)SH_VOICE_TTS_BASE);
+    ASSERT_NOT_NULL(e);
+    if (e != NULL) ASSERT_TRUE(strstr(e->text, "eastus") != NULL);
+    if (e != NULL) ASSERT_TRUE(strstr(e->text, "own endpoint works too") != NULL);
+    e = settings_help_get((int)SH_VOICE_TTS_KEY);
+    ASSERT_NOT_NULL(e);
+    if (e != NULL) {
+        ASSERT_TRUE(strstr(e->text, "same base") != NULL);
+        ASSERT_TRUE(strlen(e->text) <= SETTINGS_HELP_TEXT_MAX);
+    }
+    e = settings_help_get((int)SH_VOICE_TTS_BASE);
+    e = settings_help_get((int)SH_VOICE_TTS_PROVIDER);
+    ASSERT_NOT_NULL(e);
+    if (e != NULL) ASSERT_TRUE(strlen(e->text) <= SETTINGS_HELP_TEXT_MAX);
+    e = settings_help_get((int)SH_VOICE_AI_VOICE);
+    ASSERT_NOT_NULL(e);
+    if (e != NULL) ASSERT_TRUE(strstr(e->text, "locale") != NULL);
+    e = settings_help_get((int)SH_VOICE_AI_MODEL);
+    ASSERT_NOT_NULL(e);
+    if (e != NULL) ASSERT_TRUE(strstr(e->text, "Hidden where the voice name already chooses the model.") != NULL);
     TEST_END();
 }
 

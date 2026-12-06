@@ -1,8 +1,8 @@
 #ifndef NUTSHELL_RESOURCE_H
 #define NUTSHELL_RESOURCE_H
 
-#define APP_VERSION        "1.3.21"
-#define APP_VERSION_BINARY  1,3,21,0
+#define APP_VERSION        "1.3.22"
+#define APP_VERSION_BINARY  1,3,22,0
 
 #define IDI_APPICON         100
 #define IDD_SESSION_MANAGER 101
@@ -147,7 +147,7 @@
 #define IDC_VOICE_WIN_VOICE      3119 /* Conversation: Windows voice combo (Automatic first) */
 #define IDC_VOICE_PLAY_SAMPLE    3120 /* Conversation: "Play sample" button */
 #define IDC_VOICE_SPEECH         3121 /* Conversation: Speech combo (Windows speech / AI speech) */
-#define IDC_VOICE_TTS_PROVIDER   3122 /* AI speech: provider combo (Mistral / Custom) */
+#define IDC_VOICE_TTS_PROVIDER   3122 /* AI speech: provider combo (one entry per speech provider) */
 #define IDC_VOICE_TTS_URL        3123 /* AI speech: Custom base URL edit */
 #define IDC_VOICE_TTS_KEY        3124 /* AI speech: API key edit */
 #define IDC_VOICE_AI_VOICE       3125 /* AI speech: voice (editable combo) */
@@ -157,6 +157,7 @@
 #define IDC_VOICE_MUTE_SPEAKING  3128 /* Conversation: "Mute the microphone while a reply is spoken" tickbox */
 #define IDC_CLEAR_SCROLLBACK     3131 /* Settings: let clear erase the scrollback checkbox */
 #define IDC_AI_FULLSCREEN_TYPING 3132 /* Settings: "Let the AI type at a prompt inside full-screen programs (tmux)" tickbox */
+#define IDC_VOICE_TTS_BASE       3134 /* AI speech: a built-in provider's base URL edit */
 #define IDC_AI_SAVE_REASONING    3130 /* Settings: "Include thinking when saving a chat" combo (Ask each time, Yes, No) */
 #define IDC_ALT_WHEEL            3133 /* Settings: "Mouse wheel in full-screen programs" combo (Do nothing, Send arrow keys) */
 

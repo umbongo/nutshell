@@ -234,18 +234,21 @@ void voice_mode_enables(int voice_on, int mode, int ptt_mode, VoiceModeEnables *
     out->speech = voice_on;
 }
 
-void voice_speech_enables(int speech_enabled, int engine, const char *provider,
+void voice_speech_enables(int speech_enabled, int engine, const VoiceAisProvider *p,
                           int key_shared, int uk_voice_installed, VoiceSpeechEnables *out)
 {
     memset(out, 0, sizeof(*out));
     if (!speech_enabled) return;
     const int ai = engine == VOICE_SPEECH_AI;
-    const int custom = provider && strcmp(provider, "custom") == 0;
+    const int custom = p && strcmp(p->id, "custom") == 0;
     out->speech = 1;
     out->ai_rows = ai;
     out->url = ai && custom;
+    out->base = ai && p && !custom;
     out->key = ai && !key_shared;
-    out->style = ai && custom;
+    out->model = ai && (!p || p->has_model);
+    out->style = ai;
+    out->style_on = ai && p && p->style;
     out->uk_line = !ai && !uk_voice_installed;
     out->privacy = ai;
 }
@@ -291,6 +294,7 @@ void voice_settings_default(Settings *s)
     (void)snprintf(s->voice_tts_provider, sizeof(s->voice_tts_provider), "%s",
                    VOICE_AIS_DEFAULT_PROVIDER);
     s->voice_tts_url[0] = '\0';
+    s->voice_tts_base[0] = '\0';
     s->tts_api_key[0] = '\0';
     s->tts_api_key_for[0] = '\0';
     s->tts_api_key_enc_preserved[0] = '\0';
@@ -384,6 +388,7 @@ uint64_t voice_settings_digest(const Settings *s)
     h = fnv_int(h, s->voice_speech_engine);
     h = fnv_str(h, s->voice_tts_provider);
     h = fnv_str(h, s->voice_tts_url);
+    h = fnv_str(h, s->voice_tts_base);
     h = fnv_str(h, s->tts_api_key);
     h = fnv_str(h, s->tts_api_key_for);
     h = fnv_str(h, s->voice_ai_voice);

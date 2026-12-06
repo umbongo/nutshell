@@ -3607,6 +3607,77 @@ int test_config_report_no_settings_object_all_missing(void)
     TEST_END();
 }
 
+int test_config_voice_tts_base_roundtrip(void)
+{
+    TEST_BEGIN();
+    Config *cfg = config_new_default();
+    ASSERT_STR_EQ(cfg->settings.voice_tts_base, "");
+    ASSERT_EQ(config_save(cfg, TMP_CFG), 0);
+    char *txt0 = cfg_read_text();
+    ASSERT_NOT_NULL(txt0);
+    ASSERT_TRUE(strstr(txt0, "\"voice_tts_base\": \"\"") != NULL);
+    free(txt0);
+    snprintf(cfg->settings.voice_tts_base, sizeof cfg->settings.voice_tts_base,
+             "https://uksouth.tts.speech.microsoft.com");
+    ASSERT_EQ(config_save(cfg, TMP_CFG), 0);
+    config_free(cfg);
+    Config *back = config_load(TMP_CFG);
+    ASSERT_NOT_NULL(back);
+    ASSERT_STR_EQ(back->settings.voice_tts_base, "https://uksouth.tts.speech.microsoft.com");
+    config_free(back);
+    remove(TMP_CFG);
+    TEST_END();
+}
+
+int test_config_voice_ai_voice_69_roundtrip(void)
+{
+    TEST_BEGIN();
+    static const char id[] = "speech:your-voice-name:cm04pf7az00061413w7kz5qxs:mjtkgbyuunvtybnsvbxd";
+    ASSERT_EQ(strlen(id), (size_t)69);
+    ASSERT_TRUE(sizeof(((Settings *)0)->voice_ai_voice) >= 128);
+    Config *cfg = config_new_default();
+    const char *volatile idp = id;      /* the field's size is the test, not the compiler's */
+    snprintf(cfg->settings.voice_ai_voice, sizeof cfg->settings.voice_ai_voice, "%s", idp);
+    ASSERT_STR_EQ(cfg->settings.voice_ai_voice, id);
+    ASSERT_EQ(config_save(cfg, TMP_CFG), 0);
+    config_free(cfg);
+    Config *back = config_load(TMP_CFG);
+    ASSERT_NOT_NULL(back);
+    ASSERT_STR_EQ(back->settings.voice_ai_voice, id);
+    config_free(back);
+    remove(TMP_CFG);
+    TEST_END();
+}
+
+int test_config_voice_tts_base_kept_at_load(void)
+{
+    TEST_BEGIN();
+    ASSERT_TRUE(cfg_write_text("{\"settings\": {\"voice_tts_provider\": \"mistral\", "
+                               "\"voice_tts_base\": \"https://eu.example.com/v1\"}, \"profiles\": []}"));
+    Config *c = config_load(TMP_CFG);
+    ASSERT_NOT_NULL(c);
+    ASSERT_STR_EQ(c->settings.voice_tts_provider, "mistral");
+    ASSERT_STR_EQ(c->settings.voice_tts_base, "https://eu.example.com/v1");
+    config_free(c);
+    remove(TMP_CFG);
+    TEST_END();
+}
+
+int test_config_voice_tts_base_missing_reported(void)
+{
+    TEST_BEGIN();
+    ASSERT_TRUE(cfg_write_text("{\"settings\": {\"font\": \"Consolas\"}, \"profiles\": []}"));
+    ConfigLoadReport rep;
+    Config *c = config_load_report(TMP_CFG, &rep);
+    ASSERT_NOT_NULL(c);
+    ASSERT_STR_EQ(c->settings.voice_tts_base, "");
+    ASSERT_TRUE(cfg_key_index("voice_tts_base") >= 0);
+    ASSERT_TRUE(cfg_report_has_missing(&rep, "voice_tts_base"));
+    config_free(c);
+    remove(TMP_CFG);
+    TEST_END();
+}
+
 int test_config_keys_match_saved_file(void)
 {
     TEST_BEGIN();
@@ -3623,7 +3694,12 @@ int test_config_keys_match_saved_file(void)
     size_t n = 0;
     const ConfigSettingKey *keys = config_setting_keys(&n);
     ASSERT_TRUE(n <= CFG_KEYS_MAX);
-    ASSERT_EQ(n, (size_t)74);
+    ASSERT_EQ(n, (size_t)75);
+    {
+        int iu = cfg_key_index("voice_tts_url");
+        ASSERT_TRUE(iu >= 0);
+        ASSERT_STR_EQ(keys[iu + 1].key, "voice_tts_base");
+    }
     /* the table plus the internal voice_defaults_rev marker, always last */
     ASSERT_EQ(vec_size(&jset->as.obj.keys), n + 1u);
     ASSERT_STR_EQ((const char *)vec_get(&jset->as.obj.keys, n), "voice_defaults_rev");

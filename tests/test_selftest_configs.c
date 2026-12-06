@@ -113,7 +113,8 @@ int test_selftest_conv_config_mode(void)
         ASSERT_NOT_NULL(f);
         if (f) { fwrite(t, 1, strlen(t), f); fclose(f); }
         free(t);
-        Config *c = config_load(tmp);
+        ConfigLoadReport rep;
+        Config *c = config_load_report(tmp, &rep);
         ASSERT_NOT_NULL(c);
         if (c) {
             ASSERT_TRUE(c->settings.voice_enabled);
@@ -122,12 +123,45 @@ int test_selftest_conv_config_mode(void)
             /* only the ai config speaks through the AI provider */
             int is_ai = strstr(cases[i].src, "voice-ai.config") != NULL;
             ASSERT_EQ(c->settings.voice_speech_engine, is_ai ? VOICE_SPEECH_AI : VOICE_SPEECH_WINDOWS);
+            ASSERT_EQ((int)rep.missing_count, 0);
+            ASSERT_STR_EQ(c->settings.voice_tts_base, "");
             if (is_ai) {
                 ASSERT_STR_EQ(c->settings.voice_tts_provider, "custom");
                 ASSERT_STR_EQ(c->settings.voice_tts_url, "http://127.0.0.1:9/v1");
                 ASSERT_STR_EQ(c->settings.voice_ai_tts_model, "kokoro");
                 ASSERT_STR_EQ(c->settings.voice_ai_voice, "bf_emma");
             }
+            config_free(c);
+        }
+        remove(tmp);
+    }
+    TEST_END();
+}
+
+/* A1 review: every shipped selftest config loads with nothing missing and an empty speech base. */
+int test_selftest_all_configs_clean(void)
+{
+    TEST_BEGIN();
+    static const char *const src[] = {
+        "tests/selftest/nutshell-ai-off.config", "tests/selftest/nutshell-ai-on.config",
+        "tests/selftest/nutshell-voice-ai.config", "tests/selftest/nutshell-voice-conv.config",
+        "tests/selftest/nutshell-voice-on.config"};
+    for (size_t i = 0; i < sizeof src / sizeof src[0]; i++) {
+        char *t = slurp(src[i]);
+        ASSERT_NOT_NULL(t);
+        if (!t) continue;
+        char tmp[256];
+        snprintf(tmp, sizeof tmp, "%s/p%ld_selftest_all_%zu.config", TEST_TMP_DIR, TEST_GETPID(), i);
+        FILE *f = test_fopen_private(tmp);
+        ASSERT_NOT_NULL(f);
+        if (f) { fwrite(t, 1, strlen(t), f); fclose(f); }
+        free(t);
+        ConfigLoadReport rep;
+        Config *c = config_load_report(tmp, &rep);
+        ASSERT_NOT_NULL(c);
+        if (c) {
+            ASSERT_EQ((int)rep.missing_count, 0);
+            ASSERT_STR_EQ(c->settings.voice_tts_base, "");
             config_free(c);
         }
         remove(tmp);

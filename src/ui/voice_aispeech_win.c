@@ -7,6 +7,7 @@
 #include <string.h>
 
 #include "voice_aispeech_win.h"
+#include "voice_ais_shapes.h"
 #include "voice_audio_win.h"
 #include "voice_tts_win.h"
 #include "voice_gate.h"
@@ -425,27 +426,28 @@ static long ais_fetch(void *job, const VoiceAisTarget *t, const char *key, const
     if (body == NULL) return VOICE_AIS_HR_RESOLVE;      /* a model or voice that cannot be sent */
 
     const size_t klen = key != NULL ? strlen(key) : 0;
-    char *auth = NULL;
     size_t auth_cap = 0;
-    if (klen > 0) {
-        auth_cap = klen + 32;
-        auth = (char *)malloc(auth_cap);
-        if (auth != NULL) snprintf(auth, auth_cap, "Authorization: Bearer %s", key);
+    char *auth = voice_ais_auth_line(t->auth, key, &auth_cap);
+    if (klen > 0 && auth == NULL) {
+        secure_zero(body, body_len + 1);
+        free(body);
+        /* a key byte that cannot go in a header cannot work; out of memory is passing */
+        return voice_ais_key_header_safe(key) ? VOICE_AIS_HR_NET : VOICE_AIS_HR_RESOLVE;
     }
-    const char *hdrs[3];
+    const char *hdrs[5];
     size_t nh = 0;
     if (auth != NULL) hdrs[nh++] = auth;
-    if (t->shape == VAIS_SHAPE_MISTRAL) hdrs[nh++] = "Accept: text/event-stream";
+    nh += voice_ais_shape_headers(t->shape, hdrs + nh, 4);
     hdrs[nh] = NULL;
 
     AisFetch *f = (AisFetch *)calloc(1, sizeof(*f));
     long r = VOICE_AIS_HR_NET;
-    if (f != NULL && (klen == 0 || auth != NULL)) {
+    if (f != NULL) {
         f->job = job;
         f->push = push;
         f->mistral = t->shape == VAIS_SHAPE_MISTRAL;
         f->started = GetTickCount64();
-        voice_wavs_init(&f->wav, f->mistral ? AIS_MISTRAL_RAW : VWS_RAW_NONE);
+        voice_wavs_init(&f->wav, f->mistral ? AIS_MISTRAL_RAW : voice_ais_shape_decoder(t->shape));
         sse_line_init(&f->sse);
         voice_ais_sse_init(&f->st);                      /* once per request: audio_seen is per stream */
 
@@ -454,9 +456,9 @@ static long ais_fetch(void *job, const VoiceAisTarget *t, const char *key, const
         int rc = -1;
         HINTERNET sess = voice_net_open(VNK_TTS);
         if (sess != NULL) {
-            rc = ai_http_post_stream_ex(sess, t->url, hdrs, body, body_len, AIS_RECV_MS,
-                                        fetch_stream_cb, f, &status, err, sizeof(err),
-                                        voice_ais_job_nc(job));
+            rc = ai_http_post_stream_ct_ex(sess, t->url, hdrs, voice_ais_shape_content_type(t->shape),
+                                           body, body_len, AIS_RECV_MS, fetch_stream_cb, f,
+                                           &status, err, sizeof(err), voice_ais_job_nc(job));
             WinHttpCloseHandle(sess);
         }
         secure_zero(err, sizeof(err));                    /* it may hold the server's reply body */

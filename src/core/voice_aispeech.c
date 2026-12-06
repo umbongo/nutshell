@@ -2,23 +2,19 @@
  * text, the bodies, the audio and the keys are user content. */
 #include "voice_aispeech.h"
 #include "voice_stt.h"
+#include "voice_ais_shapes.h"
 #include "base64.h"
 #include "json_scan.h"
 #include "json_validate.h"
 #include "secure_zero.h"
 #include "sse_line.h"
 #include "../config/json_parser.h"
+#include <ctype.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 
-#define MISTRAL_URL "https://api.mistral.ai/v1/audio/speech"
-#define MISTRAL_HOST "api.mistral.ai"
 #define SPEECH_SUFFIX "/audio/speech"
-/* What Mistral is asked for. R25: "pcm" (raw float32, 24 kHz mono) is the one-line
- * switch if the capture shows one WAV header per delta. */
-#define MISTRAL_FORMAT "wav"
-#define CUSTOM_FORMAT "wav"
 
 static const char *const k_mistral_models[] = {"voxtral-mini-tts-3-0", NULL};
 static const char *const k_mistral_voices[] = {
@@ -26,10 +22,36 @@ static const char *const k_mistral_voices[] = {
 static const char *const k_custom_models[] = {"kokoro", NULL};
 static const char *const k_custom_voices[] = {"bf_emma", "af_heart", NULL};
 
+static const char *const k_openai_models[] = {"gpt-4o-mini-tts", NULL};
+static const char *const k_openai_voices[] = {"marin", "cedar", "coral", "alloy", NULL};
+static const char *const k_silicon_models[] = {
+    "FunAudioLLM/CosyVoice2-0.5B", "fishaudio/fish-speech-1.5", "IndexTeam/IndexTTS-2", NULL};
+static const char *const k_silicon_voices[] = {"anna", "claire", "alex", "david", NULL};
+
+static const char *const k_azure_voices[] = {
+    "en-GB-SoniaNeural", "en-GB-RyanNeural", "en-GB-Ada:DragonHDLatestNeural",
+    "en-US-AvaMultilingualNeural", "zh-CN-XiaoxiaoNeural", "zh-CN-YunxiNeural", NULL};
+
+static const char *const k_eleven_models[] = {
+    "eleven_flash_v2_5", "eleven_v4", "eleven_multilingual_v2", NULL};
+static const char *const k_eleven_voices[] = {
+    "6WwXjDDEMyNmFG95zycZ", "WQP7cQUF5aAS6Axh5yaa", "BFd5oBc2DDna33pSi4Gf", NULL};
+
 static const VoiceAisProvider k_providers[] = {
-    {"mistral", "Mistral", "https://api.mistral.ai/v1", k_mistral_models, k_mistral_voices,
-     VAIS_SHAPE_MISTRAL, 1},
-    {"custom", "Custom", "", k_custom_models, k_custom_voices, VAIS_SHAPE_OPENAI, 0},
+    {"mistral", "Mistral", "https://api.mistral.ai/v1", SPEECH_SUFFIX, k_mistral_models,
+     k_mistral_voices, VAIS_SHAPE_MISTRAL, VAIS_AUTH_BEARER, 1, 1, 0, 0},
+    {"azure", "Azure AI Speech", "https://eastus.tts.speech.microsoft.com",
+     "/cognitiveservices/v1", NULL, k_azure_voices, VAIS_SHAPE_AZURE, VAIS_AUTH_AZURE, 1, 0, 0, 0},
+    {"elevenlabs", "ElevenLabs", "https://api.elevenlabs.io/v1",
+     "/text-to-speech/{voice}/stream?output_format=pcm_24000", k_eleven_models, k_eleven_voices,
+     VAIS_SHAPE_ELEVEN, VAIS_AUTH_XI, 1, 1, 0, 0},
+    {"openai", "OpenAI", "https://api.openai.com/v1", SPEECH_SUFFIX, k_openai_models,
+     k_openai_voices, VAIS_SHAPE_OPENAI, VAIS_AUTH_BEARER, 1, 1, 1, VAIS_F_STYLE_GPT_ONLY},
+    {"siliconflow", "SiliconFlow", "https://api.siliconflow.com/v1", SPEECH_SUFFIX,
+     k_silicon_models, k_silicon_voices, VAIS_SHAPE_OPENAI, VAIS_AUTH_BEARER, 1, 1, 0,
+     VAIS_F_RATE_24K | VAIS_F_MODEL_VOICE},
+    {"custom", "Custom", "", SPEECH_SUFFIX, k_custom_models, k_custom_voices, VAIS_SHAPE_OPENAI,
+     VAIS_AUTH_BEARER, 0, 1, 1, 0},
 };
 
 const VoiceAisProvider *voice_ais_providers(size_t *n)
@@ -106,6 +128,156 @@ static int base_unreadable(const char *url)
     return 0;
 }
 
+static int prefix_ieq(const char *a, const char *lit, size_t n)
+{
+    for (size_t i = 0; i < n; i++)
+        if (tolower((unsigned char)a[i]) != lit[i]) return 0;
+    return 1;
+}
+
+static int ends_with_n(const char *s, size_t n, const char *suf)
+{
+    size_t m = strlen(suf);
+    return m > 0 && n >= m && memcmp(s + n - m, suf, m) == 0;
+}
+
+int voice_ais_base_normalise(const char *in, const char *suffix, int canon, char *out, size_t cap)
+{
+    char buf[1024];
+    if (!in || !out || cap == 0) return 0;
+    out[0] = '\0';
+    while (*in == ' ' || *in == '\t' || *in == '\r' || *in == '\n') in++;
+    size_t n = strlen(in);
+    while (n > 0 && (in[n - 1] == ' ' || in[n - 1] == '\t' || in[n - 1] == '\r' || in[n - 1] == '\n')) n--;
+    if (n == 0 || n >= sizeof buf) return 0;
+    memcpy(buf, in, n);
+    buf[n] = '\0';
+    size_t scheme = 0;
+    if (n >= 8 && prefix_ieq(buf, "https://", 8)) scheme = 8;
+    else if (n >= 7 && prefix_ieq(buf, "http://", 7)) scheme = 7;
+    else return 0;
+    size_t auth_end = scheme + strcspn(buf + scheme, "/");
+    for (size_t i = 0; i < auth_end; i++) buf[i] = (char)tolower((unsigned char)buf[i]);
+    /* the endpoint tail: trailing '/', then the known speech and transcription suffixes, then
+     * the provider's own */
+    int templ = suffix && (strchr(suffix, '{') || strchr(suffix, '?'));
+    /* a template is searched for with its trailing '/', so that is stripped after the cut */
+    if (!templ)
+        while (n > auth_end && buf[n - 1] == '/') buf[--n] = '\0';
+    if (templ) {
+        char fixed[128];
+        size_t f = strcspn(suffix, "{?");
+        if (f > 0 && f < sizeof fixed) {
+            memcpy(fixed, suffix, f);
+            fixed[f] = '\0';
+            char *hit = strstr(buf + auth_end, fixed);
+            /* what follows the fixed part must be empty or "<id>" + the template's own next
+             * segment ("/stream"): a proxy path that only holds "/text-to-speech/" is a base */
+            if (hit) {
+                const char *close = strchr(suffix, '}');
+                char mid[32];
+                size_t ml = 0;
+                if (close) {
+                    const char *m = close + 1;
+                    ml = strcspn(m, "?");
+                    if (ml >= sizeof mid) ml = 0;
+                    memcpy(mid, m, ml);
+                }
+                mid[ml] = '\0';
+                const char *rest = hit + f;
+                if (*rest && (ml == 0 || !strstr(rest, mid))) hit = NULL;
+            }
+            if (hit) {
+                n = (size_t)(hit - buf);
+                buf[n] = '\0';
+            } else if (f > 1 && fixed[f - 1] == '/' &&
+                       n - auth_end >= f - 1 && memcmp(buf + n - (f - 1), fixed, f - 1) == 0) {
+                n -= f - 1;                  /* "…/text-to-speech" with no slash */
+                buf[n] = '\0';
+            }
+        }
+    } else {
+        static const char *const known[] = {"/audio/transcriptions", "/audio/speech"};
+        int cut = 0;
+        for (size_t i = 0; i < 2 && !cut; i++)
+            if (n - auth_end >= strlen(known[i]) && ends_with_n(buf, n, known[i])) {
+                n -= strlen(known[i]);
+                cut = 1;
+            }
+        if (!cut && suffix && ends_with_n(buf, n, suffix) && n - strlen(suffix) >= auth_end)
+            n -= strlen(suffix);
+        buf[n] = '\0';
+    }
+    while (n > auth_end && buf[n - 1] == '/') buf[--n] = '\0';
+    auth_end = scheme + strcspn(buf + scheme, "/");
+    if (auth_end == scheme || buf[scheme] == ':') return 0;      /* no host */
+    if (canon) {
+        char tail[1024];
+        size_t tl = strlen(buf + auth_end);
+        memcpy(tail, buf + auth_end, tl + 1);
+        char *colon = memchr(buf + scheme, ':', auth_end - scheme);
+        if (colon && colon == buf + auth_end - 1) { buf[--auth_end] = '\0'; colon = NULL; }
+        if (!colon) {
+            const char *port = scheme == 8 ? ":443" : ":80";
+            size_t pl = strlen(port);
+            if (auth_end + pl + tl + 1 > sizeof buf) return 0;
+            memcpy(buf + auth_end, port, pl);
+            memcpy(buf + auth_end + pl, tail, tl + 1);
+        }
+    }
+    size_t len = strlen(buf);
+    if (len + 1 > cap) return 0;
+    memcpy(out, buf, len + 1);
+    return 1;
+}
+
+int voice_ais_same_origin(const char *url_a, const char *url_b)
+{
+    char a[1024], b[1024];
+    if (!voice_ais_base_normalise(url_a, NULL, 1, a, sizeof a) ||
+        !voice_ais_base_normalise(url_b, NULL, 1, b, sizeof b)) return 0;
+    size_t sa = a[4] == 's' ? 8 : 7, sb = b[4] == 's' ? 8 : 7;
+    size_t la = sa + strcspn(a + sa, "/"), lb = sb + strcspn(b + sb, "/");
+    return la == lb && memcmp(a, b, la) == 0;
+}
+
+int voice_ais_set_provider(Settings *s, const char *id)
+{
+    if (!s || !id || !voice_ais_provider_find(id)) return 0;
+    if (strcmp(s->voice_tts_provider, id) == 0) return 0;
+    snprintf(s->voice_tts_provider, sizeof s->voice_tts_provider, "%s", id);
+    s->voice_tts_base[0] = '\0';
+    s->voice_ai_voice[0] = '\0';
+    s->voice_ai_tts_model[0] = '\0';
+    return 1;
+}
+
+/* The base a built-in provider sends to: the typed one, else its default. */
+static const char *builtin_base(const Settings *s, const VoiceAisProvider *p)
+{
+    return blank(s->voice_tts_base) ? p->base : s->voice_tts_base;
+}
+
+void voice_ais_save_normalise(Settings *s)
+{
+    if (!s) return;
+    const VoiceAisProvider *p = voice_ais_provider_find(s->voice_tts_provider);
+    if (!p || strcmp(p->id, "custom") == 0) return;
+    char a[CFG_STR_MAX], b[CFG_STR_MAX];
+    if (blank(s->voice_tts_base)) {
+        s->voice_tts_base[0] = '\0';
+    } else if (voice_ais_base_normalise(s->voice_tts_base, p->suffix, 1, a, sizeof a) &&
+               voice_ais_base_normalise(p->base, p->suffix, 1, b, sizeof b) && strcmp(a, b) == 0) {
+        s->voice_tts_base[0] = '\0';
+    } else if (voice_ais_base_normalise(s->voice_tts_base, p->suffix, 0, a, sizeof a)) {
+        snprintf(s->voice_tts_base, sizeof s->voice_tts_base, "%s", a);
+    }
+    if (p->voices && p->voices[0] && strcmp(s->voice_ai_voice, p->voices[0]) == 0)
+        s->voice_ai_voice[0] = '\0';
+    if (p->models && p->models[0] && strcmp(s->voice_ai_tts_model, p->models[0]) == 0)
+        s->voice_ai_tts_model[0] = '\0';
+}
+
 void voice_ais_binding(const Settings *s, char *out, size_t cap)
 {
     if (!out || cap == 0) return;
@@ -113,13 +285,18 @@ void voice_ais_binding(const Settings *s, char *out, size_t cap)
     if (!s) return;
     const VoiceAisProvider *p = voice_ais_provider_find(s->voice_tts_provider);
     if (!p) return;
-    if (strcmp(p->id, "mistral") == 0) {
-        if (cap > strlen("mistral")) memcpy(out, "mistral", sizeof "mistral");
-        return;
-    }
     char base[CFG_STR_MAX];
-    if (!voice_base_url_normalise(s->voice_tts_url, base, sizeof base)) return;
-    int n = snprintf(out, cap, "custom %s", base);
+    int n;
+    if (strcmp(p->id, "custom") == 0) {
+        if (!voice_base_url_normalise(s->voice_tts_url, base, sizeof base)) return;
+        n = snprintf(out, cap, "custom %s", base);
+    } else {
+        char dflt[CFG_STR_MAX];
+        if (!voice_ais_base_normalise(builtin_base(s, p), p->suffix, 1, base, sizeof base) ||
+            !voice_ais_base_normalise(p->base, p->suffix, 1, dflt, sizeof dflt)) return;
+        n = strcmp(base, dflt) == 0 ? snprintf(out, cap, "%s", p->id)
+                                    : snprintf(out, cap, "%s %s", p->id, base);
+    }
     if (n < 0 || (size_t)n >= cap) out[0] = '\0';   /* never a cut binding */
 }
 
@@ -136,6 +313,8 @@ int voice_ais_key_shared(const Settings *s)
         if (!voice_base_url_normalise(s->voice_tts_url, a, sizeof a)) return VAIS_KEY_OWN;
         if (!voice_base_url_normalise(st.url, b, sizeof b)) return VAIS_KEY_OWN;
         if (strcmp(a, b) != 0) return VAIS_KEY_OWN;
+    } else if (!voice_ais_same_origin(builtin_base(s, p), st.url)) {
+        return VAIS_KEY_OWN;      /* the same provider at another host: its key does not go there */
     }
     return st.key_from_chat ? VAIS_KEY_CHAT : VAIS_KEY_STT;
 }
@@ -167,6 +346,29 @@ int voice_ais_key_save_decision(int *touched, const char *typed_for, const char 
     return 0;
 }
 
+/* 1 to 63 of [A-Za-z0-9_-]: an ElevenLabs voice ID goes into the URL path. */
+static int eleven_voice_ok(const char *v)
+{
+    size_t n = strlen(v);
+    if (n < 1 || n > 63) return 0;
+    for (size_t i = 0; i < n; i++) {
+        char c = v[i];
+        if (!((c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') ||
+              c == '_' || c == '-')) return 0;
+    }
+    return 1;
+}
+
+/* 1 when the key binding does not fit: no own key could ever match it. That matters only when
+ * an own key is the one in use and one is typed; a keyless server, or one that shares the
+ * speech-to-text or chat key, never reads the binding. */
+static int binding_too_long(const Settings *s)
+{
+    char bind[CFG_STR_MAX];
+    voice_ais_binding(s, bind, sizeof bind);
+    return bind[0] == '\0' && voice_ais_key_shared(s) == VAIS_KEY_OWN && s->tts_api_key[0];
+}
+
 int voice_ais_resolve(const Settings *s, VoiceAisTarget *t, char *err, size_t cap)
 {
     if (!s || !t) return 0;
@@ -178,7 +380,7 @@ int voice_ais_resolve(const Settings *s, VoiceAisTarget *t, char *err, size_t ca
     int custom = strcmp(p->id, "custom") == 0;
     if (custom) {
         char base[512];
-        if (blank(s->voice_tts_url)) { put_err(err, cap, "Enter the speech Base URL"); return 0; }
+        if (blank(s->voice_tts_url)) { put_err(err, cap, "Enter the Custom server URL"); return 0; }
         if (!voice_base_url_normalise(s->voice_tts_url, base, sizeof base) ||
             base_unreadable(base) ||
             snprintf(t->url, sizeof t->url, "%s" SPEECH_SUFFIX, base) >= (int)sizeof t->url) {
@@ -186,12 +388,7 @@ int voice_ais_resolve(const Settings *s, VoiceAisTarget *t, char *err, size_t ca
             return 0;
         }
         url_host(base, t->host, sizeof t->host);
-        char bind[CFG_STR_MAX];
-        voice_ais_binding(s, bind, sizeof bind);
-        /* "custom " + base does not fit: no own key could ever match. That matters only when an
-         * own key is the one in use and one is typed; a keyless server, or one that shares the
-         * speech-to-text or chat key, never reads the binding. */
-        if (bind[0] == '\0' && voice_ais_key_shared(s) == VAIS_KEY_OWN && s->tts_api_key[0]) {
+        if (binding_too_long(s)) {
             put_err(err, cap, "The speech Base URL is too long");
             return 0;
         }
@@ -210,13 +407,55 @@ int voice_ais_resolve(const Settings *s, VoiceAisTarget *t, char *err, size_t ca
             t->send_instructions = 1;
         }
     } else {
-        snprintf(t->url, sizeof t->url, "%s", MISTRAL_URL);
-        snprintf(t->host, sizeof t->host, "%s", MISTRAL_HOST);
+        char base[512];
+        if (!voice_ais_base_normalise(builtin_base(s, p), p->suffix, 0, base, sizeof base) ||
+            base_unreadable(base) ||
+            strlen(base) + strlen(p->suffix) >= sizeof t->url) {
+            put_err(err, cap, "The speech Base URL is not valid");
+            return 0;
+        }
+        url_host(base, t->host, sizeof t->host);
+        if (binding_too_long(s)) {
+            put_err(err, cap, "The speech Base URL is too long");
+            return 0;
+        }
+        /* a provider without a model row (Azure) has no model, whatever the setting holds */
         snprintf(t->model, sizeof t->model, "%s",
-                 s->voice_ai_tts_model[0] ? s->voice_ai_tts_model : p->models[0]);
+                 !p->has_model ? ""
+                               : s->voice_ai_tts_model[0] ? s->voice_ai_tts_model
+                                                          : (p->models ? p->models[0] : ""));
         snprintf(t->voice, sizeof t->voice, "%s",
                  s->voice_ai_voice[0] ? s->voice_ai_voice : p->voices[0]);
+        if (strstr(p->suffix, "{voice}") && !eleven_voice_ok(t->voice)) {   /* the voice is in the path */
+            put_err(err, cap, "Enter an ElevenLabs voice ID");
+            return 0;
+        }
+        {   /* "{voice}" in the suffix is the voice; the voice was checked for the path */
+            const char *ph = strstr(p->suffix, "{voice}");
+            if (ph) {
+                size_t head = (size_t)(ph - p->suffix);
+                if (snprintf(t->url, sizeof t->url, "%s%.*s%s%s", base, (int)head, p->suffix,
+                             t->voice, ph + 7) >= (int)sizeof t->url) {
+                    put_err(err, cap, "The speech Base URL is not valid");
+                    return 0;
+                }
+            } else {
+                snprintf(t->url, sizeof t->url, "%s%s", base, p->suffix);
+            }
+        }
+        if (p->shape == VAIS_SHAPE_AZURE &&
+            !voice_ais_voice_locale(t->voice, t->lang, sizeof t->lang))
+            snprintf(t->lang, sizeof t->lang, "en-US");     /* spec 6.4 */
+        /* OpenAI documents instructions for its gpt- models only; any other model drops the
+         * style silently (spec 6.1). */
+        if (p->style && !blank(s->voice_ai_style) &&
+            (!(p->flags & VAIS_F_STYLE_GPT_ONLY) || strncmp(t->model, "gpt-", 4) == 0)) {
+            snprintf(t->style, sizeof t->style, "%s", s->voice_ai_style);
+            t->send_instructions = 1;
+        }
     }
+    t->auth = p->auth;
+    t->flags = p->flags;
     t->key_from = (VoiceAisKey)voice_ais_key_shared(s);
     if (p->needs_key && voice_ais_key(s, t)[0] == '\0') {
         /* A shared key is the speech-to-text one; the speech key row is hidden then (R13). */
@@ -227,92 +466,13 @@ int voice_ais_resolve(const Settings *s, VoiceAisTarget *t, char *err, size_t ca
     return 1;
 }
 
-/* ---- request bodies ---- */
-
-typedef struct { char *buf; size_t cap; size_t pos; int ok; } Out;
-
-static void out_lit(Out *o, const char *lit)
-{
-    size_t n = strlen(lit);
-    if (!o->ok || o->pos + n >= o->cap) { o->ok = 0; return; }
-    memcpy(o->buf + o->pos, lit, n);
-    o->pos += n;
-}
-
-/* A quoted, escaped JSON string. */
-static void out_str(Out *o, const char *s, size_t n)
-{
-    if (!o->ok) return;
-    size_t np = json_escape_string(s, n, o->buf, o->cap, o->pos, 1);
-    if (np == 0) { o->ok = 0; return; }
-    o->pos = np;
-}
-
-static int has_crlf(const char *s)
-{
-    return strchr(s, '\r') != NULL || strchr(s, '\n') != NULL;
-}
-
-char *voice_ais_body(const VoiceAisTarget *t, const char *text, size_t len, size_t *out_len)
-{
-    if (!t || (!text && len)) return NULL;
-    if (has_crlf(t->model) || has_crlf(t->voice)) return NULL;
-    size_t style_len = strlen(t->style);
-    size_t model_len = strlen(t->model), voice_len = strlen(t->voice);
-    if (len > (size_t)1 << 28) return NULL;
-    char *mapped = (char *)malloc(len + 1);
-    if (!mapped) return NULL;
-    for (size_t i = 0; i < len; i++) {
-        char c = text[i];
-        mapped[i] = c == '[' ? '(' : c == ']' ? ')' : c;
-    }
-    Out o;
-    o.cap = 6 * (len + model_len + voice_len + style_len) + 256;
-    o.buf = (char *)malloc(o.cap);
-    o.pos = 0;
-    o.ok = o.buf != NULL;
-    if (o.ok) {
-        if (t->shape == VAIS_SHAPE_MISTRAL) {
-            out_lit(&o, "{\"model\":");
-            out_str(&o, t->model, model_len);
-            out_lit(&o, ",\"input\":");
-            out_str(&o, mapped, len);
-            out_lit(&o, ",\"voice_id\":");
-            out_str(&o, t->voice, voice_len);
-            out_lit(&o, ",\"response_format\":\"" MISTRAL_FORMAT "\",\"stream\":true}");
-        } else {
-            out_lit(&o, "{\"model\":");
-            out_str(&o, t->model, model_len);
-            out_lit(&o, ",\"voice\":");
-            out_str(&o, t->voice, voice_len);
-            out_lit(&o, ",\"input\":");
-            out_str(&o, mapped, len);
-            out_lit(&o, ",\"response_format\":\"" CUSTOM_FORMAT "\"");
-            if (t->send_instructions && style_len) {
-                out_lit(&o, ",\"instructions\":");
-                out_str(&o, t->style, style_len);
-            }
-            out_lit(&o, "}");
-        }
-    }
-    secure_zero(mapped, len);
-    free(mapped);
-    if (!o.ok) {
-        if (o.buf) { secure_zero(o.buf, o.cap); free(o.buf); }
-        return NULL;
-    }
-    o.buf[o.pos] = '\0';
-    if (out_len) *out_len = o.pos;
-    return o.buf;
-}
-
 /* ---- failures ---- */
 
 int voice_ais_failure_fatal(long hr)
 {
     return hr == VOICE_AIS_HR_RESOLVE || hr == VOICE_AIS_HR_FORMAT ||
            (hr >= 300 && hr <= 399) ||                   /* a redirect: the Base URL is wrong */
-           hr == 400 || hr == 401 || hr == 403 || hr == 404 || hr == 422;
+           hr == 400 || hr == 401 || hr == 403 || hr == 404 || hr == 415 || hr == 422;
 }
 
 long voice_ais_decoder_failure(int format_err, int notwav_err, uint64_t frames_decoded)
@@ -330,6 +490,7 @@ void voice_ais_failure_reason(long hr, const char *resolve_err, char *out, size_
 void voice_ais_failure_reason_for(const char *provider, long hr, const char *resolve_err,
                                   char *out, size_t cap)
 {
+    (void)provider;
     if (!out || cap == 0) return;
     switch (hr) {
     case 401:
@@ -361,10 +522,7 @@ void voice_ais_failure_reason_for(const char *provider, long hr, const char *res
         break;
     default:
         if (hr >= 300 && hr <= 399) {
-            /* Mistral has no Base URL row to check */
-            int mistral = provider && strcmp(provider, "mistral") == 0;
-            snprintf(out, cap, "the server redirected the request (HTTP %ld)%s", hr,
-                     mistral ? "" : ": check the Base URL");
+            snprintf(out, cap, "the server redirected the request (HTTP %ld): check the Base URL", hr);
         }
         else if (hr > 0) snprintf(out, cap, "the speech provider returned HTTP %ld", hr);
         else snprintf(out, cap, "the speech request failed");

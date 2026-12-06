@@ -1294,6 +1294,10 @@ Open, in priority order:
 - [ ] Classifier, ANSI-C inside a double-quoted `${...}` is not decoded (re-review of e95e29c, Open item 1; unmarked on `main` too): `cat "${x:-$'/etc/sh\x61dow'}"` and `cat "${x:-$'.e\x6ev'}"` are READ with no marker, though bash 5.3.9 reads the secret. Fix idea: a third extra reading that opens `$'` whatever the double-quote state.
 - [ ] Classifier, a letter brace sequence the parser refuses for length is read literally (re-review of e95e29c, Open item 2; unmarked on `main` too): `cat /etc/shado{w..w..0000000001}` and `cat .en{v..v..0000000001}` are READ with no marker. Fix idea: mark a `{a..b..N}` body with letter ends that was refused for length.
 
+- [ ] Remove the OpenAI speech row after 2027-01-06, when OpenAI shuts down `gpt-4o-mini-tts` (spec `2026-12-05-tts-providers-design.md` §12 Q1, §13).
+- [ ] TTS providers Part B (Google Cloud, Gemini, MiniMax, Qwen; plan `docs/superpowers/plans/2026-12-05-tts-providers.md`). Part A (Azure, ElevenLabs, OpenAI, SiliconFlow; v1.3.22) is built; its Windows checks are in `docs/test-log/v1.3.22-tts-providers-a.md`.
+- [ ] Windows checks for TTS providers Part A: the first real call per provider, Mistral after the upgrade, the Voice page's look and the clear-text warning, all in `docs/test-log/v1.3.22-tts-providers-a.md`.
+
 Process (CLAUDE.md): hand off wherever possible; Opus orchestrates a multi-step
 package and reviews diffs, Sonnet writes code and tests, the main session keeps the
 decisions and reads the diff in full; `gh pr merge N --merge --auto` merges at once

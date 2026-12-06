@@ -2,6 +2,7 @@
 #include <string.h>
 #include "test_framework.h"
 #include "../src/core/voice_wavstream.h"
+#include "../src/core/voice_aispeech.h"
 
 /* ---- helpers: little-endian writers and a WAV builder ---- */
 static size_t p16(unsigned char *b, size_t o, unsigned v)
@@ -610,5 +611,87 @@ int test_vwav_after_end_decision(void)
             ASSERT_EQ(voice_wavs_after_end(&w, 1), VWS_AFTER_CONTINUE);
         }
     }
+    TEST_END();
+}
+
+/* ---- VWS_RAW_S16_MONO: raw 16-bit little-endian PCM, no header ---- */
+
+static size_t mk_s16(unsigned char *b, size_t count)
+{
+    size_t o = 0, i;
+    for (i = 0; i < count; i++) o = p16(b, o, (unsigned)((i * 3001) & 0xFFFF));
+    return o;
+}
+
+int test_wavs_s16_odd_feeds(void)
+{
+    TEST_BEGIN();
+    unsigned char b[20];
+    int16_t all[16];
+    static const size_t piece[] = { 1, 3, 5, 11 };
+    size_t o = mk_s16(b, 10), k, i;
+    for (k = 0; k < sizeof piece / sizeof piece[0]; k++) {
+        VoiceWavStream w;
+        voice_wavs_init(&w, VWS_RAW_S16_MONO);
+        ASSERT_EQ(voice_wavs_state(&w), VWS_DATA);
+        ASSERT_EQ(feed_all(&w, b, o, piece[k], all, 16), 10);
+        for (i = 0; i < 10; i++) ASSERT_EQ(all[i], (int16_t)(uint16_t)((i * 3001) & 0xFFFF));
+        ASSERT_EQ(voice_wavs_frames(&w), 10);
+        ASSERT_EQ(voice_wavs_finish_ok(&w), 1);
+    }
+    TEST_END();
+}
+
+int test_wavs_s16_half_frame(void)
+{
+    TEST_BEGIN();
+    unsigned char b[20];
+    int16_t out[16];
+    VoiceWavStream w;
+    mk_s16(b, 10);
+    voice_wavs_init(&w, VWS_RAW_S16_MONO);
+    ASSERT_EQ(voice_wavs_feed(&w, b, 7, out, voice_wavs_out_max(7)), 3);
+    ASSERT_EQ(voice_wavs_finish_ok(&w), 0);
+    /* the missing byte completes it */
+    ASSERT_EQ(voice_wavs_feed(&w, b + 7, 1, out, voice_wavs_out_max(1)), 1);
+    ASSERT_EQ(voice_wavs_finish_ok(&w), 1);
+    TEST_END();
+}
+
+int test_wavs_s16_riff_window(void)
+{
+    TEST_BEGIN();
+    unsigned char b[40];
+    int16_t out[40];
+    VoiceWavStream w;
+    size_t o = 0;
+    memset(b, 0x11, sizeof b);
+    memcpy(b + 10, "RIFF", 4);
+    memcpy(b + 18, "WAVE", 4);
+    o = 22;
+    voice_wavs_init(&w, VWS_RAW_S16_MONO);
+    voice_wavs_feed(&w, b, 14, out, voice_wavs_out_max(14));      /* "RIFF" fed, the rest not */
+    ASSERT_EQ(voice_wavs_state(&w), VWS_DATA);
+    ASSERT_EQ(voice_wavs_feed(&w, b + 14, o - 14, out, voice_wavs_out_max(o - 14)), 0);
+    ASSERT_EQ(voice_wavs_state(&w), VWS_ERROR);
+    ASSERT_STR_EQ(voice_wavs_error(&w), "second WAV header");
+    TEST_END();
+}
+
+int test_wavs_s16_frames(void)
+{
+    TEST_BEGIN();
+    static unsigned char b[48000];
+    static int16_t out[24100];
+    VoiceWavStream w;
+    size_t i, got = 0;
+    memset(b, 0x22, sizeof b);
+    voice_wavs_init(&w, VWS_RAW_S16_MONO);
+    for (i = 0; i < sizeof b; i += 4000)
+        got += voice_wavs_feed(&w, b + i, 4000, out + got, voice_wavs_out_max(4000));
+    ASSERT_EQ(got, 24000);
+    ASSERT_EQ(voice_wavs_frames(&w), 24000);
+    ASSERT_EQ(voice_ais_frames_over(voice_wavs_frames(&w), 0, 24000), 0);
+    ASSERT_EQ(voice_ais_frames_over(voice_wavs_frames(&w), 1, 24000), 1);
     TEST_END();
 }

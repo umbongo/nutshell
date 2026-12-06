@@ -2,6 +2,7 @@
 #define NUTSHELL_VOICE_CONFIG_H
 
 #include "../config/config.h"
+#include "voice_aispeech.h"
 #include <stddef.h>
 #include <stdint.h>
 
@@ -88,13 +89,16 @@ typedef struct { int key_mode; int mic_delay; int auto_send; int conversation; i
 void voice_mode_enables(int voice_on, int mode, int ptt_mode, VoiceModeEnables *out);
 /* What the Voice page's speech rows do for the page's own state (not the saved one).
  * speech_enabled: the Speech section is live (Voice on, either mode).
- * speech: the Speech row is enabled. The rest are shown while 1: ai_rows (provider,
- * AI voice, AI speech model, Play sample's AI path), url (Custom only), key (not while the
- * speech-to-text key is shared), style (Custom only), uk_line (Windows speech, no British
- * woman's voice installed), privacy (whenever the AI rows are). An unknown provider keeps
- * the AI rows and shows neither url nor style. */
-typedef struct { int speech, ai_rows, url, key, style, uk_line, privacy; } VoiceSpeechEnables;
-void voice_speech_enables(int speech_enabled, int engine, const char *provider,
+ * speech: the Speech row is enabled. The rest are shown while 1: ai_rows (provider, AI voice,
+ * Play sample's AI path), url (Custom's row, Custom only), base (the built-in Base URL row,
+ * any built-in), key (not while the speech-to-text key is shared), model (the entry's
+ * has_model; 1 for NULL), style (the style row shows: = ai_rows), style_on (it is enabled:
+ * the entry's style; 0 for NULL, which greys it out but keeps it visible), uk_line (Windows
+ * speech, no British woman's voice installed), privacy (whenever the AI rows are).
+ * p: the page's provider entry, NULL for an unknown id: it keeps the AI rows and shows
+ * neither url nor base. Never reads a model name. */
+typedef struct { int speech, ai_rows, url, base, key, model, style, style_on, uk_line, privacy; } VoiceSpeechEnables;
+void voice_speech_enables(int speech_enabled, int engine, const VoiceAisProvider *p,
                           int key_shared, int uk_voice_installed, VoiceSpeechEnables *out);
 int voice_gain_clamp(int db);                   /* into VOICE_GAIN_MIN_DB..VOICE_GAIN_MAX_DB */
 void voice_gain_label(int db, char *out, size_t cap); /* "+12 dB" "0 dB" "-12 dB" */

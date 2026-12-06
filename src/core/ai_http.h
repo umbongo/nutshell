@@ -118,6 +118,16 @@ int ai_http_post_stream_ex(void *session, const char *url, const char * const *h
                            int *status_out, char *error, size_t error_size,
                            AiNetCancel *nc);
 
+/* ai_http_post_stream_ex with a content type: _ex is this call with "application/json".
+ * A content type that is NULL, empty, over 200 bytes or holds a CR or LF is refused before
+ * anything is sent, with the error "Invalid content type" (status 0, rc -1). A NULL session
+ * still fails with "No session" first. Exactly one Content-Type header is sent. */
+int ai_http_post_stream_ct_ex(void *session, const char *url, const char * const *headers,
+                              const char *content_type, const char *body, size_t body_len,
+                              int recv_ms, AiStreamCallback cb, void *userdata,
+                              int *status_out, char *error, size_t error_size,
+                              AiNetCancel *nc);
+
 /* TEST-ONLY seam: while on, the redirect-policy option of ai_http_post_stream_ex and of
  * ai_http_post_ct_ex (the calls on a caller's session) is reported as refused (a no-op off
  * Windows). */

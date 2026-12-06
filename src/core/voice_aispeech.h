@@ -13,17 +13,25 @@
 #include <stdint.h>
 #include "../config/config.h"
 
-typedef enum { VAIS_SHAPE_OPENAI = 0, VAIS_SHAPE_MISTRAL } VoiceAisShape;
+typedef enum { VAIS_SHAPE_OPENAI = 0, VAIS_SHAPE_MISTRAL, VAIS_SHAPE_AZURE, VAIS_SHAPE_ELEVEN } VoiceAisShape;
 typedef enum { VAIS_KEY_OWN = 0, VAIS_KEY_STT, VAIS_KEY_CHAT } VoiceAisKey;
 
+typedef enum { VAIS_AUTH_BEARER = 0, VAIS_AUTH_GOOG, VAIS_AUTH_AZURE, VAIS_AUTH_XI } VoiceAisAuth;
+#define VAIS_F_RATE_24K    1u   /* OPENAI body adds "sample_rate":24000 (SiliconFlow) */
+#define VAIS_F_MODEL_VOICE 2u   /* a voice without ':' is sent as "<model>:<voice>" (SiliconFlow) */
+#define VAIS_F_STYLE_GPT_ONLY 4u /* the style is sent only with a "gpt-" model (OpenAI, spec 6.1) */
+
 typedef struct {
-    const char *id;                  /* "mistral" "custom" */
-    const char *label;               /* "Mistral" "Custom" */
-    const char *base;                /* default base URL, "" for custom */
-    const char *const *models;       /* NULL-terminated seeds; Mistral's [0] is its default */
-    const char *const *voices;       /* NULL-terminated seeds; Mistral's [0] is its default */
+    const char *id, *label, *base;
+    const char *suffix;               /* appended to the base; "{voice}" is replaced by the voice */
+    const char *const *models;        /* NULL-terminated seeds; [0] is a built-in's default; Custom's are suggestions only */
+    const char *const *voices;
     VoiceAisShape shape;
-    int needs_key;                   /* 1: an empty key is a resolve error */
+    VoiceAisAuth auth;
+    int needs_key;                    /* every built-in 1, Custom 0 */
+    int has_model;                    /* the AI speech model row shows */
+    int style;                        /* the style box is enabled for this entry (spec 5) */
+    unsigned flags;                   /* VAIS_F_* */
 } VoiceAisProvider;
 
 const VoiceAisProvider *voice_ais_providers(size_t *n);
@@ -32,28 +40,33 @@ const VoiceAisProvider *voice_ais_provider_find(const char *id);   /* NULL for a
 typedef struct {
     char url[512];                   /* the full endpoint */
     char model[CFG_STR_MAX];
-    char voice[64];
-    char style[1024];                /* the typed style, Custom only */
-    char provider[16];               /* "mistral" "custom" */
+    char voice[128];
+    char style[1024];                /* the typed style, for an entry with p->style */
+    char provider[16];               /* "mistral" "custom" "openai" "azure" ... */
+    char lang[16];                   /* Azure: the voice's locale, "en-US" when it has none */
     char host[256];                  /* for the privacy line: host[:port] the text goes to */
     VoiceAisShape shape;
     VoiceAisKey key_from;
-    int send_instructions;           /* 1: Custom with a style typed */
+    VoiceAisAuth auth;
+    unsigned flags;                  /* VAIS_F_* of the provider */
+    int send_instructions;           /* 1: an entry with style, a style typed and, for VAIS_F_STYLE_GPT_ONLY, a gpt- model */
 } VoiceAisTarget;
 
 /* 1 and *t filled, or 0 with a user-facing reason in err (err may be NULL). The
- * reasons: "The speech provider is not known", "Enter the speech Base URL", "The
- * speech Base URL is not valid", "The speech Base URL is too long" (the key binding "custom "
- * + the base would not fit, and the speech key is its own and one is typed), "Enter the speech model your server uses", "Enter
- * the voice your server uses" and, when the provider needs a key and
- * voice_ais_key() gives "", "Enter a speech API key". An empty model or voice takes
- * Mistral's default; Custom has none. */
+ * reasons: "The speech provider is not known", "Enter the Custom server URL", "The
+ * speech Base URL is not valid", "The speech Base URL is too long" (any provider: the key binding
+ * would not fit CFG_STR_MAX, and the speech key is its own and one is typed), "Enter the speech
+ * model your server uses", "Enter the voice your server uses" (Custom only) and, when the
+ * provider needs a key and voice_ais_key() gives "", "Enter a speech API key". For a built-in,
+ * an empty voice takes voices[0] and an empty model takes models[0] (only when has_model);
+ * Custom has no default. */
 /* t->host (and t->provider, url, model, voice) are filled before a later error such as a
  * missing model or key, so the Settings privacy line can name the host even then. */
 int  voice_ais_resolve(const Settings *s, VoiceAisTarget *t, char *err, size_t cap);
 
-/* The provider binding of the speech key: "mistral", "custom <normalised base>" or
- * "" (unknown provider, an unusable Custom base, or a binding that does not fit
+/* The provider binding of the speech key: "<id>" for a built-in at its default base,
+ * "<id> <canonical base>" for a built-in at an edited base, "custom <normalised base>" for
+ * Custom, or "" (unknown provider, an unusable Custom base, or a binding that does not fit
  * cap, in which case "" and never a cut string). Bindings are compared whole. */
 void voice_ais_binding(const Settings *s, char *out, size_t cap);
 
@@ -68,7 +81,8 @@ int  voice_ais_key_save_decision(int *touched, const char *typed_for, const char
 
 /* The key the speech provider shares with the effective speech-to-text target: its
  * own key (VAIS_KEY_CHAT when it reads the AI assistant's, else VAIS_KEY_STT) when
- * the provider ids match (and for Custom the normalised bases), VAIS_KEY_OWN
+ * the provider ids match and the bases agree (Custom: the normalised bases; a built-in:
+ * voice_ais_same_origin), VAIS_KEY_OWN
  * otherwise or when that target does not resolve. Returns a VoiceAisKey. */
 int  voice_ais_key_shared(const Settings *s);
 
@@ -76,13 +90,25 @@ int  voice_ais_key_shared(const Settings *s);
  * equals the current binding exactly; "" otherwise (never NULL). */
 const char *voice_ais_key(const Settings *s, const VoiceAisTarget *t);
 
-/* The JSON body (heap; *out_len its length, out_len may be NULL), or NULL on bad
- * arguments, a CR or LF in the model or voice, or no memory. Mistral: model, input,
- * voice_id, response_format and stream:true. Custom: model, voice, input,
- * response_format "wav", and instructions when send_instructions and a style. In
- * the input, [ becomes ( and ] becomes ), byte for byte, so offsets stay valid; the
- * caller's text is not changed. */
-char *voice_ais_body(const VoiceAisTarget *t, const char *text, size_t len, size_t *out_len);
+/* Lower-cases the scheme and host and trims. Trailing '/' go first. A suffix with "{voice}" or
+ * "?" (the template branch) strips no known suffix: only its fixed part up to the first '{' or
+ * '?', with everything after it. Any other suffix (the plain branch) strips at most one tail:
+ * "/audio/transcriptions", else "/audio/speech", else `suffix`. Then trailing '/' again. With canon, the default
+ * port is made explicit (":443" https, ":80" http; an empty "h:" port too). 1, or 0 when the
+ * result is not http(s) with a host, or does not fit. */
+int  voice_ais_base_normalise(const char *in, const char *suffix, int canon, char *out, size_t cap);
+/* 1 when two http(s) URLs have the same canonical scheme, host and port. */
+int  voice_ais_same_origin(const char *url_a, const char *url_b);
+/* Sets voice_tts_provider to a known id. When it changed: voice_tts_base, voice_ai_voice and
+ * voice_ai_tts_model become "", and voice_ai_style is kept. 1 when changed; 0 for the same id,
+ * an unknown id or NULL (nothing touched). The one setter product code other than the
+ * Settings page uses (the AI settings tool, once it exists, spec 7.1). */
+int  voice_ais_set_provider(Settings *s, const char *id);
+/* For a built-in provider: voice_tts_base becomes "" when blank or canonically equal to the
+ * default; otherwise its normalised (canon = 0) form, or the raw text when that fails, so that
+ * resolve reports it. voice_ai_voice and voice_ai_tts_model equal to voices[0] or models[0]
+ * become "". Custom and unknown ids: untouched. */
+void voice_ais_save_normalise(Settings *s);
 
 /* Failures as VoiceTtsMsg.hr in an AI context; positive values are HTTP statuses. */
 #define VOICE_AIS_HR_NET     (-1L)   /* transport, passing */
@@ -91,7 +117,7 @@ char *voice_ais_body(const VoiceAisTarget *t, const char *text, size_t len, size
 #define VOICE_AIS_HR_DEVICE  (-4L)   /* render lost or pre-empted while playing: passing */
 #define VOICE_AIS_HR_STREAM  (-5L)   /* a stream failure of R32: passing */
 
-/* 1 for a setting that cannot work: RESOLVE, FORMAT, 400, 401, 403, 404, 422 and 300 to 399. */
+/* 1 for a setting that cannot work: RESOLVE, FORMAT, 400, 401, 403, 404, 415, 422 and 300 to 399. */
 int  voice_ais_failure_fatal(long hr);
 /* The hr of a decoder failure of a 200 reply: VOICE_AIS_HR_FORMAT for an unsupported format
  * (format_err) and for audio that is not WAV at its start (notwav_err with no frame decoded
@@ -100,8 +126,8 @@ int  voice_ais_failure_fatal(long hr);
 long voice_ais_decoder_failure(int format_err, int notwav_err, uint64_t frames_decoded);
 /* The reason for the chat note, no full stop: for RESOLVE it is resolve_err. */
 void voice_ais_failure_reason(long hr, const char *resolve_err, char *out, size_t cap);
-/* The same for a known provider id ("mistral" or "custom"; NULL is as the one above): a 3xx
- * for Mistral does not say "check the Base URL", which it has no row for. */
+/* The same, taking a provider id that no longer changes the text: a 3xx always ends
+ * ": check the Base URL". */
 void voice_ais_failure_reason_for(const char *provider, long hr, const char *resolve_err,
                                   char *out, size_t cap);
 

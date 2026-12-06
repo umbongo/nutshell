@@ -264,10 +264,11 @@ typedef struct {
     int      voice_win_missing;   /* the saved voice is not in the list */
     int      voice_win_touched;   /* the user changed the voice combo */
     /* AI speech rows (Speech = AI speech) */
-    HWND     hVoiceTtsWarn;       /* warning "not encrypted" line under the Speech base URL */
+    HWND     hVoiceTtsWarn;       /* warning "not encrypted" line under the visible Base URL row (Custom's or a built-in's) */
     HWND     hVoicePrivacy;       /* dim "Each spoken reply's text is sent to <host>." */
     SettingsCtrl *ctrl_tts_provider;
-    SettingsCtrl *ctrl_tts_url;
+    SettingsCtrl *ctrl_tts_url;       /* Custom's Base URL row */
+    SettingsCtrl *ctrl_tts_base;      /* a built-in's Base URL row (never shown with the Custom one) */
     SettingsCtrl *ctrl_tts_url_warn;
     SettingsCtrl *ctrl_tts_key;
     SettingsCtrl *ctrl_ais_voice;
@@ -277,6 +278,7 @@ typedef struct {
     int      voice_uk_installed;  /* a British English woman's voice is installed */
     int      voice_tts_key_touched; /* the user edited the speech key this session (R43) */
     int      voice_tts_key_setting; /* the page itself is setting the key edit's text */
+    int      voice_base_seeding;    /* voice_ais_seed is setting the Base URL edit's text */
     char     voice_tts_key_bound[CFG_STR_MAX]; /* the page binding when the key was last typed (R43) */
     HWND     hVoiceLiveNote;      /* dim "Live text as you speak needs OpenAI or Mistral" */
     SettingsCtrl *ctrl_voice_live;       /* the Live model row (OpenAI or Mistral) */
@@ -1034,12 +1036,22 @@ static void voice_live_seed(SettingsDlgData *d)
     SetWindowText(cmb, cur);
 }
 
-static int voice_url_is_cleartext(const SettingsDlgData *d, int edit_id)
+/* The clear-text hint tests the page copy (voice_page_copy), whose URLs are trimmed and
+ * normalised like the ones that will be used, not the raw edit text. */
+static int voice_url_is_cleartext(const char *url)
+{
+    return url && net_url_cleartext_remote(url);
+}
+
+/* The speech-to-text URL row: read from the edit, leading blanks skipped like the resolver does. */
+static int voice_edit_is_cleartext(const SettingsDlgData *d, int edit_id)
 {
     char url[512];
     url[0] = '\0';
     GetDlgItemText(d->hPage, edit_id, url, (int)sizeof(url));
-    return net_url_cleartext_remote(url);
+    const char *u = url;
+    while (*u == ' ' || *u == '\t') u++;
+    return net_url_cleartext_remote(u);
 }
 
 /* Which Voice rows show: the reason notes, and the Provider, API key and Base
@@ -1074,7 +1086,7 @@ static int voice_rows_apply(SettingsDlgData *d)
         { d->ctrl_voice_provider, !use_ai },
         { d->ctrl_voice_key,      !use_ai },
         { d->ctrl_voice_url,      !use_ai && custom },
-        { d->ctrl_voice_url_warn, !use_ai && custom && voice_url_is_cleartext(d, IDC_VOICE_URL) },
+        { d->ctrl_voice_url_warn, !use_ai && custom && voice_edit_is_cleartext(d, IDC_VOICE_URL) },
         { d->ctrl_voice_live,      voice_live_page_kind(d, NULL) },
         { d->ctrl_voice_live_note, !voice_live_page_kind(d, NULL) },
     };
@@ -1143,32 +1155,57 @@ static const VoiceAisProvider *voice_ais_page_provider(const SettingsDlgData *d)
     return (sel >= 0 && (size_t)sel < n) ? &tab[sel] : NULL;
 }
 
+/* Sets the Base URL edit's text only when it differs, and without the EN_CHANGE reaching
+ * voice_enable_sync: the caller syncs once after a provider change, and page creation has
+ * not built the later rows yet. */
+static void voice_base_set(SettingsDlgData *d, HWND cb, const char *txt)
+{
+    char cur[CFG_STR_MAX];
+    GetWindowText(cb, cur, (int)sizeof cur);
+    if (strcmp(cur, txt) == 0) return;
+    d->voice_base_seeding = 1;
+    SetWindowText(cb, txt);
+    d->voice_base_seeding = 0;
+}
+
+/* The text the Base URL box shows: the typed base, else a built-in's default and Custom's
+ * (or an unknown provider's) empty. The one rule for the seed and the row's creation. */
+static const char *voice_ais_base_text(const VoiceAisProvider *p, const char *base_txt)
+{
+    if (base_txt && base_txt[0]) return base_txt;
+    return p && strcmp(p->id, "custom") != 0 ? p->base : "";
+}
+
 /* Fills the AI voice and AI speech model lists from the provider's seeds, the
- * default first. voice_txt / model_txt are the text to show; NULL means "a
- * provider change": Mistral's default, Custom's empty. An unknown provider
- * keeps its lists empty and its text. */
-static void voice_ais_seed(SettingsDlgData *d, const char *voice_txt, const char *model_txt)
+ * default first. voice_txt / model_txt / base_txt are the text to show; NULL (or "" for a
+ * built-in) means "a provider change": a built-in's voice and model seeds [0] and its
+ * default base, Custom's empty. An unknown provider keeps its lists empty and its text. */
+static void voice_ais_seed(SettingsDlgData *d, const char *voice_txt, const char *model_txt,
+                           const char *base_txt)
 {
     const VoiceAisProvider *p = voice_ais_page_provider(d);
     HWND cv = GetDlgItem(d->hPage, IDC_VOICE_AI_VOICE);
     HWND cm = GetDlgItem(d->hPage, IDC_VOICE_AI_MODEL);
+    HWND cb = GetDlgItem(d->hPage, IDC_VOICE_TTS_BASE);
     if (!cv || !cm) return;
     SendMessage(cv, CB_RESETCONTENT, 0, 0);
     SendMessage(cm, CB_RESETCONTENT, 0, 0);
     if (!p) {
         if (voice_txt) SetWindowText(cv, voice_txt);
         if (model_txt) SetWindowText(cm, model_txt);
+        if (base_txt && cb) voice_base_set(d, cb, base_txt);
         return;
     }
     for (size_t i = 0; p->voices && p->voices[i]; i++)
         SendMessage(cv, CB_ADDSTRING, 0, (LPARAM)p->voices[i]);
     for (size_t i = 0; p->models && p->models[i]; i++)
         SendMessage(cm, CB_ADDSTRING, 0, (LPARAM)p->models[i]);
-    const int deflt = strcmp(p->id, "mistral") == 0;
-    const char *dv = deflt && p->voices ? p->voices[0] : "";
-    const char *dm = deflt && p->models ? p->models[0] : "";
+    const int deflt = strcmp(p->id, "custom") != 0;      /* Custom has no default */
+    const char *dv = deflt && p->voices && p->voices[0] ? p->voices[0] : "";
+    const char *dm = deflt && p->models && p->models[0] ? p->models[0] : "";
     SetWindowText(cv, voice_txt ? (voice_txt[0] ? voice_txt : dv) : dv);
     SetWindowText(cm, model_txt ? (model_txt[0] ? model_txt : dm) : dm);
+    if (cb) voice_base_set(d, cb, voice_ais_base_text(p, base_txt));
 }
 
 /* A copy of the saved settings with the Voice page's current values read into
@@ -1222,8 +1259,8 @@ static int voice_speech_apply(SettingsDlgData *d, int speech)
     }
     const int shared = voice_ais_key_shared(c) != VAIS_KEY_OWN;
     VoiceSpeechEnables en;
-    voice_speech_enables(speech, c->voice_speech_engine, c->voice_tts_provider, shared,
-                         d->voice_uk_installed, &en);
+    voice_speech_enables(speech, c->voice_speech_engine, voice_ais_provider_find(c->voice_tts_provider),
+                         shared, d->voice_uk_installed, &en);
     char host[256];
     host[0] = '\0';
     {
@@ -1235,14 +1272,16 @@ static int voice_speech_apply(SettingsDlgData *d, int speech)
     (void)snprintf(line, sizeof(line), "Each spoken reply's text is sent to %s.",
                    host[0] ? host : "the speech server");
     SetWindowText(d->hVoicePrivacy, line);
-    const int warn = en.url && voice_url_is_cleartext(d, IDC_VOICE_TTS_URL);
+    const int warn = (en.url && voice_url_is_cleartext(c->voice_tts_url)) ||
+                     (en.base && voice_url_is_cleartext(c->voice_tts_base));
     struct { SettingsCtrl *c; int show; } rows[] = {
         { d->ctrl_tts_provider, en.ai_rows },
         { d->ctrl_tts_url,      en.url },
+        { d->ctrl_tts_base,     en.base },
         { d->ctrl_tts_url_warn, warn },
         { d->ctrl_tts_key,      en.key },
         { d->ctrl_ais_voice,    en.ai_rows },
-        { d->ctrl_ais_model,    en.ai_rows },
+        { d->ctrl_ais_model,    en.model },
         { d->ctrl_ais_style,    en.style },
         { d->ctrl_ais_privacy,  en.privacy },
         { d->ctrl_voice_note_uk, en.uk_line },
@@ -1254,6 +1293,7 @@ static int voice_speech_apply(SettingsDlgData *d, int speech)
         rows[i].c->visible = rows[i].show;
     }
     voice_row_enable(d, IDC_VOICE_SPEECH, en.speech);
+    voice_row_enable(d, IDC_VOICE_AI_STYLE, en.style_on);   /* greyed, still shown (spec 9) */
     voice_page_free(c);
     return changed;
 }
@@ -2297,8 +2337,8 @@ static void voice_page_read(SettingsDlgData *d, Settings *s)
                                    == BST_CHECKED) ? 1 : 0;
     {
         /* Speech (PR 3). A provider the page shows no selection for (an unknown id,
-         * R38) keeps the stored id. A voice or model equal to Mistral's default is
-         * stored as "" so a later default follows. */
+         * R38) keeps the stored id. A built-in's voice, model or base equal to its default
+         * is stored as "" so a later default follows (voice_ais_save_normalise). */
         s->voice_speech_engine = voice_speech_selected(d);
         const VoiceAisProvider *ap = voice_ais_page_provider(d);
         if (ap) (void)snprintf(s->voice_tts_provider, sizeof(s->voice_tts_provider), "%s", ap->id);
@@ -2310,18 +2350,12 @@ static void voice_page_read(SettingsDlgData *d, Settings *s)
             if (raw[0] && voice_base_url_normalise(raw, norm, sizeof(norm))) use = norm;
             (void)snprintf(s->voice_tts_url, sizeof(s->voice_tts_url), "%s", use);
         }
+        s->voice_tts_base[0] = '\0';
+        GetDlgItemText(d->hPage, IDC_VOICE_TTS_BASE, s->voice_tts_base, (int)sizeof(s->voice_tts_base));
         GetDlgItemText(d->hPage, IDC_VOICE_AI_VOICE, s->voice_ai_voice, (int)sizeof(s->voice_ai_voice));
         GetDlgItemText(d->hPage, IDC_VOICE_AI_MODEL, s->voice_ai_tts_model,
                        (int)sizeof(s->voice_ai_tts_model));
-        {
-            const VoiceAisProvider *cur = voice_ais_provider_find(s->voice_tts_provider);
-            if (cur && strcmp(cur->id, "mistral") == 0) {
-                if (cur->voices && strcmp(s->voice_ai_voice, cur->voices[0]) == 0)
-                    s->voice_ai_voice[0] = '\0';
-                if (cur->models && strcmp(s->voice_ai_tts_model, cur->models[0]) == 0)
-                    s->voice_ai_tts_model[0] = '\0';
-            }
-        }
+        voice_ais_save_normalise(s);     /* after the voice, model and base; before the binding */
         {
             char raw[2200];
             size_t o = 0;
@@ -3381,6 +3415,16 @@ static LRESULT CALLBACK SettingsWndProc(HWND hwnd, UINT umsg,
                     SETTINGS_PAGE_VOICE, 0, 0, 1, 0, 0, 0);
             }
             {
+                HWND lbl = make_label2(nd, SH_VOICE_TTS_BASE);
+                /* created with the text voice_ais_seed would show, so the seed changes nothing */
+                const VoiceAisProvider *bp = voice_ais_provider_find(vs->voice_tts_provider);
+                HWND ed = make_edit2(nd, voice_ais_base_text(bp, vs->voice_tts_base),
+                                     IDC_VOICE_TTS_BASE, 0, SH_VOICE_TTS_BASE);
+                SendMessage(ed, EM_SETLIMITTEXT, (WPARAM)(CFG_STR_MAX - 1), 0);
+                nd->ctrl_tts_base = add_ctrl(nd, lbl, ed, NULL,
+                    SETTINGS_PAGE_VOICE, 0, 0, 1, 0, 0, 0);
+            }
+            {
                 nd->hVoiceTtsWarn = make_hint(nd,
                     "Not encrypted: your API key and each spoken reply's text cross "
                     "the network in plain text.");
@@ -3413,7 +3457,7 @@ static LRESULT CALLBACK SettingsWndProc(HWND hwnd, UINT umsg,
                 nd->ctrl_ais_model = add_ctrl(nd, lbl, cmb, NULL,
                     SETTINGS_PAGE_VOICE, 0, 0, 1, 0, 0, 0);
             }
-            voice_ais_seed(nd, vs->voice_ai_voice, vs->voice_ai_tts_model);
+            voice_ais_seed(nd, vs->voice_ai_voice, vs->voice_ai_tts_model, vs->voice_tts_base);
             {
                 /* Accent and style: multi-line, 1,023 bytes; newlines are stored as \n. */
                 char shown[2200];
@@ -4015,13 +4059,14 @@ static LRESULT CALLBACK SettingsWndProc(HWND hwnd, UINT umsg,
 
         case IDC_VOICE_TTS_PROVIDER:
             if (d && HIWORD(wParam) == CBN_SELCHANGE) {
-                voice_ais_seed(d, NULL, NULL);   /* the new provider's default first (R16) */
+                voice_ais_seed(d, NULL, NULL, NULL);   /* the new provider's defaults first (R16) */
                 voice_enable_sync(d);
             }
             break;
 
         case IDC_VOICE_TTS_URL:
-            if (d && HIWORD(wParam) == EN_CHANGE)
+        case IDC_VOICE_TTS_BASE:
+            if (d && HIWORD(wParam) == EN_CHANGE && !d->voice_base_seeding)
                 voice_enable_sync(d);
             break;
 
