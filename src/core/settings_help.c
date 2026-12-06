@@ -119,13 +119,13 @@ static const SettingsHelp k_help[SH_COUNT] = {
       "Mouse wheel in full-screen programs:\n\nWhat the wheel does in a "
       "full-screen program (less, man, vim, screen, tmux) that has not "
       "asked for the mouse. Do nothing leaves the program alone, so a "
-      "stray wheel turn can never answer a prompt. Send arrow keys sends "
-      "Up and Down, which scrolls less and man but also moves the "
-      "selection in a menu or prompt, and is what screen and tmux need "
-      "to scroll without a mouse mode. A program that sets its own wheel "
-      "mode overrides this for the session, and a program that turns the "
-      "mouse on gets real wheel reports whatever this says. Shift with the "
-      "wheel never sends keys.\nDefault: Do nothing.",
+      "stray turn can never answer a prompt. Send arrow keys sends Up and "
+      "Down: it scrolls less and man, but also moves a menu selection. "
+      "Inside screen or tmux the keys reach the program in the window (a "
+      "shell's history, a [yN] prompt); use tmux's mouse mode (set -g "
+      "mouse on) to scroll there. A program that turns the mouse on gets "
+      "real wheel reports. Shift with the wheel never sends keys."
+      "\nDefault: Do nothing.",
       "Do nothing",
       0, 0, 0u),
 

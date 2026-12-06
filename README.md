@@ -132,7 +132,7 @@ A program can ask for the mouse. htop, vim with `set mouse=a`, tmux with `set -g
 
 - **Hold Shift** to get the mouse back: Shift+drag selects (Shift+click starts a new selection; Shift+middle-click extends it; add Alt for a rectangle), Shift+wheel scrolls the history and a Shift+right-click pastes
 - In a full-screen program that does not ask for the mouse (**less**, **man**, **screen**, **tmux** without its mouse mode), the wheel does nothing by default, so a stray turn can never answer a prompt. **Settings > Terminal > Mouse wheel in full-screen programs** can be set to **Send arrow keys**, which scrolls less and man (and moves a menu selection). A program that sends `ESC[?1007h` or `ESC[?1007l` overrides the setting for the session. Shift+wheel never sends keys
-- **Edit > Reset Terminal Modes** is the way out if a program leaves the terminal stuck (still on the alternate screen, the mouse on, application cursor keys, bracketed paste): it leaves the alternate screen and turns those modes off, and keeps the text on screen and the history
+- **Edit > Reset Terminal Modes** is the way out if a program leaves the terminal stuck (still on the alternate screen, the mouse on, application cursor keys, bracketed paste): it returns to the normal screen and turns those modes off; its text and the history are kept
 - The mouse is the program's only while you are looking at the live screen; scroll back into history and it is yours again
 - If a program crashes and leaves the mouse on, so that clicks print stray characters, type `reset` to clear it. A new connection starts with the mouse off
 
@@ -521,7 +521,7 @@ two disagree: change the table, then regenerate this block (the recipe is in
 | **Right-click** | Paste, as Ctrl+V | when no program has the mouse, or with Shift |
 | **Wheel** | Scroll three lines | when no program has the mouse, or with Shift |
 | **Shift+drag, click, wheel** | Select, paste, scroll when a program has it | |
-| **Wheel in less, man** | Arrow keys, on the alternate screen | |
+| **Wheel in less, man** | Nothing by default (see Settings) | |
 | **Ctrl+Wheel** | Zoom the terminal font | |
 | **Drag in the AI panel** | Select text | nothing copied until Ctrl+C |
 | **Double-click in the AI panel** | Select a word | |

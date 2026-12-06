@@ -5413,6 +5413,7 @@ static LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lPara
                      * screen and the history stay. */
                     if (g_active_session && g_active_session->term) {
                         Session *as = g_active_session;
+                        mouse_release_all(hwnd, as);
                         term_reset_modes(as->term);
                         mouse_tracker_forget(&as->mouse);
                         mouse_release_capture(hwnd, as);

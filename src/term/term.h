@@ -278,7 +278,7 @@ void term_reset_mouse(Terminal *term);
  * mouse.alt_scroll takes it too; an unchanged value leaves a host's own
  * ?1007h/l alone. */
 void term_set_alt_scroll_default(Terminal *term, bool on);
-/* The way out of a stuck state (File/Edit "Reset terminal modes"): leaves the
+/* The way out of a stuck state (Edit > "Reset Terminal Modes"): leaves the
  * alternate screen, then puts application cursor keys, insert mode, bracketed
  * paste, the mouse modes, the scroll region, the attributes and cursor
  * visibility back to their defaults. Unlike term_reset (RIS) it keeps the
