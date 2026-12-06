@@ -3422,16 +3422,16 @@ int test_vais_resolve_builtin_binding_too_long(void);
 int test_vais_same_origin(void);
 int test_vais_openai_defaults(void);
 int test_vais_openai_shares_stt_key(void);
+int test_vais_azure_resolve(void);
+int test_vais_azure_region_edit_asks_key(void);
+int test_vais_415_fatal(void);
+/* test_voice_ais_shapes.c */
 int test_vais_body_azure(void);
 int test_vais_body_azure_nasty(void);
 int test_vais_body_azure_voice_escaped(void);
 int test_vais_voice_locale(void);
 int test_vais_shape_headers_azure(void);
 int test_vais_content_type(void);
-int test_vais_azure_resolve(void);
-int test_vais_azure_region_edit_asks_key(void);
-int test_vais_415_fatal(void);
-/* test_voice_ais_shapes.c */
 int test_vais_auth_line(void);
 int test_vais_auth_line_refuses(void);
 int test_vais_shape_headers(void);

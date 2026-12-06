@@ -8,6 +8,7 @@
 
 #include <winsock2.h>
 #include <windows.h>
+#include <winhttp.h>
 #include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -938,16 +939,22 @@ int test_ai_http_post_stream_ct_ex_refuses_content_type(void)
     memset(longct, 'a', sizeof(longct) - 1);
     longct[sizeof(longct) - 1] = '\0';
     const char *bad[] = { "text/plain\r\nX: y", "a\nb", "", NULL, longct };
+    HWND w = vr_begin();            /* the gates on, so voice_net_open hands out a session */
+    ASSERT_NOT_NULL(w);
+    void *sess = voice_net_open(VNK_TTS);
+    ASSERT_NOT_NULL(sess);
     for (size_t i = 0; i < sizeof(bad) / sizeof(bad[0]); i++) {
         int status = 99;
         char err[64] = "";
         /* the session is never used: the refusal comes first */
-        ASSERT_EQ(ai_http_post_stream_ct_ex((void *)(uintptr_t)1, "http://127.0.0.1:1/", NULL,
+        ASSERT_EQ(ai_http_post_stream_ct_ex(sess, "http://127.0.0.1:1/", NULL,
                                             bad[i], "x", 1, 1000, NULL, NULL, &status, err,
                                             sizeof(err), NULL), -1);
         ASSERT_EQ(status, 0);
         ASSERT_STR_EQ(err, "Invalid content type");
     }
+    if (sess) WinHttpCloseHandle((HINTERNET)sess);
+    va_end(w);
     TEST_END();
 }
 

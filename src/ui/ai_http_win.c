@@ -413,6 +413,12 @@ static int ai_http_post_stream_impl(void *session, int recv_ms, const char *cont
             wchar_t ct_hdr[260];
             swprintf(ct_hdr, sizeof ct_hdr / sizeof ct_hdr[0], L"Content-Type: %ls\r\n", ct_w);
             WinHttpAddRequestHeaders(hRequest, ct_hdr, (DWORD)-1, WINHTTP_ADDREQ_FLAG_ADD);
+        } else {
+            if (error) snprintf(error, error_size, "Invalid content type");
+            WinHttpCloseHandle(hRequest);
+            WinHttpCloseHandle(hConnect);
+            sess_close(hSession, own);
+            return -1;
         }
     }
 
