@@ -3894,8 +3894,10 @@ static void sens_note(const char *phrase)
  * name rule tried). When it runs out the scan stops and the line is marked
  * (fail closed): the rules could not finish reading it. Everyday commands
  * spend a few thousand units and long ones under 50,000 (the busiest of an
- * 8,500-line corpus, 42,000); the limit is reached in well under a
- * millisecond, so a batch of hostile commands cannot freeze the window. A
+ * 8,500-line corpus, 42,000). A line that uses the budget up takes about
+ * 1.5 ms at -O2 for the reviews' brace and glob inputs and about 20 ms for
+ * the slowest known (deeply nested substitutions), inside the 50 ms bound, so
+ * a batch of hostile commands cannot freeze the window. A
  * long plain line costs about two units a byte, so the limit grows by
  * SENS_WORK_PER_BYTE for each byte of the command: the time stays linear in
  * its length, and a long harmless line (a pasted history entry) is read in
@@ -4071,15 +4073,41 @@ static size_t sens_ansi_c(const char *s, size_t n, size_t *pi, char *out, size_t
     return o;
 }
 
+/* Where ANSI-C quoting can open: a "$'" outside single and double quotes,
+ * its '$' not escaped. The '$' that ends a single-quoted string ('^$') or
+ * sits inside double quotes ("x$'") opens nothing. Feed every byte, in
+ * order, to sens_quote_step(); it answers 1 when the byte at i is the '$'
+ * of a real "$'" start. */
+typedef struct { int sq, dq, esc; } SensQuote;
+
+static int sens_quote_step(SensQuote *q, const char *s, size_t n, size_t i)
+{
+    char c = s[i];
+    int esc = q->esc;
+    q->esc = 0;
+    if (q->sq) {
+        if (c == '\'') q->sq = 0;
+        return 0;
+    }
+    if (esc) return 0;
+    if (c == '\\') { q->esc = 1; return 0; }
+    if (c == '"') { q->dq = !q->dq; return 0; }
+    if (q->dq) return 0;
+    if (c == '\'') { q->sq = 1; return 0; }
+    return c == '$' && i + 1 < n && s[i + 1] == '\'';
+}
+
 /* A word with the quotes and escapes of every reading taken off ($'...'
- * decoded), copied to out (NUL-terminated, truncated to cap). */
+ * decoded where it really opens, sens_quote_step()), copied to out
+ * (NUL-terminated, truncated to cap). */
 static int sens_plain(const char *tok, size_t len, char *out, size_t cap)
 {
     size_t o = 0;
     int cut = 0;
+    SensQuote q = { 0, 0, 0 };
     for (size_t i = 0; i < len; i++) {
         char c = tok[i];
-        if (c == '$' && i + 1 < len && tok[i + 1] == '\'') {
+        if (sens_quote_step(&q, tok, len, i)) {
             o = sens_ansi_c(tok, len, &i, out, o, cap);
             if (o + 1 >= cap) { cut = 1; break; }
             continue;
@@ -4518,16 +4546,21 @@ static const char *sens_path_phrase(const char *t, size_t n)
 }
 
 /* One normalised reading of a segment's text: quotes (and the typographic
- * quotes PowerShell accepts) removed; ANSI-C quoting ($'...') decoded,
- * except in the Windows reading, which keeps every backslash; a backslash removed (POSIX escape) or turned into '/' (Windows separator); a
- * backtick turned into a space (POSIX substitution) or removed (PowerShell
- * escape). The scan reads all the readings, so none of them hides a name. */
-static size_t sens_normalise(const char *seg, size_t n, char *out, int bs_sep, int bt_remove)
+ * quotes PowerShell accepts) removed; a backslash removed (POSIX escape) or
+ * turned into '/' (Windows separator); a backtick turned into a space (POSIX
+ * substitution) or removed (PowerShell escape). With `ansi`, ANSI-C quoting
+ * ($'...') is decoded where it really opens (sens_quote_step()); without it
+ * "$'" is read as plain text. The scan reads all the readings, and the
+ * decoded one only in addition to the plain one, so none of them hides a
+ * name. */
+static size_t sens_normalise(const char *seg, size_t n, char *out, int bs_sep, int bt_remove,
+                             int ansi)
 {
     size_t o = 0;
+    SensQuote q = { 0, 0, 0 };
     for (size_t i = 0; i < n; i++) {
         unsigned char c = (unsigned char)seg[i];
-        if (!bs_sep && c == '$' && i + 1 < n && seg[i + 1] == '\'') {
+        if (ansi && sens_quote_step(&q, seg, n, i)) {
             o = sens_ansi_c(seg, n, &i, out, o, n + 1);
             continue;
         }
@@ -4678,6 +4711,9 @@ static int sens_brace_seq(const char *b, size_t n, long *from, long *to, long *s
     size_t plen[3];
     int np = 0;
     size_t s0 = 0;
+    /* three parts of at most ten bytes and two "..": anything longer is not
+     * one, and is refused before it is scanned */
+    if (n > 34) return 0;
     for (size_t i = 0; i + 1 < n; i++) {
         if (b[i] != '.' || b[i + 1] != '.') continue;
         if (np >= 2) return 0;
@@ -4730,38 +4766,76 @@ static int sens_brace_seq(const char *b, size_t n, long *from, long *to, long *s
  * at *open, its '}' at *close, up to SENS_BRACE_COMMAS comma positions in
  * comma[], the number of commas in *nc (0 for a sequence; more than
  * SENS_BRACE_COMMAS means comma[] holds only the first ones, and
- * sens_brace_expand() refuses it). 1 when
- * found. */
+ * sens_brace_expand() refuses it). 1 when found, 0 when not, -1 when there
+ * is no memory to tell (callers fail closed).
+ *
+ * One pass with a stack of the open braces: each '}' closes the newest open
+ * one, each comma counts for it, and the group with the earliest '{' wins.
+ * A second pass over that group alone collects its commas. Linear in n: a
+ * word of a thousand unclosed braces costs no more than its length. */
+typedef struct { size_t open, commas; } SensBraceOpen;
+
 static int sens_brace_group(const char *w, size_t n, size_t *open, size_t *close, size_t *comma,
                             size_t *nc)
 {
-    for (size_t i = 0; i < n; i++) {
-        if (w[i] != '{' || (i > 0 && w[i - 1] == '$')) continue;
-        size_t depth = 1, c = 0, j = i + 1;
-        for (; j < n && depth > 0; j++) {
-            if (w[j] == '{') depth++;
-            else if (w[j] == '}') { if (--depth == 0) break; }
-            else if (w[j] == ',' && depth == 1) { if (c < SENS_BRACE_COMMAS) comma[c] = j; c++; }
-        }
-        if (depth != 0) continue;
-        long a, z, st;
-        int al, wd;
-        if (c > 0 || sens_brace_seq(w + i + 1, j - i - 1, &a, &z, &st, &al, &wd)) {
-            *open = i;
-            *close = j;
-            *nc = c;
-            return 1;
+    SensBraceOpen local[64];
+    SensBraceOpen *st = local, *heap = NULL;
+    size_t cap = sizeof local / sizeof local[0], sp = 0;
+    size_t best = (size_t)-1, best_close = 0;
+    for (size_t j = 0; j < n; j++) {
+        char ch = w[j];
+        if (ch == '{') {
+            if (sp == cap) {
+                /* deeper than the local stack: room for every brace left */
+                SensBraceOpen *big = (SensBraceOpen *)malloc(sizeof *big * (sp + (n - j)));
+                if (!big) { free(heap); return -1; }
+                memcpy(big, st, sizeof *big * sp);
+                free(heap);
+                st = heap = big;
+                cap = sp + (n - j);
+            }
+            st[sp].open = j;
+            st[sp].commas = 0;
+            sp++;
+        } else if (ch == ',' && sp > 0) {
+            st[sp - 1].commas++;
+        } else if (ch == '}' && sp > 0) {
+            SensBraceOpen g = st[--sp];
+            long a, z, step;
+            int al, wd;
+            if (g.open < best && !(g.open > 0 && w[g.open - 1] == '$') &&
+                (g.commas > 0 ||
+                 sens_brace_seq(w + g.open + 1, j - g.open - 1, &a, &z, &step, &al, &wd))) {
+                best = g.open;
+                best_close = j;
+            }
+            /* nothing older is still open: no earlier '{' can win now */
+            if (sp == 0 && best != (size_t)-1) break;
         }
     }
-    return 0;
+    free(heap);
+    if (best == (size_t)-1) return 0;
+    size_t depth = 0, c = 0;
+    for (size_t j = best + 1; j < best_close; j++) {
+        if (w[j] == '{') depth++;
+        else if (w[j] == '}') depth--;
+        else if (w[j] == ',' && depth == 0) { if (c < SENS_BRACE_COMMAS) comma[c] = j; c++; }
+    }
+    *open = best;
+    *close = best_close;
+    *nc = c;
+    return 1;
 }
 
 /* 1 when the word holds a brace list ("{a,b}") or sequence ("{x..y}") the
- * shell would expand. */
+ * shell would expand. Fails closed: 1 also when the work budget is already
+ * gone or the memory to tell is missing, so a printf option word is never
+ * read as plain text on a line the rules could not finish. */
 static int sens_has_brace_list(const char *w, size_t n)
 {
     size_t o, c, cm[SENS_BRACE_COMMAS], nc;
-    return sens_brace_group(w, n, &o, &c, cm, &nc);
+    if (sens_work_out) return 1;
+    return sens_brace_group(w, n, &o, &c, cm, &nc) != 0;
 }
 
 /* The words one brace-bearing word expands to, in order, one per alternative
@@ -4778,7 +4852,9 @@ static int sens_brace_expand(const char *w, size_t n, char (*out)[SENS_ALT_LEN],
     size_t o, c, cm[SENS_BRACE_COMMAS], nc;
     if (depth > 8) return 0;
     if (sens_spend(n + 1)) return 0;
-    if (!sens_brace_group(w, n, &o, &c, cm, &nc)) {
+    int found = sens_brace_group(w, n, &o, &c, cm, &nc);
+    if (found < 0) return 0;
+    if (!found) {
         if (n >= SENS_ALT_LEN || *cnt >= cap) return 0;
         memcpy(out[*cnt], w, n);
         out[*cnt][n] = '\0';
@@ -5193,15 +5269,23 @@ static __attribute__((noinline)) void sens_scan_text(const char *seg, size_t n)
     }
     int has_bs = memchr(seg, '\\', n) != NULL;
     int has_bt = memchr(seg, '`', n) != NULL;
+    int has_ansi = 0;
+    for (const char *d = memchr(seg, '$', n); d && !has_ansi;
+         d = memchr(d + 1, '$', n - (size_t)(d + 1 - seg)))
+        has_ansi = d + 1 < seg + n && d[1] == '\'';
     const char *ph = NULL;
-    size_t m = sens_normalise(seg, n, buf, 0, 0);
+    size_t m = sens_normalise(seg, n, buf, 0, 0, 0);
     ph = sens_scan_reading(buf, m);
+    if (!ph && has_ansi) {
+        m = sens_normalise(seg, n, buf, 0, 0, 1);
+        ph = sens_scan_reading(buf, m);
+    }
     if (!ph && has_bs) {
-        m = sens_normalise(seg, n, buf, 1, 0);
+        m = sens_normalise(seg, n, buf, 1, 0, 0);
         ph = sens_scan_reading(buf, m);
     }
     if (!ph && has_bt) {
-        m = sens_normalise(seg, n, buf, 0, 1);
+        m = sens_normalise(seg, n, buf, 0, 1, 0);
         ph = sens_scan_reading(buf, m);
     }
     if (ph) sens_note(ph);
