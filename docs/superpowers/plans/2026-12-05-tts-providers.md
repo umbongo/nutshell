@@ -16,7 +16,7 @@
 
 **Decomposition:** two parts, one pull request each (spec §13). One implementer works at a time, in task order.
 - **Part A** (PR 1): the table, the base field, keys, Settings, the OpenAI group, Azure and ElevenLabs.
-- **Part B** (PR 2): the WHOLE-JSON readers (Google, Gemini, MiniMax) and Qwen's SSE.
+- **Part B** (PR 2): the WHOLE-JSON readers (Google, Gemini, MiniMax) and Qwen's SSE; then the model and voice list Refresh, which is also the key check (B6 core, B7 UI; spec `docs/superpowers/specs/2026-12-06-voice-model-refresh-design.md`, approved by the maintainer 2026-12-06 and binding for those two tasks, cited as "refresh spec §N").
 
 The spec's suggested "groundwork" is split three ways **(call: planner)**:
 - A1, the setting and its notice: config only, and gated by its own review.
@@ -31,12 +31,12 @@ The spec's suggested "groundwork" is split three ways **(call: planner)**:
   - No local may share a parameter's name.
   - Print a `size_t` as `%llu` with an `(unsigned long long)` cast.
 - `src/ui/*.c` is not in the native build. All request, reply, key and Settings-rule logic goes in `src/core` or `src/config`. The Makefile's wildcards pick up new `src/core/*.c` and `tests/*.c` files for `make test`.
-- **`wintest` links an explicit list.** `WIN_TEST_SRCS` is in the Makefile (CRLF), and its AI-speech line is `:328`. A new `src/core` file that `voice_aispeech.c` or `voice_aispeech_win.c` calls goes on that line: `src/core/voice_ais_shapes.c` (A2) and `src/core/hex.c` (B4).
-- Every new native test is declared and called in `tests/runner.c`. Every new `wintest` case goes in the existing `tests/test_voice_aispeech_win.c` and is called from `tests/win_runner.c`. This plan adds no `tests/*_win.c` file, so `WIN_ONLY_TESTS` is unchanged.
+- **`wintest` links an explicit list.** `WIN_TEST_SRCS` is in the Makefile (CRLF), and its AI-speech line is `:328`. A new `src/core` file that `voice_aispeech.c` or `voice_aispeech_win.c` calls goes on that line: `src/core/voice_ais_shapes.c` (A2), `src/core/hex.c` (B4), and `src/core/voice_lists.c` with `src/ui/voice_lists_win.c` (B7).
+- Every new native test is declared and called in `tests/runner.c`. Every new `wintest` case goes in the existing `tests/test_voice_aispeech_win.c` and is called from `tests/win_runner.c`; B6's `ai_http_get_ex` cases go beside `ai_http_post_ct_ex`'s in the existing `tests/test_voice_net_win.c`. This plan adds no `tests/*_win.c` file, so `WIN_ONLY_TESTS` is unchanged.
 - **Line endings.** Keep each file's line endings. The CRLF files this plan touches are `src/config/loader.c`, `src/ui/ai_http_win.c`, `src/core/ai_http.h`, `tests/test_ai_http.c` and `Makefile`. Every other file it touches is LF; check any file not named here with `file`. Before every commit, `git diff --stat --ignore-cr-at-eol` must equal `git diff --stat`.
 - Stage new files by path, and read every `??` line of `git status --short`. Never use `git add -u` alone.
   - Fixtures go under `tests/fixtures/voice_tts/`, named `provisional_*` (spec §11).
-  - Fuzz seeds go under `tests/fuzz/corpus/aisreply/`.
+  - Fuzz seeds go under `tests/fuzz/corpus/aisreply/` (B6's list parser: `tests/fuzz/corpus/voicelist/`).
 - Design system: no `RGB(` literal, no `CreateFont`, no new `MessageBox`. The new Base URL row is `make_label2` + `make_edit2` + `add_ctrl`, like the Custom row, and it reuses the existing clear-text hint.
 - **Secrets.** `secure_zero()` every buffer that held:
   - a key or an auth header line;
@@ -44,7 +44,7 @@ The spec's suggested "groundwork" is split three ways **(call: planner)**:
   - a reply buffer or decoded audio.
 
   Debug log lines carry only provider ids, shape names, byte counts, HTTP statuses and provider codes. They never carry a URL, header, body, voice, reply string or Qwen `url` (spec §10).
-- **Optional features and anti-goals (spec §2).** Every request opens through `voice_net_open(VNK_TTS)` and nowhere else. No new DLL, thread, timer or window. No URL found in a reply is ever fetched. A key goes only in the header the table names, never in a URL.
+- **Optional features and anti-goals (spec §2).** Every speech request opens through `voice_net_open(VNK_TTS)`, and every list request (B7) through `voice_net_open(VNK_LIST)`, and nowhere else. No new DLL, thread, timer or window, with one exception (refresh spec §6): B7's two Settings-only list workers, one per block, on the `FetchModelsCtx` pattern, started only by a ↻ click and cancelled and joined when Settings closes. No URL found in a reply is ever fetched. A key goes only in the header the table names, never in a URL.
 - `automaton` has 4 cores and 7 GB, so never run a plain `make -j`. Run one Wine job at a time (`wintest` and `selftest-wine` share the prefix); check `pgrep -a wine` first.
 - **Values from the spec, used verbatim:**
   - Spec §5's table: ids, labels, default bases, suffixes, model and voice seeds (in order), the style column, the requested audio.
@@ -1029,6 +1029,253 @@ Co-Authored-By: Claude Sonnet 5.5 <noreply@anthropic.com>
 
 ---
 
+### Task B6: Refresh the model and voice lists, and check the key — the core
+
+B6 is the first of two tasks for the list Refresh (refresh spec, approved 2026-12-06). It is split because one task would be too large for one implementer: **B6** is the pure core, the GET helper, their tests and the fuzz target; **B7** is the UI (the buttons, the status lines, the workers, the help entries, the AI page fixes and their `wintest` cases). B6 adds no caller to `settings.c`.
+
+**Files:**
+- Create: `src/core/voice_lists.h`, `src/core/voice_lists.c`, `tests/test_voice_lists.c`
+- Create: `tests/fuzz/fuzz_voicelist.c`, and seeds in `tests/fuzz/corpus/voicelist/` (one per fixture below, copied)
+- Create, in `tests/fixtures/voice_tts/`, each written from the provider's documented example (refresh spec Sources): `provisional_list_mistral_models.json`, `provisional_list_mistral_voices.json`, `provisional_list_azure_voices.json` (at least 30 voices, over 4 KB, one `Deprecated`), `provisional_list_eleven_models.json`, `provisional_list_eleven_voices.json` (`has_more` true with a `next_page_token`), `provisional_list_google_voices.json`, `provisional_list_gemini_models.json` (the native list: TTS, chat, image and embedding models, a `-preview`), `provisional_list_gemini_voices.json`, `provisional_list_minimax_voices.json`, `provisional_list_qwen_models.json` (one model with `offline_time`), `provisional_list_openai_models.json` (tts, transcribe, realtime, whisper and chat ids), `provisional_list_groq_models.json` (one `active:false`), `provisional_list_siliconflow_audio.json`, `provisional_list_siliconflow_stt.json`, `provisional_list_siliconflow_voices.json`
+- Modify: `src/core/ai_http.h`, `src/ui/ai_http_win.c` (both CRLF: `ai_http_get_ex`, its stub, and the redirect-policy seam's comment)
+- Modify: `Makefile` (CRLF: `voicelist` on `FUZZ_TARGETS`; the fuzz binaries link `libnutshell.a`, which picks up `voice_lists.c`)
+- Test: `tests/test_voice_lists.c`, `tests/test_ai_http.c` (CRLF), `tests/test_voice_net_win.c`, `tests/runner.c`, `tests/win_runner.c`
+
+**Interfaces:**
+- Consumes: `voice_ais_providers`, `voice_ais_provider_find`, `voice_ais_resolve`'s `VoiceAisTarget`, `voice_ais_base_normalise`, `voice_ais_same_origin`, `voice_ais_minimax_class` (B4), `voice_stt_providers`, `voice_stt_resolve`'s `SttTarget`, `json_parse` and its accessors.
+- Produces:
+
+```c
+/* ai_http.h: ai_http_get on a session the caller owns (a HINTERNET as void *); never opens or
+ * closes it. Timeouts resolve 10 s, connect 10 s, send 10 s, receive recv_ms, set on the session
+ * (a refusal is an error). It never follows a redirect: a 3xx is -1 with status_code set and
+ * "Redirect refused (HTTP n)"; a refusal of that policy fails before anything is sent ("WinHTTP
+ * redirect policy refused: n"). A body over max_body bytes (0: no cap) stops the read: -1,
+ * status_code kept, body NULL, "Reply too large". A NULL session fails with "No session". Off
+ * Windows it fails as ai_http_post_ct_ex's stub does. */
+int ai_http_get_ex(void *session, const char *url, const char * const *headers,
+                   size_t max_body, int recv_ms, AiHttpResponse *resp, AiNetCancel *nc);
+
+/* voice_lists.h */
+#define VL_MAX_PAGES   10
+#define VL_MAX_ENTRIES 2000
+#define VL_MAX_REPLY   (4u * 1024u * 1024u)
+#define VOICE_LIST_BUSY       "Checking the key\xE2\x80\xA6"
+#define VOICE_LIST_SAVE_FIRST "Save with voice on to check the key."
+
+typedef enum { VL_ROW_TTS_MODEL = 0, VL_ROW_TTS_VOICE, VL_ROW_STT_MODEL, VL_ROW_STT_LIVE,
+               VL_ROW_COUNT } VoiceListRow;
+typedef enum { VL_NONE = 0, VL_FETCH, VL_MERGE } VoiceListCan;
+/* provider: a VoiceAisProvider id for the TTS rows, an SttProvider id for the STT rows. */
+VoiceListCan voice_list_can(VoiceListRow row, const char *provider);
+
+typedef struct {
+    VoiceListRow row;      /* the row whose request is sent; VL_ROW_STT_MODEL's reply also fills VL_ROW_STT_LIVE */
+    char provider[16];
+    char base[512];        /* the base the target was built from: no trailing '/', no endpoint suffix */
+    char target_url[512];  /* the resolved speech or transcription URL; a list URL must share its origin */
+    char host[256];        /* host[:port], for the status line */
+    char lang[16];         /* the page's language id, for voice order ("" none) */
+} VoiceListAsk;
+/* From a resolved target and the Settings it came from (the page copy): 1 and *a, or 0 when the
+ * row has no list for that provider or the base does not fit. */
+int voice_list_ask_tts(const Settings *s, const VoiceAisTarget *t, VoiceListRow row, VoiceListAsk *a);
+int voice_list_ask_stt(const Settings *s, const SttTarget *t, VoiceListAsk *a);
+
+typedef struct {
+    char url[1024];
+    int  post;             /* 1: POST with body as application/json (MiniMax get_voice) */
+    const char *body;      /* static; NULL for a GET */
+    const char *auth;      /* the header prefix the key follows ("Authorization: Bearer ", ...) */
+} VoiceListReq;
+int voice_list_passes(const VoiceListAsk *a);   /* 2 for SiliconFlow's model row, else 1 */
+/* 1 and *r for pass `pass` with the previous reply's cursor (NULL or "" for the first page); 0 when
+ * the row has no list, the URL does not fit, the cursor is over 512 bytes, or the URL is not on
+ * target_url's origin. The cursor is percent-encoded (everything outside RFC 3986 unreserved). */
+int voice_list_plan(const VoiceListAsk *a, int pass, const char *cursor, VoiceListReq *r);
+
+typedef struct {
+    char id[CFG_STR_MAX];
+    char name[65];         /* ElevenLabs' display name, cut on a UTF-8 boundary; "" otherwise */
+    char locale[16];       /* Azure Locale, Google's first languageCodes entry */
+    long long created;     /* unix seconds, 0 unknown (Qwen: published_time) */
+    long long gone_at;     /* deprecation, shutdown_date or offline_time in unix seconds; 0 none */
+    unsigned caps;         /* VL_CAP_* read from the reply */
+} VoiceListEntry;
+#define VL_CAP_SPEECH     1u   /* Mistral audio_speech, ElevenLabs can_do_text_to_speech */
+#define VL_CAP_STT        2u   /* Mistral audio_transcription */
+#define VL_CAP_LIVE       4u   /* Mistral audio_transcription_realtime */
+#define VL_CAP_GENERATE   8u   /* Gemini supportedGenerationMethods holds generateContent */
+#define VL_CAP_INACTIVE  16u   /* Groq active:false */
+#define VL_CAP_DEPRECATED 32u  /* Azure Status Deprecated */
+typedef struct { VoiceListEntry *e; size_t n, cap; } VoiceList;
+void voice_list_free(VoiceList *l);   /* wipes, frees, zeroes */
+
+/* Appends one reply's entries (at most VL_MAX_ENTRIES in all): 1 and the next page's cursor in
+ * cursor ("" at the end), or 0 with nothing appended when the body is over VL_MAX_REPLY or not the
+ * row's shape. Empty, control-character, over-long and duplicate ids are skipped. */
+int voice_list_parse(const VoiceListAsk *a, int pass, const char *body, size_t len,
+                     VoiceList *l, char *cursor, size_t cursor_cap);
+/* Filters and orders `in` for `row` into `out` (refresh spec §4); sub is SiliconFlow's second pass
+ * (its ids are removed) or NULL. Returns out->n. */
+size_t voice_list_finish(const VoiceListAsk *a, VoiceListRow row, const VoiceList *in,
+                         const VoiceList *sub, long long now, VoiceList *out);
+/* The combo's strings, as consecutive NUL-terminated strings in buf: the fetched entries when
+ * l->n > 0, else the seeds; SiliconFlow's voice row: the seeds, then fetched ids not among them.
+ * An ElevenLabs voice is "Name · id" (U+00B7 between spaces), else the id. Returns the count;
+ * strings that would not fit are left out. */
+size_t voice_list_merge(const VoiceListAsk *a, VoiceListRow row, const VoiceList *l,
+                        const char *const *seeds, char *buf, size_t cap);
+/* The id to save for a shown string: the text after the last " · ", else the text. 0 when it does not fit. */
+int voice_list_value(const char *shown, char *out, size_t cap);
+
+typedef enum { VLR_NA = 0, VLR_OK, VLR_KEY, VLR_REFUSED, VLR_NOLIST, VLR_BUSY, VLR_NET, VLR_BAD,
+               VLR_CANCELLED } VoiceListOutcome;
+typedef struct {
+    VoiceListOutcome o;
+    int    status;         /* HTTP status, 0 for none */
+    long   code;           /* MiniMax base_resp code, -1 none */
+    size_t count;          /* VLR_OK: entries kept (set by the caller after finish) */
+    char   detail[128];    /* VLR_KEY/VLR_REFUSED: the provider's message; VLR_NET: the transport error */
+} VoiceListResult;
+/* One reply. rc, status and error as ai_http_get_ex or ai_http_post_ct_ex left them; body may be NULL. */
+void voice_list_classify(const char *provider, int rc, int status, const char *error,
+                         const char *body, size_t len, int cancelled, VoiceListResult *r);
+/* The block's status line (refresh spec §7, word for word). a->row picks the block; res is indexed
+ * by VoiceListRow, rows outside the block or not fetched are VLR_NA. A block with no result
+ * other than VLR_NA or VLR_CANCELLED gives "". */
+void voice_list_status(const VoiceListAsk *a, const VoiceListResult res[VL_ROW_COUNT],
+                       char *out, size_t cap);
+```
+
+Rules:
+- **The tables are refresh spec §3**, verbatim: every endpoint, query, header and filter. Paging parameters: Mistral `cursor`, ElevenLabs `next_page_token`, Gemini `pageToken`, Qwen `page_no` (the cursor is the next page number); the rest are one page.
+- **Auth prefixes** are the provider's speech or transcription header from spec §5, except Gemini's speech-to-text list, which uses `x-goog-api-key: ` (refresh spec §3.2). `voice_list_plan` never takes the key.
+- **Base:** `voice_list_ask_tts` uses the typed `voice_tts_base` normalised as `voice_ais_resolve` does (`voice_ais_base_normalise`), else the provider's default; Custom uses its normalised URL. `voice_list_ask_stt` uses the provider's base, Custom's normalised URL, or, with `key_from_chat`, that chat provider's speech-to-text base. `{origin}` is the base's scheme, host and port.
+- **Order, filters and drops** are refresh spec §4. Dates are read as ISO 8601 (`YYYY-MM-DD`, optionally with a time and `Z`) or unix seconds, whichever the field holds; a date that does not parse counts as none.
+- **Classify** (refresh spec §7): 401 and 403 are `VLR_KEY`; a 4xx whose body's `code` is `InvalidApiKey` is `VLR_KEY`; 404, 405 and a 3xx are `VLR_NOLIST`; 429 and 5xx are `VLR_BUSY`; another 4xx is `VLR_REFUSED`; rc -1 with status 0 is `VLR_NET` (the error copied); `cancelled` wins over all of them. A MiniMax 2xx whose `base_resp.status_code` is not 0: 1004 and 2049 `VLR_KEY`, `voice_ais_minimax_class` BUSY `VLR_BUSY`, else `VLR_REFUSED`, with `code` set. The message rule is refresh spec §7's.
+- **Status:** the first `VLR_KEY` row wins; else any `VLR_OK` row gives the "Key works" line, with the failed row's sentence after it; else the first row's failure. Counts are pluralised ("1 model", "2 models"). A message ending in `.` gets no second one.
+- **Secrets:** `voice_list_free` and every scratch copy of a reply are wiped with `secure_zero()`. Nothing in `voice_lists.c` logs.
+- **`ai_http_get_ex`** shares `ai_http_get_impl`'s request code but takes the caller's session, sets `WINHTTP_OPTION_REDIRECT_POLICY_NEVER` on the request as `ai_http_post_ct_ex` does, and checks the running total against `max_body` before each `realloc`. `ai_http_get` stays until B7 moves its one caller.
+
+- [ ] **Step 1: Write the failing tests.**
+  - `tests/test_voice_lists.c`:
+    - `test_vlist_can`: every provider of both tables against refresh spec §3 (greyed ones `VL_NONE`, SiliconFlow's voice row `VL_MERGE`, the Live row only for OpenAI and Mistral).
+    - `test_vlist_plan_urls`: each fetch row's exact URL, method, body and auth prefix with the default bases (Mistral voices `https://api.mistral.ai/v2/audio/voices?type=all&page_size=100`; MiniMax `POST https://api.minimax.io/v1/get_voice` with `{"voice_type":"all"}`; Gemini speech-to-text `https://generativelanguage.googleapis.com/v1beta/models?pageSize=1000` with `x-goog-api-key: `).
+    - `test_vlist_plan_edited_base`: an Azure base in another region, and a Mistral base edited to `https://eu.example.com/v1` giving `https://eu.example.com/v2/audio/voices?...`.
+    - `test_vlist_plan_no_key_in_url`: for every provider and row, no URL holds `key=`, and every auth prefix ends in `": "` or `"Bearer "`.
+    - `test_vlist_plan_cross_origin`: a target URL on another host or port than the base gives 0.
+    - `test_vlist_plan_cursor`: `a b/c&d` is `a%20b%2Fc%26d` under each paging parameter; a 513-byte cursor gives 0.
+    - `test_vlist_ask`: default and edited TTS bases, Custom's URL, and a speech-to-text ask with `key_from_chat` and chat provider `openai`.
+    - `test_vlist_parse_fixtures`: each fixture's entry count, and the cursor of the ElevenLabs voices fixture.
+    - `test_vlist_parse_bad`: not JSON, an empty body, a wrong-typed list and a body over `VL_MAX_REPLY` give 0 with nothing appended.
+    - `test_vlist_parse_ids`: empty, missing, numeric, duplicate, over-long and CR/LF ids are skipped.
+    - `test_vlist_entry_cap`: 2,500 generated entries keep 2,000.
+    - `test_vlist_finish_openai`: the TTS row keeps only `tts` ids; the STT row `transcribe` and `whisper` ids without `live` or `realtime`; the Live row the rest of the transcribe ids; a passed `shutdown_date` dropped; newest `created` first.
+    - `test_vlist_finish_mistral`: each capability; a passed `deprecation` dropped, a future one last.
+    - `test_vlist_finish_groq`, `test_vlist_finish_qwen`, `test_vlist_finish_siliconflow_subtract`.
+    - `test_vlist_finish_gemini`: the TTS row keeps `tts` ids; the STT row drops `tts`, `image` and `embedding` and non-`generateContent` models; `gemini-3.8-flash` before `gemini-2.5-flash` before `gemini-2.5-flash-preview`.
+    - `test_vlist_finish_voice_locale`: with `en-GB`, Azure gives `en-GB` voices, then other `en-*`, then the rest by name; `Deprecated` dropped. The same for Google.
+    - `test_vlist_merge`: fetched entries replace the seeds; none fetched gives the seeds; SiliconFlow puts the seeds first and drops a duplicate; ElevenLabs gives `Rachel · 21m00Tcm4TlvDq8ikWAM`, and a 100-byte name is cut on a UTF-8 boundary.
+    - `test_vlist_value`: `Rachel · 21m00Tcm4TlvDq8ikWAM` gives the id; `Kore` gives `Kore`; `a · b · c` gives `c`; a small `cap` gives 0.
+    - `test_vlist_classify`: every class above, MiniMax 1004, 2049, 1002 and 2013, DashScope `InvalidApiKey`, a cancel; the message from each shape, control characters removed and cut to 120 bytes on a UTF-8 boundary.
+    - `test_vlist_status_lines`: each row of refresh spec §7's table word for word, both blocks, the partial-failure sentence, the singular counts, and "" for an all-`VLR_NA` result.
+  - `tests/test_ai_http.c` (CRLF): `test_ai_http_get_ex_stub`: NULL `resp` gives -1; otherwise the stub's error.
+  - `tests/test_voice_net_win.c`, beside `test_ai_stream_ex_no_redirect`:
+    - `test_ai_get_ex_reads_body`: `HLS_JSON` with the OpenAI models fixture gives rc 0, status 200, the file's bytes, and a head with `GET ` and the caller's header.
+    - `test_ai_get_ex_no_redirect`: `HLS_302` gives -1, status 302, "Redirect refused (HTTP 302)", and `hl_requests(h) == 1`.
+    - `test_ai_get_ex_policy_refused`: with `ai_http_test_fail_redirect_policy(1)`, -1 with "WinHTTP redirect policy refused", and `hl_requests(h) == 0`.
+    - `test_ai_get_ex_body_cap`: the Azure voices fixture with `max_body` 4096 gives -1, "Reply too large", body NULL.
+    - `test_ai_get_ex_no_session`: NULL session gives "No session".
+
+- [ ] **Step 2: Run** the Step 2 command, plus the wintest form.
+
+- [ ] **Step 3: Implement.** Check each endpoint, query and field name against its Source first. A field that cannot be found there is left out and named in the commit body; none is invented.
+
+- [ ] **Step 4: Run** the task check, then `make fuzz-run 2>&1 | tail -3` (it must list `voicelist`).
+
+- [ ] **Step 5: Commit** by path:
+
+```
+feat(voice): model and voice lists, read and checked in core, and a GET that never follows a redirect
+
+Models: claude-sonnet-5-5 (implementation)
+Co-Authored-By: Claude Sonnet 5.5 <noreply@anthropic.com>
+```
+
+---
+
+### Task B7: The ↻ buttons and status lines on Settings > Voice, and the AI page's Refresh fixes
+
+**Files:**
+- Create: `src/ui/voice_lists_win.h`, `src/ui/voice_lists_win.c`
+- Modify: `src/ui/voice_net_win.h`, `src/ui/voice_net_win.c` (`VNK_LIST`)
+- Modify: `src/ui/settings.c` (four buttons, two status lines, the two list workers, the enable and cancel rules, `voice_list_value` on the AI voice row; the AI page's `fetch_models_thread` and `WM_AI_MODELS_DONE`)
+- Modify: `src/ui/resource.h` (`IDC_VOICE_AI_MODEL_REFRESH 3135`, `IDC_VOICE_AI_VOICE_REFRESH 3136`, `IDC_VOICE_MODEL_REFRESH 3137`, `IDC_VOICE_LIVE_REFRESH 3138`; if `main` or B5 took one, the next free)
+- Modify: `src/core/ai_http.h`, `src/ui/ai_http_win.c` (CRLF: remove `ai_http_get` and its stub)
+- Modify: `src/core/settings_help.h`, `src/core/settings_help.c` (four `SH_VOICE_*_REFRESH` entries; `SH_AI_REFRESH`'s text says the current model is kept and a redirect is refused)
+- Modify: `Makefile` (CRLF: `src/core/voice_lists.c` and `src/ui/voice_lists_win.c` on the `WIN_TEST_SRCS` speech line)
+- Modify: `tests/integration/cases/50-window.ps1`, `tests/integration/README.md` (`settings_help_tool_count`: 107 tools become 111, one tip per button through `page_track`; the Voice page's 23 become 27)
+- Test: `tests/test_voice_aispeech_win.c`, `tests/win_runner.c`, `tests/test_settings_help.c` (only if a count there moves)
+
+**Interfaces:**
+- Consumes: all of B6's `voice_lists.h`, and `ai_http_get_ex`.
+- Produces:
+
+```c
+/* voice_net_win.h: VoiceNetKind gains */
+VNK_LIST = 4   /* a Settings list fetch (voice_lists_fetch): GETs through ai_http_get_ex */
+/* voice_lists_win.h: one block's fetch, on the calling worker thread. A session from
+ * voice_net_open(VNK_LIST); NULL: every asked row VLR_NET with the gate's text, nothing sent, -1.
+ * For each ask in order, each pass, each page up to VL_MAX_PAGES: voice_list_plan, then
+ * ai_http_get_ex(session, url, hdrs, VL_MAX_REPLY, 30000, ...) or, for a POST,
+ * ai_http_post_ct_ex(session, ..., "application/json", body, len, 10000, 30000, ...);
+ * voice_list_classify; voice_list_parse. The first VLR_KEY or a cancel ends the block. Then
+ * voice_list_finish into out[row] (the STT ask fills VL_ROW_STT_MODEL and, when voice_list_can
+ * says so, VL_ROW_STT_LIVE) and res[row].count. The auth header is sent only with a non-empty key.
+ * Returns 0, or -1 when the gate refused. */
+int voice_lists_fetch(const VoiceListAsk *asks, size_t n, const char *key, long long now,
+                      VoiceList out[VL_ROW_COUNT], VoiceListResult res[VL_ROW_COUNT],
+                      AiNetCancel *nc);
+```
+
+Rules:
+- **The rules are refresh spec §5 to §8**: button only (D2), the enable rule, a click fetches the whole block, cancel on any change to the block, the status wording, the help texts.
+- **The worker context** follows `FetchModelsCtx` (`settings.c:472`): a `WorkerLife`, an `AiNetCancel`, the `HWND`, the block, the asks, a copy of the key, and the results. `SettingsDlgData` gains `VoiceListCtx *vlist[2]` and one `ThreadJoinList vlist_thread`. The result comes back as `WM_VOICE_LIST_DONE` (`WM_USER + 201`); a context that is no longer `d->vlist[block]` is released unread. `WM_DESTROY` fires, joins (1,000 ms, as for `d->models`) and releases both.
+- **The key** is Play sample's (`voice_page_copy`, `voice_ais_resolve`, `voice_ais_key`) for the speech block, and `voice_stt_resolve` with `key_from_chat ? ai_api_key : stt_api_key` for the other. A resolve failure sends nothing and puts its text in the status line. The page copy and every key copy are wiped.
+- **Rows.** The ↻ is each combo's `hExtra`, width 26, like `IDC_AI_REFRESH` (`settings.c:2897`), drawn by the same owner-draw branch (`:1854`). The status lines are `make_hint` rows placed as refresh spec §7 says, shown and hidden with their block in `voice_rows_apply` and `voice_speech_apply`. `voice_enable_sync` enables the buttons last, after its loop, by refresh spec §6's rule.
+- **Filling a combo** uses `voice_list_merge` and then restores the edit text read before (refresh spec §4); the wide API is used for the strings, which are UTF-8.
+- **ElevenLabs pick (D3).** `CBN_SELCHANGE` on `IDC_VOICE_AI_VOICE` posts `WM_VOICE_LIST_PICK` (`WM_USER + 202`), whose handler sets the edit text to `voice_list_value()` of the picked string (the combo writes the item's text into the edit after the notification, so it cannot be done inside it). `voice_page_read` and `voice_page_copy` pass the AI voice through `voice_list_value()` too.
+- **The AI page (D4, refresh spec §8):** `fetch_models_thread` opens `ns_winhttp_open(NULL)`, calls `ai_http_get_ex(session, url, hdrs, VL_MAX_REPLY, 120000, ...)` and closes the session; a NULL session is an "Error:" result with `ns_winhttp_failure_text`. `WM_AI_MODELS_DONE` restores the old edit text instead of selecting item 0. Then `ai_http_get` has no caller and is removed with its stub.
+- **Logging:** `voice_lists_fetch` logs one `voice.list kind=<tts_model|tts_voice|stt> provider=<id> status=<n> count=<n> pages=<n>` line per row, and nothing else; every header line and reply body is wiped.
+- **Design system:** no `RGB(`, `CreateFont` or `MessageBox`; the status lines are never a notice.
+
+- [ ] **Step 1: Write the failing tests** in `tests/test_voice_aispeech_win.c` (the loopback; the asks built with `voice_list_ask_tts` and `voice_list_ask_stt` from a Settings whose base points at `http://127.0.0.1:<port>/v1`):
+  - `test_voice_lists_fetch_200`: Custom, TTS model row, `HLS_JSON` with the OpenAI models fixture: `VLR_OK`, the fixture's id count, a head with `GET /v1/models` and `Authorization: Bearer test-key-0000`.
+  - `test_voice_lists_fetch_no_key`: the same with key `""`: no `Authorization` in the head.
+  - `test_voice_lists_fetch_401_stops`: Mistral, both rows, `HLS_401`: the model row `VLR_KEY` with status 401, the voice row `VLR_NA`, `hl_requests(h) == 1`.
+  - `test_voice_lists_fetch_302`: `HLS_302`: `VLR_NOLIST` with status 302, `hl_requests(h) == 1`.
+  - `test_voice_lists_fetch_page_cap`: ElevenLabs voices on `HLS_JSON` with the voices fixture (always `has_more`): `hl_requests(h) == 10`, and the count is one page's (duplicates dropped).
+  - `test_voice_lists_fetch_gate_off`: voice gate off: -1, `voice_net_open_count()` unchanged, `hl_requests(h) == 0`.
+  - `test_voice_lists_fetch_cancel`: `HLS_HANG`, the cancel fired from another thread after 100 ms: `VLR_CANCELLED` within 5 s. It takes the same Wine skip as the other WinHTTP-abort cases.
+
+- [ ] **Step 2: Run** the wintest form of the Step 2 command.
+
+- [ ] **Step 3: Implement.** The look of the buttons and status lines is a Windows test-log check (After Part B), not this task's.
+
+- [ ] **Step 4: Run** the task check, then `make selftest-wine` (an idle launch must still print `voice-net-opens: 0`).
+
+- [ ] **Step 5: Commit** by path:
+
+```
+feat(voice): ↻ refresh the speech and speech-to-text lists, which also checks the key
+
+Models: claude-sonnet-5-5 (implementation)
+Co-Authored-By: Claude Sonnet 5.5 <noreply@anthropic.com>
+```
+
+---
+
 ## After Part B
 
 Same order and roles as "After Part A": claude-opus-5-5 reviews each task, then **claude-fable-5-2** gives the final whole-branch review with its effort set explicitly. The maintainer sees all findings before the one fix wave by `claude-sonnet-5-5`.
@@ -1041,6 +1288,15 @@ Same order and roles as "After Part A": claude-opus-5-5 reviews each task, then 
    - **Qwen:** that the pitch and speed sound right (the PCM rate is unverified). One Mandarin reply. One reply longer than 600 characters, with no gap or click at the chunk joins.
 
    For each provider, note whether playback starts noticeably late (WHOLE-JSON: spec §6).
-3. **Notes:** close "TTS providers Part B" in the Open list. Add any provider whose first real call fails as a follow-up, to be fixed or removed from `k_providers[]` (spec §13). Point to the new test log.
+
+   **The list Refresh (B6, B7; refresh spec §12, D6).** The first real call of each unproven endpoint; for each, note the status line word for word:
+   - **Google Cloud TTS voices with an API key:** ↻ on AI voice. A list, or "Key refused (HTTP n)" with the message; a refusal means the row is greyed in a follow-up.
+   - **Gemini voices:** ↻ on AI voice. A list appears; note any seed voice missing from it.
+   - **Qwen model list** on `dashscope-intl`: ↻ on AI speech model. A list with `qwen3-tts-flash` in it, or the status.
+   - **SiliconFlow `type=audio`:** ↻ on AI speech model. Only speech models are listed, no speech-to-text model.
+   - **The buttons and status lines at 100% and 200%:** the four ↻ sit beside their combos like the AI page's, and the two status lines wrap inside the page.
+   - **Closing Settings while a list loads** on a slow network (or a throttled one): the window closes at once, and nothing is left running.
+   - **The AI page's Refresh** with a model typed that the provider does not list: the typed model stays after the refresh.
+3. **Notes:** close "TTS providers Part B" in the Open list. Add any provider whose first real call fails as a follow-up, to be fixed or removed from `k_providers[]` (spec §13), and any list endpoint whose first call fails, to be fixed or greyed (refresh spec §12). Point to the new test log.
 4. **README:** add Alibaba Qwen, Google Cloud TTS, Google Gemini and MiniMax to Part A's sentence, in the table's label order. Then run `make test`.
 5. **The gate:** as in After Part A step 3. The PR body says this is Part B of two. Then ask the maintainer about a retrospective.
