@@ -8,6 +8,7 @@
 #include "sse_line.h"
 #include "base64.h"
 #include "json_parser.h"
+#include "net_guard.h"
 #include "secure_zero.h"
 #include <stdarg.h>
 #include <stdio.h>
@@ -132,10 +133,10 @@ int test_vais_resolve_custom(void)
 
     set_custom(&s, "", "kokoro", "bf_emma");
     ASSERT_EQ(voice_ais_resolve(&s, &t, err, sizeof err), 0);
-    ASSERT_STR_EQ(err, "Enter the speech Base URL");
+    ASSERT_STR_EQ(err, "Enter the Custom server URL");
     set_custom(&s, "   ", "kokoro", "bf_emma");
     ASSERT_EQ(voice_ais_resolve(&s, &t, err, sizeof err), 0);
-    ASSERT_STR_EQ(err, "Enter the speech Base URL");
+    ASSERT_STR_EQ(err, "Enter the Custom server URL");
     set_custom(&s, "ftp://nope", "kokoro", "bf_emma");
     ASSERT_EQ(voice_ais_resolve(&s, &t, err, sizeof err), 0);
     ASSERT_STR_EQ(err, "The speech Base URL is not valid");
@@ -1948,6 +1949,39 @@ int test_vais_eleven_voice_64_refused(void)
     voice_ais_binding(&s, s.tts_api_key_for, sizeof s.tts_api_key_for);
     ASSERT_EQ(voice_ais_resolve(&s, &t, err, sizeof err), 0);
     ASSERT_STR_EQ(err, "Enter an ElevenLabs voice ID");
+    TEST_END();
+}
+
+int test_vais_template_cut_needs_stream(void)
+{
+    TEST_BEGIN();
+    char o[512];
+    static const char *const sfx = "/text-to-speech/{voice}/stream?output_format=pcm_24000";
+    /* a proxy path that merely holds the fixed part is a base, not a pasted endpoint */
+    ASSERT_EQ(voice_ais_base_normalise("https://proxy.example/text-to-speech/v1", sfx, 0, o, sizeof o), 1);
+    ASSERT_STR_EQ(o, "https://proxy.example/text-to-speech/v1");
+    ASSERT_EQ(voice_ais_base_normalise("https://proxy.example/v1/text-to-speech/XYZ/stream", sfx, 0, o,
+                                       sizeof o), 1);
+    ASSERT_STR_EQ(o, "https://proxy.example/v1");
+    TEST_END();
+}
+
+/* A base pasted with leading blanks is normalised on the page copy, so the clear-text
+ * hint (which tests that copy) sees http:// and shows. */
+int test_vais_cleartext_after_normalise(void)
+{
+    TEST_BEGIN();
+    static const char *const in[] = {" http://remote.example/v1", "\thttp://remote.example/v1",
+                                     "  \t http://remote.example/v1/audio/speech"};
+    static Settings s;
+    for (size_t i = 0; i < sizeof in / sizeof in[0]; i++) {
+        base_settings(&s);
+        snprintf(s.voice_tts_provider, sizeof s.voice_tts_provider, "openai");
+        snprintf(s.voice_tts_base, sizeof s.voice_tts_base, "%s", in[i]);
+        voice_ais_save_normalise(&s);
+        ASSERT_STR_EQ(s.voice_tts_base, "http://remote.example/v1");
+        ASSERT_EQ(net_url_cleartext_remote(s.voice_tts_base), 1);
+    }
     TEST_END();
 }
 

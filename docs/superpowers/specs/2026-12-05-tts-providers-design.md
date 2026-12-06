@@ -130,7 +130,7 @@ as the "own server" choice.
   `Content-Type: application/json` (`src/ui/ai_http_win.c:409-411`).
 - The fields (`src/config/config.h:111-119`): `voice_tts_provider[32]`,
   `voice_tts_url` (Custom only), `tts_api_key` (+`_for`, `_enc_preserved`),
-  `voice_ai_voice[64]`, `voice_ai_tts_model`, `voice_ai_style[1024]`.
+  `voice_ai_voice[128]` (widened from 64 on 2026-12-05, commit d6766b4: SiliconFlow uploaded voice ids run to 69 characters), `voice_ai_tts_model`, `voice_ai_style[1024]`.
 - The Voice page's speech rows: `src/ui/settings.c` 1135-1256 (provider, seeding,
   row visibility through `voice_speech_enables()`,
   `src/core/voice_config.c:237-251`) and 2285-2330 (save; it assumes Mistral or
@@ -197,7 +197,7 @@ is empty, as Mistral's is today. Custom keeps no defaults.
 | `google` | Google Cloud TTS | `https://texttospeech.googleapis.com/v1` | `/text:synthesize` | GOOGLE | goog | (row hidden) | `en-GB-Chirp3-HD-Kore`, `en-GB-Neural2-A`, `en-GB-Wavenet-A`, `en-GB-Standard-A`, `cmn-CN-Chirp3-HD-Kore`, `cmn-CN-Wavenet-A` | no | `LINEAR16` at 24,000 Hz (WAV) |
 | `gemini` | Google Gemini | `https://generativelanguage.googleapis.com/v1beta` | `/interactions` | GEMINI | goog | `gemini-3.8-flash-tts`, `gemini-3.8-flash-lite-tts` | `Kore`, `Aoede`, `Charon`, `Puck` | yes | `audio/wav` (24 kHz) |
 | `minimax` | MiniMax (international) | `https://api.minimax.io/v1` | `/t2a_v2` | MINIMAX | Bearer | `speech-2.8-turbo`, `speech-2.8-hd`, `speech-2.6-turbo` | `English_Graceful_Lady`, `English_Insightful_Speaker`, `Chinese (Mandarin)_Lyrical_Voice`, `Chinese (Mandarin)_HK_Flight_Attendant` | no | WAV 24 kHz mono, hex |
-| `openai` | OpenAI | `https://api.openai.com/v1` | `/audio/speech` | OPENAI | Bearer | `gpt-4o-mini-tts`, `tts-1`, `tts-1-hd` | `marin`, `cedar`, `coral`, `alloy` | yes (sent for `gpt-` models only) | WAV (see Q1) |
+| `openai` | OpenAI | `https://api.openai.com/v1` | `/audio/speech` | OPENAI | Bearer | `gpt-4o-mini-tts` (the only seed: the maintainer dropped `tts-1` and `tts-1-hd` on 2026-12-05, commit d6766b4) | `marin`, `cedar`, `coral`, `alloy` | yes (sent for `gpt-` models only) | WAV (see Q1) |
 | `siliconflow` | SiliconFlow | `https://api.siliconflow.com/v1` | `/audio/speech` | OPENAI (+`sample_rate`) | Bearer | `FunAudioLLM/CosyVoice2-0.5B`, `fishaudio/fish-speech-1.5`, `IndexTeam/IndexTTS-2` | `anna`, `claire`, `alex`, `david` | no | WAV 24 kHz |
 | `custom` | Custom | (empty) | `/audio/speech` | OPENAI | Bearer, optional | `kokoro` | `bf_emma`, `af_heart` | yes | WAV |
 

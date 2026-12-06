@@ -695,7 +695,8 @@ static const SettingsHelp k_help[SH_COUNT] = {
       "starts with the selected provider's own address. Change it for another "
       "region, a China or international endpoint, or a proxy. A pasted full "
       "endpoint is trimmed to its base. Choosing another provider puts its "
-      "default back. For Azure, replace eastus with your resource's region. "
+      "default back. For Azure, replace eastus with your resource's region; "
+      "a resource's own endpoint works too. "
       "The text of each spoken reply and the speech key go to this address. "
       "An http:// address is not encrypted."
       "\nDefault: the provider's default.",
@@ -706,8 +707,9 @@ static const SettingsHelp k_help[SH_COUNT] = {
       NULL,
       "Speech API key:\n\nShown only when the speech provider is not the "
       "speech-to-text one. It is kept encrypted for this Windows user and "
-      "only for the provider it was entered for. When the providers are the "
-      "same, the speech-to-text key is used."
+      "only for the provider it was entered for. When both use the same "
+      "provider at the same base, the speech-to-text key is used; a base "
+      "edited to another host asks for its own key."
       "\nDefault: none; the speech-to-text key is used when the provider is "
       "the same.",
       "none; the speech-to-text key is used when the provider is the same",

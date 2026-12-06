@@ -866,6 +866,14 @@ int test_settings_help_tts_provider_texts(void) {
     e = settings_help_get((int)SH_VOICE_TTS_BASE);
     ASSERT_NOT_NULL(e);
     if (e != NULL) ASSERT_TRUE(strstr(e->text, "eastus") != NULL);
+    if (e != NULL) ASSERT_TRUE(strstr(e->text, "own endpoint works too") != NULL);
+    e = settings_help_get((int)SH_VOICE_TTS_KEY);
+    ASSERT_NOT_NULL(e);
+    if (e != NULL) {
+        ASSERT_TRUE(strstr(e->text, "same base") != NULL);
+        ASSERT_TRUE(strlen(e->text) <= SETTINGS_HELP_TEXT_MAX);
+    }
+    e = settings_help_get((int)SH_VOICE_TTS_BASE);
     e = settings_help_get((int)SH_VOICE_TTS_PROVIDER);
     ASSERT_NOT_NULL(e);
     if (e != NULL) ASSERT_TRUE(strlen(e->text) <= SETTINGS_HELP_TEXT_MAX);

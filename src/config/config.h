@@ -117,7 +117,7 @@ typedef struct Settings {
     char voice_windows_voice_name[128];  /* its friendly name, for display */
     /* AI speech (PR 3): spoken replies from a speech provider instead of a Windows voice. */
     int  voice_speech_engine;            /* VOICE_SPEECH_WINDOWS (0) or VOICE_SPEECH_AI (1); JSON "windows"/"ai" */
-    char voice_tts_provider[32];         /* "mistral" (default) or "custom"; any other id is kept as stored */
+    char voice_tts_provider[32];         /* "mistral" (default), "azure", "elevenlabs", "openai", "siliconflow" or "custom"; any other id is kept as stored */
     char voice_tts_url[CFG_STR_MAX];     /* base URL, Custom only */
     char voice_tts_base[CFG_STR_MAX];    /* base URL for the selected built-in provider; "" = its default */
     char tts_api_key[CFG_STR_MAX];       /* DPAPI; the plaintext on disk is "<binding>\n<key>" */

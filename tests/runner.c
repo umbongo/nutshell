@@ -3462,6 +3462,8 @@ int test_vais_415_fatal(void);
 int test_vais_eleven_resolve(void);
 int test_vais_eleven_voice_refused(void);
 int test_vais_eleven_pasted_endpoint(void);
+int test_vais_template_cut_needs_stream(void);
+int test_vais_cleartext_after_normalise(void);
 int test_vais_openai_model_seeds(void);
 int test_vais_eleven_voice_64_refused(void);
 int test_vais_voice_path_checked(void);
@@ -10144,6 +10146,8 @@ int main(void) {
     failed += test_vais_eleven_resolve();
     failed += test_vais_eleven_voice_refused();
     failed += test_vais_eleven_pasted_endpoint();
+    failed += test_vais_template_cut_needs_stream();
+    failed += test_vais_cleartext_after_normalise();
     failed += test_vais_openai_model_seeds();
     failed += test_vais_eleven_voice_64_refused();
     failed += test_vais_voice_path_checked();

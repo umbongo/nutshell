@@ -53,7 +53,7 @@ typedef struct {
 } VoiceAisTarget;
 
 /* 1 and *t filled, or 0 with a user-facing reason in err (err may be NULL). The
- * reasons: "The speech provider is not known", "Enter the speech Base URL", "The
+ * reasons: "The speech provider is not known", "Enter the Custom server URL", "The
  * speech Base URL is not valid", "The speech Base URL is too long" (any provider: the key binding
  * would not fit CFG_STR_MAX, and the speech key is its own and one is typed), "Enter the speech
  * model your server uses", "Enter the voice your server uses" (Custom only) and, when the
@@ -64,8 +64,9 @@ typedef struct {
  * missing model or key, so the Settings privacy line can name the host even then. */
 int  voice_ais_resolve(const Settings *s, VoiceAisTarget *t, char *err, size_t cap);
 
-/* The provider binding of the speech key: "mistral", "custom <normalised base>" or
- * "" (unknown provider, an unusable Custom base, or a binding that does not fit
+/* The provider binding of the speech key: "<id>" for a built-in at its default base,
+ * "<id> <canonical base>" for a built-in at an edited base, "custom <normalised base>" for
+ * Custom, or "" (unknown provider, an unusable Custom base, or a binding that does not fit
  * cap, in which case "" and never a cut string). Bindings are compared whole. */
 void voice_ais_binding(const Settings *s, char *out, size_t cap);
 

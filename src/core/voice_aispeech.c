@@ -171,6 +171,22 @@ int voice_ais_base_normalise(const char *in, const char *suffix, int canon, char
             memcpy(fixed, suffix, f);
             fixed[f] = '\0';
             char *hit = strstr(buf + auth_end, fixed);
+            /* what follows the fixed part must be empty or "<id>" + the template's own next
+             * segment ("/stream"): a proxy path that only holds "/text-to-speech/" is a base */
+            if (hit) {
+                const char *close = strchr(suffix, '}');
+                char mid[32];
+                size_t ml = 0;
+                if (close) {
+                    const char *m = close + 1;
+                    ml = strcspn(m, "?");
+                    if (ml >= sizeof mid) ml = 0;
+                    memcpy(mid, m, ml);
+                }
+                mid[ml] = '\0';
+                const char *rest = hit + f;
+                if (*rest && (ml == 0 || !strstr(rest, mid))) hit = NULL;
+            }
             if (hit) {
                 n = (size_t)(hit - buf);
                 buf[n] = '\0';
@@ -364,7 +380,7 @@ int voice_ais_resolve(const Settings *s, VoiceAisTarget *t, char *err, size_t ca
     int custom = strcmp(p->id, "custom") == 0;
     if (custom) {
         char base[512];
-        if (blank(s->voice_tts_url)) { put_err(err, cap, "Enter the speech Base URL"); return 0; }
+        if (blank(s->voice_tts_url)) { put_err(err, cap, "Enter the Custom server URL"); return 0; }
         if (!voice_base_url_normalise(s->voice_tts_url, base, sizeof base) ||
             base_unreadable(base) ||
             snprintf(t->url, sizeof t->url, "%s" SPEECH_SUFFIX, base) >= (int)sizeof t->url) {

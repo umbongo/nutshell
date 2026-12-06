@@ -1036,12 +1036,22 @@ static void voice_live_seed(SettingsDlgData *d)
     SetWindowText(cmb, cur);
 }
 
-static int voice_url_is_cleartext(const SettingsDlgData *d, int edit_id)
+/* The clear-text hint tests the page copy (voice_page_copy), whose URLs are trimmed and
+ * normalised like the ones that will be used, not the raw edit text. */
+static int voice_url_is_cleartext(const char *url)
+{
+    return url && net_url_cleartext_remote(url);
+}
+
+/* The speech-to-text URL row: read from the edit, leading blanks skipped like the resolver does. */
+static int voice_edit_is_cleartext(const SettingsDlgData *d, int edit_id)
 {
     char url[512];
     url[0] = '\0';
     GetDlgItemText(d->hPage, edit_id, url, (int)sizeof(url));
-    return net_url_cleartext_remote(url);
+    const char *u = url;
+    while (*u == ' ' || *u == '\t') u++;
+    return net_url_cleartext_remote(u);
 }
 
 /* Which Voice rows show: the reason notes, and the Provider, API key and Base
@@ -1076,7 +1086,7 @@ static int voice_rows_apply(SettingsDlgData *d)
         { d->ctrl_voice_provider, !use_ai },
         { d->ctrl_voice_key,      !use_ai },
         { d->ctrl_voice_url,      !use_ai && custom },
-        { d->ctrl_voice_url_warn, !use_ai && custom && voice_url_is_cleartext(d, IDC_VOICE_URL) },
+        { d->ctrl_voice_url_warn, !use_ai && custom && voice_edit_is_cleartext(d, IDC_VOICE_URL) },
         { d->ctrl_voice_live,      voice_live_page_kind(d, NULL) },
         { d->ctrl_voice_live_note, !voice_live_page_kind(d, NULL) },
     };
@@ -1262,8 +1272,8 @@ static int voice_speech_apply(SettingsDlgData *d, int speech)
     (void)snprintf(line, sizeof(line), "Each spoken reply's text is sent to %s.",
                    host[0] ? host : "the speech server");
     SetWindowText(d->hVoicePrivacy, line);
-    const int warn = (en.url && voice_url_is_cleartext(d, IDC_VOICE_TTS_URL)) ||
-                     (en.base && voice_url_is_cleartext(d, IDC_VOICE_TTS_BASE));
+    const int warn = (en.url && voice_url_is_cleartext(c->voice_tts_url)) ||
+                     (en.base && voice_url_is_cleartext(c->voice_tts_base));
     struct { SettingsCtrl *c; int show; } rows[] = {
         { d->ctrl_tts_provider, en.ai_rows },
         { d->ctrl_tts_url,      en.url },
