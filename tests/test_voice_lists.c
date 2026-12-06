@@ -509,6 +509,24 @@ int test_vlist_parse_fixtures(void)
     ASSERT_EQ(parse_fix(&a, 0, FIX("openai_models"), &l, cur, sizeof cur), 1);
     ASSERT_EQ(E(&l, 2)->gone_at, 1577836800LL);                        /* tts-1: 2020-01-01 */
     voice_list_free(&l);
+    /* a JSON null under a list key is an empty list (final review, Important 1) */
+    {
+        static const struct { const char *prov; const char *body; int ok; long n; } nl[] = {
+            {"minimax", "{\"system_voice\":[{\"voice_id\":\"English_Graceful_Lady\"}],\"voice_cloning\":null,\"voice_generation\":null}", 1, 1},
+            {"minimax", "{\"system_voice\":null,\"voice_cloning\":[{\"voice_id\":\"c1\"}]}", 1, 1},
+            {"minimax", "{\"system_voice\":null,\"voice_cloning\":null,\"voice_generation\":null}", 1, 0},
+            {"minimax", "{\"system_voice\":[{\"voice_id\":\"a\"}],\"voice_cloning\":\"x\"}", 0, 0},
+            {"minimax", "{\"base_resp\":{\"status_code\":0}}", 0, 0},
+            {"siliconflow", "{\"results\":null}", 1, 0},
+        };
+        for (size_t i = 0; i < sizeof nl / sizeof nl[0]; i++) {
+            memset(&l, 0, sizeof l);
+            mkask(&a, nl[i].prov, VL_ROW_TTS_VOICE, "https://h.example.com/v1", "https://h.example.com/v1/x", "");
+            ASSERT_EQ(voice_list_parse(&a, 0, nl[i].body, strlen(nl[i].body), &l, cur, sizeof cur), nl[i].ok);
+            ASSERT_EQ((long)l.n, nl[i].n);
+            voice_list_free(&l);
+        }
+    }
     TEST_END();
 }
 
@@ -1017,6 +1035,18 @@ int test_vlist_classify(void)
     r = cls("gemini", 0, 400, "", "{\"error\":{\"code\":400,\"message\":\"API key not valid. Please pass a valid API key.\",\"status\":\"INVALID_ARGUMENT\",\"details\":[{\"@type\":\"type.googleapis.com/google.rpc.ErrorInfo\",\"reason\":\"API_KEY_INVALID\",\"domain\":\"googleapis.com\"}]}}", 0);
     ASSERT_EQ((int)r.o, (int)VLR_KEY);
     ASSERT_STR_EQ(r.detail, "API key not valid. Please pass a valid API key.");
+    {   /* keyless is for Custom only (refresh spec section 5) */
+        SttTarget st;
+        memset(&st, 0, sizeof st);
+        snprintf(st.provider, sizeof st.provider, "%s", "openai");
+        ASSERT_EQ(voice_list_stt_key_ok(&st, ""), 0);
+        ASSERT_EQ(voice_list_stt_key_ok(&st, "sk-x"), 1);
+        snprintf(st.provider, sizeof st.provider, "%s", "custom");
+        ASSERT_EQ(voice_list_stt_key_ok(&st, ""), 1);
+        ASSERT_EQ(voice_list_stt_key_ok(NULL, "k"), 0);
+    }
+    r = cls("gemini", 0, 400, "", "{\"error\":{\"code\":400,\"message\":\"API key not valid.\",\"details\":[{\"@type\":\"x\",\"reason\":\"OTHER\"},{\"reason\":\"API_KEY_INVALID\"}]}}", 0);
+    ASSERT_EQ((int)r.o, (int)VLR_KEY);                          /* any details entry */
     r = cls("google", 0, 400, "", "{\"error\":{\"code\":400,\"message\":\"Bad field\",\"details\":[{\"reason\":\"OTHER_REASON\"}]}}", 0);
     ASSERT_EQ((int)r.o, (int)VLR_REFUSED);
     r = cls("qwen", 0, 400, "", "{\"code\":\"InvalidApiKey\",\"message\":\"Invalid API-key provided.\",\"request_id\":\"x\"}", 0);

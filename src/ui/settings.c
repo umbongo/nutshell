@@ -1586,6 +1586,7 @@ static void voice_list_fill(SettingsDlgData *d, const VoiceListCtx *ctx, VoiceLi
 static void voice_list_start(SettingsDlgData *d, int block)
 {
     if (!d || d->vlist[block]) return;
+    if (!voice_gate_on()) return;                        /* voice off: no thread, nothing sent */
     Settings *c = voice_page_copy(d);
     if (!c) return;
     unsigned long long sig[2];
@@ -1621,7 +1622,12 @@ static void voice_list_start(SettingsDlgData *d, int block)
                 ok = 0;
             } else {
                 snprintf(ctx->key, sizeof(ctx->key), "%s", t.key_from_chat ? c->ai_api_key : c->stt_api_key);
-                ok = voice_list_ask_stt(c, &t, &ctx->asks[0]);
+                if (!voice_list_stt_key_ok(&t, ctx->key)) {   /* keyless is for Custom only */
+                    snprintf(err, sizeof(err), "Enter a speech-to-text API key.");
+                    ok = 0;
+                } else {
+                    ok = voice_list_ask_stt(c, &t, &ctx->asks[0]);
+                }
                 ctx->n_asks = ok ? 1u : 0u;
             }
         }

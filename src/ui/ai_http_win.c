@@ -562,9 +562,8 @@ static int ai_http_post_stream_impl(void *session, int recv_ms, const char *cont
     return ret;
 }
 
-/* session NULL: opens (and closes) its own and follows redirects as WinHTTP does; a caller's
- * session (ai_http_get_ex) is never closed here and its request never follows a redirect.
- * max_body 0: no cap. */
+/* The caller's session (ai_http_get_ex, never NULL) is used as it is and never closed here;
+ * the request never follows a redirect. max_body 0: no cap. */
 static int ai_http_get_impl(const char *url, const char * const *headers,
                             const HttpTimeouts *to, void *session, size_t max_body,
                             AiHttpResponse *resp, AiNetCancel *nc)
@@ -584,26 +583,22 @@ static int ai_http_get_impl(const char *url, const char * const *headers,
         return -1;
     }
 
-    const int own = session == NULL;
-    HINTERNET hSession = own ? ns_winhttp_open(NULL) : (HINTERNET)session;
+    HINTERNET hSession = (HINTERNET)session;
     if (!hSession) {
         ns_winhttp_failure_text(GetLastError(), resp->error, sizeof(resp->error));
         return -1;
     }
 
     if (!WinHttpSetTimeouts(hSession, to->resolve, to->connect, to->send, to->recv)) {
-        if (!own) {
-            snprintf(resp->error, sizeof(resp->error), "WinHttpSetTimeouts failed: %lu",
-                     GetLastError());
-            return -1;
-        }
+        snprintf(resp->error, sizeof(resp->error), "WinHttpSetTimeouts failed: %lu",
+                 GetLastError());
+        return -1;
     }
 
     HINTERNET hConnect = WinHttpConnect(hSession, host, (INTERNET_PORT)port, 0);
     if (!hConnect) {
         snprintf(resp->error, sizeof(resp->error), "WinHttpConnect failed: %lu",
                  GetLastError());
-        sess_close(hSession, own);
         return -1;
     }
 
@@ -616,27 +611,23 @@ static int ai_http_get_impl(const char *url, const char * const *headers,
         snprintf(resp->error, sizeof(resp->error), "WinHttpOpenRequest failed: %lu",
                  GetLastError());
         WinHttpCloseHandle(hConnect);
-        sess_close(hSession, own);
         return -1;
     }
-    if (!own) {
-        /* A caller's session carries a key: never follow a redirect. Fail closed: nothing
-         * has been sent yet. */
-        DWORD policy = WINHTTP_OPTION_REDIRECT_POLICY_NEVER;
-        BOOL ok = !g_fail_redirect_policy &&
-                  WinHttpSetOption(hRequest, WINHTTP_OPTION_REDIRECT_POLICY, &policy, sizeof(policy));
-        if (!ok) {
-            snprintf(resp->error, sizeof(resp->error), "WinHTTP redirect policy refused: %lu",
-                     GetLastError());
-            WinHttpCloseHandle(hRequest);
-            WinHttpCloseHandle(hConnect);
-            return -1;
-        }
+    /* A caller's session carries a key: never follow a redirect. Fail closed: nothing
+     * has been sent yet. */
+    DWORD policy = WINHTTP_OPTION_REDIRECT_POLICY_NEVER;
+    BOOL ok = !g_fail_redirect_policy &&
+              WinHttpSetOption(hRequest, WINHTTP_OPTION_REDIRECT_POLICY, &policy, sizeof(policy));
+    if (!ok) {
+        snprintf(resp->error, sizeof(resp->error), "WinHTTP redirect policy refused: %lu",
+                 GetLastError());
+        WinHttpCloseHandle(hRequest);
+        WinHttpCloseHandle(hConnect);
+        return -1;
     }
     if (req_arm(hRequest, nc) != 0) {
         snprintf(resp->error, sizeof(resp->error), "cancelled");
         WinHttpCloseHandle(hConnect);
-        sess_close(hSession, own);
         return -1;
     }
 
@@ -667,7 +658,6 @@ static int ai_http_get_impl(const char *url, const char * const *headers,
                  GetLastError());
         req_close(hRequest, nc);
         WinHttpCloseHandle(hConnect);
-        sess_close(hSession, own);
         return -1;
     }
 
@@ -676,7 +666,6 @@ static int ai_http_get_impl(const char *url, const char * const *headers,
                  "WinHttpReceiveResponse failed: %lu", GetLastError());
         req_close(hRequest, nc);
         WinHttpCloseHandle(hConnect);
-        sess_close(hSession, own);
         return -1;
     }
 
@@ -686,13 +675,12 @@ static int ai_http_get_impl(const char *url, const char * const *headers,
         WINHTTP_HEADER_NAME_BY_INDEX, &status, &sz, WINHTTP_NO_HEADER_INDEX);
     resp->status_code = (int)status;
 
-    if (!own && status >= 300 && status < 400) {
+    if (status >= 300 && status < 400) {
         /* The redirect was not followed (policy above): an error that says so, not a reply. */
         snprintf(resp->error, sizeof(resp->error), "Redirect refused (HTTP %lu)",
                  (unsigned long)status);
         req_close(hRequest, nc);
         WinHttpCloseHandle(hConnect);
-        sess_close(hSession, own);
         return -1;
     }
 
@@ -703,7 +691,6 @@ static int ai_http_get_impl(const char *url, const char * const *headers,
         snprintf(resp->error, sizeof(resp->error), "Out of memory");
         req_close(hRequest, nc);
         WinHttpCloseHandle(hConnect);
-        sess_close(hSession, own);
         return -1;
     }
 
@@ -718,7 +705,6 @@ static int ai_http_get_impl(const char *url, const char * const *headers,
             snprintf(resp->error, sizeof(resp->error), "Reply too large");
             req_close(hRequest, nc);
             WinHttpCloseHandle(hConnect);
-            sess_close(hSession, own);
             return -1;
         }
         if (total + avail + 1 > cap) {
@@ -735,7 +721,6 @@ static int ai_http_get_impl(const char *url, const char * const *headers,
         snprintf(resp->error, sizeof(resp->error), "cancelled");
         req_close(hRequest, nc);
         WinHttpCloseHandle(hConnect);
-        sess_close(hSession, own);
         return -1;
     }
 
@@ -747,7 +732,6 @@ static int ai_http_get_impl(const char *url, const char * const *headers,
 
     req_close(hRequest, nc);
     WinHttpCloseHandle(hConnect);
-    sess_close(hSession, own);
     return 0;
 }
 

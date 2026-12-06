@@ -147,6 +147,13 @@ int voice_list_ask_stt(const Settings *s, const SttTarget *t, VoiceListAsk *a)
     return 1;
 }
 
+int voice_list_stt_key_ok(const SttTarget *t, const char *key)
+{
+    if (!t) return 0;
+    if (key && key[0]) return 1;
+    return strcmp(t->provider, "custom") == 0;
+}
+
 /* ---- the request ---- */
 
 typedef struct {
@@ -679,17 +686,24 @@ int voice_list_parse(const VoiceListAsk *a, int pass, const char *body, size_t l
         break;
     case SH_MINIMAX: {
         static const char *const keys[] = {"system_voice", "voice_cloning", "voice_generation"};
+        int present = 0;
         for (size_t i = 0; i < 3; i++) {
             const JsonNode *m = json_obj_get(root, keys[i]);
             if (!m) continue;
+            present++;
+            if (m->type == JSON_NULL) continue;            /* null: an empty group */
             if (m->type != JSON_ARRAY) { ok = 0; break; }
             lists[nlists++] = m;
         }
-        if (nlists == 0) ok = 0;
+        if (present == 0) ok = 0;                          /* none of the three keys: not a voice list */
         break;
     }
     case SH_SILICON_VOICES:
-        lists[nlists++] = jarr(root, "results");
+        {
+            const JsonNode *rs = json_obj_get(root, "results");
+            if (rs && rs->type == JSON_NULL) break;        /* null: no uploaded voices, an empty list */
+            lists[nlists++] = rs && rs->type == JSON_ARRAY ? rs : NULL;
+        }
         break;
     default:
         ok = 0;
@@ -960,18 +974,24 @@ void voice_list_classify(const char *provider, int rc, int status, const char *e
     if (status == 429 || status >= 500) { r->o = VLR_BUSY; return; }
     if (status >= 400) {
         static const char *const p_code[] = {"code", NULL};
-        static const char *const p_reason[] = {"error", "details", "[0]", "reason", NULL};
+        char idx[8][4];
         char *c = NULL;
         size_t cl = 0;
         int bad_key = 0;
         if (body && len && json_scan_path_string(body, len, p_code, 128, &c, &cl)) {
             bad_key = strcmp(c, "InvalidApiKey") == 0;
+            secure_zero(c, cl + 1);
             free(c);
         }
-        c = NULL;                                       /* Google: 400, ErrorInfo reason API_KEY_INVALID */
-        if (!bad_key && body && len && json_scan_path_string(body, len, p_reason, 128, &c, &cl)) {
-            bad_key = strcmp(c, "API_KEY_INVALID") == 0;
-            free(c);
+        for (int i = 0; i < 8 && !bad_key && body && len; i++) {   /* Google: 400, ErrorInfo reason API_KEY_INVALID in any details entry */
+            snprintf(idx[i], sizeof idx[i], "[%d]", i);
+            const char *p_reason[] = {"error", "details", idx[i], "reason", NULL};
+            c = NULL;
+            if (json_scan_path_string(body, len, p_reason, 128, &c, &cl)) {
+                bad_key = strcmp(c, "API_KEY_INVALID") == 0;
+                secure_zero(c, cl + 1);
+                free(c);
+            }
         }
         r->o = bad_key ? VLR_KEY : VLR_REFUSED;
         (void)scan_message(body, len, 0, r->detail, sizeof r->detail);

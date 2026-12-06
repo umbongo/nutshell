@@ -37,6 +37,10 @@ typedef struct {
 int voice_list_ask_tts(const Settings *s, const VoiceAisTarget *t, VoiceListRow row, VoiceListAsk *a);
 int voice_list_ask_stt(const Settings *s, const SttTarget *t, VoiceListAsk *a);
 
+/* 0 when a speech-to-text list request must not go out: no target, or an empty key on any
+ * provider but Custom (the only keyless one). The caller then says "Enter a speech-to-text API key". */
+int voice_list_stt_key_ok(const SttTarget *t, const char *key);
+
 typedef struct {
     char url[1024];
     int  post;             /* 1: POST with body as application/json (MiniMax get_voice) */
@@ -68,7 +72,9 @@ void voice_list_free(VoiceList *l);   /* wipes, frees, zeroes */
 
 /* Appends one reply's entries (at most VL_MAX_ENTRIES in all): 1 and the next page's cursor in
  * cursor ("" at the end), or 0 with nothing appended when the body is over VL_MAX_REPLY or not the
- * row's shape. Empty, control-character, over-long and duplicate ids are skipped. */
+ * row's shape. Empty, control-character, over-long and duplicate ids are skipped. A reply holding
+ * any string over json_parse's limit (TOK_VALUE_MAX - 1 = 8,191 bytes) is unreadable as a whole,
+ * whatever else it holds. */
 int voice_list_parse(const VoiceListAsk *a, int pass, const char *body, size_t len,
                      VoiceList *l, char *cursor, size_t cursor_cap);
 /* Filters and orders `in` for `row` into `out` (refresh spec 4); sub is SiliconFlow's second pass
