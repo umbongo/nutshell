@@ -66,4 +66,9 @@ typedef struct {
 const SettingsHelp *settings_help_get(int id);          /* NULL out of range */
 const SettingsHelp *settings_help_table(size_t *count); /* dialog order */
 
+/* The warning line under Auto-connect at startup (security review M1): shown
+ * only while the box is ticked. The text lives here, in one place. */
+int         settings_autoconnect_warning_visible(int ticked);
+const char *settings_autoconnect_warning_text(void);
+
 #endif /* NUTSHELL_SETTINGS_HELP_H */

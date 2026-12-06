@@ -76,7 +76,7 @@ typedef struct Settings {
     char auto_connect_session[CFG_STR_MAX];  /* session name (or host) to auto-connect */
     int  paste_confirm;                  /* confirm before pasting: 1 = on (default) */
     int  clear_erases_scrollback;        /* ESC[3J erases the scrollback: 1 = on (default) */
-    int  open_session_manager_at_start;  /* show Session Manager at startup: 0 = off (default) */
+    int  open_session_manager_at_start;  /* show Session Manager at startup: 1 = on (default) */
     CmdPolicy ai_policy_default;         /* Command policy a new AI session starts from:
                                            * the `allowed` ceiling and the `unattended`
                                            * marker. Default {read, none} -- read-only,
