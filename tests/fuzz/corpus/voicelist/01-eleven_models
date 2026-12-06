@@ -1,0 +1,71 @@
+[
+  {
+    "model_id": "eleven_flash_v2_5",
+    "name": "Eleven Flash v2.5",
+    "can_be_finetuned": false,
+    "can_do_text_to_speech": true,
+    "can_do_voice_conversion": false,
+    "can_use_style": false,
+    "can_use_speaker_boost": false,
+    "serves_pro_voices": false,
+    "token_cost_factor": 1.0,
+    "description": "d",
+    "requires_alpha_access": false,
+    "maximum_text_length_per_request": 10000,
+    "languages": [
+      {
+        "language_id": "en",
+        "name": "English"
+      }
+    ],
+    "model_rates": {
+      "character_cost_multiplier": 1.0
+    }
+  },
+  {
+    "model_id": "eleven_multilingual_v2",
+    "name": "Eleven Multilingual v2",
+    "can_be_finetuned": false,
+    "can_do_text_to_speech": true,
+    "can_do_voice_conversion": false,
+    "can_use_style": false,
+    "can_use_speaker_boost": false,
+    "serves_pro_voices": false,
+    "token_cost_factor": 1.0,
+    "description": "d",
+    "requires_alpha_access": false,
+    "maximum_text_length_per_request": 10000,
+    "languages": [
+      {
+        "language_id": "en",
+        "name": "English"
+      }
+    ],
+    "model_rates": {
+      "character_cost_multiplier": 1.0
+    }
+  },
+  {
+    "model_id": "eleven_multilingual_sts_v2",
+    "name": "Eleven Multilingual STS v2",
+    "can_be_finetuned": false,
+    "can_do_text_to_speech": false,
+    "can_do_voice_conversion": false,
+    "can_use_style": false,
+    "can_use_speaker_boost": false,
+    "serves_pro_voices": false,
+    "token_cost_factor": 1.0,
+    "description": "d",
+    "requires_alpha_access": false,
+    "maximum_text_length_per_request": 10000,
+    "languages": [
+      {
+        "language_id": "en",
+        "name": "English"
+      }
+    ],
+    "model_rates": {
+      "character_cost_multiplier": 1.0
+    }
+  }
+]

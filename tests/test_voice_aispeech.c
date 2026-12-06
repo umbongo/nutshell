@@ -155,7 +155,7 @@ int test_vais_unknown_provider(void)
     static Settings s;
     VoiceAisTarget t;
     char err[200];
-    static const char *const ids[] = {"gemini", "groq", ""};
+    static const char *const ids[] = {"x", "groq", ""};
     for (size_t i = 0; i < 3; i++) {
         base_settings(&s);
         snprintf(s.voice_tts_provider, sizeof s.voice_tts_provider, "%s", ids[i]);
@@ -912,13 +912,17 @@ typedef struct {
     size_t audio_len;
     size_t max_delta;
     int stop_on_terminal;
+    int qwen;                /* feed voice_ais_qwen_line */
+    int event_http;          /* an ev.event that held "http" */
 } EvRec;
 
 static int rec_line(const char *line, size_t len, void *ctx)
 {
     EvRec *r = (EvRec *)ctx;
     VoiceAisEv ev;
-    int rc = voice_ais_sse_line(&r->st, line, len, &ev);
+    int rc = r->qwen ? voice_ais_qwen_line(&r->st, line, len, &ev)
+                     : voice_ais_sse_line(&r->st, line, len, &ev);
+    if (strstr(ev.event, "http")) r->event_http = 1;
     if (ev.kind != VAIS_EV_NONE && r->n < MAX_EV) r->kinds[r->n++] = (int)ev.kind;
     if (ev.kind == VAIS_EV_AUDIO) {
         if (ev.audio_len > r->max_delta) r->max_delta = ev.audio_len;
@@ -2058,5 +2062,277 @@ int test_vais_415_fatal(void)
     char r[200];
     voice_ais_failure_reason_for("azure", 415, NULL, r, sizeof r);
     ASSERT_STR_EQ(r, "the speech provider returned HTTP 415");
+    TEST_END();
+}
+
+int test_vais_google_resolve(void)
+{
+    TEST_BEGIN();
+    static Settings s;
+    VoiceAisTarget t;
+    char err[200] = "";
+    base_settings(&s);
+    snprintf(s.voice_tts_provider, sizeof s.voice_tts_provider, "google");
+    snprintf(s.tts_api_key, sizeof s.tts_api_key, "goog-key");
+    voice_ais_binding(&s, s.tts_api_key_for, sizeof s.tts_api_key_for);
+    ASSERT_EQ(voice_ais_resolve(&s, &t, err, sizeof err), 1);
+    ASSERT_STR_EQ(t.url, "https://texttospeech.googleapis.com/v1/text:synthesize");
+    ASSERT_STR_EQ(t.host, "texttospeech.googleapis.com");
+    ASSERT_STR_EQ(t.voice, "en-GB-Chirp3-HD-Kore");
+    ASSERT_STR_EQ(t.lang, "en-GB");
+    ASSERT_STR_EQ(t.model, "");
+    ASSERT_EQ(t.auth, VAIS_AUTH_GOOG);
+    ASSERT_EQ(t.shape, VAIS_SHAPE_GOOGLE);
+    ASSERT_EQ(t.send_instructions, 0);
+    snprintf(s.voice_ai_voice, sizeof s.voice_ai_voice, "cmn-CN-Wavenet-A");
+    ASSERT_EQ(voice_ais_resolve(&s, &t, err, sizeof err), 1);
+    ASSERT_STR_EQ(t.lang, "cmn-CN");
+    TEST_END();
+}
+
+int test_vais_google_voice_refused(void)
+{
+    TEST_BEGIN();
+    static Settings s;
+    VoiceAisTarget t;
+    char err[200] = "";
+    base_settings(&s);
+    snprintf(s.voice_tts_provider, sizeof s.voice_tts_provider, "google");
+    snprintf(s.tts_api_key, sizeof s.tts_api_key, "goog-key");
+    snprintf(s.voice_ai_voice, sizeof s.voice_ai_voice, "Kore");
+    voice_ais_binding(&s, s.tts_api_key_for, sizeof s.tts_api_key_for);
+    ASSERT_EQ(voice_ais_resolve(&s, &t, err, sizeof err), 0);
+    ASSERT_STR_EQ(err, "Enter a Google voice name such as en-GB-Neural2-A");
+    TEST_END();
+}
+
+/* ---- Google Gemini ---- */
+
+int test_vais_gemini_resolve(void)
+{
+    TEST_BEGIN();
+    static Settings s;
+    VoiceAisTarget t;
+    char err[200] = "";
+    base_settings(&s);
+    snprintf(s.voice_tts_provider, sizeof s.voice_tts_provider, "gemini");
+    snprintf(s.tts_api_key, sizeof s.tts_api_key, "gem-key");
+    voice_ais_binding(&s, s.tts_api_key_for, sizeof s.tts_api_key_for);
+    ASSERT_EQ(voice_ais_resolve(&s, &t, err, sizeof err), 1);
+    ASSERT_STR_EQ(t.url, "https://generativelanguage.googleapis.com/v1beta/interactions");
+    ASSERT_STR_EQ(t.host, "generativelanguage.googleapis.com");
+    ASSERT_STR_EQ(t.model, "gemini-3.8-flash-tts");
+    ASSERT_STR_EQ(t.voice, "Kore");
+    ASSERT_EQ(t.auth, VAIS_AUTH_GOOG);
+    ASSERT_EQ(t.shape, VAIS_SHAPE_GEMINI);
+    ASSERT_EQ(t.send_instructions, 0);
+    snprintf(s.voice_ai_style, sizeof s.voice_ai_style, "calm");
+    ASSERT_EQ(voice_ais_resolve(&s, &t, err, sizeof err), 1);
+    ASSERT_EQ(t.send_instructions, 1);
+    ASSERT_STR_EQ(t.style, "calm");
+    snprintf(s.voice_ai_tts_model, sizeof s.voice_ai_tts_model, "gemini-3.8-flash-lite-tts");
+    ASSERT_EQ(voice_ais_resolve(&s, &t, err, sizeof err), 1);
+    ASSERT_STR_EQ(t.model, "gemini-3.8-flash-lite-tts");
+    TEST_END();
+}
+
+/* Spec 7.2: the speech base (.../v1beta) and the speech-to-text base (.../v1beta/openai) are on
+ * one host, so the AI assistant's Gemini key serves Gemini speech; another host does not. */
+int test_vais_gemini_shares_across_bases(void)
+{
+    TEST_BEGIN();
+    static Settings s;
+    base_settings(&s);
+    snprintf(s.voice_tts_provider, sizeof s.voice_tts_provider, "gemini");
+    s.voice_stt_use_ai = 1;
+    snprintf(s.ai_provider, sizeof s.ai_provider, "gemini");
+    snprintf(s.ai_api_key, sizeof s.ai_api_key, "chat-key");
+    ASSERT_EQ(voice_ais_key_shared(&s), (int)VAIS_KEY_CHAT);
+    snprintf(s.voice_tts_base, sizeof s.voice_tts_base, "https://proxy.example.com/v1beta");
+    ASSERT_EQ(voice_ais_key_shared(&s), (int)VAIS_KEY_OWN);
+    TEST_END();
+}
+
+int test_vais_code_hr(void)
+{
+    TEST_BEGIN();
+    ASSERT_EQ(voice_ais_failure_fatal(VOICE_AIS_HR_CODE_KEY(1004)), 1);
+    ASSERT_EQ(voice_ais_failure_fatal(VOICE_AIS_HR_CODE_REQ(2013)), 1);
+    ASSERT_EQ(voice_ais_failure_fatal(VOICE_AIS_HR_CODE_BUSY(1002)), 0);
+    ASSERT_EQ(voice_ais_failure_fatal(VOICE_AIS_HR_STREAM), 0);
+    char why[128];
+    voice_ais_failure_reason_for("minimax", VOICE_AIS_HR_CODE_KEY(1004), NULL, why, sizeof why);
+    ASSERT_STR_EQ(why, "the speech provider refused the key (code 1004)");
+    voice_ais_failure_reason_for("minimax", VOICE_AIS_HR_CODE_REQ(2013), NULL, why, sizeof why);
+    ASSERT_STR_EQ(why, "the speech provider refused the request (code 2013)");
+    voice_ais_failure_reason_for("minimax", VOICE_AIS_HR_CODE_BUSY(1002), NULL, why, sizeof why);
+    ASSERT_STR_EQ(why, "the speech provider could not answer (code 1002)");
+    ASSERT_EQ(voice_ais_hr_code(VOICE_AIS_HR_CODE_KEY(1004)), 1004L);
+    ASSERT_EQ(voice_ais_hr_code(VOICE_AIS_HR_CODE_REQ(0)), 0L);
+    ASSERT_EQ(voice_ais_hr_code(VOICE_AIS_HR_CODE_BUSY(99999)), 99999L);
+    ASSERT_EQ(voice_ais_hr_code(401), -1L);
+    ASSERT_EQ(voice_ais_hr_code(0), -1L);
+    ASSERT_EQ(voice_ais_hr_code(VOICE_AIS_HR_NET), -1L);
+    ASSERT_EQ(voice_ais_hr_code(VOICE_AIS_HR_STREAM), -1L);
+    /* the class table */
+    static const long key[] = {1004, 1008, 2049, 2053, 2057, 2067};
+    static const long busy[] = {1000, 1001, 1002, 1013, 1039, 1024, 1033, 1041, 1045, 2045, 2046, 2047, 2064, 2066};
+    static const long req[] = {1026, 1042, 2013, 2052, 5, 99999};
+    for (size_t i = 0; i < sizeof key / sizeof key[0]; i++)
+        ASSERT_EQ((int)voice_ais_minimax_class(key[i]), (int)VAIS_CODE_KEY);
+    for (size_t i = 0; i < sizeof busy / sizeof busy[0]; i++)
+        ASSERT_EQ((int)voice_ais_minimax_class(busy[i]), (int)VAIS_CODE_BUSY);
+    for (size_t i = 0; i < sizeof req / sizeof req[0]; i++)
+        ASSERT_EQ((int)voice_ais_minimax_class(req[i]), (int)VAIS_CODE_REQ);
+    TEST_END();
+}
+
+int test_vais_minimax_resolve(void)
+{
+    TEST_BEGIN();
+    static Settings s;
+    VoiceAisTarget t;
+    char err[200];
+    base_settings(&s);
+    snprintf(s.voice_tts_provider, sizeof s.voice_tts_provider, "minimax");
+    snprintf(s.tts_api_key, sizeof s.tts_api_key, "k");
+    voice_ais_binding(&s, s.tts_api_key_for, sizeof s.tts_api_key_for);
+    ASSERT_EQ(voice_ais_resolve(&s, &t, err, sizeof err), 1);
+    ASSERT_STR_EQ(t.url, "https://api.minimax.io/v1/t2a_v2");
+    ASSERT_STR_EQ(t.model, "speech-2.8-turbo");
+    ASSERT_STR_EQ(t.voice, "English_Graceful_Lady");
+    ASSERT_STR_EQ(t.host, "api.minimax.io");
+    ASSERT_EQ((int)t.shape, (int)VAIS_SHAPE_MINIMAX);
+    ASSERT_EQ((int)t.auth, (int)VAIS_AUTH_BEARER);
+    ASSERT_EQ(t.send_instructions, 0);
+    /* a pasted full endpoint resolves to the base plus one suffix */
+    snprintf(s.voice_tts_base, sizeof s.voice_tts_base, "https://api.minimaxi.com/v1/t2a_v2");
+    voice_ais_binding(&s, s.tts_api_key_for, sizeof s.tts_api_key_for);   /* a new host: the key is bound again */
+    ASSERT_EQ(voice_ais_resolve(&s, &t, err, sizeof err), 1);
+    ASSERT_STR_EQ(t.url, "https://api.minimaxi.com/v1/t2a_v2");
+    TEST_END();
+}
+
+/* ---- Qwen ---- */
+
+#define FIX_QWEN     "tests/fixtures/voice_tts/provisional_qwen.sse"
+#define FIX_QWEN_ERR "tests/fixtures/voice_tts/provisional_qwen_error.sse"
+
+static void qwen_rec_init(EvRec *r)
+{
+    rec_init(r);
+    r->qwen = 1;
+}
+
+int test_vais_qwen_events_fixture(void)
+{
+    TEST_BEGIN();
+    EvRec r;
+    qwen_rec_init(&r);
+    ASSERT_EQ(feed_file(FIX_QWEN, 65536, &r), 1);
+    ASSERT_EQ(r.n, 4);
+    for (int i = 0; i < 3; i++) ASSERT_EQ(r.kinds[i], (int)VAIS_EV_AUDIO);
+    ASSERT_EQ(r.kinds[3], (int)VAIS_EV_DONE);
+    ASSERT_EQ((long)r.audio_len, 2400L);
+    ASSERT_EQ((long)r.max_delta, 800L);
+    ASSERT_EQ(r.event_http, 0);
+    rec_free(&r);
+    TEST_END();
+}
+
+int test_vais_qwen_error_event(void)
+{
+    TEST_BEGIN();
+    EvRec r;
+    qwen_rec_init(&r);
+    ASSERT_EQ(feed_file(FIX_QWEN_ERR, 65536, &r), 1);
+    ASSERT_EQ(r.n, 2);
+    ASSERT_EQ(r.kinds[0], (int)VAIS_EV_AUDIO);
+    ASSERT_EQ(r.kinds[1], (int)VAIS_EV_ERROR);
+    rec_free(&r);
+    /* a non-empty top-level code is an error without the event name; an empty one is not */
+    qwen_rec_init(&r);
+    feed_text("data: {\"code\":\"Throttling\",\"message\":\"m\"}\n\n", &r);
+    ASSERT_EQ(r.n, 1);
+    ASSERT_EQ(r.kinds[0], (int)VAIS_EV_ERROR);
+    rec_free(&r);
+    qwen_rec_init(&r);
+    feed_text("data: {\"code\":\"\",\"output\":{\"finish_reason\":null}}\n\n", &r);
+    ASSERT_EQ(r.n, 0);
+    rec_free(&r);
+    /* a code longer than 255 bytes is still a code: audio first, then the error */
+    {
+        static char line[512];
+        char code[301];
+        memset(code, 'E', 300);
+        code[300] = '\0';
+        snprintf(line, sizeof line,
+                 "data: {\"output\":{\"audio\":{\"data\":\"AAAA\"}}}\n\ndata: {\"code\":\"%s\"}\n\n", code);
+        qwen_rec_init(&r);
+        feed_text(line, &r);
+        ASSERT_EQ(r.n, 2);
+        ASSERT_EQ(r.kinds[0], (int)VAIS_EV_AUDIO);
+        ASSERT_EQ(r.kinds[1], (int)VAIS_EV_ERROR);
+        rec_free(&r);
+    }
+    /* a stop with no audio before it is a failure; bad base64 is one too */
+    qwen_rec_init(&r);
+    feed_text("data: {\"output\":{\"finish_reason\":\"stop\",\"audio\":{\"data\":\"\"}}}\n\n", &r);
+    ASSERT_EQ(r.kinds[0], (int)VAIS_EV_ERROR);
+    rec_free(&r);
+    qwen_rec_init(&r);
+    feed_text("data: {\"output\":{\"audio\":{\"data\":\"!!!!\"}}}\n\n", &r);
+    ASSERT_EQ(r.kinds[0], (int)VAIS_EV_ERROR);
+    rec_free(&r);
+    /* audio and stop on one line: the audio, then DONE */
+    qwen_rec_init(&r);
+    feed_text("data: {\"output\":{\"finish_reason\":\"stop\",\"audio\":{\"data\":\"AAAA\"}}}\n\n", &r);
+    ASSERT_EQ(r.n, 2);
+    ASSERT_EQ(r.kinds[0], (int)VAIS_EV_AUDIO);
+    ASSERT_EQ(r.kinds[1], (int)VAIS_EV_DONE);
+    rec_free(&r);
+    TEST_END();
+}
+
+int test_vais_qwen_split_reads(void)
+{
+    TEST_BEGIN();
+    EvRec a, b;
+    qwen_rec_init(&a);
+    qwen_rec_init(&b);
+    ASSERT_EQ(feed_file(FIX_QWEN, 65536, &a), 1);
+    ASSERT_EQ(feed_file(FIX_QWEN, 1, &b), 1);
+    ASSERT_EQ(b.n, a.n);
+    for (int i = 0; i < a.n && i < b.n; i++) ASSERT_EQ(b.kinds[i], a.kinds[i]);
+    ASSERT_EQ((long)b.audio_len, (long)a.audio_len);
+    ASSERT_TRUE(a.audio && b.audio && memcmp(a.audio, b.audio, a.audio_len) == 0);
+    rec_free(&a);
+    rec_free(&b);
+    TEST_END();
+}
+
+int test_vais_qwen_resolve(void)
+{
+    TEST_BEGIN();
+    static Settings s;
+    VoiceAisTarget t;
+    char err[200];
+    base_settings(&s);
+    snprintf(s.voice_tts_provider, sizeof s.voice_tts_provider, "qwen");
+    snprintf(s.tts_api_key, sizeof s.tts_api_key, "k");
+    voice_ais_binding(&s, s.tts_api_key_for, sizeof s.tts_api_key_for);
+    ASSERT_EQ(voice_ais_resolve(&s, &t, err, sizeof err), 1);
+    ASSERT_STR_EQ(t.url, "https://dashscope-intl.aliyuncs.com/api/v1/services/aigc/multimodal-generation/generation");
+    ASSERT_STR_EQ(t.model, "qwen3-tts-flash");
+    ASSERT_STR_EQ(t.voice, "Cherry");
+    ASSERT_STR_EQ(t.host, "dashscope-intl.aliyuncs.com");
+    ASSERT_EQ((int)t.shape, (int)VAIS_SHAPE_QWEN);
+    ASSERT_EQ((int)t.auth, (int)VAIS_AUTH_BEARER);
+    ASSERT_EQ((long)t.max_chunk, 600L);
+    ASSERT_EQ(t.send_instructions, 0);
+    size_t n = 0;
+    const VoiceAisProvider *p = voice_ais_providers(&n);
+    for (size_t i = 0; i < n; i++)
+        ASSERT_EQ((long)p[i].max_chunk, strcmp(p[i].id, "qwen") == 0 ? 600L : 0L);
     TEST_END();
 }

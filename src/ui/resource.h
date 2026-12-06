@@ -1,8 +1,8 @@
 #ifndef NUTSHELL_RESOURCE_H
 #define NUTSHELL_RESOURCE_H
 
-#define APP_VERSION        "1.3.22"
-#define APP_VERSION_BINARY  1,3,22,0
+#define APP_VERSION        "1.3.23"
+#define APP_VERSION_BINARY  1,3,23,0
 
 #define IDI_APPICON         100
 #define IDD_SESSION_MANAGER 101
@@ -158,6 +158,10 @@
 #define IDC_CLEAR_SCROLLBACK     3131 /* Settings: let clear erase the scrollback checkbox */
 #define IDC_AI_FULLSCREEN_TYPING 3132 /* Settings: "Let the AI type at a prompt inside full-screen programs (tmux)" tickbox */
 #define IDC_VOICE_TTS_BASE       3134 /* AI speech: a built-in provider's base URL edit */
+#define IDC_VOICE_AI_MODEL_REFRESH 3135 /* AI speech: refresh the speech model list (the key check too) */
+#define IDC_VOICE_AI_VOICE_REFRESH 3136 /* AI speech: refresh the voice list */
+#define IDC_VOICE_MODEL_REFRESH  3137 /* speech-to-text: refresh the model list (the key check too) */
+#define IDC_VOICE_LIVE_REFRESH   3138 /* speech-to-text: refresh the live model list */
 #define IDC_AI_SAVE_REASONING    3130 /* Settings: "Include thinking when saving a chat" combo (Ask each time, Yes, No) */
 #define IDC_ALT_WHEEL            3133 /* Settings: "Mouse wheel in full-screen programs" combo (Do nothing, Send arrow keys) */
 

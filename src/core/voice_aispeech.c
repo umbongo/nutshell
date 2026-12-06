@@ -37,21 +37,46 @@ static const char *const k_eleven_models[] = {
 static const char *const k_eleven_voices[] = {
     "6WwXjDDEMyNmFG95zycZ", "WQP7cQUF5aAS6Axh5yaa", "BFd5oBc2DDna33pSi4Gf", NULL};
 
+static const char *const k_google_voices[] = {
+    "en-GB-Chirp3-HD-Kore", "en-GB-Neural2-A", "en-GB-Wavenet-A", "en-GB-Standard-A",
+    "cmn-CN-Chirp3-HD-Kore", "cmn-CN-Wavenet-A", NULL};
+
+static const char *const k_gemini_models[] = {
+    "gemini-3.8-flash-tts", "gemini-3.8-flash-lite-tts", NULL};
+static const char *const k_gemini_voices[] = {"Kore", "Aoede", "Charon", "Puck", NULL};
+
+static const char *const k_minimax_models[] = {"speech-2.8-turbo", "speech-2.8-hd", "speech-2.6-turbo", NULL};
+static const char *const k_minimax_voices[] = {
+    "English_Graceful_Lady", "English_Insightful_Speaker", "Chinese (Mandarin)_Lyrical_Voice",
+    "Chinese (Mandarin)_HK_Flight_Attendant", NULL};
+
+static const char *const k_qwen_models[] = {"qwen3-tts-flash", NULL};
+static const char *const k_qwen_voices[] = {"Cherry", "Serena", "Ethan", "Ryan", NULL};
+
 static const VoiceAisProvider k_providers[] = {
     {"mistral", "Mistral", "https://api.mistral.ai/v1", SPEECH_SUFFIX, k_mistral_models,
-     k_mistral_voices, VAIS_SHAPE_MISTRAL, VAIS_AUTH_BEARER, 1, 1, 0, 0},
+     k_mistral_voices, VAIS_SHAPE_MISTRAL, VAIS_AUTH_BEARER, 1, 1, 0, 0, 0},
+    {"qwen", "Alibaba Qwen (international)", "https://dashscope-intl.aliyuncs.com/api/v1",
+     "/services/aigc/multimodal-generation/generation", k_qwen_models, k_qwen_voices,
+     VAIS_SHAPE_QWEN, VAIS_AUTH_BEARER, 1, 1, 0, 0, 600},
     {"azure", "Azure AI Speech", "https://eastus.tts.speech.microsoft.com",
-     "/cognitiveservices/v1", NULL, k_azure_voices, VAIS_SHAPE_AZURE, VAIS_AUTH_AZURE, 1, 0, 0, 0},
+     "/cognitiveservices/v1", NULL, k_azure_voices, VAIS_SHAPE_AZURE, VAIS_AUTH_AZURE, 1, 0, 0, 0, 0},
     {"elevenlabs", "ElevenLabs", "https://api.elevenlabs.io/v1",
      "/text-to-speech/{voice}/stream?output_format=pcm_24000", k_eleven_models, k_eleven_voices,
-     VAIS_SHAPE_ELEVEN, VAIS_AUTH_XI, 1, 1, 0, 0},
+     VAIS_SHAPE_ELEVEN, VAIS_AUTH_XI, 1, 1, 0, 0, 0},
+    {"google", "Google Cloud TTS", "https://texttospeech.googleapis.com/v1", "/text:synthesize",
+     NULL, k_google_voices, VAIS_SHAPE_GOOGLE, VAIS_AUTH_GOOG, 1, 0, 0, 0, 0},
+    {"gemini", "Google Gemini", "https://generativelanguage.googleapis.com/v1beta", "/interactions",
+     k_gemini_models, k_gemini_voices, VAIS_SHAPE_GEMINI, VAIS_AUTH_GOOG, 1, 1, 1, 0, 0},
+    {"minimax", "MiniMax (international)", "https://api.minimax.io/v1", "/t2a_v2", k_minimax_models,
+     k_minimax_voices, VAIS_SHAPE_MINIMAX, VAIS_AUTH_BEARER, 1, 1, 0, 0, 0},
     {"openai", "OpenAI", "https://api.openai.com/v1", SPEECH_SUFFIX, k_openai_models,
-     k_openai_voices, VAIS_SHAPE_OPENAI, VAIS_AUTH_BEARER, 1, 1, 1, VAIS_F_STYLE_GPT_ONLY},
+     k_openai_voices, VAIS_SHAPE_OPENAI, VAIS_AUTH_BEARER, 1, 1, 1, VAIS_F_STYLE_GPT_ONLY, 0},
     {"siliconflow", "SiliconFlow", "https://api.siliconflow.com/v1", SPEECH_SUFFIX,
      k_silicon_models, k_silicon_voices, VAIS_SHAPE_OPENAI, VAIS_AUTH_BEARER, 1, 1, 0,
-     VAIS_F_RATE_24K | VAIS_F_MODEL_VOICE},
+     VAIS_F_RATE_24K | VAIS_F_MODEL_VOICE, 0},
     {"custom", "Custom", "", SPEECH_SUFFIX, k_custom_models, k_custom_voices, VAIS_SHAPE_OPENAI,
-     VAIS_AUTH_BEARER, 0, 1, 1, 0},
+     VAIS_AUTH_BEARER, 0, 1, 1, 0, 0},
 };
 
 const VoiceAisProvider *voice_ais_providers(size_t *n)
@@ -446,6 +471,11 @@ int voice_ais_resolve(const Settings *s, VoiceAisTarget *t, char *err, size_t ca
         if (p->shape == VAIS_SHAPE_AZURE &&
             !voice_ais_voice_locale(t->voice, t->lang, sizeof t->lang))
             snprintf(t->lang, sizeof t->lang, "en-US");     /* spec 6.4 */
+        if (p->shape == VAIS_SHAPE_GOOGLE &&
+            !voice_ais_voice_locale(t->voice, t->lang, sizeof t->lang)) {
+            put_err(err, cap, "Enter a Google voice name such as en-GB-Neural2-A");
+            return 0;
+        }
         /* OpenAI documents instructions for its gpt- models only; any other model drops the
          * style silently (spec 6.1). */
         if (p->style && !blank(s->voice_ai_style) &&
@@ -456,6 +486,7 @@ int voice_ais_resolve(const Settings *s, VoiceAisTarget *t, char *err, size_t ca
     }
     t->auth = p->auth;
     t->flags = p->flags;
+    t->max_chunk = p->max_chunk;
     t->key_from = (VoiceAisKey)voice_ais_key_shared(s);
     if (p->needs_key && voice_ais_key(s, t)[0] == '\0') {
         /* A shared key is the speech-to-text one; the speech key row is hidden then (R13). */
@@ -470,9 +501,39 @@ int voice_ais_resolve(const Settings *s, VoiceAisTarget *t, char *err, size_t ca
 
 int voice_ais_failure_fatal(long hr)
 {
+    if (hr <= -100000L && hr >= -299999L) return 1;           /* CODE_KEY and CODE_REQ */
     return hr == VOICE_AIS_HR_RESOLVE || hr == VOICE_AIS_HR_FORMAT ||
            (hr >= 300 && hr <= 399) ||                   /* a redirect: the Base URL is wrong */
            hr == 400 || hr == 401 || hr == 403 || hr == 404 || hr == 415 || hr == 422;
+}
+
+/* MiniMax's error codes (platform.minimax.io/docs/api-reference/errorcode.md, read 2026-12-06).
+ * Key (refresh and TTS spec 8: authentication AND balance): 1004 not authorized, 2049 invalid API
+ * key, 2057 not a token-plan key, 1008 insufficient balance, 2053 insufficient credit, 2067 usage
+ * limit reached with credit auto consumption off. Busy, because a retry may work: 1000 unknown
+ * error, 1001 timeout, 1002 rate limit, 1039 token limit, 1024 internal error, 1033 system error,
+ * 1041 connection limit, 1045 task concurrency, 2045 to 2047 growth limits, 2064 high load, 2066
+ * timed out, and 1013, which the plan's source calls a service error and the current page does
+ * not list. The rest (1042, 2013 ...) is a refused request. */
+VoiceAisCodeClass voice_ais_minimax_class(long code)
+{
+    switch (code) {
+    case 1004: case 1008: case 2049: case 2053: case 2057: case 2067:
+        return VAIS_CODE_KEY;
+    case 1000: case 1001: case 1002: case 1013: case 1039: case 1024: case 1033: case 1041:
+    case 1045: case 2045: case 2046: case 2047: case 2064: case 2066:
+        return VAIS_CODE_BUSY;
+    default:
+        return VAIS_CODE_REQ;
+    }
+}
+
+long voice_ais_hr_code(long hr)
+{
+    if (hr <= -100000L && hr >= -199999L) return -100000L - hr;
+    if (hr <= -200000L && hr >= -299999L) return -200000L - hr;
+    if (hr <= -300000L && hr >= -399999L) return -300000L - hr;
+    return -1;
 }
 
 long voice_ais_decoder_failure(int format_err, int notwav_err, uint64_t frames_decoded)
@@ -492,6 +553,12 @@ void voice_ais_failure_reason_for(const char *provider, long hr, const char *res
 {
     (void)provider;
     if (!out || cap == 0) return;
+    if (voice_ais_hr_code(hr) >= 0) {
+        const char *what = hr <= -300000L ? "could not answer"
+                         : hr <= -200000L ? "refused the request" : "refused the key";
+        snprintf(out, cap, "the speech provider %s (code %ld)", what, voice_ais_hr_code(hr));
+        return;
+    }
     switch (hr) {
     case 401:
     case 403:
@@ -668,7 +735,9 @@ static void handle_data(VoiceAisSse *s, const char *data, size_t len, VoiceAisEv
     snprintf(ev->event, sizeof ev->event, "%s", s->event[0] ? s->event : type_name);
 }
 
-int voice_ais_sse_line(VoiceAisSse *s, const char *line, size_t len, VoiceAisEv *ev)
+typedef void (*DataFn)(VoiceAisSse *, const char *, size_t, VoiceAisEv *);
+
+static int sse_dispatch(VoiceAisSse *s, const char *line, size_t len, VoiceAisEv *ev, DataFn data_fn)
 {
     if (!ev) return 0;
     memset(ev, 0, sizeof *ev);
@@ -684,10 +753,79 @@ int voice_ais_sse_line(VoiceAisSse *s, const char *line, size_t len, VoiceAisEv 
         memcpy(s->event, v, vl);
         s->event[vl] = '\0';
     } else if (field_value(line, len, "data:", &v, &vl)) {
-        handle_data(s, v, vl, ev);
+        data_fn(s, v, vl, ev);
         s->event[0] = '\0';
     }
     return ev->kind == VAIS_EV_DONE || ev->kind == VAIS_EV_ERROR;
+}
+
+int voice_ais_sse_line(VoiceAisSse *s, const char *line, size_t len, VoiceAisEv *ev)
+{
+    return sse_dispatch(s, line, len, ev, handle_data);
+}
+
+/* ---- Qwen's events ---- */
+
+static void qwen_data(VoiceAisSse *s, const char *data, size_t len, VoiceAisEv *ev)
+{
+    if (is_name(s->event, EV_ERROR)) { ev->kind = VAIS_EV_ERROR; return; }
+    if (len == 0) return;
+    static const char *const code_path[] = {"code", NULL};
+    static const char *const data_path[] = {"output", "audio", "data", NULL};
+    static const char *const fin_path[] = {"output", "finish_reason", NULL};
+    char *str = NULL;
+    size_t sl = 0;
+    if (json_scan_path_string(data, len, code_path, SSE_LINE_MAX, &str, &sl)) {
+        free_scan(str, sl + 1);
+        if (sl > 0) { ev->kind = VAIS_EV_ERROR; return; }
+    }
+    int got_audio = 0;
+    if (json_scan_path_string(data, len, data_path, SSE_LINE_MAX, &str, &sl)) {
+        if (sl > 0) {
+            size_t cap = sl / 4 * 3 + 3;
+            unsigned char *raw = (unsigned char *)malloc(cap);
+            size_t n = raw ? base64_decode(str, sl, raw, cap) : (size_t)-1;
+            free_scan(str, sl + 1);
+            if (n == (size_t)-1) {
+                if (raw) { secure_zero(raw, cap); free(raw); }
+                ev->kind = VAIS_EV_ERROR;
+                return;
+            }
+            if (n == 0) {
+                free(raw);
+            } else {
+                s->audio_seen = 1;
+                got_audio = 1;
+                ev->kind = VAIS_EV_AUDIO;
+                ev->audio = raw;
+                ev->audio_len = n;
+            }
+        } else {
+            free_scan(str, sl + 1);
+        }
+    }
+    if (json_scan_path_string(data, len, fin_path, 15, &str, &sl)) {
+        const int stop = strcmp(str, "stop") == 0;
+        free_scan(str, sl + 1);
+        if (stop) {
+            if (got_audio) s->done_pending = 1;        /* the DONE comes with the next line */
+            else ev->kind = s->audio_seen ? VAIS_EV_DONE : VAIS_EV_ERROR;
+        }
+    }
+    if (ev->kind == VAIS_EV_NONE && s->event[0])       /* an ignored event: its name, never its data */
+        snprintf(ev->event, sizeof ev->event, "%s", s->event);
+}
+
+int voice_ais_qwen_line(VoiceAisSse *s, const char *line, size_t len, VoiceAisEv *ev)
+{
+    if (!ev) return 0;
+    if (s && s->done_pending) {
+        memset(ev, 0, sizeof *ev);
+        s->done_pending = 0;
+        ev->kind = VAIS_EV_DONE;
+        return 1;
+    }
+    return sse_dispatch(s, line, len, ev, qwen_data);
 }
 
 /* ---- the offset map ---- */

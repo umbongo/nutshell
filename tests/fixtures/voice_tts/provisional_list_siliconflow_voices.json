@@ -1,0 +1,16 @@
+{
+  "results": [
+    {
+      "model": "fishaudio/fish-speech-1.4",
+      "customName": "my-voice",
+      "text": "In the midst of ignorance, a day in the dream comes to an end.",
+      "uri": "speech:my-voice:xxx:yyy"
+    },
+    {
+      "model": "FunAudioLLM/CosyVoice2-0.5B",
+      "customName": "narrator",
+      "text": "Hello.",
+      "uri": "speech:narrator:xxx:zzz"
+    }
+  ]
+}

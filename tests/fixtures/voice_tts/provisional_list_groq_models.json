@@ -1,0 +1,41 @@
+{
+  "object": "list",
+  "data": [
+    {
+      "id": "whisper-large-v3",
+      "object": "model",
+      "created": 1693721698,
+      "owned_by": "OpenAI",
+      "active": true,
+      "context_window": 448,
+      "public_apps": null
+    },
+    {
+      "id": "whisper-large-v3-turbo",
+      "object": "model",
+      "created": 1728413088,
+      "owned_by": "OpenAI",
+      "active": true,
+      "context_window": 448,
+      "public_apps": null
+    },
+    {
+      "id": "distil-whisper-large-v3-en",
+      "object": "model",
+      "created": 1693721700,
+      "owned_by": "OpenAI",
+      "active": false,
+      "context_window": 448,
+      "public_apps": null
+    },
+    {
+      "id": "llama-3.3-70b-versatile",
+      "object": "model",
+      "created": 1733447754,
+      "owned_by": "OpenAI",
+      "active": true,
+      "context_window": 448,
+      "public_apps": null
+    }
+  ]
+}

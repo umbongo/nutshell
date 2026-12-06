@@ -409,3 +409,599 @@ int test_vais_body_siliconflow_uploaded_voice_69(void)
     }
     TEST_END();
 }
+
+/* ---- Google Cloud TTS and the WHOLE-JSON reader (Part B, task B2) ---- */
+
+int test_vais_body_google(void)
+{
+    TEST_BEGIN();
+    Settings s;
+    VoiceAisTarget t;
+    shapes_settings(&s, "google", "", "en-GB-Neural2-A", "");
+    ASSERT_EQ(voice_ais_resolve(&s, &t, NULL, 0), 1);
+    ASSERT_STR_EQ(t.lang, "en-GB");
+    char *b = voice_ais_body(&t, "Hello.", 6, NULL);
+    ASSERT_NOT_NULL(b);
+    if (b) {
+        ASSERT_STR_EQ(b, "{\"input\":{\"text\":\"Hello.\"},\"voice\":{\"languageCode\":\"en-GB\","
+                         "\"name\":\"en-GB-Neural2-A\"},\"audioConfig\":{\"audioEncoding\":"
+                         "\"LINEAR16\",\"sampleRateHertz\":24000}}");
+        free(b);
+    }
+    TEST_END();
+}
+
+int test_vais_body_google_nasty(void)
+{
+    TEST_BEGIN();
+    Settings s;
+    VoiceAisTarget t;
+    shapes_settings(&s, "google", "", "", "");
+    ASSERT_EQ(voice_ais_resolve(&s, &t, NULL, 0), 1);
+    char *b = voice_ais_body(&t, k_nasty, sizeof k_nasty - 1, NULL);
+    ASSERT_NOT_NULL(b);
+    if (b) {
+        ASSERT_TRUE(strstr(b, "{\"input\":{\"text\":\"He said \\\"hi\\\" \\\\ \\u0001\\t & <b> 'q' (x) "
+                              "caf\xC3\xA9 \xE4\xBD\xA0\xE5\xA5\xBD\"},\"voice\":{") != NULL);
+        free(b);
+    }
+    /* a voice past its locale may carry " and \: both are escaped in "name" */
+    shapes_settings(&s, "google", "", "en-GB-a\"b\\c", "");
+    ASSERT_EQ(voice_ais_resolve(&s, &t, NULL, 0), 1);
+    ASSERT_STR_EQ(t.lang, "en-GB");
+    b = voice_ais_body(&t, "Hi", 2, NULL);
+    ASSERT_NOT_NULL(b);
+    if (b) {
+        ASSERT_TRUE(strstr(b, "\"languageCode\":\"en-GB\",\"name\":\"en-GB-a\\\"b\\\\c\"}") != NULL);
+        free(b);
+    }
+    TEST_END();
+}
+
+static unsigned char *whole_read_file(const char *path, size_t *len)
+{
+    FILE *f = fopen(path, "rb");
+    if (!f) return NULL;
+    unsigned char *b = (unsigned char *)malloc(1 << 16);
+    size_t n = b ? fread(b, 1, 1 << 16, f) : 0;
+    /* a file past 64 KiB fails the test loudly (NULL) instead of being cut */
+    if (b && fgetc(f) != EOF) { free(b); b = NULL; n = 0; }
+    fclose(f);
+    *len = n;
+    return b;
+}
+
+/* Feeds `data` in pieces of `piece`, takes the audio and decodes it; frames, or -1. */
+static long whole_decode_shape(VoiceAisShape shape, const unsigned char *data, size_t len,
+                               size_t piece, int *finish_ok)
+{
+    VoiceAisWhole w;
+    voice_ais_whole_init(&w, shape, 0);
+    for (size_t off = 0; off < len; off += piece) {
+        size_t k = len - off < piece ? len - off : piece;
+        if (voice_ais_whole_feed(&w, (const char *)data + off, k)) break;
+    }
+    size_t alen = 0;
+    long hr = 99;
+    unsigned char *audio = voice_ais_whole_audio(&w, &alen, &hr);
+    long frames = -1;
+    if (finish_ok) *finish_ok = 0;
+    if (audio) {
+        VoiceWavStream ws;
+        static int16_t out[4096];
+        voice_wavs_init(&ws, VWS_RAW_NONE);
+        for (size_t off = 0; off < alen; off += 4096) {
+            size_t k = alen - off < 4096 ? alen - off : 4096;
+            voice_wavs_feed(&ws, audio + off, k, out, voice_wavs_out_max(k));
+        }
+        if (finish_ok) *finish_ok = voice_wavs_finish_ok(&ws);
+        frames = (long)voice_wavs_frames(&ws);
+        secure_zero(audio, alen);
+        free(audio);
+    }
+    voice_ais_whole_free(&w);
+    return frames;
+}
+
+static long whole_decode(const unsigned char *data, size_t len, size_t piece, int *finish_ok)
+{
+    return whole_decode_shape(VAIS_SHAPE_GOOGLE, data, len, piece, finish_ok);
+}
+
+int test_vais_whole_google_fixture(void)
+{
+    TEST_BEGIN();
+    size_t len = 0;
+    unsigned char *fx = whole_read_file("tests/fixtures/voice_tts/provisional_google.json", &len);
+    ASSERT_NOT_NULL(fx);
+    if (fx) {
+        int ok = 0;
+        ASSERT_EQ(whole_decode(fx, len, 1, &ok), 1200L);
+        ASSERT_EQ(ok, 1);
+        ASSERT_EQ(whole_decode(fx, len, 4095, &ok), 1200L);
+        ASSERT_EQ(ok, 1);
+        free(fx);
+    }
+    TEST_END();
+}
+
+/* The growth path of the reader (the first block is 4,096 bytes): a reply of more than 8 KB,
+ * the fixture behind a long "x" member, fed in small pieces under the default limit. */
+int test_vais_whole_grows_past_8k(void)
+{
+    TEST_BEGIN();
+    size_t len = 0;
+    unsigned char *fx = whole_read_file("tests/fixtures/voice_tts/provisional_google.json", &len);
+    ASSERT_NOT_NULL(fx);
+    ASSERT_TRUE(len > 2 && fx != NULL && memcmp(fx, "{\"", 2) == 0);
+    if (fx && len > 2) {
+        static const char head[] = "{\"x\":\"";
+        const size_t pad = 9000, hl = sizeof head - 1;
+        const size_t total = hl + pad + 2 + (len - 1);
+        unsigned char *big = (unsigned char *)malloc(total);
+        ASSERT_NOT_NULL(big);
+        if (big) {
+            memcpy(big, head, hl);
+            memset(big + hl, 'a', pad);
+            memcpy(big + hl + pad, "\",", 2);
+            memcpy(big + hl + pad + 2, fx + 1, len - 1);   /* the fixture's own members */
+            ASSERT_TRUE(total > 8192);
+            int ok = 0;
+            ASSERT_EQ(whole_decode(big, total, 1000, &ok), 1200L);
+            ASSERT_EQ(ok, 1);
+            ASSERT_EQ(whole_decode(big, total, 7, &ok), 1200L);
+            ASSERT_EQ(ok, 1);
+            free(big);
+        }
+    }
+    free(fx);
+    TEST_END();
+}
+
+int test_vais_whole_cap(void)
+{
+    TEST_BEGIN();
+    VoiceAisWhole w;
+    static char blob[1001];
+    memset(blob, 'a', sizeof blob);
+    voice_ais_whole_init(&w, VAIS_SHAPE_GOOGLE, 1000);
+    ASSERT_EQ(voice_ais_whole_feed(&w, blob, 1000), 0);
+    ASSERT_EQ(w.over, 0);
+    ASSERT_EQ(voice_ais_whole_feed(&w, blob, 1), 1);
+    ASSERT_EQ(w.over, 1);
+    size_t alen = 7;
+    long hr = 0;
+    ASSERT_NULL(voice_ais_whole_audio(&w, &alen, &hr));
+    ASSERT_EQ(hr, VOICE_AIS_HR_STREAM);
+    voice_ais_whole_free(&w);
+    voice_ais_whole_init(&w, VAIS_SHAPE_GOOGLE, 1000);
+    ASSERT_EQ(voice_ais_whole_feed(&w, blob, 999), 0);
+    ASSERT_EQ(voice_ais_whole_feed(&w, blob, 1), 0);
+    ASSERT_EQ(w.over, 0);
+    ASSERT_EQ(w.len, (size_t)1000);
+    voice_ais_whole_free(&w);
+    TEST_END();
+}
+
+int test_vais_whole_cap_values(void)
+{
+    TEST_BEGIN();
+    ASSERT_EQ(VOICE_AIS_WHOLE_CAP_B64, 19265536u);
+    ASSERT_EQ(VOICE_AIS_WHOLE_CAP_HEX, 28865536u);
+    ASSERT_EQ(voice_ais_whole_cap(VAIS_SHAPE_GOOGLE), (size_t)VOICE_AIS_WHOLE_CAP_B64);
+    ASSERT_EQ(voice_ais_whole_cap(VAIS_SHAPE_OPENAI), (size_t)0);
+    ASSERT_EQ(voice_ais_whole_cap(VAIS_SHAPE_MISTRAL), (size_t)0);
+    TEST_END();
+}
+
+/* 1 when the body gives no audio and VOICE_AIS_HR_STREAM. */
+static int whole_expect_fail(const char *json)
+{
+    VoiceAisWhole w;
+    voice_ais_whole_init(&w, VAIS_SHAPE_GOOGLE, 0);
+    voice_ais_whole_feed(&w, json, strlen(json));
+    size_t alen = 5;
+    long hr = 0;
+    unsigned char *a = voice_ais_whole_audio(&w, &alen, &hr);
+    const int ok = a == NULL && hr == VOICE_AIS_HR_STREAM;
+    if (a) free(a);
+    voice_ais_whole_free(&w);
+    return ok;
+}
+
+int test_vais_whole_empty_audio_fails(void)
+{
+    TEST_BEGIN();
+    ASSERT_EQ(whole_expect_fail("{\"audioContent\":\"\"}"), 1);
+    ASSERT_EQ(whole_expect_fail("{}"), 1);
+    ASSERT_EQ(whole_expect_fail("{\"audioContent\":\"@@@\"}"), 1);
+    ASSERT_EQ(whole_expect_fail("{\"error\":{\"code\":400}}"), 1);
+    /* a bare 44-byte header decodes, and the decoder says it holds no audio */
+    const char *hdr = "{\"audioContent\":\"UklGRoQJAABXQVZFZm10IBAAAAABAAEAwF0AAIC7AAACABAAZGF0YQAAAAA=\"}";
+    int ok = 1;
+    ASSERT_EQ(whole_decode((const unsigned char *)hdr, strlen(hdr), 4095, &ok), 0L);
+    ASSERT_EQ(ok, 0);
+    TEST_END();
+}
+
+int test_vais_shape_reader_and_name(void)
+{
+    TEST_BEGIN();
+    ASSERT_EQ(voice_ais_shape_reader(VAIS_SHAPE_OPENAI), VAIS_READ_RAW);
+    ASSERT_EQ(voice_ais_shape_reader(VAIS_SHAPE_MISTRAL), VAIS_READ_SSE);
+    ASSERT_EQ(voice_ais_shape_reader(VAIS_SHAPE_AZURE), VAIS_READ_RAW);
+    ASSERT_EQ(voice_ais_shape_reader(VAIS_SHAPE_ELEVEN), VAIS_READ_RAW);
+    ASSERT_EQ(voice_ais_shape_reader(VAIS_SHAPE_GOOGLE), VAIS_READ_WHOLE);
+    ASSERT_STR_EQ(voice_ais_shape_name(VAIS_SHAPE_OPENAI), "openai");
+    ASSERT_STR_EQ(voice_ais_shape_name(VAIS_SHAPE_MISTRAL), "mistral");
+    ASSERT_STR_EQ(voice_ais_shape_name(VAIS_SHAPE_AZURE), "azure");
+    ASSERT_STR_EQ(voice_ais_shape_name(VAIS_SHAPE_ELEVEN), "eleven");
+    ASSERT_STR_EQ(voice_ais_shape_name(VAIS_SHAPE_GOOGLE), "google");
+    const char *h[4];
+    ASSERT_EQ(voice_ais_shape_headers(VAIS_SHAPE_GOOGLE, h, 4), (size_t)0);
+    ASSERT_STR_EQ(voice_ais_shape_content_type(VAIS_SHAPE_GOOGLE), "application/json");
+    ASSERT_EQ(voice_ais_shape_decoder(VAIS_SHAPE_GOOGLE), VWS_RAW_NONE);
+    TEST_END();
+}
+
+/* ---- Google Gemini through the Interactions API (Part B, task B3) ---- */
+
+int test_vais_body_gemini(void)
+{
+    TEST_BEGIN();
+    Settings s;
+    VoiceAisTarget t;
+    shapes_settings(&s, "gemini", "gemini-3.8-flash-tts", "Kore", "");
+    ASSERT_EQ(voice_ais_resolve(&s, &t, NULL, 0), 1);
+    char *b = voice_ais_body(&t, "Hello.", 6, NULL);
+    ASSERT_NOT_NULL(b);
+    if (b) {
+        ASSERT_STR_EQ(b, "{\"model\":\"gemini-3.8-flash-tts\",\"input\":[{\"type\":\"user_input\","
+                         "\"content\":[{\"type\":\"text\",\"text\":\"Hello.\"}]}],"
+                         "\"response_format\":{\"type\":\"audio\",\"mime_type\":\"audio/wav\"},"
+                         "\"generation_config\":{\"speech_config\":[{\"voice\":\"Kore\"}]}}");
+        free(b);
+    }
+    TEST_END();
+}
+
+int test_vais_body_gemini_style(void)
+{
+    TEST_BEGIN();
+    Settings s;
+    VoiceAisTarget t;
+    shapes_settings(&s, "gemini", "gemini-3.8-flash-tts", "Kore", "calm");
+    ASSERT_EQ(voice_ais_resolve(&s, &t, NULL, 0), 1);
+    ASSERT_EQ(t.send_instructions, 1);
+    char *b = voice_ais_body(&t, "Hello.", 6, NULL);
+    ASSERT_NOT_NULL(b);
+    if (b) {
+        ASSERT_TRUE(strstr(b, "{\"type\":\"text\",\"text\":\"Hello.\",\"annotations\":"
+                              "[{\"type\":\"speech_metadata\",\"style\":\"calm\"}]}]}]") != NULL);
+        free(b);
+    }
+    /* a style with a quote and a backslash is escaped */
+    shapes_settings(&s, "gemini", "gemini-3.8-flash-tts", "Kore", "say \"x\\y\"");
+    ASSERT_EQ(voice_ais_resolve(&s, &t, NULL, 0), 1);
+    b = voice_ais_body(&t, "Hi", 2, NULL);
+    ASSERT_NOT_NULL(b);
+    if (b) {
+        ASSERT_TRUE(strstr(b, "\"style\":\"say \\\"x\\\\y\\\"\"}]") != NULL);
+        free(b);
+    }
+    TEST_END();
+}
+
+int test_vais_body_gemini_angles(void)
+{
+    TEST_BEGIN();
+    Settings s;
+    VoiceAisTarget t;
+    static const char text[] = "a <sigh> [b]";
+    shapes_settings(&s, "gemini", "gemini-3.8-flash-tts", "Kore", "");
+    ASSERT_EQ(voice_ais_resolve(&s, &t, NULL, 0), 1);
+    char *b = voice_ais_body(&t, text, sizeof text - 1, NULL);
+    ASSERT_NOT_NULL(b);
+    if (b) {
+        ASSERT_TRUE(strstr(b, "\"text\":\"a (sigh) (b)\"") != NULL);
+        ASSERT_TRUE(strchr(b, '<') == NULL && strchr(b, '>') == NULL);
+        free(b);
+    }
+    shapes_settings(&s, "openai", "gpt-4o-mini-tts", "marin", "");
+    ASSERT_EQ(voice_ais_resolve(&s, &t, NULL, 0), 1);
+    b = voice_ais_body(&t, text, sizeof text - 1, NULL);
+    ASSERT_NOT_NULL(b);
+    if (b) {
+        ASSERT_TRUE(strstr(b, "\"input\":\"a <sigh> (b)\"") != NULL);
+        free(b);
+    }
+    TEST_END();
+}
+
+int test_vais_body_gemini_nasty(void)
+{
+    TEST_BEGIN();
+    Settings s;
+    VoiceAisTarget t;
+    shapes_settings(&s, "gemini", "gemini-3.8-flash-tts", "Kore", "");
+    ASSERT_EQ(voice_ais_resolve(&s, &t, NULL, 0), 1);
+    char *b = voice_ais_body(&t, k_nasty, sizeof k_nasty - 1, NULL);
+    ASSERT_NOT_NULL(b);
+    if (b) {
+        ASSERT_TRUE(strstr(b, "\"text\":\"He said \\\"hi\\\" \\\\ \\u0001\\t & (b) 'q' (x) "
+                              "caf\xC3\xA9 \xE4\xBD\xA0\xE5\xA5\xBD\"}]}]") != NULL);
+        free(b);
+    }
+    /* a model and a voice holding " and \: both escaped */
+    shapes_settings(&s, "gemini", "m\"o\\d", "Ko\"re\\", "");
+    ASSERT_EQ(voice_ais_resolve(&s, &t, NULL, 0), 1);
+    b = voice_ais_body(&t, "Hi", 2, NULL);
+    ASSERT_NOT_NULL(b);
+    if (b) {
+        ASSERT_TRUE(strstr(b, "{\"model\":\"m\\\"o\\\\d\",") != NULL);
+        ASSERT_TRUE(strstr(b, "\"voice\":\"Ko\\\"re\\\\\"}]}}") != NULL);
+        free(b);
+    }
+    TEST_END();
+}
+
+int test_vais_whole_gemini_fixture(void)
+{
+    TEST_BEGIN();
+    size_t len = 0;
+    unsigned char *fx = whole_read_file("tests/fixtures/voice_tts/provisional_gemini.json", &len);
+    ASSERT_NOT_NULL(fx);
+    if (fx) {
+        int ok = 0;
+        ASSERT_EQ(whole_decode_shape(VAIS_SHAPE_GEMINI, fx, len, 1, &ok), 1200L);
+        ASSERT_EQ(ok, 1);
+        ASSERT_EQ(whole_decode_shape(VAIS_SHAPE_GEMINI, fx, len, 4095, &ok), 1200L);
+        ASSERT_EQ(ok, 1);
+        free(fx);
+    }
+    TEST_END();
+}
+
+/* 1 when the shape's reader gives no audio and VOICE_AIS_HR_STREAM for `json`. */
+static int whole_expect_fail_shape(VoiceAisShape shape, const char *json)
+{
+    VoiceAisWhole w;
+    voice_ais_whole_init(&w, shape, 0);
+    voice_ais_whole_feed(&w, json, strlen(json));
+    size_t alen = 5;
+    long hr = 0;
+    unsigned char *a = voice_ais_whole_audio(&w, &alen, &hr);
+    const int ok = a == NULL && hr == VOICE_AIS_HR_STREAM;
+    if (a) free(a);
+    voice_ais_whole_free(&w);
+    return ok;
+}
+
+int test_vais_whole_gemini_later_audio(void)
+{
+    TEST_BEGIN();
+    /* a text-only model_output step, then one with audio: the audio step is read (spec 6.3) */
+    const char *json =
+        "{\"steps\":[{\"type\":\"model_output\",\"content\":[{\"type\":\"text\",\"text\":\"a\"}]},"
+        "{\"type\":\"model_output\",\"content\":[{\"type\":\"audio\",\"data\":\"AAAA\"}]}]}";
+    VoiceAisWhole w;
+    voice_ais_whole_init(&w, VAIS_SHAPE_GEMINI, 0);
+    ASSERT_EQ(voice_ais_whole_feed(&w, json, strlen(json)), 0);
+    size_t n = 0;
+    long hr = 99;
+    unsigned char *a = voice_ais_whole_audio(&w, &n, &hr);
+    ASSERT_NOT_NULL(a);
+    ASSERT_EQ(hr, 0L);
+    ASSERT_EQ((long)n, 3L);
+    if (a) { secure_zero(a, n); free(a); }
+    voice_ais_whole_free(&w);
+    TEST_END();
+}
+
+int test_vais_whole_gemini_no_audio(void)
+{
+    TEST_BEGIN();
+    /* a model_output with only text */
+    ASSERT_EQ(whole_expect_fail_shape(VAIS_SHAPE_GEMINI,
+        "{\"steps\":[{\"type\":\"model_output\",\"content\":[{\"type\":\"text\",\"text\":\"hi\"}]}]}"), 1);
+    /* audio in a step that is not model_output (the first one is user_input) */
+    ASSERT_EQ(whole_expect_fail_shape(VAIS_SHAPE_GEMINI,
+        "{\"steps\":[{\"type\":\"user_input\",\"content\":[{\"type\":\"audio\",\"data\":\"AAAA\"}]}]}"), 1);
+    ASSERT_EQ(whole_expect_fail_shape(VAIS_SHAPE_GEMINI, "{\"steps\":[]}"), 1);
+    ASSERT_EQ(whole_expect_fail_shape(VAIS_SHAPE_GEMINI, "{}"), 1);
+    ASSERT_EQ(whole_expect_fail_shape(VAIS_SHAPE_GEMINI, "{\"error\":{\"code\":400}}"), 1);
+    /* an audio item with an empty or undecodable data */
+    ASSERT_EQ(whole_expect_fail_shape(VAIS_SHAPE_GEMINI,
+        "{\"steps\":[{\"type\":\"model_output\",\"content\":[{\"type\":\"audio\",\"data\":\"\"}]}]}"), 1);
+    ASSERT_EQ(whole_expect_fail_shape(VAIS_SHAPE_GEMINI,
+        "{\"steps\":[{\"type\":\"model_output\",\"content\":[{\"type\":\"audio\",\"data\":\"@@@\"}]}]}"), 1);
+    /* no model_output step has an audio item: still a failure */
+    ASSERT_EQ(whole_expect_fail_shape(VAIS_SHAPE_GEMINI,
+        "{\"steps\":[{\"type\":\"model_output\",\"content\":[{\"type\":\"text\",\"text\":\"a\"}]},"
+        "{\"type\":\"model_output\",\"content\":[{\"type\":\"text\",\"text\":\"b\"}]}]}"), 1);
+    TEST_END();
+}
+
+/* ---- MiniMax ---- */
+
+int test_vais_body_minimax(void)
+{
+    TEST_BEGIN();
+    Settings s;
+    VoiceAisTarget t;
+    shapes_settings(&s, "minimax", "speech-2.8-turbo", "English_Graceful_Lady", "");
+    ASSERT_EQ(voice_ais_resolve(&s, &t, NULL, 0), 1);
+    ASSERT_EQ((int)t.shape, (int)VAIS_SHAPE_MINIMAX);
+    size_t n = 0;
+    char *b = voice_ais_body(&t, "Hello.", 6, &n);
+    ASSERT_NOT_NULL(b);
+    if (b) {
+        ASSERT_STR_EQ(b, "{\"model\":\"speech-2.8-turbo\",\"text\":\"Hello.\",\"stream\":false,"
+                         "\"output_format\":\"hex\",\"voice_setting\":{\"voice_id\":\"English_Graceful_Lady\"},"
+                         "\"audio_setting\":{\"format\":\"wav\",\"sample_rate\":24000,\"channel\":1}}");
+        ASSERT_EQ((long)n, (long)strlen(b));
+        ASSERT_TRUE(strstr(b, "\"url\"") == NULL);
+        free(b);
+    }
+    ASSERT_EQ((int)voice_ais_shape_reader(VAIS_SHAPE_MINIMAX), (int)VAIS_READ_WHOLE);
+    ASSERT_EQ((long)voice_ais_whole_cap(VAIS_SHAPE_MINIMAX), (long)VOICE_AIS_WHOLE_CAP_HEX);
+    ASSERT_STR_EQ(voice_ais_shape_name(VAIS_SHAPE_MINIMAX), "minimax");
+    TEST_END();
+}
+
+int test_vais_body_minimax_nasty(void)
+{
+    TEST_BEGIN();
+    Settings s;
+    VoiceAisTarget t;
+    shapes_settings(&s, "minimax", "m\"o\\d", "Chinese (Mandarin)_Lyr\"i\\c", "");
+    ASSERT_EQ(voice_ais_resolve(&s, &t, NULL, 0), 1);
+    char *b = voice_ais_body(&t, k_nasty, sizeof k_nasty - 1, NULL);
+    ASSERT_NOT_NULL(b);
+    if (b) {
+        ASSERT_TRUE(strstr(b, "{\"model\":\"m\\\"o\\\\d\",\"text\":\"He said \\\"hi\\\" \\\\ \\u0001\\t & <b> 'q' (x) "
+                              "caf\xC3\xA9 \xE4\xBD\xA0\xE5\xA5\xBD\",\"stream\":false") != NULL);
+        ASSERT_TRUE(strstr(b, "\"voice_id\":\"Chinese (Mandarin)_Lyr\\\"i\\\\c\"}") != NULL);
+        free(b);
+    }
+    TEST_END();
+}
+
+int test_vais_body_qwen(void)
+{
+    TEST_BEGIN();
+    Settings s;
+    VoiceAisTarget t;
+    shapes_settings(&s, "qwen", "qwen3-tts-flash", "Cherry", "");
+    ASSERT_EQ(voice_ais_resolve(&s, &t, NULL, 0), 1);
+    ASSERT_EQ((int)t.shape, (int)VAIS_SHAPE_QWEN);
+    size_t n = 0;
+    char *b = voice_ais_body(&t, "Hello.", 6, &n);
+    ASSERT_NOT_NULL(b);
+    if (b) {
+        ASSERT_STR_EQ(b, "{\"model\":\"qwen3-tts-flash\",\"input\":{\"text\":\"Hello.\",\"voice\":\"Cherry\"}}");
+        ASSERT_EQ((long)n, (long)strlen(b));
+        free(b);
+    }
+    /* the bracket mapping applies */
+    b = voice_ais_body(&t, "a [b] c", 7, NULL);
+    ASSERT_NOT_NULL(b);
+    if (b) {
+        ASSERT_TRUE(strstr(b, "\"text\":\"a (b) c\"") != NULL);
+        free(b);
+    }
+    ASSERT_EQ((int)voice_ais_shape_reader(VAIS_SHAPE_QWEN), (int)VAIS_READ_SSE);
+    ASSERT_EQ((int)voice_ais_shape_decoder(VAIS_SHAPE_QWEN), (int)VWS_RAW_S16_MONO);
+    ASSERT_STR_EQ(voice_ais_shape_name(VAIS_SHAPE_QWEN), "qwen");
+    ASSERT_STR_EQ(voice_ais_shape_content_type(VAIS_SHAPE_QWEN), "application/json");
+    TEST_END();
+}
+
+int test_vais_body_qwen_nasty(void)
+{
+    TEST_BEGIN();
+    Settings s;
+    VoiceAisTarget t;
+    shapes_settings(&s, "qwen", "m\"o\\d", "Che\"r\\ry", "");
+    ASSERT_EQ(voice_ais_resolve(&s, &t, NULL, 0), 1);
+    char *b = voice_ais_body(&t, k_nasty, sizeof k_nasty - 1, NULL);
+    ASSERT_NOT_NULL(b);
+    if (b) {
+        ASSERT_TRUE(strstr(b, "{\"model\":\"m\\\"o\\\\d\",\"input\":{\"text\":\"He said \\\"hi\\\" \\\\ \\u0001\\t & <b> 'q' (x) "
+                              "caf\xC3\xA9 \xE4\xBD\xA0\xE5\xA5\xBD\",\"voice\":\"Che\\\"r\\\\ry\"}}") != NULL);
+        free(b);
+    }
+    TEST_END();
+}
+
+int test_vais_shape_headers_qwen(void)
+{
+    TEST_BEGIN();
+    const char *h[4];
+    ASSERT_EQ(voice_ais_shape_headers(VAIS_SHAPE_QWEN, h, 4), (size_t)1);
+    ASSERT_STR_EQ(h[0], "X-DashScope-SSE: enable");
+    ASSERT_NULL(h[1]);
+    ASSERT_EQ(voice_ais_shape_headers(VAIS_SHAPE_QWEN, h, 1), (size_t)0);
+    TEST_END();
+}
+
+int test_vais_whole_minimax_fixture(void)
+{
+    TEST_BEGIN();
+    size_t len = 0;
+    unsigned char *fx = whole_read_file("tests/fixtures/voice_tts/provisional_minimax.json", &len);
+    ASSERT_NOT_NULL(fx);
+    if (fx) {
+        int ok = 0;
+        ASSERT_EQ(whole_decode_shape(VAIS_SHAPE_MINIMAX, fx, len, 1, &ok), 1200L);
+        ASSERT_EQ(ok, 1);
+        ASSERT_EQ(whole_decode_shape(VAIS_SHAPE_MINIMAX, fx, len, 4095, &ok), 1200L);
+        ASSERT_EQ(ok, 1);
+        free(fx);
+    }
+    TEST_END();
+}
+
+int test_vais_whole_minimax_hex_bad(void)
+{
+    TEST_BEGIN();
+    ASSERT_EQ(whole_expect_fail_shape(VAIS_SHAPE_MINIMAX,
+        "{\"data\":{\"audio\":\"abc\"},\"base_resp\":{\"status_code\":0}}"), 1);
+    ASSERT_EQ(whole_expect_fail_shape(VAIS_SHAPE_MINIMAX,
+        "{\"data\":{\"audio\":\"00zz\"},\"base_resp\":{\"status_code\":0}}"), 1);
+    ASSERT_EQ(whole_expect_fail_shape(VAIS_SHAPE_MINIMAX,
+        "{\"data\":{\"audio\":\"\"},\"base_resp\":{\"status_code\":0}}"), 1);
+    ASSERT_EQ(whole_expect_fail_shape(VAIS_SHAPE_MINIMAX, "{\"data\":{}}"), 1);
+    ASSERT_EQ(whole_expect_fail_shape(VAIS_SHAPE_MINIMAX, "{}"), 1);
+    TEST_END();
+}
+
+static long whole_hr_shape(VoiceAisShape shape, const char *json)
+{
+    VoiceAisWhole w;
+    voice_ais_whole_init(&w, shape, 0);
+    voice_ais_whole_feed(&w, json, strlen(json));
+    size_t n = 0;
+    long hr = 99;
+    unsigned char *a = voice_ais_whole_audio(&w, &n, &hr);
+    if (a) { secure_zero(a, n); free(a); }
+    voice_ais_whole_free(&w);
+    return hr;
+}
+
+int test_vais_whole_minimax_code(void)
+{
+    TEST_BEGIN();
+    size_t len = 0;
+    unsigned char *fx = whole_read_file("tests/fixtures/voice_tts/provisional_minimax_error.json", &len);
+    ASSERT_NOT_NULL(fx);
+    if (fx) {
+        char *z = (char *)malloc(len + 1);
+        if (z) {
+            memcpy(z, fx, len);
+            z[len] = '\0';
+            ASSERT_EQ(whole_hr_shape(VAIS_SHAPE_MINIMAX, z), VOICE_AIS_HR_CODE_KEY(1004));
+            free(z);
+        }
+        free(fx);
+    }
+    ASSERT_EQ(whole_hr_shape(VAIS_SHAPE_MINIMAX, "{\"base_resp\":{\"status_code\":1002}}"),
+              VOICE_AIS_HR_CODE_BUSY(1002));
+    ASSERT_EQ(whole_hr_shape(VAIS_SHAPE_MINIMAX, "{\"base_resp\":{\"status_code\":2013}}"),
+              VOICE_AIS_HR_CODE_REQ(2013));
+    /* a code past 99999 is clamped, and an error code wins over audio in the same reply */
+    ASSERT_EQ(whole_hr_shape(VAIS_SHAPE_MINIMAX, "{\"base_resp\":{\"status_code\":123456789}}"),
+              VOICE_AIS_HR_CODE_REQ(99999));
+    ASSERT_EQ(whole_hr_shape(VAIS_SHAPE_MINIMAX, "{\"base_resp\":{\"status_code\":4294968300}}"),
+              VOICE_AIS_HR_CODE_REQ(99999));
+    ASSERT_EQ(whole_hr_shape(VAIS_SHAPE_MINIMAX,
+        "{\"base_resp\":{\"status_code\":123456789012345678901234567890}}"), VOICE_AIS_HR_CODE_REQ(99999));
+    /* a negative code is out of range too */
+    ASSERT_EQ(whole_hr_shape(VAIS_SHAPE_MINIMAX, "{\"base_resp\":{\"status_code\":-5}}"),
+              VOICE_AIS_HR_CODE_REQ(99999));
+    ASSERT_EQ(whole_hr_shape(VAIS_SHAPE_MINIMAX,
+        "{\"data\":{\"audio\":\"00\"},\"base_resp\":{\"status_code\":1004}}"), VOICE_AIS_HR_CODE_KEY(1004));
+    /* success status with no audio is a broken stream, not a code */
+    ASSERT_EQ(whole_hr_shape(VAIS_SHAPE_MINIMAX, "{\"base_resp\":{\"status_code\":0}}"), VOICE_AIS_HR_STREAM);
+    TEST_END();
+}

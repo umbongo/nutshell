@@ -60,17 +60,22 @@ int ai_http_post_ct_ex(void *session, const char *url, const char * const *heade
                        const char *content_type, const char *body, size_t body_len,
                        int send_ms, int recv_ms, AiHttpResponse *resp, AiNetCancel *nc);
 
-/*
- * Synchronous HTTP GET — designed to be called from a background thread.
- * url:         full endpoint URL
- * headers:     NULL-terminated array of raw header strings
- *              (e.g. {"Authorization: Bearer sk-xxx", NULL}), may be NULL
- * resp:        output response struct
- *
- * Returns 0 on success (check resp->status_code), -1 on transport error.
- */
-int ai_http_get(const char *url, const char * const *headers,
-                AiHttpResponse *resp, AiNetCancel *nc);
+/* ai_http_post_ct_ex with a cap on the reply: a body over max_body bytes (0: no cap) stops the
+ * read: -1, status_code kept, body NULL, "Reply too large" (as ai_http_get_ex). */
+int ai_http_post_ct_max(void *session, const char *url, const char * const *headers,
+                        const char *content_type, const char *body, size_t body_len,
+                        int send_ms, int recv_ms, size_t max_body,
+                        AiHttpResponse *resp, AiNetCancel *nc);
+
+/* A GET on a session the caller owns (a HINTERNET as void *); never opens or closes it.
+ * Timeouts resolve 10 s, connect 10 s, send 10 s, receive recv_ms, set on the session (a refusal
+ * is an error). It never follows a redirect: a 3xx is -1 with status_code set and "Redirect
+ * refused (HTTP n)"; a refusal of that policy fails before anything is sent ("WinHTTP redirect
+ * policy refused: n"). A body over max_body bytes (0: no cap) stops the read: -1, status_code
+ * kept, body NULL, "Reply too large". A NULL session fails with "No session". Off Windows it
+ * fails as ai_http_post_ct_ex's stub does. */
+int ai_http_get_ex(void *session, const char *url, const char * const *headers,
+                   size_t max_body, int recv_ms, AiHttpResponse *resp, AiNetCancel *nc);
 
 /* Callback for streaming HTTP POST. Called for each chunk of data received.
  * data: raw bytes, len: byte count, userdata: caller context.
@@ -128,8 +133,8 @@ int ai_http_post_stream_ct_ex(void *session, const char *url, const char * const
                               int *status_out, char *error, size_t error_size,
                               AiNetCancel *nc);
 
-/* TEST-ONLY seam: while on, the redirect-policy option of ai_http_post_stream_ex and of
- * ai_http_post_ct_ex (the calls on a caller's session) is reported as refused (a no-op off
+/* TEST-ONLY seam: while on, the redirect-policy option of ai_http_post_stream_ex, of
+ * ai_http_post_ct_ex and of ai_http_get_ex (the calls on a caller's session) is reported as refused (a no-op off
  * Windows). */
 void ai_http_test_fail_redirect_policy(int on);
 

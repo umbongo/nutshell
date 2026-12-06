@@ -403,3 +403,68 @@ int test_vspeak_minor_links_and_questions(void)
     ASSERT_EQ(voice_speak_ends_with_question("Really?\xE2\x80\x99" " "), 1);
     TEST_END();
 }
+
+/* Qwen's 600-byte limit: later chunks stop at 600, the first at min(200, 600). */
+int test_vspeak_chunks_max_600(void)
+{
+    TEST_BEGIN();
+    static char text[3200];
+    text[0] = '\0';
+    while (strlen(text) < 3000) strcat(text, "This is a sentence of moderate length. ");
+    size_t st[64], ln[64];
+    size_t n = voice_speak_chunks_max(text, 0, st, ln, 64, 600);
+    ASSERT_TRUE(n >= 5);
+    ASSERT_TRUE(ln[0] <= 200);
+    size_t covered = 0, longest = 0;
+    for (size_t i = 0; i < n; i++) {
+        ASSERT_TRUE(ln[i] <= 600);
+        if (i > 0 && ln[i] > longest) longest = ln[i];
+        covered += ln[i];
+    }
+    ASSERT_TRUE(longest > 500);          /* the cap is used, not just obeyed */
+    ASSERT_TRUE(covered + 2 * n >= strlen(text) - 2);   /* only the separating spaces are skipped */
+    ASSERT_EQ(st[n - 1] + ln[n - 1] + 1 >= strlen(text), 1);
+    TEST_END();
+}
+
+int test_vspeak_chunks_max_mandarin(void)
+{
+    TEST_BEGIN();
+    static char text[2200];
+    text[0] = '\0';
+    while (strlen(text) < 2000) strcat(text, "\xE4\xBD\xA0\xE5\xA5\xBD\xE4\xB8\x96\xE7\x95\x8C\xE4\xBB\x8A\xE5\xA4\xA9\xE5\xA4\xA9\xE6\xB0\x94\xE5\xBE\x88\xE5\xA5\xBD\xE3\x80\x82");
+    size_t st[64], ln[64];
+    size_t n = voice_speak_chunks_max(text, 0, st, ln, 64, 600);
+    ASSERT_TRUE(n >= 4);
+    size_t total = 0;
+    for (size_t i = 0; i < n; i++) {
+        ASSERT_TRUE(ln[i] <= 600);
+        total += ln[i];
+        /* a chunk starts and ends on a UTF-8 boundary */
+        ASSERT_TRUE(((unsigned char)text[st[i]] & 0xC0) != 0x80);
+        const size_t e = st[i] + ln[i];
+        ASSERT_TRUE(text[e] == '\0' || ((unsigned char)text[e] & 0xC0) != 0x80);
+    }
+    ASSERT_EQ(total, strlen(text));
+    TEST_END();
+}
+
+int test_vspeak_chunks_max_zero_is_default(void)
+{
+    TEST_BEGIN();
+    static char text[4000];
+    text[0] = '\0';
+    for (int i = 0; i < 60; i++) strcat(text, "This is a sentence of moderate length. ");
+    size_t sa[64], la[64], sb[64], lb[64];
+    size_t a = voice_speak_chunks(text, 0, sa, la, 64);
+    size_t b = voice_speak_chunks_max(text, 0, sb, lb, 64, 0);
+    ASSERT_EQ(a, b);
+    for (size_t i = 0; i < a; i++) {
+        ASSERT_EQ(sa[i], sb[i]);
+        ASSERT_EQ(la[i], lb[i]);
+    }
+    /* a cap under the first-chunk limit lowers it too */
+    size_t n = voice_speak_chunks_max(text, 0, sb, lb, 64, 100);
+    ASSERT_TRUE(n > 0 && lb[0] <= 100);
+    TEST_END();
+}

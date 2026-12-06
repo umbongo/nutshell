@@ -1,0 +1,149 @@
+{
+  "object": "list",
+  "data": [
+    {
+      "id": "mistral-large-latest",
+      "object": "model",
+      "created": 1756746619,
+      "owned_by": "mistralai",
+      "capabilities": {
+        "completion_chat": true,
+        "completion_fim": false,
+        "function_calling": true,
+        "fine_tuning": false,
+        "vision": true,
+        "classification": false,
+        "audio_speech": false,
+        "audio_transcription": false,
+        "audio_transcription_realtime": false
+      },
+      "name": "mistral-large-latest",
+      "max_context_length": 32768,
+      "aliases": [],
+      "deprecation": null,
+      "deprecation_replacement_model": null,
+      "default_model_temperature": null,
+      "type": "base"
+    },
+    {
+      "id": "voxtral-mini-tts-3-0",
+      "object": "model",
+      "created": 1769900000,
+      "owned_by": "mistralai",
+      "capabilities": {
+        "completion_chat": false,
+        "completion_fim": false,
+        "function_calling": false,
+        "fine_tuning": false,
+        "vision": false,
+        "classification": false,
+        "audio_speech": true,
+        "audio_transcription": false,
+        "audio_transcription_realtime": false
+      },
+      "name": "voxtral-mini-tts-3-0",
+      "max_context_length": 32768,
+      "aliases": [],
+      "deprecation": null,
+      "deprecation_replacement_model": null,
+      "default_model_temperature": null,
+      "type": "base"
+    },
+    {
+      "id": "voxtral-tts-old",
+      "object": "model",
+      "created": 1700000000,
+      "owned_by": "mistralai",
+      "capabilities": {
+        "completion_chat": false,
+        "completion_fim": false,
+        "function_calling": false,
+        "fine_tuning": false,
+        "vision": false,
+        "classification": false,
+        "audio_speech": true,
+        "audio_transcription": false,
+        "audio_transcription_realtime": false
+      },
+      "name": "voxtral-tts-old",
+      "max_context_length": 32768,
+      "aliases": [],
+      "deprecation": "2025-01-01T00:00:00Z",
+      "deprecation_replacement_model": null,
+      "default_model_temperature": null,
+      "type": "base"
+    },
+    {
+      "id": "voxtral-tts-sunset",
+      "object": "model",
+      "created": 1790000000,
+      "owned_by": "mistralai",
+      "capabilities": {
+        "completion_chat": false,
+        "completion_fim": false,
+        "function_calling": false,
+        "fine_tuning": false,
+        "vision": false,
+        "classification": false,
+        "audio_speech": true,
+        "audio_transcription": false,
+        "audio_transcription_realtime": false
+      },
+      "name": "voxtral-tts-sunset",
+      "max_context_length": 32768,
+      "aliases": [],
+      "deprecation": "2099-01-01T00:00:00Z",
+      "deprecation_replacement_model": null,
+      "default_model_temperature": null,
+      "type": "base"
+    },
+    {
+      "id": "voxtral-mini-transcribe-3",
+      "object": "model",
+      "created": 1765000000,
+      "owned_by": "mistralai",
+      "capabilities": {
+        "completion_chat": false,
+        "completion_fim": false,
+        "function_calling": false,
+        "fine_tuning": false,
+        "vision": false,
+        "classification": false,
+        "audio_speech": false,
+        "audio_transcription": true,
+        "audio_transcription_realtime": false
+      },
+      "name": "voxtral-mini-transcribe-3",
+      "max_context_length": 32768,
+      "aliases": [],
+      "deprecation": null,
+      "deprecation_replacement_model": null,
+      "default_model_temperature": null,
+      "type": "base"
+    },
+    {
+      "id": "voxtral-mini-realtime",
+      "object": "model",
+      "created": 1768000000,
+      "owned_by": "mistralai",
+      "capabilities": {
+        "completion_chat": false,
+        "completion_fim": false,
+        "function_calling": false,
+        "fine_tuning": false,
+        "vision": false,
+        "classification": false,
+        "audio_speech": false,
+        "audio_transcription": true,
+        "audio_transcription_realtime": true
+      },
+      "name": "voxtral-mini-realtime",
+      "max_context_length": 32768,
+      "aliases": [],
+      "deprecation": null,
+      "deprecation_replacement_model": null,
+      "default_model_temperature": null,
+      "type": "base"
+    }
+  ]
+}

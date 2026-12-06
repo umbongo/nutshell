@@ -1,5 +1,6 @@
 #include "test_framework.h"
 #include "json_scan.h"
+#include <limits.h>
 #include <stdlib.h>
 #include <string.h>
 
@@ -108,5 +109,76 @@ int test_json_scan_path(void)
     const char *const none[] = {NULL};
     ASSERT_EQ(json_scan_path_string("\"hi\"", 4, none, 100, &o, &n), 1);
     if (o) { ASSERT_STR_EQ(o, "hi"); free(o); }
+    TEST_END();
+}
+
+/* Any "[N]" index, 0 to 65535 in plain decimal; "[0]" is as before. */
+int test_json_scan_index_n(void)
+{
+    TEST_BEGIN();
+    const char *j = "{\"a\":[{\"x\":\"0\"},{\"x\":\"1\"},{\"x\":\"2\"}]}";
+    const char *const p2[] = {"a", "[2]", "x", NULL};
+    const char *const p0[] = {"a", "[0]", "x", NULL};
+    const char *const p1[] = {"a", "[1]", "x", NULL};
+    const char *const p3[] = {"a", "[3]", "x", NULL};
+    const char *const bad[][4] = {{"a", "[01]", "x", NULL}, {"a", "[]", "x", NULL},
+                                  {"a", "[-1]", "x", NULL}, {"a", "[65536]", "x", NULL},
+                                  {"a", "[1x]", "x", NULL}, {"a", "[+1]", "x", NULL}};
+    char *o = NULL;
+    size_t n = 0;
+    ASSERT_EQ(json_scan_path_string(j, strlen(j), p2, 100, &o, &n), 1);
+    ASSERT_TRUE(o != NULL && strcmp(o, "2") == 0);
+    free(o);
+    ASSERT_EQ(json_scan_path_string(j, strlen(j), p0, 100, &o, &n), 1);
+    ASSERT_TRUE(o != NULL && strcmp(o, "0") == 0);
+    free(o);
+    ASSERT_EQ(json_scan_path_string(j, strlen(j), p1, 100, &o, &n), 1);
+    ASSERT_TRUE(o != NULL && strcmp(o, "1") == 0);
+    free(o);
+    ASSERT_EQ(json_scan_path_string(j, strlen(j), p3, 100, &o, &n), 0);
+    ASSERT_NULL(o);
+    for (size_t i = 0; i < sizeof bad / sizeof bad[0]; i++) {
+        ASSERT_EQ(json_scan_path_string(j, strlen(j), bad[i], 100, &o, &n), 0);
+        ASSERT_NULL(o);
+    }
+    /* elements that are strings, nested arrays and objects with commas are skipped whole */
+    const char *k = "[\"a,b\",[1,2],{\"q\":[3]},\"hit\"]";
+    const char *const p4[] = {"[3]", NULL};
+    ASSERT_EQ(json_scan_path_string(k, strlen(k), p4, 100, &o, &n), 1);
+    ASSERT_TRUE(o != NULL && strcmp(o, "hit") == 0);
+    free(o);
+    TEST_END();
+}
+
+static int num_is(const char *json, const char *const *path, int want_rc, long want)
+{
+    long v = 5;
+    int rc = json_scan_path_number(json, strlen(json), path, &v);
+    return rc == want_rc && (want_rc ? v == want : v == 0);
+}
+
+int test_json_scan_number(void)
+{
+    TEST_BEGIN();
+    const char *const p[] = {"base_resp", "status_code", NULL};
+    ASSERT_EQ(num_is("{\"base_resp\":{\"status_code\":1004}}", p, 1, 1004), 1);
+    ASSERT_EQ(num_is("{\"x\":\"a,b\",\"base_resp\":{\"msg\":\"q\",\"status_code\" : 0 }}", p, 1, 0), 1);
+    ASSERT_EQ(num_is("{\"base_resp\":{\"status_code\":-7}}", p, 1, -7), 1);
+    ASSERT_EQ(num_is("{\"base_resp\":{\"status_code\":\"1004\"}}", p, 0, 0), 1);
+    ASSERT_EQ(num_is("{\"base_resp\":{\"status_code\":1.5}}", p, 0, 0), 1);
+    ASSERT_EQ(num_is("{\"base_resp\":{\"status_code\":1e3}}", p, 0, 0), 1);
+    ASSERT_EQ(num_is("{\"base_resp\":{\"status_code\":01}}", p, 0, 0), 1);
+    /* a number past LONG_MAX saturates there, whatever the width of long (32 bits on MinGW) */
+    ASSERT_EQ(num_is("{\"base_resp\":{\"status_code\":12345678901234567890}}", p, 1, LONG_MAX), 1);
+    ASSERT_EQ(num_is("{\"base_resp\":{\"status_code\":4294968300}}", p, 1, sizeof(long) == 4 ? LONG_MAX : 4294968300L), 1);
+    ASSERT_EQ(num_is("{\"base_resp\":{\"status_code\":123456789012345678901234567890}}", p, 1, LONG_MAX), 1);
+    ASSERT_EQ(num_is("{\"base_resp\":{\"status_code\":123456789012345678901234567890,\"a\":1}}", p, 1, LONG_MAX), 1);
+    ASSERT_EQ(num_is("{\"base_resp\":{\"status_code\":99999999999999999999999999999x}}", p, 0, 0), 1);
+    ASSERT_EQ(num_is("{\"base_resp\":{\"status_code\":null}}", p, 0, 0), 1);
+    ASSERT_EQ(num_is("{\"base_resp\":{}}", p, 0, 0), 1);
+    ASSERT_EQ(num_is("{\"other\":1}", p, 0, 0), 1);
+    ASSERT_EQ(num_is("{\"base_resp\":{\"status_code\":", p, 0, 0), 1);
+    ASSERT_EQ(num_is("{\"base_resp\":{\"status_code\":12", p, 1, 12), 1);
+    ASSERT_EQ(json_scan_path_number(NULL, 0, p, NULL), 0);
     TEST_END();
 }

@@ -54,6 +54,31 @@ int test_voice_net_counts(void)
     TEST_END();
 }
 
+/* VNK_LIST is a voice opener like the others: counted, refused with voice or the AI assistant off. */
+int test_voice_net_list_kind(void)
+{
+    TEST_BEGIN();
+    voice_net_test_reset_count();
+    ai_gate_set_enabled(1);
+    voice_gate_set_enabled(0);
+    SetLastError(0);
+    ASSERT_TRUE(voice_net_open(VNK_LIST) == NULL);
+    ASSERT_EQ((int)GetLastError(), (int)ERROR_ACCESS_DENIED);
+    voice_gate_set_enabled(1);
+    ai_gate_set_enabled(0);
+    ASSERT_TRUE(voice_net_open(VNK_LIST) == NULL);
+    ASSERT_EQ((int)voice_net_open_count(), 0);
+    ai_gate_set_enabled(1);
+    HINTERNET s = voice_net_open(VNK_LIST);
+    ASSERT_TRUE(s != NULL);
+    ASSERT_EQ((int)voice_net_open_count(), 1);
+    if (s) WinHttpCloseHandle(s);
+    voice_net_test_reset_count();
+    voice_gate_set_enabled(0);
+    ai_gate_set_enabled(0);
+    TEST_END();
+}
+
 /* ---- ai_http_post_stream_ex: the streaming POST on a voice session ---- */
 
 typedef struct { unsigned char *p; size_t n, cap; int calls; } Sink;
@@ -400,6 +425,214 @@ int test_ai_stream_ex_session_kept(void)
     if (s) WinHttpCloseHandle(s);
     hl_stop(h);
     tts_gates(0);
+    TEST_END();
+}
+
+/* ---- ai_http_get_ex: the GET on a voice session (the list calls) ---- */
+
+#define FIX_LIST_OPENAI "tests/fixtures/voice_tts/provisional_list_openai_models.json"
+#define FIX_LIST_AZURE  "tests/fixtures/voice_tts/provisional_list_azure_voices.json"
+
+static char *get_slurp(const char *path, size_t *len)
+{
+    FILE *f = fopen(path, "rb");
+    if (!f) return NULL;
+    fseek(f, 0, SEEK_END);
+    long n = ftell(f);
+    fseek(f, 0, SEEK_SET);
+    char *b = (char *)malloc((size_t)n + 1);
+    if (b && fread(b, 1, (size_t)n, f) != (size_t)n) { free(b); b = NULL; }
+    fclose(f);
+    if (b) { b[n] = '\0'; *len = (size_t)n; }
+    return b;
+}
+
+/* One GET through voice_net_open(VNK_TTS) against `port`. Returns the call's rc. */
+static int get_ex(int port, size_t max_body, AiHttpResponse *resp, AiNetCancel *nc)
+{
+    char url[64];
+    snprintf(url, sizeof(url), "http://127.0.0.1:%d/v1/models", port);
+    static const char *hdrs[] = { "Authorization: Bearer test-key-0000", NULL };
+    HINTERNET s = voice_net_open(VNK_TTS);
+    if (!s) {
+        memset(resp, 0, sizeof(*resp));
+        snprintf(resp->error, sizeof(resp->error), "no session");
+        return -2;
+    }
+    int rc = ai_http_get_ex(s, url, hdrs, max_body, 5000, resp, nc);
+    WinHttpCloseHandle(s);
+    return rc;
+}
+
+int test_ai_get_ex_reads_body(void)
+{
+    TEST_BEGIN();
+    tts_gates(1);
+    voice_net_test_reset_count();
+    size_t fn = 0;
+    char *fix = get_slurp(FIX_LIST_OPENAI, &fn);
+    ASSERT_NOT_NULL(fix);
+    HlAudio a;
+    memset(&a, 0, sizeof(a));
+    a.sse_file = FIX_LIST_OPENAI;
+    HttpLoop *h = hl_start(HLS_JSON, &a);
+    ASSERT_NOT_NULL(h);
+    if (h && fix) {
+        AiHttpResponse resp;
+        int rc = get_ex(hl_port(h), 0, &resp, NULL);
+        ASSERT_EQ(rc, 0);
+        ASSERT_EQ(resp.status_code, 200);
+        ASSERT_EQ((long)resp.body_len, (long)fn);
+        ASSERT_TRUE(resp.body != NULL && resp.body_len == fn && memcmp(resp.body, fix, fn) == 0);
+        ASSERT_TRUE(resp.body && resp.body[fn] == '\0');
+        const char *head = hl_request_head(h);
+        ASSERT_TRUE(strncmp(head, "GET /v1/models ", 15) == 0);
+        ASSERT_TRUE(strstr(head, "Authorization: Bearer test-key-0000") != NULL);
+        ASSERT_EQ((int)voice_net_open_count(), 1);
+        ASSERT_EQ(hl_requests(h), 1);
+        ai_http_response_free(&resp);
+        /* a cap that is exactly the body fits; one byte less does not */
+        rc = get_ex(hl_port(h), fn, &resp, NULL);
+        ASSERT_EQ(rc, 0);
+        ASSERT_EQ((long)resp.body_len, (long)fn);
+        ai_http_response_free(&resp);
+        rc = get_ex(hl_port(h), fn - 1, &resp, NULL);
+        ASSERT_EQ(rc, -1);
+        ASSERT_STR_EQ(resp.error, "Reply too large");
+        ai_http_response_free(&resp);
+    }
+    if (h) hl_stop(h);
+    free(fix);
+    tts_gates(0);
+    TEST_END();
+}
+
+int test_ai_get_ex_no_redirect(void)
+{
+    TEST_BEGIN();
+    tts_gates(1);
+    voice_net_test_reset_count();
+    HttpLoop *h = hl_start(HLS_302, NULL);
+    ASSERT_NOT_NULL(h);
+    if (h) {
+        AiHttpResponse resp;
+        int rc = get_ex(hl_port(h), 0, &resp, NULL);
+        ASSERT_EQ(rc, -1);
+        ASSERT_EQ(resp.status_code, 302);
+        ASSERT_STR_EQ(resp.error, "Redirect refused (HTTP 302)");
+        ASSERT_NULL(resp.body);
+        Sleep(100);                                      /* a followed redirect would be in by now */
+        ASSERT_EQ(hl_requests(h), 1);
+        ai_http_response_free(&resp);
+        hl_stop(h);
+    }
+    tts_gates(0);
+    TEST_END();
+}
+
+int test_ai_get_ex_policy_refused(void)
+{
+    TEST_BEGIN();
+    tts_gates(1);
+    voice_net_test_reset_count();
+    HlAudio a;
+    memset(&a, 0, sizeof(a));
+    a.sse_file = FIX_LIST_OPENAI;
+    HttpLoop *h = hl_start(HLS_JSON, &a);
+    ASSERT_NOT_NULL(h);
+    if (h) {
+        AiHttpResponse resp;
+        ai_http_test_fail_redirect_policy(1);
+        int rc = get_ex(hl_port(h), 0, &resp, NULL);
+        ai_http_test_fail_redirect_policy(0);
+        ASSERT_EQ(rc, -1);
+        ASSERT_TRUE(strstr(resp.error, "WinHTTP redirect policy refused") != NULL);
+        ASSERT_EQ(resp.status_code, 0);
+        ASSERT_NULL(resp.body);
+        Sleep(100);
+        ASSERT_EQ(hl_requests(h), 0);                    /* nothing was sent */
+        ai_http_response_free(&resp);
+        hl_stop(h);
+    }
+    tts_gates(0);
+    TEST_END();
+}
+
+int test_ai_get_ex_body_cap(void)
+{
+    TEST_BEGIN();
+    tts_gates(1);
+    voice_net_test_reset_count();
+    HlAudio a;
+    memset(&a, 0, sizeof(a));
+    a.sse_file = FIX_LIST_AZURE;
+    HttpLoop *h = hl_start(HLS_JSON, &a);
+    ASSERT_NOT_NULL(h);
+    if (h) {
+        AiHttpResponse resp;
+        int rc = get_ex(hl_port(h), 4096, &resp, NULL);
+        ASSERT_EQ(rc, -1);
+        ASSERT_EQ(resp.status_code, 200);                /* the status stays: the reply was read to its cap */
+        ASSERT_STR_EQ(resp.error, "Reply too large");
+        ASSERT_NULL(resp.body);
+        ai_http_response_free(&resp);
+        hl_stop(h);
+    }
+    tts_gates(0);
+    TEST_END();
+}
+
+/* The POST variant (MiniMax's get_voice) has the same cap: a reply over it is refused in transport. */
+int test_ai_post_ct_max_body_cap(void)
+{
+    TEST_BEGIN();
+    tts_gates(1);
+    voice_net_test_reset_count();
+    HlAudio a;
+    memset(&a, 0, sizeof(a));
+    a.sse_file = FIX_LIST_AZURE;
+    HttpLoop *h = hl_start(HLS_JSON, &a);
+    ASSERT_NOT_NULL(h);
+    if (h) {
+        char url[64];
+        snprintf(url, sizeof(url), "http://127.0.0.1:%d/v1/get_voice", hl_port(h));
+        static const char *hdrs[] = { "Authorization: Bearer test-key-0000", NULL };
+        static const char body[] = "{\"voice_type\":\"all\"}";
+        HINTERNET s = voice_net_open(VNK_LIST);
+        ASSERT_TRUE(s != NULL);
+        if (s) {
+            AiHttpResponse resp;
+            int rc = ai_http_post_ct_max(s, url, hdrs, "application/json", body, strlen(body),
+                                         5000, 5000, 4096, &resp, NULL);
+            ASSERT_EQ(rc, -1);
+            ASSERT_EQ(resp.status_code, 200);
+            ASSERT_STR_EQ(resp.error, "Reply too large");
+            ASSERT_NULL(resp.body);
+            ai_http_response_free(&resp);
+            rc = ai_http_post_ct_max(s, url, hdrs, "application/json", body, strlen(body),
+                                     5000, 5000, 0, &resp, NULL);
+            ASSERT_EQ(rc, 0);
+            ASSERT_TRUE(resp.body_len > 4096);
+            ai_http_response_free(&resp);
+            WinHttpCloseHandle(s);
+        }
+        hl_stop(h);
+    }
+    tts_gates(0);
+    TEST_END();
+}
+
+int test_ai_get_ex_no_session(void)
+{
+    TEST_BEGIN();
+    AiHttpResponse resp;
+    memset(&resp, 0x5a, sizeof(resp));
+    int rc = ai_http_get_ex(NULL, "http://127.0.0.1:1/", NULL, 0, 1000, &resp, NULL);
+    ASSERT_EQ(rc, -1);
+    ASSERT_EQ(resp.status_code, 0);
+    ASSERT_STR_EQ(resp.error, "No session");
+    ASSERT_NULL(resp.body);
+    ASSERT_EQ(ai_http_get_ex(NULL, "http://127.0.0.1:1/", NULL, 0, 1000, NULL, NULL), -1);
     TEST_END();
 }
 

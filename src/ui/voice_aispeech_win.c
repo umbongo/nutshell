@@ -338,9 +338,11 @@ static DWORD WINAPI ais_worker(LPVOID arg)
 typedef struct {
     void *job;
     VoiceAisPush push;
-    int mistral;
+    int mistral;                        /* the SSE reader (Mistral's events or Qwen's) */
+    int qwen;                           /* its events are Qwen's, and it ends at the body's end after audio */
+    int whole_on;                       /* WHOLE-JSON reader: the body is buffered, then decoded */
     int stopped;                        /* push refused: dead, cancelled or no render queue */
-    int done;                           /* Mistral: speech.audio.done seen */
+    int done;                           /* Mistral or Qwen: the done event seen */
     int failed;                         /* an error event, a bad delta or a decoder error */
     int fmt_err;                        /* the decoder error was "unsupported audio format" */
     int notwav_err;                     /* the decoder error was "not a WAV stream" */
@@ -349,6 +351,7 @@ typedef struct {
     VoiceWavStream wav;
     SseLine sse;
     VoiceAisSse st;
+    VoiceAisWhole whole;
     int16_t out[AIS_OUT_SAMPLES];
 } AisFetch;
 
@@ -385,7 +388,8 @@ static int fetch_sse_line(const char *line, size_t len, void *ctx)
 {
     AisFetch *f = (AisFetch *)ctx;
     VoiceAisEv ev;
-    const int over = voice_ais_sse_line(&f->st, line, len, &ev);
+    const int over = f->qwen ? voice_ais_qwen_line(&f->st, line, len, &ev)
+                             : voice_ais_sse_line(&f->st, line, len, &ev);
     switch (ev.kind) {
     case VAIS_EV_AUDIO: {
         const int stop = fetch_feed(f, ev.audio, ev.audio_len);
@@ -413,6 +417,10 @@ static int fetch_stream_cb(const char *data, size_t len, void *ctx)
         return 1;
     }
     if (f->mistral) return sse_line_feed(&f->sse, data, len, fetch_sse_line, f);
+    if (f->whole_on) {
+        if (voice_ais_whole_feed(&f->whole, data, len)) { f->failed = 1; return 1; }   /* over the cap */
+        return 0;
+    }
     return fetch_feed(f, (const unsigned char *)data, len);
 }
 
@@ -445,9 +453,12 @@ static long ais_fetch(void *job, const VoiceAisTarget *t, const char *key, const
     if (f != NULL) {
         f->job = job;
         f->push = push;
-        f->mistral = t->shape == VAIS_SHAPE_MISTRAL;
+        f->mistral = voice_ais_shape_reader(t->shape) == VAIS_READ_SSE;
+        f->qwen = t->shape == VAIS_SHAPE_QWEN;
+        f->whole_on = voice_ais_shape_reader(t->shape) == VAIS_READ_WHOLE;
+        if (f->whole_on) voice_ais_whole_init(&f->whole, t->shape, 0);
         f->started = GetTickCount64();
-        voice_wavs_init(&f->wav, f->mistral ? AIS_MISTRAL_RAW : voice_ais_shape_decoder(t->shape));
+        voice_wavs_init(&f->wav, t->shape == VAIS_SHAPE_MISTRAL ? AIS_MISTRAL_RAW : voice_ais_shape_decoder(t->shape));
         sse_line_init(&f->sse);
         voice_ais_sse_init(&f->st);                      /* once per request: audio_seen is per stream */
 
@@ -467,13 +478,32 @@ static long ais_fetch(void *job, const VoiceAisTarget *t, const char *key, const
             DLOG(DLOG_AI, DLOG_INFO, 0, "voice.speech_trailer", "bytes=%llu",
                  (unsigned long long)voice_wavs_trailer(&f->wav));
 
+        long whole_hr = 0;
+        if (rc == 0 && f->whole_on && !f->failed && !f->stopped) {
+            /* the reply is complete: decode its audio string and feed it like a RAW body */
+            DLOG(DLOG_AI, DLOG_INFO, 0, "voice.speech_reply", "shape=%s bytes=%llu",
+                 voice_ais_shape_name(t->shape), (unsigned long long)f->whole.len);
+            size_t alen = 0;
+            unsigned char *audio = voice_ais_whole_audio(&f->whole, &alen, &whole_hr);
+            if (audio != NULL) {
+                fetch_feed(f, audio, alen);
+                secure_zero(audio, alen);
+                free(audio);
+            }
+        }
+
         if (rc != 0) {
             r = status >= 300 ? (long)status : VOICE_AIS_HR_NET;
         } else if (f->stopped) {
             r = 0;                                        /* the worker reads its own flags */
         } else if (f->failed) {
             r = voice_ais_decoder_failure(f->fmt_err, f->notwav_err, f->frames);
-        } else if ((f->mistral && !f->done) ||            /* R32: cut off before the done event */
+        } else if (whole_hr != 0) {
+            r = whole_hr;                                 /* no audio, or audio that is empty or not decodable (base64 or hex), or a provider code */
+            if (voice_ais_hr_code(r) >= 0)                /* a provider's own code: the number only, never its message */
+                DLOG(DLOG_AI, DLOG_INFO, 0, "voice.speech_error", "code=%ld", voice_ais_hr_code(r));
+        } else if ((f->mistral && !f->done && !(f->qwen && f->st.audio_seen)) ||
+                   /* R32: cut off before the done event (Qwen: audio then the end is fine) */
                    sse_line_skipped(&f->sse) > 0 ||       /* a line was too long and dropped */
                    !voice_wavs_finish_ok(&f->wav)) {      /* no header, no frame or half a frame */
             r = VOICE_AIS_HR_STREAM;
@@ -485,6 +515,7 @@ static long ais_fetch(void *job, const VoiceAisTarget *t, const char *key, const
         if (f->sse.buf != NULL) secure_zero(f->sse.buf, f->sse.cap);
         sse_line_free(&f->sse);
         voice_wavs_wipe(&f->wav);
+        voice_ais_whole_free(&f->whole);
         secure_zero(f, sizeof(*f));
         free(f);
     }
@@ -590,7 +621,7 @@ void voice_ais_speak(unsigned token, unsigned reply_id, const char *utf8, size_t
     const int alloc_ok = text != NULL && starts != NULL && lens != NULL;
     if (alloc_ok) {
         memcpy(text, utf8, len + 1);
-        n = voice_speak_chunks(text, from, starts, lens, cap);
+        n = voice_speak_chunks_max(text, from, starts, lens, cap, t->max_chunk);
     }
     if (!alloc_ok || n == 0) {
         if (text != NULL) { secure_zero(text, len + 1); free(text); }

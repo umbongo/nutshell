@@ -98,6 +98,7 @@ static const struct { SettingsHelpId id; const char *name; } k_names[] = {
     N(SH_VOICE_MODE), N(SH_VOICE_PAUSE), N(SH_VOICE_MUTE_SPEAKING), N(SH_VOICE_WIN_VOICE), N(SH_VOICE_WIN_VOICE_NAME),
     N(SH_VOICE_SPEECH), N(SH_VOICE_TTS_PROVIDER), N(SH_VOICE_TTS_URL), N(SH_VOICE_TTS_BASE), N(SH_VOICE_TTS_KEY),
     N(SH_VOICE_AI_VOICE), N(SH_VOICE_AI_MODEL), N(SH_VOICE_AI_STYLE), N(SH_VOICE_PLAY_SAMPLE),
+    N(SH_VOICE_AI_MODEL_REFRESH), N(SH_VOICE_AI_VOICE_REFRESH), N(SH_VOICE_STT_MODEL_REFRESH), N(SH_VOICE_STT_LIVE_REFRESH),
     N(SH_AI_WEB_FETCH), N(SH_AI_SEARCH), N(SH_AI_SEARCH_URL), N(SH_AI_MAX_RESULTS),
     N(SH_DBG_ENABLE), N(SH_DBG_LEVEL_RENDER), N(SH_DBG_LEVEL_TERM), N(SH_DBG_LEVEL_AI),
     N(SH_DBG_LEVEL_SSH), N(SH_DBG_LEVEL_SHELL), N(SH_DBG_LEVEL_GENERAL),
@@ -113,7 +114,7 @@ int test_settings_help_table_matches_enum(void) {
     const SettingsHelp *t = settings_help_table(&n);
     ASSERT_NOT_NULL(t);
     ASSERT_EQ(n, (size_t)SH_COUNT);
-    ASSERT_EQ(SH_COUNT, 84);
+    ASSERT_EQ(SH_COUNT, 88);
     ASSERT_EQ(sizeof(k_names) / sizeof(k_names[0]), (size_t)SH_COUNT);
     ASSERT_NOT_NULL(settings_help_table(NULL));
     if (t != NULL && n == (size_t)SH_COUNT) {
@@ -749,19 +750,21 @@ int test_settings_help_ai_enable_entry(void) {
 
 int test_settings_help_voice_entries(void) {
     TEST_BEGIN();
-    for (int id = (int)SH_VOICE_ENABLE; id <= (int)SH_VOICE_PLAY_SAMPLE; id++) {
+    for (int id = (int)SH_VOICE_ENABLE; id <= (int)SH_VOICE_STT_LIVE_REFRESH; id++) {
         const SettingsHelp *e = settings_help_get(id);
         ASSERT_NOT_NULL(e);
         if (e == NULL) continue;
         ASSERT_EQ(e->page, SETTINGS_PAGE_VOICE);
-        ASSERT_EQ(e->kind, (id == (int)SH_VOICE_TEST || id == (int)SH_VOICE_PLAY_SAMPLE)
+        ASSERT_EQ(e->kind, (id == (int)SH_VOICE_TEST || id == (int)SH_VOICE_PLAY_SAMPLE ||
+                            id >= (int)SH_VOICE_AI_MODEL_REFRESH)
                          ? SH_KIND_ACTION : SH_KIND_SETTING);
     }
     ASSERT_EQ((int)SH_VOICE_WIN_VOICE_NAME - (int)SH_VOICE_ENABLE + 1, 22);
     ASSERT_EQ((int)SH_VOICE_PLAY_SAMPLE - (int)SH_VOICE_ENABLE + 1, 31);
+    ASSERT_EQ((int)SH_VOICE_STT_LIVE_REFRESH - (int)SH_VOICE_ENABLE + 1, 35);   /* the four refresh buttons follow */
     /* between the AI Behaviour and the AI Web entries */
     ASSERT_EQ(settings_help_get((int)SH_VOICE_ENABLE - 1)->page, SETTINGS_PAGE_AI_BEHAVIOUR);
-    ASSERT_EQ(settings_help_get((int)SH_VOICE_PLAY_SAMPLE + 1)->page, SETTINGS_PAGE_AI_WEB);
+    ASSERT_EQ(settings_help_get((int)SH_VOICE_STT_LIVE_REFRESH + 1)->page, SETTINGS_PAGE_AI_WEB);
     const SettingsHelp *e = settings_help_get((int)SH_VOICE_ENABLE);
     ASSERT_STR_EQ(e->label, "Enable voice");
     ASSERT_STR_EQ(e->default_text, "Off");
@@ -861,6 +864,7 @@ int test_settings_help_tts_provider_texts(void) {
     ASSERT_NOT_NULL(e);
     if (e != NULL) {
         ASSERT_TRUE(strstr(e->text, "gpt-") != NULL);
+        ASSERT_TRUE(strstr(e->text, "For Custom, OpenAI and Gemini") != NULL);
         ASSERT_TRUE(strlen(e->text) <= SETTINGS_HELP_TEXT_MAX);
     }
     e = settings_help_get((int)SH_VOICE_TTS_BASE);
@@ -879,7 +883,13 @@ int test_settings_help_tts_provider_texts(void) {
     if (e != NULL) ASSERT_TRUE(strlen(e->text) <= SETTINGS_HELP_TEXT_MAX);
     e = settings_help_get((int)SH_VOICE_AI_VOICE);
     ASSERT_NOT_NULL(e);
-    if (e != NULL) ASSERT_TRUE(strstr(e->text, "locale") != NULL);
+    if (e != NULL) {
+        ASSERT_TRUE(strstr(e->text, "locale") != NULL);
+        ASSERT_TRUE(strstr(e->text, "For Google and Azure the voice name starts with a locale") != NULL);
+        ASSERT_TRUE(strstr(e->text, "and so chooses the language.") != NULL);
+        ASSERT_TRUE(strstr(e->text, "ElevenLabs takes a voice ID") != NULL);
+        ASSERT_TRUE(strlen(e->text) <= SETTINGS_HELP_TEXT_MAX);
+    }
     e = settings_help_get((int)SH_VOICE_AI_MODEL);
     ASSERT_NOT_NULL(e);
     if (e != NULL) ASSERT_TRUE(strstr(e->text, "Hidden where the voice name already chooses the model.") != NULL);

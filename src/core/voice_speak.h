@@ -29,6 +29,11 @@ char *voice_speak_text(const char *markdown);
 size_t voice_speak_chunks(const char *text, size_t from, size_t *starts,
                           size_t *lens, size_t max);
 
+/* voice_speak_chunks with later chunks capped at chunk_max bytes (0: VOICE_SPEAK_CHUNK_MAX);
+ * the first chunk's limit is min(VOICE_SPEAK_FIRST_CHUNK, chunk_max). Same splitting rules. */
+size_t voice_speak_chunks_max(const char *text, size_t from, size_t *starts, size_t *lens,
+                              size_t max, size_t chunk_max);
+
 /* 1 when the text, ignoring trailing whitespace and closing quotes, ends with
  * '?'. */
 int voice_speak_ends_with_question(const char *text);

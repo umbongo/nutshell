@@ -428,6 +428,13 @@ static size_t sentence_end(const char *t, size_t pos, size_t limit)
 size_t voice_speak_chunks(const char *text, size_t from, size_t *starts, size_t *lens,
                           size_t max)
 {
+    return voice_speak_chunks_max(text, from, starts, lens, max, 0);
+}
+
+size_t voice_speak_chunks_max(const char *text, size_t from, size_t *starts, size_t *lens,
+                              size_t max, size_t chunk_max)
+{
+    if (chunk_max == 0) chunk_max = VOICE_SPEAK_CHUNK_MAX;
     if (!text || !starts || !lens || max == 0) return 0;
     size_t total = strlen(text);
     if (from > total) return 0;
@@ -435,7 +442,8 @@ size_t voice_speak_chunks(const char *text, size_t from, size_t *starts, size_t 
     while (count < max) {
         while (text[pos] && is_ws(text[pos])) pos++;
         if (!text[pos]) break;
-        size_t limit = count == 0 ? VOICE_SPEAK_FIRST_CHUNK : VOICE_SPEAK_CHUNK_MAX;
+        size_t limit = count == 0 ? (VOICE_SPEAK_FIRST_CHUNK < chunk_max ? VOICE_SPEAK_FIRST_CHUNK : chunk_max)
+                                  : chunk_max;
         size_t end = pos;
         size_t scan = pos;
         for (;;) {

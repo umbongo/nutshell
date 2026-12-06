@@ -259,7 +259,9 @@ static const SettingsHelp k_help[SH_COUNT] = {
       "Refresh models\n\nFetches the provider's model list with the API "
       "key above (it asks for one if the box is empty) and fills the "
       "Model list; the button is disabled while it fetches, and an error "
-      "opens a message box. For custom, the list comes from the Base URL "
+      "opens a message box. The model now in the box is kept, listed or "
+      "not, and a redirect from the provider is refused, so the key is "
+      "never sent on to another address. For custom, the list comes from the Base URL "
       "cut at /v1/ followed by /v1/models, or, without /v1/, the Base "
       "URL with its last path part replaced by /models. Nothing is saved "
       "until you press Save.",
@@ -719,9 +721,9 @@ static const SettingsHelp k_help[SH_COUNT] = {
       NULL,
       "AI voice:\n\nThe voice the speech provider reads replies in. The "
       "list holds the provider's voices, its default first; you can type "
-      "another. Where voice names start with a locale (en-GB-..., zh-CN-...), "
-      "the voice also chooses the language. ElevenLabs takes a voice ID, not "
-      "a name. Custom needs one, such as bf_emma on a Kokoro server."
+      "another. For Google and Azure the voice name starts with a locale "
+      "(en-GB-..., zh-CN-...) and so chooses the language. ElevenLabs takes a voice "
+      "ID, not a name. Custom needs one, such as bf_emma on a Kokoro server."
       "\nDefault: the provider's default (for Mistral, Mary, British English).",
       "the provider's default (for Mistral, Mary, British English)",
       0, 0, 0u),
@@ -737,8 +739,8 @@ static const SettingsHelp k_help[SH_COUNT] = {
     E(SH_VOICE_AI_STYLE, SETTINGS_PAGE_VOICE, SH_KIND_SETTING,
       "Accent and style:",
       NULL,
-      "Accent and style:\n\nFor Custom and OpenAI, what you type here is "
-      "sent as instructions, for example a calm British accent. OpenAI reads "
+      "Accent and style:\n\nFor Custom, OpenAI and Gemini, what you type here "
+      "is sent as instructions, for example a calm British accent. OpenAI reads "
       "it only with its gpt- models (such as gpt-4o-mini-tts) and not with "
       "tts-1. Greyed for other providers. Leave it empty to send none."
       "\nDefault: none.",
@@ -750,6 +752,45 @@ static const SettingsHelp k_help[SH_COUNT] = {
       "Play sample\n\nSpeaks a short sentence with the chosen speech and "
       "voice, using the values on this page before you press Save. It sends "
       "that sentence to the speech provider when AI speech is chosen.",
+      NULL,
+      0, 0, 0u),
+    E(SH_VOICE_AI_MODEL_REFRESH, SETTINGS_PAGE_VOICE, SH_KIND_ACTION,
+      "Refresh speech models",
+      NULL,
+      "Refresh speech models\n\nAsks the speech provider for its model and voice lists "
+      "with the key above and fills both lists. The same call checks the key: the "
+      "line under the model shows whether it works. The value now in each box is "
+      "kept. Greyed until voice is saved on, and where the provider publishes no "
+      "model list (Azure, Google, MiniMax). Nothing is saved until you press Save.",
+      NULL,
+      0, 0, 0u),
+    E(SH_VOICE_AI_VOICE_REFRESH, SETTINGS_PAGE_VOICE, SH_KIND_ACTION,
+      "Refresh voices",
+      NULL,
+      "Refresh voices\n\nAsks the speech provider for its model and voice lists "
+      "with the key above and fills both lists. The same call checks the key: the "
+      "line under the model shows whether it works. The value now in each box is "
+      "kept; for ElevenLabs a voice shows as its name and id, and only the id is "
+      "saved. Greyed until voice is saved on, and where the provider publishes no "
+      "voice list (OpenAI, Qwen, Custom).",
+      NULL,
+      0, 0, 0u),
+    E(SH_VOICE_STT_MODEL_REFRESH, SETTINGS_PAGE_VOICE, SH_KIND_ACTION,
+      "Refresh speech-to-text models",
+      NULL,
+      "Refresh speech-to-text models\n\nAsks the speech-to-text provider for its "
+      "model list with the key above and fills the Model and Live model lists. The "
+      "same call checks the key: the line under the Live model shows whether it "
+      "works. The value now in each box is kept. Greyed until voice is saved on.",
+      NULL,
+      0, 0, 0u),
+    E(SH_VOICE_STT_LIVE_REFRESH, SETTINGS_PAGE_VOICE, SH_KIND_ACTION,
+      "Refresh live models",
+      NULL,
+      "Refresh live models\n\nAsks the speech-to-text provider for its model list "
+      "with the key above and fills the Model and Live model lists. The same call "
+      "checks the key: the line under the Live model shows whether it works. The "
+      "value now in each box is kept. Greyed until voice is saved on.",
       NULL,
       0, 0, 0u),
 

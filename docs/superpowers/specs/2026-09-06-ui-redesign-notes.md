@@ -1295,7 +1295,13 @@ Open, in priority order:
 - [ ] Classifier, a letter brace sequence the parser refuses for length is read literally (re-review of e95e29c, Open item 2; unmarked on `main` too): `cat /etc/shado{w..w..0000000001}` and `cat .en{v..v..0000000001}` are READ with no marker. Fix idea: mark a `{a..b..N}` body with letter ends that was refused for length.
 
 - [ ] Remove the OpenAI speech row after 2027-01-06, when OpenAI shuts down `gpt-4o-mini-tts` (spec `2026-12-05-tts-providers-design.md` §12 Q1, §13).
-- [ ] TTS providers Part B (Google Cloud, Gemini, MiniMax, Qwen; plan `docs/superpowers/plans/2026-12-05-tts-providers.md`). Part A (Azure, ElevenLabs, OpenAI, SiliconFlow; v1.3.22) is built; its Windows checks are in `docs/test-log/v1.3.22-tts-providers-a.md`.
+- [x] TTS providers Part B (Google Cloud, Gemini, MiniMax, Qwen; plan `docs/superpowers/plans/2026-12-05-tts-providers.md`): built as v1.3.23; its Windows checks are in `docs/test-log/v1.3.23-tts-providers-b.md`. A provider or list endpoint whose first real call fails becomes a follow-up (fix it, or remove it from `k_providers[]` or grey it).
+- [ ] Split the Voice list Refresh block of `src/ui/settings.c` into `settings_vlist.c` (B7 review, Minor 5).
+- [ ] A list reply holding any string over 8,191 bytes is unreadable as a whole (the `json_parse` limit).
+- [ ] Widen the speech key (`tts_api_key`, 255 bytes) if a MiniMax key over 255 characters is seen.
+- [ ] A direct fuzz target for `json_scan` (B3 review, Minor 5).
+- [ ] MiniMax code 1013 is classed BUSY by ruling, unconfirmed (it is not on MiniMax's error page).
+- [ ] Wine skips `test_voice_lists_fetch_cancel`; the cancel is a Windows check.
 - [ ] Windows checks for TTS providers Part A: the first real call per provider, Mistral after the upgrade, the Voice page's look and the clear-text warning, all in `docs/test-log/v1.3.22-tts-providers-a.md`.
 
 Process (CLAUDE.md): hand off wherever possible; Opus orchestrates a multi-step

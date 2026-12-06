@@ -248,7 +248,7 @@ ifeq ($(origin FUZZ_CC),undefined)
 FUZZ_CC := $(firstword $(foreach c,clang clang-18 clang-17 clang-16,$(shell command -v $(c))))
 endif
 FUZZ_TIME    ?= 60
-FUZZ_TARGETS = json term exec_markers cmd_classify html url runcmd aisse wavstream
+FUZZ_TARGETS = json term exec_markers cmd_classify html url runcmd aisse wavstream aisreply voicelist
 FUZZ_DIR     = build/fuzz
 FUZZ_BINS    = $(FUZZ_TARGETS:%=$(FUZZ_DIR)/%)
 FUZZ_CFLAGS  = $(TEST_CFLAGS) -Wno-ignored-attributes -Wno-unknown-warning-option
@@ -339,7 +339,7 @@ WIN_TEST_SRCS    = src/ui/icons.c src/ui/local_pty.c \
                    src/ui/ai_approval_menu_win.c src/core/ai_approval_menu.c tests/test_ai_approval_menu_win.c src/ui/ns_slider.c src/core/ns_slider_math.c tests/test_ns_slider_win.c src/core/voice_level.c tests/test_ns_draw_level_meter_win.c \
                    src/ui/voice_tts_win.c src/ui/voice_voices_win.c src/core/voice_speak.c src/core/voice_voices.c tests/test_voice_tts_win.c \
                    src/ui/voice_conv_win.c src/core/voice_conv.c src/core/voice_echo.c src/core/voice_transcript.c tests/test_voice_conv_win.c \
-                   src/ui/voice_aispeech_win.c src/core/voice_aispeech.c src/core/voice_ais_shapes.c src/core/voice_wavstream.c src/core/sse_line.c tests/test_voice_aispeech_win.c \
+                   src/ui/voice_aispeech_win.c src/core/voice_aispeech.c src/core/voice_ais_shapes.c src/core/hex.c src/core/voice_wavstream.c src/core/sse_line.c src/core/voice_lists.c src/ui/voice_lists_win.c src/ui/voice_combo_utf8.c tests/test_voice_aispeech_win.c \
                    src/ui/voice_read_win.c src/core/voice_read.c tests/test_voice_read_win.c \
                    src/core/grapheme.c src/core/selection.c src/core/text_lines.c src/ui/ai_input_text.c tests/test_ai_input_text_win.c \
                    src/core/chat_rebuild.c src/core/cmd_run_log.c src/core/cmd_batch.c src/core/chat_approval.c src/core/ai_prompt.c src/core/ai_agentic.c src/core/ai_conv_guard.c src/core/ai_data_block.c src/core/ai_tools.c src/core/cmd_classify.c src/core/run_command.c src/core/dlog_query.c \

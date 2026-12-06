@@ -67,3 +67,24 @@ int test_ai_http_stub_error_response(void) {
     ASSERT_EQ(ai_parse_response(error_json, content, sizeof(content)), -1);
     TEST_END();
 }
+
+/* ai_http_get_ex off Windows fails as ai_http_post_ct_ex's stub does; on Windows the loopback
+ * cases in test_voice_net_win.c run the real call. */
+int test_ai_http_get_ex_stub(void) {
+    TEST_BEGIN();
+#ifdef _WIN32
+    TEST_SKIP("the real ai_http_get_ex is tested by wintest");
+#else
+    ASSERT_EQ(ai_http_get_ex((void *)1, "http://127.0.0.1:1/", NULL, 0, 1000, NULL, NULL), -1);
+    AiHttpResponse resp;
+    memset(&resp, 0x5a, sizeof(resp));
+    ASSERT_EQ(ai_http_get_ex((void *)1, "http://127.0.0.1:1/", NULL, 4096, 1000, &resp, NULL), -1);
+    ASSERT_STR_EQ(resp.error, "HTTP not available on this platform");
+    ASSERT_EQ(resp.status_code, 0);
+    ASSERT_NULL(resp.body);
+    ASSERT_EQ((long)resp.body_len, 0L);
+    ASSERT_EQ(ai_http_get_ex(NULL, "http://127.0.0.1:1/", NULL, 0, 1000, &resp, NULL), -1);
+    ASSERT_STR_EQ(resp.error, "HTTP not available on this platform");
+#endif
+    TEST_END();
+}

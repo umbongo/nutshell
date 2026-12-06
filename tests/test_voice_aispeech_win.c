@@ -22,6 +22,9 @@
 #include "voice_ledger.h"
 #include "voice_speak.h"
 #include "voice_net_win.h"
+#include "voice_lists_win.h"
+#include "voice_lists.h"
+#include "ai_netcancel.h"
 #include "voice_wavstream.h"
 #include "voice_aispeech.h"
 #include "ai_http.h"
@@ -783,6 +786,8 @@ static VoiceAisTarget vr_target(int port, VoiceAisShape shape, const char *provi
     return t;
 }
 
+static VoiceAisTarget vr_minimax_target(HttpLoop *h);
+
 static int vr_under_wine(void)
 {
     HMODULE nt = GetModuleHandleA("ntdll.dll");
@@ -953,6 +958,181 @@ int test_voice_ais_eleven_pcm16(void)
         ASSERT_EQ((long)voice_audio_test_render_frames(1), 6000L);
         voice_ais_quit(VA_TOKEN, 3000);
         ASSERT_EQ(voice_ledger_all_zero(), 1);
+    }
+    if (h) hl_stop(h);
+    va_end(w);
+    TEST_END();
+}
+
+/* Google Cloud TTS (spec 11): the WHOLE-JSON reader. The body is one JSON text with a base64
+ * WAV (0.05 s, 1,200 frames), read after the last byte; the key goes in x-goog-api-key only. */
+int test_voice_ais_google_whole_b64(void)
+{
+    TEST_BEGIN();
+    HWND w = vr_begin();
+    ASSERT_NOT_NULL(w);
+    HlAudio a;
+    memset(&a, 0, sizeof(a));
+    a.sse_file = "tests/fixtures/voice_tts/provisional_google.json";
+    HttpLoop *h = hl_start(HLS_JSON, &a);
+    ASSERT_NOT_NULL(h);
+    if (w && h) {
+        VoiceAisTarget t = vr_target(hl_port(h), VAIS_SHAPE_GOOGLE, "google");
+        snprintf(t.url, sizeof(t.url), "http://127.0.0.1:%d/v1/text:synthesize", hl_port(h));
+        t.auth = VAIS_AUTH_GOOG;
+        t.model[0] = '\0';
+        snprintf(t.voice, sizeof(t.voice), "en-GB-Neural2-A");
+        snprintf(t.lang, sizeof(t.lang), "en-GB");
+        ASSERT_EQ(vr_speak(w, &t, VR_KEY, "One. Two."), 1);
+        va_pump(100);
+        ASSERT_EQ(va_count(VTT_DONE, 1), 1);
+        ASSERT_EQ(va_count(VTT_ERROR, 1), 0);
+        const char *head = hl_request_head(h);
+        ASSERT_TRUE(strstr(head, "POST /v1/text:synthesize") != NULL);
+        ASSERT_TRUE(strstr(head, "x-goog-api-key: " VR_KEY) != NULL);
+        ASSERT_TRUE(strstr(head, "Content-Type: application/json") != NULL);
+        ASSERT_TRUE(strstr(head, "key=") == NULL);
+        ASSERT_TRUE(strstr(head, "Authorization") == NULL);
+        size_t bn = 0;
+        const char *body = hl_request_body(h, &bn);
+        ASSERT_TRUE(body != NULL && strncmp(body, "{\"input\":{\"text\":", 17) == 0);
+        ASSERT_TRUE(body != NULL && strstr(body, "\"languageCode\":\"en-GB\"") != NULL);
+        ASSERT_EQ(hl_requests(h), 1);
+        ASSERT_EQ((long)voice_audio_test_render_frames(1), 1200L);
+        voice_ais_quit(VA_TOKEN, 3000);
+        ASSERT_EQ(voice_ledger_all_zero(), 1);
+    }
+    if (h) hl_stop(h);
+    va_end(w);
+    TEST_END();
+}
+
+/* A WHOLE-JSON reply that cannot be played fails the chunk as "the speech stream was broken",
+ * never a silent success: an empty audio string, a bare 44-byte WAV header and an error body. */
+static int vr_whole_fails_as(const char *json, int minimax)   /* 0 when every check held */
+{
+    int _tf_local_fail = 0;
+    const char *path = TEST_TMP("nutshell_vais_whole_fail.json");
+    HWND w = vr_begin();
+    ASSERT_NOT_NULL(w);
+    ASSERT_EQ(vr_write(path, json, strlen(json), NULL, 0), 1);
+    HlAudio a;
+    memset(&a, 0, sizeof(a));
+    a.sse_file = path;
+    HttpLoop *h = hl_start(HLS_JSON, &a);
+    ASSERT_NOT_NULL(h);
+    if (w && h) {
+        VoiceAisTarget t = minimax ? vr_minimax_target(h) : vr_target(hl_port(h), VAIS_SHAPE_GOOGLE, "google");
+        if (!minimax) {
+            snprintf(t.url, sizeof(t.url), "http://127.0.0.1:%d/v1/text:synthesize", hl_port(h));
+            t.auth = VAIS_AUTH_GOOG;
+            t.model[0] = '\0';
+            snprintf(t.voice, sizeof(t.voice), "en-GB-Neural2-A");
+            snprintf(t.lang, sizeof(t.lang), "en-GB");
+        }
+        ASSERT_EQ(vr_speak(w, &t, VR_KEY, "One. Two."), 1);
+        va_pump(100);
+        ASSERT_EQ(va_count(VTT_DONE, 1), 0);
+        ASSERT_EQ(va_count(VTT_ERROR, 1), 1);
+        ASSERT_EQ((int)vr_error_hr(), (int)VOICE_AIS_HR_STREAM);
+        char why[128];
+        voice_ais_failure_reason_for(minimax ? "minimax" : "google", vr_error_hr(), NULL, why, sizeof(why));
+        ASSERT_STR_EQ(why, "the speech stream was broken");
+        voice_ais_quit(VA_TOKEN, 3000);
+    }
+    if (h) hl_stop(h);
+    va_end(w);
+    remove(path);
+    return _tf_local_fail;
+}
+
+static int vr_whole_fails(const char *json) { return vr_whole_fails_as(json, 0); }
+
+int test_voice_ais_google_whole_fails(void)
+{
+    TEST_BEGIN();
+    ASSERT_EQ(vr_whole_fails("{\"audioContent\":\"\"}"), 0);
+    ASSERT_EQ(vr_whole_fails("{\"audioContent\":\"UklGRoQJAABXQVZFZm10IBAAAAABAAEAwF0AAIC7AAACABAAZGF0YQAAAAA=\"}"), 0);
+    ASSERT_EQ(vr_whole_fails("{\"error\":{\"code\":400,\"message\":\"bad\"}}"), 0);
+    TEST_END();
+}
+
+/* A MiniMax hex string that decodes to a bare 44-byte WAV header (no frames) is a broken stream too. */
+int test_voice_ais_minimax_bare_header_fails(void)
+{
+    TEST_BEGIN();
+    ASSERT_EQ(vr_whole_fails_as("{\"data\":{\"audio\":\"524946468409000057415645666d74201000000001000100c05d000080bb0000020010006461746100000000\"},\"base_resp\":{\"status_code\":0}}", 1), 0);
+    TEST_END();
+}
+
+/* MiniMax (spec 11): the WHOLE-JSON reader with hex audio (a WAV, 0.05 s, 1,200 frames); the key
+ * goes in the Bearer header only. */
+static VoiceAisTarget vr_minimax_target(HttpLoop *h)
+{
+    VoiceAisTarget t = vr_target(hl_port(h), VAIS_SHAPE_MINIMAX, "minimax");
+    snprintf(t.url, sizeof(t.url), "http://127.0.0.1:%d/v1/t2a_v2", hl_port(h));
+    snprintf(t.model, sizeof(t.model), "speech-2.8-turbo");
+    snprintf(t.voice, sizeof(t.voice), "English_Graceful_Lady");
+    return t;
+}
+
+int test_voice_ais_minimax_whole_hex(void)
+{
+    TEST_BEGIN();
+    HWND w = vr_begin();
+    ASSERT_NOT_NULL(w);
+    HlAudio a;
+    memset(&a, 0, sizeof(a));
+    a.sse_file = "tests/fixtures/voice_tts/provisional_minimax.json";
+    HttpLoop *h = hl_start(HLS_JSON, &a);
+    ASSERT_NOT_NULL(h);
+    if (w && h) {
+        VoiceAisTarget t = vr_minimax_target(h);
+        ASSERT_EQ(vr_speak(w, &t, VR_KEY, "One. Two."), 1);
+        va_pump(100);
+        ASSERT_EQ(va_count(VTT_DONE, 1), 1);
+        ASSERT_EQ(va_count(VTT_ERROR, 1), 0);
+        const char *head = hl_request_head(h);
+        ASSERT_TRUE(strstr(head, "POST /v1/t2a_v2") != NULL);
+        ASSERT_TRUE(strstr(head, "Authorization: Bearer " VR_KEY) != NULL);
+        ASSERT_TRUE(strstr(head, "Content-Type: application/json") != NULL);
+        size_t bn = 0;
+        const char *body = hl_request_body(h, &bn);
+        ASSERT_TRUE(body != NULL && strstr(body, "\"output_format\":\"hex\"") != NULL);
+        ASSERT_EQ(hl_requests(h), 1);
+        ASSERT_EQ((long)voice_audio_test_render_frames(1), 1200L);
+        voice_ais_quit(VA_TOKEN, 3000);
+        ASSERT_EQ(voice_ledger_all_zero(), 1);
+    }
+    if (h) hl_stop(h);
+    va_end(w);
+    TEST_END();
+}
+
+/* A 200 reply whose base_resp.status_code is not 0 fails the chunk with the code in the hr: a key
+ * refusal (1004) is fatal, with the exact reason (spec 8, 11). */
+int test_voice_ais_minimax_code_fatal(void)
+{
+    TEST_BEGIN();
+    HWND w = vr_begin();
+    ASSERT_NOT_NULL(w);
+    HlAudio a;
+    memset(&a, 0, sizeof(a));
+    a.sse_file = "tests/fixtures/voice_tts/provisional_minimax_error.json";
+    HttpLoop *h = hl_start(HLS_JSON, &a);
+    ASSERT_NOT_NULL(h);
+    if (w && h) {
+        VoiceAisTarget t = vr_minimax_target(h);
+        ASSERT_EQ(vr_speak(w, &t, VR_KEY, "One. Two."), 1);
+        va_pump(100);
+        ASSERT_EQ(va_count(VTT_DONE, 1), 0);
+        ASSERT_EQ(va_count(VTT_ERROR, 1), 1);
+        ASSERT_EQ(vr_error_hr(), VOICE_AIS_HR_CODE_KEY(1004));
+        ASSERT_EQ(voice_ais_failure_fatal(vr_error_hr()), 1);
+        char why[128];
+        voice_ais_failure_reason_for("minimax", vr_error_hr(), NULL, why, sizeof(why));
+        ASSERT_STR_EQ(why, "the speech provider refused the key (code 1004)");
+        voice_ais_quit(VA_TOKEN, 3000);
     }
     if (h) hl_stop(h);
     va_end(w);
@@ -1458,3 +1638,512 @@ int test_voice_ais_quit_while_server_hangs(void)
 }
 
 #endif /* _WIN32 */
+
+/* Qwen (spec 11): the SSE reader with raw 24 kHz PCM events; 3 x 400 frames. The key is in the
+ * Bearer header, the stream header is sent, and the final event's url is never fetched: one request. */
+int test_voice_ais_qwen_sse(void)
+{
+    TEST_BEGIN();
+    HWND w = vr_begin();
+    ASSERT_NOT_NULL(w);
+    const char *path = TEST_TMP("nutshell_vais_qwen_url.sse");
+    HlAudio a;
+    memset(&a, 0, sizeof(a));
+    a.sse_file = path;
+    HttpLoop *h = hl_start(HLS_SSE, &a);
+    ASSERT_NOT_NULL(h);
+    if (w && h) {
+        /* A per-run copy whose final event's url points at this loopback: a fetch of it would show
+         * as a second request. The server reads the file when the request arrives. */
+        static const char old_url[] = "http://dashscope-result-example.oss-cn-beijing.aliyuncs.com/x.wav";
+        size_t fn = 0;
+        char *fix = vr_read("tests/fixtures/voice_tts/provisional_qwen.sse", &fn);
+        ASSERT_NOT_NULL(fix);
+        char *at = fix ? strstr(fix, old_url) : NULL;
+        ASSERT_NOT_NULL(at);
+        if (at) {
+            char url[64];
+            int ul = snprintf(url, sizeof(url), "http://127.0.0.1:%d/x.wav", hl_port(h));
+            ASSERT_EQ(vr_write(path, fix, (size_t)(at - fix), NULL, 0), 1);
+            FILE *f = fopen(path, "ab");
+            ASSERT_NOT_NULL(f);
+            if (f) {
+                fwrite(url, 1, (size_t)ul, f);
+                fwrite(at + sizeof(old_url) - 1, 1, fn - (size_t)(at - fix) - (sizeof(old_url) - 1), f);
+                fclose(f);
+            }
+        }
+        free(fix);
+        VoiceAisTarget t = vr_target(hl_port(h), VAIS_SHAPE_QWEN, "qwen");
+        snprintf(t.url, sizeof(t.url), "http://127.0.0.1:%d/api/v1/services/aigc/multimodal-generation/generation",
+                 hl_port(h));
+        snprintf(t.model, sizeof(t.model), "qwen3-tts-flash");
+        snprintf(t.voice, sizeof(t.voice), "Cherry");
+        t.max_chunk = 600;
+        ASSERT_EQ(vr_speak(w, &t, VR_KEY, "One. Two."), 1);
+        va_pump(100);
+        ASSERT_EQ(va_count(VTT_DONE, 1), 1);
+        ASSERT_EQ(va_count(VTT_ERROR, 1), 0);
+        const char *head = hl_request_head(h);
+        ASSERT_TRUE(strstr(head, "Authorization: Bearer " VR_KEY) != NULL);
+        ASSERT_TRUE(strstr(head, "X-DashScope-SSE: enable") != NULL);
+        size_t bn = 0;
+        const char *body = hl_request_body(h, &bn);
+        ASSERT_TRUE(body != NULL && strstr(body, "\"voice\":\"Cherry\"") != NULL);
+        ASSERT_EQ(hl_requests(h), 1);              /* no second request after the url event */
+        ASSERT_EQ((long)voice_audio_test_render_frames(1), 1200L);
+        voice_ais_quit(VA_TOKEN, 3000);
+        ASSERT_EQ(voice_ledger_all_zero(), 1);
+    }
+    if (h) hl_stop(h);
+    va_end(w);
+    remove(path);
+    TEST_END();
+}
+
+/* An error event after audio fails the chunk as a broken stream (passing). */
+int test_voice_ais_qwen_error_event(void)
+{
+    TEST_BEGIN();
+    HWND w = vr_begin();
+    ASSERT_NOT_NULL(w);
+    HlAudio a;
+    memset(&a, 0, sizeof(a));
+    a.sse_file = "tests/fixtures/voice_tts/provisional_qwen_error.sse";
+    HttpLoop *h = hl_start(HLS_SSE, &a);
+    ASSERT_NOT_NULL(h);
+    if (w && h) {
+        VoiceAisTarget t = vr_target(hl_port(h), VAIS_SHAPE_QWEN, "qwen");
+        snprintf(t.url, sizeof(t.url), "http://127.0.0.1:%d/qwen", hl_port(h));
+        snprintf(t.model, sizeof(t.model), "qwen3-tts-flash");
+        snprintf(t.voice, sizeof(t.voice), "Cherry");
+        ASSERT_EQ(vr_speak(w, &t, VR_KEY, "One. Two."), 1);
+        va_pump(100);
+        ASSERT_EQ(va_count(VTT_DONE, 1), 0);
+        ASSERT_EQ(va_count(VTT_ERROR, 1), 1);
+        ASSERT_EQ((int)vr_error_hr(), (int)VOICE_AIS_HR_STREAM);
+        voice_ais_quit(VA_TOKEN, 3000);
+    }
+    if (h) hl_stop(h);
+    va_end(w);
+    TEST_END();
+}
+
+/* ---- voice_lists_fetch: one block's lists against the loopback (refresh spec 5 to 7) ---- */
+
+#define VL_FIX(name) "tests/fixtures/voice_tts/provisional_list_" name ".json"
+#define VL_NOW 1800000000LL
+
+static HlAudio vl_audio(const char *path)
+{
+    HlAudio a;
+    memset(&a, 0, sizeof(a));
+    a.sse_file = path;
+    return a;
+}
+
+/* An ask by hand for a provider whose base is the loopback (Mistral's and ElevenLabs' are fixed). */
+static VoiceListAsk vl_ask(const char *provider, VoiceListRow row, int port)
+{
+    VoiceListAsk a;
+    memset(&a, 0, sizeof(a));
+    a.row = row;
+    snprintf(a.provider, sizeof(a.provider), "%s", provider);
+    snprintf(a.base, sizeof(a.base), "http://127.0.0.1:%d/v1", port);
+    snprintf(a.target_url, sizeof(a.target_url), "http://127.0.0.1:%d/v1/audio/speech", port);
+    snprintf(a.host, sizeof(a.host), "127.0.0.1:%d", port);
+    return a;
+}
+
+static void vl_free(VoiceList out[VL_ROW_COUNT])
+{
+    for (int i = 0; i < VL_ROW_COUNT; i++) voice_list_free(&out[i]);
+}
+
+int test_voice_lists_fetch_200(void)
+{
+    TEST_BEGIN();
+    va_gates(1);
+    voice_net_test_reset_count();
+    HlAudio fa = vl_audio(VL_FIX("openai_models"));
+    HttpLoop *h = hl_start(HLS_JSON, &fa);
+    ASSERT_NOT_NULL(h);
+    Settings *s = (Settings *)calloc(1, sizeof(*s));
+    ASSERT_NOT_NULL(s);
+    if (h && s) {
+        snprintf(s->voice_tts_url, sizeof(s->voice_tts_url), "http://127.0.0.1:%d/v1", hl_port(h));
+        VoiceAisTarget t;
+        memset(&t, 0, sizeof(t));
+        snprintf(t.url, sizeof(t.url), "http://127.0.0.1:%d/v1/audio/speech", hl_port(h));
+        snprintf(t.provider, sizeof(t.provider), "custom");
+        snprintf(t.host, sizeof(t.host), "127.0.0.1:%d", hl_port(h));
+        VoiceListAsk a;
+        ASSERT_EQ(voice_list_ask_tts(s, &t, VL_ROW_TTS_MODEL, &a), 1);
+        VoiceList out[VL_ROW_COUNT];
+        VoiceListResult res[VL_ROW_COUNT];
+        memset(out, 0, sizeof(out));
+        ASSERT_EQ(voice_lists_fetch(&a, 1, "test-key-0000", VL_NOW, out, res, NULL), 0);
+        ASSERT_EQ((int)res[VL_ROW_TTS_MODEL].o, (int)VLR_OK);
+        ASSERT_EQ(res[VL_ROW_TTS_MODEL].status, 200);
+        ASSERT_EQ((long)res[VL_ROW_TTS_MODEL].count, 13L);       /* the fixture's 13 ids; Custom keeps all */
+        ASSERT_EQ((long)out[VL_ROW_TTS_MODEL].n, 13L);
+        ASSERT_EQ((int)res[VL_ROW_TTS_VOICE].o, (int)VLR_NA);
+        const char *head = hl_request_head(h);
+        ASSERT_TRUE(strncmp(head, "GET /v1/models ", 15) == 0);
+        ASSERT_TRUE(strstr(head, "Authorization: Bearer test-key-0000") != NULL);
+        ASSERT_EQ(hl_requests(h), 1);
+        ASSERT_EQ((int)voice_net_open_count(), 1);
+        vl_free(out);
+    }
+    free(s);
+    if (h) hl_stop(h);
+    va_gates(0);
+    TEST_END();
+}
+
+int test_voice_lists_fetch_no_key(void)
+{
+    TEST_BEGIN();
+    va_gates(1);
+    HlAudio fa = vl_audio(VL_FIX("openai_models"));
+    HttpLoop *h = hl_start(HLS_JSON, &fa);
+    ASSERT_NOT_NULL(h);
+    if (h) {
+        VoiceListAsk a = vl_ask("custom", VL_ROW_TTS_MODEL, hl_port(h));
+        VoiceList out[VL_ROW_COUNT];
+        VoiceListResult res[VL_ROW_COUNT];
+        memset(out, 0, sizeof(out));
+        ASSERT_EQ(voice_lists_fetch(&a, 1, "", VL_NOW, out, res, NULL), 0);
+        ASSERT_EQ((int)res[VL_ROW_TTS_MODEL].o, (int)VLR_OK);
+        ASSERT_TRUE(strstr(hl_request_head(h), "Authorization") == NULL);
+        vl_free(out);
+        hl_stop(h);
+    }
+    va_gates(0);
+    TEST_END();
+}
+
+/* A key with a character a header cannot carry is not sent and is not a network failure. */
+int test_voice_lists_fetch_bad_key_char(void)
+{
+    TEST_BEGIN();
+    va_gates(1);
+    HlAudio fa = vl_audio(VL_FIX("openai_models"));
+    HttpLoop *h = hl_start(HLS_JSON, &fa);
+    ASSERT_NOT_NULL(h);
+    if (h) {
+        VoiceListAsk a = vl_ask("custom", VL_ROW_TTS_MODEL, hl_port(h));
+        VoiceList out[VL_ROW_COUNT];
+        VoiceListResult res[VL_ROW_COUNT];
+        memset(out, 0, sizeof(out));
+        voice_lists_fetch(&a, 1, "bad\nkey", VL_NOW, out, res, NULL);
+        ASSERT_EQ((int)res[VL_ROW_TTS_MODEL].o, (int)VLR_BADKEY);
+        ASSERT_EQ(hl_requests(h), 0);
+        vl_free(out);
+        hl_stop(h);
+    }
+    va_gates(0);
+    TEST_END();
+}
+
+int test_voice_lists_fetch_401_stops(void)
+{
+    TEST_BEGIN();
+    va_gates(1);
+    HttpLoop *h = hl_start(HLS_401, NULL);
+    ASSERT_NOT_NULL(h);
+    if (h) {
+        VoiceListAsk asks[2] = {vl_ask("mistral", VL_ROW_TTS_MODEL, hl_port(h)),
+                                vl_ask("mistral", VL_ROW_TTS_VOICE, hl_port(h))};
+        VoiceList out[VL_ROW_COUNT];
+        VoiceListResult res[VL_ROW_COUNT];
+        memset(out, 0, sizeof(out));
+        ASSERT_EQ(voice_lists_fetch(asks, 2, "bad-key", VL_NOW, out, res, NULL), 0);
+        ASSERT_EQ((int)res[VL_ROW_TTS_MODEL].o, (int)VLR_KEY);
+        ASSERT_EQ(res[VL_ROW_TTS_MODEL].status, 401);
+        ASSERT_EQ((int)res[VL_ROW_TTS_VOICE].o, (int)VLR_NA);
+        ASSERT_EQ(hl_requests(h), 1);                          /* the voice row was never asked */
+        vl_free(out);
+        hl_stop(h);
+    }
+    va_gates(0);
+    TEST_END();
+}
+
+int test_voice_lists_fetch_302(void)
+{
+    TEST_BEGIN();
+    va_gates(1);
+    HttpLoop *h = hl_start(HLS_302, NULL);
+    ASSERT_NOT_NULL(h);
+    if (h) {
+        VoiceListAsk a = vl_ask("custom", VL_ROW_TTS_MODEL, hl_port(h));
+        VoiceList out[VL_ROW_COUNT];
+        VoiceListResult res[VL_ROW_COUNT];
+        memset(out, 0, sizeof(out));
+        ASSERT_EQ(voice_lists_fetch(&a, 1, "k", VL_NOW, out, res, NULL), 0);
+        ASSERT_EQ((int)res[VL_ROW_TTS_MODEL].o, (int)VLR_NOLIST);
+        ASSERT_EQ(res[VL_ROW_TTS_MODEL].status, 302);
+        Sleep(100);                                           /* a followed redirect would be in by now */
+        ASSERT_EQ(hl_requests(h), 1);
+        vl_free(out);
+        hl_stop(h);
+    }
+    va_gates(0);
+    TEST_END();
+}
+
+/* ElevenLabs' voices fixture always says has_more with the same token: 10 requests, then it stops;
+ * the same three voices on every page are one page's worth. */
+int test_voice_lists_fetch_page_cap(void)
+{
+    TEST_BEGIN();
+    va_gates(1);
+    HlAudio fa = vl_audio(VL_FIX("eleven_voices"));
+    HttpLoop *h = hl_start(HLS_JSON, &fa);
+    ASSERT_NOT_NULL(h);
+    if (h) {
+        VoiceListAsk a = vl_ask("elevenlabs", VL_ROW_TTS_VOICE, hl_port(h));
+        VoiceList out[VL_ROW_COUNT];
+        VoiceListResult res[VL_ROW_COUNT];
+        memset(out, 0, sizeof(out));
+        ASSERT_EQ(voice_lists_fetch(&a, 1, "k", VL_NOW, out, res, NULL), 0);
+        ASSERT_EQ(hl_requests(h), VL_MAX_PAGES);
+        ASSERT_EQ((int)res[VL_ROW_TTS_VOICE].o, (int)VLR_OK);
+        ASSERT_EQ((long)res[VL_ROW_TTS_VOICE].count, 3L);
+        ASSERT_TRUE(strstr(hl_request_head(h), "next_page_token=") != NULL);
+        vl_free(out);
+        hl_stop(h);
+    }
+    va_gates(0);
+    TEST_END();
+}
+
+int test_voice_lists_fetch_gate_off(void)
+{
+    TEST_BEGIN();
+    ai_gate_set_enabled(1);
+    voice_gate_set_enabled(0);
+    voice_net_test_reset_count();
+    HlAudio fa = vl_audio(VL_FIX("openai_models"));
+    HttpLoop *h = hl_start(HLS_JSON, &fa);
+    ASSERT_NOT_NULL(h);
+    if (h) {
+        VoiceListAsk asks[2] = {vl_ask("custom", VL_ROW_TTS_MODEL, hl_port(h)),
+                                vl_ask("openai", VL_ROW_STT_MODEL, hl_port(h))};
+        VoiceList out[VL_ROW_COUNT];
+        VoiceListResult res[VL_ROW_COUNT];
+        memset(out, 0, sizeof(out));
+        ASSERT_EQ(voice_lists_fetch(asks, 2, "k", VL_NOW, out, res, NULL), -1);
+        ASSERT_EQ((int)res[VL_ROW_TTS_MODEL].o, (int)VLR_NET);
+        ASSERT_STR_EQ(res[VL_ROW_TTS_MODEL].detail, "Voice is turned off.");
+        ASSERT_EQ((int)res[VL_ROW_STT_MODEL].o, (int)VLR_NET);
+        ASSERT_EQ((int)res[VL_ROW_STT_LIVE].o, (int)VLR_NET);
+        ASSERT_EQ((int)res[VL_ROW_TTS_VOICE].o, (int)VLR_NA);
+        ASSERT_EQ((int)voice_net_open_count(), 0);
+        Sleep(100);
+        ASSERT_EQ(hl_requests(h), 0);
+        vl_free(out);
+        hl_stop(h);
+    }
+    va_gates(0);
+    TEST_END();
+}
+
+/* A 2xx that is not the row's shape is "could not be read", not a working key with no entries. */
+int test_voice_lists_fetch_bad_shape(void)
+{
+    TEST_BEGIN();
+    va_gates(1);
+    HlAudio fa = vl_audio(VL_FIX("eleven_voices"));          /* an object with no "data" array */
+    HttpLoop *h = hl_start(HLS_JSON, &fa);
+    ASSERT_NOT_NULL(h);
+    if (h) {
+        VoiceListAsk a = vl_ask("custom", VL_ROW_TTS_MODEL, hl_port(h));
+        VoiceList out[VL_ROW_COUNT];
+        VoiceListResult res[VL_ROW_COUNT];
+        memset(out, 0, sizeof(out));
+        ASSERT_EQ(voice_lists_fetch(&a, 1, "k", VL_NOW, out, res, NULL), 0);
+        ASSERT_EQ((int)res[VL_ROW_TTS_MODEL].o, (int)VLR_BAD);
+        ASSERT_EQ((long)out[VL_ROW_TTS_MODEL].n, 0L);
+        vl_free(out);
+        hl_stop(h);
+    }
+    va_gates(0);
+    TEST_END();
+}
+
+/* SiliconFlow's second pass (the speech-to-text models it subtracts) fails: the row fails with it,
+ * so the speech-to-text models never stay in the speech list; the seeds are kept and the status
+ * line says why. */
+int test_voice_lists_fetch_siliconflow_second_pass_fails(void)
+{
+    TEST_BEGIN();
+    va_gates(1);
+    HlAudio fa = vl_audio(VL_FIX("siliconflow_audio"));
+    HttpLoop *h = hl_start(HLS_JSON_THEN_500, &fa);
+    ASSERT_NOT_NULL(h);
+    if (h) {
+        VoiceListAsk a = vl_ask("siliconflow", VL_ROW_TTS_MODEL, hl_port(h));
+        VoiceList out[VL_ROW_COUNT];
+        VoiceListResult res[VL_ROW_COUNT];
+        memset(out, 0, sizeof(out));
+        ASSERT_EQ(voice_lists_fetch(&a, 1, "k", VL_NOW, out, res, NULL), 0);
+        ASSERT_EQ(hl_requests(h), 2);
+        ASSERT_EQ((int)res[VL_ROW_TTS_MODEL].o, (int)VLR_BUSY);
+        ASSERT_EQ(res[VL_ROW_TTS_MODEL].status, 500);
+        ASSERT_EQ((long)out[VL_ROW_TTS_MODEL].n, 0L);
+        vl_free(out);
+        hl_stop(h);
+    }
+    va_gates(0);
+    TEST_END();
+}
+
+/* The speech-to-text ask fills both of its rows from one request. */
+int test_voice_lists_fetch_stt_two_rows(void)
+{
+    TEST_BEGIN();
+    va_gates(1);
+    HlAudio fa = vl_audio(VL_FIX("openai_models"));
+    HttpLoop *h = hl_start(HLS_JSON, &fa);
+    ASSERT_NOT_NULL(h);
+    if (h) {
+        VoiceListAsk a = vl_ask("openai", VL_ROW_STT_MODEL, hl_port(h));
+        VoiceList out[VL_ROW_COUNT];
+        VoiceListResult res[VL_ROW_COUNT];
+        memset(out, 0, sizeof(out));
+        ASSERT_EQ(voice_lists_fetch(&a, 1, "k", VL_NOW, out, res, NULL), 0);
+        ASSERT_EQ(hl_requests(h), 1);
+        ASSERT_EQ((int)res[VL_ROW_STT_MODEL].o, (int)VLR_OK);
+        ASSERT_EQ((int)res[VL_ROW_STT_LIVE].o, (int)VLR_OK);
+        ASSERT_TRUE(out[VL_ROW_STT_MODEL].n > 0);
+        ASSERT_TRUE(out[VL_ROW_STT_LIVE].n > 0);
+        ASSERT_EQ((long)res[VL_ROW_STT_MODEL].count, (long)out[VL_ROW_STT_MODEL].n);
+        ASSERT_EQ((long)res[VL_ROW_STT_LIVE].count, (long)out[VL_ROW_STT_LIVE].n);
+        vl_free(out);
+        hl_stop(h);
+    }
+    va_gates(0);
+    TEST_END();
+}
+
+typedef struct {
+    const VoiceListAsk *a;
+    VoiceList *out;
+    VoiceListResult *res;
+    AiNetCancel *nc;
+    int rc;
+} VlJob;
+
+static DWORD WINAPI vl_job_thread(LPVOID p)
+{
+    VlJob *j = (VlJob *)p;
+    j->rc = voice_lists_fetch(j->a, 1, "k", VL_NOW, j->out, j->res, j->nc);
+    return 0;
+}
+
+/* A server that never answers: the cancel fired from another thread ends the fetch inside 5 s. */
+int test_voice_lists_fetch_cancel(void)
+{
+    TEST_BEGIN();
+    int skipped = 0;
+    va_gates(1);
+    HttpLoop *h = hl_start(HLS_HANG, NULL);
+    ASSERT_NOT_NULL(h);
+    if (h) {
+        VoiceListAsk a = vl_ask("custom", VL_ROW_TTS_MODEL, hl_port(h));
+        VoiceList out[VL_ROW_COUNT];
+        VoiceListResult res[VL_ROW_COUNT];
+        memset(out, 0, sizeof(out));
+        AiNetCancel nc;
+        ai_nc_init(&nc);
+        VlJob job = {&a, out, res, &nc, 99};
+        HANDLE th = CreateThread(NULL, 0, vl_job_thread, &job, 0, NULL);
+        ASSERT_TRUE(th != NULL);
+        if (th) {
+            ULONGLONG end = GetTickCount64() + 3000;
+            while (hl_requests(h) < 1 && GetTickCount64() < end) Sleep(10);
+            ASSERT_EQ(hl_requests(h), 1);
+            Sleep(100);
+            const ULONGLONG t0 = GetTickCount64();
+            ai_nc_fire(&nc);
+            if (WaitForSingleObject(th, 5000) != WAIT_OBJECT_0) {
+                if (vr_under_wine()) {
+                    skipped = 1;              /* Wine does not wake a blocked WinHTTP call */
+                    hl_stop(h);               /* closing the server side frees it */
+                    h = NULL;
+                    (void)WaitForSingleObject(th, 40000);
+                } else {
+                    ASSERT_TRUE(0);           /* the cancel did not end the fetch */
+                    hl_stop(h);
+                    h = NULL;
+                    (void)WaitForSingleObject(th, 40000);
+                }
+            } else {
+                ASSERT_TRUE(GetTickCount64() - t0 < 5000);
+                ASSERT_EQ(job.rc, 0);
+                ASSERT_EQ((int)res[VL_ROW_TTS_MODEL].o, (int)VLR_CANCELLED);
+            }
+            CloseHandle(th);
+        }
+        vl_free(out);
+        if (h) hl_stop(h);
+    }
+    va_gates(0);
+    if (skipped) TEST_SKIP("Wine does not abort a synchronous WinHTTP call");
+    TEST_END();
+}
+
+/* ---- the Voice page's list combos hold UTF-8 (B7 review fixes) ---- */
+#include "voice_combo_utf8.h"
+
+static HWND vc_make(void)
+{
+    return CreateWindowW(L"COMBOBOX", L"", WS_POPUP | CBS_DROPDOWN | CBS_HASSTRINGS,
+                         0, 0, 200, 200, NULL, NULL, NULL, NULL);
+}
+
+/* A non-ASCII model set into the page and read back is the same bytes (an ANSI write turns
+ * the e-grave into two characters, and every Save doubles it). */
+int test_voice_combo_utf8_round_trip(void)
+{
+    TEST_BEGIN();
+    HWND c = vc_make();
+    ASSERT_NOT_NULL(c);
+    if (c) {
+        const char *v = "mod\xC3\xA8le-\xC3\xA9-\xE4\xB8\xAD";
+        char out[128];
+        voice_combo_set_utf8(c, v);
+        voice_combo_text_utf8(c, out, sizeof(out));
+        ASSERT_STR_EQ(out, v);
+        voice_combo_set_utf8(c, "");
+        voice_combo_text_utf8(c, out, sizeof(out));
+        ASSERT_STR_EQ(out, "");
+        int i = voice_combo_add_utf8(c, v);
+        ASSERT_TRUE(i >= 0);
+        wchar_t w[64];
+        ASSERT_TRUE(SendMessageW(c, CB_GETLBTEXT, (WPARAM)i, (LPARAM)w) > 0);
+        ASSERT_EQ((int)w[3], 0xE8);
+        ASSERT_EQ((int)w[7], 0xE9);
+        ASSERT_EQ((int)w[9], 0x4E2D);
+        DestroyWindow(c);
+    }
+    TEST_END();
+}
+
+/* A value whose UTF-8 form does not fit is cut on a character boundary, not saved empty. */
+int test_voice_combo_utf8_overflow_cuts(void)
+{
+    TEST_BEGIN();
+    HWND c = vc_make();
+    ASSERT_NOT_NULL(c);
+    if (c) {
+        char out[8];
+        voice_combo_set_utf8(c, "\xE4\xB8\xAD\xE4\xB8\xAD\xE4\xB8\xAD");   /* 9 bytes, 3 characters */
+        voice_combo_text_utf8(c, out, sizeof(out));
+        ASSERT_STR_EQ(out, "\xE4\xB8\xAD\xE4\xB8\xAD");               /* 6 bytes, no half character */
+        DestroyWindow(c);
+    }
+    TEST_END();
+}

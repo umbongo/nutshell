@@ -1,0 +1,96 @@
+{
+  "object": "list",
+  "data": [
+    {
+      "id": "gpt-4o-mini-tts",
+      "object": "model",
+      "created": 1742000000,
+      "owned_by": "openai",
+      "shutdown_date": null
+    },
+    {
+      "id": "gpt-4o-mini-tts-2025-12-15",
+      "object": "model",
+      "created": 1765000000,
+      "owned_by": "openai",
+      "shutdown_date": null
+    },
+    {
+      "id": "tts-1",
+      "object": "model",
+      "created": 1681000000,
+      "owned_by": "openai",
+      "shutdown_date": "2020-01-01"
+    },
+    {
+      "id": "tts-1-hd",
+      "object": "model",
+      "created": 1698000000,
+      "owned_by": "openai",
+      "shutdown_date": null
+    },
+    {
+      "id": "gpt-4o-transcribe",
+      "object": "model",
+      "created": 1741000000,
+      "owned_by": "openai",
+      "shutdown_date": null
+    },
+    {
+      "id": "gpt-4o-mini-transcribe",
+      "object": "model",
+      "created": 1742500000,
+      "owned_by": "openai",
+      "shutdown_date": null
+    },
+    {
+      "id": "gpt-transcribe",
+      "object": "model",
+      "created": 1770000000,
+      "owned_by": "openai",
+      "shutdown_date": null
+    },
+    {
+      "id": "whisper-1",
+      "object": "model",
+      "created": 1677000000,
+      "owned_by": "openai",
+      "shutdown_date": null
+    },
+    {
+      "id": "gpt-4o-transcribe-live",
+      "object": "model",
+      "created": 1771000000,
+      "owned_by": "openai",
+      "shutdown_date": null
+    },
+    {
+      "id": "gpt-4o-realtime-preview",
+      "object": "model",
+      "created": 1727000000,
+      "owned_by": "openai",
+      "shutdown_date": null
+    },
+    {
+      "id": "gpt-realtime-mini",
+      "object": "model",
+      "created": 1760000000,
+      "owned_by": "openai",
+      "shutdown_date": null
+    },
+    {
+      "id": "gpt-5",
+      "object": "model",
+      "created": 1754000000,
+      "owned_by": "openai",
+      "shutdown_date": null
+    },
+    {
+      "id": "gpt-4o-audio-preview",
+      "object": "model",
+      "created": 1727500000,
+      "owned_by": "openai",
+      "shutdown_date": null
+    }
+  ]
+}
