@@ -132,7 +132,8 @@ Terminal *term_init(int rows, int cols, int max_scrollback) {
     term->full_redraw_needed  = false;
     term->ed3_clears          = true;
     term->bracketed_paste_mode = false;
-    mouse_modes_reset(&term->mouse);
+    term->alt_scroll_default = false;
+    mouse_modes_reset(&term->mouse, term->alt_scroll_default);
     term->write_seq            = 0;
     term->log_id               = 0;
     term->anchor               = TERM_ANCHOR_BOTTOM;
@@ -690,9 +691,32 @@ void term_tabs_reset(Terminal *term) {
 
 void term_reset_mouse(Terminal *term) {
     if (!term) return;
-    mouse_modes_reset(&term->mouse);
+    mouse_modes_reset(&term->mouse, term->alt_scroll_default);
     DLOG(DLOG_TERM, DLOG_DEBUG, term->log_id, "term.mouse_mode",
-         "reset tracking=0 sgr=0 alt_scroll=1");
+         "reset tracking=0 sgr=0 alt_scroll=%d", term->alt_scroll_default ? 1 : 0);
+}
+
+void term_set_alt_scroll_default(Terminal *term, bool on) {
+    if (!term || term->alt_scroll_default == on) return;
+    term->alt_scroll_default = on;
+    term->mouse.alt_scroll = on;
+}
+
+void term_reset_modes(Terminal *term) {
+    if (!term) return;
+    term_alt_screen_exit(term);
+    memset(&term->current_attr, 0, sizeof(term->current_attr));
+    term->cursor.visible = true;
+    term->scroll_top = 0;
+    term->scroll_bot = term->rows - 1;
+    term->primary_scroll_top = 0;
+    term->primary_scroll_bot = term->rows - 1;
+    term->app_cursor_keys = false;
+    term->insert_mode = false;
+    term->bracketed_paste_mode = false;
+    term_reset_mouse(term);
+    term->full_redraw_needed = true;
+    DLOG(DLOG_TERM, DLOG_DEBUG, term->log_id, "term.reset_modes", "from the menu");
 }
 
 size_t term_take_reply(Terminal *term, char *buf, size_t cap) {
@@ -766,7 +790,7 @@ void term_reset(Terminal *term) {
     term->app_cursor_keys = false;
     term->insert_mode = false;
     term->bracketed_paste_mode = false;
-    mouse_modes_reset(&term->mouse);
+    mouse_modes_reset(&term->mouse, term->alt_scroll_default);
     term_tabs_reset(term);
 
     term->erase_seq++;              /* a whole-screen erase, as ED 2 counts */

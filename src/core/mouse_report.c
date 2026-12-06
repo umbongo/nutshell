@@ -11,13 +11,13 @@
 #define BTN_NONE   3     /* default-encoding release, and motion with no button */
 #define DEFAULT_MAX_CELL 223
 
-void mouse_modes_reset(MouseModes *m)
+void mouse_modes_reset(MouseModes *m, bool alt_scroll_default)
 {
     m->tracking = MOUSE_TRACK_NONE;
     m->sgr = false;
     m->utf8 = false;
     m->urxvt = false;
-    m->alt_scroll = true;
+    m->alt_scroll = alt_scroll_default;
 }
 
 bool mouse_modes_set(MouseModes *m, int mode, bool set)
