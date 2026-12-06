@@ -1900,8 +1900,7 @@ int test_vais_eleven_voice_refused(void)
         ASSERT_EQ(voice_ais_resolve(&s, &t, err, sizeof err), 0);
         ASSERT_STR_EQ(err, "Enter an ElevenLabs voice ID");
     }
-    /* The setting holds 63 characters at most (char[64]), so 63 is the longest ID that can
-     * arrive and a 64-character one is cut to it before resolve sees it. */
+    /* 63 characters is the longest voice ID resolve accepts (the next test refuses 64). */
     memset(s.voice_ai_voice, 'a', 63);
     s.voice_ai_voice[63] = '\0';
     voice_ais_binding(&s, s.tts_api_key_for, sizeof s.tts_api_key_for);
@@ -1980,6 +1979,41 @@ int test_vais_eleven_pasted_endpoint(void)
                                        "/text-to-speech/{voice}/stream?output_format=pcm_24000",
                                        0, o, sizeof o), 1);
     ASSERT_STR_EQ(o, "https://api.elevenlabs.io/v1");
+    /* the default base retyped (host case, :443, trailing slash) is the default: saved as "" */
+    const char *retyped[] = {"https://API.ElevenLabs.io/v1", "https://api.elevenlabs.io:443/v1",
+                             "https://api.elevenlabs.io/v1/"};
+    for (size_t i = 0; i < sizeof retyped / sizeof retyped[0]; i++) {
+        snprintf(s.voice_tts_base, sizeof s.voice_tts_base, "%s", retyped[i]);
+        voice_ais_save_normalise(&s);
+        ASSERT_STR_EQ(s.voice_tts_base, "");
+    }
+    TEST_END();
+}
+
+int test_vais_voice_path_checked(void)
+{
+    TEST_BEGIN();
+    static Settings s;
+    VoiceAisTarget t;
+    char err[200];
+    const char *bad[] = {"a/b", "a?b", "a b", "a\r\nX: y"};
+    size_t n = 0, rows = 0;
+    const VoiceAisProvider *ps = voice_ais_providers(&n);
+    for (size_t i = 0; i < n; i++) {
+        if (!strstr(ps[i].suffix, "{voice}")) continue;
+        rows++;
+        for (size_t j = 0; j < sizeof bad / sizeof bad[0]; j++) {
+            base_settings(&s);
+            snprintf(s.voice_tts_provider, sizeof s.voice_tts_provider, "%s", ps[i].id);
+            snprintf(s.tts_api_key, sizeof s.tts_api_key, "key");
+            snprintf(s.voice_ai_voice, sizeof s.voice_ai_voice, "%s", bad[j]);
+            voice_ais_binding(&s, s.tts_api_key_for, sizeof s.tts_api_key_for);
+            err[0] = '\0';
+            ASSERT_EQ(voice_ais_resolve(&s, &t, err, sizeof err), 0);
+            ASSERT_TRUE(err[0] != '\0');
+        }
+    }
+    ASSERT_TRUE(rows >= 1);
     TEST_END();
 }
 

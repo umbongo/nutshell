@@ -415,7 +415,7 @@ static int ai_http_post_stream_impl(void *session, int recv_ms, const char *cont
             WinHttpAddRequestHeaders(hRequest, ct_hdr, (DWORD)-1, WINHTTP_ADDREQ_FLAG_ADD);
         } else {
             if (error) snprintf(error, error_size, "Invalid content type");
-            WinHttpCloseHandle(hRequest);
+            req_close(hRequest, nc);
             WinHttpCloseHandle(hConnect);
             sess_close(hSession, own);
             return -1;

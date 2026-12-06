@@ -410,7 +410,7 @@ int voice_ais_resolve(const Settings *s, VoiceAisTarget *t, char *err, size_t ca
                                                           : (p->models ? p->models[0] : ""));
         snprintf(t->voice, sizeof t->voice, "%s",
                  s->voice_ai_voice[0] ? s->voice_ai_voice : p->voices[0]);
-        if (p->shape == VAIS_SHAPE_ELEVEN && !eleven_voice_ok(t->voice)) {
+        if (strstr(p->suffix, "{voice}") && !eleven_voice_ok(t->voice)) {   /* the voice is in the path */
             put_err(err, cap, "Enter an ElevenLabs voice ID");
             return 0;
         }

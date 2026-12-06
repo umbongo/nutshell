@@ -26,6 +26,8 @@ struct HttpLoop {
     size_t           body_len;
 };
 
+/* RIFF header, fmt chunk, LIST chunk, data chunk header */
+#define HL_WAV_HDR_LEN (12 + 24 + 20 + 8)
 #define HL_SSE_DEFAULT "tests/fixtures/voice_tts/provisional_mistral_wav.sse"
 #define HL_SSE_ERRFILE "tests/fixtures/voice_tts/provisional_mistral_error.sse"
 
@@ -56,7 +58,7 @@ unsigned char *hl_wav_build(const HlAudio *a, int rate, size_t *len)
     size_t frames = (size_t)(sec * rate);
     size_t bps = fl ? 4 : 2;
     size_t data = frames * (size_t)ch * bps;
-    size_t total = 12 + 24 + 20 + 8 + data;     /* RIFF, fmt, LIST, data header, samples */
+    size_t total = HL_WAV_HDR_LEN + data;
     unsigned char *w = (unsigned char *)calloc(1, total);
     if (!w) return NULL;
     memcpy(w, "RIFF", 4);
@@ -255,7 +257,7 @@ static void answer(HttpLoop *h, SOCKET c)
         a.channels = 1;
         a.float32 = 0;
         unsigned char *w = hl_wav_build(&a, 24000, &n);
-        if (w) { send_wavs(c, w + 64, n - 64, 1, "application/octet-stream"); free(w); }
+        if (w) { send_wavs(c, w + HL_WAV_HDR_LEN, n - HL_WAV_HDR_LEN, 1, "application/octet-stream"); free(w); }
         break;
     }
     case HLS_EMPTY:

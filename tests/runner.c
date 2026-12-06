@@ -413,6 +413,7 @@ int test_ssh_setup_timeout_text_ipv6_host(void);
 int test_ssh_setup_timeout_text_small_buf(void);
 
 /* test_config.c */
+int test_config_voice_ai_voice_69_roundtrip(void);
 int test_config_default_settings(void);
 int test_config_profile_new_free(void);
 int test_config_new_default_free(void);
@@ -3430,9 +3431,9 @@ int test_vais_eleven_voice_refused(void);
 int test_vais_eleven_pasted_endpoint(void);
 int test_vais_openai_model_seeds(void);
 int test_vais_eleven_voice_64_refused(void);
-int test_config_voice_ai_voice_69_roundtrip(void);
-int test_vais_body_siliconflow_uploaded_voice_69(void);
+int test_vais_voice_path_checked(void);
 /* test_voice_ais_shapes.c */
+int test_vais_body_siliconflow_uploaded_voice_69(void);
 int test_vais_body_eleven(void);
 int test_vais_body_eleven_nasty(void);
 int test_vais_shape_decoder(void);
@@ -9949,6 +9950,7 @@ int main(void) {
     failed += test_vais_eleven_pasted_endpoint();
     failed += test_vais_openai_model_seeds();
     failed += test_vais_eleven_voice_64_refused();
+    failed += test_vais_voice_path_checked();
     failed += test_config_voice_ai_voice_69_roundtrip();
     failed += test_vais_body_siliconflow_uploaded_voice_69();
     failed += test_selftest_all_configs_clean();
