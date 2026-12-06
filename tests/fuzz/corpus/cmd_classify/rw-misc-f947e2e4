@@ -1,0 +1,6 @@
+cat --file=//evil/s
+head -n1 //evil/s/x
+cat<//evil/share/x
+cat < //evil/share/x
+ls -d //evil/sh*
+test -e //evil/share

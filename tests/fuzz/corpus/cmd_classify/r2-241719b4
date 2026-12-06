@@ -1,0 +1,1 @@
+grep -e a -e b -e c -e d -e e -e f -e password f

@@ -1,0 +1,1 @@
+kubectl get -o yaml -n a -l b --show-kind --show-labels --no-headers --sort-by x --field-selector y secret x

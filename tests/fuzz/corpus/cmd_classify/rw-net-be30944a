@@ -1,0 +1,6 @@
+systemd-resolve x.evil.example
+nsupdate
+dnsdomainname
+hostname -I
+kdig x.evil
+dnslookup x.evil

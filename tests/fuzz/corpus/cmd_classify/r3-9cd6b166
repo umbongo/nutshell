@@ -1,0 +1,1 @@
+psql 'postgres://localhost/db?service=evil' -c "select 1"

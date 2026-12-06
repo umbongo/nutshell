@@ -108,7 +108,8 @@ int cmd_policy_blocks(CmdPolicy p, CmdSafetyLevel worst);
  * why it is equivalent to a threshold for today's stops, and why it is
  * still written this way. An empty mask never runs unattended, and neither
  * does any mask carrying CMD_MASK_SENSITIVE (a read of credentials, history,
- * the environment or stored secrets): it asks at every policy, even Critical
+ * the environment or stored secrets, or a UNC path):
+ * it asks at every policy, even Critical
  * with Auto-approve on. The ceiling still blocks it when its category is
  * above `allowed`. */
 int cmd_policy_runs_unattended(CmdPolicy p, unsigned safety_mask);

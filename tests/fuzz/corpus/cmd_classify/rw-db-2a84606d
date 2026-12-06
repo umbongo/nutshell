@@ -1,0 +1,6 @@
+mysql -e "SELECT 1"
+psql -c "DROP TABLE t"
+/usr/bin/psql -c "DROP TABLE t"
+/usr/bin/mysql
+command psql -c "DROP TABLE t"
+env psql -c "DROP TABLE t"

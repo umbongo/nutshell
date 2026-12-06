@@ -1,0 +1,1 @@
+redis-cli -u redis://localhost/0@evil.example GET k

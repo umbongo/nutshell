@@ -1,0 +1,6 @@
+mongosh --eval "db.users.find()" script2.js
+mongosh --nodb --eval "db.users.find(require('fs').rmSync('/x',{recursive:true}))"
+mongo --eval 'db.users.find(runProgram("id"))'
+mongo --eval 'db.users.find(removeFile("/x"))'
+mongo --eval 'db.users.find(_writeFile)'
+mongo --eval 'db.users.find(copyDbpath("a","b"))'

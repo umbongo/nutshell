@@ -1,0 +1,6 @@
+rg -e token
+rg --regexp=token
+rg -- token
+rg -t py secret
+rg -g '*.env' ''
+ag secret

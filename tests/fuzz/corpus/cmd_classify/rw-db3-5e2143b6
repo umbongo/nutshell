@@ -1,0 +1,1 @@
+sqlite3 -version x.db "UPDATE t SET a=1"

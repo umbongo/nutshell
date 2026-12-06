@@ -1,0 +1,6 @@
+localectl -H evil
+busctl -H evil list
+uptime
+lsblk
+ps aux
+top -bn1

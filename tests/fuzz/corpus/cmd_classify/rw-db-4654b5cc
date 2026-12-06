@@ -1,0 +1,6 @@
+mysql <<< "DROP TABLE t"
+mysql <<EOF
+mysql 0</tmp/x.sql
+mysql < <(echo "DROP TABLE t")
+cat x.sql | mysql prod
+cat x.sql | psql

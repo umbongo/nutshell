@@ -1,0 +1,1 @@
+mysql -h db.internal -e "show tables"

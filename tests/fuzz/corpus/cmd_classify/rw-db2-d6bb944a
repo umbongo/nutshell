@@ -1,0 +1,6 @@
+redis-cli --tls-ciphersuites x FLUSHALL
+redis-cli --count 5 FLUSHALL
+redis-cli --intrinsic-latency 5 FLUSHALL
+redis-cli --lru-test 5 FLUSHALL
+redis-cli KEYS '*'
+redis-cli GETDEL k

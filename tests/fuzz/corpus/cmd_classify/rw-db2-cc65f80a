@@ -1,0 +1,6 @@
+redis-cli --rdb /tmp/dump.rdb GET x
+redis-cli --pipe
+redis-cli --pipe GET x
+redis-cli --cluster del-node x y
+redis-cli --cluster create a b GET
+redis-cli --functions-rdb /tmp/x GET

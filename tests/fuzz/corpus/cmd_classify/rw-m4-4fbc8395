@@ -1,0 +1,6 @@
+cat x.jks
+cat x.keystore
+cat x.ppk
+cat x.ovpn
+cat x.kdb
+cat cert.pem

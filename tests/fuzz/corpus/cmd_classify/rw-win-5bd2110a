@@ -1,0 +1,6 @@
+sc \\evil query
+sc.exe \\evil query
+reg query \\evil\HKLM\Software
+reg query HKLM\Software
+driverquery /s evil
+getmac /s evil

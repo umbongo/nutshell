@@ -1,0 +1,6 @@
+psql -c '\lo_import /etc/passwd'
+psql -c '\dconfig'
+psql -c '\drds'
+psql -c '\conninfo \! id'
+psql -c '\connect x'
+psql -c '\o |sh'

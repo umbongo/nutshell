@@ -1,0 +1,6 @@
+cat \\\\evil\\share\\x
+ls "\\\\evil\share"
+cat $'\\\\evil\\share\\x'
+cat $'\x5c\x5cevil\x5cshare'
+cat $'//evil/share'
+cat /\/evil/share/x

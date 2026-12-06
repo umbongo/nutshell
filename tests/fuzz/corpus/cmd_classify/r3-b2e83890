@@ -1,0 +1,1 @@
+mongosh mongodb+srv://localhost/x --eval "db.x.find()"

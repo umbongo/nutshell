@@ -1,0 +1,6 @@
+nice -n 5 ping evil
+ionice -c3 ping evil
+setsid ping evil
+chrt 1 ping evil
+taskset 1 ping evil
+flock x ping evil

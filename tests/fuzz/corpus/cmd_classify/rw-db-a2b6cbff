@@ -1,0 +1,6 @@
+time mysql -e "UPDATE t SET a=1"
+timeout 5 mysql -e "UPDATE t SET a=1"
+xargs mysql -e "UPDATE t SET a=1"
+echo x | xargs psql -c
+sh -c 'psql -c "UPDATE t SET a=1"'
+bash -c "mysql -e 'UPDATE t SET a=1'"

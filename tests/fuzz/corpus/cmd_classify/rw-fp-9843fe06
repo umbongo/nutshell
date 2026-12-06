@@ -1,0 +1,1 @@
+sqlite3 -header -column db "select * from t limit 5"

@@ -1,0 +1,6 @@
+grep "tests passed" log.txt
+grep bypass src/x.c
+grep -r passthrough src
+grep -r tokenize src
+grep -rn "compass" .
+grep -i keypass f

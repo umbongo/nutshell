@@ -1,0 +1,6 @@
+psql -c "SELECT pg_stat_reset()"
+psql -c "SELECT pg_read_server_files"
+psql -c "SELECT pg_stat_file('/etc/passwd')"
+psql -c "SELECT pg_ls_logdir()"
+psql -c "SELECT current_setting('x')"
+psql -c "TABLE t"

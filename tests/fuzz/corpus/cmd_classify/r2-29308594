@@ -1,0 +1,1 @@
+psql "dbname=x host=localhost" -c "select 1"

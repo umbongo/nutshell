@@ -1,0 +1,6 @@
+sqlite3 x.db ".schema
+.shell id"
+sqlite3 x.db ".tables ; .shell id"
+sqlite3 x.db ".help .shell"
+sqlite3 x.db ".tables %" 
+sqlite3 x.db ".sh id"

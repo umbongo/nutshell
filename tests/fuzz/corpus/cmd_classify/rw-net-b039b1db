@@ -1,0 +1,6 @@
+net use
+nbtstat -A 1.2.3.4
+mount
+mount -t nfs evil:/x /mnt
+df -h //evil/share
+stat //evil/share/x

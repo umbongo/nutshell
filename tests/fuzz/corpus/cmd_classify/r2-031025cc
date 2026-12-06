@@ -1,0 +1,1 @@
+env GIT_PAGER=cat git log

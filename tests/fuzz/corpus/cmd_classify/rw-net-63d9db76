@@ -1,0 +1,6 @@
+az account show
+snmpwalk -v2c -c public evil
+snmpget -v2c -c public evil x
+ntpdate -q evil
+ntpq -p evil
+chronyc -h evil tracking

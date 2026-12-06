@@ -1,0 +1,1 @@
+printf -v PROMPT_COMMAND 'touch /tmp/p'

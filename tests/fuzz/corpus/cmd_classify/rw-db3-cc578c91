@@ -1,0 +1,1 @@
+mysql --init-command='DROP DATABASE prod' -e "SELECT 1"

