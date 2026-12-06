@@ -9,9 +9,24 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <stdarg.h>
 
 #define FIX(name) "tests/fixtures/voice_tts/provisional_list_" name ".json"
 #define NOW 1800000000LL   /* 2027-01-15 */
+
+/* Appends a formatted string at offset o of b (capacity cap). A truncated or
+ * failed write leaves o unchanged, so the offset never passes the buffer. */
+static size_t vl_appendf(char *b, size_t cap, size_t o, const char *fmt, ...) __attribute__((format(printf, 4, 5)));
+static size_t vl_appendf(char *b, size_t cap, size_t o, const char *fmt, ...)
+{
+    if (o >= cap) return o;
+    va_list ap;
+    va_start(ap, fmt);
+    int w = vsnprintf(b + o, cap - o, fmt, ap);
+    va_end(ap);
+    if (w < 0 || (size_t)w >= cap - o) return o;
+    return o + (size_t)w;
+}
 
 static char *slurp(const char *path, size_t *len)
 {
@@ -651,9 +666,9 @@ int test_vlist_entry_cap(void)
     char *b = (char *)malloc(cap);
     ASSERT_NOT_NULL(b);
     if (!b) { TEST_END(); }
-    n += (size_t)snprintf(b + n, cap - n, "{\"data\":[");
-    for (int i = 0; i < 2500; i++) n += (size_t)snprintf(b + n, cap - n, "%s{\"id\":\"m%d\"}", i ? "," : "", i);
-    n += (size_t)snprintf(b + n, cap - n, "]}");
+    n = vl_appendf(b, cap, n, "{\"data\":[");
+    for (int i = 0; i < 2500; i++) n = vl_appendf(b, cap, n, "%s{\"id\":\"m%d\"}", i ? "," : "", i);
+    n = vl_appendf(b, cap, n, "]}");
     memset(&l, 0, sizeof l);
     mkask(&a, "openai", VL_ROW_TTS_MODEL, "https://api.openai.com/v1", "https://api.openai.com/v1/x", "");
     ASSERT_EQ(voice_list_parse(&a, 0, b, n, &l, cur, sizeof cur), 1);
@@ -1371,10 +1386,10 @@ int test_vlist_review_fixes(void)
     char *f = (char *)malloc(cap);
     ASSERT_NOT_NULL(f);
     if (f) {
-        m += (size_t)snprintf(f + m, cap - m, "{\"data\":[");
-        for (int i = 0; i < 1000; i++) m += (size_t)snprintf(f + m, cap - m, "%s{\"id\":\"m%d\"}", i ? "," : "", i);
-        for (int i = 0; i < 100000; i++) m += (size_t)snprintf(f + m, cap - m, ",{\"id\":\"m999\"}");
-        m += (size_t)snprintf(f + m, cap - m, ",{\"id\":\"tail\"}]}");
+        m = vl_appendf(f, cap, m, "{\"data\":[");
+        for (int i = 0; i < 1000; i++) m = vl_appendf(f, cap, m, "%s{\"id\":\"m%d\"}", i ? "," : "", i);
+        for (int i = 0; i < 100000; i++) m = vl_appendf(f, cap, m, ",{\"id\":\"m999\"}");
+        m = vl_appendf(f, cap, m, ",{\"id\":\"tail\"}]}");
         mkask(&a, "openai", VL_ROW_TTS_MODEL, "https://api.openai.com/v1", "https://api.openai.com/v1/x", "");
         memset(&l, 0, sizeof l);
         ASSERT_EQ(voice_list_parse(&a, 0, f, m, &l, cur, sizeof cur), 1);
