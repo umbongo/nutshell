@@ -19,7 +19,7 @@ static MouseEvent ev(MouseEvKind kind, int button, int row, int col)
 
 static void modes_with(MouseModes *m, int tracking_mode, bool sgr)
 {
-    mouse_modes_reset(m);
+    mouse_modes_reset(m, true);
     mouse_modes_set(m, tracking_mode, true);
     if (sgr) mouse_modes_set(m, 1006, true);
 }
@@ -29,12 +29,15 @@ int test_mouse_modes_defaults(void)
     TEST_BEGIN();
     MouseModes m;
     memset(&m, 0xAA, sizeof(m));
-    mouse_modes_reset(&m);
+    mouse_modes_reset(&m, true);
     ASSERT_EQ(m.tracking, MOUSE_TRACK_NONE);
     ASSERT_TRUE(!m.sgr);
     ASSERT_TRUE(!m.utf8);
     ASSERT_TRUE(!m.urxvt);
     ASSERT_TRUE(m.alt_scroll);
+    mouse_modes_reset(&m, false);
+    ASSERT_TRUE(!m.alt_scroll);
+    ASSERT_EQ(m.tracking, MOUSE_TRACK_NONE);
     TEST_END();
 }
 
@@ -42,7 +45,7 @@ int test_mouse_modes_last_set_wins(void)
 {
     TEST_BEGIN();
     MouseModes m;
-    mouse_modes_reset(&m);
+    mouse_modes_reset(&m, true);
     ASSERT_TRUE(mouse_modes_set(&m, 1000, true));
     ASSERT_EQ(m.tracking, MOUSE_TRACK_NORMAL);
     ASSERT_TRUE(mouse_modes_set(&m, 1003, true));
@@ -69,7 +72,7 @@ int test_mouse_modes_unknown(void)
 {
     TEST_BEGIN();
     MouseModes m, before;
-    mouse_modes_reset(&m);
+    mouse_modes_reset(&m, true);
     mouse_modes_set(&m, 1002, true);
     before = m;
     ASSERT_TRUE(!mouse_modes_set(&m, 1004, true));
@@ -131,7 +134,7 @@ int test_mouse_route_wheel_arrows(void)
     MouseTracker t;
     MouseEvent w = ev(MOUSE_EV_WHEEL, 1, 0, 0);
     memset(&t, 0, sizeof(t));
-    mouse_modes_reset(&m);
+    mouse_modes_reset(&m, true);
     ASSERT_EQ(mouse_route(&m, &t, &w, false, true, true), MOUSE_ROUTE_ARROWS);
     ASSERT_EQ(mouse_route(&m, &t, &w, true, true, true), MOUSE_ROUTE_LOCAL);
     ASSERT_EQ(mouse_route(&m, &t, &w, false, false, true), MOUSE_ROUTE_LOCAL);
@@ -496,5 +499,26 @@ int test_mouse_default_encoding_modifiers_on_release_and_motion(void)
     e.alt = true;
     n = mouse_report_event(&t, &m, &e, out, sizeof(out));
     ASSERT_TRUE(BEQ(out, n, "\x1b[M+!!"));
+    TEST_END();
+}
+
+int test_mouse_route_wheel_setting_nothing(void)
+{
+    TEST_BEGIN();
+    MouseModes m;
+    MouseTracker t;
+    MouseEvent w = ev(MOUSE_EV_WHEEL, 1, 0, 0);
+    memset(&t, 0, sizeof(t));
+    mouse_modes_reset(&m, false);            /* "Do nothing", the default */
+    ASSERT_EQ(mouse_route(&m, &t, &w, false, true, true), MOUSE_ROUTE_LOCAL);
+    ASSERT_EQ(mouse_route(&m, &t, &w, true, true, true), MOUSE_ROUTE_LOCAL);
+    mouse_modes_set(&m, 1007, true);         /* the host asks for arrows */
+    ASSERT_EQ(mouse_route(&m, &t, &w, false, true, true), MOUSE_ROUTE_ARROWS);
+    ASSERT_EQ(mouse_route(&m, &t, &w, true, true, true), MOUSE_ROUTE_LOCAL);
+    mouse_modes_set(&m, 1007, false);
+    ASSERT_EQ(mouse_route(&m, &t, &w, false, true, true), MOUSE_ROUTE_LOCAL);
+    /* real tracking is untouched by the setting */
+    mouse_modes_set(&m, 1000, true);
+    ASSERT_EQ(mouse_route(&m, &t, &w, false, true, true), MOUSE_ROUTE_REPORT);
     TEST_END();
 }

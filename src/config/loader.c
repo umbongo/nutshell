@@ -569,6 +569,7 @@ static const ConfigSettingKey k_setting_keys[] = {
     CK("auto_connect_session",          NULL, NULL, SH_AUTOCONNECT_SESSION, NULL),
     CK("paste_confirm",                 NULL, NULL, SH_PASTE_CONFIRM, NULL),
     CK("clear_erases_scrollback",       NULL, NULL, SH_CLEAR_SCROLLBACK, NULL),
+    CK("alt_screen_wheel",              NULL, NULL, SH_ALT_WHEEL, NULL),
     CK("open_session_manager_at_start", NULL, NULL, SH_SESSION_MGR_STARTUP, NULL),
     CK("ai_policy_default",             "ai_auto_approve_mode", "ai_auto_approve_default",
                                         SH_AI_POLICY_ALLOWED, NULL),
@@ -649,6 +650,7 @@ void settings_validate(Settings *s)
     if (s->auto_connect != 0) s->auto_connect = 1;
     if (s->paste_confirm != 0) s->paste_confirm = 1;
     if (s->clear_erases_scrollback != 0) s->clear_erases_scrollback = 1;
+    if (s->alt_screen_wheel != ALT_WHEEL_ARROWS) s->alt_screen_wheel = ALT_WHEEL_NOTHING;
     if (s->open_session_manager_at_start != 0) s->open_session_manager_at_start = 1;
     cmd_policy_clamp(&s->ai_policy_default);
     /* A retired OpenAI speech model loads as its replacement. Done once the
@@ -718,6 +720,7 @@ void config_default_settings(Settings *s)
     /* auto_connect_session defaults to empty (already zeroed by memset) */
     s->paste_confirm = 1;
     s->clear_erases_scrollback = 1;
+    s->alt_screen_wheel = ALT_WHEEL_NOTHING;
     s->open_session_manager_at_start = 1;
     s->ai_policy_default = cmd_policy_default();
     voice_settings_default(s);
@@ -931,6 +934,11 @@ Config *config_load_report(const char *path, ConfigLoadReport *rep)
         s->paste_confirm = json_obj_bool(jset, "paste_confirm", s->paste_confirm);
         s->clear_erases_scrollback = json_obj_bool(jset, "clear_erases_scrollback",
                                                    s->clear_erases_scrollback);
+        {
+            const char *aw = json_obj_str(jset, "alt_screen_wheel");
+            if (aw) s->alt_screen_wheel = strcmp(aw, "arrows") == 0
+                                              ? ALT_WHEEL_ARROWS : ALT_WHEEL_NOTHING;
+        }
         s->open_session_manager_at_start =
             json_obj_bool(jset, "open_session_manager_at_start",
                           s->open_session_manager_at_start);
@@ -1440,6 +1448,8 @@ int config_save(const Config *cfg, const char *path)
             s->paste_confirm ? "true" : "false");
     fprintf(f, "    \"clear_erases_scrollback\": %s,\n",
             s->clear_erases_scrollback ? "true" : "false");
+    fprintf(f, "    \"alt_screen_wheel\": \"%s\",\n",
+            s->alt_screen_wheel == ALT_WHEEL_ARROWS ? "arrows" : "nothing");
     fprintf(f, "    \"open_session_manager_at_start\": %s,\n",
             s->open_session_manager_at_start ? "true" : "false");
     {

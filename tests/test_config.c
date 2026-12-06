@@ -3623,7 +3623,7 @@ int test_config_keys_match_saved_file(void)
     size_t n = 0;
     const ConfigSettingKey *keys = config_setting_keys(&n);
     ASSERT_TRUE(n <= CFG_KEYS_MAX);
-    ASSERT_EQ(n, (size_t)73);
+    ASSERT_EQ(n, (size_t)74);
     /* the table plus the internal voice_defaults_rev marker, always last */
     ASSERT_EQ(vec_size(&jset->as.obj.keys), n + 1u);
     ASSERT_STR_EQ((const char *)vec_get(&jset->as.obj.keys, n), "voice_defaults_rev");
@@ -3867,6 +3867,75 @@ int test_config_clear_scrollback_missing_reported(void)
     ASSERT_EQ(cfg->settings.clear_erases_scrollback, 1);
     ASSERT_TRUE(cfg_report_has_missing(&rep, "clear_erases_scrollback"));
     config_free(cfg);
+    remove(TMP_CFG);
+    TEST_END();
+}
+
+/* "Mouse wheel in full-screen programs": Do nothing (default) or Send arrow keys. */
+int test_config_alt_screen_wheel_default_nothing(void)
+{
+    TEST_BEGIN();
+    Settings s;
+    memset(&s, 0xAA, sizeof(s));
+    config_default_settings(&s);
+    ASSERT_EQ(s.alt_screen_wheel, ALT_WHEEL_NOTHING);
+    s.alt_screen_wheel = 7;
+    settings_validate(&s);
+    ASSERT_EQ(s.alt_screen_wheel, ALT_WHEEL_NOTHING);
+    s.alt_screen_wheel = -1;
+    settings_validate(&s);
+    ASSERT_EQ(s.alt_screen_wheel, ALT_WHEEL_NOTHING);
+    s.alt_screen_wheel = ALT_WHEEL_ARROWS;
+    settings_validate(&s);
+    ASSERT_EQ(s.alt_screen_wheel, ALT_WHEEL_ARROWS);
+    TEST_END();
+}
+
+int test_config_alt_screen_wheel_roundtrip(void)
+{
+    TEST_BEGIN();
+    Config *cfg = config_new_default();
+    cfg->settings.alt_screen_wheel = ALT_WHEEL_ARROWS;
+    ASSERT_EQ(config_save(cfg, TMP_CFG), 0);
+    config_free(cfg);
+    char *txt = cfg_read_text();
+    ASSERT_NOT_NULL(txt);
+    if (txt) ASSERT_TRUE(strstr(txt, "\"alt_screen_wheel\": \"arrows\"") != NULL);
+    free(txt);
+    Config *back = config_load(TMP_CFG);
+    ASSERT_NOT_NULL(back);
+    if (back) ASSERT_EQ(back->settings.alt_screen_wheel, ALT_WHEEL_ARROWS);
+    if (back) {
+        back->settings.alt_screen_wheel = ALT_WHEEL_NOTHING;
+        ASSERT_EQ(config_save(back, TMP_CFG), 0);
+    }
+    config_free(back);
+    txt = cfg_read_text();
+    ASSERT_NOT_NULL(txt);
+    if (txt) ASSERT_TRUE(strstr(txt, "\"alt_screen_wheel\": \"nothing\"") != NULL);
+    free(txt);
+    back = config_load(TMP_CFG);
+    ASSERT_NOT_NULL(back);
+    if (back) ASSERT_EQ(back->settings.alt_screen_wheel, ALT_WHEEL_NOTHING);
+    config_free(back);
+    remove(TMP_CFG);
+    TEST_END();
+}
+
+int test_config_alt_screen_wheel_missing_is_reported(void)
+{
+    TEST_BEGIN();
+    Config *cfg = config_new_default();
+    cfg->settings.alt_screen_wheel = ALT_WHEEL_ARROWS;
+    ASSERT_EQ(config_save(cfg, TMP_CFG), 0);
+    config_free(cfg);
+    ASSERT_TRUE(cfg_drop_key_line("alt_screen_wheel"));
+    ConfigLoadReport rep;
+    Config *back = config_load_report(TMP_CFG, &rep);
+    ASSERT_NOT_NULL(back);
+    if (back) ASSERT_EQ(back->settings.alt_screen_wheel, ALT_WHEEL_NOTHING);
+    ASSERT_EQ(cfg_report_has_missing(&rep, "alt_screen_wheel"), 1);
+    config_free(back);
     remove(TMP_CFG);
     TEST_END();
 }

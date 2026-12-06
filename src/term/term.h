@@ -228,6 +228,10 @@ typedef struct {
     /* Whether ED 3 (ESC[3J, ESC[?3J) erases the scrollback: term_init sets
      * true; window.c sets it from Settings.clear_erases_scrollback. */
     bool ed3_clears;
+    /* The starting value of mouse.alt_scroll (DECSET 1007): term_init sets
+     * false ("Do nothing"); window.c sets it from Settings.alt_screen_wheel
+     * through term_set_alt_scroll_default(). Every mouse reset returns to it. */
+    bool alt_scroll_default;
     uint64_t write_gen;
 
     /* The debug log's session id (the "s3" in a log line; 0 prints "-").
@@ -275,8 +279,20 @@ void term_clear_scrollback(Terminal *term);
  * (term_reset_mouse). Keeps the scrollback and
  * the title; bumps erase_seq like ED 2; asks for a full redraw. */
 void term_reset(Terminal *term);
-/* Back to the default mouse modes (none, alt-scroll on); nothing else changes. */
+/* Back to the default mouse modes (none, alt-scroll as alt_scroll_default says);
+ * nothing else changes. */
 void term_reset_mouse(Terminal *term);
+/* Sets the starting value of DECSET 1007. When it changes, the live
+ * mouse.alt_scroll takes it too; an unchanged value leaves a host's own
+ * ?1007h/l alone. */
+void term_set_alt_scroll_default(Terminal *term, bool on);
+/* The way out of a stuck state (Edit > "Reset Terminal Modes"): leaves the
+ * alternate screen, then puts application cursor keys, insert mode, bracketed
+ * paste, the mouse modes, the scroll region, the attributes and cursor
+ * visibility back to their defaults. Unlike term_reset (RIS) it keeps the
+ * screen's text, the cursor position, the saved cursor, tab stops, the
+ * scrollback and the title. */
+void term_reset_modes(Terminal *term);
 /* Return the escape-sequence parser to its ground state (an unfinished DCS,
  * OSC, CSI or UTF-8 sequence is dropped) before Nutshell writes its own text. */
 void term_reset_parser(Terminal *term);
