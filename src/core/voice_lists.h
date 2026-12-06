@@ -40,6 +40,9 @@ int voice_list_ask_stt(const Settings *s, const SttTarget *t, VoiceListAsk *a);
 /* 0 when a speech-to-text list request must not go out: no target, or an empty key on any
  * provider but Custom (the only keyless one). The caller then says "Enter a speech-to-text API key". */
 int voice_list_stt_key_ok(const SttTarget *t, const char *key);
+/* The status line for that refusal: the assistant's own key when the target uses it
+ * ("Use current AI assistant"), else the speech-to-text key. */
+const char *voice_list_stt_key_msg(const SttTarget *t);
 
 typedef struct {
     char url[1024];

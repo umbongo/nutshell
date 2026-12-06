@@ -166,11 +166,6 @@ static int ai_http_post_impl(const char *url, const char * const *headers,
      * concurrent calls with different timeouts. */
     const int own = session == NULL;
     HINTERNET hSession = own ? ns_winhttp_open(NULL) : (HINTERNET)session;
-    if (!hSession) {
-        ns_winhttp_failure_text(GetLastError(), resp->error, sizeof(resp->error));
-        return -1;
-    }
-
     if (!WinHttpSetTimeouts(hSession, to->resolve, to->connect, to->send, to->recv)) {
         snprintf(resp->error, sizeof(resp->error), "WinHttpSetTimeouts failed: %lu",
                  GetLastError());

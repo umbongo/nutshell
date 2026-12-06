@@ -154,6 +154,12 @@ int voice_list_stt_key_ok(const SttTarget *t, const char *key)
     return strcmp(t->provider, "custom") == 0;
 }
 
+const char *voice_list_stt_key_msg(const SttTarget *t)
+{
+    return (t && t->key_from_chat) ? "Enter the AI assistant's API key."
+                                   : "Enter a speech-to-text API key.";
+}
+
 /* ---- the request ---- */
 
 typedef struct {

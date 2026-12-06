@@ -1623,7 +1623,7 @@ static void voice_list_start(SettingsDlgData *d, int block)
             } else {
                 snprintf(ctx->key, sizeof(ctx->key), "%s", t.key_from_chat ? c->ai_api_key : c->stt_api_key);
                 if (!voice_list_stt_key_ok(&t, ctx->key)) {   /* keyless is for Custom only */
-                    snprintf(err, sizeof(err), "Enter a speech-to-text API key.");
+                    snprintf(err, sizeof(err), "%s", voice_list_stt_key_msg(&t));
                     ok = 0;
                 } else {
                     ok = voice_list_ask_stt(c, &t, &ctx->asks[0]);

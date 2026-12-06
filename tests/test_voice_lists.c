@@ -1044,6 +1044,11 @@ int test_vlist_classify(void)
         snprintf(st.provider, sizeof st.provider, "%s", "custom");
         ASSERT_EQ(voice_list_stt_key_ok(&st, ""), 1);
         ASSERT_EQ(voice_list_stt_key_ok(NULL, "k"), 0);
+        st.key_from_chat = 0;
+        ASSERT_STR_EQ(voice_list_stt_key_msg(&st), "Enter a speech-to-text API key.");
+        st.key_from_chat = 1;
+        ASSERT_STR_EQ(voice_list_stt_key_msg(&st), "Enter the AI assistant's API key.");
+        ASSERT_STR_EQ(voice_list_stt_key_msg(NULL), "Enter a speech-to-text API key.");
     }
     r = cls("gemini", 0, 400, "", "{\"error\":{\"code\":400,\"message\":\"API key not valid.\",\"details\":[{\"@type\":\"x\",\"reason\":\"OTHER\"},{\"reason\":\"API_KEY_INVALID\"}]}}", 0);
     ASSERT_EQ((int)r.o, (int)VLR_KEY);                          /* any details entry */

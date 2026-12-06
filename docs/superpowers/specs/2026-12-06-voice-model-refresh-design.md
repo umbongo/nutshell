@@ -124,7 +124,10 @@ the same origin, so the key still goes only where Google documents it.
   `voice_ais_key(c, &t)`: Play sample's path exactly. The typed key is used only while its
   binding matches, and a shared key only under `voice_ais_key_shared()`'s same-origin rule.
 - **Speech-to-text block:** `voice_stt_resolve()` on the page copy; the key is
-  `ai_api_key` when `key_from_chat` is set, else `stt_api_key`.
+  `ai_api_key` when `key_from_chat` is set, else `stt_api_key`. An empty key on any provider
+  but Custom stops the request; the line says "Enter the AI assistant's API key." when
+  `key_from_chat` is set ("Use current AI assistant"), else "Enter a speech-to-text API key."
+  (`voice_list_stt_key_msg()`).
 - **A resolve failure sends nothing** and shows the resolve text of TTS spec §8 (for
   example "Enter a speech API key") in the status line.
 - **The list URL is built from the resolved base**, and the core refuses one that is not
