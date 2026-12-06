@@ -82,7 +82,7 @@ typedef struct Settings {
     int  paste_confirm;                  /* confirm before pasting: 1 = on (default) */
     int  clear_erases_scrollback;        /* ESC[3J erases the scrollback: 1 = on (default) */
     int  alt_screen_wheel;               /* wheel in a full-screen program that has no mouse tracking: ALT_WHEEL_NOTHING 0 (default) or ALT_WHEEL_ARROWS 1; JSON "nothing"/"arrows" */
-    int  open_session_manager_at_start;  /* show Session Manager at startup: 0 = off (default) */
+    int  open_session_manager_at_start;  /* show Session Manager at startup: 1 = on (default) */
     CmdPolicy ai_policy_default;         /* Command policy a new AI session starts from:
                                            * the `allowed` ceiling and the `unattended`
                                            * marker. Default {read, none} -- read-only,

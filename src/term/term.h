@@ -43,6 +43,12 @@ typedef struct {
     uint8_t  flags;    /* TERM_ATTR_* bitmask */
 } TermAttr;
 
+/* A cell whose codepoint is TERM_CELL_CONT is the second half of the wide
+ * character in the cell before it. */
+#define TERM_CELL_CONT 0x7FFFFFFFu
+
+typedef struct TermMarks TermMarks;   /* combining marks of a row; term_wide.c */
+
 typedef struct {
     uint32_t codepoint;
     TermAttr attr;
@@ -54,7 +60,9 @@ typedef struct {
     int len;
     bool dirty;
     bool wrapped;
+    bool wide_pad;     /* the last column was left blank because a wide character did not fit */
     uint64_t gen;      /* Terminal.write_gen at this row's last write (term_row_stamp) */
+    TermMarks *marks;  /* combining marks, NULL when the row has none */
 } TermRow;
 
 typedef struct {

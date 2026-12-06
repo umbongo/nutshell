@@ -355,17 +355,17 @@ int test_dispbuf_empty_rows_dirty_after_invalidate(void) {
     dispbuf_init(&db, 10, 5);
     /* Simulate painting: update row 0 with real content, rows 1-9 with empty cells */
     for (int c = 0; c < 5; c++) {
-        dispbuf_cell_update(&db, 0, c, 'A', 0xFF, 0x00, 0);
+        dispbuf_cell_update(&db, 0, c, 'A', 0xFF, 0x00, 0, 0);
     }
     for (int r = 1; r < 10; r++)
         for (int c = 0; c < 5; c++)
-            dispbuf_cell_update(&db, r, c, 0, 0xFF, 0x00, 0);
+            dispbuf_cell_update(&db, r, c, 0, 0xFF, 0x00, 0, 0);
     /* All cells should be clean now */
-    ASSERT_TRUE(dispbuf_cell_clean(&db, 5, 0, 0, 0xFF, 0x00, 0));
+    ASSERT_TRUE(dispbuf_cell_clean(&db, 5, 0, 0, 0xFF, 0x00, 0, 0));
     /* Invalidate — simulates resize/zoom */
     dispbuf_invalidate(&db);
     /* Empty rows must now be dirty (sentinel != painted content) */
-    ASSERT_FALSE(dispbuf_cell_clean(&db, 5, 0, 0, 0xFF, 0x00, 0));
+    ASSERT_FALSE(dispbuf_cell_clean(&db, 5, 0, 0, 0xFF, 0x00, 0, 0));
     dispbuf_free(&db);
     TEST_END();
 }

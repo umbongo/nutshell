@@ -151,7 +151,9 @@ if (($ActiveTiers -contains "gate") -and ($Only.Count -eq 0 -or $Only -contains 
 # off, the AI assistant among it. This case asserts the file while the notice
 # is still open, the notice's text, then (OK) that Settings > Save (IDOK)
 # still writes recognisable default keys. open_session_manager_at_start
-# defaults to 0 (loader.c), so no Session Manager auto-opens.
+# defaults to 1 (loader.c), so once the notice closes the Session Manager
+# auto-opens (modal); the case asserts that, then closes it with Cancel
+# before it needs the main window.
 if (($ActiveTiers -contains "gate") -and ($Only.Count -eq 0 -or $Only -contains "launch_without_config_writes_defaults")) {
     $name = "launch_without_config_writes_defaults"
     Write-Host ("[RUN ] " + $name)
@@ -188,6 +190,14 @@ if (($ActiveTiers -contains "gate") -and ($Only.Count -eq 0 -or $Only -contains 
         while ((Get-Date) -lt $deadline -and [NutshellNative]::IsWindow($notice)) { Start-Sleep -Milliseconds 100 }
         Assert-True (-not [NutshellNative]::IsWindow($notice)) "OK did not close the first-run notice"
 
+        # The new default: the Session Manager opens at start on a first run.
+        $sm = Wait-NutshellDialog -Session $session -Title "Session Manager" -TimeoutSec 10
+        Assert-True ($sm -ne [IntPtr]::Zero) "the Session Manager did not open at start on a first run (open_session_manager_at_start should default to 1)"
+        Close-NutshellDialog -Dialog $sm -Button Cancel
+        $deadline = (Get-Date).AddSeconds(5)
+        while ((Get-Date) -lt $deadline -and [NutshellNative]::IsWindow($sm)) { Start-Sleep -Milliseconds 100 }
+        Assert-True (-not [NutshellNative]::IsWindow($sm)) "Cancel did not close the Session Manager"
+
         Assert-True $session.Process.Responding "app stopped responding on a first run"
         Start-Sleep -Milliseconds 500
         Assert-True (Test-Path $cfgPath) "no nutshell.config after a first run -- the Local shell profile should have been saved"
@@ -202,7 +212,7 @@ if (($ActiveTiers -contains "gate") -and ($Only.Count -eq 0 -or $Only -contains 
         $json = Get-Content $cfgPath -Raw | ConvertFrom-Json
         Assert-True ($null -ne $json.settings) "written config has no 'settings' object"
         Assert-True ($null -ne $json.settings.font -and $json.settings.font -ne "") "written config's settings.font is empty -- doesn't look like real defaults"
-        $detail = "first run: file saved at start with the Local shell profile and ai_enabled false; Welcome notice listed AI assistant 'off until you choose to turn it on'; OK closed it; Settings > Save wrote default keys (font='$($json.settings.font)')"
+        $detail = "first run: file saved at start with the Local shell profile and ai_enabled false; Welcome notice listed AI assistant 'off until you choose to turn it on'; OK closed it; the Session Manager opened at start (new default) and Cancel closed it; Settings > Save wrote default keys (font='$($json.settings.font)')"
         $ok = $true
     } catch {
         $detail = $_.Exception.Message
@@ -253,6 +263,11 @@ if (($ActiveTiers -contains "gate") -and ($Only.Count -eq 0 -or $Only -contains 
         Close-NutshellDialog -Dialog $launch.Dialog -Button OK
 
         $session = [pscustomobject]@{ Process = $launch.Process; Main = $mainHwnd; Env = $testEnv; Log = $null }
+        # The defaults it falls back to open the Session Manager at start
+        # (modal) once the notice closes; close it before the main-window checks.
+        $sm = Wait-NutshellDialog -Session $session -Title "Session Manager" -TimeoutSec 10
+        Assert-True ($sm -ne [IntPtr]::Zero) "the Session Manager did not open at start after a corrupt config fell back to defaults"
+        Close-NutshellDialog -Dialog $sm -Button Cancel
         Start-Sleep -Milliseconds 500
         $session.Process.Refresh()
         Assert-True (-not $session.Process.HasExited) "process exited after a corrupt config, instead of falling back to defaults"

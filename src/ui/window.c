@@ -112,10 +112,10 @@ static void term_say(Terminal *t, const char *text, size_t len)
 static void hide_ai_panel(HWND parent);
 
 static const wchar_t *CLASS_NAME = L"Nutshell_Window";   /* a Unicode class: WM_CHAR is UTF-16 */
-static const char *APP_TITLE = "Nutshell - v" APP_VERSION;
+static const char *APP_TITLE = "Nutshell v" APP_VERSION;
 #define NS_WIDEN2(x) L##x
 #define NS_WIDEN(x) NS_WIDEN2(x)
-static const wchar_t *APP_TITLE_W = L"Nutshell - v" NS_WIDEN(APP_VERSION);
+static const wchar_t *APP_TITLE_W = L"Nutshell v" NS_WIDEN(APP_VERSION);
 
 
 #define TAB_HEIGHT_BASE 32
@@ -1146,7 +1146,7 @@ static void apply_terminal_settings(Session *s) {
                                 g_config->settings.alt_screen_wheel == ALT_WHEEL_ARROWS);
 }
 
-/* ---- Caption: the program's title (OSC 0/2) after "Nutshell - " ---------- */
+/* ---- Caption: the program's title (OSC 0/2) after "Nutshell v<version> - " ---------- */
 
 static bool    g_issue_flash = false;       /* Mark Issue's caption is showing */
 static Session *g_cap_session = NULL;       /* the pair the shown text was built from */
@@ -1162,7 +1162,7 @@ static void window_caption_refresh(HWND hwnd, bool force)
     char text[512];
     const char *title = (g_active_session && g_active_session->term)
                             ? g_active_session->term->title : "";
-    (void)caption_format(title, APP_TITLE, text, sizeof(text));
+    (void)caption_format(title, APP_VERSION, text, sizeof(text));
     g_cap_session = g_active_session;
     g_cap_seq = (g_active_session && g_active_session->term)
                     ? g_active_session->term->title_seq : 0u;

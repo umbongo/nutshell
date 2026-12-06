@@ -2,6 +2,8 @@
 #include "xmalloc.h"
 #include "shell_prompt.h"
 #include "dlog.h"
+#include "term_wide.h"
+#include "unicode_width.h"
 #include <limits.h>
 #include <string.h>
 #include <stdlib.h>
@@ -17,6 +19,10 @@ void term_set_calloc(TermCallocFn fn) {
     s_calloc = fn;
 }
 
+void *term_calloc(size_t n, size_t size) {
+    return (s_calloc ? s_calloc : calloc)(n, size);
+}
+
 static TermRow *term_row_alloc(int cols) {
     TermRow *row = xmalloc(sizeof(TermRow));
     row->cells = xcalloc((size_t)cols, sizeof(TermCell));
@@ -24,17 +30,21 @@ static TermRow *term_row_alloc(int cols) {
     row->dirty = true;
     row->wrapped = false;
     row->gen = 0;
+    row->wide_pad = false;
+    row->marks = NULL;
     return row;
 }
 
 static void term_row_free(TermRow *row) {
     if (row) {
+        term_marks_free(row);
         free(row->cells);
         free(row);
     }
 }
 
 static void term_row_fill(TermRow *row, int cols, TermAttr attr) {
+    term_marks_free(row);
     for (int i = 0; i < cols; i++) {
         row->cells[i].codepoint = 0; // Empty
         row->cells[i].attr = attr;
@@ -42,15 +52,16 @@ static void term_row_fill(TermRow *row, int cols, TermAttr attr) {
     row->len = 0;
     row->dirty = true;
     row->wrapped = false;
+    row->wide_pad = false;
 }
 
 /* A new row, filled as term_row_fill() fills one, through the replaceable
  * allocator: the TermRow, then its cells. NULL when either fails; the first
  * is freed when the second does, so a failure leaks nothing. */
 static TermRow *term_row_try_alloc(int cols, TermAttr attr) {
-    TermRow *row = (s_calloc ? s_calloc : calloc)(1, sizeof(TermRow));
+    TermRow *row = term_calloc(1, sizeof(TermRow));
     if (!row) return NULL;
-    row->cells = (s_calloc ? s_calloc : calloc)((size_t)cols, sizeof(TermCell));
+    row->cells = term_calloc((size_t)cols, sizeof(TermCell));
     if (!row->cells) {
         free(row);
         return NULL;
@@ -254,7 +265,7 @@ static bool term_reflow_buffer(
 
         if (write) {
             allocated = needed > new_rows ? needed : new_rows;
-            new_lines = (s_calloc ? s_calloc : calloc)((size_t)new_capacity, sizeof(TermRow *));
+            new_lines = term_calloc((size_t)new_capacity, sizeof(TermRow *));
             if (!new_lines) return false;
             for (int i = 0; i < allocated; i++) {
                 new_lines[i] = term_row_try_alloc(new_cols, fill_attr);
@@ -313,11 +324,40 @@ static bool term_reflow_buffer(
                 if (write && OUT_IDX(cur_new_row) >= 0) OUT_ROW(cur_new_row)->wrapped = true;
             }
 
+            /* A pad is not text: a source row flagged wide_pad whose last
+             * cell is blank loses that cell, whichever rule set the limit. */
+            if (old_row->wide_pad && old_cols > 0 && cell_limit >= old_cols &&
+                old_row->cells[old_cols - 1].codepoint == 0)
+                cell_limit = old_cols - 1;
+
+            /* The walk copies units: a narrow cell, or a lead with its
+             * continuation (spec 6.6.5). lead_row/lead_col are where the
+             * latest lead landed, for the cursor on its continuation. */
+            int lead_row = 0, lead_col = 0;
             for (int c = 0; c < cell_limit; c++) {
-                /* Exact width (spec section 2): wrap when the next cell of the
-                 * same logical line arrives, never after the last one, so a row
-                 * that ends exactly at new_cols gains no blank wrapped row. */
-                if (cur_new_col >= new_cols) {
+                TermCell cell = old_row->cells[c];
+                int unit_w = 1;
+                if (cell.codepoint == TERM_CELL_CONT) {
+                    bool has_lead = c > 0 && term_cell_is_lead(&old_row->cells[c - 1]);
+                    if (has_lead) {
+                        if (i == cursor_logical && c == cur_col) {
+                            new_cursor_row = lead_row;
+                            new_cursor_col = lead_col + 1;
+                        }
+                        continue;
+                    }
+                    cell.codepoint = 0;   /* no lead: a blank */
+                } else if (new_cols >= 2 && uc_width(cell.codepoint) == 2) {
+                    unit_w = 2;
+                }
+                /* Exact width (spec section 2): wrap when the next unit of the
+                 * same logical line does not fit, never after the last one, so
+                 * a row that ends exactly at new_cols gains no blank wrapped
+                 * row. A pair with one column left leaves it blank (a pad). */
+                if (cur_new_col + unit_w > new_cols) {
+                    if (unit_w == 2 && cur_new_col == new_cols - 1 &&
+                        write && OUT_IDX(cur_new_row) >= 0)
+                        OUT_ROW(cur_new_row)->wide_pad = true;
                     cur_new_row++;
                     cur_new_col = 0;
                     if (OUT_IDX(cur_new_row) >= limit) break;
@@ -328,12 +368,28 @@ static bool term_reflow_buffer(
                     new_cursor_row = cur_new_row;
                     new_cursor_col = cur_new_col;
                 }
+                lead_row = cur_new_row;
+                lead_col = cur_new_col;
                 if (write && OUT_IDX(cur_new_row) >= 0) {
-                    OUT_ROW(cur_new_row)->cells[cur_new_col] = old_row->cells[c];
-                    OUT_ROW(cur_new_row)->len = cur_new_col + 1;
+                    TermRow *out = OUT_ROW(cur_new_row);
+                    out->cells[cur_new_col] = cell;
+                    if (unit_w == 2) {
+                        TermCell cont = cell;
+                        if (c + 1 < old_cols &&
+                            old_row->cells[c + 1].codepoint == TERM_CELL_CONT)
+                            cont = old_row->cells[c + 1];
+                        cont.codepoint = TERM_CELL_CONT;
+                        out->cells[cur_new_col + 1] = cont;
+                    }
+                    if (cell.codepoint != 0 && old_row->marks &&
+                        term_marks_copy(old_row, c, out, cur_new_col) != 0) {
+                        term_ring_free(new_lines, new_capacity);
+                        return false;
+                    }
+                    out->len = cur_new_col + unit_w;
                 }
                 last_content_row = cur_new_row;
-                cur_new_col++;
+                cur_new_col += unit_w;
             }
             if (i == view_src && cell_limit == 0) view_row = cur_new_row;
             /* A cursor past the content keeps its distance from it (spec
@@ -1115,7 +1171,7 @@ void term_alt_screen_enter(Terminal *term)
      * saving anything: on a failure the terminal stays on the primary screen,
      * every field unchanged, and the matching ?1049l does nothing. */
     int cap = term->rows;
-    TermRow **alt = (s_calloc ? s_calloc : calloc)((size_t)cap, sizeof(TermRow *));
+    TermRow **alt = term_calloc((size_t)cap, sizeof(TermRow *));
     bool alt_ok = alt != NULL;
     for (int i = 0; alt_ok && i < cap; i++) {
         alt[i] = term_row_try_alloc(term->cols, term->current_attr);
@@ -1268,13 +1324,17 @@ static int term_cursor_row_text(const Terminal *term, char *buf, size_t buf_size
     int n = col;
     if (n > (int)buf_size - 1) n = (int)buf_size - 1;
     int start = col - n;
+    int out = 0;
     for (int i = 0; i < n; i++) {
         uint32_t cp = row->cells[start + i].codepoint;
-        if (cp == 0) buf[i] = ' ';
-        else if (cp < 0x80) buf[i] = (char)cp;
-        else buf[i] = '?';
+        if (cp == TERM_CELL_CONT) continue;     /* one '?' per wide character */
+        if (i == n - 1 && row->wide_pad && start + i == term->cols - 1 && cp == 0)
+            continue;                           /* the pad is not text */
+        if (cp == 0) buf[out++] = ' ';
+        else if (cp < 0x80) buf[out++] = (char)cp;
+        else buf[out++] = '?';
     }
-    buf[n] = '\0';
+    buf[out] = '\0';
 
     return 1;
 }
