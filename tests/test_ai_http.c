@@ -3,10 +3,6 @@
 #include "ai_prompt.h"
 #include <string.h>
 #include <stdlib.h>
-#ifndef _WIN32
-/* Off Windows src/ui/ai_http_win.c is only the stubs, and the test build does not link src/ui. */
-#include "../src/ui/ai_http_win.c"
-#endif
 
 int test_ai_http_response_free_null(void) {
     TEST_BEGIN();

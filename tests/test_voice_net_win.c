@@ -54,6 +54,31 @@ int test_voice_net_counts(void)
     TEST_END();
 }
 
+/* VNK_LIST is a voice opener like the others: counted, refused with voice or the AI assistant off. */
+int test_voice_net_list_kind(void)
+{
+    TEST_BEGIN();
+    voice_net_test_reset_count();
+    ai_gate_set_enabled(1);
+    voice_gate_set_enabled(0);
+    SetLastError(0);
+    ASSERT_TRUE(voice_net_open(VNK_LIST) == NULL);
+    ASSERT_EQ((int)GetLastError(), (int)ERROR_ACCESS_DENIED);
+    voice_gate_set_enabled(1);
+    ai_gate_set_enabled(0);
+    ASSERT_TRUE(voice_net_open(VNK_LIST) == NULL);
+    ASSERT_EQ((int)voice_net_open_count(), 0);
+    ai_gate_set_enabled(1);
+    HINTERNET s = voice_net_open(VNK_LIST);
+    ASSERT_TRUE(s != NULL);
+    ASSERT_EQ((int)voice_net_open_count(), 1);
+    if (s) WinHttpCloseHandle(s);
+    voice_net_test_reset_count();
+    voice_gate_set_enabled(0);
+    ai_gate_set_enabled(0);
+    TEST_END();
+}
+
 /* ---- ai_http_post_stream_ex: the streaming POST on a voice session ---- */
 
 typedef struct { unsigned char *p; size_t n, cap; int calls; } Sink;
@@ -551,6 +576,46 @@ int test_ai_get_ex_body_cap(void)
         ASSERT_STR_EQ(resp.error, "Reply too large");
         ASSERT_NULL(resp.body);
         ai_http_response_free(&resp);
+        hl_stop(h);
+    }
+    tts_gates(0);
+    TEST_END();
+}
+
+/* The POST variant (MiniMax's get_voice) has the same cap: a reply over it is refused in transport. */
+int test_ai_post_ct_max_body_cap(void)
+{
+    TEST_BEGIN();
+    tts_gates(1);
+    voice_net_test_reset_count();
+    HlAudio a;
+    memset(&a, 0, sizeof(a));
+    a.sse_file = FIX_LIST_AZURE;
+    HttpLoop *h = hl_start(HLS_JSON, &a);
+    ASSERT_NOT_NULL(h);
+    if (h) {
+        char url[64];
+        snprintf(url, sizeof(url), "http://127.0.0.1:%d/v1/get_voice", hl_port(h));
+        static const char *hdrs[] = { "Authorization: Bearer test-key-0000", NULL };
+        static const char body[] = "{\"voice_type\":\"all\"}";
+        HINTERNET s = voice_net_open(VNK_LIST);
+        ASSERT_TRUE(s != NULL);
+        if (s) {
+            AiHttpResponse resp;
+            int rc = ai_http_post_ct_max(s, url, hdrs, "application/json", body, strlen(body),
+                                         5000, 5000, 4096, &resp, NULL);
+            ASSERT_EQ(rc, -1);
+            ASSERT_EQ(resp.status_code, 200);
+            ASSERT_STR_EQ(resp.error, "Reply too large");
+            ASSERT_NULL(resp.body);
+            ai_http_response_free(&resp);
+            rc = ai_http_post_ct_max(s, url, hdrs, "application/json", body, strlen(body),
+                                     5000, 5000, 0, &resp, NULL);
+            ASSERT_EQ(rc, 0);
+            ASSERT_TRUE(resp.body_len > 4096);
+            ai_http_response_free(&resp);
+            WinHttpCloseHandle(s);
+        }
         hl_stop(h);
     }
     tts_gates(0);

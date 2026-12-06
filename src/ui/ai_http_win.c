@@ -138,7 +138,7 @@ void ai_http_test_fail_redirect_policy(int on)
 static int ai_http_post_impl(const char *url, const char * const *headers,
                              const char *content_type,
                              const char *body, size_t body_len,
-                             const HttpTimeouts *to, void *session,
+                             const HttpTimeouts *to, void *session, size_t max_body,
                              AiHttpResponse *resp, AiNetCancel *nc)
 {
     if (!resp) return -1;
@@ -309,6 +309,14 @@ static int ai_http_post_impl(const char *url, const char * const *headers,
         if (!WinHttpQueryDataAvailable(hRequest, &avail)) break;
         if (avail == 0) break;
 
+        if (max_body > 0 && (size_t)avail > max_body - total) {
+            reply_free(buf, cap);
+            snprintf(resp->error, sizeof(resp->error), "Reply too large");
+            req_close(hRequest, nc);
+            WinHttpCloseHandle(hConnect);
+            sess_close(hSession, own);
+            return -1;
+        }
         if (total + avail + 1 > cap) {
             if (!reply_grow(&buf, &cap, total, avail)) { reply_free(buf, cap); buf = NULL; break; }
         }
@@ -754,10 +762,10 @@ static void note_cancel(AiNetCancel *nc, char *err, size_t cap)
 
 static int post_with(const char *url, const char * const *headers,
                      const char *ct, const char *body, size_t body_len,
-                     const HttpTimeouts *to, void *session,
+                     const HttpTimeouts *to, void *session, size_t max_body,
                      AiHttpResponse *resp, AiNetCancel *nc)
 {
-    int rc = ai_http_post_impl(url, headers, ct, body, body_len, to, session, resp, nc);
+    int rc = ai_http_post_impl(url, headers, ct, body, body_len, to, session, max_body, resp, nc);
     if (rc != 0 && resp) note_cancel(nc, resp->error, sizeof(resp->error));
     return rc;
 }
@@ -768,7 +776,7 @@ int ai_http_post(const char *url, const char * const *headers,
 {
     /* AI responses can take 60+ seconds: receive timeout 120 s */
     static const HttpTimeouts chat = { 0, 60000, 30000, 120000 };
-    return post_with(url, headers, "application/json", body, body_len, &chat, NULL, resp, nc);
+    return post_with(url, headers, "application/json", body, body_len, &chat, NULL, 0, resp, nc);
 }
 
 int ai_http_post_ct(const char *url, const char * const *headers,
@@ -776,12 +784,13 @@ int ai_http_post_ct(const char *url, const char * const *headers,
                     AiHttpResponse *resp, AiNetCancel *nc)
 {
     static const HttpTimeouts upload = { 10000, 10000, 30000, 60000 };
-    return post_with(url, headers, content_type, body, body_len, &upload, NULL, resp, nc);
+    return post_with(url, headers, content_type, body, body_len, &upload, NULL, 0, resp, nc);
 }
 
-int ai_http_post_ct_ex(void *session, const char *url, const char * const *headers,
-                       const char *content_type, const char *body, size_t body_len,
-                       int send_ms, int recv_ms, AiHttpResponse *resp, AiNetCancel *nc)
+int ai_http_post_ct_max(void *session, const char *url, const char * const *headers,
+                        const char *content_type, const char *body, size_t body_len,
+                        int send_ms, int recv_ms, size_t max_body,
+                        AiHttpResponse *resp, AiNetCancel *nc)
 {
     const HttpTimeouts to = { 10000, 10000, send_ms, recv_ms };
     if (!session) {
@@ -791,17 +800,15 @@ int ai_http_post_ct_ex(void *session, const char *url, const char * const *heade
         }
         return -1;
     }
-    return post_with(url, headers, content_type, body, body_len, &to, session, resp, nc);
+    return post_with(url, headers, content_type, body, body_len, &to, session, max_body, resp, nc);
 }
 
-int ai_http_get(const char *url, const char * const *headers,
-                AiHttpResponse *resp, AiNetCancel *nc)
+int ai_http_post_ct_ex(void *session, const char *url, const char * const *headers,
+                       const char *content_type, const char *body, size_t body_len,
+                       int send_ms, int recv_ms, AiHttpResponse *resp, AiNetCancel *nc)
 {
-    /* AI responses can take 60+ seconds; raise receive timeout to 120s */
-    static const HttpTimeouts chat = { 0, 60000, 30000, 120000 };
-    int rc = ai_http_get_impl(url, headers, &chat, NULL, 0, resp, nc);
-    if (rc != 0 && resp) note_cancel(nc, resp->error, sizeof(resp->error));
-    return rc;
+    return ai_http_post_ct_max(session, url, headers, content_type, body, body_len,
+                               send_ms, recv_ms, 0, resp, nc);
 }
 
 int ai_http_get_ex(void *session, const char *url, const char * const *headers,
@@ -861,104 +868,6 @@ int ai_http_post_stream_ex(void *session, const char *url, const char * const *h
 {
     return ai_http_post_stream_ct_ex(session, url, headers, "application/json", body, body_len,
                                      recv_ms, cb, userdata, status_out, error, error_size, nc);
-}
-
-#else /* !_WIN32 — stub for non-Windows builds */
-
-int ai_http_post(const char *url, const char * const *headers,
-                 const char *body, size_t body_len,
-                 AiHttpResponse *resp, AiNetCancel *nc)
-{
-    (void)url; (void)headers; (void)body; (void)body_len; (void)nc;
-    if (!resp) return -1;
-    memset(resp, 0, sizeof(*resp));
-    snprintf(resp->error, sizeof(resp->error), "HTTP not available on this platform");
-    return -1;
-}
-
-int ai_http_post_ct(const char *url, const char * const *headers,
-                    const char *content_type, const char *body, size_t body_len,
-                    AiHttpResponse *resp, AiNetCancel *nc)
-{
-    (void)url; (void)headers; (void)body; (void)body_len; (void)nc;
-    if (!resp) return -1;
-    memset(resp, 0, sizeof(*resp));
-    if (!content_type_ok(content_type)) {
-        snprintf(resp->error, sizeof(resp->error), "Invalid content type");
-        return -1;
-    }
-    snprintf(resp->error, sizeof(resp->error), "HTTP not available on this platform");
-    return -1;
-}
-
-int ai_http_post_ct_ex(void *session, const char *url, const char * const *headers,
-                       const char *content_type, const char *body, size_t body_len,
-                       int send_ms, int recv_ms, AiHttpResponse *resp, AiNetCancel *nc)
-{
-    (void)session; (void)send_ms; (void)recv_ms;
-    return ai_http_post_ct(url, headers, content_type, body, body_len, resp, nc);
-}
-
-int ai_http_get(const char *url, const char * const *headers,
-                AiHttpResponse *resp, AiNetCancel *nc)
-{
-    (void)url; (void)headers; (void)nc;
-    if (!resp) return -1;
-    memset(resp, 0, sizeof(*resp));
-    snprintf(resp->error, sizeof(resp->error), "HTTP not available on this platform");
-    return -1;
-}
-
-int ai_http_get_ex(void *session, const char *url, const char * const *headers,
-                   size_t max_body, int recv_ms, AiHttpResponse *resp, AiNetCancel *nc)
-{
-    (void)session; (void)max_body; (void)recv_ms;
-    return ai_http_get(url, headers, resp, nc);
-}
-
-int ai_http_post_stream(const char *url, const char * const *headers,
-                        const char *body, size_t body_len,
-                        AiStreamCallback cb, void *userdata,
-                        int *status_out, char *error, size_t error_size,
-                        AiNetCancel *nc)
-{
-    (void)url; (void)headers; (void)body; (void)body_len;
-    (void)cb; (void)userdata; (void)status_out; (void)nc;
-    if (error && error_size > 0)
-        snprintf(error, error_size, "HTTP not available on this platform");
-    return -1;
-}
-
-void ai_http_test_fail_redirect_policy(int on) { (void)on; }
-
-int ai_http_post_stream_ex(void *session, const char *url, const char * const *headers,
-                           const char *body, size_t body_len, int recv_ms,
-                           AiStreamCallback cb, void *userdata,
-                           int *status_out, char *error, size_t error_size,
-                           AiNetCancel *nc)
-{
-    return ai_http_post_stream_ct_ex(session, url, headers, "application/json", body, body_len,
-                                     recv_ms, cb, userdata, status_out, error, error_size, nc);
-}
-
-int ai_http_post_stream_ct_ex(void *session, const char *url, const char * const *headers,
-                              const char *content_type, const char *body, size_t body_len,
-                              int recv_ms, AiStreamCallback cb, void *userdata,
-                              int *status_out, char *error, size_t error_size,
-                              AiNetCancel *nc)
-{
-    (void)recv_ms;
-    if (status_out) *status_out = 0;
-    if (!session) {
-        if (error && error_size > 0) snprintf(error, error_size, "No session");
-        return -1;
-    }
-    if (!content_type_ok(content_type)) {
-        if (error && error_size > 0) snprintf(error, error_size, "Invalid content type");
-        return -1;
-    }
-    return ai_http_post_stream(url, headers, body, body_len, cb, userdata,
-                               status_out, error, error_size, nc);
 }
 
 #endif /* _WIN32 */

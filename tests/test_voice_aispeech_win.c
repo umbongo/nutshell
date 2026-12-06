@@ -22,6 +22,9 @@
 #include "voice_ledger.h"
 #include "voice_speak.h"
 #include "voice_net_win.h"
+#include "voice_lists_win.h"
+#include "voice_lists.h"
+#include "ai_netcancel.h"
 #include "voice_wavstream.h"
 #include "voice_aispeech.h"
 #include "ai_http.h"
@@ -1723,5 +1726,348 @@ int test_voice_ais_qwen_error_event(void)
     }
     if (h) hl_stop(h);
     va_end(w);
+    TEST_END();
+}
+
+/* ---- voice_lists_fetch: one block's lists against the loopback (refresh spec 5 to 7) ---- */
+
+#define VL_FIX(name) "tests/fixtures/voice_tts/provisional_list_" name ".json"
+#define VL_NOW 1800000000LL
+
+static HlAudio vl_audio(const char *path)
+{
+    HlAudio a;
+    memset(&a, 0, sizeof(a));
+    a.sse_file = path;
+    return a;
+}
+
+/* An ask by hand for a provider whose base is the loopback (Mistral's and ElevenLabs' are fixed). */
+static VoiceListAsk vl_ask(const char *provider, VoiceListRow row, int port)
+{
+    VoiceListAsk a;
+    memset(&a, 0, sizeof(a));
+    a.row = row;
+    snprintf(a.provider, sizeof(a.provider), "%s", provider);
+    snprintf(a.base, sizeof(a.base), "http://127.0.0.1:%d/v1", port);
+    snprintf(a.target_url, sizeof(a.target_url), "http://127.0.0.1:%d/v1/audio/speech", port);
+    snprintf(a.host, sizeof(a.host), "127.0.0.1:%d", port);
+    return a;
+}
+
+static void vl_free(VoiceList out[VL_ROW_COUNT])
+{
+    for (int i = 0; i < VL_ROW_COUNT; i++) voice_list_free(&out[i]);
+}
+
+int test_voice_lists_fetch_200(void)
+{
+    TEST_BEGIN();
+    va_gates(1);
+    voice_net_test_reset_count();
+    HlAudio fa = vl_audio(VL_FIX("openai_models"));
+    HttpLoop *h = hl_start(HLS_JSON, &fa);
+    ASSERT_NOT_NULL(h);
+    Settings *s = (Settings *)calloc(1, sizeof(*s));
+    ASSERT_NOT_NULL(s);
+    if (h && s) {
+        snprintf(s->voice_tts_url, sizeof(s->voice_tts_url), "http://127.0.0.1:%d/v1", hl_port(h));
+        VoiceAisTarget t;
+        memset(&t, 0, sizeof(t));
+        snprintf(t.url, sizeof(t.url), "http://127.0.0.1:%d/v1/audio/speech", hl_port(h));
+        snprintf(t.provider, sizeof(t.provider), "custom");
+        snprintf(t.host, sizeof(t.host), "127.0.0.1:%d", hl_port(h));
+        VoiceListAsk a;
+        ASSERT_EQ(voice_list_ask_tts(s, &t, VL_ROW_TTS_MODEL, &a), 1);
+        VoiceList out[VL_ROW_COUNT];
+        VoiceListResult res[VL_ROW_COUNT];
+        memset(out, 0, sizeof(out));
+        ASSERT_EQ(voice_lists_fetch(&a, 1, "test-key-0000", VL_NOW, out, res, NULL), 0);
+        ASSERT_EQ((int)res[VL_ROW_TTS_MODEL].o, (int)VLR_OK);
+        ASSERT_EQ(res[VL_ROW_TTS_MODEL].status, 200);
+        ASSERT_EQ((long)res[VL_ROW_TTS_MODEL].count, 13L);       /* the fixture's 13 ids; Custom keeps all */
+        ASSERT_EQ((long)out[VL_ROW_TTS_MODEL].n, 13L);
+        ASSERT_EQ((int)res[VL_ROW_TTS_VOICE].o, (int)VLR_NA);
+        const char *head = hl_request_head(h);
+        ASSERT_TRUE(strncmp(head, "GET /v1/models ", 15) == 0);
+        ASSERT_TRUE(strstr(head, "Authorization: Bearer test-key-0000") != NULL);
+        ASSERT_EQ(hl_requests(h), 1);
+        ASSERT_EQ((int)voice_net_open_count(), 1);
+        vl_free(out);
+    }
+    free(s);
+    if (h) hl_stop(h);
+    va_gates(0);
+    TEST_END();
+}
+
+int test_voice_lists_fetch_no_key(void)
+{
+    TEST_BEGIN();
+    va_gates(1);
+    HlAudio fa = vl_audio(VL_FIX("openai_models"));
+    HttpLoop *h = hl_start(HLS_JSON, &fa);
+    ASSERT_NOT_NULL(h);
+    if (h) {
+        VoiceListAsk a = vl_ask("custom", VL_ROW_TTS_MODEL, hl_port(h));
+        VoiceList out[VL_ROW_COUNT];
+        VoiceListResult res[VL_ROW_COUNT];
+        memset(out, 0, sizeof(out));
+        ASSERT_EQ(voice_lists_fetch(&a, 1, "", VL_NOW, out, res, NULL), 0);
+        ASSERT_EQ((int)res[VL_ROW_TTS_MODEL].o, (int)VLR_OK);
+        ASSERT_TRUE(strstr(hl_request_head(h), "Authorization") == NULL);
+        vl_free(out);
+        hl_stop(h);
+    }
+    va_gates(0);
+    TEST_END();
+}
+
+int test_voice_lists_fetch_401_stops(void)
+{
+    TEST_BEGIN();
+    va_gates(1);
+    HttpLoop *h = hl_start(HLS_401, NULL);
+    ASSERT_NOT_NULL(h);
+    if (h) {
+        VoiceListAsk asks[2] = {vl_ask("mistral", VL_ROW_TTS_MODEL, hl_port(h)),
+                                vl_ask("mistral", VL_ROW_TTS_VOICE, hl_port(h))};
+        VoiceList out[VL_ROW_COUNT];
+        VoiceListResult res[VL_ROW_COUNT];
+        memset(out, 0, sizeof(out));
+        ASSERT_EQ(voice_lists_fetch(asks, 2, "bad-key", VL_NOW, out, res, NULL), 0);
+        ASSERT_EQ((int)res[VL_ROW_TTS_MODEL].o, (int)VLR_KEY);
+        ASSERT_EQ(res[VL_ROW_TTS_MODEL].status, 401);
+        ASSERT_EQ((int)res[VL_ROW_TTS_VOICE].o, (int)VLR_NA);
+        ASSERT_EQ(hl_requests(h), 1);                          /* the voice row was never asked */
+        vl_free(out);
+        hl_stop(h);
+    }
+    va_gates(0);
+    TEST_END();
+}
+
+int test_voice_lists_fetch_302(void)
+{
+    TEST_BEGIN();
+    va_gates(1);
+    HttpLoop *h = hl_start(HLS_302, NULL);
+    ASSERT_NOT_NULL(h);
+    if (h) {
+        VoiceListAsk a = vl_ask("custom", VL_ROW_TTS_MODEL, hl_port(h));
+        VoiceList out[VL_ROW_COUNT];
+        VoiceListResult res[VL_ROW_COUNT];
+        memset(out, 0, sizeof(out));
+        ASSERT_EQ(voice_lists_fetch(&a, 1, "k", VL_NOW, out, res, NULL), 0);
+        ASSERT_EQ((int)res[VL_ROW_TTS_MODEL].o, (int)VLR_NOLIST);
+        ASSERT_EQ(res[VL_ROW_TTS_MODEL].status, 302);
+        Sleep(100);                                           /* a followed redirect would be in by now */
+        ASSERT_EQ(hl_requests(h), 1);
+        vl_free(out);
+        hl_stop(h);
+    }
+    va_gates(0);
+    TEST_END();
+}
+
+/* ElevenLabs' voices fixture always says has_more with the same token: 10 requests, then it stops;
+ * the same three voices on every page are one page's worth. */
+int test_voice_lists_fetch_page_cap(void)
+{
+    TEST_BEGIN();
+    va_gates(1);
+    HlAudio fa = vl_audio(VL_FIX("eleven_voices"));
+    HttpLoop *h = hl_start(HLS_JSON, &fa);
+    ASSERT_NOT_NULL(h);
+    if (h) {
+        VoiceListAsk a = vl_ask("elevenlabs", VL_ROW_TTS_VOICE, hl_port(h));
+        VoiceList out[VL_ROW_COUNT];
+        VoiceListResult res[VL_ROW_COUNT];
+        memset(out, 0, sizeof(out));
+        ASSERT_EQ(voice_lists_fetch(&a, 1, "k", VL_NOW, out, res, NULL), 0);
+        ASSERT_EQ(hl_requests(h), VL_MAX_PAGES);
+        ASSERT_EQ((int)res[VL_ROW_TTS_VOICE].o, (int)VLR_OK);
+        ASSERT_EQ((long)res[VL_ROW_TTS_VOICE].count, 3L);
+        ASSERT_TRUE(strstr(hl_request_head(h), "next_page_token=") != NULL);
+        vl_free(out);
+        hl_stop(h);
+    }
+    va_gates(0);
+    TEST_END();
+}
+
+int test_voice_lists_fetch_gate_off(void)
+{
+    TEST_BEGIN();
+    ai_gate_set_enabled(1);
+    voice_gate_set_enabled(0);
+    voice_net_test_reset_count();
+    HlAudio fa = vl_audio(VL_FIX("openai_models"));
+    HttpLoop *h = hl_start(HLS_JSON, &fa);
+    ASSERT_NOT_NULL(h);
+    if (h) {
+        VoiceListAsk asks[2] = {vl_ask("custom", VL_ROW_TTS_MODEL, hl_port(h)),
+                                vl_ask("openai", VL_ROW_STT_MODEL, hl_port(h))};
+        VoiceList out[VL_ROW_COUNT];
+        VoiceListResult res[VL_ROW_COUNT];
+        memset(out, 0, sizeof(out));
+        ASSERT_EQ(voice_lists_fetch(asks, 2, "k", VL_NOW, out, res, NULL), -1);
+        ASSERT_EQ((int)res[VL_ROW_TTS_MODEL].o, (int)VLR_NET);
+        ASSERT_STR_EQ(res[VL_ROW_TTS_MODEL].detail, "Voice is turned off.");
+        ASSERT_EQ((int)res[VL_ROW_STT_MODEL].o, (int)VLR_NET);
+        ASSERT_EQ((int)res[VL_ROW_STT_LIVE].o, (int)VLR_NET);
+        ASSERT_EQ((int)res[VL_ROW_TTS_VOICE].o, (int)VLR_NA);
+        ASSERT_EQ((int)voice_net_open_count(), 0);
+        Sleep(100);
+        ASSERT_EQ(hl_requests(h), 0);
+        vl_free(out);
+        hl_stop(h);
+    }
+    va_gates(0);
+    TEST_END();
+}
+
+/* A 2xx that is not the row's shape is "could not be read", not a working key with no entries. */
+int test_voice_lists_fetch_bad_shape(void)
+{
+    TEST_BEGIN();
+    va_gates(1);
+    HlAudio fa = vl_audio(VL_FIX("eleven_voices"));          /* an object with no "data" array */
+    HttpLoop *h = hl_start(HLS_JSON, &fa);
+    ASSERT_NOT_NULL(h);
+    if (h) {
+        VoiceListAsk a = vl_ask("custom", VL_ROW_TTS_MODEL, hl_port(h));
+        VoiceList out[VL_ROW_COUNT];
+        VoiceListResult res[VL_ROW_COUNT];
+        memset(out, 0, sizeof(out));
+        ASSERT_EQ(voice_lists_fetch(&a, 1, "k", VL_NOW, out, res, NULL), 0);
+        ASSERT_EQ((int)res[VL_ROW_TTS_MODEL].o, (int)VLR_BAD);
+        ASSERT_EQ((long)out[VL_ROW_TTS_MODEL].n, 0L);
+        vl_free(out);
+        hl_stop(h);
+    }
+    va_gates(0);
+    TEST_END();
+}
+
+/* SiliconFlow's second pass (the speech-to-text models it subtracts) fails: the row fails with it,
+ * so the speech-to-text models never stay in the speech list; the seeds are kept and the status
+ * line says why. */
+int test_voice_lists_fetch_siliconflow_second_pass_fails(void)
+{
+    TEST_BEGIN();
+    va_gates(1);
+    HlAudio fa = vl_audio(VL_FIX("siliconflow_audio"));
+    HttpLoop *h = hl_start(HLS_JSON_THEN_500, &fa);
+    ASSERT_NOT_NULL(h);
+    if (h) {
+        VoiceListAsk a = vl_ask("siliconflow", VL_ROW_TTS_MODEL, hl_port(h));
+        VoiceList out[VL_ROW_COUNT];
+        VoiceListResult res[VL_ROW_COUNT];
+        memset(out, 0, sizeof(out));
+        ASSERT_EQ(voice_lists_fetch(&a, 1, "k", VL_NOW, out, res, NULL), 0);
+        ASSERT_EQ(hl_requests(h), 2);
+        ASSERT_EQ((int)res[VL_ROW_TTS_MODEL].o, (int)VLR_BUSY);
+        ASSERT_EQ(res[VL_ROW_TTS_MODEL].status, 500);
+        ASSERT_EQ((long)out[VL_ROW_TTS_MODEL].n, 0L);
+        vl_free(out);
+        hl_stop(h);
+    }
+    va_gates(0);
+    TEST_END();
+}
+
+/* The speech-to-text ask fills both of its rows from one request. */
+int test_voice_lists_fetch_stt_two_rows(void)
+{
+    TEST_BEGIN();
+    va_gates(1);
+    HlAudio fa = vl_audio(VL_FIX("openai_models"));
+    HttpLoop *h = hl_start(HLS_JSON, &fa);
+    ASSERT_NOT_NULL(h);
+    if (h) {
+        VoiceListAsk a = vl_ask("openai", VL_ROW_STT_MODEL, hl_port(h));
+        VoiceList out[VL_ROW_COUNT];
+        VoiceListResult res[VL_ROW_COUNT];
+        memset(out, 0, sizeof(out));
+        ASSERT_EQ(voice_lists_fetch(&a, 1, "k", VL_NOW, out, res, NULL), 0);
+        ASSERT_EQ(hl_requests(h), 1);
+        ASSERT_EQ((int)res[VL_ROW_STT_MODEL].o, (int)VLR_OK);
+        ASSERT_EQ((int)res[VL_ROW_STT_LIVE].o, (int)VLR_OK);
+        ASSERT_TRUE(out[VL_ROW_STT_MODEL].n > 0);
+        ASSERT_TRUE(out[VL_ROW_STT_LIVE].n > 0);
+        ASSERT_EQ((long)res[VL_ROW_STT_MODEL].count, (long)out[VL_ROW_STT_MODEL].n);
+        ASSERT_EQ((long)res[VL_ROW_STT_LIVE].count, (long)out[VL_ROW_STT_LIVE].n);
+        vl_free(out);
+        hl_stop(h);
+    }
+    va_gates(0);
+    TEST_END();
+}
+
+typedef struct {
+    const VoiceListAsk *a;
+    VoiceList *out;
+    VoiceListResult *res;
+    AiNetCancel *nc;
+    int rc;
+} VlJob;
+
+static DWORD WINAPI vl_job_thread(LPVOID p)
+{
+    VlJob *j = (VlJob *)p;
+    j->rc = voice_lists_fetch(j->a, 1, "k", VL_NOW, j->out, j->res, j->nc);
+    return 0;
+}
+
+/* A server that never answers: the cancel fired from another thread ends the fetch inside 5 s. */
+int test_voice_lists_fetch_cancel(void)
+{
+    TEST_BEGIN();
+    int skipped = 0;
+    va_gates(1);
+    HttpLoop *h = hl_start(HLS_HANG, NULL);
+    ASSERT_NOT_NULL(h);
+    if (h) {
+        VoiceListAsk a = vl_ask("custom", VL_ROW_TTS_MODEL, hl_port(h));
+        VoiceList out[VL_ROW_COUNT];
+        VoiceListResult res[VL_ROW_COUNT];
+        memset(out, 0, sizeof(out));
+        AiNetCancel nc;
+        ai_nc_init(&nc);
+        VlJob job = {&a, out, res, &nc, 99};
+        HANDLE th = CreateThread(NULL, 0, vl_job_thread, &job, 0, NULL);
+        ASSERT_TRUE(th != NULL);
+        if (th) {
+            ULONGLONG end = GetTickCount64() + 3000;
+            while (hl_requests(h) < 1 && GetTickCount64() < end) Sleep(10);
+            ASSERT_EQ(hl_requests(h), 1);
+            Sleep(100);
+            const ULONGLONG t0 = GetTickCount64();
+            ai_nc_fire(&nc);
+            if (WaitForSingleObject(th, 5000) != WAIT_OBJECT_0) {
+                if (vr_under_wine()) {
+                    skipped = 1;              /* Wine does not wake a blocked WinHTTP call */
+                    hl_stop(h);               /* closing the server side frees it */
+                    h = NULL;
+                    (void)WaitForSingleObject(th, 40000);
+                } else {
+                    ASSERT_TRUE(0);           /* the cancel did not end the fetch */
+                    hl_stop(h);
+                    h = NULL;
+                    (void)WaitForSingleObject(th, 40000);
+                }
+            } else {
+                ASSERT_TRUE(GetTickCount64() - t0 < 5000);
+                ASSERT_EQ(job.rc, 0);
+                ASSERT_EQ((int)res[VL_ROW_TTS_MODEL].o, (int)VLR_CANCELLED);
+            }
+            CloseHandle(th);
+        }
+        vl_free(out);
+        if (h) hl_stop(h);
+    }
+    va_gates(0);
+    if (skipped) TEST_SKIP("Wine does not abort a synchronous WinHTTP call");
     TEST_END();
 }
