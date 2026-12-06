@@ -22,7 +22,7 @@ static const char *const k_mistral_voices[] = {
 static const char *const k_custom_models[] = {"kokoro", NULL};
 static const char *const k_custom_voices[] = {"bf_emma", "af_heart", NULL};
 
-static const char *const k_openai_models[] = {"gpt-4o-mini-tts", "tts-1", "tts-1-hd", NULL};
+static const char *const k_openai_models[] = {"gpt-4o-mini-tts", NULL};
 static const char *const k_openai_voices[] = {"marin", "cedar", "coral", "alloy", NULL};
 static const char *const k_silicon_models[] = {
     "FunAudioLLM/CosyVoice2-0.5B", "fishaudio/fish-speech-1.5", "IndexTeam/IndexTTS-2", NULL};

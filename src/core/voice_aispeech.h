@@ -40,7 +40,7 @@ const VoiceAisProvider *voice_ais_provider_find(const char *id);   /* NULL for a
 typedef struct {
     char url[512];                   /* the full endpoint */
     char model[CFG_STR_MAX];
-    char voice[64];
+    char voice[128];
     char style[1024];                /* the typed style, for an entry with p->style */
     char provider[16];               /* "mistral" "custom" "openai" "azure" ... */
     char lang[16];                   /* Azure: the voice's locale, "en-US" when it has none */

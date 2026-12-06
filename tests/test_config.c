@@ -3628,6 +3628,26 @@ int test_config_voice_tts_base_roundtrip(void)
     TEST_END();
 }
 
+int test_config_voice_ai_voice_69_roundtrip(void)
+{
+    TEST_BEGIN();
+    static const char id[] = "speech:your-voice-name:cm04pf7az00061413w7kz5qxs:mjtkgbyuunvtybnsvbxd";
+    ASSERT_EQ(strlen(id), (size_t)69);
+    ASSERT_TRUE(sizeof(((Settings *)0)->voice_ai_voice) >= 128);
+    Config *cfg = config_new_default();
+    const char *volatile idp = id;      /* the field's size is the test, not the compiler's */
+    snprintf(cfg->settings.voice_ai_voice, sizeof cfg->settings.voice_ai_voice, "%s", idp);
+    ASSERT_STR_EQ(cfg->settings.voice_ai_voice, id);
+    ASSERT_EQ(config_save(cfg, TMP_CFG), 0);
+    config_free(cfg);
+    Config *back = config_load(TMP_CFG);
+    ASSERT_NOT_NULL(back);
+    ASSERT_STR_EQ(back->settings.voice_ai_voice, id);
+    config_free(back);
+    remove(TMP_CFG);
+    TEST_END();
+}
+
 int test_config_voice_tts_base_kept_at_load(void)
 {
     TEST_BEGIN();

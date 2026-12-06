@@ -389,3 +389,23 @@ int test_vais_shape_decoder(void)
     ASSERT_EQ(voice_ais_shape_decoder(VAIS_SHAPE_AZURE), VWS_RAW_NONE);
     TEST_END();
 }
+
+/* Maintainer ruling 2026-12-06: a 69-byte SiliconFlow uploaded voice id reaches the body whole. */
+int test_vais_body_siliconflow_uploaded_voice_69(void)
+{
+    TEST_BEGIN();
+    static const char id[] = "speech:your-voice-name:cm04pf7az00061413w7kz5qxs:mjtkgbyuunvtybnsvbxd";
+    Settings s;
+    VoiceAisTarget t;
+    shapes_settings(&s, "siliconflow", "FunAudioLLM/CosyVoice2-0.5B", id, "");
+    ASSERT_STR_EQ(s.voice_ai_voice, id);
+    ASSERT_EQ(voice_ais_resolve(&s, &t, NULL, 0), 1);
+    ASSERT_STR_EQ(t.voice, id);
+    char *b = voice_ais_body(&t, "Hi", 2, NULL);
+    ASSERT_NOT_NULL(b);
+    if (b) {
+        ASSERT_TRUE(strstr(b, "\"voice\":\"speech:your-voice-name:cm04pf7az00061413w7kz5qxs:mjtkgbyuunvtybnsvbxd\",") != NULL);
+        free(b);
+    }
+    TEST_END();
+}

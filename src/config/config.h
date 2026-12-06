@@ -117,7 +117,7 @@ typedef struct Settings {
     char tts_api_key[CFG_STR_MAX];       /* DPAPI; the plaintext on disk is "<binding>\n<key>" */
     char tts_api_key_for[CFG_STR_MAX];   /* runtime only, never a JSON key: the binding read with the key */
     char tts_api_key_enc_preserved[CFG_BLOB_MAX]; /* same contract as ai_api_key_enc_preserved */
-    char voice_ai_voice[64];             /* empty = the provider's default */
+    char voice_ai_voice[128];            /* empty = the provider's default */
     char voice_ai_tts_model[CFG_STR_MAX];/* empty = the provider's default */
     char voice_ai_style[1024];           /* accent and style instructions, default empty */
 } Settings;

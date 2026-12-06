@@ -1910,6 +1910,48 @@ int test_vais_eleven_voice_refused(void)
     TEST_END();
 }
 
+int test_vais_openai_model_seeds(void)
+{
+    TEST_BEGIN();
+    const VoiceAisProvider *o = voice_ais_provider_find("openai");
+    ASSERT_NOT_NULL(o);
+    if (o) {
+        ASSERT_STR_EQ(o->models[0], "gpt-4o-mini-tts");
+        ASSERT_NULL(o->models[1]);
+        ASSERT_STR_EQ(o->voices[0], "marin");
+    }
+    /* a typed classic model still resolves, with a classic voice */
+    static Settings s;
+    VoiceAisTarget t;
+    base_settings(&s);
+    snprintf(s.voice_tts_provider, sizeof s.voice_tts_provider, "openai");
+    snprintf(s.voice_ai_tts_model, sizeof s.voice_ai_tts_model, "tts-1");
+    snprintf(s.voice_ai_voice, sizeof s.voice_ai_voice, "alloy");
+    snprintf(s.stt_api_key, sizeof s.stt_api_key, "k");     /* OpenAI shares the STT key */
+    ASSERT_EQ(voice_ais_resolve(&s, &t, NULL, 0), 1);
+    ASSERT_STR_EQ(t.model, "tts-1");
+    ASSERT_STR_EQ(t.voice, "alloy");
+    TEST_END();
+}
+
+int test_vais_eleven_voice_64_refused(void)
+{
+    TEST_BEGIN();
+    static Settings s;
+    VoiceAisTarget t;
+    char err[200] = "";
+    ASSERT_TRUE(sizeof s.voice_ai_voice >= 128);
+    base_settings(&s);
+    snprintf(s.voice_tts_provider, sizeof s.voice_tts_provider, "elevenlabs");
+    snprintf(s.tts_api_key, sizeof s.tts_api_key, "xi-key");
+    memset(s.voice_ai_voice, 'a', 64);
+    s.voice_ai_voice[64] = '\0';
+    voice_ais_binding(&s, s.tts_api_key_for, sizeof s.tts_api_key_for);
+    ASSERT_EQ(voice_ais_resolve(&s, &t, err, sizeof err), 0);
+    ASSERT_STR_EQ(err, "Enter an ElevenLabs voice ID");
+    TEST_END();
+}
+
 int test_vais_eleven_pasted_endpoint(void)
 {
     TEST_BEGIN();

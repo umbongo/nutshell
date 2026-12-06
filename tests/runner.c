@@ -3428,6 +3428,10 @@ int test_vais_415_fatal(void);
 int test_vais_eleven_resolve(void);
 int test_vais_eleven_voice_refused(void);
 int test_vais_eleven_pasted_endpoint(void);
+int test_vais_openai_model_seeds(void);
+int test_vais_eleven_voice_64_refused(void);
+int test_config_voice_ai_voice_69_roundtrip(void);
+int test_vais_body_siliconflow_uploaded_voice_69(void);
 /* test_voice_ais_shapes.c */
 int test_vais_body_eleven(void);
 int test_vais_body_eleven_nasty(void);
@@ -9943,6 +9947,10 @@ int main(void) {
     failed += test_vais_eleven_resolve();
     failed += test_vais_eleven_voice_refused();
     failed += test_vais_eleven_pasted_endpoint();
+    failed += test_vais_openai_model_seeds();
+    failed += test_vais_eleven_voice_64_refused();
+    failed += test_config_voice_ai_voice_69_roundtrip();
+    failed += test_vais_body_siliconflow_uploaded_voice_69();
     failed += test_selftest_all_configs_clean();
     failed += test_framework_skip_after_failure_fails();
     failed += test_selftest_configs_complete();
