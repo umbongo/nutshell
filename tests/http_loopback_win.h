@@ -35,6 +35,7 @@ enum {
     HLS_NOTWAV,         /* 200 audio/mpeg whose body is an ID3 tag (HlAudio.sse_file: unused) */
     HLS_500_ENDLESS,    /* 500 with a body that never ends (until the client goes away or hl_stop) */
     HLS_SSE_KEEPALIVE,  /* 200 text/event-stream, then a keep-alive comment every 50 ms (no audio) until the client goes away or hl_stop */
+    HLS_PCM16,          /* 200 application/octet-stream: the HlAudio samples as raw 16-bit LE PCM at 24 kHz, no header, the same writes as HLS_WAV */
     HLS_TRICKLE_HEAD    /* answers one byte of the response head every 100 ms, for up to a minute (until the client goes away or hl_stop) */
 };
 

@@ -38,7 +38,7 @@
 #define VOICE_WAVS_TRAILER_MAX 65536u
 
 typedef enum { VWS_HEADER = 0, VWS_DATA, VWS_ERROR } VoiceWavState;
-typedef enum { VWS_RAW_NONE = 0, VWS_RAW_F32_MONO } VoiceWavRaw;
+typedef enum { VWS_RAW_NONE = 0, VWS_RAW_F32_MONO, VWS_RAW_S16_MONO } VoiceWavRaw;
 
 typedef struct {
     VoiceWavState state;

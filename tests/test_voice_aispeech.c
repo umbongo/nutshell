@@ -1857,6 +1857,90 @@ int test_vais_azure_region_edit_asks_key(void)
     TEST_END();
 }
 
+int test_vais_eleven_resolve(void)
+{
+    TEST_BEGIN();
+    static Settings s;
+    VoiceAisTarget t;
+    char err[200] = "";
+    base_settings(&s);
+    snprintf(s.voice_tts_provider, sizeof s.voice_tts_provider, "elevenlabs");
+    snprintf(s.tts_api_key, sizeof s.tts_api_key, "xi-key");
+    voice_ais_binding(&s, s.tts_api_key_for, sizeof s.tts_api_key_for);
+    ASSERT_EQ(voice_ais_resolve(&s, &t, err, sizeof err), 1);
+    ASSERT_STR_EQ(t.url, "https://api.elevenlabs.io/v1/text-to-speech/6WwXjDDEMyNmFG95zycZ/"
+                         "stream?output_format=pcm_24000");
+    ASSERT_STR_EQ(t.host, "api.elevenlabs.io");
+    ASSERT_STR_EQ(t.voice, "6WwXjDDEMyNmFG95zycZ");
+    ASSERT_STR_EQ(t.model, "eleven_flash_v2_5");
+    ASSERT_EQ(t.shape, VAIS_SHAPE_ELEVEN);
+    ASSERT_EQ(t.auth, VAIS_AUTH_XI);
+    ASSERT_EQ(t.send_instructions, 0);
+    snprintf(s.voice_ai_voice, sizeof s.voice_ai_voice, "Ab_9-z");
+    ASSERT_EQ(voice_ais_resolve(&s, &t, err, sizeof err), 1);
+    ASSERT_STR_EQ(t.url, "https://api.elevenlabs.io/v1/text-to-speech/Ab_9-z/"
+                         "stream?output_format=pcm_24000");
+    TEST_END();
+}
+
+int test_vais_eleven_voice_refused(void)
+{
+    TEST_BEGIN();
+    static Settings s;
+    VoiceAisTarget t;
+    char err[200];
+    const char *bad[] = {"a/b", "a?b", "a b", "a%2F", "a.b", "a\xC3\xA9"};
+    base_settings(&s);
+    snprintf(s.voice_tts_provider, sizeof s.voice_tts_provider, "elevenlabs");
+    snprintf(s.tts_api_key, sizeof s.tts_api_key, "xi-key");
+    for (size_t i = 0; i < sizeof bad / sizeof bad[0]; i++) {
+        snprintf(s.voice_ai_voice, sizeof s.voice_ai_voice, "%s", bad[i]);
+        voice_ais_binding(&s, s.tts_api_key_for, sizeof s.tts_api_key_for);
+        err[0] = '\0';
+        ASSERT_EQ(voice_ais_resolve(&s, &t, err, sizeof err), 0);
+        ASSERT_STR_EQ(err, "Enter an ElevenLabs voice ID");
+    }
+    /* The setting holds 63 characters at most (char[64]), so 63 is the longest ID that can
+     * arrive and a 64-character one is cut to it before resolve sees it. */
+    memset(s.voice_ai_voice, 'a', 63);
+    s.voice_ai_voice[63] = '\0';
+    voice_ais_binding(&s, s.tts_api_key_for, sizeof s.tts_api_key_for);
+    ASSERT_EQ(voice_ais_resolve(&s, &t, err, sizeof err), 1);
+    ASSERT_EQ(strlen(t.voice), (size_t)63);
+    TEST_END();
+}
+
+int test_vais_eleven_pasted_endpoint(void)
+{
+    TEST_BEGIN();
+    static Settings s;
+    VoiceAisTarget t;
+    char err[200] = "";
+    base_settings(&s);
+    snprintf(s.voice_tts_provider, sizeof s.voice_tts_provider, "elevenlabs");
+    snprintf(s.tts_api_key, sizeof s.tts_api_key, "xi-key");
+    snprintf(s.voice_tts_base, sizeof s.voice_tts_base,
+             "https://api.elevenlabs.io/v1/text-to-speech/XYZ/stream?output_format=pcm_24000");
+    voice_ais_binding(&s, s.tts_api_key_for, sizeof s.tts_api_key_for);
+    ASSERT_STR_EQ(s.tts_api_key_for, "elevenlabs");
+    ASSERT_EQ(voice_ais_resolve(&s, &t, err, sizeof err), 1);
+    ASSERT_STR_EQ(t.url, "https://api.elevenlabs.io/v1/text-to-speech/6WwXjDDEMyNmFG95zycZ/"
+                         "stream?output_format=pcm_24000");
+    voice_ais_save_normalise(&s);
+    ASSERT_STR_EQ(s.voice_tts_base, "");
+    /* a path that ends at the speech endpoint, with or without its slash, is cut too */
+    char o[512];
+    ASSERT_EQ(voice_ais_base_normalise("https://api.elevenlabs.io/v1/text-to-speech/",
+                                       "/text-to-speech/{voice}/stream?output_format=pcm_24000",
+                                       0, o, sizeof o), 1);
+    ASSERT_STR_EQ(o, "https://api.elevenlabs.io/v1");
+    ASSERT_EQ(voice_ais_base_normalise("https://api.elevenlabs.io/v1/text-to-speech",
+                                       "/text-to-speech/{voice}/stream?output_format=pcm_24000",
+                                       0, o, sizeof o), 1);
+    ASSERT_STR_EQ(o, "https://api.elevenlabs.io/v1");
+    TEST_END();
+}
+
 int test_vais_415_fatal(void)
 {
     TEST_BEGIN();

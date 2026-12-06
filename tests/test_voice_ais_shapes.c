@@ -333,3 +333,59 @@ int test_vais_content_type(void)
     ASSERT_STR_EQ(voice_ais_shape_content_type(VAIS_SHAPE_ELEVEN), "application/json");
     TEST_END();
 }
+
+/* ---- ElevenLabs: the JSON body and the raw PCM decoder mode ---- */
+
+int test_vais_body_eleven(void)
+{
+    TEST_BEGIN();
+    Settings s;
+    VoiceAisTarget t;
+    shapes_settings(&s, "elevenlabs", "", "", "");
+    ASSERT_EQ(voice_ais_resolve(&s, &t, NULL, 0), 1);
+    size_t n = 0;
+    char *b = voice_ais_body(&t, "Hello.", 6, &n);
+    ASSERT_NOT_NULL(b);
+    if (b) {
+        ASSERT_STR_EQ(b, "{\"text\":\"Hello.\",\"model_id\":\"eleven_flash_v2_5\"}");
+        ASSERT_EQ(n, strlen(b));
+        free(b);
+    }
+    /* the brackets map as everywhere else; the style is never sent */
+    snprintf(s.voice_ai_style, sizeof s.voice_ai_style, "calm");
+    ASSERT_EQ(voice_ais_resolve(&s, &t, NULL, 0), 1);
+    b = voice_ais_body(&t, "a [b] c", 7, NULL);
+    ASSERT_NOT_NULL(b);
+    if (b) {
+        ASSERT_STR_EQ(b, "{\"text\":\"a (b) c\",\"model_id\":\"eleven_flash_v2_5\"}");
+        free(b);
+    }
+    TEST_END();
+}
+
+int test_vais_body_eleven_nasty(void)
+{
+    TEST_BEGIN();
+    Settings s;
+    VoiceAisTarget t;
+    shapes_settings(&s, "elevenlabs", "", "", "");
+    ASSERT_EQ(voice_ais_resolve(&s, &t, NULL, 0), 1);
+    char *b = voice_ais_body(&t, k_nasty, sizeof k_nasty - 1, NULL);
+    ASSERT_NOT_NULL(b);
+    if (b) {
+        ASSERT_TRUE(strstr(b, "{\"text\":\"He said \\\"hi\\\" \\\\ \\u0001\\t & <b> 'q' (x) "
+                              "caf\xC3\xA9 \xE4\xBD\xA0\xE5\xA5\xBD\",\"model_id\":") != NULL);
+        free(b);
+    }
+    TEST_END();
+}
+
+int test_vais_shape_decoder(void)
+{
+    TEST_BEGIN();
+    ASSERT_EQ(voice_ais_shape_decoder(VAIS_SHAPE_ELEVEN), VWS_RAW_S16_MONO);
+    ASSERT_EQ(voice_ais_shape_decoder(VAIS_SHAPE_OPENAI), VWS_RAW_NONE);
+    ASSERT_EQ(voice_ais_shape_decoder(VAIS_SHAPE_MISTRAL), VWS_RAW_NONE);
+    ASSERT_EQ(voice_ais_shape_decoder(VAIS_SHAPE_AZURE), VWS_RAW_NONE);
+    TEST_END();
+}

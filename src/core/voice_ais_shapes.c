@@ -85,6 +85,12 @@ char *voice_ais_body(const VoiceAisTarget *t, const char *text, size_t len, size
             out_lit(&o, "'>");
             out_xml(&o, mapped, len);
             out_lit(&o, "</voice></speak>");
+        } else if (t->shape == VAIS_SHAPE_ELEVEN) {
+            out_lit(&o, "{\"text\":");
+            out_str(&o, mapped, len);
+            out_lit(&o, ",\"model_id\":");
+            out_str(&o, t->model, model_len);
+            out_lit(&o, "}");
         } else if (t->shape == VAIS_SHAPE_MISTRAL) {
             out_lit(&o, "{\"model\":");
             out_str(&o, t->model, model_len);
@@ -204,4 +210,9 @@ int voice_ais_voice_locale(const char *voice, char *out, size_t cap)
     memcpy(out, voice, n);
     out[n] = '\0';
     return 1;
+}
+
+VoiceWavRaw voice_ais_shape_decoder(VoiceAisShape shape)
+{
+    return shape == VAIS_SHAPE_ELEVEN ? VWS_RAW_S16_MONO : VWS_RAW_NONE;
 }

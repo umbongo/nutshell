@@ -32,11 +32,19 @@ static const char *const k_azure_voices[] = {
     "en-GB-SoniaNeural", "en-GB-RyanNeural", "en-GB-Ada:DragonHDLatestNeural",
     "en-US-AvaMultilingualNeural", "zh-CN-XiaoxiaoNeural", "zh-CN-YunxiNeural", NULL};
 
+static const char *const k_eleven_models[] = {
+    "eleven_flash_v2_5", "eleven_v4", "eleven_multilingual_v2", NULL};
+static const char *const k_eleven_voices[] = {
+    "6WwXjDDEMyNmFG95zycZ", "WQP7cQUF5aAS6Axh5yaa", "BFd5oBc2DDna33pSi4Gf", NULL};
+
 static const VoiceAisProvider k_providers[] = {
     {"mistral", "Mistral", "https://api.mistral.ai/v1", SPEECH_SUFFIX, k_mistral_models,
      k_mistral_voices, VAIS_SHAPE_MISTRAL, VAIS_AUTH_BEARER, 1, 1, 0, 0},
     {"azure", "Azure AI Speech", "https://eastus.tts.speech.microsoft.com",
      "/cognitiveservices/v1", NULL, k_azure_voices, VAIS_SHAPE_AZURE, VAIS_AUTH_AZURE, 1, 0, 0, 0},
+    {"elevenlabs", "ElevenLabs", "https://api.elevenlabs.io/v1",
+     "/text-to-speech/{voice}/stream?output_format=pcm_24000", k_eleven_models, k_eleven_voices,
+     VAIS_SHAPE_ELEVEN, VAIS_AUTH_XI, 1, 1, 0, 0},
     {"openai", "OpenAI", "https://api.openai.com/v1", SPEECH_SUFFIX, k_openai_models,
      k_openai_voices, VAIS_SHAPE_OPENAI, VAIS_AUTH_BEARER, 1, 1, 1, VAIS_F_STYLE_GPT_ONLY},
     {"siliconflow", "SiliconFlow", "https://api.siliconflow.com/v1", SPEECH_SUFFIX,
@@ -152,15 +160,25 @@ int voice_ais_base_normalise(const char *in, const char *suffix, int canon, char
     for (size_t i = 0; i < auth_end; i++) buf[i] = (char)tolower((unsigned char)buf[i]);
     /* the endpoint tail: trailing '/', then the known speech and transcription suffixes, then
      * the provider's own */
-    while (n > auth_end && buf[n - 1] == '/') buf[--n] = '\0';
-    if (suffix && (strchr(suffix, '{') || strchr(suffix, '?'))) {
+    int templ = suffix && (strchr(suffix, '{') || strchr(suffix, '?'));
+    /* a template is searched for with its trailing '/', so that is stripped after the cut */
+    if (!templ)
+        while (n > auth_end && buf[n - 1] == '/') buf[--n] = '\0';
+    if (templ) {
         char fixed[128];
         size_t f = strcspn(suffix, "{?");
         if (f > 0 && f < sizeof fixed) {
             memcpy(fixed, suffix, f);
             fixed[f] = '\0';
             char *hit = strstr(buf + auth_end, fixed);
-            if (hit) { n = (size_t)(hit - buf); buf[n] = '\0'; }
+            if (hit) {
+                n = (size_t)(hit - buf);
+                buf[n] = '\0';
+            } else if (f > 1 && fixed[f - 1] == '/' &&
+                       n - auth_end >= f - 1 && memcmp(buf + n - (f - 1), fixed, f - 1) == 0) {
+                n -= f - 1;                  /* "…/text-to-speech" with no slash */
+                buf[n] = '\0';
+            }
         }
     } else {
         static const char *const known[] = {"/audio/transcriptions", "/audio/speech"};
@@ -312,6 +330,19 @@ int voice_ais_key_save_decision(int *touched, const char *typed_for, const char 
     return 0;
 }
 
+/* 1 to 63 of [A-Za-z0-9_-]: an ElevenLabs voice ID goes into the URL path. */
+static int eleven_voice_ok(const char *v)
+{
+    size_t n = strlen(v);
+    if (n < 1 || n > 63) return 0;
+    for (size_t i = 0; i < n; i++) {
+        char c = v[i];
+        if (!((c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') ||
+              c == '_' || c == '-')) return 0;
+    }
+    return 1;
+}
+
 /* 1 when the key binding does not fit: no own key could ever match it. That matters only when
  * an own key is the one in use and one is typed; a keyless server, or one that shares the
  * speech-to-text or chat key, never reads the binding. */
@@ -363,7 +394,7 @@ int voice_ais_resolve(const Settings *s, VoiceAisTarget *t, char *err, size_t ca
         char base[512];
         if (!voice_ais_base_normalise(builtin_base(s, p), p->suffix, 0, base, sizeof base) ||
             base_unreadable(base) ||
-            snprintf(t->url, sizeof t->url, "%s%s", base, p->suffix) >= (int)sizeof t->url) {
+            strlen(base) + strlen(p->suffix) >= sizeof t->url) {
             put_err(err, cap, "The speech Base URL is not valid");
             return 0;
         }
@@ -379,6 +410,23 @@ int voice_ais_resolve(const Settings *s, VoiceAisTarget *t, char *err, size_t ca
                                                           : (p->models ? p->models[0] : ""));
         snprintf(t->voice, sizeof t->voice, "%s",
                  s->voice_ai_voice[0] ? s->voice_ai_voice : p->voices[0]);
+        if (p->shape == VAIS_SHAPE_ELEVEN && !eleven_voice_ok(t->voice)) {
+            put_err(err, cap, "Enter an ElevenLabs voice ID");
+            return 0;
+        }
+        {   /* "{voice}" in the suffix is the voice; the voice was checked for the path */
+            const char *ph = strstr(p->suffix, "{voice}");
+            if (ph) {
+                size_t head = (size_t)(ph - p->suffix);
+                if (snprintf(t->url, sizeof t->url, "%s%.*s%s%s", base, (int)head, p->suffix,
+                             t->voice, ph + 7) >= (int)sizeof t->url) {
+                    put_err(err, cap, "The speech Base URL is not valid");
+                    return 0;
+                }
+            } else {
+                snprintf(t->url, sizeof t->url, "%s%s", base, p->suffix);
+            }
+        }
         if (p->shape == VAIS_SHAPE_AZURE &&
             !voice_ais_voice_locale(t->voice, t->lang, sizeof t->lang))
             snprintf(t->lang, sizeof t->lang, "en-US");     /* spec 6.4 */

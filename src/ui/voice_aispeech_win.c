@@ -447,7 +447,7 @@ static long ais_fetch(void *job, const VoiceAisTarget *t, const char *key, const
         f->push = push;
         f->mistral = t->shape == VAIS_SHAPE_MISTRAL;
         f->started = GetTickCount64();
-        voice_wavs_init(&f->wav, f->mistral ? AIS_MISTRAL_RAW : VWS_RAW_NONE);
+        voice_wavs_init(&f->wav, f->mistral ? AIS_MISTRAL_RAW : voice_ais_shape_decoder(t->shape));
         sse_line_init(&f->sse);
         voice_ais_sse_init(&f->st);                      /* once per request: audio_seen is per stream */
 

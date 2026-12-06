@@ -127,9 +127,9 @@ static void send_status_body(SOCKET s, const char *status, const char *body)
 }
 
 /* The chunked WAV, in writes of 1, 7, 4095 and the rest. */
-static void send_wavs(SOCKET s, const unsigned char *w, size_t n, int times)
+static void send_wavs(SOCKET s, const unsigned char *w, size_t n, int times, const char *ctype)
 {
-    if (send_head(s, "200 OK", "audio/wav", "", -1) != 0) return;
+    if (send_head(s, "200 OK", ctype, "", -1) != 0) return;
     static const size_t cuts[3] = { 1, 7, 4095 };
     for (int t = 0; t < times; t++) {
         size_t off = 0;
@@ -247,7 +247,15 @@ static void answer(HttpLoop *h, SOCKET c)
     case HLS_WAV_BADRATE:
     case HLS_WAV_TWICE: {
         unsigned char *w = hl_wav_build(&h->audio, h->mode == HLS_WAV_BADRATE ? 22050 : 24000, &n);
-        if (w) { send_wavs(c, w, n, h->mode == HLS_WAV_TWICE ? 2 : 1); free(w); }
+        if (w) { send_wavs(c, w, n, h->mode == HLS_WAV_TWICE ? 2 : 1, "audio/wav"); free(w); }
+        break;
+    }
+    case HLS_PCM16: {
+        HlAudio a = h->audio;
+        a.channels = 1;
+        a.float32 = 0;
+        unsigned char *w = hl_wav_build(&a, 24000, &n);
+        if (w) { send_wavs(c, w + 64, n - 64, 1, "application/octet-stream"); free(w); }
         break;
     }
     case HLS_EMPTY:

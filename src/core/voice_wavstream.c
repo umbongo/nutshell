@@ -20,6 +20,11 @@ void voice_wavs_init(VoiceWavStream *w, VoiceWavRaw raw)
         w->fmt_tag = 3;
         w->bits = 32;
         w->channels = 1;
+    } else if (raw == VWS_RAW_S16_MONO) {
+        w->state = VWS_DATA;
+        w->fmt_tag = 1;
+        w->bits = 16;
+        w->channels = 1;
     } else {
         w->state = VWS_HEADER;
     }

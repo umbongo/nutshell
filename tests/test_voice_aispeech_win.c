@@ -918,6 +918,47 @@ int test_voice_ais_azure_wav(void)
     TEST_END();
 }
 
+/* ElevenLabs (spec 11): the RAW PCM16 reader against a loopback server that sends 0.25 s of
+ * headerless 16-bit PCM, with the xi-api-key header and the JSON body. */
+int test_voice_ais_eleven_pcm16(void)
+{
+    TEST_BEGIN();
+    HWND w = vr_begin();
+    ASSERT_NOT_NULL(w);
+    HlAudio a = { 1, 0, 0.25, NULL };
+    HttpLoop *h = hl_start(HLS_PCM16, &a);
+    ASSERT_NOT_NULL(h);
+    if (w && h) {
+        VoiceAisTarget t = vr_target(hl_port(h), VAIS_SHAPE_ELEVEN, "elevenlabs");
+        snprintf(t.voice, sizeof(t.voice), "6WwXjDDEMyNmFG95zycZ");
+        snprintf(t.model, sizeof(t.model), "eleven_flash_v2_5");
+        snprintf(t.url, sizeof(t.url),
+                 "http://127.0.0.1:%d/v1/text-to-speech/%s/stream?output_format=pcm_24000",
+                 hl_port(h), t.voice);
+        t.auth = VAIS_AUTH_XI;
+        ASSERT_EQ(vr_speak(w, &t, VR_KEY, "One. Two."), 1);
+        va_pump(100);
+        ASSERT_EQ(va_count(VTT_DONE, 1), 1);
+        ASSERT_EQ(va_count(VTT_ERROR, 1), 0);
+        const char *head = hl_request_head(h);
+        ASSERT_TRUE(strstr(head, "POST /v1/text-to-speech/6WwXjDDEMyNmFG95zycZ"
+                                 "/stream?output_format=pcm_24000") != NULL);
+        ASSERT_TRUE(strstr(head, "xi-api-key: " VR_KEY) != NULL);
+        ASSERT_TRUE(strstr(head, "Authorization") == NULL);
+        size_t bn = 0;
+        const char *body = hl_request_body(h, &bn);
+        ASSERT_TRUE(body != NULL && strncmp(body, "{\"text\":", 8) == 0);
+        ASSERT_TRUE(body != NULL && strstr(body, "\"model_id\":\"eleven_flash_v2_5\"") != NULL);
+        ASSERT_EQ(hl_requests(h), 1);
+        ASSERT_EQ((long)voice_audio_test_render_frames(1), 6000L);
+        voice_ais_quit(VA_TOKEN, 3000);
+        ASSERT_EQ(voice_ledger_all_zero(), 1);
+    }
+    if (h) hl_stop(h);
+    va_end(w);
+    TEST_END();
+}
+
 /* ai_http_post_stream_ct_ex: no session, and a content type that cannot go on a header
  * line is refused before anything is sent. The native build does not link ai_http_win.c. */
 int test_ai_http_post_stream_ct_ex_no_session(void)
