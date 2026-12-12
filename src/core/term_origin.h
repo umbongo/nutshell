@@ -60,8 +60,9 @@ void term_origin_on_erase(Terminal *t, TermRow *row, bool clear_open);
 /* The parser's hooks for a row that carries an id other than the open one (the
  * parser tests row->origin != 0 first, so a row without an id costs one
  * compare). Each clears the id when the change reaches the row's text:
- *  - on_write: a character is stored at col; kept only when the cell already
- *    held the same codepoint (a repaint of identical text) and `inserted` is
+ *  - on_write: a character is stored at col; kept only when no counted cell
+ *    changes: the cell already held the same codepoint (a repaint of identical
+ *    text) or a blank is written over an empty cell, and `inserted` is
  *    false: an insert-mode write shifts the row's cells and clears the id;
  *  - on_cells_erased: cells [from, to) were blanked (a wide pair the range cuts
  *    counts whole); cleared when any counted cell was removed;
