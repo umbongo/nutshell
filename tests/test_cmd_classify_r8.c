@@ -222,3 +222,44 @@ int test_r8_printf_format_word_is_not_an_option(void) {
     free(b);
     TEST_END();
 }
+
+/* ----- C: ANSI-C text cut at a NUL, and locale quoting ----- */
+
+static const R8Row r8_quote_rows[] = {
+    /* bash ends an ANSI-C string at a NUL: $'.env\0junk' is ".env" */
+    { "cat $'.env\\0junk'", CMD_READ, 1 },
+    { "cat $'.env\\x00junk'", CMD_READ, 1 },
+    { "cat $'.env\\000.bak'", CMD_READ, 1 },
+    { "cat $'/etc/shadow\\0-'", CMD_READ, 1 },
+    { "cat ~/.ssh/$'id_rsa\\0.pub'", CMD_READ, 1 },
+    { "cat $'.e\\x6ev\\0x'", CMD_READ, 1 },
+    /* $"..." is a double-quoted string (translated, usually unchanged) */
+    { "cat $\".env\"", CMD_READ, 1 },
+    { "cat /etc/$\"shadow\"", CMD_READ, 1 },
+    { "cat $\"/etc/shadow\"", CMD_READ, 1 },
+    { "cat ~/$\".aws\"/credentials", CMD_READ, 1 },
+    { "cat .$\"env\"", CMD_READ, 1 },
+    { "cat $\".e\"$'nv'", CMD_READ, 1 },
+    /* marked before (the reading that drops "$notes0" as a variable) */
+    { "cat $'notes\\0.env'", CMD_READ, 1 },
+    /* ... and what must stay clean */
+    { "cat $'README\\0'", CMD_READ, 0 },
+    { "echo $\"hello\"", CMD_READ, 0 },
+    { "echo \"cost: $\" .envelope", CMD_READ, 0 },
+    { "cat $\"notes.txt\"", CMD_READ, 0 },
+    { NULL, CMD_READ, 0 }
+};
+
+int test_r8_ansi_c_nul_and_locale_quoting(void) {
+    TEST_BEGIN();
+    ASSERT_EQ(r8_rows(r8_quote_rows), 0);
+    /* many NULs and locale strings in one long line stay prompt */
+    char *b = (char *)malloc(4096);
+    ASSERT_NOT_NULL(b);
+    size_t o = (size_t)snprintf(b, 4096, "cat");
+    for (int i = 0; i < 200; i++) o += (size_t)snprintf(b + o, 4096 - o, " $'x\\0y'$\"z\"");
+    snprintf(b + o, 4096 - o, " $'.env\\0'");
+    ASSERT_TRUE(r8_prompt_and_marked(b));
+    free(b);
+    TEST_END();
+}

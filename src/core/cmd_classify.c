@@ -4155,11 +4155,17 @@ static int sens_name_is_secret(const char *n, size_t len)
  * is the quote) into out from o, at most up to cap - 1; returns the new
  * length and leaves *pi on the closing quote (or at n - 1). \xHH, \NNN
  * (octal), \n \t \r \a \b \f \v \e and \c (any other character
- * itself, so \\ \' \" ) are read as bash reads them; a NUL ends nothing and
- * is dropped. Never writes more bytes than it consumes. */
-static size_t sens_ansi_c(const char *s, size_t n, size_t *pi, char *out, size_t o, size_t cap)
+ * itself, so \\ \' \" ) are read as bash reads them. A NUL is dropped, or with
+ * nul_cut ends the string as bash ends it ($'.env\0x' is ".env"); either way
+ * sens_ansi_nul is set, so the caller can add the cut reading. Never writes
+ * more bytes than it consumes. */
+static _Thread_local int sens_ansi_nul = 0;   /* a decoded NUL was seen */
+
+static size_t sens_ansi_c_x(const char *s, size_t n, size_t *pi, char *out, size_t o, size_t cap,
+                            int nul_cut)
 {
     size_t i = *pi + 2;
+    int cut = 0;
     for (; i < n && s[i] != '\''; i++) {
         int v = (unsigned char)s[i];
         if (s[i] == '\\' && i + 1 < n) {
@@ -4198,17 +4204,27 @@ static size_t sens_ansi_c(const char *s, size_t n, size_t *pi, char *out, size_t
                 }
             }
         }
-        if (v != 0 && o + 1 < cap) out[o++] = (char)v;
+        if (v == 0) {
+            sens_ansi_nul = 1;
+            cut = nul_cut;
+        }
+        if (v != 0 && !cut && o + 1 < cap) out[o++] = (char)v;
     }
     *pi = i < n ? i : n - 1;
     return o;
+}
+
+static size_t sens_ansi_c(const char *s, size_t n, size_t *pi, char *out, size_t o, size_t cap)
+{
+    return sens_ansi_c_x(s, n, pi, out, o, cap, 0);
 }
 
 /* Where ANSI-C quoting can open: a "$'" outside single and double quotes,
  * its '$' not escaped. The '$' that ends a single-quoted string ('^$') or
  * sits inside double quotes ("x$'") opens nothing. Feed every byte, in
  * order, to sens_quote_step(); it answers 1 when the byte at i is the '$'
- * of a real "$'" start. */
+ * of a real "$'" start, and 2 when it is the '$' of a real "$\"" (locale
+ * quoting, a double-quoted string once translated). */
 typedef struct { int sq, dq, esc; } SensQuote;
 
 static int sens_quote_step(SensQuote *q, const char *s, size_t n, size_t i)
@@ -4225,6 +4241,7 @@ static int sens_quote_step(SensQuote *q, const char *s, size_t n, size_t i)
     if (c == '"') { q->dq = !q->dq; return 0; }
     if (q->dq) return 0;
     if (c == '\'') { q->sq = 1; return 0; }
+    if (c == '$' && i + 1 < n && s[i + 1] == '"') return 2;
     return c == '$' && i + 1 < n && s[i + 1] == '\'';
 }
 
@@ -4238,7 +4255,7 @@ static int sens_plain(const char *tok, size_t len, char *out, size_t cap)
     SensQuote q = { 0, 0, 0 };
     for (size_t i = 0; i < len; i++) {
         char c = tok[i];
-        if (sens_quote_step(&q, tok, len, i)) {
+        if (sens_quote_step(&q, tok, len, i) == 1) {
             o = sens_ansi_c(tok, len, &i, out, o, cap);
             if (o + 1 >= cap) { cut = 1; break; }
             continue;
@@ -4712,10 +4729,11 @@ static const char *sens_path_phrase(const char *t, size_t n)
  * quotes PowerShell accepts) removed; a backslash removed (POSIX escape) or
  * turned into '/' (Windows separator); a backtick turned into a space (POSIX
  * substitution) or removed (PowerShell escape). With `ansi`, ANSI-C quoting
- * ($'...') is decoded where it really opens (sens_quote_step()); without it
- * "$'" is read as plain text. The scan reads all the readings, and the
- * decoded one only in addition to the plain one, so none of them hides a
- * name. */
+ * ($'...') is decoded where it really opens (sens_quote_step()), a NUL in it
+ * dropped (1) or ending it (2), and the '$' of a locale string ($"...") is
+ * dropped; without it "$'" and "$\"" are read as plain text. The scan reads
+ * all the readings, and the decoded ones only in addition to the plain one,
+ * so none of them hides a name. */
 static size_t sens_normalise(const char *seg, size_t n, char *out, int bs_sep, int bt_remove,
                              int ansi)
 {
@@ -4723,8 +4741,10 @@ static size_t sens_normalise(const char *seg, size_t n, char *out, int bs_sep, i
     SensQuote q = { 0, 0, 0 };
     for (size_t i = 0; i < n; i++) {
         unsigned char c = (unsigned char)seg[i];
-        if (ansi && sens_quote_step(&q, seg, n, i)) {
-            o = sens_ansi_c(seg, n, &i, out, o, n + 1);
+        int qs = ansi ? sens_quote_step(&q, seg, n, i) : 0;
+        if (qs == 2) continue;   /* $"...": the '$' of a locale string */
+        if (qs) {
+            o = sens_ansi_c_x(seg, n, &i, out, o, n + 1, ansi == 2);
             continue;
         }
         if (c == '\'' || c == '"') continue;
@@ -5507,13 +5527,19 @@ static __attribute__((noinline)) void sens_scan_text(const char *seg, size_t n)
     int has_ansi = 0;
     for (const char *d = memchr(seg, '$', n); d && !has_ansi;
          d = memchr(d + 1, '$', n - (size_t)(d + 1 - seg)))
-        has_ansi = d + 1 < seg + n && d[1] == '\'';
+        has_ansi = d + 1 < seg + n && (d[1] == '\'' || d[1] == '"');
     const char *ph = NULL;
     size_t m = sens_normalise(seg, n, buf, 0, 0, 0);
     ph = sens_scan_reading(buf, m);
     if (!ph && has_ansi) {
+        sens_ansi_nul = 0;
         m = sens_normalise(seg, n, buf, 0, 0, 1);
         ph = sens_scan_reading(buf, m);
+        /* a NUL ends an ANSI-C string: read it cut there too */
+        if (!ph && sens_ansi_nul) {
+            m = sens_normalise(seg, n, buf, 0, 0, 2);
+            ph = sens_scan_reading(buf, m);
+        }
     }
     if (!ph && has_bs) {
         m = sens_normalise(seg, n, buf, 1, 0, 0);

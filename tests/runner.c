@@ -784,6 +784,7 @@ int test_r7_brace_group_is_linear(void);
 int test_r7_printf_brace_fails_closed_on_spent_budget(void);
 int test_r8_glob_names_a_secret(void);
 int test_r8_printf_format_word_is_not_an_option(void);
+int test_r8_ansi_c_nul_and_locale_quoting(void);
 int test_rw_network_unc_on_the_decoded_word(void);
 int test_rw_network_host_flags_and_subcommands_carry_no_marker(void);
 int test_rw_network_peeled_prefixes_carry_no_marker(void);
@@ -6787,6 +6788,7 @@ int main(void) {
     failed += test_r7_printf_brace_fails_closed_on_spent_budget();
     failed += test_r8_glob_names_a_secret();
     failed += test_r8_printf_format_word_is_not_an_option();
+    failed += test_r8_ansi_c_nul_and_locale_quoting();
     failed += test_sensitive_reason_buffer();
     failed += test_classify_open_quote_first_word_overrun();
     failed += test_ios_configure_terminal_prefixes();
