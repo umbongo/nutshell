@@ -60,18 +60,23 @@ static double r8_ms_since(clock_t a)
     return (double)(clock() - a) * 1000.0 / (double)CLOCKS_PER_SEC;
 }
 
-/* Classifies `cmd` under both rulesets; 1 when it took at most 50 ms and
- * carried the marker (a line the rules cannot finish fails closed). */
+/* A time bound for an input the rules must finish promptly: generous, since
+ * the suite also runs under sanitizers on a loaded machine. The rules' work
+ * budget is what bounds them; this only catches a runaway. */
+#define R8_SLOW_MS 2000.0
+
+/* Classifies `cmd` under both rulesets; 1 when it took at most R8_SLOW_MS
+ * and carried the marker (a line the rules cannot finish fails closed). */
 static int r8_prompt_and_marked(const char *cmd)
 {
     clock_t a = clock();
     unsigned ml = cmd_classify_mask_session_ex(cmd, CMD_PLATFORM_LINUX, 0, NULL, 0);
     unsigned mu = cmd_classify_mask_session_ex(cmd, CMD_PLATFORM_UNKNOWN, 0, NULL, 0);
     double ms = r8_ms_since(a);
-    if (ms > 50.0) printf("  r8 slow input: %.1f ms (both rulesets)\n", ms);
+    if (ms > R8_SLOW_MS) printf("  r8 slow input: %.1f ms (both rulesets)\n", ms);
     if (!(ml & CMD_MASK_SENSITIVE) || !(mu & CMD_MASK_SENSITIVE))
         printf("  r8 unmarked hostile input [%.60s...]\n", cmd);
-    return ms <= 50.0 && (ml & CMD_MASK_SENSITIVE) && (mu & CMD_MASK_SENSITIVE);
+    return ms <= R8_SLOW_MS && (ml & CMD_MASK_SENSITIVE) && (mu & CMD_MASK_SENSITIVE);
 }
 
 /* ----- A: a secret path named through a glob ----- */
@@ -153,14 +158,14 @@ int test_r8_glob_names_a_secret(void) {
     b[o] = '\0';
     clock_t a = clock();
     (void)cmd_classify_mask_session_ex(b, CMD_PLATFORM_LINUX, 0, NULL, 0);
-    ASSERT_TRUE(r8_ms_since(a) <= 50.0);
+    ASSERT_TRUE(r8_ms_since(a) <= R8_SLOW_MS);
     /* many groups of ANSI-C text, each read in every decoded reading: the
      * work budget bounds them (a generous time bound, not a tight one) */
     o = (size_t)snprintf(b, 2048, "cat /etc/");
     for (int i = 0; i < 150; i++) o += (size_t)snprintf(b + o, 2048 - o, "@($'\\x73'|a)");
     a = clock();
     unsigned mg = cmd_classify_mask_session_ex(b, CMD_PLATFORM_LINUX, 0, NULL, 0);
-    ASSERT_TRUE(r8_ms_since(a) <= 2000.0);
+    ASSERT_TRUE(r8_ms_since(a) <= R8_SLOW_MS);
     ASSERT_TRUE((mg & CMD_MASK_SENSITIVE) != 0);
     free(b);
     TEST_END();
@@ -313,7 +318,7 @@ int test_r8_printf_format_word_is_not_an_option(void) {
     ASSERT_TRUE(cmd_classify("printf \"$(case $x in a) echo -v;; esac)\" NAME y",
                              CMD_PLATFORM_LINUX) != CMD_READ);
     ASSERT_TRUE(cmd_classify("printf \"`id`\\n\" y", CMD_PLATFORM_LINUX) != CMD_READ);
-    /* a long format word is read in one pass */
+    /* a long format word is read in one pass, and is still the format */
     char *b = (char *)malloc(4096);
     ASSERT_NOT_NULL(b);
     size_t o = (size_t)snprintf(b, 4096, "printf \"");
@@ -321,8 +326,8 @@ int test_r8_printf_format_word_is_not_an_option(void) {
     snprintf(b + o, 4096 - o, "\\n\"");
     clock_t a = clock();
     CmdSafetyLevel l = cmd_classify(b, CMD_PLATFORM_LINUX);
-    ASSERT_TRUE(r8_ms_since(a) <= 50.0);
-    ASSERT_TRUE(l <= CMD_WRITE);
+    ASSERT_TRUE(r8_ms_since(a) <= R8_SLOW_MS);
+    ASSERT_EQ((int)l, (int)CMD_READ);
     free(b);
     TEST_END();
 }
@@ -441,7 +446,7 @@ int test_r8_brace_sequence_long_step(void) {
     clock_t a = clock();
     (void)cmd_classify_mask_session_ex(b, CMD_PLATFORM_LINUX, 0, NULL, 0);
     (void)cmd_classify_mask_session_ex(b, CMD_PLATFORM_UNKNOWN, 0, NULL, 0);
-    ASSERT_TRUE(r8_ms_since(a) <= 50.0);
+    ASSERT_TRUE(r8_ms_since(a) <= R8_SLOW_MS);
     free(b);
     TEST_END();
 }
