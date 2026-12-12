@@ -2,6 +2,7 @@
 #include "unicode_width.h"
 #include "siphash.h"
 #include "ns_random.h"
+#include "term_wide.h"
 #include <time.h>
 #include <string.h>
 
@@ -111,6 +112,7 @@ typedef struct {
     int nfirst;
     int len;
     uint64_t hash;
+    bool zw;            /* the command holds a zero-width (combining) codepoint */
 } CmdShape;
 
 static void cmd_shape(const Terminal *t, const char *cmd, CmdShape *out)
@@ -119,15 +121,26 @@ static void cmd_shape(const Terminal *t, const char *cmd, CmdShape *out)
     oh_init(&h, t);
     out->nfirst = 0;
     out->len = 0;
+    out->zw = false;
     const unsigned char *p = (const unsigned char *)cmd;
     while (p && *p) {
         uint32_t cp = utf8_next(&p);
-        if (cp <= 0x20u || cp == 0x7Fu || uc_width(cp) == 0) continue;
+        if (cp <= 0x20u || cp == 0x7Fu) continue;
+        if (uc_width(cp) == 0) { out->zw = true; continue; }
         if (out->nfirst < ORIGIN_CHECK_MAX) out->first[out->nfirst++] = cp;
         out->len++;
         oh_add(&h, cp);
     }
     out->hash = oh_final(&h);
+}
+
+/* Does any cell of the row carry a combining mark? */
+static bool row_has_marks(const TermRow *r, int cols)
+{
+    if (!r || !r->marks) return false;
+    for (int c = 0; c < cols; c++)
+        if (term_marks_get(r, c, NULL) > 0) return true;
+    return false;
 }
 
 /* Do the run [top, bot]'s counted cells read as the stamp's `pre` cells of
@@ -144,6 +157,8 @@ static bool run_equals(const Terminal *t, const OriginRing *g, int top, int bot,
     int idx = 0;
     for (int i = top; i <= bot; i++) {
         const TermRow *r = ring_at(g, i);
+        /* A mark on any cell is text the command lacks, unless it had one. */
+        if (!want->zw && row_has_marks(r, t->cols)) return false;
         if (r && r->cells) {
             for (int c = 0; c < r->len; c++) {
                 uint32_t cp = r->cells[c].codepoint;
@@ -228,6 +243,7 @@ uint16_t term_origin_stamp(Terminal *t, const char *cmd)
     memcpy(t->origin_cp, sh.first, sizeof sh.first);
     t->origin_len = sh.len;
     t->origin_hash = sh.hash;
+    t->origin_zw = sh.zw;
     return id;
 }
 
@@ -257,6 +273,7 @@ void term_origin_seal(Terminal *t)
     want.nfirst = t->origin_ncp;
     want.len = t->origin_len;
     want.hash = t->origin_hash;
+    want.zw = t->origin_zw;
     if (want.len == 0 || !run_equals(t, &g, top, bot, t->origin_pre, t->origin_pre_hash, &want)) {
         clear_id_outside(&g, id, 1, 0);
         return;
@@ -299,6 +316,7 @@ int term_origin_view_runs(const Terminal *t, TermOriginRun *out, int max)
             open_cmd.nfirst = t->origin_ncp;
             open_cmd.len = t->origin_len;
             open_cmd.hash = t->origin_hash;
+            open_cmd.zw = t->origin_zw;
             show = run_equals(t, &g, ltop, lbot, t->origin_pre, t->origin_pre_hash, &open_cmd);
         }
         else if (slot->id == id)

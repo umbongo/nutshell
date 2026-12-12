@@ -1737,3 +1737,42 @@ int test_origin_hook_clearing_a_row_kills_the_seal(void)
     ASSERT_EQ(2, f3_run("", &slot));
     TEST_END();
 }
+
+/* Marks tightening: a combining mark on the run's cells is text the command
+ * did not have, unless the command itself held a zero-width codepoint. */
+int test_origin_stray_combining_mark_gets_no_bar(void)
+{
+    TEST_BEGIN();
+    TermOriginRun runs[MAXRUNS];
+    Terminal *t = term_init(6, 40, 10);
+    feed(t, "$ ");
+    uint16_t id = term_origin_stamp(t, "a=b");
+    feed(t, "a=\xcc\xb8" "b");
+    ASSERT_EQ(runs_of(t, runs), 0);            /* the open check refuses it */
+    feed(t, "\r\n$ ");
+    term_origin_seal(t);
+    ASSERT_EQ(t->origin_seals[id % TERM_ORIGIN_SEALS].id, 0);
+    ASSERT_EQ(ring_count(t, id), 0);
+    ASSERT_EQ(runs_of(t, runs), 0);
+    term_free(t);
+    /* The same command with no mark still gets its bar. */
+    t = term_init(6, 40, 10);
+    feed(t, "$ ");
+    id = term_origin_stamp(t, "a=b");
+    feed(t, "a=b");
+    ASSERT_EQ(runs_of(t, runs), 1);
+    feed(t, "\r\n$ ");
+    term_origin_seal(t);
+    ASSERT_EQ(t->origin_seals[id % TERM_ORIGIN_SEALS].id, id);
+    ASSERT_EQ(runs_of(t, runs), 1);
+    term_free(t);
+    /* A command that carries a mark itself keeps its bar. */
+    t = term_init(6, 40, 10);
+    feed(t, "$ ");
+    id = term_origin_stamp(t, "echo e\xcc\x81");
+    feed(t, "echo e\xcc\x81\r\n$ ");
+    term_origin_seal(t);
+    ASSERT_EQ(t->origin_seals[id % TERM_ORIGIN_SEALS].id, id);
+    term_free(t);
+    TEST_END();
+}

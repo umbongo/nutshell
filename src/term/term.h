@@ -266,6 +266,7 @@ typedef struct {
     int origin_ncp;                          /* kept codepoints of the command, 0..TERM_ORIGIN_CP */
     int origin_len;                          /* all the command's counted codepoints */
     uint64_t origin_hash;                    /* keyed hash of all of them */
+    bool origin_zw;                          /* the command holds a zero-width codepoint */
     uint8_t origin_key[16];                  /* the print key, random per terminal */
     uint32_t origin_cp[TERM_ORIGIN_CP];
     TermOriginSeal origin_seals[TERM_ORIGIN_SEALS];
