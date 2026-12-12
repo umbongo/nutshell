@@ -6314,23 +6314,49 @@ static void sens_command_rules_known(const char *base, size_t bl, SensArgs *gp)
     } else if (sens_ci_eq(base, bl, "crontab")) {
         if (sens_short_flag_has(&g, 'l') || sens_any_arg(&g, "--list")) sens_note(SENS_CRON);
     } else if (sens_ci_eq(base, bl, "kubectl") || sens_ci_eq(base, bl, "oc")) {
+        /* The flags whose value is the next word: that word is never the
+         * resource. A flag not listed is read as taking none, so the word
+         * after it may be taken for the resource: more marks, never fewer
+         * for a plain "secret". */
+        static const char *const kube_vals[] = {
+            "-n", "--namespace", "-l", "--selector", "-o", "--output", "--field-selector",
+            "-L", "--label-columns", "--sort-by", "--template", "--context", "--cluster",
+            "--user", "--kubeconfig", "-s", "--server", "--token", "--as", "--as-group",
+            "--as-uid", "--request-timeout", "--chunk-size", "-f", "--filename", "-k",
+            "--kustomize", "--subresource", "--cache-dir", "--certificate-authority",
+            "--client-certificate", "--client-key", "--tls-server-name", "--profile",
+            "--profile-output", "-c", "--container", "-v", "--v", "--log-dir", "--log-file",
+            "--password", "--username", NULL
+        };
         int gi = -1;
         for (int i = 0; i < g.n && gi < 0; i++)
             if (!sens_arg_is_flag(g.a[i]) && strcmp(g.a[i], "get") == 0) gi = i;
+        int res_seen = 0, val_next = 0;
         for (int i = gi + 1; gi >= 0 && i < g.n; i++) {
             const char *w = g.a[i];
-            if (sens_arg_is_flag(w)) {
+            int at_res = 0;   /* the resource ("pods,secrets.v1.", "secret.v1/x") */
+            if (val_next) {
+                val_next = 0;   /* a flag's value: only the plain word counts */
+            } else if (sens_arg_is_flag(w)) {
                 /* "--raw=/api/v1/secrets" */
-                if (strncmp(w, "--raw=", 6) != 0) continue;
+                if (strncmp(w, "--raw=", 6) != 0) {
+                    if (tok_in_list(w, strlen(w), kube_vals)) val_next = 1;
+                    continue;
+                }
                 w += 6;
+            } else {
+                at_res = !res_seen;
+                res_seen = 1;
             }
             while (*w) {
                 size_t pl = strcspn(w, ",/?&=#");
-                /* "secrets.v1.", "secret.v1": resource.version.group */
+                /* "secrets.v1.", "secret.v1": resource.version.group, only
+                 * where the resource stands ("-n secret.ns" is a namespace,
+                 * "pod secret.v1" a name) */
                 const char *dot = memchr(w, '.', pl);
                 size_t rl = dot ? (size_t)(dot - w) : pl;
                 if (tok_eq_ci(w, pl, "secret") || tok_eq_ci(w, pl, "secrets") ||
-                    tok_eq_ci(w, rl, "secret") || tok_eq_ci(w, rl, "secrets")) {
+                    (at_res && (tok_eq_ci(w, rl, "secret") || tok_eq_ci(w, rl, "secrets")))) {
                     sens_note(SENS_STORE);
                     return;
                 }
