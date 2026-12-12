@@ -4324,21 +4324,19 @@ static int sens_ci_suffix(const char *a, size_t al, const char *lit)
 
 /* 1 when a variable NAME holds a secret by its spelling: contains SECRET,
  * TOKEN, PASSWORD, PASSWD, PRIVATE, API_KEY or ACCESS_KEY, starts with AWS_,
- * ends in DATABASE_URL (a URL with its password), or is HISTFILE,
- * KUBECONFIG or PGPASSFILE (the path of a secret file), case-insensitive; or
- * ends in an upper-case _PWD (MYSQL_PWD: a lower-case "orig_pwd" is a
- * directory). */
+ * ends in DATABASE_URL (a URL with its password), case-insensitive; or ends
+ * in an upper-case _PWD (MYSQL_PWD: a lower-case "orig_pwd" is a directory),
+ * except the directory names OLD_PWD, ORIG_PWD, SAVED_PWD, PREV_PWD and
+ * LAST_PWD (SAVED_DB_PWD is still a password). */
 static int sens_name_is_secret(const char *n, size_t len)
 {
     static const char *const needles[] = {
         "SECRET", "TOKEN", "PASSWORD", "PASSWD", "PRIVATE", "API_KEY", "ACCESS_KEY", NULL
     };
-    static const char *const names[] = { "HISTFILE", "KUBECONFIG", "PGPASSFILE", NULL };
+    static const char *const dirs[] = { "OLD", "ORIG", "SAVED", "PREV", "LAST", NULL };
     if (len >= 4 && ci_memcmp(n, "AWS_", 4) == 0) return 1;
     if (sens_ci_suffix(n, len, "DATABASE_URL")) return 1;
-    if (len > 4 && memcmp(n + len - 4, "_PWD", 4) == 0) return 1;
-    for (int i = 0; names[i]; i++)
-        if (sens_ci_eq(n, len, names[i])) return 1;
+    if (len > 4 && memcmp(n + len - 4, "_PWD", 4) == 0 && !tok_in_list(n, len - 4, dirs)) return 1;
     for (int i = 0; needles[i]; i++) {
         size_t nl = strlen(needles[i]);
         for (size_t j = 0; j + nl <= len; j++)
@@ -4466,6 +4464,27 @@ static int sens_plain(const char *tok, size_t len, char *out, size_t cap)
     return cut;
 }
 
+/* 1 when a variable NAME holds the path of a secret file: HISTFILE,
+ * KUBECONFIG, PGPASSFILE (case-insensitive). Its value is not a secret;
+ * the file it names is, so it counts only where a command may read it. */
+static int sens_name_is_secret_path(const char *n, size_t len)
+{
+    static const char *const names[] = { "HISTFILE", "KUBECONFIG", "PGPASSFILE", NULL };
+    for (int i = 0; names[i]; i++)
+        if (sens_ci_eq(n, len, names[i])) return 1;
+    return 0;
+}
+
+/* Set while sens_scan_text() reads a segment whose command only names a
+ * path ("echo", "ls -l", "test -f"): a variable holding a secret file's path
+ * is then not a read of the secret. */
+static _Thread_local int sens_path_names_only = 0;
+
+static int sens_var_is_secret(const char *n, size_t len)
+{
+    return sens_name_is_secret(n, len) || (!sens_path_names_only && sens_name_is_secret_path(n, len));
+}
+
 /* The $VAR, ${VAR...}, %VAR%, $env:VAR and ${env:VAR} forms in one word
  * (spaces and shell operators already split it). */
 static int sens_var_in_word(const char *t, size_t n)
@@ -4486,7 +4505,7 @@ static int sens_var_in_word(const char *t, size_t n)
                     if (k < close && t[k] == '#') k++;
                     if (close - k >= 4 && ci_memcmp(t + k, "env:", 4) == 0) k += 4;
                     size_t nl = var_name_len(t + k, t + close);
-                    if (nl > 0 && sens_name_is_secret(t + k, nl)) return 1;
+                    if (nl > 0 && sens_var_is_secret(t + k, nl)) return 1;
                     /* The operator and operand ("${X:-$TOKEN}") are scanned
                      * for references too, one pass over the same word. */
                     if (nl > 0) after = k + nl - 1;
@@ -4497,13 +4516,13 @@ static int sens_var_in_word(const char *t, size_t n)
             if (n - j >= 4 && ci_memcmp(t + j, "env:", 4) == 0) j += 4;
             size_t nl = var_name_len(t + j, t + n);
             if (nl > 0) {
-                if (sens_name_is_secret(t + j, nl)) return 1;
+                if (sens_var_is_secret(t + j, nl)) return 1;
                 i = j + nl - 1;
             }
         } else if (t[i] == '%') {
             size_t nl = var_name_len(t + i + 1, t + n);
             if (nl > 0 && i + 1 + nl < n && t[i + 1 + nl] == '%') {
-                if (sens_name_is_secret(t + i + 1, nl)) return 1;
+                if (sens_var_is_secret(t + i + 1, nl)) return 1;
                 i += nl + 1;
             }
         }
@@ -5830,6 +5849,41 @@ static __attribute__((noinline)) void sens_scan_extglob(const char *s, size_t n)
     free(buf);
 }
 
+/* 1 when the segment seg[0..n) runs a command that only names a path and
+ * never shows a file's content (echo, ls, stat, test, cd, ...), with no
+ * substitution, input redirection or pipe that could hand the name to
+ * another command. The text after the segment is read up to the next
+ * non-blank character: a pipe there ("echo $KUBECONFIG | xargs cat") also
+ * rules it out. */
+static int sens_seg_names_paths_only(const char *seg, size_t n)
+{
+    static const char *const cmds[] = {
+        "echo", "printf", "ls", "dir", "stat", "test", "[", "[[", "printenv", "cd", "pushd",
+        "realpath", "readlink", "dirname", "basename", "file", "du", "wc", "write-host",
+        "write-output", "test-path", "set-location", "sl", "get-childitem", "gci", NULL
+    };
+    size_t i = 0;
+    for (size_t k = 0; k + 1 < n; k++)
+        if ((seg[k] == '$' && seg[k + 1] == '(') || ((seg[k] == '<' || seg[k] == '>') && seg[k + 1] == '('))
+            return 0;
+    if (memchr(seg, '`', n) || memchr(seg, '<', n)) return 0;
+    const char *after = seg + n;
+    while (*after == ' ' || *after == '\t') after++;
+    if (*after == '|' && after[1] != '|') return 0;
+    while (i < n && (seg[i] == ' ' || seg[i] == '\t')) i++;
+    size_t st = i;
+    while (i < n && !sens_is_word_break(seg[i])) i++;
+    if (i == st || memchr(seg + st, '=', i - st) || memchr(seg + st, '"', i - st) ||
+        memchr(seg + st, '\'', i - st) || memchr(seg + st, '\\', i - st) ||
+        memchr(seg + st, '$', i - st))
+        return 0;
+    size_t bl;
+    const char *b = strip_path(seg + st, i - st, &bl);
+    for (int k = 0; cmds[k]; k++)
+        if (sens_ci_eq(b, bl, cmds[k])) return 1;
+    return 0;
+}
+
 /* Scans one segment's text for sensitive paths and variables. Leaf function:
  * it never recurses, so its buffer does not count against the classifier's
  * recursion depth. Allocation failure fails closed. */
@@ -5846,6 +5900,7 @@ static __attribute__((noinline)) void sens_scan_text(const char *seg, size_t n)
         buf = (char *)malloc(n + 1);
         if (!buf) { sens_note(SENS_CRED); return; }
     }
+    sens_path_names_only = sens_seg_names_paths_only(seg, n);
     int has_bs = memchr(seg, '\\', n) != NULL;
     int has_bt = memchr(seg, '`', n) != NULL;
     int has_ansi = 0;
@@ -5876,6 +5931,7 @@ static __attribute__((noinline)) void sens_scan_text(const char *seg, size_t n)
         m = sens_normalise(seg, n, buf, 0, 1, 0);
         ph = sens_scan_reading(buf, m);
     }
+    sens_path_names_only = 0;
     if (ph) sens_note(ph);
     if (buf != stack_buf) free(buf);
 }
