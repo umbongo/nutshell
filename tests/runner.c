@@ -5928,6 +5928,10 @@ int test_save_text_writes_divider_line(void);
 
 /* test_ai_settings_decide.c: parse, decide and plan a change_settings call */
 int test_ais_parse_ok(void);
+int test_ais_parse_entry_used_by_plan(void);
+int test_ais_parse_note_cleaner(void);
+int test_ais_note_cleaner_drops_overlong_utf8(void);
+int test_ais_tier_for_unlisted_enum_is_strictest(void);
 int test_ais_parse_refused_whole(void);
 int test_ais_parse_wrong_types(void);
 int test_ais_parse_policy(void);
@@ -5978,6 +5982,7 @@ int test_ais_render_model_list(void);
 int test_ais_register_both(void);
 int test_ais_change_stub_refuses(void);
 int test_ais_switch_off_absent(void);
+int test_ais_tools_wanted_decision(void);
 int test_ais_rate_limit(void);
 int test_ais_rate_limit_counts_every_attempt(void);
 int test_ais_never_labels_cover_never_list(void);
@@ -5998,6 +6003,8 @@ int test_ais_undo_used_once(void);
 int test_ais_undo_write(void);
 int test_ais_undo_outside_token_list(void);
 int test_ais_undo_other_session(void);
+int test_ais_undo_levels_only_changed_categories(void);
+int test_ais_text_loops_clamp_huge_n(void);
 int test_ais_undo_rec_text(void);
 int test_ais_undo_duplicate_call_id_replaces(void);
 int test_ais_undo_gate_and_status_texts(void);
@@ -11986,6 +11993,10 @@ int main(void) {
 
         /* test_ai_settings_decide.c */
         failed += test_ais_parse_ok();
+        failed += test_ais_parse_entry_used_by_plan();
+        failed += test_ais_parse_note_cleaner();
+        failed += test_ais_note_cleaner_drops_overlong_utf8();
+        failed += test_ais_tier_for_unlisted_enum_is_strictest();
         failed += test_ais_parse_refused_whole();
         failed += test_ais_parse_wrong_types();
         failed += test_ais_parse_policy();
@@ -12036,6 +12047,7 @@ int main(void) {
         failed += test_ais_register_both();
         failed += test_ais_change_stub_refuses();
         failed += test_ais_switch_off_absent();
+        failed += test_ais_tools_wanted_decision();
         failed += test_ais_rate_limit();
         failed += test_ais_rate_limit_counts_every_attempt();
         failed += test_ais_never_labels_cover_never_list();
@@ -12057,6 +12069,8 @@ int main(void) {
         failed += test_ais_undo_write();
         failed += test_ais_undo_outside_token_list();
         failed += test_ais_undo_other_session();
+        failed += test_ais_undo_levels_only_changed_categories();
+        failed += test_ais_text_loops_clamp_huge_n();
         failed += test_ais_undo_rec_text();
         failed += test_ais_undo_duplicate_call_id_replaces();
         failed += test_ais_undo_gate_and_status_texts();

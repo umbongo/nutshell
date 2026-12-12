@@ -406,3 +406,16 @@ int ai_settings_tools_register(AiToolRegistry *reg, AiSettingsSnapshot *snap)
     def.tool_data = NULL;
     return ai_tools_register(reg, &def);
 }
+
+int ai_settings_tools_wanted(int ai_enabled, int switch_enabled, int host_present)
+{
+    return (ai_enabled && switch_enabled && host_present) ? 1 : 0;
+}
+
+int ai_settings_tools_sync(AiToolRegistry *reg, AiSettingsSnapshot *snap, int ai_enabled,
+                           int switch_enabled, int host_present)
+{
+    if (!reg || !snap) return -1;
+    if (!ai_settings_tools_wanted(ai_enabled, switch_enabled, host_present)) return 0;
+    return ai_settings_tools_register(reg, snap) == 0 ? 1 : -1;
+}

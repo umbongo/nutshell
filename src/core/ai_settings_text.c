@@ -37,6 +37,13 @@ static void out_add(Out *o, const char *fmt, ...)
     else o->len += (size_t)n;
 }
 
+/* How many items of a plan, a record or an Undo plan to read: the stored count, held
+ * to 0..AIS_CHANGES_MAX whatever a hand-built or damaged struct says. */
+static int clamp_n(int n)
+{
+    return n < 0 ? 0 : (n > AIS_CHANGES_MAX ? AIS_CHANGES_MAX : n);
+}
+
 /* ---- Cleaning ---------------------------------------------------------------- */
 
 /* A value as Nutshell reads it: control characters become spaces, the text is
@@ -195,7 +202,7 @@ int ai_settings_card_row(const AiSettingsPlan *p, char *out, size_t cap)
 
 static int pending_critical(const AiSettingsPlan *p)
 {
-    for (int i = 0; i < p->n; i++) {
+    for (int i = 0, pn = clamp_n(p->n); i < pn; i++) {
         const AiSettingsPlanItem *it = &p->items[i];
         if (it->outcome != AIS_OUT_PENDING || !is_policy(it->e)) continue;
         if (cmd_policy_needs_confirm(clamped(it->old_v.p), clamped(it->new_v.p))) return 1;
@@ -207,7 +214,7 @@ const char *ai_settings_card_opening(const AiSettingsPlan *p)
 {
     if (!p) return NULL;
     if (pending_critical(p)) return "This lets the AI run anything without asking:";
-    for (int i = 0; i < p->n; i++)
+    for (int i = 0, pn = clamp_n(p->n); i < pn; i++)
         if (p->items[i].outcome == AIS_OUT_PENDING && p->items[i].tier == AIS_TIER_C)
             return "This lets the AI do more:";
     return NULL;
@@ -330,8 +337,11 @@ static void result_item(const AiSettingsPlanItem *it, char *out, size_t cap)
             char a[AIS_VALUE_STR_MAX + 8], b[AIS_VALUE_STR_MAX + 8];
             vtext(it->e, &it->old_v, a, sizeof a, VAL_RESULT_MAX);
             vtext(it->e, &it->new_v, b, sizeof b, VAL_RESULT_MAX);
-            if (it->e->shows) (void)snprintf(out, cap, "Applied: %s %s -> %s (%s).", ek, a, b, it->e->shows);
-            else (void)snprintf(out, cap, "Applied: %s %s -> %s.", ek, a, b);
+            /* The result is checked: a line that does not fit its buffer falls back to the
+             * short form, never a cut one (and the compiler sees the truncation handled). */
+            int w = it->e->shows ? snprintf(out, cap, "Applied: %s %s -> %s (%s).", ek, a, b, it->e->shows)
+                                 : snprintf(out, cap, "Applied: %s %s -> %s.", ek, a, b);
+            if (w < 0 || (size_t)w >= cap) (void)snprintf(out, cap, "Applied: %s.", ek);
         } else {
             (void)snprintf(out, cap, "Applied: %s.", ek);
         }
@@ -376,11 +386,11 @@ int ai_settings_result_note(const AiSettingsPlan *p, char *out, size_t cap)
     (void)snprintf(tail, sizeof tail, TAIL_FMT, 9);
     size_t reserve = strlen(tail) + 1;   /* the tail and the space before it */
     size_t len = 0;
-    for (int i = 0; i < p->n; i++) {
+    for (int i = 0, pn = clamp_n(p->n); i < pn; i++) {
         char item[400];
         result_item(&p->items[i], item, sizeof item);
         size_t il = strlen(item), need = il + (len ? 1 : 0);
-        size_t room = (i < p->n - 1) ? reserve : 0;
+        size_t room = (i < pn - 1) ? reserve : 0;
         if (len + need + room + 1 <= cap) {
             if (len) out[len++] = ' ';
             memcpy(out + len, item, il + 1);
@@ -388,7 +398,7 @@ int ai_settings_result_note(const AiSettingsPlan *p, char *out, size_t cap)
             continue;
         }
         /* it does not fit: end here, never inside a word */
-        int left = p->n - i;
+        int left = clamp_n(p->n) - i;
         (void)snprintf(tail, sizeof tail, TAIL_FMT, left);
         size_t tl = strlen(tail);
         if (len == 0) {
@@ -451,7 +461,7 @@ int ai_settings_changed_row(const AiSettingsPlan *p, char *out, size_t cap)
     Out o;
     out_init(&o, buf, sizeof buf);
     int first = 1;
-    for (int i = 0; i < p->n; i++) {
+    for (int i = 0, pn = clamp_n(p->n); i < pn; i++) {
         const AiSettingsPlanItem *it = &p->items[i];
         if (it->outcome != AIS_OUT_APPLIED || !it->e) continue;
         out_add(&o, first ? "Settings changed: " : ", ");
@@ -477,7 +487,7 @@ int ai_settings_refused_line(const AiSettingsPlan *p, char *out, size_t cap)
         out_add(&o, "Not changed: %s", r);
     } else {
         int first = 1;
-        for (int i = 0; i < p->n; i++) {
+        for (int i = 0, pn = clamp_n(p->n); i < pn; i++) {
             const AiSettingsPlanItem *it = &p->items[i];
             if (it->outcome != AIS_OUT_REFUSED) continue;
             char ek[AIS_ECHO_MAX + 4], reason[200];
@@ -509,7 +519,7 @@ int ai_settings_undo_record(AiSettingsUndoLog *log, const char *call_id, const A
 {
     if (!log || !call_id || !p) return 0;
     int n = 0;
-    for (int i = 0; i < p->n; i++)
+    for (int i = 0, pn = clamp_n(p->n); i < pn; i++)
         if (p->items[i].outcome == AIS_OUT_APPLIED && p->items[i].e) n++;
     if (n == 0) return 0;
     /* The same call id again: the earlier record goes, so it is never stranded. */
@@ -527,12 +537,16 @@ int ai_settings_undo_record(AiSettingsUndoLog *log, const char *call_id, const A
     memset(r, 0, sizeof *r);
     r->session_gen = p->session_gen;
     (void)snprintf(r->call_id, sizeof r->call_id, "%s", call_id);
-    for (int i = 0; i < p->n && r->n < AIS_CHANGES_MAX; i++) {
+    for (int i = 0, pn = clamp_n(p->n); i < pn && r->n < AIS_CHANGES_MAX; i++) {
         const AiSettingsPlanItem *it = &p->items[i];
         if (it->outcome != AIS_OUT_APPLIED || !it->e) continue;
         (void)snprintf(r->items[r->n].key, sizeof r->items[r->n].key, "%s", it->e->key);
         r->items[r->n].old_v = it->old_v;
         r->items[r->n].new_v = it->new_v;
+        /* debug_levels: Undo puts back only the categories the change set (the old value
+         * carries all six), so a category the user changed since is never touched. */
+        if (it->e->type == AIS_T_LEVELS)
+            r->items[r->n].old_v.levels_mask = it->old_v.levels_mask & it->new_v.levels_mask;
         r->n++;
     }
     return r->n;
@@ -649,14 +663,14 @@ int ai_settings_undo_row(const AiSettingsUndoPlan *u, char *out, size_t cap)
     Out o;
     out_init(&o, buf, sizeof buf);
     int done = 0;
-    for (int i = 0; i < u->n; i++) {
+    for (int i = 0, un = clamp_n(u->n); i < un; i++) {
         if (u->items[i].skip) continue;
         out_add(&o, done ? ", " : "Undone: ");
         done = 1;
         undo_change_text(u, i, &o);
     }
     int sep = done;
-    for (int i = 0; i < u->n; i++) {
+    for (int i = 0, un = clamp_n(u->n); i < un; i++) {
         if (!u->items[i].skip) continue;
         char lab[80];
         undo_label(u->items[i].key, lab, sizeof lab);
@@ -678,7 +692,7 @@ int ai_settings_undo_widen_text(const AiSettingsUndoPlan *u, char *out, size_t c
     Out o;
     out_init(&o, out, cap);
     out_add(&o, "This lets the AI do more:\n");
-    for (int i = 0; i < u->n; i++) {
+    for (int i = 0, un = clamp_n(u->n); i < un; i++) {
         if (u->items[i].skip || !u->items[i].widens) continue;
         const AiSettingEntry *e = ai_settings_find(u->items[i].key);
         undo_change_text(u, i, &o);
@@ -695,7 +709,7 @@ int ai_settings_undo_write(const AiSettingsUndoPlan *u, Settings *s)
 {
     if (!u || !s) return 0;
     int wrote = 0;
-    for (int i = 0; i < u->n; i++) {
+    for (int i = 0, un = clamp_n(u->n); i < un; i++) {
         if (u->items[i].skip) continue;
         const AiSettingEntry *e = ai_settings_find(u->items[i].key);
         if (!e || e->live) continue;

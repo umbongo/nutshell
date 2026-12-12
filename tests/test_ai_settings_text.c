@@ -904,3 +904,98 @@ int test_ais_undo_rec_text(void)
     }
     TEST_END();
 }
+
+/* ---- Step 2: Undo of debug_levels restores only the categories the change set, and
+ * every loop clamps a huge n ------------------------------------------------------------ */
+
+int test_ais_undo_levels_only_changed_categories(void)
+{
+    TEST_BEGIN();
+    Settings *s = t_settings();
+    AiSettingsUndoLog *log = (AiSettingsUndoLog *)calloc(1, sizeof *log);
+    ASSERT_NOT_NULL(s);
+    ASSERT_NOT_NULL(log);
+    if (s && log) {
+        const int ai = dlog_cat_from_name("ai"), ssh = dlog_cat_from_name("ssh");
+        ASSERT_TRUE(ai >= 0 && ssh >= 0 && ai != ssh);
+        s->debug_levels[ai] = (unsigned char)dlog_level_from_name("info");
+        s->debug_levels[ssh] = (unsigned char)dlog_level_from_name("info");
+        AiSettingsPlan p;
+        ASSERT_EQ(t_plan("{\"changes\":[{\"key\":\"debug_levels\",\"value\":{\"ai\":\"debug\"}}]}",
+                         s, cmd_policy_default(), &p), 1);
+        AiSettingsEnv env = t_env();
+        ai_settings_plan_write(&p, s, &env);
+        ASSERT_EQ(p.items[0].outcome, AIS_OUT_APPLIED);
+        ASSERT_EQ((int)s->debug_levels[ai], dlog_level_from_name("debug"));
+        ASSERT_EQ(ai_settings_undo_record(log, "c1", &p), 1);
+        /* the user then changes another category */
+        s->debug_levels[ssh] = (unsigned char)dlog_level_from_name("trace");
+        AiSettingsUndoRec *r = ai_settings_undo_find(log, "c1");
+        ASSERT_NOT_NULL(r);
+        AiSettingsUndoPlan u;
+        if (r) {
+            ASSERT_EQ(ai_settings_undo_plan(r, s, cmd_policy_default(), T_GEN, &u), 1);
+            ASSERT_EQ(u.items[0].skip, 0);
+            ASSERT_EQ(ai_settings_undo_write(&u, s), 1);
+            ASSERT_EQ((int)s->debug_levels[ai], dlog_level_from_name("info"));
+            ASSERT_EQ((int)s->debug_levels[ssh], dlog_level_from_name("trace"));   /* left alone */
+        }
+        free(log);
+        free(s);
+    }
+    TEST_END();
+}
+
+/* A plan, a record or an Undo plan whose n is not what the producer set (a hand-built or
+ * corrupted struct) is read only up to AIS_CHANGES_MAX by every text and Undo function. */
+int test_ais_text_loops_clamp_huge_n(void)
+{
+    TEST_BEGIN();
+    Settings *s = t_settings();
+    AiSettingsUndoLog *log = (AiSettingsUndoLog *)calloc(1, sizeof *log);
+    ASSERT_NOT_NULL(s);
+    ASSERT_NOT_NULL(log);
+    if (s && log) {
+        set_i(s, "font_size", 10);
+        AiSettingsPlan *p = (AiSettingsPlan *)calloc(1, sizeof *p);
+        ASSERT_NOT_NULL(p);
+        if (p) {
+            ASSERT_EQ(t_plan("{\"changes\":[{\"key\":\"font_size\",\"value\":14}]}", s, cmd_policy_default(), p), 1);
+            mark_applied(p);
+            p->n = 0x7fffff00;
+            char buf[2048];
+            ai_settings_card_row(p, buf, sizeof buf);
+            ai_settings_card_detail(p, 0, "openai", "x", buf, sizeof buf);
+            ASSERT_TRUE(ai_settings_result_note(p, buf, sizeof buf) > 0);
+            ASSERT_TRUE(ai_settings_changed_row(p, buf, sizeof buf) > 0);
+            ai_settings_refused_line(p, buf, sizeof buf);
+            ASSERT_EQ(ai_settings_undo_record(log, "c1", p), 1);
+            p->n = -5;
+            ASSERT_EQ(ai_settings_result_note(p, buf, sizeof buf), 0);
+            ASSERT_EQ(ai_settings_changed_row(p, buf, sizeof buf), 0);
+            ASSERT_EQ(ai_settings_undo_record(log, "c2", p), 0);
+            free(p);
+        }
+        AiSettingsUndoRec *r = ai_settings_undo_find(log, "c1");
+        ASSERT_NOT_NULL(r);
+        if (r) {
+            set_i(s, "font_size", 14);
+            AiSettingsUndoPlan u;
+            ASSERT_EQ(ai_settings_undo_plan(r, s, cmd_policy_default(), T_GEN, &u), 1);
+            u.n = 0x7fffff00;
+            char buf[2048];
+            ASSERT_TRUE(ai_settings_undo_row(&u, buf, sizeof buf) > 0);
+            ai_settings_undo_widen_text(&u, buf, sizeof buf);
+            ASSERT_EQ(ai_settings_undo_write(&u, s), 1);
+            ASSERT_EQ(s->font_size, 10);
+            u.n = -3;
+            ASSERT_EQ(ai_settings_undo_write(&u, s), 0);
+            r->n = 0x7fffff00;
+            ASSERT_TRUE(ai_settings_undo_rec_text(r, buf, sizeof buf) > 0);
+            ASSERT_TRUE(ai_settings_undo_plan(r, s, cmd_policy_default(), T_GEN, &u) >= 0);
+        }
+        free(log);
+        free(s);
+    }
+    TEST_END();
+}

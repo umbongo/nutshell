@@ -23,26 +23,64 @@ static void put(char *dst, size_t cap, const char *src)
 
 /* ---- Parse ---------------------------------------------------------------- */
 
-/* Removes controls, bidi marks and zero-width characters, cuts at AIS_NOTE_MAX
- * bytes on a UTF-8 boundary. */
+/* The length of the well-formed UTF-8 sequence at p, 0 when there is none (a stray
+ * continuation byte, a truncated or overlong sequence, a surrogate, a value above
+ * U+10FFFF). */
+static size_t utf8_seq_len(const unsigned char *p)
+{
+    size_t len;
+    if (*p < 0x80) return 1;
+    if (*p < 0xC2) return 0;                     /* continuation byte, or C0/C1: overlong */
+    if (*p < 0xE0) len = 2;
+    else if (*p < 0xF0) len = 3;
+    else if (*p < 0xF5) len = 4;
+    else return 0;
+    for (size_t k = 1; k < len; k++)
+        if ((p[k] & 0xC0) != 0x80) return 0;     /* truncated */
+    if (*p == 0xE0 && p[1] < 0xA0) return 0;     /* overlong, three bytes */
+    if (*p == 0xED && p[1] >= 0xA0) return 0;    /* a surrogate half */
+    if (*p == 0xF0 && p[1] < 0x90) return 0;     /* overlong, four bytes */
+    if (*p == 0xF4 && p[1] >= 0x90) return 0;    /* above U+10FFFF */
+    return len;
+}
+
+/* 1 for a character that separates words: tab, newline, return, space, the
+ * no-break and ideographic spaces and the U+2000 block's (not the zero-width
+ * ones, which are dropped). */
+static int note_is_space(const unsigned char *p, size_t len)
+{
+    if (len == 1) return *p == ' ' || *p == '\t' || *p == '\n' || *p == '\r';
+    if (len == 2) return p[0] == 0xC2 && p[1] == 0xA0;                          /* U+00A0 */
+    if (len == 3) {
+        if (p[0] == 0xE1 && p[1] == 0x9A && p[2] == 0x80) return 1;              /* U+1680 */
+        if (p[0] == 0xE2 && p[1] == 0x80)                                        /* U+2000-200A, 202F */
+            return p[2] <= 0x8A || p[2] == 0xAF;
+        if (p[0] == 0xE2 && p[1] == 0x81 && p[2] == 0x9F) return 1;              /* U+205F */
+        if (p[0] == 0xE3 && p[1] == 0x80 && p[2] == 0x80) return 1;              /* U+3000 */
+    }
+    return 0;
+}
+
+/* Removes controls, bidi marks (U+061C included) and zero-width characters and
+ * every malformed or overlong UTF-8 sequence, collapses each run of whitespace
+ * to one space, trims both ends, and cuts at AIS_NOTE_MAX bytes on a UTF-8
+ * boundary. */
 static void clean_note(const char *in, char *out)
 {
     size_t o = 0;
+    int pending_space = 0;
     const unsigned char *p = (const unsigned char *)in;
     out[0] = '\0';
     while (*p) {
-        size_t len = 1;
-        if (*p >= 0xF0 && *p <= 0xF7) len = 4;
-        else if (*p >= 0xE0 && *p <= 0xEF) len = 3;
-        else if (*p >= 0xC0 && *p <= 0xDF) len = 2;
-        else if (*p >= 0x80) { p++; continue; }           /* a stray continuation byte */
-        for (size_t k = 1; k < len; k++)
-            if ((p[k] & 0xC0) != 0x80) { len = 0; break; } /* truncated: drop the lead */
-        if (len == 0) { p++; continue; }
+        size_t len = utf8_seq_len(p);
+        if (len == 0) { p++; continue; }              /* malformed: drop the byte */
+        if (note_is_space(p, len)) { pending_space = 1; p += len; continue; }
         int drop = 0;
         if (len == 1) drop = *p < 0x20 || *p == 0x7F;
-        else if (len == 2) drop = p[0] == 0xC2 && p[1] >= 0x80 && p[1] <= 0x9F;
-        else if (len == 3) {
+        else if (len == 2) {
+            drop = (p[0] == 0xC2 && p[1] >= 0x80 && p[1] <= 0x9F) ||   /* C1 controls */
+                   (p[0] == 0xD8 && p[1] == 0x9C);                       /* U+061C */
+        } else if (len == 3) {
             if (p[0] == 0xE2 && p[1] == 0x80)             /* U+200B-200F, U+2028-202E */
                 drop = (p[2] >= 0x8B && p[2] <= 0x8F) || (p[2] >= 0xA8 && p[2] <= 0xAE);
             else if (p[0] == 0xE2 && p[1] == 0x81)        /* U+2060-2069 */
@@ -50,7 +88,10 @@ static void clean_note(const char *in, char *out)
             else if (p[0] == 0xEF && p[1] == 0xBB && p[2] == 0xBF) drop = 1;   /* U+FEFF */
         }
         if (!drop) {
-            if (o + len > AIS_NOTE_MAX) break;
+            size_t need = len + ((pending_space && o > 0) ? 1 : 0);
+            if (o + need > AIS_NOTE_MAX) break;
+            if (pending_space && o > 0) out[o++] = ' ';
+            pending_space = 0;
             memcpy(out + o, p, len);
             o += len;
         }
@@ -80,7 +121,9 @@ static void wrong_type(const AiSettingEntry *e, char *err, size_t cap)
     }
     why[0] = '\0';
     (void)ai_settings_check(e, &v, NULL, why, sizeof why);
-    (void)snprintf(err, cap, "Wrong kind of value for %s, not applied. %s", e->key, why);
+    /* The result is checked: a line that does not fit falls back to the short form. */
+    int w = snprintf(err, cap, "Wrong kind of value for %s, not applied. %s", e->key, why);
+    if (w < 0 || (size_t)w >= cap) (void)snprintf(err, cap, "Wrong kind of value for %s, not applied.", e->key);
 }
 
 static int str_ok(const JsonNode *n)
@@ -210,6 +253,7 @@ int ai_settings_parse(const char *input_json, AiSettingsRequest *out, char *err,
             continue;
         }
         const AiSettingEntry *e = ai_settings_find(key);
+        ri->entry = e;
         if (!e) continue;   /* unknown or never: the plan refuses it as N */
         const JsonNode *val = json_obj_get(it, "value");
         if (!val) {
@@ -257,6 +301,10 @@ AiSettingTier ai_settings_tier_for(const AiSettingEntry *e, const AiSettingValue
 {
     if (!e) return AIS_TIER_N;
     AiSettingTier worst = tier_max(e->tier_up, e->tier_down);
+    /* An enum's per-token tiers count: the strictest tier of the entry is the
+     * one for a value outside the list, or for no value at all. */
+    if (e->type == AIS_T_ENUM && e->tier_to)
+        for (int i = 0; i < e->n_tokens; i++) worst = tier_max(worst, e->tier_to[i]);
     if (!old_v || !new_v) return worst;
     switch (e->type) {
     case AIS_T_BOOL:
@@ -375,7 +423,7 @@ int ai_settings_plan_build(const AiSettingsRequest *req, const Settings *cur,
         it->tier = AIS_TIER_N;
         if (whole) { refuse_item(it, whole); continue; }
         if (ri->invalid) { refuse_item(it, ri->err[0] ? ri->err : "That value is not valid."); continue; }
-        const AiSettingEntry *e = ai_settings_find(ri->key);
+        const AiSettingEntry *e = ri->entry;   /* found at parse by the raw key */
         if (!e) {
             const AiSettingNever *nv = ai_settings_never_find(ri->key);
             char msg[160], ek[AIS_ECHO_MAX + 4];

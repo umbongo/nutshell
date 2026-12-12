@@ -4,6 +4,7 @@
 #include "ai_settings_decide.h"
 #include "tool_decision.h"
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 
 static int d_font_ok(const char *face, void *ctx) { (void)face; (void)ctx; return 1; }
@@ -107,7 +108,7 @@ int test_ais_parse_ok(void)
     ASSERT_EQ(r.items[0].invalid, 0);
     ASSERT_EQ(r.items[0].value.i, 14);
     ASSERT_EQ(r.items[1].value.i, 1);
-    ASSERT_STR_EQ(r.note, "Make itbigger !");
+    ASSERT_STR_EQ(r.note, "Make it bigger !");
     /* a note cut at 200 bytes on a UTF-8 boundary */
     char big[1200];
     strcpy(big, "{\"changes\":[{\"key\":\"font_size\",\"value\":14}],\"note\":\"");
@@ -790,5 +791,144 @@ int test_ais_plan_set_live(void)
     ai_settings_plan_set_live(&b, 0, "the session changed while the card was up");
     ASSERT_EQ(b.items[0].outcome, AIS_OUT_NOT_APPLIED);
     ASSERT_STR_EQ(b.items[0].reason, "the session changed while the card was up");
+    TEST_END();
+}
+
+/* ---- Step 2 (review of Tasks 3-5): the entry found at parse, the AI's note, the tier of an
+ * unlisted enum value ------------------------------------------------------------------- */
+
+/* Parse stores the entry it found for the raw key; the plan uses that entry, never a second
+ * lookup by the cleaned (echoed) key. A request whose entry was not found at parse is unknown
+ * to the plan, whatever its key says. */
+int test_ais_parse_entry_used_by_plan(void)
+{
+    TEST_BEGIN();
+    AiSettingsRequest r;
+    char err[160];
+    ASSERT_EQ(ai_settings_parse("{\"changes\":[{\"key\":\"font_size\",\"value\":14},"
+                                "{\"key\":\"font_size \",\"value\":14},"
+                                "{\"key\":\"ai_enabled\",\"value\":true},"
+                                "{\"key\":\"nope\",\"value\":1}]}", &r, err, sizeof err), 0);
+    ASSERT_TRUE(r.items[0].entry == ai_settings_find("font_size"));
+    ASSERT_NULL(r.items[1].entry);   /* not an exact match: unknown */
+    ASSERT_NULL(r.items[2].entry);   /* never list */
+    ASSERT_NULL(r.items[3].entry);
+
+    Settings *cur = (Settings *)calloc(1, sizeof *cur);
+    ASSERT_NOT_NULL(cur);
+    if (cur) {
+        config_default_settings(cur);
+        AiSettingsCtx ctx = d_ctx();
+        AiSettingsEnv env = d_env();
+        AiSettingsPlan plan;
+        ASSERT_EQ(ai_settings_plan_build(&r, cur, &ctx, &env, &plan), 1);
+        ASSERT_EQ(plan.items[0].outcome, AIS_OUT_PENDING);
+        ASSERT_EQ(plan.items[1].outcome, AIS_OUT_REFUSED);
+        ASSERT_EQ(plan.items[2].outcome, AIS_OUT_REFUSED);
+        /* a hand-built request carrying a real key and no entry is refused too */
+        AiSettingsRequest h;
+        memset(&h, 0, sizeof h);
+        h.n = 1;
+        snprintf(h.items[0].key, sizeof h.items[0].key, "font_size");
+        h.items[0].value.i = 14;
+        ASSERT_EQ(ai_settings_plan_build(&h, cur, &ctx, &env, &plan), 0);
+        ASSERT_EQ(plan.items[0].outcome, AIS_OUT_REFUSED);
+        ASSERT_NULL(plan.items[0].e);
+        free(cur);
+    }
+    TEST_END();
+}
+
+int test_ais_parse_note_cleaner(void)
+{
+    TEST_BEGIN();
+    AiSettingsRequest r;
+    char err[160];
+    char json[1024];
+#define NOTE_OF(raw) (snprintf(json, sizeof json, \
+        "{\"changes\":[{\"key\":\"font_size\",\"value\":14}],\"note\":\"%s\"}", raw), \
+        ai_settings_parse(json, &r, err, sizeof err))
+    /* runs of whitespace (spaces, tabs, newlines, no-break and ideographic spaces) are one space,
+     * and the note starts and ends on a word */
+    ASSERT_EQ(NOTE_OF("a   b"), 0);
+    ASSERT_STR_EQ(r.note, "a b");
+    ASSERT_EQ(NOTE_OF("a\\t\\n \\r b"), 0);
+    ASSERT_STR_EQ(r.note, "a b");
+    ASSERT_EQ(NOTE_OF("  hi  there  "), 0);
+    ASSERT_STR_EQ(r.note, "hi there");
+    ASSERT_EQ(NOTE_OF("x\\u00a0\\u00a0y\\u3000 z\\u2003\\u200ak"), 0);
+    ASSERT_STR_EQ(r.note, "x y z k");
+    ASSERT_EQ(NOTE_OF("   "), 0);
+    ASSERT_STR_EQ(r.note, "");
+    /* a control character between words is not a space; the words it splits stay apart-free */
+    ASSERT_EQ(NOTE_OF("a\\u0007b"), 0);
+    ASSERT_STR_EQ(r.note, "ab");
+    /* U+061C (Arabic letter mark, a bidi control) is dropped with the other marks */
+    ASSERT_EQ(NOTE_OF("a\\u061cb \\u200e\\u202e\\u2066c"), 0);
+    ASSERT_STR_EQ(r.note, "ab c");
+    /* the whitespace collapse never lets the note pass the limit */
+    char big[600];
+    memset(big, ' ', sizeof big - 1);
+    big[sizeof big - 1] = '\0';
+    big[300] = 'q';
+    ASSERT_EQ(NOTE_OF(big), 0);
+    ASSERT_STR_EQ(r.note, "q");
+#undef NOTE_OF
+    TEST_END();
+}
+
+/* Overlong and otherwise invalid UTF-8 never reaches the note: the lead byte of such a sequence
+ * is dropped (so its "/" in C0 AF cannot appear), well-formed text around it is kept. The JSON
+ * parser may refuse such a string outright; either way nothing invalid comes out. */
+int test_ais_note_cleaner_drops_overlong_utf8(void)
+{
+    TEST_BEGIN();
+    static const char *bad[] = {
+        "a\xC0\xAF" "b",          /* overlong "/" */
+        "a\xC1\xBF" "b",          /* overlong U+007F */
+        "a\xE0\x80\xAF" "b",      /* overlong "/" in three bytes */
+        "a\xE0\x9F\xBF" "b",      /* overlong U+07FF */
+        "a\xF0\x80\x80\xAF" "b",  /* overlong "/" in four bytes */
+        "a\xF0\x8F\xBF\xBF" "b",  /* overlong U+FFFF */
+        "a\xED\xA0\x80" "b",      /* a surrogate half */
+        "a\xF4\x90\x80\x80" "b",  /* above U+10FFFF */
+    };
+    for (size_t i = 0; i < sizeof bad / sizeof bad[0]; i++) {
+        AiSettingsRequest r;
+        char err[160], json[512];
+        snprintf(json, sizeof json, "{\"changes\":[{\"key\":\"font_size\",\"value\":14}],\"note\":\"%s\"}", bad[i]);
+        if (ai_settings_parse(json, &r, err, sizeof err) != 0) continue;   /* refused whole: fine */
+        for (const unsigned char *p = (const unsigned char *)r.note; *p; p++) {
+            ASSERT_TRUE(*p < 0x80);          /* nothing of the bad sequence survives */
+            ASSERT_TRUE(*p != '/');
+        }
+        ASSERT_TRUE(r.note[0] == 'a' || r.note[0] == '\0');
+    }
+    /* well-formed multi-byte text survives */
+    AiSettingsRequest r;
+    char err[160];
+    ASSERT_EQ(ai_settings_parse("{\"changes\":[{\"key\":\"font_size\",\"value\":14}],"
+                                "\"note\":\"caf\xC3\xA9 \xE2\x82\xAC \xF0\x9F\x98\x80\"}", &r, err, sizeof err), 0);
+    ASSERT_STR_EQ(r.note, "caf\xC3\xA9 \xE2\x82\xAC \xF0\x9F\x98\x80");
+    TEST_END();
+}
+
+/* An enum value outside the token list has no tier of its own: the entry's strictest one,
+ * its per-token tiers included (voice_speech_engine is B both ways but C for "ai"). */
+int test_ais_tier_for_unlisted_enum_is_strictest(void)
+{
+    TEST_BEGIN();
+    AiSettingValue sp1 = venum("voice_speech_engine", "windows");
+    AiSettingValue nowhere = vi(-1);
+    snprintf(nowhere.s, sizeof nowhere.s, "somewhere-else");
+    ASSERT_EQ(tier("voice_speech_engine", &sp1, &nowhere), AIS_TIER_C);
+    AiSettingValue far = vi(99);
+    ASSERT_EQ(tier("voice_speech_engine", &sp1, &far), AIS_TIER_C);
+    /* no direction given: the same */
+    const AiSettingEntry *e = ai_settings_find("voice_speech_engine");
+    ASSERT_EQ(ai_settings_tier_for(e, NULL, NULL), AIS_TIER_C);
+    /* an enum with no per-token tiers keeps max(up, down) */
+    AiSettingValue w1 = venum("alt_screen_wheel", "nothing");
+    ASSERT_EQ(tier("alt_screen_wheel", &w1, &nowhere), AIS_TIER_B);
     TEST_END();
 }

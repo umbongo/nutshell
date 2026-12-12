@@ -18,7 +18,10 @@
 typedef enum { AIS_APPLY, AIS_ASK, AIS_ASK_WIDENS, AIS_REFUSE, AIS_ALREADY } AiSettingsDecision;
 
 typedef struct {
-    char key[64];
+    char key[64];            /* the key as echoed (cleaned, at most AIS_ECHO_MAX): for words only */
+    const AiSettingEntry *entry;   /* the allow-list entry the RAW key matched exactly at parse, or
+                                    * NULL (unknown or never): the plan uses this, never a second
+                                    * lookup by `key` */
     AiSettingValue value;
     int invalid;
     char err[160];

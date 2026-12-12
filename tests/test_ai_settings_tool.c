@@ -290,7 +290,10 @@ int test_ais_switch_off_absent(void)
     ai_tools_init(&on);
     ASSERT_EQ(add_dummy(&off, "web_search"), 0);
     ASSERT_EQ(add_dummy(&on, "web_search"), 0);
-    ASSERT_EQ(ai_settings_tools_register(&on, &snap), 0);
+    /* the panel's own decision (ai_chat_register_tools): the switch off registers nothing,
+     * the switch on registers both */
+    ASSERT_EQ(ai_settings_tools_sync(&off, &snap, 1, 0, 1), 0);
+    ASSERT_EQ(ai_settings_tools_sync(&on, &snap, 1, 1, 1), 1);
 
     ASSERT_EQ(serialised_has(&off, "get_settings"), 0);
     ASSERT_EQ(serialised_has(&off, "change_settings"), 0);
@@ -309,6 +312,37 @@ int test_ais_switch_off_absent(void)
     }
     free(p1);
     free(p2);
+    TEST_END();
+}
+
+/* "Register the settings tools?" is one pure decision, used by the panel: all three of the AI
+ * assistant being on, the switch being on and the main window having given the panel its host
+ * must hold; otherwise no tool name reaches the registry, a request body or the prompt. */
+int test_ais_tools_wanted_decision(void)
+{
+    TEST_BEGIN();
+    static AiSettingsSnapshot snap;
+    for (int ai = 0; ai < 2; ai++)
+        for (int sw = 0; sw < 2; sw++)
+            for (int host = 0; host < 2; host++) {
+                const int want = ai && sw && host;
+                ASSERT_EQ(ai_settings_tools_wanted(ai, sw, host), want);
+                AiToolRegistry reg;
+                ai_tools_init(&reg);
+                ASSERT_EQ(add_dummy(&reg, "web_search"), 0);
+                ASSERT_EQ(ai_settings_tools_sync(&reg, &snap, ai, sw, host), want);
+                ASSERT_EQ(serialised_has(&reg, "get_settings"), want);
+                ASSERT_EQ(serialised_has(&reg, "change_settings"), want);
+                ASSERT_EQ(serialised_has(&reg, "web_search"), 1);
+                ASSERT_EQ(reg.count, want ? 3 : 1);
+            }
+    /* any other non-zero value counts as on; a NULL argument registers nothing */
+    ASSERT_EQ(ai_settings_tools_wanted(2, -1, 7), 1);
+    AiToolRegistry r;
+    ai_tools_init(&r);
+    ASSERT_EQ(ai_settings_tools_sync(NULL, &snap, 1, 1, 1), -1);
+    ASSERT_EQ(ai_settings_tools_sync(&r, NULL, 1, 1, 1), -1);
+    ASSERT_EQ(r.count, 0);
     TEST_END();
 }
 

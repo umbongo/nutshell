@@ -57,6 +57,17 @@ int ai_settings_change_stub_execute(const char *input_json, void *tool_data,
                                     volatile int *cancel_flag, char **result_buf,
                                     size_t *result_len, int *was_truncated);
 
+/* The one decision "register the settings tools?": 1 only while the AI
+ * assistant is on, the "Let the AI change settings" switch is on and the main
+ * window has given the panel its host; else 0 (no tool name reaches the
+ * registry, a request body or the prompt). */
+int ai_settings_tools_wanted(int ai_enabled, int switch_enabled, int host_present);
+
+/* ai_settings_tools_register() when ai_settings_tools_wanted(); returns 1 when
+ * registered, 0 when not wanted (nothing added), -1 on a NULL argument or no room. */
+int ai_settings_tools_sync(AiToolRegistry *reg, AiSettingsSnapshot *snap, int ai_enabled,
+                           int switch_enabled, int host_present);
+
 /* Add get_settings (TOOL_SAFE, tool_data = snap) and change_settings
  * (TOOL_WRITE). 0 ok, -1 NULL argument or no room (nothing is left half added). */
 int ai_settings_tools_register(AiToolRegistry *reg, AiSettingsSnapshot *snap);

@@ -99,14 +99,19 @@ void ai_chat_register_tools(AiChatData *d,
 
     /* THE gate for get_settings and change_settings (spec 6.8): both or
      * neither, and only while the switch is on and the main window has given
-     * the panel its host. ai_settings_tools_register adds both or none. The
-     * panel exists only while the AI assistant is on (ai_gate_on), so that
-     * switch needs no second check here. Every Save comes through
+     * the panel its host: the pure ai_settings_tools_wanted() decides, and
+     * ai_settings_tools_register adds both or none. The panel exists only while
+     * the AI assistant is on (ai_gate_on); the host says so too. Every Save comes through
      * ai_chat_update_tools, so switching off or on takes effect for the next
      * request with no restart. */
     d->settings_tool_enabled = settings_tool_enabled ? 1 : 0;
-    if (d->settings_tool_enabled && d->has_settings_host)
-        (void)ai_settings_tools_register(&d->tool_registry, &d->settings_snap);
+    {
+        const int ai_on = d->has_settings_host &&
+                          (!d->settings_host.ai_enabled ||
+                           d->settings_host.ai_enabled(d->settings_host.ctx));
+        (void)ai_settings_tools_sync(&d->tool_registry, &d->settings_snap, ai_on,
+                                     d->settings_tool_enabled, d->has_settings_host);
+    }
 
     /* Reset notification flag whenever tools are reconfigured */
     d->tool_support_notified = 0;
