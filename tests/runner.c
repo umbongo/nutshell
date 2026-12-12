@@ -567,6 +567,10 @@ int test_cli_trailing_junk(void);
 int test_cli_value_resembling_flag(void);
 int test_cli_overlong_value(void);
 int test_cli_usage_text_mentions_all_flags(void);
+int test_ui_demo_origin_state_listed(void);
+int test_ui_demo_origin_offsets_on_prompts(void);
+int test_ui_demo_origin_feed_marks_three_runs(void);
+int test_ui_demo_origin_conversation_untouched(void);
 int test_cli_ui_demo_bare_defaults_to_all(void);
 int test_cli_ui_demo_with_state(void);
 int test_cli_ui_demo_nokey_state(void);
@@ -11665,6 +11669,10 @@ int main(void) {
     failed += test_ui_demo_ansi_swatches();
     failed += test_ui_demo_runlist_rows();
     failed += test_ui_demo_runlist_record_matches_turn();
+    failed += test_ui_demo_origin_state_listed();
+    failed += test_ui_demo_origin_offsets_on_prompts();
+    failed += test_ui_demo_origin_feed_marks_three_runs();
+    failed += test_ui_demo_origin_conversation_untouched();
     failed += test_cmd_run_log_exec_note_before_mark();
 
     failed += test_dirty_flags_count_and_fill();

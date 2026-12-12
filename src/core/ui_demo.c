@@ -3,6 +3,7 @@
 #include "ai_agentic.h"
 #include "cmd_run_log.h"
 #include "ns_scale.h"
+#include "term_origin.h"
 #include "thinking_mode.h"
 #include <stdlib.h>
 #include <string.h>
@@ -23,7 +24,7 @@
  * --------------------------------------------------------------------- */
 static const char *const STATE_NAMES[] = {
     "chat", "approval", "executing", "tool", "error", "empty",
-    "nokey", "nosession", "batches", "runlist", "ansi", "local", "thinking", "thinking-compact", "thinking-extended",
+    "nokey", "nosession", "batches", "runlist", "ansi", "origin", "local", "thinking", "thinking-compact", "thinking-extended",
     "thinking-open", "cmddetail",
     "settings-debug", "policy-auto", "policy-compact", "shortcuts", "notice-info", "notice-warning",
     "voice-recording", "voice-transcribing", "voice-read-aloud", "settings-voice",
@@ -668,6 +669,74 @@ static const char ANSI_TERM_TEXT[] =
     "dim \x1b[2;97m" ANSI_BLOCK4 " Ab\x1b[0m";
 
 /* ---------------------------------------------------------------------
+ * "origin" (AI command marker, spec 2026-12-05-ai-command-marker-design.md
+ * section 10): an SSH-style transcript in which three commands count as sent
+ * by the assistant -- two on adjacent rows (the first has no output, so the
+ * second's row is the next one), then, after a typed line, one long enough to
+ * wrap below 240 columns. The two before them and the one between are typed
+ * and stay unmarked. The pieces are macros so the mark offsets are the
+ * sizes of their concatenations (ui_demo_feed_terminal() stops there).
+ * --------------------------------------------------------------------- */
+#define OR_PROMPT "web-01:~$ "
+#define OR_CMD1 "cd /var/log"
+#define OR_CMD2 "ls -1 | head -3"
+#define OR_CMD3 "tar -czf /var/backups/web-01-logs-2026-12-12.tar.gz --exclude='*.gz' --exclude='*.1' " \
+                "/var/log/nginx /var/log/postgresql /var/log/syslog /var/log/auth.log /var/log/apt " \
+                "/var/log/dpkg.log /var/log/kern.log /var/log/ufw.log /var/log/fail2ban.log " \
+                "&& ls -lh /var/backups/web-01-logs-2026-12-12.tar.gz"
+#define OR_SEG0 OR_PROMPT "uptime\r\n" \
+    " 09:14:02 up 12 days,  3:41,  2 users,  load average: 0.08, 0.11, 0.09\r\n" \
+    OR_PROMPT "df -h /\r\n" \
+    "Filesystem      Size  Used Avail Use% Mounted on\r\n" \
+    "/dev/sda1        40G   17G   21G  45% /\r\n" \
+    OR_PROMPT
+#define OR_SEG1 OR_CMD1 "\r\n" OR_PROMPT
+#define OR_SEG2 OR_CMD2 "\r\nsyslog\r\nauth.log\r\nnginx\r\n" OR_PROMPT
+#define OR_SEG3 "whoami\r\nthomas\r\n" OR_PROMPT
+#define OR_SEG4 OR_CMD3 "\r\n-rw-r--r-- 1 thomas thomas 18M Dec 12 09:15 " \
+                "/var/backups/web-01-logs-2026-12-12.tar.gz\r\n" OR_PROMPT
+static const char ORIGIN_TERM_TEXT[] = OR_SEG0 OR_SEG1 OR_SEG2 OR_SEG3 OR_SEG4;
+
+static const UiDemoOriginMark ORIGIN_MARKS[] = {
+    { sizeof(OR_SEG0) - 1,
+      sizeof(OR_SEG0 OR_SEG1) - 1, OR_CMD1 },
+    { sizeof(OR_SEG0 OR_SEG1) - 1,
+      sizeof(OR_SEG0 OR_SEG1 OR_SEG2) - 1, OR_CMD2 },
+    { sizeof(OR_SEG0 OR_SEG1 OR_SEG2 OR_SEG3) - 1,
+      sizeof(OR_SEG0 OR_SEG1 OR_SEG2 OR_SEG3 OR_SEG4) - 1, OR_CMD3 },
+};
+#define N_ORIGIN_MARKS ((int)(sizeof(ORIGIN_MARKS) / sizeof(ORIGIN_MARKS[0])))
+
+int ui_demo_origin_marks(const char *state, const UiDemoOriginMark **out)
+{
+    if (out) *out = NULL;
+    if (!state || strcmp(state, "origin") != 0) return 0;
+    if (out) *out = ORIGIN_MARKS;
+    return N_ORIGIN_MARKS;
+}
+
+void ui_demo_feed_terminal(Terminal *t, const char *state, const char *text)
+{
+    if (!t || !state || !text) return;
+    size_t len = strlen(text);
+    const UiDemoOriginMark *marks = NULL;
+    int n = ui_demo_origin_marks(state, &marks);
+    size_t pos = 0;
+    /* Stamp with the cursor after the prompt, feed the command's echo and
+     * its output, seal at the next prompt: the dispatcher's own sequence. */
+    for (int i = 0; i < n; i++) {
+        if (marks[i].stamp_off < pos || marks[i].seal_off > len) break;
+        term_process(t, text + pos, marks[i].stamp_off - pos);
+        (void)term_origin_stamp(t, marks[i].cmd);
+        term_process(t, text + marks[i].stamp_off,
+                     marks[i].seal_off - marks[i].stamp_off);
+        term_origin_seal(t, marks[i].cmd);
+        pos = marks[i].seal_off;
+    }
+    if (pos < len) term_process(t, text + pos, len - pos);
+}
+
+/* ---------------------------------------------------------------------
  * Entry point
  * --------------------------------------------------------------------- */
 int ui_demo_build(const char *state, AiConversation *conv,
@@ -686,13 +755,14 @@ int ui_demo_build(const char *state, AiConversation *conv,
     if (approval2) {
         chat_approval_init(approval2);
     }
-    /* "local" swaps the transcript for a local-shell one and "ansi" for
-     * the palette swatches; "all" keeps the SSH transcript, since it is the
+    /* "local" swaps the transcript for a local-shell one, "ansi" for
+     * the palette swatches and "origin" for the AI-command-marker one; "all" keeps the SSH transcript, since it is the
      * union of the panel states and neither adds to the conversation. */
     if (term_text && term_cap > 0) {
         const char *text = DEMO_TERM_TEXT;
         if (strcmp(state, "local") == 0) text = LOCAL_TERM_TEXT;
         else if (strcmp(state, "ansi") == 0) text = ANSI_TERM_TEXT;
+        else if (strcmp(state, "origin") == 0) text = ORIGIN_TERM_TEXT;
         (void)snprintf(term_text, term_cap, "%s", text);
     }
 

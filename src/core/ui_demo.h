@@ -7,6 +7,7 @@
 #include "chat_approval.h"
 #include "cmd_policy.h"
 #include "cmd_run_log.h"
+#include "term.h"
 
 /* Canned content for --ui-demo (Design-System Foundation, spec section 5,
  * "Verification harness"). Every state is built from the real
@@ -47,6 +48,13 @@
  * transcript for 17 palette swatch lines (indices 0-15, then dim bright
  * white) and docks the panel at ui_demo_panel_width_px(); the conversation
  * is the system message only. Not part of "all".
+ *
+ * "origin" (2026-12-12, the AI command marker, spec 2026-12-05-ai-command-
+ * marker-design.md section 10) swaps the terminal transcript for SSH-style
+ * lines in which three commands count as sent by the assistant: two on
+ * adjacent rows, then, after a line the user typed, one long enough to wrap.
+ * The conversation is the system message only. Not part of "all". Feed the
+ * transcript with ui_demo_feed_terminal(), which stamps and seals them.
  *
  * "shortcuts" (2026-10-20, keyboard cheat sheet) builds an empty
  * conversation; the win32 side opens Help > Keyboard Shortcuts over it.
@@ -134,6 +142,28 @@ int ui_demo_is_thinking_state(const char *state);
  * crosses the Thinking body). -1 for every other state and NULL: the saved
  * pref applies. */
 int ui_demo_thinking_pref(const char *state);
+
+/* One command the "origin" demo marks as sent by the AI assistant, as offsets
+ * into the transcript ui_demo_build() writes: stamp_off is where the command's
+ * echo starts (the cursor sits after a prompt), seal_off the end of the prompt
+ * that follows its output (where the dispatcher would see the prompt). cmd is
+ * the exact text echoed at stamp_off. */
+typedef struct {
+    size_t stamp_off;
+    size_t seal_off;
+    const char *cmd;
+} UiDemoOriginMark;
+
+/* The count and table of marks for "origin" (*out, when not NULL, receives
+ * the table); 0 and *out NULL for every other state and for NULL. */
+int ui_demo_origin_marks(const char *state, const UiDemoOriginMark **out);
+
+/* Feed `text` (the transcript ui_demo_build() wrote for `state`) to `t` with
+ * term_process. For "origin" it stops at each stamp_off to call
+ * term_origin_stamp(t, cmd) and at each seal_off to call
+ * term_origin_seal(t, cmd), as the real dispatcher does. NULL arguments do
+ * nothing. */
+void ui_demo_feed_terminal(Terminal *t, const char *state, const char *text);
 
 /* Every recognised state name, in a stable order ending with "all".
  * *count receives the array length. Never returns NULL. */

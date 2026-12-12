@@ -276,6 +276,8 @@ With the AI assistant enabled (Settings > AI Assistant > Provider), click the **
 
 The AI assistant can see the recent history of your terminal output (1,000 lines by default, configurable up to 50,000) and run commands in the session. Each tab maintains its own independent conversation history.
 
+A command line the assistant sent has a bar in the terminal's left margin, in the screen and in the scrollback; hover it and it says "Sent by the AI assistant". A line you typed never has one. `nutshell.exe --ui-demo=origin` shows the bars without a live session.
+
 #### Header
 
 - The panel's **status**, from the left edge and the full width up to the buttons: the activity dot and word (Processing, Thinking, Responding, Executing, Waiting) and any status note (Continuing, Retrying, Running 2/3 · waiting for prompt, the voice notes). It is cut with an ellipsis only when the header cannot hold it all, and hovering it shows the full text. The session name is not in the header (a floating panel's title bar names it); the model name is on each reply and in the context meter's tooltip
@@ -928,6 +930,6 @@ actual painting. Two native tests (`tests/test_ui_tokens.c`) gate this: a
 `RGB(` literal outside `ns_draw.c`, or a local DPI-scale macro anywhere in
 `src/ui`, fails `make test`. See
 `docs/superpowers/specs/2026-09-07-design-system-foundation-design.md` for
-the full design, and run `nutshell.exe --ui-demo=all` (or any of the individual states, including `thinking`, `thinking-compact`, `thinking-extended` and `thinking-open`) to preview every themed panel without a live SSH session
+the full design, and run `nutshell.exe --ui-demo=all` (or any of the individual states, including `thinking`, `thinking-compact`, `thinking-extended`, `thinking-open` and `origin`) to preview every themed panel without a live SSH session
 — the same states the integration suite's `ui_gallery` case screenshots
 across all four themes.

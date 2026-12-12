@@ -2850,7 +2850,8 @@ static void create_demo_session(HWND hwnd)
     s->ai_state.policy = ui_demo_policy(state);
     s->ai_state.policy_seeded = 1;
 
-    term_say(s->term, term_buf, strlen(term_buf));
+    term_reset_parser(s->term);
+    ui_demo_feed_terminal(s->term, state, term_buf);
 
     int idx = tabs_add(g_hwndTabs, demo_local ? "Local shell" : "demo", s);
     if (idx < 0) {
