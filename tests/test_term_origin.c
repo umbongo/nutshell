@@ -1385,3 +1385,18 @@ int test_origin_exact_prefix_text_before_stamp_column(void)
     ASSERT_EQ(0, left);
     TEST_END();
 }
+
+int test_origin_no_fallback_for_shifted_redraw(void)
+{
+    TEST_BEGIN();
+    int left = -1;
+    /* Finding 4 of the final review: a sentence that merely ends in the
+     * command ("exit") must not get a bar. */
+    ASSERT_EQ(0, exact_case("exit", "", "\r\x1b[2KTo leave the shell type exit\r\n$ ", &left));
+    ASSERT_EQ(0, left);
+    /* A line the editor redraws shifted (a transient prompt) loses its bar:
+     * a lost bar is accepted, a wrong one is not. */
+    ASSERT_EQ(0, exact_case("git status", "git status", "\r\x1b[2Kgit status\r\n$ ", &left));
+    ASSERT_EQ(0, left);
+    TEST_END();
+}

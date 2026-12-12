@@ -5574,6 +5574,7 @@ int test_origin_exact_extended_line_gets_no_bar(void);
 int test_origin_exact_other_text_after_redraw_gets_no_bar(void);
 int test_origin_exact_open_run_needs_whole_command(void);
 int test_origin_exact_prefix_text_before_stamp_column(void);
+int test_origin_no_fallback_for_shifted_redraw(void);
 /* test_term_anchor.c */
 int test_anchor_default_is_bottom(void);
 int test_anchor_top_grow_cursor_bottom(void);
@@ -12050,6 +12051,7 @@ int main(void) {
     failed += test_origin_exact_other_text_after_redraw_gets_no_bar();
     failed += test_origin_exact_open_run_needs_whole_command();
     failed += test_origin_exact_prefix_text_before_stamp_column();
+    failed += test_origin_no_fallback_for_shifted_redraw();
 
     printf("\nTests Run: %d, Failed: %d, Skipped: %d\n", _tf_run, _tf_failed, _tf_skipped);
     return failed > 0;
