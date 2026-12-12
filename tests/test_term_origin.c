@@ -252,18 +252,62 @@ int test_origin_erase_ed0_ed1_clear_other_rows(void)
     TEST_END();
 }
 
-int test_origin_erase_in_line_keeps(void)
+int test_origin_erase_in_line_open_keeps(void)
 {
     TEST_BEGIN();
     Terminal *t = term_init(5, 20, 10);
     feed(t, "abcdef");
     uint16_t id = term_origin_stamp(t);
+    /* An open id survives every erase and edit of its own (non-continuation)
+     * row: a transient prompt repaints the stamped row. */
     const char *seqs[] = {"\x1b[K", "\x1b[1K", "\x1b[2K", "\x1b[3X", "\x1b[2@", "\x1b[2P"};
     for (size_t i = 0; i < sizeof(seqs) / sizeof(seqs[0]); i++) {
         feed(t, seqs[i]);
         ASSERT_EQ(screen_row(t, 0)->origin, id);
     }
     term_free(t);
+    TEST_END();
+}
+
+/* A sealed run on row 0 of a 5x20 screen; `seq` then runs with the cursor on it. */
+static uint16_t sealed_then(Terminal *t, const char *seq)
+{
+    feed(t, "$ ");
+    uint16_t id = term_origin_stamp(t);
+    feed(t, "ls -la\r\nout\r\n$ ");
+    term_origin_seal(t, "ls -la");
+    feed(t, "\x1b[H");
+    feed(t, seq);
+    return id;
+}
+
+int test_origin_erase_sealed_whole_row_clears(void)
+{
+    TEST_BEGIN();
+    const char *whole[] = {"\x1b[2K", "\x1b[K", "\x1b[1C\x1b[1K\x1b[1;1H\x1b[K",
+                           "\x1b[J", "\x1b[1;20H\x1b[1K", "\x1b[1;10H\x1b[1J"};
+    for (size_t i = 0; i < sizeof(whole) / sizeof(whole[0]); i++) {
+        Terminal *t = term_init(5, 20, 10);
+        uint16_t id = sealed_then(t, whole[i]);
+        ASSERT_EQ(screen_row(t, 0)->origin, 0);
+        ASSERT_EQ(ring_count(t, id), 0);
+        term_free(t);
+    }
+    TEST_END();
+}
+
+int test_origin_erase_sealed_partial_keeps(void)
+{
+    TEST_BEGIN();
+    /* ConPTY repaints by erasing from the end of the text: a partial EL stays. */
+    const char *partial[] = {"\x1b[1;9H\x1b[K", "\x1b[1;3H\x1b[1K", "\x1b[1;9H\x1b[J",
+                             "\x1b[2X", "\x1b[1;5H\x1b[2P"};
+    for (size_t i = 0; i < sizeof(partial) / sizeof(partial[0]); i++) {
+        Terminal *t = term_init(5, 20, 10);
+        uint16_t id = sealed_then(t, partial[i]);
+        ASSERT_EQ(screen_row(t, 0)->origin, id);
+        term_free(t);
+    }
     TEST_END();
 }
 
@@ -621,6 +665,22 @@ int test_origin_reused_id_old_row_hidden(void)
     ASSERT_EQ(two, 9);
     /* The seal of the second run took the id off the old rows outside it. */
     ASSERT_EQ(screen_row(t, 0)->origin, 0);
+    TermOriginRun runs[MAXRUNS];
+    ASSERT_EQ(runs_of(t, runs), 1);
+    ASSERT_EQ(runs[0].first_row, 3);
+    term_free(t);
+    TEST_END();
+}
+
+int test_origin_reused_id_same_text_old_row_hidden(void)
+{
+    TEST_BEGIN();
+    Terminal *t = term_init(10, 40, 50);
+    t->origin_next = 9;
+    run_cycle(t, "echo same", 2, "echo same");
+    t->origin_next = 9;
+    run_cycle(t, "echo same", 2, "echo same");
+    /* The old row has the same text and the same id; only one bar is drawn. */
     TermOriginRun runs[MAXRUNS];
     ASSERT_EQ(runs_of(t, runs), 1);
     ASSERT_EQ(runs[0].first_row, 3);
@@ -1100,5 +1160,18 @@ int test_origin_check_transient_prompt_redraw(void)
     ASSERT_EQ(1, prompt_seals(long_prompt, "git status\r\x1b[K> git status", "git status"));
     ASSERT_EQ(0, prompt_seals(long_prompt, "ls\r\x1b[K> ls", "ls"));
     ASSERT_EQ(0, prompt_seals(long_prompt, "git\r\x1b[K> git", "git"));
+    TEST_END();
+}
+
+int test_origin_sealed_erased_same_text_typed_again_no_bar(void)
+{
+    TEST_BEGIN();
+    Terminal *t = term_init(5, 30, 10);
+    sealed_then(t, "\x1b[2K");
+    /* The user types the same command at the same prompt on the same row. */
+    feed(t, "$ ls -la");
+    TermOriginRun runs[MAXRUNS];
+    ASSERT_EQ(runs_of(t, runs), 0);
+    term_free(t);
     TEST_END();
 }

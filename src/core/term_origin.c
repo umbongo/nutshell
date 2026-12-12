@@ -278,6 +278,10 @@ void term_origin_on_wrap(const Terminal *t, const TermRow *from, TermRow *to)
 
 void term_origin_on_erase(const Terminal *t, TermRow *row, bool clear_open)
 {
-    if (row && (clear_open || row->origin != t->origin_open))
+    /* An open id stays on a row that is not a continuation: a transient prompt
+     * repaints the stamped row. A continuation row erased whole is no longer
+     * one, so it loses the open id too (a redraw that wraps again carries it
+     * back). */
+    if (row && (clear_open || row->origin != t->origin_open || row->wrapped))
         row->origin = 0;
 }
