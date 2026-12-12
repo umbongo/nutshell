@@ -4727,9 +4727,9 @@ static const char *sens_path_phrase(const char *t, size_t n)
         st[depth] = cs;
         sl[depth] = cl;
         /* "/pro?/self/environ": a glob that can be "proc" counts as it */
-        sproc[depth] = (unsigned char)(sens_ci_eq(cs, cl, "proc") ||
-                                       (glob && sens_glob_match(cs, cl, "proc", 4) != 0));
-        if (sens_work_out) return SENS_COMPLEX;
+        int pm = glob ? sens_glob_match(cs, cl, "proc", 4) : 0;   /* -1: too many positions */
+        if (sens_spend(0)) return SENS_COMPLEX;                     /* the match spent the budget */
+        sproc[depth] = (unsigned char)(sens_ci_eq(cs, cl, "proc") || pm != 0);
         depth++;
     }
     return sens_glob_path_sensitive(t, n) ? SENS_CRED : NULL;
