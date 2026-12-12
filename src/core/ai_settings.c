@@ -4,6 +4,7 @@
 #include "ai_settings.h"
 #include "ai_prompt.h"
 #include "app_font.h"
+#include "log_format.h"
 #include "settings_help.h"
 #include "ui_theme.h"
 #include "voice_config.h"
@@ -539,8 +540,9 @@ int ai_settings_value_text(const AiSettingEntry *e, const AiSettingValue *v, cha
         size_t used = 0;
         for (int c = 0; c < (int)DLOG_CAT_COUNT; c++) {
             if (!((v->levels_mask >> c) & 1u)) continue;
+            const char *lvl = dlog_level_name(v->levels[c]);
             int w = snprintf(out + used, cap - used, "%s%s: %s", used ? ", " : "",
-                             dlog_cat_name(c), dlog_level_name(v->levels[c]));
+                             dlog_cat_name(c), lvl ? lvl : "?");
             if (w < 0 || (size_t)w >= cap - used) break;
             used += (size_t)w;
         }
@@ -548,6 +550,18 @@ int ai_settings_value_text(const AiSettingEntry *e, const AiSettingValue *v, cha
     }
     }
     return (int)strlen(out);
+}
+
+void ai_settings_echo(const char *in, char *out, size_t cap)
+{
+    if (!out || cap == 0) return;
+    size_t o = 0;
+    if (in)
+        for (; in[o] && o < AIS_ECHO_MAX && o + 1 < cap; o++) {
+            unsigned char c = (unsigned char)in[o];
+            out[o] = (c < 0x20 || c > 0x7E || c == '"' || c == '\\') ? '?' : (char)c;
+        }
+    out[o] = '\0';
 }
 
 /* ---- Checks --------------------------------------------------------------- */
@@ -609,6 +623,7 @@ int ai_settings_log_format_ok(const char *fmt)
     if (!fmt) return 0;
     size_t n = strlen(fmt);
     if (n < 1 || n > 63) return 0;
+    if (!log_format_validate(fmt)) return 0;   /* the logger's own rule */
     for (size_t i = 0; i < n; i++) {
         char c = fmt[i];
         int ok = c == '%' || (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') ||
@@ -668,7 +683,11 @@ int ai_settings_check(const AiSettingEntry *e, const AiSettingValue *v, const Ai
             REFUSE("%s must be one of Nutshell's fonts: %s.", label, list);
         }
         if (!env || !env->font_installed || !env->font_installed(canonical_face(v->s), env->ctx))
-            REFUSE("The font \"%s\" is not installed on this PC.", v->s);
+            {
+            char shown[AIS_ECHO_MAX + 1];
+            ai_settings_echo(v->s, shown, sizeof shown);
+            REFUSE("The font \"%s\" is not installed on this PC.", shown);
+        }
         return 1;
     case AIS_T_THEME:
         for (int i = 0; i < NUM_UI_THEMES; i++)
@@ -686,8 +705,11 @@ int ai_settings_check(const AiSettingEntry *e, const AiSettingValue *v, const Ai
         REFUSE("%s must be one of %s.", label, list);
     case AIS_T_PROFILE:
         if (!v->s[0]) REFUSE("%s must name a saved session.", label);
-        if (!env || !env->profile_exists || !env->profile_exists(v->s, env->ctx))
-            REFUSE("There is no saved session named \"%s\".", v->s);
+        if (!env || !env->profile_exists || !env->profile_exists(v->s, env->ctx)) {
+            char shown[AIS_ECHO_MAX + 1];
+            ai_settings_echo(v->s, shown, sizeof shown);
+            REFUSE("There is no saved session named \"%s\".", shown);
+        }
         return 1;
     case AIS_T_POLICY:
         if (!v->has_level && !v->has_auto)

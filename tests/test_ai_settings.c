@@ -502,9 +502,17 @@ int test_ais_log_format(void)
     memset(b64, 'a', 64); b64[64] = '\0';
     ASSERT_TRUE(ai_settings_log_format_ok(b63));
     ASSERT_FALSE(ai_settings_log_format_ok(b64));
+    /* the logger's own validator is the other half of the check */
+    ASSERT_FALSE(ai_settings_log_format_ok("%D"));
+    ASSERT_FALSE(ai_settings_log_format_ok("%c"));
+    ASSERT_FALSE(ai_settings_log_format_ok("%-d"));
+    ASSERT_FALSE(ai_settings_log_format_ok("abc%"));
+    ASSERT_FALSE(ai_settings_log_format_ok("%Y%"));
+    ASSERT_TRUE(ai_settings_log_format_ok("100%%"));
     char err[256];
     AiSettingsEnv env = make_env(0);
     ASSERT_EQ(chk_str("log_format", "%Y-%m-%d", &env, err, sizeof err), 1);
+    ASSERT_EQ(chk_str("log_format", "%D", &env, err, sizeof err), 0);
     ASSERT_EQ(chk_str("log_format", "../x", &env, err, sizeof err), 0);
     TEST_END();
 }
@@ -551,6 +559,51 @@ int test_ais_model_name(void)
     AiSettingsEnv env = make_env(0);
     ASSERT_EQ(chk_str("ai_custom_model", "llama3:8b", &env, err, sizeof err), 1);
     ASSERT_EQ(chk_str("ai_custom_model", "a b", &env, err, sizeof err), 0);
+    TEST_END();
+}
+
+int test_ais_value_text_unknown_level(void)
+{
+    TEST_BEGIN();
+    char t[160];
+    AiSettingValue lv;
+    memset(&lv, 0, sizeof lv);
+    lv.levels[DLOG_AI] = 200;   /* out of range: dlog_level_name() returns NULL */
+    lv.levels[DLOG_SSH] = (unsigned char)DLOG_LVL_INFO;
+    lv.levels_mask = (1u << DLOG_AI) | (1u << DLOG_SSH);
+    ASSERT_TRUE(ai_settings_value_text(ai_settings_find("debug_levels"), &lv, t, sizeof t) > 0);
+    ASSERT_STR_EQ(t, "ai: ?, ssh: info");
+    TEST_END();
+}
+
+int test_ais_refusal_echo_is_plain(void)
+{
+    TEST_BEGIN();
+    char err[256];
+    AiSettingsEnv env = make_env(0);
+    /* a newline and a quote in a model-supplied name */
+    ASSERT_EQ(chk_str("auto_connect_session", "ab\ncd\"ef\\gh\xc3\xa9", &env, err, sizeof err), 0);
+    ASSERT_TRUE(strchr(err, '\n') == NULL);
+    ASSERT_TRUE(strstr(err, "named \"ab?cd?ef?gh??\"") != NULL);
+    for (const char *p = err; *p; p++) ASSERT_TRUE((unsigned char)*p >= 0x20 && (unsigned char)*p < 0x7F);
+    /* capped at 40 characters */
+    char longname[121];
+    memset(longname, 'x', 120);
+    longname[120] = '\0';
+    ASSERT_EQ(chk_str("auto_connect_session", longname, &env, err, sizeof err), 0);
+    char forty[41], fortyone[42];
+    memset(forty, 'x', 40); forty[40] = '\0';
+    memset(fortyone, 'x', 41); fortyone[41] = '\0';
+    ASSERT_TRUE(strstr(err, forty) != NULL);
+    ASSERT_TRUE(strstr(err, fortyone) == NULL);
+    /* the helper itself */
+    char out[64];
+    ai_settings_echo("a\tb", out, sizeof out);
+    ASSERT_STR_EQ(out, "a?b");
+    ai_settings_echo(NULL, out, sizeof out);
+    ASSERT_STR_EQ(out, "");
+    ai_settings_echo(longname, out, 10);
+    ASSERT_EQ((int)strlen(out), 9);
     TEST_END();
 }
 

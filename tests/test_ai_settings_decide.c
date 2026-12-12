@@ -632,3 +632,73 @@ int test_ais_plan_write(void)
     ASSERT_EQ(cmd_policy_auto_on(plan.items[1].new_v.p), 0);
     TEST_END();
 }
+
+int test_ais_plan_unknown_key_echo_is_plain(void)
+{
+    TEST_BEGIN();
+    Settings cur;
+    config_default_settings(&cur);
+    AiSettingsCtx ctx = d_ctx();
+    AiSettingsPlan plan;
+    /* a key with a newline, a quote, a backslash and a non-ASCII letter */
+    ASSERT_EQ(plan_of("{\"changes\":[{\"key\":\"a\\nb\\\"c\\\\d\\u00e9\",\"value\":1}]}", &cur, &ctx, &plan), 0);
+    ASSERT_EQ(plan.items[0].outcome, AIS_OUT_REFUSED);
+    ASSERT_TRUE(strstr(plan.items[0].reason, "\"a?b?c?d??\"") != NULL);
+    for (const char *p = plan.items[0].reason; *p; p++)
+        ASSERT_TRUE((unsigned char)*p >= 0x20 && (unsigned char)*p < 0x7F);
+    ASSERT_TRUE(strchr(plan.items[0].key, '\n') == NULL);
+    /* a 60-character key is echoed at 40 */
+    char j[300], k60[61], k40[41], k41[42];
+    memset(k60, 'k', 60); k60[60] = '\0';
+    memset(k40, 'k', 40); k40[40] = '\0';
+    memset(k41, 'k', 41); k41[41] = '\0';
+    snprintf(j, sizeof j, "{\"changes\":[{\"key\":\"%s\",\"value\":1}]}", k60);
+    ASSERT_EQ(plan_of(j, &cur, &ctx, &plan), 0);
+    ASSERT_TRUE(strstr(plan.items[0].reason, k40) != NULL);
+    ASSERT_TRUE(strstr(plan.items[0].reason, k41) == NULL);
+    TEST_END();
+}
+
+int test_ais_parse_int_range_before_cast(void)
+{
+    TEST_BEGIN();
+    AiSettingsRequest r;
+    char err[160];
+    const char *bad[] = {
+        "1e20", "-1e20", "1e999", "-1e999", "1.5", "-0.5", "2147483648", "-2147483649",
+        "1000000001", "NaN", "nan", "Infinity", "-Infinity",
+    };
+    for (size_t i = 0; i < sizeof bad / sizeof bad[0]; i++) {
+        char j[120];
+        snprintf(j, sizeof j, "{\"changes\":[{\"key\":\"scrollback_lines\",\"value\":%s}]}", bad[i]);
+        int rc = ai_settings_parse(j, &r, err, sizeof err);
+        if (rc == 0 && !r.items[0].invalid) printf("  accepted: %s\n", bad[i]);
+        ASSERT_TRUE(rc != 0 || r.items[0].invalid == 1);
+    }
+    ASSERT_EQ(ai_settings_parse("{\"changes\":[{\"key\":\"scrollback_lines\",\"value\":2000.0}]}", &r, err, sizeof err), 0);
+    ASSERT_EQ(r.items[0].invalid, 0);
+    ASSERT_EQ(r.items[0].value.i, 2000);
+    TEST_END();
+}
+
+int test_ais_tier_search_from_custom(void)
+{
+    TEST_BEGIN();
+    const AiSettingEntry *e = ai_settings_find("ai_search_provider");
+    AiSettingValue custom, api, html, none;
+    Settings s;
+    config_default_settings(&s);
+    snprintf(s.ai_search_provider, sizeof s.ai_search_provider, "custom");
+    ai_settings_get(e, &s, &custom);
+    api = venum("ai_search_provider", "duckduckgo-api");
+    html = venum("ai_search_provider", "duckduckgo-html");
+    none = venum("ai_search_provider", "none");
+    /* only a move between the two built-ins is B; from a custom provider it is C */
+    ASSERT_EQ(ai_settings_tier_for(e, &api, &html), AIS_TIER_B);
+    ASSERT_EQ(ai_settings_tier_for(e, &html, &api), AIS_TIER_B);
+    ASSERT_EQ(ai_settings_tier_for(e, &custom, &api), AIS_TIER_C);
+    ASSERT_EQ(ai_settings_tier_for(e, &custom, &html), AIS_TIER_C);
+    ASSERT_EQ(ai_settings_tier_for(e, &custom, &none), AIS_TIER_A);
+    ASSERT_EQ(ai_settings_tier_for(e, &none, &api), AIS_TIER_C);
+    TEST_END();
+}

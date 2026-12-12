@@ -59,12 +59,10 @@ static void clean_note(const char *in, char *out)
     out[o] = '\0';
 }
 
+/* The key as echoed in a refusal: plain printable ASCII, at most AIS_ECHO_MAX. */
 static void clean_key(char *dst, size_t cap, const char *src)
 {
-    size_t i = 0;
-    for (; src[i] && i + 1 < cap; i++)
-        dst[i] = ((unsigned char)src[i] < 0x20 || src[i] == 0x7F) ? '?' : src[i];
-    dst[i] = '\0';
+    ai_settings_echo(src, dst, cap);
 }
 
 /* The message for a value of the wrong JSON type: the entry's own refusal text
@@ -149,7 +147,7 @@ static int parse_value(const AiSettingEntry *e, const JsonNode *n, AiSettingValu
     case AIS_T_INT: {
         if (n->type != JSON_NUMBER) return 0;
         double d = n->as.num_val;
-        if (d < -1e9 || d > 1e9) return 0;
+        if (!(d >= -1e9 && d <= 1e9)) return 0;   /* also refuses NaN, before any cast */
         int iv = (int)d;
         if ((double)iv != d) return 0;
         v->i = iv;

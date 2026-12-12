@@ -5937,6 +5937,9 @@ int test_ais_plan_switch_off_refuses_all(void);
 int test_ais_plan_settings_open_refuses_all(void);
 int test_ais_plan_recheck_stale_item(void);
 int test_ais_plan_write(void);
+int test_ais_plan_unknown_key_echo_is_plain(void);
+int test_ais_parse_int_range_before_cast(void);
+int test_ais_tier_search_from_custom(void);
 
 /* test_ai_settings.c: the AI settings tool's allow list and value checks */
 int test_ais_complete(void);
@@ -5949,6 +5952,8 @@ int test_ais_check_ranges(void);
 int test_ais_check_enums(void);
 int test_ais_check_env(void);
 int test_ais_log_format(void);
+int test_ais_value_text_unknown_level(void);
+int test_ais_refusal_echo_is_plain(void);
 int test_ais_model_name(void);
 int test_app_font_faces(void);
 
@@ -11943,6 +11948,9 @@ int main(void) {
         failed += test_ais_plan_settings_open_refuses_all();
         failed += test_ais_plan_recheck_stale_item();
         failed += test_ais_plan_write();
+        failed += test_ais_plan_unknown_key_echo_is_plain();
+        failed += test_ais_parse_int_range_before_cast();
+        failed += test_ais_tier_search_from_custom();
 
         /* test_ai_settings.c */
         failed += test_ais_complete();
@@ -11955,6 +11963,8 @@ int main(void) {
         failed += test_ais_check_enums();
         failed += test_ais_check_env();
         failed += test_ais_log_format();
+        failed += test_ais_value_text_unknown_level();
+        failed += test_ais_refusal_echo_is_plain();
         failed += test_ais_model_name();
         failed += test_app_font_faces();
     }

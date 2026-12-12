@@ -112,4 +112,10 @@ int ai_settings_model_name_ok(const char *name);
 int ai_settings_model_known(const char *provider, const char *name);
 int ai_settings_log_format_ok(const char *fmt);
 
+/* Model-supplied text for a refusal message: printable ASCII only (anything
+ * else, and the quote and backslash, become '?'), at most AIS_ECHO_MAX
+ * characters. `out` is always terminated; cap 0 does nothing. */
+#define AIS_ECHO_MAX 40
+void ai_settings_echo(const char *in, char *out, size_t cap);
+
 #endif
