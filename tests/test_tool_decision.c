@@ -407,8 +407,10 @@ int test_tool_dispatch_fetch_off_texts(void)
     TEST_END();
 }
 
-/* web_search asks exactly when web_fetch asks (maintainer, 2026-12-12). */
-int test_web_search_gate_matches_web_fetch(void)
+/* web_search carries web_fetch's safety class (not SAFE), so the gate asks
+ * for it by default and lets it run at Unknown or above only in an attended
+ * tab with Auto-approve on (maintainer, 2026-12-12). */
+int test_web_search_safety_class_and_gate_outcomes(void)
 {
     TEST_BEGIN();
     ASSERT_EQ((int)WEB_SEARCH_TOOL_SAFETY, (int)WEB_FETCH_TOOL_SAFETY);
@@ -422,8 +424,6 @@ int test_web_search_gate_matches_web_fetch(void)
             cmd_policy_set_auto(&p, auto_on);
             for (int attended = 0; attended <= 1; attended++) {
                 ToolGate ws = tool_gate_decide(WEB_SEARCH_TOOL_SAFETY, p, attended);
-                ToolGate wf = tool_gate_decide(WEB_FETCH_TOOL_SAFETY, p, attended);
-                ASSERT_EQ((int)ws, (int)wf);
                 if (allowed == CMD_READ && !auto_on && !attended) {
                     ASSERT_EQ((int)ws, (int)TOOL_GATE_ASK);
                     asked_default = 1;
@@ -439,8 +439,9 @@ int test_web_search_gate_matches_web_fetch(void)
     TEST_END();
 }
 
-/* A denied (or expired, cancelled) search card is never a run outcome. */
-int test_web_search_denied_card_is_not_a_run(void)
+/* A denied, expired or cancelled answer on a tool card is never a run
+ * outcome, and each carries a note for the model. */
+int test_tool_decision_refusals_are_not_run_outcomes(void)
 {
     TEST_BEGIN();
     const ToolDecision no[] = { TOOL_DECISION_NOT_APPROVED, TOOL_DECISION_TOO_MANY,
