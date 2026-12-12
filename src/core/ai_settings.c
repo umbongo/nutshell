@@ -37,6 +37,8 @@ static const char *const k_tok_vmode[]    = { "dictation", "conversation" };
 static const char *const k_lab_vmode[]    = { "Dictation", "Conversation" };
 static const char *const k_tok_speech[]   = { "windows", "ai" };
 static const char *const k_lab_speech[]   = { "Windows voice", "AI speech" };
+/* Spec 6.4: to windows B, to ai C (reply text goes to a speech provider). */
+static const AiSettingTier k_tier_speech[] = { AIS_TIER_B, AIS_TIER_C };
 
 /* ---- The allow list ------------------------------------------------------- */
 
@@ -199,9 +201,13 @@ static const AiSettingEntry k_entries[] = {
     E_BOOL("voice_enabled", SH_VOICE_ENABLE, NULL, "voice", C, B,
            "turns on the microphone and a speech provider",
            "Whether voice input is on.", NULL, voice_enabled),
-    E_ENUM("voice_speech_engine", SH_VOICE_SPEECH, NULL, "voice", k_tok_speech, k_lab_speech, B, B,
-           NULL, "Who speaks the AI's replies: windows or ai (ai needs a speech key set up).", NULL,
-           voice_speech_engine, sizeof(int)),
+    { .key = "voice_speech_engine", .sh_id = SH_VOICE_SPEECH, .group = "voice", .type = AIS_T_ENUM,
+      .tokens = k_tok_speech, .token_labels = k_lab_speech,
+      .n_tokens = (int)(sizeof(k_tok_speech) / sizeof(k_tok_speech[0])),
+      .tier_up = B, .tier_down = B, .tier_to = k_tier_speech,
+      .widens = "sends the AI's reply text to a speech provider",
+      .desc = "Who speaks the AI's replies: windows or ai (ai needs a speech key set up).",
+      .off = OFS(voice_speech_engine), .width = sizeof(int), .cap = SZ(voice_speech_engine) },
     E_ENUM("voice_mode", SH_VOICE_MODE, NULL, "voice", k_tok_vmode, k_lab_vmode, B, B, NULL,
            "Where a transcript goes: dictation or conversation.", NULL, voice_mode, sizeof(int)),
     E_BOOL("voice_auto_send", SH_VOICE_AUTO_SEND, NULL, "voice", B, B, NULL,

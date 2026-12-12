@@ -5920,6 +5920,24 @@ int test_chat_rebuild_divider_at_marker(void);
 int test_chat_rebuild_no_divider_without_marker(void);
 int test_save_text_writes_divider_line(void);
 
+/* test_ai_settings_decide.c: parse, decide and plan a change_settings call */
+int test_ais_parse_ok(void);
+int test_ais_parse_refused_whole(void);
+int test_ais_parse_wrong_types(void);
+int test_ais_parse_policy(void);
+int test_ais_decide_tiers(void);
+int test_ais_decide_direction(void);
+int test_ais_decide_policy(void);
+int test_ais_decide_background(void);
+int test_ais_decide_already_set(void);
+int test_ais_decide_never(void);
+int test_ais_plan_mixed_takes_highest(void);
+int test_ais_plan_drops_refused(void);
+int test_ais_plan_switch_off_refuses_all(void);
+int test_ais_plan_settings_open_refuses_all(void);
+int test_ais_plan_recheck_stale_item(void);
+int test_ais_plan_write(void);
+
 /* test_ai_settings.c: the AI settings tool's allow list and value checks */
 int test_ais_complete(void);
 int test_ais_never_has_secrets_and_switches(void);
@@ -11907,6 +11925,24 @@ int main(void) {
         failed += test_body_failure_text_names_cause();
     failed += test_body_failure_text_reasoning_cut();
         failed += test_launch_tools_json_matches_runcmd_predicate();
+
+        /* test_ai_settings_decide.c */
+        failed += test_ais_parse_ok();
+        failed += test_ais_parse_refused_whole();
+        failed += test_ais_parse_wrong_types();
+        failed += test_ais_parse_policy();
+        failed += test_ais_decide_tiers();
+        failed += test_ais_decide_direction();
+        failed += test_ais_decide_policy();
+        failed += test_ais_decide_background();
+        failed += test_ais_decide_already_set();
+        failed += test_ais_decide_never();
+        failed += test_ais_plan_mixed_takes_highest();
+        failed += test_ais_plan_drops_refused();
+        failed += test_ais_plan_switch_off_refuses_all();
+        failed += test_ais_plan_settings_open_refuses_all();
+        failed += test_ais_plan_recheck_stale_item();
+        failed += test_ais_plan_write();
 
         /* test_ai_settings.c */
         failed += test_ais_complete();
