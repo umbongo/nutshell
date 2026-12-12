@@ -202,6 +202,8 @@ uint16_t term_origin_stamp(Terminal *t, const char *cmd)
     int pre = 0;
     for (int c = 0; c < row->len && c < t->cursor.col; c++)
         if (cell_counts(row->cells[c].codepoint)) pre++;
+    OriginRing g = primary_ring(t);
+    clear_id_outside(&g, id, 1, 0);       /* an old row with a reused id */
     row->origin = id;
     row->dirty = true;
     t->origin_open = id;
@@ -243,6 +245,9 @@ void term_origin_seal(Terminal *t, const char *cmd)
     }
     clear_id_outside(&g, id, top, bot);
     TermOriginSeal *slot = &t->origin_seals[id % TERM_ORIGIN_SEALS];
+    /* The seal that held the slot goes, and so does its id from every row of
+     * the ring: no run is drawn without a live seal slot. */
+    if (slot->id != 0 && slot->id != id) clear_id_outside(&g, slot->id, 1, 0);
     slot->id = id;
     slot->print = rows_print(&g, top, bot);
 }
@@ -280,8 +285,8 @@ int term_origin_view_runs(const Terminal *t, TermOriginRun *out, int max)
         }
         else if (slot->id == id)
             show = slot->print == rows_print(&g, ltop, lbot);
-        else    /* the slot was reused: kept only in history, where rows no longer change */
-            show = lbot < g.count - t->rows;
+        else    /* no live seal: never drawn (final review of 2026-12-12) */
+            show = false;
         if (show) {
             out[n].id = id;
             out[n].first_row = r;

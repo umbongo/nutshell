@@ -59,7 +59,7 @@ typedef struct {
     uint16_t id;
     uint64_t print;
 } TermOriginSeal;
-#define TERM_ORIGIN_SEALS 64
+#define TERM_ORIGIN_SEALS 1024   /* 16 bytes each: 16 KiB per terminal */
 #define TERM_ORIGIN_CP 16   /* codepoints of a command the check reads */
 
 typedef struct {

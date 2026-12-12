@@ -42,8 +42,8 @@ void term_origin_seal(Terminal *t, const char *cmd);
 /* The runs to draw for the current view, in view order, at most max. A run is a
  * row carrying the id plus the contiguous wrap-continuation rows below it. A
  * sealed run is returned only while its rows still have the stored print (one
- * whose slot was reused by a later id is returned only when it lies wholly
- * above the screen); an open run only while its rows pass the check against the
+ * whose slot was reused by a later id was cleared from the ring at the
+ * eviction, so none is drawn without a live seal slot); an open run only while its rows pass the check against the
  * kept command codepoints.
  * 0 for NULL or while the alternate screen is up. */
 int term_origin_view_runs(const Terminal *t, TermOriginRun *out, int max);

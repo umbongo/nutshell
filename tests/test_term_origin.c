@@ -630,31 +630,7 @@ int test_origin_runs_scrolled_view(void)
     TEST_END();
 }
 
-int test_origin_runs_evicted_in_history_kept(void)
-{
-    TEST_BEGIN();
-    Terminal *t = term_init(10, 40, 500);
-    uint16_t first = 0;
-    for (int i = 0; i < 65; i++) {
-        char c[16];
-        snprintf(c, sizeof c, "c%d", i);
-        uint16_t id = run_cycle(t, c, 0, c);
-        if (i == 0) first = id;
-    }
-    ASSERT_TRUE(t->origin_seals[first % TERM_ORIGIN_SEALS].id != first);
-    int l = ring_first(t, first);
-    ASSERT_TRUE(l >= 0);
-    ring_row(t, l)->cells[2].codepoint = (uint32_t)'Z';
-    view_top(t, l);
-    TermOriginRun runs[MAXRUNS];
-    int n = runs_of(t, runs);
-    ASSERT_TRUE(n >= 1);
-    ASSERT_EQ(runs[0].id, first);
-    term_free(t);
-    TEST_END();
-}
-
-/* The same eviction on the screen, where rows still change: no bar. */
+/* A run whose seal slot went to another id: no bar, on screen or in history. */
 int test_origin_runs_evicted_on_screen_hidden(void)
 {
     TEST_BEGIN();
@@ -1398,5 +1374,70 @@ int test_origin_no_fallback_for_shifted_redraw(void)
      * a lost bar is accepted, a wrong one is not. */
     ASSERT_EQ(0, exact_case("git status", "git status", "\r\x1b[2Kgit status\r\n$ ", &left));
     ASSERT_EQ(0, left);
+    TEST_END();
+}
+
+/* ---- Final review of 2026-12-12: no run is drawn without a live seal ---- */
+
+/* Is a run with `id` returned for any scroll position of the view? */
+static bool id_drawn_anywhere(Terminal *t, uint16_t id)
+{
+    int saved = t->scrollback_offset;
+    bool found = false;
+    TermOriginRun runs[MAXRUNS];
+    for (int top = 0; top <= t->lines_count - t->rows && !found; top++) {
+        view_top(t, top);
+        int n = runs_of(t, runs);
+        for (int i = 0; i < n; i++)
+            if (runs[i].id == id) found = true;
+    }
+    t->scrollback_offset = saved;
+    return found;
+}
+
+int test_origin_evicted_run_not_drawn_after_reflow(void)
+{
+    TEST_BEGIN();
+    Terminal *t = term_init(6, 20, 8000);
+    feed_n(t, 'A', 25);
+    feed(t, "$ ");                       /* the prompt is on a continuation row */
+    uint16_t first = term_origin_stamp(t, "ls");
+    feed(t, "ls\r\nout\r\n$ ");
+    term_origin_seal(t, "ls");
+    for (int i = 0; i < TERM_ORIGIN_SEALS; i++) {
+        term_origin_stamp(t, "ls");
+        feed(t, "ls\r\nout\r\n$ ");
+        term_origin_seal(t, "ls");
+    }
+    ASSERT_TRUE(term_resize(t, 6, 40));
+    ASSERT_TRUE(term_resize(t, 6, 10));
+    ASSERT_TRUE(!id_drawn_anywhere(t, first));
+    ASSERT_EQ(ring_count(t, first), 0);
+    term_free(t);
+    TEST_END();
+}
+
+int test_origin_eviction_clears_the_id_from_every_row(void)
+{
+    TEST_BEGIN();
+    Terminal *t = term_init(8, 30, 100);
+    feed(t, "$ ");
+    uint16_t a = term_origin_stamp(t, "ls");
+    feed(t, "ls\r\nout\r\n$ ");
+    term_origin_seal(t, "ls");
+    ASSERT_EQ(ring_count(t, a), 1);
+    /* An id that shares a's slot seals: a is evicted, rows and all. */
+    t->origin_next = (uint16_t)(a + TERM_ORIGIN_SEALS);
+    uint16_t b = term_origin_stamp(t, "ls");
+    ASSERT_EQ(b % TERM_ORIGIN_SEALS, a % TERM_ORIGIN_SEALS);
+    feed(t, "ls\r\nout\r\n$ ");
+    term_origin_seal(t, "ls");
+    ASSERT_EQ(ring_count(t, a), 0);
+    ASSERT_EQ(ring_count(t, b), 1);
+    /* Overwritten and scrolled into history, the old row stays unmarked. */
+    feed(t, "\x1b[1;1Hthe user typed this");
+    for (int i = 0; i < 12; i++) feed(t, "\r\nx");
+    ASSERT_TRUE(!id_drawn_anywhere(t, a));
+    term_free(t);
     TEST_END();
 }

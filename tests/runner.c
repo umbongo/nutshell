@@ -5542,7 +5542,6 @@ int test_origin_seal_empty_command_fails(void);
 int test_origin_print_survives_sgr_and_same_text(void);
 int test_origin_runs_two_adjacent(void);
 int test_origin_runs_scrolled_view(void);
-int test_origin_runs_evicted_in_history_kept(void);
 int test_origin_runs_evicted_on_screen_hidden(void);
 int test_origin_reused_id_old_row_hidden(void);
 int test_origin_seal_while_alt_up(void);
@@ -5575,6 +5574,8 @@ int test_origin_exact_other_text_after_redraw_gets_no_bar(void);
 int test_origin_exact_open_run_needs_whole_command(void);
 int test_origin_exact_prefix_text_before_stamp_column(void);
 int test_origin_no_fallback_for_shifted_redraw(void);
+int test_origin_eviction_clears_the_id_from_every_row(void);
+int test_origin_evicted_run_not_drawn_after_reflow(void);
 /* test_term_anchor.c */
 int test_anchor_default_is_bottom(void);
 int test_anchor_top_grow_cursor_bottom(void);
@@ -12019,7 +12020,6 @@ int main(void) {
     failed += test_origin_print_survives_sgr_and_same_text();
     failed += test_origin_runs_two_adjacent();
     failed += test_origin_runs_scrolled_view();
-    failed += test_origin_runs_evicted_in_history_kept();
     failed += test_origin_runs_evicted_on_screen_hidden();
     failed += test_origin_reused_id_old_row_hidden();
     failed += test_origin_seal_while_alt_up();
@@ -12052,6 +12052,8 @@ int main(void) {
     failed += test_origin_exact_open_run_needs_whole_command();
     failed += test_origin_exact_prefix_text_before_stamp_column();
     failed += test_origin_no_fallback_for_shifted_redraw();
+    failed += test_origin_eviction_clears_the_id_from_every_row();
+    failed += test_origin_evicted_run_not_drawn_after_reflow();
 
     printf("\nTests Run: %d, Failed: %d, Skipped: %d\n", _tf_run, _tf_failed, _tf_skipped);
     return failed > 0;
