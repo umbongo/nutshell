@@ -134,6 +134,7 @@ static int g_left_margin = TERM_LEFT_MARGIN;
 #define ORIGIN_TIP_ID 1
 static HWND    g_origin_tip = NULL;
 static NsHover g_origin_hover = { -1, -1 };
+static RECT    g_origin_tip_rc = { 0, 0, 0, 0 };   /* where the tip's rectangle was last put */
 static void origin_tip_destroy(void);
 
 /* Debug log (spec 2026-10-17-debug-logging-design.md). */
@@ -5076,6 +5077,7 @@ static void origin_tip_destroy(void)
         if (IsWindow(g_origin_tip)) DestroyWindow(g_origin_tip);
         g_origin_tip = NULL;
     }
+    SetRectEmpty(&g_origin_tip_rc);
     ns_hover_init(&g_origin_hover);
 }
 
@@ -5107,22 +5109,26 @@ static void origin_hover_update(HWND hwnd, int x, int y)
             }
         }
     }
-    if (hit_id < 0 && !g_origin_tip) {
-        (void)ns_hover_leave(&g_origin_hover);
+    if (hit_id < 0) {
+        /* No bar under the pointer: a visible tip must not outlive its bar. */
+        if (g_origin_tip) origin_tip_destroy();
+        else (void)ns_hover_leave(&g_origin_hover);
         return;
     }
     NsHoverChange ch = ns_hover_move(&g_origin_hover, hit_id);
-    if (!ch.changed) return;
-    if (hit_id >= 0 && !g_origin_tip) {
+    if (ch.changed && !g_origin_tip) {
         g_origin_tip = ns_tip_create(hwnd, g_dpi, ns_font(FONT_BODY, g_dpi),
                                      ns_tokens());
         if (g_origin_tip)
             (void)ns_tip_add_rect(g_origin_tip, hwnd, ORIGIN_TIP_ID, NULL,
                                   "Sent by the AI assistant");
     }
-    if (g_origin_tip)
-        ns_tip_move_rect(g_origin_tip, hwnd, ORIGIN_TIP_ID,
-                         hit_id >= 0 ? &bar : NULL);
+    /* The rectangle follows the bar even when the hovered id did not change
+     * (the view moved under a still pointer); it is sent only when it moved. */
+    if (g_origin_tip && !EqualRect(&bar, &g_origin_tip_rc)) {
+        ns_tip_move_rect(g_origin_tip, hwnd, ORIGIN_TIP_ID, &bar);
+        g_origin_tip_rc = bar;
+    }
 }
 
 /* The tip's rectangle follows the bar it was set on, and the view can move
