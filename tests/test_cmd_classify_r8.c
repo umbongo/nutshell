@@ -341,3 +341,42 @@ int test_r8_brace_sequence_long_step(void) {
     free(b);
     TEST_END();
 }
+
+/* ----- F: a UNC path behind a pattern slot's options ----- */
+
+static const R8Row r8_unc_pat_rows[] = {
+    /* the pattern given by an attached or long option: the next word is a
+     * file; -f's value is a file of patterns, a path */
+    { "grep -ex //evil/share/f", R8_ANY, 1 },
+    { "grep --regexp=x \\\\evil\\share\\f", R8_ANY, 1 },
+    { "grep -f \\\\evil\\share\\f x", R8_ANY, 1 },
+    { "rg -f //evil/share/f x", R8_ANY, 1 },
+    { "sed --expression=p \\\\evil\\share\\f", R8_ANY, 1 },
+    { "grep -ie foo \\\\evil\\share\\f", R8_ANY, 1 },
+    { "grep -e x //evil/share/f", R8_ANY, 1 },
+    { "grep --file //evil/share/f x", R8_ANY, 1 },
+    { "grep -f//evil/share/f x", R8_ANY, 1 },
+    { "grep -if //evil/share/f x", R8_ANY, 1 },
+    { "sed -e p //evil/share/f", R8_ANY, 1 },
+    { "sed -f //evil/share/f x", R8_ANY, 1 },
+    { "sed -n --expression=p //evil/share/f", R8_ANY, 1 },
+    { "awk -f //evil/share/f x", R8_ANY, 1 },
+    { "rg --regexp=x //evil/share/f", R8_ANY, 1 },
+    { "grep -- -e //evil/share/f", R8_ANY, 1 },
+    /* ... and what must stay clean: a pattern is data */
+    { "grep -e foo file", CMD_READ, 0 },
+    { "grep -e '\\\\\\\\d+' file", CMD_READ, 0 },
+    { "grep --regexp=foo file", CMD_READ, 0 },
+    { "grep -ie foo file", CMD_READ, 0 },
+    { "grep '\\\\\\\\server' log.txt", CMD_READ, 0 },
+    { "grep -e '//x/y' file", CMD_READ, 0 },
+    { "sed -n -e p file", CMD_READ, 0 },
+    { "rg -e foo src", CMD_READ, 0 },
+    { NULL, CMD_READ, 0 }
+};
+
+int test_r8_unc_after_a_pattern_option(void) {
+    TEST_BEGIN();
+    ASSERT_EQ(r8_rows(r8_unc_pat_rows), 0);
+    TEST_END();
+}

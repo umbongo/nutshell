@@ -5282,7 +5282,7 @@ static void sens_scan_unc_reading(const char *d, size_t m, int bs_reading)
     /* The command word: past assignments and the shell's own keywords. */
     int cmd_exempt = 0;    /* echo, printf: every plain word is data */
     int pat_cmd = 0;       /* grep, sed, awk: the first plain word is a pattern or script */
-    int seen_cmd = 0, skip_next = 0, pat_left = 0;
+    int seen_cmd = 0, skip_next = 0, pat_left = 0, path_next = 0, opts_done = 0;
     for (size_t i = 0; i < m;) {
         int kind = (unsigned char)d[i];
         size_t st = i + 1;
@@ -5331,12 +5331,38 @@ static void sens_scan_unc_reading(const char *d, size_t m, int bs_reading)
                 continue;
             }
         } else if (seen_cmd && kind == SENS_W_ARG && pat_cmd) {
+            /* The pattern or script: the first plain word, unless an option
+             * gave one. "-e P", "-eP", "-ie P", "--regexp=P", "--expression
+             * P" give a pattern (data); "-f F", "-fF", "--file F" give a
+             * file of patterns, a path like any other. Words after "--" are
+             * operands. */
             if (skip_next) { skip_next = 0; continue; }
-            if (n > 0 && t[0] == '-') {
-                if ((n == 2 && (t[1] == 'e' || t[1] == 'f')) || tok_eq(t, n, "--regexp") ||
-                    tok_eq(t, n, "--expression") || tok_eq(t, n, "--file")) {
-                    skip_next = 1;
+            if (path_next) {
+                path_next = 0;
+            } else if (!opts_done && tok_eq(t, n, "--")) {
+                opts_done = 1;
+            } else if (!opts_done && n > 2 && t[0] == '-' && t[1] == '-') {
+                const char *eq = memchr(t, '=', n);
+                size_t nl = eq ? (size_t)(eq - t) : n;
+                if (tok_eq(t, nl, "--regexp") || tok_eq(t, nl, "--expression") ||
+                    tok_eq(t, nl, "--source")) {
                     pat_left = 0;
+                    if (!eq) skip_next = 1;
+                } else if (tok_eq(t, nl, "--file")) {
+                    pat_left = 0;
+                    if (!eq) path_next = 1;
+                }
+            } else if (!opts_done && n > 1 && t[0] == '-') {
+                for (size_t j = 1; j < n; j++) {
+                    if (t[j] != 'e' && t[j] != 'f') continue;
+                    pat_left = 0;
+                    if (j + 1 == n) {
+                        if (t[j] == 'e') skip_next = 1;
+                        else path_next = 1;
+                    } else if (t[j] == 'f') {
+                        (void)sens_word_unc(t + j + 1, n - j - 1);
+                    }
+                    break;
                 }
             } else if (pat_left > 0) {
                 pat_left--;
