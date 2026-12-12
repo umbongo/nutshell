@@ -955,3 +955,39 @@ int test_origin_runs_end_at_non_continuation(void)
     term_free(t);
     TEST_END();
 }
+
+int test_origin_seal_run_below_cursor_clears(void)
+{
+    TEST_BEGIN();
+    Terminal *t = term_init(6, 40, 10);
+    feed(t, "\r\n\r\n\r\n$ ");
+    uint16_t id = term_origin_stamp(t);
+    feed(t, "tput cup 0 0\r\n");
+    feed(t, "\x1b[H");                      /* the cursor goes home: the run is below it */
+    screen_row(t, 3)->dirty = false;
+    term_origin_seal(t, "tput cup 0 0");
+    ASSERT_EQ(ring_count(t, id), 0);
+    ASSERT_TRUE(screen_row(t, 3)->dirty);
+    ASSERT_EQ(t->origin_seals[id % TERM_ORIGIN_SEALS].id, 0);
+    TermOriginRun runs[MAXRUNS];
+    ASSERT_EQ(runs_of(t, runs), 0);
+    /* Later output on that row carries no bar into history. */
+    feed(t, "\x1b[4;1H$ user typed this");
+    ASSERT_EQ(runs_of(t, runs), 0);
+    term_free(t);
+    TEST_END();
+}
+
+int test_origin_seal_failed_check_clears_every_row(void)
+{
+    TEST_BEGIN();
+    Terminal *t = term_init(8, 40, 10);
+    feed(t, "$ ");
+    uint16_t id = term_origin_stamp(t);
+    feed(t, "echo other\r\nx\r\n");
+    screen_row(t, 5)->origin = id;           /* a stray row elsewhere */
+    term_origin_seal(t, "ls -la");
+    ASSERT_EQ(ring_count(t, id), 0);
+    term_free(t);
+    TEST_END();
+}

@@ -192,7 +192,10 @@ void term_origin_seal(Terminal *t, const char *cmd)
     int bot = -1;
     for (int i = cur; i >= 0; i--)
         if (id_at(&g, i) == id) { bot = i; break; }
-    if (bot < 0) return;
+    if (bot < 0) {                    /* not found: nothing verified, nothing drawn */
+        clear_id_outside(&g, id, 1, 0);
+        return;
+    }
     int top = run_top(&g, bot, id);
     bot = run_bottom(&g, bot, id);
 
@@ -200,10 +203,7 @@ void term_origin_seal(Terminal *t, const char *cmd)
     if (cmd) {
         int n = cmd_codepoints(cmd, want);
         if (n == 0 || !rows_show(&g, top, bot, want, n)) {
-            for (int i = top; i <= bot; i++) {
-                TermRow *r = ring_at(&g, i);
-                if (r) { r->origin = 0; r->dirty = true; }
-            }
+            clear_id_outside(&g, id, 1, 0);
             return;
         }
     }
