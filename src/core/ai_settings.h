@@ -59,6 +59,7 @@ typedef struct AiSettingEntry {
     AiSettingType type;
     int min, max;               /* INT */
     int zero_means_never;       /* INT: 0 is also valid */
+    int never_is_c;             /* INT: setting it to 0 (never) is tier C whatever the old value */
     int discrete;               /* INT: the value must be one of k_app_font_sizes */
     const char *const *tokens;       /* ENUM: config words */
     const char *const *token_labels; /* ENUM: Settings labels */

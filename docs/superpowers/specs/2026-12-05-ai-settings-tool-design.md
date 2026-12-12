@@ -271,7 +271,7 @@ spec can add it.
 | `paste_delay_ms` | 0-5,000 | B | B |
 | `paste_confirm` | bool | B | **C**: removes the guard against a pasted multi-line command |
 | `clear_erases_scrollback` | bool | B | B |
-| `ssh_user_idle_timeout_mins` | 0 (never) to 10,080 | B | B |
+| `ssh_user_idle_timeout_mins` | 0 (never) to 10,080 | B, but **C** when the new value is 0 (never): turns off the idle disconnect, so an unattended SSH session stays open | B |
 | `open_session_manager_at_start` | bool | B | B |
 | `auto_connect` | bool | B | B |
 | `auto_connect_session` | the exact name of a saved profile | B | B |

@@ -309,6 +309,20 @@ int test_ais_decide_direction(void)
     ASSERT_EQ(tier("ai_web_fetch_enabled", &on, &off), AIS_TIER_A);
     ASSERT_EQ(tier("paste_confirm", &on, &off), AIS_TIER_C);
     ASSERT_EQ(tier("paste_confirm", &off, &on), AIS_TIER_B);
+    /* Idle timeout: 0 (never) is always a card; any number stays B. */
+    AiSettingValue i30 = vi(30), i0 = vi(0), i60 = vi(60);
+    ASSERT_EQ(tier("ssh_user_idle_timeout_mins", &i30, &i0), AIS_TIER_C);
+    ASSERT_EQ(tier("ssh_user_idle_timeout_mins", &i30, &i60), AIS_TIER_B);
+    ASSERT_EQ(tier("ssh_user_idle_timeout_mins", &i60, &i30), AIS_TIER_B);
+    ASSERT_EQ(tier("ssh_user_idle_timeout_mins", &i0, &i30), AIS_TIER_B);
+    {
+        const char *why = NULL;
+        const AiSettingEntry *ie = ai_settings_find("ssh_user_idle_timeout_mins");
+        /* even on a tier B row with Auto-approve, never asks */
+        ASSERT_EQ(ai_settings_decide(ie, &i30, &i0, pol(CMD_UNKNOWN, 1), 1, 1, 1, 0, &why),
+                  AIS_ASK_WIDENS);
+        ASSERT_NOT_NULL(why);
+    }
     AiSettingValue none = venum("ai_search_provider", "none");
     AiSettingValue api = venum("ai_search_provider", "duckduckgo-api");
     AiSettingValue html = venum("ai_search_provider", "duckduckgo-html");

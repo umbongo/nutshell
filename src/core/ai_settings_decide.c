@@ -301,6 +301,7 @@ AiSettingTier ai_settings_tier_for(const AiSettingEntry *e, const AiSettingValue
 {
     if (!e) return AIS_TIER_N;
     AiSettingTier worst = tier_max(e->tier_up, e->tier_down);
+    if (e->never_is_c) worst = tier_max(worst, AIS_TIER_C);
     /* An enum's per-token tiers count: the strictest tier of the entry is the
      * one for a value outside the list, or for no value at all. */
     if (e->type == AIS_T_ENUM && e->tier_to)
@@ -310,6 +311,7 @@ AiSettingTier ai_settings_tier_for(const AiSettingEntry *e, const AiSettingValue
     case AIS_T_BOOL:
         return new_v->i ? e->tier_up : e->tier_down;
     case AIS_T_INT:
+        if (e->never_is_c && new_v->i == 0) return AIS_TIER_C;
         return new_v->i > old_v->i ? e->tier_up : e->tier_down;
     case AIS_T_ENUM:
         if (e->tier_to) {

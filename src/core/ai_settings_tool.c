@@ -83,6 +83,11 @@ static void add_tier(Buf *b, const AiSettingEntry *e)
             buf_add(b, "%s \"%s\" %s", i ? ";" : "", e->tokens[i], tier_words(e->tier_to[i]));
         return;
     }
+    if (e->never_is_c) {
+        buf_add(b, "Approval: setting 0 (never) %s; any other value %s",
+                tier_words(AIS_TIER_C), tier_words(e->tier_up));
+        return;
+    }
     if (e->tier_up == e->tier_down)
         buf_add(b, "Approval: %s", tier_words(e->tier_up));
     else
