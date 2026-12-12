@@ -1692,3 +1692,48 @@ int test_origin_seal_uses_the_stamped_shape(void)
     term_free(t);
     TEST_END();
 }
+
+/* F3: a hook that clears one row of a sealed run also kills the seal, so a
+ * reflow that merges the rows again cannot bring the bar back. 10 columns:
+ * `rm -rf /tmp/x` sealed over "$ rm -rf /" and "tmp/x". */
+static int f3_run(const char *op, int *slot_id)
+{
+    Terminal *t = term_init(6, 10, 10);
+    feed(t, "$ ");
+    uint16_t id = term_origin_stamp(t, "rm -rf /tmp/x");
+    feed(t, "rm -rf /tmp/x\r\n$ ");
+    term_origin_seal(t);
+    TermOriginRun runs[MAXRUNS];
+    int ok = runs_of(t, runs) == 1 && ring_count(t, id) == 2 ? 0 : -100;
+    feed(t, op);
+    int n = runs_of(t, runs);
+    if (!term_resize(t, 6, 40)) ok -= 1000;
+    n += runs_of(t, runs);
+    if (slot_id) *slot_id = t->origin_seals[id % TERM_ORIGIN_SEALS].id;
+    term_free(t);
+    return ok + n;
+}
+
+int test_origin_hook_clearing_a_row_kills_the_seal(void)
+{
+    TEST_BEGIN();
+    int slot = -1;
+    /* A whole-row erase of the second row, then the same text typed back. */
+    ASSERT_EQ(0, f3_run("\x1b[2;1H\x1b[2K\x1b[1;10H/ tmp/x", &slot));
+    ASSERT_EQ(slot, 0);
+    /* A combining mark attached on the second row. */
+    ASSERT_EQ(0, f3_run("\x1b[2;6H\xcc\xb8", &slot));
+    ASSERT_EQ(slot, 0);
+    /* A cell erase and an insert on the second row. */
+    ASSERT_EQ(0, f3_run("\x1b[2;1H\x1b[X\x1b[1;10H/ ", &slot));
+    ASSERT_EQ(slot, 0);
+    ASSERT_EQ(0, f3_run("\x1b[2;1H\x1b[@", &slot));
+    ASSERT_EQ(slot, 0);
+    ASSERT_EQ(0, f3_run("\x1b[2;1H\x1b[P", &slot));
+    ASSERT_EQ(slot, 0);
+    ASSERT_EQ(0, f3_run("\x1b[2;1Hz", &slot));
+    ASSERT_EQ(slot, 0);
+    /* Control: an untouched run survives the same resize. */
+    ASSERT_EQ(2, f3_run("", &slot));
+    TEST_END();
+}

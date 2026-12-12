@@ -55,7 +55,7 @@ void term_origin_on_wrap(const Terminal *t, const TermRow *from, TermRow *to);
 /* An erase reached `row`: its id goes when clear_open, when it is not the open
  * one, or when the row is a wrap continuation (an open id on a row that is not
  * a continuation survives a transient prompt's repaint). */
-void term_origin_on_erase(const Terminal *t, TermRow *row, bool clear_open);
+void term_origin_on_erase(Terminal *t, TermRow *row, bool clear_open);
 
 /* The parser's hooks for a row that carries an id other than the open one (the
  * parser tests row->origin != 0 first, so a row without an id costs one

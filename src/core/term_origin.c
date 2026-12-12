@@ -328,14 +328,25 @@ void term_origin_on_wrap(const Terminal *t, const TermRow *from, TermRow *to)
         to->origin = t->origin_open;
 }
 
-void term_origin_on_erase(const Terminal *t, TermRow *row, bool clear_open)
+/* A row of a sealed run loses its id for good: the id's seal goes too, so no
+ * row of the run is drawn again, not even after a reflow joins the rows back
+ * into the same text (Fable review of f047c8b, F3). */
+static void kill_row_id(Terminal *t, TermRow *row)
+{
+    uint16_t id = row->origin;
+    row->origin = 0;
+    if (id != 0 && t->origin_seals[id % TERM_ORIGIN_SEALS].id == id)
+        t->origin_seals[id % TERM_ORIGIN_SEALS].id = 0;
+}
+
+void term_origin_on_erase(Terminal *t, TermRow *row, bool clear_open)
 {
     /* An open id stays on a row that is not a continuation: a transient prompt
      * repaints the stamped row. A continuation row erased whole is no longer
      * one, so it loses the open id too (a redraw that wraps again carries it
      * back). */
     if (row && (clear_open || row->origin != t->origin_open || row->wrapped))
-        row->origin = 0;
+        kill_row_id(t, row);
 }
 
 void term_origin_set_key(Terminal *t, const uint8_t key[16])
@@ -369,7 +380,7 @@ void term_origin_on_write(Terminal *t, TermRow *row, int col, uint32_t cp, bool 
     /* The same codepoint (a repaint of identical text) keeps the mark; so does
      * a blank over an empty cell: no counted cell changes. */
     if (!inserted && (old == cp || (old == 0 && cp == 0x20u))) return;
-    row->origin = 0;
+    kill_row_id(t, row);
 }
 
 void term_origin_on_cells_erased(Terminal *t, TermRow *row, int from, int to)
@@ -380,17 +391,17 @@ void term_origin_on_cells_erased(Terminal *t, TermRow *row, int from, int to)
     if (from > 0 && from < t->cols && row->cells[from].codepoint == TERM_CELL_CONT) from--;
     if (to < t->cols && row->cells[to].codepoint == TERM_CELL_CONT) to++;
     for (int c = from; c < to && c < t->cols; c++)
-        if (cell_counts(row->cells[c].codepoint)) { row->origin = 0; return; }
+        if (cell_counts(row->cells[c].codepoint)) { kill_row_id(t, row); return; }
 }
 
 void term_origin_on_cells_shifted(Terminal *t, TermRow *row, int col)
 {
     if (!row_sealed(t, row) || !row->cells) return;
     for (int c = col < 0 ? 0 : col; c < t->cols; c++)
-        if (cell_counts(row->cells[c].codepoint)) { row->origin = 0; return; }
+        if (cell_counts(row->cells[c].codepoint)) { kill_row_id(t, row); return; }
 }
 
 void term_origin_on_row_changed(Terminal *t, TermRow *row)
 {
-    if (row_sealed(t, row)) row->origin = 0;
+    if (row_sealed(t, row)) kill_row_id(t, row);
 }

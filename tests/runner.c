@@ -5588,6 +5588,7 @@ int test_origin_sealed_row_one_changed_character_clears(void);
 int test_origin_sealed_row_partial_erases_clear(void);
 int test_origin_prompt_cells_are_compared(void);
 int test_origin_seal_uses_the_stamped_shape(void);
+int test_origin_hook_clearing_a_row_kills_the_seal(void);
 int test_origin_open_row_keeps_its_id_through_rewrites(void);
 int test_origin_evicted_run_not_drawn_after_reflow(void);
 /* test_term_anchor.c */
@@ -12081,6 +12082,7 @@ int main(void) {
     failed += test_origin_open_row_keeps_its_id_through_rewrites();
     failed += test_origin_prompt_cells_are_compared();
     failed += test_origin_seal_uses_the_stamped_shape();
+    failed += test_origin_hook_clearing_a_row_kills_the_seal();
     failed += test_origin_evicted_run_not_drawn_after_reflow();
 
     printf("\nTests Run: %d, Failed: %d, Skipped: %d\n", _tf_run, _tf_failed, _tf_skipped);
