@@ -6642,6 +6642,12 @@ static int crontab_class(const char *args)
     return -1;
 }
 
+/* The segment whose "sets a variable" floor is being weighed: classified
+ * again with that check passed over, so the command keeps its own level
+ * ("rm -rf / $[N++]" stays CRITICAL). Consumed on use. */
+static _Thread_local const char *as_floor_seg = NULL;
+static _Thread_local size_t as_floor_len = 0;
+
 static CmdSafetyLevel classify_linux_segment_raw(const char *seg, size_t seg_len,
                                                   char *reason_buf, size_t reason_buf_size)
 {
@@ -6798,11 +6804,32 @@ static CmdSafetyLevel classify_linux_segment_raw(const char *seg, size_t seg_len
                 }
             }
         }
+        if (as_name && as_floor_seg == seg && as_floor_len == seg_len) {
+            as_floor_seg = NULL;   /* the second reading: the command's own rules */
+            as_name = NULL;
+        }
         if (as_name) {
-            if (reason_buf && reason_buf_size > 0)
-                snprintf(reason_buf, reason_buf_size,
-                         "sets %.*s, which can make a command run a program", (int)as_len, as_name);
-            return CMD_WRITE > redir ? CMD_WRITE : redir;
+            /* WRITE at least, never lower than the command itself: the
+             * segment is read again with this check passed over. */
+            char own_reason[256];
+            own_reason[0] = '\0';
+            const char *saved_seg = as_floor_seg;
+            size_t saved_len = as_floor_len;
+            as_floor_seg = seg;
+            as_floor_len = seg_len;
+            CmdSafetyLevel own = classify_linux_segment_raw(seg, seg_len, own_reason,
+                                                            sizeof own_reason);
+            as_floor_seg = saved_seg;
+            as_floor_len = saved_len;
+            if (reason_buf && reason_buf_size > 0) {
+                if (own > CMD_WRITE && own_reason[0])
+                    snprintf(reason_buf, reason_buf_size, "%s", own_reason);
+                else
+                    snprintf(reason_buf, reason_buf_size,
+                             "sets %.*s, which can make a command run a program", (int)as_len, as_name);
+            }
+            if (own < CMD_WRITE) own = CMD_WRITE;
+            return own > redir ? own : redir;
         }
         if (assign) {
             size_t k = assign_k;

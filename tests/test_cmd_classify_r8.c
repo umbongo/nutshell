@@ -664,3 +664,37 @@ int test_r8_secrets_through_names(void) {
     ASSERT_EQ(r8_rows(r8_name_rows), 0);
     TEST_END();
 }
+
+/* ----- Second wave (the re-review of the follow-ups) ----- */
+
+/* C1: a word that sets a variable makes the line at least WRITE; it never
+ * lowers what the command itself is. */
+static const R8Row r8_assign_floor_rows[] = {
+    { "rm -rf / ${a[N=1]}", CMD_CRITICAL, 0 },
+    { "rm -rf / $[N++]", CMD_CRITICAL, 0 },
+    { "rm -rf /${a[N++]}", CMD_CRITICAL, 0 },
+    { "sudo rm -rf / $[N++]", CMD_CRITICAL, 0 },
+    { "bash -c 'rm -rf / $[N++]'", CMD_CRITICAL, 0 },
+    { "echo $(rm -rf /$[N++])", CMD_CRITICAL, 0 },
+    { "echo x | rm -rf / $[N++]", CMD_CRITICAL, 0 },
+    { "kubectl drain node1 ${!x:=v}", CMD_CRITICAL, 0 },
+    { "dd if=/dev/zero of=/dev/sda ${a[N++]}", CMD_CRITICAL, 0 },
+    { "mkfs.ext4 /dev/sda1 ${x:N=1}", CMD_CRITICAL, 0 },
+    { "shutdown -h now ${a[N=1]}", CMD_CRITICAL, 0 },
+    { "reboot $[N++]", CMD_CRITICAL, 0 },
+    { "mysql -e \"DROP DATABASE x\" ${a[N=1]}", CMD_CRITICAL, 0 },
+    { "psql -c \"SELECT lo_unlink(1)\" $[N++]", CMD_CRITICAL, 0 },
+    /* the older forms, the same flaw on main */
+    { "rm -rf / ${x:=v}", CMD_CRITICAL, 0 },
+    { "rm -rf / $[N=1]", CMD_CRITICAL, 0 },
+    /* a read command still rises to WRITE, and keeps its marker */
+    { "echo ${x:=v}", CMD_WRITE, 0 },
+    { "cat /etc/shadow ${a[N=1]}", CMD_WRITE, 1 },
+    { NULL, CMD_READ, 0 }
+};
+
+int test_r8_assign_never_lowers_the_command(void) {
+    TEST_BEGIN();
+    ASSERT_EQ(r8_rows(r8_assign_floor_rows), 0);
+    TEST_END();
+}
