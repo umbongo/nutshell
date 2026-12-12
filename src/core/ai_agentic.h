@@ -4,10 +4,14 @@
 #include "ai_tools.h"
 #include "ai_prompt.h"
 
+/* change_settings calls allowed per user message (agentic_check_rate_limit). */
+#define AI_TOOL_SETTINGS_CHANGE_MAX 4
+
 /* Agentic loop state — tracks iteration and rate limits per user message */
 typedef struct {
     int loop_iter;        /* current iteration (0-based), reset per user message */
     int search_count;     /* web_search invocations this user message */
+    int settings_change_count; /* change_settings invocations this user message */
 } AgenticState;
 
 /* Initialize/reset agentic state (call at start of each user message) */

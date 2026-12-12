@@ -34,6 +34,17 @@ int agentic_check_rate_limit(AgenticState *state, const char *tool_name,
             return 0;
         }
     }
+    if (strcmp(tool_name, "change_settings") == 0) {
+        if (state->settings_change_count >= AI_TOOL_SETTINGS_CHANGE_MAX) {
+            if (err_buf && err_size > 0) {
+                snprintf(err_buf, err_size,
+                    "Settings change limit reached (%d per message). "
+                    "Ask the user to send a new message if more changes are needed.",
+                    AI_TOOL_SETTINGS_CHANGE_MAX);
+            }
+            return 0;
+        }
+    }
     return 1;
 }
 
@@ -42,6 +53,8 @@ void agentic_record_tool_call(AgenticState *state, const char *tool_name)
     if (!state || !tool_name) return;
     if (strcmp(tool_name, "web_search") == 0) {
         state->search_count++;
+    } else if (strcmp(tool_name, "change_settings") == 0) {
+        state->settings_change_count++;
     }
 }
 

@@ -207,7 +207,7 @@ int test_ai_stream_copy_tools_points_contexts_at_token(void)
     WebFetchContext  fetch;
     memset(&search, 0, sizeof(search));
     memset(&fetch, 0, sizeof(fetch));
-    ai_stream_copy_tools(s, NULL, 1u, &search, &fetch, NULL);
+    ai_stream_copy_tools(s, NULL, 1u, &search, &fetch, NULL, NULL);
     ASSERT_TRUE(s->search.nc == &s->nc);
     ASSERT_TRUE(s->fetch.nc == &s->nc);
     ai_stream_orphan(s);

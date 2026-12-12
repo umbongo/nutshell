@@ -666,6 +666,13 @@ void ai_build_system_prompt_ex(char *buf, size_t buf_size,
         if (n > 0) pos += (size_t)n;
     }
 
+    /* Likewise only while get_settings is in the registry this reply carries
+     * (the "Let the AI change settings" switch is on). */
+    if (tools && ai_tools_find(tools, "get_settings") && pos < buf_size) {
+        n = snprintf(buf + pos, buf_size - pos, "\n\n%s", ai_settings_tool_prompt_note());
+        if (n > 0) pos += (size_t)n;
+    }
+
     if (system_notes && system_notes[0] && pos < buf_size) {
         n = snprintf(buf + pos, buf_size - pos,
                      "\n\nUser's system-wide instructions:\n%s", system_notes);
