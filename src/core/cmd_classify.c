@@ -4890,9 +4890,15 @@ static int sens_is_sep(char c) { return c == '/' || c == '\\'; }
 #define SENS_BRACE_COMMAS 63
 
 /* A brace sequence body b[0..n) ("x..y" or "x..y..step"), as bash reads it:
- * both ends integers (an optional '-', at most nine digits) or both single
- * letters. Fills *from, *to, *step (at least 1), *alpha and *width (the
- * zero-padded width, 0 for none). 1 when it is one. */
+ * both ends integers (an optional sign, leading zeros, at most nine further
+ * digits) or both single letters; the step any integer with any number of
+ * leading zeros ("{w..w..0000000001}"), one past nine digits read as larger
+ * than any range. Fills *from, *to, *step (at least 1), *alpha and *width
+ * (the zero-padded width, 0 for none; at most SENS_SEQ_WIDTH_MAX + 1, and
+ * sens_brace_expand() refuses a wider one). 1 when it is one. The first pass
+ * stops at the first byte no sequence holds, so nested groups ("{a,{b..c}}")
+ * cost no more than their length together. */
+#define SENS_SEQ_WIDTH_MAX 20
 static int sens_brace_seq(const char *b, size_t n, long *from, long *to, long *step, int *alpha,
                           int *width)
 {
@@ -4900,9 +4906,8 @@ static int sens_brace_seq(const char *b, size_t n, long *from, long *to, long *s
     size_t plen[3];
     int np = 0;
     size_t s0 = 0;
-    /* three parts of at most ten bytes and two "..": anything longer is not
-     * one, and is refused before it is scanned */
-    if (n > 34) return 0;
+    for (size_t i = 0; i < n; i++)
+        if (!(isalnum((unsigned char)b[i]) || b[i] == '.' || b[i] == '+' || b[i] == '-')) return 0;
     for (size_t i = 0; i + 1 < n; i++) {
         if (b[i] != '.' || b[i + 1] != '.') continue;
         if (np >= 2) return 0;
@@ -4923,17 +4928,23 @@ static int sens_brace_seq(const char *b, size_t n, long *from, long *to, long *s
         size_t l = plen[k], d = 0;
         int neg = 0;
         if (l > 0 && (q[0] == '-' || q[0] == '+')) { neg = q[0] == '-'; d = 1; }
-        if (l > d && l - d <= 9) {
+        if (l > d) {
             int ok = 1;
-            long x = 0;
-            for (size_t j = d; j < l; j++) {
+            for (size_t j = d; j < l; j++)
                 if (!isdigit((unsigned char)q[j])) { ok = 0; break; }
-                x = x * 10 + (q[j] - '0');
-            }
+            size_t z = d;   /* past the leading zeros, keeping one digit */
+            while (ok && z + 1 < l && q[z] == '0') z++;
+            if (ok && l - z > 9 && k < 2) return 0;
             if (ok) {
+                long x = 0;
+                if (l - z > 9) x = 1000000000L;   /* a step past any range */
+                else for (size_t j = z; j < l; j++) x = x * 10 + (q[j] - '0');
                 isnum[k] = 1;
                 v[k] = neg ? -x : x;
-                if (k < 2 && l - d > 1 && q[d] == '0' && (int)l > pad) pad = (int)l;
+                if (k < 2 && l - d > 1 && q[d] == '0') {
+                    int w = l > SENS_SEQ_WIDTH_MAX ? SENS_SEQ_WIDTH_MAX + 1 : (int)l;
+                    if (w > pad) pad = w;
+                }
                 continue;
             }
         }
@@ -5059,6 +5070,7 @@ static int sens_brace_expand(const char *w, size_t n, char (*out)[SENS_ALT_LEN],
         long count = (a <= z ? z - a : a - z) / st + 1;
         int ends = count > cap;
         if (ends && (al || pre > 0 || suf > 0)) return 0;
+        if (wd > SENS_SEQ_WIDTH_MAX) return 0;   /* wider than the number buffer */
         long dir = a <= z ? st : -st;
         for (long k = 0, v = a; k < count; k++, v += dir) {
             if (ends && k > 0 && k < count - 1) continue;

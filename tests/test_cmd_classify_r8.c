@@ -297,3 +297,47 @@ int test_r8_ansi_c_inside_double_quoted_expansion(void) {
     free(b);
     TEST_END();
 }
+
+/* ----- E: a brace sequence with a long zero-padded step ----- */
+
+static const R8Row r8_seq_rows[] = {
+    /* bash reads a step with any number of leading zeros */
+    { "cat /etc/shado{w..w..0000000001}", CMD_READ, 1 },
+    { "cat .en{v..v..0000000001}", CMD_READ, 1 },
+    { "cat /etc/shado{w..w..00000000000000000000001}", CMD_READ, 1 },
+    { "cat .en{v..v..+0000000001}", CMD_READ, 1 },
+    { "cat .en{v..v..-0000000001}", CMD_READ, 1 },
+    { "cat /etc/shado{v..x..0000000001}", CMD_READ, 1 },
+    { "cat /etc/shado{w..z..9999999999}", CMD_READ, 1 },
+    { "cat /etc/{x,shado}{w..w..0000000001}", CMD_READ, 1 },
+    { "cat cert.p1{2..2..0000000001}", CMD_READ, 1 },
+    { "cat /etc/shado{w..w..0001}", CMD_READ, 1 },
+    /* ... and what must stay clean */
+    { "echo {a..e..0000000002}", CMD_READ, 0 },
+    { "ls file{1..3..00000000001}.txt", CMD_READ, 0 },
+    { "echo {0000000000001..3}", CMD_READ, 0 },
+    { "echo x{a..c..0}", CMD_READ, 0 },
+    { NULL, CMD_READ, 0 }
+};
+
+int test_r8_brace_sequence_long_step(void) {
+    TEST_BEGIN();
+    ASSERT_EQ(r8_rows(r8_seq_rows), 0);
+    /* a step of thousands of zeros, and many such groups, stay prompt */
+    char *b = (char *)malloc(8192);
+    ASSERT_NOT_NULL(b);
+    size_t o = (size_t)snprintf(b, 8192, "cat /etc/shado{w..w..");
+    for (int i = 0; i < 4000; i++) b[o++] = '0';
+    o += (size_t)snprintf(b + o, 8192 - o, "1}");
+    ASSERT_TRUE(r8_prompt_and_marked(b));
+    o = (size_t)snprintf(b, 8192, "cat .en");
+    for (int i = 0; i < 200; i++) o += (size_t)snprintf(b + o, 8192 - o, "{v..v..000000000000000001");
+    for (int i = 0; i < 200; i++) b[o++] = '}';
+    b[o] = '\0';
+    clock_t a = clock();
+    (void)cmd_classify_mask_session_ex(b, CMD_PLATFORM_LINUX, 0, NULL, 0);
+    (void)cmd_classify_mask_session_ex(b, CMD_PLATFORM_UNKNOWN, 0, NULL, 0);
+    ASSERT_TRUE(r8_ms_since(a) <= 50.0);
+    free(b);
+    TEST_END();
+}
