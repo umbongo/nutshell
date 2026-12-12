@@ -379,7 +379,7 @@ static const SettingsHelp k_help[SH_COUNT] = {
       "and shown as held; commands at or below it ask you first, unless "
       "Auto-approve is on. This is only where a new session starts: the "
       "AI panel's status line changes it for one session. It never holds "
-      "a tool call; web_fetch is governed by Auto-approve.\nDefault: Read.",
+      "a tool call; web_fetch and web_search are governed by Auto-approve.\nDefault: Read.",
       "Read",
       0, 0, 0u),
     E(SH_AI_POLICY_AUTO, SETTINGS_PAGE_AI_BEHAVIOUR, SH_KIND_SETTING,
@@ -390,7 +390,7 @@ static const SettingsHelp k_help[SH_COUNT] = {
       "Allowed at Critical, Save asks you to confirm. Even when it is "
       "on, a background tab always asks, and after 3 automatic rounds in "
       "a row the next batch waits for you. With Allowed at Unknown or "
-      "above it also lets web_fetch run without a card, up to the "
+      "above it also lets web_fetch and web_search run without a card, up to the "
       "Automatic tool rounds limit.\nDefault: off.",
       "off",
       0, 0, 0u),
