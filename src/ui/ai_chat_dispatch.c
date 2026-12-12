@@ -7,6 +7,8 @@
 
 #include "ai_chat_internal.h"
 #include "ai_conv_guard.h"
+#include "term_origin.h"
+#include "utf8_cut.h"
 
 #ifdef _WIN32
 #include <stdio.h>
@@ -625,6 +627,19 @@ void ai_chat_cancel_tool_batches(AiChatData *d, AiSessionState *state)
  * own no-prefix safety gate, and handed in rather than recomputed here,
  * so the prefix actually written can never disagree with the check that
  * decided it was safe to send at all (dispatch_line_clear.h). */
+/* Seal the command-marker origin the dispatcher stamped. Only the terminal
+ * that was stamped is sealed, and only while it is still active_term (a
+ * pointer that changed is never dereferenced). The seal sets dirty on rows it
+ * unmarks and the window's dirty-row poll repaints them, so no invalidate. */
+void ai_chat_origin_seal(AiChatData *d)
+{
+    if (!d) return;
+    if (d->origin_term && d->origin_term == d->active_term)
+        term_origin_seal(d->active_term, d->origin_cmd);
+    d->origin_term = NULL;
+    d->origin_cmd[0] = '\0';
+}
+
 static void execute_command(AiChatData *d, const char *cmd,
                              DispatchLineClearMode line_clear_mode,
                              RunCmdCall *call)
@@ -659,6 +674,15 @@ static void execute_command(AiChatData *d, const char *cmd,
      * writes nothing to the terminal. */
     if (call) runcmd_capture_start(&call->cap, d->active_term);
 
+    /* Command marker: stamp the cursor row now, at the moment the dispatcher
+     * itself writes the command (never for a line the user typed). Anything
+     * still stamped is sealed first, so no stamp outlives its command. */
+    ai_chat_origin_seal(d);
+    if (term_origin_stamp(d->active_term)) {
+        d->origin_term = d->active_term;
+        utf8_cut_copy(d->origin_cmd, sizeof d->origin_cmd, cmd, 0);
+    }
+
     /* Clear any existing text on the line before pasting -- but only for a
      * shell known to treat Ctrl+E (end of line) + Ctrl+U (kill to start of
      * line) as the readline line-editing idiom it is. PSReadLine
@@ -683,6 +707,8 @@ static void execute_command(AiChatData *d, const char *cmd,
                         "[error: the command could not be sent (the session is not accepting input)]");
         if (d->hChatList) chat_listview_invalidate(d->hChatList);
         if (call) call->unsent = RUNCMD_UNSENT_NO_SESSION;
+        /* The row does not show the command: the check removes the id. */
+        ai_chat_origin_seal(d);
     }
 
 }
@@ -798,6 +824,8 @@ void ai_chat_dispatch_cancel(AiChatData *d, const char *status_msg, int notify,
 {
     if (!d || !d->dispatch_active) return;
 
+    /* Before the batch is removed and before any caller changes the terminal. */
+    ai_chat_origin_seal(d);
     KillTimer(d->hwnd, TIMER_CMD_QUEUE);
     d->dispatch_active = 0;
     ai_chat_voice_busy_changed(d);
@@ -1082,6 +1110,7 @@ void ai_chat_dispatch_tick(AiChatData *d)
         /* The batch vanished from under the dispatcher (e.g. the session
          * it belonged to was switched away from and its dispatch was
          * cancelled, but this stale tick still fired) -- stop cleanly. */
+        ai_chat_origin_seal(d);
         KillTimer(d->hwnd, TIMER_CMD_QUEUE);
         d->dispatch_active = 0;
         ai_chat_voice_busy_changed(d);
@@ -1169,6 +1198,7 @@ void ai_chat_dispatch_tick(AiChatData *d)
     if (idx >= 0) {
         if (d->dispatch_last_idx >= 0) {
             chat_approval_set_completed(&batch->q, d->dispatch_last_idx);
+            ai_chat_origin_seal(d);
             /* The finished call's output, read at the prompt (a no-op after
              * the first tick that sees it, the capture's own flag). */
             runcmd_take_entry(d, batch, d->dispatch_last_idx);
@@ -1330,6 +1360,7 @@ void ai_chat_dispatch_tick(AiChatData *d)
          * continue. */
         if (d->dispatch_last_idx >= 0) {
             chat_approval_set_completed(&batch->q, d->dispatch_last_idx);
+            ai_chat_origin_seal(d);
             runcmd_take_entry(d, batch, d->dispatch_last_idx);
         }
 

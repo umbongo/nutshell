@@ -226,6 +226,12 @@ typedef struct {
     /* Active session references */
     Terminal   *active_term;
     SessionIo  *active_io;   /* transport of the active session, or NULL */
+    /* The terminal the dispatcher last stamped an AI command origin on, or
+     * NULL (command marker, spec section 5). Compared with active_term, never
+     * dereferenced unless equal to it. origin_cmd is the command's head, for
+     * the seal's text check. */
+    Terminal   *origin_term;
+    char        origin_cmd[128];
     /* Local sessions only: the shell the resolver picked, as
      * ai_build_system_prompt() names it. Empty means "not a local shell" --
      * for an SSH session, and for a local one before window.c has set it. */
@@ -633,6 +639,10 @@ void ai_chat_dispatch_cancel(AiChatData *d, const char *status_msg, int notify,
 void ai_chat_runcmd_finish(AiChatData *d, AiSessionState *owner, CmdBatch *batch,
                            RunCmdCause cause);
 void ai_chat_dispatch_tick(AiChatData *d);
+/* Seal the origin the dispatcher stamped (command marker): on the stamped
+ * terminal only, and only while it is still the active one. Always forgets
+ * the stamp. Safe to call with nothing stamped. */
+void ai_chat_origin_seal(AiChatData *d);
 /* Tool cards (trust boundary spec decisions 14, 15, 20). The slot answer is
  * found by the batch's stream id and generation; no stream: NONE. Returns the
  * state that holds afterwards (the CAS winner). The card answer is the Run
