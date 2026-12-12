@@ -2688,6 +2688,13 @@ int test_runs_pair_clean_only_if_both(void);
 int test_runs_marks_never_clean(void);
 int test_runs_hidden_unit_blank(void);
 int test_runs_none_left(void);
+int test_runs_overhang_after_symbol_blank_next(void);
+int test_runs_overhang_refused(void);
+int test_runs_overhang_refused_c1_mark_cont(void);
+/* test_glyph_lack.c */
+int test_glyph_lack_unknown_until_set(void);
+int test_glyph_lack_has_lacks_and_neighbours(void);
+int test_glyph_lack_reset_and_range(void);
 
 /* test_color.c */
 int test_color256_palette_ansi(void);
@@ -8100,6 +8107,12 @@ int main(void) {
     failed += test_runs_marks_never_clean();
     failed += test_runs_hidden_unit_blank();
     failed += test_runs_none_left();
+    failed += test_runs_overhang_after_symbol_blank_next();
+    failed += test_runs_overhang_refused();
+    failed += test_runs_overhang_refused_c1_mark_cont();
+    failed += test_glyph_lack_unknown_until_set();
+    failed += test_glyph_lack_has_lacks_and_neighbours();
+    failed += test_glyph_lack_reset_and_range();
 
     printf("\n--- Color ---\n");
     failed += test_color256_palette_ansi();

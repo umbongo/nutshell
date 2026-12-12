@@ -296,7 +296,7 @@ WIN_TEST_SRCS    = src/ui/icons.c src/ui/local_pty.c \
                    src/term/buffer.c src/term/parser.c src/term/term.c src/core/mouse_report.c \
                    src/term/term_wide.c src/core/unicode_width.c \
                    src/ui/renderer.c src/core/blink.c src/core/display_buffer.c \
-                   src/core/paint_cover.c src/core/term_runs.c \
+                   src/core/paint_cover.c src/core/term_runs.c src/core/glyph_lack.c \
                    src/core/term_underline.c src/core/paint_poll.c src/core/render_stuck.c \
                    src/core/term_extract.c \
                    src/core/dlog.c src/core/dlog_format.c src/core/dlog_files.c \

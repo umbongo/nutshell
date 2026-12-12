@@ -9,6 +9,8 @@
 #include "dlog.h"
 #include "blink.h"
 #include "term_runs.h"
+#include "glyph_lack.h"
+#include "string_utils.h"
 #include "../term/term_wide.h"
 #include <stdlib.h>
 #include <stdio.h>
@@ -26,6 +28,8 @@ void renderer_init(Renderer *r, const char *fontName, int fontSize, int dpi) {
     if (!r) return;
     r->run_styles = NULL;
     r->run_styles_cap = 0;
+    r->lack[0].bits = NULL;
+    r->lack[1].bits = NULL;
 
     int height = -MulDiv(fontSize, dpi, 72);
     r->dpi = dpi;
@@ -94,6 +98,8 @@ void renderer_free(Renderer *r) {
     if (r->hBoldFont)         { DeleteObject(r->hBoldFont);         r->hBoldFont = NULL; }
     if (r->hFallbackFont)     { DeleteObject(r->hFallbackFont);     r->hFallbackFont = NULL; }
     if (r->hBoldFallbackFont) { DeleteObject(r->hBoldFallbackFont); r->hBoldFallbackFont = NULL; }
+    glyph_lack_reset(&r->lack[0]);
+    glyph_lack_reset(&r->lack[1]);
     dispbuf_free(&r->dispbuf);
     free(r->run_styles);
     r->run_styles = NULL;
@@ -132,6 +138,37 @@ static void resolve_cell(const TermPalette *pal, const TermCell *cell,
     *out_fg = to_colorref(fg);
     *out_bg = to_colorref(bg);
     *out_bold = (cell->attr.flags & TERM_ATTR_BOLD) != 0;
+}
+
+/* Does the primary font lack cp (a BMP code point)? Remembered per font in
+ * r->lack, so GDI is asked once per code point, not once per cell per paint.
+ * The font selected into hdc is restored. */
+static bool primary_lacks(Renderer *r, HDC hdc, uint32_t cp, bool bold)
+{
+    if (cp > 0xFFFFu) return false;
+    GlyphLack *g = &r->lack[bold ? 1 : 0];
+    GlyphState st = glyph_lack_get(g, cp);
+    if (st != GLYPH_UNKNOWN) return st == GLYPH_LACKS;
+    HFONT f = bold ? r->hBoldFont : r->hFont;
+    if (!f) return false;
+    HGDIOBJ prev = SelectObject(hdc, f);
+    WCHAR wc = (WCHAR)cp;
+    WORD gidx = 0;
+    bool lacks = GetGlyphIndicesW(hdc, &wc, 1, &gidx, GGI_MARK_NONEXISTING_GLYPHS)
+                     != GDI_ERROR && gidx == 0xFFFF;
+    SelectObject(hdc, prev);
+    glyph_lack_set(g, cp, lacks);
+    return lacks;
+}
+
+/* Is the cell at ci a symbol the fallback font draws, which may overhang its
+ * blank neighbour? */
+static bool symbol_overhangs(Renderer *r, HDC hdc, const TermRow *row, int cols, int ci)
+{
+    if (!r->hFallbackFont) return false;
+    if (!term_glyph_may_overhang(row, cols, ci, r->run_styles)) return false;
+    uint32_t cp = cell_text_codepoint(row->cells[ci].codepoint);
+    return primary_lacks(r, hdc, cp, r->run_styles[ci].bold);
 }
 
 /* A blinking cell is not underlined while the blink phase hides it. */
@@ -312,7 +349,10 @@ void renderer_draw(Renderer *r, HDC hdc, Terminal *term, int x, int y, const REC
             r->run_styles = ns;
             r->run_styles_cap = term->cols;
         }
-        for (int ci = first_col; ci < term->cols; ci++) {
+        /* One column left of the paint too: a symbol there may overhang into
+         * first_col. */
+        int style_from = first_col > 0 ? first_col - 1 : 0;
+        for (int ci = style_from; ci < term->cols; ci++) {
             const TermCell *cell = &row->cells[ci];
             COLORREF fg, bg;
             bool bold;
@@ -324,10 +364,28 @@ void renderer_draw(Renderer *r, HDC hdc, Terminal *term, int x, int y, const REC
             st->fg = (uint32_t)fg;
             st->bg = (uint32_t)bg;
             st->bold = bold;
+            st->painted = false;
             st->hidden = r->blink_hidden && (cell->attr.flags & TERM_ATTR_BLINK) != 0;
             st->clean = dispbuf_cell_clean(&r->dispbuf, row_idx, ci, cp, (uint32_t)fg,
                                            (uint32_t)bg, aflags,
                                            term_marks_get(row, ci, NULL) > 0 ? 1u : 0u);
+        }
+
+        /* A one-cell symbol may overhang a blank neighbour (see the pass after
+         * the runs). That neighbour must be repainted whenever the symbol is,
+         * or was, painted here, else the overhang's ink would survive a change
+         * of the symbol, and so that the overhang is redrawn over the
+         * neighbour's fresh fill. Descending, so a forced column does not
+         * cascade to the next. */
+        for (int ci = term->cols - 2; ci >= style_from; ci--) {
+            if (r->run_styles[ci].clean) continue;   /* the pass below redraws its overhang */
+            const DisplayCell *old = &r->dispbuf.cells[row_idx * term->cols + ci];
+            uint32_t old_cp = cell_text_codepoint(old->codepoint);
+            bool was_symbol = old_cp > 0x7Fu && old_cp <= 0xFFFFu &&
+                              primary_lacks(r, hdc, old_cp,
+                                            (old->flags & TERM_ATTR_BOLD) != 0);
+            if (was_symbol || symbol_overhangs(r, hdc, row, term->cols, ci))
+                r->run_styles[ci + 1].clean = false;
         }
 
         TermRun *run = &r->run;
@@ -342,6 +400,7 @@ void renderer_draw(Renderer *r, HDC hdc, Terminal *term, int x, int y, const REC
 
             /* The shadow now shows every column of the run. */
             for (int ci = run_start; ci < run->end_col; ci++) {
+                r->run_styles[ci].painted = true;
                 const TermCell *cell = &row->cells[ci];
                 uint32_t cp = cell->codepoint;
                 uint8_t aflags = cell->attr.flags;
@@ -428,6 +487,48 @@ void renderer_draw(Renderer *r, HDC hdc, Terminal *term, int x, int y, const REC
              * underlined cells join. Drawn after the fallback overdraw,
              * whose opaque cell rectangles would cover it. */
             draw_underlines(hdc, r, row, run_start, run->end_col, x, py, run_fg, r->blink_hidden);
+        }
+
+        /* Overhang pass. The fallback font draws a symbol the primary font
+         * lacks (U+26A0 and its kin) wider than a monospace cell; clipped to
+         * its own cell it lost its right third (2026-12-12 report). When the
+         * next cell is blank with the same background, the rest of the glyph
+         * is drawn into that cell, after the runs so no fill covers it, and
+         * only into that cell so the glyph's own cell is not drawn twice. */
+        if (r->hFallbackFont) {
+            int last = right_col - 1 < term->cols - 2 ? right_col - 1 : term->cols - 2;
+            for (int ci = style_from; ci <= last; ci++) {
+                /* A run that started earlier repaints clean cells after it:
+                 * the blank's opaque fill then erased the overhang. */
+                if (r->run_styles[ci].clean && r->run_styles[ci + 1].clean &&
+                    !r->run_styles[ci + 1].painted) continue;
+                if (!symbol_overhangs(r, hdc, row, term->cols, ci)) continue;
+                HFONT fb = r->run_styles[ci].bold ? r->hBoldFallbackFont
+                                                  : r->hFallbackFont;
+                if (!fb) continue;
+                WCHAR gbuf[8];
+                INT gdx[8];
+                const uint32_t *gmarks = NULL;
+                int gn = 0;
+                gbuf[gn] = (WCHAR)cell_text_codepoint(row->cells[ci].codepoint);
+                gdx[gn++] = r->charWidth;
+                int gnm = term_marks_get(row, ci, &gmarks);
+                for (int mi = 0; mi < gnm && gn < 8; mi++) {
+                    if (gmarks[mi] > 0xFFFFu) continue;
+                    gbuf[gn] = (WCHAR)gmarks[mi];
+                    gdx[gn++] = 0;
+                }
+                LONG gx = (LONG)x + (LONG)ci * r->charWidth;
+                RECT nextRect = {gx + r->charWidth, py, gx + 2 * (LONG)r->charWidth,
+                                 py + r->charHeight};
+                SelectObject(hdc, fb);
+                SetBkMode(hdc, TRANSPARENT);
+                SetTextColor(hdc, (COLORREF)r->run_styles[ci].fg);
+                ExtTextOutW(hdc, (int)gx, (int)py, ETO_CLIPPED, &nextRect,
+                            gbuf, (UINT)gn, gdx);
+                SetBkMode(hdc, OPAQUE);
+            }
+            SelectObject(hdc, cur_bold ? r->hBoldFont : r->hFont);
         }
 
         if (covered)
