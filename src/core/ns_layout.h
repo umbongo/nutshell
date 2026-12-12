@@ -137,6 +137,15 @@ void approval_card_layout(NsRect r, int n, const int *cmd_text_w,
                           const int *checked, const int *held,
                           int text_h, int dpi, ApprovalCardLayout *out);
 
+/* approval_card_layout() with the tick boxes optional. `tick_boxes` 0 (a
+ * settings card: Apply applies all of it, Don't apply none, spec 6.3) leaves
+ * every row's checkbox zeroed, gives the text the room, and enables Run
+ * whatever `checked` says. */
+void approval_card_layout_ex(NsRect r, int n, const int *cmd_text_w,
+                             const int *checked, const int *held,
+                             int text_h, int dpi, int tick_boxes,
+                             ApprovalCardLayout *out);
+
 /* Hit-test a point against a laid-out approval card. Returns a HIT_*
  * constant; `*row_out` (when non-NULL) receives the row index for
  * HIT_TEXT/HIT_CHECKBOX/HIT_TAG/HIT_COPY, or -1 otherwise (including HIT_NONE,

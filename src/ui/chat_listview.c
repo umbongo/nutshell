@@ -3019,16 +3019,18 @@ static void build_cmd_card_geometry(ChatListView *lv, HDC hdc_for_measure,
 
     int checked_arr[APPROVAL_MAX_CMDS], held_arr[APPROVAL_MAX_CMDS];
     int n = cinfo.n;
+    /* A settings card has no tick boxes: Apply applies all of it. */
+    const int settings_card = first && first->u.cmd.tool && first->u.cmd.settings;
     for (int i = 0; i < n; i++) {
         g->cmd_items[i] = cinfo.items[i];
-        checked_arr[i] = cinfo.items[i]->u.cmd.selected ? 1 : 0;
+        checked_arr[i] = (settings_card || cinfo.items[i]->u.cmd.selected) ? 1 : 0;
         held_arr[i] = cinfo.items[i]->u.cmd.blocked ? 1 : 0;
         if (cinfo.items[i]->u.cmd.quoted) g->quoted_count++;
         else if (held_arr[i]) g->held_count++;
         if (checked_arr[i] && !held_arr[i]) g->checked_count++;
     }
     g->n = n;
-    g->run_enabled = g->checked_count > 0;
+    g->run_enabled = settings_card ? 1 : g->checked_count > 0;
     g->total_h = cinfo.total_h;
     g->visible_h = cinfo.visible_h;
     g->row_h = cinfo.row_h;
@@ -3051,9 +3053,10 @@ static void build_cmd_card_geometry(ChatListView *lv, HDC hdc_for_measure,
     int rem_n = n - first_row;
     NsRect body = { g->clip_left, g->clip_top,
                    g->card_right - g->clip_left, g->clip_bot - g->clip_top };
-    approval_card_layout(body, rem_n, &cinfo.text_w[first_row],
-                        &checked_arr[first_row], &held_arr[first_row],
-                        cinfo.text_h, CLV_DPI(lv), &g->layout);
+    approval_card_layout_ex(body, rem_n, &cinfo.text_w[first_row],
+                            &checked_arr[first_row], &held_arr[first_row],
+                            cinfo.text_h, CLV_DPI(lv), settings_card ? 0 : 1,
+                            &g->layout);
 }
 
 /* ── Paint the grouped command container: outer box, header ("N commands
@@ -4801,7 +4804,8 @@ static int on_lbuttondown(ChatListView *lv, int mx, int my)
                 int real_idx = g.first_row + row_out;
                 if (real_idx >= 0 && real_idx < g.n) {
                     ChatMsgItem *citem = g.cmd_items[real_idx];
-                    if (citem && !citem->u.cmd.blocked && citem->u.cmd.approved == -1) {
+                    if (citem && !citem->u.cmd.settings && !citem->u.cmd.blocked &&
+                        citem->u.cmd.approved == -1) {
                         citem->u.cmd.selected = !citem->u.cmd.selected;
                         InvalidateRect(lv->hwnd, NULL, FALSE);
                     }

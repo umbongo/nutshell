@@ -2539,4 +2539,72 @@ int test_clv_settings_card_paint(void)
     TEST_END();
 }
 
+/* A settings card of three changes has no tick boxes: a click where a box would
+ * sit changes nothing, every row stays as it was, and Apply stays enabled (it
+ * applies the whole card; Don't apply none of it, spec 6.3). */
+int test_clv_settings_multirow_card_has_no_tick_boxes(void)
+{
+    TEST_BEGIN();
+    ChatMsgList list;
+    CmdBatchSet set;
+    chat_msg_list_init(&list);
+    cmd_batch_set_init(&set);
+    chat_msg_append(&list, CHAT_ITEM_USER, "tidy up");
+    CmdBatch *b = cmd_batch_add(&set, NULL, NULL);
+    b->tool_stream_id = 5;
+    b->tool_gen = 1;
+    b->settings_card = 1;
+    b->settings_tone = 1;
+    ASSERT_TRUE(chat_approval_add_tool(&b->q, "Change settings: raise approval to Write", "d1", CMD_READ) >= 0);
+    ASSERT_TRUE(chat_approval_add_tool(&b->q, "Change settings: font size 14", "d2", CMD_READ) >= 0);
+    ASSERT_TRUE(chat_approval_add_tool(&b->q, "Change settings: colour scheme", "d3", CMD_READ) >= 0);
+    chat_msg_append_batch_items(&list, b);
+    ChatMsgItem *rows[3];
+    int nrows = 0;
+    for (ChatMsgItem *it = list.head; it; it = it->next)
+        if (it->type == CHAT_ITEM_COMMAND && nrows < 3) rows[nrows++] = it;
+    ASSERT_EQ(nrows, 3);
+
+    TestView tv;
+    ASSERT_TRUE(view_open_h(&tv, &list, SC_W, SC_H, 96, 1));
+    view_paint(&tv, SC_W);
+    ChatListView *lv = lv_of(tv.lv);
+    const int top = item_top_of(lv, rows[0]) - lv->scroll_y;
+    const int bottom = top + rows[0]->measured_height;
+
+    /* every point of the card's left strip, where a tick box would sit */
+    g_apply_cmds = g_deny_cmds = 0;
+    int changed = 0;
+    for (int y = top; y < bottom; y += 2)
+        for (int x = 0; x < 90; x += 2) {
+            SendMessageA(tv.lv, WM_LBUTTONDOWN, MK_LBUTTON, pt(x, y));
+            SendMessageA(tv.lv, WM_LBUTTONUP, 0, pt(x, y));
+            /* after every click, not only at the end: two toggles would cancel out */
+            for (int i = 0; i < 3; i++)
+                if (rows[i]->u.cmd.selected != 1 || rows[i]->u.cmd.approved != -1) changed++;
+        }
+    pump_messages();
+    ASSERT_EQ(changed, 0);
+    ASSERT_EQ(g_apply_cmds, 0);
+    ASSERT_EQ(g_deny_cmds, 0);
+
+    /* Apply is still there and posts the one answer for the whole card */
+    int apply_x = -1;
+    for (int y = bottom - 4; y > bottom - 80 && apply_x < 0; y -= 3)
+        for (int x = SC_W - 4; x > SC_W / 2 && apply_x < 0; x -= 3) {
+            g_apply_cmds = 0;
+            SendMessageA(tv.lv, WM_LBUTTONDOWN, MK_LBUTTON, pt(x, y));
+            SendMessageA(tv.lv, WM_LBUTTONUP, 0, pt(x, y));
+            pump_messages();
+            if (g_apply_cmds == 1) apply_x = x;
+        }
+    ASSERT_TRUE(apply_x > 0);
+    for (int i = 0; i < 3; i++) ASSERT_EQ(rows[i]->u.cmd.selected, 1);
+
+    view_close(&tv);
+    chat_msg_list_clear(&list);
+    cmd_batch_set_free(&set);
+    TEST_END();
+}
+
 #endif /* _WIN32 */
