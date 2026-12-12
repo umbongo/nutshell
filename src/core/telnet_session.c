@@ -334,6 +334,25 @@ void tn_session_outq_consume(TnSession *s, size_t n)
     s->qlen = rest;
 }
 
+void tn_stall_init(TnStallClock *c, unsigned long now_tick)
+{
+    c->tick = now_tick;
+}
+
+void tn_stall_progress(TnStallClock *c, unsigned long now_tick)
+{
+    c->tick = now_tick;
+}
+
+unsigned long tn_stall_ms(TnStallClock *c, size_t queued, unsigned long now_tick)
+{
+    if (queued == 0u) {
+        c->tick = now_tick;
+        return 0ul;
+    }
+    return (now_tick - c->tick) & 0xFFFFFFFFul;
+}
+
 int tn_session_login_armed(const TnSession *s)
 {
     return s ? tn_login_armed(&s->login) : 0;

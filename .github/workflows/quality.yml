@@ -46,13 +46,15 @@ jobs:
       - name: Decide whether the job has work to do
         id: scope
         shell: bash
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
         run: |
           # Same decision as checks.yml's "Native tests": nothing to run
           # unless the pull request touches src/, tests/, build-support/,
           # the Makefile, nutshell.rc, README.md or this workflow. The
           # checkout is shallow (depth 1, the merge commit), so fetch the
           # base commit explicitly; comparing two trees needs no history.
-          base='${{ github.event.pull_request.base.sha }}'
+          base="$BASE_SHA"
           git fetch --no-tags --depth=1 origin "$base"
           changed=$(git diff --name-only "$base" HEAD)
           printf 'changed against %s:\n' "$base"
@@ -132,10 +134,12 @@ jobs:
       - name: Decide whether the job has work to do
         id: scope
         shell: bash
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
         run: |
           # Same decision as checks.yml's "Native tests"; see the Sanitizers
           # job's scope step.
-          base='${{ github.event.pull_request.base.sha }}'
+          base="$BASE_SHA"
           git fetch --no-tags --depth=1 origin "$base"
           changed=$(git diff --name-only "$base" HEAD)
           printf 'changed against %s:\n' "$base"
@@ -187,10 +191,12 @@ jobs:
       - name: Decide whether the job has work to do
         id: scope
         shell: bash
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
         run: |
           # Same decision as checks.yml's "Native tests"; see the Sanitizers
           # job's scope step.
-          base='${{ github.event.pull_request.base.sha }}'
+          base="$BASE_SHA"
           git fetch --no-tags --depth=1 origin "$base"
           changed=$(git diff --name-only "$base" HEAD)
           printf 'changed against %s:\n' "$base"

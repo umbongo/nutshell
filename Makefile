@@ -248,7 +248,7 @@ ifeq ($(origin FUZZ_CC),undefined)
 FUZZ_CC := $(firstword $(foreach c,clang clang-18 clang-17 clang-16,$(shell command -v $(c))))
 endif
 FUZZ_TIME    ?= 60
-FUZZ_TARGETS = json term exec_markers cmd_classify html url runcmd aisse wavstream aisreply voicelist
+FUZZ_TARGETS = json jsonscan term exec_markers cmd_classify html url runcmd aisse wavstream aisreply voicelist
 FUZZ_DIR     = build/fuzz
 FUZZ_BINS    = $(FUZZ_TARGETS:%=$(FUZZ_DIR)/%)
 FUZZ_CFLAGS  = $(TEST_CFLAGS) -Wno-ignored-attributes -Wno-unknown-warning-option
@@ -296,7 +296,7 @@ WIN_TEST_SRCS    = src/ui/icons.c src/ui/local_pty.c \
                    src/term/buffer.c src/term/parser.c src/term/term.c src/core/mouse_report.c \
                    src/term/term_wide.c src/core/unicode_width.c \
                    src/ui/renderer.c src/core/blink.c src/core/display_buffer.c \
-                   src/core/paint_cover.c src/core/term_runs.c \
+                   src/core/paint_cover.c src/core/term_runs.c src/core/glyph_lack.c \
                    src/core/term_underline.c src/core/paint_poll.c src/core/render_stuck.c \
                    src/core/term_extract.c \
                    src/core/dlog.c src/core/dlog_format.c src/core/dlog_files.c \

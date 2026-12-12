@@ -108,6 +108,16 @@ int think_compact_offset(int full_h, int vis_h)
     return full_h > vis_h ? full_h - vis_h : 0;
 }
 
+int think_scroll_lines(int scroll_y, int lines, int line_h, int full_h, int body_h)
+{
+    int max_scroll = full_h - body_h;
+    if (max_scroll <= 0) return scroll_y;
+    int sy = scroll_y + lines * line_h;
+    if (sy > max_scroll) sy = max_scroll;
+    if (sy < 0) sy = 0;
+    return sy;
+}
+
 unsigned int think_mode_label_colour(const ThemeChatColors *chat, ThinkMode m)
 {
     switch (m) {

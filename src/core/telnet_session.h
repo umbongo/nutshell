@@ -63,6 +63,16 @@ const unsigned char *tn_session_outq(const TnSession *s, size_t *len);
 void tn_session_outq_consume(TnSession *s, size_t n);          /* the consumed bytes are secure_zero'd */
 int  tn_session_login_armed(const TnSession *s);
 
+/* The stall clock behind the tab's "server stopped accepting input" warning:
+ * milliseconds since the send queue last moved, 0 while it is empty. The
+ * transport calls tn_stall_progress() when bytes leave the queue and
+ * tn_stall_ms() from its poll tick; an empty queue keeps the clock current,
+ * so the first bytes after an idle spell do not look stalled. Wrap-safe. */
+typedef struct { unsigned long tick; } TnStallClock;
+void          tn_stall_init(TnStallClock *c, unsigned long now_tick);
+void          tn_stall_progress(TnStallClock *c, unsigned long now_tick);
+unsigned long tn_stall_ms(TnStallClock *c, size_t queued, unsigned long now_tick);
+
 /* Local echo filter (state carries an escape sequence split across writes).
  * cap must be >= 3*len. */
 typedef struct { int esc; } TnEchoState;

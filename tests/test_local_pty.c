@@ -607,6 +607,35 @@ int nspty_mouse_probe_main(void)
     return 0;
 }
 
+/* Read the decimal number at *pp (up to e), stopping at a non-digit. The
+ * value saturates at 65535, as the terminal parser's parameters do, so an
+ * absurdly long run of digits cannot overflow the int. */
+static int mode_number(const char **pp, const char *e)
+{
+    const char *p = *pp;
+    int v = 0;
+    while (p < e && *p >= '0' && *p <= '9') {
+        v = v * 10 + (*p++ - '0');
+        if (v > 65535) v = 65535;
+    }
+    *pp = p;
+    return v;
+}
+
+int test_local_pty_mode_number_saturates(void)
+{
+    TEST_BEGIN();
+    const char *big = "9999999999999999999999999999999999999999;1000";
+    const char *p = big;
+    ASSERT_EQ(mode_number(&p, big + strlen(big)), 65535);
+    ASSERT_EQ((int)(p - big), 40);
+    ASSERT_EQ(*p, ';');
+    const char *small = "1006h";
+    p = small;
+    ASSERT_EQ(mode_number(&p, small + 5), 1006);
+    TEST_END();
+}
+
 /* Run a console program that enables mouse input under the pseudo-console
  * and record whether ConPTY asks the terminal for xterm mouse reporting
  * (?1000h, ?1002h, ?1003h, ?1006h). Records only: Wine and Windows differ
@@ -674,8 +703,7 @@ int test_local_pty_records_mouse_modes(void)
         while ((*e >= '0' && *e <= '9') || *e == ';') e++;
         if (*e != 'h') continue;
         while (p < e) {
-            int v = 0;
-            while (p < e && *p != ';') v = v * 10 + (*p++ - '0');
+            int v = mode_number(&p, e);
             if (p < e) p++;
             for (int m = 0; m < 4; m++)
                 if (v == MODES[m]) seen[m] = 1;
@@ -1633,7 +1661,7 @@ static int console_column(const Terminal *term, int tag)
             for (int k = c + 3; k < row->len; k++) {
                 uint32_t cp = row->cells[k].codepoint;
                 if (cp < (uint32_t)'0' || cp > (uint32_t)'9') break;
-                v = v * 10 + (int)(cp - (uint32_t)'0');
+                if (v <= 65535) v = v * 10 + (int)(cp - (uint32_t)'0');
                 digits++;
             }
             if (digits > 0) return v;

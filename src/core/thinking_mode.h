@@ -94,6 +94,11 @@ int think_wheel_takes(ThinkMode m, int streaming, int overflows,
 /* Scroll offset that puts the last lines in view: max(0, full_h - vis_h). */
 int think_compact_offset(int full_h, int vis_h);
 
+/* The scroll offset after moving a Thinking box by `lines` lines (negative:
+ * up) of line_h pixels, clamped to 0..full_h - body_h.  Content no taller
+ * than the box has nothing to scroll: the offset comes back unchanged. */
+int think_scroll_lines(int scroll_y, int lines, int line_h, int full_h, int body_h);
+
 /* Length of s[0..len) without trailing whitespace (space, tab, CR, LF, FF,
  * VT).  The compact box ends at the last visible text, not at blank lines.
  * NULL gives 0. */

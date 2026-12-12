@@ -379,7 +379,7 @@ static const SettingsHelp k_help[SH_COUNT] = {
       "and shown as held; commands at or below it ask you first, unless "
       "Auto-approve is on. This is only where a new session starts: the "
       "AI panel's status line changes it for one session. It never holds "
-      "a tool call; web_fetch is governed by Auto-approve.\nDefault: Read.",
+      "a tool call; web_fetch and web_search are governed by Auto-approve.\nDefault: Read.",
       "Read",
       0, 0, 0u),
     E(SH_AI_POLICY_AUTO, SETTINGS_PAGE_AI_BEHAVIOUR, SH_KIND_SETTING,
@@ -390,7 +390,7 @@ static const SettingsHelp k_help[SH_COUNT] = {
       "Allowed at Critical, Save asks you to confirm. Even when it is "
       "on, a background tab always asks, and after 3 automatic rounds in "
       "a row the next batch waits for you. With Allowed at Unknown or "
-      "above it also lets web_fetch run without a card, up to the "
+      "above it also lets web_fetch and web_search run without a card, up to the "
       "Automatic tool rounds limit.\nDefault: off.",
       "off",
       0, 0, 0u),
@@ -411,13 +411,13 @@ static const SettingsHelp k_help[SH_COUNT] = {
       "Automatic tool rounds:",
       NULL,
       "Automatic tool rounds:\n\nHow many rounds in a row the assistant "
-      "may run a tool that would otherwise ask (web_fetch today) without "
+      "may run a tool that would otherwise ask (web_fetch and web_search) without "
       "asking, while Auto-approve covers it, from 1 to 20. When the "
       "count is reached, the next such call waits on a card under "
       "\"[Auto-approve paused after N automatic tool rounds]\", for as "
       "long as Tool approval timeout allows. Typing a message or "
-      "pressing Run on a card starts the count again; web_search and "
-      "read_debug_log never count. A change applies to replies started "
+      "pressing Run on a card starts the count again; "
+      "read_debug_log never counts. A change applies to replies started "
       "after Save; a number outside 1 to 20 is not saved.\nDefault: 3.",
       "3",
       1, 20, SH_F_KEEP_OUT_OF_RANGE),
@@ -816,8 +816,8 @@ static const SettingsHelp k_help[SH_COUNT] = {
       "web_search tool: None, DuckDuckGo (API), DuckDuckGo (HTML) or "
       "Custom. None removes the tool, so the assistant cannot search. "
       "DuckDuckGo (API) falls back to the HTML page when it finds "
-      "nothing. Searches run without asking and the query goes to the "
-      "search service. Gemini and custom providers get tools only with "
+      "nothing. A search asks first, like web_fetch, on a card that "
+      "shows the query and where it goes. Gemini and custom providers get tools only with "
       "Commands as tool calls set to On; without it this has no effect "
       "with them.\nDefault: DuckDuckGo (API).",
       "DuckDuckGo (API)",
