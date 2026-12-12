@@ -518,6 +518,48 @@ int test_r8_unc_after_a_pattern_option(void) {
     TEST_END();
 }
 
+/* A segment can hold several commands: a device ruleset does not split
+ * "grep x F || cat ..." at '|' or a lone '&', and no ruleset splits at a
+ * newline. A pattern command's option reading must not run on into the
+ * next command: "cat -ne" is not grep's "-e", and the UNC path after it
+ * keeps its marker, as main had it, on every ruleset. */
+typedef struct {
+    const char *cmd;
+    CmdSafetyLevel net_level;   /* on the 12 device rulesets */
+    int net_marker;
+    int linux_marker;           /* on LINUX and UNKNOWN, level not checked */
+} R8NetRow;
+
+static const R8NetRow r8_unc_pat_net_rows[] = {
+    { "grep x F || cat -ne //evil/share/f", CMD_UNKNOWN, 1, 1 },
+    { "grep x F||cat -ne //evil/share/f", CMD_UNKNOWN, 1, 1 },
+    { "grep x F | cat -ne //evil/share/f", CMD_UNKNOWN, 1, 1 },
+    { "grep x F|cat -ne \\\\evil\\share\\f", CMD_UNKNOWN, 1, 1 },
+    { "sed 'W G' F & awk '{print}' -Fe //evil/share/f", CMD_WRITE, 1, 1 },
+    { "awk -v & echo //evil/share/f", CMD_UNKNOWN, 1, 0 },
+    { "awk -v & awk -v & echo //evil/share/f", CMD_WRITE, 1, 0 },
+    { "awk -v\ncat //evil/share/f", CMD_UNKNOWN, 1, 1 },
+    { "grep -e\ncat -ne //evil/share/f", CMD_UNKNOWN, 1, 1 },
+    { "grep x F\ncat -ne //evil/share/f", CMD_UNKNOWN, 1, 1 },
+    /* ... and a quoted operator is part of the pattern */
+    { "grep 'a|b' F", CMD_UNKNOWN, 0, 0 },
+    { NULL, CMD_READ, 0, 0 }
+};
+
+int test_r8_unc_pattern_slot_ends_at_operator(void) {
+    TEST_BEGIN();
+    int bad = 0;
+    for (int i = 0; r8_unc_pat_net_rows[i].cmd; i++) {
+        const R8NetRow *r = &r8_unc_pat_net_rows[i];
+        for (int p = CMD_PLATFORM_CISCO_IOS; p <= CMD_PLATFORM_MIKROTIK; p++)
+            if (!r8_check(r->cmd, (CmdPlatform)p, r->net_level, r->net_marker)) bad++;
+        if (!r8_check(r->cmd, CMD_PLATFORM_LINUX, R8_ANY, r->linux_marker)) bad++;
+        if (!r8_check(r->cmd, CMD_PLATFORM_UNKNOWN, R8_ANY, r->linux_marker)) bad++;
+    }
+    ASSERT_EQ(bad, 0);
+    TEST_END();
+}
+
 /* ----- G: secrets read through names ----- */
 
 static const R8Row r8_name_rows[] = {

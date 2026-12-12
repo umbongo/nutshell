@@ -5573,8 +5573,10 @@ static const SensPatOpts sens_pat_opts[] = {
     { "ABCDdmX", NULL, 0 },            /* zgrep */
 };
 
-/* The words one reading splits into. */
-static void sens_scan_unc_reading(const char *d, size_t m, int bs_reading)
+/* The words one reading splits into. `exempt` -1 decides echo's and
+ * printf's exemption from the command word; 0 or 1 imposes it (a part of
+ * the line read on its own takes the whole line's). Returns it. */
+static int sens_scan_unc_reading(const char *d, size_t m, int bs_reading, int exempt)
 {
     /* The command word: past assignments and the shell's own keywords. */
     int cmd_exempt = 0;    /* echo, printf: every plain word is data */
@@ -5626,7 +5628,8 @@ static void sens_scan_unc_reading(const char *d, size_t m, int bs_reading)
                         cmd_unc = sens_word_unc_core(t + k, n - k);
                 }
                 if (!cmd_unc) (void)sens_word_unc(t, n);
-                if (sens_ci_eq(b, bl2, "echo") || sens_ci_eq(b, bl2, "printf")) cmd_exempt = 1;
+                if (exempt >= 0) cmd_exempt = exempt;
+                else if (sens_ci_eq(b, bl2, "echo") || sens_ci_eq(b, bl2, "printf")) cmd_exempt = 1;
                 for (int k = 0; greps[k]; k++)
                     if (sens_ci_eq(b, bl2, greps[k])) po = &sens_pat_opts[k];
                 /* a command whose value-taking letters are not known (ag,
@@ -5710,6 +5713,7 @@ static void sens_scan_unc_reading(const char *d, size_t m, int bs_reading)
             if (eq) (void)sens_word_unc(eq + 1, n - (size_t)(eq + 1 - t));
         }
     }
+    return cmd_exempt;
 }
 
 /* 1 when the lower- or upper-case text `lit` (lower case) is in s[0..n). */
@@ -5730,10 +5734,44 @@ static void sens_scan_unc(const char *seg, size_t n)
         if (!buf) { sens_note_net(NULL, 0); return; }
     }
     size_t m = sens_decode_words(seg, n, buf, 0);
-    sens_scan_unc_reading(buf, m, 0);
+    int ex0 = sens_scan_unc_reading(buf, m, 0, -1), ex1 = ex0;
     if (memchr(seg, '\\', n)) {
         m = sens_decode_words(seg, n, buf, 1);
-        sens_scan_unc_reading(buf, m, 1);
+        ex1 = sens_scan_unc_reading(buf, m, 1, -1);
+    }
+    /* A segment can hold more than one command: a newline does not split
+     * one, and a device ruleset does not split at '|' or a lone '&'
+     * ("grep x F || cat -ne //h/s/f" is one segment there). The reading
+     * above runs the first command's option reading over them all, taking
+     * cat's "-ne" for grep's "-e". So each part between a newline, '|',
+     * '&', ';', a parenthesis or a backtick outside quotes is read again on
+     * its own as well, with the whole line's echo exemption. A reading
+     * only adds marks, so the line keeps every one either finds. */
+    size_t a = 0;
+    char q = 0;
+    int split = 0;
+    for (size_t i = 0; i <= n; i++) {
+        if (i < n) {
+            char c = seg[i];
+            if (q) {
+                if (c == q) q = 0;
+                else if (c == '\\' && q == '"' && i + 1 < n) i++;
+                continue;
+            }
+            if (c == '\'' || c == '"') { q = c; continue; }
+            if (c == '\\' && i + 1 < n) { i++; continue; }
+            if (!c || !strchr("\n|&;()`", c)) continue;
+            split = 1;
+        }
+        if (i > a && split) {
+            m = sens_decode_words(seg + a, i - a, buf, 0);
+            (void)sens_scan_unc_reading(buf, m, 0, ex0);
+            if (memchr(seg + a, '\\', i - a)) {
+                m = sens_decode_words(seg + a, i - a, buf, 1);
+                (void)sens_scan_unc_reading(buf, m, 1, ex1);
+            }
+        }
+        a = i + 1;
     }
     if (buf != stack_buf) free(buf);
 }
