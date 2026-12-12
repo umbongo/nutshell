@@ -4,6 +4,7 @@
 #include "dlog.h"
 #include "term_wide.h"
 #include "unicode_width.h"
+#include "term_origin.h"
 #include <limits.h>
 #include <string.h>
 #include <stdlib.h>
@@ -31,6 +32,7 @@ static TermRow *term_row_alloc(int cols) {
     row->wrapped = false;
     row->gen = 0;
     row->wide_pad = false;
+    row->origin = 0;
     row->marks = NULL;
     return row;
 }
@@ -53,6 +55,7 @@ static void term_row_fill(TermRow *row, int cols, TermAttr attr) {
     row->dirty = true;
     row->wrapped = false;
     row->wide_pad = false;
+    row->origin = 0;
 }
 
 /* A new row, filled as term_row_fill() fills one, through the replaceable
@@ -87,6 +90,15 @@ Terminal *term_init(int rows, int cols, int max_scrollback) {
     term->lines_capacity = rows + max_scrollback;
     term->lines_start = 0;
     term->lines_count = rows; // Start with a blank screen
+    term->origin_next = 1;
+    term->origin_open = 0;
+    term->origin_pre = 0;
+    term->origin_pre_hash = 0;
+    term->origin_ncp = 0;
+    term->origin_len = 0;
+    term->origin_hash = 0;
+    memset(term->origin_seals, 0, sizeof(term->origin_seals));
+    term_origin_init(term);
     term->scrollback_offset = 0;
     
     term->cursor.row = 0;
@@ -296,6 +308,11 @@ static bool term_reflow_buffer(
             }
             if (is_top_row) seg_start = cur_new_row;
             if (OUT_IDX(cur_new_row) >= limit) break;
+            /* An output row this source row starts takes its origin id
+             * (spec section 6, reflow); the rule is per source row. */
+            if (write && OUT_IDX(cur_new_row) >= 0 && OUT_ROW(cur_new_row) &&
+                OUT_ROW(cur_new_row)->origin == 0)
+                OUT_ROW(cur_new_row)->origin = old_row->origin;
 
             /* Only reflow up to the written content width (top mode: the
              * extent, since len cannot be trusted on a ConPTY screen). */
@@ -321,7 +338,11 @@ static bool term_reflow_buffer(
                 cur_new_row++;
                 cur_new_col = 0;
                 if (OUT_IDX(cur_new_row) >= limit) break;
-                if (write && OUT_IDX(cur_new_row) >= 0) OUT_ROW(cur_new_row)->wrapped = true;
+                if (write && OUT_IDX(cur_new_row) >= 0 && OUT_ROW(cur_new_row)) {
+                    OUT_ROW(cur_new_row)->wrapped = true;
+                    if (OUT_ROW(cur_new_row)->origin == 0)
+                        OUT_ROW(cur_new_row)->origin = old_row->origin;
+                }
             }
 
             /* A pad is not text: a source row flagged wide_pad whose last
@@ -372,6 +393,7 @@ static bool term_reflow_buffer(
                 lead_col = cur_new_col;
                 if (write && OUT_IDX(cur_new_row) >= 0) {
                     TermRow *out = OUT_ROW(cur_new_row);
+                    if (out->origin == 0) out->origin = old_row->origin;
                     out->cells[cur_new_col] = cell;
                     if (unit_w == 2) {
                         TermCell cont = cell;

@@ -72,6 +72,12 @@ int test_renderer_symbol_overhangs_blank_cell_win(void);
 int test_renderer_overhang_survives_run_repaint_win(void);
 int test_renderer_c1_cell_draws_blank_win(void);
 
+/* test_origin_margin_win.c */
+int test_origin_margin_bar_and_gap_pixels(void);
+int test_origin_margin_adjacent_split(void);
+int test_origin_margin_192_dpi_same_shape(void);
+int test_origin_margin_no_runs_all_bg(void);
+
 /* test_ns_slider_win.c */
 int test_ns_slider_win_keys_and_notify(void);
 
@@ -977,6 +983,10 @@ int main(int argc, char **argv)
     failed += test_ns_draw_level_meter_win_zones_fill_and_hold();
     failed += run_ns_tip_tests();
     failed += test_renderer_pair_draws_one_glyph_win();
+    failed += test_origin_margin_bar_and_gap_pixels();
+    failed += test_origin_margin_adjacent_split();
+    failed += test_origin_margin_192_dpi_same_shape();
+    failed += test_origin_margin_no_runs_all_bg();
     failed += test_renderer_symbol_overhangs_blank_cell_win();
     failed += test_renderer_overhang_survives_run_repaint_win();
     failed += test_renderer_c1_cell_draws_blank_win();
