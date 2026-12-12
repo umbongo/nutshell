@@ -1,0 +1,607 @@
+/* src/core/ai_settings_text.c -- the words of a settings change and the Undo
+ * log. See ai_settings_text.h. */
+#include "ai_settings_text.h"
+#include "ai_settings_tool.h"
+#include <stdarg.h>
+#include <stdio.h>
+#include <string.h>
+
+#define VAL_CARD_MAX   100   /* a value shown on the card, bytes */
+#define VAL_RESULT_MAX 60    /* a value in the result for the model, bytes */
+#define NOTE_SHOWN_MAX AIS_NOTE_MAX
+
+#define TAIL_FMT "...and %d more: call get_settings to see the current values."
+
+/* ---- A bounded writer -------------------------------------------------------- */
+
+typedef struct { char *p; size_t cap, len; } Out;
+
+static void out_init(Out *o, char *p, size_t cap)
+{
+    o->p = p;
+    o->cap = cap;
+    o->len = 0;
+    if (p && cap) p[0] = '\0';
+}
+
+static void out_add(Out *o, const char *fmt, ...) __attribute__((format(printf, 2, 3)));
+static void out_add(Out *o, const char *fmt, ...)
+{
+    if (!o->p || o->cap == 0) return;
+    va_list ap;
+    va_start(ap, fmt);
+    int n = vsnprintf(o->p + o->len, o->cap - o->len, fmt, ap);
+    va_end(ap);
+    if (n < 0) return;
+    if ((size_t)n >= o->cap - o->len) o->len = o->cap - 1;
+    else o->len += (size_t)n;
+}
+
+/* ---- Cleaning ---------------------------------------------------------------- */
+
+/* A value as Nutshell reads it: control characters become spaces, the text is
+ * cut at `max` bytes (never inside a UTF-8 character) with "...". */
+static void shown(const char *in, char *out, size_t cap, size_t max)
+{
+    size_t o = 0;
+    if (cap == 0) return;
+    for (size_t i = 0; in && in[i] && o + 1 < cap; i++) {
+        unsigned char c = (unsigned char)in[i];
+        out[o++] = (c < 0x20 || c == 0x7f) ? ' ' : (char)c;
+    }
+    out[o] = '\0';
+    if (o > max) {
+        size_t cut = max;
+        while (cut > 0 && ((unsigned char)out[cut] & 0xC0) == 0x80) cut--;
+        if (cut + 4 < cap) {
+            memcpy(out + cut, "...", 4);
+        } else {
+            out[cut] = '\0';
+        }
+    }
+}
+
+/* Model-supplied text: printable ASCII only, '"' and '\\' become '\'' and '?'. */
+static void plain(const char *in, char *out, size_t cap, size_t max)
+{
+    size_t o = 0;
+    if (cap == 0) return;
+    for (size_t i = 0; in && in[i] && o < max && o + 1 < cap; i++) {
+        unsigned char c = (unsigned char)in[i];
+        if (c == '"') out[o++] = '\'';
+        else if (c < 0x20 || c >= 0x7f || c == '\\') out[o++] = '?';
+        else out[o++] = (char)c;
+    }
+    out[o] = '\0';
+}
+
+static void vtext(const AiSettingEntry *e, const AiSettingValue *v, char *out, size_t cap, size_t max)
+{
+    char raw[AIS_VALUE_STR_MAX + 64];
+    raw[0] = '\0';
+    (void)ai_settings_value_text(e, v, raw, sizeof raw);
+    shown(raw[0] ? raw : "(empty)", out, cap, max);
+}
+
+/* ---- Policy words ------------------------------------------------------------- */
+
+static int is_policy(const AiSettingEntry *e) { return e && e->type == AIS_T_POLICY; }
+
+static CmdPolicy clamped(CmdPolicy p)
+{
+    cmd_policy_clamp(&p);
+    return p;
+}
+
+/* "Approval (this session)" / "Approval (new sessions)". */
+static const char *policy_label(const AiSettingEntry *e)
+{
+    return e->live ? "Approval (this session)" : "Approval (new sessions)";
+}
+
+static const char *item_label(const AiSettingEntry *e)
+{
+    return is_policy(e) ? policy_label(e) : ai_settings_label(e);
+}
+
+/* The row's short phrase for a policy change. */
+static void policy_phrase(const AiSettingsPlanItem *it, Out *o)
+{
+    CmdPolicy a = clamped(it->old_v.p), b = clamped(it->new_v.p);
+    int oa = cmd_policy_auto_on(a), na = cmd_policy_auto_on(b);
+    const char *L = cmd_policy_stop_label(b.allowed);
+    if (na && (!oa || b.allowed > a.allowed)) {
+        if (!oa) out_add(o, "turn on Auto-approve at %s", L);
+        else out_add(o, "raise approval to %s, Auto-approve on", L);
+    } else if (b.allowed > a.allowed) {
+        out_add(o, "raise approval to %s", L);
+    } else if (b.allowed < a.allowed) {
+        out_add(o, "lower approval to %s", L);
+    } else if (oa && !na) {
+        out_add(o, "turn off Auto-approve");
+    } else {
+        out_add(o, "set approval to %s", L);
+    }
+    if (!it->e->live) out_add(o, " (new sessions)");
+}
+
+static void item_change(const AiSettingsPlanItem *it, Out *o, size_t max)
+{
+    char a[AIS_VALUE_STR_MAX + 8], b[AIS_VALUE_STR_MAX + 8];
+    vtext(it->e, &it->old_v, a, sizeof a, max);
+    vtext(it->e, &it->new_v, b, sizeof b, max);
+    out_add(o, "%s %s -> %s", item_label(it->e), a, b);
+}
+
+/* ---- The card ------------------------------------------------------------------ */
+
+int ai_settings_card_row(const AiSettingsPlan *p, char *out, size_t cap)
+{
+    if (!out || cap == 0) return 0;
+    out[0] = '\0';
+    if (!p) return 0;
+    char buf[1024];
+    Out o;
+    out_init(&o, buf, sizeof buf);
+    out_add(&o, "Change settings: ");
+    int first = 1;
+    for (int i = 0; i < p->n; i++) {
+        const AiSettingsPlanItem *it = &p->items[i];
+        if (it->outcome != AIS_OUT_PENDING || !it->e) continue;
+        if (!first) out_add(&o, ", ");
+        first = 0;
+        if (is_policy(it->e)) policy_phrase(it, &o);
+        else item_change(it, &o, VAL_CARD_MAX);
+    }
+    size_t n = strlen(buf);
+    if (n >= cap) {
+        n = cap - 1;
+        if (cap > 4) {
+            n = cap - 4;
+            memcpy(out, buf, n);
+            memcpy(out + n, "...", 4);
+            return (int)(n + 3);
+        }
+    }
+    memcpy(out, buf, n);
+    out[n] = '\0';
+    return (int)n;
+}
+
+static int pending_critical(const AiSettingsPlan *p)
+{
+    for (int i = 0; i < p->n; i++) {
+        const AiSettingsPlanItem *it = &p->items[i];
+        if (it->outcome != AIS_OUT_PENDING || !is_policy(it->e)) continue;
+        if (cmd_policy_needs_confirm(clamped(it->old_v.p), clamped(it->new_v.p))) return 1;
+    }
+    return 0;
+}
+
+const char *ai_settings_card_opening(const AiSettingsPlan *p)
+{
+    if (!p) return NULL;
+    if (pending_critical(p)) return "This lets the AI run anything without asking:";
+    for (int i = 0; i < p->n; i++)
+        if (p->items[i].outcome == AIS_OUT_PENDING && p->items[i].tier == AIS_TIER_C)
+            return "This lets the AI do more:";
+    return NULL;
+}
+
+static void policy_lines(const AiSettingsPlanItem *it, Out *o)
+{
+    CmdPolicy a = clamped(it->old_v.p), b = clamped(it->new_v.p);
+    int oa = cmd_policy_auto_on(a), na = cmd_policy_auto_on(b);
+    const char *scope = it->e->live ? "this session" : "for new sessions";
+    const char *L = cmd_policy_stop_label(b.allowed);
+    int up = b.allowed > a.allowed, said = 0;
+    if (!na && up) {
+        out_add(o, "Approval level %s -> %s, %s. The AI may propose commands up to %s; "
+                   "each one still waits for your approval.\n",
+                cmd_policy_stop_label(a.allowed), L, scope, L);
+        said = 1;
+    }
+    if (na && (!oa || up)) {
+        out_add(o, "Auto-approve on at %s: commands up to %s run as soon as the AI sends them, "
+                   "with no card, while you are not watching too. Anything above %s is blocked. "
+                   "Applies %s.\n", L, L, L, it->e->live ? "to this session" : "to new sessions");
+        said = 1;
+    }
+    if (cmd_policy_needs_confirm(a, b)) {
+        out_add(o, "Every command the assistant proposes will run without asking, "
+                   "including ones that can destroy data.\n");
+        said = 1;
+    }
+    if (!said) {
+        char x[96], y[96];
+        vtext(it->e, &it->old_v, x, sizeof x, VAL_CARD_MAX);
+        vtext(it->e, &it->new_v, y, sizeof y, VAL_CARD_MAX);
+        out_add(o, "Approval %s -> %s, %s.\n", x, y, scope);
+    }
+}
+
+int ai_settings_card_detail(const AiSettingsPlan *p, int session_approval_for_new,
+                            const char *provider, const char *session_label,
+                            char *out, size_t cap)
+{
+    (void)session_approval_for_new;
+    if (!out || cap == 0) return 0;
+    out[0] = '\0';
+    if (!p) return 0;
+    Out o;
+    out_init(&o, out, cap);
+    int any_live = 0, widening_policy = 0;
+    for (int i = 0; i < p->n; i++) {
+        const AiSettingsPlanItem *it = &p->items[i];
+        if (it->outcome != AIS_OUT_PENDING || !it->e) continue;
+        if (is_policy(it->e)) {
+            policy_lines(it, &o);
+            if (it->e->live) any_live = 1;
+            if (it->tier == AIS_TIER_C) widening_policy = 1;
+        } else if (it->e->type == AIS_T_MODEL) {
+            char a[AIS_VALUE_STR_MAX + 8], b[AIS_VALUE_STR_MAX + 8];
+            char prov[64];
+            shown(provider ? provider : "", prov, sizeof prov, 40);
+            vtext(it->e, &it->old_v, a, sizeof a, VAL_CARD_MAX);
+            vtext(it->e, &it->new_v, b, sizeof b, VAL_CARD_MAX);
+            if (prov[0]) out_add(&o, "AI model %s -> %s (%s).", a, b, prov);
+            else out_add(&o, "AI model %s -> %s.", a, b);
+            out_add(&o, " Every later message, with the terminal text, goes to this model.\n");
+            if (it->model_unknown && prov[0])
+                out_add(&o, "Not in Nutshell's list of %s models: check the spelling.\n", prov);
+        } else {
+            item_change(it, &o, VAL_CARD_MAX);
+            if (it->tier == AIS_TIER_C && it->e->widens) out_add(&o, ": %s", it->e->widens);
+            out_add(&o, "\n");
+        }
+    }
+    if (any_live && session_label && session_label[0]) {
+        char s[160];
+        shown(session_label, s, sizeof s, 120);
+        out_add(&o, "Session: %s\n", s);
+    }
+    if (widening_policy)
+        out_add(&o, "You can lower it again with Undo or on the status strip. "
+                    "Approve only if you asked for this in your own words.\n");
+    if (p->note[0]) {
+        char note[NOTE_SHOWN_MAX + 1];
+        plain(p->note, note, sizeof note, NOTE_SHOWN_MAX);
+        out_add(&o, "\nThe AI's note: \"%s\"", note);
+    } else if (o.len > 0 && o.p[o.len - 1] == '\n') {
+        o.p[--o.len] = '\0';
+    }
+    return (int)o.len;
+}
+
+/* ---- The result for the model, the changed row and the refused line ------------- */
+
+static void ensure_period(char *s, size_t cap)
+{
+    size_t n = strlen(s);
+    if (n > 0 && s[n - 1] != '.' && n + 1 < cap) {
+        s[n] = '.';
+        s[n + 1] = '\0';
+    }
+}
+
+static int starts_with_key(const char *reason, const char *key)
+{
+    size_t k = strlen(key);
+    if (k == 0) return 0;
+    if (strncmp(reason, key, k) == 0) return 1;
+    return reason[0] == '"' && strncmp(reason + 1, key, k) == 0;
+}
+
+static void result_item(const AiSettingsPlanItem *it, char *out, size_t cap)
+{
+    char ek[AIS_ECHO_MAX + 4];
+    char reason[200];
+    ai_settings_echo(it->key, ek, sizeof ek);
+    shown(it->reason, reason, sizeof reason, 190);
+    switch (it->outcome) {
+    case AIS_OUT_APPLIED:
+        if (it->e) {
+            char a[AIS_VALUE_STR_MAX + 8], b[AIS_VALUE_STR_MAX + 8];
+            vtext(it->e, &it->old_v, a, sizeof a, VAL_RESULT_MAX);
+            vtext(it->e, &it->new_v, b, sizeof b, VAL_RESULT_MAX);
+            if (it->e->shows) (void)snprintf(out, cap, "Applied: %s %s -> %s (%s).", ek, a, b, it->e->shows);
+            else (void)snprintf(out, cap, "Applied: %s %s -> %s.", ek, a, b);
+        } else {
+            (void)snprintf(out, cap, "Applied: %s.", ek);
+        }
+        break;
+    case AIS_OUT_ALREADY:
+        if (it->e) {
+            char b[AIS_VALUE_STR_MAX + 8];
+            vtext(it->e, &it->new_v, b, sizeof b, VAL_RESULT_MAX);
+            (void)snprintf(out, cap, "Already set: %s (%s).", ek, b);
+        } else {
+            (void)snprintf(out, cap, "Already set: %s.", ek);
+        }
+        break;
+    case AIS_OUT_REFUSED:
+        if (reason[0] && starts_with_key(reason, ek)) (void)snprintf(out, cap, "Refused: %s", reason);
+        else (void)snprintf(out, cap, "Refused: %s (%s)", ek, reason[0] ? reason : "not valid");
+        ensure_period(out, cap);
+        break;
+    case AIS_OUT_PENDING:
+    case AIS_OUT_NOT_APPLIED:
+    default:
+        (void)snprintf(out, cap, "Not applied: %s (%s).", ek, reason[0] ? reason : "the user did not approve");
+        break;
+    }
+}
+
+int ai_settings_result_note(const AiSettingsPlan *p, char *out, size_t cap)
+{
+    if (!out || cap == 0) return 0;
+    out[0] = '\0';
+    if (!p) return 0;
+    if (p->refused_all) {
+        char r[200];
+        shown(p->refused_all_reason, r, sizeof r, 190);
+        char line[256];
+        (void)snprintf(line, sizeof line, "Refused: %s", r[0] ? r : "the change was not made");
+        ensure_period(line, sizeof line);
+        (void)snprintf(out, cap, "%s", line);
+        return (int)strlen(out);
+    }
+    char tail[96];
+    (void)snprintf(tail, sizeof tail, TAIL_FMT, 9);
+    size_t reserve = strlen(tail) + 1;   /* the tail and the space before it */
+    size_t len = 0;
+    for (int i = 0; i < p->n; i++) {
+        char item[400];
+        result_item(&p->items[i], item, sizeof item);
+        size_t il = strlen(item), need = il + (len ? 1 : 0);
+        size_t room = (i < p->n - 1) ? reserve : 0;
+        if (len + need + room + 1 <= cap) {
+            if (len) out[len++] = ' ';
+            memcpy(out + len, item, il + 1);
+            len += il;
+            continue;
+        }
+        /* it does not fit: end here, never inside a word */
+        int left = p->n - i;
+        (void)snprintf(tail, sizeof tail, TAIL_FMT, left);
+        size_t tl = strlen(tail);
+        if (len == 0) {
+            size_t room_first = cap > tl + 2 ? cap - tl - 2 : 0;
+            size_t cut = il < room_first ? il : room_first;
+            while (cut > 0 && item[cut] != ' ' && item[cut] != '\0') cut--;
+            memcpy(out, item, cut);
+            len = cut;
+        }
+        if (len && len + 1 + tl + 1 <= cap) {
+            out[len++] = ' ';
+            memcpy(out + len, tail, tl + 1);
+            len += tl;
+        } else if (len == 0 && tl + 1 <= cap) {
+            memcpy(out, tail, tl + 1);
+            len = tl;
+        }
+        out[len] = '\0';
+        return (int)len;
+    }
+    out[len] = '\0';
+    return (int)len;
+}
+
+int ai_settings_changed_row(const AiSettingsPlan *p, char *out, size_t cap)
+{
+    if (!out || cap == 0) return 0;
+    out[0] = '\0';
+    if (!p) return 0;
+    char buf[1024];
+    Out o;
+    out_init(&o, buf, sizeof buf);
+    int first = 1;
+    for (int i = 0; i < p->n; i++) {
+        const AiSettingsPlanItem *it = &p->items[i];
+        if (it->outcome != AIS_OUT_APPLIED || !it->e) continue;
+        out_add(&o, first ? "Settings changed: " : ", ");
+        first = 0;
+        item_change(it, &o, VAL_CARD_MAX);
+    }
+    if (first) return 0;
+    (void)snprintf(out, cap, "%s", buf);
+    return (int)strlen(out);
+}
+
+int ai_settings_refused_line(const AiSettingsPlan *p, char *out, size_t cap)
+{
+    if (!out || cap == 0) return 0;
+    out[0] = '\0';
+    if (!p) return 0;
+    char buf[1024];
+    Out o;
+    out_init(&o, buf, sizeof buf);
+    if (p->refused_all) {
+        char r[200];
+        shown(p->refused_all_reason, r, sizeof r, 190);
+        out_add(&o, "Not changed: %s", r);
+    } else {
+        int first = 1;
+        for (int i = 0; i < p->n; i++) {
+            const AiSettingsPlanItem *it = &p->items[i];
+            if (it->outcome != AIS_OUT_REFUSED) continue;
+            char ek[AIS_ECHO_MAX + 4], reason[200];
+            ai_settings_echo(it->key, ek, sizeof ek);
+            shown(it->reason, reason, sizeof reason, 190);
+            out_add(&o, first ? "Not changed: " : "; ");
+            first = 0;
+            const AiSettingNever *nv = it->e ? NULL : ai_settings_never_find(it->key);
+            if (nv) {
+                const char *lab = ai_settings_never_label(it->key);
+                out_add(&o, "%s (only you can change it, in %s)", lab ? lab : ek,
+                        nv->where ? nv->where : "Settings");
+            } else if (reason[0] && starts_with_key(reason, ek)) {
+                out_add(&o, "%s", reason);
+            } else {
+                out_add(&o, "%s (%s)", it->e ? ai_settings_label(it->e) : ek,
+                        reason[0] ? reason : "not valid");
+            }
+        }
+        if (first) return 0;
+    }
+    (void)snprintf(out, cap, "%s", buf);
+    return (int)strlen(out);
+}
+
+/* ---- The Undo log ---------------------------------------------------------------- */
+
+int ai_settings_undo_record(AiSettingsUndoLog *log, const char *call_id, const AiSettingsPlan *p)
+{
+    if (!log || !call_id || !p) return 0;
+    int n = 0;
+    for (int i = 0; i < p->n; i++)
+        if (p->items[i].outcome == AIS_OUT_APPLIED && p->items[i].e) n++;
+    if (n == 0) return 0;
+    if (log->n >= AIS_UNDO_RECS_MAX) {
+        memmove(&log->recs[0], &log->recs[1], sizeof log->recs[0] * (AIS_UNDO_RECS_MAX - 1));
+        log->n = AIS_UNDO_RECS_MAX - 1;
+    }
+    AiSettingsUndoRec *r = &log->recs[log->n++];
+    memset(r, 0, sizeof *r);
+    (void)snprintf(r->call_id, sizeof r->call_id, "%s", call_id);
+    for (int i = 0; i < p->n && r->n < AIS_CHANGES_MAX; i++) {
+        const AiSettingsPlanItem *it = &p->items[i];
+        if (it->outcome != AIS_OUT_APPLIED || !it->e) continue;
+        (void)snprintf(r->items[r->n].key, sizeof r->items[r->n].key, "%s", it->e->key);
+        r->items[r->n].old_v = it->old_v;
+        r->items[r->n].new_v = it->new_v;
+        r->n++;
+    }
+    return r->n;
+}
+
+AiSettingsUndoRec *ai_settings_undo_find(AiSettingsUndoLog *log, const char *call_id)
+{
+    if (!log || !call_id) return NULL;
+    for (int i = 0; i < log->n; i++)
+        if (strcmp(log->recs[i].call_id, call_id) == 0) return &log->recs[i];
+    return NULL;
+}
+
+int ai_settings_undo_plan(const AiSettingsUndoRec *r, const Settings *cur, CmdPolicy live,
+                          AiSettingsUndoPlan *out)
+{
+    if (!out) return 0;
+    memset(out, 0, sizeof *out);
+    if (!r || !cur || r->used) return 0;
+    int restore = 0;
+    for (int i = 0; i < r->n && i < AIS_CHANGES_MAX; i++) {
+        const AiSettingEntry *e = ai_settings_find(r->items[i].key);
+        (void)snprintf(out->items[i].key, sizeof out->items[i].key, "%s", r->items[i].key);
+        out->items[i].from = r->items[i].new_v;
+        out->items[i].to = r->items[i].old_v;
+        out->n = i + 1;
+        if (!e) { out->items[i].skip = 1; continue; }
+        AiSettingValue now;
+        memset(&now, 0, sizeof now);
+        if (e->live) {
+            now.p = clamped(live);
+            now.has_level = now.has_auto = 1;
+        } else {
+            ai_settings_get(e, cur, &now);
+        }
+        if (!ai_settings_value_equal(e, &now, &r->items[i].new_v)) { out->items[i].skip = 1; continue; }
+        restore++;
+        if (is_policy(e) && cmd_policy_needs_confirm(clamped(now.p), clamped(r->items[i].old_v.p)))
+            out->needs_confirm = 1;
+        if (ai_settings_tier_for(e, &now, &r->items[i].old_v) == AIS_TIER_C) {
+            out->items[i].widens = 1;
+            out->widens = 1;
+        }
+        if (e->live) {
+            out->has_live = 1;
+            out->live_to = clamped(r->items[i].old_v.p);
+        }
+    }
+    return restore;
+}
+
+static void undo_label(const char *key, char *out, size_t cap)
+{
+    const AiSettingEntry *e = ai_settings_find(key);
+    if (e) (void)snprintf(out, cap, "%s", item_label(e));
+    else ai_settings_echo(key, out, cap);
+}
+
+static void undo_change_text(const AiSettingsUndoPlan *u, int i, Out *o)
+{
+    const AiSettingEntry *e = ai_settings_find(u->items[i].key);
+    char lab[80], a[AIS_VALUE_STR_MAX + 8], b[AIS_VALUE_STR_MAX + 8];
+    undo_label(u->items[i].key, lab, sizeof lab);
+    if (e) {
+        vtext(e, &u->items[i].from, a, sizeof a, VAL_CARD_MAX);
+        vtext(e, &u->items[i].to, b, sizeof b, VAL_CARD_MAX);
+        out_add(o, "%s %s -> %s", lab, a, b);
+    } else {
+        out_add(o, "%s", lab);
+    }
+}
+
+int ai_settings_undo_row(const AiSettingsUndoPlan *u, char *out, size_t cap)
+{
+    if (!out || cap == 0) return 0;
+    out[0] = '\0';
+    if (!u) return 0;
+    char buf[1024];
+    Out o;
+    out_init(&o, buf, sizeof buf);
+    int done = 0;
+    for (int i = 0; i < u->n; i++) {
+        if (u->items[i].skip) continue;
+        out_add(&o, done ? ", " : "Undone: ");
+        done = 1;
+        undo_change_text(u, i, &o);
+    }
+    int sep = done;
+    for (int i = 0; i < u->n; i++) {
+        if (!u->items[i].skip) continue;
+        char lab[80];
+        undo_label(u->items[i].key, lab, sizeof lab);
+        if (!sep) out_add(&o, "Nothing undone");
+        out_add(&o, "; %s changed since, left as it is", lab);
+        sep = 1;
+    }
+    if (!sep) out_add(&o, "Already undone.");
+    (void)snprintf(out, cap, "%s", buf);
+    return (int)strlen(out);
+}
+
+int ai_settings_undo_widen_text(const AiSettingsUndoPlan *u, char *out, size_t cap)
+{
+    if (!out || cap == 0) return 0;
+    out[0] = '\0';
+    if (!u || !u->widens) return 0;
+    Out o;
+    out_init(&o, out, cap);
+    out_add(&o, "This lets the AI do more:\n");
+    for (int i = 0; i < u->n; i++) {
+        if (u->items[i].skip || !u->items[i].widens) continue;
+        const AiSettingEntry *e = ai_settings_find(u->items[i].key);
+        undo_change_text(u, i, &o);
+        if (e && e->widens) out_add(&o, ": %s", e->widens);
+        out_add(&o, "\n");
+    }
+    if (u->needs_confirm)
+        out_add(&o, "Every command the assistant proposes will run without asking, "
+                    "including ones that can destroy data.\n");
+    return (int)o.len;
+}
+
+int ai_settings_undo_write(const AiSettingsUndoPlan *u, Settings *s)
+{
+    if (!u || !s) return 0;
+    int wrote = 0;
+    for (int i = 0; i < u->n; i++) {
+        if (u->items[i].skip) continue;
+        const AiSettingEntry *e = ai_settings_find(u->items[i].key);
+        if (!e || e->live) continue;
+        ai_settings_restore(e, s, &u->items[i].to);
+        wrote++;
+    }
+    return wrote;
+}

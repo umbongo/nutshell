@@ -377,14 +377,14 @@ int ai_settings_plan_build(const AiSettingsRequest *req, const Settings *cur,
         const AiSettingEntry *e = ai_settings_find(ri->key);
         if (!e) {
             const AiSettingNever *nv = ai_settings_never_find(ri->key);
-            char msg[160];
+            char msg[160], ek[AIS_ECHO_MAX + 4];
+            clean_key(ek, sizeof ek, ri->key);   /* parse cleans it; a plan built by hand must not trust that */
             if (nv)
-                (void)snprintf(msg, sizeof msg, "%s cannot be changed by the AI (%s). The user changes it in %s.",
-                               ri->key, nv->reason ? nv->reason : "not reachable",
-                               nv->where ? nv->where : "Settings");
+                (void)snprintf(msg, sizeof msg, "%s cannot be changed by the AI; only the user can, in %s.",
+                               ek, nv->where ? nv->where : "Settings");
             else
                 (void)snprintf(msg, sizeof msg, "\"%s\" is not a setting the AI can change. Call get_settings for the list.",
-                               ri->key);
+                               ek);
             refuse_item(it, msg);
             continue;
         }

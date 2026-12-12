@@ -5971,6 +5971,20 @@ int test_ais_change_stub_refuses(void);
 int test_ais_switch_off_absent(void);
 int test_ais_rate_limit(void);
 int test_ais_never_labels_cover_never_list(void);
+int test_ais_text_row_and_detail(void);
+int test_ais_text_widening_words(void);
+int test_ais_text_approval_lines(void);
+int test_ais_text_model_card(void);
+int test_ais_text_result_outcomes(void);
+int test_ais_text_result_fits(void);
+int test_ais_text_changed_and_refused_rows(void);
+int test_ais_text_model_text_is_plain(void);
+int test_ais_undo_record_find(void);
+int test_ais_undo_plan_skips_changed(void);
+int test_ais_undo_plan_confirm(void);
+int test_ais_undo_used_once(void);
+int test_ais_undo_write(void);
+int test_ais_undo_outside_token_list(void);
 int test_ai_stream_copy_tools_settings(void);
 
 int main(void) {
@@ -11998,6 +12012,21 @@ int main(void) {
         failed += test_ais_switch_off_absent();
         failed += test_ais_rate_limit();
         failed += test_ais_never_labels_cover_never_list();
+        /* test_ai_settings_text.c */
+        failed += test_ais_text_row_and_detail();
+        failed += test_ais_text_widening_words();
+        failed += test_ais_text_approval_lines();
+        failed += test_ais_text_model_card();
+        failed += test_ais_text_result_outcomes();
+        failed += test_ais_text_result_fits();
+        failed += test_ais_text_changed_and_refused_rows();
+        failed += test_ais_text_model_text_is_plain();
+        failed += test_ais_undo_record_find();
+        failed += test_ais_undo_plan_skips_changed();
+        failed += test_ais_undo_plan_confirm();
+        failed += test_ais_undo_used_once();
+        failed += test_ais_undo_write();
+        failed += test_ais_undo_outside_token_list();
         failed += test_ai_stream_copy_tools_settings();
     }
 
