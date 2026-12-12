@@ -21,6 +21,16 @@
 #include <string.h>
 #include <time.h>
 
+/* Append s to b (cap bytes) at o; returns the new length, never past cap - 1
+ * (a cut append stops there), so the next append is always in bounds. */
+static size_t r8_put(char *b, size_t cap, size_t o, const char *s)
+{
+    if (o >= cap) return cap - 1;
+    int r = snprintf(b + o, cap - o, "%s", s);
+    if (r < 0) return o;
+    return (size_t)r >= cap - o ? cap - 1 : o + (size_t)r;
+}
+
 #define R8_ANY ((CmdSafetyLevel)-1)
 
 typedef struct {
@@ -147,13 +157,13 @@ int test_r8_glob_names_a_secret(void) {
      * closes, still returns promptly; the deep one fails closed */
     char *b = (char *)malloc(2048);
     ASSERT_NOT_NULL(b);
-    size_t o = (size_t)snprintf(b, 2048, "cat /etc/");
+    size_t o = r8_put(b, 2048, 0, "cat /etc/");
     for (int i = 0; i < 300; i++) { b[o++] = '@'; b[o++] = '('; }
-    o += (size_t)snprintf(b + o, 2048 - o, "shadow");
+    o = r8_put(b, 2048, o, "shadow");
     for (int i = 0; i < 300; i++) b[o++] = ')';
     b[o] = '\0';
     ASSERT_TRUE(r8_prompt_and_marked(b));
-    o = (size_t)snprintf(b, 2048, "cat /etc/shado");
+    o = r8_put(b, 2048, 0, "cat /etc/shado");
     for (int i = 0; i < 400; i++) { b[o++] = '['; b[o++] = '['; b[o++] = ':'; }
     b[o] = '\0';
     clock_t a = clock();
@@ -161,8 +171,8 @@ int test_r8_glob_names_a_secret(void) {
     ASSERT_TRUE(r8_ms_since(a) <= R8_SLOW_MS);
     /* many groups of ANSI-C text, each read in every decoded reading: the
      * work budget bounds them (a generous time bound, not a tight one) */
-    o = (size_t)snprintf(b, 2048, "cat /etc/");
-    for (int i = 0; i < 150; i++) o += (size_t)snprintf(b + o, 2048 - o, "@($'\\x73'|a)");
+    o = r8_put(b, 2048, 0, "cat /etc/");
+    for (int i = 0; i < 150; i++) o = r8_put(b, 2048, o, "@($'\\x73'|a)");
     a = clock();
     unsigned mg = cmd_classify_mask_session_ex(b, CMD_PLATFORM_LINUX, 0, NULL, 0);
     ASSERT_TRUE(r8_ms_since(a) <= R8_SLOW_MS);
@@ -321,8 +331,8 @@ int test_r8_printf_format_word_is_not_an_option(void) {
     /* a long format word is read in one pass, and is still the format */
     char *b = (char *)malloc(4096);
     ASSERT_NOT_NULL(b);
-    size_t o = (size_t)snprintf(b, 4096, "printf \"");
-    for (int i = 0; i < 300; i++) o += (size_t)snprintf(b + o, 4096 - o, "${x:-${y}}");
+    size_t o = r8_put(b, 4096, 0, "printf \"");
+    for (int i = 0; i < 300; i++) o = r8_put(b, 4096, o, "${x:-${y}}");
     snprintf(b + o, 4096 - o, "\\n\"");
     clock_t a = clock();
     CmdSafetyLevel l = cmd_classify(b, CMD_PLATFORM_LINUX);
@@ -365,8 +375,8 @@ int test_r8_ansi_c_nul_and_locale_quoting(void) {
     /* many NULs and locale strings in one long line stay prompt */
     char *b = (char *)malloc(4096);
     ASSERT_NOT_NULL(b);
-    size_t o = (size_t)snprintf(b, 4096, "cat");
-    for (int i = 0; i < 200; i++) o += (size_t)snprintf(b + o, 4096 - o, " $'x\\0y'$\"z\"");
+    size_t o = r8_put(b, 4096, 0, "cat");
+    for (int i = 0; i < 200; i++) o = r8_put(b, 4096, o, " $'x\\0y'$\"z\"");
     snprintf(b + o, 4096 - o, " $'.env\\0'");
     ASSERT_TRUE(r8_prompt_and_marked(b));
     free(b);
@@ -399,8 +409,8 @@ int test_r8_ansi_c_inside_double_quoted_expansion(void) {
     /* an unclosed $' inside double quotes runs to the end, once */
     char *b = (char *)malloc(4096);
     ASSERT_NOT_NULL(b);
-    size_t o = (size_t)snprintf(b, 4096, "cat \"");
-    for (int i = 0; i < 300; i++) o += (size_t)snprintf(b + o, 4096 - o, "${x:-$'\\x");
+    size_t o = r8_put(b, 4096, 0, "cat \"");
+    for (int i = 0; i < 300; i++) o = r8_put(b, 4096, o, "${x:-$'\\x");
     snprintf(b + o, 4096 - o, "\" .env");
     ASSERT_TRUE(r8_prompt_and_marked(b));
     free(b);
@@ -435,12 +445,12 @@ int test_r8_brace_sequence_long_step(void) {
     /* a step of thousands of zeros, and many such groups, stay prompt */
     char *b = (char *)malloc(8192);
     ASSERT_NOT_NULL(b);
-    size_t o = (size_t)snprintf(b, 8192, "cat /etc/shado{w..w..");
+    size_t o = r8_put(b, 8192, 0, "cat /etc/shado{w..w..");
     for (int i = 0; i < 4000; i++) b[o++] = '0';
-    o += (size_t)snprintf(b + o, 8192 - o, "1}");
+    o = r8_put(b, 8192, o, "1}");
     ASSERT_TRUE(r8_prompt_and_marked(b));
-    o = (size_t)snprintf(b, 8192, "cat .en");
-    for (int i = 0; i < 200; i++) o += (size_t)snprintf(b + o, 8192 - o, "{v..v..000000000000000001");
+    o = r8_put(b, 8192, 0, "cat .en");
+    for (int i = 0; i < 200; i++) o = r8_put(b, 8192, o, "{v..v..000000000000000001");
     for (int i = 0; i < 200; i++) b[o++] = '}';
     b[o] = '\0';
     clock_t a = clock();
