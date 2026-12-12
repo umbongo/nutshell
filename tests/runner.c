@@ -2653,6 +2653,18 @@ int test_ui_theme_md_role_falls_back_to_text_main(void);
 int test_ui_theme_md_role_walks_first_clearing_step(void);
 int test_ui_theme_md_tokens_match_md_role(void);
 int test_ui_theme_md_code_shipped_values(void);
+int test_ui_theme_info_on_terminal_bg_floor(void);
+
+/* test_origin_bar.c */
+int test_origin_bar_no_runs(void);
+int test_origin_bar_one_run(void);
+int test_origin_bar_adjacent_runs_split(void);
+int test_origin_bar_run_continues_above(void);
+int test_origin_bar_run_at_last_row(void);
+int test_origin_bar_inset_ge_char_h(void);
+int test_origin_bar_bad_runs(void);
+int test_origin_bar_max_truncates(void);
+int test_origin_bar_hit(void);
 
 /* test_display_buffer.c */
 int test_dispbuf_init_zeroed(void);
@@ -8092,6 +8104,18 @@ int main(void) {
     failed += test_ui_theme_md_role_falls_back_to_text_main();
     failed += test_ui_theme_md_tokens_match_md_role();
     failed += test_ui_theme_md_code_shipped_values();
+    failed += test_ui_theme_info_on_terminal_bg_floor();
+
+    printf("\n--- Origin Bar ---\n");
+    failed += test_origin_bar_no_runs();
+    failed += test_origin_bar_one_run();
+    failed += test_origin_bar_adjacent_runs_split();
+    failed += test_origin_bar_run_continues_above();
+    failed += test_origin_bar_run_at_last_row();
+    failed += test_origin_bar_inset_ge_char_h();
+    failed += test_origin_bar_bad_runs();
+    failed += test_origin_bar_max_truncates();
+    failed += test_origin_bar_hit();
 
     printf("\n--- Display Buffer ---\n");
     failed += test_dispbuf_init_zeroed();
