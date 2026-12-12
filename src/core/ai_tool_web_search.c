@@ -35,8 +35,8 @@ int ws_card_text(const WebSearchContext *ctx, const AiToolCall *call,
 {
     static const char prefix[] = "web_search: ";
     char qrow[NET_URL_DISPLAY_MAX + 8];
-    char qdet[1200];
     char host[NET_HOST_MAX + 40];
+    char hostshow[NET_HOST_MAX + 4];
     int rc = 0, cleartext = 0;
 
     if (row && row_cap > 0) row[0] = '\0';
@@ -54,8 +54,6 @@ int ws_card_text(const WebSearchContext *ctx, const AiToolCall *call,
     /* The query is the model's text: controls, bidi and invisible characters
      * are shown escaped, never raw. */
     (void)net_text_escape(query, strlen(query), qrow, sizeof qrow);
-    (void)net_text_escape(query, strlen(query), qdet, sizeof qdet);
-    json_free(input);
 
     /* Where it goes: the same choice tool_web_search_execute makes. */
     if (ctx && strcmp(ctx->search_provider, "custom") == 0 &&
@@ -63,11 +61,16 @@ int ws_card_text(const WebSearchContext *ctx, const AiToolCall *call,
         NetUrlParts parts;
         if (net_url_parse(ctx->search_url, &parts) == 0) {
             const int dflt = parts.https ? 443 : 80;
+            /* An IPv6 host keeps its brackets, so a port is not ambiguous. */
+            if (strchr(parts.host, ':'))
+                snprintf(hostshow, sizeof hostshow, "[%s]", parts.host);
+            else
+                snprintf(hostshow, sizeof hostshow, "%s", parts.host);
             if (parts.port != dflt)
                 snprintf(host, sizeof host, "%s:%u (or DuckDuckGo)",
-                         parts.host, (unsigned)parts.port);
+                         hostshow, (unsigned)parts.port);
             else
-                snprintf(host, sizeof host, "%s (or DuckDuckGo)", parts.host);
+                snprintf(host, sizeof host, "%s (or DuckDuckGo)", hostshow);
         } else {
             snprintf(host, sizeof host, "your custom search URL (or DuckDuckGo)");
         }
@@ -80,17 +83,26 @@ int ws_card_text(const WebSearchContext *ctx, const AiToolCall *call,
 
     if (row && row_cap > 0) snprintf(row, row_cap, "%s%s", prefix, qrow);
     if (detail && detail_cap > 0) {
-        int n = snprintf(detail, detail_cap, "Query: %s\nSent to: %s%s", qdet, host,
+        /* Where it goes and the warning come first: the card's Details are
+         * cut at the caller's cap, and only the query may be cut. The query
+         * is escaped into the space that remains, so the cut falls between
+         * escapes. */
+        int n = snprintf(detail, detail_cap, "Sent to: %s%s\nQuery: ", host,
                          cleartext ? "\nNot encrypted: the query crosses the "
                                      "network in plain text." : "");
         if (n < 0 || (size_t)n >= detail_cap) {
-            /* Cut on a UTF-8 boundary, ending in U+2026. */
+            /* Even the head does not fit (a tiny buffer): cut on a UTF-8
+             * boundary, ending in U+2026. */
             size_t w = detail_cap > 4 ? detail_cap - 4 : 0;
             while (w > 0 && ((unsigned char)detail[w] & 0xC0) == 0x80) w--;
             if (detail_cap > 4) memcpy(detail + w, "\xE2\x80\xA6", 4);
             else detail[0] = '\0';
+        } else {
+            (void)net_text_escape(query, strlen(query), detail + n,
+                                  detail_cap - (size_t)n);
         }
     }
+    json_free(input);
     return rc;
 }
 
