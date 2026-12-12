@@ -3335,6 +3335,64 @@ static size_t assign_bracket_end(const char *ts, size_t tl, size_t k)
 #define ASSIGN_ARITH_NAME "a variable inside an arithmetic expansion"
 #define ASSIGN_INDIRECT_NAME "a variable named through ${!name}"
 
+/* The expansion that opens at ts[i] ("${" or "$["), read as
+ * assign_in_word() describes; NULL when it assigns nothing. */
+static const char *assign_at(const char *ts, size_t tl, size_t i, size_t *nl)
+{
+    if (i + 3 >= tl) return NULL;
+    if (ts[i] == '$' && ts[i + 1] == '[') {
+        /* "$[NAME=1]", "$[NAME++]": the old arithmetic form */
+        if (arith_assigns(ts, i + 2, assign_bracket_end(ts, tl, i + 2))) {
+            *nl = sizeof ASSIGN_ARITH_NAME - 1;
+            return ASSIGN_ARITH_NAME;
+        }
+        return NULL;
+    }
+    if (ts[i] != '$' || ts[i + 1] != '{') return NULL;
+    size_t j = i + 2;
+    int ind = 0;
+    /* "${!NAME...}" indirection, "${#NAME[...]}" a length */
+    if (ts[j] == '!' || ts[j] == '#') {
+        ind = ts[j] == '!';
+        j++;
+    }
+    size_t e = j;
+    if (e < tl && (isalpha((unsigned char)ts[e]) || ts[e] == '_')) {
+        while (e < tl && (isalnum((unsigned char)ts[e]) || ts[e] == '_')) e++;
+    } else if (e < tl && isdigit((unsigned char)ts[e])) {
+        while (e < tl && isdigit((unsigned char)ts[e])) e++;
+    } else if (e < tl && ts[e] && strchr("@*#?$!-", ts[e])) {
+        e++;
+    } else if (j > i + 2) {
+        e = j;   /* "${#}", "${!}": the prefix was the parameter */
+    } else {
+        return NULL;
+    }
+    int named = isalpha((unsigned char)ts[j]) || ts[j] == '_';
+    size_t o = assign_skip_subscript(ts, tl, e);
+    if (o < tl && ts[o] == '[') o = tl;    /* a subscript that never closes */
+    if (o > e && arith_assigns(ts, e + 1, o)) {
+        *nl = sizeof ASSIGN_ARITH_NAME - 1;
+        return ASSIGN_ARITH_NAME;
+    }
+    if ((o + 1 < tl && ts[o] == ':' && ts[o + 1] == '=') || (o < tl && ts[o] == '=')) {
+        if (ind) {
+            *nl = sizeof ASSIGN_INDIRECT_NAME - 1;
+            return ASSIGN_INDIRECT_NAME;
+        }
+        if (named && !env_var_is_benign(ts + j, e - j)) { *nl = e - j; return ts + j; }
+        return NULL;
+    }
+    if (o + 1 < tl && ts[o] == ':' && !strchr("-+?=", ts[o + 1])) {
+        /* an offset and length: arithmetic up to the closing brace */
+        if (arith_assigns(ts, o + 1, assign_brace_end(ts, tl, o + 1))) {
+            *nl = sizeof ASSIGN_ARITH_NAME - 1;
+            return ASSIGN_ARITH_NAME;
+        }
+    }
+    return NULL;
+}
+
 /* The first non-benign variable a word assigns: with `plain`, "NAME=" or
  * "NAME+=" (only the command word is read that way); always an embedded
  * "${NAME:=x}" or "${NAME=x}", a subscript allowed ("${NAME[0]:=x}"), and
@@ -3348,58 +3406,81 @@ static const char *assign_in_word(const char *ts, size_t tl, size_t *nl, int pla
     size_t k = plain ? assign_name_len(ts, tl) : 0;
     if (k && !env_var_is_benign(ts, k)) { *nl = k; return ts; }
     for (size_t i = 0; i + 3 < tl; i++) {
-        if (ts[i] == '$' && ts[i + 1] == '[') {
-            /* "$[NAME=1]", "$[NAME++]": the old arithmetic form */
-            if (arith_assigns(ts, i + 2, assign_bracket_end(ts, tl, i + 2))) {
-                *nl = sizeof ASSIGN_ARITH_NAME - 1;
-                return ASSIGN_ARITH_NAME;
-            }
-            continue;
-        }
-        if (ts[i] != '$' || ts[i + 1] != '{') continue;
-        size_t j = i + 2;
-        int ind = 0;
-        /* "${!NAME...}" indirection, "${#NAME[...]}" a length */
-        if (ts[j] == '!' || ts[j] == '#') {
-            ind = ts[j] == '!';
-            j++;
-        }
-        size_t e = j;
-        if (e < tl && (isalpha((unsigned char)ts[e]) || ts[e] == '_')) {
-            while (e < tl && (isalnum((unsigned char)ts[e]) || ts[e] == '_')) e++;
-        } else if (e < tl && isdigit((unsigned char)ts[e])) {
-            while (e < tl && isdigit((unsigned char)ts[e])) e++;
-        } else if (e < tl && ts[e] && strchr("@*#?$!-", ts[e])) {
-            e++;
-        } else if (j > i + 2) {
-            e = j;   /* "${#}", "${!}": the prefix was the parameter */
-        } else {
-            continue;
-        }
-        int named = isalpha((unsigned char)ts[j]) || ts[j] == '_';
-        size_t o = assign_skip_subscript(ts, tl, e);
-        if (o < tl && ts[o] == '[') o = tl;    /* a subscript that never closes */
-        if (o > e && arith_assigns(ts, e + 1, o)) {
-            *nl = sizeof ASSIGN_ARITH_NAME - 1;
-            return ASSIGN_ARITH_NAME;
-        }
-        if ((o + 1 < tl && ts[o] == ':' && ts[o + 1] == '=') || (o < tl && ts[o] == '=')) {
-            if (ind) {
-                *nl = sizeof ASSIGN_INDIRECT_NAME - 1;
-                return ASSIGN_INDIRECT_NAME;
-            }
-            if (named && !env_var_is_benign(ts + j, e - j)) { *nl = e - j; return ts + j; }
-            continue;
-        }
-        if (o + 1 < tl && ts[o] == ':' && !strchr("-+?=", ts[o + 1])) {
-            /* an offset and length: arithmetic up to the closing brace */
-            if (arith_assigns(ts, o + 1, assign_brace_end(ts, tl, o + 1))) {
-                *nl = sizeof ASSIGN_ARITH_NAME - 1;
-                return ASSIGN_ARITH_NAME;
-            }
-        }
+        const char *r = assign_at(ts, tl, i, nl);
+        if (r) return r;
     }
     return NULL;
+}
+
+/* The first variable the segment text t0[0..n) sets inside a "${...}" or
+ * "$[...]" the shell expands, read over the raw text rather than word by
+ * word: a blank or '<' inside the expansion ("$[ N=5 ]", "${a[N<<=1]}")
+ * splits the tokenizer's words but not the shell's. Line continuations come
+ * off first ("$\<newline>{a[N=1]}"); text in single quotes, in ANSI-C
+ * quotes or after a backslash is literal. Inside double quotes a single
+ * quote is literal, so the expansions there are read. The name (or a phrase
+ * for one the rules cannot name) is copied to name[cap]; 1 when one is
+ * found. Allocation failure counts as found. */
+#define ASSIGN_UNREAD_NAME "a variable the rules could not read"
+static int assign_in_text(const char *t0, size_t n, char *name, size_t cap)
+{
+    char *t = (char *)malloc(n + 1);
+    if (!t) {
+        snprintf(name, cap, "%s", ASSIGN_UNREAD_NAME);
+        return 1;
+    }
+    /* the copy without line continuations (a backslash-newline outside
+     * single and ANSI-C quotes, the backslash itself not escaped) */
+    size_t m = 0;
+    int sq = 0, dq = 0, ansi = 0, dollar = 0;
+    for (size_t i = 0; i < n; i++) {
+        char c = t0[i];
+        int was_dollar = dollar;
+        dollar = 0;
+        if (sq) {
+            if (c == '\'') sq = 0;
+        } else if (ansi) {
+            if (c == '\\' && i + 1 < n) { t[m++] = c; c = t0[++i]; }
+            else if (c == '\'') ansi = 0;
+        } else if (c == '\\' && i + 1 < n) {
+            if (t0[i + 1] == '\n') { i++; dollar = was_dollar; continue; }
+            t[m++] = c;
+            c = t0[++i];
+        } else if (c == '"') {
+            dq = !dq;
+        } else if (c == '\'' && !dq) {
+            if (was_dollar) ansi = 1;
+            else sq = 1;
+        } else if (c == '$') {
+            dollar = 1;
+        }
+        t[m++] = c;
+    }
+    int found = 0;
+    sq = dq = ansi = 0;
+    for (size_t i = 0; i < m && !found; i++) {
+        char c = t[i];
+        if (sq) { if (c == '\'') sq = 0; continue; }
+        if (ansi) {
+            if (c == '\\') i++;
+            else if (c == '\'') ansi = 0;
+            continue;
+        }
+        if (c == '\\') { i++; continue; }
+        if (c == '"') { dq = !dq; continue; }
+        if (c == '\'' && !dq) { sq = 1; continue; }
+        if (c != '$' || i + 1 >= m) continue;
+        if (t[i + 1] == '\'' && !dq) { ansi = 1; i++; continue; }
+        if (t[i + 1] != '{' && t[i + 1] != '[') continue;
+        size_t nl = 0;
+        const char *nm = assign_at(t, m, i, &nl);
+        if (nm) {
+            snprintf(name, cap, "%.*s", (int)nl, nm);
+            found = 1;
+        }
+    }
+    free(t);
+    return found;
 }
 
 /* printf's options, read from the raw word ts[0..tl): 1 when an expansion
@@ -6727,7 +6808,18 @@ static CmdSafetyLevel classify_linux_segment_raw(const char *seg, size_t seg_len
         size_t as_len = 0;
         char pv_name[SENS_PV_NAME];
         if (!assign || env_var_is_benign(tok1_start, assign_k)) {
-            as_name = assign_in_word(tok1_start, tok1_len, &as_len, 0);
+            /* over the segment's raw text: a blank inside "$[ N=5 ]" is
+             * not a word break to the shell */
+            if (tok_mode == QMODE_POSIX) {
+                if (assign_in_text(seg, seg_len, pv_name, sizeof pv_name)) {
+                    as_name = pv_name;
+                    as_len = strlen(pv_name);
+                }
+            } else {
+                /* the PowerShell reading: quotes are not the shell's, so
+                 * every expansion in the text counts */
+                as_name = assign_in_word(seg, seg_len, &as_len, 0);
+            }
             const char *sc = p, *ts;
             size_t tl;
             /* printf reads "-v NAME" / "-vNAME" (quoted or escaped alike)
@@ -6740,7 +6832,7 @@ static CmdSafetyLevel classify_linux_segment_raw(const char *seg, size_t seg_len
             int after_v = 0;
             int fmt = 0;      /* printf: 1 the format word is next, 2 it was read */
             int fmt_n = 0;    /* the format may hold "%n" */
-            while (!as_name && next_token(&sc, &ts, &tl)) {
+            while (!as_name && is_printf && next_token(&sc, &ts, &tl)) {
                 /* a line continuation is gone before the shell splits
                  * words: "printf \<newline>-v NAME" */
                 char cw[2 * SENS_PV_NAME];
@@ -6751,8 +6843,6 @@ static CmdSafetyLevel classify_linux_segment_raw(const char *seg, size_t seg_len
                     continue;
                 }
                 if (cl != tl) { ts = cw; tl = cl; }
-                as_name = assign_in_word(ts, tl, &as_len, 0);
-                if (as_name || !is_printf) continue;
                 if (fmt == 2) {
                     /* "%n" stores a count in the variable this names */
                     if (fmt_n) {

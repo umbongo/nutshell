@@ -698,3 +698,42 @@ int test_r8_assign_never_lowers_the_command(void) {
     ASSERT_EQ(r8_rows(r8_assign_floor_rows), 0);
     TEST_END();
 }
+
+/* I2: an assignment inside "${...}" or "$[...]" is found across blanks and
+ * '<' (the words the tokenizer splits), and not inside single quotes. */
+static const R8Row r8_assign_raw_rows[] = {
+    { "echo $[ N=5 ]", CMD_WRITE, 0 },
+    { "echo ${a[ N = 1 ]}", CMD_WRITE, 0 },
+    { "ls ${a[ N = 1 ]}", CMD_WRITE, 0 },
+    { "cat f${a[ N++ ]}", CMD_WRITE, 0 },
+    { "echo ${x: N=1}", CMD_WRITE, 0 },
+    { "echo ${x:0: N=1}", CMD_WRITE, 0 },
+    { "echo ${x:( N=1 )}", CMD_WRITE, 0 },
+    { "echo ${a[N<<=1]}", CMD_WRITE, 0 },
+    { "echo ${x:N<=1:M=2}", CMD_WRITE, 0 },
+    { "echo ${a[$[ N=1 ]]}", CMD_WRITE, 0 },
+    { "echo \"${a[ N = 1 ]}\"", CMD_WRITE, 0 },
+    { "echo \"$[ N=1 ]\"", CMD_WRITE, 0 },
+    { "echo ${x:-'}'}${a[N=1]}", CMD_WRITE, 0 },
+    { "echo $\\\n{a[N=1]}", CMD_WRITE, 0 },
+    { "rm -rf / ${a[ N = 1 ]}", CMD_CRITICAL, 0 },
+    /* ... and what stays as it was */
+    { "echo ${x:-a b}", CMD_READ, 0 },
+    { "echo ${x: -1}", CMD_READ, 0 },
+    { "echo ${a[i + 1]}", CMD_READ, 0 },
+    { "echo ${x:0:N<=1}", CMD_READ, 0 },
+    { "echo '${a[N=1]}'", CMD_READ, 0 },
+    { "echo '$[N=1]'", CMD_READ, 0 },
+    { "echo \\${a[N=1]}", CMD_READ, 0 },
+    { "echo ${x:-'${a[N=1]}'}", CMD_READ, 0 },
+    { NULL, CMD_READ, 0 }
+};
+
+int test_r8_assign_found_across_blanks(void) {
+    TEST_BEGIN();
+    ASSERT_EQ(r8_rows(r8_assign_raw_rows), 0);
+    /* $(( 1 <= 2 )) keeps the level it had */
+    ASSERT_EQ(cmd_classify("echo $(( 1 <= 2 ))", CMD_PLATFORM_LINUX),
+              cmd_classify("echo $(( 1 + 2 ))", CMD_PLATFORM_LINUX));
+    TEST_END();
+}
