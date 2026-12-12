@@ -174,9 +174,11 @@ int      term_origin_view_runs(const Terminal *t, TermOriginRun *out, int max); 
      prompt text alone never passes. This applies to an open run at paint time and at the seal
      alike. The seal reads the stamp's stored shape (`origin_len`, `origin_hash`, the kept
      codepoints), never text handed in again, so a command of any length keeps its bar and a
-     host that echoes only a head of it gets none (Fable review of f047c8b, F1, F2). A
-     combining mark on any cell of the run fails the check unless the command itself held a
-     zero-width codepoint (`origin_zw`).
+     host that echoes only a head of it gets none (Fable review of f047c8b, F1, F2). The
+     run's print and the command's shape both hash each cell's combining marks (a sentinel,
+     then each mark in order, after its cell), so an honest echo of a command with marks
+     matches and a mark the AI did not send does not. The prompt hash does not cover marks:
+     a mark on a prompt cell, or on a blank before the command's first cell, refuses.
    - **Sealed ids and erases (5)** (final review of 2026-12-12): on a row with a sealed (not
      open) id, any erase that removes at least one counted cell clears the id (EL, ED, ECH,
      and the cells ICH and DCH push or pull, a wide pair cut counting whole); so does a
@@ -221,9 +223,10 @@ spaces. Attributes are not hashed, so syntax re-colouring does not count as a ch
   command holding a wide character could never match its own row (`日` is one codepoint in
   the command and two cells on screen). The print skips it too, so both read the same
   sequence. A pad cell (`wide_pad`) is codepoint 0 and is skipped already.
-- Combining marks live in the row's mark store (`TermRow.marks`), never in a cell, and are
-  never read. On the command side the check therefore skips every zero-width codepoint
-  (`uc_width() == 0`), with blanks and control bytes. A zero-width codepoint that had no base
+- Combining marks live in the row's mark store (`TermRow.marks`), never in a cell. Both
+  the print and the command's shape hash them: after each cell, a sentinel, then each of its
+  marks in order; on the command side every zero-width codepoint (`uc_width() == 0`) is
+  hashed that way against the cell before it. A zero-width codepoint that had no base
   is written as a cell of its own (`put_mark()` fails at column 0 of an unwrapped row); that
   rare row fails the check and loses its bar, which is the accepted direction.
 - A wide character that does not fit in the last column pads the row and wraps through the
