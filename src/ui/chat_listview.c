@@ -1823,6 +1823,25 @@ static int clv_item_top_y(const ChatListView *lv, const ChatMsgItem *target)
     return INT_MIN;
 }
 
+/* The Thinking box's layout for `it` at list y `top`: the one place the box
+ * edges and the content top are worked out from the client width and the DPI,
+ * so the wheel handler and the selection code read the same geometry.
+ * `full_h` gets the wrapped text's height (build_thinking_layout() keeps it
+ * cached per item by text length, box width and line height, so a call with
+ * nothing changed measures no text). */
+static void clv_think_geometry(ChatListView *lv, HDC dc, ChatMsgItem *it,
+                               int top, ThinkingLayout *tl, int *full_h)
+{
+    int dpi = CLV_DPI(lv);
+    int side_pad = ns_scale(BASE_SIDE_PAD, dpi);
+    RECT crc;
+    GetClientRect(lv->hwnd, &crc);
+    build_thinking_layout(lv, dc, it, side_pad + lv->ai_indent,
+                          (crc.right - crc.left) - 2 * side_pad,
+                          top + ns_scale(BASE_ICON_SIZE, dpi) + ns_scale(4, dpi),
+                          tl, full_h);
+}
+
 /* The visible body rect of `it`'s Thinking box (the geometry the wheel
  * handler uses) and the wrapped text's full height. Returns 0 when the
  * item has no scrollable Thinking box. */
@@ -1835,18 +1854,11 @@ static int clv_think_body(ChatListView *lv, ChatMsgItem *it, RECT *body,
         return 0;
     int top = clv_item_top_y(lv, it);
     if (top == INT_MIN) return 0;
-    int dpi = CLV_DPI(lv);
-    int side_pad = ns_scale(BASE_SIDE_PAD, dpi);
-    RECT crc;
-    GetClientRect(lv->hwnd, &crc);
     HDC dc = GetDC(lv->hwnd);
     if (!dc) return 0;
     ThinkingLayout tl;
     int fh = 0;
-    build_thinking_layout(lv, dc, it, side_pad + lv->ai_indent,
-                          (crc.right - crc.left) - 2 * side_pad,
-                          top + ns_scale(BASE_ICON_SIZE, dpi) + ns_scale(4, dpi),
-                          &tl, &fh);
+    clv_think_geometry(lv, dc, it, top, &tl, &fh);
     HGDIOBJ old = SelectObject(dc, clv_font(lv));
     TEXTMETRIC tm;
     GetTextMetrics(dc, &tm);
@@ -1855,7 +1867,23 @@ static int clv_think_body(ChatListView *lv, ChatMsgItem *it, RECT *body,
     SetRect(body, tl.body.x, tl.body.y, tl.body.x + tl.body.w,
             tl.body.y + tl.body.h);
     *full_h = fh;
-    *line_h = tm.tmHeight > 0 ? tm.tmHeight : ns_scale(16, dpi);
+    *line_h = tm.tmHeight > 0 ? tm.tmHeight : ns_scale(16, CLV_DPI(lv));
+    return 1;
+}
+
+/* Move the Thinking body by `lines` lines (negative: up) given its geometry
+ * already worked out. Returns 1 when it moved. */
+static int clv_think_scroll_apply(ChatListView *lv, ChatMsgItem *it, int lines,
+                                  int full_h, int body_h, int line_h)
+{
+    int max_scroll = full_h - body_h;
+    if (max_scroll <= 0) return 0;
+    int old_sy = it->u.ai.thinking_scroll_y;
+    int sy = think_scroll_lines(old_sy, lines, line_h, full_h, body_h);
+    if (sy == old_sy) return 0;
+    it->u.ai.thinking_scroll_y = sy;
+    it->u.ai.thinking_autoscroll = stick_scroll_after_user(sy, max_scroll);
+    InvalidateRect(lv->hwnd, NULL, FALSE);
     return 1;
 }
 
@@ -1866,17 +1894,8 @@ static int clv_think_scroll_by(ChatListView *lv, ChatMsgItem *it, int lines)
     RECT body;
     int full_h = 0, line_h = 0;
     if (!clv_think_body(lv, it, &body, &full_h, &line_h)) return 0;
-    int max_scroll = full_h - (body.bottom - body.top);
-    if (max_scroll <= 0) return 0;
-    int old_sy = it->u.ai.thinking_scroll_y;
-    int sy = old_sy + lines * line_h;
-    if (sy > max_scroll) sy = max_scroll;
-    if (sy < 0) sy = 0;
-    if (sy == old_sy) return 0;
-    it->u.ai.thinking_scroll_y = sy;
-    it->u.ai.thinking_autoscroll = stick_scroll_after_user(sy, max_scroll);
-    InvalidateRect(lv->hwnd, NULL, FALSE);
-    return 1;
+    return clv_think_scroll_apply(lv, it, lines, full_h,
+                                  body.bottom - body.top, line_h);
 }
 
 /* A drag whose pointer is above or below the Thinking box the focus is
@@ -1892,7 +1911,8 @@ static void clv_drag_think_scroll(ChatListView *lv, int my)
     int full_h = 0, line_h = 0;
     if (!clv_think_body(lv, it, &body, &full_h, &line_h)) return;
     int step = selection_autoscroll_step(my, body.top, body.bottom, line_h);
-    if (step != 0) clv_think_scroll_by(lv, it, step);
+    if (step != 0)   /* the geometry just read serves the scroll too */
+        clv_think_scroll_apply(lv, it, step, full_h, body.bottom - body.top, line_h);
 }
 
 /* After the focus moved: scroll the list (and the Thinking box the focus is
@@ -5113,19 +5133,10 @@ static LRESULT CALLBACK ChatListWndProc(HWND hwnd, UINT msg,
                     && think_mode_wheel_scrolls(
                            (ThinkMode)wi->u.ai.thinking_mode)
                     && pt.y >= wy && pt.y < wy + wh) {
-                    int side_pad2 = ns_scale(BASE_SIDE_PAD, CLV_DPI(lv));
-                    int box_left = side_pad2 + lv->ai_indent;
-                    RECT crc;
-                    GetClientRect(hwnd, &crc);
-                    int box_right = (crc.right - crc.left) - 2 * side_pad2;
-                    int content_top = wy + ns_scale(BASE_ICON_SIZE, CLV_DPI(lv))
-                                       + ns_scale(4, CLV_DPI(lv));
-
                     ThinkingLayout tl;
                     int full_h = 0;
                     HDC tdc = GetDC(hwnd);
-                    build_thinking_layout(lv, tdc, wi, box_left, box_right,
-                                          content_top, &tl, &full_h);
+                    clv_think_geometry(lv, tdc, wi, wy, &tl, &full_h);
                     if (tdc) ReleaseDC(hwnd, tdc);
 
                     /* thinking_wheel_over_box()/thinking_wheel_should_chain()

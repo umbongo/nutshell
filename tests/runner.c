@@ -4858,6 +4858,7 @@ int test_thinking_pref_name_parse(void);
 int test_thinking_body_cap(void);
 int test_thinking_compact_offset(void);
 int test_thinking_trimmed_len(void);
+int test_thinking_scroll_lines(void);
 int test_thinking_label_colour(void);
 int test_thinking_follows_tail(void);
 int test_thinking_theme_tokens_distinct(void);
@@ -10708,6 +10709,7 @@ int main(void) {
     failed += test_thinking_body_cap();
     failed += test_thinking_compact_offset();
     failed += test_thinking_trimmed_len();
+    failed += test_thinking_scroll_lines();
     failed += test_thinking_label_colour();
     failed += test_thinking_follows_tail();
     failed += test_thinking_theme_tokens_distinct();
