@@ -833,3 +833,60 @@ int test_r8_path_handed_on_by_group_or_pipe(void) {
     ASSERT_EQ(r8_rows(r8_path_group_rows), 0);
     TEST_END();
 }
+
+/* I3: more ways procps-ng 4.0.4 falls back to reading the line as BSD
+ * options, so that "-e" shows the environment (each checked with the real
+ * ps under a pty): u, g, s, t or n with no value after it (u, g, s and n
+ * also when an option follows), and -T or -m with -H or --forest */
+static const R8Row r8_ps_fallback_rows[] = {
+    { "ps -eu", CMD_READ, 1 },
+    { "ps -e -u", CMD_READ, 1 },
+    { "ps -eg", CMD_READ, 1 },
+    { "ps -es", CMD_READ, 1 },
+    { "ps -et", CMD_READ, 1 },
+    { "ps -en", CMD_READ, 1 },
+    { "ps -ef -g", CMD_READ, 1 },
+    { "ps -ef -t", CMD_READ, 1 },
+    { "ps -Teu", CMD_READ, 1 },
+    { "ps -eTH", CMD_READ, 1 },
+    { "ps -emH", CMD_READ, 1 },
+    { "ps -e --forest -T", CMD_READ, 1 },
+    { "ps -ef -u", CMD_READ, 1 },
+    { "ps -eu -f", CMD_READ, 1 },
+    { "ps -e -u -x", CMD_READ, 1 },
+    { "ps -eg -f", CMD_READ, 1 },
+    { "ps -u -e", CMD_READ, 1 },
+    { "ps -es -f", CMD_READ, 1 },
+    { "ps -e -n -x", CMD_READ, 1 },
+    { "ps -e -u --forest", CMD_READ, 1 },
+    { "ps -e -H -m", CMD_READ, 1 },
+    { "ps -e --forest -m", CMD_READ, 1 },
+    { "ps -T -e -H", CMD_READ, 1 },
+    { "ps -eHT", CMD_READ, 1 },
+    /* ... and what stays clean */
+    { "ps -ef", CMD_READ, 0 },
+    { "ps aux", CMD_READ, 0 },
+    { "ps -eo pid,cmd", CMD_READ, 0 },
+    { "ps -u user", CMD_READ, 0 },
+    { "ps -efww", CMD_READ, 0 },
+    { "ps -eu root", CMD_READ, 0 },
+    { "ps -ef -u root", CMD_READ, 0 },
+    { "ps -u", CMD_READ, 0 },
+    { "ps -p 1 -u", CMD_READ, 0 },
+    { "ps -e -u -1", CMD_READ, 0 },
+    { "ps -et pts/0", CMD_READ, 0 },
+    { "ps -eT", CMD_READ, 0 },
+    { "ps -em", CMD_READ, 0 },
+    { "ps -e -T -m", CMD_READ, 0 },
+    { "ps -e -H --forest", CMD_READ, 0 },
+    { "ps -ef --forest", CMD_READ, 0 },
+    { "ps -TH", CMD_READ, 0 },
+    { "ps -ejH", CMD_READ, 0 },
+    { NULL, CMD_READ, 0 }
+};
+
+int test_r8_ps_more_bsd_fallbacks(void) {
+    TEST_BEGIN();
+    ASSERT_EQ(r8_rows(r8_ps_fallback_rows), 0);
+    TEST_END();
+}

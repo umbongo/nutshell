@@ -6549,10 +6549,12 @@ static void sens_command_rules_known(const char *base, size_t bl, SensArgs *gp)
         static const char unix_vals[] = "CDGgknOopqstUu";
         static const char bsd_vals[] = "OopqtUk";
         int rebsd = 0;
+        int threads = 0, forest = 0;   /* -T or -m; -H or --forest */
         for (int i = 0; i < g.n && !rebsd; i++) {
             const char *w = g.a[i];
             size_t wl = strlen(w);
             if (w[0] == '-' && w[1] == '-') {
+                if (strcmp(w, "--forest") == 0) forest = 1;
                 if (!strchr(w, '=') && tok_in_list(w, wl, long_vals)) i++;
                 continue;
             }
@@ -6565,13 +6567,31 @@ static void sens_command_rules_known(const char *base, size_t bl, SensArgs *gp)
             for (size_t k = 1; k < wl; k++) {
                 char c = w[k];
                 if (strchr(unix_vals, c)) {
-                    if (k + 1 == wl) i++;               /* the value is the next word */
-                    else if (c != 'C') rebsd = 1;       /* a glued value may be bad */
+                    if (k + 1 == wl) {
+                        /* the value is the next word. u, g, s, t and n
+                         * with none ("ps -eu") fail as Unix options, and
+                         * so do u, g, s and n when an option follows
+                         * ("ps -eu -f"; "-u -1" is a user id) */
+                        const char *nx = i + 1 < g.n ? g.a[i + 1] : NULL;
+                        if (strchr("ugstn", c) &&
+                            (!nx || (c != 't' && nx[0] == '-' && nx[1] &&
+                                     !isdigit((unsigned char)nx[1]))))
+                            rebsd = 1;
+                        else
+                            i++;
+                    } else if (c != 'C') {
+                        rebsd = 1;                      /* a glued value may be bad */
+                    }
                     break;
                 }
                 if (!strchr(unix_flags, c)) { rebsd = 1; break; }
+                if (c == 'T' || c == 'm') threads = 1;
+                if (c == 'H') forest = 1;
             }
         }
+        /* threads shown in a forest: procps reads the line again as BSD
+         * options ("ps -eTH", "ps -emH", "ps -e --forest -T") */
+        if (threads && forest) rebsd = 1;
         for (int i = 0; i < g.n; i++) {
             const char *w = g.a[i];
             size_t wl = strlen(w);

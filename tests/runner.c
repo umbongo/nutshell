@@ -795,6 +795,7 @@ int test_r8_printf_continuation_word(void);
 int test_r8_file_du_wc_read_the_path(void);
 int test_r8_path_handed_on_by_last_word(void);
 int test_r8_path_handed_on_by_group_or_pipe(void);
+int test_r8_ps_more_bsd_fallbacks(void);
 int test_rw_network_unc_on_the_decoded_word(void);
 int test_rw_network_host_flags_and_subcommands_carry_no_marker(void);
 int test_rw_network_peeled_prefixes_carry_no_marker(void);
@@ -6809,6 +6810,7 @@ int main(void) {
     failed += test_r8_file_du_wc_read_the_path();
     failed += test_r8_path_handed_on_by_last_word();
     failed += test_r8_path_handed_on_by_group_or_pipe();
+    failed += test_r8_ps_more_bsd_fallbacks();
     failed += test_sensitive_reason_buffer();
     failed += test_classify_open_quote_first_word_overrun();
     failed += test_ios_configure_terminal_prefixes();
