@@ -6303,11 +6303,42 @@ static void sens_command_rules_known(const char *base, size_t bl, SensArgs *gp)
     } else if (sens_ci_eq(base, bl, "ps")) {
         /* BSD 'e' ("ps e", "ps auxe") shows each process's environment. The
          * values of the options that take one are skipped: "-u steve", "axo
-         * user", "--format user". */
+         * user", "--format user". procps-ng reads the whole line again as
+         * BSD options, dashes ignored, when a dash word fails as a Unix one:
+         * a letter Unix ps does not have ("-x", "-S"), or a value glued to
+         * a Unix option that may be bad ("-ue": user "e"). Then the 'e' of
+         * "-ex" or "-auxe" shows the environment too (procps-ng 4.0.4). */
         static const char *const long_vals[] = {
             "--sort", "--format", "--pid", "--ppid", "--quick-pid", "--user", "--User", "--group",
             "--Group", "--tty", "--sid", "--cols", "--columns", "--rows", "--lines", "--width", NULL
         };
+        static const char unix_flags[] = "aAcdefFHjlLmMNPTVwyZ";
+        static const char unix_vals[] = "CDGgknOopqstUu";
+        static const char bsd_vals[] = "OopqtUk";
+        int rebsd = 0;
+        for (int i = 0; i < g.n && !rebsd; i++) {
+            const char *w = g.a[i];
+            size_t wl = strlen(w);
+            if (w[0] == '-' && w[1] == '-') {
+                if (!strchr(w, '=') && tok_in_list(w, wl, long_vals)) i++;
+                continue;
+            }
+            if (w[0] != '-') {
+                /* a BSD word: its value letter takes the next word */
+                for (size_t k = 0; k < wl && isalpha((unsigned char)w[k]); k++)
+                    if (strchr(bsd_vals, w[k])) { if (k + 1 == wl) i++; break; }
+                continue;
+            }
+            for (size_t k = 1; k < wl; k++) {
+                char c = w[k];
+                if (strchr(unix_vals, c)) {
+                    if (k + 1 == wl) i++;               /* the value is the next word */
+                    else if (c != 'C') rebsd = 1;       /* a glued value may be bad */
+                    break;
+                }
+                if (!strchr(unix_flags, c)) { rebsd = 1; break; }
+            }
+        }
         for (int i = 0; i < g.n; i++) {
             const char *w = g.a[i];
             size_t wl = strlen(w);
@@ -6316,17 +6347,20 @@ static void sens_command_rules_known(const char *base, size_t bl, SensArgs *gp)
                 continue;
             }
             int dash = w[0] == '-';
-            const char *vals = dash ? "CGgOopqstUuk" : "OopqtUk";
-            int alpha = wl > (size_t)dash;
-            for (size_t k = (size_t)dash; k < wl; k++)
-                if (!isalpha((unsigned char)w[k])) alpha = 0;
-            if (!alpha) continue;   /* a pid list, a value */
-            for (size_t k = (size_t)dash; k < wl; k++) {
-                if (strchr(vals, w[k])) {
+            if (dash && !rebsd) {
+                /* Unix options: '-e' selects every process */
+                for (size_t k = 1; k < wl; k++)
+                    if (strchr(unix_vals, w[k])) { if (k + 1 == wl) i++; break; }
+                continue;
+            }
+            /* BSD letters up to the first that takes a value, or the first
+             * character no option letter is (a pid list, "e1") */
+            for (size_t k = (size_t)dash; k < wl && isalpha((unsigned char)w[k]); k++) {
+                if (strchr(bsd_vals, w[k])) {
                     if (k + 1 == wl) i++;   /* its value is the next word */
                     break;
                 }
-                if (!dash && w[k] == 'e') { sens_note(SENS_ENV); return; }
+                if (w[k] == 'e') { sens_note(SENS_ENV); return; }
             }
         }
     } else if (sens_ci_eq(base, bl, "get-childitem") || sens_ci_eq(base, bl, "gci") ||
