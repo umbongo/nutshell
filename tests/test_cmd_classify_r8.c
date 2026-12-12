@@ -774,3 +774,32 @@ int test_r8_file_du_wc_read_the_path(void) {
     ASSERT_EQ(r8_rows(r8_path_reader_rows), 0);
     TEST_END();
 }
+
+/* C2: "$_" and history expansion hand the path a variable holds on to the
+ * next command: the path-only allowance is void for the whole line */
+static const R8Row r8_path_handoff_rows[] = {
+    { "echo $KUBECONFIG; cat $_", R8_ANY, 1 },
+    { "ls -l $KUBECONFIG && head $_", R8_ANY, 1 },
+    { "stat $HISTFILE; tail $_", R8_ANY, 1 },
+    { "ls ${KUBECONFIG%/*}; cat $_/config", R8_ANY, 1 },
+    { "echo $KUBECONFIG; cat ${_}", R8_ANY, 1 },
+    { "echo $KUBECONFIG; cat !$", R8_ANY, 1 },
+    { "echo $KUBECONFIG; cat !!:1", R8_ANY, 1 },
+    { "echo $KUBECONFIG; cat !-1:1", R8_ANY, 1 },
+    { "echo $KUBECONFIG; cat !echo:1", R8_ANY, 1 },
+    { "echo $KUBECONFIG; cat \"!$\"", R8_ANY, 1 },
+    /* ... and what stays clean */
+    { "echo $KUBECONFIG", CMD_READ, 0 },
+    { "ls -l $KUBECONFIG", CMD_READ, 0 },
+    { "test -f \"$KUBECONFIG\" && echo yes", R8_ANY, 0 },
+    { "echo $KUBECONFIG; echo \"done!\"", CMD_READ, 0 },
+    { "echo $KUBECONFIG; echo 'a !$ b'", CMD_READ, 0 },
+    { "[ \"$KUBECONFIG\" != x ] && echo set", R8_ANY, 0 },
+    { NULL, CMD_READ, 0 }
+};
+
+int test_r8_path_handed_on_by_last_word(void) {
+    TEST_BEGIN();
+    ASSERT_EQ(r8_rows(r8_path_handoff_rows), 0);
+    TEST_END();
+}

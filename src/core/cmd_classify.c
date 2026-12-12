@@ -5936,6 +5936,35 @@ static __attribute__((noinline)) void sens_scan_extglob(const char *s, size_t n)
  * another command. The text after the segment is read up to the next
  * non-blank character: a pipe there ("echo $KUBECONFIG | xargs cat") also
  * rules it out. */
+/* Set for the whole top-level line (classify_core() at depth 0) when the
+ * line can hand a path one segment names on to another command: then no
+ * segment counts as only naming a path. */
+static _Thread_local int sens_line_hands_on = 0;
+
+/* 1 when the line s[0..n) can hand a path on: "$_" or "${_" (the last word
+ * of the command before), or history expansion, a '!' outside single quotes
+ * followed by a word designator or event ("!$", "!!:1", "!-1", "!echo:1";
+ * not "!=", "! cmd", "$!", "${!x}" or a glob's "[!a]"). */
+static int sens_line_can_hand_on(const char *s, size_t n)
+{
+    int sq = 0, dq = 0;
+    for (size_t i = 0; i < n; i++) {
+        char c = s[i];
+        if (c == '$' && i + 1 < n &&
+            (s[i + 1] == '_' || (s[i + 1] == '{' && i + 2 < n && s[i + 2] == '_')))
+            return 1;
+        if (sq) { if (c == '\'') sq = 0; continue; }
+        if (c == '\\') { i++; continue; }
+        if (c == '"') { dq = !dq; continue; }
+        if (c == '\'' && !dq) { sq = 1; continue; }
+        if (c != '!' || i + 1 >= n) continue;
+        if (i > 0 && (s[i - 1] == '$' || s[i - 1] == '{' || s[i - 1] == '[')) continue;
+        char d = s[i + 1];
+        if (isalnum((unsigned char)d) || (d && strchr("$*:!-^?#%_", d))) return 1;
+    }
+    return 0;
+}
+
 static int sens_seg_names_paths_only(const char *seg, size_t n)
 {
     static const char *const cmds[] = {
@@ -5944,6 +5973,7 @@ static int sens_seg_names_paths_only(const char *seg, size_t n)
         "write-output", "test-path", "set-location", "sl", "get-childitem", "gci", NULL
     };
     size_t i = 0;
+    if (sens_line_hands_on) return 0;
     for (size_t k = 0; k + 1 < n; k++)
         if ((seg[k] == '$' && seg[k + 1] == '(') || ((seg[k] == '<' || seg[k] == '>') && seg[k + 1] == '('))
             return 0;
@@ -12089,6 +12119,7 @@ static CmdSafetyLevel classify_core(const char *command, CmdPlatform platform,
     if (sens_core_depth++ == 0) {   /* a top-level call: a fresh work budget */
         sens_work_reset(command ? strlen(command) : 0);
         sens_in_subst = 0;
+        sens_line_hands_on = command && sens_line_can_hand_on(command, strlen(command));
     }
     level = classify_core_body(command, platform, reason_buf, reason_buf_size, mask_out);
     if (sens_core_depth == 1 && command) sens_scan_extglob(command, strlen(command));
