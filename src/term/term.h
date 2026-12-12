@@ -262,6 +262,7 @@ typedef struct {
     /* The open stamp's state: the counted (non-blank) cells left of the cursor
      * when it was stamped, so the check can tell the echo from the prompt. */
     uint16_t origin_pre;
+    uint64_t origin_pre_hash;                /* keyed hash of those prompt cells */
     int origin_ncp;                          /* kept codepoints of the command, 0..TERM_ORIGIN_CP */
     int origin_len;                          /* all the command's counted codepoints */
     uint64_t origin_hash;                    /* keyed hash of all of them */

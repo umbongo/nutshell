@@ -130,14 +130,17 @@ static void cmd_shape(const Terminal *t, const char *cmd, CmdShape *out)
     out->hash = oh_final(&h);
 }
 
-/* Do the run [top, bot]'s counted cells read as `pre` cells of prompt on the
- * top row, then exactly the command and nothing else (exact equality, the final
- * review of 2026-12-12): the same count and the same hash of every codepoint. */
-static bool run_equals(const Terminal *t, const OriginRing *g, int top, int bot, int pre, const CmdShape *want)
+/* Do the run [top, bot]'s counted cells read as the stamp's `pre` cells of
+ * prompt on the top row (the same keyed hash, pre_hash), then exactly the
+ * command and nothing else (exact equality, the final review of 2026-12-12):
+ * the same count and the same hash of every codepoint. */
+static bool run_equals(const Terminal *t, const OriginRing *g, int top, int bot, int pre,
+                       uint64_t pre_hash, const CmdShape *want)
 {
     if (want->len <= 0) return false;
-    OHash h;
+    OHash h, hp;
     oh_init(&h, t);
+    oh_init(&hp, t);
     int idx = 0;
     for (int i = top; i <= bot; i++) {
         const TermRow *r = ring_at(g, i);
@@ -152,13 +155,15 @@ static bool run_equals(const Terminal *t, const OriginRing *g, int top, int bot,
                     oh_add(&h, cp);
                 } else if (i != top) {
                     return false;           /* the prompt is on the top row */
+                } else {
+                    oh_add(&hp, cp);
                 }
                 idx++;
             }
         }
         if (i == top && idx < pre) return false;
     }
-    return idx - pre == want->len && oh_final(&h) == want->hash;
+    return idx - pre == want->len && oh_final(&hp) == pre_hash && oh_final(&h) == want->hash;
 }
 
 /* Rows carrying `id` that are continuation rows of a wrap (TermRow.wrapped)
@@ -206,14 +211,17 @@ uint16_t term_origin_stamp(Terminal *t, const char *cmd)
     TermRow *row = t->lines[term_screen_to_phys(t, t->cursor.row)];
     if (!row) return 0;
     int pre = 0;
+    OHash hp;
+    oh_init(&hp, t);
     for (int c = 0; c < row->len && c < t->cursor.col; c++)
-        if (cell_counts(row->cells[c].codepoint)) pre++;
+        if (cell_counts(row->cells[c].codepoint)) { oh_add(&hp, row->cells[c].codepoint); pre++; }
     OriginRing g = primary_ring(t);
     clear_id_outside(&g, id, 1, 0);       /* an old row with a reused id */
     row->origin = id;
     row->dirty = true;
     t->origin_open = id;
     t->origin_pre = (uint16_t)pre;
+    t->origin_pre_hash = oh_final(&hp);
     CmdShape sh;
     cmd_shape(t, cmd, &sh);
     t->origin_ncp = sh.nfirst;
@@ -245,7 +253,7 @@ void term_origin_seal(Terminal *t, const char *cmd)
     /* No command to check against: nothing verified, nothing drawn. */
     CmdShape want;
     cmd_shape(t, cmd, &want);
-    if (want.len == 0 || !run_equals(t, &g, top, bot, t->origin_pre, &want)) {
+    if (want.len == 0 || !run_equals(t, &g, top, bot, t->origin_pre, t->origin_pre_hash, &want)) {
         clear_id_outside(&g, id, 1, 0);
         return;
     }
@@ -287,7 +295,7 @@ int term_origin_view_runs(const Terminal *t, TermOriginRun *out, int max)
             open_cmd.nfirst = t->origin_ncp;
             open_cmd.len = t->origin_len;
             open_cmd.hash = t->origin_hash;
-            show = run_equals(t, &g, ltop, lbot, t->origin_pre, &open_cmd);
+            show = run_equals(t, &g, ltop, lbot, t->origin_pre, t->origin_pre_hash, &open_cmd);
         }
         else if (slot->id == id)
         {

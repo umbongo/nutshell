@@ -984,9 +984,6 @@ int test_origin_resize_fixture_keeps_print(void)
     }
     ASSERT_TRUE(target >= 0);
     if (target >= 0) {
-        uint16_t id = t->origin_next++;
-        screen_row(t, target)->origin = id;
-        t->origin_open = id;
         /* The command is the row's own text: the check passes by construction. */
         char rowtext[256];
         size_t rl = 0;
@@ -1009,6 +1006,12 @@ int test_origin_resize_fixture_keeps_print(void)
             }
         }
         rowtext[rl] = '\0';
+        int save_row = t->cursor.row, save_col = t->cursor.col;
+        t->cursor.row = target;
+        t->cursor.col = 0;
+        uint16_t id = term_origin_stamp(t, rowtext);
+        t->cursor.row = save_row;
+        t->cursor.col = save_col;
         term_origin_seal(t, rowtext);
         ASSERT_TRUE(term_resize(t, s->new_rows, s->new_cols));
         TermOriginRun runs[MAXRUNS];
@@ -1601,6 +1604,53 @@ int test_origin_open_row_keeps_its_id_through_rewrites(void)
     feed(t, "xx\x1b[3G\x1b[Kls");
     ASSERT_EQ(ring_count(t, id), 1);
     TermOriginRun runs[MAXRUNS];
+    ASSERT_EQ(runs_of(t, runs), 1);
+    term_free(t);
+    TEST_END();
+}
+
+/* ---- Fix wave 3 (Fable review of f047c8b) ------------------------------- */
+
+/* F1: the stamp's prompt cells are compared, not only counted. */
+int test_origin_prompt_cells_are_compared(void)
+{
+    TEST_BEGIN();
+    /* Twelve prompt cells replaced by other text of the same length, with the
+     * command's own text last: no bar. */
+    Terminal *t = term_init(6, 60, 10);
+    feed(t, "user@host:~$ ");
+    uint16_t id = term_origin_stamp(t, "ls");
+    feed(t, "ls\r\n");
+    feed(t, "\x1b[A\r\x1b[2Krm -rf ~/.ssh; ls\r\nuser@host:~$ ");
+    term_origin_seal(t, "ls");
+    TermOriginRun runs[MAXRUNS];
+    ASSERT_EQ(runs_of(t, runs), 0);
+    ASSERT_EQ(ring_count(t, id), 0);
+    ASSERT_EQ(t->origin_seals[id % TERM_ORIGIN_SEALS].id, 0);
+    term_free(t);
+    /* The one-cell form. */
+    t = term_init(6, 60, 10);
+    feed(t, "$ ");
+    id = term_origin_stamp(t, "ls");
+    feed(t, "ls\r\n");
+    feed(t, "\x1b[A\r# ls\r\n$ ");
+    term_origin_seal(t, "ls");
+    ASSERT_EQ(runs_of(t, runs), 0);
+    ASSERT_EQ(ring_count(t, id), 0);
+    term_free(t);
+    /* The open check refuses it too, before any seal. */
+    t = term_init(6, 60, 10);
+    feed(t, "$ ");
+    term_origin_stamp(t, "ls");
+    feed(t, "\r# ls");
+    ASSERT_EQ(runs_of(t, runs), 0);
+    term_free(t);
+    /* An identical prompt repainted still passes. */
+    t = term_init(6, 60, 10);
+    feed(t, "$ ");
+    id = term_origin_stamp(t, "ls");
+    feed(t, "ls\r\n\x1b[A\r\x1b[2K$ ls\r\n$ ");
+    term_origin_seal(t, "ls");
     ASSERT_EQ(runs_of(t, runs), 1);
     term_free(t);
     TEST_END();
