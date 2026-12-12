@@ -171,6 +171,7 @@ int test_origin_wrap_from_unmarked_leaves_target(void)
 {
     TEST_BEGIN();
     Terminal *t = term_init(5, 20, 10);
+    feed(t, "\x1b[2;1Hxxxxx");            /* row 1 already shows what the wrap writes */
     screen_row(t, 1)->origin = 7;
     feed(t, "\x1b[1;1H");
     feed_n(t, 'x', 25);
@@ -299,13 +300,22 @@ int test_origin_erase_sealed_whole_row_clears(void)
 int test_origin_erase_sealed_partial_keeps(void)
 {
     TEST_BEGIN();
-    /* ConPTY repaints by erasing from the end of the text: a partial EL stays. */
-    const char *partial[] = {"\x1b[1;9H\x1b[K", "\x1b[1;3H\x1b[1K", "\x1b[1;9H\x1b[J",
-                             "\x1b[2X", "\x1b[1;5H\x1b[2P"};
-    for (size_t i = 0; i < sizeof(partial) / sizeof(partial[0]); i++) {
+    /* ConPTY repaints by erasing from the end of the text: an erase that
+     * removes only blank cells keeps the mark. One that removes a counted cell
+     * clears it (final review of 2026-12-12, rule 5): the text changed. */
+    const char *keeps[] = {"\x1b[1;9H\x1b[K", "\x1b[1;9H\x1b[J", "\x1b[1;9H\x1b[3X"};
+    for (size_t i = 0; i < sizeof(keeps) / sizeof(keeps[0]); i++) {
         Terminal *t = term_init(5, 20, 10);
-        uint16_t id = sealed_then(t, partial[i]);
+        uint16_t id = sealed_then(t, keeps[i]);
         ASSERT_EQ(screen_row(t, 0)->origin, id);
+        term_free(t);
+    }
+    const char *clears[] = {"\x1b[1;3H\x1b[1K", "\x1b[2X", "\x1b[1;5H\x1b[2P",
+                            "\x1b[1;8H\x1b[K", "\x1b[1;5H\x1b[2@"};
+    for (size_t i = 0; i < sizeof(clears) / sizeof(clears[0]); i++) {
+        Terminal *t = term_init(5, 20, 10);
+        uint16_t id = sealed_then(t, clears[i]);
+        ASSERT_TRUE(screen_row(t, 0)->origin != id);
         term_free(t);
     }
     TEST_END();
@@ -571,7 +581,8 @@ int test_origin_print_survives_sgr_and_same_text(void)
     ASSERT_EQ(runs_of(t, runs), 1);
     feed(t, "\x1b[H$ ls -lb\x1b[K");
     ASSERT_EQ(runs_of(t, runs), 0);
-    ASSERT_EQ(screen_row(t, 0)->origin, id);
+    ASSERT_EQ(screen_row(t, 0)->origin, 0);     /* a changed character clears the id */
+    (void)id;
     term_free(t);
     TEST_END();
 }
@@ -1501,6 +1512,96 @@ int test_origin_changed_key_hides_sealed_run(void)
     uint8_t k[16] = {9, 9, 9};
     term_origin_set_key(t, k);           /* a print made under another key */
     ASSERT_EQ(runs_of(t, runs), 0);
+    term_free(t);
+    TEST_END();
+}
+
+/* ---- Final review of 2026-12-12: a write that changes a sealed row ----- */
+
+/* "$ " + AI `ls` sealed, the cursor on the next prompt row; `op` then runs from
+ * the start of the sealed row's first cell after the prompt (col 3, 1-based).
+ * Returns how many runs the view draws; *id_rows is the rows keeping the id. */
+static int sealed_row_then(const char *op, int *id_rows)
+{
+    Terminal *t = term_init(6, 30, 10);
+    feed(t, "$ ");
+    uint16_t id = term_origin_stamp(t, "ls");
+    feed(t, "ls\r\n$ ");
+    term_origin_seal(t, "ls");
+    feed(t, "\x1b[A\x1b[3G");
+    feed(t, op);
+    TermOriginRun runs[MAXRUNS];
+    int n = runs_of(t, runs);
+    *id_rows = ring_count(t, id);
+    term_free(t);
+    return n;
+}
+
+int test_origin_sealed_row_erased_then_typed_again_no_bar(void)
+{
+    TEST_BEGIN();
+    int rows = -1;
+    /* The finding's sequence: erase the command, the user types `ls`. */
+    ASSERT_EQ(0, sealed_row_then("\x1b[Kls", &rows));
+    ASSERT_EQ(0, rows);
+    TEST_END();
+}
+
+int test_origin_sealed_row_identical_repaint_keeps_bar(void)
+{
+    TEST_BEGIN();
+    int rows = -1;
+    ASSERT_EQ(1, sealed_row_then("ls", &rows));         /* a ConPTY repaint */
+    ASSERT_EQ(1, rows);
+    ASSERT_EQ(1, sealed_row_then("", &rows));
+    ASSERT_EQ(1, sealed_row_then("\x1b[10G\x1b[K", &rows));   /* erases only blanks */
+    ASSERT_EQ(1, rows);
+    TEST_END();
+}
+
+int test_origin_sealed_row_one_changed_character_clears(void)
+{
+    TEST_BEGIN();
+    int rows = -1;
+    ASSERT_EQ(0, sealed_row_then("la", &rows));
+    ASSERT_EQ(0, rows);
+    /* Changed and changed back: the mark stays gone. */
+    ASSERT_EQ(0, sealed_row_then("la\x1b[3Gls", &rows));
+    ASSERT_EQ(0, rows);
+    TEST_END();
+}
+
+int test_origin_sealed_row_partial_erases_clear(void)
+{
+    TEST_BEGIN();
+    int rows = -1;
+    ASSERT_EQ(0, sealed_row_then("\x1b[K", &rows));     /* EL 0 */
+    ASSERT_EQ(0, rows);
+    ASSERT_EQ(0, sealed_row_then("\x1b[X", &rows));     /* ECH */
+    ASSERT_EQ(0, rows);
+    ASSERT_EQ(0, sealed_row_then("\x1b[P", &rows));     /* DCH */
+    ASSERT_EQ(0, rows);
+    ASSERT_EQ(0, sealed_row_then("\x1b[@", &rows));     /* ICH */
+    ASSERT_EQ(0, rows);
+    ASSERT_EQ(0, sealed_row_then("\x1b[1K", &rows));    /* EL 1 */
+    ASSERT_EQ(0, rows);
+    ASSERT_EQ(0, sealed_row_then("\x1b[4hx", &rows));   /* insert mode write */
+    ASSERT_EQ(0, rows);
+    TEST_END();
+}
+
+int test_origin_open_row_keeps_its_id_through_rewrites(void)
+{
+    TEST_BEGIN();
+    /* The id still open belongs to the echo being written: only the seal-time
+     * check judges it, so a transient prompt's repaint does not clear it. */
+    Terminal *t = term_init(6, 30, 10);
+    feed(t, "$ ");
+    uint16_t id = term_origin_stamp(t, "ls");
+    feed(t, "xx\x1b[3G\x1b[Kls");
+    ASSERT_EQ(ring_count(t, id), 1);
+    TermOriginRun runs[MAXRUNS];
+    ASSERT_EQ(runs_of(t, runs), 1);
     term_free(t);
     TEST_END();
 }

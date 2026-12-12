@@ -340,3 +340,45 @@ void term_origin_init(Terminal *t)
         memcpy(t->origin_key, seed, sizeof seed);
     }
 }
+
+/* ---- Writes that change a sealed row (final review of 2026-12-12) ---------
+ * The parser calls these only when row->origin != 0. An open id belongs to the
+ * echo being written and is judged by the check, never cleared here. */
+
+static bool row_sealed(const Terminal *t, const TermRow *row)
+{
+    return row->origin != 0 && row->origin != t->origin_open;
+}
+
+void term_origin_on_write(Terminal *t, TermRow *row, int col, uint32_t cp, bool inserted)
+{
+    if (!row_sealed(t, row)) return;
+    uint32_t old = col >= 0 && col < t->cols && row->cells ? row->cells[col].codepoint : 0;
+    /* The same codepoint (a repaint of identical text) keeps the mark; so does
+     * a blank over an empty cell: no counted cell changes. */
+    if (!inserted && (old == cp || (old == 0 && cp == 0x20u))) return;
+    row->origin = 0;
+}
+
+void term_origin_on_cells_erased(Terminal *t, TermRow *row, int from, int to)
+{
+    if (!row_sealed(t, row) || !row->cells) return;
+    if (from < 0) from = 0;
+    if (to > t->cols) to = t->cols;
+    if (from > 0 && from < t->cols && row->cells[from].codepoint == TERM_CELL_CONT) from--;
+    if (to < t->cols && row->cells[to].codepoint == TERM_CELL_CONT) to++;
+    for (int c = from; c < to && c < t->cols; c++)
+        if (cell_counts(row->cells[c].codepoint)) { row->origin = 0; return; }
+}
+
+void term_origin_on_cells_shifted(Terminal *t, TermRow *row, int col)
+{
+    if (!row_sealed(t, row) || !row->cells) return;
+    for (int c = col < 0 ? 0 : col; c < t->cols; c++)
+        if (cell_counts(row->cells[c].codepoint)) { row->origin = 0; return; }
+}
+
+void term_origin_on_row_changed(Terminal *t, TermRow *row)
+{
+    if (row_sealed(t, row)) row->origin = 0;
+}

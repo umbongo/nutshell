@@ -5582,6 +5582,11 @@ int test_ns_random_bytes_fills_and_varies(void);
 int test_origin_key_is_random_per_terminal(void);
 int test_origin_print_is_keyed_and_counts_cells(void);
 int test_origin_changed_key_hides_sealed_run(void);
+int test_origin_sealed_row_erased_then_typed_again_no_bar(void);
+int test_origin_sealed_row_identical_repaint_keeps_bar(void);
+int test_origin_sealed_row_one_changed_character_clears(void);
+int test_origin_sealed_row_partial_erases_clear(void);
+int test_origin_open_row_keeps_its_id_through_rewrites(void);
 int test_origin_evicted_run_not_drawn_after_reflow(void);
 /* test_term_anchor.c */
 int test_anchor_default_is_bottom(void);
@@ -12067,6 +12072,11 @@ int main(void) {
     failed += test_origin_key_is_random_per_terminal();
     failed += test_origin_print_is_keyed_and_counts_cells();
     failed += test_origin_changed_key_hides_sealed_run();
+    failed += test_origin_sealed_row_erased_then_typed_again_no_bar();
+    failed += test_origin_sealed_row_identical_repaint_keeps_bar();
+    failed += test_origin_sealed_row_one_changed_character_clears();
+    failed += test_origin_sealed_row_partial_erases_clear();
+    failed += test_origin_open_row_keeps_its_id_through_rewrites();
     failed += test_origin_evicted_run_not_drawn_after_reflow();
 
     printf("\nTests Run: %d, Failed: %d, Skipped: %d\n", _tf_run, _tf_failed, _tf_skipped);

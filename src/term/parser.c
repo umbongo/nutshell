@@ -120,6 +120,7 @@ static int row_erase(Terminal *term, TermRow *row, int from, int to) {
     if (from >= to) return to;
     int eff = to;
     if (to < cols && row->cells[to].codepoint == TERM_CELL_CONT) eff = to + 1;
+    if (row->origin) term_origin_on_cells_erased(term, row, from, to);
     for (int c = from; c < to; c++) {
         row->cells[c].codepoint = 0;
         row->cells[c].attr = term->current_attr;
@@ -201,6 +202,7 @@ static bool put_mark(Terminal *term, uint32_t c) {
     }
     col = term_unit_start(row, cols, col);
     if (term_marks_attach(row, cols, col, c) != 0) return true;   /* dropped: nothing changes */
+    if (row->origin) term_origin_on_row_changed(term, row);
     if (row->cells[col].codepoint == 0) {
         row->cells[col].codepoint = 0x20u;
         if (col >= row->len) row->len = col + 1;
@@ -225,6 +227,7 @@ static void term_put_char(Terminal *term, uint32_t c) {
         /* One cell left: pad it and wrap, the character goes on the next row. */
         TermRow *prow = get_screen_row(term, term->cursor.row);
         if (prow) {
+            if (prow->origin) term_origin_on_cells_erased(term, prow, cols - 1, cols);
             prow->cells[cols - 1].codepoint = 0u;
             if (prow->marks) term_marks_clear(prow, cols - 1, cols);
             term_row_fix_pairs(prow, cols, cols - 1, cols);
@@ -240,6 +243,7 @@ static void term_put_char(Terminal *term, uint32_t c) {
     TermRow *row = get_screen_row(term, term->cursor.row);
     if (row) {
         int col = term->cursor.col;
+        if (row->origin) term_origin_on_write(term, row, col, c, term->insert_mode);
         if (term->insert_mode) {
             /* Shift cells from cursor rightwards by w, dropping the last */
             for (int i = cols - 1; i >= col + w; i--)
@@ -881,6 +885,7 @@ static void handle_csi(Terminal *term, char final, bool after_home) {
             if (ich_n > term->cols) ich_n = term->cols;  /* H9/L4 */
             TermRow *ich_row = get_screen_row(term, term->cursor.row);
             if (ich_row) {
+                if (ich_row->origin) term_origin_on_cells_shifted(term, ich_row, term->cursor.col);
                 for (int ic = term->cols - 1; ic >= term->cursor.col + ich_n; ic--)
                     ich_row->cells[ic] = ich_row->cells[ic - ich_n];
                 for (int ic = term->cursor.col;
@@ -911,6 +916,7 @@ static void handle_csi(Terminal *term, char final, bool after_home) {
             if (dch_n > term->cols) dch_n = term->cols;  /* H9/L4 */
             TermRow *dch_row = get_screen_row(term, term->cursor.row);
             if (dch_row) {
+                if (dch_row->origin) term_origin_on_cells_shifted(term, dch_row, term->cursor.col);
                 int dch_end = term->cols - dch_n;
                 if (dch_end < term->cursor.col) dch_end = term->cursor.col;
                 for (int dc = term->cursor.col; dc < dch_end; dc++)

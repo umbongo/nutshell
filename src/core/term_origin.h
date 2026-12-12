@@ -56,6 +56,21 @@ void term_origin_on_wrap(const Terminal *t, const TermRow *from, TermRow *to);
  * a continuation survives a transient prompt's repaint). */
 void term_origin_on_erase(const Terminal *t, TermRow *row, bool clear_open);
 
+/* The parser's hooks for a row that carries an id other than the open one (the
+ * parser tests row->origin != 0 first, so a row without an id costs one
+ * compare). Each clears the id when the change reaches the row's text:
+ *  - on_write: a character is stored at col; kept only when the cell already
+ *    held the same codepoint (a repaint of identical text), or `inserted`
+ *    shifted the row's cells;
+ *  - on_cells_erased: cells [from, to) were blanked (a wide pair the range cuts
+ *    counts whole); cleared when any counted cell was removed;
+ *  - on_cells_shifted: ICH or DCH at col moved the cells from col rightwards;
+ *  - on_row_changed: a combining mark was attached. */
+void term_origin_on_write(Terminal *t, TermRow *row, int col, uint32_t cp, bool inserted);
+void term_origin_on_cells_erased(Terminal *t, TermRow *row, int from, int to);
+void term_origin_on_cells_shifted(Terminal *t, TermRow *row, int col);
+void term_origin_on_row_changed(Terminal *t, TermRow *row);
+
 /* Test hook: replace the terminal's print key (a sealed print made under the
  * old key then no longer matches). term_init() draws a random one. */
 void term_origin_set_key(Terminal *t, const uint8_t key[16]);
