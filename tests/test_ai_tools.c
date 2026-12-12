@@ -1,5 +1,6 @@
 #include "test_framework.h"
 #include "ai_tools.h"
+#include "ai_tool_web_search.h"
 #include "ai_agentic.h"
 #include "ai_prompt.h"
 #include "chat_approval.h"
@@ -2196,6 +2197,42 @@ int test_ai_tool_card_text_web_fetch(void)
     TEST_END();
 }
 
+/* A remote http:// fetch says it is not encrypted, first, so the approval
+ * note's cut cannot remove the line. */
+int test_ai_tool_card_text_web_fetch_cleartext(void)
+{
+    TEST_BEGIN();
+    AiToolCall call;
+    char row[256], detail[CMD_NOTE_MAX], big[1100];
+    size_t i;
+
+    memset(&call, 0, sizeof call);
+    snprintf(call.name, sizeof call.name, "web_fetch");
+
+    snprintf(call.input_json, sizeof call.input_json, "{\"url\":\"http://a.test/x\"}");
+    ASSERT_EQ(ai_tool_card_text(&call, row, sizeof row, detail, sizeof detail), 0);
+    ASSERT_STR_EQ(detail, "Not encrypted: the page is fetched in plain text.\nhttp://a.test/x");
+
+    /* https, loopback http: no line */
+    snprintf(call.input_json, sizeof call.input_json, "{\"url\":\"https://a.test/x\"}");
+    ASSERT_EQ(ai_tool_card_text(&call, row, sizeof row, detail, sizeof detail), 0);
+    ASSERT_TRUE(strstr(detail, "Not encrypted") == NULL);
+    snprintf(call.input_json, sizeof call.input_json, "{\"url\":\"http://localhost:8080/x\"}");
+    ASSERT_EQ(ai_tool_card_text(&call, row, sizeof row, detail, sizeof detail), 0);
+    ASSERT_TRUE(strstr(detail, "Not encrypted") == NULL);
+
+    /* a long URL at the real cap: the line stays, the URL is cut */
+    strcpy(big, "http://a.test/");
+    for (i = strlen(big); i < 600; i++) big[i] = 'p';
+    big[600] = '\0';
+    snprintf(call.input_json, sizeof call.input_json, "{\"url\":\"%s\"}", big);
+    ASSERT_EQ(ai_tool_card_text(&call, row, sizeof row, detail, sizeof detail), 0);
+    ASSERT_TRUE(strncmp(detail, "Not encrypted: the page is fetched in plain text.\n", 50) == 0);
+    ASSERT_TRUE(strstr(detail, "http://a.test/") != NULL);
+    ASSERT_TRUE(strlen(detail) < (size_t)CMD_NOTE_MAX);
+    TEST_END();
+}
+
 int test_ai_tool_card_text_other_tool(void)
 {
     TEST_BEGIN();
@@ -2634,5 +2671,157 @@ int test_ai_stream_line_prepare_leaves_other_lines(void)
 
     free(big);
     ai_tools_stream_reset(&state);
+    TEST_END();
+}
+
+/* ---- ws_card_text (the web_search approval card) ---------------------- */
+
+static void ws_call(AiToolCall *c, const char *json)
+{
+    memset(c, 0, sizeof *c);
+    snprintf(c->name, sizeof c->name, "web_search");
+    snprintf(c->input_json, sizeof c->input_json, "%s", json);
+}
+
+int test_ws_card_text(void)
+{
+    TEST_BEGIN();
+    AiToolCall call;
+    WebSearchContext ctx;
+    char row[256], detail[1024];
+
+    memset(&ctx, 0, sizeof ctx);
+    ws_call(&call, "{\"query\":\"cats of rome\"}");
+
+    /* default provider */
+    ASSERT_EQ(ws_card_text(NULL, &call, row, sizeof row, detail, sizeof detail), 0);
+    ASSERT_STR_EQ(row, "web_search: cats of rome");
+    ASSERT_STR_EQ(detail, "Sent to: api.duckduckgo.com\nQuery: cats of rome");
+
+    snprintf(ctx.search_provider, sizeof ctx.search_provider, "duckduckgo-html");
+    ASSERT_EQ(ws_card_text(&ctx, &call, row, sizeof row, detail, sizeof detail), 0);
+    ASSERT_TRUE(strstr(detail, "Sent to: html.duckduckgo.com") != NULL);
+    ASSERT_TRUE(strstr(detail, "Not encrypted") == NULL);
+
+    /* custom https: its host, no warning */
+    snprintf(ctx.search_provider, sizeof ctx.search_provider, "custom");
+    snprintf(ctx.search_url, sizeof ctx.search_url, "https://u:p@search.example/api?x=1");
+    ASSERT_EQ(ws_card_text(&ctx, &call, row, sizeof row, detail, sizeof detail), 0);
+    ASSERT_STR_EQ(detail, "Sent to: search.example (or DuckDuckGo)\nQuery: cats of rome");
+    ASSERT_TRUE(strstr(detail, "u:p") == NULL);
+
+    /* custom http: the clear-text warning, and a non-default port shown */
+    snprintf(ctx.search_url, sizeof ctx.search_url, "http://search.example:8080/s");
+    ASSERT_EQ(ws_card_text(&ctx, &call, row, sizeof row, detail, sizeof detail), 0);
+    ASSERT_TRUE(strstr(detail, "Sent to: search.example:8080") != NULL);
+    ASSERT_TRUE(strstr(detail, "Not encrypted") != NULL);
+
+    /* IPv6 host with a port keeps its brackets */
+    snprintf(ctx.search_url, sizeof ctx.search_url, "http://[2001:db8::1]:8080/s");
+    ASSERT_EQ(ws_card_text(&ctx, &call, row, sizeof row, detail, sizeof detail), 0);
+    ASSERT_TRUE(strstr(detail, "Sent to: [2001:db8::1]:8080") != NULL);
+    snprintf(ctx.search_url, sizeof ctx.search_url, "https://[2001:db8::1]/s");
+    ASSERT_EQ(ws_card_text(&ctx, &call, row, sizeof row, detail, sizeof detail), 0);
+    ASSERT_TRUE(strstr(detail, "Sent to: [2001:db8::1] (or") != NULL);
+    snprintf(ctx.search_url, sizeof ctx.search_url, "https://search.example/api");
+
+    /* loopback http: no warning (the same test the Settings hint uses) */
+    snprintf(ctx.search_url, sizeof ctx.search_url, "http://localhost:9000/s");
+    ASSERT_EQ(ws_card_text(&ctx, &call, row, sizeof row, detail, sizeof detail), 0);
+    ASSERT_TRUE(strstr(detail, "Not encrypted") == NULL);
+
+    /* custom with an empty URL falls back to the default provider */
+    ctx.search_url[0] = '\0';
+    ASSERT_EQ(ws_card_text(&ctx, &call, row, sizeof row, detail, sizeof detail), 0);
+    ASSERT_TRUE(strstr(detail, "api.duckduckgo.com") != NULL);
+
+    /* controls and bidi are escaped, never raw; a long query is cut in the row */
+    ws_call(&call, "{\"query\":\"a\\u001bb\\u202ec\"}");
+    ASSERT_EQ(ws_card_text(NULL, &call, row, sizeof row, detail, sizeof detail), 0);
+    ASSERT_TRUE(strstr(row, "\x1B") == NULL);
+    ASSERT_TRUE(strstr(row, "\xE2\x80\xAE") == NULL);
+    ASSERT_TRUE(strstr(detail, "\\x1B") != NULL);
+    ASSERT_TRUE(strstr(detail, "\\u202E") != NULL);
+    {
+        char longq[400], js[460];
+        memset(longq, 'z', sizeof longq - 1);
+        longq[sizeof longq - 1] = '\0';
+        snprintf(js, sizeof js, "{\"query\":\"%s\"}", longq);
+        ws_call(&call, js);
+        ASSERT_EQ(ws_card_text(NULL, &call, row, sizeof row, detail, sizeof detail), 0);
+        ASSERT_TRUE(strlen(row) < 100);
+        ASSERT_TRUE(strstr(row, "\xE2\x80\xA6") != NULL);
+    }
+
+    /* At the real approval cap (CMD_NOTE_MAX) a long query never pushes the
+     * destination or the warning off the card, and the cut is not in an escape. */
+    {
+        char capd[CMD_NOTE_MAX], js[1400], q[300];
+        size_t i, n;
+        snprintf(ctx.search_provider, sizeof ctx.search_provider, "custom");
+        snprintf(ctx.search_url, sizeof ctx.search_url, "http://search.example.net/s");
+        /* 41 Japanese characters (3 bytes each, escaped as \u1234 / \U...) */
+        q[0] = '\0';
+        for (i = 0; i < 41; i++) strcat(q, "\xE6\x97\xA5");
+        snprintf(js, sizeof js, "{\"query\":\"%s\"}", q);
+        ws_call(&call, js);
+        ASSERT_EQ(ws_card_text(&ctx, &call, row, sizeof row, capd, sizeof capd), 0);
+        ASSERT_TRUE(strstr(capd, "Sent to: search.example.net") != NULL);
+        ASSERT_TRUE(strstr(capd, "Not encrypted") != NULL);
+        ASSERT_TRUE(strlen(capd) < sizeof capd);
+        /* the text never ends inside an escape: the last backslash, if any,
+         * is followed by a whole escape */
+        n = strlen(capd);
+        ASSERT_TRUE(n >= 3);
+        {
+            /* every \u is followed by 4 hex digits, every \U by 8 */
+            for (const char *b = strchr(capd, '\\'); b; b = strchr(b + 1, '\\')) {
+                size_t need = b[1] == 'u' ? 4 : b[1] == 'U' ? 8 : b[1] == 'x' ? 2 : 0;
+                size_t k;
+                for (k = 0; k < need; k++)
+                    ASSERT_TRUE((b[2 + k] >= '0' && b[2 + k] <= '9') ||
+                                (b[2 + k] >= 'A' && b[2 + k] <= 'F'));
+            }
+        }
+        /* 230 plain characters */
+        {
+            char lq[231];
+            memset(lq, 'k', 230);
+            lq[230] = '\0';
+            snprintf(js, sizeof js, "{\"query\":\"%s\"}", lq);
+            ws_call(&call, js);
+            ASSERT_EQ(ws_card_text(&ctx, &call, row, sizeof row, capd, sizeof capd), 0);
+            ASSERT_TRUE(strstr(capd, "Sent to: search.example.net") != NULL);
+            ASSERT_TRUE(strstr(capd, "Not encrypted") != NULL);
+            ASSERT_TRUE(strlen(capd) < sizeof capd);
+        }
+        /* a query with a non-BMP character right at the cut */
+        for (i = 0; i < 60; i++) {
+            char qq[200];
+            memset(qq, 'a', i);
+            strcpy(qq + i, "\xF0\x9F\x98\x80\xF0\x9F\x98\x80");
+            snprintf(js, sizeof js, "{\"query\":\"%s\"}", qq);
+            ws_call(&call, js);
+            ASSERT_EQ(ws_card_text(&ctx, &call, row, sizeof row, capd, sizeof capd), 0);
+            ASSERT_TRUE(strstr(capd, "Not encrypted") != NULL);
+        }
+    }
+
+    /* no query / bad JSON / NULL call */
+    ws_call(&call, "{}");
+    ASSERT_EQ(ws_card_text(NULL, &call, row, sizeof row, detail, sizeof detail), -1);
+    ASSERT_STR_EQ(row, "web_search: (no query)");
+    ASSERT_STR_EQ(detail, "");
+    ws_call(&call, "not json");
+    ASSERT_EQ(ws_card_text(NULL, &call, row, sizeof row, detail, sizeof detail), -1);
+    ASSERT_EQ(ws_card_text(NULL, NULL, row, sizeof row, detail, sizeof detail), -1);
+
+    /* a tiny detail buffer is cut, never overrun */
+    ws_call(&call, "{\"query\":\"cats of rome\"}");
+    {
+        char tiny[16];
+        ASSERT_EQ(ws_card_text(NULL, &call, row, sizeof row, tiny, sizeof tiny), 0);
+        ASSERT_TRUE(strlen(tiny) < sizeof tiny);
+    }
     TEST_END();
 }

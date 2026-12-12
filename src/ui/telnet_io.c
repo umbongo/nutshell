@@ -13,6 +13,7 @@ typedef struct {
     TnSession *sess;
     unsigned   serial;
     int        closed;      /* peer closed or a hard socket error */
+    TnStallClock stall;     /* time since the send queue last moved */
 } TelnetIo;
 
 static volatile LONG g_serial;
@@ -116,6 +117,7 @@ static void flush_out(TelnetIo *t)
         int sent = send(t->sock, (const char *)q, chunk, 0);
         if (sent > 0) {
             tn_session_outq_consume(t->sess, (size_t)sent);
+            tn_stall_progress(&t->stall, (unsigned long)GetTickCount());
         } else {
             if (sent < 0 && WSAGetLastError() == WSAEWOULDBLOCK) return;
             t->closed = 1;
@@ -175,6 +177,18 @@ static int telnet_io_write_reply(void *ctx, const char *data, size_t len)
     return rc;
 }
 
+/* Bytes the socket has not taken yet, and how long the queue has made no
+ * progress: the tab's stall warning reads both (write_stall.h). */
+static size_t telnet_io_queued(void *ctx, unsigned long now_tick,
+                               unsigned long *stalled_ms)
+{
+    TelnetIo *t = (TelnetIo *)ctx;
+    size_t n = 0;
+    if (t) (void)tn_session_outq(t->sess, &n);
+    if (stalled_ms) *stalled_ms = t ? tn_stall_ms(&t->stall, n, now_tick) : 0ul;
+    return n;
+}
+
 static int telnet_io_resize(void *ctx, int cols, int rows)
 {
     TelnetIo *t = (TelnetIo *)ctx;
@@ -223,11 +237,13 @@ SessionIo session_io_telnet(SOCKET sock, const TnSessionOpts *opts)
     unsigned serial = (unsigned)InterlockedIncrement(&g_serial);
     if (serial == 0u) serial = (unsigned)InterlockedIncrement(&g_serial);
     t->serial = serial;
+    tn_stall_init(&t->stall, (unsigned long)GetTickCount());
 
     io.poll   = telnet_io_poll;
     io.write  = telnet_io_write;
     io.write_reply = telnet_io_write_reply;
     io.resize = telnet_io_resize;
+    io.queued = telnet_io_queued;
     io.close  = telnet_io_close;
     io.ctx    = t;
     return io;

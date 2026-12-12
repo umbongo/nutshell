@@ -42,7 +42,9 @@ jobs:
           fetch-depth: 0
 
       - name: Check version, README and the committed exe agree
-        run: bash .github/scripts/check-version.sh "${{ github.event.pull_request.base.sha }}"
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+        run: bash .github/scripts/check-version.sh "$BASE_SHA"
 
   native-tests:
     name: Native tests
@@ -53,6 +55,8 @@ jobs:
 
       - name: Decide whether the suite needs to run
         id: scope
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
         run: |
           # A docs-only pull request has nothing to compile, so the three
           # steps below are skipped when nothing under src/, tests/,
@@ -68,7 +72,7 @@ jobs:
           # request stuck on "Expected -- waiting for status to be reported".
           # The checkout is shallow (depth 1, the merge commit), so fetch the
           # base commit explicitly; comparing the two trees needs no history.
-          base='${{ github.event.pull_request.base.sha }}'
+          base="$BASE_SHA"
           git fetch --no-tags --depth=1 origin "$base"
           changed=$(git diff --name-only "$base" HEAD)
           printf 'changed against %s:\n' "$base"

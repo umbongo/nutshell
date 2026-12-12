@@ -6002,10 +6002,10 @@ static LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lPara
                             const int tidx_st = (ev != WRITE_STALL_NONE || s->wstall.shown)
                                               ? tabs_find(g_hwndTabs, s) : -1;
                             if (ev == WRITE_STALL_BEGIN)
-                                DLOG(DLOG_SSH, DLOG_INFO, s->log_id, "ssh.write_stalled",
+                                DLOG(DLOG_SSH, DLOG_INFO, s->log_id, "session.write_stalled",
                                      "queued=%llu", (unsigned long long)queued);
                             else if (ev == WRITE_STALL_END)
-                                DLOG(DLOG_SSH, DLOG_INFO, s->log_id, "ssh.write_resumed",
+                                DLOG(DLOG_SSH, DLOG_INFO, s->log_id, "session.write_resumed",
                                      "queued=%llu stalled_ms=%lu",
                                      (unsigned long long)queued, s->wstall.episode_ms);
                             if (tidx_st >= 0) {

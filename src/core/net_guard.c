@@ -11,6 +11,10 @@ int net_ipv4_is_internal(const unsigned char a[4])
     if (a[0] == 172 && (a[1] & 0xF0) == 16) return 1;
     if (a[0] == 192 && a[1] == 168) return 1;
     if (a[0] == 169 && a[1] == 254) return 1;
+    if (a[0] == 100 && (a[1] & 0xC0) == 64) return 1;       /* 100.64.0.0/10 CGNAT */
+    if (a[0] == 192 && a[1] == 0 && a[2] == 0) return 1;    /* 192.0.0.0/24 */
+    if (a[0] == 198 && (a[1] & 0xFE) == 18) return 1;       /* 198.18.0.0/15 */
+    if (a[0] >= 224) return 1;  /* multicast, reserved 240/4, broadcast */
     return 0;
 }
 
@@ -27,6 +31,30 @@ int net_ipv6_is_internal(const unsigned char a[16])
 
     if ((a[0] & 0xFE) == 0xFC) return 1;                   /* fc00::/7 */
     if (a[0] == 0xFE && (a[1] & 0xC0) == 0x80) return 1;   /* fe80::/10 */
+    if (a[0] == 0xFE && (a[1] & 0xC0) == 0xC0) return 1;   /* fec0::/10 site-local */
+    if (a[0] == 0xFF) return 1;                            /* ff00::/8 multicast */
+    if (a[0] == 0x20 && a[1] == 0x02)                      /* 2002::/16 6to4 */
+        return net_ipv4_is_internal(a + 2);
+    if (a[0] == 0x00 && a[1] == 0x64 && a[2] == 0xFF && a[3] == 0x9B) {
+        int z = 1;                                         /* 64:ff9b::/96 NAT64 */
+        for (i = 4; i < 12; i++) if (a[i] != 0) { z = 0; break; }
+        if (z) return net_ipv4_is_internal(a + 12);
+    }
+
+    if (a[0] == 0x00 && a[1] == 0x64 && a[2] == 0xFF && a[3] == 0x9B &&
+        a[4] == 0x00 && a[5] == 0x01)
+        return 1;                                          /* 64:ff9b:1::/48 local-use NAT64 */
+    if (a[0] == 0x20 && a[1] == 0x01 && a[2] == 0x00 && a[3] == 0x00) {
+        unsigned char client[4];                           /* 2001::/32 Teredo */
+        for (i = 0; i < 4; i++) client[i] = (unsigned char)(a[12 + i] ^ 0xFF);
+        return net_ipv4_is_internal(client);
+    }
+    {
+        static const unsigned char zero8[8] = {0};
+        if (memcmp(a, zero8, sizeof zero8) == 0 && a[8] == 0xFF && a[9] == 0xFF &&
+            a[10] == 0x00 && a[11] == 0x00)                /* ::ffff:0:0:0/96 SIIT */
+            return net_ipv4_is_internal(a + 12);
+    }
 
     if (memcmp(a, zero10, sizeof zero10) == 0) {
         if (a[10] == 0xFF && a[11] == 0xFF)                /* ::ffff:0:0/96 */
