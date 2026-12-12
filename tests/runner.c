@@ -11744,6 +11744,7 @@ int main(void) {
         int test_net_ipv4_public_edges(void);
         int test_net_ipv6_internal(void);
         int test_net_ipv6_public(void);
+int test_net_ipv6_embedded_forms_refused(void);
         int test_net_ipv4_special_use_refused(void);
         int test_net_ipv6_special_use_refused(void);
         int test_net_addr_is_internal_dispatch(void);
@@ -11809,6 +11810,7 @@ int main(void) {
         failed += test_net_ipv4_public_edges();
         failed += test_net_ipv6_internal();
         failed += test_net_ipv6_public();
+    failed += test_net_ipv6_embedded_forms_refused();
         failed += test_net_ipv4_special_use_refused();
         failed += test_net_ipv6_special_use_refused();
         failed += test_net_addr_is_internal_dispatch();

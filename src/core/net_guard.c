@@ -41,6 +41,21 @@ int net_ipv6_is_internal(const unsigned char a[16])
         if (z) return net_ipv4_is_internal(a + 12);
     }
 
+    if (a[0] == 0x00 && a[1] == 0x64 && a[2] == 0xFF && a[3] == 0x9B &&
+        a[4] == 0x00 && a[5] == 0x01)
+        return 1;                                          /* 64:ff9b:1::/48 local-use NAT64 */
+    if (a[0] == 0x20 && a[1] == 0x01 && a[2] == 0x00 && a[3] == 0x00) {
+        unsigned char client[4];                           /* 2001::/32 Teredo */
+        for (i = 0; i < 4; i++) client[i] = (unsigned char)(a[12 + i] ^ 0xFF);
+        return net_ipv4_is_internal(client);
+    }
+    {
+        static const unsigned char zero8[8] = {0};
+        if (memcmp(a, zero8, sizeof zero8) == 0 && a[8] == 0xFF && a[9] == 0xFF &&
+            a[10] == 0x00 && a[11] == 0x00)                /* ::ffff:0:0:0/96 SIIT */
+            return net_ipv4_is_internal(a + 12);
+    }
+
     if (memcmp(a, zero10, sizeof zero10) == 0) {
         if (a[10] == 0xFF && a[11] == 0xFF)                /* ::ffff:0:0/96 */
             return net_ipv4_is_internal(a + 12);

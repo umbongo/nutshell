@@ -163,9 +163,47 @@ int test_net_ipv6_public(void)
     ASSERT_FALSE(net_ipv6_is_internal(v6("64:ff9b::808:808"))); /* NAT64 of 8.8.8.8 */
     ASSERT_FALSE(net_ipv6_is_internal(v6("2002:808:808::1")));  /* 6to4 of 8.8.8.8 */
     ASSERT_FALSE(net_ipv6_is_internal(v6("64:ff9a::1")));
-    ASSERT_FALSE(net_ipv6_is_internal(v6("2001::1")));
+    /* 2001::1 is a Teredo address whose client, 0.0.0.1 XOR 0xFF per byte,
+     * is 255.255.255.254, a refused address, so it is no longer public here.
+     * A Teredo address whose client is public stays public. */
+    ASSERT_FALSE(net_ipv6_is_internal(v6("2001::f7f7:f7f7")));  /* client 8.8.8.8 */
+    ASSERT_FALSE(net_ipv6_is_internal(v6("2001:0:4136:e378:8000:63bf:3fff:fdd2")));
     ASSERT_FALSE(net_ipv6_is_internal(v6("2003::1")));
     ASSERT_FALSE(net_ipv6_is_internal(v6("fe00::1")));
+    TEST_END();
+}
+
+int test_net_ipv6_embedded_forms_refused(void)
+{
+    TEST_BEGIN();
+    /* 64:ff9b:1::/48: the whole range */
+    ASSERT_TRUE(net_ipv6_is_internal(v6("64:ff9b:1::")));
+    ASSERT_TRUE(net_ipv6_is_internal(v6("64:ff9b:1:ffff:ffff:ffff:ffff:ffff")));
+    ASSERT_TRUE(net_ipv6_is_internal(v6("64:ff9b:1:0:0:0:808:808")));   /* even a public tail */
+    ASSERT_FALSE(net_ipv6_is_internal(v6("64:ff9b:2::1")));
+    ASSERT_FALSE(net_ipv6_is_internal(v6("64:ff9b:0:ffff::1")));
+    ASSERT_FALSE(net_ipv6_is_internal(v6("64:ff9a:1::1")));
+
+    /* Teredo 2001:0::/32, client IPv4 = bytes 12-15 XOR 0xFF */
+    ASSERT_TRUE(net_ipv6_is_internal(v6("2001:0:4136:e378:8000:63bf:80ff:fffe"))); /* 127.0.0.1 */
+    ASSERT_TRUE(net_ipv6_is_internal(v6("2001::f5ff:fffe")));          /* first address, 10.0.0.1 */
+    ASSERT_TRUE(net_ipv6_is_internal(v6("2001::ffff:ffff")));          /* 0.0.0.0 */
+    ASSERT_TRUE(net_ipv6_is_internal(v6("2001:0:ffff:ffff:ffff:ffff:5601:fefe"))); /* last block, 169.254.1.1 */
+    ASSERT_FALSE(net_ipv6_is_internal(v6("2001::f7f7:f7f7")));         /* 8.8.8.8 */
+    ASSERT_FALSE(net_ipv6_is_internal(v6("2001:0:ffff:ffff:ffff:ffff:f7f7:f7f7")));
+    ASSERT_FALSE(net_ipv6_is_internal(v6("2001:1::f5ff:fffe")));       /* outside the /32 */
+    ASSERT_FALSE(net_ipv6_is_internal(v6("2000:0:0:0:0:0:f5ff:fffe")));
+    ASSERT_FALSE(net_ipv6_is_internal(v6("2001:db8::f5ff:fffe")));
+
+    /* SIIT ::ffff:0:a.b.c.d */
+    ASSERT_TRUE(net_ipv6_is_internal(v6("::ffff:0:7f00:1")));          /* 127.0.0.1 */
+    ASSERT_TRUE(net_ipv6_is_internal(v6("::ffff:0:0:0")));             /* first, 0.0.0.0 */
+    ASSERT_TRUE(net_ipv6_is_internal(v6("::ffff:0:ffff:ffff")));       /* last, 255.255.255.255 */
+    ASSERT_TRUE(net_ipv6_is_internal(v6("::ffff:0:a9fe:a9fe")));
+    ASSERT_FALSE(net_ipv6_is_internal(v6("::ffff:0:808:808")));        /* 8.8.8.8 */
+    ASSERT_FALSE(net_ipv6_is_internal(v6("::fffe:0:7f00:1")));         /* outside: bytes 8-9 */
+    ASSERT_FALSE(net_ipv6_is_internal(v6("::ffff:1:7f00:1")));         /* outside: bytes 10-11 */
+    ASSERT_FALSE(net_ipv6_is_internal(v6("0:0:0:1:ffff:0:7f00:1")));   /* outside: byte 7 */
     TEST_END();
 }
 
@@ -183,7 +221,7 @@ int test_net_addr_is_internal_dispatch(void)
     /* v6 uses all 16 */
     a.v6 = 1;
     memset(a.b, 0, sizeof a.b);
-    a.b[0] = 0x20; a.b[1] = 0x01; a.b[15] = 1;
+    a.b[0] = 0x26; a.b[1] = 0x06; a.b[15] = 1;
     ASSERT_FALSE(net_addr_is_internal(&a));
     memset(a.b, 0, sizeof a.b);
     a.b[15] = 1; /* ::1 */
