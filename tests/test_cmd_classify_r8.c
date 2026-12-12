@@ -380,3 +380,78 @@ int test_r8_unc_after_a_pattern_option(void) {
     ASSERT_EQ(r8_rows(r8_unc_pat_rows), 0);
     TEST_END();
 }
+
+/* ----- G: secrets read through names ----- */
+
+static const R8Row r8_name_rows[] = {
+    /* Get-Content and its aliases on PowerShell's env: drive */
+    { "type env:TOKEN", CMD_READ, 1 },
+    { "cat env:TOKEN", CMD_READ, 1 },
+    { "gc env:API_KEY", R8_ANY, 1 },
+    { "Get-Content env:\\GITHUB_TOKEN", R8_ANY, 1 },
+    { "Get-Content -Path env:AWS_SECRET_ACCESS_KEY", R8_ANY, 1 },
+    { "type env:", CMD_READ, 1 },
+    { "cat env:*", CMD_READ, 1 },
+    { "cat \"env:TOKEN\"", CMD_READ, 1 },
+    { "cat -- env:TOKEN", CMD_READ, 1 },
+    /* ps with BSD 'e' shows each process's environment */
+    { "ps e", CMD_READ, 1 },
+    { "ps auxe", CMD_READ, 1 },
+    { "ps axe", CMD_READ, 1 },
+    { "ps aux e", CMD_READ, 1 },
+    { "ps eww", CMD_READ, 1 },
+    { "ps e -p 1", CMD_READ, 1 },
+    { "ps -p 1 e", CMD_READ, 1 },
+    { "ps eo pid,cmd", CMD_READ, 1 },
+    /* variables that hold or point at a secret */
+    { "cat $HISTFILE", CMD_READ, 1 },
+    { "echo $MYSQL_PWD", CMD_READ, 1 },
+    { "echo $DATABASE_URL", CMD_READ, 1 },
+    { "cat $KUBECONFIG", CMD_READ, 1 },
+    { "echo ${DATABASE_URL}", CMD_READ, 1 },
+    { "echo \"${KUBECONFIG:-x}\"", CMD_READ, 1 },
+    { "printenv MYSQL_PWD", CMD_READ, 1 },
+    { "echo $DB_PWD", CMD_READ, 1 },
+    { "echo $STAGING_DATABASE_URL", CMD_READ, 1 },
+    { "cat $PGPASSFILE", CMD_READ, 1 },
+    { "ls env:KUBECONFIG", CMD_READ, 1 },
+    /* kubectl's resource.version.group form */
+    { "kubectl get secrets.v1.", CMD_READ, 1 },
+    { "kubectl get secret.v1", CMD_READ, 1 },
+    { "kubectl get Secrets.v1.", CMD_READ, 1 },
+    { "kubectl get secrets.", CMD_READ, 1 },
+    { "kubectl get pods,secrets.v1. -A", CMD_READ, 1 },
+    { "oc get secrets.v1.", R8_ANY, 1 },
+    /* ... and what must stay clean */
+    { "ps -ef", CMD_READ, 0 },
+    { "ps aux", CMD_READ, 0 },
+    { "ps -e", CMD_READ, 0 },
+    { "ps -eo pid,user,cmd", CMD_READ, 0 },
+    { "ps -u steve", CMD_READ, 0 },
+    { "ps axo user,pid", CMD_READ, 0 },
+    { "ps -C sshd", CMD_READ, 0 },
+    { "ps -o user= -p 1", CMD_READ, 0 },
+    { "ps --sort=-pcpu aux", CMD_READ, 0 },
+    { "ps --format user aux", CMD_READ, 0 },
+    { "ps -p 1 -o etime", CMD_READ, 0 },
+    { "ps -U apache", CMD_READ, 0 },
+    { "ps faux", CMD_READ, 0 },
+    { "echo $PWD", CMD_READ, 0 },
+    { "echo $OLDPWD", CMD_READ, 0 },
+    { "echo $orig_pwd", CMD_READ, 0 },
+    { "echo $HISTSIZE", CMD_READ, 0 },
+    { "echo $KUBE_EDITOR", CMD_READ, 0 },
+    { "kubectl get pods", CMD_READ, 0 },
+    { "kubectl get secretstores.external-secrets.io", CMD_READ, 0 },
+    { "kubectl get pod my.secret.thing", CMD_READ, 0 },
+    { "cat env.txt", CMD_READ, 0 },
+    { "cat env:PATH", CMD_READ, 0 },
+    { "type ls", CMD_READ, 0 },
+    { NULL, CMD_READ, 0 }
+};
+
+int test_r8_secrets_through_names(void) {
+    TEST_BEGIN();
+    ASSERT_EQ(r8_rows(r8_name_rows), 0);
+    TEST_END();
+}

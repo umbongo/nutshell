@@ -4135,14 +4135,22 @@ static int sens_ci_suffix(const char *a, size_t al, const char *lit)
 }
 
 /* 1 when a variable NAME holds a secret by its spelling: contains SECRET,
- * TOKEN, PASSWORD, PASSWD, PRIVATE, API_KEY or ACCESS_KEY, or starts with
- * AWS_ (case-insensitive). */
+ * TOKEN, PASSWORD, PASSWD, PRIVATE, API_KEY or ACCESS_KEY, starts with AWS_,
+ * ends in DATABASE_URL (a URL with its password), or is HISTFILE,
+ * KUBECONFIG or PGPASSFILE (the path of a secret file), case-insensitive; or
+ * ends in an upper-case _PWD (MYSQL_PWD: a lower-case "orig_pwd" is a
+ * directory). */
 static int sens_name_is_secret(const char *n, size_t len)
 {
     static const char *const needles[] = {
         "SECRET", "TOKEN", "PASSWORD", "PASSWD", "PRIVATE", "API_KEY", "ACCESS_KEY", NULL
     };
+    static const char *const names[] = { "HISTFILE", "KUBECONFIG", "PGPASSFILE", NULL };
     if (len >= 4 && ci_memcmp(n, "AWS_", 4) == 0) return 1;
+    if (sens_ci_suffix(n, len, "DATABASE_URL")) return 1;
+    if (len > 4 && memcmp(n + len - 4, "_PWD", 4) == 0) return 1;
+    for (int i = 0; names[i]; i++)
+        if (sens_ci_eq(n, len, names[i])) return 1;
     for (int i = 0; needles[i]; i++) {
         size_t nl = strlen(needles[i]);
         for (size_t j = 0; j + nl <= len; j++)
@@ -5918,7 +5926,7 @@ static int sens_cmd_known(const char *base, size_t bl)
         "printenv", "env", "set", "export", "declare", "typeset", "compgen", "history",
         "get-history", "crontab", "kubectl", "oc", "vault", "aws", "gpg", "gpg2", "docker",
         "podman", "git", "get-childitem", "gci", "get-item", "gi", "ls", "dir", "grep", "egrep",
-        "fgrep", "rg", "ag", "ack", NULL
+        "fgrep", "rg", "ag", "ack", "ps", NULL
     };
     for (int i = 0; words[i]; i++)
         if (sens_ci_eq(base, bl, words[i])) return 1;
@@ -5990,7 +5998,11 @@ static void sens_command_rules_known(const char *base, size_t bl, SensArgs *gp)
             }
             while (*w) {
                 size_t pl = strcspn(w, ",/?&=#");
-                if (tok_eq_ci(w, pl, "secret") || tok_eq_ci(w, pl, "secrets")) {
+                /* "secrets.v1.", "secret.v1": resource.version.group */
+                const char *dot = memchr(w, '.', pl);
+                size_t rl = dot ? (size_t)(dot - w) : pl;
+                if (tok_eq_ci(w, pl, "secret") || tok_eq_ci(w, pl, "secrets") ||
+                    tok_eq_ci(w, rl, "secret") || tok_eq_ci(w, rl, "secrets")) {
                     sens_note(SENS_STORE);
                     return;
                 }
@@ -6037,9 +6049,42 @@ static void sens_command_rules_known(const char *base, size_t bl, SensArgs *gp)
                 if (strcmp(g.a[i], "--list") == 0 || strcmp(g.a[i], "-l") == 0 ||
                     strcmp(g.a[i], "--get-all") == 0) { sens_note(SENS_STORE); return; }
         }
+    } else if (sens_ci_eq(base, bl, "ps")) {
+        /* BSD 'e' ("ps e", "ps auxe") shows each process's environment. The
+         * values of the options that take one are skipped: "-u steve", "axo
+         * user", "--format user". */
+        static const char *const long_vals[] = {
+            "--sort", "--format", "--pid", "--ppid", "--quick-pid", "--user", "--User", "--group",
+            "--Group", "--tty", "--sid", "--cols", "--columns", "--rows", "--lines", "--width", NULL
+        };
+        for (int i = 0; i < g.n; i++) {
+            const char *w = g.a[i];
+            size_t wl = strlen(w);
+            if (w[0] == '-' && w[1] == '-') {
+                if (!strchr(w, '=') && tok_in_list(w, wl, long_vals)) i++;
+                continue;
+            }
+            int dash = w[0] == '-';
+            const char *vals = dash ? "CGgOopqstUuk" : "OopqtUk";
+            int alpha = wl > (size_t)dash;
+            for (size_t k = (size_t)dash; k < wl; k++)
+                if (!isalpha((unsigned char)w[k])) alpha = 0;
+            if (!alpha) continue;   /* a pid list, a value */
+            for (size_t k = (size_t)dash; k < wl; k++) {
+                if (strchr(vals, w[k])) {
+                    if (k + 1 == wl) i++;   /* its value is the next word */
+                    break;
+                }
+                if (!dash && w[k] == 'e') { sens_note(SENS_ENV); return; }
+            }
+        }
     } else if (sens_ci_eq(base, bl, "get-childitem") || sens_ci_eq(base, bl, "gci") ||
                sens_ci_eq(base, bl, "get-item") || sens_ci_eq(base, bl, "gi") ||
-               sens_ci_eq(base, bl, "ls") || sens_ci_eq(base, bl, "dir")) {
+               sens_ci_eq(base, bl, "ls") || sens_ci_eq(base, bl, "dir") ||
+               sens_ci_eq(base, bl, "get-content") || sens_ci_eq(base, bl, "gc") ||
+               sens_ci_eq(base, bl, "type") || sens_ci_eq(base, bl, "cat")) {
+        /* PowerShell's env: drive; Get-Content (type, cat, gc) reads a
+         * variable's value from it */
         for (int i = 0; i < g.n; i++) {
             const char *w = g.a[i];
             if (!tok_prefix_ci(w, strlen(w), "env:")) continue;
@@ -6060,7 +6105,12 @@ static __attribute__((noinline)) void sens_command_rules(const char *base, size_
         (void)scan_db_cli_args(base, bl, args, args + strlen(args), &why);
         return;
     }
-    if (!sens_cmd_known(base, bl)) return;
+    /* Get-Content and its aliases matter only on a drive (env:); a cat with
+     * no ':' in its arguments is left to the path rules */
+    int env_reader = (sens_ci_eq(base, bl, "get-content") || sens_ci_eq(base, bl, "gc") ||
+                      sens_ci_eq(base, bl, "type") || sens_ci_eq(base, bl, "cat")) &&
+                     strchr(args, ':') != NULL;
+    if (!env_reader && !sens_cmd_known(base, bl)) return;
     SensArgs g;
     sens_args_read(&g, args);
     sens_command_rules_known(base, bl, &g);

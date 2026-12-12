@@ -788,6 +788,7 @@ int test_r8_ansi_c_nul_and_locale_quoting(void);
 int test_r8_ansi_c_inside_double_quoted_expansion(void);
 int test_r8_brace_sequence_long_step(void);
 int test_r8_unc_after_a_pattern_option(void);
+int test_r8_secrets_through_names(void);
 int test_rw_network_unc_on_the_decoded_word(void);
 int test_rw_network_host_flags_and_subcommands_carry_no_marker(void);
 int test_rw_network_peeled_prefixes_carry_no_marker(void);
@@ -6795,6 +6796,7 @@ int main(void) {
     failed += test_r8_ansi_c_inside_double_quoted_expansion();
     failed += test_r8_brace_sequence_long_step();
     failed += test_r8_unc_after_a_pattern_option();
+    failed += test_r8_secrets_through_names();
     failed += test_sensitive_reason_buffer();
     failed += test_classify_open_quote_first_word_overrun();
     failed += test_ios_configure_terminal_prefixes();
