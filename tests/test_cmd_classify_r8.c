@@ -263,3 +263,37 @@ int test_r8_ansi_c_nul_and_locale_quoting(void) {
     free(b);
     TEST_END();
 }
+
+/* ----- D: ANSI-C text inside a double-quoted "${...}" ----- */
+
+static const R8Row r8_dq_ansi_rows[] = {
+    /* bash 5.3 decodes $'...' in the word of a double-quoted ${x:-word} */
+    { "cat \"${x:-$'/etc/sh\\x61dow'}\"", CMD_READ, 1 },
+    { "cat \"${x:-$'.e\\x6ev'}\"", CMD_READ, 1 },
+    { "cat \"${x-$'.e\\x6ev'}\"", CMD_READ, 1 },
+    { "cat \"${x:=$'/etc/shadow'}\"", R8_ANY, 1 },
+    { "cat \"${x:+$'/etc/sh\\141dow'}\"", CMD_READ, 1 },
+    { "cat \"/etc/${x:-$'sh\\x61dow'}\"", CMD_READ, 1 },
+    { "cat \"${x:-$'~/.ss\\x68/id_rsa'}\"", CMD_READ, 1 },
+    { "cat \"${x:-$'.env\\0junk'}\"", CMD_READ, 1 },
+    /* ... and what must stay clean */
+    { "cat \"${x:-$'notes.txt'}\"", CMD_READ, 0 },
+    { "echo \"it's $'fine'\"", CMD_READ, 0 },
+    { "echo \"x$'\" README.md", CMD_READ, 0 },
+    { "echo \"${x:-$'a\\tb'}\"", CMD_READ, 0 },
+    { NULL, CMD_READ, 0 }
+};
+
+int test_r8_ansi_c_inside_double_quoted_expansion(void) {
+    TEST_BEGIN();
+    ASSERT_EQ(r8_rows(r8_dq_ansi_rows), 0);
+    /* an unclosed $' inside double quotes runs to the end, once */
+    char *b = (char *)malloc(4096);
+    ASSERT_NOT_NULL(b);
+    size_t o = (size_t)snprintf(b, 4096, "cat \"");
+    for (int i = 0; i < 300; i++) o += (size_t)snprintf(b + o, 4096 - o, "${x:-$'\\x");
+    snprintf(b + o, 4096 - o, "\" .env");
+    ASSERT_TRUE(r8_prompt_and_marked(b));
+    free(b);
+    TEST_END();
+}

@@ -4225,7 +4225,7 @@ static size_t sens_ansi_c(const char *s, size_t n, size_t *pi, char *out, size_t
  * order, to sens_quote_step(); it answers 1 when the byte at i is the '$'
  * of a real "$'" start, and 2 when it is the '$' of a real "$\"" (locale
  * quoting, a double-quoted string once translated). */
-typedef struct { int sq, dq, esc; } SensQuote;
+typedef struct { int sq, dq, esc, dq_ansi; } SensQuote;
 
 static int sens_quote_step(SensQuote *q, const char *s, size_t n, size_t i)
 {
@@ -4239,7 +4239,9 @@ static int sens_quote_step(SensQuote *q, const char *s, size_t n, size_t i)
     if (esc) return 0;
     if (c == '\\') { q->esc = 1; return 0; }
     if (c == '"') { q->dq = !q->dq; return 0; }
-    if (q->dq) return 0;
+    /* dq_ansi: bash 5.3 decodes $'...' in the word of a double-quoted
+     * "${x:-$'...'}"; that reading opens it inside double quotes too */
+    if (q->dq) return q->dq_ansi && c == '$' && i + 1 < n && s[i + 1] == '\'';
     if (c == '\'') { q->sq = 1; return 0; }
     if (c == '$' && i + 1 < n && s[i + 1] == '"') return 2;
     return c == '$' && i + 1 < n && s[i + 1] == '\'';
@@ -4252,7 +4254,7 @@ static int sens_plain(const char *tok, size_t len, char *out, size_t cap)
 {
     size_t o = 0;
     int cut = 0;
-    SensQuote q = { 0, 0, 0 };
+    SensQuote q = { 0, 0, 0, 0 };
     for (size_t i = 0; i < len; i++) {
         char c = tok[i];
         if (sens_quote_step(&q, tok, len, i) == 1) {
@@ -4730,21 +4732,25 @@ static const char *sens_path_phrase(const char *t, size_t n)
  * turned into '/' (Windows separator); a backtick turned into a space (POSIX
  * substitution) or removed (PowerShell escape). With `ansi`, ANSI-C quoting
  * ($'...') is decoded where it really opens (sens_quote_step()), a NUL in it
- * dropped (1) or ending it (2), and the '$' of a locale string ($"...") is
- * dropped; without it "$'" and "$\"" are read as plain text. The scan reads
+ * dropped or, with SENS_ANSI_NUL_CUT, ending it, and inside double quotes as
+ * well with SENS_ANSI_IN_DQ; the '$' of a locale string ($"...") is dropped.
+ * Without it "$'" and "$\"" are read as plain text. The scan reads
  * all the readings, and the decoded ones only in addition to the plain one,
  * so none of them hides a name. */
+#define SENS_ANSI 1
+#define SENS_ANSI_NUL_CUT 2
+#define SENS_ANSI_IN_DQ 4
 static size_t sens_normalise(const char *seg, size_t n, char *out, int bs_sep, int bt_remove,
                              int ansi)
 {
     size_t o = 0;
-    SensQuote q = { 0, 0, 0 };
+    SensQuote q = { 0, 0, 0, (ansi & SENS_ANSI_IN_DQ) != 0 };
     for (size_t i = 0; i < n; i++) {
         unsigned char c = (unsigned char)seg[i];
         int qs = ansi ? sens_quote_step(&q, seg, n, i) : 0;
         if (qs == 2) continue;   /* $"...": the '$' of a locale string */
         if (qs) {
-            o = sens_ansi_c_x(seg, n, &i, out, o, n + 1, ansi == 2);
+            o = sens_ansi_c_x(seg, n, &i, out, o, n + 1, (ansi & SENS_ANSI_NUL_CUT) != 0);
             continue;
         }
         if (c == '\'' || c == '"') continue;
@@ -5531,13 +5537,16 @@ static __attribute__((noinline)) void sens_scan_text(const char *seg, size_t n)
     const char *ph = NULL;
     size_t m = sens_normalise(seg, n, buf, 0, 0, 0);
     ph = sens_scan_reading(buf, m);
-    if (!ph && has_ansi) {
+    /* The decoded readings: where $'...' really opens, then also inside
+     * double quotes ("${x:-$'...'}"); each also cut at a NUL when it held
+     * one, since a NUL ends an ANSI-C string. */
+    static const int ansi_modes[2] = { SENS_ANSI, SENS_ANSI | SENS_ANSI_IN_DQ };
+    for (int k = 0; k < 2 && !ph && has_ansi; k++) {
         sens_ansi_nul = 0;
-        m = sens_normalise(seg, n, buf, 0, 0, 1);
+        m = sens_normalise(seg, n, buf, 0, 0, ansi_modes[k]);
         ph = sens_scan_reading(buf, m);
-        /* a NUL ends an ANSI-C string: read it cut there too */
         if (!ph && sens_ansi_nul) {
-            m = sens_normalise(seg, n, buf, 0, 0, 2);
+            m = sens_normalise(seg, n, buf, 0, 0, ansi_modes[k] | SENS_ANSI_NUL_CUT);
             ph = sens_scan_reading(buf, m);
         }
     }
