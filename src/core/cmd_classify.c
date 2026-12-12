@@ -6458,10 +6458,20 @@ static void sens_command_rules_known(const char *base, size_t bl, SensArgs *gp)
             "--profile-output", "-c", "--container", "-v", "--v", "--log-dir", "--log-file",
             "--password", "--username", NULL
         };
+        /* long flags known to take no value */
+        static const char *const kube_bools[] = {
+            "--all-namespaces", "--show-labels", "--no-headers", "--watch", "--watch-only",
+            "--output-watch-events", "--show-kind", "--ignore-not-found",
+            "--show-managed-fields", "--server-print", "--recursive", "--all",
+            "--insecure-skip-tls-verify", "--warnings-as-errors", "--match-server-version", NULL
+        };
         int gi = -1;
         for (int i = 0; i < g.n && gi < 0; i++)
             if (!sens_arg_is_flag(g.a[i]) && strcmp(g.a[i], "get") == 0) gi = i;
-        int res_seen = 0, val_next = 0;
+        /* plain words that may still be the resource: one, or two after
+         * a long flag not listed ("--kuberc f secret.v1": the flag may
+         * take "f" as its value) */
+        int res_left = 1, val_next = 0;
         for (int i = gi + 1; gi >= 0 && i < g.n; i++) {
             const char *w = g.a[i];
             int at_res = 0;   /* the resource ("pods,secrets.v1.", "secret.v1/x") */
@@ -6470,13 +6480,17 @@ static void sens_command_rules_known(const char *base, size_t bl, SensArgs *gp)
             } else if (sens_arg_is_flag(w)) {
                 /* "--raw=/api/v1/secrets" */
                 if (strncmp(w, "--raw=", 6) != 0) {
-                    if (tok_in_list(w, strlen(w), kube_vals)) val_next = 1;
+                    size_t fl = strlen(w);
+                    if (tok_in_list(w, fl, kube_vals)) val_next = 1;
+                    else if (res_left > 0 && w[1] == '-' && !strchr(w, '=') &&
+                             !tok_in_list(w, fl, kube_bools))
+                        res_left = 2;
                     continue;
                 }
                 w += 6;
             } else {
-                at_res = !res_seen;
-                res_seen = 1;
+                at_res = res_left > 0;
+                if (res_left > 0) res_left--;
             }
             while (*w) {
                 size_t pl = strcspn(w, ",/?&=#");

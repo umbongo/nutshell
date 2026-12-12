@@ -890,3 +890,26 @@ int test_r8_ps_more_bsd_fallbacks(void) {
     ASSERT_EQ(r8_rows(r8_ps_fallback_rows), 0);
     TEST_END();
 }
+
+/* I4: a long kubectl flag the rules do not know may take the next word as
+ * its value, so the resource may stand one word later */
+static const R8Row r8_kube_flag_rows[] = {
+    { "kubectl get --as-user-extra k=v secret.v1", CMD_READ, 1 },
+    { "kubectl get --kuberc f secret.v1", CMD_READ, 1 },
+    { "kubectl get --some-new-flag x secrets.v1.", CMD_READ, 1 },
+    { "kubectl get --as-user-extra k=v secret", CMD_READ, 1 },
+    /* ... and what stays clean */
+    { "kubectl get pods -n secret.ns", CMD_READ, 0 },
+    { "kubectl get pod secret.v1", CMD_READ, 0 },
+    { "kubectl get --all-namespaces pod secret.v1", CMD_READ, 0 },
+    { "kubectl get --show-labels pod secret.v1", CMD_READ, 0 },
+    { "kubectl get --kuberc=f pod secret.v1", CMD_READ, 0 },
+    { "kubectl get pods --as-user-extra k=v secret.v1", CMD_READ, 0 },
+    { NULL, CMD_READ, 0 }
+};
+
+int test_r8_kubectl_unknown_flag_value(void) {
+    TEST_BEGIN();
+    ASSERT_EQ(r8_rows(r8_kube_flag_rows), 0);
+    TEST_END();
+}
