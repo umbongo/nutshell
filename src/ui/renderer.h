@@ -13,6 +13,7 @@
 #include "../core/display_buffer.h"
 #include "../core/render_stuck.h"
 #include "../core/term_runs.h"
+#include "../core/origin_bar.h"
 
 typedef struct {
 #ifdef _WIN32
@@ -54,6 +55,13 @@ void renderer_draw(Renderer *r, HDC hdc, Terminal *term, int x, int y, const REC
  * Uses DwmSetWindowAttribute with DWMWA_USE_IMMERSIVE_DARK_MODE; no-op on
  * systems that do not support it (pre-Windows 10 1903). */
 void renderer_apply_theme(HWND hwnd, COLORREF bg_colorref);
+
+/* Paint the terminal's left margin [x0, x0 + w): a bar segment gets `bar` in
+ * [x0, x0 + bar_w) and `bg` in the rest, a background segment `bg` across the
+ * width. Each pixel is painted once. segs come from origin_bar_layout. */
+void renderer_draw_origin_margin(HDC hdc, int x0, int w, int bar_w,
+                                 const OriginBarSeg *segs, int n,
+                                 COLORREF bg, COLORREF bar);
 #endif
 
 #endif

@@ -477,6 +477,33 @@ void renderer_draw(Renderer *r, HDC hdc, Terminal *term, int x, int y, const REC
          r->charHeight, r->charWidth, term->cols, x, y, us);
 }
 
+static void fill_solid(HDC hdc, int l, int t, int r, int b, COLORREF c)
+{
+    if (r <= l || b <= t) return;
+    RECT rc = { l, t, r, b };
+    HBRUSH br = CreateSolidBrush(c);
+    if (!br) return;
+    FillRect(hdc, &rc, br);
+    DeleteObject(br);
+}
+
+void renderer_draw_origin_margin(HDC hdc, int x0, int w, int bar_w,
+                                 const OriginBarSeg *segs, int n,
+                                 COLORREF bg, COLORREF bar)
+{
+    if (!hdc || w <= 0 || (n > 0 && !segs)) return;
+    if (bar_w > w) bar_w = w;
+    if (bar_w < 0) bar_w = 0;
+    for (int i = 0; i < n; i++) {
+        if (segs[i].run >= 0 && bar_w > 0) {
+            fill_solid(hdc, x0, segs[i].top, x0 + bar_w, segs[i].bottom, bar);
+            fill_solid(hdc, x0 + bar_w, segs[i].top, x0 + w, segs[i].bottom, bg);
+        } else {
+            fill_solid(hdc, x0, segs[i].top, x0 + w, segs[i].bottom, bg);
+        }
+    }
+}
+
 void renderer_apply_theme(HWND hwnd, COLORREF bg_colorref)
 {
     /* Convert COLORREF (0x00BBGGRR) to 0x00RRGGBB for theme_is_dark */

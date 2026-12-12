@@ -75,6 +75,11 @@
 #include "ui_theme.h"
 #include "ns_tokens.h"
 #include "themed_button.h"
+#include "ns_tip.h"
+#include "ns_hover.h"
+#include "ns_type.h"
+#include "term_origin.h"
+#include "origin_bar.h"
 #include "pw_prompt.h"
 #include "about_layout.h"
 #include "build_info.h"
@@ -123,6 +128,13 @@ static const wchar_t *APP_TITLE_W = L"Nutshell v" NS_WIDEN(APP_VERSION);
 static int g_dpi = 96;
 static int g_tab_height = TAB_HEIGHT_BASE;
 static int g_left_margin = TERM_LEFT_MARGIN;
+
+/* The AI command bar's tooltip: created on the first hover over a bar, torn
+ * down whenever the theme or the DPI changes (origin_tip_destroy). */
+#define ORIGIN_TIP_ID 1
+static HWND    g_origin_tip = NULL;
+static NsHover g_origin_hover = { -1, -1 };
+static void origin_tip_destroy(void);
 
 /* Debug log (spec 2026-10-17-debug-logging-design.md). */
 static unsigned g_next_log_id = 0;        /* Session.log_id counter */
@@ -2640,6 +2652,7 @@ static void on_settings_clicked_page(int initial_page) {
                   get_window_dpi(parent));
     apply_config_colors();
     renderer_apply_theme(parent, g_renderer.defaultBg);
+    origin_tip_destroy();
 
     /* The terminal font/size feeds ns_font's FONT_MONO face too. This only
      * flushes the cache if something actually changed; either way, refetch
@@ -2881,6 +2894,7 @@ static void create_demo_session(HWND hwnd)
                 if (g_hwndScrollbar) csb_set_theme(g_hwndScrollbar, g_theme);
                 apply_config_colors();
                 renderer_apply_theme(hwnd, g_renderer.defaultBg);
+                origin_tip_destroy();
                 HMENU oldMenu = GetMenu(hwnd);
                 SetMenu(hwnd, create_app_menu());
                 if (oldMenu) DestroyMenu(oldMenu);
@@ -3663,6 +3677,7 @@ static void apply_zoom_size(HWND hwnd, int new_size)
                   get_window_dpi(hwnd));
     apply_config_colors();
     renderer_apply_theme(hwnd, g_renderer.defaultBg);
+    origin_tip_destroy();
 
     /* Mark all rows dirty so the renderer repaints with the new font */
     if (g_active_session && g_active_session->term)
@@ -5035,6 +5050,79 @@ static int conn_jobs_done(void)
     return InterlockedCompareExchange(&g_live_conn_jobs, 0, 0) <= 0;
 }
 
+/* Margin geometry of the active terminal's view, shared by the paint and the
+ * hit test. Returns the number of segments (0 without a terminal). */
+static int origin_margin_layout(const Terminal *term, TermOriginRun *runs,
+                                int max_runs, int *n_runs, OriginBarSeg *segs,
+                                int max_segs)
+{
+    *n_runs = term_origin_view_runs(term, runs, max_runs);
+    return origin_bar_layout(runs, *n_runs, term->rows, g_tab_height,
+                             g_renderer.charHeight, STROKE_HAIRLINE, segs,
+                             max_segs);
+}
+
+static int origin_bar_width(void)
+{
+    int bw = ns_scale(SP_XS, g_dpi);
+    return bw > g_left_margin ? g_left_margin : bw;
+}
+
+static void origin_tip_destroy(void)
+{
+    if (g_origin_tip) {
+        if (IsWindow(g_origin_tip)) DestroyWindow(g_origin_tip);
+        g_origin_tip = NULL;
+    }
+    ns_hover_init(&g_origin_hover);
+}
+
+/* WM_MOUSEMOVE: track the bar under the cursor and keep the tooltip's one
+ * rectangle on it. Never consumes the message. */
+static void origin_hover_update(HWND hwnd, int x, int y)
+{
+    int hit_id = -1;
+    RECT bar = { 0, 0, 0, 0 };
+    const Terminal *term = (g_active_session && g_active_session->term)
+                               ? g_active_session->term : NULL;
+    if (term && x >= 0 && x < g_left_margin) {
+        TermOriginRun runs[64];
+        OriginBarSeg segs[129];
+        int nr = 0;
+        int ns = origin_margin_layout(term, runs, 64, &nr, segs, 129);
+        int h = origin_bar_hit(runs, nr, g_tab_height, g_renderer.charHeight,
+                               STROKE_HAIRLINE, y);
+        if (h >= 0) {
+            hit_id = runs[h].id;
+            for (int i = 0; i < ns; i++) {
+                if (segs[i].run == h) {
+                    bar.left = 0;
+                    bar.right = origin_bar_width();
+                    bar.top = segs[i].top;
+                    bar.bottom = segs[i].bottom;
+                    break;
+                }
+            }
+        }
+    }
+    if (hit_id < 0 && !g_origin_tip) {
+        (void)ns_hover_leave(&g_origin_hover);
+        return;
+    }
+    NsHoverChange ch = ns_hover_move(&g_origin_hover, hit_id);
+    if (!ch.changed) return;
+    if (hit_id >= 0 && !g_origin_tip) {
+        g_origin_tip = ns_tip_create(hwnd, g_dpi, ns_font(FONT_BODY, g_dpi),
+                                     ns_tokens());
+        if (g_origin_tip)
+            (void)ns_tip_add_rect(g_origin_tip, hwnd, ORIGIN_TIP_ID, NULL,
+                                  "Sent by the AI assistant");
+    }
+    if (g_origin_tip)
+        ns_tip_move_rect(g_origin_tip, hwnd, ORIGIN_TIP_ID,
+                         hit_id >= 0 ? &bar : NULL);
+}
+
 static LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam) {
     switch (msg) {
         case WM_CREATE:
@@ -5263,6 +5351,7 @@ static LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lPara
                           get_window_dpi(hwnd));
             apply_config_colors();
             renderer_apply_theme(hwnd, g_renderer.defaultBg);
+            origin_tip_destroy();
 
             /* Start I/O timer (10ms) and animation timer (500ms) */
             SetTimer(hwnd, 1, 10,  NULL);
@@ -6707,6 +6796,7 @@ static LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lPara
                           g_config->settings.font_size, newDpi);
             apply_config_colors();
             renderer_apply_theme(hwnd, g_renderer.defaultBg);
+            origin_tip_destroy();
             /* The grid may stay the same size, so the WM_SIZE below need not
              * mark any row dirty: repaint every row at the new DPI. */
             if (g_active_session && g_active_session->term)
@@ -6802,8 +6892,20 @@ static LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lPara
 
                 /* Left margin gutter */
                 if (g_left_margin > 0) {
-                    RECT r = { 0, g_tab_height, g_left_margin, text_bottom };
-                    FillRect(hdc, &r, bg);
+                    TermOriginRun oruns[64];
+                    OriginBarSeg osegs[129];
+                    int onr = 0;
+                    int ons = origin_margin_layout(g_active_session->term, oruns, 64,
+                                                   &onr, osegs, 129);
+                    if (ons > 0) {
+                        renderer_draw_origin_margin(hdc, 0, g_left_margin,
+                                                    origin_bar_width(), osegs, ons,
+                                                    g_renderer.defaultBg,
+                                                    theme_cr(ns_tokens()->info.base));
+                    } else {
+                        RECT r = { 0, g_tab_height, g_left_margin, text_bottom };
+                        FillRect(hdc, &r, bg);
+                    }
                 }
 
                 DeleteObject(bg);
@@ -7244,6 +7346,7 @@ static LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lPara
         }
 
         case WM_MOUSEMOVE: {
+            origin_hover_update(hwnd, GET_X_LPARAM(lParam), GET_Y_LPARAM(lParam));
             if (g_ai_splitter_dragging) {
                 RECT crc;
                 GetClientRect(hwnd, &crc);
@@ -7376,6 +7479,7 @@ static LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lPara
             return 1;
 
         case WM_DESTROY:
+            origin_tip_destroy();
             /* The AI panel first: its WM_DESTROY saves the conversation into
              * the active session and aborts every reply in flight, so the
              * sessions must still be alive. Then give the aborted stream
