@@ -1390,6 +1390,7 @@ static void on_tab_select(int index, void *user_data) {
     if (g_active_session && g_active_session != (Session *)user_data)
         mouse_release_all(GetParent(g_hwndTabs), g_active_session);
     g_active_session = (Session *)user_data;
+    origin_tip_destroy();      /* the bars of the other tab's terminal are gone */
     if (g_active_session)
         g_active_session->last_user_input_tick = GetTickCount();
     HWND hParent = GetParent(g_hwndTabs);
@@ -5124,6 +5125,21 @@ static void origin_hover_update(HWND hwnd, int x, int y)
                          hit_id >= 0 ? &bar : NULL);
 }
 
+/* The tip's rectangle follows the bar it was set on, and the view can move
+ * under a still pointer (a key, output, a tab switch): with a tip showing,
+ * re-read the bar under the pointer, which hides the tip when it is gone. A
+ * flag check when no tip is up (final review of 2026-12-12). */
+static void origin_tip_revalidate(HWND hwnd)
+{
+    if (!g_origin_tip) return;
+    POINT pt;
+    if (!GetCursorPos(&pt) || !ScreenToClient(hwnd, &pt)) {
+        origin_tip_destroy();
+        return;
+    }
+    origin_hover_update(hwnd, pt.x, pt.y);
+}
+
 static LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam) {
     switch (msg) {
         case WM_CREATE:
@@ -6898,6 +6914,7 @@ static LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lPara
                     int onr = 0;
                     int ons = origin_margin_layout(g_active_session->term, oruns, 64,
                                                    &onr, osegs, 129);
+                    if (g_origin_tip) origin_tip_revalidate(hwnd);
                     if (ons > 0) {
                         renderer_draw_origin_margin(hdc, 0, g_left_margin,
                                                     origin_bar_width(), osegs, ons,
@@ -7193,6 +7210,7 @@ static LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lPara
                      "delta=%d lines=%d rem=%d offset=%d max=%d", delta, lines,
                      g_active_session->wheel_accum, off, max_off);
                 t->scrollback_offset = off;
+                if (g_origin_tip) origin_tip_destroy();   /* the rows moved */
                 update_scrollbar(hwnd);
                 invalidate_terminal(hwnd);
             }
@@ -7471,6 +7489,7 @@ static LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lPara
             if (off < 0) off = 0;
             if (off > max_off) off = max_off;
             t->scrollback_offset = off;
+            if (g_origin_tip) origin_tip_destroy();       /* the rows moved */
             update_scrollbar(hwnd);
             invalidate_terminal(hwnd);
             return 0;
