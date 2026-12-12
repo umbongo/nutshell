@@ -194,7 +194,9 @@ int test_ais_ranges_match_settings_help(void)
             AiSettingValue v, back;
             memset(&v, 0, sizeof v);
             v.i = vals[k];
-            ai_settings_set(e, &s, &v);
+            AiSettingsEnv renv = make_env(0);
+            char rerr[256];
+            ASSERT_EQ(ai_settings_apply_checked(e, &s, &v, &renv, rerr, sizeof rerr), 1);
             settings_validate(&s);
             ai_settings_get(e, &s, &back);
             if (back.i != vals[k]) printf("  %s %d came back %d\n", e->key, vals[k], back.i);
@@ -214,27 +216,386 @@ int test_ais_ranges_match_settings_help(void)
     TEST_END();
 }
 
-int test_ais_get_set_roundtrip(void)
+/* ---- Per-entry tests: tiers, offsets, enum words -------------------------- */
+
+typedef struct { const char *key; AiSettingTier up, down; } ExpTier;
+/* Written out from spec 6.4 and the plan's rulings (2026-12-12), not from the
+ * code's table. Where the spec says B/B and the plan rules stricter:
+ * auto_connect (C up, A down) and auto_connect_session (C/C). alt_screen_wheel
+ * is new since the spec (B/B). */
+static const ExpTier k_exp[] = {
+    { "colour_scheme", AIS_TIER_A, AIS_TIER_A }, { "font", AIS_TIER_A, AIS_TIER_A },
+    { "font_size", AIS_TIER_A, AIS_TIER_A }, { "ai_font", AIS_TIER_A, AIS_TIER_A },
+    { "markdown_render_enabled", AIS_TIER_A, AIS_TIER_A },
+    { "ai_thinking_mode", AIS_TIER_A, AIS_TIER_A },
+    { "scrollback_lines", AIS_TIER_B, AIS_TIER_B }, { "paste_delay_ms", AIS_TIER_B, AIS_TIER_B },
+    { "paste_confirm", AIS_TIER_B, AIS_TIER_C }, { "clear_erases_scrollback", AIS_TIER_B, AIS_TIER_B },
+    { "alt_screen_wheel", AIS_TIER_B, AIS_TIER_B },
+    { "ssh_user_idle_timeout_mins", AIS_TIER_B, AIS_TIER_B },
+    { "open_session_manager_at_start", AIS_TIER_B, AIS_TIER_B },
+    { "auto_connect", AIS_TIER_C, AIS_TIER_A }, { "auto_connect_session", AIS_TIER_C, AIS_TIER_C },
+    { "logging_enabled", AIS_TIER_C, AIS_TIER_B }, { "log_format", AIS_TIER_B, AIS_TIER_B },
+    { "debug_enabled", AIS_TIER_C, AIS_TIER_B }, { "debug_include_content", AIS_TIER_C, AIS_TIER_B },
+    { "debug_screenshot", AIS_TIER_C, AIS_TIER_B }, { "debug_recorder", AIS_TIER_B, AIS_TIER_B },
+    { "debug_recorder_level", AIS_TIER_B, AIS_TIER_B }, { "debug_levels", AIS_TIER_B, AIS_TIER_B },
+    { "debug_max_file_mb", AIS_TIER_B, AIS_TIER_B }, { "debug_max_total_mb", AIS_TIER_B, AIS_TIER_B },
+    { "ai_runcmd_mode", AIS_TIER_B, AIS_TIER_B },
+    { "ai_max_context_lines", AIS_TIER_C, AIS_TIER_A },
+    { "ai_tool_timeout_sec", AIS_TIER_B, AIS_TIER_B },
+    { "ai_tool_auto_rounds", AIS_TIER_C, AIS_TIER_A },
+    { "ai_policy_default", AIS_TIER_C, AIS_TIER_A }, { "session_approval", AIS_TIER_C, AIS_TIER_A },
+    { "ai_fullscreen_typing", AIS_TIER_C, AIS_TIER_A }, { "ai_save_reasoning", AIS_TIER_B, AIS_TIER_B },
+    { "ai_custom_model", AIS_TIER_C, AIS_TIER_C },
+    { "ai_web_fetch_enabled", AIS_TIER_C, AIS_TIER_A },
+    { "ai_search_provider", AIS_TIER_C, AIS_TIER_C },   /* per target below */
+    { "ai_max_search_results", AIS_TIER_B, AIS_TIER_B },
+    { "voice_enabled", AIS_TIER_C, AIS_TIER_B },
+    { "voice_speech_engine", AIS_TIER_B, AIS_TIER_B },  /* per target below */
+    { "voice_mode", AIS_TIER_B, AIS_TIER_B }, { "voice_auto_send", AIS_TIER_B, AIS_TIER_B },
+    { "voice_conv_mute_speaking", AIS_TIER_B, AIS_TIER_B },
+    { "voice_ptt_key", AIS_TIER_B, AIS_TIER_B }, { "voice_ptt_mode", AIS_TIER_B, AIS_TIER_B },
+    { "voice_mic_gain_db", AIS_TIER_B, AIS_TIER_B }, { "voice_mic_delay_ms", AIS_TIER_B, AIS_TIER_B },
+    { "voice_pause_ms", AIS_TIER_B, AIS_TIER_B },
+};
+
+int test_ais_tier_table(void)
 {
     TEST_BEGIN();
     size_t n = 0;
     const AiSettingEntry *all = ai_settings_entries(&n);
-    for (size_t i = 0; i < n; i++) {
-        if (all[i].live) continue;
-        Settings a, b;
-        config_default_settings(&a);
-        config_default_settings(&b);
-        AiSettingValue v1, v2;
-        ai_settings_get(&all[i], &a, &v1);
-        ai_settings_set(&all[i], &b, &v1);
-        ai_settings_get(&all[i], &b, &v2);
-        if (!ai_settings_value_equal(&all[i], &v1, &v2)) printf("  roundtrip: %s\n", all[i].key);
-        ASSERT_TRUE(ai_settings_value_equal(&all[i], &v1, &v2));
-        ASSERT_TRUE(ai_settings_value_equal(&all[i], &v1, &v1));
-        char txt[160];
-        (void)ai_settings_value_text(&all[i], &v1, txt, sizeof txt);
+    ASSERT_EQ(n, sizeof k_exp / sizeof k_exp[0]);
+    for (size_t i = 0; i < sizeof k_exp / sizeof k_exp[0]; i++) {
+        const AiSettingEntry *e = ai_settings_find(k_exp[i].key);
+        if (!e) printf("  missing: %s\n", k_exp[i].key);
+        ASSERT_NOT_NULL(e);
+        if (!e) continue;
+        if (e->tier_up != k_exp[i].up || e->tier_down != k_exp[i].down)
+            printf("  tier differs: %s is %d/%d, expected %d/%d\n", e->key, (int)e->tier_up,
+                   (int)e->tier_down, (int)k_exp[i].up, (int)k_exp[i].down);
+        ASSERT_EQ(e->tier_up, k_exp[i].up);
+        ASSERT_EQ(e->tier_down, k_exp[i].down);
+        /* only the two enums with a per-target tier carry one */
+        int has_to = strcmp(e->key, "ai_search_provider") == 0 || strcmp(e->key, "voice_speech_engine") == 0;
+        ASSERT_EQ(e->tier_to != NULL, has_to);
     }
-    /* A changed value is unequal, and writes only its own field */
+    /* per target: search none A, either built-in C (the move between them is B,
+     * decided with the old value); speech windows B, ai C */
+    const AiSettingEntry *sp = ai_settings_find("ai_search_provider");
+    ASSERT_EQ(sp->n_tokens, 3);
+    ASSERT_STR_EQ(sp->tokens[0], "none");
+    ASSERT_EQ(sp->tier_to[0], AIS_TIER_A);
+    ASSERT_EQ(sp->tier_to[1], AIS_TIER_C);
+    ASSERT_EQ(sp->tier_to[2], AIS_TIER_C);
+    const AiSettingEntry *se = ai_settings_find("voice_speech_engine");
+    ASSERT_EQ(se->n_tokens, 2);
+    ASSERT_STR_EQ(se->tokens[1], "ai");
+    ASSERT_EQ(se->tier_to[0], AIS_TIER_B);
+    ASSERT_EQ(se->tier_to[1], AIS_TIER_C);
+    /* nothing in the table is N */
+    for (size_t i = 0; i < n; i++)
+        for (int t = 0; all[i].tier_to && t < all[i].n_tokens; t++) ASSERT_TRUE(all[i].tier_to[t] < AIS_TIER_N);
+    TEST_END();
+}
+
+/* Two different valid values of an entry, as the test builds them. */
+static void make_pair(const AiSettingEntry *e, AiSettingValue *a, AiSettingValue *b)
+{
+    int n = 0;
+    const char *const *faces = app_font_faces(&n);
+    memset(a, 0, sizeof *a);
+    memset(b, 0, sizeof *b);
+    switch (e->type) {
+    case AIS_T_BOOL: a->i = 0; b->i = 1; break;
+    case AIS_T_INT: a->i = e->min; b->i = e->max; break;
+    case AIS_T_ENUM: a->i = 0; b->i = 1; break;
+    case AIS_T_FONT: snprintf(a->s, sizeof a->s, "%s", faces[0]); snprintf(b->s, sizeof b->s, "%s", faces[1]); break;
+    case AIS_T_THEME: snprintf(a->s, sizeof a->s, "%s", ui_theme_name(0)); snprintf(b->s, sizeof b->s, "%s", ui_theme_name(1)); break;
+    case AIS_T_PROFILE: snprintf(a->s, sizeof a->s, "prod"); snprintf(b->s, sizeof b->s, "stage"); break;
+    case AIS_T_MODEL: snprintf(a->s, sizeof a->s, "model-a"); snprintf(b->s, sizeof b->s, "model-b"); break;
+    case AIS_T_LOGFMT: snprintf(a->s, sizeof a->s, "%%Y"); snprintf(b->s, sizeof b->s, "%%m"); break;
+    case AIS_T_POLICY:
+        a->has_level = a->has_auto = b->has_level = b->has_auto = 1;
+        a->p = cmd_policy_default();
+        cmd_policy_set_allowed(&a->p, CMD_READ);
+        cmd_policy_set_auto(&a->p, 0);
+        b->p = cmd_policy_default();
+        cmd_policy_set_allowed(&b->p, CMD_WRITE);
+        cmd_policy_set_auto(&b->p, 1);
+        break;
+    case AIS_T_LEVELS:
+        a->levels_mask = b->levels_mask = AIS_LEVELS_ALL;
+        for (int c = 0; c < (int)DLOG_CAT_COUNT; c++) {
+            a->levels[c] = (unsigned char)DLOG_LVL_ERRORS;
+            b->levels[c] = (unsigned char)DLOG_LVL_DEBUG;
+        }
+        break;
+    }
+}
+
+/* What config_save writes after `"key": `, for the value, built from the
+ * loader's own words and formats (not from ai_settings.c). */
+static void expect_text(const AiSettingEntry *e, const AiSettingValue *v, char *out, size_t cap)
+{
+    out[0] = '\0';
+    switch (e->type) {
+    case AIS_T_BOOL: snprintf(out, cap, "%s", v->i ? "true" : "false"); break;
+    case AIS_T_INT: snprintf(out, cap, "%d", v->i); break;
+    case AIS_T_ENUM: snprintf(out, cap, "\"%s\"", e->tokens[v->i]); break;
+    case AIS_T_POLICY: {
+        char tok[32];
+        cmd_policy_to_token(v->p, tok, sizeof tok);
+        snprintf(out, cap, "\"%s\"", tok);
+        break;
+    }
+    case AIS_T_LEVELS: {
+        size_t used = 0;
+        used += (size_t)snprintf(out, cap, "{");
+        for (int c = 0; c < (int)DLOG_CAT_COUNT; c++)
+            used += (size_t)snprintf(out + used, cap - used, "%s\"%s\": \"%s\"", c ? ", " : "",
+                                     dlog_cat_name(c), dlog_level_name(v->levels[c]));
+        snprintf(out + used, cap - used, "}");
+        break;
+    }
+    default: snprintf(out, cap, "\"%s\"", v->s); break;
+    }
+}
+
+/* config_save to a private file and the line of `key`, up to the trailing comma. */
+static int saved_line(const Config *cfg, const char *key, char *line, size_t cap)
+{
+    static char buf[1 << 16];
+    const char *path = TEST_TMP("ais_roundtrip.config");
+    if (config_save(cfg, path) != 0) return 0;
+    FILE *f = fopen(path, "r");
+    if (!f) return 0;
+    size_t got = fread(buf, 1, sizeof buf - 1, f);
+    fclose(f);
+    remove(path);
+    buf[got] = '\0';
+    char needle[96];
+    snprintf(needle, sizeof needle, "\"%s\": ", key);
+    char *p = strstr(buf, needle);
+    if (!p) return 0;
+    p += strlen(needle);
+    size_t l = strcspn(p, "\n");
+    while (l > 0 && (p[l - 1] == ',' || p[l - 1] == '\r')) l--;
+    if (l >= cap) l = cap - 1;
+    memcpy(line, p, l);
+    line[l] = '\0';
+    return 1;
+}
+
+/* The bytes of Settings an entry may write. */
+static size_t field_extent(const AiSettingEntry *e)
+{
+    if (e->type == AIS_T_LEVELS) return sizeof(((Settings *)0)->debug_levels);
+    return e->width ? e->width : e->cap;
+}
+
+int test_ais_restore_writes_only_its_field(void)
+{
+    TEST_BEGIN();
+    size_t n = 0;
+    const AiSettingEntry *all = ai_settings_entries(&n);
+    int tested = 0;
+    for (size_t i = 0; i < n; i++) {
+        const AiSettingEntry *e = &all[i];
+        if (e->live) continue;
+        AiSettingValue a, b, def;
+        make_pair(e, &a, &b);
+        Config *cfg = config_new_default();
+        ai_settings_get(e, &cfg->settings, &def);
+        if (ai_settings_value_equal(e, &a, &def)) { AiSettingValue t = a; a = b; b = t; }
+        ASSERT_FALSE(ai_settings_value_equal(e, &a, &b));
+        /* start from a non-default value, then set a different one */
+        ai_settings_restore(e, &cfg->settings, &a);
+        Settings before = cfg->settings;
+        char la[300], lb[300], ea[300], eb[300];
+        ASSERT_EQ(saved_line(cfg, e->key, la, sizeof la), 1);
+        ai_settings_restore(e, &cfg->settings, &b);
+        ASSERT_EQ(saved_line(cfg, e->key, lb, sizeof lb), 1);
+        expect_text(e, &a, ea, sizeof ea);
+        expect_text(e, &b, eb, sizeof eb);
+        if (strcmp(la, ea) != 0 || strcmp(lb, eb) != 0)
+            printf("  %s: saved \"%s\" then \"%s\", expected \"%s\" then \"%s\"\n", e->key, la, lb, ea, eb);
+        ASSERT_STR_EQ(la, ea);
+        ASSERT_STR_EQ(lb, eb);
+        /* every other byte of Settings is unchanged */
+        Settings masked = cfg->settings;
+        memcpy((unsigned char *)&masked + e->off, (const unsigned char *)&before + e->off, field_extent(e));
+        ASSERT_EQ(memcmp(&masked, &before, sizeof before), 0);
+        /* and get reads back what was set */
+        AiSettingValue back;
+        ai_settings_get(e, &cfg->settings, &back);
+        ASSERT_TRUE(ai_settings_value_equal(e, &back, &b));
+        char txt[160];
+        (void)ai_settings_value_text(e, &back, txt, sizeof txt);
+        config_free(cfg);
+        tested++;
+    }
+    ASSERT_EQ(tested, 46);
+    TEST_END();
+}
+
+int test_ais_enum_tokens_match_loader_words(void)
+{
+    TEST_BEGIN();
+    size_t n = 0;
+    const AiSettingEntry *all = ai_settings_entries(&n);
+    int enums = 0;
+    for (size_t i = 0; i < n; i++) {
+        const AiSettingEntry *e = &all[i];
+        if (e->type != AIS_T_ENUM) continue;
+        enums++;
+        for (int t = 0; t < e->n_tokens; t++) {
+            Config *cfg = config_new_default();
+            AiSettingValue v;
+            memset(&v, 0, sizeof v);
+            v.i = t;
+            ai_settings_restore(e, &cfg->settings, &v);
+            char line[160], want[160];
+            ASSERT_EQ(saved_line(cfg, e->key, line, sizeof line), 1);
+            snprintf(want, sizeof want, "\"%s\"", e->tokens[t]);
+            if (strcmp(line, want) != 0) printf("  %s %d: saved %s, token %s\n", e->key, t, line, want);
+            ASSERT_STR_EQ(line, want);
+            /* and the loader reads the word back as the same index */
+            const char *path = TEST_TMP("ais_enum.config");
+            ASSERT_EQ(config_save(cfg, path), 0);
+            Config *loaded = config_load(path);
+            ASSERT_NOT_NULL(loaded);
+            if (loaded) {
+                AiSettingValue back;
+                ai_settings_get(e, &loaded->settings, &back);
+                if (back.i != t) printf("  %s: word %s loads as %d, not %d\n", e->key, e->tokens[t], back.i, t);
+                ASSERT_EQ(back.i, t);
+                config_free(loaded);
+            }
+            remove(path);
+            config_free(cfg);
+        }
+    }
+    ASSERT_EQ(enums, 10);
+    TEST_END();
+}
+
+int test_ais_restore_outside_token_list(void)
+{
+    TEST_BEGIN();
+    char err[256];
+    AiSettingsEnv env = make_env(0);
+    /* the search provider is "custom"; the AI sets none; Undo puts custom back */
+    const AiSettingEntry *sp = ai_settings_find("ai_search_provider");
+    Settings s;
+    config_default_settings(&s);
+    snprintf(s.ai_search_provider, sizeof s.ai_search_provider, "custom");
+    AiSettingValue old_v, none;
+    ai_settings_get(sp, &s, &old_v);
+    ASSERT_EQ(old_v.i, -1);
+    memset(&none, 0, sizeof none);
+    none.i = ai_settings_enum_parse(sp, "none");
+    ASSERT_EQ(ai_settings_apply_checked(sp, &s, &none, &env, err, sizeof err), 1);
+    ASSERT_STR_EQ(s.ai_search_provider, "none");
+    ai_settings_restore(sp, &s, &old_v);
+    ASSERT_STR_EQ(s.ai_search_provider, "custom");
+    /* an "Other" push-to-talk key (F7) changed to f8; Undo restores the exact key */
+    const AiSettingEntry *pk = ai_settings_find("voice_ptt_key");
+    config_default_settings(&s);
+    s.voice_ptt_key = VOICE_PTT_OTHER_BASE + 0x76;
+    ASSERT_TRUE(voice_ptt_key_is_other(s.voice_ptt_key));
+    AiSettingValue old_k, f8;
+    ai_settings_get(pk, &s, &old_k);
+    ASSERT_EQ(old_k.i, -1);
+    ASSERT_EQ(old_k.raw_i, VOICE_PTT_OTHER_BASE + 0x76);
+    memset(&f8, 0, sizeof f8);
+    f8.i = ai_settings_enum_parse(pk, "f8");
+    ASSERT_EQ(ai_settings_apply_checked(pk, &s, &f8, &env, err, sizeof err), 1);
+    ASSERT_EQ(s.voice_ptt_key, (int)VOICE_PTT_F8);
+    ai_settings_restore(pk, &s, &old_k);
+    ASSERT_EQ(s.voice_ptt_key, VOICE_PTT_OTHER_BASE + 0x76);
+    /* equality: different Other keys differ, the same key is equal, an Other key is not f8 */
+    AiSettingValue other2, other1b;
+    config_default_settings(&s);
+    s.voice_ptt_key = VOICE_PTT_OTHER_BASE + 0x75;
+    ai_settings_get(pk, &s, &other2);
+    s.voice_ptt_key = VOICE_PTT_OTHER_BASE + 0x76;
+    ai_settings_get(pk, &s, &other1b);
+    ASSERT_FALSE(ai_settings_value_equal(pk, &old_k, &other2));
+    ASSERT_TRUE(ai_settings_value_equal(pk, &old_k, &other1b));
+    ASSERT_FALSE(ai_settings_value_equal(pk, &old_k, &f8));
+    /* a custom provider differs from another custom provider and from none */
+    AiSettingValue c2;
+    snprintf(s.ai_search_provider, sizeof s.ai_search_provider, "custom2");
+    ai_settings_get(sp, &s, &c2);
+    ASSERT_FALSE(ai_settings_value_equal(sp, &old_v, &c2));
+    ASSERT_FALSE(ai_settings_value_equal(sp, &old_v, &none));
+    ASSERT_TRUE(ai_settings_value_equal(sp, &old_v, &old_v));
+    /* the model can never supply such a value: i < 0 is refused, even with a raw part */
+    ASSERT_EQ(ai_settings_check(sp, &old_v, &env, err, sizeof err), 0);
+    ASSERT_EQ(ai_settings_check(pk, &old_k, &env, err, sizeof err), 0);
+    Settings keep = s;
+    ASSERT_EQ(ai_settings_apply_checked(pk, &s, &old_k, &env, err, sizeof err), 0);
+    ASSERT_EQ(memcmp(&keep, &s, sizeof s), 0);
+    /* its text names the key */
+    char t[64];
+    ai_settings_value_text(pk, &old_k, t, sizeof t);
+    ASSERT_TRUE(t[0] != '\0' && strcmp(t, "(other)") != 0);
+    ai_settings_value_text(sp, &old_v, t, sizeof t);
+    ASSERT_STR_EQ(t, "custom");
+    TEST_END();
+}
+
+int test_ais_apply_checked_refuses(void)
+{
+    TEST_BEGIN();
+    char err[256];
+    AiSettingsEnv env = make_env(0);
+    Settings s;
+    config_default_settings(&s);
+    Settings keep = s;
+    AiSettingValue v;
+    memset(&v, 0, sizeof v);
+    v.i = 15;
+    ASSERT_EQ(ai_settings_apply_checked(ai_settings_find("font_size"), &s, &v, &env, err, sizeof err), 0);
+    ASSERT_TRUE(strstr(err, "6, 8, 10") != NULL);
+    memset(&v, 0, sizeof v);
+    snprintf(v.s, sizeof v.s, "No Such Theme");
+    ASSERT_EQ(ai_settings_apply_checked(ai_settings_find("colour_scheme"), &s, &v, &env, err, sizeof err), 0);
+    ASSERT_TRUE(strstr(err, "Onyx Light") != NULL);
+    memset(&v, 0, sizeof v);
+    snprintf(v.s, sizeof v.s, "gpt\nx");
+    ASSERT_EQ(ai_settings_apply_checked(ai_settings_find("ai_custom_model"), &s, &v, &env, err, sizeof err), 0);
+    memset(&v, 0, sizeof v);
+    snprintf(v.s, sizeof v.s, "ghost");
+    ASSERT_EQ(ai_settings_apply_checked(ai_settings_find("auto_connect_session"), &s, &v, &env, err, sizeof err), 0);
+    ASSERT_TRUE(strstr(err, "no saved session") != NULL);
+    ASSERT_EQ(ai_settings_apply_checked(ai_settings_find("auto_connect_session"), &s, &v, NULL, err, sizeof err), 0);
+    memset(&v, 0, sizeof v);
+    v.i = -1;
+    ASSERT_EQ(ai_settings_apply_checked(ai_settings_find("alt_screen_wheel"), &s, &v, &env, err, sizeof err), 0);
+    ASSERT_EQ(memcmp(&keep, &s, sizeof s), 0);   /* nothing was written */
+    /* the live entry is not in Settings */
+    memset(&v, 0, sizeof v);
+    v.has_level = 1;
+    v.p.allowed = CMD_READ;
+    ASSERT_EQ(ai_settings_apply_checked(ai_settings_find("session_approval"), &s, &v, &env, err, sizeof err), 0);
+    ASSERT_EQ(ai_settings_apply_checked(NULL, &s, &v, &env, err, sizeof err), 0);
+    /* and a valid value is written */
+    memset(&v, 0, sizeof v);
+    v.i = 14;
+    ASSERT_EQ(ai_settings_apply_checked(ai_settings_find("font_size"), &s, &v, &env, err, sizeof err), 1);
+    ASSERT_EQ(s.font_size, 14);
+    memset(&v, 0, sizeof v);
+    snprintf(v.s, sizeof v.s, "prod");
+    ASSERT_EQ(ai_settings_apply_checked(ai_settings_find("auto_connect_session"), &s, &v, &env, err, sizeof err), 1);
+    ASSERT_STR_EQ(s.auto_connect_session, "prod");
+    TEST_END();
+}
+
+int test_ais_get_set_misc(void)
+{
+    TEST_BEGIN();
+    char err[256];
+    AiSettingsEnv env = make_env(0);
     const AiSettingEntry *e = ai_settings_find("paste_confirm");
     Settings s;
     config_default_settings(&s);
@@ -243,9 +604,9 @@ int test_ais_get_set_roundtrip(void)
     memset(&off, 0, sizeof off);
     on.i = 1;
     ASSERT_FALSE(ai_settings_value_equal(e, &on, &off));
-    ai_settings_set(e, &s, &off);
+    ASSERT_EQ(ai_settings_apply_checked(e, &s, &off, &env, err, sizeof err), 1);
     ASSERT_EQ(s.paste_confirm, 0);
-    ai_settings_set(e, &s, &on);
+    ASSERT_EQ(ai_settings_apply_checked(e, &s, &on, &env, err, sizeof err), 1);
     ASSERT_EQ(s.paste_confirm, 1);
     /* policy and levels */
     const AiSettingEntry *pol = ai_settings_find("ai_policy_default");
@@ -254,13 +615,13 @@ int test_ais_get_set_roundtrip(void)
     pv.p.allowed = CMD_WRITE;
     pv.p.unattended = POLICY_NONE;
     pv.has_level = 1;
-    ai_settings_set(pol, &s, &pv);
+    ASSERT_EQ(ai_settings_apply_checked(pol, &s, &pv, &env, err, sizeof err), 1);
     ASSERT_EQ(s.ai_policy_default.allowed, CMD_WRITE);
     ASSERT_EQ(cmd_policy_auto_on(s.ai_policy_default), 0);
     pv.has_level = 0;
     pv.has_auto = 1;
     pv.p.unattended = CMD_WRITE;
-    ai_settings_set(pol, &s, &pv);
+    ASSERT_EQ(ai_settings_apply_checked(pol, &s, &pv, &env, err, sizeof err), 1);
     ASSERT_EQ(s.ai_policy_default.allowed, CMD_WRITE);
     ASSERT_EQ(cmd_policy_auto_on(s.ai_policy_default), 1);
     const AiSettingEntry *lv = ai_settings_find("debug_levels");
@@ -268,7 +629,7 @@ int test_ais_get_set_roundtrip(void)
     memset(&lvv, 0, sizeof lvv);
     lvv.levels[DLOG_AI] = (unsigned char)DLOG_LVL_DEBUG;
     lvv.levels_mask = 1u << DLOG_AI;
-    ai_settings_set(lv, &s, &lvv);
+    ASSERT_EQ(ai_settings_apply_checked(lv, &s, &lvv, &env, err, sizeof err), 1);
     ASSERT_EQ((int)s.debug_levels[DLOG_AI], (int)DLOG_LVL_DEBUG);
     ASSERT_EQ((int)s.debug_levels[DLOG_SSH], (int)DLOG_DEFAULT_LEVEL);
     TEST_END();
@@ -363,7 +724,6 @@ int test_ais_check_enums(void)
         enums++;
         ASSERT_TRUE(e->n_tokens >= 2 && e->tokens && e->token_labels);
         for (int t = 0; t < e->n_tokens; t++) {
-            ASSERT_EQ(ai_settings_enum_parse(e, e->tokens[t]), t);
             AiSettingValue v;
             memset(&v, 0, sizeof v);
             v.i = t;
@@ -405,7 +765,7 @@ int test_ais_check_enums(void)
     ASSERT_EQ(chk_str("colour_scheme", "Onyx Light", &env, err, sizeof err), 1);
     for (int t = 0; t < NUM_UI_THEMES; t++)
         ASSERT_EQ(chk_str("colour_scheme", ui_theme_name(t), &env, err, sizeof err), 1);
-    ASSERT_TRUE(strstr(err, "") != NULL);
+    ASSERT_STR_EQ(err, "");   /* a pass leaves no message */
     ASSERT_EQ(chk_str("colour_scheme", "light", &env, err, sizeof err), 0);
     ASSERT_TRUE(strstr(err, "Onyx Light") != NULL);
     /* AI speech needs a set-up provider */
@@ -453,7 +813,7 @@ int test_ais_check_env(void)
     AiSettingValue v;
     memset(&v, 0, sizeof v);
     snprintf(v.s, sizeof v.s, "jetbrains mono");
-    ai_settings_set(ai_settings_find("font"), &s, &v);
+    ASSERT_EQ(ai_settings_apply_checked(ai_settings_find("font"), &s, &v, &env, err, sizeof err), 1);
     ASSERT_STR_EQ(s.font, "JetBrains Mono");
     /* policy and levels */
     const AiSettingEntry *pol = ai_settings_find("session_approval");

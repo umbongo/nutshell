@@ -87,8 +87,10 @@ int ai_settings_plan_build(const AiSettingsRequest *req, const Settings *cur,
  * items still PENDING. */
 int ai_settings_plan_recheck(AiSettingsPlan *plan, const Settings *cur, CmdPolicy live);
 
-/* Writes every PENDING non-live item into `s` and marks it APPLIED. The live
- * item stays PENDING for the caller. */
-void ai_settings_plan_write(AiSettingsPlan *plan, Settings *s);
+/* Writes every PENDING non-live item into `s` through ai_settings_apply_checked()
+ * (the value is checked again against `env`) and marks it APPLIED, or
+ * NOT_APPLIED with the reason when the check now fails. The live item stays
+ * PENDING for the caller. */
+void ai_settings_plan_write(AiSettingsPlan *plan, Settings *s, const AiSettingsEnv *env);
 
 #endif

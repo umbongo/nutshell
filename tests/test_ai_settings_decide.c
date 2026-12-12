@@ -610,7 +610,8 @@ int test_ais_plan_write(void)
     ASSERT_EQ(plan.items[3].model_unknown, 1);
     ASSERT_EQ(plan.items[0].model_unknown, 0);
     Settings out = cur;
-    ai_settings_plan_write(&plan, &out);
+    AiSettingsEnv wenv = d_env();
+    ai_settings_plan_write(&plan, &out, &wenv);
     ASSERT_EQ(out.font_size, 14);
     ASSERT_EQ(out.ai_policy_default.allowed, CMD_WRITE);
     ASSERT_EQ(cmd_policy_auto_on(out.ai_policy_default), 1);

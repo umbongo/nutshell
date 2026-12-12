@@ -30,13 +30,18 @@ typedef enum {
 #define AIS_VALUE_STR_MAX CFG_STR_MAX
 
 /* A value of one setting. Bool and int: `i`. Enum: `i` is the index into the
- * entry's tokens (-1 when a stored string is none of them, then `s` holds it).
+ * entry's tokens, or -1 when the stored value is none of them (the search
+ * provider "custom", a push-to-talk "Other" key). A value read from Settings
+ * keeps that stored value exactly so Undo can put it back: `s` holds a stored
+ * string, `raw_i` a stored int, and `has_raw` is 1. A value from the model has
+ * has_raw 0 and is never accepted with i < 0.
  * Font, theme, profile, model, log format: `s`. Policy: `p`, with has_level /
  * has_auto saying which parts a parsed value carries. Debug levels: `levels`
  * for the categories in `levels_mask` (bit n = category n). A value read from
  * Settings has every part set. */
 typedef struct {
     int i;
+    int has_raw, raw_i;
     char s[AIS_VALUE_STR_MAX];
     CmdPolicy p;
     int has_level, has_auto;
@@ -80,10 +85,8 @@ const AiSettingNever *ai_settings_never_find(const char *key);
 /* The Settings label, trailing ':' dropped. */
 const char *ai_settings_label(const AiSettingEntry *e);
 
-/* Read from / write to Settings (a write is not for the live entry, which it
- * ignores). A font is stored with the spelling of Nutshell's list. */
+/* Read from Settings (the live entry reads as an empty value). */
 void ai_settings_get(const AiSettingEntry *e, const Settings *s, AiSettingValue *out);
-void ai_settings_set(const AiSettingEntry *e, Settings *s, const AiSettingValue *v);
 int ai_settings_value_equal(const AiSettingEntry *e, const AiSettingValue *a, const AiSettingValue *b);
 
 /* For people: "on", "14", the enum label, "Onyx Light", "Write, Auto-approve on",
@@ -106,6 +109,18 @@ typedef struct {
  * callback is NULL. */
 int ai_settings_check(const AiSettingEntry *e, const AiSettingValue *v, const AiSettingsEnv *env,
                       char *err, size_t cap);
+
+/* The only way to write a value the model supplied: runs ai_settings_check()
+ * and writes only when it passes (1); else returns 0 with the reason in `err`
+ * and Settings untouched. A font is stored with the spelling of Nutshell's
+ * list. Refuses the live entry, which is not in Settings. */
+int ai_settings_apply_checked(const AiSettingEntry *e, Settings *s, const AiSettingValue *v,
+                              const AiSettingsEnv *env, char *err, size_t cap);
+
+/* Writes back a value captured by ai_settings_get() (Undo), exactly, with no
+ * check: a stored value outside the token list is written as it was. Never
+ * for a value from the model. Ignores the live entry. */
+void ai_settings_restore(const AiSettingEntry *e, Settings *s, const AiSettingValue *v);
 
 int ai_settings_model_name_ok(const char *name);
 /* 1 known to the provider, 0 not in its list, -1 the provider has no list. */

@@ -446,13 +446,20 @@ int ai_settings_plan_recheck(AiSettingsPlan *plan, const Settings *cur, CmdPolic
     return left;
 }
 
-void ai_settings_plan_write(AiSettingsPlan *plan, Settings *s)
+void ai_settings_plan_write(AiSettingsPlan *plan, Settings *s, const AiSettingsEnv *env)
 {
     if (!plan || !s) return;
     for (int i = 0; i < plan->n && i < AIS_CHANGES_MAX; i++) {
         AiSettingsPlanItem *it = &plan->items[i];
         if (it->outcome != AIS_OUT_PENDING || !it->e || it->e->live) continue;
-        ai_settings_set(it->e, s, &it->new_v);
-        it->outcome = AIS_OUT_APPLIED;
+        char why[160];
+        why[0] = '\0';
+        /* checked again: a font or a saved session may have gone while the card was up */
+        if (ai_settings_apply_checked(it->e, s, &it->new_v, env, why, sizeof why)) {
+            it->outcome = AIS_OUT_APPLIED;
+        } else {
+            it->outcome = AIS_OUT_NOT_APPLIED;
+            put(it->reason, sizeof it->reason, why[0] ? why : "That value is not valid.");
+        }
     }
 }

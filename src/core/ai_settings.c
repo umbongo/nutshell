@@ -411,11 +411,13 @@ void ai_settings_get(const AiSettingEntry *e, const Settings *s, AiSettingValue 
         out->i = read_num(e, s);
         break;
     case AIS_T_ENUM:
+        out->has_raw = 1;
         if (e->width == 0) {
             (void)snprintf(out->s, sizeof out->s, "%s", (const char *)field_ptr(e, s));
             out->i = ai_settings_enum_parse(e, out->s);
         } else {
             int v = read_num(e, s);
+            out->raw_i = v;
             out->i = (v >= 0 && v < e->n_tokens) ? v : -1;
         }
         break;
@@ -459,7 +461,7 @@ static const char *canonical_face(const char *name)
     return name;
 }
 
-void ai_settings_set(const AiSettingEntry *e, Settings *s, const AiSettingValue *v)
+static void write_value(const AiSettingEntry *e, Settings *s, const AiSettingValue *v)
 {
     if (!e || !s || !v || e->live) return;
     char *dst = (char *)s + e->off;
@@ -471,9 +473,13 @@ void ai_settings_set(const AiSettingEntry *e, Settings *s, const AiSettingValue 
         write_num(e, s, v->i);
         break;
     case AIS_T_ENUM:
-        if (v->i < 0 || v->i >= e->n_tokens) break;
-        if (e->width == 0) (void)snprintf(dst, e->cap, "%s", e->tokens[v->i]);
-        else write_num(e, s, v->i);
+        if (v->i >= 0 && v->i < e->n_tokens) {
+            if (e->width == 0) (void)snprintf(dst, e->cap, "%s", e->tokens[v->i]);
+            else write_num(e, s, v->i);
+        } else if (v->has_raw) {   /* a stored value outside the list, put back as it was */
+            if (e->width == 0) (void)snprintf(dst, e->cap, "%s", v->s);
+            else write_num(e, s, v->raw_i);
+        }
         break;
     case AIS_T_FONT:
         (void)snprintf(dst, e->cap, "%s", canonical_face(v->s));
@@ -507,8 +513,11 @@ int ai_settings_value_equal(const AiSettingEntry *e, const AiSettingValue *a, co
     case AIS_T_INT:
         return a->i == b->i;
     case AIS_T_ENUM:
-        if (a->i >= 0 || b->i >= 0) return a->i == b->i;
-        return strcmp(a->s, b->s) == 0;
+        if (a->i >= 0 && b->i >= 0) return a->i == b->i;
+        if (a->i >= 0 || b->i >= 0) return 0;
+        /* both outside the list: the stored values must match exactly */
+        if (e->width == 0) return strcmp(a->s, b->s) == 0;
+        return a->has_raw && b->has_raw && a->raw_i == b->raw_i;
     case AIS_T_FONT:
         return strcmp(canonical_face(a->s), canonical_face(b->s)) == 0;
     case AIS_T_THEME: case AIS_T_PROFILE: case AIS_T_MODEL: case AIS_T_LOGFMT:
@@ -561,7 +570,10 @@ int ai_settings_value_text(const AiSettingEntry *e, const AiSettingValue *v, cha
         break;
     case AIS_T_ENUM:
         if (v->i >= 0 && v->i < e->n_tokens) (void)snprintf(out, cap, "%s", e->token_labels[v->i]);
-        else (void)snprintf(out, cap, "%s", v->s[0] ? v->s : "(other)");
+        else if (v->s[0]) (void)snprintf(out, cap, "%s", v->s);
+        else if (v->has_raw && strcmp(e->key, "voice_ptt_key") == 0)
+            (void)snprintf(out, cap, "%s", voice_ptt_key_json(v->raw_i));
+        else (void)snprintf(out, cap, "%s", "(other)");
         break;
     case AIS_T_FONT: case AIS_T_THEME: case AIS_T_PROFILE: case AIS_T_MODEL: case AIS_T_LOGFMT:
         (void)snprintf(out, cap, "%s", v->s);
@@ -599,11 +611,16 @@ void ai_settings_echo(const char *in, char *out, size_t cap)
     if (!out || cap == 0) return;
     size_t o = 0;
     if (in)
-        for (; in[o] && o < AIS_ECHO_MAX && o + 1 < cap; o++) {
+        for (; o < AIS_ECHO_MAX && o + 1 < cap && in[o]; o++) {
             unsigned char c = (unsigned char)in[o];
             out[o] = (c < 0x20 || c > 0x7E || c == '"' || c == '\\') ? '?' : (char)c;
         }
     out[o] = '\0';
+}
+
+void ai_settings_restore(const AiSettingEntry *e, Settings *s, const AiSettingValue *v)
+{
+    write_value(e, s, v);
 }
 
 /* ---- Checks --------------------------------------------------------------- */
@@ -777,4 +794,14 @@ int ai_settings_check(const AiSettingEntry *e, const AiSettingValue *v, const Ai
         return 1;
     }
     REFUSE("Unknown setting type.");
+}
+
+int ai_settings_apply_checked(const AiSettingEntry *e, Settings *s, const AiSettingValue *v,
+                              const AiSettingsEnv *env, char *err, size_t cap)
+{
+    if (!e || !s || !v) REFUSE("No such setting or value.");
+    if (e->live) REFUSE("%s is not stored in Settings.", ai_settings_label(e));
+    if (!ai_settings_check(e, v, env, err, cap)) return 0;
+    write_value(e, s, v);
+    return 1;
 }
