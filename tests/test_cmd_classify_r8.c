@@ -146,3 +146,79 @@ int test_r8_glob_names_a_secret(void) {
     free(b);
     TEST_END();
 }
+
+/* ----- B: an everyday printf format word is not a "-v" ----- */
+
+static const R8Row r8_printf_rows[] = {
+    /* a double-quoted word stays one word, and a literal tail with a
+     * character no variable name holds ("\n") rules out "-v" and "-vNAME" */
+    { "printf \"$HOME\\n\"", CMD_READ, 0 },
+    { "printf \"${GREEN}ok${NC}\\n\"", CMD_READ, 0 },
+    { "printf $'a\\tb\\n'", CMD_READ, 0 },
+    /* a substitution is UNKNOWN on its own ("echo \"$(date)\""), not WRITE */
+    { "printf \"$(date)\\n\"", CMD_UNKNOWN, 0 },
+    { "printf \"$(date '+%F %T')\\n\"", CMD_UNKNOWN, 0 },
+    { "printf \"$(hostname)\\n\"", CMD_UNKNOWN, 0 },
+    { "printf $'\\e[1mbold\\e[0m\\n'", CMD_READ, 0 },
+    { "printf \"$x\"$'\\n'", CMD_READ, 0 },
+    { "printf \"$x: done\\n\"", CMD_READ, 0 },
+    { "printf \"$x\"'\\n'", CMD_READ, 0 },
+    { "printf \"${x:-none}\\n\"", CMD_READ, 0 },
+    { "printf \"${#arr[*]} items\\n\"", CMD_READ, 0 },
+    { "printf \"-$x\\n\"", CMD_READ, 0 },
+    { "printf \"${RED}error${NC}\\n\" >&2", CMD_READ, 0 },
+    { "printf \"$HOME\\n\" | cat", CMD_READ, 0 },
+    { "printf 'ok\\n'", CMD_READ, 0 },
+    { "printf \"%s\\n\" \"$x\"", CMD_READ, 0 },
+    { "printf -- \"$x\" y", CMD_READ, 0 },
+    /* a word that can still be "-v" or split into "-v NAME" stays WRITE */
+    { "printf $x y", CMD_WRITE, 0 },
+    { "printf \"$x\" y", CMD_WRITE, 0 },
+    { "printf \"$x-v\" NAME y", CMD_WRITE, 0 },
+    { "printf \"$x-vNAME\" y", CMD_WRITE, 0 },
+    { "printf \"${x}NAME\" y", CMD_WRITE, 0 },
+    { "printf \"$x]\" y", CMD_WRITE, 0 },
+    { "printf \"$x[k]\" y", CMD_WRITE, 0 },
+    { "printf \"$@\\n\" y", CMD_WRITE, 0 },
+    { "printf \"${a[@]}\\n\" y", CMD_WRITE, 0 },
+    { "printf \"${!p@}\\n\" y", CMD_WRITE, 1 },
+    { "printf \"$x\"\\n y", CMD_WRITE, 0 },
+    { "printf \"$x\"* y", CMD_WRITE, 0 },
+    { "printf \"$x\"{a,b}\\n y", CMD_WRITE, 0 },
+    { "printf $\"$x\\n\" y", CMD_WRITE, 0 },
+    { "printf $\"ok\\n\" y", CMD_WRITE, 0 },
+    { "printf $'\\x2dv' NAME y", CMD_WRITE, 0 },
+    { "printf $'-v' NAME y", CMD_WRITE, 0 },
+    { "printf $'\\x2dvNAME\\n' y", CMD_WRITE, 0 },
+    { "printf \"$x\"$'\\0\\n' y", CMD_WRITE, 0 },
+    { "printf \"$x\"$'\\x00\\n' y", CMD_WRITE, 0 },
+    { "printf \"`id`\\n\" y", R8_ANY, 0 },
+    { "printf \"$(case $x in a) echo -v;; esac)\" NAME y", R8_ANY, 0 },
+    { "printf \"$(echo -v)\" NAME y", CMD_WRITE, 0 },
+    { "printf \"$x\\n\" -v NAME", CMD_READ, 0 },
+    { "printf -v NAME \"$x\\n\"", CMD_WRITE, 0 },
+    { "printf -v \"$x\\n\" y", CMD_WRITE, 0 },
+    { NULL, CMD_READ, 0 }
+};
+
+int test_r8_printf_format_word_is_not_an_option(void) {
+    TEST_BEGIN();
+    ASSERT_EQ(r8_rows(r8_printf_rows), 0);
+    /* the case body above is never read as safe: whatever its level, it is
+     * not READ */
+    ASSERT_TRUE(cmd_classify("printf \"$(case $x in a) echo -v;; esac)\" NAME y",
+                             CMD_PLATFORM_LINUX) != CMD_READ);
+    ASSERT_TRUE(cmd_classify("printf \"`id`\\n\" y", CMD_PLATFORM_LINUX) != CMD_READ);
+    /* a long format word is read in one pass */
+    char *b = (char *)malloc(4096);
+    ASSERT_NOT_NULL(b);
+    size_t o = (size_t)snprintf(b, 4096, "printf \"");
+    for (int i = 0; i < 300; i++) o += (size_t)snprintf(b + o, 4096 - o, "${x:-${y}}");
+    snprintf(b + o, 4096 - o, "\\n\"");
+    clock_t a = clock();
+    CmdSafetyLevel l = cmd_classify(b, CMD_PLATFORM_LINUX);
+    ASSERT_TRUE(r8_ms_since(a) <= 50.0);
+    ASSERT_TRUE(l <= CMD_WRITE);
+    free(b);
+    TEST_END();
+}

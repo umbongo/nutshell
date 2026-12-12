@@ -3352,6 +3352,137 @@ static int printf_word_opaque(const char *ts, size_t tl, int name)
     return 0;
 }
 
+/* 1 when printf's word ts[0..tl), read where an option may stand, provably
+ * expands to one word that is neither "-v" nor "-v" plus a name: printf then
+ * reads it as the format, and no option follows. bash takes "-vNAME" only
+ * when NAME is an identifier, or one with a subscript ending in ']' ("a\n"
+ * is refused: not a valid identifier). So the word is the format when
+ *  - it is one word: no unquoted expansion, glob or brace, no "$@" or "[@]"
+ *    (they split even inside double quotes), no $"..." (a translation can be
+ *    anything), no backtick; and
+ *  - its value opens with a known character that is not '-', or the literal
+ *    tail after its last expansion holds a character no name has (other
+ *    than a leading '-', which "$x-v" makes "-v") and does not end in ']'.
+ * Inside "$(...)" and "${...}" only a plain set of characters is accepted
+ * (single-quoted text in "$(...)"), so where each ends is never misread;
+ * anything else answers 0 and the word stays opaque. ANSI-C text ($'...')
+ * counts as literal only without a backslash. Linear in tl. */
+static int printf_word_is_format(const char *ts, size_t tl)
+{
+    int first = 0;          /* 0 unknown yet, 1 a literal not '-', -1 otherwise */
+    size_t suf = 0;         /* literal characters since the last expansion */
+    int suf_bad = 0, exp = 0, dq = 0;
+    char last = 0;
+#define PWF_EXP() do { exp = 1; if (!first) first = -1; suf = 0; suf_bad = 0; last = 0; } while (0)
+#define PWF_LIT(ch) do { char c_ = (ch); if (!first) first = c_ == '-' ? -1 : 1; \
+                         if (!(isalnum((unsigned char)c_) || c_ == '_') && (suf > 0 || c_ != '-')) suf_bad = 1; \
+                         suf++; last = c_; } while (0)
+    for (size_t i = 0; i < tl; i++) {
+        char c = ts[i];
+        if (!dq) {
+            if (c == '\'') {
+                size_t j = i + 1;
+                while (j < tl && ts[j] != '\'') j++;
+                if (j >= tl) return 0;
+                for (size_t k = i + 1; k < j; k++) PWF_LIT(ts[k]);
+                i = j;
+            } else if (c == '"') {
+                dq = 1;
+            } else if (c == '$' && i + 1 < tl && ts[i + 1] == '\'') {
+                /* ANSI-C text: the escapes that make one known character
+                 * are read; any other (\x, octal, \c, \u: '-' or a NUL,
+                 * which cuts the rest of the string) makes the rest of the
+                 * string unknown, as an expansion would */
+                static const char from[] = "tnrabfveE\\'\"?";
+                static const char to[] = "\t\n\r\a\b\f\v\033\033\\'\"?";
+                size_t j = i + 2;
+                int unknown = 0;
+                for (; j < tl && ts[j] != '\''; j++) {
+                    if (ts[j] != '\\') { if (!unknown) PWF_LIT(ts[j]); continue; }
+                    if (++j >= tl) return 0;
+                    const char *f = ts[j] ? strchr(from, ts[j]) : NULL;
+                    if (unknown) continue;
+                    if (f) PWF_LIT(to[f - from]);
+                    else { unknown = 1; PWF_EXP(); }
+                }
+                if (j >= tl) return 0;
+                i = j;
+            } else if (c == '\\') {
+                if (i + 1 >= tl) return 0;
+                i++;
+                if (ts[i] != '\n') PWF_LIT(ts[i]);
+            } else if (c == '$' || c == '`' || c == '~' || strchr("*?[{", c)) {
+                return 0;
+            } else {
+                PWF_LIT(c);
+            }
+            continue;
+        }
+        /* inside double quotes */
+        if (c == '"') { dq = 0; continue; }
+        if (c == '`') return 0;
+        if (c == '\\') {
+            if (i + 1 < tl && strchr("$`\"\\\n", ts[i + 1])) {
+                i++;
+                if (ts[i] != '\n') PWF_LIT(ts[i]);
+            } else {
+                PWF_LIT('\\');
+            }
+            continue;
+        }
+        if (c != '$' || i + 1 >= tl) { PWF_LIT(c); continue; }
+        char d = ts[i + 1];
+        if (d == '(') {
+            /* "$(cmd args 'text')": plain words, single-quoted text */
+            size_t j = i + 2;
+            if (j < tl && ts[j] == '(') return 0;
+            for (; j < tl && ts[j] != ')'; j++) {
+                if (ts[j] == '\'') {
+                    j++;
+                    while (j < tl && ts[j] != '\'') j++;
+                    if (j >= tl) return 0;
+                    continue;
+                }
+                if (!(isalnum((unsigned char)ts[j]) || strchr(" -+%:/._,=", ts[j]))) return 0;
+            }
+            if (j >= tl) return 0;
+            i = j;
+            PWF_EXP();
+        } else if (d == '{') {
+            /* "${name}", "${x:-text}", "${#a[*]}", nested "${...}" and "$name" */
+            size_t j = i + 2;
+            int depth = 1;
+            for (; j < tl; j++) {
+                char e = ts[j];
+                if (e == '}') { if (--depth == 0) break; continue; }
+                if (e == '$' && j + 1 < tl && ts[j + 1] == '{') { depth++; j++; continue; }
+                if (e == '@') return 0;
+                if (!(isalnum((unsigned char)e) || strchr("$_:-=+?#%/.,^~*![] ", e))) return 0;
+            }
+            if (j >= tl) return 0;
+            i = j;
+            PWF_EXP();
+        } else if (d == '@') {
+            return 0;
+        } else if (isalpha((unsigned char)d) || d == '_') {
+            size_t j = i + 1;
+            while (j + 1 < tl && (isalnum((unsigned char)ts[j + 1]) || ts[j + 1] == '_')) j++;
+            i = j;
+            PWF_EXP();
+        } else if (isdigit((unsigned char)d) || strchr("*#?$!-", d)) {
+            i++;
+            PWF_EXP();
+        } else {
+            PWF_LIT('$');
+        }
+    }
+#undef PWF_EXP
+#undef PWF_LIT
+    if (dq) return 0;
+    if (first == 1) return 1;
+    return exp && suf > 0 && suf_bad && last != ']';
+}
+
 /* The raw word ts[0..tl) with its quotes and escapes removed (tok_mode). */
 static void tok_unquote(const char *ts, size_t tl, char *out, size_t out_size)
 {
@@ -6094,6 +6225,12 @@ static CmdSafetyLevel classify_linux_segment_raw(const char *seg, size_t seg_len
                 as_name = assign_in_word(ts, tl, &as_len, 0);
                 if (as_name || !opts) continue;
                 if (printf_word_opaque(ts, tl, after_v)) {
+                    /* "$HOME\n", "${GREEN}ok\n", $'a\tb': provably the
+                     * format, so the options have ended */
+                    if (!after_v && printf_word_is_format(ts, tl)) {
+                        opts = 0;
+                        continue;
+                    }
                     as_name = PRINTF_OPAQUE_NAME;
                     as_len = sizeof PRINTF_OPAQUE_NAME - 1;
                     continue;
