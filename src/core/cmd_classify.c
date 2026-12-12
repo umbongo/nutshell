@@ -5747,8 +5747,9 @@ static const char *sens_scan_reading(const char *s, size_t n)
  * list the path rules already expand: "@(a|b)" (and "?", "*", "+") into
  * "{,a,b}" (one repetition, or none: more readings, never fewer), and
  * "!(a)" into '*'. Rewritten in place: it never writes ahead of what it has
- * read. Nested deeper than SENS_EXTGLOB_DEPTH, it returns (size_t)-1 and
- * the caller marks the line. */
+ * read. Nested deeper than SENS_EXTGLOB_DEPTH, or holding a negation inside
+ * a negation ("!(!(a))" is "a"), it returns (size_t)-1 and the caller marks
+ * the line. */
 #define SENS_EXTGLOB_DEPTH 32
 
 static int sens_has_extglob(const char *s, size_t n)
@@ -5767,6 +5768,9 @@ static size_t sens_extglob_reading(char *s, size_t n)
         char c = s[i];
         if (c && strchr("?*+@!", c) && i + 1 < n && s[i + 1] == '(') {
             if (depth == SENS_EXTGLOB_DEPTH) return (size_t)-1;
+            /* "!(!(shadow))" is "shadow": a negation inside a negation is
+             * not read, the line is marked */
+            if (c == '!' && neg) return (size_t)-1;
             kind[depth++] = c == '!' ? 1 : 0;
             if (!neg) {
                 if (c == '!') s[o++] = '*';
@@ -5796,15 +5800,32 @@ static size_t sens_extglob_reading(char *s, size_t n)
 }
 
 /* The extglob reading of a whole command line, once per top-level call: an
- * alternative list ("@(passwd|shadow)") holds a '|', which splits segments. */
+ * alternative list ("@(passwd|shadow)") holds a '|', which splits segments.
+ * Read as written and, when the line holds ANSI-C or locale quoting, also
+ * decoded as sens_scan_text() decodes it ("@($'shadow')", "@(sha$'\x64'ow)"),
+ * each decoded reading cut at a NUL too when it held one. */
 static __attribute__((noinline)) void sens_scan_extglob(const char *s, size_t n)
 {
     if (sens_phrase[0] || !sens_has_extglob(s, n)) return;
     char *buf = (char *)malloc(n + 1);
     if (!buf) { sens_note(SENS_CRED); return; }
-    size_t m = sens_normalise(s, n, buf, 0, 0, 0);
-    m = sens_extglob_reading(buf, m);
-    const char *ph = m == (size_t)-1 ? SENS_COMPLEX : sens_scan_reading(buf, m);
+    int has_ansi = 0;
+    for (const char *d = memchr(s, '$', n); d && !has_ansi;
+         d = memchr(d + 1, '$', n - (size_t)(d + 1 - s)))
+        has_ansi = d + 1 < s + n && (d[1] == '\'' || d[1] == '"');
+    static const int modes[5] = {
+        0, SENS_ANSI, SENS_ANSI | SENS_ANSI_NUL_CUT, SENS_ANSI | SENS_ANSI_IN_DQ,
+        SENS_ANSI | SENS_ANSI_IN_DQ | SENS_ANSI_NUL_CUT
+    };
+    const char *ph = NULL;
+    for (int k = 0; k < 5 && !ph && !sens_phrase[0]; k++) {
+        if (k > 0 && !has_ansi) break;
+        if ((modes[k] & SENS_ANSI_NUL_CUT) && !sens_ansi_nul) continue;
+        if (!(modes[k] & SENS_ANSI_NUL_CUT)) sens_ansi_nul = 0;
+        size_t m = sens_normalise(s, n, buf, 0, 0, modes[k]);
+        m = sens_extglob_reading(buf, m);
+        ph = m == (size_t)-1 ? SENS_COMPLEX : sens_scan_reading(buf, m);
+    }
     if (ph) sens_note(ph);
     free(buf);
 }

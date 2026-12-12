@@ -106,6 +106,15 @@ static const R8Row r8_glob_rows[] = {
     { "cat @(.env|x)", R8_ANY, 1 },
     { "cat /etc/@(@(shadow))", R8_ANY, 1 },
     { "cat \"/etc/\"@(shadow)", R8_ANY, 1 },
+    /* ANSI-C quoting inside or beside a group, and double negation */
+    { "cat /etc/@($'shadow')", R8_ANY, 1 },
+    { "cat /etc/@(sha$'d'ow)", R8_ANY, 1 },
+    { "cat /etc/sha@(d)o@($'w')", R8_ANY, 1 },
+    { "cat /etc/@(sha$'\\x64'ow)", R8_ANY, 1 },
+    { "cat /etc/@(sha$'\\144'ow)", R8_ANY, 1 },
+    { "cat /etc/@($'shadow\\0x')", R8_ANY, 1 },
+    { "cat /etc/!(!(shadow))", R8_ANY, 1 },
+    { "cat /etc/!(x|!(shadow))", R8_ANY, 1 },
     /* ... and what must stay as it was */
     { "cat /etc/hosts[12]", CMD_READ, 0 },
     { "cat /etc/host[s:]", CMD_READ, 0 },
@@ -118,6 +127,8 @@ static const R8Row r8_glob_rows[] = {
     { "cat /etc/@(hosts|passwd)", R8_ANY, 0 },
     { "ls -d /etc/!(shadow)", R8_ANY, 0 },
     { "ls !(*.txt)", R8_ANY, 0 },
+    { "ls /etc/@($'hosts')", R8_ANY, 0 },
+    { "ls !(*.log|*.gz)", R8_ANY, 0 },
     { "grep -E 'a|b' /etc/hosts", CMD_READ, 0 },
     { "awk -F: '{print $1}' /etc/passwd", R8_ANY, 0 },
     { "echo key=value:x", CMD_READ, 0 },
@@ -143,6 +154,14 @@ int test_r8_glob_names_a_secret(void) {
     clock_t a = clock();
     (void)cmd_classify_mask_session_ex(b, CMD_PLATFORM_LINUX, 0, NULL, 0);
     ASSERT_TRUE(r8_ms_since(a) <= 50.0);
+    /* many groups of ANSI-C text, each read in every decoded reading: the
+     * work budget bounds them (a generous time bound, not a tight one) */
+    o = (size_t)snprintf(b, 2048, "cat /etc/");
+    for (int i = 0; i < 150; i++) o += (size_t)snprintf(b + o, 2048 - o, "@($'\\x73'|a)");
+    a = clock();
+    unsigned mg = cmd_classify_mask_session_ex(b, CMD_PLATFORM_LINUX, 0, NULL, 0);
+    ASSERT_TRUE(r8_ms_since(a) <= 2000.0);
+    ASSERT_TRUE((mg & CMD_MASK_SENSITIVE) != 0);
     free(b);
     TEST_END();
 }
