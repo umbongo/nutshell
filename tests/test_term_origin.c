@@ -287,6 +287,7 @@ int test_origin_ris_clears_screen_keeps_history(void)
     Terminal *t = term_init(3, 10, 5);
     uint16_t hist = term_origin_stamp(t);
     feed(t, "a\r\nb\r\nc\r\nd");
+    term_origin_seal(t, "a");
     uint16_t scr = term_origin_stamp(t);
     ASSERT_TRUE(scr != hist);
     ASSERT_EQ(screen_row(t, 2)->origin, scr);
@@ -304,6 +305,7 @@ int test_origin_ed3_drops_history_keeps_screen(void)
     t->ed3_clears = true;
     uint16_t hist = term_origin_stamp(t);
     feed(t, "a\r\nb\r\nc\r\nd");
+    term_origin_seal(t, "a");
     uint16_t scr = term_origin_stamp(t);
     feed(t, "\x1b[3J");
     ASSERT_EQ(ring_count(t, hist), 0);
@@ -884,7 +886,29 @@ int test_origin_resize_fixture_keeps_print(void)
         uint16_t id = t->origin_next++;
         screen_row(t, target)->origin = id;
         t->origin_open = id;
-        term_origin_seal(t, NULL);
+        /* The command is the row's own text: the check passes by construction. */
+        char rowtext[256];
+        size_t rl = 0;
+        for (int c = 0; c < t->cols && rl + 5 < sizeof rowtext; c++) {
+            uint32_t cp = screen_row(t, target)->cells[c].codepoint;
+            if (cp <= 0x20u || cp == TERM_CELL_CONT) continue;
+            if (cp < 0x80u) rowtext[rl++] = (char)cp;
+            else if (cp < 0x800u) {
+                rowtext[rl++] = (char)(0xC0u | (cp >> 6));
+                rowtext[rl++] = (char)(0x80u | (cp & 0x3Fu));
+            } else if (cp < 0x10000u) {
+                rowtext[rl++] = (char)(0xE0u | (cp >> 12));
+                rowtext[rl++] = (char)(0x80u | ((cp >> 6) & 0x3Fu));
+                rowtext[rl++] = (char)(0x80u | (cp & 0x3Fu));
+            } else {
+                rowtext[rl++] = (char)(0xF0u | (cp >> 18));
+                rowtext[rl++] = (char)(0x80u | ((cp >> 12) & 0x3Fu));
+                rowtext[rl++] = (char)(0x80u | ((cp >> 6) & 0x3Fu));
+                rowtext[rl++] = (char)(0x80u | (cp & 0x3Fu));
+            }
+        }
+        rowtext[rl] = '\0';
+        term_origin_seal(t, rowtext);
         ASSERT_TRUE(term_resize(t, s->new_rows, s->new_cols));
         TermOriginRun runs[MAXRUNS];
         ASSERT_TRUE(runs_of(t, runs) >= 1);
@@ -988,6 +1012,39 @@ int test_origin_seal_failed_check_clears_every_row(void)
     screen_row(t, 5)->origin = id;           /* a stray row elsewhere */
     term_origin_seal(t, "ls -la");
     ASSERT_EQ(ring_count(t, id), 0);
+    term_free(t);
+    TEST_END();
+}
+
+int test_origin_seal_null_command_clears(void)
+{
+    TEST_BEGIN();
+    Terminal *t = term_init(6, 40, 10);
+    feed(t, "$ ");
+    uint16_t id = term_origin_stamp(t);
+    feed(t, "\r\nPassword: ");               /* the command was not echoed */
+    term_origin_seal(t, NULL);
+    ASSERT_EQ(t->origin_open, 0);
+    ASSERT_EQ(ring_count(t, id), 0);
+    ASSERT_EQ(t->origin_seals[id % TERM_ORIGIN_SEALS].id, 0);
+    TermOriginRun runs[MAXRUNS];
+    ASSERT_EQ(runs_of(t, runs), 0);
+    term_free(t);
+    TEST_END();
+}
+
+int test_origin_stamp_seals_open_one_without_approving(void)
+{
+    TEST_BEGIN();
+    Terminal *t = term_init(6, 40, 10);
+    feed(t, "Password: ");
+    uint16_t a = term_origin_stamp(t);       /* a command to a program that does not echo */
+    feed(t, "\r\n$ ");
+    uint16_t b = term_origin_stamp(t);       /* any later stamp seals `a` */
+    ASSERT_TRUE(a != b);
+    ASSERT_EQ(ring_count(t, a), 0);
+    ASSERT_EQ(screen_row(t, 0)->origin, 0);
+    ASSERT_EQ(t->origin_seals[a % TERM_ORIGIN_SEALS].id, 0);
     term_free(t);
     TEST_END();
 }

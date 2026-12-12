@@ -199,13 +199,12 @@ void term_origin_seal(Terminal *t, const char *cmd)
     int top = run_top(&g, bot, id);
     bot = run_bottom(&g, bot, id);
 
+    /* No command to check against: nothing verified, nothing drawn. */
     uint32_t want[ORIGIN_CHECK_MAX];
-    if (cmd) {
-        int n = cmd_codepoints(cmd, want);
-        if (n == 0 || !rows_show(&g, top, bot, want, n)) {
-            clear_id_outside(&g, id, 1, 0);
-            return;
-        }
+    int n = cmd ? cmd_codepoints(cmd, want) : 0;
+    if (n == 0 || !rows_show(&g, top, bot, want, n)) {
+        clear_id_outside(&g, id, 1, 0);
+        return;
     }
     clear_id_outside(&g, id, top, bot);
     TermOriginSeal *slot = &t->origin_seals[id % TERM_ORIGIN_SEALS];

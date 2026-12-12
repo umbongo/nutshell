@@ -5549,6 +5549,8 @@ int test_origin_reflow_alt_up_keeps_primary(void);
 int test_origin_resize_fixture_keeps_print(void);
 int test_origin_seal_run_below_cursor_clears(void);
 int test_origin_seal_failed_check_clears_every_row(void);
+int test_origin_seal_null_command_clears(void);
+int test_origin_stamp_seals_open_one_without_approving(void);
 int test_origin_lost_continuation_ed0(void);
 int test_origin_lost_continuation_el_col0(void);
 int test_origin_runs_end_at_non_continuation(void);
@@ -12003,6 +12005,8 @@ int main(void) {
     failed += test_origin_resize_fixture_keeps_print();
     failed += test_origin_seal_run_below_cursor_clears();
     failed += test_origin_seal_failed_check_clears_every_row();
+    failed += test_origin_seal_null_command_clears();
+    failed += test_origin_stamp_seals_open_one_without_approving();
     failed += test_origin_lost_continuation_ed0();
     failed += test_origin_lost_continuation_el_col0();
     failed += test_origin_runs_end_at_non_continuation();
