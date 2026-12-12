@@ -22,11 +22,29 @@
 
 #define AIS_CARD_DETAIL_MAX 2048
 
-/* "Change settings: Font Size 10 -> 14, Colour Scheme Onyx Synapse -> Onyx Light".
- * Only the items still PENDING (the ones the card asks about). An approval
+/* "Change settings: Font Size 10 -> 14, Colour Scheme Onyx Synapse -> Onyx Light":
+ * every change in one line (the card itself shows one row per change). Only the
+ * items still PENDING (the ones the card asks about). An approval
  * change reads "raise approval to Write" or "turn on Auto-approve at Write".
  * Returns the length. */
 int ai_settings_card_row(const AiSettingsPlan *p, char *out, size_t cap);
+
+/* The PENDING items in the order the card lists them, one approval row each:
+ * a policy item that widens (tier C), any other tier C item, the other policy
+ * items, then the rest; each group in the model's order. Fills idx[] with plan
+ * item indexes; returns how many (row k of the card is plan item idx[k]). */
+int ai_settings_card_items(const AiSettingsPlan *p, int idx[AIS_CHANGES_MAX]);
+
+/* Row k of the card: that one change, "Font Size 10 -> 14" or "raise approval
+ * to Write". 0 (and "") when k is out of range. Cut on a character boundary
+ * with "..." when it does not fit. */
+int ai_settings_card_item_row(const AiSettingsPlan *p, int k, char *out, size_t cap);
+
+/* The details of row k: that item's lines. Row 0 also carries what the card as
+ * a whole adds (the Session line, the way back for a widening policy and the
+ * AI's note last). 0 (and "") when k is out of range. */
+int ai_settings_card_item_detail(const AiSettingsPlan *p, int k, const char *provider,
+                                 const char *session_label, char *out, size_t cap);
 
 /* "This lets the AI run anything without asking:" when a pending policy item
  * would be Critical with Auto-approve on; "This lets the AI do more:" for any

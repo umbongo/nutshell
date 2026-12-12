@@ -1,5 +1,6 @@
 /* src/core/chat_msg.c */
 #include "chat_msg.h"
+#include "ai_settings_text.h"
 #include "secure_zero.h"
 #include "tool_decision.h"
 #include "utf8_cut.h"
@@ -747,6 +748,14 @@ void chat_msg_append_batch_items(ChatMsgList *list, const CmdBatch *batch)
         chat_msg_set_why(item, e->reason);
         chat_msg_set_batch(item, batch->id);
         chat_msg_set_note(item, e->note);
+        /* A settings card's row k: its details whole, made again from the
+         * plan (the entry holds only a copy cut to CMD_NOTE_MAX). */
+        if (e->tool && batch->settings_card && batch->settings_plan) {
+            char detail[AIS_CARD_DETAIL_MAX + 128];
+            if (ai_settings_card_item_detail(batch->settings_plan, i, batch->settings_provider,
+                                             batch->settings_session, detail, sizeof detail) > 0)
+                chat_msg_set_note(item, detail);
+        }
         /* A tool call's row (outcome PENDING until its slot is answered). */
         if (e->tool) chat_msg_set_tool(item, 1);
         /* A change_settings card keeps its look and its opening line. */

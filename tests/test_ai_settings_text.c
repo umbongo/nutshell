@@ -3,6 +3,7 @@
 #include "test_framework.h"
 #include "ai_settings_text.h"
 #include "ai_prompt.h"
+#include "chat_msg.h"
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -995,6 +996,163 @@ int test_ais_text_loops_clamp_huge_n(void)
             ASSERT_TRUE(ai_settings_undo_plan(r, s, cmd_policy_default(), T_GEN, &u) >= 0);
         }
         free(log);
+        free(s);
+    }
+    TEST_END();
+}
+
+/* ---- Final review, finding 1: one approval row per change, widening first ----- */
+
+int test_ais_text_card_rows_one_per_change(void)
+{
+    TEST_BEGIN();
+    Settings *s = t_settings();
+    ASSERT_NOT_NULL(s);
+    if (s) {
+        set_i(s, "ai_fullscreen_typing", 0);
+        set_i(s, "ai_web_fetch_enabled", 0);
+        set_i(s, "font_size", 10);
+        AiSettingsPlan p;
+        /* the model's order: a tier C bool, a policy raise to Write with Auto-approve, a tier C bool */
+        ASSERT_EQ(t_plan("{\"changes\":[{\"key\":\"ai_fullscreen_typing\",\"value\":true},"
+                         "{\"key\":\"font_size\",\"value\":14},"
+                         "{\"key\":\"session_approval\",\"value\":{\"level\":\"write\",\"auto_approve\":true}},"
+                         "{\"key\":\"ai_web_fetch_enabled\",\"value\":true}],\"note\":\"as you asked\"}",
+                         s, tpol(CMD_READ, 0), &p), 4);
+        int ord[AIS_CHANGES_MAX];
+        ASSERT_EQ(ai_settings_card_items(&p, ord), 4);
+        /* the policy item first, then the tier C items in the model's order, the font last */
+        ASSERT_STR_EQ(p.items[ord[0]].e->key, "session_approval");
+        ASSERT_STR_EQ(p.items[ord[1]].e->key, "ai_fullscreen_typing");
+        ASSERT_STR_EQ(p.items[ord[2]].e->key, "ai_web_fetch_enabled");
+        ASSERT_STR_EQ(p.items[ord[3]].e->key, "font_size");
+        char row[400], det[AIS_CARD_DETAIL_MAX];
+        ASSERT_TRUE(ai_settings_card_item_row(&p, 0, row, sizeof row) > 0);
+        ASSERT_TRUE(has(row, "Auto-approve"));
+        ASSERT_TRUE(!has(row, "Font Size"));
+        ASSERT_TRUE(ai_settings_card_item_row(&p, 3, row, sizeof row) > 0);
+        ASSERT_STR_EQ(row, "Font Size 10 -> 14");
+        ASSERT_EQ(ai_settings_card_item_row(&p, 4, row, sizeof row), 0);
+        ASSERT_STR_EQ(row, "");
+        ASSERT_EQ(ai_settings_card_item_row(&p, -1, row, sizeof row), 0);
+        /* every row is its own short text, never the joined line */
+        for (int k = 0; k < 4; k++) {
+            ASSERT_TRUE(ai_settings_card_item_row(&p, k, row, sizeof row) > 0);
+            ASSERT_TRUE(!has(row, "Change settings"));
+            ASSERT_TRUE(strlen(row) < 100);
+        }
+        /* row 0 carries the card-wide lines and the note; row 3 only its own line */
+        ASSERT_TRUE(ai_settings_card_item_detail(&p, 0, "openai", "prod (10.0.0.5)", det, sizeof det) > 0);
+        ASSERT_TRUE(has(det, "Session: prod (10.0.0.5)"));
+        ASSERT_TRUE(has(det, "The AI's note: \"as you asked\""));
+        ASSERT_TRUE(ai_settings_card_item_detail(&p, 3, "openai", "prod (10.0.0.5)", det, sizeof det) > 0);
+        ASSERT_STR_EQ(det, "Font Size 10 -> 14");
+        ASSERT_TRUE(ai_settings_card_item_detail(&p, 1, NULL, NULL, det, sizeof det) > 0);
+        ASSERT_TRUE(has(det, ai_settings_find("ai_fullscreen_typing")->widens));
+        ASSERT_TRUE(!has(det, "The AI's note"));
+        ASSERT_EQ(ai_settings_card_item_detail(&p, 9, NULL, NULL, det, sizeof det), 0);
+        free(s);
+    }
+    TEST_END();
+}
+
+int test_ais_text_card_row_utf8_cut(void)
+{
+    TEST_BEGIN();
+    Settings *s = t_settings();
+    ASSERT_NOT_NULL(s);
+    if (s) {
+        AiSettingsPlan p;
+        memset(&p, 0, sizeof p);
+        /* a session name of two-byte characters (t_profile accepts a leading 'P'),
+         * long enough to reach any cap */
+        char face[120];
+        size_t o = 0;
+        face[o++] = 'P';
+        while (o + 2 < 100) { face[o++] = (char)0xC3; face[o++] = (char)0xA9; }
+        face[o] = '\0';
+        char json[400];
+        snprintf(json, sizeof json, "{\"changes\":[{\"key\":\"auto_connect_session\",\"value\":\"%s\"}]}", face);
+        ASSERT_EQ(t_plan(json, s, cmd_policy_default(), &p), 1);
+        char out[40];
+        for (size_t cap = 24; cap < sizeof out; cap++) {
+            int n = ai_settings_card_row(&p, out, cap);
+            ASSERT_TRUE(n >= 0 && (size_t)n < cap);
+            /* every cut lands between characters: the text up to "..." is valid UTF-8 */
+            size_t len = strlen(out);
+            const char *dots = (len >= 3 && strcmp(out + len - 3, "...") == 0) ? out + len - 3 : out + len;
+            int ok = 1;
+            for (const char *c = out; c < dots; ) {
+                unsigned char b = (unsigned char)*c;
+                int need = b < 0x80 ? 1 : (b & 0xE0) == 0xC0 ? 2 : (b & 0xF0) == 0xE0 ? 3 : (b & 0xF8) == 0xF0 ? 4 : 0;
+                if (need == 0 || c + need > dots) { ok = 0; break; }
+                for (int j = 1; j < need; j++) if (((unsigned char)c[j] & 0xC0) != 0x80) ok = 0;
+                c += need;
+            }
+            ASSERT_TRUE(ok);
+        }
+        free(s);
+    }
+    TEST_END();
+}
+
+/* Final review, finding 4: a rebuilt card has its details whole, not the entry's cut copy. */
+int test_ais_text_card_rebuild_details(void)
+{
+    TEST_BEGIN();
+    Settings *s = t_settings();
+    CmdBatchSet set;
+    cmd_batch_set_init(&set);
+    ASSERT_NOT_NULL(s);
+    if (s) {
+        set_i(s, "ai_web_fetch_enabled", 0);
+        set_i(s, "font_size", 10);
+        AiSettingsPlan *p = (AiSettingsPlan *)calloc(1, sizeof *p);
+        ASSERT_NOT_NULL(p);
+        CmdBatch *b = cmd_batch_add(&set, NULL, NULL);
+        ASSERT_NOT_NULL(b);
+        if (p && b) {
+            char note[AIS_NOTE_MAX + 1];
+            memset(note, 'n', AIS_NOTE_MAX);
+            note[AIS_NOTE_MAX] = '\0';
+            char json[AIS_NOTE_MAX + 200];
+            snprintf(json, sizeof json, "{\"changes\":[{\"key\":\"font_size\",\"value\":14},"
+                     "{\"key\":\"ai_web_fetch_enabled\",\"value\":true}],\"note\":\"%s\"}", note);
+            ASSERT_EQ(t_plan(json, s, cmd_policy_default(), p), 2);
+            char row[400], det[AIS_CARD_DETAIL_MAX];
+            for (int k = 0; k < 2; k++) {
+                ai_settings_card_item_row(p, k, row, sizeof row);
+                ai_settings_card_item_detail(p, k, "openai", "prod (10.0.0.5)", det, sizeof det);
+                ASSERT_TRUE(chat_approval_add_tool(&b->q, row, det, CMD_UNKNOWN) >= 0);
+            }
+            ai_settings_card_item_detail(p, 0, "openai", "prod (10.0.0.5)", det, sizeof det);
+            ASSERT_TRUE(strlen(det) >= CMD_NOTE_MAX);   /* the entry's copy is cut */
+            b->settings_plan = p;
+            p = NULL;
+            b->settings_card = 1;
+            snprintf(b->settings_provider, sizeof b->settings_provider, "openai");
+            ChatMsgList list;
+            chat_msg_list_init(&list);
+            chat_msg_append_batch_items(&list, b);
+            int rows = 0;
+            for (ChatMsgItem *it = list.head; it; it = it->next) {
+                if (it->type != CHAT_ITEM_COMMAND) continue;
+                ASSERT_NOT_NULL(it->u.cmd.note);
+                if (!it->u.cmd.note) continue;
+                if (rows == 0) {
+                    ASSERT_TRUE(has(it->u.cmd.note, note));   /* whole, not cut */
+                    ASSERT_TRUE(strstr(it->u.cmd.note, "\xE2\x80\xA6") == NULL);
+                    ASSERT_TRUE(has(it->u.cmd.note, ai_settings_find("ai_web_fetch_enabled")->widens));
+                } else {
+                    ASSERT_STR_EQ(it->u.cmd.note, "Font Size 10 -> 14");
+                }
+                rows++;
+            }
+            ASSERT_EQ(rows, 2);
+            chat_msg_list_clear(&list);
+        }
+        free(p);
+        if (b) cmd_batch_remove(&set, b->id);
         free(s);
     }
     TEST_END();

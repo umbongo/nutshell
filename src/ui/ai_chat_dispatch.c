@@ -625,19 +625,33 @@ static void on_settings_decide(AiChatData *d, AiToolDecideMsg *m, AiStream *stre
     m->call_id[sizeof(m->call_id) - 1] = '\0';
     snprintf(b->tool_call_id, sizeof(b->tool_call_id), "%s", m->call_id);
 
-    /* The details are far longer than the approval entry's note: they go on the
-     * chat item (any length). The entry keeps a cut copy for a rebuilt display. */
+    /* One approval row per pending change (the card lays out up to 16 rows),
+     * widening ones first (ai_settings_card_items). A row's details are far
+     * longer than the approval entry's note: the entry keeps a cut copy, and
+     * the chat item gets them whole, made from the plan (so a rebuilt display
+     * has them too: the plan, the provider and the session label stay on the
+     * batch). */
     char row[sizeof(((ApprovalEntry *)0)->command)];
+    char detail[AIS_CARD_DETAIL_MAX + 128];
     char provider[64], label[160];
-    static char detail[AIS_CARD_DETAIL_MAX + 128];   /* UI thread only */
     provider[0] = label[0] = '\0';
     if (host->provider) host->provider(provider, sizeof provider, host->ctx);
     if (host->session_label) host->session_label(label, sizeof label, host->ctx);
-    (void)ai_settings_card_row(plan, row, sizeof row);
     const char *opening = ai_settings_card_opening(plan);
-    (void)ai_settings_card_detail(plan, 0, provider, label, detail, sizeof detail);
-
-    if (chat_approval_add_tool(&b->q, row, detail, (CmdSafetyLevel)m->safety) < 0) {
+    int nrows = 0, rows_ok = 1;
+    {
+        int ord[AIS_CHANGES_MAX];
+        nrows = ai_settings_card_items(plan, ord);
+        for (int k = 0; k < nrows; k++) {
+            (void)ai_settings_card_item_row(plan, k, row, sizeof row);
+            (void)ai_settings_card_item_detail(plan, k, provider, label, detail, sizeof detail);
+            if (chat_approval_add_tool(&b->q, row, detail, (CmdSafetyLevel)m->safety) < 0) {
+                rows_ok = 0;
+                break;
+            }
+        }
+    }
+    if (!rows_ok || nrows <= 0) {
         (void)tool_decision_answer(&stream->decision, m->gen, TOOL_DECISION_NOT_APPROVED);
         cmd_batch_remove(&owner->batches, b->id);
         free(plan);
@@ -650,12 +664,11 @@ static void on_settings_decide(AiChatData *d, AiToolDecideMsg *m, AiStream *stre
     b->settings_card = 1;
     b->settings_tone = (int)plan->tone;
     snprintf(b->settings_opening, sizeof b->settings_opening, "%s", opening ? opening : "");
+    snprintf(b->settings_provider, sizeof b->settings_provider, "%s", provider);
+    snprintf(b->settings_session, sizeof b->settings_session, "%s", label);
 
     if (displayed) {
-        chat_msg_append_batch_items(&d->msg_list, b);
-        for (ChatMsgItem *it = d->msg_list.head; it; it = it->next)
-            if (it->type == CHAT_ITEM_COMMAND && it->u.cmd.tool && it->u.cmd.batch == b->id)
-                (void)chat_msg_set_note(it, detail);
+        chat_msg_append_batch_items(&d->msg_list, b);   /* the rows' details come from the plan */
         chat_activity_set_phase(&d->activity, ACTIVITY_WAITING,
                                 (float)GetTickCount() / 1000.0f);
         if (d->hChatList) chat_listview_reset_cmd_expand(d->hChatList);

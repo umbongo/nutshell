@@ -149,21 +149,62 @@ static void item_change(const AiSettingsPlanItem *it, Out *o, size_t max)
 
 /* ---- The card ------------------------------------------------------------------ */
 
-/* The order the card lists its items: policy and tier C first (what widens
- * what the AI may do must never fall behind a cut), the rest after, each group
- * in the model's order. Fills idx[] with the plan's PENDING items; returns how
- * many. */
-static int card_order(const AiSettingsPlan *p, int idx[AIS_CHANGES_MAX])
+/* Copies `in` into out[cap], cut on a character boundary, with "..." when cut. */
+static int cut_copy(char *out, size_t cap, const char *in)
+{
+    size_t n = strlen(in);
+    if (n >= cap) {
+        n = cap > 4 ? cap - 4 : cap - 1;
+        while (n > 0 && ((unsigned char)in[n] & 0xC0) == 0x80) n--;
+        memcpy(out, in, n);
+        if (cap > 4) { memcpy(out + n, "...", 4); return (int)(n + 3); }
+        out[n] = '\0';
+        return (int)n;
+    }
+    memcpy(out, in, n + 1);
+    return (int)n;
+}
+
+
+/* The order the card lists its items, one approval row each: what widens what
+ * the AI may do must never fall behind a cut or a scroll, so a policy item that
+ * widens (tier C) comes first, then any other tier C item, then the other
+ * policy items, then the rest; each group in the model's order. Fills idx[]
+ * with the plan's PENDING items; returns how many. */
+int ai_settings_card_items(const AiSettingsPlan *p, int idx[AIS_CHANGES_MAX])
 {
     int n = 0;
-    for (int pass = 0; pass < 2; pass++)
-        for (int i = 0; i < p->n && i < AIS_CHANGES_MAX; i++) {
+    if (!p) return 0;
+    for (int pass = 0; pass < 4; pass++)
+        for (int i = 0, pn = clamp_n(p->n); i < pn; i++) {
             const AiSettingsPlanItem *it = &p->items[i];
             if (it->outcome != AIS_OUT_PENDING || !it->e) continue;
-            int first = is_policy(it->e) || it->tier == AIS_TIER_C;
-            if ((pass == 0) == first) idx[n++] = i;
+            const int c = it->tier == AIS_TIER_C, pol = is_policy(it->e);
+            const int rank = (pol && c) ? 0 : c ? 1 : pol ? 2 : 3;
+            if (rank == pass) idx[n++] = i;
         }
     return n;
+}
+
+/* The words of one item on its row. */
+static void item_row_text(const AiSettingsPlanItem *it, Out *o)
+{
+    if (is_policy(it->e)) policy_phrase(it, o);
+    else item_change(it, o, VAL_CARD_MAX);
+}
+
+int ai_settings_card_item_row(const AiSettingsPlan *p, int k, char *out, size_t cap)
+{
+    if (!out || cap == 0) return 0;
+    out[0] = '\0';
+    int ord[AIS_CHANGES_MAX];
+    int nord = ai_settings_card_items(p, ord);
+    if (k < 0 || k >= nord) return 0;
+    char buf[512];
+    Out o;
+    out_init(&o, buf, sizeof buf);
+    item_row_text(&p->items[ord[k]], &o);
+    return cut_copy(out, cap, buf);
 }
 
 int ai_settings_card_row(const AiSettingsPlan *p, char *out, size_t cap)
@@ -177,19 +218,19 @@ int ai_settings_card_row(const AiSettingsPlan *p, char *out, size_t cap)
     out_add(&o, "Change settings: ");
     int first = 1;
     int ord[AIS_CHANGES_MAX];
-    int nord = card_order(p, ord);
+    int nord = ai_settings_card_items(p, ord);
     for (int k = 0; k < nord; k++) {
         const AiSettingsPlanItem *it = &p->items[ord[k]];
         if (!first) out_add(&o, ", ");
         first = 0;
-        if (is_policy(it->e)) policy_phrase(it, &o);
-        else item_change(it, &o, VAL_CARD_MAX);
+        item_row_text(it, &o);
     }
     size_t n = strlen(buf);
     if (n >= cap) {
         n = cap - 1;
         if (cap > 4) {
             n = cap - 4;
+            while (n > 0 && ((unsigned char)buf[n] & 0xC0) == 0x80) n--;   /* not inside a character */
             memcpy(out, buf, n);
             memcpy(out + n, "...", 4);
             return (int)(n + 3);
@@ -252,6 +293,58 @@ static void policy_lines(const AiSettingsPlanItem *it, Out *o)
     }
 }
 
+/* The lines of one item (each ends in a newline). */
+static void detail_item(const AiSettingsPlanItem *it, const char *provider, Out *o)
+{
+    if (is_policy(it->e)) {
+        policy_lines(it, o);
+    } else if (it->e->type == AIS_T_MODEL) {
+        char a[AIS_VALUE_STR_MAX + 8], b[AIS_VALUE_STR_MAX + 8];
+        char prov[64];
+        shown(provider ? provider : "", prov, sizeof prov, 40);
+        vtext(it->e, &it->old_v, a, sizeof a, VAL_CARD_MAX);
+        vtext(it->e, &it->new_v, b, sizeof b, VAL_CARD_MAX);
+        if (prov[0]) out_add(o, "AI model %s -> %s (%s).", a, b, prov);
+        else out_add(o, "AI model %s -> %s.", a, b);
+        out_add(o, " Every later message, with the terminal text, goes to this model.\n");
+        if (it->model_unknown && prov[0])
+            out_add(o, "Not in Nutshell's list of %s models: check the spelling.\n", prov);
+    } else {
+        item_change(it, o, VAL_CARD_MAX);
+        if (it->tier == AIS_TIER_C && it->e->widens) out_add(o, ": %s", it->e->widens);
+        out_add(o, "\n");
+    }
+}
+
+/* What the card as a whole adds after its items: the session, the way back
+ * for a widening policy, and the AI's note last. */
+static void detail_trailer(const AiSettingsPlan *p, const int *ord, int nord,
+                           const char *session_label, Out *o)
+{
+    int any_live = 0, widening_policy = 0;
+    for (int k = 0; k < nord; k++) {
+        const AiSettingsPlanItem *it = &p->items[ord[k]];
+        if (!is_policy(it->e)) continue;
+        if (it->e->live) any_live = 1;
+        if (it->tier == AIS_TIER_C) widening_policy = 1;
+    }
+    if (any_live && session_label && session_label[0]) {
+        char s[160];
+        shown(session_label, s, sizeof s, 120);
+        out_add(o, "Session: %s\n", s);
+    }
+    if (widening_policy)
+        out_add(o, "You can lower it again with Undo or on the status strip. "
+                   "Approve only if you asked for this in your own words.\n");
+    if (p->note[0]) {
+        char note[NOTE_SHOWN_MAX + 1];
+        plain(p->note, note, sizeof note, NOTE_SHOWN_MAX);
+        out_add(o, "\nThe AI's note: \"%s\"", note);
+    } else if (o->len > 0 && o->p[o->len - 1] == '\n') {
+        o->p[--o->len] = '\0';
+    }
+}
+
 int ai_settings_card_detail(const AiSettingsPlan *p, int session_approval_for_new,
                             const char *provider, const char *session_label,
                             char *out, size_t cap)
@@ -262,44 +355,26 @@ int ai_settings_card_detail(const AiSettingsPlan *p, int session_approval_for_ne
     if (!p) return 0;
     Out o;
     out_init(&o, out, cap);
-    int any_live = 0, widening_policy = 0;
     int ord[AIS_CHANGES_MAX];
-    int nord = card_order(p, ord);
-    for (int k = 0; k < nord; k++) {
-        const AiSettingsPlanItem *it = &p->items[ord[k]];
-        if (is_policy(it->e)) {
-            policy_lines(it, &o);
-            if (it->e->live) any_live = 1;
-            if (it->tier == AIS_TIER_C) widening_policy = 1;
-        } else if (it->e->type == AIS_T_MODEL) {
-            char a[AIS_VALUE_STR_MAX + 8], b[AIS_VALUE_STR_MAX + 8];
-            char prov[64];
-            shown(provider ? provider : "", prov, sizeof prov, 40);
-            vtext(it->e, &it->old_v, a, sizeof a, VAL_CARD_MAX);
-            vtext(it->e, &it->new_v, b, sizeof b, VAL_CARD_MAX);
-            if (prov[0]) out_add(&o, "AI model %s -> %s (%s).", a, b, prov);
-            else out_add(&o, "AI model %s -> %s.", a, b);
-            out_add(&o, " Every later message, with the terminal text, goes to this model.\n");
-            if (it->model_unknown && prov[0])
-                out_add(&o, "Not in Nutshell's list of %s models: check the spelling.\n", prov);
-        } else {
-            item_change(it, &o, VAL_CARD_MAX);
-            if (it->tier == AIS_TIER_C && it->e->widens) out_add(&o, ": %s", it->e->widens);
-            out_add(&o, "\n");
-        }
-    }
-    if (any_live && session_label && session_label[0]) {
-        char s[160];
-        shown(session_label, s, sizeof s, 120);
-        out_add(&o, "Session: %s\n", s);
-    }
-    if (widening_policy)
-        out_add(&o, "You can lower it again with Undo or on the status strip. "
-                    "Approve only if you asked for this in your own words.\n");
-    if (p->note[0]) {
-        char note[NOTE_SHOWN_MAX + 1];
-        plain(p->note, note, sizeof note, NOTE_SHOWN_MAX);
-        out_add(&o, "\nThe AI's note: \"%s\"", note);
+    int nord = ai_settings_card_items(p, ord);
+    for (int k = 0; k < nord; k++) detail_item(&p->items[ord[k]], provider, &o);
+    detail_trailer(p, ord, nord, session_label, &o);
+    return (int)o.len;
+}
+
+int ai_settings_card_item_detail(const AiSettingsPlan *p, int k, const char *provider,
+                                 const char *session_label, char *out, size_t cap)
+{
+    if (!out || cap == 0) return 0;
+    out[0] = '\0';
+    int ord[AIS_CHANGES_MAX];
+    int nord = ai_settings_card_items(p, ord);
+    if (k < 0 || k >= nord) return 0;
+    Out o;
+    out_init(&o, out, cap);
+    detail_item(&p->items[ord[k]], provider, &o);
+    if (k == 0) {
+        detail_trailer(p, ord, nord, session_label, &o);
     } else if (o.len > 0 && o.p[o.len - 1] == '\n') {
         o.p[--o.len] = '\0';
     }
