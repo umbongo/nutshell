@@ -256,6 +256,7 @@ There is no on/off switch here. Start or stop logging for one tab with **File > 
 - **Max terminal lines** — how much of the terminal the assistant reads as context, from 1 to 50,000 lines (default: 1,000). Each line becomes part of the context sent with every message: a larger window gives the assistant more of your session to reason about, at a proportionate cost in tokens. It can read no more than the tab keeps, which is Scrollback lines plus the rows on screen.
 - **System instructions** — global instructions included in every AI conversation (a session's AI Notes are sent after them and add detail for one server)
 - **Let the AI type at a prompt inside full-screen programs** — on (default): queued AI commands run at a shell prompt inside a full-screen program such as tmux, which lets a batch work in a tmux pane. Off: a batch waiting on a full-screen program stalls for 3 seconds and then says so, rather than typing into it
+- **Let the AI change settings** — on (default): the assistant can read Nutshell's settings and change them when you ask, see [Changing settings](#changing-settings). Anything that lets it do more always asks you first. Off: it is not offered the settings tools at all
 - **Include thinking when saving a chat** — Yes, No or Ask (default, asks at each save)
 - **Thinking display** — how the Thinking row of a reply shows the model's reasoning: Automatic (default; the last 25 lines while a reply streams, collapsed once it has finished), Always collapsed, Always compact (the last four lines), Always extended (the last 25 lines) or Always open (all of it). Clicking a Thinking row in the chat cycles the same choice and saves it; Automatic is the reset; see [Thought Process](#thought-process)
 - **Render AI markdown** — format AI replies as markdown; turn off to see raw text. Headings, list/blockquote markers, and table header text pick up the theme's link hue, and code (inline and fenced) picks up the theme's info hue, so the structure of a reply reads at a glance
@@ -327,6 +328,16 @@ Tools work with Anthropic, OpenAI, DeepSeek and Moonshot (Kimi); the gate below 
 - **The row** — shows the address without its query string (a trailing `?…` marks one that was dropped); the row replaces every non-ASCII character with �, so nothing invisible reaches it; **Details** shows the full address minus any `user:password@` part, with every non-ASCII character escaped (`\u200B`, `\U000E0041`) and control characters shown as `\x1B`, and a very long address cut with `…`
 - **Redirects** — a fetch you approved on a card does not follow a redirect to another host: it returns "redirect to another host refused; ask again with the new URL"
 - **Waiting** — Stop, Retry and closing the tab release a waiting call. A card expires after the **Tool approval timeout** (default 60 s, 0 = never, **Settings > AI Assistant > Behaviour**, 15 to 3600 s), then reads "expired, not run". A change applies to cards shown after you Save; a card already waiting keeps its timeout
+
+#### Changing settings
+
+With **Let the AI change settings** on (Settings > AI Assistant > Behaviour), the AI can read your settings and change them when you ask ("make the font bigger", "switch to the light theme"). It never sees a key or a password.
+
+- **Look and feel** — font, colours and the like change at once and are saved, and a row under the reply says what changed, with an **Undo** button. Other changes follow the tool approval rules above and may ask
+- **Anything that lets the AI do more asks first** — a card headed "settings change" with **Don't apply** and **Apply**, in the warning colour. That covers the approval level, Auto-approve (the default and this session's), the AI model, turning on web access or logging, voice and AI speech, and auto-connect: turning auto-connect on always asks, and so does choosing which session it connects
+- **Undo** puts each setting back, once, only if it still holds the value the AI set; a setting you changed since is left alone and named. An Undo that would let the AI do more asks the same way. Undo is kept for this session only, not across a restart, and is not offered while the Settings window is open
+- **Never reachable** — API keys and passwords, the provider and its address, the AI's own instructions, and the two switches **Enable AI assistant** and **Let the AI change settings**. Only you can change those, in Settings
+- It cannot change anything while the Settings window is open, and turning the switch off removes the tools at once
 
 #### Commands as Tool Calls
 
