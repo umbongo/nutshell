@@ -14,8 +14,28 @@
  * alternate screen is up or the cursor row is outside the screen. */
 uint16_t term_origin_stamp(Terminal *t);
 
-/* Close the open id. cmd == NULL just closes it (origin_open = 0). */
+/* A sealed run as the paint query returns it: view rows (0 = top of the view
+ * as scrolled), inclusive. starts_here is false when the run continues above
+ * the view, ends_here when it continues below. */
+typedef struct {
+    uint16_t id;
+    int first_row;
+    int last_row;
+    bool starts_here;
+    bool ends_here;
+} TermOriginRun;
+
+/* Close the open id. The run's rows must show the first 16 non-blank
+ * codepoints of cmd (contiguously, in order); if so a print of their text is
+ * stored in slot id % TERM_ORIGIN_SEALS, otherwise the run's ids are removed.
+ * cmd == NULL just closes it, with no check and no print. */
 void term_origin_seal(Terminal *t, const char *cmd);
+
+/* The runs to draw for the current view, in view order, at most max. A sealed
+ * run is returned only while its rows still have the stored print (an open
+ * run, or one whose slot was reused by a later id, is returned unverified).
+ * 0 for NULL or while the alternate screen is up. */
+int term_origin_view_runs(const Terminal *t, TermOriginRun *out, int max);
 
 /* Auto-wrap from `from` into `to`: `to` takes the open id when `from` has it. */
 void term_origin_on_wrap(const Terminal *t, const TermRow *from, TermRow *to);

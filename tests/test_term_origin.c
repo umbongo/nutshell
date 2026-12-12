@@ -351,3 +351,348 @@ int test_origin_extract_unchanged(void)
     ASSERT_STR_EQ(a, b);
     TEST_END();
 }
+
+/* ---- Task 2: the seal, the print and the paint query ------------------ */
+
+#include <stdlib.h>
+
+#define MAXRUNS 16
+
+static int runs_of(Terminal *t, TermOriginRun *out)
+{
+    return term_origin_view_runs(t, out, MAXRUNS);
+}
+
+/* Logical (ring) index of the first live row carrying `id`, or -1. */
+static int ring_first(Terminal *t, uint16_t id)
+{
+    for (int i = 0; i < t->lines_count; i++) {
+        TermRow *r = t->lines[(t->lines_start + i) % t->lines_capacity];
+        if (r && r->origin == id) return i;
+    }
+    return -1;
+}
+
+static TermRow *ring_row(Terminal *t, int i)
+{
+    return t->lines[(t->lines_start + i) % t->lines_capacity];
+}
+
+/* Scroll the view so logical row `top` is its first row. */
+static void view_top(Terminal *t, int top)
+{
+    t->scrollback_offset = (t->lines_count - t->rows) - top;
+}
+
+/* "$ ", stamp, the echo, a newline, `lines` output lines, a prompt, seal. */
+static uint16_t run_cycle(Terminal *t, const char *echo, int lines, const char *seal)
+{
+    feed(t, "$ ");
+    uint16_t id = term_origin_stamp(t);
+    feed(t, echo);
+    feed(t, "\r\n");
+    for (int i = 0; i < lines; i++) feed(t, "out\r\n");
+    feed(t, "$ ");
+    term_origin_seal(t, seal);
+    return id;
+}
+
+int test_origin_seal_after_output(void)
+{
+    TEST_BEGIN();
+    Terminal *t = term_init(10, 40, 500);
+    uint16_t id = run_cycle(t, "ls -la /tmp", 100, "ls -la /tmp");
+    ASSERT_TRUE(id != 0);
+    ASSERT_EQ(t->origin_open, 0);
+    ASSERT_EQ(t->origin_seals[id % TERM_ORIGIN_SEALS].id, id);
+    int l = ring_first(t, id);
+    ASSERT_TRUE(l >= 0);
+    view_top(t, l);
+    TermOriginRun runs[MAXRUNS];
+    ASSERT_EQ(runs_of(t, runs), 1);
+    ASSERT_EQ(runs[0].id, id);
+    ASSERT_EQ(runs[0].first_row, 0);
+    ASSERT_EQ(runs[0].last_row, 0);
+    ASSERT_TRUE(runs[0].starts_here);
+    ASSERT_TRUE(runs[0].ends_here);
+    term_free(t);
+    TEST_END();
+}
+
+int test_origin_seal_check_prefix_absent_and_cuf_blanks(void)
+{
+    TEST_BEGIN();
+    Terminal *t = term_init(10, 40, 50);
+    uint16_t id = term_origin_stamp(t);
+    feed(t, "ls\x1b[1C-la\r\n$ ");
+    term_origin_seal(t, "ls -la");
+    TermOriginRun runs[MAXRUNS];
+    ASSERT_EQ(t->origin_seals[id % TERM_ORIGIN_SEALS].id, id);
+    ASSERT_EQ(screen_row(t, 0)->origin, id);
+    ASSERT_EQ(runs_of(t, runs), 1);
+    term_free(t);
+    TEST_END();
+}
+
+int test_origin_seal_check_fails_rewritten(void)
+{
+    TEST_BEGIN();
+    Terminal *t = term_init(10, 40, 50);
+    feed(t, "$ ");
+    uint16_t id = term_origin_stamp(t);
+    feed(t, "ls -la");
+    feed(t, "\r\x1b[K$ echo other");
+    screen_row(t, 0)->dirty = false;
+    term_origin_seal(t, "ls -la");
+    ASSERT_EQ(t->origin_open, 0);
+    ASSERT_EQ(screen_row(t, 0)->origin, 0);
+    ASSERT_TRUE(screen_row(t, 0)->dirty);
+    ASSERT_EQ(t->origin_seals[id % TERM_ORIGIN_SEALS].id, 0);
+    TermOriginRun runs[MAXRUNS];
+    ASSERT_EQ(runs_of(t, runs), 0);
+    term_free(t);
+    TEST_END();
+}
+
+static bool echo_seals(const char *echo, const char *cmd)
+{
+    Terminal *t = term_init(10, 80, 50);
+    feed(t, "$ ");
+    uint16_t id = term_origin_stamp(t);
+    feed(t, echo);
+    feed(t, "\r\n$ ");
+    term_origin_seal(t, cmd);
+    bool ok = t->origin_seals[id % TERM_ORIGIN_SEALS].id == id;
+    term_free(t);
+    return ok;
+}
+
+int test_origin_seal_check_first_16(void)
+{
+    TEST_BEGIN();
+    const char *cmd  = "abcdefghijklmnopqrstuvwxyz0123456789ABCD";
+    const char *bad10 = "abcdefghiXklmnopqrstuvwxyz0123456789ABCD";
+    const char *bad30 = "abcdefghijklmnopqrstuvwxyz01X3456789ABCD";
+    ASSERT_EQ((int)strlen(cmd), 40);
+    ASSERT_TRUE(echo_seals(cmd, cmd));
+    ASSERT_TRUE(!echo_seals(bad10, cmd));
+    ASSERT_TRUE(echo_seals(bad30, cmd));
+    TEST_END();
+}
+
+int test_origin_seal_wide_and_mark(void)
+{
+    TEST_BEGIN();
+    Terminal *t = term_init(10, 40, 50);
+    feed(t, "$ ");
+    uint16_t id = term_origin_stamp(t);
+    feed(t, "echo \xE6\x97\xA5\xE6\x9C\xAC" "e\xCC\x81\r\n$ ");
+    term_origin_seal(t, "echo \xE6\x97\xA5\xE6\x9C\xAC" "e\xCC\x81");
+    ASSERT_EQ(t->origin_seals[id % TERM_ORIGIN_SEALS].id, id);
+    TermOriginRun runs[MAXRUNS];
+    ASSERT_EQ(runs_of(t, runs), 1);
+    term_free(t);
+    TEST_END();
+}
+
+int test_origin_seal_empty_command_fails(void)
+{
+    TEST_BEGIN();
+    Terminal *t = term_init(10, 40, 50);
+    uint16_t id = run_cycle(t, "ls", 1, "   ");
+    ASSERT_EQ(ring_count(t, id), 0);
+    ASSERT_EQ(t->origin_seals[id % TERM_ORIGIN_SEALS].id, 0);
+    ASSERT_EQ(t->origin_open, 0);
+    term_free(t);
+    TEST_END();
+}
+
+int test_origin_print_survives_sgr_and_same_text(void)
+{
+    TEST_BEGIN();
+    Terminal *t = term_init(10, 40, 50);
+    uint16_t id = run_cycle(t, "ls -la", 2, "ls -la");
+    TermOriginRun runs[MAXRUNS];
+    ASSERT_EQ(runs_of(t, runs), 1);
+    feed(t, "\x1b[H\x1b[32m$ \x1b[0mls \x1b[1m-la\x1b[0m");
+    ASSERT_EQ(runs_of(t, runs), 1);
+    feed(t, "\x1b[H$ ls -la\x1b[K");
+    ASSERT_EQ(runs_of(t, runs), 1);
+    feed(t, "\x1b[H$ ls -lb\x1b[K");
+    ASSERT_EQ(runs_of(t, runs), 0);
+    ASSERT_EQ(screen_row(t, 0)->origin, id);
+    term_free(t);
+    TEST_END();
+}
+
+int test_origin_runs_two_adjacent(void)
+{
+    TEST_BEGIN();
+    Terminal *t = term_init(10, 40, 50);
+    uint16_t a = run_cycle(t, "a", 0, "a");
+    uint16_t b = run_cycle(t, "b", 0, "b");
+    ASSERT_TRUE(a != b);
+    TermOriginRun runs[MAXRUNS];
+    ASSERT_EQ(runs_of(t, runs), 2);
+    ASSERT_EQ(runs[0].id, a);
+    ASSERT_EQ(runs[1].id, b);
+    ASSERT_EQ(runs[0].first_row, 0);
+    ASSERT_EQ(runs[0].last_row, 0);
+    ASSERT_EQ(runs[1].first_row, 1);
+    ASSERT_EQ(runs[1].last_row, 1);
+    for (int i = 0; i < 2; i++) {
+        ASSERT_TRUE(runs[i].starts_here);
+        ASSERT_TRUE(runs[i].ends_here);
+    }
+    term_free(t);
+    TEST_END();
+}
+
+int test_origin_runs_scrolled_view(void)
+{
+    TEST_BEGIN();
+    Terminal *t = term_init(10, 10, 500);
+    for (int i = 0; i < 15; i++) feed(t, "x\r\n");
+    uint16_t id = run_cycle(t, "abcdefghijklmnopqrstuvwxyz", 20,
+                            "abcdefghijklmnopqrstuvwxyz");
+    ASSERT_EQ(ring_count(t, id), 3);
+    int l0 = ring_first(t, id);
+    ASSERT_TRUE(l0 >= 9);
+    TermOriginRun runs[MAXRUNS];
+    view_top(t, l0 + 2);                 /* only the last row, at view row 0 */
+    ASSERT_EQ(runs_of(t, runs), 1);
+    ASSERT_EQ(runs[0].first_row, 0);
+    ASSERT_EQ(runs[0].last_row, 0);
+    ASSERT_TRUE(!runs[0].starts_here);
+    ASSERT_TRUE(runs[0].ends_here);
+    view_top(t, l0 - 9);                 /* only the first row, at the bottom */
+    ASSERT_EQ(runs_of(t, runs), 1);
+    ASSERT_EQ(runs[0].first_row, 9);
+    ASSERT_EQ(runs[0].last_row, 9);
+    ASSERT_TRUE(runs[0].starts_here);
+    ASSERT_TRUE(!runs[0].ends_here);
+    view_top(t, l0);                     /* all three */
+    ASSERT_EQ(runs_of(t, runs), 1);
+    ASSERT_EQ(runs[0].last_row - runs[0].first_row, 2);
+    ASSERT_TRUE(runs[0].starts_here && runs[0].ends_here);
+    term_free(t);
+    TEST_END();
+}
+
+int test_origin_runs_evicted_unverified(void)
+{
+    TEST_BEGIN();
+    Terminal *t = term_init(10, 40, 500);
+    uint16_t first = 0;
+    for (int i = 0; i < 65; i++) {
+        char c[16];
+        snprintf(c, sizeof c, "c%d", i);
+        uint16_t id = run_cycle(t, c, 0, c);
+        if (i == 0) first = id;
+    }
+    ASSERT_TRUE(t->origin_seals[first % TERM_ORIGIN_SEALS].id != first);
+    int l = ring_first(t, first);
+    ASSERT_TRUE(l >= 0);
+    ring_row(t, l)->cells[2].codepoint = (uint32_t)'Z';
+    view_top(t, l);
+    TermOriginRun runs[MAXRUNS];
+    int n = runs_of(t, runs);
+    ASSERT_TRUE(n >= 1);
+    ASSERT_EQ(runs[0].id, first);
+    term_free(t);
+    TEST_END();
+}
+
+int test_origin_reused_id_old_row_hidden(void)
+{
+    TEST_BEGIN();
+    Terminal *t = term_init(10, 40, 50);
+    t->origin_next = 9;
+    uint16_t one = run_cycle(t, "echo one", 2, "echo one");
+    t->origin_next = 9;
+    uint16_t two = run_cycle(t, "echo two", 2, "echo two");
+    ASSERT_EQ(one, 9);
+    ASSERT_EQ(two, 9);
+    ASSERT_EQ(screen_row(t, 0)->origin, 9);
+    TermOriginRun runs[MAXRUNS];
+    ASSERT_EQ(runs_of(t, runs), 1);
+    ASSERT_EQ(runs[0].first_row, 3);
+    ASSERT_EQ(screen_row(t, 0)->origin, 9);   /* hidden, not cleared */
+    term_free(t);
+    TEST_END();
+}
+
+int test_origin_seal_while_alt_up(void)
+{
+    TEST_BEGIN();
+    Terminal *t = term_init(10, 40, 50);
+    feed(t, "$ ");
+    uint16_t id = term_origin_stamp(t);
+    feed(t, "vim x\r\n");
+    feed(t, "\x1b[?1049h");
+    TermOriginRun runs[MAXRUNS];
+    ASSERT_EQ(runs_of(t, runs), 0);
+    term_origin_seal(t, "vim x");
+    ASSERT_EQ(t->origin_open, 0);
+    ASSERT_EQ(t->origin_seals[id % TERM_ORIGIN_SEALS].id, id);
+    feed(t, "\x1b[?1049l");
+    ASSERT_EQ(runs_of(t, runs), 1);
+    ASSERT_EQ(runs[0].id, id);
+    term_free(t);
+    TEST_END();
+}
+
+int test_origin_open_returned_unverified(void)
+{
+    TEST_BEGIN();
+    Terminal *t = term_init(10, 40, 50);
+    feed(t, "$ ");
+    uint16_t id = term_origin_stamp(t);
+    feed(t, "ls -la");
+    screen_row(t, 0)->cells[3].codepoint = (uint32_t)'Q';
+    TermOriginRun runs[MAXRUNS];
+    ASSERT_EQ(runs_of(t, runs), 1);
+    ASSERT_EQ(runs[0].id, id);
+    ASSERT_EQ(term_origin_view_runs(NULL, runs, MAXRUNS), 0);
+    term_free(t);
+    TEST_END();
+}
+
+#define PS51_FIX "tests/fixtures/conpty_ps51_commands.bin"
+
+int test_origin_ps51_fixture(void)
+{
+    TEST_BEGIN();
+    FILE *f = fopen(PS51_FIX, "rb");
+    if (!f) {
+        if (getenv("CI")) { ASSERT_TRUE(0); }
+        printf("  [ps51 fixture] %s not readable from cwd -- skipping\n", PS51_FIX);
+        TEST_END();
+    }
+    char buf[2048];
+    size_t len = fread(buf, 1u, sizeof buf, f);
+    fclose(f);
+    ASSERT_EQ(len, 1042u);
+    Terminal *t = term_init(29, 71, 500);
+    ASSERT_NOT_NULL(t);
+    if (!t) { TEST_END(); }
+    term_process(t, buf, 634);
+    uint16_t id = term_origin_stamp(t);
+    ASSERT_TRUE(id != 0);
+    term_process(t, buf + 634, 940 - 634);
+    term_origin_seal(t, "Get-PSReadLineOption | Select-Object PredictionSource, PredictionViewStyle");
+    term_process(t, buf + 940, len - 940);
+    int marked = 0;
+    for (int r = 0; r < t->rows; r++) {
+        TermRow *row = screen_row(t, r);
+        if (row->origin == id) marked++;
+        else ASSERT_EQ(row->origin, 0);
+    }
+    ASSERT_EQ(marked, 2);
+    ASSERT_EQ(t->origin_seals[id % TERM_ORIGIN_SEALS].id, id);
+    TermOriginRun runs[MAXRUNS];
+    ASSERT_EQ(runs_of(t, runs), 1);
+    ASSERT_EQ(runs[0].last_row - runs[0].first_row, 1);
+    term_free(t);
+    TEST_END();
+}
