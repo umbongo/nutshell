@@ -5592,6 +5592,11 @@ int test_origin_hook_clearing_a_row_kills_the_seal(void);
 int test_origin_stray_combining_mark_gets_no_bar(void);
 int test_origin_open_row_keeps_its_id_through_rewrites(void);
 int test_origin_evicted_run_not_drawn_after_reflow(void);
+int test_origin_marks_on_blank_cells_after_seal_no_bar(void);
+int test_origin_marks_after_erase_and_rewrite_no_bar(void);
+int test_origin_mark_inside_wrapped_echo_no_bar(void);
+int test_origin_honest_echo_keeps_bar_through_resizes(void);
+int test_origin_marks_in_command_match_exactly(void);
 /* test_term_anchor.c */
 int test_anchor_default_is_bottom(void);
 int test_anchor_top_grow_cursor_bottom(void);
@@ -12086,6 +12091,11 @@ int main(void) {
     failed += test_origin_hook_clearing_a_row_kills_the_seal();
     failed += test_origin_stray_combining_mark_gets_no_bar();
     failed += test_origin_evicted_run_not_drawn_after_reflow();
+    failed += test_origin_marks_on_blank_cells_after_seal_no_bar();
+    failed += test_origin_marks_after_erase_and_rewrite_no_bar();
+    failed += test_origin_mark_inside_wrapped_echo_no_bar();
+    failed += test_origin_honest_echo_keeps_bar_through_resizes();
+    failed += test_origin_marks_in_command_match_exactly();
 
     printf("\nTests Run: %d, Failed: %d, Skipped: %d\n", _tf_run, _tf_failed, _tf_skipped);
     return failed > 0;

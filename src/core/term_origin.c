@@ -63,8 +63,23 @@ static void oh_add(OHash *o, uint32_t cp)
 }
 static uint64_t oh_final(OHash *o) { return siphash_final(&o->s); }
 
-/* The print of logical rows [top, bot]: the keyed hash of every counted cell,
- * and how many there were. */
+/* A combining mark enters the hash as this sentinel, then its codepoint, right
+ * after the cell it is attached to: no codepoint is 0xFFFFFFFF. */
+#define OH_MARK 0xFFFFFFFFu
+static void oh_mark(OHash *o, uint32_t cp) { oh_add(o, OH_MARK); oh_add(o, cp); }
+
+/* Hash the marks of cell c of a row (any cell, counted or blank); returns how
+ * many there were. */
+static int oh_cell_marks(OHash *o, const TermRow *r, int c)
+{
+    const uint32_t *m = NULL;
+    int k = r->marks ? term_marks_get(r, c, &m) : 0;
+    for (int j = 0; j < k; j++) oh_mark(o, m[j]);
+    return k;
+}
+
+/* The print of logical rows [top, bot]: the keyed hash of every counted cell
+ * with the combining marks of every cell, and how many cells counted. */
 static uint64_t rows_print(const Terminal *t, const OriginRing *g, int top, int bot,
                            uint32_t *count)
 {
@@ -74,8 +89,13 @@ static uint64_t rows_print(const Terminal *t, const OriginRing *g, int top, int 
     for (int i = top; i <= bot; i++) {
         const TermRow *r = ring_at(g, i);
         if (!r || !r->cells) continue;
-        for (int c = 0; c < r->len; c++)
-            if (cell_counts(r->cells[c].codepoint)) { oh_add(&h, r->cells[c].codepoint); n++; }
+        for (int c = 0; c < t->cols; c++) {
+            if (c < r->len && cell_counts(r->cells[c].codepoint)) {
+                oh_add(&h, r->cells[c].codepoint);
+                n++;
+            }
+            oh_cell_marks(&h, r, c);
+        }
     }
     *count = n;
     return oh_final(&h);
@@ -106,13 +126,13 @@ static uint32_t utf8_next(const unsigned char **pp)
 }
 
 /* What a command shows as: its non-blank codepoints. first[] keeps the first
- * TERM_ORIGIN_CP of them, len counts all, hash covers all. */
+ * TERM_ORIGIN_CP of them, len counts all, hash covers all and, in order, every
+ * zero-width codepoint as the terminal stores it: a mark after its cell. */
 typedef struct {
     uint32_t first[ORIGIN_CHECK_MAX];
     int nfirst;
     int len;
     uint64_t hash;
-    bool zw;            /* the command holds a zero-width (combining) codepoint */
 } CmdShape;
 
 static void cmd_shape(const Terminal *t, const char *cmd, CmdShape *out)
@@ -121,26 +141,16 @@ static void cmd_shape(const Terminal *t, const char *cmd, CmdShape *out)
     oh_init(&h, t);
     out->nfirst = 0;
     out->len = 0;
-    out->zw = false;
     const unsigned char *p = (const unsigned char *)cmd;
     while (p && *p) {
         uint32_t cp = utf8_next(&p);
         if (cp <= 0x20u || cp == 0x7Fu) continue;
-        if (uc_width(cp) == 0) { out->zw = true; continue; }
+        if (uc_width(cp) == 0) { oh_mark(&h, cp); continue; }
         if (out->nfirst < ORIGIN_CHECK_MAX) out->first[out->nfirst++] = cp;
         out->len++;
         oh_add(&h, cp);
     }
     out->hash = oh_final(&h);
-}
-
-/* Does any cell of the row carry a combining mark? */
-static bool row_has_marks(const TermRow *r, int cols)
-{
-    if (!r || !r->marks) return false;
-    for (int c = 0; c < cols; c++)
-        if (term_marks_get(r, c, NULL) > 0) return true;
-    return false;
 }
 
 /* Do the run [top, bot]'s counted cells read as the stamp's `pre` cells of
@@ -157,23 +167,30 @@ static bool run_equals(const Terminal *t, const OriginRing *g, int top, int bot,
     int idx = 0;
     for (int i = top; i <= bot; i++) {
         const TermRow *r = ring_at(g, i);
-        /* A mark on any cell is text the command lacks, unless it had one. */
-        if (!want->zw && row_has_marks(r, t->cols)) return false;
         if (r && r->cells) {
-            for (int c = 0; c < r->len; c++) {
-                uint32_t cp = r->cells[c].codepoint;
-                if (!cell_counts(cp)) continue;
-                if (idx >= pre) {
-                    int k = idx - pre;
-                    if (k >= want->len) return false;
-                    if (k < want->nfirst && cp != want->first[k]) return false;
-                    oh_add(&h, cp);
-                } else if (i != top) {
-                    return false;           /* the prompt is on the top row */
-                } else {
-                    oh_add(&hp, cp);
+            for (int c = 0; c < t->cols; c++) {
+                uint32_t cp = c < r->len ? r->cells[c].codepoint : 0;
+                if (cell_counts(cp)) {
+                    if (idx >= pre) {
+                        int k = idx - pre;
+                        if (k >= want->len) return false;
+                        if (k < want->nfirst && cp != want->first[k]) return false;
+                        oh_add(&h, cp);
+                    } else if (i != top) {
+                        return false;       /* the prompt is on the top row */
+                    } else {
+                        oh_add(&hp, cp);
+                    }
+                    idx++;
                 }
-                idx++;
+                /* The prompt hash does not cover marks, so a mark on a prompt
+                 * cell, or on a blank before the command's first cell,
+                 * refuses. The command's own marks are in its hash, after
+                 * their cell. */
+                if (r->marks && term_marks_get(r, c, NULL) > 0) {
+                    if (idx <= pre) return false;   /* idx now counts this cell */
+                    oh_cell_marks(&h, r, c);
+                }
             }
         }
         if (i == top && idx < pre) return false;
@@ -243,7 +260,6 @@ uint16_t term_origin_stamp(Terminal *t, const char *cmd)
     memcpy(t->origin_cp, sh.first, sizeof sh.first);
     t->origin_len = sh.len;
     t->origin_hash = sh.hash;
-    t->origin_zw = sh.zw;
     return id;
 }
 
@@ -273,7 +289,6 @@ void term_origin_seal(Terminal *t)
     want.nfirst = t->origin_ncp;
     want.len = t->origin_len;
     want.hash = t->origin_hash;
-    want.zw = t->origin_zw;
     if (want.len == 0 || !run_equals(t, &g, top, bot, t->origin_pre, t->origin_pre_hash, &want)) {
         clear_id_outside(&g, id, 1, 0);
         return;
@@ -316,7 +331,6 @@ int term_origin_view_runs(const Terminal *t, TermOriginRun *out, int max)
             open_cmd.nfirst = t->origin_ncp;
             open_cmd.len = t->origin_len;
             open_cmd.hash = t->origin_hash;
-            open_cmd.zw = t->origin_zw;
             show = run_equals(t, &g, ltop, lbot, t->origin_pre, t->origin_pre_hash, &open_cmd);
         }
         else if (slot->id == id)

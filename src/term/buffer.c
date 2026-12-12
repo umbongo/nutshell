@@ -94,7 +94,6 @@ Terminal *term_init(int rows, int cols, int max_scrollback) {
     term->origin_open = 0;
     term->origin_pre = 0;
     term->origin_pre_hash = 0;
-    term->origin_zw = false;
     term->origin_ncp = 0;
     term->origin_len = 0;
     term->origin_hash = 0;
