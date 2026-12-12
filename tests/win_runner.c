@@ -398,6 +398,7 @@ int test_local_pty_records_opening_bytes(void);
 int test_local_pty_records_key_mapping(void);
 int test_local_pty_records_fullscreen_modes(void);
 int test_local_pty_records_mouse_modes(void);
+int test_local_pty_mode_number_saturates(void);
 int test_local_pty_powershell_settles_after_command_error(void);
 int test_key_layout_records_ctrl_space(void);
 int test_local_pty_open_ex_passes_pcon_flags(void);
@@ -472,6 +473,8 @@ static int run_pty_cases(void)
           test_local_pty_records_key_mapping },
         { "test_local_pty_records_fullscreen_modes",
           test_local_pty_records_fullscreen_modes },
+        { "test_local_pty_mode_number_saturates",
+          test_local_pty_mode_number_saturates },
         { "test_local_pty_records_mouse_modes",
           test_local_pty_records_mouse_modes },
         { "test_local_pty_powershell_settles_after_command_error",
