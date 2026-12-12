@@ -29,7 +29,9 @@ int LLVMFuzzerTestOneInput(const uint8_t *data, size_t size)
     switch (sel % 6) {
     case 0:
         if (json_scan_path_string(json, len, P_CHOICE, 1u << 16, &out, &out_len)) {
-            if (out_len != strlen(out)) abort();
+            /* Raw bytes pass through, so a NUL inside a string is legal: the
+             * contract is length-counted and terminated at out[out_len]. */
+            if (out[out_len] != '\0') abort();
         }
         break;
     case 1:
