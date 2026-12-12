@@ -124,13 +124,15 @@ uint16_t origin_next;                 /* next id, never 0, wraps 65535 -> 1 */
 uint16_t origin_open;                 /* the id being echoed/run, or 0 */
 struct { uint16_t id; uint32_t print; } origin_seals[64];   /* slot = id % 64 */
 
-uint16_t term_origin_stamp(Terminal *t);                /* see 1 below */
+uint16_t term_origin_stamp(Terminal *t, const char *cmd); /* see 1 below */
 void     term_origin_seal(Terminal *t, const char *cmd); /* see 3 */
 int      term_origin_view_runs(const Terminal *t, TermOriginRun *out, int max); /* 4 */
 ```
 
-1. **Stamp** (`execute_command()`, beside `runcmd_capture_start()`): seal any open id first,
-   using no command text, then give the cursor row a fresh id and make it `origin_open`.
+1. **Stamp** (`execute_command()`, beside `runcmd_capture_start()`): close any open id first
+   (without approval, rule 3 below), then give the cursor row a fresh id and make it
+   `origin_open`. The open-stamp state keeps the stamp column (the counted cells left of the
+   cursor) and the command's first 16 counted codepoints (review of 2026-12-12).
    Mark the row dirty. Return 0 and stamp nothing on a NULL terminal, on the alternate
    screen, or with the cursor off the screen.
 2. **While open**: an auto-wrap (`term_put_char()`, `parser.c:108-130`) gives the new row the
@@ -139,17 +141,34 @@ int      term_origin_view_runs(const Terminal *t, TermOriginRun *out, int max); 
    bars whenever a repaint wrapped one row into another. Erases are described in section 6.
 3. **Seal** (the dispatcher, wherever it marks an entry completed, `ai_chat_dispatch.c:1128`
    and `:1288`, and in `ai_chat_dispatch_cancel()` (`:798`) for the in-flight entry): find
-   the run, meaning the logically adjacent rows carrying the open id, by scanning up from the
-   cursor through the live part. The **check**: the run's non-blank codepoints must contain
-   the first `min(16, n)` non-blank codepoints of `cmd`. If they do not, the id is removed from
-   the run's rows: the line on screen is not the command that was sent. If they do, store the
+   the run by scanning up from the cursor through the live part. The **check**: the run's
+   non-blank codepoints must contain the first `min(16, n)` non-blank codepoints of `cmd`. If
+   they do not, the line on screen is not the command that was sent. If they do, store the
    **print** of the run (FNV-1a over every codepoint other than 0 and U+0020, row by row). Then
-   `origin_open = 0`. A stamp that seals the previous id without command text skips the check.
+   `origin_open = 0`. **Rules of the review of 2026-12-12**, under the governing rule that a
+   bar never appears beside text the AI did not send (a lost bar is accepted, a wrong one is
+   not):
+   - **Run (1)**: its top row plus only the contiguous rows below it that carry the id and are
+     wrap continuations (`TermRow.wrapped`), in the seal and in the paint query. ED 0/1 clear
+     the id on the rows below/above the cursor even when open, and a continuation row erased
+     whole loses an open id; a redraw that wraps again carries it back.
+   - **Nothing unverified stays (2, 3)**: when the run is not found (the cursor moved above
+     it), when the check fails, or when the seal has no command (`cmd == NULL`, including the
+     close by a later stamp), the id is removed from every primary-ring row (one pass per
+     command); when the check passes, from the rows outside the accepted run.
+   - **Where the echo is (4)**: the match must start on the top row at or after the stamp
+     column (counted cells, as the print counts them), or, for a command of 4 or more counted
+     codepoints, end at the run's last counted cell (a line redrawn under a shorter prompt;
+     a short command so redrawn loses its bar). The prompt text alone never passes.
+   - **Sealed ids and erases (5)**: a sealed id is cleared when its row is erased whole (EL 2,
+     EL 0 from column 0, EL 1 over the whole written row, the cursor row of ED 0/1 when erased
+     whole). A partial EL at the end of text (ConPTY's repaint) leaves it.
 4. **Paint query**: the runs on the view as scrolled (`term_view_to_logical()`), each with its
    first and last view row and whether it starts and ends there or continues off view. A run
-   is returned when its id is open, when it has no seal entry (evicted by 64 newer ids: kept,
-   since stale rows come from the live screen, where recent ids are), or when its print
-   matches the stored one. Otherwise it is not returned. A run that fails is hidden, not
+   is returned when its print matches the stored one; an open run (6) when its rows pass the
+   check against the kept 16 codepoints, so the bar is absent until the echo arrives; a run
+   whose seal entry was evicted by 64 newer ids (7) only when it lies wholly above the screen
+   (history, where rows no longer change) (review of 2026-12-12). Otherwise it is not returned. A run that fails is hidden, not
    cleared, so a repaint split across two polls cannot lose a bar for good.
 
 Blanks are skipped because ConPTY writes a prompt's trailing space as `ESC[1C` (cursor
@@ -191,8 +210,9 @@ command keeps its id open, and so unverified, for as long as it runs.
 | LF, a full-screen scroll into scrollback, a region scroll's moved rows | kept: the field goes with the row pointer | none |
 | A row recycled or refilled (eviction, region scroll, RIS, alt-screen rows) | cleared | `term_row_fill()`, `term_row_alloc()` |
 | ED 2, and ED 0 straight after a CUP home (the two that bump `erase_seq`) | every screen row cleared, the open id included | `parser.c` `'J'` |
-| Other ED 0/1: rows erased whole, other than the cursor row | cleared, unless they carry the open id | `parser.c` `'J'` |
-| ED 0/1 on the cursor row, EL 0/1/2, ECH, ICH, DCH | kept: line editors and ConPTY redraw the echo row with these | |
+| Other ED 0/1: rows erased whole, other than the cursor row | cleared, the open id included (review of 2026-12-12) | `parser.c` `'J'` |
+| ED 0/1 on the cursor row, EL 0/1/2, when the row is erased whole | a sealed id is cleared; an open id stays unless the row is a continuation (review of 2026-12-12) | `term_origin_on_erase()` |
+| Partial ED 0/1 or EL, ECH, ICH, DCH | kept: line editors and ConPTY redraw the echo row with these | |
 | ED 3 (`term_clear_scrollback()`) | history rows go, with their ids; screen rows keep theirs | nothing to add |
 | Reflow, both anchor modes | each output row takes the first non-zero id among the source rows that put cells on it, or that started it if it is empty | the shared copy loop |
 | Alt screen enter and exit | primary rows are kept by pointer; stamping is refused while alt is up; a reflow of the saved primary carries ids as above | `buffer.c` |
@@ -380,3 +400,7 @@ answers; the text above follows them.
    scrollback stay visible while the assistant is off, and nothing new is stamped.
 4. **Colour:** "Keep 'info'". The bar uses the `info` intent token (`info.base`), shared with
    the UNKNOWN risk chip.
+
+5. **Review of 2026-12-12 (governing rule):** a bar must never appear beside text the AI did
+   not send; losing a bar is acceptable, a wrong bar is not. Section 5's rules (1) to (7) and
+   section 6's erase rows follow it.
