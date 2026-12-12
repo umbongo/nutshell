@@ -104,6 +104,13 @@ static const char *item_label(const AiSettingEntry *e)
     return is_policy(e) ? policy_label(e) : ai_settings_label(e);
 }
 
+static void undo_label_of(const char *key, char *out, size_t cap)
+{
+    const AiSettingEntry *e = ai_settings_find(key);
+    if (e) (void)snprintf(out, cap, "%s", item_label(e));
+    else ai_settings_echo(key, out, cap);
+}
+
 /* The row's short phrase for a policy change. */
 static void policy_phrase(const AiSettingsPlanItem *it, Out *o)
 {
@@ -505,12 +512,20 @@ int ai_settings_undo_record(AiSettingsUndoLog *log, const char *call_id, const A
     for (int i = 0; i < p->n; i++)
         if (p->items[i].outcome == AIS_OUT_APPLIED && p->items[i].e) n++;
     if (n == 0) return 0;
+    /* The same call id again: the earlier record goes, so it is never stranded. */
+    for (int i = 0; i < log->n; i++)
+        if (strcmp(log->recs[i].call_id, call_id) == 0) {
+            memmove(&log->recs[i], &log->recs[i + 1], sizeof log->recs[0] * (size_t)(log->n - i - 1));
+            log->n--;
+            break;
+        }
     if (log->n >= AIS_UNDO_RECS_MAX) {
         memmove(&log->recs[0], &log->recs[1], sizeof log->recs[0] * (AIS_UNDO_RECS_MAX - 1));
         log->n = AIS_UNDO_RECS_MAX - 1;
     }
     AiSettingsUndoRec *r = &log->recs[log->n++];
     memset(r, 0, sizeof *r);
+    r->session_gen = p->session_gen;
     (void)snprintf(r->call_id, sizeof r->call_id, "%s", call_id);
     for (int i = 0; i < p->n && r->n < AIS_CHANGES_MAX; i++) {
         const AiSettingsPlanItem *it = &p->items[i];
@@ -531,8 +546,39 @@ AiSettingsUndoRec *ai_settings_undo_find(AiSettingsUndoLog *log, const char *cal
     return NULL;
 }
 
+int ai_settings_undo_rec_text(const AiSettingsUndoRec *r, char *out, size_t cap)
+{
+    if (!out || cap == 0) return 0;
+    out[0] = '\0';
+    if (!r) return 0;
+    if (r->used && r->done_text[0]) {
+        (void)snprintf(out, cap, "%s", r->done_text);
+        return (int)strlen(out);
+    }
+    char buf[1024];
+    Out o;
+    out_init(&o, buf, sizeof buf);
+    out_add(&o, "Settings changed: ");
+    for (int i = 0; i < r->n && i < AIS_CHANGES_MAX; i++) {
+        const AiSettingEntry *e = ai_settings_find(r->items[i].key);
+        char lab[80];
+        undo_label_of(r->items[i].key, lab, sizeof lab);
+        if (i) out_add(&o, ", ");
+        if (e) {
+            char a[AIS_VALUE_STR_MAX + 8], b[AIS_VALUE_STR_MAX + 8];
+            vtext(e, &r->items[i].old_v, a, sizeof a, VAL_CARD_MAX);
+            vtext(e, &r->items[i].new_v, b, sizeof b, VAL_CARD_MAX);
+            out_add(&o, "%s %s -> %s", lab, a, b);
+        } else {
+            out_add(&o, "%s", lab);
+        }
+    }
+    (void)snprintf(out, cap, "%s", buf);
+    return (int)strlen(out);
+}
+
 int ai_settings_undo_plan(const AiSettingsUndoRec *r, const Settings *cur, CmdPolicy live,
-                          AiSettingsUndoPlan *out)
+                          unsigned session_gen, AiSettingsUndoPlan *out)
 {
     if (!out) return 0;
     memset(out, 0, sizeof *out);
@@ -545,6 +591,12 @@ int ai_settings_undo_plan(const AiSettingsUndoRec *r, const Settings *cur, CmdPo
         out->items[i].to = r->items[i].old_v;
         out->n = i + 1;
         if (!e) { out->items[i].skip = 1; continue; }
+        if (e->live && r->session_gen != session_gen) {
+            /* The record belongs to another session: the displayed policy is not its. */
+            out->items[i].skip = 1;
+            out->items[i].other_session = 1;
+            continue;
+        }
         AiSettingValue now;
         memset(&now, 0, sizeof now);
         if (e->live) {
@@ -571,9 +623,7 @@ int ai_settings_undo_plan(const AiSettingsUndoRec *r, const Settings *cur, CmdPo
 
 static void undo_label(const char *key, char *out, size_t cap)
 {
-    const AiSettingEntry *e = ai_settings_find(key);
-    if (e) (void)snprintf(out, cap, "%s", item_label(e));
-    else ai_settings_echo(key, out, cap);
+    undo_label_of(key, out, cap);
 }
 
 static void undo_change_text(const AiSettingsUndoPlan *u, int i, Out *o)
@@ -611,7 +661,8 @@ int ai_settings_undo_row(const AiSettingsUndoPlan *u, char *out, size_t cap)
         char lab[80];
         undo_label(u->items[i].key, lab, sizeof lab);
         if (!sep) out_add(&o, "Nothing undone");
-        out_add(&o, "; %s changed since, left as it is", lab);
+        out_add(&o, u->items[i].other_session ? "; %s belongs to another session, left as it is"
+                                              : "; %s changed since, left as it is", lab);
         sep = 1;
     }
     if (!sep) out_add(&o, "Already undone.");
@@ -652,4 +703,42 @@ int ai_settings_undo_write(const AiSettingsUndoPlan *u, Settings *s)
         wrote++;
     }
     return wrote;
+}
+
+/* ---- When Undo does nothing, and why --------------------------------------------- */
+
+AiSettingsUndoStatus ai_settings_undo_gate(int settings_open, int switch_on, int ai_enabled,
+                                           int has_record)
+{
+    if (!ai_enabled) return AIS_UNDO_AI_OFF;
+    if (!switch_on) return AIS_UNDO_SWITCH_OFF;
+    if (settings_open) return AIS_UNDO_SETTINGS_OPEN;
+    if (!has_record) return AIS_UNDO_GONE;
+    return AIS_UNDO_OK;
+}
+
+const char *ai_settings_undo_status_text(AiSettingsUndoStatus s)
+{
+    switch (s) {
+    case AIS_UNDO_SETTINGS_OPEN:
+        return "Not undone: the Settings window is open. Close it and press Undo again.";
+    case AIS_UNDO_SWITCH_OFF:
+        return "Not undone: \"Let the AI change settings\" is off, in Settings > AI Assistant > Behaviour.";
+    case AIS_UNDO_AI_OFF:
+        return "Not undone: the AI assistant is off.";
+    case AIS_UNDO_GONE:
+        return "Not undone: this change can no longer be undone here (Undo is kept for the "
+               "last 16 changes of this session, and not across a restart).";
+    case AIS_UNDO_DECLINED:
+        return "Not undone: you said no, everything is left as it is.";
+    case AIS_UNDO_NOT_SAVED:
+        return "Undone, but it could not be saved to the config file, so the change is "
+               "lost when Nutshell closes.";
+    case AIS_UNDO_MOVED:
+        return "Not undone: the session or the settings changed while the question was open. "
+               "Press Undo again.";
+    case AIS_UNDO_OK:
+    default:
+        return "";
+    }
 }

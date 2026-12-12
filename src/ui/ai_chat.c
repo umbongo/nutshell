@@ -1264,6 +1264,13 @@ static LRESULT CALLBACK AiChatWndProc(HWND hwnd, UINT msg,
                 return 0;
             }
 
+            /* IDC_CMD_SETTINGS_UNDO → the Undo button of a "Settings changed" row
+             * (lParam is the status row's item id). */
+            if (d && ctl_id == IDC_CMD_SETTINGS_UNDO) {
+                ai_chat_on_settings_undo(d, (int)lParam);
+                return 0;
+            }
+
             /* IDC_CMD_EXPAND_ALL → toggle command list expand/collapse */
             if (d && ctl_id == IDC_CMD_EXPAND_ALL) {
                 if (d->hChatList) chat_listview_toggle_cmd_expand(d->hChatList);
@@ -1285,11 +1292,23 @@ static LRESULT CALLBACK AiChatWndProc(HWND hwnd, UINT msg,
                     const char *dcmd = it->u.cmd.command ? it->u.cmd.command
                                                          : it->text;
                     HWND top = GetAncestor(hwnd, GA_ROOT);
-                    cmd_detail_show(top ? top : hwnd, dcmd ? dcmd : "",
-                                    it->u.cmd.note ? it->u.cmd.note : "",
+                    const char *dnote = it->u.cmd.note ? it->u.cmd.note : "";
+                    /* A settings card's opening line ("This lets the AI do more:")
+                     * is kept apart from its details; the popup shows it first. */
+                    char *with_open = NULL;
+                    if (it->u.cmd.settings && it->u.cmd.settings_opening[0]) {
+                        size_t wl = strlen(it->u.cmd.settings_opening) + strlen(dnote) + 2;
+                        with_open = (char *)malloc(wl);
+                        if (with_open) {
+                            snprintf(with_open, wl, "%s\n%s", it->u.cmd.settings_opening, dnote);
+                            dnote = with_open;
+                        }
+                    }
+                    cmd_detail_show(top ? top : hwnd, dcmd ? dcmd : "", dnote,
                                     it->u.cmd.why,
                                     it->u.cmd.safety, it->u.cmd.tool,
                                     get_window_dpi(hwnd));
+                    free(with_open);
                     break;
                 }
                 return 0;

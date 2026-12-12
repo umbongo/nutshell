@@ -503,8 +503,9 @@ static void settings_apply_and_report(AiChatData *d, AiSessionState *owner, unsi
     }
     if (!owner->settings_undo)
         owner->settings_undo = (struct AiSettingsUndoLog *)calloc(1, sizeof(AiSettingsUndoLog));
+    int recorded = 0;
     if (owner->settings_undo)
-        (void)ai_settings_undo_record(owner->settings_undo, callid, plan);
+        recorded = ai_settings_undo_record(owner->settings_undo, callid, plan);
 
     const int displayed = (owner == d->active_state);
     settings_log(stream_id, plan, decision, saved);
@@ -528,8 +529,11 @@ static void settings_apply_and_report(AiChatData *d, AiSessionState *owner, unsi
 
     if (displayed) {
         char row[1024];
-        if (ai_settings_changed_row(plan, row, sizeof row) > 0)
-            chat_msg_append(&d->msg_list, CHAT_ITEM_STATUS, row);
+        if (ai_settings_changed_row(plan, row, sizeof row) > 0) {
+            /* The row that has the Undo button (kept by call id: a rebuild makes it again). */
+            ChatMsgItem *crow = chat_msg_append(&d->msg_list, CHAT_ITEM_STATUS, row);
+            if (crow && recorded > 0) chat_msg_set_undo(crow, callid, CHAT_UNDO_SHOWN);
+        }
         if (ai_settings_refused_line(plan, row, sizeof row) > 0)
             chat_msg_append(&d->msg_list, CHAT_ITEM_STATUS, row);
         if (!saved)
@@ -631,10 +635,7 @@ static void on_settings_decide(AiChatData *d, AiToolDecideMsg *m, AiStream *stre
     if (host->session_label) host->session_label(label, sizeof label, host->ctx);
     (void)ai_settings_card_row(plan, row, sizeof row);
     const char *opening = ai_settings_card_opening(plan);
-    int dn = 0;
-    if (opening) dn = snprintf(detail, sizeof detail, "%s\n", opening);
-    if (dn < 0 || (size_t)dn >= sizeof detail) dn = 0;
-    (void)ai_settings_card_detail(plan, 0, provider, label, detail + dn, sizeof detail - (size_t)dn);
+    (void)ai_settings_card_detail(plan, 0, provider, label, detail, sizeof detail);
 
     if (chat_approval_add_tool(&b->q, row, detail, (CmdSafetyLevel)m->safety) < 0) {
         (void)tool_decision_answer(&stream->decision, m->gen, TOOL_DECISION_NOT_APPROVED);
@@ -644,6 +645,11 @@ static void on_settings_decide(AiChatData *d, AiToolDecideMsg *m, AiStream *stre
         return;
     }
     b->settings_plan = plan;   /* the batch owns it now */
+    /* The card's look and opening line live on the batch too: a rebuilt display
+     * (tab switch, undock) makes its rows again from it. */
+    b->settings_card = 1;
+    b->settings_tone = (int)plan->tone;
+    snprintf(b->settings_opening, sizeof b->settings_opening, "%s", opening ? opening : "");
 
     if (displayed) {
         chat_msg_append_batch_items(&d->msg_list, b);

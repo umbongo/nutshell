@@ -90,6 +90,7 @@
 #define IDC_CMD_APPROVE_SEL  3045  /* Approve selected (ticked) commands */
 #define IDC_CMD_CANCEL_ALL   3046  /* Cancel (deny) all pending commands */
 #define IDC_CMD_DETAIL       3047  /* Open the command details popup; lParam = ChatMsgItem id */
+#define IDC_CMD_SETTINGS_UNDO 3048 /* Undo click on a "Settings changed" row; lParam = ChatMsgItem id */
 #define IDC_CMD_TOGGLE_BASE  3050  /* 3050..3059 for up to 10 command tickboxes */
 #define IDC_AI_SEARCH_COMBO  3061  /* Settings: search engine dropdown */
 #define IDC_AI_SEARCH_URL    3062  /* Settings: custom search URL edit */

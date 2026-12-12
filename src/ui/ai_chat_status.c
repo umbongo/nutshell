@@ -81,13 +81,17 @@ void ai_chat_apply_policy_change(AiChatData *d, CmdPolicy next)
         chat_listview_invalidate(d->hChatList);
 }
 
-/* The Critical-with-Auto-approve confirmation: 1 when the user says Yes. The
- * one message-box call of this file; the policy gestures and Undo ask
- * through it. */
+/* A Yes/No confirmation box: 1 when the user says Yes. The one message-box
+ * call of this file; the policy gestures and Undo ask through it. */
+int ai_chat_confirm_text(HWND hwnd, const char *text, const char *title)
+{
+    return MessageBoxA(hwnd, text, title, MB_YESNO | MB_ICONWARNING | MB_DEFBUTTON2) == IDYES;
+}
+
+/* The Critical-with-Auto-approve confirmation: 1 when the user says Yes. */
 int ai_chat_confirm_critical_auto(HWND hwnd)
 {
-    return MessageBoxA(hwnd, CMD_POLICY_CONFIRM_TEXT, "Auto-approve",
-                       MB_YESNO | MB_ICONWARNING | MB_DEFBUTTON2) == IDYES;
+    return ai_chat_confirm_text(hwnd, CMD_POLICY_CONFIRM_TEXT, "Auto-approve");
 }
 
 /* Every policy gesture goes through here: the cells, the Auto-approve

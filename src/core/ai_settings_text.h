@@ -71,6 +71,10 @@ typedef struct {
     int n;
     struct { char key[64]; AiSettingValue old_v, new_v; } items[AIS_CHANGES_MAX];
     int used;   /* set by the caller after it has applied the Undo */
+    unsigned session_gen;   /* the plan's session generation: the live session item is
+                             * restored only while that same session is displayed */
+    char done_text[400];    /* the row's words after Undo (set by the caller with `used`),
+                             * so a rebuilt row says what Undo did */
 } AiSettingsUndoRec;
 
 typedef struct AiSettingsUndoLog {
@@ -79,10 +83,17 @@ typedef struct AiSettingsUndoLog {
 } AiSettingsUndoLog;
 
 /* Records the APPLIED items of `p` (a policy item the caller applied live is
- * recorded too, once it is marked APPLIED). Returns how many items were
- * recorded; 0 records nothing. A 17th record drops the oldest. */
+ * recorded too, once it is marked APPLIED) under `call_id`, with the plan's
+ * session generation. Returns how many items were recorded; 0 records nothing.
+ * A record with the same call id replaces the earlier one (it is not left
+ * stranded, and it starts unused). A 17th record drops the oldest. */
 int ai_settings_undo_record(AiSettingsUndoLog *log, const char *call_id, const AiSettingsPlan *p);
 AiSettingsUndoRec *ai_settings_undo_find(AiSettingsUndoLog *log, const char *call_id);
+
+/* The row of a record, as a rebuilt display shows it: "Settings changed: Font
+ * Size 10 -> 14" while unused; once `used`, done_text (when set). Returns the
+ * length. */
+int ai_settings_undo_rec_text(const AiSettingsUndoRec *r, char *out, size_t cap);
 
 typedef struct {
     int n;
@@ -90,7 +101,9 @@ typedef struct {
         char key[64];
         AiSettingValue from;   /* what the setting holds now (the change's value) */
         AiSettingValue to;     /* what Undo puts back */
-        int skip;              /* changed since: left as it is */
+        int skip;              /* left as it is: changed since, or other_session */
+        int other_session;     /* the live approval item of another session (the displayed
+                                * session is not the one the record belongs to) */
         int widens;            /* restoring it widens what the AI may do (reverse tier C) */
     } items[AIS_CHANGES_MAX];
     /* 1 when an item would move a policy (either entry) into Critical with
@@ -107,14 +120,17 @@ typedef struct {
     CmdPolicy live_to;
 } AiSettingsUndoPlan;
 
-/* `cur` is the live Settings, `live` the displayed session's policy. Returns
- * the number of items to restore (not skipped); a record already `used` gives
- * 0 items. */
+/* `cur` is the live Settings, `live` the displayed session's policy,
+ * `session_gen` the displayed session's generation: a record made under another
+ * one leaves the live session item alone (it is skipped and named, never
+ * restored from `live`). Returns the number of items to restore (not skipped);
+ * a record already `used` gives 0 items. */
 int ai_settings_undo_plan(const AiSettingsUndoRec *r, const Settings *cur, CmdPolicy live,
-                          AiSettingsUndoPlan *out);
+                          unsigned session_gen, AiSettingsUndoPlan *out);
 
 /* "Undone: Font Size 14 -> 10", plus "; Colour Scheme changed since, left as
- * it is" for each skipped item. */
+ * it is" for each skipped item (an item of another session's approval reads
+ * "; Approval (this session) belongs to another session, left as it is"). */
 int ai_settings_undo_row(const AiSettingsUndoPlan *u, char *out, size_t cap);
 
 /* The confirmation text for an Undo that widens ("This lets the AI do more:"
@@ -124,5 +140,27 @@ int ai_settings_undo_widen_text(const AiSettingsUndoPlan *u, char *out, size_t c
 /* Writes every non-skipped, non-live item back into `s` (ai_settings_restore).
  * Returns how many it wrote. The live item is the caller's. */
 int ai_settings_undo_write(const AiSettingsUndoPlan *u, Settings *s);
+
+/* ---- When Undo does nothing, and why --------------------------------------------- */
+
+typedef enum {
+    AIS_UNDO_OK = 0,
+    AIS_UNDO_SETTINGS_OPEN,   /* the Settings window is open */
+    AIS_UNDO_SWITCH_OFF,      /* "Let the AI change settings" is off */
+    AIS_UNDO_AI_OFF,          /* the AI assistant is off */
+    AIS_UNDO_GONE,            /* no record (a restart, or the 17th change dropped it) */
+    AIS_UNDO_DECLINED,        /* the user said No to the confirmation */
+    AIS_UNDO_NOT_SAVED,       /* restored, but the config file could not be written */
+    AIS_UNDO_MOVED            /* the session or the values changed while the question was up */
+} AiSettingsUndoStatus;
+
+/* The first reason an Undo click is refused, in this order: the AI assistant
+ * off, the switch off, the Settings window open, no record. AIS_UNDO_OK when
+ * none holds. */
+AiSettingsUndoStatus ai_settings_undo_gate(int settings_open, int switch_on, int ai_enabled,
+                                           int has_record);
+
+/* The status row's words for a refusal or an outcome ("" for AIS_UNDO_OK). */
+const char *ai_settings_undo_status_text(AiSettingsUndoStatus s);
 
 #endif

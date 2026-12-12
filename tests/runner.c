@@ -2984,6 +2984,11 @@ int test_chat_turn_status_rows_terminate(void);
 
 /* test_chat_msg.c */
 int test_chat_msg_list_init(void);
+int test_chat_msg_settings_flags(void);
+int test_chat_rebuild_settings_undo_row(void);
+int test_chat_msg_status_undo_fields(void);
+int test_chat_msg_settings_labels(void);
+int test_chat_msg_batch_keeps_settings_opening(void);
 int test_chat_msg_append_user(void);
 int test_chat_msg_append_order(void);
 int test_chat_msg_remove_middle(void);
@@ -5992,6 +5997,10 @@ int test_ais_undo_plan_confirm(void);
 int test_ais_undo_used_once(void);
 int test_ais_undo_write(void);
 int test_ais_undo_outside_token_list(void);
+int test_ais_undo_other_session(void);
+int test_ais_undo_rec_text(void);
+int test_ais_undo_duplicate_call_id_replaces(void);
+int test_ais_undo_gate_and_status_texts(void);
 int test_ai_stream_copy_tools_settings(void);
 int test_ai_stream_settings_done_clear(void);
 
@@ -11546,6 +11555,11 @@ int main(void) {
     failed += test_text_runs_word_prose_code_and_synthetic();
     failed += test_text_line_at_and_next_line();
     failed += test_chat_msg_find_by_id();
+    failed += test_chat_msg_settings_flags();
+    failed += test_chat_rebuild_settings_undo_row();
+    failed += test_chat_msg_status_undo_fields();
+    failed += test_chat_msg_settings_labels();
+    failed += test_chat_msg_batch_keeps_settings_opening();
     failed += test_chat_msg_item_starts_without_runs_and_frees_them();
     failed += test_chat_copy_whole_fixture_matches_golden();
     failed += test_chat_copy_prose_inside_one_line_drops_markers();
@@ -12042,6 +12056,10 @@ int main(void) {
         failed += test_ais_undo_used_once();
         failed += test_ais_undo_write();
         failed += test_ais_undo_outside_token_list();
+        failed += test_ais_undo_other_session();
+        failed += test_ais_undo_rec_text();
+        failed += test_ais_undo_duplicate_call_id_replaces();
+        failed += test_ais_undo_gate_and_status_texts();
         failed += test_ai_stream_copy_tools_settings();
         failed += test_ai_stream_settings_done_clear();
     }

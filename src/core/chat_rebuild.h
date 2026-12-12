@@ -86,4 +86,22 @@ void chat_rebuild_replay(ChatMsgList *list, const AiConversation *conv,
                          char *const *thinking, int n_thinking,
                          const CmdRunLog *rlog, const CmdBatchSet *batches);
 
+/* A "Settings changed: ..." row to put back under the answer of the
+ * change_settings call `call_id` (the session's Undo log, by call id): `text`
+ * is the row's words, `undo_state` a CHAT_UNDO_* (SHOWN while the record is
+ * unused, DONE after Undo). */
+typedef struct {
+    const char *call_id;
+    const char *text;
+    int undo_state;
+} ChatRebuildSettingsRow;
+
+/* chat_rebuild_replay() plus those rows: each follows the rows of the tool
+ * result whose tool_call_id equals its call_id (once; a row whose call is not
+ * in the conversation is dropped). NULL rows or n_rows 0 is chat_rebuild_replay. */
+void chat_rebuild_replay_settings(ChatMsgList *list, const AiConversation *conv,
+                                  char *const *thinking, int n_thinking,
+                                  const CmdRunLog *rlog, const CmdBatchSet *batches,
+                                  const ChatRebuildSettingsRow *rows, int n_rows);
+
 #endif /* NUTSHELL_CHAT_REBUILD_H */

@@ -122,12 +122,24 @@ static void part_view(const AiMessage *tm, int pi, PartView *v)
     }
 }
 
+/* The "Settings changed" rows of the replay in progress (UI thread only; set
+ * by chat_rebuild_replay_settings() for the length of one call). */
+static const ChatRebuildSettingsRow *s_srows;
+static int s_n_srows;
+
 static void emit_part(ChatMsgList *list, const AiMessage *tm, int pi, int covered)
 {
     PartView v;
     part_view(tm, pi, &v);
     chat_rebuild_part_rows(list, v.name, v.note, v.content, v.len, v.omitted,
                            covered);
+    for (int k = 0; v.id[0] && k < s_n_srows; k++) {
+        const ChatRebuildSettingsRow *r = &s_srows[k];
+        if (!r->call_id || !r->text || strcmp(r->call_id, v.id) != 0) continue;
+        ChatMsgItem *row = chat_msg_append(list, CHAT_ITEM_STATUS, r->text);
+        if (row) chat_msg_set_undo(row, r->call_id, r->undo_state);
+        break;
+    }
 }
 
 /* 1 when a part of `tm` answers one of the n calls of `turn` (by id). */
@@ -310,7 +322,17 @@ void chat_rebuild_replay(ChatMsgList *list, const AiConversation *conv,
                          char *const *thinking, int n_thinking,
                          const CmdRunLog *rlog, const CmdBatchSet *batches)
 {
+    chat_rebuild_replay_settings(list, conv, thinking, n_thinking, rlog, batches, NULL, 0);
+}
+
+void chat_rebuild_replay_settings(ChatMsgList *list, const AiConversation *conv,
+                                  char *const *thinking, int n_thinking,
+                                  const CmdRunLog *rlog, const CmdBatchSet *batches,
+                                  const ChatRebuildSettingsRow *rows, int n_rows)
+{
     if (!list || !conv) return;
+    s_srows = rows;
+    s_n_srows = rows ? n_rows : 0;
 
     /* A reply that went through tool rounds is stored as a turn per round,
      * and its record or batch is keyed to the last turn: the rounds before a
@@ -472,4 +494,6 @@ void chat_rebuild_replay(ChatMsgList *list, const AiConversation *conv,
     }
     free(earlier);
     free(claim);
+    s_srows = NULL;
+    s_n_srows = 0;
 }

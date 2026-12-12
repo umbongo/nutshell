@@ -1789,3 +1789,63 @@ int test_chat_rebuild_tool_records_each_match_their_call(void) {
     ai_conv_reset(&conv);
     TEST_END();
 }
+
+/* A tab rebuilt after a settings change: the "Settings changed" row is back
+ * under the tool's answer, found by call id, with its Undo while the record is
+ * unused; a row whose call is not in the conversation is dropped. */
+int test_chat_rebuild_settings_undo_row(void) {
+    TEST_BEGIN();
+    AiConversation conv;
+    conv_start(&conv);
+    ai_conv_add(&conv, AI_ROLE_USER, "make the font bigger");
+    AiToolCall call;
+    set_call(&call, "cs1", "change_settings", "{}");
+    AiToolResult res;
+    set_result(&res, "cs1", "Applied: font_size 10 -> 14.", NULL, 0);
+    add_tool_round(&conv, "", &call, &res, 1);
+    free_results(&res, 1);
+    ai_conv_add(&conv, AI_ROLE_ASSISTANT, "Done.");
+
+    ChatRebuildSettingsRow rows[2] = {
+        { "cs1", "Settings changed: Font Size 10 -> 14", CHAT_UNDO_SHOWN },
+        { "gone", "Settings changed: Colour Scheme A -> B", CHAT_UNDO_SHOWN },
+    };
+    ChatMsgList list;
+    chat_msg_list_init(&list);
+    chat_rebuild_replay_settings(&list, &conv, NULL, 0, NULL, NULL, rows, 2);
+    char out[1024];
+    dump(&list, out, sizeof(out));
+    ASSERT_STR_EQ(out,
+        "U:make the font bigger\n"
+        "C:using tool: change_settings\n"
+        "S:Applied: font_size 10 -> 14.\n"
+        "S:Settings changed: Font Size 10 -> 14\n"
+        "A:Done.\n");
+    ChatMsgItem *row = chat_msg_find_undo(&list, "cs1");
+    ASSERT_NOT_NULL(row);
+    if (row) ASSERT_EQ(row->u.status.undo_state, CHAT_UNDO_SHOWN);
+    ASSERT_NULL(chat_msg_find_undo(&list, "gone"));
+    chat_msg_list_clear(&list);
+
+    /* after Undo: the row's own words, no button */
+    rows[0].text = "Undone: Font Size 14 -> 10";
+    rows[0].undo_state = CHAT_UNDO_DONE;
+    chat_msg_list_init(&list);
+    chat_rebuild_replay_settings(&list, &conv, NULL, 0, NULL, NULL, rows, 1);
+    row = chat_msg_find_undo(&list, "cs1");
+    ASSERT_NOT_NULL(row);
+    if (row) {
+        ASSERT_EQ(row->u.status.undo_state, CHAT_UNDO_DONE);
+        ASSERT_STR_EQ(row->text, "Undone: Font Size 14 -> 10");
+    }
+    chat_msg_list_clear(&list);
+
+    /* no rows: the plain replay, as before */
+    chat_msg_list_init(&list);
+    chat_rebuild_replay(&list, &conv, NULL, 0, NULL, NULL);
+    dump(&list, out, sizeof(out));
+    ASSERT_TRUE(strstr(out, "Settings changed") == NULL);
+    chat_msg_list_clear(&list);
+    ai_conv_reset(&conv);
+    TEST_END();
+}

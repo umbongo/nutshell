@@ -196,6 +196,7 @@ typedef struct {
     unsigned session_gen;      /* bumped by do_session_switch(): a policy
                                  * confirmation answered after a switch
                                  * applies nothing (ai_chat_request_policy_change()) */
+    int undo_busy;             /* 1 while an Undo of a settings change is being asked or applied */
     int policy_confirm_open;   /* 1 while the Critical confirmation is up:
                                  * every policy gesture is then a no-op */
     HWND hThinkingBtn;
@@ -691,6 +692,12 @@ void ai_chat_request_policy_change(HWND hwnd, AiChatData *d, CmdPolicy next);
 void ai_chat_apply_policy_change(AiChatData *d, CmdPolicy next);
 /* The Critical-with-Auto-approve confirmation box: 1 = Yes. */
 int ai_chat_confirm_critical_auto(HWND hwnd);
+/* Any other Yes/No confirmation (the one message-box call site): 1 = Yes. */
+int ai_chat_confirm_text(HWND hwnd, const char *text, const char *title);
+
+/* ai_chat_undo.c: the Undo button of a "Settings changed" row was pressed
+ * (item_id is the status row's). */
+void ai_chat_on_settings_undo(AiChatData *d, int item_id);
 void ai_chat_update_context_bar(AiChatData *d);
 int ai_chat_sash_hit(AiChatData *d, int x, int y);
 void ai_chat_paint_sash(AiChatData *d, HDC hdc);

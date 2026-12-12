@@ -5,6 +5,7 @@
 #include "cmd_batch.h"
 #include "cmd_run_log.h"
 #include "chat_approval.h"
+#include "ai_settings.h"
 #include <string.h>
 #include <stdlib.h>
 
@@ -2132,5 +2133,152 @@ int test_chat_msg_class_reason_popup_only(void) {
     cmd_run_row_from_entry(&e, 0, &row);
     ASSERT_TRUE(strlen(row.why) <= CMD_CLASS_REASON_MAX - 1);
     chat_msg_list_clear(&list);
+    TEST_END();
+}
+
+/* ---- Task 8: the settings card's flags, labels and the Undo row ---------------- */
+
+int test_chat_msg_settings_flags(void) {
+    TEST_BEGIN();
+    ChatMsgList list;
+    chat_msg_list_init(&list);
+    ChatMsgItem *cmd = chat_msg_append(&list, CHAT_ITEM_COMMAND, "");
+    ChatMsgItem *plain = chat_msg_append(&list, CHAT_ITEM_COMMAND, "");
+    ChatMsgItem *ai = chat_msg_append(&list, CHAT_ITEM_AI_TEXT, "hi");
+    ASSERT_NOT_NULL(cmd);
+    ASSERT_NOT_NULL(plain);
+    ASSERT_NOT_NULL(ai);
+    ASSERT_EQ(CHAT_SETTINGS_TONE_WIDENS, (int)AIS_TIER_C);   /* the item stores the tier as an int */
+    /* defaults: not a settings card */
+    ASSERT_EQ(cmd->u.cmd.settings, 0);
+    ASSERT_EQ(cmd->u.cmd.settings_tone, 0);
+    ASSERT_STR_EQ(cmd->u.cmd.settings_opening, "");
+    chat_msg_set_settings(cmd, CHAT_SETTINGS_TONE_WIDENS, "This lets the AI do more:");
+    ASSERT_EQ(cmd->u.cmd.settings, 1);
+    ASSERT_EQ(cmd->u.cmd.settings_tone, CHAT_SETTINGS_TONE_WIDENS);
+    ASSERT_STR_EQ(cmd->u.cmd.settings_opening, "This lets the AI do more:");
+    /* a tier B card has no opening line (NULL clears it) */
+    chat_msg_set_settings(cmd, 1, NULL);
+    ASSERT_EQ(cmd->u.cmd.settings, 1);
+    ASSERT_STR_EQ(cmd->u.cmd.settings_opening, "");
+    /* a long opening is cut on a boundary, never overrun */
+    char longo[300];
+    memset(longo, 'x', sizeof longo - 1);
+    longo[sizeof longo - 1] = '\0';
+    chat_msg_set_settings(cmd, CHAT_SETTINGS_TONE_WIDENS, longo);
+    ASSERT_TRUE(strlen(cmd->u.cmd.settings_opening) < sizeof cmd->u.cmd.settings_opening);
+    /* other items are untouched; NULL and a non-command item are no-ops */
+    ASSERT_EQ(plain->u.cmd.settings, 0);
+    chat_msg_set_settings(NULL, 2, "x");
+    chat_msg_set_settings(ai, 2, "x");
+    ASSERT_STR_EQ(ai->text, "hi");
+    chat_msg_list_clear(&list);
+    TEST_END();
+}
+
+int test_chat_msg_status_undo_fields(void) {
+    TEST_BEGIN();
+    ChatMsgList list;
+    chat_msg_list_init(&list);
+    ChatMsgItem *st = chat_msg_append(&list, CHAT_ITEM_STATUS, "Settings changed: Font Size 10 -> 14");
+    ChatMsgItem *cmd = chat_msg_append(&list, CHAT_ITEM_COMMAND, "");
+    ASSERT_NOT_NULL(st);
+    ASSERT_NOT_NULL(cmd);
+    ASSERT_EQ(st->u.status.undo_state, CHAT_UNDO_NONE);
+    ASSERT_STR_EQ(st->u.status.undo_call_id, "");
+    chat_msg_set_undo(st, "call-9", CHAT_UNDO_SHOWN);
+    ASSERT_EQ(st->u.status.undo_state, CHAT_UNDO_SHOWN);
+    ASSERT_STR_EQ(st->u.status.undo_call_id, "call-9");
+    ASSERT_TRUE(st->dirty);   /* its width changes (the button) */
+    chat_msg_set_undo(st, NULL, CHAT_UNDO_DONE);
+    ASSERT_EQ(st->u.status.undo_state, CHAT_UNDO_DONE);
+    ASSERT_STR_EQ(st->u.status.undo_call_id, "call-9");   /* the id stays */
+    /* only a status item takes it */
+    chat_msg_set_undo(cmd, "x", CHAT_UNDO_SHOWN);
+    ASSERT_EQ(cmd->u.cmd.settings, 0);
+    chat_msg_set_undo(NULL, "x", CHAT_UNDO_SHOWN);
+    /* a call id longer than the field is cut */
+    char longid[200];
+    memset(longid, 'a', sizeof longid - 1);
+    longid[sizeof longid - 1] = '\0';
+    chat_msg_set_undo(st, longid, CHAT_UNDO_SHOWN);
+    ASSERT_TRUE(strlen(st->u.status.undo_call_id) < sizeof st->u.status.undo_call_id);
+    /* the find helper */
+    ASSERT_NULL(chat_msg_find_undo(&list, "call-9"));
+    chat_msg_set_undo(st, "call-9", CHAT_UNDO_SHOWN);
+    ASSERT_TRUE(chat_msg_find_undo(&list, "call-9") == st);
+    ASSERT_NULL(chat_msg_find_undo(&list, ""));
+    ASSERT_NULL(chat_msg_find_undo(&list, NULL));
+    chat_msg_list_clear(&list);
+    TEST_END();
+}
+
+int test_chat_msg_settings_labels(void) {
+    TEST_BEGIN();
+    char buf[48];
+    /* the chip: what the slot answered, in the settings card's words */
+    ASSERT_STR_EQ(chat_settings_chip_label((int)TOOL_DECISION_APPROVED), "applied");
+    ASSERT_STR_EQ(chat_settings_chip_label((int)TOOL_DECISION_NOT_APPROVED), "not applied");
+    ASSERT_STR_EQ(chat_settings_chip_label((int)TOOL_DECISION_TOO_MANY), "not applied");
+    ASSERT_STR_EQ(chat_settings_chip_label((int)TOOL_DECISION_PENDING), "waiting");
+    ASSERT_STR_EQ(chat_settings_chip_label((int)TOOL_DECISION_EXPIRED), "expired, not applied");
+    ASSERT_STR_EQ(chat_settings_chip_label((int)TOOL_DECISION_CANCELLED), "cancelled, not applied");
+    ASSERT_STR_EQ(chat_settings_chip_label((int)TOOL_DECISION_NONE), "not applied");
+    /* the buttons */
+    ASSERT_STR_EQ(chat_card_deny_label(1), "Don't apply");
+    ASSERT_STR_EQ(chat_card_deny_label(0), "Deny all");
+    ASSERT_TRUE(chat_card_run_label(1, 1, buf, sizeof buf) > 0);
+    ASSERT_STR_EQ(buf, "Apply");
+    ASSERT_TRUE(chat_card_run_label(0, 3, buf, sizeof buf) > 0);
+    ASSERT_STR_EQ(buf, "Run 3 selected");
+    chat_card_run_label(0, 1, buf, 6);   /* too small: cut, still terminated */
+    ASSERT_TRUE(strlen(buf) < 6);
+    ASSERT_EQ(chat_card_run_label(1, 1, NULL, 0), 0);
+    /* the header: "settings change" for a settings card, "tool call" for another tool */
+    char h[64];
+    chat_card_header_text("settings change", 1, 0, 0, h, sizeof h);
+    ASSERT_STR_EQ(h, "1 settings change");
+    TEST_END();
+}
+
+int test_chat_msg_batch_keeps_settings_opening(void) {
+    TEST_BEGIN();
+    /* A tab rebuilt while a settings card is up: the rows are re-made from the batch,
+     * and the opening line and the tone are still there. */
+    CmdBatchSet set;
+    cmd_batch_set_init(&set);
+    CmdBatch *b = cmd_batch_add(&set, NULL, NULL);
+    ASSERT_NOT_NULL(b);
+    if (b) {
+        b->tool_stream_id = 3;
+        b->tool_gen = 1;
+        b->settings_card = 1;
+        b->settings_tone = CHAT_SETTINGS_TONE_WIDENS;
+        snprintf(b->settings_opening, sizeof b->settings_opening, "%s",
+                 "This lets the AI run anything without asking:");
+        ASSERT_TRUE(chat_approval_add_tool(&b->q, "Change settings: turn on Auto-approve at Critical",
+                                           "details cut", CMD_READ) >= 0);
+        ChatMsgList list;
+        chat_msg_list_init(&list);
+        chat_msg_append_batch_items(&list, b);
+        ASSERT_EQ(list.count, 1);
+        ChatMsgItem *it = list.head;
+        ASSERT_NOT_NULL(it);
+        if (it) {
+            ASSERT_EQ(it->u.cmd.tool, 1);
+            ASSERT_EQ(it->u.cmd.settings, 1);
+            ASSERT_EQ(it->u.cmd.settings_tone, CHAT_SETTINGS_TONE_WIDENS);
+            ASSERT_STR_EQ(it->u.cmd.settings_opening, "This lets the AI run anything without asking:");
+        }
+        chat_msg_list_clear(&list);
+        /* an ordinary tool card gains nothing */
+        b->settings_card = 0;
+        chat_msg_list_init(&list);
+        chat_msg_append_batch_items(&list, b);
+        ASSERT_EQ(list.head->u.cmd.settings, 0);
+        ASSERT_STR_EQ(list.head->u.cmd.settings_opening, "");
+        chat_msg_list_clear(&list);
+    }
+    cmd_batch_set_free(&set);
     TEST_END();
 }

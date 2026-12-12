@@ -2811,12 +2811,12 @@ static int host_apply(AiSettingsPlan *p, void *ctx)
     return host_apply_and_save();
 }
 
-static int host_undo_plan(const AiSettingsUndoRec *r, CmdPolicy live,
+static int host_undo_plan(const AiSettingsUndoRec *r, CmdPolicy live, unsigned session_gen,
                           AiSettingsUndoPlan *out, void *ctx)
 {
     (void)ctx;
     if (!g_config) return 0;
-    return ai_settings_undo_plan(r, &g_config->settings, live, out);
+    return ai_settings_undo_plan(r, &g_config->settings, live, session_gen, out);
 }
 
 static int host_undo_apply(const AiSettingsUndoPlan *u, void *ctx)
@@ -2831,6 +2831,12 @@ static int host_settings_open(void *ctx)
 {
     (void)ctx;
     return settings_dlg_is_open();
+}
+
+static int host_ai_enabled(void *ctx)
+{
+    (void)ctx;
+    return g_config && g_config->settings.ai_enabled;
 }
 
 static void host_session_label(char *out, size_t cap, void *ctx)
@@ -2872,8 +2878,8 @@ static HWND create_ai_chat(HWND parent)
          * are registered only once the panel has it. */
         static const AiSettingsHost k_settings_host = {
             host_snapshot, host_plan, host_recheck, host_apply, host_undo_plan,
-            host_undo_apply, host_settings_open, host_session_label, host_provider,
-            NULL
+            host_undo_apply, host_settings_open, host_ai_enabled, host_session_label,
+            host_provider, NULL
         };
         ai_chat_set_settings_host(hwnd, &k_settings_host);
         ai_chat_update_tools(hwnd,

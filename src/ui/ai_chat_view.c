@@ -192,10 +192,28 @@ void ai_chat_rebuild_display(AiChatData *d)
     /* No welcome placeholder any more -- an empty msg_list here (no real
      * messages replayed) is painted by chat_listview as the empty/no-key/
      * no-session state instead (see ai_chat_update_panel_state()). */
-    chat_rebuild_replay(&d->msg_list, &d->conv, d->thinking_history,
+    /* The "Settings changed" rows of the session's Undo log, back under their
+     * tool answers by call id (the button only while the record is unused). */
+    static char srow_text[AIS_UNDO_RECS_MAX][1024];   /* UI thread only */
+    ChatRebuildSettingsRow srows[AIS_UNDO_RECS_MAX];
+    int n_srows = 0;
+    if (d->active_state && d->active_state->settings_undo) {
+        const AiSettingsUndoLog *ulog = d->active_state->settings_undo;
+        for (int i = 0; i < ulog->n && i < AIS_UNDO_RECS_MAX; i++) {
+            const AiSettingsUndoRec *rec = &ulog->recs[i];
+            if (ai_settings_undo_rec_text(rec, srow_text[n_srows], sizeof srow_text[0]) <= 0)
+                continue;
+            srows[n_srows].call_id = rec->call_id;
+            srows[n_srows].text = srow_text[n_srows];
+            srows[n_srows].undo_state = rec->used ? CHAT_UNDO_DONE : CHAT_UNDO_SHOWN;
+            n_srows++;
+        }
+    }
+    chat_rebuild_replay_settings(&d->msg_list, &d->conv, d->thinking_history,
                         d->thinking_cap,
                         d->active_state ? &d->active_state->run_log : NULL,
-                        d->active_state ? &d->active_state->batches : NULL);
+                        d->active_state ? &d->active_state->batches : NULL,
+                        srows, n_srows);
 
     if (d->hChatList) {
         chat_listview_invalidate(d->hChatList);

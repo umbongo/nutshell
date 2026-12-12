@@ -204,6 +204,61 @@ int chat_msg_set_note(ChatMsgItem *item, const char *note)
     return 0;
 }
 
+void chat_msg_set_settings(ChatMsgItem *item, int tone, const char *opening)
+{
+    if (!item || item->type != CHAT_ITEM_COMMAND) return;
+    item->u.cmd.settings = 1;
+    item->u.cmd.settings_tone = tone;
+    utf8_cut_copy(item->u.cmd.settings_opening, sizeof(item->u.cmd.settings_opening),
+                  opening, 0);
+    item->dirty = 1;
+}
+
+void chat_msg_set_undo(ChatMsgItem *item, const char *call_id, int state)
+{
+    if (!item || item->type != CHAT_ITEM_STATUS) return;
+    if (call_id)
+        utf8_cut_copy(item->u.status.undo_call_id, sizeof(item->u.status.undo_call_id),
+                      call_id, 0);
+    item->u.status.undo_state = state;
+    item->dirty = 1;
+}
+
+ChatMsgItem *chat_msg_find_undo(const ChatMsgList *list, const char *call_id)
+{
+    if (!list || !call_id || !call_id[0]) return NULL;
+    for (ChatMsgItem *it = list->head; it; it = it->next)
+        if (it->type == CHAT_ITEM_STATUS && strcmp(it->u.status.undo_call_id, call_id) == 0)
+            return it;
+    return NULL;
+}
+
+const char *chat_settings_chip_label(int outcome)
+{
+    switch ((ToolDecision)outcome) {
+    case TOOL_DECISION_APPROVED:  return "applied";
+    case TOOL_DECISION_PENDING:   return "waiting";
+    case TOOL_DECISION_EXPIRED:   return "expired, not applied";
+    case TOOL_DECISION_CANCELLED: return "cancelled, not applied";
+    default:                      return "not applied";
+    }
+}
+
+const char *chat_card_deny_label(int settings)
+{
+    return settings ? "Don't apply" : "Deny all";
+}
+
+int chat_card_run_label(int settings, int checked, char *buf, size_t cap)
+{
+    if (!buf || cap == 0) return 0;
+    int w = settings ? snprintf(buf, cap, "Apply")
+                     : snprintf(buf, cap, "Run %d selected", checked);
+    if (w < 0) { buf[0] = '\0'; return 0; }
+    if ((size_t)w >= cap) return (int)(cap - 1);
+    return w;
+}
+
 void chat_msg_set_reason(ChatMsgItem *item, const char *reason)
 {
     if (!item || item->type != CHAT_ITEM_COMMAND) return;
@@ -694,6 +749,9 @@ void chat_msg_append_batch_items(ChatMsgList *list, const CmdBatch *batch)
         chat_msg_set_note(item, e->note);
         /* A tool call's row (outcome PENDING until its slot is answered). */
         if (e->tool) chat_msg_set_tool(item, 1);
+        /* A change_settings card keeps its look and its opening line. */
+        if (e->tool && batch->settings_card)
+            chat_msg_set_settings(item, batch->settings_tone, batch->settings_opening);
         /* Approved/denied as the click left them (APPROVED, EXECUTING and
          * COMPLETED read approved, DENIED denied), whether or not the card
          * is still up. */

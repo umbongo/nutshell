@@ -20,6 +20,8 @@ static AiSettingsEnv t_env(void)
     return env;
 }
 
+#define T_GEN 7u   /* the session generation every test plan is built for */
+
 static CmdPolicy tpol(int level, int auto_on)
 {
     CmdPolicy p = cmd_policy_default();
@@ -62,6 +64,8 @@ static int t_plan(const char *json, const Settings *cur, CmdPolicy live, AiSetti
     char err[160];
     AiSettingsCtx ctx;
     AiSettingsEnv env = t_env();
+    memset(&ctx, 0, sizeof ctx);
+    ctx.session_gen = T_GEN;
     ctx.live = live;
     ctx.attended = 0;
     ctx.displayed = 1;
@@ -501,7 +505,7 @@ int test_ais_undo_plan_skips_changed(void)
         AiSettingsUndoPlan u;
         char row[300];
         if (r) {
-            ASSERT_EQ(ai_settings_undo_plan(r, s, cmd_policy_default(), &u), 2);
+            ASSERT_EQ(ai_settings_undo_plan(r, s, cmd_policy_default(), T_GEN, &u), 2);
             ASSERT_EQ(u.items[0].skip, 0);
             ASSERT_EQ(u.items[1].skip, 0);
             ai_settings_undo_row(&u, row, sizeof row);
@@ -509,7 +513,7 @@ int test_ais_undo_plan_skips_changed(void)
 
             /* the user changed the colour scheme since: skipped, and the row says so */
             set_s(s, "colour_scheme", "Onyx Dark");
-            ASSERT_EQ(ai_settings_undo_plan(r, s, cmd_policy_default(), &u), 1);
+            ASSERT_EQ(ai_settings_undo_plan(r, s, cmd_policy_default(), T_GEN, &u), 1);
             ASSERT_EQ(u.items[0].skip, 0);
             ASSERT_EQ(u.items[1].skip, 1);
             ai_settings_undo_row(&u, row, sizeof row);
@@ -517,7 +521,7 @@ int test_ais_undo_plan_skips_changed(void)
 
             /* both changed since: nothing to undo, and the row says so */
             set_i(s, "font_size", 12);
-            ASSERT_EQ(ai_settings_undo_plan(r, s, cmd_policy_default(), &u), 0);
+            ASSERT_EQ(ai_settings_undo_plan(r, s, cmd_policy_default(), T_GEN, &u), 0);
             ai_settings_undo_row(&u, row, sizeof row);
             ASSERT_TRUE(has(row, "Font Size changed since, left as it is"));
             ASSERT_TRUE(has(row, "Colour Scheme changed since, left as it is"));
@@ -550,7 +554,7 @@ int test_ais_undo_plan_confirm(void)
         ASSERT_NOT_NULL(r);
         AiSettingsUndoPlan u;
         if (r) {
-            ASSERT_EQ(ai_settings_undo_plan(r, s, cmd_policy_default(), &u), 1);
+            ASSERT_EQ(ai_settings_undo_plan(r, s, cmd_policy_default(), T_GEN, &u), 1);
             ASSERT_EQ(u.needs_confirm, 1);
             /* restoring it is also a widening: it never applies silently */
             ASSERT_EQ(u.widens, 1);
@@ -572,7 +576,7 @@ int test_ais_undo_plan_confirm(void)
             AiSettingsUndoRec *r2 = ai_settings_undo_find(log2, "c2");
             ASSERT_NOT_NULL(r2);
             if (r2) {
-                ASSERT_EQ(ai_settings_undo_plan(r2, s, cmd_policy_default(), &u), 1);
+                ASSERT_EQ(ai_settings_undo_plan(r2, s, cmd_policy_default(), T_GEN, &u), 1);
                 ASSERT_EQ(u.needs_confirm, 0);
                 ASSERT_EQ(u.widens, 0);
                 char w[600];
@@ -604,9 +608,9 @@ int test_ais_undo_used_once(void)
         ASSERT_NOT_NULL(r);
         AiSettingsUndoPlan u;
         if (r) {
-            ASSERT_EQ(ai_settings_undo_plan(r, s, cmd_policy_default(), &u), 1);
+            ASSERT_EQ(ai_settings_undo_plan(r, s, cmd_policy_default(), T_GEN, &u), 1);
             r->used = 1;
-            ASSERT_EQ(ai_settings_undo_plan(r, s, cmd_policy_default(), &u), 0);
+            ASSERT_EQ(ai_settings_undo_plan(r, s, cmd_policy_default(), T_GEN, &u), 0);
             ASSERT_EQ(u.n, 0);
             char row[200];
             ai_settings_undo_row(&u, row, sizeof row);
@@ -646,7 +650,7 @@ int test_ais_undo_write(void)
         AiSettingsUndoPlan u;
         if (r) {
             /* the session policy is live: Unknown, as the change set it */
-            ASSERT_EQ(ai_settings_undo_plan(r, s, tpol(CMD_UNKNOWN, 0), &u), 3);
+            ASSERT_EQ(ai_settings_undo_plan(r, s, tpol(CMD_UNKNOWN, 0), T_GEN, &u), 3);
             ASSERT_EQ(u.has_live, 1);
             ASSERT_EQ(u.live_to.allowed, CMD_READ);
             ASSERT_EQ(cmd_policy_auto_on(u.live_to), 0);
@@ -658,7 +662,7 @@ int test_ais_undo_write(void)
 
             /* the live policy changed since: that item is skipped, not live */
             set_i(s, "font_size", 14);
-            ASSERT_EQ(ai_settings_undo_plan(r, s, tpol(CMD_CRITICAL, 0), &u), 1);
+            ASSERT_EQ(ai_settings_undo_plan(r, s, tpol(CMD_CRITICAL, 0), T_GEN, &u), 1);
             ASSERT_EQ(u.has_live, 0);
         }
         free(log);
@@ -693,7 +697,7 @@ int test_ais_undo_outside_token_list(void)
         ASSERT_NOT_NULL(r);
         AiSettingsUndoPlan u;
         if (r) {
-            ASSERT_EQ(ai_settings_undo_plan(r, s, cmd_policy_default(), &u), 2);
+            ASSERT_EQ(ai_settings_undo_plan(r, s, cmd_policy_default(), T_GEN, &u), 2);
             ASSERT_EQ(ai_settings_undo_write(&u, s), 2);
             ASSERT_STR_EQ(s->ai_search_provider, "custom");
             ASSERT_EQ(s->voice_ptt_key, 99);
@@ -754,5 +758,149 @@ int test_ais_text_not_applied_note(void)
     ASSERT_TRUE(ai_settings_not_applied_note(&req, TOOL_DECISION_NOT_APPROVED, small, sizeof small) < (int)sizeof small);
     ASSERT_TRUE(ai_settings_not_applied_note(NULL, TOOL_DECISION_NONE, out, sizeof out) > 0);
     ASSERT_STR_EQ(out, "Not applied: nothing was changed.");
+    TEST_END();
+}
+
+/* ---- Task 8: the Undo record belongs to one session -------------------------- */
+
+int test_ais_undo_other_session(void)
+{
+    TEST_BEGIN();
+    Settings *s = t_settings();
+    AiSettingsUndoLog *log = (AiSettingsUndoLog *)calloc(1, sizeof *log);
+    ASSERT_NOT_NULL(s);
+    ASSERT_NOT_NULL(log);
+    if (s && log) {
+        set_i(s, "font_size", 10);
+        AiSettingsPlan p;
+        ASSERT_EQ(t_plan("{\"changes\":[{\"key\":\"font_size\",\"value\":14},"
+                         "{\"key\":\"session_approval\",\"value\":{\"level\":\"write\"}}]}",
+                         s, tpol(CMD_READ, 0), &p), 2);
+        mark_applied(&p);
+        ASSERT_EQ(ai_settings_undo_record(log, "c1", &p), 2);
+        set_i(s, "font_size", 14);
+        AiSettingsUndoRec *r = ai_settings_undo_find(log, "c1");
+        ASSERT_NOT_NULL(r);
+        AiSettingsUndoPlan u;
+        char row[400];
+        if (r) {
+            ASSERT_EQ(r->session_gen, T_GEN);
+            /* the same session: both restore, the live item is the caller's */
+            ASSERT_EQ(ai_settings_undo_plan(r, s, tpol(CMD_WRITE, 0), T_GEN, &u), 2);
+            ASSERT_EQ(u.has_live, 1);
+            /* another session is displayed (its policy happens to equal the change's value):
+             * the live item is left alone and the row says why; the font still goes back */
+            ASSERT_EQ(ai_settings_undo_plan(r, s, tpol(CMD_WRITE, 0), T_GEN + 1u, &u), 1);
+            ASSERT_EQ(u.has_live, 0);
+            ASSERT_EQ(u.items[1].skip, 1);
+            ai_settings_undo_row(&u, row, sizeof row);
+            ASSERT_TRUE(has(row, "Undone: Font Size 14 -> 10"));
+            ASSERT_TRUE(has(row, "belongs to another session, left as it is"));
+            ASSERT_TRUE(!has(row, "changed since"));
+            ASSERT_EQ(ai_settings_undo_write(&u, s), 1);
+            ASSERT_EQ(s->font_size, 10);
+        }
+        free(log);
+        free(s);
+    }
+    TEST_END();
+}
+
+int test_ais_undo_duplicate_call_id_replaces(void)
+{
+    TEST_BEGIN();
+    Settings *s = t_settings();
+    AiSettingsUndoLog *log = (AiSettingsUndoLog *)calloc(1, sizeof *log);
+    ASSERT_NOT_NULL(s);
+    ASSERT_NOT_NULL(log);
+    if (s && log) {
+        set_i(s, "font_size", 10);
+        AiSettingsPlan p;
+        ASSERT_EQ(t_plan("{\"changes\":[{\"key\":\"font_size\",\"value\":14}]}", s, cmd_policy_default(), &p), 1);
+        mark_applied(&p);
+        ASSERT_EQ(ai_settings_undo_record(log, "dup", &p), 1);
+        ASSERT_EQ(ai_settings_undo_record(log, "other", &p), 1);
+        AiSettingsUndoRec *first = ai_settings_undo_find(log, "dup");
+        ASSERT_NOT_NULL(first);
+        if (first) first->used = 1;
+        /* the same id again (a model that reuses ids): one record, the newer, unused */
+        set_i(s, "font_size", 14);
+        ASSERT_EQ(t_plan("{\"changes\":[{\"key\":\"font_size\",\"value\":18}]}", s, cmd_policy_default(), &p), 1);
+        mark_applied(&p);
+        ASSERT_EQ(ai_settings_undo_record(log, "dup", &p), 1);
+        ASSERT_EQ(log->n, 2);
+        int count = 0;
+        for (int i = 0; i < log->n; i++)
+            if (strcmp(log->recs[i].call_id, "dup") == 0) count++;
+        ASSERT_EQ(count, 1);
+        AiSettingsUndoRec *r = ai_settings_undo_find(log, "dup");
+        ASSERT_NOT_NULL(r);
+        if (r) {
+            ASSERT_EQ(r->used, 0);
+            ASSERT_EQ(r->items[0].new_v.i, 18);
+        }
+        free(log);
+        free(s);
+    }
+    TEST_END();
+}
+
+int test_ais_undo_gate_and_status_texts(void)
+{
+    TEST_BEGIN();
+    ASSERT_EQ((int)ai_settings_undo_gate(0, 1, 1, 1), (int)AIS_UNDO_OK);
+    ASSERT_EQ((int)ai_settings_undo_gate(1, 1, 1, 1), (int)AIS_UNDO_SETTINGS_OPEN);
+    ASSERT_EQ((int)ai_settings_undo_gate(0, 0, 1, 1), (int)AIS_UNDO_SWITCH_OFF);
+    ASSERT_EQ((int)ai_settings_undo_gate(0, 1, 0, 1), (int)AIS_UNDO_AI_OFF);
+    ASSERT_EQ((int)ai_settings_undo_gate(0, 1, 1, 0), (int)AIS_UNDO_GONE);
+    /* the AI assistant off outranks everything: nothing of it runs */
+    ASSERT_EQ((int)ai_settings_undo_gate(1, 0, 0, 0), (int)AIS_UNDO_AI_OFF);
+    ASSERT_STR_EQ(ai_settings_undo_status_text(AIS_UNDO_SETTINGS_OPEN),
+                  "Not undone: the Settings window is open. Close it and press Undo again.");
+    ASSERT_TRUE(has(ai_settings_undo_status_text(AIS_UNDO_SWITCH_OFF), "Let the AI change settings"));
+    ASSERT_TRUE(has(ai_settings_undo_status_text(AIS_UNDO_AI_OFF), "AI assistant is off"));
+    ASSERT_TRUE(has(ai_settings_undo_status_text(AIS_UNDO_GONE), "no longer"));
+    ASSERT_TRUE(has(ai_settings_undo_status_text(AIS_UNDO_DECLINED), "left as it is"));
+    ASSERT_TRUE(has(ai_settings_undo_status_text(AIS_UNDO_NOT_SAVED), "could not be saved"));
+    ASSERT_TRUE(has(ai_settings_undo_status_text(AIS_UNDO_MOVED), "Press Undo again"));
+    ASSERT_TRUE(ai_settings_undo_status_text(AIS_UNDO_OK)[0] == '\0');
+    TEST_END();
+}
+
+int test_ais_undo_rec_text(void)
+{
+    TEST_BEGIN();
+    Settings *s = t_settings();
+    AiSettingsUndoLog *log = (AiSettingsUndoLog *)calloc(1, sizeof *log);
+    ASSERT_NOT_NULL(s);
+    ASSERT_NOT_NULL(log);
+    if (s && log) {
+        set_i(s, "font_size", 10);
+        AiSettingsPlan p;
+        ASSERT_EQ(t_plan("{\"changes\":[{\"key\":\"font_size\",\"value\":14}]}", s, cmd_policy_default(), &p), 1);
+        mark_applied(&p);
+        ASSERT_EQ(ai_settings_undo_record(log, "c1", &p), 1);
+        AiSettingsUndoRec *r = ai_settings_undo_find(log, "c1");
+        ASSERT_NOT_NULL(r);
+        char row[300];
+        if (r) {
+            ASSERT_TRUE(ai_settings_undo_rec_text(r, row, sizeof row) > 0);
+            ASSERT_STR_EQ(row, "Settings changed: Font Size 10 -> 14");
+            /* the same words as the live row */
+            char live[300];
+            ai_settings_changed_row(&p, live, sizeof live);
+            ASSERT_STR_EQ(row, live);
+            /* used without words: still the change's row; with words: what Undo did */
+            r->used = 1;
+            ai_settings_undo_rec_text(r, row, sizeof row);
+            ASSERT_STR_EQ(row, "Settings changed: Font Size 10 -> 14");
+            snprintf(r->done_text, sizeof r->done_text, "%s", "Undone: Font Size 14 -> 10");
+            ai_settings_undo_rec_text(r, row, sizeof row);
+            ASSERT_STR_EQ(row, "Undone: Font Size 14 -> 10");
+        }
+        ASSERT_EQ(ai_settings_undo_rec_text(NULL, row, sizeof row), 0);
+        free(log);
+        free(s);
+    }
     TEST_END();
 }

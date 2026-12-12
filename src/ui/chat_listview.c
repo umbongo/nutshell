@@ -196,6 +196,11 @@ static const char *CHATLIST_CLASS = "NutshellChatList";
 #define clv_read_btn_shown(it) \
     ((it)->u.ai.turn_btn && (it)->id >= 0 && (it)->id < CLV_ITEM_ID_LIMIT)
 #define CLV_READ_BTN_ID(iid)      (CLV_READ_BTN_BASE + (iid))
+/*   Undo button on a "Settings changed" row -> CLV_UNDO_BTN_ID(item id)
+ *                          = 0x70000000 + item id; tested BEFORE the read
+ *                          range (its decode has no upper bound). */
+#define CLV_UNDO_BTN_BASE         0x70000000
+#define CLV_UNDO_BTN_ID(iid)      (CLV_UNDO_BTN_BASE + (iid))
 
 /* Geometry for the empty/no-key/no-session state, shared by
  * paint_empty_state() and chatlv_empty_state_hit()/
@@ -324,6 +329,46 @@ static int clv_status_text_w(const ChatListView *lv, int width)
 {
     int text_w = width - 4 * ns_scale(BASE_SIDE_PAD, CLV_DPI(lv));
     return text_w < 40 ? 40 : text_w;
+}
+
+/* The Undo button of a "Settings changed" row (small, at the row's right). */
+static int clv_undo_shown(const ChatMsgItem *item)
+{
+    return item->type == CHAT_ITEM_STATUS &&
+           item->u.status.undo_state == CHAT_UNDO_SHOWN &&
+           item->id >= 0 && item->id < CLV_ITEM_ID_LIMIT;
+}
+
+static int clv_undo_btn_w(const ChatListView *lv)
+{
+    return ns_scale(SZ_ICON * 2 + SP_SM, CLV_DPI(lv));
+}
+
+static int clv_undo_btn_h(const ChatListView *lv)
+{
+    return ns_scale(SZ_TAG_H, CLV_DPI(lv));
+}
+
+/* A status row's text width: the row's, less the Undo button and its gap. */
+static int clv_status_item_w(const ChatListView *lv, const ChatMsgItem *item, int width)
+{
+    int w = clv_status_text_w(lv, width);
+    if (clv_undo_shown(item)) {
+        w -= clv_undo_btn_w(lv) + ns_scale(SP_SM, CLV_DPI(lv));
+        if (w < 40) w = 40;
+    }
+    return w;
+}
+
+/* A status row's height: its text and 8 px of slack, never under the button's. */
+static int clv_status_item_h(const ChatListView *lv, const ChatMsgItem *item, int text_h)
+{
+    int h = text_h + ns_scale(8, CLV_DPI(lv));
+    if (clv_undo_shown(item)) {
+        int bh = clv_undo_btn_h(lv) + ns_scale(SP_XS, CLV_DPI(lv));
+        if (h < bh) h = bh;
+    }
+    return h;
 }
 
 static int clv_ai_text_w(const ChatListView *lv, int width)
@@ -1734,9 +1779,10 @@ static int measure_item(ChatListView *lv, HDC hdc, ChatMsgItem *item,
     case CHAT_ITEM_STATUS:
         /* The plain layouter in the small font at clv_status_text_w(), the
          * width paint_status_item() uses, plus 8 px of slack. */
-        return clv_plain_height(lv, hdc, item->text,
-                                clv_status_text_w(lv, width), clv_small(lv))
-               + ns_scale(8, CLV_DPI(lv));
+        return clv_status_item_h(lv, item,
+                                 clv_plain_height(lv, hdc, item->text,
+                                                  clv_status_item_w(lv, item, width),
+                                                  clv_small(lv)));
 
     default:
         return lv->msg_gap;
@@ -2728,7 +2774,8 @@ static void settled_row_geometry(ChatListView *lv, HDC hdc, ChatMsgItem *item,
         /* A tool call's row: the outcome of the decision slot, not a run
          * state (nothing is ever sent to the terminal for it). */
         const ToolDecision outcome = (ToolDecision)item->u.cmd.tool_outcome;
-        g->label = tool_decision_row_label(outcome);
+        g->label = item->u.cmd.settings ? chat_settings_chip_label((int)outcome)
+                                        : tool_decision_row_label(outcome);
         if (outcome == TOOL_DECISION_APPROVED)
             g->intent = CHAT_CMD_INTENT_INFO;
         else if (outcome == TOOL_DECISION_EXPIRED ||
@@ -3039,8 +3086,14 @@ static int paint_cmd_container(ChatListView *lv, HDC hdc, ChatMsgItem *first,
     DeleteObject(bg_br);
 
     /* Border */
+    /* A settings card that lets the AI do more (tier C) carries the warning
+     * intent: its border and header. Any other card is the ordinary one. */
+    const int settings_card = g.first && g.first->u.cmd.tool && g.first->u.cmd.settings;
+    const int warn_card = settings_card &&
+                          g.first->u.cmd.settings_tone == CHAT_SETTINGS_TONE_WIDENS;
     HPEN border_pen = CreatePen(PS_SOLID, g.border_w,
-                                RGB_FROM_THEME(tc->cmd_border));
+                                warn_card ? RGB_FROM_THEME(tok->warning.base)
+                                          : RGB_FROM_THEME(tc->cmd_border));
     HGDIOBJ old_pen = SelectObject(hdc, border_pen);
     HGDIOBJ old_br  = SelectObject(hdc, GetStockObject(NULL_BRUSH));
     RoundRect(hdc, box.left, box.top, box.right, box.bottom, corner, corner);
@@ -3057,11 +3110,12 @@ static int paint_cmd_container(ChatListView *lv, HDC hdc, ChatMsgItem *first,
                         g.layout.header.x + g.layout.header.w,
                         g.layout.header.y + g.layout.header.h };
         char hdr_buf[64];
-        chat_card_header_text(g.first && g.first->u.cmd.tool ? "tool call" : NULL,
+        chat_card_header_text(settings_card ? "settings change"
+                              : (g.first && g.first->u.cmd.tool ? "tool call" : NULL),
                               g.n, g.held_count, g.quoted_count,
                               hdr_buf, sizeof(hdr_buf));
 
-        SetTextColor(hdc, RGB_FROM_THEME(tok->text_main));
+        SetTextColor(hdc, RGB_FROM_THEME(warn_card ? tok->warning.base : tok->text_main));
         HGDIOBJ hf = SelectObject(hdc, lv->hBoldFont ? lv->hBoldFont
                                        : GetStockObject(DEFAULT_GUI_FONT));
         RECT calc_rc = hdr_rc;
@@ -3070,6 +3124,23 @@ static int paint_cmd_container(ChatListView *lv, HDC hdc, ChatMsgItem *first,
         draw_text_utf8(hdc, hdr_buf, &hdr_rc,
                        DT_SINGLELINE | DT_VCENTER | DT_NOPREFIX | DT_LEFT);
         SelectObject(hdc, hf);
+
+        if (warn_card && g.first->u.cmd.settings_opening[0]) {
+            /* The opening line ("This lets the AI do more:") beside the title,
+             * in the warning colour; the details popup holds it whole. */
+            char open_buf[sizeof(g.first->u.cmd.settings_opening) + 8];
+            snprintf(open_buf, sizeof(open_buf), " \xE2\x80\x94 %s",
+                     g.first->u.cmd.settings_opening);
+            RECT open_rc = hdr_rc;
+            open_rc.left = calc_rc.right;
+            SetTextColor(hdc, RGB_FROM_THEME(tok->warning.base));
+            HGDIOBJ of = SelectObject(hdc, lv->hFont ? lv->hFont
+                                           : GetStockObject(DEFAULT_GUI_FONT));
+            draw_text_utf8(hdc, open_buf, &open_rc,
+                           DT_SINGLELINE | DT_VCENTER | DT_NOPREFIX | DT_LEFT
+                           | DT_END_ELLIPSIS);
+            SelectObject(hdc, of);
+        }
 
         if (g.held_count > 0) {
             RECT reason_rc = hdr_rc;
@@ -3140,12 +3211,13 @@ static int paint_cmd_container(ChatListView *lv, HDC hdc, ChatMsgItem *first,
         SetTextColor(hdc, RGB_FROM_THEME(tok->text_main));
         HGDIOBJ df = SelectObject(hdc, lv->hSmallFont ? lv->hSmallFont
                                        : GetStockObject(DEFAULT_GUI_FONT));
-        DrawTextA(hdc, "Deny all", -1, &deny_rc,
+        DrawTextA(hdc, chat_card_deny_label(settings_card), -1, &deny_rc,
                   DT_CENTER | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX);
         SelectObject(hdc, df);
 
         char run_label[32];
-        snprintf(run_label, sizeof(run_label), "Run %d selected", g.checked_count);
+        (void)chat_card_run_label(settings_card, g.checked_count, run_label,
+                                  sizeof(run_label));
         NsBtnState run_state = g.run_enabled
             ? (NsBtnState)ns_hover_state_for(&lv->hover,
                             CLV_CMD_CARD_HIT_ID(container_idx, HIT_RUN_SELECTED))
@@ -3184,10 +3256,28 @@ static int paint_status_item(ChatListView *lv, HDC hdc, ChatMsgItem *item,
     HFONT f = clv_small(lv);
     int text_h = md_render_ex(hdc, item->text ? item->text : "",
                               rc->left + side_pad, rc->top,
-                              clv_status_text_w(lv, cw), f, f, f, lv->theme,
+                              clv_status_item_w(lv, item, cw), f, f, f, lv->theme,
                               MD_MODE_PLAIN, 1, RGB_FROM_THEME(tc->status_text),
                               NULL, &prc);
-    item->painted_height = text_h + ns_scale(8, CLV_DPI(lv));
+    item->painted_height = clv_status_item_h(lv, item, text_h);
+
+    /* The Undo button of a "Settings changed" row, at the row's right (the
+     * hit is recorded here, like the Read aloud glyph's). Hover through
+     * ns_hover; no hit is recorded where the table is full. */
+    if (clv_undo_shown(item) && lv->n_undo_hits < CLV_READ_HITS_MAX) {
+        const ThemeTokens *tok = ns_tokens();
+        const int dpi = CLV_DPI(lv);
+        RECT brc;
+        brc.right = rc->right - side_pad;
+        brc.left = brc.right - clv_undo_btn_w(lv);
+        brc.top = rc->top + ns_scale(1, dpi);
+        brc.bottom = brc.top + clv_undo_btn_h(lv);
+        NsBtnState st = (NsBtnState)ns_hover_state_for(&lv->hover, CLV_UNDO_BTN_ID(item->id));
+        ns_draw_button(hdc, &brc, &tok->raised, st, 0, "Undo", lv->hSmallFont, dpi);
+        lv->undo_hits[lv->n_undo_hits].item_id = item->id;
+        lv->undo_hits[lv->n_undo_hits].rc = brc;
+        lv->n_undo_hits++;
+    }
     return rc->bottom - rc->top;
 }
 
@@ -3621,6 +3711,7 @@ static void paint_frame(ChatListView *lv, HDC hdc)
     /* Copy glyphs on code blocks are re-recorded by this paint. */
     clv_code_hits_clear(lv);
     lv->n_read_hits = 0;
+    lv->n_undo_hits = 0;
     lv->sticky_bottom = 0;
 
     /* Character selection: every item's runs are re-recorded by this paint
@@ -4110,6 +4201,27 @@ static int chatlv_read_hit_at(const ChatListView *lv, int mx, int my,
     return chatlv_read_rect_at(lv, mx, my, 0, out_rc);
 }
 
+/* The Undo button under (mx, my): its item id, or -1. */
+static int chatlv_undo_hit_at(const ChatListView *lv, int mx, int my, RECT *out_rc)
+{
+    if (my < lv->sticky_bottom) return -1;
+    for (int i = 0; i < lv->n_undo_hits; i++) {
+        const RECT *r = &lv->undo_hits[i].rc;
+        if (mx >= r->left && mx < r->right && my >= r->top && my < r->bottom) {
+            if (out_rc) *out_rc = *r;
+            return lv->undo_hits[i].item_id;
+        }
+    }
+    return -1;
+}
+
+/* Ask the panel to undo the settings change `item_id`'s row names. */
+static void chatlv_undo_post(const ChatListView *lv, int item_id)
+{
+    PostMessage(GetParent(lv->hwnd), WM_COMMAND,
+                MAKEWPARAM(IDC_CMD_SETTINGS_UNDO, 0), (LPARAM)item_id);
+}
+
 /* Ask the panel to read (or stop reading) item_id's turn. */
 static void chatlv_read_post(const ChatListView *lv, int item_id)
 {
@@ -4242,6 +4354,16 @@ static int chatlv_hover_hit(ChatListView *lv, int mx, int my, RECT *out_rc)
         }
     }
 
+    /* Undo button on a "Settings changed" row */
+    {
+        RECT urc;
+        int uid = chatlv_undo_hit_at(lv, mx, my, &urc);
+        if (uid >= 0) {
+            if (out_rc) *out_rc = urc;
+            return CLV_UNDO_BTN_ID(uid);
+        }
+    }
+
     /* Read aloud button under a finished turn */
     {
         RECT rrc;
@@ -4280,7 +4402,18 @@ static int chatlv_hover_rect_for_id(ChatListView *lv, int id, RECT *out)
 {
     if (id < 0) return 0;
 
-    /* Before the code-copy decode below, which has no upper bound. */
+    /* Before the read and code-copy decodes below, which have no upper bound. */
+    if (id >= CLV_UNDO_BTN_BASE) {
+        int item_id = id - CLV_UNDO_BTN_BASE;
+        for (int i = 0; i < lv->n_undo_hits; i++) {
+            if (lv->undo_hits[i].item_id == item_id) {
+                *out = lv->undo_hits[i].rc;
+                return 1;
+            }
+        }
+        return 0;
+    }
+
     if (id >= CLV_READ_BTN_BASE) {
         int item_id = id - CLV_READ_BTN_BASE;
         for (int i = 0; i < lv->n_read_hits; i++) {
@@ -4501,6 +4634,15 @@ static int on_lbuttondown(ChatListView *lv, int mx, int my)
         if (code_hit) {
             if (code_hit->text && code_hit->len > 0)
                 clip_copy_utf8(lv->hwnd, code_hit->text, code_hit->len);
+            return 1;
+        }
+    }
+
+    /* Undo on a "Settings changed" row: tell the panel and consume the click. */
+    {
+        int undo_item = chatlv_undo_hit_at(lv, mx, my, NULL);
+        if (undo_item >= 0) {
+            chatlv_undo_post(lv, undo_item);
             return 1;
         }
     }

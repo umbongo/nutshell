@@ -116,12 +116,17 @@ typedef struct AiSettingsHost {
     /* Write the plan, run Save's apply, save the file. 1 applied and saved,
      * 0 applied but not saved. */
     int  (*apply)(AiSettingsPlan *p, void *ctx);
-    /* Undo: build the plan from a record against the live Settings. */
-    int  (*undo_plan)(const AiSettingsUndoRec *r, CmdPolicy live, AiSettingsUndoPlan *out, void *ctx);
+    /* Undo: build the plan from a record against the live Settings. `live` is the
+     * displayed session's policy and `session_gen` its generation: a record made
+     * under another one leaves the live session item alone. */
+    int  (*undo_plan)(const AiSettingsUndoRec *r, CmdPolicy live, unsigned session_gen,
+                      AiSettingsUndoPlan *out, void *ctx);
     /* Undo: write it, run Save's apply, save. 1 saved, 0 not saved. */
     int  (*undo_apply)(const AiSettingsUndoPlan *u, void *ctx);
     /* 1 while the Settings dialog is open. */
     int  (*settings_open)(void *ctx);
+    /* 1 while the AI assistant is on (Undo is refused when it is not). */
+    int  (*ai_enabled)(void *ctx);
     /* "<profile> (<host>)" of the displayed session, "" when none. */
     void (*session_label)(char *out, size_t cap, void *ctx);
     /* The configured AI provider id. */
