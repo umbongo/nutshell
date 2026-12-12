@@ -471,7 +471,7 @@ static void settings_apply_and_report(AiChatData *d, AiSessionState *owner, unsi
         now.displayed = disp;
         now.enabled = d->settings_tool_enabled;
         now.settings_open = host.settings_open ? host.settings_open(host.ctx) : 0;
-        now.session_gen = d->session_gen;
+        now.session_serial = ai_session_serial(owner);
         (void)host.recheck(plan, &now, host.ctx);
     }
     int n_nonlive = 0, has_live = 0;
@@ -493,7 +493,7 @@ static void settings_apply_and_report(AiChatData *d, AiSessionState *owner, unsi
         for (int i = 0; i < plan->n && i < AIS_CHANGES_MAX; i++)
             if (plan->items[i].outcome == AIS_OUT_PENDING && plan->items[i].e &&
                 plan->items[i].e->live) { li = &plan->items[i]; break; }
-        if (li && owner == d->active_state && d->session_gen == plan->session_gen &&
+        if (li && owner == d->active_state && ai_session_serial(owner) == plan->session_serial &&
             policy_same(d->approval_q.policy, li->old_v.p)) {
             ai_chat_apply_policy_change(d, li->new_v.p);
             ai_settings_plan_set_live(plan, 1, NULL);
@@ -570,7 +570,7 @@ static void on_settings_decide(AiChatData *d, AiToolDecideMsg *m, AiStream *stre
     ctx.displayed = displayed;
     ctx.enabled = d->settings_tool_enabled;   /* the stream's registry may be older than the switch */
     ctx.settings_open = host->settings_open ? host->settings_open(host->ctx) : 0;
-    ctx.session_gen = d->session_gen;
+    ctx.session_serial = ai_session_serial(owner);
 
     AiSettingsPlan *plan = (AiSettingsPlan *)calloc(1, sizeof(*plan));
     if (!plan) {

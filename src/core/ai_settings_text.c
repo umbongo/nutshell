@@ -610,7 +610,6 @@ int ai_settings_undo_record(AiSettingsUndoLog *log, const char *call_id, const A
     }
     AiSettingsUndoRec *r = &log->recs[log->n++];
     memset(r, 0, sizeof *r);
-    r->session_gen = p->session_gen;
     (void)snprintf(r->call_id, sizeof r->call_id, "%s", call_id);
     for (int i = 0, pn = clamp_n(p->n); i < pn && r->n < AIS_CHANGES_MAX; i++) {
         const AiSettingsPlanItem *it = &p->items[i];
@@ -667,7 +666,7 @@ int ai_settings_undo_rec_text(const AiSettingsUndoRec *r, char *out, size_t cap)
 }
 
 int ai_settings_undo_plan(const AiSettingsUndoRec *r, const Settings *cur, CmdPolicy live,
-                          unsigned session_gen, AiSettingsUndoPlan *out)
+                          AiSettingsUndoPlan *out)
 {
     if (!out) return 0;
     memset(out, 0, sizeof *out);
@@ -680,12 +679,6 @@ int ai_settings_undo_plan(const AiSettingsUndoRec *r, const Settings *cur, CmdPo
         out->items[i].to = r->items[i].old_v;
         out->n = i + 1;
         if (!e) { out->items[i].skip = 1; continue; }
-        if (e->live && r->session_gen != session_gen) {
-            /* The record belongs to another session: the displayed policy is not its. */
-            out->items[i].skip = 1;
-            out->items[i].other_session = 1;
-            continue;
-        }
         AiSettingValue now;
         memset(&now, 0, sizeof now);
         if (e->live) {
@@ -750,8 +743,7 @@ int ai_settings_undo_row(const AiSettingsUndoPlan *u, char *out, size_t cap)
         char lab[80];
         undo_label(u->items[i].key, lab, sizeof lab);
         if (!sep) out_add(&o, "Nothing undone");
-        out_add(&o, u->items[i].other_session ? "; %s belongs to another session, left as it is"
-                                              : "; %s changed since, left as it is", lab);
+        out_add(&o, "; %s changed since, left as it is", lab);
         sep = 1;
     }
     if (!sep) out_add(&o, "Already undone.");

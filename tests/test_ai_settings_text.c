@@ -21,7 +21,7 @@ static AiSettingsEnv t_env(void)
     return env;
 }
 
-#define T_GEN 7u   /* the session generation every test plan is built for */
+#define T_GEN 7u   /* the session serial every test plan is built for */
 
 static CmdPolicy tpol(int level, int auto_on)
 {
@@ -66,7 +66,7 @@ static int t_plan(const char *json, const Settings *cur, CmdPolicy live, AiSetti
     AiSettingsCtx ctx;
     AiSettingsEnv env = t_env();
     memset(&ctx, 0, sizeof ctx);
-    ctx.session_gen = T_GEN;
+    ctx.session_serial = T_GEN;
     ctx.live = live;
     ctx.attended = 0;
     ctx.displayed = 1;
@@ -506,7 +506,7 @@ int test_ais_undo_plan_skips_changed(void)
         AiSettingsUndoPlan u;
         char row[300];
         if (r) {
-            ASSERT_EQ(ai_settings_undo_plan(r, s, cmd_policy_default(), T_GEN, &u), 2);
+            ASSERT_EQ(ai_settings_undo_plan(r, s, cmd_policy_default(), &u), 2);
             ASSERT_EQ(u.items[0].skip, 0);
             ASSERT_EQ(u.items[1].skip, 0);
             ai_settings_undo_row(&u, row, sizeof row);
@@ -514,7 +514,7 @@ int test_ais_undo_plan_skips_changed(void)
 
             /* the user changed the colour scheme since: skipped, and the row says so */
             set_s(s, "colour_scheme", "Onyx Dark");
-            ASSERT_EQ(ai_settings_undo_plan(r, s, cmd_policy_default(), T_GEN, &u), 1);
+            ASSERT_EQ(ai_settings_undo_plan(r, s, cmd_policy_default(), &u), 1);
             ASSERT_EQ(u.items[0].skip, 0);
             ASSERT_EQ(u.items[1].skip, 1);
             ai_settings_undo_row(&u, row, sizeof row);
@@ -522,7 +522,7 @@ int test_ais_undo_plan_skips_changed(void)
 
             /* both changed since: nothing to undo, and the row says so */
             set_i(s, "font_size", 12);
-            ASSERT_EQ(ai_settings_undo_plan(r, s, cmd_policy_default(), T_GEN, &u), 0);
+            ASSERT_EQ(ai_settings_undo_plan(r, s, cmd_policy_default(), &u), 0);
             ai_settings_undo_row(&u, row, sizeof row);
             ASSERT_TRUE(has(row, "Font Size changed since, left as it is"));
             ASSERT_TRUE(has(row, "Colour Scheme changed since, left as it is"));
@@ -555,7 +555,7 @@ int test_ais_undo_plan_confirm(void)
         ASSERT_NOT_NULL(r);
         AiSettingsUndoPlan u;
         if (r) {
-            ASSERT_EQ(ai_settings_undo_plan(r, s, cmd_policy_default(), T_GEN, &u), 1);
+            ASSERT_EQ(ai_settings_undo_plan(r, s, cmd_policy_default(), &u), 1);
             ASSERT_EQ(u.needs_confirm, 1);
             /* restoring it is also a widening: it never applies silently */
             ASSERT_EQ(u.widens, 1);
@@ -577,7 +577,7 @@ int test_ais_undo_plan_confirm(void)
             AiSettingsUndoRec *r2 = ai_settings_undo_find(log2, "c2");
             ASSERT_NOT_NULL(r2);
             if (r2) {
-                ASSERT_EQ(ai_settings_undo_plan(r2, s, cmd_policy_default(), T_GEN, &u), 1);
+                ASSERT_EQ(ai_settings_undo_plan(r2, s, cmd_policy_default(), &u), 1);
                 ASSERT_EQ(u.needs_confirm, 0);
                 ASSERT_EQ(u.widens, 0);
                 char w[600];
@@ -609,9 +609,9 @@ int test_ais_undo_used_once(void)
         ASSERT_NOT_NULL(r);
         AiSettingsUndoPlan u;
         if (r) {
-            ASSERT_EQ(ai_settings_undo_plan(r, s, cmd_policy_default(), T_GEN, &u), 1);
+            ASSERT_EQ(ai_settings_undo_plan(r, s, cmd_policy_default(), &u), 1);
             r->used = 1;
-            ASSERT_EQ(ai_settings_undo_plan(r, s, cmd_policy_default(), T_GEN, &u), 0);
+            ASSERT_EQ(ai_settings_undo_plan(r, s, cmd_policy_default(), &u), 0);
             ASSERT_EQ(u.n, 0);
             char row[200];
             ai_settings_undo_row(&u, row, sizeof row);
@@ -651,7 +651,7 @@ int test_ais_undo_write(void)
         AiSettingsUndoPlan u;
         if (r) {
             /* the session policy is live: Unknown, as the change set it */
-            ASSERT_EQ(ai_settings_undo_plan(r, s, tpol(CMD_UNKNOWN, 0), T_GEN, &u), 3);
+            ASSERT_EQ(ai_settings_undo_plan(r, s, tpol(CMD_UNKNOWN, 0), &u), 3);
             ASSERT_EQ(u.has_live, 1);
             ASSERT_EQ(u.live_to.allowed, CMD_READ);
             ASSERT_EQ(cmd_policy_auto_on(u.live_to), 0);
@@ -663,7 +663,7 @@ int test_ais_undo_write(void)
 
             /* the live policy changed since: that item is skipped, not live */
             set_i(s, "font_size", 14);
-            ASSERT_EQ(ai_settings_undo_plan(r, s, tpol(CMD_CRITICAL, 0), T_GEN, &u), 1);
+            ASSERT_EQ(ai_settings_undo_plan(r, s, tpol(CMD_CRITICAL, 0), &u), 1);
             ASSERT_EQ(u.has_live, 0);
         }
         free(log);
@@ -698,7 +698,7 @@ int test_ais_undo_outside_token_list(void)
         ASSERT_NOT_NULL(r);
         AiSettingsUndoPlan u;
         if (r) {
-            ASSERT_EQ(ai_settings_undo_plan(r, s, cmd_policy_default(), T_GEN, &u), 2);
+            ASSERT_EQ(ai_settings_undo_plan(r, s, cmd_policy_default(), &u), 2);
             ASSERT_EQ(ai_settings_undo_write(&u, s), 2);
             ASSERT_STR_EQ(s->ai_search_provider, "custom");
             ASSERT_EQ(s->voice_ptt_key, 99);
@@ -762,9 +762,9 @@ int test_ais_text_not_applied_note(void)
     TEST_END();
 }
 
-/* ---- Task 8: the Undo record belongs to one session -------------------------- */
+/* ---- The Undo record lives in its own session's log: a tab switch is no matter ---- */
 
-int test_ais_undo_other_session(void)
+int test_ais_undo_after_tab_switch(void)
 {
     TEST_BEGIN();
     Settings *s = t_settings();
@@ -785,21 +785,21 @@ int test_ais_undo_other_session(void)
         AiSettingsUndoPlan u;
         char row[400];
         if (r) {
-            ASSERT_EQ(r->session_gen, T_GEN);
-            /* the same session: both restore, the live item is the caller's */
-            ASSERT_EQ(ai_settings_undo_plan(r, s, tpol(CMD_WRITE, 0), T_GEN, &u), 2);
+            /* The user switched to another tab and back: the panel's session_gen moved
+             * twice, which the record never saw. Both items restore, the live one is the
+             * caller's. */
+            ASSERT_EQ(ai_settings_undo_plan(r, s, tpol(CMD_WRITE, 0), &u), 2);
             ASSERT_EQ(u.has_live, 1);
-            /* another session is displayed (its policy happens to equal the change's value):
-             * the live item is left alone and the row says why; the font still goes back */
-            ASSERT_EQ(ai_settings_undo_plan(r, s, tpol(CMD_WRITE, 0), T_GEN + 1u, &u), 1);
-            ASSERT_EQ(u.has_live, 0);
-            ASSERT_EQ(u.items[1].skip, 1);
+            ASSERT_EQ(u.items[1].skip, 0);
+            ASSERT_EQ(u.live_to.allowed, CMD_READ);
             ai_settings_undo_row(&u, row, sizeof row);
             ASSERT_TRUE(has(row, "Undone: Font Size 14 -> 10"));
-            ASSERT_TRUE(has(row, "belongs to another session, left as it is"));
+            ASSERT_TRUE(!has(row, "another session"));
             ASSERT_TRUE(!has(row, "changed since"));
             ASSERT_EQ(ai_settings_undo_write(&u, s), 1);
             ASSERT_EQ(s->font_size, 10);
+            /* the policy was moved by someone since: that item alone is left */
+            ASSERT_EQ(ai_settings_undo_plan(r, s, tpol(CMD_CRITICAL, 0), &u), 0);
         }
         free(log);
         free(s);
@@ -935,7 +935,7 @@ int test_ais_undo_levels_only_changed_categories(void)
         ASSERT_NOT_NULL(r);
         AiSettingsUndoPlan u;
         if (r) {
-            ASSERT_EQ(ai_settings_undo_plan(r, s, cmd_policy_default(), T_GEN, &u), 1);
+            ASSERT_EQ(ai_settings_undo_plan(r, s, cmd_policy_default(), &u), 1);
             ASSERT_EQ(u.items[0].skip, 0);
             ASSERT_EQ(ai_settings_undo_write(&u, s), 1);
             ASSERT_EQ((int)s->debug_levels[ai], dlog_level_from_name("info"));
@@ -982,7 +982,7 @@ int test_ais_text_loops_clamp_huge_n(void)
         if (r) {
             set_i(s, "font_size", 14);
             AiSettingsUndoPlan u;
-            ASSERT_EQ(ai_settings_undo_plan(r, s, cmd_policy_default(), T_GEN, &u), 1);
+            ASSERT_EQ(ai_settings_undo_plan(r, s, cmd_policy_default(), &u), 1);
             u.n = 0x7fffff00;
             char buf[2048];
             ASSERT_TRUE(ai_settings_undo_row(&u, buf, sizeof buf) > 0);
@@ -993,7 +993,7 @@ int test_ais_text_loops_clamp_huge_n(void)
             ASSERT_EQ(ai_settings_undo_write(&u, s), 0);
             r->n = 0x7fffff00;
             ASSERT_TRUE(ai_settings_undo_rec_text(r, buf, sizeof buf) > 0);
-            ASSERT_TRUE(ai_settings_undo_plan(r, s, cmd_policy_default(), T_GEN, &u) >= 0);
+            ASSERT_TRUE(ai_settings_undo_plan(r, s, cmd_policy_default(), &u) >= 0);
         }
         free(log);
         free(s);
@@ -1155,5 +1155,28 @@ int test_ais_text_card_rebuild_details(void)
         if (b) cmd_batch_remove(&set, b->id);
         free(s);
     }
+    TEST_END();
+}
+
+/* A session's serial is assigned once and never moves. */
+int test_ais_session_serial_stable(void)
+{
+    TEST_BEGIN();
+    AiSessionState *a = (AiSessionState *)calloc(1, sizeof *a);
+    AiSessionState *b = (AiSessionState *)calloc(1, sizeof *b);
+    ASSERT_NOT_NULL(a);
+    ASSERT_NOT_NULL(b);
+    if (a && b) {
+        unsigned sa = ai_session_serial(a), sb = ai_session_serial(b);
+        ASSERT_TRUE(sa != 0 && sb != 0 && sa != sb);
+        ASSERT_EQ(ai_session_serial(a), sa);
+        ASSERT_EQ(ai_session_serial(b), sb);
+        ASSERT_EQ(ai_session_serial(NULL), 0u);
+        /* the serial is not the panel's generation: nothing about the panel resets it */
+        ai_session_discard(a);
+        ASSERT_EQ(ai_session_serial(a), sa);
+    }
+    free(a);
+    free(b);
     TEST_END();
 }

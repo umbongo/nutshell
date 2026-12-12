@@ -963,6 +963,10 @@ typedef struct {
     struct AiSettingsUndoLog *settings_undo;  /* the Undo log (heap), NULL until
                                   * the first applied change; freed with the
                                   * session's run log */
+    unsigned serial;             /* the session's identity for a settings card:
+                                  * 0 until ai_session_serial() first assigns it,
+                                  * then never changed (unlike the panel's
+                                  * session_gen, which moves on every tab select) */
 } AiSessionState;
 
 /* Cap on unattended rounds with Auto-approve on: the batch built after
@@ -1042,6 +1046,11 @@ void ai_tool_rounds_reset(AiSessionState *s);
 /* Free the session's settings Undo log (settings_undo) and set it NULL.
  * Called beside every cmd_run_log_free() of a session. NULL-safe. */
 void ai_session_settings_undo_free(AiSessionState *s);
+
+/* The session's stable serial: assigned from a process-wide counter the first
+ * time it is asked for (never 0, never reused in this process), then the same
+ * for the life of the session. UI thread only. 0 for a NULL session. */
+unsigned ai_session_serial(AiSessionState *s);
 
 /* 1 the first time after a reset (post the ai_tool_pause_row() text), then 0.
  * NULL-safe (0). */

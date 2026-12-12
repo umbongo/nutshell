@@ -57,7 +57,7 @@ void ai_chat_on_settings_undo(AiChatData *d, int item_id)
 
     HWND hwnd = d->hwnd;
     AiSessionState *owner = d->active_state;
-    const unsigned gen = d->session_gen;
+    const unsigned gen = d->session_gen;   /* only to see the session change under a modal question */
     const AiSettingsHost host = d->settings_host;
 
     /* 1. The gate: the AI assistant, the switch, the Settings window, the record. */
@@ -77,7 +77,7 @@ void ai_chat_on_settings_undo(AiChatData *d, int item_id)
 
     /* 2. The plan, against the live values and the displayed session. */
     AiSettingsUndoPlan u;
-    const int n = host.undo_plan(rec, d->approval_q.policy, gen, &u, host.ctx);
+    const int n = host.undo_plan(rec, d->approval_q.policy, &u, host.ctx);
     if (n <= 0) {
         /* Nothing can go back (every item changed since, or another session's): say so
          * once; the record is spent, as a later Undo would find the same. */
@@ -137,7 +137,7 @@ void ai_chat_on_settings_undo(AiChatData *d, int item_id)
         /* What was asked must still be what is applied: re-plan, and ask again (by
          * pressing Undo) if the values moved so that it now widens more. */
         AiSettingsUndoPlan u2;
-        const int n2 = host.undo_plan(rec, d->approval_q.policy, gen, &u2, host.ctx);
+        const int n2 = host.undo_plan(rec, d->approval_q.policy, &u2, host.ctx);
         if (n2 <= 0 || (u2.widens && !u.widens) || (u2.needs_confirm && !u.needs_confirm)) {
             undo_log(call_id, (int)AIS_UNDO_MOVED, 0, 0);
             undo_status_row(d, AIS_UNDO_MOVED);
@@ -164,7 +164,9 @@ void ai_chat_on_settings_undo(AiChatData *d, int item_id)
     d = undo_reload(hwnd);   /* the apply re-entered the panel's setters */
     if (!d) return;
     d->undo_busy = 0;
-    if (u.has_live && d->active_state == owner && d->session_gen == gen)
+    /* The record is the owner's own, so only the owner has to be the displayed session
+     * (a tab switch away and back does not matter: the policy is the session's). */
+    if (u.has_live && d->active_state == owner)
         ai_chat_apply_policy_change(d, u.live_to);
 
     /* 5. The row: its words become the Undo row's, the button goes. */

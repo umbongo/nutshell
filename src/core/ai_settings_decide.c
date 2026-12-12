@@ -401,7 +401,7 @@ int ai_settings_plan_build(const AiSettingsRequest *req, const Settings *cur,
         return 0;
     }
     put(out->note, sizeof out->note, req->note);
-    out->session_gen = ctx->session_gen;
+    out->session_serial = ctx->session_serial;
     int n = req->n;
     if (n < 0) n = 0;
     if (n > AIS_CHANGES_MAX) n = AIS_CHANGES_MAX;
@@ -508,7 +508,7 @@ int ai_settings_plan_recheck_ctx(AiSettingsPlan *plan, const Settings *cur, cons
             put(it->reason, sizeof it->reason, whole);
             continue;
         }
-        if (it->e->live && now->session_gen != plan->session_gen) {
+        if (it->e->live && now->session_serial != plan->session_serial) {
             it->outcome = AIS_OUT_NOT_APPLIED;
             put(it->reason, sizeof it->reason, "the session changed while the card was up");
             continue;

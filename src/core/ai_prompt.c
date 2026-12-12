@@ -3170,6 +3170,17 @@ void ai_session_settings_undo_free(AiSessionState *s)
     s->settings_undo = NULL;
 }
 
+unsigned ai_session_serial(AiSessionState *s)
+{
+    static unsigned counter;
+    if (!s) return 0;
+    if (s->serial == 0) {
+        if (++counter == 0) ++counter;
+        s->serial = counter;
+    }
+    return s->serial;
+}
+
 void ai_tool_rounds_reset(AiSessionState *s)
 {
     if (!s) return;

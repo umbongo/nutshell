@@ -70,7 +70,7 @@ typedef struct AiSettingsPlan {
     AiSettingsPlanItem items[AIS_CHANGES_MAX];
     int needs_card;
     AiSettingTier tone;
-    unsigned session_gen;   /* AiSettingsCtx.session_gen when the plan was built */
+    unsigned session_serial;   /* AiSettingsCtx.session_serial when the plan was built */
     int refused_all;
     char refused_all_reason[160];
     char note[AIS_NOTE_MAX + 1];
@@ -79,9 +79,11 @@ typedef struct AiSettingsPlan {
 typedef struct {
     CmdPolicy live;
     int attended, displayed, enabled, settings_open;
-    unsigned session_gen;   /* the displayed session's generation (the panel's session_gen):
-                             * a plan keeps the one it was built for, and the live
-                             * session item is refused at Apply if it moved */
+    unsigned session_serial;   /* the session's stable serial (ai_session_serial): it never
+                             * changes for the life of the session (unlike the panel's
+                             * session_gen, which moves on every tab select). A plan keeps
+                             * the one it was built for, and the live session item is
+                             * refused at Apply if it is not that session's */
 } AiSettingsCtx;
 
 /* Returns the number of items left to apply or ask (outcome PENDING). */
@@ -95,10 +97,10 @@ int ai_settings_plan_build(const AiSettingsRequest *req, const Settings *cur,
 int ai_settings_plan_recheck(AiSettingsPlan *plan, const Settings *cur, CmdPolicy live);
 
 /* The full check at Apply, with the context as it is now (`now`: the switch,
- * Settings open, the session generation and live policy). Every PENDING item
+ * Settings open, the session serial and live policy). Every PENDING item
  * becomes NOT_APPLIED when the switch is off or Settings is open (the spec's
- * words); the live session item also when the displayed session is not the one
- * the plan was built for (session_gen) or its policy moved; any other item
+ * words); the live session item also when the session is not the one
+ * the plan was built for (session_serial) or its policy moved; any other item
  * when its live value no longer equals old_v or its tier would now be higher
  * than the card's. Returns the items still PENDING. */
 int ai_settings_plan_recheck_ctx(AiSettingsPlan *plan, const Settings *cur, const AiSettingsCtx *now);

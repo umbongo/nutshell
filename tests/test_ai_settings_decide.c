@@ -737,20 +737,20 @@ int test_ais_plan_recheck_ctx(void)
     config_default_settings(&cur);
     cur.font_size = 10;
     AiSettingsCtx ctx = d_ctx();
-    ctx.session_gen = 7;
+    ctx.session_serial = 7;
     ctx.live = pol(CMD_READ, 0);
     AiSettingsPlan plan;
     const char *req = "{\"changes\":[{\"key\":\"session_approval\",\"value\":{\"level\":\"write\"}},"
                       "{\"key\":\"font_size\",\"value\":14}]}";
     ASSERT_EQ(plan_of(req, &cur, &ctx, &plan), 2);
-    ASSERT_EQ(plan.session_gen, 7u);
+    ASSERT_EQ(plan.session_serial, 7u);
     /* unchanged: both stay pending */
     AiSettingsPlan p1 = plan;
     ASSERT_EQ(ai_settings_plan_recheck_ctx(&p1, &cur, &ctx), 2);
     /* another session with an equal policy is displayed now: the live item is refused */
     AiSettingsPlan p2 = plan;
     AiSettingsCtx now = ctx;
-    now.session_gen = 8;
+    now.session_serial = 8;
     ASSERT_EQ(ai_settings_plan_recheck_ctx(&p2, &cur, &now), 1);
     ASSERT_EQ(p2.items[0].outcome, AIS_OUT_NOT_APPLIED);
     ASSERT_TRUE(strstr(p2.items[0].reason, "session changed") != NULL);
@@ -930,5 +930,25 @@ int test_ais_tier_for_unlisted_enum_is_strictest(void)
     /* an enum with no per-token tiers keeps max(up, down) */
     AiSettingValue w1 = venum("alt_screen_wheel", "nothing");
     ASSERT_EQ(tier("alt_screen_wheel", &w1, &nowhere), AIS_TIER_B);
+    TEST_END();
+}
+
+/* A card answered after the user switched to another tab and back still applies: the
+ * live item compares the session's own serial, which a tab switch never moves. */
+int test_ais_plan_recheck_after_tab_switch(void)
+{
+    TEST_BEGIN();
+    Settings cur;
+    config_default_settings(&cur);
+    AiSettingsCtx ctx = d_ctx();
+    ctx.session_serial = 5;
+    ctx.live = pol(CMD_READ, 0);
+    AiSettingsPlan plan;
+    ASSERT_EQ(plan_of("{\"changes\":[{\"key\":\"session_approval\",\"value\":{\"level\":\"write\"}}]}",
+                      &cur, &ctx, &plan), 1);
+    /* back on the tab: the same serial, everything else as it was */
+    AiSettingsCtx now = ctx;
+    ASSERT_EQ(ai_settings_plan_recheck_ctx(&plan, &cur, &now), 1);
+    ASSERT_EQ(plan.items[0].outcome, AIS_OUT_PENDING);
     TEST_END();
 }

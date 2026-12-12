@@ -89,8 +89,6 @@ typedef struct {
     int n;
     struct { char key[64]; AiSettingValue old_v, new_v; } items[AIS_CHANGES_MAX];
     int used;   /* set by the caller after it has applied the Undo */
-    unsigned session_gen;   /* the plan's session generation: the live session item is
-                             * restored only while that same session is displayed */
     char done_text[400];    /* the row's words after Undo (set by the caller with `used`),
                              * so a rebuilt row says what Undo did */
 } AiSettingsUndoRec;
@@ -101,8 +99,9 @@ typedef struct AiSettingsUndoLog {
 } AiSettingsUndoLog;
 
 /* Records the APPLIED items of `p` (a policy item the caller applied live is
- * recorded too, once it is marked APPLIED) under `call_id`, with the plan's
- * session generation. Returns how many items were recorded; 0 records nothing.
+ * recorded too, once it is marked APPLIED) under `call_id`. The log is the
+ * owning session's own, so the live session item always belongs to the session
+ * the Undo is pressed in. Returns how many items were recorded; 0 records nothing.
  * A record with the same call id replaces the earlier one (it is not left
  * stranded, and it starts unused). A 17th record drops the oldest. */
 int ai_settings_undo_record(AiSettingsUndoLog *log, const char *call_id, const AiSettingsPlan *p);
@@ -119,9 +118,7 @@ typedef struct {
         char key[64];
         AiSettingValue from;   /* what the setting holds now (the change's value) */
         AiSettingValue to;     /* what Undo puts back */
-        int skip;              /* left as it is: changed since, or other_session */
-        int other_session;     /* the live approval item of another session (the displayed
-                                * session is not the one the record belongs to) */
+        int skip;              /* left as it is: it changed since */
         int widens;            /* restoring it widens what the AI may do (reverse tier C) */
     } items[AIS_CHANGES_MAX];
     /* 1 when an item would move a policy (either entry) into Critical with
@@ -138,17 +135,15 @@ typedef struct {
     CmdPolicy live_to;
 } AiSettingsUndoPlan;
 
-/* `cur` is the live Settings, `live` the displayed session's policy,
- * `session_gen` the displayed session's generation: a record made under another
- * one leaves the live session item alone (it is skipped and named, never
- * restored from `live`). Returns the number of items to restore (not skipped);
- * a record already `used` gives 0 items. */
+/* `cur` is the live Settings, `live` the policy of the session whose log holds
+ * the record (the displayed one: Undo is pressed on its own rows). Returns the
+ * number of items to restore (not skipped); a record already `used` gives 0
+ * items. */
 int ai_settings_undo_plan(const AiSettingsUndoRec *r, const Settings *cur, CmdPolicy live,
-                          unsigned session_gen, AiSettingsUndoPlan *out);
+                          AiSettingsUndoPlan *out);
 
 /* "Undone: Font Size 14 -> 10", plus "; Colour Scheme changed since, left as
- * it is" for each skipped item (an item of another session's approval reads
- * "; Approval (this session) belongs to another session, left as it is"). */
+ * it is" for each skipped item. */
 int ai_settings_undo_row(const AiSettingsUndoPlan *u, char *out, size_t cap);
 
 /* The confirmation text for an Undo that widens ("This lets the AI do more:"

@@ -2811,12 +2811,12 @@ static int host_apply(AiSettingsPlan *p, void *ctx)
     return host_apply_and_save();
 }
 
-static int host_undo_plan(const AiSettingsUndoRec *r, CmdPolicy live, unsigned session_gen,
+static int host_undo_plan(const AiSettingsUndoRec *r, CmdPolicy live,
                           AiSettingsUndoPlan *out, void *ctx)
 {
     (void)ctx;
     if (!g_config) return 0;
-    return ai_settings_undo_plan(r, &g_config->settings, live, session_gen, out);
+    return ai_settings_undo_plan(r, &g_config->settings, live, out);
 }
 
 static int host_undo_apply(const AiSettingsUndoPlan *u, void *ctx)
