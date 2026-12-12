@@ -69,7 +69,7 @@ int test_origin_stamp_cursor_row(void)
     Terminal *t = term_init(5, 20, 10);
     feed(t, "$ ");
     for (int r = 0; r < 5; r++) screen_row(t, r)->dirty = false;
-    uint16_t id = term_origin_stamp(t);
+    uint16_t id = term_origin_stamp(t, NULL);
     ASSERT_TRUE(id != 0);
     ASSERT_EQ(screen_row(t, 0)->origin, id);
     ASSERT_TRUE(screen_row(t, 0)->dirty);
@@ -83,9 +83,9 @@ int test_origin_stamp_ids_differ_and_seal_previous(void)
 {
     TEST_BEGIN();
     Terminal *t = term_init(5, 20, 10);
-    uint16_t a = term_origin_stamp(t);
+    uint16_t a = term_origin_stamp(t, NULL);
     feed(t, "\r\n");
-    uint16_t b = term_origin_stamp(t);
+    uint16_t b = term_origin_stamp(t, NULL);
     ASSERT_TRUE(a != 0 && b != 0 && a != b);
     ASSERT_EQ(t->origin_open, b);
     term_free(t);
@@ -97,8 +97,8 @@ int test_origin_stamp_wraps_to_one(void)
     TEST_BEGIN();
     Terminal *t = term_init(5, 20, 10);
     t->origin_next = 65535;
-    ASSERT_EQ(term_origin_stamp(t), 65535);
-    ASSERT_EQ(term_origin_stamp(t), 1);
+    ASSERT_EQ(term_origin_stamp(t, NULL), 65535);
+    ASSERT_EQ(term_origin_stamp(t, NULL), 1);
     term_free(t);
     TEST_END();
 }
@@ -106,16 +106,16 @@ int test_origin_stamp_wraps_to_one(void)
 int test_origin_stamp_refused(void)
 {
     TEST_BEGIN();
-    ASSERT_EQ(term_origin_stamp(NULL), 0);
+    ASSERT_EQ(term_origin_stamp(NULL, NULL), 0);
     Terminal *t = term_init(5, 20, 10);
     feed(t, "\x1b[?1049h");
-    ASSERT_EQ(term_origin_stamp(t), 0);
+    ASSERT_EQ(term_origin_stamp(t, NULL), 0);
     ASSERT_EQ(ring_count(t, 1), 0);
     ASSERT_EQ(t->origin_open, 0);
     feed(t, "\x1b[?1049l");
     ASSERT_EQ(ring_count(t, 1), 0);
     t->cursor.row = t->rows;
-    ASSERT_EQ(term_origin_stamp(t), 0);
+    ASSERT_EQ(term_origin_stamp(t, NULL), 0);
     ASSERT_EQ(ring_count(t, 1), 0);
     term_free(t);
     TEST_END();
@@ -126,7 +126,7 @@ int test_origin_wrap_echo_three_rows(void)
     TEST_BEGIN();
     Terminal *t = term_init(5, 20, 10);
     feed(t, "$ ");
-    uint16_t id = term_origin_stamp(t);
+    uint16_t id = term_origin_stamp(t, NULL);
     feed_n(t, 'a', 45);
     for (int r = 0; r < 3; r++) ASSERT_EQ(screen_row(t, r)->origin, id);
     feed(t, "\r\n");
@@ -144,7 +144,7 @@ int test_origin_wrap_prompt_ends_at_edge(void)
     Terminal *t = term_init(5, 20, 10);
     feed_n(t, 'p', 18);
     feed(t, "$ ");
-    uint16_t id = term_origin_stamp(t);
+    uint16_t id = term_origin_stamp(t, NULL);
     feed(t, "ls");
     ASSERT_EQ(screen_row(t, 0)->origin, id);
     ASSERT_EQ(screen_row(t, 1)->origin, id);
@@ -157,7 +157,7 @@ int test_origin_wrap_wide_pad(void)
     TEST_BEGIN();
     Terminal *t = term_init(5, 20, 10);
     feed(t, "$ ");
-    uint16_t id = term_origin_stamp(t);
+    uint16_t id = term_origin_stamp(t, NULL);
     feed_n(t, 'a', 17);
     feed(t, "\xE6\x97\xA5");   /* U+65E5, width 2, one column left */
     ASSERT_TRUE(screen_row(t, 0)->wide_pad);
@@ -184,7 +184,7 @@ int test_origin_wrap_user_line_after_echo_unmarked(void)
 {
     TEST_BEGIN();
     Terminal *t = term_init(5, 20, 10);
-    uint16_t id = term_origin_stamp(t);
+    uint16_t id = term_origin_stamp(t, NULL);
     feed(t, "ls\r\n");
     feed_n(t, 'u', 45);
     ASSERT_EQ(ring_count(t, id), 1);
@@ -198,14 +198,14 @@ int test_origin_erase_ed2_and_clear_wipe_open(void)
     TEST_BEGIN();
     Terminal *t = term_init(5, 20, 10);
     feed(t, "\r\n\r\n");
-    ASSERT_TRUE(term_origin_stamp(t) != 0);
+    ASSERT_TRUE(term_origin_stamp(t, NULL) != 0);
     feed(t, "\x1b[2J");
     ASSERT_TRUE(all_screen_zero(t));
     term_free(t);
 
     t = term_init(5, 20, 10);
     feed(t, "\r\n\r\n");
-    ASSERT_TRUE(term_origin_stamp(t) != 0);
+    ASSERT_TRUE(term_origin_stamp(t, NULL) != 0);
     feed(t, "\x1b[H\x1b[J");
     ASSERT_TRUE(all_screen_zero(t));
     term_free(t);
@@ -217,7 +217,7 @@ int test_origin_erase_transient_prompt_keeps_open(void)
     TEST_BEGIN();
     Terminal *t = term_init(5, 20, 10);
     feed(t, "\r\n\r\n$ ");
-    uint16_t id = term_origin_stamp(t);
+    uint16_t id = term_origin_stamp(t, NULL);
     feed(t, "cmd\r\n");
     feed(t, "\r\x1b[1A\x1b[J");
     ASSERT_EQ(screen_row(t, 2)->origin, id);
@@ -230,7 +230,7 @@ int test_origin_erase_ed0_ed1_clear_other_rows(void)
     TEST_BEGIN();
     Terminal *t = term_init(5, 20, 10);
     feed(t, "\r\n\r\n");
-    uint16_t id = term_origin_stamp(t);
+    uint16_t id = term_origin_stamp(t, NULL);
     screen_row(t, 0)->origin = 5;
     screen_row(t, 4)->origin = 5;
     feed(t, "\x1b[J");
@@ -257,7 +257,7 @@ int test_origin_erase_in_line_open_keeps(void)
     TEST_BEGIN();
     Terminal *t = term_init(5, 20, 10);
     feed(t, "abcdef");
-    uint16_t id = term_origin_stamp(t);
+    uint16_t id = term_origin_stamp(t, NULL);
     /* An open id survives every erase and edit of its own (non-continuation)
      * row: a transient prompt repaints the stamped row. */
     const char *seqs[] = {"\x1b[K", "\x1b[1K", "\x1b[2K", "\x1b[3X", "\x1b[2@", "\x1b[2P"};
@@ -273,7 +273,7 @@ int test_origin_erase_in_line_open_keeps(void)
 static uint16_t sealed_then(Terminal *t, const char *seq)
 {
     feed(t, "$ ");
-    uint16_t id = term_origin_stamp(t);
+    uint16_t id = term_origin_stamp(t, NULL);
     feed(t, "ls -la\r\nout\r\n$ ");
     term_origin_seal(t, "ls -la");
     feed(t, "\x1b[H");
@@ -315,7 +315,7 @@ int test_origin_scroll_and_recycle(void)
 {
     TEST_BEGIN();
     Terminal *t = term_init(3, 10, 2);
-    uint16_t id = term_origin_stamp(t);
+    uint16_t id = term_origin_stamp(t, NULL);
     feed(t, "a\r\nb\r\nc\r\nd\r\n");
     ASSERT_EQ(ring_count(t, id), 1);
     ASSERT_EQ(screen_row(t, 0)->origin, 0);
@@ -329,10 +329,10 @@ int test_origin_ris_clears_screen_keeps_history(void)
 {
     TEST_BEGIN();
     Terminal *t = term_init(3, 10, 5);
-    uint16_t hist = term_origin_stamp(t);
+    uint16_t hist = term_origin_stamp(t, NULL);
     feed(t, "a\r\nb\r\nc\r\nd");
     term_origin_seal(t, "a");
-    uint16_t scr = term_origin_stamp(t);
+    uint16_t scr = term_origin_stamp(t, NULL);
     ASSERT_TRUE(scr != hist);
     ASSERT_EQ(screen_row(t, 2)->origin, scr);
     feed(t, "\x1b" "c");
@@ -347,10 +347,10 @@ int test_origin_ed3_drops_history_keeps_screen(void)
     TEST_BEGIN();
     Terminal *t = term_init(3, 10, 5);
     t->ed3_clears = true;
-    uint16_t hist = term_origin_stamp(t);
+    uint16_t hist = term_origin_stamp(t, NULL);
     feed(t, "a\r\nb\r\nc\r\nd");
     term_origin_seal(t, "a");
-    uint16_t scr = term_origin_stamp(t);
+    uint16_t scr = term_origin_stamp(t, NULL);
     feed(t, "\x1b[3J");
     ASSERT_EQ(ring_count(t, hist), 0);
     ASSERT_EQ(screen_row(t, 2)->origin, scr);
@@ -362,7 +362,7 @@ int test_origin_reconnect_push_keeps(void)
 {
     TEST_BEGIN();
     Terminal *t = term_init(3, 10, 10);
-    uint16_t id = term_origin_stamp(t);
+    uint16_t id = term_origin_stamp(t, NULL);
     term_push_screen_to_scrollback(t);
     ASSERT_EQ(ring_count(t, id), 1);
     ASSERT_EQ(screen_row(t, 0)->origin, 0);
@@ -374,7 +374,7 @@ int test_origin_alt_round_trip_keeps_primary(void)
 {
     TEST_BEGIN();
     Terminal *t = term_init(3, 10, 5);
-    uint16_t id = term_origin_stamp(t);
+    uint16_t id = term_origin_stamp(t, NULL);
     feed(t, "\x1b[?1049h");
     feed(t, "vim\x1b[2J");
     feed(t, "\x1b[?1049l");
@@ -394,7 +394,7 @@ int test_origin_extract_unchanged(void)
     term_free(t);
     t = term_init(5, 20, 10);
     feed(t, "$ ");
-    ASSERT_TRUE(term_origin_stamp(t) != 0);
+    ASSERT_TRUE(term_origin_stamp(t, NULL) != 0);
     feed(t, "ls\r\nfoo\r\n");
     term_extract_last_n(t, 10, b, sizeof b);
     term_free(t);
@@ -438,7 +438,7 @@ static void view_top(Terminal *t, int top)
 static uint16_t run_cycle(Terminal *t, const char *echo, int lines, const char *seal)
 {
     feed(t, "$ ");
-    uint16_t id = term_origin_stamp(t);
+    uint16_t id = term_origin_stamp(t, NULL);
     feed(t, echo);
     feed(t, "\r\n");
     for (int i = 0; i < lines; i++) feed(t, "out\r\n");
@@ -473,7 +473,7 @@ int test_origin_seal_check_prefix_absent_and_cuf_blanks(void)
 {
     TEST_BEGIN();
     Terminal *t = term_init(10, 40, 50);
-    uint16_t id = term_origin_stamp(t);
+    uint16_t id = term_origin_stamp(t, NULL);
     feed(t, "ls\x1b[1C-la\r\n$ ");
     term_origin_seal(t, "ls -la");
     TermOriginRun runs[MAXRUNS];
@@ -489,7 +489,7 @@ int test_origin_seal_check_fails_rewritten(void)
     TEST_BEGIN();
     Terminal *t = term_init(10, 40, 50);
     feed(t, "$ ");
-    uint16_t id = term_origin_stamp(t);
+    uint16_t id = term_origin_stamp(t, NULL);
     feed(t, "ls -la");
     feed(t, "\r\x1b[K$ echo other");
     screen_row(t, 0)->dirty = false;
@@ -508,7 +508,7 @@ static bool echo_seals(const char *echo, const char *cmd)
 {
     Terminal *t = term_init(10, 80, 50);
     feed(t, "$ ");
-    uint16_t id = term_origin_stamp(t);
+    uint16_t id = term_origin_stamp(t, NULL);
     feed(t, echo);
     feed(t, "\r\n$ ");
     term_origin_seal(t, cmd);
@@ -535,7 +535,7 @@ int test_origin_seal_wide_and_mark(void)
     TEST_BEGIN();
     Terminal *t = term_init(10, 40, 50);
     feed(t, "$ ");
-    uint16_t id = term_origin_stamp(t);
+    uint16_t id = term_origin_stamp(t, NULL);
     feed(t, "echo \xE6\x97\xA5\xE6\x9C\xAC" "e\xCC\x81\r\n$ ");
     term_origin_seal(t, "echo \xE6\x97\xA5\xE6\x9C\xAC" "e\xCC\x81");
     ASSERT_EQ(t->origin_seals[id % TERM_ORIGIN_SEALS].id, id);
@@ -693,7 +693,7 @@ int test_origin_seal_while_alt_up(void)
     TEST_BEGIN();
     Terminal *t = term_init(10, 40, 50);
     feed(t, "$ ");
-    uint16_t id = term_origin_stamp(t);
+    uint16_t id = term_origin_stamp(t, NULL);
     feed(t, "vim x\r\n");
     feed(t, "\x1b[?1049h");
     TermOriginRun runs[MAXRUNS];
@@ -708,18 +708,43 @@ int test_origin_seal_while_alt_up(void)
     TEST_END();
 }
 
-int test_origin_open_returned_unverified(void)
+int test_origin_open_run_drawn_only_when_it_shows_the_command(void)
 {
     TEST_BEGIN();
     Terminal *t = term_init(10, 40, 50);
     feed(t, "$ ");
-    uint16_t id = term_origin_stamp(t);
-    feed(t, "ls -la");
-    screen_row(t, 0)->cells[3].codepoint = (uint32_t)'Q';
+    uint16_t id = term_origin_stamp(t, "ls -la");
     TermOriginRun runs[MAXRUNS];
+    ASSERT_EQ(runs_of(t, runs), 0);          /* before the echo arrives: no bar */
+    feed(t, "ls");
+    ASSERT_EQ(runs_of(t, runs), 0);          /* the echo is not complete yet */
+    feed(t, " -la");
     ASSERT_EQ(runs_of(t, runs), 1);
     ASSERT_EQ(runs[0].id, id);
+    screen_row(t, 0)->cells[3].codepoint = (uint32_t)'Q';
+    ASSERT_EQ(runs_of(t, runs), 0);          /* rewritten while running: gone */
     ASSERT_EQ(term_origin_view_runs(NULL, runs, MAXRUNS), 0);
+    term_free(t);
+    TEST_END();
+}
+
+int test_origin_open_run_keeps_first_16_codepoints(void)
+{
+    TEST_BEGIN();
+    /* The 16 kept codepoints straddle the row boundary (20 columns). */
+    const char *cmd = "abcdefghijklmnopqrstuvwxyz";
+    Terminal *t = term_init(6, 20, 10);
+    feed_n(t, 'p', 8);
+    feed(t, "$ ");
+    uint16_t id = term_origin_stamp(t, cmd);
+    ASSERT_TRUE(id != 0);
+    feed(t, "abcdefghijklmnopqrstuvwxyz");
+    ASSERT_EQ(ring_count(t, id), 2);
+    TermOriginRun runs[MAXRUNS];
+    ASSERT_EQ(runs_of(t, runs), 1);
+    ASSERT_EQ(runs[0].last_row - runs[0].first_row, 1);
+    term_origin_seal(t, cmd);
+    ASSERT_EQ(runs_of(t, runs), 1);
     term_free(t);
     TEST_END();
 }
@@ -743,7 +768,7 @@ int test_origin_ps51_fixture(void)
     ASSERT_NOT_NULL(t);
     if (!t) { TEST_END(); }
     term_process(t, buf, 634);
-    uint16_t id = term_origin_stamp(t);
+    uint16_t id = term_origin_stamp(t, NULL);
     ASSERT_TRUE(id != 0);
     term_process(t, buf + 634, 940 - 634);
     term_origin_seal(t, "Get-PSReadLineOption | Select-Object PredictionSource, PredictionViewStyle");
@@ -773,7 +798,7 @@ static const char CMD58[] =
 static uint16_t sealed_cmd(Terminal *t, const char *cmd)
 {
     feed(t, "$ ");
-    uint16_t id = term_origin_stamp(t);
+    uint16_t id = term_origin_stamp(t, NULL);
     feed(t, cmd);
     feed(t, "\r\n$ ");
     term_origin_seal(t, cmd);
@@ -818,7 +843,7 @@ int test_origin_reflow_top_straddle_keeps_both_halves(void)
     Terminal *t = term_init(5, 20, 100);
     t->anchor = TERM_ANCHOR_TOP;
     feed(t, ".\r\n..\r\n...\r\n....\r\n");
-    uint16_t id = term_origin_stamp(t);
+    uint16_t id = term_origin_stamp(t, NULL);
     const char *cmd = "abcdefghijklmnopqrstuvwxyz0123";
     feed(t, cmd);
     feed(t, "\r\n,\r\n,,\r\n,,,\r\n$ ");
@@ -860,7 +885,7 @@ int test_origin_reflow_empty_marked_row(void)
     TEST_BEGIN();
     Terminal *t = term_init(10, 40, 100);
     feed(t, "line one\r\n");
-    uint16_t id = term_origin_stamp(t);
+    uint16_t id = term_origin_stamp(t, NULL);
     ASSERT_TRUE(id != 0);
     ASSERT_TRUE(term_resize(t, 10, 20));
     ASSERT_EQ(ring_count(t, id), 1);
@@ -990,7 +1015,7 @@ static uint16_t redraw_run(Terminal *t, const char *tail)
 {
     feed_n(t, 'p', 18);
     feed(t, "$ ");
-    uint16_t id = term_origin_stamp(t);
+    uint16_t id = term_origin_stamp(t, NULL);
     feed(t, "git status");                       /* wraps: row 1 is the echo */
     feed(t, "\x1b[1A\r\x1b[K$ git status");      /* redraw, fits in row 0 */
     feed(t, tail);
@@ -1045,7 +1070,7 @@ int test_origin_seal_run_below_cursor_clears(void)
     TEST_BEGIN();
     Terminal *t = term_init(6, 40, 10);
     feed(t, "\r\n\r\n\r\n$ ");
-    uint16_t id = term_origin_stamp(t);
+    uint16_t id = term_origin_stamp(t, NULL);
     feed(t, "tput cup 0 0\r\n");
     feed(t, "\x1b[H");                      /* the cursor goes home: the run is below it */
     screen_row(t, 3)->dirty = false;
@@ -1067,7 +1092,7 @@ int test_origin_seal_failed_check_clears_every_row(void)
     TEST_BEGIN();
     Terminal *t = term_init(8, 40, 10);
     feed(t, "$ ");
-    uint16_t id = term_origin_stamp(t);
+    uint16_t id = term_origin_stamp(t, NULL);
     feed(t, "echo other\r\nx\r\n");
     screen_row(t, 5)->origin = id;           /* a stray row elsewhere */
     term_origin_seal(t, "ls -la");
@@ -1081,7 +1106,7 @@ int test_origin_seal_null_command_clears(void)
     TEST_BEGIN();
     Terminal *t = term_init(6, 40, 10);
     feed(t, "$ ");
-    uint16_t id = term_origin_stamp(t);
+    uint16_t id = term_origin_stamp(t, NULL);
     feed(t, "\r\nPassword: ");               /* the command was not echoed */
     term_origin_seal(t, NULL);
     ASSERT_EQ(t->origin_open, 0);
@@ -1098,9 +1123,9 @@ int test_origin_stamp_seals_open_one_without_approving(void)
     TEST_BEGIN();
     Terminal *t = term_init(6, 40, 10);
     feed(t, "Password: ");
-    uint16_t a = term_origin_stamp(t);       /* a command to a program that does not echo */
+    uint16_t a = term_origin_stamp(t, NULL);       /* a command to a program that does not echo */
     feed(t, "\r\n$ ");
-    uint16_t b = term_origin_stamp(t);       /* any later stamp seals `a` */
+    uint16_t b = term_origin_stamp(t, NULL);       /* any later stamp seals `a` */
     ASSERT_TRUE(a != b);
     ASSERT_EQ(ring_count(t, a), 0);
     ASSERT_EQ(screen_row(t, 0)->origin, 0);
@@ -1116,7 +1141,7 @@ static int prompt_seals(const char *prompt, const char *after, const char *cmd)
 {
     Terminal *t = term_init(6, 60, 10);
     feed(t, prompt);
-    uint16_t id = term_origin_stamp(t);
+    uint16_t id = term_origin_stamp(t, NULL);
     feed(t, after);
     feed(t, "\r\nout\r\n$ ");
     term_origin_seal(t, cmd);

@@ -678,7 +678,7 @@ static void execute_command(AiChatData *d, const char *cmd,
      * itself writes the command (never for a line the user typed). Anything
      * still stamped is sealed first, so no stamp outlives its command. */
     ai_chat_origin_seal(d);
-    if (term_origin_stamp(d->active_term)) {
+    if (term_origin_stamp(d->active_term, cmd)) {
         d->origin_term = d->active_term;
         utf8_cut_copy(d->origin_cmd, sizeof d->origin_cmd, cmd, 0);
     }

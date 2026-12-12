@@ -92,6 +92,7 @@ Terminal *term_init(int rows, int cols, int max_scrollback) {
     term->origin_next = 1;
     term->origin_open = 0;
     term->origin_pre = 0;
+    term->origin_ncp = 0;
     memset(term->origin_seals, 0, sizeof(term->origin_seals));
     term->scrollback_offset = 0;
     

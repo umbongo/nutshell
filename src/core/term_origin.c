@@ -2,7 +2,7 @@
 #include "unicode_width.h"
 #include <string.h>
 
-#define ORIGIN_CHECK_MAX 16
+#define ORIGIN_CHECK_MAX TERM_ORIGIN_CP
 
 /* The primary ring: the live one, or the saved one while the alternate screen
  * is up. */
@@ -182,7 +182,7 @@ static void clear_id_outside(const OriginRing *g, uint16_t id, int keep_top, int
     }
 }
 
-uint16_t term_origin_stamp(Terminal *t)
+uint16_t term_origin_stamp(Terminal *t, const char *cmd)
 {
     if (!t) return 0;
     if (t->origin_open != 0) term_origin_seal(t, NULL);
@@ -199,6 +199,7 @@ uint16_t term_origin_stamp(Terminal *t)
     row->dirty = true;
     t->origin_open = id;
     t->origin_pre = (uint16_t)pre;
+    t->origin_ncp = cmd ? cmd_codepoints(cmd, t->origin_cp) : 0;
     return id;
 }
 
@@ -255,8 +256,11 @@ int term_origin_view_runs(const Terminal *t, TermOriginRun *out, int max)
         int ltop = run_top(&g, term_view_to_logical(t, r), id);
         int lbot = run_bottom(&g, term_view_to_logical(t, e), id);
         const TermOriginSeal *slot = &t->origin_seals[id % TERM_ORIGIN_SEALS];
-        bool show = id == t->origin_open || slot->id != id
-                 || slot->print == rows_print(&g, ltop, lbot);
+        bool show;
+        if (id == t->origin_open)
+            show = run_shows(&g, ltop, lbot, t->origin_cp, t->origin_ncp, t->origin_pre);
+        else
+            show = slot->id != id || slot->print == rows_print(&g, ltop, lbot);
         if (show) {
             out[n].id = id;
             out[n].first_row = r;
