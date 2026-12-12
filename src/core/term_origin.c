@@ -259,8 +259,10 @@ int term_origin_view_runs(const Terminal *t, TermOriginRun *out, int max)
         bool show;
         if (id == t->origin_open)
             show = run_shows(&g, ltop, lbot, t->origin_cp, t->origin_ncp, t->origin_pre);
-        else
-            show = slot->id != id || slot->print == rows_print(&g, ltop, lbot);
+        else if (slot->id == id)
+            show = slot->print == rows_print(&g, ltop, lbot);
+        else    /* the slot was reused: kept only in history, where rows no longer change */
+            show = lbot < g.count - t->rows;
         if (show) {
             out[n].id = id;
             out[n].first_row = r;

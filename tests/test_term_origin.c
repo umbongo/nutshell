@@ -629,7 +629,7 @@ int test_origin_runs_scrolled_view(void)
     TEST_END();
 }
 
-int test_origin_runs_evicted_unverified(void)
+int test_origin_runs_evicted_in_history_kept(void)
 {
     TEST_BEGIN();
     Terminal *t = term_init(10, 40, 500);
@@ -649,6 +649,20 @@ int test_origin_runs_evicted_unverified(void)
     int n = runs_of(t, runs);
     ASSERT_TRUE(n >= 1);
     ASSERT_EQ(runs[0].id, first);
+    term_free(t);
+    TEST_END();
+}
+
+/* The same eviction on the screen, where rows still change: no bar. */
+int test_origin_runs_evicted_on_screen_hidden(void)
+{
+    TEST_BEGIN();
+    Terminal *t = term_init(10, 40, 500);
+    uint16_t id = run_cycle(t, "ls", 1, "ls");
+    TermOriginRun runs[MAXRUNS];
+    ASSERT_EQ(runs_of(t, runs), 1);
+    t->origin_seals[id % TERM_ORIGIN_SEALS].id = (uint16_t)(id + TERM_ORIGIN_SEALS);
+    ASSERT_EQ(runs_of(t, runs), 0);
     term_free(t);
     TEST_END();
 }
