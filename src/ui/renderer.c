@@ -364,6 +364,7 @@ void renderer_draw(Renderer *r, HDC hdc, Terminal *term, int x, int y, const REC
             st->fg = (uint32_t)fg;
             st->bg = (uint32_t)bg;
             st->bold = bold;
+            st->painted = false;
             st->hidden = r->blink_hidden && (cell->attr.flags & TERM_ATTR_BLINK) != 0;
             st->clean = dispbuf_cell_clean(&r->dispbuf, row_idx, ci, cp, (uint32_t)fg,
                                            (uint32_t)bg, aflags,
@@ -399,6 +400,7 @@ void renderer_draw(Renderer *r, HDC hdc, Terminal *term, int x, int y, const REC
 
             /* The shadow now shows every column of the run. */
             for (int ci = run_start; ci < run->end_col; ci++) {
+                r->run_styles[ci].painted = true;
                 const TermCell *cell = &row->cells[ci];
                 uint32_t cp = cell->codepoint;
                 uint8_t aflags = cell->attr.flags;
@@ -496,7 +498,10 @@ void renderer_draw(Renderer *r, HDC hdc, Terminal *term, int x, int y, const REC
         if (r->hFallbackFont) {
             int last = right_col - 1 < term->cols - 2 ? right_col - 1 : term->cols - 2;
             for (int ci = style_from; ci <= last; ci++) {
-                if (r->run_styles[ci].clean && r->run_styles[ci + 1].clean) continue;
+                /* A run that started earlier repaints clean cells after it:
+                 * the blank's opaque fill then erased the overhang. */
+                if (r->run_styles[ci].clean && r->run_styles[ci + 1].clean &&
+                    !r->run_styles[ci + 1].painted) continue;
                 if (!symbol_overhangs(r, hdc, row, term->cols, ci)) continue;
                 HFONT fb = r->run_styles[ci].bold ? r->hBoldFallbackFont
                                                   : r->hFallbackFont;

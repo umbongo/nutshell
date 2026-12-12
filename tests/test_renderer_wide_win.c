@@ -237,6 +237,99 @@ int test_renderer_symbol_overhangs_blank_cell_win(void)
     TEST_END();
 }
 
+/* Column 2's ink after repainting term (the column a symbol in column 1
+ * overhangs into). */
+static int paint_col2(Renderer *r, HDC mem, Terminal *term, const void *bits,
+                      int w, int h)
+{
+    RECT rc = { 0, 0, w, h };
+    renderer_draw(r, mem, term, 0, 0, &rc, NULL);
+    GdiFlush();
+    const unsigned char *px = (const unsigned char *)bits;
+    const unsigned char *corner = px + (size_t)(h - 1) * (size_t)w * 4u
+                                  + (size_t)(w - 1) * 4u;
+    COLORREF bg = RGB(corner[2], corner[1], corner[0]);
+    return ink_in(px, w * 4, r->charHeight, r->charWidth, 2, 3, bg);
+}
+
+/* A run that starts at a changed cell repaints the clean cells after it that
+ * share its style, the symbol's blank neighbour included; the neighbour's
+ * opaque fill erases the overhang. The overhang must be drawn again. Text,
+ * symbol and blank share one style; the first column changes. */
+static int stale_run_case(const char *setup, const char *change)
+{
+    enum { COLS = 10 };
+    Renderer r, rb;
+    memset(&r, 0, sizeof(r));
+    memset(&rb, 0, sizeof(rb));
+    renderer_init(&r, "Consolas", 24, 144);
+    renderer_init(&rb, "Consolas", 24, 144);
+    Terminal *term = term_init(2, COLS, 0);
+    Terminal *tb = term_init(2, COLS, 0);
+    int w = r.charWidth * COLS, h = r.charHeight * 2;
+    HDC screen = GetDC(NULL);
+    HDC mem = CreateCompatibleDC(screen);
+    BITMAPINFO bmi;
+    ZeroMemory(&bmi, sizeof(bmi));
+    bmi.bmiHeader.biSize        = sizeof(bmi.bmiHeader);
+    bmi.bmiHeader.biWidth       = w;
+    bmi.bmiHeader.biHeight      = -h;
+    bmi.bmiHeader.biPlanes      = 1;
+    bmi.bmiHeader.biBitCount    = 32;
+    bmi.bmiHeader.biCompression = BI_RGB;
+    void *bits = NULL;
+    HBITMAP bmp = CreateDIBSection(mem, &bmi, DIB_RGB_COLORS, &bits, NULL, 0);
+    int result = 1;   /* 1 pass, 0 fail, -1 skip */
+    if (!term || !tb || !bits || r.charWidth <= 0) {
+        result = 0;
+    } else {
+        HGDIOBJ old = SelectObject(mem, bmp);
+        term->cursor.visible = false;
+        tb->cursor.visible = false;
+        WCHAR sym = 0x26A0;
+        WORD gidx = 0;
+        SelectObject(mem, r.hFont);
+        GetGlyphIndicesW(mem, &sym, 1, &gidx, GGI_MARK_NONEXISTING_GLYPHS);
+        SIZE ext = { 0, 0 };
+        SelectObject(mem, r.hFallbackFont);
+        GetTextExtentPoint32W(mem, &sym, 1, &ext);
+        if (gidx != 0xFFFF || ext.cx <= r.charWidth) {
+            result = -1;
+        } else {
+            term_process(tb, "ab", 2);   /* baseline: no symbol */
+            int base = paint_col2(&rb, mem, tb, bits, w, h);
+            term_process(term, setup, strlen(setup));
+            int c2 = paint_col2(&r, mem, term, bits, w, h);
+            printf("  column 2 baseline %d, with the symbol %d\n", base, c2);
+            if (!(c2 > base + 20)) result = 0;
+            term_process(term, change, strlen(change));
+            c2 = paint_col2(&r, mem, term, bits, w, h);
+            printf("  column 2 after the first column changed %d\n", c2);
+            if (!(c2 > base + 20)) result = 0;
+        }
+        SelectObject(mem, old);
+    }
+    if (bmp) DeleteObject(bmp);
+    DeleteDC(mem);
+    ReleaseDC(NULL, screen);
+    if (term) term_free(term);
+    if (tb) term_free(tb);
+    renderer_free(&r);
+    renderer_free(&rb);
+    return result;
+}
+
+int test_renderer_overhang_survives_run_repaint_win(void)
+{
+    TEST_BEGIN();
+    int a = stale_run_case("\x1b[1;1Ha\xE2\x9A\xA0", "\x1b[1;1Hb");
+    ASSERT_TRUE(a != 0);
+    int b = stale_run_case("\x1b[1;1H\x1b[93ma\xE2\x9A\xA0 \x1b[m", "\x1b[1;1H\x1b[93mb\x1b[m");
+    ASSERT_TRUE(b != 0);
+    if (a < 0 && b < 0) TEST_SKIP("this system's fonts give no symbol wider than a cell");
+    TEST_END();
+}
+
 /* A C1 control (here NEL's 0x85) is stored in the cell but drawn blank; the
  * overhang pass must not draw it with the fallback font. */
 int test_renderer_c1_cell_draws_blank_win(void)
