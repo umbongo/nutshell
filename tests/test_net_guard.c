@@ -87,8 +87,13 @@ int test_net_ipv4_public_edges(void)
     ASSERT_FALSE(net_ipv4_is_internal(v4(169, 255, 0, 0)));
     ASSERT_FALSE(net_ipv4_is_internal(v4(1, 0, 0, 0)));
     ASSERT_FALSE(net_ipv4_is_internal(v4(8, 8, 8, 8)));
-    ASSERT_FALSE(net_ipv4_is_internal(v4(100, 64, 0, 1)));  /* CGNAT: not refused */
-    ASSERT_FALSE(net_ipv4_is_internal(v4(224, 0, 0, 1)));   /* multicast: not refused */
+    ASSERT_FALSE(net_ipv4_is_internal(v4(1, 1, 1, 1)));
+    ASSERT_FALSE(net_ipv4_is_internal(v4(100, 63, 255, 255)));
+    ASSERT_FALSE(net_ipv4_is_internal(v4(100, 128, 0, 0)));
+    ASSERT_FALSE(net_ipv4_is_internal(v4(192, 0, 1, 0)));
+    ASSERT_FALSE(net_ipv4_is_internal(v4(198, 17, 255, 255)));
+    ASSERT_FALSE(net_ipv4_is_internal(v4(198, 20, 0, 0)));
+    ASSERT_FALSE(net_ipv4_is_internal(v4(223, 255, 255, 255)));
     TEST_END();
 }
 
@@ -108,18 +113,59 @@ int test_net_ipv6_internal(void)
     TEST_END();
 }
 
+int test_net_ipv4_special_use_refused(void)
+{
+    TEST_BEGIN();
+    ASSERT_TRUE(net_ipv4_is_internal(v4(100, 64, 0, 0)));      /* CGNAT */
+    ASSERT_TRUE(net_ipv4_is_internal(v4(100, 127, 255, 255)));
+    ASSERT_TRUE(net_ipv4_is_internal(v4(192, 0, 0, 0)));       /* 192.0.0.0/24 */
+    ASSERT_TRUE(net_ipv4_is_internal(v4(192, 0, 0, 255)));
+    ASSERT_TRUE(net_ipv4_is_internal(v4(198, 18, 0, 0)));      /* benchmarking */
+    ASSERT_TRUE(net_ipv4_is_internal(v4(198, 19, 255, 255)));
+    ASSERT_TRUE(net_ipv4_is_internal(v4(224, 0, 0, 0)));       /* multicast */
+    ASSERT_TRUE(net_ipv4_is_internal(v4(239, 255, 255, 255)));
+    ASSERT_TRUE(net_ipv4_is_internal(v4(240, 0, 0, 0)));       /* reserved */
+    ASSERT_TRUE(net_ipv4_is_internal(v4(254, 255, 255, 255)));
+    ASSERT_TRUE(net_ipv4_is_internal(v4(255, 255, 255, 255))); /* broadcast */
+    TEST_END();
+}
+
+int test_net_ipv6_special_use_refused(void)
+{
+    TEST_BEGIN();
+    ASSERT_TRUE(net_ipv6_is_internal(v6("ff00::")));           /* multicast */
+    ASSERT_TRUE(net_ipv6_is_internal(v6("ff02::1")));
+    ASSERT_TRUE(net_ipv6_is_internal(v6("ffff:ffff:ffff:ffff:ffff:ffff:ffff:ffff")));
+    ASSERT_TRUE(net_ipv6_is_internal(v6("fec0::")));           /* site-local */
+    ASSERT_TRUE(net_ipv6_is_internal(v6("feff:ffff::1")));
+    ASSERT_TRUE(net_ipv6_is_internal(v6("64:ff9b::7f00:1")));  /* NAT64 of 127.0.0.1 */
+    ASSERT_TRUE(net_ipv6_is_internal(v6("64:ff9b::a9fe:a9fe"))); /* 169.254.169.254 */
+    ASSERT_TRUE(net_ipv6_is_internal(v6("64:ff9b::6440:1")));  /* 100.64.0.1 */
+    ASSERT_TRUE(net_ipv6_is_internal(v6("2002:7f00:1::")));    /* 6to4 of 127.0.0.1 */
+    ASSERT_TRUE(net_ipv6_is_internal(v6("2002:a00:1::1")));    /* 6to4 of 10.0.0.1 */
+    ASSERT_TRUE(net_ipv6_is_internal(v6("2002:a9fe:a9fe::1")));
+    ASSERT_TRUE(net_ipv6_is_internal(v6("::ffff:100.64.0.1")));
+    ASSERT_TRUE(net_ipv6_is_internal(v6("::ffff:224.0.0.1")));
+    ASSERT_TRUE(net_ipv6_is_internal(v6("::ffff:255.255.255.255")));
+    TEST_END();
+}
+
 int test_net_ipv6_public(void)
 {
     TEST_BEGIN();
     ASSERT_FALSE(net_ipv6_is_internal(v6("2001:db8::1")));
     ASSERT_FALSE(net_ipv6_is_internal(v6("2606:4700::1111")));
-    ASSERT_FALSE(net_ipv6_is_internal(v6("fec0::1")));
     ASSERT_FALSE(net_ipv6_is_internal(v6("fe7f::1")));
     ASSERT_FALSE(net_ipv6_is_internal(v6("fbff::1")));
     ASSERT_FALSE(net_ipv6_is_internal(v6("::ffff:8.8.8.8")));
     ASSERT_FALSE(net_ipv6_is_internal(v6("::8.8.8.8")));
-    ASSERT_FALSE(net_ipv6_is_internal(v6("64:ff9b::7f00:1"))); /* NAT64: not refused */
-    ASSERT_FALSE(net_ipv6_is_internal(v6("ff02::1")));         /* multicast: not refused */
+    ASSERT_FALSE(net_ipv6_is_internal(v6("2606:4700:4700::1111")));
+    ASSERT_FALSE(net_ipv6_is_internal(v6("64:ff9b::808:808"))); /* NAT64 of 8.8.8.8 */
+    ASSERT_FALSE(net_ipv6_is_internal(v6("2002:808:808::1")));  /* 6to4 of 8.8.8.8 */
+    ASSERT_FALSE(net_ipv6_is_internal(v6("64:ff9a::1")));
+    ASSERT_FALSE(net_ipv6_is_internal(v6("2001::1")));
+    ASSERT_FALSE(net_ipv6_is_internal(v6("2003::1")));
+    ASSERT_FALSE(net_ipv6_is_internal(v6("fe00::1")));
     TEST_END();
 }
 
