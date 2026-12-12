@@ -5472,6 +5472,32 @@ static int sens_word_unc(const char *t, size_t n)
     return 0;
 }
 
+/* The short options of a pattern command (in the order of the greps[] list
+ * of sens_scan_unc_reading()): `vals` the letters that take a value,
+ * attached or in the next word, besides 'e' and 'f'; `opt_vals` those whose
+ * value is optional and only ever attached. A command with no `vals` has no
+ * pattern slot. Wide where unsure: a letter read as taking a value whose
+ * next word is not one only reads that word as a path. */
+typedef struct {
+    const char *vals;
+    const char *opt_vals;
+    int awk;
+} SensPatOpts;
+
+static const SensPatOpts sens_pat_opts[] = {
+    { "ABCDdmX", NULL, 0 },            /* grep */
+    { "ABCDdmX", NULL, 0 },            /* egrep */
+    { "ABCDdmX", NULL, 0 },            /* fgrep */
+    { "ABCEdgjMmrTt", NULL, 0 },       /* rg */
+    { NULL, NULL, 0 },                 /* ag */
+    { NULL, NULL, 0 },                 /* ack */
+    { "l", "i", 0 },                   /* sed */
+    { "FvilW", "dDopL", 1 },           /* awk */
+    { "FvilW", "dDopL", 1 },           /* gawk */
+    { "FvilW", "dDopL", 1 },           /* mawk */
+    { "ABCDdmX", NULL, 0 },            /* zgrep */
+};
+
 /* The words one reading splits into. */
 static void sens_scan_unc_reading(const char *d, size_t m, int bs_reading)
 {
@@ -5479,6 +5505,11 @@ static void sens_scan_unc_reading(const char *d, size_t m, int bs_reading)
     int cmd_exempt = 0;    /* echo, printf: every plain word is data */
     int pat_cmd = 0;       /* grep, sed, awk: the first plain word is a pattern or script */
     int seen_cmd = 0, skip_next = 0, pat_left = 0, path_next = 0, opts_done = 0;
+    int val_next = 0;      /* the next word is an option's value: read as a path */
+    int is_awk = 0;
+    const SensPatOpts *po = NULL;
+    const char *pat_w = NULL;   /* the plain word taken as the pattern */
+    size_t pat_n = 0;
     for (size_t i = 0; i < m;) {
         int kind = (unsigned char)d[i];
         size_t st = i + 1;
@@ -5522,19 +5553,31 @@ static void sens_scan_unc_reading(const char *d, size_t m, int bs_reading)
                 if (!cmd_unc) (void)sens_word_unc(t, n);
                 if (sens_ci_eq(b, bl2, "echo") || sens_ci_eq(b, bl2, "printf")) cmd_exempt = 1;
                 for (int k = 0; greps[k]; k++)
-                    if (sens_ci_eq(b, bl2, greps[k])) pat_cmd = 1;
+                    if (sens_ci_eq(b, bl2, greps[k])) po = &sens_pat_opts[k];
+                /* a command whose value-taking letters are not known (ag,
+                 * ack) has no pattern slot: every word is read as a path */
+                pat_cmd = po != NULL && po->vals != NULL;
+                is_awk = pat_cmd && po->awk;
                 pat_left = pat_cmd ? 1 : 0;
                 continue;
             }
         } else if (seen_cmd && kind == SENS_W_ARG && pat_cmd) {
             /* The pattern or script: the first plain word, unless an option
-             * gave one. "-e P", "-eP", "-ie P", "--regexp=P", "--expression
+             * gives one. "-e P", "-eP", "-ie P", "--regexp=P", "--expression
              * P" give a pattern (data); "-f F", "-fF", "--file F" give a
-             * file of patterns, a path like any other. Words after "--" are
-             * operands. */
+             * file of patterns, a path like any other. In a cluster, a
+             * letter that takes a value ends it ("-tmake": the value is
+             * "make"); its value, attached or the next word, is read as a
+             * path. An "-e" or "-f" after the first plain word (grep, rg and
+             * sed permute) makes that word a file: it is read as a path
+             * then. Words after "--", and for awk every word after its
+             * program, are operands. */
+            int gives = 0;   /* this word gives the pattern by an option */
             if (skip_next) { skip_next = 0; continue; }
             if (path_next) {
                 path_next = 0;
+            } else if (val_next) {
+                val_next = 0;
             } else if (!opts_done && tok_eq(t, n, "--")) {
                 opts_done = 1;
             } else if (!opts_done && n > 2 && t[0] == '-' && t[1] == '-') {
@@ -5542,27 +5585,47 @@ static void sens_scan_unc_reading(const char *d, size_t m, int bs_reading)
                 size_t nl = eq ? (size_t)(eq - t) : n;
                 if (tok_eq(t, nl, "--regexp") || tok_eq(t, nl, "--expression") ||
                     tok_eq(t, nl, "--source")) {
-                    pat_left = 0;
+                    gives = 1;
                     if (!eq) skip_next = 1;
-                } else if (tok_eq(t, nl, "--file")) {
-                    pat_left = 0;
+                } else if (tok_eq(t, nl, "--file") || (is_awk && tok_eq(t, nl, "--exec"))) {
+                    gives = 1;
                     if (!eq) path_next = 1;
                 }
             } else if (!opts_done && n > 1 && t[0] == '-') {
                 for (size_t j = 1; j < n; j++) {
-                    if (t[j] != 'e' && t[j] != 'f') continue;
-                    pat_left = 0;
-                    if (j + 1 == n) {
-                        if (t[j] == 'e') skip_next = 1;
-                        else path_next = 1;
-                    } else if (t[j] == 'f') {
-                        (void)sens_word_unc(t + j + 1, n - j - 1);
+                    char c = t[j];
+                    if (c == 'e' || c == 'f' || (is_awk && c == 'E')) {
+                        gives = 1;
+                        if (j + 1 == n) {
+                            if (c == 'e') skip_next = 1;
+                            else path_next = 1;
+                        } else if (c != 'e') {
+                            (void)sens_word_unc(t + j + 1, n - j - 1);
+                        }
+                        break;
                     }
-                    break;
+                    if (strchr(po->vals, c)) {
+                        /* a required value: attached, or the next word */
+                        if (j + 1 == n) val_next = 1;
+                        break;
+                    }
+                    if (po->opt_vals && strchr(po->opt_vals, c) && j + 1 < n)
+                        break;   /* an optional value, attached only */
                 }
             } else if (pat_left > 0) {
                 pat_left--;
+                pat_w = t;
+                pat_n = n;
+                if (is_awk) opts_done = 1;   /* awk reads no option after its program */
                 continue;
+            }
+            if (gives) {
+                pat_left = 0;
+                if (pat_w) {
+                    /* the word taken as the pattern was a file */
+                    (void)sens_word_unc(pat_w, pat_n);
+                    pat_w = NULL;
+                }
             }
         }
         int data = seen_cmd && kind == SENS_W_ARG;   /* a plain argument, not a redirect target */
