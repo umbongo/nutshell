@@ -284,7 +284,8 @@ int ai_chat_launch_stream_thread(AiChatData *d, const char *src)
         int with_debug = ai_debug_tool_register_if_enabled(launch_reg, &debug_ctx);
         ai_stream_copy_tools(s, launch_reg, d->tools_gen,
                              &d->search_ctx, &d->fetch_ctx,
-                             with_debug ? &debug_ctx : NULL);
+                             with_debug ? &debug_ctx : NULL,
+                             NULL /* the settings tools: Task 6 wires it */);
         /* The stream's own fetch copy reports each hop as a chat row. */
         s->fetch.on_hop = ai_chat_fetch_on_hop;
         s->fetch.user = s;

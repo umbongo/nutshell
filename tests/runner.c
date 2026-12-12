@@ -5962,6 +5962,17 @@ int test_ais_refusal_echo_is_plain(void);
 int test_ais_model_name(void);
 int test_app_font_faces(void);
 
+/* test_ai_settings_tool.c: the snapshot, get_settings, registration, rate limit */
+int test_ais_snapshot_no_secret(void);
+int test_ais_render_groups(void);
+int test_ais_render_model_list(void);
+int test_ais_register_both(void);
+int test_ais_change_stub_refuses(void);
+int test_ais_switch_off_absent(void);
+int test_ais_rate_limit(void);
+int test_ais_never_labels_cover_never_list(void);
+int test_ai_stream_copy_tools_settings(void);
+
 int main(void) {
     setvbuf(stdout, NULL, _IONBF, 0); /* unbuffered so a crash shows the last [RUN ] line */
     int failed = 0;
@@ -11977,6 +11988,17 @@ int main(void) {
         failed += test_ais_refusal_echo_is_plain();
         failed += test_ais_model_name();
         failed += test_app_font_faces();
+
+        /* test_ai_settings_tool.c */
+        failed += test_ais_snapshot_no_secret();
+        failed += test_ais_render_groups();
+        failed += test_ais_render_model_list();
+        failed += test_ais_register_both();
+        failed += test_ais_change_stub_refuses();
+        failed += test_ais_switch_off_absent();
+        failed += test_ais_rate_limit();
+        failed += test_ais_never_labels_cover_never_list();
+        failed += test_ai_stream_copy_tools_settings();
     }
 
     printf("\nTests Run: %d, Failed: %d, Skipped: %d\n", _tf_run, _tf_failed, _tf_skipped);

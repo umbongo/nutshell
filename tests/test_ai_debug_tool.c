@@ -151,7 +151,7 @@ int test_ai_debug_tool_stream_copy_rebinds_context(void)
     AiStream *s = ai_stream_new();
     ASSERT_NOT_NULL(s);
     if (!s) { TEST_END(); }
-    ai_stream_copy_tools(s, &reg, 3u, NULL, NULL, &ctx);
+    ai_stream_copy_tools(s, &reg, 3u, NULL, NULL, &ctx, NULL);
     ASSERT_EQ(s->tools.count, 1);
     ASSERT_TRUE(s->tools.tools[0].tool_data == &s->debug_log);
     ASSERT_EQ(s->debug_log.calls, 0);
@@ -167,7 +167,7 @@ int test_ai_debug_tool_stream_copy_rebinds_context(void)
     /* Without a context the pointer is left alone. */
     AiStream *s2 = ai_stream_new();
     if (s2) {
-        ai_stream_copy_tools(s2, &reg, 3u, NULL, NULL, NULL);
+        ai_stream_copy_tools(s2, &reg, 3u, NULL, NULL, NULL, NULL);
         ASSERT_TRUE(s2->tools.tools[0].tool_data == &ctx);
         ai_stream_discard(s2);
     }
