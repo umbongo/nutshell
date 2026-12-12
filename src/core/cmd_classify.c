@@ -4308,6 +4308,8 @@ typedef struct {
 static int sens_glob_tokens(const char *p, size_t pl, SensGlobTok *t)
 {
     int n = 0;
+    static const char delims[] = ":=.";
+    unsigned char no_close[3] = { 0, 0, 0 };
     for (size_t i = 0; i < pl;) {
         SensGlobTok k;
         if (p[i] == '*') {
@@ -4322,7 +4324,20 @@ static int sens_glob_tokens(const char *p, size_t pl, SensGlobTok *t)
             size_t e = i + 1;
             if (e < pl && (p[e] == '!' || p[e] == '^')) e++;
             if (e < pl && p[e] == ']') e++;
-            while (e < pl && p[e] != ']') e++;
+            while (e < pl && p[e] != ']') {
+                /* "[:alpha:]", "[=w=]", "[.x.]" inside the class: their ']'
+                 * does not close it ("shado[[:alpha:]]" is one position).
+                 * A delimiter with no close left is not searched again, so
+                 * the scan stays linear. */
+                const char *dl = p[e] == '[' && e + 1 < pl && p[e + 1] ? strchr(delims, p[e + 1]) : NULL;
+                if (dl && !no_close[dl - delims]) {
+                    size_t q = e + 2;
+                    while (q + 1 < pl && !(p[q] == *dl && p[q + 1] == ']')) q++;
+                    if (q + 1 < pl) { e = q + 2; continue; }
+                    no_close[dl - delims] = 1;
+                }
+                e++;
+            }
             if (e < pl) {
                 i = e + 1;
                 k.kind = SENS_GT_ANY;
@@ -4493,6 +4508,7 @@ static const char *sens_path_phrase(const char *t, size_t n)
     size_t cl = 0, nl = 0;
     const char *st[SENS_PATH_DEPTH];
     size_t sl[SENS_PATH_DEPTH];
+    unsigned char sproc[SENS_PATH_DEPTH];   /* the component can be "proc" */
     int depth = 0;
     int have_next = sens_comp_next(&p, end, &ns, &nl);
     while (have_next) {
@@ -4508,8 +4524,8 @@ static const char *sens_path_phrase(const char *t, size_t n)
         size_t prev_len = depth > 0 ? sl[depth - 1] : 0;
         int saw_proc = 0;
         for (int i = 0; i < depth; i++)
-            if (sens_ci_eq(st[i], sl[i], "proc")) saw_proc = 1;
-        int under_proc = depth >= 2 && sens_ci_eq(st[depth - 2], sl[depth - 2], "proc");
+            if (sproc[i]) saw_proc = 1;
+        int under_proc = depth >= 2 && sproc[depth - 2];
         if (sens_spend((size_t)depth + 1)) return SENS_COMPLEX;
         const char *ph = sens_comp_phrase(cs, cl, prev, prev_len, last, saw_proc);
         if (ph) return ph;
@@ -4519,16 +4535,27 @@ static const char *sens_path_phrase(const char *t, size_t n)
         if (glob) {
             ph = sens_glob_comp_phrase(cs, cl, prev, prev_len, last, saw_proc, under_proc);
             if (ph) return ph;
-        } else if (prev && sens_has_glob(prev, prev_len)) {
-            /* "/e*" + "/shadow": the glob parent tried as each parent that
-             * makes a name sensitive. */
+        }
+        /* Under a parent of only '*' a glob leaf needs three characters
+         * that are not '*' ("*" + "/shado?" names, "*" + "/s*" does not). */
+        int weak = 0;
+        if (glob && prev) {
+            size_t ps = 0, lf = 0;
+            while (ps < prev_len && prev[ps] == '*') ps++;
+            for (size_t k = 0; k < cl; k++) if (cs[k] != '*') lf++;
+            weak = ps == prev_len && lf < 3;
+        }
+        if (prev && !weak && sens_has_glob(prev, prev_len)) {
+            /* "/e*" + "/shadow", "/e?c" + "/shado?": the glob parent tried as
+             * each parent that makes a name sensitive. */
             for (int i = 0; sens_glob_parents[i]; i++) {
                 const char *pn = sens_glob_parents[i];
                 if (pn[0] == '.' && prev[0] != '.' && prev[0] != '?' && prev[0] != '[') continue;
                 int gm = sens_glob_match(prev, prev_len, pn, strlen(pn));
                 if (gm < 0) return SENS_COMPLEX;
                 if (!gm) continue;
-                ph = sens_comp_phrase(cs, cl, pn, strlen(pn), last, saw_proc);
+                ph = glob ? sens_glob_comp_phrase(cs, cl, pn, strlen(pn), last, saw_proc, under_proc)
+                          : sens_comp_phrase(cs, cl, pn, strlen(pn), last, saw_proc);
                 if (ph) return ph;
             }
         }
@@ -4536,10 +4563,15 @@ static const char *sens_path_phrase(const char *t, size_t n)
         if (depth == SENS_PATH_DEPTH) {
             memmove(st, st + 1, sizeof st[0] * (SENS_PATH_DEPTH - 1));
             memmove(sl, sl + 1, sizeof sl[0] * (SENS_PATH_DEPTH - 1));
+            memmove(sproc, sproc + 1, sizeof sproc[0] * (SENS_PATH_DEPTH - 1));
             depth--;
         }
         st[depth] = cs;
         sl[depth] = cl;
+        /* "/pro?/self/environ": a glob that can be "proc" counts as it */
+        sproc[depth] = (unsigned char)(sens_ci_eq(cs, cl, "proc") ||
+                                       (glob && sens_glob_match(cs, cl, "proc", 4) != 0));
+        if (sens_work_out) return SENS_COMPLEX;
         depth++;
     }
     return sens_glob_path_sensitive(t, n) ? SENS_CRED : NULL;
@@ -5189,6 +5221,10 @@ static const char *sens_word_path_phrase(const char *w, size_t n)
             a = k + 1;
         }
     }
+    /* A bracket class holds '=' and ':' as members ("shado[w:]",
+     * "[=s]hadow", "[[:alpha:]]"): the word is also read whole. */
+    if (n > 0 && memchr(w, '[', n) && (memchr(w, '=', n) || memchr(w, ':', n)))
+        return sens_path_phrase(w, n);
     return NULL;
 }
 
@@ -5249,6 +5285,74 @@ static const char *sens_scan_reading(const char *s, size_t n)
         if (ph) return ph;
     }
     return NULL;
+}
+
+/* ----- Extglob: "@(a|b)", "?(a)", "*(a)", "+(a)", "!(a)" -----
+ * bash (extglob, on in interactive shells and in [[ ]]) matches a name
+ * against each alternative. The extra reading turns a group into a brace
+ * list the path rules already expand: "@(a|b)" (and "?", "*", "+") into
+ * "{,a,b}" (one repetition, or none: more readings, never fewer), and
+ * "!(a)" into '*'. Rewritten in place: it never writes ahead of what it has
+ * read. Nested deeper than SENS_EXTGLOB_DEPTH, it returns (size_t)-1 and
+ * the caller marks the line. */
+#define SENS_EXTGLOB_DEPTH 32
+
+static int sens_has_extglob(const char *s, size_t n)
+{
+    for (size_t i = 0; i + 1 < n; i++)
+        if (s[i + 1] == '(' && s[i] && strchr("?*+@!", s[i])) return 1;
+    return 0;
+}
+
+static size_t sens_extglob_reading(char *s, size_t n)
+{
+    unsigned char kind[SENS_EXTGLOB_DEPTH];   /* 0 a group, 1 "!(", 2 a plain '(' */
+    int depth = 0, neg = 0;
+    size_t o = 0;
+    for (size_t i = 0; i < n; i++) {
+        char c = s[i];
+        if (c && strchr("?*+@!", c) && i + 1 < n && s[i + 1] == '(') {
+            if (depth == SENS_EXTGLOB_DEPTH) return (size_t)-1;
+            kind[depth++] = c == '!' ? 1 : 0;
+            if (!neg) {
+                if (c == '!') s[o++] = '*';
+                else { s[o++] = '{'; s[o++] = ','; }
+            }
+            if (c == '!') neg++;
+            i++;
+            continue;
+        }
+        if (depth > 0 && c == '(') {
+            if (depth == SENS_EXTGLOB_DEPTH) return (size_t)-1;
+            kind[depth++] = 2;
+            if (!neg) s[o++] = c;
+            continue;
+        }
+        if (depth > 0 && c == ')') {
+            unsigned char k = kind[--depth];
+            if (k == 1) neg--;
+            else if (!neg) s[o++] = k == 0 ? '}' : ')';
+            continue;
+        }
+        if (neg) continue;
+        s[o++] = depth > 0 && c == '|' ? ',' : c;
+    }
+    s[o] = '\0';
+    return o;
+}
+
+/* The extglob reading of a whole command line, once per top-level call: an
+ * alternative list ("@(passwd|shadow)") holds a '|', which splits segments. */
+static __attribute__((noinline)) void sens_scan_extglob(const char *s, size_t n)
+{
+    if (sens_phrase[0] || !sens_has_extglob(s, n)) return;
+    char *buf = (char *)malloc(n + 1);
+    if (!buf) { sens_note(SENS_CRED); return; }
+    size_t m = sens_normalise(s, n, buf, 0, 0, 0);
+    m = sens_extglob_reading(buf, m);
+    const char *ph = m == (size_t)-1 ? SENS_COMPLEX : sens_scan_reading(buf, m);
+    if (ph) sens_note(ph);
+    free(buf);
 }
 
 /* Scans one segment's text for sensitive paths and variables. Leaf function:
@@ -11194,6 +11298,7 @@ static CmdSafetyLevel classify_core(const char *command, CmdPlatform platform,
         sens_in_subst = 0;
     }
     level = classify_core_body(command, platform, reason_buf, reason_buf_size, mask_out);
+    if (sens_core_depth == 1 && command) sens_scan_extglob(command, strlen(command));
     sens_core_depth--;
     if (command) reason_finalize(command, level, reason_buf, reason_buf_size);
     return level;
