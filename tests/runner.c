@@ -5920,6 +5920,20 @@ int test_chat_rebuild_divider_at_marker(void);
 int test_chat_rebuild_no_divider_without_marker(void);
 int test_save_text_writes_divider_line(void);
 
+/* test_ai_settings.c: the AI settings tool's allow list and value checks */
+int test_ais_complete(void);
+int test_ais_never_has_secrets_and_switches(void);
+int test_ais_labels_match_config_keys(void);
+int test_ais_ranges_match_settings_help(void);
+int test_ais_get_set_roundtrip(void);
+int test_ais_value_text(void);
+int test_ais_check_ranges(void);
+int test_ais_check_enums(void);
+int test_ais_check_env(void);
+int test_ais_log_format(void);
+int test_ais_model_name(void);
+int test_app_font_faces(void);
+
 int main(void) {
     setvbuf(stdout, NULL, _IONBF, 0); /* unbuffered so a crash shows the last [RUN ] line */
     int failed = 0;
@@ -11893,6 +11907,20 @@ int main(void) {
         failed += test_body_failure_text_names_cause();
     failed += test_body_failure_text_reasoning_cut();
         failed += test_launch_tools_json_matches_runcmd_predicate();
+
+        /* test_ai_settings.c */
+        failed += test_ais_complete();
+        failed += test_ais_never_has_secrets_and_switches();
+        failed += test_ais_labels_match_config_keys();
+        failed += test_ais_ranges_match_settings_help();
+        failed += test_ais_get_set_roundtrip();
+        failed += test_ais_value_text();
+        failed += test_ais_check_ranges();
+        failed += test_ais_check_enums();
+        failed += test_ais_check_env();
+        failed += test_ais_log_format();
+        failed += test_ais_model_name();
+        failed += test_app_font_faces();
     }
 
     printf("\nTests Run: %d, Failed: %d, Skipped: %d\n", _tf_run, _tf_failed, _tf_skipped);

@@ -93,24 +93,7 @@
 static const char *SETTINGS_CLASS = "Nutshell_Settings";
 static const char *PAGE_CLASS     = "Nutshell_SettingsPage";
 
-/* ---- Font list ---------------------------------------------------------- */
-
-/* 10 SSH-compatible monospace fonts.
- * CBS_DROPDOWNLIST prevents free-text entry — only these may be chosen. */
-static const char * const k_fonts[] = {
-    "Cascadia Code",
-    "Consolas",
-    "Cascadia Mono",
-    "Courier New",
-    "Inter",
-    "Lucida Console",
-    "Lucida Sans Typewriter",
-    "Fira Code",
-    "JetBrains Mono",
-    "Source Code Pro",
-    "Hack",
-};
-#define NUM_FONTS ((int)(sizeof(k_fonts) / sizeof(k_fonts[0])))
+/* ---- Font list: app_font_faces() (src/core/app_font.c) ---------------------- */
 
 /* ---- Discrete font sizes ------------------------------------------------ */
 
@@ -3070,11 +3053,12 @@ static LRESULT CALLBACK SettingsWndProc(HWND hwnd, UINT umsg,
             HWND lbl = make_label2(nd, SH_TERMINAL_FONT);
             HWND cmb = make_combo2(nd, IDC_FONT_COMBO, CBS_DROPDOWNLIST,
                                    SH_TERMINAL_FONT);
-            int sel = 0, idx = 0;
-            for (int i = 0; i < NUM_FONTS; i++) {
-                if (!font_is_installed(k_fonts[i])) continue;
-                SendMessage(cmb, CB_ADDSTRING, 0, (LPARAM)k_fonts[i]);
-                if (_stricmp(nd->cfg->settings.font, k_fonts[i]) == 0) sel = idx;
+            int sel = 0, idx = 0, n_faces = 0;
+            const char *const *faces = app_font_faces(&n_faces);
+            for (int i = 0; i < n_faces; i++) {
+                if (!font_is_installed(faces[i])) continue;
+                SendMessage(cmb, CB_ADDSTRING, 0, (LPARAM)faces[i]);
+                if (_stricmp(nd->cfg->settings.font, faces[i]) == 0) sel = idx;
                 idx++;
             }
             SendMessage(cmb, CB_SETCURSEL, (WPARAM)sel, 0);
@@ -3098,11 +3082,12 @@ static LRESULT CALLBACK SettingsWndProc(HWND hwnd, UINT umsg,
             HWND lbl = make_label2(nd, SH_AI_FONT);
             HWND cmb = make_combo2(nd, IDC_AI_FONT_COMBO, CBS_DROPDOWNLIST,
                                    SH_AI_FONT);
-            int sel = 0, idx = 0;
-            for (int i = 0; i < NUM_FONTS; i++) {
-                if (!font_is_installed(k_fonts[i])) continue;
-                SendMessage(cmb, CB_ADDSTRING, 0, (LPARAM)k_fonts[i]);
-                if (_stricmp(nd->cfg->settings.ai_font, k_fonts[i]) == 0) sel = idx;
+            int sel = 0, idx = 0, n_faces = 0;
+            const char *const *faces = app_font_faces(&n_faces);
+            for (int i = 0; i < n_faces; i++) {
+                if (!font_is_installed(faces[i])) continue;
+                SendMessage(cmb, CB_ADDSTRING, 0, (LPARAM)faces[i]);
+                if (_stricmp(nd->cfg->settings.ai_font, faces[i]) == 0) sel = idx;
                 idx++;
             }
             SendMessage(cmb, CB_SETCURSEL, (WPARAM)sel, 0);
