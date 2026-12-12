@@ -157,6 +157,8 @@ int ai_chat_launch_stream_thread(AiChatData *d, const char *src)
      * reads the panel's setting. */
     s->tool_timeout_ms = tool_decision_timeout_ms(d->tool_timeout_sec);
     s->tool_auto_rounds = ai_tool_rounds_clamp(d->tool_auto_rounds);
+    /* change_settings attempts the earlier streams of this user message made */
+    s->settings_change_base = d->active_state ? d->active_state->settings_change_count : 0;
     /* Whether this request offers run_command, and whether it goes through
      * the tools branch: decided once, here, from the setting. */
     const int offers_runcmd = ai_chat_provider_runcmd(d);
@@ -498,7 +500,7 @@ void ai_chat_drain_stream_messages(HWND hwnd)
     /* 105 is posted by the stream thread for a tool card request; 104 is
      * sent, never posted. */
     while (PeekMessage(&m, hwnd, WM_AI_TOOL_DECIDE, WM_AI_TOOL_DECIDE, PM_REMOVE))
-        free((AiToolDecideMsg *)m.lParam);
+        ai_tool_decide_msg_free((AiToolDecideMsg *)m.lParam);
 }
 
 /* Cancel the active AI stream: signal abort, clear busy, reset UI state.
@@ -677,6 +679,7 @@ VoiceSendStatus ai_chat_send_user_message_ex(AiChatData *d, int voice_turn)
     ai_rounds_on_send(d->active_state, voice_turn);
     d->active_state->last_turn_error = 0;
     ai_tool_rounds_reset(d->active_state);   /* ... and so are the tool rounds */
+    d->active_state->settings_change_count = 0;   /* ... and the change_settings attempts */
 
     /* An open run_command batch ends with this message (spec decision 8): its
      * results go in first, then the typed turn. The finish settles the card

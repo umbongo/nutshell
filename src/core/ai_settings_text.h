@@ -17,6 +17,7 @@
 
 #include "ai_settings_decide.h"
 #include "ai_tools.h"
+#include "tool_decision.h"
 #include <stddef.h>
 
 #define AIS_CARD_DETAIL_MAX 2048
@@ -46,6 +47,12 @@ int ai_settings_card_detail(const AiSettingsPlan *p, int session_approval_for_ne
  * the items do not, it ends "...and N more: call get_settings to see the
  * current values." and is cut only between items. Returns the length. */
 int ai_settings_result_note(const AiSettingsPlan *p, char *out, size_t cap);
+
+/* The result for the model when a call ended without applying anything because
+ * of the decision `d` (NOT_APPROVED, TOO_MANY, EXPIRED, CANCELLED, anything
+ * else): "Not applied: " and why, naming the keys the call asked about (cleaned,
+ * never their values). Fits `cap`. Returns the length. */
+int ai_settings_not_applied_note(const AiSettingsRequest *req, ToolDecision d, char *out, size_t cap);
 
 /* "Settings changed: Font Size 10 -> 14" for the APPLIED items; 0 (and "") when
  * none. */

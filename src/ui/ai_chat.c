@@ -814,6 +814,8 @@ static LRESULT CALLBACK AiChatWndProc(HWND hwnd, UINT msg,
                     cmd_batch_set_free(&d->active_state->batches);
                     cmd_batch_set_init(&d->active_state->batches);
                     cmd_run_log_free(&d->active_state->run_log);
+                    ai_session_settings_undo_free(d->active_state);
+                    d->active_state->settings_change_count = 0;
                     memset(&d->active_state->notes, 0,
                            sizeof(d->active_state->notes));   /* queued notes belong to the old chat */
                 }
@@ -3023,6 +3025,7 @@ void ai_chat_notify_session_closed(HWND hwnd, AiSessionState *state)
      * right after this call returns). */
     cmd_batch_set_free(&state->batches);
     cmd_run_log_free(&state->run_log);
+    ai_session_settings_undo_free(state);
     memset(&state->notes, 0, sizeof(state->notes));
 
     if (d->active_state == state) {
@@ -3084,6 +3087,7 @@ void ai_chat_apply_demo_extras(HWND hwnd, const char *state,
         cmd_batch_set_free(&d->active_state->batches);
         cmd_batch_set_init(&d->active_state->batches);
         cmd_run_log_free(&d->active_state->run_log);
+        ai_session_settings_undo_free(d->active_state);
         memset(&d->active_state->notes, 0, sizeof(d->active_state->notes));
 
         const ApprovalQueue *queues[2] = { approval, approval2 };

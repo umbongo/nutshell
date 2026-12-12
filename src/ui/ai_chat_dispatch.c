@@ -394,6 +394,274 @@ static void tool_wait_over(AiChatData *d)
                             (float)GetTickCount() / 1000.0f);
 }
 
+/* ---- change_settings (Task 7; spec 6.6) ------------------------------------ */
+
+void ai_tool_decide_msg_free(AiToolDecideMsg *m)
+{
+    if (!m) return;
+    free(m->settings);
+    free(m);
+}
+
+/* The panel behind `hwnd`, or NULL when it was destroyed meanwhile (the apply
+ * calls back into the panel's own setters, which may rebuild or close it). */
+static AiChatData *panel_reload(HWND hwnd)
+{
+    if (!hwnd || !IsWindow(hwnd)) return NULL;
+    return (AiChatData *)(LONG_PTR)GetWindowLongPtr(hwnd, GWLP_USERDATA);
+}
+
+static int policy_same(CmdPolicy a, CmdPolicy b)
+{
+    cmd_policy_clamp(&a);
+    cmd_policy_clamp(&b);
+    return a.allowed == b.allowed && a.unattended == b.unattended;
+}
+
+/* The debug log line of one change (spec 6.10): keys, tiers and outcomes at
+ * Info; the values only at Debug. Never a secret: the allow list holds none. */
+static void settings_log(unsigned stream_id, const AiSettingsPlan *plan, int decision, int saved)
+{
+    char items[256];
+    size_t o = 0;
+    items[0] = '\0';
+    for (int i = 0; i < plan->n && i < AIS_CHANGES_MAX; i++) {
+        const AiSettingsPlanItem *it = &plan->items[i];
+        if (!it->e || o + 2 >= sizeof(items)) continue;
+        int w = snprintf(items + o, sizeof(items) - o, "%s%s:%c:%d", o ? "," : "", it->e->key,
+                         "ABCN"[(int)it->tier & 3], (int)it->outcome);
+        if (w < 0 || (size_t)w >= sizeof(items) - o) break;
+        o += (size_t)w;
+    }
+    DLOG(DLOG_AI, DLOG_INFO, 0, "ai.settings_change", "stream=%u decision=%d saved=%d items=%s",
+         stream_id, decision, saved, items);
+    for (int i = 0; i < plan->n && i < AIS_CHANGES_MAX; i++) {
+        const AiSettingsPlanItem *it = &plan->items[i];
+        if (!it->e) continue;
+        char a[96], b[96];
+        a[0] = b[0] = '\0';
+        (void)ai_settings_value_text(it->e, &it->old_v, a, sizeof a);
+        (void)ai_settings_value_text(it->e, &it->new_v, b, sizeof b);
+        DLOG(DLOG_AI, DLOG_DEBUG, 0, "ai.settings_change.value", "setting=%s old=%s new=%s",
+             it->e->key, a, b);
+    }
+}
+
+/* The slot was answered first and that answer won (RUN or APPROVED): now apply
+ * what is left of `plan`, record Undo, write the result and a fresh snapshot
+ * into the stream and only then set the flag its thread waits for. `recheck`
+ * is 1 for a card (the values and the context may have moved while it was up).
+ * host.apply re-enters the panel (apply_settings_now), so nothing of `d` is held
+ * across it: the panel is looked up again afterwards. */
+static void settings_apply_and_report(AiChatData *d, AiSessionState *owner, unsigned stream_id,
+                                      AiSettingsPlan *plan, const char *call_id, int recheck,
+                                      int decision)
+{
+    HWND hwnd = d->hwnd;
+    const AiSettingsHost host = d->settings_host;
+    char callid[AI_TOOL_ID_MAX];
+    snprintf(callid, sizeof callid, "%s", call_id ? call_id : "");
+
+    if (recheck && host.recheck) {
+        AiSettingsCtx now;
+        const int disp = (owner == d->active_state);
+        memset(&now, 0, sizeof now);
+        now.live = disp ? d->approval_q.policy : owner->policy;
+        now.attended = 1;
+        now.displayed = disp;
+        now.enabled = d->settings_tool_enabled;
+        now.settings_open = host.settings_open ? host.settings_open(host.ctx) : 0;
+        now.session_gen = d->session_gen;
+        (void)host.recheck(plan, &now, host.ctx);
+    }
+    int n_nonlive = 0, has_live = 0;
+    for (int i = 0; i < plan->n && i < AIS_CHANGES_MAX; i++) {
+        const AiSettingsPlanItem *it = &plan->items[i];
+        if (it->outcome != AIS_OUT_PENDING || !it->e) continue;
+        if (it->e->live) has_live = 1; else n_nonlive++;
+    }
+    int saved = 1;
+    if (n_nonlive > 0 && host.apply) saved = host.apply(plan, host.ctx);
+
+    d = panel_reload(hwnd);
+    if (!d) return;   /* the panel went; the thread sees its abort */
+    if (has_live) {
+        /* The live session item is the panel's own: the code the status strip uses
+         * (the card was the confirmation, so no box). Only for the session the card
+         * was built for, and only if its policy is still the one the card showed. */
+        const AiSettingsPlanItem *li = NULL;
+        for (int i = 0; i < plan->n && i < AIS_CHANGES_MAX; i++)
+            if (plan->items[i].outcome == AIS_OUT_PENDING && plan->items[i].e &&
+                plan->items[i].e->live) { li = &plan->items[i]; break; }
+        if (li && owner == d->active_state && d->session_gen == plan->session_gen &&
+            policy_same(d->approval_q.policy, li->old_v.p)) {
+            ai_chat_apply_policy_change(d, li->new_v.p);
+            ai_settings_plan_set_live(plan, 1, NULL);
+        } else {
+            ai_settings_plan_set_live(plan, 0, "the session changed while the card was up");
+        }
+    }
+    if (!owner->settings_undo)
+        owner->settings_undo = (struct AiSettingsUndoLog *)calloc(1, sizeof(AiSettingsUndoLog));
+    if (owner->settings_undo)
+        (void)ai_settings_undo_record(owner->settings_undo, callid, plan);
+
+    const int displayed = (owner == d->active_state);
+    settings_log(stream_id, plan, decision, saved);
+
+    /* The result and the new snapshot go in before the flag. */
+    AiStream *stream = ai_stream_table_find(&d->streams, stream_id, NULL);
+    if (stream) {
+        char note[AI_TOOL_PART_NOTE_MAX];
+        (void)ai_settings_result_note(plan, note, sizeof note);
+        if (saved)
+            snprintf(stream->settings_result, sizeof stream->settings_result, "%s", note);
+        else
+            snprintf(stream->settings_result, sizeof stream->settings_result,
+                     "Applied but not saved: the config file could not be written, so the "
+                     "change is lost when Nutshell closes. %s", note);
+        if (host.snapshot)
+            host.snapshot(&stream->settings_snap,
+                          displayed ? d->approval_q.policy : owner->policy, host.ctx);
+        ai_stream_settings_done_set(stream);
+    }
+
+    if (displayed) {
+        char row[1024];
+        if (ai_settings_changed_row(plan, row, sizeof row) > 0)
+            chat_msg_append(&d->msg_list, CHAT_ITEM_STATUS, row);
+        if (ai_settings_refused_line(plan, row, sizeof row) > 0)
+            chat_msg_append(&d->msg_list, CHAT_ITEM_STATUS, row);
+        if (!saved)
+            chat_msg_append(&d->msg_list, CHAT_ITEM_STATUS,
+                            "Applied but not saved: the config file could not be written.");
+        if (d->hChatList) chat_listview_invalidate(d->hChatList);
+    }
+}
+
+/* A change_settings request arrived (AI_TOOL_DECIDE_SETTINGS). Frees `m`. */
+static void on_settings_decide(AiChatData *d, AiToolDecideMsg *m, AiStream *stream,
+                               AiSessionState *owner, int displayed)
+{
+    /* The attempt is counted whatever happens next (the limit is per user message). */
+    owner->settings_change_count++;
+    AiSettingsRequest *req = m->settings;
+    const AiSettingsHost *host = &d->settings_host;
+    if (!d->has_settings_host || !host->plan || !req) {
+        if (tool_decision_answer(&stream->decision, m->gen, TOOL_DECISION_RUN) == TOOL_DECISION_RUN) {
+            snprintf(stream->settings_result, sizeof stream->settings_result,
+                     "Not applied: changing settings is not available here.");
+            ai_stream_settings_done_set(stream);
+        }
+        ai_tool_decide_msg_free(m);
+        return;
+    }
+    const CmdPolicy p = displayed ? d->approval_q.policy : owner->policy;
+    const int capped = ai_tool_rounds_attended(owner, m->stream_id, m->loop_iter,
+                                               stream->tool_auto_rounds);
+    AiSettingsCtx ctx;
+    memset(&ctx, 0, sizeof ctx);
+    ctx.live = p;
+    ctx.attended = !displayed || capped;
+    ctx.displayed = displayed;
+    ctx.enabled = d->settings_tool_enabled;   /* the stream's registry may be older than the switch */
+    ctx.settings_open = host->settings_open ? host->settings_open(host->ctx) : 0;
+    ctx.session_gen = d->session_gen;
+
+    AiSettingsPlan *plan = (AiSettingsPlan *)calloc(1, sizeof(*plan));
+    if (!plan) {
+        (void)tool_decision_answer(&stream->decision, m->gen, TOOL_DECISION_NOT_APPROVED);
+        ai_tool_decide_msg_free(m);
+        return;
+    }
+    const int left = host->plan(req, &ctx, plan, host->ctx);
+
+    if (left <= 0 || !plan->needs_card) {
+        /* Nothing to ask: refused whole, nothing left, or every item runs on its own
+         * (tier A, or B with nobody to watch). Claim the slot first; only a won
+         * claim applies. A tier C item is never here: decide() asks for it whatever
+         * the policy says, and the generic Auto-approve gate is not consulted. */
+        if (tool_decision_answer(&stream->decision, m->gen, TOOL_DECISION_RUN) == TOOL_DECISION_RUN) {
+            /* A tier B item that ran with nobody asked is an unattended round, as on the ASK path. */
+            if (displayed)
+                for (int i = 0; i < plan->n && i < AIS_CHANGES_MAX; i++)
+                    if (plan->items[i].outcome == AIS_OUT_PENDING && plan->items[i].tier == AIS_TIER_B) {
+                        ai_tool_rounds_ran_unattended(owner, m->stream_id, m->loop_iter);
+                        break;
+                    }
+            char call_id[AI_TOOL_ID_MAX];
+            snprintf(call_id, sizeof call_id, "%s", m->call_id);
+            const unsigned sid = m->stream_id;
+            ai_tool_decide_msg_free(m);
+            m = NULL;
+            settings_apply_and_report(d, owner, sid, plan, call_id, 0, (int)TOOL_DECISION_RUN);
+        }
+        free(plan);
+        ai_tool_decide_msg_free(m);
+        return;
+    }
+
+    /* A card. A tool batch never evicts another card. */
+    if (cmd_batch_full(&owner->batches)) {
+        (void)tool_decision_answer(&stream->decision, m->gen, TOOL_DECISION_TOO_MANY);
+        free(plan);
+        ai_tool_decide_msg_free(m);
+        return;
+    }
+    CmdBatch *b = cmd_batch_add(&owner->batches, NULL, NULL);
+    if (b) ai_chat_voice_busy_changed(d);
+    if (!b) {
+        (void)tool_decision_answer(&stream->decision, m->gen, TOOL_DECISION_NOT_APPROVED);
+        free(plan);
+        ai_tool_decide_msg_free(m);
+        return;
+    }
+    b->tool_stream_id = m->stream_id;
+    b->tool_gen = m->gen;
+    m->call_id[sizeof(m->call_id) - 1] = '\0';
+    snprintf(b->tool_call_id, sizeof(b->tool_call_id), "%s", m->call_id);
+
+    /* The details are far longer than the approval entry's note: they go on the
+     * chat item (any length). The entry keeps a cut copy for a rebuilt display. */
+    char row[sizeof(((ApprovalEntry *)0)->command)];
+    char provider[64], label[160];
+    static char detail[AIS_CARD_DETAIL_MAX + 128];   /* UI thread only */
+    provider[0] = label[0] = '\0';
+    if (host->provider) host->provider(provider, sizeof provider, host->ctx);
+    if (host->session_label) host->session_label(label, sizeof label, host->ctx);
+    (void)ai_settings_card_row(plan, row, sizeof row);
+    const char *opening = ai_settings_card_opening(plan);
+    int dn = 0;
+    if (opening) dn = snprintf(detail, sizeof detail, "%s\n", opening);
+    if (dn < 0 || (size_t)dn >= sizeof detail) dn = 0;
+    (void)ai_settings_card_detail(plan, 0, provider, label, detail + dn, sizeof detail - (size_t)dn);
+
+    if (chat_approval_add_tool(&b->q, row, detail, (CmdSafetyLevel)m->safety) < 0) {
+        (void)tool_decision_answer(&stream->decision, m->gen, TOOL_DECISION_NOT_APPROVED);
+        cmd_batch_remove(&owner->batches, b->id);
+        free(plan);
+        ai_tool_decide_msg_free(m);
+        return;
+    }
+    b->settings_plan = plan;   /* the batch owns it now */
+
+    if (displayed) {
+        chat_msg_append_batch_items(&d->msg_list, b);
+        for (ChatMsgItem *it = d->msg_list.head; it; it = it->next)
+            if (it->type == CHAT_ITEM_COMMAND && it->u.cmd.tool && it->u.cmd.batch == b->id)
+                (void)chat_msg_set_note(it, detail);
+        chat_activity_set_phase(&d->activity, ACTIVITY_WAITING,
+                                (float)GetTickCount() / 1000.0f);
+        if (d->hChatList) chat_listview_reset_cmd_expand(d->hChatList);
+        ai_chat_relayout(d);
+        if (d->hChatList) chat_listview_invalidate(d->hChatList);
+        ai_chat_voice_card_posted(d, m->name);
+    } else {
+        owner->activity_phase = (int)ACTIVITY_WAITING;
+    }
+    ai_tool_decide_msg_free(m);
+}
+
 /* Run (APPROVED) or Deny (NOT_APPROVED) on a tool card. Spec decision 20,
  * "Order of operations": answer the slot FIRST and read the CAS result; the
  * rows are labelled from that result (a click after the thread expired or
@@ -405,6 +673,16 @@ void ai_chat_tool_card_answer(AiChatData *d, CmdBatch *batch, ToolDecision answe
     if (!d || !batch || !d->active_state) return;
     const int run = (answer == TOOL_DECISION_APPROVED);
     const int batch_id = batch->id;
+
+    /* A settings card: the plan is taken off the batch (the settle below frees the
+     * batch) and applied after it, once the slot answer has won. */
+    AiSettingsPlan *splan = batch->settings_plan;
+    batch->settings_plan = NULL;
+    char scall[AI_TOOL_ID_MAX];
+    snprintf(scall, sizeof scall, "%s", batch->tool_call_id);
+    const unsigned sstream = batch->tool_stream_id;
+    AiSessionState *sowner = d->active_state;
+    HWND shwnd = d->hwnd;
 
     const ToolDecision res = ai_chat_tool_slot_answer(d, batch, answer);
     batch->tool_outcome = (int)res;
@@ -428,6 +706,17 @@ void ai_chat_tool_card_answer(AiChatData *d, CmdBatch *batch, ToolDecision answe
     ai_chat_settle_batch_if_done(d, batch);   /* frees batch */
 
     tool_wait_over(d);
+    if (splan) {
+        /* The answer won: re-check, apply, report. Approve only: a Don't apply
+         * has nothing to do (the thread builds its own note). host.apply calls
+         * back into the panel, so `d` is looked up again afterwards. */
+        if (run && res == TOOL_DECISION_APPROVED)
+            settings_apply_and_report(d, sowner, sstream, splan, scall, 1,
+                                      (int)TOOL_DECISION_APPROVED);
+        free(splan);
+        d = panel_reload(shwnd);
+        if (!d) return;
+    }
     ai_chat_maybe_start_next_batch(d);        /* no-op while the stream is busy */
     ai_chat_voice_turn_check(d);              /* a card answer may leave the chat idle */
 }
@@ -446,14 +735,14 @@ void ai_chat_on_tool_decide(AiChatData *d, AiToolDecideMsg *m)
     if (!stream) {
         /* Stale: stopped, retried, tab closed or panel rebuilt. The thread
          * sees its own abort flag. */
-        free(m);
+        ai_tool_decide_msg_free(m);
         return;
     }
     AiSessionState *owner = (AiSessionState *)owner_ptr;
     if (!owner) {
         (void)tool_decision_answer(&stream->decision, m->gen,
                                    TOOL_DECISION_NOT_APPROVED);
-        free(m);
+        ai_tool_decide_msg_free(m);
         return;
     }
     const int displayed = (owner == d->active_state);
@@ -487,7 +776,12 @@ void ai_chat_on_tool_decide(AiChatData *d, AiToolDecideMsg *m)
         } else if (owner->activity_phase == (int)ACTIVITY_WAITING) {
             owner->activity_phase = (int)ACTIVITY_PROCESSING;
         }
-        free(m);
+        ai_tool_decide_msg_free(m);
+        return;
+    }
+
+    if (m->kind == AI_TOOL_DECIDE_SETTINGS) {
+        on_settings_decide(d, m, stream, owner, displayed);   /* frees m */
         return;
     }
 

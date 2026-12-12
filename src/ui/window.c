@@ -1355,6 +1355,7 @@ static void free_session(Session *s) {
         ai_chat_cancel_tool_batches_for(g_hwndAiChat, &s->ai_state);
         cmd_batch_set_free(&s->ai_state.batches);
         cmd_run_log_free(&s->ai_state.run_log);
+        ai_session_settings_undo_free(&s->ai_state);
         free(s->ai_state.stream_content);
         free(s->ai_state.stream_thinking);
         ai_conv_reset(&s->ai_state.conv);   /* its overflow/attachment buffers */
@@ -2783,11 +2784,11 @@ static int host_plan(const AiSettingsRequest *req, const AiSettingsCtx *c,
     return ai_settings_plan_build(req, &g_config->settings, c, &env, out);
 }
 
-static int host_recheck(AiSettingsPlan *p, CmdPolicy live, void *ctx)
+static int host_recheck(AiSettingsPlan *p, const AiSettingsCtx *c, void *ctx)
 {
     (void)ctx;
     if (!g_config) return 0;
-    return ai_settings_plan_recheck(p, &g_config->settings, live);
+    return ai_settings_plan_recheck_ctx(p, &g_config->settings, c);
 }
 
 /* After the values are in g_config->settings: validate, run Save's apply and

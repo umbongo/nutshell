@@ -406,6 +406,35 @@ int ai_settings_result_note(const AiSettingsPlan *p, char *out, size_t cap)
     return (int)len;
 }
 
+int ai_settings_not_applied_note(const AiSettingsRequest *req, ToolDecision d, char *out, size_t cap)
+{
+    if (!out || cap == 0) return 0;
+    out[0] = '\0';
+    const char *why;
+    switch (d) {
+    case TOOL_DECISION_NOT_APPROVED:
+    case TOOL_DECISION_TOO_MANY: why = "the user did not approve the change"; break;
+    case TOOL_DECISION_EXPIRED:  why = "the card was not answered in time"; break;
+    case TOOL_DECISION_CANCELLED: why = "the request was cancelled"; break;
+    default:                     why = "nothing was changed"; break;
+    }
+    Out o;
+    out_init(&o, out, cap);
+    out_add(&o, "Not applied: %s", why);
+    if (req && req->n > 0) {
+        out_add(&o, " (");
+        for (int i = 0; i < req->n && i < AIS_CHANGES_MAX; i++) {
+            char ek[AIS_ECHO_MAX + 4];
+            ai_settings_echo(req->items[i].key, ek, sizeof ek);
+            if (o.len + strlen(ek) + 8 >= cap) { out_add(&o, "..."); break; }
+            out_add(&o, "%s%s", i ? ", " : "", ek);
+        }
+        out_add(&o, ")");
+    }
+    out_add(&o, ".");
+    return (int)o.len;
+}
+
 int ai_settings_changed_row(const AiSettingsPlan *p, char *out, size_t cap)
 {
     if (!out || cap == 0) return 0;

@@ -19,6 +19,7 @@
 #include "ai_tool_web_search.h"
 #include "ai_tool_web_fetch.h"
 #include "ai_agentic.h"
+#include "ai_settings_text.h"
 #include "run_command.h"
 #include "ai_http.h"
 #include "ai_stream.h"
@@ -521,7 +522,7 @@ typedef struct {
  * the stream's decision slot under `gen`. EXPIRED: the thread gave up waiting
  * on that card (same stream id and gen), so the row reads "not run" and its
  * batch goes. `row` and `detail` come from ai_tool_card_text(). */
-enum { AI_TOOL_DECIDE_ASK = 0, AI_TOOL_DECIDE_EXPIRED = 1 };
+enum { AI_TOOL_DECIDE_ASK = 0, AI_TOOL_DECIDE_EXPIRED = 1, AI_TOOL_DECIDE_SETTINGS = 2 };
 typedef struct {
     unsigned   stream_id, gen;
     int        loop_iter, kind;
@@ -530,7 +531,13 @@ typedef struct {
     char       name[AI_TOOL_NAME_MAX];   /* the tool's name: voice_card_kind() */
     char       call_id[AI_TOOL_ID_MAX];  /* the call's id: keys the finished
                                           * card's run-log record */
+    AiSettingsRequest *settings;         /* AI_TOOL_DECIDE_SETTINGS: the parsed
+                                          * change_settings call (heap; the receiver
+                                          * frees it, ai_tool_decide_msg_free) */
 } AiToolDecideMsg;
+
+/* Free the message and what it owns. NULL-safe. Every place that drops one. */
+void ai_tool_decide_msg_free(AiToolDecideMsg *m);
 
 /* Status-line hover/hit ids for ns_hover: 0..3 the four cells, 4 the
  * Auto-approve button; -1 stays "nothing" (spec 2026-10-18 section 3). */
@@ -679,6 +686,11 @@ int ai_chat_send_tool_results(AiChatData *d, int unattended);
 /* ai_chat_status.c */
 void ai_chat_invalidate_status_line(AiChatData *d);
 void ai_chat_request_policy_change(HWND hwnd, AiChatData *d, CmdPolicy next);
+/* Move the session to `next` and bring every pending card into line, with no
+ * confirmation (the caller has asked already: a settings card is one). */
+void ai_chat_apply_policy_change(AiChatData *d, CmdPolicy next);
+/* The Critical-with-Auto-approve confirmation box: 1 = Yes. */
+int ai_chat_confirm_critical_auto(HWND hwnd);
 void ai_chat_update_context_bar(AiChatData *d);
 int ai_chat_sash_hit(AiChatData *d, int x, int y);
 void ai_chat_paint_sash(AiChatData *d, HDC hdc);

@@ -5985,6 +5985,7 @@ int test_ais_text_result_fits(void);
 int test_ais_text_changed_and_refused_rows(void);
 int test_ais_text_model_text_is_plain(void);
 int test_ais_text_card_lists_widening_first(void);
+int test_ais_text_not_applied_note(void);
 int test_ais_undo_record_find(void);
 int test_ais_undo_plan_skips_changed(void);
 int test_ais_undo_plan_confirm(void);
@@ -12034,6 +12035,7 @@ int main(void) {
         failed += test_ais_text_changed_and_refused_rows();
         failed += test_ais_text_model_text_is_plain();
         failed += test_ais_text_card_lists_widening_first();
+        failed += test_ais_text_not_applied_note();
         failed += test_ais_undo_record_find();
         failed += test_ais_undo_plan_skips_changed();
         failed += test_ais_undo_plan_confirm();

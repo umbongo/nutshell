@@ -109,8 +109,10 @@ typedef struct AiSettingsHost {
      * ai_settings_plan_build returns. */
     int  (*plan)(const AiSettingsRequest *req, const AiSettingsCtx *c, AiSettingsPlan *out, void *ctx);
     /* Re-read the live values before applying a card's plan (the setting may
-     * have changed while the card was up). Returns what ai_settings_plan_recheck returns. */
-    int  (*recheck)(AiSettingsPlan *p, CmdPolicy live, void *ctx);
+     * have changed while the card was up); `c` is the context as it is now
+     * (switch, Settings open, session generation, live policy). Returns what
+     * ai_settings_plan_recheck_ctx returns. */
+    int  (*recheck)(AiSettingsPlan *p, const AiSettingsCtx *c, void *ctx);
     /* Write the plan, run Save's apply, save the file. 1 applied and saved,
      * 0 applied but not saved. */
     int  (*apply)(AiSettingsPlan *p, void *ctx);

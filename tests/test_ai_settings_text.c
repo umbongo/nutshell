@@ -737,3 +737,22 @@ int test_ais_text_card_lists_widening_first(void)
     free(s);
     TEST_END();
 }
+
+int test_ais_text_not_applied_note(void)
+{
+    TEST_BEGIN();
+    AiSettingsRequest req;
+    char err[160], out[AI_TOOL_PART_NOTE_MAX];
+    ASSERT_EQ(ai_settings_parse("{\"changes\":[{\"key\":\"font_size\",\"value\":99},"
+                                "{\"key\":\"auto_connect\",\"value\":true}]}", &req, err, sizeof err), 0);
+    ASSERT_TRUE(ai_settings_not_applied_note(&req, TOOL_DECISION_NOT_APPROVED, out, sizeof out) > 0);
+    ASSERT_STR_EQ(out, "Not applied: the user did not approve the change (font_size, auto_connect).");
+    ASSERT_TRUE(strstr(out, "99") == NULL);   /* never the values */
+    ASSERT_TRUE(strstr((ai_settings_not_applied_note(&req, TOOL_DECISION_EXPIRED, out, sizeof out), out), "not answered in time") != NULL);
+    ASSERT_TRUE(strstr((ai_settings_not_applied_note(&req, TOOL_DECISION_CANCELLED, out, sizeof out), out), "cancelled") != NULL);
+    char small[40];
+    ASSERT_TRUE(ai_settings_not_applied_note(&req, TOOL_DECISION_NOT_APPROVED, small, sizeof small) < (int)sizeof small);
+    ASSERT_TRUE(ai_settings_not_applied_note(NULL, TOOL_DECISION_NONE, out, sizeof out) > 0);
+    ASSERT_STR_EQ(out, "Not applied: nothing was changed.");
+    TEST_END();
+}
