@@ -1048,3 +1048,57 @@ int test_origin_stamp_seals_open_one_without_approving(void)
     term_free(t);
     TEST_END();
 }
+
+/* Stamp after `prompt`, feed `after`, then seal against `cmd`. 1: the check
+ * passed and one run is drawn; 0: it failed and no row keeps the id; -1: any
+ * other outcome (a leftover id, a run drawn after a failure). */
+static int prompt_seals(const char *prompt, const char *after, const char *cmd)
+{
+    Terminal *t = term_init(6, 60, 10);
+    feed(t, prompt);
+    uint16_t id = term_origin_stamp(t);
+    feed(t, after);
+    feed(t, "\r\nout\r\n$ ");
+    term_origin_seal(t, cmd);
+    TermOriginRun runs[MAXRUNS];
+    int n = runs_of(t, runs);
+    int left = ring_count(t, id);
+    bool sealed = t->origin_seals[id % TERM_ORIGIN_SEALS].id == id;
+    term_free(t);
+    if (sealed && left == 1 && n == 1) return 1;
+    if (!sealed && left == 0 && n == 0) return 0;
+    return -1;
+}
+
+int test_origin_check_match_inside_prompt_fails(void)
+{
+    TEST_BEGIN();
+    /* No echo came: `ls` is inside "tools", `n` inside "Continue? [Y/n]". */
+    ASSERT_EQ(0, prompt_seals("thomas@host:~/tools$ ", "", "ls"));
+    ASSERT_EQ(0, prompt_seals("Continue? [Y/n] ", "", "n"));
+    ASSERT_EQ(0, prompt_seals("thomas@host:~/tools$ ", "", "tools"));
+    TEST_END();
+}
+
+int test_origin_check_echo_after_stamp_column_passes(void)
+{
+    TEST_BEGIN();
+    ASSERT_EQ(1, prompt_seals("thomas@host:~/tools$ ", "ls", "ls"));
+    ASSERT_EQ(1, prompt_seals("$ ", "n", "n"));
+    ASSERT_EQ(1, prompt_seals("", "ls -la", "ls -la"));
+    TEST_END();
+}
+
+int test_origin_check_transient_prompt_redraw(void)
+{
+    TEST_BEGIN();
+    /* The editor redraws the finished line under a shorter prompt: the match
+     * now starts before the stamp column. A command of 4 or more codepoints
+     * that ends the row still passes; `ls` does not. A lost bar is accepted
+     * (review of 2026-12-12); a bar beside text the AI did not send is not. */
+    const char *long_prompt = "thomas@host:~/tools$ ";
+    ASSERT_EQ(1, prompt_seals(long_prompt, "git status\r\x1b[K> git status", "git status"));
+    ASSERT_EQ(0, prompt_seals(long_prompt, "ls\r\x1b[K> ls", "ls"));
+    ASSERT_EQ(0, prompt_seals(long_prompt, "git\r\x1b[K> git", "git"));
+    TEST_END();
+}

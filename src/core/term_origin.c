@@ -107,27 +107,45 @@ static int cmd_codepoints(const char *cmd, uint32_t out[ORIGIN_CHECK_MAX])
     return n;
 }
 
-/* Do rows [top, bot]'s counted cells contain want[0..n) contiguously? (KMP) */
-static bool rows_show(const OriginRing *g, int top, int bot, const uint32_t *want, int n)
+/* Does the run [top, bot] show want[0..n) as the command? The counted cells
+ * of the rows are read in order (KMP). The match must either (a) start on the
+ * top row at or after counted cell `pre` (the stamp column: the echo, not the
+ * prompt), or (b) for a command of 4 or more codepoints, end at the run's last
+ * counted cell (a line the editor redrew shifted, under a shorter prompt). */
+static bool run_shows(const OriginRing *g, int top, int bot, const uint32_t *want, int n,
+                      int pre)
 {
+    if (n <= 0) return false;
     int fail[ORIGIN_CHECK_MAX] = {0};
     for (int i = 1, k = 0; i < n; i++) {
         while (k > 0 && want[i] != want[k]) k = fail[k - 1];
         if (want[i] == want[k]) k++;
         fail[i] = k;
     }
-    int matched = 0;
+    int matched = 0, idx = 0, top_cnt = 0, last_end = -1;
+    bool start_ok = false;
     for (int i = top; i <= bot; i++) {
         const TermRow *r = ring_at(g, i);
-        if (!r || !r->cells) continue;
-        for (int c = 0; c < r->len; c++) {
-            uint32_t cp = r->cells[c].codepoint;
-            if (!cell_counts(cp)) continue;
-            while (matched > 0 && cp != want[matched]) matched = fail[matched - 1];
-            if (cp == want[matched] && ++matched == n) return true;
+        if (r && r->cells) {
+            for (int c = 0; c < r->len; c++) {
+                uint32_t cp = r->cells[c].codepoint;
+                if (!cell_counts(cp)) continue;
+                while (matched > 0 && cp != want[matched]) matched = fail[matched - 1];
+                if (cp == want[matched]) matched++;
+                if (matched == n) {
+                    int s = idx - n + 1;
+                    last_end = idx;
+                    /* On the top row the count is still running: every cell so
+                     * far is on it. Later, a start before top_cnt is on it. */
+                    if (s >= pre && (i == top || s < top_cnt)) start_ok = true;
+                    matched = fail[n - 1];
+                }
+                idx++;
+            }
         }
+        if (i == top) top_cnt = idx;
     }
-    return false;
+    return start_ok || (n >= 4 && last_end == idx - 1);
 }
 
 /* Rows carrying `id` that are continuation rows of a wrap (TermRow.wrapped)
@@ -174,9 +192,13 @@ uint16_t term_origin_stamp(Terminal *t)
     t->origin_next = (uint16_t)(id == 65535u ? 1u : id + 1u);
     TermRow *row = t->lines[term_screen_to_phys(t, t->cursor.row)];
     if (!row) return 0;
+    int pre = 0;
+    for (int c = 0; c < row->len && c < t->cursor.col; c++)
+        if (cell_counts(row->cells[c].codepoint)) pre++;
     row->origin = id;
     row->dirty = true;
     t->origin_open = id;
+    t->origin_pre = (uint16_t)pre;
     return id;
 }
 
@@ -202,7 +224,7 @@ void term_origin_seal(Terminal *t, const char *cmd)
     /* No command to check against: nothing verified, nothing drawn. */
     uint32_t want[ORIGIN_CHECK_MAX];
     int n = cmd ? cmd_codepoints(cmd, want) : 0;
-    if (n == 0 || !rows_show(&g, top, bot, want, n)) {
+    if (n == 0 || !run_shows(&g, top, bot, want, n, t->origin_pre)) {
         clear_id_outside(&g, id, 1, 0);
         return;
     }

@@ -257,6 +257,9 @@ typedef struct {
      * origin_seals the sealed ids' text prints, slot = id % TERM_ORIGIN_SEALS. */
     uint16_t origin_next;
     uint16_t origin_open;
+    /* The open stamp's state: the counted (non-blank) cells left of the cursor
+     * when it was stamped, so the check can tell the echo from the prompt. */
+    uint16_t origin_pre;
     TermOriginSeal origin_seals[TERM_ORIGIN_SEALS];
 } Terminal;
 
