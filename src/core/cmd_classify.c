@@ -10722,7 +10722,9 @@ static CmdSafetyLevel classify_junos_segment(const char *seg, size_t seg_len,
         if (next_token(&p2b, &tok2_start, &tok2_len)) {
             if (tok_eq_ci(tok2_start, tok2_len, "system")) {
                 const char *p3 = p2b;
-                if (next_token(&p3, &tok3_start, &tok3_len) &&
+                /* "request system" alone has no third word to read */
+                int has3 = next_token(&p3, &tok3_start, &tok3_len);
+                if (has3 &&
                     (tok_eq_ci(tok3_start, tok3_len, "reboot") ||
                      tok_eq_ci(tok3_start, tok3_len, "halt") ||
                      tok_eq_ci(tok3_start, tok3_len, "power-off") ||
@@ -10734,8 +10736,8 @@ static CmdSafetyLevel classify_junos_segment(const char *seg, size_t seg_len,
                                  (int)tok3_len, tok3_start);
                     return CMD_CRITICAL;
                 }
-                if (tok_eq_ci(tok3_start, tok3_len, "snapshot") ||
-                    tok_prefix_ci(tok3_start, tok3_len, "license")) {
+                if (has3 && (tok_eq_ci(tok3_start, tok3_len, "snapshot") ||
+                             tok_prefix_ci(tok3_start, tok3_len, "license"))) {
                     if (reason_buf && reason_buf_size > 0)
                         snprintf(reason_buf, reason_buf_size, "request system %.*s",
                                  (int)tok3_len, tok3_start);

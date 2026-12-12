@@ -560,6 +560,19 @@ int test_r8_unc_pattern_slot_ends_at_operator(void) {
     TEST_END();
 }
 
+/* JunOS "request system" with no third word: the rules read the third
+ * word only when there is one (it was read uninitialised). */
+int test_r8_junos_request_system_two_words(void) {
+    TEST_BEGIN();
+    ASSERT_EQ(cmd_classify("request system", CMD_PLATFORM_JUNOS), CMD_WRITE);
+    ASSERT_EQ(cmd_classify("request system   ", CMD_PLATFORM_JUNOS), CMD_WRITE);
+    ASSERT_EQ(cmd_classify("request system | no-more", CMD_PLATFORM_JUNOS), CMD_WRITE);
+    ASSERT_EQ(cmd_classify("request system snapshot", CMD_PLATFORM_JUNOS), CMD_WRITE);
+    ASSERT_EQ(cmd_classify("request system reboot", CMD_PLATFORM_JUNOS), CMD_CRITICAL);
+    ASSERT_EQ(cmd_classify("request chassis", CMD_PLATFORM_JUNOS), CMD_WRITE);
+    TEST_END();
+}
+
 /* ----- G: secrets read through names ----- */
 
 static const R8Row r8_name_rows[] = {
