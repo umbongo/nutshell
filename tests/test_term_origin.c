@@ -696,3 +696,196 @@ int test_origin_ps51_fixture(void)
     term_free(t);
     TEST_END();
 }
+
+/* ---- Task 3: reflow carries origins ------------------------------------ */
+
+/* "$ " + a 58-character command (60 cells), stamped, echoed, then a prompt
+ * and the seal. 10 rows x 40 columns: two rows carry the id. */
+static const char CMD58[] =
+    "abcdefghijklmnopqrstuvwxyz0123456789ABCDEFGHIJKLMNOPQRSTUV";
+
+static uint16_t sealed_cmd(Terminal *t, const char *cmd)
+{
+    feed(t, "$ ");
+    uint16_t id = term_origin_stamp(t);
+    feed(t, cmd);
+    feed(t, "\r\n$ ");
+    term_origin_seal(t, cmd);
+    return id;
+}
+
+static int reflow_check(TermAnchor anchor)
+{
+    Terminal *t = term_init(10, 40, 100);
+    t->anchor = anchor;
+    uint16_t id = sealed_cmd(t, CMD58);
+    TermOriginRun runs[MAXRUNS];
+    int fail = 0;
+    if (ring_count(t, id) != 2 || runs_of(t, runs) != 1) fail |= 1;
+    if (!term_resize(t, 10, 20)) fail |= 2;
+    if (ring_count(t, id) != 3 || runs_of(t, runs) != 1) fail |= 4;
+    if (!term_resize(t, 10, 80)) fail |= 8;
+    if (ring_count(t, id) != 1 || runs_of(t, runs) != 1) fail |= 16;
+    if (!term_resize(t, 10, 40)) fail |= 32;
+    if (ring_count(t, id) != 2 || runs_of(t, runs) != 1) fail |= 64;
+    term_free(t);
+    return fail;
+}
+
+int test_origin_reflow_narrow_wide_back(void)
+{
+    TEST_BEGIN();
+    ASSERT_EQ(reflow_check(TERM_ANCHOR_BOTTOM), 0);
+    TEST_END();
+}
+
+int test_origin_reflow_top_mode_same(void)
+{
+    TEST_BEGIN();
+    ASSERT_EQ(reflow_check(TERM_ANCHOR_TOP), 0);
+    TEST_END();
+}
+
+int test_origin_reflow_top_straddle_keeps_both_halves(void)
+{
+    TEST_BEGIN();
+    Terminal *t = term_init(5, 20, 100);
+    t->anchor = TERM_ANCHOR_TOP;
+    feed(t, ".\r\n..\r\n...\r\n....\r\n");
+    uint16_t id = term_origin_stamp(t);
+    const char *cmd = "abcdefghijklmnopqrstuvwxyz0123";
+    feed(t, cmd);
+    feed(t, "\r\n,\r\n,,\r\n,,,\r\n$ ");
+    term_origin_seal(t, cmd);
+    ASSERT_EQ(ring_count(t, id), 2);
+    ASSERT_EQ(screen_row(t, 0)->origin, id);
+    ASSERT_TRUE(term_resize(t, 5, 25));
+    ASSERT_EQ(ring_count(t, id), 2);
+    TermOriginRun runs[MAXRUNS];
+    ASSERT_EQ(runs_of(t, runs), 1);
+    ASSERT_EQ(runs[0].id, id);
+    term_free(t);
+    TEST_END();
+}
+
+int test_origin_reflow_unmarked_join_stays_unmarked(void)
+{
+    TEST_BEGIN();
+    Terminal *t = term_init(10, 40, 100);
+    feed(t, "$ plain old unmarked output line that is long\r\n");
+    uint16_t id = sealed_cmd(t, "ls -la");
+    ASSERT_TRUE(term_resize(t, 10, 10));
+    ASSERT_TRUE(term_resize(t, 10, 40));
+    ASSERT_EQ(ring_count(t, id), 1);
+    ASSERT_EQ(screen_row(t, 0)->origin, 0);
+    ASSERT_EQ(screen_row(t, 1)->origin, 0);
+    ASSERT_EQ(screen_row(t, 2)->origin, id);
+    TermOriginRun runs[MAXRUNS];
+    ASSERT_EQ(runs_of(t, runs), 1);
+    term_free(t);
+    TEST_END();
+}
+
+int test_origin_reflow_empty_marked_row(void)
+{
+    TEST_BEGIN();
+    Terminal *t = term_init(10, 40, 100);
+    feed(t, "line one\r\n");
+    uint16_t id = term_origin_stamp(t);
+    ASSERT_TRUE(id != 0);
+    ASSERT_TRUE(term_resize(t, 10, 20));
+    ASSERT_EQ(ring_count(t, id), 1);
+    ASSERT_EQ(t->origin_open, id);
+    ASSERT_TRUE(term_resize(t, 10, 60));
+    ASSERT_EQ(ring_count(t, id), 1);
+    term_free(t);
+    TEST_END();
+}
+
+int test_origin_reflow_wide_pair(void)
+{
+    TEST_BEGIN();
+    Terminal *t = term_init(10, 40, 100);
+    uint16_t id = sealed_cmd(t, "abcdefg\xE6\x97\xA5\xE6\x9C\xAC");
+    ASSERT_TRUE(term_resize(t, 10, 10));
+    ASSERT_EQ(ring_count(t, id), 2);
+    TermOriginRun runs[MAXRUNS];
+    ASSERT_EQ(runs_of(t, runs), 1);
+    ASSERT_EQ(runs[0].last_row - runs[0].first_row, 1);
+    term_free(t);
+    TEST_END();
+}
+
+int test_origin_reflow_alt_up_keeps_primary(void)
+{
+    TEST_BEGIN();
+    Terminal *t = term_init(10, 40, 100);
+    uint16_t id = sealed_cmd(t, CMD58);
+    feed(t, "\x1b[?1049h");
+    ASSERT_TRUE(term_resize(t, 10, 20));
+    feed(t, "\x1b[?1049l");
+    ASSERT_EQ(ring_count(t, id), 3);
+    TermOriginRun runs[MAXRUNS];
+    ASSERT_EQ(runs_of(t, runs), 1);
+    ASSERT_EQ(runs[0].id, id);
+    term_free(t);
+    TEST_END();
+}
+
+#include "conpty_expect.h"
+
+int test_origin_resize_fixture_keeps_print(void)
+{
+    TEST_BEGIN();
+    const char *path = "tests/fixtures/conpty_resize_width.bin";
+    FILE *f = fopen(path, "rb");
+    if (!f) {
+        if (getenv("CI")) { ASSERT_TRUE(0); }
+        printf("  [resize fixture] %s not readable from cwd -- skipping\n", path);
+        TEST_END();
+    }
+    fseek(f, 0, SEEK_END);
+    long flen = ftell(f);
+    fseek(f, 0, SEEK_SET);
+    char *bytes = (char *)malloc((size_t)flen + 1u);
+    ASSERT_NOT_NULL(bytes);
+    if (!bytes) { fclose(f); TEST_END(); }
+    size_t len = fread(bytes, 1u, (size_t)flen, f);
+    fclose(f);
+    const CpxScenario *s = cpx_scenario_find("width");
+    ASSERT_NOT_NULL(s);
+    const char *mark = "\x1b]9999;resize=";
+    char *m = NULL;
+    for (size_t i = 0; i + strlen(mark) <= len; i++)
+        if (memcmp(bytes + i, mark, strlen(mark)) == 0) { m = bytes + i; break; }
+    char *bel = m ? memchr(m, '\x07', (size_t)(bytes + len - m)) : NULL;
+    ASSERT_TRUE(m != NULL && bel != NULL);
+    if (!s || !m || !bel) { free(bytes); TEST_END(); }
+
+    Terminal *t = term_init(s->old_rows, s->old_cols, 1000);
+    t->anchor = TERM_ANCHOR_TOP;
+    term_process(t, bytes, (size_t)(m - bytes));
+    /* The last non-blank screen row above the cursor takes an id by hand. */
+    int target = -1;
+    for (int r = t->cursor.row - 1; r >= 0 && target < 0; r--) {
+        const TermRow *row = screen_row(t, r);
+        for (int c = 0; c < t->cols; c++)
+            if (row->cells[c].codepoint > ' ') { target = r; break; }
+    }
+    ASSERT_TRUE(target >= 0);
+    if (target >= 0) {
+        uint16_t id = t->origin_next++;
+        screen_row(t, target)->origin = id;
+        t->origin_open = id;
+        term_origin_seal(t, NULL);
+        ASSERT_TRUE(term_resize(t, s->new_rows, s->new_cols));
+        TermOriginRun runs[MAXRUNS];
+        ASSERT_TRUE(runs_of(t, runs) >= 1);
+        term_process(t, bel + 1, (size_t)(bytes + len - (bel + 1)));
+        ASSERT_TRUE(runs_of(t, runs) >= 1);
+        ASSERT_EQ(runs[0].id, id);
+    }
+    term_free(t);
+    free(bytes);
+    TEST_END();
+}

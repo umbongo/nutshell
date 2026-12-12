@@ -301,6 +301,11 @@ static bool term_reflow_buffer(
             }
             if (is_top_row) seg_start = cur_new_row;
             if (OUT_IDX(cur_new_row) >= limit) break;
+            /* An output row this source row starts takes its origin id
+             * (spec section 6, reflow); the rule is per source row. */
+            if (write && OUT_IDX(cur_new_row) >= 0 && OUT_ROW(cur_new_row) &&
+                OUT_ROW(cur_new_row)->origin == 0)
+                OUT_ROW(cur_new_row)->origin = old_row->origin;
 
             /* Only reflow up to the written content width (top mode: the
              * extent, since len cannot be trusted on a ConPTY screen). */
@@ -326,7 +331,11 @@ static bool term_reflow_buffer(
                 cur_new_row++;
                 cur_new_col = 0;
                 if (OUT_IDX(cur_new_row) >= limit) break;
-                if (write && OUT_IDX(cur_new_row) >= 0) OUT_ROW(cur_new_row)->wrapped = true;
+                if (write && OUT_IDX(cur_new_row) >= 0 && OUT_ROW(cur_new_row)) {
+                    OUT_ROW(cur_new_row)->wrapped = true;
+                    if (OUT_ROW(cur_new_row)->origin == 0)
+                        OUT_ROW(cur_new_row)->origin = old_row->origin;
+                }
             }
 
             /* A pad is not text: a source row flagged wide_pad whose last
@@ -377,6 +386,7 @@ static bool term_reflow_buffer(
                 lead_col = cur_new_col;
                 if (write && OUT_IDX(cur_new_row) >= 0) {
                     TermRow *out = OUT_ROW(cur_new_row);
+                    if (out->origin == 0) out->origin = old_row->origin;
                     out->cells[cur_new_col] = cell;
                     if (unit_w == 2) {
                         TermCell cont = cell;

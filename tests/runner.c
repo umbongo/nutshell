@@ -5527,6 +5527,14 @@ int test_origin_reused_id_old_row_hidden(void);
 int test_origin_seal_while_alt_up(void);
 int test_origin_open_returned_unverified(void);
 int test_origin_ps51_fixture(void);
+int test_origin_reflow_narrow_wide_back(void);
+int test_origin_reflow_top_mode_same(void);
+int test_origin_reflow_top_straddle_keeps_both_halves(void);
+int test_origin_reflow_unmarked_join_stays_unmarked(void);
+int test_origin_reflow_empty_marked_row(void);
+int test_origin_reflow_wide_pair(void);
+int test_origin_reflow_alt_up_keeps_primary(void);
+int test_origin_resize_fixture_keeps_print(void);
 /* test_term_anchor.c */
 int test_anchor_default_is_bottom(void);
 int test_anchor_top_grow_cursor_bottom(void);
@@ -11956,6 +11964,14 @@ int main(void) {
     failed += test_origin_seal_while_alt_up();
     failed += test_origin_open_returned_unverified();
     failed += test_origin_ps51_fixture();
+    failed += test_origin_reflow_narrow_wide_back();
+    failed += test_origin_reflow_top_mode_same();
+    failed += test_origin_reflow_top_straddle_keeps_both_halves();
+    failed += test_origin_reflow_unmarked_join_stays_unmarked();
+    failed += test_origin_reflow_empty_marked_row();
+    failed += test_origin_reflow_wide_pair();
+    failed += test_origin_reflow_alt_up_keeps_primary();
+    failed += test_origin_resize_fixture_keeps_print();
 
     printf("\nTests Run: %d, Failed: %d, Skipped: %d\n", _tf_run, _tf_failed, _tf_skipped);
     return failed > 0;
