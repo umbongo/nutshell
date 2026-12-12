@@ -854,25 +854,44 @@ int ai_settings_undo_row(const AiSettingsUndoPlan *u, char *out, size_t cap)
     return (int)strlen(out);
 }
 
-int ai_settings_undo_widen_text(const AiSettingsUndoPlan *u, char *out, size_t cap)
+int ai_settings_undo_notice(const AiSettingsUndoPlan *u, Notice *n)
 {
-    if (!out || cap == 0) return 0;
-    out[0] = '\0';
+    if (!n) return 0;
+    memset(n, 0, sizeof *n);
     if (!u || !u->widens) return 0;
-    Out o;
-    out_init(&o, out, cap);
-    out_add(&o, "This lets the AI do more:\n");
-    for (int i = 0, un = clamp_n(u->n); i < un; i++) {
+    n->tone = NOTICE_WARNING;
+    n->action_page = -1;
+    (void)snprintf(n->title, sizeof n->title, "Undo");
+    (void)snprintf(n->opening, sizeof n->opening, "%s",
+                   u->needs_confirm ? "This lets the AI run anything without asking:"
+                                    : "This lets the AI do more:");
+    for (int i = 0, un = clamp_n(u->n); i < un && n->item_count < NOTICE_ITEMS_MAX; i++) {
         if (u->items[i].skip || !u->items[i].widens) continue;
         const AiSettingEntry *e = ai_settings_find(u->items[i].key);
-        undo_change_text(u, i, &o);
-        if (e && e->widens) out_add(&o, ": %s", e->widens);
-        out_add(&o, "\n");
+        NoticeItem *it = &n->items[n->item_count++];
+        char lab[80], a[AIS_VALUE_STR_MAX + 8], c[AIS_VALUE_STR_MAX + 8], val[320];
+        undo_label(u->items[i].key, lab, sizeof lab);
+        (void)cut_copy(it->label, sizeof it->label, lab);
+        a[0] = c[0] = '\0';
+        if (e) {
+            vtext(e, &u->items[i].from, a, sizeof a, VAL_CARD_MAX);
+            vtext(e, &u->items[i].to, c, sizeof c, VAL_CARD_MAX);
+        }
+        {
+            Out o;
+            out_init(&o, val, sizeof val);
+            out_add(&o, "%s -> %s", a, c);
+            if (e && e->widens) out_add(&o, ": %s", e->widens);
+        }
+        (void)cut_copy(it->value, sizeof it->value, val);
     }
     if (u->needs_confirm)
-        out_add(&o, "Every command the assistant proposes will run without asking, "
-                    "including ones that can destroy data.\n");
-    return (int)o.len;
+        (void)snprintf(n->closing, sizeof n->closing, "%s",
+                       "Every command the assistant proposes will run without asking, "
+                       "including ones that can destroy data.");
+    (void)snprintf(n->action, sizeof n->action, "Undo");
+    (void)snprintf(n->ok_label, sizeof n->ok_label, "Leave it");
+    return n->item_count;
 }
 
 int ai_settings_undo_write(const AiSettingsUndoPlan *u, Settings *s)
@@ -891,11 +910,9 @@ int ai_settings_undo_write(const AiSettingsUndoPlan *u, Settings *s)
 
 /* ---- When Undo does nothing, and why --------------------------------------------- */
 
-AiSettingsUndoStatus ai_settings_undo_gate(int settings_open, int switch_on, int ai_enabled,
-                                           int has_record)
+AiSettingsUndoStatus ai_settings_undo_gate(int settings_open, int ai_enabled, int has_record)
 {
     if (!ai_enabled) return AIS_UNDO_AI_OFF;
-    if (!switch_on) return AIS_UNDO_SWITCH_OFF;
     if (settings_open) return AIS_UNDO_SETTINGS_OPEN;
     if (!has_record) return AIS_UNDO_GONE;
     return AIS_UNDO_OK;
@@ -906,8 +923,6 @@ const char *ai_settings_undo_status_text(AiSettingsUndoStatus s)
     switch (s) {
     case AIS_UNDO_SETTINGS_OPEN:
         return "Not undone: the Settings window is open. Close it and press Undo again.";
-    case AIS_UNDO_SWITCH_OFF:
-        return "Not undone: \"Let the AI change settings\" is off, in Settings > AI Assistant > Behaviour.";
     case AIS_UNDO_AI_OFF:
         return "Not undone: the AI assistant is off.";
     case AIS_UNDO_GONE:

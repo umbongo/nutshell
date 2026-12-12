@@ -17,6 +17,7 @@
 
 #include "ai_settings_decide.h"
 #include "ai_tools.h"
+#include "notice.h"
 #include "tool_decision.h"
 #include <stddef.h>
 
@@ -188,9 +189,12 @@ int ai_settings_undo_plan(const AiSettingsUndoRec *r, const Settings *cur, CmdPo
  * it is" for each skipped item. */
 int ai_settings_undo_row(const AiSettingsUndoPlan *u, char *out, size_t cap);
 
-/* The confirmation text for an Undo that widens ("This lets the AI do more:"
- * and one line per widening item, with its widening words); 0 when none. */
-int ai_settings_undo_widen_text(const AiSettingsUndoPlan *u, char *out, size_t cap);
+/* The question an Undo that widens asks, as a shared notice (Nutshell_Notice, a
+ * warning with the action "Undo" and the button "Leave it"): "This lets the AI
+ * do more:" (or "...run anything without asking:" when it lands on Critical with
+ * Auto-approve on) and one item per widening change, with its widening words.
+ * Returns the number of widening items; 0 leaves `n` zeroed. */
+int ai_settings_undo_notice(const AiSettingsUndoPlan *u, Notice *n);
 
 /* Writes every non-skipped, non-live item back into `s` (ai_settings_restore).
  * Returns how many it wrote. The live item is the caller's. */
@@ -201,7 +205,6 @@ int ai_settings_undo_write(const AiSettingsUndoPlan *u, Settings *s);
 typedef enum {
     AIS_UNDO_OK = 0,
     AIS_UNDO_SETTINGS_OPEN,   /* the Settings window is open */
-    AIS_UNDO_SWITCH_OFF,      /* "Let the AI change settings" is off */
     AIS_UNDO_AI_OFF,          /* the AI assistant is off */
     AIS_UNDO_GONE,            /* no record (a restart, or the 17th change dropped it) */
     AIS_UNDO_DECLINED,        /* the user said No to the confirmation */
@@ -210,10 +213,10 @@ typedef enum {
 } AiSettingsUndoStatus;
 
 /* The first reason an Undo click is refused, in this order: the AI assistant
- * off, the switch off, the Settings window open, no record. AIS_UNDO_OK when
- * none holds. */
-AiSettingsUndoStatus ai_settings_undo_gate(int settings_open, int switch_on, int ai_enabled,
-                                           int has_record);
+ * off, the Settings window open, no record. AIS_UNDO_OK when none holds. The
+ * "Let the AI change settings" switch is not one: Undo is the user's own click
+ * putting back an earlier state (a widening Undo still asks). */
+AiSettingsUndoStatus ai_settings_undo_gate(int settings_open, int ai_enabled, int has_record);
 
 /* The status row's words for a refusal or an outcome ("" for AIS_UNDO_OK). */
 const char *ai_settings_undo_status_text(AiSettingsUndoStatus s);

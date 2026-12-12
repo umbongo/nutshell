@@ -477,10 +477,11 @@ value the change set (a key changed since, by the user or the AI, is skipped and
 so); applies and saves the same way. Undo is the user's own click, so it needs no card, with
 one exception kept from Settings: if it would enter Critical with Auto-approve on,
 `cmd_policy_needs_confirm()` asks first. Undo of a `session_approval` change goes through
-`ai_chat_request_policy_change()`, so it asks exactly where the strip would, and applies only
-while the same session is displayed (otherwise the row says to switch to it). Undo works once,
-survives a tab switch and a panel rebuild (kept on the session's state by tool call id), and
-not a restart.
+`ai_chat_request_policy_change()`, so it asks exactly where the strip would. Undo works once,
+survives a tab switch and a panel rebuild (the record lives in its own session's log, keyed by a
+serial Nutshell makes, never by the provider's call id), and not a restart. It is allowed with
+"Let the AI change settings" off (it is the user's own click putting back an earlier state; a
+widening Undo still asks, in the themed notice dialog, not a message box). (Final review, 2026-12-12.)
 
 Call (claude-opus-5-5, unattended 2026-12-05): Undo on the row, not a timed revert ("keep these
 settings? reverting in 15 s"), because the changes are not ones that can lock the user out (no

@@ -559,9 +559,15 @@ int test_ais_undo_plan_confirm(void)
             ASSERT_EQ(u.needs_confirm, 1);
             /* restoring it is also a widening: it never applies silently */
             ASSERT_EQ(u.widens, 1);
-            char w[600];
-            ASSERT_TRUE(ai_settings_undo_widen_text(&u, w, sizeof w) > 0);
-            ASSERT_TRUE(has(w, "This lets the AI do more:"));
+            Notice nt;
+            ASSERT_TRUE(ai_settings_undo_notice(&u, &nt) > 0);
+            ASSERT_EQ((int)nt.tone, (int)NOTICE_WARNING);
+            ASSERT_TRUE(has(nt.opening, "run anything without asking"));
+            ASSERT_TRUE(has(nt.closing, "destroy data"));
+            ASSERT_STR_EQ(nt.action, "Undo");
+            ASSERT_STR_EQ(nt.ok_label, "Leave it");
+            ASSERT_TRUE(has(nt.items[0].label, "Approval"));
+            ASSERT_TRUE(has(nt.items[0].value, "->"));
         }
 
         /* undoing a raise (Read -> Write undone back to Read): no confirmation */
@@ -580,8 +586,9 @@ int test_ais_undo_plan_confirm(void)
                 ASSERT_EQ(ai_settings_undo_plan(r2, s, cmd_policy_default(), &u), 1);
                 ASSERT_EQ(u.needs_confirm, 0);
                 ASSERT_EQ(u.widens, 0);
-                char w[600];
-                ASSERT_EQ(ai_settings_undo_widen_text(&u, w, sizeof w), 0);
+                Notice nt;
+                ASSERT_EQ(ai_settings_undo_notice(&u, &nt), 0);
+                ASSERT_EQ(nt.item_count, 0);
             }
             free(log2);
         }
@@ -873,16 +880,16 @@ int test_ais_undo_reused_and_empty_call_id(void)
 int test_ais_undo_gate_and_status_texts(void)
 {
     TEST_BEGIN();
-    ASSERT_EQ((int)ai_settings_undo_gate(0, 1, 1, 1), (int)AIS_UNDO_OK);
-    ASSERT_EQ((int)ai_settings_undo_gate(1, 1, 1, 1), (int)AIS_UNDO_SETTINGS_OPEN);
-    ASSERT_EQ((int)ai_settings_undo_gate(0, 0, 1, 1), (int)AIS_UNDO_SWITCH_OFF);
-    ASSERT_EQ((int)ai_settings_undo_gate(0, 1, 0, 1), (int)AIS_UNDO_AI_OFF);
-    ASSERT_EQ((int)ai_settings_undo_gate(0, 1, 1, 0), (int)AIS_UNDO_GONE);
+    ASSERT_EQ((int)ai_settings_undo_gate(0, 1, 1), (int)AIS_UNDO_OK);
+    ASSERT_EQ((int)ai_settings_undo_gate(1, 1, 1), (int)AIS_UNDO_SETTINGS_OPEN);
+    ASSERT_EQ((int)ai_settings_undo_gate(0, 0, 1), (int)AIS_UNDO_AI_OFF);
+    ASSERT_EQ((int)ai_settings_undo_gate(0, 1, 0), (int)AIS_UNDO_GONE);
     /* the AI assistant off outranks everything: nothing of it runs */
-    ASSERT_EQ((int)ai_settings_undo_gate(1, 0, 0, 0), (int)AIS_UNDO_AI_OFF);
+    ASSERT_EQ((int)ai_settings_undo_gate(1, 0, 0), (int)AIS_UNDO_AI_OFF);
+    /* the "Let the AI change settings" switch is no reason: Undo restores the user's earlier
+     * state, so the gate has no such input at all (a widening Undo asks, see the notice) */
     ASSERT_STR_EQ(ai_settings_undo_status_text(AIS_UNDO_SETTINGS_OPEN),
                   "Not undone: the Settings window is open. Close it and press Undo again.");
-    ASSERT_TRUE(has(ai_settings_undo_status_text(AIS_UNDO_SWITCH_OFF), "Let the AI change settings"));
     ASSERT_TRUE(has(ai_settings_undo_status_text(AIS_UNDO_AI_OFF), "AI assistant is off"));
     ASSERT_TRUE(has(ai_settings_undo_status_text(AIS_UNDO_GONE), "no longer"));
     ASSERT_TRUE(has(ai_settings_undo_status_text(AIS_UNDO_DECLINED), "left as it is"));
@@ -1010,7 +1017,7 @@ int test_ais_text_loops_clamp_huge_n(void)
             u.n = 0x7fffff00;
             char buf[2048];
             ASSERT_TRUE(ai_settings_undo_row(&u, buf, sizeof buf) > 0);
-            ai_settings_undo_widen_text(&u, buf, sizeof buf);
+            { Notice nt; (void)ai_settings_undo_notice(&u, &nt); }
             ASSERT_EQ(ai_settings_undo_write(&u, s), 1);
             ASSERT_EQ(s->font_size, 10);
             u.n = -3;

@@ -8,6 +8,7 @@
 
 #include "ai_chat_internal.h"
 #include "dlog.h"
+#include "notice_dlg.h"
 
 #ifdef _WIN32
 #include <stdio.h>
@@ -39,13 +40,6 @@ static void undo_log(const char *key, int status, int restored, int saved)
          key, status, restored, saved);
 }
 
-/* The widening confirmation's text (the plan's own words), or "" when none. */
-static void undo_ask_text(const AiSettingsUndoPlan *u, char *out, size_t cap)
-{
-    out[0] = '\0';
-    (void)ai_settings_undo_widen_text(u, out, cap);
-}
-
 void ai_chat_on_settings_undo(AiChatData *d, int item_id)
 {
     if (!d || !d->active_state || d->undo_busy) return;
@@ -63,13 +57,13 @@ void ai_chat_on_settings_undo(AiChatData *d, int item_id)
     const unsigned gen = d->session_gen;   /* only to see the session change under a modal question */
     const AiSettingsHost host = d->settings_host;
 
-    /* 1. The gate: the AI assistant, the switch, the Settings window, the record. */
+    /* 1. The gate: the AI assistant, the Settings window, the record (the "Let the AI
+     * change settings" switch is not one: Undo restores the user's own earlier state). */
     AiSettingsUndoRec *rec = owner->settings_undo
         ? ai_settings_undo_find_serial(owner->settings_undo, serial) : NULL;
     if (rec && rec->used) return;   /* a second press of the same click */
     AiSettingsUndoStatus st = ai_settings_undo_gate(
         d->has_settings_host && host.settings_open ? host.settings_open(host.ctx) : 0,
-        d->settings_tool_enabled,
         d->has_settings_host && host.ai_enabled ? host.ai_enabled(host.ctx) : 0,
         rec != NULL && d->has_settings_host && host.undo_plan && host.undo_apply);
     if (st != AIS_UNDO_OK) {
@@ -106,9 +100,10 @@ void ai_chat_on_settings_undo(AiChatData *d, int item_id)
         if (d->hTooltip) SendMessage(d->hTooltip, TTM_POP, 0, 0);
         int yes;
         if (u.widens) {
-            char ask[1200];
-            undo_ask_text(&u, ask, sizeof ask);
-            yes = ai_chat_confirm_text(hwnd, ask, "Undo");
+            /* The themed question (the shared notice), with the plan's own words. */
+            Notice ask;
+            (void)ai_settings_undo_notice(&u, &ask);
+            yes = notice_dlg_ask(hwnd, &ask, d->theme) == 1;
         } else {
             yes = ai_chat_confirm_critical_auto(hwnd);
         }
@@ -130,7 +125,6 @@ void ai_chat_on_settings_undo(AiChatData *d, int item_id)
         rec = owner->settings_undo ? ai_settings_undo_find_serial(owner->settings_undo, serial) : NULL;
         const int still = rec && !rec->used;
         st = ai_settings_undo_gate(host.settings_open ? host.settings_open(host.ctx) : 0,
-                                   d->settings_tool_enabled,
                                    host.ai_enabled ? host.ai_enabled(host.ctx) : 0, still);
         if (st != AIS_UNDO_OK) {
             undo_log(key, (int)st, 0, 0);
