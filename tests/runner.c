@@ -5491,6 +5491,28 @@ int test_wide_erase_pending_wrap_after_pair(void);
 int test_wide_erase_len_and_wrap_on_effective_end(void);
 int test_wide_erase_unwrap_on_effective_start(void);
 int test_wide_ich_dch_marked_cells(void);
+/* test_term_origin.c */
+int test_origin_row_size_unchanged(void);
+int test_origin_init_state(void);
+int test_origin_stamp_cursor_row(void);
+int test_origin_stamp_ids_differ_and_seal_previous(void);
+int test_origin_stamp_wraps_to_one(void);
+int test_origin_stamp_refused(void);
+int test_origin_wrap_echo_three_rows(void);
+int test_origin_wrap_prompt_ends_at_edge(void);
+int test_origin_wrap_wide_pad(void);
+int test_origin_wrap_from_unmarked_leaves_target(void);
+int test_origin_wrap_user_line_after_echo_unmarked(void);
+int test_origin_erase_ed2_and_clear_wipe_open(void);
+int test_origin_erase_transient_prompt_keeps_open(void);
+int test_origin_erase_ed0_ed1_clear_other_rows(void);
+int test_origin_erase_in_line_keeps(void);
+int test_origin_scroll_and_recycle(void);
+int test_origin_ris_clears_screen_keeps_history(void);
+int test_origin_ed3_drops_history_keeps_screen(void);
+int test_origin_reconnect_push_keeps(void);
+int test_origin_alt_round_trip_keeps_primary(void);
+int test_origin_extract_unchanged(void);
 /* test_term_anchor.c */
 int test_anchor_default_is_bottom(void);
 int test_anchor_top_grow_cursor_bottom(void);
@@ -11884,6 +11906,28 @@ int main(void) {
     failed += test_body_failure_text_reasoning_cut();
         failed += test_launch_tools_json_matches_runcmd_predicate();
     }
+
+    failed += test_origin_row_size_unchanged();
+    failed += test_origin_init_state();
+    failed += test_origin_stamp_cursor_row();
+    failed += test_origin_stamp_ids_differ_and_seal_previous();
+    failed += test_origin_stamp_wraps_to_one();
+    failed += test_origin_stamp_refused();
+    failed += test_origin_wrap_echo_three_rows();
+    failed += test_origin_wrap_prompt_ends_at_edge();
+    failed += test_origin_wrap_wide_pad();
+    failed += test_origin_wrap_from_unmarked_leaves_target();
+    failed += test_origin_wrap_user_line_after_echo_unmarked();
+    failed += test_origin_erase_ed2_and_clear_wipe_open();
+    failed += test_origin_erase_transient_prompt_keeps_open();
+    failed += test_origin_erase_ed0_ed1_clear_other_rows();
+    failed += test_origin_erase_in_line_keeps();
+    failed += test_origin_scroll_and_recycle();
+    failed += test_origin_ris_clears_screen_keeps_history();
+    failed += test_origin_ed3_drops_history_keeps_screen();
+    failed += test_origin_reconnect_push_keeps();
+    failed += test_origin_alt_round_trip_keeps_primary();
+    failed += test_origin_extract_unchanged();
 
     printf("\nTests Run: %d, Failed: %d, Skipped: %d\n", _tf_run, _tf_failed, _tf_skipped);
     return failed > 0;

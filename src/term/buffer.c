@@ -31,6 +31,7 @@ static TermRow *term_row_alloc(int cols) {
     row->wrapped = false;
     row->gen = 0;
     row->wide_pad = false;
+    row->origin = 0;
     row->marks = NULL;
     return row;
 }
@@ -53,6 +54,7 @@ static void term_row_fill(TermRow *row, int cols, TermAttr attr) {
     row->dirty = true;
     row->wrapped = false;
     row->wide_pad = false;
+    row->origin = 0;
 }
 
 /* A new row, filled as term_row_fill() fills one, through the replaceable
@@ -87,6 +89,9 @@ Terminal *term_init(int rows, int cols, int max_scrollback) {
     term->lines_capacity = rows + max_scrollback;
     term->lines_start = 0;
     term->lines_count = rows; // Start with a blank screen
+    term->origin_next = 1;
+    term->origin_open = 0;
+    memset(term->origin_seals, 0, sizeof(term->origin_seals));
     term->scrollback_offset = 0;
     
     term->cursor.row = 0;

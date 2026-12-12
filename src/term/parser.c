@@ -5,6 +5,7 @@
 #include "dlog.h"
 #include "unicode_width.h"
 #include "term_wide.h"
+#include "term_origin.h"
 
 /* Standard ANSI Palette (indices 0-15)
  * Normal colours (0-7) are brightened from classic CGA values so that
@@ -150,6 +151,8 @@ static void clamp_cursor(Terminal *term) {
  * as a continuation unless the cursor stayed on its row. */
 static void wrap_line(Terminal *term) {
     term->cursor.col = 0;
+    const TermRow *origin_from = term->cursor.row >= 0 && term->cursor.row < term->rows
+        ? term->lines[term_screen_to_phys(term, term->cursor.row)] : NULL;
     bool moved = false;
     if (term->cursor.row == term->scroll_bot) {
         term_scroll_up(term, term->scroll_top, term->scroll_bot, 1);
@@ -163,7 +166,10 @@ static void wrap_line(Terminal *term) {
      * row (below the region, last row): that row is no continuation. */
     if (moved) {
         TermRow *row = get_screen_row(term, term->cursor.row);
-        if (row) row->wrapped = true;
+        if (row) {
+            row->wrapped = true;
+            term_origin_on_wrap(term, origin_from, row);
+        }
     }
 }
 
@@ -661,6 +667,7 @@ static void handle_csi(Terminal *term, char final, bool after_home) {
                  * prompt) is not a clear. */
                 if (!term->alt_screen_active && after_home)
                     term->erase_seq++;
+                const bool wipe0 = !term->alt_screen_active && after_home;
                 TermRow *cr0 = get_screen_row(term, term->cursor.row);
                 if (cr0) {
                     int est = row_erase_start(cr0, term->cols, term->cursor.col);
@@ -676,6 +683,13 @@ static void handle_csi(Terminal *term, char final, bool after_home) {
                         rr->len = 0;
                         rr->wrapped = false;
                         rr->dirty = true;
+                        term_origin_on_erase(term, rr, wipe0);
+                    }
+                }
+                if (wipe0) {
+                    for (int r = 0; r <= term->cursor.row && r < term->rows; r++) {
+                        TermRow *wr = get_screen_row(term, r);
+                        if (wr) term_origin_on_erase(term, wr, true);
                     }
                 }
             } else if (n == 1) {
@@ -687,6 +701,7 @@ static void handle_csi(Terminal *term, char final, bool after_home) {
                         rr->len = 0;
                         rr->wrapped = false;
                         rr->dirty = true;
+                        term_origin_on_erase(term, rr, false);
                     }
                 }
                 TermRow *cr1 = get_screen_row(term, term->cursor.row);
@@ -713,6 +728,7 @@ static void handle_csi(Terminal *term, char final, bool after_home) {
                         rr->len = 0;
                         rr->dirty = true;
                         rr->wrapped = false;
+                        term_origin_on_erase(term, rr, true);
                     }
                 }
                 /* Cursor position unchanged — applications that want cursor home
