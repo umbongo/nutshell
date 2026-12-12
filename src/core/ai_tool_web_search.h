@@ -13,11 +13,26 @@ typedef struct {
     AiNetCancel *nc;            /* the stream's cancel token, or NULL */
 } WebSearchContext;
 
+/* How the tool gate classes the tool: the same as web_fetch (both reach out
+ * to the network with text the model chose), so a search asks under exactly
+ * the policies a fetch asks under (maintainer, 2026-12-12). */
+#define WEB_SEARCH_TOOL_SAFETY TOOL_UNKNOWN
+
 /* Tool execute callback */
 int tool_web_search_execute(const char *input_json, void *tool_data,
                             volatile int *cancel_flag,
                             char **result_buf, size_t *result_len,
                             int *was_truncated);
+
+/* The text of a web_search approval card: row "web_search: <query>" (the
+ * query escaped, cut at 80 bytes), detail "Query: <query>" and "Sent to:
+ * <host>" on two lines, plus a "Not encrypted" line when ctx holds a custom
+ * search URL that is a non-loopback http:// one. The host is the custom URL's
+ * host (with "or DuckDuckGo" for its fallback), else the built-in provider's.
+ * ctx may be NULL (the default provider). Returns 0, or -1 when the call has
+ * no "query" string (row is then "web_search: (no query)", detail ""). */
+int ws_card_text(const WebSearchContext *ctx, const AiToolCall *call,
+                 char *row, size_t row_cap, char *detail, size_t detail_cap);
 
 #define WS_URL_MAX 1024   /* the built URL, and every buffer that holds it (also wide) */
 

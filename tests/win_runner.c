@@ -29,6 +29,7 @@ int test_chat_select_win_reason_in_row(void);
 int test_chat_select_win_thinking_pref_modes(void);
 int test_chat_select_win_thinking_compact_box(void);
 int test_chat_select_win_thinking_extended_box(void);
+int test_chat_select_win_thinking_drag_scrolls(void);
 int test_chat_select_win_thinking_auto_follows_complete(void);
 int test_chat_select_win_thinking_click_cycles_and_anchors(void);
 int test_chat_select_win_thinking_mode_change_holds_reader_place(void);
@@ -132,6 +133,7 @@ int test_telnet_io_win_resolve_fails(void);
 int test_telnet_io_win_negotiates_and_logs_in(void);
 int test_telnet_io_win_eof_reports_closed(void);
 int test_telnet_io_win_serial_unique(void);
+int test_telnet_io_win_queued_reports_a_stalled_peer(void);
 int test_winhttp_open_refuses_while_off(void);
 int test_winhttp_open_opens_while_on(void);
 int test_voice_audio_start_stop(void);
@@ -398,6 +400,7 @@ int test_local_pty_records_opening_bytes(void);
 int test_local_pty_records_key_mapping(void);
 int test_local_pty_records_fullscreen_modes(void);
 int test_local_pty_records_mouse_modes(void);
+int test_local_pty_mode_number_saturates(void);
 int test_local_pty_powershell_settles_after_command_error(void);
 int test_key_layout_records_ctrl_space(void);
 int test_local_pty_open_ex_passes_pcon_flags(void);
@@ -472,6 +475,8 @@ static int run_pty_cases(void)
           test_local_pty_records_key_mapping },
         { "test_local_pty_records_fullscreen_modes",
           test_local_pty_records_fullscreen_modes },
+        { "test_local_pty_mode_number_saturates",
+          test_local_pty_mode_number_saturates },
         { "test_local_pty_records_mouse_modes",
           test_local_pty_records_mouse_modes },
         { "test_local_pty_powershell_settles_after_command_error",
@@ -629,6 +634,7 @@ int main(int argc, char **argv)
     failed += test_chat_select_win_thinking_pref_modes();
     failed += test_chat_select_win_thinking_compact_box();
     failed += test_chat_select_win_thinking_extended_box();
+    failed += test_chat_select_win_thinking_drag_scrolls();
     failed += test_chat_select_win_thinking_auto_follows_complete();
     failed += test_chat_select_win_thinking_click_cycles_and_anchors();
     failed += test_chat_select_win_thinking_mode_change_holds_reader_place();
@@ -715,6 +721,7 @@ int main(int argc, char **argv)
     failed += test_telnet_io_win_resolve_fails();
     failed += test_telnet_io_win_negotiates_and_logs_in();
     failed += test_telnet_io_win_eof_reports_closed();
+    failed += test_telnet_io_win_queued_reports_a_stalled_peer();
     failed += test_telnet_io_win_serial_unique();
     failed += test_winhttp_open_refuses_while_off();
     failed += test_winhttp_open_opens_while_on();

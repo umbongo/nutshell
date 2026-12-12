@@ -64,8 +64,9 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           HASH: ${{ steps.sum.outputs.hash }}
+          REF_NAME: ${{ github.ref_name }}
         run: |
-          gh release create "${{ github.ref_name }}" build/win/nutshell.exe build/win/nutshell.exe.sha256 --title "${{ github.ref_name }}" --generate-notes --notes "SHA-256: $HASH"
+          gh release create "$REF_NAME" build/win/nutshell.exe build/win/nutshell.exe.sha256 --title "$REF_NAME" --generate-notes --notes "SHA-256: $HASH"
 
       - name: Upload exe (manual run)
         if: github.event_name == 'workflow_dispatch'

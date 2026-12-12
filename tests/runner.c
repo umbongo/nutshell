@@ -1485,6 +1485,10 @@ int test_tn_session_stale_box_answer_at_device_prompt_is_dropped(void);
 int test_tn_session_password_prompt_still_shown_after_other_text(void);
 int test_tn_session_echo_flushed_before_rx_hides_password(void);
 int test_tn_session_echo_precedes_server_reply(void);
+int test_tn_stall_clock_empty_queue_is_not_stalled(void);
+int test_tn_stall_clock_grows_until_progress(void);
+int test_tn_stall_clock_wraps(void);
+int test_tn_session_outq_len_reports_queued(void);
 
 int test_config_find_profile_match(void);
 
@@ -1519,6 +1523,7 @@ int test_term_parser(void);
 int test_term_cursor_moves(void);
 int test_term_csi_empty_first_param_counts(void);
 int test_term_non_sgr_csi_with_colon_is_ignored(void);
+int test_term_private_mode_with_colon_is_ignored(void);
 int test_term_extended_moves(void);
 int test_term_cbt(void);
 int test_term_cbt_nano_sequence(void);
@@ -3698,6 +3703,7 @@ int test_ai_tools_validate_schemas_valid(void);
 int test_ai_tools_validate_schemas_invalid(void);
 int test_ai_tool_input_max_boundary(void);
 int test_ai_tool_card_text_web_fetch(void);
+int test_ai_tool_card_text_web_fetch_cleartext(void);
 int test_ai_tool_card_text_other_tool(void);
 int test_ai_tool_card_text_detail_fits_approval_note(void);
 /* test_ai_tools.c — streaming */
@@ -4853,6 +4859,7 @@ int test_thinking_pref_name_parse(void);
 int test_thinking_body_cap(void);
 int test_thinking_compact_offset(void);
 int test_thinking_trimmed_len(void);
+int test_thinking_scroll_lines(void);
 int test_thinking_label_colour(void);
 int test_thinking_follows_tail(void);
 int test_thinking_theme_tokens_distinct(void);
@@ -5846,6 +5853,9 @@ int test_render_storm_output_resets(void);
 int test_render_storm_cooldown_skip_keeps_streak(void);
 /* test_tool_decision.c */
 int test_tool_gate_matrix(void);
+int test_web_search_safety_class_and_gate_outcomes(void);
+int test_tool_decision_refusals_are_not_run_outcomes(void);
+int test_ws_card_text(void);
 int test_tool_gate_levels_follow_cmd_safety_order(void);
 int test_tool_registrations(void);
 int test_tool_decision_publish_gen_nonzero_and_fresh(void);
@@ -7277,6 +7287,10 @@ int main(void) {
     failed += test_tn_session_password_prompt_still_shown_after_other_text();
     failed += test_tn_session_echo_flushed_before_rx_hides_password();
     failed += test_tn_session_echo_precedes_server_reply();
+    failed += test_tn_stall_clock_empty_queue_is_not_stalled();
+    failed += test_tn_stall_clock_grows_until_progress();
+    failed += test_tn_stall_clock_wraps();
+    failed += test_tn_session_outq_len_reports_queued();
     failed += test_config_find_profile_match();
     failed += test_dispatch_line_clear_local_gitbash_is_readline();
     failed += test_dispatch_line_clear_local_msys2_is_readline();
@@ -7308,6 +7322,7 @@ int main(void) {
     failed += test_term_cursor_moves();
     failed += test_term_csi_empty_first_param_counts();
     failed += test_term_non_sgr_csi_with_colon_is_ignored();
+    failed += test_term_private_mode_with_colon_is_ignored();
     failed += test_term_extended_moves();
     failed += test_term_cbt();
     failed += test_term_cbt_nano_sequence();
@@ -9347,6 +9362,7 @@ int main(void) {
     failed += test_ai_tools_validate_schemas_invalid();
     failed += test_ai_tool_input_max_boundary();
     failed += test_ai_tool_card_text_web_fetch();
+    failed += test_ai_tool_card_text_web_fetch_cleartext();
     failed += test_ai_tool_card_text_other_tool();
     failed += test_ai_tool_card_text_detail_fits_approval_note();
 
@@ -10698,6 +10714,7 @@ int main(void) {
     failed += test_thinking_body_cap();
     failed += test_thinking_compact_offset();
     failed += test_thinking_trimmed_len();
+    failed += test_thinking_scroll_lines();
     failed += test_thinking_label_colour();
     failed += test_thinking_follows_tail();
     failed += test_thinking_theme_tokens_distinct();
@@ -11608,6 +11625,9 @@ int main(void) {
     failed += test_render_storm_cooldown_skip_keeps_streak();
     /* test_tool_decision.c */
     failed += test_tool_gate_matrix();
+    failed += test_web_search_safety_class_and_gate_outcomes();
+    failed += test_tool_decision_refusals_are_not_run_outcomes();
+    failed += test_ws_card_text();
     failed += test_tool_gate_levels_follow_cmd_safety_order();
     failed += test_tool_registrations();
     failed += test_tool_decision_publish_gen_nonzero_and_fresh();
@@ -11724,6 +11744,9 @@ int main(void) {
         int test_net_ipv4_public_edges(void);
         int test_net_ipv6_internal(void);
         int test_net_ipv6_public(void);
+int test_net_ipv6_embedded_forms_refused(void);
+        int test_net_ipv4_special_use_refused(void);
+        int test_net_ipv6_special_use_refused(void);
         int test_net_addr_is_internal_dispatch(void);
         int test_net_url_parse_basic(void);
         int test_net_url_parse_userinfo_and_delims(void);
@@ -11787,6 +11810,9 @@ int main(void) {
         failed += test_net_ipv4_public_edges();
         failed += test_net_ipv6_internal();
         failed += test_net_ipv6_public();
+    failed += test_net_ipv6_embedded_forms_refused();
+        failed += test_net_ipv4_special_use_refused();
+        failed += test_net_ipv6_special_use_refused();
         failed += test_net_addr_is_internal_dispatch();
         failed += test_net_url_parse_basic();
         failed += test_net_url_parse_userinfo_and_delims();

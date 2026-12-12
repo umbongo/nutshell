@@ -1156,7 +1156,18 @@ int ai_tool_card_text(const AiToolCall *call, char *row, size_t row_cap,
                 if (head == plen)
                     net_url_display_marked(url, row + plen, row_cap - plen);
             }
-            if (detail && detail_cap > 0) net_url_detail(url, detail, detail_cap);
+            if (detail && detail_cap > 0) {
+                /* The warning goes first: the Details are cut at the caller's
+                 * cap, and only the URL may lose its tail. */
+                static const char warn[] =
+                    "Not encrypted: the page is fetched in plain text.\n";
+                size_t off = 0;
+                if (net_url_cleartext_remote(url) && detail_cap > sizeof warn + 8) {
+                    memcpy(detail, warn, sizeof warn);
+                    off = sizeof warn - 1;
+                }
+                net_url_detail(url, detail + off, detail_cap - off);
+            }
         }
         if (input) json_free(input);
         return rc;

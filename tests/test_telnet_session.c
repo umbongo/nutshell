@@ -466,3 +466,63 @@ int test_telnet_reply_write_keeps_login_armed(void)
     term_free(t);
     TEST_END();
 }
+
+/* The telnet send queue's stall clock (the tab's "server stopped accepting
+ * input" dot): 0 while empty, then the time since the queue last moved. */
+int test_tn_stall_clock_empty_queue_is_not_stalled(void)
+{
+    TEST_BEGIN();
+    TnStallClock c;
+    tn_stall_init(&c, 1000ul);
+    ASSERT_EQ((long)tn_stall_ms(&c, 0u, 1000ul), 0L);
+    ASSERT_EQ((long)tn_stall_ms(&c, 0u, 900000ul), 0L);
+    /* Bytes arriving after a long idle spell do not look stalled. */
+    ASSERT_EQ((long)tn_stall_ms(&c, 5u, 900010ul), 10L);
+    TEST_END();
+}
+
+int test_tn_stall_clock_grows_until_progress(void)
+{
+    TEST_BEGIN();
+    TnStallClock c;
+    tn_stall_init(&c, 0ul);
+    ASSERT_EQ((long)tn_stall_ms(&c, 0u, 100ul), 0L);
+    ASSERT_EQ((long)tn_stall_ms(&c, 10u, 150ul), 50L);
+    ASSERT_EQ((long)tn_stall_ms(&c, 10u, 6100ul), 6000L);
+    tn_stall_progress(&c, 6100ul);               /* some bytes went out */
+    ASSERT_EQ((long)tn_stall_ms(&c, 4u, 6200ul), 100L);
+    ASSERT_EQ((long)tn_stall_ms(&c, 0u, 9000ul), 0L);
+    TEST_END();
+}
+
+int test_tn_stall_clock_wraps(void)
+{
+    TEST_BEGIN();
+    TnStallClock c;
+    unsigned long near_wrap = 0xFFFFFFF0ul;
+    tn_stall_init(&c, near_wrap);
+    ASSERT_EQ((long)tn_stall_ms(&c, 0u, near_wrap), 0L);
+    ASSERT_EQ((long)tn_stall_ms(&c, 3u, (near_wrap + 0x20ul) & 0xFFFFFFFFul), 0x20L);
+    TEST_END();
+}
+
+int test_tn_session_outq_len_reports_queued(void)
+{
+    TEST_BEGIN();
+    TnSessionOpts o;
+    memset(&o, 0, sizeof o);
+    o.username = ""; o.password = ""; o.cols = 80; o.rows = 24;
+    TnSession *s = tn_session_new(&o);
+    ASSERT_NOT_NULL(s);
+    size_t before = 0;
+    (void)tn_session_outq(s, &before);
+    ASSERT_EQ(tn_session_user_write(s, "abc", 3), 3);
+    size_t n = 0;
+    (void)tn_session_outq(s, &n);
+    ASSERT_EQ((int)(n - before), 3);
+    tn_session_outq_consume(s, n);
+    (void)tn_session_outq(s, &n);
+    ASSERT_EQ((int)n, 0);
+    tn_session_free(s);
+    TEST_END();
+}

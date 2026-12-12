@@ -608,6 +608,55 @@ int test_chat_select_win_thinking_compact_box(void)
     TEST_END();
 }
 
+/* A drag whose pointer is below a long Thinking box scrolls the box by a
+ * whole number of lines, within the box's limits. */
+int test_chat_select_win_thinking_drag_scrolls(void)
+{
+    TEST_BEGIN();
+    ChatMsgList list;
+    TestView tv;
+    ChatMsgItem *ai = think_view(&tv, &list, 60, 0, THINK_PREF_EXTENDED, 1);
+    ASSERT_NOT_NULL(ai);
+    if (!ai) return 1;
+    const int lh = ai->u.ai.think_cache_line_h;
+    const int max_scroll = ai->u.ai.thinking_scroll_y;   /* stuck at the end */
+    ASSERT_TRUE(lh > 0);
+    ASSERT_TRUE(max_scroll > 4 * lh);
+    /* released and back at the top, then painted again */
+    ai->u.ai.thinking_scroll_y = 0;
+    ai->u.ai.thinking_autoscroll = 0;
+    chat_listview_invalidate(tv.lv);
+    view_paint(&tv, 420);
+    const TextRun *first = NULL, *last = NULL;
+    for (int i = 0; i < ai->runs.n; i++) {
+        const TextRun *r = &ai->runs.v[i];
+        if (r->part != TR_PART_THINKING) continue;
+        if (!first) first = r;
+        last = r;
+    }
+    ASSERT_NOT_NULL(first);
+    ASSERT_NOT_NULL(last);
+    if (first && last) {
+        /* values copied: a repaint may move the run storage */
+        const int fx = first->x + 1, fy = first->y + first->h / 2;
+        const int below = last->y + last->h + 5 * lh;
+        SendMessageA(tv.lv, WM_LBUTTONDOWN, MK_LBUTTON, pt(fx, fy));
+        SendMessageA(tv.lv, WM_MOUSEMOVE, MK_LBUTTON, pt(fx, below));
+        const int s1 = ai->u.ai.thinking_scroll_y;
+        ASSERT_TRUE(s1 > 0);
+        ASSERT_EQ(s1 % lh, 0);                       /* whole lines */
+        ASSERT_EQ(ai->u.ai.thinking_autoscroll, 0);  /* not at the end yet */
+        /* a drag point 5 lines below the last row steps 6 lines: the same offset as
+         * before the geometry moved into one helper (measured, not derived) */
+        ASSERT_EQ(s1, 6 * lh);
+        ASSERT_TRUE(s1 <= max_scroll);
+        SendMessageA(tv.lv, WM_LBUTTONUP, 0, pt(fx, below));
+    }
+    view_close(&tv);
+    chat_msg_list_clear(&list);
+    TEST_END();
+}
+
 int test_chat_select_win_thinking_extended_box(void)
 {
     TEST_BEGIN();
