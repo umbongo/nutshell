@@ -3288,39 +3288,115 @@ static size_t assign_name_len(const char *ts, size_t tl)
     return 0;
 }
 
+/* 1 when the arithmetic text ts[a..b) assigns: an '=' that is not part of
+ * "==", "!=", "<=" or ">=" (it is of "+=", "<<=" and the other compound
+ * operators), or "++" / "--". Errs towards an assignment. */
+static int arith_assigns(const char *ts, size_t a, size_t b)
+{
+    for (size_t q = a; q < b; q++) {
+        if ((ts[q] == '+' || ts[q] == '-') && q + 1 < b && ts[q + 1] == ts[q]) return 1;
+        if (ts[q] != '=') continue;
+        if (q + 1 < b && ts[q + 1] == '=') { q++; continue; }      /* "==" */
+        if (q > a && (ts[q - 1] == '<' || ts[q - 1] == '>')) {
+            if (q > a + 1 && ts[q - 2] == ts[q - 1]) return 1;      /* "<<=", ">>=" */
+            continue;                                                /* "<=", ">=" */
+        }
+        if (q > a && ts[q - 1] == '!') continue;                    /* "!=" */
+        return 1;
+    }
+    return 0;
+}
+
+/* The end of the "${...}" whose body starts at ts[k]: the index of its
+ * closing '}' (nested braces counted), or tl when it never closes. */
+static size_t assign_brace_end(const char *ts, size_t tl, size_t k)
+{
+    size_t d = 1;
+    for (size_t j = k; j < tl; j++) {
+        if (ts[j] == '\\') { j++; continue; }
+        if (ts[j] == '{') d++;
+        else if (ts[j] == '}' && --d == 0) return j;
+    }
+    return tl;
+}
+
+/* The end of the "$[...]" whose body starts at ts[k]: the index of its
+ * closing ']' (nested brackets counted), or tl when it never closes. */
+static size_t assign_bracket_end(const char *ts, size_t tl, size_t k)
+{
+    size_t d = 1;
+    for (size_t j = k; j < tl; j++) {
+        if (ts[j] == '[') d++;
+        else if (ts[j] == ']' && --d == 0) return j;
+    }
+    return tl;
+}
+
+#define ASSIGN_ARITH_NAME "a variable inside an arithmetic expansion"
+#define ASSIGN_INDIRECT_NAME "a variable named through ${!name}"
+
 /* The first non-benign variable a word assigns: with `plain`, "NAME=" or
  * "NAME+=" (only the command word is read that way); always an embedded
- * "${NAME:=x}" or "${NAME=x}", a subscript allowed ("${NAME[0]:=x}"). Sets
- * *nl; NULL when none. */
+ * "${NAME:=x}" or "${NAME=x}", a subscript allowed ("${NAME[0]:=x}"), and
+ * through indirection ("${!NAME:=x}": the variable NAME names). Arithmetic
+ * assigns too: an '=', compound '=' or "++" / "--" in a subscript
+ * ("${a[N=5]}", "${#a[N++]}"), in an offset or length ("${x:N=1}",
+ * "${x:0:N=2}", "${@:N=1}") or in the old "$[...]" form ("$[N++]").
+ * Sets *nl; NULL when none. */
 static const char *assign_in_word(const char *ts, size_t tl, size_t *nl, int plain)
 {
     size_t k = plain ? assign_name_len(ts, tl) : 0;
     if (k && !env_var_is_benign(ts, k)) { *nl = k; return ts; }
     for (size_t i = 0; i + 3 < tl; i++) {
         if (ts[i] == '$' && ts[i + 1] == '[') {
-            /* "$[NAME=1]", "$[NAME+=1]": the old arithmetic form assigns */
-            for (size_t q = i + 2; q < tl && ts[q] != ']'; q++) {
-                if (ts[q] != '=' || (q + 1 < tl && ts[q + 1] == '=')) continue;
-                size_t b = q;
-                if (b > i + 2 && strchr("+-*/%&|^", ts[b - 1])) b--;
-                else if (b > i + 3 && (ts[b - 1] == '<' || ts[b - 1] == '>') && ts[b - 2] == ts[b - 1]) b -= 2;
-                else if (b > i + 2 && strchr("<>!=", ts[b - 1])) continue;
-                size_t e = b;
-                while (b > i + 2 && (isalnum((unsigned char)ts[b - 1]) || ts[b - 1] == '_')) b--;
-                if (b < e && !isdigit((unsigned char)ts[b]) && !env_var_is_benign(ts + b, e - b)) {
-                    *nl = e - b;
-                    return ts + b;
-                }
+            /* "$[NAME=1]", "$[NAME++]": the old arithmetic form */
+            if (arith_assigns(ts, i + 2, assign_bracket_end(ts, tl, i + 2))) {
+                *nl = sizeof ASSIGN_ARITH_NAME - 1;
+                return ASSIGN_ARITH_NAME;
             }
             continue;
         }
         if (ts[i] != '$' || ts[i + 1] != '{') continue;
-        size_t j = i + 2, e = j;
-        while (e < tl && (isalnum((unsigned char)ts[e]) || ts[e] == '_')) e++;
-        if (e == j || isdigit((unsigned char)ts[j])) continue;
+        size_t j = i + 2;
+        int ind = 0;
+        /* "${!NAME...}" indirection, "${#NAME[...]}" a length */
+        if (ts[j] == '!' || ts[j] == '#') {
+            ind = ts[j] == '!';
+            j++;
+        }
+        size_t e = j;
+        if (e < tl && (isalpha((unsigned char)ts[e]) || ts[e] == '_')) {
+            while (e < tl && (isalnum((unsigned char)ts[e]) || ts[e] == '_')) e++;
+        } else if (e < tl && isdigit((unsigned char)ts[e])) {
+            while (e < tl && isdigit((unsigned char)ts[e])) e++;
+        } else if (e < tl && ts[e] && strchr("@*#?$!-", ts[e])) {
+            e++;
+        } else if (j > i + 2) {
+            e = j;   /* "${#}", "${!}": the prefix was the parameter */
+        } else {
+            continue;
+        }
+        int named = isalpha((unsigned char)ts[j]) || ts[j] == '_';
         size_t o = assign_skip_subscript(ts, tl, e);
+        if (o < tl && ts[o] == '[') o = tl;    /* a subscript that never closes */
+        if (o > e && arith_assigns(ts, e + 1, o)) {
+            *nl = sizeof ASSIGN_ARITH_NAME - 1;
+            return ASSIGN_ARITH_NAME;
+        }
         if ((o + 1 < tl && ts[o] == ':' && ts[o + 1] == '=') || (o < tl && ts[o] == '=')) {
-            if (!env_var_is_benign(ts + j, e - j)) { *nl = e - j; return ts + j; }
+            if (ind) {
+                *nl = sizeof ASSIGN_INDIRECT_NAME - 1;
+                return ASSIGN_INDIRECT_NAME;
+            }
+            if (named && !env_var_is_benign(ts + j, e - j)) { *nl = e - j; return ts + j; }
+            continue;
+        }
+        if (o + 1 < tl && ts[o] == ':' && !strchr("-+?=", ts[o + 1])) {
+            /* an offset and length: arithmetic up to the closing brace */
+            if (arith_assigns(ts, o + 1, assign_brace_end(ts, tl, o + 1))) {
+                *nl = sizeof ASSIGN_ARITH_NAME - 1;
+                return ASSIGN_ARITH_NAME;
+            }
         }
     }
     return NULL;
@@ -3333,6 +3409,7 @@ static const char *assign_in_word(const char *ts, size_t tl, size_t *nl, int pla
  * one anywhere. bash drops an empty unquoted expansion ("$Q", "$*", "$@"),
  * so the word after it can still be read as an option. */
 #define PRINTF_OPAQUE_NAME "a variable named through an expansion"
+#define PRINTF_N_NAME "the variable printf's %n names"
 static int sens_has_brace_list(const char *w, size_t n);
 static int printf_word_opaque(const char *ts, size_t tl, int name)
 {
@@ -3449,20 +3526,32 @@ static int printf_word_is_format(const char *ts, size_t tl)
             i = j;
             PWF_EXP();
         } else if (d == '{') {
-            /* "${name}", "${x:-text}", "${#a[*]}", nested "${...}" and "$name" */
+            /* "${name}", "${x:-text}", "${#a[*]}", nested "${...}" and "$name".
+             * Never "${!x...}" (indirection), zsh's "${=x}", "${~x}", "${^x}"
+             * (they split or glob the value), nor any '=', "++" or "--": an
+             * assignment, or arithmetic in a subscript or offset that may
+             * assign (assign_in_word() names the ones it can read). */
             size_t j = i + 2;
             int depth = 1;
+            if (j < tl && strchr("!=~^", ts[j]) && ts[j]) return 0;
             for (; j < tl; j++) {
                 char e = ts[j];
                 if (e == '}') { if (--depth == 0) break; continue; }
-                if (e == '$' && j + 1 < tl && ts[j + 1] == '{') { depth++; j++; continue; }
-                if (e == '@') return 0;
+                if (e == '$' && j + 1 < tl && ts[j + 1] == '{') {
+                    depth++;
+                    j++;
+                    if (j + 1 < tl && ts[j + 1] && strchr("!=~^", ts[j + 1])) return 0;
+                    continue;
+                }
+                if (e == '@' || e == '=') return 0;
+                if ((e == '+' || e == '-') && j + 1 < tl && ts[j + 1] == e) return 0;
                 if (!(isalnum((unsigned char)e) || strchr("$_:-=+?#%/.,^~*![] ", e))) return 0;
             }
             if (j >= tl) return 0;
             i = j;
             PWF_EXP();
-        } else if (d == '@') {
+        } else if (d == '@' || d == '[') {
+            /* "$@" splits; "$[...]" is arithmetic, which may assign */
             return 0;
         } else if (isalpha((unsigned char)d) || d == '_') {
             size_t j = i + 1;
@@ -3481,6 +3570,105 @@ static int printf_word_is_format(const char *ts, size_t tl)
     if (dq) return 0;
     if (first == 1) return 1;
     return exp && suf > 0 && suf_bad && last != ']';
+}
+
+/* 0 when printf's format word ts[0..tl) provably holds no "%n", which stores
+ * the count of characters written into the variable its argument names
+ * (bash: "printf '%n' NAME"); else 1. A "%n" counts with flags, a width, a
+ * precision or a length between ("%5n", "%*n", "%ln"); "%%" is a literal
+ * '%'. The word is read with its quoting; any part the shell makes (a
+ * variable, a substitution, $"...", a glob, a brace list, an ANSI-C escape
+ * that names a character by number or control) is not provably free of one.
+ * printf's own escapes ("\045") never start a conversion. Linear in tl. */
+static int printf_format_may_set(const char *ts, size_t tl)
+{
+    int dq = 0;
+    int pct = 0;   /* 0 text, 1 just after '%', 2 inside a conversion's flags */
+    int brace = 0; /* an unquoted '{': a brace list may make another word */
+#define PFN(ch) do { char c_ = (ch); \
+                     if (pct && c_ == 'n') return 1; \
+                     if (c_ == '%') pct = pct == 1 ? 0 : 1; \
+                     else if (pct && c_ && strchr("-+ #0'123456789*.hlLqjzt", c_)) pct = 2; \
+                     else pct = 0; } while (0)
+    for (size_t i = 0; i < tl; i++) {
+        char c = ts[i];
+        if (dq) {
+            if (c == '"') { dq = 0; continue; }
+            if (c == '$' || c == '`') return 1;
+            if (c == '\\' && i + 1 < tl && strchr("$`\"\\\n", ts[i + 1])) {
+                i++;
+                if (ts[i] != '\n') PFN(ts[i]);
+                continue;
+            }
+            PFN(c);
+            continue;
+        }
+        if (c == '\'') {
+            size_t j = i + 1;
+            while (j < tl && ts[j] != '\'') j++;
+            if (j >= tl) return 1;
+            for (size_t k = i + 1; k < j; k++) PFN(ts[k]);
+            i = j;
+        } else if (c == '"') {
+            dq = 1;
+        } else if (c == '$' && i + 1 < tl && ts[i + 1] == '\'') {
+            static const char from[] = "tnrabfveE\\'\"?";
+            static const char to[] = "\t\n\r\a\b\f\v\033\033\\'\"?";
+            size_t j = i + 2;
+            for (; j < tl && ts[j] != '\''; j++) {
+                if (ts[j] != '\\') { PFN(ts[j]); continue; }
+                if (++j >= tl) return 1;
+                const char *f = ts[j] ? strchr(from, ts[j]) : NULL;
+                if (!f) return 1;
+                PFN(to[f - from]);
+            }
+            if (j >= tl) return 1;
+            i = j;
+        } else if (c == '\\') {
+            if (i + 1 >= tl) return 1;
+            i++;
+            if (ts[i] != '\n') PFN(ts[i]);
+        } else if (c == '$' || c == '`' || strchr("*?[", c)) {
+            return 1;
+        } else {
+            if (c == '{') brace = 1;
+            PFN(c);
+        }
+    }
+#undef PFN
+    return dq || (brace && sens_has_brace_list(ts, tl));
+}
+
+/* The word ts[0..tl) with every line continuation (a backslash before a
+ * newline, outside single quotes) removed, in out (out_cap bytes); returns
+ * its length. Without one, out is not written and tl is returned. A word
+ * longer than out_cap - 1 returns (size_t)-1. */
+static size_t strip_line_continuations(const char *ts, size_t tl, char *out, size_t out_cap)
+{
+    int any = 0;
+    for (size_t i = 0; i + 1 < tl && !any; i++)
+        if (ts[i] == '\\' && ts[i + 1] == '\n') any = 1;
+    if (!any) return tl;
+    if (tl >= out_cap) return (size_t)-1;
+    size_t o = 0;
+    int sq = 0, dq = 0;
+    for (size_t i = 0; i < tl; i++) {
+        char c = ts[i];
+        if (sq) {
+            if (c == '\'') sq = 0;
+        } else if (c == '\'' && !dq) {
+            sq = 1;
+        } else if (c == '"') {
+            dq = !dq;
+        } else if (c == '\\' && i + 1 < tl) {
+            if (ts[i + 1] == '\n') { i++; continue; }
+            out[o++] = c;
+            c = ts[++i];
+        }
+        out[o++] = c;
+    }
+    out[o] = '\0';
+    return o;
 }
 
 /* The raw word ts[0..tl) with its quotes and escapes removed (tok_mode). */
@@ -6342,16 +6530,42 @@ static CmdSafetyLevel classify_linux_segment_raw(const char *seg, size_t seg_len
              * "-v" ("$Q", "$'-v'", "{-v,NAME}", "-$X"), or a -v name spelt
              * with one ("${X}NAME", "$'NAME'"), sets a variable the rules
              * cannot name: WRITE. */
-            int opts = tok_eq(base1, base1_len, "printf");
+            int is_printf = tok_eq(base1, base1_len, "printf");
             int after_v = 0;
+            int fmt = 0;      /* printf: 1 the format word is next, 2 it was read */
+            int fmt_n = 0;    /* the format may hold "%n" */
             while (!as_name && next_token(&sc, &ts, &tl)) {
+                /* a line continuation is gone before the shell splits
+                 * words: "printf \<newline>-v NAME" */
+                char cw[2 * SENS_PV_NAME];
+                size_t cl = strip_line_continuations(ts, tl, cw, sizeof cw);
+                if (cl == (size_t)-1) {
+                    as_name = PRINTF_OPAQUE_NAME;
+                    as_len = sizeof PRINTF_OPAQUE_NAME - 1;
+                    continue;
+                }
+                if (cl != tl) { ts = cw; tl = cl; }
                 as_name = assign_in_word(ts, tl, &as_len, 0);
-                if (as_name || !opts) continue;
+                if (as_name || !is_printf) continue;
+                if (fmt == 2) {
+                    /* "%n" stores a count in the variable this names */
+                    if (fmt_n) {
+                        as_name = PRINTF_N_NAME;
+                        as_len = sizeof PRINTF_N_NAME - 1;
+                    }
+                    continue;
+                }
+                if (fmt == 1) {
+                    fmt = 2;
+                    fmt_n = printf_format_may_set(ts, tl);
+                    continue;
+                }
                 if (printf_word_opaque(ts, tl, after_v)) {
                     /* "$HOME\n", "${GREEN}ok\n", $'a\tb': provably the
                      * format, so the options have ended */
                     if (!after_v && printf_word_is_format(ts, tl)) {
-                        opts = 0;
+                        fmt = 2;
+                        fmt_n = printf_format_may_set(ts, tl);
                         continue;
                     }
                     as_name = PRINTF_OPAQUE_NAME;
@@ -6365,12 +6579,13 @@ static CmdSafetyLevel classify_linux_segment_raw(const char *seg, size_t seg_len
                     nm = uw;
                     after_v = 0;
                 } else if (strcmp(uw, "--") == 0) {
-                    opts = 0;
+                    fmt = 1;
                 } else if (uw[0] == '-' && uw[1] == 'v') {
                     if (uw[2]) nm = uw + 2;
                     else after_v = 1;
                 } else {
-                    opts = 0;
+                    fmt = 2;
+                    fmt_n = printf_format_may_set(ts, tl);
                 }
                 if (nm) {
                     size_t nk = var_name_len(nm, nm + strlen(nm));

@@ -170,7 +170,6 @@ static const R8Row r8_printf_rows[] = {
     { "printf \"$HOME\\n\" | cat", CMD_READ, 0 },
     { "printf 'ok\\n'", CMD_READ, 0 },
     { "printf \"%s\\n\" \"$x\"", CMD_READ, 0 },
-    { "printf -- \"$x\" y", CMD_READ, 0 },
     /* a word that can still be "-v" or split into "-v NAME" stays WRITE */
     { "printf $x y", CMD_WRITE, 0 },
     { "printf \"$x\" y", CMD_WRITE, 0 },
@@ -195,15 +194,101 @@ static const R8Row r8_printf_rows[] = {
     { "printf \"`id`\\n\" y", R8_ANY, 0 },
     { "printf \"$(case $x in a) echo -v;; esac)\" NAME y", R8_ANY, 0 },
     { "printf \"$(echo -v)\" NAME y", CMD_WRITE, 0 },
-    { "printf \"$x\\n\" -v NAME", CMD_READ, 0 },
+    { "printf \"$x\\n\" -v NAME", CMD_WRITE, 0 },
     { "printf -v NAME \"$x\\n\"", CMD_WRITE, 0 },
     { "printf -v \"$x\\n\" y", CMD_WRITE, 0 },
+    { NULL, CMD_READ, 0 }
+};
+
+/* A format word that itself assigns: an indirect "${!name:=...}", an
+ * assignment or increment inside a subscript or an offset (both arithmetic),
+ * and the old "$[...]" arithmetic. The same words under echo and as a
+ * printf argument assign too. */
+static const R8Row r8_printf_assign_rows[] = {
+    { "printf \"${!x:=5}\\n\"", CMD_WRITE, 0 },
+    { "printf \"${!_:=shutdown -h now}\\n\"", CMD_WRITE, 0 },
+    { "printf \"${a[CAN=5]}\\n\"", CMD_WRITE, 0 },
+    { "printf \"${a[CAN++]}\\n\"", CMD_WRITE, 0 },
+    { "printf \"${x:-${a[CAN=5]}}\\n\"", CMD_WRITE, 0 },
+    { "printf \"${x:CAN=1}\\n\"", CMD_WRITE, 0 },
+    { "printf \"${x:0:CAN=2}\\n\"", CMD_WRITE, 0 },
+    { "printf \"$[CAN++]\\n\"", CMD_WRITE, 0 },
+    { "printf \"$[++CAN]\\n\"", CMD_WRITE, 0 },
+    { "printf \"$x$[CAN++]\\n\"", CMD_WRITE, 0 },
+    { "echo \"${!_:=cmd}\"", CMD_WRITE, 0 },
+    { "echo \"${a[N=5]}\"", CMD_WRITE, 0 },
+    { "echo \"$[N++]\"", CMD_WRITE, 0 },
+    { "printf '%s\\n' \"${!x:=5}\"", CMD_WRITE, 0 },
+    { "echo \"${!x=5}\"", CMD_WRITE, 0 },
+    { "echo \"${#a[N=5]}\"", CMD_WRITE, 0 },
+    { "echo \"${a[N<<=1]}\"", CMD_WRITE, 0 },
+    { "echo \"${a[N*=2]}\"", CMD_WRITE, 0 },
+    { "echo \"${a[--N]}\"", CMD_WRITE, 0 },
+    { "echo \"${@:N=1}\"", CMD_WRITE, 0 },
+    { "echo \"${x: N+=1}\"", CMD_WRITE, 0 },
+    { "echo \"$[a[1]=5]\"", CMD_WRITE, 0 },
+    { "echo \"$[LANG=5]\"", CMD_WRITE, 0 },
+    /* zsh splits "${=x}" inside double quotes; "${~x}", "${^x}" likewise
+     * change what the word is */
+    { "printf \"${=x}\\n\" y", CMD_WRITE, 0 },
+    { "printf \"${~x}\\n\" y", CMD_WRITE, 0 },
+    { "printf \"${^x}\\n\" y", CMD_WRITE, 0 },
+    /* ... and what stays as it was */
+    { "echo \"${x:-default}\"", CMD_READ, 0 },
+    { "echo \"${x:0:3}\"", CMD_READ, 0 },
+    { "echo \"${x: -3}\"", CMD_READ, 0 },
+    { "echo \"${a[0]}\"", CMD_READ, 0 },
+    { "echo \"${a[i]}\"", CMD_READ, 0 },
+    { "echo \"${a[i-1]}\"", CMD_READ, 0 },
+    { "echo \"${#x}\"", CMD_READ, 0 },
+    { "echo \"$[1+2]\"", CMD_READ, 0 },
+    { "echo \"$[x==2]\"", CMD_READ, 0 },
+    { "echo \"$[x<=2]\"", CMD_READ, 0 },
+    { "echo $((1+2))", CMD_UNKNOWN, 0 },
+    { "printf \"${x:-default}\\n\"", CMD_READ, 0 },
+    { "printf \"${x:0:3}\\n\"", CMD_READ, 0 },
+    { "printf \"${a[0]}\\n\"", CMD_READ, 0 },
+    { "printf \"${a[i]}\\n\"", CMD_READ, 0 },
+    { "printf \"${#x}\\n\"", CMD_READ, 0 },
+    { "printf \"$((1+2))\\n\"", CMD_WRITE, 0 },
+    { NULL, CMD_READ, 0 }
+};
+
+/* printf's "%n" stores a count in the variable its argument names; a line
+ * continuation is removed before printf's options are read. */
+static const R8Row r8_printf_n_rows[] = {
+    { "printf '%n' NAME", CMD_WRITE, 0 },
+    { "printf 'abc%n' NAME", CMD_WRITE, 0 },
+    { "printf \"$x%n\" NAME", CMD_WRITE, 0 },
+    { "printf %5n NAME", CMD_WRITE, 0 },
+    { "printf '%ln' NAME", CMD_WRITE, 0 },
+    { "printf '%*n' 3 NAME", CMD_WRITE, 0 },
+    { "printf '%s%n' a NAME", CMD_WRITE, 0 },
+    { "printf $'\\x25n' NAME", CMD_WRITE, 0 },
+    { "printf $'%n' NAME", CMD_WRITE, 0 },
+    { "printf {%n,NAME}", CMD_WRITE, 0 },
+    { "printf -- '%n' NAME", CMD_WRITE, 0 },
+    { "printf -- \"$x\" y", CMD_WRITE, 0 },
+    { "printf \"$x\\n\" y", CMD_WRITE, 0 },
+    { "printf \\\n-v NAME value", CMD_WRITE, 0 },
+    { "printf -\\\nv NAME value", CMD_WRITE, 0 },
+    { "printf -v\\\n NAME value", CMD_WRITE, 0 },
+    { "printf '%%n' NAME", CMD_READ, 0 },
+    { "printf '%s\\n' x", CMD_READ, 0 },
+    { "printf '100%%\\n' x", CMD_READ, 0 },
+    { "printf '%s: %d\\n' a 1", CMD_READ, 0 },
+    { "printf '[%s]\\n' a", CMD_READ, 0 },
+    { "printf '%n'", CMD_READ, 0 },
+    { "printf '\\045n' NAME", CMD_READ, 0 },
+    { "printf \\\n'%s\\n' x", CMD_READ, 0 },
     { NULL, CMD_READ, 0 }
 };
 
 int test_r8_printf_format_word_is_not_an_option(void) {
     TEST_BEGIN();
     ASSERT_EQ(r8_rows(r8_printf_rows), 0);
+    ASSERT_EQ(r8_rows(r8_printf_assign_rows), 0);
+    ASSERT_EQ(r8_rows(r8_printf_n_rows), 0);
     /* the case body above is never read as safe: whatever its level, it is
      * not READ */
     ASSERT_TRUE(cmd_classify("printf \"$(case $x in a) echo -v;; esac)\" NAME y",
