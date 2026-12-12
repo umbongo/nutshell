@@ -5,6 +5,8 @@
 #include "net_guard.h"
 #include "ai_netcancel.h"
 
+/* The gate class of web_fetch; web_search takes the same one. */
+#define WEB_FETCH_TOOL_SAFETY   TOOL_UNKNOWN
 #define WEB_FETCH_TOTAL_MS      30000  /* deadline for the whole fetch, redirects included */
 #define WEB_FETCH_MAX_REDIRECTS 5      /* redirects followed: up to 6 requests */
 #define WEB_FETCH_MAX_ADDRS     32     /* addresses one host may resolve to */

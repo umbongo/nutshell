@@ -4,6 +4,8 @@
 #include "test_framework.h"
 #include "tool_decision.h"
 #include "ai_tools.h"
+#include "ai_tool_web_search.h"
+#include "ai_tool_web_fetch.h"
 #include "cmd_policy.h"
 #include <stdio.h>
 #include <string.h>
@@ -402,5 +404,54 @@ int test_tool_dispatch_fetch_off_texts(void)
     ASSERT_TRUE(strstr(note, "Permit Web Fetch") != NULL);
     ASSERT_TRUE(strstr(note, "not run") != NULL);
     ASSERT_TRUE(strlen(note) < AI_TOOL_NOTE_MAX);
+    TEST_END();
+}
+
+/* web_search asks exactly when web_fetch asks (maintainer, 2026-12-12). */
+int test_web_search_gate_matches_web_fetch(void)
+{
+    TEST_BEGIN();
+    ASSERT_EQ((int)WEB_SEARCH_TOOL_SAFETY, (int)WEB_FETCH_TOOL_SAFETY);
+    ASSERT_TRUE(WEB_SEARCH_TOOL_SAFETY != TOOL_SAFE);
+
+    int asked_default = 0;
+    for (int allowed = CMD_READ; allowed <= CMD_CRITICAL; allowed++) {
+        for (int auto_on = 0; auto_on <= 1; auto_on++) {
+            CmdPolicy p = cmd_policy_default();
+            cmd_policy_set_allowed(&p, allowed);
+            cmd_policy_set_auto(&p, auto_on);
+            for (int attended = 0; attended <= 1; attended++) {
+                ToolGate ws = tool_gate_decide(WEB_SEARCH_TOOL_SAFETY, p, attended);
+                ToolGate wf = tool_gate_decide(WEB_FETCH_TOOL_SAFETY, p, attended);
+                ASSERT_EQ((int)ws, (int)wf);
+                if (allowed == CMD_READ && !auto_on && !attended) {
+                    ASSERT_EQ((int)ws, (int)TOOL_GATE_ASK);
+                    asked_default = 1;
+                }
+            }
+        }
+    }
+    ASSERT_TRUE(asked_default);
+    /* Auto-approve at Unknown, unattended: runs (as a fetch does). */
+    CmdPolicy a = auto_at(CMD_UNKNOWN);
+    ASSERT_EQ((int)tool_gate_decide(WEB_SEARCH_TOOL_SAFETY, a, 0), (int)TOOL_GATE_RUN);
+    ASSERT_EQ((int)tool_gate_decide(WEB_SEARCH_TOOL_SAFETY, a, 1), (int)TOOL_GATE_ASK);
+    TEST_END();
+}
+
+/* A denied (or expired, cancelled) search card is never a run outcome. */
+int test_web_search_denied_card_is_not_a_run(void)
+{
+    TEST_BEGIN();
+    const ToolDecision no[] = { TOOL_DECISION_NOT_APPROVED, TOOL_DECISION_TOO_MANY,
+                                TOOL_DECISION_CANCELLED };
+    for (size_t i = 0; i < sizeof no / sizeof no[0]; i++) {
+        ToolDecisionSlot slot;
+        tool_decision_init(&slot);
+        unsigned gen = tool_decision_publish(&slot);
+        ToolDecision d = tool_decision_answer(&slot, gen, no[i]);
+        ASSERT_TRUE(d != TOOL_DECISION_RUN && d != TOOL_DECISION_APPROVED);
+        ASSERT_NOT_NULL(tool_decision_note(d));
+    }
     TEST_END();
 }

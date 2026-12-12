@@ -5852,6 +5852,9 @@ int test_render_storm_output_resets(void);
 int test_render_storm_cooldown_skip_keeps_streak(void);
 /* test_tool_decision.c */
 int test_tool_gate_matrix(void);
+int test_web_search_gate_matches_web_fetch(void);
+int test_web_search_denied_card_is_not_a_run(void);
+int test_ws_card_text(void);
 int test_tool_gate_levels_follow_cmd_safety_order(void);
 int test_tool_registrations(void);
 int test_tool_decision_publish_gen_nonzero_and_fresh(void);
@@ -11620,6 +11623,9 @@ int main(void) {
     failed += test_render_storm_cooldown_skip_keeps_streak();
     /* test_tool_decision.c */
     failed += test_tool_gate_matrix();
+    failed += test_web_search_gate_matches_web_fetch();
+    failed += test_web_search_denied_card_is_not_a_run();
+    failed += test_ws_card_text();
     failed += test_tool_gate_levels_follow_cmd_safety_order();
     failed += test_tool_registrations();
     failed += test_tool_decision_publish_gen_nonzero_and_fresh();

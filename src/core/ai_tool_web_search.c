@@ -1,6 +1,7 @@
 #include "ai_tool_web_search.h"
 #include "html_util.h"
 #include "json_parser.h"
+#include "net_guard.h"
 #include <string.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -25,6 +26,72 @@ static size_t append_result(char *out_buf, size_t out_max, size_t out_pos,
                      snippet ? snippet : "");
     if (n < 0 || (size_t)n >= out_max - out_pos) return 0;
     return out_pos + (size_t)n;
+}
+
+/* ---- ws_card_text -------------------------------------------------------- */
+
+int ws_card_text(const WebSearchContext *ctx, const AiToolCall *call,
+                 char *row, size_t row_cap, char *detail, size_t detail_cap)
+{
+    static const char prefix[] = "web_search: ";
+    char qrow[NET_URL_DISPLAY_MAX + 8];
+    char qdet[1200];
+    char host[NET_HOST_MAX + 40];
+    int rc = 0, cleartext = 0;
+
+    if (row && row_cap > 0) row[0] = '\0';
+    if (detail && detail_cap > 0) detail[0] = '\0';
+    if (!call) return -1;
+
+    JsonNode *input = json_parse(call->input_json);
+    const char *query = input ? json_obj_str(input, "query") : NULL;
+    if (!query || query[0] == '\0') {
+        if (row && row_cap > 0) snprintf(row, row_cap, "%s(no query)", prefix);
+        if (input) json_free(input);
+        return -1;
+    }
+
+    /* The query is the model's text: controls, bidi and invisible characters
+     * are shown escaped, never raw. */
+    (void)net_text_escape(query, strlen(query), qrow, sizeof qrow);
+    (void)net_text_escape(query, strlen(query), qdet, sizeof qdet);
+    json_free(input);
+
+    /* Where it goes: the same choice tool_web_search_execute makes. */
+    if (ctx && strcmp(ctx->search_provider, "custom") == 0 &&
+        ctx->search_url[0] != '\0') {
+        NetUrlParts parts;
+        if (net_url_parse(ctx->search_url, &parts) == 0) {
+            const int dflt = parts.https ? 443 : 80;
+            if (parts.port != dflt)
+                snprintf(host, sizeof host, "%s:%u (or DuckDuckGo)",
+                         parts.host, (unsigned)parts.port);
+            else
+                snprintf(host, sizeof host, "%s (or DuckDuckGo)", parts.host);
+        } else {
+            snprintf(host, sizeof host, "your custom search URL (or DuckDuckGo)");
+        }
+        cleartext = net_url_cleartext_remote(ctx->search_url);
+    } else if (ctx && strcmp(ctx->search_provider, "duckduckgo-html") == 0) {
+        snprintf(host, sizeof host, "html.duckduckgo.com");
+    } else {
+        snprintf(host, sizeof host, "api.duckduckgo.com");
+    }
+
+    if (row && row_cap > 0) snprintf(row, row_cap, "%s%s", prefix, qrow);
+    if (detail && detail_cap > 0) {
+        int n = snprintf(detail, detail_cap, "Query: %s\nSent to: %s%s", qdet, host,
+                         cleartext ? "\nNot encrypted: the query crosses the "
+                                     "network in plain text." : "");
+        if (n < 0 || (size_t)n >= detail_cap) {
+            /* Cut on a UTF-8 boundary, ending in U+2026. */
+            size_t w = detail_cap > 4 ? detail_cap - 4 : 0;
+            while (w > 0 && ((unsigned char)detail[w] & 0xC0) == 0x80) w--;
+            if (detail_cap > 4) memcpy(detail + w, "\xE2\x80\xA6", 4);
+            else detail[0] = '\0';
+        }
+    }
+    return rc;
 }
 
 /* ---- ws_build_search_url ------------------------------------------------- */

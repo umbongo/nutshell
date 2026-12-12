@@ -1,5 +1,6 @@
 #include "test_framework.h"
 #include "ai_tools.h"
+#include "ai_tool_web_search.h"
 #include "ai_agentic.h"
 #include "ai_prompt.h"
 #include "chat_approval.h"
@@ -2634,5 +2635,94 @@ int test_ai_stream_line_prepare_leaves_other_lines(void)
 
     free(big);
     ai_tools_stream_reset(&state);
+    TEST_END();
+}
+
+/* ---- ws_card_text (the web_search approval card) ---------------------- */
+
+static void ws_call(AiToolCall *c, const char *json)
+{
+    memset(c, 0, sizeof *c);
+    snprintf(c->name, sizeof c->name, "web_search");
+    snprintf(c->input_json, sizeof c->input_json, "%s", json);
+}
+
+int test_ws_card_text(void)
+{
+    TEST_BEGIN();
+    AiToolCall call;
+    WebSearchContext ctx;
+    char row[256], detail[1024];
+
+    memset(&ctx, 0, sizeof ctx);
+    ws_call(&call, "{\"query\":\"cats of rome\"}");
+
+    /* default provider */
+    ASSERT_EQ(ws_card_text(NULL, &call, row, sizeof row, detail, sizeof detail), 0);
+    ASSERT_STR_EQ(row, "web_search: cats of rome");
+    ASSERT_STR_EQ(detail, "Query: cats of rome\nSent to: api.duckduckgo.com");
+
+    snprintf(ctx.search_provider, sizeof ctx.search_provider, "duckduckgo-html");
+    ASSERT_EQ(ws_card_text(&ctx, &call, row, sizeof row, detail, sizeof detail), 0);
+    ASSERT_TRUE(strstr(detail, "Sent to: html.duckduckgo.com") != NULL);
+    ASSERT_TRUE(strstr(detail, "Not encrypted") == NULL);
+
+    /* custom https: its host, no warning */
+    snprintf(ctx.search_provider, sizeof ctx.search_provider, "custom");
+    snprintf(ctx.search_url, sizeof ctx.search_url, "https://u:p@search.example/api?x=1");
+    ASSERT_EQ(ws_card_text(&ctx, &call, row, sizeof row, detail, sizeof detail), 0);
+    ASSERT_STR_EQ(detail, "Query: cats of rome\nSent to: search.example (or DuckDuckGo)");
+    ASSERT_TRUE(strstr(detail, "u:p") == NULL);
+
+    /* custom http: the clear-text warning, and a non-default port shown */
+    snprintf(ctx.search_url, sizeof ctx.search_url, "http://search.example:8080/s");
+    ASSERT_EQ(ws_card_text(&ctx, &call, row, sizeof row, detail, sizeof detail), 0);
+    ASSERT_TRUE(strstr(detail, "Sent to: search.example:8080") != NULL);
+    ASSERT_TRUE(strstr(detail, "Not encrypted") != NULL);
+
+    /* loopback http: no warning (the same test the Settings hint uses) */
+    snprintf(ctx.search_url, sizeof ctx.search_url, "http://localhost:9000/s");
+    ASSERT_EQ(ws_card_text(&ctx, &call, row, sizeof row, detail, sizeof detail), 0);
+    ASSERT_TRUE(strstr(detail, "Not encrypted") == NULL);
+
+    /* custom with an empty URL falls back to the default provider */
+    ctx.search_url[0] = '\0';
+    ASSERT_EQ(ws_card_text(&ctx, &call, row, sizeof row, detail, sizeof detail), 0);
+    ASSERT_TRUE(strstr(detail, "api.duckduckgo.com") != NULL);
+
+    /* controls and bidi are escaped, never raw; a long query is cut in the row */
+    ws_call(&call, "{\"query\":\"a\\u001bb\\u202ec\"}");
+    ASSERT_EQ(ws_card_text(NULL, &call, row, sizeof row, detail, sizeof detail), 0);
+    ASSERT_TRUE(strstr(row, "\x1B") == NULL);
+    ASSERT_TRUE(strstr(row, "\xE2\x80\xAE") == NULL);
+    ASSERT_TRUE(strstr(detail, "\\x1B") != NULL);
+    ASSERT_TRUE(strstr(detail, "\\u202E") != NULL);
+    {
+        char longq[400], js[460];
+        memset(longq, 'z', sizeof longq - 1);
+        longq[sizeof longq - 1] = '\0';
+        snprintf(js, sizeof js, "{\"query\":\"%s\"}", longq);
+        ws_call(&call, js);
+        ASSERT_EQ(ws_card_text(NULL, &call, row, sizeof row, detail, sizeof detail), 0);
+        ASSERT_TRUE(strlen(row) < 100);
+        ASSERT_TRUE(strstr(row, "\xE2\x80\xA6") != NULL);
+    }
+
+    /* no query / bad JSON / NULL call */
+    ws_call(&call, "{}");
+    ASSERT_EQ(ws_card_text(NULL, &call, row, sizeof row, detail, sizeof detail), -1);
+    ASSERT_STR_EQ(row, "web_search: (no query)");
+    ASSERT_STR_EQ(detail, "");
+    ws_call(&call, "not json");
+    ASSERT_EQ(ws_card_text(NULL, &call, row, sizeof row, detail, sizeof detail), -1);
+    ASSERT_EQ(ws_card_text(NULL, NULL, row, sizeof row, detail, sizeof detail), -1);
+
+    /* a tiny detail buffer is cut, never overrun */
+    ws_call(&call, "{\"query\":\"cats of rome\"}");
+    {
+        char tiny[16];
+        ASSERT_EQ(ws_card_text(NULL, &call, row, sizeof row, tiny, sizeof tiny), 0);
+        ASSERT_TRUE(strlen(tiny) < sizeof tiny);
+    }
     TEST_END();
 }
