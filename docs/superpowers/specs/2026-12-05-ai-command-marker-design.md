@@ -1,11 +1,12 @@
 # AI command marker: telling AI-sent command lines from typed ones
 
 **Date**: 2026-12-05
-**Status**: DRAFT. Every decision was made unattended by the designer (claude-opus-5-5) at the
-maintainer's request of 2026-12-05. Each one is labelled **Call** so it can be overturned.
-The maintainer answered the four questions on 2026-12-05 (section "Decisions of the
-maintainer"). Nothing is built until the maintainer approves the build, which waits for
-`feat/wide-chars` to merge.
+**Status**: Approved by the maintainer on 2026-12-05 (merge of PR #142). The design decisions
+were made unattended by the designer (claude-opus-5-5) at the maintainer's request of
+2026-12-05 and are labelled **Call**; the maintainer's four answers are in the section
+"Maintainer's decisions, 2026-12-05" at the end, and where one differs from a Call the text
+follows the maintainer. Line numbers are as of v1.3.13; the plan
+(`docs/superpowers/plans/2026-12-12-ai-command-marker.md`) carries a code map for v1.3.23.
 **Replaces**: `2026-09-25-ai-command-origin-marker-design.md` (kept for its history). This
 spec answers its seven open questions, re-grounds it against `main` at v1.3.13 (`289f5ca`),
 and adds what the 2026-09-25 draft lacked: a lifecycle that keeps a mark from ever claiming a
@@ -14,10 +15,11 @@ line the AI did not send.
 user-typed commands" (notes, Open list).
 **Builds on**: `2026-12-05-conpty-anchor-design.md` (top anchoring, v1.3.13),
 `2026-10-19-conpty-resize-probe-report.md` (the Windows ConPTY repaint bytes),
-`2026-12-05-wide-characters-design.md` (approved, on `feat/wide-chars`),
+`2026-12-05-wide-characters-design.md` (merged, v1.3.19),
 `2026-09-07-design-system-foundation-design.md`.
-**Branch**: not started. It takes the next free patch version, after `feat/wide-chars` and
-`feat/terminal-ssh-batch` have merged (Decision 1 below; the second has merged, PR #138).
+**Branch**: `feat/ai-command-marker`, cut from `main` at v1.3.23 (`d54d99f`), after
+`feat/wide-chars` (v1.3.19) and `feat/terminal-ssh-batch` (PR #138) merged. It takes the next
+free patch version.
 
 ---
 
@@ -59,10 +61,9 @@ assistant did means cross-reading the chat panel.
   `term_process()` both run on the UI thread, so a stamp made in `execute_command()` lands
   before any echo byte, with no locking. The stamp goes right beside the existing
   `runcmd_capture_start()` call (`:672`), the same "this command starts here" instant.
-- **`TermRow`** (`src/term/term.h:50-57`) is `cells, width, len, dirty, wrapped, gen`. On x64
-  there are 6 bytes of padding between `wrapped` and `gen`, so a `uint16_t` fits for free.
-  `feat/wide-chars` adds `bool wide_pad` and `TermMarks *marks`. The `uint16_t` still fits in
-  the padding that remains after `wide_pad`.
+- **`TermRow`** (`src/term/term.h`, v1.3.23) is `cells, width, len, dirty, wrapped, wide_pad,
+  gen, marks`: 40 bytes on x64 (Linux and MinGW alike), with 5 bytes of padding between
+  `wide_pad` (offset 18) and `gen` (offset 24). A `uint16_t` at offset 20 fits for free.
 - **Name clash**: in the wide-characters design, "marks" means combining marks
   (`TermMarks`, "the mark store"). This feature's field and functions are therefore called
   **origin** (`TermRow.origin`, `term_origin_*`). Only the user-facing text says "marker".
@@ -81,8 +82,9 @@ assistant did means cross-reading the chat panel.
   triggers a repaint, and it needs no dirty tracking of its own. The paint is not
   double-buffered, so painting the bar over the fill would flicker. Section 8 avoids that.
 - **Optional-features rule**: the marker adds no DLL, no network destination and no device,
-  so it is not an optional feature and has no switch. It is inert while the assistant is off,
-  because only the dispatcher stamps.
+  so it is not an optional feature and has no switch. Nothing new is stamped while the
+  assistant is off, because only the dispatcher stamps. Bars already in the screen and the
+  scrollback stay visible after the assistant is switched off (maintainer's decision 3).
 
 ## 4. Approaches
 
@@ -153,9 +155,26 @@ int      term_origin_view_runs(const Terminal *t, TermOriginRun *out, int max); 
 Blanks are skipped because ConPTY writes a prompt's trailing space as `ESC[1C` (cursor
 forward) rather than a space. That is visible in `tests/fixtures/conpty_ps51_commands.bin`,
 `PS C:\Users\thoma>\x1b[1C`. ConPTY also erases ends of lines with `ESC[K` rather than
-spaces. Attributes are not hashed, so syntax re-colouring does not count as a change. The
-wide-characters continuation sentinel is just a codepoint, and combining marks are not
-hashed, so `feat/wide-chars` changes nothing here.
+spaces. Attributes are not hashed, so syntax re-colouring does not count as a change.
+
+**Wide cells and combining marks** (checked against v1.3.23, `src/term/term_wide.c`,
+`parser.c`, `buffer.c`). They change three things here, and nothing else in this design:
+
+- The print and the check read cells through one rule: skip codepoint 0, U+0020 and the
+  continuation sentinel `TERM_CELL_CONT`. The sentinel has to be skipped by the check, or a
+  command holding a wide character could never match its own row (`日` is one codepoint in
+  the command and two cells on screen). The print skips it too, so both read the same
+  sequence. A pad cell (`wide_pad`) is codepoint 0 and is skipped already.
+- Combining marks live in the row's mark store (`TermRow.marks`), never in a cell, and are
+  never read. On the command side the check therefore skips every zero-width codepoint
+  (`uc_width() == 0`), with blanks and control bytes. A zero-width codepoint that had no base
+  is written as a cell of its own (`put_mark()` fails at column 0 of an unwrapped row); that
+  rare row fails the check and loses its bar, which is the accepted direction.
+- A wide character that does not fit in the last column pads the row and wraps through the
+  same `wrap_line()`, so the open-id wrap rule covers it. Reflow copies a pair as one unit
+  and may pad an output row; the per-source-row rule in section 6 is unchanged by either.
+
+`sizeof(TermRow)` stays 40 with the new field (section 3).
 
 **Call (claude-opus-5-5, unattended 2026-12-05):** seal at "command completed" in the
 dispatcher, not at the echo's line feed. Transient prompts (zsh, Starship and Oh My Posh in
@@ -312,13 +331,15 @@ first, as TDD:
   before the seal. Print matches after re-colouring (SGR only), after a same-text rewrite
   (`ESC[H` + text + `ESC[K`), and after reflows narrow, wide and back, in both anchor modes. It
   fails after different text.
-- Top mode: a marked line straddling the old screen top keeps the bar on both halves. ED 3
-  (when `feat/terminal-ssh-batch` is in): history ids go, screen ids stay. RIS clears. A
+- Top mode: a marked line straddling the old screen top keeps the bar on both halves. ED 3:
+  history ids go, screen ids stay. RIS clears. A
   reconnect push keeps the ids. An alt-screen round trip and a reflow while alt is up keep the
   primary ids.
 - Runs: two adjacent stamps give two runs; a scrolled view finds the right rows; a run
   continuing above the view reports it; 65 seals evict the oldest, which is then returned
   unverified.
+- Wide: a command holding a wide character and a combining mark passes the check; a wide
+  character that pads the last column and wraps carries the open id onto the next row.
 - `term_extract_last_n()` and the run_command capture are byte-identical with and without
   origins. `sizeof(TermRow)` is unchanged (a static assert).
 - Fixture: `conpty_ps51_commands.bin` at 29x71 with a stamp at the prompt. Exactly the first
@@ -344,16 +365,18 @@ order); the Windows test log file for W1-W5.
 
 ---
 
-## Decisions of the maintainer
+## Maintainer's decisions, 2026-12-05
 
-1. **Order. Decided (maintainer, 2026-12-05):** "After wide chars". The marker is built after
-   the wide-characters branch (`feat/wide-chars`) merges; `feat/terminal-ssh-batch` has
-   already merged (PR #138).
-2. **The trade. Decided (maintainer, 2026-12-05):** "Accept". A bar is hidden whenever its
-   rows are later shown with different text (section 5), so after some resizes a real AI
-   command can lose its bar; the build keeps that as designed.
-3. **After the assistant is switched off. Decided (maintainer, 2026-12-05):** "Keep them".
-   Existing markers stay visible in scrollback while the assistant is off, and nothing new is
-   stamped.
-4. **Colour. Decided (maintainer, 2026-12-05):** "Keep 'info'". The bar uses the `info`
-   intent token, shared with the UNKNOWN risk chip.
+Given on 2026-12-05 and approved with the merge of PR #142. Each one agrees with the Call it
+answers; the text above follows them.
+
+1. **Order:** "After wide chars". The marker is built after the wide-characters work. That
+   merged as v1.3.19; section 5 ("Wide cells and combining marks") records what it changes
+   in this design, checked against the terminal buffer at v1.3.23.
+2. **The trade:** "Accept". Lost bars are accepted: a bar is hidden whenever its rows are
+   later shown with different text (section 5), so after some resizes a real AI command can
+   lose its bar. A line the user typed is never marked.
+3. **After the assistant is switched off:** "Keep them". Bars already in the screen and the
+   scrollback stay visible while the assistant is off, and nothing new is stamped.
+4. **Colour:** "Keep 'info'". The bar uses the `info` intent token (`info.base`), shared with
+   the UNKNOWN risk chip.
