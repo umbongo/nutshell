@@ -5575,6 +5575,13 @@ int test_origin_exact_open_run_needs_whole_command(void);
 int test_origin_exact_prefix_text_before_stamp_column(void);
 int test_origin_no_fallback_for_shifted_redraw(void);
 int test_origin_eviction_clears_the_id_from_every_row(void);
+int test_siphash_reference_vectors(void);
+int test_siphash_streaming_matches_one_call(void);
+int test_siphash_key_matters(void);
+int test_ns_random_bytes_fills_and_varies(void);
+int test_origin_key_is_random_per_terminal(void);
+int test_origin_print_is_keyed_and_counts_cells(void);
+int test_origin_changed_key_hides_sealed_run(void);
 int test_origin_evicted_run_not_drawn_after_reflow(void);
 /* test_term_anchor.c */
 int test_anchor_default_is_bottom(void);
@@ -12053,6 +12060,13 @@ int main(void) {
     failed += test_origin_exact_prefix_text_before_stamp_column();
     failed += test_origin_no_fallback_for_shifted_redraw();
     failed += test_origin_eviction_clears_the_id_from_every_row();
+    failed += test_siphash_reference_vectors();
+    failed += test_siphash_streaming_matches_one_call();
+    failed += test_siphash_key_matters();
+    failed += test_ns_random_bytes_fills_and_varies();
+    failed += test_origin_key_is_random_per_terminal();
+    failed += test_origin_print_is_keyed_and_counts_cells();
+    failed += test_origin_changed_key_hides_sealed_run();
     failed += test_origin_evicted_run_not_drawn_after_reflow();
 
     printf("\nTests Run: %d, Failed: %d, Skipped: %d\n", _tf_run, _tf_failed, _tf_skipped);

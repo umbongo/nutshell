@@ -4,6 +4,7 @@
 #include "dlog.h"
 #include "term_wide.h"
 #include "unicode_width.h"
+#include "term_origin.h"
 #include <limits.h>
 #include <string.h>
 #include <stdlib.h>
@@ -96,6 +97,7 @@ Terminal *term_init(int rows, int cols, int max_scrollback) {
     term->origin_len = 0;
     term->origin_hash = 0;
     memset(term->origin_seals, 0, sizeof(term->origin_seals));
+    term_origin_init(term);
     term->scrollback_offset = 0;
     
     term->cursor.row = 0;

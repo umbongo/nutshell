@@ -1441,3 +1441,66 @@ int test_origin_eviction_clears_the_id_from_every_row(void)
     term_free(t);
     TEST_END();
 }
+
+/* ---- Final review of 2026-12-12: a keyed 64-bit print ------------------- */
+
+int test_origin_key_is_random_per_terminal(void)
+{
+    TEST_BEGIN();
+    Terminal *a = term_init(5, 20, 10);
+    Terminal *b = term_init(5, 20, 10);
+    static const uint8_t zero[16] = {0};
+    ASSERT_TRUE(memcmp(a->origin_key, b->origin_key, 16) != 0);
+    ASSERT_TRUE(memcmp(a->origin_key, zero, 16) != 0);
+    term_free(a);
+    term_free(b);
+    TEST_END();
+}
+
+/* A sealed run of "$ ls" with `key`; returns the slot's print and count. */
+static void sealed_print(const uint8_t key[16], uint64_t *print, uint32_t *count)
+{
+    Terminal *t = term_init(6, 30, 10);
+    term_origin_set_key(t, key);
+    feed(t, "$ ");
+    uint16_t id = term_origin_stamp(t, "ls");
+    feed(t, "ls\r\nout\r\n$ ");
+    term_origin_seal(t, "ls");
+    *print = t->origin_seals[id % TERM_ORIGIN_SEALS].print;
+    *count = t->origin_seals[id % TERM_ORIGIN_SEALS].count;
+    term_free(t);
+}
+
+int test_origin_print_is_keyed_and_counts_cells(void)
+{
+    TEST_BEGIN();
+    uint8_t k1[16], k2[16];
+    for (int i = 0; i < 16; i++) { k1[i] = (uint8_t)i; k2[i] = (uint8_t)(i + 1); }
+    uint64_t p1, p1b, p2;
+    uint32_t c1, c1b, c2;
+    sealed_print(k1, &p1, &c1);
+    sealed_print(k1, &p1b, &c1b);
+    sealed_print(k2, &p2, &c2);
+    ASSERT_TRUE(p1 == p1b);              /* same key, same text: same print */
+    ASSERT_TRUE(p1 != p2);               /* another key: another print */
+    ASSERT_EQ((int)c1, 3);               /* "$", "l", "s" */
+    ASSERT_EQ((int)c2, 3);
+    TEST_END();
+}
+
+int test_origin_changed_key_hides_sealed_run(void)
+{
+    TEST_BEGIN();
+    Terminal *t = term_init(6, 30, 10);
+    feed(t, "$ ");
+    term_origin_stamp(t, "ls");
+    feed(t, "ls\r\nout\r\n$ ");
+    term_origin_seal(t, "ls");
+    TermOriginRun runs[MAXRUNS];
+    ASSERT_EQ(runs_of(t, runs), 1);
+    uint8_t k[16] = {9, 9, 9};
+    term_origin_set_key(t, k);           /* a print made under another key */
+    ASSERT_EQ(runs_of(t, runs), 0);
+    term_free(t);
+    TEST_END();
+}

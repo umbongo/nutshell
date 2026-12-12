@@ -57,7 +57,8 @@ typedef struct {
 /* A sealed command id and the print of its rows' text (term_origin.c). */
 typedef struct {
     uint16_t id;
-    uint64_t print;
+    uint32_t count;    /* the counted cells the print covered */
+    uint64_t print;    /* SipHash-2-4 of them under Terminal.origin_key */
 } TermOriginSeal;
 #define TERM_ORIGIN_SEALS 1024   /* 16 bytes each: 16 KiB per terminal */
 #define TERM_ORIGIN_CP 16   /* codepoints of a command the check reads */
@@ -263,7 +264,8 @@ typedef struct {
     uint16_t origin_pre;
     int origin_ncp;                          /* kept codepoints of the command, 0..TERM_ORIGIN_CP */
     int origin_len;                          /* all the command's counted codepoints */
-    uint64_t origin_hash;                    /* hash of all of them */
+    uint64_t origin_hash;                    /* keyed hash of all of them */
+    uint8_t origin_key[16];                  /* the print key, random per terminal */
     uint32_t origin_cp[TERM_ORIGIN_CP];
     TermOriginSeal origin_seals[TERM_ORIGIN_SEALS];
 } Terminal;

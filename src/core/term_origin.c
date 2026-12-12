@@ -1,5 +1,8 @@
 #include "term_origin.h"
 #include "unicode_width.h"
+#include "siphash.h"
+#include "ns_random.h"
+#include <time.h>
 #include <string.h>
 
 #define ORIGIN_CHECK_MAX TERM_ORIGIN_CP
@@ -48,29 +51,32 @@ static bool cell_counts(uint32_t cp)
     return cp != 0 && cp != 0x20u && cp != TERM_CELL_CONT;
 }
 
-/* A streaming 64-bit hash of codepoints. */
-typedef struct { uint64_t h; } OHash;
-static void oh_init(OHash *o) { o->h = 14695981039346656037ull; }
+/* A streaming 64-bit keyed hash (SipHash-2-4, the terminal's random key) of
+ * codepoints, fed as four little-endian bytes each. */
+typedef struct { SipHash s; } OHash;
+static void oh_init(OHash *o, const Terminal *t) { siphash_init(&o->s, t->origin_key); }
 static void oh_add(OHash *o, uint32_t cp)
 {
-    for (int b = 0; b < 4; b++) {
-        o->h ^= (cp >> (8 * b)) & 0xFFu;
-        o->h *= 1099511628211ull;
-    }
+    uint8_t b[4] = { (uint8_t)cp, (uint8_t)(cp >> 8), (uint8_t)(cp >> 16), (uint8_t)(cp >> 24) };
+    siphash_update(&o->s, b, 4);
 }
-static uint64_t oh_final(const OHash *o) { return o->h; }
+static uint64_t oh_final(OHash *o) { return siphash_final(&o->s); }
 
-/* The print of logical rows [top, bot]: the hash of every counted cell. */
-static uint64_t rows_print(const OriginRing *g, int top, int bot)
+/* The print of logical rows [top, bot]: the keyed hash of every counted cell,
+ * and how many there were. */
+static uint64_t rows_print(const Terminal *t, const OriginRing *g, int top, int bot,
+                           uint32_t *count)
 {
     OHash h;
-    oh_init(&h);
+    oh_init(&h, t);
+    uint32_t n = 0;
     for (int i = top; i <= bot; i++) {
         const TermRow *r = ring_at(g, i);
         if (!r || !r->cells) continue;
         for (int c = 0; c < r->len; c++)
-            if (cell_counts(r->cells[c].codepoint)) oh_add(&h, r->cells[c].codepoint);
+            if (cell_counts(r->cells[c].codepoint)) { oh_add(&h, r->cells[c].codepoint); n++; }
     }
+    *count = n;
     return oh_final(&h);
 }
 
@@ -107,10 +113,10 @@ typedef struct {
     uint64_t hash;
 } CmdShape;
 
-static void cmd_shape(const char *cmd, CmdShape *out)
+static void cmd_shape(const Terminal *t, const char *cmd, CmdShape *out)
 {
     OHash h;
-    oh_init(&h);
+    oh_init(&h, t);
     out->nfirst = 0;
     out->len = 0;
     const unsigned char *p = (const unsigned char *)cmd;
@@ -127,11 +133,11 @@ static void cmd_shape(const char *cmd, CmdShape *out)
 /* Do the run [top, bot]'s counted cells read as `pre` cells of prompt on the
  * top row, then exactly the command and nothing else (exact equality, the final
  * review of 2026-12-12): the same count and the same hash of every codepoint. */
-static bool run_equals(const OriginRing *g, int top, int bot, int pre, const CmdShape *want)
+static bool run_equals(const Terminal *t, const OriginRing *g, int top, int bot, int pre, const CmdShape *want)
 {
     if (want->len <= 0) return false;
     OHash h;
-    oh_init(&h);
+    oh_init(&h, t);
     int idx = 0;
     for (int i = top; i <= bot; i++) {
         const TermRow *r = ring_at(g, i);
@@ -209,7 +215,7 @@ uint16_t term_origin_stamp(Terminal *t, const char *cmd)
     t->origin_open = id;
     t->origin_pre = (uint16_t)pre;
     CmdShape sh;
-    cmd_shape(cmd, &sh);
+    cmd_shape(t, cmd, &sh);
     t->origin_ncp = sh.nfirst;
     memcpy(t->origin_cp, sh.first, sizeof sh.first);
     t->origin_len = sh.len;
@@ -238,8 +244,8 @@ void term_origin_seal(Terminal *t, const char *cmd)
 
     /* No command to check against: nothing verified, nothing drawn. */
     CmdShape want;
-    cmd_shape(cmd, &want);
-    if (want.len == 0 || !run_equals(&g, top, bot, t->origin_pre, &want)) {
+    cmd_shape(t, cmd, &want);
+    if (want.len == 0 || !run_equals(t, &g, top, bot, t->origin_pre, &want)) {
         clear_id_outside(&g, id, 1, 0);
         return;
     }
@@ -249,7 +255,7 @@ void term_origin_seal(Terminal *t, const char *cmd)
      * the ring: no run is drawn without a live seal slot. */
     if (slot->id != 0 && slot->id != id) clear_id_outside(&g, slot->id, 1, 0);
     slot->id = id;
-    slot->print = rows_print(&g, top, bot);
+    slot->print = rows_print(t, &g, top, bot, &slot->count);
 }
 
 int term_origin_view_runs(const Terminal *t, TermOriginRun *out, int max)
@@ -281,10 +287,14 @@ int term_origin_view_runs(const Terminal *t, TermOriginRun *out, int max)
             open_cmd.nfirst = t->origin_ncp;
             open_cmd.len = t->origin_len;
             open_cmd.hash = t->origin_hash;
-            show = run_equals(&g, ltop, lbot, t->origin_pre, &open_cmd);
+            show = run_equals(t, &g, ltop, lbot, t->origin_pre, &open_cmd);
         }
         else if (slot->id == id)
-            show = slot->print == rows_print(&g, ltop, lbot);
+        {
+            uint32_t cnt;
+            uint64_t pr = rows_print(t, &g, ltop, lbot, &cnt);
+            show = cnt == slot->count && pr == slot->print;
+        }
         else    /* no live seal: never drawn (final review of 2026-12-12) */
             show = false;
         if (show) {
@@ -314,4 +324,19 @@ void term_origin_on_erase(const Terminal *t, TermRow *row, bool clear_open)
      * back). */
     if (row && (clear_open || row->origin != t->origin_open || row->wrapped))
         row->origin = 0;
+}
+
+void term_origin_set_key(Terminal *t, const uint8_t key[16])
+{
+    if (t && key) memcpy(t->origin_key, key, 16);
+}
+
+void term_origin_init(Terminal *t)
+{
+    if (!ns_random_bytes(t->origin_key, sizeof t->origin_key)) {
+        /* No system source: a key from the clock and the terminal's address, so
+         * that terminals still differ. Weaker, but never a constant. */
+        uint64_t seed[2] = { (uint64_t)time(NULL), (uint64_t)(uintptr_t)t };
+        memcpy(t->origin_key, seed, sizeof seed);
+    }
 }

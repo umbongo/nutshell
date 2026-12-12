@@ -56,4 +56,12 @@ void term_origin_on_wrap(const Terminal *t, const TermRow *from, TermRow *to);
  * a continuation survives a transient prompt's repaint). */
 void term_origin_on_erase(const Terminal *t, TermRow *row, bool clear_open);
 
+/* Test hook: replace the terminal's print key (a sealed print made under the
+ * old key then no longer matches). term_init() draws a random one. */
+void term_origin_set_key(Terminal *t, const uint8_t key[16]);
+
+/* term_init's call: draw the terminal's 16-byte print key from the system's
+ * random source (ns_random_bytes). */
+void term_origin_init(Terminal *t);
+
 #endif

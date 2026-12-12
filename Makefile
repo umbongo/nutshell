@@ -299,6 +299,7 @@ WIN_TEST_SRCS    = src/ui/icons.c src/ui/local_pty.c \
                    src/core/paint_cover.c src/core/term_runs.c \
                    src/core/term_underline.c src/core/paint_poll.c src/core/render_stuck.c \
                    src/core/term_extract.c src/core/term_origin.c src/core/origin_bar.c \
+                   src/core/siphash.c src/core/ns_random.c \
                    src/core/dlog.c src/core/dlog_format.c src/core/dlog_files.c \
                    src/core/dlog_types.c src/core/dlog_snapshot.c src/core/dlog_sys.c \
                    src/ui/md_render.c src/ui/ns_draw.c src/core/text_runs.c \
