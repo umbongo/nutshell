@@ -13,6 +13,7 @@
 #include "../core/display_buffer.h"
 #include "../core/render_stuck.h"
 #include "../core/term_runs.h"
+#include "../core/glyph_lack.h"
 
 typedef struct {
 #ifdef _WIN32
@@ -20,6 +21,7 @@ typedef struct {
     HFONT hBoldFont;
     HFONT hFallbackFont;      /* unicode fallback for glyphs missing from primary font */
     HFONT hBoldFallbackFont;
+    GlyphLack lack[2];        /* [0] regular, [1] bold: code points hFont/hBoldFont lack; reset with the fonts */
     COLORREF defaultFg;
     COLORREF defaultBg;
     DisplayBuffer dispbuf;

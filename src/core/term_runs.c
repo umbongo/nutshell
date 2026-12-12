@@ -77,10 +77,12 @@ bool term_glyph_may_overhang(const TermRow *row, int cols, int col,
     if (!row || !styles || col < 0 || col + 1 >= cols) return false;
     if (styles[col].hidden) return false;
     uint32_t cp = row->cells[col].codepoint;
-    if (cp <= 0x7Fu || cp == TERM_CELL_CONT) return false;
+    if (cp == TERM_CELL_CONT) return false;
+    cp = cell_text_codepoint(cp);   /* C0, DEL and C1 draw as a blank */
+    if (cp <= 0x7Fu) return false;
     if (term_unit_cells(row, cols, col) != 1) return false;
-    uint32_t next = row->cells[col + 1].codepoint;
-    if (next != 0 && next != ' ') return false;
+    if (cell_text_codepoint(row->cells[col + 1].codepoint) != (uint32_t)' ')
+        return false;   /* only a cell drawn blank; TERM_CELL_CONT is not */
     if (term_marks_get(row, col + 1, NULL) > 0) return false;
     return styles[col].bg == styles[col + 1].bg;
 }

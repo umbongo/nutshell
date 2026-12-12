@@ -299,3 +299,28 @@ int test_runs_overhang_refused(void) {
     term_free(t);
     TEST_END();
 }
+
+/* A C1 control is stored in the cell but drawn as a blank (cell_text_codepoint),
+ * so it is not a symbol to overhang; a combining mark on the next cell or a
+ * wide pair's continuation as the next cell is not a blank neighbour. */
+int test_runs_overhang_refused_c1_mark_cont(void) {
+    TEST_BEGIN();
+    TermRunStyle st[MAXC]; styles_init(st, 6);
+    Terminal *t = mk(6, "\xC2\x85 ");
+    ASSERT_EQ(row0(t)->cells[0].codepoint, 0x85u);
+    ASSERT_FALSE(term_glyph_may_overhang(row0(t), 6, 0, st));
+    term_free(t);
+    t = mk(6, "\xE2\x9A\xA0 \xCC\x81");          /* a mark on the blank next cell */
+    ASSERT_TRUE(term_marks_get(row0(t), 1, NULL) > 0);
+    ASSERT_FALSE(term_glyph_may_overhang(row0(t), 6, 0, st));
+    term_free(t);
+    t = mk(6, "\xE2\x9A\xA0");
+    ASSERT_TRUE(term_glyph_may_overhang(row0(t), 6, 0, st));
+    row0(t)->cells[1].codepoint = TERM_CELL_CONT;  /* not a blank cell */
+    ASSERT_FALSE(term_glyph_may_overhang(row0(t), 6, 0, st));
+    term_free(t);
+    t = mk(6, "\xE2\x9A\xA0\x1b[3G\xC2\x85");   /* a C1 next cell draws blank */
+    ASSERT_TRUE(term_glyph_may_overhang(row0(t), 6, 0, st));
+    term_free(t);
+    TEST_END();
+}
