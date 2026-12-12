@@ -1952,6 +1952,26 @@ int test_term_non_sgr_csi_with_colon_is_ignored(void) {
     TEST_END();
 }
 
+int test_term_private_mode_with_colon_is_ignored(void) {
+    TEST_BEGIN();
+    Terminal *t = term_init(24, 80, 100);
+    term_process(t, "\x1B[?1000:1h", 11);
+    ASSERT_EQ((int)t->mouse.tracking, (int)MOUSE_TRACK_NONE);
+    term_process(t, "\x1B[?1:1000h", 11);
+    ASSERT_FALSE(t->app_cursor_keys);
+    ASSERT_EQ((int)t->mouse.tracking, (int)MOUSE_TRACK_NONE);
+    term_process(t, "\x1B[?25:1l", 9);
+    ASSERT_TRUE(t->cursor.visible);
+    term_process(t, "\x1B[?1000h", 8);
+    ASSERT_TRUE(t->mouse.tracking != MOUSE_TRACK_NONE);
+    term_process(t, "\x1B[?1000:1l", 11);
+    ASSERT_TRUE(t->mouse.tracking != MOUSE_TRACK_NONE);
+    term_process(t, "\x1B[?1000l", 8);
+    ASSERT_EQ((int)t->mouse.tracking, (int)MOUSE_TRACK_NONE);
+    term_free(t);
+    TEST_END();
+}
+
 int test_term_at_prompt_wide(void) {
     TEST_BEGIN();
     Terminal *t = term_init(24, 80, 100);
