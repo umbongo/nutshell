@@ -737,3 +737,19 @@ int test_r8_assign_found_across_blanks(void) {
               cmd_classify("echo $(( 1 + 2 ))", CMD_PLATFORM_LINUX));
     TEST_END();
 }
+
+/* M1: a line continuation that stands as a word of its own is gone before
+ * printf reads its options */
+static const R8Row r8_printf_cont_rows[] = {
+    { "printf \\\n -v N x", CMD_WRITE, 0 },
+    { "printf \\\n '%n' N", CMD_WRITE, 0 },
+    { "printf \\\n \\\n -v N x", CMD_WRITE, 0 },
+    { "printf \\\n 'a\\n'", CMD_READ, 0 },
+    { NULL, CMD_READ, 0 }
+};
+
+int test_r8_printf_continuation_word(void) {
+    TEST_BEGIN();
+    ASSERT_EQ(r8_rows(r8_printf_cont_rows), 0);
+    TEST_END();
+}

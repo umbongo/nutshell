@@ -6842,6 +6842,7 @@ static CmdSafetyLevel classify_linux_segment_raw(const char *seg, size_t seg_len
                     as_len = sizeof PRINTF_OPAQUE_NAME - 1;
                     continue;
                 }
+                if (cl == 0) continue;   /* "\<newline>" alone: no word at all */
                 if (cl != tl) { ts = cw; tl = cl; }
                 if (fmt == 2) {
                     /* "%n" stores a count in the variable this names */
