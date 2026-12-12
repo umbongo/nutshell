@@ -1214,3 +1214,83 @@ int test_origin_sealed_erased_same_text_typed_again_no_bar(void)
     term_free(t);
     TEST_END();
 }
+
+/* The id on screen row 2 (of 6) with the region rows 2..5 set; then `op`. */
+static int row_of_id_after(const char *op, uint16_t *id_out, Terminal **tp)
+{
+    Terminal *t = term_init(6, 20, 10);
+    feed(t, "\x1b[2;5r");                  /* the region: rows 1..4 (0-based) */
+    feed(t, "\x1b[3;1H");
+    uint16_t id = term_origin_stamp(t, NULL);
+    feed(t, op);
+    int found = -1, n = 0;
+    for (int r = 0; r < t->rows; r++)
+        if (screen_row(t, r)->origin == id) { found = r; n++; }
+    *id_out = id;
+    *tp = t;
+    return n == 1 ? found : -1;
+}
+
+int test_origin_region_moves_keep_or_drop_the_id(void)
+{
+    TEST_BEGIN();
+    struct { const char *op; int row; const char *name; } cases[] = {
+        {"\x1b[5;1H\n",        1, "LF at the region bottom"},
+        {"\x1b[2;1H\x1b" "M",  3, "RI at the region top"},
+        {"\x1b[2;1H\x1b[L",    3, "IL"},
+        {"\x1b[2;1H\x1b[M",    1, "DL"},
+        {"\x1b[S",             1, "SU"},
+        {"\x1b[T",             3, "SD"},
+        {"\x1b[2;1H\x1b[4L",   -1, "IL pushes it out of the region"},
+        {"\x1b[2S",            -1, "SU twice drops it"},
+    };
+    for (size_t i = 0; i < sizeof cases / sizeof cases[0]; i++) {
+        uint16_t id;
+        Terminal *t;
+        int row = row_of_id_after(cases[i].op, &id, &t);
+        if (row != cases[i].row) printf("  case: %s (row %d)\n", cases[i].name, row);
+        ASSERT_EQ(row, cases[i].row);
+        /* Refilled rows lose the id; rows outside the region are untouched. */
+        ASSERT_EQ(screen_row(t, 0)->origin, 0);
+        ASSERT_EQ(screen_row(t, 5)->origin, 0);
+        term_free(t);
+    }
+    TEST_END();
+}
+
+int test_origin_wrap_at_region_bottom(void)
+{
+    TEST_BEGIN();
+    Terminal *t = term_init(6, 20, 10);
+    const char *cmd = "abcdefghijklmnopqrstuvwxy";
+    feed(t, "\x1b[2;4r\x1b[4;1H$ ");        /* region rows 1..3; the cursor on its bottom row */
+    uint16_t id = term_origin_stamp(t, cmd);
+    feed(t, cmd);                            /* the wrap scrolls the region */
+    ASSERT_EQ(screen_row(t, 2)->origin, id);
+    ASSERT_EQ(screen_row(t, 3)->origin, id);
+    ASSERT_EQ(ring_count(t, id), 2);
+    TermOriginRun runs[MAXRUNS];
+    ASSERT_EQ(runs_of(t, runs), 1);
+    ASSERT_EQ(runs[0].first_row, 2);
+    ASSERT_EQ(runs[0].last_row, 3);
+    feed(t, "\r\n\x1b[6;1H$ ");
+    term_origin_seal(t, cmd);
+    ASSERT_EQ(runs_of(t, runs), 1);
+    term_free(t);
+    TEST_END();
+}
+
+int test_origin_failed_multi_row_check_clears_and_dirties_all(void)
+{
+    TEST_BEGIN();
+    Terminal *t = term_init(6, 20, 10);
+    uint16_t id = term_origin_stamp(t, NULL);
+    feed_n(t, 'a', 45);                      /* three rows */
+    ASSERT_EQ(ring_count(t, id), 3);
+    for (int r = 0; r < 3; r++) screen_row(t, r)->dirty = false;
+    term_origin_seal(t, "not what was echoed");
+    ASSERT_EQ(ring_count(t, id), 0);
+    for (int r = 0; r < 3; r++) ASSERT_TRUE(screen_row(t, r)->dirty);
+    term_free(t);
+    TEST_END();
+}
