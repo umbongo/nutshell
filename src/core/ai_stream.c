@@ -110,6 +110,11 @@ void ai_stream_settings_done_set(AiStream *s)
     if (s) __atomic_store_n(&s->settings_done, 1, __ATOMIC_SEQ_CST);
 }
 
+void ai_stream_settings_done_clear(AiStream *s)
+{
+    if (s) __atomic_store_n(&s->settings_done, 0, __ATOMIC_SEQ_CST);
+}
+
 int ai_stream_settings_done(const AiStream *s)
 {
     return s ? __atomic_load_n(&s->settings_done, __ATOMIC_SEQ_CST) : 0;

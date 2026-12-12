@@ -72,6 +72,10 @@ typedef struct AiStream {
     AiSettingsSnapshot settings_snap;
     char             settings_result[AI_TOOL_PART_NOTE_MAX];
     volatile int     settings_done;
+    /* change_settings attempts already made in this user message by earlier
+     * streams (the session's count at launch); the thread starts its
+     * AgenticState from it. */
+    int              settings_change_base;
     char             tools_json[AI_TOOL_SCHEMA_MAX * AI_TOOL_MAX];
 
     /* The conversation this reply continues. The thread owns it while it
@@ -137,6 +141,9 @@ void ai_stream_copy_tools(AiStream *s, const AiToolRegistry *reg,
 
 /* The settings tools' hand-off (sequentially consistent, like tool_decision). */
 void ai_stream_settings_done_set(AiStream *s);
+/* Cleared by the stream thread before each change_settings request is posted,
+ * so a second call in one stream never reads the first call's flag. */
+void ai_stream_settings_done_clear(AiStream *s);
 int ai_stream_settings_done(const AiStream *s);
 
 /* Thread side: its final done/error message was posted successfully. */

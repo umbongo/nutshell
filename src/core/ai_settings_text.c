@@ -135,6 +135,23 @@ static void item_change(const AiSettingsPlanItem *it, Out *o, size_t max)
 
 /* ---- The card ------------------------------------------------------------------ */
 
+/* The order the card lists its items: policy and tier C first (what widens
+ * what the AI may do must never fall behind a cut), the rest after, each group
+ * in the model's order. Fills idx[] with the plan's PENDING items; returns how
+ * many. */
+static int card_order(const AiSettingsPlan *p, int idx[AIS_CHANGES_MAX])
+{
+    int n = 0;
+    for (int pass = 0; pass < 2; pass++)
+        for (int i = 0; i < p->n && i < AIS_CHANGES_MAX; i++) {
+            const AiSettingsPlanItem *it = &p->items[i];
+            if (it->outcome != AIS_OUT_PENDING || !it->e) continue;
+            int first = is_policy(it->e) || it->tier == AIS_TIER_C;
+            if ((pass == 0) == first) idx[n++] = i;
+        }
+    return n;
+}
+
 int ai_settings_card_row(const AiSettingsPlan *p, char *out, size_t cap)
 {
     if (!out || cap == 0) return 0;
@@ -145,9 +162,10 @@ int ai_settings_card_row(const AiSettingsPlan *p, char *out, size_t cap)
     out_init(&o, buf, sizeof buf);
     out_add(&o, "Change settings: ");
     int first = 1;
-    for (int i = 0; i < p->n; i++) {
-        const AiSettingsPlanItem *it = &p->items[i];
-        if (it->outcome != AIS_OUT_PENDING || !it->e) continue;
+    int ord[AIS_CHANGES_MAX];
+    int nord = card_order(p, ord);
+    for (int k = 0; k < nord; k++) {
+        const AiSettingsPlanItem *it = &p->items[ord[k]];
         if (!first) out_add(&o, ", ");
         first = 0;
         if (is_policy(it->e)) policy_phrase(it, &o);
@@ -231,9 +249,10 @@ int ai_settings_card_detail(const AiSettingsPlan *p, int session_approval_for_ne
     Out o;
     out_init(&o, out, cap);
     int any_live = 0, widening_policy = 0;
-    for (int i = 0; i < p->n; i++) {
-        const AiSettingsPlanItem *it = &p->items[i];
-        if (it->outcome != AIS_OUT_PENDING || !it->e) continue;
+    int ord[AIS_CHANGES_MAX];
+    int nord = card_order(p, ord);
+    for (int k = 0; k < nord; k++) {
+        const AiSettingsPlanItem *it = &p->items[ord[k]];
         if (is_policy(it->e)) {
             policy_lines(it, &o);
             if (it->e->live) any_live = 1;

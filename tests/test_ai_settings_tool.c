@@ -349,3 +349,31 @@ int test_ais_never_labels_cover_never_list(void)
     ASSERT_TRUE(ai_settings_never_label("font_size") == NULL);
     TEST_END();
 }
+
+int test_ais_rate_limit_counts_every_attempt(void)
+{
+    TEST_BEGIN();
+    AgenticState st;
+    char err[256];
+    agentic_state_reset(&st);
+    /* The check consumes: a call that is then declined, expired or refused
+     * (nothing is ever recorded) still used up an attempt. */
+    for (int i = 0; i < AI_TOOL_SETTINGS_CHANGE_MAX; i++)
+        ASSERT_EQ(agentic_check_rate_limit(&st, AIS_TOOL_CHANGE, err, sizeof err), 1);
+    ASSERT_EQ(st.settings_change_count, AI_TOOL_SETTINGS_CHANGE_MAX);
+    err[0] = '\0';
+    ASSERT_EQ(agentic_check_rate_limit(&st, AIS_TOOL_CHANGE, err, sizeof err), 0);
+    ASSERT_TRUE(err[0] != '\0');
+    ASSERT_EQ(st.settings_change_count, AI_TOOL_SETTINGS_CHANGE_MAX);   /* a refusal adds nothing */
+    /* Recording does not count a second time. */
+    agentic_state_reset(&st);
+    ASSERT_EQ(agentic_check_rate_limit(&st, AIS_TOOL_CHANGE, err, sizeof err), 1);
+    agentic_record_tool_call(&st, AIS_TOOL_CHANGE);
+    ASSERT_EQ(st.settings_change_count, 1);
+    /* A later stream of the same message starts from the earlier count. */
+    agentic_state_reset(&st);
+    st.settings_change_count = 3;
+    ASSERT_EQ(agentic_check_rate_limit(&st, AIS_TOOL_CHANGE, err, sizeof err), 1);
+    ASSERT_EQ(agentic_check_rate_limit(&st, AIS_TOOL_CHANGE, err, sizeof err), 0);
+    TEST_END();
+}

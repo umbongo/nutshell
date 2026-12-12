@@ -11,7 +11,10 @@
 typedef struct {
     int loop_iter;        /* current iteration (0-based), reset per user message */
     int search_count;     /* web_search invocations this user message */
-    int settings_change_count; /* change_settings invocations this user message */
+    int settings_change_count; /* change_settings attempts this user message: consumed by
+                                * agentic_check_rate_limit(); the stream starts it at the
+                                * session's count (AiStream.settings_change_base) so the limit
+                                * holds across the streams of one message */
 } AgenticState;
 
 /* Initialize/reset agentic state (call at start of each user message) */
@@ -21,7 +24,8 @@ void agentic_state_reset(AgenticState *state);
  * Returns 1 if we can continue, 0 if max iterations reached. */
 int agentic_can_continue(const AgenticState *state);
 
-/* Check rate limit for a specific tool.
+/* Check rate limit for a specific tool. For change_settings the check also
+ * consumes one of the AI_TOOL_SETTINGS_CHANGE_MAX attempts.
  * Returns 1 if allowed, 0 if rate-limited.
  * If rate-limited, writes an error message to err_buf. */
 int agentic_check_rate_limit(AgenticState *state, const char *tool_name,

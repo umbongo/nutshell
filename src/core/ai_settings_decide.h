@@ -67,6 +67,7 @@ typedef struct AiSettingsPlan {
     AiSettingsPlanItem items[AIS_CHANGES_MAX];
     int needs_card;
     AiSettingTier tone;
+    unsigned session_gen;   /* AiSettingsCtx.session_gen when the plan was built */
     int refused_all;
     char refused_all_reason[160];
     char note[AIS_NOTE_MAX + 1];
@@ -75,6 +76,9 @@ typedef struct AiSettingsPlan {
 typedef struct {
     CmdPolicy live;
     int attended, displayed, enabled, settings_open;
+    unsigned session_gen;   /* the displayed session's generation (the panel's session_gen):
+                             * a plan keeps the one it was built for, and the live
+                             * session item is refused at Apply if it moved */
 } AiSettingsCtx;
 
 /* Returns the number of items left to apply or ask (outcome PENDING). */
@@ -87,10 +91,27 @@ int ai_settings_plan_build(const AiSettingsRequest *req, const Settings *cur,
  * items still PENDING. */
 int ai_settings_plan_recheck(AiSettingsPlan *plan, const Settings *cur, CmdPolicy live);
 
+/* The full check at Apply, with the context as it is now (`now`: the switch,
+ * Settings open, the session generation and live policy). Every PENDING item
+ * becomes NOT_APPLIED when the switch is off or Settings is open (the spec's
+ * words); the live session item also when the displayed session is not the one
+ * the plan was built for (session_gen) or its policy moved; any other item
+ * when its live value no longer equals old_v or its tier would now be higher
+ * than the card's. Returns the items still PENDING. */
+int ai_settings_plan_recheck_ctx(AiSettingsPlan *plan, const Settings *cur, const AiSettingsCtx *now);
+
+/* After the caller has applied (or failed to apply) the live session item:
+ * marks every PENDING live item APPLIED (`applied` 1) or NOT_APPLIED with
+ * `why`, so the result for the model says what happened. */
+void ai_settings_plan_set_live(AiSettingsPlan *plan, int applied, const char *why);
+
 /* Writes every PENDING non-live item into `s` through ai_settings_apply_checked()
  * (the value is checked again against `env`) and marks it APPLIED, or
- * NOT_APPLIED with the reason when the check now fails. The live item stays
- * PENDING for the caller. */
+ * NOT_APPLIED with the reason when the check now fails. Each item is first
+ * checked against `s` itself: one whose old value changed since the plan was
+ * built, or whose tier would now be higher than the card's, is NOT_APPLIED
+ * ("the setting changed while the card was up"). The live item stays PENDING
+ * for the caller. */
 void ai_settings_plan_write(AiSettingsPlan *plan, Settings *s, const AiSettingsEnv *env);
 
 #endif

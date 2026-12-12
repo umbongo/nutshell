@@ -703,3 +703,92 @@ int test_ais_tier_search_from_custom(void)
     ASSERT_EQ(ai_settings_tier_for(e, &none, &api), AIS_TIER_C);
     TEST_END();
 }
+
+int test_ais_plan_write_rechecks_old_value(void)
+{
+    TEST_BEGIN();
+    Settings cur;
+    config_default_settings(&cur);
+    cur.ai_max_context_lines = 50000;
+    cur.font_size = 10;
+    AiSettingsCtx ctx = d_ctx();
+    AiSettingsPlan plan;
+    ASSERT_EQ(plan_of("{\"changes\":[{\"key\":\"ai_max_context_lines\",\"value\":100},"
+                      "{\"key\":\"font_size\",\"value\":14}]}", &cur, &ctx, &plan), 2);
+    /* the user sets 10 while the card is up: writing 100 would now widen */
+    cur.ai_max_context_lines = 10;
+    Settings out = cur;
+    AiSettingsEnv env = d_env();
+    ai_settings_plan_write(&plan, &out, &env);
+    ASSERT_EQ(out.ai_max_context_lines, 10);
+    ASSERT_EQ(plan.items[0].outcome, AIS_OUT_NOT_APPLIED);
+    ASSERT_TRUE(strstr(plan.items[0].reason, "changed while the card was up") != NULL);
+    /* font_size was not moved by the user: it still applies */
+    ASSERT_EQ(plan.items[1].outcome, AIS_OUT_APPLIED);
+    ASSERT_EQ(out.font_size, 14);
+    TEST_END();
+}
+
+int test_ais_plan_recheck_ctx(void)
+{
+    TEST_BEGIN();
+    Settings cur;
+    config_default_settings(&cur);
+    cur.font_size = 10;
+    AiSettingsCtx ctx = d_ctx();
+    ctx.session_gen = 7;
+    ctx.live = pol(CMD_READ, 0);
+    AiSettingsPlan plan;
+    const char *req = "{\"changes\":[{\"key\":\"session_approval\",\"value\":{\"level\":\"write\"}},"
+                      "{\"key\":\"font_size\",\"value\":14}]}";
+    ASSERT_EQ(plan_of(req, &cur, &ctx, &plan), 2);
+    ASSERT_EQ(plan.session_gen, 7u);
+    /* unchanged: both stay pending */
+    AiSettingsPlan p1 = plan;
+    ASSERT_EQ(ai_settings_plan_recheck_ctx(&p1, &cur, &ctx), 2);
+    /* another session with an equal policy is displayed now: the live item is refused */
+    AiSettingsPlan p2 = plan;
+    AiSettingsCtx now = ctx;
+    now.session_gen = 8;
+    ASSERT_EQ(ai_settings_plan_recheck_ctx(&p2, &cur, &now), 1);
+    ASSERT_EQ(p2.items[0].outcome, AIS_OUT_NOT_APPLIED);
+    ASSERT_TRUE(strstr(p2.items[0].reason, "session changed") != NULL);
+    ASSERT_EQ(p2.items[1].outcome, AIS_OUT_PENDING);
+    /* the switch is off, then Settings is open: everything is refused, in the spec's words */
+    AiSettingsPlan p3 = plan;
+    now = ctx;
+    now.enabled = 0;
+    ASSERT_EQ(ai_settings_plan_recheck_ctx(&p3, &cur, &now), 0);
+    ASSERT_TRUE(strstr(p3.items[1].reason, "turned off") != NULL);
+    AiSettingsPlan p4 = plan;
+    now = ctx;
+    now.settings_open = 1;
+    ASSERT_EQ(ai_settings_plan_recheck_ctx(&p4, &cur, &now), 0);
+    ASSERT_TRUE(strstr(p4.items[0].reason, "Settings window is open") != NULL);
+    /* a value that moved */
+    AiSettingsPlan p5 = plan;
+    cur.font_size = 12;
+    ASSERT_EQ(ai_settings_plan_recheck_ctx(&p5, &cur, &ctx), 1);
+    ASSERT_EQ(p5.items[1].outcome, AIS_OUT_NOT_APPLIED);
+    TEST_END();
+}
+
+int test_ais_plan_set_live(void)
+{
+    TEST_BEGIN();
+    Settings cur;
+    config_default_settings(&cur);
+    AiSettingsCtx ctx = d_ctx();
+    ctx.live = pol(CMD_READ, 0);
+    AiSettingsPlan plan;
+    ASSERT_EQ(plan_of("{\"changes\":[{\"key\":\"session_approval\",\"value\":{\"level\":\"write\"}},"
+                      "{\"key\":\"font_size\",\"value\":14}]}", &cur, &ctx, &plan), 2);
+    AiSettingsPlan a = plan, b = plan;
+    ai_settings_plan_set_live(&a, 1, NULL);
+    ASSERT_EQ(a.items[0].outcome, AIS_OUT_APPLIED);
+    ASSERT_EQ(a.items[1].outcome, AIS_OUT_PENDING);   /* only the live item */
+    ai_settings_plan_set_live(&b, 0, "the session changed while the card was up");
+    ASSERT_EQ(b.items[0].outcome, AIS_OUT_NOT_APPLIED);
+    ASSERT_STR_EQ(b.items[0].reason, "the session changed while the card was up");
+    TEST_END();
+}

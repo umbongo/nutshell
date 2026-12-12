@@ -353,6 +353,7 @@ int ai_settings_plan_build(const AiSettingsRequest *req, const Settings *cur,
         return 0;
     }
     put(out->note, sizeof out->note, req->note);
+    out->session_gen = ctx->session_gen;
     int n = req->n;
     if (n < 0) n = 0;
     if (n > AIS_CHANGES_MAX) n = AIS_CHANGES_MAX;
@@ -446,6 +447,52 @@ int ai_settings_plan_recheck(AiSettingsPlan *plan, const Settings *cur, CmdPolic
     return left;
 }
 
+int ai_settings_plan_recheck_ctx(AiSettingsPlan *plan, const Settings *cur, const AiSettingsCtx *now)
+{
+    if (!plan || !cur || !now) return 0;
+    const char *whole = !now->enabled ? MSG_SWITCH_OFF : now->settings_open ? MSG_SETTINGS_OPEN : NULL;
+    int left = 0;
+    for (int i = 0; i < plan->n && i < AIS_CHANGES_MAX; i++) {
+        AiSettingsPlanItem *it = &plan->items[i];
+        if (it->outcome != AIS_OUT_PENDING || !it->e) continue;
+        if (whole) {
+            it->outcome = AIS_OUT_NOT_APPLIED;
+            put(it->reason, sizeof it->reason, whole);
+            continue;
+        }
+        if (it->e->live && now->session_gen != plan->session_gen) {
+            it->outcome = AIS_OUT_NOT_APPLIED;
+            put(it->reason, sizeof it->reason, "the session changed while the card was up");
+            continue;
+        }
+        AiSettingValue cv;
+        read_old(it->e, cur, now->live, &cv);
+        if (!ai_settings_value_equal(it->e, &cv, &it->old_v) ||
+            ai_settings_tier_for(it->e, &cv, &it->new_v) > it->tier) {
+            it->outcome = AIS_OUT_NOT_APPLIED;
+            put(it->reason, sizeof it->reason, MSG_STALE);
+            continue;
+        }
+        left++;
+    }
+    return left;
+}
+
+void ai_settings_plan_set_live(AiSettingsPlan *plan, int applied, const char *why)
+{
+    if (!plan) return;
+    for (int i = 0; i < plan->n && i < AIS_CHANGES_MAX; i++) {
+        AiSettingsPlanItem *it = &plan->items[i];
+        if (it->outcome != AIS_OUT_PENDING || !it->e || !it->e->live) continue;
+        if (applied) {
+            it->outcome = AIS_OUT_APPLIED;
+        } else {
+            it->outcome = AIS_OUT_NOT_APPLIED;
+            put(it->reason, sizeof it->reason, why && why[0] ? why : "it was not applied");
+        }
+    }
+}
+
 void ai_settings_plan_write(AiSettingsPlan *plan, Settings *s, const AiSettingsEnv *env)
 {
     if (!plan || !s) return;
@@ -454,6 +501,17 @@ void ai_settings_plan_write(AiSettingsPlan *plan, Settings *s, const AiSettingsE
         if (it->outcome != AIS_OUT_PENDING || !it->e || it->e->live) continue;
         char why[160];
         why[0] = '\0';
+        /* the setting may have moved since the plan was built (a card stayed up) */
+        {
+            AiSettingValue cv;
+            read_old(it->e, s, cmd_policy_default(), &cv);
+            if (!ai_settings_value_equal(it->e, &cv, &it->old_v) ||
+                ai_settings_tier_for(it->e, &cv, &it->new_v) > it->tier) {
+                it->outcome = AIS_OUT_NOT_APPLIED;
+                put(it->reason, sizeof it->reason, MSG_STALE);
+                continue;
+            }
+        }
         /* checked again: a font or a saved session may have gone while the card was up */
         if (ai_settings_apply_checked(it->e, s, &it->new_v, env, why, sizeof why)) {
             it->outcome = AIS_OUT_APPLIED;

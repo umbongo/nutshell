@@ -726,3 +726,22 @@ int test_ai_stream_new_slot_idle(void)
     }
     TEST_END();
 }
+
+int test_ai_stream_settings_done_clear(void)
+{
+    TEST_BEGIN();
+    AiStream *s = ai_stream_new();
+    ASSERT_NOT_NULL(s);
+    if (s) {
+        /* two change_settings calls in one stream: the second starts clear */
+        ai_stream_settings_done_set(s);
+        ASSERT_EQ(ai_stream_settings_done(s), 1);
+        ai_stream_settings_done_clear(s);
+        ASSERT_EQ(ai_stream_settings_done(s), 0);
+        ai_stream_settings_done_set(s);
+        ASSERT_EQ(ai_stream_settings_done(s), 1);
+        ai_stream_settings_done_clear(NULL);
+        ai_stream_discard(s);
+    }
+    TEST_END();
+}

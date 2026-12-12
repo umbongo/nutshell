@@ -3213,6 +3213,7 @@ int test_ai_stream_lost_final_message_is_found(void);
 
 /* test_cmd_batch.c */
 int test_cmd_batch_set_init_empty(void);
+int test_cmd_batch_release_frees_settings_plan(void);
 int test_cmd_batch_add_assigns_sequential_ids(void);
 int test_cmd_batch_add_inits_queue(void);
 int test_cmd_batch_add_copies_defaults(void);
@@ -5937,6 +5938,9 @@ int test_ais_plan_switch_off_refuses_all(void);
 int test_ais_plan_settings_open_refuses_all(void);
 int test_ais_plan_recheck_stale_item(void);
 int test_ais_plan_write(void);
+int test_ais_plan_write_rechecks_old_value(void);
+int test_ais_plan_recheck_ctx(void);
+int test_ais_plan_set_live(void);
 int test_ais_plan_unknown_key_echo_is_plain(void);
 int test_ais_parse_int_range_before_cast(void);
 int test_ais_tier_search_from_custom(void);
@@ -5970,6 +5974,7 @@ int test_ais_register_both(void);
 int test_ais_change_stub_refuses(void);
 int test_ais_switch_off_absent(void);
 int test_ais_rate_limit(void);
+int test_ais_rate_limit_counts_every_attempt(void);
 int test_ais_never_labels_cover_never_list(void);
 int test_ais_text_row_and_detail(void);
 int test_ais_text_widening_words(void);
@@ -5979,6 +5984,7 @@ int test_ais_text_result_outcomes(void);
 int test_ais_text_result_fits(void);
 int test_ais_text_changed_and_refused_rows(void);
 int test_ais_text_model_text_is_plain(void);
+int test_ais_text_card_lists_widening_first(void);
 int test_ais_undo_record_find(void);
 int test_ais_undo_plan_skips_changed(void);
 int test_ais_undo_plan_confirm(void);
@@ -5986,6 +5992,7 @@ int test_ais_undo_used_once(void);
 int test_ais_undo_write(void);
 int test_ais_undo_outside_token_list(void);
 int test_ai_stream_copy_tools_settings(void);
+int test_ai_stream_settings_done_clear(void);
 
 int main(void) {
     setvbuf(stdout, NULL, _IONBF, 0); /* unbuffered so a crash shows the last [RUN ] line */
@@ -8987,6 +8994,7 @@ int main(void) {
 
     printf("\n--- Pending command batches: cmd_batch ---\n");
     failed += test_cmd_batch_set_init_empty();
+    failed += test_cmd_batch_release_frees_settings_plan();
     failed += test_cmd_batch_add_assigns_sequential_ids();
     failed += test_cmd_batch_add_inits_queue();
     failed += test_cmd_batch_add_copies_defaults();
@@ -11978,6 +11986,9 @@ int main(void) {
         failed += test_ais_plan_settings_open_refuses_all();
         failed += test_ais_plan_recheck_stale_item();
         failed += test_ais_plan_write();
+        failed += test_ais_plan_write_rechecks_old_value();
+        failed += test_ais_plan_recheck_ctx();
+        failed += test_ais_plan_set_live();
         failed += test_ais_plan_unknown_key_echo_is_plain();
         failed += test_ais_parse_int_range_before_cast();
         failed += test_ais_tier_search_from_custom();
@@ -12011,6 +12022,7 @@ int main(void) {
         failed += test_ais_change_stub_refuses();
         failed += test_ais_switch_off_absent();
         failed += test_ais_rate_limit();
+        failed += test_ais_rate_limit_counts_every_attempt();
         failed += test_ais_never_labels_cover_never_list();
         /* test_ai_settings_text.c */
         failed += test_ais_text_row_and_detail();
@@ -12021,6 +12033,7 @@ int main(void) {
         failed += test_ais_text_result_fits();
         failed += test_ais_text_changed_and_refused_rows();
         failed += test_ais_text_model_text_is_plain();
+        failed += test_ais_text_card_lists_widening_first();
         failed += test_ais_undo_record_find();
         failed += test_ais_undo_plan_skips_changed();
         failed += test_ais_undo_plan_confirm();
@@ -12028,6 +12041,7 @@ int main(void) {
         failed += test_ais_undo_write();
         failed += test_ais_undo_outside_token_list();
         failed += test_ai_stream_copy_tools_settings();
+        failed += test_ai_stream_settings_done_clear();
     }
 
     printf("\nTests Run: %d, Failed: %d, Skipped: %d\n", _tf_run, _tf_failed, _tf_skipped);

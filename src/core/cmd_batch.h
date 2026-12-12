@@ -76,6 +76,10 @@ typedef struct {
     struct RunCmdReply *runcmd; /* a run_command reply's per-call state (heap,
                       * run_command.h): NULL for every other batch. Freed by
                       * cmd_batch_release(), never by a bare free(). */
+    struct AiSettingsPlan *settings_plan; /* a change_settings card's plan
+                      * (heap, ai_settings_decide.h; the card's details are the
+                      * chat item's note, not the approval entry's): NULL for
+                      * every other batch. Freed by cmd_batch_release(). */
 } CmdBatch;
 
 typedef struct {

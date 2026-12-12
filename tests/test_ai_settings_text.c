@@ -703,3 +703,37 @@ int test_ais_undo_outside_token_list(void)
     }
     TEST_END();
 }
+
+int test_ais_text_card_lists_widening_first(void)
+{
+    TEST_BEGIN();
+    Settings *s = t_settings();
+    ASSERT_NOT_NULL(s);
+    if (s) {
+        s->ai_max_context_lines = 100;
+        s->scrollback_lines = 1000;
+        AiSettingsPlan p;
+        /* eight items, the tier C one last in the call */
+        ASSERT_TRUE(t_plan("{\"changes\":["
+                           "{\"key\":\"markdown_render_enabled\",\"value\":false},"
+                           "{\"key\":\"paste_delay_ms\",\"value\":50},"
+                           "{\"key\":\"scrollback_lines\",\"value\":2000},"
+                           "{\"key\":\"clear_erases_scrollback\",\"value\":true},"
+                           "{\"key\":\"font_size\",\"value\":14},"
+                           "{\"key\":\"ssh_user_idle_timeout_mins\",\"value\":5},"
+                           "{\"key\":\"ai_tool_timeout_sec\",\"value\":30},"
+                           "{\"key\":\"ai_max_context_lines\",\"value\":50000}]}",
+                           s, cmd_policy_default(), &p) > 0);
+        ASSERT_EQ(p.needs_card, 1);
+        char row[256], det[AIS_CARD_DETAIL_MAX];
+        ASSERT_TRUE(ai_settings_card_row(&p, row, sizeof row) > 0);
+        ASSERT_TRUE(strstr(row, "Change settings: Max Terminal Lines") == row);   /* first, so never cut */
+        ASSERT_TRUE(ai_settings_card_detail(&p, 0, "openai", "prod (10.0.0.5)", det, sizeof det) > 0);
+        const char *w = strstr(det, "Max Terminal Lines");
+        ASSERT_TRUE(w != NULL);
+        ASSERT_TRUE(w == det);
+        ASSERT_TRUE(ai_settings_card_opening(&p) != NULL);
+    }
+    free(s);
+    TEST_END();
+}

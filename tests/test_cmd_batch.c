@@ -531,3 +531,21 @@ int test_cmd_batch_runcmd_finds(void)
     cmd_batch_set_free(&set);
     TEST_END();
 }
+
+int test_cmd_batch_release_frees_settings_plan(void) {
+    TEST_BEGIN();
+    CmdBatchSet set;
+    cmd_batch_set_init(&set);
+    CmdBatch *a = cmd_batch_add(&set, NULL, NULL);
+    ASSERT_NOT_NULL(a);
+    if (a) {
+        ASSERT_NULL(a->settings_plan);
+        a->settings_plan = (struct AiSettingsPlan *)calloc(1, 4096);
+        ASSERT_NOT_NULL(a->settings_plan);
+    }
+    cmd_batch_remove(&set, a ? a->id : 0);   /* frees the plan (SAN=1 sees a leak) */
+    CmdBatch *b = cmd_batch_add(&set, NULL, NULL);
+    if (b) b->settings_plan = (struct AiSettingsPlan *)calloc(1, 4096);
+    cmd_batch_set_free(&set);
+    TEST_END();
+}

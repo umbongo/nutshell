@@ -3060,6 +3060,7 @@ void ai_session_discard(AiSessionState *st)
     cmd_batch_set_init(&st->batches);
     cmd_run_log_free(&st->run_log);
     cmd_run_log_init(&st->run_log);
+    ai_session_settings_undo_free(st);
     ai_conv_reset(&st->conv);
     st->valid = 0;
     memset(&st->notes, 0, sizeof(st->notes));
@@ -3160,6 +3161,13 @@ void ai_tool_rounds_ran_unattended(AiSessionState *s, unsigned stream_id,
     if (s->tool_round_counted) return;
     s->tool_round_counted = 1;
     s->auto_tool_rounds++;
+}
+
+void ai_session_settings_undo_free(AiSessionState *s)
+{
+    if (!s) return;
+    free(s->settings_undo);
+    s->settings_undo = NULL;
 }
 
 void ai_tool_rounds_reset(AiSessionState *s)
