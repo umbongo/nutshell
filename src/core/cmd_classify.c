@@ -5940,7 +5940,7 @@ static int sens_seg_names_paths_only(const char *seg, size_t n)
 {
     static const char *const cmds[] = {
         "echo", "printf", "ls", "dir", "stat", "test", "[", "[[", "printenv", "cd", "pushd",
-        "realpath", "readlink", "dirname", "basename", "file", "du", "wc", "write-host",
+        "realpath", "readlink", "dirname", "basename", "write-host",
         "write-output", "test-path", "set-location", "sl", "get-childitem", "gci", NULL
     };
     size_t i = 0;

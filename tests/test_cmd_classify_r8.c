@@ -753,3 +753,24 @@ int test_r8_printf_continuation_word(void) {
     ASSERT_EQ(r8_rows(r8_printf_cont_rows), 0);
     TEST_END();
 }
+
+/* C3: file, du and wc read a file's content or a list of names from it:
+ * they are not commands that only name a path */
+static const R8Row r8_path_reader_rows[] = {
+    { "file -f $HISTFILE", R8_ANY, 1 },
+    { "file --files-from $PGPASSFILE", R8_ANY, 1 },
+    { "file -m $PGPASSFILE /x", R8_ANY, 1 },
+    { "wc --files0-from=$HISTFILE", R8_ANY, 1 },
+    { "du --files0-from=$HISTFILE", R8_ANY, 1 },
+    { "wc -c $KUBECONFIG", R8_ANY, 1 },
+    { "du $KUBECONFIG", R8_ANY, 1 },
+    { "file $KUBECONFIG", R8_ANY, 1 },
+    { "stat $KUBECONFIG", CMD_READ, 0 },
+    { NULL, CMD_READ, 0 }
+};
+
+int test_r8_file_du_wc_read_the_path(void) {
+    TEST_BEGIN();
+    ASSERT_EQ(r8_rows(r8_path_reader_rows), 0);
+    TEST_END();
+}
