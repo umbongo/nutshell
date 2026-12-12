@@ -126,6 +126,8 @@ static void part_view(const AiMessage *tm, int pi, PartView *v)
  * by chat_rebuild_replay_settings() for the length of one call). */
 static const ChatRebuildSettingsRow *s_srows;
 static int s_n_srows;
+#define SROWS_MAX 64
+static unsigned char s_srow_placed[SROWS_MAX];   /* rows already put under an answer */
 
 static void emit_part(ChatMsgList *list, const AiMessage *tm, int pi, int covered)
 {
@@ -133,11 +135,21 @@ static void emit_part(ChatMsgList *list, const AiMessage *tm, int pi, int covere
     part_view(tm, pi, &v);
     chat_rebuild_part_rows(list, v.name, v.note, v.content, v.len, v.omitted,
                            covered);
-    for (int k = 0; v.id[0] && k < s_n_srows; k++) {
+    for (int k = 0; k < s_n_srows && k < SROWS_MAX; k++) {
         const ChatRebuildSettingsRow *r = &s_srows[k];
-        if (!r->call_id || !r->text || strcmp(r->call_id, v.id) != 0) continue;
-        ChatMsgItem *row = chat_msg_append(list, CHAT_ITEM_STATUS, r->text);
-        if (row) chat_msg_set_undo(row, r->call_id, r->undo_state);
+        if (s_srow_placed[k] || !r->call_id || !r->text || strcmp(r->call_id, v.id) != 0) continue;
+        /* An empty id says nothing about which call: only a change_settings answer takes it. */
+        if (!v.id[0] && (!v.name || strcmp(v.name, "change_settings") != 0)) continue;
+        /* This answer takes the whole group (one call's rows), once. */
+        for (int j = k; j < s_n_srows && j < SROWS_MAX; j++) {
+            const ChatRebuildSettingsRow *q = &s_srows[j];
+            if (s_srow_placed[j] || !q->text) continue;
+            if (j != k && (r->group == 0 || q->group != r->group)) continue;
+            s_srow_placed[j] = 1;
+            ChatMsgItem *row = chat_msg_append(list, CHAT_ITEM_STATUS, q->text);
+            if (row && q->undo_state != CHAT_UNDO_NONE)
+                chat_msg_set_undo(row, q->key ? q->key : q->call_id, q->undo_state);
+        }
         break;
     }
 }
@@ -333,6 +345,8 @@ void chat_rebuild_replay_settings(ChatMsgList *list, const AiConversation *conv,
     if (!list || !conv) return;
     s_srows = rows;
     s_n_srows = rows ? n_rows : 0;
+    if (s_n_srows > SROWS_MAX) s_n_srows = SROWS_MAX;
+    memset(s_srow_placed, 0, sizeof s_srow_placed);
 
     /* A reply that went through tool rounds is stored as a turn per round,
      * and its record or batch is keyed to the last turn: the rounds before a

@@ -807,7 +807,7 @@ int test_ais_undo_after_tab_switch(void)
     TEST_END();
 }
 
-int test_ais_undo_duplicate_call_id_replaces(void)
+int test_ais_undo_reused_and_empty_call_id(void)
 {
     TEST_BEGIN();
     Settings *s = t_settings();
@@ -819,27 +819,51 @@ int test_ais_undo_duplicate_call_id_replaces(void)
         AiSettingsPlan p;
         ASSERT_EQ(t_plan("{\"changes\":[{\"key\":\"font_size\",\"value\":14}]}", s, cmd_policy_default(), &p), 1);
         mark_applied(&p);
-        ASSERT_EQ(ai_settings_undo_record(log, "dup", &p), 1);
-        ASSERT_EQ(ai_settings_undo_record(log, "other", &p), 1);
-        AiSettingsUndoRec *first = ai_settings_undo_find(log, "dup");
+        ASSERT_EQ(ai_settings_undo_record(log, "call_0", &p), 1);
+        AiSettingsUndoRec *first = ai_settings_undo_find(log, "call_0");
         ASSERT_NOT_NULL(first);
+        unsigned s1 = first ? first->serial : 0;
         if (first) first->used = 1;
-        /* the same id again (a model that reuses ids): one record, the newer, unused */
+        /* the same id again (a model that reuses ids): a second record, the first stays
+         * (used) and is still found by its own serial, never mistaken for the new one */
         set_i(s, "font_size", 14);
         ASSERT_EQ(t_plan("{\"changes\":[{\"key\":\"font_size\",\"value\":18}]}", s, cmd_policy_default(), &p), 1);
         mark_applied(&p);
-        ASSERT_EQ(ai_settings_undo_record(log, "dup", &p), 1);
+        ASSERT_EQ(ai_settings_undo_record(log, "call_0", &p), 1);
         ASSERT_EQ(log->n, 2);
-        int count = 0;
-        for (int i = 0; i < log->n; i++)
-            if (strcmp(log->recs[i].call_id, "dup") == 0) count++;
-        ASSERT_EQ(count, 1);
-        AiSettingsUndoRec *r = ai_settings_undo_find(log, "dup");
-        ASSERT_NOT_NULL(r);
-        if (r) {
-            ASSERT_EQ(r->used, 0);
-            ASSERT_EQ(r->items[0].new_v.i, 18);
-        }
+        AiSettingsUndoRec *second = &log->recs[1];
+        ASSERT_TRUE(second->serial != 0 && second->serial != s1);
+        ASSERT_EQ(second->used, 0);
+        ASSERT_EQ(second->items[0].new_v.i, 18);
+        AiSettingsUndoRec *f1 = ai_settings_undo_find_serial(log, s1);
+        ASSERT_NOT_NULL(f1);
+        if (f1) { ASSERT_EQ(f1->used, 1); ASSERT_EQ(f1->items[0].new_v.i, 14); }
+        ASSERT_TRUE(ai_settings_undo_find_serial(log, second->serial) == second);
+        ASSERT_NULL(ai_settings_undo_find_serial(log, 0));
+        ASSERT_NULL(ai_settings_undo_find_serial(log, 999999u));
+        /* the keys the rows carry name the serial, and only ours parse back */
+        char key[64];
+        ASSERT_TRUE(ai_settings_undo_key(second->serial, key, sizeof key) > 0);
+        ASSERT_EQ(ai_settings_undo_key_serial(key), second->serial);
+        ASSERT_EQ(ai_settings_undo_key_serial("call_0"), 0u);
+        ASSERT_EQ(ai_settings_undo_key_serial(""), 0u);
+        ASSERT_EQ(ai_settings_undo_key_serial(NULL), 0u);
+        ASSERT_EQ(ai_settings_undo_key_serial("settings-undo-"), 0u);
+        ASSERT_EQ(ai_settings_undo_key_serial("settings-undo-12x"), 0u);
+        /* an empty provider id: recorded, found by serial, and undoable */
+        set_i(s, "font_size", 18);
+        ASSERT_EQ(t_plan("{\"changes\":[{\"key\":\"font_size\",\"value\":20}]}", s, cmd_policy_default(), &p), 1);
+        mark_applied(&p);
+        ASSERT_EQ(ai_settings_undo_record(log, "", &p), 1);
+        AiSettingsUndoRec *e = &log->recs[2];
+        ASSERT_EQ(log->n, 3);
+        ASSERT_TRUE(e->serial != 0 && e->serial != s1 && e->serial != second->serial);
+        ASSERT_TRUE(ai_settings_undo_find_serial(log, e->serial) == e);
+        set_i(s, "font_size", 20);
+        AiSettingsUndoPlan u;
+        ASSERT_EQ(ai_settings_undo_plan(e, s, cmd_policy_default(), &u), 1);
+        ASSERT_EQ(ai_settings_undo_write(&u, s), 1);
+        ASSERT_EQ(s->font_size, 18);
         free(log);
         free(s);
     }
@@ -1178,5 +1202,69 @@ int test_ais_session_serial_stable(void)
     }
     free(a);
     free(b);
+    TEST_END();
+}
+
+/* Final review, findings 3 and 9: what a call puts under its answer is kept in the log. */
+int test_ais_call_record_status_rows(void)
+{
+    TEST_BEGIN();
+    Settings *s = t_settings();
+    AiSettingsUndoLog *log = (AiSettingsUndoLog *)calloc(1, sizeof *log);
+    ASSERT_NOT_NULL(s);
+    ASSERT_NOT_NULL(log);
+    if (s && log) {
+        set_i(s, "font_size", 10);
+        AiSettingsPlan p;
+        char row[400];
+        /* one applied, one refused (never allowed), one not applied: all three rows kept */
+        ASSERT_EQ(t_plan("{\"changes\":[{\"key\":\"font_size\",\"value\":14},"
+                         "{\"key\":\"ai_provider\",\"value\":\"openai\"},"
+                         "{\"key\":\"ai_web_fetch_enabled\",\"value\":true}]}",
+                         s, cmd_policy_default(), &p) >= 1, 1);
+        for (int i = 0; i < p.n; i++) {
+            if (p.items[i].outcome != AIS_OUT_PENDING) continue;
+            if (p.items[i].e && strcmp(p.items[i].e->key, "font_size") == 0) {
+                p.items[i].outcome = AIS_OUT_APPLIED;
+            } else {
+                p.items[i].outcome = AIS_OUT_NOT_APPLIED;
+                snprintf(p.items[i].reason, sizeof p.items[i].reason, "the setting changed while the card was up");
+            }
+        }
+        ASSERT_TRUE(ai_settings_not_applied_row(&p, row, sizeof row) > 0);
+        ASSERT_TRUE(has(row, "Not applied: "));
+        ASSERT_TRUE(has(row, "the setting changed while the card was up"));
+        AiSettingsUndoRec *r = ai_settings_call_record(log, "c1", &p, 1);
+        ASSERT_NOT_NULL(r);
+        if (r) {
+            ASSERT_EQ(r->n, 1);
+            ASSERT_TRUE(ai_settings_rec_extra_row(r, 0, row, sizeof row) > 0);
+            ASSERT_TRUE(has(row, "Not changed: "));
+            ASSERT_TRUE(ai_settings_rec_extra_row(r, 1, row, sizeof row) > 0);
+            ASSERT_TRUE(has(row, "Not applied: "));
+            ASSERT_TRUE(ai_settings_rec_extra_row(r, 2, row, sizeof row) > 0);
+            ASSERT_TRUE(has(row, "Applied but not saved"));
+            ASSERT_EQ(ai_settings_rec_extra_row(r, 3, row, sizeof row), 0);
+            ASSERT_TRUE(ai_settings_undo_rec_text(r, row, sizeof row) > 0);
+        }
+        /* nothing applied, nothing to say: no record; only a not-applied row: a record with no
+         * Undo row (n == 0), whose text is empty */
+        AiSettingsPlan q;
+        memset(&q, 0, sizeof q);
+        ASSERT_NULL(ai_settings_call_record(log, "c2", &q, 0));
+        q = p;
+        for (int i = 0; i < q.n; i++)
+            if (q.items[i].outcome == AIS_OUT_APPLIED) q.items[i].outcome = AIS_OUT_NOT_APPLIED;
+        AiSettingsUndoRec *r2 = ai_settings_call_record(log, "c3", &q, 0);
+        ASSERT_NOT_NULL(r2);
+        if (r2) {
+            ASSERT_EQ(r2->n, 0);
+            ASSERT_EQ(ai_settings_undo_rec_text(r2, row, sizeof row), 0);
+            ASSERT_TRUE(ai_settings_rec_extra_row(r2, 1, row, sizeof row) > 0);
+            ASSERT_EQ(ai_settings_rec_extra_row(r2, 2, row, sizeof row), 0);
+        }
+        free(log);
+        free(s);
+    }
     TEST_END();
 }

@@ -1807,8 +1807,8 @@ int test_chat_rebuild_settings_undo_row(void) {
     ai_conv_add(&conv, AI_ROLE_ASSISTANT, "Done.");
 
     ChatRebuildSettingsRow rows[2] = {
-        { "cs1", "Settings changed: Font Size 10 -> 14", CHAT_UNDO_SHOWN },
-        { "gone", "Settings changed: Colour Scheme A -> B", CHAT_UNDO_SHOWN },
+        { "cs1", "Settings changed: Font Size 10 -> 14", CHAT_UNDO_SHOWN, NULL, 0 },
+        { "gone", "Settings changed: Colour Scheme A -> B", CHAT_UNDO_SHOWN, NULL, 0 },
     };
     ChatMsgList list;
     chat_msg_list_init(&list);
@@ -1845,6 +1845,64 @@ int test_chat_rebuild_settings_undo_row(void) {
     chat_rebuild_replay(&list, &conv, NULL, 0, NULL, NULL);
     dump(&list, out, sizeof(out));
     ASSERT_TRUE(strstr(out, "Settings changed") == NULL);
+    chat_msg_list_clear(&list);
+    ai_conv_reset(&conv);
+    TEST_END();
+}
+
+/* Two calls that reuse an id, and one with none: each group of rows goes under its own
+ * answer, in order, once; the rows of a call (changed row, then its extras) stay together. */
+int test_chat_rebuild_settings_rows_reused_ids(void) {
+    TEST_BEGIN();
+    AiConversation conv;
+    conv_start(&conv);
+    ai_conv_add(&conv, AI_ROLE_USER, "go");
+    AiToolCall call;
+    AiToolResult res;
+    set_call(&call, "call_0", "change_settings", "{}");
+    set_result(&res, "call_0", "first", NULL, 0);
+    add_tool_round(&conv, "", &call, &res, 1);
+    free_results(&res, 1);
+    set_call(&call, "call_0", "change_settings", "{}");
+    set_result(&res, "call_0", "second", NULL, 0);
+    add_tool_round(&conv, "", &call, &res, 1);
+    free_results(&res, 1);
+    set_call(&call, "", "change_settings", "{}");
+    set_result(&res, "", "third", NULL, 0);
+    add_tool_round(&conv, "", &call, &res, 1);
+    free_results(&res, 1);
+
+    ChatRebuildSettingsRow rows[5] = {
+        { "call_0", "changed A", CHAT_UNDO_SHOWN, "settings-undo-1", 1 },
+        { "call_0", "refused A", CHAT_UNDO_NONE, NULL, 1 },
+        { "call_0", "changed B", CHAT_UNDO_SHOWN, "settings-undo-2", 2 },
+        { "", "changed C", CHAT_UNDO_SHOWN, "settings-undo-3", 3 },
+        { "", "stray", CHAT_UNDO_NONE, NULL, 0 },
+    };
+    ChatMsgList list;
+    chat_msg_list_init(&list);
+    chat_rebuild_replay_settings(&list, &conv, NULL, 0, NULL, NULL, rows, 5);
+    char out[1024];
+    dump(&list, out, sizeof(out));
+    ASSERT_TRUE(strstr(out, "S:first\nS:changed A\nS:refused A\n") != NULL);
+    ASSERT_TRUE(strstr(out, "S:second\nS:changed B\n") != NULL);
+    ASSERT_TRUE(strstr(out, "S:third\nS:changed C\n") != NULL);
+    /* a standalone row with no answer left to take it is dropped, never doubled up */
+    ASSERT_TRUE(strstr(out, "stray") == NULL);
+    /* each row once */
+    const char *p = strstr(out, "changed A");
+    ASSERT_TRUE(p && strstr(p + 1, "changed A") == NULL);
+    ChatMsgItem *r1 = chat_msg_find_undo(&list, "settings-undo-1");
+    ChatMsgItem *r2 = chat_msg_find_undo(&list, "settings-undo-2");
+    ChatMsgItem *r3 = chat_msg_find_undo(&list, "settings-undo-3");
+    ASSERT_NOT_NULL(r1);
+    ASSERT_NOT_NULL(r2);
+    ASSERT_NOT_NULL(r3);
+    if (r1 && r2 && r3) {
+        ASSERT_STR_EQ(r1->text, "changed A");
+        ASSERT_STR_EQ(r2->text, "changed B");
+        ASSERT_STR_EQ(r3->text, "changed C");
+    }
     chat_msg_list_clear(&list);
     ai_conv_reset(&conv);
     TEST_END();

@@ -451,6 +451,7 @@ static void settings_log(unsigned stream_id, const AiSettingsPlan *plan, int dec
  * what is left of `plan`, record Undo, write the result and a fresh snapshot
  * into the stream and only then set the flag its thread waits for. `recheck`
  * is 1 for a card (the values and the context may have moved while it was up).
+ * What happened to each item stays on `plan` (its outcome), which the caller reads.
  * host.apply re-enters the panel (apply_settings_now), so nothing of `d` is held
  * across it: the panel is looked up again afterwards. */
 static void settings_apply_and_report(AiChatData *d, AiSessionState *owner, unsigned stream_id,
@@ -501,11 +502,14 @@ static void settings_apply_and_report(AiChatData *d, AiSessionState *owner, unsi
             ai_settings_plan_set_live(plan, 0, "the session changed while the card was up");
         }
     }
-    if (!owner->settings_undo)
+    /* The call's record: its applied items (Undo) and the rows that follow its answer,
+     * so a rebuilt display shows them again. Only a call with something to keep
+     * allocates the log. */
+    AiSettingsUndoRec *rec = NULL;
+    if (!owner->settings_undo && ai_settings_call_has_rows(plan, !saved))
         owner->settings_undo = (struct AiSettingsUndoLog *)calloc(1, sizeof(AiSettingsUndoLog));
-    int recorded = 0;
     if (owner->settings_undo)
-        recorded = ai_settings_undo_record(owner->settings_undo, callid, plan);
+        rec = ai_settings_call_record(owner->settings_undo, callid, plan, !saved);
 
     const int displayed = (owner == d->active_state);
     settings_log(stream_id, plan, decision, saved);
@@ -527,18 +531,18 @@ static void settings_apply_and_report(AiChatData *d, AiSessionState *owner, unsi
         ai_stream_settings_done_set(stream);
     }
 
-    if (displayed) {
-        char row[1024];
-        if (ai_settings_changed_row(plan, row, sizeof row) > 0) {
-            /* The row that has the Undo button (kept by call id: a rebuild makes it again). */
+    if (displayed && rec) {
+        /* The same rows a rebuilt display makes from the record: the one with the Undo
+         * button (named by the record's serial), then the call's other rows. */
+        char row[1024], key[48];
+        if (rec->n > 0 && ai_settings_undo_rec_text(rec, row, sizeof row) > 0) {
             ChatMsgItem *crow = chat_msg_append(&d->msg_list, CHAT_ITEM_STATUS, row);
-            if (crow && recorded > 0) chat_msg_set_undo(crow, callid, CHAT_UNDO_SHOWN);
+            if (crow && ai_settings_undo_key(rec->serial, key, sizeof key) > 0)
+                chat_msg_set_undo(crow, key, CHAT_UNDO_SHOWN);
         }
-        if (ai_settings_refused_line(plan, row, sizeof row) > 0)
-            chat_msg_append(&d->msg_list, CHAT_ITEM_STATUS, row);
-        if (!saved)
-            chat_msg_append(&d->msg_list, CHAT_ITEM_STATUS,
-                            "Applied but not saved: the config file could not be written.");
+        for (int x = 0; x < 3; x++)
+            if (ai_settings_rec_extra_row(rec, x, row, sizeof row) > 0)
+                chat_msg_append(&d->msg_list, CHAT_ITEM_STATUS, row);
         if (d->hChatList) chat_listview_invalidate(d->hChatList);
     }
 }
@@ -729,9 +733,30 @@ void ai_chat_tool_card_answer(AiChatData *d, CmdBatch *batch, ToolDecision answe
         /* The answer won: re-check, apply, report. Approve only: a Don't apply
          * has nothing to do (the thread builds its own note). host.apply calls
          * back into the panel, so `d` is looked up again afterwards. */
-        if (run && res == TOOL_DECISION_APPROVED)
+        if (run && res == TOOL_DECISION_APPROVED) {
+            /* The chip of a row says what happened to its change, which only the recheck
+             * and the write know: the rows were labelled from the slot's answer above,
+             * so relabel each from its item's outcome (row k is item ord[k]). */
+            int ord[AIS_CHANGES_MAX];
+            const int nord = ai_settings_card_items(splan, ord);
             settings_apply_and_report(d, sowner, sstream, splan, scall, 1,
                                       (int)TOOL_DECISION_APPROVED);
+            d = panel_reload(shwnd);
+            if (d) {
+                int k = 0;
+                for (ChatMsgItem *it = d->msg_list.head; it && k < nord; it = it->next) {
+                    if (it->type != CHAT_ITEM_COMMAND || !it->u.cmd.tool ||
+                        it->u.cmd.batch != batch_id)
+                        continue;
+                    chat_msg_set_tool_outcome(
+                        it, splan->items[ord[k]].outcome == AIS_OUT_APPLIED
+                                ? (int)TOOL_DECISION_APPROVED : (int)TOOL_DECISION_NOT_APPROVED);
+                    it->dirty = 1;
+                    k++;
+                }
+                if (d->hChatList) chat_listview_invalidate(d->hChatList);
+            }
+        }
         free(splan);
         d = panel_reload(shwnd);
         if (!d) return;

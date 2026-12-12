@@ -80,17 +80,32 @@ int ai_settings_changed_row(const AiSettingsPlan *p, char *out, size_t cap);
  * the REFUSED items; 0 (and "") when nothing was refused. */
 int ai_settings_refused_line(const AiSettingsPlan *p, char *out, size_t cap);
 
+/* "Not applied: Font Size (the setting changed while the card was up)" for the
+ * NOT_APPLIED items (a card answered Apply whose recheck or write refused an
+ * item); 0 (and "") when none. */
+int ai_settings_not_applied_row(const AiSettingsPlan *p, char *out, size_t cap);
+
+/* The row that follows a change the config file could not hold. */
+#define AIS_ROW_NOT_SAVED "Applied but not saved: the config file could not be written."
+
 /* ---- The Undo log ---------------------------------------------------------- */
 
 #define AIS_UNDO_RECS_MAX 16
 
 typedef struct {
-    char call_id[AI_TOOL_ID_MAX];
-    int n;
+    char call_id[AI_TOOL_ID_MAX];   /* the provider's id of the call: it only says where the row
+                                     * goes in the conversation on a rebuild (it may repeat, or be
+                                     * empty); the record's identity is `serial` */
+    unsigned serial;                /* made by Nutshell, never 0, unique in the process */
+    int n;                          /* the applied items; 0 for a record that only keeps
+                                     * the status rows below */
     struct { char key[64]; AiSettingValue old_v, new_v; } items[AIS_CHANGES_MAX];
     int used;   /* set by the caller after it has applied the Undo */
     char done_text[400];    /* the row's words after Undo (set by the caller with `used`),
                              * so a rebuilt row says what Undo did */
+    char refused_text[400];     /* the "Not changed: ..." line of the call ("" none) */
+    char not_applied_text[400]; /* the "Not applied: ..." row of the call ("" none) */
+    int not_saved;              /* 1: the "Applied but not saved" row follows */
 } AiSettingsUndoRec;
 
 typedef struct AiSettingsUndoLog {
@@ -99,13 +114,40 @@ typedef struct AiSettingsUndoLog {
 } AiSettingsUndoLog;
 
 /* Records the APPLIED items of `p` (a policy item the caller applied live is
- * recorded too, once it is marked APPLIED) under `call_id`. The log is the
- * owning session's own, so the live session item always belongs to the session
- * the Undo is pressed in. Returns how many items were recorded; 0 records nothing.
- * A record with the same call id replaces the earlier one (it is not left
- * stranded, and it starts unused). A 17th record drops the oldest. */
+ * recorded too, once it is marked APPLIED) as a new record with a serial of
+ * Nutshell's own making. `call_id` (the provider's, possibly empty or repeated)
+ * only says where a rebuilt row goes. The log is the owning session's own, so
+ * the live session item always belongs to the session the Undo is pressed in.
+ * Returns how many items were recorded; 0 records nothing. A 17th record drops
+ * the oldest. */
 int ai_settings_undo_record(AiSettingsUndoLog *log, const char *call_id, const AiSettingsPlan *p);
+
+/* Everything a settings call puts on screen after its tool answer: the record
+ * of ai_settings_undo_record (when something was applied) plus the call's
+ * refused line, its "Not applied" row and the not-saved flag, so a rebuilt
+ * display shows them too. A call with none of these records nothing (NULL).
+ * Returns the new record. */
+AiSettingsUndoRec *ai_settings_call_record(AiSettingsUndoLog *log, const char *call_id,
+                                           const AiSettingsPlan *p, int not_saved);
+
+/* 1 when ai_settings_call_record would keep something of this call (an applied
+ * item, a refused line, a "Not applied" row or the not-saved row). */
+int ai_settings_call_has_rows(const AiSettingsPlan *p, int not_saved);
+
+/* The latest record with that provider call id, NULL when none. For a caller
+ * that has only the id; a record is found by serial everywhere else. */
 AiSettingsUndoRec *ai_settings_undo_find(AiSettingsUndoLog *log, const char *call_id);
+AiSettingsUndoRec *ai_settings_undo_find_serial(AiSettingsUndoLog *log, unsigned serial);
+
+/* The chat row's key for a record: what the row's Undo button names. */
+int ai_settings_undo_key(unsigned serial, char *out, size_t cap);
+/* The serial a key names, 0 when it is not one of ours. */
+unsigned ai_settings_undo_key_serial(const char *key);
+
+/* Extra row i of a call, after its "Settings changed" row: 0 the refused line,
+ * 1 the "Not applied" row, 2 "Applied but not saved". Returns the length, 0
+ * (and "") when the call has no such row. */
+int ai_settings_rec_extra_row(const AiSettingsUndoRec *r, int i, char *out, size_t cap);
 
 /* The row of a record, as a rebuilt display shows it: "Settings changed: Font
  * Size 10 -> 14" while unused; once `used`, done_text (when set). Returns the

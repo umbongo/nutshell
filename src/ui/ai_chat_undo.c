@@ -33,10 +33,10 @@ static void undo_status_row(AiChatData *d, AiSettingsUndoStatus st)
     }
 }
 
-static void undo_log(const char *call_id, int status, int restored, int saved)
+static void undo_log(const char *key, int status, int restored, int saved)
 {
     DLOG(DLOG_AI, DLOG_INFO, 0, "ai.settings_undo", "call=%s status=%d restored=%d saved=%d",
-         call_id, status, restored, saved);
+         key, status, restored, saved);
 }
 
 /* The widening confirmation's text (the plan's own words), or "" when none. */
@@ -52,8 +52,11 @@ void ai_chat_on_settings_undo(AiChatData *d, int item_id)
     const ChatMsgItem *row0 = chat_msg_find(&d->msg_list, item_id);
     if (!row0 || row0->type != CHAT_ITEM_STATUS || row0->u.status.undo_state != CHAT_UNDO_SHOWN)
         return;
-    char call_id[AI_TOOL_ID_MAX];
-    snprintf(call_id, sizeof call_id, "%s", row0->u.status.undo_call_id);
+    /* The row names its record by a key Nutshell made (the serial), never by the
+     * provider's call id, which may repeat or be empty. */
+    char key[AI_TOOL_ID_MAX];
+    snprintf(key, sizeof key, "%s", row0->u.status.undo_call_id);
+    const unsigned serial = ai_settings_undo_key_serial(key);
 
     HWND hwnd = d->hwnd;
     AiSessionState *owner = d->active_state;
@@ -62,7 +65,7 @@ void ai_chat_on_settings_undo(AiChatData *d, int item_id)
 
     /* 1. The gate: the AI assistant, the switch, the Settings window, the record. */
     AiSettingsUndoRec *rec = owner->settings_undo
-        ? ai_settings_undo_find(owner->settings_undo, call_id) : NULL;
+        ? ai_settings_undo_find_serial(owner->settings_undo, serial) : NULL;
     if (rec && rec->used) return;   /* a second press of the same click */
     AiSettingsUndoStatus st = ai_settings_undo_gate(
         d->has_settings_host && host.settings_open ? host.settings_open(host.ctx) : 0,
@@ -70,7 +73,7 @@ void ai_chat_on_settings_undo(AiChatData *d, int item_id)
         d->has_settings_host && host.ai_enabled ? host.ai_enabled(host.ctx) : 0,
         rec != NULL && d->has_settings_host && host.undo_plan && host.undo_apply);
     if (st != AIS_UNDO_OK) {
-        undo_log(call_id, (int)st, 0, 0);
+        undo_log(key, (int)st, 0, 0);
         undo_status_row(d, st);
         return;
     }
@@ -85,12 +88,12 @@ void ai_chat_on_settings_undo(AiChatData *d, int item_id)
         (void)ai_settings_undo_row(&u, text, sizeof text);
         rec->used = 1;
         snprintf(rec->done_text, sizeof rec->done_text, "%s", text);
-        ChatMsgItem *row = chat_msg_find_undo(&d->msg_list, call_id);
+        ChatMsgItem *row = chat_msg_find_undo(&d->msg_list, key);
         if (row) {
             chat_msg_set_text(row, text);
             chat_msg_set_undo(row, NULL, CHAT_UNDO_DONE);
         }
-        undo_log(call_id, (int)AIS_UNDO_OK, 0, 0);
+        undo_log(key, (int)AIS_UNDO_OK, 0, 0);
         if (d->hChatList) chat_listview_invalidate(d->hChatList);
         return;
     }
@@ -115,22 +118,22 @@ void ai_chat_on_settings_undo(AiChatData *d, int item_id)
         if (!d) return;
         d->undo_busy = 0;
         if (!yes) {
-            undo_log(call_id, (int)AIS_UNDO_DECLINED, 0, 0);
+            undo_log(key, (int)AIS_UNDO_DECLINED, 0, 0);
             undo_status_row(d, AIS_UNDO_DECLINED);
             return;
         }
         if (d->active_state != owner || d->session_gen != gen) {
-            undo_log(call_id, (int)AIS_UNDO_MOVED, 0, 0);
+            undo_log(key, (int)AIS_UNDO_MOVED, 0, 0);
             undo_status_row(d, AIS_UNDO_MOVED);
             return;
         }
-        rec = owner->settings_undo ? ai_settings_undo_find(owner->settings_undo, call_id) : NULL;
+        rec = owner->settings_undo ? ai_settings_undo_find_serial(owner->settings_undo, serial) : NULL;
         const int still = rec && !rec->used;
         st = ai_settings_undo_gate(host.settings_open ? host.settings_open(host.ctx) : 0,
                                    d->settings_tool_enabled,
                                    host.ai_enabled ? host.ai_enabled(host.ctx) : 0, still);
         if (st != AIS_UNDO_OK) {
-            undo_log(call_id, (int)st, 0, 0);
+            undo_log(key, (int)st, 0, 0);
             undo_status_row(d, st);
             return;
         }
@@ -139,7 +142,7 @@ void ai_chat_on_settings_undo(AiChatData *d, int item_id)
         AiSettingsUndoPlan u2;
         const int n2 = host.undo_plan(rec, d->approval_q.policy, &u2, host.ctx);
         if (n2 <= 0 || (u2.widens && !u.widens) || (u2.needs_confirm && !u.needs_confirm)) {
-            undo_log(call_id, (int)AIS_UNDO_MOVED, 0, 0);
+            undo_log(key, (int)AIS_UNDO_MOVED, 0, 0);
             undo_status_row(d, AIS_UNDO_MOVED);
             return;
         }
@@ -172,17 +175,17 @@ void ai_chat_on_settings_undo(AiChatData *d, int item_id)
     /* 5. The row: its words become the Undo row's, the button goes. */
     char text[1024];
     (void)ai_settings_undo_row(&u, text, sizeof text);
-    rec = owner->settings_undo ? ai_settings_undo_find(owner->settings_undo, call_id) : NULL;
+    rec = owner->settings_undo ? ai_settings_undo_find_serial(owner->settings_undo, serial) : NULL;
     if (rec) {
         rec->used = 1;
         snprintf(rec->done_text, sizeof rec->done_text, "%s", text);
     }
-    ChatMsgItem *row = chat_msg_find_undo(&d->msg_list, call_id);
+    ChatMsgItem *row = chat_msg_find_undo(&d->msg_list, key);
     if (row) {
         chat_msg_set_text(row, text);
         chat_msg_set_undo(row, NULL, CHAT_UNDO_DONE);
     }
-    undo_log(call_id, (int)AIS_UNDO_OK, restored, saved);
+    undo_log(key, (int)AIS_UNDO_OK, restored, saved);
     if (!saved) undo_status_row(d, AIS_UNDO_NOT_SAVED);
     if (d->hChatList) chat_listview_invalidate(d->hChatList);
 }

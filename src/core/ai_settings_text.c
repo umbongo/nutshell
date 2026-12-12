@@ -588,29 +588,71 @@ int ai_settings_refused_line(const AiSettingsPlan *p, char *out, size_t cap)
     return (int)strlen(out);
 }
 
+int ai_settings_not_applied_row(const AiSettingsPlan *p, char *out, size_t cap)
+{
+    if (!out || cap == 0) return 0;
+    out[0] = '\0';
+    if (!p) return 0;
+    char buf[1024];
+    Out o;
+    out_init(&o, buf, sizeof buf);
+    int first = 1;
+    for (int i = 0, pn = clamp_n(p->n); i < pn; i++) {
+        const AiSettingsPlanItem *it = &p->items[i];
+        if (it->outcome != AIS_OUT_NOT_APPLIED) continue;
+        char ek[AIS_ECHO_MAX + 4], reason[200];
+        ai_settings_echo(it->key, ek, sizeof ek);
+        shown(it->reason, reason, sizeof reason, 190);
+        out_add(&o, first ? "Not applied: " : "; ");
+        first = 0;
+        out_add(&o, "%s (%s)", it->e ? item_label(it->e) : ek, reason[0] ? reason : "not applied");
+    }
+    if (first) return 0;
+    return cut_copy(out, cap, buf);
+}
+
 /* ---- The Undo log ---------------------------------------------------------------- */
 
-int ai_settings_undo_record(AiSettingsUndoLog *log, const char *call_id, const AiSettingsPlan *p)
+static unsigned g_undo_serial;   /* UI thread only */
+
+int ai_settings_undo_key(unsigned serial, char *out, size_t cap)
 {
-    if (!log || !call_id || !p) return 0;
-    int n = 0;
-    for (int i = 0, pn = clamp_n(p->n); i < pn; i++)
-        if (p->items[i].outcome == AIS_OUT_APPLIED && p->items[i].e) n++;
-    if (n == 0) return 0;
-    /* The same call id again: the earlier record goes, so it is never stranded. */
-    for (int i = 0; i < log->n; i++)
-        if (strcmp(log->recs[i].call_id, call_id) == 0) {
-            memmove(&log->recs[i], &log->recs[i + 1], sizeof log->recs[0] * (size_t)(log->n - i - 1));
-            log->n--;
-            break;
-        }
+    if (!out || cap == 0) return 0;
+    int w = snprintf(out, cap, "settings-undo-%u", serial);
+    if (w < 0 || (size_t)w >= cap) { out[0] = '\0'; return 0; }
+    return w;
+}
+
+unsigned ai_settings_undo_key_serial(const char *key)
+{
+    static const char pre[] = "settings-undo-";
+    if (!key || strncmp(key, pre, sizeof pre - 1) != 0) return 0;
+    unsigned long v = 0;
+    const char *c = key + sizeof pre - 1;
+    if (*c == '\0') return 0;
+    for (; *c; c++) {
+        if (*c < '0' || *c > '9' || v > 400000000ul) return 0;
+        v = v * 10 + (unsigned long)(*c - '0');
+    }
+    return (unsigned)v;
+}
+
+static AiSettingsUndoRec *log_new_rec(AiSettingsUndoLog *log, const char *call_id)
+{
     if (log->n >= AIS_UNDO_RECS_MAX) {
         memmove(&log->recs[0], &log->recs[1], sizeof log->recs[0] * (AIS_UNDO_RECS_MAX - 1));
         log->n = AIS_UNDO_RECS_MAX - 1;
     }
     AiSettingsUndoRec *r = &log->recs[log->n++];
     memset(r, 0, sizeof *r);
-    (void)snprintf(r->call_id, sizeof r->call_id, "%s", call_id);
+    if (++g_undo_serial == 0) ++g_undo_serial;
+    r->serial = g_undo_serial;
+    (void)snprintf(r->call_id, sizeof r->call_id, "%s", call_id ? call_id : "");
+    return r;
+}
+
+static void rec_fill_items(AiSettingsUndoRec *r, const AiSettingsPlan *p)
+{
     for (int i = 0, pn = clamp_n(p->n); i < pn && r->n < AIS_CHANGES_MAX; i++) {
         const AiSettingsPlanItem *it = &p->items[i];
         if (it->outcome != AIS_OUT_APPLIED || !it->e) continue;
@@ -623,14 +665,75 @@ int ai_settings_undo_record(AiSettingsUndoLog *log, const char *call_id, const A
             r->items[r->n].old_v.levels_mask = it->old_v.levels_mask & it->new_v.levels_mask;
         r->n++;
     }
-    return r->n;
+}
+
+static int count_applied(const AiSettingsPlan *p)
+{
+    int n = 0;
+    for (int i = 0, pn = clamp_n(p->n); i < pn; i++)
+        if (p->items[i].outcome == AIS_OUT_APPLIED && p->items[i].e) n++;
+    return n;
+}
+
+int ai_settings_call_has_rows(const AiSettingsPlan *p, int not_saved)
+{
+    if (!p) return 0;
+    if (not_saved || count_applied(p) > 0) return 1;
+    char tmp[8];
+    return ai_settings_refused_line(p, tmp, sizeof tmp) > 0 ||
+           ai_settings_not_applied_row(p, tmp, sizeof tmp) > 0;
+}
+
+AiSettingsUndoRec *ai_settings_call_record(AiSettingsUndoLog *log, const char *call_id,
+                                           const AiSettingsPlan *p, int not_saved)
+{
+    if (!log || !p) return NULL;
+    char refused[sizeof(((AiSettingsUndoRec *)0)->refused_text)];
+    char napplied[sizeof(((AiSettingsUndoRec *)0)->not_applied_text)];
+    (void)ai_settings_refused_line(p, refused, sizeof refused);
+    (void)ai_settings_not_applied_row(p, napplied, sizeof napplied);
+    const int n = count_applied(p);
+    if (n == 0 && !refused[0] && !napplied[0] && !not_saved) return NULL;
+    AiSettingsUndoRec *r = log_new_rec(log, call_id);
+    rec_fill_items(r, p);
+    memcpy(r->refused_text, refused, sizeof refused);
+    memcpy(r->not_applied_text, napplied, sizeof napplied);
+    r->not_saved = not_saved ? 1 : 0;
+    return r;
+}
+
+int ai_settings_rec_extra_row(const AiSettingsUndoRec *r, int i, char *out, size_t cap)
+{
+    if (!out || cap == 0) return 0;
+    out[0] = '\0';
+    if (!r) return 0;
+    const char *t = i == 0 ? r->refused_text : i == 1 ? r->not_applied_text
+                  : i == 2 && r->not_saved ? AIS_ROW_NOT_SAVED : "";
+    if (!t[0]) return 0;
+    return cut_copy(out, cap, t);
+}
+
+int ai_settings_undo_record(AiSettingsUndoLog *log, const char *call_id, const AiSettingsPlan *p)
+{
+    if (!log || !call_id || !p) return 0;
+    if (count_applied(p) == 0) return 0;
+    AiSettingsUndoRec *r = ai_settings_call_record(log, call_id, p, 0);
+    return r ? r->n : 0;
 }
 
 AiSettingsUndoRec *ai_settings_undo_find(AiSettingsUndoLog *log, const char *call_id)
 {
     if (!log || !call_id) return NULL;
-    for (int i = 0; i < log->n; i++)
+    for (int i = log->n - 1; i >= 0; i--)
         if (strcmp(log->recs[i].call_id, call_id) == 0) return &log->recs[i];
+    return NULL;
+}
+
+AiSettingsUndoRec *ai_settings_undo_find_serial(AiSettingsUndoLog *log, unsigned serial)
+{
+    if (!log || serial == 0) return NULL;
+    for (int i = 0; i < log->n; i++)
+        if (log->recs[i].serial == serial) return &log->recs[i];
     return NULL;
 }
 
@@ -638,7 +741,7 @@ int ai_settings_undo_rec_text(const AiSettingsUndoRec *r, char *out, size_t cap)
 {
     if (!out || cap == 0) return 0;
     out[0] = '\0';
-    if (!r) return 0;
+    if (!r || r->n <= 0) return 0;
     if (r->used && r->done_text[0]) {
         (void)snprintf(out, cap, "%s", r->done_text);
         return (int)strlen(out);
