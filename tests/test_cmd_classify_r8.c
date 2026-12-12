@@ -722,10 +722,13 @@ static const R8Row r8_assign_raw_rows[] = {
     { "echo ${x: -1}", CMD_READ, 0 },
     { "echo ${a[i + 1]}", CMD_READ, 0 },
     { "echo ${x:0:N<=1}", CMD_READ, 0 },
-    { "echo '${a[N=1]}'", CMD_READ, 0 },
-    { "echo '$[N=1]'", CMD_READ, 0 },
-    { "echo \\${a[N=1]}", CMD_READ, 0 },
-    { "echo ${x:-'${a[N=1]}'}", CMD_READ, 0 },
+    /* Quoted or escaped, these are literal to this shell, but eval, trap,
+     * "[[ -v", let, read and others read such text again, so every "${"
+     * and "$[" counts wherever it stands, as main's word scan had it. */
+    { "echo '${a[N=1]}'", CMD_WRITE, 0 },
+    { "echo '$[N=1]'", CMD_WRITE, 0 },
+    { "echo \\${a[N=1]}", CMD_WRITE, 0 },
+    { "echo ${x:-'${a[N=1]}'}", CMD_WRITE, 0 },
     { NULL, CMD_READ, 0 }
 };
 
@@ -740,6 +743,56 @@ int test_r8_assign_found_across_blanks(void) {
 
 /* M1: a line continuation that stands as a word of its own is gone before
  * printf reads its options */
+/* An assignment in text the scan once took as literal: "$$'" is the PID
+ * and a plain single quote, not an ANSI-C quote (any even run of '$'), and
+ * single-quoted, ANSI-C or escaped text that eval, trap, "[[ -v", let, read,
+ * mapfile -C, compgen -W or a sourced substitution reads again. Each is at
+ * least the WRITE that main gave it. */
+static const R8Row r8_assign_requoted_rows[] = {
+    { "echo $$'\\'${N:=7}", CMD_WRITE, 0 },
+    { "ls $$'\\'${N:=7}", CMD_WRITE, 0 },
+    { "true && echo $$'\\'${N:=7}", CMD_WRITE, 0 },
+    { "echo $$'\\' $[N=7]", CMD_WRITE, 0 },
+    { "echo $$'\\' ${PROMPT_COMMAND:=reboot}", CMD_WRITE, 0 },
+    { "echo $$$$'\\'${N:=7}", CMD_WRITE, 0 },
+    { "echo $$$$$$'\\'${N:=7}", CMD_WRITE, 0 },
+    { "echo $$\"'\"${N:=7}", CMD_WRITE, 0 },
+    { "echo '${N:=7}'; eval echo $_", CMD_WRITE, 0 },
+    { "echo '${N:=7}' && eval \"echo $_\"", CMD_WRITE, 0 },
+    { ": '${N:=7}'; : \"${_@P}\"", CMD_WRITE, 0 },
+    { "set -- '${N:=7}'; eval echo \"$1\"", CMD_WRITE, 0 },
+    { "[[ -v 'a[$[N=7]]' ]]", CMD_WRITE, 0 },
+    { "test -v 'a[$[N=7]]'", CMD_WRITE, 0 },
+    { "[[ 'a[${N:=7}]' -eq 0 ]]", CMD_WRITE, 0 },
+    { "let 'a[$[N=7]]=1'", CMD_WRITE, 0 },
+    { "read 'a[$[N=7]]' <<< x", CMD_WRITE, 0 },
+    { "trap 'echo $[N=7]' DEBUG", CMD_WRITE, 0 },
+    { "builtin eval 'echo ${N:=7}'", CMD_WRITE, 0 },
+    { "! eval 'echo ${N:=7}'", CMD_WRITE, 0 },
+    { "$'eval' 'echo ${N:=7}'", CMD_WRITE, 0 },
+    { "{ eval 'echo ${N:=7}'; }", CMD_WRITE, 0 },
+    { "if eval 'echo ${N:=7}'; then :; fi", CMD_WRITE, 0 },
+    { ". <(echo ': ${N:=7}')", CMD_WRITE, 0 },
+    { "mapfile -C 'echo ${N:=7} #' -c 1 q <<< x", CMD_WRITE, 0 },
+    { "compgen -W '${N:=7}'", CMD_WRITE, 0 },
+    { "eval $'echo ${N:=7}'", CMD_WRITE, 0 },
+    { "eval \\$\\{N:=7\\}", CMD_WRITE, 0 },
+    /* a quote opened in a comment ends with the line */
+    { "echo a #'\n: ${N:=7} #'", CMD_WRITE, 0 },
+    /* a line continuation goes wherever it stands: eval reads one inside
+     * quotes, and a quote opened in a comment ends with the line */
+    { "echo a #'\n: $\\\n{N:=7}", CMD_WRITE, 0 },
+    { "eval '$\\\n{N:=7}'", CMD_WRITE, 0 },
+    { "echo $$'\\'$\\\n{N:=7}", CMD_WRITE, 0 },
+    { NULL, CMD_READ, 0 }
+};
+
+int test_r8_assign_in_requoted_text(void) {
+    TEST_BEGIN();
+    ASSERT_EQ(r8_rows(r8_assign_requoted_rows), 0);
+    TEST_END();
+}
+
 static const R8Row r8_printf_cont_rows[] = {
     { "printf \\\n -v N x", CMD_WRITE, 0 },
     { "printf \\\n '%n' N", CMD_WRITE, 0 },

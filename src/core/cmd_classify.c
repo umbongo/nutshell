@@ -3413,71 +3413,46 @@ static const char *assign_in_word(const char *ts, size_t tl, size_t *nl, int pla
 }
 
 /* The first variable the segment text t0[0..n) sets inside a "${...}" or
- * "$[...]" the shell expands, read over the raw text rather than word by
- * word: a blank or '<' inside the expansion ("$[ N=5 ]", "${a[N<<=1]}")
- * splits the tokenizer's words but not the shell's. Line continuations come
- * off first ("$\<newline>{a[N=1]}"); text in single quotes, in ANSI-C
- * quotes or after a backslash is literal. Inside double quotes a single
- * quote is literal, so the expansions there are read. The name (or a phrase
- * for one the rules cannot name) is copied to name[cap]; 1 when one is
- * found. Allocation failure counts as found. */
+ * "$[...]", read over the raw text rather than word by word: a blank or '<'
+ * inside the expansion ("$[ N=5 ]", "${a[N<<=1]}") splits the tokenizer's
+ * words but not the shell's. Every "${" and "$[" counts, quoted, escaped or
+ * after a '#' alike, as the word scan always had it: eval, trap, "[[ -v",
+ * let, read, mapfile -C, compgen -W and a sourced substitution read quoted
+ * text again ("eval 'echo ${N:=7}'"), and a quote scan misreads "$$'" (the
+ * PID, then a plain quote) or a quote opened in a comment. The text is read
+ * twice: as it stands, and with every line continuation taken out (a
+ * backslash-newline whose backslash is not itself escaped, inside quotes
+ * too, since text read again loses them there: "$\<newline>{a[N=1]}").
+ * The name (or a phrase for one the rules cannot name) is copied to
+ * name[cap]; 1 when one is found. Allocation failure counts as found. */
 #define ASSIGN_UNREAD_NAME "a variable the rules could not read"
 static int assign_in_text(const char *t0, size_t n, char *name, size_t cap)
 {
+    size_t nl = 0;
+    const char *nm = assign_in_word(t0, n, &nl, 0);
+    if (nm) {
+        snprintf(name, cap, "%.*s", (int)nl, nm);
+        return 1;
+    }
+    if (!memchr(t0, '\n', n)) return 0;
     char *t = (char *)malloc(n + 1);
     if (!t) {
         snprintf(name, cap, "%s", ASSIGN_UNREAD_NAME);
         return 1;
     }
-    /* the copy without line continuations (a backslash-newline outside
-     * single and ANSI-C quotes, the backslash itself not escaped) */
     size_t m = 0;
-    int sq = 0, dq = 0, ansi = 0, dollar = 0;
     for (size_t i = 0; i < n; i++) {
-        char c = t0[i];
-        int was_dollar = dollar;
-        dollar = 0;
-        if (sq) {
-            if (c == '\'') sq = 0;
-        } else if (ansi) {
-            if (c == '\\' && i + 1 < n) { t[m++] = c; c = t0[++i]; }
-            else if (c == '\'') ansi = 0;
-        } else if (c == '\\' && i + 1 < n) {
-            if (t0[i + 1] == '\n') { i++; dollar = was_dollar; continue; }
-            t[m++] = c;
-            c = t0[++i];
-        } else if (c == '"') {
-            dq = !dq;
-        } else if (c == '\'' && !dq) {
-            if (was_dollar) ansi = 1;
-            else sq = 1;
-        } else if (c == '$') {
-            dollar = 1;
+        if (t0[i] == '\\' && i + 1 < n) {
+            if (t0[i + 1] == '\n') { i++; continue; }
+            t[m++] = t0[i++];
         }
-        t[m++] = c;
+        t[m++] = t0[i];
     }
     int found = 0;
-    sq = dq = ansi = 0;
-    for (size_t i = 0; i < m && !found; i++) {
-        char c = t[i];
-        if (sq) { if (c == '\'') sq = 0; continue; }
-        if (ansi) {
-            if (c == '\\') i++;
-            else if (c == '\'') ansi = 0;
-            continue;
-        }
-        if (c == '\\') { i++; continue; }
-        if (c == '"') { dq = !dq; continue; }
-        if (c == '\'' && !dq) { sq = 1; continue; }
-        if (c != '$' || i + 1 >= m) continue;
-        if (t[i + 1] == '\'' && !dq) { ansi = 1; i++; continue; }
-        if (t[i + 1] != '{' && t[i + 1] != '[') continue;
-        size_t nl = 0;
-        const char *nm = assign_at(t, m, i, &nl);
-        if (nm) {
-            snprintf(name, cap, "%.*s", (int)nl, nm);
-            found = 1;
-        }
+    nm = assign_in_word(t, m, &nl, 0);
+    if (nm) {
+        snprintf(name, cap, "%.*s", (int)nl, nm);
+        found = 1;
     }
     free(t);
     return found;

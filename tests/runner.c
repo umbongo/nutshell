@@ -791,6 +791,7 @@ int test_r8_unc_after_a_pattern_option(void);
 int test_r8_secrets_through_names(void);
 int test_r8_assign_never_lowers_the_command(void);
 int test_r8_assign_found_across_blanks(void);
+int test_r8_assign_in_requoted_text(void);
 int test_r8_printf_continuation_word(void);
 int test_r8_file_du_wc_read_the_path(void);
 int test_r8_path_handed_on_by_last_word(void);
@@ -6807,6 +6808,7 @@ int main(void) {
     failed += test_r8_secrets_through_names();
     failed += test_r8_assign_never_lowers_the_command();
     failed += test_r8_assign_found_across_blanks();
+    failed += test_r8_assign_in_requoted_text();
     failed += test_r8_printf_continuation_word();
     failed += test_r8_file_du_wc_read_the_path();
     failed += test_r8_path_handed_on_by_last_word();
