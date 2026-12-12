@@ -68,6 +68,7 @@ int test_ai_approval_menu_ownerdraw_win(void);
 
 /* test_renderer_wide_win.c */
 int test_renderer_pair_draws_one_glyph_win(void);
+int test_renderer_symbol_overhangs_blank_cell_win(void);
 
 /* test_ns_slider_win.c */
 int test_ns_slider_win_keys_and_notify(void);
@@ -974,6 +975,7 @@ int main(int argc, char **argv)
     failed += test_ns_draw_level_meter_win_zones_fill_and_hold();
     failed += run_ns_tip_tests();
     failed += test_renderer_pair_draws_one_glyph_win();
+    failed += test_renderer_symbol_overhangs_blank_cell_win();
 
     printf("\n[pty] re-executing with a console of our own "
            "(see win_runner.c for why)\n");

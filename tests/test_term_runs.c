@@ -250,3 +250,52 @@ int test_runs_none_left(void) {
     term_free(t);
     TEST_END();
 }
+
+/* A one-cell symbol the primary font lacks is drawn by the fallback font and
+ * may be wider than its cell; it may spill into the next cell only when that
+ * cell is blank, has the same background and is not itself a glyph. The
+ * bytes are the maintainer's 2026-12-12 log: U+26A0, then CSI 3 G. */
+int test_runs_overhang_after_symbol_blank_next(void) {
+    TEST_BEGIN();
+    Terminal *t = mk(6, "\xE2\x9A\xA0\x1b[3GA");
+    TermRunStyle st[MAXC]; styles_init(st, 6);
+    ASSERT_EQ(row0(t)->cells[0].codepoint, 0x26A0u);
+    ASSERT_TRUE(term_glyph_may_overhang(row0(t), 6, 0, st));
+    term_free(t);
+    t = mk(6, "\xE2\x9A\xA0 A");          /* a written space is blank too */
+    ASSERT_TRUE(term_glyph_may_overhang(row0(t), 6, 0, st));
+    term_free(t);
+    TEST_END();
+}
+
+int test_runs_overhang_refused(void) {
+    TEST_BEGIN();
+    TermRunStyle st[MAXC]; styles_init(st, 6);
+    Terminal *t = mk(6, "\xE2\x9A\xA0" "A");       /* next cell holds text */
+    ASSERT_FALSE(term_glyph_may_overhang(row0(t), 6, 0, st));
+    term_free(t);
+    t = mk(6, "a ");                               /* ASCII never overhangs */
+    ASSERT_FALSE(term_glyph_may_overhang(row0(t), 6, 0, st));
+    term_free(t);
+    t = mk(6, "\xE2\x9A\xA0");
+    st[1].bg = 3;                                  /* a different background */
+    ASSERT_FALSE(term_glyph_may_overhang(row0(t), 6, 0, st));
+    st[1].bg = 2;
+    st[0].hidden = true;                           /* blink-off phase */
+    ASSERT_FALSE(term_glyph_may_overhang(row0(t), 6, 0, st));
+    st[0].hidden = false;
+    ASSERT_TRUE(term_glyph_may_overhang(row0(t), 6, 0, st));
+    ASSERT_FALSE(term_glyph_may_overhang(row0(t), 6, 5, st));  /* blank, not a glyph */
+    ASSERT_FALSE(term_glyph_may_overhang(row0(t), 6, -1, st));
+    ASSERT_FALSE(term_glyph_may_overhang(NULL, 6, 0, st));
+    term_free(t);
+    t = mk(6, "\xE4\xB8\xAD");                     /* a pair has its own two cells */
+    ASSERT_FALSE(term_glyph_may_overhang(row0(t), 6, 0, st));
+    term_free(t);
+    t = mk(2, "\xE2\x9A\xA0");                     /* last column: nowhere to go */
+    t->cursor.col = 1;
+    term_process(t, "\xE2\x9A\xA0", 3);
+    ASSERT_FALSE(term_glyph_may_overhang(row0(t), 2, 1, st));
+    term_free(t);
+    TEST_END();
+}

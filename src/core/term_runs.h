@@ -34,4 +34,12 @@ typedef struct {
 bool term_run_next(const TermRow *row, int cols, int col, int right_col, int char_w,
                    const TermRunStyle *styles, TermRun *out);
 
+/* May the one-cell symbol at col draw past its cell? True when it is a narrow
+ * non-ASCII cell (the fallback font draws such symbols, and U+26A0 and its
+ * kin are wider than a monospace cell), is not hidden, and the next column is
+ * a blank cell (empty or a space, no marks) with the same background. The
+ * renderer then lets the glyph overhang that cell instead of clipping it. */
+bool term_glyph_may_overhang(const TermRow *row, int cols, int col,
+                             const TermRunStyle *styles);
+
 #endif

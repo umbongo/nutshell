@@ -2688,6 +2688,8 @@ int test_runs_pair_clean_only_if_both(void);
 int test_runs_marks_never_clean(void);
 int test_runs_hidden_unit_blank(void);
 int test_runs_none_left(void);
+int test_runs_overhang_after_symbol_blank_next(void);
+int test_runs_overhang_refused(void);
 
 /* test_color.c */
 int test_color256_palette_ansi(void);
@@ -8100,6 +8102,8 @@ int main(void) {
     failed += test_runs_marks_never_clean();
     failed += test_runs_hidden_unit_blank();
     failed += test_runs_none_left();
+    failed += test_runs_overhang_after_symbol_blank_next();
+    failed += test_runs_overhang_refused();
 
     printf("\n--- Color ---\n");
     failed += test_color256_palette_ansi();

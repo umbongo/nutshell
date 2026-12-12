@@ -330,6 +330,22 @@ void renderer_draw(Renderer *r, HDC hdc, Terminal *term, int x, int y, const REC
                                            term_marks_get(row, ci, NULL) > 0 ? 1u : 0u);
         }
 
+        /* A one-cell symbol may overhang a blank neighbour (see the pass after
+         * the runs). That neighbour must be repainted whenever the symbol is,
+         * or was, painted here, else the overhang's ink would survive a change
+         * of the symbol, and so that the overhang is redrawn over the
+         * neighbour's fresh fill. Descending, so a forced column does not
+         * cascade to the next. */
+        for (int ci = term->cols - 2; ci >= first_col; ci--) {
+            if (r->run_styles[ci].clean && !r->run_styles[ci + 1].clean) continue;
+            uint32_t old_cp = r->dispbuf.cells[row_idx * term->cols + ci].codepoint;
+            bool was_symbol = old_cp > 0x7Fu && old_cp != TERM_CELL_CONT;
+            if (!r->run_styles[ci].clean && was_symbol)
+                r->run_styles[ci + 1].clean = false;
+            else if (term_glyph_may_overhang(row, term->cols, ci, r->run_styles))
+                r->run_styles[ci + 1].clean = false;
+        }
+
         TermRun *run = &r->run;
         for (int col_idx = first_col;
              term_run_next(row, term->cols, col_idx, right_col, r->charWidth,
@@ -428,6 +444,51 @@ void renderer_draw(Renderer *r, HDC hdc, Terminal *term, int x, int y, const REC
              * underlined cells join. Drawn after the fallback overdraw,
              * whose opaque cell rectangles would cover it. */
             draw_underlines(hdc, r, row, run_start, run->end_col, x, py, run_fg, r->blink_hidden);
+        }
+
+        /* Overhang pass. The fallback font draws a symbol the primary font
+         * lacks (U+26A0 and its kin) wider than a monospace cell; clipped to
+         * its own cell it lost its right third (2026-12-12 report). When the
+         * next cell is blank with the same background, the rest of the glyph
+         * is drawn into that cell, after the runs so no fill covers it, and
+         * only into that cell so the glyph's own cell is not drawn twice. */
+        if (r->hFallbackFont) {
+            int last = right_col < term->cols - 1 ? right_col : term->cols - 2;
+            for (int ci = first_col; ci <= last; ci++) {
+                const TermCell *cell = &row->cells[ci];
+                if (cell->codepoint <= 0x7Fu || cell->codepoint > 0xFFFFu) continue;
+                if (r->run_styles[ci].clean && r->run_styles[ci + 1].clean) continue;
+                if (!term_glyph_may_overhang(row, term->cols, ci, r->run_styles))
+                    continue;
+                WCHAR gbuf[8];
+                INT gdx[8];
+                const uint32_t *gmarks = NULL;
+                int gn = 0;
+                gbuf[gn] = (WCHAR)cell->codepoint;
+                gdx[gn++] = r->charWidth;
+                int gnm = term_marks_get(row, ci, &gmarks);
+                for (int mi = 0; mi < gnm && gn < 8; mi++) {
+                    if (gmarks[mi] > 0xFFFFu) continue;
+                    gbuf[gn] = (WCHAR)gmarks[mi];
+                    gdx[gn++] = 0;
+                }
+                /* Only a glyph the primary font lacks went to the fallback. */
+                SelectObject(hdc, r->run_styles[ci].bold ? r->hBoldFont : r->hFont);
+                WORD gidx = 0;
+                GetGlyphIndicesW(hdc, gbuf, 1, &gidx, GGI_MARK_NONEXISTING_GLYPHS);
+                if (gidx != 0xFFFF) continue;
+                LONG gx = (LONG)x + (LONG)ci * r->charWidth;
+                RECT nextRect = {gx + r->charWidth, py, gx + 2 * (LONG)r->charWidth,
+                                 py + r->charHeight};
+                SelectObject(hdc, r->run_styles[ci].bold ? r->hBoldFallbackFont
+                                                         : r->hFallbackFont);
+                SetBkMode(hdc, TRANSPARENT);
+                SetTextColor(hdc, (COLORREF)r->run_styles[ci].fg);
+                ExtTextOutW(hdc, (int)gx, (int)py, ETO_CLIPPED, &nextRect,
+                            gbuf, (UINT)gn, gdx);
+                SetBkMode(hdc, OPAQUE);
+            }
+            SelectObject(hdc, cur_bold ? r->hBoldFont : r->hFont);
         }
 
         if (covered)
