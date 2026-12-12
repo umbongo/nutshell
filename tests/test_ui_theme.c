@@ -487,3 +487,13 @@ int test_ui_theme_md_tokens_match_md_role(void) {
     }
     TEST_END();
 }
+
+int test_ui_theme_info_on_terminal_bg_floor(void) {
+    TEST_BEGIN();
+    for (int i = 0; i < NUM_UI_THEMES; i++) {
+        ThemeTokens tok;
+        ui_theme_resolve(ui_theme_get(i), &tok);
+        ASSERT_TRUE(theme_contrast(tok.info.base, tok.terminal_bg) >= 3.0);
+    }
+    TEST_END();
+}
