@@ -42,7 +42,8 @@ void ai_chat_register_tools(AiChatData *d,
                                 const char *search_provider,
                                 const char *search_url,
                                 int max_search_results,
-                                int web_fetch_enabled)
+                                int web_fetch_enabled,
+                                int settings_tool_enabled)
 {
     ai_tools_init(&d->tool_registry);
 
@@ -95,6 +96,17 @@ void ai_chat_register_tools(AiChatData *d,
         fetch_tool.tool_data = &d->fetch_ctx;
         ai_tools_register(&d->tool_registry, &fetch_tool);
     }
+
+    /* THE gate for get_settings and change_settings (spec 6.8): both or
+     * neither, and only while the switch is on and the main window has given
+     * the panel its host. ai_settings_tools_register adds both or none. The
+     * panel exists only while the AI assistant is on (ai_gate_on), so that
+     * switch needs no second check here. Every Save comes through
+     * ai_chat_update_tools, so switching off or on takes effect for the next
+     * request with no restart. */
+    d->settings_tool_enabled = settings_tool_enabled ? 1 : 0;
+    if (d->settings_tool_enabled && d->has_settings_host)
+        (void)ai_settings_tools_register(&d->tool_registry, &d->settings_snap);
 
     /* Reset notification flag whenever tools are reconfigured */
     d->tool_support_notified = 0;
@@ -282,10 +294,17 @@ int ai_chat_launch_stream_thread(AiChatData *d, const char *src)
         DebugLogToolContext debug_ctx;
         ai_debug_tool_ctx_init(&debug_ctx);
         int with_debug = ai_debug_tool_register_if_enabled(launch_reg, &debug_ctx);
+        /* The settings snapshot is refilled for every reply (the values may
+         * have changed since the last): the thread reads its own copy. */
+        int settings_tools = d->has_settings_host
+            && ai_tools_find(launch_reg, AIS_TOOL_GET) != NULL;
+        if (settings_tools && d->settings_host.snapshot)
+            d->settings_host.snapshot(&d->settings_snap, d->approval_q.policy,
+                                      d->settings_host.ctx);
         ai_stream_copy_tools(s, launch_reg, d->tools_gen,
                              &d->search_ctx, &d->fetch_ctx,
                              with_debug ? &debug_ctx : NULL,
-                             NULL /* the settings tools: Task 6 wires it */);
+                             settings_tools ? &d->settings_snap : NULL);
         /* The stream's own fetch copy reports each hop as a chat row. */
         s->fetch.on_hop = ai_chat_fetch_on_hop;
         s->fetch.user = s;

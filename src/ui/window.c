@@ -2593,17 +2593,13 @@ static void apply_config_colors(void)
         if (cs->term) term_set_default_colors(cs->term, tfg, tbg);
 }
 
-/* initial_page: a SETTINGS_PAGE_* to open Settings on, or -1 for the
- * default page (see settings_dlg_show()). Lets the AI Assist panel's
- * no-key state's "Open Settings" button land on Provider. */
-static void on_settings_clicked_page(int initial_page) {
-    HWND parent = GetParent(g_hwndTabs);
-    int ai_was_enabled = g_config->settings.ai_enabled;
-    if (!settings_dlg_show(parent, g_config, active_config_path(), initial_page))
-        return;   /* already open (brought forward) or never shown: nothing changed */
-    /* The main window may have been destroyed while the modal loop ran
-     * (WM_DESTROY clears g_config): touch nothing more. */
-    if (!g_config || !IsWindow(parent)) return;
+/* Everything Save ran after the Settings dialog closed, and what the AI's
+ * settings tool runs after it changes a setting: the same code, so a change
+ * made either way lands the same way. ai_was_enabled is the AI assistant
+ * switch before the change (all the old Settings this reads; a copy would
+ * duplicate the secrets). The tool can never change ai_enabled, so it passes
+ * the current value. */
+static void apply_settings_now(HWND parent, int ai_was_enabled) {
     dlog_configure(&g_config->settings);
     for (Session *ts = g_session_list; ts; ts = ts->next)
         apply_terminal_settings(ts);
@@ -2677,7 +2673,8 @@ static void on_settings_clicked_page(int initial_page) {
                              g_config->settings.ai_search_provider,
                              g_config->settings.ai_search_url,
                              g_config->settings.ai_max_search_results,
-                             g_config->settings.ai_web_fetch_enabled);
+                             g_config->settings.ai_web_fetch_enabled,
+                             g_config->settings.ai_settings_tool_enabled);
         ai_chat_set_context_lines(g_hwndAiChat,
                                   g_config->settings.ai_max_context_lines);
         ai_chat_set_tool_timeout(g_hwndAiChat,
@@ -2708,6 +2705,20 @@ static void on_settings_clicked_page(int initial_page) {
     InvalidateRect(g_hwndTabs, NULL, TRUE);
 }
 
+/* initial_page: a SETTINGS_PAGE_* to open Settings on, or -1 for the
+ * default page (see settings_dlg_show()). Lets the AI Assist panel's
+ * no-key state's "Open Settings" button land on Provider. */
+static void on_settings_clicked_page(int initial_page) {
+    HWND parent = GetParent(g_hwndTabs);
+    int ai_was_enabled = g_config->settings.ai_enabled;
+    if (!settings_dlg_show(parent, g_config, active_config_path(), initial_page))
+        return;   /* already open (brought forward) or never shown: nothing changed */
+    /* The main window may have been destroyed while the modal loop ran
+     * (WM_DESTROY clears g_config): touch nothing more. */
+    if (!g_config || !IsWindow(parent)) return;
+    apply_settings_now(parent, ai_was_enabled);
+}
+
 static void on_settings_clicked(void) {
     on_settings_clicked_page(-1);
 }
@@ -2729,6 +2740,115 @@ static void relayout_main(HWND hwnd)
     send_size_why(hwnd, "ai_dock");
 }
 
+/* ---- The AI settings tools' host ------------------------------------------
+ * Plain functions the AI panel calls on this (the UI) thread. The panel never
+ * holds a Settings copy (it holds secrets): every call reads g_config here. */
+
+static int host_font_installed(const char *face, void *ctx)
+{
+    (void)ctx;
+    return settings_font_installed(face);
+}
+
+static int host_profile_exists(const char *name, void *ctx)
+{
+    (void)ctx;
+    return g_config && name && config_find_profile_by_name(g_config, name) != NULL;
+}
+
+static void host_env(AiSettingsEnv *env)
+{
+    VoiceAisTarget t;
+    memset(env, 0, sizeof *env);
+    env->font_installed = host_font_installed;
+    env->profile_exists = host_profile_exists;
+    env->ai_speech_ready = voice_ais_resolve(&g_config->settings, &t, NULL, 0) ? 1 : 0;
+    env->provider = g_config->settings.ai_provider;
+}
+
+static void host_snapshot(AiSettingsSnapshot *out, CmdPolicy live, void *ctx)
+{
+    (void)ctx;
+    if (!g_config) { memset(out, 0, sizeof *out); return; }
+    ai_settings_snapshot_take(&g_config->settings, live, out);
+}
+
+static int host_plan(const AiSettingsRequest *req, const AiSettingsCtx *c,
+                     AiSettingsPlan *out, void *ctx)
+{
+    (void)ctx;
+    if (!g_config) return 0;
+    AiSettingsEnv env;
+    host_env(&env);
+    return ai_settings_plan_build(req, &g_config->settings, c, &env, out);
+}
+
+static int host_recheck(AiSettingsPlan *p, CmdPolicy live, void *ctx)
+{
+    (void)ctx;
+    if (!g_config) return 0;
+    return ai_settings_plan_recheck(p, &g_config->settings, live);
+}
+
+/* After the values are in g_config->settings: validate, run Save's apply and
+ * save the file. 1 saved, 0 applied but not saved (the change stays). */
+static int host_apply_and_save(void)
+{
+    settings_validate(&g_config->settings);
+    apply_settings_now(GetParent(g_hwndTabs), g_config->settings.ai_enabled);
+    if (!g_config) return 0;   /* torn down meanwhile */
+    return config_save(g_config, active_config_path()) == 0 ? 1 : 0;
+}
+
+static int host_apply(AiSettingsPlan *p, void *ctx)
+{
+    (void)ctx;
+    if (!g_config) return 0;
+    AiSettingsEnv env;
+    host_env(&env);
+    ai_settings_plan_write(p, &g_config->settings, &env);
+    return host_apply_and_save();
+}
+
+static int host_undo_plan(const AiSettingsUndoRec *r, CmdPolicy live,
+                          AiSettingsUndoPlan *out, void *ctx)
+{
+    (void)ctx;
+    if (!g_config) return 0;
+    return ai_settings_undo_plan(r, &g_config->settings, live, out);
+}
+
+static int host_undo_apply(const AiSettingsUndoPlan *u, void *ctx)
+{
+    (void)ctx;
+    if (!g_config) return 0;
+    (void)ai_settings_undo_write(u, &g_config->settings);
+    return host_apply_and_save();
+}
+
+static int host_settings_open(void *ctx)
+{
+    (void)ctx;
+    return settings_dlg_is_open();
+}
+
+static void host_session_label(char *out, size_t cap, void *ctx)
+{
+    (void)ctx;
+    if (!out || cap == 0) return;
+    out[0] = '\0';
+    if (g_active_session)
+        snprintf(out, cap, "%s (%s)", g_active_session->conn_profile.name,
+                 g_active_session->conn_profile.host);
+}
+
+static void host_provider(char *out, size_t cap, void *ctx)
+{
+    (void)ctx;
+    if (!out || cap == 0) return;
+    snprintf(out, cap, "%s", g_config ? g_config->settings.ai_provider : "");
+}
+
 static HWND create_ai_chat(HWND parent)
 {
     if (!ai_gate_on()) return NULL;   /* the only panel constructor */
@@ -2747,11 +2867,20 @@ static HWND create_ai_chat(HWND parent)
                         g_active_session ? g_active_session->conn_profile.name : NULL,
                         g_ai_docked);
     if (hwnd) {
+        /* The host goes in before the tools: get_settings and change_settings
+         * are registered only once the panel has it. */
+        static const AiSettingsHost k_settings_host = {
+            host_snapshot, host_plan, host_recheck, host_apply, host_undo_plan,
+            host_undo_apply, host_settings_open, host_session_label, host_provider,
+            NULL
+        };
+        ai_chat_set_settings_host(hwnd, &k_settings_host);
         ai_chat_update_tools(hwnd,
                              g_config->settings.ai_search_provider,
                              g_config->settings.ai_search_url,
                              g_config->settings.ai_max_search_results,
-                             g_config->settings.ai_web_fetch_enabled);
+                             g_config->settings.ai_web_fetch_enabled,
+                             g_config->settings.ai_settings_tool_enabled);
         ai_chat_set_markdown(hwnd, g_config->settings.markdown_render_enabled);
         ai_chat_set_context_lines(hwnd, g_config->settings.ai_max_context_lines);
         ai_chat_set_tool_timeout(hwnd, g_config->settings.ai_tool_timeout_sec);

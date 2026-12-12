@@ -9,6 +9,9 @@
 #include "chat_approval.h"
 #include "voice_ptt.h"
 #include "voice_conv.h"
+#include "ai_settings_tool.h"
+#include "ai_settings_decide.h"
+#include "ai_settings_text.h"
 
 /* Initialize the AI assist window class. Call once at startup. */
 void ai_chat_init(HINSTANCE hInstance);
@@ -83,12 +86,49 @@ void ai_chat_update_key(HWND hwnd, const char *api_key, const char *provider,
  * search_provider: "none", "duckduckgo-api", "duckduckgo-html", or "custom".
  * search_url: custom endpoint URL (only used when search_provider="custom").
  * max_search_results: 1-20, 0 uses default (7).
- * web_fetch_enabled: 1 to enable, 0 to disable. */
+ * web_fetch_enabled: 1 to enable, 0 to disable.
+ * settings_tool_enabled: 1 to offer get_settings and change_settings (the
+ * "Let the AI change settings" switch; the AI assistant must be on too, which
+ * the panel's existence already means), 0 to offer neither. */
 void ai_chat_update_tools(HWND hwnd,
                           const char *search_provider,
                           const char *search_url,
                           int max_search_results,
-                          int web_fetch_enabled);
+                          int web_fetch_enabled,
+                          int settings_tool_enabled);
+
+/* The main window's side of the settings tools: plain functions called on the
+ * UI thread, so the panel never holds a copy of Settings (it holds secrets).
+ * The panel keeps a copy of this table; ctx goes back to every call. */
+typedef struct AiSettingsHost {
+    /* Fill the model-facing snapshot (allow-listed values only); live is the
+     * displayed session's policy. */
+    void (*snapshot)(AiSettingsSnapshot *out, CmdPolicy live, void *ctx);
+    /* Build the plan for a parsed request against the live Settings (fills the
+     * environment checks: fonts, profiles, AI speech, provider). Returns what
+     * ai_settings_plan_build returns. */
+    int  (*plan)(const AiSettingsRequest *req, const AiSettingsCtx *c, AiSettingsPlan *out, void *ctx);
+    /* Re-read the live values before applying a card's plan (the setting may
+     * have changed while the card was up). Returns what ai_settings_plan_recheck returns. */
+    int  (*recheck)(AiSettingsPlan *p, CmdPolicy live, void *ctx);
+    /* Write the plan, run Save's apply, save the file. 1 applied and saved,
+     * 0 applied but not saved. */
+    int  (*apply)(AiSettingsPlan *p, void *ctx);
+    /* Undo: build the plan from a record against the live Settings. */
+    int  (*undo_plan)(const AiSettingsUndoRec *r, CmdPolicy live, AiSettingsUndoPlan *out, void *ctx);
+    /* Undo: write it, run Save's apply, save. 1 saved, 0 not saved. */
+    int  (*undo_apply)(const AiSettingsUndoPlan *u, void *ctx);
+    /* 1 while the Settings dialog is open. */
+    int  (*settings_open)(void *ctx);
+    /* "<profile> (<host>)" of the displayed session, "" when none. */
+    void (*session_label)(char *out, size_t cap, void *ctx);
+    /* The configured AI provider id. */
+    void (*provider)(char *out, size_t cap, void *ctx);
+    void *ctx;
+} AiSettingsHost;
+
+/* Install (a copy of) the host table on the panel; NULL removes it. */
+void ai_chat_set_settings_host(HWND hwnd, const AiSettingsHost *host);
 
 /* Update session-specific and system-wide AI notes.
  * Either may be NULL to leave unchanged. */

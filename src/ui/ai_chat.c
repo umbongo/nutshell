@@ -2596,7 +2596,8 @@ void ai_chat_update_tools(HWND hwnd,
                           const char *search_provider,
                           const char *search_url,
                           int max_search_results,
-                          int web_fetch_enabled)
+                          int web_fetch_enabled,
+                          int settings_tool_enabled)
 {
     if (!hwnd || !IsWindow(hwnd)) return;
     AiChatData *d = (AiChatData *)(LONG_PTR)GetWindowLongPtr(hwnd, GWLP_USERDATA);
@@ -2605,7 +2606,22 @@ void ai_chat_update_tools(HWND hwnd,
                         search_provider ? search_provider : "none",
                         search_url,
                         max_search_results,
-                        web_fetch_enabled);
+                        web_fetch_enabled,
+                        settings_tool_enabled);
+}
+
+void ai_chat_set_settings_host(HWND hwnd, const AiSettingsHost *host)
+{
+    if (!hwnd || !IsWindow(hwnd)) return;
+    AiChatData *d = (AiChatData *)(LONG_PTR)GetWindowLongPtr(hwnd, GWLP_USERDATA);
+    if (!d) return;
+    if (host) {
+        d->settings_host = *host;
+        d->has_settings_host = 1;
+    } else {
+        memset(&d->settings_host, 0, sizeof d->settings_host);
+        d->has_settings_host = 0;
+    }
 }
 
 void ai_chat_update_notes(HWND hwnd, const char *session_notes,

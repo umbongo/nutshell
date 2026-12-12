@@ -425,6 +425,10 @@ typedef struct {
     AiToolRegistry tool_registry;
     WebSearchContext search_ctx;
     WebFetchContext  fetch_ctx;
+    int settings_tool_enabled;  /* the "Let the AI change settings" switch, as of the last ai_chat_update_tools() */
+    AiSettingsSnapshot settings_snap;  /* refilled at each launch while get_settings is registered */
+    AiSettingsHost settings_host;      /* the main window's table (window.c); valid when has_settings_host */
+    int has_settings_host;
     unsigned tools_gen;         /* bumped on every reconfigure; each stream
                                   * records the generation it snapshotted */
     int tool_support_notified;  /* 1 after showing "tools unavailable" message */
@@ -651,7 +655,7 @@ void ai_chat_cancel_tool_batches(AiChatData *d, AiSessionState *state);
 /* ai_chat_send.c */
 void ai_chat_register_tools(AiChatData *d, const char *search_provider,
                             const char *search_url, int max_search_results,
-                            int web_fetch_enabled);
+                            int web_fetch_enabled, int settings_tool_enabled);
 int  ai_chat_launch_stream_thread(AiChatData *d, const char *src);   /* 1 launched, 0 failed (a status row says why) */
 void ai_chat_abort_session_stream(AiChatData *d, AiSessionState *state);
 void ai_chat_drain_stream_messages(HWND hwnd);
