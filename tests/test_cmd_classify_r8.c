@@ -803,3 +803,33 @@ int test_r8_path_handed_on_by_last_word(void) {
     ASSERT_EQ(r8_rows(r8_path_handoff_rows), 0);
     TEST_END();
 }
+
+/* I1: a group, a pipe, a PowerShell subexpression or a bash 5.3 "${ ...; }"
+ * can hand the named path to a reader; "printenv NAME" is read the same way */
+static const R8Row r8_path_group_rows[] = {
+    { "cat $(printenv KUBECONFIG)", R8_ANY, 1 },
+    { "cat `printenv KUBECONFIG`", R8_ANY, 1 },
+    { "head -3 $(printenv HISTFILE)", R8_ANY, 1 },
+    { "printenv KUBECONFIG | xargs cat", R8_ANY, 1 },
+    { "{ :; echo $KUBECONFIG; } | xargs cat", R8_ANY, 1 },
+    { "echo ${ cat $KUBECONFIG; }", R8_ANY, 1 },
+    { "echo ${| cat $KUBECONFIG; }", R8_ANY, 1 },
+    { "Write-Output (Get-Content $env:KUBECONFIG)", R8_ANY, 1 },
+    { "Write-Host (gc $env:HISTFILE)", R8_ANY, 1 },
+    { "echo (gc $env:KUBECONFIG)", R8_ANY, 1 },
+    { "ls (gc $env:KUBECONFIG)", R8_ANY, 1 },
+    { "(echo $KUBECONFIG) | xargs cat", R8_ANY, 1 },
+    /* ... and what stays clean */
+    { "printenv KUBECONFIG", CMD_READ, 0 },
+    { "echo $KUBECONFIG", CMD_READ, 0 },
+    { "ls -l $KUBECONFIG", CMD_READ, 0 },
+    { "test -f \"$KUBECONFIG\" || echo missing", R8_ANY, 0 },
+    { "Test-Path $env:KUBECONFIG", R8_ANY, 0 },
+    { NULL, CMD_READ, 0 }
+};
+
+int test_r8_path_handed_on_by_group_or_pipe(void) {
+    TEST_BEGIN();
+    ASSERT_EQ(r8_rows(r8_path_group_rows), 0);
+    TEST_END();
+}

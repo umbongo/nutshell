@@ -5942,9 +5942,13 @@ static __attribute__((noinline)) void sens_scan_extglob(const char *s, size_t n)
 static _Thread_local int sens_line_hands_on = 0;
 
 /* 1 when the line s[0..n) can hand a path on: "$_" or "${_" (the last word
- * of the command before), or history expansion, a '!' outside single quotes
+ * of the command before); history expansion, a '!' outside single quotes
  * followed by a word designator or event ("!$", "!!:1", "!-1", "!echo:1";
- * not "!=", "! cmd", "$!", "${!x}" or a glob's "[!a]"). */
+ * not "!=", "! cmd", "$!", "${!x}" or a glob's "[!a]"); a pipe anywhere
+ * ("|", "|&", not "||"); any '(' (a subshell, a substitution, PowerShell's
+ * "(gc $env:X)"); a "{ ...; }" group; bash 5.3's "${ ...; }" and
+ * "${| ...; }". Quotes are not looked at for these last ones: more marks,
+ * never fewer. */
 static int sens_line_can_hand_on(const char *s, size_t n)
 {
     int sq = 0, dq = 0;
@@ -5953,6 +5957,15 @@ static int sens_line_can_hand_on(const char *s, size_t n)
         if (c == '$' && i + 1 < n &&
             (s[i + 1] == '_' || (s[i + 1] == '{' && i + 2 < n && s[i + 2] == '_')))
             return 1;
+        if (c == '(') return 1;
+        if (c == '|') {
+            if (i + 1 < n && s[i + 1] == '|') { i++; continue; }   /* "||" */
+            return 1;
+        }
+        if (c == '{' && i + 1 < n &&
+            (s[i + 1] == ' ' || s[i + 1] == '\t' || s[i + 1] == '\n' ||
+             (i > 0 && s[i - 1] == '$' && s[i + 1] == '|')))
+            return 1;                    /* "{ cmd; }", "${ cmd; }", "${| cmd; }" */
         if (sq) { if (c == '\'') sq = 0; continue; }
         if (c == '\\') { i++; continue; }
         if (c == '"') { dq = !dq; continue; }
@@ -6382,7 +6395,13 @@ static void sens_command_rules_known(const char *base, size_t bl, SensArgs *gp)
         for (int i = 0; i < g.n; i++) {
             if (sens_arg_is_flag(g.a[i])) continue;
             any = 1;
-            if (sens_name_is_secret(g.a[i], strlen(g.a[i]))) { sens_note(SENS_VAR); return; }
+            /* a variable holding a secret file's path ("printenv
+             * KUBECONFIG") only names it, unless the line can hand the
+             * name on to a reader: a substitution, a pipe, a group */
+            size_t al = strlen(g.a[i]);
+            if (sens_name_is_secret(g.a[i], al) ||
+                (sens_name_is_secret_path(g.a[i], al) && (sens_line_hands_on || sens_in_subst)))
+            { sens_note(SENS_VAR); return; }
             /* "printenv $Q": a name the rules cannot read, or none at all
              * (an empty expansion lists the whole environment) */
             if (strpbrk(g.a[i], "$`")) { sens_note(SENS_ENV); return; }
