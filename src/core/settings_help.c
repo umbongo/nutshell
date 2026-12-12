@@ -422,7 +422,7 @@ static const SettingsHelp k_help[SH_COUNT] = {
       "3",
       1, 20, SH_F_KEEP_OUT_OF_RANGE),
 
-    /* VOICE */
+    /* AI assistant: the settings tool's switch */
     E(SH_AI_SETTINGS_TOOL, SETTINGS_PAGE_AI_BEHAVIOUR, SH_KIND_SETTING,
       "Let the AI change settings",
       NULL,
@@ -433,6 +433,8 @@ static const SettingsHelp k_help[SH_COUNT] = {
       "Default: on.",
       "on",
       0, 0, 0u),
+
+    /* VOICE */
     E(SH_VOICE_ENABLE, SETTINGS_PAGE_VOICE, SH_KIND_SETTING,
       "Enable voice",
       NULL,

@@ -325,20 +325,62 @@ const AiSettingNever *ai_settings_never_find(const char *key)
 
 /* ---- Labels --------------------------------------------------------------- */
 
+/* The Settings labels, trailing ':' dropped, as string literals: nothing is
+ * written at run time, so the stream thread and the UI thread may both call
+ * ai_settings_label(). A native test compares each with settings_help.c. */
+static const struct { const char *key; const char *label; } k_labels[] = {
+    { "colour_scheme", "Colour Scheme" },
+    { "font", "Terminal Font" },
+    { "font_size", "Font Size" },
+    { "ai_font", "AI Assist Font" },
+    { "markdown_render_enabled", "Render AI markdown" },
+    { "ai_thinking_mode", "Thinking display" },
+    { "scrollback_lines", "Scrollback Lines" },
+    { "paste_delay_ms", "Paste Delay (ms)" },
+    { "paste_confirm", "Confirm before pasting" },
+    { "clear_erases_scrollback", "Let clear erase the scrollback" },
+    { "alt_screen_wheel", "Mouse wheel in full-screen programs" },
+    { "ssh_user_idle_timeout_mins", "Idle Timeout (mins)" },
+    { "open_session_manager_at_start", "Open Session Manager at startup" },
+    { "auto_connect", "Auto-connect at startup" },
+    { "auto_connect_session", "Session" },
+    { "log_format", "Log Name Format" },
+    { "debug_enabled", "Enable debugging" },
+    { "debug_include_content", "Include terminal content" },
+    { "debug_screenshot", "Save a screenshot with each issue mark" },
+    { "debug_recorder", "Keep recent detail for issue marks, at" },
+    { "debug_max_file_mb", "Max file size (MB)" },
+    { "debug_max_total_mb", "Keep at most (MB)" },
+    { "ai_runcmd_mode", "Commands as tool calls" },
+    { "ai_max_context_lines", "Max Terminal Lines" },
+    { "ai_tool_timeout_sec", "Tool approval timeout (seconds)" },
+    { "ai_tool_auto_rounds", "Automatic tool rounds" },
+    { "ai_policy_default", "Allowed" },
+    { "ai_fullscreen_typing", "Let the AI type at a prompt inside full-screen programs (tmux)" },
+    { "ai_save_reasoning", "Include thinking when saving a chat" },
+    { "ai_custom_model", "Model" },
+    { "ai_web_fetch_enabled", "Permit Web Fetch" },
+    { "ai_search_provider", "Search Engine" },
+    { "ai_max_search_results", "Max Results" },
+    { "voice_enabled", "Enable voice" },
+    { "voice_speech_engine", "Speech" },
+    { "voice_mode", "Mode" },
+    { "voice_auto_send", "Send automatically when I finish speaking" },
+    { "voice_conv_mute_speaking", "Mute the microphone while a reply is spoken" },
+    { "voice_ptt_key", "Push-to-talk key" },
+    { "voice_ptt_mode", "Key mode" },
+    { "voice_mic_gain_db", "Microphone gain" },
+    { "voice_mic_delay_ms", "Mic start delay (ms)" },
+    { "voice_pause_ms", "Pause before sending" },
+};
+
 const char *ai_settings_label(const AiSettingEntry *e)
 {
-    static char bufs[N_ENTRIES][96];
     if (!e) return "";
     if (e->own_label) return e->own_label;
-    const SettingsHelp *h = e->sh_id >= 0 ? settings_help_get(e->sh_id) : NULL;
-    if (!h || !h->label) return e->key;
-    ptrdiff_t idx = e - k_entries;
-    if (idx < 0 || (size_t)idx >= N_ENTRIES) return e->key;
-    char *b = bufs[idx];
-    (void)snprintf(b, sizeof bufs[0], "%s", h->label);
-    size_t l = strlen(b);
-    if (l > 0 && b[l - 1] == ':') b[l - 1] = '\0';
-    return b;
+    for (size_t i = 0; i < sizeof k_labels / sizeof k_labels[0]; i++)
+        if (strcmp(k_labels[i].key, e->key) == 0) return k_labels[i].label;
+    return e->key;
 }
 
 /* ---- Get, set, equal, text ------------------------------------------------ */

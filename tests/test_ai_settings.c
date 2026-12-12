@@ -75,7 +75,10 @@ int test_ais_complete(void)
         }
         ASSERT_TRUE(allow[i].desc != NULL && allow[i].desc[0]);
         ASSERT_TRUE(allow[i].tier_up < AIS_TIER_N && allow[i].tier_down < AIS_TIER_N);
-        if (allow[i].tier_up == AIS_TIER_C || allow[i].tier_down == AIS_TIER_C)
+        int any_c = allow[i].tier_up == AIS_TIER_C || allow[i].tier_down == AIS_TIER_C;
+        for (int t = 0; allow[i].tier_to && t < allow[i].n_tokens; t++)
+            if (allow[i].tier_to[t] == AIS_TIER_C) any_c = 1;
+        if (any_c)
             ASSERT_TRUE(allow[i].widens != NULL && allow[i].widens[0]);
         for (size_t j = i + 1; j < nallow; j++) ASSERT_TRUE(strcmp(allow[i].key, allow[j].key) != 0);
     }
