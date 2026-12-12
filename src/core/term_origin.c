@@ -2,7 +2,7 @@
 #include "unicode_width.h"
 #include <string.h>
 
-#define ORIGIN_CHECK_MAX 16
+#define ORIGIN_CHECK_MAX TERM_ORIGIN_CP
 
 /* The primary ring: the live one, or the saved one while the alternate screen
  * is up. */
@@ -107,30 +107,82 @@ static int cmd_codepoints(const char *cmd, uint32_t out[ORIGIN_CHECK_MAX])
     return n;
 }
 
-/* Do rows [top, bot]'s counted cells contain want[0..n) contiguously? (KMP) */
-static bool rows_show(const OriginRing *g, int top, int bot, const uint32_t *want, int n)
+/* Does the run [top, bot] show want[0..n) as the command? The counted cells
+ * of the rows are read in order (KMP). The match must either (a) start on the
+ * top row at or after counted cell `pre` (the stamp column: the echo, not the
+ * prompt), or (b) for a command of 4 or more codepoints, end at the run's last
+ * counted cell (a line the editor redrew shifted, under a shorter prompt). */
+static bool run_shows(const OriginRing *g, int top, int bot, const uint32_t *want, int n,
+                      int pre)
 {
+    if (n <= 0) return false;
     int fail[ORIGIN_CHECK_MAX] = {0};
     for (int i = 1, k = 0; i < n; i++) {
         while (k > 0 && want[i] != want[k]) k = fail[k - 1];
         if (want[i] == want[k]) k++;
         fail[i] = k;
     }
-    int matched = 0;
+    int matched = 0, idx = 0, top_cnt = 0, last_end = -1;
+    bool start_ok = false;
     for (int i = top; i <= bot; i++) {
         const TermRow *r = ring_at(g, i);
-        if (!r || !r->cells) continue;
-        for (int c = 0; c < r->len; c++) {
-            uint32_t cp = r->cells[c].codepoint;
-            if (!cell_counts(cp)) continue;
-            while (matched > 0 && cp != want[matched]) matched = fail[matched - 1];
-            if (cp == want[matched] && ++matched == n) return true;
+        if (r && r->cells) {
+            for (int c = 0; c < r->len; c++) {
+                uint32_t cp = r->cells[c].codepoint;
+                if (!cell_counts(cp)) continue;
+                while (matched > 0 && cp != want[matched]) matched = fail[matched - 1];
+                if (cp == want[matched]) matched++;
+                if (matched == n) {
+                    int s = idx - n + 1;
+                    last_end = idx;
+                    /* On the top row the count is still running: every cell so
+                     * far is on it. Later, a start before top_cnt is on it. */
+                    if (s >= pre && (i == top || s < top_cnt)) start_ok = true;
+                    matched = fail[n - 1];
+                }
+                idx++;
+            }
         }
+        if (i == top) top_cnt = idx;
     }
-    return false;
+    return start_ok || (n >= 4 && last_end == idx - 1);
 }
 
-uint16_t term_origin_stamp(Terminal *t)
+/* Rows carrying `id` that are continuation rows of a wrap (TermRow.wrapped)
+ * extend a run upward from i; the run is its top row plus only the contiguous
+ * continuation rows below it (review of 2026-12-12). */
+static int run_top(const OriginRing *g, int i, uint16_t id)
+{
+    while (i > 0) {
+        const TermRow *r = ring_at(g, i);
+        if (!r || !r->wrapped || id_at(g, i - 1) != id) break;
+        i--;
+    }
+    return i;
+}
+
+static int run_bottom(const OriginRing *g, int i, uint16_t id)
+{
+    while (i + 1 < g->count) {
+        const TermRow *r = ring_at(g, i + 1);
+        if (!r || !r->wrapped || r->origin != id) break;
+        i++;
+    }
+    return i;
+}
+
+/* Remove `id` from every primary-ring row outside [keep_top, keep_bot]
+ * (keep_top > keep_bot keeps none). */
+static void clear_id_outside(const OriginRing *g, uint16_t id, int keep_top, int keep_bot)
+{
+    for (int i = 0; i < g->count; i++) {
+        if (i >= keep_top && i <= keep_bot) continue;
+        TermRow *r = ring_at(g, i);
+        if (r && r->origin == id) { r->origin = 0; r->dirty = true; }
+    }
+}
+
+uint16_t term_origin_stamp(Terminal *t, const char *cmd)
 {
     if (!t) return 0;
     if (t->origin_open != 0) term_origin_seal(t, NULL);
@@ -140,9 +192,14 @@ uint16_t term_origin_stamp(Terminal *t)
     t->origin_next = (uint16_t)(id == 65535u ? 1u : id + 1u);
     TermRow *row = t->lines[term_screen_to_phys(t, t->cursor.row)];
     if (!row) return 0;
+    int pre = 0;
+    for (int c = 0; c < row->len && c < t->cursor.col; c++)
+        if (cell_counts(row->cells[c].codepoint)) pre++;
     row->origin = id;
     row->dirty = true;
     t->origin_open = id;
+    t->origin_pre = (uint16_t)pre;
+    t->origin_ncp = cmd ? cmd_codepoints(cmd, t->origin_cp) : 0;
     return id;
 }
 
@@ -158,21 +215,21 @@ void term_origin_seal(Terminal *t, const char *cmd)
     int bot = -1;
     for (int i = cur; i >= 0; i--)
         if (id_at(&g, i) == id) { bot = i; break; }
-    if (bot < 0) return;
-    int top = bot;
-    while (top > 0 && id_at(&g, top - 1) == id) top--;
-
-    uint32_t want[ORIGIN_CHECK_MAX];
-    if (cmd) {
-        int n = cmd_codepoints(cmd, want);
-        if (n == 0 || !rows_show(&g, top, bot, want, n)) {
-            for (int i = top; i <= bot; i++) {
-                TermRow *r = ring_at(&g, i);
-                if (r) { r->origin = 0; r->dirty = true; }
-            }
-            return;
-        }
+    if (bot < 0) {                    /* not found: nothing verified, nothing drawn */
+        clear_id_outside(&g, id, 1, 0);
+        return;
     }
+    int top = run_top(&g, bot, id);
+    bot = run_bottom(&g, bot, id);
+
+    /* No command to check against: nothing verified, nothing drawn. */
+    uint32_t want[ORIGIN_CHECK_MAX];
+    int n = cmd ? cmd_codepoints(cmd, want) : 0;
+    if (n == 0 || !run_shows(&g, top, bot, want, n, t->origin_pre)) {
+        clear_id_outside(&g, id, 1, 0);
+        return;
+    }
+    clear_id_outside(&g, id, top, bot);
     TermOriginSeal *slot = &t->origin_seals[id % TERM_ORIGIN_SEALS];
     slot->id = id;
     slot->print = rows_print(&g, top, bot);
@@ -192,16 +249,20 @@ int term_origin_view_runs(const Terminal *t, TermOriginRun *out, int max)
         int e = r;
         while (e + 1 < t->rows) {
             int l2 = term_view_to_logical(t, e + 1);
-            if (l2 >= g.count || id_at(&g, l2) != id) break;
+            const TermRow *r2 = l2 < g.count ? ring_at(&g, l2) : NULL;
+            if (!r2 || r2->origin != id || !r2->wrapped) break;
             e++;
         }
-        int ltop = term_view_to_logical(t, r);
-        int lbot = term_view_to_logical(t, e);
-        while (ltop > 0 && id_at(&g, ltop - 1) == id) ltop--;
-        while (lbot + 1 < g.count && id_at(&g, lbot + 1) == id) lbot++;
+        int ltop = run_top(&g, term_view_to_logical(t, r), id);
+        int lbot = run_bottom(&g, term_view_to_logical(t, e), id);
         const TermOriginSeal *slot = &t->origin_seals[id % TERM_ORIGIN_SEALS];
-        bool show = id == t->origin_open || slot->id != id
-                 || slot->print == rows_print(&g, ltop, lbot);
+        bool show;
+        if (id == t->origin_open)
+            show = run_shows(&g, ltop, lbot, t->origin_cp, t->origin_ncp, t->origin_pre);
+        else if (slot->id == id)
+            show = slot->print == rows_print(&g, ltop, lbot);
+        else    /* the slot was reused: kept only in history, where rows no longer change */
+            show = lbot < g.count - t->rows;
         if (show) {
             out[n].id = id;
             out[n].first_row = r;
@@ -223,6 +284,10 @@ void term_origin_on_wrap(const Terminal *t, const TermRow *from, TermRow *to)
 
 void term_origin_on_erase(const Terminal *t, TermRow *row, bool clear_open)
 {
-    if (row && (clear_open || row->origin != t->origin_open))
+    /* An open id stays on a row that is not a continuation: a transient prompt
+     * repaints the stamped row. A continuation row erased whole is no longer
+     * one, so it loses the open id too (a redraw that wraps again carries it
+     * back). */
+    if (row && (clear_open || row->origin != t->origin_open || row->wrapped))
         row->origin = 0;
 }
