@@ -77,6 +77,7 @@ typedef struct Settings {
     int  ai_max_context_lines;       /* terminal lines sent to the AI; 1-50000, default 1000 */
     int  ai_tool_timeout_sec;        /* seconds a tool approval card waits before it expires; 15-3600 or 0 for never, default 60 */
     int  ai_tool_auto_rounds;        /* automatic tool rounds before a call asks again; 1-20, default 3 */
+    int  ai_settings_tool_enabled;   /* "ai_settings_tool_enabled" (JSON bool): 1 = the AI is offered get_settings and change_settings, default on (also when the file lacks it); never changeable by the AI */
     int  auto_connect;                       /* connect at startup: 0 = off (default) */
     char auto_connect_session[CFG_STR_MAX];  /* session name (or host) to auto-connect */
     int  paste_confirm;                  /* confirm before pasting: 1 = on (default) */

@@ -490,6 +490,11 @@ int test_config_report_lists_missing_keys_in_order(void);
 int test_config_fullscreen_typing_default_on(void);
 int test_config_fullscreen_typing_roundtrip(void);
 int test_config_fullscreen_typing_missing_is_reported(void);
+int test_config_settings_tool_default_on(void);
+int test_config_settings_tool_roundtrip(void);
+int test_config_settings_tool_missing_reported_on(void);
+int test_settings_help_settings_tool_entry(void);
+int test_notice_upgrade_settings_tool_line(void);
 int test_config_alt_screen_wheel_default_nothing(void);
 int test_config_alt_screen_wheel_roundtrip(void);
 int test_config_alt_screen_wheel_missing_is_reported(void);
@@ -6485,6 +6490,9 @@ int main(void) {
     failed += test_config_fullscreen_typing_default_on();
     failed += test_config_fullscreen_typing_roundtrip();
     failed += test_config_fullscreen_typing_missing_is_reported();
+    failed += test_config_settings_tool_default_on();
+    failed += test_config_settings_tool_roundtrip();
+    failed += test_config_settings_tool_missing_reported_on();
     failed += test_config_alt_screen_wheel_default_nothing();
     failed += test_config_alt_screen_wheel_roundtrip();
     failed += test_config_alt_screen_wheel_missing_is_reported();
@@ -10746,6 +10754,7 @@ int main(void) {
     failed += test_settings_help_speech_both_modes();
     failed += test_settings_help_voice_mute_text();
     failed += test_settings_help_alt_wheel_entry();
+    failed += test_settings_help_settings_tool_entry();
 
     printf("\n--- Design System: scale & type ---\n");
     failed += test_ns_scale_identity_at_96();
@@ -11809,6 +11818,7 @@ int main(void) {
         failed += test_notice_upgrade_other_keys_and_none();
         failed += test_notice_upgrade_caps_items();
         failed += test_notice_upgrade_fullscreen_typing_item();
+        failed += test_notice_upgrade_settings_tool_line();
         failed += test_notice_upgrade_save_reasoning_item();
         failed += test_notice_upgrade_voice_tts_base_line();
         failed += test_notice_save_thinking_ask_text();
