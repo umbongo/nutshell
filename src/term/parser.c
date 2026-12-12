@@ -673,7 +673,10 @@ static void handle_csi(Terminal *term, char final, bool after_home) {
                     int est = row_erase_start(cr0, term->cols, term->cursor.col);
                     row_erase(term, cr0, term->cursor.col, term->cols);
                     row_erase_tail_len(cr0, term->cursor.col);
-                    if (est == 0) cr0->wrapped = false;   /* whole row erased */
+                    if (est == 0) {                       /* whole row erased */
+                        if (cr0->wrapped) term_origin_on_erase(term, cr0, true);
+                        cr0->wrapped = false;
+                    }
                     cr0->dirty = true;
                 }
                 for (int r = term->cursor.row + 1; r < term->rows; r++) {
@@ -683,7 +686,7 @@ static void handle_csi(Terminal *term, char final, bool after_home) {
                         rr->len = 0;
                         rr->wrapped = false;
                         rr->dirty = true;
-                        term_origin_on_erase(term, rr, wipe0);
+                        term_origin_on_erase(term, rr, true);
                     }
                 }
                 if (wipe0) {
@@ -701,7 +704,7 @@ static void handle_csi(Terminal *term, char final, bool after_home) {
                         rr->len = 0;
                         rr->wrapped = false;
                         rr->dirty = true;
-                        term_origin_on_erase(term, rr, false);
+                        term_origin_on_erase(term, rr, true);
                     }
                 }
                 TermRow *cr1 = get_screen_row(term, term->cursor.row);
@@ -715,7 +718,10 @@ static void handle_csi(Terminal *term, char final, bool after_home) {
                     if (cc > term->cols - 1) cc = term->cols - 1;
                     int eff1 = row_erase(term, cr1, 0, cc + 1);
                     row_erase_head_len(cr1, eff1 - 1);
-                    if (eff1 >= term->cols) cr1->wrapped = false;    /* whole row erased */
+                    if (eff1 >= term->cols) {                        /* whole row erased */
+                        if (cr1->wrapped) term_origin_on_erase(term, cr1, true);
+                        cr1->wrapped = false;
+                    }
                     cr1->dirty = true;
                 }
             } else if (n == 2) {
@@ -768,7 +774,10 @@ static void handle_csi(Terminal *term, char final, bool after_home) {
                  * to the last column. Cursor motion never touches the flag -- readline moves
                  * onto a continuation row with a bare LF and back with CUU. */
                 if (n == 2 || (n == 0 && est == 0)
-                    || (n == 1 && eff >= term->cols)) row->wrapped = false;
+                    || (n == 1 && eff >= term->cols)) {
+                    if (row->wrapped) term_origin_on_erase(term, row, true);
+                    row->wrapped = false;
+                }
                 row->dirty = true;
             }
             break;

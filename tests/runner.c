@@ -5547,6 +5547,9 @@ int test_origin_reflow_empty_marked_row(void);
 int test_origin_reflow_wide_pair(void);
 int test_origin_reflow_alt_up_keeps_primary(void);
 int test_origin_resize_fixture_keeps_print(void);
+int test_origin_lost_continuation_ed0(void);
+int test_origin_lost_continuation_el_col0(void);
+int test_origin_runs_end_at_non_continuation(void);
 /* test_term_anchor.c */
 int test_anchor_default_is_bottom(void);
 int test_anchor_top_grow_cursor_bottom(void);
@@ -11996,6 +11999,9 @@ int main(void) {
     failed += test_origin_reflow_wide_pair();
     failed += test_origin_reflow_alt_up_keeps_primary();
     failed += test_origin_resize_fixture_keeps_print();
+    failed += test_origin_lost_continuation_ed0();
+    failed += test_origin_lost_continuation_el_col0();
+    failed += test_origin_runs_end_at_non_continuation();
 
     printf("\nTests Run: %d, Failed: %d, Skipped: %d\n", _tf_run, _tf_failed, _tf_skipped);
     return failed > 0;

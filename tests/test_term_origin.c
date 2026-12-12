@@ -240,10 +240,14 @@ int test_origin_erase_ed0_ed1_clear_other_rows(void)
     feed(t, "\x1b[1J");
     ASSERT_EQ(screen_row(t, 0)->origin, 0);
     ASSERT_EQ(screen_row(t, 2)->origin, id);
-    /* An open id on a row below the cursor is kept. */
+    /* An open id on a row below the cursor goes too (review of 2026-12-12):
+     * what the erase left there is not the echo. */
     screen_row(t, 3)->origin = id;
     feed(t, "\x1b[J");
-    ASSERT_EQ(screen_row(t, 3)->origin, id);
+    ASSERT_EQ(screen_row(t, 3)->origin, 0);
+    screen_row(t, 1)->origin = id;
+    feed(t, "\x1b[1J");
+    ASSERT_EQ(screen_row(t, 1)->origin, 0);
     term_free(t);
     TEST_END();
 }
@@ -613,11 +617,11 @@ int test_origin_reused_id_old_row_hidden(void)
     uint16_t two = run_cycle(t, "echo two", 2, "echo two");
     ASSERT_EQ(one, 9);
     ASSERT_EQ(two, 9);
-    ASSERT_EQ(screen_row(t, 0)->origin, 9);
+    /* The seal of the second run took the id off the old rows outside it. */
+    ASSERT_EQ(screen_row(t, 0)->origin, 0);
     TermOriginRun runs[MAXRUNS];
     ASSERT_EQ(runs_of(t, runs), 1);
     ASSERT_EQ(runs[0].first_row, 3);
-    ASSERT_EQ(screen_row(t, 0)->origin, 9);   /* hidden, not cleared */
     term_free(t);
     TEST_END();
 }
@@ -761,9 +765,12 @@ int test_origin_reflow_top_straddle_keeps_both_halves(void)
     ASSERT_EQ(screen_row(t, 0)->origin, id);
     ASSERT_TRUE(term_resize(t, 5, 25));
     ASSERT_EQ(ring_count(t, id), 2);
+    /* The reflow splits a line at the old screen top (the second half is no
+     * continuation any more), so each half is its own run and neither has
+     * the stored print: no bar. A lost bar is accepted (review of 2026-12-12);
+     * a half drawn as if it were the whole command is not. */
     TermOriginRun runs[MAXRUNS];
-    ASSERT_EQ(runs_of(t, runs), 1);
-    ASSERT_EQ(runs[0].id, id);
+    ASSERT_EQ(runs_of(t, runs), 0);
     term_free(t);
     TEST_END();
 }
@@ -887,5 +894,64 @@ int test_origin_resize_fixture_keeps_print(void)
     }
     term_free(t);
     free(bytes);
+    TEST_END();
+}
+
+/* ---- Review of 2026-12-12 ---------------------------------------------- */
+
+/* A 20-column prompt whose echo wraps onto the next row, redrawn on Enter as
+ * a shorter line in the first row; `tail` erases the old second row. Returns
+ * the id; the cursor then goes down, prints output and a prompt, and seals. */
+static uint16_t redraw_run(Terminal *t, const char *tail)
+{
+    feed_n(t, 'p', 18);
+    feed(t, "$ ");
+    uint16_t id = term_origin_stamp(t);
+    feed(t, "git status");                       /* wraps: row 1 is the echo */
+    feed(t, "\x1b[1A\r\x1b[K$ git status");      /* redraw, fits in row 0 */
+    feed(t, tail);
+    feed(t, "\n\rtotal 48\r\n$ ");
+    term_origin_seal(t, "git status");
+    return id;
+}
+
+int test_origin_lost_continuation_ed0(void)
+{
+    TEST_BEGIN();
+    Terminal *t = term_init(6, 20, 10);
+    uint16_t id = redraw_run(t, "\x1b[J");
+    ASSERT_EQ(screen_row(t, 0)->origin, id);
+    ASSERT_EQ(screen_row(t, 1)->origin, 0);      /* the output row */
+    ASSERT_EQ(ring_count(t, id), 1);
+    term_free(t);
+    TEST_END();
+}
+
+int test_origin_lost_continuation_el_col0(void)
+{
+    TEST_BEGIN();
+    Terminal *t = term_init(6, 20, 10);
+    /* No ED: the editor moves down and blanks the old row with EL at column 0. */
+    uint16_t id = redraw_run(t, "\n\r\x1b[K\x1b[1A");
+    ASSERT_EQ(screen_row(t, 0)->origin, id);
+    ASSERT_EQ(screen_row(t, 1)->origin, 0);
+    ASSERT_EQ(ring_count(t, id), 1);
+    term_free(t);
+    TEST_END();
+}
+
+int test_origin_runs_end_at_non_continuation(void)
+{
+    TEST_BEGIN();
+    Terminal *t = term_init(10, 40, 50);
+    uint16_t id = run_cycle(t, "ls", 3, "ls");
+    ASSERT_EQ(ring_count(t, id), 1);
+    /* A stale row below with the same id and no wrap flag is not part of it. */
+    screen_row(t, 1)->origin = id;
+    TermOriginRun runs[MAXRUNS];
+    ASSERT_EQ(runs_of(t, runs), 1);
+    ASSERT_EQ(runs[0].first_row, 0);
+    ASSERT_EQ(runs[0].last_row, 0);
+    term_free(t);
     TEST_END();
 }

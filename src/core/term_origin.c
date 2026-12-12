@@ -130,6 +130,40 @@ static bool rows_show(const OriginRing *g, int top, int bot, const uint32_t *wan
     return false;
 }
 
+/* Rows carrying `id` that are continuation rows of a wrap (TermRow.wrapped)
+ * extend a run upward from i; the run is its top row plus only the contiguous
+ * continuation rows below it (review of 2026-12-12). */
+static int run_top(const OriginRing *g, int i, uint16_t id)
+{
+    while (i > 0) {
+        const TermRow *r = ring_at(g, i);
+        if (!r || !r->wrapped || id_at(g, i - 1) != id) break;
+        i--;
+    }
+    return i;
+}
+
+static int run_bottom(const OriginRing *g, int i, uint16_t id)
+{
+    while (i + 1 < g->count) {
+        const TermRow *r = ring_at(g, i + 1);
+        if (!r || !r->wrapped || r->origin != id) break;
+        i++;
+    }
+    return i;
+}
+
+/* Remove `id` from every primary-ring row outside [keep_top, keep_bot]
+ * (keep_top > keep_bot keeps none). */
+static void clear_id_outside(const OriginRing *g, uint16_t id, int keep_top, int keep_bot)
+{
+    for (int i = 0; i < g->count; i++) {
+        if (i >= keep_top && i <= keep_bot) continue;
+        TermRow *r = ring_at(g, i);
+        if (r && r->origin == id) { r->origin = 0; r->dirty = true; }
+    }
+}
+
 uint16_t term_origin_stamp(Terminal *t)
 {
     if (!t) return 0;
@@ -159,8 +193,8 @@ void term_origin_seal(Terminal *t, const char *cmd)
     for (int i = cur; i >= 0; i--)
         if (id_at(&g, i) == id) { bot = i; break; }
     if (bot < 0) return;
-    int top = bot;
-    while (top > 0 && id_at(&g, top - 1) == id) top--;
+    int top = run_top(&g, bot, id);
+    bot = run_bottom(&g, bot, id);
 
     uint32_t want[ORIGIN_CHECK_MAX];
     if (cmd) {
@@ -173,6 +207,7 @@ void term_origin_seal(Terminal *t, const char *cmd)
             return;
         }
     }
+    clear_id_outside(&g, id, top, bot);
     TermOriginSeal *slot = &t->origin_seals[id % TERM_ORIGIN_SEALS];
     slot->id = id;
     slot->print = rows_print(&g, top, bot);
@@ -192,13 +227,12 @@ int term_origin_view_runs(const Terminal *t, TermOriginRun *out, int max)
         int e = r;
         while (e + 1 < t->rows) {
             int l2 = term_view_to_logical(t, e + 1);
-            if (l2 >= g.count || id_at(&g, l2) != id) break;
+            const TermRow *r2 = l2 < g.count ? ring_at(&g, l2) : NULL;
+            if (!r2 || r2->origin != id || !r2->wrapped) break;
             e++;
         }
-        int ltop = term_view_to_logical(t, r);
-        int lbot = term_view_to_logical(t, e);
-        while (ltop > 0 && id_at(&g, ltop - 1) == id) ltop--;
-        while (lbot + 1 < g.count && id_at(&g, lbot + 1) == id) lbot++;
+        int ltop = run_top(&g, term_view_to_logical(t, r), id);
+        int lbot = run_bottom(&g, term_view_to_logical(t, e), id);
         const TermOriginSeal *slot = &t->origin_seals[id % TERM_ORIGIN_SEALS];
         bool show = id == t->origin_open || slot->id != id
                  || slot->print == rows_print(&g, ltop, lbot);
