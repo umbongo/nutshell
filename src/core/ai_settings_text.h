@@ -93,6 +93,11 @@ int ai_settings_not_applied_row(const AiSettingsPlan *p, char *out, size_t cap);
 
 #define AIS_UNDO_RECS_MAX 16
 
+/* The room for a call's "Not changed" and "Not applied" rows: they are kept whole in the
+ * record. Worst case, eight changes of at most 2 + a 45-character label + " (" + a reason
+ * of 159 + ")" each, or a never-changeable key's longer wording, is under 1,800. */
+#define AIS_ROW_TEXT_MAX 2048
+
 typedef struct {
     char call_id[AI_TOOL_ID_MAX];   /* the provider's id of the call: it only says where the row
                                      * goes in the conversation on a rebuild (it may repeat, or be
@@ -104,8 +109,8 @@ typedef struct {
     int used;   /* set by the caller after it has applied the Undo */
     char done_text[400];    /* the row's words after Undo (set by the caller with `used`),
                              * so a rebuilt row says what Undo did */
-    char refused_text[400];     /* the "Not changed: ..." line of the call ("" none) */
-    char not_applied_text[400]; /* the "Not applied: ..." row of the call ("" none) */
+    char refused_text[AIS_ROW_TEXT_MAX];     /* the "Not changed: ..." line of the call ("" none) */
+    char not_applied_text[AIS_ROW_TEXT_MAX]; /* the "Not applied: ..." row of the call ("" none) */
     int not_saved;              /* 1: the "Applied but not saved" row follows */
 } AiSettingsUndoRec;
 

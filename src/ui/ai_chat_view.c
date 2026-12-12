@@ -196,7 +196,7 @@ void ai_chat_rebuild_display(AiChatData *d)
      * (the button only while the record is unused), then its refused line, "Not
      * applied" row and "Applied but not saved" row, each call's rows in one group. */
     enum { SROWS_MAX = AIS_UNDO_RECS_MAX * 4 };
-    static char srow_text[SROWS_MAX][1024];   /* UI thread only */
+    static char srow_text[SROWS_MAX][AIS_ROW_TEXT_MAX];   /* UI thread only */
     static char srow_key[AIS_UNDO_RECS_MAX][48];
     ChatRebuildSettingsRow srows[SROWS_MAX];
     int n_srows = 0;

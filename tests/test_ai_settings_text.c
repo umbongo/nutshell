@@ -1275,3 +1275,105 @@ int test_ais_call_record_status_rows(void)
     }
     TEST_END();
 }
+
+/* Review of e942010, F4: a call that only refused or did not apply takes a slot for its
+ * status rows, but 16 of them never push out a record that still has an Undo. */
+int test_ais_undo_log_refuse_only_calls_keep_the_undo_record(void)
+{
+    TEST_BEGIN();
+    Settings *s = t_settings();
+    AiSettingsUndoLog *log = (AiSettingsUndoLog *)calloc(1, sizeof *log);
+    ASSERT_NOT_NULL(s);
+    ASSERT_NOT_NULL(log);
+    if (s && log) {
+        set_i(s, "font_size", 10);
+        AiSettingsPlan p;
+        ASSERT_EQ(t_plan("{\"changes\":[{\"key\":\"font_size\",\"value\":14}]}", s,
+                         cmd_policy_default(), &p), 1);
+        mark_applied(&p);
+        ASSERT_EQ(ai_settings_undo_record(log, "keep", &p), 1);
+        const unsigned keep_serial = log->recs[0].serial;
+        AiSettingsPlan q;
+        (void)t_plan("{\"changes\":[{\"key\":\"ai_provider\",\"value\":\"openai\"}]}", s,
+                     cmd_policy_default(), &q);   /* refused: nothing left to apply */
+        char id[32];
+        for (int i = 0; i < AIS_UNDO_RECS_MAX; i++) {
+            snprintf(id, sizeof id, "refused-%d", i);
+            ASSERT_NOT_NULL(ai_settings_call_record(log, id, &q, 0));
+        }
+        ASSERT_EQ(log->n, AIS_UNDO_RECS_MAX);
+        AiSettingsUndoRec *r = ai_settings_undo_find_serial(log, keep_serial);
+        ASSERT_NOT_NULL(r);
+        if (r) {
+            ASSERT_EQ(r->n, 1);
+            ASSERT_STR_EQ(r->call_id, "keep");
+        }
+        /* the oldest refuse-only record went, the newest stays */
+        ASSERT_NULL(ai_settings_undo_find(log, "refused-0"));
+        ASSERT_NOT_NULL(ai_settings_undo_find(log, "refused-15"));
+        free(log);
+        free(s);
+    }
+    TEST_END();
+}
+
+/* F5: the worst case of eight refused (or not applied) changes keeps its whole text. */
+int test_ais_status_rows_hold_eight_changes(void)
+{
+    TEST_BEGIN();
+    static const char *const keys[AIS_CHANGES_MAX] = {
+        "font_size", "paste_delay_ms", "scrollback_lines", "paste_confirm",
+        "clear_erases_scrollback", "alt_screen_wheel", "log_format", "ai_font"
+    };
+    AiSettingsPlan *p = (AiSettingsPlan *)calloc(1, sizeof *p);
+    AiSettingsUndoLog *log = (AiSettingsUndoLog *)calloc(1, sizeof *log);
+    ASSERT_NOT_NULL(p);
+    ASSERT_NOT_NULL(log);
+    if (p && log) {
+        char filler[160];
+        memset(filler, 'r', sizeof filler - 1);
+        filler[sizeof filler - 1] = '\0';
+        /* pass 0: refused, keys of no entry (echoed at their longest); pass 1: not applied */
+        for (int pass = 0; pass < 2; pass++) {
+            memset(p, 0, sizeof *p);
+            p->n = AIS_CHANGES_MAX;
+            for (int i = 0; i < AIS_CHANGES_MAX; i++) {
+                AiSettingsPlanItem *it = &p->items[i];
+                if (pass == 0) {
+                    snprintf(it->key, sizeof it->key, "unknown_key_number_%d_with_a_very_long_name", i);
+                    it->outcome = AIS_OUT_REFUSED;
+                } else {
+                    snprintf(it->key, sizeof it->key, "%s", keys[i]);
+                    it->e = ai_settings_find(keys[i]);
+                    it->outcome = AIS_OUT_NOT_APPLIED;
+                }
+                memcpy(it->reason, filler, sizeof filler);
+                it->reason[0] = (char)('A' + i);
+            }
+            char row[AIS_ROW_TEXT_MAX];
+            int w = pass == 0 ? ai_settings_refused_line(p, row, sizeof row)
+                              : ai_settings_not_applied_row(p, row, sizeof row);
+            ASSERT_TRUE(w > 1000);
+            /* every one of the eight segments is there, uncut, and the text ends whole */
+            for (int i = 0; i < AIS_CHANGES_MAX; i++) {
+                char want[8];
+                snprintf(want, sizeof want, "(%c", 'A' + i);
+                if (pass == 1) { ASSERT_TRUE(has(row, want)); }
+                else           { ASSERT_TRUE(strchr(row, 'A' + i) != NULL); }
+            }
+            ASSERT_TRUE(w > 0 && row[w - 1] == ')');
+            ASSERT_TRUE(strstr(row, "...") == NULL);
+            /* the record keeps it whole too */
+            AiSettingsUndoRec *r = ai_settings_call_record(log, "big", p, 0);
+            ASSERT_NOT_NULL(r);
+            if (r) {
+                char got[AIS_ROW_TEXT_MAX];
+                ASSERT_EQ(ai_settings_rec_extra_row(r, pass, got, sizeof got), w);
+                ASSERT_STR_EQ(got, row);
+            }
+        }
+        free(log);
+        free(p);
+    }
+    TEST_END();
+}

@@ -553,7 +553,7 @@ int ai_settings_refused_line(const AiSettingsPlan *p, char *out, size_t cap)
     if (!out || cap == 0) return 0;
     out[0] = '\0';
     if (!p) return 0;
-    char buf[1024];
+    char buf[AIS_ROW_TEXT_MAX];
     Out o;
     out_init(&o, buf, sizeof buf);
     if (p->refused_all) {
@@ -584,8 +584,7 @@ int ai_settings_refused_line(const AiSettingsPlan *p, char *out, size_t cap)
         }
         if (first) return 0;
     }
-    (void)snprintf(out, cap, "%s", buf);
-    return (int)strlen(out);
+    return cut_copy(out, cap, buf);
 }
 
 int ai_settings_not_applied_row(const AiSettingsPlan *p, char *out, size_t cap)
@@ -593,7 +592,7 @@ int ai_settings_not_applied_row(const AiSettingsPlan *p, char *out, size_t cap)
     if (!out || cap == 0) return 0;
     out[0] = '\0';
     if (!p) return 0;
-    char buf[1024];
+    char buf[AIS_ROW_TEXT_MAX];
     Out o;
     out_init(&o, buf, sizeof buf);
     int first = 1;
@@ -640,7 +639,13 @@ unsigned ai_settings_undo_key_serial(const char *key)
 static AiSettingsUndoRec *log_new_rec(AiSettingsUndoLog *log, const char *call_id)
 {
     if (log->n >= AIS_UNDO_RECS_MAX) {
-        memmove(&log->recs[0], &log->recs[1], sizeof log->recs[0] * (AIS_UNDO_RECS_MAX - 1));
+        /* The slot to give up: the oldest record with no Undo left to offer (it only keeps
+         * its status rows, or its Undo is used), else the oldest of all. */
+        int drop = 0;
+        for (int i = 0; i < log->n; i++)
+            if (log->recs[i].n == 0 || log->recs[i].used) { drop = i; break; }
+        memmove(&log->recs[drop], &log->recs[drop + 1],
+                sizeof log->recs[0] * (size_t)(AIS_UNDO_RECS_MAX - 1 - drop));
         log->n = AIS_UNDO_RECS_MAX - 1;
     }
     AiSettingsUndoRec *r = &log->recs[log->n++];
