@@ -57,7 +57,7 @@ typedef struct {
 /* A sealed command id and the print of its rows' text (term_origin.c). */
 typedef struct {
     uint16_t id;
-    uint32_t print;
+    uint64_t print;
 } TermOriginSeal;
 #define TERM_ORIGIN_SEALS 64
 #define TERM_ORIGIN_CP 16   /* codepoints of a command the check reads */
@@ -262,6 +262,8 @@ typedef struct {
      * when it was stamped, so the check can tell the echo from the prompt. */
     uint16_t origin_pre;
     int origin_ncp;                          /* kept codepoints of the command, 0..TERM_ORIGIN_CP */
+    int origin_len;                          /* all the command's counted codepoints */
+    uint64_t origin_hash;                    /* hash of all of them */
     uint32_t origin_cp[TERM_ORIGIN_CP];
     TermOriginSeal origin_seals[TERM_ORIGIN_SEALS];
 } Terminal;

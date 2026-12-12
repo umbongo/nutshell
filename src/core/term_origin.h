@@ -11,8 +11,10 @@
 
 /* Stamp the cursor row with a new id and make it the open one (any open id is
  * closed first, without approval). cmd, the command about to be sent, gives
- * the open run its check: its first 16 non-blank codepoints are kept, and the
- * run is drawn only while its rows show them (NULL: never drawn while open).
+ * the open run its check: the count and a hash of all its non-blank codepoints
+ * are kept, and the run is drawn only while its rows show the stamp's prompt
+ * cells and then exactly the command, nothing more (NULL: never drawn while
+ * open).
  * Returns the id, or 0 with nothing stamped when t is NULL, the alternate
  * screen is up or the cursor row is outside the screen. */
 uint16_t term_origin_stamp(Terminal *t, const char *cmd);
@@ -28,13 +30,13 @@ typedef struct {
     bool ends_here;
 } TermOriginRun;
 
-/* Close the open id. The run's rows must show the first 16 non-blank
- * codepoints of cmd (contiguously, in order); if so a print of their text is
+/* Close the open id. The run's counted cells must be the stamp's prompt cells
+ * on the top row and then exactly the command's non-blank codepoints (same
+ * count, same hash: no extra text before the stamp column or after the
+ * command, final review of 2026-12-12); if so a print of the run's text is
  * stored in slot id % TERM_ORIGIN_SEALS, otherwise the run's ids are removed.
- * The echo must start at or after the stamp column, or (4 or more codepoints)
- * end the run. cmd == NULL, no codepoints, a run not found or a failed check
- * remove the id from every row of the primary ring: nothing unverified is
- * ever drawn. */
+ * cmd == NULL, no codepoints, a run not found or a failed check remove the id
+ * from every row of the primary ring: nothing unverified is ever drawn. */
 void term_origin_seal(Terminal *t, const char *cmd);
 
 /* The runs to draw for the current view, in view order, at most max. A run is a

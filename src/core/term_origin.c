@@ -48,26 +48,30 @@ static bool cell_counts(uint32_t cp)
     return cp != 0 && cp != 0x20u && cp != TERM_CELL_CONT;
 }
 
-static uint32_t fnv_add(uint32_t h, uint32_t cp)
+/* A streaming 64-bit hash of codepoints. */
+typedef struct { uint64_t h; } OHash;
+static void oh_init(OHash *o) { o->h = 14695981039346656037ull; }
+static void oh_add(OHash *o, uint32_t cp)
 {
     for (int b = 0; b < 4; b++) {
-        h ^= (cp >> (8 * b)) & 0xFFu;
-        h *= 16777619u;
+        o->h ^= (cp >> (8 * b)) & 0xFFu;
+        o->h *= 1099511628211ull;
     }
-    return h;
 }
+static uint64_t oh_final(const OHash *o) { return o->h; }
 
-/* The print of logical rows [top, bot]. */
-static uint32_t rows_print(const OriginRing *g, int top, int bot)
+/* The print of logical rows [top, bot]: the hash of every counted cell. */
+static uint64_t rows_print(const OriginRing *g, int top, int bot)
 {
-    uint32_t h = 2166136261u;
+    OHash h;
+    oh_init(&h);
     for (int i = top; i <= bot; i++) {
         const TermRow *r = ring_at(g, i);
         if (!r || !r->cells) continue;
         for (int c = 0; c < r->len; c++)
-            if (cell_counts(r->cells[c].codepoint)) h = fnv_add(h, r->cells[c].codepoint);
+            if (cell_counts(r->cells[c].codepoint)) oh_add(&h, r->cells[c].codepoint);
     }
-    return h;
+    return oh_final(&h);
 }
 
 /* Decode one UTF-8 codepoint; an invalid byte is U+FFFD and takes one byte. */
@@ -94,58 +98,61 @@ static uint32_t utf8_next(const unsigned char **pp)
     return cp;
 }
 
-/* The command's first 16 non-blank codepoints; returns how many. */
-static int cmd_codepoints(const char *cmd, uint32_t out[ORIGIN_CHECK_MAX])
+/* What a command shows as: its non-blank codepoints. first[] keeps the first
+ * TERM_ORIGIN_CP of them, len counts all, hash covers all. */
+typedef struct {
+    uint32_t first[ORIGIN_CHECK_MAX];
+    int nfirst;
+    int len;
+    uint64_t hash;
+} CmdShape;
+
+static void cmd_shape(const char *cmd, CmdShape *out)
 {
-    int n = 0;
+    OHash h;
+    oh_init(&h);
+    out->nfirst = 0;
+    out->len = 0;
     const unsigned char *p = (const unsigned char *)cmd;
-    while (*p && n < ORIGIN_CHECK_MAX) {
+    while (p && *p) {
         uint32_t cp = utf8_next(&p);
         if (cp <= 0x20u || cp == 0x7Fu || uc_width(cp) == 0) continue;
-        out[n++] = cp;
+        if (out->nfirst < ORIGIN_CHECK_MAX) out->first[out->nfirst++] = cp;
+        out->len++;
+        oh_add(&h, cp);
     }
-    return n;
+    out->hash = oh_final(&h);
 }
 
-/* Does the run [top, bot] show want[0..n) as the command? The counted cells
- * of the rows are read in order (KMP). The match must either (a) start on the
- * top row at or after counted cell `pre` (the stamp column: the echo, not the
- * prompt), or (b) for a command of 4 or more codepoints, end at the run's last
- * counted cell (a line the editor redrew shifted, under a shorter prompt). */
-static bool run_shows(const OriginRing *g, int top, int bot, const uint32_t *want, int n,
-                      int pre)
+/* Do the run [top, bot]'s counted cells read as `pre` cells of prompt on the
+ * top row, then exactly the command and nothing else (exact equality, the final
+ * review of 2026-12-12): the same count and the same hash of every codepoint. */
+static bool run_equals(const OriginRing *g, int top, int bot, int pre, const CmdShape *want)
 {
-    if (n <= 0) return false;
-    int fail[ORIGIN_CHECK_MAX] = {0};
-    for (int i = 1, k = 0; i < n; i++) {
-        while (k > 0 && want[i] != want[k]) k = fail[k - 1];
-        if (want[i] == want[k]) k++;
-        fail[i] = k;
-    }
-    int matched = 0, idx = 0, top_cnt = 0, last_end = -1;
-    bool start_ok = false;
+    if (want->len <= 0) return false;
+    OHash h;
+    oh_init(&h);
+    int idx = 0;
     for (int i = top; i <= bot; i++) {
         const TermRow *r = ring_at(g, i);
         if (r && r->cells) {
             for (int c = 0; c < r->len; c++) {
                 uint32_t cp = r->cells[c].codepoint;
                 if (!cell_counts(cp)) continue;
-                while (matched > 0 && cp != want[matched]) matched = fail[matched - 1];
-                if (cp == want[matched]) matched++;
-                if (matched == n) {
-                    int s = idx - n + 1;
-                    last_end = idx;
-                    /* On the top row the count is still running: every cell so
-                     * far is on it. Later, a start before top_cnt is on it. */
-                    if (s >= pre && (i == top || s < top_cnt)) start_ok = true;
-                    matched = fail[n - 1];
+                if (idx >= pre) {
+                    int k = idx - pre;
+                    if (k >= want->len) return false;
+                    if (k < want->nfirst && cp != want->first[k]) return false;
+                    oh_add(&h, cp);
+                } else if (i != top) {
+                    return false;           /* the prompt is on the top row */
                 }
                 idx++;
             }
         }
-        if (i == top) top_cnt = idx;
+        if (i == top && idx < pre) return false;
     }
-    return start_ok || (n >= 4 && last_end == idx - 1);
+    return idx - pre == want->len && oh_final(&h) == want->hash;
 }
 
 /* Rows carrying `id` that are continuation rows of a wrap (TermRow.wrapped)
@@ -199,7 +206,12 @@ uint16_t term_origin_stamp(Terminal *t, const char *cmd)
     row->dirty = true;
     t->origin_open = id;
     t->origin_pre = (uint16_t)pre;
-    t->origin_ncp = cmd ? cmd_codepoints(cmd, t->origin_cp) : 0;
+    CmdShape sh;
+    cmd_shape(cmd, &sh);
+    t->origin_ncp = sh.nfirst;
+    memcpy(t->origin_cp, sh.first, sizeof sh.first);
+    t->origin_len = sh.len;
+    t->origin_hash = sh.hash;
     return id;
 }
 
@@ -223,9 +235,9 @@ void term_origin_seal(Terminal *t, const char *cmd)
     bot = run_bottom(&g, bot, id);
 
     /* No command to check against: nothing verified, nothing drawn. */
-    uint32_t want[ORIGIN_CHECK_MAX];
-    int n = cmd ? cmd_codepoints(cmd, want) : 0;
-    if (n == 0 || !run_shows(&g, top, bot, want, n, t->origin_pre)) {
+    CmdShape want;
+    cmd_shape(cmd, &want);
+    if (want.len == 0 || !run_equals(&g, top, bot, t->origin_pre, &want)) {
         clear_id_outside(&g, id, 1, 0);
         return;
     }
@@ -258,7 +270,14 @@ int term_origin_view_runs(const Terminal *t, TermOriginRun *out, int max)
         const TermOriginSeal *slot = &t->origin_seals[id % TERM_ORIGIN_SEALS];
         bool show;
         if (id == t->origin_open)
-            show = run_shows(&g, ltop, lbot, t->origin_cp, t->origin_ncp, t->origin_pre);
+        {
+            CmdShape open_cmd;
+            memcpy(open_cmd.first, t->origin_cp, sizeof open_cmd.first);
+            open_cmd.nfirst = t->origin_ncp;
+            open_cmd.len = t->origin_len;
+            open_cmd.hash = t->origin_hash;
+            show = run_equals(&g, ltop, lbot, t->origin_pre, &open_cmd);
+        }
         else if (slot->id == id)
             show = slot->print == rows_print(&g, ltop, lbot);
         else    /* the slot was reused: kept only in history, where rows no longer change */
