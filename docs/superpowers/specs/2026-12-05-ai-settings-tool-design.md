@@ -1,7 +1,7 @@
 # AI settings tool: design
 
 **Date**: 2026-12-05
-**Status**: DRAFT, for the maintainer's approval. Nothing is built until it is approved.
+**Status**: Approved by the maintainer on 2026-12-05 (merge of PR #141).
 **Author**: claude-opus-5-5. Written unattended, then revised the same day with the
 maintainer's answers to its questions (section 10). A decision the maintainer made is marked
 **Decided by the maintainer, 2026-12-05:**. The rest are still my own, marked
