@@ -130,7 +130,7 @@ uint8_t  origin_key[16];              /* the print key, random per terminal (ter
 struct { uint16_t id; uint32_t count; uint64_t print; } origin_seals[1024];   /* slot = id % 1024 */
 
 uint16_t term_origin_stamp(Terminal *t, const char *cmd); /* see 1 below */
-void     term_origin_seal(Terminal *t, const char *cmd); /* see 3 */
+void     term_origin_seal(Terminal *t); /* see 3: no text, the stamp's shape */
 int      term_origin_view_runs(const Terminal *t, TermOriginRun *out, int max); /* 4 */
 ```
 
@@ -166,17 +166,22 @@ int      term_origin_view_runs(const Terminal *t, TermOriginRun *out, int max); 
    - **Where the echo is, and exactly what (4)** (final review of 2026-12-12): the check is
      equality, never "contains". The run's counted cells (blanks, U+0020 and wide-cell
      continuations skipped, as the print counts them) must number `origin_pre` on the top row
-     (the prompt, still there and unshifted), then be exactly the command: the same count
+     (the prompt, still there and unshifted: its cells are compared as well, by a keyed hash the
+     stamp stored, `origin_pre_hash`), then be exactly the command: the same count
      (`origin_len`) and the same hash of every counted codepoint (also compared one by one
      with the kept first 16). Nothing may follow the command and nothing may be skipped. There
      is no fallback: a line the editor redraws shifted (a transient prompt) loses its bar. The
      prompt text alone never passes. This applies to an open run at paint time and at the seal
-     alike.
+     alike. The seal reads the stamp's stored shape (`origin_len`, `origin_hash`, the kept
+     codepoints), never text handed in again, so a command of any length keeps its bar and a
+     host that echoes only a head of it gets none (Fable review of f047c8b, F1, F2). A
+     combining mark on any cell of the run fails the check unless the command itself held a
+     zero-width codepoint (`origin_zw`).
    - **Sealed ids and erases (5)** (final review of 2026-12-12): on a row with a sealed (not
      open) id, any erase that removes at least one counted cell clears the id (EL, ED, ECH,
      and the cells ICH and DCH push or pull, a wide pair cut counting whole); so does a
-     character write that changes a cell's codepoint (and any insert-mode write, and a
-     combining mark attached). A write of the same codepoint to the same cell (a ConPTY repaint
+     character write that changes a cell's codepoint (and any insert-mode write, which also
+     clears it, and a combining mark attached). A write of the same codepoint to the same cell (a ConPTY repaint
      of identical text), and an erase that removes only blanks, keep it. A row erased whole
      loses a sealed id as before (EL 2, EL 0 from column 0, EL 1 over the whole written row,
      the cursor row of ED 0/1 when erased whole). The parser's cost is one compare of
@@ -185,7 +190,8 @@ int      term_origin_view_runs(const Terminal *t, TermOriginRun *out, int max); 
      slots of 16 bytes each, 16 KiB per terminal. A seal that overwrites a slot clears the
      evicted id from every row of the ring (one pass, once per eviction), and a stamp clears
      its fresh id from any old row that still carries it (ids wrap at 65535). The paint query
-     draws no run whose slot does not hold its id: history rows change on reflow, so a run is
+     draws no run whose slot does not hold its id (a hook or erase that clears one row of a
+     sealed run also zeroes that id's slot, so a reflow cannot bring it back, F3): history rows change on reflow, so a run is
      never drawn unchecked, in history or on screen. A reflowed run that no longer matches its
      print shows no bar.
    - **A keyed print (1 of the key rule)** (final review of 2026-12-12): the print and the
@@ -374,7 +380,8 @@ is not. These lose their bar: a transient prompt and any line the editor redraws
 multi-line command whose editor shows `> ` continuation rows (it never gets a bar); a line
 that shows more than the command (a prediction or the next typed command after it); a view
 taller than 64 marked runs, which draws the first 64; commands older than 1,024 AI commands,
-whose seal slots were reused.
+whose seal slots were reused; a combining mark the host adds to the echo (the check fails
+unless the command held one).
 
 ## 10. Testing
 

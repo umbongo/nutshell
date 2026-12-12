@@ -61,12 +61,14 @@ void term_origin_on_erase(Terminal *t, TermRow *row, bool clear_open);
  * parser tests row->origin != 0 first, so a row without an id costs one
  * compare). Each clears the id when the change reaches the row's text:
  *  - on_write: a character is stored at col; kept only when the cell already
- *    held the same codepoint (a repaint of identical text), or `inserted`
- *    shifted the row's cells;
+ *    held the same codepoint (a repaint of identical text) and `inserted` is
+ *    false: an insert-mode write shifts the row's cells and clears the id;
  *  - on_cells_erased: cells [from, to) were blanked (a wide pair the range cuts
  *    counts whole); cleared when any counted cell was removed;
  *  - on_cells_shifted: ICH or DCH at col moved the cells from col rightwards;
- *  - on_row_changed: a combining mark was attached. */
+ *  - on_row_changed: a combining mark was attached.
+ * Whenever one clears a sealed row's id it also zeroes that id's seal slot, so no
+ * other row of the run is drawn again, even after a reflow. */
 void term_origin_on_write(Terminal *t, TermRow *row, int col, uint32_t cp, bool inserted);
 void term_origin_on_cells_erased(Terminal *t, TermRow *row, int from, int to);
 void term_origin_on_cells_shifted(Terminal *t, TermRow *row, int col);
