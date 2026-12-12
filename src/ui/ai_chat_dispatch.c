@@ -534,7 +534,7 @@ static void settings_apply_and_report(AiChatData *d, AiSessionState *owner, unsi
     if (displayed && rec) {
         /* The same rows a rebuilt display makes from the record: the one with the Undo
          * button (named by the record's serial), then the call's other rows. */
-        char row[1024], key[48];
+        char row[AIS_ROW_TEXT_MAX], key[48];
         if (rec->n > 0 && ai_settings_undo_rec_text(rec, row, sizeof row) > 0) {
             ChatMsgItem *crow = chat_msg_append(&d->msg_list, CHAT_ITEM_STATUS, row);
             if (crow && ai_settings_undo_key(rec->serial, key, sizeof key) > 0)
@@ -741,16 +741,22 @@ void ai_chat_tool_card_answer(AiChatData *d, CmdBatch *batch, ToolDecision answe
             const int nord = ai_settings_card_items(splan, ord);
             settings_apply_and_report(d, sowner, sstream, splan, scall, 1,
                                       (int)TOOL_DECISION_APPROVED);
+            /* The run log's record of the card (made when it settled) learns each
+             * item's result too, so a rebuilt display shows the same chips. */
+            int item_out[AIS_CHANGES_MAX];
+            for (int k = 0; k < nord; k++)
+                item_out[k] = splan->items[ord[k]].outcome == AIS_OUT_APPLIED
+                                  ? (int)TOOL_DECISION_APPROVED : (int)TOOL_DECISION_NOT_APPROVED;
+            (void)cmd_run_log_set_tool_outcomes(&sowner->run_log, scall, item_out, nord);
             d = panel_reload(shwnd);
-            if (d) {
+            /* Only the displayed session has these rows on screen. */
+            if (d && d->active_state == sowner) {
                 int k = 0;
                 for (ChatMsgItem *it = d->msg_list.head; it && k < nord; it = it->next) {
                     if (it->type != CHAT_ITEM_COMMAND || !it->u.cmd.tool ||
                         it->u.cmd.batch != batch_id)
                         continue;
-                    chat_msg_set_tool_outcome(
-                        it, splan->items[ord[k]].outcome == AIS_OUT_APPLIED
-                                ? (int)TOOL_DECISION_APPROVED : (int)TOOL_DECISION_NOT_APPROVED);
+                    chat_msg_set_tool_outcome(it, item_out[k]);
                     it->dirty = 1;
                     k++;
                 }

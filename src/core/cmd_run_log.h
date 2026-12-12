@@ -40,6 +40,9 @@ typedef struct {
     int tool;                            /* 1: a tool call's card row (command is
                                           * the row text, note the Details) */
     int tool_outcome;                    /* its ToolDecision as int; 0 on a command */
+    int settings;                        /* 1: a change_settings card's row (its chip
+                                          * reads chat_settings_chip_label of
+                                          * tool_outcome, per item) */
 } CmdRunRow;
 
 /* A record may instead (or also) carry the status rows of a reply answered
@@ -65,7 +68,14 @@ typedef struct {
     CmdRunRow *rows;                     /* heap, exactly n entries (NULL when n is 0):
                                           * a status-only record is a few hundred
                                           * bytes, not the 16-row worst case */
-    char call_id[AI_TOOL_ID_MAX];        /* a tool card's record (n == 1, rows[0].tool):
+    int call_outcome;                    /* a tool card's record: how the card as a whole
+                                          * ended (the batch's ToolDecision as int), which
+                                          * decides whether the call ran; a settings
+                                          * card's rows each carry their own item outcome */
+    int settings_tone;                   /* a settings card's tone (chat_msg.h), else 0 */
+    char settings_opening[96];           /* a settings card's opening line, else "" */
+    char call_id[AI_TOOL_ID_MAX];        /* a tool card's record (rows[0].tool; n == 1,
+                                          * or one per change on a settings card):
                                           * the call it answers; "" for every other
                                           * record. Such a record has reply_msg -1 and
                                           * turn_hash 0 and is matched by this id. */
@@ -145,6 +155,13 @@ int cmd_run_log_record_tool(CmdRunLog *log, const CmdBatch *batch, int outcome);
 /* The index of the record that answers tool call `call_id` (the newest when
  * more than one), or -1 for a NULL log or id, "" or no match. */
 int cmd_run_log_find_tool(const CmdRunLog *log, const char *call_id);
+
+/* Set the per-row outcome (a ToolDecision as int) of the newest tool record
+ * with `call_id`, once a settings card's changes are applied and each knows
+ * its own result. `n` must equal the record's row count. Returns 0 when set;
+ * -1 for a NULL argument, an unknown id or a count that does not match. */
+int cmd_run_log_set_tool_outcomes(CmdRunLog *log, const char *call_id,
+                                  const int *outcomes, int n);
 
 /* Record the status rows of a reply that was answered without a card (R64):
  * a record with no command rows (n 0) and `n_texts` (1 to
