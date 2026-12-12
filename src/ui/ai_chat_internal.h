@@ -228,10 +228,9 @@ typedef struct {
     SessionIo  *active_io;   /* transport of the active session, or NULL */
     /* The terminal the dispatcher last stamped an AI command origin on, or
      * NULL (command marker, spec section 5). Compared with active_term, never
-     * dereferenced unless equal to it. origin_cmd is the command's head, for
-     * the seal's text check. */
+     * dereferenced unless equal to it. The seal checks the shape the stamp
+     * stored, so no command text is kept here. */
     Terminal   *origin_term;
-    char        origin_cmd[128];
     /* Local sessions only: the shell the resolver picked, as
      * ai_build_system_prompt() names it. Empty means "not a local shell" --
      * for an SSH session, and for a local one before window.c has set it. */

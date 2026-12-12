@@ -635,9 +635,8 @@ void ai_chat_origin_seal(AiChatData *d)
 {
     if (!d) return;
     if (d->origin_term && d->origin_term == d->active_term)
-        term_origin_seal(d->active_term, d->origin_cmd);
+        term_origin_seal(d->active_term);
     d->origin_term = NULL;
-    d->origin_cmd[0] = '\0';
 }
 
 static void execute_command(AiChatData *d, const char *cmd,
@@ -678,10 +677,8 @@ static void execute_command(AiChatData *d, const char *cmd,
      * itself writes the command (never for a line the user typed). Anything
      * still stamped is sealed first, so no stamp outlives its command. */
     ai_chat_origin_seal(d);
-    if (term_origin_stamp(d->active_term, cmd)) {
+    if (term_origin_stamp(d->active_term, cmd))
         d->origin_term = d->active_term;
-        utf8_cut_copy(d->origin_cmd, sizeof d->origin_cmd, cmd, 0);
-    }
 
     /* Clear any existing text on the line before pasting -- but only for a
      * shell known to treat Ctrl+E (end of line) + Ctrl+U (kill to start of

@@ -161,7 +161,7 @@ int ui_demo_origin_marks(const char *state, const UiDemoOriginMark **out);
 /* Feed `text` (the transcript ui_demo_build() wrote for `state`) to `t` with
  * term_process. For "origin" it stops at each stamp_off to call
  * term_origin_stamp(t, cmd) and at each seal_off to call
- * term_origin_seal(t, cmd), as the real dispatcher does. NULL arguments do
+ * term_origin_seal(t), as the real dispatcher does. NULL arguments do
  * nothing. */
 void ui_demo_feed_terminal(Terminal *t, const char *state, const char *text);
 

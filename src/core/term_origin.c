@@ -203,7 +203,7 @@ static void clear_id_outside(const OriginRing *g, uint16_t id, int keep_top, int
 uint16_t term_origin_stamp(Terminal *t, const char *cmd)
 {
     if (!t) return 0;
-    if (t->origin_open != 0) term_origin_seal(t, NULL);
+    if (t->origin_open != 0) term_origin_seal(t);
     if (t->alt_screen_active || t->cursor.row < 0 || t->cursor.row >= t->rows)
         return 0;
     uint16_t id = t->origin_next;
@@ -231,7 +231,7 @@ uint16_t term_origin_stamp(Terminal *t, const char *cmd)
     return id;
 }
 
-void term_origin_seal(Terminal *t, const char *cmd)
+void term_origin_seal(Terminal *t)
 {
     if (!t || t->origin_open == 0) return;
     uint16_t id = t->origin_open;
@@ -250,9 +250,13 @@ void term_origin_seal(Terminal *t, const char *cmd)
     int top = run_top(&g, bot, id);
     bot = run_bottom(&g, bot, id);
 
-    /* No command to check against: nothing verified, nothing drawn. */
+    /* The shape the stamp stored (the whole command's count and hash), never
+     * text handed in again: no command (len 0): nothing verified, nothing drawn. */
     CmdShape want;
-    cmd_shape(t, cmd, &want);
+    memcpy(want.first, t->origin_cp, sizeof want.first);
+    want.nfirst = t->origin_ncp;
+    want.len = t->origin_len;
+    want.hash = t->origin_hash;
     if (want.len == 0 || !run_equals(t, &g, top, bot, t->origin_pre, t->origin_pre_hash, &want)) {
         clear_id_outside(&g, id, 1, 0);
         return;

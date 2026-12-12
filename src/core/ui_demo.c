@@ -730,7 +730,7 @@ void ui_demo_feed_terminal(Terminal *t, const char *state, const char *text)
         (void)term_origin_stamp(t, marks[i].cmd);
         term_process(t, text + marks[i].stamp_off,
                      marks[i].seal_off - marks[i].stamp_off);
-        term_origin_seal(t, marks[i].cmd);
+        term_origin_seal(t);
         pos = marks[i].seal_off;
     }
     if (pos < len) term_process(t, text + pos, len - pos);

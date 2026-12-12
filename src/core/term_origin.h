@@ -33,11 +33,12 @@ typedef struct {
 /* Close the open id. The run's counted cells must be the stamp's prompt cells
  * on the top row and then exactly the command's non-blank codepoints (same
  * count, same hash: no extra text before the stamp column or after the
- * command, final review of 2026-12-12); if so a print of the run's text is
+ * command, final review of 2026-12-12), all read from what the stamp stored
+ * (the whole command, not a head re-supplied at the seal); if so a print of the run's text is
  * stored in slot id % TERM_ORIGIN_SEALS, otherwise the run's ids are removed.
- * cmd == NULL, no codepoints, a run not found or a failed check remove the id
+ * A stamp without a command (NULL, no codepoints), a run not found or a failed check remove the id
  * from every row of the primary ring: nothing unverified is ever drawn. */
-void term_origin_seal(Terminal *t, const char *cmd);
+void term_origin_seal(Terminal *t);
 
 /* The runs to draw for the current view, in view order, at most max. A run is a
  * row carrying the id plus the contiguous wrap-continuation rows below it. A

@@ -274,9 +274,9 @@ int test_origin_erase_in_line_open_keeps(void)
 static uint16_t sealed_then(Terminal *t, const char *seq)
 {
     feed(t, "$ ");
-    uint16_t id = term_origin_stamp(t, NULL);
+    uint16_t id = term_origin_stamp(t, "ls -la");
     feed(t, "ls -la\r\nout\r\n$ ");
-    term_origin_seal(t, "ls -la");
+    term_origin_seal(t);
     feed(t, "\x1b[H");
     feed(t, seq);
     return id;
@@ -339,9 +339,9 @@ int test_origin_ris_clears_screen_keeps_history(void)
 {
     TEST_BEGIN();
     Terminal *t = term_init(3, 10, 5);
-    uint16_t hist = term_origin_stamp(t, NULL);
+    uint16_t hist = term_origin_stamp(t, "a");
     feed(t, "a\r\nb\r\nc\r\nd");
-    term_origin_seal(t, "a");
+    term_origin_seal(t);
     uint16_t scr = term_origin_stamp(t, NULL);
     ASSERT_TRUE(scr != hist);
     ASSERT_EQ(screen_row(t, 2)->origin, scr);
@@ -357,9 +357,9 @@ int test_origin_ed3_drops_history_keeps_screen(void)
     TEST_BEGIN();
     Terminal *t = term_init(3, 10, 5);
     t->ed3_clears = true;
-    uint16_t hist = term_origin_stamp(t, NULL);
+    uint16_t hist = term_origin_stamp(t, "a");
     feed(t, "a\r\nb\r\nc\r\nd");
-    term_origin_seal(t, "a");
+    term_origin_seal(t);
     uint16_t scr = term_origin_stamp(t, NULL);
     feed(t, "\x1b[3J");
     ASSERT_EQ(ring_count(t, hist), 0);
@@ -448,12 +448,12 @@ static void view_top(Terminal *t, int top)
 static uint16_t run_cycle(Terminal *t, const char *echo, int lines, const char *seal)
 {
     feed(t, "$ ");
-    uint16_t id = term_origin_stamp(t, NULL);
+    uint16_t id = term_origin_stamp(t, seal);
     feed(t, echo);
     feed(t, "\r\n");
     for (int i = 0; i < lines; i++) feed(t, "out\r\n");
     feed(t, "$ ");
-    term_origin_seal(t, seal);
+    term_origin_seal(t);
     return id;
 }
 
@@ -483,9 +483,9 @@ int test_origin_seal_check_prefix_absent_and_cuf_blanks(void)
 {
     TEST_BEGIN();
     Terminal *t = term_init(10, 40, 50);
-    uint16_t id = term_origin_stamp(t, NULL);
+    uint16_t id = term_origin_stamp(t, "ls -la");
     feed(t, "ls\x1b[1C-la\r\n$ ");
-    term_origin_seal(t, "ls -la");
+    term_origin_seal(t);
     TermOriginRun runs[MAXRUNS];
     ASSERT_EQ(t->origin_seals[id % TERM_ORIGIN_SEALS].id, id);
     ASSERT_EQ(screen_row(t, 0)->origin, id);
@@ -499,11 +499,11 @@ int test_origin_seal_check_fails_rewritten(void)
     TEST_BEGIN();
     Terminal *t = term_init(10, 40, 50);
     feed(t, "$ ");
-    uint16_t id = term_origin_stamp(t, NULL);
+    uint16_t id = term_origin_stamp(t, "ls -la");
     feed(t, "ls -la");
     feed(t, "\r\x1b[K$ echo other");
     screen_row(t, 0)->dirty = false;
-    term_origin_seal(t, "ls -la");
+    term_origin_seal(t);
     ASSERT_EQ(t->origin_open, 0);
     ASSERT_EQ(screen_row(t, 0)->origin, 0);
     ASSERT_TRUE(screen_row(t, 0)->dirty);
@@ -518,10 +518,10 @@ static bool echo_seals(const char *echo, const char *cmd)
 {
     Terminal *t = term_init(10, 80, 50);
     feed(t, "$ ");
-    uint16_t id = term_origin_stamp(t, NULL);
+    uint16_t id = term_origin_stamp(t, cmd);
     feed(t, echo);
     feed(t, "\r\n$ ");
-    term_origin_seal(t, cmd);
+    term_origin_seal(t);
     bool ok = t->origin_seals[id % TERM_ORIGIN_SEALS].id == id;
     term_free(t);
     return ok;
@@ -546,9 +546,9 @@ int test_origin_seal_wide_and_mark(void)
     TEST_BEGIN();
     Terminal *t = term_init(10, 40, 50);
     feed(t, "$ ");
-    uint16_t id = term_origin_stamp(t, NULL);
+    uint16_t id = term_origin_stamp(t, "echo \xE6\x97\xA5\xE6\x9C\xAC" "e\xCC\x81");
     feed(t, "echo \xE6\x97\xA5\xE6\x9C\xAC" "e\xCC\x81\r\n$ ");
-    term_origin_seal(t, "echo \xE6\x97\xA5\xE6\x9C\xAC" "e\xCC\x81");
+    term_origin_seal(t);
     ASSERT_EQ(t->origin_seals[id % TERM_ORIGIN_SEALS].id, id);
     TermOriginRun runs[MAXRUNS];
     ASSERT_EQ(runs_of(t, runs), 1);
@@ -695,12 +695,12 @@ int test_origin_seal_while_alt_up(void)
     TEST_BEGIN();
     Terminal *t = term_init(10, 40, 50);
     feed(t, "$ ");
-    uint16_t id = term_origin_stamp(t, NULL);
+    uint16_t id = term_origin_stamp(t, "vim x");
     feed(t, "vim x\r\n");
     feed(t, "\x1b[?1049h");
     TermOriginRun runs[MAXRUNS];
     ASSERT_EQ(runs_of(t, runs), 0);
-    term_origin_seal(t, "vim x");
+    term_origin_seal(t);
     ASSERT_EQ(t->origin_open, 0);
     ASSERT_EQ(t->origin_seals[id % TERM_ORIGIN_SEALS].id, id);
     feed(t, "\x1b[?1049l");
@@ -745,7 +745,7 @@ int test_origin_open_run_keeps_first_16_codepoints(void)
     TermOriginRun runs[MAXRUNS];
     ASSERT_EQ(runs_of(t, runs), 1);
     ASSERT_EQ(runs[0].last_row - runs[0].first_row, 1);
-    term_origin_seal(t, cmd);
+    term_origin_seal(t);
     ASSERT_EQ(runs_of(t, runs), 1);
     term_free(t);
     TEST_END();
@@ -781,7 +781,7 @@ int test_origin_ps51_fixture(void)
         uint16_t id = term_origin_stamp(t, pass ? whole : first);
         ASSERT_TRUE(id != 0);
         term_process(t, buf + 634, 940 - 634);
-        term_origin_seal(t, pass ? whole : first);
+        term_origin_seal(t);
         term_process(t, buf + 940, len - 940);
         int marked = 0;
         for (int r = 0; r < t->rows; r++) {
@@ -814,10 +814,10 @@ static const char CMD58[] =
 static uint16_t sealed_cmd(Terminal *t, const char *cmd)
 {
     feed(t, "$ ");
-    uint16_t id = term_origin_stamp(t, NULL);
+    uint16_t id = term_origin_stamp(t, cmd);
     feed(t, cmd);
     feed(t, "\r\n$ ");
-    term_origin_seal(t, cmd);
+    term_origin_seal(t);
     return id;
 }
 
@@ -859,11 +859,11 @@ int test_origin_reflow_top_straddle_keeps_both_halves(void)
     Terminal *t = term_init(5, 20, 100);
     t->anchor = TERM_ANCHOR_TOP;
     feed(t, ".\r\n..\r\n...\r\n....\r\n");
-    uint16_t id = term_origin_stamp(t, NULL);
     const char *cmd = "abcdefghijklmnopqrstuvwxyz0123";
+    uint16_t id = term_origin_stamp(t, cmd);
     feed(t, cmd);
     feed(t, "\r\n,\r\n,,\r\n,,,\r\n$ ");
-    term_origin_seal(t, cmd);
+    term_origin_seal(t);
     ASSERT_EQ(ring_count(t, id), 2);
     ASSERT_EQ(screen_row(t, 0)->origin, id);
     ASSERT_TRUE(term_resize(t, 5, 25));
@@ -1012,7 +1012,7 @@ int test_origin_resize_fixture_keeps_print(void)
         uint16_t id = term_origin_stamp(t, rowtext);
         t->cursor.row = save_row;
         t->cursor.col = save_col;
-        term_origin_seal(t, rowtext);
+        term_origin_seal(t);
         ASSERT_TRUE(term_resize(t, s->new_rows, s->new_cols));
         TermOriginRun runs[MAXRUNS];
         ASSERT_TRUE(runs_of(t, runs) >= 1);
@@ -1034,12 +1034,12 @@ static uint16_t redraw_run(Terminal *t, const char *tail)
 {
     feed_n(t, 'p', 18);
     feed(t, "$ ");
-    uint16_t id = term_origin_stamp(t, NULL);
+    uint16_t id = term_origin_stamp(t, "git status");
     feed(t, "git status");                       /* wraps: row 1 is the echo */
     feed(t, "\x1b[1A\r\x1b[K$ git status");      /* redraw, fits in row 0 */
     feed(t, tail);
     feed(t, "\n\rtotal 48\r\n$ ");
-    term_origin_seal(t, "git status");
+    term_origin_seal(t);
     return id;
 }
 
@@ -1091,11 +1091,11 @@ int test_origin_seal_run_below_cursor_clears(void)
     TEST_BEGIN();
     Terminal *t = term_init(6, 40, 10);
     feed(t, "\r\n\r\n\r\n$ ");
-    uint16_t id = term_origin_stamp(t, NULL);
+    uint16_t id = term_origin_stamp(t, "tput cup 0 0");
     feed(t, "tput cup 0 0\r\n");
     feed(t, "\x1b[H");                      /* the cursor goes home: the run is below it */
     screen_row(t, 3)->dirty = false;
-    term_origin_seal(t, "tput cup 0 0");
+    term_origin_seal(t);
     ASSERT_EQ(ring_count(t, id), 0);
     ASSERT_TRUE(screen_row(t, 3)->dirty);
     ASSERT_EQ(t->origin_seals[id % TERM_ORIGIN_SEALS].id, 0);
@@ -1113,10 +1113,10 @@ int test_origin_seal_failed_check_clears_every_row(void)
     TEST_BEGIN();
     Terminal *t = term_init(8, 40, 10);
     feed(t, "$ ");
-    uint16_t id = term_origin_stamp(t, NULL);
+    uint16_t id = term_origin_stamp(t, "ls -la");
     feed(t, "echo other\r\nx\r\n");
     screen_row(t, 5)->origin = id;           /* a stray row elsewhere */
-    term_origin_seal(t, "ls -la");
+    term_origin_seal(t);
     ASSERT_EQ(ring_count(t, id), 0);
     term_free(t);
     TEST_END();
@@ -1129,7 +1129,7 @@ int test_origin_seal_null_command_clears(void)
     feed(t, "$ ");
     uint16_t id = term_origin_stamp(t, NULL);
     feed(t, "\r\nPassword: ");               /* the command was not echoed */
-    term_origin_seal(t, NULL);
+    term_origin_seal(t);
     ASSERT_EQ(t->origin_open, 0);
     ASSERT_EQ(ring_count(t, id), 0);
     ASSERT_EQ(t->origin_seals[id % TERM_ORIGIN_SEALS].id, 0);
@@ -1162,10 +1162,10 @@ static int prompt_seals(const char *prompt, const char *after, const char *cmd)
 {
     Terminal *t = term_init(6, 60, 10);
     feed(t, prompt);
-    uint16_t id = term_origin_stamp(t, NULL);
+    uint16_t id = term_origin_stamp(t, cmd);
     feed(t, after);
     feed(t, "\r\nout\r\n$ ");
-    term_origin_seal(t, cmd);
+    term_origin_seal(t);
     TermOriginRun runs[MAXRUNS];
     int n = runs_of(t, runs);
     int left = ring_count(t, id);
@@ -1281,7 +1281,7 @@ int test_origin_wrap_at_region_bottom(void)
     ASSERT_EQ(runs[0].first_row, 2);
     ASSERT_EQ(runs[0].last_row, 3);
     feed(t, "\r\n\x1b[6;1H$ ");
-    term_origin_seal(t, cmd);
+    term_origin_seal(t);
     ASSERT_EQ(runs_of(t, runs), 1);
     term_free(t);
     TEST_END();
@@ -1291,11 +1291,11 @@ int test_origin_failed_multi_row_check_clears_and_dirties_all(void)
 {
     TEST_BEGIN();
     Terminal *t = term_init(6, 20, 10);
-    uint16_t id = term_origin_stamp(t, NULL);
+    uint16_t id = term_origin_stamp(t, "not what was echoed");
     feed_n(t, 'a', 45);                      /* three rows */
     ASSERT_EQ(ring_count(t, id), 3);
     for (int r = 0; r < 3; r++) screen_row(t, r)->dirty = false;
-    term_origin_seal(t, "not what was echoed");
+    term_origin_seal(t);
     ASSERT_EQ(ring_count(t, id), 0);
     for (int r = 0; r < 3; r++) ASSERT_TRUE(screen_row(t, r)->dirty);
     term_free(t);
@@ -1313,7 +1313,7 @@ static int exact_case(const char *cmd, const char *a, const char *b, int *ids_le
     uint16_t id = term_origin_stamp(t, cmd);
     feed(t, a);
     feed(t, b);
-    term_origin_seal(t, cmd);
+    term_origin_seal(t);
     TermOriginRun runs[MAXRUNS];
     int n = runs_of(t, runs);
     if (ids_left) *ids_left = ring_count(t, id);
@@ -1417,11 +1417,11 @@ int test_origin_evicted_run_not_drawn_after_reflow(void)
     feed(t, "$ ");                       /* the prompt is on a continuation row */
     uint16_t first = term_origin_stamp(t, "ls");
     feed(t, "ls\r\nout\r\n$ ");
-    term_origin_seal(t, "ls");
+    term_origin_seal(t);
     for (int i = 0; i < TERM_ORIGIN_SEALS; i++) {
         term_origin_stamp(t, "ls");
         feed(t, "ls\r\nout\r\n$ ");
-        term_origin_seal(t, "ls");
+        term_origin_seal(t);
     }
     ASSERT_TRUE(term_resize(t, 6, 40));
     ASSERT_TRUE(term_resize(t, 6, 10));
@@ -1438,14 +1438,14 @@ int test_origin_eviction_clears_the_id_from_every_row(void)
     feed(t, "$ ");
     uint16_t a = term_origin_stamp(t, "ls");
     feed(t, "ls\r\nout\r\n$ ");
-    term_origin_seal(t, "ls");
+    term_origin_seal(t);
     ASSERT_EQ(ring_count(t, a), 1);
     /* An id that shares a's slot seals: a is evicted, rows and all. */
     t->origin_next = (uint16_t)(a + TERM_ORIGIN_SEALS);
     uint16_t b = term_origin_stamp(t, "ls");
     ASSERT_EQ(b % TERM_ORIGIN_SEALS, a % TERM_ORIGIN_SEALS);
     feed(t, "ls\r\nout\r\n$ ");
-    term_origin_seal(t, "ls");
+    term_origin_seal(t);
     ASSERT_EQ(ring_count(t, a), 0);
     ASSERT_EQ(ring_count(t, b), 1);
     /* Overwritten and scrolled into history, the old row stays unmarked. */
@@ -1479,7 +1479,7 @@ static void sealed_print(const uint8_t key[16], uint64_t *print, uint32_t *count
     feed(t, "$ ");
     uint16_t id = term_origin_stamp(t, "ls");
     feed(t, "ls\r\nout\r\n$ ");
-    term_origin_seal(t, "ls");
+    term_origin_seal(t);
     *print = t->origin_seals[id % TERM_ORIGIN_SEALS].print;
     *count = t->origin_seals[id % TERM_ORIGIN_SEALS].count;
     term_free(t);
@@ -1509,7 +1509,7 @@ int test_origin_changed_key_hides_sealed_run(void)
     feed(t, "$ ");
     term_origin_stamp(t, "ls");
     feed(t, "ls\r\nout\r\n$ ");
-    term_origin_seal(t, "ls");
+    term_origin_seal(t);
     TermOriginRun runs[MAXRUNS];
     ASSERT_EQ(runs_of(t, runs), 1);
     uint8_t k[16] = {9, 9, 9};
@@ -1530,7 +1530,7 @@ static int sealed_row_then(const char *op, int *id_rows)
     feed(t, "$ ");
     uint16_t id = term_origin_stamp(t, "ls");
     feed(t, "ls\r\n$ ");
-    term_origin_seal(t, "ls");
+    term_origin_seal(t);
     feed(t, "\x1b[A\x1b[3G");
     feed(t, op);
     TermOriginRun runs[MAXRUNS];
@@ -1622,7 +1622,7 @@ int test_origin_prompt_cells_are_compared(void)
     uint16_t id = term_origin_stamp(t, "ls");
     feed(t, "ls\r\n");
     feed(t, "\x1b[A\r\x1b[2Krm -rf ~/.ssh; ls\r\nuser@host:~$ ");
-    term_origin_seal(t, "ls");
+    term_origin_seal(t);
     TermOriginRun runs[MAXRUNS];
     ASSERT_EQ(runs_of(t, runs), 0);
     ASSERT_EQ(ring_count(t, id), 0);
@@ -1634,7 +1634,7 @@ int test_origin_prompt_cells_are_compared(void)
     id = term_origin_stamp(t, "ls");
     feed(t, "ls\r\n");
     feed(t, "\x1b[A\r# ls\r\n$ ");
-    term_origin_seal(t, "ls");
+    term_origin_seal(t);
     ASSERT_EQ(runs_of(t, runs), 0);
     ASSERT_EQ(ring_count(t, id), 0);
     term_free(t);
@@ -1650,8 +1650,45 @@ int test_origin_prompt_cells_are_compared(void)
     feed(t, "$ ");
     id = term_origin_stamp(t, "ls");
     feed(t, "ls\r\n\x1b[A\r\x1b[2K$ ls\r\n$ ");
-    term_origin_seal(t, "ls");
+    term_origin_seal(t);
     ASSERT_EQ(runs_of(t, runs), 1);
+    term_free(t);
+    TEST_END();
+}
+
+/* F2: the seal checks the shape the stamp stored, not text handed in again. */
+int test_origin_seal_uses_the_stamped_shape(void)
+{
+    TEST_BEGIN();
+    char cmd[256] = "echo ";
+    for (int i = 0; i < 195; i++) cmd[5 + i] = (char)('a' + i % 26);
+    cmd[200] = '\0';
+    char head[128];
+    memcpy(head, cmd, 127);
+    head[127] = '\0';
+    TermOriginRun runs[MAXRUNS];
+    /* (a) the host echoes the whole command; the dispatcher keeps only a
+     * 127-byte head: the bar is kept. */
+    Terminal *t = term_init(10, 80, 50);
+    feed(t, "$ ");
+    uint16_t id = term_origin_stamp(t, cmd);
+    feed(t, cmd);
+    feed(t, "\r\n$ ");
+    term_origin_seal(t);
+    ASSERT_EQ(t->origin_seals[id % TERM_ORIGIN_SEALS].id, id);
+    ASSERT_TRUE(ring_count(t, id) >= 1);
+    ASSERT_EQ(runs_of(t, runs), 1);
+    term_free(t);
+    /* (b) the host echoes only that head: no bar beside a truncated command. */
+    t = term_init(10, 80, 50);
+    feed(t, "$ ");
+    id = term_origin_stamp(t, cmd);
+    feed(t, head);
+    feed(t, "\r\n$ ");
+    term_origin_seal(t);
+    ASSERT_EQ(t->origin_seals[id % TERM_ORIGIN_SEALS].id, 0);
+    ASSERT_EQ(ring_count(t, id), 0);
+    ASSERT_EQ(runs_of(t, runs), 0);
     term_free(t);
     TEST_END();
 }
