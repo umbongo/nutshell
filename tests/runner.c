@@ -1485,6 +1485,10 @@ int test_tn_session_stale_box_answer_at_device_prompt_is_dropped(void);
 int test_tn_session_password_prompt_still_shown_after_other_text(void);
 int test_tn_session_echo_flushed_before_rx_hides_password(void);
 int test_tn_session_echo_precedes_server_reply(void);
+int test_tn_stall_clock_empty_queue_is_not_stalled(void);
+int test_tn_stall_clock_grows_until_progress(void);
+int test_tn_stall_clock_wraps(void);
+int test_tn_session_outq_len_reports_queued(void);
 
 int test_config_find_profile_match(void);
 
@@ -7278,6 +7282,10 @@ int main(void) {
     failed += test_tn_session_password_prompt_still_shown_after_other_text();
     failed += test_tn_session_echo_flushed_before_rx_hides_password();
     failed += test_tn_session_echo_precedes_server_reply();
+    failed += test_tn_stall_clock_empty_queue_is_not_stalled();
+    failed += test_tn_stall_clock_grows_until_progress();
+    failed += test_tn_stall_clock_wraps();
+    failed += test_tn_session_outq_len_reports_queued();
     failed += test_config_find_profile_match();
     failed += test_dispatch_line_clear_local_gitbash_is_readline();
     failed += test_dispatch_line_clear_local_msys2_is_readline();
