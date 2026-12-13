@@ -5,6 +5,7 @@
 #include "dlog.h"
 #include "unicode_width.h"
 #include "term_wide.h"
+#include "term_origin.h"
 
 /* Standard ANSI Palette (indices 0-15)
  * Normal colours (0-7) are brightened from classic CGA values so that
@@ -119,6 +120,7 @@ static int row_erase(Terminal *term, TermRow *row, int from, int to) {
     if (from >= to) return to;
     int eff = to;
     if (to < cols && row->cells[to].codepoint == TERM_CELL_CONT) eff = to + 1;
+    if (row->origin) term_origin_on_cells_erased(term, row, from, to);
     for (int c = from; c < to; c++) {
         row->cells[c].codepoint = 0;
         row->cells[c].attr = term->current_attr;
@@ -150,6 +152,8 @@ static void clamp_cursor(Terminal *term) {
  * as a continuation unless the cursor stayed on its row. */
 static void wrap_line(Terminal *term) {
     term->cursor.col = 0;
+    const TermRow *origin_from = term->cursor.row >= 0 && term->cursor.row < term->rows
+        ? term->lines[term_screen_to_phys(term, term->cursor.row)] : NULL;
     bool moved = false;
     if (term->cursor.row == term->scroll_bot) {
         term_scroll_up(term, term->scroll_top, term->scroll_bot, 1);
@@ -163,7 +167,10 @@ static void wrap_line(Terminal *term) {
      * row (below the region, last row): that row is no continuation. */
     if (moved) {
         TermRow *row = get_screen_row(term, term->cursor.row);
-        if (row) row->wrapped = true;
+        if (row) {
+            row->wrapped = true;
+            term_origin_on_wrap(term, origin_from, row);
+        }
     }
 }
 
@@ -195,6 +202,7 @@ static bool put_mark(Terminal *term, uint32_t c) {
     }
     col = term_unit_start(row, cols, col);
     if (term_marks_attach(row, cols, col, c) != 0) return true;   /* dropped: nothing changes */
+    if (row->origin) term_origin_on_row_changed(term, row);
     if (row->cells[col].codepoint == 0) {
         row->cells[col].codepoint = 0x20u;
         if (col >= row->len) row->len = col + 1;
@@ -219,6 +227,7 @@ static void term_put_char(Terminal *term, uint32_t c) {
         /* One cell left: pad it and wrap, the character goes on the next row. */
         TermRow *prow = get_screen_row(term, term->cursor.row);
         if (prow) {
+            if (prow->origin) term_origin_on_cells_erased(term, prow, cols - 1, cols);
             prow->cells[cols - 1].codepoint = 0u;
             if (prow->marks) term_marks_clear(prow, cols - 1, cols);
             term_row_fix_pairs(prow, cols, cols - 1, cols);
@@ -234,6 +243,7 @@ static void term_put_char(Terminal *term, uint32_t c) {
     TermRow *row = get_screen_row(term, term->cursor.row);
     if (row) {
         int col = term->cursor.col;
+        if (row->origin) term_origin_on_write(term, row, col, c, term->insert_mode);
         if (term->insert_mode) {
             /* Shift cells from cursor rightwards by w, dropping the last */
             for (int i = cols - 1; i >= col + w; i--)
@@ -661,12 +671,16 @@ static void handle_csi(Terminal *term, char final, bool after_home) {
                  * prompt) is not a clear. */
                 if (!term->alt_screen_active && after_home)
                     term->erase_seq++;
+                const bool wipe0 = !term->alt_screen_active && after_home;
                 TermRow *cr0 = get_screen_row(term, term->cursor.row);
                 if (cr0) {
                     int est = row_erase_start(cr0, term->cols, term->cursor.col);
                     row_erase(term, cr0, term->cursor.col, term->cols);
                     row_erase_tail_len(cr0, term->cursor.col);
-                    if (est == 0) cr0->wrapped = false;   /* whole row erased */
+                    if (est == 0) {                       /* whole row erased */
+                        term_origin_on_erase(term, cr0, false);
+                        cr0->wrapped = false;
+                    }
                     cr0->dirty = true;
                 }
                 for (int r = term->cursor.row + 1; r < term->rows; r++) {
@@ -676,6 +690,13 @@ static void handle_csi(Terminal *term, char final, bool after_home) {
                         rr->len = 0;
                         rr->wrapped = false;
                         rr->dirty = true;
+                        term_origin_on_erase(term, rr, true);
+                    }
+                }
+                if (wipe0) {
+                    for (int r = 0; r <= term->cursor.row && r < term->rows; r++) {
+                        TermRow *wr = get_screen_row(term, r);
+                        if (wr) term_origin_on_erase(term, wr, true);
                     }
                 }
             } else if (n == 1) {
@@ -687,6 +708,7 @@ static void handle_csi(Terminal *term, char final, bool after_home) {
                         rr->len = 0;
                         rr->wrapped = false;
                         rr->dirty = true;
+                        term_origin_on_erase(term, rr, true);
                     }
                 }
                 TermRow *cr1 = get_screen_row(term, term->cursor.row);
@@ -700,7 +722,9 @@ static void handle_csi(Terminal *term, char final, bool after_home) {
                     if (cc > term->cols - 1) cc = term->cols - 1;
                     int eff1 = row_erase(term, cr1, 0, cc + 1);
                     row_erase_head_len(cr1, eff1 - 1);
-                    if (eff1 >= term->cols) cr1->wrapped = false;    /* whole row erased */
+                    if (eff1 >= term->cols || cr1->len == 0)         /* whole row erased */
+                        term_origin_on_erase(term, cr1, false);
+                    if (eff1 >= term->cols) cr1->wrapped = false;
                     cr1->dirty = true;
                 }
             } else if (n == 2) {
@@ -713,6 +737,7 @@ static void handle_csi(Terminal *term, char final, bool after_home) {
                         rr->len = 0;
                         rr->dirty = true;
                         rr->wrapped = false;
+                        term_origin_on_erase(term, rr, true);
                     }
                 }
                 /* Cursor position unchanged — applications that want cursor home
@@ -747,6 +772,12 @@ static void handle_csi(Terminal *term, char final, bool after_home) {
                 int eff = row_erase(term, row, start, end);
                 if (n == 1) row_erase_head_len(row, eff - 1);
                 else        row_erase_tail_len(row, start);   /* EL 0 and EL 2 */
+                /* The command marker: a row erased whole (or, for EL 1, its
+                 * whole written text) loses a sealed id; an open id stays
+                 * unless the row was a continuation. Ends of text erased by a
+                 * repaint leave it. */
+                if (n == 2 || (n == 0 && est == 0) || (n == 1 && row->len == 0))
+                    term_origin_on_erase(term, row, false);
                 /* A whole-row erase ends the soft wrap onto this row (spec
                  * 2026-10-20 section 2.4): EL 2, EL 0 from column 0, or EL 1
                  * to the last column. Cursor motion never touches the flag -- readline moves
@@ -854,6 +885,7 @@ static void handle_csi(Terminal *term, char final, bool after_home) {
             if (ich_n > term->cols) ich_n = term->cols;  /* H9/L4 */
             TermRow *ich_row = get_screen_row(term, term->cursor.row);
             if (ich_row) {
+                if (ich_row->origin) term_origin_on_cells_shifted(term, ich_row, term->cursor.col);
                 for (int ic = term->cols - 1; ic >= term->cursor.col + ich_n; ic--)
                     ich_row->cells[ic] = ich_row->cells[ic - ich_n];
                 for (int ic = term->cursor.col;
@@ -884,6 +916,7 @@ static void handle_csi(Terminal *term, char final, bool after_home) {
             if (dch_n > term->cols) dch_n = term->cols;  /* H9/L4 */
             TermRow *dch_row = get_screen_row(term, term->cursor.row);
             if (dch_row) {
+                if (dch_row->origin) term_origin_on_cells_shifted(term, dch_row, term->cursor.col);
                 int dch_end = term->cols - dch_n;
                 if (dch_end < term->cursor.col) dch_end = term->cursor.col;
                 for (int dc = term->cursor.col; dc < dch_end; dc++)

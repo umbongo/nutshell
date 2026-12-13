@@ -16,13 +16,18 @@ typedef struct {
     unsigned char b[16];
 } NetAddr;
 
-/* Internal means 127.0.0.0/8, 10.0.0.0/8, 172.16.0.0/12, 192.168.0.0/16,
- * 169.254.0.0/16 and 0.0.0.0/8. 100.64.0.0/10 and multicast are not refused. */
+/* Internal (refused) means 127.0.0.0/8, 10.0.0.0/8, 172.16.0.0/12,
+ * 192.168.0.0/16, 169.254.0.0/16, 0.0.0.0/8, CGNAT 100.64.0.0/10,
+ * 192.0.0.0/24, benchmarking 198.18.0.0/15 and everything from 224.0.0.0 up
+ * (multicast, reserved 240/4, broadcast). */
 int net_ipv4_is_internal(const unsigned char a[4]);
 
-/* Internal means ::1, ::, fc00::/7, fe80::/10, and an IPv4-mapped
- * (::ffff:0:0/96) or IPv4-compatible (::/96) address whose embedded IPv4
- * address is internal. NAT64 and multicast are not refused. */
+/* Internal (refused) means ::1, ::, fc00::/7, fe80::/10, site-local
+ * fec0::/10, multicast ff00::/8 and 64:ff9b:1::/48 (local-use NAT64), and an
+ * address that embeds an IPv4 address which net_ipv4_is_internal refuses:
+ * IPv4-mapped (::ffff:0:0/96), IPv4-compatible (::/96), NAT64 (64:ff9b::/96),
+ * 6to4 (2002::/16), Teredo (2001:0::/32, the client address XOR 0xFF) and SIIT
+ * (::ffff:0:0:0/96). */
 int net_ipv6_is_internal(const unsigned char a[16]);
 
 /* Dispatches on a->v6. A NULL address returns 1 (fail closed). */

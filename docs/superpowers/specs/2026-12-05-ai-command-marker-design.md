@@ -1,11 +1,12 @@
 # AI command marker: telling AI-sent command lines from typed ones
 
 **Date**: 2026-12-05
-**Status**: DRAFT. Every decision was made unattended by the designer (claude-opus-5-5) at the
-maintainer's request of 2026-12-05. Each one is labelled **Call** so it can be overturned.
-The maintainer answered the four questions on 2026-12-05 (section "Decisions of the
-maintainer"). Nothing is built until the maintainer approves the build, which waits for
-`feat/wide-chars` to merge.
+**Status**: Approved by the maintainer on 2026-12-05 (merge of PR #142). The design decisions
+were made unattended by the designer (claude-opus-5-5) at the maintainer's request of
+2026-12-05 and are labelled **Call**; the maintainer's four answers are in the section
+"Maintainer's decisions, 2026-12-05" at the end, and where one differs from a Call the text
+follows the maintainer. Line numbers are as of v1.3.13; the plan
+(`docs/superpowers/plans/2026-12-12-ai-command-marker.md`) carries a code map for v1.3.23.
 **Replaces**: `2026-09-25-ai-command-origin-marker-design.md` (kept for its history). This
 spec answers its seven open questions, re-grounds it against `main` at v1.3.13 (`289f5ca`),
 and adds what the 2026-09-25 draft lacked: a lifecycle that keeps a mark from ever claiming a
@@ -14,10 +15,11 @@ line the AI did not send.
 user-typed commands" (notes, Open list).
 **Builds on**: `2026-12-05-conpty-anchor-design.md` (top anchoring, v1.3.13),
 `2026-10-19-conpty-resize-probe-report.md` (the Windows ConPTY repaint bytes),
-`2026-12-05-wide-characters-design.md` (approved, on `feat/wide-chars`),
+`2026-12-05-wide-characters-design.md` (merged, v1.3.19),
 `2026-09-07-design-system-foundation-design.md`.
-**Branch**: not started. It takes the next free patch version, after `feat/wide-chars` and
-`feat/terminal-ssh-batch` have merged (Decision 1 below; the second has merged, PR #138).
+**Branch**: `feat/ai-command-marker`, cut from `main` at v1.3.23 (`d54d99f`), after
+`feat/wide-chars` (v1.3.19) and `feat/terminal-ssh-batch` (PR #138) merged. It takes the next
+free patch version.
 
 ---
 
@@ -59,10 +61,9 @@ assistant did means cross-reading the chat panel.
   `term_process()` both run on the UI thread, so a stamp made in `execute_command()` lands
   before any echo byte, with no locking. The stamp goes right beside the existing
   `runcmd_capture_start()` call (`:672`), the same "this command starts here" instant.
-- **`TermRow`** (`src/term/term.h:50-57`) is `cells, width, len, dirty, wrapped, gen`. On x64
-  there are 6 bytes of padding between `wrapped` and `gen`, so a `uint16_t` fits for free.
-  `feat/wide-chars` adds `bool wide_pad` and `TermMarks *marks`. The `uint16_t` still fits in
-  the padding that remains after `wide_pad`.
+- **`TermRow`** (`src/term/term.h`, v1.3.23) is `cells, width, len, dirty, wrapped, wide_pad,
+  gen, marks`: 40 bytes on x64 (Linux and MinGW alike), with 5 bytes of padding between
+  `wide_pad` (offset 18) and `gen` (offset 24). A `uint16_t` at offset 20 fits for free.
 - **Name clash**: in the wide-characters design, "marks" means combining marks
   (`TermMarks`, "the mark store"). This feature's field and functions are therefore called
   **origin** (`TermRow.origin`, `term_origin_*`). Only the user-facing text says "marker".
@@ -81,8 +82,9 @@ assistant did means cross-reading the chat panel.
   triggers a repaint, and it needs no dirty tracking of its own. The paint is not
   double-buffered, so painting the bar over the fill would flicker. Section 8 avoids that.
 - **Optional-features rule**: the marker adds no DLL, no network destination and no device,
-  so it is not an optional feature and has no switch. It is inert while the assistant is off,
-  because only the dispatcher stamps.
+  so it is not an optional feature and has no switch. Nothing new is stamped while the
+  assistant is off, because only the dispatcher stamps. Bars already in the screen and the
+  scrollback stay visible after the assistant is switched off (maintainer's decision 3).
 
 ## 4. Approaches
 
@@ -120,15 +122,23 @@ The fingerprint also answers both ConPTY questions (section 7) without a re-deri
 /* term.h: in Terminal                                    */
 uint16_t origin_next;                 /* next id, never 0, wraps 65535 -> 1 */
 uint16_t origin_open;                 /* the id being echoed/run, or 0 */
-struct { uint16_t id; uint32_t print; } origin_seals[64];   /* slot = id % 64 */
+uint16_t origin_pre;                  /* the stamp position: counted cells left of the cursor */
+int      origin_ncp, origin_len;      /* first kept codepoints; all counted codepoints */
+uint32_t origin_cp[16];               /* the command's first 16 counted codepoints */
+uint64_t origin_hash;                 /* SipHash-2-4 of all of them (final review of 2026-12-12) */
+uint8_t  origin_key[16];              /* the print key, random per terminal (term_init) */
+struct { uint16_t id; uint32_t count; uint64_t print; } origin_seals[1024];   /* slot = id % 1024 */
 
-uint16_t term_origin_stamp(Terminal *t);                /* see 1 below */
-void     term_origin_seal(Terminal *t, const char *cmd); /* see 3 */
+uint16_t term_origin_stamp(Terminal *t, const char *cmd); /* see 1 below */
+void     term_origin_seal(Terminal *t); /* see 3: no text, the stamp's shape */
 int      term_origin_view_runs(const Terminal *t, TermOriginRun *out, int max); /* 4 */
 ```
 
-1. **Stamp** (`execute_command()`, beside `runcmd_capture_start()`): seal any open id first,
-   using no command text, then give the cursor row a fresh id and make it `origin_open`.
+1. **Stamp** (`execute_command()`, beside `runcmd_capture_start()`): close any open id first
+   (without approval, rule 3 below), then give the cursor row a fresh id and make it
+   `origin_open`. The open-stamp state keeps the stamp column (the counted cells left of the
+   cursor), the command's counted length, a 64-bit keyed hash of all its counted codepoints
+   and its first 16 (final review of 2026-12-12).
    Mark the row dirty. Return 0 and stamp nothing on a NULL terminal, on the alternate
    screen, or with the cursor off the screen.
 2. **While open**: an auto-wrap (`term_put_char()`, `parser.c:108-130`) gives the new row the
@@ -137,25 +147,93 @@ int      term_origin_view_runs(const Terminal *t, TermOriginRun *out, int max); 
    bars whenever a repaint wrapped one row into another. Erases are described in section 6.
 3. **Seal** (the dispatcher, wherever it marks an entry completed, `ai_chat_dispatch.c:1128`
    and `:1288`, and in `ai_chat_dispatch_cancel()` (`:798`) for the in-flight entry): find
-   the run, meaning the logically adjacent rows carrying the open id, by scanning up from the
-   cursor through the live part. The **check**: the run's non-blank codepoints must contain
-   the first `min(16, n)` non-blank codepoints of `cmd`. If they do not, the id is removed from
-   the run's rows: the line on screen is not the command that was sent. If they do, store the
-   **print** of the run (FNV-1a over every codepoint other than 0 and U+0020, row by row). Then
-   `origin_open = 0`. A stamp that seals the previous id without command text skips the check.
+   the run by scanning up from the cursor through the live part. The **check** (exact equality,
+   final review of 2026-12-12; see rule 4 below): the run's counted cells must be the stamp's
+   prompt cells and then exactly the command. If not, the line on screen is not the command
+   that was sent. If so, store the **print** of the run (SipHash-2-4 under the terminal's key
+   over every codepoint other than 0 and U+0020, row by row) and the count of those cells.
+   Then `origin_open = 0`. **Rules of the review of 2026-12-12**, under the governing rule that a
+   bar never appears beside text the AI did not send (a lost bar is accepted, a wrong one is
+   not):
+   - **Run (1)**: its top row plus only the contiguous rows below it that carry the id and are
+     wrap continuations (`TermRow.wrapped`), in the seal and in the paint query. ED 0/1 clear
+     the id on the rows below/above the cursor even when open, and a continuation row erased
+     whole loses an open id; a redraw that wraps again carries it back.
+   - **Nothing unverified stays (2, 3)**: when the run is not found (the cursor moved above
+     it), when the check fails, or when the seal has no command (`cmd == NULL`, including the
+     close by a later stamp), the id is removed from every primary-ring row (one pass per
+     command); when the check passes, from the rows outside the accepted run.
+   - **Where the echo is, and exactly what (4)** (final review of 2026-12-12): the check is
+     equality, never "contains". The run's counted cells (blanks, U+0020 and wide-cell
+     continuations skipped, as the print counts them) must number `origin_pre` on the top row
+     (the prompt, still there and unshifted: its cells are compared as well, by a keyed hash the
+     stamp stored, `origin_pre_hash`), then be exactly the command: the same count
+     (`origin_len`) and the same hash of every counted codepoint (also compared one by one
+     with the kept first 16). Nothing may follow the command and nothing may be skipped. There
+     is no fallback: a line the editor redraws shifted (a transient prompt) loses its bar. The
+     prompt text alone never passes. This applies to an open run at paint time and at the seal
+     alike. The seal reads the stamp's stored shape (`origin_len`, `origin_hash`, the kept
+     codepoints), never text handed in again, so a command of any length keeps its bar and a
+     host that echoes only a head of it gets none (Fable review of f047c8b, F1, F2). The
+     run's print and the command's shape both hash each cell's combining marks (a sentinel,
+     then each mark in order, after its cell), so an honest echo of a command with marks
+     matches and a mark the AI did not send does not. The prompt hash does not cover marks:
+     a mark on a prompt cell, or on a blank before the command's first cell, refuses.
+   - **Sealed ids and erases (5)** (final review of 2026-12-12): on a row with a sealed (not
+     open) id, any erase that removes at least one counted cell clears the id (EL, ED, ECH,
+     and the cells ICH and DCH push or pull, a wide pair cut counting whole); so does a
+     character write that changes a cell's codepoint (and any insert-mode write, which also
+     clears it, and a combining mark attached). A write of the same codepoint to the same cell (a ConPTY repaint
+     of identical text), and an erase that removes only blanks, keep it. A row erased whole
+     loses a sealed id as before (EL 2, EL 0 from column 0, EL 1 over the whole written row,
+     the cursor row of ED 0/1 when erased whole). The parser's cost is one compare of
+     `row->origin` against zero per stored character.
+   - **No run without a live seal (3)** (final review of 2026-12-12): the table holds 1024
+     slots of 16 bytes each, 16 KiB per terminal. A seal that overwrites a slot clears the
+     evicted id from every row of the ring (one pass, once per eviction), and a stamp clears
+     its fresh id from any old row that still carries it (ids wrap at 65535). The paint query
+     draws no run whose slot does not hold its id (a hook or erase that clears one row of a
+     sealed run also zeroes that id's slot, so a reflow cannot bring it back, F3): history rows change on reflow, so a run is
+     never drawn unchecked, in history or on screen. A reflowed run that no longer matches its
+     print shows no bar.
+   - **A keyed print (1 of the key rule)** (final review of 2026-12-12): the print and the
+     command's hash are SipHash-2-4 (`src/core/siphash.c`, tested against the reference
+     vectors) under a 16-byte key drawn per terminal in `term_init()` from `ns_random_bytes()`
+     (`src/core/ns_random.c`: RtlGenRandom on Windows, `/dev/urandom` elsewhere). The seal
+     also stores the counted-cell count. An unkeyed 32-bit FNV-1a had a collision found in
+     0.6 s, enough for hostile output to keep a bar beside other text.
+
 4. **Paint query**: the runs on the view as scrolled (`term_view_to_logical()`), each with its
    first and last view row and whether it starts and ends there or continues off view. A run
-   is returned when its id is open, when it has no seal entry (evicted by 64 newer ids: kept,
-   since stale rows come from the live screen, where recent ids are), or when its print
-   matches the stored one. Otherwise it is not returned. A run that fails is hidden, not
-   cleared, so a repaint split across two polls cannot lose a bar for good.
+   is returned when its seal slot holds its id and its count and print match; an open run when
+   its rows pass the exact check against the stamp, so the bar is absent until the echo
+   arrives (final review of 2026-12-12). Otherwise it is not returned. A run that fails is
+   hidden, not cleared, so a repaint split across two polls cannot lose a bar for good.
 
 Blanks are skipped because ConPTY writes a prompt's trailing space as `ESC[1C` (cursor
 forward) rather than a space. That is visible in `tests/fixtures/conpty_ps51_commands.bin`,
 `PS C:\Users\thoma>\x1b[1C`. ConPTY also erases ends of lines with `ESC[K` rather than
-spaces. Attributes are not hashed, so syntax re-colouring does not count as a change. The
-wide-characters continuation sentinel is just a codepoint, and combining marks are not
-hashed, so `feat/wide-chars` changes nothing here.
+spaces. Attributes are not hashed, so syntax re-colouring does not count as a change.
+
+**Wide cells and combining marks** (checked against v1.3.23, `src/term/term_wide.c`,
+`parser.c`, `buffer.c`). They change three things here, and nothing else in this design:
+
+- The print and the check read cells through one rule: skip codepoint 0, U+0020 and the
+  continuation sentinel `TERM_CELL_CONT`. The sentinel has to be skipped by the check, or a
+  command holding a wide character could never match its own row (`日` is one codepoint in
+  the command and two cells on screen). The print skips it too, so both read the same
+  sequence. A pad cell (`wide_pad`) is codepoint 0 and is skipped already.
+- Combining marks live in the row's mark store (`TermRow.marks`), never in a cell. Both
+  the print and the command's shape hash them: after each cell, a sentinel, then each of its
+  marks in order; on the command side every zero-width codepoint (`uc_width() == 0`) is
+  hashed that way against the cell before it. A zero-width codepoint that had no base
+  is written as a cell of its own (`put_mark()` fails at column 0 of an unwrapped row); that
+  rare row fails the check and loses its bar, which is the accepted direction.
+- A wide character that does not fit in the last column pads the row and wraps through the
+  same `wrap_line()`, so the open-id wrap rule covers it. Reflow copies a pair as one unit
+  and may pad an output row; the per-source-row rule in section 6 is unchanged by either.
+
+`sizeof(TermRow)` stays 40 with the new field (section 3).
 
 **Call (claude-opus-5-5, unattended 2026-12-05):** seal at "command completed" in the
 dispatcher, not at the echo's line feed. Transient prompts (zsh, Starship and Oh My Posh in
@@ -172,17 +250,20 @@ command keeps its id open, and so unverified, for as long as it runs.
 | LF, a full-screen scroll into scrollback, a region scroll's moved rows | kept: the field goes with the row pointer | none |
 | A row recycled or refilled (eviction, region scroll, RIS, alt-screen rows) | cleared | `term_row_fill()`, `term_row_alloc()` |
 | ED 2, and ED 0 straight after a CUP home (the two that bump `erase_seq`) | every screen row cleared, the open id included | `parser.c` `'J'` |
-| Other ED 0/1: rows erased whole, other than the cursor row | cleared, unless they carry the open id | `parser.c` `'J'` |
-| ED 0/1 on the cursor row, EL 0/1/2, ECH, ICH, DCH | kept: line editors and ConPTY redraw the echo row with these | |
+| Other ED 0/1: rows erased whole, other than the cursor row | cleared, the open id included (review of 2026-12-12) | `parser.c` `'J'` |
+| ED 0/1 on the cursor row, EL 0/1/2, when the row is erased whole | a sealed id is cleared; an open id stays unless the row is a continuation (review of 2026-12-12) | `term_origin_on_erase()` |
+| Partial ED 0/1 or EL, ECH, ICH, DCH on a sealed row | cleared when a counted cell is removed or moved; kept when only blanks go (final review of 2026-12-12) | `term_origin_on_cells_erased()`, `_shifted()` |
+| A character stored on a sealed row | cleared when it changes the cell's codepoint; the same codepoint keeps it (final review of 2026-12-12) | `term_origin_on_write()` |
 | ED 3 (`term_clear_scrollback()`) | history rows go, with their ids; screen rows keep theirs | nothing to add |
-| Reflow, both anchor modes | each output row takes the first non-zero id among the source rows that put cells on it, or that started it if it is empty | the shared copy loop |
+| Reflow, both anchor modes | each output row takes the first non-zero id among the source rows that put cells on it, or that started it if it is empty; the print check then always applies, so a reflowed run that no longer matches shows no bar (final review of 2026-12-12) | the shared copy loop |
 | Alt screen enter and exit | primary rows are kept by pointer; stamping is refused while alt is up; a reflow of the saved primary carries ids as above | `buffer.c` |
 | Reconnect (`term_push_screen_to_scrollback()`) | kept: it is `term_scroll()` | none |
 | Selection, copy, `term_extract_*`, logs, the run_command capture | unaffected: the origin is row metadata, never a cell | none |
 
 The reflow rule is per source row, so the top-mode split at the old screen top keeps the bar on
 both halves. When a narrow reflow is widened again, rejoined rows keep it. Reflow moves cells
-but does not change them, so the print still matches.
+but does not change them, so the print still matches where the runs rejoin as they were.
+History rows do change on reflow, so a history run is checked like any other.
 
 ## 7. ConPTY: what its repaints do to rows, and how origins survive
 
@@ -251,8 +332,9 @@ that implements this; they go into that build's `docs/test-log/` file):
   continuous bar. A run that starts on the view is inset `STROKE_HAIRLINE` at its top, so two
   adjacent commands read as two bars.
 - **No flicker**: the margin's single `FillRect` (`window.c:6428-6432`) becomes a per-run
-  fill. `renderer_draw_origin_margin(hdc, x0, w, y0, char_h, runs, n, bg, bar)` paints the
-  bar runs in `bar` and the gaps in `bg`, each pixel once. `renderer.c` stays token-free, and
+  fill. `renderer_draw_origin_margin(hdc, x0, w, bar_w, segs, n, bg, bar)` (`segs` from
+  `origin_bar_layout()`) paints the bar segments in `bar` over `bar_w` and the gaps in `bg`,
+  each pixel once. `renderer.c` stays token-free, and
   `window.c` passes `ns_tokens()->info.base`. No `RGB(` literal.
 - **Colour**: `info.base`, the intent the cards already use for "running" and the UNKNOWN
   chip. Measured against `terminal_bg` with `theme_contrast()` on 2026-12-05: Onyx Synapse
@@ -261,7 +343,9 @@ that implements this; they go into that build's `docs/test-log/` file):
   text: it would fight the program's colours and the selection.
 - **Tooltip**: "Sent by the AI assistant". One `ns_tip_add_rect()` tool on the main window
   (`src/ui/ns_tip.h`), whose rectangle `WM_MOUSEMOVE` moves to the run under the pointer, or
-  to empty off a run. `ns_hover` keys on the run's id.
+  to empty off a run. `ns_hover` keys on the run's id. The view can move under a still
+  pointer, so a tab switch and the wheel and scroll-bar handlers destroy the tip, and a paint
+  of the gutter with a tip up re-reads the bar under the pointer (final review of 2026-12-12).
 
 **Call (claude-opus-5-5, unattended 2026-12-05) on open question 6 (Sage & Sand at 3.10:1):**
 accept it as it is. A native test pins `>= 3.0` on all four themes, so a palette edit cannot
@@ -294,6 +378,14 @@ is the primary explanation, at the cost of one README line.
   is what happens today.
 - **Q1, ConPTY repaints**: answered in section 7.
 
+**Known losses, accepted (final review of 2026-12-12).** A lost bar is accepted; a wrong one
+is not. These lose their bar: a transient prompt and any line the editor redraws shifted; a
+multi-line command whose editor shows `> ` continuation rows (it never gets a bar); a line
+that shows more than the command (a prediction or the next typed command after it); a view
+taller than 64 marked runs, which draws the first 64; commands older than 1,024 AI commands,
+whose seal slots were reused; a combining mark the host adds to the echo (the check fails
+unless the command held one).
+
 ## 10. Testing
 
 **Native (`make test`)**, new `tests/test_term_origin.c` declared in `runner.c`. Written
@@ -312,13 +404,15 @@ first, as TDD:
   before the seal. Print matches after re-colouring (SGR only), after a same-text rewrite
   (`ESC[H` + text + `ESC[K`), and after reflows narrow, wide and back, in both anchor modes. It
   fails after different text.
-- Top mode: a marked line straddling the old screen top keeps the bar on both halves. ED 3
-  (when `feat/terminal-ssh-batch` is in): history ids go, screen ids stay. RIS clears. A
+- Top mode: a marked line straddling the old screen top keeps the bar on both halves. ED 3:
+  history ids go, screen ids stay. RIS clears. A
   reconnect push keeps the ids. An alt-screen round trip and a reflow while alt is up keep the
   primary ids.
 - Runs: two adjacent stamps give two runs; a scrolled view finds the right rows; a run
   continuing above the view reports it; 65 seals evict the oldest, which is then returned
   unverified.
+- Wide: a command holding a wide character and a combining mark passes the check; a wide
+  character that pads the last column and wraps carries the open id onto the next row.
 - `term_extract_last_n()` and the run_command capture are byte-identical with and without
   origins. `sizeof(TermRow)` is unchanged (a static assert).
 - Fixture: `conpty_ps51_commands.bin` at 29x71 with a stamp at the prompt. Exactly the first
@@ -344,16 +438,22 @@ order); the Windows test log file for W1-W5.
 
 ---
 
-## Decisions of the maintainer
+## Maintainer's decisions, 2026-12-05
 
-1. **Order. Decided (maintainer, 2026-12-05):** "After wide chars". The marker is built after
-   the wide-characters branch (`feat/wide-chars`) merges; `feat/terminal-ssh-batch` has
-   already merged (PR #138).
-2. **The trade. Decided (maintainer, 2026-12-05):** "Accept". A bar is hidden whenever its
-   rows are later shown with different text (section 5), so after some resizes a real AI
-   command can lose its bar; the build keeps that as designed.
-3. **After the assistant is switched off. Decided (maintainer, 2026-12-05):** "Keep them".
-   Existing markers stay visible in scrollback while the assistant is off, and nothing new is
-   stamped.
-4. **Colour. Decided (maintainer, 2026-12-05):** "Keep 'info'". The bar uses the `info`
-   intent token, shared with the UNKNOWN risk chip.
+Given on 2026-12-05 and approved with the merge of PR #142. Each one agrees with the Call it
+answers; the text above follows them.
+
+1. **Order:** "After wide chars". The marker is built after the wide-characters work. That
+   merged as v1.3.19; section 5 ("Wide cells and combining marks") records what it changes
+   in this design, checked against the terminal buffer at v1.3.23.
+2. **The trade:** "Accept". Lost bars are accepted: a bar is hidden whenever its rows are
+   later shown with different text (section 5), so after some resizes a real AI command can
+   lose its bar. A line the user typed is never marked.
+3. **After the assistant is switched off:** "Keep them". Bars already in the screen and the
+   scrollback stay visible while the assistant is off, and nothing new is stamped.
+4. **Colour:** "Keep 'info'". The bar uses the `info` intent token (`info.base`), shared with
+   the UNKNOWN risk chip.
+
+5. **Review of 2026-12-12 (governing rule):** a bar must never appear beside text the AI did
+   not send; losing a bar is acceptable, a wrong bar is not. Section 5's rules (1) to (7) and
+   section 6's erase rows follow it.

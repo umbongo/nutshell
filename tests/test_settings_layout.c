@@ -641,7 +641,17 @@ static int sl_count_in(const char *line, const char *needle)
 
 int test_settings_ctrl_table_has_room(void) {
     TEST_BEGIN();
-    char *src = sl_read_whole("src/ui/settings.c");
+    /* The table's capacity moved to settings_internal.h with the dialog state. */
+    char *main_src = sl_read_whole("src/ui/settings.c");
+    char *hdr_src = sl_read_whole("src/ui/settings_internal.h");
+    char *src = NULL;
+    if (main_src && hdr_src) {
+        size_t a = strlen(main_src), b = strlen(hdr_src);
+        src = (char *)malloc(a + b + 2);
+        if (src) { memcpy(src, hdr_src, b); src[b] = '\n'; memcpy(src + b + 1, main_src, a + 1); }
+    }
+    free(main_src);
+    free(hdr_src);
     if (!src) {
         const char *ci = getenv("CI");
         if (ci && ci[0]) {

@@ -464,3 +464,32 @@ int test_thinking_trimmed_len(void)
     ASSERT_EQ((int)think_trimmed_len("abc\n\n", 4), 3);    /* honours len */
     TEST_END();
 }
+
+/* think_scroll_lines: the Thinking box moved by whole lines, clamped, and
+ * unchanged when there is nothing to scroll. */
+int test_thinking_scroll_lines(void)
+{
+    TEST_BEGIN();
+    /* 200 px of text in a 72 px box: max offset 128, line 16 */
+    ASSERT_EQ(think_scroll_lines(0, 1, 16, 200, 72), 16);
+    ASSERT_EQ(think_scroll_lines(16, 3, 16, 200, 72), 64);
+    ASSERT_EQ(think_scroll_lines(64, -2, 16, 200, 72), 32);
+    /* past either end clamps */
+    ASSERT_EQ(think_scroll_lines(120, 5, 16, 200, 72), 128);
+    ASSERT_EQ(think_scroll_lines(10, -5, 16, 200, 72), 0);
+    ASSERT_EQ(think_scroll_lines(0, -1, 16, 200, 72), 0);
+    ASSERT_EQ(think_scroll_lines(128, 1, 16, 200, 72), 128);
+    /* content shorter than, or equal to, the body: the offset is left alone */
+    ASSERT_EQ(think_scroll_lines(0, 4, 16, 50, 72), 0);
+    ASSERT_EQ(think_scroll_lines(0, 4, 16, 72, 72), 0);
+    ASSERT_EQ(think_scroll_lines(7, 4, 16, 50, 72), 7);
+    /* zero heights and a zero step */
+    ASSERT_EQ(think_scroll_lines(0, 1, 16, 0, 0), 0);
+    ASSERT_EQ(think_scroll_lines(30, 0, 16, 200, 72), 30);
+    ASSERT_EQ(think_scroll_lines(30, 2, 0, 200, 72), 30);
+    /* a width change re-wraps to a different height: the same call after the
+     * cache is refreshed clamps to the new maximum */
+    ASSERT_EQ(think_scroll_lines(100, 1, 16, 300, 72), 116);
+    ASSERT_EQ(think_scroll_lines(100, 1, 16, 120, 72), 48);
+    TEST_END();
+}

@@ -6,6 +6,8 @@
 #include "text_runs.h"
 #include "chat_rebuild.h"
 #include "chat_turn.h"
+#include "term.h"
+#include "term_origin.h"
 #include <stdio.h>
 #include <stdlib.h>
 #include "ai_panel_layout.h"
@@ -45,7 +47,7 @@ int test_ui_demo_states_list_ends_in_all(void)
     int count = 0;
     const char *const *states = ui_demo_states(&count);
     ASSERT_NOT_NULL(states);
-    ASSERT_EQ(count, 29);
+    ASSERT_EQ(count, 30);
     ASSERT_STR_EQ(states[count - 1], "all");
     ASSERT_STR_EQ(states[count - 2], "header-status");     /* 2026-11-24 */
     ASSERT_STR_EQ(states[count - 3], "settings-voice");    /* modal, not part of "all" */
@@ -64,8 +66,9 @@ int test_ui_demo_states_list_ends_in_all(void)
     ASSERT_STR_EQ(states[count - 16], "thinking-compact");
     ASSERT_STR_EQ(states[count - 17], "thinking");
     ASSERT_STR_EQ(states[count - 18], "local");
-    ASSERT_STR_EQ(states[count - 19], "ansi");
-    ASSERT_STR_EQ(states[count - 20], "runlist");   /* not part of "all" */
+    ASSERT_STR_EQ(states[count - 19], "origin");   /* AI command bars; not part of "all" */
+    ASSERT_STR_EQ(states[count - 20], "ansi");
+    ASSERT_STR_EQ(states[count - 21], "runlist");   /* not part of "all" */
     TEST_END();
 }
 
@@ -1209,6 +1212,124 @@ int test_cmd_run_log_exec_note_before_mark(void)
 
     cmd_run_log_free(&log);
     cmd_batch_set_free(&set);
+    ai_conv_reset(&conv);
+    TEST_END();
+}
+
+/* ---- "origin": the AI command bars (marker plan, Task 7) --------------- */
+
+static int ends_with(const char *text, size_t len, const char *tail)
+{
+    size_t n = strlen(tail);
+    return len >= n && memcmp(text + len - n, tail, n) == 0;
+}
+
+int test_ui_demo_origin_state_listed(void)
+{
+    TEST_BEGIN();
+    ASSERT_TRUE(ui_demo_state_valid("origin"));
+    ASSERT_TRUE(!ui_demo_state_valid("Origin"));
+    ASSERT_TRUE(!ui_demo_state_valid("origins"));
+    TEST_END();
+}
+
+int test_ui_demo_origin_offsets_on_prompts(void)
+{
+    TEST_BEGIN();
+    AiConversation conv;
+    ApprovalQueue approval, approval2;
+    char term_buf[8192];
+    ASSERT_EQ(ui_demo_build("origin", &conv, &approval, &approval2,
+                            term_buf, sizeof(term_buf)), 0);
+    const UiDemoOriginMark *marks = NULL;
+    int n = ui_demo_origin_marks("origin", &marks);
+    ASSERT_EQ(n, 3);
+    ASSERT_NOT_NULL(marks);
+    size_t total = strlen(term_buf);
+    size_t prev = 0;
+    for (int i = 0; i < n; i++) {
+        size_t cl = strlen(marks[i].cmd);
+        ASSERT_TRUE(cl > 0);
+        ASSERT_TRUE(marks[i].stamp_off >= prev);
+        ASSERT_TRUE(marks[i].stamp_off + cl < marks[i].seal_off);
+        ASSERT_TRUE(marks[i].seal_off <= total);
+        ASSERT_TRUE(ends_with(term_buf, marks[i].stamp_off, "$ "));
+        ASSERT_TRUE(strncmp(term_buf + marks[i].stamp_off, marks[i].cmd, cl) == 0);
+        ASSERT_TRUE(ends_with(term_buf, marks[i].seal_off, "$ "));
+        prev = marks[i].seal_off;
+    }
+    /* The first two are adjacent: the first seals at the prompt the second
+     * is typed after. The last is long enough to wrap below 240 columns. */
+    ASSERT_EQ((long)marks[0].seal_off, (long)marks[1].stamp_off);
+    ASSERT_TRUE(strlen(marks[2].cmd) > 240);
+    ASSERT_EQ((long)marks[2].seal_off, (long)total);
+
+    /* Every other state, and NULL, has no marks. */
+    const UiDemoOriginMark *other = (const UiDemoOriginMark *)&other;
+    ASSERT_EQ(ui_demo_origin_marks("local", &other), 0);
+    ASSERT_NULL(other);
+    ASSERT_EQ(ui_demo_origin_marks("all", &other), 0);
+    ASSERT_EQ(ui_demo_origin_marks(NULL, &other), 0);
+    ASSERT_NULL(other);
+    ASSERT_EQ(ui_demo_origin_marks("origin", NULL), 3);
+    ai_conv_reset(&conv);
+    TEST_END();
+}
+
+int test_ui_demo_origin_feed_marks_three_runs(void)
+{
+    TEST_BEGIN();
+    AiConversation conv;
+    ApprovalQueue approval, approval2;
+    char term_buf[8192];
+    ASSERT_EQ(ui_demo_build("origin", &conv, &approval, &approval2,
+                            term_buf, sizeof(term_buf)), 0);
+    Terminal *t = term_init(40, 100, 100);
+    ASSERT_NOT_NULL(t);
+    ui_demo_feed_terminal(t, "origin", term_buf);
+
+    TermOriginRun runs[16];
+    int n = term_origin_view_runs(t, runs, 16);
+    ASSERT_EQ(n, 3);
+    /* The two adjacent one-row runs, then the wrapped one. */
+    ASSERT_EQ(runs[0].first_row, runs[0].last_row);
+    ASSERT_EQ(runs[1].first_row, runs[1].last_row);
+    ASSERT_EQ(runs[1].first_row, runs[0].last_row + 1);
+    ASSERT_TRUE(runs[2].last_row > runs[2].first_row);
+    ASSERT_TRUE(runs[2].first_row > runs[1].last_row + 1);   /* typed line between */
+    ASSERT_TRUE(runs[0].id != runs[1].id && runs[1].id != runs[2].id);
+
+    /* Only the rows of those runs carry an id: every other row, the typed
+     * commands' included, has none. */
+    int marked = 0, expect = 0;
+    for (int i = 0; i < n; i++) expect += runs[i].last_row - runs[i].first_row + 1;
+    for (int i = 0; i < t->lines_count; i++) {
+        const TermRow *r = t->lines[(t->lines_start + i) % t->lines_capacity];
+        if (r && r->origin != 0) marked++;
+    }
+    ASSERT_EQ(marked, expect);
+
+    /* NULL arguments do nothing. */
+    ui_demo_feed_terminal(NULL, "origin", term_buf);
+    ui_demo_feed_terminal(t, "origin", NULL);
+    term_free(t);
+    ai_conv_reset(&conv);
+    TEST_END();
+}
+
+int test_ui_demo_origin_conversation_untouched(void)
+{
+    TEST_BEGIN();
+    AiConversation conv;
+    ApprovalQueue approval, approval2;
+    char term_buf[8192];
+    ASSERT_EQ(ui_demo_build("origin", &conv, &approval, &approval2,
+                            term_buf, sizeof(term_buf)), 0);
+    ASSERT_EQ(conv.msg_count, 1);
+    ASSERT_EQ(approval.count, 0);
+    ASSERT_EQ(approval2.count, 0);
+    ASSERT_TRUE(strstr(term_buf, "web-01:~$ ") != NULL);
+    ASSERT_TRUE(strstr(term_buf, "PS C:\\") == NULL);
     ai_conv_reset(&conv);
     TEST_END();
 }

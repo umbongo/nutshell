@@ -203,6 +203,70 @@ int test_telnet_io_win_eof_reports_closed(void)
     TEST_END();
 }
 
+/* A peer that stops reading: the queue backs up, queued() reports it and its
+ * stall clock runs; once the peer reads again both return to 0. The kernel
+ * buffers differ between Wine and Windows, so a run where the queue never
+ * backs up is recorded, not failed. */
+int test_telnet_io_win_queued_reports_a_stalled_peer(void)
+{
+    TEST_BEGIN();
+    WSADATA wd; WSAStartup(MAKEWORD(2, 2), &wd);
+    Lsn l;
+    ASSERT_TRUE(lsn_open(&l));
+    SOCKET cs = INVALID_SOCKET;
+    ASSERT_EQ(telnet_io_connect("127.0.0.1", l.port, 3000u, &cs), TN_CONN_OK);
+    SOCKET srv = lsn_accept(&l);
+    ASSERT_TRUE(srv != INVALID_SOCKET);
+    int small = 1;
+    setsockopt(cs, SOL_SOCKET, SO_SNDBUF, (const char *)&small, (int)sizeof(small));
+    setsockopt(srv, SOL_SOCKET, SO_RCVBUF, (const char *)&small, (int)sizeof(small));
+    TnSessionOpts o;
+    memset(&o, 0, sizeof(o));
+    o.username = ""; o.password = ""; o.cols = 80; o.rows = 24;
+    o.now_ms = GetTickCount();
+    SessionIo io = session_io_telnet(cs, &o);
+    ASSERT_TRUE(io.ctx != NULL);
+    ASSERT_TRUE(io.queued != NULL);
+    Terminal *T = term_init(24, 80, 100);
+    ASSERT_NOT_NULL(T);
+    if (io.ctx && io.queued && T && srv != INVALID_SOCKET) {
+        unsigned long stalled = 99;
+        ASSERT_EQ((int)io.queued(io.ctx, GetTickCount(), &stalled), 0);
+        ASSERT_EQ((int)stalled, 0);
+
+        char blob[4096];
+        memset(blob, 'x', sizeof(blob));
+        size_t q = 0;
+        for (int i = 0; i < 4000 && q == 0; i++) {
+            if (io.write(io.ctx, blob, sizeof(blob)) < 0) break;
+            q = io.queued(io.ctx, GetTickCount(), &stalled);
+        }
+        if (q == 0) {
+            printf("  [skip] the socket buffers took everything; no backed-up queue\n");
+        } else {
+            Sleep(250);
+            q = io.queued(io.ctx, GetTickCount(), &stalled);
+            ASSERT_TRUE(q > 0);
+            ASSERT_TRUE(stalled >= 200ul);
+            /* The peer reads again: everything drains and the clock is 0. */
+            for (int i = 0; i < 20 * WAIT_MS / 20 && q > 0; i++) {
+                char sink[8192];
+                (void)recv(srv, sink, (int)sizeof(sink), 0);
+                (void)io.poll(io.ctx, T, NULL);
+                q = io.queued(io.ctx, GetTickCount(), &stalled);
+            }
+            ASSERT_EQ((int)q, 0);
+            ASSERT_EQ((int)stalled, 0);
+        }
+    }
+    if (io.ctx) io.close(io.ctx);
+    if (T) term_free(T);
+    if (srv != INVALID_SOCKET) closesocket(srv);
+    closesocket(l.lsn);
+    WSACleanup();
+    TEST_END();
+}
+
 int test_telnet_io_win_serial_unique(void)
 {
     TEST_BEGIN();

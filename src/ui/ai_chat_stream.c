@@ -78,8 +78,14 @@ static int stream_post_tool_decide(AiStream *s, unsigned gen, int loop_iter,
      * UTF-8 and would split a \UXXXXXXXX escape). */
     _Static_assert(CMD_NOTE_MAX <= sizeof(((AiToolDecideMsg *)0)->detail),
                    "the note cap must fit the message's detail buffer");
-    (void)ai_tool_card_text(call, m->row, sizeof(m->row),
-                            m->detail, CMD_NOTE_MAX);
+    const AiToolDef *sdef = strcmp(call->name, "web_search") == 0
+                          ? ai_tools_find(&s->tools, "web_search") : NULL;
+    if (sdef)   /* the card says what is sent and where */
+        (void)ws_card_text((const WebSearchContext *)sdef->tool_data, call,
+                           m->row, sizeof(m->row), m->detail, CMD_NOTE_MAX);
+    else
+        (void)ai_tool_card_text(call, m->row, sizeof(m->row),
+                                m->detail, CMD_NOTE_MAX);
     if (!PostMessage((HWND)s->post_target, WM_AI_TOOL_DECIDE, 0, (LPARAM)m)) {
         free(m);
         return 0;
