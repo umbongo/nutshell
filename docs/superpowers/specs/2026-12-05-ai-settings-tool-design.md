@@ -1,7 +1,7 @@
 # AI settings tool: design
 
 **Date**: 2026-12-05
-**Status**: DRAFT, for the maintainer's approval. Nothing is built until it is approved.
+**Status**: Approved by the maintainer on 2026-12-05 (merge of PR #141).
 **Author**: claude-opus-5-5. Written unattended, then revised the same day with the
 maintainer's answers to its questions (section 10). A decision the maintainer made is marked
 **Decided by the maintainer, 2026-12-05:**. The rest are still my own, marked
@@ -271,7 +271,7 @@ spec can add it.
 | `paste_delay_ms` | 0-5,000 | B | B |
 | `paste_confirm` | bool | B | **C**: removes the guard against a pasted multi-line command |
 | `clear_erases_scrollback` | bool | B | B |
-| `ssh_user_idle_timeout_mins` | 0 (never) to 10,080 | B | B |
+| `ssh_user_idle_timeout_mins` | 0 (never) to 10,080 | B, but **C** when the new value is 0 (never): turns off the idle disconnect, so an unattended SSH session stays open | B |
 | `open_session_manager_at_start` | bool | B | B |
 | `auto_connect` | bool | B | B |
 | `auto_connect_session` | the exact name of a saved profile | B | B |
@@ -477,10 +477,11 @@ value the change set (a key changed since, by the user or the AI, is skipped and
 so); applies and saves the same way. Undo is the user's own click, so it needs no card, with
 one exception kept from Settings: if it would enter Critical with Auto-approve on,
 `cmd_policy_needs_confirm()` asks first. Undo of a `session_approval` change goes through
-`ai_chat_request_policy_change()`, so it asks exactly where the strip would, and applies only
-while the same session is displayed (otherwise the row says to switch to it). Undo works once,
-survives a tab switch and a panel rebuild (kept on the session's state by tool call id), and
-not a restart.
+`ai_chat_request_policy_change()`, so it asks exactly where the strip would. Undo works once,
+survives a tab switch and a panel rebuild (the record lives in its own session's log, keyed by a
+serial Nutshell makes, never by the provider's call id), and not a restart. It is allowed with
+"Let the AI change settings" off (it is the user's own click putting back an earlier state; a
+widening Undo still asks, in the themed notice dialog, not a message box). (Final review, 2026-12-12.)
 
 Call (claude-opus-5-5, unattended 2026-12-05): Undo on the row, not a timed revert ("keep these
 settings? reverting in 15 s"), because the changes are not ones that can lock the user out (no

@@ -36,6 +36,44 @@ void app_font_free_ui(void)
 
 const int k_app_font_sizes[APP_FONT_NUM_SIZES] = { 6, 8, 10, 12, 14, 16, 18, 20 };
 
+static const char *const k_faces[] = {
+    "Cascadia Code",
+    "Consolas",
+    "Cascadia Mono",
+    "Courier New",
+    "Inter",
+    "Lucida Console",
+    "Lucida Sans Typewriter",
+    "Fira Code",
+    "JetBrains Mono",
+    "Source Code Pro",
+    "Hack",
+};
+#define APP_FONT_NUM_FACES ((int)(sizeof(k_faces) / sizeof(k_faces[0])))
+
+const char *const *app_font_faces(int *count)
+{
+    if (count) *count = APP_FONT_NUM_FACES;
+    return k_faces;
+}
+
+int app_font_face_known(const char *name)
+{
+    if (!name || !name[0]) return 0;
+    for (int i = 0; i < APP_FONT_NUM_FACES; i++) {
+        const char *a = k_faces[i], *b = name;
+        while (*a && *b) {
+            char ca = *a, cb = *b;
+            if (ca >= 'A' && ca <= 'Z') ca = (char)(ca - 'A' + 'a');
+            if (cb >= 'A' && cb <= 'Z') cb = (char)(cb - 'A' + 'a');
+            if (ca != cb) break;
+            a++; b++;
+        }
+        if (*a == '\0' && *b == '\0') return 1;
+    }
+    return 0;
+}
+
 int app_font_snap_size(int raw_size)
 {
     int best = k_app_font_sizes[0];

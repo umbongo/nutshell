@@ -19,6 +19,7 @@
 #include "ai_tool_web_search.h"
 #include "ai_tool_web_fetch.h"
 #include "ai_agentic.h"
+#include "ai_settings_text.h"
 #include "run_command.h"
 #include "ai_http.h"
 #include "ai_stream.h"
@@ -195,6 +196,7 @@ typedef struct {
     unsigned session_gen;      /* bumped by do_session_switch(): a policy
                                  * confirmation answered after a switch
                                  * applies nothing (ai_chat_request_policy_change()) */
+    int undo_busy;             /* 1 while an Undo of a settings change is being asked or applied */
     int policy_confirm_open;   /* 1 while the Critical confirmation is up:
                                  * every policy gesture is then a no-op */
     HWND hThinkingBtn;
@@ -430,6 +432,10 @@ typedef struct {
     AiToolRegistry tool_registry;
     WebSearchContext search_ctx;
     WebFetchContext  fetch_ctx;
+    int settings_tool_enabled;  /* the "Let the AI change settings" switch, as of the last ai_chat_update_tools() */
+    AiSettingsSnapshot settings_snap;  /* refilled at each launch while get_settings is registered */
+    AiSettingsHost settings_host;      /* the main window's table (window.c); valid when has_settings_host */
+    int has_settings_host;
     unsigned tools_gen;         /* bumped on every reconfigure; each stream
                                   * records the generation it snapshotted */
     int tool_support_notified;  /* 1 after showing "tools unavailable" message */
@@ -522,7 +528,7 @@ typedef struct {
  * the stream's decision slot under `gen`. EXPIRED: the thread gave up waiting
  * on that card (same stream id and gen), so the row reads "not run" and its
  * batch goes. `row` and `detail` come from ai_tool_card_text(). */
-enum { AI_TOOL_DECIDE_ASK = 0, AI_TOOL_DECIDE_EXPIRED = 1 };
+enum { AI_TOOL_DECIDE_ASK = 0, AI_TOOL_DECIDE_EXPIRED = 1, AI_TOOL_DECIDE_SETTINGS = 2 };
 typedef struct {
     unsigned   stream_id, gen;
     int        loop_iter, kind;
@@ -531,7 +537,13 @@ typedef struct {
     char       name[AI_TOOL_NAME_MAX];   /* the tool's name: voice_card_kind() */
     char       call_id[AI_TOOL_ID_MAX];  /* the call's id: keys the finished
                                           * card's run-log record */
+    AiSettingsRequest *settings;         /* AI_TOOL_DECIDE_SETTINGS: the parsed
+                                          * change_settings call (heap; the receiver
+                                          * frees it, ai_tool_decide_msg_free) */
 } AiToolDecideMsg;
+
+/* Free the message and what it owns. NULL-safe. Every place that drops one. */
+void ai_tool_decide_msg_free(AiToolDecideMsg *m);
 
 /* Status-line hover/hit ids for ns_hover: 0..3 the four cells, 4 the
  * Auto-approve button; -1 stays "nothing" (spec 2026-10-18 section 3). */
@@ -660,7 +672,7 @@ void ai_chat_cancel_tool_batches(AiChatData *d, AiSessionState *state);
 /* ai_chat_send.c */
 void ai_chat_register_tools(AiChatData *d, const char *search_provider,
                             const char *search_url, int max_search_results,
-                            int web_fetch_enabled);
+                            int web_fetch_enabled, int settings_tool_enabled);
 int  ai_chat_launch_stream_thread(AiChatData *d, const char *src);   /* 1 launched, 0 failed (a status row says why) */
 void ai_chat_abort_session_stream(AiChatData *d, AiSessionState *state);
 void ai_chat_drain_stream_messages(HWND hwnd);
@@ -684,6 +696,17 @@ int ai_chat_send_tool_results(AiChatData *d, int unattended);
 /* ai_chat_status.c */
 void ai_chat_invalidate_status_line(AiChatData *d);
 void ai_chat_request_policy_change(HWND hwnd, AiChatData *d, CmdPolicy next);
+/* Move the session to `next` and bring every pending card into line, with no
+ * confirmation (the caller has asked already: a settings card is one). */
+void ai_chat_apply_policy_change(AiChatData *d, CmdPolicy next);
+/* The Critical-with-Auto-approve confirmation box: 1 = Yes. */
+int ai_chat_confirm_critical_auto(HWND hwnd);
+/* Any other Yes/No confirmation (the one message-box call site): 1 = Yes. */
+int ai_chat_confirm_text(HWND hwnd, const char *text, const char *title);
+
+/* ai_chat_undo.c: the Undo button of a "Settings changed" row was pressed
+ * (item_id is the status row's). */
+void ai_chat_on_settings_undo(AiChatData *d, int item_id);
 void ai_chat_update_context_bar(AiChatData *d);
 int ai_chat_sash_hit(AiChatData *d, int x, int y);
 void ai_chat_paint_sash(AiChatData *d, HDC hdc);

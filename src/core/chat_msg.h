@@ -19,6 +19,14 @@ enum { CHAT_FOLD_NONE = 0,  /* in full, as it always was */
        CHAT_FOLD_CLOSED,    /* the group's head: one "N commands" row */
        CHAT_FOLD_OPEN };    /* the group's head: that row, then the rows */
 
+/* A status row's Undo button (a "Settings changed: ..." row). */
+enum { CHAT_UNDO_NONE = 0, CHAT_UNDO_SHOWN = 1, CHAT_UNDO_DONE = 2 };
+
+/* A settings card's tone: the tier of the change as an int. 2 (the AI may do
+ * more: AIS_TIER_C, ai_settings.h) is the warning look; any other is the
+ * ordinary card. A native test pins the value to AIS_TIER_C. */
+#define CHAT_SETTINGS_TONE_WIDENS 2
+
 typedef enum {
     CHAT_ITEM_USER,
     CHAT_ITEM_AI_TEXT,
@@ -116,7 +124,21 @@ typedef struct ChatMsgItem {
                                   * the last chat_msg_fold_refresh() call */
             int fold_open;      /* the user's choice on the group's first
                                   * row: 1 = keep it expanded (default 0) */
+            int settings;       /* 1 = a change_settings card's row
+                                  * (chat_msg_set_settings()): its header reads
+                                  * "settings change", its buttons Don't apply
+                                  * and Apply, its chip applied / not applied */
+            int settings_tone;  /* the card's tier as an int (CHAT_SETTINGS_TONE_*);
+                                  * 2 paints the warning look */
+            char settings_opening[96]; /* "This lets the AI do more:" or "" -- the
+                                  * card's opening line, kept apart from the
+                                  * details so a rebuilt card has it too */
         } cmd;
+        struct {
+            char undo_call_id[AI_TOOL_ID_MAX]; /* the settings change this
+                                  * "Settings changed" row can undo ("" none) */
+            int undo_state;     /* CHAT_UNDO_*: whether the row shows Undo */
+        } status;
     } u;
 
     struct ChatMsgItem *next;
@@ -168,6 +190,31 @@ void chat_msg_set_why(ChatMsgItem *item, const char *why);
  * on success, -1 for a NULL or non-command item or allocation failure. Does
  * not mark the item dirty: a note is shown only in the details popup. */
 int chat_msg_set_note(ChatMsgItem *item, const char *note);
+
+/* Mark a CHAT_ITEM_COMMAND item as a change_settings card's row: the tone (an
+ * AiSettingTier as int) and the opening line (copied, cut to the field on a
+ * UTF-8 boundary; NULL or "" for none). NULL-safe; no-op on a non-command
+ * item. Marks the item dirty (the header and buttons change). */
+void chat_msg_set_settings(ChatMsgItem *item, int tone, const char *opening);
+
+/* A CHAT_ITEM_STATUS row's Undo: `call_id` (copied, cut; NULL keeps the one
+ * set) and a CHAT_UNDO_* state. Marks the item dirty (the button changes its
+ * width). NULL-safe; no-op on any other item. */
+void chat_msg_set_undo(ChatMsgItem *item, const char *call_id, int state);
+
+/* The status row whose Undo is for `call_id`, or NULL. */
+ChatMsgItem *chat_msg_find_undo(const ChatMsgList *list, const char *call_id);
+
+/* A settings card's chip, from the slot's outcome (a ToolDecision as int):
+ * "applied", "not applied", "waiting", "expired, not applied", "cancelled, not
+ * applied". Static string, never NULL. */
+const char *chat_settings_chip_label(int outcome);
+
+/* The card-wide buttons: "Don't apply" and "Apply" on a settings card, "Deny
+ * all" and "Run N selected" on any other. run_label writes into buf and
+ * returns its length (0 for a NULL buf or cap 0). */
+const char *chat_card_deny_label(int settings);
+int chat_card_run_label(int settings, int checked, char *buf, size_t cap);
 
 /* Mark a CHAT_ITEM_COMMAND item as a tool call's row (u.cmd.tool). Setting
  * it (non-zero) also sets u.cmd.tool_outcome to TOOL_DECISION_PENDING;

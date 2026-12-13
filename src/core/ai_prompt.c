@@ -666,6 +666,13 @@ void ai_build_system_prompt_ex(char *buf, size_t buf_size,
         if (n > 0) pos += (size_t)n;
     }
 
+    /* Likewise only while get_settings is in the registry this reply carries
+     * (the "Let the AI change settings" switch is on). */
+    if (tools && ai_tools_find(tools, "get_settings") && pos < buf_size) {
+        n = snprintf(buf + pos, buf_size - pos, "\n\n%s", ai_settings_tool_prompt_note());
+        if (n > 0) pos += (size_t)n;
+    }
+
     if (system_notes && system_notes[0] && pos < buf_size) {
         n = snprintf(buf + pos, buf_size - pos,
                      "\n\nUser's system-wide instructions:\n%s", system_notes);
@@ -3053,6 +3060,7 @@ void ai_session_discard(AiSessionState *st)
     cmd_batch_set_init(&st->batches);
     cmd_run_log_free(&st->run_log);
     cmd_run_log_init(&st->run_log);
+    ai_session_settings_undo_free(st);
     ai_conv_reset(&st->conv);
     st->valid = 0;
     memset(&st->notes, 0, sizeof(st->notes));
@@ -3153,6 +3161,24 @@ void ai_tool_rounds_ran_unattended(AiSessionState *s, unsigned stream_id,
     if (s->tool_round_counted) return;
     s->tool_round_counted = 1;
     s->auto_tool_rounds++;
+}
+
+void ai_session_settings_undo_free(AiSessionState *s)
+{
+    if (!s) return;
+    free(s->settings_undo);
+    s->settings_undo = NULL;
+}
+
+unsigned ai_session_serial(AiSessionState *s)
+{
+    static unsigned counter;
+    if (!s) return 0;
+    if (s->serial == 0) {
+        if (++counter == 0) ++counter;
+        s->serial = counter;
+    }
+    return s->serial;
 }
 
 void ai_tool_rounds_reset(AiSessionState *s)

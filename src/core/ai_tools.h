@@ -168,6 +168,10 @@ void ai_debug_tool_summary_line(const char *result, size_t len, char *out, size_
 /* The sentences added to the system prompt while the tool is registered. */
 const char *ai_debug_tool_prompt_note(void);
 
+/* The system-prompt note for the settings tools (spec 6.7), added by
+ * ai_build_system_prompt_ex() only while the registry holds get_settings. */
+const char *ai_settings_tool_prompt_note(void);
+
 /* ---- Streaming tool detection -------------------------------------------- */
 
 /* Stream content block type — tracks what kind of block we're inside */

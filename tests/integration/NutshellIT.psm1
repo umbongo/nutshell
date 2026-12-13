@@ -735,6 +735,7 @@ function New-NutshellTestEnv {
         ssh_user_idle_timeout_mins = 0
         markdown_render_enabled = $true; ai_max_context_lines = 1000
         ai_tool_timeout_sec = 60; ai_tool_auto_rounds = 3
+        ai_settings_tool_enabled = $true
         auto_connect = $false; auto_connect_session = ""
         paste_confirm = $true; clear_erases_scrollback = $true; alt_screen_wheel = "nothing"; open_session_manager_at_start = $false
         ai_policy_default = "read/none"

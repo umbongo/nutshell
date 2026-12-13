@@ -90,7 +90,7 @@ static const struct { SettingsHelpId id; const char *name; } k_names[] = {
     N(SH_AI_ENABLE), N(SH_AI_PROVIDER), N(SH_AI_KEY), N(SH_AI_MODEL), N(SH_AI_REFRESH), N(SH_AI_BASE_URL),
     N(SH_AI_RUNCMD_MODE),
     N(SH_AI_CONTEXT_LINES), N(SH_AI_SYSTEM_NOTES), N(SH_AI_MARKDOWN), N(SH_AI_THINKING_MODE), N(SH_AI_FULLSCREEN_TYPING), N(SH_AI_SAVE_REASONING),
-    N(SH_AI_POLICY_ALLOWED), N(SH_AI_POLICY_AUTO), N(SH_AI_TOOL_TIMEOUT), N(SH_AI_TOOL_ROUNDS),
+    N(SH_AI_POLICY_ALLOWED), N(SH_AI_POLICY_AUTO), N(SH_AI_TOOL_TIMEOUT), N(SH_AI_TOOL_ROUNDS), N(SH_AI_SETTINGS_TOOL),
     N(SH_VOICE_ENABLE), N(SH_VOICE_STT_USE_AI), N(SH_VOICE_STT_PROVIDER), N(SH_VOICE_STT_KEY),
     N(SH_VOICE_STT_URL), N(SH_VOICE_STT_MODEL), N(SH_VOICE_STT_LIVE_MODEL), N(SH_VOICE_LANGUAGE), N(SH_VOICE_LANGUAGE_OTHER), N(SH_VOICE_DEVICE),
     N(SH_VOICE_TEST), N(SH_VOICE_MIC_GAIN), N(SH_VOICE_PTT_KEY), N(SH_VOICE_PTT_KEY_OTHER), N(SH_VOICE_PTT_MODE), N(SH_VOICE_MIC_DELAY),
@@ -114,7 +114,7 @@ int test_settings_help_table_matches_enum(void) {
     const SettingsHelp *t = settings_help_table(&n);
     ASSERT_NOT_NULL(t);
     ASSERT_EQ(n, (size_t)SH_COUNT);
-    ASSERT_EQ(SH_COUNT, 88);
+    ASSERT_EQ(SH_COUNT, 89);
     ASSERT_EQ(sizeof(k_names) / sizeof(k_names[0]), (size_t)SH_COUNT);
     ASSERT_NOT_NULL(settings_help_table(NULL));
     if (t != NULL && n == (size_t)SH_COUNT) {
@@ -313,6 +313,7 @@ static int render_default(const Settings *s, int id, char *out, size_t n)
     case SH_AUTOCONNECT:          flag = s->auto_connect; break;
     case SH_AI_MARKDOWN:          flag = s->markdown_render_enabled; break;
     case SH_AI_FULLSCREEN_TYPING: flag = s->ai_fullscreen_typing; break;
+    case SH_AI_SETTINGS_TOOL:     flag = s->ai_settings_tool_enabled; break;
     case SH_AI_POLICY_AUTO:       flag = cmd_policy_auto_on(s->ai_policy_default); break;
     case SH_AI_WEB_FETCH:         flag = s->ai_web_fetch_enabled; break;
     case SH_DBG_ENABLE:           flag = s->debug_enabled; break;
@@ -930,5 +931,24 @@ int test_settings_autoconnect_warning_rule(void) {
     e = settings_help_get(SH_SESSION_MGR_STARTUP);
     ASSERT_NOT_NULL(e);
     ASSERT_TRUE(strstr(e->text, "Default: on.") != NULL);
+    TEST_END();
+}
+
+int test_settings_help_settings_tool_entry(void) {
+    TEST_BEGIN();
+    const SettingsHelp *e = settings_help_get((int)SH_AI_SETTINGS_TOOL);
+    ASSERT_NOT_NULL(e);
+    if (e) {
+        ASSERT_EQ((int)e->page, (int)SETTINGS_PAGE_AI_BEHAVIOUR);
+        ASSERT_EQ((int)e->kind, (int)SH_KIND_SETTING);
+        ASSERT_STR_EQ(e->label, "Let the AI change settings");
+        ASSERT_STR_EQ(e->default_text, "on");
+        ASSERT_STR_EQ(e->text,
+            "Let the AI change settings\n\n"
+            "Lets the AI assistant read and change Nutshell's settings when you ask it to. "
+            "Changes that let it do more always ask you first. "
+            "Off: the assistant is not offered the settings tools at all.\n"
+            "Default: on.");
+    }
     TEST_END();
 }

@@ -35,6 +35,14 @@ void settings_dlg_show_demo_debug(HWND parent, Config *cfg);
  * both just close; nothing is written and cfg is not touched. */
 void settings_dlg_show_demo_page(HWND parent, Config *cfg, int page);
 
+/* 1 when a font family of that name is installed (the check the Font setting
+ * itself uses, shared with the AI's settings tool). */
+int settings_font_installed(const char *face);
+
+/* 1 while the one Settings dialog is open (the AI's settings tool refuses a
+ * change then), else 0. */
+int settings_dlg_is_open(void);
+
 /* A WM_VOICE_AUDIO message (voice_audio_win.h) for an open Settings dialog:
  * the device list, the Test level and errors. Returns 1 when the dialog took
  * it (it then owns a VAM_DEVICES payload), else 0 (the caller frees it). */

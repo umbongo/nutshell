@@ -565,6 +565,7 @@ static const ConfigSettingKey k_setting_keys[] = {
     CK("ai_max_context_lines",          NULL, NULL, SH_AI_CONTEXT_LINES, NULL),
     CK("ai_tool_timeout_sec",           NULL, NULL, SH_AI_TOOL_TIMEOUT, NULL),
     CK("ai_tool_auto_rounds",           NULL, NULL, SH_AI_TOOL_ROUNDS, NULL),
+    CK("ai_settings_tool_enabled",      NULL, NULL, SH_AI_SETTINGS_TOOL, NULL),
     CK("auto_connect",                  NULL, NULL, SH_AUTOCONNECT, NULL),
     CK("auto_connect_session",          NULL, NULL, SH_AUTOCONNECT_SESSION, NULL),
     CK("paste_confirm",                 NULL, NULL, SH_PASTE_CONFIRM, NULL),
@@ -646,6 +647,7 @@ void settings_validate(Settings *s)
     if (s->ai_tool_timeout_sec > AI_TOOL_TIMEOUT_SEC_MAX) s->ai_tool_timeout_sec = AI_TOOL_TIMEOUT_SEC_MAX;
     /* 0 and negatives take the floor of 1, above 20 the ceiling */
     s->ai_tool_auto_rounds = ai_tool_rounds_clamp(s->ai_tool_auto_rounds);
+    s->ai_settings_tool_enabled = s->ai_settings_tool_enabled ? 1 : 0;
     if (s->ssh_user_idle_timeout_mins < 0)     s->ssh_user_idle_timeout_mins = 0;
     if (s->ssh_user_idle_timeout_mins > 10080) s->ssh_user_idle_timeout_mins = 10080;
     if (s->auto_connect != 0) s->auto_connect = 1;
@@ -717,6 +719,7 @@ void config_default_settings(Settings *s)
     s->ai_max_context_lines = 1000;
     s->ai_tool_timeout_sec = AI_TOOL_TIMEOUT_SEC_DEFAULT;
     s->ai_tool_auto_rounds = AI_TOOL_ROUNDS_DEFAULT;
+    s->ai_settings_tool_enabled = 1;
     s->auto_connect = 0;
     /* auto_connect_session defaults to empty (already zeroed by memset) */
     s->paste_confirm = 1;
@@ -927,6 +930,8 @@ Config *config_load_report(const char *path, ConfigLoadReport *rep)
                                                    (double)s->ai_tool_timeout_sec);
         s->ai_tool_auto_rounds = (int)json_obj_num(jset, "ai_tool_auto_rounds",
                                                    (double)s->ai_tool_auto_rounds);
+        s->ai_settings_tool_enabled = json_obj_bool(jset, "ai_settings_tool_enabled",
+                                                    s->ai_settings_tool_enabled);
         s->auto_connect = json_obj_bool(jset, "auto_connect", s->auto_connect);
         if ((sv = json_obj_str(jset, "auto_connect_session"))) {
             field_copy(s->auto_connect_session,
@@ -1443,6 +1448,8 @@ int config_save(const Config *cfg, const char *path)
     fprintf(f, "    \"ai_max_context_lines\": %d,\n", s->ai_max_context_lines);
     fprintf(f, "    \"ai_tool_timeout_sec\": %d,\n", s->ai_tool_timeout_sec);
     fprintf(f, "    \"ai_tool_auto_rounds\": %d,\n", s->ai_tool_auto_rounds);
+    fprintf(f, "    \"ai_settings_tool_enabled\": %s,\n",
+            s->ai_settings_tool_enabled ? "true" : "false");
     fprintf(f, "    \"auto_connect\": %s,\n",
             s->auto_connect ? "true" : "false");
     fputs("    \"auto_connect_session\": ", f);

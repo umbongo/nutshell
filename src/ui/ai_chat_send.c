@@ -42,7 +42,8 @@ void ai_chat_register_tools(AiChatData *d,
                                 const char *search_provider,
                                 const char *search_url,
                                 int max_search_results,
-                                int web_fetch_enabled)
+                                int web_fetch_enabled,
+                                int settings_tool_enabled)
 {
     ai_tools_init(&d->tool_registry);
 
@@ -96,6 +97,22 @@ void ai_chat_register_tools(AiChatData *d,
         ai_tools_register(&d->tool_registry, &fetch_tool);
     }
 
+    /* THE gate for get_settings and change_settings (spec 6.8): both or
+     * neither, and only while the switch is on and the main window has given
+     * the panel its host: the pure ai_settings_tools_wanted() decides, and
+     * ai_settings_tools_register adds both or none. The panel exists only while
+     * the AI assistant is on (ai_gate_on); the host says so too. Every Save comes through
+     * ai_chat_update_tools, so switching off or on takes effect for the next
+     * request with no restart. */
+    d->settings_tool_enabled = settings_tool_enabled ? 1 : 0;
+    {
+        const int ai_on = d->has_settings_host &&
+                          (!d->settings_host.ai_enabled ||
+                           d->settings_host.ai_enabled(d->settings_host.ctx));
+        (void)ai_settings_tools_sync(&d->tool_registry, &d->settings_snap, ai_on,
+                                     d->settings_tool_enabled, d->has_settings_host);
+    }
+
     /* Reset notification flag whenever tools are reconfigured */
     d->tool_support_notified = 0;
     d->tools_gen++;
@@ -145,6 +162,8 @@ int ai_chat_launch_stream_thread(AiChatData *d, const char *src)
      * reads the panel's setting. */
     s->tool_timeout_ms = tool_decision_timeout_ms(d->tool_timeout_sec);
     s->tool_auto_rounds = ai_tool_rounds_clamp(d->tool_auto_rounds);
+    /* change_settings attempts the earlier streams of this user message made */
+    s->settings_change_base = d->active_state ? d->active_state->settings_change_count : 0;
     /* Whether this request offers run_command, and whether it goes through
      * the tools branch: decided once, here, from the setting. */
     const int offers_runcmd = ai_chat_provider_runcmd(d);
@@ -282,9 +301,17 @@ int ai_chat_launch_stream_thread(AiChatData *d, const char *src)
         DebugLogToolContext debug_ctx;
         ai_debug_tool_ctx_init(&debug_ctx);
         int with_debug = ai_debug_tool_register_if_enabled(launch_reg, &debug_ctx);
+        /* The settings snapshot is refilled for every reply (the values may
+         * have changed since the last): the thread reads its own copy. */
+        int settings_tools = d->has_settings_host
+            && ai_tools_find(launch_reg, AIS_TOOL_GET) != NULL;
+        if (settings_tools && d->settings_host.snapshot)
+            d->settings_host.snapshot(&d->settings_snap, d->approval_q.policy,
+                                      d->settings_host.ctx);
         ai_stream_copy_tools(s, launch_reg, d->tools_gen,
                              &d->search_ctx, &d->fetch_ctx,
-                             with_debug ? &debug_ctx : NULL);
+                             with_debug ? &debug_ctx : NULL,
+                             settings_tools ? &d->settings_snap : NULL);
         /* The stream's own fetch copy reports each hop as a chat row. */
         s->fetch.on_hop = ai_chat_fetch_on_hop;
         s->fetch.user = s;
@@ -478,7 +505,7 @@ void ai_chat_drain_stream_messages(HWND hwnd)
     /* 105 is posted by the stream thread for a tool card request; 104 is
      * sent, never posted. */
     while (PeekMessage(&m, hwnd, WM_AI_TOOL_DECIDE, WM_AI_TOOL_DECIDE, PM_REMOVE))
-        free((AiToolDecideMsg *)m.lParam);
+        ai_tool_decide_msg_free((AiToolDecideMsg *)m.lParam);
 }
 
 /* Cancel the active AI stream: signal abort, clear busy, reset UI state.
@@ -661,6 +688,7 @@ VoiceSendStatus ai_chat_send_user_message_ex(AiChatData *d, int voice_turn)
     ai_rounds_on_send(d->active_state, voice_turn);
     d->active_state->last_turn_error = 0;
     ai_tool_rounds_reset(d->active_state);   /* ... and so are the tool rounds */
+    d->active_state->settings_change_count = 0;   /* ... and the change_settings attempts */
 
     /* An open run_command batch ends with this message (spec decision 8): its
      * results go in first, then the typed turn. The finish settles the card

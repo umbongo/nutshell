@@ -1789,3 +1789,244 @@ int test_chat_rebuild_tool_records_each_match_their_call(void) {
     ai_conv_reset(&conv);
     TEST_END();
 }
+
+/* A tab rebuilt after a settings change: the "Settings changed" row is back
+ * under the tool's answer, found by call id, with its Undo while the record is
+ * unused; a row whose call is not in the conversation is dropped. */
+int test_chat_rebuild_settings_undo_row(void) {
+    TEST_BEGIN();
+    AiConversation conv;
+    conv_start(&conv);
+    ai_conv_add(&conv, AI_ROLE_USER, "make the font bigger");
+    AiToolCall call;
+    set_call(&call, "cs1", "change_settings", "{}");
+    AiToolResult res;
+    set_result(&res, "cs1", "Applied: font_size 10 -> 14.", NULL, 0);
+    add_tool_round(&conv, "", &call, &res, 1);
+    free_results(&res, 1);
+    ai_conv_add(&conv, AI_ROLE_ASSISTANT, "Done.");
+
+    ChatRebuildSettingsRow rows[2] = {
+        { "cs1", "Settings changed: Font Size 10 -> 14", CHAT_UNDO_SHOWN, NULL, 0 },
+        { "gone", "Settings changed: Colour Scheme A -> B", CHAT_UNDO_SHOWN, NULL, 0 },
+    };
+    ChatMsgList list;
+    chat_msg_list_init(&list);
+    chat_rebuild_replay_settings(&list, &conv, NULL, 0, NULL, NULL, rows, 2);
+    char out[1024];
+    dump(&list, out, sizeof(out));
+    ASSERT_STR_EQ(out,
+        "U:make the font bigger\n"
+        "C:using tool: change_settings\n"
+        "S:Applied: font_size 10 -> 14.\n"
+        "S:Settings changed: Font Size 10 -> 14\n"
+        "A:Done.\n");
+    ChatMsgItem *row = chat_msg_find_undo(&list, "cs1");
+    ASSERT_NOT_NULL(row);
+    if (row) ASSERT_EQ(row->u.status.undo_state, CHAT_UNDO_SHOWN);
+    ASSERT_NULL(chat_msg_find_undo(&list, "gone"));
+    chat_msg_list_clear(&list);
+
+    /* after Undo: the row's own words, no button */
+    rows[0].text = "Undone: Font Size 14 -> 10";
+    rows[0].undo_state = CHAT_UNDO_DONE;
+    chat_msg_list_init(&list);
+    chat_rebuild_replay_settings(&list, &conv, NULL, 0, NULL, NULL, rows, 1);
+    row = chat_msg_find_undo(&list, "cs1");
+    ASSERT_NOT_NULL(row);
+    if (row) {
+        ASSERT_EQ(row->u.status.undo_state, CHAT_UNDO_DONE);
+        ASSERT_STR_EQ(row->text, "Undone: Font Size 14 -> 10");
+    }
+    chat_msg_list_clear(&list);
+
+    /* no rows: the plain replay, as before */
+    chat_msg_list_init(&list);
+    chat_rebuild_replay(&list, &conv, NULL, 0, NULL, NULL);
+    dump(&list, out, sizeof(out));
+    ASSERT_TRUE(strstr(out, "Settings changed") == NULL);
+    chat_msg_list_clear(&list);
+    ai_conv_reset(&conv);
+    TEST_END();
+}
+
+/* Two calls that reuse an id, and one with none: each group of rows goes under its own
+ * answer, in order, once; the rows of a call (changed row, then its extras) stay together. */
+int test_chat_rebuild_settings_rows_reused_ids(void) {
+    TEST_BEGIN();
+    AiConversation conv;
+    conv_start(&conv);
+    ai_conv_add(&conv, AI_ROLE_USER, "go");
+    AiToolCall call;
+    AiToolResult res;
+    set_call(&call, "call_0", "change_settings", "{}");
+    set_result(&res, "call_0", "first", NULL, 0);
+    add_tool_round(&conv, "", &call, &res, 1);
+    free_results(&res, 1);
+    set_call(&call, "call_0", "change_settings", "{}");
+    set_result(&res, "call_0", "second", NULL, 0);
+    add_tool_round(&conv, "", &call, &res, 1);
+    free_results(&res, 1);
+    set_call(&call, "", "change_settings", "{}");
+    set_result(&res, "", "third", NULL, 0);
+    add_tool_round(&conv, "", &call, &res, 1);
+    free_results(&res, 1);
+
+    ChatRebuildSettingsRow rows[5] = {
+        { "call_0", "changed A", CHAT_UNDO_SHOWN, "settings-undo-1", 1 },
+        { "call_0", "refused A", CHAT_UNDO_NONE, NULL, 1 },
+        { "call_0", "changed B", CHAT_UNDO_SHOWN, "settings-undo-2", 2 },
+        { "", "changed C", CHAT_UNDO_SHOWN, "settings-undo-3", 3 },
+        { "", "stray", CHAT_UNDO_NONE, NULL, 0 },
+    };
+    ChatMsgList list;
+    chat_msg_list_init(&list);
+    chat_rebuild_replay_settings(&list, &conv, NULL, 0, NULL, NULL, rows, 5);
+    char out[1024];
+    dump(&list, out, sizeof(out));
+    ASSERT_TRUE(strstr(out, "S:first\nS:changed A\nS:refused A\n") != NULL);
+    ASSERT_TRUE(strstr(out, "S:second\nS:changed B\n") != NULL);
+    ASSERT_TRUE(strstr(out, "S:third\nS:changed C\n") != NULL);
+    /* a standalone row with no answer left to take it is dropped, never doubled up */
+    ASSERT_TRUE(strstr(out, "stray") == NULL);
+    /* each row once */
+    const char *p = strstr(out, "changed A");
+    ASSERT_TRUE(p && strstr(p + 1, "changed A") == NULL);
+    ChatMsgItem *r1 = chat_msg_find_undo(&list, "settings-undo-1");
+    ChatMsgItem *r2 = chat_msg_find_undo(&list, "settings-undo-2");
+    ChatMsgItem *r3 = chat_msg_find_undo(&list, "settings-undo-3");
+    ASSERT_NOT_NULL(r1);
+    ASSERT_NOT_NULL(r2);
+    ASSERT_NOT_NULL(r3);
+    if (r1 && r2 && r3) {
+        ASSERT_STR_EQ(r1->text, "changed A");
+        ASSERT_STR_EQ(r2->text, "changed B");
+        ASSERT_STR_EQ(r3->text, "changed C");
+    }
+    chat_msg_list_clear(&list);
+    ai_conv_reset(&conv);
+    TEST_END();
+}
+
+/* A settled settings card with three rows: every row comes back after a
+ * rebuild, with the settings flag and its own chip, whether the user applied
+ * (one item refused at the write) or did not apply. */
+static void settings_conv(AiConversation *conv)
+{
+    conv_start(conv);
+    ai_conv_add(conv, AI_ROLE_USER, "tidy up");
+    AiToolCall call;
+    set_call(&call, "cs1", "change_settings", "{}");
+    AiToolResult res;
+    set_result(&res, "cs1", "done", NULL, 0);
+    add_tool_round(conv, "", &call, &res, 1);
+    free_results(&res, 1);
+}
+
+static int record_settings_card(CmdRunLog *log, int outcome, const int *items)
+{
+    CmdBatchSet set;
+    cmd_batch_set_init(&set);
+    CmdBatch *b = cmd_batch_add(&set, NULL, NULL);
+    b->tool_stream_id = 3;
+    b->tool_gen = 1;
+    b->settings_card = 1;
+    b->settings_tone = 2;
+    snprintf(b->settings_opening, sizeof(b->settings_opening), "%s", "This lets the AI do more:");
+    snprintf(b->tool_call_id, sizeof(b->tool_call_id), "%s", "cs1");
+    chat_approval_add_tool(&b->q, "raise approval to Write", "d1", CMD_WRITE);
+    chat_approval_add_tool(&b->q, "font size 10 to 14", "d2", CMD_WRITE);
+    chat_approval_add_tool(&b->q, "colour scheme to Dark", "d3", CMD_WRITE);
+    b->tool_outcome = outcome;
+    for (int i = 0; i < 3; i++) {
+        if (outcome == (int)TOOL_DECISION_APPROVED) chat_approval_approve(&b->q, i);
+        else chat_approval_deny(&b->q, i);
+    }
+    int rc = cmd_run_log_record_tool(log, b, outcome);
+    if (rc == 0 && items) rc = cmd_run_log_set_tool_outcomes(log, "cs1", items, 3);
+    cmd_batch_set_free(&set);
+    return rc;
+}
+
+int test_chat_rebuild_settled_settings_card_keeps_every_row(void) {
+    TEST_BEGIN();
+    const int A = (int)TOOL_DECISION_APPROVED, N = (int)TOOL_DECISION_NOT_APPROVED;
+    for (int pass = 0; pass < 3; pass++) {
+        AiConversation conv;
+        settings_conv(&conv);
+        CmdRunLog log;
+        cmd_run_log_init(&log);
+        const int applied[3] = { A, N, A };
+        int out_exp[3];
+        if (pass == 0) {
+            ASSERT_EQ(record_settings_card(&log, A, applied), 0);
+            out_exp[0] = A; out_exp[1] = N; out_exp[2] = A;
+        } else {
+            ASSERT_EQ(record_settings_card(&log, pass == 1 ? N : (int)TOOL_DECISION_EXPIRED, NULL), 0);
+            for (int i = 0; i < 3; i++)
+                out_exp[i] = pass == 1 ? N : (int)TOOL_DECISION_EXPIRED;
+        }
+        ChatMsgList list;
+        chat_msg_list_init(&list);
+        chat_rebuild_replay(&list, &conv, NULL, 0, &log, NULL);
+        int n = 0;
+        for (const ChatMsgItem *it = list.head; it; it = it->next) {
+            if (it->type != CHAT_ITEM_COMMAND) continue;
+            ASSERT_TRUE(n < 3);
+            if (n >= 3) break;
+            ASSERT_EQ(it->u.cmd.tool, 1);
+            ASSERT_EQ(it->u.cmd.settings, 1);
+            ASSERT_EQ(it->u.cmd.settings_tone, 2);
+            ASSERT_STR_EQ(it->u.cmd.settings_opening, "This lets the AI do more:");
+            ASSERT_EQ(it->u.cmd.tool_outcome, out_exp[n]);
+            ASSERT_STR_EQ(chat_settings_chip_label(it->u.cmd.tool_outcome),
+                          chat_settings_chip_label(out_exp[n]));
+            n++;
+        }
+        ASSERT_EQ(n, 3);
+        ASSERT_STR_EQ(first_command(&list)->u.cmd.command, "raise approval to Write");
+        chat_msg_list_clear(&list);
+        cmd_run_log_free(&log);
+        ai_conv_reset(&conv);
+    }
+    TEST_END();
+}
+
+/* A reused call id: the "Settings changed" rows and Undo go under the answer
+ * they belong to (the latest change_settings answer with that id), never an
+ * earlier denied call or another tool's answer with the same id. */
+int test_chat_rebuild_settings_rows_skip_other_answers_of_same_id(void) {
+    TEST_BEGIN();
+    for (int pass = 0; pass < 2; pass++) {
+        AiConversation conv;
+        conv_start(&conv);
+        ai_conv_add(&conv, AI_ROLE_USER, "go");
+        AiToolCall call;
+        AiToolResult res;
+        if (pass == 0) set_call(&call, "call_0", "change_settings", "{}");
+        else           set_call(&call, "call_0", "web_fetch", "{\"url\":\"https://a.example/\"}");
+        set_result(&res, "call_0", "earlier", NULL, 0);
+        add_tool_round(&conv, "", &call, &res, 1);
+        free_results(&res, 1);
+        set_call(&call, "call_0", "change_settings", "{}");
+        set_result(&res, "call_0", "later", NULL, 0);
+        add_tool_round(&conv, "", &call, &res, 1);
+        free_results(&res, 1);
+
+        ChatRebuildSettingsRow rows[2] = {
+            { "call_0", "changed A", CHAT_UNDO_SHOWN, "settings-undo-1", 1 },
+            { "call_0", "refused A", CHAT_UNDO_NONE, NULL, 1 },
+        };
+        ChatMsgList list;
+        chat_msg_list_init(&list);
+        chat_rebuild_replay_settings(&list, &conv, NULL, 0, NULL, NULL, rows, 2);
+        char out[1024];
+        dump(&list, out, sizeof(out));
+        ASSERT_TRUE(strstr(out, "S:later\nS:changed A\nS:refused A\n") != NULL);
+        ASSERT_TRUE(strstr(out, "S:earlier\nS:changed A") == NULL);
+        ASSERT_TRUE(strstr(out, "S:earlier\n") != NULL);
+        chat_msg_list_clear(&list);
+        ai_conv_reset(&conv);
+    }
+    TEST_END();
+}

@@ -122,12 +122,87 @@ static void part_view(const AiMessage *tm, int pi, PartView *v)
     }
 }
 
+/* The "Settings changed" rows of the replay in progress (UI thread only; set
+ * by chat_rebuild_replay_settings() for the length of one call). */
+static const ChatRebuildSettingsRow *s_srows;
+static int s_n_srows;
+#define SROWS_MAX 64
+static unsigned char s_srow_placed[SROWS_MAX];   /* rows already put under an answer */
+
+static const AiConversation *s_conv;   /* the conversation of that call */
+
+/* How many change_settings answers with id `id` come after part `pi` of `tm`. */
+static int later_settings_answers(const AiMessage *tm, int pi, const char *id)
+{
+    int later = 0;
+    if (!s_conv || tm < s_conv->messages || tm >= s_conv->messages + s_conv->msg_count)
+        return 0;
+    for (int m = (int)(tm - s_conv->messages); m < s_conv->msg_count; m++) {
+        const AiMessage *x = &s_conv->messages[m];
+        if (x->role != AI_ROLE_TOOL) continue;
+        for (int k = (x == tm ? pi + 1 : 0); k < part_count(x); k++) {
+            PartView v;
+            part_view(x, k, &v);
+            if (v.id && v.name && strcmp(v.id, id) == 0 && strcmp(v.name, "change_settings") == 0)
+                later++;
+        }
+    }
+    return later;
+}
+
+/* Put one settings group's rows (row k and the rest of its group) under the answer, once. */
+static void place_group(ChatMsgList *list, int k)
+{
+    const ChatRebuildSettingsRow *r = &s_srows[k];
+    for (int j = k; j < s_n_srows && j < SROWS_MAX; j++) {
+        const ChatRebuildSettingsRow *q = &s_srows[j];
+        if (s_srow_placed[j] || !q->text) continue;
+        if (j != k && (r->group == 0 || q->group != r->group)) continue;
+        s_srow_placed[j] = 1;
+        ChatMsgItem *row = chat_msg_append(list, CHAT_ITEM_STATUS, q->text);
+        if (row && q->undo_state != CHAT_UNDO_NONE)
+            chat_msg_set_undo(row, q->key ? q->key : q->call_id, q->undo_state);
+    }
+}
+
+/* The settings rows that belong under part `pi` of `tm`. Only a change_settings
+ * answer takes any. A call id is reused (a model's "call_0"), so the groups of rows
+ * with one id go to that id's change_settings answers aligned from the newest: the
+ * latest group under the latest answer, an earlier one under the answer before. */
+static void place_settings_rows(ChatMsgList *list, const AiMessage *tm, int pi, const PartView *v)
+{
+    if (!v->name || strcmp(v->name, "change_settings") != 0) return;
+    int ng = 0;
+    int firsts[SROWS_MAX];
+    for (int k = 0; k < s_n_srows && k < SROWS_MAX; k++) {
+        const ChatRebuildSettingsRow *r = &s_srows[k];
+        if (!r->call_id || !r->text || r->group == 0 || strcmp(r->call_id, v->id) != 0) continue;
+        int seen = 0;
+        for (int g = 0; g < ng; g++)
+            if (s_srows[firsts[g]].group == r->group) { seen = 1; break; }
+        if (!seen) firsts[ng++] = k;
+    }
+    if (ng > 0) {
+        const int target = ng - 1 - later_settings_answers(tm, pi, v->id);
+        if (target >= 0 && !s_srow_placed[firsts[target]]) place_group(list, firsts[target]);
+        return;
+    }
+    /* Rows of no group: the first one left, each on its own. */
+    for (int k = 0; k < s_n_srows && k < SROWS_MAX; k++) {
+        const ChatRebuildSettingsRow *r = &s_srows[k];
+        if (s_srow_placed[k] || !r->call_id || !r->text || strcmp(r->call_id, v->id) != 0) continue;
+        place_group(list, k);
+        return;
+    }
+}
+
 static void emit_part(ChatMsgList *list, const AiMessage *tm, int pi, int covered)
 {
     PartView v;
     part_view(tm, pi, &v);
     chat_rebuild_part_rows(list, v.name, v.note, v.content, v.len, v.omitted,
                            covered);
+    place_settings_rows(list, tm, pi, &v);
 }
 
 /* 1 when a part of `tm` answers one of the n calls of `turn` (by id). */
@@ -158,6 +233,8 @@ static void append_record_rows(ChatMsgList *list, const CmdRunRecord *rec,
             chat_msg_set_tool(item, 1);
             chat_msg_set_tool_outcome(item, r->tool_outcome);
         }
+        if (r->settings)
+            chat_msg_set_settings(item, rec->settings_tone, rec->settings_opening);
         item->u.cmd.approved = r->approved;
         item->u.cmd.run = r->run;
         item->u.cmd.settled = 1;
@@ -310,7 +387,20 @@ void chat_rebuild_replay(ChatMsgList *list, const AiConversation *conv,
                          char *const *thinking, int n_thinking,
                          const CmdRunLog *rlog, const CmdBatchSet *batches)
 {
+    chat_rebuild_replay_settings(list, conv, thinking, n_thinking, rlog, batches, NULL, 0);
+}
+
+void chat_rebuild_replay_settings(ChatMsgList *list, const AiConversation *conv,
+                                  char *const *thinking, int n_thinking,
+                                  const CmdRunLog *rlog, const CmdBatchSet *batches,
+                                  const ChatRebuildSettingsRow *rows, int n_rows)
+{
     if (!list || !conv) return;
+    s_srows = rows;
+    s_n_srows = rows ? n_rows : 0;
+    if (s_n_srows > SROWS_MAX) s_n_srows = SROWS_MAX;
+    s_conv = conv;
+    memset(s_srow_placed, 0, sizeof s_srow_placed);
 
     /* A reply that went through tool rounds is stored as a turn per round,
      * and its record or batch is keyed to the last turn: the rounds before a
@@ -399,7 +489,7 @@ void chat_rebuild_replay(ChatMsgList *list, const AiConversation *conv,
                           : cmd_run_log_find_tool(rlog, call->id);
             if (tri >= 0) {
                 append_record_rows(list, rlog->rec[tri], -(tri + 1));
-                if (!tool_outcome_ran(rlog->rec[tri]->rows[0].tool_outcome))
+                if (!tool_outcome_ran(rlog->rec[tri]->call_outcome))
                     covered = 1;
             }
             if (!covered) {
@@ -472,4 +562,6 @@ void chat_rebuild_replay(ChatMsgList *list, const AiConversation *conv,
     }
     free(earlier);
     free(claim);
+    s_srows = NULL;
+    s_n_srows = 0;
 }

@@ -76,6 +76,16 @@ typedef struct {
     struct RunCmdReply *runcmd; /* a run_command reply's per-call state (heap,
                       * run_command.h): NULL for every other batch. Freed by
                       * cmd_batch_release(), never by a bare free(). */
+    int settings_card;       /* 1 = a change_settings card (its rows get
+                      * chat_msg_set_settings() when a display is rebuilt) */
+    int settings_tone;       /* the card's tier as an int (chat_msg.h) */
+    char settings_opening[96]; /* the card's opening line, "" for none */
+    char settings_provider[64]; /* the AI provider the card's model line names, "" for none */
+    char settings_session[160]; /* the "prod (10.0.0.5)" the card's Session line names, "" for none */
+    struct AiSettingsPlan *settings_plan; /* a change_settings card's plan
+                      * (heap, ai_settings_decide.h; the card's details are the
+                      * chat item's note, not the approval entry's): NULL for
+                      * every other batch. Freed by cmd_batch_release(). */
 } CmdBatch;
 
 typedef struct {

@@ -422,6 +422,18 @@ static const SettingsHelp k_help[SH_COUNT] = {
       "3",
       1, 20, SH_F_KEEP_OUT_OF_RANGE),
 
+    /* AI assistant: the settings tool's switch */
+    E(SH_AI_SETTINGS_TOOL, SETTINGS_PAGE_AI_BEHAVIOUR, SH_KIND_SETTING,
+      "Let the AI change settings",
+      NULL,
+      "Let the AI change settings\n\n"
+      "Lets the AI assistant read and change Nutshell's settings when you ask it to. "
+      "Changes that let it do more always ask you first. "
+      "Off: the assistant is not offered the settings tools at all.\n"
+      "Default: on.",
+      "on",
+      0, 0, 0u),
+
     /* VOICE */
     E(SH_VOICE_ENABLE, SETTINGS_PAGE_VOICE, SH_KIND_SETTING,
       "Enable voice",

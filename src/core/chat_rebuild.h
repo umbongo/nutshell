@@ -86,4 +86,28 @@ void chat_rebuild_replay(ChatMsgList *list, const AiConversation *conv,
                          char *const *thinking, int n_thinking,
                          const CmdRunLog *rlog, const CmdBatchSet *batches);
 
+/* A row to put back under the answer of a change_settings call (the session's
+ * Undo log): `text` is the row's words, `undo_state` a CHAT_UNDO_* (SHOWN while
+ * the record is unused, DONE after Undo, NONE for a plain status row). `key` is
+ * the Undo row's key (chat_msg_set_undo; NULL: call_id). `group` ties the rows
+ * of one call together (the record's serial; 0: the row stands alone): the
+ * provider's `call_id` only says which answer they follow, and may repeat or be
+ * empty, so a group is placed once, under the first still-free answer with that
+ * id (an empty id matches a change_settings answer only). */
+typedef struct {
+    const char *call_id;
+    const char *text;
+    int undo_state;
+    const char *key;
+    unsigned group;
+} ChatRebuildSettingsRow;
+
+/* chat_rebuild_replay() plus those rows: each group follows the rows of one
+ * tool result (a row whose call is not in the conversation is dropped). NULL
+ * rows or n_rows 0 is chat_rebuild_replay. */
+void chat_rebuild_replay_settings(ChatMsgList *list, const AiConversation *conv,
+                                  char *const *thinking, int n_thinking,
+                                  const CmdRunLog *rlog, const CmdBatchSet *batches,
+                                  const ChatRebuildSettingsRow *rows, int n_rows);
+
 #endif /* NUTSHELL_CHAT_REBUILD_H */

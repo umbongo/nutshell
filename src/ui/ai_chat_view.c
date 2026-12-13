@@ -192,10 +192,44 @@ void ai_chat_rebuild_display(AiChatData *d)
     /* No welcome placeholder any more -- an empty msg_list here (no real
      * messages replayed) is painted by chat_listview as the empty/no-key/
      * no-session state instead (see ai_chat_update_panel_state()). */
-    chat_rebuild_replay(&d->msg_list, &d->conv, d->thinking_history,
+    /* What each settings call put under its tool answer: the "Settings changed" row
+     * (the button only while the record is unused), then its refused line, "Not
+     * applied" row and "Applied but not saved" row, each call's rows in one group. */
+    enum { SROWS_MAX = AIS_UNDO_RECS_MAX * 4 };
+    static char srow_text[SROWS_MAX][AIS_ROW_TEXT_MAX];   /* UI thread only */
+    static char srow_key[AIS_UNDO_RECS_MAX][48];
+    ChatRebuildSettingsRow srows[SROWS_MAX];
+    int n_srows = 0;
+    if (d->active_state && d->active_state->settings_undo) {
+        const AiSettingsUndoLog *ulog = d->active_state->settings_undo;
+        for (int i = 0; i < ulog->n && i < AIS_UNDO_RECS_MAX; i++) {
+            const AiSettingsUndoRec *rec = &ulog->recs[i];
+            (void)ai_settings_undo_key(rec->serial, srow_key[i], sizeof srow_key[i]);
+            if (ai_settings_undo_rec_text(rec, srow_text[n_srows], sizeof srow_text[0]) > 0) {
+                srows[n_srows].call_id = rec->call_id;
+                srows[n_srows].text = srow_text[n_srows];
+                srows[n_srows].undo_state = rec->used ? CHAT_UNDO_DONE : CHAT_UNDO_SHOWN;
+                srows[n_srows].key = srow_key[i];
+                srows[n_srows].group = rec->serial;
+                n_srows++;
+            }
+            for (int x = 0; x < 3 && n_srows < SROWS_MAX; x++) {
+                if (ai_settings_rec_extra_row(rec, x, srow_text[n_srows], sizeof srow_text[0]) <= 0)
+                    continue;
+                srows[n_srows].call_id = rec->call_id;
+                srows[n_srows].text = srow_text[n_srows];
+                srows[n_srows].undo_state = CHAT_UNDO_NONE;
+                srows[n_srows].key = NULL;
+                srows[n_srows].group = rec->serial;
+                n_srows++;
+            }
+        }
+    }
+    chat_rebuild_replay_settings(&d->msg_list, &d->conv, d->thinking_history,
                         d->thinking_cap,
                         d->active_state ? &d->active_state->run_log : NULL,
-                        d->active_state ? &d->active_state->batches : NULL);
+                        d->active_state ? &d->active_state->batches : NULL,
+                        srows, n_srows);
 
     if (d->hChatList) {
         chat_listview_invalidate(d->hChatList);

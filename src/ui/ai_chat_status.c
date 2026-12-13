@@ -33,7 +33,7 @@ void ai_chat_invalidate_status_line(AiChatData *d)
  * (spec 2026-10-18 section 6: one click on the card's own Run button does
  * that); it shares this path so a single gesture that moves both the level
  * and the switch is applied once. */
-static void apply_policy_change(AiChatData *d, CmdPolicy next)
+void ai_chat_apply_policy_change(AiChatData *d, CmdPolicy next)
 {
     if (!d) return;
     cmd_policy_clamp(&next);
@@ -81,6 +81,19 @@ static void apply_policy_change(AiChatData *d, CmdPolicy next)
         chat_listview_invalidate(d->hChatList);
 }
 
+/* A Yes/No confirmation box: 1 when the user says Yes. The one message-box
+ * call of this file; the policy gestures and Undo ask through it. */
+int ai_chat_confirm_text(HWND hwnd, const char *text, const char *title)
+{
+    return MessageBoxA(hwnd, text, title, MB_YESNO | MB_ICONWARNING | MB_DEFBUTTON2) == IDYES;
+}
+
+/* The Critical-with-Auto-approve confirmation: 1 when the user says Yes. */
+int ai_chat_confirm_critical_auto(HWND hwnd)
+{
+    return ai_chat_confirm_text(hwnd, CMD_POLICY_CONFIRM_TEXT, "Auto-approve");
+}
+
 /* Every policy gesture goes through here: the cells, the Auto-approve
  * button, the cycle id 4005 and the harness's posted ids. Moving into
  * "Critical with Auto-approve on" asks first (spec 2026-10-18 section 2).
@@ -94,14 +107,13 @@ void ai_chat_request_policy_change(HWND hwnd, AiChatData *d, CmdPolicy next)
     if (!d || d->policy_confirm_open) return;
     CmdPolicy cur = d->approval_q.policy;
     if (!cmd_policy_needs_confirm(cur, next)) {
-        apply_policy_change(d, next);
+        ai_chat_apply_policy_change(d, next);
         return;
     }
     unsigned gen = d->session_gen;
     d->policy_confirm_open = 1;
     if (d->hTooltip) SendMessage(d->hTooltip, TTM_POP, 0, 0);
-    int answer = MessageBoxA(hwnd, CMD_POLICY_CONFIRM_TEXT, "Auto-approve",
-                             MB_YESNO | MB_ICONWARNING | MB_DEFBUTTON2);
+    int answer = ai_chat_confirm_critical_auto(hwnd) ? IDYES : IDNO;
     /* The panel may have been destroyed (closed, undocked) while the box was
      * up, freeing d: look it up again from the window. */
     if (!IsWindow(hwnd)) return;
@@ -111,7 +123,7 @@ void ai_chat_request_policy_change(HWND hwnd, AiChatData *d, CmdPolicy next)
     if (answer != IDYES || d->session_gen != gen) return;
     if (d->approval_q.policy.allowed != cur.allowed ||
         d->approval_q.policy.unattended != cur.unattended) return;
-    apply_policy_change(d, next);
+    ai_chat_apply_policy_change(d, next);
 }
 
 /* Recompute the context meter/usage state and clear the header status note
