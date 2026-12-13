@@ -20,20 +20,37 @@ The maintainer asked for a retrospective after PR #160 ("Run the retro").
   vCPU; baselines 5,832 / 5,790 / 374; v1.3.14 still the last release, 16 builds unreleased;
   a new setting needs a row in the AI settings tool's table or never list; the parked and
   missing branches; the Open summary, test-log counts and file sizes.
-- **`skills/feature-workflow/SKILL.md`**: step 2, a spec's Status line says approved only
-  with the maintainer's explicit approval quoted and dated (the classifier refused an
-  "approved" line on an answered design question, PR #160); "Running a plan", a task review
-  may run beside the next implementer in the same worktree if it reads commits only (PR
-  #160), and a final review writes its findings to a file as it goes (two Fable final
-  reviews compacted mid-review); step 8, the PR's docs commit ticks the Open items it closes
-  (seven closed items were found unticked).
-- **`skills/checkpoint/SKILL.md`** (step 1): read each code PR's commits against the Open
-  list and check every part of a claimed closure; count `TaskStop` from tool calls inside
-  the window and compare with each agent's hand-back.
+- **`skills/feature-workflow/SKILL.md`**: step 2, before a plan is written the spec's
+  Status line records the approval (the maintainer's words quoted and dated, or "approved
+  by the merge of PR #N"), and a DRAFT spec is never built (the classifier refused an
+  "approved" line on an answered design question, PR #160); step 2 also, a spec or plan
+  that works an Open item names it in a `**Todo item**:` line and the PR body says "closes"
+  or "partly closes: <what remains>" under "Open items" (seven closed items were found
+  unticked); "Running a plan", a final review, and the whole-diff review of a branch with no
+  plan (step 5), writes its findings and one line per file judged to a file as it goes (two
+  Fable final reviews compacted mid-review). The description and header say the skill
+  carries a retrospective's rules, each marked "(retrospective of 2026-12-13, not yet ruled
+  on)", until the maintainer rules on them.
+- **`skills/checkpoint/SKILL.md`**: step 1 tightened (138 lines in all); read every merged
+  PR's commits, tests-only ones included, against the Open list; count `TaskStop` calls
+  with agent ids only inside the window and compare with each agent's hand-back. Step 2,
+  check each PR body's "Open items" claim against its commits and every part of the item,
+  and mark a partial closure. Step 4, `feature-workflow` is 322 lines, not about 260. New
+  rules marked as above.
 - No change to CLAUDE.md or the workflows. Proposed in the retrospective, not applied: what
   "before any fix" requires of the main session (CLAUDE.md, "Quality checks").
 
-Critique: pending.
+Critique (claude-fable-5-2, six findings; the retrospective's section 5 has them in full):
+(1) PRs ticking Open items in their docs commit, accepted, replaced by the `**Todo item**:`
+line, the PR body's "Open items" and the retrospective's check; (2) a task review beside the
+next implementer, accepted, dropped, kept as an observation; (3) the approval rule,
+accepted, reworded to record the approval before a plan, no DRAFT spec built; (4) the
+findings file, accepted, plus the list of files judged and the no-plan review; (5)
+`checkpoint`'s accuracy and length, accepted except moving the `TaskStop` count into
+`token-usage.py` (a script change; the retrospective's recommendation 6); (6) unruled rules
+in a skill that decides nothing new, accepted, each marked and the skill's header amended.
+
+Second round: pending.
 
 ## 2026-12-06 — automaton has 8 cores
 

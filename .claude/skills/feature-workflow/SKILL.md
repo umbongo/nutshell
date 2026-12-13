@@ -1,14 +1,16 @@
 ---
 name: feature-workflow
-description: The end-to-end workflow for a Nutshell feature or fix, how work is allocated to sub-agents, and how a pull request is driven through the Version bump gate to a merge, including Dependabot bumps. Use when starting a feature branch, when asked "what is the process" or "who does what", before the first push of any change, and when watching, fixing or merging a PR in umbongo/nutshell. Restates the rules on main; it decides nothing new.
+description: The end-to-end workflow for a Nutshell feature or fix, how work is allocated to sub-agents, and how a pull request is driven through the Version bump gate to a merge, including Dependabot bumps. Use when starting a feature branch, when asked "what is the process" or "who does what", before the first push of any change, and when watching, fixing or merging a PR in umbongo/nutshell. Restates the rules on main, and carries a retrospective's rules, marked as such, until the maintainer rules on them; it decides nothing else.
 ---
 
 # Feature workflow and bot allocation
 
-Last updated: 2026-12-13 (a spec's approval is quoted; a task review may run beside the next implementer; a final review keeps its findings in a file; a PR ticks the Open items it closes). Before that 2026-12-05 (briefs that build or run Wine: foreground with a timeout, wintest in the worktree's own prefix, no hand-back while a command runs; earlier that day the test log lists only what automation cannot reach). Before that 2026-11-28 (the review of a branch with no plan; build once, after the fix wave; merge when ready and the Windows test log). Changes are recorded in `.claude/CHANGELOG.md`.
+Last updated: 2026-12-13 (the retrospective's rules, not yet ruled on: a spec's Status records its approval; a spec or plan and its PR body name the Open items they close; a final review keeps its findings, and the files it judged, in a file). Before that 2026-12-05 (briefs that build or run Wine: foreground with a timeout, wintest in the worktree's own prefix, no hand-back while a command runs; earlier that day the test log lists only what automation cannot reach). Before that 2026-11-28 (the review of a branch with no plan; build once, after the fix wave; merge when ready and the Windows test log). Changes are recorded in `.claude/CHANGELOG.md`.
 The rules live in CLAUDE.md ("Software Development Rules", "Branches, pull
 requests and the merge gate"); this skill walks through them in order, and
 CLAUDE.md wins where they disagree. History and rationale: the retrospectives.
+A rule a retrospective adds is marked "(retrospective of YYYY-MM-DD, not yet
+ruled on)" until the maintainer accepts or rejects it.
 
 ## Allocation
 
@@ -115,16 +117,14 @@ verification (a Sonnet agent). No sub-agent spans two of these jobs.
   `TaskStop` (a deferred tool: ToolSearch `select:TaskStop`), but never
   one that is mid-`make clean && make release` (it would leave the exe
   deleted).
-- **A task review may run beside the next task's implementer** in the
-  same worktree (PR #160): the reviewer reads the task's commits with
-  `git show` and `git diff <base>..<sha>`, never the working tree, and runs
-  no `make`, checkout or test. Its fixes wait until the implementer has
-  committed.
 - **A final review writes its findings to a file in the worktree as it
-  goes** (ignored, e.g. `.superpowers/sdd/<plan>/final-review.md`) and
-  returns them from that file. Auto-compaction fires at about 367k tokens
-  in sub-agents too (MEMORY.md), and two Fable final reviews compacted
-  mid-review between 2026-12-05 and 13.
+  goes** (ignored, e.g. `.superpowers/sdd/<plan>/final-review.md`), with
+  one line for each file it has judged, and returns them from that file;
+  the main session compares that list with `git diff --stat`. The same
+  holds for the one whole-diff review of a branch with no plan (step 5).
+  Auto-compaction fires at about 367k tokens in sub-agents too (MEMORY.md),
+  and two Fable final reviews compacted mid-review between 2026-12-05 and
+  13 (retrospective of 2026-12-13, not yet ruled on).
 - **A per-task orchestrator** (Opus) only for a task whose own loop the
   main session should not hold. It is spawned for that task and ends with
   it. After a review it returns the findings and its rulings and stops; the
@@ -149,10 +149,16 @@ open as drafts, ending with the `Models:` line and the Claude Code footer.
 2. **Brief and spec.** The maintainer says what the feature is; an Explore
    agent surveys the code; the spec goes in
    `docs/superpowers/specs/YYYY-MM-DD-<name>-design.md` (spec first,
-   mockups before choosing a UI direction). A spec's Status line says
-   approved only after the maintainer's explicit approval of that spec,
-   quoted with its date; an answer to one of its design questions is not
-   approval (the classifier refused such a line on 2026-12-13). Usual route:
+   mockups before choosing a UI direction). Before a plan is written, the
+   spec's Status line records the approval: the maintainer's words quoted
+   with the date, or "approved by the merge of PR #N" when the spec went
+   through its own PR. A spec whose Status says DRAFT is never built. A
+   spec or plan that works an Open item names it in a `**Todo item**:`
+   line (as `2026-12-05-finished-command-cards-design.md` does); the pull
+   request body repeats it under "Open items", saying "closes" or "partly
+   closes: <what remains>", and the retrospective checks each claim
+   against the commits (`checkpoint` steps 1 and 2). (Both rules:
+   retrospective of 2026-12-13, not yet ruled on.) Usual route:
    `superpowers:brainstorming`, `superpowers:writing-plans` (plans in
    `docs/superpowers/plans/`), `superpowers:subagent-driven-development`.
 3. **Second opinion, if warranted.** For a decision that would be costly
@@ -189,7 +195,8 @@ open as drafts, ending with the `Models:` line and the Claude Code footer.
    hunks the review's findings cite and the fixes made to them. A branch
    with no plan (a fix, a batch of small fixes) gets one review of its
    whole diff by a model that did not write it, Opus or Fable, and is read
-   in full by the main session (maintainer, 2026-11-28); a docs or config
+   in full by the main session (maintainer, 2026-11-28); that reviewer keeps
+   a findings file too ("Running a plan"); a docs or config
    change is read in full. Stage new files by path and read every `??` line first (CLAUDE.md, "Git
    commits"). A PR stacked on an unmerged branch is retargeted to `main`
    when its base is deleted (else `gh api -X PATCH
@@ -238,12 +245,8 @@ open as drafts, ending with the `Models:` line and the Claude Code footer.
    feel. A change the automated tests cover exactly adds no file; its
    pull request body says so in one line. The notes' Open list
    keeps the item and points at the file; it does not repeat the steps.
-   The same docs commit ticks, with the PR number and commit, every Open
-   item the change closes, found by the areas the change touches, not only
-   by the item's words: at the 2026-12-13 retrospective seven closed items
-   were still unticked (three from #145, three from #154).
-   Never add it as a late push to a PR whose checks are green (that reruns
-   all seven and moves the head). The integration tier
+   Never add the test log as a late push to a PR whose checks are green
+   (that reruns all seven and moves the head). The integration tier
    (`Run-Integration.ps1 -Tier gate`) is the maintainer's to run on
    Windows and is not a gate. When the maintainer says they are ready to
    test, guide them from the open files, one group at a time, newest build
