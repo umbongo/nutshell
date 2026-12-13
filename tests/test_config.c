@@ -3471,6 +3471,66 @@ int test_config_fullscreen_typing_missing_is_reported(void)
     TEST_END();
 }
 
+int test_config_settings_tool_default_on(void)
+{
+    TEST_BEGIN();
+    Settings s;
+    memset(&s, 0, sizeof(s));
+    config_default_settings(&s);
+    ASSERT_EQ(s.ai_settings_tool_enabled, 1);
+    s.ai_settings_tool_enabled = 7;
+    settings_validate(&s);
+    ASSERT_EQ(s.ai_settings_tool_enabled, 1);
+    s.ai_settings_tool_enabled = -1;
+    settings_validate(&s);
+    ASSERT_EQ(s.ai_settings_tool_enabled, 1);
+    s.ai_settings_tool_enabled = 0;
+    settings_validate(&s);
+    ASSERT_EQ(s.ai_settings_tool_enabled, 0);
+    TEST_END();
+}
+
+int test_config_settings_tool_roundtrip(void)
+{
+    TEST_BEGIN();
+    for (int v = 0; v <= 1; v++) {
+        Config *cfg = config_new_default();
+        cfg->settings.ai_settings_tool_enabled = v;
+        ASSERT_EQ(config_save(cfg, TMP_CFG), 0);
+        config_free(cfg);
+        char *txt = cfg_read_text();
+        ASSERT_NOT_NULL(txt);
+        if (txt)
+            ASSERT_TRUE(strstr(txt, v ? "\"ai_settings_tool_enabled\": true"
+                                      : "\"ai_settings_tool_enabled\": false") != NULL);
+        free(txt);
+        Config *back = config_load(TMP_CFG);
+        ASSERT_NOT_NULL(back);
+        if (back) ASSERT_EQ(back->settings.ai_settings_tool_enabled, v);
+        config_free(back);
+        remove(TMP_CFG);
+    }
+    TEST_END();
+}
+
+int test_config_settings_tool_missing_reported_on(void)
+{
+    TEST_BEGIN();
+    Config *cfg = config_new_default();
+    cfg->settings.ai_settings_tool_enabled = 0;
+    ASSERT_EQ(config_save(cfg, TMP_CFG), 0);
+    config_free(cfg);
+    ASSERT_TRUE(cfg_drop_key_line("ai_settings_tool_enabled"));
+    ConfigLoadReport rep;
+    Config *back = config_load_report(TMP_CFG, &rep);
+    ASSERT_NOT_NULL(back);
+    if (back) ASSERT_EQ(back->settings.ai_settings_tool_enabled, 1);
+    ASSERT_EQ(cfg_report_has_missing(&rep, "ai_settings_tool_enabled"), 1);
+    config_free(back);
+    remove(TMP_CFG);
+    TEST_END();
+}
+
 int test_config_save_reasoning_default_ask(void)
 {
     TEST_BEGIN();
@@ -3694,7 +3754,12 @@ int test_config_keys_match_saved_file(void)
     size_t n = 0;
     const ConfigSettingKey *keys = config_setting_keys(&n);
     ASSERT_TRUE(n <= CFG_KEYS_MAX);
-    ASSERT_EQ(n, (size_t)75);
+    ASSERT_EQ(n, (size_t)76);
+    {
+        int ir = cfg_key_index("ai_tool_auto_rounds");
+        ASSERT_TRUE(ir >= 0);
+        ASSERT_STR_EQ(keys[ir + 1].key, "ai_settings_tool_enabled");
+    }
     {
         int iu = cfg_key_index("voice_tts_url");
         ASSERT_TRUE(iu >= 0);

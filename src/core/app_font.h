@@ -24,6 +24,14 @@ void app_font_load_ui(void);
 void app_font_free_ui(void);
 #endif
 
+/* The terminal and AI panel font list Settings offers (the faces Nutshell
+ * knows; whether one is installed is checked where Win32 is available).
+ * *count may be NULL. */
+const char *const *app_font_faces(int *count);
+
+/* 1 when `name` is one of the faces, compared case-insensitively. */
+int app_font_face_known(const char *name);
+
 /* Snap a raw font_size to the nearest allowed discrete size. */
 int app_font_snap_size(int raw_size);
 

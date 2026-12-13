@@ -90,24 +90,7 @@
 static const char *SETTINGS_CLASS = "Nutshell_Settings";
 static const char *PAGE_CLASS     = "Nutshell_SettingsPage";
 
-/* ---- Font list ---------------------------------------------------------- */
-
-/* 10 SSH-compatible monospace fonts.
- * CBS_DROPDOWNLIST prevents free-text entry — only these may be chosen. */
-static const char * const k_fonts[] = {
-    "Cascadia Code",
-    "Consolas",
-    "Cascadia Mono",
-    "Courier New",
-    "Inter",
-    "Lucida Console",
-    "Lucida Sans Typewriter",
-    "Fira Code",
-    "JetBrains Mono",
-    "Source Code Pro",
-    "Hack",
-};
-#define NUM_FONTS ((int)(sizeof(k_fonts) / sizeof(k_fonts[0])))
+/* ---- Font list: app_font_faces() (src/core/app_font.c) ---------------------- */
 
 /* ---- Discrete font sizes ------------------------------------------------ */
 
@@ -2564,11 +2547,12 @@ static LRESULT CALLBACK SettingsWndProc(HWND hwnd, UINT umsg,
             HWND lbl = make_label2(nd, SH_TERMINAL_FONT);
             HWND cmb = make_combo2(nd, IDC_FONT_COMBO, CBS_DROPDOWNLIST,
                                    SH_TERMINAL_FONT);
-            int sel = 0, idx = 0;
-            for (int i = 0; i < NUM_FONTS; i++) {
-                if (!font_is_installed(k_fonts[i])) continue;
-                SendMessage(cmb, CB_ADDSTRING, 0, (LPARAM)k_fonts[i]);
-                if (_stricmp(nd->cfg->settings.font, k_fonts[i]) == 0) sel = idx;
+            int sel = 0, idx = 0, n_faces = 0;
+            const char *const *faces = app_font_faces(&n_faces);
+            for (int i = 0; i < n_faces; i++) {
+                if (!font_is_installed(faces[i])) continue;
+                SendMessage(cmb, CB_ADDSTRING, 0, (LPARAM)faces[i]);
+                if (_stricmp(nd->cfg->settings.font, faces[i]) == 0) sel = idx;
                 idx++;
             }
             SendMessage(cmb, CB_SETCURSEL, (WPARAM)sel, 0);
@@ -2592,11 +2576,12 @@ static LRESULT CALLBACK SettingsWndProc(HWND hwnd, UINT umsg,
             HWND lbl = make_label2(nd, SH_AI_FONT);
             HWND cmb = make_combo2(nd, IDC_AI_FONT_COMBO, CBS_DROPDOWNLIST,
                                    SH_AI_FONT);
-            int sel = 0, idx = 0;
-            for (int i = 0; i < NUM_FONTS; i++) {
-                if (!font_is_installed(k_fonts[i])) continue;
-                SendMessage(cmb, CB_ADDSTRING, 0, (LPARAM)k_fonts[i]);
-                if (_stricmp(nd->cfg->settings.ai_font, k_fonts[i]) == 0) sel = idx;
+            int sel = 0, idx = 0, n_faces = 0;
+            const char *const *faces = app_font_faces(&n_faces);
+            for (int i = 0; i < n_faces; i++) {
+                if (!font_is_installed(faces[i])) continue;
+                SendMessage(cmb, CB_ADDSTRING, 0, (LPARAM)faces[i]);
+                if (_stricmp(nd->cfg->settings.ai_font, faces[i]) == 0) sel = idx;
                 idx++;
             }
             SendMessage(cmb, CB_SETCURSEL, (WPARAM)sel, 0);
@@ -2952,6 +2937,14 @@ static LRESULT CALLBACK SettingsWndProc(HWND hwnd, UINT umsg,
                 "before it asks; your next prompt resets the count.");
             add_ctrl(nd, NULL, nd->hToolRoundsNote, NULL,
                      SETTINGS_PAGE_AI_BEHAVIOUR, 0, 0, 3, 0, 1, 1);
+        }
+        {
+            /* The switch the AI can never reach (spec 6.8): off, it is not
+             * offered get_settings or change_settings. */
+            HWND chk = make_check2(nd, IDC_AI_SETTINGS_TOOL, SH_AI_SETTINGS_TOOL);
+            SendMessage(chk, BM_SETCHECK,
+                        nd->cfg->settings.ai_settings_tool_enabled ? BST_CHECKED : BST_UNCHECKED, 0);
+            add_ctrl(nd, NULL, chk, NULL, SETTINGS_PAGE_AI_BEHAVIOUR, 0, 0, 4, 0, 1, 1);
         }
 
         /* ==== VOICE ==== */
@@ -4254,6 +4247,10 @@ static LRESULT CALLBACK SettingsWndProc(HWND hwnd, UINT umsg,
             s->ai_fullscreen_typing = (IsDlgButtonChecked(d->hPage, IDC_AI_FULLSCREEN_TYPING)
                                         == BST_CHECKED) ? 1 : 0;
 
+            /* Let the AI change settings */
+            s->ai_settings_tool_enabled = (IsDlgButtonChecked(d->hPage, IDC_AI_SETTINGS_TOOL)
+                                           == BST_CHECKED) ? 1 : 0;
+
             /* Include thinking when saving a chat: the item index is the value */
             {
                 int sel = (int)SendDlgItemMessage(d->hPage, IDC_AI_SAVE_REASONING,
@@ -4468,6 +4465,16 @@ static LRESULT CALLBACK SettingsWndProc(HWND hwnd, UINT umsg,
 /* The one open Settings dialog, or NULL. A second request while it is open
  * brings it to the front instead of creating another. */
 static HWND s_open = NULL;
+
+int settings_font_installed(const char *face)
+{
+    return face && face[0] && font_is_installed(face);
+}
+
+int settings_dlg_is_open(void)
+{
+    return (s_open && IsWindow(s_open)) ? 1 : 0;
+}
 
 /* Returns 1 when it ran a dialog (opened and closed), 0 when it ran none:
  * one is already open, cfg is NULL, or the window could not be created. */

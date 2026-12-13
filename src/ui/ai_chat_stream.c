@@ -93,6 +93,107 @@ static int stream_post_tool_decide(AiStream *s, unsigned gen, int loop_iter,
     return 1;
 }
 
+static void post_tool_msg(AiStream *s, ChatItemType type, const char *text);
+
+/* Poll the decision slot (gen) every AI_TOOL_DECIDE_POLL_MS until the UI
+ * answers, the stream is aborted or tool_timeout_ms passes. Never PENDING. */
+static ToolDecision stream_poll_slot(AiStream *s, unsigned gen)
+{
+    const ULONGLONG t0 = GetTickCount64();
+    ToolDecision d;
+    for (;;) {
+        d = tool_decision_poll(&s->decision, gen, ai_stream_aborted(s),
+                               (unsigned long long)(GetTickCount64() - t0),
+                               s->tool_timeout_ms);
+        if (d != TOOL_DECISION_PENDING) break;
+        Sleep(AI_TOOL_DECIDE_POLL_MS);
+    }
+    return d;
+}
+
+/* A change_settings call (spec 6.6 "Threads"), decided and applied by the
+ * panel on the UI thread. This thread parses the input, publishes the slot
+ * and posts the request; on RUN or APPROVED it waits for the panel's done
+ * flag (set after the panel has written the result), on anything else the
+ * result says why nothing was applied. The generic card path is never taken.
+ * The 4-per-message limit was consumed by agentic_check_rate_limit() already. */
+static void stream_change_settings(AiStream *s, const AiToolCall *call, int loop_iter,
+                                   const char *tool_call_text, ToolSafety safety,
+                                   AiToolResult *res)
+{
+    res->tool_use_id[0] = '\0';
+    strncpy(res->tool_use_id, call->id, sizeof(res->tool_use_id) - 1);
+    res->content = NULL;
+    res->is_error = 0;
+    char *note = res->tool_note;
+    const size_t note_cap = sizeof(res->tool_note);
+
+    AiSettingsRequest *req = (AiSettingsRequest *)calloc(1, sizeof(*req));
+    if (!req) {
+        snprintf(note, note_cap, "Not applied: out of memory.");
+        return;
+    }
+    char err[200];
+    if (ai_settings_parse(call->input_json, req, err, sizeof(err)) != 0) {
+        snprintf(note, note_cap, "%s", err);   /* the whole call is refused */
+        free(req);
+        return;
+    }
+    AiSettingsRequest keep = *req;   /* the UI frees req; the note below needs the keys */
+
+    const unsigned gen = tool_decision_publish(&s->decision);
+    if (gen == 0) {
+        (void)ai_settings_not_applied_note(&keep, TOOL_DECISION_NOT_APPROVED, note, note_cap);
+        free(req);
+        return;
+    }
+    /* One flag for the whole stream: clear it before this request is posted, or a
+     * second call would read the first call's result. */
+    ai_stream_settings_done_clear(s);
+
+    AiToolDecideMsg *m = (AiToolDecideMsg *)calloc(1, sizeof(*m));
+    int posted = 0;
+    if (m) {
+        m->stream_id = s->id;
+        m->gen = gen;
+        m->loop_iter = loop_iter;
+        m->kind = AI_TOOL_DECIDE_SETTINGS;
+        m->safety = safety;
+        snprintf(m->name, sizeof(m->name), "%s", call->name);
+        snprintf(m->call_id, sizeof(m->call_id), "%s", call->id);
+        m->settings = req;
+        posted = PostMessage((HWND)s->post_target, WM_AI_TOOL_DECIDE, 0, (LPARAM)m) ? 1 : 0;
+        if (!posted) free(m);
+    }
+    if (!posted) {
+        free(req);
+        (void)tool_decision_answer(&s->decision, gen, TOOL_DECISION_NOT_APPROVED);
+        (void)ai_settings_not_applied_note(&keep, TOOL_DECISION_NOT_APPROVED, note, note_cap);
+        return;
+    }
+
+    const ToolDecision d = stream_poll_slot(s, gen);
+    if (d == TOOL_DECISION_EXPIRED)   /* a failed post here just frees it */
+        (void)stream_post_tool_decide(s, gen, loop_iter, AI_TOOL_DECIDE_EXPIRED, safety, call);
+
+    if (d == TOOL_DECISION_RUN || d == TOOL_DECISION_APPROVED) {
+        post_tool_msg(s, CHAT_ITEM_TOOL_CALL, tool_call_text);
+        /* The panel answered first and now applies; it sets the flag last. */
+        while (!ai_stream_settings_done(s) && !ai_stream_aborted(s))
+            Sleep(50);
+        if (ai_stream_settings_done(s))
+            snprintf(note, note_cap, "%s", s->settings_result);
+        else
+            snprintf(note, note_cap, "The request was stopped before the result was known: "
+                                     "call get_settings to see the current values.");
+    } else {
+        (void)ai_settings_not_applied_note(&keep, d, note, note_cap);
+    }
+    /* The outcome only: never the values. */
+    DLOG(DLOG_AI, DLOG_INFO, 0, "tool.decide", "stream=%u gen=%u tool=%s outcome=%d",
+         s->id, gen, call->name, (int)d);
+}
+
 /* Ask the user about one non-SAFE tool call and wait for the answer
  * (spec decisions 15, 16, 20). Publishes before any abort check so the first
  * poll sees an abort that was already set; polls the slot every
@@ -111,15 +212,7 @@ static ToolDecision stream_ask_tool(AiStream *s, const AiToolCall *call,
         (void)tool_decision_answer(&s->decision, gen,
                                    TOOL_DECISION_NOT_APPROVED);
 
-    const ULONGLONG t0 = GetTickCount64();
-    ToolDecision d;
-    for (;;) {
-        d = tool_decision_poll(&s->decision, gen, ai_stream_aborted(s),
-                               (unsigned long long)(GetTickCount64() - t0),
-                               s->tool_timeout_ms);
-        if (d != TOOL_DECISION_PENDING) break;
-        Sleep(AI_TOOL_DECIDE_POLL_MS);
-    }
+    const ToolDecision d = stream_poll_slot(s, gen);
 
     if (d == TOOL_DECISION_EXPIRED)   /* a failed post here just frees it */
         (void)stream_post_tool_decide(s, gen, loop_iter,
@@ -465,6 +558,8 @@ unsigned __stdcall ai_chat_stream_thread_proc(void *raw_arg)
     /* Agentic state (only used when tools are enabled) */
     AgenticState agentic;
     agentic_state_reset(&agentic);
+    /* The limit counts the whole user message, not this stream alone. */
+    agentic.settings_change_count = s->settings_change_base;
 
     /* Tool streaming state (heap-allocated so we can reset between loops) */
     AiToolStreamState tool_stream_state;
@@ -824,6 +919,14 @@ unsigned __stdcall ai_chat_stream_thread_proc(void *raw_arg)
                 else
                     snprintf(tool_call_text, sizeof(tool_call_text),
                              "using tool: %s", call->name);
+                /* change_settings is decided and applied by the panel: it is
+                 * announced only when it runs, and never takes the generic card. */
+                if (tdef && strcmp(call->name, AIS_TOOL_CHANGE) == 0) {
+                    stream_change_settings(s, call, agentic.loop_iter,
+                                           tool_call_text, tdef->safety, &results[ti]);
+                    continue;
+                }
+
                 /* A SAFE call is announced at once; any other waits for the
                  * user's say and is announced only when it actually runs. */
                 const int asks = tdef && tdef->safety != TOOL_SAFE;

@@ -1,8 +1,8 @@
 #ifndef NUTSHELL_RESOURCE_H
 #define NUTSHELL_RESOURCE_H
 
-#define APP_VERSION        "1.3.28"
-#define APP_VERSION_BINARY  1,3,28,0
+#define APP_VERSION        "1.3.29"
+#define APP_VERSION_BINARY  1,3,29,0
 
 #define IDI_APPICON         100
 #define IDD_SESSION_MANAGER 101
@@ -90,6 +90,7 @@
 #define IDC_CMD_APPROVE_SEL  3045  /* Approve selected (ticked) commands */
 #define IDC_CMD_CANCEL_ALL   3046  /* Cancel (deny) all pending commands */
 #define IDC_CMD_DETAIL       3047  /* Open the command details popup; lParam = ChatMsgItem id */
+#define IDC_CMD_SETTINGS_UNDO 3048 /* Undo click on a "Settings changed" row; lParam = ChatMsgItem id */
 #define IDC_CMD_TOGGLE_BASE  3050  /* 3050..3059 for up to 10 command tickboxes */
 #define IDC_AI_SEARCH_COMBO  3061  /* Settings: search engine dropdown */
 #define IDC_AI_SEARCH_URL    3062  /* Settings: custom search URL edit */
@@ -163,6 +164,7 @@
 #define IDC_VOICE_MODEL_REFRESH  3137 /* speech-to-text: refresh the model list (the key check too) */
 #define IDC_VOICE_LIVE_REFRESH   3138 /* speech-to-text: refresh the live model list */
 #define IDC_AI_SAVE_REASONING    3130 /* Settings: "Include thinking when saving a chat" combo (Ask each time, Yes, No) */
+#define IDC_AI_SETTINGS_TOOL     3139 /* Settings: "Let the AI change settings" tickbox */
 #define IDC_ALT_WHEEL            3133 /* Settings: "Mouse wheel in full-screen programs" combo (Do nothing, Send arrow keys) */
 
 #endif

@@ -212,8 +212,10 @@ int cmd_run_log_record_tool(CmdRunLog *log, const CmdBatch *batch, int outcome)
     if (!log || !batch || !cmd_batch_is_tool(batch) || batch->q.count <= 0 ||
         !batch->tool_call_id[0])
         return -1;
-    const ApprovalEntry *e = &batch->q.entries[0];
-    if (!e->tool) return -1;
+    if (!batch->q.entries[0].tool) return -1;
+    /* A settings card keeps every one of its rows; any other tool card is one. */
+    int n = batch->settings_card ? batch->q.count : 1;
+    if (n > APPROVAL_MAX_CMDS) n = APPROVAL_MAX_CMDS;
 
     CmdRunRecord *r = g_alloc(sizeof(*r));
     if (!r) return -1;
@@ -221,27 +223,38 @@ int cmd_run_log_record_tool(CmdRunLog *log, const CmdBatch *batch, int outcome)
     r->reply_msg = -1;
     r->turn_hash = 0;
     snprintf(r->call_id, sizeof(r->call_id), "%s", batch->tool_call_id);
-    r->rows = g_alloc(sizeof(*r->rows));
+    const int settled_outcome =
+        (outcome == (int)TOOL_DECISION_NONE ||
+         outcome == (int)TOOL_DECISION_PENDING)
+            ? (int)TOOL_DECISION_CANCELLED : outcome;
+    r->call_outcome = settled_outcome;
+    if (batch->settings_card) {
+        r->settings_tone = batch->settings_tone;
+        snprintf(r->settings_opening, sizeof(r->settings_opening), "%s",
+                 batch->settings_opening);
+    }
+    r->rows = g_alloc((size_t)n * sizeof(*r->rows));
     if (!r->rows) {
         free_record(r);
         return -1;
     }
-    const char *nul = memchr(e->command, '\0', sizeof(e->command));
-    const size_t len = nul ? (size_t)(nul - e->command) : sizeof(e->command) - 1;
-    char *copy = copy_str(e->command, len);
-    if (!copy) {
-        free_record(r);
-        return -1;
+    for (int i = 0; i < n; i++) {
+        const ApprovalEntry *e = &batch->q.entries[i];
+        const char *nul = memchr(e->command, '\0', sizeof(e->command));
+        const size_t len = nul ? (size_t)(nul - e->command) : sizeof(e->command) - 1;
+        char *copy = copy_str(e->command, len);
+        if (!copy) {
+            free_record(r);
+            return -1;
+        }
+        cmd_run_row_from_entry(e, 0, &r->rows[i]);
+        r->rows[i].command = copy;
+        r->rows[i].run = CHAT_RUN_NONE;
+        r->rows[i].tool = 1;
+        r->rows[i].settings = batch->settings_card ? 1 : 0;
+        r->rows[i].tool_outcome = settled_outcome;
+        r->n = i + 1;
     }
-    cmd_run_row_from_entry(e, 0, &r->rows[0]);
-    r->rows[0].command = copy;
-    r->rows[0].run = CHAT_RUN_NONE;
-    r->rows[0].tool = 1;
-    r->rows[0].tool_outcome =
-        (outcome == (int)TOOL_DECISION_NONE ||
-         outcome == (int)TOOL_DECISION_PENDING)
-            ? (int)TOOL_DECISION_CANCELLED : outcome;
-    r->n = 1;
     return push_record(log, r);
 }
 
@@ -253,6 +266,18 @@ int cmd_run_log_find_tool(const CmdRunLog *log, const char *call_id)
             strcmp(log->rec[i]->call_id, call_id) == 0)
             return i;
     return -1;
+}
+
+int cmd_run_log_set_tool_outcomes(CmdRunLog *log, const char *call_id,
+                                  const int *outcomes, int n)
+{
+    if (!log || !call_id || !outcomes) return -1;
+    const int ri = cmd_run_log_find_tool(log, call_id);
+    if (ri < 0) return -1;
+    CmdRunRecord *r = log->rec[ri];
+    if (n != r->n) return -1;
+    for (int i = 0; i < n; i++) r->rows[i].tool_outcome = outcomes[i];
+    return 0;
 }
 
 int cmd_run_log_record_quoted(CmdRunLog *log, int reply_msg, uint32_t turn_hash,

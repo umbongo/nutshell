@@ -8,6 +8,7 @@ void cmd_batch_release(CmdBatch *b)
 {
     if (!b) return;
     runcmd_reply_free(b->runcmd);
+    free(b->settings_plan);
     free(b);
 }
 

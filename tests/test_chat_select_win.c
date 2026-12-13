@@ -88,8 +88,21 @@ static LPARAM g_read_cmd_id = -1;
 static int g_detail_cmds = 0;
 static LPARAM g_detail_cmd_id = -1;
 
+/* A settings card's Apply and Don't apply post IDC_CMD_APPROVE_SEL and
+ * IDC_CMD_CANCEL_ALL; the Undo button posts IDC_CMD_SETTINGS_UNDO (lParam =
+ * the status item's id). */
+static int g_apply_cmds = 0, g_deny_cmds = 0, g_undo_cmds = 0;
+static LPARAM g_undo_cmd_id = -1;
+
 static LRESULT CALLBACK host_proc(HWND h, UINT m, WPARAM w, LPARAM l)
 {
+    if (m == WM_COMMAND && LOWORD(w) == IDC_CMD_APPROVE_SEL) { g_apply_cmds++; return 0; }
+    if (m == WM_COMMAND && LOWORD(w) == IDC_CMD_CANCEL_ALL) { g_deny_cmds++; return 0; }
+    if (m == WM_COMMAND && LOWORD(w) == IDC_CMD_SETTINGS_UNDO) {
+        g_undo_cmds++;
+        g_undo_cmd_id = l;
+        return 0;
+    }
     if (m == WM_COMMAND && LOWORD(w) == IDC_CMD_DETAIL) {
         g_detail_cmds++;
         g_detail_cmd_id = l;
@@ -2399,6 +2412,247 @@ int test_chat_replay_win_command_and_tool_rows_click(void)
     cmd_run_log_free(&log);
     cmd_batch_set_free(&set);
     ai_conv_reset(&conv);
+    TEST_END();
+}
+
+/* ---- Task 8: a settings card and the Undo row (spec 6.6) --------------------
+ * The card paints in two tones (B the ordinary card, C with the warning
+ * intent's border), its two buttons post the existing card commands, and the
+ * "Settings changed" row carries an Undo button whose hit is the painted
+ * rect. The same under two themes. */
+
+#define SC_W 760
+#define SC_H 900
+
+typedef struct { ChatMsgItem *user, *card, *status; } SettingsFix;
+
+/* Paint into a memory DC and report whether `want` is on the row y of the
+ * card's left border (x 4..40). */
+static int paint_has_border(TestView *tv, int width, int y, COLORREF want)
+{
+    HDC screen = GetDC(NULL);
+    HDC mem = CreateCompatibleDC(screen);
+    HBITMAP bmp = CreateCompatibleBitmap(screen, width, tv->height);
+    HGDIOBJ old = SelectObject(mem, bmp);
+    SendMessageA(tv->lv, WM_PRINTCLIENT, (WPARAM)mem, PRF_CLIENT);
+    int found = 0;
+    for (int x = 4; x < 40 && !found; x++)
+        if (GetPixel(mem, x, y) == want) found = 1;
+    SelectObject(mem, old);
+    DeleteObject(bmp);
+    DeleteDC(mem);
+    ReleaseDC(NULL, screen);
+    return found;
+}
+
+static void settings_fixture(ChatMsgList *list, CmdBatchSet *set, int tone,
+                             SettingsFix *f)
+{
+    chat_msg_list_init(list);
+    cmd_batch_set_init(set);
+    f->user = chat_msg_append(list, CHAT_ITEM_USER, "turn on auto-approve");
+    CmdBatch *b = cmd_batch_add(set, NULL, NULL);
+    b->tool_stream_id = 5;
+    b->tool_gen = 1;
+    b->settings_card = 1;
+    b->settings_tone = tone;
+    if (tone == CHAT_SETTINGS_TONE_WIDENS)
+        snprintf(b->settings_opening, sizeof b->settings_opening, "%s",
+                 "This lets the AI do more:");
+    chat_approval_add_tool(&b->q, "Change settings: turn on Auto-approve at Write",
+                           "Auto-approve on at Write: commands run at once.", CMD_READ);
+    chat_msg_append_batch_items(list, b);
+    f->card = f->user->next;
+    f->status = chat_msg_append(list, CHAT_ITEM_STATUS,
+                                "Settings changed: Font Size 10 -> 14");
+    chat_msg_set_undo(f->status, "call-1", CHAT_UNDO_SHOWN);
+}
+
+static int settings_card_run(int theme, int dpi, int tone)
+{
+    int bad = 0;
+    ChatMsgList list;
+    CmdBatchSet set;
+    SettingsFix f;
+    settings_fixture(&list, &set, tone, &f);
+    TestView tv;
+    if (!view_open_h(&tv, &list, SC_W, SC_H * dpi / 96, dpi, 1)) return 1;
+    ui_theme_resolve(ui_theme_get(theme), &g_win_tokens);
+    chat_listview_set_theme(tv.lv, ui_theme_get(theme));
+    view_paint(&tv, SC_W);
+    ChatListView *lv = lv_of(tv.lv);
+
+    /* the card item is a settings card and the rebuild kept its opening */
+    if (!f.card->u.cmd.settings || f.card->u.cmd.settings_tone != tone ||
+        (tone == CHAT_SETTINGS_TONE_WIDENS) != (f.card->u.cmd.settings_opening[0] != '\0')) {
+        printf("  card flags: settings %d tone %d opening \"%s\"\n",
+               f.card->u.cmd.settings, f.card->u.cmd.settings_tone,
+               f.card->u.cmd.settings_opening);
+        bad++;
+    }
+
+    /* the border: the warning token for tone C, the ordinary card border for B */
+    const int mid = item_top_of(lv, f.card) - lv->scroll_y + f.card->measured_height / 2;
+    const unsigned want_c = tone == CHAT_SETTINGS_TONE_WIDENS
+        ? g_win_tokens.warning.base : ui_theme_get(theme)->chat.cmd_border;
+    const COLORREF want = theme_rgb(want_c);
+    const COLORREF other = theme_rgb(tone == CHAT_SETTINGS_TONE_WIDENS
+        ? ui_theme_get(theme)->chat.cmd_border : g_win_tokens.warning.base);
+    if (!paint_has_border(&tv, SC_W, mid, want)) {
+        printf("  theme %d tone %d: the expected border colour is not painted\n", theme, tone);
+        bad++;
+    }
+    if (want != other && paint_has_border(&tv, SC_W, mid, other)) {
+        printf("  theme %d tone %d: the other tone's border colour is painted\n", theme, tone);
+        bad++;
+    }
+
+    /* Don't apply (left) and Apply (right): the first clicks that post each command */
+    const int top = item_top_of(lv, f.card) - lv->scroll_y;
+    int deny_x = -1, apply_x = -1, apply_y = -1;
+    for (int y = top + f.card->measured_height - 4; y > top + f.card->measured_height / 2 &&
+                                                    (deny_x < 0 || apply_x < 0); y -= 3)
+        for (int x = 2; x < SC_W && (deny_x < 0 || apply_x < 0); x += 3) {
+            g_apply_cmds = g_deny_cmds = 0;
+            SendMessageA(tv.lv, WM_LBUTTONDOWN, MK_LBUTTON, pt(x, y));
+            SendMessageA(tv.lv, WM_LBUTTONUP, 0, pt(x, y));
+            pump_messages();
+            if (deny_x < 0 && g_deny_cmds == 1) deny_x = x;
+            if (apply_x < 0 && g_apply_cmds == 1) { apply_x = x; apply_y = y; }
+        }
+    if (deny_x < 0 || apply_x < 0 || deny_x >= apply_x) {
+        printf("  buttons: Don't apply x %d, Apply x %d (y %d)\n", deny_x, apply_x, apply_y);
+        bad++;
+    }
+
+    /* the Undo row: its button is a recorded rect, and a click on it posts the item id */
+    if (lv->n_undo_hits != 1 || lv->undo_hits[0].item_id != f.status->id) {
+        printf("  undo hits: %d\n", lv->n_undo_hits);
+        bad++;
+    } else {
+        const RECT r = lv->undo_hits[0].rc;
+        const int top_s = item_top_of(lv, f.status) - lv->scroll_y;
+        if (r.top < top_s || r.bottom > top_s + f.status->measured_height ||
+            r.right > SC_W || r.left < SC_W / 2) {
+            printf("  undo rect %ld,%ld-%ld,%ld outside the row (top %d h %d)\n", r.left, r.top,
+                   r.right, r.bottom, top_s, f.status->measured_height);
+            bad++;
+        }
+        const int cx = (int)(r.left + r.right) / 2, cy = (int)(r.top + r.bottom) / 2;
+        g_undo_cmds = 0;
+        g_undo_cmd_id = -1;
+        SendMessageA(tv.lv, WM_LBUTTONDOWN, MK_LBUTTON, pt(cx, cy));
+        SendMessageA(tv.lv, WM_LBUTTONUP, 0, pt(cx, cy));
+        pump_messages();
+        if (g_undo_cmds != 1 || (int)g_undo_cmd_id != f.status->id) {
+            printf("  undo click posted %d (id %d)\n", g_undo_cmds, (int)g_undo_cmd_id);
+            bad++;
+        }
+        /* the row measures what it paints, with the button and without */
+        if (f.status->painted_height != f.status->measured_height) {
+            printf("  status row: measured %d, painted %d\n", f.status->measured_height,
+                   f.status->painted_height);
+            bad++;
+        }
+        /* after Undo: the button goes, the text becomes the Undo row's, a click does nothing */
+        chat_msg_set_text(f.status, "Undone: Font Size 14 -> 10");
+        chat_msg_set_undo(f.status, NULL, CHAT_UNDO_DONE);
+        chat_listview_invalidate(tv.lv);
+        view_paint(&tv, SC_W);
+        if (lv->n_undo_hits != 0) { printf("  undo hit left after Undo\n"); bad++; }
+        g_undo_cmds = 0;
+        SendMessageA(tv.lv, WM_LBUTTONDOWN, MK_LBUTTON, pt(cx, cy));
+        SendMessageA(tv.lv, WM_LBUTTONUP, 0, pt(cx, cy));
+        pump_messages();
+        if (g_undo_cmds != 0) { printf("  a click after Undo posted\n"); bad++; }
+        if (f.status->painted_height != f.status->measured_height) {
+            printf("  status row after: measured %d, painted %d\n", f.status->measured_height,
+                   f.status->painted_height);
+            bad++;
+        }
+    }
+    view_close(&tv);
+    chat_msg_list_clear(&list);
+    cmd_batch_set_free(&set);
+    return bad;
+}
+
+int test_clv_settings_card_paint(void)
+{
+    TEST_BEGIN();
+    for (int theme = 0; theme < 2; theme++) {
+        ASSERT_EQ(settings_card_run(theme, 96, 1), 0);
+        ASSERT_EQ(settings_card_run(theme, 96, CHAT_SETTINGS_TONE_WIDENS), 0);
+    }
+    ASSERT_EQ(settings_card_run(0, 144, CHAT_SETTINGS_TONE_WIDENS), 0);
+    TEST_END();
+}
+
+/* A settings card of three changes has no tick boxes: a click where a box would
+ * sit changes nothing, every row stays as it was, and Apply stays enabled (it
+ * applies the whole card; Don't apply none of it, spec 6.3). */
+int test_clv_settings_multirow_card_has_no_tick_boxes(void)
+{
+    TEST_BEGIN();
+    ChatMsgList list;
+    CmdBatchSet set;
+    chat_msg_list_init(&list);
+    cmd_batch_set_init(&set);
+    chat_msg_append(&list, CHAT_ITEM_USER, "tidy up");
+    CmdBatch *b = cmd_batch_add(&set, NULL, NULL);
+    b->tool_stream_id = 5;
+    b->tool_gen = 1;
+    b->settings_card = 1;
+    b->settings_tone = 1;
+    ASSERT_TRUE(chat_approval_add_tool(&b->q, "Change settings: raise approval to Write", "d1", CMD_READ) >= 0);
+    ASSERT_TRUE(chat_approval_add_tool(&b->q, "Change settings: font size 14", "d2", CMD_READ) >= 0);
+    ASSERT_TRUE(chat_approval_add_tool(&b->q, "Change settings: colour scheme", "d3", CMD_READ) >= 0);
+    chat_msg_append_batch_items(&list, b);
+    ChatMsgItem *rows[3];
+    int nrows = 0;
+    for (ChatMsgItem *it = list.head; it; it = it->next)
+        if (it->type == CHAT_ITEM_COMMAND && nrows < 3) rows[nrows++] = it;
+    ASSERT_EQ(nrows, 3);
+
+    TestView tv;
+    ASSERT_TRUE(view_open_h(&tv, &list, SC_W, SC_H, 96, 1));
+    view_paint(&tv, SC_W);
+    ChatListView *lv = lv_of(tv.lv);
+    const int top = item_top_of(lv, rows[0]) - lv->scroll_y;
+    const int bottom = top + rows[0]->measured_height;
+
+    /* every point of the card's left strip, where a tick box would sit */
+    g_apply_cmds = g_deny_cmds = 0;
+    int changed = 0;
+    for (int y = top; y < bottom; y += 2)
+        for (int x = 0; x < 90; x += 2) {
+            SendMessageA(tv.lv, WM_LBUTTONDOWN, MK_LBUTTON, pt(x, y));
+            SendMessageA(tv.lv, WM_LBUTTONUP, 0, pt(x, y));
+            /* after every click, not only at the end: two toggles would cancel out */
+            for (int i = 0; i < 3; i++)
+                if (rows[i]->u.cmd.selected != 1 || rows[i]->u.cmd.approved != -1) changed++;
+        }
+    pump_messages();
+    ASSERT_EQ(changed, 0);
+    ASSERT_EQ(g_apply_cmds, 0);
+    ASSERT_EQ(g_deny_cmds, 0);
+
+    /* Apply is still there and posts the one answer for the whole card */
+    int apply_x = -1;
+    for (int y = bottom - 4; y > bottom - 80 && apply_x < 0; y -= 3)
+        for (int x = SC_W - 4; x > SC_W / 2 && apply_x < 0; x -= 3) {
+            g_apply_cmds = 0;
+            SendMessageA(tv.lv, WM_LBUTTONDOWN, MK_LBUTTON, pt(x, y));
+            SendMessageA(tv.lv, WM_LBUTTONUP, 0, pt(x, y));
+            pump_messages();
+            if (g_apply_cmds == 1) apply_x = x;
+        }
+    ASSERT_TRUE(apply_x > 0);
+    for (int i = 0; i < 3; i++) ASSERT_EQ(rows[i]->u.cmd.selected, 1);
+
+    view_close(&tv);
+    chat_msg_list_clear(&list);
+    cmd_batch_set_free(&set);
     TEST_END();
 }
 

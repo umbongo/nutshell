@@ -814,6 +814,8 @@ static LRESULT CALLBACK AiChatWndProc(HWND hwnd, UINT msg,
                     cmd_batch_set_free(&d->active_state->batches);
                     cmd_batch_set_init(&d->active_state->batches);
                     cmd_run_log_free(&d->active_state->run_log);
+                    ai_session_settings_undo_free(d->active_state);
+                    d->active_state->settings_change_count = 0;
                     memset(&d->active_state->notes, 0,
                            sizeof(d->active_state->notes));   /* queued notes belong to the old chat */
                 }
@@ -1262,6 +1264,13 @@ static LRESULT CALLBACK AiChatWndProc(HWND hwnd, UINT msg,
                 return 0;
             }
 
+            /* IDC_CMD_SETTINGS_UNDO → the Undo button of a "Settings changed" row
+             * (lParam is the status row's item id). */
+            if (d && ctl_id == IDC_CMD_SETTINGS_UNDO) {
+                ai_chat_on_settings_undo(d, (int)lParam);
+                return 0;
+            }
+
             /* IDC_CMD_EXPAND_ALL → toggle command list expand/collapse */
             if (d && ctl_id == IDC_CMD_EXPAND_ALL) {
                 if (d->hChatList) chat_listview_toggle_cmd_expand(d->hChatList);
@@ -1283,11 +1292,23 @@ static LRESULT CALLBACK AiChatWndProc(HWND hwnd, UINT msg,
                     const char *dcmd = it->u.cmd.command ? it->u.cmd.command
                                                          : it->text;
                     HWND top = GetAncestor(hwnd, GA_ROOT);
-                    cmd_detail_show(top ? top : hwnd, dcmd ? dcmd : "",
-                                    it->u.cmd.note ? it->u.cmd.note : "",
+                    const char *dnote = it->u.cmd.note ? it->u.cmd.note : "";
+                    /* A settings card's opening line ("This lets the AI do more:")
+                     * is kept apart from its details; the popup shows it first. */
+                    char *with_open = NULL;
+                    if (it->u.cmd.settings && it->u.cmd.settings_opening[0]) {
+                        size_t wl = strlen(it->u.cmd.settings_opening) + strlen(dnote) + 2;
+                        with_open = (char *)malloc(wl);
+                        if (with_open) {
+                            snprintf(with_open, wl, "%s\n%s", it->u.cmd.settings_opening, dnote);
+                            dnote = with_open;
+                        }
+                    }
+                    cmd_detail_show(top ? top : hwnd, dcmd ? dcmd : "", dnote,
                                     it->u.cmd.why,
                                     it->u.cmd.safety, it->u.cmd.tool,
                                     get_window_dpi(hwnd));
+                    free(with_open);
                     break;
                 }
                 return 0;
@@ -2599,7 +2620,8 @@ void ai_chat_update_tools(HWND hwnd,
                           const char *search_provider,
                           const char *search_url,
                           int max_search_results,
-                          int web_fetch_enabled)
+                          int web_fetch_enabled,
+                          int settings_tool_enabled)
 {
     if (!hwnd || !IsWindow(hwnd)) return;
     AiChatData *d = (AiChatData *)(LONG_PTR)GetWindowLongPtr(hwnd, GWLP_USERDATA);
@@ -2608,7 +2630,22 @@ void ai_chat_update_tools(HWND hwnd,
                         search_provider ? search_provider : "none",
                         search_url,
                         max_search_results,
-                        web_fetch_enabled);
+                        web_fetch_enabled,
+                        settings_tool_enabled);
+}
+
+void ai_chat_set_settings_host(HWND hwnd, const AiSettingsHost *host)
+{
+    if (!hwnd || !IsWindow(hwnd)) return;
+    AiChatData *d = (AiChatData *)(LONG_PTR)GetWindowLongPtr(hwnd, GWLP_USERDATA);
+    if (!d) return;
+    if (host) {
+        d->settings_host = *host;
+        d->has_settings_host = 1;
+    } else {
+        memset(&d->settings_host, 0, sizeof d->settings_host);
+        d->has_settings_host = 0;
+    }
 }
 
 void ai_chat_update_notes(HWND hwnd, const char *session_notes,
@@ -3010,6 +3047,7 @@ void ai_chat_notify_session_closed(HWND hwnd, AiSessionState *state)
      * right after this call returns). */
     cmd_batch_set_free(&state->batches);
     cmd_run_log_free(&state->run_log);
+    ai_session_settings_undo_free(state);
     memset(&state->notes, 0, sizeof(state->notes));
 
     if (d->active_state == state) {
@@ -3071,6 +3109,7 @@ void ai_chat_apply_demo_extras(HWND hwnd, const char *state,
         cmd_batch_set_free(&d->active_state->batches);
         cmd_batch_set_init(&d->active_state->batches);
         cmd_run_log_free(&d->active_state->run_log);
+        ai_session_settings_undo_free(d->active_state);
         memset(&d->active_state->notes, 0, sizeof(d->active_state->notes));
 
         const ApprovalQueue *queues[2] = { approval, approval2 };

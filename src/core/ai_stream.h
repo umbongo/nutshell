@@ -11,6 +11,7 @@
 #include "worker_life.h"
 #include "ai_netcancel.h"
 #include "tool_decision.h"
+#include "ai_settings_tool.h"
 
 /*
  * ai_stream -- one AI reply in flight, and the panel's table of them.
@@ -64,6 +65,17 @@ typedef struct AiStream {
     WebSearchContext search;
     WebFetchContext  fetch;
     DebugLogToolContext debug_log;   /* read_debug_log's per-message call counter */
+    /* The settings tools (ai_settings_tool.h): get_settings reads this copy of
+     * the panel's snapshot, taken at launch; the panel writes a change's
+     * result text and the new values here, then sets settings_done, which the
+     * thread waits for (ai_stream_settings_done_set / _done). */
+    AiSettingsSnapshot settings_snap;
+    char             settings_result[AI_TOOL_PART_NOTE_MAX];
+    volatile int     settings_done;
+    /* change_settings attempts already made in this user message by earlier
+     * streams (the session's count at launch); the thread starts its
+     * AgenticState from it. */
+    int              settings_change_base;
     char             tools_json[AI_TOOL_SCHEMA_MAX * AI_TOOL_MAX];
 
     /* The conversation this reply continues. The thread owns it while it
@@ -117,13 +129,22 @@ volatile int *ai_stream_abort_flag(AiStream *s);
 int ai_stream_live_count(void);
 
 /* Snapshot a tool registry into the stream. Any tool whose tool_data is
- * `search`, `fetch` or `debug` is rebound to the stream's own copy of that
- * context; other tool_data pointers are kept as they are, so they must
- * outlive the stream (static data). Any context may be NULL. */
+ * `search`, `fetch`, `debug` or `settings` is rebound to the stream's own copy
+ * of that context (for `settings`, the copy of the snapshot is made here);
+ * other tool_data pointers are kept as they are, so they must outlive the
+ * stream (static data). Any context may be NULL. */
 void ai_stream_copy_tools(AiStream *s, const AiToolRegistry *reg,
                           unsigned gen, const WebSearchContext *search,
                           const WebFetchContext *fetch,
-                          const DebugLogToolContext *debug);
+                          const DebugLogToolContext *debug,
+                          const AiSettingsSnapshot *settings);
+
+/* The settings tools' hand-off (sequentially consistent, like tool_decision). */
+void ai_stream_settings_done_set(AiStream *s);
+/* Cleared by the stream thread before each change_settings request is posted,
+ * so a second call in one stream never reads the first call's flag. */
+void ai_stream_settings_done_clear(AiStream *s);
+int ai_stream_settings_done(const AiStream *s);
 
 /* Thread side: its final done/error message was posted successfully. */
 void ai_stream_note_delivered(AiStream *s);

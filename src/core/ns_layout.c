@@ -87,6 +87,14 @@ void approval_card_layout(NsRect r, int n, const int *cmd_text_w,
                           const int *checked, const int *held,
                           int text_h, int dpi, ApprovalCardLayout *out)
 {
+    approval_card_layout_ex(r, n, cmd_text_w, checked, held, text_h, dpi, 1, out);
+}
+
+void approval_card_layout_ex(NsRect r, int n, const int *cmd_text_w,
+                             const int *checked, const int *held,
+                             int text_h, int dpi, int tick_boxes,
+                             ApprovalCardLayout *out)
+{
     if (!out) return;
     memset(out, 0, sizeof(*out));
     if (n <= 0) return;
@@ -142,10 +150,12 @@ void approval_card_layout(NsRect r, int n, const int *cmd_text_w,
             int row_top = rows_top + i * row_h;
 
             /* checkbox at left */
-            row->checkbox.w = chk_sz;
-            row->checkbox.h = chk_sz;
-            row->checkbox.x = area.x;
-            row->checkbox.y = row_top + (row_h - chk_sz) / 2;
+            if (tick_boxes) {
+                row->checkbox.w = chk_sz;
+                row->checkbox.h = chk_sz;
+                row->checkbox.x = area.x;
+                row->checkbox.y = row_top + (row_h - chk_sz) / 2;
+            }
 
             /* risk tag right-aligned */
             row->tag.w = tag_w;
@@ -155,7 +165,7 @@ void approval_card_layout(NsRect r, int n, const int *cmd_text_w,
 
             /* text fills the space between the checkbox and the copy icon;
              * the copy icon sits SP_XS left of the tag. */
-            row->text.x = row->checkbox.x + chk_sz + gap_sm;
+            row->text.x = tick_boxes ? area.x + chk_sz + gap_sm : area.x;
             row->text.y = row_top;
             row->text.h = row_h;
 
@@ -183,7 +193,7 @@ void approval_card_layout(NsRect r, int n, const int *cmd_text_w,
         int is_held = held && held[i];
         if (is_checked && !is_held) run_enabled = 1;
     }
-    out->run_enabled = run_enabled;
+    out->run_enabled = tick_boxes ? run_enabled : 1;
 
     int actions_y = rows_top + viewport_h + gap_sm;
 

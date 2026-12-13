@@ -10,6 +10,7 @@
 #include "ai_stream.h"
 #include "worker_life.h"
 #include "tool_decision.h"
+#include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 
@@ -570,7 +571,7 @@ int test_ai_stream_copy_tools_rebinds_context(void)
     ai_tools_register(&reg, &def);
 
     AiStream *s = ai_stream_new();
-    ai_stream_copy_tools(s, &reg, 7u, &search, &fetch, NULL);
+    ai_stream_copy_tools(s, &reg, 7u, &search, &fetch, NULL, NULL);
     ASSERT_EQ(s->tools.count, 2);
     ASSERT_EQ(s->tools_gen, 7u);
     ASSERT_TRUE(s->tools.tools[0].tool_data == &s->search);
@@ -585,6 +586,49 @@ int test_ai_stream_copy_tools_rebinds_context(void)
     ASSERT_EQ(s->tools.count, 2);
 
     ai_stream_discard(s);
+    TEST_END();
+}
+
+int test_ai_stream_copy_tools_settings(void)
+{
+    TEST_BEGIN();
+    static AiSettingsSnapshot panel_snap;
+    memset(&panel_snap, 0, sizeof panel_snap);
+    panel_snap.valid = 1;
+    snprintf(panel_snap.provider, sizeof panel_snap.provider, "openai");
+    AiToolRegistry reg;
+    ai_tools_init(&reg);
+    ASSERT_EQ(ai_settings_tools_register(&reg, &panel_snap), 0);
+
+    AiStream *s = ai_stream_new();
+    ASSERT_NOT_NULL(s);
+    if (s) {
+        ASSERT_EQ(ai_stream_settings_done(s), 0);
+        ai_stream_copy_tools(s, &reg, 2u, NULL, NULL, NULL, &panel_snap);
+        const AiToolDef *g = ai_tools_find(&s->tools, AIS_TOOL_GET);
+        ASSERT_NOT_NULL(g);
+        ASSERT_TRUE(g && g->tool_data == &s->settings_snap);
+        ASSERT_TRUE(s->settings_snap.valid);
+        ASSERT_STR_EQ(s->settings_snap.provider, "openai");
+        /* A later change in the panel's snapshot does not reach the stream. */
+        snprintf(panel_snap.provider, sizeof panel_snap.provider, "custom");
+        ASSERT_STR_EQ(s->settings_snap.provider, "openai");
+        ASSERT_EQ(ai_stream_settings_done(s), 0);
+        ai_stream_settings_done_set(s);
+        ASSERT_EQ(ai_stream_settings_done(s), 1);
+        ASSERT_EQ(ai_stream_settings_done(NULL), 0);
+        ai_stream_discard(s);
+    }
+
+    /* NULL leaves the settings tools out of the rebinding: the pointer stays. */
+    AiStream *s2 = ai_stream_new();
+    ASSERT_NOT_NULL(s2);
+    if (s2) {
+        ai_stream_copy_tools(s2, &reg, 2u, NULL, NULL, NULL, NULL);
+        const AiToolDef *g = ai_tools_find(&s2->tools, AIS_TOOL_GET);
+        ASSERT_TRUE(g && g->tool_data == &panel_snap);
+        ai_stream_discard(s2);
+    }
     TEST_END();
 }
 
@@ -678,6 +722,25 @@ int test_ai_stream_new_slot_idle(void)
         unsigned g = tool_decision_publish(&s->decision);
         ASSERT_TRUE(g != 0);
         ASSERT_EQ((int)tool_decision_poll(&s->decision, g, 0, 0, 60000), (int)TOOL_DECISION_PENDING);
+        ai_stream_discard(s);
+    }
+    TEST_END();
+}
+
+int test_ai_stream_settings_done_clear(void)
+{
+    TEST_BEGIN();
+    AiStream *s = ai_stream_new();
+    ASSERT_NOT_NULL(s);
+    if (s) {
+        /* two change_settings calls in one stream: the second starts clear */
+        ai_stream_settings_done_set(s);
+        ASSERT_EQ(ai_stream_settings_done(s), 1);
+        ai_stream_settings_done_clear(s);
+        ASSERT_EQ(ai_stream_settings_done(s), 0);
+        ai_stream_settings_done_set(s);
+        ASSERT_EQ(ai_stream_settings_done(s), 1);
+        ai_stream_settings_done_clear(NULL);
         ai_stream_discard(s);
     }
     TEST_END();

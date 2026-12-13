@@ -163,6 +163,12 @@ typedef struct {
     ClvReadHit read_hits[CLV_READ_HITS_MAX];
     int n_read_hits;
 
+    /* The Undo buttons on "Settings changed" rows, as last painted (rebuilt by
+     * every paint; ClvReadHit is the same record: the item id and the rect). A
+     * press posts IDC_CMD_SETTINGS_UNDO with lParam = the item id. */
+    ClvReadHit undo_hits[CLV_READ_HITS_MAX];
+    int n_undo_hits;
+
 } ChatListView;
 
 /* The risk tag's chip colours and text for a command's safety level -- the

@@ -183,6 +183,22 @@ int test_notice_upgrade_fullscreen_typing_item(void)
     TEST_END();
 }
 
+int test_notice_upgrade_settings_tool_line(void)
+{
+    TEST_BEGIN();
+    Notice n;
+    ConfigLoadReport r;
+    Settings s;
+    config_default_settings(&s);
+    rep_init(&r, CONFIG_LOAD_OK);
+    rep_add(&r, "ai_settings_tool_enabled");
+    ASSERT_EQ(notice_upgrade(&n, "1.3.23", &r, &s), 1);
+    ASSERT_EQ(n.item_count, 1);
+    ASSERT_STR_EQ(n.items[0].label, "Let the AI change settings");
+    ASSERT_STR_EQ(n.items[0].value, "on");
+    TEST_END();
+}
+
 int test_notice_upgrade_voice_tts_base_line(void)
 {
     TEST_BEGIN();

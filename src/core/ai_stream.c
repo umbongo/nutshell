@@ -78,7 +78,8 @@ int ai_stream_live_count(void)
 void ai_stream_copy_tools(AiStream *s, const AiToolRegistry *reg,
                           unsigned gen, const WebSearchContext *search,
                           const WebFetchContext *fetch,
-                          const DebugLogToolContext *debug)
+                          const DebugLogToolContext *debug,
+                          const AiSettingsSnapshot *settings)
 {
     if (!s) return;
     ai_tools_init(&s->tools);
@@ -86,6 +87,7 @@ void ai_stream_copy_tools(AiStream *s, const AiToolRegistry *reg,
     if (search) s->search = *search;
     if (fetch)  s->fetch  = *fetch;
     if (debug)  s->debug_log = *debug;
+    if (settings) s->settings_snap = *settings;
     s->search.nc = &s->nc;   /* the tools' requests arm the stream's token */
     s->fetch.nc  = &s->nc;
     if (!reg) return;
@@ -98,7 +100,24 @@ void ai_stream_copy_tools(AiStream *s, const AiToolRegistry *reg,
             t->tool_data = &s->fetch;
         else if (debug && t->tool_data == (const void *)debug)
             t->tool_data = &s->debug_log;
+        else if (settings && t->tool_data == (const void *)settings)
+            t->tool_data = &s->settings_snap;
     }
+}
+
+void ai_stream_settings_done_set(AiStream *s)
+{
+    if (s) __atomic_store_n(&s->settings_done, 1, __ATOMIC_SEQ_CST);
+}
+
+void ai_stream_settings_done_clear(AiStream *s)
+{
+    if (s) __atomic_store_n(&s->settings_done, 0, __ATOMIC_SEQ_CST);
+}
+
+int ai_stream_settings_done(const AiStream *s)
+{
+    return s ? __atomic_load_n(&s->settings_done, __ATOMIC_SEQ_CST) : 0;
 }
 
 /* ---- Table ------------------------------------------------------------ */

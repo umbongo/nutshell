@@ -1178,3 +1178,28 @@ int test_ns_policy_layout_clip_left_of_pill_hits_nothing(void)
     }
     TEST_END();
 }
+
+/* A settings card lays out no tick boxes: the checkbox rects are empty, no point
+ * hits one, the text starts at the card's own left edge and Run is enabled even
+ * with nothing ticked. */
+int test_approval_card_layout_without_tick_boxes(void)
+{
+    TEST_BEGIN();
+    NsRect r = { 0, 0, 500, 300 };
+    int text_w[3] = { 50, 60, 70 }, checked[3] = { 0, 0, 0 }, held[3] = { 0, 0, 0 };
+    ApprovalCardLayout with, without;
+    approval_card_layout(r, 3, text_w, checked, held, 16, 96, &with);
+    approval_card_layout_ex(r, 3, text_w, checked, held, 16, 96, 0, &without);
+    ASSERT_EQ(with.run_enabled, 0);
+    ASSERT_EQ(without.run_enabled, 1);
+    for (int i = 0; i < 3; i++) {
+        ASSERT_TRUE(with.rows[i].checkbox.w > 0);
+        ASSERT_EQ(without.rows[i].checkbox.w, 0);
+        ASSERT_EQ(without.rows[i].checkbox.h, 0);
+        ASSERT_TRUE(without.rows[i].text.x < with.rows[i].text.x);
+        int row_out = -1;
+        ASSERT_TRUE(approval_card_hit(&without, with.rows[i].checkbox.x + 2,
+                                      with.rows[i].checkbox.y + 2, &row_out) != HIT_CHECKBOX);
+    }
+    TEST_END();
+}
