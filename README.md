@@ -531,7 +531,7 @@ two disagree: change the table, then regenerate this block (the recipe is in
 | **Double-click** | Select a word | |
 | **Triple-click** | Select a line | a fourth click starts over |
 | **Drag past the edge** | Scroll while selecting | |
-| **Right-click** | Paste, as Ctrl+V, once held (see Settings) | when no program has the mouse, or with Shift |
+| **Right-click** | Paste, as Ctrl+V (hold; see Settings) | when no program has the mouse, or with Shift |
 | **Wheel** | Scroll three lines | when no program has the mouse, or with Shift |
 | **Shift+drag, click, wheel** | Select, paste, scroll when a program has it | |
 | **Wheel in less, man** | Nothing by default (see Settings) | |

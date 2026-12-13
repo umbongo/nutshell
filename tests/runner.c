@@ -507,6 +507,8 @@ int test_rclick_paste_fire_after_cancel_does_nothing(void);
 int test_rclick_paste_second_press_rearms(void);
 int test_rclick_paste_press_while_pending_rearms(void);
 int test_rclick_paste_press_off_clears_pending(void);
+int test_rclick_paste_now_dblclk_does_not_paste(void);
+int test_rclick_paste_hold_dblclk_arms(void);
 int test_config_rclick_paste_default_hold_250(void);
 int test_config_rclick_paste_roundtrip(void);
 int test_config_rclick_paste_unknown_is_default(void);
@@ -6764,6 +6766,8 @@ int main(void) {
     failed += test_rclick_paste_second_press_rearms();
     failed += test_rclick_paste_press_while_pending_rearms();
     failed += test_rclick_paste_press_off_clears_pending();
+    failed += test_rclick_paste_now_dblclk_does_not_paste();
+    failed += test_rclick_paste_hold_dblclk_arms();
     failed += test_config_rclick_paste_default_hold_250();
     failed += test_config_rclick_paste_roundtrip();
     failed += test_config_rclick_paste_unknown_is_default();

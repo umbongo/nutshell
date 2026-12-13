@@ -621,6 +621,18 @@ static RclickPaste g_rclick;
 static void       *g_rclick_session = NULL;
 
 /* Ends a hold: release, focus loss, deactivation, tab change or destruction. */
+/* True while the right button is really down. GetKeyState is this thread's
+ * logical state: press in the terminal, drag out and release over another
+ * program and we never see the release, so it stays "down". The physical
+ * state (GetAsyncKeyState, the left button when the buttons are swapped)
+ * catches that. */
+static bool rclick_button_still_down(void)
+{
+    int phys = GetSystemMetrics(SM_SWAPBUTTON) ? VK_LBUTTON : VK_RBUTTON;
+    return (GetKeyState(VK_RBUTTON) & 0x8000) &&
+           (GetAsyncKeyState(phys) & 0x8000);
+}
+
 static void rclick_paste_abort(HWND hwnd)
 {
     rclick_paste_cancel(&g_rclick);
@@ -1441,13 +1453,14 @@ static void on_tab_select(int index, void *user_data) {
 static void on_tab_close(int index, void *user_data) {
     Session *s = (Session *)user_data;
     key_oneshot_clear();
-    rclick_paste_abort(GetParent(g_hwndTabs));
 
     if (s->conn_state == CONN_CONNECTING) {
         (void)notice_dlg_msg(GetParent(g_hwndTabs), NOTICE_MSG_CLOSE_CONNECTING,
                              NULL, g_theme);
         return;
     }
+
+    rclick_paste_abort(GetParent(g_hwndTabs));
 
     /* A timed/chunked paste (WM_TIMER-driven, see paste_send_next_line())
      * keeps a raw io_ctx/io_write pair in g_paste that isn't freed until
@@ -6265,7 +6278,7 @@ static LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lPara
                 void *held_in = g_rclick_session;
                 g_rclick_session = NULL;
                 if (rclick_paste_fire(&g_rclick) &&
-                    (GetKeyState(VK_RBUTTON) & 0x8000) &&
+                    rclick_button_still_down() &&
                     held_in && held_in == (void *)g_active_session)
                     do_paste(hwnd);
             } else if (wParam == IDT_ISSUE_TITLE) {
@@ -7435,7 +7448,7 @@ static LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lPara
             {
                 int rmode = g_config ? g_config->settings.rclick_paste
                                      : RCLICK_PASTE_HOLD_250;
-                switch (rclick_paste_press(&g_rclick, rmode)) {
+                switch (rclick_paste_press(&g_rclick, rmode, msg == WM_RBUTTONDBLCLK)) {
                 case RCLICK_ACT_PASTE:
                     do_paste(hwnd);
                     break;

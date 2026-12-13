@@ -11,11 +11,11 @@ int rclick_paste_hold_ms(int mode)
     }
 }
 
-RclickAction rclick_paste_press(RclickPaste *rp, int mode)
+RclickAction rclick_paste_press(RclickPaste *rp, int mode, int is_dblclk)
 {
     rp->pending = 0;
     if (mode == RCLICK_PASTE_OFF) return RCLICK_ACT_NONE;
-    if (mode == RCLICK_PASTE_NOW) return RCLICK_ACT_PASTE;
+    if (mode == RCLICK_PASTE_NOW) return is_dblclk ? RCLICK_ACT_NONE : RCLICK_ACT_PASTE;
     rp->pending = 1;
     return RCLICK_ACT_ARM;
 }

@@ -28,9 +28,11 @@ typedef enum {
     RCLICK_ACT_ARM
 } RclickAction;
 
-/* A right press. Off: NONE. Immediately: PASTE. A hold: ARM (a second press
- * arms afresh). Any earlier hold is replaced. */
-RclickAction rclick_paste_press(RclickPaste *rp, int mode);
+/* A right press; is_dblclk is 1 for WM_RBUTTONDBLCLK. Off: NONE. Immediately:
+ * PASTE, but NONE for the second click of a double-click (two quick clicks
+ * paste once). A hold: ARM, double-click or not (a second press arms afresh).
+ * Any earlier hold is replaced. */
+RclickAction rclick_paste_press(RclickPaste *rp, int mode, int is_dblclk);
 
 /* Release, focus loss, tab switch or window destruction. Safe to repeat. */
 void rclick_paste_cancel(RclickPaste *rp);

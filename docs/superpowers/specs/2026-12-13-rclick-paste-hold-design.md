@@ -58,7 +58,8 @@ paste off.
   `WM_RBUTTONDBLCLK` not routed to a program; Shift+right-click while a
   program has the mouse included):
   - Off: nothing happens.
-  - Immediately: `do_paste` at once, as today.
+  - Immediately: `do_paste` at once, as today; the second click of a
+    double-click (`WM_RBUTTONDBLCLK`) does not paste again.
   - Hold N ms: a one-shot timer is armed; when it fires with the button
     still down, `do_paste` runs once. The paste uses the session that was
     active at the press; if it is no longer the active one, nothing is
@@ -66,6 +67,7 @@ paste off.
   - Cancelled by: right-button release before the timer, the window losing
     focus or being deactivated, a tab switch, the window being destroyed.
     Mouse movement while held does not cancel.
+  - In a hold mode a `WM_RBUTTONDBLCLK` arms a fresh hold like a press.
   - A press while a hold is pending re-arms it (one pending paste at most).
 - **Pure logic in `src/core/`**: the decision (mode from the setting; what a
   press does; whether a fire or a release pastes) lives in a small module
