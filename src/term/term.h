@@ -54,6 +54,15 @@ typedef struct {
     TermAttr attr;
 } TermCell;
 
+/* A sealed command id and the print of its rows' text (term_origin.c). */
+typedef struct {
+    uint16_t id;
+    uint32_t count;    /* the counted cells the print covered */
+    uint64_t print;    /* SipHash-2-4 of them under Terminal.origin_key */
+} TermOriginSeal;
+#define TERM_ORIGIN_SEALS 1024   /* 16 bytes each: 16 KiB per terminal */
+#define TERM_ORIGIN_CP 16   /* codepoints of a command the check reads */
+
 typedef struct {
     TermCell *cells;
     int width;
@@ -61,6 +70,7 @@ typedef struct {
     bool dirty;
     bool wrapped;
     bool wide_pad;     /* the last column was left blank because a wide character did not fit */
+    uint16_t origin;   /* the AI-command id this row belongs to, 0 = none (term_origin.h) */
     uint64_t gen;      /* Terminal.write_gen at this row's last write (term_row_stamp) */
     TermMarks *marks;  /* combining marks, NULL when the row has none */
 } TermRow;
@@ -243,6 +253,22 @@ typedef struct {
     /* The resize mode; term_init() sets TERM_ANCHOR_BOTTOM. Read at each
      * resize, never moves content by itself. */
     TermAnchor anchor;
+
+    /* The AI-command origin marker (src/core/term_origin.h). origin_next is
+     * the next id (never 0), origin_open the id still taking rows (0 = none),
+     * origin_seals the sealed ids' text prints, slot = id % TERM_ORIGIN_SEALS. */
+    uint16_t origin_next;
+    uint16_t origin_open;
+    /* The open stamp's state: the counted (non-blank) cells left of the cursor
+     * when it was stamped, so the check can tell the echo from the prompt. */
+    uint16_t origin_pre;
+    uint64_t origin_pre_hash;                /* keyed hash of those prompt cells */
+    int origin_ncp;                          /* kept codepoints of the command, 0..TERM_ORIGIN_CP */
+    int origin_len;                          /* all the command's counted codepoints */
+    uint64_t origin_hash;                    /* keyed hash of all of them */
+    uint8_t origin_key[16];                  /* the print key, random per terminal */
+    uint32_t origin_cp[TERM_ORIGIN_CP];
+    TermOriginSeal origin_seals[TERM_ORIGIN_SEALS];
 } Terminal;
 
 Terminal *term_init(int rows, int cols, int max_scrollback);

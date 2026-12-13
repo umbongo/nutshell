@@ -510,6 +510,10 @@ void ai_chat_cancel_active_stream_why(AiChatData *d, AiReplyEnd why)
     /* Kill timers */
     KillTimer(d->hwnd, TIMER_HEARTBEAT);
     KillTimer(d->hwnd, TIMER_CMD_QUEUE);
+    /* The reset below ends the dispatch without ai_chat_dispatch_cancel() seeing
+     * it (it returns early once dispatch_active is 0): seal the origin id first,
+     * or it stays open (final review of 2026-12-12). */
+    ai_chat_origin_seal(d);
     d->dispatch_active = 0;
     ai_chat_voice_busy_changed(d);
     chat_activity_reset(&d->activity);

@@ -2539,6 +2539,9 @@ void ai_chat_set_session(HWND hwnd, Terminal *term, SessionIo *io)
     if (!hwnd) return;
     AiChatData *d = (AiChatData *)(LONG_PTR)GetWindowLongPtr(hwnd, GWLP_USERDATA);
     if (!d) return;
+    /* The terminal that was stamped may be about to stop being the active
+     * one (a disconnect passes NULL while it still exists): seal it first. */
+    if (term != d->active_term) ai_chat_origin_seal(d);
     d->active_term = term;
     d->active_io = io;
     if (io) d->session_end_row_posted = 0;

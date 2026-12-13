@@ -2,7 +2,7 @@
 
 # Nutshell SSH
 
-**Version**: v1.3.27 \
+**Version**: v1.3.28 \
 **Author**: Thomas Sulkiewicz
 
 ## Overview
@@ -275,6 +275,8 @@ There is no on/off switch here. Start or stop logging for one tab with **File > 
 With the AI assistant enabled (Settings > AI Assistant > Provider), click the **AI** button in the tab strip (or press **Ctrl+Shift+Space**, or use View > AI Assist) to open the panel. The button is green when an API key is configured, grey otherwise — either way the panel opens; it just shows one of the [empty states](#empty-no-key-and-no-session-states) below when there's nothing to display yet.
 
 The AI assistant can see the recent history of your terminal output (1,000 lines by default, configurable up to 50,000) and run commands in the session. Each tab maintains its own independent conversation history.
+
+A command line the assistant sent has a bar in the terminal's left margin, in the screen and in the scrollback; hover it and it says "Sent by the AI assistant". A line you typed never has one. `nutshell.exe --ui-demo=origin` shows the bars without a live session.
 
 #### Header
 
@@ -928,6 +930,6 @@ actual painting. Two native tests (`tests/test_ui_tokens.c`) gate this: a
 `RGB(` literal outside `ns_draw.c`, or a local DPI-scale macro anywhere in
 `src/ui`, fails `make test`. See
 `docs/superpowers/specs/2026-09-07-design-system-foundation-design.md` for
-the full design, and run `nutshell.exe --ui-demo=all` (or any of the individual states, including `thinking`, `thinking-compact`, `thinking-extended` and `thinking-open`) to preview every themed panel without a live SSH session
+the full design, and run `nutshell.exe --ui-demo=all` (or any of the individual states, including `thinking`, `thinking-compact`, `thinking-extended`, `thinking-open` and `origin`) to preview every themed panel without a live SSH session
 — the same states the integration suite's `ui_gallery` case screenshots
 across all four themes.
