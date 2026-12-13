@@ -633,6 +633,23 @@ static bool rclick_button_still_down(void)
            (GetAsyncKeyState(phys) & 0x8000);
 }
 
+/* The terminal is drawn in hwnd itself; the AI panel, scrollbar and tab bar
+ * are child windows, so a pointer over one of them is not over the terminal. */
+static bool rclick_cursor_over_terminal(HWND hwnd)
+{
+    POINT pt;
+    if (!GetCursorPos(&pt)) return false;
+    return WindowFromPoint(pt) == hwnd;
+}
+
+/* Whether a program has the mouse for the active tab (Shift ignored). */
+static int rclick_reporting_now(void)
+{
+    Session *rs = g_active_session;
+    return rs && rs->term &&
+           mouse_reporting(&rs->term->mouse, rs->term->scrollback_offset == 0);
+}
+
 static void rclick_paste_abort(HWND hwnd)
 {
     rclick_paste_cancel(&g_rclick);
@@ -6278,7 +6295,9 @@ static LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lPara
                 void *held_in = g_rclick_session;
                 g_rclick_session = NULL;
                 if (rclick_paste_fire(&g_rclick) &&
+                    rclick_paste_should_fire(&g_rclick, rclick_reporting_now()) &&
                     rclick_button_still_down() &&
+                    rclick_cursor_over_terminal(hwnd) &&
                     held_in && held_in == (void *)g_active_session)
                     do_paste(hwnd);
             } else if (wParam == IDT_ISSUE_TITLE) {
@@ -7433,6 +7452,8 @@ static LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lPara
                     rpress ? MOUSE_EV_PRESS : MOUSE_EV_RELEASE, 2,
                     GET_X_LPARAM(lParam), GET_Y_LPARAM(lParam), (wParam & MK_CONTROL) != 0);
                 if (mouse_route_of(ms, &rev, wParam) == MOUSE_ROUTE_REPORT) {
+                    /* A press that goes to the program ends any local hold. */
+                    if (rpress) rclick_paste_abort(hwnd);
                     /* A drag in progress owns the capture: no reported press. */
                     if (!(rev.kind == MOUSE_EV_PRESS && g_drag_session))
                         mouse_send_event(hwnd, ms, &rev);
@@ -7454,6 +7475,7 @@ static LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lPara
                     break;
                 case RCLICK_ACT_ARM:
                     g_rclick_session = g_active_session;
+                    rclick_paste_note_reporting(&g_rclick, rclick_reporting_now());
                     SetTimer(hwnd, IDT_RCLICK_PASTE,
                              (UINT)rclick_paste_hold_ms(rmode), NULL);
                     break;

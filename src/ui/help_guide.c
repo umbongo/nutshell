@@ -168,6 +168,8 @@ static const char GUIDE_PART_2[] =
 "General > Terminal:\r\n"
 "  - Scrollback:   Number of lines kept in history\r\n"
 "  - Paste Delay:  Milliseconds between lines when pasting\r\n"
+"  - Right-click paste: Off, Immediately, or Hold 250 ms /\r\n"
+"    500 ms / 1 second (default: Hold 250 ms)\r\n"
 "  - Confirm before pasting: preview dialog before pasting\r\n"
 "    (default: on)\r\n"
 "\r\n"

@@ -126,3 +126,23 @@ int test_rclick_paste_hold_dblclk_arms(void)
     ASSERT_EQ(rclick_paste_fire(&rp), 1);
     TEST_END();
 }
+
+int test_rclick_paste_should_fire_yields_to_new_reporting(void)
+{
+    TEST_BEGIN();
+    RclickPaste rp;
+    memset(&rp, 0, sizeof rp);
+    ASSERT_EQ(rclick_paste_press(&rp, RCLICK_PASTE_HOLD_250, 0), RCLICK_ACT_ARM);
+    rclick_paste_note_reporting(&rp, 0);
+    ASSERT_EQ(rclick_paste_should_fire(&rp, 0), 1);
+    ASSERT_EQ(rclick_paste_should_fire(&rp, 1), 0);
+    /* Armed while reporting was on (a Shift hold): still fires. */
+    ASSERT_EQ(rclick_paste_press(&rp, RCLICK_PASTE_HOLD_250, 0), RCLICK_ACT_ARM);
+    rclick_paste_note_reporting(&rp, 1);
+    ASSERT_EQ(rclick_paste_should_fire(&rp, 1), 1);
+    ASSERT_EQ(rclick_paste_should_fire(&rp, 0), 1);
+    /* A fresh press clears the recorded state. */
+    ASSERT_EQ(rclick_paste_press(&rp, RCLICK_PASTE_HOLD_250, 0), RCLICK_ACT_ARM);
+    ASSERT_EQ(rclick_paste_should_fire(&rp, 1), 0);
+    TEST_END();
+}

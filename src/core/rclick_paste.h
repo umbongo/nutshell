@@ -20,7 +20,10 @@ int rclick_paste_hold_ms(int mode);
 
 /* One hold in progress. The window arms a one-shot timer on RCLICK_ACT_ARM and
  * pastes when the timer fires and rclick_paste_fire() says so. */
-typedef struct { int pending; } RclickPaste;
+typedef struct {
+    int pending;
+    int reporting_at_arm; /* a program had the mouse when the hold began */
+} RclickPaste;
 
 typedef enum {
     RCLICK_ACT_NONE = 0,
@@ -33,6 +36,14 @@ typedef enum {
  * paste once). A hold: ARM, double-click or not (a second press arms afresh).
  * Any earlier hold is replaced. */
 RclickAction rclick_paste_press(RclickPaste *rp, int mode, int is_dblclk);
+
+/* Records, right after a press that returned ARM, whether mouse reporting was
+ * active for the session (Shift ignored). */
+void rclick_paste_note_reporting(RclickPaste *rp, int reporting);
+
+/* 1 unless a program took the mouse during the hold: reporting active now but
+ * not at arm. Shift released mid-hold does not matter: only reporting does. */
+int rclick_paste_should_fire(const RclickPaste *rp, int reporting_now);
 
 /* Release, focus loss, tab switch or window destruction. Safe to repeat. */
 void rclick_paste_cancel(RclickPaste *rp);

@@ -147,6 +147,7 @@ These apply when no program has the mouse. While one has it, hold Shift: Shift+c
 - A soft-wrapped line copies as one line; lines end in CRLF and trailing blanks are trimmed. There is no size limit
 - **Releasing the mouse button** copies the selection to the clipboard, and the highlight stays; **Ctrl+Shift+C** or **Edit > Copy** copies it again (never sent to the shell). **Ctrl+C** always sends SIGINT to the shell, with or without a selection, as in PuTTY
 - **Edit > Select All** selects everything from the oldest line held to the last line with text, and copies it
+- **Right-click paste** — Off, Immediately, or Hold 250 ms / 500 ms / 1 second (default: Hold 250 ms)
 - **Confirm before pasting** (Settings > Terminal, on by default) shows a preview dialog before every paste, so you can review what's about to be sent. The **Paste** button has the focus, so **Enter** pastes; **Tab** moves to **Cancel** (Enter then cancels) and **Escape** cancels
 - **Let clear erase the scrollback** (Settings > Terminal, on by default): `clear` and other programs that ask for it also drop the history above the screen; untick it to keep the history
 - **Paste delay**: an optional inter-line delay (0 to 5000 ms) can be set in Settings for servers that need time between lines. It is skipped when the program has turned on bracketed paste, which sends the whole paste at once
