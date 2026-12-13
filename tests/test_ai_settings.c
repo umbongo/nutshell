@@ -349,11 +349,14 @@ static void expect_text(const AiSettingEntry *e, const AiSettingValue *v, char *
     }
     case AIS_T_LEVELS: {
         size_t used = 0;
-        used += (size_t)snprintf(out, cap, "{");
-        for (int c = 0; c < (int)DLOG_CAT_COUNT; c++)
-            used += (size_t)snprintf(out + used, cap - used, "%s\"%s\": \"%s\"", c ? ", " : "",
-                                     dlog_cat_name(c), dlog_level_name(v->levels[c]));
-        snprintf(out + used, cap - used, "}");
+        for (int c = 0; c <= (int)DLOG_CAT_COUNT && used < cap; c++) {
+            int r = c == 0 ? snprintf(out, cap, "{")
+                           : snprintf(out + used, cap - used, "%s\"%s\": \"%s\"", c > 1 ? ", " : "",
+                                      dlog_cat_name(c - 1), dlog_level_name(v->levels[c - 1]));
+            if (r < 0 || (size_t)r >= cap - used) { used = cap; break; }
+            used += (size_t)r;
+        }
+        if (used < cap) snprintf(out + used, cap - used, "}");
         break;
     }
     default: snprintf(out, cap, "\"%s\"", v->s); break;
