@@ -182,3 +182,65 @@ Reading it:
   inside it (mouse reporting, the light palette, ConPTY anchoring, the terminal and SSH
   batch) and the start of three more that merge after it (the AI assistant batch, wide
   characters, the small-fix batch), so the per-merge figure overstates.
+
+## Third window after the loop change: 2026-12-05T08:50 to 2026-12-13T15:14 UTC (`2026-12-13-twenty-one-merges.json`)
+
+Command:
+
+```
+python3 .claude/skills/checkpoint/token-usage.py --since 2026-12-05T08:50:37+00:00 \
+  --until 2026-12-13T15:14 --repo ~/nutshell \
+  --compare docs/token-usage/2026-12-05-seventeen-merges.json \
+  --json docs/token-usage/2026-12-13-twenty-one-merges.json
+```
+
+8.3 days, 21 merges (#132, #141 to #160), 212 agents (39 implementers), 7,771 model
+requests. No transcripts are missing: the oldest on disk is from 2026-11-03, before the
+window. Work on #141 to #144 began before the window opened (11 agents were running at
+09:00 UTC on 2026-12-05), so part of their cost is in the previous file; nothing straddles
+the far end. What changed in the loop since the previous file: the brief lines for builds
+and Wine (foreground with a 10-minute timeout, no polling, no hand-back while a command
+runs) and `wintest` in each worktree's own prefix, both from the 2026-12-05 retrospective;
+the VM went from 4 to 8 vCPU on 2026-12-06; Claude Code is 2.1.346.
+
+| Measure | Baseline (11-21 to 26) | Second window (11-28 to 12-05) | This window |
+|---|---|---|---|
+| Controller cost per implementer agent | 1.25M (77) | 1.23M (37) | 1.06M (39) |
+| Controller share of the index | 40% | 27% | 22% |
+| Cache rewrites after a wait over 5 minutes | 106 (15%) | 22 (3%) | 13 (2.3M tokens, 2%); 10 in main sessions |
+| Compactions | 4 | 6 (all in main sessions) | 14: main 8, review 3, implement 2, fix 1 |
+| Sub-agent start-up context, median | 56k | 49k | 48k (205 agents) |
+| By model | Opus 56%, Sonnet 38%, Fable 6% | Sonnet 41%, Opus 39%, Fable 20% | Opus 45%, Sonnet 37%, Fable 18% |
+| Cost index, total / per merge | 242.5M / 14.3M | 166.0M / 9.8M | 188.9M / 9.0M |
+
+| Role (the script's classes) | Agents | Share | Peak context |
+|---|---|---|---|
+| Fix | 60 | 25% | 367k |
+| Review | 52 | 22% | 366k |
+| Main session | 7 | 19% | 367k |
+| Implement | 39 | 17% | 367k |
+| Other | 39 | 11% | 302k |
+| Orchestrator | 4 | 3% | 234k |
+| Plan or spec | 6 | 2% | 259k |
+| Survey, critique | 5 | 0% | |
+
+Reading it:
+
+- The controller's cost per implementer fell 14%, to 1.06M, and its share to 22%: the first
+  window in which the 2026-11-26 loop change shows the saving the critique predicted. Idle
+  rewrites stay at 2-3%.
+- Reviews and fixes are 47% of the index against 17% for implementers. Review rose from 16%
+  to 22%: every task had an Opus review and every branch a Fable final review, and the
+  classifier and marker branches had several scoped re-reviews each.
+- **Auto-compaction now fires at about 367k tokens, in sub-agents too.** Every compaction in
+  the window records `preTokens` between 366,924 and 374,802 (the transcripts'
+  `compactMetadata`); in the previous window the main session reached 967k. Six sub-agents
+  compacted, two of them Fable final reviews (the AI assistant batch and the AI settings
+  tool). The cause is not established (no compaction setting is set; Claude Code went from
+  2.1.332 to 2.1.346). Peak contexts of 366-367k in four roles are this ceiling, not the
+  work.
+- Opus's share rose to 45%: the main sessions (all Opus) and the per-task reviews. The index
+  does not weigh Opus against Sonnet.
+- Per merge, 9.0M against 9.8M (-8%). Comparable in kind: both windows build and merge
+  several feature series inside them; this one also holds the start of #141 to #144 and none
+  of the far end.

@@ -5,10 +5,10 @@ session through the `@.claude/memory/MEMORY.md` import in CLAUDE.md. Keep
 entries short and factual; the reasoning lives in the docs they cite.
 Every edit here gets a dated entry in `.claude/CHANGELOG.md`.
 
-Last updated: 2026-12-05 (the retrospective of PRs #123-#140: v1.3.14 released, host load
-and Wine facts, sub-agent waits). Earlier that day: the test log lists only what automation
-cannot reach; the v1.3.11 backup branch. Before that 2026-11-28 (merge when ready and the Windows test log;
-the same day, the retrospective of PRs #102-#122).
+Last updated: 2026-12-13 (the retrospective of PRs #132 and #141-#160: auto-compaction at
+about 367k tokens, Ubuntu 26.04 on `automaton`, the AI settings tool's table, baselines and
+the Open summary). Before that 2026-12-06 (8 vCPU) and 2026-12-05 (the retrospective of PRs
+#123-#140: v1.3.14 released, host load and Wine facts, sub-agent waits).
 
 ## Retrospectives: ask after each merge (maintainer's rule, 2026-11-04)
 
@@ -30,16 +30,16 @@ the same day, the retrospective of PRs #102-#122).
   maintainer declined a retrospective on 2026-11-04 and asked for none
   until the backlog was cleared (*reported*), so the 2026-11-12 one covered
   14 merges.
-- **Last retrospective:** 2026-12-05, marker commit `ce84b54` (merge of
-  PR #138, v1.3.14; it covered 17 merges, #123 to #140, no #132). The
+- **Last retrospective:** 2026-12-13, marker commit `3324269` (merge of
+  PR #160, v1.3.30; it covered 21 merges, #132 and #141 to #160). The
   next one covers the merges since it
-  (`git log --merges --first-parent ce84b54..origin/main`); move this
+  (`git log --merges --first-parent 3324269..origin/main`); move this
   marker at every retrospective.
 - **Token use is measured at each retrospective** (the `checkpoint`
   skill's step 1; the maintainer asked on 2026-11-26 for a comparison
   before and after that day's loop change): the files are in
   `docs/token-usage/`, and the next window starts at the newest file's
-  `until` (2026-12-05T08:50 UTC). The first window after
+  `until` (2026-12-13T15:14 UTC). The first window after
   the 2026-11-26 loop change (the main session runs a plan itself) was too
   short to judge the expected 14-17% saving: 2.3 days, 2 implementer
   agents. Idle cache rewrites fell from 106 to 3; the controller's share
@@ -48,7 +48,10 @@ the same day, the retrospective of PRs #102-#122).
   implementers): controller cost per implementer agent 1.23M, level with
   the baseline's 1.25M; controller share 27% (was 40%); idle rewrites 22
   (3%). Wait-and-poll turns were about 10% of the sub-agents' cost on
-  2026-12-05 (that retrospective, F2).
+  2026-12-05 (that retrospective, F2). The window to 2026-12-13 (212
+  agents, 39 implementers) showed the saving: controller cost per
+  implementer 1.06M (-14%), controller share 22%, idle rewrites 2%;
+  reviews and fixes were 47% of the index, implementers 17%.
 
 ## Token use, facts measured on 2026-11-26
 
@@ -72,7 +75,15 @@ the same day, the retrospective of PRs #102-#122).
   `/plugin` before relying on the trim. The claude.ai connectors (Gmail,
   Calendar, Drive, Claude Docs) are blocked by the organisation's policy
   in any case; desktop-commander is kept as the fallback when Bash fails
-  (the full-disk note below).
+  (the full-disk note below). The start-up median was 48k over
+  2026-12-05 to 13.
+- **Auto-compaction fires at about 367k tokens, in sub-agents as well as
+  the main session** (measured 2026-12-13 from the transcripts'
+  `compactMetadata`: every `preTokens` between 366,924 and 374,802; Claude
+  Code 2.1.346, `autoCompactEnabled` only, no window set). Before it the
+  main session reached 967k (2026-12-05). Two Fable final reviews compacted
+  mid-review in that window (what to do about it is the retrospective's
+  proposal P-c, for the maintainer to rule on). Cause not established.
 
 ## Working from a cloud (Linux) session
 
@@ -114,8 +125,14 @@ the same day, the retrospective of PRs #102-#122).
   set. Since 2026-12-05 CLAUDE.md runs it as
   `WINEPREFIX="$PWD/build/wineprefix" xvfb-run -a make wintest`, so
   worktrees no longer queue for Wine; two runs in one prefix collide
-  (fixed temp names, HKCU). Unproven until its first run: that `wintest`
-  passes in a fresh prefix as it does in `~/.wine`.
+  (fixed temp names, HKCU). `wintest` passes in a fresh prefix as in
+  `~/.wine` (first run in PR #147: 330 run, 8 skipped).
+- **`automaton` runs Ubuntu 26.04** since about 2026-12-05 (from 24.04;
+  kernel 7.0). The upgrade broke `make release` and `lint-gate`:
+  mingw-w64 headers 13.0.0 declare the printf and scanf family with asm
+  labels, so GCC 13.2's builtins checked `%z` and `%hh` as `ms_printf`;
+  the Makefile's `FMT_FIX` passes `-fno-builtin-*` for them on non-Windows
+  hosts (PR #147). cppcheck is 2.19.
 - `automaton` is a Hyper-V VM the maintainer can resize: 8 vCPU and 7.9 GB
   (3.8 GB swap file) on 2026-12-06 (it had 4 vCPU on 2026-12-05). An unbounded `make -j release` was
   killed for memory during PR #120; `make release` or `-j3` is safe. With
@@ -125,9 +142,12 @@ the same day, the retrospective of PRs #102-#122).
   zero: CPU is the limit at that concurrency, not RAM. Saturation is
   rare: over 50% busy for six 10-minute intervals on 2026-11-28, three on
   2026-12-05, none on the seven days between (`sar -u`/`-q`/`-r` on
-  `/var/log/sysstat/saDD`; `HISTORY=7`, so a week is kept). The release link prints "using
+  `/var/log/sysstat/saDD`; `HISTORY=7`, though nine files were on disk on
+  2026-12-13). On 8 vCPU (2026-12-06 to 13) up to 15 agents ran at once
+  and no 10-minute interval passed 38% busy (peak load 8.17, available
+  memory never under 3.8 GiB): the box had headroom. The release link prints "using
   serial compilation of 19 LTRANS jobs" (`-flto` without a job count).
-  The root filesystem is 249 GB, 23% used on 2026-12-05 (it was 76 GB
+  The root filesystem is 249 GB, 29% used on 2026-12-13 (it was 76 GB
   and full on 2026-11-21).
 - **Never wait with `pgrep -f`.** `while pgrep -f 'make fuzz-long'; do
   sleep 5; done` matches its own `bash -c` command line and never exits:
@@ -199,17 +219,17 @@ the same day, the retrospective of PRs #102-#122).
   and `mingw32-make wintest`, and can build too. Command blocks written for
   the maintainer there prefix a local file with `.\` and carry no `#`
   comment lines (maintainer, *reported* 2026-11).
-- Native suite baseline: 5,159 run, 0 failed, 3 skipped, in the hosted
-  `Native tests` run on PR #138's head (real libssh2, 2026-12-05); 5,117
-  run, 3 skipped on `automaton` with the libssh2 stub. Before that 4,673
-  hosted and 4,632 stub (PR #122). The 3 skips are the
+- Native suite baseline: 5,832 run, 0 failed, 3 skipped, in the hosted
+  `Native tests` run on PR #160's head (real libssh2, 2026-12-13); 5,790
+  run, 3 skipped on `automaton` with the libssh2 stub. Before that 5,159
+  hosted and 5,117 stub (PR #138), 4,673 and 4,632 (PR #122). The 3 skips are the
   missing Mistral capture fixtures and stay until they are captured
   (PR #120, gate waived). Earlier hosted counts: 4,133 (#101), 4,132 (#96
   to #100), 4,118 (#94), 3,736 (#93), 3,314 (#81). Earlier stub counts:
   4,092 (#101), 4,077 (#94), 3,279 (2026-11-03), 3,035 (2026-10-19), 2,485
   (2026-10-13), 1,960 (2026-09-21). The two counts differ by the
-  libssh2-gated files, so compare like with like. `wintest`: 312 run, 8
-  skipped after PR #138; 257 run, 6 skipped after PR #122 (5 for Wine's
+  libssh2-gated files, so compare like with like. `wintest`: 374 run, 9
+  skipped after PR #160; 312 run, 8 skipped after PR #138; 257 run, 6 skipped after PR #122 (5 for Wine's
   WinHTTP, 1 capture); 58 after PR #101, 45 on 2026-11-03.
 - After any change to `NutshellIT.psm1`'s `Add-Type` sources, run the
   harness from a fresh PowerShell window; the module stops at load and says
@@ -250,6 +270,14 @@ the same day, the retrospective of PRs #102-#122).
   before any renormalise, or it rewrites them. The notes ask for eol rules
   and a lone renormalising pull request.
 - `.claude/` is gitignored except `memory/`, `skills/` and `CHANGELOG.md`.
+- **A new Settings field also needs a row in the AI settings tool's
+  table or its never list** (`src/core/ai_settings.c`, since v1.3.29), beside its load and
+  save code, help text, README and the selftest and harness configs. The
+  table's `E_ENUM` stores the index of a token list and the tool speaks
+  the token words, so a setting with a few fixed values is an enum with
+  JSON words, not an int (PR #160's spec changed mid-plan for this).
+  `test_ais_complete` fails when a config key is in neither the table nor
+  its never list, and pins the three counts.
 
 ## The merge gate, precisely
 
@@ -288,7 +316,9 @@ the same day, the retrospective of PRs #102-#122).
   publishes the committed exe with `gh release create`, with
   `nutshell.exe.sha256` beside it since PR #87. v1.3.14 (tag at `ce84b54`,
   2026-12-05) was the first release since v1.1.21 and the first run of the
-  `.sha256` step; both assets published, workflow green.
+  `.sha256` step; both assets published, workflow green. It was still the
+  latest release on 2026-12-13, with 16 builds (v1.3.15 to v1.3.30)
+  unreleased; a release tag needs the maintainer's word.
 - CodeQL (`codeql.yml`) runs on pull requests and on pushes to `main`,
   builds `make test` on ubuntu; since 2026-09-24 it installs `libssh2-1-dev`
   too, so the SSH files are scanned for real. `src/ui` is still never
@@ -354,8 +384,8 @@ the same day, the retrospective of PRs #102-#122).
 ## Open items worth knowing before starting work
 
 See the "Open" list in the notes document for the authoritative version.
-As of 2026-12-05 (`main` at v1.3.14 since PR #138, released; open pull requests:
-`gh pr list`; no open CodeQL alert):
+As of 2026-12-13 (`main` at v1.3.30 since PR #160; last release v1.3.14; no open pull
+request; no open CodeQL alert):
 
 - **Windows testing** (2026-12-05): v1.3.11's mouse checks were walked
   through with the maintainer (15 passed, 3 not run), and v1.3.9 and
@@ -370,7 +400,11 @@ As of 2026-12-05 (`main` at v1.3.14 since PR #138, released; open pull requests:
   voice input (#108 to #110), live dictation (#112), conversation mode
   (#117) and AI speech (#120) are in the Open list, with the older backlog
   from PRs #85 to #101. The Mistral stream parser is proven first by the
-  maintainer's v1.3.1 hand test: its capture gate was waived.
+  maintainer's v1.3.1 hand test: its capture gate was waived. On
+  2026-12-13, 36 version logs were open (22 at the 2026-12-05
+  retrospective, 14 added since, none run) plus `older-backlog.md`, and
+  3 were done; no Windows session was held between the two
+  retrospectives.
 - **The todo list is being worked in batches of one pull request**
   (maintainer, 2026-11-28), quick wins first; the web tool items
   (`web_search`, `web_fetch`, `winhttp_open`) and the voice follow-ups are
@@ -378,14 +412,24 @@ As of 2026-12-05 (`main` at v1.3.14 since PR #138, released; open pull requests:
   `~/nutshell-wt/*` before starting an Open item: a branch may hold it.
 - Still open and larger: `run_command` live rounds on five of six
   providers; harness cases never run (telnet, `97-voice.ps1`,
-  `settings_help_tool_count`, `ui_gallery`, PR #140's three anchor cases);
-  sub-project 3 needs a spec first. Closed in the 2026-12-05 window:
-  `web_search` encoding, the web_fetch watchdog and TLS fail-closed (#130),
-  the light-theme palette (#139), top-anchored ConPTY reflow (#140), SSH
-  writes off the UI thread (#138), the release (v1.3.14).
+  `settings_help_tool_count`, `ui_gallery`, PR #140's three anchor cases,
+  PR #148's `LAUNCH-2`/`LAUNCH-3`); the rest of security review M2
+  (rebinding and proxies) and L1-L5, L7, L8; the IME; grapheme
+  clustering; sub-project 3 needs a spec first. Closed in the 2026-12-13
+  window: the AI settings tool (#158), the AI command marker (#157), wide
+  characters (#149), the classifier rework (#151, #156), speech providers
+  (#152, #153), security review H1, H2, M1, M3, M4, L6 and M2's ranges
+  (#148, #151, #154), typed Unicode input and the tmux command queue
+  (#145).
+- **Never-pushed or parked branches on `automaton`** (2026-12-13):
+  `fix/voice-self-interrupt` (pushed, 16 commits ahead of `main`, parked
+  since 2026-11-28, worktree `~/nutshell-wt/voice-self-interrupt`) and
+  the local-only `docs/voice-realtime-speech-spec` (1 commit, 2026-11-25).
+  `backup/remove-auto-connect`, which PR #148's body says is kept
+  locally, is not on `automaton` or the remote.
 
-`src/ui/window.c` is 7,332 lines, `settings.c` 4,469, `chat_listview.c`
-5,141, `ai_chat.c` 3,241 (the eight `ai_chat*.c` files 8,504) on 2026-12-05.
+`src/ui/window.c` is 7,885 lines, `settings.c` 4,640, `chat_listview.c`
+5,528, `ai_chat.c` 3,356 (the nine `ai_chat*.c` files 9,392) on 2026-12-13.
 
 ## Local shell and keys, facts that outlive the session
 

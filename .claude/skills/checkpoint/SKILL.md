@@ -5,7 +5,7 @@ description: Run the Nutshell checkpoint or retrospective ritual — compact the
 
 # Checkpoint and retrospective
 
-Last updated: 2026-12-05 (host load measured at every retrospective). Before that 2026-11-28 (the compaction leaves in-flight branches' Open items alone; before that, token use measured at every retrospective). Changes are recorded in `.claude/CHANGELOG.md`.
+Last updated: 2026-12-13 (every closure claim on an Open item checked against the commits before the item moves; agents stopped counted from `TaskStop` tool calls). Before that 2026-12-05 (host load measured at every retrospective). Before that 2026-11-28 (the compaction leaves in-flight branches' Open items alone; before that, token use measured at every retrospective). Changes are recorded in `.claude/CHANGELOG.md`.
 
 ## When it runs
 
@@ -39,49 +39,53 @@ worktrees and leaves the tree ready for a new session.
 
 ## Procedure
 
-1. **Measure before writing.** Unshallow `main`, run `make test`, list
-   PRs with `merged_at`, count what the notes document claims (test
-   totals, open items) and check each open item against the log with
-   `git log --grep`. Stale items are the most common finding. Also list
-   the open CodeQL alerts (`gh api repos/umbongo/nutshell/code-scanning/alerts?state=open`)
-   and the last release (`gh release list`); without `gh`, use the
-   `mcp__github__*` equivalents or report them as not measured. Check facts
-   from a brief or an earlier session against git; mark the rest reported.
-   On `automaton`, list never-pushed branches (`repo-status` step 7) and
-   report them; one may already fix an Open item. With `make test`
-   skipped, take the count from the `Native tests` job of the last PR that
-   changed code (a docs PR's job skips the suite): the job id ends
+1. **Measure before writing.** Unshallow `main`; run `make test` (if
+   skipped, take the count, real libssh2, from the `Native tests` job of
+   the last PR that changed code; logs expire. The job id ends
    `gh pr view N --json statusCheckRollup --jq '.statusCheckRollup[]|select(.name=="Native tests").detailsUrl'`,
    then `gh api repos/umbongo/nutshell/actions/jobs/<id>/logs | grep 'Tests
-   Run'` (real libssh2, not the stub; logs expire). Without `gh`: not measured.
-   **Token use** (maintainer, 2026-11-26), on `automaton` only, where the
-   transcripts are: run `token-usage.py` (beside this file) with
-   `--since` the newest `docs/token-usage/*.json` file's `until` (never the
-   last retrospective's date: the windows must not overlap), `--until` now,
-   `--repo ~/nutshell --compare` that file, and save it there as
-   `YYYY-MM-DD-<scope>.json` (`--json`). Lead with what is comparable: the
-   controller's cost (main session plus orchestrators) per implementer
-   agent, the idle cache rewrites, the compactions and the sub-agent
-   start-up median; then the by-model shares, since the index does not
-   weigh Opus against Sonnet. The per-merge figure comes last: work and
-   merges fall in different windows (voice PR 3 was mostly spent before
-   2026-11-26 and merges after it), so name any pull request that
-   straddles the boundary. Say what changed in the loop between the two
-   files, and record the result in `docs/token-usage/README.md`. Claude
-   Code can delete transcripts after `cleanupPeriodDays` (30 by default);
-   if a window's early requests are gone, say so rather than compare.
-   **Host load** (maintainer, 2026-12-05: `automaton` is a Hyper-V VM
-   that can be resized), on `automaton`: for the busiest days of the
-   window, `sar -q`, `sar -u` and `sar -r` on `/var/log/sysstat/saDD` give
-   the peak load average, the CPU's busy share (100 minus `%idle`) and the
-   lowest available memory per 10 minutes. Only the last 7 days are kept
-   (`HISTORY=7`); say so for an older part of the window. Set them beside
-   the number of agents running at the time (each sub-agent transcript's
-   first and last timestamp) and name any agent the main session stopped
-   after its report (`TaskStop` calls in the main transcript).
+   Run'`); list PRs with `merged_at`, the open CodeQL alerts
+   (`gh api repos/umbongo/nutshell/code-scanning/alerts?state=open`) and
+   `gh release list` (without `gh`: `mcp__github__*`, or "not measured");
+   count what the notes claim (test totals, open items); on `automaton`,
+   report never-pushed branches (`repo-status` step 7), which may already
+   fix an Open item. Check facts from a brief or an earlier session
+   against git; mark the rest reported.
+   - **Open items**: `git log --grep` each (stale items are the most
+     common finding), then read the merged PRs' commit subjects, code and
+     tests-only PRs alike: an item closed in other words escapes `--grep`
+     (the subjects found #145's and #154's closures on 2026-12-13). Read
+     a diff only where a subject touches the item.
+   - **Token use** (maintainer, 2026-11-26; `automaton` only): run
+     `token-usage.py` (beside this file) with `--since` the newest
+     `docs/token-usage/*.json` file's `until` (never the last
+     retrospective's date: windows must not overlap), `--until` now,
+     `--repo ~/nutshell --compare` that file, and save `--json` there as
+     `YYYY-MM-DD-<scope>.json`. Lead with controller cost (main session
+     and orchestrators) per implementer agent, idle cache rewrites,
+     compactions and the sub-agent start-up median; then the by-model
+     shares (the index does not weigh Opus against Sonnet); per merge
+     last, naming any PR whose work straddles the window's start. Say what
+     changed in the loop and record it in `docs/token-usage/README.md`. If
+     transcripts are gone (`cleanupPeriodDays`, 30), say so; do not compare.
+   - **Host load** (maintainer, 2026-12-05; `automaton`, a resizable VM):
+     `sar -q`, `-u` and `-r` on `/var/log/sysstat/saDD` for the busiest
+     days give the peak load, the CPU's busy share (100 minus `%idle`) and
+     the lowest available memory per 10 minutes (`HISTORY=7`: say so for
+     older days), set beside the agents running then (sub-agent
+     transcripts' first and last timestamps). Count the `tool_use` blocks
+     named `TaskStop` in the window's main transcripts and set each beside
+     that agent's `SubagentHandback` time (a text grep matched 62 on
+     2026-12-13 where there were 13).
 2. **Compact the notes document.** Move finished items to "Done" with the
    PR number and commit, keep "Open" in priority order, fix any counts.
    Do not delete history; the done list is the project's memory of why.
+   Before an item moves, check any claim that closes it (a PR body's, a
+   commit's or the measurer's own) against the commits and every part of
+   the item: on 2026-12-13 the measurement agent reported M2 and L7
+   closed, and M2 was closed only in part, L7 not at all. A closed item
+   moves to Done; a partly closed one is rewritten to what remains,
+   marked "partly closed by #N".
    Read each merged PR body's "not run", "Not verified", "Follow-ups",
    "Deferred" and "Known limits" sections and carry into Open what the
    notes lack (why: the 2026-11-12 retrospective, "Rules added").
@@ -92,7 +96,7 @@ worktrees and leaves the tree ready for a new session.
    anything the docs now state better. Bump its "Last updated" line.
 4. **Update or add skills** when a procedure was learned the hard way.
    One skill per job; keep each under about 100 lines (`feature-workflow`,
-   at about 260, is the known exception: it restates the whole merge path).
+   about 300 lines, is the exception: it restates the merge path).
 5. **Review the workflows.** Read every file under `.github/workflows/`
    and `.github/scripts/`, and the "Branches, pull requests and the merge
    gate" and "Software Development Rules" sections of CLAUDE.md. For each,

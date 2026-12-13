@@ -4,6 +4,51 @@ Every change to `.claude/memory/` or `.claude/skills/` gets a dated entry
 here in the same commit. Newest first. Git history has the diffs; this file
 has the why.
 
+## 2026-12-13 — retrospective of PRs #132 and #141-#160
+
+Session: https://claude.ai/code/session_01AHuBtC8v8JiKQA98PPMWmP, on `automaton`.
+Models: claude-opus-5-5 (retrospective, edits); claude-sonnet-5-5 (measurements);
+claude-fable-5-2 (critique, two rounds).
+
+The maintainer asked for a retrospective after PR #160 ("Run the retro").
+`docs/retrospectives/2026-12-13-twenty-one-merges-retrospective.md` has the measurements.
+
+- **`memory/MEMORY.md`**: the last-retrospective marker moves to `3324269` (21 merges); the
+  token window starts at 2026-12-13T15:14 UTC and the loop change's saving is recorded
+  (controller per implementer 1.06M, -14%); auto-compaction fires at about 367k tokens in
+  sub-agents too (measured from `compactMetadata`); `automaton` runs Ubuntu 26.04 and the
+  mingw-w64 headers 13 fix (PR #147); `wintest` in a fresh prefix is proven; host load on 8
+  vCPU; baselines 5,832 / 5,790 / 374; v1.3.14 still the last release, 16 builds unreleased;
+  a new setting needs a row in the AI settings tool's table or never list; the parked and
+  missing branches; the Open summary, test-log counts and file sizes.
+- **`skills/feature-workflow/SKILL.md`**: unchanged. The first two commits added three
+  rules (a spec's Status line records its approval; a `**Todo item**:` line and an "Open
+  items" line in the PR body; a final review's findings file); after two critique rounds
+  they left the skill and are the retrospective's proposals P-a to P-c for the maintainer.
+- **`skills/checkpoint/SKILL.md`**: step 1 tightened (138 lines in all) and reads the merged
+  PRs' commit subjects, tests-only ones included, for Open items (they found #145's and
+  #154's closures), a diff only where a subject touches an item. Step 2, any claim that
+  closes an item (a PR body's, a commit's or the measurer's own) is checked against the
+  commits and every part of the item before it moves; a partial closure is rewritten to
+  what remains, "partly closed by #N" (the measurement agent reported M2 and L7 closed; M2
+  was closed in part, L7 not at all). Host load, agents stopped are counted from `tool_use`
+  blocks named `TaskStop` and set beside each `SubagentHandback` (a text grep matched 62
+  where there were 13). Step 4, `feature-workflow` is about 300 lines, not about 260.
+- **`memory/MEMORY.md`**: the compaction entry no longer presents a findings file as the
+  remedy; it points at proposal P-c.
+- No change to CLAUDE.md or the workflows. Proposed in the retrospective, not applied: what
+  "before any fix" requires of the main session (CLAUDE.md, "Quality checks"), and P-a to
+  P-c.
+
+Critique, two rounds by claude-fable-5-2 (the retrospective's section 5 has them in full).
+Round 1, six findings, all accepted, five of them by rewording the added rules and the
+sixth by marking them "not yet ruled on"; moving the `TaskStop` count into `token-usage.py`
+was declined as a script change (recommendation 6). Round 2, seven findings, all accepted:
+the three `feature-workflow` rules became proposals (1-3, 5); the markers were dropped, the
+retrospective PR's merge being its review (4); the Open items check was reworded and its
+example reattributed (6); `TaskStop` is counted from `tool_use` blocks (7). Two rounds is
+the ceiling, so the proposals are the maintainer's to settle.
+
 ## 2026-12-06 — automaton has 8 cores
 
 Models: claude-sonnet-5-5 (edit).
