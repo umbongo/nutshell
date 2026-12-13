@@ -5,7 +5,7 @@ description: The end-to-end workflow for a Nutshell feature or fix, how work is 
 
 # Feature workflow and bot allocation
 
-Last updated: 2026-12-05 (briefs that build or run Wine: foreground with a timeout, wintest in the worktree's own prefix, no hand-back while a command runs; earlier that day the test log lists only what automation cannot reach). Before that 2026-11-28 (the review of a branch with no plan; build once, after the fix wave; merge when ready and the Windows test log). Changes are recorded in `.claude/CHANGELOG.md`.
+Last updated: 2026-12-13 (a spec's approval is quoted; a task review may run beside the next implementer; a final review keeps its findings in a file; a PR ticks the Open items it closes). Before that 2026-12-05 (briefs that build or run Wine: foreground with a timeout, wintest in the worktree's own prefix, no hand-back while a command runs; earlier that day the test log lists only what automation cannot reach). Before that 2026-11-28 (the review of a branch with no plan; build once, after the fix wave; merge when ready and the Windows test log). Changes are recorded in `.claude/CHANGELOG.md`.
 The rules live in CLAUDE.md ("Software Development Rules", "Branches, pull
 requests and the merge gate"); this skill walks through them in order, and
 CLAUDE.md wins where they disagree. History and rationale: the retrospectives.
@@ -115,6 +115,16 @@ verification (a Sonnet agent). No sub-agent spans two of these jobs.
   `TaskStop` (a deferred tool: ToolSearch `select:TaskStop`), but never
   one that is mid-`make clean && make release` (it would leave the exe
   deleted).
+- **A task review may run beside the next task's implementer** in the
+  same worktree (PR #160): the reviewer reads the task's commits with
+  `git show` and `git diff <base>..<sha>`, never the working tree, and runs
+  no `make`, checkout or test. Its fixes wait until the implementer has
+  committed.
+- **A final review writes its findings to a file in the worktree as it
+  goes** (ignored, e.g. `.superpowers/sdd/<plan>/final-review.md`) and
+  returns them from that file. Auto-compaction fires at about 367k tokens
+  in sub-agents too (MEMORY.md), and two Fable final reviews compacted
+  mid-review between 2026-12-05 and 13.
 - **A per-task orchestrator** (Opus) only for a task whose own loop the
   main session should not hold. It is spawned for that task and ends with
   it. After a review it returns the findings and its rulings and stops; the
@@ -139,7 +149,10 @@ open as drafts, ending with the `Models:` line and the Claude Code footer.
 2. **Brief and spec.** The maintainer says what the feature is; an Explore
    agent surveys the code; the spec goes in
    `docs/superpowers/specs/YYYY-MM-DD-<name>-design.md` (spec first,
-   mockups before choosing a UI direction). Usual route:
+   mockups before choosing a UI direction). A spec's Status line says
+   approved only after the maintainer's explicit approval of that spec,
+   quoted with its date; an answer to one of its design questions is not
+   approval (the classifier refused such a line on 2026-12-13). Usual route:
    `superpowers:brainstorming`, `superpowers:writing-plans` (plans in
    `docs/superpowers/plans/`), `superpowers:subagent-driven-development`.
 3. **Second opinion, if warranted.** For a decision that would be costly
@@ -225,6 +238,10 @@ open as drafts, ending with the `Models:` line and the Claude Code footer.
    feel. A change the automated tests cover exactly adds no file; its
    pull request body says so in one line. The notes' Open list
    keeps the item and points at the file; it does not repeat the steps.
+   The same docs commit ticks, with the PR number and commit, every Open
+   item the change closes, found by the areas the change touches, not only
+   by the item's words: at the 2026-12-13 retrospective seven closed items
+   were still unticked (three from #145, three from #154).
    Never add it as a late push to a PR whose checks are green (that reruns
    all seven and moves the head). The integration tier
    (`Run-Integration.ps1 -Tier gate`) is the maintainer's to run on

@@ -4,6 +4,37 @@ Every change to `.claude/memory/` or `.claude/skills/` gets a dated entry
 here in the same commit. Newest first. Git history has the diffs; this file
 has the why.
 
+## 2026-12-13 — retrospective of PRs #132 and #141-#160
+
+Session: https://claude.ai/code/session_01AHuBtC8v8JiKQA98PPMWmP, on `automaton`.
+Models: claude-opus-5-5 (retrospective, edits); claude-sonnet-5-5 (measurements).
+
+The maintainer asked for a retrospective after PR #160 ("Run the retro").
+`docs/retrospectives/2026-12-13-twenty-one-merges-retrospective.md` has the measurements.
+
+- **`memory/MEMORY.md`**: the last-retrospective marker moves to `3324269` (21 merges); the
+  token window starts at 2026-12-13T15:14 UTC and the loop change's saving is recorded
+  (controller per implementer 1.06M, -14%); auto-compaction fires at about 367k tokens in
+  sub-agents too (measured from `compactMetadata`); `automaton` runs Ubuntu 26.04 and the
+  mingw-w64 headers 13 fix (PR #147); `wintest` in a fresh prefix is proven; host load on 8
+  vCPU; baselines 5,832 / 5,790 / 374; v1.3.14 still the last release, 16 builds unreleased;
+  a new setting needs a row in the AI settings tool's table or never list; the parked and
+  missing branches; the Open summary, test-log counts and file sizes.
+- **`skills/feature-workflow/SKILL.md`**: step 2, a spec's Status line says approved only
+  with the maintainer's explicit approval quoted and dated (the classifier refused an
+  "approved" line on an answered design question, PR #160); "Running a plan", a task review
+  may run beside the next implementer in the same worktree if it reads commits only (PR
+  #160), and a final review writes its findings to a file as it goes (two Fable final
+  reviews compacted mid-review); step 8, the PR's docs commit ticks the Open items it closes
+  (seven closed items were found unticked).
+- **`skills/checkpoint/SKILL.md`** (step 1): read each code PR's commits against the Open
+  list and check every part of a claimed closure; count `TaskStop` from tool calls inside
+  the window and compare with each agent's hand-back.
+- No change to CLAUDE.md or the workflows. Proposed in the retrospective, not applied: what
+  "before any fix" requires of the main session (CLAUDE.md, "Quality checks").
+
+Critique: pending.
+
 ## 2026-12-06 — automaton has 8 cores
 
 Models: claude-sonnet-5-5 (edit).

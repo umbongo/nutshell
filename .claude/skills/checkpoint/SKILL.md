@@ -5,7 +5,7 @@ description: Run the Nutshell checkpoint or retrospective ritual — compact the
 
 # Checkpoint and retrospective
 
-Last updated: 2026-12-05 (host load measured at every retrospective). Before that 2026-11-28 (the compaction leaves in-flight branches' Open items alone; before that, token use measured at every retrospective). Changes are recorded in `.claude/CHANGELOG.md`.
+Last updated: 2026-12-13 (open items checked against each PR's commits; agents stopped counted from tool calls). Before that 2026-12-05 (host load measured at every retrospective). Before that 2026-11-28 (the compaction leaves in-flight branches' Open items alone; before that, token use measured at every retrospective). Changes are recorded in `.claude/CHANGELOG.md`.
 
 ## When it runs
 
@@ -42,7 +42,12 @@ worktrees and leaves the tree ready for a new session.
 1. **Measure before writing.** Unshallow `main`, run `make test`, list
    PRs with `merged_at`, count what the notes document claims (test
    totals, open items) and check each open item against the log with
-   `git log --grep`. Stale items are the most common finding. Also list
+   `git log --grep`. Stale items are the most common finding. Then read
+   each code PR's commit subjects against the Open list: an item closed in
+   other words is not found by `--grep` (seven were missed that way on
+   2026-12-13), and a measurer's "closed by" is checked against the item's
+   every part before it moves (that day security review M2 was closed only
+   in part and L7 not at all, though both were reported closed). Also list
    the open CodeQL alerts (`gh api repos/umbongo/nutshell/code-scanning/alerts?state=open`)
    and the last release (`gh release list`); without `gh`, use the
    `mcp__github__*` equivalents or report them as not measured. Check facts
@@ -78,7 +83,10 @@ worktrees and leaves the tree ready for a new session.
    (`HISTORY=7`); say so for an older part of the window. Set them beside
    the number of agents running at the time (each sub-agent transcript's
    first and last timestamp) and name any agent the main session stopped
-   after its report (`TaskStop` calls in the main transcript).
+   after its report: count `TaskStop` `tool_use` blocks in the main
+   transcripts, inside the window only, and compare each with the agent's
+   `SubagentHandback` time (a text grep counted 62 on 2026-12-13 where 13
+   agents were stopped, 7 of them mid-work, 6 for the maintainer's reboots).
 2. **Compact the notes document.** Move finished items to "Done" with the
    PR number and commit, keep "Open" in priority order, fix any counts.
    Do not delete history; the done list is the project's memory of why.
