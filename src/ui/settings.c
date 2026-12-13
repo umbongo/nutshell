@@ -3,6 +3,7 @@
 #include "settings_internal.h"
 #include "settings_vlist.h"
 #include "resource.h"
+#include "rclick_paste.h"
 #include "dpi_util.h"
 #include "app_font.h"
 #include "ns_font.h"
@@ -2627,6 +2628,23 @@ static LRESULT CALLBACK SettingsWndProc(HWND hwnd, UINT umsg,
                                  ? ALT_WHEEL_ARROWS : ALT_WHEEL_NOTHING), 0);
             add_ctrl(nd, lbl, cmb, NULL, SETTINGS_PAGE_TERMINAL, 0, 0, 1, 0, 1, 0);
         }
+        {
+            /* "Right-click paste": the item index is the RCLICK_PASTE_* value. */
+            HWND lbl = make_label2(nd, SH_RCLICK_PASTE);
+            HWND cmb = make_combo2(nd, IDC_RCLICK_PASTE, CBS_DROPDOWNLIST, SH_RCLICK_PASTE);
+            SendMessage(cmb, CB_ADDSTRING, 0, (LPARAM)"Off");
+            SendMessage(cmb, CB_ADDSTRING, 0, (LPARAM)"Immediately");
+            SendMessage(cmb, CB_ADDSTRING, 0, (LPARAM)"Hold 250 ms");
+            SendMessage(cmb, CB_ADDSTRING, 0, (LPARAM)"Hold 500 ms");
+            SendMessage(cmb, CB_ADDSTRING, 0, (LPARAM)"Hold 1 second");
+            {
+                int rm = nd->cfg->settings.rclick_paste;
+                SendMessage(cmb, CB_SETCURSEL,
+                            (WPARAM)((rm >= 0 && rm < RCLICK_PASTE_COUNT)
+                                     ? rm : RCLICK_PASTE_HOLD_250), 0);
+            }
+            add_ctrl(nd, lbl, cmb, NULL, SETTINGS_PAGE_TERMINAL, 0, 0, 1, 0, 1, 0);
+        }
 
         /* ==== LOGGING ==== */
         {
@@ -4192,6 +4210,12 @@ static LRESULT CALLBACK SettingsWndProc(HWND hwnd, UINT umsg,
             s->alt_screen_wheel = (SendDlgItemMessage(d->hPage, IDC_ALT_WHEEL,
                                                       CB_GETCURSEL, 0, 0) == ALT_WHEEL_ARROWS)
                                   ? ALT_WHEEL_ARROWS : ALT_WHEEL_NOTHING;
+            {
+                LRESULT rsel = SendDlgItemMessage(d->hPage, IDC_RCLICK_PASTE,
+                                                  CB_GETCURSEL, 0, 0);
+                s->rclick_paste = (rsel >= 0 && rsel < RCLICK_PASTE_COUNT)
+                                  ? (int)rsel : RCLICK_PASTE_HOLD_250;
+            }
 
             /* Log directory & format */
             GetDlgItemText(d->hPage, IDC_LOG_DIR_EDIT,

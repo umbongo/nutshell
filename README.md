@@ -130,7 +130,7 @@ The terminal emulates a VT100/ANSI-compatible display. It supports:
 
 A program can ask for the mouse. htop, vim with `set mouse=a`, tmux with `set -g mouse on`, mc and Claude Code do. While one has it, Nutshell sends it clicks, drags, motion and the wheel instead of selecting, pasting or scrolling the history.
 
-- **Hold Shift** to get the mouse back: Shift+drag selects (Shift+click starts a new selection; Shift+middle-click extends it; add Alt for a rectangle), Shift+wheel scrolls the history and a Shift+right-click pastes
+- **Hold Shift** to get the mouse back: Shift+drag selects (Shift+click starts a new selection; Shift+middle-click extends it; add Alt for a rectangle), Shift+wheel scrolls the history and a Shift+right-click pastes once the button has been held for the time set in Settings (250 ms by default)
 - In a full-screen program that does not ask for the mouse (**less**, **man**, **screen**, **tmux** without its mouse mode), the wheel does nothing by default, so a stray turn can never answer a prompt. **Settings > Terminal > Mouse wheel in full-screen programs** can be set to **Send arrow keys**, which scrolls less and man (and moves a menu selection). A program that sends `ESC[?1007h` or `ESC[?1007l` overrides the setting for the session. Shift+wheel never sends keys
 - **Edit > Reset Terminal Modes** is the way out if a program leaves the terminal stuck (still on the alternate screen, the mouse on, application cursor keys, bracketed paste): it returns to the normal screen and turns those modes off; its text and the history are kept
 - The mouse is the program's only while you are looking at the live screen; scroll back into history and it is yours again
@@ -531,7 +531,7 @@ two disagree: change the table, then regenerate this block (the recipe is in
 | **Double-click** | Select a word | |
 | **Triple-click** | Select a line | a fourth click starts over |
 | **Drag past the edge** | Scroll while selecting | |
-| **Right-click** | Paste, as Ctrl+V | when no program has the mouse, or with Shift |
+| **Right-click** | Paste, as Ctrl+V, once held (see Settings) | when no program has the mouse, or with Shift |
 | **Wheel** | Scroll three lines | when no program has the mouse, or with Shift |
 | **Shift+drag, click, wheel** | Select, paste, scroll when a program has it | |
 | **Wheel in less, man** | Nothing by default (see Settings) | |

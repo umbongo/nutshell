@@ -68,6 +68,7 @@
 #include "cmd_policy.h"
 #include "selection.h"
 #include "mouse_report.h"
+#include "rclick_paste.h"
 #include "app_font.h"
 #include "ns_font.h"
 #include "ns_scale.h"
@@ -172,6 +173,8 @@ static DWORD    g_last_wm_paint_tick = 0; /* GetTickCount() at the last WM_PAINT
 #define WM_TELNET_PASSWORD      (WM_USER + 7)
 /* One-shot timer that puts the window title back after Mark Issue's flash. */
 #define IDT_ISSUE_TITLE         5
+/* One-shot timer for a right-click paste held for its set time. */
+#define IDT_RCLICK_PASTE        6
 
 /* Bound on platform-detection attempts per session: counts poll ticks that
  * delivered new bytes (the transport poll returning > 0), not raw timer ticks, so a
@@ -611,6 +614,19 @@ static HWND g_hwndAiChat = NULL;
 static HMENU g_hAiApprovalMenu = NULL;   /* View > AI Approval, NULL while the AI is off */
 static HFONT g_hMenuFont = NULL;
 static HWND g_hwndScrollbar = NULL;
+
+/* Right-click paste hold in progress, and the session it began in: a tab
+ * switch before the timer fires must not paste into the new tab. */
+static RclickPaste g_rclick;
+static void       *g_rclick_session = NULL;
+
+/* Ends a hold: release, focus loss, deactivation, tab change or destruction. */
+static void rclick_paste_abort(HWND hwnd)
+{
+    rclick_paste_cancel(&g_rclick);
+    g_rclick_session = NULL;
+    if (hwnd) KillTimer(hwnd, IDT_RCLICK_PASTE);
+}
 static const ThemeColors *g_theme = NULL;
 static ThemeTokens g_tokens; /* resolved from g_theme wherever g_theme is (re)assigned */
 
@@ -1380,6 +1396,7 @@ static void free_session(Session *s) {
 static void on_tab_select(int index, void *user_data) {
     (void)index;
     key_oneshot_clear();
+    rclick_paste_abort(GetParent(g_hwndTabs));
     /* A drag belongs to the tab it started in: switching away ends it where
      * it stands, uncopied, and releases the capture. */
     if (g_drag_session && g_drag_session != (Session *)user_data) {
@@ -1424,6 +1441,7 @@ static void on_tab_select(int index, void *user_data) {
 static void on_tab_close(int index, void *user_data) {
     Session *s = (Session *)user_data;
     key_oneshot_clear();
+    rclick_paste_abort(GetParent(g_hwndTabs));
 
     if (s->conn_state == CONN_CONNECTING) {
         (void)notice_dlg_msg(GetParent(g_hwndTabs), NOTICE_MSG_CLOSE_CONNECTING,
@@ -6240,6 +6258,16 @@ static LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lPara
                             invalidate_terminal_why(hwnd, "blink");
                     }
                 }
+            } else if (wParam == IDT_RCLICK_PASTE) {
+                KillTimer(hwnd, IDT_RCLICK_PASTE);
+                /* The hold counts only if the button is still down and the
+                 * tab it began in is still the active one. */
+                void *held_in = g_rclick_session;
+                g_rclick_session = NULL;
+                if (rclick_paste_fire(&g_rclick) &&
+                    (GetKeyState(VK_RBUTTON) & 0x8000) &&
+                    held_in && held_in == (void *)g_active_session)
+                    do_paste(hwnd);
             } else if (wParam == IDT_ISSUE_TITLE) {
                 KillTimer(hwnd, IDT_ISSUE_TITLE);
                 g_issue_flash = false;
@@ -7288,6 +7316,11 @@ static LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lPara
             key_oneshot_clear();
             alt_tap_reset(&g_alt_tap);
             mouse_release_all(hwnd, g_active_session);
+            rclick_paste_abort(hwnd);
+            break;
+
+        case WM_ACTIVATE:
+            if (LOWORD(wParam) == WA_INACTIVE) rclick_paste_abort(hwnd);
             break;
 
         case WM_MOUSEWHEEL: {
@@ -7393,9 +7426,28 @@ static LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lPara
                     return 0;
                 }
             }
-            if (msg == WM_RBUTTONUP || msg == WM_RBUTTONDBLCLK) break;
-            /* Right-click pastes the clipboard */
-            do_paste(hwnd);
+            if (msg == WM_RBUTTONUP) {
+                rclick_paste_abort(hwnd);
+                break;
+            }
+            /* Right-click pastes the clipboard: at once, or once the button
+             * has been held for the time set in Settings (the timer). */
+            {
+                int rmode = g_config ? g_config->settings.rclick_paste
+                                     : RCLICK_PASTE_HOLD_250;
+                switch (rclick_paste_press(&g_rclick, rmode)) {
+                case RCLICK_ACT_PASTE:
+                    do_paste(hwnd);
+                    break;
+                case RCLICK_ACT_ARM:
+                    g_rclick_session = g_active_session;
+                    SetTimer(hwnd, IDT_RCLICK_PASTE,
+                             (UINT)rclick_paste_hold_ms(rmode), NULL);
+                    break;
+                default:
+                    break;
+                }
+            }
             return 0;
         }
 
@@ -7641,6 +7693,7 @@ static LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lPara
             return 1;
 
         case WM_DESTROY:
+            rclick_paste_abort(hwnd);
             origin_tip_destroy();
             /* The AI panel first: its WM_DESTROY saves the conversation into
              * the active session and aborts every reply in flight, so the

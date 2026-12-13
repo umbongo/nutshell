@@ -96,7 +96,7 @@ static const Shortcut TABLE[] = {
     { S7, "Double-click",       "Select a word", "", SC_SELECTION_SPEC, 0 },
     { S7, "Triple-click",       "Select a line", "a fourth click starts over", SC_SELECTION_SPEC, 0 },
     { S7, "Drag past the edge", "Scroll while selecting", "", SC_SELECTION_SPEC, 0 },
-    { S7, "Right-click",        "Paste, as Ctrl+V",
+    { S7, "Right-click",        "Paste, as Ctrl+V, once held (see Settings)",
       "when no program has the mouse, or with Shift", 0u, 0 },
     { S7, "Wheel",              "Scroll three lines",
       "when no program has the mouse, or with Shift", 0u, 0 },

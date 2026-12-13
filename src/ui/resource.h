@@ -166,5 +166,6 @@
 #define IDC_AI_SAVE_REASONING    3130 /* Settings: "Include thinking when saving a chat" combo (Ask each time, Yes, No) */
 #define IDC_AI_SETTINGS_TOOL     3139 /* Settings: "Let the AI change settings" tickbox */
 #define IDC_ALT_WHEEL            3133 /* Settings: "Mouse wheel in full-screen programs" combo (Do nothing, Send arrow keys) */
+#define IDC_RCLICK_PASTE         3140 /* Settings: "Right-click paste" combo (Off, Immediately, Hold 250 ms, Hold 500 ms, Hold 1 second) */
 
 #endif

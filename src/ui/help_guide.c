@@ -110,7 +110,7 @@ static const char GUIDE_PART_1[] =
 "                 (clicks cycle 1, 2, 3, 1, ...)\r\n"
 "  - Copy again:  Ctrl+Shift+C or Edit > Copy\r\n"
 "  - Ctrl+C:      always sends SIGINT, selection or not\r\n"
-"  - Paste:       Ctrl+V, Ctrl+Shift+V, Shift+Insert, right-click\r\n"
+"  - Paste:       Ctrl+V, Ctrl+Shift+V, Shift+Insert, right-click (hold)\r\n"
 "  - Select All:  Edit menu, copies all the history (no shortcut;\r\n"
 "                 Ctrl+A goes to the shell)\r\n"
 "\r\n"
