@@ -128,6 +128,19 @@ static const SettingsHelp k_help[SH_COUNT] = {
       "\nDefault: Do nothing.",
       "Do nothing",
       0, 0, 0u),
+    E(SH_RCLICK_PASTE, SETTINGS_PAGE_TERMINAL, SH_KIND_SETTING,
+      "Right-click paste:",
+      NULL,
+      "Right-click paste:\n\nWhat a right-click in the terminal does. "
+      "Hold 250 ms, 500 ms or 1 second pastes the clipboard once you have "
+      "kept the button down that long, so a quick click does nothing and a "
+      "stray one cannot paste. Immediately pastes the moment the button goes "
+      "down. Off turns right-click paste off, Shift+right-click included. A "
+      "program that has asked for the mouse still gets a plain right-click "
+      "itself; Shift+right-click pastes."
+      "\nDefault: Hold 250 ms.",
+      "Hold 250 ms",
+      0, 0, 0u),
 
     /* LOGGING */
     E(SH_LOG_DIR, SETTINGS_PAGE_LOGGING, SH_KIND_SETTING,

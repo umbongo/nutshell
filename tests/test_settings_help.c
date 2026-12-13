@@ -83,7 +83,7 @@ static int count_substr(const char *s, const char *sub)
 #define N(x) { x, #x }
 static const struct { SettingsHelpId id; const char *name; } k_names[] = {
     N(SH_COLOUR_SCHEME), N(SH_TERMINAL_FONT), N(SH_FONT_SIZE), N(SH_AI_FONT),
-    N(SH_SCROLLBACK), N(SH_PASTE_DELAY), N(SH_PASTE_CONFIRM), N(SH_CLEAR_SCROLLBACK), N(SH_ALT_WHEEL),
+    N(SH_SCROLLBACK), N(SH_PASTE_DELAY), N(SH_PASTE_CONFIRM), N(SH_CLEAR_SCROLLBACK), N(SH_ALT_WHEEL), N(SH_RCLICK_PASTE),
     N(SH_LOG_DIR), N(SH_LOG_FORMAT),
     N(SH_SSH_IDLE),
     N(SH_SESSION_MGR_STARTUP), N(SH_AUTOCONNECT), N(SH_AUTOCONNECT_SESSION),
@@ -114,7 +114,7 @@ int test_settings_help_table_matches_enum(void) {
     const SettingsHelp *t = settings_help_table(&n);
     ASSERT_NOT_NULL(t);
     ASSERT_EQ(n, (size_t)SH_COUNT);
-    ASSERT_EQ(SH_COUNT, 89);
+    ASSERT_EQ(SH_COUNT, 90);
     ASSERT_EQ(sizeof(k_names) / sizeof(k_names[0]), (size_t)SH_COUNT);
     ASSERT_NOT_NULL(settings_help_table(NULL));
     if (t != NULL && n == (size_t)SH_COUNT) {
@@ -406,6 +406,11 @@ static int render_default(const Settings *s, int id, char *out, size_t n)
                        : s->ai_thinking_mode == THINK_PREF_COMPACT ? "Always compact"
                        : s->ai_thinking_mode == THINK_PREF_OPEN ? "Always open"
                        : "Automatic");
+        return 1;
+    }
+    if (id == SH_RCLICK_PASTE) {
+        static const char *const lab[] = { "Off", "Immediately", "Hold 250 ms", "Hold 500 ms", "Hold 1 second" };
+        (void)snprintf(out, n, "%s", s->rclick_paste >= 0 && s->rclick_paste < 5 ? lab[s->rclick_paste] : "?");
         return 1;
     }
     if (id == SH_ALT_WHEEL) {
@@ -910,6 +915,19 @@ int test_settings_help_alt_wheel_entry(void) {
     ASSERT_TRUE(strstr(e->text, "less") != NULL);
     ASSERT_TRUE(strstr(e->text, "screen") != NULL);
     ASSERT_TRUE(strstr(e->text, "Shift") != NULL);
+    TEST_END();
+}
+
+int test_settings_help_rclick_paste_entry(void) {
+    TEST_BEGIN();
+    const SettingsHelp *e = settings_help_get((int)SH_RCLICK_PASTE);
+    ASSERT_NOT_NULL(e);
+    if (e == NULL) { TEST_END(); }
+    ASSERT_EQ(e->page, SETTINGS_PAGE_TERMINAL);
+    ASSERT_STR_EQ(e->label, "Right-click paste:");
+    ASSERT_STR_EQ(e->default_text, "Hold 250 ms");
+    ASSERT_TRUE(strstr(e->text, "Shift") != NULL);
+    ASSERT_TRUE(strstr(e->text, "Off") != NULL);
     TEST_END();
 }
 

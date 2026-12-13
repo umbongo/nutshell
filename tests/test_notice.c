@@ -610,6 +610,22 @@ int test_notice_msg_bad_id(void)
     TEST_END();
 }
 
+int test_notice_upgrade_rclick_paste_item(void)
+{
+    TEST_BEGIN();
+    Notice n;
+    ConfigLoadReport r;
+    Settings s;
+    config_default_settings(&s);
+    rep_init(&r, CONFIG_LOAD_OK);
+    rep_add(&r, "rclick_paste");
+    ASSERT_EQ(notice_upgrade(&n, "1.3.30", &r, &s), 1);
+    ASSERT_EQ(n.item_count, 1);
+    ASSERT_STR_EQ(n.items[0].label, "Right-click paste");
+    ASSERT_STR_EQ(n.items[0].value, "Hold 250 ms");
+    TEST_END();
+}
+
 int test_notice_upgrade_clear_scrollback_item(void)
 {
     TEST_BEGIN();

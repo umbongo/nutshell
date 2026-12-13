@@ -737,7 +737,7 @@ function New-NutshellTestEnv {
         ai_tool_timeout_sec = 60; ai_tool_auto_rounds = 3
         ai_settings_tool_enabled = $true
         auto_connect = $false; auto_connect_session = ""
-        paste_confirm = $true; clear_erases_scrollback = $true; alt_screen_wheel = "nothing"; open_session_manager_at_start = $false
+        paste_confirm = $true; clear_erases_scrollback = $true; alt_screen_wheel = "nothing"; rclick_paste = "hold_250ms"; open_session_manager_at_start = $false
         ai_policy_default = "read/none"
         voice_enabled = $false; voice_stt_use_ai = $true
         voice_stt_provider = "openai"; voice_stt_url = ""; voice_stt_model = ""
