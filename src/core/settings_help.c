@@ -136,8 +136,8 @@ static const SettingsHelp k_help[SH_COUNT] = {
       "kept the button down that long, so a quick click does nothing and a "
       "stray one cannot paste. Immediately pastes the moment the button goes "
       "down. Off turns right-click paste off, Shift+right-click included. A "
-      "program that has asked for the mouse still gets the click itself, "
-      "never a paste."
+      "program that has asked for the mouse still gets a plain right-click "
+      "itself; Shift+right-click pastes."
       "\nDefault: Hold 250 ms.",
       "Hold 250 ms",
       0, 0, 0u),

@@ -62,8 +62,21 @@ int test_rclick_paste_fire_after_cancel_does_nothing(void)
     TEST_BEGIN();
     RclickPaste rp;
     memset(&rp, 0, sizeof rp);
+    ASSERT_EQ(rclick_paste_press(&rp, RCLICK_PASTE_HOLD_250), RCLICK_ACT_ARM);
     rclick_paste_cancel(&rp);
     rclick_paste_cancel(&rp);
+    ASSERT_EQ(rclick_paste_fire(&rp), 0);
+    TEST_END();
+}
+
+int test_rclick_paste_press_while_pending_rearms(void)
+{
+    TEST_BEGIN();
+    RclickPaste rp;
+    memset(&rp, 0, sizeof rp);
+    ASSERT_EQ(rclick_paste_press(&rp, RCLICK_PASTE_HOLD_250), RCLICK_ACT_ARM);
+    ASSERT_EQ(rclick_paste_press(&rp, RCLICK_PASTE_HOLD_250), RCLICK_ACT_ARM);
+    ASSERT_EQ(rclick_paste_fire(&rp), 1);
     ASSERT_EQ(rclick_paste_fire(&rp), 0);
     TEST_END();
 }
