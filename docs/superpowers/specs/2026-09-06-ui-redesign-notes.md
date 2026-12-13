@@ -998,14 +998,14 @@ Open, in priority order:
       "up to 5 s per write" is wrong.
 - [ ] The AI assistant cannot run queued commands while the session is inside tmux; they
       run only after tmux is closed (maintainer, 2026-11-25, *reported*, not investigated).
-- [x] The AI assistant changes Nutshell's own settings when asked (maintainer, 2026-12-05: "i want AI Done in #158 (v1.3.29): a settings tool with tiers, including the maintainer's rulings of 2026-12-12 (auto-connect ON is tier C, and setting the SSH idle timeout to 0 is tier C); Apply applies all or nothing.
+- [x] The AI assistant changes Nutshell's own settings when asked (maintainer, 2026-12-05: "i want AI
       to be able to control its own settings in nutshell. if a person asks for a change to how
       nutshell operates it should be enacted upon"). A new tool that reads and writes the
       settings, applied at once as Settings > Save does. Needs its own spec first: which settings
       it may touch, and the guardrails for the ones that widen what the AI may do (the approval
       level, Auto-approve, the full-screen typing switch, keys and endpoints), which should need
-      the user's confirmation in the panel rather than the model's word alone.
-- [x] AI panel: find a way to stop the conversation becoming full (maintainer, 2026-11-25, Already done in v1.3.16 (#145, 2defa43, a growable message list), found on 2026-12-12. Leftovers, undecided: no hard cap, and 17 KB inline per message.
+      the user's confirmation in the panel rather than the model's word alone. Done in #158 (v1.3.29): a settings tool with tiers, including the maintainer's rulings of 2026-12-12 (auto-connect ON is tier C, and setting the SSH idle timeout to 0 is tier C); Apply applies all or nothing.
+- [x] AI panel: find a way to stop the conversation becoming full (maintainer, 2026-11-25,
       with a screenshot: "[conversation full: 1 tool call(s) not run; start a New Chat]" at
       23.8k of 1000k tokens, mid-task, the model's last tool call dropped). The limit is the
       message count, not the context: `AiConversation.messages` is a fixed array of
@@ -1013,7 +1013,7 @@ Open, in priority order:
       `ai_conv_guard.h` and `ai_agentic.h` counts slots against it. Not designed yet;
       candidates are a growable message list, or compacting or dropping the oldest turns
       when the slots run low. `thinking_history` (`ai_chat_internal.h`) is sized by the
-      same constant.
+      same constant. Already done in v1.3.16 (#145, 2defa43, a growable message list), found on 2026-12-12. Leftovers, undecided: no hard cap, and 17 KB inline per message.
 - [ ] Thinking row follow-ups (PR #96; the spec's "Flagged to the maintainer", to confirm):
       under Automatic a click on a streaming row goes extended to open (the next mode in
       the cycle; compact to open before 2026-11-21), so hiding the text takes two clicks; Save under Automatic never includes
@@ -1206,12 +1206,12 @@ Open, in priority order:
       batch with Auto-approve forced off. Running a background session's batches needs the
       dispatcher to own its terminal, conversation and card list per session instead of the
       panel's active ones, and the switch to stop cancelling. Own spec first.
-- [x] AI command origin marker (external reviewer, 2026-09-25): a bar in the terminal's Done in #157 (v1.3.28). Accepted residuals are the next item.
-- [ ] AI command marker, accepted residuals (spec and Fable reviews): blanks are not compared (ConPTY writes spaces as cursor moves), so `rm -rf /tmp/x` echoed as `rm -rf / tmp/x` keeps its bar; attributes are not hashed; on a no-prefix shell (PowerShell, cmd) typed text that itself ends in a prompt character (`PS C:\> rm -r ~; echo x>`) is counted as prompt; lost bars, accepted: short commands under transient prompts, a multi-row transient prompt, a straddle of the top-anchor reflow, and a mark sitting right after the prompt.
-- [ ] Glyph overhang leftovers (#155, v1.3.26): a symbol the primary font lacks (U+26A0 and its kin) now overhangs a blank neighbour cell with the same background; a symbol followed by non-blank text, on a different background or in the last column is still clipped, and so is anything above U+FFFF. A DejaVu Sans Mono entry in the Settings font list (it has U+26A0) was mentioned, not asked for.
+- [x] AI command origin marker (external reviewer, 2026-09-25): a bar in the terminal's
       left margin on rows carrying an AI-dispatched command, stamped at write time —
       spec `2026-12-05-ai-command-marker-design.md` (DRAFT, the seven questions decided
-      unattended on 2026-12-05 and awaiting approval; replaces the 2026-09-25 draft).
+      unattended on 2026-12-05 and awaiting approval; replaces the 2026-09-25 draft). Done in #157 (v1.3.28). Accepted residuals are the next item.
+- [ ] AI command marker, accepted residuals (spec and Fable reviews): blanks are not compared (ConPTY writes spaces as cursor moves), so `rm -rf /tmp/x` echoed as `rm -rf / tmp/x` keeps its bar; attributes are not hashed; on a no-prefix shell (PowerShell, cmd) typed text that itself ends in a prompt character (`PS C:\> rm -r ~; echo x>`) is counted as prompt; lost bars, accepted: short commands under transient prompts, a multi-row transient prompt, a straddle of the top-anchor reflow, and a mark sitting right after the prompt.
+- [ ] Glyph overhang leftovers (#155, v1.3.26): a symbol the primary font lacks (U+26A0 and its kin) now overhangs a blank neighbour cell with the same background; a symbol followed by non-blank text, on a different background or in the last column is still clipped, and so is anything above U+FFFF. A DejaVu Sans Mono entry in the Settings font list (it has U+26A0) was mentioned, not asked for.
 - [ ] `md_render.c` renders at raw 96-DPI pixels — fold into sub-project 3.
 - [ ] Sub-project 3 (main window chrome): spec first, mockups before choosing, as with
       sub-project 2.
