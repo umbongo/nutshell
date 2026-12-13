@@ -3754,7 +3754,7 @@ int test_config_keys_match_saved_file(void)
     size_t n = 0;
     const ConfigSettingKey *keys = config_setting_keys(&n);
     ASSERT_TRUE(n <= CFG_KEYS_MAX);
-    ASSERT_EQ(n, (size_t)76);
+    ASSERT_EQ(n, (size_t)77);
     {
         int ir = cfg_key_index("ai_tool_auto_rounds");
         ASSERT_TRUE(ir >= 0);
@@ -4076,6 +4076,100 @@ int test_config_alt_screen_wheel_missing_is_reported(void)
     ASSERT_NOT_NULL(back);
     if (back) ASSERT_EQ(back->settings.alt_screen_wheel, ALT_WHEEL_NOTHING);
     ASSERT_EQ(cfg_report_has_missing(&rep, "alt_screen_wheel"), 1);
+    config_free(back);
+    remove(TMP_CFG);
+    TEST_END();
+}
+
+int test_config_rclick_paste_default_hold_250(void)
+{
+    TEST_BEGIN();
+    Settings s;
+    memset(&s, 0xAA, sizeof(s));
+    config_default_settings(&s);
+    ASSERT_EQ(s.rclick_paste, RCLICK_PASTE_HOLD_250);
+    s.rclick_paste = 7;
+    settings_validate(&s);
+    ASSERT_EQ(s.rclick_paste, RCLICK_PASTE_HOLD_250);
+    s.rclick_paste = -1;
+    settings_validate(&s);
+    ASSERT_EQ(s.rclick_paste, RCLICK_PASTE_HOLD_250);
+    s.rclick_paste = RCLICK_PASTE_OFF;
+    settings_validate(&s);
+    ASSERT_EQ(s.rclick_paste, RCLICK_PASTE_OFF);
+    ASSERT_TRUE(cfg_write_text("{\"settings\": {\"font\": \"Consolas\"}, \"profiles\": []}"));
+    Config *cfg = config_load(TMP_CFG);
+    ASSERT_NOT_NULL(cfg);
+    if (cfg) ASSERT_EQ(cfg->settings.rclick_paste, RCLICK_PASTE_HOLD_250);
+    config_free(cfg);
+    remove(TMP_CFG);
+    TEST_END();
+}
+
+int test_config_rclick_paste_roundtrip(void)
+{
+    TEST_BEGIN();
+    static const char *const words[] = { "off", "immediate", "hold_250ms", "hold_500ms", "hold_1s" };
+    for (int m = 0; m < 5; m++) {
+        Config *cfg = config_new_default();
+        cfg->settings.rclick_paste = m;
+        ASSERT_EQ(config_save(cfg, TMP_CFG), 0);
+        config_free(cfg);
+        char *txt = cfg_read_text();
+        ASSERT_NOT_NULL(txt);
+        if (txt) {
+            char want[64];
+            (void)snprintf(want, sizeof want, "\"rclick_paste\": \"%s\"", words[m]);
+            ASSERT_TRUE(strstr(txt, want) != NULL);
+        }
+        free(txt);
+        Config *back = config_load(TMP_CFG);
+        ASSERT_NOT_NULL(back);
+        if (back) ASSERT_EQ(back->settings.rclick_paste, m);
+        config_free(back);
+    }
+    remove(TMP_CFG);
+    TEST_END();
+}
+
+int test_config_rclick_paste_unknown_is_default(void)
+{
+    TEST_BEGIN();
+    static const char *const bad[] = {
+        "{\"settings\": {\"rclick_paste\": \"garbage\"}, \"profiles\": []}",
+        "{\"settings\": {\"rclick_paste\": 3}, \"profiles\": []}"
+    };
+    for (int i = 0; i < 2; i++) {
+        ASSERT_TRUE(cfg_write_text(bad[i]));
+        Config *cfg = config_load(TMP_CFG);
+        ASSERT_NOT_NULL(cfg);
+        if (cfg) {
+            ASSERT_EQ(cfg->settings.rclick_paste, RCLICK_PASTE_HOLD_250);
+            ASSERT_EQ(config_save(cfg, TMP_CFG), 0);
+        }
+        config_free(cfg);
+        char *txt = cfg_read_text();
+        ASSERT_NOT_NULL(txt);
+        if (txt) ASSERT_TRUE(strstr(txt, "\"rclick_paste\": \"hold_250ms\"") != NULL);
+        free(txt);
+    }
+    remove(TMP_CFG);
+    TEST_END();
+}
+
+int test_config_rclick_paste_missing_is_reported(void)
+{
+    TEST_BEGIN();
+    Config *cfg = config_new_default();
+    cfg->settings.rclick_paste = RCLICK_PASTE_OFF;
+    ASSERT_EQ(config_save(cfg, TMP_CFG), 0);
+    config_free(cfg);
+    ASSERT_TRUE(cfg_drop_key_line("rclick_paste"));
+    ConfigLoadReport rep;
+    Config *back = config_load_report(TMP_CFG, &rep);
+    ASSERT_NOT_NULL(back);
+    if (back) ASSERT_EQ(back->settings.rclick_paste, RCLICK_PASTE_HOLD_250);
+    ASSERT_EQ(cfg_report_has_missing(&rep, "rclick_paste"), 1);
     config_free(back);
     remove(TMP_CFG);
     TEST_END();

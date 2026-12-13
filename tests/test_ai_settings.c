@@ -52,8 +52,8 @@ int test_ais_complete(void)
     const ConfigSettingKey *keys = config_setting_keys(&nkeys);
     const AiSettingEntry *allow = ai_settings_entries(&nallow);
     const AiSettingNever *never = ai_settings_never(&nnever);
-    ASSERT_EQ(nkeys, (size_t)76);
-    ASSERT_EQ(nallow, (size_t)47);
+    ASSERT_EQ(nkeys, (size_t)77);
+    ASSERT_EQ(nallow, (size_t)48);
     ASSERT_EQ(nnever, (size_t)30);
     for (size_t i = 0; i < nkeys; i++) {
         int a = ai_settings_find(keys[i].key) != NULL;
@@ -231,6 +231,7 @@ static const ExpTier k_exp[] = {
     { "scrollback_lines", AIS_TIER_B, AIS_TIER_B }, { "paste_delay_ms", AIS_TIER_B, AIS_TIER_B },
     { "paste_confirm", AIS_TIER_B, AIS_TIER_C }, { "clear_erases_scrollback", AIS_TIER_B, AIS_TIER_B },
     { "alt_screen_wheel", AIS_TIER_B, AIS_TIER_B },
+    { "rclick_paste", AIS_TIER_B, AIS_TIER_B },
     { "ssh_user_idle_timeout_mins", AIS_TIER_B, AIS_TIER_B },
     { "open_session_manager_at_start", AIS_TIER_B, AIS_TIER_B },
     { "auto_connect", AIS_TIER_C, AIS_TIER_A }, { "auto_connect_session", AIS_TIER_C, AIS_TIER_C },
@@ -436,7 +437,7 @@ int test_ais_restore_writes_only_its_field(void)
         config_free(cfg);
         tested++;
     }
-    ASSERT_EQ(tested, 46);
+    ASSERT_EQ(tested, 47);
     TEST_END();
 }
 
@@ -477,7 +478,7 @@ int test_ais_enum_tokens_match_loader_words(void)
             config_free(cfg);
         }
     }
-    ASSERT_EQ(enums, 10);
+    ASSERT_EQ(enums, 11);
     TEST_END();
 }
 

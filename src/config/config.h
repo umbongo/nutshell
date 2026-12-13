@@ -12,6 +12,7 @@
  * the program has not turned mouse tracking on. A host's ESC[?1007h/l still
  * overrides it for the session. */
 enum { ALT_WHEEL_NOTHING = 0, ALT_WHEEL_ARROWS = 1 };
+#include "../core/rclick_paste.h"
 #ifndef AI_NOTES_MAX
 #define AI_NOTES_MAX ((size_t)2560)
 #endif
@@ -83,6 +84,7 @@ typedef struct Settings {
     int  paste_confirm;                  /* confirm before pasting: 1 = on (default) */
     int  clear_erases_scrollback;        /* ESC[3J erases the scrollback: 1 = on (default) */
     int  alt_screen_wheel;               /* wheel in a full-screen program that has no mouse tracking: ALT_WHEEL_NOTHING 0 (default) or ALT_WHEEL_ARROWS 1; JSON "nothing"/"arrows" */
+    int  rclick_paste;                   /* right-click paste: RCLICK_PASTE_OFF 0, _NOW 1, _HOLD_250 2 (default), _HOLD_500 3, _HOLD_1000 4; JSON "off"/"immediate"/"hold_250ms"/"hold_500ms"/"hold_1s" */
     int  open_session_manager_at_start;  /* show Session Manager at startup: 1 = on (default) */
     CmdPolicy ai_policy_default;         /* Command policy a new AI session starts from:
                                            * the `allowed` ceiling and the `unattended`

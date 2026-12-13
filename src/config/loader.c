@@ -29,6 +29,11 @@
 #include <unistd.h>
 #endif
 
+/* Settings.rclick_paste as written in the config, indexed by RCLICK_PASTE_*. */
+static const char *const k_rclick_words[RCLICK_PASTE_COUNT] = {
+    "off", "immediate", "hold_250ms", "hold_500ms", "hold_1s"
+};
+
 /* Opens path for writing, first removing any stale file there so an old
  * file's wider mode is not inherited. On POSIX the new file is created
  * 0600 whatever the umask. On Windows _open with
@@ -571,6 +576,7 @@ static const ConfigSettingKey k_setting_keys[] = {
     CK("paste_confirm",                 NULL, NULL, SH_PASTE_CONFIRM, NULL),
     CK("clear_erases_scrollback",       NULL, NULL, SH_CLEAR_SCROLLBACK, NULL),
     CK("alt_screen_wheel",              NULL, NULL, SH_ALT_WHEEL, NULL),
+    CK("rclick_paste",                  NULL, NULL, SH_RCLICK_PASTE, NULL),
     CK("open_session_manager_at_start", NULL, NULL, SH_SESSION_MGR_STARTUP, NULL),
     CK("ai_policy_default",             "ai_auto_approve_mode", "ai_auto_approve_default",
                                         SH_AI_POLICY_ALLOWED, NULL),
@@ -654,6 +660,8 @@ void settings_validate(Settings *s)
     if (s->paste_confirm != 0) s->paste_confirm = 1;
     if (s->clear_erases_scrollback != 0) s->clear_erases_scrollback = 1;
     if (s->alt_screen_wheel != ALT_WHEEL_ARROWS) s->alt_screen_wheel = ALT_WHEEL_NOTHING;
+    if (s->rclick_paste < RCLICK_PASTE_OFF || s->rclick_paste >= RCLICK_PASTE_COUNT)
+        s->rclick_paste = RCLICK_PASTE_HOLD_250;
     if (s->open_session_manager_at_start != 0) s->open_session_manager_at_start = 1;
     cmd_policy_clamp(&s->ai_policy_default);
     /* A retired OpenAI speech model loads as its replacement. Done once the
@@ -725,6 +733,7 @@ void config_default_settings(Settings *s)
     s->paste_confirm = 1;
     s->clear_erases_scrollback = 1;
     s->alt_screen_wheel = ALT_WHEEL_NOTHING;
+    s->rclick_paste = RCLICK_PASTE_HOLD_250;
     s->open_session_manager_at_start = 1;
     s->ai_policy_default = cmd_policy_default();
     voice_settings_default(s);
@@ -944,6 +953,13 @@ Config *config_load_report(const char *path, ConfigLoadReport *rep)
             const char *aw = json_obj_str(jset, "alt_screen_wheel");
             if (aw) s->alt_screen_wheel = strcmp(aw, "arrows") == 0
                                               ? ALT_WHEEL_ARROWS : ALT_WHEEL_NOTHING;
+        }
+        {
+            /* An unknown word, or a value that is not a string, is the default. */
+            const char *rp = json_obj_str(jset, "rclick_paste");
+            s->rclick_paste = RCLICK_PASTE_HOLD_250;
+            for (int m = 0; rp && m < RCLICK_PASTE_COUNT; m++)
+                if (strcmp(rp, k_rclick_words[m]) == 0) s->rclick_paste = m;
         }
         s->open_session_manager_at_start =
             json_obj_bool(jset, "open_session_manager_at_start",
@@ -1461,6 +1477,9 @@ int config_save(const Config *cfg, const char *path)
             s->clear_erases_scrollback ? "true" : "false");
     fprintf(f, "    \"alt_screen_wheel\": \"%s\",\n",
             s->alt_screen_wheel == ALT_WHEEL_ARROWS ? "arrows" : "nothing");
+    fprintf(f, "    \"rclick_paste\": \"%s\",\n",
+            k_rclick_words[s->rclick_paste >= 0 && s->rclick_paste < RCLICK_PASTE_COUNT
+                           ? s->rclick_paste : RCLICK_PASTE_HOLD_250]);
     fprintf(f, "    \"open_session_manager_at_start\": %s,\n",
             s->open_session_manager_at_start ? "true" : "false");
     {

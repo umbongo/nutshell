@@ -23,6 +23,8 @@ static const char *const k_tok_reason[]   = { "ask", "yes", "no" };
 static const char *const k_lab_reason[]   = { "Ask each time", "Yes", "No" };
 static const char *const k_tok_wheel[]    = { "nothing", "arrows" };
 static const char *const k_lab_wheel[]    = { "Do nothing", "Send arrow keys" };
+static const char *const k_tok_rclick[]  = { "off", "immediate", "hold_250ms", "hold_500ms", "hold_1s" };
+static const char *const k_lab_rclick[]  = { "Off", "Immediately", "Hold 250 ms", "Hold 500 ms", "Hold 1 second" };
 static const char *const k_tok_search[]   = { "none", "duckduckgo-api", "duckduckgo-html" };
 static const char *const k_lab_search[]   = { "None", "DuckDuckGo (API)", "DuckDuckGo (HTML page)" };
 /* To none A; to a built-in C. Between the two built-ins is B: that needs the
@@ -103,6 +105,9 @@ static const AiSettingEntry k_entries[] = {
     E_ENUM("alt_screen_wheel", SH_ALT_WHEEL, NULL, "terminal", k_tok_wheel, k_lab_wheel, B, B, NULL,
            "What the mouse wheel does in a full-screen program that has no mouse tracking.", NULL,
            alt_screen_wheel, sizeof(int)),
+    E_ENUM("rclick_paste", SH_RCLICK_PASTE, NULL, "terminal", k_tok_rclick, k_lab_rclick, B, B, NULL,
+           "How a right-click in the terminal pastes: off, immediately, or after the button is held.", NULL,
+           rclick_paste, sizeof(int)),
     { .key = "ssh_user_idle_timeout_mins", .sh_id = SH_SSH_IDLE, .group = "terminal",
       .type = AIS_T_INT, .min = 0, .max = 10080, .zero_means_never = 1, .never_is_c = 1,
       .tier_up = B, .tier_down = B,
@@ -343,6 +348,7 @@ static const struct { const char *key; const char *label; } k_labels[] = {
     { "paste_confirm", "Confirm before pasting" },
     { "clear_erases_scrollback", "Let clear erase the scrollback" },
     { "alt_screen_wheel", "Mouse wheel in full-screen programs" },
+    { "rclick_paste", "Right-click paste" },
     { "ssh_user_idle_timeout_mins", "Idle Timeout (mins)" },
     { "open_session_manager_at_start", "Open Session Manager at startup" },
     { "auto_connect", "Auto-connect at startup" },
