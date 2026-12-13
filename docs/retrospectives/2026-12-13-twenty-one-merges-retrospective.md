@@ -276,8 +276,18 @@ session ruled on its six findings:
 **Round 2.** A fresh claude-fable-5-2 critic read the revised edits and returned seven
 findings; the main session ruled:
 
-- 1 to 3 and 5: accepted; each rule they addressed left `feature-workflow` and became
-  proposal P-a, P-b or P-c (section 3).
+- 1 ("approved by the merge of PR #N" lets a session approve its own design, since every
+  merge is recorded as `umbongo`): accepted; the approval rule left `feature-workflow` and
+  is proposal P-a without that clause.
+- 2 ("a DRAFT spec is never built" is already false: three shipped specs still say DRAFT,
+  and "before a plan" is not CLAUDE.md's trigger, "before it is built"): accepted; part of
+  P-a.
+- 3 (the `**Todo item**:` rule binds only specs and plans, while seven of fifteen code PRs
+  had neither and #154 made three of the seven unticked closures): accepted; the rule left
+  the skill and is proposal P-b, an "Open items" line in every code PR body.
+- 5 (the findings file cannot be enforced: sub-agents are told not to write findings
+  files, and a file written at the end proves nothing): accepted; the rule left the skill
+  and is proposal P-c, a check of the reviewer's transcript for a compaction.
 - 4: accepted; the "not yet ruled on" markers are dropped, since CLAUDE.md makes the merge
   of the retrospective's pull request its review.
 - 6: accepted; the Open items check is reworded to cover any closure claim, and the M2/L7
