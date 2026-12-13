@@ -97,11 +97,9 @@ were Fable final reviews (the AI assistant batch and the AI settings tool), the 
 each branch gets. A compacted reviewer keeps a summary of what it read, so a finding noticed
 before the compaction can be lost without anyone knowing; that is not measured. The cause is
 not established: no compaction setting is set, and Claude Code went from 2.1.332 to 2.1.346.
-*Action:* applied: a final review writes its findings to a file as it goes, with one line
-for each file it has judged, so the main session can compare that list with the diff stat;
-the one whole-diff review of a branch with no plan does the same (`feature-workflow`,
-"Running a plan" and step 5; marked as this retrospective's rule until the maintainer rules on it). Proposed: find what sets
-the threshold (recommendation 3).
+*Action:* nothing applied. Proposed: the main session checks each final reviewer's
+transcript for a compaction and reruns or splits the review if one happened (P-c, section
+3), and someone finds what sets the threshold (recommendation 3).
 
 **F3. The Open list drifted, and the measurement nearly carried it on.** Seven Open items were
 already closed but unticked: three by #145 (the tmux command queue, finished command cards,
@@ -112,15 +110,13 @@ that still said the window class is ANSI). `git log --grep` on the items' words 
 find #145's closures; reading the commit subjects did. The other way round, two of the
 measurement's "closed by #154" claims were wrong in part: M2's address ranges are fixed but
 the connected-address check and the proxy case are not, and L7 (the web_fetch row hides
-the query) is unchanged. *Action:* applied: a spec or plan that works an Open item names it
-in a `**Todo item**:` line, and the pull request body repeats it under "Open items", saying
-"closes" or "partly closes: <what remains>" (`feature-workflow` step 2); the retrospective
-reads every merged PR's commits, tests-only PRs included, checks each claim against them and
-every part of the item, and moves the item to Done or rewrites it to what remains, marked as
-a partial closure (`checkpoint` steps 1 and 2). Both are marked as this retrospective's rule until the maintainer rules on it.
-The first draft had each PR's docs commit tick what it closes; the critique replaced it
-(section 5). This compaction moved the 29 closed items to Done and left the partial ones
-open with what remains.
+the query) is unchanged. *Action:* applied: the retrospective reads the merged PRs' commit subjects, tests-only PRs
+included, and checks every claim that closes an item (a PR body's, a commit's or its own
+measurement's) against the commits and every part of the item before the item moves; a
+partly closed item is rewritten to what remains, marked "partly closed by #N" (`checkpoint`
+steps 1 and 2). Proposed: an "Open items" line in every code PR body (P-b, section 3). This
+compaction moved the 29 closed items to Done and left the partial ones open with what
+remains.
 
 **F4. Review findings were shown and the fixer dispatched in the same step.** In PR #160 the
 main session showed the Task 2 review's findings and dispatched the fixer in the same turn,
@@ -143,10 +139,8 @@ next one is chosen.
 the auto-mode classifier refused an edit that set the design to "approved by the
 maintainer" when the maintainer had only answered one of its questions; it was marked
 approved after an explicit "approved.". CLAUDE.md requires the maintainer's approval of a
-new feature's design. *Action:* applied: before a plan is written, the spec's Status line
-records the approval, the maintainer's words quoted with the date or "approved by the merge
-of PR #N", and a spec whose Status says DRAFT is never built (`feature-workflow` step 2;
-marked as this retrospective's rule until the maintainer rules on it).
+new feature's design. *Action:* nothing applied. Proposed: the spec's Status line records the
+approval in the maintainer's words before it is built (P-a, section 3).
 
 **F7. A build agent ran `make clean` a second time and deleted the exe** (#160). It rebuilt
 it, so the cost was one release build, about three minutes. CLAUDE.md's `git restore` rule
@@ -202,9 +196,30 @@ prefix) applied and working; 3 (8 vCPU) done; 4 (time the LTO link before `-flto
    contention.
 5. **Optional: the build brief runs `make clean` once, first** (F7): `make test`, `wintest`
    and `selftest-wine` after `make release` need no clean, and a second one deletes the exe.
-6. **Count `TaskStop` in `token-usage.py`**: the calls whose target is an agent id, inside
+6. **Count `TaskStop` in `token-usage.py`**: the `tool_use` blocks named `TaskStop` inside
    the window, beside each agent's hand-back time, so the next retrospective does not count
    them by hand (`checkpoint` step 1). A script change, so not made in a retrospective.
+
+### Proposals for the maintainer to rule on
+
+Each was a `feature-workflow` rule in this pull request's first two commits; two critique
+rounds did not settle them, so they left the skill and are the maintainer's to rule on.
+
+- **P-a (F6): how a spec's approval is recorded.** Before a spec is built, its Status line
+  quotes the maintainer's words of approval with the date; a spec whose Status says DRAFT
+  is not built. Objections: "approved by the merge of PR #N" proves nothing, since every
+  merge is recorded as umbongo; and three shipped specs still say DRAFT
+  (finished-command-cards, ai-assistant-batch, tts-providers).
+- **P-b (F3): an Open items line in every code PR body**: "Open items: closes <item>" or
+  "partly closes <item>: <what remains>". Not only PRs with a spec or plan: seven of the
+  fifteen code PRs had neither, and #154 made three of the seven unticked closures. Objection: a body's claim is still only a claim; the
+  retrospective's check against the commits stays either way.
+- **P-c (F2): a compacted final review is redone.** After a final review hands back, the
+  main session checks that reviewer's transcript for a compaction (`compact_boundary`,
+  which `token-usage.py` already parses) and, if there was one, reruns the review or splits
+  it by area. Objection to the rule it replaces: a findings file written by the reviewer
+  was rejected, since sub-agents are told not to write findings `.md` files and a file
+  written at the end proves nothing about what was lost before it.
 
 ## 4. Changes in this pull request
 
@@ -222,15 +237,12 @@ prefix) applied and working; 3 (8 vCPU) done; 4 (time the LTO link before `-flto
   on 8 vCPU; baselines 5,832 / 5,790 / 374; the release status; the AI settings tool's
   table for a new setting; the parked and missing branches; the Open summary and file
   sizes.
-- `feature-workflow`: a spec's Status line records its approval before a plan is written;
-  a spec or plan names the Open item it works and the PR body says "closes" or "partly
-  closes"; a final review, and the whole-diff review of a branch with no plan, keeps its
-  findings and the files it judged in a file; the description and header say the skill
-  carries a retrospective's rules, marked, until the maintainer rules on them.
-  `checkpoint`: step 1 tightened; Open items read against every merged PR's commits, PR
-  bodies' claims checked in step 2 and partial closures marked; agents stopped counted from
-  `TaskStop` calls with agent ids; `feature-workflow`'s length corrected. Each new rule is
-  marked "(retrospective of 2026-12-13, not yet ruled on)".
+- Skills: only `checkpoint` changes. Step 1 is tightened and reads the merged PRs' commit
+  subjects for Open items; every claim that closes an item is checked against the commits
+  and every part of the item before it moves, and a partial closure is rewritten to what
+  remains (steps 1 and 2); agents stopped are counted from `TaskStop` `tool_use` blocks;
+  `feature-workflow`'s length is corrected. `feature-workflow` is unchanged: the three rules
+  earlier commits added to it are proposals P-a to P-c (section 3).
 - `docs/token-usage/`: the window file and its section in the README.
 - No change to CLAUDE.md or the workflows: the workflows match what happened (the only
   workflow edit in the window, #154's `env` for `github.*` values, closed review L6; no
@@ -239,8 +251,8 @@ prefix) applied and working; 3 (8 vCPU) done; 4 (time the LTO link before `-flto
 
 ## 5. Critique
 
-claude-fable-5-2 critiqued the process edits of the first commit; the main session ruled on
-its six findings:
+**Round 1.** claude-fable-5-2 critiqued the process edits of the first commit; the main
+session ruled on its six findings:
 
 1. **Ticking Open items in the PR's docs commit**: accepted; replaced by a `**Todo item**:`
    line in the spec or plan, a "closes" or "partly closes" line under "Open items" in the PR
@@ -261,5 +273,17 @@ its six findings:
    retrospective adds is marked as not yet ruled on, and `feature-workflow` says it carries
    such rules until the maintainer rules on them.
 
-A second round by a fresh critic follows on the revised edits: (result to be filled in by
-the main session).
+**Round 2.** A fresh claude-fable-5-2 critic read the revised edits and returned seven
+findings; the main session ruled:
+
+- 1 to 3 and 5: accepted; each rule they addressed left `feature-workflow` and became
+  proposal P-a, P-b or P-c (section 3).
+- 4: accepted; the "not yet ruled on" markers are dropped, since CLAUDE.md makes the merge
+  of the retrospective's pull request its review.
+- 6: accepted; the Open items check is reworded to cover any closure claim, and the M2/L7
+  example is attributed to the measurement agent, not a PR body.
+- 7: accepted; agents stopped are counted from `tool_use` blocks named `TaskStop` (all 13
+  were agent ids), not by a text grep.
+
+Two rounds is the ceiling (`critique` skill), so the three proposals are the maintainer's
+to settle.

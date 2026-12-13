@@ -5,7 +5,7 @@ description: Run the Nutshell checkpoint or retrospective ritual — compact the
 
 # Checkpoint and retrospective
 
-Last updated: 2026-12-13 (the retrospective's rules, not yet ruled on: Open items checked against every merged PR's commits and each PR body's claims; agents stopped counted from `TaskStop` calls with agent ids). Before that 2026-12-05 (host load measured at every retrospective). Before that 2026-11-28 (the compaction leaves in-flight branches' Open items alone; before that, token use measured at every retrospective). Changes are recorded in `.claude/CHANGELOG.md`.
+Last updated: 2026-12-13 (every closure claim on an Open item checked against the commits before the item moves; agents stopped counted from `TaskStop` tool calls). Before that 2026-12-05 (host load measured at every retrospective). Before that 2026-11-28 (the compaction leaves in-flight branches' Open items alone; before that, token use measured at every retrospective). Changes are recorded in `.claude/CHANGELOG.md`.
 
 ## When it runs
 
@@ -52,10 +52,10 @@ worktrees and leaves the tree ready for a new session.
    fix an Open item. Check facts from a brief or an earlier session
    against git; mark the rest reported.
    - **Open items**: `git log --grep` each (stale items are the most
-     common finding), then read every merged PR's commits, code and
-     tests-only alike: an item closed in other words escapes `--grep`
-     (seven did on 2026-12-13; retrospective of 2026-12-13, not yet ruled
-     on).
+     common finding), then read the merged PRs' commit subjects, code and
+     tests-only PRs alike: an item closed in other words escapes `--grep`
+     (the subjects found #145's and #154's closures on 2026-12-13). Read
+     a diff only where a subject touches the item.
    - **Token use** (maintainer, 2026-11-26; `automaton` only): run
      `token-usage.py` (beside this file) with `--since` the newest
      `docs/token-usage/*.json` file's `until` (never the last
@@ -73,19 +73,19 @@ worktrees and leaves the tree ready for a new session.
      days give the peak load, the CPU's busy share (100 minus `%idle`) and
      the lowest available memory per 10 minutes (`HISTORY=7`: say so for
      older days), set beside the agents running then (sub-agent
-     transcripts' first and last timestamps). Count `TaskStop` calls with
-     agent ids only (`TaskStop` also stops shells) in the window's main
-     transcripts, and set each beside that agent's `SubagentHandback` time
-     (a text grep counted 62 on 2026-12-13 where 13 agents were stopped;
-     retrospective of 2026-12-13, not yet ruled on).
+     transcripts' first and last timestamps). Count the `tool_use` blocks
+     named `TaskStop` in the window's main transcripts and set each beside
+     that agent's `SubagentHandback` time (a text grep matched 62 on
+     2026-12-13 where there were 13).
 2. **Compact the notes document.** Move finished items to "Done" with the
    PR number and commit, keep "Open" in priority order, fix any counts.
    Do not delete history; the done list is the project's memory of why.
-   Check each merged PR body's "Open items" claim against its commits and
-   every part of the item (on 2026-12-13 M2 was closed only in part and
-   L7 not at all, though both were reported closed): "closes" moves the
-   item to Done; "partly closes" rewrites it to what remains, marked
-   "partly closed by #N" (retrospective of 2026-12-13, not yet ruled on).
+   Before an item moves, check any claim that closes it (a PR body's, a
+   commit's or the measurer's own) against the commits and every part of
+   the item: on 2026-12-13 the measurement agent reported M2 and L7
+   closed, and M2 was closed only in part, L7 not at all. A closed item
+   moves to Done; a partly closed one is rewritten to what remains,
+   marked "partly closed by #N".
    Read each merged PR body's "not run", "Not verified", "Follow-ups",
    "Deferred" and "Known limits" sections and carry into Open what the
    notes lack (why: the 2026-11-12 retrospective, "Rules added").
@@ -96,7 +96,7 @@ worktrees and leaves the tree ready for a new session.
    anything the docs now state better. Bump its "Last updated" line.
 4. **Update or add skills** when a procedure was learned the hard way.
    One skill per job; keep each under about 100 lines (`feature-workflow`,
-   322 lines on 2026-12-13, is the exception: it restates the merge path).
+   about 300 lines, is the exception: it restates the merge path).
 5. **Review the workflows.** Read every file under `.github/workflows/`
    and `.github/scripts/`, and the "Branches, pull requests and the merge
    gate" and "Software Development Rules" sections of CLAUDE.md. For each,

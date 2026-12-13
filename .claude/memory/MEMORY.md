@@ -82,8 +82,8 @@ the Open summary). Before that 2026-12-06 (8 vCPU) and 2026-12-05 (the retrospec
   `compactMetadata`: every `preTokens` between 366,924 and 374,802; Claude
   Code 2.1.346, `autoCompactEnabled` only, no window set). Before it the
   main session reached 967k (2026-12-05). Two Fable final reviews compacted
-  mid-review in that window; a reviewer's brief that writes findings to a
-  file as it goes keeps them through a compaction. Cause not established.
+  mid-review in that window (what to do about it is the retrospective's
+  proposal P-c, for the maintainer to rule on). Cause not established.
 
 ## Working from a cloud (Linux) session
 
