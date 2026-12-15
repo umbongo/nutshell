@@ -45,6 +45,16 @@ static void term_row_free(TermRow *row) {
     }
 }
 
+TermAttr term_attr_blank(const TermAttr *cur) {
+    TermAttr a;
+    memset(&a, 0, sizeof a);
+    if (!cur) return a;
+    a.bg       = cur->bg;
+    a.bg_mode  = cur->bg_mode;
+    a.bg_index = cur->bg_index;
+    return a;
+}
+
 static void term_row_fill(TermRow *row, int cols, TermAttr attr) {
     term_marks_free(row);
     for (int i = 0; i < cols; i++) {
@@ -593,7 +603,7 @@ bool term_resize_why(Terminal *term, int rows, int cols, const char *why) {
         term->cursor.row, term->cursor.col,
         rows, cols,
         term->alt_screen_active ? 0 : term->max_scrollback,
-        term->current_attr,
+        term_attr_blank(&term->current_attr),
         &new_lines, &new_cap, &new_count, &new_start,
         &new_cursor.row, &new_cursor.col, &dropped,
         term->alt_screen_active ? TERM_ANCHOR_BOTTOM : term->anchor,
@@ -605,7 +615,7 @@ bool term_resize_why(Terminal *term, int rows, int cols, const char *why) {
             old_cols, old_rows,
             term->primary_cursor.row, term->primary_cursor.col,
             rows, cols, term->max_scrollback,
-            term->current_attr,
+            term_attr_blank(&term->current_attr),
             &new_primary, &new_pcap, &new_pcount, &new_pstart,
             &new_pcursor.row, &new_pcursor.col, &pdropped,
             term->anchor, -1, NULL);
@@ -883,11 +893,11 @@ void term_scroll(Terminal *term) {
         int new_idx = (term->lines_start + term->lines_count) % term->lines_capacity;
         TermRow *row = term->lines[new_idx];
         if (row) {
-            term_row_fill(row, term->cols, term->current_attr);
+            term_row_fill(row, term->cols, term_attr_blank(&term->current_attr));
             term->lines_count++;
             term_row_stamp(term, row);
         } else {
-            row = term_row_try_alloc(term->cols, term->current_attr);
+            row = term_row_try_alloc(term->cols, term_attr_blank(&term->current_attr));
             if (row) {
                 term->lines[new_idx] = row;
                 term->lines_count++;
@@ -902,7 +912,7 @@ void term_scroll(Terminal *term) {
                  * line tries again. */
                 int recycle_idx = term->lines_start;
                 row = term->lines[recycle_idx];
-                term_row_fill(row, term->cols, term->current_attr);
+                term_row_fill(row, term->cols, term_attr_blank(&term->current_attr));
                 term->lines[new_idx] = row;
                 term->lines[recycle_idx] = NULL;
                 term->lines_start = (term->lines_start + 1) % term->lines_capacity;
@@ -920,7 +930,7 @@ void term_scroll(Terminal *term) {
         /* Buffer full: recycle oldest line. Count it first, so the stamp
          * belongs to the row's new number, not the one it held. */
         int recycle_idx = term->lines_start;
-        term_row_fill(term->lines[recycle_idx], term->cols, term->current_attr);
+        term_row_fill(term->lines[recycle_idx], term->cols, term_attr_blank(&term->current_attr));
         term->lines_start = (term->lines_start + 1) % term->lines_capacity;
         term->lines_recycled++;
         term_row_stamp(term, term->lines[recycle_idx]);
@@ -1036,7 +1046,7 @@ void term_scroll_up(Terminal *term, int top, int bot, int n) {
         for (int i = 0; i < chunk; i++) {
             int idx = term_screen_to_phys(term, bot - chunk + 1 + i);
             term->lines[idx] = saved[i];
-            if (saved[i]) term_row_fill(saved[i], term->cols, term->current_attr);
+            if (saved[i]) term_row_fill(saved[i], term->cols, term_attr_blank(&term->current_attr));
         }
 
         remaining -= chunk;
@@ -1085,7 +1095,7 @@ void term_scroll_down(Terminal *term, int top, int bot, int n) {
         for (int i = 0; i < chunk; i++) {
             int idx = term_screen_to_phys(term, top + i);
             term->lines[idx] = saved[i];
-            if (saved[i]) term_row_fill(saved[i], term->cols, term->current_attr);
+            if (saved[i]) term_row_fill(saved[i], term->cols, term_attr_blank(&term->current_attr));
         }
 
         remaining -= chunk;
@@ -1196,7 +1206,7 @@ void term_alt_screen_enter(Terminal *term)
     TermRow **alt = term_calloc((size_t)cap, sizeof(TermRow *));
     bool alt_ok = alt != NULL;
     for (int i = 0; alt_ok && i < cap; i++) {
-        alt[i] = term_row_try_alloc(term->cols, term->current_attr);
+        alt[i] = term_row_try_alloc(term->cols, term_attr_blank(&term->current_attr));
         if (!alt[i]) alt_ok = false;
     }
     if (!alt_ok) {

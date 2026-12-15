@@ -123,7 +123,7 @@ static int row_erase(Terminal *term, TermRow *row, int from, int to) {
     if (row->origin) term_origin_on_cells_erased(term, row, from, to);
     for (int c = from; c < to; c++) {
         row->cells[c].codepoint = 0;
-        row->cells[c].attr = term->current_attr;
+        row->cells[c].attr = term_attr_blank(&term->current_attr);
     }
     if (from == 0 && to == cols) {
         if (row->marks) term_marks_free(row);
@@ -229,6 +229,7 @@ static void term_put_char(Terminal *term, uint32_t c) {
         if (prow) {
             if (prow->origin) term_origin_on_cells_erased(term, prow, cols - 1, cols);
             prow->cells[cols - 1].codepoint = 0u;
+            prow->cells[cols - 1].attr = term_attr_blank(&term->current_attr);
             if (prow->marks) term_marks_clear(prow, cols - 1, cols);
             term_row_fix_pairs(prow, cols, cols - 1, cols);
             /* wide_pad may stay set when the next wrap stays on this row
@@ -891,7 +892,7 @@ static void handle_csi(Terminal *term, char final, bool after_home) {
                 for (int ic = term->cursor.col;
                      ic < term->cursor.col + ich_n && ic < term->cols; ic++) {
                     ich_row->cells[ic].codepoint = 0;
-                    ich_row->cells[ic].attr = term->current_attr;
+                    ich_row->cells[ic].attr = term_attr_blank(&term->current_attr);
                 }
                 if (term->cursor.col < term->cols) {
                     term_marks_shift(ich_row, term->cols, term->cursor.col, ich_n);
@@ -923,7 +924,7 @@ static void handle_csi(Terminal *term, char final, bool after_home) {
                     dch_row->cells[dc] = dch_row->cells[dc + dch_n];
                 for (int dc = dch_end; dc < term->cols; dc++) {
                     dch_row->cells[dc].codepoint = 0;
-                    dch_row->cells[dc].attr = term->current_attr;
+                    dch_row->cells[dc].attr = term_attr_blank(&term->current_attr);
                 }
                 if (term->cursor.col < term->cols) {
                     term_marks_shift(dch_row, term->cols, term->cursor.col, -dch_n);
