@@ -1,6 +1,7 @@
 #include "test_framework.h"
 #include "term.h"
 #include "term_extract.h"
+#include "term_colors.h"
 #include <stdlib.h>
 #include <string.h>
 
@@ -1242,7 +1243,6 @@ int test_term_reset_modes_keeps_screen(void) {
 /* Blank cells take only the background colour (xterm bce), never the
  * foreground or flags: reverse video must not flash on ?1049h/l or erase. */
 
-#include "term_colors.h"
 
 static TermAttr at(Terminal *t, int row, int col) {
     return t->lines[term_screen_to_phys(t, row)]->cells[col].attr;
@@ -1330,6 +1330,121 @@ int test_blank_alt_screen_resolves_default_bg(void) {
     uint32_t fg = 0, bg = 0;
     term_colors_resolve(&p, &t->lines[term_screen_to_phys(t, 0)]->cells[0], 0, &fg, &bg);
     ASSERT_EQ(bg, 0x101010u);
+    term_free(t);
+    TEST_END();
+}
+
+/* Every blank site: reverse + bold + red fg + blue bg active, the new blank
+ * cells keep the blue bg and nothing else. */
+#define SGR_ALL "\x1B[7;1;31;44m"
+
+static int is_bce(Terminal *t, int row, int c0, int c1) {
+    for (int c = c0; c < c1; c++) {
+        TermAttr a = at(t, row, c);
+        if (a.flags != 0 || a.fg_mode != COLOR_DEFAULT || a.fg != 0) return 0;
+        if (a.bg_mode != COLOR_ANSI16 || a.bg_index != 4) return 0;
+    }
+    return 1;
+}
+
+static Terminal *filled(int rows, int cols) {
+    Terminal *t = term_init(rows, cols, 50);
+    for (int r = 0; r < rows; r++) {
+        char b[32];
+        snprintf(b, sizeof b, "\x1B[%d;1H", r + 1);
+        feed(t, b);
+        for (int c = 0; c < cols; c++) feed(t, "x");
+    }
+    return t;
+}
+
+int test_blank_ich(void) {
+    TEST_BEGIN();
+    Terminal *t = filled(3, 10);
+    feed(t, "\x1B[1;3H" SGR_ALL "\x1B[3@");
+    ASSERT_TRUE(is_bce(t, 0, 2, 5));
+    term_free(t);
+    TEST_END();
+}
+
+int test_blank_dch(void) {
+    TEST_BEGIN();
+    Terminal *t = filled(3, 10);
+    feed(t, "\x1B[1;3H" SGR_ALL "\x1B[3P");
+    ASSERT_TRUE(is_bce(t, 0, 7, 10));
+    term_free(t);
+    TEST_END();
+}
+
+int test_blank_il_dl(void) {
+    TEST_BEGIN();
+    Terminal *t = filled(4, 10);
+    feed(t, "\x1B[2;1H" SGR_ALL "\x1B[L");
+    ASSERT_TRUE(is_bce(t, 1, 0, 10));
+    feed(t, "\x1B[0m\x1B[2;1H" SGR_ALL "\x1B[M");
+    ASSERT_TRUE(is_bce(t, 3, 0, 10));
+    term_free(t);
+    TEST_END();
+}
+
+int test_blank_su_sd(void) {
+    TEST_BEGIN();
+    Terminal *t = filled(4, 10);
+    feed(t, SGR_ALL "\x1B[S");
+    ASSERT_TRUE(is_bce(t, 3, 0, 10));
+    feed(t, "\x1B[T");
+    ASSERT_TRUE(is_bce(t, 0, 0, 10));
+    term_free(t);
+    TEST_END();
+}
+
+int test_blank_ech(void) {
+    TEST_BEGIN();
+    Terminal *t = filled(3, 10);
+    feed(t, "\x1B[1;3H" SGR_ALL "\x1B[4X");
+    ASSERT_TRUE(is_bce(t, 0, 2, 6));
+    term_free(t);
+    TEST_END();
+}
+
+int test_blank_resize_fill(void) {
+    TEST_BEGIN();
+    Terminal *t = filled(3, 10);
+    feed(t, SGR_ALL);
+    term_resize(t, 6, 14);
+    /* the text moved to the bottom row; every blank cell, in the new rows
+     * and in the widened columns, is bce */
+    int blanks = 0;
+    for (int r = 0; r < 6; r++)
+        for (int c = 0; c < 14; c++)
+            if (cp(t, r, c) == 0) {
+                blanks++;
+                ASSERT_TRUE(is_bce(t, r, c, c + 1));
+            }
+    ASSERT_TRUE(blanks >= 6 * 14 - 30);
+    term_free(t);
+    TEST_END();
+}
+
+int test_blank_wide_wrap_pad(void) {
+    TEST_BEGIN();
+    Terminal *t = term_init(3, 4, 50);
+    feed(t, "\x1B[7mabc\x1B[0m");
+    /* col 3 is the last: cursor at col 3 after "abc"; a reverse cell is there */
+    feed(t, "\x1B[1;4H\x1B[7mz\x1B[0m\x1B[1;4H\xE4\xB8\xAD");
+    /* wide char wrapped from the last column: pad cell is blank, not reverse */
+    ASSERT_EQ(cp(t, 0, 3), 0u);
+    ASSERT_EQ(at(t, 0, 3).flags & TERM_ATTR_REVERSE, 0);
+    term_free(t);
+    TEST_END();
+}
+
+int test_blank_broken_wide_half(void) {
+    TEST_BEGIN();
+    Terminal *t = term_init(3, 10, 50);
+    feed(t, "\x1B[7m\xE4\xB8\xAD\x1B[0m\x1B[1;1Hx");
+    ASSERT_EQ(cp(t, 0, 1), 0u);
+    ASSERT_EQ(at(t, 0, 1).flags & TERM_ATTR_REVERSE, 0);
     term_free(t);
     TEST_END();
 }

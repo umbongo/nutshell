@@ -261,24 +261,28 @@ int test_term_colors_dim_cursor_cell_is_undimmed(void)
     TEST_END();
 }
 
-/* Erase copies the current attributes, DIM included, into blank cells;
- * blanks are never dimmed, so they paint exactly as undimmed ones. */
+/* A blank cell (codepoint 0) is never dimmed even if it carries TERM_ATTR_DIM
+ * (term_colors.c guard); a DIM cell with a visible codepoint is. Erase no
+ * longer puts DIM in a blank, so the cells are built by hand. */
 int test_term_colors_dim_blanks_are_undimmed(void)
 {
     TEST_BEGIN();
     static TermPalette ol;
     term_palette_build(&ol, OL_FG, OL_BG, 4.5, NULL);
     uint32_t fg, bg, ufg, ubg;
-    TermCell c = cell_of("\x1b[2;97m\x1b[K", 0);
-    ASSERT_EQ(c.codepoint, 0u);
-    ASSERT_TRUE((c.attr.flags & TERM_ATTR_DIM) == 0);   /* bce: a blank keeps only the bg */
-    paint(&ol, "\x1b[2;97m\x1b[K", 0u, &fg, &bg);
-    paint(&ol, "\x1b[97m\x1b[K", 0u, &ufg, &ubg);
+    TermCell blank, undim, vis;
+    memset(&blank, 0, sizeof blank);
+    blank.attr.flags = TERM_ATTR_DIM;
+    undim = blank;
+    undim.attr.flags = 0;
+    vis = blank;
+    vis.codepoint = 'X';
+    term_colors_resolve(&ol, &blank, 0u, &fg, &bg);
+    term_colors_resolve(&ol, &undim, 0u, &ufg, &ubg);
     ASSERT_EQ(fg, ufg);
     ASSERT_EQ(bg, ubg);
-    paint(&ol, "\x1b[2;97m ", 0u, &fg, &bg);         /* a dim space */
-    ASSERT_EQ(fg, 0x6C6C6Cu);
-    ASSERT_EQ(bg, OL_BG);
+    term_colors_resolve(&ol, &vis, 0u, &fg, &bg);
+    ASSERT_TRUE(fg != ufg);                      /* a visible dim cell is dimmed */
     TEST_END();
 }
 

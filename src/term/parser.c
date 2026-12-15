@@ -229,6 +229,7 @@ static void term_put_char(Terminal *term, uint32_t c) {
         if (prow) {
             if (prow->origin) term_origin_on_cells_erased(term, prow, cols - 1, cols);
             prow->cells[cols - 1].codepoint = 0u;
+            prow->cells[cols - 1].attr = term_attr_blank(&term->current_attr);
             if (prow->marks) term_marks_clear(prow, cols - 1, cols);
             term_row_fix_pairs(prow, cols, cols - 1, cols);
             /* wide_pad may stay set when the next wrap stays on this row

@@ -167,7 +167,7 @@ int test_fix_pairs_orphan_cont_blanked(void) {
     row->cells[2].codepoint = 'x';
     term_row_fix_pairs(row, 10, 2, 3);
     ASSERT_EQ(row->cells[3].codepoint, 0u);
-    ASSERT_EQ(row->cells[3].attr.fg_index, 7);
+    ASSERT_EQ(row->cells[3].attr.fg_index, 0);   /* the blanked half keeps only its bg */
     ASSERT_EQ(row->cells[2].codepoint, (uint32_t)'x');
     term_free(t);
     TEST_END();

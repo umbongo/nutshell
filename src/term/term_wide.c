@@ -153,6 +153,8 @@ void term_marks_free(TermRow *row) {
 
 static void blank_cell(TermRow *row, int col) {
     row->cells[col].codepoint = 0u;
+    /* the broken half keeps its own background, loses fg and flags (bce) */
+    row->cells[col].attr = term_attr_blank(&row->cells[col].attr);
     term_marks_clear(row, col, col + 1);
 }
 

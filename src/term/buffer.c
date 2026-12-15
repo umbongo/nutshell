@@ -44,6 +44,7 @@ static void term_row_free(TermRow *row) {
         free(row);
     }
 }
+
 TermAttr term_attr_blank(const TermAttr *cur) {
     TermAttr a;
     memset(&a, 0, sizeof a);
@@ -53,7 +54,6 @@ TermAttr term_attr_blank(const TermAttr *cur) {
     a.bg_index = cur->bg_index;
     return a;
 }
-
 
 static void term_row_fill(TermRow *row, int cols, TermAttr attr) {
     term_marks_free(row);
