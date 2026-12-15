@@ -273,6 +273,11 @@ typedef struct {
 
 Terminal *term_init(int rows, int cols, int max_scrollback);
 void term_free(Terminal *term);
+
+/* The attribute a blanked cell takes (xterm "bce"): the current background
+ * colour only; the foreground and every flag (reverse, bold, underline...) are
+ * reset. Erase, scroll-in, ICH/DCH, resize fill and the alternate screen use it. */
+TermAttr term_attr_blank(const TermAttr *cur);
 /* A reconnect keeps the old screen: leaves the alternate screen if it is up,
  * scrolls every row from 0 to the later of the cursor's row and the last
  * non-blank screen row into the scrollback (term_scroll(), so the recycled

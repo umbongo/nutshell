@@ -1238,3 +1238,98 @@ int test_term_reset_modes_keeps_screen(void) {
     term_free(t);
     TEST_END();
 }
+
+/* Blank cells take only the background colour (xterm bce), never the
+ * foreground or flags: reverse video must not flash on ?1049h/l or erase. */
+
+#include "term_colors.h"
+
+static TermAttr at(Terminal *t, int row, int col) {
+    return t->lines[term_screen_to_phys(t, row)]->cells[col].attr;
+}
+
+int test_blank_alt_screen_no_reverse(void) {
+    TEST_BEGIN();
+    Terminal *t = term_init(4, 10, 50);
+    feed(t, "\x1B[7m\x1B[?1049h");
+    ASSERT_TRUE(t->alt_screen_active);
+    for (int r = 0; r < 4; r++)
+        for (int c = 0; c < 10; c++) {
+            ASSERT_EQ(at(t, r, c).flags & TERM_ATTR_REVERSE, 0);
+            ASSERT_EQ(at(t, r, c).bg_mode, COLOR_DEFAULT);
+        }
+    term_free(t);
+    TEST_END();
+}
+
+int test_blank_ed_el_no_reverse(void) {
+    TEST_BEGIN();
+    Terminal *t = term_init(4, 10, 50);
+    feed(t, "hello\x1B[7m\x1B[2J");
+    for (int r = 0; r < 4; r++)
+        for (int c = 0; c < 10; c++) ASSERT_EQ(at(t, r, c).flags & TERM_ATTR_REVERSE, 0);
+    feed(t, "\x1B[1;1Hxyz\x1B[1;1H\x1B[K");
+    for (int c = 0; c < 10; c++) ASSERT_EQ(at(t, 0, c).flags & TERM_ATTR_REVERSE, 0);
+    term_free(t);
+    TEST_END();
+}
+
+int test_blank_keeps_bg_drops_flags(void) {
+    TEST_BEGIN();
+    Terminal *t = term_init(4, 10, 50);
+    feed(t, "\x1B[31;44;1m\x1B[2J");
+    for (int r = 0; r < 4; r++)
+        for (int c = 0; c < 10; c++) {
+            TermAttr a = at(t, r, c);
+            ASSERT_EQ(a.bg_mode, COLOR_ANSI16);
+            ASSERT_EQ(a.bg_index, 4);
+            ASSERT_EQ(a.flags, 0);
+            ASSERT_EQ(a.fg_mode, COLOR_DEFAULT);
+        }
+    term_free(t);
+    TEST_END();
+}
+
+int test_blank_truecolour_bg_el(void) {
+    TEST_BEGIN();
+    Terminal *t = term_init(4, 10, 50);
+    feed(t, "abc\x1B[1;1H\x1B[48;2;10;20;30m\x1B[7m\x1B[K");
+    TermAttr a = at(t, 0, 0);
+    ASSERT_EQ(a.bg_mode, COLOR_RGB);
+    ASSERT_EQ(a.bg, 0x0A141Eu);
+    ASSERT_EQ(a.flags & TERM_ATTR_REVERSE, 0);
+    term_free(t);
+    TEST_END();
+}
+
+int test_blank_scroll_no_reverse(void) {
+    TEST_BEGIN();
+    Terminal *t = term_init(3, 10, 50);
+    feed(t, "\x1B[7m\x1B[3;1H\n");
+    for (int c = 0; c < 10; c++) ASSERT_EQ(at(t, 2, c).flags & TERM_ATTR_REVERSE, 0);
+    term_free(t);
+    TEST_END();
+}
+
+int test_blank_text_keeps_reverse(void) {
+    TEST_BEGIN();
+    Terminal *t = term_init(3, 10, 50);
+    feed(t, "\x1B[7mab");
+    ASSERT_TRUE(at(t, 0, 0).flags & TERM_ATTR_REVERSE);
+    ASSERT_TRUE(at(t, 0, 1).flags & TERM_ATTR_REVERSE);
+    term_free(t);
+    TEST_END();
+}
+
+int test_blank_alt_screen_resolves_default_bg(void) {
+    TEST_BEGIN();
+    Terminal *t = term_init(3, 10, 50);
+    static TermPalette p;
+    term_palette_build(&p, 0xE0E0E0u, 0x101010u, 0.0, NULL);
+    feed(t, "\x1B[7m\x1B[?1049h");
+    uint32_t fg = 0, bg = 0;
+    term_colors_resolve(&p, &t->lines[term_screen_to_phys(t, 0)]->cells[0], 0, &fg, &bg);
+    ASSERT_EQ(bg, 0x101010u);
+    term_free(t);
+    TEST_END();
+}

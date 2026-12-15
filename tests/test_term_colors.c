@@ -271,7 +271,7 @@ int test_term_colors_dim_blanks_are_undimmed(void)
     uint32_t fg, bg, ufg, ubg;
     TermCell c = cell_of("\x1b[2;97m\x1b[K", 0);
     ASSERT_EQ(c.codepoint, 0u);
-    ASSERT_TRUE((c.attr.flags & TERM_ATTR_DIM) != 0);
+    ASSERT_TRUE((c.attr.flags & TERM_ATTR_DIM) == 0);   /* bce: a blank keeps only the bg */
     paint(&ol, "\x1b[2;97m\x1b[K", 0u, &fg, &bg);
     paint(&ol, "\x1b[97m\x1b[K", 0u, &ufg, &ubg);
     ASSERT_EQ(fg, ufg);

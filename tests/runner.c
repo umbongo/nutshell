@@ -3697,6 +3697,13 @@ int test_term_wheel_screen_startup_send_arrows_setting(void);
 int test_term_wheel_1007_overrides_setting(void);
 int test_term_wheel_setting_survives_reset(void);
 int test_term_reset_modes_keeps_screen(void);
+int test_blank_alt_screen_no_reverse(void);
+int test_blank_ed_el_no_reverse(void);
+int test_blank_keeps_bg_drops_flags(void);
+int test_blank_truecolour_bg_el(void);
+int test_blank_scroll_no_reverse(void);
+int test_blank_text_keeps_reverse(void);
+int test_blank_alt_screen_resolves_default_bg(void);
 int test_term_reset_clears_utf8_and_urxvt_mouse_encodings(void);
 
 /* test_key_encode.c */
@@ -6549,6 +6556,13 @@ int main(void) {
     failed += test_term_wheel_1007_overrides_setting();
     failed += test_term_wheel_setting_survives_reset();
     failed += test_term_reset_modes_keeps_screen();
+    failed += test_blank_alt_screen_no_reverse();
+    failed += test_blank_ed_el_no_reverse();
+    failed += test_blank_keeps_bg_drops_flags();
+    failed += test_blank_truecolour_bg_el();
+    failed += test_blank_scroll_no_reverse();
+    failed += test_blank_text_keeps_reverse();
+    failed += test_blank_alt_screen_resolves_default_bg();
     failed += test_term_reset_clears_utf8_and_urxvt_mouse_encodings();
 
     printf("\n--- Key Encode ---\n");
