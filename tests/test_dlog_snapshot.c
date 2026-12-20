@@ -318,3 +318,20 @@ int test_dlog_snapshot_out_queue_fields(void)
     ASSERT_TRUE(os_ < dr_);
     TEST_END();
 }
+
+int test_dlog_snapshot_unanswered_ms(void)
+{
+    TEST_BEGIN();
+    DlogSnapshot s = sample();
+    DlogSnapLine lines[16];
+    (void)dlog_snapshot_format(&s, lines, 16);
+    ASSERT_TRUE(strstr(lines[1].fields, "unanswered_ms=0 ") != NULL);   /* not armed */
+    s.term.unanswered_ms = 7300UL;
+    (void)dlog_snapshot_format(&s, lines, 16);
+    ASSERT_TRUE(strstr(lines[1].fields, "unanswered_ms=7300 ") != NULL);
+    /* Before dirty=, so a truncated line keeps it. */
+    const char *u = strstr(lines[1].fields, "unanswered_ms=");
+    const char *d = strstr(lines[1].fields, "dirty=");
+    ASSERT_TRUE(u != NULL && d != NULL && u < d);
+    TEST_END();
+}

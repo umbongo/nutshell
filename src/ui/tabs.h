@@ -35,6 +35,8 @@ TabStatus tabs_get_status (HWND hwnd, int index);
 /* Stall warning for a connected tab: queued > 0 shows the warning dot and the
  * tooltip line, 0 clears it. Repaints only when it turns on or off. */
 void      tabs_set_stalled(HWND hwnd, int index, size_t queued);
+/* The unanswered-input warning: silent_ms > 0 shows it, 0 clears it. */
+void      tabs_set_unanswered(HWND hwnd, int index, unsigned long silent_ms);
 /* Returns the index of the tab whose user_data equals the given pointer, or -1. */
 int       tabs_find       (HWND hwnd, void *user_data);
 /* Store username / host / connect_ms in a tab for use by tooltips. */

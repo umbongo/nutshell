@@ -1810,6 +1810,23 @@ int test_log_open_error_no_errno_and_no_path(void);
 int test_log_open_error_truncates_safely(void);
 int test_log_open_error_long_path_fits_notice(void);
 
+/* test_input_stall.c, and the unanswered tab/tooltip tests */
+int test_input_stall_init_idle(void);
+int test_input_stall_note_write_arms_once(void);
+int test_input_stall_byte_before_warning_clears(void);
+int test_input_stall_begin_exactly_at_warn(void);
+int test_input_stall_byte_after_warning_ends(void);
+int test_input_stall_timeout_exactly_at_limit(void);
+int test_input_stall_timeout_without_begin(void);
+int test_input_stall_rearm_after_disarm(void);
+int test_input_stall_tick_wraps(void);
+int test_input_stall_keepalive_per_state(void);
+int test_input_stall_null_safe(void);
+int test_tabmgr_unanswered_flag_and_status(void);
+int test_tabmgr_warning_for_either_cause(void);
+int test_tooltip_append_unanswered_wording(void);
+int test_tooltip_append_unanswered_truncates(void);
+
 /* test_write_stall.c */
 int test_write_stall_begins_at_5s(void);
 int test_write_stall_empty_queue_ends(void);
@@ -2314,6 +2331,7 @@ int test_dlog_flush_repeats_emits_pending_runs_at_once(void);
 int test_dlog_issue_mark_flushes_pending_repeats_first(void);
 int test_dlog_snapshot_format_focus_and_write_diagnostics(void);
 int test_dlog_snapshot_out_queue_fields(void);
+int test_dlog_snapshot_unanswered_ms(void);
 int test_dlog_snapshot_format_focus_defaults_when_unset(void);
 int test_scroll_needed_overflow(void);
 int test_scroll_needed_exact_fit(void);
@@ -8234,6 +8252,7 @@ int main(void) {
     failed += test_dlog_issue_mark_flushes_pending_repeats_first();
     failed += test_dlog_snapshot_format_focus_and_write_diagnostics();
     failed += test_dlog_snapshot_out_queue_fields();
+    failed += test_dlog_snapshot_unanswered_ms();
     failed += test_dlog_snapshot_format_focus_defaults_when_unset();
 
     printf("\n--- Scroll Needed ---\n");
@@ -8518,6 +8537,21 @@ int main(void) {
     failed += test_outq_wipes_freed_blocks();
     failed += test_outq_push_oom_leaves_queue();
     failed += test_outq_push_after_drain_to_empty();
+    failed += test_input_stall_init_idle();
+    failed += test_input_stall_note_write_arms_once();
+    failed += test_input_stall_byte_before_warning_clears();
+    failed += test_input_stall_begin_exactly_at_warn();
+    failed += test_input_stall_byte_after_warning_ends();
+    failed += test_input_stall_timeout_exactly_at_limit();
+    failed += test_input_stall_timeout_without_begin();
+    failed += test_input_stall_rearm_after_disarm();
+    failed += test_input_stall_tick_wraps();
+    failed += test_input_stall_keepalive_per_state();
+    failed += test_input_stall_null_safe();
+    failed += test_tabmgr_unanswered_flag_and_status();
+    failed += test_tabmgr_warning_for_either_cause();
+    failed += test_tooltip_append_unanswered_wording();
+    failed += test_tooltip_append_unanswered_truncates();
     failed += test_write_stall_begins_at_5s();
     failed += test_write_stall_empty_queue_ends();
     failed += test_write_stall_empty_never_begins();

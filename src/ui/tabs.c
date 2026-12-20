@@ -450,6 +450,8 @@ static LRESULT CALLBACK TabsWndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM l
                                        tip_buf, sizeof(tip_buf));
                     if (e->status == TAB_CONNECTED && e->stalled_bytes > 0)
                         tooltip_append_stall(tip_buf, sizeof(tip_buf), e->stalled_bytes);
+                    if (e->status == TAB_CONNECTED && e->unanswered_ms > 0)
+                        tooltip_append_unanswered(tip_buf, sizeof(tip_buf), e->unanswered_ms);
                     ttt->lpszText = tip_buf;
                 } else {
                     ttt->lpszText = (LPSTR)"";
@@ -577,8 +579,7 @@ static LRESULT CALLBACK TabsWndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM l
                 int indY = tabY + (tabH - indicH) / 2;
                 {
                     COLORREF sCol = status_color(data->m.tabs[i].status);
-                    if (data->m.tabs[i].status == TAB_CONNECTED &&
-                        data->m.tabs[i].stalled_bytes > 0)
+                    if (tabmgr_warning(&data->m, i))
                         sCol = tc(ns_tokens()->warning.base);
                     HBRUSH sBrush = CreateSolidBrush(sCol);
                     HPEN sPen     = CreatePen(PS_SOLID, 1, sCol);
@@ -956,6 +957,16 @@ void tabs_set_stalled(HWND hwnd, int index, size_t queued)
     const int was = tabmgr_get_stalled(&data->m, index) > 0;
     tabmgr_set_stalled(&data->m, index, queued);
     const int now = tabmgr_get_stalled(&data->m, index) > 0;
+    if (was != now) InvalidateRect(hwnd, NULL, FALSE);
+}
+
+void tabs_set_unanswered(HWND hwnd, int index, unsigned long silent_ms)
+{
+    TabControlData *data = (TabControlData *)GetWindowLongPtr(hwnd, GWLP_USERDATA);
+    if (!data) return;
+    const int was = tabmgr_get_unanswered(&data->m, index) > 0;
+    tabmgr_set_unanswered(&data->m, index, silent_ms);
+    const int now = tabmgr_get_unanswered(&data->m, index) > 0;
     if (was != now) InvalidateRect(hwnd, NULL, FALSE);
 }
 

@@ -27,6 +27,7 @@ typedef struct {
     unsigned long long connect_ms;    /* millisecond timestamp at connect; 0 = not set */
     int                logging;       /* 1 = session logging active */
     size_t             stalled_bytes; /* queued bytes the server is not accepting; 0 = not stalled */
+    unsigned long      unanswered_ms; /* ms the server has not answered input (warning shown); 0 = not shown */
 } TabEntry;
 
 typedef struct {
@@ -56,6 +57,13 @@ TabStatus tabmgr_get_status  (const TabManager *m, int index);
  * status other than TAB_CONNECTED clears it. A bad index is ignored. */
 void      tabmgr_set_stalled (TabManager *m, int index, size_t queued);
 size_t    tabmgr_get_stalled (const TabManager *m, int index);
+/* The unanswered-input warning (src/core/input_stall.h): the ms the server has
+ * stayed silent, 0 = not shown. */
+void      tabmgr_set_unanswered(TabManager *m, int index, unsigned long silent_ms);
+unsigned long tabmgr_get_unanswered(const TabManager *m, int index);
+/* 1 when the tab shows its warning dot: connected, and either the write stall
+ * or the unanswered-input warning is on. */
+int       tabmgr_warning     (const TabManager *m, int index);
 int       tabmgr_count       (const TabManager *m);
 int       tabmgr_get_id      (const TabManager *m, int index);
 /* Find by user_data pointer; returns index or -1. */

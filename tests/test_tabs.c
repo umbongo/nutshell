@@ -645,3 +645,46 @@ int test_tabmgr_stalled_cleared_by_status(void)
     ASSERT_EQ(tabmgr_get_stalled(&m, 0), (size_t)0);
     TEST_END();
 }
+
+/* ---- tabmgr_set_unanswered ----------------------------------------------- */
+
+int test_tabmgr_unanswered_flag_and_status(void)
+{
+    TEST_BEGIN();
+    TabManager m;
+    tabmgr_init(&m);
+    tabmgr_add(&m, "A", NULL);
+    tabmgr_set_status(&m, 0, TAB_CONNECTED);
+    ASSERT_EQ(tabmgr_get_unanswered(&m, 0), (unsigned long)0);
+    tabmgr_set_unanswered(&m, 0, 6000);
+    ASSERT_EQ(tabmgr_get_unanswered(&m, 0), 6000UL);
+    tabmgr_set_unanswered(&m, 99, 6000);        /* bad index ignored */
+    ASSERT_EQ(tabmgr_get_unanswered(&m, 99), (unsigned long)0);
+    tabmgr_set_unanswered(&m, 0, 0);
+    ASSERT_EQ(tabmgr_get_unanswered(&m, 0), (unsigned long)0);
+    tabmgr_set_unanswered(&m, 0, 6000);
+    tabmgr_set_status(&m, 0, TAB_DISCONNECTED);
+    ASSERT_EQ(tabmgr_get_unanswered(&m, 0), (unsigned long)0);
+    TEST_END();
+}
+
+int test_tabmgr_warning_for_either_cause(void)
+{
+    TEST_BEGIN();
+    TabManager m;
+    tabmgr_init(&m);
+    tabmgr_add(&m, "A", NULL);
+    ASSERT_EQ(tabmgr_warning(&m, 0), 0);
+    tabmgr_set_status(&m, 0, TAB_CONNECTED);
+    ASSERT_EQ(tabmgr_warning(&m, 0), 0);
+    tabmgr_set_stalled(&m, 0, 100);
+    ASSERT_EQ(tabmgr_warning(&m, 0), 1);
+    tabmgr_set_stalled(&m, 0, 0);
+    tabmgr_set_unanswered(&m, 0, 6000);
+    ASSERT_EQ(tabmgr_warning(&m, 0), 1);
+    tabmgr_set_stalled(&m, 0, 100);          /* both on */
+    ASSERT_EQ(tabmgr_warning(&m, 0), 1);
+    ASSERT_EQ(tabmgr_warning(&m, 5), 0);
+    ASSERT_EQ(tabmgr_warning(&m, -1), 0);
+    TEST_END();
+}

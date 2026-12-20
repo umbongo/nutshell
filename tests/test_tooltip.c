@@ -209,3 +209,30 @@ int test_tooltip_append_stall_truncates(void)
     ASSERT_TRUE(strncmp(buf, "Name\nWait", 9) == 0);
     TEST_END();
 }
+
+/* ---- tooltip_append_unanswered ------------------------------------------- */
+
+int test_tooltip_append_unanswered_wording(void)
+{
+    TEST_BEGIN();
+    char buf[512];
+    (void)snprintf(buf, sizeof(buf), "Name\nuser@host");
+    tooltip_append_unanswered(buf, sizeof(buf), 6000);
+    ASSERT_STR_EQ(buf, "Name\nuser@host\nNo response from the server for 6 s");
+    (void)snprintf(buf, sizeof(buf), "T");
+    tooltip_append_unanswered(buf, sizeof(buf), 12999);   /* whole seconds, rounded down */
+    ASSERT_STR_EQ(buf, "T\nNo response from the server for 12 s");
+    TEST_END();
+}
+
+int test_tooltip_append_unanswered_truncates(void)
+{
+    TEST_BEGIN();
+    char buf[10];
+    (void)snprintf(buf, sizeof(buf), "Name");
+    tooltip_append_unanswered(buf, sizeof(buf), 8000);
+    ASSERT_TRUE(strlen(buf) < sizeof(buf));
+    ASSERT_TRUE(strncmp(buf, "Name\nNo r", 9) == 0);
+    tooltip_append_unanswered(NULL, 5, 1000);          /* no crash */
+    TEST_END();
+}

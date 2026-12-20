@@ -79,3 +79,12 @@ void tooltip_append_stall(char *buf, size_t n, size_t queued)
                    "Close the tab to give up.",
                    (unsigned long long)write_stall_kb(queued));
 }
+
+void tooltip_append_unanswered(char *buf, size_t n, unsigned long silent_ms)
+{
+    if (!buf || n == 0) return;
+    size_t len = strlen(buf);
+    if (len >= n) return;
+    (void)snprintf(buf + len, n - len, "\nNo response from the server for %lu s",
+                   silent_ms / 1000UL);
+}

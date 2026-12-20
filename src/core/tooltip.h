@@ -37,4 +37,8 @@ void tooltip_build_text(TabStatus status,
  * queued) to the NUL-terminated text in buf, cut to n. */
 void tooltip_append_stall(char *buf, size_t n, size_t queued);
 
+/* Append "No response from the server for N s" (a newline first; N is
+ * silent_ms in whole seconds, rounded down) to buf, cut to n. */
+void tooltip_append_unanswered(char *buf, size_t n, unsigned long silent_ms);
+
 #endif
