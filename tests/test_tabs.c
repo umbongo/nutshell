@@ -659,12 +659,30 @@ int test_tabmgr_unanswered_flag_and_status(void)
     tabmgr_set_unanswered(&m, 0, 6000);
     ASSERT_EQ(tabmgr_get_unanswered(&m, 0), 6000UL);
     tabmgr_set_unanswered(&m, 99, 6000);        /* bad index ignored */
-    ASSERT_EQ(tabmgr_get_unanswered(&m, 99), (unsigned long)0);
+    ASSERT_EQ(tabmgr_get_unanswered(&m, 0), 6000UL);   /* index 0 unchanged */
     tabmgr_set_unanswered(&m, 0, 0);
     ASSERT_EQ(tabmgr_get_unanswered(&m, 0), (unsigned long)0);
     tabmgr_set_unanswered(&m, 0, 6000);
     tabmgr_set_status(&m, 0, TAB_DISCONNECTED);
     ASSERT_EQ(tabmgr_get_unanswered(&m, 0), (unsigned long)0);
+    TEST_END();
+}
+
+int test_tabmgr_add_reused_slot_is_clean(void)
+{
+    TEST_BEGIN();
+    TabManager m;
+    tabmgr_init(&m);
+    tabmgr_add(&m, "A", NULL);
+    tabmgr_set_status(&m, 0, TAB_CONNECTED);
+    tabmgr_set_unanswered(&m, 0, 6000);
+    tabmgr_set_stalled(&m, 0, 4096);
+    ASSERT_EQ(tabmgr_get_unanswered(&m, 0), 6000UL);
+    ASSERT_EQ(tabmgr_get_stalled(&m, 0), (size_t)4096);
+    tabmgr_remove(&m, 0);
+    tabmgr_add(&m, "B", NULL);
+    ASSERT_EQ(tabmgr_get_unanswered(&m, 0), 0UL);
+    ASSERT_EQ(tabmgr_get_stalled(&m, 0), (size_t)0);
     TEST_END();
 }
 

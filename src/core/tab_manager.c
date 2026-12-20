@@ -13,6 +13,7 @@ int tabmgr_add(TabManager *m, const char *title, void *user_data)
 {
     if (m->count >= TABS_MAX) return -1;
     int idx = m->count++;
+    memset(&m->tabs[idx], 0, sizeof m->tabs[idx]);   /* a reused slot inherits nothing */
     snprintf(m->tabs[idx].title, sizeof(m->tabs[idx].title), "%s",
              title ? title : "");
     m->tabs[idx].user_data = user_data;

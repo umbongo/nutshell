@@ -1357,11 +1357,6 @@ static SessionIo *session_io_ptr(Session *s)
     return (s && s->io.ctx) ? &s->io : NULL;
 }
 
-/* Tear the transport down through the vtable and put the SSH-specific fields
- * back in sync: io.close() releases the channel and the SSH session together
- * (session_io_ssh(), src/config/ssh_io.c), so both pointers are cleared here.
- * A session that got as far as ssh_session_new() but never opened a channel
- * has no io at all; its session is freed directly. */
 /* Back to idle: unarmed, the idle keepalive interval assumed (a new transport
  * starts at SSH_KEEPALIVE_IDLE_S), and the tab's warning off. */
 static void session_input_stall_reset(Session *s)
@@ -1375,6 +1370,11 @@ static void session_input_stall_reset(Session *s)
     }
 }
 
+/* Tear the transport down through the vtable and put the SSH-specific fields
+ * back in sync: io.close() releases the channel and the SSH session together
+ * (session_io_ssh(), src/config/ssh_io.c), so both pointers are cleared here.
+ * A session that got as far as ssh_session_new() but never opened a channel
+ * has no io at all; its session is freed directly. */
 static void mouse_release_capture(HWND hwnd, const Session *s);
 static void session_close_io(Session *s)
 {
@@ -6095,8 +6095,13 @@ static LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lPara
                                 const unsigned long now_ul = (unsigned long)now_tick;
                                 const unsigned long silent_ms =
                                     input_stall_silent_ms(&s->input_stall, now_ul);
+                                /* Queued output is the write-stall warning's case: no
+                                 * input timeout while the server is not accepting bytes. */
+                                unsigned long q_stalled = 0;
+                                const int out_queued = (s->io.queued &&
+                                    s->io.queued(s->io.ctx, now_ul, &q_stalled) > 0) ? 1 : 0;
                                 const InputStallEvent iev = input_stall_step(
-                                    &s->input_stall, now_ul, s->ssh->bytes_read_total);
+                                    &s->input_stall, now_ul, s->ssh->bytes_read_total, out_queued);
                                 const int tidx_in = (iev != INPUT_STALL_NONE || s->input_stall.shown)
                                                   ? tabs_find(g_hwndTabs, s) : -1;
                                 if (iev == INPUT_STALL_BEGIN) {
@@ -6130,7 +6135,7 @@ static LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lPara
                                             tabs_set_unanswered(g_hwndTabs, tidx_in, 0);
                                     }
                                     const int want_ka = input_stall_keepalive_s(
-                                        &s->input_stall, SSH_KEEPALIVE_IDLE_S);
+                                        &s->input_stall, now_ul, SSH_KEEPALIVE_IDLE_S);
                                     if (want_ka != s->ka_applied_s) {
                                         ssh_session_set_keepalive(s->ssh, want_ka);
                                         s->ka_applied_s = want_ka;
@@ -6143,10 +6148,17 @@ static LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lPara
                              * we just need to give it CPU time. */
                             if (now_tick - s->last_keepalive_tick >= 1000u) {
                                 int next_secs = 0;
-                                if (s->ssh && s->ssh->session)
-                                    libssh2_keepalive_send(s->ssh->session,
-                                                           &next_secs);
-                                s->last_keepalive_tick = now_tick;
+                                /* Skip while a packet is half sent: libssh2 would finish it
+                                 * in place of the keepalive and the write's retry could resend. */
+                                const int blocked_out = s->ssh && s->ssh->session &&
+                                    (libssh2_session_block_directions(s->ssh->session) &
+                                     LIBSSH2_SESSION_BLOCK_OUTBOUND) != 0;
+                                if (!blocked_out) {
+                                    if (s->ssh && s->ssh->session)
+                                        libssh2_keepalive_send(s->ssh->session,
+                                                               &next_secs);
+                                    s->last_keepalive_tick = now_tick;
+                                }
                             }
 
                             /* Network-failure rail: no socket bytes at all

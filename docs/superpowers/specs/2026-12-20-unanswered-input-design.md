@@ -37,12 +37,15 @@ SSH sessions only: telnet and the local shell are unchanged.
 1. **Arm.** A user keystroke or paste written to the session successfully
    (the same writes `wstats` records) arms the check if it is not armed,
    remembering the tick and the current `bytes_read_total`. Writes while armed
-   do not move the start tick.
+   do not move the start tick, except as item 4 describes.
 2. **Probe fast.** While armed, the session's SSH keepalive interval is
-   `INPUT_STALL_PROBE_S` (2 s, libssh2's minimum) instead of 30 s, so the
-   poll loop's existing once-a-second `libssh2_keepalive_send()` sends a probe
-   about 2 s after the keystroke and every 2 s after that. Disarming restores
-   30 s. No other code sends anything.
+   `INPUT_STALL_PROBE_S` (2 s, libssh2's minimum) instead of 30 s, but only
+   once the check has been armed for `INPUT_STALL_PROBE_AFTER_MS` (1500 ms), so
+   a typing burst whose echo returns at once sends nothing extra. The poll
+   loop's once-a-second `libssh2_keepalive_send()` then probes about 2 s after
+   the keystroke and every 2 s after that. Disarming restores 30 s. The call is
+   skipped while libssh2 is blocked outbound (a half-sent packet), and retried
+   on the next tick. No other code sends anything.
 3. **Disarm on any byte.** When `bytes_read_total` moves, the check disarms:
    echo, program output or a keepalive reply all prove the link is alive.
    A password prompt costs one probe; a slow typist re-arms at most once per
@@ -53,10 +56,17 @@ SSH sessions only: telnet and the local shell are unchanged.
    (`tabmgr_set_*` in `src/core/tab_manager.c`, the tooltip line in
    `src/core/tooltip.c`, `tabs_set_*` in `src/ui/tabs.c`). It clears the moment
    a byte arrives.
+   A write that finds new bytes since the mark (output between keystrokes)
+   restarts the silence from that write. A poll step more than
+   `INPUT_STALL_GAP_MS` (2000 ms) after the previous one (sleep, a blocked UI
+   thread) restarts it too: no probe could have gone out, so the silence is
+   unproven.
 5. **Time out.** Armed for `INPUT_STALL_TIMEOUT_MS` (20000 ms) with no byte
    back: the session closes exactly as the network rail closes it
    (`[Connection timed out]`, `session_close_io()`, `TAB_DISCONNECTED`, the AI
    panel detached). The 90 s network rail stays for idle sessions.
+   No timeout while the session's outgoing queue is non-empty: the write-stall
+   warning owns that case, and the machine stays armed.
 
 Events are logged at WARN so they reach the log with debugging off:
 `ssh.input_stall.begin silent_ms=N` (the warning shows),
@@ -77,6 +87,8 @@ bytes per stall, inside the log folder's existing size cap.
 
 - A Ctrl+S ("output paused") hint: the probe cannot see it, because the server
   still answers keepalives while output is paused.
+- Commands the AI runs (written through `io->write` in `ai_chat_dispatch.c`) do
+  not arm the check.
 - The recorder capturing Errors only while debug logging is off
   (`compute_levels()` in `src/core/dlog.c`).
 
