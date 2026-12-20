@@ -40,6 +40,7 @@
 #include "log_format.h"
 #include "edit_scroll.h"
 #include "write_stats.h"
+#include "input_stall.h"
 #include "write_stall.h"
 #include "caption_text.h"
 #include "paste_dlg.h"
@@ -239,6 +240,12 @@ typedef struct Session {
     /* The tab's stall warning: the outgoing queue holds bytes the server has
      * not accepted for WRITE_STALL_MS (src/core/write_stall.h). Zero = idle. */
     WriteStall wstall;
+    /* Unanswered input (src/core/input_stall.h): armed by a keystroke or paste
+     * written to an SSH session, disarmed by any received byte. ka_applied_s is
+     * the SSH keepalive interval last handed to libssh2, so it is changed only
+     * when the wanted one changes. */
+    InputStall input_stall;
+    int        ka_applied_s;
     /* Mouse-wheel remainder in WHEEL_DELTA units: precision touchpads and
      * smooth-scroll mice send deltas below one notch, which would truncate to
      * zero lines each time (term_wheel_lines()). */
@@ -749,12 +756,25 @@ static void session_log_write_fail(Session *s, int rc, size_t want, const char *
          "src=%s rc=%d want=%zu", src, rc, want);
 }
 
+/* A user write to an SSH session went through: arm the unanswered-input check
+ * (src/core/input_stall.h). Local shells and telnet are not covered. */
+static void session_arm_input_stall(Session *s)
+{
+    if (!s || s->io.kind != SESSION_SSH || !s->ssh) return;
+    const unsigned long now = (unsigned long)GetTickCount();
+    if (input_stall_note_write(&s->input_stall, now, s->ssh->bytes_read_total))
+        DLOG(DLOG_SSH, DLOG_DEBUG, s->log_id, "ssh.input_stall.arm",
+             "rx=%llu", (unsigned long long)s->ssh->bytes_read_total);
+}
+
 /* One write call: the bookkeeping is src/core/write_stats.h. */
 static void session_note_write(Session *s, int rc, size_t want, const char *src)
 {
     if (!s) return;
     if (write_stats_note(&s->wstats, rc, want, (unsigned long)GetTickCount()))
         session_log_write_fail(s, rc, want, src);
+    else if (want > 0)
+        session_arm_input_stall(s);
 }
 
 /* A paste's aggregate of one-byte writes counts as one call. */
@@ -763,6 +783,8 @@ static void session_note_write_agg(Session *s, const WriteAgg *a, const char *sr
     if (!s) return;
     if (write_stats_note_agg(&s->wstats, a, (unsigned long)GetTickCount()))
         session_log_write_fail(s, a->rc, 1u, src);
+    else
+        session_arm_input_stall(s);
 }
 
 /* io.write plus session_note_write() for a single call. */
@@ -1316,6 +1338,8 @@ static Session *create_session(int rows, int cols) {
     s->last_term_input_tick  = 0;
     s->last_recv_tick        = 0;
     write_stats_init(&s->wstats);
+    input_stall_init(&s->input_stall);
+    s->ka_applied_s          = SSH_KEEPALIVE_IDLE_S;
     s->wheel_accum           = 0;
     s->hwheel_accum          = 0;
     mouse_tracker_forget(&s->mouse);
@@ -1331,6 +1355,19 @@ static Session *create_session(int rows, int cols) {
 static SessionIo *session_io_ptr(Session *s)
 {
     return (s && s->io.ctx) ? &s->io : NULL;
+}
+
+/* Back to idle: unarmed, the idle keepalive interval assumed (a new transport
+ * starts at SSH_KEEPALIVE_IDLE_S), and the tab's warning off. */
+static void session_input_stall_reset(Session *s)
+{
+    if (!s) return;
+    input_stall_init(&s->input_stall);
+    s->ka_applied_s = SSH_KEEPALIVE_IDLE_S;
+    if (g_hwndTabs) {
+        const int ti = tabs_find(g_hwndTabs, s);
+        if (ti >= 0) tabs_set_unanswered(g_hwndTabs, ti, 0);
+    }
 }
 
 /* Tear the transport down through the vtable and put the SSH-specific fields
@@ -1356,6 +1393,7 @@ static void session_close_io(Session *s)
         s->ssh     = NULL;
     }
     memset(&s->io, 0, sizeof(s->io));
+    session_input_stall_reset(s);
     write_stall_init(&s->wstall);
     if (s->ssh) { ssh_session_free(s->ssh); s->ssh = NULL; }
     s->channel = NULL;
@@ -1770,6 +1808,7 @@ static int start_local_shell(HWND hwnd, Session *s, int tidx)
         io.last_input_tick = &s->last_term_input_tick;
         s->io = io;
         prt_init(&s->resize_thr);   /* a new transport starts a fresh throttle */
+        session_input_stall_reset(s);
     }
 
     /* The shell's name, for the AI system prompt (spec section 6). A custom
@@ -2483,7 +2522,7 @@ static DWORD WINAPI connection_thread(LPVOID param)
     /* SSH keepalive was off during setup so that it could not cut a re-armed
      * authentication wait short (spec section 6); the session is interactive
      * now, so switch it on, 30 s as ssh_connect() used to. */
-    ssh_session_set_keepalive(j->ssh, 30);
+    ssh_session_set_keepalive(j->ssh, SSH_KEEPALIVE_IDLE_S);
     ssh_session_set_blocking(j->ssh, false); /* non-blocking for I/O loop */
 
     /* H-3: zero plaintext password from memory once auth is complete (the
@@ -4729,6 +4768,7 @@ static void fill_issue_snapshot(HWND hwnd, DlogSnapshot *snap, unsigned char *di
                     act->io.ctx, (unsigned long)now, &stalled);
                 st->out_stalled_ms = stalled;
             }
+            st->unanswered_ms = input_stall_silent_ms(&act->input_stall, (unsigned long)now);
         }
         (void)term_dirty_row_flags(t, dirty, dirty_cap);
         st->dirty   = dirty;
@@ -6045,11 +6085,79 @@ static LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lPara
                                 }
                             }
 
+                            /* Unanswered input (src/core/input_stall.h): a keystroke
+                             * written with no byte back -- echo, output or a
+                             * keepalive reply -- warns after INPUT_STALL_WARN_MS
+                             * and closes the session after INPUT_STALL_TIMEOUT_MS.
+                             * Once armed for 1.5 s the keepalive runs at 2 s so the
+                             * server answers within a round trip. */
+                            if (poll_rc != -2 && s->io.ctx && s->ssh) {
+                                const unsigned long now_ul = (unsigned long)now_tick;
+                                const unsigned long silent_ms =
+                                    input_stall_silent_ms(&s->input_stall, now_ul);
+                                /* Queued output is the write-stall warning's case: no
+                                 * input timeout while the server is not accepting bytes. */
+                                unsigned long q_stalled = 0;
+                                const int out_queued = (s->io.queued &&
+                                    s->io.queued(s->io.ctx, now_ul, &q_stalled) > 0) ? 1 : 0;
+                                const InputStallEvent iev = input_stall_step(
+                                    &s->input_stall, now_ul, s->ssh->bytes_read_total, out_queued);
+                                const int tidx_in = (iev != INPUT_STALL_NONE || s->input_stall.shown)
+                                                  ? tabs_find(g_hwndTabs, s) : -1;
+                                if (iev == INPUT_STALL_BEGIN) {
+                                    DLOG(DLOG_SSH, DLOG_WARN, s->log_id, "ssh.input_stall.begin",
+                                         "silent_ms=%lu", silent_ms);
+                                } else if (iev == INPUT_STALL_END) {
+                                    DLOG(DLOG_SSH, DLOG_WARN, s->log_id, "ssh.input_stall.end",
+                                         "silent_ms=%lu", silent_ms);
+                                } else if (iev == INPUT_STALL_CLEAR) {
+                                    DLOG(DLOG_SSH, DLOG_DEBUG, s->log_id, "ssh.input_stall.clear",
+                                         "silent_ms=%lu", silent_ms);
+                                }
+                                if (iev == INPUT_STALL_TIMEOUT) {
+                                    s->term->full_redraw_needed = true;
+                                    if (g_paste.io_ctx == s->io.ctx)
+                                        paste_cancel();
+                                    DLOG(DLOG_SSH, DLOG_WARN, s->log_id, "ssh.timeout.input",
+                                         "silent_ms=%lu", silent_ms);
+                                    term_say(s->term,
+                                                 "\r\n[Connection timed out]\r\n", 26);
+                                    ai_panel_detach(s);
+                                    session_close_io(s);   /* also clears the tab's warning */
+                                    if (tidx_in >= 0)
+                                        tabs_set_status(g_hwndTabs, tidx_in, TAB_DISCONNECTED);
+                                    if (s == g_active_session) hide_ai_panel(hwnd);
+                                } else {
+                                    if (tidx_in >= 0) {
+                                        /* After the step: a gap restart moves the start, and 0
+                                         * would turn the dot off while the warning is shown. */
+                                        const unsigned long shown_ms =
+                                            input_stall_silent_ms(&s->input_stall, now_ul);
+                                        if (s->input_stall.shown)
+                                            tabs_set_unanswered(g_hwndTabs, tidx_in,
+                                                                shown_ms ? shown_ms : 1UL);
+                                        else if (iev == INPUT_STALL_END)
+                                            tabs_set_unanswered(g_hwndTabs, tidx_in, 0);
+                                    }
+                                    const int want_ka = input_stall_keepalive_s(
+                                        &s->input_stall, now_ul, SSH_KEEPALIVE_IDLE_S);
+                                    if (want_ka != s->ka_applied_s) {
+                                        ssh_session_set_keepalive(s->ssh, want_ka);
+                                        s->ka_applied_s = want_ka;
+                                    }
+                                }
+                            }
+
                             /* Drive libssh2 keepalive ~once per second.  The
                              * library handles the 30s send cadence internally;
                              * we just need to give it CPU time. */
                             if (now_tick - s->last_keepalive_tick >= 1000u) {
                                 int next_secs = 0;
+                                /* Called even while a packet is half sent: libssh2 then
+                                 * returns EAGAIN for a different packet and leaves the
+                                 * pending one alone, and a pending keepalive can only be
+                                 * finished by this call, so skipping it could wedge the
+                                 * outbound side (libssh2 1.11 transport.c send_existing). */
                                 if (s->ssh && s->ssh->session)
                                     libssh2_keepalive_send(s->ssh->session,
                                                            &next_secs);
@@ -6771,6 +6879,7 @@ static LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lPara
                     tio.last_input_tick = &s->last_term_input_tick;
                     s->io = tio;
                     prt_init(&s->resize_thr);
+                    session_input_stall_reset(s);
                 }
             }
 
@@ -6821,6 +6930,7 @@ static LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lPara
                     io.last_input_tick = &s->last_term_input_tick;
                     s->io = io;
                     prt_init(&s->resize_thr);
+                    session_input_stall_reset(s);
                     /* The grid may have changed while connecting: the pty was
                      * requested with the size snapshotted at connect start and
                      * resizes in between were skipped (no transport yet). Send

@@ -56,6 +56,7 @@ typedef struct {
     unsigned write_fail_count;    /* failed or short writes so far */
     unsigned long long out_queued;   /* bytes queued, not yet in the transport */
     unsigned long      out_stalled_ms; /* ms that queue has made no progress */
+    unsigned long      unanswered_ms;  /* ms a keystroke has gone unanswered (src/core/input_stall.h); 0 = not armed */
     const unsigned char *dirty;   /* one flag per row (non-zero = dirty), may be NULL */
     int dirty_n;
     const char *anchor;           /* "top", "bottom"; NULL = "-" */

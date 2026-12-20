@@ -13,6 +13,7 @@ int tabmgr_add(TabManager *m, const char *title, void *user_data)
 {
     if (m->count >= TABS_MAX) return -1;
     int idx = m->count++;
+    memset(&m->tabs[idx], 0, sizeof m->tabs[idx]);   /* a reused slot inherits nothing */
     snprintf(m->tabs[idx].title, sizeof(m->tabs[idx].title), "%s",
              title ? title : "");
     m->tabs[idx].user_data = user_data;
@@ -73,7 +74,10 @@ void tabmgr_set_status(TabManager *m, int index, TabStatus status)
 {
     if (index < 0 || index >= m->count) return;
     m->tabs[index].status = status;
-    if (status != TAB_CONNECTED) m->tabs[index].stalled_bytes = 0;
+    if (status != TAB_CONNECTED) {
+        m->tabs[index].stalled_bytes = 0;
+        m->tabs[index].unanswered_ms = 0;
+    }
 }
 
 void tabmgr_set_stalled(TabManager *m, int index, size_t queued)
@@ -86,6 +90,25 @@ size_t tabmgr_get_stalled(const TabManager *m, int index)
 {
     if (index < 0 || index >= m->count) return 0;
     return m->tabs[index].stalled_bytes;
+}
+
+void tabmgr_set_unanswered(TabManager *m, int index, unsigned long silent_ms)
+{
+    if (index < 0 || index >= m->count) return;
+    m->tabs[index].unanswered_ms = silent_ms;
+}
+
+unsigned long tabmgr_get_unanswered(const TabManager *m, int index)
+{
+    if (index < 0 || index >= m->count) return 0;
+    return m->tabs[index].unanswered_ms;
+}
+
+int tabmgr_warning(const TabManager *m, int index)
+{
+    if (index < 0 || index >= m->count) return 0;
+    const TabEntry *e = &m->tabs[index];
+    return e->status == TAB_CONNECTED && (e->stalled_bytes > 0 || e->unanswered_ms > 0);
 }
 
 TabStatus tabmgr_get_status(const TabManager *m, int index)

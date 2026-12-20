@@ -2,7 +2,7 @@
 
 # Nutshell SSH
 
-**Version**: v1.3.31 \
+**Version**: v1.3.32 \
 **Author**: Thomas Sulkiewicz
 
 ## Overview
@@ -701,6 +701,18 @@ host <host>`, any other failure to connect reads `Could not connect
 to host:port`, and a device that hangs up reads `Connection closed by host:port`.
 SSH's network-silence timeout, idle disconnect and keepalive do not apply to
 telnet tabs.
+
+A connected SSH tab whose server stops answering says so. If you type or paste
+and nothing at all comes back for 6 seconds, the tab shows its warning dot and
+the tooltip reads `No response from the server for N s`; the dot clears the
+moment anything arrives. After 20 seconds the session disconnects: the terminal
+shows `[Connection timed out]` and the tab stays, marked disconnected. About 1.5
+seconds after a keystroke goes unanswered Nutshell starts sending an SSH
+keepalive every 2 seconds instead of every 30, and the server answers it even
+when the program in the session prints nothing, so a password prompt or a long
+silent command raises no warning. A paste the server is not accepting keeps the
+stall warning instead, with no 20 second timeout. A session you have not typed
+into still disconnects after 90 seconds without any traffic from the server.
 
 ---
 

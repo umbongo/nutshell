@@ -58,4 +58,8 @@ long ssh_kbd_rearm_ms(long long entry_s, long long now_s, long limit_ms);
 
 #define NETWORK_FAILURE_TIMEOUT_MS ((uint32_t)90000u)
 
+/* SSH keepalive interval (s) of an interactive session; while input is
+ * unanswered it drops to INPUT_STALL_PROBE_S (src/core/input_stall.h). */
+#define SSH_KEEPALIVE_IDLE_S 30
+
 #endif
