@@ -936,8 +936,8 @@ int test_ais_tier_for_unlisted_enum_is_strictest(void)
     AiSettingValue nowhere = vi(-1);
     snprintf(nowhere.s, sizeof nowhere.s, "somewhere-else");
     ASSERT_EQ(tier("voice_speech_engine", &sp1, &nowhere), AIS_TIER_C);
-    AiSettingValue far = vi(99);
-    ASSERT_EQ(tier("voice_speech_engine", &sp1, &far), AIS_TIER_C);
+    AiSettingValue beyond = vi(99);
+    ASSERT_EQ(tier("voice_speech_engine", &sp1, &beyond), AIS_TIER_C);
     /* no direction given: the same */
     const AiSettingEntry *e = ai_settings_find("voice_speech_engine");
     ASSERT_EQ(ai_settings_tier_for(e, NULL, NULL), AIS_TIER_C);
