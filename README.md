@@ -705,14 +705,14 @@ telnet tabs.
 A connected SSH tab whose server stops answering says so. If you type or paste
 and nothing at all comes back for 6 seconds, the tab shows its warning dot and
 the tooltip reads `No response from the server for N s`; the dot clears the
-moment anything arrives. After 20 seconds the session disconnects: the terminal shows
-`[Connection timed out]` and the tab stays, marked disconnected. About 1.5
+moment anything arrives. After 20 seconds the session disconnects: the terminal
+shows `[Connection timed out]` and the tab stays, marked disconnected. About 1.5
 seconds after a keystroke goes unanswered Nutshell starts sending an SSH
 keepalive every 2 seconds instead of every 30, and the server answers it even
 when the program in the session prints nothing, so a password prompt or a long
 silent command raises no warning. A paste the server is not accepting keeps the
-existing stall warning instead of the 20 second timeout. A session you have not typed into still disconnects after 90
-seconds without any traffic from the server.
+stall warning instead, with no 20 second timeout. A session you have not typed
+into still disconnects after 90 seconds without any traffic from the server.
 
 ---
 

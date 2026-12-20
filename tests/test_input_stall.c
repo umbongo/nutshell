@@ -195,14 +195,33 @@ int test_input_stall_timeout_suppressed_while_queued(void)
 {
     TEST_BEGIN();
     InputStall st; input_stall_init(&st);
+    /* Warning already shown when output queues: no timeout while queued. */
     (void)input_stall_note_write(&st, 0, 0);
-    ASSERT_EQ(walk(&st, 0, INPUT_STALL_WARN_MS, 0, 1), INPUT_STALL_BEGIN);
+    ASSERT_EQ(walk(&st, 0, INPUT_STALL_WARN_MS, 0, 0), INPUT_STALL_BEGIN);
     ASSERT_EQ(walk(&st, INPUT_STALL_WARN_MS,
                    INPUT_STALL_TIMEOUT_MS - INPUT_STALL_WARN_MS, 0, 1), INPUT_STALL_NONE);
     ASSERT_EQ(st.armed, 1);                 /* no timeout: the write stall owns it */
     ASSERT_EQ(st.shown, 1);
     ASSERT_EQ(input_stall_step(&st, INPUT_STALL_TIMEOUT_MS + 500, 0, 1), INPUT_STALL_NONE);
     ASSERT_EQ(input_stall_step(&st, INPUT_STALL_TIMEOUT_MS + 1000, 0, 0), INPUT_STALL_TIMEOUT);
+    TEST_END();
+}
+
+int test_input_stall_queued_before_warning_restarts_silence(void)
+{
+    TEST_BEGIN();
+    InputStall st; input_stall_init(&st);
+    (void)input_stall_note_write(&st, 0, 0);
+    /* Queued for 30 s from the start: never warns, never times out. */
+    ASSERT_EQ(walk(&st, 0, 30000, 0, 1), INPUT_STALL_NONE);
+    ASSERT_EQ(st.armed, 1);
+    ASSERT_EQ(st.shown, 0);
+    /* The queue empties at 30000: the silence counts from there. */
+    ASSERT_EQ(walk(&st, 30000, INPUT_STALL_WARN_MS - 1, 0, 0), INPUT_STALL_NONE);
+    ASSERT_EQ(input_stall_step(&st, 30000 + INPUT_STALL_WARN_MS, 0, 0), INPUT_STALL_BEGIN);
+    ASSERT_EQ(walk(&st, 30000 + INPUT_STALL_WARN_MS,
+                   INPUT_STALL_TIMEOUT_MS - INPUT_STALL_WARN_MS - 1, 0, 0), INPUT_STALL_NONE);
+    ASSERT_EQ(input_stall_step(&st, 30000 + INPUT_STALL_TIMEOUT_MS, 0, 0), INPUT_STALL_TIMEOUT);
     TEST_END();
 }
 

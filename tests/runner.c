@@ -1823,6 +1823,7 @@ int test_input_stall_gap_guard_keeps_shown(void);
 int test_input_stall_write_after_bytes_rearms(void);
 int test_input_stall_write_after_bytes_while_shown_keeps_start(void);
 int test_input_stall_timeout_suppressed_while_queued(void);
+int test_input_stall_queued_before_warning_restarts_silence(void);
 int test_input_stall_byte_on_timeout_tick_is_not_timeout(void);
 int test_input_stall_keepalive_grace_wraps(void);
 int test_tabmgr_add_reused_slot_is_clean(void);
@@ -8556,6 +8557,7 @@ int main(void) {
     failed += test_input_stall_write_after_bytes_rearms();
     failed += test_input_stall_write_after_bytes_while_shown_keeps_start();
     failed += test_input_stall_timeout_suppressed_while_queued();
+    failed += test_input_stall_queued_before_warning_restarts_silence();
     failed += test_input_stall_byte_on_timeout_tick_is_not_timeout();
     failed += test_input_stall_keepalive_grace_wraps();
     failed += test_tabmgr_add_reused_slot_is_clean();

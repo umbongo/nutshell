@@ -48,6 +48,10 @@ InputStallEvent input_stall_step(InputStall *st, unsigned long now, uint64_t rx_
      * so the silence so far proves nothing. */
     if (elapsed_ms(now, st->last_step_tick) > INPUT_STALL_GAP_MS)
         st->start_tick = now;
+    /* Output still queued and no warning yet: the write-stall warning owns
+     * this, and the silence counts from when the queue empties. */
+    if (out_queued && !st->shown)
+        st->start_tick = now;
     st->last_step_tick = now;
     const unsigned long silent = elapsed_ms(now, st->start_tick);
     /* Queued output is the write-stall warning's case, not ours. */
