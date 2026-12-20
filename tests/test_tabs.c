@@ -658,8 +658,9 @@ int test_tabmgr_unanswered_flag_and_status(void)
     ASSERT_EQ(tabmgr_get_unanswered(&m, 0), (unsigned long)0);
     tabmgr_set_unanswered(&m, 0, 6000);
     ASSERT_EQ(tabmgr_get_unanswered(&m, 0), 6000UL);
-    tabmgr_set_unanswered(&m, 99, 6000);        /* bad index ignored */
+    tabmgr_set_unanswered(&m, 99, 7000);        /* bad index ignored */
     ASSERT_EQ(tabmgr_get_unanswered(&m, 0), 6000UL);   /* index 0 unchanged */
+    ASSERT_EQ(tabmgr_get_unanswered(&m, 99), (unsigned long)0);
     tabmgr_set_unanswered(&m, 0, 0);
     ASSERT_EQ(tabmgr_get_unanswered(&m, 0), (unsigned long)0);
     tabmgr_set_unanswered(&m, 0, 6000);

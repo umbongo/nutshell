@@ -91,7 +91,7 @@ int test_input_stall_timeout_exactly_at_limit(void)
     TEST_END();
 }
 
-int test_input_stall_timeout_without_begin(void)
+int test_input_stall_late_step_restarts_silence(void)
 {
     TEST_BEGIN();
     InputStall st; input_stall_init(&st);
@@ -203,7 +203,16 @@ int test_input_stall_timeout_suppressed_while_queued(void)
     ASSERT_EQ(st.armed, 1);                 /* no timeout: the write stall owns it */
     ASSERT_EQ(st.shown, 1);
     ASSERT_EQ(input_stall_step(&st, INPUT_STALL_TIMEOUT_MS + 500, 0, 1), INPUT_STALL_NONE);
-    ASSERT_EQ(input_stall_step(&st, INPUT_STALL_TIMEOUT_MS + 1000, 0, 0), INPUT_STALL_TIMEOUT);
+    /* The queue empties at 21000: the warning stays, and the server gets
+     * TIMEOUT - WARN more ms to answer before the session closes. */
+    const unsigned long drained = INPUT_STALL_TIMEOUT_MS + 1000;
+    ASSERT_EQ(input_stall_step(&st, drained, 0, 0), INPUT_STALL_NONE);
+    ASSERT_EQ(st.shown, 1);
+    ASSERT_EQ(input_stall_silent_ms(&st, drained), (unsigned long)INPUT_STALL_WARN_MS);
+    ASSERT_EQ(walk(&st, drained, INPUT_STALL_TIMEOUT_MS - INPUT_STALL_WARN_MS - 1, 0, 0),
+              INPUT_STALL_NONE);
+    ASSERT_EQ(input_stall_step(&st, drained + INPUT_STALL_TIMEOUT_MS - INPUT_STALL_WARN_MS, 0, 0),
+              INPUT_STALL_TIMEOUT);
     TEST_END();
 }
 
@@ -248,7 +257,7 @@ int test_input_stall_keepalive_per_state(void)
     ASSERT_EQ(input_stall_keepalive_s(&st, 1000 + INPUT_STALL_PROBE_AFTER_MS - 1, 30), 30);
     ASSERT_EQ(input_stall_keepalive_s(&st, 1000 + INPUT_STALL_PROBE_AFTER_MS, 30),
               INPUT_STALL_PROBE_S);
-    (void)walk(&st, 1000, 7000, 0, 0);                    /* shown: still probing */
+    ASSERT_EQ(walk(&st, 1000, INPUT_STALL_WARN_MS, 0, 0), INPUT_STALL_BEGIN);   /* shown at 7000 */
     ASSERT_EQ(input_stall_keepalive_s(&st, 8000, 30), INPUT_STALL_PROBE_S);
     (void)input_stall_step(&st, 8100, 1, 0);              /* byte back */
     ASSERT_EQ(input_stall_keepalive_s(&st, 8200, 30), 30);
@@ -277,5 +286,23 @@ int test_input_stall_null_safe(void)
     ASSERT_EQ(input_stall_step(NULL, 0, 0, 0), INPUT_STALL_NONE);
     ASSERT_EQ(input_stall_keepalive_s(NULL, 0, 30), 30);
     ASSERT_EQ(input_stall_silent_ms(NULL, 5), 0UL);
+    TEST_END();
+}
+
+int test_input_stall_shown_skips_grace(void)
+{
+    TEST_BEGIN();
+    InputStall st; input_stall_init(&st);
+    (void)input_stall_note_write(&st, 0, 0);
+    /* Queued and not shown: the silence restarts each step, so no probing. */
+    ASSERT_EQ(walk(&st, 0, 3000, 0, 1), INPUT_STALL_NONE);
+    ASSERT_EQ(input_stall_keepalive_s(&st, 3000, 30), 30);
+    ASSERT_EQ(walk(&st, 3000, INPUT_STALL_WARN_MS, 0, 0), INPUT_STALL_BEGIN);
+    /* A gap while shown restarts the silence but keeps probing at once. */
+    const unsigned long late = 3000 + INPUT_STALL_WARN_MS + 5000;
+    ASSERT_EQ(input_stall_step(&st, late, 0, 0), INPUT_STALL_NONE);
+    ASSERT_EQ(st.shown, 1);
+    ASSERT_EQ(input_stall_silent_ms(&st, late), 0UL);
+    ASSERT_EQ(input_stall_keepalive_s(&st, late, 30), INPUT_STALL_PROBE_S);
     TEST_END();
 }

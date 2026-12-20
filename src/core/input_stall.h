@@ -42,6 +42,7 @@ typedef struct {
     unsigned long start_tick;
     unsigned long last_step_tick;
     uint64_t      rx_mark;
+    int           queued;   /* the last step saw output queued */
 } InputStall;
 
 void            input_stall_init(InputStall *st);

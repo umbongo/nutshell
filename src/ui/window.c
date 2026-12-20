@@ -6089,8 +6089,8 @@ static LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lPara
                              * written with no byte back -- echo, output or a
                              * keepalive reply -- warns after INPUT_STALL_WARN_MS
                              * and closes the session after INPUT_STALL_TIMEOUT_MS.
-                             * While armed the keepalive runs at 2 s so the server
-                             * answers within a round trip. */
+                             * Once armed for 1.5 s the keepalive runs at 2 s so the
+                             * server answers within a round trip. */
                             if (poll_rc != -2 && s->io.ctx && s->ssh) {
                                 const unsigned long now_ul = (unsigned long)now_tick;
                                 const unsigned long silent_ms =
@@ -6129,8 +6129,13 @@ static LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lPara
                                     if (s == g_active_session) hide_ai_panel(hwnd);
                                 } else {
                                     if (tidx_in >= 0) {
+                                        /* After the step: a gap restart moves the start, and 0
+                                         * would turn the dot off while the warning is shown. */
+                                        const unsigned long shown_ms =
+                                            input_stall_silent_ms(&s->input_stall, now_ul);
                                         if (s->input_stall.shown)
-                                            tabs_set_unanswered(g_hwndTabs, tidx_in, silent_ms);
+                                            tabs_set_unanswered(g_hwndTabs, tidx_in,
+                                                                shown_ms ? shown_ms : 1UL);
                                         else if (iev == INPUT_STALL_END)
                                             tabs_set_unanswered(g_hwndTabs, tidx_in, 0);
                                     }
@@ -6148,17 +6153,15 @@ static LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lPara
                              * we just need to give it CPU time. */
                             if (now_tick - s->last_keepalive_tick >= 1000u) {
                                 int next_secs = 0;
-                                /* Skip while a packet is half sent: libssh2 would finish it
-                                 * in place of the keepalive and the write's retry could resend. */
-                                const int blocked_out = s->ssh && s->ssh->session &&
-                                    (libssh2_session_block_directions(s->ssh->session) &
-                                     LIBSSH2_SESSION_BLOCK_OUTBOUND) != 0;
-                                if (!blocked_out) {
-                                    if (s->ssh && s->ssh->session)
-                                        libssh2_keepalive_send(s->ssh->session,
-                                                               &next_secs);
-                                    s->last_keepalive_tick = now_tick;
-                                }
+                                /* Called even while a packet is half sent: libssh2 then
+                                 * returns EAGAIN for a different packet and leaves the
+                                 * pending one alone, and a pending keepalive can only be
+                                 * finished by this call, so skipping it could wedge the
+                                 * outbound side (libssh2 1.11 transport.c send_existing). */
+                                if (s->ssh && s->ssh->session)
+                                    libssh2_keepalive_send(s->ssh->session,
+                                                           &next_secs);
+                                s->last_keepalive_tick = now_tick;
                             }
 
                             /* Network-failure rail: no socket bytes at all

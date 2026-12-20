@@ -43,9 +43,12 @@ SSH sessions only: telnet and the local shell are unchanged.
    once the check has been armed for `INPUT_STALL_PROBE_AFTER_MS` (1500 ms), so
    a typing burst whose echo returns at once sends nothing extra. The poll
    loop's once-a-second `libssh2_keepalive_send()` then probes about 2 s after
-   the keystroke and every 2 s after that. Disarming restores 30 s. The call is
-   skipped while libssh2 is blocked outbound (a half-sent packet), and retried
-   on the next tick. No other code sends anything.
+   the keystroke and every 2 s after that. Disarming restores 30 s. Once the
+   warning shows there is no grace, so a gap restart (item 4) does not pause
+   probing. The call is made even while libssh2 is blocked outbound: libssh2
+   1.11 returns EAGAIN for a different packet and leaves the pending one alone,
+   and a pending keepalive can only be finished by this call, so skipping it
+   could wedge the outbound side. No other code sends anything.
 3. **Disarm on any byte.** When `bytes_read_total` moves, the check disarms:
    echo, program output or a keepalive reply all prove the link is alive.
    A password prompt costs one probe; a slow typist re-arms at most once per
@@ -66,7 +69,9 @@ SSH sessions only: telnet and the local shell are unchanged.
    (`[Connection timed out]`, `session_close_io()`, `TAB_DISCONNECTED`, the AI
    panel detached). The 90 s network rail stays for idle sessions.
    No timeout while the session's outgoing queue is non-empty: the write-stall
-   warning owns that case, and the machine stays armed.
+   warning owns that case, and the machine stays armed. With no warning yet the
+   silence counts from when the queue empties; with the warning shown, the queue
+   emptying keeps it shown and gives the server another 14 s to answer.
 
 Events are logged at WARN so they reach the log with debugging off:
 `ssh.input_stall.begin silent_ms=N` (the warning shows),
