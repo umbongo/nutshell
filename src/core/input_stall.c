@@ -59,7 +59,8 @@ InputStallEvent input_stall_step(InputStall *st, unsigned long now, uint64_t rx_
             st->start_tick = now;
     } else if (st->queued) {
         st->queued = 0;
-        if (st->shown)
+        /* Only ever more time: a gap restart may have left more than this. */
+        if (st->shown && elapsed_ms(now, st->start_tick) > INPUT_STALL_WARN_MS)
             st->start_tick = (unsigned long)(uint32_t)(now - INPUT_STALL_WARN_MS);
     }
     st->last_step_tick = now;

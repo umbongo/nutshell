@@ -71,7 +71,9 @@ SSH sessions only: telnet and the local shell are unchanged.
    No timeout while the session's outgoing queue is non-empty: the write-stall
    warning owns that case, and the machine stays armed. With no warning yet the
    silence counts from when the queue empties; with the warning shown, the queue
-   emptying keeps it shown and gives the server another 14 s to answer.
+   emptying keeps it shown and gives the server another 14 s to answer (never
+   less time than it already had). The tooltip's seconds and the timeout's
+   `silent_ms` then count from that new start, not from the keystroke.
 
 Events are logged at WARN so they reach the log with debugging off:
 `ssh.input_stall.begin silent_ms=N` (the warning shows),
