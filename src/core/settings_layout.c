@@ -22,8 +22,9 @@ static const SettingsNavEntry NAV_TABLE[] = {
     { SETTINGS_PAGE_AI_BEHAVIOUR, 1, 0, "Behaviour" },
     { SETTINGS_PAGE_VOICE,        1, 0, "Voice" },
     { SETTINGS_PAGE_AI_WEB,       1, 0, "Web Access" },
-    { SETTINGS_PAGE_DEBUG,        0, 0, "Debugging" },
-    { SETTINGS_PAGE_ABOUT,        0, 0, "About" },
+    { SETTINGS_PAGE_NONE,         0, 1, "Help" },
+    { SETTINGS_PAGE_DEBUG,        1, 0, "Debugging" },
+    { SETTINGS_PAGE_ABOUT,        1, 0, "About" },
 };
 
 #define NAV_TABLE_COUNT ((int)(sizeof(NAV_TABLE) / sizeof(NAV_TABLE[0])))
@@ -40,7 +41,7 @@ void settings_metrics_init(SettingsMetrics *m, int dpi)
     m->gap        = ns_scale(10, dpi);
     m->row_h      = ns_scale(30, dpi);
     m->ctrl_h     = ns_scale(22, dpi);
-    m->nav_item_h = ns_scale(22, dpi);
+    m->nav_item_h = ns_scale(SZ_CTRL_H - SP_XS, dpi);
     m->btnbar_h   = ns_scale(56, dpi);
     m->btn_w      = ns_scale(82, dpi);
     m->btn_h      = ns_scale(26, dpi);
@@ -51,7 +52,7 @@ void settings_metrics_init(SettingsMetrics *m, int dpi)
      * at whatever DPI we scaled to — derive the floor rather than trust a
      * fixed base value to stay ahead of the nav list as it grows. */
     int suggested_min_h = ns_scale(420, dpi);
-    int nav_list_h = m->pad * 2 + m->nav_item_h * settings_nav_count();
+    int nav_list_h = m->pad * 2 + settings_nav_list_h(m);
     int required_min_h = nav_list_h + m->btnbar_h;
     m->min_h = (suggested_min_h > required_min_h) ? suggested_min_h : required_min_h;
 }
@@ -85,6 +86,50 @@ const char *settings_page_title(int page_id)
         case SETTINGS_PAGE_ABOUT:        return "About";
         default:                         return NULL;
     }
+}
+
+int settings_nav_row_h(const SettingsMetrics *m, int index)
+{
+    const SettingsNavEntry *e = settings_nav_at(index);
+    if (!m || !e) return 0;
+    /* A header after the first sits SP_SM lower: the gap between groups. */
+    return m->nav_item_h + ((e->is_header && index > 0) ? ns_scale(SP_SM, m->dpi) : 0);
+}
+
+int settings_nav_list_h(const SettingsMetrics *m)
+{
+    int h = 0;
+    for (int i = 0; i < NAV_TABLE_COUNT; i++) h += settings_nav_row_h(m, i);
+    return h;
+}
+
+int settings_nav_indent(int index, int dpi)
+{
+    const SettingsNavEntry *e = settings_nav_at(index);
+    if (!e) return 0;
+    return ns_scale(SP_SM + ((e->depth > 0) ? SP_LG : 0), dpi);
+}
+
+int settings_nav_step(int index, int dir)
+{
+    if (index < 0 || index >= NAV_TABLE_COUNT || dir == 0) return -1;
+    int step = (dir > 0) ? 1 : -1;
+    for (int i = index + step; i >= 0 && i < NAV_TABLE_COUNT; i += step)
+        if (!NAV_TABLE[i].is_header) return i;
+    return -1;
+}
+
+int settings_nav_resolve(int index, int dir)
+{
+    if (index >= 0 && index < NAV_TABLE_COUNT && !NAV_TABLE[index].is_header)
+        return index;
+    int step = (dir < 0) ? -1 : 1;
+    for (int pass = 0; pass < 2; pass++) {
+        for (int i = index; i >= 0 && i < NAV_TABLE_COUNT; i += step)
+            if (!NAV_TABLE[i].is_header) return i;
+        step = -step;
+    }
+    return settings_nav_first_page();
 }
 
 int settings_nav_index_of_page(int page_id)

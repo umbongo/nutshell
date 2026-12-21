@@ -37,7 +37,7 @@ enum {
 
 typedef struct {
     int         page_id;   /* SETTINGS_PAGE_* , or SETTINGS_PAGE_NONE for a header */
-    int         depth;     /* 0 = header or standalone page, 1 = child page */
+    int         depth;     /* 0 = header, 1 = a page under its header */
     int         is_header; /* 1 = non-selectable group label */
     const char *label;     /* display text */
 } SettingsNavEntry;
@@ -69,6 +69,23 @@ const SettingsNavEntry *settings_nav_at(int index);   /* NULL if out of range */
 
 /* Display title for a page, e.g. "General > Appearance". NULL if out of range. */
 const char *settings_page_title(int page_id);
+
+/* Height of nav row `index` (0 if out of range): nav_item_h, plus SP_SM above
+ * every header but the first. settings_nav_list_h is the sum over all rows. */
+int settings_nav_row_h(const SettingsMetrics *m, int index);
+int settings_nav_list_h(const SettingsMetrics *m);
+
+/* Left edge of nav row `index`'s text, in px at `dpi`: a header sits SP_SM in,
+ * a page SP_LG further. 0 if out of range. */
+int settings_nav_indent(int index, int dpi);
+
+/* The next selectable (page) row after `index` in direction dir (>0 down,
+ * <0 up), skipping headers; -1 at the end of the list or for a bad index. */
+int settings_nav_step(int index, int dir);
+
+/* Land a selection on a page: `index` itself if it is one, else the nearest
+ * page in direction dir, else the nearest the other way. */
+int settings_nav_resolve(int index, int dir);
 
 /* Index into the nav list for a page id, or -1. */
 int settings_nav_index_of_page(int page_id);
