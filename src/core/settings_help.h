@@ -68,6 +68,13 @@ typedef struct {
 const SettingsHelp *settings_help_get(int id);          /* NULL out of range */
 const SettingsHelp *settings_help_table(size_t *count); /* dialog order */
 
+/* The hint shown under the control: one sentence, at most SETTINGS_HELP_SHORT_MAX
+ * characters, ASCII, no newline, no trailing full stop. "" when the entry has
+ * none (the label says it all, or it is an action / read-only line) and for an
+ * id out of range. Never NULL. */
+#define SETTINGS_HELP_SHORT_MAX 90
+const char *settings_help_short(int id);
+
 /* The warning line under Auto-connect at startup (security review M1): shown
  * only while the box is ticked. The text lives here, in one place. */
 int         settings_autoconnect_warning_visible(int ticked);

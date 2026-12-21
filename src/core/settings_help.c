@@ -1052,6 +1052,91 @@ static const SettingsHelp k_help[SH_COUNT] = {
 
 #undef E
 
+/* The one-line hints shown under a control: one sentence of at most 90
+ * characters, no trailing full stop. A setting whose label already says it
+ * all, and every action and read-only line, has none (NULL). The long text
+ * above stays the tooltip and the F1 page. */
+static const char *const k_short[SH_COUNT] = {
+    [SH_COLOUR_SCHEME] = "Applies to the terminal, tabs, menus, AI panel and dialogs",
+    [SH_TERMINAL_FONT] = "Only installed fonts from Nutshell's list are offered",
+    [SH_FONT_SIZE] = "In points; Ctrl+= and Ctrl+- zoom through the same sizes",
+    [SH_AI_FONT] = "Used for code blocks and commands in the AI panel",
+    [SH_SCROLLBACK] = "100 to 50,000 lines; memory is used only as lines are kept",
+    [SH_PASTE_DELAY] = "0 to 5,000 ms between pasted lines; raise it for slow consoles",
+    [SH_PASTE_CONFIRM] = "Control characters are stripped from every paste either way",
+    [SH_CLEAR_SCROLLBACK] = "Off keeps the history: clear then blanks only the screen",
+    [SH_RCLICK_PASTE] = "Holding the button first means a stray click cannot paste",
+    [SH_LOG_DIR] = "Leave empty to use the folder nutshell.exe is in",
+    [SH_LOG_FORMAT] = "%Y year, %m month, %d day, %H hour, %M minute, %S second",
+    [SH_SSH_IDLE] = "0 to 10,080 minutes; 0 never disconnects",
+    [SH_SESSION_MGR_STARTUP] = "Not opened when auto-connect or the command line starts a session",
+    [SH_AUTOCONNECT] = "Connects without asking, so keep it off unless you need it",
+    [SH_AI_ENABLE] = "While off, the assistant makes no network requests",
+    [SH_AI_PROVIDER] = "Changing the provider clears Model",
+    [SH_AI_KEY] = "Stored encrypted; only your Windows account can read it",
+    [SH_AI_MODEL] = "Leave empty to use the provider's default model",
+    [SH_AI_BASE_URL] = "Use https; shown only for the custom provider",
+    [SH_AI_CONTEXT_LINES] = "1 to 50,000 latest terminal lines, read with every message",
+    [SH_AI_SYSTEM_NOTES] = "Sent with every conversation; up to 2,559 characters",
+    [SH_AI_MARKDOWN] = "Untick to see the raw text with its markdown symbols",
+    [SH_AI_FULLSCREEN_TYPING] = "Untick it if vim shows a line that looks like a shell prompt",
+    [SH_AI_POLICY_ALLOWED] = "Commands above this level are blocked and shown as held",
+    [SH_AI_POLICY_AUTO] = "Commands up to the Allowed level then run without asking",
+    [SH_AI_TOOL_TIMEOUT] = "15 to 3,600 seconds; 0 waits until you answer",
+    [SH_AI_TOOL_ROUNDS] = "1 to 20 rounds in a row while Auto-approve covers them",
+    [SH_AI_SETTINGS_TOOL] = "Changes that let it do more always ask you first",
+    [SH_VOICE_ENABLE] = "Needs the AI assistant; audio is sent only for a recording you start",
+    [SH_VOICE_STT_USE_AI] = "Sends your recording to the assistant's provider with its key",
+    [SH_VOICE_STT_PROVIDER] = "Changing it refills the Model list",
+    [SH_VOICE_STT_KEY] = "Stored encrypted for your Windows user and sent only to this provider",
+    [SH_VOICE_STT_URL] = "A base URL such as https://host/v1, not a full endpoint",
+    [SH_VOICE_STT_MODEL] = "Leave empty to use the provider's default model",
+    [SH_VOICE_STT_LIVE_MODEL] = "Shown only for OpenAI and Mistral",
+    [SH_VOICE_LANGUAGE] = "Auto-detect is weakest on short commands",
+    [SH_VOICE_LANGUAGE_OTHER] = "A two-letter ISO 639-1 code such as cy, or the English name",
+    [SH_VOICE_DEVICE] = "Windows default follows whatever Windows uses",
+    [SH_VOICE_MIC_GAIN] = "-12 to 30 dB, in Nutshell only; aim for Good on the meter",
+    [SH_VOICE_PTT_KEY] = "Choose Other to type a key name such as F7 or Pause",
+    [SH_VOICE_PTT_KEY_OTHER] = "F1 to F24 (not F10 or F11), Pause, Scroll Lock or Insert",
+    [SH_VOICE_PTT_MODE] = "Toggle records from one press to the next; Hold records while held",
+    [SH_VOICE_MIC_DELAY] = "0 to 400 ms the key is held before the microphone opens",
+    [SH_VOICE_AUTO_SEND] = "When off, your words wait in the message box for you to send",
+    [SH_VOICE_MODE] = "Dictation fills the message box; Conversation sends each turn itself",
+    [SH_VOICE_PAUSE] = "0.5 to 3 seconds of silence before sending in Conversation mode",
+    [SH_VOICE_MUTE_SPEAKING] = "Stops the assistant's own voice from interrupting it",
+    [SH_VOICE_SPEECH] = "Windows speech uses a voice installed on this PC",
+    [SH_VOICE_TTS_PROVIDER] = "Each provider needs its own account and key",
+    [SH_VOICE_TTS_URL] = "The reply text and the speech key go to this server",
+    [SH_VOICE_TTS_BASE] = "Change it for another region or a proxy",
+    [SH_VOICE_TTS_KEY] = "Shown only when the provider differs from speech-to-text",
+    [SH_VOICE_AI_VOICE] = "You can type a voice name that is not in the list",
+    [SH_VOICE_AI_MODEL] = "Empty means the provider's default; Custom needs one",
+    [SH_VOICE_AI_STYLE] = "Sent as instructions, for example a calm British accent",
+    [SH_AI_WEB_FETCH] = "Each fetch asks on a card unless Auto-approve is on",
+    [SH_AI_SEARCH] = "None removes the web_search tool",
+    [SH_AI_SEARCH_URL] = "Shown only for Custom; the search words are added as q=",
+    [SH_AI_MAX_RESULTS] = "1 to 20 results per query; each is added to the conversation",
+    [SH_DBG_ENABLE] = "Unticked, only errors and warnings are written",
+    [SH_DBG_LEVEL_RENDER] = "Use Trace for a display fault such as text that does not redraw",
+    [SH_DBG_LEVEL_TERM] = "Use Trace with Include terminal content when output looks wrong",
+    [SH_DBG_LEVEL_AI] = "Raise it when a reply stalls or a tool call misbehaves",
+    [SH_DBG_LEVEL_SSH] = "Raise it when a connection fails, hangs or drops",
+    [SH_DBG_LEVEL_SHELL] = "Raise it when a local tab will not start or closes on its own",
+    [SH_DBG_LEVEL_GENERAL] = "Raise it when something goes wrong outside a tab",
+    [SH_DBG_RECORDER] = "Keeps the last few minutes in memory; Ctrl+Shift+M writes them out",
+    [SH_DBG_SCREENSHOT] = "A PNG of the Nutshell window; look at it before sharing the folder",
+    [SH_DBG_CONTENT] = "Also records terminal text, AI commands, chat text and host names",
+    [SH_DBG_FOLDER] = "A relative path is relative to nutshell.exe's folder",
+    [SH_DBG_MAX_FILE] = "1 to 100 MB; a new file starts when this size is reached",
+    [SH_DBG_MAX_TOTAL] = "5 to 5,000 MB; the oldest log files are deleted past it",
+};
+
+const char *settings_help_short(int id)
+{
+    if (id < 0 || id >= (int)SH_COUNT) return "";
+    return k_short[id] ? k_short[id] : "";
+}
+
 const SettingsHelp *settings_help_get(int id)
 {
     if (id < 0 || id >= (int)SH_COUNT) return NULL;

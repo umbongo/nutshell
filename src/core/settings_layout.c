@@ -250,6 +250,7 @@ void settings_row_layout(const SettingsMetrics *m, int row, int usable_w,
     g->extra = g->ctrl;
     g->extra.w = 0;
     g->extra2 = g->extra;
+    g->rule.x = g->rule.y = g->rule.w = g->rule.h = 0;
 
     int w2 = spec->extra2_w > 0 ? ns_scale(spec->extra2_w, m->dpi) : 0;
     int we = (spec->extra_w > 0 && !spec->extra_off) ? ns_scale(spec->extra_w, m->dpi) : 0;
@@ -296,6 +297,162 @@ int settings_page_height(int rows, const SettingsMetrics *m)
     if (!m) return 0;
     if (rows < 0) rows = 0;
     return m->pad * 2 + rows * m->row_h;
+}
+
+/* ---- Row kinds -------------------------------------------------------------
+ * See settings_layout.h. All the vertical sizes come from the SP_* / SZ_*
+ * grid, scaled at m->dpi; the field pitch is still m->row_h so a page that
+ * only holds fields lays out as it always has. */
+
+#define SROW_LINES_MAX 20
+
+static int row_lines(SettingsRowKind kind, int lines)
+{
+    if (kind == SROW_HINT) return lines < 2 ? 1 : 2;
+    if (kind == SROW_FIELD || kind == SROW_WIDE) {
+        if (lines < 1) return 1;
+        return lines > SROW_LINES_MAX ? SROW_LINES_MAX : lines;
+    }
+    return 1;
+}
+
+/* Gap below a control inside its row's slot: the control is centred. */
+static int row_vpad(const SettingsMetrics *m)
+{
+    int v = (m->row_h - m->ctrl_h) / 2;
+    return v < 0 ? 0 : v;
+}
+
+/* Where a hint's first line starts, relative to its slot's top: SP_XS under
+ * the previous row's control, which ends row_vpad above that slot's top. */
+static int hint_offset(const SettingsMetrics *m)
+{
+    return ns_scale(SP_XS, m->dpi) - row_vpad(m);
+}
+
+int settings_kind_height(const SettingsMetrics *m, SettingsRowKind kind, int lines)
+{
+    if (!m) return 0;
+    int n = row_lines(kind, lines);
+    switch (kind) {
+        case SROW_TITLE:
+            return ns_scale(SZ_CTRL_H, m->dpi) + ns_scale(SZ_TAG_H, m->dpi);
+        case SROW_SECTION:
+            return ns_scale(SP_XL, m->dpi) + ns_scale(SP_XL, m->dpi) + ns_scale(SP_SM, m->dpi);
+        case SROW_FIELD:
+        case SROW_CHECK:
+        case SROW_WIDE:
+            return m->row_h + (n - 1) * m->ctrl_h;
+        case SROW_HINT: {
+            int h = hint_offset(m) + n * ns_scale(SP_LG, m->dpi) + ns_scale(SP_XS, m->dpi);
+            return h < 0 ? 0 : h;
+        }
+        default:
+            return 0;
+    }
+}
+
+int settings_page_row_top(const SettingsMetrics *m, const SettingsPageRow *rows,
+                          int n, int index)
+{
+    if (!m) return 0;
+    int y = m->pad;
+    if (!rows || n <= 0) return y;
+    if (index > n) index = n;
+    for (int i = 0; i < index; i++)
+        y += settings_kind_height(m, rows[i].kind, rows[i].lines);
+    return y;
+}
+
+int settings_page_rows_height(const SettingsMetrics *m, const SettingsPageRow *rows, int n)
+{
+    if (!m) return 0;
+    return settings_page_row_top(m, rows, n, n) + m->pad;
+}
+
+int settings_label_col_w(const SettingsMetrics *m, int usable_w)
+{
+    if (!m) return 0;
+    int lw = m->label_w;
+    int avail = usable_w - 2 * m->pad - m->gap;
+    int min_ctrl = ns_scale(160, m->dpi);
+    if (avail - lw < min_ctrl) lw = avail - min_ctrl;
+    int floor_w = ns_scale(96, m->dpi);
+    if (lw < floor_w) lw = floor_w;
+    if (lw > m->label_w) lw = m->label_w;
+    return lw;
+}
+
+void settings_page_row_geom(const SettingsMetrics *m, const SettingsPageRow *rows,
+                            int n, int index, int usable_w, int y_offset,
+                            SettingsRowGeom *g)
+{
+    if (!m || !rows || !g || index < 0 || index >= n) return;
+    const SettingsPageRow *r = &rows[index];
+    int lines = row_lines(r->kind, r->lines);
+    int top = settings_page_row_top(m, rows, n, index) - y_offset;
+    int full_w = usable_w - 2 * m->pad;
+    if (full_w < 0) full_w = 0;
+
+    SettingsRowGeom z;
+    z.label.x = z.label.y = z.label.w = z.label.h = 0;
+    z.ctrl = z.extra = z.extra2 = z.rule = z.label;
+    *g = z;
+
+    SettingsMetrics mm = *m;
+    mm.label_w = settings_label_col_w(m, usable_w);
+    int ctrl_x = m->pad + mm.label_w + m->gap;
+    int ctrl_w = usable_w - ctrl_x - m->pad;
+    if (ctrl_w < 0) ctrl_w = 0;
+
+    switch (r->kind) {
+        case SROW_TITLE:
+            g->label.x = m->pad;
+            g->label.y = top;
+            g->label.w = full_w;
+            g->label.h = ns_scale(SZ_CTRL_H, m->dpi);
+            g->ctrl.x = m->pad;
+            g->ctrl.y = top + g->label.h;
+            g->ctrl.w = full_w;
+            g->ctrl.h = ns_scale(SZ_TAG_H, m->dpi);
+            break;
+        case SROW_SECTION: {
+            int xl = ns_scale(SP_XL, m->dpi);
+            g->label.x = m->pad;
+            g->label.y = top + xl;
+            g->label.w = full_w;
+            g->label.h = xl;
+            g->rule.x = m->pad;
+            g->rule.y = g->label.y + (xl - STROKE_HAIRLINE) / 2;
+            g->rule.w = full_w;
+            g->rule.h = STROKE_HAIRLINE;
+            break;
+        }
+        case SROW_FIELD:
+        case SROW_CHECK:
+        case SROW_WIDE: {
+            SettingsRowSpec spec = r->spec;
+            if (r->kind == SROW_WIDE) spec.full_w = 1;
+            /* settings_row_layout puts row 0 at pad - y_offset. */
+            settings_row_layout(&mm, 0, usable_w, m->pad - top, &spec, g);
+            if (lines > 1) g->ctrl.h = lines * m->ctrl_h;
+            if (r->kind != SROW_FIELD) {
+                g->label.x = g->ctrl.x;
+                g->label.w = 0;
+            }
+            break;
+        }
+        case SROW_HINT:
+            g->ctrl.x = ctrl_x;
+            g->ctrl.y = top + hint_offset(m);
+            g->ctrl.w = ctrl_w;
+            g->ctrl.h = lines * ns_scale(SP_LG, m->dpi);
+            g->label.x = ctrl_x;
+            g->label.y = g->ctrl.y;
+            break;
+        default:
+            break;
+    }
 }
 
 /* One axis of the placement: centre a window of `size` in [origin, origin +

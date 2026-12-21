@@ -970,3 +970,90 @@ int test_settings_help_settings_tool_entry(void) {
     }
     TEST_END();
 }
+
+/* ---- Short help (Task 7) ---- */
+
+int test_settings_help_short_shape(void) {
+    TEST_BEGIN();
+    size_t n = 0;
+    const SettingsHelp *t = settings_help_table(&n);
+    int with = 0;
+    for (size_t i = 0; i < n; i++) {
+        const char *s = settings_help_short((int)t[i].id);
+        ASSERT_NOT_NULL(s);
+        if (!s || !*s) continue;
+        with++;
+        size_t len = strlen(s);
+        if (len > SETTINGS_HELP_SHORT_MAX || strchr(s, '\n') || strchr(s, '\r')
+            || s[len - 1] == '.' || s[len - 1] == ' ' || s[0] == ' ' || strstr(s, ". ")
+            || strstr(s, "  "))
+            printf("  bad short help for %s: \"%s\"\n", t[i].name, s);
+        ASSERT_TRUE(len <= SETTINGS_HELP_SHORT_MAX);
+        ASSERT_TRUE(strchr(s, '\n') == NULL && strchr(s, '\r') == NULL);   /* one line */
+        ASSERT_TRUE(s[len - 1] != '.');                                    /* no trailing full stop */
+        ASSERT_TRUE(s[0] != ' ' && s[len - 1] != ' ');
+        ASSERT_TRUE(strstr(s, ". ") == NULL);                              /* one sentence */
+        ASSERT_TRUE(strstr(s, "  ") == NULL);
+        for (size_t k = 0; k < len; k++)
+            ASSERT_TRUE((unsigned char)s[k] >= 0x20 && (unsigned char)s[k] < 0x7f);
+        /* Only a setting carries one; actions and read-only lines do not. */
+        ASSERT_TRUE(t[i].kind == SH_KIND_SETTING);
+        /* It is a hint beside the label, not a copy of it. */
+        ASSERT_TRUE(strcmp(s, t[i].label) != 0);
+    }
+    /* Most settings have one. */
+    ASSERT_TRUE(with >= 60);
+    TEST_END();
+}
+
+int test_settings_help_short_where_the_label_cannot_say_it(void) {
+    TEST_BEGIN();
+    size_t n = 0;
+    const SettingsHelp *t = settings_help_table(&n);
+    for (size_t i = 0; i < n; i++) {
+        const char *s = settings_help_short((int)t[i].id);
+        /* A numeric range is exactly what a label does not say. */
+        if (t[i].kind == SH_KIND_SETTING && (t[i].min != 0 || t[i].max != 0)) {
+            if (!*s) printf("  ranged setting without short help: %s\n", t[i].name);
+            ASSERT_TRUE(*s != '\0');
+        }
+        /* An action or read-only line has no hint. */
+        if (t[i].kind != SH_KIND_SETTING) ASSERT_STR_EQ(s, "");
+    }
+    TEST_END();
+}
+
+int test_settings_help_short_out_of_range_is_empty(void) {
+    TEST_BEGIN();
+    ASSERT_STR_EQ(settings_help_short((int)SH_NONE), "");
+    ASSERT_STR_EQ(settings_help_short((int)SH_COUNT), "");
+    ASSERT_STR_EQ(settings_help_short(-9), "");
+    ASSERT_STR_EQ(settings_help_short((int)SH_SCROLLBACK),
+                  "100 to 50,000 lines; memory is used only as lines are kept");
+    TEST_END();
+}
+
+int test_settings_help_short_ranges_agree_with_the_range(void) {
+    TEST_BEGIN();
+    /* A hint that quotes a range must quote the table's range. */
+    size_t n = 0;
+    const SettingsHelp *t = settings_help_table(&n);
+    for (size_t i = 0; i < n; i++) {
+        const SettingsHelp *e = &t[i];
+        const char *s = settings_help_short((int)e->id);
+        if (!*s || (e->min == 0 && e->max == 0)) continue;
+        if (e->id == SH_VOICE_MIC_GAIN || e->id == SH_VOICE_PAUSE) continue; /* dB / tenths */
+        char a[32], b[32];
+        (void)snprintf(a, sizeof(a), "%d", e->min);
+        (void)snprintf(b, sizeof(b), "%d", e->max);
+        if (strchr(s, '0') == NULL && strchr(s, '1') == NULL) continue;
+        /* the thousands-separated form, as the long text writes it */
+        char bt[32], at[32];
+        fmt_thousands(e->min, at, sizeof(at));
+        fmt_thousands(e->max, bt, sizeof(bt));
+        int ok = (strstr(s, b) || strstr(s, bt)) && (strstr(s, a) || strstr(s, at));
+        if (!ok) printf("  range of %s not in its hint: %s (%d..%d)\n", e->name, s, e->min, e->max);
+        ASSERT_TRUE(ok);
+    }
+    TEST_END();
+}

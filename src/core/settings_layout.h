@@ -129,6 +129,7 @@ typedef struct {
     SettingsRect ctrl;
     SettingsRect extra;   /* w == 0 when the row has no extra */
     SettingsRect extra2;  /* w == 0 when the row has no extra2 */
+    SettingsRect rule;    /* a section's hairline; w == 0 for every other row */
 } SettingsRowGeom;
 
 /* Place every control of row `row` in a page `usable_w` wide (the scrollbar
@@ -143,6 +144,77 @@ void settings_row_layout(const SettingsMetrics *m, int row, int usable_w,
 
 /* Total pixel height a page of `rows` rows occupies (including top/bottom pad). */
 int settings_page_height(int rows, const SettingsMetrics *m);
+
+/* ---- Row kinds (the tidy form; spec 2026-12-21-tactile-ui-design.md s.4) ---
+ *
+ * A page is a list of SettingsPageRow, each with its own kind and height, so
+ * rows are no longer one pitch. Heights come from the SP_* / SZ_* grid and
+ * scale with the DPI (settings_kind_height).
+ *
+ *   TITLE    the page heading (FONT_HEADING) with its group's name under it
+ *            (a body-size line). geom.label = heading box,
+ *            geom.ctrl = subtitle box, both the full page width.
+ *   SECTION  SP_XL above, a heading line (FONT_TITLE), SP_SM below.
+ *            geom.label = heading box (full width); geom.rule = the hairline
+ *            (STROKE_HAIRLINE tall) on the heading's vertical centre, from
+ *            the page's left pad to its right pad: the painter starts it
+ *            after the measured text.
+ *   FIELD    a right-aligned label in the label column and the control in the
+ *            control column (plus the spec's companions). lines > 1 makes a
+ *            multi-line edit: the control is lines * ctrl_h tall and the
+ *            label stays level with its first line.
+ *   CHECK    a checkbox in the control column, its text to the right of the
+ *            box (the box and its text are one control): geom.label.w == 0,
+ *            geom.ctrl = the control column.
+ *   HINT     the short help under the row above, in the control column: one
+ *            or two caption lines (lines 1..2), SP_XS under that row's
+ *            control. geom.ctrl = the text box; geom.label.w == 0.
+ *   WIDE     a control with no label, across the page (label and control
+ *            columns together), lines * ctrl_h tall.
+ *
+ * Every rect stays inside [pad, usable_w - pad]. When the page is too narrow
+ * for the label column and a usable control column, the label column shrinks
+ * (never below a floor) rather than the control being squeezed to nothing. */
+typedef enum {
+    SROW_TITLE = 0,
+    SROW_SECTION,
+    SROW_FIELD,
+    SROW_CHECK,
+    SROW_HINT,
+    SROW_WIDE,
+    SROW_KIND_COUNT
+} SettingsRowKind;
+
+typedef struct {
+    SettingsRowKind kind;
+    int             lines;  /* HINT: 1..2 caption lines; FIELD/WIDE: control lines (>= 1); 0 means 1 */
+    SettingsRowSpec spec;   /* FIELD / CHECK / WIDE: the control widths; zero stretches */
+} SettingsPageRow;
+
+/* Height of one row of this kind at m->dpi, spacing included. `lines` as in
+ * SettingsPageRow (out-of-range values are clamped; an unknown kind is 0). */
+int settings_kind_height(const SettingsMetrics *m, SettingsRowKind kind, int lines);
+
+/* Top of row `index` in page coordinates before scrolling (the page's top pad
+ * plus every row above). index == n gives the bottom of the last row; an index
+ * outside 0..n is clamped. */
+int settings_page_row_top(const SettingsMetrics *m, const SettingsPageRow *rows,
+                          int n, int index);
+
+/* Pixel height of the whole page: top pad, every row, bottom pad. */
+int settings_page_rows_height(const SettingsMetrics *m, const SettingsPageRow *rows, int n);
+
+/* The label column's width on a page `usable_w` wide: m->label_w, less
+ * whatever the control column needs to stay at its floor, never below the
+ * label floor. */
+int settings_label_col_w(const SettingsMetrics *m, int usable_w);
+
+/* Place every rect of row `index`, offset by the scroll position y_offset.
+ * Rects that the kind does not use get w == 0 and h == 0. A NULL argument or
+ * an out-of-range index writes nothing. */
+void settings_page_row_geom(const SettingsMetrics *m, const SettingsPageRow *rows,
+                            int n, int index, int usable_w, int y_offset,
+                            SettingsRowGeom *g);
 
 /* Initial client size and window position for the Settings dialog. The window
  * opens just tall enough that the page of target_rows rows (title included;

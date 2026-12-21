@@ -1186,3 +1186,377 @@ int test_sl_row_layout_tiny_page_never_negative(void) {
     ASSERT_TRUE(g.extra.w >= 0);
     TEST_END();
 }
+
+/* ---- Row kinds (Task 7) ---- */
+
+static const int k_kind_dpis[] = { 96, 144, 192 };
+#define KIND_NDPI 3
+
+static SettingsRowSpec spec_none(void)
+{
+    SettingsRowSpec s;
+    memset(&s, 0, sizeof(s));
+    return s;
+}
+
+static SettingsPageRow row_of(SettingsRowKind k, int lines)
+{
+    SettingsPageRow r;
+    memset(&r, 0, sizeof(r));
+    r.kind = k;
+    r.lines = lines;
+    return r;
+}
+
+int test_sl_kind_heights_follow_the_grid(void) {
+    TEST_BEGIN();
+    for (int i = 0; i < KIND_NDPI; i++) {
+        int d = k_kind_dpis[i];
+        SettingsMetrics m;
+        settings_metrics_init(&m, d);
+        ASSERT_EQ(settings_kind_height(&m, SROW_TITLE, 1),
+                  ns_scale(SZ_CTRL_H, d) + ns_scale(SZ_TAG_H, d));
+        ASSERT_EQ(settings_kind_height(&m, SROW_SECTION, 1),
+                  ns_scale(SP_XL, d) + ns_scale(SP_XL, d) + ns_scale(SP_SM, d));
+        ASSERT_EQ(settings_kind_height(&m, SROW_FIELD, 1), m.row_h);
+        ASSERT_EQ(settings_kind_height(&m, SROW_CHECK, 1), m.row_h);
+        ASSERT_EQ(settings_kind_height(&m, SROW_WIDE, 1), m.row_h);
+        ASSERT_EQ(settings_kind_height(&m, SROW_FIELD, 3), m.row_h + 2 * m.ctrl_h);
+        ASSERT_EQ(settings_kind_height(&m, SROW_FIELD, 0), m.row_h);
+        ASSERT_EQ(settings_kind_height(&m, SROW_FIELD, -4), m.row_h);
+        /* A hint is one or two caption lines, and no more. */
+        int h1 = settings_kind_height(&m, SROW_HINT, 1);
+        int h2 = settings_kind_height(&m, SROW_HINT, 2);
+        ASSERT_EQ(h2 - h1, ns_scale(SP_LG, d));
+        ASSERT_EQ(settings_kind_height(&m, SROW_HINT, 5), h2);
+        ASSERT_EQ(settings_kind_height(&m, SROW_HINT, 0), h1);
+        ASSERT_TRUE(h1 > 0);
+        ASSERT_EQ(settings_kind_height(&m, SROW_KIND_COUNT, 1), 0);
+        ASSERT_EQ(settings_kind_height(NULL, SROW_FIELD, 1), 0);
+    }
+    TEST_END();
+}
+
+int test_sl_kind_field_label_column_and_control_column(void) {
+    TEST_BEGIN();
+    for (int i = 0; i < KIND_NDPI; i++) {
+        int d = k_kind_dpis[i];
+        SettingsMetrics m;
+        settings_metrics_init(&m, d);
+        SettingsPageRow rows[1] = { row_of(SROW_FIELD, 1) };
+        int usable = ns_scale(560, d);
+        SettingsRowGeom g;
+        settings_page_row_geom(&m, rows, 1, 0, usable, 0, &g);
+        ASSERT_EQ(g.label.x, m.pad);
+        ASSERT_EQ(g.label.w, m.label_w);
+        /* The label box ends one gap short of the control column. */
+        ASSERT_EQ(g.label.x + g.label.w + m.gap, g.ctrl.x);
+        ASSERT_EQ(g.ctrl.x + g.ctrl.w, usable - m.pad);
+        ASSERT_EQ(g.ctrl.h, m.ctrl_h);
+        ASSERT_EQ(g.label.h, m.ctrl_h);
+        ASSERT_EQ(g.label.y, g.ctrl.y);
+        /* Centred in the field slot below the page's top pad. */
+        ASSERT_EQ(g.ctrl.y, m.pad + (m.row_h - m.ctrl_h) / 2);
+        ASSERT_EQ(g.rule.w, 0);
+        ASSERT_EQ(g.extra.w, 0);
+        /* The scroll offset moves the row up. */
+        SettingsRowGeom s;
+        settings_page_row_geom(&m, rows, 1, 0, usable, 7, &s);
+        ASSERT_EQ(s.ctrl.y, g.ctrl.y - 7);
+        ASSERT_EQ(s.ctrl.x, g.ctrl.x);
+    }
+    TEST_END();
+}
+
+int test_sl_kind_field_matches_the_old_row_layout(void) {
+    TEST_BEGIN();
+    /* A page of fields only lays out exactly as settings_row_layout does,
+     * companions included. */
+    SettingsMetrics m;
+    settings_metrics_init(&m, 120);
+    SettingsPageRow rows[3] = { row_of(SROW_FIELD, 1), row_of(SROW_FIELD, 1), row_of(SROW_FIELD, 1) };
+    rows[1].spec.ctrl_w = 300;
+    rows[1].spec.extra_w = 80;
+    rows[2].spec.extra2_w = 40;
+    rows[2].spec.extra_w = 60;
+    for (int r = 0; r < 3; r++) {
+        SettingsRowGeom a, b;
+        settings_page_row_geom(&m, rows, 3, r, 700, 5, &a);
+        settings_row_layout(&m, r, 700, 5, &rows[r].spec, &b);
+        ASSERT_EQ(a.label.x, b.label.x);
+        ASSERT_EQ(a.label.y, b.label.y);
+        ASSERT_EQ(a.ctrl.x, b.ctrl.x);
+        ASSERT_EQ(a.ctrl.y, b.ctrl.y);
+        ASSERT_EQ(a.ctrl.w, b.ctrl.w);
+        ASSERT_EQ(a.extra.x, b.extra.x);
+        ASSERT_EQ(a.extra.w, b.extra.w);
+        ASSERT_EQ(a.extra2.x, b.extra2.x);
+        ASSERT_EQ(a.extra2.w, b.extra2.w);
+    }
+    TEST_END();
+}
+
+int test_sl_kind_check_sits_in_the_control_column(void) {
+    TEST_BEGIN();
+    for (int i = 0; i < KIND_NDPI; i++) {
+        int d = k_kind_dpis[i];
+        SettingsMetrics m;
+        settings_metrics_init(&m, d);
+        SettingsPageRow rows[2] = { row_of(SROW_FIELD, 1), row_of(SROW_CHECK, 1) };
+        int usable = ns_scale(560, d);
+        SettingsRowGeom f, c;
+        settings_page_row_geom(&m, rows, 2, 0, usable, 0, &f);
+        settings_page_row_geom(&m, rows, 2, 1, usable, 0, &c);
+        ASSERT_EQ(c.ctrl.x, f.ctrl.x);
+        ASSERT_EQ(c.ctrl.w, f.ctrl.w);
+        ASSERT_EQ(c.ctrl.h, m.ctrl_h);
+        ASSERT_EQ(c.label.w, 0);
+        ASSERT_EQ(c.ctrl.y, f.ctrl.y + m.row_h);
+        ASSERT_EQ(c.rule.w, 0);
+    }
+    TEST_END();
+}
+
+int test_sl_kind_hint_is_sp_xs_under_its_control(void) {
+    TEST_BEGIN();
+    for (int i = 0; i < KIND_NDPI; i++) {
+        int d = k_kind_dpis[i];
+        SettingsMetrics m;
+        settings_metrics_init(&m, d);
+        for (int lines = 1; lines <= 2; lines++) {
+            SettingsPageRow rows[3] = { row_of(SROW_FIELD, 1), row_of(SROW_HINT, lines),
+                                        row_of(SROW_FIELD, 1) };
+            int usable = ns_scale(560, d);
+            SettingsRowGeom f, h, next;
+            settings_page_row_geom(&m, rows, 3, 0, usable, 0, &f);
+            settings_page_row_geom(&m, rows, 3, 1, usable, 0, &h);
+            settings_page_row_geom(&m, rows, 3, 2, usable, 0, &next);
+            ASSERT_EQ(h.ctrl.y - (f.ctrl.y + f.ctrl.h), ns_scale(SP_XS, d));
+            ASSERT_EQ(h.ctrl.x, f.ctrl.x);
+            ASSERT_EQ(h.ctrl.w, f.ctrl.w);
+            ASSERT_EQ(h.ctrl.h, lines * ns_scale(SP_LG, d));
+            ASSERT_EQ(h.label.w, 0);
+            /* The next row's control keeps its own padding below the hint. */
+            ASSERT_TRUE(next.ctrl.y >= h.ctrl.y + h.ctrl.h);
+        }
+    }
+    TEST_END();
+}
+
+int test_sl_kind_hint_under_a_tall_field_and_a_check(void) {
+    TEST_BEGIN();
+    SettingsMetrics m;
+    settings_metrics_init(&m, 144);
+    SettingsPageRow rows[4] = { row_of(SROW_FIELD, 4), row_of(SROW_HINT, 1),
+                                row_of(SROW_CHECK, 1), row_of(SROW_HINT, 2) };
+    SettingsRowGeom a, b, c, d;
+    settings_page_row_geom(&m, rows, 4, 0, 800, 0, &a);
+    settings_page_row_geom(&m, rows, 4, 1, 800, 0, &b);
+    settings_page_row_geom(&m, rows, 4, 2, 800, 0, &c);
+    settings_page_row_geom(&m, rows, 4, 3, 800, 0, &d);
+    ASSERT_EQ(b.ctrl.y - (a.ctrl.y + a.ctrl.h), ns_scale(SP_XS, 144));
+    ASSERT_EQ(d.ctrl.y - (c.ctrl.y + c.ctrl.h), ns_scale(SP_XS, 144));
+    TEST_END();
+}
+
+int test_sl_kind_section_spacing_and_rule(void) {
+    TEST_BEGIN();
+    for (int i = 0; i < KIND_NDPI; i++) {
+        int d = k_kind_dpis[i];
+        SettingsMetrics m;
+        settings_metrics_init(&m, d);
+        SettingsPageRow rows[3] = { row_of(SROW_FIELD, 1), row_of(SROW_SECTION, 1),
+                                    row_of(SROW_FIELD, 1) };
+        int usable = ns_scale(560, d);
+        SettingsRowGeom s, before, after;
+        settings_page_row_geom(&m, rows, 3, 0, usable, 0, &before);
+        settings_page_row_geom(&m, rows, 3, 1, usable, 0, &s);
+        settings_page_row_geom(&m, rows, 3, 2, usable, 0, &after);
+        int slot_top = settings_page_row_top(&m, rows, 3, 1);
+        /* SP_XL above the heading, SP_SM below it. */
+        ASSERT_EQ(s.label.y - slot_top, ns_scale(SP_XL, d));
+        ASSERT_EQ(settings_page_row_top(&m, rows, 3, 2) - (s.label.y + s.label.h),
+                  ns_scale(SP_SM, d));
+        ASSERT_EQ(s.label.x, m.pad);
+        ASSERT_EQ(s.label.w, usable - 2 * m.pad);
+        /* The rule: a hairline across the page, level with the heading's middle. */
+        ASSERT_EQ(s.rule.h, STROKE_HAIRLINE);
+        ASSERT_EQ(s.rule.x, m.pad);
+        ASSERT_EQ(s.rule.w, usable - 2 * m.pad);
+        ASSERT_TRUE(s.rule.y >= s.label.y && s.rule.y + s.rule.h <= s.label.y + s.label.h);
+        ASSERT_TRUE(s.rule.y - s.label.y <= s.label.h / 2);
+        ASSERT_TRUE(s.label.y + s.label.h - (s.rule.y + s.rule.h) <= s.label.h / 2 + 1);
+        ASSERT_TRUE(s.ctrl.w == 0 && s.extra.w == 0);
+        /* The row after it starts below the heading. */
+        ASSERT_TRUE(after.ctrl.y > s.label.y + s.label.h);
+        ASSERT_TRUE(before.ctrl.y + before.ctrl.h < s.label.y);
+    }
+    TEST_END();
+}
+
+int test_sl_kind_title_has_heading_and_subtitle(void) {
+    TEST_BEGIN();
+    for (int i = 0; i < KIND_NDPI; i++) {
+        int d = k_kind_dpis[i];
+        SettingsMetrics m;
+        settings_metrics_init(&m, d);
+        SettingsPageRow rows[2] = { row_of(SROW_TITLE, 1), row_of(SROW_SECTION, 1) };
+        int usable = ns_scale(560, d);
+        SettingsRowGeom t, s;
+        settings_page_row_geom(&m, rows, 2, 0, usable, 0, &t);
+        settings_page_row_geom(&m, rows, 2, 1, usable, 0, &s);
+        ASSERT_EQ(t.label.x, m.pad);
+        ASSERT_EQ(t.label.y, m.pad);
+        ASSERT_EQ(t.label.w, usable - 2 * m.pad);
+        ASSERT_EQ(t.label.h, ns_scale(SZ_CTRL_H, d));
+        ASSERT_EQ(t.ctrl.x, m.pad);
+        ASSERT_EQ(t.ctrl.y, t.label.y + t.label.h);
+        ASSERT_EQ(t.ctrl.h, ns_scale(SZ_TAG_H, d));
+        ASSERT_EQ(t.rule.w, 0);
+        /* A section straight after the title still has SP_XL above it. */
+        ASSERT_EQ(s.label.y - (t.ctrl.y + t.ctrl.h), ns_scale(SP_XL, d));
+    }
+    TEST_END();
+}
+
+int test_sl_kind_wide_and_multiline_rows(void) {
+    TEST_BEGIN();
+    for (int i = 0; i < KIND_NDPI; i++) {
+        int d = k_kind_dpis[i];
+        SettingsMetrics m;
+        settings_metrics_init(&m, d);
+        SettingsPageRow rows[2] = { row_of(SROW_WIDE, 3), row_of(SROW_FIELD, 4) };
+        int usable = ns_scale(560, d);
+        SettingsRowGeom w, f;
+        settings_page_row_geom(&m, rows, 2, 0, usable, 0, &w);
+        settings_page_row_geom(&m, rows, 2, 1, usable, 0, &f);
+        /* Wide: no label, across the page. */
+        ASSERT_EQ(w.label.w, 0);
+        ASSERT_EQ(w.ctrl.x, m.pad);
+        ASSERT_EQ(w.ctrl.x + w.ctrl.w, usable - m.pad);
+        ASSERT_EQ(w.ctrl.h, 3 * m.ctrl_h);
+        ASSERT_EQ(settings_kind_height(&m, SROW_WIDE, 3), m.row_h + 2 * m.ctrl_h);
+        /* A multi-line edit stays in the control column; its label is level
+         * with the edit's first line. */
+        ASSERT_EQ(f.ctrl.x, m.pad + m.label_w + m.gap);
+        ASSERT_EQ(f.ctrl.h, 4 * m.ctrl_h);
+        ASSERT_EQ(f.label.y, f.ctrl.y);
+        ASSERT_EQ(f.label.h, m.ctrl_h);
+        ASSERT_TRUE(f.ctrl.y + f.ctrl.h <= settings_page_row_top(&m, rows, 2, 2));
+    }
+    TEST_END();
+}
+
+int test_sl_kind_page_height_is_the_sum(void) {
+    TEST_BEGIN();
+    for (int i = 0; i < KIND_NDPI; i++) {
+        int d = k_kind_dpis[i];
+        SettingsMetrics m;
+        settings_metrics_init(&m, d);
+        SettingsPageRow rows[7] = {
+            row_of(SROW_TITLE, 1), row_of(SROW_SECTION, 1), row_of(SROW_FIELD, 1),
+            row_of(SROW_HINT, 1), row_of(SROW_CHECK, 1), row_of(SROW_HINT, 2),
+            row_of(SROW_WIDE, 2) };
+        int sum = 0;
+        for (int r = 0; r < 7; r++) {
+            ASSERT_EQ(settings_page_row_top(&m, rows, 7, r), m.pad + sum);
+            sum += settings_kind_height(&m, rows[r].kind, rows[r].lines);
+        }
+        ASSERT_EQ(settings_page_row_top(&m, rows, 7, 7), m.pad + sum);
+        ASSERT_EQ(settings_page_rows_height(&m, rows, 7), 2 * m.pad + sum);
+        /* Out-of-range indexes clamp; an empty page is just its padding. */
+        ASSERT_EQ(settings_page_row_top(&m, rows, 7, 99), m.pad + sum);
+        ASSERT_EQ(settings_page_row_top(&m, rows, 7, -3), m.pad);
+        ASSERT_EQ(settings_page_rows_height(&m, rows, 0), 2 * m.pad);
+        ASSERT_EQ(settings_page_rows_height(&m, NULL, 5), 2 * m.pad);
+        ASSERT_EQ(settings_page_rows_height(NULL, rows, 7), 0);
+    }
+    /* The geometry scales: 192 dpi is twice 96. */
+    SettingsMetrics a, b;
+    settings_metrics_init(&a, 96);
+    settings_metrics_init(&b, 192);
+    SettingsPageRow rows[4] = { row_of(SROW_TITLE, 1), row_of(SROW_SECTION, 1),
+                                row_of(SROW_FIELD, 1), row_of(SROW_HINT, 2) };
+    ASSERT_EQ(settings_page_rows_height(&b, rows, 4), 2 * settings_page_rows_height(&a, rows, 4));
+    TEST_END();
+}
+
+int test_sl_kind_narrow_pages_shrink_the_label_column(void) {
+    TEST_BEGIN();
+    for (int i = 0; i < KIND_NDPI; i++) {
+        int d = k_kind_dpis[i];
+        SettingsMetrics m;
+        settings_metrics_init(&m, d);
+        int floor_w = ns_scale(96, d);
+        int min_ctrl = ns_scale(160, d);
+        /* Roomy: the column keeps its width. */
+        ASSERT_EQ(settings_label_col_w(&m, ns_scale(900, d)), m.label_w);
+        int prev = m.label_w + 1;
+        for (int w96 = 700; w96 >= 280; w96 -= 20) {
+            int usable = ns_scale(w96, d);
+            int lw = settings_label_col_w(&m, usable);
+            ASSERT_TRUE(lw <= m.label_w);
+            ASSERT_TRUE(lw >= floor_w);
+            ASSERT_TRUE(lw <= prev);   /* narrower page, never a wider column */
+            prev = lw;
+            SettingsPageRow rows[6] = { row_of(SROW_TITLE, 1), row_of(SROW_SECTION, 1),
+                                        row_of(SROW_FIELD, 1), row_of(SROW_CHECK, 1),
+                                        row_of(SROW_HINT, 2), row_of(SROW_WIDE, 2) };
+            for (int r = 0; r < 6; r++) {
+                SettingsRowGeom g;
+                settings_page_row_geom(&m, rows, 6, r, usable, 0, &g);
+                SettingsRect rs[3] = { g.label, g.ctrl, g.rule };
+                for (int k = 0; k < 3; k++) {
+                    if (rs[k].w == 0) continue;
+                    ASSERT_TRUE(rs[k].x >= m.pad);
+                    ASSERT_TRUE(rs[k].x + rs[k].w <= usable - m.pad);
+                }
+            }
+            SettingsRowGeom f;
+            settings_page_row_geom(&m, rows, 6, 2, usable, 0, &f);
+            ASSERT_EQ(f.label.w, lw);
+            ASSERT_EQ(f.ctrl.x, m.pad + lw + m.gap);
+            /* The control column keeps its floor while the label can give. */
+            if (lw > floor_w) ASSERT_TRUE(f.ctrl.w >= min_ctrl);
+        }
+    }
+    TEST_END();
+}
+
+int test_sl_kind_companions_stay_inside_the_page(void) {
+    TEST_BEGIN();
+    for (int i = 0; i < KIND_NDPI; i++) {
+        int d = k_kind_dpis[i];
+        SettingsMetrics m;
+        settings_metrics_init(&m, d);
+        SettingsPageRow rows[1] = { row_of(SROW_FIELD, 1) };
+        rows[0].spec.extra_w = 70;
+        rows[0].spec.extra2_w = 70;
+        for (int w96 = 700; w96 >= 360; w96 -= 40) {
+            int usable = ns_scale(w96, d);
+            SettingsRowGeom g;
+            settings_page_row_geom(&m, rows, 1, 0, usable, 0, &g);
+            ASSERT_TRUE(g.ctrl.x + g.ctrl.w <= usable - m.pad);
+            ASSERT_TRUE(g.extra.w == 0 || g.extra.x + g.extra.w <= usable - m.pad);
+            ASSERT_TRUE(g.extra2.w == 0 || g.extra2.x + g.extra2.w <= usable - m.pad);
+        }
+    }
+    TEST_END();
+}
+
+int test_sl_kind_bad_arguments_write_nothing(void) {
+    TEST_BEGIN();
+    SettingsMetrics m;
+    settings_metrics_init(&m, 96);
+    SettingsPageRow rows[1] = { row_of(SROW_FIELD, 1) };
+    SettingsRowGeom g;
+    memset(&g, 0x5a, sizeof(g));
+    settings_page_row_geom(&m, rows, 1, 1, 500, 0, &g);
+    settings_page_row_geom(&m, rows, 1, -1, 500, 0, &g);
+    settings_page_row_geom(&m, NULL, 1, 0, 500, 0, &g);
+    settings_page_row_geom(NULL, rows, 1, 0, 500, 0, &g);
+    ASSERT_EQ(g.ctrl.x, 0x5a5a5a5a);
+    settings_page_row_geom(&m, rows, 1, 0, 500, 0, NULL);
+    (void)spec_none();
+    TEST_END();
+}
