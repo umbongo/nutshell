@@ -155,8 +155,12 @@ int test_sl_min_h_fits_full_nav_list(void) {
     for (size_t i = 0; i < sizeof(dpis) / sizeof(dpis[0]); i++) {
         SettingsMetrics m;
         settings_metrics_init(&m, dpis[i]);
-        int nav_list_h = m.pad * 2 + settings_nav_list_h(&m);
+        int nav_list_h = m.pad + settings_nav_list_h(&m);
         ASSERT_TRUE(m.min_h >= nav_list_h + m.btnbar_h);
+        /* ... and the regions at that height seat the whole list. */
+        SettingsRect nav, content, buttons;
+        settings_layout_regions(m.min_w, m.min_h, &m, &nav, &content, &buttons);
+        ASSERT_TRUE(nav.h >= settings_nav_list_h(&m));
     }
     TEST_END();
 }
@@ -436,9 +440,10 @@ static int panes_tile_exactly(int client_w, int client_h, const SettingsMetrics 
     SettingsRect nav, content, buttons;
     settings_layout_regions(client_w, client_h, m, &nav, &content, &buttons);
 
-    if (nav.x != 0 || nav.y != 0) return 0;
+    /* the nav list starts one pad down (the gap above "General") */
+    if (nav.x != 0 || nav.y != m->pad) return 0;
     if (nav.w != m->nav_w) return 0;
-    if (nav.h != client_h - m->btnbar_h) return 0;
+    if (nav.h != client_h - m->btnbar_h - m->pad) return 0;
 
     if (content.x != nav.w || content.y != 0) return 0;
     if (content.w != client_w - m->nav_w) return 0;
@@ -448,7 +453,7 @@ static int panes_tile_exactly(int client_w, int client_h, const SettingsMetrics 
     if (buttons.w != client_w) return 0;
     if (buttons.h != m->btnbar_h) return 0;
 
-    long long total = (long long)nav.w * nav.h + (long long)content.w * content.h +
+    long long total = (long long)nav.w * (nav.h + nav.y) + (long long)content.w * content.h +
                        (long long)buttons.w * buttons.h;
     return total == (long long)client_w * client_h;
 }
@@ -867,12 +872,51 @@ int test_sl_initial_tiny_work_area(void) {
     settings_initial_placement(&m, 22, 0, 0, 640, 400, 16, 39, &cw, &ch, &wx, &wy);
     ASSERT_EQ(cw, m.min_w);
     ASSERT_EQ(cw, 620);
-    ASSERT_EQ(ch, m.min_h);
     /* the floor is the nav list plus the button bar, which outgrew the 420 base */
     ASSERT_TRUE(m.min_h >= 420);
-    ASSERT_EQ(m.min_h, m.pad * 2 + settings_nav_list_h(&m) + m.btnbar_h);
+    ASSERT_EQ(m.min_h, m.pad + settings_nav_list_h(&m) + m.btnbar_h);
+    /* ... but the 400 px work area caps it: the window fits, nav list scrolls */
+    ASSERT_TRUE(m.min_h > 400 - 39);
+    ASSERT_EQ(ch, 400 - 39);
     ASSERT_EQ(wx, (640 - (m.min_w + 16)) / 2);
     ASSERT_EQ(wy, 0);
+    TEST_END();
+}
+
+/* A short work area (768 px at 150%, 1080 px at 200%): the window fits it, the
+ * button bar is on screen, and the capped minimum track size agrees. */
+int test_sl_small_work_area_fits_with_button_bar(void) {
+    TEST_BEGIN();
+    static const struct { int dpi, work_w, work_h; } cases[] = {
+        { 144, 1366, 768 }, { 192, 1920, 1080 }, { 96, 640, 400 }, { 144, 800, 600 },
+    };
+    for (size_t i = 0; i < sizeof(cases) / sizeof(cases[0]); i++) {
+        SettingsMetrics m; settings_metrics_init(&m, cases[i].dpi);
+        int ncw = ns_scale(16, cases[i].dpi), nch = ns_scale(39, cases[i].dpi);
+        int cw = 0, ch = 0, wx = 0, wy = 0;
+        settings_initial_placement(&m, 22, 0, 0, cases[i].work_w, cases[i].work_h,
+                                   ncw, nch, &cw, &ch, &wx, &wy);
+        ASSERT_TRUE(ch + nch <= cases[i].work_h);
+        ASSERT_TRUE(cw + ncw <= cases[i].work_w);
+        ASSERT_TRUE(wy >= 0 && wy + ch + nch <= cases[i].work_h);
+        SettingsRect nav, content, buttons;
+        settings_layout_regions(cw, ch, &m, &nav, &content, &buttons);
+        ASSERT_TRUE(buttons.y + buttons.h == ch);          /* the bar is on screen */
+        ASSERT_TRUE(nav.h > 0 && content.h > 0);
+        int mw = 0, mh = 0;
+        settings_min_window_size_capped(&m, ncw, nch, cases[i].work_w, cases[i].work_h,
+                                        &mw, &mh);
+        ASSERT_TRUE(mw <= cases[i].work_w && mh <= cases[i].work_h);
+        ASSERT_TRUE(mh >= m.btnbar_h + nch);
+        ASSERT_TRUE(mh <= m.min_h + nch);
+        /* a roomy work area leaves the plain floor untouched */
+        settings_min_window_size_capped(&m, ncw, nch, 100000, 100000, &mw, &mh);
+        ASSERT_EQ(mh, m.min_h + nch);
+        ASSERT_EQ(mw, m.min_w + ncw);
+        settings_min_window_size_capped(&m, ncw, nch, 0, 0, &mw, &mh);   /* unknown: uncapped */
+        ASSERT_EQ(mh, m.min_h + nch);
+    }
+    settings_min_window_size_capped(NULL, 1, 1, 1, 1, NULL, NULL);
     TEST_END();
 }
 

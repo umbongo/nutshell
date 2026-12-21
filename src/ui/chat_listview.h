@@ -173,6 +173,7 @@ typedef struct {
      * when shown and destroyed when it hides; the text must outlive it. */
     HWND held_tip;
     char held_tip_text[CMD_POLICY_TIP_MAX];
+    int  held_tip_scroll_y;   /* scroll_y when the tip popped: any other value hides it */
 
 } ChatListView;
 

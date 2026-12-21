@@ -445,7 +445,7 @@ void ai_chat_paint_status_line(AiChatData *d, HDC hdc)
             RECT lim = { sp.sl.tray.x, sp.sl.tray.y,
                          sp.sl.tray.x + sp.sl.tray.w, sp.sl.tray.y + sp.sl.tray.h };
             IntersectRect(&lim, &lim, &status_rc);
-            ns_draw_policy_glow(hdc, &sp.pl.cell[d->policy_pulse_level],
+            ns_draw_policy_glow(hdc, &sp.pl,
                                 d->policy_pulse_level, glow, &lim, tok, d->dpi);
         }
         /* Tier 5 lets the button sit partly left of a row narrower than it

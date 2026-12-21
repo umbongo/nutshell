@@ -112,8 +112,9 @@
 
 #define IDC_CHAT_HELD_TICK     3075 /* a click on a held command's tickbox; lParam = its level (chat_listview -> chat panel pulses that key) */
 
-#define IDC_CHAT_HELD_VIEW     3141 /* SendMessage, list -> panel, before a held tip: lParam = ClvHeldQuery*; the panel fills in how its strip looks */
-#define IDC_CHAT_HELD_CLEAR    3142 /* the list hid the held tip (posted): the panel clears the key's halo */
+/* The chat panel's own id block (4xxx, with ai_chat_internal.h's IDC_CHAT_*): */
+#define IDC_CHAT_HELD_VIEW     4050 /* SendMessage, list -> panel, before a held tip: lParam = ClvHeldQuery*; the panel fills in how its strip looks */
+#define IDC_CHAT_HELD_CLEAR    4051 /* the list hid the held tip (posted): the panel clears the key's halo */
 
 /* Settings > Debugging (spec 2026-10-17-debug-logging-design.md section 9) */
 #define IDC_DBG_ENABLE           3080 /* "Enable debugging" tickbox */

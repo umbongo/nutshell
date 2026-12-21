@@ -78,6 +78,8 @@ typedef struct {
     HWND     hNav;        /* category nav listbox (child of main window) */
     NsHover  nav_hover;   /* the page row under the cursor (a nav index) */
     int      nav_hover_tracking; /* a WM_MOUSELEAVE is pending for hNav */
+    int      nav_in_char;        /* the nav's type-ahead is running: its own notification is held back */
+    ThemeTokens tok;             /* `theme` resolved: the nav paints from it, not ns_tokens() */
     HWND     hPage;       /* page host (child of main window) */
     HWND     hBtnOK;
     HWND     hBtnCancel;

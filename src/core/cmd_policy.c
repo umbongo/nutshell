@@ -210,8 +210,17 @@ int cmd_policy_held_tick_text(int level, const CmdPolicyHeldView *view,
     else
         snprintf(subj, sizeof(subj), "%s commands", lbl);
     /* A clipped strip shows no key, so the text names the widened strip's
-     * full label; otherwise a compact strip shows the short letter. */
-    const char *key = (compact && !clipped) ? cmd_policy_stop_short(level) : lbl;
+     * key as it will look: "Critical (C)" (the full label, its letter in
+     * brackets); otherwise a compact strip shows the short letter. */
+    const char *shrt = cmd_policy_stop_short(level);
+    char keybuf[48];
+    const char *key;
+    if (clipped && shrt[0])
+        snprintf(keybuf, sizeof(keybuf), "%s (%s)", lbl, shrt), key = keybuf;
+    else if (compact && !clipped)
+        key = shrt;
+    else
+        key = lbl;
     int n = snprintf(buf, cap,
                      "%s aren't allowed yet: %sclick %s in the bar below to "
                      "allow them%s.",

@@ -566,10 +566,12 @@ void ns_draw_policy(HDC hdc, const NsRect *tray, const NsPolicyLayout *l,
     RestoreDC(hdc, saved);
 }
 
-void ns_draw_policy_glow(HDC hdc, const NsRect *cell, int level, double glow,
+void ns_draw_policy_glow(HDC hdc, const NsPolicyLayout *l, int level, double glow,
                          const RECT *limit, const ThemeTokens *tokens, int dpi)
 {
-    if (!hdc || !cell || !tokens || cell->w <= 0 || cell->h <= 0) return;
+    if (!hdc || !l || !tokens || level < 0 || level >= NS_POLICY_STOPS) return;
+    const NsRect *cell = &l->cell[level];
+    if (cell->w <= 0 || cell->h <= 0) return;
     if (glow <= 0.0) return;
     if (glow > 1.0) glow = 1.0;
     COLORREF c = NS_CR(policy_intent(tokens, level)->base);
@@ -579,13 +581,18 @@ void ns_draw_policy_glow(HDC hdc, const NsRect *cell, int level, double glow,
     int saved = SaveDC(hdc);
     if (limit) IntersectClipRect(hdc, limit->left, limit->top,
                                  limit->right, limit->bottom);
-    /* Leave the face alone: the ring is clipped to everything outside it,
-     * so the label keeps its contrast. */
-    HRGN face = CreateRoundRectRgn(rc.left, rc.top, rc.right + 1, rc.bottom + 1,
-                                   2 * radius, 2 * radius);
-    if (face) {
-        ExtSelectClipRgn(hdc, face, RGN_DIFF);
-        DeleteObject(face);
+    /* Leave every key alone: the ring is clipped to everything outside all
+     * the cells (the pulsing one too), so no label loses contrast and the
+     * halo does not reach over a neighbour SZ_KEY_GAP away. */
+    for (int k = 0; k < NS_POLICY_STOPS; k++) {
+        const NsRect *c2 = &l->cell[k];
+        if (c2->w <= 0 || c2->h <= 0) continue;
+        HRGN face = CreateRoundRectRgn(c2->x, c2->y, c2->x + c2->w + 1,
+                                       c2->y + c2->h + 1, 2 * radius, 2 * radius);
+        if (face) {
+            ExtSelectClipRgn(hdc, face, RGN_DIFF);
+            DeleteObject(face);
+        }
     }
     RECT outer = rc, inner = rc;
     InflateRect(&outer, halo, halo);

@@ -135,15 +135,15 @@ The mockup is `ai-panel.png`.
   > Critical commands aren't allowed yet: click Critical in the bar below to allow them.
 
   - **Compact** strip (short labels): the key is its letter, "click C in the bar below" (U / W / C).
-  - **Clipped** (the key is hidden under Auto-approve): "widen this panel, then click Critical in the bar below", with the full name the widened strip shows.
+  - **Clipped** (the key is hidden under Auto-approve): "widen this panel, then click Critical (C) in the bar below", with the full name the widened strip shows and its letter in brackets: "Critical commands aren't allowed yet: widen this panel, then click Critical (C) in the bar below to allow them."
   - **Auto-approve on**: " (they'll run without asking while Auto-approve is on)" goes before the full stop, alone or with the other two.
 
   Read can never be held. The function returns 0 for it, and for an out-of-range level. The list asks the panel for `view` with a synchronous `WM_COMMAND` (`IDC_CHAT_HELD_VIEW`) just before it words the tip, so it is never stale.
-- **Shown as an anchored one-shot tip** (`ns_tip_pop_ex`, preferring above) over the row's checkbox: the strip is always below the list. It flips below only when above would leave the monitor's work area. It hides after 4 s, when the list scrolls, resizes, loses focus or is hidden, and when the policy changes. It is **not** a notice dialog and **not** a `MessageBox`: it is transient status (CLAUDE.md, "Notices"), and `test_ui_tokens_msgbox_gate` would fail a new `MessageBox`.
-- **The matching key pulses**: two soft glow pulses, about 1.2 s in all, through the panel's `NsAnimList` / `TIMER_MOTION`. The glow is a halo outside the key's face (never over its label), kept inside the tray and status row. The motion tick's invalidation grows to cover the status cell. Under reduced motion the key keeps a still halo for as long as the tip shows (the list tells the panel when it hides, `IDC_CHAT_HELD_CLEAR`). The chat list tells the panel with a new `WM_COMMAND` id that carries the level.
+- **Shown as an anchored one-shot tip** (`ns_tip_pop_ex`, preferring above) over the row's checkbox: the strip is always below the list. It flips below only when above would leave the monitor's work area. It hides after 4 s, when the list scrolls (by the reader or not: new content following the bottom, a re-layout), resizes, loses focus or is hidden, and when the policy changes. It is **not** a notice dialog and **not** a `MessageBox`: it is transient status (CLAUDE.md, "Notices"), and `test_ui_tokens_msgbox_gate` would fail a new `MessageBox`.
+- **The matching key pulses**: two soft glow pulses, about 1.2 s in all, through the panel's `NsAnimList` / `TIMER_MOTION`. The glow is a halo outside every key (never over a key's face or a neighbour's, only the gap and tray around the pulsing one), kept inside the tray and status row. The pulse is posted (`IDC_CHAT_HELD_TICK`) only if the tip actually showed. The held-tip ids `IDC_CHAT_HELD_VIEW` / `IDC_CHAT_HELD_CLEAR` are 4050 / 4051, in the chat panel's block, not the Settings 31xx run. The motion tick's invalidation grows to cover the status cell. Under reduced motion the key keeps a still halo for as long as the tip shows (the list tells the panel when it hides, `IDC_CHAT_HELD_CLEAR`). The chat list tells the panel with a new `WM_COMMAND` id that carries the level.
 - **A second click on a held row** pops the tip again and restarts the pulse. Nothing stacks.
 - **A keyboard toggle of a held row**, if the list has one, does the same.
-- **If the key is clipped** on a very narrow panel, the tip still shows (worded "widen this panel, then click ...") and the pulse is skipped.
+- **If the key is clipped** on a very narrow panel, the tip still shows (worded "widen this panel, then click Critical (C) ...") and the pulse is skipped.
 
 ## 4. Settings: the tidy form
 
@@ -152,11 +152,14 @@ The mockup is `settings.png`, Settings option 2.
 ### Navigation
 
 - **A new "Help" group header** in `NAV_TABLE`. Debugging and About become its children, so every page sits under a group: General, Connection, AI assistant and Help.
-- **Headers**: `FONT_CAPTION` in semibold, `text_dim`, `SP_SM` from the left. There is an extra `SP_SM` above every header except the first.
+- **Headers**: `FONT_CAPTION` in bold (`ns_font` has no semibold), `text_dim`, `SP_SM` from the left. There is an extra `SP_SM` above every header except the first.
 - **Items**: `FONT_BODY`, indented `SP_LG` more than the headers, so each group's pages visibly sit under it. Nothing collapses.
-- **The selected item** gets a `raised` fill (radius `R_CTRL`) that starts at the item's indent, with a `STROKE_BAR` accent bar at the fill's left edge. It replaces today's full-row accent fill.
+- **The selected item** gets a `raised` fill (radius `R_CTRL`) that starts `SP_SM` left of the page text, so the bar sits clear of it, with a `STROKE_BAR` accent bar at the fill's left edge. It replaces today's full-row accent fill.
 - **Hover** is `bg_secondary.hover`.
 - **The item height** may grow to `SZ_CTRL_H - SP_XS`.
+- **The nav list starts `pad` below the top** of the window (the gap above "General" in `settings.png`); the main window paints that gap in the nav's colour. The nav paints from the tokens resolved from the dialog's own theme, not the main window's.
+- **Keyboard**: Up/Down and Left/Right step to the next page, skipping headers; Home and End go to the first and last page; the ends do not wrap. Type-ahead that matches a header goes to that header's first page. Choosing the page already shown does nothing (no scroll reset, no relayout).
+- **The window's minimum height** is the larger of the base 420 and `pad` + the nav list + the button bar, so the whole list shows with no scrolling. It is **capped at the monitor's work area** (minimum track size and initial size alike, `settings_min_window_size_capped`): on a short screen, for example 768 px high at 150% or 1080 px at 200%, the window fits the screen with its button bar on it, and the nav list (which has a vertical scrollbar) scrolls.
 - **Tests**: `test_sl_nav_*` move to the new count of 15 and the new sequence.
 
 ### Page body

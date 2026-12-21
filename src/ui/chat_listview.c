@@ -226,6 +226,7 @@ static LRESULT CALLBACK ChatListWndProc(HWND, UINT, WPARAM, LPARAM);
 static void     recalc_layout(ChatListView *lv);
 static void     recalc_dpi_constants(ChatListView *lv);
 static void     update_scrollbar(ChatListView *lv);
+static void     clv_held_tip_hide(ChatListView *lv);
 static int      measure_item(ChatListView *lv, HDC hdc, ChatMsgItem *item,
                              int width);
 static int      paint_user_item(ChatListView *lv, HDC hdc, ChatMsgItem *item,
@@ -1825,6 +1826,11 @@ static int measure_item(ChatListView *lv, HDC hdc, ChatMsgItem *item,
 
 static void update_scrollbar(ChatListView *lv)
 {
+    /* Every scroll-position change ends here: one the reader did not make
+     * (a new message following the bottom, a re-layout, a programmatic jump)
+     * moves the box the held tip points at as well. */
+    if (lv->held_tip && lv->scroll_y != lv->held_tip_scroll_y)
+        clv_held_tip_hide(lv);
     if (lv->ext_scrollbar) {
         int max_val = lv->total_height > 0 ? lv->total_height - 1 : 0;
         csb_set_range(lv->ext_scrollbar, 0, max_val, lv->viewport_height);
@@ -1845,8 +1851,6 @@ static void clamp_scroll(ChatListView *lv)
  * its final value for the event. Recomputes stick_to_bottom from the
  * resulting position -- reaching the bottom re-engages stick, anything
  * else releases it -- and refreshes the scrollbar + repaint. */
-static void clv_held_tip_hide(ChatListView *lv);
-
 static void after_user_scroll(ChatListView *lv)
 {
     clv_held_tip_hide(lv);   /* the box it points at has moved */
@@ -4789,17 +4793,20 @@ static void clv_held_tick(ChatListView *lv, int level, const RECT *chk)
     ThemeTokens tok = *ns_tokens();
     lv->held_tip = ns_tip_create(lv->hwnd, CLV_DPI(lv),
                                  ns_font(FONT_CAPTION, CLV_DPI(lv)), &tok);
-    if (lv->held_tip) {
-        POINT tl = { chk->left, chk->top }, br = { chk->right, chk->bottom };
-        ClientToScreen(lv->hwnd, &tl);
-        ClientToScreen(lv->hwnd, &br);
-        RECT scr = { tl.x, tl.y, br.x, br.y };
-        /* The strip is always below the list: the tip goes above the box. */
-        if (ns_tip_pop_ex(lv->held_tip, lv->hwnd, lv->held_tip_text, &scr, 1))
-            SetTimer(lv->hwnd, CLV_TIMER_HELD_TIP, CLV_HELD_TIP_MS, NULL);
-        else
-            clv_held_tip_hide(lv);
+    if (!lv->held_tip) return;   /* no tip, no pulse */
+    POINT tl = { chk->left, chk->top }, br = { chk->right, chk->bottom };
+    ClientToScreen(lv->hwnd, &tl);
+    ClientToScreen(lv->hwnd, &br);
+    RECT scr = { tl.x, tl.y, br.x, br.y };
+    /* The strip is always below the list: the tip goes above the box. */
+    if (!ns_tip_pop_ex(lv->held_tip, lv->hwnd, lv->held_tip_text, &scr, 1)) {
+        /* Never shown: tear it down without a CLEAR (there is no halo to
+         * clear) and post nothing -- a pulse with no tip to explain it. */
+        clv_held_tip_hide_ex(lv, 0);
+        return;
     }
+    lv->held_tip_scroll_y = lv->scroll_y;
+    SetTimer(lv->hwnd, CLV_TIMER_HELD_TIP, CLV_HELD_TIP_MS, NULL);
     if (parent)
         PostMessage(parent, WM_COMMAND, MAKEWPARAM(IDC_CHAT_HELD_TICK, 0),
                     (LPARAM)level);

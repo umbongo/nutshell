@@ -166,7 +166,7 @@ typedef struct {
  * yet: click Critical in the bar below to allow them." Variants: Unknown
  * reads "Commands of unknown risk aren't allowed yet: ..."; a compact strip
  * names the short label ("click C"); a clipped strip says "widen this panel,
- * then click Critical"; Auto-approve on appends " (they'll run without asking
+ * then click Critical (C)", the full label and its letter; Auto-approve on appends " (they'll run without asking
  * while Auto-approve is on)" before the full stop. `view` may be NULL (the
  * plain wording). Only Unknown, Write and Critical can be held: Read,
  * POLICY_NONE and anything out of range give "" and 0. Returns the length in

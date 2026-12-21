@@ -50,9 +50,12 @@ void settings_metrics_init(SettingsMetrics *m, int dpi)
     /* min_h must always be large enough to show the whole nav list (every
      * header and page, no scrolling) plus the button bar underneath it,
      * at whatever DPI we scaled to — derive the floor rather than trust a
-     * fixed base value to stay ahead of the nav list as it grows. */
+     * fixed base value to stay ahead of the nav list as it grows. The nav
+     * pane starts `pad` down (settings_layout_regions), so the floor counts
+     * that gap once. On a work area shorter than this the callers cap it
+     * (settings_min_window_size_capped) and the nav list scrolls. */
     int suggested_min_h = ns_scale(420, dpi);
-    int nav_list_h = m->pad * 2 + settings_nav_list_h(m);
+    int nav_list_h = m->pad + settings_nav_list_h(m);
     int required_min_h = nav_list_h + m->btnbar_h;
     m->min_h = (suggested_min_h > required_min_h) ? suggested_min_h : required_min_h;
 }
@@ -159,7 +162,9 @@ int settings_nav_first_page(void)
  *   +----------+----------------------------+
  *   |              buttons                  |
  *   +----------------------------------------+
- */
+ *
+ * The nav pane starts m->pad below the top (the gap above "General"); the
+ * content pane and button bar are flush as drawn. */
 
 void settings_layout_regions(int client_w, int client_h,
                              const SettingsMetrics *m,
@@ -175,9 +180,9 @@ void settings_layout_regions(int client_w, int client_h,
 
     if (nav) {
         nav->x = 0;
-        nav->y = 0;
+        nav->y = (upper_h < m->pad) ? upper_h : m->pad;
         nav->w = m->nav_w;
-        nav->h = upper_h;
+        nav->h = upper_h - nav->y;
     }
 
     if (content) {
@@ -316,11 +321,16 @@ void settings_initial_placement(const SettingsMetrics *m, int target_rows,
     int avail_h = work_h - nc_h - 2 * margin;
     int ch = target_h < avail_h ? target_h : avail_h;
     if (ch < m->min_h) ch = m->min_h;
+    /* The floor never outgrows the work area: capped, the nav list scrolls. */
+    if (work_h > 0 && ch > work_h - nc_h) ch = work_h - nc_h;
+    if (ch < m->btnbar_h) ch = m->btnbar_h;
 
     int avail_w = work_w - nc_w - 2 * margin;
     int cw = ns_scale(760, m->dpi);
     if (avail_w < cw) cw = avail_w;
     if (cw < m->min_w) cw = m->min_w;
+    if (work_w > 0 && cw > work_w - nc_w) cw = work_w - nc_w;
+    if (cw < m->nav_w + 1) cw = m->nav_w + 1;
 
     if (client_w) *client_w = cw;
     if (client_h) *client_h = ch;
@@ -334,6 +344,18 @@ void settings_min_window_size(const SettingsMetrics *m, int nc_w, int nc_h,
     if (!m) return;
     if (w) *w = m->min_w + nc_w;
     if (h) *h = m->min_h + nc_h;
+}
+
+void settings_min_window_size_capped(const SettingsMetrics *m, int nc_w, int nc_h,
+                                     int work_w, int work_h, int *w, int *h)
+{
+    if (!m) return;
+    int mw = m->min_w + nc_w;
+    int mh = m->min_h + nc_h;
+    if (work_w > 0 && mw > work_w) mw = work_w;
+    if (work_h > 0 && mh > work_h) mh = work_h;
+    if (w) *w = mw;
+    if (h) *h = mh;
 }
 
 int settings_scroll_rescale(int pos, int old_dpi, int new_dpi)

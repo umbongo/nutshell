@@ -5100,6 +5100,7 @@ int test_sl_initial_scroll_expectations(void);
 int test_sl_initial_follows_row_count(void);
 int test_sl_initial_laptop_height(void);
 int test_sl_initial_tiny_work_area(void);
+int test_sl_small_work_area_fits_with_button_bar(void);
 int test_sl_initial_narrow_clamps_width(void);
 int test_sl_initial_144dpi_capped(void);
 int test_sl_initial_negative_origin(void);
@@ -11129,6 +11130,7 @@ int main(void) {
     failed += test_sl_initial_follows_row_count();
     failed += test_sl_initial_laptop_height();
     failed += test_sl_initial_tiny_work_area();
+    failed += test_sl_small_work_area_fits_with_button_bar();
     failed += test_sl_initial_narrow_clamps_width();
     failed += test_sl_initial_144dpi_capped();
     failed += test_sl_initial_negative_origin();

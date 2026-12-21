@@ -146,13 +146,15 @@ void ns_draw_policy(HDC hdc, const NsRect *tray, const NsPolicyLayout *l,
                     int press_stop, const ThemeTokens *tokens, HFONT font,
                     int dpi);
 
-/* A soft halo around the level strip's key `cell` (client rect, as laid out
- * by ns_policy_layout) in that level's own intent colour: a ring SP_XS wide
- * outside the key's face, scaled by `glow` (0.0 none .. 1.0 full). The face
- * itself is never painted over, so its label keeps its contrast. `limit`
- * (client rect, may be NULL) bounds the ring: the caller passes the tray
- * within the status row. Paint it after ns_draw_policy. */
-void ns_draw_policy_glow(HDC hdc, const NsRect *cell, int level, double glow,
+/* A soft halo around the level strip's key `level` (cell `l->cell[level]`,
+ * client rect, as laid out by ns_policy_layout) in that level's own intent
+ * colour: a ring SP_XS wide outside the key, scaled by `glow` (0.0 none ..
+ * 1.0 full). No key is ever painted over -- the halo is clipped to the
+ * outside of EVERY cell of `l`, so a neighbour SZ_KEY_GAP away keeps its face
+ * and label, and only the gap and the tray around the pulsing key glow.
+ * `limit` (client rect, may be NULL) bounds the ring: the caller passes the
+ * tray within the status row. Paint it after ns_draw_policy. */
+void ns_draw_policy_glow(HDC hdc, const NsPolicyLayout *l, int level, double glow,
                          const RECT *limit, const ThemeTokens *tokens, int dpi);
 
 /* The Auto-approve key: a pill-shaped key `r` (the key's rect, depth inside)

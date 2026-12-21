@@ -468,7 +468,7 @@ static void draw_nav_item(SettingsDlgData *d, LPDRAWITEMSTRUCT dis)
 {
     HDC hdc = dis->hDC;
     RECT rc = dis->rcItem;
-    const ThemeTokens *tok = ns_tokens();
+    const ThemeTokens *tok = &d->tok;   /* the dialog's own theme, not the main window's */
     const int dpi = d->dpi;
 
     HBRUSH hBg = CreateSolidBrush(theme_cr(tok->bg_secondary.base));
@@ -542,6 +542,13 @@ static void draw_nav_item(SettingsDlgData *d, LPDRAWITEMSTRUCT dis)
     if (old) SelectObject(hdc, old);
 }
 
+/* The nav's tokens: d->theme resolved. At create, and again whenever the
+ * theme or the DPI is refreshed. */
+static void nav_resolve_tokens(SettingsDlgData *d)
+{
+    if (d && d->theme) ui_theme_resolve(d->theme, &d->tok);
+}
+
 /* Give every nav row its height (a header after the first is taller). */
 static void nav_apply_heights(SettingsDlgData *d)
 {
@@ -597,12 +604,13 @@ static LRESULT CALLBACK nav_list_proc(HWND hwnd, UINT msg, WPARAM wParam,
         break;
     }
     case WM_KEYDOWN:
-        if (wParam == VK_UP || wParam == VK_DOWN || wParam == VK_HOME || wParam == VK_END) {
+        if (wParam == VK_UP || wParam == VK_DOWN || wParam == VK_LEFT || wParam == VK_RIGHT ||
+            wParam == VK_HOME || wParam == VK_END) {
             int cur = (int)SendMessage(hwnd, LB_GETCURSEL, 0, 0);
             int next;
             if (wParam == VK_HOME)      next = settings_nav_first_page();
             else if (wParam == VK_END)  next = settings_nav_resolve(settings_nav_count() - 1, -1);
-            else                        next = settings_nav_step(cur, wParam == VK_DOWN ? 1 : -1);
+            else                        next = settings_nav_step(cur, (wParam == VK_DOWN || wParam == VK_RIGHT) ? 1 : -1);
             if (next >= 0 && next != cur) {
                 SendMessage(hwnd, LB_SETCURSEL, (WPARAM)next, 0);
                 SendMessage(GetParent(hwnd), WM_COMMAND,
@@ -611,6 +619,29 @@ static LRESULT CALLBACK nav_list_proc(HWND hwnd, UINT msg, WPARAM wParam,
             return 0;   /* a header is never a stop, and the ends do not wrap */
         }
         break;
+    case WM_CHAR: {
+        /* Type-ahead: the list's own search selects the match, which may be a
+         * group header. A header goes to its first page, not to whichever page
+         * the direction of travel would pick. The list's own notification is
+         * held back (nav_in_char) and replaced by one for the final row. */
+        int before = (int)SendMessage(hwnd, LB_GETCURSEL, 0, 0);
+        d->nav_in_char = 1;
+        LRESULT r = DefSubclassProc(hwnd, msg, wParam, lParam);
+        d->nav_in_char = 0;
+        int cur = (int)SendMessage(hwnd, LB_GETCURSEL, 0, 0);
+        const SettingsNavEntry *e = settings_nav_at(cur);
+        if (e && e->is_header) {
+            int first = settings_nav_step(cur, 1);   /* a header's first child page */
+            if (first >= 0) {
+                cur = first;
+                SendMessage(hwnd, LB_SETCURSEL, (WPARAM)cur, 0);
+            }
+        }
+        if (cur >= 0 && cur != before)
+            SendMessage(GetParent(hwnd), WM_COMMAND,
+                        MAKEWPARAM(IDC_SETTINGS_NAV, LBN_SELCHANGE), (LPARAM)hwnd);
+        return r;
+    }
     case WM_NCDESTROY:
         RemoveWindowSubclass(hwnd, nav_list_proc, 1);
         break;
@@ -2372,6 +2403,7 @@ static void dpi_refresh_fonts(SettingsDlgData *d)
             SendMessage(d->hVoiceHead[vi], WM_SETFONT, (WPARAM)d->hBoldFont, TRUE);
     ns_tip_set_dpi(d->hTip, d->dpi, d->hDlgFont);
 
+    nav_resolve_tokens(d);
     nav_apply_heights(d);
     HWND hLang = GetDlgItem(d->hPage, IDC_VOICE_LANG);
     if (hLang)
@@ -2610,7 +2642,7 @@ static LRESULT CALLBACK SettingsWndProc(HWND hwnd, UINT umsg,
 
         /* ---- Nav listbox ---- */
         nd->hNav = CreateWindow("LISTBOX", "",
-            WS_CHILD | WS_VISIBLE | WS_TABSTOP |
+            WS_CHILD | WS_VISIBLE | WS_TABSTOP | WS_VSCROLL |
             LBS_OWNERDRAWVARIABLE | LBS_HASSTRINGS | LBS_NOTIFY,
             0, 0, 10, 10, hwnd, (HMENU)IDC_SETTINGS_NAV, NULL, NULL);
         {
@@ -3630,6 +3662,7 @@ static LRESULT CALLBACK SettingsWndProc(HWND hwnd, UINT umsg,
             nd->theme = ui_theme_get(idx);
             nd->hBrBgPrimary   = CreateSolidBrush(theme_cr(nd->theme->bg_primary));
             nd->hBrBgSecondary = CreateSolidBrush(theme_cr(nd->theme->bg_secondary));
+            nav_resolve_tokens(nd);
             themed_apply_title_bar(hwnd, nd->theme);
             themed_apply_borders(hwnd, nd->theme);
         }
@@ -3742,8 +3775,18 @@ static LRESULT CALLBACK SettingsWndProc(HWND hwnd, UINT umsg,
         RECT wr = {0, 0, m.min_w, m.min_h};
         settings_adjust_rect(&wr, (DWORD)GetWindowLong(hwnd, GWL_STYLE), ddpi);
         int mw = 0, mh = 0;
-        settings_min_window_size(&m, (int)(wr.right - wr.left) - m.min_w,
-                                 (int)(wr.bottom - wr.top) - m.min_h, &mw, &mh);
+        /* Never taller or wider than the monitor's work area: on a short
+         * screen the nav list scrolls instead. */
+        int work_w = 0, work_h = 0;
+        MONITORINFO wmi;
+        wmi.cbSize = sizeof(wmi);
+        if (GetMonitorInfo(MonitorFromWindow(hwnd, MONITOR_DEFAULTTONEAREST), &wmi)) {
+            work_w = (int)(wmi.rcWork.right - wmi.rcWork.left);
+            work_h = (int)(wmi.rcWork.bottom - wmi.rcWork.top);
+        }
+        settings_min_window_size_capped(&m, (int)(wr.right - wr.left) - m.min_w,
+                                        (int)(wr.bottom - wr.top) - m.min_h,
+                                        work_w, work_h, &mw, &mh);
         mmi->ptMinTrackSize.x = mw;
         mmi->ptMinTrackSize.y = mh;
         return 0;
@@ -3858,8 +3901,11 @@ static LRESULT CALLBACK SettingsWndProc(HWND hwnd, UINT umsg,
 
             HPEN hPen = CreatePen(PS_SOLID, 1, theme_cr(d->theme->border));
             HGDIOBJ old = SelectObject(hdc, hPen);
+            /* The gap above the nav list is part of its pane. */
+            RECT gap = { 0, 0, nav.w, nav.y };
+            FillRect(hdc, &gap, d->hBrBgSecondary);
             MoveToEx(hdc, nav.w, 0, NULL);
-            LineTo(hdc, nav.w, nav.h);
+            LineTo(hdc, nav.w, buttons.y);
             MoveToEx(hdc, 0, buttons.y, NULL);
             LineTo(hdc, rc.right, buttons.y);
             SelectObject(hdc, old);
@@ -3905,9 +3951,16 @@ static LRESULT CALLBACK SettingsWndProc(HWND hwnd, UINT umsg,
                 int new_idx = (int)SendMessage(d->hNav, LB_GETCURSEL, 0, 0);
                 int old_idx = settings_nav_index_of_page(d->cur_page);
                 int dir = (new_idx >= old_idx) ? 1 : -1;
+                const SettingsNavEntry *sel = settings_nav_at(new_idx);
+                if (d->nav_in_char) break;   /* the type-ahead reports its final row itself */
+                if (sel && sel->is_header) {   /* a header opens its first page */
+                    int first = settings_nav_step(new_idx, 1);
+                    if (first >= 0) new_idx = first;
+                }
                 new_idx = settings_nav_resolve(new_idx, dir);
                 SendMessage(d->hNav, LB_SETCURSEL, (WPARAM)new_idx, 0);
                 const SettingsNavEntry *e = settings_nav_at(new_idx);
+                if (e && e->page_id == d->cur_page) break;   /* already there: keep scroll and layout */
                 if (e) {
                     d->cur_page = e->page_id;
                     d->scroll = 0;
@@ -4562,6 +4615,7 @@ static LRESULT CALLBACK SettingsWndProc(HWND hwnd, UINT umsg,
                 g_voice_dlg = NULL;
             }
             if (d->hTip) DestroyWindow(d->hTip);
+            if (d->hNav) RemoveWindowSubclass(d->hNav, nav_list_proc, 1);   /* its dwRef is d */
             /* d->hDlgFont / d->hBoldFont come from the ns_font cache. */
             if (d->hBrBgPrimary)   DeleteObject(d->hBrBgPrimary);
             if (d->hBrBgSecondary) DeleteObject(d->hBrBgSecondary);

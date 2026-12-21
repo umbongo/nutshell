@@ -739,11 +739,13 @@ int test_policy_held_tick_text_variants(void) {
     ASSERT_STR_EQ(buf, "Write commands aren't allowed yet: click W in the bar below to allow them.");
     v.compact = 0; v.clipped = 1;
     cmd_policy_held_tick_text(CMD_CRITICAL, &v, buf, sizeof(buf));
-    ASSERT_STR_EQ(buf, "Critical commands aren't allowed yet: widen this panel, then click Critical in the bar below to allow them.");
+    ASSERT_STR_EQ(buf, "Critical commands aren't allowed yet: widen this panel, then click Critical (C) in the bar below to allow them.");
     /* Clipped is always compact in practice: it still names the full label. */
     v.compact = 1;
     cmd_policy_held_tick_text(CMD_WRITE, &v, buf, sizeof(buf));
-    ASSERT_STR_EQ(buf, "Write commands aren't allowed yet: widen this panel, then click Write in the bar below to allow them.");
+    ASSERT_STR_EQ(buf, "Write commands aren't allowed yet: widen this panel, then click Write (W) in the bar below to allow them.");
+    cmd_policy_held_tick_text(CMD_UNKNOWN, &v, buf, sizeof(buf));
+    ASSERT_STR_EQ(buf, "Commands of unknown risk aren't allowed yet: widen this panel, then click Unknown (U) in the bar below to allow them.");
     CmdPolicyHeldView a = { 0, 0, 1 };
     cmd_policy_held_tick_text(CMD_WRITE, &a, buf, sizeof(buf));
     ASSERT_STR_EQ(buf, "Write commands aren't allowed yet: click Write in the bar below to allow them (they'll run without asking while Auto-approve is on).");
@@ -752,7 +754,7 @@ int test_policy_held_tick_text_variants(void) {
     ASSERT_STR_EQ(buf, "Commands of unknown risk aren't allowed yet: click U in the bar below to allow them (they'll run without asking while Auto-approve is on).");
     a.compact = 0; a.clipped = 1;
     cmd_policy_held_tick_text(CMD_CRITICAL, &a, buf, sizeof(buf));
-    ASSERT_STR_EQ(buf, "Critical commands aren't allowed yet: widen this panel, then click Critical in the bar below to allow them (they'll run without asking while Auto-approve is on).");
+    ASSERT_STR_EQ(buf, "Critical commands aren't allowed yet: widen this panel, then click Critical (C) in the bar below to allow them (they'll run without asking while Auto-approve is on).");
     TEST_END();
 }
 
@@ -772,10 +774,14 @@ int test_policy_held_tick_text_is_one_sentence(void) {
         ASSERT_TRUE(strstr(buf, "click") != NULL);
         /* It names the key the strip shows: the short label when compact
          * and not clipped, else the full label. */
-        char key[40];
-        snprintf(key, sizeof(key), "click %s in the bar below",
-                 (v.compact && !v.clipped) ? cmd_policy_stop_short(k)
-                                           : cmd_policy_stop_label(k));
+        char key[60];
+        if (v.clipped)   /* the widened strip's key: full label, letter in brackets */
+            snprintf(key, sizeof(key), "click %s (%s) in the bar below",
+                     cmd_policy_stop_label(k), cmd_policy_stop_short(k));
+        else
+            snprintf(key, sizeof(key), "click %s in the bar below",
+                     v.compact ? cmd_policy_stop_short(k)
+                               : cmd_policy_stop_label(k));
         ASSERT_TRUE(strstr(buf, key) != NULL);
         ASSERT_EQ(strstr(buf, "widen this panel") != NULL, v.clipped);
         ASSERT_EQ(strstr(buf, "Auto-approve is on") != NULL, v.auto_on);

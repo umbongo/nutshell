@@ -94,8 +94,9 @@ int settings_nav_index_of_page(int page_id);
 int settings_nav_first_page(void);
 
 /* Split the client area into the three panes. Any out pointer may be NULL.
- * Panes tile the client area exactly: nav on the left full height above the
- * button bar, content to its right, button bar across the bottom. */
+ * Content and button bar tile the client area; the nav pane sits to the left
+ * of the content, m->pad below the top (clamped to the pane), above the
+ * button bar. */
 void settings_layout_regions(int client_w, int client_h,
                              const SettingsMetrics *m,
                              SettingsRect *nav,
@@ -154,7 +155,10 @@ int settings_page_height(int rows, const SettingsMetrics *m);
  * the hidden window, not AdjustWindowRect). The window (client plus nc)
  * is centred in the work area, then moved so its far edge is inside it, then
  * so its near edge is inside it: top-left wins when it cannot fit. Writes the
- * client size and the window's top-left, in the work area's coordinates. */
+ * client size and the window's top-left, in the work area's coordinates.
+ * The result never outgrows the work area (client_h + nc_h <= work_h, same
+ * for the width) even when that is below min_h / min_w; the nav list then
+ * scrolls, and the button bar is still on screen. */
 void settings_initial_placement(const SettingsMetrics *m, int target_rows,
                                 int work_x, int work_y, int work_w, int work_h,
                                 int nc_w, int nc_h,
@@ -167,6 +171,12 @@ void settings_initial_placement(const SettingsMetrics *m, int target_rows,
  * `m`; either out pointer may be NULL. (WM_GETMINMAXINFO.) */
 void settings_min_window_size(const SettingsMetrics *m, int nc_w, int nc_h,
                               int *w, int *h);
+
+/* As settings_min_window_size, but never larger than the monitor's work area
+ * (work_w x work_h; a value <= 0 leaves that axis uncapped): on a short
+ * screen the nav list scrolls instead of the window outgrowing the display. */
+void settings_min_window_size_capped(const SettingsMetrics *m, int nc_w, int nc_h,
+                                     int work_w, int work_h, int *w, int *h);
 
 /* A scroll offset in pixels at old_dpi, expressed at new_dpi (the page is
  * laid out again at the new scale after a monitor move, so the same rows stay
