@@ -15,7 +15,8 @@
 #include <stddef.h>
 
 /* Top-level panel tiling, top to bottom: header (SP_XXL tall), thread
- * (the rest, never negative), status line (SZ_CTRL_H tall), sash (SP_SM
+ * (the rest, never negative), status line (SZ_CTRL_H + 2*SP_XS tall: 36 at
+ * 96 DPI), sash (SP_SM
  * tall, the drag handle that resizes the composer), composer (the caller's
  * own height, e.g. a multi-line input that grows). The sash is directly
  * above the composer and the status line directly above the sash; header
@@ -39,10 +40,12 @@ int ai_composer_clamp_h(int want_h, int panel_h, int line_h, int dpi);
  *   1 full labels, meter bar and text   2 full labels, meter text only
  *   3 full labels, no meter             4 compact labels R U W C / "Auto"
  *   5 compact, and the pill clipped at the button's left edge - SP_XS.
- * With sm = SP_SM, md = SP_MD, bar = 60 px, bf/bc = button text + 2*sm
- * (all through ns_scale): tier 1 needs full + md + bar + sm + text + sm +
- * bf + sm; tier 2 full + md + text + sm + bf + sm; tier 3 full + md + bf +
- * sm; tier 4 compact + md + bc + sm. No meter (text 0) skips 1 and 2. */
+ * With sm = SP_SM, md = SP_MD, xs = SP_XS, bar = 60 px, lead = sm + 2*xs
+ * (the tray's inset and padding), bf/bc = button text + 2*sm + SZ_LED + xs
+ * (all through ns_scale): tier 1 needs lead + full + md + bar + sm + text +
+ * sm + bf + sm; tier 2 lead + full + md + text + sm + bf + sm; tier 3 lead
+ * + full + md + bf + sm; tier 4 lead + compact + md + bc + sm. No meter
+ * (text 0) skips 1 and 2. */
 typedef struct {
     int policy_full_w;     /* ns_policy_width() over the full labels */
     int policy_compact_w;  /* ns_policy_width() over "R" "U" "W" "C" */
@@ -57,13 +60,20 @@ enum {
     AI_STATUS_TIER_CLIPPED = 5
 };
 
-/* `policy` is the pill: x = status.x, w = the chosen label set's width (it
- * may run past `policy_clip` in tier 5; nothing paints or hits there).
- * `auto_btn` ends SP_SM in from the row's right edge in every tier. The
- * meter rects end at auto_btn.x - SP_SM. Status notes are not drawn here
- * (they live in the header, ai_header_layout.h). ai_chat.c and ns_draw.c
- * compute no rect of their own. */
+/* `tray` is the recessed tray the level keys sit in (docs/superpowers/specs/
+ * 2026-12-21-tactile-ui-design.md section 2): SP_SM in from the row's left
+ * edge, SP_XS of padding round the keys, centred in the row. `policy` is
+ * the strip of four keys inside it: x = tray.x + SP_XS, w = the chosen
+ * label set's width with the gaps (it may run past `policy_clip` in tier 5;
+ * nothing paints or hits there), h = a key's rect (face SZ_CTRL_H - 2*SP_XS
+ * plus ns_key_depth()). `auto_btn` is a key of the same height, ending SP_SM
+ * in from the row's right edge in every tier, its width the text plus
+ * 2*SP_SM, the LED (SZ_LED) and SP_XS. The meter rects end at
+ * auto_btn.x - SP_SM and are a key face tall, level with the faces. Status
+ * notes are not drawn here (they live in the header, ai_header_layout.h).
+ * ai_chat.c and ns_draw.c compute no rect of their own. */
 typedef struct {
+    NsRect tray;
     NsRect policy;
     int    policy_clip;
     NsRect auto_btn;

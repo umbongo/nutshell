@@ -59,6 +59,9 @@ typedef struct {
  * slot index, or -1 if the list is full and `id` is new. */
 int ns_anim_list_add(NsAnimList *l, int id, unsigned long now_tick, int duration_ms);
 
+/* Stop tracking `id` (a no-op when it is not in the list). */
+void ns_anim_list_remove(NsAnimList *l, int id);
+
 /* Number of animations currently tracked (0..NS_ANIM_LIST_MAX). */
 int ns_anim_list_active(const NsAnimList *l);
 

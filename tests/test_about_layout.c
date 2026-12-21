@@ -2,6 +2,7 @@
 #include "about_layout.h"
 #include "ns_scale.h"
 #include "ns_type.h"
+#include "ns_key.h"
 #include <string.h>
 
 /* The three text line heights used by most cases: representative pixel
@@ -46,10 +47,10 @@ int test_about_layout_96_exact_positions(void) {
     /* SP_XL between the text block and the button */
     ASSERT_EQ(l.button.y, l.deps.y + T_C + SP_XL);
     ASSERT_EQ(l.button.w, SZ_BTN_MIN_W);
-    ASSERT_EQ(l.button.h, SZ_CTRL_H);
+    ASSERT_EQ(l.button.h, SZ_CTRL_H + ns_key_depth(96));   /* face + lip + shadow */
 
     /* SP_LG bottom margin */
-    ASSERT_EQ(l.client_h, l.button.y + SZ_CTRL_H + SP_LG);
+    ASSERT_EQ(l.client_h, l.button.y + SZ_CTRL_H + ns_key_depth(96) + SP_LG);
     TEST_END();
 }
 
@@ -173,7 +174,7 @@ int test_about_layout_button_centred_and_on_grid(void) {
                              ns_scale(T_C, dpi),
                              ns_scale(T_C, dpi));
         ASSERT_EQ(l.button.w, ns_scale(SZ_BTN_MIN_W, dpi));
-        ASSERT_EQ(l.button.h, ns_scale(SZ_CTRL_H, dpi));
+        ASSERT_EQ(l.button.h, ns_scale(SZ_CTRL_H, dpi) + ns_key_depth(dpi));
         ASSERT_EQ(l.button.x, (l.client_w - l.button.w) / 2);
         /* Left and right gutters differ by at most one rounding pixel. */
         int right_gutter = l.client_w - (l.button.x + l.button.w);
@@ -224,7 +225,7 @@ int test_about_layout_zero_line_heights_still_sane(void) {
     ASSERT_TRUE(rect_bottom(l.button) < l.client_h);
     /* The button keeps its grid size even with no text. */
     ASSERT_EQ(l.button.w, SZ_BTN_MIN_W);
-    ASSERT_EQ(l.button.h, SZ_CTRL_H);
+    ASSERT_EQ(l.button.h, SZ_CTRL_H + ns_key_depth(96));   /* face + lip + shadow */
     TEST_END();
 }
 

@@ -150,6 +150,41 @@ int cmd_policy_cell_tip(int level, int compact, int auto_on, char *buf, size_t c
  * `allowed` (clamped to 0..3). Returns the length in `buf`. */
 int cmd_policy_auto_tip(int on, int allowed, char *buf, size_t cap);
 
+/* How the AI panel's strip currently looks, so the held-tick sentence can
+ * name the key the user will actually see. */
+typedef struct {
+    int compact;   /* the strip shows the short labels R / U / W / C        */
+    int clipped;   /* the strip is in the CLIPPED tier: the level keys are
+                      hidden under Auto-approve until the panel is widened  */
+    int auto_on;   /* Auto-approve is on                                    */
+} CmdPolicyHeldView;
+
+/* The one sentence shown when the user ticks a command that is held: a
+ * proposed command that is not quoted and whose level sits above the allowed
+ * level, so it stays unticked-by-policy and will not run. It names the
+ * level's key in the AI panel's strip, e.g. "Critical commands aren't allowed
+ * yet: click Critical below to allow them." Variants: Unknown reads "Commands
+ * of unknown risk aren't allowed yet: ..."; a compact strip names the short
+ * label ("click C below to allow them"); a clipped strip says "widen this
+ * panel and click Critical (C) below", the full label and its letter, with no
+ * "to allow them"; Auto-approve on ends the sentence "; they'll then run
+ * unasked while Auto-approve is on." in place of its full stop. `view` may be NULL (the
+ * plain wording). Only Unknown, Write and Critical can be held: Read,
+ * POLICY_NONE and anything out of range give "" and 0. Returns the length in
+ * `buf` (snprintf-truncated to `cap`; 0 for NULL or a zero `cap`). */
+int cmd_policy_held_tick_text(int level, const CmdPolicyHeldView *view,
+                              char *buf, size_t cap);
+
+/* The pulse on the level's key after a held tick: two soft glows. */
+#define CMD_POLICY_PULSE_MS     1200
+#define CMD_POLICY_PULSE_COUNT  2
+
+/* The glow's strength 0.0..1.0, `elapsed_ms` after the pulse began: two
+ * smooth humps, each starting and ending at 0 and peaking at 1 half-way
+ * through its CMD_POLICY_PULSE_MS / CMD_POLICY_PULSE_COUNT share. 0.0 once
+ * the pulse is over. */
+double cmd_policy_pulse_glow(unsigned long elapsed_ms);
+
 /* Parse a stop token into *out. Returns 1 on success, 0 for NULL, empty or
  * an unrecognised token (leaving *out untouched). */
 int cmd_policy_stop_from_name(const char *name, int *out);

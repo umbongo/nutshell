@@ -106,6 +106,26 @@ int test_ns_anim_list_add_and_get(void)
     TEST_END();
 }
 
+int test_ns_anim_list_remove_drops_only_that_id(void)
+{
+    TEST_BEGIN();
+    NsAnimList l;
+    l.count = 0;
+    ns_anim_list_add(&l, 1, 1000UL, 200);
+    ns_anim_list_add(&l, 2, 1000UL, 200);
+    ns_anim_list_add(&l, 3, 1000UL, 200);
+    ns_anim_list_remove(&l, 2);
+    ASSERT_EQ(l.count, 2);
+    NsAnimStep out;
+    ASSERT_EQ(ns_anim_list_get(&l, 2, 1000UL, 0, &out), 0);
+    ASSERT_EQ(ns_anim_list_get(&l, 1, 1000UL, 0, &out), 1);
+    ASSERT_EQ(ns_anim_list_get(&l, 3, 1000UL, 0, &out), 1);
+    ns_anim_list_remove(&l, 99);        /* not tracked: a no-op */
+    ns_anim_list_remove(NULL, 1);
+    ASSERT_EQ(l.count, 2);
+    TEST_END();
+}
+
 int test_ns_anim_list_add_replaces_existing_id(void)
 {
     TEST_BEGIN();

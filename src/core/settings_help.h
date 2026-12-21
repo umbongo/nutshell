@@ -34,7 +34,7 @@ typedef enum {
     SH_VOICE_SPEECH, SH_VOICE_TTS_PROVIDER, SH_VOICE_TTS_URL, SH_VOICE_TTS_BASE, SH_VOICE_TTS_KEY,
     SH_VOICE_AI_VOICE, SH_VOICE_AI_MODEL, SH_VOICE_AI_STYLE, SH_VOICE_PLAY_SAMPLE,
     SH_VOICE_AI_MODEL_REFRESH, SH_VOICE_AI_VOICE_REFRESH, SH_VOICE_STT_MODEL_REFRESH, SH_VOICE_STT_LIVE_REFRESH,
-    SH_AI_WEB_FETCH, SH_AI_SEARCH, SH_AI_SEARCH_URL, SH_AI_MAX_RESULTS, /* Web Access */
+    SH_AI_WEB_FETCH, SH_AI_SEARCH, SH_AI_SEARCH_URL, SH_AI_MAX_RESULTS, /* Web access */
     SH_DBG_ENABLE, SH_DBG_LEVEL_RENDER, SH_DBG_LEVEL_TERM, SH_DBG_LEVEL_AI, /* Debugging */
     SH_DBG_LEVEL_SSH, SH_DBG_LEVEL_SHELL, SH_DBG_LEVEL_GENERAL,
     SH_DBG_RECORDER, SH_DBG_SCREENSHOT, SH_DBG_CONTENT, SH_DBG_FOLDER,
@@ -68,9 +68,26 @@ typedef struct {
 const SettingsHelp *settings_help_get(int id);          /* NULL out of range */
 const SettingsHelp *settings_help_table(size_t *count); /* dialog order */
 
+/* The hint shown under the control: one sentence, at most SETTINGS_HELP_SHORT_MAX
+ * characters, ASCII (and no '&', which a static control would eat), no newline,
+ * no trailing full stop. "" when the entry has none (the label says it all, it
+ * is an action / read-only line, or its caption is a longer NOTE row instead)
+ * and for an id out of range. Never NULL.
+ *
+ * The limit is what two FONT_CAPTION lines hold in the narrowest control column
+ * the window allows (min_w, with a scrollbar): about 41 characters a line at
+ * half the caption's pixel size per character, less 4 for the word wrap. */
+#define SETTINGS_HELP_SHORT_MAX 72
+const char *settings_help_short(int id);
+
 /* The warning line under Auto-connect at startup (security review M1): shown
  * only while the box is ticked. The text lives here, in one place. */
 int         settings_autoconnect_warning_visible(int ticked);
 const char *settings_autoconnect_warning_text(void);
+
+/* The warning under "Include terminal content" (a NOTE row in the warning
+ * colour, two caption lines in the narrowest window): what ticking it also
+ * logs, as the long help says. It replaces the short hint. */
+const char *settings_debug_content_note_text(void);
 
 #endif /* NUTSHELL_SETTINGS_HELP_H */

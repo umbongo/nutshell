@@ -261,10 +261,10 @@ const AiSettingEntry *ai_settings_find(const char *key)
 
 /* ---- The never list ------------------------------------------------------- */
 
-#define PG_PROVIDER  "Settings > AI Assistant > Provider"
-#define PG_BEHAVIOUR "Settings > AI Assistant > Behaviour"
-#define PG_VOICE     "Settings > AI Assistant > Voice"
-#define PG_WEB       "Settings > AI Assistant > Web Access"
+#define PG_PROVIDER  "Settings > AI assistant > Provider"
+#define PG_BEHAVIOUR "Settings > AI assistant > Behaviour"
+#define PG_VOICE     "Settings > AI assistant > Voice"
+#define PG_WEB       "Settings > AI assistant > Web access"
 
 #define R_SECRET   "a secret: the AI never reads or writes keys"
 #define R_ENDPOINT "an endpoint or provider: it decides where your conversation, terminal text or voice is sent"
@@ -347,7 +347,7 @@ static const struct { const char *key; const char *label; } k_labels[] = {
     { "paste_delay_ms", "Paste Delay (ms)" },
     { "paste_confirm", "Confirm before pasting" },
     { "clear_erases_scrollback", "Let clear erase the scrollback" },
-    { "alt_screen_wheel", "Mouse wheel in full-screen programs" },
+    { "alt_screen_wheel", "Wheel in full-screen apps" },
     { "rclick_paste", "Right-click paste" },
     { "ssh_user_idle_timeout_mins", "Idle Timeout (mins)" },
     { "open_session_manager_at_start", "Open Session Manager at startup" },
@@ -357,16 +357,16 @@ static const struct { const char *key; const char *label; } k_labels[] = {
     { "debug_enabled", "Enable debugging" },
     { "debug_include_content", "Include terminal content" },
     { "debug_screenshot", "Save a screenshot with each issue mark" },
-    { "debug_recorder", "Keep recent detail for issue marks, at" },
+    { "debug_recorder", "Keep detail for issue marks, at" },
     { "debug_max_file_mb", "Max file size (MB)" },
     { "debug_max_total_mb", "Keep at most (MB)" },
     { "ai_runcmd_mode", "Commands as tool calls" },
     { "ai_max_context_lines", "Max Terminal Lines" },
-    { "ai_tool_timeout_sec", "Tool approval timeout (seconds)" },
+    { "ai_tool_timeout_sec", "Approval timeout (seconds)" },
     { "ai_tool_auto_rounds", "Automatic tool rounds" },
     { "ai_policy_default", "Allowed" },
-    { "ai_fullscreen_typing", "Let the AI type at a prompt inside full-screen programs (tmux)" },
-    { "ai_save_reasoning", "Include thinking when saving a chat" },
+    { "ai_fullscreen_typing", "Let the AI type at a prompt in full-screen programs" },
+    { "ai_save_reasoning", "Thinking in saved chats" },
     { "ai_custom_model", "Model" },
     { "ai_web_fetch_enabled", "Permit Web Fetch" },
     { "ai_search_provider", "Search Engine" },

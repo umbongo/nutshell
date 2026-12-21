@@ -198,12 +198,12 @@ void ai_chat_set_tool_rounds(HWND hwnd, int rounds);
  * changes finishes as it was built. */
 void ai_chat_set_runcmd_mode(HWND hwnd, int mode);
 
-/* The setting "Let the AI type at a prompt inside full-screen programs"
+/* The setting "Let the AI type at a prompt in full-screen programs"
  * (settings.ai_fullscreen_typing, 0 or 1): whether the dispatcher counts a
  * shell prompt on the alternate screen (tmux) as ready. Read at every tick. */
 void ai_chat_set_fullscreen_typing(HWND hwnd, int on);
 
-/* The setting "Include thinking when saving a chat" (settings.ai_save_reasoning,
+/* The setting "Thinking in saved chats" (settings.ai_save_reasoning,
  * AI_SAVE_REASONING_*): read when Save AI Chat is pressed. */
 void ai_chat_set_save_reasoning(HWND hwnd, int pref);
 

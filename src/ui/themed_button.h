@@ -88,17 +88,22 @@ static inline int themed_button_is_hot(HWND hwnd)
 }
 
 /*
- * Draw a themed owner-draw button through ns_draw_button().
+ * Draw a themed owner-draw button through ns_draw_button() (a tactile key: the
+ * lip and shadow are inside rcItem, so size the window ns_key_depth(dpi)
+ * taller than the face you want).
  *   dis       — DRAWITEMSTRUCT from WM_DRAWITEM
  *   theme     — active ThemeColors (only bg_primary, for corner clearing)
  *   is_primary — 1 for accent-coloured (Save, Connect, Send),
  *                0 for secondary (Cancel, New, Edit, Delete)
+ * draw_themed_button_tok paints from the given resolved tokens (a dialog with
+ * a theme of its own, like Settings); draw_themed_button uses ns_tokens().
  */
-static inline void draw_themed_button(LPDRAWITEMSTRUCT dis,
-                                       const ThemeColors *theme,
-                                       int is_primary)
+static inline void draw_themed_button_tok(LPDRAWITEMSTRUCT dis,
+                                          const ThemeColors *theme,
+                                          const ThemeTokens *tok,
+                                          int is_primary)
 {
-    if (!dis || !theme) return;
+    if (!dis || !theme || !tok) return;
 
     HDC hdc = dis->hDC;
     RECT rc = dis->rcItem;
@@ -111,8 +116,7 @@ static inline void draw_themed_button(LPDRAWITEMSTRUCT dis,
 
     themed_button_track_hover(dis->hwndItem);
 
-    const ThemeSurface *surface = is_primary ? &ns_tokens()->accent
-                                              : &ns_tokens()->bg_secondary;
+    const ThemeSurface *surface = is_primary ? &tok->accent : &tok->raised;
 
     NsBtnState state;
     if (dis->itemState & ODS_DISABLED)
@@ -136,6 +140,13 @@ static inline void draw_themed_button(LPDRAWITEMSTRUCT dis,
     int dpi = get_window_dpi(dis->hwndItem);
 
     ns_draw_button(hdc, &rc, surface, state, focused, text, font, dpi);
+}
+
+static inline void draw_themed_button(LPDRAWITEMSTRUCT dis,
+                                       const ThemeColors *theme,
+                                       int is_primary)
+{
+    draw_themed_button_tok(dis, theme, ns_tokens(), is_primary);
 }
 
 /*

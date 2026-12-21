@@ -202,7 +202,7 @@ int runcmd_reject_hint_applies(int http_status, const char *error_text)
 const char *runcmd_reject_hint(void)
 {
     return "[If this provider does not accept Nutshell's tool calls, set Settings > "
-           "AI Assistant > Provider > Commands as tool calls to Off]";
+           "AI assistant > Provider > Commands as tool calls to Off]";
 }
 
 /* ---- The planner ---- */

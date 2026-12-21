@@ -3,6 +3,7 @@
 #include "notice_layout.h"
 #include "ns_scale.h"
 #include "ns_type.h"
+#include "ns_key.h"
 #include <string.h>
 
 #define NOTICE_CLIENT_W 460
@@ -24,7 +25,7 @@ void notice_layout(const NoticeLayoutIn *in, NoticeLayout *out)
     int gap = ns_scale(SP_MD, dpi);
     int small = ns_scale(SP_SM, dpi);
     int row_gap = ns_scale(SP_XS, dpi);
-    int ctlh = ns_scale(SZ_CTRL_H, dpi);   /* buttons */
+    int ctlh = ns_scale(SZ_CTRL_H, dpi) + ns_key_depth(dpi);   /* buttons: face + lip + shadow */
     int bar_w = ns_scale(NOTICE_BAR_W, dpi);
     int glyph = ns_scale(NOTICE_GLYPH, dpi);
     int n = in->item_count;

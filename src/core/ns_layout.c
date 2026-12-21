@@ -1,4 +1,5 @@
 #include "ns_layout.h"
+#include "ns_key.h"
 #include "ns_scale.h"
 #include "ns_type.h"
 #include <string.h>
@@ -107,6 +108,7 @@ void approval_card_layout_ex(NsRect r, int n, const int *cmd_text_w,
     int ctrl_h  = ns_scale(SZ_CTRL_H, dpi);
     int chk_sz  = ns_scale(SZ_ICON, dpi);
     int btn_w   = ns_scale(SZ_BTN_MIN_W, dpi);
+    int depth   = ns_key_depth(dpi);   /* the keys' lip and shadow are inside their rects */
 
     int row_h = approval_row_height(text_h, dpi);
 
@@ -197,14 +199,14 @@ void approval_card_layout_ex(NsRect r, int n, const int *cmd_text_w,
 
     int actions_y = rows_top + viewport_h + gap_sm;
 
-    /* Deny all (ghost) then Run N selected (primary), right-aligned. */
+    /* Deny all (a raised key) then Run N selected (the success key), right-aligned. */
     out->run_selected.w = btn_w;
-    out->run_selected.h = ctrl_h;
+    out->run_selected.h = ctrl_h + depth;
     out->run_selected.y = actions_y;
     out->run_selected.x = area.x + area.w - btn_w;
 
     out->deny_all.w = btn_w;
-    out->deny_all.h = ctrl_h;
+    out->deny_all.h = ctrl_h + depth;
     out->deny_all.y = actions_y;
     out->deny_all.x = out->run_selected.x - gap_sm - btn_w;
 }
@@ -301,7 +303,8 @@ static int policy_cell_w(const int stop_text_w[NS_POLICY_STOPS], int k, int pad_
 int ns_policy_width(const int stop_text_w[NS_POLICY_STOPS], int dpi)
 {
     int pad_sm = ns_scale(SP_SM, dpi);
-    int total = 0;
+    int gap = ns_scale(SZ_KEY_GAP, dpi);
+    int total = (NS_POLICY_STOPS - 1) * gap;
     for (int k = 0; k < NS_POLICY_STOPS; k++) {
         total += policy_cell_w(stop_text_w, k, pad_sm);
     }
@@ -316,6 +319,7 @@ void ns_policy_layout(NsRect r, const int stop_text_w[NS_POLICY_STOPS],
     memset(out, 0, sizeof(*out));
 
     int pad_sm = ns_scale(SP_SM, dpi);
+    int gap = ns_scale(SZ_KEY_GAP, dpi);
     int H = (hit_h > r.h) ? hit_h : r.h;
     int hit_top = r.y + (r.h - H) / 2;
 
@@ -331,12 +335,14 @@ void ns_policy_layout(NsRect r, const int stop_text_w[NS_POLICY_STOPS],
         if (x + w <= clip_right) {
             out->hit[k].x = x;
             out->hit[k].y = hit_top;
-            out->hit[k].w = w;
+            /* The click target runs across the gap that follows the key, so
+             * the strip has no dead column between two keys. */
+            out->hit[k].w = (k < NS_POLICY_STOPS - 1) ? w + gap : w;
             out->hit[k].h = H;
         }
-        x += w;
+        x += w + gap;
     }
-    out->total_w = x - r.x;
+    out->total_w = x - gap - r.x;
     out->clip_right = clip_right;
 }
 

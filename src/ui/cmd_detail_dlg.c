@@ -277,7 +277,7 @@ static void detail_draw_button(DetailData *d, const DRAWITEMSTRUCT *dis)
     themed_button_track_hover(dis->hwndItem);
 
     int is_copy = (int)dis->CtlID == IDC_DETAIL_COPY;
-    const ThemeSurface *surface = is_copy ? &tk->accent : &tk->bg_secondary;
+    const ThemeSurface *surface = is_copy ? &tk->accent : &tk->raised;
 
     NsBtnState state;
     if (dis->itemState & ODS_DISABLED)       state = NS_BTN_DISABLED;

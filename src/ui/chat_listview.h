@@ -169,6 +169,12 @@ typedef struct {
     ClvReadHit undo_hits[CLV_READ_HITS_MAX];
     int n_undo_hits;
 
+    /* The one-shot tip a held command's tickbox pops (ns_tip_pop), created
+     * when shown and destroyed when it hides; the text must outlive it. */
+    HWND held_tip;
+    char held_tip_text[CMD_POLICY_TIP_MAX];
+    int  held_tip_scroll_y;   /* scroll_y when the tip popped: any other value hides it */
+
 } ChatListView;
 
 /* The risk tag's chip colours and text for a command's safety level -- the
@@ -220,6 +226,17 @@ int chat_listview_copy_selection(HWND hwnd);
 
 /* Notify that the message list has changed. Triggers remeasure + repaint. */
 void chat_listview_invalidate(HWND hwnd);
+
+/* What the list asks its parent (IDC_CHAT_HELD_VIEW, SendMessage) before it
+ * words a held tick's tip: `level` in, `view` filled by the panel (left
+ * zeroed by a parent that does not answer). */
+typedef struct {
+    int level;
+    CmdPolicyHeldView view;
+} ClvHeldQuery;
+
+/* Hide the held-tick tip if it is showing (the policy changed under it). */
+void chat_listview_hide_held_tip(HWND hwnd);
 
 /* Scroll to bottom (e.g., after new message). */
 void chat_listview_scroll_to_bottom(HWND hwnd);

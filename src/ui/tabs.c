@@ -23,8 +23,6 @@ static const char *TABS_CLASS_NAME = "Nutshell_Tabs";
 #define BTN_SIZE_BASE     24
 #define TAB_GAP_BASE      8
 #define BTN_GAP_BASE      2
-#define INDICATOR_W_BASE  12
-#define INDICATOR_GAP_BASE 4
 #define CLOSE_SIZE_BASE   12
 #define TAB_MIN_W_BASE    100
 #define ACCENT_BAR_H_BASE 3
@@ -88,6 +86,9 @@ enum {
 #define TABS_HOVER_TAB_BASE   10
 #define TABS_HOVER_TAB(i)     (TABS_HOVER_TAB_BASE + (i) * 2)
 #define TABS_HOVER_CLOSE(i)   (TABS_HOVER_TAB_BASE + (i) * 2 + 1)
+/* Each tab's "L" logging key, in a range clear of the tab ids above. */
+#define TABS_HOVER_LOG_BASE   0x4000
+#define TABS_HOVER_LOG(i)     (TABS_HOVER_LOG_BASE + (i))
 
 #define TABS_TIMER_PULSE  0x7501
 #define TABS_PULSE_MS     50
@@ -135,27 +136,53 @@ static void tabs_rect_for_btn(HWND hwnd, TabControlData *data, int btn_id,
     TabsBtnGeom g;
     tabs_btn_geometry(rcClient.right, data->dpi, data->ai_visible, &g);
     int btnSz = g.btn;
-    int btnY  = (rcClient.bottom - btnSz) / 2;
+    int btnH  = g.btn_h;   /* the key: face + lip + shadow */
+    int btnY  = (rcClient.bottom - btnSz) / 2;   /* the face stays centred */
 
     switch (btn_id) {
-    case TABS_HOVER_ADD:   SetRect(out, g.add_x, btnY, g.add_x + btnSz, btnY + btnSz); break;
-    case TABS_HOVER_LEFT:  SetRect(out, g.left_x, btnY, g.left_x + btnSz, btnY + btnSz); break;
-    case TABS_HOVER_RIGHT: SetRect(out, g.right_x, btnY, g.right_x + btnSz, btnY + btnSz); break;
+    case TABS_HOVER_ADD:   SetRect(out, g.add_x, btnY, g.add_x + btnSz, btnY + btnH); break;
+    case TABS_HOVER_LEFT:  SetRect(out, g.left_x, btnY, g.left_x + btnSz, btnY + btnH); break;
+    case TABS_HOVER_RIGHT: SetRect(out, g.right_x, btnY, g.right_x + btnSz, btnY + btnH); break;
     case TABS_HOVER_AI:
-        if (g.ai_visible) SetRect(out, g.ai_x, btnY, g.ai_x + btnSz, btnY + btnSz);
+        if (g.ai_visible) SetRect(out, g.ai_x, btnY, g.ai_x + btnSz, btnY + btnH);
         else SetRectEmpty(out);
         break;
     default:               SetRectEmpty(out); break;
     }
 }
 
-/* Rect of tab `index`'s background (want_close = 0) or its close glyph
- * (want_close = 1). Mirrors the paint loop's geometry exactly -- tab
- * widths depend on each title, so this walks from the first tab like
+/* The "L" logging key of the tab whose left edge is `tab_x`, in a strip
+ * whose tabs are `tab_h` tall from `tab_y` (tabs_log_key_rect in core: the
+ * face is the status light's height, the lip and shadow are inside the rect).
+ * One function for paint, click, hover and the repaint rects, so the hit zone
+ * is the painted key. */
+static RECT tabs_log_rect(const TabControlData *data, int tab_x, int tab_y,
+                          int tab_h)
+{
+    NsRect k;
+    tabs_log_key_rect(data->dpi, tab_x, tab_y, tab_h, &k);
+    RECT rc = { k.x, k.y, k.x + k.w, k.y + k.h };
+    return rc;
+}
+
+/* The state a painted key draws in, from the hover tracker: held is pressed,
+ * under the cursor is hover. */
+static NsKeyState tabs_key_state(const TabControlData *data, int id)
+{
+    switch (ns_hover_state_for(&data->hover, id)) {
+    case 2:  return NS_KEY_PRESSED;
+    case 1:  return NS_KEY_HOVER;
+    default: return NS_KEY_REST;
+    }
+}
+
+/* Rect of tab `index`'s background (want = 0), its close glyph (want = 1) or
+ * its "L" logging key (want = 2). Mirrors the paint loop's geometry exactly --
+ * tab widths depend on each title, so this walks from the first tab like
  * paint and the click hit-test do. Returns 0 (rect zeroed) if `index` is
  * out of range, e.g. the tab was closed since the id was captured. */
 static int tabs_rect_for_tab(HWND hwnd, TabControlData *data, int index,
-                             int want_close, RECT *out)
+                             int want, RECT *out)
 {
     SetRectEmpty(out);
     if (!data || index < 0 || index >= data->m.count) return 0;
@@ -181,7 +208,9 @@ static int tabs_rect_for_tab(HWND hwnd, TabControlData *data, int index,
     SelectObject(hdc, hOld);
     ReleaseDC(hwnd, hdc);
 
-    if (want_close) {
+    if (want == 2) {
+        *out = tabs_log_rect(data, x, tabY, tabH);
+    } else if (want == 1) {
         int closeX = x + tw - closeSz - pad;
         int closeY = tabY + (tabH - closeSz) / 2;
         SetRect(out, closeX, closeY, closeX + closeSz, closeY + closeSz);
@@ -203,6 +232,8 @@ static int tabs_rect_for_id(HWND hwnd, TabControlData *data, int id, RECT *out)
         tabs_rect_for_btn(hwnd, data, id, out);
         return 1;
     }
+    if (id >= TABS_HOVER_LOG_BASE)
+        return tabs_rect_for_tab(hwnd, data, id - TABS_HOVER_LOG_BASE, 2, out);
     int offset = id - TABS_HOVER_TAB_BASE;
     return tabs_rect_for_tab(hwnd, data, offset / 2, offset % 2, out);
 }
@@ -222,10 +253,12 @@ static int tabs_hit_id(HWND hwnd, TabControlData *data, int mx, int my,
     int btnSz_h  = ns_scale(BTN_SIZE_BASE, data->dpi);
     int pad_h    = ns_scale(PAD_BASE, data->dpi);
     int btnY_h   = (rcClient.bottom - btnSz_h) / 2;
+    /* The keys are the face plus the lip and shadow: that is their hit rect. */
+    int btnH_h   = btnSz_h + ns_key_depth(data->dpi);
 
     /* [+] add */
     if (mx >= pad_h && mx <= pad_h + btnSz_h &&
-        my >= btnY_h && my <= btnY_h + btnSz_h) {
+        my >= btnY_h && my <= btnY_h + btnH_h) {
         if (out_rc) tabs_rect_for_btn(hwnd, data, TABS_HOVER_ADD, out_rc);
         return TABS_HOVER_ADD;
     }
@@ -236,7 +269,7 @@ static int tabs_hit_id(HWND hwnd, TabControlData *data, int mx, int my,
     int aiX_h    = g_h.ai_x;
     int rightX_h = g_h.right_x;
     int leftX_h  = g_h.left_x;
-    if (my >= btnY_h && my <= btnY_h + btnSz_h) {
+    if (my >= btnY_h && my <= btnY_h + btnH_h) {
         if (g_h.ai_visible && mx >= aiX_h && mx <= aiX_h + btnSz_h) {
             if (out_rc) tabs_rect_for_btn(hwnd, data, TABS_HOVER_AI, out_rc);
             return TABS_HOVER_AI;
@@ -274,6 +307,13 @@ static int tabs_hit_id(HWND hwnd, TabControlData *data, int mx, int my,
                     SetRect(out_rc, closeX, closeY,
                             closeX + closeSz_h, closeY + closeSz_h);
                 return TABS_HOVER_CLOSE(i);
+            }
+            /* The "L" logging key, before the tab's own background. */
+            RECT log_rc = tabs_log_rect(data, x, tabY_h, tabH_h);
+            if (mx >= log_rc.left && mx <= log_rc.right &&
+                my >= log_rc.top && my <= log_rc.bottom) {   /* inclusive, as the click always was */
+                if (out_rc) *out_rc = log_rc;
+                return TABS_HOVER_LOG(i);
             }
             if (out_rc) SetRect(out_rc, x, tabY_h, x + tw, tabY_h + tabH_h);
             return TABS_HOVER_TAB(i);
@@ -346,6 +386,7 @@ static LRESULT CALLBACK TabsWndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM l
                 /* data->hFont / data->hSmallFont come from the ns_font cache. */
                 if (data->hTooltip)   DestroyWindow(data->hTooltip);
                 free(data);
+                SetWindowLongPtr(hwnd, GWLP_USERDATA, 0);   /* WM_CAPTURECHANGED may follow */
             }
             return 0;
 
@@ -393,6 +434,43 @@ static LRESULT CALLBACK TabsWndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM l
                     RECT old_rc;
                     if (tabs_rect_for_id(hwnd, data, ch.old_id, &old_rc))
                         InvalidateRect(hwnd, &old_rc, FALSE);
+                }
+            }
+            return 0;
+
+        case WM_LBUTTONUP:
+            /* The press ends here, even off the key: capture goes, and
+             * WM_CAPTURECHANGED clears the pressed key. */
+            if (GetCapture() == hwnd) ReleaseCapture();
+            return 0;
+
+        case WM_CAPTURECHANGED:
+            /* Capture left this window -- the button came up, or a dialog the
+             * click opened took it: a key never stays pressed. The hot key
+             * is re-read from where the cursor is now. */
+            if (data) {
+                NsHoverChange rel = ns_hover_release(&data->hover);
+                RECT prc;
+                if (rel.changed) {
+                    if (tabs_rect_for_id(hwnd, data, rel.old_id, &prc))
+                        InvalidateRect(hwnd, &prc, FALSE);
+                    else
+                        InvalidateRect(hwnd, NULL, FALSE);
+                }
+                POINT cp;
+                RECT cli;
+                GetCursorPos(&cp);
+                ScreenToClient(hwnd, &cp);
+                GetClientRect(hwnd, &cli);
+                RECT nrc = {0, 0, 0, 0};
+                int hit = PtInRect(&cli, cp) ? tabs_hit_id(hwnd, data, cp.x, cp.y, &nrc)
+                                             : -1;
+                NsHoverChange ch = ns_hover_move(&data->hover, hit);
+                if (ch.changed) {
+                    if (ch.old_id >= 0 && tabs_rect_for_id(hwnd, data, ch.old_id, &prc))
+                        InvalidateRect(hwnd, &prc, FALSE);
+                    if (ch.new_id >= 0)
+                        InvalidateRect(hwnd, &nrc, FALSE);
                 }
             }
             return 0;
@@ -489,7 +567,6 @@ static LRESULT CALLBACK TabsWndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM l
             COLORREF cText     = tc(t->text_main);
             COLORREF cDim      = tc(t->text_dim);
             COLORREF cAccent   = tc(t->accent);
-            COLORREF cBtn      = tc(t->bg_secondary);
 
             /* Background */
             HBRUSH bgBrush = CreateSolidBrush(cBg);
@@ -515,21 +592,17 @@ static LRESULT CALLBACK TabsWndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM l
 
             /* ---- [+] Add button ---- */
             int btnY = (rcClient.bottom - btnSz) / 2;
-            RECT rcAdd = {pad, btnY, pad + btnSz, btnY + btnSz};
-            {
-                COLORREF addFill = ns_hover_state_for(&data->hover, TABS_HOVER_ADD)
-                                 ? rgb_alpha(cBtn, cTabAct, 0.6f) : cBtn;
-                HPEN hPen = CreatePen(PS_SOLID, 1, cBorder);
-                HPEN hOldPen = (HPEN)SelectObject(hdc, hPen);
-                HBRUSH hBr = CreateSolidBrush(addFill);
-                HBRUSH hOldBr = (HBRUSH)SelectObject(hdc, hBr);
-                RoundRect(hdc, rcAdd.left, rcAdd.top, rcAdd.right, rcAdd.bottom, rr, rr);
-                SelectObject(hdc, hOldBr);
-                SelectObject(hdc, hOldPen);
-                DeleteObject(hBr);
-                DeleteObject(hPen);
-            }
-            ns_icon_draw(hdc, NS_ICON_PLUS, &rcAdd, cText, (UINT)data->dpi);
+            /* The fixed buttons are keys (spec section 1): the face is btnSz
+             * square and stays centred in the bar; the lip and shadow hang
+             * below it, inside the key's rect (tabs_btn_geometry's btn_h). */
+            const ThemeTokens *ktok = ns_tokens();
+            TabsBtnGeom kg;
+            tabs_btn_geometry(rcClient.right, data->dpi, data->ai_visible, &kg);
+            int btnH = kg.btn_h;
+            RECT rcAdd = {pad, btnY, pad + btnSz, btnY + btnH};
+            ns_draw_icon_key(hdc, &rcAdd, ktok, &ktok->raised, NS_KEY_KIND_TEXT,
+                             t->bg_secondary, tabs_key_state(data, TABS_HOVER_ADD),
+                             0, NS_ICON_PLUS, btnSz, data->dpi);
 
             /* ---- Tabs ---- */
             int tabH = rcClient.bottom - tabVPad;
@@ -544,8 +617,12 @@ static LRESULT CALLBACK TabsWndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM l
                  * resolved tokens (Design-System Foundation task 6),
                  * not a local rgb_alpha blend. */
                 int is_active = (i == data->m.active_index);
+                /* The tab keeps its hover fill while the pointer is on its
+                 * own log or close key. */
                 int is_hover  = (!is_active &&
-                                 ns_hover_state_for(&data->hover, TABS_HOVER_TAB(i)));
+                                 (ns_hover_state_for(&data->hover, TABS_HOVER_TAB(i)) ||
+                                  ns_hover_state_for(&data->hover, TABS_HOVER_LOG(i)) ||
+                                  ns_hover_state_for(&data->hover, TABS_HOVER_CLOSE(i))));
                 COLORREF tabFill = is_active ? cTabAct
                                  : (is_hover ? tc(ns_tokens()->bg_secondary.hover)
                                              : cTabInact);
@@ -598,32 +675,30 @@ static LRESULT CALLBACK TabsWndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM l
                 }
 
                 /* ---- Log button ---- */
-                int logX = indX + indW + indGap;
                 {
-                    int logY = indY;
-                    COLORREF logCol = data->m.tabs[i].logging
-                                    ? tc(ns_tokens()->success.base)
-                                    : tc(ns_tokens()->border);
-                    HBRUSH lBrush = CreateSolidBrush(logCol);
-                    HPEN lPen     = CreatePen(PS_SOLID, 1, logCol);
-                    HPEN hOldLPen  = (HPEN)SelectObject(hdc, lPen);
-                    HBRUSH hOldLBr = (HBRUSH)SelectObject(hdc, lBrush);
-                    RoundRect(hdc, logX, logY, logX + indW, logY + indicH, rr, rr);
-                    SelectObject(hdc, hOldLBr);
-                    SelectObject(hdc, hOldLPen);
-                    DeleteObject(lBrush);
-                    DeleteObject(lPen);
-
-                    /* "L" label — use cached small font. Logging on paints the
-                     * success surface, so its label is success.label; off it
-                     * sits on border and stays text_main. */
-                    HFONT hPrevFont = (HFONT)SelectObject(hdc, data->hSmallFont);
-                    SetTextColor(hdc, data->m.tabs[i].logging
-                                      ? tc(ns_tokens()->success.label)
-                                      : cText);
-                    RECT rcL = {logX, logY, logX + indW, logY + indicH};
-                    DrawText(hdc, "L", 1, &rcL, DT_CENTER | DT_VCENTER | DT_SINGLELINE);
-                    SelectObject(hdc, hPrevFont);
+                    /* A small latching key (toolbar.png). On: latched down on
+                     * the success surface with its label. Off: standing, a
+                     * raised key whose "L" is text_dim. It sits on the tab's
+                     * own fill. Its rect is the old hit rect (tabs_log_rect);
+                     * the lip and shadow are inside it. */
+                    const ThemeTokens *ltok = ns_tokens();
+                    RECT rcLog = tabs_log_rect(data, x, tabY, tabH);
+                    unsigned int tabFillRgb = is_active ? t->bg_primary
+                                            : is_hover  ? ltok->bg_secondary.hover
+                                                        : t->bg_secondary;
+                    ThemeSurface logSurf;
+                    NsKeyState logState;
+                    if (data->m.tabs[i].logging) {
+                        logSurf  = ltok->success;
+                        logState = NS_KEY_LATCHED;
+                    } else {
+                        ns_key_surface_with_label(ltok->raised.base, ltok->text_dim,
+                                                  ltok, &logSurf);
+                        logState = tabs_key_state(data, TABS_HOVER_LOG(i));
+                    }
+                    ns_draw_key(hdc, &rcLog, ltok, &logSurf, NS_KEY_KIND_TEXT,
+                                tabFillRgb, logState, 0, "L", data->hSmallFont,
+                                data->dpi);
                 }
 
                 /* ---- Title text ---- */
@@ -653,53 +728,51 @@ static LRESULT CALLBACK TabsWndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM l
                 int rightX = g.right_x;
                 int leftX  = g.left_x;
 
-                COLORREF hoverFill = rgb_alpha(cBtn, cTabAct, 0.6f);
-                HPEN rBtnPen = CreatePen(PS_SOLID, 1, cBorder);
-                HPEN hOldBtnPen = (HPEN)SelectObject(hdc, rBtnPen);
-
-                /* Helper macro: paint one square button's bg, picking the
-                 * hover-tinted fill if this button is currently hovered. */
-                #define DRAW_BTN_BG(rcptr, hover_id) do { \
-                    COLORREF _f = ns_hover_state_for(&data->hover, (hover_id)) \
-                                  ? hoverFill : cBtn; \
-                    HBRUSH _b = CreateSolidBrush(_f); \
-                    HBRUSH _ob = (HBRUSH)SelectObject(hdc, _b); \
-                    RoundRect(hdc, (rcptr)->left, (rcptr)->top, \
-                              (rcptr)->right, (rcptr)->bottom, rr, rr); \
-                    SelectObject(hdc, _ob); \
-                    DeleteObject(_b); \
-                } while (0)
-
                 /* ◀ Left arrow */
                 if (leftX > x) {
-                    RECT rcLeft = {leftX, btnY, leftX + btnSz, btnY + btnSz};
-                    DRAW_BTN_BG(&rcLeft, TABS_HOVER_LEFT);
-                    ns_icon_draw(hdc, NS_ICON_CHEV_LEFT, &rcLeft, cDim, (UINT)data->dpi);
+                    RECT rcLeft = {leftX, btnY, leftX + btnSz, btnY + btnH};
+                    ns_draw_icon_key(hdc, &rcLeft, ktok, &ktok->raised,
+                                     NS_KEY_KIND_TEXT, t->bg_secondary,
+                                     tabs_key_state(data, TABS_HOVER_LEFT), 0,
+                                     NS_ICON_CHEV_LEFT, btnSz, data->dpi);
                 }
                 /* ▶ Right arrow */
                 if (rightX > x) {
-                    RECT rcRight = {rightX, btnY, rightX + btnSz, btnY + btnSz};
-                    DRAW_BTN_BG(&rcRight, TABS_HOVER_RIGHT);
-                    ns_icon_draw(hdc, NS_ICON_CHEV_RIGHT, &rcRight, cDim, (UINT)data->dpi);
+                    RECT rcRight = {rightX, btnY, rightX + btnSz, btnY + btnH};
+                    ns_draw_icon_key(hdc, &rcRight, ktok, &ktok->raised,
+                                     NS_KEY_KIND_TEXT, t->bg_secondary,
+                                     tabs_key_state(data, TABS_HOVER_RIGHT), 0,
+                                     NS_ICON_CHEV_RIGHT, btnSz, data->dpi);
                 }
                 /* AI button — CPU chip glyph. Chip body and pins always
-                 * render in cDim; the inner sparkle uses the accent
+                 * render in the key's glyph colour; the inner sparkle uses the accent
                  * color, which goes green only when an AI key is
                  * configured. The accent region is small by design so
                  * the green stays well under 35% of the icon. */
                 if (g.ai_visible && aiX > x) {
-                    RECT rcAi = {aiX, btnY, aiX + btnSz, btnY + btnSz};
-                    DRAW_BTN_BG(&rcAi, TABS_HOVER_AI);
+                    RECT rcAi = {aiX, btnY, aiX + btnSz, btnY + btnH};
+                    NsKeyState aiState = tabs_key_state(data, TABS_HOVER_AI);
+                    ns_draw_key(hdc, &rcAi, ktok, &ktok->raised, NS_KEY_KIND_TEXT,
+                                t->bg_secondary, aiState, 0, NULL, NULL,
+                                data->dpi);
+                    /* The glyph on the face, which sits one lip lower while
+                     * pressed. */
+                    NsRect aiLocal = { 0, 0, btnSz, btnH };
+                    NsKeyGeom aiGeo;
+                    ns_key_geom(aiLocal, data->dpi, aiState, &aiGeo);
+                    RECT aiFace = { aiX + aiGeo.face.x, btnY + aiGeo.face.y,
+                                    aiX + aiGeo.face.x + aiGeo.face.w,
+                                    btnY + aiGeo.face.y + aiGeo.face.h };
+                    NsKeyColours aiCol;   /* the key's own label, as ns_draw_icon_key reads it */
+                    ns_key_colours(&ktok->raised, t->bg_secondary,
+                                   ktok->is_dark, aiState, &aiCol);
+                    COLORREF aiBody = tc(aiCol.label);
                     COLORREF aiAccent = data->ai_active
-                                      ? tc(ns_tokens()->success.base) : cDim;
-                    ns_icon_draw_accent(hdc, NS_ICON_AI, &rcAi,
-                                        cDim, aiAccent, 0, 255,
+                                      ? tc(ns_tokens()->success.base) : aiBody;
+                    ns_icon_draw_accent(hdc, NS_ICON_AI, &aiFace,
+                                        aiBody, aiAccent, 0, 255,
                                         (UINT)data->dpi);
                 }
-
-                #undef DRAW_BTN_BG
-                SelectObject(hdc, hOldBtnPen);
-                DeleteObject(rBtnPen);
             }
 
             SelectObject(hdc, hOldFont);
@@ -718,6 +791,23 @@ static LRESULT CALLBACK TabsWndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM l
         case WM_LBUTTONDOWN: {
             int mx = (int)(short)LOWORD(lParam);
             int my = (int)(short)HIWORD(lParam);
+
+            /* A key draws pressed for as long as the button is held:
+             * ns_hover_press with capture, cleared by WM_CAPTURECHANGED. A
+             * dialog the click opens does not take capture: its modal loop
+             * still delivers the button-up to this window, and WM_LBUTTONUP
+             * calls ReleaseCapture, which sends WM_CAPTURECHANGED. The
+             * action itself still fires on this down, as it always has. */
+            {
+                RECT key_rc;
+                int key_id = tabs_hit_id(hwnd, data, mx, my, &key_rc);
+                if (key_id >= 0 && (key_id < TABS_HOVER_TAB_BASE ||
+                                    key_id >= TABS_HOVER_LOG_BASE)) {
+                    ns_hover_press(&data->hover, key_id);
+                    SetCapture(hwnd);
+                    InvalidateRect(hwnd, &key_rc, FALSE);
+                }
+            }
 
             int btnSz_h  = ns_scale(BTN_SIZE_BASE, data->dpi);
             int pad_h    = ns_scale(PAD_BASE, data->dpi);
@@ -800,13 +890,11 @@ static LRESULT CALLBACK TabsWndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM l
                                                   data->m.tabs[i].status);
                         return 0;
                     }
-                    /* Check log button — geometry MUST mirror the paint
-                     * path (see status indicator above) so hit zones don't
-                     * drift off the visible rect at high DPI. */
-                    int logBtnX = x + indGap_h + indW_h + indGap_h;
-                    int logBtnY = indY_h;
-                    if (mx >= logBtnX && mx <= logBtnX + indW_h &&
-                        my >= logBtnY && my <= logBtnY + indH_h) {
+                    /* Check log button — tabs_log_rect, the one rect paint,
+                     * hover and invalidation use too. */
+                    RECT logRc = tabs_log_rect(data, x, tabY, tabH);
+                    if (mx >= logRc.left && mx <= logRc.right &&
+                        my >= logRc.top && my <= logRc.bottom) {
                         if (data->on_log_toggle)
                             data->on_log_toggle(i, data->m.tabs[i].user_data);
                         InvalidateRect(hwnd, NULL, FALSE);

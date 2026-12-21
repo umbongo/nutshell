@@ -165,7 +165,7 @@ WIN_ONLY_TESTS = tests/test_winhttp_open_win.c tests/test_icons.c tests/test_loc
                  tests/test_md_render_win.c tests/test_chat_select_win.c tests/test_ai_input_text_win.c \
                  tests/test_pw_reveal_win.c tests/test_telnet_io_win.c \
                  tests/test_ns_tip_win.c tests/test_settings_label_win.c \
-                 tests/test_notice_dlg_win.c tests/test_voice_audio_win.c tests/test_voice_render_win.c tests/test_voice_stt_win.c tests/test_voice_net_win.c tests/test_voice_ptt_win.c tests/test_voice_ws_win.c tests/test_voice_live_win.c tests/test_voice_lock_win.c tests/test_voice_tts_win.c tests/test_voice_aispeech_win.c tests/test_voice_conv_win.c tests/test_voice_read_win.c tests/ws_loopback_win.c tests/http_loopback_win.c tests/test_ns_slider_win.c tests/test_ns_draw_level_meter_win.c tests/test_ai_netcancel_win.c tests/test_ai_approval_menu_win.c
+                 tests/test_notice_dlg_win.c tests/test_voice_audio_win.c tests/test_voice_render_win.c tests/test_voice_stt_win.c tests/test_voice_net_win.c tests/test_voice_ptt_win.c tests/test_voice_ws_win.c tests/test_voice_live_win.c tests/test_voice_lock_win.c tests/test_voice_tts_win.c tests/test_voice_aispeech_win.c tests/test_voice_conv_win.c tests/test_voice_read_win.c tests/ws_loopback_win.c tests/http_loopback_win.c tests/test_ns_slider_win.c tests/test_ns_draw_level_meter_win.c tests/test_ns_draw_key_win.c tests/test_ai_netcancel_win.c tests/test_ai_approval_menu_win.c
 
 # Exclude SSH/knownhosts networking files when libssh2 is unavailable
 # (tests then compile against the stub header in tests/stubs/)
@@ -310,7 +310,7 @@ WIN_TEST_SRCS    = src/ui/icons.c src/ui/local_pty.c \
                    src/core/chat_msg.c src/core/ai_settings_text.c src/core/ai_settings_decide.c src/core/ai_settings.c src/core/ai_settings_tool.c src/core/app_font.c src/core/log_format.c src/core/utf8_cut.c src/core/chat_copy.c src/core/chat_exec.c \
                    src/core/chat_turn.c \
                    src/core/exec_scan.c \
-                   src/core/md_blocks.c src/core/ns_layout.c src/core/ns_hover.c \
+                   src/core/md_blocks.c src/core/ns_layout.c src/core/ns_key.c src/core/ns_hover.c \
                    src/core/stick_scroll.c src/core/ai_panel_layout.c \
                    src/core/ai_panel_states.c src/core/chat_activity.c \
                    src/core/tool_decision.c src/core/thinking_mode.c \
@@ -325,7 +325,7 @@ WIN_TEST_SRCS    = src/ui/icons.c src/ui/local_pty.c \
                    tests/test_telnet_io_win.c \
                    src/ui/ns_tip.c tests/test_ns_tip_win.c \
                    src/ui/ns_check.c src/core/ns_check_geom.c tests/test_ns_check_win.c \
-                   src/core/settings_help.c src/core/settings_layout.c \
+                   src/core/settings_help.c src/core/settings_layout.c src/core/settings_pages.c \
                    src/ui/notice_dlg.c src/core/notice.c src/core/notice_layout.c src/core/opt_feature.c \
                    src/core/winhttp_open.c src/core/ai_gate.c tests/test_winhttp_open_win.c \
                    tests/test_notice_dlg_win.c \
@@ -337,7 +337,7 @@ WIN_TEST_SRCS    = src/ui/icons.c src/ui/local_pty.c \
                    tests/test_voice_stt_win.c src/ui/voice_net_win.c tests/test_voice_net_win.c src/core/voice_ptt.c tests/test_voice_ptt_win.c \
                    src/ui/voice_ws_win.c tests/test_voice_ws_win.c tests/ws_loopback_win.c tests/http_loopback_win.c \
                    src/ui/voice_live_win.c src/core/voice_live.c src/core/voice_resample.c src/core/voice_sgate.c src/core/voice_ledger.c tests/test_voice_live_win.c src/ui/voice_lock_win.c tests/test_voice_lock_win.c \
-                   src/ui/ai_approval_menu_win.c src/core/ai_approval_menu.c tests/test_ai_approval_menu_win.c src/ui/ns_slider.c src/core/ns_slider_math.c tests/test_ns_slider_win.c src/core/voice_level.c tests/test_ns_draw_level_meter_win.c \
+                   src/ui/ai_approval_menu_win.c src/core/ai_approval_menu.c tests/test_ai_approval_menu_win.c src/ui/ns_slider.c src/core/ns_slider_math.c tests/test_ns_slider_win.c src/core/voice_level.c tests/test_ns_draw_level_meter_win.c tests/test_ns_draw_key_win.c \
                    src/ui/voice_tts_win.c src/ui/voice_voices_win.c src/core/voice_speak.c src/core/voice_voices.c tests/test_voice_tts_win.c \
                    src/ui/voice_conv_win.c src/core/voice_conv.c src/core/voice_echo.c src/core/voice_transcript.c tests/test_voice_conv_win.c \
                    src/ui/voice_aispeech_win.c src/core/voice_aispeech.c src/core/voice_ais_shapes.c src/core/hex.c src/core/voice_wavstream.c src/core/sse_line.c src/core/voice_lists.c src/ui/voice_lists_win.c src/ui/voice_combo_utf8.c tests/test_voice_aispeech_win.c \

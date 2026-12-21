@@ -17,6 +17,7 @@
 #include <windows.h>
 #include "ui_theme.h"
 #include "icons.h"
+#include "ns_key.h"
 
 /* Blend `fg` toward `bg` by `alpha` (0.0 = bg, 1.0 = fg).
  * Clamps to [0, 1].  Used to tint chip backgrounds against the
@@ -66,13 +67,49 @@ typedef enum {
     NS_BTN_DISABLED
 } NsBtnState;
 
-/* A themed button: fill from surface->base/hover/pressed/disabled per
- * `state`, label in surface->label (blended toward the fill when
- * disabled), corner radius ns_scale(R_CTRL, dpi), and a focus ring
- * (ns_draw_focus_ring) when `focused`. `label` is UTF-8, may be NULL. */
+/* A themed button: a tactile key (ns_draw_key) on `surface`, sitting on
+ * tokens->bg_primary.  Rest/hover/pressed/disabled map to the key states.  The
+ * key's lip and shadow are inside `rc`, so a caller grows its rect by
+ * ns_key_depth(dpi) to keep the face's height.  `label` is UTF-8, may be NULL. */
 void ns_draw_button(HDC hdc, const RECT *rc, const ThemeSurface *surface,
                      NsBtnState state, int focused, const char *label,
                      HFONT font, int dpi);
+
+typedef enum {
+    NS_KEY_KIND_TEXT = 0,   /* colours from ns_key_colours (4.5:1 label) */
+    NS_KEY_KIND_ICON,       /* colours from ns_key_icon_colours (3:1 glyph) */
+    NS_KEY_KIND_DIM         /* colours from ns_key_dim_colours (3:1 label dimmed on purpose) */
+} NsKeyKind;
+
+/* A tactile key (spec 2026-12-21-tactile-ui-design.md s1): a gradient face
+ * clipped to its rounded rect, a 1 px highlight, the lip and the shadow, all
+ * inside `rc` (geometry from ns_key_geom).  `on_colour` is the 0x00RRGGBB the
+ * key sits on.  PRESSED and LATCHED sink the face one lip lower; DISABLED is
+ * always ns_key_disabled_colours(tokens), border included.  `focused` draws a
+ * STROKE_RULE ring in tokens->focus on the face's edge.  `label` (UTF-8, may
+ * be NULL) is centred on the face; an icon key passes NULL and draws its glyph
+ * on the face from ns_key_geom(). */
+void ns_draw_key(HDC hdc, const RECT *rc, const ThemeTokens *tokens,
+                 const ThemeSurface *surface, NsKeyKind kind,
+                 unsigned int on_colour, NsKeyState state, int focused,
+                 const char *label, HFONT font, int dpi);
+
+/* ns_draw_key with the face's corner radius given in device px (0: R_CTRL
+ * scaled), for a pill-shaped key. */
+void ns_draw_key_r(HDC hdc, const RECT *rc, const ThemeTokens *tokens,
+                   const ThemeSurface *surface, NsKeyKind kind,
+                   unsigned int on_colour, NsKeyState state, int focused,
+                   const char *label, HFONT font, int dpi, int radius_px);
+
+/* An icon-only key: ns_draw_key with no label, then `icon` centred on the
+ * face (not the rect: a pressed key's face sits one lip lower) in the key's
+ * label colour -- the glyph colour of ns_key_icon_colours for NS_KEY_KIND_ICON,
+ * ns_key_colours for TEXT, text_disabled when DISABLED.  `glyph_px` is the
+ * glyph's side in device px (0: SZ_ICON scaled), clamped to the face. */
+void ns_draw_icon_key(HDC hdc, const RECT *rc, const ThemeTokens *tokens,
+                      const ThemeSurface *surface, NsKeyKind kind,
+                      unsigned int on_colour, NsKeyState state, int focused,
+                      NsIconId icon, int glyph_px, int dpi);
 
 /* An icon followed by a label: icon at SZ_ICON on the left, SP_SM gap,
  * label vertically centred in the rest of `rc`. `label` may be NULL to
@@ -89,48 +126,46 @@ void ns_draw_separator(HDC hdc, int x1, int x2, int y, COLORREF colour);
  * ns_layout.h (or ai_panel_layout.h, which pulls it in) don't collide. */
 #include "ns_layout.h"
 
-/* A two-segment "segmented control" that reads as one piece: an outer
- * `border` stroke at R_CTRL radius around both segments together, the
- * selected segment filled `raised.base` with `text_main` label text (or,
- * when `selected_is_warning`, `warning.base` fill with `warning.label`
- * text -- used for a permissive/dangerous selection the user should
- * notice), the other segment unfilled with `text_dim` text. `hover_state`
- * is an NsBtnState (NS_BTN_REST/HOVER/PRESSED) per segment; hovering the
- * unselected segment lightens it via the surface's `.hover`. `seg`/`labels`
- * are indexed 0/1 left-to-right; `font` draws both labels. */
-void ns_draw_segmented(HDC hdc, const NsRect seg[2],
-                       const char *const labels[2], int selected,
-                       int selected_is_warning, const ThemeTokens *tokens,
-                       const int hover_state[2], HFONT font, int dpi);
-
-/* The AI status line's policy pill: four touching cells (Read / Unknown /
- * Write / Critical, or R / U / W / C when `compact`), laid out by
- * ns_policy_layout(). See
- * docs/superpowers/specs/2026-10-18-ai-auto-approve-button-design.md s3.
+/* The AI status line's level strip (docs/superpowers/specs/2026-12-21-tactile-
+ * ui-design.md section 2): a recessed tray (`tray`, from ai_status_layout():
+ * one step darker than the row, radius R_CARD, a 1 px inner shadow along its
+ * top) holding four separate keys, laid out by ns_policy_layout() -- Read /
+ * Unknown / Write / Critical, or R / U / W / C when `compact`.
  *
  * The intent surface follows `policy.allowed` (Read -> success, Unknown ->
- * info, Write -> warning, Critical -> danger). Cells at or below the level
- * are a wash of the intent over bg_secondary with text_main labels -- or,
- * with Auto-approve on, solid intent .base with .label text, so the pill
- * itself says "these run on their own". Cells above the level are plain
- * bg_secondary with text_disabled labels. `hover_stop` (-1 for none) steps
- * that cell one state brighter. Fills and labels paint inside
- * IntersectClipRect(..., l->clip_right, ...), so a cell the Auto-approve
- * button covers in part never paints under it; the outline is clipped on
- * the button side only (padded a pixel each side when the pill is
- * uncovered, so the hairline of its round ends survives). Radius
- * ns_type_pill(), stroke STROKE_HAIRLINE through ns_scale(). */
-void ns_draw_policy(HDC hdc, const NsPolicyLayout *l, CmdPolicy policy,
-                    int compact, int hover_stop, const ThemeTokens *tokens,
-                    HFONT font, int dpi);
+ * info, Write -> warning, Critical -> danger). A key at or below the level
+ * is latched down: the 0.30 tint face with a text_main label, or with
+ * Auto-approve on the intent's solid face and label (ns_key_level_cell). A
+ * key above the level stands up as a `raised` key with a text_disabled label.
+ * `hover_stop` / `press_stop` (-1 for none) are the hot and the held key: a
+ * standing key brightens / sinks, a latched one brightens. Everything paints
+ * inside IntersectClipRect(..., l->clip_right, ...), so a key the
+ * Auto-approve key covers in part never paints under it. */
+void ns_draw_policy(HDC hdc, const NsRect *tray, const NsPolicyLayout *l,
+                    CmdPolicy policy, int compact, int hover_stop,
+                    int press_stop, const ThemeTokens *tokens, HFONT font,
+                    int dpi);
 
-/* The Auto-approve button: a pill the pill's height. Off: bg_secondary
- * (.hover when `hover`) outlined in `border`, label in text_dim. On: the
- * level's intent .base (.hover when `hover`) with the intent's .label
- * text. Label "Auto-approve", or "Auto" when `compact`. No pressed state. */
+/* A soft halo around the level strip's key `level` (cell `l->cell[level]`,
+ * client rect, as laid out by ns_policy_layout) in that level's own intent
+ * colour: a ring SP_XS wide outside the key, scaled by `glow` (0.0 none ..
+ * 1.0 full). No key is ever painted over -- the halo is clipped to the
+ * outside of EVERY cell of `l`, so a neighbour SZ_KEY_GAP away keeps its face
+ * and label, and only the gap and the tray around the pulsing key glow.
+ * `limit` (client rect, may be NULL) bounds the ring: the caller passes the
+ * tray within the status row. Paint it after ns_draw_policy. */
+void ns_draw_policy_glow(HDC hdc, const NsPolicyLayout *l, int level, double glow,
+                         const RECT *limit, const ThemeTokens *tokens, int dpi);
+
+/* The Auto-approve key: a pill-shaped key `r` (the key's rect, depth inside)
+ * with an LED dot SP_SM in from the face's left edge and the label SP_XS
+ * after it ("Auto-approve", or "Auto" when `compact`). Off: it stands up
+ * (a `raised` key, label text_dim, an unlit dot). On: it is latched down in
+ * the level's intent face and label with the dot lit (ns_key_auto_cell,
+ * ns_key_led_colour). `hover` brightens it, `pressed` sinks a standing key. */
 void ns_draw_auto_button(HDC hdc, const NsRect *r, CmdPolicy policy,
-                         int compact, int hover, const ThemeTokens *tokens,
-                         HFONT font, int dpi);
+                         int compact, int hover, int pressed,
+                         const ThemeTokens *tokens, HFONT font, int dpi);
 
 /* A context-usage meter: a `raised.base` pill-shaped track filling `bar`
  * and an `accent.base` pill-shaped fill over the left `fraction` of it
@@ -164,6 +199,13 @@ void ns_draw_focus_ring(HDC hdc, const RECT *rc, COLORREF colour, int dpi);
  * cached; if the DLL or the entry point is missing it does nothing. Call it
  * right after creating the control. */
 void ns_control_classic(HWND h);
+
+/* Themes the native scrollbar of a control that keeps WS_VSCROLL (the Settings
+ * nav list): the dark scrollbar (SetWindowTheme "DarkMode_Explorer") on a dark
+ * theme, the ordinary Explorer one on a light theme. Same run-time uxtheme
+ * lookup as ns_control_classic; does nothing if it is missing. Call it after
+ * the control exists and again if the theme's darkness changes. */
+void ns_control_native_scrollbar_theme(HWND h, int is_dark);
 
 #endif /* _WIN32 */
 #endif /* NUTSHELL_NS_DRAW_H */

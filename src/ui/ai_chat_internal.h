@@ -465,7 +465,13 @@ typedef struct {
     NsHover mic_hover;
     int mic_hover_tracking;
     NsAnimList anim;            /* the panel's own ns_motion list; TIMER_MOTION steps it */
+    int policy_pulse_level;     /* the level key a held tick is pulsing, or -1 */
+    unsigned long policy_pulse_start;  /* GetTickCount() when that pulse began */
+    int policy_pulse_static;    /* reduced motion: the key keeps a still halo while the tip shows */
 } AiChatData;
+
+/* The anim ids in AiChatData.anim (ANIM_VOICE_PULSE, 0, is ai_chat_voice.c's). */
+enum { ANIM_POLICY_PULSE = 1 };
 
 /* Session kind for the system prompt: SSH unless the active transport
  * says otherwise (a panel with no session keeps today's SSH wording). */
@@ -714,6 +720,16 @@ void ai_chat_get_status_paint(AiChatData *d, HDC hdc, AiStatusPaint *out);
 int ai_chat_status_hit(AiChatData *d, int x, int y);
 int ai_chat_status_rect(AiChatData *d, int id, RECT *out_rc);
 void ai_chat_status_tools_update(AiChatData *d);
+/* A held command's tickbox was clicked: pulse `level`'s key twice (restarts a
+ * pulse in progress). Under reduced motion the key keeps a still halo until
+ * ai_chat_policy_pulse_stop. Nothing when the key is clipped. */
+void ai_chat_policy_pulse(AiChatData *d, int level);
+/* End any pulse / still halo now (the tip hid, or the policy changed). */
+void ai_chat_policy_pulse_stop(AiChatData *d);
+/* How the strip looks now, for the held-tick sentence about `level`. */
+void ai_chat_policy_held_view(AiChatData *d, int level, CmdPolicyHeldView *out);
+/* TIMER_MOTION: repaint the pulsing key; ends the pulse when it is over. */
+void ai_chat_policy_pulse_tick(AiChatData *d);
 void ai_chat_paint_status_line(AiChatData *d, HDC hdc);
 
 /* ai_chat_view.c */

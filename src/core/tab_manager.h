@@ -6,6 +6,7 @@
  * and is the layer exercised by the native-Linux unit tests. */
 
 #include <stddef.h>
+#include "ns_layout.h"   /* NsRect */
 
 #define TABS_MAX 32
 
@@ -84,12 +85,26 @@ int       tabmgr_get_logging   (const TabManager *m, int index);
  * button, or -1 when ai_visible is 0, in which case its slot is reclaimed
  * and the arrows sit one slot further right. */
 typedef struct {
-    int btn;        /* button width and height */
+    int btn;        /* the face's width and height */
+    int btn_h;      /* the key's rect height: btn + ns_key_depth (lip and shadow) */
     int add_x, left_x, right_x, ai_x;
     int ai_visible;
 } TabsBtnGeom;
 void tabs_btn_geometry(int client_width, int dpi, int ai_visible,
                        TabsBtnGeom *out);
+
+/* Base (96 DPI) size of a tab's status light and the gap around it; the
+ * logging key sits right of the light, so core and the painter share these. */
+#define INDICATOR_W_BASE   12
+#define INDICATOR_GAP_BASE 4
+
+/* The "L" logging key of the tab whose left edge is tab_x, in a strip whose
+ * tabs are tab_h tall from tab_y. Its face is the status light's size and sits
+ * right of the light; the lip and shadow hang below the face, so the rect is
+ * the face plus ns_key_depth, lifted by half of that: the lip and shadow clear
+ * the active tab's accent bar along the tab's bottom edge. The one geometry
+ * for paint, hover, click and repaint rects. */
+void tabs_log_key_rect(int dpi, int tab_x, int tab_y, int tab_h, NsRect *out);
 
 /* Return tooltip label for the tab-strip button at pixel position mx,
  * given total client width, DPI and whether the AI button is shown.

@@ -1,6 +1,7 @@
 #include "cmd_detail_layout.h"
 #include "ns_scale.h"
 #include "ns_type.h"
+#include "ns_key.h"
 
 static int clamp0(int v) { return v < 0 ? 0 : v; }
 
@@ -30,7 +31,7 @@ void cmd_detail_layout(int client_w, int client_h, int dpi, int note_h,
     const int label_h = ns_scale(SZ_ICON, dpi);
     const int tag_h   = ns_scale(SZ_TAG_H, dpi);
     const int btn_w   = ns_scale(SZ_BTN_MIN_W, dpi);
-    const int btn_h   = ns_scale(SZ_CTRL_H, dpi);
+    const int btn_h   = ns_scale(SZ_CTRL_H, dpi) + ns_key_depth(dpi);   /* face + lip + shadow */
 
     const int content_w = clamp0(client_w - 2 * margin);
     if (tag_w > content_w) tag_w = content_w;

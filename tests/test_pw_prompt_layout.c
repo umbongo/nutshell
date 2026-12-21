@@ -4,6 +4,7 @@
 #include "pw_prompt_layout.h"
 #include "ns_scale.h"
 #include "ns_type.h"
+#include "ns_key.h"
 #include <string.h>
 
 /* The formula as it stood in src/ui/pw_prompt.c before the move, spelled out
@@ -25,7 +26,8 @@ static void expected_today(int dpi, int has_detail, int has_save, PwLayout *E)
     E->y_save = y + E->gap;
     y += has_save ? E->gap + E->ctlh + E->pad : E->pad;
     E->y_btn = y;
-    E->client_h = y + E->ctlh + E->pad;
+    E->btnh = E->ctlh + ns_key_depth(dpi);   /* the button window carries the key depth */
+    E->client_h = y + E->btnh + E->pad;
 }
 
 int test_pw_layout_today_unchanged(void)
@@ -41,6 +43,7 @@ int test_pw_layout_today_unchanged(void)
                 ASSERT_EQ(L.pad, E.pad);
                 ASSERT_EQ(L.gap, E.gap);
                 ASSERT_EQ(L.ctlh, E.ctlh);
+                ASSERT_EQ(L.btnh, E.btnh);
                 ASSERT_EQ(L.fw, E.fw);
                 ASSERT_EQ(L.bw, E.bw);
                 ASSERT_EQ(L.y_label, E.y_label);
@@ -56,9 +59,9 @@ int test_pw_layout_today_unchanged(void)
     }
     PwLayout L;
     pw_layout(96, 0, 0, 0, &L);
-    ASSERT_EQ(L.client_h, 128);
+    ASSERT_EQ(L.client_h, 128 + ns_key_depth(96));
     pw_layout(96, 1, 0, 1, &L);
-    ASSERT_EQ(L.client_h, 128 + L.ctlh + L.gap + L.gap + L.ctlh);
+    ASSERT_EQ(L.client_h, 128 + ns_key_depth(96) + L.ctlh + L.gap + L.gap + L.ctlh);
     TEST_END();
 }
 

@@ -25,8 +25,8 @@ typedef enum { MOUSE_ROUTE_LOCAL, MOUSE_ROUTE_REPORT, MOUSE_ROUTE_ARROWS } Mouse
 
 #define MOUSE_REPORT_MAX 96   /* room for three releases */
 
-/* NONE, no encodings, alt_scroll as the setting "Mouse wheel in full-screen
- * programs" says (true = arrow keys); a host's ?1007h/l still overrides it. */
+/* NONE, no encodings, alt_scroll as the setting "Wheel in full-screen
+ * apps" says (true = arrow keys); a host's ?1007h/l still overrides it. */
 void   mouse_modes_reset(MouseModes *m, bool alt_scroll_default);
 /* True if mode is one of 9, 1000, 1001, 1002, 1003, 1005, 1006, 1007, 1015. */
 bool   mouse_modes_set(MouseModes *m, int mode, bool set);

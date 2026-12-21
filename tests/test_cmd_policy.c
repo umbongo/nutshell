@@ -712,3 +712,131 @@ int test_policy_sensitive_never_unattended(void) {
     ASSERT_EQ(cmd_policy_runs_unattended(all, 0x1Fu), 0);
     TEST_END();
 }
+
+/* ---- the held tick's sentence and pulse ---------------------------------- */
+
+int test_policy_held_tick_text_names_each_level(void) {
+    TEST_BEGIN();
+    char buf[CMD_POLICY_TIP_MAX];
+    ASSERT_EQ(cmd_policy_held_tick_text(CMD_UNKNOWN, NULL, buf, sizeof(buf)), (int)strlen(buf));
+    ASSERT_STR_EQ(buf, "Commands of unknown risk aren't allowed yet: click Unknown below to allow them.");
+    cmd_policy_held_tick_text(CMD_WRITE, NULL, buf, sizeof(buf));
+    ASSERT_STR_EQ(buf, "Write commands aren't allowed yet: click Write below to allow them.");
+    cmd_policy_held_tick_text(CMD_CRITICAL, NULL, buf, sizeof(buf));
+    ASSERT_STR_EQ(buf, "Critical commands aren't allowed yet: click Critical below to allow them.");
+    TEST_END();
+}
+
+int test_policy_held_tick_text_variants(void) {
+    TEST_BEGIN();
+    char buf[CMD_POLICY_TIP_MAX];
+    CmdPolicyHeldView v = { 1, 0, 0 };
+    cmd_policy_held_tick_text(CMD_CRITICAL, &v, buf, sizeof(buf));
+    ASSERT_STR_EQ(buf, "Critical commands aren't allowed yet: click C below to allow them.");
+    cmd_policy_held_tick_text(CMD_UNKNOWN, &v, buf, sizeof(buf));
+    ASSERT_STR_EQ(buf, "Commands of unknown risk aren't allowed yet: click U below to allow them.");
+    cmd_policy_held_tick_text(CMD_WRITE, &v, buf, sizeof(buf));
+    ASSERT_STR_EQ(buf, "Write commands aren't allowed yet: click W below to allow them.");
+    v.compact = 0; v.clipped = 1;
+    cmd_policy_held_tick_text(CMD_CRITICAL, &v, buf, sizeof(buf));
+    ASSERT_STR_EQ(buf, "Critical commands aren't allowed yet: widen this panel and click Critical (C) below.");
+    /* Clipped is always compact in practice: it still names the full label. */
+    v.compact = 1;
+    cmd_policy_held_tick_text(CMD_WRITE, &v, buf, sizeof(buf));
+    ASSERT_STR_EQ(buf, "Write commands aren't allowed yet: widen this panel and click Write (W) below.");
+    cmd_policy_held_tick_text(CMD_UNKNOWN, &v, buf, sizeof(buf));
+    ASSERT_STR_EQ(buf, "Commands of unknown risk aren't allowed yet: widen this panel and click Unknown (U) below.");
+    CmdPolicyHeldView a = { 0, 0, 1 };
+    cmd_policy_held_tick_text(CMD_WRITE, &a, buf, sizeof(buf));
+    ASSERT_STR_EQ(buf, "Write commands aren't allowed yet: click Write below to allow them; they'll then run unasked while Auto-approve is on.");
+    a.compact = 1;
+    cmd_policy_held_tick_text(CMD_UNKNOWN, &a, buf, sizeof(buf));
+    ASSERT_STR_EQ(buf, "Commands of unknown risk aren't allowed yet: click U below to allow them; they'll then run unasked while Auto-approve is on.");
+    a.compact = 0; a.clipped = 1;
+    cmd_policy_held_tick_text(CMD_CRITICAL, &a, buf, sizeof(buf));
+    ASSERT_STR_EQ(buf, "Critical commands aren't allowed yet: widen this panel and click Critical (C) below; they'll then run unasked while Auto-approve is on.");
+    TEST_END();
+}
+
+int test_policy_held_tick_text_is_one_sentence(void) {
+    TEST_BEGIN();
+    char buf[CMD_POLICY_TIP_MAX];
+    for (int k = CMD_UNKNOWN; k <= CMD_CRITICAL; k++)
+    for (int m = 0; m < 8; m++) {
+        CmdPolicyHeldView v = { m & 1, (m >> 1) & 1, (m >> 2) & 1 };
+        int n = cmd_policy_held_tick_text(k, &v, buf, sizeof(buf));
+        ASSERT_TRUE(n > 0 && n < CMD_POLICY_TIP_MAX);
+        ASSERT_EQ(n, (int)strlen(buf));
+        ASSERT_EQ(buf[n - 1], '.');
+        /* One full stop, at the end; no line breaks. */
+        ASSERT_TRUE(strchr(buf, '.') == buf + n - 1);
+        ASSERT_EQ(strchr(buf, ';') != NULL, v.auto_on);
+        ASSERT_TRUE(strchr(buf, '\n') == NULL);
+        ASSERT_TRUE(strstr(buf, "click") != NULL);
+        /* It names the key the strip shows: the short label when compact
+         * and not clipped, else the full label. */
+        char key[60];
+        if (v.clipped)   /* the widened strip's key: full label, letter in brackets */
+            snprintf(key, sizeof(key), "click %s (%s) below",
+                     cmd_policy_stop_label(k), cmd_policy_stop_short(k));
+        else
+            snprintf(key, sizeof(key), "click %s below",
+                     v.compact ? cmd_policy_stop_short(k)
+                               : cmd_policy_stop_label(k));
+        ASSERT_TRUE(strstr(buf, key) != NULL);
+        ASSERT_EQ(strstr(buf, "widen this panel") != NULL, v.clipped);
+        ASSERT_EQ(strstr(buf, "Auto-approve is on") != NULL, v.auto_on);
+    }
+    TEST_END();
+}
+
+int test_policy_held_tick_text_none_for_read_and_invalid(void) {
+    TEST_BEGIN();
+    char buf[CMD_POLICY_TIP_MAX];
+    CmdPolicyHeldView v = { 1, 1, 1 };
+    int bad[] = { CMD_READ, POLICY_NONE, 4, 99, -7 };
+    for (size_t i = 0; i < sizeof(bad) / sizeof(bad[0]); i++) {
+        buf[0] = 'x';
+        ASSERT_EQ(cmd_policy_held_tick_text(bad[i], NULL, buf, sizeof(buf)), 0);
+        ASSERT_STR_EQ(buf, "");
+        buf[0] = 'x';
+        ASSERT_EQ(cmd_policy_held_tick_text(bad[i], &v, buf, sizeof(buf)), 0);
+        ASSERT_STR_EQ(buf, "");
+    }
+    ASSERT_EQ(cmd_policy_held_tick_text(CMD_CRITICAL, NULL, NULL, 16), 0);
+    ASSERT_EQ(cmd_policy_held_tick_text(CMD_CRITICAL, NULL, buf, 0), 0);
+    TEST_END();
+}
+
+int test_policy_held_tick_text_truncates(void) {
+    TEST_BEGIN();
+    char small[16];
+    int n = cmd_policy_held_tick_text(CMD_CRITICAL, NULL, small, sizeof(small));
+    ASSERT_EQ(n, 15);
+    ASSERT_EQ((int)strlen(small), 15);
+    ASSERT_TRUE(strncmp(small, "Critical comman", 15) == 0);
+    char one[1];
+    ASSERT_EQ(cmd_policy_held_tick_text(CMD_WRITE, NULL, one, sizeof(one)), 0);
+    ASSERT_EQ(one[0], '\0');
+    TEST_END();
+}
+
+int test_policy_pulse_glow_two_humps(void) {
+    TEST_BEGIN();
+    ASSERT_TRUE(CMD_POLICY_PULSE_COUNT == 2 && CMD_POLICY_PULSE_MS == 1200);
+    ASSERT_TRUE(cmd_policy_pulse_glow(0) == 0.0);
+    ASSERT_TRUE(cmd_policy_pulse_glow(300) > 0.999);    /* first peak */
+    ASSERT_TRUE(cmd_policy_pulse_glow(600) < 0.001);    /* between the humps */
+    ASSERT_TRUE(cmd_policy_pulse_glow(900) > 0.999);    /* second peak */
+    ASSERT_TRUE(cmd_policy_pulse_glow(1199) < 0.01);
+    ASSERT_TRUE(cmd_policy_pulse_glow(1200) == 0.0);    /* over */
+    ASSERT_TRUE(cmd_policy_pulse_glow(100000UL) == 0.0);
+    /* Always within 0..1, and rising into each peak. */
+    for (unsigned long t = 0; t < 1300; t += 7) {
+        double g = cmd_policy_pulse_glow(t);
+        ASSERT_TRUE(g >= 0.0 && g <= 1.0);
+    }
+    ASSERT_TRUE(cmd_policy_pulse_glow(100) < cmd_policy_pulse_glow(200));
+    ASSERT_TRUE(cmd_policy_pulse_glow(200) < cmd_policy_pulse_glow(300));
+    TEST_END();
+}

@@ -151,7 +151,7 @@ ToolDispatch tool_dispatch_rule(const char *name, int registered)
 const char *tool_fetch_off_row(void)
 {
     return "web_fetch is off: turn on Permit Web Fetch in Settings > "
-           "AI Assistant > Web Access to allow it";
+           "AI assistant > Web access to allow it";
 }
 
 const char *tool_fetch_off_note(void)

@@ -27,6 +27,7 @@
  */
 #include "test_framework.h"
 #include "ui_theme.h"
+#include "ns_key.h"
 #include "theme.h"
 #include "test_blend.h"
 #include <math.h>
@@ -42,7 +43,7 @@
  *   the chat colours and the activity indicators.  The UI draws these at
  *   11-14 px, never "large".
  * FLOOR_DIM 3.0: text that is dimmed on purpose and not the only carrier of
- *   its meaning -- text_disabled (a policy stop above the ceiling) and the
+ *   its meaning -- text_disabled (a level key above the ceiling) and the
  *   accelerator column of the selected menu row.
  * FLOOR_NONTEXT 3.0 (WCAG 1.4.11): a glyph or stroke that identifies a
  *   control or state against the surface it sits on (the send/stop icon, the
@@ -191,24 +192,18 @@ SEL(s_c_think_extended, "chat.thinking_extended",  t->chat.thinking_extended);
 SEL(s_c_send_down,    "chat.send_btn (pressed)", darken_pressed(t->chat.send_btn));
 SEL(s_c_stop_down,    "chat.stop_btn (pressed)", darken_pressed(t->chat.stop_btn));
 
-/* derived: the policy control (ns_draw_policy) fills a lit stop with the
- * intent over bg_secondary at 18% (30% hot) when AUTO is off. */
-SEL(s_tint_ok,        "tint18(success on bg_secondary)",
-    test_blend(t->success.base, t->bg_secondary.base, 0.18f));
-SEL(s_tint_warn,      "tint18(warning on bg_secondary)",
-    test_blend(t->warning.base, t->bg_secondary.base, 0.18f));
-SEL(s_tint_err,       "tint18(danger on bg_secondary)",
-    test_blend(t->danger.base, t->bg_secondary.base, 0.18f));
-SEL(s_tint_info,      "tint18(info on bg_secondary)",
-    test_blend(t->info.base, t->bg_secondary.base, 0.18f));
-SEL(s_hot_ok,         "tint30(success on bg_secondary)",
-    test_blend(t->success.base, t->bg_secondary.base, 0.30f));
-SEL(s_hot_warn,       "tint30(warning on bg_secondary)",
-    test_blend(t->warning.base, t->bg_secondary.base, 0.30f));
-SEL(s_hot_err,        "tint30(danger on bg_secondary)",
-    test_blend(t->danger.base, t->bg_secondary.base, 0.30f));
-SEL(s_hot_info,       "tint30(info on bg_secondary)",
-    test_blend(t->info.base, t->bg_secondary.base, 0.30f));
+/* derived: a latched level cell (ns_draw_policy, Auto-approve off) is
+ * raised.base blended 30% toward the intent (ns_key_latched_cell_face), the
+ * face before the key's own gradient fit; the drawn gradient ends are held
+ * at 4.5 in tests/test_ns_key.c. */
+SEL(s_cell_ok,        "latched cell face(success)",
+    ns_key_latched_cell_face(t, t->success.base));
+SEL(s_cell_warn,      "latched cell face(warning)",
+    ns_key_latched_cell_face(t, t->warning.base));
+SEL(s_cell_err,       "latched cell face(danger)",
+    ns_key_latched_cell_face(t, t->danger.base));
+SEL(s_cell_info,      "latched cell face(info)",
+    ns_key_latched_cell_face(t, t->info.base));
 /* derived: the dim chip is text_dim at UI_DIM_TINT_ALPHA (12%, the table
  * header's alpha) over its panel (chat_listview.c). */
 SEL(s_chip_on_bgp,    "tint12(text_dim on bg_primary)",
@@ -260,14 +255,10 @@ static const Pair k_pairs[] = {
      * by tests/test_ui_tokens.c, so it is not a row here. */
     { &s_text_main, &s_border,       FLOOR_TEXT },  /* tab "L" glyph, logging off */
     { &s_term_fg,   &s_term_bg,      FLOOR_TEXT },  /* terminal default text */
-    { &s_text_main, &s_tint_ok,      FLOOR_TEXT },  /* policy stop, AUTO off, lit */
-    { &s_text_main, &s_tint_warn,    FLOOR_TEXT },
-    { &s_text_main, &s_tint_err,     FLOOR_TEXT },
-    { &s_text_main, &s_tint_info,    FLOOR_TEXT },
-    { &s_text_main, &s_hot_ok,       FLOOR_TEXT },  /* the same, hot */
-    { &s_text_main, &s_hot_warn,     FLOOR_TEXT },
-    { &s_text_main, &s_hot_err,      FLOOR_TEXT },
-    { &s_text_main, &s_hot_info,     FLOOR_TEXT },
+    { &s_text_main, &s_cell_ok,      FLOOR_TEXT },  /* level key, latched, AUTO off */
+    { &s_text_main, &s_cell_warn,    FLOOR_TEXT },
+    { &s_text_main, &s_cell_err,     FLOOR_TEXT },
+    { &s_text_main, &s_cell_info,    FLOOR_TEXT },
     { &s_text_main, &s_sel_on_bgp,   FLOOR_TEXT },  /* selected AI text */
     { &s_text_main, &s_sel_on_cmd,   FLOOR_TEXT },  /* selected text in code */
 
@@ -319,7 +310,8 @@ static const Pair k_pairs[] = {
 
     /* -- text_dim painted as readable text (4.5; its plain surfaces are
      *    test_ui_tokens.c's) -- */
-    { &s_text_dim,     &s_bgs_hover,     FLOOR_TEXT },  /* hot AUTO button */
+    /* The Auto-approve key off (text_dim on a raised key) is judged on the drawn,
+     * fitted gradient ends in tests/test_ns_key.c, not on the flat raised.hover. */
     { &s_text_dim,     &s_c_cmd_bg,      FLOOR_TEXT },  /* held rows, held reason */
     { &s_text_dim,     &s_chip_on_bgp,   FLOOR_TEXT },  /* dim chip on a settled command */
     { &s_text_dim,     &s_chip_on_cmd,   FLOOR_TEXT },  /* "quoted" chip on a live row */
@@ -327,8 +319,8 @@ static const Pair k_pairs[] = {
     { &s_text_dim,     &s_sel_on_bgp,    FLOOR_TEXT },  /* selected blockquote */
 
     /* -- dimmed on purpose (3.0) -- */
-    { &s_text_disabled, &s_bgs_base,     FLOOR_DIM },   /* policy stop above the ceiling */
-    { &s_text_disabled, &s_bgs_hover,    FLOOR_DIM },   /* the same, hot */
+    { &s_text_disabled, &s_raised_base,  FLOOR_DIM },   /* level key above the ceiling (a standing raised key) */
+    { &s_text_disabled, &s_raised_hover, FLOOR_DIM },   /* the same, hot */
     { &s_accel_sel,    &s_acc_base,      FLOOR_DIM },   /* menu accelerator on the selected row */
 
     /* -- glyphs and strokes that identify a control (non-text, 3.0) -- */

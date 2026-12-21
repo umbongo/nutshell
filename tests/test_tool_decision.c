@@ -396,7 +396,7 @@ int test_tool_dispatch_fetch_off_texts(void)
     TEST_BEGIN();
     ASSERT_STR_EQ(tool_fetch_off_row(),
                   "web_fetch is off: turn on Permit Web Fetch in Settings > "
-                  "AI Assistant > Web Access to allow it");
+                  "AI assistant > Web access to allow it");
     /* The model's note: Nutshell's own sentence, naming the cause so it can
      * tell the user; it must fit a tool_note. */
     const char *note = tool_fetch_off_note();

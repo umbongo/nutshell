@@ -10,6 +10,8 @@
 #include "resource.h"
 #include "settings_layout.h"
 #include "settings_help.h"
+#include "settings_pages.h"
+#include "ns_hover.h"
 #include "thread_join.h"
 #include "ui_theme.h"
 #include "voice_level.h"
@@ -29,25 +31,20 @@
 extern const char * const k_ai_providers[];
 #define NUM_AI_PROVIDERS 6
 
+/* One entry per row of a page (settings_pages.c): the windows that make the
+ * row up. The row's kind, lines and widths are in `def`; the dialog only
+ * keeps whether it is shown right now. */
 typedef struct {
     HWND hLabel;    /* right-aligned label, or NULL (checkboxes / statics) */
-    HWND hCtrl;     /* the control itself */
+    HWND hCtrl;     /* the control itself (the text of a section, hint, note or wide row) */
     HWND hExtra;    /* optional second control on the same row (refresh button), or NULL */
     HWND hExtra2;   /* optional third control, right of hExtra (the Debugging folder row's Open), or NULL */
     int  page;      /* SETTINGS_PAGE_* */
-    int  ctrl_w;    /* 96-dpi width hint; 0 = stretch to the content pane */
-    int  extra_w;   /* 96-dpi width reserved on the right (hExtra, or a
-                      * dedicated scrollbar with no companion control) */
-    int  extra2_w;  /* 96-dpi width of hExtra2, the rightmost control */
-    int  rows;      /* minimum vertical row span (1 for a normal row) */
-    int  stretch_v; /* 1 = absorb leftover vertical space on this page */
-    int  visible;   /* conditional visibility (custom URL fields) */
-    int  full_w;    /* 1 = no label column; control spans the whole pane */
+    const SettingsRowDef *def; /* this entry's row in the page's table */
+    int  reserve_w; /* px kept free at the right of the control (the notes box's scrollbar) */
+    int  visible;   /* conditional visibility (custom URL fields); a HINT follows its owner instead */
     int  extra_off; /* 1 = hExtra stays hidden although the row shows (the Other language box) */
 } SettingsCtrl;
-
-/* Raise this when a page outgrows it; add_ctrl refuses to overflow. */
-#define MAX_SETTINGS_CTRLS 128
 
 /* ---- Dialog state ------------------------------------------------------- */
 
@@ -63,10 +60,10 @@ typedef struct {
                                * never the bare CONFIG_FILENAME, which would
                                * save into whatever the CWD has become. */
     HWND     hTip;       /* the help tip (ns_tip), themed from `theme` */
-    SettingsTip tips[128]; /* every control with a help id, in creation order */
+    SettingsTip tips[SETTINGS_TIPS_MAX]; /* every control with a help id, in creation order */
     int      n_tips;
+    int      tips_dropped; /* page_track calls that found the table full (0 unless SETTINGS_TIPS_MAX is too small) */
     HFONT    hDlgFont;   /* MS Shell Dlg 8pt — applied to all child controls */
-    HFONT    hBoldFont;  /* same face, bold — nav headers + breadcrumb title */
     const ThemeColors *theme;
     HBRUSH   hBrBgPrimary;
     HBRUSH   hBrBgSecondary;
@@ -75,21 +72,20 @@ typedef struct {
     int      sys_notes_line_h; /* cached line height in px */
 
     HWND     hNav;        /* category nav listbox (child of main window) */
+    NsHover  nav_hover;   /* the page row under the cursor (a nav index) */
+    int      nav_hover_tracking; /* a WM_MOUSELEAVE is pending for hNav */
+    int      nav_in_char;        /* the nav's type-ahead is running: its own notification is held back */
+    ThemeTokens tok;             /* `theme` resolved: the nav paints from it, not ns_tokens() */
     HWND     hPage;       /* page host (child of main window) */
     HWND     hBtnOK;
     HWND     hBtnCancel;
     HWND     hFooter;     /* "Nutshell vX.Y.Z" footer (child of main window) */
-    HWND     hPageTitle;  /* breadcrumb title (child of page host) */
+    HWND     hPageTitle;  /* the page's heading (child of page host) */
+    HWND     hPageSub;    /* the page's group, dim, under the heading */
+    SettingsRect rules[4]; /* the current page's section rules, in the page host's client coordinates, scroll offset applied (relayout_page) */
+    int      n_rules;
     HWND     hPageScroll; /* whole-page scrollbar (child of page host) */
-    HWND     hSshHint;    /* dim wrapped SSH idle-timeout hint */
-    HWND     hAboutBlurb; /* dim About tagline */
-    HWND     hCtxHint;    /* dim wrapped AI max-context-lines hint */
-    HWND     hToolTimeoutNote; /* dim note under the tool approval timeout */
-    HWND     hToolRoundsNote;  /* dim note under the automatic tool rounds */
-    HWND     hUrlWarn;    /* warning-coloured "not encrypted" line under Base URL */
-    HWND     hDbgDim[6];  /* dim statics on the Debugging page */
-    int      n_dbg_dim;
-    SettingsCtrl *dbg[SDBG_COUNT]; /* the Debugging page's rows, by SettingsDebugSlot */
+    HWND     hDbgUsage;   /* dim "using N MB in K files" beside Keep at most */
     int      demo;        /* --ui-demo: 1 = settings-debug (debugging ticked in memory), 2 = settings-voice (AI and voice ticked, no device list); Save never writes */
     HWND     tip_focus;   /* the control whose F1 help is showing, or NULL */
     int      tip_scroll;  /* the page scroll offset when that help was shown */
@@ -111,9 +107,10 @@ typedef struct {
     /* The Voice page: the rows that come and go, and the dim notes. */
     HWND     hVoiceBlock;    /* dim "Needs the AI assistant" under Enable voice */
     HWND     hVoiceAiNote;   /* dim reason "Use current AI assistant" cannot be ticked */
-    HWND     hVoiceHead[4];  /* "Speech to Text" / "Microphone" / "Conversation" / "Speech" section labels */
+    HWND     hVoiceHead[2];  /* [0] the Conversation section's heading, [1] the Speech one (greyed with their rows) */
     HWND     hAutoWarn;      /* warning-coloured line under Auto-connect, shown while it is ticked */
     SettingsCtrl *ctrl_auto_warn;
+    HWND     hUrlWarn;       /* warning-coloured "not encrypted" line under the AI Base URL */
     HWND     hVoiceUrlWarn;  /* warning-coloured "not encrypted" line under the voice Base URL */
     SettingsCtrl *ctrl_voice_block;
     SettingsCtrl *ctrl_voice_ai_note;
@@ -194,6 +191,11 @@ typedef struct {
 } SettingsDlgData;
 
 /* Defined in settings.c. */
+/* Set the text of a hint, note or status line `h`; when that changes how many
+ * lines it takes in its box, the page is laid out again (the row's height
+ * follows the text). The _w form takes wide text. */
+void caption_set_text(SettingsDlgData *d, HWND h, const char *text);
+void caption_set_textw(SettingsDlgData *d, HWND h, const WCHAR *text);
 Settings *voice_page_copy(SettingsDlgData *d);
 void voice_page_free(Settings *c);
 int voice_ai_ticked(const SettingsDlgData *d);

@@ -1,4 +1,6 @@
 #include "tab_manager.h"
+#include "ns_key.h"
+#include "ns_scale.h"
 #include <string.h>
 #include <stdio.h>
 
@@ -186,6 +188,7 @@ void tabs_btn_geometry(int client_width, int dpi, int ai_visible,
     int pad = tab_scale(PAD_BASE, dpi);
 
     out->btn = btn;
+    out->btn_h = btn + ns_key_depth(dpi);   /* the keys' lip and shadow are inside their rects */
     out->ai_visible = ai_visible ? 1 : 0;
     out->add_x = pad;
     /* The AI button is the rightmost; without it the arrows move right and
@@ -199,6 +202,21 @@ void tabs_btn_geometry(int client_width, int dpi, int ai_visible,
     }
     out->right_x = x;
     out->left_x  = x - btn - gap;
+}
+
+void tabs_log_key_rect(int dpi, int tab_x, int tab_y, int tab_h, NsRect *out)
+{
+    if (!out) return;
+    int indW   = ns_scale(INDICATOR_W_BASE, dpi);
+    int indGap = ns_scale(INDICATOR_GAP_BASE, dpi);
+    int indH   = tab_h - ns_scale(10, dpi);
+    if (indH < ns_scale(4, dpi)) indH = ns_scale(4, dpi);
+    int indY   = tab_y + (tab_h - indH) / 2;
+    int depth  = ns_key_depth(dpi);
+    out->x = tab_x + indGap + indW + indGap;
+    out->y = indY - depth / 2;
+    out->w = indW;
+    out->h = indH + depth;
 }
 
 const char *tabs_btn_tooltip_at(int mx, int client_width, int dpi,
