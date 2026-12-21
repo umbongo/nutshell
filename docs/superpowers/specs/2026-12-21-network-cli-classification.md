@@ -2,9 +2,9 @@
 
 **Date**: 2026-12-21
 **Status**: The maintainer decided Q1 to Q10 on 2026-12-22: Q1 as Unknown,
-Q2 to Q10 as recommended (section 10). Nothing is built yet. Still waiting
-on an explicit yes: the loosenings of section 9.3 that no question covers,
-and the data form of appendix A, which is a separate design.
+Q2 to Q10 as recommended (section 10), and approved every loosening of
+section 9.3. Nothing is built yet. Still waiting on an explicit yes: the data
+form of appendix A, which is a separate design.
 **Subject**: `src/core/cmd_classify.c` / `.h`, `src/core/cmd_policy.c`, the
 AI panel's Read / Unknown / Write / Critical strip.
 **Covers**: Palo Alto PAN-OS and Panorama; Cisco IOS / IOS-XE, NX-OS and ASA;
@@ -1064,12 +1064,12 @@ reset-uptime`, the rule-8 `set`/`unset`/`append`/`select`/`unselect` fields,
 the change): the configuration keywords of M5 and the other U → W rows.
 These change the reason text too.
 
-### 9.3 Loosenings (each needs an explicit yes)
+### 9.3 Loosenings (approved 2026-12-22)
 
 A loosening is any row whose new level runs at a ceiling where today's does
 not: a move down from Critical or Write, from Write to Unknown or Read, or
-from Unknown to Read. The PAN-OS rows were approved with Q2 and Q3; the
-others still need an explicit yes before they are built.
+from Unknown to Read. The maintainer approved every row below on
+2026-12-22 (the PAN-OS rows also through Q2 and Q3).
 
 | Change | Platforms | Argument |
 |---|---|---|
