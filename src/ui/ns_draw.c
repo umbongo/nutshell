@@ -234,19 +234,18 @@ static void key_paint(HDC hdc, int w, int h, const ThemeTokens *tokens,
         GdipSetPixelOffsetMode(g, PixelOffsetModeHalf);
         GdipSetClipRectI(g, 0, 0, w, h, CombineModeReplace);
 
-        /* Shadow, then lip: each a rounded rect that starts a radius down
-         * inside the face's straight section, so only the arcs and band
-         * below the face show -- nothing darkens the face's top corners. */
+        /* Shadow, then lip: each the face's own rounded rect, offset down
+         * (the lip by its height, the shadow by lip + shadow), so they share
+         * the face's corner radius -- the ends of a pill show a clean
+         * crescent -- and sit under the face, never above its top corners. */
         if (geo->shadow.h > 0) {
             RECT sh = face;
-            sh.top = face.top + radius;
-            sh.bottom = geo->shadow.y + geo->shadow.h;
+            OffsetRect(&sh, 0, geo->lip.h + geo->shadow.h);
             key_part(g, &sh, radius, NS_CR(c->shadow), NS_CR(c->shadow), 0);
         }
         if (geo->lip.h > 0) {
             RECT lp = face;
-            lp.top = face.top + radius;
-            lp.bottom = geo->lip.y + geo->lip.h;
+            OffsetRect(&lp, 0, geo->lip.h);
             key_part(g, &lp, radius, NS_CR(c->lip), NS_CR(c->lip), 0);
         }
 

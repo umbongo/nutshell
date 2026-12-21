@@ -93,6 +93,11 @@ typedef struct {
 void tabs_btn_geometry(int client_width, int dpi, int ai_visible,
                        TabsBtnGeom *out);
 
+/* Base (96 DPI) size of a tab's status light and the gap around it; the
+ * logging key sits right of the light, so core and the painter share these. */
+#define INDICATOR_W_BASE   12
+#define INDICATOR_GAP_BASE 4
+
 /* The "L" logging key of the tab whose left edge is tab_x, in a strip whose
  * tabs are tab_h tall from tab_y. Its face is the status light's size and sits
  * right of the light; the lip and shadow hang below the face, so the rect is

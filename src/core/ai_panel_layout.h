@@ -69,9 +69,9 @@ enum {
  * plus ns_key_depth()). `auto_btn` is a key of the same height, ending SP_SM
  * in from the row's right edge in every tier, its width the text plus
  * 2*SP_SM, the LED (SZ_LED) and SP_XS. The meter rects end at
- * auto_btn.x - SP_SM and are a key face tall, level with the faces. Status notes are not drawn here
- * (they live in the header, ai_header_layout.h). ai_chat.c and ns_draw.c
- * compute no rect of their own. */
+ * auto_btn.x - SP_SM and are a key face tall, level with the faces. Status
+ * notes are not drawn here (they live in the header, ai_header_layout.h).
+ * ai_chat.c and ns_draw.c compute no rect of their own. */
 typedef struct {
     NsRect tray;
     NsRect policy;

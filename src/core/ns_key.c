@@ -253,10 +253,40 @@ unsigned int ns_key_latched_cell_face(const ThemeTokens *tok, unsigned int inten
     return theme_blend(tok->raised.base, intent, 0.30);
 }
 
-/* `base` stepped by the surface's own hover step, label unchanged. */
+/* The hot look of a latched cell: the plain latched face moved a fixed
+ * UI_THEME_STEP (mean L*) away from the label.  The face a latched key shows
+ * is fitted to the label floor, and a surface already at the floor barely
+ * moves when its own base is stepped, so the base is walked away from the
+ * label in half-L* steps until the fitted latched face has moved a full
+ * step.  Away from the label only ever adds contrast, so the 4.5:1 floor
+ * holds; a channel clamp that stops short keeps the best face found. */
+static double face_mean(const ThemeTokens *tok, const ThemeSurface *s, NsKeyState st)
+{
+    NsKeyColours c;
+    ns_key_colours(s, tok->bg_primary.base, tok->is_dark, st, &c);
+    return (theme_lstar(c.face_top) + theme_lstar(c.face_bottom)) / 2.0;
+}
+
+static double latched_mean(const ThemeTokens *tok, const ThemeSurface *s)
+{
+    return face_mean(tok, s, NS_KEY_LATCHED);
+}
+
 static void hot_surface(const ThemeTokens *tok, ThemeSurface *s)
 {
-    ns_key_surface_with_label(s->hover, s->label, tok, s);
+    double m0 = latched_mean(tok, s), best_sep = 0.0;
+    int dir = theme_lstar(s->label) < theme_lstar(s->base) ? 1 : -1;
+    ThemeSurface best = *s, cand;
+
+    for (int i = 1; i <= 24 && best_sep < UI_THEME_STEP; i++) {
+        double sep;
+        ns_key_surface_with_label(theme_shift_lightness(s->base, dir * 0.5 * i),
+                                  s->label, tok, &cand);
+        sep = latched_mean(tok, &cand) - m0;
+        if (sep < 0.0) sep = -sep;
+        if (sep > best_sep) { best_sep = sep; best = cand; }
+    }
+    *s = best;
 }
 
 void ns_key_level_cell(const ThemeTokens *tok, const ThemeSurface *intent,
@@ -287,8 +317,21 @@ void ns_key_auto_cell(const ThemeTokens *tok, const ThemeSurface *intent,
         out->surface = *intent;
         if (hot) hot_surface(tok, &out->surface);
     } else {
-        out->surface = tok->raised;
-        out->surface.label = tok->text_dim;
+        /* Hover steps away from the label, as the tab bar's L key does; where
+         * that runs into a channel clamp (a light theme's raised face is
+         * near white) it steps toward the label instead, which the face fit
+         * holds at 4.5:1. */
+        ThemeSurface *s = &out->surface;
+        ns_key_surface_with_label(tok->raised.base, tok->text_dim, tok, s);
+        double away = face_mean(tok, s, NS_KEY_HOVER) - face_mean(tok, s, NS_KEY_REST);
+        if ((away < 0 ? -away : away) < UI_THEME_STEP) {
+            ThemeSurface flip = *s;
+            int dir = theme_lstar(s->label) < theme_lstar(s->base) ? 1 : -1;
+            double back;
+            flip.hover = theme_shift_lightness(s->base, -dir * UI_THEME_STEP);
+            back = face_mean(tok, &flip, NS_KEY_HOVER) - face_mean(tok, &flip, NS_KEY_REST);
+            if ((back < 0 ? -back : back) > (away < 0 ? -away : away)) *s = flip;
+        }
     }
 }
 
@@ -301,7 +344,11 @@ unsigned int ns_key_led_colour(const ThemeTokens *tok, const ThemeSurface *inten
 
 unsigned int ns_key_tray_fill(const ThemeTokens *tok)
 {
-    return theme_shift_lightness(tok->bg_secondary.base, -UI_THEME_STEP);
+    /* Darker than the row and than a standing key (a light theme's raised
+     * base is no darker than its row), so the tray reads as recessed. */
+    unsigned int under = theme_lstar(tok->raised.base) < theme_lstar(tok->bg_secondary.base)
+                       ? tok->raised.base : tok->bg_secondary.base;
+    return theme_shift_lightness(under, -UI_THEME_STEP);
 }
 
 unsigned int ns_key_tray_shadow(const ThemeTokens *tok)

@@ -212,6 +212,16 @@ static NsRect visible_pill(const AiStatusLayout *l)
     return v;
 }
 
+/* The tray as it is seen: its rect cut at policy_clip (ns_draw_policy clips
+ * the tray there, so the Auto-approve button and the meter never sit on it). */
+static NsRect visible_tray(const AiStatusLayout *l)
+{
+    NsRect v = l->tray;
+    if (v.x + v.w > l->policy_clip) v.w = l->policy_clip - v.x;
+    if (v.w < 0) v.w = 0;
+    return v;
+}
+
 static AiStatusMeasure scaled_measure(int dpi)
 {
     AiStatusMeasure m;
@@ -387,6 +397,7 @@ int test_ai_status_layout_width_sweep_invariants(void)
             AiStatusLayout l;
             ai_status_layout(status, dpi, &m, &l);
             NsRect pill = visible_pill(&l);
+            NsRect tray = visible_tray(&l);
             int bw = (l.compact ? m.auto_compact_w : m.auto_full_w) + 2 * sm + led + xs;
             int bad = 0;
             if (l.tier < 1 || l.tier > 5 || l.tier > prev_tier) bad = 1;
@@ -402,7 +413,10 @@ int test_ai_status_layout_width_sweep_invariants(void)
                 rects_overlap(pill, l.meter_text) ||
                 rects_overlap(l.auto_btn, l.meter_bar) ||
                 rects_overlap(l.auto_btn, l.meter_text) ||
-                rects_overlap(l.meter_bar, l.meter_text)) bad = 1;
+                rects_overlap(l.meter_bar, l.meter_text) ||
+                rects_overlap(tray, l.auto_btn) ||
+                rects_overlap(tray, l.meter_bar) ||
+                rects_overlap(tray, l.meter_text)) bad = 1;
             if (!rect_inside(l.meter_bar, status) || !rect_inside(l.meter_text, status)) bad = 1;
             if (bad) {
                 printf("  dpi %d w %d: tier %d compact %d btn {%d,%d} clip %d "

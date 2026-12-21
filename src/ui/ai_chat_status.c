@@ -347,7 +347,10 @@ void ai_chat_paint_status_line(AiChatData *d, HDC hdc)
     {
         int hot = d->status_hover.hot_id;
         int hover_stop = (hot >= 0 && hot < NS_POLICY_STOPS) ? hot : -1;
-        int press = d->status_hover.pressed_id;
+        /* A held key draws pressed only while the pointer is still on it:
+         * dragged off it stands again, back on it sinks again. */
+        int press = (d->status_hover.pressed_id == hot)
+                  ? d->status_hover.pressed_id : -1;
         int press_stop = (press >= 0 && press < NS_POLICY_STOPS) ? press : -1;
         ns_draw_policy(hdc, &sp.sl.tray, &sp.pl, d->approval_q.policy,
                        sp.sl.compact, hover_stop, press_stop, tok, cap_font,

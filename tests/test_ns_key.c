@@ -592,6 +592,53 @@ int test_ns_key_hover_is_visible_everywhere(void)
                        face_mean_lstar(&hov), face_mean_lstar(&rest), sep);
             ASSERT_TRUE(sep >= 0.75 * UI_THEME_STEP);
         }
+        /* The Auto-approve and level cells (ns_key_level_cell / auto_cell):
+         * a latched cell, hot against not hot; a standing one (Auto off, a
+         * cell above the ceiling), hover against rest.  The hot latched face
+         * must also keep the 4.5:1 label floor. */
+        {
+            const ThemeSurface *intents[4] = { &t.success, &t.warning, &t.danger, &t.info };
+            static const char *inm[4] = { "success", "warning", "danger", "info" };
+            for (int k = 0; k < 4; k++) {
+                for (int mode = 0; mode < 4; mode++) {
+                    NsKeyCell a, b; NsKeyColours ca, cb; char nm[48];
+                    int standing = 0;
+                    if (mode < 2) {          /* level cell, auto off / on */
+                        ns_key_level_cell(&t, intents[k], 1, mode, 0, &a);
+                        ns_key_level_cell(&t, intents[k], 1, mode, 1, &b);
+                        snprintf(nm, sizeof nm, "level %s auto %d", inm[k], mode);
+                    } else if (mode == 2) {  /* the Auto key, on */
+                        ns_key_auto_cell(&t, intents[k], 1, 0, &a);
+                        ns_key_auto_cell(&t, intents[k], 1, 1, &b);
+                        snprintf(nm, sizeof nm, "auto on %s", inm[k]);
+                    } else {                 /* standing: Auto off, a dim cell */
+                        if (k == 0) { ns_key_auto_cell(&t, intents[k], 0, 0, &a); standing = 1; }
+                        else if (k == 1) { ns_key_level_cell(&t, intents[k], 0, 0, 0, &a); standing = 2; }
+                        else continue;
+                        b = a;
+                        snprintf(nm, sizeof nm, standing == 1 ? "auto off" : "dim cell");
+                    }
+                    if (standing == 2) {
+                        ns_key_dim_colours(&a.surface, t.bg_primary.base, t.is_dark, NS_KEY_REST, &ca);
+                        ns_key_dim_colours(&a.surface, t.bg_primary.base, t.is_dark, NS_KEY_HOVER, &cb);
+                    } else if (standing == 1) {
+                        ns_key_colours(&a.surface, t.bg_primary.base, t.is_dark, NS_KEY_REST, &ca);
+                        ns_key_colours(&a.surface, t.bg_primary.base, t.is_dark, NS_KEY_HOVER, &cb);
+                    } else {
+                        ASSERT_EQ(a.latched, 1);
+                        ns_key_colours(&a.surface, t.bg_primary.base, t.is_dark, NS_KEY_LATCHED, &ca);
+                        ns_key_colours(&b.surface, t.bg_primary.base, t.is_dark, NS_KEY_LATCHED, &cb);
+                        ASSERT_TRUE(worst_of(&cb) >= TEXT_FLOOR);
+                    }
+                    double sep = dabs(face_mean_lstar(&cb) - face_mean_lstar(&ca));
+                    if (sep < min_sep) { min_sep = sep; snprintf(where, sizeof where, "theme %d %s", th, nm); }
+                    if (!(sep >= 0.75 * UI_THEME_STEP))
+                        printf("  theme %d %s: hot %.2f vs not %.2f (%.2f L*)\n", th, nm,
+                               face_mean_lstar(&cb), face_mean_lstar(&ca), sep);
+                    ASSERT_TRUE(sep >= 0.75 * UI_THEME_STEP);
+                }
+            }
+        }
     }
     printf("  minimum hover separation: %.3f L* (%s)\n", min_sep, where);
     TEST_END();
@@ -774,11 +821,11 @@ int test_ns_key_level_cell_surfaces(void)
             ASSERT_TRUE(c.latched && !c.dim);
             ASSERT_EQ(c.surface.base, in->base);
             ASSERT_EQ(c.surface.label, in->label);
-            /* hot: the same key, one hover step on */
+            /* hot: the same key, its face moved away from the label */
             NsKeyCell hot;
             ns_key_level_cell(&t, in, 1, 1, 1, &hot);
             ASSERT_TRUE(hot.latched);
-            ASSERT_EQ(hot.surface.base, c.surface.hover);
+            ASSERT_TRUE(hot.surface.base != c.surface.base);
             ASSERT_EQ(hot.surface.label, in->label);
             /* above the ceiling: standing, raised, text_disabled, whatever auto is */
             for (int a = 0; a < 2; a++) {
@@ -912,7 +959,7 @@ int test_ns_key_led_contrast(void)
     TEST_END();
 }
 
-/* The tray is one UI_THEME_STEP darker than bg_secondary on every theme, and
+/* The tray is one UI_THEME_STEP darker than bg_secondary and raised on every theme, and
  * its inner shadow is darker still. */
 int test_ns_key_tray_is_a_step_darker_with_a_shadow(void)
 {
@@ -921,9 +968,12 @@ int test_ns_key_tray_is_a_step_darker_with_a_shadow(void)
         ThemeTokens t;
         ui_theme_resolve(ui_theme_get(th), &t);
         unsigned int fill = ns_key_tray_fill(&t), sh = ns_key_tray_shadow(&t);
-        ASSERT_EQ(fill, theme_shift_lightness(t.bg_secondary.base, -UI_THEME_STEP));
-        ASSERT_TRUE(theme_lstar(fill) < theme_lstar(t.bg_secondary.base) - 3.0);
-        ASSERT_TRUE(theme_lstar(sh) < theme_lstar(fill));
+        ASSERT_TRUE(theme_lstar(fill) <= theme_lstar(t.bg_secondary.base) - (UI_THEME_STEP - 0.5));
+        ASSERT_TRUE(theme_lstar(fill) <= theme_lstar(t.raised.base) - (UI_THEME_STEP - 0.5));
+        printf("  theme %d tray %06X (bg_secondary %06X raised %06X shadow %06X)\n", th,
+               fill, t.bg_secondary.base, t.raised.base, sh);
+        printf("  theme %d tray shadow gap %.2f L*\n", th, theme_lstar(fill) - theme_lstar(sh));
+        ASSERT_TRUE(theme_lstar(sh) <= theme_lstar(fill) - 2.5);   /* the inner shadow reads on the tray (near black on Onyx: 3.0 is all there is) */
         ASSERT_EQ(fill & 0xFF000000u, 0u);
         ASSERT_EQ(sh & 0xFF000000u, 0u);
     }

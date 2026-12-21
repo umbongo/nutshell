@@ -207,8 +207,8 @@ void tabs_btn_geometry(int client_width, int dpi, int ai_visible,
 void tabs_log_key_rect(int dpi, int tab_x, int tab_y, int tab_h, NsRect *out)
 {
     if (!out) return;
-    int indW   = ns_scale(12, dpi);     /* INDICATOR_W_BASE */
-    int indGap = ns_scale(4, dpi);      /* INDICATOR_GAP_BASE */
+    int indW   = ns_scale(INDICATOR_W_BASE, dpi);
+    int indGap = ns_scale(INDICATOR_GAP_BASE, dpi);
     int indH   = tab_h - ns_scale(10, dpi);
     if (indH < ns_scale(4, dpi)) indH = ns_scale(4, dpi);
     int indY   = tab_y + (tab_h - indH) / 2;

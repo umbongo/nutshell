@@ -23,8 +23,6 @@ static const char *TABS_CLASS_NAME = "Nutshell_Tabs";
 #define BTN_SIZE_BASE     24
 #define TAB_GAP_BASE      8
 #define BTN_GAP_BASE      2
-#define INDICATOR_W_BASE  12
-#define INDICATOR_GAP_BASE 4
 #define CLOSE_SIZE_BASE   12
 #define TAB_MIN_W_BASE    100
 #define ACCENT_BAR_H_BASE 3

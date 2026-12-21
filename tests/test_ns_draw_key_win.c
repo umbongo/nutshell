@@ -121,6 +121,24 @@ int test_ns_draw_key_win_lip_pressed_and_disabled(void)
     ns_draw_button(dc, &key, &tk->raised, NS_BTN_REST, 0, NULL, NULL, dpi);
     ASSERT_TRUE(px(dc, mx, key.top + face_h) != BG_CR);
 
+    /* A pill key: the lip and shadow are the face's own rounded rect shifted
+     * down, so the face's top corners show nothing of them -- every pixel
+     * outside the top corner arcs is still background. */
+    FillRect(dc, &all, bg);
+    {
+        const int r = ns_type_pill(face_h);
+        ns_draw_key_r(dc, &key, tk, &tk->raised, NS_KEY_KIND_TEXT, tk->bg_primary.base,
+                      NS_KEY_REST, 0, NULL, NULL, dpi, r);
+        int stray = 0;
+        for (int y = key.top; y < key.top + r; y++)
+            for (int x = key.left; x < key.left + r; x++) {
+                double d = hypot(x + 0.5 - (key.left + r), y + 0.5 - (key.top + r));
+                if (d > r + 0.75 && px(dc, x, y) != BG_CR) stray++;
+                if (d > r + 0.75 && px(dc, key.right - 1 - (x - key.left), y) != BG_CR) stray++;
+            }
+        ASSERT_EQ(stray, 0);
+    }
+
     SelectObject(dc, old);
     DeleteObject(bmp);
     DeleteObject(bg);

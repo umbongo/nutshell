@@ -133,8 +133,8 @@ typedef struct {
  *   allowed,  auto_on: latched, the intent's own face and label;
  *   above the ceiling: standing, a `raised` key with the label text_disabled
  *                      (dim: 3:1).
- * `hot` brightens a latched cell's face by its surface's hover step (a
- * standing key brightens through NS_KEY_HOVER). */
+ * `hot` moves a latched cell's face a full UI_THEME_STEP (mean L*) away from
+ * its label, label floor intact (a standing key moves through NS_KEY_HOVER). */
 void ns_key_level_cell(const ThemeTokens *tok, const ThemeSurface *intent,
                        int allowed, int auto_on, int hot, NsKeyCell *out);
 
@@ -149,8 +149,9 @@ void ns_key_auto_cell(const ThemeTokens *tok, const ThemeSurface *intent,
 unsigned int ns_key_led_colour(const ThemeTokens *tok, const ThemeSurface *intent,
                                int on);
 
-/* The recessed tray the level keys sit in: one UI_THEME_STEP darker than
- * tok->bg_secondary.base, with a 1 px inner shadow along its top edge. */
+/* The recessed tray the level keys sit in: one UI_THEME_STEP darker than both
+ * tok->bg_secondary.base and tok->raised.base, with a 1 px inner shadow along
+ * its top edge. */
 unsigned int ns_key_tray_fill(const ThemeTokens *tok);
 unsigned int ns_key_tray_shadow(const ThemeTokens *tok);
 

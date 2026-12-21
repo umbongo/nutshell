@@ -133,7 +133,7 @@ void ns_draw_separator(HDC hdc, int x1, int x2, int y, COLORREF colour);
  * Unknown / Write / Critical, or R / U / W / C when `compact`.
  *
  * The intent surface follows `policy.allowed` (Read -> success, Unknown ->
- * info, Warning -> warning, Critical -> danger). A key at or below the level
+ * info, Write -> warning, Critical -> danger). A key at or below the level
  * is latched down: the 0.30 tint face with a text_main label, or with
  * Auto-approve on the intent's solid face and label (ns_key_level_cell). A
  * key above the level stands up as a `raised` key with a text_disabled label.
