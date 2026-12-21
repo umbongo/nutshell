@@ -112,6 +112,9 @@
 
 #define IDC_CHAT_HELD_TICK     3075 /* a click on a held command's tickbox; lParam = its level (chat_listview -> chat panel pulses that key) */
 
+#define IDC_CHAT_HELD_VIEW     3141 /* SendMessage, list -> panel, before a held tip: lParam = ClvHeldQuery*; the panel fills in how its strip looks */
+#define IDC_CHAT_HELD_CLEAR    3142 /* the list hid the held tip (posted): the panel clears the key's halo */
+
 /* Settings > Debugging (spec 2026-10-17-debug-logging-design.md section 9) */
 #define IDC_DBG_ENABLE           3080 /* "Enable debugging" tickbox */
 #define IDC_DBG_LEVEL_BASE       3081 /* 3081..3086: one level combo per category, DlogCat order */

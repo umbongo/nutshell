@@ -567,7 +567,7 @@ void ns_draw_policy(HDC hdc, const NsRect *tray, const NsPolicyLayout *l,
 }
 
 void ns_draw_policy_glow(HDC hdc, const NsRect *cell, int level, double glow,
-                         const ThemeTokens *tokens, int dpi)
+                         const RECT *limit, const ThemeTokens *tokens, int dpi)
 {
     if (!hdc || !cell || !tokens || cell->w <= 0 || cell->h <= 0) return;
     if (glow <= 0.0) return;
@@ -576,10 +576,23 @@ void ns_draw_policy_glow(HDC hdc, const NsRect *cell, int level, double glow,
     int halo = ns_scale(SP_XS, dpi);
     int radius = ns_scale(R_CTRL, dpi);
     RECT rc = { cell->x, cell->y, cell->x + cell->w, cell->y + cell->h };
-    RECT outer = rc;
+    int saved = SaveDC(hdc);
+    if (limit) IntersectClipRect(hdc, limit->left, limit->top,
+                                 limit->right, limit->bottom);
+    /* Leave the face alone: the ring is clipped to everything outside it,
+     * so the label keeps its contrast. */
+    HRGN face = CreateRoundRectRgn(rc.left, rc.top, rc.right + 1, rc.bottom + 1,
+                                   2 * radius, 2 * radius);
+    if (face) {
+        ExtSelectClipRgn(hdc, face, RGN_DIFF);
+        DeleteObject(face);
+    }
+    RECT outer = rc, inner = rc;
     InflateRect(&outer, halo, halo);
-    ns_draw_round_fill(hdc, &outer, radius + halo, c, (BYTE)(70.0 * glow));
-    ns_draw_round_fill(hdc, &rc, radius, c, (BYTE)(130.0 * glow));
+    InflateRect(&inner, halo / 2, halo / 2);
+    ns_draw_round_fill(hdc, &outer, radius + halo, c, (BYTE)(90.0 * glow));
+    ns_draw_round_fill(hdc, &inner, radius + halo / 2, c, (BYTE)(110.0 * glow));
+    if (saved) RestoreDC(hdc, saved);
 }
 
 void ns_draw_auto_button(HDC hdc, const NsRect *r, CmdPolicy policy,

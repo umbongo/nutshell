@@ -126,18 +126,24 @@ The mockup is `ai-panel.png`.
 
 ## 3. Ticking a held command
 
-- **Today the click is swallowed in silence.** A held row is one whose level is above the ceiling (`u.cmd.blocked`). Its checkbox click is swallowed at `chat_listview.c` `on_lbuttondown`.
+- **Today the click is swallowed in silence.** A held row is a proposed command whose level is above the ceiling: `u.cmd.blocked` and not `u.cmd.quoted`. (A quoted marker is also `blocked`, but it never runs at any level, so its click stays silent as today.) Its checkbox click is swallowed at `chat_listview.c` `on_lbuttondown`.
 - **The row still does not tick.** Instead, Nutshell says, in one short sentence, how to allow the command, and points at the place to click.
-- **The text comes from a new core function**, so it is tested, for example `cmd_policy_held_tick_text(level, buf, n)`. Its wording, with the level's full label:
+- **The text comes from a new core function**, so it is tested: `cmd_policy_held_tick_text(level, view, buf, n)`, where `view` (`CmdPolicyHeldView`: `compact`, `clipped`, `auto_on`) says how the strip looks now. One sentence, ending in a full stop, naming the key the user will see:
 
+  > Write commands aren't allowed yet: click Write in the bar below to allow them.
+  > Commands of unknown risk aren't allowed yet: click Unknown in the bar below to allow them.
   > Critical commands aren't allowed yet: click Critical in the bar below to allow them.
 
-  The same pattern applies to Unknown and Write. Read can never be held. The function returns 0 for it, and for an out-of-range level.
-- **Shown as an anchored one-shot tip** (`ns_tip_pop`) on the row's checkbox. It is **not** a notice dialog and **not** a `MessageBox`: it is transient status (CLAUDE.md, "Notices"), and `test_ui_tokens_msgbox_gate` would fail a new `MessageBox`.
-- **The matching key pulses**: two soft glow pulses, about 1.2 s in all, through the panel's `NsAnimList` / `TIMER_MOTION`. The motion tick's invalidation grows to cover the status cell. The chat list tells the panel with a new `WM_COMMAND` id that carries the level.
+  - **Compact** strip (short labels): the key is its letter, "click C in the bar below" (U / W / C).
+  - **Clipped** (the key is hidden under Auto-approve): "widen this panel, then click Critical in the bar below", with the full name the widened strip shows.
+  - **Auto-approve on**: " (they'll run without asking while Auto-approve is on)" goes before the full stop, alone or with the other two.
+
+  Read can never be held. The function returns 0 for it, and for an out-of-range level. The list asks the panel for `view` with a synchronous `WM_COMMAND` (`IDC_CHAT_HELD_VIEW`) just before it words the tip, so it is never stale.
+- **Shown as an anchored one-shot tip** (`ns_tip_pop_ex`, preferring above) over the row's checkbox: the strip is always below the list. It flips below only when above would leave the monitor's work area. It hides after 4 s, when the list scrolls, resizes, loses focus or is hidden, and when the policy changes. It is **not** a notice dialog and **not** a `MessageBox`: it is transient status (CLAUDE.md, "Notices"), and `test_ui_tokens_msgbox_gate` would fail a new `MessageBox`.
+- **The matching key pulses**: two soft glow pulses, about 1.2 s in all, through the panel's `NsAnimList` / `TIMER_MOTION`. The glow is a halo outside the key's face (never over its label), kept inside the tray and status row. The motion tick's invalidation grows to cover the status cell. Under reduced motion the key keeps a still halo for as long as the tip shows (the list tells the panel when it hides, `IDC_CHAT_HELD_CLEAR`). The chat list tells the panel with a new `WM_COMMAND` id that carries the level.
 - **A second click on a held row** pops the tip again and restarts the pulse. Nothing stacks.
 - **A keyboard toggle of a held row**, if the list has one, does the same.
-- **If the key is clipped** on a very narrow panel, the tip still shows and the pulse is skipped.
+- **If the key is clipped** on a very narrow panel, the tip still shows (worded "widen this panel, then click ...") and the pulse is skipped.
 
 ## 4. Settings: the tidy form
 

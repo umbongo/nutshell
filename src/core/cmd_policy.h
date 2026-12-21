@@ -150,14 +150,29 @@ int cmd_policy_cell_tip(int level, int compact, int auto_on, char *buf, size_t c
  * `allowed` (clamped to 0..3). Returns the length in `buf`. */
 int cmd_policy_auto_tip(int on, int allowed, char *buf, size_t cap);
 
-/* The one sentence shown when the user ticks a command that is held (its
- * level sits above the allowed level): it names the level's key in the AI
- * panel's strip, e.g. "Critical commands aren't allowed yet: click Critical
- * in the bar below to allow them." Only Unknown, Write and Critical can be
- * held: Read, POLICY_NONE and anything out of range give "" and 0. Returns
- * the length in `buf` (snprintf-truncated to `cap`; 0 for NULL or a zero
- * `cap`). */
-int cmd_policy_held_tick_text(int level, char *buf, size_t cap);
+/* How the AI panel's strip currently looks, so the held-tick sentence can
+ * name the key the user will actually see. */
+typedef struct {
+    int compact;   /* the strip shows the short labels R / U / W / C        */
+    int clipped;   /* the strip is in the CLIPPED tier: the level keys are
+                      hidden under Auto-approve until the panel is widened  */
+    int auto_on;   /* Auto-approve is on                                    */
+} CmdPolicyHeldView;
+
+/* The one sentence shown when the user ticks a command that is held: a
+ * proposed command that is not quoted and whose level sits above the allowed
+ * level, so it stays unticked-by-policy and will not run. It names the
+ * level's key in the AI panel's strip, e.g. "Critical commands aren't allowed
+ * yet: click Critical in the bar below to allow them." Variants: Unknown
+ * reads "Commands of unknown risk aren't allowed yet: ..."; a compact strip
+ * names the short label ("click C"); a clipped strip says "widen this panel,
+ * then click Critical"; Auto-approve on appends " (they'll run without asking
+ * while Auto-approve is on)" before the full stop. `view` may be NULL (the
+ * plain wording). Only Unknown, Write and Critical can be held: Read,
+ * POLICY_NONE and anything out of range give "" and 0. Returns the length in
+ * `buf` (snprintf-truncated to `cap`; 0 for NULL or a zero `cap`). */
+int cmd_policy_held_tick_text(int level, const CmdPolicyHeldView *view,
+                              char *buf, size_t cap);
 
 /* The pulse on the level's key after a held tick: two soft glows. */
 #define CMD_POLICY_PULSE_MS     1200

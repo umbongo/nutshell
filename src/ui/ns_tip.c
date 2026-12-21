@@ -108,6 +108,12 @@ static void pop_fill(TOOLINFOA *ti, HWND host)
 
 int ns_tip_pop(HWND tip, HWND host, const char *text, const RECT *anchor)
 {
+    return ns_tip_pop_ex(tip, host, text, anchor, 0);
+}
+
+int ns_tip_pop_ex(HWND tip, HWND host, const char *text, const RECT *anchor,
+                  int prefer_above)
+{
     if (!tip || !host || !text || !anchor) return 0;
     TOOLINFOA ti;
     pop_fill(&ti, host);
@@ -131,8 +137,13 @@ int ns_tip_pop(HWND tip, HWND host, const char *text, const RECT *anchor)
     mi.cbSize = sizeof(mi);
     HMONITOR mon = MonitorFromRect(anchor, MONITOR_DEFAULTTONEAREST);
     if (mon && GetMonitorInfo(mon, &mi) && h > 0) {
-        if (y + h > mi.rcWork.bottom && anchor->top - 2 - h >= mi.rcWork.top)
+        if (prefer_above) {
+            if (anchor->top - 2 - h >= mi.rcWork.top)
+                y = anchor->top - 2 - h;     /* flips below only when it must */
+        } else if (y + h > mi.rcWork.bottom &&
+                   anchor->top - 2 - h >= mi.rcWork.top) {
             y = anchor->top - 2 - h;
+        }
         if (x + w > mi.rcWork.right) x = mi.rcWork.right - w;
         if (x < mi.rcWork.left) x = mi.rcWork.left;
     }

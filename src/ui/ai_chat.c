@@ -1285,6 +1285,18 @@ static LRESULT CALLBACK AiChatWndProc(HWND hwnd, UINT msg,
                 ai_chat_policy_pulse(d, (int)lParam);
                 return 0;
             }
+            /* IDC_CHAT_HELD_VIEW -> the list asks, synchronously, how the
+             * strip looks before it words the held tip for q->level. */
+            if (d && ctl_id == IDC_CHAT_HELD_VIEW && lParam) {
+                ClvHeldQuery *q = (ClvHeldQuery *)lParam;
+                ai_chat_policy_held_view(d, q->level, &q->view);
+                return 0;
+            }
+            /* IDC_CHAT_HELD_CLEAR -> the tip is gone: so is the key's halo. */
+            if (d && ctl_id == IDC_CHAT_HELD_CLEAR) {
+                ai_chat_policy_pulse_stop(d);
+                return 0;
+            }
 
             /* IDC_CHAT_READ_ALOUD → the Read aloud button under a finished turn
              * (lParam is the button row's item id; the reader decides). */

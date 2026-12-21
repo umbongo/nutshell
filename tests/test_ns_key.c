@@ -624,6 +624,7 @@ int test_ns_key_hover_is_visible_everywhere(void)
                     } else if (standing == 1) {
                         ns_key_colours(&a.surface, t.bg_primary.base, t.is_dark, NS_KEY_REST, &ca);
                         ns_key_colours(&a.surface, t.bg_primary.base, t.is_dark, NS_KEY_HOVER, &cb);
+                        ASSERT_TRUE(worst_of(&cb) >= TEXT_FLOOR);
                     } else {
                         ASSERT_EQ(a.latched, 1);
                         ns_key_colours(&a.surface, t.bg_primary.base, t.is_dark, NS_KEY_LATCHED, &ca);

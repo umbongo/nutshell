@@ -193,15 +193,31 @@ int cmd_policy_cell_tip(int level, int compact, int auto_on, char *buf, size_t c
     return (int)strlen(buf);
 }
 
-int cmd_policy_held_tick_text(int level, char *buf, size_t cap)
+int cmd_policy_held_tick_text(int level, const CmdPolicyHeldView *view,
+                              char *buf, size_t cap)
 {
     if (!buf || cap == 0) return 0;
     buf[0] = '\0';
     if (level < CMD_UNKNOWN || level > POLICY_STOP_COUNT - 1) return 0;
+    int compact = view && view->compact;
+    int clipped = view && view->clipped;
+    int auto_on = view && view->auto_on;
     const char *lbl = cmd_policy_stop_label(level);
+    /* The subject: "Write commands" / "Commands of unknown risk". */
+    char subj[48];
+    if (level == CMD_UNKNOWN)
+        snprintf(subj, sizeof(subj), "Commands of unknown risk");
+    else
+        snprintf(subj, sizeof(subj), "%s commands", lbl);
+    /* A clipped strip shows no key, so the text names the widened strip's
+     * full label; otherwise a compact strip shows the short letter. */
+    const char *key = (compact && !clipped) ? cmd_policy_stop_short(level) : lbl;
     int n = snprintf(buf, cap,
-                     "%s commands aren't allowed yet: click %s in the bar "
-                     "below to allow them.", lbl, lbl);
+                     "%s aren't allowed yet: %sclick %s in the bar below to "
+                     "allow them%s.",
+                     subj, clipped ? "widen this panel, then " : "", key,
+                     auto_on ? " (they'll run without asking while "
+                               "Auto-approve is on)" : "");
     if (n < 0) { buf[0] = '\0'; return 0; }
     return (size_t)n < cap ? n : (int)(cap - 1);
 }

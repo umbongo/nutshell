@@ -47,6 +47,11 @@ void ns_tip_move_rect(HWND tip, HWND host, UINT_PTR id, const RECT *rc);
  * a table entry). Non-zero when the tip was shown. */
 int ns_tip_pop(HWND tip, HWND host, const char *text, const RECT *anchor);
 
+/* Like ns_tip_pop, but with `prefer_above` the tip sits above `anchor` and
+ * flips below only when above would leave the monitor's work area. */
+int ns_tip_pop_ex(HWND tip, HWND host, const char *text, const RECT *anchor,
+                  int prefer_above);
+
 /* Hide the tip ns_tip_pop showed. Safe when none is showing. */
 void ns_tip_unpop(HWND tip, HWND host);
 

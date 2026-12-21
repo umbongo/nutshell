@@ -125,7 +125,7 @@ void ai_chat_voice_attach(HWND panel, int on)
     d->voice_level = 0.0;
     d->voice_cue[0] = '\0';
     ai_chat_header_invalidate(d);   /* the cue was shown in the header */
-    d->anim.count = 0;   /* drop the pulse */
+    ns_anim_list_remove(&d->anim, ANIM_VOICE_PULSE);   /* drop the pulse */
     if (d->hInput) InvalidateRect(d->hInput, NULL, TRUE);
     ai_chat_relayout(d);
     ai_chat_update_panel_state(d);   /* drops the voice hint */
@@ -341,7 +341,10 @@ void ai_chat_voice_timer(AiChatData *d, UINT_PTR id)
     if (id != TIMER_MOTION) return;
     int active = ns_anim_list_step(&d->anim, (unsigned long)GetTickCount(),
                                    ns_reduced_motion());
-    if (d->voice_ui == AIV_RECORDING && !active && !ns_reduced_motion()) {
+    NsAnimStep vs;
+    if (d->voice_ui == AIV_RECORDING && !ns_reduced_motion() &&
+        !ns_anim_list_get(&d->anim, ANIM_VOICE_PULSE,
+                          (unsigned long)GetTickCount(), 0, &vs)) {
         ns_anim_list_add(&d->anim, ANIM_VOICE_PULSE, (unsigned long)GetTickCount(),
                          VOICE_PULSE_MS);   /* the 1 s cycle restarts */
         active = 1;

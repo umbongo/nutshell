@@ -77,8 +77,11 @@ void ai_chat_apply_policy_change(AiChatData *d, CmdPolicy next)
             chat_msg_apply_ceiling(it, prev.allowed, next.allowed);
     }
 
-    if (d->hChatList)
+    if (d->hChatList) {
+        chat_listview_hide_held_tip(d->hChatList);   /* it described the old policy */
         chat_listview_invalidate(d->hChatList);
+    }
+    ai_chat_policy_pulse_stop(d);
 }
 
 /* A Yes/No confirmation box: 1 when the user says Yes. The one message-box
@@ -282,23 +285,52 @@ static void ai_chat_pulse_invalidate(AiChatData *d, int level)
 
 void ai_chat_policy_pulse(AiChatData *d, int level)
 {
-    if (!d || ns_reduced_motion()) return;
+    if (!d) return;
     AiStatusPaint sp;
     ai_chat_get_status_paint(d, NULL, &sp);
     if (!ai_chat_cell_whole(&sp, level)) return;   /* clipped: the tip alone shows */
     int old = d->policy_pulse_level;
     d->policy_pulse_level = level;
     d->policy_pulse_start = (unsigned long)GetTickCount();
-    ns_anim_list_add(&d->anim, ANIM_POLICY_PULSE, d->policy_pulse_start,
-                     CMD_POLICY_PULSE_MS);   /* a repeat click restarts it */
-    SetTimer(d->hwnd, TIMER_MOTION, MOTION_TICK_MS, NULL);
+    if (ns_reduced_motion()) {
+        /* No motion: a still halo for as long as the tip shows. */
+        d->policy_pulse_static = 1;
+        ns_anim_list_remove(&d->anim, ANIM_POLICY_PULSE);
+    } else {
+        d->policy_pulse_static = 0;
+        ns_anim_list_add(&d->anim, ANIM_POLICY_PULSE, d->policy_pulse_start,
+                         CMD_POLICY_PULSE_MS);   /* a repeat click restarts it */
+        SetTimer(d->hwnd, TIMER_MOTION, MOTION_TICK_MS, NULL);
+    }
     if (old >= 0 && old != level) ai_chat_pulse_invalidate(d, old);
     ai_chat_pulse_invalidate(d, level);
 }
 
-void ai_chat_policy_pulse_tick(AiChatData *d)
+void ai_chat_policy_pulse_stop(AiChatData *d)
 {
     if (!d || d->policy_pulse_level < 0) return;
+    int level = d->policy_pulse_level;
+    d->policy_pulse_level = -1;
+    d->policy_pulse_static = 0;
+    ns_anim_list_remove(&d->anim, ANIM_POLICY_PULSE);
+    ai_chat_pulse_invalidate(d, level);   /* one repaint clears the halo */
+}
+
+void ai_chat_policy_held_view(AiChatData *d, int level, CmdPolicyHeldView *out)
+{
+    if (!out) return;
+    memset(out, 0, sizeof(*out));
+    if (!d) return;
+    AiStatusPaint sp;
+    ai_chat_get_status_paint(d, NULL, &sp);
+    out->compact = sp.sl.compact;
+    out->clipped = !ai_chat_cell_whole(&sp, level);
+    out->auto_on = cmd_policy_auto_on(d->approval_q.policy);
+}
+
+void ai_chat_policy_pulse_tick(AiChatData *d)
+{
+    if (!d || d->policy_pulse_level < 0 || d->policy_pulse_static) return;
     int level = d->policy_pulse_level;
     NsAnimStep st;
     if (!ns_anim_list_get(&d->anim, ANIM_POLICY_PULSE,
@@ -402,13 +434,19 @@ void ai_chat_paint_status_line(AiChatData *d, HDC hdc)
         if (d->policy_pulse_level >= 0 &&
             ai_chat_cell_whole(&sp, d->policy_pulse_level)) {
             NsAnimStep ps;
-            if (ns_anim_list_get(&d->anim, ANIM_POLICY_PULSE,
-                                 (unsigned long)GetTickCount(), 0, &ps)) {
-                double glow = cmd_policy_pulse_glow(
+            double glow = 0.0;
+            if (d->policy_pulse_static)
+                glow = 1.0;
+            else if (ns_anim_list_get(&d->anim, ANIM_POLICY_PULSE,
+                                      (unsigned long)GetTickCount(), 0, &ps))
+                glow = cmd_policy_pulse_glow(
                     (unsigned long)GetTickCount() - d->policy_pulse_start);
-                ns_draw_policy_glow(hdc, &sp.pl.cell[d->policy_pulse_level],
-                                    d->policy_pulse_level, glow, tok, d->dpi);
-            }
+            /* The halo stays inside the tray and the status row. */
+            RECT lim = { sp.sl.tray.x, sp.sl.tray.y,
+                         sp.sl.tray.x + sp.sl.tray.w, sp.sl.tray.y + sp.sl.tray.h };
+            IntersectRect(&lim, &lim, &status_rc);
+            ns_draw_policy_glow(hdc, &sp.pl.cell[d->policy_pulse_level],
+                                d->policy_pulse_level, glow, &lim, tok, d->dpi);
         }
         /* Tier 5 lets the button sit partly left of a row narrower than it
          * is: clip to the row so it never paints over the panel's edge. The
