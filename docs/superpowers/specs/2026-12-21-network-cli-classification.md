@@ -1194,6 +1194,12 @@ static const NetRule ios_rules[] = {
 - What stays C: the shell floor, segmenting, the sensitive path scan, the
   Linux ruleset and anything that needs to look at values beyond word
   patterns.
+- **The tables are compiled into `nutshell.exe`.** They are `static const`
+  arrays in C source files (a matcher in `src/core/cmd_netrules.c` / `.h`,
+  the tables in one source file per vendor), built like any other source.
+  Nothing is read from disk at run time: no rule file, no data file, no DLL.
+  Nutshell stays one portable exe plus its config file, and a user cannot
+  loosen a level by editing a file beside it.
 
 Moving to tables would be its own change, with its own approval; it is
 offered here because the reference above is already most of
