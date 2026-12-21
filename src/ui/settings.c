@@ -458,76 +458,164 @@ static void sys_notes_sync_scroll(SettingsDlgData *d)
     csb_sync_edit(hEdit, d->hSysNotesScroll, d->sys_notes_line_h);
 }
 
-/* ---- Nav owner-draw ------------------------------------------------------ */
+/* ---- Nav owner-draw ------------------------------------------------------
+ * The category list is grouped, not collapsible: a caption-style header per
+ * group (never selectable) and its pages SP_LG further in. The selected page
+ * is a raised fill with a STROKE_BAR accent bar at its left edge; hover is
+ * bg_secondary.hover. Row heights and indents come from settings_layout. */
 
 static void draw_nav_item(SettingsDlgData *d, LPDRAWITEMSTRUCT dis)
 {
     HDC hdc = dis->hDC;
     RECT rc = dis->rcItem;
-    const ThemeColors *th = d->theme;
+    const ThemeTokens *tok = ns_tokens();
+    const int dpi = d->dpi;
 
-    HBRUSH hBg = CreateSolidBrush(theme_cr(th->bg_secondary));
+    HBRUSH hBg = CreateSolidBrush(theme_cr(tok->bg_secondary.base));
     FillRect(hdc, &rc, hBg);
     DeleteObject(hBg);
 
     if ((int)dis->itemID < 0) return;
-    const SettingsNavEntry *e = settings_nav_at((int)dis->itemID);
+    const int idx = (int)dis->itemID;
+    const SettingsNavEntry *e = settings_nav_at(idx);
     if (!e) return;
 
-    int selected = ((dis->itemState & ODS_SELECTED) != 0) && !e->is_header;
-    if (selected) {
-        HBRUSH hSel = CreateSolidBrush(theme_cr(th->accent));
-        FillRect(hdc, &rc, hSel);
-        DeleteObject(hSel);
-    }
-
     SettingsMetrics m;
-    settings_metrics_init(&m, d->dpi);
-    int indent = (e->depth > 0) ? ns_scale(14, d->dpi) : 0;
+    settings_metrics_init(&m, dpi);
+    const int indent = settings_nav_indent(idx, dpi);
+
+    /* The row's own band: a header after the first has its group gap above. */
+    RECT band = rc;
+    band.top = rc.bottom - m.nav_item_h;
 
     SetBkMode(hdc, TRANSPARENT);
-    unsigned int fg = selected ? th->bg_primary
-                     : (e->is_header ? th->text_dim : th->text_main);
-    SetTextColor(hdc, theme_cr(fg));
+    HFONT useFont;
+    if (e->is_header) {
+        SetTextColor(hdc, theme_cr(tok->text_dim));
+        useFont = ns_font_bold(FONT_CAPTION, dpi);
+        RECT trc = band;
+        trc.left = indent;
+        HGDIOBJ old = useFont ? SelectObject(hdc, useFont) : NULL;
+        DrawTextA(hdc, e->label, -1, &trc,
+                  DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX);
+        if (old) SelectObject(hdc, old);
+        return;
+    }
+
+    const int selected = (dis->itemState & ODS_SELECTED) != 0;
+    const int hot = !selected && ns_hover_state_for(&d->nav_hover, idx) != 0;
+
+    /* The fill starts SP_SM left of the text so the bar sits clear of it. */
+    RECT fill = band;
+    fill.left = indent - ns_scale(SP_SM, dpi);
+    fill.right = rc.right - ns_scale(SP_SM, dpi);
+    fill.top += ns_scale(1, dpi);
+    fill.bottom -= ns_scale(1, dpi);
+    if (selected) {
+        ns_draw_round_fill(hdc, &fill, ns_scale(R_CTRL, dpi),
+                           theme_cr(tok->raised.base), 255);
+        RECT bar = fill;
+        bar.top += ns_scale(SP_XS, dpi);
+        bar.bottom -= ns_scale(SP_XS, dpi);
+        bar.right = bar.left + ns_scale(STROKE_BAR, dpi);
+        HBRUSH hAcc = CreateSolidBrush(theme_cr(tok->accent.base));
+        FillRect(hdc, &bar, hAcc);
+        DeleteObject(hAcc);
+    } else if (hot) {
+        ns_draw_round_fill(hdc, &fill, ns_scale(R_CTRL, dpi),
+                           theme_cr(tok->bg_secondary.hover), 255);
+    }
+
+    SetTextColor(hdc, theme_cr(selected ? tok->raised.label : tok->text_main));
 
     /* The keyboard focus is on the list: ring its row (the list clears
      * ODS_FOCUS / sets ODS_NOFOCUSRECT while the cues are hidden). */
-    if ((dis->itemState & ODS_FOCUS) && !(dis->itemState & ODS_NOFOCUSRECT) &&
-        !e->is_header)
-        ns_draw_focus_ring(hdc, &rc, theme_cr(ns_tokens()->focus), d->dpi);
+    if ((dis->itemState & ODS_FOCUS) && !(dis->itemState & ODS_NOFOCUSRECT))
+        ns_draw_focus_ring(hdc, &fill, theme_cr(tok->focus), dpi);
 
-    HFONT useFont = e->is_header ? d->hBoldFont : d->hDlgFont;
+    useFont = ns_font(FONT_BODY, dpi);
     HGDIOBJ old = useFont ? SelectObject(hdc, useFont) : NULL;
-
-    RECT trc = rc;
-    trc.left += m.pad + indent;
+    RECT trc = band;
+    trc.left = indent;
     DrawTextA(hdc, e->label, -1, &trc,
               DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX);
-
     if (old) SelectObject(hdc, old);
 }
 
-/* Step past a header in the direction of travel; on a dead end at either
- * edge of the list, fall back to searching the opposite direction so the
- * selection always lands on a real page. */
-static int resolve_page_index(int start_idx, int dir)
+/* Give every nav row its height (a header after the first is taller). */
+static void nav_apply_heights(SettingsDlgData *d)
 {
+    SettingsMetrics m;
+    settings_metrics_init(&m, d->dpi);
     int n = settings_nav_count();
-    int idx = start_idx;
-    while (idx >= 0 && idx < n) {
+    for (int i = 0; i < n; i++)
+        SendMessage(d->hNav, LB_SETITEMHEIGHT, (WPARAM)i,
+                    (LPARAM)MAKELONG(settings_nav_row_h(&m, i), 0));
+}
+
+static void nav_invalidate_item(HWND hNav, int idx)
+{
+    RECT r;
+    if (idx >= 0 && SendMessage(hNav, LB_GETITEMRECT, (WPARAM)idx, (LPARAM)&r) != LB_ERR)
+        InvalidateRect(hNav, &r, FALSE);
+}
+
+/* The nav list's subclass: hover tracking, and the keys and clicks that must
+ * never rest on a group header. dwRef is the SettingsDlgData. */
+static LRESULT CALLBACK nav_list_proc(HWND hwnd, UINT msg, WPARAM wParam,
+                                      LPARAM lParam, UINT_PTR id, DWORD_PTR dwRef)
+{
+    SettingsDlgData *d = (SettingsDlgData *)dwRef;
+    (void)id;
+    switch (msg) {
+    case WM_MOUSEMOVE:
+    case WM_LBUTTONDOWN:
+    case WM_LBUTTONDBLCLK: {
+        LRESULT r = SendMessage(hwnd, LB_ITEMFROMPOINT, 0, lParam);
+        int idx = (HIWORD(r) == 0) ? (int)LOWORD(r) : -1;
         const SettingsNavEntry *e = settings_nav_at(idx);
-        if (e && !e->is_header) return idx;
-        idx += dir;
+        int is_header = (e != NULL && e->is_header);
+        if (msg != WM_MOUSEMOVE) {
+            if (is_header) { SetFocus(hwnd); return 0; }   /* a header is not a page */
+            break;
+        }
+        if (!d->nav_hover_tracking) {
+            TRACKMOUSEEVENT te = { sizeof(te), TME_LEAVE, hwnd, 0 };
+            if (TrackMouseEvent(&te)) d->nav_hover_tracking = 1;
+        }
+        NsHoverChange ch = ns_hover_move(&d->nav_hover, (e && !is_header) ? idx : -1);
+        if (ch.changed) {
+            nav_invalidate_item(hwnd, ch.old_id);
+            nav_invalidate_item(hwnd, ch.new_id);
+        }
+        break;
     }
-    idx = start_idx;
-    dir = -dir;
-    while (idx >= 0 && idx < n) {
-        const SettingsNavEntry *e = settings_nav_at(idx);
-        if (e && !e->is_header) return idx;
-        idx += dir;
+    case WM_MOUSELEAVE: {
+        d->nav_hover_tracking = 0;
+        NsHoverChange ch = ns_hover_leave(&d->nav_hover);
+        if (ch.changed) nav_invalidate_item(hwnd, ch.old_id);
+        break;
     }
-    int fp = settings_nav_first_page();
-    return (fp >= 0) ? fp : 0;
+    case WM_KEYDOWN:
+        if (wParam == VK_UP || wParam == VK_DOWN || wParam == VK_HOME || wParam == VK_END) {
+            int cur = (int)SendMessage(hwnd, LB_GETCURSEL, 0, 0);
+            int next;
+            if (wParam == VK_HOME)      next = settings_nav_first_page();
+            else if (wParam == VK_END)  next = settings_nav_resolve(settings_nav_count() - 1, -1);
+            else                        next = settings_nav_step(cur, wParam == VK_DOWN ? 1 : -1);
+            if (next >= 0 && next != cur) {
+                SendMessage(hwnd, LB_SETCURSEL, (WPARAM)next, 0);
+                SendMessage(GetParent(hwnd), WM_COMMAND,
+                            MAKEWPARAM(IDC_SETTINGS_NAV, LBN_SELCHANGE), (LPARAM)hwnd);
+            }
+            return 0;   /* a header is never a stop, and the ends do not wrap */
+        }
+        break;
+    case WM_NCDESTROY:
+        RemoveWindowSubclass(hwnd, nav_list_proc, 1);
+        break;
+    }
+    return DefSubclassProc(hwnd, msg, wParam, lParam);
 }
 
 /* ---- Relayout ------------------------------------------------------------
@@ -2284,9 +2372,7 @@ static void dpi_refresh_fonts(SettingsDlgData *d)
             SendMessage(d->hVoiceHead[vi], WM_SETFONT, (WPARAM)d->hBoldFont, TRUE);
     ns_tip_set_dpi(d->hTip, d->dpi, d->hDlgFont);
 
-    SettingsMetrics m;
-    settings_metrics_init(&m, d->dpi);
-    SendMessage(d->hNav, LB_SETITEMHEIGHT, 0, (LPARAM)MAKELONG(m.nav_item_h, 0));
+    nav_apply_heights(d);
     HWND hLang = GetDlgItem(d->hPage, IDC_VOICE_LANG);
     if (hLang)
         SendMessage(hLang, CB_SETDROPPEDWIDTH, (WPARAM)ns_scale(170, d->dpi), 0);
@@ -2525,7 +2611,7 @@ static LRESULT CALLBACK SettingsWndProc(HWND hwnd, UINT umsg,
         /* ---- Nav listbox ---- */
         nd->hNav = CreateWindow("LISTBOX", "",
             WS_CHILD | WS_VISIBLE | WS_TABSTOP |
-            LBS_OWNERDRAWFIXED | LBS_HASSTRINGS | LBS_NOTIFY,
+            LBS_OWNERDRAWVARIABLE | LBS_HASSTRINGS | LBS_NOTIFY,
             0, 0, 10, 10, hwnd, (HMENU)IDC_SETTINGS_NAV, NULL, NULL);
         {
             int n = settings_nav_count();
@@ -2533,8 +2619,9 @@ static LRESULT CALLBACK SettingsWndProc(HWND hwnd, UINT umsg,
                 const SettingsNavEntry *e = settings_nav_at(i);
                 SendMessage(nd->hNav, LB_ADDSTRING, 0, (LPARAM)e->label);
             }
-            SendMessage(nd->hNav, LB_SETITEMHEIGHT, 0,
-                        (LPARAM)MAKELONG(m.nav_item_h, 0));
+            nav_apply_heights(nd);
+            ns_hover_init(&nd->nav_hover);
+            SetWindowSubclass(nd->hNav, nav_list_proc, 1, (DWORD_PTR)nd);
         }
 
         /* ---- Page host ---- */
@@ -3818,7 +3905,7 @@ static LRESULT CALLBACK SettingsWndProc(HWND hwnd, UINT umsg,
                 int new_idx = (int)SendMessage(d->hNav, LB_GETCURSEL, 0, 0);
                 int old_idx = settings_nav_index_of_page(d->cur_page);
                 int dir = (new_idx >= old_idx) ? 1 : -1;
-                new_idx = resolve_page_index(new_idx, dir);
+                new_idx = settings_nav_resolve(new_idx, dir);
                 SendMessage(d->hNav, LB_SETCURSEL, (WPARAM)new_idx, 0);
                 const SettingsNavEntry *e = settings_nav_at(new_idx);
                 if (e) {

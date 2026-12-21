@@ -10,6 +10,7 @@
 #include "resource.h"
 #include "settings_layout.h"
 #include "settings_help.h"
+#include "ns_hover.h"
 #include "thread_join.h"
 #include "ui_theme.h"
 #include "voice_level.h"
@@ -75,6 +76,8 @@ typedef struct {
     int      sys_notes_line_h; /* cached line height in px */
 
     HWND     hNav;        /* category nav listbox (child of main window) */
+    NsHover  nav_hover;   /* the page row under the cursor (a nav index) */
+    int      nav_hover_tracking; /* a WM_MOUSELEAVE is pending for hNav */
     HWND     hPage;       /* page host (child of main window) */
     HWND     hBtnOK;
     HWND     hBtnCancel;
