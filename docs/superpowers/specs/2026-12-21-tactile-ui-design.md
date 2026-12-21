@@ -68,7 +68,8 @@ Every button in `src/ui` is drawn as a key. A key has four parts:
   - The empty-state action.
 - **The AI panel's header icons**: new chat, save and undock.
 - **Send, Stop and the microphone**: the surfaces are made from `chat.send_btn` / `chat.stop_btn`. Their hand-rolled bevel goes.
-- **The tab bar's buttons**: `+`, `<`, `>` and the AI button.
+- **The tab bar's buttons**: `+`, `<`, `>` and the AI button (`toolbar.png`).
+- **The "L" session-logging toggle on each tab** becomes a small latching key. Off, it stands up with a `text_dim` "L". On, it is latched down on the `success` surface with its label. It keeps its tooltip. The tabs themselves, the status light on each tab and the menu bar stay as they are. The maintainer approved this on 2026-12-21 ("Yes, as shown").
 - **Not keys**:
   - The level badges on command rows (READ, WRITE, CRITICAL). They stay flat, because they are labels that cannot be pressed.
   - The per-row copy icon. It stays a quiet glyph and becomes a key only while the mouse is over it.

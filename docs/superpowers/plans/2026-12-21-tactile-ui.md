@@ -122,6 +122,7 @@ Tasks run one at a time, in the one checkout.
 - `src/ui/ai_chat.c`: Send and Stop through `ns_draw_key`, with surfaces made from `chat.send_btn` / `stop_btn`. Remove the hand-rolled bevel.
 - `src/ui/ai_chat_voice.c`: the microphone.
 - `src/ui/tabs.c`: `+`, `<`, `>` and the AI button, through `ns_draw_key` instead of GDI `RoundRect`.
+- `src/ui/tabs.c`: each tab's "L" logging toggle becomes a small latching key (spec §1, `toolbar.png`): standing when off, latched on `success` when on. Its hit rect and tooltip are unchanged.
 - The core layouts that size these keys (`src/core/ns_layout.c` approval card actions, `tabs_btn_geometry`) add the depth. Their tests are updated.
 
 **Pressed state:** wire `ns_hover_press` on mouse-down, with capture, and clear it on mouse-up or `WM_CAPTURECHANGED` for every painted key. Actions still fire when they do today.
