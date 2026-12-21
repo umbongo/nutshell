@@ -107,7 +107,7 @@ typedef struct {
     /* The Voice page: the rows that come and go, and the dim notes. */
     HWND     hVoiceBlock;    /* dim "Needs the AI assistant" under Enable voice */
     HWND     hVoiceAiNote;   /* dim reason "Use current AI assistant" cannot be ticked */
-    HWND     hVoiceHead[4];  /* [2] the Conversation section's heading, [3] the Speech one (greyed with their rows); the others unused */
+    HWND     hVoiceHead[2];  /* [0] the Conversation section's heading, [1] the Speech one (greyed with their rows) */
     HWND     hAutoWarn;      /* warning-coloured line under Auto-connect, shown while it is ticked */
     SettingsCtrl *ctrl_auto_warn;
     HWND     hUrlWarn;       /* warning-coloured "not encrypted" line under the AI Base URL */

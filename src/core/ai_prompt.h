@@ -852,7 +852,7 @@ char *ai_build_save_text(const AiConversation *conv, char *const *thinking,
                          int n_thinking, int include_thinking,
                          size_t *len_out);
 
-/* The setting "Include thinking when saving a chat" (Settings.ai_save_reasoning):
+/* The setting "Thinking in saved chats" (Settings.ai_save_reasoning):
  * Ask each time, Yes, No. */
 enum { AI_SAVE_REASONING_ASK = 0, AI_SAVE_REASONING_YES = 1, AI_SAVE_REASONING_NO = 2 };
 

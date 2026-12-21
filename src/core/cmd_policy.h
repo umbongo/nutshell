@@ -163,11 +163,12 @@ typedef struct {
  * proposed command that is not quoted and whose level sits above the allowed
  * level, so it stays unticked-by-policy and will not run. It names the
  * level's key in the AI panel's strip, e.g. "Critical commands aren't allowed
- * yet: click Critical in the bar below to allow them." Variants: Unknown
- * reads "Commands of unknown risk aren't allowed yet: ..."; a compact strip
- * names the short label ("click C"); a clipped strip says "widen this panel,
- * then click Critical (C)", the full label and its letter; Auto-approve on appends " (they'll run without asking
- * while Auto-approve is on)" before the full stop. `view` may be NULL (the
+ * yet: click Critical below to allow them." Variants: Unknown reads "Commands
+ * of unknown risk aren't allowed yet: ..."; a compact strip names the short
+ * label ("click C below to allow them"); a clipped strip says "widen this
+ * panel and click Critical (C) below", the full label and its letter, with no
+ * "to allow them"; Auto-approve on ends the sentence "; they'll then run
+ * unasked while Auto-approve is on." in place of its full stop. `view` may be NULL (the
  * plain wording). Only Unknown, Write and Critical can be held: Read,
  * POLICY_NONE and anything out of range give "" and 0. Returns the length in
  * `buf` (snprintf-truncated to `cap`; 0 for NULL or a zero `cap`). */

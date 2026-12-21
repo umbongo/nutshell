@@ -130,20 +130,20 @@ The mockup is `ai-panel.png`.
 - **The row still does not tick.** Instead, Nutshell says, in one short sentence, how to allow the command, and points at the place to click.
 - **The text comes from a new core function**, so it is tested: `cmd_policy_held_tick_text(level, view, buf, n)`, where `view` (`CmdPolicyHeldView`: `compact`, `clipped`, `auto_on`) says how the strip looks now. One sentence, ending in a full stop, naming the key the user will see:
 
-  > Write commands aren't allowed yet: click Write in the bar below to allow them.
-  > Commands of unknown risk aren't allowed yet: click Unknown in the bar below to allow them.
-  > Critical commands aren't allowed yet: click Critical in the bar below to allow them.
+  > Write commands aren't allowed yet: click Write below to allow them.
+  > Commands of unknown risk aren't allowed yet: click Unknown below to allow them.
+  > Critical commands aren't allowed yet: click Critical below to allow them.
 
-  - **Compact** strip (short labels): the key is its letter, "click C in the bar below" (U / W / C).
-  - **Clipped** (the key is hidden under Auto-approve): "widen this panel, then click Critical (C) in the bar below", with the full name the widened strip shows and its letter in brackets: "Critical commands aren't allowed yet: widen this panel, then click Critical (C) in the bar below to allow them."
-  - **Auto-approve on**: " (they'll run without asking while Auto-approve is on)" goes before the full stop, alone or with the other two.
+  - **Compact** strip (short labels): the key is its letter, "click C below to allow them" (U / W / C).
+  - **Clipped** (the key is hidden under Auto-approve): "widen this panel and click Critical (C) below", with the full name the widened strip shows and its letter in brackets: "Critical commands aren't allowed yet: widen this panel and click Critical (C) below." It has no "to allow them".
+  - **Auto-approve on**: the full stop becomes "; they'll then run unasked while Auto-approve is on." alone or with the other two, for example "Write commands aren't allowed yet: click Write below to allow them; they'll then run unasked while Auto-approve is on."
 
   Read can never be held. The function returns 0 for it, and for an out-of-range level. The list asks the panel for `view` with a synchronous `WM_COMMAND` (`IDC_CHAT_HELD_VIEW`) just before it words the tip, so it is never stale.
 - **Shown as an anchored one-shot tip** (`ns_tip_pop_ex`, preferring above) over the row's checkbox: the strip is always below the list. It flips below only when above would leave the monitor's work area. It hides after 4 s, when the list scrolls (by the reader or not: new content following the bottom, a re-layout), resizes, loses focus or is hidden, and when the policy changes. It is **not** a notice dialog and **not** a `MessageBox`: it is transient status (CLAUDE.md, "Notices"), and `test_ui_tokens_msgbox_gate` would fail a new `MessageBox`.
 - **The matching key pulses**: two soft glow pulses, about 1.2 s in all, through the panel's `NsAnimList` / `TIMER_MOTION`. The glow is a halo outside every key (never over a key's face or a neighbour's, only the gap and tray around the pulsing one), kept inside the tray and status row. The pulse is posted (`IDC_CHAT_HELD_TICK`) only if the tip actually showed. The held-tip ids `IDC_CHAT_HELD_VIEW` / `IDC_CHAT_HELD_CLEAR` are 4050 / 4051, in the chat panel's block, not the Settings 31xx run. The motion tick's invalidation grows to cover the status cell. Under reduced motion the key keeps a still halo for as long as the tip shows (the list tells the panel when it hides, `IDC_CHAT_HELD_CLEAR`). The chat list tells the panel with a new `WM_COMMAND` id that carries the level.
 - **A second click on a held row** pops the tip again and restarts the pulse. Nothing stacks.
-- **A keyboard toggle of a held row**, if the list has one, does the same.
-- **If the key is clipped** on a very narrow panel, the tip still shows (worded "widen this panel, then click Critical (C) ...") and the pulse is skipped.
+- **There is no keyboard toggle of a row's tick** in the list (`chat_listview.c` `WM_KEYDOWN`: the arrows and Page keys only scroll, and Space does nothing), so a held row's tip has no keyboard path to cover.
+- **If the key is clipped** on a very narrow panel, the tip still shows (worded "widen this panel and click Critical (C) below") and the pulse is skipped.
 
 ## 4. Settings: the tidy form
 
@@ -167,7 +167,7 @@ The mockup is `settings.png`, Settings option 2.
 - **The page title** is `FONT_HEADING`. Below it, its group's name in `text_dim`, for example "Behaviour" over "AI assistant". This replaces today's breadcrumb.
 - **Sections**: a `FONT_TITLE` heading with a hairline `border` rule running from the end of the text to the page's right edge. Every page is grouped into 1 to 4 sections, named for what the user is deciding, for example Context, Display, Permissions and Limits on Behaviour.
   - **Spacing** (measured from `settings.png`, about 38 px at 1x): `SP_MD` above the heading line (`SP_XL` tall) and `SP_XS` below it. The first section straight after the page title keeps `SP_XL` above it, which is the gap the mockup leaves under the page heading.
-- **One right-aligned label column**, as today, with controls in the column to its right. The column is 205 px at 1x (the mockup's) and every label fits it on one line (`test_settings_label_win.c` checks each one, at the default width, at 96 and 144 DPI); where one did not fit it was shortened ("Wheel in full-screen programs", "Thinking in saved chats", "Approval timeout (seconds)", "Keep detail for issue marks, at").
+- **One right-aligned label column**, as today, with controls in the column to its right. The column is 205 px at 1x (the mockup's) and every label fits it on one line (`test_settings_label_win.c` checks each one, at the default width, at 96, 120, 144 and 192 DPI); where one did not fit it was shortened ("Wheel in full-screen apps", "Thinking in saved chats", "Approval timeout (seconds)", "Keep detail for issue marks, at", and the checkbox "Let the AI type at a prompt in full-screen programs", which lost "inside" and "(tmux)" when the page padding grew to 24). Built labels keep their trailing colon: a field's label is "Terminal Font:", where the mockup shows "Terminal font".
   - **Combos** are as tall as an edit: `CB_SETITEMHEIGHT(-1)` sets the selection field so the closed box is `SZ_CTRL_H`, at creation and after a DPI change, and the label beside it centres on it.
   - Checkboxes move into the control column, their label to the right of the box. Today they are full-width rows. A checkbox label ellipsises only on a window narrower than the default width; at the default every label fits.
   - Multi-line edits sit in the control column, and their label aligns with the edit's first line.
@@ -176,15 +176,16 @@ The mockup is `settings.png`, Settings option 2.
   - The caption's height follows its text: `caption_set_text` sets it and lays the page out again when the line count changes (status lines, verdicts, the privacy host line).
   - The text is a new short-help string, one sentence of at most about 72 characters (two caption lines at the window's minimum width), added to the existing `settings_help` table beside its long tooltip text.
   - F1 and the tooltips keep the long text.
-- **Rows are no longer one height.** `settings_row_rects` / `settings_page_height` in `src/core/settings_layout.c` learn row kinds: title, section, field, hint, check and wide. Each kind has its own height from the `SP_*` / `SZ_*` grid. The page builder in `settings.c` declares the kind of each row. Core tests cover the heights, the column alignment and the page height for every page.
-- **The window's initial size** is the mockup's, 880 x 590 client at 1x (`SettingsMetrics.def_w` / `def_h`), whatever the page, capped by the work area (`settings_initial_placement`). A page taller than the viewport scrolls; Behaviour, at 976 px of rows at 96 DPI, does. The minimum size must still fit the whole navigation list; its width is 657 (620 before the label column grew from 168 to 205), so the control column at the minimum is as wide as it was and still holds two caption lines of a short help.
+  - A setting whose consequence is a warning keeps a NOTE row in the warning colour instead of a hint: Auto-connect (three lines, shown while ticked) and **Include terminal content** ("Also logs AI commands, chat, host names and anything on screen.", two caption lines at the minimum width, shown with its tickbox; the long help adds that typed passwords and keys are never logged).
+- **Rows are no longer one height.** `src/core/settings_layout.c` places a page's rows by kind (`settings_page_row_geom`): title, section, field, hint, note, check and wide. Each kind has its own height from the `SP_*` / `SZ_*` grid. The page builder in `settings.c` declares the kind of each row. The old one-pitch row path (`settings_row_rects`, `settings_row_layout`, the uncapped `settings_min_window_size`, and `SettingsMetrics.row_h` / `ctrl_h`) is gone. Core tests cover the heights, the column alignment and the page height for every page.
+- **The mockup's proportions**: a 210 px nav and 24 px of page padding at 1x (`SettingsMetrics.nav_w` / `pad`), with the 205 px label column.
+- **The window's initial size** is the mockup's, 880 x 590 client at 1x (`SettingsMetrics.def_w` / `def_h`), whatever the page, capped by the work area (`settings_initial_placement`). A page taller than the viewport scrolls; Behaviour, at 996 px of rows at 96 DPI, does. The minimum size must still fit the whole navigation list; its width is 736 at 1x (`SettingsMetrics.min_w`). That leaves the control column 246 px wide beside the page scrollbar, which holds two caption lines of every short help and of the warning under "Include terminal content" (`test_settings_label_win.c` measures them with the real font at 96, 120, 144 and 192 DPI).
 
 ### Footer
 
-- **OK and Cancel are tactile keys.** OK is on the `accent` surface.
-- **An unsaved-change count** on the left, for example "1 unsaved change", with an accent dot, shown while any field differs from its value when the window opened.
-  - Implement it if a field-by-field comparison costs no more than about 150 lines, for example from the existing gather-to-`Settings` code.
-  - Otherwise, leave it out and say so in the task report.
+- **The footer keys are tactile keys**, faced `SZ_CTRL_H` (28 px at 1x) like the other dialogs' keys, their window `ns_key_depth` taller for the lip and shadow; the primary key is on the `accent` surface. The Help guide's Close key is faced the same. They paint from the dialog's own tokens (`draw_themed_button_tok`).
+- **The primary key reads Save**, as it did before this work and as the mockup does (the spec's earlier name for it, "OK", was loose). The tactile-key work did not rename it.
+- **An unsaved-change count** on the left, for example "1 unsaved change", with an accent dot, shown while any field differs from its value when the window opened, was **not built**: a field-by-field comparison of every page's controls against the window's opening values costs well over the 150-line limit set for it (there is no per-field table to compare from: the Save handler reads each page's controls in one long block). The footer's left side still shows "Nutshell v" and the version.
 
 ## Testing
 

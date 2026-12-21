@@ -1594,11 +1594,11 @@ function Open-NutshellSessionManager {
 
 function Select-NutshellSettingsPage {
     <# Select a page in the Settings nav listbox (IDC_SETTINGS_NAV) by its
-       exact display name -- one of the ten selectable entries in
+       exact display name -- one of the eleven selectable entries in
        src/core/settings_layout.c's NAV_TABLE: Appearance, Terminal, Logging,
-       SSH, Startup, Provider, Behaviour, "Web access", Debugging, About (the other three
-       NAV_TABLE rows are non-selectable group headers: General, Connection,
-       AI assistant). #>
+       SSH, Startup, Provider, Behaviour, Voice, "Web access", Debugging, About
+       (the other four NAV_TABLE rows are non-selectable group headers: General,
+       Connection, AI assistant, Help). #>
     param([Parameter(Mandatory)] $Dialog, [Parameter(Mandatory)] [string] $Page)
     $nav = Get-NutshellControl -Dialog $Dialog -Id $script:IDC_SETTINGS_NAV
     if ($nav -eq [IntPtr]::Zero) { throw "settings nav list control not found" }

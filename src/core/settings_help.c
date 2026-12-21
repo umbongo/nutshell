@@ -114,9 +114,9 @@ static const SettingsHelp k_help[SH_COUNT] = {
       "on",
       0, 0, 0u),
     E(SH_ALT_WHEEL, SETTINGS_PAGE_TERMINAL, SH_KIND_SETTING,
-      "Wheel in full-screen programs:",
+      "Wheel in full-screen apps:",
       NULL,
-      "Wheel in full-screen programs:\n\nWhat the wheel does in a "
+      "Wheel in full-screen apps:\n\nWhat the wheel does in a "
       "full-screen program (less, man, vim, screen, tmux) that has not "
       "asked for the mouse. Do nothing leaves the program alone, so a "
       "stray turn can never answer a prompt. Send arrow keys sends Up and "
@@ -360,9 +360,9 @@ static const SettingsHelp k_help[SH_COUNT] = {
       "Automatic",
       0, 0, 0u),
     E(SH_AI_FULLSCREEN_TYPING, SETTINGS_PAGE_AI_BEHAVIOUR, SH_KIND_SETTING,
-      "Let the AI type at a prompt inside full-screen programs (tmux)",
+      "Let the AI type at a prompt in full-screen programs",
       NULL,
-      "Let the AI type at a prompt inside full-screen programs (tmux)\n\n"
+      "Let the AI type at a prompt in full-screen programs\n\n"
       "Lets queued AI commands run at a shell prompt inside tmux and "
       "similar programs. Untick it if a program such as vim shows a line "
       "that looks like a shell prompt: the AI would then type its command "
@@ -428,7 +428,7 @@ static const SettingsHelp k_help[SH_COUNT] = {
       "asking, while Auto-approve covers it, from 1 to 20. When the "
       "count is reached, the next such call waits on a card under "
       "\"[Auto-approve paused after N automatic tool rounds]\", for as "
-      "long as Tool approval timeout allows. Typing a message or "
+      "long as Approval timeout allows. Typing a message or "
       "pressing Run on a card starts the count again; "
       "read_debug_log never counts. A change applies to replies started "
       "after Save; a number outside 1 to 20 is not saved.\nDefault: 3.",
@@ -1056,9 +1056,9 @@ static const SettingsHelp k_help[SH_COUNT] = {
  * SETTINGS_HELP_SHORT_MAX characters (two caption lines), no trailing full
  * stop. A setting whose label already says it all, and every action and
  * read-only line, has none (NULL). The long text above stays the tooltip and
- * the F1 page. SH_AUTOCONNECT has none on purpose: its two-sentence warning
- * (settings_autoconnect_warning_text) is a NOTE row shown while it is ticked,
- * and a hint would stack under it. */
+ * the F1 page. SH_AUTOCONNECT and SH_DBG_CONTENT have none on purpose: their
+ * warnings (settings_autoconnect_warning_text, settings_debug_content_note_text)
+ * are NOTE rows, and a hint would stack under them. */
 static const char *const k_short[SH_COUNT] = {
     [SH_COLOUR_SCHEME] = "Applies to the terminal, tabs, menus, AI panel and dialogs",
     [SH_TERMINAL_FONT] = "Only installed fonts from Nutshell's list are offered",
@@ -1127,7 +1127,6 @@ static const char *const k_short[SH_COUNT] = {
     [SH_DBG_LEVEL_GENERAL] = "Raise it when something goes wrong outside a tab",
     [SH_DBG_RECORDER] = "Keeps the last few minutes in memory; Ctrl+Shift+M writes them out",
     [SH_DBG_SCREENSHOT] = "A PNG of the Nutshell window; look at it before sharing the folder",
-    [SH_DBG_CONTENT] = "Logs terminal text and typed echo, never passwords or keys",
     [SH_DBG_FOLDER] = "A relative path is relative to nutshell.exe's folder",
     [SH_DBG_MAX_FILE] = "1 to 100 MB; a new file starts when this size is reached",
     [SH_DBG_MAX_TOTAL] = "5 to 5,000 MB; the oldest log files are deleted past it",
@@ -1154,6 +1153,11 @@ const SettingsHelp *settings_help_table(size_t *count)
 int settings_autoconnect_warning_visible(int ticked)
 {
     return ticked != 0;
+}
+
+const char *settings_debug_content_note_text(void)
+{
+    return "Also logs AI commands, chat, host names and anything on screen.";
 }
 
 const char *settings_autoconnect_warning_text(void)

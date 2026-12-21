@@ -221,12 +221,16 @@ int cmd_policy_held_tick_text(int level, const CmdPolicyHeldView *view,
         key = shrt;
     else
         key = lbl;
-    int n = snprintf(buf, cap,
-                     "%s aren't allowed yet: %sclick %s in the bar below to "
-                     "allow them%s.",
-                     subj, clipped ? "widen this panel, then " : "", key,
-                     auto_on ? " (they'll run without asking while "
-                               "Auto-approve is on)" : "");
+    /* One sentence. A clipped strip has no key to click, so it asks for room
+     * first; with Auto-approve on, the sentence ends by saying what allowing
+     * the level then does. */
+    const char *tail = auto_on ? "; they'll then run unasked while "
+                                 "Auto-approve is on." : ".";
+    int n = clipped
+        ? snprintf(buf, cap, "%s aren't allowed yet: widen this panel and "
+                             "click %s below%s", subj, key, tail)
+        : snprintf(buf, cap, "%s aren't allowed yet: click %s below to "
+                             "allow them%s", subj, key, tail);
     if (n < 0) { buf[0] = '\0'; return 0; }
     return (size_t)n < cap ? n : (int)(cap - 1);
 }

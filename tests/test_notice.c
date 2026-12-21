@@ -178,7 +178,7 @@ int test_notice_upgrade_fullscreen_typing_item(void)
     ASSERT_EQ(notice_upgrade(&n, "1.3.12", &r, &s), 1);
     ASSERT_EQ(n.item_count, 1);
     ASSERT_STR_EQ(n.items[0].label,
-                  "Let the AI type at a prompt inside full-screen programs (tmux)");
+                  "Let the AI type at a prompt in full-screen programs");
     ASSERT_STR_EQ(n.items[0].value, "on");
     TEST_END();
 }

@@ -29,23 +29,27 @@ static const SettingsNavEntry NAV_TABLE[] = {
 
 #define NAV_TABLE_COUNT ((int)(sizeof(NAV_TABLE) / sizeof(NAV_TABLE[0])))
 
+/* The narrowest client, 736 at 96 dpi: with the page's scrollbar the control
+ * column is then 246 px, which holds two caption lines of every short hint and
+ * of the warning under "Include terminal content" (tests/test_settings_label_win.c
+ * measures them at every scale). */
+#define MIN_W_BASE 736
+
 void settings_metrics_init(SettingsMetrics *m, int dpi)
 {
     if (!m) return;
     if (dpi <= 0) dpi = 96;
 
     m->dpi        = dpi;
-    m->nav_w      = ns_scale(168, dpi);
-    m->pad        = ns_scale(14, dpi);
+    m->nav_w      = ns_scale(210, dpi);   /* the mockup's */
+    m->pad        = ns_scale(24, dpi);    /* the mockup's page padding */
     m->label_w    = ns_scale(205, dpi);
     m->gap        = ns_scale(10, dpi);
-    m->row_h      = ns_scale(30, dpi);
-    m->ctrl_h     = ns_scale(22, dpi);
     m->nav_item_h = ns_scale(SZ_CTRL_H - SP_XS, dpi);
     m->btnbar_h   = ns_scale(56, dpi);
     m->btn_w      = ns_scale(82, dpi);
-    m->btn_h      = ns_scale(26, dpi);
-    m->min_w      = ns_scale(657, dpi);   /* 620 before the label column grew by 37 */
+    m->btn_h      = ns_scale(SZ_CTRL_H, dpi);   /* the key's face; its lip and shadow go below */
+    m->min_w      = ns_scale(MIN_W_BASE, dpi);
     m->def_w      = ns_scale(880, dpi);
     m->def_h      = ns_scale(590, dpi);
     m->label_min_w = ns_scale(96, dpi);
@@ -209,48 +213,32 @@ void settings_layout_regions(int client_w, int client_h,
     }
 }
 
-/* ---- Rows ------------------------------------------------------------------
- * Row `row` occupies the vertical slot [pad + row*row_h, pad + (row+1)*row_h)
- * (before y_offset is subtracted for scrolling). The control is vertically
- * centred within that slot; the label matches it so the two stay aligned. */
+/* ---- A FIELD / CHECK / WIDE row's controls ---------------------------------
+ * One row at `top` (page coordinates, scroll already taken off): the label in
+ * the label column `label_w` wide and the main control beside it, both
+ * form_ctrl_h tall and centred in the form_field_h pitch. */
 
-void settings_row_rects(int row, int content_w, int ctrl_w, int y_offset,
-                        const SettingsMetrics *m,
-                        SettingsRect *label, SettingsRect *ctrl)
+static void row_place(const SettingsMetrics *m, int label_w, int usable_w, int top,
+                      const SettingsRowSpec *spec, SettingsRowGeom *g)
 {
-    if (!m) return;
-
-    int row_top = m->pad + row * m->row_h - y_offset;
-    int vpad = (m->row_h - m->ctrl_h) / 2;
+    int vpad = (m->form_field_h - m->form_ctrl_h) / 2;
     if (vpad < 0) vpad = 0;
-    int y = row_top + vpad;
-
-    int ctrl_x = m->pad + m->label_w + m->gap;
-
-    if (label) {
-        label->x = m->pad;
-        label->y = y;
-        label->w = m->label_w;
-        label->h = m->ctrl_h;
-    }
-
-    if (ctrl) {
-        int w = ctrl_w > 0 ? ctrl_w : (content_w - ctrl_x - m->pad);
-        if (w < 0) w = 0;
-        ctrl->x = ctrl_x;
-        ctrl->y = y;
-        ctrl->w = w;
-        ctrl->h = m->ctrl_h;
-    }
-}
-
-void settings_row_layout(const SettingsMetrics *m, int row, int usable_w,
-                         int y_offset, const SettingsRowSpec *spec,
-                         SettingsRowGeom *g)
-{
-    if (!m || !spec || !g) return;
+    int y = top + vpad;
+    int ctrl_x = m->pad + label_w + m->gap;
     int cw = spec->ctrl_w > 0 ? ns_scale(spec->ctrl_w, m->dpi) : 0;
-    settings_row_rects(row, usable_w, cw, y_offset, m, &g->label, &g->ctrl);
+
+    g->label.x = m->pad;
+    g->label.y = y;
+    g->label.w = label_w;
+    g->label.h = m->form_ctrl_h;
+
+    int w = cw > 0 ? cw : (usable_w - ctrl_x - m->pad);
+    if (w < 0) w = 0;
+    g->ctrl.x = ctrl_x;
+    g->ctrl.y = y;
+    g->ctrl.w = w;
+    g->ctrl.h = m->form_ctrl_h;
+
     if (spec->full_w) {
         g->ctrl.x = m->pad;
         g->ctrl.w = cw > 0 ? cw : usable_w - 2 * m->pad;
@@ -436,11 +424,8 @@ void settings_page_row_geom(const SettingsMetrics *m, const SettingsPageRow *row
     zero_rect(&g->extra2);
     zero_rect(&g->rule);
 
-    SettingsMetrics mm = *m;
-    mm.label_w = settings_label_col_w(m, usable_w);
-    mm.ctrl_h  = m->form_ctrl_h;     /* the old row path, on the new grid */
-    mm.row_h   = m->form_field_h;
-    int ctrl_x = m->pad + mm.label_w + m->gap;
+    const int label_w = settings_label_col_w(m, usable_w);
+    int ctrl_x = m->pad + label_w + m->gap;
     int ctrl_w = usable_w - ctrl_x - m->pad;
     if (ctrl_w < 0) ctrl_w = 0;
 
@@ -472,8 +457,7 @@ void settings_page_row_geom(const SettingsMetrics *m, const SettingsPageRow *row
         case SROW_WIDE: {
             SettingsRowSpec spec = r->spec;
             if (r->kind == SROW_WIDE) spec.full_w = 1;
-            /* settings_row_layout puts row 0 at pad - y_offset. */
-            settings_row_layout(&mm, 0, usable_w, m->pad - top, &spec, g);
+            row_place(m, label_w, usable_w, top, &spec, g);
             if (lines > 1) g->ctrl.h = lines * m->form_ctrl_h;
             if (r->kind == SROW_CHECK) {
                 g->ctrl.y = top;
@@ -545,14 +529,6 @@ void settings_initial_placement(const SettingsMetrics *m,
     if (client_h) *client_h = ch;
     if (win_x) *win_x = place_axis(work_x, work_w, cw + nc_w);
     if (win_y) *win_y = place_axis(work_y, work_h, ch + nc_h);
-}
-
-void settings_min_window_size(const SettingsMetrics *m, int nc_w, int nc_h,
-                              int *w, int *h)
-{
-    if (!m) return;
-    if (w) *w = m->min_w + nc_w;
-    if (h) *h = m->min_h + nc_h;
 }
 
 void settings_min_window_size_capped(const SettingsMetrics *m, int nc_w, int nc_h,

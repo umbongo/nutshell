@@ -71,6 +71,7 @@ typedef enum {
     SRID_N_VOICE_PRIVACY,
     SRID_N_VOICE_AEC,
     SRID_N_VOICE_DUCK,
+    SRID_N_DBG_CONTENT,        /* Debugging: what Include terminal content also logs (a warning) */
     SRID_N_DBG_FOLDER,         /* Debugging: who to give the folder to */
     /* other rows */
     SRID_VOICE_METER,

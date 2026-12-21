@@ -59,8 +59,6 @@ int test_sl_metrics_init_96_matches_base(void) {
     ASSERT_TRUE(m.pad > 0);
     ASSERT_TRUE(m.label_w > 0);
     ASSERT_TRUE(m.gap > 0);
-    ASSERT_TRUE(m.row_h > 0);
-    ASSERT_TRUE(m.ctrl_h > 0);
     ASSERT_TRUE(m.nav_item_h > 0);
     ASSERT_TRUE(m.btnbar_h > 0);
     ASSERT_TRUE(m.btn_w > 0);
@@ -100,8 +98,6 @@ int test_sl_metrics_monotonic_with_dpi(void) {
     settings_metrics_init(&m192, 192);
     ASSERT_TRUE(m144.nav_w >= m96.nav_w);
     ASSERT_TRUE(m192.nav_w >= m144.nav_w);
-    ASSERT_TRUE(m144.row_h >= m96.row_h);
-    ASSERT_TRUE(m192.row_h >= m144.row_h);
     ASSERT_TRUE(m144.btnbar_h >= m96.btnbar_h);
     ASSERT_TRUE(m144.min_w >= m96.min_w);
     ASSERT_TRUE(m144.min_h >= m96.min_h);
@@ -118,8 +114,6 @@ int test_sl_metrics_never_zero_across_dpis(void) {
         ASSERT_TRUE(m.pad > 0);
         ASSERT_TRUE(m.label_w > 0);
         ASSERT_TRUE(m.gap > 0);
-        ASSERT_TRUE(m.row_h > 0);
-        ASSERT_TRUE(m.ctrl_h > 0);
         ASSERT_TRUE(m.nav_item_h > 0);
         ASSERT_TRUE(m.btnbar_h > 0);
         ASSERT_TRUE(m.btn_w > 0);
@@ -547,94 +541,6 @@ int test_sl_regions_null_metrics_safe(void) {
     TEST_END();
 }
 
-/* ---- settings_row_rects ---- */
-
-int test_sl_row_rects_pitch(void) {
-    TEST_BEGIN();
-    SettingsMetrics m;
-    settings_metrics_init(&m, 96);
-    int content_w = 500;
-
-    SettingsRect label0, ctrl0, label3, ctrl3;
-    settings_row_rects(0, content_w, 0, 0, &m, &label0, &ctrl0);
-    settings_row_rects(3, content_w, 0, 0, &m, &label3, &ctrl3);
-
-    ASSERT_EQ(label3.y - label0.y, 3 * m.row_h);
-    ASSERT_EQ(ctrl3.y - ctrl0.y, 3 * m.row_h);
-    TEST_END();
-}
-
-int test_sl_row_rects_label_ctrl_no_overlap(void) {
-    TEST_BEGIN();
-    SettingsMetrics m;
-    settings_metrics_init(&m, 96);
-    int content_w = 500;
-    for (int row = 0; row < 6; row++) {
-        SettingsRect label, ctrl;
-        settings_row_rects(row, content_w, 0, 0, &m, &label, &ctrl);
-        /* x-ranges must be disjoint: label ends at or before ctrl begins */
-        ASSERT_TRUE(label.x + label.w <= ctrl.x);
-    }
-    TEST_END();
-}
-
-int test_sl_row_rects_ctrl_stretch_stays_in_content(void) {
-    TEST_BEGIN();
-    SettingsMetrics m;
-    settings_metrics_init(&m, 96);
-    int content_w = 500;
-    SettingsRect label, ctrl;
-    settings_row_rects(1, content_w, 0, 0, &m, &label, &ctrl);
-    ASSERT_TRUE(ctrl.x >= 0);
-    ASSERT_TRUE(ctrl.x + ctrl.w <= content_w);
-    ASSERT_TRUE(ctrl.w > 0);
-    TEST_END();
-}
-
-int test_sl_row_rects_ctrl_explicit_width(void) {
-    TEST_BEGIN();
-    SettingsMetrics m;
-    settings_metrics_init(&m, 96);
-    int content_w = 500;
-    SettingsRect label, ctrl;
-    settings_row_rects(0, content_w, 60, 0, &m, &label, &ctrl);
-    ASSERT_EQ(ctrl.w, 60);
-    ASSERT_TRUE(ctrl.x + ctrl.w <= content_w);
-    TEST_END();
-}
-
-int test_sl_row_rects_y_offset_scrolls_up(void) {
-    TEST_BEGIN();
-    SettingsMetrics m;
-    settings_metrics_init(&m, 96);
-    int content_w = 500;
-    SettingsRect label_no_off, ctrl_no_off, label_off, ctrl_off;
-    settings_row_rects(2, content_w, 0, 0, &m, &label_no_off, &ctrl_no_off);
-    settings_row_rects(2, content_w, 0, 40, &m, &label_off, &ctrl_off);
-    ASSERT_EQ(label_no_off.y - label_off.y, 40);
-    ASSERT_EQ(ctrl_no_off.y - ctrl_off.y, 40);
-    TEST_END();
-}
-
-int test_sl_row_rects_null_out_pointers_safe(void) {
-    TEST_BEGIN();
-    SettingsMetrics m;
-    settings_metrics_init(&m, 96);
-    settings_row_rects(0, 500, 0, 0, &m, NULL, NULL);
-    SettingsRect label;
-    settings_row_rects(0, 500, 0, 0, &m, &label, NULL);
-    SettingsRect ctrl;
-    settings_row_rects(0, 500, 0, 0, &m, NULL, &ctrl);
-    TEST_END();
-}
-
-int test_sl_row_rects_null_metrics_safe(void) {
-    TEST_BEGIN();
-    SettingsRect label, ctrl;
-    settings_row_rects(0, 500, 0, 0, NULL, &label, &ctrl);
-    TEST_END();
-}
-
 /* ---- Scroll maths ---- */
 
 int test_sl_scroll_max_zero_when_fits(void) {
@@ -782,16 +688,16 @@ int test_sl_initial_tiny_work_area(void) {
     TEST_BEGIN();
     SettingsMetrics m; settings_metrics_init(&m, 96);
     int cw = 0, ch = 0, wx = 0, wy = 0;
-    settings_initial_placement(&m, 0, 0, 720, 400, 16, 39, &cw, &ch, &wx, &wy);
+    settings_initial_placement(&m, 0, 0, 760, 400, 16, 39, &cw, &ch, &wx, &wy);
     ASSERT_EQ(cw, m.min_w);
-    ASSERT_EQ(cw, 657);
+    ASSERT_EQ(cw, 736);
     /* the floor is the nav list plus the button bar, which outgrew the 420 base */
     ASSERT_TRUE(m.min_h >= 420);
     ASSERT_EQ(m.min_h, m.pad + settings_nav_list_h(&m) + m.btnbar_h);
     /* ... but the 400 px work area caps it: the window fits, nav list scrolls */
     ASSERT_TRUE(m.min_h > 400 - 39);
     ASSERT_EQ(ch, 400 - 39);
-    ASSERT_EQ(wx, (720 - (m.min_w + 16)) / 2);
+    ASSERT_EQ(wx, (760 - (m.min_w + 16)) / 2);
     ASSERT_EQ(wy, 0);
     TEST_END();
 }
@@ -837,8 +743,8 @@ int test_sl_initial_narrow_clamps_width(void) {
     TEST_BEGIN();
     SettingsMetrics m; settings_metrics_init(&m, 96);
     int cw = 0, ch = 0, wx = 0, wy = 0;
-    settings_initial_placement(&m, 0, 0, 760, 1032, 16, 39, &cw, &ch, &wx, &wy);
-    ASSERT_EQ(cw, 760 - 16 - 48);
+    settings_initial_placement(&m, 0, 0, 840, 1032, 16, 39, &cw, &ch, &wx, &wy);
+    ASSERT_EQ(cw, 840 - 16 - 48);
     TEST_END();
 }
 
@@ -880,12 +786,12 @@ int test_sl_dpi_metrics_scale_with_dpi(void) {
         SettingsMetrics m;
         settings_metrics_init(&m, k_dpis[i]);
         ASSERT_EQ(m.dpi, k_dpis[i]);
-        ASSERT_EQ(m.nav_w, ns_scale(168, k_dpis[i]));
+        ASSERT_EQ(m.nav_w, ns_scale(210, k_dpis[i]));
+        ASSERT_EQ(m.pad, ns_scale(24, k_dpis[i]));
         ASSERT_EQ(m.label_w, ns_scale(205, k_dpis[i]));
-        ASSERT_EQ(m.row_h, ns_scale(30, k_dpis[i]));
-        ASSERT_EQ(m.min_w, ns_scale(657, k_dpis[i]));
+        ASSERT_EQ(m.min_w, ns_scale(736, k_dpis[i]));
         /* A row's control always fits in its row, at every scale. */
-        ASSERT_TRUE(m.ctrl_h <= m.row_h);
+        ASSERT_TRUE(m.form_ctrl_h <= m.form_field_h);
         ASSERT_TRUE(m.btn_h <= m.btnbar_h);
     }
     TEST_END();
@@ -901,28 +807,10 @@ int test_sl_dpi_min_size_scales(void) {
         ASSERT_TRUE(m.min_w > prev.min_w);
         ASSERT_TRUE(m.min_h > prev.min_h);
         /* The scale is the DPI ratio, to within a pixel of rounding. */
-        int want_w = 657 * k_dpis[i] / 96;
+        int want_w = 736 * k_dpis[i] / 96;
         ASSERT_TRUE(m.min_w >= want_w - 1 && m.min_w <= want_w + 1);
         prev = m;
     }
-    TEST_END();
-}
-
-int test_sl_dpi_min_window_adds_the_frame(void) {
-    TEST_BEGIN();
-    for (int i = 0; i < N_DPIS; i++) {
-        SettingsMetrics m;
-        settings_metrics_init(&m, k_dpis[i]);
-        int w = 0, h = 0;
-        settings_min_window_size(&m, ns_scale(16, k_dpis[i]),
-                                 ns_scale(39, k_dpis[i]), &w, &h);
-        ASSERT_EQ(w, m.min_w + ns_scale(16, k_dpis[i]));
-        ASSERT_EQ(h, m.min_h + ns_scale(39, k_dpis[i]));
-    }
-    int w = 7, h = 7;
-    settings_min_window_size(NULL, 1, 1, &w, &h);
-    ASSERT_EQ(w, 7);                      /* a NULL metrics writes nothing */
-    settings_min_window_size(NULL, 1, 1, NULL, NULL);   /* and nulls are safe */
     TEST_END();
 }
 
@@ -952,13 +840,12 @@ int test_sl_dpi_rows_stay_inside_the_page(void) {
         settings_metrics_init(&m, k_dpis[i]);
         SettingsRect nav, content, buttons;
         settings_layout_regions(m.min_w, m.min_h, &m, &nav, &content, &buttons);
-        for (int row = 0; row < 20; row++) {
-            SettingsRect l, c;
-            settings_row_rects(row, content.w, 0, 0, &m, &l, &c);
-            ASSERT_TRUE(l.x >= 0 && c.x >= l.x + l.w);      /* no overlap   */
-            ASSERT_TRUE(c.x + c.w <= content.w);            /* no clipping  */
-            ASSERT_TRUE(l.y == c.y && c.h <= m.row_h);
-        }
+        SettingsPageRow pr = { SROW_FIELD, 1, { 0, 0, 0, 0, 0 }, 0u };
+        SettingsRowGeom g;
+        settings_page_row_geom(&m, &pr, 1, 0, content.w, 0, &g);
+        ASSERT_TRUE(g.label.x >= 0 && g.ctrl.x >= g.label.x + g.label.w);   /* no overlap  */
+        ASSERT_TRUE(g.ctrl.x + g.ctrl.w <= content.w);                      /* no clipping */
+        ASSERT_TRUE(g.label.y == g.ctrl.y && g.ctrl.h <= m.form_field_h);
     }
     TEST_END();
 }
@@ -985,15 +872,15 @@ int test_sl_scroll_rescale(void) {
 int test_sl_row_layout_matches_plain_rects_when_it_fits(void) {
     TEST_BEGIN();
     SettingsMetrics m; settings_metrics_init(&m, 96);
-    SettingsRowSpec sp = { 340, 260, 0, 0, 0 };   /* the Keep-at-most row */
+    SettingsPageRow pr = { SROW_FIELD, 1, { 340, 260, 0, 0, 0 }, 0u };   /* the Keep-at-most row */
     SettingsRowGeom g;
-    settings_row_layout(&m, 3, 1000, 0, &sp, &g);
+    settings_page_row_geom(&m, &pr, 1, 0, 1000, 0, &g);
     ASSERT_EQ(g.ctrl.x, m.pad + m.label_w + m.gap);
     ASSERT_EQ(g.ctrl.w, 70);                       /* asked width, kept   */
     ASSERT_EQ(g.extra.x, g.ctrl.x + 70 + m.gap);
     ASSERT_EQ(g.extra.w, 260);
-    SettingsRowSpec st = { 0, 84, 56, 0, 0 };     /* a stretched row     */
-    settings_row_layout(&m, 3, 1000, 0, &st, &g);
+    SettingsPageRow st = { SROW_FIELD, 1, { 0, 84, 56, 0, 0 }, 0u };   /* a stretched row */
+    settings_page_row_geom(&m, &st, 1, 0, 1000, 0, &g);
     ASSERT_EQ(g.extra2.w, 56);
     ASSERT_EQ(g.extra2.x + g.extra2.w, 1000 - m.pad);
     ASSERT_EQ(g.extra.x + g.extra.w + m.gap, g.extra2.x);
@@ -1001,23 +888,12 @@ int test_sl_row_layout_matches_plain_rects_when_it_fits(void) {
     TEST_END();
 }
 
-int test_sl_row_layout_null_safe(void) {
-    TEST_BEGIN();
-    SettingsMetrics m; settings_metrics_init(&m, 96);
-    SettingsRowSpec sp = { 0, 0, 0, 0, 0 };
-    SettingsRowGeom g;
-    settings_row_layout(NULL, 0, 500, 0, &sp, &g);
-    settings_row_layout(&m, 0, 500, 0, NULL, &g);
-    settings_row_layout(&m, 0, 500, 0, &sp, NULL);
-    TEST_END();
-}
-
 int test_sl_row_layout_tiny_page_never_negative(void) {
     TEST_BEGIN();
     SettingsMetrics m; settings_metrics_init(&m, 96);
-    SettingsRowSpec sp = { 340, 260, 0, 0, 0 };
+    SettingsPageRow pr = { SROW_FIELD, 1, { 340, 260, 0, 0, 0 }, 0u };
     SettingsRowGeom g;
-    settings_row_layout(&m, 1, 100, 0, &sp, &g);   /* narrower than the label column */
+    settings_page_row_geom(&m, &pr, 1, 0, 100, 0, &g);   /* narrower than the label column */
     ASSERT_TRUE(g.ctrl.w >= 0);
     ASSERT_TRUE(g.extra.w >= 0);
     TEST_END();
@@ -1059,9 +935,9 @@ int test_sl_metrics_have_the_grid_and_the_column_limits(void) {
     ASSERT_EQ(m.form_ctrl_h, 28);
     ASSERT_EQ(m.form_field_h, 36);
     ASSERT_EQ(m.form_check_h, 24);
-    /* The old row path is untouched until the pages move over. */
-    ASSERT_EQ(m.row_h, 30);
-    ASSERT_EQ(m.ctrl_h, 22);
+    /* The mockup's proportions: a 210 px nav and 24 px of page padding. */
+    ASSERT_EQ(m.nav_w, 210);
+    ASSERT_EQ(m.pad, 24);
     TEST_END();
 }
 

@@ -75,7 +75,7 @@ const SettingsHelp *settings_help_table(size_t *count); /* dialog order */
  * and for an id out of range. Never NULL.
  *
  * The limit is what two FONT_CAPTION lines hold in the narrowest control column
- * the window allows (min_w, with a scrollbar): about 38 characters a line at
+ * the window allows (min_w, with a scrollbar): about 41 characters a line at
  * half the caption's pixel size per character, less 4 for the word wrap. */
 #define SETTINGS_HELP_SHORT_MAX 72
 const char *settings_help_short(int id);
@@ -84,5 +84,10 @@ const char *settings_help_short(int id);
  * only while the box is ticked. The text lives here, in one place. */
 int         settings_autoconnect_warning_visible(int ticked);
 const char *settings_autoconnect_warning_text(void);
+
+/* The warning under "Include terminal content" (a NOTE row in the warning
+ * colour, two caption lines in the narrowest window): what ticking it also
+ * logs, as the long help says. It replaces the short hint. */
+const char *settings_debug_content_note_text(void);
 
 #endif /* NUTSHELL_SETTINGS_HELP_H */

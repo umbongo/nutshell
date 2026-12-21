@@ -1597,8 +1597,8 @@ void voice_enable_sync(SettingsDlgData *d)
         voice_row_enable(d, IDC_VOICE_MUTE_SPEAKING, en.conversation);
         voice_row_enable(d, IDC_VOICE_WIN_VOICE, en.speech);
         voice_row_enable(d, IDC_VOICE_PLAY_SAMPLE, en.speech);
-        if (d->hVoiceHead[2]) EnableWindow(d->hVoiceHead[2], en.conversation ? TRUE : FALSE);
-        if (d->hVoiceHead[3]) EnableWindow(d->hVoiceHead[3], en.speech ? TRUE : FALSE);
+        if (d->hVoiceHead[0]) EnableWindow(d->hVoiceHead[0], en.conversation ? TRUE : FALSE);
+        if (d->hVoiceHead[1]) EnableWindow(d->hVoiceHead[1], en.speech ? TRUE : FALSE);
         if (d->hVoiceNoteVoice) EnableWindow(d->hVoiceNoteVoice, en.speech ? TRUE : FALSE);
         if (d->hVoiceNoteUk) EnableWindow(d->hVoiceNoteUk, en.speech ? TRUE : FALSE);
         if (d->hVoiceNoteAec) EnableWindow(d->hVoiceNoteAec, en.conversation ? TRUE : FALSE);
@@ -1915,7 +1915,7 @@ int settings_voice_on_audio(WPARAM wp, LPARAM lp)
 static void voice_meter_paint(const SettingsDlgData *d, const DRAWITEMSTRUCT *dis)
 {
     static const char k_idle[] = "Press Test to check the level";
-    const ThemeTokens *tk = ns_tokens();
+    const ThemeTokens *tk = &d->tok;
     HDC hdc = dis->hDC;
     const RECT *rc = &dis->rcItem;
     FillRect(hdc, rc, d->hBrBgPrimary);
@@ -2043,7 +2043,7 @@ static LRESULT CALLBACK SettingsPageProc(HWND hwnd, UINT umsg,
                         int warn = (c->def->flags & SROW_F_WARN) != 0u ||
                                    (c->def->id == SRID_N_VOICE_LANG_OTHER && d->voice_lang_tone == 1) ||
                                    (c->def->id == SRID_N_VOICE_KEY_OTHER && d->voice_key_tone == 1);
-                        col = warn ? theme_cr(ns_tokens()->warning.base) : theme_cr(th->text_dim);
+                        col = warn ? theme_cr(d->tok.warning.base) : theme_cr(th->text_dim);
                     }
                     break;
                 }
@@ -2082,7 +2082,7 @@ static LRESULT CALLBACK SettingsPageProc(HWND hwnd, UINT umsg,
                 (int)dis->CtlID == IDC_VOICE_MODEL_REFRESH ||
                 (int)dis->CtlID == IDC_VOICE_LIVE_REFRESH ||
                 (int)dis->CtlID == IDC_VOICE_PLAY_SAMPLE) {
-                draw_themed_button(dis, d->theme, 0);
+                draw_themed_button_tok(dis, d->theme, &d->tok, 0);
                 return TRUE;
             }
             if ((int)dis->CtlID == IDC_VOICE_METER) {
@@ -2307,6 +2307,8 @@ static void debug_build_page(SettingsDlgData *nd)
         HWND chk = make_check2(nd, IDC_DBG_CONTENT, SH_DBG_CONTENT);
         SendMessage(chk, BM_SETCHECK, st->debug_include_content ? BST_CHECKED : BST_UNCHECKED, 0);
         add_row(nd, P, SH_DBG_CONTENT, NULL, chk, NULL, 1);
+        add_row(nd, P, SRID_N_DBG_CONTENT, NULL,
+                make_hint(nd, settings_debug_content_note_text()), NULL, 1);
     }
 
     {
@@ -2892,9 +2894,9 @@ static LRESULT CALLBACK SettingsWndProc(HWND hwnd, UINT umsg,
         {
             /* The Conversation and Speech headings grey with their rows. */
             const SettingsCtrl *sc = row_find(nd, SETTINGS_PAGE_VOICE, SRID_SECT_CONVERSATION);
-            if (sc) nd->hVoiceHead[2] = sc->hCtrl;
+            if (sc) nd->hVoiceHead[0] = sc->hCtrl;
             sc = row_find(nd, SETTINGS_PAGE_VOICE, SRID_SECT_SPEECH);
-            if (sc) nd->hVoiceHead[3] = sc->hCtrl;
+            if (sc) nd->hVoiceHead[1] = sc->hCtrl;
         }
 
         /* ==== APPEARANCE ==== */
@@ -2984,7 +2986,7 @@ static LRESULT CALLBACK SettingsWndProc(HWND hwnd, UINT umsg,
             add_row(nd, SETTINGS_PAGE_TERMINAL, SH_CLEAR_SCROLLBACK, NULL, chk, NULL, 1);
         }
         {
-            /* "Mouse wheel in full-screen programs": the item index is the
+            /* "Wheel in full-screen apps": the item index is the
              * ALT_WHEEL_* value (Do nothing 0, Send arrow keys 1). */
             HWND lbl = make_label2(nd, SH_ALT_WHEEL);
             HWND cmb = make_combo2(nd, IDC_ALT_WHEEL, CBS_DROPDOWNLIST, SH_ALT_WHEEL);
@@ -3222,7 +3224,7 @@ static LRESULT CALLBACK SettingsWndProc(HWND hwnd, UINT umsg,
             add_row(nd, SETTINGS_PAGE_AI_BEHAVIOUR, SH_AI_FULLSCREEN_TYPING, NULL, chk, NULL, 1);
         }
         {
-            /* "Include thinking when saving a chat": the item index is the
+            /* "Thinking in saved chats": the item index is the
              * AI_SAVE_REASONING_* value (Ask each time 0, Yes 1, No 2). */
             HWND lbl = make_label2(nd, SH_AI_SAVE_REASONING);
             HWND cmb = make_combo2(nd, IDC_AI_SAVE_REASONING, CBS_DROPDOWNLIST,
@@ -4083,7 +4085,7 @@ static LRESULT CALLBACK SettingsWndProc(HWND hwnd, UINT umsg,
                 return TRUE;
             }
             int is_primary = ((int)dis->CtlID == IDOK);
-            draw_themed_button(dis, d->theme, is_primary);
+            draw_themed_button_tok(dis, d->theme, &d->tok, is_primary);
             return TRUE;
         }
         break;
@@ -4568,7 +4570,7 @@ static LRESULT CALLBACK SettingsWndProc(HWND hwnd, UINT umsg,
                     s->ai_thinking_mode = sel;
             }
 
-            /* Let the AI type at a prompt inside full-screen programs */
+            /* Let the AI type at a prompt in full-screen programs */
             s->ai_fullscreen_typing = (IsDlgButtonChecked(d->hPage, IDC_AI_FULLSCREEN_TYPING)
                                         == BST_CHECKED) ? 1 : 0;
 
@@ -4576,7 +4578,7 @@ static LRESULT CALLBACK SettingsWndProc(HWND hwnd, UINT umsg,
             s->ai_settings_tool_enabled = (IsDlgButtonChecked(d->hPage, IDC_AI_SETTINGS_TOOL)
                                            == BST_CHECKED) ? 1 : 0;
 
-            /* Include thinking when saving a chat: the item index is the value */
+            /* Thinking in saved chats: the item index is the value */
             {
                 int sel = (int)SendDlgItemMessage(d->hPage, IDC_AI_SAVE_REASONING,
                                                   CB_GETCURSEL, 0, 0);
@@ -4630,7 +4632,7 @@ static LRESULT CALLBACK SettingsWndProc(HWND hwnd, UINT umsg,
             s->ai_max_search_results =
                 keep_entry(SH_AI_MAX_RESULTS, ok, v, s->ai_max_search_results);
 
-            /* Tool approval timeout: 0 (never) or 15..3600 s; keep the stored
+            /* Approval timeout: 0 (never) or 15..3600 s; keep the stored
              * value on a parse failure or any other entry, as the idle
              * timeout does */
             v = GetDlgItemInt(d->hPage, IDC_AI_TOOL_TIMEOUT, &ok, FALSE);

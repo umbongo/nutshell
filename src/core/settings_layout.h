@@ -11,8 +11,7 @@
  *   - the two-level category nav model (headers + pages),
  *   - DPI-scaled metrics,
  *   - splitting the client area into nav / content / button-bar panes,
- *   - placing one label/control row inside the content pane (the row kinds,
- *     below, build on it),
+ *   - placing the rows of a page (the row kinds, below),
  *   - scroll-offset maths for an overflowing page.
  *
  * The Win32 shell (src/ui/settings.c) is written against this API and
@@ -47,12 +46,10 @@ typedef struct { int x, y, w, h; } SettingsRect;
 
 typedef struct {
     int dpi;
-    int nav_w;      /* width of the left category pane */
-    int pad;        /* outer padding inside panes */
+    int nav_w;      /* width of the left category pane (210: the mockup's) */
+    int pad;        /* outer padding inside panes (24: the mockup's) */
     int label_w;    /* width of the right-aligned label column (205: the mockup's) */
     int gap;        /* horizontal gap between label and control */
-    int row_h;      /* vertical pitch between rows */
-    int ctrl_h;     /* height of a single-line edit/combo */
     int nav_item_h; /* height of one nav list row */
     int btnbar_h;   /* height of the bottom Save/Cancel bar */
     int btn_w;      /* button width */
@@ -63,8 +60,7 @@ typedef struct {
     int def_h;      /* the client height it opens at, work area permitting (590) */
     int label_min_w; /* floor of the label column on a narrow page (96 at 96 dpi) */
     int ctrl_min_w;  /* the control column's floor before the label gives (160) */
-    /* The row-kind grid (settings_kind_height); the old row_h / ctrl_h above
-     * remain the row path's scroll step and its base: */
+    /* The row-kind grid (settings_kind_height): */
     int form_ctrl_h;  /* an edit / combo / button: SZ_CTRL_H */
     int form_field_h; /* a FIELD row's pitch: SZ_CTRL_H + 2 * SP_XS */
     int form_check_h; /* a CHECK row's pitch: SZ_CHECK + SP_XS */
@@ -115,13 +111,6 @@ void settings_layout_regions(int client_w, int client_h,
                              SettingsRect *content,
                              SettingsRect *buttons);
 
-/* Place one label/control pair for row `row` inside a content pane of width
- * content_w. ctrl_w <= 0 means "stretch to the remaining width".
- * y_offset lets the caller apply a scroll offset (pass 0 when unscrolled). */
-void settings_row_rects(int row, int content_w, int ctrl_w, int y_offset,
-                        const SettingsMetrics *m,
-                        SettingsRect *label, SettingsRect *ctrl);
-
 /* How one row is built from its controls (96-dpi widths, scaled by the row
  * layout). ctrl_w > 0 is the row's explicit total width (the control and any
  * companions beside it), 0 stretches to the pane; full_w drops the label
@@ -143,16 +132,6 @@ typedef struct {
     SettingsRect extra2;  /* w == 0 when the row has no extra2 */
     SettingsRect rule;    /* a section's hairline; w == 0 for every other row */
 } SettingsRowGeom;
-
-/* Place every control of row `row` in a page `usable_w` wide (the scrollbar
- * already taken off). Whatever the width, nothing extends past
- * usable_w - m->pad: an explicit total (ctrl_w) is cut to the room left, and
- * the companion `extra` gives way first, the main control keeping the width
- * it was asked for (ctrl_w minus its companions) for as long as there is room.
- * A stretched row's control takes what the companions leave, as always. */
-void settings_row_layout(const SettingsMetrics *m, int row, int usable_w,
-                         int y_offset, const SettingsRowSpec *spec,
-                         SettingsRowGeom *g);
 
 /* ---- Row kinds (the tidy form; spec 2026-12-21-tactile-ui-design.md s.4) ---
  *
@@ -298,14 +277,11 @@ void settings_initial_placement(const SettingsMetrics *m,
 
 /* The smallest outer window size the dialog may be dragged to on the monitor
  * whose metrics are `m`: the minimum client size plus the window frame
- * (nc_w, nc_h) measured at that monitor's DPI. Writes nothing for a NULL
- * `m`; either out pointer may be NULL. (WM_GETMINMAXINFO.) */
-void settings_min_window_size(const SettingsMetrics *m, int nc_w, int nc_h,
-                              int *w, int *h);
-
-/* As settings_min_window_size, but never larger than the monitor's work area
- * (work_w x work_h; a value <= 0 leaves that axis uncapped): on a short
- * screen the nav list scrolls instead of the window outgrowing the display. */
+ * (nc_w, nc_h) measured at that monitor's DPI, but never larger than the
+ * monitor's work area (work_w x work_h; a value <= 0 leaves that axis
+ * uncapped): on a short screen the nav list scrolls instead of the window
+ * outgrowing the display. Writes nothing for a NULL `m`; either out pointer
+ * may be NULL. (WM_GETMINMAXINFO.) */
 void settings_min_window_size_capped(const SettingsMetrics *m, int nc_w, int nc_h,
                                      int work_w, int work_h, int *w, int *h);
 

@@ -12,7 +12,7 @@ static const int k_dpis[] = { 96, 120, 144, 192 };
 #define NDPI 4
 
 #define CAP SETTINGS_PAGE_ROWS_MAX
-#define BEHAVIOUR_H_96 976
+#define BEHAVIOUR_H_96 996
 
 /* A row's height in its page: a section straight after the title has SP_XL
  * above it, where any other has SP_MD (settings_page_row_top agrees). */
@@ -189,11 +189,11 @@ int test_sp_no_setting_has_a_hint_and_a_standing_note(void) {
         }
     }
     /* the per-id table of the plan */
-    static const int keeps_note[] = { SH_AUTOCONNECT };
+    static const int keeps_note[] = { SH_AUTOCONNECT, SH_DBG_CONTENT };
     for (size_t k = 0; k < sizeof(keeps_note) / sizeof(keeps_note[0]); k++)
         ASSERT_EQ(settings_help_short(keeps_note[k])[0], '\0');
     static const int replaced[] = { SH_SSH_IDLE, SH_AI_CONTEXT_LINES, SH_AI_TOOL_TIMEOUT,
-                                    SH_AI_TOOL_ROUNDS, SH_DBG_ENABLE, SH_DBG_CONTENT };
+                                    SH_AI_TOOL_ROUNDS, SH_DBG_ENABLE };
     for (size_t k = 0; k < sizeof(replaced) / sizeof(replaced[0]); k++)
         ASSERT_TRUE(settings_help_short(replaced[k])[0] != '\0');
     TEST_END();
@@ -207,6 +207,7 @@ int test_sp_warning_notes_are_flagged(void) {
         { SETTINGS_PAGE_VOICE, SRID_N_VOICE_URL_WARN },
         { SETTINGS_PAGE_VOICE, SRID_N_VOICE_NO_UK },
         { SETTINGS_PAGE_VOICE, SRID_N_VOICE_TTS_WARN },
+        { SETTINGS_PAGE_DEBUG, SRID_N_DBG_CONTENT },
     };
     for (size_t i = 0; i < sizeof(warn) / sizeof(warn[0]); i++) {
         const SettingsRowDef *d = settings_page_find(warn[i].page, warn[i].id);
@@ -309,6 +310,15 @@ int test_sp_debug_unticked_is_the_tickbox_its_hint_and_the_current_file(void) {
         if (defs[i]->kind == SROW_FIELD || defs[i]->kind == SROW_CHECK) fields++;
     ASSERT_EQ(fields, 1 + 6 + 3 + 3 + 1);   /* enable, levels, marks, files, current */
     ASSERT_EQ(defs[m - 1]->id, SRID_N_DBG_FOLDER);
+    /* the content warning sits under its tickbox, in the warning colour, with no hint */
+    int at = -1;
+    for (int i = 0; i < m; i++) if (defs[i]->id == SRID_N_DBG_CONTENT) at = i;
+    ASSERT_TRUE(at > 0);
+    ASSERT_EQ(defs[at - 1]->id, SH_DBG_CONTENT);
+    ASSERT_EQ(rows[at].kind, SROW_NOTE);
+    ASSERT_EQ(rows[at].lines, 2);
+    ASSERT_TRUE((rows[at].flags & SROW_F_WARN) != 0u);
+    for (int i = 0; i < m; i++) ASSERT_TRUE(defs[i]->id != SRID_HINT_BASE + SH_DBG_CONTENT);
     TEST_END();
 }
 

@@ -910,7 +910,7 @@ int test_settings_help_alt_wheel_entry(void) {
     ASSERT_NOT_NULL(e);
     if (e == NULL) { TEST_END(); }
     ASSERT_EQ(e->page, SETTINGS_PAGE_TERMINAL);
-    ASSERT_STR_EQ(e->label, "Wheel in full-screen programs:");
+    ASSERT_STR_EQ(e->label, "Wheel in full-screen apps:");
     ASSERT_STR_EQ(e->default_text, "Do nothing");
     ASSERT_TRUE(strstr(e->text, "Do nothing") != NULL);
     ASSERT_TRUE(strstr(e->text, "Send arrow keys") != NULL);
@@ -951,6 +951,26 @@ int test_settings_autoconnect_warning_rule(void) {
     e = settings_help_get(SH_SESSION_MGR_STARTUP);
     ASSERT_NOT_NULL(e);
     ASSERT_TRUE(strstr(e->text, "Default: on.") != NULL);
+    TEST_END();
+}
+
+/* The warning under Include terminal content is a NOTE row, not a hint: its
+ * short help is empty, and its text says what the long help says it adds. */
+int test_settings_debug_content_note(void) {
+    TEST_BEGIN();
+    ASSERT_STR_EQ(settings_help_short(SH_DBG_CONTENT), "");
+    const char *w = settings_debug_content_note_text();
+    ASSERT_NOT_NULL(w);
+    ASSERT_TRUE(strstr(w, "AI commands") != NULL);
+    ASSERT_TRUE(strstr(w, "chat") != NULL);
+    ASSERT_TRUE(strstr(w, "host names") != NULL);
+    ASSERT_TRUE(strstr(w, "on screen") != NULL);
+    ASSERT_TRUE(strlen(w) <= SETTINGS_HELP_SHORT_MAX);   /* two caption lines at min_w */
+    const SettingsHelp *e = settings_help_get(SH_DBG_CONTENT);
+    ASSERT_NOT_NULL(e);
+    ASSERT_TRUE(strstr(e->text, "AI commands") != NULL);
+    ASSERT_TRUE(strstr(e->text, "host names") != NULL);
+    ASSERT_TRUE(strstr(e->text, "never recorded") != NULL);
     TEST_END();
 }
 

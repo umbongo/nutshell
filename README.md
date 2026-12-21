@@ -131,7 +131,7 @@ The terminal emulates a VT100/ANSI-compatible display. It supports:
 A program can ask for the mouse. htop, vim with `set mouse=a`, tmux with `set -g mouse on`, mc and Claude Code do. While one has it, Nutshell sends it clicks, drags, motion and the wheel instead of selecting, pasting or scrolling the history.
 
 - **Hold Shift** to get the mouse back: Shift+drag selects (Shift+click starts a new selection; Shift+middle-click extends it; add Alt for a rectangle), Shift+wheel scrolls the history and a Shift+right-click pastes once the button has been held for the time set in Settings (250 ms by default)
-- In a full-screen program that does not ask for the mouse (**less**, **man**, **screen**, **tmux** without its mouse mode), the wheel does nothing by default, so a stray turn can never answer a prompt. **Settings > Terminal > Mouse wheel in full-screen programs** can be set to **Send arrow keys**, which scrolls less and man (and moves a menu selection). A program that sends `ESC[?1007h` or `ESC[?1007l` overrides the setting for the session. Shift+wheel never sends keys
+- In a full-screen program that does not ask for the mouse (**less**, **man**, **screen**, **tmux** without its mouse mode), the wheel does nothing by default, so a stray turn can never answer a prompt. **Settings > Terminal > Wheel in full-screen apps** can be set to **Send arrow keys**, which scrolls less and man (and moves a menu selection). A program that sends `ESC[?1007h` or `ESC[?1007l` overrides the setting for the session. Shift+wheel never sends keys
 - **Edit > Reset Terminal Modes** is the way out if a program leaves the terminal stuck (still on the alternate screen, the mouse on, application cursor keys, bracketed paste): it returns to the normal screen and turns those modes off; its text and the history are kept
 - The mouse is the program's only while you are looking at the live screen; scroll back into history and it is yours again
 - If a program crashes and leaves the mouse on, so that clicks print stray characters, type `reset` to clear it. A new connection starts with the mouse off
@@ -193,17 +193,18 @@ Only one option may be given at a time, except `--theme`, which goes with `--ui-
 
 Open from **Edit > Settings**. Changes take effect immediately — no restart needed.
 
-The window is laid out like PuTTY: pick a category on the left, and its
-settings fill the panel on the right. The window is resizable, and a page
-scrolls if you shrink it below the content.
+The window is laid out like PuTTY: pick a page on the left, and its settings fill the panel on the right. The pages sit in four groups, each with its name above it, and the page you are on is marked with an accent bar. Up and Down (or Left and Right) in the list step from page to page.
+
+A page opens with its name and its group's name under it. Its settings are in sections, each a heading with a rule: Behaviour, for example, has Context, Display, Permissions and Limits. A label sits to the left of its control, and most settings have a one-line hint under them in small, dimmer type, saying a unit, a range or a consequence. A warning (auto-connect, a clear-text URL, **Include terminal content**) shows in the warning colour. Hover a control, or press **F1** on it, for the long help.
+
+The window opens at 880 x 590 and is resizable down to a minimum that still shows every page in the list; a page scrolls if you shrink the window below its content. **Save** keeps your changes and **Cancel** drops them; both are raised keys, with **Save** in the accent colour.
 
 | Group | Pages |
 |-------|-------|
 | **General** | Appearance, Terminal, Logging |
 | **Connection** | SSH, Startup |
-| **AI assistant** | Provider, Behaviour, Web access |
-| | Debugging |
-| | About |
+| **AI assistant** | Provider, Behaviour, Voice, Web access |
+| **Help** | Debugging, About |
 
 #### General > Appearance
 - **Colour scheme** — choose from 4 built-in themes:
@@ -228,11 +229,11 @@ scrolls if you shrink it below the content.
 
 There is no on/off switch here. Start or stop logging for one tab with **File > Start Logging** / **Stop Logging** or the tab's **[L]** button. To log every session from connect, set `"logging_enabled": true` in `nutshell.config`.
 
-#### Debugging
+#### Help > Debugging
 - **Enable debugging** — see [Analysing an issue with AI](#analysing-an-issue-with-ai): the runtime debug log, the issue marker and the `read_debug_log` tool (replaces the old debug terminal log). Off by default; with it off only errors and warnings are written
 - **Levels per category** — Rendering, Terminal, AI Assist, SSH connection, Local shell and General, each Off, Errors, Info, Debug or Trace (default: Info)
-- **Keep recent detail for issue marks** — keeps the last few minutes of detail in a 4 MB memory buffer, at its own level (default: on, at Trace), and writes it to a file when you mark an issue
-- **Save a screenshot with each issue mark** and **Include terminal content** — both off by default
+- **Keep detail for issue marks, at** — keeps the last few minutes of detail in a 4 MB memory buffer, at the level chosen beside it (default: on, at Trace), and writes it to a file when you mark an issue
+- **Save a screenshot with each issue mark** and **Include terminal content** — both off by default. Include terminal content also logs the AI's commands, chat text and host names, and anything shown on screen; passwords and keys you type are not logged, but one that appears on screen is, so a warning shows under the box
 - **Log folder** — default `logs` beside the exe; **Browse** and **Open** buttons
 - **Max file size** — 1 to 100 MB (default: 10); a full file is closed and a new one started
 - **Keep at most** — 5 to 5,000 MB for the folder (default: 50); the oldest files are deleted first
@@ -256,7 +257,7 @@ There is no on/off switch here. Start or stop logging for one tab with **File > 
 #### AI assistant > Behaviour
 - **Max terminal lines** — how much of the terminal the assistant reads as context, from 1 to 50,000 lines (default: 1,000). Each line becomes part of the context sent with every message: a larger window gives the assistant more of your session to reason about, at a proportionate cost in tokens. It can read no more than the tab keeps, which is Scrollback lines plus the rows on screen.
 - **System instructions** — global instructions included in every AI conversation (a session's AI Notes are sent after them and add detail for one server)
-- **Let the AI type at a prompt inside full-screen programs** — on (default): queued AI commands run at a shell prompt inside a full-screen program such as tmux, which lets a batch work in a tmux pane. Off: a batch waiting on a full-screen program stalls for 3 seconds and then says so, rather than typing into it
+- **Let the AI type at a prompt in full-screen programs** — on (default): queued AI commands run at a shell prompt inside a full-screen program such as tmux, which lets a batch work in a tmux pane. Off: a batch waiting on a full-screen program stalls for 3 seconds and then says so, rather than typing into it
 - **Let the AI change settings** — on (default): the assistant can read Nutshell's settings and change them when you ask, see [Changing settings](#changing-settings). Anything that lets it do more always asks you first. Off: it is not offered the settings tools at all
 - **Thinking in saved chats** — Yes, No or Ask (default, asks at each save)
 - **Thinking display** — how the Thinking row of a reply shows the model's reasoning: Automatic (default; the last 25 lines while a reply streams, collapsed once it has finished), Always collapsed, Always compact (the last four lines), Always extended (the last 25 lines) or Always open (all of it). Clicking a Thinking row in the chat cycles the same choice and saves it; Automatic is the reset; see [Thought Process](#thought-process)
@@ -289,11 +290,11 @@ A command line the assistant sent has a bar in the terminal's left margin, in th
 
 A line above the input box, always visible once a session is connected:
 
-- **Policy control** — four stops, **Read** │ **Unknown** │ **Write** │ **Critical**, and an **Auto-approve** button at the right end of the line:
-  - **the stops** set the level. Commands classified above it are blocked outright and show as held on the card; commands at or below it ask you first. Click a stop to move the level there
-  - **Auto-approve** runs commands up to the level without asking — the stops it covers turn solid. Turning it on at Critical (or moving to Critical while it is on) asks you to confirm first. A reply that arrives while its tab is hidden always waits for you, so keep the tab shown to let the panel work unattended
+- **Policy control** — a tray of four latching keys, **Read** │ **Unknown** │ **Write** │ **Critical**, and an **Auto-approve** key with a light on it at the right end of the line:
+  - **the keys** set the level. The keys up to the level are latched down, the ones above it stand up. Commands classified above the level are blocked outright and show as held on the card; commands at or below it ask you first. Click a key to move the level there
+  - **Auto-approve** runs commands up to the level without asking — its light comes on and the keys it covers fill with the level's colour. Turning it on at Critical (or moving to Critical while it is on) asks you to confirm first. A reply that arrives while its tab is hidden always waits for you, so keep the tab shown to let the panel work unattended
 
-  The control takes its colour from the level (green at Read, blue at Unknown, amber at Write, red at Critical), so a permissive session stays visible at a glance. On a narrow panel the labels shorten to **R U W C** and **Auto**; hover any stop or the button for a short description. A new session starts from **Allowed** / **Auto-approve by default** in Settings under AI assistant > Behaviour; clicking here only changes the current session
+  The control takes its colour from the level (green at Read, blue at Unknown, amber at Write, red at Critical), so a permissive session stays visible at a glance. On a narrow panel the labels shorten to **R U W C** and **Auto**; hover any key for a short description. A new session starts from **Allowed** / **Auto-approve by default** in Settings under AI assistant > Behaviour; clicking here only changes the current session
 - **Context meter** — a small bar plus `used / limit` numbers showing how much of the model's context window the conversation is using; hover it for the exact token counts and the model. Status notes no longer appear here; they are in the header (above). A conversation has no message cap: when it nears the model's context window the oldest turns stop being sent, stay readable above a divider that says "earlier messages not sent", and the meter drops after the next reply
 
 #### Sending Messages
@@ -313,7 +314,7 @@ Drag anywhere in the thread to select characters -- your messages, replies, the 
 When the AI suggests commands, they land in an approval card in the chat thread:
 
 - **Header** — "N commands · M held · K quoted", plus the reason (e.g. "Above the allowed ceiling") when any are held back. A row is **quoted, not run** when the assistant only showed a command marker inside a code block or inline code: it is listed for reference and never runs
-- **Rows** — a checkbox, the command text, and a risk tag (**READ** / **UNKNOWN** / **WRITE** / **CRITICAL**). Held rows show a disabled checkbox and dimmed text. Pending allowed commands start checked
+- **Rows** — a checkbox, the command text, and a risk tag (**READ** / **UNKNOWN** / **WRITE** / **CRITICAL**). Held rows show a disabled checkbox and dimmed text. Pending allowed commands start checked. Click a held row's checkbox and it stays unticked: a one-line tip says which key to click, for example "Write commands aren't allowed yet: click Write below to allow them." (with Auto-approve on it adds "; they'll then run unasked while Auto-approve is on"), and that key in the strip below glows twice (a still glow while the tip shows, if Windows has animations off). On a panel too narrow to show the key, the tip asks you to widen the panel first. The list has no keyboard way to tick a row
 - **Actions** — **Deny all** rejects every row; **Run N selected** executes the checked rows (disabled when nothing is checked)
 - **Finished cards fold** — once every command of a card has reached a final state (ran, denied, not run, unfinished, skipped), the card folds to one row: a chevron, "N commands" ("1 command" for a single one) and the counts in dim text, for example "· 3 ran" or "· 1 ran, 1 unfinished, 2 not run" (in the warning colour when anything is unfinished, not run or held). Click the row to expand the rows exactly as they were, with the same row kept above them; click it again to fold. A card with any command still pending, queued, running or awaiting approval stays in full and never folds
 

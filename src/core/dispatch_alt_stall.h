@@ -11,7 +11,7 @@
 #define DISPATCH_ALT_STALL_OFF_TEXT \
     "A full-screen program (tmux, vim...) is open, so the AI won't type into " \
     "it. Leave the program, press Stop, or turn on \"Let the AI type at a " \
-    "prompt inside full-screen programs\" in Settings > AI assistant > Behaviour."
+    "prompt in full-screen programs\" in Settings > AI assistant > Behaviour."
 #define DISPATCH_ALT_STALL_ON_TEXT \
     "Waiting for a shell prompt inside the full-screen program. Leave the " \
     "program or press Stop."

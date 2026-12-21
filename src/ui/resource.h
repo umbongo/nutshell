@@ -118,7 +118,7 @@
 /* Settings > Debugging (spec 2026-10-17-debug-logging-design.md section 9) */
 #define IDC_DBG_ENABLE           3080 /* "Enable debugging" tickbox */
 #define IDC_DBG_LEVEL_BASE       3081 /* 3081..3086: one level combo per category, DlogCat order */
-#define IDC_DBG_RECORDER         3087 /* "Keep recent detail for issue marks" tickbox */
+#define IDC_DBG_RECORDER         3087 /* "Keep detail for issue marks, at" tickbox */
 #define IDC_DBG_RECORDER_LEVEL   3088 /* the recorder's level combo */
 #define IDC_DBG_SCREENSHOT       3089 /* "Save a screenshot with each issue mark" tickbox */
 #define IDC_DBG_CONTENT          3090 /* "Include terminal content" tickbox */
@@ -162,15 +162,15 @@
 #define IDC_VOICE_PTT_KEY_OTHER  3129 /* the Other push-to-talk key box, shown while "Other..." is picked */
 #define IDC_VOICE_MUTE_SPEAKING  3128 /* Conversation: "Mute the microphone while a reply is spoken" tickbox */
 #define IDC_CLEAR_SCROLLBACK     3131 /* Settings: let clear erase the scrollback checkbox */
-#define IDC_AI_FULLSCREEN_TYPING 3132 /* Settings: "Let the AI type at a prompt inside full-screen programs (tmux)" tickbox */
+#define IDC_AI_FULLSCREEN_TYPING 3132 /* Settings: "Let the AI type at a prompt in full-screen programs" tickbox */
 #define IDC_VOICE_TTS_BASE       3134 /* AI speech: a built-in provider's base URL edit */
 #define IDC_VOICE_AI_MODEL_REFRESH 3135 /* AI speech: refresh the speech model list (the key check too) */
 #define IDC_VOICE_AI_VOICE_REFRESH 3136 /* AI speech: refresh the voice list */
 #define IDC_VOICE_MODEL_REFRESH  3137 /* speech-to-text: refresh the model list (the key check too) */
 #define IDC_VOICE_LIVE_REFRESH   3138 /* speech-to-text: refresh the live model list */
-#define IDC_AI_SAVE_REASONING    3130 /* Settings: "Include thinking when saving a chat" combo (Ask each time, Yes, No) */
+#define IDC_AI_SAVE_REASONING    3130 /* Settings: "Thinking in saved chats" combo (Ask each time, Yes, No) */
 #define IDC_AI_SETTINGS_TOOL     3139 /* Settings: "Let the AI change settings" tickbox */
-#define IDC_ALT_WHEEL            3133 /* Settings: "Mouse wheel in full-screen programs" combo (Do nothing, Send arrow keys) */
+#define IDC_ALT_WHEEL            3133 /* Settings: "Wheel in full-screen apps" combo (Do nothing, Send arrow keys) */
 #define IDC_RCLICK_PASTE         3140 /* Settings: "Right-click paste" combo (Off, Immediately, Hold 250 ms, Hold 500 ms, Hold 1 second) */
 
 #endif

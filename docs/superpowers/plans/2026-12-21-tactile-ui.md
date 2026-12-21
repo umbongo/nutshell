@@ -157,7 +157,7 @@ Tasks run one at a time, in the one checkout.
 ## Task 7: settings row kinds and short help (spec §4, "Page body")
 
 **Files:**
-- `src/core/settings_layout.c` and `src/core/settings_layout.h`: the row kinds title, section, field, hint, check and wide, each with its height from the grid. `settings_row_rects` and `settings_page_height` become kind-aware. Checkboxes go in the control column.
+- `src/core/settings_layout.c` and `src/core/settings_layout.h`: the row kinds title, section, field, hint, check and wide, each with its height from the grid. `settings_row_rects` and `settings_page_height` become kind-aware (the final review then removed the old one-pitch path: `settings_row_rects`, `settings_row_layout`, the uncapped `settings_min_window_size` and `SettingsMetrics.row_h` / `ctrl_h`). Checkboxes go in the control column.
 - `src/core/settings_help.c` and `src/core/settings_help.h`: a short one-sentence help string per entry, at most `SETTINGS_HELP_SHORT_MAX` (72) characters, written only where it adds something the label does not say. Otherwise leave it empty.
 - Tests in `tests/test_settings_layout.c` and the settings help tests:
   - The heights and alignment of each kind.
@@ -193,7 +193,7 @@ Tasks run one at a time, in the one checkout.
   | `SH_AI_TOOL_TIMEOUT` | `hToolTimeoutNote` | short hint replaces row |
   | `SH_AI_TOOL_ROUNDS` | `hToolRoundsNote` | short hint replaces row |
   | `SH_DBG_ENABLE` | `SDBG_HINT_ON` / `SDBG_HINT_OFF` | short hint replaces both rows; remove the two slots from `settings_debug_layout` and its tests (the page is then the tickbox, its hint and the current file) |
-  | `SH_DBG_CONTENT` | `SDBG_CONTENT_WARN` | short hint replaces row (terminal text, typed echo, never passwords or keys; the AI commands, chat text and host names stay in the long help) |
+  | `SH_DBG_CONTENT` | `SDBG_CONTENT_WARN` | keeps a NOTE row (`SRID_N_DBG_CONTENT`, `settings_debug_content_note_text`), with `SROW_F_WARN`, shown with the tickbox; at most two caption lines at the minimum width, so it says it also logs AI commands, chat, host names and anything on screen (the long help has the rest); `k_short` is empty |
   | `SH_AUTOCONNECT` | `hAutoWarn` (`settings_autoconnect_warning_text`) | keeps NOTE row, with `SROW_F_WARN`, shown while ticked; `k_short` is empty |
   | none (the Debugging folder note) | `SDBG_NOTE` | NOTE row |
   | `SH_VOICE_WIN_VOICE` | `hVoiceNoteUk`, shown when no UK woman's voice is installed | NOTE row, `SROW_F_WARN` |
