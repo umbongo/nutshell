@@ -39,7 +39,7 @@ int test_ai_panel_layout_tiles_exact_sum_96(void)
     ai_panel_layout(panel, 96, 40, &out);
 
     ASSERT_EQ(out.header.h, 32);   /* SP_XXL at 96 */
-    ASSERT_EQ(out.status.h, 28);   /* SZ_CTRL_H at 96 */
+    ASSERT_EQ(out.status.h, 36);   /* SZ_CTRL_H + 2 * SP_XS at 96 */
     ASSERT_EQ(out.composer.h, 40);
     ASSERT_TRUE(out.thread.h >= 0);
     ASSERT_EQ(out.sash.h, 8);      /* SP_SM at 96 */
@@ -75,7 +75,7 @@ int test_ai_panel_layout_tiles_exact_sum_192(void)
     ai_panel_layout(panel, 192, 80, &out);
 
     ASSERT_EQ(out.header.h, 64);   /* SP_XXL at 192 */
-    ASSERT_EQ(out.status.h, 56);   /* SZ_CTRL_H at 192 */
+    ASSERT_EQ(out.status.h, 72);   /* SZ_CTRL_H + 2 * SP_XS at 192 */
     ASSERT_EQ(out.composer.h, 80);
     ASSERT_TRUE(out.thread.h >= 0);
     ASSERT_EQ(out.sash.h, 16);     /* SP_SM at 192 */
@@ -178,19 +178,26 @@ int test_ai_composer_clamp_h_bad_inputs(void)
 /* ---- ai_status_layout (2026-10-18 auto-approve spec, section 3) ------------ */
 
 /* Measured widths at 96 DPI, near the real caption font. Thresholds for
- * these (SP_SM 8, SP_MD 12, bar 60, button 72+16 / 28+16):
- *   tier 1 >= 200 + 12 + 60 + 8 + 64 + 8 + 88 + 8 = 448
- *   tier 2 >= 200 + 12 + 64 + 8 + 88 + 8           = 380
- *   tier 3 >= 200 + 12 + 88 + 8                    = 308
- *   tier 4 >=  80 + 12 + 44 + 8                    = 144 */
+ * these (SP_SM 8, SP_MD 12, SP_XS 4, bar 60, the tray's lead SP_SM + 2*SP_XS
+ * = 16, button 72+16+6+4 = 98 / 28+16+6+4 = 54 with the LED):
+ *   tier 1 >= 16 + 200 + 12 + 60 + 8 + 64 + 8 + 98 + 8 = 474
+ *   tier 2 >= 16 + 200 + 12 + 64 + 8 + 98 + 8          = 406
+ *   tier 3 >= 16 + 200 + 12 + 98 + 8                   = 334
+ *   tier 4 >= 16 +  80 + 12 + 54 + 8                   = 170 */
 static const AiStatusMeasure STATUS_M96 = {
     .policy_full_w = 200, .policy_compact_w = 80,
     .auto_full_w = 72, .auto_compact_w = 28, .meter_text_w = 64
 };
 
+/* The status row's height: SZ_CTRL_H + 2 * SP_XS (36 at 96 DPI). */
+static int status_row_h(int dpi)
+{
+    return ns_scale(SZ_CTRL_H, dpi) + 2 * ns_scale(SP_XS, dpi);
+}
+
 static AiStatusLayout status_at(int w, int dpi, const AiStatusMeasure *m)
 {
-    NsRect status = { 10, 4, w, ns_scale(SZ_CTRL_H, dpi) };
+    NsRect status = { 10, 4, w, status_row_h(dpi) };
     AiStatusLayout out;
     ai_status_layout(status, dpi, m, &out);
     return out;
@@ -219,7 +226,7 @@ static AiStatusMeasure scaled_measure(int dpi)
 int test_ai_status_layout_tier_inside_each_band_96(void)
 {
     TEST_BEGIN();
-    static const int widths[5] = { 600, 400, 330, 200, 100 };
+    static const int widths[5] = { 600, 420, 340, 200, 100 };
     for (int i = 0; i < 5; i++) {
         AiStatusLayout l = status_at(widths[i], 96, &STATUS_M96);
         ASSERT_EQ(l.tier, i + 1);
@@ -227,7 +234,7 @@ int test_ai_status_layout_tier_inside_each_band_96(void)
         ASSERT_EQ(l.meter_bar.w > 0, i == 0);
         ASSERT_EQ(l.meter_text.w > 0, i <= 1);
         ASSERT_EQ(l.policy.w, i >= 3 ? 80 : 200);
-        ASSERT_EQ(l.auto_btn.w, i >= 3 ? 44 : 88);
+        ASSERT_EQ(l.auto_btn.w, i >= 3 ? 54 : 98);   /* text + 2*SP_SM + SZ_LED + SP_XS */
     }
     TEST_END();
 }
@@ -236,23 +243,56 @@ int test_ai_status_layout_tier1_geometry_96(void)
 {
     TEST_BEGIN();
     AiStatusLayout l = status_at(600, 96, &STATUS_M96);
-    /* Row {10, 4, 600, 28}: button 88 wide ending 8 in from 610. */
-    ASSERT_EQ(l.auto_btn.x, 514);
-    ASSERT_EQ(l.policy_clip, 510);
-    ASSERT_EQ(l.meter_text.x, 442);    /* 514 - 8 - 64 */
-    ASSERT_EQ(l.meter_bar.x, 374);     /* 442 - 8 - 60 */
-    ASSERT_EQ(l.policy.x, 10);
-    ASSERT_EQ(l.policy.h, 20);         /* SZ_CTRL_H - 2 * SP_XS */
-    ASSERT_EQ(l.policy.y, 8);
+    /* Row {10, 4, 600, 36}: button 98 wide ending 8 in from 610. */
+    ASSERT_EQ(l.auto_btn.x, 504);
+    ASSERT_EQ(l.policy_clip, 500);
+    ASSERT_EQ(l.meter_text.x, 432);    /* 504 - 8 - 64 */
+    ASSERT_EQ(l.meter_bar.x, 364);     /* 432 - 8 - 60 */
+    /* The tray: SP_SM in from the row's left edge, SP_XS round the keys,
+     * 31 tall (a 23 tall key + 2 * SP_XS) centred in the 36 row. */
+    ASSERT_EQ(l.tray.x, 18);
+    ASSERT_EQ(l.tray.y, 6);
+    ASSERT_EQ(l.tray.w, 208);          /* 200 + 2 * SP_XS */
+    ASSERT_EQ(l.tray.h, 31);
+    /* The keys: a 20 face (SZ_CTRL_H - 2 * SP_XS) + 3 depth, SP_XS in. */
+    ASSERT_EQ(l.policy.x, 22);
+    ASSERT_EQ(l.policy.y, 10);
+    ASSERT_EQ(l.policy.w, 200);
+    ASSERT_EQ(l.policy.h, 23);
     ASSERT_EQ(l.auto_btn.y, l.policy.y);
     ASSERT_EQ(l.auto_btn.h, l.policy.h);
+    ASSERT_EQ(l.meter_bar.y, l.policy.y);       /* level with the key faces */
+    ASSERT_EQ(l.meter_bar.h, 20);
+    ASSERT_EQ(l.meter_text.h, 20);
+    ASSERT_TRUE(rect_inside(l.policy, l.tray));
+    TEST_END();
+}
+
+int test_ai_status_layout_tray_and_keys_192(void)
+{
+    TEST_BEGIN();
+    AiStatusMeasure m = scaled_measure(192);
+    AiStatusLayout l = status_at(1200, 192, &m);
+    ASSERT_EQ(l.tier, AI_STATUS_TIER_FULL);
+    /* Row {10, 4, 1200, 72}; sm 16, xs 8, led 12, depth 6, face 40. */
+    ASSERT_EQ(l.tray.x, 26);
+    ASSERT_EQ(l.tray.y, 9);            /* 4 + (72 - 62) / 2 */
+    ASSERT_EQ(l.tray.w, 416);          /* policy 400 + 2 * SP_XS */
+    ASSERT_EQ(l.tray.h, 62);           /* a 46 tall key + 2 * SP_XS */
+    ASSERT_EQ(l.policy.x, 34);
+    ASSERT_EQ(l.policy.y, 17);
+    ASSERT_EQ(l.policy.h, 46);
+    ASSERT_EQ(l.auto_btn.w, 196);      /* 144 + 2 * 16 + 12 + 8 */
+    ASSERT_EQ(l.auto_btn.x, 998);      /* 1210 - 16 - 196 */
+    ASSERT_EQ(l.auto_btn.y, 17);
+    ASSERT_EQ(l.auto_btn.h, 46);
     TEST_END();
 }
 
 int test_ai_status_layout_thresholds_96(void)
 {
     TEST_BEGIN();
-    static const int t[4] = { 448, 380, 308, 144 };
+    static const int t[4] = { 474, 406, 334, 170 };
     for (int i = 0; i < 4; i++) {
         AiStatusLayout at = status_at(t[i], 96, &STATUS_M96);
         AiStatusLayout below = status_at(t[i] - 1, 96, &STATUS_M96);
@@ -266,24 +306,26 @@ int test_ai_status_layout_thresholds_96(void)
  * the tier exactly. The thresholds are hand-computed literals, not the
  * production formula run again. ns_scale() = round(px * dpi / 96).
  *
- * 120 DPI (x1.25): sm 10, md 15, bar 75; fixture measures full 250,
- * compact 100, auto 90 / 35, meter text 80; bf 90+20 = 110, bc 35+20 = 55.
- *   tier 1 >= 250+15+75+10+80+10+110+10 = 560
- *   tier 2 >= 250+15+80+10+110+10       = 475
- *   tier 3 >= 250+15+110+10             = 385
- *   tier 4 >= 100+15+55+10              = 180
- * 144 DPI (x1.5): sm 12, md 18, bar 90; full 300, compact 120, auto
- * 108 / 42, meter text 96; bf 108+24 = 132, bc 42+24 = 66.
- *   tier 1 >= 300+18+90+12+96+12+132+12 = 672
- *   tier 2 >= 300+18+96+12+132+12       = 570
- *   tier 3 >= 300+18+132+12             = 462
- *   tier 4 >= 120+18+66+12              = 216 */
+ * 120 DPI (x1.25): sm 10, md 15, xs 5, led 8, bar 75; lead = sm + 2*xs =
+ * 20; fixture measures full 250, compact 100, auto 90 / 35, meter text 80;
+ * bf 90+20+8+5 = 123, bc 35+20+8+5 = 68.
+ *   tier 1 >= 20+250+15+75+10+80+10+123+10 = 593
+ *   tier 2 >= 20+250+15+80+10+123+10       = 508
+ *   tier 3 >= 20+250+15+123+10             = 418
+ *   tier 4 >= 20+100+15+68+10              = 213
+ * 144 DPI (x1.5): sm 12, md 18, xs 6, led 9, bar 90; lead 24; full 300,
+ * compact 120, auto 108 / 42, meter text 96; bf 108+24+9+6 = 147, bc
+ * 42+24+9+6 = 81.
+ *   tier 1 >= 24+300+18+90+12+96+12+147+12 = 711
+ *   tier 2 >= 24+300+18+96+12+147+12       = 609
+ *   tier 3 >= 24+300+18+147+12             = 501
+ *   tier 4 >= 24+120+18+81+12              = 255 */
 int test_ai_status_layout_thresholds_120_and_144(void)
 {
     TEST_BEGIN();
     static const int dpis[2] = { 120, 144 };
-    static const int want[2][4] = { { 560, 475, 385, 180 },
-                                    { 672, 570, 462, 216 } };
+    static const int want[2][4] = { { 593, 508, 418, 213 },
+                                    { 711, 609, 501, 255 } };
     static const int meas[2][5] = { { 250, 100, 90, 35, 80 },
                                     { 300, 120, 108, 42, 96 } };
     for (int di = 0; di < 2; di++) {
@@ -320,8 +362,8 @@ int test_ai_status_layout_no_meter_goes_straight_to_tier3(void)
     ASSERT_EQ(l.compact, 0);
     ASSERT_EQ(l.meter_bar.w, 0);
     ASSERT_EQ(l.meter_text.w, 0);
-    ASSERT_EQ(status_at(308, 96, &m).tier, AI_STATUS_TIER_NO_METER);
-    ASSERT_EQ(status_at(307, 96, &m).tier, AI_STATUS_TIER_COMPACT);
+    ASSERT_EQ(status_at(334, 96, &m).tier, AI_STATUS_TIER_NO_METER);
+    ASSERT_EQ(status_at(333, 96, &m).tier, AI_STATUS_TIER_COMPACT);
     TEST_END();
 }
 
@@ -338,19 +380,24 @@ int test_ai_status_layout_width_sweep_invariants(void)
         int dpi = dpis[di];
         AiStatusMeasure m = scaled_measure(dpi);
         int sm = ns_scale(SP_SM, dpi), xs = ns_scale(SP_XS, dpi);
+        int led = ns_scale(SZ_LED, dpi);
         int prev_tier = AI_STATUS_TIER_CLIPPED;
         for (int w = 0; w <= 1400; w++) {
-            NsRect status = { 10, 4, w, ns_scale(SZ_CTRL_H, dpi) };
+            NsRect status = { 10, 4, w, status_row_h(dpi) };
             AiStatusLayout l;
             ai_status_layout(status, dpi, &m, &l);
             NsRect pill = visible_pill(&l);
-            int bw = (l.compact ? m.auto_compact_w : m.auto_full_w) + 2 * sm;
+            int bw = (l.compact ? m.auto_compact_w : m.auto_full_w) + 2 * sm + led + xs;
             int bad = 0;
             if (l.tier < 1 || l.tier > 5 || l.tier > prev_tier) bad = 1;
             if (l.compact != (l.tier >= AI_STATUS_TIER_COMPACT)) bad = 1;
             if (l.auto_btn.w != bw) bad = 1;
             if (l.auto_btn.x + l.auto_btn.w != status.x + w - sm) bad = 1;
             if (l.policy_clip != l.auto_btn.x - xs) bad = 1;
+            if (l.tray.x != status.x + sm || l.policy.x != l.tray.x + xs) bad = 1;
+            if (l.tray.w != l.policy.w + 2 * xs || !rect_inside(l.policy, l.tray)) bad = 1;
+            if ((l.tier < AI_STATUS_TIER_CLIPPED && !rect_inside(l.tray, status)) ||
+                l.auto_btn.h != l.policy.h) bad = 1;
             if (rects_overlap(pill, l.auto_btn) || rects_overlap(pill, l.meter_bar) ||
                 rects_overlap(pill, l.meter_text) ||
                 rects_overlap(l.auto_btn, l.meter_bar) ||
@@ -373,18 +420,18 @@ int test_ai_status_layout_width_sweep_invariants(void)
 int test_ai_status_layout_negative_and_null_inputs(void)
 {
     TEST_BEGIN();
-    NsRect status = { 0, 0, 600, 28 };
+    NsRect status = { 0, 0, 600, 36 };
     AiStatusMeasure bad = { -40, -10, -5, -5, -10 };
     AiStatusLayout out;
     ai_status_layout(status, 96, &bad, &out);
     ASSERT_EQ(out.policy.w, 0);
     ASSERT_EQ(out.meter_text.w, 0);
     ASSERT_EQ(out.meter_bar.w, 0);
-    ASSERT_EQ(out.auto_btn.w, 16);                 /* 0 + 2 * SP_SM */
+    ASSERT_EQ(out.auto_btn.w, 26);                 /* 0 + 2 * SP_SM + SZ_LED + SP_XS */
     ai_status_layout(status, 96, NULL, &out);      /* NULL measure = all zero */
     ASSERT_EQ(out.tier, AI_STATUS_TIER_NO_METER);
     ai_status_layout(status, 96, &STATUS_M96, NULL);   /* must not crash */
-    NsRect neg = { 0, 0, -50, 28 };
+    NsRect neg = { 0, 0, -50, 36 };
     ai_status_layout(neg, 96, &STATUS_M96, &out);
     ASSERT_EQ(out.tier, AI_STATUS_TIER_CLIPPED);
     TEST_END();
@@ -396,10 +443,10 @@ int test_ai_status_hit_cells_button_and_clipped_cell(void)
     int full_text[NS_POLICY_STOPS]  = { 40, 30, 50, 60 };  /* cells 56 46 66 76 */
     int short_text[NS_POLICY_STOPS] = { 8, 8, 8, 8 };      /* cells 24 each */
     AiStatusMeasure m = STATUS_M96;
-    m.policy_full_w = ns_policy_width(full_text, 96);      /* 244 */
-    m.policy_compact_w = ns_policy_width(short_text, 96);  /* 96 */
+    m.policy_full_w = ns_policy_width(full_text, 96);      /* 244 + 3 gaps = 250 */
+    m.policy_compact_w = ns_policy_width(short_text, 96);  /* 96 + 3 gaps = 102 */
 
-    NsRect wide = { 10, 4, 600, 28 };
+    NsRect wide = { 10, 4, 600, 36 };
     AiStatusLayout sl;
     NsPolicyLayout pl;
     ai_status_layout(wide, 96, &m, &sl);
@@ -416,17 +463,24 @@ int test_ai_status_hit_cells_button_and_clipped_cell(void)
     ASSERT_EQ(stop, -1);
     ASSERT_EQ(ai_status_hit(&sl, &pl, pl.cell[3].x + pl.cell[3].w + 2, 18, &stop), HIT_NONE);
 
-    /* Tier 5: row 100 wide, button at 58..102, clip 54. Compact cell 0 is
-     * 10..34 (whole), cell 1 is 34..58 (cut at 54: unhittable). */
-    NsRect narrow = { 10, 4, 100, 28 };
+    /* A click between two keys still lands on the key before the gap. */
+    {
+        NsRect c0 = pl.cell[0];
+        stop = -99;
+        ASSERT_EQ(ai_status_hit(&sl, &pl, c0.x + c0.w + 1, c0.y + 5, &stop), HIT_POLICY_ALLOWED);
+        ASSERT_EQ(stop, 0);
+    }
+    /* Tier 5: row 120 wide, button at 68..122, clip 64. Compact cell 0 is
+     * 22..46 (whole), cell 1 is 48..72 (cut at 64: unhittable). */
+    NsRect narrow = { 10, 4, 120, 36 };
     ai_status_layout(narrow, 96, &m, &sl);
     ASSERT_EQ(sl.tier, AI_STATUS_TIER_CLIPPED);
     ns_policy_layout(sl.policy, short_text, sl.policy_clip, narrow.h, 96, &pl);
     stop = -99;
-    ASSERT_EQ(ai_status_hit(&sl, &pl, 20, 18, &stop), HIT_POLICY_ALLOWED);
+    ASSERT_EQ(ai_status_hit(&sl, &pl, 30, 18, &stop), HIT_POLICY_ALLOWED);
     ASSERT_EQ(stop, 0);
     stop = -99;
-    ASSERT_EQ(ai_status_hit(&sl, &pl, 40, 18, &stop), HIT_NONE);
+    ASSERT_EQ(ai_status_hit(&sl, &pl, 55, 18, &stop), HIT_NONE);
     ASSERT_EQ(stop, -1);
     b = sl.auto_btn;
     ASSERT_EQ(ai_status_hit(&sl, &pl, b.x + b.w / 2, b.y + b.h / 2, NULL), HIT_POLICY_AUTO);

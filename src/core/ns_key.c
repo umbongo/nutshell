@@ -2,6 +2,7 @@
 #include "ns_scale.h"
 #include "ns_type.h"
 #include "theme.h"
+#include <string.h>
 
 /* Gradient and lip amounts, in CIE L* units (UI_THEME_STEP = 6).  The
  * mockup's recipe (face = base 78% white -> 90% black, lip = base 55% black)
@@ -15,6 +16,7 @@
 #define KEY_LIP_LIGHT  (2.0 * UI_THEME_STEP)  /* light themes: softer */
 #define KEY_TEXT_RATIO 4.5   /* a text label */
 #define KEY_ICON_RATIO 3.0   /* an icon glyph: WCAG 1.4.11 */
+#define KEY_DIM_RATIO  3.0   /* a label dimmed on purpose (text_disabled) */
 #define KEY_FIT_STEP   0.5   /* L* granularity of every search */
 #define KEY_SLIDE_MAX  120   /* slide attempts: 60 L*, far past the clamps */
 
@@ -190,6 +192,12 @@ void ns_key_colours(const ThemeSurface *surf, unsigned int on_colour,
     key_colours(surf, surf->label, KEY_TEXT_RATIO, on_colour, is_dark, s, out);
 }
 
+void ns_key_dim_colours(const ThemeSurface *surf, unsigned int on_colour,
+                        int is_dark, NsKeyState s, NsKeyColours *out)
+{
+    key_colours(surf, surf->label, KEY_DIM_RATIO, on_colour, is_dark, s, out);
+}
+
 void ns_key_icon_colours(const ThemeSurface *surf, unsigned int on_colour,
                          int is_dark, NsKeyState s, NsKeyColours *out)
 {
@@ -243,6 +251,62 @@ void ns_key_surface_from(unsigned int base, const ThemeTokens *tok,
 unsigned int ns_key_latched_cell_face(const ThemeTokens *tok, unsigned int intent)
 {
     return theme_blend(tok->raised.base, intent, 0.30);
+}
+
+/* `base` stepped by the surface's own hover step, label unchanged. */
+static void hot_surface(const ThemeTokens *tok, ThemeSurface *s)
+{
+    ns_key_surface_with_label(s->hover, s->label, tok, s);
+}
+
+void ns_key_level_cell(const ThemeTokens *tok, const ThemeSurface *intent,
+                       int allowed, int auto_on, int hot, NsKeyCell *out)
+{
+    memset(out, 0, sizeof(*out));
+    if (allowed) {
+        out->latched = 1;
+        if (auto_on)
+            out->surface = *intent;
+        else
+            ns_key_surface_with_label(ns_key_latched_cell_face(tok, intent->base),
+                                      tok->text_main, tok, &out->surface);
+        if (hot) hot_surface(tok, &out->surface);
+    } else {
+        out->surface = tok->raised;
+        out->surface.label = tok->text_disabled;
+        out->dim = 1;
+    }
+}
+
+void ns_key_auto_cell(const ThemeTokens *tok, const ThemeSurface *intent,
+                      int on, int hot, NsKeyCell *out)
+{
+    memset(out, 0, sizeof(*out));
+    if (on) {
+        out->latched = 1;
+        out->surface = *intent;
+        if (hot) hot_surface(tok, &out->surface);
+    } else {
+        out->surface = tok->raised;
+        out->surface.label = tok->text_dim;
+    }
+}
+
+unsigned int ns_key_led_colour(const ThemeTokens *tok, const ThemeSurface *intent,
+                               int on)
+{
+    return on ? intent->label
+              : theme_blend(tok->bg_secondary.base, tok->text_dim, 0.4);
+}
+
+unsigned int ns_key_tray_fill(const ThemeTokens *tok)
+{
+    return theme_shift_lightness(tok->bg_secondary.base, -UI_THEME_STEP);
+}
+
+unsigned int ns_key_tray_shadow(const ThemeTokens *tok)
+{
+    return theme_blend(ns_key_tray_fill(tok), 0x000000u, tok->is_dark ? 0.50 : 0.20);
 }
 
 unsigned int ns_key_focus_colour(const ThemeTokens *tok, const NsKeyColours *c)

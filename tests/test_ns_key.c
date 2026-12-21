@@ -723,3 +723,209 @@ int test_ns_key_focus_ring_contrast(void)
     ASSERT_TRUE(swapped > 0);   /* the accent key really needs the fallback */
     TEST_END();
 }
+
+/* ===========================================================================
+ * The level strip's keys (Tactile UI, task 4) -- spec section 2.
+ * ===========================================================================
+ */
+
+#define DIM_FLOOR 3.0    /* a label dimmed on purpose (text_disabled) */
+
+/* The colours ns_draw_policy / ns_draw_auto_button really draw for a cell. */
+static void cell_colours(const ThemeTokens *t, const NsKeyCell *c, NsKeyState st,
+                         NsKeyColours *out)
+{
+    if (c->dim) ns_key_dim_colours(&c->surface, t->bg_primary.base, t->is_dark, st, out);
+    else        ns_key_colours(&c->surface, t->bg_primary.base, t->is_dark, st, out);
+}
+
+static double worst_vs(unsigned int fg, const NsKeyColours *c)
+{
+    double a = theme_contrast(fg, c->face_top), b = theme_contrast(fg, c->face_bottom);
+    return a < b ? a : b;
+}
+
+static const ThemeSurface *intent_of(const ThemeTokens *t, int i)
+{
+    switch (i) {
+    case 0:  return &t->success;
+    case 1:  return &t->info;
+    case 2:  return &t->warning;
+    default: return &t->danger;
+    }
+}
+
+int test_ns_key_level_cell_surfaces(void)
+{
+    TEST_BEGIN();
+    for (int th = 0; th < NUM_UI_THEMES; th++) {
+        ThemeTokens t;
+        ui_theme_resolve(ui_theme_get(th), &t);
+        for (int i = 0; i < 4; i++) {
+            const ThemeSurface *in = intent_of(&t, i);
+            NsKeyCell c;
+            /* allowed, auto off: the latched 0.30 tint with text_main */
+            ns_key_level_cell(&t, in, 1, 0, 0, &c);
+            ASSERT_TRUE(c.latched && !c.dim);
+            ASSERT_EQ(c.surface.base, ns_key_latched_cell_face(&t, in->base));
+            ASSERT_EQ(c.surface.label, t.text_main);
+            /* allowed, auto on: the intent's solid face and label */
+            ns_key_level_cell(&t, in, 1, 1, 0, &c);
+            ASSERT_TRUE(c.latched && !c.dim);
+            ASSERT_EQ(c.surface.base, in->base);
+            ASSERT_EQ(c.surface.label, in->label);
+            /* hot: the same key, one hover step on */
+            NsKeyCell hot;
+            ns_key_level_cell(&t, in, 1, 1, 1, &hot);
+            ASSERT_TRUE(hot.latched);
+            ASSERT_EQ(hot.surface.base, c.surface.hover);
+            ASSERT_EQ(hot.surface.label, in->label);
+            /* above the ceiling: standing, raised, text_disabled, whatever auto is */
+            for (int a = 0; a < 2; a++) {
+                ns_key_level_cell(&t, in, 0, a, 0, &c);
+                ASSERT_TRUE(!c.latched && c.dim);
+                ASSERT_EQ(c.surface.base, t.raised.base);
+                ASSERT_EQ(c.surface.hover, t.raised.hover);
+                ASSERT_EQ(c.surface.label, t.text_disabled);
+            }
+            /* the Auto-approve key */
+            ns_key_auto_cell(&t, in, 1, 0, &c);
+            ASSERT_TRUE(c.latched && !c.dim);
+            ASSERT_EQ(c.surface.base, in->base);
+            ASSERT_EQ(c.surface.label, in->label);
+            ns_key_auto_cell(&t, in, 0, 0, &c);
+            ASSERT_TRUE(!c.latched && !c.dim);
+            ASSERT_EQ(c.surface.base, t.raised.base);
+            ASSERT_EQ(c.surface.label, t.text_dim);
+            /* the LED */
+            ASSERT_EQ(ns_key_led_colour(&t, in, 1), in->label);
+            ASSERT_EQ(ns_key_led_colour(&t, in, 0),
+                      theme_blend(t.bg_secondary.base, t.text_dim, 0.4));
+        }
+    }
+    TEST_END();
+}
+
+/* Every cell state x every theme x every intent: the label holds its floor on
+ * both gradient ends of the face as drawn -- 4.5 for the latched tint, the
+ * latched solid face (at rest and hot) and the Auto-approve key off, 3.0
+ * (the spec's text_disabled threshold) for a standing key above the ceiling
+ * at rest, hot and held -- and the standing key keeps its raised look (its
+ * face stays within a step of raised.base). */
+int test_ns_key_level_cell_contrast_every_state(void)
+{
+    TEST_BEGIN();
+    double worst_text = 99.0, worst_dim = 99.0;
+    for (int th = 0; th < NUM_UI_THEMES; th++) {
+        ThemeTokens t;
+        ui_theme_resolve(ui_theme_get(th), &t);
+        for (int i = 0; i < 4; i++) {
+            const ThemeSurface *in = intent_of(&t, i);
+            for (int auto_on = 0; auto_on < 2; auto_on++) {
+                for (int hot = 0; hot < 2; hot++) {
+                    NsKeyCell c; NsKeyColours k;
+                    ns_key_level_cell(&t, in, 1, auto_on, hot, &c);       /* latched */
+                    cell_colours(&t, &c, NS_KEY_LATCHED, &k);
+                    double w = worst_vs(k.label, &k);
+                    if (w < worst_text) worst_text = w;
+                    if (w < TEXT_FLOOR)
+                        printf("  theme %d intent %d auto %d hot %d latched: %.2f:1\n", th, i, auto_on, hot, w);
+                    ASSERT_TRUE(w >= TEXT_FLOOR);
+                }
+                NsKeyCell c; NsKeyColours k;
+                ns_key_level_cell(&t, in, 0, auto_on, 0, &c);             /* standing */
+                for (int st = NS_KEY_REST; st <= NS_KEY_PRESSED; st++) {
+                    cell_colours(&t, &c, (NsKeyState)st, &k);
+                    ASSERT_EQ(k.label, t.text_disabled);
+                    double w = worst_vs(k.label, &k);
+                    if (w < worst_dim) worst_dim = w;
+                    if (w < DIM_FLOOR)
+                        printf("  theme %d intent %d standing state %d: %.2f:1\n", th, i, st, w);
+                    ASSERT_TRUE(w >= DIM_FLOOR);
+                    double mean = (theme_lstar(k.face_top) + theme_lstar(k.face_bottom)) / 2.0;
+                    double d = mean - theme_lstar(t.raised.base);
+                    if (d < 0) d = -d;
+                    if (st != NS_KEY_PRESSED && d > 2.0 * UI_THEME_STEP)
+                        printf("  theme %d standing state %d: face moved %.1f L*\n", th, st, d);
+                    if (st != NS_KEY_PRESSED) ASSERT_TRUE(d <= 2.0 * UI_THEME_STEP);
+                }
+            }
+            /* the Auto-approve key */
+            NsKeyCell c; NsKeyColours k;
+            ns_key_auto_cell(&t, in, 0, 0, &c);                           /* off: standing, text_dim */
+            for (int st = NS_KEY_REST; st <= NS_KEY_PRESSED; st++) {
+                cell_colours(&t, &c, (NsKeyState)st, &k);
+                double w = worst_vs(k.label, &k);
+                if (w < worst_text) worst_text = w;
+                if (w < TEXT_FLOOR)
+                    printf("  theme %d intent %d auto key off state %d: %.2f:1\n", th, i, st, w);
+                ASSERT_TRUE(w >= TEXT_FLOOR);
+            }
+            for (int hot = 0; hot < 2; hot++) {                           /* on: latched, intent */
+                ns_key_auto_cell(&t, in, 1, hot, &c);
+                cell_colours(&t, &c, NS_KEY_LATCHED, &k);
+                double w = worst_vs(k.label, &k);
+                if (w < worst_text) worst_text = w;
+                ASSERT_TRUE(w >= TEXT_FLOOR);
+            }
+        }
+    }
+    printf("  worst level-key contrast: text %.3f:1, dim %.3f:1\n", worst_text, worst_dim);
+    TEST_END();
+}
+
+/* The LED against the key face it sits on: lit, the intent's label on the
+ * latched intent face (3:1, WCAG 1.4.11 -- it carries the "on" state next to
+ * the label); unlit, text_dim at 40% over bg_secondary on the standing raised
+ * key, which is an off indicator and is held only to being visible against
+ * the face (1.2:1) -- the on/off state is also carried by the key being
+ * latched down and by its colours. */
+int test_ns_key_led_contrast(void)
+{
+    TEST_BEGIN();
+    double worst_on = 99.0, worst_off = 99.0;
+    for (int th = 0; th < NUM_UI_THEMES; th++) {
+        ThemeTokens t;
+        ui_theme_resolve(ui_theme_get(th), &t);
+        for (int i = 0; i < 4; i++) {
+            const ThemeSurface *in = intent_of(&t, i);
+            NsKeyCell c; NsKeyColours k;
+            for (int hot = 0; hot < 2; hot++) {
+                ns_key_auto_cell(&t, in, 1, hot, &c);
+                cell_colours(&t, &c, NS_KEY_LATCHED, &k);
+                double w = worst_vs(ns_key_led_colour(&t, in, 1), &k);
+                if (w < worst_on) worst_on = w;
+                if (w < 3.0) printf("  theme %d intent %d lit LED hot %d: %.2f:1\n", th, i, hot, w);
+                ASSERT_TRUE(w >= 3.0);
+            }
+            ns_key_auto_cell(&t, in, 0, 0, &c);
+            for (int st = NS_KEY_REST; st <= NS_KEY_PRESSED; st++) {
+                cell_colours(&t, &c, (NsKeyState)st, &k);
+                double w = worst_vs(ns_key_led_colour(&t, in, 0), &k);
+                if (w < worst_off) worst_off = w;
+                if (w < 1.2) printf("  theme %d unlit LED state %d: %.2f:1\n", th, st, w);
+                ASSERT_TRUE(w >= 1.2);
+            }
+        }
+    }
+    printf("  worst LED contrast: lit %.3f:1, unlit %.3f:1\n", worst_on, worst_off);
+    TEST_END();
+}
+
+/* The tray is one UI_THEME_STEP darker than bg_secondary on every theme, and
+ * its inner shadow is darker still. */
+int test_ns_key_tray_is_a_step_darker_with_a_shadow(void)
+{
+    TEST_BEGIN();
+    for (int th = 0; th < NUM_UI_THEMES; th++) {
+        ThemeTokens t;
+        ui_theme_resolve(ui_theme_get(th), &t);
+        unsigned int fill = ns_key_tray_fill(&t), sh = ns_key_tray_shadow(&t);
+        ASSERT_EQ(fill, theme_shift_lightness(t.bg_secondary.base, -UI_THEME_STEP));
+        ASSERT_TRUE(theme_lstar(fill) < theme_lstar(t.bg_secondary.base) - 3.0);
+        ASSERT_TRUE(theme_lstar(sh) < theme_lstar(fill));
+        ASSERT_EQ(fill & 0xFF000000u, 0u);
+        ASSERT_EQ(sh & 0xFF000000u, 0u);
+    }
+    TEST_END();
+}

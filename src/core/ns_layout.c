@@ -303,7 +303,8 @@ static int policy_cell_w(const int stop_text_w[NS_POLICY_STOPS], int k, int pad_
 int ns_policy_width(const int stop_text_w[NS_POLICY_STOPS], int dpi)
 {
     int pad_sm = ns_scale(SP_SM, dpi);
-    int total = 0;
+    int gap = ns_scale(SZ_KEY_GAP, dpi);
+    int total = (NS_POLICY_STOPS - 1) * gap;
     for (int k = 0; k < NS_POLICY_STOPS; k++) {
         total += policy_cell_w(stop_text_w, k, pad_sm);
     }
@@ -318,6 +319,7 @@ void ns_policy_layout(NsRect r, const int stop_text_w[NS_POLICY_STOPS],
     memset(out, 0, sizeof(*out));
 
     int pad_sm = ns_scale(SP_SM, dpi);
+    int gap = ns_scale(SZ_KEY_GAP, dpi);
     int H = (hit_h > r.h) ? hit_h : r.h;
     int hit_top = r.y + (r.h - H) / 2;
 
@@ -333,12 +335,14 @@ void ns_policy_layout(NsRect r, const int stop_text_w[NS_POLICY_STOPS],
         if (x + w <= clip_right) {
             out->hit[k].x = x;
             out->hit[k].y = hit_top;
-            out->hit[k].w = w;
+            /* The click target runs across the gap that follows the key, so
+             * the strip has no dead column between two keys. */
+            out->hit[k].w = (k < NS_POLICY_STOPS - 1) ? w + gap : w;
             out->hit[k].h = H;
         }
-        x += w;
+        x += w + gap;
     }
-    out->total_w = x - r.x;
+    out->total_w = x - gap - r.x;
     out->clip_right = clip_right;
 }
 

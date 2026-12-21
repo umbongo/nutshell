@@ -694,6 +694,18 @@ static LRESULT CALLBACK AiChatWndProc(HWND hwnd, UINT msg,
                 return 0;
             }
             int hit_id = ai_chat_status_hit(d, mx, my);
+            if (hit_id >= 0) {
+                /* A painted key draws pressed for as long as the button is
+                 * held: ns_hover_press with capture, cleared by
+                 * WM_CAPTURECHANGED (WM_LBUTTONUP releases capture, and a
+                 * dialog the click opens takes it). The action still fires
+                 * on this down. */
+                ns_hover_press(&d->status_hover, hit_id);
+                SetCapture(hwnd);
+                RECT key_rc;
+                if (ai_chat_status_rect(d, hit_id, &key_rc))
+                    InvalidateRect(hwnd, &key_rc, FALSE);
+            }
             if (hit_id >= 0 && hit_id < NS_POLICY_STOPS) {
                 PostMessage(hwnd, WM_COMMAND,
                             MAKEWPARAM(IDC_CHAT_POLICY_ALLOW_BASE + hit_id, 0), 0);
@@ -712,10 +724,20 @@ static LRESULT CALLBACK AiChatWndProc(HWND hwnd, UINT msg,
             ReleaseCapture();
             return 0;
         }
+        if (d && d->status_hover.pressed_id >= 0) {
+            ReleaseCapture();   /* WM_CAPTURECHANGED clears the held key */
+            return 0;
+        }
         break;
 
     case WM_CAPTURECHANGED:
-        if (d) d->sash_dragging = 0;
+        if (d) {
+            d->sash_dragging = 0;
+            NsHoverChange rel = ns_hover_release(&d->status_hover);
+            RECT key_rc;
+            if (rel.changed && ai_chat_status_rect(d, rel.old_id, &key_rc))
+                InvalidateRect(hwnd, &key_rc, FALSE);
+        }
         break;
 
     case WM_COMMAND:

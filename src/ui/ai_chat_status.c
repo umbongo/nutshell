@@ -325,7 +325,7 @@ void ai_chat_status_tools_update(AiChatData *d)
 }
 
 /* Paint the status line: bg_secondary fill with a border rule on top, the
- * policy control, and the context meter + used/limit numbers. */
+ * level strip in its tray, the Auto-approve key, and the context meter + used/limit numbers. */
 void ai_chat_paint_status_line(AiChatData *d, HDC hdc)
 {
     const ThemeTokens *tok = ns_tokens();
@@ -347,8 +347,11 @@ void ai_chat_paint_status_line(AiChatData *d, HDC hdc)
     {
         int hot = d->status_hover.hot_id;
         int hover_stop = (hot >= 0 && hot < NS_POLICY_STOPS) ? hot : -1;
-        ns_draw_policy(hdc, &sp.pl, d->approval_q.policy, sp.sl.compact,
-                       hover_stop, tok, cap_font, d->dpi);
+        int press = d->status_hover.pressed_id;
+        int press_stop = (press >= 0 && press < NS_POLICY_STOPS) ? press : -1;
+        ns_draw_policy(hdc, &sp.sl.tray, &sp.pl, d->approval_q.policy,
+                       sp.sl.compact, hover_stop, press_stop, tok, cap_font,
+                       d->dpi);
         /* Tier 5 lets the button sit partly left of a row narrower than it
          * is: clip to the row so it never paints over the panel's edge. The
          * hit test keeps the layout's rect. */
@@ -356,8 +359,8 @@ void ai_chat_paint_status_line(AiChatData *d, HDC hdc)
         IntersectClipRect(hdc, status_rc.left, status_rc.top,
                           status_rc.right, status_rc.bottom);
         ns_draw_auto_button(hdc, &sp.sl.auto_btn, d->approval_q.policy,
-                            sp.sl.compact, hot == STATUS_HIT_AUTO, tok,
-                            cap_font, d->dpi);
+                            sp.sl.compact, hot == STATUS_HIT_AUTO,
+                            press == STATUS_HIT_AUTO, tok, cap_font, d->dpi);
         if (saved_dc) RestoreDC(hdc, saved_dc);
     }
 

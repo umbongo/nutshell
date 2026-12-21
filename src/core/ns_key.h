@@ -73,6 +73,13 @@ typedef struct {
 void ns_key_colours(const ThemeSurface *surf, unsigned int on_colour,
                     int is_dark, NsKeyState s, NsKeyColours *out);
 
+/* The same for a label that is dimmed on purpose (text_disabled on a key that
+ * stands above the level ceiling): the label needs 3:1, not 4.5:1 (the floor
+ * FLOOR_DIM of tests/test_theme_contrast.c).  Fitting is as ns_key_colours();
+ * the label is surf->label.  NS_KEY_DISABLED is the same safe fallback. */
+void ns_key_dim_colours(const ThemeSurface *surf, unsigned int on_colour,
+                        int is_dark, NsKeyState s, NsKeyColours *out);
+
 /* The same for an icon-only key (Send, Stop, the microphone): the glyph needs
  * 3:1 (WCAG 1.4.11), not 4.5:1, and is white (0xFFFFFF) wherever white reaches 3:1
  * against surf->base, so the chat colours and today's white glyph stay.
@@ -105,6 +112,47 @@ void ns_key_surface_with_label(unsigned int base, unsigned int label,
  * 0x00RRGGBB, not a COLORREF.  text_main reads at 4.5:1 or better on it on
  * every theme (test_ns_key_latched_cell_label_contrast). */
 unsigned int ns_key_latched_cell_face(const ThemeTokens *tok, unsigned int intent);
+
+/* One key of the AI panel's level strip or its Auto-approve key
+ * (docs/superpowers/specs/2026-12-21-tactile-ui-design.md section 2): the
+ * surface to pass to ns_draw_key and how.  `latched` keys are drawn
+ * NS_KEY_LATCHED whatever the pointer does; the others stand and take
+ * REST / HOVER / PRESSED.  `dim` marks a label held to 3:1 instead of 4.5:1:
+ * draw it with ns_key_dim_colours (NS_KEY_KIND_DIM in ns_draw.h). */
+typedef struct {
+    ThemeSurface surface;
+    int latched;
+    int dim;
+} NsKeyCell;
+
+/* A level cell.  `intent` is the cell's intent surface (success for Read,
+ * info for Unknown, warning for Write, danger for Critical).  `allowed` is
+ * "this cell's level is at or below the ceiling".
+ *   allowed, !auto_on: latched, the 0.30 tint face (ns_key_latched_cell_face)
+ *                      with the label text_main;
+ *   allowed,  auto_on: latched, the intent's own face and label;
+ *   above the ceiling: standing, a `raised` key with the label text_disabled
+ *                      (dim: 3:1).
+ * `hot` brightens a latched cell's face by its surface's hover step (a
+ * standing key brightens through NS_KEY_HOVER). */
+void ns_key_level_cell(const ThemeTokens *tok, const ThemeSurface *intent,
+                       int allowed, int auto_on, int hot, NsKeyCell *out);
+
+/* The Auto-approve key.  On: latched, the ceiling's intent face and label.
+ * Off: standing, a `raised` key with the label text_dim (4.5:1). */
+void ns_key_auto_cell(const ThemeTokens *tok, const ThemeSurface *intent,
+                      int on, int hot, NsKeyCell *out);
+
+/* The Auto-approve key's LED dot (SZ_LED): lit (on), the intent's label
+ * colour, which reads at 3:1 or better on the latched face; unlit (off),
+ * text_dim blended 40% over tok->bg_secondary.base. */
+unsigned int ns_key_led_colour(const ThemeTokens *tok, const ThemeSurface *intent,
+                               int on);
+
+/* The recessed tray the level keys sit in: one UI_THEME_STEP darker than
+ * tok->bg_secondary.base, with a 1 px inner shadow along its top edge. */
+unsigned int ns_key_tray_fill(const ThemeTokens *tok);
+unsigned int ns_key_tray_shadow(const ThemeTokens *tok);
 
 /* The keyboard-focus ring colour on a key drawn with `c`: tok->focus when it
  * reaches 3:1 (WCAG 1.4.11) against both ends of the face, else c->label,

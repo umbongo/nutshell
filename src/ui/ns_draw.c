@@ -294,10 +294,10 @@ static void key_paint(HDC hdc, int w, int h, const ThemeTokens *tokens,
     }
 }
 
-void ns_draw_key(HDC hdc, const RECT *rc, const ThemeTokens *tokens,
-                 const ThemeSurface *surface, NsKeyKind kind,
-                 unsigned int on_colour, NsKeyState state, int focused,
-                 const char *label, HFONT font, int dpi)
+void ns_draw_key_r(HDC hdc, const RECT *rc, const ThemeTokens *tokens,
+                   const ThemeSurface *surface, NsKeyKind kind,
+                   unsigned int on_colour, NsKeyState state, int focused,
+                   const char *label, HFONT font, int dpi, int radius_px)
 {
     if (!hdc || !rc || !tokens || !surface) return;
 
@@ -306,6 +306,8 @@ void ns_draw_key(HDC hdc, const RECT *rc, const ThemeTokens *tokens,
         ns_key_disabled_colours(tokens, &c);
     else if (kind == NS_KEY_KIND_ICON)
         ns_key_icon_colours(surface, on_colour, tokens->is_dark, state, &c);
+    else if (kind == NS_KEY_KIND_DIM)
+        ns_key_dim_colours(surface, on_colour, tokens->is_dark, state, &c);
     else
         ns_key_colours(surface, on_colour, tokens->is_dark, state, &c);
 
@@ -318,7 +320,7 @@ void ns_draw_key(HDC hdc, const RECT *rc, const ThemeTokens *tokens,
     ns_key_geom(local, dpi, state, &geo);
     if (geo.face.h <= 0 || geo.face.w <= 0) return;
 
-    int radius = ns_scale(R_CTRL, dpi);
+    int radius = radius_px > 0 ? radius_px : ns_scale(R_CTRL, dpi);
     if (radius > geo.face.h / 2) radius = geo.face.h / 2;
 
     /* Paint into a memory DC seeded with what is behind the key, then blit
@@ -339,6 +341,15 @@ void ns_draw_key(HDC hdc, const RECT *rc, const ThemeTokens *tokens,
     SelectObject(mem, old_bmp);
     DeleteObject(bmp);
     DeleteDC(mem);
+}
+
+void ns_draw_key(HDC hdc, const RECT *rc, const ThemeTokens *tokens,
+                 const ThemeSurface *surface, NsKeyKind kind,
+                 unsigned int on_colour, NsKeyState state, int focused,
+                 const char *label, HFONT font, int dpi)
+{
+    ns_draw_key_r(hdc, rc, tokens, surface, kind, on_colour, state, focused,
+                  label, font, dpi, 0);
 }
 
 /* ── Icon key ───────────────────────────────────────────────────────── */
@@ -495,109 +506,113 @@ static const ThemeSurface *policy_intent(const ThemeTokens *tokens, int allowed)
     }
 }
 
-void ns_draw_policy(HDC hdc, const NsPolicyLayout *l, CmdPolicy policy,
-                    int compact, int hover_stop, const ThemeTokens *tokens,
-                    HFONT font, int dpi)
+/* The tray's rounded fill, one step darker than the row, with a 1 px inner
+ * shadow along its top edge. */
+static void policy_tray_paint(HDC hdc, const NsRect *tray,
+                              const ThemeTokens *tokens, int dpi)
 {
-    if (!hdc || !l || !tokens) return;
+    RECT tr = { tray->x, tray->y, tray->x + tray->w, tray->y + tray->h };
+    int radius = ns_scale(R_CARD, dpi);
+    ns_draw_round_fill(hdc, &tr, radius, NS_CR(ns_key_tray_fill(tokens)), 255);
+    if (tray->w > 2 * radius) {
+        RECT sh = { tr.left + radius, tr.top, tr.right - radius,
+                    tr.top + STROKE_HAIRLINE };
+        HBRUSH br = CreateSolidBrush(NS_CR(ns_key_tray_shadow(tokens)));
+        FillRect(hdc, &sh, br);
+        DeleteObject(br);
+    }
+}
+
+void ns_draw_policy(HDC hdc, const NsRect *tray, const NsPolicyLayout *l,
+                    CmdPolicy policy, int compact, int hover_stop,
+                    int press_stop, const ThemeTokens *tokens, HFONT font,
+                    int dpi)
+{
+    if (!hdc || !tray || !l || !tokens) return;
     if (l->total_w <= 0 || l->cell[0].h <= 0) return;
     cmd_policy_clamp(&policy);
     int auto_on = cmd_policy_auto_on(policy);
 
     const ThemeSurface *intent = policy_intent(tokens, policy.allowed);
-    COLORREF surface = NS_CR(tokens->bg_secondary.base);
     int left = l->cell[0].x, top = l->cell[0].y;
     int right = left + l->total_w, bottom = top + l->cell[0].h;
     int clip_r = (l->clip_right < right) ? l->clip_right : right;
     if (clip_r <= left) return;               /* wholly under the button */
-    int radius = ns_type_pill(l->cell[0].h);
+    unsigned int tray_fill = ns_key_tray_fill(tokens);
 
-    /* Fills and labels: inside the clip AND the pill's rounded outline, so
-     * plain rect fills give rounded ends without a gap at the joins. */
+    /* The tray and the keys paint inside the clip, so a key the Auto-approve
+     * button covers in part never paints under it. */
     int saved = SaveDC(hdc);
+    IntersectClipRect(hdc, tray->x, tray->y, l->clip_right, tray->y + tray->h);
+    policy_tray_paint(hdc, tray, tokens, dpi);
     IntersectClipRect(hdc, left, top, clip_r, bottom);
-    HRGN pill = CreateRoundRectRgn(left, top, right + 1, bottom + 1,
-                                   2 * radius, 2 * radius);
-    if (pill) {
-        ExtSelectClipRgn(hdc, pill, RGN_AND);
-        DeleteObject(pill);
-    }
-    HFONT old_font = font ? (HFONT)SelectObject(hdc, font) : NULL;
-    int old_bk = SetBkMode(hdc, TRANSPARENT);
 
     for (int k = 0; k < NS_POLICY_STOPS; k++) {
         if (l->cell[k].w <= 0) continue;
-        int hot = (hover_stop == k);
-        COLORREF fill_cr, label_cr;
-        if (k <= policy.allowed && auto_on) {
-            fill_cr  = hot ? NS_CR(intent->hover) : NS_CR(intent->base);
-            label_cr = NS_CR(intent->label);
-        } else if (k <= policy.allowed) {
-            fill_cr  = rgb_alpha(NS_CR(intent->base), surface,
-                                 hot ? 0.30f : 0.18f);
-            label_cr = NS_CR(tokens->text_main);
-        } else {
-            fill_cr  = hot ? NS_CR(tokens->bg_secondary.hover) : surface;
-            label_cr = NS_CR(tokens->text_disabled);
-        }
+        int pressed = (press_stop == k);
+        int hot = (hover_stop == k) && !pressed;
+        NsKeyCell c;
+        ns_key_level_cell(tokens, intent, k <= policy.allowed, auto_on, hot, &c);
+        NsKeyState st = c.latched ? NS_KEY_LATCHED
+                      : pressed   ? NS_KEY_PRESSED
+                      : hot       ? NS_KEY_HOVER : NS_KEY_REST;
         RECT rc = { l->cell[k].x, l->cell[k].y,
                     l->cell[k].x + l->cell[k].w,
                     l->cell[k].y + l->cell[k].h };
-        HBRUSH br = CreateSolidBrush(fill_cr);
-        FillRect(hdc, &rc, br);
-        DeleteObject(br);
-        COLORREF old_tc = SetTextColor(hdc, label_cr);
-        draw_utf8_text(hdc, &rc,
-                       compact ? cmd_policy_stop_short(k) : cmd_policy_stop_label(k),
-                       DT_CENTER | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX);
-        SetTextColor(hdc, old_tc);
+        ns_draw_key(hdc, &rc, tokens, &c.surface,
+                    c.dim ? NS_KEY_KIND_DIM : NS_KEY_KIND_TEXT, tray_fill, st, 0,
+                    compact ? cmd_policy_stop_short(k) : cmd_policy_stop_label(k),
+                    font, dpi);
     }
-    SetBkMode(hdc, old_bk);
-    if (old_font) SelectObject(hdc, old_font);
-    RestoreDC(hdc, saved);
-
-    /* The outline, clipped on the button side only (the round region would
-     * halve the antialiased stroke): a cut pill ends at the clip, an uncovered
-     * one is padded a pixel each side so the hairline of its round ends
-     * is not shaved. */
-    saved = SaveDC(hdc);
-    IntersectClipRect(hdc, left - 1, top - 1,
-                      clip_r < right ? clip_r : right + 1, bottom + 1);
-    RECT outer = { left, top, right, bottom };
-    ns_draw_round_stroke(hdc, &outer, radius, NS_CR(tokens->border),
-                         ns_scale(STROKE_HAIRLINE, dpi));
     RestoreDC(hdc, saved);
 }
 
 void ns_draw_auto_button(HDC hdc, const NsRect *r, CmdPolicy policy,
-                         int compact, int hover, const ThemeTokens *tokens,
-                         HFONT font, int dpi)
+                         int compact, int hover, int pressed,
+                         const ThemeTokens *tokens, HFONT font, int dpi)
 {
     if (!hdc || !r || !tokens || r->w <= 0 || r->h <= 0) return;
     cmd_policy_clamp(&policy);
     int on = cmd_policy_auto_on(policy);
     const ThemeSurface *intent = policy_intent(tokens, policy.allowed);
 
-    RECT rc = { r->x, r->y, r->x + r->w, r->y + r->h };
-    int radius = ns_type_pill(r->h);
-    COLORREF fill_cr, label_cr;
-    if (on) {
-        fill_cr  = hover ? NS_CR(intent->hover) : NS_CR(intent->base);
-        label_cr = NS_CR(intent->label);
-    } else {
-        fill_cr  = hover ? NS_CR(tokens->bg_secondary.hover)
-                         : NS_CR(tokens->bg_secondary.base);
-        label_cr = NS_CR(tokens->text_dim);
-    }
-    ns_draw_round_fill(hdc, &rc, radius, fill_cr, 255);
-    if (!on)
-        ns_draw_round_stroke(hdc, &rc, radius, NS_CR(tokens->border),
-                             ns_scale(STROKE_HAIRLINE, dpi));
+    NsKeyCell c;
+    ns_key_auto_cell(tokens, intent, on, hover && !pressed, &c);
+    NsKeyState st = c.latched ? NS_KEY_LATCHED
+                  : pressed   ? NS_KEY_PRESSED
+                  : hover     ? NS_KEY_HOVER : NS_KEY_REST;
 
+    RECT rc = { r->x, r->y, r->x + r->w, r->y + r->h };
+    NsRect local = { 0, 0, r->w, r->h };
+    NsKeyGeom geo;
+    ns_key_geom(local, dpi, st, &geo);
+    if (geo.face.w <= 0 || geo.face.h <= 0) return;
+
+    /* A pill: the radius is half the face. */
+    ns_draw_key_r(hdc, &rc, tokens, &c.surface, NS_KEY_KIND_TEXT,
+                  tokens->bg_secondary.base, st, 0, NULL, font, dpi,
+                  ns_type_pill(geo.face.h));
+
+    /* The LED, SP_SM from the face's left edge, then the label SP_XS after
+     * it; both on the face (a latched key's face sits a lip lower). */
+    int led = ns_scale(SZ_LED, dpi);
+    int pad_sm = ns_scale(SP_SM, dpi);
+    int pad_xs = ns_scale(SP_XS, dpi);
+    RECT dot;
+    dot.left   = rc.left + geo.face.x + pad_sm;
+    dot.top    = rc.top + geo.face.y + (geo.face.h - led) / 2;
+    dot.right  = dot.left + led;
+    dot.bottom = dot.top + led;
+    ns_draw_round_fill(hdc, &dot, led / 2,
+                       NS_CR(ns_key_led_colour(tokens, intent, on)), 255);
+
+    RECT text = { dot.right + pad_xs, rc.top + geo.face.y,
+                  rc.left + geo.face.x + geo.face.w - pad_sm,
+                  rc.top + geo.face.y + geo.face.h };
     HFONT old_font = font ? (HFONT)SelectObject(hdc, font) : NULL;
     int old_bk = SetBkMode(hdc, TRANSPARENT);
-    COLORREF old_tc = SetTextColor(hdc, label_cr);
-    draw_utf8_text(hdc, &rc, cmd_policy_auto_label(compact),
+    COLORREF old_tc = SetTextColor(hdc, NS_CR(c.surface.label));
+    draw_utf8_text(hdc, &text, cmd_policy_auto_label(compact),
                    DT_CENTER | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX);
     SetTextColor(hdc, old_tc);
     SetBkMode(hdc, old_bk);
