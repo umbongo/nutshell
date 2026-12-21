@@ -27,7 +27,7 @@ Every button in `src/ui` is drawn as a key. A key has four parts:
 | State | Drawing |
 |---|---|
 | Rest | Face, highlight, lip and shadow. |
-| Hover | The face moves by the surface's own hover step (`hover` minus `base`): lighter on dark themes, darker on light themes. |
+| Hover | The face moves by the surface's own hover step (`hover` minus `base`), which always moves away from the label. For neutral surfaces that is lighter on dark themes and darker on light themes; a filled surface with a light label gets darker. |
 | Pressed or latched | The face moves down by the lip's height, the gradient turns over (darker at the top), and the lip and shadow are gone. **Pressed is darker on every theme**, unlike today's dark themes, where it steps lighter. |
 | Disabled | Flat `bg_secondary` with a hairline `border`, no lip, label `text_disabled`. |
 | Keyboard focus | A `STROKE_RULE` ring in `tokens->focus` drawn on the face's edge, inside the key's rect. No offset ring: an owner-drawn button is a child window, and it has no room outside its rect. |

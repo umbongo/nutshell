@@ -40,37 +40,45 @@ void ns_key_geom(NsRect r, int dpi, NsKeyState s, NsKeyGeom *out);
 typedef struct {
     unsigned int face_top, face_bottom;
     unsigned int highlight, lip, shadow;
-    unsigned int border;   /* the disabled key's hairline; 0 in every other state */
+    int has_border;        /* 1 only for the disabled key (0 is black, so a value alone cannot mean "none") */
+    unsigned int border;   /* the disabled key's hairline; meaningful only when has_border */
     unsigned int label;
 } NsKeyColours;
 
 /* The key colours for a text key: `surf` sitting on `on_colour`, in state
- * `s` (REST, HOVER, PRESSED or LATCHED; NS_KEY_DISABLED is not drawn from a
- * surface -- use ns_key_disabled_colours(); passed here it gives the rest
- * colours).  The label is always surf->label and never changes.  It must
- * reach 4.5:1 on both ends of the face, in every state, and the face is
- * fitted to make that so:
+ * `s` (REST, HOVER, PRESSED or LATCHED).  NS_KEY_DISABLED passed here is
+ * only a safe fallback: a flat face of surf->disabled (highlight, lip and
+ * shadow equal to it, no border) with the label blended halfway toward the
+ * face, so a live-looking key can never be produced.  Callers that have
+ * ThemeTokens should use ns_key_disabled_colours(), the real disabled look.
+ * The label is always surf->label and never changes.  It must reach 4.5:1 on both ends
+ * of the face, in every state, and the face is fitted to make that so:
  *   1. Rest starts as the full gradient around surf->base (top +5 L*,
  *      bottom -4 L*).  If the label fails on an end, the end nearer the
- *      label is pulled back toward the base in 0.5 L* steps (the other end
- *      keeps its full span), at most to the flat base.
+ *      label is pulled back toward the base in 0.5 L* steps until it
+ *      stops at the base itself; the far end keeps its full span.
  *   2. Only when the flat base itself fails does the whole face slide, away
  *      from the label, to the nearest centre where that narrowing succeeds.
  *   3. If nothing reaches the floor (a contrived surface), the attempt with
- *      the best worst-end contrast is used -- never merely the last one.
+ *      the best worst-end contrast is used (defensive: the search only
+ *      moves away from the label, so that is normally the last attempt).
  * Hover is the fitted rest face moved by the surface's own hover step,
  * L*(surf->hover) - L*(surf->base); it is refitted around surf->hover only
- * when a channel clamp then breaks the floor.  Pressed and latched are the
- * flipped rest face (darker at the top) dropped further, darker than rest on
- * every theme. */
+ * when that move breaks the floor: a channel clamp, or a neutral surface
+ * whose hover moves toward its label.  Pressed and latched are the flipped
+ * rest face (darker at the top) dropped further.  Pressed is at least 2 L*
+ * darker than rest on every shipped surface (tested); on an arbitrary
+ * surface the label's floor can leave less room, so the gap is relaxed
+ * before the face is flattened, and a very narrow span may still flatten. */
 void ns_key_colours(const ThemeSurface *surf, unsigned int on_colour,
                     int is_dark, NsKeyState s, NsKeyColours *out);
 
-/* The same for an icon-only key (Send, Stop): the glyph needs 3:1 (WCAG
- * 1.4.11), not 4.5:1, and is white (0xFFFFFF) wherever white reaches 3:1
+/* The same for an icon-only key (Send, Stop, the microphone): the glyph needs
+ * 3:1 (WCAG 1.4.11), not 4.5:1, and is white (0xFFFFFF) wherever white reaches 3:1
  * against surf->base, so the chat colours and today's white glyph stay.
  * Where white cannot, the glyph is surf->label.  Hover and pressed step away
- * from the glyph.  Fitting is as ns_key_colours(). */
+ * from the glyph whenever it is white, whatever surf->label is.  Fitting is
+ * as ns_key_colours(); NS_KEY_DISABLED is the same safe fallback. */
 void ns_key_icon_colours(const ThemeSurface *surf, unsigned int on_colour,
                          int is_dark, NsKeyState s, NsKeyColours *out);
 

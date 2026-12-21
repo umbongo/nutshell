@@ -93,13 +93,13 @@ Tasks run one at a time, in the one checkout.
 - Geometry at 96, 144 and 192 DPI, at rest and pressed. The face plus depth equals `r.h`, and pressed moves the face down by the lip exactly.
 - The face top is lighter than the face bottom at rest, and the order flips when pressed.
 - Pressed is darker than rest, on all four themes.
-- The label reaches at least 4.5:1 against the face top and bottom, at rest, hover and pressed, for every theme and every surface listed in spec §1. That includes the chat `send_btn` / `stop_btn` colours wrapped as surfaces.
+- A text label reaches at least 4.5:1 against the face top and bottom, at rest, hover and pressed, for every theme and every text surface listed in spec §1. The icon keys on `send_btn` / `stop_btn` reach 3:1 (spec §1, "Icon-only keys").
 
 ## Task 2: owner-drawn buttons become keys (spec §1, "Which buttons", "Geometry")
 
 **Files:**
 - `src/ui/ns_draw.c` and `src/ui/ns_draw.h`:
-  - Add `ns_draw_key(hdc, rect, surface, on_colour, state, focused, label, font, dpi)`. It draws a GDI+ gradient face clipped to its rounded rect, the highlight, the lip and the shadow, and the focus ring on the face's edge in `tokens->focus`.
+  - Add `ns_draw_key(hdc, rect, tokens, surface, kind, on_colour, state, focused, label, font, dpi)`. `kind` is text or icon: text takes its colours from `ns_key_colours`, icon from `ns_key_icon_colours`. The disabled state always takes `ns_key_disabled_colours(tokens)` and draws its border. It draws a GDI+ gradient face clipped to its rounded rect, the highlight, the lip and the shadow, and the focus ring on the face's edge in `tokens->focus`.
   - Turn `ns_draw_button` into a wrapper around it.
   - Remove `ns_draw_segmented`, which has no callers.
 - `src/ui/themed_button.h`.

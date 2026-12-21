@@ -5231,7 +5231,12 @@ int test_ns_key_surface_from_steps_away_from_label(void);
 int test_ns_key_latched_cell_label_contrast(void);
 int test_ns_key_fit_failure_uses_best_attempt(void);
 int test_ns_key_hover_is_visible_everywhere(void);
-int test_ns_key_face_keeps_the_hue(void);
+int test_ns_key_face_hue_not_shifted_by_clamping(void);
+int test_ns_key_face_keeps_cielab_hue(void);
+int test_ns_key_hover_direction_follows_surface(void);
+int test_ns_key_disabled_state_is_safe_from_surfaces(void);
+int test_ns_key_has_border_only_when_disabled(void);
+int test_ns_key_pressed_relaxes_gap_before_flattening(void);
 int test_ns_key_face_stays_near_base(void);
 int test_ns_key_icon_keys_keep_chat_colours(void);
 /* test_ns_layout.c */
@@ -11195,7 +11200,12 @@ int main(void) {
     failed += test_ns_key_latched_cell_label_contrast();
     failed += test_ns_key_fit_failure_uses_best_attempt();
     failed += test_ns_key_hover_is_visible_everywhere();
-    failed += test_ns_key_face_keeps_the_hue();
+    failed += test_ns_key_face_hue_not_shifted_by_clamping();
+    failed += test_ns_key_face_keeps_cielab_hue();
+    failed += test_ns_key_hover_direction_follows_surface();
+    failed += test_ns_key_disabled_state_is_safe_from_surfaces();
+    failed += test_ns_key_has_border_only_when_disabled();
+    failed += test_ns_key_pressed_relaxes_gap_before_flattening();
     failed += test_ns_key_face_stays_near_base();
     failed += test_ns_key_icon_keys_keep_chat_colours();
 

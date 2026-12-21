@@ -38,6 +38,22 @@ static int collect_surfaces(const ThemeTokens *t, Surf *out, ThemeSurface *chat)
     return n;
 }
 
+/* The shipped surfaces plus the four latched level cells (text_main label on
+ * ns_key_latched_cell_face), the latched policy cells.  `store` holds 6. */
+static int collect_with_cells(const ThemeTokens *t, Surf *out, ThemeSurface *store)
+{
+    static const char *nm[4] = { "cell_success", "cell_warning", "cell_danger", "cell_info" };
+    unsigned int intent[4];
+    int n = collect_surfaces(t, out, store);
+    intent[0] = t->success.base; intent[1] = t->warning.base;
+    intent[2] = t->danger.base;  intent[3] = t->info.base;
+    for (int i = 0; i < 4; i++) {
+        ns_key_surface_with_label(ns_key_latched_cell_face(t, intent[i]), t->text_main, t, &store[2 + i]);
+        out[n++] = (Surf){ nm[i], &store[2 + i], 0 };
+    }
+    return n;
+}
+
 static void colours(const Surf *sv, const ThemeTokens *t, NsKeyState st, NsKeyColours *c)
 {
     if (sv->icon) ns_key_icon_colours(sv->s, t->bg_primary.base, t->is_dark, st, c);
@@ -202,9 +218,9 @@ int test_ns_key_face_gradient_order(void)
 {
     TEST_BEGIN();
     for (int th = 0; th < NUM_UI_THEMES; th++) {
-        ThemeTokens t; ThemeSurface chat[2]; Surf sv[8];
+        ThemeTokens t; ThemeSurface chat[6]; Surf sv[12];
         ui_theme_resolve(ui_theme_get(th), &t);
-        int n = collect_surfaces(&t, sv, chat);
+        int n = collect_with_cells(&t, sv, chat);
         for (int i = 0; i < n; i++) {
             NsKeyColours rest, pr;
             colours(&sv[i], &t, NS_KEY_REST, &rest);
@@ -228,9 +244,9 @@ int test_ns_key_pressed_darker_than_rest_all_themes(void)
     TEST_BEGIN();
     double min_gap = 99.0; char where[64] = "";
     for (int th = 0; th < NUM_UI_THEMES; th++) {
-        ThemeTokens t; ThemeSurface chat[2]; Surf sv[8];
+        ThemeTokens t; ThemeSurface chat[6]; Surf sv[12];
         ui_theme_resolve(ui_theme_get(th), &t);
-        int n = collect_surfaces(&t, sv, chat);
+        int n = collect_with_cells(&t, sv, chat);
         for (int i = 0; i < n; i++) {
             NsKeyColours rest, pr, la;
             colours(&sv[i], &t, NS_KEY_REST, &rest);
@@ -322,17 +338,23 @@ int test_ns_key_face_stays_near_base(void)
             colours(&sv[i], &t, NS_KEY_REST, &c);
             double drift = dabs(face_mean_lstar(&c) - theme_lstar(sv[i].s->base));
             if (drift > worst) { worst = drift; snprintf(where, sizeof where, "theme %d %s", th, sv[i].name); }
-            if (!(drift <= UI_THEME_STEP))
+            /* text surfaces stay within 3 L* at rest (the pre-fix slide drifted
+             * about 4.5); icon surfaces, fitted to 3:1, within one step */
+            double bound = sv[i].icon ? UI_THEME_STEP : 3.0;
+            if (!(drift <= bound))
                 printf("  theme %d %s: rest face mean %.2f vs base %.2f\n", th, sv[i].name,
                        face_mean_lstar(&c), theme_lstar(sv[i].s->base));
-            ASSERT_TRUE(drift <= UI_THEME_STEP);
+            ASSERT_TRUE(drift <= bound);
         }
     }
     printf("  largest rest drift from base: %.3f L* (%s)\n", worst, where);
     TEST_END();
 }
 
-int test_ns_key_face_keeps_the_hue(void)
+/* Guards against channel clamping shifting the hue: theme_shift_lightness()
+ * rescales linear light, so only a clamp (or rounding) can move it.  Measured
+ * in the same linear-light HSV space. */
+int test_ns_key_face_hue_not_shifted_by_clamping(void)
 {
     TEST_BEGIN();
     static const NsKeyState st[3] = { NS_KEY_REST, NS_KEY_HOVER, NS_KEY_PRESSED };
@@ -359,6 +381,164 @@ int test_ns_key_face_keeps_the_hue(void)
     }
     ASSERT_TRUE(checked > 0);
     printf("  largest hue change: %.3f deg (%s)\n", worst, where);
+    TEST_END();
+}
+
+/* CIE L*a*b* (D65) of an sRGB colour. */
+static void lab_of(unsigned int c, double *L, double *a, double *b)
+{
+    double r = lin((c >> 16) & 0xFF), g = lin((c >> 8) & 0xFF), bl = lin(c & 0xFF);
+    double x = (0.4124564 * r + 0.3575761 * g + 0.1804375 * bl) / 0.95047;
+    double y = 0.2126729 * r + 0.7151522 * g + 0.0721750 * bl;
+    double z = (0.0193339 * r + 0.1191920 * g + 0.9503041 * bl) / 1.08883;
+    double fx = x > 0.008856 ? cbrt(x) : 7.787 * x + 16.0 / 116.0;
+    double fy = y > 0.008856 ? cbrt(y) : 7.787 * y + 16.0 / 116.0;
+    double fz = z > 0.008856 ? cbrt(z) : 7.787 * z + 16.0 / 116.0;
+    *L = 116.0 * fy - 16.0; *a = 500.0 * (fx - fy); *b = 200.0 * (fy - fz);
+}
+
+static double lab_chroma(unsigned int c)
+{
+    double L, a, b; lab_of(c, &L, &a, &b);
+    return sqrt(a * a + b * b);
+}
+
+static double lab_hue_diff(unsigned int p, unsigned int q)
+{
+    double L, a1, b1, a2, b2, d;
+    lab_of(p, &L, &a1, &b1); lab_of(q, &L, &a2, &b2);
+    d = dabs(atan2(b1, a1) - atan2(b2, a2)) * 180.0 / 3.14159265358979323846;
+    return d > 180.0 ? 360.0 - d : d;
+}
+
+int test_ns_key_face_keeps_cielab_hue(void)
+{
+    TEST_BEGIN();
+    static const NsKeyState st[3] = { NS_KEY_REST, NS_KEY_HOVER, NS_KEY_PRESSED };
+    double worst = 0.0; char where[64] = ""; int checked = 0;
+    for (int th = 0; th < NUM_UI_THEMES; th++) {
+        ThemeTokens t; ThemeSurface chat[6]; Surf sv[12];
+        ui_theme_resolve(ui_theme_get(th), &t);
+        int n = collect_with_cells(&t, sv, chat);
+        for (int i = 0; i < n; i++) {
+            if (lab_chroma(sv[i].s->base) < 15.0) continue;
+            for (int k = 0; k < 3; k++) {
+                NsKeyColours c;
+                colours(&sv[i], &t, st[k], &c);
+                double d1 = lab_hue_diff(c.face_top, sv[i].s->base);
+                double d2 = lab_hue_diff(c.face_bottom, sv[i].s->base);
+                double d = d1 > d2 ? d1 : d2;
+                checked++;
+                if (d > worst) { worst = d; snprintf(where, sizeof where, "theme %d %s state %d", th, sv[i].name, k); }
+                if (!(d <= 6.0))
+                    printf("  theme %d %s state %d: CIELAB hue off by %.2f deg\n", th, sv[i].name, k, d);
+                ASSERT_TRUE(d <= 6.0);
+            }
+        }
+    }
+    ASSERT_TRUE(checked > 0);
+    printf("  largest CIELAB hue change: %.3f deg (%s), %d faces checked\n", worst, where, checked);
+    TEST_END();
+}
+
+/* The hover face moves the same way the surface's own hover does. */
+int test_ns_key_hover_direction_follows_surface(void)
+{
+    TEST_BEGIN();
+    for (int th = 0; th < NUM_UI_THEMES; th++) {
+        ThemeTokens t; ThemeSurface chat[6]; Surf sv[12];
+        ui_theme_resolve(ui_theme_get(th), &t);
+        int n = collect_with_cells(&t, sv, chat);
+        for (int i = 0; i < n; i++) {
+            NsKeyColours rest, hov;
+            colours(&sv[i], &t, NS_KEY_REST, &rest);
+            colours(&sv[i], &t, NS_KEY_HOVER, &hov);
+            double face = face_mean_lstar(&hov) - face_mean_lstar(&rest);
+            /* an icon key with a white glyph steps away from white (darker) */
+            int white_glyph = sv[i].icon && theme_contrast(0xFFFFFFu, sv[i].s->base) >= ICON_FLOOR;
+            double want = white_glyph ? -1.0
+                        : theme_lstar(sv[i].s->hover) - theme_lstar(sv[i].s->base);
+            if ((face > 0) != (want > 0) || face == 0.0 || want == 0.0)
+                printf("  theme %d %s: hover face %+.2f, surface hover %+.2f\n", th, sv[i].name, face, want);
+            ASSERT_TRUE(face != 0.0 && want != 0.0);
+            ASSERT_TRUE((face > 0) == (want > 0));
+        }
+    }
+    TEST_END();
+}
+
+/* ns_key_colours / ns_key_icon_colours given NS_KEY_DISABLED must not give a
+ * live-looking key: a flat face of surf->disabled, no highlight/lip/shadow
+ * difference, no border, label dimmed toward the face. */
+int test_ns_key_disabled_state_is_safe_from_surfaces(void)
+{
+    TEST_BEGIN();
+    for (int th = 0; th < NUM_UI_THEMES; th++) {
+        ThemeTokens t; ThemeSurface chat[6]; Surf sv[12];
+        ui_theme_resolve(ui_theme_get(th), &t);
+        int n = collect_with_cells(&t, sv, chat);
+        for (int i = 0; i < n; i++) {
+            NsKeyColours c, rest;
+            colours(&sv[i], &t, NS_KEY_DISABLED, &c);
+            colours(&sv[i], &t, NS_KEY_REST, &rest);
+            ASSERT_EQ(c.face_top, sv[i].s->disabled);
+            ASSERT_EQ(c.face_bottom, sv[i].s->disabled);
+            ASSERT_EQ(c.highlight, c.face_top);
+            ASSERT_EQ(c.lip, c.face_top);
+            ASSERT_EQ(c.shadow, c.face_top);
+            ASSERT_EQ(c.has_border, 0);
+            ASSERT_TRUE(c.face_top != rest.face_top);
+            /* the label is between the face and its live colour */
+            ASSERT_TRUE(theme_contrast(c.label, c.face_top) <
+                        theme_contrast(rest.label, c.face_top) + 1e-9);
+            ASSERT_TRUE(c.label != rest.label || rest.label == c.face_top);
+        }
+    }
+    TEST_END();
+}
+
+/* has_border is set for the disabled key only (0 is black, not "none"). */
+int test_ns_key_has_border_only_when_disabled(void)
+{
+    TEST_BEGIN();
+    for (int th = 0; th < NUM_UI_THEMES; th++) {
+        ThemeTokens t; ThemeSurface chat[6]; Surf sv[12];
+        NsKeyColours d;
+        ui_theme_resolve(ui_theme_get(th), &t);
+        ns_key_disabled_colours(&t, &d);
+        ASSERT_EQ(d.has_border, 1);
+        int n = collect_with_cells(&t, sv, chat);
+        for (int i = 0; i < n; i++)
+            for (int s = NS_KEY_REST; s <= NS_KEY_DISABLED; s++) {
+                NsKeyColours c;
+                colours(&sv[i], &t, (NsKeyState)s, &c);
+                ASSERT_EQ(c.has_border, 0);
+            }
+    }
+    TEST_END();
+}
+
+/* A contrived surface where the 2.25 L* pressed gap cannot be met: the gap is
+ * relaxed, not the face flattened.  Pressed stays flipped and darker. */
+int test_ns_key_pressed_relaxes_gap_before_flattening(void)
+{
+    TEST_BEGIN();
+    ThemeTokens t;
+    ui_theme_resolve(ui_theme_get(0), &t);
+    /* Found by sweeping greys: label 0x7D7D7D on base 0x101010 fits at the
+     * contrast limit, so no bottom gives the 2.25 L* gap, but a lighter
+     * bottom with a smaller gap holds -- the old code flattened here. */
+    ThemeSurface s; NsKeyColours rest, pr;
+    ns_key_surface_with_label(0x101010u, 0x7D7D7Du, &t, &s);
+    ns_key_colours(&s, t.bg_primary.base, t.is_dark, NS_KEY_REST, &rest);
+    ns_key_colours(&s, t.bg_primary.base, t.is_dark, NS_KEY_PRESSED, &pr);
+    double gap = face_mean_lstar(&rest) - face_mean_lstar(&pr);
+    printf("  contrived surface: pressed gap %.2f L*, pressed %.2f/%.2f\n", gap,
+           theme_lstar(pr.face_top), theme_lstar(pr.face_bottom));
+    ASSERT_TRUE(gap < 2.25);                                  /* the full gap is out of reach */
+    ASSERT_TRUE(gap > 0.0);                                   /* but pressed is still darker */
+    ASSERT_TRUE(theme_lstar(pr.face_top) < theme_lstar(pr.face_bottom));   /* and not flat */
+    ASSERT_TRUE(worst_of(&pr) >= TEXT_FLOOR);
     TEST_END();
 }
 
@@ -398,9 +578,9 @@ int test_ns_key_hover_is_visible_everywhere(void)
     TEST_BEGIN();
     double min_sep = 99.0; char where[64] = "";
     for (int th = 0; th < NUM_UI_THEMES; th++) {
-        ThemeTokens t; ThemeSurface chat[2]; Surf sv[8];
+        ThemeTokens t; ThemeSurface chat[6]; Surf sv[12];
         ui_theme_resolve(ui_theme_get(th), &t);
-        int n = collect_surfaces(&t, sv, chat);
+        int n = collect_with_cells(&t, sv, chat);
         for (int i = 0; i < n; i++) {
             NsKeyColours rest, hov;
             colours(&sv[i], &t, NS_KEY_REST, &rest);
@@ -429,6 +609,7 @@ int test_ns_key_disabled_is_flat(void)
         ns_key_disabled_colours(&t, &c);
         ASSERT_EQ(c.face_top, c.face_bottom);
         ASSERT_EQ(c.face_top, t.bg_secondary.base);
+        ASSERT_EQ(c.has_border, 1);
         ASSERT_EQ(c.border, t.border);
         ASSERT_EQ(c.label, t.text_disabled);
         ASSERT_EQ(c.highlight, c.face_top);          /* no lip, shadow or highlight */
@@ -444,8 +625,10 @@ int test_ns_key_fit_failure_uses_best_attempt(void)
 {
     TEST_BEGIN();
     /* A mid-grey label on a mid-grey fill: no face reaches 4.5:1 (the best
-     * is the darkest clamp, about 4.4:1).  The result must be the best
-     * attempt, not the flat base (1:1) and not whatever was tried last. */
+     * is the darkest clamp, about 4.4:1).  This proves a failed fit is not
+     * left at the flat base (1:1): it ends at the best contrast the search
+     * found.  (It cannot tell best from last: the search only moves away
+     * from the label, so the best-attempt tracking is defensive.) */
     ThemeTokens t;
     ThemeSurface s;
     NsKeyColours c;
