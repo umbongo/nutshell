@@ -3,8 +3,8 @@
 **Date**: 2026-12-21
 **Status**: The maintainer decided Q1 to Q10 on 2026-12-22: Q1 as Unknown,
 Q2 to Q10 as recommended (section 10), and approved every loosening of
-section 9.3. Nothing is built yet. Still waiting on an explicit yes: the data
-form of appendix A, which is a separate design.
+section 9.3 and the data form of appendix A. Approved in full; nothing is
+built yet.
 **Subject**: `src/core/cmd_classify.c` / `.h`, `src/core/cmd_policy.c`, the
 AI panel's Read / Unknown / Write / Critical strip.
 **Covers**: Palo Alto PAN-OS and Panorama; Cisco IOS / IOS-XE, NX-OS and ASA;
@@ -17,8 +17,8 @@ gives the rules used to place every command, and section 4 settles the edge
 cases once for all vendors. Sections 5 to 8 are the per-vendor reference,
 grouped by OS family and by mode. Section 9 lists every change from today's
 behaviour in one place, section 10 the maintainer's decisions on the
-questions this raised, and appendix A a draft of a data form for the
-rulesets.
+questions this raised, and appendix A the data form the rulesets move
+to.
 
 In the tables:
 
@@ -1135,7 +1135,7 @@ recommendation; Q2 to Q10 as recommended.
   saying later lines are judged against the wrong platform. Where today's
   rule is Write (AOS-CX `ssh`, FortiOS `execute ha manage`) it stays Write.
 
-## Appendix A. A data form for the rulesets (draft, needs approval)
+## Appendix A. A data form for the rulesets (approved 2026-12-22)
 
 Today each platform is a hand-written C function (`classify_panos_segment()`
 and so on, about 3,000 lines for the device platforms) whose rules are
@@ -1201,9 +1201,16 @@ static const NetRule ios_rules[] = {
   Nutshell stays one portable exe plus its config file, and a user cannot
   loosen a level by editing a file beside it.
 
-Moving to tables would be its own change, with its own approval; it is
-offered here because the reference above is already most of
-the data.
+The maintainer approved this form on 2026-12-22. It is built in two pull
+requests, so that a regression can be traced to one of them:
+
+1. **Port, no level changes.** Add the matcher and the tables, move every
+   rule of today's device rulesets into them, and switch the device
+   functions over. Every existing `test_cmd_classify*.c` case passes
+   unchanged; that is the proof nothing moved.
+2. **Apply this classification.** Edit the tables to the levels of sections
+   5 to 8, with the mechanics of section 9.1, and add the table-driven tests
+   of this document's rows.
 
 ## Appendix B. Sources and checks before building
 
