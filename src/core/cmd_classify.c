@@ -423,6 +423,7 @@ static const char *linux_read_cmds[] = {
 /* Defined after the quoting model below: splits one shell word, quote-aware,
  * skipping redirections. */
 static int next_token(const char **p, const char **start, size_t *len);
+static int next_token_to(const char **p, const char *end, const char **start, size_t *len);
 static int next_shell_word(const char **pp, const char *end,
                            char *out, size_t out_size, int *truncated,
                            const char **raw_start, const char **raw_end);
@@ -729,7 +730,13 @@ static const char *word_end(const char *p, const char *end)
 
 static int next_token(const char **p, const char **start, size_t *len)
 {
-    const char *end = *p + strlen(*p);
+    return next_token_to(p, *p + strlen(*p), start, len);
+}
+
+/* next_token() for a caller that reads a whole line and knows where the
+ * string ends, so that its length is not taken again for every word. */
+static int next_token_to(const char **p, const char *end, const char **start, size_t *len)
+{
     const char *q = *p;
     for (;;) {
         while (q < end && (*q == ' ' || *q == '\t')) q++;
@@ -8342,11 +8349,12 @@ static CmdSafetyLevel classify_net_segment(const NetRuleset *rules, const char *
     size_t cap = sizeof fixed / sizeof fixed[0];
     size_t n = 0;
     const char *p = seg;
+    const char *end = seg + strlen(seg);
     NetWord w;
     int sensitive = 0;
     CmdSafetyLevel level;
 
-    while (next_token(&p, &w.s, &w.len)) {
+    while (next_token_to(&p, end, &w.s, &w.len)) {
         if (n == cap) {
             NetWord *more = xmalloc(2 * cap * sizeof *more);
             memcpy(more, words, n * sizeof *more);

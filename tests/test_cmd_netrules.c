@@ -218,6 +218,16 @@ int test_netrules_most_specific_wins(void) {
         ASSERT_EQ(nr_c(&sets[i], "", r, sizeof r, NULL), CMD_READ);
         ASSERT_STR_EQ(r, "none: foo");
     }
+    /* a full tie, which only differs in the reason: the first row */
+    static const NetRule tie[] = {
+        { "a b ...", CMD_WRITE, 0, "first" },
+        { "a ... b", CMD_WRITE, 0, "second" },
+        { NULL, 0, 0, NULL }
+    };
+    const NetRuleset ts = { tie, NULL, "none" };
+    char tr[16] = "";
+    ASSERT_EQ(nr_c(&ts, "a b", tr, sizeof tr, NULL), CMD_WRITE);
+    ASSERT_STR_EQ(tr, "first");
     TEST_END();
 }
 
@@ -376,14 +386,17 @@ int test_netrules_tables_are_well_formed(void) {
         ASSERT_TRUE(rs->parent != NULL || rs->unknown_reason != NULL);
         for (const NetRule *r = rs->rules; r->pattern; r++) {
             int ok = netrules_pattern_ok(r->pattern) && r->level <= CMD_CRITICAL;
-            size_t elems = 1;
-            for (const char *p = r->pattern; *p; p++) elems += *p == ' ';
+            /* the words every matching line has at a fixed place */
+            const char *gap = strstr(r->pattern, "...");
+            size_t fixed = 0;
+            for (const char *p = r->pattern; *p && (!gap || p < gap); p++)
+                fixed += p == r->pattern || p[-1] == ' ';
             for (const char *p = r->reason ? r->reason : ""; *p; p++) {
                 if (*p != '{') continue;
-                /* {n} names a word the pattern always has, {+} needs a "..."
-                 * with a word after it */
+                /* {n} names one of those words, {+} needs a "..." with a word
+                 * after it */
                 if (p[1] == '+') ok = ok && strstr(r->pattern, "... ") != NULL;
-                else ok = ok && p[1] >= '1' && (size_t)(p[1] - '0') < elems;
+                else ok = ok && p[1] >= '1' && (size_t)(p[1] - '0') <= fixed;
                 ok = ok && p[2] == '}';
             }
             if (r->flags & NR_FIRST) ok = ok && strstr(r->pattern, "... ") != NULL;

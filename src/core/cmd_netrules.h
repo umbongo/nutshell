@@ -40,7 +40,9 @@
 #include "cmd_classify.h"
 
 /* The words matched by the final "..." are a command of the same platform
- * ("do ..."): judge that. When there are none the rule does not match. */
+ * ("do ..."): judge that. When there are none the rule does not match. The
+ * row's own level is not used, and its reason only by NR_INNER_FLOOR_W, for
+ * the floor. */
 #define NR_INNER         0x01u
 /* As NR_INNER, and never lower than Write: the line stores the command to run
  * later. */
@@ -60,7 +62,8 @@ typedef struct {
     unsigned char level;   /* CmdSafetyLevel */
     unsigned char flags;   /* NR_* */
     /* NULL: none given. {1} to {9} is that word of the line as typed, {+} the
-     * first word matched after a "...". */
+     * first word matched after a "...". Behind an NR_INNER row the count
+     * starts at the inner command: {1} of "do reload" is "reload". */
     const char *reason;
 } NetRule;
 

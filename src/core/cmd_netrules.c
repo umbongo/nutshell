@@ -141,13 +141,15 @@ static int next_elem(const char **p, const char **e, size_t *n)
 
 /* Matches as a file glob does: on a mismatch the latest "..." takes one more
  * word and the rest is tried again, so each "..." takes as few words as it
- * can and the time is bounded by words times elements. */
+ * can and the time is bounded by words times elements. The destination a '$'
+ * element needs is worked out once, for the same reason. */
 static int pattern_match(const char *pattern, const NetWord *w, size_t n, NetMatch *m)
 {
     const char *p = pattern;
     const char *after_first = NULL;   /* just past the first "..." */
     const char *after = NULL;         /* just past the latest one */
     size_t taken = 0;                 /* where the latest "..." stops */
+    size_t dest = NO_WORD;
     size_t i = 0;
     const char *e;
     size_t len;
@@ -166,7 +168,8 @@ static int pattern_match(const char *pattern, const NetWord *w, size_t n, NetMat
             if (after == after_first) m->gap = taken;
             continue;
         } else if (i < n && e[0] == '$') {
-            if (i == dest_index(w, n) && dest_matches(e + 1, len - 1, &w[i])) {
+            if (dest == NO_WORD) dest = dest_index(w, n);
+            if (i == dest && dest_matches(e + 1, len - 1, &w[i])) {
                 i = n;
                 continue;
             }
