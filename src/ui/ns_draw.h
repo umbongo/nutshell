@@ -93,6 +93,16 @@ void ns_draw_key(HDC hdc, const RECT *rc, const ThemeTokens *tokens,
                  unsigned int on_colour, NsKeyState state, int focused,
                  const char *label, HFONT font, int dpi);
 
+/* An icon-only key: ns_draw_key with no label, then `icon` centred on the
+ * face (not the rect: a pressed key's face sits one lip lower) in the key's
+ * label colour -- the glyph colour of ns_key_icon_colours for NS_KEY_KIND_ICON,
+ * ns_key_colours for TEXT, text_disabled when DISABLED.  `glyph_px` is the
+ * glyph's side in device px (0: SZ_ICON scaled), clamped to the face. */
+void ns_draw_icon_key(HDC hdc, const RECT *rc, const ThemeTokens *tokens,
+                      const ThemeSurface *surface, NsKeyKind kind,
+                      unsigned int on_colour, NsKeyState state, int focused,
+                      NsIconId icon, int glyph_px, int dpi);
+
 /* An icon followed by a label: icon at SZ_ICON on the left, SP_SM gap,
  * label vertically centred in the rest of `rc`. `label` may be NULL to
  * draw the icon alone. */

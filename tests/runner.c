@@ -1137,6 +1137,7 @@ int test_tabs_btn_tooltip_next(void);
 int test_tabs_btn_tooltip_gap(void);
 int test_tabs_btn_tooltip_past_add(void);
 int test_tabs_btn_geometry_hidden_ai_slot_is_reclaimed(void);
+int test_tabs_btn_geometry_includes_key_depth(void);
 int test_tabs_btn_tooltip_ai_hidden_has_no_tip(void);
 int test_tabs_btn_tooltip_ai_hidden_neighbours_shift(void);
 int test_tabmgr_status_click_connected(void);
@@ -5253,6 +5254,7 @@ int test_approval_card_layout_negative_commands_no_crash(void);
 int test_approval_card_layout_rows_no_overlap_inside_parent_96(void);
 int test_approval_card_layout_rows_no_overlap_inside_parent_192(void);
 int test_approval_card_layout_action_row_does_not_overlap_rows(void);
+int test_approval_card_actions_include_key_depth(void);
 int test_approval_card_layout_header_above_rows(void);
 int test_approval_card_layout_16_commands_scrollable(void);
 int test_approval_card_layout_exactly_visible_max_not_scrollable(void);
@@ -7277,6 +7279,7 @@ int main(void) {
     failed += test_tabs_btn_tooltip_gap();
     failed += test_tabs_btn_tooltip_past_add();
     failed += test_tabs_btn_geometry_hidden_ai_slot_is_reclaimed();
+    failed += test_tabs_btn_geometry_includes_key_depth();
     failed += test_tabs_btn_tooltip_ai_hidden_has_no_tip();
     failed += test_tabs_btn_tooltip_ai_hidden_neighbours_shift();
 
@@ -11284,6 +11287,7 @@ int main(void) {
     failed += test_approval_card_layout_rows_no_overlap_inside_parent_96();
     failed += test_approval_card_layout_rows_no_overlap_inside_parent_192();
     failed += test_approval_card_layout_action_row_does_not_overlap_rows();
+    failed += test_approval_card_actions_include_key_depth();
     failed += test_approval_card_layout_header_above_rows();
     failed += test_approval_card_layout_16_commands_scrollable();
     failed += test_approval_card_layout_exactly_visible_max_not_scrollable();

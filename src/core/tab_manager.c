@@ -1,4 +1,5 @@
 #include "tab_manager.h"
+#include "ns_key.h"
 #include <string.h>
 #include <stdio.h>
 
@@ -186,6 +187,7 @@ void tabs_btn_geometry(int client_width, int dpi, int ai_visible,
     int pad = tab_scale(PAD_BASE, dpi);
 
     out->btn = btn;
+    out->btn_h = btn + ns_key_depth(dpi);   /* the keys' lip and shadow are inside their rects */
     out->ai_visible = ai_visible ? 1 : 0;
     out->add_x = pad;
     /* The AI button is the rightmost; without it the arrows move right and

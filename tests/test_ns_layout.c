@@ -2,6 +2,7 @@
 #include "ns_layout.h"
 #include "chat_approval.h"
 #include "cmd_policy.h"
+#include "ns_key.h"
 #include "ns_scale.h"
 #include "ns_type.h"
 
@@ -1200,6 +1201,47 @@ int test_approval_card_layout_without_tick_boxes(void)
         int row_out = -1;
         ASSERT_TRUE(approval_card_hit(&without, with.rows[i].checkbox.x + 2,
                                       with.rows[i].checkbox.y + 2, &row_out) != HIT_CHECKBOX);
+    }
+    TEST_END();
+}
+
+/* The action keys (Deny all, Run N selected) include their lip and shadow in
+ * their rect, so the face keeps SZ_CTRL_H; a card sized the way the list view
+ * sizes it (header + rows + actions + two gaps + the key depth) ends exactly at
+ * the actions' bottom edge, at every DPI. */
+int test_approval_card_actions_include_key_depth(void)
+{
+    TEST_BEGIN();
+    const int dpis[3] = { 96, 144, 192 };
+    for (int k = 0; k < 3; k++) {
+        const int dpi = dpis[k];
+        const int pad = ns_scale(SP_MD, dpi), gap = ns_scale(SP_SM, dpi);
+        const int ctrl = ns_scale(SZ_CTRL_H, dpi);
+        const int depth = ns_key_depth(dpi);
+        const int text_h = 16;
+        const int row_h = approval_row_height(text_h, dpi);
+        int text_w[2] = { 60, 90 }, checked[2] = { 1, 1 };
+        NsRect r = { 0, 0, 600,
+                     2 * pad + 2 * ctrl + 2 * gap + 2 * row_h + depth };
+        ApprovalCardLayout out;
+        approval_card_layout(r, 2, text_w, checked, NULL, text_h, dpi, &out);
+
+        ASSERT_EQ(out.deny_all.h, ctrl + depth);
+        ASSERT_EQ(out.run_selected.h, ctrl + depth);
+        ASSERT_EQ(out.deny_all.y, out.run_selected.y);
+        /* The face (rect minus depth) is the old control height. */
+        ASSERT_EQ(out.run_selected.h - depth, ctrl);
+        /* The rect ends at the inner area's bottom, not past it. */
+        ASSERT_EQ(out.run_selected.y + out.run_selected.h, r.y + r.h - pad);
+        ASSERT_TRUE(rect_inside(out.deny_all, r));
+        ASSERT_TRUE(rect_inside(out.run_selected, r));
+        ASSERT_TRUE(!rects_overlap(out.deny_all, out.run_selected));
+        /* A click on the lip still reaches the key. */
+        int c_row = -1;
+        ASSERT_EQ(approval_card_hit(&out, out.run_selected.x + 2,
+                                    out.run_selected.y + out.run_selected.h - 1,
+                                    &c_row),
+                  HIT_RUN_SELECTED);
     }
     TEST_END();
 }

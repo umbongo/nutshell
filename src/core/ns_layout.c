@@ -1,4 +1,5 @@
 #include "ns_layout.h"
+#include "ns_key.h"
 #include "ns_scale.h"
 #include "ns_type.h"
 #include <string.h>
@@ -107,6 +108,7 @@ void approval_card_layout_ex(NsRect r, int n, const int *cmd_text_w,
     int ctrl_h  = ns_scale(SZ_CTRL_H, dpi);
     int chk_sz  = ns_scale(SZ_ICON, dpi);
     int btn_w   = ns_scale(SZ_BTN_MIN_W, dpi);
+    int depth   = ns_key_depth(dpi);   /* the keys' lip and shadow are inside their rects */
 
     int row_h = approval_row_height(text_h, dpi);
 
@@ -199,12 +201,12 @@ void approval_card_layout_ex(NsRect r, int n, const int *cmd_text_w,
 
     /* Deny all (ghost) then Run N selected (primary), right-aligned. */
     out->run_selected.w = btn_w;
-    out->run_selected.h = ctrl_h;
+    out->run_selected.h = ctrl_h + depth;
     out->run_selected.y = actions_y;
     out->run_selected.x = area.x + area.w - btn_w;
 
     out->deny_all.w = btn_w;
-    out->deny_all.h = ctrl_h;
+    out->deny_all.h = ctrl_h + depth;
     out->deny_all.y = actions_y;
     out->deny_all.x = out->run_selected.x - gap_sm - btn_w;
 }

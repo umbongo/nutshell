@@ -341,6 +341,43 @@ void ns_draw_key(HDC hdc, const RECT *rc, const ThemeTokens *tokens,
     DeleteDC(mem);
 }
 
+/* ── Icon key ───────────────────────────────────────────────────────── */
+
+void ns_draw_icon_key(HDC hdc, const RECT *rc, const ThemeTokens *tokens,
+                      const ThemeSurface *surface, NsKeyKind kind,
+                      unsigned int on_colour, NsKeyState state, int focused,
+                      NsIconId icon, int glyph_px, int dpi)
+{
+    if (!hdc || !rc || !tokens || !surface) return;
+
+    ns_draw_key(hdc, rc, tokens, surface, kind, on_colour, state, focused,
+                NULL, NULL, dpi);
+
+    NsKeyColours c;
+    if (state == NS_KEY_DISABLED)
+        ns_key_disabled_colours(tokens, &c);
+    else if (kind == NS_KEY_KIND_ICON)
+        ns_key_icon_colours(surface, on_colour, tokens->is_dark, state, &c);
+    else
+        ns_key_colours(surface, on_colour, tokens->is_dark, state, &c);
+
+    NsRect local = { 0, 0, rc->right - rc->left, rc->bottom - rc->top };
+    NsKeyGeom geo;
+    ns_key_geom(local, dpi, state, &geo);
+    if (geo.face.w <= 0 || geo.face.h <= 0) return;
+
+    int side = glyph_px > 0 ? glyph_px : ns_scale(SZ_ICON, dpi);
+    if (side > geo.face.h) side = geo.face.h;
+    if (side > geo.face.w) side = geo.face.w;
+    RECT g;
+    g.left   = rc->left + geo.face.x + (geo.face.w - side) / 2;
+    g.top    = rc->top + geo.face.y + (geo.face.h - side) / 2;
+    g.right  = g.left + side;
+    g.bottom = g.top + side;
+    ns_icon_draw(hdc, icon, &g, NS_CR(c.label), (UINT)dpi);
+}
+
+
 /* ── Button ─────────────────────────────────────────────────────────── */
 
 void ns_draw_button(HDC hdc, const RECT *rc, const ThemeSurface *surface,

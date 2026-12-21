@@ -569,6 +569,12 @@ static void draw_dots(HDC hdc, const RECT *rc, COLORREF col, int dpi)
     }
 }
 
+/* The microphone as a tactile icon key (spec section 1): a raised key on the
+ * input row's background, its glyph drawn on the face.  While recording the
+ * key is a danger key whose face pulses with the voice; pressed is
+ * ODS_SELECTED, hover is the ns_hover mic_hover.  The window is
+ * ns_key_depth taller than the input (see ai_chat_relayout), so the face
+ * keeps the input's height. */
 void ai_chat_voice_draw_mic(AiChatData *d, LPDRAWITEMSTRUCT dis)
 {
     if (!d || !dis) return;
@@ -580,11 +586,11 @@ void ai_chat_voice_draw_mic(AiChatData *d, LPDRAWITEMSTRUCT dis)
     const int hot = ns_hover_state_for(&d->mic_hover, 0) == 1;
 
     HBRUSH bg = CreateSolidBrush(theme_cr(tok->bg_primary.base));
-    FillRect(hdc, &rc, bg);
+    FillRect(hdc, &rc, bg);   /* the key is seeded from what is behind it */
     DeleteObject(bg);
 
-    const int radius = ns_scale(R_CTRL, d->dpi);
-    COLORREF fill, glyph;
+    ThemeSurface surf = tok->raised;
+    COLORREF glyph;
     if (d->voice_ui == AIV_RECORDING) {
         float alpha = 1.0f;
         if (!ns_reduced_motion()) {
@@ -598,23 +604,32 @@ void ai_chat_voice_draw_mic(AiChatData *d, LPDRAWITEMSTRUCT dis)
             if (alpha < 0.0f) alpha = 0.0f;
             if (alpha > 1.0f) alpha = 1.0f;
         }
-        fill = rgb_alpha(theme_cr(tok->danger.base), theme_cr(tok->bg_secondary.base), alpha);
+        COLORREF pulse = rgb_alpha(theme_cr(tok->danger.base),
+                                   theme_cr(tok->bg_secondary.base), alpha);
+        unsigned int face = ((unsigned int)GetRValue(pulse) << 16) |
+                            ((unsigned int)GetGValue(pulse) << 8) |
+                             (unsigned int)GetBValue(pulse);
+        ns_key_surface_with_label(face, tok->danger.label, tok, &surf);
         glyph = theme_cr(tok->danger.label);
     } else {
-        unsigned int f = pressed ? tok->bg_secondary.pressed
-                       : hot     ? tok->bg_secondary.hover
-                                 : tok->bg_secondary.base;
-        fill = theme_cr(f);
-        glyph = theme_cr(busy ? tok->text_disabled
-                              : (hot || pressed) ? tok->text_main : tok->text_dim);
+        glyph = theme_cr(busy ? tok->text_disabled : tok->raised.label);
     }
-    ns_draw_round_fill(hdc, &rc, radius, fill, 255);
-    ns_draw_round_stroke(hdc, &rc, radius, theme_cr(tok->border), STROKE_HAIRLINE);
 
+    const NsKeyState ks = pressed ? NS_KEY_PRESSED : hot ? NS_KEY_HOVER : NS_KEY_REST;
+    ns_draw_key(hdc, &rc, tok, &surf, NS_KEY_KIND_TEXT, tok->bg_primary.base, ks,
+                (dis->itemState & ODS_FOCUS) ? 1 : 0, NULL, NULL, d->dpi);
+
+    /* The glyph on the face, which sits one lip lower while pressed. */
+    NsRect local = { 0, 0, rc.right - rc.left, rc.bottom - rc.top };
+    NsKeyGeom geo;
+    ns_key_geom(local, d->dpi, ks, &geo);
+    RECT face_rc = { rc.left + geo.face.x, rc.top + geo.face.y,
+                     rc.left + geo.face.x + geo.face.w,
+                     rc.top + geo.face.y + geo.face.h };
     if (d->voice_ui == AIV_TRANSCRIBING)
-        draw_dots(hdc, &rc, theme_cr(tok->text_dim), d->dpi);
+        draw_dots(hdc, &face_rc, theme_cr(tok->text_dim), d->dpi);
     else
-        draw_mic_glyph(hdc, &rc, glyph, d->dpi);
+        draw_mic_glyph(hdc, &face_rc, glyph, d->dpi);
 }
 
 /* Hover and the click's focus: ns_hover tracks the one hit id (0) so only

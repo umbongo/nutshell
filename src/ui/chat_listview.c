@@ -15,6 +15,7 @@
 #include "md_render.h"
 #include "icons.h"
 #include "ns_draw.h"
+#include "ns_key.h"
 #include "ns_scale.h"
 #include "ns_type.h"
 #include "ns_layout.h"
@@ -346,7 +347,7 @@ static int clv_undo_btn_w(const ChatListView *lv)
 
 static int clv_undo_btn_h(const ChatListView *lv)
 {
-    return ns_scale(SZ_TAG_H, CLV_DPI(lv));
+    return ns_scale(SZ_TAG_H, CLV_DPI(lv)) + ns_key_depth(CLV_DPI(lv));   /* face + lip + shadow */
 }
 
 /* A status row's text width: the row's, less the Undo button and its gap. */
@@ -447,19 +448,42 @@ const char *chatlv_safety_tag_text(CmdSafetyLevel level)
     }
 }
 
+/* The key state of a painted key from the hover tracker: ns_hover_press makes
+ * it PRESSED for as long as the button is held, the cursor makes it HOVER;
+ * a key that is not `enabled` is flat DISABLED whatever the tracker says. */
+static NsKeyState clv_key_state(const ChatListView *lv, int id, int enabled)
+{
+    if (!enabled) return NS_KEY_DISABLED;
+    switch (ns_hover_state_for(&lv->hover, id)) {
+    case 2:  return NS_KEY_PRESSED;
+    case 1:  return NS_KEY_HOVER;
+    default: return NS_KEY_REST;
+    }
+}
+
 /* The copy glyph on an approval row (card or settled) or a code block:
- * NS_ICON_COPY at text_dim, text_main while `hit_id` is the hovered
- * element. `r` is the glyph's rect; a zero-size rect (dropped on a narrow
+ * NS_ICON_COPY at text_dim; while `hit_id` is hovered or held it is a raised
+ * key on `on_colour` (the colour behind the glyph), so it reads as pressable.
+ * `r` is the glyph's rect (the key adds its depth below); a zero-size rect (dropped on a narrow
  * row) draws nothing. */
 static void paint_copy_glyph(ChatListView *lv, HDC hdc, const NsRect *r,
-                             int hit_id)
+                             int hit_id, unsigned int on_colour)
 {
     if (!r || r->w <= 0 || r->h <= 0) return;
     const ThemeTokens *tok = ns_tokens();
     int hot = hit_id >= 0 && ns_hover_state_for(&lv->hover, hit_id);
+    if (hot) {
+        /* A key only while hot (or held): the glyph's own rect plus the
+         * key's lip and shadow below it, so the face is the glyph's size. */
+        RECT krc = { r->x, r->y, r->x + r->w,
+                     r->y + r->h + ns_key_depth(CLV_DPI(lv)) };
+        ns_draw_icon_key(hdc, &krc, tok, &tok->raised, NS_KEY_KIND_TEXT,
+                         on_colour, clv_key_state(lv, hit_id, 1), 0,
+                         NS_ICON_COPY, r->h, CLV_DPI(lv));
+        return;
+    }
     RECT grc = { r->x, r->y, r->x + r->w, r->y + r->h };
-    ns_icon_draw(hdc, NS_ICON_COPY, &grc,
-                 RGB_FROM_THEME(hot ? tok->text_main : tok->text_dim),
+    ns_icon_draw(hdc, NS_ICON_COPY, &grc, RGB_FROM_THEME(tok->text_dim),
                  (UINT)CLV_DPI(lv));
 }
 
@@ -1550,7 +1574,8 @@ static void recalc_layout(ChatListView *lv)
                 int ctrl_h     = ns_scale(SZ_CTRL_H, CLV_DPI(lv));
                 int border_w   = ns_scale(1, CLV_DPI(lv));
                 int visible_rows = (ci.n < APPROVAL_VISIBLE_MAX) ? ci.n : APPROVAL_VISIBLE_MAX;
-                int interior_h = 2 * pad + 2 * ctrl_h + 2 * gap_sm + visible_rows * ci.row_h;
+                int interior_h = 2 * pad + 2 * ctrl_h + 2 * gap_sm + visible_rows * ci.row_h
+                                 + ns_key_depth(CLV_DPI(lv));   /* the action keys' lip + shadow */
                 /* + the summary line under the card, when its batch has one
                  * (build_cmd_card_geometry takes it back off the box). */
                 int container_h = 2 * border_w + interior_h + ci.summary_h;
@@ -2217,7 +2242,8 @@ static void paint_code_copy_glyphs(ChatListView *lv, HDC hdc,
         SetRect(&h->rc, g.x, g.y, g.x + g.w, g.y + g.h);
         lv->n_code_hits++;
 
-        paint_copy_glyph(lv, hdc, &g, CLV_CODE_COPY_ID(item_id, blk));
+        paint_copy_glyph(lv, hdc, &g, CLV_CODE_COPY_ID(item_id, blk),
+                         lv->theme->chat.cmd_bg);
     }
 }
 
@@ -2690,7 +2716,8 @@ static void paint_cmd_row(ChatListView *lv, HDC hdc, ChatMsgItem *item,
 
     /* Copy glyph between the text and the chip */
     paint_copy_glyph(lv, hdc, &row->copy,
-                     CLV_CMD_ROW_HIT_ID(container_idx, row_idx, HIT_COPY));
+                     CLV_CMD_ROW_HIT_ID(container_idx, row_idx, HIT_COPY),
+                     tc->cmd_bg);
 
     /* Selection checkbox */
     if (row->checkbox.w > 0 && row->checkbox.h > 0) {
@@ -2965,7 +2992,8 @@ static int paint_cmd_settled_row(ChatListView *lv, HDC hdc, ChatMsgItem *item,
 
     /* Copy glyph, left of the chip (zero-size when the row is too narrow) */
     paint_copy_glyph(lv, hdc, &layout.copy,
-                     id_ok ? CLV_SETTLED_HIT_ID(item->id, HIT_COPY) : -1);
+                     id_ok ? CLV_SETTLED_HIT_ID(item->id, HIT_COPY) : -1,
+                     tok->bg_primary.base);
 
     /* The batch summary line, under the row when this is its batch's last
      * item: measure_item() added its height to the row's, so it fills the
@@ -3225,28 +3253,21 @@ static int paint_cmd_container(ChatListView *lv, HDC hdc, ChatMsgItem *first,
                          g.layout.run_selected.x + g.layout.run_selected.w,
                          g.layout.run_selected.y + g.layout.run_selected.h };
 
-        int deny_hover = ns_hover_state_for(&lv->hover,
-                            CLV_CMD_CARD_HIT_ID(container_idx, HIT_DENY_ALL));
-        COLORREF deny_border = deny_hover ? RGB_FROM_THEME(tok->accent.base)
-                                          : RGB_FROM_THEME(tok->border);
-        ns_draw_round_stroke(hdc, &deny_rc, ns_scale(R_CTRL, dpi),
-                             deny_border, STROKE_HAIRLINE);
-        SetTextColor(hdc, RGB_FROM_THEME(tok->text_main));
-        HGDIOBJ df = SelectObject(hdc, lv->hSmallFont ? lv->hSmallFont
-                                       : GetStockObject(DEFAULT_GUI_FONT));
-        DrawTextA(hdc, chat_card_deny_label(settings_card), -1, &deny_rc,
-                  DT_CENTER | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX);
-        SelectObject(hdc, df);
+        HFONT key_font = lv->hSmallFont ? lv->hSmallFont
+                                        : (HFONT)GetStockObject(DEFAULT_GUI_FONT);
+        const unsigned int card_bg = tc->cmd_bg;   /* what the keys sit on */
+
+        ns_draw_key(hdc, &deny_rc, tok, &tok->raised, NS_KEY_KIND_TEXT, card_bg,
+                    clv_key_state(lv, CLV_CMD_CARD_HIT_ID(container_idx, HIT_DENY_ALL), 1),
+                    0, chat_card_deny_label(settings_card), key_font, dpi);
 
         char run_label[32];
         (void)chat_card_run_label(settings_card, g.checked_count, run_label,
                                   sizeof(run_label));
-        NsBtnState run_state = g.run_enabled
-            ? (NsBtnState)ns_hover_state_for(&lv->hover,
-                            CLV_CMD_CARD_HIT_ID(container_idx, HIT_RUN_SELECTED))
-            : NS_BTN_DISABLED;
-        ns_draw_button(hdc, &run_rc, &tok->success, run_state, 0,
-                      run_label, lv->hSmallFont, dpi);
+        ns_draw_key(hdc, &run_rc, tok, &tok->success, NS_KEY_KIND_TEXT, card_bg,
+                    clv_key_state(lv, CLV_CMD_CARD_HIT_ID(container_idx, HIT_RUN_SELECTED),
+                                  g.run_enabled),
+                    0, run_label, key_font, dpi);
     }
 
     /* The container's own height is fully determined by recalc_layout()'s
@@ -3295,8 +3316,10 @@ static int paint_status_item(ChatListView *lv, HDC hdc, ChatMsgItem *item,
         brc.left = brc.right - clv_undo_btn_w(lv);
         brc.top = rc->top + ns_scale(1, dpi);
         brc.bottom = brc.top + clv_undo_btn_h(lv);
-        NsBtnState st = (NsBtnState)ns_hover_state_for(&lv->hover, CLV_UNDO_BTN_ID(item->id));
-        ns_draw_button(hdc, &brc, &tok->raised, st, 0, "Undo", lv->hSmallFont, dpi);
+        ns_draw_key(hdc, &brc, tok, &tok->raised, NS_KEY_KIND_TEXT,
+                    lv->theme->bg_primary,
+                    clv_key_state(lv, CLV_UNDO_BTN_ID(item->id), 1), 0,
+                    "Undo", lv->hSmallFont, dpi);
         lv->undo_hits[lv->n_undo_hits].item_id = item->id;
         lv->undo_hits[lv->n_undo_hits].rc = brc;
         lv->n_undo_hits++;
@@ -3407,7 +3430,7 @@ static void build_empty_state_layout(ChatListView *lv, HDC hdc,
                                   (int)strlen(st->action_label), &sz);
             SelectObject(hdc, old);
         }
-        btn_h = ns_scale(SZ_CTRL_H, dpi);
+        btn_h = ns_scale(SZ_CTRL_H, dpi) + ns_key_depth(dpi);   /* face + lip + shadow */
         btn_w = sz.cx + 2 * ns_scale(SP_LG, dpi);
         int min_btn_w = ns_scale(SZ_BTN_MIN_W, dpi);
         if (btn_w < min_btn_w) btn_w = min_btn_w;
@@ -3565,10 +3588,10 @@ static void paint_empty_state(ChatListView *lv, HDC hdc, const RECT *client_rc)
     }
 
     if (el.is_button) {
-        NsBtnState state = (NsBtnState)ns_hover_state_for(&lv->hover,
-                                                           CLV_STATE_BUTTON_HIT);
-        ns_draw_button(hdc, &el.button, &tok->accent, state, 0,
-                      st->action_label, ns_font(FONT_BODY, dpi), dpi);
+        ns_draw_key(hdc, &el.button, tok, &tok->accent, NS_KEY_KIND_TEXT,
+                    tok->bg_primary.base,
+                    clv_key_state(lv, CLV_STATE_BUTTON_HIT, 1), 0,
+                    st->action_label, ns_font(FONT_BODY, dpi), dpi);
     } else {
         int count;
         const char *const *sugg = ai_panel_suggestions(&count);
@@ -4606,6 +4629,50 @@ static int chatlv_hit_is_actionable(int id)
            hit == HIT_COPY;
 }
 
+
+/* Is `id` the per-row / code-block copy glyph? Those are keys only while hot,
+ * and the key's lip and shadow hang below the glyph's own rect. */
+static int chatlv_id_is_copy(int id)
+{
+    if (id < 0) return 0;
+    if (id >= CLV_READ_BTN_BASE) return 0;                 /* Undo, Read aloud */
+    if (id >= CLV_CODE_COPY_BASE) return 1;                /* code-block glyph */
+    if (id >= CLV_SETTLED_HIT_BASE)
+        return (id - CLV_SETTLED_HIT_BASE) % 16 == HIT_COPY;
+    if (id >= CLV_STATE_CHIP_BASE) return 0;               /* empty state */
+    if (id >= CLV_HOVER_RETRY) return 0;                   /* retry, thinking */
+    return id % CLV_CMD_ROW_SLOTS == HIT_COPY;
+}
+
+/* Is `id` a painted key that shows pressed while the button is held: Deny
+ * all, Run N selected, Undo, the empty-state action and the copy glyph? */
+static int chatlv_id_is_key(int id)
+{
+    if (id < 0) return 0;
+    if (id >= CLV_UNDO_BTN_BASE) return 1;
+    if (id >= CLV_READ_BTN_BASE) return 0;
+    if (chatlv_id_is_copy(id)) return 1;
+    if (id == CLV_STATE_BUTTON_HIT) return 1;
+    if (id >= CLV_STATE_CHIP_BASE || id >= CLV_HOVER_RETRY) return 0;
+    {
+        int hit = id % CLV_CMD_ROW_SLOTS;
+        return hit == HIT_DENY_ALL || hit == HIT_RUN_SELECTED;
+    }
+}
+
+/* Repaint the element `id` (its rect `rc`, plus the key depth under a copy
+ * glyph); a NULL `rc` or an element that no longer exists repaints the list. */
+static void chatlv_invalidate_id(ChatListView *lv, int id, const RECT *rc)
+{
+    RECT r;
+    if (rc) r = *rc;
+    else if (!chatlv_hover_rect_for_id(lv, id, &r)) {
+        InvalidateRect(lv->hwnd, NULL, FALSE);
+        return;
+    }
+    if (chatlv_id_is_copy(id)) r.bottom += ns_key_depth(CLV_DPI(lv));
+    InvalidateRect(lv->hwnd, &r, FALSE);
+}
 /* ══════════════════════════════════════════════════════════════════════
  *  Hit testing: convert mouse click to button action
  * ══════════════════════════════════════════════════════════════════════ */
@@ -4990,6 +5057,20 @@ static LRESULT CALLBACK ChatListWndProc(HWND hwnd, UINT msg,
          * window must not leave its keep-on-up flag to eat this one's up. */
         lv->sel_keep_on_up = 0;
 
+        /* A painted key draws pressed for as long as the button is held:
+         * ns_hover_press with capture, cleared by WM_CAPTURECHANGED (the up
+         * releases capture, and so does a dialog the click opens). The
+         * action itself still fires on this down, below. */
+        {
+            RECT key_rc = {0, 0, 0, 0};
+            int key_id = chatlv_hover_hit(lv, mx, my, &key_rc);
+            if (chatlv_id_is_key(key_id)) {
+                ns_hover_press(&lv->hover, key_id);
+                SetCapture(hwnd);
+                chatlv_invalidate_id(lv, key_id, &key_rc);
+            }
+        }
+
         if (on_lbuttondown(lv, mx, my)) {
             sel_clear(lv);
             return 0;  /* A button/link was clicked */
@@ -5052,13 +5133,10 @@ static LRESULT CALLBACK ChatListWndProc(HWND hwnd, UINT msg,
             int hit_id = chatlv_hover_hit(lv, mx, my_hov, &new_rc);
             NsHoverChange ch = ns_hover_move(&lv->hover, hit_id);
             if (ch.changed) {
-                RECT old_rc;
-                if (chatlv_hover_rect_for_id(lv, ch.old_id, &old_rc))
-                    InvalidateRect(hwnd, &old_rc, FALSE);
-                else if (ch.old_id >= 0)
-                    InvalidateRect(hwnd, NULL, FALSE); /* element vanished */
+                if (ch.old_id >= 0)   /* a vanished element repaints the list */
+                    chatlv_invalidate_id(lv, ch.old_id, NULL);
                 if (ch.new_id >= 0)
-                    InvalidateRect(hwnd, &new_rc, FALSE);
+                    chatlv_invalidate_id(lv, ch.new_id, &new_rc);
             }
             if (hit_id >= 0 && !lv->hover_tracking) {
                 TRACKMOUSEEVENT tme;
@@ -5107,13 +5185,8 @@ static LRESULT CALLBACK ChatListWndProc(HWND hwnd, UINT msg,
     case WM_MOUSELEAVE: {
         lv->hover_tracking = 0;
         NsHoverChange ch = ns_hover_leave(&lv->hover);
-        if (ch.changed) {
-            RECT old_rc;
-            if (chatlv_hover_rect_for_id(lv, ch.old_id, &old_rc))
-                InvalidateRect(hwnd, &old_rc, FALSE);
-            else
-                InvalidateRect(hwnd, NULL, FALSE);
-        }
+        if (ch.changed)
+            chatlv_invalidate_id(lv, ch.old_id, NULL);
         return 0;
     }
 
@@ -5161,11 +5234,16 @@ static LRESULT CALLBACK ChatListWndProc(HWND hwnd, UINT msg,
         return 0;
     }
 
-    case WM_CAPTURECHANGED:
+    case WM_CAPTURECHANGED: {
         /* Capture taken away mid-drag (a menu, another window): end the
-         * drag where it is. */
+         * drag where it is. The same message ends a held key, whether the
+         * button came up (WM_LBUTTONUP releases capture) or a dialog the
+         * click opened took capture: it never stays pressed. */
         lv->sel_active = 0;
+        NsHoverChange rel = ns_hover_release(&lv->hover);
+        if (rel.changed) chatlv_invalidate_id(lv, rel.old_id, NULL);
         return 0;
+    }
 
     case WM_RBUTTONDOWN: {
         /* Right-click: a native context menu (system theme, like the

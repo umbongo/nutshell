@@ -84,7 +84,8 @@ int       tabmgr_get_logging   (const TabManager *m, int index);
  * button, or -1 when ai_visible is 0, in which case its slot is reclaimed
  * and the arrows sit one slot further right. */
 typedef struct {
-    int btn;        /* button width and height */
+    int btn;        /* the face's width and height */
+    int btn_h;      /* the key's rect height: btn + ns_key_depth (lip and shadow) */
     int add_x, left_x, right_x, ai_x;
     int ai_visible;
 } TabsBtnGeom;

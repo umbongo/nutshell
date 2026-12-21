@@ -1,5 +1,6 @@
 #include "test_framework.h"
 #include "tab_manager.h"
+#include "ns_key.h"
 #include <string.h>
 
 /* Convenience wrapper: call tabs_btn_tooltip_at with 96 DPI (no scaling) */
@@ -705,5 +706,23 @@ int test_tabmgr_warning_for_either_cause(void)
     ASSERT_EQ(tabmgr_warning(&m, 0), 1);
     ASSERT_EQ(tabmgr_warning(&m, 5), 0);
     ASSERT_EQ(tabmgr_warning(&m, -1), 0);
+    TEST_END();
+}
+
+/* The buttons are keys: their rect is the face plus the lip and shadow, and
+ * the face stays the old square. */
+int test_tabs_btn_geometry_includes_key_depth(void)
+{
+    TEST_BEGIN();
+    TabsBtnGeom g;
+    tabs_btn_geometry(400, 96, 1, &g);
+    ASSERT_EQ(g.btn, 24);
+    ASSERT_EQ(g.btn_h, 24 + 3);
+    tabs_btn_geometry(800, 192, 1, &g);
+    ASSERT_EQ(g.btn, 48);
+    ASSERT_EQ(g.btn_h, 48 + 6);
+    tabs_btn_geometry(800, 144, 0, &g);
+    ASSERT_EQ(g.btn_h, g.btn + ns_key_depth(144));   /* lip and shadow each scaled */
+    ASSERT_TRUE(g.btn_h > g.btn);
     TEST_END();
 }
