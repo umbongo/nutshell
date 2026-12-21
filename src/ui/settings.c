@@ -180,7 +180,9 @@ static HWND page_ctrl(SettingsDlgData *d, const char *cls, const char *text,
                       DWORD style, int ctrl_id, SettingsHelpId help)
 {
     DWORD st = WS_CHILD | WS_VISIBLE | style;
-    if (_stricmp(cls, "STATIC") == 0) st |= SS_NOTIFY;
+    /* A static answers the mouse so its tip can show, and never reads an '&'
+     * as a mnemonic (a note may say "Time & language"). */
+    if (_stricmp(cls, "STATIC") == 0) st |= SS_NOTIFY | SS_NOPREFIX;
     int h = (_stricmp(cls, "COMBOBOX") == 0) ? 200 : 10;
     HWND w = CreateWindow(cls, text, st, 0, 0, 10, h, d->hPage,
                           (HMENU)(UINT_PTR)ctrl_id, NULL, NULL);
@@ -209,8 +211,8 @@ static HWND make_hint(SettingsDlgData *d, const char *text)
  * label on screen are one string. */
 static HWND make_label2(SettingsDlgData *d, SettingsHelpId help)
 {
-    return page_ctrl(d, "STATIC", settings_help_get((int)help)->label, SS_RIGHT,
-                     0, help);
+    return page_ctrl(d, "STATIC", settings_help_get((int)help)->label,
+                     SS_RIGHT | SS_CENTERIMAGE, 0, help);
 }
 
 static HWND make_edit2(SettingsDlgData *d, const char *text, int id,
@@ -262,9 +264,9 @@ static HWND make_check2(SettingsDlgData *d, int id, SettingsHelpId help)
     return chk;
 }
 
-static SettingsCtrl *add_ctrl(SettingsDlgData *d, HWND lbl, HWND ctrl, HWND extra,
-                               int page, int ctrl_w, int extra_w, int rows,
-                               int stretch_v, int visible, int full_w)
+/* One entry in the control table for row `def` of `page`. */
+static SettingsCtrl *ctrl_push(SettingsDlgData *d, int page, const SettingsRowDef *def,
+                               HWND lbl, HWND ctrl, HWND extra, int visible)
 {
     if (d->n_ctrls >= MAX_SETTINGS_CTRLS) {
         DLOG(DLOG_GENERAL, DLOG_ERROR, 0u, "settings.ctrls",
@@ -273,20 +275,63 @@ static SettingsCtrl *add_ctrl(SettingsDlgData *d, HWND lbl, HWND ctrl, HWND extr
         return NULL;
     }
     SettingsCtrl *c = &d->ctrls[d->n_ctrls++];
-    c->hLabel    = lbl;
-    c->hCtrl     = ctrl;
-    c->hExtra    = extra;
-    c->hExtra2   = NULL;
-    c->extra2_w  = 0;
-    c->page      = page;
-    c->ctrl_w    = ctrl_w;
-    c->extra_w   = extra_w;
-    c->rows      = rows;
-    c->stretch_v = stretch_v;
-    c->visible   = visible;
-    c->full_w    = full_w;
-    c->extra_off = 0;
+    memset(c, 0, sizeof(*c));
+    c->hLabel  = lbl;
+    c->hCtrl   = ctrl;
+    c->hExtra  = extra;
+    c->page    = page;
+    c->def     = def;
+    c->visible = visible;
     return c;
+}
+
+/* The entry of row `id` on `page` (NULL if there is none). */
+static SettingsCtrl *row_find(SettingsDlgData *d, int page, int id)
+{
+    for (int i = 0; i < d->n_ctrls; i++) {
+        SettingsCtrl *c = &d->ctrls[i];
+        if (c->page == page && c->def && c->def->id == id) return c;
+    }
+    return NULL;
+}
+
+/* Register the windows of row `id` of `page` (settings_pages.c). A setting
+ * that has a short help gets its hint row made here too: a dim caption under
+ * it, from settings_help_short. `visible` is the row's own state; a hint
+ * follows its owner. NULL if the page has no such row. */
+static SettingsCtrl *add_row(SettingsDlgData *d, int page, int id,
+                             HWND lbl, HWND ctrl, HWND extra, int visible)
+{
+    int n = 0;
+    const SettingsRowDef *defs = settings_page_defs(page, &n);
+    const SettingsRowDef *def = settings_page_find(page, id);
+    if (!def) {
+        DLOG(DLOG_GENERAL, DLOG_ERROR, 0u, "settings.row",
+             "page %d has no row %d", page, id);
+        return NULL;
+    }
+    SettingsCtrl *c = ctrl_push(d, page, def, lbl, ctrl, extra, visible);
+    int at = (int)(def - defs);
+    if (c && at + 1 < n && defs[at + 1].kind == SROW_HINT && defs[at + 1].help == def->help) {
+        HWND hint = page_ctrl(d, "STATIC", settings_help_short(def->help), SS_LEFT, 0, SH_NONE);
+        (void)ctrl_push(d, page, &defs[at + 1], NULL, hint, NULL, 1);
+    }
+    return c;
+}
+
+/* The heading of every section of every page (a static; relayout_page sizes
+ * it to its text and paints the rule after it). */
+static void sections_create(SettingsDlgData *d)
+{
+    for (int p = 0; p < SETTINGS_PAGE_COUNT; p++) {
+        int n = 0;
+        const SettingsRowDef *defs = settings_page_defs(p, &n);
+        for (int i = 0; i < n; i++) {
+            if (defs[i].kind != SROW_SECTION) continue;
+            HWND h = page_ctrl(d, "STATIC", defs[i].text, SS_LEFT, 0, SH_NONE);
+            (void)ctrl_push(d, p, &defs[i], NULL, h, NULL, 1);
+        }
+    }
 }
 
 /* Combo boxes must keep a tall window rect at all times — that rect also
@@ -656,25 +701,114 @@ static LRESULT CALLBACK nav_list_proc(HWND hwnd, UINT msg, WPARAM wParam,
  * control on the current page inside the page host, then repositions the
  * nav pane, page host, and button bar within the main window. */
 
+/* The page host's heading: the page's name, with its group under it. */
+static void page_title_set(SettingsDlgData *d)
+{
+    const char *t = settings_page_title(d->cur_page);
+    const char *s = settings_page_subtitle(d->cur_page);
+    if (d->hPageTitle) SetWindowText(d->hPageTitle, t ? t : "");
+    if (d->hPageSub) SetWindowText(d->hPageSub, s ? s : "");
+}
+
+/* Is the row shown now? The dialog's own flag decides (a hint follows its
+ * owner, in settings_page_build_with). */
+static int row_shown_cb(const SettingsRowDef *def, void *ctx)
+{
+    SettingsDlgData *d = (SettingsDlgData *)ctx;
+    if (def->kind == SROW_TITLE) return 1;
+    const SettingsCtrl *c = row_find(d, d->cur_page, def->id);
+    return c && c->visible;
+}
+
+/* How many caption lines the text of static `h` takes in a box `w` px wide. */
+static int caption_lines(SettingsDlgData *d, HWND h, int w, int max_lines)
+{
+    WCHAR text[512];
+    text[0] = L'\0';
+    GetWindowTextW(h, text, (int)(sizeof(text) / sizeof(text[0])));
+    if (w <= 0 || text[0] == L'\0') return 1;
+    HDC dc = GetDC(d->hPage);
+    HGDIOBJ old = SelectObject(dc, (HGDIOBJ)ns_font(FONT_CAPTION, d->dpi));
+    RECT one = { 0, 0, w, 0 }, all = { 0, 0, w, 0 };
+    DrawTextW(dc, L"Ag", -1, &one, DT_CALCRECT | DT_SINGLELINE | DT_NOPREFIX);
+    DrawTextW(dc, text, -1, &all, DT_CALCRECT | DT_WORDBREAK | DT_NOPREFIX);
+    SelectObject(dc, old);
+    ReleaseDC(d->hPage, dc);
+    int lh = (int)(one.bottom - one.top);
+    if (lh < 1) lh = 1;
+    int lines = (int)((all.bottom - all.top + lh - 1) / lh);
+    if (lines < 1) lines = 1;
+    return lines > max_lines ? max_lines : lines;
+}
+
+/* Place `h` (or hide it when it is NULL, nothing). */
+static void place(HWND h, const SettingsRect *r)
+{
+    if (!h) return;
+    SetWindowPos(h, NULL, r->x, r->y, r->w, r->h, SWP_NOZORDER | SWP_NOACTIVATE);
+    ShowWindow(h, SW_SHOW);
+}
+
+static void hide_ctrl(const SettingsCtrl *c)
+{
+    if (c->hLabel)  ShowWindow(c->hLabel, SW_HIDE);
+    if (c->hCtrl)   ShowWindow(c->hCtrl, SW_HIDE);
+    if (c->hExtra)  ShowWindow(c->hExtra, SW_HIDE);
+    if (c->hExtra2) ShowWindow(c->hExtra2, SW_HIDE);
+}
+
+/* The current page: builds its rows from its table (settings_pages.c), sizes the captions
+ * to their text, lets the System instructions box take the leftover height,
+ * and positions every control by its row's geometry. */
 static void relayout_page(SettingsDlgData *d, const SettingsMetrics *m,
                           int content_w, int content_h)
 {
-    /* Pass 1: how many rows does the current page need, and which control
-     * (if any) absorbs leftover vertical space? */
-    int total_rows = 1; /* the breadcrumb title row */
-    SettingsCtrl *stretch = NULL;
-    for (int i = 0; i < d->n_ctrls; i++) {
-        SettingsCtrl *c = &d->ctrls[i];
-        if (c->page != d->cur_page || !c->visible) continue;
-        total_rows += c->rows;
-        if (c->stretch_v) stretch = c;
+    SettingsPageRow rows[SETTINGS_PAGE_ROWS_MAX];
+    const SettingsRowDef *defs[SETTINGS_PAGE_ROWS_MAX];
+    SettingsCtrl *cs[SETTINGS_PAGE_ROWS_MAX];
+    int n = settings_page_build_with(d->cur_page, row_shown_cb, d, rows, defs,
+                                     SETTINGS_PAGE_ROWS_MAX);
+    const int gap_px = m->gap;
+    for (int i = 0; i < n; i++) {
+        cs[i] = (defs[i]->kind == SROW_TITLE) ? NULL : row_find(d, d->cur_page, defs[i]->id);
+        if (!cs[i]) continue;
+        /* the row's companions are the ones the dialog made */
+        SettingsRowSpec *sp = &rows[i].spec;
+        if (!cs[i]->hExtra) sp->extra_w = 0;
+        if (!cs[i]->hExtra2) sp->extra2_w = 0;
+        if (cs[i]->extra_off && sp->extra_w > 0) {
+            /* the Other box is not there: the drop-down keeps its own width */
+            int own = sp->ctrl_w - sp->extra_w - (gap_px * 96 + m->dpi / 2) / m->dpi;
+            sp->ctrl_w = own > 0 ? own : 0;
+        }
+        sp->extra_off = cs[i]->extra_off;
     }
 
-    int avail_rows = (content_h - 2 * m->pad) / m->row_h;
-    int extra = avail_rows - total_rows;
-    int extra_rows = (extra > 0 && stretch) ? extra : 0;
+    /* The captions wrap in the width the scrollbar leaves, and the scrollbar
+     * is there when the page is taller than the viewport: settle it in two
+     * passes (a caption can only get shorter with more room). */
+    int usable_w = content_w;
+    for (int pass = 0; pass < 2; pass++) {
+        for (int i = 0; i < n; i++) {
+            if (rows[i].kind != SROW_HINT && rows[i].kind != SROW_NOTE) continue;
+            if (!cs[i]) continue;
+            SettingsRowGeom g;
+            settings_page_row_geom(m, rows, n, i, usable_w, 0, &g);
+            rows[i].lines = caption_lines(d, cs[i]->hCtrl, g.ctrl.w,
+                                          rows[i].kind == SROW_HINT ? 2 : 4);
+        }
+        if (pass == 0 && settings_page_rows_height(m, rows, n) > content_h &&
+            content_w > CSB_WIDTH) {
+            usable_w = content_w - CSB_WIDTH;
+            continue;
+        }
+        break;
+    }
+    int si = settings_page_stretch_index(rows, n);
+    if (si >= 0)
+        rows[si].lines = settings_page_stretch_lines(m, rows, n, content_h, si);
 
-    int page_h = settings_page_height(total_rows + extra_rows, m);
+    int page_h = settings_page_rows_height(m, rows, n);
     int scroll_max = settings_scroll_max(content_h, page_h);
     d->scroll = settings_scroll_clamp(d->scroll, scroll_max);
     d->page_h = page_h;
@@ -684,7 +818,7 @@ static void relayout_page(SettingsDlgData *d, const SettingsMetrics *m,
     if (d->tip_focus && d->scroll != d->tip_scroll) help_pop_hide(d);
 
     int show_scroll = scroll_max > 0;
-    int usable_w = content_w - (show_scroll ? CSB_WIDTH : 0);
+    usable_w = content_w - (show_scroll ? CSB_WIDTH : 0);
     if (usable_w < 0) usable_w = 0;
 
     if (show_scroll) {
@@ -699,88 +833,96 @@ static void relayout_page(SettingsDlgData *d, const SettingsMetrics *m,
         ShowWindow(d->hPageScroll, SW_HIDE);
     }
 
-    /* Breadcrumb title occupies row 0, spanning the full usable width. */
-    if (d->hPageTitle) {
-        SettingsRect lrc, crc;
-        settings_row_rects(0, usable_w, 0, d->scroll, m, &lrc, &crc);
-        int w = usable_w - 2 * m->pad;
-        if (w < 0) w = 0;
-        SetWindowPos(d->hPageTitle, NULL, m->pad, crc.y, w, crc.h,
-                     SWP_NOZORDER | SWP_NOACTIVATE);
-    }
+    /* Whatever the page does not show now. */
+    char placed[MAX_SETTINGS_CTRLS];
+    memset(placed, 0, sizeof(placed));
+    for (int i = 0; i < n; i++)
+        if (cs[i]) placed[cs[i] - d->ctrls] = 1;
+    for (int i = 0; i < d->n_ctrls; i++)
+        if (!placed[i]) hide_ctrl(&d->ctrls[i]);
 
-    /* Pass 2: place every control on the current page. */
-    int row = 1;
-    for (int i = 0; i < d->n_ctrls; i++) {
-        SettingsCtrl *c = &d->ctrls[i];
-
-        if (c->page != d->cur_page || !c->visible) {
-            if (c->hLabel) ShowWindow(c->hLabel, SW_HIDE);
-            if (c->hCtrl)  ShowWindow(c->hCtrl, SW_HIDE);
-            if (c->hExtra) ShowWindow(c->hExtra, SW_HIDE);
-            if (c->hExtra2) ShowWindow(c->hExtra2, SW_HIDE);
-            continue;
-        }
-
-        int eff_rows = c->rows + ((c == stretch) ? extra_rows : 0);
-
-        /* The row's geometry is settings_row_layout() (settings_layout.c):
-         * the label, the control and up to two companions, none of them
-         * past the page. */
-        SettingsRowSpec spec;
-        spec.ctrl_w    = c->ctrl_w;
-        spec.extra_w   = c->hExtra ? c->extra_w : 0;
-        spec.extra2_w  = c->hExtra2 ? c->extra2_w : 0;
-        spec.full_w    = c->full_w;
-        spec.extra_off = c->extra_off;
+    SettingsRect rules[4];
+    int n_rules = 0;
+    const int keydepth = ns_key_depth(m->dpi);
+    for (int i = 0; i < n; i++) {
         SettingsRowGeom g;
-        settings_row_layout(m, row, usable_w, d->scroll, &spec, &g);
-        SettingsRect lrc = g.label, crc = g.ctrl;
-
-        if (eff_rows > 1)
-            crc.h = eff_rows * m->row_h - (m->row_h - m->ctrl_h);
-
-        if (c->hExtra2) {
-            SettingsRect r2 = g.extra2;
-            r2.h = crc.h + (is_key_button(c->hExtra2) ? ns_key_depth(m->dpi) : 0);
-            SetWindowPos(c->hExtra2, NULL, r2.x, r2.y, r2.w, r2.h,
-                         SWP_NOZORDER | SWP_NOACTIVATE);
-            ShowWindow(c->hExtra2, SW_SHOW);
+        settings_page_row_geom(m, rows, n, i, usable_w, d->scroll, &g);
+        SettingsCtrl *c = cs[i];
+        switch (rows[i].kind) {
+        case SROW_TITLE:
+            place(d->hPageTitle, &g.label);
+            place(d->hPageSub, &g.ctrl);
+            break;
+        case SROW_SECTION: {
+            if (!c) break;
+            /* the heading is as wide as its text; the rule runs on from it */
+            char txt[96];
+            txt[0] = '\0';
+            GetWindowTextA(c->hCtrl, txt, (int)sizeof(txt));
+            HDC dc = GetDC(d->hPage);
+            HGDIOBJ old = SelectObject(dc, (HGDIOBJ)ns_font(FONT_TITLE, d->dpi));
+            SIZE ext = { 0, 0 };
+            GetTextExtentPoint32A(dc, txt, (int)strlen(txt), &ext);
+            SelectObject(dc, old);
+            ReleaseDC(d->hPage, dc);
+            SettingsRect lab = g.label;
+            if (ext.cx + 2 < lab.w) lab.w = (int)ext.cx + 2;
+            place(c->hCtrl, &lab);
+            if (n_rules < 4 && g.rule.w > 0) {
+                int rx = settings_section_rule_x(m, &g, (int)ext.cx);
+                rules[n_rules].x = rx;
+                rules[n_rules].y = g.rule.y;
+                rules[n_rules].w = g.rule.x + g.rule.w - rx;
+                rules[n_rules].h = g.rule.h;
+                n_rules++;
+            }
+            break;
         }
-
-        if (c->hExtra) {
-            SettingsRect erc = g.extra;
-            erc.h = crc.h;
-            if (is_combo_class(c->hExtra))
-                erc.h = m->ctrl_h + ns_scale(200, m->dpi);
-            else if (is_key_button(c->hExtra))
-                erc.h += ns_key_depth(m->dpi);
-            SetWindowPos(c->hExtra, NULL, erc.x, erc.y, erc.w, erc.h,
-                         SWP_NOZORDER | SWP_NOACTIVATE);
-            ShowWindow(c->hExtra, c->extra_off ? SW_HIDE : SW_SHOW);
-        } else if (c->extra_w > 0) {
-            /* Reserve space with no companion control (the AI notes csb,
-             * positioned separately below once the edit's real rect is
-             * known). */
-            crc.w -= c->extra_w;
+        case SROW_FIELD: {
+            if (!c) break;
+            SettingsRect crc = g.ctrl;
+            if (c->hExtra2) {
+                SettingsRect r2 = g.extra2;
+                if (is_key_button(c->hExtra2)) r2.h += keydepth;
+                place(c->hExtra2, &r2);
+            }
+            if (c->hExtra) {
+                SettingsRect erc = g.extra;
+                if (is_combo_class(c->hExtra))
+                    erc.h = m->form_ctrl_h + ns_scale(200, m->dpi);
+                else if (is_key_button(c->hExtra))
+                    erc.h += keydepth;
+                SetWindowPos(c->hExtra, NULL, erc.x, erc.y, erc.w, erc.h,
+                             SWP_NOZORDER | SWP_NOACTIVATE);
+                ShowWindow(c->hExtra, c->extra_off ? SW_HIDE : SW_SHOW);
+            }
+            crc.w -= c->reserve_w;
             if (crc.w < 0) crc.w = 0;
+            if (is_combo_class(c->hCtrl))
+                crc.h = m->form_ctrl_h + ns_scale(200, m->dpi);
+            else if (is_key_button(c->hCtrl))
+                crc.h += keydepth;
+            if (c->hLabel) place(c->hLabel, &g.label);
+            place(c->hCtrl, &crc);
+            break;
         }
-
-        if (is_combo_class(c->hCtrl))
-            crc.h = m->ctrl_h + ns_scale(200, m->dpi);
-        else if (is_key_button(c->hCtrl))
-            crc.h += ns_key_depth(m->dpi);
-
-        if (c->hLabel) {
-            SetWindowPos(c->hLabel, NULL, lrc.x, lrc.y, lrc.w, lrc.h,
-                         SWP_NOZORDER | SWP_NOACTIVATE);
-            ShowWindow(c->hLabel, SW_SHOW);
+        case SROW_CHECK:
+        case SROW_HINT:
+        case SROW_NOTE:
+        case SROW_WIDE:
+            if (c) place(c->hCtrl, &g.ctrl);
+            break;
+        default:
+            break;
         }
-        SetWindowPos(c->hCtrl, NULL, crc.x, crc.y, crc.w, crc.h,
-                     SWP_NOZORDER | SWP_NOACTIVATE);
-        ShowWindow(c->hCtrl, SW_SHOW);
-
-        row += eff_rows;
+    }
+    int moved = (n_rules != d->n_rules);
+    for (int k = 0; !moved && k < n_rules; k++)
+        moved = memcmp(&rules[k], &d->rules[k], sizeof(rules[k])) != 0;
+    if (moved) {
+        memcpy(d->rules, rules, sizeof(rules[0]) * (size_t)n_rules);
+        d->n_rules = n_rules;
+        InvalidateRect(d->hPage, NULL, TRUE);   /* the rules are painted on the background */
     }
 
     /* Move the two rect tools (the controls that can be disabled) to their
@@ -1780,6 +1922,17 @@ static LRESULT CALLBACK SettingsPageProc(HWND hwnd, UINT umsg,
             RECT rc;
             GetClientRect(hwnd, &rc);
             FillRect(hdc, &rc, d->hBrBgPrimary);
+            /* The section rules (relayout_page works out where they are). */
+            if (d->n_rules > 0) {
+                HBRUSH br = CreateSolidBrush(theme_cr(d->theme->border));
+                for (int i = 0; i < d->n_rules; i++) {
+                    RECT rr = { d->rules[i].x, d->rules[i].y,
+                                d->rules[i].x + d->rules[i].w,
+                                d->rules[i].y + d->rules[i].h };
+                    FillRect(hdc, &rr, br);
+                }
+                DeleteObject(br);
+            }
             return 1;
         }
         break;
@@ -1787,30 +1940,30 @@ static LRESULT CALLBACK SettingsPageProc(HWND hwnd, UINT umsg,
     case WM_CTLCOLORSTATIC:
         if (d && d->theme) {
             HWND hCtl = (HWND)lParam;
-            if ((d->hUrlWarn && hCtl == d->hUrlWarn) ||
-                (d->hAutoWarn && hCtl == d->hAutoWarn) ||
-                (d->hVoiceUrlWarn && hCtl == d->hVoiceUrlWarn) ||
-                (d->hVoiceTtsWarn && hCtl == d->hVoiceTtsWarn)) {
-                SetTextColor((HDC)wParam, theme_cr(ns_tokens()->warning.base));
-                SetBkColor((HDC)wParam, theme_cr(d->theme->bg_primary));
-                return (LRESULT)d->hBrBgPrimary;
+            const ThemeColors *th = d->theme;
+            /* Main text unless the row says otherwise: a hint is dim, a note is
+             * dim or (a warning) in the warning colour; so is a verdict on the
+             * typed language or key that says it is wrong. */
+            COLORREF col = theme_cr(th->text_main);
+            if (hCtl == d->hPageSub || hCtl == d->hDbgUsage) {
+                col = theme_cr(th->text_dim);
+            } else {
+                for (int i = 0; i < d->n_ctrls; i++) {
+                    const SettingsCtrl *c = &d->ctrls[i];
+                    if (c->hCtrl != hCtl || !c->def) continue;
+                    if (c->def->kind == SROW_HINT) {
+                        col = theme_cr(th->text_dim);
+                    } else if (c->def->kind == SROW_NOTE) {
+                        int warn = (c->def->flags & SROW_F_WARN) != 0u ||
+                                   (c->def->id == SRID_N_VOICE_LANG_OTHER && d->voice_lang_tone == 1) ||
+                                   (c->def->id == SRID_N_VOICE_KEY_OTHER && d->voice_key_tone == 1);
+                        col = warn ? theme_cr(ns_tokens()->warning.base) : theme_cr(th->text_dim);
+                    }
+                    break;
+                }
             }
-            if ((d->hVoiceLangHint && hCtl == d->hVoiceLangHint && d->voice_lang_tone == 1) ||
-                (d->hVoiceKeyHint && hCtl == d->hVoiceKeyHint && d->voice_key_tone == 1)) {
-                SetTextColor((HDC)wParam, theme_cr(ns_tokens()->warning.base));
-                SetBkColor((HDC)wParam, theme_cr(d->theme->bg_primary));
-                return (LRESULT)d->hBrBgPrimary;
-            }
-            int dim = (hCtl == d->hSshHint || hCtl == d->hAboutBlurb ||
-                       hCtl == d->hCtxHint || hCtl == d->hToolTimeoutNote ||
-                       hCtl == d->hToolRoundsNote ||
-                       hCtl == d->hVoiceBlock || hCtl == d->hVoiceAiNote ||
-                       hCtl == d->hVoiceLangHint || hCtl == d->hVoiceKeyHint || hCtl == d->hVoicePrivacy);
-            for (int di = 0; di < d->n_dbg_dim && !dim; di++)
-                dim = (hCtl == d->hDbgDim[di]);
-            SetTextColor((HDC)wParam,
-                         theme_cr(dim ? d->theme->text_dim : d->theme->text_main));
-            SetBkColor((HDC)wParam, theme_cr(d->theme->bg_primary));
+            SetTextColor((HDC)wParam, col);
+            SetBkColor((HDC)wParam, theme_cr(th->bg_primary));
             return (LRESULT)d->hBrBgPrimary;
         }
         break;
@@ -1939,30 +2092,6 @@ static LRESULT CALLBACK SettingsPageProc(HWND hwnd, UINT umsg,
  * The row table is settings_debug_layout() (settings_layout.c) and the text
  * and number rules are settings_debug.c; this is only the Win32 glue. */
 
-static SettingsCtrl *dbg_add(SettingsDlgData *d, int slot, HWND lbl, HWND ctrl,
-                             HWND extra)
-{
-    /* The widths are the slot's recipe in settings_layout.c, where a native
-     * test checks that every row fits the page at the minimum width. */
-    SettingsRowSpec sp;
-    if (!settings_debug_slot_spec(slot, &sp)) memset(&sp, 0, sizeof(sp));
-    SettingsCtrl *c = add_ctrl(d, lbl, ctrl, extra, SETTINGS_PAGE_DEBUG, sp.ctrl_w,
-                               sp.extra_w, settings_debug_slot_rows(slot), 0, 1,
-                               sp.full_w);
-    if (c) c->extra2_w = sp.extra2_w;
-    if (slot >= 0 && slot < SDBG_COUNT) d->dbg[slot] = c;
-    return c;
-}
-
-/* A wrapped static in the dim text colour (WM_CTLCOLORSTATIC checks hDbgDim). */
-static HWND dbg_dim_static(SettingsDlgData *d, const char *text)
-{
-    HWND h = make_hint(d, text);
-    if (d->n_dbg_dim < (int)(sizeof(d->hDbgDim) / sizeof(d->hDbgDim[0])))
-        d->hDbgDim[d->n_dbg_dim++] = h;
-    return h;
-}
-
 /* The help id of each category's level row, in DlogCat order. */
 static const SettingsHelpId k_dbg_level_help[DLOG_CAT_COUNT] = {
     SH_DBG_LEVEL_RENDER, SH_DBG_LEVEL_TERM, SH_DBG_LEVEL_AI,
@@ -1978,14 +2107,16 @@ static void dbg_fill_level_combo(HWND cmb, int level)
 }
 
 /* Show the rows the tickbox calls for: unticked, the tickbox, its hint and the
- * current file; ticked, everything else too. */
+ * current file; ticked, everything else too (the rows' own conditions). */
 static void debug_apply_visibility(SettingsDlgData *d)
 {
-    SettingsDebugPos pos[SDBG_COUNT];
-    int on = IsDlgButtonChecked(d->hPage, IDC_DBG_ENABLE) == BST_CHECKED;
-    (void)settings_debug_layout(on, pos);
-    for (int i = 0; i < SDBG_COUNT; i++)
-        if (d->dbg[i]) d->dbg[i]->visible = pos[i].visible;
+    unsigned conds = IsDlgButtonChecked(d->hPage, IDC_DBG_ENABLE) == BST_CHECKED
+                         ? SPC_DBG_ON : 0u;
+    for (int i = 0; i < d->n_ctrls; i++) {
+        SettingsCtrl *c = &d->ctrls[i];
+        if (c->page == SETTINGS_PAGE_DEBUG && c->def)
+            c->visible = settings_row_shown(c->def, conds);
+    }
 }
 
 /* The directory holding nutshell.exe ("" if it cannot be told). */
@@ -2044,7 +2175,7 @@ static void debug_open_folder(HWND hwnd, SettingsDlgData *d)
     (void)open_dir_in_explorer(hwnd, dir, "Open Log Folder", d->theme);
 }
 
-/* The page's controls, in the order settings_debug_layout() packs them. */
+/* The page's controls: one entry per row of its table (settings_pages.c). */
 static void debug_build_page(SettingsDlgData *nd)
 {
     const Settings *st = &nd->cfg->settings;
@@ -2053,6 +2184,7 @@ static void debug_build_page(SettingsDlgData *nd)
     unsigned long long used_bytes = 0;
     unsigned used_files = 0;
     char line[2 * DLOG_MAX_PATH + 320];
+    const int P = SETTINGS_PAGE_DEBUG;
 
     dlog_status(&dst);
     dlog_folder_usage(&used_bytes, &used_files);
@@ -2060,48 +2192,36 @@ static void debug_build_page(SettingsDlgData *nd)
     {
         HWND chk = make_check2(nd, IDC_DBG_ENABLE, SH_DBG_ENABLE);
         SendMessage(chk, BM_SETCHECK, on ? BST_CHECKED : BST_UNCHECKED, 0);
-        dbg_add(nd, SDBG_ENABLE, NULL, chk, NULL);
+        add_row(nd, P, SH_DBG_ENABLE, NULL, chk, NULL, 1);
     }
-    dbg_add(nd, SDBG_HINT_ON, NULL,
-            dbg_dim_static(nd, "Records what Nutshell does so an AI can diagnose a "
-                               "problem you mark."), NULL);
-    dbg_add(nd, SDBG_HINT_OFF, NULL,
-            dbg_dim_static(nd, "Errors are still written to the log folder."),
-            NULL);
-
     for (int cat = 0; cat < DLOG_CAT_COUNT; cat++) {
         HWND lbl = make_label2(nd, k_dbg_level_help[cat]);
         HWND cmb = make_combo2(nd, IDC_DBG_LEVEL_BASE + cat, CBS_DROPDOWNLIST,
                                k_dbg_level_help[cat]);
         dbg_fill_level_combo(cmb, st->debug_levels[cat]);
-        dbg_add(nd, SDBG_LEVEL_RENDER + cat, lbl, cmb, NULL);
+        add_row(nd, P, k_dbg_level_help[cat], lbl, cmb, NULL, 1);
     }
 
     {
-        /* A tickbox with its level combo beside it: ctrl_w covers both. */
+        /* A tickbox with its level combo beside it: the row's width covers both. */
         HWND chk = make_check2(nd, IDC_DBG_RECORDER, SH_DBG_RECORDER);
         SendMessage(chk, BM_SETCHECK, st->debug_recorder ? BST_CHECKED : BST_UNCHECKED, 0);
         HWND cmb = make_combo2(nd, IDC_DBG_RECORDER_LEVEL, CBS_DROPDOWNLIST,
                                SH_DBG_RECORDER);
         dbg_fill_level_combo(cmb, st->debug_recorder_level);
         EnableWindow(cmb, st->debug_recorder ? TRUE : FALSE);
-        dbg_add(nd, SDBG_RECORDER, NULL, chk, cmb);
+        add_row(nd, P, SH_DBG_RECORDER, NULL, chk, cmb, 1);
     }
     {
         HWND chk = make_check2(nd, IDC_DBG_SCREENSHOT, SH_DBG_SCREENSHOT);
         SendMessage(chk, BM_SETCHECK, st->debug_screenshot ? BST_CHECKED : BST_UNCHECKED, 0);
-        dbg_add(nd, SDBG_SCREENSHOT, NULL, chk, NULL);
+        add_row(nd, P, SH_DBG_SCREENSHOT, NULL, chk, NULL, 1);
     }
     {
         HWND chk = make_check2(nd, IDC_DBG_CONTENT, SH_DBG_CONTENT);
         SendMessage(chk, BM_SETCHECK, st->debug_include_content ? BST_CHECKED : BST_UNCHECKED, 0);
-        dbg_add(nd, SDBG_CONTENT, NULL, chk, NULL);
+        add_row(nd, P, SH_DBG_CONTENT, NULL, chk, NULL, 1);
     }
-    dbg_add(nd, SDBG_CONTENT_WARN, NULL,
-            dbg_dim_static(nd, "Adds terminal text and the echo of what you type, AI "
-                               "commands, chat text and host names. Passwords and "
-                               "keys are never logged."),
-            NULL);
 
     {
         HWND lbl = make_label2(nd, SH_DBG_FOLDER);
@@ -2111,7 +2231,7 @@ static void debug_build_page(SettingsDlgData *nd)
                                 IDC_DBG_BROWSE, SH_DBG_BROWSE);
         HWND open = page_ctrl(nd, "BUTTON", "Open", BS_OWNERDRAW,
                               IDC_DBG_OPEN, SH_DBG_OPEN);
-        SettingsCtrl *c = dbg_add(nd, SDBG_FOLDER, lbl, ed, browse);
+        SettingsCtrl *c = add_row(nd, P, SH_DBG_FOLDER, lbl, ed, browse, 1);
         if (c) c->hExtra2 = open;
     }
     {
@@ -2119,7 +2239,7 @@ static void debug_build_page(SettingsDlgData *nd)
         (void)snprintf(buf, sizeof(buf), "%d", st->debug_max_file_mb);
         HWND lbl = make_label2(nd, SH_DBG_MAX_FILE);
         HWND ed  = make_edit2(nd, buf, IDC_DBG_MAX_FILE, ES_NUMBER, SH_DBG_MAX_FILE);
-        dbg_add(nd, SDBG_MAX_FILE, lbl, ed, NULL);
+        add_row(nd, P, SH_DBG_MAX_FILE, lbl, ed, NULL, 1);
     }
     {
         char buf[16];
@@ -2128,22 +2248,21 @@ static void debug_build_page(SettingsDlgData *nd)
         HWND ed  = make_edit2(nd, buf, IDC_DBG_MAX_TOTAL, ES_NUMBER, SH_DBG_MAX_TOTAL);
         (void)settings_debug_usage_text(line, sizeof(line), used_bytes, used_files);
         HWND use = page_ctrl(nd, "STATIC", line,
-                             SS_LEFT | SS_CENTERIMAGE | SS_NOPREFIX, 0, SH_DBG_USAGE);
-        if (nd->n_dbg_dim < (int)(sizeof(nd->hDbgDim) / sizeof(nd->hDbgDim[0])))
-            nd->hDbgDim[nd->n_dbg_dim++] = use;
-        dbg_add(nd, SDBG_MAX_TOTAL, lbl, ed, use);
+                             SS_LEFT | SS_CENTERIMAGE, 0, SH_DBG_USAGE);
+        nd->hDbgUsage = use;
+        add_row(nd, P, SH_DBG_MAX_TOTAL, lbl, ed, use, 1);
     }
     {
         HWND lbl = make_label2(nd, SH_DBG_CURRENT);
         (void)settings_debug_current_text(line, sizeof(line), &dst);
         HWND ed = make_edit2(nd, line, IDC_DBG_CURRENT, ES_READONLY, SH_DBG_CURRENT);
-        dbg_add(nd, SDBG_CURRENT, lbl, ed, NULL);
+        add_row(nd, P, SH_DBG_CURRENT, lbl, ed, NULL, 1);
     }
-    dbg_add(nd, SDBG_NOTE, NULL,
-            dbg_dim_static(nd, "Give this folder to a Claude Code session. AI Assist can "
-                               "read it too; what it reads goes to your AI provider. "
-                               "Mark issue: Ctrl+Shift+M"),
-            NULL);
+    add_row(nd, P, SRID_N_DBG_FOLDER, NULL,
+            make_hint(nd, "Give this folder to a Claude Code session. AI Assist can "
+                          "read it too; what it reads goes to your AI provider. "
+                          "Mark issue: Ctrl+Shift+M"),
+            NULL, 1);
 
     debug_apply_visibility(nd);
 }
@@ -2390,19 +2509,34 @@ static void settings_adjust_rect(RECT *rc, DWORD style, int dpi)
     AdjustWindowRect(rc, style, FALSE);
 }
 
+/* The fonts that are not the body's: the page heading, each section's heading
+ * (FONT_TITLE) and the captions (hints and notes, FONT_CAPTION). Called after
+ * the body font has gone onto every child. */
+static void apply_row_fonts(SettingsDlgData *d)
+{
+    HFONT head = ns_font(FONT_HEADING, d->dpi);
+    HFONT title = ns_font(FONT_TITLE, d->dpi);
+    HFONT cap = ns_font(FONT_CAPTION, d->dpi);
+    if (d->hPageTitle && head)
+        SendMessage(d->hPageTitle, WM_SETFONT, (WPARAM)head, TRUE);
+    for (int i = 0; i < d->n_ctrls; i++) {
+        const SettingsCtrl *c = &d->ctrls[i];
+        if (!c->def || !c->hCtrl) continue;
+        if (c->def->kind == SROW_SECTION && title)
+            SendMessage(c->hCtrl, WM_SETFONT, (WPARAM)title, TRUE);
+        else if ((c->def->kind == SROW_HINT || c->def->kind == SROW_NOTE) && cap)
+            SendMessage(c->hCtrl, WM_SETFONT, (WPARAM)cap, TRUE);
+    }
+}
+
 /* After d->dpi changed: re-fetch every font from the cache at the new DPI
  * and redo what was sized from the DPI when the controls were created. */
 static void dpi_refresh_fonts(SettingsDlgData *d)
 {
     d->hDlgFont = ns_font(FONT_BODY, d->dpi);
-    d->hBoldFont = ns_font(FONT_TITLE, d->dpi);
     if (d->hDlgFont)
         EnumChildWindows(d->hDlg, SetFontProc, (LPARAM)d->hDlgFont);
-    if (d->hBoldFont && d->hPageTitle)
-        SendMessage(d->hPageTitle, WM_SETFONT, (WPARAM)d->hBoldFont, TRUE);
-    for (size_t vi = 0; vi < sizeof(d->hVoiceHead) / sizeof(d->hVoiceHead[0]); vi++)
-        if (d->hBoldFont && d->hVoiceHead[vi])
-            SendMessage(d->hVoiceHead[vi], WM_SETFONT, (WPARAM)d->hBoldFont, TRUE);
+    apply_row_fonts(d);
     ns_tip_set_dpi(d->hTip, d->dpi, d->hDlgFont);
 
     nav_resolve_tokens(d);
@@ -2664,8 +2798,17 @@ static LRESULT CALLBACK SettingsWndProc(HWND hwnd, UINT umsg,
             0, 0, 10, 10, hwnd, NULL, GetModuleHandle(NULL), nd);
 
         nd->hPageTitle = make_hint(nd, "");
+        nd->hPageSub = make_hint(nd, "");
 
         nd->n_ctrls = 0;
+        sections_create(nd);
+        {
+            /* The Conversation and Speech headings grey with their rows. */
+            const SettingsCtrl *sc = row_find(nd, SETTINGS_PAGE_VOICE, SRID_SECT_CONVERSATION);
+            if (sc) nd->hVoiceHead[2] = sc->hCtrl;
+            sc = row_find(nd, SETTINGS_PAGE_VOICE, SRID_SECT_SPEECH);
+            if (sc) nd->hVoiceHead[3] = sc->hCtrl;
+        }
 
         /* ==== APPEARANCE ==== */
         {
@@ -2679,7 +2822,7 @@ static LRESULT CALLBACK SettingsWndProc(HWND hwnd, UINT umsg,
                     sel = i;
             }
             SendMessage(cmb, CB_SETCURSEL, (WPARAM)sel, 0);
-            add_ctrl(nd, lbl, cmb, NULL, SETTINGS_PAGE_APPEARANCE, 0, 0, 1, 0, 1, 0);
+            add_row(nd, SETTINGS_PAGE_APPEARANCE, SH_COLOUR_SCHEME, lbl, cmb, NULL, 1);
         }
         {
             HWND lbl = make_label2(nd, SH_TERMINAL_FONT);
@@ -2694,7 +2837,7 @@ static LRESULT CALLBACK SettingsWndProc(HWND hwnd, UINT umsg,
                 idx++;
             }
             SendMessage(cmb, CB_SETCURSEL, (WPARAM)sel, 0);
-            add_ctrl(nd, lbl, cmb, NULL, SETTINGS_PAGE_APPEARANCE, 0, 0, 1, 0, 1, 0);
+            add_row(nd, SETTINGS_PAGE_APPEARANCE, SH_TERMINAL_FONT, lbl, cmb, NULL, 1);
         }
         {
             HWND lbl = make_label2(nd, SH_FONT_SIZE);
@@ -2708,7 +2851,7 @@ static LRESULT CALLBACK SettingsWndProc(HWND hwnd, UINT umsg,
                 if (k_app_font_sizes[i] == nd->cfg->settings.font_size) sel = i;
             }
             SendMessage(cmb, CB_SETCURSEL, (WPARAM)sel, 0);
-            add_ctrl(nd, lbl, cmb, NULL, SETTINGS_PAGE_APPEARANCE, 80, 0, 1, 0, 1, 0);
+            add_row(nd, SETTINGS_PAGE_APPEARANCE, SH_FONT_SIZE, lbl, cmb, NULL, 1);
         }
         {
             HWND lbl = make_label2(nd, SH_AI_FONT);
@@ -2723,7 +2866,7 @@ static LRESULT CALLBACK SettingsWndProc(HWND hwnd, UINT umsg,
                 idx++;
             }
             SendMessage(cmb, CB_SETCURSEL, (WPARAM)sel, 0);
-            add_ctrl(nd, lbl, cmb, NULL, SETTINGS_PAGE_APPEARANCE, 0, 0, 1, 0, 1, 0);
+            add_row(nd, SETTINGS_PAGE_APPEARANCE, SH_AI_FONT, lbl, cmb, NULL, 1);
         }
 
         /* ==== TERMINAL ==== */
@@ -2732,26 +2875,26 @@ static LRESULT CALLBACK SettingsWndProc(HWND hwnd, UINT umsg,
             (void)snprintf(buf, sizeof(buf), "%d", nd->cfg->settings.scrollback_lines);
             HWND lbl = make_label2(nd, SH_SCROLLBACK);
             HWND ed = make_edit2(nd, buf, IDC_SCROLLBACK_EDIT, 0, SH_SCROLLBACK);
-            add_ctrl(nd, lbl, ed, NULL, SETTINGS_PAGE_TERMINAL, 100, 0, 1, 0, 1, 0);
+            add_row(nd, SETTINGS_PAGE_TERMINAL, SH_SCROLLBACK, lbl, ed, NULL, 1);
         }
         {
             char buf[16];
             (void)snprintf(buf, sizeof(buf), "%d", nd->cfg->settings.paste_delay_ms);
             HWND lbl = make_label2(nd, SH_PASTE_DELAY);
             HWND ed = make_edit2(nd, buf, IDC_PASTEDELAY_EDIT, 0, SH_PASTE_DELAY);
-            add_ctrl(nd, lbl, ed, NULL, SETTINGS_PAGE_TERMINAL, 100, 0, 1, 0, 1, 0);
+            add_row(nd, SETTINGS_PAGE_TERMINAL, SH_PASTE_DELAY, lbl, ed, NULL, 1);
         }
         {
             HWND chk = make_check2(nd, IDC_PASTE_CONFIRM, SH_PASTE_CONFIRM);
             SendMessage(chk, BM_SETCHECK,
                         nd->cfg->settings.paste_confirm ? BST_CHECKED : BST_UNCHECKED, 0);
-            add_ctrl(nd, NULL, chk, NULL, SETTINGS_PAGE_TERMINAL, 0, 0, 1, 0, 1, 1);
+            add_row(nd, SETTINGS_PAGE_TERMINAL, SH_PASTE_CONFIRM, NULL, chk, NULL, 1);
         }
         {
             HWND chk = make_check2(nd, IDC_CLEAR_SCROLLBACK, SH_CLEAR_SCROLLBACK);
             SendMessage(chk, BM_SETCHECK,
                         nd->cfg->settings.clear_erases_scrollback ? BST_CHECKED : BST_UNCHECKED, 0);
-            add_ctrl(nd, NULL, chk, NULL, SETTINGS_PAGE_TERMINAL, 0, 0, 1, 0, 1, 1);
+            add_row(nd, SETTINGS_PAGE_TERMINAL, SH_CLEAR_SCROLLBACK, NULL, chk, NULL, 1);
         }
         {
             /* "Mouse wheel in full-screen programs": the item index is the
@@ -2763,7 +2906,7 @@ static LRESULT CALLBACK SettingsWndProc(HWND hwnd, UINT umsg,
             SendMessage(cmb, CB_SETCURSEL,
                         (WPARAM)(nd->cfg->settings.alt_screen_wheel == ALT_WHEEL_ARROWS
                                  ? ALT_WHEEL_ARROWS : ALT_WHEEL_NOTHING), 0);
-            add_ctrl(nd, lbl, cmb, NULL, SETTINGS_PAGE_TERMINAL, 0, 0, 1, 0, 1, 0);
+            add_row(nd, SETTINGS_PAGE_TERMINAL, SH_ALT_WHEEL, lbl, cmb, NULL, 1);
         }
         {
             /* "Right-click paste": the item index is the RCLICK_PASTE_* value. */
@@ -2780,7 +2923,7 @@ static LRESULT CALLBACK SettingsWndProc(HWND hwnd, UINT umsg,
                             (WPARAM)((rm >= 0 && rm < RCLICK_PASTE_COUNT)
                                      ? rm : RCLICK_PASTE_HOLD_250), 0);
             }
-            add_ctrl(nd, lbl, cmb, NULL, SETTINGS_PAGE_TERMINAL, 0, 0, 1, 0, 1, 0);
+            add_row(nd, SETTINGS_PAGE_TERMINAL, SH_RCLICK_PASTE, lbl, cmb, NULL, 1);
         }
 
         /* ==== LOGGING ==== */
@@ -2788,13 +2931,13 @@ static LRESULT CALLBACK SettingsWndProc(HWND hwnd, UINT umsg,
             HWND lbl = make_label2(nd, SH_LOG_DIR);
             HWND ed = make_edit2(nd, nd->cfg->settings.log_dir,
                                  IDC_LOG_DIR_EDIT, 0, SH_LOG_DIR);
-            add_ctrl(nd, lbl, ed, NULL, SETTINGS_PAGE_LOGGING, 0, 0, 1, 0, 1, 0);
+            add_row(nd, SETTINGS_PAGE_LOGGING, SH_LOG_DIR, lbl, ed, NULL, 1);
         }
         {
             HWND lbl = make_label2(nd, SH_LOG_FORMAT);
             HWND ed = make_edit2(nd, nd->cfg->settings.log_format,
                                  IDC_LOG_FMT_EDIT, 0, SH_LOG_FORMAT);
-            add_ctrl(nd, lbl, ed, NULL, SETTINGS_PAGE_LOGGING, 0, 0, 1, 0, 1, 0);
+            add_row(nd, SETTINGS_PAGE_LOGGING, SH_LOG_FORMAT, lbl, ed, NULL, 1);
         }
 
         /* ==== SSH ==== */
@@ -2804,13 +2947,7 @@ static LRESULT CALLBACK SettingsWndProc(HWND hwnd, UINT umsg,
                            nd->cfg->settings.ssh_user_idle_timeout_mins);
             HWND lbl = make_label2(nd, SH_SSH_IDLE);
             HWND ed = make_edit2(nd, buf, IDC_SSH_IDLE_EDIT, 0, SH_SSH_IDLE);
-            add_ctrl(nd, lbl, ed, NULL, SETTINGS_PAGE_SSH, 100, 0, 1, 0, 1, 0);
-        }
-        {
-            nd->hSshHint = make_hint(nd,
-                "0 disables the idle timeout. Keystrokes, scrolling, tab "
-                "switches and AI chat all count as activity.");
-            add_ctrl(nd, NULL, nd->hSshHint, NULL, SETTINGS_PAGE_SSH, 0, 0, 2, 0, 1, 1);
+            add_row(nd, SETTINGS_PAGE_SSH, SH_SSH_IDLE, lbl, ed, NULL, 1);
         }
 
         /* ==== STARTUP ==== */
@@ -2819,22 +2956,19 @@ static LRESULT CALLBACK SettingsWndProc(HWND hwnd, UINT umsg,
             SendMessage(chk, BM_SETCHECK,
                         nd->cfg->settings.open_session_manager_at_start
                             ? BST_CHECKED : BST_UNCHECKED, 0);
-            add_ctrl(nd, NULL, chk, NULL, SETTINGS_PAGE_STARTUP, 0, 0, 1, 0, 1, 1);
+            add_row(nd, SETTINGS_PAGE_STARTUP, SH_SESSION_MGR_STARTUP, NULL, chk, NULL, 1);
         }
         {
             HWND chk = make_check2(nd, IDC_AUTOCONNECT_CHECK, SH_AUTOCONNECT);
             SendMessage(chk, BM_SETCHECK,
                         nd->cfg->settings.auto_connect ? BST_CHECKED : BST_UNCHECKED, 0);
-            add_ctrl(nd, NULL, chk, NULL, SETTINGS_PAGE_STARTUP, 0, 0, 1, 0, 1, 1);
+            add_row(nd, SETTINGS_PAGE_STARTUP, SH_AUTOCONNECT, NULL, chk, NULL, 1);
         }
         {
             /* Shown only while Auto-connect is ticked
              * (settings_autoconnect_warning_visible); two rows so it wraps. */
             nd->hAutoWarn = make_hint(nd, settings_autoconnect_warning_text());
-            nd->ctrl_auto_warn = add_ctrl(nd, NULL, nd->hAutoWarn, NULL,
-                SETTINGS_PAGE_STARTUP, 0, 0, 2, 0,
-                settings_autoconnect_warning_visible(
-                    nd->cfg->settings.auto_connect), 1);
+            nd->ctrl_auto_warn = add_row(nd, SETTINGS_PAGE_STARTUP, SRID_N_AUTOCONNECT_WARN, NULL, nd->hAutoWarn, NULL, settings_autoconnect_warning_visible( nd->cfg->settings.auto_connect));
         }
         {
             HWND lbl = make_label2(nd, SH_AUTOCONNECT_SESSION);
@@ -2857,7 +2991,7 @@ static LRESULT CALLBACK SettingsWndProc(HWND hwnd, UINT umsg,
             if (sel >= 0)
                 SendMessage(cmb, CB_SETCURSEL, (WPARAM)sel, 0);
             EnableWindow(cmb, nd->cfg->settings.auto_connect ? TRUE : FALSE);
-            add_ctrl(nd, lbl, cmb, NULL, SETTINGS_PAGE_STARTUP, 0, 0, 1, 0, 1, 0);
+            add_row(nd, SETTINGS_PAGE_STARTUP, SH_AUTOCONNECT_SESSION, lbl, cmb, NULL, 1);
         }
 
         /* ==== AI_PROVIDER ==== */
@@ -2872,7 +3006,7 @@ static LRESULT CALLBACK SettingsWndProc(HWND hwnd, UINT umsg,
             HWND chk = make_check2(nd, IDC_AI_ENABLE, SH_AI_ENABLE);
             SendMessage(chk, BM_SETCHECK,
                         (nd->cfg->settings.ai_enabled || nd->demo == 2) ? BST_CHECKED : BST_UNCHECKED, 0);
-            add_ctrl(nd, NULL, chk, NULL, SETTINGS_PAGE_AI_PROVIDER, 0, 0, 1, 0, 1, 1);
+            add_row(nd, SETTINGS_PAGE_AI_PROVIDER, SH_AI_ENABLE, NULL, chk, NULL, 1);
         }
         {
             HWND lbl = make_label2(nd, SH_AI_PROVIDER);
@@ -2885,7 +3019,7 @@ static LRESULT CALLBACK SettingsWndProc(HWND hwnd, UINT umsg,
                     sel = i;
             }
             SendMessage(cmb, CB_SETCURSEL, (WPARAM)sel, 0);
-            add_ctrl(nd, lbl, cmb, NULL, SETTINGS_PAGE_AI_PROVIDER, 0, 0, 1, 0, 1, 0);
+            add_row(nd, SETTINGS_PAGE_AI_PROVIDER, SH_AI_PROVIDER, lbl, cmb, NULL, 1);
         }
         {
             HWND lbl = make_label2(nd, SH_AI_KEY);
@@ -2899,7 +3033,7 @@ static LRESULT CALLBACK SettingsWndProc(HWND hwnd, UINT umsg,
             SendMessage(ed, EM_SETLIMITTEXT,
                         (WPARAM)(sizeof(nd->cfg->settings.ai_api_key) - 1u), 0);
             pw_reveal_attach(ed);
-            add_ctrl(nd, lbl, ed, NULL, SETTINGS_PAGE_AI_PROVIDER, 0, 0, 1, 0, 1, 0);
+            add_row(nd, SETTINGS_PAGE_AI_PROVIDER, SH_AI_KEY, lbl, ed, NULL, 1);
         }
         {
             HWND lbl = make_label2(nd, SH_AI_MODEL);
@@ -2908,14 +3042,13 @@ static LRESULT CALLBACK SettingsWndProc(HWND hwnd, UINT umsg,
             if (cur_model && cur_model[0]) SetWindowText(cmb, cur_model);
             HWND refresh = page_ctrl_w(nd, L"BUTTON", L"\x21BB", BS_OWNERDRAW,
                                        IDC_AI_REFRESH, SH_AI_REFRESH);
-            add_ctrl(nd, lbl, cmb, refresh, SETTINGS_PAGE_AI_PROVIDER, 0, 26, 1, 0, 1, 0);
+            add_row(nd, SETTINGS_PAGE_AI_PROVIDER, SH_AI_MODEL, lbl, cmb, refresh, 1);
         }
         {
             HWND lbl = make_label2(nd, SH_AI_BASE_URL);
             HWND ed = make_edit2(nd, nd->cfg->settings.ai_custom_url,
                                  IDC_AI_CUSTOM_URL, 0, SH_AI_BASE_URL);
-            nd->ctrl_ai_base_url = add_ctrl(nd, lbl, ed, NULL,
-                SETTINGS_PAGE_AI_PROVIDER, 0, 0, 1, 0, is_custom, 0);
+            nd->ctrl_ai_base_url = add_row(nd, SETTINGS_PAGE_AI_PROVIDER, SH_AI_BASE_URL, lbl, ed, NULL, is_custom);
         }
         {
             /* Shown only for a custom provider with a clear-text, non-loopback
@@ -2924,8 +3057,7 @@ static LRESULT CALLBACK SettingsWndProc(HWND hwnd, UINT umsg,
             nd->hUrlWarn = make_hint(nd,
                 "Not encrypted: your API key and terminal text cross the "
                 "network in plain text.");
-            nd->ctrl_ai_url_warn = add_ctrl(nd, NULL, nd->hUrlWarn, NULL,
-                SETTINGS_PAGE_AI_PROVIDER, 0, 0, 2, 0, 0, 1);
+            nd->ctrl_ai_url_warn = add_row(nd, SETTINGS_PAGE_AI_PROVIDER, SRID_N_AI_URL_WARN, NULL, nd->hUrlWarn, NULL, 0);
         }
         {
             /* "Commands as tool calls": a row of its own, shown for every
@@ -2940,7 +3072,7 @@ static LRESULT CALLBACK SettingsWndProc(HWND hwnd, UINT umsg,
             int rsel = nd->cfg->settings.ai_runcmd_mode;
             if (rsel != AI_RUNCMD_ON && rsel != AI_RUNCMD_OFF) rsel = AI_RUNCMD_AUTO;
             SendMessage(cmb, CB_SETCURSEL, (WPARAM)rsel, 0);
-            add_ctrl(nd, lbl, cmb, NULL, SETTINGS_PAGE_AI_PROVIDER, 0, 0, 1, 0, 1, 0);
+            add_row(nd, SETTINGS_PAGE_AI_PROVIDER, SH_AI_RUNCMD_MODE, lbl, cmb, NULL, 1);
         }
         }
 
@@ -2953,16 +3085,7 @@ static LRESULT CALLBACK SettingsWndProc(HWND hwnd, UINT umsg,
             HWND lbl = make_label2(nd, SH_AI_CONTEXT_LINES);
             HWND ed = make_edit2(nd, buf, IDC_AI_CONTEXT_LINES, ES_NUMBER,
                                  SH_AI_CONTEXT_LINES);
-            add_ctrl(nd, lbl, ed, NULL, SETTINGS_PAGE_AI_BEHAVIOUR, 100, 0, 1, 0, 1, 0);
-        }
-        {
-            nd->hCtxHint = make_hint(nd,
-                "Each line becomes part of the context sent with every "
-                "message. A larger window gives the assistant more of your "
-                "session to reason about, at a proportionate cost in tokens. "
-                "The maximum is 50,000 lines.");
-            add_ctrl(nd, NULL, nd->hCtxHint, NULL, SETTINGS_PAGE_AI_BEHAVIOUR,
-                     0, 0, 4, 0, 1, 1);
+            add_row(nd, SETTINGS_PAGE_AI_BEHAVIOUR, SH_AI_CONTEXT_LINES, lbl, ed, NULL, 1);
         }
         {
             HWND lbl = make_label2(nd, SH_AI_SYSTEM_NOTES);
@@ -2974,14 +3097,15 @@ static LRESULT CALLBACK SettingsWndProc(HWND hwnd, UINT umsg,
                         MAKELPARAM(3, 3));
             SendMessageW(ed, EM_SETCUEBANNER, 0,
                          (LPARAM)L"System-wide AI instructions (max 400 words)");
-            add_ctrl(nd, lbl, ed, NULL, SETTINGS_PAGE_AI_BEHAVIOUR,
-                     0, CSB_WIDTH, 6, 1, 1, 0);
+            SettingsCtrl *sn = add_row(nd, SETTINGS_PAGE_AI_BEHAVIOUR, SH_AI_SYSTEM_NOTES,
+                                       lbl, ed, NULL, 1);
+            if (sn) sn->reserve_w = CSB_WIDTH;   /* the box's own scrollbar sits beside it */
         }
         {
             HWND chk = make_check2(nd, IDC_AI_MD_RENDER, SH_AI_MARKDOWN);
             SendMessage(chk, BM_SETCHECK,
                         nd->cfg->settings.markdown_render_enabled ? BST_CHECKED : BST_UNCHECKED, 0);
-            add_ctrl(nd, NULL, chk, NULL, SETTINGS_PAGE_AI_BEHAVIOUR, 0, 0, 1, 0, 1, 1);
+            add_row(nd, SETTINGS_PAGE_AI_BEHAVIOUR, SH_AI_MARKDOWN, NULL, chk, NULL, 1);
         }
         {
             /* "Thinking display": the item index is the ThinkPref value
@@ -3002,13 +3126,13 @@ static LRESULT CALLBACK SettingsWndProc(HWND hwnd, UINT umsg,
             if (tsel < THINK_PREF_AUTO || tsel > THINK_PREF_MAX) tsel = THINK_PREF_AUTO;
             SendMessage(cmb, CB_SETCURSEL, (WPARAM)tsel, 0);
             nd->think_initial = tsel;
-            add_ctrl(nd, lbl, cmb, NULL, SETTINGS_PAGE_AI_BEHAVIOUR, 0, 0, 1, 0, 1, 0);
+            add_row(nd, SETTINGS_PAGE_AI_BEHAVIOUR, SH_AI_THINKING_MODE, lbl, cmb, NULL, 1);
         }
         {
             HWND chk = make_check2(nd, IDC_AI_FULLSCREEN_TYPING, SH_AI_FULLSCREEN_TYPING);
             SendMessage(chk, BM_SETCHECK,
                         nd->cfg->settings.ai_fullscreen_typing ? BST_CHECKED : BST_UNCHECKED, 0);
-            add_ctrl(nd, NULL, chk, NULL, SETTINGS_PAGE_AI_BEHAVIOUR, 0, 0, 1, 0, 1, 1);
+            add_row(nd, SETTINGS_PAGE_AI_BEHAVIOUR, SH_AI_FULLSCREEN_TYPING, NULL, chk, NULL, 1);
         }
         {
             /* "Include thinking when saving a chat": the item index is the
@@ -3023,7 +3147,7 @@ static LRESULT CALLBACK SettingsWndProc(HWND hwnd, UINT umsg,
             if (ssel != AI_SAVE_REASONING_YES && ssel != AI_SAVE_REASONING_NO)
                 ssel = AI_SAVE_REASONING_ASK;
             SendMessage(cmb, CB_SETCURSEL, (WPARAM)ssel, 0);
-            add_ctrl(nd, lbl, cmb, NULL, SETTINGS_PAGE_AI_BEHAVIOUR, 0, 0, 1, 0, 1, 0);
+            add_row(nd, SETTINGS_PAGE_AI_BEHAVIOUR, SH_AI_SAVE_REASONING, lbl, cmb, NULL, 1);
         }
         {
             /* The one policy setting: the level, and whether a new session
@@ -3039,13 +3163,13 @@ static LRESULT CALLBACK SettingsWndProc(HWND hwnd, UINT umsg,
                     SendMessage(cmb, CB_ADDSTRING, 0,
                                 (LPARAM)cmd_policy_stop_label(i));
                 SendMessage(cmb, CB_SETCURSEL, (WPARAM)pol.allowed, 0);
-                add_ctrl(nd, lbl, cmb, NULL, SETTINGS_PAGE_AI_BEHAVIOUR, 0, 0, 1, 0, 1, 0);
+                add_row(nd, SETTINGS_PAGE_AI_BEHAVIOUR, SH_AI_POLICY_ALLOWED, lbl, cmb, NULL, 1);
             }
             {
                 HWND chk = make_check2(nd, IDC_AI_POLICY_AUTO, SH_AI_POLICY_AUTO);
                 SendMessage(chk, BM_SETCHECK,
                             cmd_policy_auto_on(pol) ? BST_CHECKED : BST_UNCHECKED, 0);
-                add_ctrl(nd, NULL, chk, NULL, SETTINGS_PAGE_AI_BEHAVIOUR, 0, 0, 1, 0, 1, 1);
+                add_row(nd, SETTINGS_PAGE_AI_BEHAVIOUR, SH_AI_POLICY_AUTO, NULL, chk, NULL, 1);
             }
         }
         {
@@ -3064,14 +3188,7 @@ static LRESULT CALLBACK SettingsWndProc(HWND hwnd, UINT umsg,
                                 SS_LEFT, 0, SH_AI_TOOL_TIMEOUT);
             HWND ed = make_edit2(nd, buf, IDC_AI_TOOL_TIMEOUT, ES_NUMBER,
                                  SH_AI_TOOL_TIMEOUT);
-            add_ctrl(nd, NULL, lbl, ed, SETTINGS_PAGE_AI_BEHAVIOUR, 320, 70, 1, 0, 1, 1);
-        }
-        {
-            nd->hToolTimeoutNote = make_hint(nd,
-                "0 means never: the card waits until you answer it or stop "
-                "the reply.");
-            add_ctrl(nd, NULL, nd->hToolTimeoutNote, NULL,
-                     SETTINGS_PAGE_AI_BEHAVIOUR, 0, 0, 2, 0, 1, 1);
+            add_row(nd, SETTINGS_PAGE_AI_BEHAVIOUR, SH_AI_TOOL_TIMEOUT, lbl, ed, NULL, 1);
         }
         {
             /* Same form as the timeout row above, directly under it. */
@@ -3084,14 +3201,7 @@ static LRESULT CALLBACK SettingsWndProc(HWND hwnd, UINT umsg,
                                 SS_LEFT, 0, SH_AI_TOOL_ROUNDS);
             HWND ed = make_edit2(nd, buf, IDC_AI_TOOL_ROUNDS, ES_NUMBER,
                                  SH_AI_TOOL_ROUNDS);
-            add_ctrl(nd, NULL, lbl, ed, SETTINGS_PAGE_AI_BEHAVIOUR, 320, 70, 1, 0, 1, 1);
-        }
-        {
-            nd->hToolRoundsNote = make_hint(nd,
-                "Fetches the assistant may run on its own after one prompt "
-                "before it asks; your next prompt resets the count.");
-            add_ctrl(nd, NULL, nd->hToolRoundsNote, NULL,
-                     SETTINGS_PAGE_AI_BEHAVIOUR, 0, 0, 3, 0, 1, 1);
+            add_row(nd, SETTINGS_PAGE_AI_BEHAVIOUR, SH_AI_TOOL_ROUNDS, lbl, ed, NULL, 1);
         }
         {
             /* The switch the AI can never reach (spec 6.8): off, it is not
@@ -3099,7 +3209,7 @@ static LRESULT CALLBACK SettingsWndProc(HWND hwnd, UINT umsg,
             HWND chk = make_check2(nd, IDC_AI_SETTINGS_TOOL, SH_AI_SETTINGS_TOOL);
             SendMessage(chk, BM_SETCHECK,
                         nd->cfg->settings.ai_settings_tool_enabled ? BST_CHECKED : BST_UNCHECKED, 0);
-            add_ctrl(nd, NULL, chk, NULL, SETTINGS_PAGE_AI_BEHAVIOUR, 0, 0, 4, 0, 1, 1);
+            add_row(nd, SETTINGS_PAGE_AI_BEHAVIOUR, SH_AI_SETTINGS_TOOL, NULL, chk, NULL, 1);
         }
 
         /* ==== VOICE ==== */
@@ -3111,7 +3221,7 @@ static LRESULT CALLBACK SettingsWndProc(HWND hwnd, UINT umsg,
                 HWND chk = make_check2(nd, IDC_VOICE_ENABLE, SH_VOICE_ENABLE);
                 SendMessage(chk, BM_SETCHECK,
                             (vs->voice_enabled || nd->demo == 2) ? BST_CHECKED : BST_UNCHECKED, 0);
-                add_ctrl(nd, NULL, chk, NULL, SETTINGS_PAGE_VOICE, 0, 0, 1, 0, 1, 1);
+                add_row(nd, SETTINGS_PAGE_VOICE, SH_VOICE_ENABLE, NULL, chk, NULL, 1);
             }
             {
                 /* Mode decides what everything below does: Dictation or Conversation. */
@@ -3121,27 +3231,20 @@ static LRESULT CALLBACK SettingsWndProc(HWND hwnd, UINT umsg,
                 SendMessage(cmb, CB_ADDSTRING, 0, (LPARAM)"Conversation");
                 SendMessage(cmb, CB_SETCURSEL,
                             (WPARAM)(vs->voice_mode == VOICE_MODE_CONVERSATION ? 1 : 0), 0);
-                add_ctrl(nd, lbl, cmb, NULL, SETTINGS_PAGE_VOICE, 0, 0, 1, 0, 1, 0);
+                add_row(nd, SETTINGS_PAGE_VOICE, SH_VOICE_MODE, lbl, cmb, NULL, 1);
             }
             {
                 /* "Needs the AI assistant" while the dialog's AI box is off. */
                 nd->hVoiceBlock = make_hint(nd, "");
-                nd->ctrl_voice_block = add_ctrl(nd, NULL, nd->hVoiceBlock, NULL,
-                    SETTINGS_PAGE_VOICE, 0, 0, 1, 0, 0, 1);
-            }
-            {
-                nd->hVoiceHead[0] = make_hint(nd, "Speech to Text");
-                add_ctrl(nd, NULL, nd->hVoiceHead[0], NULL, SETTINGS_PAGE_VOICE,
-                         0, 0, 1, 0, 1, 1);
+                nd->ctrl_voice_block = add_row(nd, SETTINGS_PAGE_VOICE, SRID_N_VOICE_BLOCK, NULL, nd->hVoiceBlock, NULL, 0);
             }
             {
                 HWND chk = make_check2(nd, IDC_VOICE_USE_AI, SH_VOICE_STT_USE_AI);
-                add_ctrl(nd, NULL, chk, NULL, SETTINGS_PAGE_VOICE, 0, 0, 1, 0, 1, 1);
+                add_row(nd, SETTINGS_PAGE_VOICE, SH_VOICE_STT_USE_AI, NULL, chk, NULL, 1);
             }
             {
                 nd->hVoiceAiNote = make_hint(nd, "");
-                nd->ctrl_voice_ai_note = add_ctrl(nd, NULL, nd->hVoiceAiNote, NULL,
-                    SETTINGS_PAGE_VOICE, 0, 0, 1, 0, 0, 1);
+                nd->ctrl_voice_ai_note = add_row(nd, SETTINGS_PAGE_VOICE, SRID_N_VOICE_AI_REASON, NULL, nd->hVoiceAiNote, NULL, 0);
             }
             {
                 HWND lbl = make_label2(nd, SH_VOICE_STT_PROVIDER);
@@ -3155,8 +3258,7 @@ static LRESULT CALLBACK SettingsWndProc(HWND hwnd, UINT umsg,
                     if (_stricmp(vs->voice_stt_provider, tab[i].id) == 0) sel = (int)i;
                 }
                 SendMessage(cmb, CB_SETCURSEL, (WPARAM)sel, 0);
-                nd->ctrl_voice_provider = add_ctrl(nd, lbl, cmb, NULL,
-                    SETTINGS_PAGE_VOICE, 0, 0, 1, 0, 1, 0);
+                nd->ctrl_voice_provider = add_row(nd, SETTINGS_PAGE_VOICE, SH_VOICE_STT_PROVIDER, lbl, cmb, NULL, 1);
             }
             {
                 HWND lbl = make_label2(nd, SH_VOICE_STT_KEY);
@@ -3165,8 +3267,7 @@ static LRESULT CALLBACK SettingsWndProc(HWND hwnd, UINT umsg,
                 SendMessage(ed, EM_SETLIMITTEXT,
                             (WPARAM)(sizeof(vs->stt_api_key) - 1u), 0);
                 pw_reveal_attach(ed);
-                nd->ctrl_voice_key = add_ctrl(nd, lbl, ed, NULL,
-                    SETTINGS_PAGE_VOICE, 0, 0, 1, 0, 1, 0);
+                nd->ctrl_voice_key = add_row(nd, SETTINGS_PAGE_VOICE, SH_VOICE_STT_KEY, lbl, ed, NULL, 1);
             }
             {
                 HWND lbl = make_label2(nd, SH_VOICE_STT_URL);
@@ -3174,15 +3275,13 @@ static LRESULT CALLBACK SettingsWndProc(HWND hwnd, UINT umsg,
                                      SH_VOICE_STT_URL);
                 SendMessage(ed, EM_SETLIMITTEXT,
                             (WPARAM)(sizeof(vs->voice_stt_url) - 1u), 0);
-                nd->ctrl_voice_url = add_ctrl(nd, lbl, ed, NULL,
-                    SETTINGS_PAGE_VOICE, 0, 0, 1, 0, 0, 0);
+                nd->ctrl_voice_url = add_row(nd, SETTINGS_PAGE_VOICE, SH_VOICE_STT_URL, lbl, ed, NULL, 0);
             }
             {
                 nd->hVoiceUrlWarn = make_hint(nd,
                     "Not encrypted: your API key and recordings cross the "
                     "network in plain text.");
-                nd->ctrl_voice_url_warn = add_ctrl(nd, NULL, nd->hVoiceUrlWarn, NULL,
-                    SETTINGS_PAGE_VOICE, 0, 0, 2, 0, 0, 1);
+                nd->ctrl_voice_url_warn = add_row(nd, SETTINGS_PAGE_VOICE, SRID_N_VOICE_URL_WARN, NULL, nd->hVoiceUrlWarn, NULL, 0);
             }
             {
                 /* Editable: the list is only a suggestion (voice_model_seed). */
@@ -3192,7 +3291,7 @@ static LRESULT CALLBACK SettingsWndProc(HWND hwnd, UINT umsg,
                 if (vs->voice_stt_model[0]) voice_combo_set_utf8(cmb, vs->voice_stt_model);
                 HWND refresh = page_ctrl_w(nd, L"BUTTON", L"\x21BB", BS_OWNERDRAW,
                                            IDC_VOICE_MODEL_REFRESH, SH_VOICE_STT_MODEL_REFRESH);
-                add_ctrl(nd, lbl, cmb, refresh, SETTINGS_PAGE_VOICE, 0, 26, 1, 0, 1, 0);
+                add_row(nd, SETTINGS_PAGE_VOICE, SH_VOICE_STT_MODEL, lbl, cmb, refresh, 1);
             }
             {
                 /* Live model: OpenAI and Mistral only (voice_rows_apply shows
@@ -3206,17 +3305,14 @@ static LRESULT CALLBACK SettingsWndProc(HWND hwnd, UINT umsg,
                              (LPARAM)L"the provider's default");   /* empty = the default */
                 HWND refresh = page_ctrl_w(nd, L"BUTTON", L"\x21BB", BS_OWNERDRAW,
                                            IDC_VOICE_LIVE_REFRESH, SH_VOICE_STT_LIVE_REFRESH);
-                nd->ctrl_voice_live = add_ctrl(nd, lbl, cmb, refresh, SETTINGS_PAGE_VOICE,
-                                               0, 26, 1, 0, 1, 0);
+                nd->ctrl_voice_live = add_row(nd, SETTINGS_PAGE_VOICE, SH_VOICE_STT_LIVE_MODEL, lbl, cmb, refresh, 1);
                 nd->hVoiceLiveNote = make_hint(nd, "Live text as you speak needs OpenAI or Mistral");
-                nd->ctrl_voice_live_note = add_ctrl(nd, NULL, nd->hVoiceLiveNote, NULL,
-                    SETTINGS_PAGE_VOICE, 0, 0, 2, 0, 0, 0);   /* control column, same slot */
+                nd->ctrl_voice_live_note = add_row(nd, SETTINGS_PAGE_VOICE, SRID_N_VOICE_LIVE, NULL, nd->hVoiceLiveNote, NULL, 0);   /* control column, same slot */
             }
             {
                 /* The speech-to-text block's status line (refresh spec 7): empty until a refresh. */
-                nd->hVoiceListStatus[1] = page_ctrl_w(nd, L"STATIC", L"", SS_LEFT | SS_NOTIFY, 0, SH_NONE);
-                nd->ctrl_vlist_status[1] = add_ctrl(nd, NULL, nd->hVoiceListStatus[1], NULL,
-                    SETTINGS_PAGE_VOICE, 0, 0, 3, 0, 0, 0);   /* control column, under the Live model row */
+                nd->hVoiceListStatus[1] = page_ctrl_w(nd, L"STATIC", L"", SS_LEFT | SS_NOTIFY | SS_NOPREFIX, 0, SH_NONE);
+                nd->ctrl_vlist_status[1] = add_row(nd, SETTINGS_PAGE_VOICE, SRID_N_VOICE_STT_STATUS, NULL, nd->hVoiceListStatus[1], NULL, 0);   /* control column, under the Live model row */
             }
             {
                 HWND lbl = make_label2(nd, SH_VOICE_LANGUAGE);
@@ -3244,17 +3340,10 @@ static LRESULT CALLBACK SettingsWndProc(HWND hwnd, UINT umsg,
                                             (int)(sizeof(cue) / sizeof(cue[0]))) > 0)
                         SendMessageW(ed, EM_SETCUEBANNER, TRUE, (LPARAM)cue);   /* TRUE: still shown while focused */
                 }
-                nd->ctrl_voice_lang = add_ctrl(nd, lbl, cmb, ed, SETTINGS_PAGE_VOICE,
-                                               0, 270, 1, 0, 1, 0);
+                nd->ctrl_voice_lang = add_row(nd, SETTINGS_PAGE_VOICE, SH_VOICE_LANGUAGE, lbl, cmb, ed, 1);
                 nd->hVoiceLangHint = make_hint(nd, "");
-                nd->ctrl_voice_lang_hint = add_ctrl(nd, NULL, nd->hVoiceLangHint, NULL,
-                    SETTINGS_PAGE_VOICE, 0, 0, 2, 0, 0, 0);   /* control column, under the combo */
+                nd->ctrl_voice_lang_hint = add_row(nd, SETTINGS_PAGE_VOICE, SRID_N_VOICE_LANG_OTHER, NULL, nd->hVoiceLangHint, NULL, 0);   /* control column, under the combo */
                 voice_lang_sync(nd, 0);
-            }
-            {
-                nd->hVoiceHead[1] = make_hint(nd, "Microphone");
-                add_ctrl(nd, NULL, nd->hVoiceHead[1], NULL, SETTINGS_PAGE_VOICE,
-                         0, 0, 1, 0, 1, 1);
             }
             {
                 /* The list is filled only once voice has been saved on (the
@@ -3278,19 +3367,18 @@ static LRESULT CALLBACK SettingsWndProc(HWND hwnd, UINT umsg,
                 HWND test = page_ctrl(nd, "BUTTON",
                                       settings_help_get((int)SH_VOICE_TEST)->label,
                                       BS_OWNERDRAW, IDC_VOICE_TEST, SH_VOICE_TEST);
-                add_ctrl(nd, lbl, cmb, test, SETTINGS_PAGE_VOICE, 0, 70, 1, 0, 1, 0);
+                add_row(nd, SETTINGS_PAGE_VOICE, SH_VOICE_DEVICE, lbl, cmb, test, 1);
             }
             {
                 /* The level meter, painted in WM_DRAWITEM; empty until Test. */
                 HWND meter = page_ctrl(nd, "STATIC", "", SS_OWNERDRAW,
                                        IDC_VOICE_METER, SH_NONE);
-                add_ctrl(nd, NULL, meter, NULL, SETTINGS_PAGE_VOICE, 0, 0, 1, 0, 1, 0);
+                add_row(nd, SETTINGS_PAGE_VOICE, SRID_VOICE_METER, NULL, meter, NULL, 1);
             }
             {
                 /* "No microphone was found." and the like, after a Test. */
                 nd->hVoiceTestNote = make_hint(nd, "");
-                nd->ctrl_voice_test_note = add_ctrl(nd, NULL, nd->hVoiceTestNote, NULL,
-                    SETTINGS_PAGE_VOICE, 0, 0, 1, 0, 0, 1);
+                nd->ctrl_voice_test_note = add_row(nd, SETTINGS_PAGE_VOICE, SRID_N_VOICE_TEST, NULL, nd->hVoiceTestNote, NULL, 0);
             }
             {
                 /* Microphone gain: the themed slider, its "+12 dB" value beside it. */
@@ -3303,7 +3391,7 @@ static LRESULT CALLBACK SettingsWndProc(HWND hwnd, UINT umsg,
                 voice_gain_label(g0, gtxt, sizeof(gtxt));
                 HWND val = page_ctrl(nd, "STATIC", gtxt, SS_LEFT,
                                      IDC_VOICE_GAIN_VALUE, SH_VOICE_MIC_GAIN);
-                add_ctrl(nd, lbl, sl, val, SETTINGS_PAGE_VOICE, 0, 60, 1, 0, 1, 0);
+                add_row(nd, SETTINGS_PAGE_VOICE, SH_VOICE_MIC_GAIN, lbl, sl, val, 1);
             }
             {
                 HWND lbl = make_label2(nd, SH_VOICE_PTT_KEY);
@@ -3324,11 +3412,9 @@ static LRESULT CALLBACK SettingsWndProc(HWND hwnd, UINT umsg,
                                             (int)(sizeof(cue) / sizeof(cue[0]))) > 0)
                         SendMessageW(ed, EM_SETCUEBANNER, TRUE, (LPARAM)cue);   /* TRUE: still shown while focused */
                 }
-                nd->ctrl_voice_ptt = add_ctrl(nd, lbl, cmb, ed, SETTINGS_PAGE_VOICE,
-                                              0, 270, 1, 0, 1, 0);
+                nd->ctrl_voice_ptt = add_row(nd, SETTINGS_PAGE_VOICE, SH_VOICE_PTT_KEY, lbl, cmb, ed, 1);
                 nd->hVoiceKeyHint = make_hint(nd, "");
-                nd->ctrl_voice_ptt_hint = add_ctrl(nd, NULL, nd->hVoiceKeyHint, NULL,
-                    SETTINGS_PAGE_VOICE, 0, 0, 2, 0, 0, 0);   /* control column, under the combo */
+                nd->ctrl_voice_ptt_hint = add_row(nd, SETTINGS_PAGE_VOICE, SRID_N_VOICE_KEY_OTHER, NULL, nd->hVoiceKeyHint, NULL, 0);   /* control column, under the combo */
                 voice_key_sync(nd, 0);
             }
             {
@@ -3340,7 +3426,7 @@ static LRESULT CALLBACK SettingsWndProc(HWND hwnd, UINT umsg,
                 int msel = vs->voice_ptt_mode;
                 if (msel < 0 || msel >= VOICE_MODE_COUNT) msel = VOICE_MODE_TOGGLE;
                 SendMessage(cmb, CB_SETCURSEL, (WPARAM)msel, 0);
-                add_ctrl(nd, lbl, cmb, NULL, SETTINGS_PAGE_VOICE, 0, 0, 1, 0, 1, 0);
+                add_row(nd, SETTINGS_PAGE_VOICE, SH_VOICE_PTT_MODE, lbl, cmb, NULL, 1);
             }
             {
                 char buf[16];
@@ -3348,18 +3434,13 @@ static LRESULT CALLBACK SettingsWndProc(HWND hwnd, UINT umsg,
                 HWND lbl = make_label2(nd, SH_VOICE_MIC_DELAY);
                 HWND ed = make_edit2(nd, buf, IDC_VOICE_MIC_DELAY, ES_NUMBER,
                                      SH_VOICE_MIC_DELAY);
-                add_ctrl(nd, lbl, ed, NULL, SETTINGS_PAGE_VOICE, 70, 0, 1, 0, 1, 0);
+                add_row(nd, SETTINGS_PAGE_VOICE, SH_VOICE_MIC_DELAY, lbl, ed, NULL, 1);
             }
             {
                 HWND chk = make_check2(nd, IDC_VOICE_AUTO_SEND, SH_VOICE_AUTO_SEND);
                 SendMessage(chk, BM_SETCHECK,
                             vs->voice_auto_send ? BST_CHECKED : BST_UNCHECKED, 0);
-                add_ctrl(nd, NULL, chk, NULL, SETTINGS_PAGE_VOICE, 0, 0, 1, 0, 1, 1);
-            }
-            {
-                nd->hVoiceHead[3] = make_hint(nd, "Speech");
-                add_ctrl(nd, NULL, nd->hVoiceHead[3], NULL, SETTINGS_PAGE_VOICE,
-                         0, 0, 1, 0, 1, 1);
+                add_row(nd, SETTINGS_PAGE_VOICE, SH_VOICE_AUTO_SEND, NULL, chk, NULL, 1);
             }
             {
                 HWND lbl = make_label2(nd, SH_VOICE_SPEECH);
@@ -3368,7 +3449,7 @@ static LRESULT CALLBACK SettingsWndProc(HWND hwnd, UINT umsg,
                 SendMessage(cmb, CB_ADDSTRING, 0, (LPARAM)"AI speech");
                 SendMessage(cmb, CB_SETCURSEL,
                             (WPARAM)(vs->voice_speech_engine == VOICE_SPEECH_AI ? 1 : 0), 0);
-                add_ctrl(nd, lbl, cmb, NULL, SETTINGS_PAGE_VOICE, 0, 0, 1, 0, 1, 0);
+                add_row(nd, SETTINGS_PAGE_VOICE, SH_VOICE_SPEECH, lbl, cmb, NULL, 1);
             }
             {
                 /* Windows voice: Automatic first, then every installed voice. The list
@@ -3401,13 +3482,12 @@ static LRESULT CALLBACK SettingsWndProc(HWND hwnd, UINT umsg,
                     else nd->voice_win_missing = 1;
                 }
                 SendMessage(cmb, CB_SETCURSEL, (WPARAM)sel, 0);
-                add_ctrl(nd, lbl, cmb, NULL, SETTINGS_PAGE_VOICE, 0, 0, 1, 0, 1, 0);
+                add_row(nd, SETTINGS_PAGE_VOICE, SH_VOICE_WIN_VOICE, lbl, cmb, NULL, 1);
             }
             {
                 nd->hVoiceNoteVoice = make_hint(nd,
                     "The saved voice is not installed on this PC: using Automatic");
-                nd->ctrl_voice_note_voice = add_ctrl(nd, NULL, nd->hVoiceNoteVoice, NULL,
-                    SETTINGS_PAGE_VOICE, 0, 0, 2, 0, nd->voice_win_missing, 0);   /* control column */
+                nd->ctrl_voice_note_voice = add_row(nd, SETTINGS_PAGE_VOICE, SRID_N_VOICE_WIN_MISSING, NULL, nd->hVoiceNoteVoice, NULL, nd->voice_win_missing);   /* control column */
             }
             {
                 int uk = 0;
@@ -3417,8 +3497,7 @@ static LRESULT CALLBACK SettingsWndProc(HWND hwnd, UINT umsg,
                 nd->hVoiceNoteUk = make_hint(nd,
                     "No British English woman's voice is installed: add English (United "
                     "Kingdom) under Windows Settings > Time & language > Speech");
-                nd->ctrl_voice_note_uk = add_ctrl(nd, NULL, nd->hVoiceNoteUk, NULL,
-                    SETTINGS_PAGE_VOICE, 0, 0, 2, 0, !uk, 1);
+                nd->ctrl_voice_note_uk = add_row(nd, SETTINGS_PAGE_VOICE, SRID_N_VOICE_NO_UK, NULL, nd->hVoiceNoteUk, NULL, !uk);
             }
             {
                 /* AI speech rows (shown by voice_speech_apply while Speech is AI speech). */
@@ -3433,16 +3512,14 @@ static LRESULT CALLBACK SettingsWndProc(HWND hwnd, UINT umsg,
                     if (strcmp(vs->voice_tts_provider, tab[i].id) == 0) sel = (int)i;
                 }
                 SendMessage(cmb, CB_SETCURSEL, (WPARAM)sel, 0);   /* -1: an unknown id shows none (R38) */
-                nd->ctrl_tts_provider = add_ctrl(nd, lbl, cmb, NULL,
-                    SETTINGS_PAGE_VOICE, 0, 0, 1, 0, 0, 0);
+                nd->ctrl_tts_provider = add_row(nd, SETTINGS_PAGE_VOICE, SH_VOICE_TTS_PROVIDER, lbl, cmb, NULL, 0);
             }
             {
                 HWND lbl = make_label2(nd, SH_VOICE_TTS_URL);
                 HWND ed = make_edit2(nd, vs->voice_tts_url, IDC_VOICE_TTS_URL, 0,
                                      SH_VOICE_TTS_URL);
                 SendMessage(ed, EM_SETLIMITTEXT, (WPARAM)(sizeof(vs->voice_tts_url) - 1u), 0);
-                nd->ctrl_tts_url = add_ctrl(nd, lbl, ed, NULL,
-                    SETTINGS_PAGE_VOICE, 0, 0, 1, 0, 0, 0);
+                nd->ctrl_tts_url = add_row(nd, SETTINGS_PAGE_VOICE, SH_VOICE_TTS_URL, lbl, ed, NULL, 0);
             }
             {
                 HWND lbl = make_label2(nd, SH_VOICE_TTS_BASE);
@@ -3451,15 +3528,13 @@ static LRESULT CALLBACK SettingsWndProc(HWND hwnd, UINT umsg,
                 HWND ed = make_edit2(nd, voice_ais_base_text(bp, vs->voice_tts_base),
                                      IDC_VOICE_TTS_BASE, 0, SH_VOICE_TTS_BASE);
                 SendMessage(ed, EM_SETLIMITTEXT, (WPARAM)(CFG_STR_MAX - 1), 0);
-                nd->ctrl_tts_base = add_ctrl(nd, lbl, ed, NULL,
-                    SETTINGS_PAGE_VOICE, 0, 0, 1, 0, 0, 0);
+                nd->ctrl_tts_base = add_row(nd, SETTINGS_PAGE_VOICE, SH_VOICE_TTS_BASE, lbl, ed, NULL, 0);
             }
             {
                 nd->hVoiceTtsWarn = make_hint(nd,
                     "Not encrypted: your API key and each spoken reply's text cross "
                     "the network in plain text.");
-                nd->ctrl_tts_url_warn = add_ctrl(nd, NULL, nd->hVoiceTtsWarn, NULL,
-                    SETTINGS_PAGE_VOICE, 0, 0, 2, 0, 0, 1);
+                nd->ctrl_tts_url_warn = add_row(nd, SETTINGS_PAGE_VOICE, SRID_N_VOICE_TTS_WARN, NULL, nd->hVoiceTtsWarn, NULL, 0);
             }
             {
                 /* A saved key shows only for the provider it was entered for (R43). */
@@ -3470,8 +3545,7 @@ static LRESULT CALLBACK SettingsWndProc(HWND hwnd, UINT umsg,
                 HWND ed = make_edit2(nd, match ? vs->tts_api_key : "", IDC_VOICE_TTS_KEY,
                                      ES_PASSWORD, SH_VOICE_TTS_KEY);
                 SendMessage(ed, EM_SETLIMITTEXT, (WPARAM)(sizeof(vs->tts_api_key) - 1u), 0);
-                nd->ctrl_tts_key = add_ctrl(nd, lbl, ed, NULL,
-                    SETTINGS_PAGE_VOICE, 0, 0, 1, 0, 0, 0);
+                nd->ctrl_tts_key = add_row(nd, SETTINGS_PAGE_VOICE, SH_VOICE_TTS_KEY, lbl, ed, NULL, 0);
             }
             {
                 HWND lbl = make_label2(nd, SH_VOICE_AI_VOICE);
@@ -3479,8 +3553,7 @@ static LRESULT CALLBACK SettingsWndProc(HWND hwnd, UINT umsg,
                 SendMessage(cmb, CB_LIMITTEXT, (WPARAM)(sizeof(vs->voice_ai_voice) - 1u), 0);
                 HWND refresh = page_ctrl_w(nd, L"BUTTON", L"\x21BB", BS_OWNERDRAW,
                                            IDC_VOICE_AI_VOICE_REFRESH, SH_VOICE_AI_VOICE_REFRESH);
-                nd->ctrl_ais_voice = add_ctrl(nd, lbl, cmb, refresh,
-                    SETTINGS_PAGE_VOICE, 0, 26, 1, 0, 0, 0);
+                nd->ctrl_ais_voice = add_row(nd, SETTINGS_PAGE_VOICE, SH_VOICE_AI_VOICE, lbl, cmb, refresh, 0);
             }
             {
                 HWND lbl = make_label2(nd, SH_VOICE_AI_MODEL);
@@ -3488,14 +3561,12 @@ static LRESULT CALLBACK SettingsWndProc(HWND hwnd, UINT umsg,
                 SendMessage(cmb, CB_LIMITTEXT, (WPARAM)(sizeof(vs->voice_ai_tts_model) - 1u), 0);
                 HWND refresh = page_ctrl_w(nd, L"BUTTON", L"\x21BB", BS_OWNERDRAW,
                                            IDC_VOICE_AI_MODEL_REFRESH, SH_VOICE_AI_MODEL_REFRESH);
-                nd->ctrl_ais_model = add_ctrl(nd, lbl, cmb, refresh,
-                    SETTINGS_PAGE_VOICE, 0, 26, 1, 0, 0, 0);
+                nd->ctrl_ais_model = add_row(nd, SETTINGS_PAGE_VOICE, SH_VOICE_AI_MODEL, lbl, cmb, refresh, 0);
             }
             {
                 /* The speech block's status line, under the model row and above the privacy line. */
-                nd->hVoiceListStatus[0] = page_ctrl_w(nd, L"STATIC", L"", SS_LEFT | SS_NOTIFY, 0, SH_NONE);
-                nd->ctrl_vlist_status[0] = add_ctrl(nd, NULL, nd->hVoiceListStatus[0], NULL,
-                    SETTINGS_PAGE_VOICE, 0, 0, 3, 0, 0, 0);
+                nd->hVoiceListStatus[0] = page_ctrl_w(nd, L"STATIC", L"", SS_LEFT | SS_NOTIFY | SS_NOPREFIX, 0, SH_NONE);
+                nd->ctrl_vlist_status[0] = add_row(nd, SETTINGS_PAGE_VOICE, SRID_N_VOICE_AIS_STATUS, NULL, nd->hVoiceListStatus[0], NULL, 0);
             }
             voice_ais_seed(nd, vs->voice_ai_voice, vs->voice_ai_tts_model, vs->voice_tts_base);
             {
@@ -3514,23 +3585,16 @@ static LRESULT CALLBACK SettingsWndProc(HWND hwnd, UINT umsg,
                 SendMessage(ed, EM_SETLIMITTEXT, (WPARAM)(sizeof(vs->voice_ai_style) - 1u), 0);
                 SendMessage(ed, EM_SETMARGINS, EC_LEFTMARGIN | EC_RIGHTMARGIN,
                             MAKELPARAM(3, 3));
-                nd->ctrl_ais_style = add_ctrl(nd, lbl, ed, NULL,
-                    SETTINGS_PAGE_VOICE, 0, 0, 3, 0, 0, 0);
+                nd->ctrl_ais_style = add_row(nd, SETTINGS_PAGE_VOICE, SH_VOICE_AI_STYLE, lbl, ed, NULL, 0);
             }
             {
                 nd->hVoicePrivacy = make_hint(nd, "");
-                nd->ctrl_ais_privacy = add_ctrl(nd, NULL, nd->hVoicePrivacy, NULL,
-                    SETTINGS_PAGE_VOICE, 0, 0, 2, 0, 0, 1);
+                nd->ctrl_ais_privacy = add_row(nd, SETTINGS_PAGE_VOICE, SRID_N_VOICE_PRIVACY, NULL, nd->hVoicePrivacy, NULL, 0);
             }
             {
                 HWND btn = page_ctrl(nd, "BUTTON", "Play sample", BS_OWNERDRAW,
                                      IDC_VOICE_PLAY_SAMPLE, SH_VOICE_PLAY_SAMPLE);
-                add_ctrl(nd, NULL, btn, NULL, SETTINGS_PAGE_VOICE, 140, 0, 1, 0, 1, 1);
-            }
-            {
-                nd->hVoiceHead[2] = make_hint(nd, "Conversation");
-                add_ctrl(nd, NULL, nd->hVoiceHead[2], NULL, SETTINGS_PAGE_VOICE,
-                         0, 0, 1, 0, 1, 1);
+                add_row(nd, SETTINGS_PAGE_VOICE, SH_VOICE_PLAY_SAMPLE, NULL, btn, NULL, 1);
             }
             {
                 /* Pause before sending: seconds with one decimal; Save clamps to 0.5..3.0. */
@@ -3540,27 +3604,24 @@ static LRESULT CALLBACK SettingsWndProc(HWND hwnd, UINT umsg,
                 HWND ed = make_edit2(nd, pbuf, IDC_VOICE_PAUSE, 0, SH_VOICE_PAUSE);
                 SendMessage(ed, EM_SETLIMITTEXT, 8, 0);
                 HWND secs = make_hint(nd, "seconds");
-                add_ctrl(nd, lbl, ed, secs, SETTINGS_PAGE_VOICE, 140, 70, 1, 0, 1, 0);
+                add_row(nd, SETTINGS_PAGE_VOICE, SH_VOICE_PAUSE, lbl, ed, secs, 1);
             }
             {
                 HWND chk = make_check2(nd, IDC_VOICE_MUTE_SPEAKING, SH_VOICE_MUTE_SPEAKING);
                 SendMessage(chk, BM_SETCHECK,
                             vs->voice_conv_mute_speaking ? BST_CHECKED : BST_UNCHECKED, 0);
-                add_ctrl(nd, NULL, chk, NULL, SETTINGS_PAGE_VOICE, 0, 0, 1, 0, 1, 1);
+                add_row(nd, SETTINGS_PAGE_VOICE, SH_VOICE_MUTE_SPEAKING, NULL, chk, NULL, 1);
             }
             {
                 nd->hVoiceNoteAec = make_hint(nd,
                     "Your microphone reports no echo cancellation: a headset works best");
-                nd->ctrl_voice_note_aec = add_ctrl(nd, NULL, nd->hVoiceNoteAec, NULL,
-                    SETTINGS_PAGE_VOICE, 0, 0, 1, 0, voice_conv_last_aec() == 0, 1);
+                nd->ctrl_voice_note_aec = add_row(nd, SETTINGS_PAGE_VOICE, SRID_N_VOICE_AEC, NULL, nd->hVoiceNoteAec, NULL, voice_conv_last_aec() == 0);
             }
             {
                 nd->hVoiceNoteDuck = make_hint(nd,
                     "Windows may lower other sounds during a conversation. To stop that: "
                     "Control Panel > Sound > Communications > Do nothing.");
-                nd->ctrl_voice_note_duck = add_ctrl(nd, NULL, nd->hVoiceNoteDuck, NULL,
-                    SETTINGS_PAGE_VOICE, 0, 0, 2, 0,
-                    vs->voice_mode == VOICE_MODE_CONVERSATION, 1);
+                nd->ctrl_voice_note_duck = add_row(nd, SETTINGS_PAGE_VOICE, SRID_N_VOICE_DUCK, NULL, nd->hVoiceNoteDuck, NULL, vs->voice_mode == VOICE_MODE_CONVERSATION);
             }
             /* Voice saved on: ask the audio thread for the microphones and
              * to tell us when one comes or goes. */
@@ -3576,7 +3637,7 @@ static LRESULT CALLBACK SettingsWndProc(HWND hwnd, UINT umsg,
             HWND chk = make_check2(nd, IDC_AI_WEB_FETCH, SH_AI_WEB_FETCH);
             SendMessage(chk, BM_SETCHECK,
                         nd->cfg->settings.ai_web_fetch_enabled ? BST_CHECKED : BST_UNCHECKED, 0);
-            add_ctrl(nd, NULL, chk, NULL, SETTINGS_PAGE_AI_WEB, 0, 0, 1, 0, 1, 1);
+            add_row(nd, SETTINGS_PAGE_AI_WEB, SH_AI_WEB_FETCH, NULL, chk, NULL, 1);
         }
         {
         int is_custom_search =
@@ -3592,14 +3653,13 @@ static LRESULT CALLBACK SettingsWndProc(HWND hwnd, UINT umsg,
             sel = search_provider_index(nd->cfg->settings.ai_search_provider);
             if (sel < 0) sel = 0;
             SendMessage(cmb, CB_SETCURSEL, (WPARAM)sel, 0);
-            add_ctrl(nd, lbl, cmb, NULL, SETTINGS_PAGE_AI_WEB, 0, 0, 1, 0, 1, 0);
+            add_row(nd, SETTINGS_PAGE_AI_WEB, SH_AI_SEARCH, lbl, cmb, NULL, 1);
         }
         {
             HWND lbl = make_label2(nd, SH_AI_SEARCH_URL);
             HWND ed = make_edit2(nd, nd->cfg->settings.ai_search_url,
                                  IDC_AI_SEARCH_URL, 0, SH_AI_SEARCH_URL);
-            nd->ctrl_ai_search_url = add_ctrl(nd, lbl, ed, NULL,
-                SETTINGS_PAGE_AI_WEB, 0, 0, 1, 0, is_custom_search, 0);
+            nd->ctrl_ai_search_url = add_row(nd, SETTINGS_PAGE_AI_WEB, SH_AI_SEARCH_URL, lbl, ed, NULL, is_custom_search);
         }
         }
         {
@@ -3610,26 +3670,19 @@ static LRESULT CALLBACK SettingsWndProc(HWND hwnd, UINT umsg,
             HWND lbl = make_label2(nd, SH_AI_MAX_RESULTS);
             HWND ed = make_edit2(nd, buf, IDC_AI_MAX_RESULTS, ES_NUMBER,
                                  SH_AI_MAX_RESULTS);
-            add_ctrl(nd, lbl, ed, NULL, SETTINGS_PAGE_AI_WEB, 70, 0, 1, 0, 1, 0);
+            add_row(nd, SETTINGS_PAGE_AI_WEB, SH_AI_MAX_RESULTS, lbl, ed, NULL, 1);
         }
 
         /* ==== DEBUGGING ==== */
         debug_build_page(nd);
 
         /* ==== ABOUT ==== */
-        {
-            HWND s1 = make_hint(nd, "Nutshell v" APP_VERSION);
-            add_ctrl(nd, NULL, s1, NULL, SETTINGS_PAGE_ABOUT, 0, 0, 2, 0, 1, 1);
-        }
-        {
-            HWND s2 = make_hint(nd, "Copyright (C) 2026 Thomas Sulkiewicz");
-            add_ctrl(nd, NULL, s2, NULL, SETTINGS_PAGE_ABOUT, 0, 0, 1, 0, 1, 1);
-        }
-        {
-            nd->hAboutBlurb = make_hint(nd,
-                "Windows SSH terminal with built-in AI assistance.");
-            add_ctrl(nd, NULL, nd->hAboutBlurb, NULL, SETTINGS_PAGE_ABOUT, 0, 0, 1, 0, 1, 1);
-        }
+        add_row(nd, SETTINGS_PAGE_ABOUT, SRID_ABOUT_VERSION, NULL,
+                make_hint(nd, "Nutshell v" APP_VERSION), NULL, 1);
+        add_row(nd, SETTINGS_PAGE_ABOUT, SRID_ABOUT_COPYRIGHT, NULL,
+                make_hint(nd, "Copyright (C) 2026 Thomas Sulkiewicz"), NULL, 1);
+        add_row(nd, SETTINGS_PAGE_ABOUT, SRID_ABOUT_BLURB, NULL,
+                make_hint(nd, "Windows SSH terminal with built-in AI assistance."), NULL, 1);
 
         /* ---- Buttons + footer (children of the main window) ---- */
         nd->hBtnCancel = CreateWindow("BUTTON", "Cancel",
@@ -3645,17 +3698,9 @@ static LRESULT CALLBACK SettingsWndProc(HWND hwnd, UINT umsg,
         /* ---- Fonts ---- */
         {
             nd->hDlgFont = ns_font(FONT_BODY, nd->dpi);
-            /* Page title is a heading, not just bold body text. */
-            nd->hBoldFont = ns_font(FONT_TITLE, nd->dpi);
             if (nd->hDlgFont)
                 EnumChildWindows(hwnd, SetFontProc, (LPARAM)nd->hDlgFont);
-            if (nd->hBoldFont && nd->hPageTitle)
-                SendMessage(nd->hPageTitle, WM_SETFONT, (WPARAM)nd->hBoldFont, TRUE);
-            /* The Voice page's four section labels use the heading font too. */
-            for (int vi = 0; vi < 4; vi++)
-                if (nd->hBoldFont && nd->hVoiceHead[vi])
-                    SendMessage(nd->hVoiceHead[vi], WM_SETFONT,
-                                (WPARAM)nd->hBoldFont, TRUE);
+            apply_row_fonts(nd);
         }
 
         /* ---- Theme: look up from config, create brushes, apply chrome ---- */
@@ -3745,7 +3790,7 @@ static LRESULT CALLBACK SettingsWndProc(HWND hwnd, UINT umsg,
             SendMessage(nd->hNav, LB_SETCURSEL, (WPARAM)idx, 0);
             const SettingsNavEntry *e = settings_nav_at(idx);
             nd->cur_page = e ? e->page_id : SETTINGS_PAGE_APPEARANCE;
-            SetWindowText(nd->hPageTitle, settings_page_title(nd->cur_page));
+            page_title_set(nd);
         }
         ai_url_warn_sync(nd);
         ai_enable_sync(nd);
@@ -3968,7 +4013,7 @@ static LRESULT CALLBACK SettingsWndProc(HWND hwnd, UINT umsg,
                     d->scroll = 0;
                     if (d->cur_page != SETTINGS_PAGE_VOICE)
                         voice_test_apply(d, VT_EV_PAGE_AWAY);
-                    SetWindowText(d->hPageTitle, settings_page_title(d->cur_page));
+                    page_title_set(d);
                     relayout(hwnd, d);
                     InvalidateRect(d->hPage, NULL, TRUE);
                 }
@@ -4618,7 +4663,7 @@ static LRESULT CALLBACK SettingsWndProc(HWND hwnd, UINT umsg,
             }
             if (d->hTip) DestroyWindow(d->hTip);
             if (d->hNav) RemoveWindowSubclass(d->hNav, nav_list_proc, 1);   /* its dwRef is d */
-            /* d->hDlgFont / d->hBoldFont come from the ns_font cache. */
+            /* d->hDlgFont comes from the ns_font cache. */
             if (d->hBrBgPrimary)   DeleteObject(d->hBrBgPrimary);
             if (d->hBrBgSecondary) DeleteObject(d->hBrBgSecondary);
             free(d);
@@ -4734,13 +4779,8 @@ static int settings_dlg_run(HWND parent, Config *cfg, const char *config_path,
         s_open = hwnd;
         EnableWindow(parent, FALSE);
 
-        /* Behaviour's rows (title included) set the opening height. Read
-         * everything from d now: WM_DESTROY frees it. */
-        int target_rows = 1;
-        for (int i = 0; i < d->n_ctrls; i++) {
-            if (d->ctrls[i].page == SETTINGS_PAGE_AI_BEHAVIOUR)
-                target_rows += d->ctrls[i].rows;
-        }
+        /* Behaviour's page height sets the opening height. Read everything
+         * from d now: WM_DESTROY frees it. */
         SettingsMetrics pm;
         settings_metrics_init(&pm, d->dpi);
         /* AdjustWindowRect gives the frame at the system DPI, but the
@@ -4755,7 +4795,7 @@ static int settings_dlg_run(HWND parent, Config *cfg, const char *config_path,
             nch = (int)((fw.bottom - fw.top) - (fc.bottom - fc.top));
         }
         int cw = 0, ch = 0, wx = 0, wy = 0;
-        settings_initial_placement(&pm, target_rows,
+        settings_initial_placement(&pm, settings_pages_initial_height(&pm),
                                    (int)mi.rcWork.left, (int)mi.rcWork.top,
                                    (int)(mi.rcWork.right - mi.rcWork.left),
                                    (int)(mi.rcWork.bottom - mi.rcWork.top),
