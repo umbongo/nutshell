@@ -2242,7 +2242,8 @@ next_coalesce:;
                     int busy = ACTIVE_BUSY(d) || is_stop;
                     ns_draw_icon_key(hdc, &rc, tok, &surf, NS_KEY_KIND_ICON,
                                      d->theme->bg_primary, ks,
-                                     (dis->itemState & ODS_FOCUS) ? 1 : 0,
+                                     ((dis->itemState & ODS_FOCUS) &&
+                                      !(dis->itemState & ODS_NOFOCUSRECT)) ? 1 : 0,
                                      busy ? NS_ICON_STOP : NS_ICON_SEND,
                                      rc.right - rc.left, d->dpi);
                 }

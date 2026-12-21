@@ -477,9 +477,12 @@ static void paint_copy_glyph(ChatListView *lv, HDC hdc, const NsRect *r,
          * key's lip and shadow below it, so the face is the glyph's size. */
         RECT krc = { r->x, r->y, r->x + r->w,
                      r->y + r->h + ns_key_depth(CLV_DPI(lv)) };
+        /* The glyph sits inset on the face, not edge to edge. */
+        int glyph_px = r->h - 2 * ns_scale(2, CLV_DPI(lv));
+        if (glyph_px < ns_scale(8, CLV_DPI(lv))) glyph_px = r->h;
         ns_draw_icon_key(hdc, &krc, tok, &tok->raised, NS_KEY_KIND_TEXT,
                          on_colour, clv_key_state(lv, hit_id, 1), 0,
-                         NS_ICON_COPY, r->h, CLV_DPI(lv));
+                         NS_ICON_COPY, glyph_px, CLV_DPI(lv));
         return;
     }
     RECT grc = { r->x, r->y, r->x + r->w, r->y + r->h };
@@ -3244,7 +3247,7 @@ static int paint_cmd_container(ChatListView *lv, HDC hdc, ChatMsgItem *first,
                            RGB_FROM_THEME(lv->theme->accent), 255);
     }
 
-    /* ── Card-wide actions: Deny all (ghost) | Run N selected (primary) ── */
+    /* ── Card-wide actions: Deny all (raised key) | Run N selected (success key) ── */
     {
         RECT deny_rc = { g.layout.deny_all.x, g.layout.deny_all.y,
                          g.layout.deny_all.x + g.layout.deny_all.w,
@@ -4149,6 +4152,37 @@ static int settled_elem_rect(const ApprovalRowLayout *l, int hit, RECT *out)
     return 1;
 }
 
+/* A copy key is its glyph's rect plus the lip and shadow below it, and the
+ * hit zone is the whole key: otherwise the key vanishes as the pointer moves
+ * onto its own lip. Is (mx, my) inside `r` extended down by the key depth? */
+static int chatlv_in_copy_key(const ChatListView *lv, const RECT *r, int mx,
+                              int my)
+{
+    return mx >= r->left && mx < r->right && my >= r->top &&
+           my < r->bottom + ns_key_depth(CLV_DPI(lv));
+}
+
+/* approval_card_hit(), with each row's copy key taken at its full height
+ * (the glyph and the lip under it). */
+static int chatlv_card_hit(const ChatListView *lv, const ApprovalCardLayout *l,
+                           int mx, int my, int *row_out)
+{
+    int hit = approval_card_hit(l, mx, my, row_out);
+    if (hit != HIT_NONE) return hit;
+    int n = l->n_rows;
+    if (n > APPROVAL_MAX_CMDS) n = APPROVAL_MAX_CMDS;
+    for (int i = 0; i < n; i++) {
+        const NsRect *c = &l->rows[i].copy;
+        if (c->w <= 0 || c->h <= 0) continue;
+        RECT cr = { c->x, c->y, c->x + c->w, c->y + c->h };
+        if (chatlv_in_copy_key(lv, &cr, mx, my)) {
+            if (row_out) *row_out = i;
+            return HIT_COPY;
+        }
+    }
+    return HIT_NONE;
+}
+
 /* Which element of a settled command row is under (mx, my)? Returns 1 and
  * the item, the HIT_* type and the element's rect, or 0. Same geometry as
  * paint_cmd_settled_row() via settled_row_geometry(). Order matches
@@ -4193,8 +4227,11 @@ static int chatlv_settled_row_hit(ChatListView *lv, int mx, int my,
             for (int k = 0; k < 3; k++) {
                 RECT er;
                 if (!settled_elem_rect(&sg.layout, order[k], &er)) continue;
-                if (mx >= er.left && mx < er.right &&
-                    my >= er.top && my < er.bottom) {
+                int in = (order[k] == HIT_COPY)
+                    ? chatlv_in_copy_key(lv, &er, mx, my)
+                    : (mx >= er.left && mx < er.right &&
+                       my >= er.top && my < er.bottom);
+                if (in) {
                     if (out_item) *out_item = item;
                     if (out_hit) *out_hit = order[k];
                     if (out_rc) *out_rc = er;
@@ -4217,7 +4254,7 @@ static const ClvCodeHit *chatlv_code_hit_at(const ChatListView *lv, int mx,
     if (my < lv->sticky_bottom) return NULL;
     for (int i = 0; i < lv->n_code_hits; i++) {
         const RECT *r = &lv->code_hits[i].rc;
-        if (mx >= r->left && mx < r->right && my >= r->top && my < r->bottom)
+        if (chatlv_in_copy_key(lv, r, mx, my))
             return &lv->code_hits[i];
     }
     return NULL;
@@ -4365,7 +4402,7 @@ static int chatlv_hover_hit(ChatListView *lv, int mx, int my, RECT *out_rc)
         if (mdc) ReleaseDC(lv->hwnd, mdc);
 
         int row_out = -1;
-        int hit = approval_card_hit(&g.layout, mx, my, &row_out);
+        int hit = chatlv_card_hit(lv, &g.layout, mx, my, &row_out);
         if (hit != HIT_NONE &&
             cmd_card_rect_for_hit(&g.layout, hit, row_out, out_rc)) {
             return (row_out >= 0) ? CLV_CMD_ROW_HIT_ID(cidx, row_out, hit)
@@ -4865,7 +4902,7 @@ static int on_lbuttondown(ChatListView *lv, int mx, int my)
             }
 
             int row_out = -1;
-            int hit = approval_card_hit(&g.layout, mx, my, &row_out);
+            int hit = chatlv_card_hit(lv, &g.layout, mx, my, &row_out);
 
             if (hit == HIT_DENY_ALL) {
                 if (parent)
@@ -5058,9 +5095,11 @@ static LRESULT CALLBACK ChatListWndProc(HWND hwnd, UINT msg,
         lv->sel_keep_on_up = 0;
 
         /* A painted key draws pressed for as long as the button is held:
-         * ns_hover_press with capture, cleared by WM_CAPTURECHANGED (the up
-         * releases capture, and so does a dialog the click opens). The
-         * action itself still fires on this down, below. */
+         * ns_hover_press with capture, cleared by WM_CAPTURECHANGED. A
+         * dialog the click opens does not take capture: its modal loop
+         * still delivers the button-up to this window, and WM_LBUTTONUP
+         * calls ReleaseCapture, which sends WM_CAPTURECHANGED. The action
+         * itself still fires on this down, below. */
         {
             RECT key_rc = {0, 0, 0, 0};
             int key_id = chatlv_hover_hit(lv, mx, my, &key_rc);

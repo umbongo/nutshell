@@ -278,7 +278,8 @@ void ai_chat_draw_header_icon_button(LPDRAWITEMSTRUCT dis,
     const ThemeTokens *tok = ns_tokens();
     ns_draw_icon_key(hdc, &rc, tok, &tok->raised, NS_KEY_KIND_TEXT,
                      theme->bg_primary, state,
-                     (dis->itemState & ODS_FOCUS) ? 1 : 0,
+                     ((dis->itemState & ODS_FOCUS) &&
+                      !(dis->itemState & ODS_NOFOCUSRECT)) ? 1 : 0,
                      icon, 0, dpi);
 }
 

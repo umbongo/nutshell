@@ -199,7 +199,7 @@ void approval_card_layout_ex(NsRect r, int n, const int *cmd_text_w,
 
     int actions_y = rows_top + viewport_h + gap_sm;
 
-    /* Deny all (ghost) then Run N selected (primary), right-aligned. */
+    /* Deny all (a raised key) then Run N selected (the success key), right-aligned. */
     out->run_selected.w = btn_w;
     out->run_selected.h = ctrl_h + depth;
     out->run_selected.y = actions_y;

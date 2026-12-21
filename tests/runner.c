@@ -1138,6 +1138,7 @@ int test_tabs_btn_tooltip_gap(void);
 int test_tabs_btn_tooltip_past_add(void);
 int test_tabs_btn_geometry_hidden_ai_slot_is_reclaimed(void);
 int test_tabs_btn_geometry_includes_key_depth(void);
+int test_tabs_log_key_rect_face_matches_light_and_clears_accent(void);
 int test_tabs_btn_tooltip_ai_hidden_has_no_tip(void);
 int test_tabs_btn_tooltip_ai_hidden_neighbours_shift(void);
 int test_tabmgr_status_click_connected(void);
@@ -7280,6 +7281,7 @@ int main(void) {
     failed += test_tabs_btn_tooltip_past_add();
     failed += test_tabs_btn_geometry_hidden_ai_slot_is_reclaimed();
     failed += test_tabs_btn_geometry_includes_key_depth();
+    failed += test_tabs_log_key_rect_face_matches_light_and_clears_accent();
     failed += test_tabs_btn_tooltip_ai_hidden_has_no_tip();
     failed += test_tabs_btn_tooltip_ai_hidden_neighbours_shift();
 

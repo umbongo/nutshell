@@ -615,9 +615,16 @@ void ai_chat_voice_draw_mic(AiChatData *d, LPDRAWITEMSTRUCT dis)
         glyph = theme_cr(busy ? tok->text_disabled : tok->raised.label);
     }
 
-    const NsKeyState ks = pressed ? NS_KEY_PRESSED : hot ? NS_KEY_HOVER : NS_KEY_REST;
+    /* A disabled key is flat (spec section 1); the transcribing dots still
+     * draw on it. */
+    const int disabled = (dis->itemState & ODS_DISABLED) != 0;
+    const NsKeyState ks = disabled ? NS_KEY_DISABLED
+                        : pressed ? NS_KEY_PRESSED : hot ? NS_KEY_HOVER : NS_KEY_REST;
     ns_draw_key(hdc, &rc, tok, &surf, NS_KEY_KIND_TEXT, tok->bg_primary.base, ks,
-                (dis->itemState & ODS_FOCUS) ? 1 : 0, NULL, NULL, d->dpi);
+                ((dis->itemState & ODS_FOCUS) &&
+                 !(dis->itemState & ODS_NOFOCUSRECT)) ? 1 : 0,
+                NULL, NULL, d->dpi);
+    if (disabled) glyph = theme_cr(tok->text_disabled);
 
     /* The glyph on the face, which sits one lip lower while pressed. */
     NsRect local = { 0, 0, rc.right - rc.left, rc.bottom - rc.top };

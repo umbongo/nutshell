@@ -154,19 +154,16 @@ static void tabs_rect_for_btn(HWND hwnd, TabControlData *data, int btn_id,
 }
 
 /* The "L" logging key of the tab whose left edge is `tab_x`, in a strip
- * whose tabs are `tab_h` tall from `tab_y`: right of the status light, the
- * light's height. One function for paint, click, hover and the repaint rects,
- * so the hit zone is the painted key (its lip and shadow are inside it). */
+ * whose tabs are `tab_h` tall from `tab_y` (tabs_log_key_rect in core: the
+ * face is the status light's height, the lip and shadow are inside the rect).
+ * One function for paint, click, hover and the repaint rects, so the hit zone
+ * is the painted key. */
 static RECT tabs_log_rect(const TabControlData *data, int tab_x, int tab_y,
                           int tab_h)
 {
-    int indW   = ns_scale(INDICATOR_W_BASE, data->dpi);
-    int indGap = ns_scale(INDICATOR_GAP_BASE, data->dpi);
-    int indH   = tab_h - ns_scale(10, data->dpi);
-    if (indH < ns_scale(4, data->dpi)) indH = ns_scale(4, data->dpi);
-    int indY   = tab_y + (tab_h - indH) / 2;
-    int logX   = tab_x + indGap + indW + indGap;
-    RECT rc = { logX, indY, logX + indW, indY + indH };
+    NsRect k;
+    tabs_log_key_rect(data->dpi, tab_x, tab_y, tab_h, &k);
+    RECT rc = { k.x, k.y, k.x + k.w, k.y + k.h };
     return rc;
 }
 
@@ -622,8 +619,12 @@ static LRESULT CALLBACK TabsWndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM l
                  * resolved tokens (Design-System Foundation task 6),
                  * not a local rgb_alpha blend. */
                 int is_active = (i == data->m.active_index);
+                /* The tab keeps its hover fill while the pointer is on its
+                 * own log or close key. */
                 int is_hover  = (!is_active &&
-                                 ns_hover_state_for(&data->hover, TABS_HOVER_TAB(i)));
+                                 (ns_hover_state_for(&data->hover, TABS_HOVER_TAB(i)) ||
+                                  ns_hover_state_for(&data->hover, TABS_HOVER_LOG(i)) ||
+                                  ns_hover_state_for(&data->hover, TABS_HOVER_CLOSE(i))));
                 COLORREF tabFill = is_active ? cTabAct
                                  : (is_hover ? tc(ns_tokens()->bg_secondary.hover)
                                              : cTabInact);
@@ -764,7 +765,10 @@ static LRESULT CALLBACK TabsWndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM l
                     RECT aiFace = { aiX + aiGeo.face.x, btnY + aiGeo.face.y,
                                     aiX + aiGeo.face.x + aiGeo.face.w,
                                     btnY + aiGeo.face.y + aiGeo.face.h };
-                    COLORREF aiBody = tc(ktok->raised.label);   /* as the other keys' glyphs */
+                    NsKeyColours aiCol;   /* the key's own label, as ns_draw_icon_key reads it */
+                    ns_key_colours(&ktok->raised, t->bg_secondary,
+                                   ktok->is_dark, aiState, &aiCol);
+                    COLORREF aiBody = tc(aiCol.label);
                     COLORREF aiAccent = data->ai_active
                                       ? tc(ns_tokens()->success.base) : aiBody;
                     ns_icon_draw_accent(hdc, NS_ICON_AI, &aiFace,
@@ -791,8 +795,10 @@ static LRESULT CALLBACK TabsWndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM l
             int my = (int)(short)HIWORD(lParam);
 
             /* A key draws pressed for as long as the button is held:
-             * ns_hover_press with capture, cleared by WM_CAPTURECHANGED (the
-             * up releases capture; so does a dialog the click opens). The
+             * ns_hover_press with capture, cleared by WM_CAPTURECHANGED. A
+             * dialog the click opens does not take capture: its modal loop
+             * still delivers the button-up to this window, and WM_LBUTTONUP
+             * calls ReleaseCapture, which sends WM_CAPTURECHANGED. The
              * action itself still fires on this down, as it always has. */
             {
                 RECT key_rc;
@@ -886,13 +892,11 @@ static LRESULT CALLBACK TabsWndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM l
                                                   data->m.tabs[i].status);
                         return 0;
                     }
-                    /* Check log button — geometry MUST mirror the paint
-                     * path (see status indicator above) so hit zones don't
-                     * drift off the visible rect at high DPI. */
-                    int logBtnX = x + indGap_h + indW_h + indGap_h;
-                    int logBtnY = indY_h;
-                    if (mx >= logBtnX && mx <= logBtnX + indW_h &&
-                        my >= logBtnY && my <= logBtnY + indH_h) {
+                    /* Check log button — tabs_log_rect, the one rect paint,
+                     * hover and invalidation use too. */
+                    RECT logRc = tabs_log_rect(data, x, tabY, tabH);
+                    if (mx >= logRc.left && mx <= logRc.right &&
+                        my >= logRc.top && my <= logRc.bottom) {
                         if (data->on_log_toggle)
                             data->on_log_toggle(i, data->m.tabs[i].user_data);
                         InvalidateRect(hwnd, NULL, FALSE);

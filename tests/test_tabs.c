@@ -1,6 +1,7 @@
 #include "test_framework.h"
 #include "tab_manager.h"
 #include "ns_key.h"
+#include "ns_scale.h"
 #include <string.h>
 
 /* Convenience wrapper: call tabs_btn_tooltip_at with 96 DPI (no scaling) */
@@ -724,5 +725,34 @@ int test_tabs_btn_geometry_includes_key_depth(void)
     tabs_btn_geometry(800, 144, 0, &g);
     ASSERT_EQ(g.btn_h, g.btn + ns_key_depth(144));   /* lip and shadow each scaled */
     ASSERT_TRUE(g.btn_h > g.btn);
+    TEST_END();
+}
+
+/* The "L" logging key: its face is the status light's height (tab_h less 10,
+ * scaled), the lip and shadow hang below it, and the whole key sits inside
+ * the tab clear of the active tab's accent bar along the bottom edge. */
+int test_tabs_log_key_rect_face_matches_light_and_clears_accent(void)
+{
+    TEST_BEGIN();
+    static const int dpis[3] = { 96, 144, 192 };
+    for (int k = 0; k < 3; k++) {
+        int dpi = dpis[k];
+        int tab_y = ns_scale(6, dpi);
+        int tab_h = ns_scale(30, dpi);
+        int tab_x = 40;
+        NsRect r;
+        tabs_log_key_rect(dpi, tab_x, tab_y, tab_h, &r);
+        int ind_h = tab_h - ns_scale(10, dpi);
+        int depth = ns_key_depth(dpi);
+        ASSERT_EQ(r.h, ind_h + depth);              /* face + lip + shadow */
+        ASSERT_EQ(r.w, ns_scale(12, dpi));
+        ASSERT_EQ(r.x, tab_x + 2 * ns_scale(4, dpi) + ns_scale(12, dpi));
+        NsKeyGeom geo;
+        ns_key_geom(r, dpi, NS_KEY_REST, &geo);
+        ASSERT_EQ(geo.face.h, ind_h);               /* the light's height */
+        ASSERT_TRUE(r.y > tab_y);
+        ASSERT_TRUE(r.y + r.h <= tab_y + tab_h - ns_scale(3, dpi));   /* clear of the accent bar */
+    }
+    tabs_log_key_rect(96, 0, 0, 30, NULL);          /* NULL out is safe */
     TEST_END();
 }

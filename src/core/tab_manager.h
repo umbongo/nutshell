@@ -6,6 +6,7 @@
  * and is the layer exercised by the native-Linux unit tests. */
 
 #include <stddef.h>
+#include "ns_layout.h"   /* NsRect */
 
 #define TABS_MAX 32
 
@@ -91,6 +92,14 @@ typedef struct {
 } TabsBtnGeom;
 void tabs_btn_geometry(int client_width, int dpi, int ai_visible,
                        TabsBtnGeom *out);
+
+/* The "L" logging key of the tab whose left edge is tab_x, in a strip whose
+ * tabs are tab_h tall from tab_y. Its face is the status light's size and sits
+ * right of the light; the lip and shadow hang below the face, so the rect is
+ * the face plus ns_key_depth, lifted by half of that: the lip and shadow clear
+ * the active tab's accent bar along the tab's bottom edge. The one geometry
+ * for paint, hover, click and repaint rects. */
+void tabs_log_key_rect(int dpi, int tab_x, int tab_y, int tab_h, NsRect *out);
 
 /* Return tooltip label for the tab-strip button at pixel position mx,
  * given total client width, DPI and whether the AI button is shown.
