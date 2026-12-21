@@ -3,6 +3,7 @@
 #include "pw_prompt_layout.h"
 #include "ns_scale.h"
 #include "ns_type.h"
+#include "ns_key.h"
 
 void pw_layout(int dpi, int has_detail, int has_text, int has_save, PwLayout *L)
 {
@@ -11,6 +12,7 @@ void pw_layout(int dpi, int has_detail, int has_text, int has_save, PwLayout *L)
     L->ctlh = ns_scale(SZ_CTRL_H, dpi);
     L->fw   = ns_scale(264, dpi);
     L->bw   = ns_scale(SZ_BTN_MIN_W, dpi);
+    L->btnh = L->ctlh + ns_key_depth(dpi);
     L->texth = has_text ? 4 * L->ctlh : 0;
     int y = L->pad;
     L->y_text = y;
@@ -24,7 +26,7 @@ void pw_layout(int dpi, int has_detail, int has_text, int has_save, PwLayout *L)
     L->y_save = y + L->gap;
     y += has_save ? L->gap + L->ctlh + L->pad : L->pad;
     L->y_btn = y;
-    L->client_h = y + L->ctlh + L->pad;
+    L->client_h = y + L->btnh + L->pad;
 }
 
 size_t pw_text_crlf(const char *in, char *out, size_t cap)

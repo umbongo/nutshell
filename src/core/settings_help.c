@@ -114,9 +114,9 @@ static const SettingsHelp k_help[SH_COUNT] = {
       "on",
       0, 0, 0u),
     E(SH_ALT_WHEEL, SETTINGS_PAGE_TERMINAL, SH_KIND_SETTING,
-      "Mouse wheel in full-screen programs:",
+      "Wheel in full-screen apps:",
       NULL,
-      "Mouse wheel in full-screen programs:\n\nWhat the wheel does in a "
+      "Wheel in full-screen apps:\n\nWhat the wheel does in a "
       "full-screen program (less, man, vim, screen, tmux) that has not "
       "asked for the mouse. Do nothing leaves the program alone, so a "
       "stray turn can never answer a prompt. Send arrow keys sends Up and "
@@ -360,9 +360,9 @@ static const SettingsHelp k_help[SH_COUNT] = {
       "Automatic",
       0, 0, 0u),
     E(SH_AI_FULLSCREEN_TYPING, SETTINGS_PAGE_AI_BEHAVIOUR, SH_KIND_SETTING,
-      "Let the AI type at a prompt inside full-screen programs (tmux)",
+      "Let the AI type at a prompt in full-screen programs",
       NULL,
-      "Let the AI type at a prompt inside full-screen programs (tmux)\n\n"
+      "Let the AI type at a prompt in full-screen programs\n\n"
       "Lets queued AI commands run at a shell prompt inside tmux and "
       "similar programs. Untick it if a program such as vim shows a line "
       "that looks like a shell prompt: the AI would then type its command "
@@ -374,9 +374,9 @@ static const SettingsHelp k_help[SH_COUNT] = {
       "on",
       0, 0, 0u),
     E(SH_AI_SAVE_REASONING, SETTINGS_PAGE_AI_BEHAVIOUR, SH_KIND_SETTING,
-      "Include thinking when saving a chat",
+      "Thinking in saved chats:",
       NULL,
-      "Include thinking when saving a chat\n\n"
+      "Thinking in saved chats:\n\n"
       "Chooses whether Save AI Chat writes the AI's thinking into the file "
       "beside its replies. Ask each time shows a question when you press "
       "Save and the chat has thinking in it; Yes always includes it; No "
@@ -408,9 +408,9 @@ static const SettingsHelp k_help[SH_COUNT] = {
       "off",
       0, 0, 0u),
     E(SH_AI_TOOL_TIMEOUT, SETTINGS_PAGE_AI_BEHAVIOUR, SH_KIND_SETTING,
-      "Tool approval timeout (seconds):",
+      "Approval timeout (seconds):",
       NULL,
-      "Tool approval timeout (seconds):\n\nHow long a tool approval card "
+      "Approval timeout (seconds):\n\nHow long a tool approval card "
       "waits for Run or Deny before it expires and the call is not run: "
       "15 to 3,600 seconds, or 0 to wait until you answer, press Stop or "
       "close the tab. A card appears when Auto-approve does not cover "
@@ -428,7 +428,7 @@ static const SettingsHelp k_help[SH_COUNT] = {
       "asking, while Auto-approve covers it, from 1 to 20. When the "
       "count is reached, the next such call waits on a card under "
       "\"[Auto-approve paused after N automatic tool rounds]\", for as "
-      "long as Tool approval timeout allows. Typing a message or "
+      "long as Approval timeout allows. Typing a message or "
       "pressing Run on a card starts the count again; "
       "read_debug_log never counts. A change applies to replies started "
       "after Save; a number outside 1 to 20 is not saved.\nDefault: 3.",
@@ -954,7 +954,7 @@ static const SettingsHelp k_help[SH_COUNT] = {
       "Info",
       0, 0, 0u),
     E(SH_DBG_RECORDER, SETTINGS_PAGE_DEBUG, SH_KIND_SETTING,
-      "Keep recent detail for issue marks, at",
+      "Keep detail for issue marks, at",
       "Keep recent detail for issue marks",
       "Keep recent detail for issue marks\n\nKeeps the last few minutes of "
       "detail in a 4 MB memory buffer, at the level chosen beside it, "
@@ -1052,6 +1052,92 @@ static const SettingsHelp k_help[SH_COUNT] = {
 
 #undef E
 
+/* The one-line hints shown under a control: one sentence of at most
+ * SETTINGS_HELP_SHORT_MAX characters (two caption lines), no trailing full
+ * stop. A setting whose label already says it all, and every action and
+ * read-only line, has none (NULL). The long text above stays the tooltip and
+ * the F1 page. SH_AUTOCONNECT and SH_DBG_CONTENT have none on purpose: their
+ * warnings (settings_autoconnect_warning_text, settings_debug_content_note_text)
+ * are NOTE rows, and a hint would stack under them. */
+static const char *const k_short[SH_COUNT] = {
+    [SH_COLOUR_SCHEME] = "Applies to the terminal, tabs, menus, AI panel and dialogs",
+    [SH_TERMINAL_FONT] = "Only installed fonts from Nutshell's list are offered",
+    [SH_FONT_SIZE] = "In points; Ctrl+= and Ctrl+- zoom through the same sizes",
+    [SH_AI_FONT] = "Used for code blocks and commands in the AI panel",
+    [SH_SCROLLBACK] = "100 to 50,000 lines; memory is used only as lines are kept",
+    [SH_PASTE_DELAY] = "0 to 5,000 ms between pasted lines; raise it for slow consoles",
+    [SH_PASTE_CONFIRM] = "Control characters are stripped from every paste either way",
+    [SH_CLEAR_SCROLLBACK] = "Off keeps the history: clear then blanks only the screen",
+    [SH_RCLICK_PASTE] = "A Hold option pastes only after that long, so a stray click cannot paste",
+    [SH_LOG_DIR] = "Leave empty to use the folder nutshell.exe is in",
+    [SH_LOG_FORMAT] = "%Y year, %m month, %d day, %H hour, %M minute, %S second",
+    [SH_SSH_IDLE] = "0 to 10,080 minutes without your input; 0 never disconnects",
+    [SH_SESSION_MGR_STARTUP] = "Not opened when auto-connect or the command line starts a session",
+    [SH_AI_ENABLE] = "While off, the assistant makes no network requests",
+    [SH_AI_PROVIDER] = "Changing the provider clears Model",
+    [SH_AI_KEY] = "Stored encrypted; only your Windows account can read it",
+    [SH_AI_MODEL] = "Leave empty to use the provider's default model",
+    [SH_AI_BASE_URL] = "The full endpoint, for example https://host/v1/chat; use https",
+    [SH_AI_CONTEXT_LINES] = "1 to 50,000 lines go with every message; more lines cost more tokens",
+    [SH_AI_SYSTEM_NOTES] = "Sent with every conversation; up to 2,559 characters",
+    [SH_AI_MARKDOWN] = "Untick to see the raw text with its markdown symbols",
+    [SH_AI_FULLSCREEN_TYPING] = "Untick it if vim shows a line that looks like a shell prompt",
+    [SH_AI_POLICY_ALLOWED] = "Commands above this level are blocked and shown as held",
+    [SH_AI_POLICY_AUTO] = "Commands up to Allowed run unasked; background tabs still ask",
+    [SH_AI_TOOL_TIMEOUT] = "15 to 3,600 seconds; 0 waits until you answer",
+    [SH_AI_TOOL_ROUNDS] = "1 to 20 auto-approved fetches or searches in a row; a message resets",
+    [SH_AI_SETTINGS_TOOL] = "Changes that let it do more always ask you first",
+    [SH_VOICE_ENABLE] = "Needs the AI assistant; audio is sent only for a recording you start",
+    [SH_VOICE_STT_USE_AI] = "Sends your recording to the assistant's provider with its key",
+    [SH_VOICE_STT_PROVIDER] = "Changing it refills the Model list",
+    [SH_VOICE_STT_KEY] = "Stored encrypted for your Windows user and sent only to this provider",
+    [SH_VOICE_STT_URL] = "A base URL such as https://host/v1, not a full endpoint",
+    [SH_VOICE_STT_MODEL] = "Leave empty to use the provider's default model",
+    [SH_VOICE_STT_LIVE_MODEL] = "The model for live text as you speak; empty uses the provider's default",
+    [SH_VOICE_LANGUAGE] = "Auto-detect is weakest on short commands",
+    [SH_VOICE_LANGUAGE_OTHER] = "A two-letter ISO 639-1 code such as cy, or the English name",
+    [SH_VOICE_DEVICE] = "Windows default follows Windows; the list fills once voice is saved on",
+    [SH_VOICE_MIC_GAIN] = "-12 to 30 dB, in Nutshell only; aim for Good on the meter",
+    [SH_VOICE_PTT_KEY] = "Choose Other to type a key name such as F7 or Pause",
+    [SH_VOICE_PTT_KEY_OTHER] = "F1 to F24 (not F10 or F11), Pause, Scroll Lock or Insert",
+    [SH_VOICE_PTT_MODE] = "Toggle records from one press to the next; Hold records while held",
+    [SH_VOICE_MIC_DELAY] = "0 to 400 ms the key is held before the microphone opens",
+    [SH_VOICE_AUTO_SEND] = "When off, your words wait in the message box for you to send",
+    [SH_VOICE_MODE] = "Dictation fills the message box; Conversation sends each turn itself",
+    [SH_VOICE_PAUSE] = "0.5 to 3 seconds of silence before sending in Conversation mode",
+    [SH_VOICE_MUTE_SPEAKING] = "Stops the assistant's own voice from interrupting it",
+    [SH_VOICE_SPEECH] = "AI speech sends each reply's text to the speech provider",
+    [SH_VOICE_TTS_PROVIDER] = "Each provider needs its own account and key",
+    [SH_VOICE_TTS_URL] = "The reply text and the speech key go to this server",
+    [SH_VOICE_TTS_BASE] = "Reply text and the speech key go here; change it for a region or proxy",
+    [SH_VOICE_TTS_KEY] = "Kept encrypted for your Windows user, for this provider only",
+    [SH_VOICE_AI_VOICE] = "Type a name or ID not in the list; ElevenLabs takes an ID, not a name",
+    [SH_VOICE_AI_MODEL] = "Empty means the provider's default; Custom needs one",
+    [SH_VOICE_AI_STYLE] = "Sent as instructions, for example a calm British accent",
+    [SH_AI_WEB_FETCH] = "Can send session text to any site; asks unless Auto-approve allows it",
+    [SH_AI_SEARCH] = "None removes the web_search tool",
+    [SH_AI_SEARCH_URL] = "The search words are added as q=; the query can still reach DuckDuckGo",
+    [SH_AI_MAX_RESULTS] = "1 to 20 results per query; each is added to the conversation",
+    [SH_DBG_ENABLE] = "Writes a detailed log; unticked, only errors and warnings are written",
+    [SH_DBG_LEVEL_RENDER] = "Use Trace for a display fault such as text that does not redraw",
+    [SH_DBG_LEVEL_TERM] = "Use Trace with Include terminal content when output looks wrong",
+    [SH_DBG_LEVEL_AI] = "Raise it when a reply stalls or a tool call misbehaves",
+    [SH_DBG_LEVEL_SSH] = "Raise it when a connection fails, hangs or drops",
+    [SH_DBG_LEVEL_SHELL] = "Raise it when a local tab will not start or closes on its own",
+    [SH_DBG_LEVEL_GENERAL] = "Raise it when something goes wrong outside a tab",
+    [SH_DBG_RECORDER] = "Keeps the last few minutes in memory; Ctrl+Shift+M writes them out",
+    [SH_DBG_SCREENSHOT] = "A PNG of the Nutshell window; look at it before sharing the folder",
+    [SH_DBG_FOLDER] = "A relative path is relative to nutshell.exe's folder",
+    [SH_DBG_MAX_FILE] = "1 to 100 MB; a new file starts when this size is reached",
+    [SH_DBG_MAX_TOTAL] = "5 to 5,000 MB; the oldest log files are deleted past it",
+};
+
+const char *settings_help_short(int id)
+{
+    if (id < 0 || id >= (int)SH_COUNT) return "";
+    return k_short[id] ? k_short[id] : "";
+}
+
 const SettingsHelp *settings_help_get(int id)
 {
     if (id < 0 || id >= (int)SH_COUNT) return NULL;
@@ -1067,6 +1153,11 @@ const SettingsHelp *settings_help_table(size_t *count)
 int settings_autoconnect_warning_visible(int ticked)
 {
     return ticked != 0;
+}
+
+const char *settings_debug_content_note_text(void)
+{
+    return "Also logs AI commands, chat, host names and anything on screen.";
 }
 
 const char *settings_autoconnect_warning_text(void)

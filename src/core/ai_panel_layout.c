@@ -1,4 +1,5 @@
 #include "ai_panel_layout.h"
+#include "ns_key.h"
 #include "ns_scale.h"
 #include "ns_type.h"
 #include <stdio.h>
@@ -11,7 +12,7 @@ void ai_panel_layout(NsRect panel, int dpi, int composer_h, AiPanelLayout *out)
     if (composer_h < 0) composer_h = 0;
 
     int header_h = ns_scale(SP_XXL, dpi);
-    int status_h = ns_scale(SZ_CTRL_H, dpi);
+    int status_h = ns_scale(SZ_CTRL_H, dpi) + 2 * ns_scale(SP_XS, dpi);
     int sash_h = ns_scale(SP_SM, dpi);
 
     out->header.x = panel.x;
@@ -70,17 +71,26 @@ void ai_status_layout(NsRect status, int dpi, const AiStatusMeasure *m,
     int pad_sm = ns_scale(SP_SM, dpi);
     int gap_md = ns_scale(SP_MD, dpi);
     int bar_w  = ns_scale(60, dpi);
-    int seg_h  = ns_scale(SZ_CTRL_H, dpi) - 2 * pad_xs;
+    int seg_h  = ns_scale(SZ_CTRL_H, dpi) - 2 * pad_xs;   /* a key's face */
     if (seg_h < 0) seg_h = 0;
-    int seg_y  = status.y + (status.h - seg_h) / 2;
+    int key_h  = seg_h + ns_key_depth(dpi);               /* the key's rect */
+    int tray_h = key_h + 2 * pad_xs;
+    int tray_y = status.y + (status.h - tray_h) / 2;
+    int seg_y  = tray_y + pad_xs;
     int w      = nonneg(status.w);
+    int led    = ns_scale(SZ_LED, dpi);
 
-    int btn_full = afull + 2 * pad_sm;
-    int btn_comp = acomp + 2 * pad_sm;
-    int need_full    = full_w + gap_md + bar_w + pad_sm + text_w + pad_sm + btn_full + pad_sm;
-    int need_text    = full_w + gap_md + text_w + pad_sm + btn_full + pad_sm;
-    int need_nometer = full_w + gap_md + btn_full + pad_sm;
-    int need_comp    = comp_w + gap_md + btn_comp + pad_sm;
+    /* The Auto-approve key: its text, SP_SM each side, and the LED dot with
+     * SP_XS between it and the text. */
+    int btn_full = afull + 2 * pad_sm + led + pad_xs;
+    int btn_comp = acomp + 2 * pad_sm + led + pad_xs;
+    /* What the tray takes left of the cells and right of them: its SP_SM
+     * inset from the panel's edge and its SP_XS padding each side. */
+    int lead = pad_sm + 2 * pad_xs;
+    int need_full    = lead + full_w + gap_md + bar_w + pad_sm + text_w + pad_sm + btn_full + pad_sm;
+    int need_text    = lead + full_w + gap_md + text_w + pad_sm + btn_full + pad_sm;
+    int need_nometer = lead + full_w + gap_md + btn_full + pad_sm;
+    int need_comp    = lead + comp_w + gap_md + btn_comp + pad_sm;
 
     int tier;
     if (text_w > 0 && w >= need_full)      tier = AI_STATUS_TIER_FULL;
@@ -96,12 +106,16 @@ void ai_status_layout(NsRect status, int dpi, const AiStatusMeasure *m,
     out->auto_btn.x = right - pad_sm - btn_w;
     out->auto_btn.y = seg_y;
     out->auto_btn.w = btn_w;
-    out->auto_btn.h = seg_h;
+    out->auto_btn.h = key_h;
 
-    out->policy.x = status.x;
+    out->policy.x = status.x + pad_sm + pad_xs;
     out->policy.y = seg_y;
     out->policy.w = out->compact ? comp_w : full_w;
-    out->policy.h = seg_h;
+    out->policy.h = key_h;
+    out->tray.x = status.x + pad_sm;
+    out->tray.y = tray_y;
+    out->tray.w = out->policy.w + 2 * pad_xs;
+    out->tray.h = tray_h;
     out->policy_clip = out->auto_btn.x - pad_xs;
 
     int meter_right = out->auto_btn.x - pad_sm;

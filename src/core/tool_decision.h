@@ -17,7 +17,7 @@
  * (stream_id, gen), with tool_decision_answer(): a single compare-and-swap
  * from PENDING to the outcome. The thread's own poll can also settle the
  * slot: an aborted stream CASes CANCELLED, a wait past the stream's
- * timeout (Settings > AI Assistant > Behaviour, 60 s by default, copied
+ * timeout (Settings > AI assistant > Behaviour, 60 s by default, copied
  * into the AiStream at launch) CASes EXPIRED. Whoever wins the CAS decides;
  * every later answer for that generation just reads the winner back (so a
  * late "Run" on a card that expired cannot turn into a run, and the caller

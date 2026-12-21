@@ -83,6 +83,19 @@ int ns_anim_list_active(const NsAnimList *l)
     return l->count;
 }
 
+void ns_anim_list_remove(NsAnimList *l, int id)
+{
+    if (!l) return;
+    for (int i = 0; i < l->count; i++) {
+        if (l->ids[i] != id) continue;
+        int last = l->count - 1;
+        l->items[i] = l->items[last];
+        l->ids[i] = l->ids[last];
+        l->count--;
+        return;
+    }
+}
+
 int ns_anim_list_step(NsAnimList *l, unsigned long now_tick, int reduced_motion)
 {
     if (!l) return 0;

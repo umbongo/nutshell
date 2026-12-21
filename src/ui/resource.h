@@ -1,8 +1,8 @@
 #ifndef NUTSHELL_RESOURCE_H
 #define NUTSHELL_RESOURCE_H
 
-#define APP_VERSION        "1.3.32"
-#define APP_VERSION_BINARY  1,3,32,0
+#define APP_VERSION        "1.3.35"
+#define APP_VERSION_BINARY  1,3,35,0
 
 #define IDI_APPICON         100
 #define IDD_SESSION_MANAGER 101
@@ -110,10 +110,15 @@
 #define IDC_AI_RUNCMD_MODE       3079 /* Settings: "Commands as tool calls" combo (Automatic, On, Off) */
 #define IDC_CHAT_THINKING_MODE 3074 /* a click cycled the Thinking display; lParam = the new ThinkPref (chat_listview -> chat panel) */
 
+/* The chat panel's own id block (4xxx, with ai_chat_internal.h's IDC_CHAT_*): */
+#define IDC_CHAT_HELD_VIEW     4050 /* SendMessage, list -> panel, before a held tip: lParam = ClvHeldQuery*; the panel fills in how its strip looks */
+#define IDC_CHAT_HELD_CLEAR    4051 /* the list hid the held tip (posted): the panel clears the key's halo */
+#define IDC_CHAT_HELD_TICK     4052 /* a click on a held command's tickbox; lParam = its level (chat_listview -> chat panel pulses that key) */
+
 /* Settings > Debugging (spec 2026-10-17-debug-logging-design.md section 9) */
 #define IDC_DBG_ENABLE           3080 /* "Enable debugging" tickbox */
 #define IDC_DBG_LEVEL_BASE       3081 /* 3081..3086: one level combo per category, DlogCat order */
-#define IDC_DBG_RECORDER         3087 /* "Keep recent detail for issue marks" tickbox */
+#define IDC_DBG_RECORDER         3087 /* "Keep detail for issue marks, at" tickbox */
 #define IDC_DBG_RECORDER_LEVEL   3088 /* the recorder's level combo */
 #define IDC_DBG_SCREENSHOT       3089 /* "Save a screenshot with each issue mark" tickbox */
 #define IDC_DBG_CONTENT          3090 /* "Include terminal content" tickbox */
@@ -157,15 +162,15 @@
 #define IDC_VOICE_PTT_KEY_OTHER  3129 /* the Other push-to-talk key box, shown while "Other..." is picked */
 #define IDC_VOICE_MUTE_SPEAKING  3128 /* Conversation: "Mute the microphone while a reply is spoken" tickbox */
 #define IDC_CLEAR_SCROLLBACK     3131 /* Settings: let clear erase the scrollback checkbox */
-#define IDC_AI_FULLSCREEN_TYPING 3132 /* Settings: "Let the AI type at a prompt inside full-screen programs (tmux)" tickbox */
+#define IDC_AI_FULLSCREEN_TYPING 3132 /* Settings: "Let the AI type at a prompt in full-screen programs" tickbox */
 #define IDC_VOICE_TTS_BASE       3134 /* AI speech: a built-in provider's base URL edit */
 #define IDC_VOICE_AI_MODEL_REFRESH 3135 /* AI speech: refresh the speech model list (the key check too) */
 #define IDC_VOICE_AI_VOICE_REFRESH 3136 /* AI speech: refresh the voice list */
 #define IDC_VOICE_MODEL_REFRESH  3137 /* speech-to-text: refresh the model list (the key check too) */
 #define IDC_VOICE_LIVE_REFRESH   3138 /* speech-to-text: refresh the live model list */
-#define IDC_AI_SAVE_REASONING    3130 /* Settings: "Include thinking when saving a chat" combo (Ask each time, Yes, No) */
+#define IDC_AI_SAVE_REASONING    3130 /* Settings: "Thinking in saved chats" combo (Ask each time, Yes, No) */
 #define IDC_AI_SETTINGS_TOOL     3139 /* Settings: "Let the AI change settings" tickbox */
-#define IDC_ALT_WHEEL            3133 /* Settings: "Mouse wheel in full-screen programs" combo (Do nothing, Send arrow keys) */
+#define IDC_ALT_WHEEL            3133 /* Settings: "Wheel in full-screen apps" combo (Do nothing, Send arrow keys) */
 #define IDC_RCLICK_PASTE         3140 /* Settings: "Right-click paste" combo (Off, Immediately, Hold 250 ms, Hold 500 ms, Hold 1 second) */
 
 #endif

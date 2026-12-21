@@ -365,7 +365,7 @@ int test_runcmd_reject_hint(void)
 
     ASSERT_STR_EQ(runcmd_reject_hint(),
         "[If this provider does not accept Nutshell's tool calls, set Settings > "
-        "AI Assistant > Provider > Commands as tool calls to Off]");
+        "AI assistant > Provider > Commands as tool calls to Off]");
     TEST_END();
 }
 

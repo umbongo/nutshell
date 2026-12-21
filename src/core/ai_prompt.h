@@ -852,7 +852,7 @@ char *ai_build_save_text(const AiConversation *conv, char *const *thinking,
                          int n_thinking, int include_thinking,
                          size_t *len_out);
 
-/* The setting "Include thinking when saving a chat" (Settings.ai_save_reasoning):
+/* The setting "Thinking in saved chats" (Settings.ai_save_reasoning):
  * Ask each time, Yes, No. */
 enum { AI_SAVE_REASONING_ASK = 0, AI_SAVE_REASONING_YES = 1, AI_SAVE_REASONING_NO = 2 };
 
@@ -1007,7 +1007,7 @@ int ai_rounds_paused(const AiSessionState *s, CmdPolicy p);
 
 /* ---- Unattended tool rounds (trust-boundary spec decision 22) ---- */
 
-/* Cap on unattended tool rounds (Settings > AI Assistant > Behaviour,
+/* Cap on unattended tool rounds (Settings > AI assistant > Behaviour,
  * "Automatic tool rounds"): a non-SAFE tool call in the round after `cap`
  * counted rounds asks on a card. The setting is 1..20, default 3. */
 #define AI_TOOL_ROUNDS_DEFAULT 3

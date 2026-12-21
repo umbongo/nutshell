@@ -86,6 +86,9 @@ int test_ns_slider_win_keys_and_notify(void);
 /* test_ns_draw_level_meter_win.c */
 int test_ns_draw_level_meter_win_zones_fill_and_hold(void);
 
+/* test_ns_draw_key_win.c */
+int test_ns_draw_key_win_lip_pressed_and_disabled(void);
+
 /* test_ns_check_win.c */
 int test_ns_check_win_check_state_round_trips(void);
 int test_ns_check_win_click_toggles_and_paints(void);
@@ -985,6 +988,7 @@ int main(int argc, char **argv)
     failed += test_web_fetch_trickling_head_ends_on_cancel_flag();
     failed += test_ns_slider_win_keys_and_notify();
     failed += test_ns_draw_level_meter_win_zones_fill_and_hold();
+    failed += test_ns_draw_key_win_lip_pressed_and_disabled();
     failed += run_ns_tip_tests();
     failed += test_renderer_pair_draws_one_glyph_win();
     failed += test_origin_margin_bar_and_gap_pixels();

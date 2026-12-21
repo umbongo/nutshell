@@ -4012,7 +4012,7 @@ int test_config_clear_scrollback_missing_reported(void)
     TEST_END();
 }
 
-/* "Mouse wheel in full-screen programs": Do nothing (default) or Send arrow keys. */
+/* "Wheel in full-screen apps": Do nothing (default) or Send arrow keys. */
 int test_config_alt_screen_wheel_default_nothing(void)
 {
     TEST_BEGIN();

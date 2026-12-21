@@ -193,6 +193,57 @@ int cmd_policy_cell_tip(int level, int compact, int auto_on, char *buf, size_t c
     return (int)strlen(buf);
 }
 
+int cmd_policy_held_tick_text(int level, const CmdPolicyHeldView *view,
+                              char *buf, size_t cap)
+{
+    if (!buf || cap == 0) return 0;
+    buf[0] = '\0';
+    if (level < CMD_UNKNOWN || level > POLICY_STOP_COUNT - 1) return 0;
+    int compact = view && view->compact;
+    int clipped = view && view->clipped;
+    int auto_on = view && view->auto_on;
+    const char *lbl = cmd_policy_stop_label(level);
+    /* The subject: "Write commands" / "Commands of unknown risk". */
+    char subj[48];
+    if (level == CMD_UNKNOWN)
+        snprintf(subj, sizeof(subj), "Commands of unknown risk");
+    else
+        snprintf(subj, sizeof(subj), "%s commands", lbl);
+    /* A clipped strip shows no key, so the text names the widened strip's
+     * key as it will look: "Critical (C)" (the full label, its letter in
+     * brackets); otherwise a compact strip shows the short letter. */
+    const char *shrt = cmd_policy_stop_short(level);
+    char keybuf[48];
+    const char *key;
+    if (clipped && shrt[0])
+        snprintf(keybuf, sizeof(keybuf), "%s (%s)", lbl, shrt), key = keybuf;
+    else if (compact && !clipped)
+        key = shrt;
+    else
+        key = lbl;
+    /* One sentence. A clipped strip has no key to click, so it asks for room
+     * first; with Auto-approve on, the sentence ends by saying what allowing
+     * the level then does. */
+    const char *tail = auto_on ? "; they'll then run unasked while "
+                                 "Auto-approve is on." : ".";
+    int n = clipped
+        ? snprintf(buf, cap, "%s aren't allowed yet: widen this panel and "
+                             "click %s below%s", subj, key, tail)
+        : snprintf(buf, cap, "%s aren't allowed yet: click %s below to "
+                             "allow them%s", subj, key, tail);
+    if (n < 0) { buf[0] = '\0'; return 0; }
+    return (size_t)n < cap ? n : (int)(cap - 1);
+}
+
+double cmd_policy_pulse_glow(unsigned long elapsed_ms)
+{
+    const unsigned long span = CMD_POLICY_PULSE_MS / CMD_POLICY_PULSE_COUNT;
+    if (elapsed_ms >= (unsigned long)CMD_POLICY_PULSE_MS) return 0.0;
+    double p = (double)(elapsed_ms % span) / (double)span;   /* 0..1 in one hump */
+    double tri = 1.0 - (p < 0.5 ? 1.0 - 2.0 * p : 2.0 * p - 1.0);   /* 0 -> 1 -> 0 */
+    return tri * tri * (3.0 - 2.0 * tri);                    /* smoothstep */
+}
+
 int cmd_policy_auto_tip(int on, int allowed, char *buf, size_t cap)
 {
     if (!buf || cap == 0) return 0;

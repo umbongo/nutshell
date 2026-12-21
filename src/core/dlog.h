@@ -113,7 +113,7 @@ typedef struct {
     unsigned char levels[DLOG_CAT_COUNT];        /* DlogLevel per category, used when enabled */
     int           include_content;               /* "Include terminal content" */
     int           screenshot;                    /* "Save a screenshot with each issue mark" */
-    int           recorder;                      /* "Keep recent detail for issue marks" */
+    int           recorder;                      /* "Keep detail for issue marks, at" */
     unsigned char recorder_level;                /* DlogLevel the recorder captures (default Trace) */
     char          dir[256];                      /* the setting, as typed ("logs", "%TEMP%\x") */
     int           max_file_mb;                   /* 1-100 */

@@ -275,7 +275,7 @@ int test_ais_text_result_outcomes(void)
         if (fe && fe->shows) ASSERT_TRUE(has(note, fe->shows));
         ASSERT_TRUE(has(note, "Already set: ai_web_fetch_enabled"));
         ASSERT_TRUE(has(note, "Refused: ai_provider"));
-        ASSERT_TRUE(has(note, "Settings > AI Assistant"));
+        ASSERT_TRUE(has(note, "Settings > AI assistant"));
         ASSERT_TRUE(has(note, "Not applied: ai_fullscreen_typing (the user did not approve)"));
 
         /* a pending item at the end of the round reads as not approved; the
@@ -368,7 +368,7 @@ int test_ais_text_changed_and_refused_rows(void)
         ASSERT_TRUE(ai_settings_changed_row(&p, row, sizeof row) > 0);
         ASSERT_STR_EQ(row, "Settings changed: Font Size 10 -> 14");
         ASSERT_TRUE(ai_settings_refused_line(&p, row, sizeof row) > 0);
-        ASSERT_TRUE(has(row, "Not changed: AI provider (only you can change it, in Settings > AI Assistant"));
+        ASSERT_TRUE(has(row, "Not changed: AI provider (only you can change it, in Settings > AI assistant"));
         ASSERT_TRUE(has(row, "no_such_key"));
 
         /* nothing refused: no line */

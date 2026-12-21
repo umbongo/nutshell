@@ -126,11 +126,9 @@ int voice_list_status_shown(const SettingsDlgData *d, int block)
 static void voice_list_status_put(SettingsDlgData *d, int block, const char *text, unsigned long long sig)
 {
     if (!d->hVoiceListStatus[block]) return;
-    wchar_t w[512], now[512];
+    wchar_t w[512];
     if (MultiByteToWideChar(CP_UTF8, 0, text, -1, w, (int)(sizeof(w) / sizeof(w[0]))) <= 0) w[0] = L'\0';
-    now[0] = L'\0';
-    GetWindowTextW(d->hVoiceListStatus[block], now, (int)(sizeof(now) / sizeof(now[0])));
-    if (wcscmp(w, now) != 0) SetWindowTextW(d->hVoiceListStatus[block], w);
+    caption_set_textw(d, d->hVoiceListStatus[block], w);
     d->vlist_status_sig[block] = sig;
 }
 

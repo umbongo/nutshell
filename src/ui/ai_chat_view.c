@@ -253,10 +253,12 @@ void ai_chat_add_tooltip(HWND hTooltip, HWND hCtrl, const char *text)
 }
 
 /* Draw one of the header's square icon buttons (New chat / Save / Undock
- * or Dock): bg_secondary fill, border stroke, R_CTRL radius, a built-in
- * vector icon centred -- no label, per the frame-B header design. These
- * are real child windows, so hover comes from the themed_button subclass
- * rather than ns_hover. */
+ * or Dock) as a tactile key: the raised surface on the header's bg_primary,
+ * a built-in vector icon centred on the face -- no label, per the frame-B
+ * header design.  The key's lip and shadow are inside the button's rect, so
+ * the face is ns_key_depth(dpi) shorter than the window.  These are real child
+ * windows: the press comes from ODS_SELECTED, hover from the themed_button
+ * subclass rather than ns_hover. */
 void ai_chat_draw_header_icon_button(LPDRAWITEMSTRUCT dis,
                                      const ThemeColors *theme, int dpi,
                                      NsIconId icon)
@@ -264,24 +266,21 @@ void ai_chat_draw_header_icon_button(LPDRAWITEMSTRUCT dis,
     if (!dis || !theme) return;
     HDC hdc = dis->hDC;
     RECT rc = dis->rcItem;
-    int pressed = (dis->itemState & ODS_SELECTED) != 0;
     themed_button_track_hover(dis->hwndItem);
-    int hot = !pressed && themed_button_is_hot(dis->hwndItem);
-    COLORREF bg = theme_cr(pressed ? theme->bg_primary
-                           : hot ? ns_tokens()->bg_secondary.hover
-                                 : theme->bg_secondary);
-    COLORREF fg = theme_cr(theme->text_main);
-    COLORREF bdr = theme_cr(theme->border);
+    HBRUSH under = CreateSolidBrush(theme_cr(theme->bg_primary));
+    FillRect(hdc, &rc, under);   /* the key is seeded from what is behind it */
+    DeleteObject(under);
 
-    HBRUSH hBgBr = CreateSolidBrush(theme_cr(theme->bg_primary));
-    FillRect(hdc, &rc, hBgBr);
-    DeleteObject(hBgBr);
-
-    int radius = ns_scale(R_CTRL, dpi);
-    ns_draw_round_fill(hdc, &rc, radius, bg, 255);
-    ns_draw_round_stroke(hdc, &rc, radius, bdr, STROKE_HAIRLINE);
-
-    ns_icon_draw(hdc, icon, &rc, fg, (UINT)dpi);
+    NsKeyState state = (dis->itemState & ODS_DISABLED) ? NS_KEY_DISABLED
+                     : (dis->itemState & ODS_SELECTED) ? NS_KEY_PRESSED
+                     : themed_button_is_hot(dis->hwndItem) ? NS_KEY_HOVER
+                                                           : NS_KEY_REST;
+    const ThemeTokens *tok = ns_tokens();
+    ns_draw_icon_key(hdc, &rc, tok, &tok->raised, NS_KEY_KIND_TEXT,
+                     theme->bg_primary, state,
+                     ((dis->itemState & ODS_FOCUS) &&
+                      !(dis->itemState & ODS_NOFOCUSRECT)) ? 1 : 0,
+                     icon, 0, dpi);
 }
 
 /* The one-word activity status the header shows; "" while idle. */
@@ -424,6 +423,10 @@ void ai_chat_relayout(AiChatData *d)
     int margin = ns_scale(5, d->dpi);
     int input_h = ai_chat_input_h(d);
     int send_w = ns_scale(40, d->dpi);
+    /* Send and the microphone are keys: their lip and shadow hang below the
+     * input row (into the composer's bottom margin), so the face keeps the
+     * input's height. */
+    int key_depth = ns_key_depth(d->dpi);
 
     AiPanelLayout l;
     ai_chat_compute_layout(d, &l);
@@ -481,10 +484,10 @@ void ai_chat_relayout(AiChatData *d)
                        input_y, CSB_WIDTH, input_h, TRUE);
         if (d->hSendBtn)
             MoveWindow(d->hSendBtn, l.composer.x + l.composer.w - send_w - margin,
-                       input_y, send_w, input_h, TRUE);
+                       input_y, send_w, input_h + key_depth, TRUE);
         if (d->hMicBtn)
             MoveWindow(d->hMicBtn, l.composer.x + l.composer.w - 2 * send_w - 2 * margin,
-                       input_y, send_w, input_h, TRUE);
+                       input_y, send_w, input_h + key_depth, TRUE);
     }
 
     ai_chat_status_tools_update(d);

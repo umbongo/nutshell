@@ -694,6 +694,18 @@ static LRESULT CALLBACK AiChatWndProc(HWND hwnd, UINT msg,
                 return 0;
             }
             int hit_id = ai_chat_status_hit(d, mx, my);
+            if (hit_id >= 0) {
+                /* A painted key draws pressed for as long as the button is
+                 * held: ns_hover_press with capture, cleared by
+                 * WM_CAPTURECHANGED (WM_LBUTTONUP releases capture, and a
+                 * dialog the click opens takes it). The action still fires
+                 * on this down. */
+                ns_hover_press(&d->status_hover, hit_id);
+                SetCapture(hwnd);
+                RECT key_rc;
+                if (ai_chat_status_rect(d, hit_id, &key_rc))
+                    InvalidateRect(hwnd, &key_rc, FALSE);
+            }
             if (hit_id >= 0 && hit_id < NS_POLICY_STOPS) {
                 PostMessage(hwnd, WM_COMMAND,
                             MAKEWPARAM(IDC_CHAT_POLICY_ALLOW_BASE + hit_id, 0), 0);
@@ -712,10 +724,20 @@ static LRESULT CALLBACK AiChatWndProc(HWND hwnd, UINT msg,
             ReleaseCapture();
             return 0;
         }
+        if (d && d->status_hover.pressed_id >= 0) {
+            ReleaseCapture();   /* WM_CAPTURECHANGED clears the held key */
+            return 0;
+        }
         break;
 
     case WM_CAPTURECHANGED:
-        if (d) d->sash_dragging = 0;
+        if (d) {
+            d->sash_dragging = 0;
+            NsHoverChange rel = ns_hover_release(&d->status_hover);
+            RECT key_rc;
+            if (rel.changed && ai_chat_status_rect(d, rel.old_id, &key_rc))
+                InvalidateRect(hwnd, &key_rc, FALSE);
+        }
         break;
 
     case WM_COMMAND:
@@ -1254,6 +1276,25 @@ static LRESULT CALLBACK AiChatWndProc(HWND hwnd, UINT msg,
                 if (owner)
                     SendMessage(owner, WM_COMMAND,
                                 MAKEWPARAM(IDC_CHAT_THINKING_MODE, 0), lParam);
+                return 0;
+            }
+
+            /* IDC_CHAT_HELD_TICK -> a held command's tickbox was clicked
+             * (lParam = its level): pulse that level's key in the strip. */
+            if (d && ctl_id == IDC_CHAT_HELD_TICK) {
+                ai_chat_policy_pulse(d, (int)lParam);
+                return 0;
+            }
+            /* IDC_CHAT_HELD_VIEW -> the list asks, synchronously, how the
+             * strip looks before it words the held tip for q->level. */
+            if (d && ctl_id == IDC_CHAT_HELD_VIEW && lParam) {
+                ClvHeldQuery *q = (ClvHeldQuery *)lParam;
+                ai_chat_policy_held_view(d, q->level, &q->view);
+                return 0;
+            }
+            /* IDC_CHAT_HELD_CLEAR -> the tip is gone: so is the key's halo. */
+            if (d && ctl_id == IDC_CHAT_HELD_CLEAR) {
+                ai_chat_policy_pulse_stop(d);
                 return 0;
             }
 
@@ -2207,78 +2248,45 @@ next_coalesce:;
         if (d && d->theme) {
             LPDRAWITEMSTRUCT dis = (LPDRAWITEMSTRUCT)lParam;
             if ((int)dis->CtlID == IDC_CHAT_SEND) {
-                /* Custom send button: pastel blue bg + larger icon */
+                /* Send / Stop: a tactile icon key on the chat's own send /
+                 * stop colour (ns_key_surface_from), the white glyph kept
+                 * wherever white reaches 3:1 on the face (NS_KEY_KIND_ICON).
+                 * The window is ns_key_depth taller than the input so the
+                 * face keeps the input's height; pressed comes from
+                 * ODS_SELECTED, hover from the themed_button subclass. */
                 {
                     HDC hdc = dis->hDC;
                     RECT rc = dis->rcItem;
-                    int pressed = (dis->itemState & ODS_SELECTED) != 0;
                     wchar_t btn_text[64];
                     GetWindowTextW(dis->hwndItem, btn_text, 64);
                     int is_stop = (btn_text[0] == 0x25A0); /* ■ */
-                    unsigned int bg_rgb = is_stop
-                        ? d->theme->chat.stop_btn
-                        : d->theme->chat.send_btn;
-                    if (pressed) {
-                        unsigned int r = (bg_rgb >> 16) & 0xFF;
-                        unsigned int g = (bg_rgb >> 8)  & 0xFF;
-                        unsigned int b =  bg_rgb        & 0xFF;
-                        r = r * 4 / 5; g = g * 4 / 5; b = b * 4 / 5;
-                        bg_rgb = (r << 16) | (g << 8) | b;
-                    }
-                    /* 3D depth colors */
-                    unsigned int hi_r = ((bg_rgb >> 16) & 0xFF);
-                    unsigned int hi_g = ((bg_rgb >> 8)  & 0xFF);
-                    unsigned int hi_b = ( bg_rgb        & 0xFF);
-                    hi_r = hi_r + (255 - hi_r) * 2 / 5;
-                    hi_g = hi_g + (255 - hi_g) * 2 / 5;
-                    hi_b = hi_b + (255 - hi_b) * 2 / 5;
-                    unsigned int hi_rgb = (hi_r << 16) | (hi_g << 8) | hi_b;
-                    unsigned int sh_r = ((bg_rgb >> 16) & 0xFF) * 3 / 5;
-                    unsigned int sh_g = ((bg_rgb >> 8)  & 0xFF) * 3 / 5;
-                    unsigned int sh_b = ( bg_rgb        & 0xFF) * 3 / 5;
-                    unsigned int sh_rgb = (sh_r << 16) | (sh_g << 8) | sh_b;
+                    const ThemeTokens *tok = ns_tokens();
+                    ThemeSurface surf;
+                    ns_key_surface_from(is_stop ? d->theme->chat.stop_btn
+                                                : d->theme->chat.send_btn,
+                                        tok, &surf);
 
-                    /* Clear corners, draw round-rect body */
+                    themed_button_track_hover(dis->hwndItem);
+                    NsKeyState ks = (dis->itemState & ODS_DISABLED) ? NS_KEY_DISABLED
+                        : (dis->itemState & ODS_SELECTED) ? NS_KEY_PRESSED
+                        : themed_button_is_hot(dis->hwndItem) ? NS_KEY_HOVER
+                                                              : NS_KEY_REST;
+
+                    /* The key is seeded from what is behind it. */
                     HBRUSH hBgBr = CreateSolidBrush(theme_cr(d->theme->bg_primary));
                     FillRect(hdc, &rc, hBgBr);
                     DeleteObject(hBgBr);
-                    {
-                        int radius = ns_scale(R_CTRL, d->dpi);
-                        ns_draw_round_fill(hdc, &rc, radius, theme_cr(bg_rgb), 255);
-                        ns_draw_round_stroke(hdc, &rc, radius,
-                                             theme_cr(d->theme->border),
-                                             STROKE_HAIRLINE);
-                    }
 
-                    /* Top highlight line (inset 1px) */
-                    HPEN hHiPen = CreatePen(PS_SOLID, 1, theme_cr(hi_rgb));
-                    HGDIOBJ oP = SelectObject(hdc, hHiPen);
-                    MoveToEx(hdc, rc.left + 3, rc.top + 1, NULL);
-                    LineTo(hdc, rc.right - 3, rc.top + 1);
-                    /* Left highlight line */
-                    MoveToEx(hdc, rc.left + 1, rc.top + 3, NULL);
-                    LineTo(hdc, rc.left + 1, rc.bottom - 3);
-                    SelectObject(hdc, oP);
-                    DeleteObject(hHiPen);
-
-                    /* Bottom shadow line (inset 1px) */
-                    HPEN hShPen = CreatePen(PS_SOLID, 1, theme_cr(sh_rgb));
-                    oP = SelectObject(hdc, hShPen);
-                    MoveToEx(hdc, rc.left + 3, rc.bottom - 2, NULL);
-                    LineTo(hdc, rc.right - 3, rc.bottom - 2);
-                    /* Right shadow line */
-                    MoveToEx(hdc, rc.right - 2, rc.top + 3, NULL);
-                    LineTo(hdc, rc.right - 2, rc.bottom - 3);
-                    SelectObject(hdc, oP);
-                    DeleteObject(hShPen);
-
-                    /* Draw send (paper plane) or stop (square) icon
-                     * from the built-in vector set. Choose by BUSY state
-                     * so the icon stays in sync with the button label
-                     * even if the caller forgets to refresh text. */
+                    /* Choose the glyph by BUSY state so the icon stays in sync
+                     * with the button label even if the caller forgets to
+                     * refresh text. */
                     int busy = ACTIVE_BUSY(d) || is_stop;
-                    ns_icon_draw(hdc, busy ? NS_ICON_STOP : NS_ICON_SEND,
-                                 &rc, theme_cr(0xFFFFFF), (UINT)d->dpi);
+                    ns_draw_icon_key(hdc, &rc, tok, &surf, NS_KEY_KIND_ICON,
+                                     d->theme->bg_primary, ks,
+                                     ((dis->itemState & ODS_FOCUS) &&
+                                      !(dis->itemState & ODS_NOFOCUSRECT)) ? 1 : 0,
+                                     busy ? NS_ICON_STOP : NS_ICON_SEND,
+                                     rc.right - rc.left, d->dpi);
                 }
             } else if ((int)dis->CtlID == IDC_CHAT_MIC) {
                 ai_chat_voice_draw_mic(d, dis);
@@ -2470,6 +2478,7 @@ HWND ai_chat_show(HWND parent, const char *api_key, const char *provider,
     d->session_gen = ai_chat_next_gen();   /* never reused in this process: a */
     d->conv_gen = ai_chat_next_gen();      /* redock cannot revive an old binding */
     d->indicator_pos = -1;
+    d->policy_pulse_level = -1;
     d->stream_display_start = -1;
     d->forced_state = -1;
     d->paste_delay_ms = paste_delay_ms;

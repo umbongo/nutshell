@@ -2,6 +2,8 @@
 #include "settings_help.h"
 #include "voice_lang.h"
 #include "settings_layout.h"
+#include "ns_scale.h"
+#include "ns_type.h"
 #include "settings_debug.h"
 #include "settings_entry.h"
 #include "search_providers.h"
@@ -908,7 +910,7 @@ int test_settings_help_alt_wheel_entry(void) {
     ASSERT_NOT_NULL(e);
     if (e == NULL) { TEST_END(); }
     ASSERT_EQ(e->page, SETTINGS_PAGE_TERMINAL);
-    ASSERT_STR_EQ(e->label, "Mouse wheel in full-screen programs:");
+    ASSERT_STR_EQ(e->label, "Wheel in full-screen apps:");
     ASSERT_STR_EQ(e->default_text, "Do nothing");
     ASSERT_TRUE(strstr(e->text, "Do nothing") != NULL);
     ASSERT_TRUE(strstr(e->text, "Send arrow keys") != NULL);
@@ -952,6 +954,26 @@ int test_settings_autoconnect_warning_rule(void) {
     TEST_END();
 }
 
+/* The warning under Include terminal content is a NOTE row, not a hint: its
+ * short help is empty, and its text says what the long help says it adds. */
+int test_settings_debug_content_note(void) {
+    TEST_BEGIN();
+    ASSERT_STR_EQ(settings_help_short(SH_DBG_CONTENT), "");
+    const char *w = settings_debug_content_note_text();
+    ASSERT_NOT_NULL(w);
+    ASSERT_TRUE(strstr(w, "AI commands") != NULL);
+    ASSERT_TRUE(strstr(w, "chat") != NULL);
+    ASSERT_TRUE(strstr(w, "host names") != NULL);
+    ASSERT_TRUE(strstr(w, "on screen") != NULL);
+    ASSERT_TRUE(strlen(w) <= SETTINGS_HELP_SHORT_MAX);   /* two caption lines at min_w */
+    const SettingsHelp *e = settings_help_get(SH_DBG_CONTENT);
+    ASSERT_NOT_NULL(e);
+    ASSERT_TRUE(strstr(e->text, "AI commands") != NULL);
+    ASSERT_TRUE(strstr(e->text, "host names") != NULL);
+    ASSERT_TRUE(strstr(e->text, "never recorded") != NULL);
+    TEST_END();
+}
+
 int test_settings_help_settings_tool_entry(void) {
     TEST_BEGIN();
     const SettingsHelp *e = settings_help_get((int)SH_AI_SETTINGS_TOOL);
@@ -967,6 +989,161 @@ int test_settings_help_settings_tool_entry(void) {
             "Changes that let it do more always ask you first. "
             "Off: the assistant is not offered the settings tools at all.\n"
             "Default: on.");
+    }
+    TEST_END();
+}
+
+/* ---- Short help (Task 7) ---- */
+
+int test_settings_help_short_shape(void) {
+    TEST_BEGIN();
+    size_t n = 0;
+    const SettingsHelp *t = settings_help_table(&n);
+    int with = 0;
+    for (size_t i = 0; i < n; i++) {
+        const char *s = settings_help_short((int)t[i].id);
+        ASSERT_NOT_NULL(s);
+        if (!s || !*s) continue;
+        with++;
+        size_t len = strlen(s);
+        if (len > SETTINGS_HELP_SHORT_MAX || strchr(s, '\n') || strchr(s, '\r')
+            || s[len - 1] == '.' || s[len - 1] == ' ' || s[0] == ' ' || strstr(s, ". ")
+            || strstr(s, "  "))
+            printf("  bad short help for %s: \"%s\"\n", t[i].name, s);
+        ASSERT_TRUE(len <= SETTINGS_HELP_SHORT_MAX);
+        ASSERT_TRUE(strchr(s, '\n') == NULL && strchr(s, '\r') == NULL);   /* one line */
+        ASSERT_TRUE(s[len - 1] != '.');                                    /* no trailing full stop */
+        ASSERT_TRUE(s[0] != ' ' && s[len - 1] != ' ');
+        ASSERT_TRUE(strstr(s, ". ") == NULL);                              /* one sentence */
+        ASSERT_TRUE(strstr(s, "  ") == NULL);
+        for (size_t k = 0; k < len; k++)
+            ASSERT_TRUE((unsigned char)s[k] >= 0x20 && (unsigned char)s[k] < 0x7f);
+        /* A static control reads '&' as an accelerator prefix and eats it. */
+        ASSERT_TRUE(strchr(s, '&') == NULL);
+        /* Only a setting carries one; actions and read-only lines do not. */
+        ASSERT_TRUE(t[i].kind == SH_KIND_SETTING);
+        /* It is a hint beside the label, not a copy of it. */
+        ASSERT_TRUE(strcmp(s, t[i].label) != 0);
+    }
+    /* Most settings have one. */
+    ASSERT_TRUE(with >= 60);
+    TEST_END();
+}
+
+int test_settings_help_short_where_the_label_cannot_say_it(void) {
+    TEST_BEGIN();
+    size_t n = 0;
+    const SettingsHelp *t = settings_help_table(&n);
+    for (size_t i = 0; i < n; i++) {
+        const char *s = settings_help_short((int)t[i].id);
+        /* A numeric range is exactly what a label does not say. */
+        if (t[i].kind == SH_KIND_SETTING && (t[i].min != 0 || t[i].max != 0)) {
+            if (!*s) printf("  ranged setting without short help: %s\n", t[i].name);
+            ASSERT_TRUE(*s != '\0');
+        }
+        /* An action or read-only line has no hint. */
+        if (t[i].kind != SH_KIND_SETTING) ASSERT_STR_EQ(s, "");
+    }
+    TEST_END();
+}
+
+int test_settings_help_short_out_of_range_is_empty(void) {
+    TEST_BEGIN();
+    ASSERT_STR_EQ(settings_help_short((int)SH_NONE), "");
+    ASSERT_STR_EQ(settings_help_short((int)SH_COUNT), "");
+    ASSERT_STR_EQ(settings_help_short(-9), "");
+    ASSERT_STR_EQ(settings_help_short((int)SH_SCROLLBACK),
+                  "100 to 50,000 lines; memory is used only as lines are kept");
+    TEST_END();
+}
+
+/* True when `s` holds `v` as a whole number: digits with optional thousands
+ * commas ("50,000"), a leading '-' for a negative, and not part of a decimal
+ * ("0.5" holds neither 0 nor 5) or of a longer number. */
+static int has_whole_number(const char *s, int v)
+{
+    size_t n = strlen(s);
+    for (size_t i = 0; i < n; i++) {
+        if (s[i] < '0' || s[i] > '9') continue;
+        if (i > 0 && ((s[i - 1] >= '0' && s[i - 1] <= '9') || s[i - 1] == '.')) continue;
+        int neg = i > 0 && s[i - 1] == '-' && (i == 1 || s[i - 2] == ' ');
+        long val = 0;
+        size_t k = i;
+        while (k < n) {
+            if (s[k] >= '0' && s[k] <= '9') { val = val * 10 + (s[k] - '0'); k++; }
+            else if (s[k] == ',' && k + 3 < n && s[k + 1] >= '0' && s[k + 1] <= '9'
+                     && s[k + 2] >= '0' && s[k + 2] <= '9' && s[k + 3] >= '0' && s[k + 3] <= '9')
+                k++;
+            else break;
+        }
+        if (k < n && s[k] == '.' && k + 1 < n && s[k + 1] >= '0' && s[k + 1] <= '9') {
+            while (k < n && (s[k] == '.' || (s[k] >= '0' && s[k] <= '9'))) k++;
+            i = k;
+            continue;
+        }
+        if ((neg ? -val : val) == (long)v) return 1;
+        i = k;
+    }
+    return 0;
+}
+
+int test_settings_help_short_ranges_agree_with_the_range(void) {
+    TEST_BEGIN();
+    /* A hint that goes with a ranged setting states both ends, each as a whole
+     * number (a plain "1" or "0" somewhere else in the sentence does not count). */
+    ASSERT_TRUE(has_whole_number("1 to 50,000 lines", 1));
+    ASSERT_TRUE(has_whole_number("1 to 50,000 lines", 50000));
+    ASSERT_TRUE(!has_whole_number("1 to 50,000 lines", 50));
+    ASSERT_TRUE(!has_whole_number("0.5 to 3 seconds", 5));
+    ASSERT_TRUE(!has_whole_number("0.5 to 3 seconds", 0));
+    ASSERT_TRUE(has_whole_number("0.5 to 3 seconds", 3));
+    ASSERT_TRUE(has_whole_number("-12 to 30 dB", -12));
+    ASSERT_TRUE(!has_whole_number("-12 to 30 dB", 12));
+    ASSERT_TRUE(!has_whole_number("up to 100 MB", 10));
+    size_t n = 0;
+    const SettingsHelp *t = settings_help_table(&n);
+    for (size_t i = 0; i < n; i++) {
+        const SettingsHelp *e = &t[i];
+        if (e->min == 0 && e->max == 0) continue;
+        const char *s = settings_help_short((int)e->id);
+        if (!*s) continue;   /* a ranged setting must have one: checked above */
+        int has_min = has_whole_number(s, e->min);
+        int has_max = has_whole_number(s, e->max);
+        if (!has_min) printf("  min %d of %s not in its hint: %s\n", e->min, e->name, s);
+        if (!has_max) printf("  max %d of %s not in its hint: %s\n", e->max, e->name, s);
+        ASSERT_TRUE(has_min);
+        ASSERT_TRUE(has_max);
+    }
+    TEST_END();
+}
+
+/* The narrowest control column the window allows (min_w, with a vertical
+ * scrollbar of 17 px at 96 dpi on the page) holds two caption lines of
+ * SETTINGS_HELP_SHORT_MAX characters: the caption face averages half its pixel
+ * size per character, and wrapping at a word boundary can lose about 4. */
+int test_settings_help_short_fits_two_caption_lines(void) {
+    TEST_BEGIN();
+    static const int dpis[] = { 96, 120, 144, 168, 192 };
+    for (int i = 0; i < 5; i++) {
+        int d = dpis[i];
+        SettingsMetrics m;
+        settings_metrics_init(&m, d);
+        int usable = m.min_w - m.nav_w - ns_scale(17, d);
+        int ctrl_w = usable - (m.pad + settings_label_col_w(&m, usable) + m.gap) - m.pad;
+        int char_w = ns_type_font_px(FONT_CAPTION, d, 0) / 2;
+        ASSERT_TRUE(char_w > 0);
+        int per_line = ctrl_w / char_w;
+        int capacity = 2 * per_line - 4;
+        if (capacity < SETTINGS_HELP_SHORT_MAX)
+            printf("  dpi %d: control column %d px, %d chars a line, capacity %d < %d\n",
+                   d, ctrl_w, per_line, capacity, SETTINGS_HELP_SHORT_MAX);
+        ASSERT_TRUE(capacity >= SETTINGS_HELP_SHORT_MAX);
+        /* The row geometry agrees: a hint's text box is that wide. */
+        SettingsPageRow rows[2] = { { SROW_FIELD, 1, { 0, 0, 0, 0, 0 }, 0u },
+                                    { SROW_HINT, 2, { 0, 0, 0, 0, 0 }, 0u } };
+        SettingsRowGeom g;
+        settings_page_row_geom(&m, rows, 2, 1, usable, 0, &g);
+        ASSERT_EQ(g.ctrl.w, ctrl_w);
     }
     TEST_END();
 }

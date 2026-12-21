@@ -2,6 +2,7 @@
 #include "ns_layout.h"
 #include "chat_approval.h"
 #include "cmd_policy.h"
+#include "ns_key.h"
 #include "ns_scale.h"
 #include "ns_type.h"
 
@@ -863,49 +864,54 @@ int test_settled_row_layout_copy_dropped_on_narrow_row(void)
  */
 
 static const int POLICY_TEXT_W[NS_POLICY_STOPS] = { 40, 30, 50, 60 };
-/* At 96 DPI the cells are 56, 46, 66, 76 wide (text + 2 * SP_SM). */
+/* At 96 DPI the cells are 56, 46, 66, 76 wide (text + 2 * SP_SM), with
+ * SZ_KEY_GAP (2) between neighbours: 244 + 3 * 2 = 250 in all. A key's rect
+ * is a face (SZ_CTRL_H - 2 * SP_XS = 20) plus ns_key_depth() (3): 23 tall at
+ * 96 DPI, 46 at 192. */
 
 /* ---- cells touch, in order, sum to total_w == ns_policy_width() -------- */
 
-int test_ns_policy_layout_cells_touch_and_sum_to_total_w_96(void)
+int test_ns_policy_layout_cells_sit_a_gap_apart_and_sum_to_total_w_96(void)
 {
     TEST_BEGIN();
-    NsRect r = { 10, 5, 0, 28 };
+    NsRect r = { 10, 5, 0, 23 };
     r.w = ns_policy_width(POLICY_TEXT_W, 96);
     NsPolicyLayout out;
     ns_policy_layout(r, POLICY_TEXT_W, r.x + r.w, r.h, 96, &out);
 
+    ASSERT_EQ(r.w, 250);
     ASSERT_EQ(out.cell[0].x, r.x);
     for (int k = 1; k < NS_POLICY_STOPS; k++) {
-        ASSERT_EQ(out.cell[k].x, out.cell[k - 1].x + out.cell[k - 1].w);
+        ASSERT_EQ(out.cell[k].x, out.cell[k - 1].x + out.cell[k - 1].w + 2);   /* SZ_KEY_GAP */
         ASSERT_EQ(out.cell[k].y, r.y);
         ASSERT_EQ(out.cell[k].h, r.h);
     }
     int sum = 0;
     for (int k = 0; k < NS_POLICY_STOPS; k++) sum += out.cell[k].w;
-    ASSERT_EQ(sum, out.total_w);
+    ASSERT_EQ(sum + 3 * 2, out.total_w);
     ASSERT_EQ(out.total_w, ns_policy_width(POLICY_TEXT_W, 96));
+    ASSERT_EQ(out.cell[3].x + out.cell[3].w, r.x + out.total_w);
     ASSERT_EQ(out.clip_right, r.x + r.w);
     TEST_END();
 }
 
-int test_ns_policy_layout_cells_touch_and_sum_to_total_w_192(void)
+int test_ns_policy_layout_cells_sit_a_gap_apart_and_sum_to_total_w_192(void)
 {
     TEST_BEGIN();
-    NsRect r = { 10, 5, 0, 56 };
+    NsRect r = { 10, 5, 0, 46 };
     r.w = ns_policy_width(POLICY_TEXT_W, 192);
     NsPolicyLayout out;
     ns_policy_layout(r, POLICY_TEXT_W, r.x + r.w, r.h, 192, &out);
 
     ASSERT_EQ(out.cell[0].x, r.x);
     for (int k = 1; k < NS_POLICY_STOPS; k++) {
-        ASSERT_EQ(out.cell[k].x, out.cell[k - 1].x + out.cell[k - 1].w);
+        ASSERT_EQ(out.cell[k].x, out.cell[k - 1].x + out.cell[k - 1].w + 4);   /* SZ_KEY_GAP at 192 */
         ASSERT_EQ(out.cell[k].y, r.y);
         ASSERT_EQ(out.cell[k].h, r.h);
     }
     int sum = 0;
     for (int k = 0; k < NS_POLICY_STOPS; k++) sum += out.cell[k].w;
-    ASSERT_EQ(sum, out.total_w);
+    ASSERT_EQ(sum + 3 * 4, out.total_w);
     ASSERT_EQ(out.total_w, ns_policy_width(POLICY_TEXT_W, 192));
     TEST_END();
 }
@@ -915,13 +921,14 @@ int test_ns_policy_layout_cells_touch_and_sum_to_total_w_192(void)
 int test_ns_policy_layout_hit_rect_spans_taller_box_96(void)
 {
     TEST_BEGIN();
-    NsRect r = { 0, 14, 0, 28 };
+    NsRect r = { 0, 14, 0, 23 };
     r.w = ns_policy_width(POLICY_TEXT_W, 96);
     NsPolicyLayout out;
     ns_policy_layout(r, POLICY_TEXT_W, r.x + r.w, 56, 96, &out);
     for (int k = 0; k < NS_POLICY_STOPS; k++) {
         ASSERT_EQ(out.hit[k].x, out.cell[k].x);
-        ASSERT_EQ(out.hit[k].w, out.cell[k].w);
+        /* The target covers the gap after the key (not after the last). */
+        ASSERT_EQ(out.hit[k].w, out.cell[k].w + (k < NS_POLICY_STOPS - 1 ? 2 : 0));
         ASSERT_EQ(out.hit[k].h, 56);
         ASSERT_EQ(out.hit[k].y, r.y + (r.h - 56) / 2);
     }
@@ -931,13 +938,13 @@ int test_ns_policy_layout_hit_rect_spans_taller_box_96(void)
 int test_ns_policy_layout_hit_rect_spans_taller_box_192(void)
 {
     TEST_BEGIN();
-    NsRect r = { 0, 28, 0, 56 };
+    NsRect r = { 0, 28, 0, 46 };
     r.w = ns_policy_width(POLICY_TEXT_W, 192);
     NsPolicyLayout out;
     ns_policy_layout(r, POLICY_TEXT_W, r.x + r.w, 112, 192, &out);
     for (int k = 0; k < NS_POLICY_STOPS; k++) {
         ASSERT_EQ(out.hit[k].x, out.cell[k].x);
-        ASSERT_EQ(out.hit[k].w, out.cell[k].w);
+        ASSERT_EQ(out.hit[k].w, out.cell[k].w + (k < NS_POLICY_STOPS - 1 ? 4 : 0));
         ASSERT_EQ(out.hit[k].h, 112);
         ASSERT_EQ(out.hit[k].y, r.y + (r.h - 112) / 2);
     }
@@ -964,6 +971,32 @@ int test_ns_policy_hit_all_four_cells(void)
         ASSERT_EQ(ns_policy_hit(&out, c.x + 1, c.y + c.h - 1, &stop), HIT_POLICY_ALLOWED);
         ASSERT_EQ(stop, k);
     }
+    TEST_END();
+}
+
+/* The gap between two keys is part of the key before it (no dead column),
+ * and nothing past the last key hits. */
+int test_ns_policy_hit_across_the_gap_between_keys(void)
+{
+    TEST_BEGIN();
+    NsRect r = { 20, 20, 0, 23 };
+    r.w = ns_policy_width(POLICY_TEXT_W, 96);
+    NsPolicyLayout out;
+    ns_policy_layout(r, POLICY_TEXT_W, r.x + r.w, r.h, 96, &out);
+    for (int k = 0; k < NS_POLICY_STOPS - 1; k++) {
+        int stop = -99;
+        for (int dx = 0; dx < 2; dx++) {   /* both gap pixels */
+            stop = -99;
+            ASSERT_EQ(ns_policy_hit(&out, out.cell[k].x + out.cell[k].w + dx, r.y + 5, &stop),
+                      HIT_POLICY_ALLOWED);
+            ASSERT_EQ(stop, k);
+        }
+        stop = -99;
+        ASSERT_EQ(ns_policy_hit(&out, out.cell[k + 1].x, r.y + 5, &stop), HIT_POLICY_ALLOWED);
+        ASSERT_EQ(stop, k + 1);
+    }
+    int stop = -99;
+    ASSERT_EQ(ns_policy_hit(&out, out.cell[3].x + out.cell[3].w, r.y + 5, &stop), HIT_NONE);
     TEST_END();
 }
 
@@ -1006,7 +1039,7 @@ int test_ns_policy_width_null_stop_text_w_safe(void)
 {
     TEST_BEGIN();
     int pad = ns_scale(SP_SM, 96);
-    ASSERT_EQ(ns_policy_width(NULL, 96), 4 * (2 * pad > 1 ? 2 * pad : 1));
+    ASSERT_EQ(ns_policy_width(NULL, 96), 4 * (2 * pad > 1 ? 2 * pad : 1) + 3 * ns_scale(SZ_KEY_GAP, 96));
     TEST_END();
 }
 
@@ -1200,6 +1233,47 @@ int test_approval_card_layout_without_tick_boxes(void)
         int row_out = -1;
         ASSERT_TRUE(approval_card_hit(&without, with.rows[i].checkbox.x + 2,
                                       with.rows[i].checkbox.y + 2, &row_out) != HIT_CHECKBOX);
+    }
+    TEST_END();
+}
+
+/* The action keys (Deny all, Run N selected) include their lip and shadow in
+ * their rect, so the face keeps SZ_CTRL_H; a card sized the way the list view
+ * sizes it (header + rows + actions + two gaps + the key depth) ends exactly at
+ * the actions' bottom edge, at every DPI. */
+int test_approval_card_actions_include_key_depth(void)
+{
+    TEST_BEGIN();
+    const int dpis[3] = { 96, 144, 192 };
+    for (int k = 0; k < 3; k++) {
+        const int dpi = dpis[k];
+        const int pad = ns_scale(SP_MD, dpi), gap = ns_scale(SP_SM, dpi);
+        const int ctrl = ns_scale(SZ_CTRL_H, dpi);
+        const int depth = ns_key_depth(dpi);
+        const int text_h = 16;
+        const int row_h = approval_row_height(text_h, dpi);
+        int text_w[2] = { 60, 90 }, checked[2] = { 1, 1 };
+        NsRect r = { 0, 0, 600,
+                     2 * pad + 2 * ctrl + 2 * gap + 2 * row_h + depth };
+        ApprovalCardLayout out;
+        approval_card_layout(r, 2, text_w, checked, NULL, text_h, dpi, &out);
+
+        ASSERT_EQ(out.deny_all.h, ctrl + depth);
+        ASSERT_EQ(out.run_selected.h, ctrl + depth);
+        ASSERT_EQ(out.deny_all.y, out.run_selected.y);
+        /* The face (rect minus depth) is the old control height. */
+        ASSERT_EQ(out.run_selected.h - depth, ctrl);
+        /* The rect ends at the inner area's bottom, not past it. */
+        ASSERT_EQ(out.run_selected.y + out.run_selected.h, r.y + r.h - pad);
+        ASSERT_TRUE(rect_inside(out.deny_all, r));
+        ASSERT_TRUE(rect_inside(out.run_selected, r));
+        ASSERT_TRUE(!rects_overlap(out.deny_all, out.run_selected));
+        /* A click on the lip still reaches the key. */
+        int c_row = -1;
+        ASSERT_EQ(approval_card_hit(&out, out.run_selected.x + 2,
+                                    out.run_selected.y + out.run_selected.h - 1,
+                                    &c_row),
+                  HIT_RUN_SELECTED);
     }
     TEST_END();
 }

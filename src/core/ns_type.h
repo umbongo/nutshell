@@ -26,7 +26,11 @@ enum {
     SZ_AVATAR    = 20,
     SZ_CHECK     = 20,   /* checkbox square (ns_check); its check-mark pen scales with DPI, the one stroke exception */
     SZ_MENU_MARK_COL = 18, /* the check / radio mark column of an owner-drawn menu item */
-    SZ_BTN_MIN_W = 80
+    SZ_BTN_MIN_W = 80,
+    SZ_KEY_LIP   = 2,     /* tactile key: the lip showing below the face */
+    SZ_KEY_SHADOW = 1,    /* tactile key: the drop shadow under the lip */
+    SZ_KEY_GAP   = 2,     /* gap between adjacent keys */
+    SZ_LED       = 6      /* the Auto-approve key's LED dot */
 };
 
 /* ---- Corner radii ----------------------------------------------------------

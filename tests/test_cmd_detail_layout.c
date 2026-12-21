@@ -2,6 +2,7 @@
 #include "cmd_detail_layout.h"
 #include "ns_scale.h"
 #include "ns_type.h"
+#include "ns_key.h"
 
 /* ===========================================================================
  * cmd_detail_layout -- the command details popup's geometry (spec
@@ -128,9 +129,9 @@ int test_cmd_detail_layout_buttons_right_aligned(void)
     CmdDetailLayout l;
     cmd_detail_layout(CD_W, CD_H, 96, 40, 64, &l);
     ASSERT_EQ(l.close_btn.w, SZ_BTN_MIN_W);
-    ASSERT_EQ(l.close_btn.h, SZ_CTRL_H);
+    ASSERT_EQ(l.close_btn.h, SZ_CTRL_H + ns_key_depth(96));
     ASSERT_EQ(l.copy_btn.w, SZ_BTN_MIN_W);
-    ASSERT_EQ(l.copy_btn.h, SZ_CTRL_H);
+    ASSERT_EQ(l.copy_btn.h, SZ_CTRL_H + ns_key_depth(96));
     ASSERT_EQ(l.close_btn.x + l.close_btn.w, CD_W - SP_LG);
     ASSERT_EQ(l.copy_btn.x + l.copy_btn.w + SP_SM, l.close_btn.x);
     ASSERT_EQ(l.copy_btn.y, l.close_btn.y);

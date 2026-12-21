@@ -290,7 +290,7 @@ int test_ais_decide_tiers(void)
     ASSERT_EQ(ai_settings_decide(a, &o, &n, pols[0], 0, 1, 1, 0, NULL), AIS_APPLY);
     /* the two refusals, in order: switch off first */
     ASSERT_EQ(ai_settings_decide(a, &o, &n, pols[0], 0, 1, 0, 1, &reason), AIS_REFUSE);
-    ASSERT_STR_EQ(reason, "Changing settings is turned off (Settings > AI Assistant > Behaviour).");
+    ASSERT_STR_EQ(reason, "Changing settings is turned off (Settings > AI assistant > Behaviour).");
     ASSERT_EQ(ai_settings_decide(a, &o, &n, pols[0], 0, 1, 1, 1, &reason), AIS_REFUSE);
     ASSERT_STR_EQ(reason, "The Settings window is open: make the change there, or close it and ask again.");
     TEST_END();
@@ -553,7 +553,7 @@ int test_ais_plan_switch_off_refuses_all(void)
     AiSettingsPlan plan;
     ASSERT_EQ(plan_of("{\"changes\":[{\"key\":\"font_size\",\"value\":14}]}", &cur, &ctx, &plan), 0);
     ASSERT_EQ(plan.refused_all, 1);
-    ASSERT_STR_EQ(plan.refused_all_reason, "Changing settings is turned off (Settings > AI Assistant > Behaviour).");
+    ASSERT_STR_EQ(plan.refused_all_reason, "Changing settings is turned off (Settings > AI assistant > Behaviour).");
     ASSERT_EQ(plan.needs_card, 0);
     for (int i = 0; i < plan.n; i++) ASSERT_TRUE(plan.items[i].outcome != AIS_OUT_PENDING);
     TEST_END();

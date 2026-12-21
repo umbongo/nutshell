@@ -53,7 +53,7 @@ static HWND pw_make_button(HWND parent, const char *text, int id, int x,
 {
     HWND b = CreateWindowExA(0, "BUTTON", text,
                     WS_CHILD | WS_VISIBLE | WS_TABSTOP | BS_OWNERDRAW,
-                    x, L->y_btn, L->bw, L->ctlh,
+                    x, L->y_btn, L->bw, L->btnh,
                     parent, (HMENU)(UINT_PTR)id, NULL, NULL);
     SendMessageA(b, WM_SETFONT, (WPARAM)font, TRUE);
     return b;

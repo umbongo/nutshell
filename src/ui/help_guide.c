@@ -176,7 +176,6 @@ static const char GUIDE_PART_2[] =
 "General > Logging:\r\n"
 "  - Log Directory, and Log Name Format using strftime\r\n"
 "    codes (default %Y-%m-%d_%H-%M-%S)\r\n"
-"  - Debug Terminal Log: capture the raw byte stream\r\n"
 "\r\n"
 "Connection > SSH:\r\n"
 "  - Idle Timeout: disconnect after N minutes (0 = never)\r\n"
@@ -185,8 +184,13 @@ static const char GUIDE_PART_2[] =
 "  - Open Session Manager at startup (default: off)\r\n"
 "  - Auto-connect on launch, and the session to open\r\n"
 "\r\n"
-"AI Assistant > Provider, Behaviour, Web Access:\r\n"
+"AI assistant > Provider, Behaviour, Voice, Web access:\r\n"
 "  - See AI ASSIST below\r\n"
+"\r\n"
+"Help > Debugging, About:\r\n"
+"  - Debugging: the runtime debug log and issue marks\r\n"
+"      (Ctrl+Shift+M); Include terminal content also logs\r\n"
+"      AI commands, chat text and host names\r\n"
 "\r\n"
 "\r\n"
 "SESSION LOGGING\r\n"
@@ -238,13 +242,15 @@ static const char GUIDE_PART_3[] =
    GUIDE_PARTS below joins every block back into one document. */
 static const char GUIDE_PART_4[] =
 "Status line (above the input box):\r\n"
-"  - Policy control: four stops -- Read | Unknown |\r\n"
-"      Write | Critical -- and an Auto-approve button on\r\n"
-"      the right. Click a stop to make it the highest level\r\n"
-"      the assistant may run: commands above it are blocked\r\n"
+"  - Policy control: a tray of four latching keys -- Read |\r\n"
+"      Unknown | Write | Critical -- and an Auto-approve key\r\n"
+"      with a light on the right. Click a key to make it the\r\n"
+"      highest level the assistant may run: the keys up to\r\n"
+"      it are latched down; commands above it are blocked\r\n"
 "      and show as held; commands at or below it ask you\r\n"
 "      first. Click Auto-approve to run commands up to that\r\n"
-"      level without asking; the stops it covers turn solid.\r\n"
+"      level without asking; its light comes on and the keys\r\n"
+"      it covers fill with the level's colour.\r\n"
 "      Turning it on at Critical asks you to confirm.\r\n"
 "      Commands proposed while the tab is hidden always wait\r\n"
 "      for you. The control takes its colour from the level\r\n"
@@ -263,6 +269,11 @@ static const char GUIDE_PART_4[] =
 "\"Deny all\" and \"Run N selected\" (runs the checked rows;\r\n"
 "disabled when none are checked). With Auto-approve on,\r\n"
 "rows at or below the level never reach the card -- they run.\r\n"
+"Click the checkbox of a held row and it stays unticked: a\r\n"
+"tip names the key to click (\"Write commands aren't allowed\r\n"
+"yet: click Write below to allow them.\") and that key\r\n"
+"glows twice. A panel too narrow to show the key asks you\r\n"
+"to widen it first.\r\n"
 "\r\n"
 ;
 
@@ -295,7 +306,7 @@ static const char GUIDE_PART_5[] =
 "The panel always opens, even with nothing to show yet: an empty\r\n"
 "conversation offers three suggestion chips to send as a prompt;\r\n"
 "no API key shows an \"Open Settings\" button (jumps straight to\r\n"
-"AI Assistant > Provider); no connected session shows an \"Open\r\n"
+"AI assistant > Provider); no connected session shows an \"Open\r\n"
 "Session Manager\" button.\r\n"
 "\r\n"
 "AI Notes (per session):\r\n"
@@ -304,14 +315,14 @@ static const char GUIDE_PART_5[] =
 "  \"This is the production database. Be extra careful.\"\r\n"
 "\r\n"
 "System-wide AI Instructions:\r\n"
-"  Settings > AI Assistant > Behaviour has a \"System\r\n"
+"  Settings > AI assistant > Behaviour has a \"System\r\n"
 "  Instructions\" field that applies to every conversation.\r\n"
 "\r\n"
 "AI Settings:\r\n"
 "  Provider    - API provider, key, model and base URL\r\n"
 "  Behaviour   - Max Terminal Lines, System Instructions,\r\n"
 "                markdown rendering\r\n"
-"  Web Access  - Search engine, max results, web fetch\r\n"
+"  Web access  - Search engine, max results, web fetch\r\n"
 "\r\n"
 "Max Terminal Lines (default 1000, maximum 50000) sets how\r\n"
 "much of the terminal the assistant reads.  Every line is\r\n"
@@ -430,7 +441,7 @@ static LRESULT CALLBACK HelpGuideWndProc(HWND hwnd, UINT msg,
         int dpi = get_window_dpi(hwnd);
 
         int margin = ns_scale(12, dpi);
-        int btn_h  = ns_scale(25, dpi);
+        int btn_h  = ns_scale(SZ_CTRL_H, dpi) + ns_key_depth(dpi);   /* face + lip + shadow */
         int btn_w  = ns_scale(75, dpi);
         int edit_w = cw - 2 * margin - CSB_WIDTH;
         int edit_h = ch - 3 * margin - btn_h;

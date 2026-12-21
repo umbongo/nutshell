@@ -1,6 +1,7 @@
 #include "cheatsheet_layout.h"
 #include "ns_scale.h"
 #include "ns_type.h"
+#include "ns_key.h"
 #include <string.h>
 
 static int clamp0(int v) { return v < 0 ? 0 : v; }
@@ -73,7 +74,7 @@ void cheatsheet_layout_compute(CsLayout *out, const CsInput *in_raw)
     const int rule_h     = STROKE_HAIRLINE;        /* strokes are not scaled */
     const int after_rule = ns_scale(SP_SM, dpi);   /* rule -> first row */
     const int btn_w      = ns_scale(SZ_BTN_MIN_W, dpi);
-    const int btn_h      = ns_scale(SZ_CTRL_H, dpi);
+    const int btn_h      = ns_scale(SZ_CTRL_H, dpi) + ns_key_depth(dpi);   /* face + lip + shadow */
     const int btn_top    = ns_scale(SP_SM, dpi);   /* view -> button */
     const int btn_area   = btn_top + btn_h + pad;  /* below the view */
 

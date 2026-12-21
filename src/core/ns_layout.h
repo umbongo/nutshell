@@ -86,15 +86,18 @@ enum {
  * section 4 ("The control"). */
 #define NS_POLICY_STOPS 4
 
-/* One pill, NS_POLICY_STOPS touching cells, one band each: clicking a cell
- * sets the level (docs/superpowers/specs/2026-10-18-ai-auto-approve-button-
- * design.md section 3). `cell[k]` is the painted cell (full height of the
- * input rect). `hit[k]` is its click target: the cell's column, max(hit_h,
- * r.h) tall and centred on r -- or zero-size when the cell does not end at
+/* NS_POLICY_STOPS separate keys, SZ_KEY_GAP apart, one band each: clicking
+ * a cell sets the level (docs/superpowers/specs/2026-10-18-ai-auto-approve-button-
+ * design.md section 3; docs/superpowers/specs/2026-12-21-tactile-ui-design.md
+ * section 2). `cell[k]` is the key's rect (the full height of the input
+ * rect, which includes ns_key_depth()). `hit[k]` is its click target: the
+ * cell's column plus the gap after it (not after the last), max(hit_h, r.h)
+ * tall and centred on r -- or zero-size when the cell does not end at
  * or before `clip_right`, so a cell the Auto-approve button covers in part
  * neither takes a click nor shows a tooltip. `clip_right` is the exclusive
  * x past which nothing of the pill paints (ns_draw_policy() clips to it).
- * `total_w` is the pill's unclipped width, matching ns_policy_width(). */
+ * `total_w` is the strip's unclipped width (the keys and the three gaps),
+ * matching ns_policy_width(). */
 typedef struct {
     NsRect cell[NS_POLICY_STOPS];
     NsRect hit[NS_POLICY_STOPS];
@@ -102,8 +105,9 @@ typedef struct {
     int total_w;
 } NsPolicyLayout;
 
-/* Total pixel width of the policy pill at `dpi`: the sum of each cell's
- * width, max(1, stop_text_w[k] + 2*ns_scale(SP_SM, dpi)). A NULL
+/* Total pixel width of the policy strip at `dpi`: the sum of each cell's
+ * width, max(1, stop_text_w[k] + 2*ns_scale(SP_SM, dpi)), plus
+ * NS_POLICY_STOPS - 1 gaps of ns_scale(SZ_KEY_GAP, dpi). A NULL
  * `stop_text_w`, or a negative entry, counts that cell's text as 0 wide.
  * Agrees with `out->total_w` from ns_policy_layout for the same inputs. */
 int ns_policy_width(const int stop_text_w[NS_POLICY_STOPS], int dpi);
