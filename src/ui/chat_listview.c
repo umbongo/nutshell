@@ -21,6 +21,8 @@
 #include "ns_layout.h"
 #include "ns_tokens.h"
 #include "ns_hover.h"
+#include "ns_tip.h"
+#include "cmd_policy.h"
 #include "ns_reduced_motion.h"
 #include "chat_approval.h"
 #include "chat_msg.h"
@@ -4728,8 +4730,52 @@ static int clv_item_top(const ChatListView *lv, const ChatMsgItem *target)
     return 0;
 }
 
+/* The held-tick tip stays up this long unless something dismisses it first. */
+#define CLV_TIMER_HELD_TIP 1
+#define CLV_HELD_TIP_MS    4000
+
+static void clv_held_tip_hide(ChatListView *lv)
+{
+    if (!lv->held_tip) return;
+    KillTimer(lv->hwnd, CLV_TIMER_HELD_TIP);
+    ns_tip_unpop(lv->held_tip, lv->hwnd);
+    DestroyWindow(lv->held_tip);
+    lv->held_tip = NULL;
+}
+
+/* A click on a held row's tickbox: the row stays unticked, a tip anchored at
+ * the box says in one sentence how to allow its level, and the panel is told
+ * (IDC_CHAT_HELD_TICK, lParam = the level) so it pulses that level's key. A
+ * second click pops the tip again; nothing stacks. `chk` is the checkbox in
+ * client coordinates. */
+static void clv_held_tick(ChatListView *lv, int level, const RECT *chk)
+{
+    clv_held_tip_hide(lv);
+    if (!cmd_policy_held_tick_text(level, lv->held_tip_text,
+                                   sizeof(lv->held_tip_text)))
+        return;
+    ThemeTokens tok = *ns_tokens();
+    lv->held_tip = ns_tip_create(lv->hwnd, CLV_DPI(lv),
+                                 ns_font(FONT_CAPTION, CLV_DPI(lv)), &tok);
+    if (lv->held_tip) {
+        POINT tl = { chk->left, chk->top }, br = { chk->right, chk->bottom };
+        ClientToScreen(lv->hwnd, &tl);
+        ClientToScreen(lv->hwnd, &br);
+        RECT scr = { tl.x, tl.y, br.x, br.y };
+        if (ns_tip_pop(lv->held_tip, lv->hwnd, lv->held_tip_text, &scr))
+            SetTimer(lv->hwnd, CLV_TIMER_HELD_TIP, CLV_HELD_TIP_MS, NULL);
+        else
+            clv_held_tip_hide(lv);
+    }
+    HWND parent = GetParent(lv->hwnd);
+    if (parent)
+        PostMessage(parent, WM_COMMAND, MAKEWPARAM(IDC_CHAT_HELD_TICK, 0),
+                    (LPARAM)level);
+}
+
 static int on_lbuttondown(ChatListView *lv, int mx, int my)
 {
+    clv_held_tip_hide(lv);
     SetFocus(lv->hwnd);   /* Acquire keyboard focus so WM_KEYDOWN fires */
 
     /* Empty/no-key/no-session state: a suggestion chip sends its text as
@@ -4932,6 +4978,13 @@ static int on_lbuttondown(ChatListView *lv, int mx, int my)
                         citem->u.cmd.approved == -1) {
                         citem->u.cmd.selected = !citem->u.cmd.selected;
                         InvalidateRect(lv->hwnd, NULL, FALSE);
+                    } else if (citem && !citem->u.cmd.settings &&
+                               citem->u.cmd.blocked) {
+                        /* Held: it does not tick; say how to allow it. */
+                        RECT chk;
+                        if (cmd_card_rect_for_hit(&g.layout, HIT_CHECKBOX,
+                                                  row_out, &chk))
+                            clv_held_tick(lv, (int)citem->u.cmd.safety, &chk);
                     }
                 }
                 return 1;
@@ -5365,7 +5418,15 @@ static LRESULT CALLBACK ChatListWndProc(HWND hwnd, UINT msg,
         return 0;
     }
 
+    case WM_TIMER:
+        if (wParam == CLV_TIMER_HELD_TIP) {
+            clv_held_tip_hide(lv);
+            return 0;
+        }
+        break;
+
     case WM_MOUSEWHEEL: {
+        clv_held_tip_hide(lv);   /* the box it points at is moving */
         /* Ctrl+Wheel: forward to AI chat parent for zoom. */
         if (GetKeyState(VK_CONTROL) & 0x8000) {
             HWND parent = GetParent(hwnd);
@@ -5630,6 +5691,7 @@ static LRESULT CALLBACK ChatListWndProc(HWND hwnd, UINT msg,
     }
 
     case WM_DESTROY:
+        clv_held_tip_hide(lv);
         clv_code_hits_clear(lv);
         free(lv);
         SetWindowLongPtr(hwnd, GWLP_USERDATA, 0);

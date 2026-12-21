@@ -169,6 +169,11 @@ typedef struct {
     ClvReadHit undo_hits[CLV_READ_HITS_MAX];
     int n_undo_hits;
 
+    /* The one-shot tip a held command's tickbox pops (ns_tip_pop), created
+     * when shown and destroyed when it hides; the text must outlive it. */
+    HWND held_tip;
+    char held_tip_text[CMD_POLICY_TIP_MAX];
+
 } ChatListView;
 
 /* The risk tag's chip colours and text for a command's safety level -- the

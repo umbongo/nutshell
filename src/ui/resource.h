@@ -110,6 +110,8 @@
 #define IDC_AI_RUNCMD_MODE       3079 /* Settings: "Commands as tool calls" combo (Automatic, On, Off) */
 #define IDC_CHAT_THINKING_MODE 3074 /* a click cycled the Thinking display; lParam = the new ThinkPref (chat_listview -> chat panel) */
 
+#define IDC_CHAT_HELD_TICK     3075 /* a click on a held command's tickbox; lParam = its level (chat_listview -> chat panel pulses that key) */
+
 /* Settings > Debugging (spec 2026-10-17-debug-logging-design.md section 9) */
 #define IDC_DBG_ENABLE           3080 /* "Enable debugging" tickbox */
 #define IDC_DBG_LEVEL_BASE       3081 /* 3081..3086: one level combo per category, DlogCat order */

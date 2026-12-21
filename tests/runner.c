@@ -3462,6 +3462,11 @@ int test_policy_cell_tip_compact_and_auto_on(void);
 int test_policy_auto_tip_off_and_on(void);
 int test_policy_tips_fit_the_tooltip_buffer(void);
 int test_policy_tips_reject_out_of_range_and_null(void);
+int test_policy_held_tick_text_names_each_level(void);
+int test_policy_held_tick_text_is_one_sentence(void);
+int test_policy_held_tick_text_none_for_read_and_invalid(void);
+int test_policy_held_tick_text_truncates(void);
+int test_policy_pulse_glow_two_humps(void);
 
 /* test_chat_approval.c */
 int test_approval_init(void);
@@ -9483,6 +9488,11 @@ int main(void) {
     failed += test_policy_auto_tip_off_and_on();
     failed += test_policy_tips_fit_the_tooltip_buffer();
     failed += test_policy_tips_reject_out_of_range_and_null();
+    failed += test_policy_held_tick_text_names_each_level();
+    failed += test_policy_held_tick_text_is_one_sentence();
+    failed += test_policy_held_tick_text_none_for_read_and_invalid();
+    failed += test_policy_held_tick_text_truncates();
+    failed += test_policy_pulse_glow_two_humps();
 
     printf("\n--- Command Approval ---\n");
     failed += test_approval_init();

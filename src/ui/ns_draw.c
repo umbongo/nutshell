@@ -566,6 +566,22 @@ void ns_draw_policy(HDC hdc, const NsRect *tray, const NsPolicyLayout *l,
     RestoreDC(hdc, saved);
 }
 
+void ns_draw_policy_glow(HDC hdc, const NsRect *cell, int level, double glow,
+                         const ThemeTokens *tokens, int dpi)
+{
+    if (!hdc || !cell || !tokens || cell->w <= 0 || cell->h <= 0) return;
+    if (glow <= 0.0) return;
+    if (glow > 1.0) glow = 1.0;
+    COLORREF c = NS_CR(policy_intent(tokens, level)->base);
+    int halo = ns_scale(SP_XS, dpi);
+    int radius = ns_scale(R_CTRL, dpi);
+    RECT rc = { cell->x, cell->y, cell->x + cell->w, cell->y + cell->h };
+    RECT outer = rc;
+    InflateRect(&outer, halo, halo);
+    ns_draw_round_fill(hdc, &outer, radius + halo, c, (BYTE)(70.0 * glow));
+    ns_draw_round_fill(hdc, &rc, radius, c, (BYTE)(130.0 * glow));
+}
+
 void ns_draw_auto_button(HDC hdc, const NsRect *r, CmdPolicy policy,
                          int compact, int hover, int pressed,
                          const ThemeTokens *tokens, HFONT font, int dpi)

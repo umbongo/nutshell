@@ -347,6 +347,7 @@ void ai_chat_voice_timer(AiChatData *d, UINT_PTR id)
         active = 1;
     }
     if (d->hMicBtn) InvalidateRect(d->hMicBtn, NULL, FALSE);
+    ai_chat_policy_pulse_tick(d);
     if (!active) KillTimer(d->hwnd, TIMER_MOTION);
 }
 

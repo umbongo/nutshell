@@ -146,6 +146,13 @@ void ns_draw_policy(HDC hdc, const NsRect *tray, const NsPolicyLayout *l,
                     int press_stop, const ThemeTokens *tokens, HFONT font,
                     int dpi);
 
+/* A soft glow over the level strip's key `cell` (client rect, as laid out by
+ * ns_policy_layout) in that level's own intent colour: a fill over the key
+ * and a fainter halo SP_XS around it, both scaled by `glow` (0.0 none ..
+ * 1.0 full). Paint it after ns_draw_policy; the caller clips it. */
+void ns_draw_policy_glow(HDC hdc, const NsRect *cell, int level, double glow,
+                         const ThemeTokens *tokens, int dpi);
+
 /* The Auto-approve key: a pill-shaped key `r` (the key's rect, depth inside)
  * with an LED dot SP_SM in from the face's left edge and the label SP_XS
  * after it ("Auto-approve", or "Auto" when `compact`). Off: it stands up

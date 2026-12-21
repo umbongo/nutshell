@@ -193,6 +193,28 @@ int cmd_policy_cell_tip(int level, int compact, int auto_on, char *buf, size_t c
     return (int)strlen(buf);
 }
 
+int cmd_policy_held_tick_text(int level, char *buf, size_t cap)
+{
+    if (!buf || cap == 0) return 0;
+    buf[0] = '\0';
+    if (level < CMD_UNKNOWN || level > POLICY_STOP_COUNT - 1) return 0;
+    const char *lbl = cmd_policy_stop_label(level);
+    int n = snprintf(buf, cap,
+                     "%s commands aren't allowed yet: click %s in the bar "
+                     "below to allow them.", lbl, lbl);
+    if (n < 0) { buf[0] = '\0'; return 0; }
+    return (size_t)n < cap ? n : (int)(cap - 1);
+}
+
+double cmd_policy_pulse_glow(unsigned long elapsed_ms)
+{
+    const unsigned long span = CMD_POLICY_PULSE_MS / CMD_POLICY_PULSE_COUNT;
+    if (elapsed_ms >= (unsigned long)CMD_POLICY_PULSE_MS) return 0.0;
+    double p = (double)(elapsed_ms % span) / (double)span;   /* 0..1 in one hump */
+    double tri = 1.0 - (p < 0.5 ? 1.0 - 2.0 * p : 2.0 * p - 1.0);   /* 0 -> 1 -> 0 */
+    return tri * tri * (3.0 - 2.0 * tri);                    /* smoothstep */
+}
+
 int cmd_policy_auto_tip(int on, int allowed, char *buf, size_t cap)
 {
     if (!buf || cap == 0) return 0;

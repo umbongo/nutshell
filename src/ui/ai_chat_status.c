@@ -263,6 +263,50 @@ void ai_chat_get_status_paint(AiChatData *d, HDC hdc, AiStatusPaint *out)
                      out->sl.policy_clip, out->status.h, d->dpi, &out->pl);
 }
 
+/* Kept clear of cells clipped under the Auto-approve key. */
+static int ai_chat_cell_whole(const AiStatusPaint *sp, int level)
+{
+    if (level < 0 || level >= NS_POLICY_STOPS) return 0;
+    NsRect c = sp->pl.cell[level];
+    return c.w > 0 && c.h > 0 && c.x + c.w <= sp->pl.clip_right;
+}
+
+static void ai_chat_pulse_invalidate(AiChatData *d, int level)
+{
+    RECT rc;
+    if (!d->hwnd || !ai_chat_status_rect(d, level, &rc)) return;
+    int grow = ns_scale(SP_XS, d->dpi);
+    InflateRect(&rc, grow, grow);   /* the halo reaches past the key */
+    InvalidateRect(d->hwnd, &rc, FALSE);
+}
+
+void ai_chat_policy_pulse(AiChatData *d, int level)
+{
+    if (!d || ns_reduced_motion()) return;
+    AiStatusPaint sp;
+    ai_chat_get_status_paint(d, NULL, &sp);
+    if (!ai_chat_cell_whole(&sp, level)) return;   /* clipped: the tip alone shows */
+    int old = d->policy_pulse_level;
+    d->policy_pulse_level = level;
+    d->policy_pulse_start = (unsigned long)GetTickCount();
+    ns_anim_list_add(&d->anim, ANIM_POLICY_PULSE, d->policy_pulse_start,
+                     CMD_POLICY_PULSE_MS);   /* a repeat click restarts it */
+    SetTimer(d->hwnd, TIMER_MOTION, MOTION_TICK_MS, NULL);
+    if (old >= 0 && old != level) ai_chat_pulse_invalidate(d, old);
+    ai_chat_pulse_invalidate(d, level);
+}
+
+void ai_chat_policy_pulse_tick(AiChatData *d)
+{
+    if (!d || d->policy_pulse_level < 0) return;
+    int level = d->policy_pulse_level;
+    NsAnimStep st;
+    if (!ns_anim_list_get(&d->anim, ANIM_POLICY_PULSE,
+                          (unsigned long)GetTickCount(), 0, &st))
+        d->policy_pulse_level = -1;   /* over: one last repaint clears the glow */
+    ai_chat_pulse_invalidate(d, level);
+}
+
 /* Hit-test a client point against the status line. Returns 0..3 for a
  * cell, STATUS_HIT_AUTO for the button, or -1. */
 int ai_chat_status_hit(AiChatData *d, int x, int y)
@@ -355,6 +399,17 @@ void ai_chat_paint_status_line(AiChatData *d, HDC hdc)
         ns_draw_policy(hdc, &sp.sl.tray, &sp.pl, d->approval_q.policy,
                        sp.sl.compact, hover_stop, press_stop, tok, cap_font,
                        d->dpi);
+        if (d->policy_pulse_level >= 0 &&
+            ai_chat_cell_whole(&sp, d->policy_pulse_level)) {
+            NsAnimStep ps;
+            if (ns_anim_list_get(&d->anim, ANIM_POLICY_PULSE,
+                                 (unsigned long)GetTickCount(), 0, &ps)) {
+                double glow = cmd_policy_pulse_glow(
+                    (unsigned long)GetTickCount() - d->policy_pulse_start);
+                ns_draw_policy_glow(hdc, &sp.pl.cell[d->policy_pulse_level],
+                                    d->policy_pulse_level, glow, tok, d->dpi);
+            }
+        }
         /* Tier 5 lets the button sit partly left of a row narrower than it
          * is: clip to the row so it never paints over the panel's edge. The
          * hit test keeps the layout's rect. */

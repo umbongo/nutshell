@@ -1279,6 +1279,13 @@ static LRESULT CALLBACK AiChatWndProc(HWND hwnd, UINT msg,
                 return 0;
             }
 
+            /* IDC_CHAT_HELD_TICK -> a held command's tickbox was clicked
+             * (lParam = its level): pulse that level's key in the strip. */
+            if (d && ctl_id == IDC_CHAT_HELD_TICK) {
+                ai_chat_policy_pulse(d, (int)lParam);
+                return 0;
+            }
+
             /* IDC_CHAT_READ_ALOUD → the Read aloud button under a finished turn
              * (lParam is the button row's item id; the reader decides). */
             if (d && ctl_id == IDC_CHAT_READ_ALOUD) {
@@ -2459,6 +2466,7 @@ HWND ai_chat_show(HWND parent, const char *api_key, const char *provider,
     d->session_gen = ai_chat_next_gen();   /* never reused in this process: a */
     d->conv_gen = ai_chat_next_gen();      /* redock cannot revive an old binding */
     d->indicator_pos = -1;
+    d->policy_pulse_level = -1;
     d->stream_display_start = -1;
     d->forced_state = -1;
     d->paste_delay_ms = paste_delay_ms;

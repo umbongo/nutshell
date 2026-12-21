@@ -150,6 +150,25 @@ int cmd_policy_cell_tip(int level, int compact, int auto_on, char *buf, size_t c
  * `allowed` (clamped to 0..3). Returns the length in `buf`. */
 int cmd_policy_auto_tip(int on, int allowed, char *buf, size_t cap);
 
+/* The one sentence shown when the user ticks a command that is held (its
+ * level sits above the allowed level): it names the level's key in the AI
+ * panel's strip, e.g. "Critical commands aren't allowed yet: click Critical
+ * in the bar below to allow them." Only Unknown, Write and Critical can be
+ * held: Read, POLICY_NONE and anything out of range give "" and 0. Returns
+ * the length in `buf` (snprintf-truncated to `cap`; 0 for NULL or a zero
+ * `cap`). */
+int cmd_policy_held_tick_text(int level, char *buf, size_t cap);
+
+/* The pulse on the level's key after a held tick: two soft glows. */
+#define CMD_POLICY_PULSE_MS     1200
+#define CMD_POLICY_PULSE_COUNT  2
+
+/* The glow's strength 0.0..1.0, `elapsed_ms` after the pulse began: two
+ * smooth humps, each starting and ending at 0 and peaking at 1 half-way
+ * through its CMD_POLICY_PULSE_MS / CMD_POLICY_PULSE_COUNT share. 0.0 once
+ * the pulse is over. */
+double cmd_policy_pulse_glow(unsigned long elapsed_ms);
+
 /* Parse a stop token into *out. Returns 1 on success, 0 for NULL, empty or
  * an unrecognised token (leaving *out untouched). */
 int cmd_policy_stop_from_name(const char *name, int *out);

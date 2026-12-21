@@ -712,3 +712,83 @@ int test_policy_sensitive_never_unattended(void) {
     ASSERT_EQ(cmd_policy_runs_unattended(all, 0x1Fu), 0);
     TEST_END();
 }
+
+/* ---- the held tick's sentence and pulse ---------------------------------- */
+
+int test_policy_held_tick_text_names_each_level(void) {
+    TEST_BEGIN();
+    char buf[CMD_POLICY_TIP_MAX];
+    ASSERT_EQ(cmd_policy_held_tick_text(CMD_UNKNOWN, buf, sizeof(buf)), (int)strlen(buf));
+    ASSERT_STR_EQ(buf, "Unknown commands aren't allowed yet: click Unknown in the bar below to allow them.");
+    cmd_policy_held_tick_text(CMD_WRITE, buf, sizeof(buf));
+    ASSERT_STR_EQ(buf, "Write commands aren't allowed yet: click Write in the bar below to allow them.");
+    cmd_policy_held_tick_text(CMD_CRITICAL, buf, sizeof(buf));
+    ASSERT_STR_EQ(buf, "Critical commands aren't allowed yet: click Critical in the bar below to allow them.");
+    TEST_END();
+}
+
+int test_policy_held_tick_text_is_one_sentence(void) {
+    TEST_BEGIN();
+    char buf[CMD_POLICY_TIP_MAX];
+    for (int k = CMD_UNKNOWN; k <= CMD_CRITICAL; k++) {
+        int n = cmd_policy_held_tick_text(k, buf, sizeof(buf));
+        ASSERT_TRUE(n > 0 && n < 120);
+        ASSERT_EQ(buf[n - 1], '.');
+        /* One full stop, at the end; no line breaks. */
+        ASSERT_TRUE(strchr(buf, '.') == buf + n - 1);
+        ASSERT_TRUE(strchr(buf, '\n') == NULL);
+        /* It names the level's key (the label appears twice: subject and key). */
+        const char *lbl = cmd_policy_stop_label(k);
+        const char *first = strstr(buf, lbl);
+        ASSERT_TRUE(first != NULL && strstr(first + 1, lbl) != NULL);
+        ASSERT_TRUE(strstr(buf, "click") != NULL);
+    }
+    TEST_END();
+}
+
+int test_policy_held_tick_text_none_for_read_and_invalid(void) {
+    TEST_BEGIN();
+    char buf[CMD_POLICY_TIP_MAX];
+    int bad[] = { CMD_READ, POLICY_NONE, 4, 99, -7 };
+    for (size_t i = 0; i < sizeof(bad) / sizeof(bad[0]); i++) {
+        buf[0] = 'x';
+        ASSERT_EQ(cmd_policy_held_tick_text(bad[i], buf, sizeof(buf)), 0);
+        ASSERT_STR_EQ(buf, "");
+    }
+    ASSERT_EQ(cmd_policy_held_tick_text(CMD_CRITICAL, NULL, 16), 0);
+    ASSERT_EQ(cmd_policy_held_tick_text(CMD_CRITICAL, buf, 0), 0);
+    TEST_END();
+}
+
+int test_policy_held_tick_text_truncates(void) {
+    TEST_BEGIN();
+    char small[16];
+    int n = cmd_policy_held_tick_text(CMD_CRITICAL, small, sizeof(small));
+    ASSERT_EQ(n, 15);
+    ASSERT_EQ((int)strlen(small), 15);
+    ASSERT_TRUE(strncmp(small, "Critical comman", 15) == 0);
+    char one[1];
+    ASSERT_EQ(cmd_policy_held_tick_text(CMD_WRITE, one, sizeof(one)), 0);
+    ASSERT_EQ(one[0], '\0');
+    TEST_END();
+}
+
+int test_policy_pulse_glow_two_humps(void) {
+    TEST_BEGIN();
+    ASSERT_TRUE(CMD_POLICY_PULSE_COUNT == 2 && CMD_POLICY_PULSE_MS == 1200);
+    ASSERT_TRUE(cmd_policy_pulse_glow(0) == 0.0);
+    ASSERT_TRUE(cmd_policy_pulse_glow(300) > 0.999);    /* first peak */
+    ASSERT_TRUE(cmd_policy_pulse_glow(600) < 0.001);    /* between the humps */
+    ASSERT_TRUE(cmd_policy_pulse_glow(900) > 0.999);    /* second peak */
+    ASSERT_TRUE(cmd_policy_pulse_glow(1199) < 0.01);
+    ASSERT_TRUE(cmd_policy_pulse_glow(1200) == 0.0);    /* over */
+    ASSERT_TRUE(cmd_policy_pulse_glow(100000UL) == 0.0);
+    /* Always within 0..1, and rising into each peak. */
+    for (unsigned long t = 0; t < 1300; t += 7) {
+        double g = cmd_policy_pulse_glow(t);
+        ASSERT_TRUE(g >= 0.0 && g <= 1.0);
+    }
+    ASSERT_TRUE(cmd_policy_pulse_glow(100) < cmd_policy_pulse_glow(200));
+    ASSERT_TRUE(cmd_policy_pulse_glow(200) < cmd_policy_pulse_glow(300));
+    TEST_END();
+}
