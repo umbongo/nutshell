@@ -310,7 +310,7 @@ WIN_TEST_SRCS    = src/ui/icons.c src/ui/local_pty.c \
                    src/core/chat_msg.c src/core/ai_settings_text.c src/core/ai_settings_decide.c src/core/ai_settings.c src/core/ai_settings_tool.c src/core/app_font.c src/core/log_format.c src/core/utf8_cut.c src/core/chat_copy.c src/core/chat_exec.c \
                    src/core/chat_turn.c \
                    src/core/exec_scan.c \
-                   src/core/md_blocks.c src/core/ns_layout.c src/core/ns_hover.c \
+                   src/core/md_blocks.c src/core/ns_layout.c src/core/ns_key.c src/core/ns_hover.c \
                    src/core/stick_scroll.c src/core/ai_panel_layout.c \
                    src/core/ai_panel_states.c src/core/chat_activity.c \
                    src/core/tool_decision.c src/core/thinking_mode.c \

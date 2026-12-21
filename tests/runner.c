@@ -5216,6 +5216,18 @@ int test_pw_layout_today_unchanged(void);
 int test_pw_layout_text_row(void);
 int test_pw_text_crlf(void);
 
+/* test_ns_key.c */
+int test_ns_key_depth_scales(void);
+int test_ns_key_geom_rest_adds_up(void);
+int test_ns_key_geom_pressed_sinks_by_lip(void);
+int test_ns_key_geom_disabled_flat_and_tiny_rect(void);
+int test_ns_key_face_gradient_order(void);
+int test_ns_key_pressed_darker_than_rest_all_themes(void);
+int test_ns_key_label_contrast_all_states(void);
+int test_ns_key_light_themes_get_softer_lip(void);
+int test_ns_key_hover_uses_surface_hover(void);
+int test_ns_key_disabled_is_flat(void);
+int test_ns_key_surface_from_steps_away_from_label(void);
 /* test_ns_layout.c */
 int test_ns_button_layout_with_icon_no_overlap_96(void);
 int test_ns_button_layout_with_icon_no_overlap_192(void);
@@ -11161,6 +11173,19 @@ int main(void) {
     failed += test_settings_help_voice_mute_text();
     failed += test_settings_help_alt_wheel_entry();
     failed += test_settings_help_settings_tool_entry();
+
+    printf("\n--- Tactile key ---\n");
+    failed += test_ns_key_depth_scales();
+    failed += test_ns_key_geom_rest_adds_up();
+    failed += test_ns_key_geom_pressed_sinks_by_lip();
+    failed += test_ns_key_geom_disabled_flat_and_tiny_rect();
+    failed += test_ns_key_face_gradient_order();
+    failed += test_ns_key_pressed_darker_than_rest_all_themes();
+    failed += test_ns_key_label_contrast_all_states();
+    failed += test_ns_key_light_themes_get_softer_lip();
+    failed += test_ns_key_hover_uses_surface_hover();
+    failed += test_ns_key_disabled_is_flat();
+    failed += test_ns_key_surface_from_steps_away_from_label();
 
     printf("\n--- Design System: scale & type ---\n");
     failed += test_ns_scale_identity_at_96();
