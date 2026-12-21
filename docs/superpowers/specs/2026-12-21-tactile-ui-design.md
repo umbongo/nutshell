@@ -27,7 +27,7 @@ Every button in `src/ui` is drawn as a key. A key has four parts:
 | State | Drawing |
 |---|---|
 | Rest | Face, highlight, lip and shadow. |
-| Hover | Face lighter (from the surface's `hover`). |
+| Hover | The face moves by the surface's own hover step (`hover` minus `base`): lighter on dark themes, darker on light themes. |
 | Pressed or latched | The face moves down by the lip's height, the gradient turns over (darker at the top), and the lip and shadow are gone. **Pressed is darker on every theme**, unlike today's dark themes, where it steps lighter. |
 | Disabled | Flat `bg_secondary` with a hairline `border`, no lip, label `text_disabled`. |
 | Keyboard focus | A `STROKE_RULE` ring in `tokens->focus` drawn on the face's edge, inside the key's rect. No offset ring: an owner-drawn button is a child window, and it has no room outside its rect. |
@@ -46,7 +46,8 @@ Every button in `src/ui` is drawn as a key. A key has four parts:
   - The outputs are the face top, face bottom, highlight, lip, shadow and label.
 - **Use the existing helpers**: `theme_shift_lightness`, `theme_blend` and `UI_THEME_STEP`.
 - **The mockup's recipe is the target**: the top is about 1 step lighter than the base, the bottom about 1 step darker, and the lip 3 to 4 steps darker. Light themes need a softer lip, as in the mockup.
-- **Contrast test**: the label must reach 4.5:1 against both the face top and the face bottom, at rest, hover and pressed. This covers every theme and every surface a key uses: `raised`, `accent`, `success`, `danger`, `warning`, `info`, and the two chat button colours. If a gradient breaks this, narrow the gradient for that surface; never change the label.
+- **Contrast test**: a text label must reach 4.5:1 against both the face top and the face bottom, at rest, hover and pressed. This covers every theme and every surface a key uses: `raised`, `accent`, `success`, `danger`, `warning` and `info`. If a gradient breaks this, narrow it first: pull the end nearer the label back toward the base. Move the whole face only when the flat base itself fails, and never change the label.
+- **Icon-only keys** (Send, Stop and the microphone, on `chat.send_btn` / `chat.stop_btn`) need 3:1 for their glyph (WCAG 1.4.11, non-text contrast). They keep their chat colours and today's white glyph wherever white reaches 3:1 against both gradient ends. This was the main session's ruling of 2026-12-21, after the Task 1 review; the maintainer may overrule it.
 - **No new literal `RGB(`.** Drawing stays in `ns_draw.c`. The face gradient is a GDI+ linear gradient brush, with the face clipped to its rounded rect.
 
 ### Which buttons

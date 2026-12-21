@@ -32,23 +32,52 @@ typedef struct {
 
 /* Face = r minus the depth.  Pressed and latched move the face down by the
  * lip's height and drop the lip and shadow; disabled is a flat face of
- * r.h - depth with no lip or shadow.  r.h smaller than the depth gives a
- * zero-height face. */
+ * r.h - depth with no lip or shadow.  When r.h is smaller than the depth the
+ * face is zero-height and the lip, then the shadow, are clamped to what is
+ * left of r: no rect is ever outside r. */
 void ns_key_geom(NsRect r, int dpi, NsKeyState s, NsKeyGeom *out);
 
 typedef struct {
     unsigned int face_top, face_bottom;
     unsigned int highlight, lip, shadow;
+    unsigned int border;   /* the disabled key's hairline; 0 in every other state */
     unsigned int label;
 } NsKeyColours;
 
-/* The key colours for `surf` sitting on `on_colour`.  The label is always
- * surf->label (disabled: that label blended halfway into the face).
- * The gradient is narrowed per surface/state whenever the full one would
- * take the label below 4.5:1 on either end of the face -- the label never
- * changes.  Pressed and latched are darker than rest on every theme. */
+/* The key colours for a text key: `surf` sitting on `on_colour`, in state
+ * `s` (REST, HOVER, PRESSED or LATCHED; NS_KEY_DISABLED is not drawn from a
+ * surface -- use ns_key_disabled_colours(); passed here it gives the rest
+ * colours).  The label is always surf->label and never changes.  It must
+ * reach 4.5:1 on both ends of the face, in every state, and the face is
+ * fitted to make that so:
+ *   1. Rest starts as the full gradient around surf->base (top +5 L*,
+ *      bottom -4 L*).  If the label fails on an end, the end nearer the
+ *      label is pulled back toward the base in 0.5 L* steps (the other end
+ *      keeps its full span), at most to the flat base.
+ *   2. Only when the flat base itself fails does the whole face slide, away
+ *      from the label, to the nearest centre where that narrowing succeeds.
+ *   3. If nothing reaches the floor (a contrived surface), the attempt with
+ *      the best worst-end contrast is used -- never merely the last one.
+ * Hover is the fitted rest face moved by the surface's own hover step,
+ * L*(surf->hover) - L*(surf->base); it is refitted around surf->hover only
+ * when a channel clamp then breaks the floor.  Pressed and latched are the
+ * flipped rest face (darker at the top) dropped further, darker than rest on
+ * every theme. */
 void ns_key_colours(const ThemeSurface *surf, unsigned int on_colour,
                     int is_dark, NsKeyState s, NsKeyColours *out);
+
+/* The same for an icon-only key (Send, Stop): the glyph needs 3:1 (WCAG
+ * 1.4.11), not 4.5:1, and is white (0xFFFFFF) wherever white reaches 3:1
+ * against surf->base, so the chat colours and today's white glyph stay.
+ * Where white cannot, the glyph is surf->label.  Hover and pressed step away
+ * from the glyph.  Fitting is as ns_key_colours(). */
+void ns_key_icon_colours(const ThemeSurface *surf, unsigned int on_colour,
+                         int is_dark, NsKeyState s, NsKeyColours *out);
+
+/* The disabled key, the same on every surface: a flat tok->bg_secondary.base
+ * face, a hairline tok->border, the label tok->text_disabled, and no lip or
+ * shadow (highlight, lip and shadow are the face colour). */
+void ns_key_disabled_colours(const ThemeTokens *tok, NsKeyColours *out);
 
 /* A ThemeSurface for an arbitrary fill (the chat Send / Stop colours): the
  * same recipe ui_theme_resolve() uses for the filled surfaces -- label is
@@ -56,5 +85,17 @@ void ns_key_colours(const ThemeSurface *surf, unsigned int on_colour,
  * from it. */
 void ns_key_surface_from(unsigned int base, const ThemeTokens *tok,
                          ThemeSurface *out);
+
+/* The same with an explicit label (a key whose text colour is fixed, such as
+ * the latched level cell, which keeps text_main).  hover and pressed step
+ * away from `label`. */
+void ns_key_surface_with_label(unsigned int base, unsigned int label,
+                               const ThemeTokens *tok, ThemeSurface *out);
+
+/* The face of a latched level cell on the AI panel's strip: tok->raised.base
+ * blended 30% of the way to the intent colour (theme_blend), packed
+ * 0x00RRGGBB, not a COLORREF.  text_main reads at 4.5:1 or better on it on
+ * every theme (test_ns_key_latched_cell_label_contrast). */
+unsigned int ns_key_latched_cell_face(const ThemeTokens *tok, unsigned int intent);
 
 #endif

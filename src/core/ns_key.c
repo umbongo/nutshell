@@ -8,10 +8,15 @@
  * is about +0.8 step on top, -0.7 step on the bottom, lip 3-4 steps down. */
 #define KEY_TOP_UP     5.0   /* rest: top of the face lighter than base  */
 #define KEY_BOT_DOWN   4.0   /* rest: bottom darker than base            */
-#define KEY_PRESS_DROP 4.0   /* pressed: the whole face this much darker */
+#define KEY_PRESS_DROP 4.0   /* pressed: the top this much below rest's dark end, at most */
+#define KEY_PRESS_FLIP 3.0   /* pressed: the bottom this much above the top, at most */
+#define KEY_PRESS_GAP  2.25  /* pressed: mean at least this far below rest's (floor 2) */
 #define KEY_LIP_DARK   (3.5 * UI_THEME_STEP)  /* dark themes  */
 #define KEY_LIP_LIGHT  (2.0 * UI_THEME_STEP)  /* light themes: softer */
-#define KEY_MIN_RATIO  4.5
+#define KEY_TEXT_RATIO 4.5   /* a text label */
+#define KEY_ICON_RATIO 3.0   /* an icon glyph: WCAG 1.4.11 */
+#define KEY_FIT_STEP   0.5   /* L* granularity of every search */
+#define KEY_SLIDE_MAX  120   /* slide attempts: 60 L*, far past the clamps */
 
 int ns_key_depth(int dpi)
 {
@@ -20,11 +25,16 @@ int ns_key_depth(int dpi)
 
 void ns_key_geom(NsRect r, int dpi, NsKeyState s, NsKeyGeom *out)
 {
+    int total = r.h > 0 ? r.h : 0;
     int lip = ns_scale(SZ_KEY_LIP, dpi);
     int shd = ns_scale(SZ_KEY_SHADOW, dpi);
-    int fh = r.h - lip - shd;
+    int fh;
     NsRect none = { r.x, r.y, 0, 0 };
-    if (fh < 0) fh = 0;
+
+    /* A rect shorter than the depth loses the shadow first, then the lip. */
+    if (lip > total) lip = total;
+    if (shd > total - lip) shd = total - lip;
+    fh = total - lip - shd;
 
     out->face = (NsRect){ r.x, r.y, r.w, fh };
     out->lip = out->shadow = none;
@@ -41,65 +51,97 @@ static unsigned int shift(unsigned int c, double dl)
     return dl == 0.0 ? c : theme_shift_lightness(c, dl);
 }
 
-static int label_ok(unsigned int label, unsigned int top, unsigned int bot)
+/* The lower of the label's contrasts against the two ends of a face. */
+static double face_worst(unsigned int label, unsigned int top, unsigned int bot)
 {
-    return theme_contrast(label, top) >= KEY_MIN_RATIO &&
-           theme_contrast(label, bot) >= KEY_MIN_RATIO;
+    double a = theme_contrast(label, top), b = theme_contrast(label, bot);
+    return a < b ? a : b;
 }
 
-/* Fit a two-ended face around `base`: hi = base + up, lo = base - down, both
- * in L*.  If the label holds on both ends, that is the face.  Otherwise the
- * end on the label's side (the "unsafe" end: lighter for a light label on a
- * dark fill, darker for a dark label on a light fill) is pulled back to base
- * and then past it, in 0.5 L* steps, while the other end keeps the full
- * span -- so the gradient stays visible and the whole face moves away from
- * the label, never the label itself.  A face moved that way is darker (or
- * lighter) than `base` by the amount in ns_key.h's report; the contrast test
- * pins it. */
-static void fit_face(unsigned int label, unsigned int base, double up,
-                     double down, unsigned int *hi, unsigned int *lo)
+/* The best attempt so far, kept so a failed fit never ends on merely the
+ * last one tried. */
+typedef struct {
+    unsigned int hi, lo;
+    double worst;
+    int have;
+} Best;
+
+static int try_face(Best *b, unsigned int label, double ratio,
+                    unsigned int hi, unsigned int lo)
 {
-    double span = up + down;
-    int d = theme_lstar(label) < theme_lstar(base) ? 1 : -1;
-    *hi = shift(base, up);
-    *lo = shift(base, -down);
-    if (label_ok(label, *hi, *lo)) return;
-    for (int i = 0; i <= 120; i++) {
-        double o = d * 0.5 * i;
-        if (d < 0) { *hi = shift(base, o);        *lo = shift(base, o - span); }
-        else       { *lo = shift(base, o);        *hi = shift(base, o + span); }
-        if (label_ok(label, *hi, *lo)) return;
+    double w = face_worst(label, hi, lo);
+    if (!b->have || w > b->worst) { b->hi = hi; b->lo = lo; b->worst = w; b->have = 1; }
+    return w >= ratio;
+}
+
+/* Fit a face around `c`: hi = c + KEY_TOP_UP, lo = c - KEY_BOT_DOWN.  When
+ * the label fails on an end, the end nearer the label (hi for a lighter
+ * label, lo for a darker one) is pulled back toward c in 0.5 L* steps while
+ * the other end keeps its full span.  Returns 1 on success; every attempt
+ * is offered to `b`. */
+static int fit_narrow(Best *b, unsigned int label, double ratio, unsigned int c,
+                      unsigned int *hi, unsigned int *lo)
+{
+    int hi_near = theme_lstar(label) > theme_lstar(c);
+    double e = hi_near ? KEY_TOP_UP : KEY_BOT_DOWN;
+    for (;;) {
+        *hi = shift(c, hi_near ? e : KEY_TOP_UP);
+        *lo = shift(c, hi_near ? -KEY_BOT_DOWN : -e);
+        if (try_face(b, label, ratio, *hi, *lo)) return 1;
+        if (e <= 0.0) return 0;
+        e -= KEY_FIT_STEP;
+        if (e < 0.0) e = 0.0;
     }
 }
 
-void ns_key_colours(const ThemeSurface *surf, unsigned int on_colour,
-                    int is_dark, NsKeyState s, NsKeyColours *out)
+/* Fit the rest face around `base`: narrow first; slide the whole face away
+ * from the label only when the flat base itself fails; else the best attempt
+ * (the flat base is the first of them). */
+static void fit_face(unsigned int label, double ratio, unsigned int base,
+                     unsigned int *hi, unsigned int *lo)
 {
-    unsigned int label = surf->label;
-    unsigned int hi, lo, mid;
+    Best b = { 0, 0, 0.0, 0 };
+    int away = theme_lstar(label) < theme_lstar(base) ? 1 : -1;
+    for (int i = 0; i <= KEY_SLIDE_MAX; i++) {
+        unsigned int c = shift(base, away * KEY_FIT_STEP * i);
+        if (fit_narrow(&b, label, ratio, c, hi, lo)) return;
+    }
+    *hi = b.hi;
+    *lo = b.lo;
+}
+
+static void key_colours(const ThemeSurface *surf, unsigned int label, double ratio,
+                        unsigned int on_colour, int is_dark, NsKeyState s,
+                        NsKeyColours *out)
+{
+    unsigned int hi, lo;
 
     out->label = label;
-    if (s == NS_KEY_DISABLED) {
-        out->face_top = out->face_bottom = surf->disabled;
-        out->highlight = out->lip = out->shadow = surf->disabled;
-        out->label = theme_blend(label, surf->disabled, 0.5);
-        return;
-    }
+    out->border = 0;
+    fit_face(label, ratio, surf->base, &hi, &lo);
 
     if (s == NS_KEY_PRESSED || s == NS_KEY_LATCHED) {
-        /* Flipped (darker at the top) and sunk.  Built from the rest face so
-         * that pressed is darker than rest on every theme, even where the
-         * label's contrast already pins rest's light end: the pressed face
-         * spans rest's dark end up to rest's midpoint (both ends are inside
-         * rest's passing range, so the label holds), then drops further by
-         * up to KEY_PRESS_DROP L* while the label still holds. */
-        unsigned int top, bot;
-        fit_face(label, surf->base, KEY_TOP_UP, KEY_BOT_DOWN, &hi, &lo);
-        mid = theme_blend(hi, lo, 0.5);
-        top = lo; bot = mid;
-        for (int dr = (int)KEY_PRESS_DROP; dr >= 1; dr--) {
-            unsigned int t2 = shift(lo, -(double)dr), b2 = shift(mid, -(double)dr);
-            if (label_ok(label, t2, b2)) { top = t2; bot = b2; break; }
+        /* Flipped (darker at the top) and sunk.  The top is rest's dark end
+         * dropped by the largest d <= KEY_PRESS_DROP at which the label
+         * still holds (d = 0 is rest's own end, which holds).  The bottom is
+         * the lightest colour up to KEY_PRESS_FLIP above the top that holds
+         * and keeps the face's mean at least KEY_PRESS_GAP below rest's, so
+         * a rest face pinned at the contrast limit still has a visibly
+         * darker pressed face. */
+        double rest_mean = (theme_lstar(hi) + theme_lstar(lo)) / 2.0;
+        unsigned int top = lo, bot;
+        for (int i = (int)(KEY_PRESS_DROP / KEY_FIT_STEP); i >= 1; i--) {
+            unsigned int t2 = shift(lo, -KEY_FIT_STEP * i);
+            if (face_worst(label, t2, t2) >= ratio) { top = t2; break; }
+        }
+        bot = top;
+        for (int i = (int)(KEY_PRESS_FLIP / KEY_FIT_STEP); i >= 1; i--) {
+            unsigned int b2 = shift(top, KEY_FIT_STEP * i);
+            if (face_worst(label, top, b2) >= ratio &&
+                theme_lstar(b2) > theme_lstar(top) &&
+                rest_mean - (theme_lstar(top) + theme_lstar(b2)) / 2.0 >= KEY_PRESS_GAP) {
+                bot = b2; break;
+            }
         }
         out->face_top = top;
         out->face_bottom = bot;
@@ -109,8 +151,15 @@ void ns_key_colours(const ThemeSurface *surf, unsigned int on_colour,
         return;
     }
 
-    mid = (s == NS_KEY_HOVER) ? surf->hover : surf->base;
-    fit_face(label, mid, KEY_TOP_UP, KEY_BOT_DOWN, &hi, &lo);
+    if (s == NS_KEY_HOVER) {
+        /* The rest face moved by the surface's own hover step; refitted only
+         * when a clamp then breaks the floor. */
+        double dl = theme_lstar(surf->hover) - theme_lstar(surf->base);
+        unsigned int hh = shift(hi, dl), hl = shift(lo, dl);
+        if (face_worst(label, hh, hl) >= ratio) { hi = hh; lo = hl; }
+        else fit_face(label, ratio, surf->hover, &hi, &lo);
+    }
+
     out->face_top = hi;
     out->face_bottom = lo;
     out->highlight = theme_blend(hi, 0xFFFFFFu, is_dark ? 0.22 : 0.40);
@@ -118,22 +167,60 @@ void ns_key_colours(const ThemeSurface *surf, unsigned int on_colour,
     out->shadow = theme_blend(on_colour, 0x000000u, is_dark ? 0.50 : 0.20);
 }
 
+void ns_key_colours(const ThemeSurface *surf, unsigned int on_colour,
+                    int is_dark, NsKeyState s, NsKeyColours *out)
+{
+    key_colours(surf, surf->label, KEY_TEXT_RATIO, on_colour, is_dark, s, out);
+}
+
+void ns_key_icon_colours(const ThemeSurface *surf, unsigned int on_colour,
+                         int is_dark, NsKeyState s, NsKeyColours *out)
+{
+    ThemeSurface w = *surf;
+    if (theme_contrast(0xFFFFFFu, surf->base) >= KEY_ICON_RATIO && surf->label != 0xFFFFFFu) {
+        /* Keep the white glyph: hover and pressed then step away from it. */
+        w.label = 0xFFFFFFu;
+        w.hover = theme_shift_lightness(surf->base, -UI_THEME_STEP);
+        w.pressed = theme_shift_lightness(surf->base, -2.0 * UI_THEME_STEP);
+    }
+    key_colours(&w, w.label, KEY_ICON_RATIO, on_colour, is_dark, s, out);
+}
+
+void ns_key_disabled_colours(const ThemeTokens *tok, NsKeyColours *out)
+{
+    unsigned int face = tok->bg_secondary.base;
+    out->face_top = out->face_bottom = face;
+    out->highlight = out->lip = out->shadow = face;
+    out->border = tok->border;
+    out->label = tok->text_disabled;
+}
+
+void ns_key_surface_with_label(unsigned int base, unsigned int label,
+                               const ThemeTokens *tok, ThemeSurface *out)
+{
+    int dir = theme_lstar(label) < theme_lstar(base) ? 1 : -1;
+    out->label = label;
+    out->base = base;
+    out->hover = theme_shift_lightness(base, dir * UI_THEME_STEP);
+    out->pressed = theme_shift_lightness(base, dir * 2.0 * UI_THEME_STEP);
+    out->disabled = theme_blend(base, tok->bg_primary.base, 0.5);
+}
+
 void ns_key_surface_from(unsigned int base, const ThemeTokens *tok,
                          ThemeSurface *out)
 {
     unsigned int best = 0xFFFFFFu, cand[2];
     double best_c = theme_contrast(best, base);
-    int dir;
     cand[0] = tok->bg_primary.base;
     cand[1] = tok->text_main;
     for (int i = 0; i < 2; i++) {
         double c = theme_contrast(cand[i], base);
         if (c > best_c) { best_c = c; best = cand[i]; }
     }
-    out->label = best;
-    dir = theme_lstar(best) < theme_lstar(base) ? 1 : -1;
-    out->base = base;
-    out->hover = theme_shift_lightness(base, dir * UI_THEME_STEP);
-    out->pressed = theme_shift_lightness(base, dir * 2.0 * UI_THEME_STEP);
-    out->disabled = theme_blend(base, tok->bg_primary.base, 0.5);
+    ns_key_surface_with_label(base, best, tok, out);
+}
+
+unsigned int ns_key_latched_cell_face(const ThemeTokens *tok, unsigned int intent)
+{
+    return theme_blend(tok->raised.base, intent, 0.30);
 }

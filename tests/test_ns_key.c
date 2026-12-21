@@ -1,4 +1,5 @@
 #include "test_framework.h"
+#include <math.h>
 #include "ns_key.h"
 #include "ns_scale.h"
 #include "ns_type.h"
@@ -11,38 +12,101 @@
  * ===========================================================================
  */
 
-static const int k_dpis[3] = { 96, 144, 192 };
+#define N_DPIS 5
+static const int k_dpis[N_DPIS] = { 96, 120, 144, 168, 192 };
 
-typedef struct { const char *name; const ThemeSurface *s; } Surf;
+#define TEXT_FLOOR 4.5   /* a text label */
+#define ICON_FLOOR 3.0   /* an icon glyph (WCAG 1.4.11) */
+
+/* One surface under test.  `icon` surfaces (send_btn / stop_btn) are drawn
+ * with ns_key_icon_colours(), the rest with ns_key_colours(). */
+typedef struct { const char *name; const ThemeSurface *s; int icon; } Surf;
 
 static int collect_surfaces(const ThemeTokens *t, Surf *out, ThemeSurface *chat)
 {
     int n = 0;
     ns_key_surface_from(t->chat.send_btn, t, &chat[0]);
     ns_key_surface_from(t->chat.stop_btn, t, &chat[1]);
-    out[n++] = (Surf){ "raised",  &t->raised };
-    out[n++] = (Surf){ "accent",  &t->accent };
-    out[n++] = (Surf){ "success", &t->success };
-    out[n++] = (Surf){ "danger",  &t->danger };
-    out[n++] = (Surf){ "warning", &t->warning };
-    out[n++] = (Surf){ "info",    &t->info };
-    out[n++] = (Surf){ "send_btn", &chat[0] };
-    out[n++] = (Surf){ "stop_btn", &chat[1] };
+    out[n++] = (Surf){ "raised",  &t->raised, 0 };
+    out[n++] = (Surf){ "accent",  &t->accent, 0 };
+    out[n++] = (Surf){ "success", &t->success, 0 };
+    out[n++] = (Surf){ "danger",  &t->danger, 0 };
+    out[n++] = (Surf){ "warning", &t->warning, 0 };
+    out[n++] = (Surf){ "info",    &t->info, 0 };
+    out[n++] = (Surf){ "send_btn", &chat[0], 1 };
+    out[n++] = (Surf){ "stop_btn", &chat[1], 1 };
     return n;
 }
+
+static void colours(const Surf *sv, const ThemeTokens *t, NsKeyState st, NsKeyColours *c)
+{
+    if (sv->icon) ns_key_icon_colours(sv->s, t->bg_primary.base, t->is_dark, st, c);
+    else          ns_key_colours(sv->s, t->bg_primary.base, t->is_dark, st, c);
+}
+
+static double floor_of(const Surf *sv) { return sv->icon ? ICON_FLOOR : TEXT_FLOOR; }
 
 static double face_mean_lstar(const NsKeyColours *c)
 {
     return (theme_lstar(c->face_top) + theme_lstar(c->face_bottom)) / 2.0;
 }
 
+static double worst_of(const NsKeyColours *c)
+{
+    double a = theme_contrast(c->label, c->face_top), b = theme_contrast(c->label, c->face_bottom);
+    return a < b ? a : b;
+}
+
+static double dabs(double v) { return v < 0 ? -v : v; }
+
+/* HSV hue in degrees, and whether the colour has enough chroma for a hue. */
+static int chromatic(unsigned int c)
+{
+    int r = (int)((c >> 16) & 0xFF), g = (int)((c >> 8) & 0xFF), b = (int)(c & 0xFF);
+    int mx = r > g ? (r > b ? r : b) : (g > b ? g : b);
+    int mn = r < g ? (r < b ? r : b) : (g < b ? g : b);
+    return mx - mn >= 24;
+}
+
+/* Hue (HSV, degrees) of the colour's linear-light channels: the space in
+ * which theme_shift_lightness() rescales, so a pure lightness move leaves it
+ * unchanged and only clamping or 8-bit rounding can move it. */
+static double lin(unsigned int v)
+{
+    double c = (double)v / 255.0;
+    return c <= 0.04045 ? c / 12.92 : pow((c + 0.055) / 1.055, 2.4);
+}
+
+static double hue_of(unsigned int c)
+{
+    double r = lin((c >> 16) & 0xFF), g = lin((c >> 8) & 0xFF), b = lin(c & 0xFF);
+    double mx = r > g ? (r > b ? r : b) : (g > b ? g : b);
+    double mn = r < g ? (r < b ? r : b) : (g < b ? g : b);
+    double d = mx - mn, h;
+    if (d == 0.0) return 0.0;
+    if (mx == r)      h = (g - b) / d;
+    else if (mx == g) h = 2.0 + (b - r) / d;
+    else              h = 4.0 + (r - g) / d;
+    h *= 60.0;
+    if (h < 0.0) h += 360.0;
+    return h;
+}
+
+static double hue_diff(unsigned int a, unsigned int b)
+{
+    double d = dabs(hue_of(a) - hue_of(b));
+    return d > 180.0 ? 360.0 - d : d;
+}
+
 int test_ns_key_depth_scales(void)
 {
     TEST_BEGIN();
     ASSERT_EQ(ns_key_depth(96), SZ_KEY_LIP + SZ_KEY_SHADOW);
-    for (int i = 0; i < 3; i++)
+    for (int i = 0; i < N_DPIS; i++)
         ASSERT_EQ(ns_key_depth(k_dpis[i]),
                   ns_scale(SZ_KEY_LIP, k_dpis[i]) + ns_scale(SZ_KEY_SHADOW, k_dpis[i]));
+    /* 168 DPI: 4 + 2, not ns_scale(3) = 5 */
+    ASSERT_EQ(ns_key_depth(168), 6);
     ASSERT_TRUE(ns_key_depth(192) > ns_key_depth(96));
     TEST_END();
 }
@@ -50,7 +114,7 @@ int test_ns_key_depth_scales(void)
 int test_ns_key_geom_rest_adds_up(void)
 {
     TEST_BEGIN();
-    for (int i = 0; i < 3; i++) {
+    for (int i = 0; i < N_DPIS; i++) {
         int dpi = k_dpis[i];
         NsRect r = { 10, 20, 120, ns_scale(36, dpi) };
         NsKeyGeom g;
@@ -69,7 +133,7 @@ int test_ns_key_geom_rest_adds_up(void)
 int test_ns_key_geom_pressed_sinks_by_lip(void)
 {
     TEST_BEGIN();
-    for (int i = 0; i < 3; i++) {
+    for (int i = 0; i < N_DPIS; i++) {
         int dpi = k_dpis[i];
         NsRect r = { 0, 0, 100, ns_scale(36, dpi) };
         NsKeyGeom rest, pr, la;
@@ -87,6 +151,14 @@ int test_ns_key_geom_pressed_sinks_by_lip(void)
     TEST_END();
 }
 
+static int inside(NsRect in, NsRect r)
+{
+    if (in.w == 0 || in.h == 0) return in.h >= 0 && in.w >= 0 &&
+                                       in.y >= r.y && in.y <= r.y + r.h;
+    return in.x >= r.x && in.x + in.w <= r.x + r.w &&
+           in.y >= r.y && in.y + in.h <= r.y + r.h;
+}
+
 int test_ns_key_geom_disabled_flat_and_tiny_rect(void)
 {
     TEST_BEGIN();
@@ -100,6 +172,29 @@ int test_ns_key_geom_disabled_flat_and_tiny_rect(void)
     NsRect t = { 0, 0, 80, 1 };            /* shorter than the depth */
     ns_key_geom(t, 96, NS_KEY_REST, &g);
     ASSERT_EQ(g.face.h, 0);
+
+    /* Every height from 0 to just past the depth, every DPI and state:
+     * the face, lip and shadow are never outside r, and a rect shorter than
+     * the depth has a zero-height face. */
+    for (int i = 0; i < N_DPIS; i++) {
+        int dpi = k_dpis[i], depth = ns_key_depth(dpi);
+        for (int h = 0; h <= depth + 2; h++)
+            for (int s = NS_KEY_REST; s <= NS_KEY_DISABLED; s++) {
+                NsRect q = { 5, 7, 40, h };
+                NsKeyGeom k;
+                ns_key_geom(q, dpi, (NsKeyState)s, &k);
+                if (!inside(k.face, q) || !inside(k.lip, q) || !inside(k.shadow, q) ||
+                    k.face.h < 0 || k.lip.h < 0 || k.shadow.h < 0)
+                    printf("  dpi %d h %d state %d: face %d+%d lip %d+%d shadow %d+%d outside r\n",
+                           dpi, h, s, k.face.y, k.face.h, k.lip.y, k.lip.h, k.shadow.y, k.shadow.h);
+                ASSERT_TRUE(inside(k.face, q));
+                ASSERT_TRUE(inside(k.lip, q));
+                ASSERT_TRUE(inside(k.shadow, q));
+                ASSERT_TRUE(k.face.h >= 0 && k.lip.h >= 0 && k.shadow.h >= 0);
+                if (h < depth) ASSERT_EQ(k.face.h, 0);
+                if (h >= depth) ASSERT_EQ(k.face.h, h - depth);
+            }
+    }
     TEST_END();
 }
 
@@ -112,8 +207,8 @@ int test_ns_key_face_gradient_order(void)
         int n = collect_surfaces(&t, sv, chat);
         for (int i = 0; i < n; i++) {
             NsKeyColours rest, pr;
-            ns_key_colours(sv[i].s, t.bg_primary.base, t.is_dark, NS_KEY_REST, &rest);
-            ns_key_colours(sv[i].s, t.bg_primary.base, t.is_dark, NS_KEY_PRESSED, &pr);
+            colours(&sv[i], &t, NS_KEY_REST, &rest);
+            colours(&sv[i], &t, NS_KEY_PRESSED, &pr);
             if (!(theme_lstar(rest.face_top) > theme_lstar(rest.face_bottom)) ||
                 !(theme_lstar(pr.face_top) < theme_lstar(pr.face_bottom)))
                 printf("  theme %d %s: rest %.1f/%.1f pressed %.1f/%.1f\n", th, sv[i].name,
@@ -126,55 +221,144 @@ int test_ns_key_face_gradient_order(void)
     TEST_END();
 }
 
+#define PRESSED_FLOOR 2.0   /* L*: pressed's mean at least this far below rest's */
+
 int test_ns_key_pressed_darker_than_rest_all_themes(void)
 {
     TEST_BEGIN();
+    double min_gap = 99.0; char where[64] = "";
     for (int th = 0; th < NUM_UI_THEMES; th++) {
         ThemeTokens t; ThemeSurface chat[2]; Surf sv[8];
         ui_theme_resolve(ui_theme_get(th), &t);
         int n = collect_surfaces(&t, sv, chat);
         for (int i = 0; i < n; i++) {
             NsKeyColours rest, pr, la;
-            ns_key_colours(sv[i].s, t.bg_primary.base, t.is_dark, NS_KEY_REST, &rest);
-            ns_key_colours(sv[i].s, t.bg_primary.base, t.is_dark, NS_KEY_PRESSED, &pr);
-            ns_key_colours(sv[i].s, t.bg_primary.base, t.is_dark, NS_KEY_LATCHED, &la);
-            if (!(face_mean_lstar(&pr) < face_mean_lstar(&rest)))
-                printf("  theme %d %s: pressed %.1f not darker than rest %.1f\n", th,
-                       sv[i].name, face_mean_lstar(&pr), face_mean_lstar(&rest));
-            ASSERT_TRUE(face_mean_lstar(&pr) < face_mean_lstar(&rest));
-            ASSERT_TRUE(theme_lstar(pr.face_bottom) < theme_lstar(rest.face_bottom) + 0.001 ||
-                        theme_lstar(pr.face_top) < theme_lstar(rest.face_top));
+            colours(&sv[i], &t, NS_KEY_REST, &rest);
+            colours(&sv[i], &t, NS_KEY_PRESSED, &pr);
+            colours(&sv[i], &t, NS_KEY_LATCHED, &la);
+            double gap = face_mean_lstar(&rest) - face_mean_lstar(&pr);
+            if (gap < min_gap) { min_gap = gap; snprintf(where, sizeof where, "theme %d %s", th, sv[i].name); }
+            if (!(gap >= PRESSED_FLOOR))
+                printf("  theme %d %s: pressed %.2f only %.2f L* below rest %.2f\n", th,
+                       sv[i].name, face_mean_lstar(&pr), gap, face_mean_lstar(&rest));
+            ASSERT_TRUE(gap >= PRESSED_FLOOR);
             ASSERT_EQ(la.face_top, pr.face_top);
             ASSERT_EQ(la.face_bottom, pr.face_bottom);
         }
     }
+    printf("  minimum pressed gap: %.3f L* (%s)\n", min_gap, where);
     TEST_END();
 }
 
 int test_ns_key_label_contrast_all_states(void)
 {
     TEST_BEGIN();
-    static const NsKeyState st[3] = { NS_KEY_REST, NS_KEY_HOVER, NS_KEY_PRESSED };
-    double worst = 99.0; char where[64] = "";
+    static const NsKeyState st[4] = { NS_KEY_REST, NS_KEY_HOVER, NS_KEY_PRESSED, NS_KEY_LATCHED };
+    double worst_text = 99.0, worst_icon = 99.0; char wt[64] = "", wi[64] = "";
     for (int th = 0; th < NUM_UI_THEMES; th++) {
         ThemeTokens t; ThemeSurface chat[2]; Surf sv[8];
         ui_theme_resolve(ui_theme_get(th), &t);
         int n = collect_surfaces(&t, sv, chat);
         for (int i = 0; i < n; i++)
-            for (int k = 0; k < 3; k++) {
+            for (int k = 0; k < 4; k++) {
                 NsKeyColours c;
-                ns_key_colours(sv[i].s, t.bg_primary.base, t.is_dark, st[k], &c);
-                double a = theme_contrast(c.label, c.face_top);
+                colours(&sv[i], &t, st[k], &c);
+                double m = theme_contrast(c.label, c.face_top);
                 double b = theme_contrast(c.label, c.face_bottom);
-                double m = a < b ? a : b;
-                if (m < worst) { worst = m; snprintf(where, sizeof where, "theme %d %s state %d", th, sv[i].name, k); }
-                if (m < 4.5)
+                if (b < m) m = b;
+                if (sv[i].icon) {
+                    if (m < worst_icon) { worst_icon = m; snprintf(wi, sizeof wi, "theme %d %s state %d", th, sv[i].name, k); }
+                } else if (m < worst_text) {
+                    worst_text = m; snprintf(wt, sizeof wt, "theme %d %s state %d", th, sv[i].name, k);
+                }
+                if (m < floor_of(&sv[i]))
                     printf("  theme %d %s state %d: label %.2f:1\n", th, sv[i].name, k, m);
-                ASSERT_TRUE(m >= 4.5);
-                ASSERT_EQ(c.label, sv[i].s->label);   /* the label never changes */
+                ASSERT_TRUE(m >= floor_of(&sv[i]));
+                if (sv[i].icon && theme_contrast(0xFFFFFFu, sv[i].s->base) >= ICON_FLOOR) {
+                    ASSERT_EQ(c.label, 0xFFFFFFu);           /* the glyph stays white */
+                } else {
+                    ASSERT_EQ(c.label, sv[i].s->label);      /* the label never changes */
+                }
             }
     }
-    printf("  worst label contrast: %.3f:1 (%s)\n", worst, where);
+    printf("  worst text label contrast: %.3f:1 (%s)\n", worst_text, wt);
+    printf("  worst icon glyph contrast: %.3f:1 (%s)\n", worst_icon, wi);
+    TEST_END();
+}
+
+int test_ns_key_icon_keys_keep_chat_colours(void)
+{
+    TEST_BEGIN();
+    for (int th = 0; th < NUM_UI_THEMES; th++) {
+        ThemeTokens t; ThemeSurface chat[2]; Surf sv[8];
+        ui_theme_resolve(ui_theme_get(th), &t);
+        collect_surfaces(&t, sv, chat);
+        for (int i = 6; i < 8; i++) {
+            NsKeyColours rest, hov, pr;
+            double white = theme_contrast(0xFFFFFFu, sv[i].s->base);
+            colours(&sv[i], &t, NS_KEY_REST, &rest);
+            colours(&sv[i], &t, NS_KEY_HOVER, &hov);
+            colours(&sv[i], &t, NS_KEY_PRESSED, &pr);
+            printf("  theme %d %-8s base L* %.1f white:base %.2f:1 -> glyph %06X | worst rest %.2f hover %.2f pressed %.2f | rest mean L* %.2f (base %.2f)\n",
+                   th, sv[i].name, theme_lstar(sv[i].s->base), white, rest.label,
+                   worst_of(&rest), worst_of(&hov), worst_of(&pr),
+                   face_mean_lstar(&rest), theme_lstar(sv[i].s->base));
+            if (white >= ICON_FLOOR) ASSERT_EQ(rest.label, 0xFFFFFFu);
+        }
+    }
+    TEST_END();
+}
+
+int test_ns_key_face_stays_near_base(void)
+{
+    TEST_BEGIN();
+    double worst = 0.0; char where[64] = "";
+    for (int th = 0; th < NUM_UI_THEMES; th++) {
+        ThemeTokens t; ThemeSurface chat[2]; Surf sv[8];
+        ui_theme_resolve(ui_theme_get(th), &t);
+        int n = collect_surfaces(&t, sv, chat);
+        for (int i = 0; i < n; i++) {
+            NsKeyColours c;
+            colours(&sv[i], &t, NS_KEY_REST, &c);
+            double drift = dabs(face_mean_lstar(&c) - theme_lstar(sv[i].s->base));
+            if (drift > worst) { worst = drift; snprintf(where, sizeof where, "theme %d %s", th, sv[i].name); }
+            if (!(drift <= UI_THEME_STEP))
+                printf("  theme %d %s: rest face mean %.2f vs base %.2f\n", th, sv[i].name,
+                       face_mean_lstar(&c), theme_lstar(sv[i].s->base));
+            ASSERT_TRUE(drift <= UI_THEME_STEP);
+        }
+    }
+    printf("  largest rest drift from base: %.3f L* (%s)\n", worst, where);
+    TEST_END();
+}
+
+int test_ns_key_face_keeps_the_hue(void)
+{
+    TEST_BEGIN();
+    static const NsKeyState st[3] = { NS_KEY_REST, NS_KEY_HOVER, NS_KEY_PRESSED };
+    double worst = 0.0; char where[64] = ""; int checked = 0;
+    for (int th = 0; th < NUM_UI_THEMES; th++) {
+        ThemeTokens t; ThemeSurface chat[2]; Surf sv[8];
+        ui_theme_resolve(ui_theme_get(th), &t);
+        int n = collect_surfaces(&t, sv, chat);
+        for (int i = 0; i < n; i++) {
+            if (!chromatic(sv[i].s->base)) continue;
+            for (int k = 0; k < 3; k++) {
+                NsKeyColours c;
+                colours(&sv[i], &t, st[k], &c);
+                double d1 = hue_diff(c.face_top, sv[i].s->base);
+                double d2 = hue_diff(c.face_bottom, sv[i].s->base);
+                double d = d1 > d2 ? d1 : d2;
+                if (chromatic(c.face_top) && chromatic(c.face_bottom)) checked++;
+                if (d > worst) { worst = d; snprintf(where, sizeof where, "theme %d %s state %d", th, sv[i].name, k); }
+                if (!(d <= 4.0))
+                    printf("  theme %d %s state %d: hue off by %.2f deg\n", th, sv[i].name, k, d);
+                ASSERT_TRUE(d <= 4.0);
+            }
+        }
+    }
+    ASSERT_TRUE(checked > 0);
+    printf("  largest hue change: %.3f deg (%s)\n", worst, where);
     TEST_END();
 }
 
@@ -209,17 +393,109 @@ int test_ns_key_hover_uses_surface_hover(void)
     TEST_END();
 }
 
+int test_ns_key_hover_is_visible_everywhere(void)
+{
+    TEST_BEGIN();
+    double min_sep = 99.0; char where[64] = "";
+    for (int th = 0; th < NUM_UI_THEMES; th++) {
+        ThemeTokens t; ThemeSurface chat[2]; Surf sv[8];
+        ui_theme_resolve(ui_theme_get(th), &t);
+        int n = collect_surfaces(&t, sv, chat);
+        for (int i = 0; i < n; i++) {
+            NsKeyColours rest, hov;
+            colours(&sv[i], &t, NS_KEY_REST, &rest);
+            colours(&sv[i], &t, NS_KEY_HOVER, &hov);
+            double sep = dabs(face_mean_lstar(&hov) - face_mean_lstar(&rest));
+            if (sep < min_sep) { min_sep = sep; snprintf(where, sizeof where, "theme %d %s", th, sv[i].name); }
+            if (!(sep >= 0.75 * UI_THEME_STEP))
+                printf("  theme %d %s: hover %.2f vs rest %.2f (%.2f L*)\n", th, sv[i].name,
+                       face_mean_lstar(&hov), face_mean_lstar(&rest), sep);
+            ASSERT_TRUE(sep >= 0.75 * UI_THEME_STEP);
+        }
+    }
+    printf("  minimum hover separation: %.3f L* (%s)\n", min_sep, where);
+    TEST_END();
+}
+
 int test_ns_key_disabled_is_flat(void)
 {
     TEST_BEGIN();
     for (int th = 0; th < NUM_UI_THEMES; th++) {
         ThemeTokens t;
         NsKeyColours c;
+        NsKeyGeom g;
+        NsRect r = { 0, 0, 80, 30 };
         ui_theme_resolve(ui_theme_get(th), &t);
-        ns_key_colours(&t.accent, t.bg_primary.base, t.is_dark, NS_KEY_DISABLED, &c);
+        ns_key_disabled_colours(&t, &c);
         ASSERT_EQ(c.face_top, c.face_bottom);
-        ASSERT_EQ(c.face_top, t.accent.disabled);
+        ASSERT_EQ(c.face_top, t.bg_secondary.base);
+        ASSERT_EQ(c.border, t.border);
+        ASSERT_EQ(c.label, t.text_disabled);
+        ASSERT_EQ(c.highlight, c.face_top);          /* no lip, shadow or highlight */
+        ASSERT_EQ(c.lip, c.face_top);
+        ASSERT_EQ(c.shadow, c.face_top);
+        ns_key_geom(r, 96, NS_KEY_DISABLED, &g);
+        ASSERT_EQ(g.lip.h, 0); ASSERT_EQ(g.shadow.h, 0);
     }
+    TEST_END();
+}
+
+int test_ns_key_fit_failure_uses_best_attempt(void)
+{
+    TEST_BEGIN();
+    /* A mid-grey label on a mid-grey fill: no face reaches 4.5:1 (the best
+     * is the darkest clamp, about 4.4:1).  The result must be the best
+     * attempt, not the flat base (1:1) and not whatever was tried last. */
+    ThemeTokens t;
+    ThemeSurface s;
+    NsKeyColours c;
+    ui_theme_resolve(ui_theme_get(0), &t);
+    ns_key_surface_with_label(0x777777u, 0x777777u, &t, &s);
+    ASSERT_EQ(s.label, 0x777777u);
+    ns_key_colours(&s, t.bg_primary.base, t.is_dark, NS_KEY_REST, &c);
+    double worst = theme_contrast(c.label, c.face_top);
+    double b = theme_contrast(c.label, c.face_bottom);
+    if (b < worst) worst = b;
+    double best_possible = theme_contrast(0x777777u, 0x080808u);
+    double lt = theme_contrast(0x777777u, 0xF7F7F7u);
+    if (lt > best_possible) best_possible = lt;
+    printf("  contrived surface: worst %.3f:1, best possible %.3f:1, flat base %.3f:1\n",
+           worst, best_possible, theme_contrast(0x777777u, 0x777777u));
+    ASSERT_TRUE(best_possible < 4.5);               /* really unreachable */
+    ASSERT_TRUE(worst > theme_contrast(0x777777u, 0x777777u));
+    ASSERT_TRUE(worst >= best_possible - 0.001);
+    TEST_END();
+}
+
+int test_ns_key_latched_cell_label_contrast(void)
+{
+    TEST_BEGIN();
+    double worst = 99.0; char where[64] = "";
+    for (int th = 0; th < NUM_UI_THEMES; th++) {
+        ThemeTokens t;
+        unsigned int intent[4];
+        static const char *nm[4] = { "success", "warning", "danger", "info" };
+        ui_theme_resolve(ui_theme_get(th), &t);
+        intent[0] = t.success.base; intent[1] = t.warning.base;
+        intent[2] = t.danger.base;  intent[3] = t.info.base;
+        for (int i = 0; i < 4; i++) {
+            unsigned int face = ns_key_latched_cell_face(&t, intent[i]);
+            ASSERT_EQ(face, theme_blend(t.raised.base, intent[i], 0.30));
+            ASSERT_EQ(face & 0xFF000000u, 0u);               /* packed 0x00RRGGBB */
+            double m = theme_contrast(t.text_main, face);
+            /* and the key drawn latched on that face, label text_main */
+            ThemeSurface s; NsKeyColours c;
+            ns_key_surface_with_label(face, t.text_main, &t, &s);
+            ns_key_colours(&s, t.bg_primary.base, t.is_dark, NS_KEY_LATCHED, &c);
+            double a = theme_contrast(c.label, c.face_top), bb = theme_contrast(c.label, c.face_bottom);
+            if (a < m) m = a;
+            if (bb < m) m = bb;
+            if (m < worst) { worst = m; snprintf(where, sizeof where, "theme %d %s", th, nm[i]); }
+            if (m < TEXT_FLOOR) printf("  theme %d %s cell: text_main %.2f:1\n", th, nm[i], m);
+            ASSERT_TRUE(m >= TEXT_FLOOR);
+        }
+    }
+    printf("  worst latched cell contrast: %.3f:1 (%s)\n", worst, where);
     TEST_END();
 }
 

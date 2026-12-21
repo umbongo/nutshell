@@ -5228,6 +5228,12 @@ int test_ns_key_light_themes_get_softer_lip(void);
 int test_ns_key_hover_uses_surface_hover(void);
 int test_ns_key_disabled_is_flat(void);
 int test_ns_key_surface_from_steps_away_from_label(void);
+int test_ns_key_latched_cell_label_contrast(void);
+int test_ns_key_fit_failure_uses_best_attempt(void);
+int test_ns_key_hover_is_visible_everywhere(void);
+int test_ns_key_face_keeps_the_hue(void);
+int test_ns_key_face_stays_near_base(void);
+int test_ns_key_icon_keys_keep_chat_colours(void);
 /* test_ns_layout.c */
 int test_ns_button_layout_with_icon_no_overlap_96(void);
 int test_ns_button_layout_with_icon_no_overlap_192(void);
@@ -11186,6 +11192,12 @@ int main(void) {
     failed += test_ns_key_hover_uses_surface_hover();
     failed += test_ns_key_disabled_is_flat();
     failed += test_ns_key_surface_from_steps_away_from_label();
+    failed += test_ns_key_latched_cell_label_contrast();
+    failed += test_ns_key_fit_failure_uses_best_attempt();
+    failed += test_ns_key_hover_is_visible_everywhere();
+    failed += test_ns_key_face_keeps_the_hue();
+    failed += test_ns_key_face_stays_near_base();
+    failed += test_ns_key_icon_keys_keep_chat_colours();
 
     printf("\n--- Design System: scale & type ---\n");
     failed += test_ns_scale_identity_at_96();
