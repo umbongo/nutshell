@@ -30,6 +30,7 @@
 #define NOTE(id, ln, fl, nd, hd) \
                           { (id), SROW_NOTE, (ln), NOSPEC, (fl), SH_NONE, (nd), (hd), NULL }
 #define WIDE(id, ln)      { (id), SROW_WIDE, (ln), NOSPEC, 0, SH_NONE, 0, 0, NULL }
+#define WIDE_DIM(id, ln)  { (id), SROW_WIDE, (ln), NOSPEC, SROW_F_DIM, SH_NONE, 0, 0, NULL }
 
 static const SettingsRowDef k_appearance[] = {
     TITLE(SETTINGS_PAGE_APPEARANCE),
@@ -186,7 +187,7 @@ static const SettingsRowDef k_debug[] = {
     FIELD(SH_DBG_LEVEL_SHELL, 160, 0, 0, 1, 0, SPC_DBG_ON, 0),  HINT(SH_DBG_LEVEL_SHELL),
     FIELD(SH_DBG_LEVEL_GENERAL, 160, 0, 0, 1, 0, SPC_DBG_ON, 0), HINT(SH_DBG_LEVEL_GENERAL),
     SECT_IF(SRID_SECT_MARKS, "Issue marks", SPC_DBG_ON),
-    FIELD(SH_DBG_RECORDER, 400, 90, 0, 1, 0, SPC_DBG_ON, 0), HINT(SH_DBG_RECORDER),
+    FIELD(SH_DBG_RECORDER, 370, 100, 0, 1, 0, SPC_DBG_ON, 0), HINT(SH_DBG_RECORDER),
     CHECK(SH_DBG_SCREENSHOT, 0, 0, SPC_DBG_ON, 0),      HINT(SH_DBG_SCREENSHOT),
     CHECK(SH_DBG_CONTENT, 0, 0, SPC_DBG_ON, 0),         HINT(SH_DBG_CONTENT),
     SECT(SRID_SECT_FILES, "Files"),
@@ -202,7 +203,7 @@ static const SettingsRowDef k_about[] = {
     SECT(SRID_SECT_ABOUT, "Nutshell"),
     WIDE(SRID_ABOUT_VERSION, 1),
     WIDE(SRID_ABOUT_COPYRIGHT, 1),
-    WIDE(SRID_ABOUT_BLURB, 1),
+    WIDE_DIM(SRID_ABOUT_BLURB, 1),
 };
 
 #define PAGE(arr) { arr, (int)(sizeof(arr) / sizeof((arr)[0])) }
@@ -327,14 +328,6 @@ unsigned settings_page_conds(int page_id)
     unsigned c = 0;
     for (int i = 0; defs && i < n; i++) c |= defs[i].need | defs[i].hide;
     return c;
-}
-
-int settings_pages_initial_height(const SettingsMetrics *m)
-{
-    SettingsPageRow rows[SETTINGS_PAGE_ROWS_MAX];
-    int n = settings_page_build(SETTINGS_PAGE_AI_BEHAVIOUR, 0u, rows, NULL,
-                                SETTINGS_PAGE_ROWS_MAX);
-    return settings_page_rows_height(m, rows, n);
 }
 
 int settings_pages_ctrl_total(void)

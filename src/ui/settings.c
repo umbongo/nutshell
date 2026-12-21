@@ -166,7 +166,13 @@ static SettingsDlgData *g_voice_dlg;
 static void page_track(SettingsDlgData *d, HWND h, SettingsHelpId help)
 {
     if (!h || help == SH_NONE) return;
-    if (d->n_tips >= (int)(sizeof(d->tips) / sizeof(d->tips[0]))) return;
+    if (d->n_tips >= (int)(sizeof(d->tips) / sizeof(d->tips[0]))) {
+        if (d->tips_dropped++ == 0)
+            DLOG(DLOG_GENERAL, DLOG_ERROR, 0u, "settings.tips",
+                 "help table full (SETTINGS_TIPS_MAX=%d): a control has no tip",
+                 SETTINGS_TIPS_MAX);
+        return;
+    }
     d->tips[d->n_tips].hwnd = h;
     d->tips[d->n_tips].help = help;
     d->n_tips++;
@@ -362,6 +368,34 @@ static BOOL CALLBACK SetFontProc(HWND hChild, LPARAM lParam)
 {
     SendMessage(hChild, WM_SETFONT, (WPARAM)(HFONT)lParam, (LPARAM)TRUE);
     return TRUE;
+}
+
+/* A combo is created tall (its rect also holds the drop-down), and its closed
+ * height is whatever its font gives: make it form_ctrl_h, as an edit's is, so
+ * the label beside it centres on it. The closed box is the selection field
+ * plus the combo's frame (6 px at 144 dpi, measured, not assumed): set the
+ * field to the target, read what the box came to, and take the frame off. A
+ * font change resets it, so this runs again after the fonts are set. */
+static void combo_fit_height(HWND cb, const SettingsMetrics *m)
+{
+    SendMessage(cb, CB_SETITEMHEIGHT, (WPARAM)-1, (LPARAM)m->form_ctrl_h);
+    RECT rc;
+    GetClientRect(cb, &rc);
+    int frame = (int)rc.bottom - (int)SendMessage(cb, CB_GETITEMHEIGHT, (WPARAM)-1, 0);
+    int h = m->form_ctrl_h - frame;
+    if (frame >= 0 && h > 0) SendMessage(cb, CB_SETITEMHEIGHT, (WPARAM)-1, (LPARAM)h);
+}
+
+static void combos_fit_height(SettingsDlgData *d)
+{
+    SettingsMetrics m;
+    settings_metrics_init(&m, d->dpi);
+    for (int i = 0; i < d->n_ctrls; i++) {
+        const SettingsCtrl *c = &d->ctrls[i];
+        if (is_combo_class(c->hCtrl))   combo_fit_height(c->hCtrl, &m);
+        if (is_combo_class(c->hExtra))  combo_fit_height(c->hExtra, &m);
+        if (is_combo_class(c->hExtra2)) combo_fit_height(c->hExtra2, &m);
+    }
 }
 
 /* ---- Fetch models thread ------------------------------------------------ */
@@ -720,12 +754,9 @@ static int row_shown_cb(const SettingsRowDef *def, void *ctx)
     return c && c->visible;
 }
 
-/* How many caption lines the text of static `h` takes in a box `w` px wide. */
-static int caption_lines(SettingsDlgData *d, HWND h, int w, int max_lines)
+/* How many caption lines `text` takes in a box `w` px wide. */
+static int caption_lines_of(SettingsDlgData *d, const WCHAR *text, int w, int max_lines)
 {
-    WCHAR text[512];
-    text[0] = L'\0';
-    GetWindowTextW(h, text, (int)(sizeof(text) / sizeof(text[0])));
     if (w <= 0 || text[0] == L'\0') return 1;
     HDC dc = GetDC(d->hPage);
     HGDIOBJ old = SelectObject(dc, (HGDIOBJ)ns_font(FONT_CAPTION, d->dpi));
@@ -739,6 +770,15 @@ static int caption_lines(SettingsDlgData *d, HWND h, int w, int max_lines)
     int lines = (int)((all.bottom - all.top + lh - 1) / lh);
     if (lines < 1) lines = 1;
     return lines > max_lines ? max_lines : lines;
+}
+
+/* ... and the text of static `h` in particular. */
+static int caption_lines(SettingsDlgData *d, HWND h, int w, int max_lines)
+{
+    WCHAR text[512];
+    text[0] = L'\0';
+    GetWindowTextW(h, text, (int)(sizeof(text) / sizeof(text[0])));
+    return caption_lines_of(d, text, w, max_lines);
 }
 
 /* Place `h` (or hide it when it is NULL, nothing). */
@@ -1003,6 +1043,45 @@ static void relayout(HWND hwnd, SettingsDlgData *d)
     relayout_page(d, &m, page_w, content.h);
 }
 
+void caption_set_textw(SettingsDlgData *d, HWND h, const WCHAR *text)
+{
+    if (!d || !h || !text) return;
+    WCHAR now[512];
+    now[0] = L'\0';
+    GetWindowTextW(h, now, (int)(sizeof(now) / sizeof(now[0])));
+    if (wcscmp(now, text) == 0) return;
+    /* Measured in the box the row has now, before and after: only a change in
+     * the line count moves the rows below. A row that is not on screen is laid
+     * out whenever it next shows. */
+    int relay = 0;
+    if (d->hPage && d->hDlg && IsWindowVisible(h)) {
+        int max_lines = 4;
+        for (int i = 0; i < d->n_ctrls; i++)
+            if (d->ctrls[i].hCtrl == h && d->ctrls[i].def) {
+                max_lines = d->ctrls[i].def->kind == SROW_HINT ? 2 : 4;
+                break;
+            }
+        RECT rc;
+        GetClientRect(h, &rc);
+        relay = caption_lines_of(d, now, (int)rc.right, max_lines) !=
+                caption_lines_of(d, text, (int)rc.right, max_lines);
+    }
+    SetWindowTextW(h, text);
+    InvalidateRect(h, NULL, TRUE);
+    if (relay) {
+        relayout(d->hDlg, d);
+        InvalidateRect(d->hPage, NULL, TRUE);
+    }
+}
+
+void caption_set_text(SettingsDlgData *d, HWND h, const char *text)
+{
+    WCHAR w[512];
+    if (!text || MultiByteToWideChar(CP_ACP, 0, text, -1, w, (int)(sizeof(w) / sizeof(w[0]))) <= 0)
+        w[0] = L'\0';
+    caption_set_textw(d, h, w);
+}
+
 /* The clear-text warning under Base URL: shown while the provider is
  * "custom" and the typed URL is plain http to a host that is not loopback.
  * sync() only sets the flag (returns 1 if it changed); update() also relays
@@ -1040,6 +1119,10 @@ static void ai_enable_sync(SettingsDlgData *d)
         if (c->page != SETTINGS_PAGE_AI_PROVIDER &&
             c->page != SETTINGS_PAGE_AI_BEHAVIOUR &&
             c->page != SETTINGS_PAGE_AI_WEB)
+            continue;
+        /* A section's heading and the switch's own hint stay as they are. */
+        if (c->def && (c->def->kind == SROW_SECTION ||
+                       (c->def->kind == SROW_HINT && c->def->help == SH_AI_ENABLE)))
             continue;
         if (c->hLabel) EnableWindow(c->hLabel, on ? TRUE : FALSE);
         if (c->hCtrl && c->hCtrl != box) EnableWindow(c->hCtrl, on ? TRUE : FALSE);
@@ -1200,7 +1283,7 @@ static int voice_rows_apply(SettingsDlgData *d)
     int custom = (sel >= 0 && (size_t)sel < n && strcmp(tab[sel].id, "custom") == 0);
 
     CheckDlgButton(d->hPage, IDC_VOICE_USE_AI, use_ai ? BST_CHECKED : BST_UNCHECKED);
-    SetWindowText(d->hVoiceAiNote, why ? why : "");
+    caption_set_text(d, d->hVoiceAiNote, why ? why : "");
     const char *blocked = NULL;
     {
         Settings tmp;
@@ -1208,7 +1291,7 @@ static int voice_rows_apply(SettingsDlgData *d)
         tmp.ai_enabled = ai_on;
         blocked = opt_feature_blocked_reason(&tmp, OPT_AI);
     }
-    SetWindowText(d->hVoiceBlock, blocked ? blocked : "");
+    caption_set_text(d, d->hVoiceBlock, blocked ? blocked : "");
 
     int changed = 0;
     struct { SettingsCtrl *c; int show; } rows[] = {
@@ -1403,7 +1486,7 @@ static int voice_speech_apply(SettingsDlgData *d, int speech)
     char line[320];
     (void)snprintf(line, sizeof(line), "Each spoken reply's text is sent to %s.",
                    host[0] ? host : "the speech server");
-    SetWindowText(d->hVoicePrivacy, line);
+    caption_set_text(d, d->hVoicePrivacy, line);
     const int warn = (en.url && voice_url_is_cleartext(c->voice_tts_url)) ||
                      (en.base && voice_url_is_cleartext(c->voice_tts_base));
     struct { SettingsCtrl *c; int show; } rows[] = {
@@ -1475,6 +1558,11 @@ void voice_enable_sync(SettingsDlgData *d)
     for (int i = 0; i < d->n_ctrls; i++) {
         const SettingsCtrl *c = &d->ctrls[i];
         if (c->page != SETTINGS_PAGE_VOICE) continue;
+        /* A section's heading (the Conversation and Speech ones are set below)
+         * and the switch's own hint stay as they are. */
+        if (c->def && (c->def->kind == SROW_SECTION ||
+                       (c->def->kind == SROW_HINT && c->def->help == SH_VOICE_ENABLE)))
+            continue;
         if (c->hLabel) EnableWindow(c->hLabel, on ? TRUE : FALSE);
         if (c->hCtrl && c->hCtrl != box) EnableWindow(c->hCtrl, on ? TRUE : FALSE);
         if (c->hExtra)  EnableWindow(c->hExtra, on ? TRUE : FALSE);
@@ -1590,8 +1678,7 @@ static void voice_lang_sync(SettingsDlgData *d, int relay)
         txt[0] = '\0';
         GetDlgItemText(d->hPage, IDC_VOICE_LANG_OTHER, txt, (int)sizeof(txt));
         d->voice_lang_tone = voice_lang_other_hint_loaded(txt, d->voice_lang_loaded_other, hint, sizeof(hint));
-        SetWindowText(d->hVoiceLangHint, hint);
-        InvalidateRect(d->hVoiceLangHint, NULL, TRUE);
+        caption_set_text(d, d->hVoiceLangHint, hint);
     }
     if (relay && changed && d->cur_page == SETTINGS_PAGE_VOICE) {
         relayout(GetParent(d->hPage), d);
@@ -1619,8 +1706,7 @@ static void voice_key_sync(SettingsDlgData *d, int relay)
         txt[0] = '\0';
         GetDlgItemText(d->hPage, IDC_VOICE_PTT_KEY_OTHER, txt, (int)sizeof(txt));
         d->voice_key_tone = voice_ptt_other_hint(txt, hint, sizeof(hint));
-        SetWindowText(d->hVoiceKeyHint, hint);
-        InvalidateRect(d->hVoiceKeyHint, NULL, TRUE);
+        caption_set_text(d, d->hVoiceKeyHint, hint);
     }
     if (relay && changed && d->cur_page == SETTINGS_PAGE_VOICE) {
         relayout(GetParent(d->hPage), d);
@@ -1638,7 +1724,7 @@ static void voice_meter_redraw(SettingsDlgData *d)
 static void voice_test_note(SettingsDlgData *d, const char *text)
 {
     if (!d->hVoiceTestNote || !d->ctrl_voice_test_note) return;
-    SetWindowText(d->hVoiceTestNote, text);
+    caption_set_text(d, d->hVoiceTestNote, text);
     int show = text[0] ? 1 : 0;
     if (d->ctrl_voice_test_note->visible != show) {
         d->ctrl_voice_test_note->visible = show;
@@ -1951,7 +2037,7 @@ static LRESULT CALLBACK SettingsPageProc(HWND hwnd, UINT umsg,
                 for (int i = 0; i < d->n_ctrls; i++) {
                     const SettingsCtrl *c = &d->ctrls[i];
                     if (c->hCtrl != hCtl || !c->def) continue;
-                    if (c->def->kind == SROW_HINT) {
+                    if (c->def->kind == SROW_HINT || (c->def->flags & SROW_F_DIM) != 0u) {
                         col = theme_cr(th->text_dim);
                     } else if (c->def->kind == SROW_NOTE) {
                         int warn = (c->def->flags & SROW_F_WARN) != 0u ||
@@ -2044,8 +2130,8 @@ static LRESULT CALLBACK SettingsPageProc(HWND hwnd, UINT umsg,
                 SettingsMetrics m;
                 settings_metrics_init(&m, d->dpi);
                 switch (code) {
-                case SB_LINEUP:      d->scroll -= m.row_h;   break;
-                case SB_LINEDOWN:    d->scroll += m.row_h;   break;
+                case SB_LINEUP:      d->scroll -= m.form_field_h; break;
+                case SB_LINEDOWN:    d->scroll += m.form_field_h; break;
                 case SB_PAGEUP:      d->scroll -= rc.bottom; break;
                 case SB_PAGEDOWN:    d->scroll += rc.bottom; break;
                 case SB_THUMBTRACK:
@@ -2077,7 +2163,7 @@ static LRESULT CALLBACK SettingsPageProc(HWND hwnd, UINT umsg,
                 settings_metrics_init(&m, d->dpi);
                 int zdelta = GET_WHEEL_DELTA_WPARAM(wParam);
                 int notches = zdelta / WHEEL_DELTA;
-                d->scroll -= notches * 3 * m.row_h;
+                d->scroll -= notches * 3 * m.form_field_h;
                 relayout(GetParent(hwnd), d);
             }
             return 0;
@@ -2089,7 +2175,7 @@ static LRESULT CALLBACK SettingsPageProc(HWND hwnd, UINT umsg,
 }
 
 /* ---- Debugging page helpers -------------------------------------------------
- * The row table is settings_debug_layout() (settings_layout.c) and the text
+ * The row table is the Debugging page's in settings_pages.c and the text
  * and number rules are settings_debug.c; this is only the Win32 glue. */
 
 /* The help id of each category's level row, in DlogCat order. */
@@ -2537,6 +2623,7 @@ static void dpi_refresh_fonts(SettingsDlgData *d)
     if (d->hDlgFont)
         EnumChildWindows(d->hDlg, SetFontProc, (LPARAM)d->hDlgFont);
     apply_row_fonts(d);
+    combos_fit_height(d);
     ns_tip_set_dpi(d->hTip, d->dpi, d->hDlgFont);
 
     nav_resolve_tokens(d);
@@ -2673,7 +2760,7 @@ static void help_pop_show(SettingsDlgData *d)
         if (is_combo_class(f)) {
             SettingsMetrics m;
             settings_metrics_init(&m, d->dpi);
-            rc.bottom = rc.top + m.ctrl_h;
+            rc.bottom = rc.top + m.form_ctrl_h;
         }
         if (e && ns_tip_pop(d->hTip, d->hPage, e->text, &rc)) {
             d->tip_focus = f;
@@ -3173,32 +3260,28 @@ static LRESULT CALLBACK SettingsWndProc(HWND hwnd, UINT umsg,
             }
         }
         {
-            /* The label is wider than the 150 px label column, so the row is
-             * full-width: the text left-aligned, the number box beside it
-             * (the tickbox-with-a-control-beside-it form). The label is kept
-             * short enough to stay on one line in its 240 px (96 dpi) box;
-             * what "0" means goes in the dim note under the row. */
+            /* An ordinary label-and-number row: the label is kept short enough
+             * for the label column (tests/test_settings_label_win.c); what "0"
+             * means goes in the hint under the row. */
             char buf[16];
             int sec = nd->cfg->settings.ai_tool_timeout_sec;
             if (sec != AI_TOOL_TIMEOUT_SEC_NEVER &&
                 (sec < AI_TOOL_TIMEOUT_SEC_MIN || sec > AI_TOOL_TIMEOUT_SEC_MAX))
                 sec = AI_TOOL_TIMEOUT_SEC_DEFAULT;
             (void)snprintf(buf, sizeof(buf), "%d", sec);
-            HWND lbl = page_ctrl(nd, "STATIC", settings_help_get((int)SH_AI_TOOL_TIMEOUT)->label,
-                                SS_LEFT, 0, SH_AI_TOOL_TIMEOUT);
+            HWND lbl = make_label2(nd, SH_AI_TOOL_TIMEOUT);
             HWND ed = make_edit2(nd, buf, IDC_AI_TOOL_TIMEOUT, ES_NUMBER,
                                  SH_AI_TOOL_TIMEOUT);
             add_row(nd, SETTINGS_PAGE_AI_BEHAVIOUR, SH_AI_TOOL_TIMEOUT, lbl, ed, NULL, 1);
         }
         {
-            /* Same form as the timeout row above, directly under it. */
+            /* Same as the timeout row above, directly under it. */
             char buf[16];
             int rounds = nd->cfg->settings.ai_tool_auto_rounds;
             if (rounds < AI_TOOL_ROUNDS_MIN || rounds > AI_TOOL_ROUNDS_MAX)
                 rounds = AI_TOOL_ROUNDS_DEFAULT;
             (void)snprintf(buf, sizeof(buf), "%d", rounds);
-            HWND lbl = page_ctrl(nd, "STATIC", settings_help_get((int)SH_AI_TOOL_ROUNDS)->label,
-                                SS_LEFT, 0, SH_AI_TOOL_ROUNDS);
+            HWND lbl = make_label2(nd, SH_AI_TOOL_ROUNDS);
             HWND ed = make_edit2(nd, buf, IDC_AI_TOOL_ROUNDS, ES_NUMBER,
                                  SH_AI_TOOL_ROUNDS);
             add_row(nd, SETTINGS_PAGE_AI_BEHAVIOUR, SH_AI_TOOL_ROUNDS, lbl, ed, NULL, 1);
@@ -3701,6 +3784,7 @@ static LRESULT CALLBACK SettingsWndProc(HWND hwnd, UINT umsg,
             if (nd->hDlgFont)
                 EnumChildWindows(hwnd, SetFontProc, (LPARAM)nd->hDlgFont);
             apply_row_fonts(nd);
+            combos_fit_height(nd);
         }
 
         /* ---- Theme: look up from config, create brushes, apply chrome ---- */
@@ -3765,6 +3849,20 @@ static LRESULT CALLBACK SettingsWndProc(HWND hwnd, UINT umsg,
                         (void)ns_tip_add_combo(nd->hTip, hAVoice, e->text);
                     if (nd->tips[i].hwnd == hAModel)
                         (void)ns_tip_add_combo(nd->hTip, hAModel, e->text);
+                }
+                /* Every setting's own control is on the tip list. */
+                for (int i = 0; i < nd->n_ctrls; i++) {
+                    const SettingsCtrl *c = &nd->ctrls[i];
+                    if (!c->def || c->def->help == SH_NONE || !c->hCtrl) continue;
+                    if (c->def->kind != SROW_FIELD && c->def->kind != SROW_CHECK) continue;
+                    int found = 0;
+                    for (int t = 0; t < nd->n_tips && !found; t++)
+                        found = nd->tips[t].hwnd == c->hCtrl;
+                    if (!found)
+                        DLOG(DLOG_GENERAL, DLOG_ERROR, 0u, "settings.tips",
+                             "row %d on page %d has no tip (%d of %d recorded, %d dropped)",
+                             c->def->id, c->page, nd->n_tips, SETTINGS_TIPS_MAX,
+                             nd->tips_dropped);
                 }
                 /* A disabled child takes no mouse input; the page host sees it
                  * instead, so Session and the recorder level also get a rect
@@ -4779,8 +4877,9 @@ static int settings_dlg_run(HWND parent, Config *cfg, const char *config_path,
         s_open = hwnd;
         EnableWindow(parent, FALSE);
 
-        /* Behaviour's page height sets the opening height. Read everything
-         * from d now: WM_DESTROY frees it. */
+        /* The window opens at the approved mockup's size, capped by the work
+         * area (settings_initial_placement). Read everything from d now:
+         * WM_DESTROY frees it. */
         SettingsMetrics pm;
         settings_metrics_init(&pm, d->dpi);
         /* AdjustWindowRect gives the frame at the system DPI, but the
@@ -4795,7 +4894,7 @@ static int settings_dlg_run(HWND parent, Config *cfg, const char *config_path,
             nch = (int)((fw.bottom - fw.top) - (fc.bottom - fc.top));
         }
         int cw = 0, ch = 0, wx = 0, wy = 0;
-        settings_initial_placement(&pm, settings_pages_initial_height(&pm),
+        settings_initial_placement(&pm,
                                    (int)mi.rcWork.left, (int)mi.rcWork.top,
                                    (int)(mi.rcWork.right - mi.rcWork.left),
                                    (int)(mi.rcWork.bottom - mi.rcWork.top),

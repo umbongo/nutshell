@@ -109,7 +109,7 @@ int test_ais_never_has_secrets_and_switches(void)
     }
     const AiSettingNever *sw = ai_settings_never_find("ai_settings_tool_enabled");
     ASSERT_NOT_NULL(sw);
-    if (sw) ASSERT_STR_EQ(sw->where, "Settings > AI Assistant > Behaviour");
+    if (sw) ASSERT_STR_EQ(sw->where, "Settings > AI assistant > Behaviour");
     const AiSettingEntry *m = ai_settings_find("ai_custom_model");
     ASSERT_NOT_NULL(m);
     if (m) {

@@ -1007,7 +1007,7 @@ int ai_rounds_paused(const AiSessionState *s, CmdPolicy p);
 
 /* ---- Unattended tool rounds (trust-boundary spec decision 22) ---- */
 
-/* Cap on unattended tool rounds (Settings > AI Assistant > Behaviour,
+/* Cap on unattended tool rounds (Settings > AI assistant > Behaviour,
  * "Automatic tool rounds"): a non-SAFE tool call in the round after `cap`
  * counted rounds asks on a card. The setting is 1..20, default 3. */
 #define AI_TOOL_ROUNDS_DEFAULT 3

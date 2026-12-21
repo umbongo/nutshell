@@ -5117,8 +5117,8 @@ int test_sl_scroll_to_show_clamped_at_both_ends(void);
 int test_settings_ctrl_table_has_room(void);
 int test_sl_scroll_clamp_zero_max(void);
 int test_sl_initial_1080p_fits_behaviour(void);
-int test_sl_initial_scroll_expectations(void);
-int test_sl_initial_follows_page_height(void);
+int test_sl_default_size_is_the_mockups(void);
+int test_sl_initial_height_is_the_mockups_not_the_pages(void);
 int test_sl_initial_laptop_height(void);
 int test_sl_initial_tiny_work_area(void);
 int test_sl_small_work_area_fits_with_button_bar(void);
@@ -6087,7 +6087,9 @@ int test_sp_every_page_in_every_state_fits_at_every_dpi(void);
 int test_sp_the_states_cover_each_condition_alone(void);
 int test_sp_a_hint_is_never_orphaned(void);
 int test_sp_the_instructions_box_fills_the_leftover(void);
-int test_sp_the_window_opens_at_behaviours_height(void);
+int test_sp_the_window_opens_at_the_mockups_size(void);
+int test_sp_the_tip_table_holds_every_helped_control(void);
+int test_sp_only_the_about_blurb_is_dim(void);
 int test_sp_build_is_safe_with_bad_arguments(void);
 
 int test_ui_demo_settings_debug_is_an_empty_state(void);
@@ -11170,8 +11172,8 @@ int main(void) {
     failed += test_settings_ctrl_table_has_room();
     failed += test_sl_scroll_clamp_zero_max();
     failed += test_sl_initial_1080p_fits_behaviour();
-    failed += test_sl_initial_scroll_expectations();
-    failed += test_sl_initial_follows_page_height();
+    failed += test_sl_default_size_is_the_mockups();
+    failed += test_sl_initial_height_is_the_mockups_not_the_pages();
     failed += test_sl_initial_laptop_height();
     failed += test_sl_initial_tiny_work_area();
     failed += test_sl_small_work_area_fits_with_button_bar();
@@ -12137,7 +12139,9 @@ int main(void) {
     failed += test_sp_the_states_cover_each_condition_alone();
     failed += test_sp_a_hint_is_never_orphaned();
     failed += test_sp_the_instructions_box_fills_the_leftover();
-    failed += test_sp_the_window_opens_at_behaviours_height();
+    failed += test_sp_the_window_opens_at_the_mockups_size();
+    failed += test_sp_the_tip_table_holds_every_helped_control();
+    failed += test_sp_only_the_about_blurb_is_dim();
     failed += test_sp_build_is_safe_with_bad_arguments();
 
     failed += test_ui_demo_settings_debug_is_an_empty_state();

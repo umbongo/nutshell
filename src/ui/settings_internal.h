@@ -60,8 +60,9 @@ typedef struct {
                                * never the bare CONFIG_FILENAME, which would
                                * save into whatever the CWD has become. */
     HWND     hTip;       /* the help tip (ns_tip), themed from `theme` */
-    SettingsTip tips[128]; /* every control with a help id, in creation order */
+    SettingsTip tips[SETTINGS_TIPS_MAX]; /* every control with a help id, in creation order */
     int      n_tips;
+    int      tips_dropped; /* page_track calls that found the table full (0 unless SETTINGS_TIPS_MAX is too small) */
     HFONT    hDlgFont;   /* MS Shell Dlg 8pt — applied to all child controls */
     const ThemeColors *theme;
     HBRUSH   hBrBgPrimary;
@@ -81,7 +82,7 @@ typedef struct {
     HWND     hFooter;     /* "Nutshell vX.Y.Z" footer (child of main window) */
     HWND     hPageTitle;  /* the page's heading (child of page host) */
     HWND     hPageSub;    /* the page's group, dim, under the heading */
-    SettingsRect rules[4]; /* the current page's section rules, in page coordinates (relayout_page) */
+    SettingsRect rules[4]; /* the current page's section rules, in the page host's client coordinates, scroll offset applied (relayout_page) */
     int      n_rules;
     HWND     hPageScroll; /* whole-page scrollbar (child of page host) */
     HWND     hDbgUsage;   /* dim "using N MB in K files" beside Keep at most */
@@ -190,6 +191,11 @@ typedef struct {
 } SettingsDlgData;
 
 /* Defined in settings.c. */
+/* Set the text of a hint, note or status line `h`; when that changes how many
+ * lines it takes in its box, the page is laid out again (the row's height
+ * follows the text). The _w form takes wide text. */
+void caption_set_text(SettingsDlgData *d, HWND h, const char *text);
+void caption_set_textw(SettingsDlgData *d, HWND h, const WCHAR *text);
 Settings *voice_page_copy(SettingsDlgData *d);
 void voice_page_free(Settings *c);
 int voice_ai_ticked(const SettingsDlgData *d);

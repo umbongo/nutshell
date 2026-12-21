@@ -910,7 +910,7 @@ int test_settings_help_alt_wheel_entry(void) {
     ASSERT_NOT_NULL(e);
     if (e == NULL) { TEST_END(); }
     ASSERT_EQ(e->page, SETTINGS_PAGE_TERMINAL);
-    ASSERT_STR_EQ(e->label, "Mouse wheel in full-screen programs:");
+    ASSERT_STR_EQ(e->label, "Wheel in full-screen programs:");
     ASSERT_STR_EQ(e->default_text, "Do nothing");
     ASSERT_TRUE(strstr(e->text, "Do nothing") != NULL);
     ASSERT_TRUE(strstr(e->text, "Send arrow keys") != NULL);

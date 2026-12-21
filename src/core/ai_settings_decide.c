@@ -11,7 +11,7 @@
 #include <stdio.h>
 #include <string.h>
 
-#define MSG_SWITCH_OFF "Changing settings is turned off (Settings > AI Assistant > Behaviour)."
+#define MSG_SWITCH_OFF "Changing settings is turned off (Settings > AI assistant > Behaviour)."
 #define MSG_SETTINGS_OPEN \
     "The Settings window is open: make the change there, or close it and ask again."
 #define MSG_STALE "the setting changed while the card was up"

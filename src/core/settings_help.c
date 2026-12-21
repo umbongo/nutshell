@@ -114,9 +114,9 @@ static const SettingsHelp k_help[SH_COUNT] = {
       "on",
       0, 0, 0u),
     E(SH_ALT_WHEEL, SETTINGS_PAGE_TERMINAL, SH_KIND_SETTING,
-      "Mouse wheel in full-screen programs:",
+      "Wheel in full-screen programs:",
       NULL,
-      "Mouse wheel in full-screen programs:\n\nWhat the wheel does in a "
+      "Wheel in full-screen programs:\n\nWhat the wheel does in a "
       "full-screen program (less, man, vim, screen, tmux) that has not "
       "asked for the mouse. Do nothing leaves the program alone, so a "
       "stray turn can never answer a prompt. Send arrow keys sends Up and "
@@ -374,9 +374,9 @@ static const SettingsHelp k_help[SH_COUNT] = {
       "on",
       0, 0, 0u),
     E(SH_AI_SAVE_REASONING, SETTINGS_PAGE_AI_BEHAVIOUR, SH_KIND_SETTING,
-      "Include thinking when saving a chat",
+      "Thinking in saved chats:",
       NULL,
-      "Include thinking when saving a chat\n\n"
+      "Thinking in saved chats:\n\n"
       "Chooses whether Save AI Chat writes the AI's thinking into the file "
       "beside its replies. Ask each time shows a question when you press "
       "Save and the chat has thinking in it; Yes always includes it; No "
@@ -408,9 +408,9 @@ static const SettingsHelp k_help[SH_COUNT] = {
       "off",
       0, 0, 0u),
     E(SH_AI_TOOL_TIMEOUT, SETTINGS_PAGE_AI_BEHAVIOUR, SH_KIND_SETTING,
-      "Tool approval timeout (seconds):",
+      "Approval timeout (seconds):",
       NULL,
-      "Tool approval timeout (seconds):\n\nHow long a tool approval card "
+      "Approval timeout (seconds):\n\nHow long a tool approval card "
       "waits for Run or Deny before it expires and the call is not run: "
       "15 to 3,600 seconds, or 0 to wait until you answer, press Stop or "
       "close the tab. A card appears when Auto-approve does not cover "
@@ -954,7 +954,7 @@ static const SettingsHelp k_help[SH_COUNT] = {
       "Info",
       0, 0, 0u),
     E(SH_DBG_RECORDER, SETTINGS_PAGE_DEBUG, SH_KIND_SETTING,
-      "Keep recent detail for issue marks, at",
+      "Keep detail for issue marks, at",
       "Keep recent detail for issue marks",
       "Keep recent detail for issue marks\n\nKeeps the last few minutes of "
       "detail in a 4 MB memory buffer, at the level chosen beside it, "
@@ -1077,13 +1077,13 @@ static const char *const k_short[SH_COUNT] = {
     [SH_AI_PROVIDER] = "Changing the provider clears Model",
     [SH_AI_KEY] = "Stored encrypted; only your Windows account can read it",
     [SH_AI_MODEL] = "Leave empty to use the provider's default model",
-    [SH_AI_BASE_URL] = "The full endpoint, such as https://host/v1/chat/completions; use https",
+    [SH_AI_BASE_URL] = "The full endpoint, for example https://host/v1/chat; use https",
     [SH_AI_CONTEXT_LINES] = "1 to 50,000 lines go with every message; more lines cost more tokens",
     [SH_AI_SYSTEM_NOTES] = "Sent with every conversation; up to 2,559 characters",
     [SH_AI_MARKDOWN] = "Untick to see the raw text with its markdown symbols",
     [SH_AI_FULLSCREEN_TYPING] = "Untick it if vim shows a line that looks like a shell prompt",
     [SH_AI_POLICY_ALLOWED] = "Commands above this level are blocked and shown as held",
-    [SH_AI_POLICY_AUTO] = "Up to Allowed run unasked; a background tab or round limit still asks",
+    [SH_AI_POLICY_AUTO] = "Commands up to Allowed run unasked; background tabs still ask",
     [SH_AI_TOOL_TIMEOUT] = "15 to 3,600 seconds; 0 waits until you answer",
     [SH_AI_TOOL_ROUNDS] = "1 to 20 auto-approved fetches or searches in a row; a message resets",
     [SH_AI_SETTINGS_TOOL] = "Changes that let it do more always ask you first",
@@ -1114,7 +1114,7 @@ static const char *const k_short[SH_COUNT] = {
     [SH_VOICE_AI_VOICE] = "Type a name or ID not in the list; ElevenLabs takes an ID, not a name",
     [SH_VOICE_AI_MODEL] = "Empty means the provider's default; Custom needs one",
     [SH_VOICE_AI_STYLE] = "Sent as instructions, for example a calm British accent",
-    [SH_AI_WEB_FETCH] = "Can send session text to any site; asks unless auto-approved at Unknown",
+    [SH_AI_WEB_FETCH] = "Can send session text to any site; asks unless Auto-approve allows it",
     [SH_AI_SEARCH] = "None removes the web_search tool",
     [SH_AI_SEARCH_URL] = "The search words are added as q=; the query can still reach DuckDuckGo",
     [SH_AI_MAX_RESULTS] = "1 to 20 results per query; each is added to the conversation",
@@ -1127,7 +1127,7 @@ static const char *const k_short[SH_COUNT] = {
     [SH_DBG_LEVEL_GENERAL] = "Raise it when something goes wrong outside a tab",
     [SH_DBG_RECORDER] = "Keeps the last few minutes in memory; Ctrl+Shift+M writes them out",
     [SH_DBG_SCREENSHOT] = "A PNG of the Nutshell window; look at it before sharing the folder",
-    [SH_DBG_CONTENT] = "Logs terminal text and typed echo; passwords and keys are never logged",
+    [SH_DBG_CONTENT] = "Logs terminal text and typed echo, never passwords or keys",
     [SH_DBG_FOLDER] = "A relative path is relative to nutshell.exe's folder",
     [SH_DBG_MAX_FILE] = "1 to 100 MB; a new file starts when this size is reached",
     [SH_DBG_MAX_TOTAL] = "5 to 5,000 MB; the oldest log files are deleted past it",

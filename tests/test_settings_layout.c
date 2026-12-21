@@ -130,20 +130,37 @@ int test_sl_metrics_never_zero_across_dpis(void) {
     TEST_END();
 }
 
-/* The label column is wide enough for the longest right-aligned label,
- * "Commands as tool calls:" (a STATIC wraps and clips what does not fit).
- * make wintest measures the real text; this pins the number. */
+/* The label column is the approved mockup's (205 px at 96 dpi: a STATIC wraps
+ * and clips what does not fit). make wintest measures every real label against
+ * it; this pins the number. */
 int test_sl_label_column_width(void) {
     TEST_BEGIN();
     SettingsMetrics m;
     settings_metrics_init(&m, 96);
-    ASSERT_EQ(m.label_w, 168);
+    ASSERT_EQ(m.label_w, 205);
     settings_metrics_init(&m, 144);
-    ASSERT_EQ(m.label_w, 252);
-    /* The default 760-px client leaves the controls room beside it:
-     * pane = 760 - nav_w, the widest fixed row (Max total) is 340. */
+    ASSERT_EQ(m.label_w, ns_scale(205, 144));
+    /* The default client leaves the controls room beside it, with the page's
+     * scrollbar (14 px) showing: the widest fixed row (Max total) is 340. */
     settings_metrics_init(&m, 96);
-    ASSERT_TRUE(760 - m.nav_w - m.pad - m.label_w - m.gap - m.pad >= 340);
+    ASSERT_TRUE(m.def_w - m.nav_w - 1 - 14 - m.pad - m.label_w - m.gap - m.pad >= 340);
+    TEST_END();
+}
+
+/* The dialog opens at the approved mockup's size, and never below the minimum. */
+int test_sl_default_size_is_the_mockups(void) {
+    TEST_BEGIN();
+    SettingsMetrics m;
+    settings_metrics_init(&m, 96);
+    ASSERT_EQ(m.def_w, 880);
+    ASSERT_EQ(m.def_h, 590);
+    ASSERT_TRUE(m.def_w >= m.min_w && m.def_h >= m.min_h);
+    for (int i = 0; i < 6; i++) {
+        static const int dpis[] = { 72, 96, 120, 144, 192, 240 };
+        settings_metrics_init(&m, dpis[i]);
+        ASSERT_TRUE(m.def_w >= m.min_w && m.def_h >= m.min_h);
+        ASSERT_EQ(m.def_w, ns_scale(880, dpis[i]));
+    }
     TEST_END();
 }
 
@@ -730,30 +747,23 @@ int test_sl_initial_1080p_fits_behaviour(void) {
     TEST_BEGIN();
     SettingsMetrics m; settings_metrics_init(&m, 96);
     int cw = 0, ch = 0, wx = 0, wy = 0;
-    settings_initial_placement(&m, 688, 0, 0, 1920, 1032, 16, 39, &cw, &ch, &wx, &wy);
-    ASSERT_EQ(cw, 760);
-    ASSERT_EQ(ch, 744);
-    ASSERT_EQ(wx, (1920 - 776) / 2);
-    ASSERT_EQ(wy, (1032 - 783) / 2);
+    settings_initial_placement(&m, 0, 0, 1920, 1032, 16, 39, &cw, &ch, &wx, &wy);
+    ASSERT_EQ(cw, 880);
+    ASSERT_EQ(ch, 590);
+    ASSERT_EQ(wx, (1920 - 896) / 2);
+    ASSERT_EQ(wy, (1032 - 629) / 2);
     TEST_END();
 }
 
-int test_sl_initial_scroll_expectations(void) {
+/* The opening height is the mockup's whatever the page: a taller page scrolls. */
+int test_sl_initial_height_is_the_mockups_not_the_pages(void) {
     TEST_BEGIN();
     SettingsMetrics m; settings_metrics_init(&m, 96);
     int cw = 0, ch = 0, wx = 0, wy = 0;
-    settings_initial_placement(&m, 688, 0, 0, 1920, 1032, 16, 39, &cw, &ch, &wx, &wy);
-    ASSERT_EQ(settings_scroll_max(ch - m.btnbar_h, 688), 0);
-    ASSERT_EQ(settings_scroll_max(688, 658), 0);
-    TEST_END();
-}
-
-int test_sl_initial_follows_page_height(void) {
-    TEST_BEGIN();
-    SettingsMetrics m; settings_metrics_init(&m, 96);
-    int cw = 0, ch = 0, wx = 0, wy = 0;
-    settings_initial_placement(&m, 538, 0, 0, 1920, 1032, 16, 39, &cw, &ch, &wx, &wy);
-    ASSERT_EQ(ch, 594);
+    settings_initial_placement(&m, 0, 0, 1920, 1032, 16, 39, &cw, &ch, &wx, &wy);
+    ASSERT_EQ(ch, m.def_h);
+    ASSERT_TRUE(settings_scroll_max(ch - m.btnbar_h, 1028) > 0);   /* a long page scrolls */
+    ASSERT_EQ(settings_scroll_max(ch - m.btnbar_h, 400), 0);       /* a short one does not */
     TEST_END();
 }
 
@@ -761,9 +771,10 @@ int test_sl_initial_laptop_height(void) {
     TEST_BEGIN();
     SettingsMetrics m; settings_metrics_init(&m, 96);
     int cw = 0, ch = 0, wx = 0, wy = 0;
-    settings_initial_placement(&m, 688, 0, 0, 1366, 728, 16, 39, &cw, &ch, &wx, &wy);
-    ASSERT_EQ(ch, 641);
-    ASSERT_EQ(settings_scroll_max(641 - m.btnbar_h, 688), 103);
+    settings_initial_placement(&m, 0, 0, 1366, 728, 16, 39, &cw, &ch, &wx, &wy);
+    ASSERT_EQ(ch, 590);            /* 728 - 39 - 48 = 641 is room enough */
+    settings_initial_placement(&m, 0, 0, 1366, 600, 16, 39, &cw, &ch, &wx, &wy);
+    ASSERT_EQ(ch, 600 - 39 - 48);  /* a shorter work area caps it */
     TEST_END();
 }
 
@@ -771,16 +782,16 @@ int test_sl_initial_tiny_work_area(void) {
     TEST_BEGIN();
     SettingsMetrics m; settings_metrics_init(&m, 96);
     int cw = 0, ch = 0, wx = 0, wy = 0;
-    settings_initial_placement(&m, 688, 0, 0, 640, 400, 16, 39, &cw, &ch, &wx, &wy);
+    settings_initial_placement(&m, 0, 0, 720, 400, 16, 39, &cw, &ch, &wx, &wy);
     ASSERT_EQ(cw, m.min_w);
-    ASSERT_EQ(cw, 620);
+    ASSERT_EQ(cw, 657);
     /* the floor is the nav list plus the button bar, which outgrew the 420 base */
     ASSERT_TRUE(m.min_h >= 420);
     ASSERT_EQ(m.min_h, m.pad + settings_nav_list_h(&m) + m.btnbar_h);
     /* ... but the 400 px work area caps it: the window fits, nav list scrolls */
     ASSERT_TRUE(m.min_h > 400 - 39);
     ASSERT_EQ(ch, 400 - 39);
-    ASSERT_EQ(wx, (640 - (m.min_w + 16)) / 2);
+    ASSERT_EQ(wx, (720 - (m.min_w + 16)) / 2);
     ASSERT_EQ(wy, 0);
     TEST_END();
 }
@@ -796,7 +807,7 @@ int test_sl_small_work_area_fits_with_button_bar(void) {
         SettingsMetrics m; settings_metrics_init(&m, cases[i].dpi);
         int ncw = ns_scale(16, cases[i].dpi), nch = ns_scale(39, cases[i].dpi);
         int cw = 0, ch = 0, wx = 0, wy = 0;
-        settings_initial_placement(&m, 688, 0, 0, cases[i].work_w, cases[i].work_h,
+        settings_initial_placement(&m, 0, 0, cases[i].work_w, cases[i].work_h,
                                    ncw, nch, &cw, &ch, &wx, &wy);
         ASSERT_TRUE(ch + nch <= cases[i].work_h);
         ASSERT_TRUE(cw + ncw <= cases[i].work_w);
@@ -826,8 +837,8 @@ int test_sl_initial_narrow_clamps_width(void) {
     TEST_BEGIN();
     SettingsMetrics m; settings_metrics_init(&m, 96);
     int cw = 0, ch = 0, wx = 0, wy = 0;
-    settings_initial_placement(&m, 688, 0, 0, 700, 1032, 16, 39, &cw, &ch, &wx, &wy);
-    ASSERT_EQ(cw, 700 - 16 - 48);
+    settings_initial_placement(&m, 0, 0, 760, 1032, 16, 39, &cw, &ch, &wx, &wy);
+    ASSERT_EQ(cw, 760 - 16 - 48);
     TEST_END();
 }
 
@@ -835,7 +846,7 @@ int test_sl_initial_144dpi_capped(void) {
     TEST_BEGIN();
     SettingsMetrics m; settings_metrics_init(&m, 144);
     int cw = 0, ch = 0, wx = 0, wy = 0;
-    settings_initial_placement(&m, 1032, 0, 0, 1920, 1008, 24, 57, &cw, &ch, &wx, &wy);
+    settings_initial_placement(&m, 0, 0, 1920, 1008, 24, 57, &cw, &ch, &wx, &wy);
     ASSERT_EQ(ch, 879);
     ASSERT_TRUE(wx >= 0);
     ASSERT_TRUE(wy >= 0);
@@ -848,13 +859,13 @@ int test_sl_initial_negative_origin(void) {
     TEST_BEGIN();
     SettingsMetrics m; settings_metrics_init(&m, 96);
     int cw = 0, ch = 0, wx = 0, wy = 0;
-    settings_initial_placement(&m, 688, -1920, -200, 1920, 1032, 16, 39, &cw, &ch, &wx, &wy);
+    settings_initial_placement(&m, -1920, -200, 1920, 1032, 16, 39, &cw, &ch, &wx, &wy);
     ASSERT_TRUE(wx >= -1920);
     ASSERT_TRUE(wx + cw + 16 <= 0);
     ASSERT_TRUE(wy >= -200);
     ASSERT_TRUE(wy + ch + 39 <= 832);
-    ASSERT_EQ(wx, -1348);
-    ASSERT_EQ(wy, -76);
+    ASSERT_EQ(wx, -1408);
+    ASSERT_EQ(wy, 1);
     TEST_END();
 }
 
@@ -870,9 +881,9 @@ int test_sl_dpi_metrics_scale_with_dpi(void) {
         settings_metrics_init(&m, k_dpis[i]);
         ASSERT_EQ(m.dpi, k_dpis[i]);
         ASSERT_EQ(m.nav_w, ns_scale(168, k_dpis[i]));
-        ASSERT_EQ(m.label_w, ns_scale(168, k_dpis[i]));
+        ASSERT_EQ(m.label_w, ns_scale(205, k_dpis[i]));
         ASSERT_EQ(m.row_h, ns_scale(30, k_dpis[i]));
-        ASSERT_EQ(m.min_w, ns_scale(620, k_dpis[i]));
+        ASSERT_EQ(m.min_w, ns_scale(657, k_dpis[i]));
         /* A row's control always fits in its row, at every scale. */
         ASSERT_TRUE(m.ctrl_h <= m.row_h);
         ASSERT_TRUE(m.btn_h <= m.btnbar_h);
@@ -890,7 +901,7 @@ int test_sl_dpi_min_size_scales(void) {
         ASSERT_TRUE(m.min_w > prev.min_w);
         ASSERT_TRUE(m.min_h > prev.min_h);
         /* The scale is the DPI ratio, to within a pixel of rounding. */
-        int want_w = 620 * k_dpis[i] / 96;
+        int want_w = 657 * k_dpis[i] / 96;
         ASSERT_TRUE(m.min_w >= want_w - 1 && m.min_w <= want_w + 1);
         prev = m;
     }
@@ -1063,7 +1074,7 @@ int test_sl_kind_heights_follow_the_grid(void) {
         ASSERT_EQ(settings_kind_height(&m, SROW_TITLE, 1),
                   ns_scale(SZ_CTRL_H, d) + ns_scale(SZ_TAG_H, d));
         ASSERT_EQ(settings_kind_height(&m, SROW_SECTION, 1),
-                  ns_scale(SP_XL, d) + ns_scale(SP_XL, d) + ns_scale(SP_SM, d));
+                  ns_scale(SP_MD, d) + ns_scale(SP_XL, d) + ns_scale(SP_XS, d));
         ASSERT_EQ(settings_kind_height(&m, SROW_FIELD, 1), m.form_field_h);
         ASSERT_EQ(settings_kind_height(&m, SROW_CHECK, 1), m.form_check_h);
         ASSERT_EQ(settings_kind_height(&m, SROW_WIDE, 1), m.form_field_h);
@@ -1225,9 +1236,11 @@ int test_sl_kind_hint_under_a_tall_field_a_check_and_a_wide_row(void) {
         ASSERT_EQ(g[1].ctrl.y - (g[0].ctrl.y + g[0].ctrl.h), sp);
         ASSERT_EQ(g[3].ctrl.y - (g[2].ctrl.y + g[2].ctrl.h), sp);
         ASSERT_EQ(g[5].ctrl.y - (g[4].ctrl.y + g[4].ctrl.h), sp);
-        /* Under a field or a check: the control column. */
+        /* Under a field: the control column. */
         ASSERT_EQ(g[1].ctrl.x, g[0].ctrl.x);
-        ASSERT_EQ(g[3].ctrl.x, g[2].ctrl.x);
+        /* ... but under a check it starts at the box's text. */
+        ASSERT_EQ(g[3].ctrl.x, g[2].ctrl.x + settings_check_text_dx(d));
+        ASSERT_EQ(g[3].ctrl.w, g[2].ctrl.w - settings_check_text_dx(d));
         /* Under a wide row there is no label column: from the pad, full width,
          * and a note stacked after that hint keeps to the same place. */
         ASSERT_EQ(g[5].ctrl.x, m.pad);
@@ -1262,8 +1275,8 @@ int test_sl_kind_note_is_a_caption_of_up_to_four_lines(void) {
             settings_page_row_geom(&m, rows, 3, 0, usable, 0, &c);
             settings_page_row_geom(&m, rows, 3, 1, usable, 0, &n);
             settings_page_row_geom(&m, rows, 3, 2, usable, 0, &next);
-            ASSERT_EQ(n.ctrl.x, c.ctrl.x);
-            ASSERT_EQ(n.ctrl.w, c.ctrl.w);
+            ASSERT_EQ(n.ctrl.x, c.ctrl.x + settings_check_text_dx(d));   /* at the box's text */
+            ASSERT_EQ(n.ctrl.w, c.ctrl.w - settings_check_text_dx(d));
             ASSERT_EQ(n.ctrl.h, lines * ns_scale(SP_LG, d));
             ASSERT_EQ(n.ctrl.y - (c.ctrl.y + c.ctrl.h), ns_scale(SP_XS, d));
             ASSERT_TRUE(n.ctrl.y + n.ctrl.h <= next.ctrl.y);
@@ -1328,10 +1341,12 @@ int test_sl_kind_section_spacing_and_rule(void) {
         settings_page_row_geom(&m, rows, 3, 1, usable, 0, &s);
         settings_page_row_geom(&m, rows, 3, 2, usable, 0, &after);
         int slot_top = settings_page_row_top(&m, rows, 3, 1);
-        /* SP_XL above the heading, SP_SM below it. */
-        ASSERT_EQ(s.label.y - slot_top, ns_scale(SP_XL, d));
+        /* SP_MD above the heading, SP_XS below it: the mockup's ~38 px. */
+        ASSERT_EQ(s.label.y - slot_top, ns_scale(SP_MD, d));
         ASSERT_EQ(settings_page_row_top(&m, rows, 3, 2) - (s.label.y + s.label.h),
-                  ns_scale(SP_SM, d));
+                  ns_scale(SP_XS, d));
+        ASSERT_EQ(settings_page_row_top(&m, rows, 3, 2) - slot_top,
+                  settings_kind_height(&m, SROW_SECTION, 1));
         ASSERT_EQ(s.label.x, m.pad);
         ASSERT_EQ(s.label.w, usable - 2 * m.pad);
         /* The rule: a hairline across the page, level with the heading's middle. */
@@ -1491,6 +1506,8 @@ int test_sl_kind_page_height_is_the_sum(void) {
         for (int r = 0; r < 8; r++) {
             ASSERT_EQ(settings_page_row_top(&m, rows, 8, r), m.pad + sum);
             sum += settings_kind_height(&m, rows[r].kind, rows[r].lines);
+            /* a section straight after the title has SP_XL above it, not SP_MD */
+            if (r == 1) sum += ns_scale(SP_XL, d) - ns_scale(SP_MD, d);
         }
         ASSERT_EQ(settings_page_row_top(&m, rows, 8, 8), m.pad + sum);
         ASSERT_EQ(settings_page_rows_height(&m, rows, 8), 2 * m.pad + sum);

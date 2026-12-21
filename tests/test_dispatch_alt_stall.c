@@ -6,7 +6,7 @@
 #define LIT_OFF \
     "A full-screen program (tmux, vim...) is open, so the AI won't type into it. " \
     "Leave the program, press Stop, or turn on \"Let the AI type at a prompt inside " \
-    "full-screen programs\" in Settings > AI Assistant > Behaviour."
+    "full-screen programs\" in Settings > AI assistant > Behaviour."
 #define LIT_ON \
     "Waiting for a shell prompt inside the full-screen program. Leave the program " \
     "or press Stop."

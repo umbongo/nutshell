@@ -37,7 +37,7 @@ Invoke-Case "helpers_settings_opens_every_page" @{} {
     param($s)
     # The ten selectable pages, per src/core/settings_layout.c's NAV_TABLE
     # (the other three rows are non-selectable group headers).
-    $pages = @("Appearance", "Terminal", "Logging", "SSH", "Startup", "Provider", "Behaviour", "Web Access", "Debugging", "About")
+    $pages = @("Appearance", "Terminal", "Logging", "SSH", "Startup", "Provider", "Behaviour", "Web access", "Debugging", "About")
     $dlg = Open-NutshellSettings -Session $s -Page $pages[0]
     foreach ($page in $pages) {
         Select-NutshellSettingsPage -Dialog $dlg -Page $page

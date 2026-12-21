@@ -49,7 +49,7 @@ typedef struct {
     int dpi;
     int nav_w;      /* width of the left category pane */
     int pad;        /* outer padding inside panes */
-    int label_w;    /* width of the right-aligned label column */
+    int label_w;    /* width of the right-aligned label column (205: the mockup's) */
     int gap;        /* horizontal gap between label and control */
     int row_h;      /* vertical pitch between rows */
     int ctrl_h;     /* height of a single-line edit/combo */
@@ -59,6 +59,8 @@ typedef struct {
     int btn_h;      /* button height */
     int min_w;      /* minimum window client width */
     int min_h;      /* minimum window client height */
+    int def_w;      /* the client width the dialog opens at (the approved mockup's: 880) */
+    int def_h;      /* the client height it opens at, work area permitting (590) */
     int label_min_w; /* floor of the label column on a narrow page (96 at 96 dpi) */
     int ctrl_min_w;  /* the control column's floor before the label gives (160) */
     /* The row-kind grid (settings_kind_height); the old row_h / ctrl_h above
@@ -161,8 +163,10 @@ void settings_row_layout(const SettingsMetrics *m, int row, int usable_w,
  *   TITLE    the page heading (FONT_HEADING) with its group's name under it
  *            (a body-size line). geom.label = heading box,
  *            geom.ctrl = subtitle box, both the full page width.
- *   SECTION  SP_XL above, a heading line (FONT_TITLE), SP_SM below.
- *            geom.label = heading box (full width); geom.rule = the hairline
+ *   SECTION  SP_MD above, a heading line (FONT_TITLE, SP_XL tall), SP_XS below
+ *            (the mockup's ~38 px); straight after the TITLE row it has SP_XL
+ *            above instead, which is the gap the mockup leaves under the page
+ *            heading. geom.label = heading box (full width); geom.rule = the hairline
  *            (STROKE_HAIRLINE tall) on the heading's vertical centre, from
  *            the page's left pad to its right pad: the painter starts it
  *            after the measured text.
@@ -174,12 +178,14 @@ void settings_row_layout(const SettingsMetrics *m, int row, int usable_w,
  *            form_ctrl_h per extra line, and the label stays level with the
  *            control's first line.
  *   CHECK    a checkbox in the control column, its text to the right of the
- *            box (the box and its text are one control). The pitch is
+ *            box (the box and its text are one control; the text starts
+ *            settings_check_text_dx to the right of the column's edge). The pitch is
  *            form_check_h (SZ_CHECK + SP_XS, 24); the box is SZ_CHECK tall at
  *            the top of it. geom.ctrl = the control column; label is unused.
  *   HINT     the short help of the row above (settings_help_short): one or
  *            two caption lines (lines 1..2), SP_XS under that row's control.
- *            geom.ctrl = the text box; label is unused.
+ *            geom.ctrl = the text box; label is unused. Under a CHECK it starts
+ *            at the box's text (settings_check_text_dx), not at the column's edge.
  *   NOTE     a longer caption (1..4 lines) that does not fit a hint: the same
  *            place and metrics as a HINT. flags & SROW_F_WARN asks the painter
  *            for the warning colour; the geometry is the same.
@@ -188,7 +194,7 @@ void settings_row_layout(const SettingsMetrics *m, int row, int usable_w,
  *
  * Where a HINT or NOTE sits: it belongs to the nearest row above that is not a
  * HINT or NOTE (its "owner"). It may follow a FIELD, CHECK or WIDE row. Under a
- * FIELD or CHECK it starts at the control column; under a WIDE row, which has
+ * FIELD it starts at the control column, under a CHECK at that box's text; under a WIDE row, which has
  * no label column, it starts at the page's left pad and runs the full width.
  * After any other owner (a TITLE, a SECTION, or nothing) it behaves as under a
  * FIELD. Several HINTs/NOTEs in a row stack under the same owner; a setting
@@ -226,6 +232,11 @@ typedef struct {
 /* Height of one row of this kind at m->dpi, spacing included. `lines` as in
  * SettingsPageRow (out-of-range values are clamped; an unknown kind is 0). */
 int settings_kind_height(const SettingsMetrics *m, SettingsRowKind kind, int lines);
+
+/* How far right of a checkbox control's left edge its text starts (the
+ * ns_check layout: SP_XS margin, the SZ_CHECK box, SP_SM gap), in px at `dpi`.
+ * A hint or note under a checkbox aligns to it. */
+int settings_check_text_dx(int dpi);
 
 /* Top of row `index` in page coordinates before scrolling (the page's top pad
  * plus every row above). index == n gives the bottom of the last row; an index
@@ -266,12 +277,10 @@ int settings_page_stretch_lines(const SettingsMetrics *m, const SettingsPageRow 
 int settings_section_rule_x(const SettingsMetrics *m, const SettingsRowGeom *g, int text_w);
 
 /* Initial client size and window position for the Settings dialog. The window
- * opens just tall enough that the page of height page_h (AI assistant >
- * Behaviour: settings_pages_initial_height) needs no scrolling, with its
- * button bar:
- *   target_h = page_h + btnbar_h
- *   client_h = max(min_h, min(target_h, work_h - nc_h - 2 * margin))
- *   client_w = max(min_w, min(760 scaled, work_w - nc_w - 2 * margin))
+ * opens at the approved mockup's size (m->def_w x m->def_h), whatever page it
+ * shows; a page taller than that scrolls:
+ *   client_h = max(min_h, min(def_h, work_h - nc_h - 2 * margin))
+ *   client_w = max(min_w, min(def_w, work_w - nc_w - 2 * margin))
  * where margin is SP_XL scaled to the dpi. work_* is the monitor work area,
  * nc_* the window's non-client size at its own monitor's DPI (measured from
  * the hidden window, not AdjustWindowRect). The window (client plus nc)
@@ -281,7 +290,7 @@ int settings_section_rule_x(const SettingsMetrics *m, const SettingsRowGeom *g, 
  * The result never outgrows the work area (client_h + nc_h <= work_h, same
  * for the width) even when that is below min_h / min_w; the nav list then
  * scrolls, and the button bar is still on screen. */
-void settings_initial_placement(const SettingsMetrics *m, int page_h,
+void settings_initial_placement(const SettingsMetrics *m,
                                 int work_x, int work_y, int work_w, int work_h,
                                 int nc_w, int nc_h,
                                 int *client_w, int *client_h,

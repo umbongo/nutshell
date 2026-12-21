@@ -12,6 +12,17 @@ static const int k_dpis[] = { 96, 120, 144, 192 };
 #define NDPI 4
 
 #define CAP SETTINGS_PAGE_ROWS_MAX
+#define BEHAVIOUR_H_96 976
+
+/* A row's height in its page: a section straight after the title has SP_XL
+ * above it, where any other has SP_MD (settings_page_row_top agrees). */
+static int row_h(const SettingsMetrics *m, const SettingsPageRow *rows, int i)
+{
+    int h = settings_kind_height(m, rows[i].kind, rows[i].lines);
+    if (rows[i].kind == SROW_SECTION && i > 0 && rows[i - 1].kind == SROW_TITLE)
+        h += ns_scale(SP_XL, m->dpi) - ns_scale(SP_MD, m->dpi);
+    return h;
+}
 
 /* The widest content a page can have to fit: the window's minimum width, the
  * page host inset by 1, and the page scrollbar's 14 px off. */
@@ -369,7 +380,7 @@ static int check_rects(const SettingsMetrics *m, const SettingsPageRow *rows, in
         /* rows follow one another down the page */
         int top = settings_page_row_top(m, rows, n, i);
         if (top < bottom_of_prev) BAD("starts above the row before it");
-        bottom_of_prev = top + settings_kind_height(m, rows[i].kind, rows[i].lines);
+        bottom_of_prev = top + row_h(m, rows, i);
     }
     return bottom_of_prev + m->pad == page_h;
 }
@@ -379,7 +390,7 @@ int test_sp_every_page_in_every_state_fits_at_every_dpi(void) {
     for (int di = 0; di < NDPI; di++) {
         SettingsMetrics m;
         settings_metrics_init(&m, k_dpis[di]);
-        int widths[2] = { usable_at_min(&m), ns_scale(760, k_dpis[di]) - m.nav_w - 15 };
+        int widths[2] = { usable_at_min(&m), m.def_w - m.nav_w - 15 };
         for (int p = 0; p < SETTINGS_PAGE_COUNT; p++) {
             static unsigned states[MAX_STATES];
             int ns = states_of(p, states, MAX_STATES);
@@ -390,7 +401,7 @@ int test_sp_every_page_in_every_state_fits_at_every_dpi(void) {
                 ASSERT_TRUE(n >= 3);
                 int sum = 2 * m.pad;
                 for (int i = 0; i < n; i++)
-                    sum += settings_kind_height(&m, rows[i].kind, rows[i].lines);
+                    sum += row_h(&m, rows, i);
                 int h = settings_page_rows_height(&m, rows, n);
                 ASSERT_EQ(h, sum);
                 for (int w = 0; w < 2; w++) {
@@ -483,28 +494,68 @@ int test_sp_the_instructions_box_fills_the_leftover(void) {
     TEST_END();
 }
 
-/* settings_initial_placement is given Behaviour's height: with it the window
- * opens tall enough for the whole page whenever the work area allows. */
-int test_sp_the_window_opens_at_behaviours_height(void) {
+/* The window opens at the mockup's size whatever the page; the page's own
+ * height only decides whether it scrolls. Behaviour (the page the mockup
+ * shows; 1028 px before the sections were tightened) is longer than the
+ * viewport, so it scrolls; its height at 96 dpi is pinned here. */
+int test_sp_the_window_opens_at_the_mockups_size(void) {
     TEST_BEGIN();
     for (int di = 0; di < NDPI; di++) {
         int d = k_dpis[di];
         SettingsMetrics m;
         settings_metrics_init(&m, d);
-        SettingsPageRow rows[CAP];
-        int n = settings_page_build(SETTINGS_PAGE_AI_BEHAVIOUR, 0u, rows, NULL, CAP);
-        int h = settings_page_rows_height(&m, rows, n);
-        ASSERT_EQ(settings_pages_initial_height(&m), h);
-        ASSERT_TRUE(h > 0);
         int cw = 0, ch = 0, wx = 0, wy = 0;
         int ncw = ns_scale(16, d), nch = ns_scale(39, d);
-        settings_initial_placement(&m, h, 0, 0, 20000, 20000, ncw, nch, &cw, &ch, &wx, &wy);
-        ASSERT_EQ(ch, h + m.btnbar_h > m.min_h ? h + m.btnbar_h : m.min_h);
-        ASSERT_EQ(settings_scroll_max(ch - m.btnbar_h, h), 0);
+        settings_initial_placement(&m, 0, 0, 20000, 20000, ncw, nch, &cw, &ch, &wx, &wy);
+        ASSERT_EQ(cw, m.def_w);
+        ASSERT_EQ(ch, m.def_h);
         /* a short work area keeps the work-area cap */
-        settings_initial_placement(&m, h, 0, 0, 1366, 600, ncw, nch, &cw, &ch, &wx, &wy);
+        settings_initial_placement(&m, 0, 0, 1366, 600, ncw, nch, &cw, &ch, &wx, &wy);
         ASSERT_TRUE(ch + nch <= 600);
+        SettingsPageRow rows[CAP];
+        int n = settings_page_build(SETTINGS_PAGE_AI_BEHAVIOUR, 0u, rows, NULL, CAP);
+        ASSERT_TRUE(settings_page_rows_height(&m, rows, n) > m.def_h - m.btnbar_h);
     }
+    SettingsMetrics m;
+    settings_metrics_init(&m, 96);
+    SettingsPageRow rows[CAP];
+    int n = settings_page_build(SETTINGS_PAGE_AI_BEHAVIOUR, 0u, rows, NULL, CAP);
+    ASSERT_EQ(settings_page_rows_height(&m, rows, n), BEHAVIOUR_H_96);
+    TEST_END();
+}
+
+/* The dialog records a tip for each label, control and companion that has a
+ * help id: at most four to a row, so the table is never short. */
+int test_sp_the_tip_table_holds_every_helped_control(void) {
+    TEST_BEGIN();
+    int helped = 0;
+    for (int p = 0; p < SETTINGS_PAGE_COUNT; p++) {
+        int n = 0;
+        const SettingsRowDef *defs = settings_page_defs(p, &n);
+        for (int i = 0; i < n; i++)
+            if (defs[i].help != SH_NONE && defs[i].kind != SROW_HINT) helped++;
+    }
+    ASSERT_TRUE(helped > 60);
+    ASSERT_TRUE(4 * helped <= SETTINGS_TIPS_MAX);
+    ASSERT_TRUE(settings_pages_ctrl_total() <= MAX_SETTINGS_CTRLS);
+    TEST_END();
+}
+
+/* Only the About blurb is a dim wide row. */
+int test_sp_only_the_about_blurb_is_dim(void) {
+    TEST_BEGIN();
+    int dim = 0;
+    for (int p = 0; p < SETTINGS_PAGE_COUNT; p++) {
+        int n = 0;
+        const SettingsRowDef *defs = settings_page_defs(p, &n);
+        for (int i = 0; i < n; i++)
+            if (defs[i].flags & SROW_F_DIM) {
+                dim++;
+                ASSERT_EQ(defs[i].id, SRID_ABOUT_BLURB);
+                ASSERT_EQ(defs[i].kind, SROW_WIDE);
+            }
+    }
+    ASSERT_EQ(dim, 1);
     TEST_END();
 }
 
@@ -518,7 +569,6 @@ int test_sp_build_is_safe_with_bad_arguments(void) {
     ASSERT_TRUE(settings_page_build(SETTINGS_PAGE_VOICE, 0u, NULL, NULL, CAP) > 4);
     ASSERT_EQ(settings_page_stretch_index(NULL, 3), -1);
     ASSERT_EQ(settings_row_shown(NULL, 0u), 0);
-    ASSERT_EQ(settings_pages_initial_height(NULL), 0);
     ASSERT_EQ(settings_page_conds(SETTINGS_PAGE_NONE), 0u);
     TEST_END();
 }

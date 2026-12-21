@@ -28,6 +28,11 @@
  * overflow, and the pages test checks the table fits. */
 #define MAX_SETTINGS_CTRLS 256
 
+/* Help-tracked windows the dialog can record (SettingsDlgData.tips): a row has
+ * at most a label, a control and two companions, and a row's hint is not
+ * tracked, so twice the control table is ample; the pages test checks it. */
+#define SETTINGS_TIPS_MAX (2 * MAX_SETTINGS_CTRLS)
+
 /* The most rows any one page can show (title and sections included). */
 #define SETTINGS_PAGE_ROWS_MAX 160
 
@@ -105,6 +110,7 @@ typedef enum {
 
 /* SettingsPageRow.flags, besides SROW_F_WARN: */
 #define SROW_F_STRETCH 2u   /* this FIELD / WIDE row fills the page's leftover height */
+#define SROW_F_DIM     4u   /* this WIDE row's text is dim, as a hint's is */
 
 typedef struct {
     int             id;       /* see the row ids above */
@@ -159,10 +165,6 @@ int settings_page_stretch_index(const SettingsPageRow *rows, int n);
 
 /* Every condition bit the page's rows mention (the states worth testing). */
 unsigned settings_page_conds(int page_id);
-
-/* The height the dialog opens at: the AI assistant > Behaviour page, with its
- * rows as declared (settings_initial_placement's page_h). */
-int settings_pages_initial_height(const SettingsMetrics *m);
 
 /* How many rows, over every page, the dialog creates a control entry for
  * (titles excluded): what MAX_SETTINGS_CTRLS must cover. */

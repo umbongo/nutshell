@@ -37,7 +37,7 @@ void settings_metrics_init(SettingsMetrics *m, int dpi)
     m->dpi        = dpi;
     m->nav_w      = ns_scale(168, dpi);
     m->pad        = ns_scale(14, dpi);
-    m->label_w    = ns_scale(168, dpi);
+    m->label_w    = ns_scale(205, dpi);
     m->gap        = ns_scale(10, dpi);
     m->row_h      = ns_scale(30, dpi);
     m->ctrl_h     = ns_scale(22, dpi);
@@ -45,7 +45,9 @@ void settings_metrics_init(SettingsMetrics *m, int dpi)
     m->btnbar_h   = ns_scale(56, dpi);
     m->btn_w      = ns_scale(82, dpi);
     m->btn_h      = ns_scale(26, dpi);
-    m->min_w      = ns_scale(620, dpi);
+    m->min_w      = ns_scale(657, dpi);   /* 620 before the label column grew by 37 */
+    m->def_w      = ns_scale(880, dpi);
+    m->def_h      = ns_scale(590, dpi);
     m->label_min_w = ns_scale(96, dpi);
     m->ctrl_min_w  = ns_scale(160, dpi);
     m->form_ctrl_h  = ns_scale(SZ_CTRL_H, dpi);
@@ -63,6 +65,8 @@ void settings_metrics_init(SettingsMetrics *m, int dpi)
     int nav_list_h = m->pad + settings_nav_list_h(m);
     int required_min_h = nav_list_h + m->btnbar_h;
     m->min_h = (suggested_min_h > required_min_h) ? suggested_min_h : required_min_h;
+    if (m->def_h < m->min_h) m->def_h = m->min_h;
+    if (m->def_w < m->min_w) m->def_w = m->min_w;
 }
 
 /* ---- Nav model ------------------------------------------------------------ */
@@ -323,7 +327,7 @@ int settings_kind_height(const SettingsMetrics *m, SettingsRowKind kind, int lin
         case SROW_TITLE:
             return ns_scale(SZ_CTRL_H, m->dpi) + ns_scale(SZ_TAG_H, m->dpi);
         case SROW_SECTION:
-            return ns_scale(SP_XL, m->dpi) + ns_scale(SP_XL, m->dpi) + ns_scale(SP_SM, m->dpi);
+            return ns_scale(SP_MD, m->dpi) + ns_scale(SP_XL, m->dpi) + ns_scale(SP_XS, m->dpi);
         case SROW_FIELD:
         case SROW_WIDE:
             return m->form_field_h + (n - 1) * m->form_ctrl_h;
@@ -339,6 +343,27 @@ int settings_kind_height(const SettingsMetrics *m, SettingsRowKind kind, int lin
     }
 }
 
+/* What a section has above its heading: SP_MD, or SP_XL straight after the
+ * page's title row (the mockup's gap under the page heading). */
+static int section_above(const SettingsMetrics *m, const SettingsPageRow *rows, int index)
+{
+    int after_title = index > 0 && rows[index - 1].kind == SROW_TITLE;
+    return ns_scale(after_title ? SP_XL : SP_MD, m->dpi);
+}
+
+static int page_row_h(const SettingsMetrics *m, const SettingsPageRow *rows, int i)
+{
+    int h = settings_kind_height(m, rows[i].kind, rows[i].lines);
+    if (rows[i].kind == SROW_SECTION)
+        h += section_above(m, rows, i) - ns_scale(SP_MD, m->dpi);
+    return h;
+}
+
+int settings_check_text_dx(int dpi)
+{
+    return ns_scale(SP_XS, dpi) + ns_scale(SZ_CHECK, dpi) + ns_scale(SP_SM, dpi);
+}
+
 int settings_page_row_top(const SettingsMetrics *m, const SettingsPageRow *rows,
                           int n, int index)
 {
@@ -347,7 +372,7 @@ int settings_page_row_top(const SettingsMetrics *m, const SettingsPageRow *rows,
     if (!rows || n <= 0) return y;
     if (index > n) index = n;
     for (int i = 0; i < index; i++)
-        y += settings_kind_height(m, rows[i].kind, rows[i].lines);
+        y += page_row_h(m, rows, i);
     return y;
 }
 
@@ -433,7 +458,7 @@ void settings_page_row_geom(const SettingsMetrics *m, const SettingsPageRow *row
         case SROW_SECTION: {
             int xl = ns_scale(SP_XL, m->dpi);
             g->label.x = m->pad;
-            g->label.y = top + xl;
+            g->label.y = top + section_above(m, rows, index);
             g->label.w = full_w;
             g->label.h = xl;
             g->rule.x = m->pad;
@@ -466,8 +491,10 @@ void settings_page_row_geom(const SettingsMetrics *m, const SettingsPageRow *row
             while (owner >= 0 && (rows[owner].kind == SROW_HINT || rows[owner].kind == SROW_NOTE))
                 owner--;
             int under_wide = owner >= 0 && rows[owner].kind == SROW_WIDE;
-            g->ctrl.x = under_wide ? m->pad : ctrl_x;
-            g->ctrl.w = under_wide ? full_w : ctrl_w;
+            int dx = (owner >= 0 && rows[owner].kind == SROW_CHECK)
+                         ? settings_check_text_dx(m->dpi) : 0;
+            g->ctrl.x = under_wide ? m->pad : ctrl_x + dx;
+            g->ctrl.w = under_wide ? full_w : ctrl_w - dx;
             g->ctrl.y = top;
             g->ctrl.h = lines * ns_scale(SP_LG, m->dpi);
             break;
@@ -491,7 +518,7 @@ static int place_axis(int origin, int extent, int size)
     return pos;
 }
 
-void settings_initial_placement(const SettingsMetrics *m, int page_h,
+void settings_initial_placement(const SettingsMetrics *m,
                                 int work_x, int work_y, int work_w, int work_h,
                                 int nc_w, int nc_h,
                                 int *client_w, int *client_h,
@@ -500,16 +527,15 @@ void settings_initial_placement(const SettingsMetrics *m, int page_h,
     if (!m) return;
 
     int margin  = ns_scale(SP_XL, m->dpi);
-    int target_h = page_h + m->btnbar_h;
     int avail_h = work_h - nc_h - 2 * margin;
-    int ch = target_h < avail_h ? target_h : avail_h;
+    int ch = m->def_h < avail_h ? m->def_h : avail_h;
     if (ch < m->min_h) ch = m->min_h;
     /* The floor never outgrows the work area: capped, the nav list scrolls. */
     if (work_h > 0 && ch > work_h - nc_h) ch = work_h - nc_h;
     if (ch < m->btnbar_h) ch = m->btnbar_h;
 
     int avail_w = work_w - nc_w - 2 * margin;
-    int cw = ns_scale(760, m->dpi);
+    int cw = m->def_w;
     if (avail_w < cw) cw = avail_w;
     if (cw < m->min_w) cw = m->min_w;
     if (work_w > 0 && cw > work_w - nc_w) cw = work_w - nc_w;

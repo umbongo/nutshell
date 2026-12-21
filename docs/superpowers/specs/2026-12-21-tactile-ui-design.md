@@ -166,14 +166,18 @@ The mockup is `settings.png`, Settings option 2.
 
 - **The page title** is `FONT_HEADING`. Below it, its group's name in `text_dim`, for example "Behaviour" over "AI assistant". This replaces today's breadcrumb.
 - **Sections**: a `FONT_TITLE` heading with a hairline `border` rule running from the end of the text to the page's right edge. Every page is grouped into 1 to 4 sections, named for what the user is deciding, for example Context, Display, Permissions and Limits on Behaviour.
-- **One right-aligned label column**, as today, with controls in the column to its right.
-  - Checkboxes move into the control column, their label to the right of the box. Today they are full-width rows.
+  - **Spacing** (measured from `settings.png`, about 38 px at 1x): `SP_MD` above the heading line (`SP_XL` tall) and `SP_XS` below it. The first section straight after the page title keeps `SP_XL` above it, which is the gap the mockup leaves under the page heading.
+- **One right-aligned label column**, as today, with controls in the column to its right. The column is 205 px at 1x (the mockup's) and every label fits it on one line (`test_settings_label_win.c` checks each one, at the default width, at 96 and 144 DPI); where one did not fit it was shortened ("Wheel in full-screen programs", "Thinking in saved chats", "Approval timeout (seconds)", "Keep detail for issue marks, at").
+  - **Combos** are as tall as an edit: `CB_SETITEMHEIGHT(-1)` sets the selection field so the closed box is `SZ_CTRL_H`, at creation and after a DPI change, and the label beside it centres on it.
+  - Checkboxes move into the control column, their label to the right of the box. Today they are full-width rows. A checkbox label ellipsises only on a window narrower than the default width; at the default every label fits.
   - Multi-line edits sit in the control column, and their label aligns with the edit's first line.
 - **Help text under a field**: `FONT_CAPTION`, `text_dim`, in the control column, up to two lines. A field gets a line only when it says something the label does not: a unit, a range, a consequence.
-  - The text is a new short-help string, one sentence of at most about 90 characters, added to the existing `settings_help` table beside its long tooltip text.
+  - Under a checkbox the line starts at the box's text (`SP_XS` + `SZ_CHECK` + `SP_SM` in), not at the column's edge.
+  - The caption's height follows its text: `caption_set_text` sets it and lays the page out again when the line count changes (status lines, verdicts, the privacy host line).
+  - The text is a new short-help string, one sentence of at most about 72 characters (two caption lines at the window's minimum width), added to the existing `settings_help` table beside its long tooltip text.
   - F1 and the tooltips keep the long text.
 - **Rows are no longer one height.** `settings_row_rects` / `settings_page_height` in `src/core/settings_layout.c` learn row kinds: title, section, field, hint, check and wide. Each kind has its own height from the `SP_*` / `SZ_*` grid. The page builder in `settings.c` declares the kind of each row. Core tests cover the heights, the column alignment and the page height for every page.
-- **The window's initial size** still follows the Behaviour page (`settings_initial_placement`), recomputed for the new row heights. The minimum size must still fit the whole navigation list.
+- **The window's initial size** is the mockup's, 880 x 590 client at 1x (`SettingsMetrics.def_w` / `def_h`), whatever the page, capped by the work area (`settings_initial_placement`). A page taller than the viewport scrolls; Behaviour, at 976 px of rows at 96 DPI, does. The minimum size must still fit the whole navigation list; its width is 657 (620 before the label column grew from 168 to 205), so the control column at the minimum is as wide as it was and still holds two caption lines of a short help.
 
 ### Footer
 
