@@ -633,7 +633,7 @@ static void nav_apply_heights(SettingsDlgData *d)
 
 static void nav_invalidate_item(HWND hNav, int idx)
 {
-    RECT r;
+    RECT r = { 0 };
     if (idx >= 0 && SendMessage(hNav, LB_GETITEMRECT, (WPARAM)idx, (LPARAM)&r) != LB_ERR)
         InvalidateRect(hNav, &r, FALSE);
 }
