@@ -10,6 +10,7 @@
 #include "ns_draw.h"
 #include "dll_record.h"
 #include "ns_scale.h"
+#include "ns_tokens.h"
 #include "ns_type.h"
 #include <gdiplus.h>
 #include <math.h>
@@ -170,6 +171,137 @@ void ns_draw_polyline(HDC hdc, const float *xy, int n, COLORREF colour,
     GdipDeleteGraphics(g);
 }
 
+/* ── Key ────────────────────────────────────────────────────────────── */
+
+static NsRect ns_rect_of(const RECT *rc)
+{
+    NsRect r = { rc->left, rc->top, rc->right - rc->left, rc->bottom - rc->top };
+    return r;
+}
+
+static RECT rect_of_ns(NsRect r)
+{
+    RECT rc = { r.x, r.y, r.x + r.w, r.y + r.h };
+    return rc;
+}
+
+/* One key part: a rounded rect, solid or a vertical gradient (top -> bottom),
+ * or a stroke of `stroke_w` px laid inside the rect's edge.  Pixel-exact
+ * (PixelOffsetModeHalf) and clipped to `clip`, the key's whole rect, so
+ * nothing -- not even the anti-aliased fringe -- lands outside it. */
+static void key_part(HDC hdc, const RECT *clip, const RECT *rc, int radius_px,
+                     COLORREF top, COLORREF bottom, int stroke_w)
+{
+    GpGraphics *g = NULL;
+    if (GdipCreateFromHDC(hdc, &g) != 0) return;
+    GdipSetSmoothingMode(g, SmoothingModeAntiAlias);
+    GdipSetPixelOffsetMode(g, PixelOffsetModeHalf);
+    GdipSetClipRectI(g, clip->left, clip->top, clip->right - clip->left,
+                     clip->bottom - clip->top, CombineModeReplace);
+
+    float in = stroke_w > 0 ? (float)stroke_w / 2.0f : 0.0f;
+    float r = (float)radius_px - in;
+    GpPath *path = NULL;
+    GdipCreatePath(FillModeAlternate, &path);
+    build_round_rect_path(path, (float)rc->left + in, (float)rc->top + in,
+                          (float)rc->right - in, (float)rc->bottom - in,
+                          r > 0.0f ? r : 0.0f);
+
+    if (stroke_w > 0) {
+        GpPen *pen = NULL;
+        GdipCreatePen1(argb_of(top, 255), (REAL)stroke_w, UnitPixel, &pen);
+        GdipDrawPath(g, pen, path);
+        GdipDeletePen(pen);
+    } else if (top == bottom || rc->bottom - rc->top < 2) {
+        GpSolidFill *sb = NULL;
+        GdipCreateSolidFill(argb_of(top, 255), &sb);
+        GdipFillPath(g, (GpBrush *)sb, path);
+        GdipDeleteBrush((GpBrush *)sb);
+    } else {
+        GpRect gr = { rc->left, rc->top, rc->right - rc->left,
+                      rc->bottom - rc->top };
+        GpLineGradient *lb = NULL;
+        if (GdipCreateLineBrushFromRectI(&gr, argb_of(top, 255),
+                                         argb_of(bottom, 255),
+                                         LinearGradientModeVertical,
+                                         WrapModeTileFlipXY, &lb) == 0) {
+            GdipFillPath(g, (GpBrush *)lb, path);
+            GdipDeleteBrush((GpBrush *)lb);
+        }
+    }
+    GdipDeletePath(path);
+    GdipDeleteGraphics(g);
+}
+
+void ns_draw_key(HDC hdc, const RECT *rc, const ThemeTokens *tokens,
+                 const ThemeSurface *surface, NsKeyKind kind,
+                 unsigned int on_colour, NsKeyState state, int focused,
+                 const char *label, HFONT font, int dpi)
+{
+    if (!hdc || !rc || !tokens || !surface) return;
+
+    NsKeyColours c;
+    if (state == NS_KEY_DISABLED)
+        ns_key_disabled_colours(tokens, &c);
+    else if (kind == NS_KEY_KIND_ICON)
+        ns_key_icon_colours(surface, on_colour, tokens->is_dark, state, &c);
+    else
+        ns_key_colours(surface, on_colour, tokens->is_dark, state, &c);
+
+    NsKeyGeom geo;
+    ns_key_geom(ns_rect_of(rc), dpi, state, &geo);
+    RECT face = rect_of_ns(geo.face);
+    if (face.bottom <= face.top || face.right <= face.left) return;
+
+    int radius = ns_scale(R_CTRL, dpi);
+    if (radius > (face.bottom - face.top) / 2)
+        radius = (face.bottom - face.top) / 2;
+
+    /* Shadow, then lip: each a rounded rect that reaches up under the face,
+     * so only the band below the face shows. */
+    if (geo.shadow.h > 0) {
+        RECT sh = face;
+        sh.bottom = geo.shadow.y + geo.shadow.h;
+        key_part(hdc, rc, &sh, radius, NS_CR(c.shadow), NS_CR(c.shadow), 0);
+    }
+    if (geo.lip.h > 0) {
+        RECT lp = face;
+        lp.bottom = geo.lip.y + geo.lip.h;
+        key_part(hdc, rc, &lp, radius, NS_CR(c.lip), NS_CR(c.lip), 0);
+    }
+
+    key_part(hdc, rc, &face, radius, NS_CR(c.face_top), NS_CR(c.face_bottom), 0);
+
+    if (state == NS_KEY_DISABLED) {
+        if (c.has_border)
+            key_part(hdc, rc, &face, radius, NS_CR(c.border), NS_CR(c.border),
+                     STROKE_HAIRLINE);
+    } else if (face.right - face.left > 2 * radius) {
+        RECT hl = { face.left + radius, face.top,
+                    face.right - radius, face.top + STROKE_HAIRLINE };
+        HBRUSH hb = CreateSolidBrush(NS_CR(c.highlight));
+        FillRect(hdc, &hl, hb);
+        DeleteObject(hb);
+    }
+
+    if (label && *label) {
+        HFONT old_font = font ? (HFONT)SelectObject(hdc, font) : NULL;
+        int old_bk = SetBkMode(hdc, TRANSPARENT);
+        COLORREF old_tc = SetTextColor(hdc, NS_CR(c.label));
+
+        draw_utf8_text(hdc, &face, label,
+                      DT_CENTER | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX);
+
+        SetBkMode(hdc, old_bk);
+        SetTextColor(hdc, old_tc);
+        if (old_font) SelectObject(hdc, old_font);
+    }
+
+    if (focused)   /* a STROKE_RULE ring on the face edge, inside the rect */
+        key_part(hdc, rc, &face, radius, NS_CR(tokens->focus),
+                 NS_CR(tokens->focus), STROKE_RULE);
+}
+
 /* ── Button ─────────────────────────────────────────────────────────── */
 
 void ns_draw_button(HDC hdc, const RECT *rc, const ThemeSurface *surface,
@@ -178,38 +310,17 @@ void ns_draw_button(HDC hdc, const RECT *rc, const ThemeSurface *surface,
 {
     if (!hdc || !rc || !surface) return;
 
-    unsigned int fill_rgb;
+    NsKeyState ks;
     switch (state) {
-    case NS_BTN_HOVER:    fill_rgb = surface->hover;    break;
-    case NS_BTN_PRESSED:  fill_rgb = surface->pressed;  break;
-    case NS_BTN_DISABLED: fill_rgb = surface->disabled; break;
+    case NS_BTN_HOVER:    ks = NS_KEY_HOVER;    break;
+    case NS_BTN_PRESSED:  ks = NS_KEY_PRESSED;  break;
+    case NS_BTN_DISABLED: ks = NS_KEY_DISABLED; break;
     case NS_BTN_REST:
-    default:              fill_rgb = surface->base;     break;
+    default:              ks = NS_KEY_REST;     break;
     }
-
-    int radius = ns_scale(R_CTRL, dpi);
-    COLORREF fill_cr = NS_CR(fill_rgb);
-    ns_draw_round_fill(hdc, rc, radius, fill_cr, 255);
-
-    COLORREF label_cr = NS_CR(surface->label);
-    if (state == NS_BTN_DISABLED)
-        label_cr = rgb_alpha(label_cr, fill_cr, 0.5f);
-
-    if (label && *label) {
-        HFONT old_font = font ? (HFONT)SelectObject(hdc, font) : NULL;
-        int old_bk = SetBkMode(hdc, TRANSPARENT);
-        COLORREF old_tc = SetTextColor(hdc, label_cr);
-
-        draw_utf8_text(hdc, rc, label,
-                      DT_CENTER | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX);
-
-        SetBkMode(hdc, old_bk);
-        SetTextColor(hdc, old_tc);
-        if (old_font) SelectObject(hdc, old_font);
-    }
-
-    if (focused)
-        ns_draw_focus_ring(hdc, rc, NS_CR(surface->label), dpi);
+    const ThemeTokens *tok = ns_tokens();
+    ns_draw_key(hdc, rc, tok, surface, NS_KEY_KIND_TEXT, tok->bg_primary.base,
+                ks, focused, label, font, dpi);
 }
 
 /* ── Icon + label ───────────────────────────────────────────────────── */
@@ -293,66 +404,6 @@ void ns_draw_chip(HDC hdc, const RECT *rc, COLORREF bg, COLORREF fg,
     SetTextColor(hdc, old_tc);
     if (oldfont) SelectObject(hdc, oldfont);
 }
-
-/* ── Segmented control ─────────────────────────────────────────────── */
-
-void ns_draw_segmented(HDC hdc, const NsRect seg[2],
-                       const char *const labels[2], int selected,
-                       int selected_is_warning, const ThemeTokens *tokens,
-                       const int hover_state[2], HFONT font, int dpi)
-{
-    if (!hdc || !seg || !labels || !tokens) return;
-
-    RECT outer;
-    outer.left   = seg[0].x < seg[1].x ? seg[0].x : seg[1].x;
-    outer.top    = seg[0].y < seg[1].y ? seg[0].y : seg[1].y;
-    outer.right  = (seg[0].x + seg[0].w > seg[1].x + seg[1].w)
-                 ? seg[0].x + seg[0].w : seg[1].x + seg[1].w;
-    outer.bottom = (seg[0].y + seg[0].h > seg[1].y + seg[1].h)
-                 ? seg[0].y + seg[0].h : seg[1].y + seg[1].h;
-
-    int radius = ns_scale(R_CTRL, dpi);
-    ns_draw_round_stroke(hdc, &outer, radius, NS_CR(tokens->border),
-                         STROKE_HAIRLINE);
-
-    HFONT old_font = font ? (HFONT)SelectObject(hdc, font) : NULL;
-    int old_bk = SetBkMode(hdc, TRANSPARENT);
-
-    for (int i = 0; i < 2; i++) {
-        RECT rc = { seg[i].x, seg[i].y, seg[i].x + seg[i].w, seg[i].y + seg[i].h };
-        int is_selected = (i == selected);
-
-        COLORREF fill_cr;
-        COLORREF label_cr;
-        if (is_selected) {
-            fill_cr = selected_is_warning ? NS_CR(tokens->warning.base)
-                                          : NS_CR(tokens->raised.base);
-            label_cr = selected_is_warning ? NS_CR(tokens->warning.label)
-                                           : NS_CR(tokens->text_main);
-        } else {
-            fill_cr = (hover_state && hover_state[i] == NS_BTN_HOVER)
-                    ? NS_CR(tokens->bg_secondary.hover)
-                    : NS_CR(tokens->bg_secondary.base);
-            label_cr = NS_CR(tokens->text_dim);
-        }
-        ns_draw_round_fill(hdc, &rc, radius, fill_cr, 255);
-
-        COLORREF old_tc = SetTextColor(hdc, label_cr);
-        draw_utf8_text(hdc, &rc, labels[i],
-                      DT_CENTER | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX);
-        SetTextColor(hdc, old_tc);
-    }
-
-    SetBkMode(hdc, old_bk);
-    if (old_font) SelectObject(hdc, old_font);
-
-    /* Re-stroke the border on top so the segment fills never bleed over
-     * the outer edge (rounded corners of each segment can slightly
-     * overpaint it). */
-    ns_draw_round_stroke(hdc, &outer, radius, NS_CR(tokens->border),
-                         STROKE_HAIRLINE);
-}
-
 
 /* ── Command policy control ─────────────────────────────────────────── */
 

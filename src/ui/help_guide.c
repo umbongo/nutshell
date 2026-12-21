@@ -430,7 +430,7 @@ static LRESULT CALLBACK HelpGuideWndProc(HWND hwnd, UINT msg,
         int dpi = get_window_dpi(hwnd);
 
         int margin = ns_scale(12, dpi);
-        int btn_h  = ns_scale(25, dpi);
+        int btn_h  = ns_scale(25, dpi) + ns_key_depth(dpi);   /* face + lip + shadow */
         int btn_w  = ns_scale(75, dpi);
         int edit_w = cw - 2 * margin - CSB_WIDTH;
         int edit_h = ch - 3 * margin - btn_h;

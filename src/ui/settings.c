@@ -708,10 +708,10 @@ static void relayout(HWND hwnd, SettingsDlgData *d)
 
     int by = buttons.y + (buttons.h - m.btn_h) / 2;
     int cancel_x = buttons.x + buttons.w - m.pad - m.btn_w;
-    SetWindowPos(d->hBtnCancel, NULL, cancel_x, by, m.btn_w, m.btn_h,
+    SetWindowPos(d->hBtnCancel, NULL, cancel_x, by, m.btn_w, m.btn_h + ns_key_depth(d->dpi),
                  SWP_NOZORDER | SWP_NOACTIVATE);
     int ok_x = cancel_x - m.gap - m.btn_w;
-    SetWindowPos(d->hBtnOK, NULL, ok_x, by, m.btn_w, m.btn_h,
+    SetWindowPos(d->hBtnOK, NULL, ok_x, by, m.btn_w, m.btn_h + ns_key_depth(d->dpi),
                  SWP_NOZORDER | SWP_NOACTIVATE);
 
     int fh = ns_scale(16, m.dpi);

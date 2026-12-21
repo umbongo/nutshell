@@ -88,7 +88,9 @@ static inline int themed_button_is_hot(HWND hwnd)
 }
 
 /*
- * Draw a themed owner-draw button through ns_draw_button().
+ * Draw a themed owner-draw button through ns_draw_button() (a tactile key: the
+ * lip and shadow are inside rcItem, so size the window ns_key_depth(dpi)
+ * taller than the face you want).
  *   dis       — DRAWITEMSTRUCT from WM_DRAWITEM
  *   theme     — active ThemeColors (only bg_primary, for corner clearing)
  *   is_primary — 1 for accent-coloured (Save, Connect, Send),
@@ -112,7 +114,7 @@ static inline void draw_themed_button(LPDRAWITEMSTRUCT dis,
     themed_button_track_hover(dis->hwndItem);
 
     const ThemeSurface *surface = is_primary ? &ns_tokens()->accent
-                                              : &ns_tokens()->bg_secondary;
+                                              : &ns_tokens()->raised;
 
     NsBtnState state;
     if (dis->itemState & ODS_DISABLED)

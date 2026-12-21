@@ -746,6 +746,15 @@ static INT_PTR CALLBACK SessMgrDlgProc(HWND hwnd, UINT msg,
                     LONG style = GetWindowLong(hBtn, GWL_STYLE);
                     style = (style & ~(BS_DEFPUSHBUTTON | BS_PUSHBUTTON)) | BS_OWNERDRAW;
                     SetWindowLong(hBtn, GWL_STYLE, style);
+                    /* A key's lip and shadow live inside its rect: grow the
+                     * window by the depth so the face keeps its height. */
+                    RECT brc;
+                    GetWindowRect(hBtn, &brc);
+                    MapWindowPoints(NULL, hwnd, (POINT *)&brc, 2);
+                    SetWindowPos(hBtn, NULL, 0, 0, brc.right - brc.left,
+                                 brc.bottom - brc.top
+                                     + ns_key_depth(get_window_dpi(hwnd)),
+                                 SWP_NOMOVE | SWP_NOZORDER | SWP_NOACTIVATE);
                     InvalidateRect(hBtn, NULL, TRUE);
                 }
             }

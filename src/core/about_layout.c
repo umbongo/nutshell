@@ -1,6 +1,7 @@
 #include "about_layout.h"
 #include "ns_scale.h"
 #include "ns_type.h"
+#include "ns_key.h"
 
 static int clamp0(int v) { return v < 0 ? 0 : v; }
 
@@ -60,7 +61,7 @@ void about_layout_compute(AboutLayout *out, int dpi, int icon_px,
     y += deps_h + gap_button;
 
     out->button.w = ns_scale(SZ_BTN_MIN_W, dpi);
-    out->button.h = ns_scale(SZ_CTRL_H, dpi);
+    out->button.h = ns_scale(SZ_CTRL_H, dpi) + ns_key_depth(dpi);   /* face + lip + shadow */
     out->button.x = (cw - out->button.w) / 2;
     out->button.y = y;
 

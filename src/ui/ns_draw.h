@@ -17,6 +17,7 @@
 #include <windows.h>
 #include "ui_theme.h"
 #include "icons.h"
+#include "ns_key.h"
 
 /* Blend `fg` toward `bg` by `alpha` (0.0 = bg, 1.0 = fg).
  * Clamps to [0, 1].  Used to tint chip backgrounds against the
@@ -66,13 +67,31 @@ typedef enum {
     NS_BTN_DISABLED
 } NsBtnState;
 
-/* A themed button: fill from surface->base/hover/pressed/disabled per
- * `state`, label in surface->label (blended toward the fill when
- * disabled), corner radius ns_scale(R_CTRL, dpi), and a focus ring
- * (ns_draw_focus_ring) when `focused`. `label` is UTF-8, may be NULL. */
+/* A themed button: a tactile key (ns_draw_key) on `surface`, sitting on
+ * tokens->bg_primary.  Rest/hover/pressed/disabled map to the key states.  The
+ * key's lip and shadow are inside `rc`, so a caller grows its rect by
+ * ns_key_depth(dpi) to keep the face's height.  `label` is UTF-8, may be NULL. */
 void ns_draw_button(HDC hdc, const RECT *rc, const ThemeSurface *surface,
                      NsBtnState state, int focused, const char *label,
                      HFONT font, int dpi);
+
+typedef enum {
+    NS_KEY_KIND_TEXT = 0,   /* colours from ns_key_colours (4.5:1 label) */
+    NS_KEY_KIND_ICON        /* colours from ns_key_icon_colours (3:1 glyph) */
+} NsKeyKind;
+
+/* A tactile key (spec 2026-12-21-tactile-ui-design.md s1): a gradient face
+ * clipped to its rounded rect, a 1 px highlight, the lip and the shadow, all
+ * inside `rc` (geometry from ns_key_geom).  `on_colour` is the 0x00RRGGBB the
+ * key sits on.  PRESSED and LATCHED sink the face one lip lower; DISABLED is
+ * always ns_key_disabled_colours(tokens), border included.  `focused` draws a
+ * STROKE_RULE ring in tokens->focus on the face's edge.  `label` (UTF-8, may
+ * be NULL) is centred on the face; an icon key passes NULL and draws its glyph
+ * on the face from ns_key_geom(). */
+void ns_draw_key(HDC hdc, const RECT *rc, const ThemeTokens *tokens,
+                 const ThemeSurface *surface, NsKeyKind kind,
+                 unsigned int on_colour, NsKeyState state, int focused,
+                 const char *label, HFONT font, int dpi);
 
 /* An icon followed by a label: icon at SZ_ICON on the left, SP_SM gap,
  * label vertically centred in the rest of `rc`. `label` may be NULL to
@@ -88,20 +107,6 @@ void ns_draw_separator(HDC hdc, int x1, int x2, int y, COLORREF colour);
  * the header instead of re-typedef'd so callers that already include
  * ns_layout.h (or ai_panel_layout.h, which pulls it in) don't collide. */
 #include "ns_layout.h"
-
-/* A two-segment "segmented control" that reads as one piece: an outer
- * `border` stroke at R_CTRL radius around both segments together, the
- * selected segment filled `raised.base` with `text_main` label text (or,
- * when `selected_is_warning`, `warning.base` fill with `warning.label`
- * text -- used for a permissive/dangerous selection the user should
- * notice), the other segment unfilled with `text_dim` text. `hover_state`
- * is an NsBtnState (NS_BTN_REST/HOVER/PRESSED) per segment; hovering the
- * unselected segment lightens it via the surface's `.hover`. `seg`/`labels`
- * are indexed 0/1 left-to-right; `font` draws both labels. */
-void ns_draw_segmented(HDC hdc, const NsRect seg[2],
-                       const char *const labels[2], int selected,
-                       int selected_is_warning, const ThemeTokens *tokens,
-                       const int hover_state[2], HFONT font, int dpi);
 
 /* The AI status line's policy pill: four touching cells (Read / Unknown /
  * Write / Critical, or R / U / W / C when `compact`), laid out by

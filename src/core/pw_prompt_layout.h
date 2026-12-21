@@ -10,6 +10,7 @@
 /* One layout for WM_CREATE and the frame size. */
 typedef struct {
     int pad, gap, ctlh, fw, bw, texth;
+    int btnh;   /* button window height: ctlh face + the key depth */
     int y_text, y_label, y_detail, y_edit, y_save, y_btn;
     int client_h;
 } PwLayout;
