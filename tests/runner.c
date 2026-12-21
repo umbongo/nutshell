@@ -5229,6 +5229,7 @@ int test_ns_key_hover_uses_surface_hover(void);
 int test_ns_key_disabled_is_flat(void);
 int test_ns_key_surface_from_steps_away_from_label(void);
 int test_ns_key_latched_cell_label_contrast(void);
+int test_ns_key_focus_ring_contrast(void);
 int test_ns_key_fit_failure_uses_best_attempt(void);
 int test_ns_key_hover_is_visible_everywhere(void);
 int test_ns_key_face_hue_not_shifted_by_clamping(void);
@@ -11198,6 +11199,7 @@ int main(void) {
     failed += test_ns_key_disabled_is_flat();
     failed += test_ns_key_surface_from_steps_away_from_label();
     failed += test_ns_key_latched_cell_label_contrast();
+    failed += test_ns_key_focus_ring_contrast();
     failed += test_ns_key_fit_failure_uses_best_attempt();
     failed += test_ns_key_hover_is_visible_everywhere();
     failed += test_ns_key_face_hue_not_shifted_by_clamping();

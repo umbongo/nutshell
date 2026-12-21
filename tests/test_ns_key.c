@@ -694,3 +694,32 @@ int test_ns_key_surface_from_steps_away_from_label(void)
     ASSERT_TRUE(theme_contrast(s.label, s.pressed) >= theme_contrast(s.label, s.base) - 0.001);
     TEST_END();
 }
+
+int test_ns_key_focus_ring_contrast(void)
+{
+    TEST_BEGIN();
+    int kept = 0, swapped = 0;
+    for (int th = 0; th < NUM_UI_THEMES; th++) {
+        ThemeTokens t;
+        Surf sv[16];
+        ThemeSurface store[6];
+        ui_theme_resolve(ui_theme_get(th), &t);
+        int n = collect_with_cells(&t, sv, store);
+        for (int i = 0; i < n; i++) {
+            for (int st = NS_KEY_REST; st <= NS_KEY_LATCHED; st++) {
+                NsKeyColours c;
+                colours(&sv[i], &t, (NsKeyState)st, &c);
+                unsigned int ring = ns_key_focus_colour(&t, &c);
+                double a = theme_contrast(ring, c.face_top);
+                double b = theme_contrast(ring, c.face_bottom);
+                if (a < 3.0 || b < 3.0)
+                    printf("  theme %d %s state %d: ring %.2f / %.2f\n", th, sv[i].name, st, a, b);
+                ASSERT_TRUE(a >= 3.0 && b >= 3.0);
+                if (ring == t.focus) kept++; else swapped++;
+            }
+        }
+    }
+    printf("  focus ring: tokens->focus kept %d times, label used %d times\n", kept, swapped);
+    ASSERT_TRUE(swapped > 0);   /* the accent key really needs the fallback */
+    TEST_END();
+}

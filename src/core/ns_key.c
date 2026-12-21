@@ -244,3 +244,11 @@ unsigned int ns_key_latched_cell_face(const ThemeTokens *tok, unsigned int inten
 {
     return theme_blend(tok->raised.base, intent, 0.30);
 }
+
+unsigned int ns_key_focus_colour(const ThemeTokens *tok, const NsKeyColours *c)
+{
+    if (theme_contrast(tok->focus, c->face_top) >= 3.0 &&
+        theme_contrast(tok->focus, c->face_bottom) >= 3.0)
+        return tok->focus;
+    return c->label;
+}

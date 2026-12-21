@@ -300,6 +300,18 @@ static int is_combo_class(HWND h)
     return _stricmp(cls, "ComboBox") == 0;
 }
 
+/* An owner-drawn button is a tactile key: its window includes the lip and
+ * shadow, so it is ns_key_depth() taller than the control it sits beside
+ * and its face lines up with that control. */
+static int is_key_button(HWND h)
+{
+    char cls[32];
+    if (!h) return 0;
+    GetClassNameA(h, cls, (int)sizeof(cls));
+    return _stricmp(cls, "Button") == 0 &&
+           (GetWindowLongA(h, GWL_STYLE) & BS_TYPEMASK) == BS_OWNERDRAW;
+}
+
 /* EnumChildWindows callback: send WM_SETFONT to every child control. */
 static BOOL CALLBACK SetFontProc(HWND hChild, LPARAM lParam)
 {
@@ -609,7 +621,7 @@ static void relayout_page(SettingsDlgData *d, const SettingsMetrics *m,
 
         if (c->hExtra2) {
             SettingsRect r2 = g.extra2;
-            r2.h = crc.h;
+            r2.h = crc.h + (is_key_button(c->hExtra2) ? ns_key_depth(m->dpi) : 0);
             SetWindowPos(c->hExtra2, NULL, r2.x, r2.y, r2.w, r2.h,
                          SWP_NOZORDER | SWP_NOACTIVATE);
             ShowWindow(c->hExtra2, SW_SHOW);
@@ -620,6 +632,8 @@ static void relayout_page(SettingsDlgData *d, const SettingsMetrics *m,
             erc.h = crc.h;
             if (is_combo_class(c->hExtra))
                 erc.h = m->ctrl_h + ns_scale(200, m->dpi);
+            else if (is_key_button(c->hExtra))
+                erc.h += ns_key_depth(m->dpi);
             SetWindowPos(c->hExtra, NULL, erc.x, erc.y, erc.w, erc.h,
                          SWP_NOZORDER | SWP_NOACTIVATE);
             ShowWindow(c->hExtra, c->extra_off ? SW_HIDE : SW_SHOW);
@@ -633,6 +647,8 @@ static void relayout_page(SettingsDlgData *d, const SettingsMetrics *m,
 
         if (is_combo_class(c->hCtrl))
             crc.h = m->ctrl_h + ns_scale(200, m->dpi);
+        else if (is_key_button(c->hCtrl))
+            crc.h += ns_key_depth(m->dpi);
 
         if (c->hLabel) {
             SetWindowPos(c->hLabel, NULL, lrc.x, lrc.y, lrc.w, lrc.h,

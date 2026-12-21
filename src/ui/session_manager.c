@@ -52,6 +52,17 @@ static const struct { int ctl; ProfileHelpId help; } k_help_map[] = {
 };
 #define N_HELP_MAP ((int)(sizeof(k_help_map) / sizeof(k_help_map[0])))
 
+/* Posted by WM_DPICHANGED: re-fit the keys once the default processing (which
+ * rescales the dialog's children) has run. */
+#define SM_REFIT_KEYS (WM_APP + 1)
+
+/* The buttons drawn as tactile keys. */
+static const int k_key_ids[] = {
+    IDC_BTN_NEW, IDC_BTN_EDIT, IDC_BTN_DELETE,
+    IDC_BTN_SAVE, IDC_BTN_BROWSE_KEY, IDOK, IDCANCEL
+};
+#define N_KEY_IDS ((int)(sizeof(k_key_ids) / sizeof(k_key_ids[0])))
+
 /* ---- Internal state passed through GWLP_USERDATA ---- */
 
 typedef struct {
@@ -69,6 +80,7 @@ typedef struct {
     HWND        hTip;         /* the help tip (ns_tip), hover and F1 */
     HWND        tip_focus;    /* the control whose F1 help is showing, or NULL */
     ProfileKind last_kind;    /* ProfileKind the Type combo showed before the current change */
+    int         key_face96[8]; /* each key's face height at 96 DPI (see sm_fit_keys) */
 
     /* Shell combo (IDC_EDIT_SHELL): row 0 is always "Automatic (...)",
      * stored command "" (index 0 of shell_cmd is unused/empty); rows 1..n
@@ -669,6 +681,25 @@ static void help_pop_show(HWND hwnd, SessMgrState *st)
     }
 }
 
+/* A key's lip and shadow live inside its rect, so its window is the face
+ * plus ns_key_depth().  Set each key's height from its recorded 96-DPI face
+ * height at the current DPI: absolute, so refitting never compounds. */
+static void sm_fit_keys(HWND hwnd, const SessMgrState *st)
+{
+    int dpi = get_window_dpi(hwnd);
+    if (dpi <= 0) dpi = 96;
+    for (int i = 0; i < N_KEY_IDS; i++) {
+        HWND hBtn = GetDlgItem(hwnd, k_key_ids[i]);
+        if (!hBtn || st->key_face96[i] <= 0) continue;
+        RECT brc;
+        GetWindowRect(hBtn, &brc);
+        SetWindowPos(hBtn, NULL, 0, 0, brc.right - brc.left,
+                     ns_scale(st->key_face96[i], dpi) + ns_key_depth(dpi),
+                     SWP_NOMOVE | SWP_NOZORDER | SWP_NOACTIVATE);
+        InvalidateRect(hBtn, NULL, TRUE);
+    }
+}
+
 static INT_PTR CALLBACK SessMgrDlgProc(HWND hwnd, UINT msg,
                                         WPARAM wParam, LPARAM lParam)
 {
@@ -736,28 +767,20 @@ static INT_PTR CALLBACK SessMgrDlgProc(HWND hwnd, UINT msg,
             themed_apply_borders(hwnd, st->theme);
 
             /* Convert buttons to owner-drawn */
-            static const int btn_ids[] = {
-                IDC_BTN_NEW, IDC_BTN_EDIT, IDC_BTN_DELETE,
-                IDC_BTN_SAVE, IDC_BTN_BROWSE_KEY, IDOK, IDCANCEL
-            };
-            for (int i = 0; i < (int)(sizeof(btn_ids)/sizeof(btn_ids[0])); i++) {
-                HWND hBtn = GetDlgItem(hwnd, btn_ids[i]);
+            int init_dpi = get_window_dpi(hwnd);
+            if (init_dpi <= 0) init_dpi = 96;
+            for (int i = 0; i < N_KEY_IDS; i++) {
+                HWND hBtn = GetDlgItem(hwnd, k_key_ids[i]);
                 if (hBtn) {
                     LONG style = GetWindowLong(hBtn, GWL_STYLE);
                     style = (style & ~(BS_DEFPUSHBUTTON | BS_PUSHBUTTON)) | BS_OWNERDRAW;
                     SetWindowLong(hBtn, GWL_STYLE, style);
-                    /* A key's lip and shadow live inside its rect: grow the
-                     * window by the depth so the face keeps its height. */
                     RECT brc;
                     GetWindowRect(hBtn, &brc);
-                    MapWindowPoints(NULL, hwnd, (POINT *)&brc, 2);
-                    SetWindowPos(hBtn, NULL, 0, 0, brc.right - brc.left,
-                                 brc.bottom - brc.top
-                                     + ns_key_depth(get_window_dpi(hwnd)),
-                                 SWP_NOMOVE | SWP_NOZORDER | SWP_NOACTIVATE);
-                    InvalidateRect(hBtn, NULL, TRUE);
+                    st->key_face96[i] = (brc.bottom - brc.top) * 96 / init_dpi;
                 }
             }
+            sm_fit_keys(hwnd, st);
         }
 
         /* Apply configured font at UI size to all child controls.
@@ -1293,6 +1316,15 @@ static INT_PTR CALLBACK SessMgrDlgProc(HWND hwnd, UINT msg,
             return (INT_PTR)st->hBrBgSecondary;
         }
         break;
+
+    case WM_DPICHANGED:
+        /* Default processing rescales the children; refit the keys after it. */
+        PostMessage(hwnd, SM_REFIT_KEYS, 0, 0);
+        break;
+
+    case SM_REFIT_KEYS:
+        if (st) sm_fit_keys(hwnd, st);
+        return TRUE;
 
     case WM_MOVE:
         /* The F1 help is a screen-anchored pop-up: it does not follow. */

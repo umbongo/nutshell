@@ -106,4 +106,10 @@ void ns_key_surface_with_label(unsigned int base, unsigned int label,
  * every theme (test_ns_key_latched_cell_label_contrast). */
 unsigned int ns_key_latched_cell_face(const ThemeTokens *tok, unsigned int intent);
 
+/* The keyboard-focus ring colour on a key drawn with `c`: tok->focus when it
+ * reaches 3:1 (WCAG 1.4.11) against both ends of the face, else c->label,
+ * which reaches 4.5:1 on both ends.  tok->focus is the accent on every
+ * theme, so it would vanish on an accent key. */
+unsigned int ns_key_focus_colour(const ThemeTokens *tok, const NsKeyColours *c);
+
 #endif

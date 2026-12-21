@@ -6,6 +6,7 @@
 #ifdef _WIN32
 
 #include <windows.h>
+#include <math.h>
 #include "test_framework.h"
 #include "ns_draw.h"
 #include "ns_key.h"
@@ -18,6 +19,24 @@
 #define BG_CR RGB(1, 2, 3)
 
 static COLORREF px(HDC dc, int x, int y) { return GetPixel(dc, x, y); }
+
+/* WCAG relative luminance of a COLORREF, and the contrast ratio of two. */
+static double chan(int v)
+{
+    double c = (double)v / 255.0;
+    return c <= 0.03928 ? c / 12.92 : pow((c + 0.055) / 1.055, 2.4);
+}
+static double lum(COLORREF c)
+{
+    return 0.2126 * chan(GetRValue(c)) + 0.7152 * chan(GetGValue(c)) +
+           0.0722 * chan(GetBValue(c));
+}
+static double contrast(COLORREF a, COLORREF b)
+{
+    double la = lum(a), lb = lum(b);
+    if (la < lb) { double t = la; la = lb; lb = t; }
+    return (la + 0.05) / (lb + 0.05);
+}
 
 int test_ns_draw_key_win_lip_pressed_and_disabled(void)
 {
@@ -52,6 +71,9 @@ int test_ns_draw_key_win_lip_pressed_and_disabled(void)
     ASSERT_TRUE(px(dc, mx, key.top + face_h) != BG_CR);              /* lip */
     ASSERT_TRUE(px(dc, mx, key.top + face_h + lip) != BG_CR);        /* shadow */
     ASSERT_TRUE(px(dc, mx, key.top + face_h) != px(dc, mx, key.top + face_h - 1));
+    /* The gradient runs top (lighter) to bottom at rest; the top row of the
+     * face is the highlight, so sample one row in. */
+    ASSERT_TRUE(lum(px(dc, mx, key.top + 2)) > lum(px(dc, mx, key.top + face_h - 2)));
     /* Nothing is painted outside the rect. */
     ASSERT_EQ((int)px(dc, mx, key.top - 1), (int)BG_CR);
     ASSERT_EQ((int)px(dc, mx, key.bottom), (int)BG_CR);
@@ -66,6 +88,9 @@ int test_ns_draw_key_win_lip_pressed_and_disabled(void)
     for (int y = key.top; y < key.top + lip; y++)
         ASSERT_EQ((int)px(dc, mx, y), (int)BG_CR);
     ASSERT_TRUE(px(dc, mx, key.top + lip) != BG_CR);
+    /* ...and the gradient is turned over: darker at the top. */
+    ASSERT_TRUE(lum(px(dc, mx, key.top + lip + 2)) <
+                lum(px(dc, mx, key.top + lip + face_h - 2)));
     ASSERT_TRUE(px(dc, mx, key.bottom - 1 - (depth - lip)) != BG_CR);
     ASSERT_EQ((int)px(dc, mx, key.bottom - 1), (int)BG_CR);
 
@@ -74,7 +99,22 @@ int test_ns_draw_key_win_lip_pressed_and_disabled(void)
     ns_draw_key(dc, &key, tk, &tk->accent, NS_KEY_KIND_TEXT, tk->bg_primary.base,
                 NS_KEY_DISABLED, 0, NULL, NULL, dpi);
     ASSERT_TRUE(px(dc, mx, key.top + face_h / 2) != BG_CR);
+    ASSERT_EQ((int)px(dc, mx, key.top + face_h), (int)BG_CR);      /* first row below the face */
     ASSERT_EQ((int)px(dc, mx, key.top + face_h + 1), (int)BG_CR);
+
+    /* A focused accent key: tokens->focus is the accent, so the ring must
+     * come from the fallback and still stand 3:1 off the face. */
+    FillRect(dc, &all, bg);
+    ns_draw_key(dc, &key, tk, &tk->accent, NS_KEY_KIND_TEXT, tk->bg_primary.base,
+                NS_KEY_REST, 1, NULL, NULL, dpi);
+    {
+        COLORREF ring = px(dc, mx, key.top);
+        COLORREF inside = px(dc, mx, key.top + STROKE_RULE + 2);
+        COLORREF below = px(dc, mx, key.top + face_h - 1 - STROKE_RULE - 2);
+        ASSERT_TRUE(contrast(ring, inside) >= 3.0);
+        ASSERT_TRUE(contrast(ring, below) >= 3.0);
+        ASSERT_TRUE(px(dc, mx, key.top + face_h - 1) == ring);       /* the ring is on the bottom edge too */
+    }
 
     /* The ns_draw_button wrapper draws the same key. */
     FillRect(dc, &all, bg);

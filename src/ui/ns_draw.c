@@ -173,12 +173,6 @@ void ns_draw_polyline(HDC hdc, const float *xy, int n, COLORREF colour,
 
 /* ── Key ────────────────────────────────────────────────────────────── */
 
-static NsRect ns_rect_of(const RECT *rc)
-{
-    NsRect r = { rc->left, rc->top, rc->right - rc->left, rc->bottom - rc->top };
-    return r;
-}
-
 static RECT rect_of_ns(NsRect r)
 {
     RECT rc = { r.x, r.y, r.x + r.w, r.y + r.h };
@@ -186,19 +180,12 @@ static RECT rect_of_ns(NsRect r)
 }
 
 /* One key part: a rounded rect, solid or a vertical gradient (top -> bottom),
- * or a stroke of `stroke_w` px laid inside the rect's edge.  Pixel-exact
- * (PixelOffsetModeHalf) and clipped to `clip`, the key's whole rect, so
+ * or a stroke of `stroke_w` px laid inside the rect's edge, on `g`, which is
+ * set up pixel-exact (PixelOffsetModeHalf) and clipped to the key's rect, so
  * nothing -- not even the anti-aliased fringe -- lands outside it. */
-static void key_part(HDC hdc, const RECT *clip, const RECT *rc, int radius_px,
+static void key_part(GpGraphics *g, const RECT *rc, int radius_px,
                      COLORREF top, COLORREF bottom, int stroke_w)
 {
-    GpGraphics *g = NULL;
-    if (GdipCreateFromHDC(hdc, &g) != 0) return;
-    GdipSetSmoothingMode(g, SmoothingModeAntiAlias);
-    GdipSetPixelOffsetMode(g, PixelOffsetModeHalf);
-    GdipSetClipRectI(g, clip->left, clip->top, clip->right - clip->left,
-                     clip->bottom - clip->top, CombineModeReplace);
-
     float in = stroke_w > 0 ? (float)stroke_w / 2.0f : 0.0f;
     float r = (float)radius_px - in;
     GpPath *path = NULL;
@@ -230,7 +217,81 @@ static void key_part(HDC hdc, const RECT *clip, const RECT *rc, int radius_px,
         }
     }
     GdipDeletePath(path);
-    GdipDeleteGraphics(g);
+}
+
+/* The key proper, painted at the origin of `hdc` (a memory DC the size of
+ * the key's rect, which already holds the background). */
+static void key_paint(HDC hdc, int w, int h, const ThemeTokens *tokens,
+                      NsKeyColours *c, const NsKeyGeom *geo, NsKeyState state,
+                      int focused, const char *label, HFONT font, int radius)
+{
+    RECT whole = { 0, 0, w, h };
+    RECT face = rect_of_ns(geo->face);
+
+    GpGraphics *g = NULL;
+    if (GdipCreateFromHDC(hdc, &g) == 0) {
+        GdipSetSmoothingMode(g, SmoothingModeAntiAlias);
+        GdipSetPixelOffsetMode(g, PixelOffsetModeHalf);
+        GdipSetClipRectI(g, 0, 0, w, h, CombineModeReplace);
+
+        /* Shadow, then lip: each a rounded rect that starts a radius down
+         * inside the face's straight section, so only the arcs and band
+         * below the face show -- nothing darkens the face's top corners. */
+        if (geo->shadow.h > 0) {
+            RECT sh = face;
+            sh.top = face.top + radius;
+            sh.bottom = geo->shadow.y + geo->shadow.h;
+            key_part(g, &sh, radius, NS_CR(c->shadow), NS_CR(c->shadow), 0);
+        }
+        if (geo->lip.h > 0) {
+            RECT lp = face;
+            lp.top = face.top + radius;
+            lp.bottom = geo->lip.y + geo->lip.h;
+            key_part(g, &lp, radius, NS_CR(c->lip), NS_CR(c->lip), 0);
+        }
+
+        key_part(g, &face, radius, NS_CR(c->face_top), NS_CR(c->face_bottom), 0);
+
+        if (state == NS_KEY_DISABLED && c->has_border)
+            key_part(g, &face, radius, NS_CR(c->border), NS_CR(c->border),
+                     STROKE_HAIRLINE);
+
+        GdipDeleteGraphics(g);   /* flushes to hdc before the GDI calls below */
+    }
+
+    /* The highlight is the lit top edge: only a key at rest or hovered has it. */
+    if (state == NS_KEY_REST || state == NS_KEY_HOVER) {
+        if (face.right - face.left > 2 * radius) {
+            RECT hl = { face.left + radius, face.top,
+                        face.right - radius, face.top + STROKE_HAIRLINE };
+            HBRUSH hb = CreateSolidBrush(NS_CR(c->highlight));
+            FillRect(hdc, &hl, hb);
+            DeleteObject(hb);
+        }
+    }
+
+    if (label && *label) {
+        HFONT old_font = font ? (HFONT)SelectObject(hdc, font) : NULL;
+        int old_bk = SetBkMode(hdc, TRANSPARENT);
+        COLORREF old_tc = SetTextColor(hdc, NS_CR(c->label));
+
+        draw_utf8_text(hdc, &face, label,
+                      DT_CENTER | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX);
+
+        SetBkMode(hdc, old_bk);
+        SetTextColor(hdc, old_tc);
+        if (old_font) SelectObject(hdc, old_font);
+    }
+
+    if (focused && GdipCreateFromHDC(hdc, &g) == 0) {
+        /* a STROKE_RULE ring on the face edge, inside the rect */
+        GdipSetSmoothingMode(g, SmoothingModeAntiAlias);
+        GdipSetPixelOffsetMode(g, PixelOffsetModeHalf);
+        GdipSetClipRectI(g, whole.left, whole.top, w, h, CombineModeReplace);
+        COLORREF ring = NS_CR(ns_key_focus_colour(tokens, c));
+        key_part(g, &face, radius, ring, ring, STROKE_RULE);
+        GdipDeleteGraphics(g);
+    }
 }
 
 void ns_draw_key(HDC hdc, const RECT *rc, const ThemeTokens *tokens,
@@ -248,58 +309,36 @@ void ns_draw_key(HDC hdc, const RECT *rc, const ThemeTokens *tokens,
     else
         ns_key_colours(surface, on_colour, tokens->is_dark, state, &c);
 
+    int w = rc->right - rc->left, h = rc->bottom - rc->top;
+    if (w <= 0 || h <= 0) return;
+
+    /* Geometry in the key's own coordinates (the rect's top-left is 0,0). */
+    NsRect local = { 0, 0, w, h };
     NsKeyGeom geo;
-    ns_key_geom(ns_rect_of(rc), dpi, state, &geo);
-    RECT face = rect_of_ns(geo.face);
-    if (face.bottom <= face.top || face.right <= face.left) return;
+    ns_key_geom(local, dpi, state, &geo);
+    if (geo.face.h <= 0 || geo.face.w <= 0) return;
 
     int radius = ns_scale(R_CTRL, dpi);
-    if (radius > (face.bottom - face.top) / 2)
-        radius = (face.bottom - face.top) / 2;
+    if (radius > geo.face.h / 2) radius = geo.face.h / 2;
 
-    /* Shadow, then lip: each a rounded rect that reaches up under the face,
-     * so only the band below the face shows. */
-    if (geo.shadow.h > 0) {
-        RECT sh = face;
-        sh.bottom = geo.shadow.y + geo.shadow.h;
-        key_part(hdc, rc, &sh, radius, NS_CR(c.shadow), NS_CR(c.shadow), 0);
+    /* Paint into a memory DC seeded with what is behind the key, then blit
+     * the whole rect once: no flicker, and nothing lands outside the rect. */
+    HDC mem = CreateCompatibleDC(hdc);
+    HBITMAP bmp = mem ? CreateCompatibleBitmap(hdc, w, h) : NULL;
+    if (!mem || !bmp) {
+        if (bmp) DeleteObject(bmp);
+        if (mem) DeleteDC(mem);
+        return;
     }
-    if (geo.lip.h > 0) {
-        RECT lp = face;
-        lp.bottom = geo.lip.y + geo.lip.h;
-        key_part(hdc, rc, &lp, radius, NS_CR(c.lip), NS_CR(c.lip), 0);
-    }
+    HGDIOBJ old_bmp = SelectObject(mem, bmp);
+    BitBlt(mem, 0, 0, w, h, hdc, rc->left, rc->top, SRCCOPY);
 
-    key_part(hdc, rc, &face, radius, NS_CR(c.face_top), NS_CR(c.face_bottom), 0);
+    key_paint(mem, w, h, tokens, &c, &geo, state, focused, label, font, radius);
 
-    if (state == NS_KEY_DISABLED) {
-        if (c.has_border)
-            key_part(hdc, rc, &face, radius, NS_CR(c.border), NS_CR(c.border),
-                     STROKE_HAIRLINE);
-    } else if (face.right - face.left > 2 * radius) {
-        RECT hl = { face.left + radius, face.top,
-                    face.right - radius, face.top + STROKE_HAIRLINE };
-        HBRUSH hb = CreateSolidBrush(NS_CR(c.highlight));
-        FillRect(hdc, &hl, hb);
-        DeleteObject(hb);
-    }
-
-    if (label && *label) {
-        HFONT old_font = font ? (HFONT)SelectObject(hdc, font) : NULL;
-        int old_bk = SetBkMode(hdc, TRANSPARENT);
-        COLORREF old_tc = SetTextColor(hdc, NS_CR(c.label));
-
-        draw_utf8_text(hdc, &face, label,
-                      DT_CENTER | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX);
-
-        SetBkMode(hdc, old_bk);
-        SetTextColor(hdc, old_tc);
-        if (old_font) SelectObject(hdc, old_font);
-    }
-
-    if (focused)   /* a STROKE_RULE ring on the face edge, inside the rect */
-        key_part(hdc, rc, &face, radius, NS_CR(tokens->focus),
-                 NS_CR(tokens->focus), STROKE_RULE);
+    BitBlt(hdc, rc->left, rc->top, w, h, mem, 0, 0, SRCCOPY);
+    SelectObject(mem, old_bmp);
+    DeleteObject(bmp);
+    DeleteDC(mem);
 }
 
 /* ── Button ─────────────────────────────────────────────────────────── */
