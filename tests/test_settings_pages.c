@@ -92,6 +92,19 @@ int test_sp_every_page_has_a_table_that_starts_with_its_title(void) {
     TEST_END();
 }
 
+int test_sp_no_section_repeats_its_page_title(void) {
+    TEST_BEGIN();
+    for (int p = 0; p < SETTINGS_PAGE_COUNT; p++) {
+        int n = 0;
+        const SettingsRowDef *defs = settings_page_defs(p, &n);
+        ASSERT_NOT_NULL(defs);
+        for (int i = 0; i < n; i++)
+            if (defs[i].kind == SROW_SECTION)
+                ASSERT_TRUE(strcmp(defs[i].text, settings_page_title(p)) != 0);
+    }
+    TEST_END();
+}
+
 int test_sp_title_and_subtitle_follow_the_nav(void) {
     TEST_BEGIN();
     for (int p = 0; p < SETTINGS_PAGE_COUNT; p++) {

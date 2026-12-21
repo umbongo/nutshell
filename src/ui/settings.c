@@ -371,31 +371,21 @@ static BOOL CALLBACK SetFontProc(HWND hChild, LPARAM lParam)
 }
 
 /* A combo is created tall (its rect also holds the drop-down), and its closed
- * height is whatever its font gives: make it form_ctrl_h, as an edit's is, so
- * the label beside it centres on it. The closed box is the selection field
- * plus the combo's frame (6 px at 144 dpi, measured, not assumed): set the
- * field to the target, read what the box came to, and take the frame off. A
- * font change resets it, so this runs again after the fonts are set. */
+ * height is whatever its font gives, and any resize puts it back to that: make
+ * it form_ctrl_h, as an edit's is, so the label beside it centres on it. The
+ * closed box is the selection field plus the combo's frame (measured, not
+ * assumed): set the field to the target less the frame. This runs after every
+ * SetWindowPos of a combo (relayout_page), because a resize resets it. */
 static void combo_fit_height(HWND cb, const SettingsMetrics *m)
 {
-    SendMessage(cb, CB_SETITEMHEIGHT, (WPARAM)-1, (LPARAM)m->form_ctrl_h);
-    RECT rc;
-    GetClientRect(cb, &rc);
-    int frame = (int)rc.bottom - (int)SendMessage(cb, CB_GETITEMHEIGHT, (WPARAM)-1, 0);
+    RECT wr;
+    GetWindowRect(cb, &wr);
+    int closed = (int)(wr.bottom - wr.top);
+    int sel = (int)SendMessage(cb, CB_GETITEMHEIGHT, (WPARAM)-1, 0);
+    int frame = closed - sel;
     int h = m->form_ctrl_h - frame;
-    if (frame >= 0 && h > 0) SendMessage(cb, CB_SETITEMHEIGHT, (WPARAM)-1, (LPARAM)h);
-}
-
-static void combos_fit_height(SettingsDlgData *d)
-{
-    SettingsMetrics m;
-    settings_metrics_init(&m, d->dpi);
-    for (int i = 0; i < d->n_ctrls; i++) {
-        const SettingsCtrl *c = &d->ctrls[i];
-        if (is_combo_class(c->hCtrl))   combo_fit_height(c->hCtrl, &m);
-        if (is_combo_class(c->hExtra))  combo_fit_height(c->hExtra, &m);
-        if (is_combo_class(c->hExtra2)) combo_fit_height(c->hExtra2, &m);
-    }
+    if (sel > 0 && frame >= 0 && h > 0 && h != sel)
+        SendMessage(cb, CB_SETITEMHEIGHT, (WPARAM)-1, (LPARAM)h);
 }
 
 /* ---- Fetch models thread ------------------------------------------------ */
@@ -925,6 +915,7 @@ static void relayout_page(SettingsDlgData *d, const SettingsMetrics *m,
                 SettingsRect r2 = g.extra2;
                 if (is_key_button(c->hExtra2)) r2.h += keydepth;
                 place(c->hExtra2, &r2);
+                if (is_combo_class(c->hExtra2)) combo_fit_height(c->hExtra2, m);
             }
             if (c->hExtra) {
                 SettingsRect erc = g.extra;
@@ -934,6 +925,7 @@ static void relayout_page(SettingsDlgData *d, const SettingsMetrics *m,
                     erc.h += keydepth;
                 SetWindowPos(c->hExtra, NULL, erc.x, erc.y, erc.w, erc.h,
                              SWP_NOZORDER | SWP_NOACTIVATE);
+                if (is_combo_class(c->hExtra)) combo_fit_height(c->hExtra, m);
                 ShowWindow(c->hExtra, c->extra_off ? SW_HIDE : SW_SHOW);
             }
             crc.w -= c->reserve_w;
@@ -944,6 +936,7 @@ static void relayout_page(SettingsDlgData *d, const SettingsMetrics *m,
                 crc.h += keydepth;
             if (c->hLabel) place(c->hLabel, &g.label);
             place(c->hCtrl, &crc);
+            if (is_combo_class(c->hCtrl)) combo_fit_height(c->hCtrl, m);
             break;
         }
         case SROW_CHECK:
@@ -2625,7 +2618,6 @@ static void dpi_refresh_fonts(SettingsDlgData *d)
     if (d->hDlgFont)
         EnumChildWindows(d->hDlg, SetFontProc, (LPARAM)d->hDlgFont);
     apply_row_fonts(d);
-    combos_fit_height(d);
     ns_tip_set_dpi(d->hTip, d->dpi, d->hDlgFont);
 
     nav_resolve_tokens(d);
@@ -3786,7 +3778,6 @@ static LRESULT CALLBACK SettingsWndProc(HWND hwnd, UINT umsg,
             if (nd->hDlgFont)
                 EnumChildWindows(hwnd, SetFontProc, (LPARAM)nd->hDlgFont);
             apply_row_fonts(nd);
-            combos_fit_height(nd);
         }
 
         /* ---- Theme: look up from config, create brushes, apply chrome ---- */

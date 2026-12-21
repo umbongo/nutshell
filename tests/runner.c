@@ -6065,6 +6065,7 @@ int test_sdbg_usage_text_small_buffer_is_cut_and_terminated(void);
 int test_sdbg_current_text_cases(void);
 int test_sdbg_current_text_null_and_tiny(void);
 int test_sp_every_page_has_a_table_that_starts_with_its_title(void);
+int test_sp_no_section_repeats_its_page_title(void);
 int test_sp_title_and_subtitle_follow_the_nav(void);
 int test_sp_ids_are_unique_and_setting_rows_are_their_help_ids(void);
 int test_sp_hint_rows_follow_exactly_the_settings_with_short_help(void);
@@ -12109,6 +12110,7 @@ int main(void) {
     failed += test_sdbg_current_text_cases();
     failed += test_sdbg_current_text_null_and_tiny();
     failed += test_sp_every_page_has_a_table_that_starts_with_its_title();
+    failed += test_sp_no_section_repeats_its_page_title();
     failed += test_sp_title_and_subtitle_follow_the_nav();
     failed += test_sp_ids_are_unique_and_setting_rows_are_their_help_ids();
     failed += test_sp_hint_rows_follow_exactly_the_settings_with_short_help();

@@ -82,7 +82,7 @@ static const SettingsRowDef k_provider[] = {
     TITLE(SETTINGS_PAGE_AI_PROVIDER),
     SECT(SRID_SECT_ASSISTANT, "Assistant"),
     CHECK(SH_AI_ENABLE, 0, 0, 0, 0),                    HINT(SH_AI_ENABLE),
-    SECT(SRID_SECT_PROVIDER, "Provider"),
+    SECT(SRID_SECT_PROVIDER, "Service"),
     FIELD(SH_AI_PROVIDER, W_COMBO, 0, 0, 1, 0, 0, 0),   HINT(SH_AI_PROVIDER),
     FIELD(SH_AI_KEY, 0, 0, 0, 1, 0, 0, 0),              HINT(SH_AI_KEY),
     FIELD(SH_AI_MODEL, 0, 26, 0, 1, 0, 0, 0),           HINT(SH_AI_MODEL),
@@ -113,7 +113,7 @@ static const SettingsRowDef k_behaviour[] = {
 
 static const SettingsRowDef k_voice[] = {
     TITLE(SETTINGS_PAGE_VOICE),
-    SECT(SRID_SECT_VOICE, "Voice"),
+    SECT(SRID_SECT_VOICE, "Input"),
     CHECK(SH_VOICE_ENABLE, 0, 0, 0, 0),                 HINT(SH_VOICE_ENABLE),
     NOTE(SRID_N_VOICE_BLOCK, 2, 0, SPC_V_BLOCK, 0),
     FIELD(SH_VOICE_MODE, W_COMBO, 0, 0, 1, 0, 0, 0),    HINT(SH_VOICE_MODE),
@@ -177,7 +177,7 @@ static const SettingsRowDef k_web[] = {
 
 static const SettingsRowDef k_debug[] = {
     TITLE(SETTINGS_PAGE_DEBUG),
-    SECT(SRID_SECT_DEBUG, "Debugging"),
+    SECT(SRID_SECT_DEBUG, "Debug log"),
     CHECK(SH_DBG_ENABLE, 0, 0, 0, 0),                   HINT(SH_DBG_ENABLE),
     SECT_IF(SRID_SECT_LEVELS, "Detail levels", SPC_DBG_ON),
     FIELD(SH_DBG_LEVEL_RENDER, 160, 0, 0, 1, 0, SPC_DBG_ON, 0), HINT(SH_DBG_LEVEL_RENDER),
