@@ -58,6 +58,13 @@ typedef struct {
     int btn_h;      /* button height */
     int min_w;      /* minimum window client width */
     int min_h;      /* minimum window client height */
+    int label_min_w; /* floor of the label column on a narrow page (96 at 96 dpi) */
+    int ctrl_min_w;  /* the control column's floor before the label gives (160) */
+    /* The row-kind grid (settings_kind_height; the old row_h / ctrl_h above
+     * stay for settings_row_layout until the pages move over): */
+    int form_ctrl_h;  /* an edit / combo / button: SZ_CTRL_H */
+    int form_field_h; /* a FIELD row's pitch: SZ_CTRL_H + 2 * SP_XS */
+    int form_check_h; /* a CHECK row's pitch: SZ_CHECK + SP_XS */
 } SettingsMetrics;
 
 /* Fill m with DPI-scaled constants. dpi <= 0 is treated as 96. */
@@ -160,21 +167,38 @@ int settings_page_height(int rows, const SettingsMetrics *m);
  *            the page's left pad to its right pad: the painter starts it
  *            after the measured text.
  *   FIELD    a right-aligned label in the label column and the control in the
- *            control column (plus the spec's companions). lines > 1 makes a
- *            multi-line edit: the control is lines * ctrl_h tall and the
- *            label stays level with its first line.
+ *            control column (plus the spec's companions). The control is
+ *            form_ctrl_h (SZ_CTRL_H, 28) tall in a form_field_h (36) pitch,
+ *            SP_XS above and below. lines > 1 makes a multi-line edit: the
+ *            control is lines * form_ctrl_h tall, the pitch grows by
+ *            form_ctrl_h per extra line, and the label stays level with the
+ *            control's first line.
  *   CHECK    a checkbox in the control column, its text to the right of the
- *            box (the box and its text are one control): geom.label.w == 0,
- *            geom.ctrl = the control column.
- *   HINT     the short help under the row above, in the control column: one
- *            or two caption lines (lines 1..2), SP_XS under that row's
- *            control. geom.ctrl = the text box; geom.label.w == 0.
+ *            box (the box and its text are one control). The pitch is
+ *            form_check_h (SZ_CHECK + SP_XS, 24); the box is SZ_CHECK tall at
+ *            the top of it. geom.ctrl = the control column; label is unused.
+ *   HINT     the short help of the row above (settings_help_short): one or
+ *            two caption lines (lines 1..2), SP_XS under that row's control.
+ *            geom.ctrl = the text box; label is unused.
+ *   NOTE     a longer caption (1..4 lines) that does not fit a hint: the same
+ *            place and metrics as a HINT. flags & SROW_F_WARN asks the painter
+ *            for the warning colour; the geometry is the same.
  *   WIDE     a control with no label, across the page (label and control
- *            columns together), lines * ctrl_h tall.
+ *            columns together), lines * form_ctrl_h tall in the FIELD pitch.
+ *
+ * Where a HINT or NOTE sits: it belongs to the nearest row above that is not a
+ * HINT or NOTE (its "owner"). It may follow a FIELD, CHECK or WIDE row. Under a
+ * FIELD or CHECK it starts at the control column; under a WIDE row, which has
+ * no label column, it starts at the page's left pad and runs the full width.
+ * After any other owner (a TITLE, a SECTION, or nothing) it behaves as under a
+ * FIELD. Several HINTs/NOTEs in a row stack under the same owner; a setting
+ * gets one (settings_help_short), so a page needing a longer caption replaces
+ * the hint by a NOTE instead of stacking both.
  *
  * Every rect stays inside [pad, usable_w - pad]. When the page is too narrow
  * for the label column and a usable control column, the label column shrinks
- * (never below a floor) rather than the control being squeezed to nothing. */
+ * (never below label_min_w) rather than the control being squeezed to nothing
+ * (ctrl_min_w). */
 typedef enum {
     SROW_TITLE = 0,
     SROW_SECTION,
@@ -182,14 +206,22 @@ typedef enum {
     SROW_CHECK,
     SROW_HINT,
     SROW_WIDE,
+    SROW_NOTE,
     SROW_KIND_COUNT
 } SettingsRowKind;
 
+/* SettingsPageRow.flags */
+#define SROW_F_WARN 1u   /* NOTE: paint in the warning colour (geometry unchanged) */
+
 typedef struct {
     SettingsRowKind kind;
-    int             lines;  /* HINT: 1..2 caption lines; FIELD/WIDE: control lines (>= 1); 0 means 1 */
+    int             lines;  /* HINT: 1..2 caption lines; NOTE: 1..4; FIELD/WIDE: control lines
+                               (1..SROW_LINES_MAX); 0 means 1; out-of-range values clamp */
     SettingsRowSpec spec;   /* FIELD / CHECK / WIDE: the control widths; zero stretches */
+    unsigned        flags;  /* SROW_F_*; the painter's, never read by the geometry */
 } SettingsPageRow;
+
+#define SROW_LINES_MAX 20
 
 /* Height of one row of this kind at m->dpi, spacing included. `lines` as in
  * SettingsPageRow (out-of-range values are clamped; an unknown kind is 0). */
@@ -210,11 +242,28 @@ int settings_page_rows_height(const SettingsMetrics *m, const SettingsPageRow *r
 int settings_label_col_w(const SettingsMetrics *m, int usable_w);
 
 /* Place every rect of row `index`, offset by the scroll position y_offset.
- * Rects that the kind does not use get w == 0 and h == 0. A NULL argument or
- * an out-of-range index writes nothing. */
+ * A rect that the kind does not use is all zero (x, y, w and h), and so is any
+ * rect squeezed to no width on a very narrow page. A NULL argument or an
+ * out-of-range index writes nothing. */
 void settings_page_row_geom(const SettingsMetrics *m, const SettingsPageRow *rows,
                             int n, int index, int usable_w, int y_offset,
                             SettingsRowGeom *g);
+
+/* How many control lines rows[stretch_index] (a FIELD or WIDE row) should
+ * have for the page to fill `avail_h` (the viewport's height) exactly: its own
+ * `lines` (the minimum) plus as many whole form_ctrl_h units as the page has
+ * left over, clamped to SROW_LINES_MAX. Never fewer than the row's own lines,
+ * so a page that does not fit just scrolls. 0 for a bad argument or an index
+ * that is not a FIELD or WIDE row. The caller sets rows[stretch_index].lines to
+ * the result. */
+int settings_page_stretch_lines(const SettingsMetrics *m, const SettingsPageRow *rows,
+                                int n, int avail_h, int stretch_index);
+
+/* Where a section's hairline starts: the heading text's end (label.x plus the
+ * measured text_w, which the painter takes from GetTextExtent) plus SP_SM, but
+ * never past the rule's right end, so the rule's width stays >= 0. g is the
+ * section row's geometry. Returns 0 for a NULL argument. */
+int settings_section_rule_x(const SettingsMetrics *m, const SettingsRowGeom *g, int text_w);
 
 /* Initial client size and window position for the Settings dialog. The window
  * opens just tall enough that the page of target_rows rows (title included;

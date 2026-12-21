@@ -46,6 +46,11 @@ void settings_metrics_init(SettingsMetrics *m, int dpi)
     m->btn_w      = ns_scale(82, dpi);
     m->btn_h      = ns_scale(26, dpi);
     m->min_w      = ns_scale(620, dpi);
+    m->label_min_w = ns_scale(96, dpi);
+    m->ctrl_min_w  = ns_scale(160, dpi);
+    m->form_ctrl_h  = ns_scale(SZ_CTRL_H, dpi);
+    m->form_field_h = ns_scale(SZ_CTRL_H + 2 * SP_XS, dpi);
+    m->form_check_h = ns_scale(SZ_CHECK + SP_XS, dpi);
 
     /* min_h must always be large enough to show the whole nav list (every
      * header and page, no scrolling) plus the button bar underneath it,
@@ -301,33 +306,20 @@ int settings_page_height(int rows, const SettingsMetrics *m)
 
 /* ---- Row kinds -------------------------------------------------------------
  * See settings_layout.h. All the vertical sizes come from the SP_* / SZ_*
- * grid, scaled at m->dpi; the field pitch is still m->row_h so a page that
- * only holds fields lays out as it always has. */
-
-#define SROW_LINES_MAX 20
+ * grid, scaled at m->dpi (the SettingsMetrics form_* fields). */
 
 static int row_lines(SettingsRowKind kind, int lines)
 {
-    if (kind == SROW_HINT) return lines < 2 ? 1 : 2;
-    if (kind == SROW_FIELD || kind == SROW_WIDE) {
-        if (lines < 1) return 1;
-        return lines > SROW_LINES_MAX ? SROW_LINES_MAX : lines;
+    int hi = 1;
+    switch (kind) {
+        case SROW_HINT: hi = 2; break;
+        case SROW_NOTE: hi = 4; break;
+        case SROW_FIELD:
+        case SROW_WIDE: hi = SROW_LINES_MAX; break;
+        default: return 1;
     }
-    return 1;
-}
-
-/* Gap below a control inside its row's slot: the control is centred. */
-static int row_vpad(const SettingsMetrics *m)
-{
-    int v = (m->row_h - m->ctrl_h) / 2;
-    return v < 0 ? 0 : v;
-}
-
-/* Where a hint's first line starts, relative to its slot's top: SP_XS under
- * the previous row's control, which ends row_vpad above that slot's top. */
-static int hint_offset(const SettingsMetrics *m)
-{
-    return ns_scale(SP_XS, m->dpi) - row_vpad(m);
+    if (lines < 1) return 1;
+    return lines > hi ? hi : lines;
 }
 
 int settings_kind_height(const SettingsMetrics *m, SettingsRowKind kind, int lines)
@@ -340,13 +332,15 @@ int settings_kind_height(const SettingsMetrics *m, SettingsRowKind kind, int lin
         case SROW_SECTION:
             return ns_scale(SP_XL, m->dpi) + ns_scale(SP_XL, m->dpi) + ns_scale(SP_SM, m->dpi);
         case SROW_FIELD:
-        case SROW_CHECK:
         case SROW_WIDE:
-            return m->row_h + (n - 1) * m->ctrl_h;
-        case SROW_HINT: {
-            int h = hint_offset(m) + n * ns_scale(SP_LG, m->dpi) + ns_scale(SP_XS, m->dpi);
-            return h < 0 ? 0 : h;
-        }
+            return m->form_field_h + (n - 1) * m->form_ctrl_h;
+        case SROW_CHECK:
+            return m->form_check_h;
+        case SROW_HINT:
+        case SROW_NOTE:
+            /* Starts at its slot's top, which is SP_XS under the owner's
+             * control (every control row ends SP_XS below its control). */
+            return n * ns_scale(SP_LG, m->dpi) + ns_scale(SP_XS, m->dpi);
         default:
             return 0;
     }
@@ -370,17 +364,41 @@ int settings_page_rows_height(const SettingsMetrics *m, const SettingsPageRow *r
     return settings_page_row_top(m, rows, n, n) + m->pad;
 }
 
+int settings_page_stretch_lines(const SettingsMetrics *m, const SettingsPageRow *rows,
+                                int n, int avail_h, int stretch_index)
+{
+    if (!m || !rows || stretch_index < 0 || stretch_index >= n) return 0;
+    SettingsRowKind k = rows[stretch_index].kind;
+    if (k != SROW_FIELD && k != SROW_WIDE) return 0;
+    int own = row_lines(k, rows[stretch_index].lines);
+    int left = avail_h - settings_page_rows_height(m, rows, n);
+    if (left <= 0 || m->form_ctrl_h <= 0) return own;
+    int lines = own + left / m->form_ctrl_h;
+    return lines > SROW_LINES_MAX ? SROW_LINES_MAX : lines;
+}
+
+int settings_section_rule_x(const SettingsMetrics *m, const SettingsRowGeom *g, int text_w)
+{
+    if (!m || !g) return 0;
+    int x = g->label.x + (text_w > 0 ? text_w : 0) + ns_scale(SP_SM, m->dpi);
+    int end = g->rule.x + g->rule.w;
+    return x > end ? end : x;
+}
+
 int settings_label_col_w(const SettingsMetrics *m, int usable_w)
 {
     if (!m) return 0;
     int lw = m->label_w;
     int avail = usable_w - 2 * m->pad - m->gap;
-    int min_ctrl = ns_scale(160, m->dpi);
-    if (avail - lw < min_ctrl) lw = avail - min_ctrl;
-    int floor_w = ns_scale(96, m->dpi);
-    if (lw < floor_w) lw = floor_w;
+    if (avail - lw < m->ctrl_min_w) lw = avail - m->ctrl_min_w;
+    if (lw < m->label_min_w) lw = m->label_min_w;
     if (lw > m->label_w) lw = m->label_w;
     return lw;
+}
+
+static void zero_rect(SettingsRect *r)
+{
+    r->x = r->y = r->w = r->h = 0;
 }
 
 void settings_page_row_geom(const SettingsMetrics *m, const SettingsPageRow *rows,
@@ -394,13 +412,16 @@ void settings_page_row_geom(const SettingsMetrics *m, const SettingsPageRow *row
     int full_w = usable_w - 2 * m->pad;
     if (full_w < 0) full_w = 0;
 
-    SettingsRowGeom z;
-    z.label.x = z.label.y = z.label.w = z.label.h = 0;
-    z.ctrl = z.extra = z.extra2 = z.rule = z.label;
-    *g = z;
+    zero_rect(&g->label);
+    zero_rect(&g->ctrl);
+    zero_rect(&g->extra);
+    zero_rect(&g->extra2);
+    zero_rect(&g->rule);
 
     SettingsMetrics mm = *m;
     mm.label_w = settings_label_col_w(m, usable_w);
+    mm.ctrl_h  = m->form_ctrl_h;     /* the old row path, on the new grid */
+    mm.row_h   = m->form_field_h;
     int ctrl_x = m->pad + mm.label_w + m->gap;
     int ctrl_w = usable_w - ctrl_x - m->pad;
     if (ctrl_w < 0) ctrl_w = 0;
@@ -435,24 +456,36 @@ void settings_page_row_geom(const SettingsMetrics *m, const SettingsPageRow *row
             if (r->kind == SROW_WIDE) spec.full_w = 1;
             /* settings_row_layout puts row 0 at pad - y_offset. */
             settings_row_layout(&mm, 0, usable_w, m->pad - top, &spec, g);
-            if (lines > 1) g->ctrl.h = lines * m->ctrl_h;
-            if (r->kind != SROW_FIELD) {
-                g->label.x = g->ctrl.x;
-                g->label.w = 0;
+            if (lines > 1) g->ctrl.h = lines * m->form_ctrl_h;
+            if (r->kind == SROW_CHECK) {
+                g->ctrl.y = top;
+                g->ctrl.h = ns_scale(SZ_CHECK, m->dpi);
             }
+            if (r->kind != SROW_FIELD) zero_rect(&g->label);
+            if (r->kind == SROW_CHECK) { zero_rect(&g->extra); zero_rect(&g->extra2); }
             break;
         }
         case SROW_HINT:
-            g->ctrl.x = ctrl_x;
-            g->ctrl.y = top + hint_offset(m);
-            g->ctrl.w = ctrl_w;
+        case SROW_NOTE: {
+            /* Its owner is the nearest row above that is not itself a hint or
+             * note; under a WIDE row there is no label column to align to. */
+            int owner = index - 1;
+            while (owner >= 0 && (rows[owner].kind == SROW_HINT || rows[owner].kind == SROW_NOTE))
+                owner--;
+            int under_wide = owner >= 0 && rows[owner].kind == SROW_WIDE;
+            g->ctrl.x = under_wide ? m->pad : ctrl_x;
+            g->ctrl.w = under_wide ? full_w : ctrl_w;
+            g->ctrl.y = top;
             g->ctrl.h = lines * ns_scale(SP_LG, m->dpi);
-            g->label.x = ctrl_x;
-            g->label.y = g->ctrl.y;
             break;
+        }
         default:
             break;
     }
+    /* A rect with no width is unused, not a point somewhere: zero it whole. */
+    SettingsRect *all[5] = { &g->label, &g->ctrl, &g->extra, &g->extra2, &g->rule };
+    for (int i = 0; i < 5; i++)
+        if (all[i]->w <= 0 || all[i]->h <= 0) zero_rect(all[i]);
 }
 
 /* One axis of the placement: centre a window of `size` in [origin, origin +

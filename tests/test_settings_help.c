@@ -2,6 +2,8 @@
 #include "settings_help.h"
 #include "voice_lang.h"
 #include "settings_layout.h"
+#include "ns_scale.h"
+#include "ns_type.h"
 #include "settings_debug.h"
 #include "settings_entry.h"
 #include "search_providers.h"
@@ -996,6 +998,8 @@ int test_settings_help_short_shape(void) {
         ASSERT_TRUE(strstr(s, "  ") == NULL);
         for (size_t k = 0; k < len; k++)
             ASSERT_TRUE((unsigned char)s[k] >= 0x20 && (unsigned char)s[k] < 0x7f);
+        /* A static control reads '&' as an accelerator prefix and eats it. */
+        ASSERT_TRUE(strchr(s, '&') == NULL);
         /* Only a setting carries one; actions and read-only lines do not. */
         ASSERT_TRUE(t[i].kind == SH_KIND_SETTING);
         /* It is a hint beside the label, not a copy of it. */
@@ -1033,27 +1037,93 @@ int test_settings_help_short_out_of_range_is_empty(void) {
     TEST_END();
 }
 
+/* True when `s` holds `v` as a whole number: digits with optional thousands
+ * commas ("50,000"), a leading '-' for a negative, and not part of a decimal
+ * ("0.5" holds neither 0 nor 5) or of a longer number. */
+static int has_whole_number(const char *s, int v)
+{
+    size_t n = strlen(s);
+    for (size_t i = 0; i < n; i++) {
+        if (s[i] < '0' || s[i] > '9') continue;
+        if (i > 0 && ((s[i - 1] >= '0' && s[i - 1] <= '9') || s[i - 1] == '.')) continue;
+        int neg = i > 0 && s[i - 1] == '-' && (i == 1 || s[i - 2] == ' ');
+        long val = 0;
+        size_t k = i;
+        while (k < n) {
+            if (s[k] >= '0' && s[k] <= '9') { val = val * 10 + (s[k] - '0'); k++; }
+            else if (s[k] == ',' && k + 3 < n && s[k + 1] >= '0' && s[k + 1] <= '9'
+                     && s[k + 2] >= '0' && s[k + 2] <= '9' && s[k + 3] >= '0' && s[k + 3] <= '9')
+                k++;
+            else break;
+        }
+        if (k < n && s[k] == '.' && k + 1 < n && s[k + 1] >= '0' && s[k + 1] <= '9') {
+            while (k < n && (s[k] == '.' || (s[k] >= '0' && s[k] <= '9'))) k++;
+            i = k;
+            continue;
+        }
+        if ((neg ? -val : val) == (long)v) return 1;
+        i = k;
+    }
+    return 0;
+}
+
 int test_settings_help_short_ranges_agree_with_the_range(void) {
     TEST_BEGIN();
-    /* A hint that quotes a range must quote the table's range. */
+    /* A hint that goes with a ranged setting states both ends, each as a whole
+     * number (a plain "1" or "0" somewhere else in the sentence does not count). */
+    ASSERT_TRUE(has_whole_number("1 to 50,000 lines", 1));
+    ASSERT_TRUE(has_whole_number("1 to 50,000 lines", 50000));
+    ASSERT_TRUE(!has_whole_number("1 to 50,000 lines", 50));
+    ASSERT_TRUE(!has_whole_number("0.5 to 3 seconds", 5));
+    ASSERT_TRUE(!has_whole_number("0.5 to 3 seconds", 0));
+    ASSERT_TRUE(has_whole_number("0.5 to 3 seconds", 3));
+    ASSERT_TRUE(has_whole_number("-12 to 30 dB", -12));
+    ASSERT_TRUE(!has_whole_number("-12 to 30 dB", 12));
+    ASSERT_TRUE(!has_whole_number("up to 100 MB", 10));
     size_t n = 0;
     const SettingsHelp *t = settings_help_table(&n);
     for (size_t i = 0; i < n; i++) {
         const SettingsHelp *e = &t[i];
+        if (e->min == 0 && e->max == 0) continue;
         const char *s = settings_help_short((int)e->id);
-        if (!*s || (e->min == 0 && e->max == 0)) continue;
-        if (e->id == SH_VOICE_MIC_GAIN || e->id == SH_VOICE_PAUSE) continue; /* dB / tenths */
-        char a[32], b[32];
-        (void)snprintf(a, sizeof(a), "%d", e->min);
-        (void)snprintf(b, sizeof(b), "%d", e->max);
-        if (strchr(s, '0') == NULL && strchr(s, '1') == NULL) continue;
-        /* the thousands-separated form, as the long text writes it */
-        char bt[32], at[32];
-        fmt_thousands(e->min, at, sizeof(at));
-        fmt_thousands(e->max, bt, sizeof(bt));
-        int ok = (strstr(s, b) || strstr(s, bt)) && (strstr(s, a) || strstr(s, at));
-        if (!ok) printf("  range of %s not in its hint: %s (%d..%d)\n", e->name, s, e->min, e->max);
-        ASSERT_TRUE(ok);
+        if (!*s) continue;   /* a ranged setting must have one: checked above */
+        int has_min = has_whole_number(s, e->min);
+        int has_max = has_whole_number(s, e->max);
+        if (!has_min) printf("  min %d of %s not in its hint: %s\n", e->min, e->name, s);
+        if (!has_max) printf("  max %d of %s not in its hint: %s\n", e->max, e->name, s);
+        ASSERT_TRUE(has_min);
+        ASSERT_TRUE(has_max);
+    }
+    TEST_END();
+}
+
+/* The narrowest control column the window allows (min_w, with a vertical
+ * scrollbar of 17 px at 96 dpi on the page) holds two caption lines of
+ * SETTINGS_HELP_SHORT_MAX characters: the caption face averages half its pixel
+ * size per character, and wrapping at a word boundary can lose about 4. */
+int test_settings_help_short_fits_two_caption_lines(void) {
+    TEST_BEGIN();
+    static const int dpis[] = { 96, 120, 144, 168, 192 };
+    for (int i = 0; i < 5; i++) {
+        int d = dpis[i];
+        SettingsMetrics m;
+        settings_metrics_init(&m, d);
+        int usable = m.min_w - m.nav_w - ns_scale(17, d);
+        int ctrl_w = usable - (m.pad + settings_label_col_w(&m, usable) + m.gap) - m.pad;
+        int char_w = ns_type_font_px(FONT_CAPTION, d, 0) / 2;
+        ASSERT_TRUE(char_w > 0);
+        int per_line = ctrl_w / char_w;
+        int capacity = 2 * per_line - 4;
+        if (capacity < SETTINGS_HELP_SHORT_MAX)
+            printf("  dpi %d: control column %d px, %d chars a line, capacity %d < %d\n",
+                   d, ctrl_w, per_line, capacity, SETTINGS_HELP_SHORT_MAX);
+        ASSERT_TRUE(capacity >= SETTINGS_HELP_SHORT_MAX);
+        /* The row geometry agrees: a hint's text box is that wide. */
+        SettingsPageRow rows[2] = { { SROW_FIELD, 1, { 0, 0, 0, 0, 0 }, 0u },
+                                    { SROW_HINT, 2, { 0, 0, 0, 0, 0 }, 0u } };
+        SettingsRowGeom g;
+        settings_page_row_geom(&m, rows, 2, 1, usable, 0, &g);
+        ASSERT_EQ(g.ctrl.w, ctrl_w);
     }
     TEST_END();
 }

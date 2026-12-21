@@ -547,6 +547,8 @@ static void draw_nav_item(SettingsDlgData *d, LPDRAWITEMSTRUCT dis)
 static void nav_resolve_tokens(SettingsDlgData *d)
 {
     if (d && d->theme) ui_theme_resolve(d->theme, &d->tok);
+    /* The nav keeps a native vertical scrollbar; dress it for the theme. */
+    if (d && d->hNav && d->theme) ns_control_native_scrollbar_theme(d->hNav, d->tok.is_dark);
 }
 
 /* Give every nav row its height (a header after the first is taller). */

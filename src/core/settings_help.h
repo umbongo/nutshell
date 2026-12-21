@@ -69,10 +69,15 @@ const SettingsHelp *settings_help_get(int id);          /* NULL out of range */
 const SettingsHelp *settings_help_table(size_t *count); /* dialog order */
 
 /* The hint shown under the control: one sentence, at most SETTINGS_HELP_SHORT_MAX
- * characters, ASCII, no newline, no trailing full stop. "" when the entry has
- * none (the label says it all, or it is an action / read-only line) and for an
- * id out of range. Never NULL. */
-#define SETTINGS_HELP_SHORT_MAX 90
+ * characters, ASCII (and no '&', which a static control would eat), no newline,
+ * no trailing full stop. "" when the entry has none (the label says it all, it
+ * is an action / read-only line, or its caption is a longer NOTE row instead)
+ * and for an id out of range. Never NULL.
+ *
+ * The limit is what two FONT_CAPTION lines hold in the narrowest control column
+ * the window allows (min_w, with a scrollbar): about 38 characters a line at
+ * half the caption's pixel size per character, less 4 for the word wrap. */
+#define SETTINGS_HELP_SHORT_MAX 72
 const char *settings_help_short(int id);
 
 /* The warning line under Auto-connect at startup (security review M1): shown

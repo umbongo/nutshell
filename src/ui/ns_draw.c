@@ -786,12 +786,11 @@ typedef union {
     PFN_SetWindowTheme fn;
 } NsThemeProcAddr;
 
-void ns_control_classic(HWND h)
+static PFN_SetWindowTheme ns_set_window_theme(void)
 {
     static PFN_SetWindowTheme set_theme = NULL;
     static int resolved = 0;
 
-    if (!h) return;
     if (!resolved) {
         resolved = 1;
         dll_record_note("uxtheme.dll");
@@ -804,7 +803,19 @@ void ns_control_classic(HWND h)
             if (!set_theme) FreeLibrary(mod);
         }
     }
+    return set_theme;
+}
+
+void ns_control_classic(HWND h)
+{
+    PFN_SetWindowTheme set_theme = h ? ns_set_window_theme() : NULL;
     if (set_theme) (void)set_theme(h, L"", L"");
+}
+
+void ns_control_native_scrollbar_theme(HWND h, int is_dark)
+{
+    PFN_SetWindowTheme set_theme = h ? ns_set_window_theme() : NULL;
+    if (set_theme) (void)set_theme(h, is_dark ? L"DarkMode_Explorer" : L"Explorer", NULL);
 }
 
 #endif /* _WIN32 */

@@ -200,5 +200,12 @@ void ns_draw_focus_ring(HDC hdc, const RECT *rc, COLORREF colour, int dpi);
  * right after creating the control. */
 void ns_control_classic(HWND h);
 
+/* Themes the native scrollbar of a control that keeps WS_VSCROLL (the Settings
+ * nav list): the dark scrollbar (SetWindowTheme "DarkMode_Explorer") on a dark
+ * theme, the ordinary Explorer one on a light theme. Same run-time uxtheme
+ * lookup as ns_control_classic; does nothing if it is missing. Call it after
+ * the control exists and again if the theme's darkness changes. */
+void ns_control_native_scrollbar_theme(HWND h, int is_dark);
+
 #endif /* _WIN32 */
 #endif /* NUTSHELL_NS_DRAW_H */

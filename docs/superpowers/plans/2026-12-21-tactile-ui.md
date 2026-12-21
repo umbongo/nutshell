@@ -158,15 +158,51 @@ Tasks run one at a time, in the one checkout.
 
 **Files:**
 - `src/core/settings_layout.c` and `src/core/settings_layout.h`: the row kinds title, section, field, hint, check and wide, each with its height from the grid. `settings_row_rects` and `settings_page_height` become kind-aware. Checkboxes go in the control column.
-- `src/core/settings_help.c` and `src/core/settings_help.h`: a short one-sentence help string per entry, at most about 90 characters, written only where it adds something the label does not say. Otherwise leave it empty.
+- `src/core/settings_help.c` and `src/core/settings_help.h`: a short one-sentence help string per entry, at most `SETTINGS_HELP_SHORT_MAX` (72) characters, written only where it adds something the label does not say. Otherwise leave it empty.
 - Tests in `tests/test_settings_layout.c` and the settings help tests:
   - The heights and alignment of each kind.
   - Page heights.
-  - Every non-empty short help is one sentence of at most 90 characters.
+  - Every non-empty short help is one sentence of at most `SETTINGS_HELP_SHORT_MAX` (72, what two caption lines hold in the narrowest control column) characters, with no `&`.
+- The review fixes (commit "fix(settings): row kinds follow the Task 7 review") settled the grid, which Task 8 builds on:
+  - Heights at 96 dpi: a control is `SZ_CTRL_H` (28) tall. A FIELD row has a pitch of `SZ_CTRL_H + 2*SP_XS` (36), with a multi-line control adding 28 per line. A CHECK row has a pitch of `SZ_CHECK + SP_XS` (24), measured from the mockup at 1.5x (36 px). A WIDE row uses the FIELD pitch in 28-high lines. A HINT or NOTE is `lines * SP_LG + SP_XS`. TITLE and SECTION are as the spec says. The `SettingsMetrics` fields are `form_ctrl_h`, `form_field_h`, `form_check_h`, `label_min_w` and `ctrl_min_w`.
+  - A new `SROW_NOTE` row is a 1 to 4 line caption, with `SROW_F_WARN` for the warning colour. It is for what does not fit a hint.
+  - A HINT or NOTE belongs to the nearest row above that is not a HINT or NOTE. Under a FIELD or CHECK it starts at the control column. Under a WIDE row it starts at the page's left pad and runs the full width.
+  - `settings_page_stretch_lines(m, rows, n, avail_h, i)` gives the System instructions box the leftover height, in 28-high lines.
+  - `settings_section_rule_x(m, g, text_w)` is where a section's rule starts, after the measured heading text.
+  - `settings_page_row_geom` zeroes every rect a kind does not use.
+  - The old `settings_row_layout` / `settings_page_height` path is untouched until Task 8 moves the pages over. Then they and `settings_initial_placement`'s `target_rows` go.
 
 ## Task 8: Settings pages on the new form (spec §4, "Page body", "Footer")
 
-**Files:** `src/ui/settings.c` and `src/ui/settings_internal.h`.
+**Files:**
+- `src/ui/settings.c` and `src/ui/settings_internal.h`.
+- New: `src/core/settings_pages.c` and `src/core/settings_pages.h`, in the Makefile's source lists, test build included. They hold each page's row table, or a builder keyed on the page's visibility flags (the Debugging page's enabled state, the Voice page's mode and provider, the custom-provider rows). `settings.c` builds its controls from that table, and the painter and `relayout` read the same rows, so no page is described twice.
+- New: `tests/test_settings_pages.c`, declared and called in `tests/runner.c`. For every page, at 96, 120, 144 and 192 dpi and for each visibility state, it checks:
+  - the page height (`settings_page_rows_height`) is the sum of its rows, and Behaviour's is what `settings_initial_placement` is given (the old `target_rows` argument becomes a height);
+  - that no page needs more controls than the control budget (`MAX_SETTINGS_CTRLS`, which moves into this core header so the test and `settings.c` share it);
+  - that every hint row follows a row that has `settings_help_short` text and that no setting has both a hint and a NOTE (the table below);
+  - that every rect stays inside the page.
+- The System instructions box on Behaviour is the stretch row. `settings.c` gives it `settings_page_stretch_lines` of the viewport's height.
+
+- Hints and notes: one hint per setting. Where the old page had its own note row, the table says whether the short help replaces it or the note stays as a NOTE row (`k_short` is then empty for that id, so the two never stack). A note that appears only in some state (a warning that a URL is clear text, the missing UK voice, the microphone test's result, the "needs the AI assistant" line) is not a hint. It stays a NOTE row beside the hint, and the page's table lists it under the state that shows it.
+
+  | Id | Old row in `settings.c` | Decision |
+  | --- | --- | --- |
+  | `SH_SSH_IDLE` | `hSshHint` | short hint replaces row |
+  | `SH_AI_CONTEXT_LINES` | `hCtxHint` | short hint replaces row (keeps the token-cost point) |
+  | `SH_AI_TOOL_TIMEOUT` | `hToolTimeoutNote` | short hint replaces row |
+  | `SH_AI_TOOL_ROUNDS` | `hToolRoundsNote` | short hint replaces row |
+  | `SH_DBG_ENABLE` | `SDBG_HINT_ON` / `SDBG_HINT_OFF` | short hint replaces both rows; remove the two slots from `settings_debug_layout` and its tests (the page is then the tickbox, its hint and the current file) |
+  | `SH_DBG_CONTENT` | `SDBG_CONTENT_WARN` | short hint replaces row (terminal text, typed echo, never passwords or keys; the AI commands, chat text and host names stay in the long help) |
+  | `SH_AUTOCONNECT` | `hAutoWarn` (`settings_autoconnect_warning_text`) | keeps NOTE row, with `SROW_F_WARN`, shown while ticked; `k_short` is empty |
+  | none (the Debugging folder note) | `SDBG_NOTE` | NOTE row |
+  | `SH_VOICE_WIN_VOICE` | `hVoiceNoteUk`, shown when no UK woman's voice is installed | NOTE row, `SROW_F_WARN` |
+  | `SH_VOICE_MUTE_SPEAKING` | `hVoiceNoteDuck`, shown in Conversation mode | NOTE row |
+  | `SH_AI_BASE_URL` | `hUrlWarn`, shown for a clear-text custom URL | NOTE row, `SROW_F_WARN`, beside the hint |
+  | `SH_VOICE_STT_URL`, `SH_VOICE_TTS_URL`, `SH_VOICE_TTS_BASE` | `hVoiceUrlWarn`, `hVoiceTtsWarn` | NOTE row, `SROW_F_WARN`, beside the hint |
+  | `SH_VOICE_STT_LIVE_MODEL` | `hVoiceLiveNote`, shown in place of the row for other providers | NOTE row (the row itself is hidden then, so it does not stack) |
+  | `SH_VOICE_LANGUAGE_OTHER`, `SH_VOICE_PTT_KEY_OTHER` | `hVoiceLangHint`, `hVoiceKeyHint`, a verdict on the typed text | NOTE row, shown only while "Other" is picked |
+  | the voice status lines | `hVoiceBlock`, `hVoiceAiNote`, `hVoicePrivacy`, `hVoiceTestNote`, `hVoiceNoteAec`, `hVoiceNoteVoice` | NOTE rows, state-driven |
 
 - Every page in `WM_CREATE` declares its rows with kinds. Group each page into 1 to 4 named sections; the Behaviour page uses Context, Display, Permissions and Limits, as in the mockup.
 - A hint row follows a field that has short help.
