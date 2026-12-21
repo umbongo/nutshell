@@ -325,7 +325,7 @@ WIN_TEST_SRCS    = src/ui/icons.c src/ui/local_pty.c \
                    tests/test_telnet_io_win.c \
                    src/ui/ns_tip.c tests/test_ns_tip_win.c \
                    src/ui/ns_check.c src/core/ns_check_geom.c tests/test_ns_check_win.c \
-                   src/core/settings_help.c src/core/settings_layout.c \
+                   src/core/settings_help.c src/core/settings_layout.c src/core/settings_pages.c \
                    src/ui/notice_dlg.c src/core/notice.c src/core/notice_layout.c src/core/opt_feature.c \
                    src/core/winhttp_open.c src/core/ai_gate.c tests/test_winhttp_open_win.c \
                    tests/test_notice_dlg_win.c \

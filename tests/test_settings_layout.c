@@ -2,7 +2,7 @@
 #include "settings_layout.h"
 #include "ns_scale.h"
 #include "ns_type.h"
-#include "dlog_types.h"
+#include "settings_pages.h"
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -223,11 +223,11 @@ int test_sl_nav_exact_sequence(void) {
         { SETTINGS_PAGE_NONE,         0, 1, "Connection" },
         { SETTINGS_PAGE_SSH,          1, 0, "SSH" },
         { SETTINGS_PAGE_STARTUP,      1, 0, "Startup" },
-        { SETTINGS_PAGE_NONE,         0, 1, "AI Assistant" },
+        { SETTINGS_PAGE_NONE,         0, 1, "AI assistant" },
         { SETTINGS_PAGE_AI_PROVIDER,  1, 0, "Provider" },
         { SETTINGS_PAGE_AI_BEHAVIOUR, 1, 0, "Behaviour" },
         { SETTINGS_PAGE_VOICE,        1, 0, "Voice" },
-        { SETTINGS_PAGE_AI_WEB,       1, 0, "Web Access" },
+        { SETTINGS_PAGE_AI_WEB,       1, 0, "Web access" },
         { SETTINGS_PAGE_NONE,         0, 1, "Help" },
         { SETTINGS_PAGE_DEBUG,        1, 0, "Debugging" },
         { SETTINGS_PAGE_ABOUT,        1, 0, "About" },
@@ -408,15 +408,15 @@ int test_sl_nav_first_page_is_appearance(void) {
 
 int test_sl_page_title_valid(void) {
     TEST_BEGIN();
-    ASSERT_STR_EQ(settings_page_title(SETTINGS_PAGE_APPEARANCE), "General > Appearance");
-    ASSERT_STR_EQ(settings_page_title(SETTINGS_PAGE_TERMINAL), "General > Terminal");
-    ASSERT_STR_EQ(settings_page_title(SETTINGS_PAGE_LOGGING), "General > Logging");
-    ASSERT_STR_EQ(settings_page_title(SETTINGS_PAGE_SSH), "Connection > SSH");
-    ASSERT_STR_EQ(settings_page_title(SETTINGS_PAGE_STARTUP), "Connection > Startup");
-    ASSERT_STR_EQ(settings_page_title(SETTINGS_PAGE_AI_PROVIDER), "AI Assistant > Provider");
-    ASSERT_STR_EQ(settings_page_title(SETTINGS_PAGE_AI_BEHAVIOUR), "AI Assistant > Behaviour");
-    ASSERT_STR_EQ(settings_page_title(SETTINGS_PAGE_VOICE), "AI Assistant > Voice");
-    ASSERT_STR_EQ(settings_page_title(SETTINGS_PAGE_AI_WEB), "AI Assistant > Web Access");
+    ASSERT_STR_EQ(settings_page_title(SETTINGS_PAGE_APPEARANCE), "Appearance");
+    ASSERT_STR_EQ(settings_page_title(SETTINGS_PAGE_TERMINAL), "Terminal");
+    ASSERT_STR_EQ(settings_page_title(SETTINGS_PAGE_LOGGING), "Logging");
+    ASSERT_STR_EQ(settings_page_title(SETTINGS_PAGE_SSH), "SSH");
+    ASSERT_STR_EQ(settings_page_title(SETTINGS_PAGE_STARTUP), "Startup");
+    ASSERT_STR_EQ(settings_page_title(SETTINGS_PAGE_AI_PROVIDER), "Provider");
+    ASSERT_STR_EQ(settings_page_title(SETTINGS_PAGE_AI_BEHAVIOUR), "Behaviour");
+    ASSERT_STR_EQ(settings_page_title(SETTINGS_PAGE_VOICE), "Voice");
+    ASSERT_STR_EQ(settings_page_title(SETTINGS_PAGE_AI_WEB), "Web access");
     ASSERT_STR_EQ(settings_page_title(SETTINGS_PAGE_DEBUG), "Debugging");
     ASSERT_STR_EQ(settings_page_title(SETTINGS_PAGE_ABOUT), "About");
     TEST_END();
@@ -618,37 +618,6 @@ int test_sl_row_rects_null_metrics_safe(void) {
     TEST_END();
 }
 
-/* ---- settings_page_height ---- */
-
-int test_sl_page_height_zero_rows(void) {
-    TEST_BEGIN();
-    SettingsMetrics m;
-    settings_metrics_init(&m, 96);
-    ASSERT_EQ(settings_page_height(0, &m), m.pad * 2);
-    TEST_END();
-}
-
-int test_sl_page_height_scales_with_rows(void) {
-    TEST_BEGIN();
-    SettingsMetrics m;
-    settings_metrics_init(&m, 96);
-    ASSERT_EQ(settings_page_height(5, &m), m.pad * 2 + 5 * m.row_h);
-    TEST_END();
-}
-
-int test_sl_page_height_monotonic(void) {
-    TEST_BEGIN();
-    SettingsMetrics m;
-    settings_metrics_init(&m, 96);
-    int prev = settings_page_height(0, &m);
-    for (int rows = 1; rows <= 10; rows++) {
-        int cur = settings_page_height(rows, &m);
-        ASSERT_TRUE(cur > prev);
-        prev = cur;
-    }
-    TEST_END();
-}
-
 /* ---- Scroll maths ---- */
 
 int test_sl_scroll_max_zero_when_fits(void) {
@@ -730,85 +699,20 @@ int test_sl_scroll_to_show_clamped_at_both_ends(void) {
     TEST_END();
 }
 
-/* Source-reading gate: the Settings window registers its controls in a fixed
- * table (MAX_SETTINGS_CTRLS) and add_ctrl() refuses one when it is full, so a
- * row past the cap is silently dropped. Count the registrations in the source
- * and keep a margin of 8 under the cap. */
+/* The Settings window registers one control entry per row of its pages in a
+ * fixed table (MAX_SETTINGS_CTRLS) and add_row() refuses one when it is full,
+ * so a row past the cap would be silently dropped. The pages table says how
+ * many rows there are: keep a margin of 8 under the cap. */
 #define SETTINGS_CTRL_MARGIN 8
-
-static char *sl_read_whole(const char *path)
-{
-    FILE *f = fopen(path, "rb");
-    if (!f) return NULL;
-    if (fseek(f, 0, SEEK_END) != 0) { fclose(f); return NULL; }
-    long len = ftell(f);
-    if (len < 0 || fseek(f, 0, SEEK_SET) != 0) { fclose(f); return NULL; }
-    char *buf = (char *)malloc((size_t)len + 1);
-    if (!buf) { fclose(f); return NULL; }
-    size_t rd = fread(buf, 1, (size_t)len, f);
-    buf[rd] = '\0';
-    fclose(f);
-    return buf;
-}
-
-static int sl_count_in(const char *line, const char *needle)
-{
-    int n = 0;
-    for (const char *p = line; (p = strstr(p, needle)) != NULL; p += strlen(needle))
-        n++;
-    return n;
-}
 
 int test_settings_ctrl_table_has_room(void) {
     TEST_BEGIN();
-    /* The table's capacity moved to settings_internal.h with the dialog state. */
-    char *main_src = sl_read_whole("src/ui/settings.c");
-    char *hdr_src = sl_read_whole("src/ui/settings_internal.h");
-    char *src = NULL;
-    if (main_src && hdr_src) {
-        size_t a = strlen(main_src), b = strlen(hdr_src);
-        src = (char *)malloc(a + b + 2);
-        if (src) { memcpy(src, hdr_src, b); src[b] = '\n'; memcpy(src + b + 1, main_src, a + 1); }
-    }
-    free(main_src);
-    free(hdr_src);
-    if (!src) {
-        const char *ci = getenv("CI");
-        if (ci && ci[0]) {
-            printf("  src/ui/settings.c not readable under CI\n");
-            ASSERT_TRUE(0);
-        } else {
-            printf("  [settings] src/ui/settings.c not readable from cwd -- skipping\n");
-        }
-        TEST_END();
-    }
-    int cap = 0, count = 0;
-    for (char *line = src; line && *line; ) {
-        char *nl = strchr(line, '\n');
-        if (nl) *nl = '\0';
-        const char *t = line;
-        while (*t == ' ' || *t == '\t') t++;
-        if (strncmp(t, "#define MAX_SETTINGS_CTRLS", 26) == 0) {
-            cap = atoi(t + 26);
-        } else if (strncmp(t, "/*", 2) != 0 && *t != '*' && strncmp(t, "//", 2) != 0) {
-            /* Creation sites pass the window data as `nd`; the helpers'
-             * own `d` calls (inside dbg_add) are not registrations. */
-            count += sl_count_in(t, "add_ctrl(nd,");
-            int dbg = sl_count_in(t, "dbg_add(nd,");
-            if (dbg && strstr(t, "SDBG_LEVEL_RENDER + cat"))
-                count += dbg * (int)DLOG_CAT_COUNT;   /* the per-category loop */
-            else
-                count += dbg;
-        }
-        line = nl ? nl + 1 : NULL;
-    }
-    free(src);
-    ASSERT_TRUE(cap > 0);
+    int count = settings_pages_ctrl_total();
     ASSERT_TRUE(count > 0);
-    if (count > cap - SETTINGS_CTRL_MARGIN)
+    if (count > MAX_SETTINGS_CTRLS - SETTINGS_CTRL_MARGIN)
         printf("  Settings registers %d controls; MAX_SETTINGS_CTRLS is %d "
-               "(needs a margin of %d)\n", count, cap, SETTINGS_CTRL_MARGIN);
-    ASSERT_TRUE(count <= cap - SETTINGS_CTRL_MARGIN);
+               "(needs a margin of %d)\n", count, MAX_SETTINGS_CTRLS, SETTINGS_CTRL_MARGIN);
+    ASSERT_TRUE(count <= MAX_SETTINGS_CTRLS - SETTINGS_CTRL_MARGIN);
     TEST_END();
 }
 
@@ -826,7 +730,7 @@ int test_sl_initial_1080p_fits_behaviour(void) {
     TEST_BEGIN();
     SettingsMetrics m; settings_metrics_init(&m, 96);
     int cw = 0, ch = 0, wx = 0, wy = 0;
-    settings_initial_placement(&m, 22, 0, 0, 1920, 1032, 16, 39, &cw, &ch, &wx, &wy);
+    settings_initial_placement(&m, 688, 0, 0, 1920, 1032, 16, 39, &cw, &ch, &wx, &wy);
     ASSERT_EQ(cw, 760);
     ASSERT_EQ(ch, 744);
     ASSERT_EQ(wx, (1920 - 776) / 2);
@@ -838,19 +742,17 @@ int test_sl_initial_scroll_expectations(void) {
     TEST_BEGIN();
     SettingsMetrics m; settings_metrics_init(&m, 96);
     int cw = 0, ch = 0, wx = 0, wy = 0;
-    settings_initial_placement(&m, 22, 0, 0, 1920, 1032, 16, 39, &cw, &ch, &wx, &wy);
-    ASSERT_EQ(settings_page_height(22, &m), 688);
-    ASSERT_EQ(settings_page_height(21, &m), 658);
-    ASSERT_EQ(settings_scroll_max(ch - m.btnbar_h, settings_page_height(22, &m)), 0);
-    ASSERT_EQ(settings_scroll_max(688, settings_page_height(21, &m)), 0);
+    settings_initial_placement(&m, 688, 0, 0, 1920, 1032, 16, 39, &cw, &ch, &wx, &wy);
+    ASSERT_EQ(settings_scroll_max(ch - m.btnbar_h, 688), 0);
+    ASSERT_EQ(settings_scroll_max(688, 658), 0);
     TEST_END();
 }
 
-int test_sl_initial_follows_row_count(void) {
+int test_sl_initial_follows_page_height(void) {
     TEST_BEGIN();
     SettingsMetrics m; settings_metrics_init(&m, 96);
     int cw = 0, ch = 0, wx = 0, wy = 0;
-    settings_initial_placement(&m, 17, 0, 0, 1920, 1032, 16, 39, &cw, &ch, &wx, &wy);
+    settings_initial_placement(&m, 538, 0, 0, 1920, 1032, 16, 39, &cw, &ch, &wx, &wy);
     ASSERT_EQ(ch, 594);
     TEST_END();
 }
@@ -859,7 +761,7 @@ int test_sl_initial_laptop_height(void) {
     TEST_BEGIN();
     SettingsMetrics m; settings_metrics_init(&m, 96);
     int cw = 0, ch = 0, wx = 0, wy = 0;
-    settings_initial_placement(&m, 22, 0, 0, 1366, 728, 16, 39, &cw, &ch, &wx, &wy);
+    settings_initial_placement(&m, 688, 0, 0, 1366, 728, 16, 39, &cw, &ch, &wx, &wy);
     ASSERT_EQ(ch, 641);
     ASSERT_EQ(settings_scroll_max(641 - m.btnbar_h, 688), 103);
     TEST_END();
@@ -869,7 +771,7 @@ int test_sl_initial_tiny_work_area(void) {
     TEST_BEGIN();
     SettingsMetrics m; settings_metrics_init(&m, 96);
     int cw = 0, ch = 0, wx = 0, wy = 0;
-    settings_initial_placement(&m, 22, 0, 0, 640, 400, 16, 39, &cw, &ch, &wx, &wy);
+    settings_initial_placement(&m, 688, 0, 0, 640, 400, 16, 39, &cw, &ch, &wx, &wy);
     ASSERT_EQ(cw, m.min_w);
     ASSERT_EQ(cw, 620);
     /* the floor is the nav list plus the button bar, which outgrew the 420 base */
@@ -894,7 +796,7 @@ int test_sl_small_work_area_fits_with_button_bar(void) {
         SettingsMetrics m; settings_metrics_init(&m, cases[i].dpi);
         int ncw = ns_scale(16, cases[i].dpi), nch = ns_scale(39, cases[i].dpi);
         int cw = 0, ch = 0, wx = 0, wy = 0;
-        settings_initial_placement(&m, 22, 0, 0, cases[i].work_w, cases[i].work_h,
+        settings_initial_placement(&m, 688, 0, 0, cases[i].work_w, cases[i].work_h,
                                    ncw, nch, &cw, &ch, &wx, &wy);
         ASSERT_TRUE(ch + nch <= cases[i].work_h);
         ASSERT_TRUE(cw + ncw <= cases[i].work_w);
@@ -924,7 +826,7 @@ int test_sl_initial_narrow_clamps_width(void) {
     TEST_BEGIN();
     SettingsMetrics m; settings_metrics_init(&m, 96);
     int cw = 0, ch = 0, wx = 0, wy = 0;
-    settings_initial_placement(&m, 22, 0, 0, 700, 1032, 16, 39, &cw, &ch, &wx, &wy);
+    settings_initial_placement(&m, 688, 0, 0, 700, 1032, 16, 39, &cw, &ch, &wx, &wy);
     ASSERT_EQ(cw, 700 - 16 - 48);
     TEST_END();
 }
@@ -933,7 +835,7 @@ int test_sl_initial_144dpi_capped(void) {
     TEST_BEGIN();
     SettingsMetrics m; settings_metrics_init(&m, 144);
     int cw = 0, ch = 0, wx = 0, wy = 0;
-    settings_initial_placement(&m, 22, 0, 0, 1920, 1008, 24, 57, &cw, &ch, &wx, &wy);
+    settings_initial_placement(&m, 1032, 0, 0, 1920, 1008, 24, 57, &cw, &ch, &wx, &wy);
     ASSERT_EQ(ch, 879);
     ASSERT_TRUE(wx >= 0);
     ASSERT_TRUE(wy >= 0);
@@ -946,7 +848,7 @@ int test_sl_initial_negative_origin(void) {
     TEST_BEGIN();
     SettingsMetrics m; settings_metrics_init(&m, 96);
     int cw = 0, ch = 0, wx = 0, wy = 0;
-    settings_initial_placement(&m, 22, -1920, -200, 1920, 1032, 16, 39, &cw, &ch, &wx, &wy);
+    settings_initial_placement(&m, 688, -1920, -200, 1920, 1032, 16, 39, &cw, &ch, &wx, &wy);
     ASSERT_TRUE(wx >= -1920);
     ASSERT_TRUE(wx + cw + 16 <= 0);
     ASSERT_TRUE(wy >= -200);
@@ -1069,17 +971,6 @@ int test_sl_scroll_rescale(void) {
 
 /* ---- Row layout: no row's content past the page at the minimum width ---- */
 
-/* The widest case the dialog has: the page scrolls, so the scrollbar's 14 px
- * come off the width as well. */
-#define TEST_CSB_W 14
-
-static int usable_at_min(const SettingsMetrics *m)
-{
-    SettingsRect nav, content, buttons;
-    settings_layout_regions(m->min_w, m->min_h, m, &nav, &content, &buttons);
-    return content.w - 1 - TEST_CSB_W;   /* the page host is inset by 1 */
-}
-
 int test_sl_row_layout_matches_plain_rects_when_it_fits(void) {
     TEST_BEGIN();
     SettingsMetrics m; settings_metrics_init(&m, 96);
@@ -1107,72 +998,6 @@ int test_sl_row_layout_null_safe(void) {
     settings_row_layout(NULL, 0, 500, 0, &sp, &g);
     settings_row_layout(&m, 0, 500, 0, NULL, &g);
     settings_row_layout(&m, 0, 500, 0, &sp, NULL);
-    SettingsRowSpec out;
-    ASSERT_EQ(settings_debug_slot_spec(-1, &out), 0);
-    ASSERT_EQ(settings_debug_slot_spec(SDBG_COUNT, &out), 0);
-    ASSERT_EQ(settings_debug_slot_spec(SDBG_NOTE, NULL), 0);
-    ASSERT_EQ(settings_debug_slot_spec(SDBG_MAX_TOTAL, &out), 1);
-    ASSERT_EQ(out.extra_w, 260);
-    TEST_END();
-}
-
-static int debug_rows_fit_at(int dpi)
-{
-    SettingsMetrics m; settings_metrics_init(&m, dpi);
-    int usable = usable_at_min(&m);
-    SettingsDebugPos pos[SDBG_COUNT];
-    (void)settings_debug_layout(1, pos);
-    for (int s = 0; s < SDBG_COUNT; s++) {
-        if (!pos[s].visible) continue;
-        SettingsRowSpec sp;
-        if (!settings_debug_slot_spec(s, &sp)) return 0;
-        SettingsRowGeom g;
-        settings_row_layout(&m, pos[s].row, usable, 0, &sp, &g);
-        int right = usable - m.pad;
-        if (g.ctrl.w <= 0) return 0;
-        if (g.ctrl.x + g.ctrl.w > right) return 0;                 /* past the page */
-        if (g.extra.w > 0 && g.extra.x + g.extra.w > right) return 0;
-        if (g.extra2.w > 0 && g.extra2.x + g.extra2.w > right) return 0;
-        if (g.extra.w > 0 && g.ctrl.x + g.ctrl.w > g.extra.x) return 0;   /* overlap */
-        if (g.extra2.w > 0 && g.extra.w > 0 && g.extra.x + g.extra.w > g.extra2.x) return 0;
-        if (!sp.full_w && g.label.x + g.label.w > g.ctrl.x) return 0;
-    }
-    return 1;
-}
-
-int test_sl_debug_rows_fit_at_min_width_96(void) {
-    TEST_BEGIN();
-    ASSERT_TRUE(debug_rows_fit_at(96));
-    TEST_END();
-}
-
-int test_sl_debug_rows_fit_at_min_width_144(void) {
-    TEST_BEGIN();
-    ASSERT_TRUE(debug_rows_fit_at(144));
-    TEST_END();
-}
-
-int test_sl_debug_rows_fit_at_min_width_120_and_192(void) {
-    TEST_BEGIN();
-    ASSERT_TRUE(debug_rows_fit_at(120));
-    ASSERT_TRUE(debug_rows_fit_at(192));
-    TEST_END();
-}
-
-int test_sl_debug_keep_at_most_edit_keeps_its_width(void) {
-    TEST_BEGIN();
-    /* At the minimum width the "using N MB" text gives way, not the edit. */
-    int dpis[2] = { 96, 144 };
-    for (int i = 0; i < 2; i++) {
-        SettingsMetrics m; settings_metrics_init(&m, dpis[i]);
-        SettingsRowSpec sp;
-        ASSERT_EQ(settings_debug_slot_spec(SDBG_MAX_TOTAL, &sp), 1);
-        SettingsRowGeom g;
-        settings_row_layout(&m, 14, usable_at_min(&m), 0, &sp, &g);
-        ASSERT_EQ(g.ctrl.w, ns_scale(70, dpis[i]));
-        ASSERT_TRUE(g.extra.w > ns_scale(100, dpis[i]));   /* the text still has room */
-        ASSERT_TRUE(g.extra.w < ns_scale(260, dpis[i]));   /* and was the part cut    */
-    }
     TEST_END();
 }
 

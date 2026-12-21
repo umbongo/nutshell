@@ -1,7 +1,6 @@
 /* Settings > Debugging page: the pure text and number rules, and the row table. */
 #include "test_framework.h"
 #include "settings_debug.h"
-#include "settings_layout.h"
 #include <string.h>
 
 int test_sdbg_level_labels(void)
@@ -147,120 +146,5 @@ int test_sdbg_current_text_null_and_tiny(void)
     size_t n = settings_debug_current_text(b, sizeof b, &st);
     ASSERT_TRUE(n < sizeof b);
     ASSERT_EQ((long)strlen(b), (long)n);
-    TEST_END();
-}
-
-/* ---- the row table ---- */
-
-int test_sdbg_layout_unticked_is_toggle_hint_and_current_file(void)
-{
-    TEST_BEGIN();
-    SettingsDebugPos p[SDBG_COUNT];
-    int total = settings_debug_layout(0, p);
-    ASSERT_EQ(total, 4);   /* title row + three */
-    ASSERT_EQ(p[SDBG_ENABLE].row, 1);
-    ASSERT_EQ(p[SDBG_HINT_OFF].row, 2);
-    ASSERT_EQ(p[SDBG_CURRENT].row, 3);
-    ASSERT_TRUE(p[SDBG_ENABLE].visible && p[SDBG_HINT_OFF].visible && p[SDBG_CURRENT].visible);
-    int visible = 0;
-    for (int i = 0; i < SDBG_COUNT; i++) {
-        if (p[i].visible) {
-            visible++;
-        } else {
-            ASSERT_EQ(p[i].row, -1);
-            ASSERT_EQ(p[i].rows, 0);
-        }
-    }
-    ASSERT_EQ(visible, 3);
-    TEST_END();
-}
-
-int test_sdbg_layout_ticked_packs_every_slot_in_order(void)
-{
-    TEST_BEGIN();
-    SettingsDebugPos p[SDBG_COUNT];
-    int total = settings_debug_layout(1, p);
-    ASSERT_EQ(total, 21);
-    ASSERT_TRUE(!p[SDBG_HINT_OFF].visible);
-    ASSERT_EQ(p[SDBG_HINT_OFF].row, -1);
-    int next = 1;
-    for (int i = 0; i < SDBG_COUNT; i++) {
-        if (i == SDBG_HINT_OFF) continue;
-        ASSERT_TRUE(p[i].visible);
-        ASSERT_EQ(p[i].row, next);
-        ASSERT_EQ(p[i].rows, settings_debug_slot_rows(i));
-        next += p[i].rows;
-    }
-    ASSERT_EQ(next, total);
-    /* the six level rows are consecutive, in DlogCat order */
-    for (int c = 0; c < DLOG_CAT_COUNT; c++)
-        ASSERT_EQ(p[SDBG_LEVEL_RENDER + c].row, p[SDBG_LEVEL_RENDER].row + c);
-    ASSERT_EQ(p[SDBG_LEVEL_RENDER].row, 3);
-    ASSERT_EQ(p[SDBG_CURRENT].row, 17);
-    ASSERT_EQ(p[SDBG_NOTE].row, 18);
-    ASSERT_EQ(p[SDBG_NOTE].rows, 3);
-    TEST_END();
-}
-
-int test_sdbg_layout_slot_rows_bounds(void)
-{
-    TEST_BEGIN();
-    ASSERT_EQ(settings_debug_slot_rows(-1), 0);
-    ASSERT_EQ(settings_debug_slot_rows(SDBG_COUNT), 0);
-    ASSERT_EQ(settings_debug_slot_rows(SDBG_CONTENT_WARN), 2);
-    ASSERT_EQ(settings_debug_slot_rows(SDBG_ENABLE), 1);
-    TEST_END();
-}
-
-int test_sdbg_layout_null_pos_still_counts(void)
-{
-    TEST_BEGIN();
-    ASSERT_EQ(settings_debug_layout(0, NULL), 4);
-    ASSERT_EQ(settings_debug_layout(1, NULL), 21);
-    TEST_END();
-}
-
-/* Pixel position of the Current log file row in both states, at 96 and 192 DPI:
- * pad + row * row_h + (row_h - ctrl_h) / 2, and the 192 figure is exactly double. */
-int test_sdbg_layout_row_pixels_96_and_192(void)
-{
-    TEST_BEGIN();
-    SettingsDebugPos on[SDBG_COUNT], off[SDBG_COUNT];
-    (void)settings_debug_layout(1, on);
-    (void)settings_debug_layout(0, off);
-    SettingsMetrics m96, m192;
-    settings_metrics_init(&m96, 96);
-    settings_metrics_init(&m192, 192);
-    SettingsRect l, c;
-
-    settings_row_rects(on[SDBG_CURRENT].row, 600, 0, 0, &m96, &l, &c);
-    ASSERT_EQ(c.y, 14 + 17 * 30 + 4);
-    settings_row_rects(off[SDBG_CURRENT].row, 600, 0, 0, &m96, &l, &c);
-    ASSERT_EQ(c.y, 14 + 3 * 30 + 4);
-    settings_row_rects(on[SDBG_LEVEL_RENDER].row, 600, 0, 0, &m96, &l, &c);
-    ASSERT_EQ(c.y, 14 + 3 * 30 + 4);
-
-    settings_row_rects(on[SDBG_CURRENT].row, 1200, 0, 0, &m192, &l, &c);
-    ASSERT_EQ(c.y, 28 + 17 * 60 + 8);
-    settings_row_rects(off[SDBG_CURRENT].row, 1200, 0, 0, &m192, &l, &c);
-    ASSERT_EQ(c.y, 28 + 3 * 60 + 8);
-    TEST_END();
-}
-
-int test_sdbg_layout_page_height_ticked_vs_unticked(void)
-{
-    TEST_BEGIN();
-    SettingsDebugPos p[SDBG_COUNT];
-    SettingsMetrics m96, m192;
-    settings_metrics_init(&m96, 96);
-    settings_metrics_init(&m192, 192);
-    int off_rows = settings_debug_layout(0, p);
-    int on_rows  = settings_debug_layout(1, p);
-    ASSERT_EQ(settings_page_height(off_rows, &m96), 28 + 4 * 30);
-    ASSERT_EQ(settings_page_height(on_rows, &m96), 28 + 21 * 30);
-    ASSERT_EQ(settings_page_height(on_rows, &m192), 2 * settings_page_height(on_rows, &m96));
-    /* the ticked page overflows the default 560 px window and scrolls; the unticked one does not */
-    ASSERT_TRUE(settings_page_height(on_rows, &m96) > 560 - m96.btnbar_h);
-    ASSERT_TRUE(settings_page_height(off_rows, &m96) < 560 - m96.btnbar_h);
     TEST_END();
 }

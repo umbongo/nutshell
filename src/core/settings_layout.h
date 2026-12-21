@@ -11,7 +11,8 @@
  *   - the two-level category nav model (headers + pages),
  *   - DPI-scaled metrics,
  *   - splitting the client area into nav / content / button-bar panes,
- *   - placing one label/control row inside the content pane,
+ *   - placing one label/control row inside the content pane (the row kinds,
+ *     below, build on it),
  *   - scroll-offset maths for an overflowing page.
  *
  * The Win32 shell (src/ui/settings.c) is written against this API and
@@ -60,8 +61,8 @@ typedef struct {
     int min_h;      /* minimum window client height */
     int label_min_w; /* floor of the label column on a narrow page (96 at 96 dpi) */
     int ctrl_min_w;  /* the control column's floor before the label gives (160) */
-    /* The row-kind grid (settings_kind_height; the old row_h / ctrl_h above
-     * stay for settings_row_layout until the pages move over): */
+    /* The row-kind grid (settings_kind_height); the old row_h / ctrl_h above
+     * remain the row path's scroll step and its base: */
     int form_ctrl_h;  /* an edit / combo / button: SZ_CTRL_H */
     int form_field_h; /* a FIELD row's pitch: SZ_CTRL_H + 2 * SP_XS */
     int form_check_h; /* a CHECK row's pitch: SZ_CHECK + SP_XS */
@@ -74,7 +75,9 @@ void settings_metrics_init(SettingsMetrics *m, int dpi);
 int  settings_nav_count(void);
 const SettingsNavEntry *settings_nav_at(int index);   /* NULL if out of range */
 
-/* Display title for a page, e.g. "General > Appearance". NULL if out of range. */
+/* The page's own name, the heading of its page: "Behaviour". NULL if out of
+ * range. Its group's name, shown under it, is settings_page_subtitle
+ * (settings_pages.h). */
 const char *settings_page_title(int page_id);
 
 /* Height of nav row `index` (0 if out of range): nav_item_h, plus SP_SM above
@@ -148,9 +151,6 @@ typedef struct {
 void settings_row_layout(const SettingsMetrics *m, int row, int usable_w,
                          int y_offset, const SettingsRowSpec *spec,
                          SettingsRowGeom *g);
-
-/* Total pixel height a page of `rows` rows occupies (including top/bottom pad). */
-int settings_page_height(int rows, const SettingsMetrics *m);
 
 /* ---- Row kinds (the tidy form; spec 2026-12-21-tactile-ui-design.md s.4) ---
  *
@@ -266,9 +266,10 @@ int settings_page_stretch_lines(const SettingsMetrics *m, const SettingsPageRow 
 int settings_section_rule_x(const SettingsMetrics *m, const SettingsRowGeom *g, int text_w);
 
 /* Initial client size and window position for the Settings dialog. The window
- * opens just tall enough that the page of target_rows rows (title included;
- * AI Assistant > Behaviour) needs no scrolling, with its button bar:
- *   target_h = settings_page_height(target_rows) + btnbar_h
+ * opens just tall enough that the page of height page_h (AI assistant >
+ * Behaviour: settings_pages_initial_height) needs no scrolling, with its
+ * button bar:
+ *   target_h = page_h + btnbar_h
  *   client_h = max(min_h, min(target_h, work_h - nc_h - 2 * margin))
  *   client_w = max(min_w, min(760 scaled, work_w - nc_w - 2 * margin))
  * where margin is SP_XL scaled to the dpi. work_* is the monitor work area,
@@ -280,7 +281,7 @@ int settings_section_rule_x(const SettingsMetrics *m, const SettingsRowGeom *g, 
  * The result never outgrows the work area (client_h + nc_h <= work_h, same
  * for the width) even when that is below min_h / min_w; the nav list then
  * scrolls, and the button bar is still on screen. */
-void settings_initial_placement(const SettingsMetrics *m, int target_rows,
+void settings_initial_placement(const SettingsMetrics *m, int page_h,
                                 int work_x, int work_y, int work_w, int work_h,
                                 int nc_w, int nc_h,
                                 int *client_w, int *client_h,
@@ -316,53 +317,5 @@ int settings_scroll_clamp(int pos, int max);
  * y. Below: scrolls down just enough. Taller than the viewport: top aligned.
  * The result is clamped to 0..settings_scroll_max(view_h, content_h). */
 int settings_scroll_to_show(int scroll, int y, int h, int view_h, int content_h);
-
-/* ---- The Debugging page (spec 2026-10-17-debug-logging-design.md, section 9)
- *
- * Every control on the page below the "Enable debugging" tickbox appears only
- * while the tickbox is ticked. The page is the usual stack of one-row slots;
- * settings_debug_layout() says which slot is on which row for either state,
- * so the Win32 page (src/ui/settings.c) and the tests share one table.
- * Row 0 is the page title; the slots start at row 1. */
-typedef enum {
-    SDBG_ENABLE = 0,       /* "Enable debugging" tickbox                          */
-    SDBG_HINT_ON,          /* "Records what Nutshell does ..."  (enabled only)     */
-    SDBG_HINT_OFF,         /* "Errors are still written ..."    (disabled only)    */
-    SDBG_LEVEL_RENDER,     /* six level rows, in DlogCat order                      */
-    SDBG_LEVEL_TERM,
-    SDBG_LEVEL_AI,
-    SDBG_LEVEL_SSH,
-    SDBG_LEVEL_SHELL,
-    SDBG_LEVEL_GENERAL,
-    SDBG_RECORDER,         /* "Keep recent detail for issue marks" + level combo   */
-    SDBG_SCREENSHOT,       /* "Save a screenshot with each issue mark"             */
-    SDBG_CONTENT,          /* "Include terminal content"                           */
-    SDBG_CONTENT_WARN,     /* its warning (two rows: it wraps)                      */
-    SDBG_FOLDER,           /* Log folder + Browse + Open                           */
-    SDBG_MAX_FILE,         /* Max file size (MB)                                   */
-    SDBG_MAX_TOTAL,        /* Keep at most (MB) + "using N MB in K files"          */
-    SDBG_CURRENT,          /* Current log file (read-only; shown in both states)   */
-    SDBG_NOTE,             /* "Give this folder to ... Mark issue: Ctrl+Shift+M"   */
-    SDBG_COUNT
-} SettingsDebugSlot;
-
-typedef struct {
-    int visible;   /* 1 = shown in this state                                      */
-    int row;       /* first row of the slot (page title is row 0); -1 if hidden    */
-    int rows;      /* rows the slot spans (0 if hidden)                            */
-} SettingsDebugPos;
-
-/* Fill pos[SDBG_COUNT] for the ticked (enabled != 0) or unticked page and
- * return the total number of rows the page needs, title row included.
- * Visible slots are packed from row 1 in enum order; hidden ones take none.
- * Unticked, the page is the tickbox, its one-line hint and the current file. */
-int settings_debug_layout(int enabled, SettingsDebugPos pos[SDBG_COUNT]);
-
-/* The row recipe of slot `slot` (the widths the Debugging page builds its
- * controls with): 0 and *spec untouched for an unknown slot, else 1. */
-int settings_debug_slot_spec(int slot, SettingsRowSpec *spec);
-
-/* How many rows slot `slot` spans when visible (0 for an unknown slot). */
-int settings_debug_slot_rows(int slot);
 
 #endif

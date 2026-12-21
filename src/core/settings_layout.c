@@ -17,11 +17,11 @@ static const SettingsNavEntry NAV_TABLE[] = {
     { SETTINGS_PAGE_NONE,         0, 1, "Connection" },
     { SETTINGS_PAGE_SSH,          1, 0, "SSH" },
     { SETTINGS_PAGE_STARTUP,      1, 0, "Startup" },
-    { SETTINGS_PAGE_NONE,         0, 1, "AI Assistant" },
+    { SETTINGS_PAGE_NONE,         0, 1, "AI assistant" },
     { SETTINGS_PAGE_AI_PROVIDER,  1, 0, "Provider" },
     { SETTINGS_PAGE_AI_BEHAVIOUR, 1, 0, "Behaviour" },
     { SETTINGS_PAGE_VOICE,        1, 0, "Voice" },
-    { SETTINGS_PAGE_AI_WEB,       1, 0, "Web Access" },
+    { SETTINGS_PAGE_AI_WEB,       1, 0, "Web access" },
     { SETTINGS_PAGE_NONE,         0, 1, "Help" },
     { SETTINGS_PAGE_DEBUG,        1, 0, "Debugging" },
     { SETTINGS_PAGE_ABOUT,        1, 0, "About" },
@@ -81,15 +81,15 @@ const SettingsNavEntry *settings_nav_at(int index)
 const char *settings_page_title(int page_id)
 {
     switch (page_id) {
-        case SETTINGS_PAGE_APPEARANCE:   return "General > Appearance";
-        case SETTINGS_PAGE_TERMINAL:     return "General > Terminal";
-        case SETTINGS_PAGE_LOGGING:      return "General > Logging";
-        case SETTINGS_PAGE_SSH:          return "Connection > SSH";
-        case SETTINGS_PAGE_STARTUP:      return "Connection > Startup";
-        case SETTINGS_PAGE_AI_PROVIDER:  return "AI Assistant > Provider";
-        case SETTINGS_PAGE_AI_BEHAVIOUR: return "AI Assistant > Behaviour";
-        case SETTINGS_PAGE_VOICE:        return "AI Assistant > Voice";
-        case SETTINGS_PAGE_AI_WEB:       return "AI Assistant > Web Access";
+        case SETTINGS_PAGE_APPEARANCE:   return "Appearance";
+        case SETTINGS_PAGE_TERMINAL:     return "Terminal";
+        case SETTINGS_PAGE_LOGGING:      return "Logging";
+        case SETTINGS_PAGE_SSH:          return "SSH";
+        case SETTINGS_PAGE_STARTUP:      return "Startup";
+        case SETTINGS_PAGE_AI_PROVIDER:  return "Provider";
+        case SETTINGS_PAGE_AI_BEHAVIOUR: return "Behaviour";
+        case SETTINGS_PAGE_VOICE:        return "Voice";
+        case SETTINGS_PAGE_AI_WEB:       return "Web access";
         case SETTINGS_PAGE_DEBUG:        return "Debugging";
         case SETTINGS_PAGE_ABOUT:        return "About";
         default:                         return NULL;
@@ -297,13 +297,6 @@ void settings_row_layout(const SettingsMetrics *m, int row, int usable_w,
     }
 }
 
-int settings_page_height(int rows, const SettingsMetrics *m)
-{
-    if (!m) return 0;
-    if (rows < 0) rows = 0;
-    return m->pad * 2 + rows * m->row_h;
-}
-
 /* ---- Row kinds -------------------------------------------------------------
  * See settings_layout.h. All the vertical sizes come from the SP_* / SZ_*
  * grid, scaled at m->dpi (the SettingsMetrics form_* fields). */
@@ -498,7 +491,7 @@ static int place_axis(int origin, int extent, int size)
     return pos;
 }
 
-void settings_initial_placement(const SettingsMetrics *m, int target_rows,
+void settings_initial_placement(const SettingsMetrics *m, int page_h,
                                 int work_x, int work_y, int work_w, int work_h,
                                 int nc_w, int nc_h,
                                 int *client_w, int *client_h,
@@ -507,7 +500,7 @@ void settings_initial_placement(const SettingsMetrics *m, int target_rows,
     if (!m) return;
 
     int margin  = ns_scale(SP_XL, m->dpi);
-    int target_h = settings_page_height(target_rows, m) + m->btnbar_h;
+    int target_h = page_h + m->btnbar_h;
     int avail_h = work_h - nc_h - 2 * margin;
     int ch = target_h < avail_h ? target_h : avail_h;
     if (ch < m->min_h) ch = m->min_h;
@@ -581,77 +574,4 @@ int settings_scroll_to_show(int scroll, int y, int h, int view_h, int content_h)
     else if (y + h > pos + view_h)
         pos = y + h - view_h;
     return settings_scroll_clamp(pos, max);
-}
-
-/* ---- The Debugging page ----------------------------------------------------- */
-
-static const struct { int rows; int when_on; int when_off; } DBG_SLOTS[SDBG_COUNT] = {
-    /* SDBG_ENABLE        */ { 1, 1, 1 },
-    /* SDBG_HINT_ON       */ { 1, 1, 0 },
-    /* SDBG_HINT_OFF      */ { 1, 0, 1 },
-    /* SDBG_LEVEL_RENDER  */ { 1, 1, 0 },
-    /* SDBG_LEVEL_TERM    */ { 1, 1, 0 },
-    /* SDBG_LEVEL_AI      */ { 1, 1, 0 },
-    /* SDBG_LEVEL_SSH     */ { 1, 1, 0 },
-    /* SDBG_LEVEL_SHELL   */ { 1, 1, 0 },
-    /* SDBG_LEVEL_GENERAL */ { 1, 1, 0 },
-    /* SDBG_RECORDER      */ { 1, 1, 0 },
-    /* SDBG_SCREENSHOT    */ { 1, 1, 0 },
-    /* SDBG_CONTENT       */ { 1, 1, 0 },
-    /* SDBG_CONTENT_WARN  */ { 2, 1, 0 },
-    /* SDBG_FOLDER        */ { 1, 1, 0 },
-    /* SDBG_MAX_FILE      */ { 1, 1, 0 },
-    /* SDBG_MAX_TOTAL     */ { 1, 1, 0 },
-    /* SDBG_CURRENT       */ { 1, 1, 1 },
-    /* SDBG_NOTE          */ { 3, 1, 0 },
-};
-
-/* Widths at 96 dpi: ctrl_w, extra_w, extra2_w, full_w, extra_off. */
-static const SettingsRowSpec DBG_SPECS[SDBG_COUNT] = {
-    /* SDBG_ENABLE        */ {   0,   0,  0, 1, 0 },
-    /* SDBG_HINT_ON       */ {   0,   0,  0, 1, 0 },
-    /* SDBG_HINT_OFF      */ {   0,   0,  0, 1, 0 },
-    /* SDBG_LEVEL_RENDER  */ { 120,   0,  0, 0, 0 },
-    /* SDBG_LEVEL_TERM    */ { 120,   0,  0, 0, 0 },
-    /* SDBG_LEVEL_AI      */ { 120,   0,  0, 0, 0 },
-    /* SDBG_LEVEL_SSH     */ { 120,   0,  0, 0, 0 },
-    /* SDBG_LEVEL_SHELL   */ { 120,   0,  0, 0, 0 },
-    /* SDBG_LEVEL_GENERAL */ { 120,   0,  0, 0, 0 },
-    /* SDBG_RECORDER      */ { 400,  90,  0, 1, 0 },  /* tickbox + level combo */
-    /* SDBG_SCREENSHOT    */ {   0,   0,  0, 1, 0 },
-    /* SDBG_CONTENT       */ {   0,   0,  0, 1, 0 },
-    /* SDBG_CONTENT_WARN  */ {   0,   0,  0, 1, 0 },
-    /* SDBG_FOLDER        */ {   0,  84, 56, 0, 0 },  /* edit + Browse + Open  */
-    /* SDBG_MAX_FILE      */ {  70,   0,  0, 0, 0 },
-    /* SDBG_MAX_TOTAL     */ { 340, 260,  0, 0, 0 },  /* edit 70 + "using N MB in K files" */
-    /* SDBG_CURRENT       */ {   0,   0,  0, 0, 0 },
-    /* SDBG_NOTE          */ {   0,   0,  0, 1, 0 },
-};
-
-int settings_debug_slot_spec(int slot, SettingsRowSpec *spec)
-{
-    if (slot < 0 || slot >= SDBG_COUNT || !spec) return 0;
-    *spec = DBG_SPECS[slot];
-    return 1;
-}
-
-int settings_debug_slot_rows(int slot)
-{
-    if (slot < 0 || slot >= SDBG_COUNT) return 0;
-    return DBG_SLOTS[slot].rows;
-}
-
-int settings_debug_layout(int enabled, SettingsDebugPos pos[SDBG_COUNT])
-{
-    int row = 1;   /* row 0 is the page title */
-    for (int i = 0; i < SDBG_COUNT; i++) {
-        int vis = enabled ? DBG_SLOTS[i].when_on : DBG_SLOTS[i].when_off;
-        if (pos) {
-            pos[i].visible = vis;
-            pos[i].row     = vis ? row : -1;
-            pos[i].rows    = vis ? DBG_SLOTS[i].rows : 0;
-        }
-        if (vis) row += DBG_SLOTS[i].rows;
-    }
-    return row;
 }

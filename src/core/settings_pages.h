@@ -1,0 +1,171 @@
+#ifndef NUTSHELL_SETTINGS_PAGES_H
+#define NUTSHELL_SETTINGS_PAGES_H
+
+/*
+ * settings_pages -- what every Settings page is made of, as a portable
+ * (Win32-free) table: the page title, its sections, and for every setting its
+ * row (a FIELD, CHECK or WIDE row), the hint under it, and the notes that
+ * come and go with the dialog's state. src/ui/settings.c builds its controls
+ * from these rows and lays the current page out from them, and
+ * tests/test_settings_pages.c checks every page at every DPI, so no page is
+ * described twice.
+ *
+ * Row ids: a setting's row is its help id (SH_*); the hint under it is
+ * SRID_HINT_BASE + that id; a page's title row is SRID_TITLE_BASE + the page;
+ * sections, notes and the few other rows have a name in SettingsRowId.
+ *
+ * A row is shown when all the conditions in `need` hold and none in `hide`
+ * does (SPC_*). The dialog keeps its own flags and answers for itself
+ * (settings_page_build_with); the tests ask for each combination through a
+ * mask (settings_page_build). A HINT row is shown exactly when the row above
+ * it is.
+ */
+
+#include "settings_layout.h"
+#include "settings_help.h"
+
+/* Raise this when the pages outgrow it; settings.c's add_row refuses to
+ * overflow, and the pages test checks the table fits. */
+#define MAX_SETTINGS_CTRLS 256
+
+/* The most rows any one page can show (title and sections included). */
+#define SETTINGS_PAGE_ROWS_MAX 160
+
+#define SRID_HINT_BASE  1000   /* + a SettingsHelpId: the hint under that setting */
+#define SRID_TITLE_BASE 2000   /* + a SETTINGS_PAGE_*: the page's title row */
+
+typedef enum {
+    SRID_FIRST = 3000,
+    /* sections */
+    SRID_SECT_COLOURS = SRID_FIRST, SRID_SECT_FONTS,
+    SRID_SECT_SCROLLBACK, SRID_SECT_PASTE, SRID_SECT_MOUSE,
+    SRID_SECT_LOGS,
+    SRID_SECT_IDLE,
+    SRID_SECT_SESSIONS, SRID_SECT_AUTOCONNECT,
+    SRID_SECT_ASSISTANT, SRID_SECT_PROVIDER, SRID_SECT_COMMANDS,
+    SRID_SECT_CONTEXT, SRID_SECT_DISPLAY, SRID_SECT_PERMISSIONS, SRID_SECT_LIMITS,
+    SRID_SECT_VOICE, SRID_SECT_MIC, SRID_SECT_SPEECH, SRID_SECT_CONVERSATION,
+    SRID_SECT_FETCH, SRID_SECT_SEARCH,
+    SRID_SECT_DEBUG, SRID_SECT_LEVELS, SRID_SECT_MARKS, SRID_SECT_FILES,
+    SRID_SECT_ABOUT,
+    /* notes (state-driven captions) */
+    SRID_N_AUTOCONNECT_WARN,   /* Startup: shown while Auto-connect is ticked */
+    SRID_N_AI_URL_WARN,        /* Provider: a clear-text custom URL */
+    SRID_N_VOICE_BLOCK,        /* Voice: needs the AI assistant */
+    SRID_N_VOICE_AI_REASON,    /* Voice: why Use current AI assistant cannot be ticked */
+    SRID_N_VOICE_URL_WARN,
+    SRID_N_VOICE_LIVE,         /* Voice: Live text needs OpenAI or Mistral (in place of the row) */
+    SRID_N_VOICE_STT_STATUS,   /* Voice: the speech-to-text list status line */
+    SRID_N_VOICE_LANG_OTHER,   /* Voice: a verdict on the typed language */
+    SRID_N_VOICE_TEST,         /* Voice: the microphone test's result */
+    SRID_N_VOICE_KEY_OTHER,    /* Voice: a verdict on the typed key */
+    SRID_N_VOICE_WIN_MISSING,  /* Voice: the saved Windows voice is gone */
+    SRID_N_VOICE_NO_UK,        /* Voice: no UK woman's voice installed */
+    SRID_N_VOICE_TTS_WARN,
+    SRID_N_VOICE_AIS_STATUS,   /* Voice: the AI speech list status line */
+    SRID_N_VOICE_PRIVACY,
+    SRID_N_VOICE_AEC,
+    SRID_N_VOICE_DUCK,
+    SRID_N_DBG_FOLDER,         /* Debugging: who to give the folder to */
+    /* other rows */
+    SRID_VOICE_METER,
+    SRID_ABOUT_VERSION, SRID_ABOUT_COPYRIGHT, SRID_ABOUT_BLURB,
+    SRID_END
+} SettingsRowId;
+
+/* Visibility conditions (bits of the `need` / `hide` masks). */
+#define SPC_AUTO_TICKED   (1u << 0)   /* Startup: Auto-connect ticked */
+#define SPC_AI_CUSTOM     (1u << 1)   /* Provider: the custom provider */
+#define SPC_AI_CLEAR      (1u << 2)   /* Provider: custom, and its URL is clear text */
+#define SPC_SEARCH_CUSTOM (1u << 3)   /* Web: the custom search provider */
+#define SPC_DBG_ON        (1u << 4)   /* Debugging: Enable debugging ticked */
+#define SPC_V_BLOCK       (1u << 5)   /* Voice: the assistant is off (the "needs" note) */
+#define SPC_V_AI_REASON   (1u << 6)   /* Voice: Use current AI assistant is not possible */
+#define SPC_V_OWN         (1u << 7)   /* Voice: its own speech-to-text provider (not the assistant's) */
+#define SPC_V_STT_CUSTOM  (1u << 8)   /* Voice: own provider is Custom (the Base URL row) */
+#define SPC_V_STT_CLEAR   (1u << 9)   /* Voice: that URL is clear text */
+#define SPC_V_LIVE        (1u << 10)  /* Voice: the Live model row (OpenAI or Mistral) */
+#define SPC_V_STT_STATUS  (1u << 11)  /* Voice: the speech-to-text list status line */
+#define SPC_V_LANG_OTHER  (1u << 12)  /* Voice: Language is Other */
+#define SPC_V_TEST_NOTE   (1u << 13)  /* Voice: the microphone test has a result to show */
+#define SPC_V_KEY_OTHER   (1u << 14)  /* Voice: Push-to-talk key is Other */
+#define SPC_V_WIN_MISSING (1u << 15)  /* Voice: the saved Windows voice is not installed */
+#define SPC_V_NO_UK       (1u << 16)  /* Voice: no UK woman's voice installed */
+#define SPC_V_AIS         (1u << 17)  /* Voice: Speech is AI speech (provider and voice rows) */
+#define SPC_V_TTS_URL     (1u << 18)  /* Voice: Custom speech provider (its Base URL row) */
+#define SPC_V_TTS_BASE    (1u << 19)  /* Voice: a built-in speech provider's Base URL row */
+#define SPC_V_TTS_KEY     (1u << 20)  /* Voice: the speech key row */
+#define SPC_V_TTS_MODEL   (1u << 21)  /* Voice: the speech model row */
+#define SPC_V_TTS_STYLE   (1u << 22)  /* Voice: the accent and style box */
+#define SPC_V_TTS_CLEAR   (1u << 23)  /* Voice: a speech URL is clear text */
+#define SPC_V_AIS_STATUS  (1u << 24)  /* Voice: the AI speech list status line */
+#define SPC_V_PRIVACY     (1u << 25)  /* Voice: where each reply's text goes */
+#define SPC_V_CONV        (1u << 26)  /* Voice: Conversation mode (the ducking note) */
+#define SPC_V_NO_AEC      (1u << 27)  /* Voice: the microphone reports no echo cancellation */
+
+/* SettingsPageRow.flags, besides SROW_F_WARN: */
+#define SROW_F_STRETCH 2u   /* this FIELD / WIDE row fills the page's leftover height */
+
+typedef struct {
+    int             id;       /* see the row ids above */
+    SettingsRowKind kind;
+    int             lines;    /* as SettingsPageRow.lines; 0 for a HINT: the builder sizes it from the text */
+    SettingsRowSpec spec;     /* control widths (96 dpi), as SettingsPageRow.spec */
+    unsigned        flags;    /* SROW_F_WARN, SROW_F_STRETCH */
+    int             help;     /* FIELD / CHECK / WIDE: the setting's SettingsHelpId (SH_NONE if none);
+                                 HINT: the setting it explains; else SH_NONE */
+    unsigned        need;     /* SPC_* all of which must hold for the row to show */
+    unsigned        hide;     /* SPC_* any of which hides it */
+    const char     *text;     /* SECTION: its heading; otherwise NULL */
+} SettingsRowDef;
+
+/* A page's title (the page's own name) and its subtitle (its nav group's
+ * name): "Behaviour" over "AI assistant". NULL out of range. */
+const char *settings_page_subtitle(int page_id);
+
+/* Every row the page can show, in order, title first. *n gets the count.
+ * NULL for a page out of range. */
+const SettingsRowDef *settings_page_defs(int page_id, int *n);
+
+/* The row `id` of `page_id`, or NULL. */
+const SettingsRowDef *settings_page_find(int page_id, int id);
+
+/* Is this row shown under the conditions `conds`? (A HINT is shown with its
+ * owner: use settings_page_build for that.) */
+int settings_row_shown(const SettingsRowDef *def, unsigned conds);
+
+/* How many caption lines the hint under a setting needs, from its text: 1 if
+ * it is at most SETTINGS_HINT_LINE_CHARS long, else 2. */
+#define SETTINGS_HINT_LINE_CHARS 36
+int settings_hint_lines(int help_id);
+
+typedef int (*SettingsRowShownFn)(const SettingsRowDef *def, void *ctx);
+
+/* Build the page's current rows: every def for which shown() says yes (a HINT
+ * follows its owner, shown() is not asked about it), in order, into rows[] and
+ * defs[] (either may be NULL), at most cap of them. A HINT's line count comes
+ * from settings_hint_lines. Returns the row count. */
+int settings_page_build_with(int page_id, SettingsRowShownFn shown, void *ctx,
+                             SettingsPageRow *rows, const SettingsRowDef **defs,
+                             int cap);
+
+/* The same with the rows chosen by a condition mask. */
+int settings_page_build(int page_id, unsigned conds,
+                        SettingsPageRow *rows, const SettingsRowDef **defs, int cap);
+
+/* The index of the row that fills the page's leftover height (flagged
+ * SROW_F_STRETCH), or -1. */
+int settings_page_stretch_index(const SettingsPageRow *rows, int n);
+
+/* Every condition bit the page's rows mention (the states worth testing). */
+unsigned settings_page_conds(int page_id);
+
+/* The height the dialog opens at: the AI assistant > Behaviour page, with its
+ * rows as declared (settings_initial_placement's page_h). */
+int settings_pages_initial_height(const SettingsMetrics *m);
+
+/* How many rows, over every page, the dialog creates a control entry for
+ * (titles excluded): what MAX_SETTINGS_CTRLS must cover. */
+int settings_pages_ctrl_total(void);
+
+#endif

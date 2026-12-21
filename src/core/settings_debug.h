@@ -2,7 +2,7 @@
  * Settings > Debugging page (spec 2026-10-17-debug-logging-design.md,
  * section 9). Portable: the Win32 page (src/ui/settings.c) feeds these and
  * shows what they return; tests/test_settings_debug.c covers them natively.
- * Row geometry lives in settings_layout.h (settings_debug_layout). */
+ * The page's rows are in settings_pages.h (SPC_DBG_ON). */
 #ifndef NUTSHELL_CORE_SETTINGS_DEBUG_H
 #define NUTSHELL_CORE_SETTINGS_DEBUG_H
 
