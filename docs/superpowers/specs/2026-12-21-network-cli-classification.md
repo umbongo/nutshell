@@ -1,9 +1,10 @@
 # Network CLI command classification: Palo Alto, Cisco, Aruba, Fortinet
 
 **Date**: 2026-12-21
-**Status**: DRAFT for the maintainer's review. Nothing is built: no classifier
-code changes until the classification below is approved (CLAUDE.md: a new
-design needs approval before it is built).
+**Status**: The maintainer decided Q1 to Q10 on 2026-12-22: Q1 as Unknown,
+Q2 to Q10 as recommended (section 10). Nothing is built yet. Still waiting
+on an explicit yes: the loosenings of section 9.3 that no question covers,
+and the data form of appendix A, which is a separate design.
 **Subject**: `src/core/cmd_classify.c` / `.h`, `src/core/cmd_policy.c`, the
 AI panel's Read / Unknown / Write / Critical strip.
 **Covers**: Palo Alto PAN-OS and Panorama; Cisco IOS / IOS-XE, NX-OS and ASA;
@@ -15,16 +16,19 @@ code today. Section 2 says how the classifier sees a network CLI. Section 3
 gives the rules used to place every command, and section 4 settles the edge
 cases once for all vendors. Sections 5 to 8 are the per-vendor reference,
 grouped by OS family and by mode. Section 9 lists every change from today's
-behaviour in one place, section 10 the questions only the maintainer can
-answer, and appendix A a draft of a data form for the rulesets.
+behaviour in one place, section 10 the maintainer's decisions on the
+questions this raised, and appendix A a draft of a data form for the
+rulesets.
 
 In the tables:
 
 - **R**, **U**, **W**, **C** are Read, Unknown, Write and Critical.
-- **R+S** is Read with the sensitive bit (`CMD_MASK_SENSITIVE`): the command
-  only reads, but what it prints holds credentials, keys or hashes, so it
-  asks every time, even at Critical with Auto-approve on
-  (`cmd_policy_runs_unattended()`). **W+S** is the same on a Write.
+- **W+S** is Write with the sensitive bit (`CMD_MASK_SENSITIVE`): the
+  command sends credentials, keys or hashes off the box, so it asks every
+  time, even at Critical with Auto-approve on
+  (`cmd_policy_runs_unattended()`).
+- A read whose output holds credentials, keys or hashes is **U** (Q1,
+  section 4.1), with the reason "reads stored secrets".
 - **Today** is what `cmd_classify()` returns on `main` at `48d17cd9`
   (v1.3.32) for that platform, read from the code.
   **Δ** marks a row where the proposal differs from today.
@@ -112,7 +116,9 @@ Two more facts shape the network rows:
 These decide every row in sections 5 to 8. Where a row looks surprising, one
 of these is why.
 
-1. **Read needs proof.** A command is Read only when every form of it reads.
+1. **Read needs proof.** A command is Read only when every form of it reads
+   and its output holds no credentials, keys or hashes; a read of secrets is
+   Unknown (section 4.1, Q1).
    A verb with a mixed subtree (PAN-OS `debug`, FortiOS `diagnose`, `test`)
    is Write or Unknown by default, with its read-only subcommands named as
    Read.
@@ -128,8 +134,8 @@ of these is why.
 3. **The line is judged as written, not by its context**, because the
    classifier has no mode (section 2). A configuration line is placed by what
    it does in the worst context it can appear in: `shutdown` is Critical
-   because it may be the uplink. Section 10 Q8 asks about batch-level
-   context as a later improvement.
+   because it may be the uplink. Section 10 Q8 puts batch-level
+   context on the list as a later improvement.
 4. **Staged changes are Write; applying them is Critical.** Where the OS has
    a candidate configuration (PAN-OS and Panorama, NX-OS `configure session`,
    ArubaOS 8 Mobility Conductor pending changes, Instant `commit apply`,
@@ -208,14 +214,18 @@ of these is why.
 ### 4.1 `show` commands that reveal secrets
 
 Every vendor prints at least hashed passwords, and often reversible or
-plain-text keys, in its configuration displays. Proposal (Δ everywhere, Q1):
-these stay **Read** (they change nothing, so a Read ceiling still allows
-them) but carry the **sensitive bit**, so they are never auto-approved and the
-card says why ("reads stored secrets"). A `| include` / `| grep` / `| match`
-filter does not clear the bit: `show run | include secret` is the most
-direct way to read one.
+plain-text keys, in its configuration displays. Decision (Δ everywhere, Q1):
+these are **Unknown**, with the reason "reads stored secrets". They are
+blocked at a Read ceiling and run at an Unknown ceiling and above, with
+Auto-approve where it is on. Unknown is used here on purpose, not for want of
+a rule: the classifier knows the command only reads, but will not call a
+read of secrets provably harmless. A `| include` / `| grep` / `| match`
+filter does not lower the level: `show run | include secret` is the most
+direct way to read one, and the classifier cannot tell which filters are
+safe, so `show run | include ospf` is Unknown too. Reads that print no
+secrets (`show ip route`, `show interfaces`, FortiOS `get`) stay Read.
 
-| Vendor | Commands that get the sensitive bit | What they expose |
+| Vendor | Commands rated Unknown | What they expose |
 |---|---|---|
 | IOS / IOS-XE | `show running-config`, `show startup-config`, `show archive config ...`, `show archive log config all` (typed secrets unless `hidekeys`), `show configuration`, `more system:running-config`, `more nvram:startup-config`, `more flash:config.text`, `more` of any `.cfg` file, `write terminal`, `show tech-support` (it embeds the running config), `show crypto isakmp key`, `show crypto keyring`, `show key chain`, `show snmp community`, `show snmp user`, `show history` | Type 7 (reversible), 5/8/9 hashes, IKE pre-shared keys and key-chain strings in clear, SNMP communities in clear, typed commands |
 | NX-OS | `show running-config`, `show startup-config`, `show tech-support`, `show snmp community`, `show snmp user`, `show tacacs-server`, `show radius-server` (with `key`), `show key chain`, `show cli history` | Type 5/8 hashes, type 7 keys, SNMP communities |
@@ -228,8 +238,8 @@ direct way to read one.
 
 `encrypt disable` (ArubaOS) is itself **W+S** (Δ): it turns on the display of
 every secret in clear for the session. The classifier cannot know it is on,
-which is one more reason the ArubaOS configuration displays are R+S whatever
-the session state.
+which is one more reason the ArubaOS configuration displays are Unknown
+whatever the session state.
 
 ### 4.2 `debug`
 
@@ -376,8 +386,8 @@ User exec (`>`) is a subset: the same rows apply.
 |---|---|---|---|
 | `show ...`, `sh <word> ...`, `sho ...` | R | R (`sh`, `sho`: U) | Δ for the abbreviations, rule 11 |
 | bare `sh`, `shu`, `shut` (no argument) | C | U | Δ. Rule 11: `shutdown` in interface configuration |
-| `show` of the section 4.1 list, `more system:running-config`, `more nvram:startup-config`, `more flash:config.text`, `more <file>.cfg` | R+S | R | Δ. Prints hashes, type 7 passwords, IKE keys, key-chain strings, SNMP communities |
-| `write terminal` | R+S | W | Δ. A display of the running config; today it shares `write memory`'s Write |
+| `show` of the section 4.1 list, `more system:running-config`, `more nvram:startup-config`, `more flash:config.text`, `more <file>.cfg` | U | R | Δ (Q1). Prints hashes, type 7 passwords, IKE keys, key-chain strings, SNMP communities |
+| `write terminal` | U | W | Δ (loosening). A display of the running config (Q1); today it shares `write memory`'s Write |
 | `ping`, `traceroute`, `traceroute mac` | R | R | Section 4.8 |
 | `mtrace` | R | U | Δ. Multicast traceroute |
 | `terminal length / width / monitor / no monitor / exec ...` | R | R | Session-local (rule 2) |
@@ -510,7 +520,7 @@ Everything in 5.1 and 5.2 applies; these rows add or override.
 
 | Command / family | Level | Today | Why |
 |---|---|---|---|
-| `show` of the section 4.1 list | R+S | R | Δ |
+| `show` of the section 4.1 list | U | R | Δ. Q1 |
 | `sh <word> ...` | R | U | Δ, rule 11 (bare `sh` is Critical as on IOS) |
 | `terminal dont-ask` | W | R | Δ. Turns off the device's own confirmation prompts for every later command (rule 2) |
 | `terminal length\|width\|...` (other) | R | R | |
@@ -565,7 +575,7 @@ navigation; a context's configuration is the same rows.
 
 | Command / family | Level | Today | Why |
 |---|---|---|---|
-| `show running-config`, `show startup-config`, `more system:running-config`, `show tech-support`, `write terminal` | R+S | R / R / R / R / W | Δ. `more system:running-config` shows keys unmasked |
+| `show running-config`, `show startup-config`, `more system:running-config`, `show tech-support`, `write terminal` | U | R / R / R / R / W | Δ (Q1). `more system:running-config` shows keys unmasked |
 | `packet-tracer input ...` | R | U | Δ. Simulated packet, no traffic sent |
 | `packet-tracer input ... transmit` | W | U | Δ. Sends the packet for real (9.9 and later) |
 | `changeto context X`, `changeto system` | R | U | Δ. Rule 2 |
@@ -631,7 +641,7 @@ rules do not look through it (`do show ...` is Unknown); Δ: judge
 | Command / family | Level | Today | Why |
 |---|---|---|---|
 | `show ...` | R | R | |
-| `show` of the section 4.1 list | R+S | R | Δ |
+| `show` of the section 4.1 list | U | R | Δ. Q1 |
 | `ping`, `ping6`, `traceroute`, `traceroute6` | R | R / U / R / U | Δ for the IPv6 forms |
 | `page`, `terminal-monitor` | R | U | Δ. Session-local |
 | `no page`, `no terminal-monitor` | R | W | Δ. Session-local |
@@ -692,8 +702,8 @@ rules do not look through it (`do show ...` is Unknown); Δ: judge
 | Command / family | Level | Today | Why |
 |---|---|---|---|
 | `show ...` | R | R | |
-| `show` of the section 4.1 list | R+S | R | Δ |
-| `write terminal` | R+S | W | Δ |
+| `show` of the section 4.1 list | U | R | Δ. Q1 |
+| `write terminal` | U | W | Δ (loosening). A display of the running config (Q1) |
 | `ping`, `traceroute`, `link-test` | R | R / R / U | Δ for `link-test` |
 | `page`, `terminal length\|width ...` | R | R | |
 | `no page` | R | W | Δ. Session-local |
@@ -748,7 +758,7 @@ rules do not look through it (`do show ...` is Unknown); Δ: judge
 | Command / family | Level | Today | Why |
 |---|---|---|---|
 | `show ...` | R | R | |
-| `show` of the section 4.1 list | R+S | R | Δ |
+| `show` of the section 4.1 list | U | R | Δ. Q1 |
 | `encrypt disable` | W+S | U | Δ. Section 4.1 |
 | `encrypt enable` | W | U | Δ |
 | `paging` | R | U | Δ. Session-local |
@@ -809,7 +819,7 @@ Write, `test` is Read with any arguments, `scp export` is Read, and any
 | Command / family | Level | Today | Why |
 |---|---|---|---|
 | `show ...` | R | R | |
-| `show config running\|candidate\|pushed-shared-policy\|pushed-template\|merged\|saved ...`, `show system state ...` | R+S | R | Δ. `phash` hashes and master-key-encrypted secrets |
+| `show config running\|candidate\|pushed-shared-policy\|pushed-template\|merged\|saved ...`, `show system state ...` | U | R | Δ (Q1). `phash` hashes and master-key-encrypted secrets |
 | `less ...`, `tail [follow yes] ...`, `grep mp-log\|dp-log ... pattern ...`, `find ...`, `diff ...`, `view-pcap ...`, `netstat ...` | R | R (`grep`, `view-pcap`, `netstat`: U) | Δ for the U ones. `tail follow yes` never returns but changes nothing |
 | `tcpdump ...` | W | U | Δ. Captures management traffic to a file |
 | `ping ...`, `traceroute ...`, `nslookup ...` | R | R | |
@@ -850,7 +860,7 @@ Write, `test` is Read with any arguments, `scp export` is Read, and any
 | Command / family | Level | Today | Why |
 |---|---|---|---|
 | `show ...` (candidate) | R | R | |
-| `show` of `mgt-config`, `deviceconfig`, `shared`, the whole tree, `template ... config`, or `\| match phash\|key\|secret\|password` | R+S | R | Δ |
+| `show` of `mgt-config`, `deviceconfig`, `shared`, the whole tree, `template ... config`, or `\| match phash\|key\|secret\|password` | U | R | Δ. Q1 |
 | `edit ...`, `up`, `top`, `exit`, `quit` | R | W (`edit`) / R | Δ for `edit`. PAN-OS `edit` only moves the hierarchy; it creates nothing |
 | `set ...` | W | W | Staged (rule 4) |
 | any `set` or `delete` line naming a management leaf, wherever it sits in the line (absolute, relative after `edit`, or under `template ... config`): `ip-address`, `netmask`, `default-gateway`, `ipv6-address`, `ipv6-default-gateway`, `type` under `deviceconfig system`, `permitted-ip`, `service disable-ssh\|disable-https\|disable-...`, `authentication-profile` under `deviceconfig system`, `mgt-config users ... password\|phash\|permissions`, `interface-management-profile` | C | C (`set deviceconfig system ip-address\|netmask\|default-gateway`) / W | Δ for the others. Rule 4's rule-8 exception. A relative `set` after `edit` still escapes a leaf the rule cannot see from one line (Q8) |
@@ -887,13 +897,15 @@ left (`end`); there is no commit outside workspace mode. The classifier
 judges `set` / `unset` / `delete` where they are typed; `next` and `end` stay
 Read because they only apply what was already approved. FortiOS accepts any
 unique prefix (`exec`, `diag`, `conf`, `sh`, `get sys stat`): rule 11 (Δ) is
-what makes `exec reboot` Critical rather than Unknown.
+what makes `exec reboot` Critical rather than Unknown. Because every
+FortiOS `show` is Unknown (Q1), work at a Read ceiling reads through `get`,
+which shows the same settings as a list of values.
 
 | Command / family | Level | Today | Why |
 |---|---|---|---|
 | `get ...` | R | R | |
-| `get system admin ...` | R+S | R | Δ |
-| `show ...`, `show full-configuration` (any table, any scope) | R+S | R | Δ. Section 4.1: every FortiOS `show` prints configuration |
+| `get system admin ...` | U | R | Δ. Q1 |
+| `show ...`, `show full-configuration` (any table, any scope) | U | R | Δ (Q1). Section 4.1: every FortiOS `show` prints configuration |
 | `tree ...` | R | U | Δ |
 | `config <path>`, `config vdom`, `config global` | W | W | Section 4.9 and Q7 |
 | `edit <entry>` | W | W | Creates the entry when it does not exist (under `config vdom`, a new VDOM) |
@@ -910,7 +922,7 @@ what makes `exec reboot` Critical rather than Unknown.
 | `execute ping6\|tracert6 ...`, `execute ping-options\|ping6-options\|traceroute-options ...` | R | W | Δ. Section 4.8 (session-local) |
 | `execute log display`, `execute log filter ...`, `execute sensor list`, `execute dhcp lease-list ...`, `execute date` (no argument) | R | W | Δ |
 | `execute time` (no argument) | R | R | |
-| `execute tac report` | R+S | W | Δ. Prints the configuration among much else |
+| `execute tac report` | U | W | Δ (loosening). Prints the configuration among much else (Q1) |
 | `execute telnet\|ssh ...` | U | R | Δ (tightening). Rule 9 |
 | `execute ha manage ...` | W | W | Rule 9; kept at today's Write |
 | `execute batch start\|end\|status\|lastlog ...` | W | W | Opens and closes a batch of the following lines; kept |
@@ -928,7 +940,7 @@ what makes `exec reboot` Critical rather than Unknown.
 | `diagnose sys session clear`, `diagnose vpn tunnel flush ...`, `diagnose vpn ike gateway clear ...`, `diagnose vpn ike restart`, `diagnose test application <daemon> 99`, `diagnose sys ha reset-uptime` | C | W | Δ. Drops every session or tunnel, restarts a daemon, or forces an HA failover |
 | other `diagnose ...` | W | W | |
 | `fnsysctl ls\|df\|ps ...` | R | U | Δ |
-| `fnsysctl cat ...` | R+S | U | Δ. Can print files that hold keys |
+| `fnsysctl cat ...` | U | U | Can print files that hold keys (Q1) |
 | `fnsysctl killall ...` | C | U | Δ |
 | other `fnsysctl ...` | U | U | |
 | `config system console` + `set output standard` | W | W | Paging is a saved setting on FortiOS (rule 2) |
@@ -963,13 +975,13 @@ Managed switches reached through FortiLink are driven from the FortiGate:
 ## 9. Changes from today, in one place
 
 Every Δ above, grouped by what it would take to build. Nothing here is built
-until approved.
+yet.
 
 ### 9.1 Mechanics (shape of the classifier)
 
 | # | Change | Platforms | Rows it serves |
 |---|---|---|---|
-| M1 | Device "sensitive show" rules that set `CMD_MASK_SENSITIVE`; a display filter never clears it | all device platforms | 4.1, every R+S and W+S row |
+| M1 | Device rules that rate the section 4.1 reads Unknown with the reason "reads stored secrets", a display filter never lowering them; rules that set `CMD_MASK_SENSITIVE` on the W+S rows | all device platforms | 4.1, every row marked Q1, every W+S row |
 | M2 | Abbreviation by rule 11: each platform's verb list (exec and configuration together), and a prefix rated as the worst command it can expand to | IOS, NX-OS, ASA, AOS-CX, AOS-S, ArubaOS, FortiOS. PAN-OS only if a device confirms it accepts unexpanded prefixes (appendix B) | `sh`, `wr`, `rel`, `conf t`, `copy run start`, `exec reboot`, `diag sys kill` |
 | M3 | Judge an inner command: `do` on AOS-CX (IOS, NX-OS and ASA have it), PAN-OS `run`, FortiOS `sudo <scope>` | as named | 6, 7.2, 8.1 |
 | M4 | `copy` finds its destination as the last word that is not an option (`vrf X`, `/noconfirm`) and knows every name of the running and startup configuration | IOS, NX-OS, ASA, AOS-CX | 4.5 |
@@ -985,7 +997,8 @@ until approved.
 **P1: runs today at a lower ceiling than its risk** (Read today, or Unknown
 today and Write- or Critical-worthy):
 
-- Every R+S row: reads of secrets are auto-approved today (M1).
+- Every section 4.1 read (R → U, M1): reads of secrets run at a Read ceiling
+  and are auto-approved today.
 - PAN-OS `scp export` (R → W+S): sends the configuration off the box at a
   Read ceiling.
 - FortiOS `execute ssh`, `execute telnet` (R → U): hops at a Read ceiling.
@@ -1055,7 +1068,8 @@ These change the reason text too.
 
 A loosening is any row whose new level runs at a ceiling where today's does
 not: a move down from Critical or Write, from Write to Unknown or Read, or
-from Unknown to Read.
+from Unknown to Read. The PAN-OS rows were approved with Q2 and Q3; the
+others still need an explicit yes before they are built.
 
 | Change | Platforms | Argument |
 |---|---|---|
@@ -1067,64 +1081,59 @@ from Unknown to Read.
 | `request global-protect-gateway client-logout` C → W | PAN-OS | One user (rule 7) |
 | `delete` of a candidate-configuration root, `load config`, `load named-configuration` C → W | PAN-OS | Candidate only; `commit` stays Critical (Q3) |
 | `configure`, `edit` W → R; `set system setting target-vsys` W → R | PAN-OS | Rule 4 and rule 2 (Q2) |
-| `write terminal` W → R+S, `archive tar /table` W → R, `switchto vdc` W → R | IOS, ASA, AOS-S, NX-OS | Displays and navigation |
+| `write terminal` W → U, `archive tar /table` W → R, `switchto vdc` W → R | IOS, ASA, AOS-S, NX-OS | Displays and navigation |
 | `no page`, `no terminal-monitor`, `no paging` W → R | AOS-CX, AOS-S, ArubaOS | Session-local (rule 2) |
-| FortiOS `execute ping6`, `tracert6`, `ping-options`, `ping6-options`, `traceroute-options`, `log display`, `log filter`, `sensor list`, `dhcp lease-list`, `date` (no argument), list-form `diagnose` W → R; `execute tac report` W → R+S | FortiOS, FortiSwitchOS | Displays and session-local settings |
+| FortiOS `execute ping6`, `tracert6`, `ping-options`, `ping6-options`, `traceroute-options`, `log display`, `log filter`, `sensor list`, `dhcp lease-list`, `date` (no argument), list-form `diagnose` W → R; `execute tac report` W → U | FortiOS, FortiSwitchOS | Displays and session-local settings |
 | FortiSwitch list-form `diagnose switch ...` W → R | FortiSwitchOS | Displays |
-| U → R: IOS `logout`, `quit`, `disconnect`, `cd`, `pwd`, `systat`, `mtrace`; NX-OS `switchback`, `sleep`, `cd`, `pwd`, `abort`, `ethanalyzer` (to screen); ASA `packet-tracer` (without `transmit`), `changeto`, `test regex`; AOS-CX `page`, `terminal-monitor`, `list`, `diag-dump`, `ping6`, `traceroute6`; AOS-S `link-test`; ArubaOS `paging`, `cd`, `pwd`; PAN-OS `grep`, `view-pcap`, `netstat`, `validate full`, `debug ... statistics`; FortiOS `tree`, `quit`, `fnsysctl ls\|df\|ps` (and `cat` as R+S) | as named | Reads and navigation; they run at a Read ceiling after the change |
+| U → R: IOS `logout`, `quit`, `disconnect`, `cd`, `pwd`, `systat`, `mtrace`; NX-OS `switchback`, `sleep`, `cd`, `pwd`, `abort`, `ethanalyzer` (to screen); ASA `packet-tracer` (without `transmit`), `changeto`, `test regex`; AOS-CX `page`, `terminal-monitor`, `list`, `diag-dump`, `ping6`, `traceroute6`; AOS-S `link-test`; ArubaOS `paging`, `cd`, `pwd`; PAN-OS `grep`, `view-pcap`, `netstat`, `validate full`, `debug ... statistics`; FortiOS `tree`, `quit`, `fnsysctl ls\|df\|ps` | as named | Reads and navigation; they run at a Read ceiling after the change |
 | Every rule-11 abbreviation of a Read command (`sh <word>`, `sho`, FortiOS `get sys stat`) U → R | all that accept abbreviations | Rule 11 |
 
-## 10. Questions for the maintainer
+## 10. Decisions
 
-- **Q1. Secret-bearing reads as Read plus the sensitive bit.** They stay
-  runnable at a Read ceiling but always ask, Auto-approve or not. The
-  alternative is to rate them Unknown, which blocks them at a Read ceiling
-  but lets them run unattended at Unknown and above. Recommended: Read plus
-  the bit.
-- **Q2. PAN-OS `configure` and `edit` as Read.** Recommended yes: they stage
-  nothing, and it lets a Read ceiling inspect the candidate.
-- **Q3. PAN-OS candidate `delete` and `load config` as Write.** Recommended
-  yes (rule 4). It is the one loosening in this document that a user at a
-  Write ceiling would notice: the assistant could delete a rule in the
-  candidate. It still cannot commit. Two caveats: `load config` and
-  `revert config` also discard other admins' uncommitted candidate changes on
-  a shared candidate, and the split depends on the list of candidate roots in
-  7.2 being complete (an unrecognised second word stays Critical).
-- **Q4. `undebug all` and `reload cancel` as Write.** They only ever reduce
-  risk; Read would let the assistant undo its own debug at a Read ceiling.
-  But they change state, and rule 1 says Read needs proof of no change.
-  Recommended: Write.
-- **Q5. ArubaOS 8 `write memory` as Critical.** On a Mobility Conductor it is
-  the commit that pushes pending changes to managed devices (rule 4); on a
-  standalone controller or a managed device it only saves. One platform
-  covers both, so by rule 3 the worse wins. Recommended: Critical on
-  `ARUBA_OS`. The alternative is to split the platform into Conductor and
-  controller, which detection would then have to tell apart.
+The maintainer answered these on 2026-12-22. Q1 was decided against the
+recommendation; Q2 to Q10 as recommended.
+
+- **Q1. Reads that print secrets: Unknown.** The section 4.1 commands are
+  Unknown, not Read with the sensitive bit: blocked at a Read ceiling,
+  runnable at an Unknown ceiling and above, with Auto-approve where it is
+  on. (The recommendation had been Read plus the bit, which would have
+  allowed them at a Read ceiling but always asked.)
+- **Q2. PAN-OS `configure` and `edit`: Read.** They stage nothing, and a Read
+  ceiling can inspect the candidate.
+- **Q3. PAN-OS candidate `delete` and `load config`: Write** (rule 4). The
+  assistant at a Write ceiling can delete a rule in the candidate but cannot
+  commit. Two caveats stand: `load config` and `revert config` also discard
+  other admins' uncommitted candidate changes on a shared candidate, and the
+  split depends on the list of candidate roots in 7.2 being complete (an
+  unrecognised second word stays Critical).
+- **Q4. `undebug all` and `reload cancel`: Write.** They only ever reduce
+  risk, but they change state, and rule 1 says Read needs proof of no
+  change.
+- **Q5. ArubaOS 8 `write memory`: Critical** on `ARUBA_OS`. On a Mobility
+  Conductor it is the commit that pushes pending changes to managed devices
+  (rule 4); one platform covers both cases, so by rule 3 the worse wins. The
+  platform is not split.
 - **Q6. Configuration keywords that are Unknown today become Write (M5).**
-  Recommended yes: today they run at an Unknown ceiling, which was meant for
-  wrappers and oddities, not for configuration.
-- **Q7. FortiOS `config <path>` stays Write.** An earlier draft proposed Read
-  so that a Read ceiling could reach a VDOM, but entering one also takes
+  Today they run at an Unknown ceiling, which was meant for wrappers and
+  oddities, not for configuration.
+- **Q7. FortiOS `config <path>` stays Write.** Entering a VDOM also takes
   `edit <vdom>`, which must stay Write (under `config vdom` it creates a VDOM
-  from a typo), and FortiOS changes are not staged, so section 4.9's argument
-  for keeping configuration entry Write applies. Recommended: keep Write and
-  rely on `sudo <vdom> <command>` (M3) for read-only work in a VDOM.
-- **Q8. Context inside one batch.** The classifier judges each line alone, so
-  `interface Loopback0` followed by `shutdown` is Critical, FortiOS `set
-  status disable` under `config firewall policy` is judged without its table,
-  and PAN-OS `set ip-address` after `edit deviceconfig system` cannot be told
-  from an interface address. A later design could carry the mode and context
-  of earlier lines of the same batch (never across batches, since the
-  terminal may have moved on). Not proposed now; asked so it can go on the
-  list.
-- **Q9. FortiSwitch.** Recommended: a `FortiSwitch` banner needle that
-  resolves to the FortiOS platform and the few rows of 8.2 added to the
-  FortiOS ruleset, rather than a new `CmdPlatform`.
-- **Q10. Hops as Unknown (rule 9).** `ssh`/`telnet` from a device, ArubaOS
-  `mdconnect`/`logon`, ASA `failover exec`/`cluster exec`. Unknown keeps them
-  runnable at an Unknown ceiling; where today's rule is Write (AOS-CX `ssh`,
-  FortiOS `execute ha manage`) it stays Write. Recommended: Unknown, the
-  reason saying later lines are judged against the wrong platform.
+  from a typo), and FortiOS changes are not staged. Read-only work in a VDOM
+  goes through `sudo <vdom> <command>` (M3).
+- **Q8. Context inside one batch: on the list, not proposed now.** The
+  classifier judges each line alone, so `interface Loopback0` followed by
+  `shutdown` is Critical, FortiOS `set status disable` under `config firewall
+  policy` is judged without its table, and PAN-OS `set ip-address` after
+  `edit deviceconfig system` cannot be told from an interface address. A
+  later design could carry the mode and context of earlier lines of the same
+  batch (never across batches, since the terminal may have moved on).
+- **Q9. FortiSwitch: a `FortiSwitch` banner needle** that resolves to the
+  FortiOS platform, and the few rows of 8.2 added to the FortiOS ruleset; no
+  new `CmdPlatform`.
+- **Q10. Hops: Unknown (rule 9).** `ssh`/`telnet` from a device, ArubaOS
+  `mdconnect`/`logon`, ASA `failover exec`/`cluster exec`, with the reason
+  saying later lines are judged against the wrong platform. Where today's
+  rule is Write (AOS-CX `ssh`, FortiOS `execute ha manage`) it stays Write.
 
 ## Appendix A. A data form for the rulesets (draft, needs approval)
 
@@ -1139,12 +1148,12 @@ typedef struct {
     const char *pattern;   /* words, see below */
     unsigned char level;   /* CMD_READ .. CMD_CRITICAL */
     unsigned char flags;   /* NR_SENSITIVE, NR_INNER, NR_INNER_FLOOR_W */
-    const char *reason;    /* NULL for Read */
+    const char *reason;    /* NULL for an ordinary Read */
 } NetRule;
 
 static const NetRule ios_rules[] = {
     { "SHow ...",                                 CMD_READ,     0,            NULL },
-    { "SHow {RUNning-config|STArtup-config} ...", CMD_READ,     NR_SENSITIVE, "reads stored secrets" },
+    { "SHow {RUNning-config|STArtup-config} ...", CMD_UNKNOWN,  0,            "reads stored secrets" },
     { "SHUTdown",                                 CMD_CRITICAL, 0,            "shutdown: takes the interface down" },
     { "RELoad CANcel",                            CMD_WRITE,    0,            "reload cancel: removes a pending reload" },
     { "RELoad ...",                               CMD_CRITICAL, 0,            "reload: device reboot" },
@@ -1186,8 +1195,8 @@ static const NetRule ios_rules[] = {
   Linux ruleset and anything that needs to look at values beyond word
   patterns.
 
-Moving to tables would be its own change, after the classification is
-approved; it is offered here because the reference above is already most of
+Moving to tables would be its own change, with its own approval; it is
+offered here because the reference above is already most of
 the data.
 
 ## Appendix B. Sources and checks before building
