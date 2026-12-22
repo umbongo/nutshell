@@ -340,4 +340,57 @@ void ai_chat_input_fit(AiChatData *d)
     d->input_fitting = 0;
 }
 
+static AiChatData *panel_data(HWND hwnd)
+{
+    if (!hwnd || !IsWindow(hwnd)) return NULL;
+    return (AiChatData *)(LONG_PTR)GetWindowLongPtr(hwnd, GWLP_USERDATA);
+}
+
+void ai_chat_take_draft(HWND hwnd, AiChatDraft *out)
+{
+    memset(out, 0, sizeof(*out));
+    AiChatData *d = panel_data(hwnd);
+    if (!d || !d->hInput) return;
+    int len = GetWindowTextLengthW(d->hInput);
+    if (len > 0) {
+        out->text = (WCHAR *)calloc((size_t)len + 1, sizeof(WCHAR));
+        if (!out->text) return;
+        GetWindowTextW(d->hInput, out->text, len + 1);
+        SendMessageW(d->hInput, EM_GETSEL, (WPARAM)&out->sel_start,
+                     (LPARAM)&out->sel_end);
+    }
+    out->attachment = d->pending_attachment;
+    d->pending_attachment = NULL;
+}
+
+void ai_chat_show_caret(HWND hwnd)
+{
+    AiChatData *d = panel_data(hwnd);
+    if (!d || !d->hInput) return;
+    SendMessageW(d->hInput, EM_SCROLLCARET, 0, 0);
+    ai_chat_input_sync_scroll(d);
+}
+
+void ai_chat_put_draft(HWND hwnd, AiChatDraft *draft)
+{
+    AiChatData *d = panel_data(hwnd);
+    if (d && d->hInput && draft->text) {
+        SetWindowTextW(d->hInput, draft->text);
+        SendMessageW(d->hInput, EM_SETSEL, (WPARAM)draft->sel_start,
+                     (LPARAM)draft->sel_end);
+        ai_chat_show_caret(hwnd);
+    }
+    if (d && draft->attachment) {
+        ai_attachment_free(&d->pending_attachment);
+        d->pending_attachment = draft->attachment;
+        draft->attachment = NULL;
+    }
+    ai_attachment_free(&draft->attachment);
+    if (draft->text) {
+        secure_zero(draft->text, wcslen(draft->text) * sizeof(WCHAR));
+        free(draft->text);
+    }
+    memset(draft, 0, sizeof(*draft));
+}
+
 #endif /* _WIN32 */
