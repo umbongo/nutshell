@@ -14,14 +14,20 @@
 #include "ns_layout.h"
 #include <stddef.h>
 
-/* Top-level panel tiling, top to bottom: header (SP_XXL tall), thread
+/* Top-level panel tiling, top to bottom: header (SP_XXL + SP_XS tall:
+ * 36 at 96 DPI, as the status line), thread
  * (the rest, never negative), status line (SZ_CTRL_H + 2*SP_XS tall: 36 at
  * 96 DPI), sash (SP_SM
  * tall, the drag handle that resizes the composer), composer (the caller's
  * own height, e.g. a multi-line input that grows). The sash is directly
  * above the composer and the status line directly above the sash; header
- * + thread + status + sash + composer sum to the panel height. */
-typedef struct { NsRect header, thread, status, sash, composer; } AiPanelLayout;
+ * + thread + status + sash + composer sum to the panel height.
+ * header_rule is the header's last row: the STROKE_HAIRLINE line that parts
+ * the header from the thread, as wide as the divider between the terminal
+ * and the docked panel. The header's keys end above it. */
+typedef struct {
+    NsRect header, header_rule, thread, status, sash, composer;
+} AiPanelLayout;
 
 void ai_panel_layout(NsRect panel, int dpi, int composer_h, AiPanelLayout *out);
 
