@@ -343,7 +343,7 @@ WIN_TEST_SRCS    = src/ui/icons.c src/ui/local_pty.c \
                    src/ui/voice_aispeech_win.c src/core/voice_aispeech.c src/core/voice_ais_shapes.c src/core/hex.c src/core/voice_wavstream.c src/core/sse_line.c src/core/voice_lists.c src/ui/voice_lists_win.c src/ui/voice_combo_utf8.c tests/test_voice_aispeech_win.c \
                    src/ui/voice_read_win.c src/core/voice_read.c tests/test_voice_read_win.c \
                    src/core/grapheme.c src/core/selection.c src/core/text_lines.c src/ui/ai_input_text.c tests/test_ai_input_text_win.c \
-                   src/core/chat_rebuild.c src/core/cmd_run_log.c src/core/cmd_batch.c src/core/chat_approval.c src/core/ai_prompt.c src/core/ai_agentic.c src/core/ai_conv_guard.c src/core/ai_data_block.c src/core/ai_tools.c src/core/cmd_classify.c src/core/run_command.c src/core/dlog_query.c \
+                   src/core/chat_rebuild.c src/core/cmd_run_log.c src/core/cmd_batch.c src/core/chat_approval.c src/core/ai_prompt.c src/core/ai_agentic.c src/core/ai_conv_guard.c src/core/ai_data_block.c src/core/ai_tools.c src/core/cmd_classify.c src/core/cmd_netrules.c src/core/cmd_netrules_cisco.c src/core/cmd_netrules_aruba.c src/core/cmd_netrules_paloalto.c src/core/cmd_netrules_fortinet.c src/core/run_command.c src/core/dlog_query.c \
                    tests/win_runner.c
 WIN_TEST_CFLAGS  = -std=c11 -Wall -Wextra -Werror -Wpedantic -Wshadow \
                    -Wformat=2 -Wconversion $(FMT_FIX) \

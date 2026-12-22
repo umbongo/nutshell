@@ -2,7 +2,7 @@
 
 # Nutshell SSH
 
-**Version**: v1.3.35 \
+**Version**: v1.3.36 \
 **Author**: Thomas Sulkiewicz
 
 ## Overview
@@ -752,6 +752,8 @@ Selected files by area, not a full listing.
 │   │   ├── cmd_batch.c/.h             #   Set of pending command-approval batches per AI session (up to 8)
 │   │   ├── cmd_classify.c/.h          #   Command safety classification (Linux, Cisco, HP, Aruba, PAN-OS, Junos, FortiOS, VyOS, RouterOS)
 │   │   ├── cmd_detect.c/.h            #   Device-platform detection from the login banner and prompt
+│   │   ├── cmd_netrules.c/.h          #   Matcher for the network-device rule tables (word patterns to levels)
+│   │   ├── cmd_netrules_*.c           #   The rule tables, one file per vendor (Cisco, Aruba, Palo Alto, Fortinet), compiled in
 │   │   ├── cmd_policy.c/.h            #   Allowed level and Auto-approve policy per session
 │   │   ├── connect_anim.c/.h          #   Connection animation dots
 │   │   ├── display_buffer.c/.h        #   Display invalidation tracking

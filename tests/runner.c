@@ -827,6 +827,24 @@ int test_r8_path_handed_on_by_last_word(void);
 int test_r8_path_handed_on_by_group_or_pipe(void);
 int test_r8_ps_more_bsd_fallbacks(void);
 int test_r8_kubectl_unknown_flag_value(void);
+
+/* test_cmd_netrules.c - the network-device rule tables */
+int test_netrules_words_and_abbreviations(void);
+int test_netrules_prefix_any_and_choice(void);
+int test_netrules_rest_and_line_end(void);
+int test_netrules_word_classes(void);
+int test_netrules_destination(void);
+int test_netrules_pattern_check(void);
+int test_netrules_most_specific_wins(void);
+int test_netrules_first_word_after_a_gap(void);
+int test_netrules_parent_and_inner(void);
+int test_netrules_stored_command_floor(void);
+int test_netrules_sensitive_flag(void);
+int test_netrules_reason_template(void);
+int test_netrules_tables_are_well_formed(void);
+int test_netrules_port_kept_these(void);
+int test_netrules_long_line(void);
+
 int test_rw_network_unc_on_the_decoded_word(void);
 int test_rw_network_host_flags_and_subcommands_carry_no_marker(void);
 int test_rw_network_peeled_prefixes_carry_no_marker(void);
@@ -7216,6 +7234,21 @@ int main(void) {
     failed += test_r8_path_handed_on_by_group_or_pipe();
     failed += test_r8_ps_more_bsd_fallbacks();
     failed += test_r8_kubectl_unknown_flag_value();
+    failed += test_netrules_words_and_abbreviations();
+    failed += test_netrules_prefix_any_and_choice();
+    failed += test_netrules_rest_and_line_end();
+    failed += test_netrules_word_classes();
+    failed += test_netrules_destination();
+    failed += test_netrules_pattern_check();
+    failed += test_netrules_most_specific_wins();
+    failed += test_netrules_first_word_after_a_gap();
+    failed += test_netrules_parent_and_inner();
+    failed += test_netrules_stored_command_floor();
+    failed += test_netrules_sensitive_flag();
+    failed += test_netrules_reason_template();
+    failed += test_netrules_tables_are_well_formed();
+    failed += test_netrules_port_kept_these();
+    failed += test_netrules_long_line();
     failed += test_sensitive_reason_buffer();
     failed += test_classify_open_quote_first_word_overrun();
     failed += test_ios_configure_terminal_prefixes();
