@@ -247,6 +247,9 @@ void ai_chat_take_draft(HWND hwnd, AiChatDraft *out);
 /* Put `draft` in the panel's box and free what it holds, panel or not. */
 void ai_chat_put_draft(HWND hwnd, AiChatDraft *draft);
 
+/* Scroll the box so that its caret is in view. */
+void ai_chat_show_caret(HWND hwnd);
+
 /* 1 while the panel's command dispatcher is running a batch (Settings asks
  * before the AI switch is turned off then); 0 for no panel. */
 int ai_chat_dispatch_running(HWND hwnd);

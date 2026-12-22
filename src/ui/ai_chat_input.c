@@ -363,6 +363,14 @@ void ai_chat_take_draft(HWND hwnd, AiChatDraft *out)
     d->pending_attachment = NULL;
 }
 
+void ai_chat_show_caret(HWND hwnd)
+{
+    AiChatData *d = panel_data(hwnd);
+    if (!d || !d->hInput) return;
+    SendMessageW(d->hInput, EM_SCROLLCARET, 0, 0);
+    ai_chat_input_sync_scroll(d);
+}
+
 void ai_chat_put_draft(HWND hwnd, AiChatDraft *draft)
 {
     AiChatData *d = panel_data(hwnd);
@@ -370,8 +378,7 @@ void ai_chat_put_draft(HWND hwnd, AiChatDraft *draft)
         SetWindowTextW(d->hInput, draft->text);
         SendMessageW(d->hInput, EM_SETSEL, (WPARAM)draft->sel_start,
                      (LPARAM)draft->sel_end);
-        SendMessageW(d->hInput, EM_SCROLLCARET, 0, 0);
-        ai_chat_input_sync_scroll(d);
+        ai_chat_show_caret(hwnd);
     }
     if (d && draft->attachment) {
         ai_attachment_free(&d->pending_attachment);

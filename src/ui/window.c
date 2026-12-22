@@ -688,6 +688,7 @@ static int g_ai_panel_width = 0;      /* current docked panel width in px, 0=clo
 static int g_ai_target_width = 0;     /* animation target width */
 static int g_ai_last_width = 0;       /* remembered width for re-open (resets on app start) */
 static int g_ai_anim_from = 0;        /* animation start width (for close: current, open: 0) */
+static int g_ai_caret_due = 0;        /* 1: scroll the message box to its caret after the slide */
 static int g_ai_splitter_dragging = 0;
 static int g_ai_reopen_after_connect = 0; /* reopen AI panel after first session connects */
 
@@ -3275,7 +3276,11 @@ static void on_ai_dock_toggle(HWND hwnd) {
     g_ai_docked = !g_ai_docked;
 
     /* Close current AI window (saves state via WM_DESTROY); a message still
-     * being typed goes over to the new one. */
+     * being typed goes over to the new one. Voice ends first: a conversation
+     * takes its unfinished words out of the box, and the draft must not hold
+     * them. */
+    voice_on_deactivate();
+    voice_on_panel_closed();
     AiChatDraft draft;
     ai_chat_take_draft(g_hwndAiChat, &draft);
     if (g_hwndAiChat && IsWindow(g_hwndAiChat)) {
@@ -3288,6 +3293,8 @@ static void on_ai_dock_toggle(HWND hwnd) {
     /* Reopen in new mode */
     on_ai_clicked();
     ai_chat_put_draft(g_hwndAiChat, &draft);
+    /* Sliding in re-wraps the box at every width on the way. */
+    g_ai_caret_due = g_ai_docked;
 }
 
 /* Swap the menu bar for a freshly built one (the AI items come and go with
@@ -6431,6 +6438,7 @@ static LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lPara
                 unsigned long now = (unsigned long)GetTickCount();
                 int active = ns_anim_list_step(&g_anim_list, now,
                                                 g_reduced_motion);
+                int slid = 0;
 
                 NsAnimStep step;
                 if (ns_anim_list_get(&g_anim_list, ANIM_ID_AI_DOCK, now,
@@ -6441,6 +6449,7 @@ static LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lPara
                     /* No longer tracked: the slide just finished (or was
                      * never running) -- snap to the exact target. */
                     g_ai_panel_width = g_ai_target_width;
+                    slid = 1;
                     /* Hide the window after close animation finishes */
                     /* g_ai_docked: a docked close followed by an undock
                      * mid-slide leaves this tick pending, and it must not
@@ -6454,6 +6463,10 @@ static LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lPara
                 if (active == 0)
                     KillTimer(hwnd, ANIM_TIMER_ID);
                 relayout_main(hwnd);
+                if (slid && g_ai_caret_due) {
+                    g_ai_caret_due = 0;
+                    ai_chat_show_caret(g_hwndAiChat);
+                }
             }
             return 0;
 
