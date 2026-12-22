@@ -89,6 +89,10 @@ firewall. Terminal checks use a Linux host or the local shell.
 
 ## Files
 
+`your-checks.md` is the maintainer's own short list: the checks a session has
+tried and could not settle without a person. A session runs what it can first,
+adds only what is left to that list, and takes a line off once it is answered.
+
 List the folder: every `v*.md` file here is a build with open checks, and a
 higher version is a newer build. `older-backlog.md` and `harness.md` come
 last. This README keeps no index, so that two pull requests adding a file each
