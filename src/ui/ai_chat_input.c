@@ -314,7 +314,7 @@ void ai_chat_input_format(AiChatData *d)
     want.bottom = want.top + ai_chat_input_visible(d) * lh;
     if (want.right <= want.left) want.right = want.left + 1;
 
-    RECT have;
+    RECT have = {0, 0, 0, 0};
     SendMessage(d->hInput, EM_GETRECT, 0, (LPARAM)&have);
     if (EqualRect(&have, &want)) return;
     /* EM_SETRECT insets what it is given by this much when the control has
