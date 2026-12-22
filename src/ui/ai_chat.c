@@ -2641,6 +2641,8 @@ void ai_chat_update_tools(HWND hwnd,
                         max_search_results,
                         web_fetch_enabled,
                         settings_tool_enabled);
+    /* Off takes effect at once, also for a reply already running. */
+    if (!web_fetch_enabled) ai_stream_table_revoke_fetch(&d->streams);
 }
 
 void ai_chat_set_settings_host(HWND hwnd, const AiSettingsHost *host)

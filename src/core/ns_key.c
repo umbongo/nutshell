@@ -5,15 +5,23 @@
 #include <string.h>
 
 /* Gradient and lip amounts, in CIE L* units (UI_THEME_STEP = 6).  The
- * mockup's recipe (face = base 78% white -> 90% black, lip = base 55% black)
- * is about +0.8 step on top, -0.7 step on the bottom, lip 3-4 steps down. */
-#define KEY_TOP_UP     5.0   /* rest: top of the face lighter than base  */
-#define KEY_BOT_DOWN   4.0   /* rest: bottom darker than base            */
+ * mockup's recipe was +5 on top, -4 on the bottom and a lip 3-4 steps down.
+ * KEY_SHADE keeps 34% of that: the maintainer's ruling of 2026-12-22, "reduce
+ * the shading for all buttons by 66%".  It scales the gradient, the
+ * highlight, the lip and the shadow alike, for every key. */
+#define KEY_SHADE      0.34
+#define KEY_TOP_UP     (5.0 * KEY_SHADE)  /* rest: top of the face lighter than base */
+#define KEY_BOT_DOWN   (4.0 * KEY_SHADE)  /* rest: bottom darker than base           */
 #define KEY_PRESS_DROP 4.0   /* pressed: the top this much below rest's dark end, at most */
-#define KEY_PRESS_FLIP 3.0   /* pressed: the bottom this much above the top, at most */
-#define KEY_PRESS_GAP  2.25  /* pressed: mean at least this far below rest's (floor 2) */
-#define KEY_LIP_DARK   (3.5 * UI_THEME_STEP)  /* dark themes  */
-#define KEY_LIP_LIGHT  (2.0 * UI_THEME_STEP)  /* light themes: softer */
+#define KEY_PRESS_FLIP 1.0   /* pressed: the bottom this much above the top, at most */
+#define KEY_PRESS_GAP  2.25  /* pressed: mean at least this far below rest's (tested floor 2;
+                              * 1.4 on warning, where no key is ever pressed) */
+#define KEY_LIP_DARK   (3.5 * UI_THEME_STEP * KEY_SHADE)  /* dark themes  */
+#define KEY_LIP_LIGHT  (2.0 * UI_THEME_STEP * KEY_SHADE)  /* light themes: softer */
+#define KEY_GLINT_DARK   (0.22 * KEY_SHADE)  /* highlight: blend toward white */
+#define KEY_GLINT_LIGHT  (0.40 * KEY_SHADE)
+#define KEY_SHADOW_DARK  (0.50 * KEY_SHADE)  /* shadow: blend toward black */
+#define KEY_SHADOW_LIGHT (0.20 * KEY_SHADE)
 #define KEY_TEXT_RATIO 4.5   /* a text label */
 #define KEY_ICON_RATIO 3.0   /* an icon glyph: WCAG 1.4.11 */
 #define KEY_DIM_RATIO  3.0   /* a label dimmed on purpose (text_disabled) */
@@ -40,9 +48,9 @@ void ns_key_geom(NsRect r, int dpi, NsKeyState s, NsKeyGeom *out)
 
     out->face = (NsRect){ r.x, r.y, r.w, fh };
     out->lip = out->shadow = none;
-    if (s == NS_KEY_PRESSED || s == NS_KEY_LATCHED) {
+    if (s == NS_KEY_PRESSED) {
         out->face.y += lip;       /* sinks onto where the lip was */
-    } else if (s != NS_KEY_DISABLED) {
+    } else if (s != NS_KEY_LATCHED && s != NS_KEY_DISABLED) {
         out->lip    = (NsRect){ r.x, r.y + fh, r.w, lip };
         out->shadow = (NsRect){ r.x, r.y + fh + lip, r.w, shd };
     }
@@ -181,9 +189,10 @@ static void key_colours(const ThemeSurface *surf, unsigned int label, double rat
 
     out->face_top = hi;
     out->face_bottom = lo;
-    out->highlight = theme_blend(hi, 0xFFFFFFu, is_dark ? 0.22 : 0.40);
+    out->highlight = theme_blend(hi, 0xFFFFFFu, is_dark ? KEY_GLINT_DARK : KEY_GLINT_LIGHT);
     out->lip = theme_shift_lightness(lo, -(is_dark ? KEY_LIP_DARK : KEY_LIP_LIGHT));
-    out->shadow = theme_blend(on_colour, 0x000000u, is_dark ? 0.50 : 0.20);
+    out->shadow = theme_blend(on_colour, 0x000000u,
+                              is_dark ? KEY_SHADOW_DARK : KEY_SHADOW_LIGHT);
 }
 
 void ns_key_colours(const ThemeSurface *surf, unsigned int on_colour,
@@ -340,20 +349,6 @@ unsigned int ns_key_led_colour(const ThemeTokens *tok, const ThemeSurface *inten
 {
     return on ? intent->label
               : theme_blend(tok->bg_secondary.base, tok->text_dim, 0.4);
-}
-
-unsigned int ns_key_tray_fill(const ThemeTokens *tok)
-{
-    /* Darker than the row and than a standing key (a light theme's raised
-     * base is no darker than its row), so the tray reads as recessed. */
-    unsigned int under = theme_lstar(tok->raised.base) < theme_lstar(tok->bg_secondary.base)
-                       ? tok->raised.base : tok->bg_secondary.base;
-    return theme_shift_lightness(under, -UI_THEME_STEP);
-}
-
-unsigned int ns_key_tray_shadow(const ThemeTokens *tok)
-{
-    return theme_blend(ns_key_tray_fill(tok), 0x000000u, tok->is_dark ? 0.50 : 0.20);
 }
 
 unsigned int ns_key_focus_colour(const ThemeTokens *tok, const NsKeyColours *c)

@@ -930,7 +930,7 @@ int test_ns_policy_layout_hit_rect_spans_taller_box_96(void)
         /* The target covers the gap after the key (not after the last). */
         ASSERT_EQ(out.hit[k].w, out.cell[k].w + (k < NS_POLICY_STOPS - 1 ? 2 : 0));
         ASSERT_EQ(out.hit[k].h, 56);
-        ASSERT_EQ(out.hit[k].y, r.y + (r.h - 56) / 2);
+        ASSERT_EQ(out.hit[k].y, r.y + (20 - 56) / 2);     /* the 20 px face */
     }
     TEST_END();
 }
@@ -946,7 +946,7 @@ int test_ns_policy_layout_hit_rect_spans_taller_box_192(void)
         ASSERT_EQ(out.hit[k].x, out.cell[k].x);
         ASSERT_EQ(out.hit[k].w, out.cell[k].w + (k < NS_POLICY_STOPS - 1 ? 4 : 0));
         ASSERT_EQ(out.hit[k].h, 112);
-        ASSERT_EQ(out.hit[k].y, r.y + (r.h - 112) / 2);
+        ASSERT_EQ(out.hit[k].y, r.y + (40 - 112) / 2);    /* the 40 px face */
     }
     TEST_END();
 }

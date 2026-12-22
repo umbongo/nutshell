@@ -127,21 +127,20 @@ void ns_draw_separator(HDC hdc, int x1, int x2, int y, COLORREF colour);
 #include "ns_layout.h"
 
 /* The AI status line's level strip (docs/superpowers/specs/2026-12-21-tactile-
- * ui-design.md section 2): a recessed tray (`tray`, from ai_status_layout():
- * one step darker than the row, radius R_CARD, a 1 px inner shadow along its
- * top) holding four separate keys, laid out by ns_policy_layout() -- Read /
- * Unknown / Write / Critical, or R / U / W / C when `compact`.
+ * ui-design.md section 2): four separate keys straight on the row's
+ * bg_secondary, shaded as every other key, laid out by ns_policy_layout() --
+ * Read / Unknown / Write / Critical, or R / U / W / C when `compact`.
  *
  * The intent surface follows `policy.allowed` (Read -> success, Unknown ->
  * info, Write -> warning, Critical -> danger). A key at or below the level
- * is latched down: the 0.30 tint face with a text_main label, or with
+ * is latched on: the 0.30 tint face with a text_main label, or with
  * Auto-approve on the intent's solid face and label (ns_key_level_cell). A
  * key above the level stands up as a `raised` key with a text_disabled label.
  * `hover_stop` / `press_stop` (-1 for none) are the hot and the held key: a
  * standing key brightens / sinks, a latched one brightens. Everything paints
  * inside IntersectClipRect(..., l->clip_right, ...), so a key the
  * Auto-approve key covers in part never paints under it. */
-void ns_draw_policy(HDC hdc, const NsRect *tray, const NsPolicyLayout *l,
+void ns_draw_policy(HDC hdc, const NsPolicyLayout *l,
                     CmdPolicy policy, int compact, int hover_stop,
                     int press_stop, const ThemeTokens *tokens, HFONT font,
                     int dpi);
@@ -151,9 +150,9 @@ void ns_draw_policy(HDC hdc, const NsRect *tray, const NsPolicyLayout *l,
  * colour: a ring SP_XS wide outside the key, scaled by `glow` (0.0 none ..
  * 1.0 full). No key is ever painted over -- the halo is clipped to the
  * outside of EVERY cell of `l`, so a neighbour SZ_KEY_GAP away keeps its face
- * and label, and only the gap and the tray around the pulsing key glow.
+ * and label, and only the gap and the row around the pulsing key glow.
  * `limit` (client rect, may be NULL) bounds the ring: the caller passes the
- * tray within the status row. Paint it after ns_draw_policy. */
+ * status row, cut at the strip's clip. Paint it after ns_draw_policy. */
 void ns_draw_policy_glow(HDC hdc, const NsPolicyLayout *l, int level, double glow,
                          const RECT *limit, const ThemeTokens *tokens, int dpi);
 

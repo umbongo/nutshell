@@ -16,7 +16,7 @@ typedef enum {
     NS_KEY_REST = 0,
     NS_KEY_HOVER,
     NS_KEY_PRESSED,
-    NS_KEY_LATCHED,      /* drawn like pressed */
+    NS_KEY_LATCHED,      /* the pressed face, but it does not sink */
     NS_KEY_DISABLED
 } NsKeyState;
 
@@ -30,9 +30,10 @@ typedef struct {
     NsRect shadow;   /* the drop shadow below the lip (0 when pressed/disabled) */
 } NsKeyGeom;
 
-/* Face = r minus the depth.  Pressed and latched move the face down by the
- * lip's height and drop the lip and shadow; disabled is a flat face of
- * r.h - depth with no lip or shadow.  When r.h is smaller than the depth the
+/* Face = r minus the depth.  Pressed moves the face down by the lip's height
+ * and drops the lip and shadow.  Latched and disabled drop them too, but the
+ * face stays at the top of r, so a latched key lines up with the standing
+ * keys beside it.  When r.h is smaller than the depth the
  * face is zero-height and the lip, then the shadow, are clamped to what is
  * left of r: no rect is ever outside r. */
 void ns_key_geom(NsRect r, int dpi, NsKeyState s, NsKeyGeom *out);
@@ -53,8 +54,8 @@ typedef struct {
  * ThemeTokens should use ns_key_disabled_colours(), the real disabled look.
  * The label is always surf->label and never changes.  It must reach 4.5:1 on both ends
  * of the face, in every state, and the face is fitted to make that so:
- *   1. Rest starts as the full gradient around surf->base (top +5 L*,
- *      bottom -4 L*).  If the label fails on an end, the end nearer the
+ *   1. Rest starts as the full gradient around surf->base (top +1.7 L*,
+ *      bottom -1.4 L*; KEY_SHADE in ns_key.c).  If the label fails on an end, the end nearer the
  *      label is pulled back toward the base in 0.5 L* steps until it
  *      stops at the base itself; the far end keeps its full span.
  *   2. Only when the flat base itself fails does the whole face slide, away
@@ -67,7 +68,7 @@ typedef struct {
  * when that move breaks the floor: a channel clamp, or a neutral surface
  * whose hover moves toward its label.  Pressed and latched are the flipped
  * rest face (darker at the top) dropped further.  Pressed is at least 2 L*
- * darker than rest on every shipped surface (tested); on an arbitrary
+ * darker than rest on every shipped surface a standing key uses (tested); on an arbitrary
  * surface the label's floor can leave less room, so the gap is relaxed
  * before the face is flattened, and a very narrow span may still flatten. */
 void ns_key_colours(const ThemeSurface *surf, unsigned int on_colour,
@@ -148,12 +149,6 @@ void ns_key_auto_cell(const ThemeTokens *tok, const ThemeSurface *intent,
  * text_dim blended 40% over tok->bg_secondary.base. */
 unsigned int ns_key_led_colour(const ThemeTokens *tok, const ThemeSurface *intent,
                                int on);
-
-/* The recessed tray the level keys sit in: one UI_THEME_STEP darker than both
- * tok->bg_secondary.base and tok->raised.base, with a 1 px inner shadow along
- * its top edge. */
-unsigned int ns_key_tray_fill(const ThemeTokens *tok);
-unsigned int ns_key_tray_shadow(const ThemeTokens *tok);
 
 /* The keyboard-focus ring colour on a key drawn with `c`: tok->focus when it
  * reaches 3:1 (WCAG 1.4.11) against both ends of the face, else c->label,

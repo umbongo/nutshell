@@ -321,7 +321,10 @@ void ns_policy_layout(NsRect r, const int stop_text_w[NS_POLICY_STOPS],
     int pad_sm = ns_scale(SP_SM, dpi);
     int gap = ns_scale(SZ_KEY_GAP, dpi);
     int H = (hit_h > r.h) ? hit_h : r.h;
-    int hit_top = r.y + (r.h - H) / 2;
+    /* Centred on the key's face, as the caller centres the face in its row,
+     * and never short of the key's own rect. */
+    int hit_top = r.y + (r.h - ns_key_depth(dpi) - H) / 2;
+    if (hit_top < r.y + r.h - H) hit_top = r.y + r.h - H;
 
     int x = r.x;
     for (int k = 0; k < NS_POLICY_STOPS; k++) {
