@@ -2,7 +2,7 @@
 
 # Nutshell SSH
 
-**Version**: v1.3.38 \
+**Version**: v1.3.40 \
 **Author**: Thomas Sulkiewicz
 
 ## Overview
@@ -299,11 +299,11 @@ A line above the input box, always visible once a session is connected:
 
 #### Sending Messages
 
-- Type in the input box at the bottom
+- Type in the input box at the bottom. It starts one line tall and grows with your text, wrapped lines included, up to five lines; longer text scrolls. Drag the line above it for a taller box. Sending the message, or New chat, takes it back to one line
 - **Enter** sends the message
 - **Shift+Enter** inserts a newline (for multi-line messages)
 - **Ctrl+V** with an image on the clipboard attaches a screenshot (sent as base64 PNG to multimodal-capable providers)
-- Click **Send** (or press Enter) to submit; while a reply is streaming the button becomes **Stop**, which cancels the request at once
+- Click **Send**, the button with the nutshell (or press Enter), to submit; while a reply is streaming the button becomes **Stop**, which cancels the request at once
 
 #### Selecting and Copying
 

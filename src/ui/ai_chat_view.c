@@ -55,17 +55,16 @@ int ai_chat_unscale(int px, int dpi)
     return (px * 96 + dpi / 2) / dpi;
 }
 
-/* The message box's height in device pixels: the stored 96-DPI base, scaled
- * and clamped to what the panel can hold (never under two input lines, never
- * over half the panel). The one place it is decided -- used by the layout,
- * ai_chat_relayout() and the placeholder at creation so they cannot drift. */
+/* The message box's height in device pixels: as many lines as its text takes
+ * (ai_composer_h()), or the height the sash was dragged to if that is more,
+ * never over half the panel. The one place it is decided -- used by the layout,
+ * paint and hit-testing alike. */
 int ai_chat_input_h(const AiChatData *d)
 {
     RECT rc = {0, 0, 1, 1};
     if (d->hwnd) GetClientRect(d->hwnd, &rc);
-    int base = d->input_base_h > 0 ? d->input_base_h : AI_INPUT_BASE_H;
-    return ai_composer_clamp_h(ns_scale(base, d->dpi), rc.bottom,
-                               d->input_line_h, d->dpi);
+    return ai_composer_h(d->input_lines, ns_scale(d->input_base_h, d->dpi),
+                         rc.bottom, d->input_line_h, d->dpi);
 }
 
 /* Compute the panel's top-level tiling (header/thread/status/sash/composer)
@@ -413,23 +412,69 @@ void ai_chat_header_sync(AiChatData *d)
     ai_chat_header_tip_update(d, &hl);
 }
 
+/* The nutshell on the Send key, loaded at the size it is drawn at and kept
+ * until the scale changes. A size the .ico does not hold is scaled down from
+ * the next one up. */
+HICON ai_chat_send_icon(AiChatData *d)
+{
+    int px = ns_scale(SZ_SEND_ICON, d->dpi);
+    if (d->hSendIcon && d->send_icon_px == px) return d->hSendIcon;
+    HICON icon = NULL;
+    if (FAILED(LoadIconWithScaleDown(GetModuleHandleW(NULL),
+                                     MAKEINTRESOURCEW(IDI_APPICON), px, px, &icon)))
+        return d->hSendIcon;
+    if (d->hSendIcon) DestroyIcon(d->hSendIcon);
+    d->hSendIcon = icon;
+    d->send_icon_px = px;
+    return icon;
+}
+
+/* The message box's width: the row less Send and, with voice on, the mic. */
+static int ai_chat_input_w(const AiChatData *d, int composer_w)
+{
+    int send_w = ns_scale(SZ_SEND, d->dpi);
+    int margin = ns_scale(5, d->dpi);
+    int w = composer_w - 2 * ns_scale(SP_SM, d->dpi) - send_w - margin;
+    if (d->hMicBtn) w -= send_w + margin;
+    return w > 1 ? w : 1;
+}
+
 /* Reposition all child controls from ai_panel_layout()'s header/thread/
  * status/sash/composer tiling (ai_chat_compute_layout()). Called once at the
- * end of WM_CREATE and again on every WM_SIZE. */
-void ai_chat_relayout(AiChatData *d)
+ * end of WM_CREATE and again on every WM_SIZE; with `composer_only`, when
+ * only the message box's height has changed. */
+static void ai_chat_relayout_ex(AiChatData *d, int composer_only)
 {
     if (!d || !d->hwnd) return;
 
     int margin = ns_scale(5, d->dpi);
-    int input_h = ai_chat_input_h(d);
-    int send_w = ns_scale(40, d->dpi);
+    int send_w = ns_scale(SZ_SEND, d->dpi);   /* the keys are square */
     /* Send and the microphone are keys: their lip and shadow hang below the
-     * input row (into the composer's bottom margin), so the face keeps the
-     * input's height. */
+     * input row (into the composer's bottom margin), so the face ends level
+     * with the box. */
     int key_depth = ns_key_depth(d->dpi);
 
     AiPanelLayout l;
     ai_chat_compute_layout(d, &l);
+
+    /* The box's width decides how its text wraps, and so its height: set the
+     * width first, count the lines, then lay out. */
+    if (d->hInput && !composer_only) {
+        int w = ai_chat_input_w(d, l.composer.w);
+        RECT wrc;
+        GetWindowRect(d->hInput, &wrc);
+        if (wrc.right - wrc.left != w) {
+            POINT at = { wrc.left, wrc.top };
+            ScreenToClient(d->hwnd, &at);
+            /* Repainted here: the move below is no change when the height
+             * stays, and would leave the border where it was. */
+            MoveWindow(d->hInput, at.x, at.y, w, wrc.bottom - wrc.top, TRUE);
+        }
+        ai_chat_input_format(d);
+        d->input_lines = (int)SendMessage(d->hInput, EM_GETLINECOUNT, 0, 0);
+        ai_chat_compute_layout(d, &l);
+    }
+    int input_h = ai_chat_input_h(d);
 
     /* ---- Header: the status (painted -- see WM_PAINT) from the left,
      * three icon buttons right-aligned; both placed by
@@ -467,34 +512,60 @@ void ai_chat_relayout(AiChatData *d)
         if (d->hDisplayScrollbar)
             MoveWindow(d->hDisplayScrollbar, l.thread.x + disp_w, l.thread.y,
                        CSB_WIDTH, disp_h, TRUE);
-        if (d->hChatList)
+        if (d->hChatList && !composer_only)
             chat_listview_relayout(d->hChatList);
     }
 
-    /* ---- Composer: unchanged position and behaviour; keeps its own
-     * height (composer_h in ai_chat_compute_layout() is exactly
-     * input_h + margin, so l.composer.y lands where input_y always did). */
+    /* ---- Composer: the box from the left, the scrollbar inside its right
+     * edge, and the square keys at its bottom right. ---- */
     {
         int input_y = l.composer.y;
         int inset = ns_scale(SP_SM, d->dpi);   /* the header's and status row's inset */
-        int input_w = l.composer.w - send_w - margin - inset * 2 - CSB_WIDTH;
-        if (d->hMicBtn) input_w -= send_w + margin;   /* the mic button, left of Send */
-        if (input_w < 1) input_w = 1;
+        int input_x = l.composer.x + inset;
+        int input_w = ai_chat_input_w(d, l.composer.w);
+        int key_y = input_y + input_h - send_w;
+        int send_x = l.composer.x + l.composer.w - send_w - inset;
         if (d->hInput)
-            MoveWindow(d->hInput, l.composer.x + inset, input_y,
-                       input_w, input_h, TRUE);
+            MoveWindow(d->hInput, input_x, input_y, input_w, input_h, TRUE);
         if (d->hInputScrollbar)
-            MoveWindow(d->hInputScrollbar, l.composer.x + inset + input_w,
-                       input_y, CSB_WIDTH, input_h, TRUE);
+            MoveWindow(d->hInputScrollbar,
+                       input_x + input_w - STROKE_HAIRLINE - CSB_WIDTH,
+                       input_y + STROKE_HAIRLINE, CSB_WIDTH,
+                       input_h - 2 * STROKE_HAIRLINE, TRUE);
         if (d->hSendBtn)
-            MoveWindow(d->hSendBtn, l.composer.x + l.composer.w - send_w - inset,
-                       input_y, send_w, input_h + key_depth, TRUE);
+            MoveWindow(d->hSendBtn, send_x, key_y, send_w, send_w + key_depth, TRUE);
         if (d->hMicBtn)
-            MoveWindow(d->hMicBtn, l.composer.x + l.composer.w - 2 * send_w - margin - inset,
-                       input_y, send_w, input_h + key_depth, TRUE);
+            MoveWindow(d->hMicBtn, send_x - margin - send_w, key_y,
+                       send_w, send_w + key_depth, TRUE);
+        ai_chat_input_format(d);
+        ai_chat_input_sync_scroll(d);
     }
 
     ai_chat_status_tools_update(d);
+}
+
+void ai_chat_relayout(AiChatData *d)
+{
+    ai_chat_relayout_ex(d, 0);
+}
+
+void ai_chat_relayout_composer(AiChatData *d)
+{
+    if (!d || !d->hwnd || !d->hInput) return;
+    AiPanelLayout l;
+    RECT was, dirty;
+    GetWindowRect(d->hInput, &was);
+    POINT at = { was.left, was.top };
+    ScreenToClient(d->hwnd, &at);
+
+    ai_chat_relayout_ex(d, 1);
+
+    /* From the status row, where it was or where it is, down. */
+    ai_chat_compute_layout(d, &l);
+    int old_status_y = at.y - (l.composer.y - l.status.y);
+    GetClientRect(d->hwnd, &dirty);
+    dirty.top = old_status_y < l.status.y ? old_status_y : l.status.y;
+    InvalidateRect(d->hwnd, &dirty, TRUE);
 }
 
 RECT ai_chat_to_RECT(NsRect r)
@@ -694,7 +765,8 @@ void ai_chat_zoom_to(AiChatData *d, int new_size)
             SelectObject(hdc_m, old_m);
             ReleaseDC(d->hInput, hdc_m);
         }
-        ai_chat_input_sync_scroll(d);
+        ai_chat_relayout(d);   /* the box is as tall as its lines */
+        InvalidateRect(d->hwnd, NULL, TRUE);
     }
 }
 
@@ -767,7 +839,6 @@ void ai_chat_apply_dpi(AiChatData *d, int dpi)
     if (old_mono && old_mono != d->hMonoFont) DeleteObject(old_mono);
 
     ai_chat_relayout(d);
-    ai_chat_input_sync_scroll(d);
     if (d->hwnd) InvalidateRect(d->hwnd, NULL, TRUE);
 }
 

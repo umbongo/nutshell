@@ -65,6 +65,8 @@ int test_ns_type_sz_multiples_of_4(void) {
     ASSERT_EQ(SZ_TAG_H % 4, 0);
     ASSERT_EQ(SZ_AVATAR % 4, 0);
     ASSERT_EQ(SZ_BTN_MIN_W % 4, 0);
+    ASSERT_EQ(SZ_SEND % 4, 0);
+    ASSERT_EQ(SZ_SEND_ICON % 4, 0);
     TEST_END();
 }
 

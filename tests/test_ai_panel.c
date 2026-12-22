@@ -168,9 +168,9 @@ int test_ai_panel_layout_sash_tiny_panel_keeps_thread_nonnegative(void)
 int test_ai_composer_clamp_h_96(void)
 {
     TEST_BEGIN();
-    /* min = 2*16 + 2*8 = 48, max = 600/2 = 300 */
-    ASSERT_EQ(ai_composer_clamp_h(46, 600, 16, 96), 48);    /* below min */
-    ASSERT_EQ(ai_composer_clamp_h(48, 600, 16, 96), 48);    /* at min */
+    /* min = the Send key's 40, max = 600/2 = 300 */
+    ASSERT_EQ(ai_composer_clamp_h(30, 600, 16, 96), 40);    /* below min */
+    ASSERT_EQ(ai_composer_clamp_h(40, 600, 16, 96), 40);    /* at min */
     ASSERT_EQ(ai_composer_clamp_h(120, 600, 16, 96), 120);  /* in range */
     ASSERT_EQ(ai_composer_clamp_h(300, 600, 16, 96), 300);  /* at max */
     ASSERT_EQ(ai_composer_clamp_h(900, 600, 16, 96), 300);  /* above max */
@@ -180,8 +180,8 @@ int test_ai_composer_clamp_h_96(void)
 int test_ai_composer_clamp_h_192(void)
 {
     TEST_BEGIN();
-    /* min = 2*32 + 2*16 = 96, max = 1200/2 = 600 */
-    ASSERT_EQ(ai_composer_clamp_h(10, 1200, 32, 192), 96);
+    /* min = 80, max = 1200/2 = 600 */
+    ASSERT_EQ(ai_composer_clamp_h(10, 1200, 32, 192), 80);
     ASSERT_EQ(ai_composer_clamp_h(200, 1200, 32, 192), 200);
     ASSERT_EQ(ai_composer_clamp_h(5000, 1200, 32, 192), 600);
     TEST_END();
@@ -190,23 +190,95 @@ int test_ai_composer_clamp_h_192(void)
 int test_ai_composer_clamp_h_minimum_wins_on_tiny_panel(void)
 {
     TEST_BEGIN();
-    /* panel_h/2 = 25 < min 48: the minimum wins */
-    ASSERT_EQ(ai_composer_clamp_h(100, 50, 16, 96), 48);
-    ASSERT_EQ(ai_composer_clamp_h(10, 50, 16, 96), 48);
-    ASSERT_EQ(ai_composer_clamp_h(100, 0, 16, 96), 48);
+    /* panel_h/2 = 25 < min 40: the minimum wins */
+    ASSERT_EQ(ai_composer_clamp_h(100, 50, 16, 96), 40);
+    ASSERT_EQ(ai_composer_clamp_h(10, 50, 16, 96), 40);
+    ASSERT_EQ(ai_composer_clamp_h(100, 0, 16, 96), 40);
     TEST_END();
 }
 
 int test_ai_composer_clamp_h_bad_inputs(void)
 {
     TEST_BEGIN();
-    /* line_h <= 0 -> ns_scale(16, dpi): min = 32 + 16 = 48 at 96 DPI */
-    ASSERT_EQ(ai_composer_clamp_h(0, 600, 0, 96), 48);
+    /* line_h <= 0 -> ns_scale(16, dpi) */
+    ASSERT_EQ(ai_composer_clamp_h(0, 600, 0, 96), 40);
     ASSERT_EQ(ai_composer_clamp_h(100, 600, -5, 96), 100);
-    ASSERT_EQ(ai_composer_clamp_h(0, 1200, 0, 192), 96);
+    ASSERT_EQ(ai_composer_clamp_h(0, 1200, 0, 192), 80);
     /* negative want and negative panel */
-    ASSERT_EQ(ai_composer_clamp_h(-50, 600, 16, 96), 48);
-    ASSERT_EQ(ai_composer_clamp_h(-50, -600, 16, 96), 48);
+    ASSERT_EQ(ai_composer_clamp_h(-50, 600, 16, 96), 40);
+    ASSERT_EQ(ai_composer_clamp_h(-50, -600, 16, 96), 40);
+    TEST_END();
+}
+
+/* One line is level with the Send key; each more adds a line's height, up to
+ * five; the sixth and the hundredth change nothing. */
+int test_ai_composer_h_grows_to_five_lines(void)
+{
+    TEST_BEGIN();
+    static const int dpis[] = { 96, 120, 144, 168, 192, 288 };
+    for (size_t i = 0; i < sizeof(dpis) / sizeof(dpis[0]); i++) {
+        int dpi = dpis[i], lh = ns_scale(18, dpi), panel = 4000;
+        ASSERT_EQ(ai_composer_h(1, 0, panel, lh, dpi), ns_scale(SZ_SEND, dpi));
+        ASSERT_EQ(ai_composer_h(0, 0, panel, lh, dpi), ns_scale(SZ_SEND, dpi));
+        for (int n = 2; n <= AI_COMPOSER_MAX_LINES; n++)
+            ASSERT_EQ(ai_composer_h(n, 0, panel, lh, dpi),
+                      ai_composer_h(n - 1, 0, panel, lh, dpi) + lh);
+        ASSERT_EQ(ai_composer_h(6, 0, panel, lh, dpi),
+                  ai_composer_h(5, 0, panel, lh, dpi));
+        ASSERT_EQ(ai_composer_h(100, 0, panel, lh, dpi),
+                  ai_composer_h(5, 0, panel, lh, dpi));
+    }
+    ASSERT_EQ(AI_COMPOSER_MAX_LINES, 5);
+    TEST_END();
+}
+
+/* A box of n lines shows exactly n, with the same space above the first at
+ * every height, at any zoom of the chat font (a tall line makes the one-line
+ * box taller than the key rather than cutting the text). */
+int test_ai_composer_h_shows_every_line(void)
+{
+    TEST_BEGIN();
+    static const int dpis[] = { 96, 120, 144, 168, 192, 288 };
+    for (size_t i = 0; i < sizeof(dpis) / sizeof(dpis[0]); i++) {
+        int dpi = dpis[i];
+        for (int lh96 = 8; lh96 <= 60; lh96++) {
+            int lh = ns_scale(lh96, dpi);
+            int pad = ai_composer_pad_y(lh, dpi);
+            ASSERT_TRUE(pad >= ns_scale(SP_XS, dpi));
+            for (int n = 1; n <= AI_COMPOSER_MAX_LINES; n++) {
+                int h = ai_composer_h(n, 0, 100000, lh, dpi);
+                ASSERT_EQ(ai_composer_visible_lines(h, lh, dpi), n);
+                ASSERT_TRUE(2 + 2 * pad + n * lh <= h);
+            }
+        }
+    }
+    TEST_END();
+}
+
+/* A dragged height is a floor: longer text still grows the box past it. The
+ * half-panel limit holds for both. */
+int test_ai_composer_h_dragged_and_small_panel(void)
+{
+    TEST_BEGIN();
+    ASSERT_EQ(ai_composer_h(1, 200, 1000, 18, 96), 200);
+    ASSERT_EQ(ai_composer_h(5, 60, 1000, 18, 96), 40 + 4 * 18);
+    ASSERT_EQ(ai_composer_h(1, 10, 1000, 18, 96), 40);
+    ASSERT_EQ(ai_composer_h(1, 900, 1000, 18, 96), 500);
+    ASSERT_EQ(ai_composer_h(5, 0, 160, 18, 96), 80);
+    ASSERT_EQ(ai_composer_h(5, 0, 20, 18, 96), 40);
+    ASSERT_EQ(ai_composer_visible_lines(0, 18, 96), 1);
+    TEST_END();
+}
+
+int test_ai_composer_first_line(void)
+{
+    TEST_BEGIN();
+    ASSERT_EQ(ai_composer_first_line(0, 1, 1), 0);
+    ASSERT_EQ(ai_composer_first_line(1, 2, 2), 0);   /* grown to fit: show all */
+    ASSERT_EQ(ai_composer_first_line(3, 9, 5), 3);
+    ASSERT_EQ(ai_composer_first_line(8, 9, 5), 4);   /* no blank tail */
+    ASSERT_EQ(ai_composer_first_line(-2, 9, 5), 0);
+    ASSERT_EQ(ai_composer_first_line(2, 0, 5), 0);
     TEST_END();
 }
 

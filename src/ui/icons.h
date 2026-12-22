@@ -25,7 +25,6 @@ typedef enum {
     NS_ICON_UNLOCK,
     NS_ICON_BOLT,
     NS_ICON_THINKING,
-    NS_ICON_SEND,
     NS_ICON_STOP,
     NS_ICON_CHECK,
     NS_ICON_X,

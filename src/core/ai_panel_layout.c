@@ -47,15 +47,58 @@ void ai_panel_layout(NsRect panel, int dpi, int composer_h, AiPanelLayout *out)
     if (out->thread.h < 0) out->thread.h = 0;
 }
 
+/* The smallest box: one line, never shorter than the Send key beside it. */
+static int composer_one_line_h(int line_h, int dpi)
+{
+    int face = ns_scale(SZ_SEND, dpi);
+    int need = line_h + 2 * ns_scale(SP_XS, dpi) + 2 * STROKE_HAIRLINE;
+    return need > face ? need : face;
+}
+
+static int composer_line_h(int line_h, int dpi)
+{
+    return line_h > 0 ? line_h : ns_scale(16, dpi);
+}
+
+int ai_composer_pad_y(int line_h, int dpi)
+{
+    line_h = composer_line_h(line_h, dpi);
+    return (composer_one_line_h(line_h, dpi) - 2 * STROKE_HAIRLINE - line_h) / 2;
+}
+
 int ai_composer_clamp_h(int want_h, int panel_h, int line_h, int dpi)
 {
-    if (line_h <= 0) line_h = ns_scale(16, dpi);
-    int min_h = 2 * line_h + 2 * ns_scale(SP_SM, dpi);
+    int min_h = composer_one_line_h(composer_line_h(line_h, dpi), dpi);
     int max_h = panel_h / 2;
 
     if (want_h > max_h) want_h = max_h;
     if (want_h < min_h) want_h = min_h;   /* the minimum wins over the maximum */
     return want_h;
+}
+
+int ai_composer_h(int lines, int drag_h, int panel_h, int line_h, int dpi)
+{
+    line_h = composer_line_h(line_h, dpi);
+    if (lines < 1) lines = 1;
+    if (lines > AI_COMPOSER_MAX_LINES) lines = AI_COMPOSER_MAX_LINES;
+
+    int h = composer_one_line_h(line_h, dpi) + (lines - 1) * line_h;
+    if (drag_h > h) h = drag_h;
+    return ai_composer_clamp_h(h, panel_h, line_h, dpi);
+}
+
+int ai_composer_visible_lines(int box_h, int line_h, int dpi)
+{
+    line_h = composer_line_h(line_h, dpi);
+    int n = (box_h - 2 * STROKE_HAIRLINE - 2 * ai_composer_pad_y(line_h, dpi)) / line_h;
+    return n > 1 ? n : 1;
+}
+
+int ai_composer_first_line(int first, int total, int visible)
+{
+    int last = total - visible;
+    if (first > last) first = last;
+    return first > 0 ? first : 0;
 }
 
 static int nonneg(int v) { return v > 0 ? v : 0; }

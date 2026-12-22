@@ -382,9 +382,9 @@ static LRESULT CALLBACK AiChatWndProc(HWND hwnd, UINT msg,
         nd->last_phase = -1;
 
         /* Input field: multiline, Enter sends via subclass, Shift+Enter = newline */
-        int send_w = ns_scale(40, nd->dpi);
+        int send_w = ns_scale(SZ_SEND, nd->dpi);
         nd->hInput = CreateWindowW(L"EDIT", L"",
-            WS_VISIBLE | WS_CHILD | WS_BORDER |
+            WS_VISIBLE | WS_CHILD | WS_BORDER | WS_CLIPSIBLINGS |
             ES_MULTILINE | ES_AUTOVSCROLL | ES_WANTRETURN,
             margin, 0, 1, input_h,
             hwnd, (HMENU)IDC_CHAT_INPUT, NULL, NULL);
@@ -395,6 +395,10 @@ static LRESULT CALLBACK AiChatWndProc(HWND hwnd, UINT msg,
         nd->hInputScrollbar = csb_create(hwnd,
             0, 0, CSB_WIDTH, input_h,
             nd->theme, GetModuleHandle(NULL));
+        /* It lies over the box's right edge (which clips to its siblings). */
+        if (nd->hInputScrollbar)
+            SetWindowPos(nd->hInputScrollbar, HWND_TOP, 0, 0, 0, 0,
+                         SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
 
         /* Send button (owner-drawn for theme) */
         nd->hSendBtn = CreateWindow("BUTTON", ">",
@@ -616,7 +620,11 @@ static LRESULT CALLBACK AiChatWndProc(HWND hwnd, UINT msg,
             int want = ns_scale(d->sash_drag_start_base, d->dpi) - dy;
             int new_h = ai_composer_clamp_h(want, crc.bottom,
                                             d->input_line_h, d->dpi);
-            int new_base = ai_chat_unscale(new_h, d->dpi);
+            /* No higher than the text needs is no dragged height at all: a
+             * click that moves a pixel must not stop the box shrinking. */
+            int text_h = ai_composer_h(d->input_lines, 0, crc.bottom,
+                                       d->input_line_h, d->dpi);
+            int new_base = new_h > text_h ? ai_chat_unscale(new_h, d->dpi) : 0;
             if (new_base != d->input_base_h) {
                 d->input_base_h = new_base;
                 ai_chat_relayout(d);
@@ -689,7 +697,7 @@ static LRESULT CALLBACK AiChatWndProc(HWND hwnd, UINT msg,
                 d->sash_dragging = 1;
                 d->sash_drag_start_y = my;
                 d->sash_drag_start_base =
-                    d->input_base_h > 0 ? d->input_base_h : AI_INPUT_BASE_H;
+                    ai_chat_unscale(ai_chat_input_h(d), d->dpi);
                 SetCapture(hwnd);
                 return 0;
             }
@@ -862,7 +870,8 @@ static LRESULT CALLBACK AiChatWndProc(HWND hwnd, UINT msg,
                 if (d->hChatList)
                     chat_listview_invalidate(d->hChatList);
                 ai_chat_update_panel_state(d);
-                /* Clear input field */
+                /* Clear input field; a dragged height goes with it */
+                d->input_base_h = 0;
                 ai_input_set_utf8(d->hInput, "");
                 SetFocus(d->hInput);
                 ai_chat_update_context_bar(d);
@@ -1365,7 +1374,11 @@ static LRESULT CALLBACK AiChatWndProc(HWND hwnd, UINT msg,
         }
         case IDC_CHAT_INPUT:
             /* Handle Enter key in input (via EN_CHANGE notification is wrong;
-             * we handle it via WM_KEYDOWN subclass or default button) */
+             * we handle it via WM_KEYDOWN subclass or default button).
+             * EN_UPDATE comes before the box redraws, so it grows without
+             * first showing the text scrolled; EN_CHANGE settles the scroll. */
+            if (HIWORD(wParam) == EN_UPDATE || HIWORD(wParam) == EN_CHANGE)
+                ai_chat_input_fit(d);
             if (HIWORD(wParam) == EN_CHANGE) voice_on_box_changed();   /* a conversation's draft cue */
             break;
         }
@@ -2147,10 +2160,7 @@ next_coalesce:;
             int first = (int)SendMessage(d->hInput,
                             EM_GETFIRSTVISIBLELINE, 0, 0);
             int delta = 0;
-            RECT erc_i;
-            GetClientRect(d->hInput, &erc_i);
-            int vis = edit_scroll_visible_lines(erc_i.bottom - erc_i.top,
-                          d->input_line_h > 0 ? d->input_line_h : 1);
+            int vis = ai_chat_input_visible(d);
             switch (code) {
             case SB_LINEUP:    delta = -1;   break;
             case SB_LINEDOWN:  delta =  1;   break;
@@ -2164,8 +2174,7 @@ next_coalesce:;
             case SB_TOP:    delta = -first;  break;
             case SB_BOTTOM: delta =  99999;  break;
             }
-            if (delta != 0)
-                SendMessage(d->hInput, EM_LINESCROLL, 0, (LPARAM)delta);
+            if (delta != 0) ai_chat_input_scroll_to(d, first + delta);
             ai_chat_input_sync_scroll(d);
             return 0;
         }
@@ -2209,6 +2218,11 @@ next_coalesce:;
                 ai_chat_apply_zoom(d, zdelta > 0 ? 1 : -1);
                 return 0;
             }
+            /* Over the message box's scrollbar the wheel is the box's. */
+            POINT wpt = { GET_X_LPARAM(lParam), GET_Y_LPARAM(lParam) };
+            if (d->hInput && d->hInputScrollbar &&
+                WindowFromPoint(wpt) == d->hInputScrollbar)
+                return SendMessage(d->hInput, WM_MOUSEWHEEL, wParam, lParam);
             /* Forward wheel to ChatListView if it exists */
             if (d->hChatList)
                 return SendMessage(d->hChatList, WM_MOUSEWHEEL,
@@ -2248,45 +2262,50 @@ next_coalesce:;
         if (d && d->theme) {
             LPDRAWITEMSTRUCT dis = (LPDRAWITEMSTRUCT)lParam;
             if ((int)dis->CtlID == IDC_CHAT_SEND) {
-                /* Send / Stop: a tactile icon key on the chat's own send /
-                 * stop colour (ns_key_surface_from), the white glyph kept
-                 * wherever white reaches 3:1 on the face (NS_KEY_KIND_ICON).
-                 * The window is ns_key_depth taller than the input so the
-                 * face keeps the input's height; pressed comes from
-                 * ODS_SELECTED, hover from the themed_button subclass. */
+                /* Send: the nutshell on a raised key like the panel's others.
+                 * Stop: a tactile icon key on the chat's own stop colour
+                 * (ns_key_surface_from), the white glyph kept wherever white
+                 * reaches 3:1 on the face (NS_KEY_KIND_ICON). The window is
+                 * ns_key_depth taller than it is wide, so the face is square;
+                 * pressed comes from ODS_SELECTED, hover from the
+                 * themed_button subclass. */
                 {
                     HDC hdc = dis->hDC;
                     RECT rc = dis->rcItem;
                     wchar_t btn_text[64];
                     GetWindowTextW(dis->hwndItem, btn_text, 64);
                     int is_stop = (btn_text[0] == 0x25A0); /* ■ */
+                    /* Choose the face by BUSY state so it stays in sync with
+                     * the button label even if the caller forgets to refresh
+                     * the text. */
+                    int busy = ACTIVE_BUSY(d) || is_stop;
                     const ThemeTokens *tok = ns_tokens();
-                    ThemeSurface surf;
-                    ns_key_surface_from(is_stop ? d->theme->chat.stop_btn
-                                                : d->theme->chat.send_btn,
-                                        tok, &surf);
 
                     themed_button_track_hover(dis->hwndItem);
                     NsKeyState ks = (dis->itemState & ODS_DISABLED) ? NS_KEY_DISABLED
                         : (dis->itemState & ODS_SELECTED) ? NS_KEY_PRESSED
                         : themed_button_is_hot(dis->hwndItem) ? NS_KEY_HOVER
                                                               : NS_KEY_REST;
+                    int focused = ((dis->itemState & ODS_FOCUS) &&
+                                   !(dis->itemState & ODS_NOFOCUSRECT)) ? 1 : 0;
 
                     /* The key is seeded from what is behind it. */
                     HBRUSH hBgBr = CreateSolidBrush(theme_cr(d->theme->bg_primary));
                     FillRect(hdc, &rc, hBgBr);
                     DeleteObject(hBgBr);
 
-                    /* Choose the glyph by BUSY state so the icon stays in sync
-                     * with the button label even if the caller forgets to
-                     * refresh text. */
-                    int busy = ACTIVE_BUSY(d) || is_stop;
-                    ns_draw_icon_key(hdc, &rc, tok, &surf, NS_KEY_KIND_ICON,
-                                     d->theme->bg_primary, ks,
-                                     ((dis->itemState & ODS_FOCUS) &&
-                                      !(dis->itemState & ODS_NOFOCUSRECT)) ? 1 : 0,
-                                     busy ? NS_ICON_STOP : NS_ICON_SEND,
-                                     rc.right - rc.left, d->dpi);
+                    if (busy) {
+                        ThemeSurface surf;
+                        ns_key_surface_from(d->theme->chat.stop_btn, tok, &surf);
+                        ns_draw_icon_key(hdc, &rc, tok, &surf, NS_KEY_KIND_ICON,
+                                         d->theme->bg_primary, ks, focused,
+                                         NS_ICON_STOP, rc.right - rc.left, d->dpi);
+                    } else {
+                        ns_draw_image_key(hdc, &rc, tok, &tok->raised,
+                                          d->theme->bg_primary, ks, focused,
+                                          ai_chat_send_icon(d),
+                                          ns_scale(SZ_SEND_ICON, d->dpi), d->dpi);
+                    }
                 }
             } else if ((int)dis->CtlID == IDC_CHAT_MIC) {
                 ai_chat_voice_draw_mic(d, dis);
@@ -2381,6 +2400,7 @@ next_coalesce:;
             if (d->hChatFont) DeleteObject(d->hChatFont);
             if (d->hBoldFont) DeleteObject(d->hBoldFont);
             if (d->hMonoFont) DeleteObject(d->hMonoFont);
+            if (d->hSendIcon) DestroyIcon(d->hSendIcon);
             if (d->hTooltip) DestroyWindow(d->hTooltip);
             if (d->hBrBgPrimary)   DeleteObject(d->hBrBgPrimary);
             if (d->hBrBgSecondary) DeleteObject(d->hBrBgSecondary);

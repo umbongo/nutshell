@@ -111,6 +111,14 @@ void ns_draw_icon_key(HDC hdc, const RECT *rc, const ThemeTokens *tokens,
                       unsigned int on_colour, NsKeyState state, int focused,
                       NsIconId icon, int glyph_px, int dpi);
 
+/* As ns_draw_icon_key, for a full-colour picture: `icon` is drawn centred on
+ * the face at image_px square (device px; load it at that size) in its own
+ * colours. NULL draws the bare key. */
+void ns_draw_image_key(HDC hdc, const RECT *rc, const ThemeTokens *tokens,
+                       const ThemeSurface *surface, unsigned int on_colour,
+                       NsKeyState state, int focused, HICON icon, int image_px,
+                       int dpi);
+
 /* An icon followed by a label: icon at SZ_ICON on the left, SP_SM gap,
  * label vertically centred in the rest of `rc`. `label` may be NULL to
  * draw the icon alone. */

@@ -30,7 +30,9 @@ enum {
     SZ_KEY_LIP   = 2,     /* tactile key: the lip showing below the face */
     SZ_KEY_SHADOW = 1,    /* tactile key: the drop shadow under the lip */
     SZ_KEY_GAP   = 2,     /* gap between adjacent keys */
-    SZ_LED       = 6      /* the Auto-approve key's LED dot */
+    SZ_LED       = 6,     /* the Auto-approve key's LED dot */
+    SZ_SEND      = 40,    /* the AI panel's square Send / Stop / microphone key */
+    SZ_SEND_ICON = 32     /* the nutshell on the Send key */
 };
 
 /* ---- Corner radii ----------------------------------------------------------

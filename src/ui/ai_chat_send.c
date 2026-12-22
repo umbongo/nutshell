@@ -714,6 +714,7 @@ VoiceSendStatus ai_chat_send_user_message_ex(AiChatData *d, int voice_turn)
         free(input);
         return VSS_LAUNCH_FAILED;
     }
+    d->input_base_h = 0;   /* the next message starts with a one-line box */
     ai_input_set_utf8(d->hInput, "");
 
     /* Display user message in ChatListView */
