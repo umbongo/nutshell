@@ -16,6 +16,14 @@ The maintainer's words, 2026-12-21:
 3. The AI panel as mocked up in `ai-panel.png`, approved: "yeah, that looks good."
 4. "if a user tries to tick a command that is a part of a category that isnt permitted, notify the user that they must change the level of permitted commands, but make it eloquent and briefly (ie, in 1 short sentence) tell them how to do so."
 
+### Changed on 2026-12-22 (v1.3.37)
+
+After using v1.3.35 the maintainer asked for lighter shading: "reduce the shading for all buttons by 66%", "the restriction buttons should have the same shading as the other buttons", and "the ai panel buttons ... dont sit right in the panel". The sections below describe the result:
+- The gradient, highlight, lip and shadow are 34% of the mockup's strength (`KEY_SHADE` in `ns_key.c`), for every key. The geometry is unchanged.
+- The level strip has no tray. Its keys sit straight on the row and are shaded as every other key.
+- A latched key does not sink: it lines up with the standing keys beside it.
+- In the status row and the panel's header each key's face, not its rect, is centred, as in the tab bar. The header's keys have the tab bar's 24 px square face, and Send ends at the same `SP_SM` inset as the keys above it.
+
 ## 1. The tactile key
 
 Every button in `src/ui` is drawn as a key. A key has four parts:
@@ -28,7 +36,7 @@ Every button in `src/ui` is drawn as a key. A key has four parts:
 |---|---|
 | Rest | Face, highlight, lip and shadow. |
 | Hover | The face moves by the surface's own hover step (`hover` minus `base`), which always moves away from the label. For neutral surfaces that is lighter on dark themes and darker on light themes; a filled surface with a light label gets darker. |
-| Pressed or latched | The face moves down by the lip's height, the gradient turns over (darker at the top), and the lip and shadow are gone. **Pressed is darker on every theme**, unlike today's dark themes, where it steps lighter. |
+| Pressed or latched | The gradient turns over (darker at the top), and the lip and shadow are gone. Pressed also moves the face down by the lip's height; latched stays level. **Pressed is darker on every theme**, unlike today's dark themes, where it steps lighter. |
 | Disabled | Flat `bg_secondary` with a hairline `border`, no lip, label `text_disabled`. |
 | Keyboard focus | A `STROKE_RULE` ring in `tokens->focus` (the accent on every theme), or the key's label colour where `tokens->focus` falls under 3:1 against either end of the face (`ns_key_focus_colour`; the accent key), drawn on the face's edge, inside the key's rect. No offset ring: an owner-drawn button is a child window, and it has no room outside its rect. |
 
@@ -45,7 +53,7 @@ Every button in `src/ui` is drawn as a key. A key has four parts:
   - The inputs are a `ThemeSurface`, the colour the key sits on, `is_dark` and the state.
   - The outputs are the face top, face bottom, highlight, lip, shadow and label.
 - **Use the existing helpers**: `theme_shift_lightness`, `theme_blend` and `UI_THEME_STEP`.
-- **The mockup's recipe is the target**: the top is about 1 step lighter than the base, the bottom about 1 step darker, and the lip 3 to 4 steps darker. Light themes need a softer lip, as in the mockup.
+- **The recipe is 34% of the mockup's**: the top is about 1.7 L* lighter than the base, the bottom about 1.4 L* darker, and the lip about 7 L* darker still. Light themes need a softer lip, as in the mockup.
 - **Contrast test**: a text label must reach 4.5:1 against both the face top and the face bottom, at rest, hover and pressed. This covers every theme and every surface a key uses: `raised`, `accent`, `success`, `danger`, `warning` and `info`. If a gradient breaks this, narrow it first: pull the end nearer the label back toward the base. Move the whole face only when the flat base itself fails, and never change the label.
 - **Icon-only keys** (Send, Stop and the microphone, on `chat.send_btn` / `chat.stop_btn`) need 3:1 for their glyph (WCAG 1.4.11, non-text contrast). They keep their chat colours and today's white glyph wherever white reaches 3:1 against both gradient ends. This was the main session's ruling of 2026-12-21, after the Task 1 review; the maintainer may overrule it.
 - **No new literal `RGB(`.** Drawing stays in `ns_draw.c`. The face gradient is a GDI+ linear gradient brush, with the face clipped to its rounded rect.
@@ -93,11 +101,7 @@ The mockup is `ai-panel.png`.
 ### Layout
 
 - **The status row is `SZ_CTRL_H + 2*SP_XS` tall**, 36 px at 96 DPI; today it is 28.
-- **The level cells sit in a recessed tray:**
-  - It is inset `SP_SM` from the panel's left edge. Today the pill is flush with the edge.
-  - Its radius is `R_CARD`.
-  - It is filled one step darker than `bg_secondary`, with a 1 px inner shadow along its top.
-  - It is padded `SP_XS` around the keys.
+- **The level cells sit straight on the row's `bg_secondary`**, inset `SP_SM` from the panel's left edge, with each key's face centred in the row's height. There is no tray.
 - **The four cells are separate keys**, `SZ_KEY_GAP = 2` apart (a new token). Each cell is `seg_h + depth` tall.
 - **Hit rects still span the full row height.**
 - **The tests that pin today's sizes are updated to the new numbers:**
@@ -108,7 +112,7 @@ The mockup is `ai-panel.png`.
 
 | Cell | Auto-approve off | Auto-approve on |
 |---|---|---|
-| Allowed: its level is at or below the ceiling | Latched down. The face is `rgb_alpha(intent, raised, 0.30)` and the label `text_main`. | Latched down. The face is the intent's `base` and the label the intent's `label`. |
+| Allowed: its level is at or below the ceiling | Latched. The face is `rgb_alpha(intent, raised, 0.30)` and the label `text_main`. | Latched. The face is the intent's `base` and the label the intent's `label`. |
 | Above the ceiling | Standing up as a `raised` key, with the label `text_disabled`. | The same. |
 
 - **The intent per ceiling is unchanged** (`policy_intent`): `success` for Read, `info` for Unknown, `warning` for Write, `danger` for Critical.
@@ -140,7 +144,7 @@ The mockup is `ai-panel.png`.
 
   Read can never be held. The function returns 0 for it, and for an out-of-range level. The list asks the panel for `view` with a synchronous `WM_COMMAND` (`IDC_CHAT_HELD_VIEW`) just before it words the tip, so it is never stale.
 - **Shown as an anchored one-shot tip** (`ns_tip_pop_ex`, preferring above) over the row's checkbox: the strip is always below the list. It flips below only when above would leave the monitor's work area. It hides after 4 s, when the list scrolls (by the reader or not: new content following the bottom, a re-layout), resizes, loses focus or is hidden, and when the policy changes. It is **not** a notice dialog and **not** a `MessageBox`: it is transient status (CLAUDE.md, "Notices"), and `test_ui_tokens_msgbox_gate` would fail a new `MessageBox`.
-- **The matching key pulses**: two soft glow pulses, about 1.2 s in all, through the panel's `NsAnimList` / `TIMER_MOTION`. The glow is a halo outside every key (never over a key's face or a neighbour's, only the gap and tray around the pulsing one), kept inside the tray and status row. The pulse is posted (`IDC_CHAT_HELD_TICK`) only if the tip actually showed. The held-tip ids `IDC_CHAT_HELD_VIEW` / `IDC_CHAT_HELD_CLEAR` are 4050 / 4051, in the chat panel's block, not the Settings 31xx run. The motion tick's invalidation grows to cover the status cell. Under reduced motion the key keeps a still halo for as long as the tip shows (the list tells the panel when it hides, `IDC_CHAT_HELD_CLEAR`). The chat list tells the panel with a new `WM_COMMAND` id that carries the level.
+- **The matching key pulses**: two soft glow pulses, about 1.2 s in all, through the panel's `NsAnimList` / `TIMER_MOTION`. The glow is a halo outside every key (never over a key's face or a neighbour's, only the gap and row around the pulsing one), kept inside the status row and clear of the Auto-approve key. The pulse is posted (`IDC_CHAT_HELD_TICK`) only if the tip actually showed. The held-tip ids `IDC_CHAT_HELD_VIEW` / `IDC_CHAT_HELD_CLEAR` are 4050 / 4051, in the chat panel's block, not the Settings 31xx run. The motion tick's invalidation grows to cover the status cell. Under reduced motion the key keeps a still halo for as long as the tip shows (the list tells the panel when it hides, `IDC_CHAT_HELD_CLEAR`). The chat list tells the panel with a new `WM_COMMAND` id that carries the level.
 - **A second click on a held row** pops the tip again and restarts the pulse. Nothing stacks.
 - **There is no keyboard toggle of a row's tick** in the list (`chat_listview.c` `WM_KEYDOWN`: the arrows and Page keys only scroll, and Space does nothing), so a held row's tip has no keyboard path to cover.
 - **If the key is clipped** on a very narrow panel, the tip still shows (worded "widen this panel and click Critical (C) below") and the pulse is skipped.
@@ -191,7 +195,7 @@ The mockup is `settings.png`, Settings option 2.
 
 - **Native**, in `make test`:
   - The `ns_key` colours and geometry, with the contrast cases above.
-  - The new layout numbers for the status row, the policy tray and the settings row kinds.
+  - The new layout numbers for the status row and the settings row kinds.
   - The held-tick text.
   - The navigation table.
 - **`wintest`**: one pixel test in the style of `test_ns_draw_level_meter_win.c`. It draws a key at rest and pressed on a memory DC, then checks:

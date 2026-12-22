@@ -589,6 +589,59 @@ int test_ai_stream_copy_tools_rebinds_context(void)
     TEST_END();
 }
 
+/* web_fetch is a stream's to run only while Permit Web Fetch is on: never
+ * when the registry lacks it, and no longer once it is turned off mid-reply.
+ * The other tools are untouched, and so is a stream started later. */
+int test_ai_stream_web_fetch_needs_its_setting(void)
+{
+    TEST_BEGIN();
+    AiToolRegistry off, on;
+    AiToolDef def;
+    memset(&def, 0, sizeof(def));
+    def.execute = dummy_exec;
+    ai_tools_init(&off);
+    strcpy(def.name, "web_search");
+    ai_tools_register(&off, &def);
+    on = off;
+    strcpy(def.name, "web_fetch");
+    ai_tools_register(&on, &def);
+
+    AiStream *never = ai_stream_new(), *a = ai_stream_new(), *b = ai_stream_new();
+    ASSERT_TRUE(never && a && b);
+    ai_stream_copy_tools(never, &off, 1u, NULL, NULL, NULL, NULL);
+    ai_stream_copy_tools(a, &on, 2u, NULL, NULL, NULL, NULL);
+    ai_stream_copy_tools(b, &on, 2u, NULL, NULL, NULL, NULL);
+    ASSERT_EQ(ai_stream_has_tool(never, "web_fetch"), 0);
+    ASSERT_EQ(ai_stream_has_tool(never, "web_search"), 1);
+    ASSERT_EQ(ai_stream_has_tool(a, "web_fetch"), 1);
+    ASSERT_EQ(ai_stream_has_tool(a, "no_such_tool"), 0);
+    ASSERT_EQ(ai_stream_has_tool(NULL, "web_fetch"), 0);
+    ASSERT_EQ(ai_stream_has_tool(a, NULL), 0);
+
+    AiStreamTable t;
+    ai_stream_table_init(&t);
+    int o1, o2;
+    ASSERT_EQ(ai_stream_table_add(&t, a, &o1), 0);
+    ASSERT_EQ(ai_stream_table_add(&t, b, &o2), 0);
+    ai_stream_table_revoke_fetch(&t);
+    ai_stream_table_revoke_fetch(NULL);
+    ASSERT_EQ(ai_stream_has_tool(a, "web_fetch"), 0);     /* every running reply */
+    ASSERT_EQ(ai_stream_has_tool(b, "web_fetch"), 0);
+    ASSERT_EQ(ai_stream_has_tool(a, "web_search"), 1);    /* nothing else */
+
+    AiStream *later = ai_stream_new();
+    ASSERT_NOT_NULL(later);
+    ai_stream_copy_tools(later, &on, 3u, NULL, NULL, NULL, NULL);
+    ASSERT_EQ(ai_stream_has_tool(later, "web_fetch"), 1);
+
+    ai_stream_release(a);      /* the threads' references */
+    ai_stream_release(b);
+    ai_stream_table_abort_all(&t);
+    ai_stream_discard(later);
+    ai_stream_discard(never);
+    TEST_END();
+}
+
 int test_ai_stream_copy_tools_settings(void)
 {
     TEST_BEGIN();

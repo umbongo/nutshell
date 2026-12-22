@@ -159,8 +159,9 @@ int test_ns_key_geom_pressed_sinks_by_lip(void)
         ASSERT_EQ(pr.face.y, rest.face.y + ns_scale(SZ_KEY_LIP, dpi));
         ASSERT_EQ(pr.face.h, rest.face.h);
         ASSERT_EQ(pr.lip.h, 0); ASSERT_EQ(pr.shadow.h, 0);
-        ASSERT_EQ(la.face.y, pr.face.y); ASSERT_EQ(la.face.h, pr.face.h);
-        ASSERT_EQ(la.lip.h, 0);
+        /* latched does not sink: it lines up with a standing key beside it */
+        ASSERT_EQ(la.face.y, rest.face.y); ASSERT_EQ(la.face.h, rest.face.h);
+        ASSERT_EQ(la.lip.h, 0); ASSERT_EQ(la.shadow.h, 0);
         /* the pressed face stays inside r */
         ASSERT_TRUE(pr.face.y + pr.face.h <= r.y + r.h);
     }
@@ -238,6 +239,10 @@ int test_ns_key_face_gradient_order(void)
 }
 
 #define PRESSED_FLOOR 2.0   /* L*: pressed's mean at least this far below rest's */
+/* The warning surface's dark label leaves less room under a lightly shaded
+ * face. No standing key uses that surface (it is only a latched level or
+ * Auto-approve face), so nothing is ever pressed on it. */
+#define PRESSED_FLOOR_WARNING 1.4
 
 int test_ns_key_pressed_darker_than_rest_all_themes(void)
 {
@@ -253,11 +258,13 @@ int test_ns_key_pressed_darker_than_rest_all_themes(void)
             colours(&sv[i], &t, NS_KEY_PRESSED, &pr);
             colours(&sv[i], &t, NS_KEY_LATCHED, &la);
             double gap = face_mean_lstar(&rest) - face_mean_lstar(&pr);
+            double floor = strcmp(sv[i].name, "warning") == 0 ? PRESSED_FLOOR_WARNING
+                                                              : PRESSED_FLOOR;
             if (gap < min_gap) { min_gap = gap; snprintf(where, sizeof where, "theme %d %s", th, sv[i].name); }
-            if (!(gap >= PRESSED_FLOOR))
+            if (!(gap >= floor))
                 printf("  theme %d %s: pressed %.2f only %.2f L* below rest %.2f\n", th,
                        sv[i].name, face_mean_lstar(&pr), gap, face_mean_lstar(&rest));
-            ASSERT_TRUE(gap >= PRESSED_FLOOR);
+            ASSERT_TRUE(gap >= floor);
             ASSERT_EQ(la.face_top, pr.face_top);
             ASSERT_EQ(la.face_bottom, pr.face_bottom);
         }
@@ -960,23 +967,35 @@ int test_ns_key_led_contrast(void)
     TEST_END();
 }
 
-/* The tray is one UI_THEME_STEP darker than bg_secondary and raised on every theme, and
- * its inner shadow is darker still. */
-int test_ns_key_tray_is_a_step_darker_with_a_shadow(void)
+/* The maintainer's ruling of 2026-12-22, "reduce the shading for all buttons
+ * by 66%": on every theme and surface the face's gradient, its highlight, the
+ * lip and the shadow are at most 34% of the first design's (9 L* of gradient;
+ * highlight blend 0.22 / 0.40; lip 21 / 12 L*; shadow blend 0.50 / 0.20). */
+int test_ns_key_shading_is_a_third_of_the_first_design(void)
 {
     TEST_BEGIN();
+    const double keep = 0.34, slack = 0.6;   /* 8-bit rounding, in L* */
     for (int th = 0; th < NUM_UI_THEMES; th++) {
-        ThemeTokens t;
+        ThemeTokens t; ThemeSurface chat[6]; Surf sv[12];
         ui_theme_resolve(ui_theme_get(th), &t);
-        unsigned int fill = ns_key_tray_fill(&t), sh = ns_key_tray_shadow(&t);
-        ASSERT_TRUE(theme_lstar(fill) <= theme_lstar(t.bg_secondary.base) - (UI_THEME_STEP - 0.5));
-        ASSERT_TRUE(theme_lstar(fill) <= theme_lstar(t.raised.base) - (UI_THEME_STEP - 0.5));
-        printf("  theme %d tray %06X (bg_secondary %06X raised %06X shadow %06X)\n", th,
-               fill, t.bg_secondary.base, t.raised.base, sh);
-        printf("  theme %d tray shadow gap %.2f L*\n", th, theme_lstar(fill) - theme_lstar(sh));
-        ASSERT_TRUE(theme_lstar(sh) <= theme_lstar(fill) - 2.5);   /* the inner shadow reads on the tray (near black on Onyx: 3.0 is all there is) */
-        ASSERT_EQ(fill & 0xFF000000u, 0u);
-        ASSERT_EQ(sh & 0xFF000000u, 0u);
+        int n = collect_with_cells(&t, sv, chat);
+        for (int i = 0; i < n; i++) {
+            NsKeyColours c;
+            colours(&sv[i], &t, NS_KEY_REST, &c);
+            double grad = theme_lstar(c.face_top) - theme_lstar(c.face_bottom);
+            double lip  = theme_lstar(c.face_bottom) - theme_lstar(c.lip);
+            unsigned int old_hl = theme_blend(c.face_top, 0xFFFFFFu, t.is_dark ? 0.22 : 0.40);
+            double hl     = theme_lstar(c.highlight) - theme_lstar(c.face_top);
+            double hl_old = theme_lstar(old_hl) - theme_lstar(c.face_top);
+            if (grad > 9.0 * keep + slack || hl > hl_old * 0.5 + slack ||
+                lip > (t.is_dark ? 21.0 : 12.0) * keep + slack)
+                printf("  theme %d %s: gradient %.2f highlight %.2f (was %.2f) lip %.2f\n",
+                       th, sv[i].name, grad, hl, hl_old, lip);
+            ASSERT_TRUE(grad <= 9.0 * keep + slack);
+            ASSERT_TRUE(lip <= (t.is_dark ? 21.0 : 12.0) * keep + slack);
+            ASSERT_TRUE(lip > 0.0);                  /* still there */
+            ASSERT_TRUE(hl <= hl_old * 0.5 + slack); /* a blend is not linear in L* */
+        }
     }
     TEST_END();
 }

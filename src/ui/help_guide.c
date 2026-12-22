@@ -242,11 +242,11 @@ static const char GUIDE_PART_3[] =
    GUIDE_PARTS below joins every block back into one document. */
 static const char GUIDE_PART_4[] =
 "Status line (above the input box):\r\n"
-"  - Policy control: a tray of four latching keys -- Read |\r\n"
+"  - Policy control: four latching keys -- Read |\r\n"
 "      Unknown | Write | Critical -- and an Auto-approve key\r\n"
 "      with a light on the right. Click a key to make it the\r\n"
 "      highest level the assistant may run: the keys up to\r\n"
-"      it are latched down; commands above it are blocked\r\n"
+"      it are latched on; commands above it are blocked\r\n"
 "      and show as held; commands at or below it ask you\r\n"
 "      first. Click Auto-approve to run commands up to that\r\n"
 "      level without asking; its light comes on and the keys\r\n"

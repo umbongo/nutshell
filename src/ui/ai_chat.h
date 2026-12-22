@@ -86,7 +86,8 @@ void ai_chat_update_key(HWND hwnd, const char *api_key, const char *provider,
  * search_provider: "none", "duckduckgo-api", "duckduckgo-html", or "custom".
  * search_url: custom endpoint URL (only used when search_provider="custom").
  * max_search_results: 1-20, 0 uses default (7).
- * web_fetch_enabled: 1 to enable, 0 to disable.
+ * web_fetch_enabled: 1 to enable, 0 to disable (at once, replies already
+ * running included).
  * settings_tool_enabled: 1 to offer get_settings and change_settings (the
  * "Let the AI change settings" switch; the AI assistant must be on too, which
  * the panel's existence already means), 0 to offer neither. */

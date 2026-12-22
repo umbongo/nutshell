@@ -105,6 +105,13 @@ void ai_stream_copy_tools(AiStream *s, const AiToolRegistry *reg,
     }
 }
 
+int ai_stream_has_tool(const AiStream *s, const char *name)
+{
+    if (!s || !name || !ai_tools_find(&s->tools, name)) return 0;
+    return strcmp(name, "web_fetch") != 0 ||
+           !__atomic_load_n(&s->fetch_revoked, __ATOMIC_SEQ_CST);
+}
+
 void ai_stream_settings_done_set(AiStream *s)
 {
     if (s) __atomic_store_n(&s->settings_done, 1, __ATOMIC_SEQ_CST);
@@ -215,6 +222,15 @@ int ai_stream_table_abort_all(AiStreamTable *t)
         ai_stream_orphan(s);
     }
     return n;
+}
+
+void ai_stream_table_revoke_fetch(AiStreamTable *t)
+{
+    if (!t) return;
+    for (int i = 0; i < t->count; i++) {
+        AiStream *s = t->slot[i].stream;
+        if (s) __atomic_store_n(&s->fetch_revoked, 1, __ATOMIC_SEQ_CST);
+    }
 }
 
 void *ai_stream_table_lost_owner(const AiStreamTable *t)

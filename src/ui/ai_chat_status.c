@@ -401,7 +401,7 @@ void ai_chat_status_tools_update(AiChatData *d)
 }
 
 /* Paint the status line: bg_secondary fill with a border rule on top, the
- * level strip in its tray, the Auto-approve key, and the context meter + used/limit numbers. */
+ * level strip, the Auto-approve key, and the context meter + used/limit numbers. */
 void ai_chat_paint_status_line(AiChatData *d, HDC hdc)
 {
     const ThemeTokens *tok = ns_tokens();
@@ -428,7 +428,7 @@ void ai_chat_paint_status_line(AiChatData *d, HDC hdc)
         int press = (d->status_hover.pressed_id == hot)
                   ? d->status_hover.pressed_id : -1;
         int press_stop = (press >= 0 && press < NS_POLICY_STOPS) ? press : -1;
-        ns_draw_policy(hdc, &sp.sl.tray, &sp.pl, d->approval_q.policy,
+        ns_draw_policy(hdc, &sp.pl, d->approval_q.policy,
                        sp.sl.compact, hover_stop, press_stop, tok, cap_font,
                        d->dpi);
         if (d->policy_pulse_level >= 0 &&
@@ -441,10 +441,10 @@ void ai_chat_paint_status_line(AiChatData *d, HDC hdc)
                                       (unsigned long)GetTickCount(), 0, &ps))
                 glow = cmd_policy_pulse_glow(
                     (unsigned long)GetTickCount() - d->policy_pulse_start);
-            /* The halo stays inside the tray and the status row. */
-            RECT lim = { sp.sl.tray.x, sp.sl.tray.y,
-                         sp.sl.tray.x + sp.sl.tray.w, sp.sl.tray.y + sp.sl.tray.h };
-            IntersectRect(&lim, &lim, &status_rc);
+            /* The halo stays inside the status row, below its top rule and
+             * clear of the Auto-approve key. */
+            RECT lim = { status_rc.left, status_rc.top + STROKE_HAIRLINE,
+                         sp.sl.policy_clip, status_rc.bottom };
             ns_draw_policy_glow(hdc, &sp.pl,
                                 d->policy_pulse_level, glow, &lim, tok, d->dpi);
         }

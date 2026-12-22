@@ -350,7 +350,7 @@ static void ai_chat_header_layout(AiChatData *d, NsRect header, HDC hdc,
     m.header       = header;
     m.pad          = pad_sm;
     m.gap          = pad_sm;
-    m.btn_h        = ns_scale(SZ_CTRL_H, d->dpi);
+    m.btn_h        = ns_scale(SP_XL, d->dpi);   /* the tab bar keys' square face */
     m.buttons_w    = 3 * m.btn_h + 2 * pad_sm;
     m.status_w     = 0;
     m.min_status_w = 0;
@@ -435,7 +435,10 @@ void ai_chat_relayout(AiChatData *d)
      * three icon buttons right-aligned; both placed by
      * ai_header_layout(). ---- */
     {
-        int btn_h = ns_scale(SZ_CTRL_H, d->dpi);
+        /* A square face centred in the header, like the tab bar's keys; the
+         * lip and shadow hang below it, inside the taller window. */
+        int face = ns_scale(SP_XL, d->dpi);
+        int btn_h = face + key_depth;
         int pad_sm = ns_scale(SP_SM, d->dpi);
         AiHeaderLayout hl;
         HDC hdc = GetDC(d->hwnd);
@@ -443,15 +446,15 @@ void ai_chat_relayout(AiChatData *d)
         if (hdc) ReleaseDC(d->hwnd, hdc);
 
         int by = hl.buttons.y;
-        int bx = hl.buttons.x + hl.buttons.w - btn_h;
+        int bx = hl.buttons.x + hl.buttons.w - face;
         if (d->hUndockBtn)
-            MoveWindow(d->hUndockBtn, bx, by, btn_h, btn_h, TRUE);
-        bx -= pad_sm + btn_h;
+            MoveWindow(d->hUndockBtn, bx, by, face, btn_h, TRUE);
+        bx -= pad_sm + face;
         if (d->hSaveBtn)
-            MoveWindow(d->hSaveBtn, bx, by, btn_h, btn_h, TRUE);
-        bx -= pad_sm + btn_h;
+            MoveWindow(d->hSaveBtn, bx, by, face, btn_h, TRUE);
+        bx -= pad_sm + face;
         if (d->hNewChatBtn)
-            MoveWindow(d->hNewChatBtn, bx, by, btn_h, btn_h, TRUE);
+            MoveWindow(d->hNewChatBtn, bx, by, face, btn_h, TRUE);
     }
 
     /* ---- Thread: the chat list fills l.thread. ---- */
@@ -473,20 +476,21 @@ void ai_chat_relayout(AiChatData *d)
      * input_h + margin, so l.composer.y lands where input_y always did). */
     {
         int input_y = l.composer.y;
-        int input_w = l.composer.w - send_w - margin * 3 - CSB_WIDTH;
+        int inset = ns_scale(SP_SM, d->dpi);   /* the header's and status row's inset */
+        int input_w = l.composer.w - send_w - margin - inset * 2 - CSB_WIDTH;
         if (d->hMicBtn) input_w -= send_w + margin;   /* the mic button, left of Send */
         if (input_w < 1) input_w = 1;
         if (d->hInput)
-            MoveWindow(d->hInput, l.composer.x + margin, input_y,
+            MoveWindow(d->hInput, l.composer.x + inset, input_y,
                        input_w, input_h, TRUE);
         if (d->hInputScrollbar)
-            MoveWindow(d->hInputScrollbar, l.composer.x + margin + input_w,
+            MoveWindow(d->hInputScrollbar, l.composer.x + inset + input_w,
                        input_y, CSB_WIDTH, input_h, TRUE);
         if (d->hSendBtn)
-            MoveWindow(d->hSendBtn, l.composer.x + l.composer.w - send_w - margin,
+            MoveWindow(d->hSendBtn, l.composer.x + l.composer.w - send_w - inset,
                        input_y, send_w, input_h + key_depth, TRUE);
         if (d->hMicBtn)
-            MoveWindow(d->hMicBtn, l.composer.x + l.composer.w - 2 * send_w - 2 * margin,
+            MoveWindow(d->hMicBtn, l.composer.x + l.composer.w - 2 * send_w - margin - inset,
                        input_y, send_w, input_h + key_depth, TRUE);
     }
 

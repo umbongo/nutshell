@@ -56,8 +56,10 @@ typedef struct AiStream {
 
     /* Tool snapshot: tools[].tool_data points at search/fetch/debug_log below, never
      * at the panel's own copies, so a settings change or a closed panel
-     * cannot reach a running tool. */
+     * cannot reach a running tool. The one exception is fetch_revoked. */
     int              has_tools;
+    volatile int     fetch_revoked;  /* set by the UI thread when Permit Web Fetch is
+                                      * turned off mid-reply; never cleared (atomic) */
     int              run_command;  /* 1: the launch registered run_command (ai_provider_runcmd at launch);
                                     * the thread's own copy, never re-derived from the panel */
     unsigned         tools_gen;   /* the panel's registry generation it came from */
@@ -139,6 +141,10 @@ void ai_stream_copy_tools(AiStream *s, const AiToolRegistry *reg,
                           const DebugLogToolContext *debug,
                           const AiSettingsSnapshot *settings);
 
+/* Is the tool `name` this stream's to run? It is in the registry snapshot,
+ * and it is not web_fetch once Permit Web Fetch was turned off mid-reply. */
+int ai_stream_has_tool(const AiStream *s, const char *name);
+
 /* The settings tools' hand-off (sequentially consistent, like tool_decision). */
 void ai_stream_settings_done_set(AiStream *s);
 /* Cleared by the stream thread before each change_settings request is posted,
@@ -196,6 +202,11 @@ int ai_stream_table_abort_owner(AiStreamTable *t, const void *owner);
 /* Abort and orphan every stream (panel closed or undocked, app exit).
  * Returns how many. */
 int ai_stream_table_abort_all(AiStreamTable *t);
+
+/* Permit Web Fetch was turned off: no registered stream starts another
+ * web_fetch, one waiting on a card included. Turning it on again applies
+ * from the next message, as any other setting does. */
+void ai_stream_table_revoke_fetch(AiStreamTable *t);
 
 /* The owner of a registered stream whose thread has finished without
  * delivering its final message (an allocation or PostMessage failure), or

@@ -95,6 +95,19 @@ static int stream_post_tool_decide(AiStream *s, unsigned gen, int loop_iter,
 
 static void post_tool_msg(AiStream *s, ChatItemType type, const char *text);
 
+/* Answer a web_fetch call that Permit Web Fetch does not allow: nothing runs,
+ * and the model gets Nutshell's note (not an error) so it can tell the user. */
+static void stream_answer_fetch_off(const AiStream *s, const AiToolCall *call,
+                                    AiToolResult *res)
+{
+    snprintf(res->tool_use_id, sizeof(res->tool_use_id), "%s", call->id);
+    snprintf(res->tool_note, sizeof(res->tool_note), "%s", tool_fetch_off_note());
+    res->content = NULL;
+    res->is_error = 0;
+    DLOG(DLOG_AI, DLOG_INFO, 0, "tool.call",
+         "stream=%u tool=%s ok=0 fetch_off=1", s->id, call->name);
+}
+
 /* Poll the decision slot (gen) every AI_TOOL_DECIDE_POLL_MS until the UI
  * answers, the stream is aborted or tool_timeout_ms passes. Never PENDING. */
 static ToolDecision stream_poll_slot(AiStream *s, unsigned gen)
@@ -812,11 +825,10 @@ unsigned __stdcall ai_chat_stream_thread_proc(void *raw_arg)
                 memcpy(handoff_calls, turn->tool_calls,
                        (size_t)stored_n * sizeof(AiToolCall));
                 handoff_n = stored_n;
-                handoff_fetch_registered =
-                    ai_tools_find(&s->tools, "web_fetch") != NULL;
+                handoff_fetch_registered = ai_stream_has_tool(s, "web_fetch");
                 for (int fi = 0; fi < stored_n; fi++) {
                     if (tool_dispatch_rule(handoff_calls[fi].name,
-                            ai_tools_find(&s->tools, handoff_calls[fi].name) != NULL) ==
+                            ai_stream_has_tool(s, handoff_calls[fi].name)) ==
                         TOOL_DISPATCH_FETCH_OFF) {
                         if (fetch_off_posted_iter != agentic.loop_iter) {
                             fetch_off_posted_iter = agentic.loop_iter;
@@ -850,19 +862,9 @@ unsigned __stdcall ai_chat_stream_thread_proc(void *raw_arg)
                  * gets Nutshell's note (not an error) so it can tell the
                  * user. Nothing is counted against the rate limit. */
                 if (tool_dispatch_rule(call->name,
-                        ai_tools_find(&s->tools, call->name) != NULL) ==
+                        ai_stream_has_tool(s, call->name)) ==
                     TOOL_DISPATCH_FETCH_OFF) {
-                    results[ti].tool_use_id[0] = '\0';
-                    strncpy(results[ti].tool_use_id, call->id,
-                            sizeof(results[ti].tool_use_id) - 1);
-                    snprintf(results[ti].tool_note,
-                             sizeof(results[ti].tool_note), "%s",
-                             tool_fetch_off_note());
-                    results[ti].content = NULL;
-                    results[ti].is_error = 0;
-                    DLOG(DLOG_AI, DLOG_INFO, 0, "tool.call",
-                         "stream=%u tool=%s ok=0 fetch_off=1",
-                         stream_id, call->name);
+                    stream_answer_fetch_off(s, call, &results[ti]);
                     if (fetch_off_posted_iter != agentic.loop_iter) {
                         fetch_off_posted_iter = agentic.loop_iter;
                         post_tool_msg(s, CHAT_ITEM_STATUS, tool_fetch_off_row());
@@ -950,6 +952,18 @@ unsigned __stdcall ai_chat_stream_thread_proc(void *raw_arg)
                                  note ? note : "");
                         results[ti].content = NULL;
                         results[ti].is_error = 0;
+                        continue;
+                    }
+                    /* Permit Web Fetch turned off while the card waited: the
+                     * setting wins over the approval. */
+                    if (tool_dispatch_rule(call->name,
+                            ai_stream_has_tool(s, call->name)) ==
+                        TOOL_DISPATCH_FETCH_OFF) {
+                        stream_answer_fetch_off(s, call, &results[ti]);
+                        if (fetch_off_posted_iter != agentic.loop_iter) {
+                            fetch_off_posted_iter = agentic.loop_iter;
+                            post_tool_msg(s, CHAT_ITEM_STATUS, tool_fetch_off_row());
+                        }
                         continue;
                     }
                     post_tool_msg(s, CHAT_ITEM_TOOL_CALL, tool_call_text);

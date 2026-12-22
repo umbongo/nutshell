@@ -505,29 +505,12 @@ static const ThemeSurface *policy_intent(const ThemeTokens *tokens, int allowed)
     }
 }
 
-/* The tray's rounded fill, one step darker than the row, with a 1 px inner
- * shadow along its top edge. */
-static void policy_tray_paint(HDC hdc, const NsRect *tray,
-                              const ThemeTokens *tokens, int dpi)
-{
-    RECT tr = { tray->x, tray->y, tray->x + tray->w, tray->y + tray->h };
-    int radius = ns_scale(R_CARD, dpi);
-    ns_draw_round_fill(hdc, &tr, radius, NS_CR(ns_key_tray_fill(tokens)), 255);
-    if (tray->w > 2 * radius) {
-        RECT sh = { tr.left + radius, tr.top, tr.right - radius,
-                    tr.top + STROKE_HAIRLINE };
-        HBRUSH br = CreateSolidBrush(NS_CR(ns_key_tray_shadow(tokens)));
-        FillRect(hdc, &sh, br);
-        DeleteObject(br);
-    }
-}
-
-void ns_draw_policy(HDC hdc, const NsRect *tray, const NsPolicyLayout *l,
+void ns_draw_policy(HDC hdc, const NsPolicyLayout *l,
                     CmdPolicy policy, int compact, int hover_stop,
                     int press_stop, const ThemeTokens *tokens, HFONT font,
                     int dpi)
 {
-    if (!hdc || !tray || !l || !tokens) return;
+    if (!hdc || !l || !tokens) return;
     if (l->total_w <= 0 || l->cell[0].h <= 0) return;
     cmd_policy_clamp(&policy);
     int auto_on = cmd_policy_auto_on(policy);
@@ -537,13 +520,10 @@ void ns_draw_policy(HDC hdc, const NsRect *tray, const NsPolicyLayout *l,
     int right = left + l->total_w, bottom = top + l->cell[0].h;
     int clip_r = (l->clip_right < right) ? l->clip_right : right;
     if (clip_r <= left) return;               /* wholly under the button */
-    unsigned int tray_fill = ns_key_tray_fill(tokens);
 
-    /* The tray and the keys paint inside the clip, so a key the Auto-approve
-     * button covers in part never paints under it. */
+    /* The keys paint inside the clip, so a key the Auto-approve button covers
+     * in part never paints under it. */
     int saved = SaveDC(hdc);
-    IntersectClipRect(hdc, tray->x, tray->y, l->clip_right, tray->y + tray->h);
-    policy_tray_paint(hdc, tray, tokens, dpi);
     IntersectClipRect(hdc, left, top, clip_r, bottom);
 
     for (int k = 0; k < NS_POLICY_STOPS; k++) {
@@ -559,7 +539,8 @@ void ns_draw_policy(HDC hdc, const NsRect *tray, const NsPolicyLayout *l,
                     l->cell[k].x + l->cell[k].w,
                     l->cell[k].y + l->cell[k].h };
         ns_draw_key(hdc, &rc, tokens, &c.surface,
-                    c.dim ? NS_KEY_KIND_DIM : NS_KEY_KIND_TEXT, tray_fill, st, 0,
+                    c.dim ? NS_KEY_KIND_DIM : NS_KEY_KIND_TEXT,
+                    tokens->bg_secondary.base, st, 0,
                     compact ? cmd_policy_stop_short(k) : cmd_policy_stop_label(k),
                     font, dpi);
     }
@@ -629,7 +610,7 @@ void ns_draw_auto_button(HDC hdc, const NsRect *r, CmdPolicy policy,
                   ns_type_pill(geo.face.h));
 
     /* The LED, SP_SM from the face's left edge, then the label SP_XS after
-     * it; both on the face (a latched key's face sits a lip lower). */
+     * it; both on the face (a pressed key's face sits a lip lower). */
     int led = ns_scale(SZ_LED, dpi);
     int pad_sm = ns_scale(SP_SM, dpi);
     int pad_xs = ns_scale(SP_XS, dpi);

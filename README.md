@@ -2,7 +2,7 @@
 
 # Nutshell SSH
 
-**Version**: v1.3.36 \
+**Version**: v1.3.37 \
 **Author**: Thomas Sulkiewicz
 
 ## Overview
@@ -268,7 +268,7 @@ There is no on/off switch here. Start or stop logging for one tab with **File > 
 - **Auto-approve by default** — start new sessions with Auto-approve on, so commands up to **Allowed** run without asking (default: off). With **Allowed** at Critical, Save asks you to confirm. The AI panel's status line changes both per session.
 
 #### AI assistant > Web access
-- **Permit web fetch** — allow the AI to fetch arbitrary URLs as a tool call (default: off). Whether a fetch asks first depends on Auto-approve (see [Tool Calls](#tool-calls)). With it off the AI is not offered the tool; if it calls `web_fetch` anyway, no card appears, a status row under the reply says "web_fetch is off: turn on Permit Web Fetch in Settings > AI assistant > Web access to allow it", and the AI is told the call was not run
+- **Permit web fetch** — allow the AI to fetch arbitrary URLs as a tool call (default: off). Whether a fetch asks first depends on Auto-approve (see [Tool Calls](#tool-calls)). With it off the AI is not offered the tool; turning it off also stops any further fetch in a reply that is already running, even one waiting on its card. If the AI calls `web_fetch` anyway, no card appears, a status row under the reply says "web_fetch is off: turn on Permit Web Fetch in Settings > AI assistant > Web access to allow it", and the AI is told the call was not run
 - **Search engine** — None, DuckDuckGo (API) (default), DuckDuckGo (HTML), or Custom
 - **Search URL** — shown only for the Custom search engine
 - **Max results** — search results returned to the AI per query (1 to 20; default: 7)
@@ -290,8 +290,8 @@ A command line the assistant sent has a bar in the terminal's left margin, in th
 
 A line above the input box, always visible once a session is connected:
 
-- **Policy control** — a tray of four latching keys, **Read** │ **Unknown** │ **Write** │ **Critical**, and an **Auto-approve** key with a light on it at the right end of the line:
-  - **the keys** set the level. The keys up to the level are latched down, the ones above it stand up. Commands classified above the level are blocked outright and show as held on the card; commands at or below it ask you first. Click a key to move the level there
+- **Policy control** — four latching keys, **Read** │ **Unknown** │ **Write** │ **Critical**, and an **Auto-approve** key with a light on it at the right end of the line:
+  - **the keys** set the level. The keys up to the level are latched on in its colour, the ones above it are not. Commands classified above the level are blocked outright and show as held on the card; commands at or below it ask you first. Click a key to move the level there
   - **Auto-approve** runs commands up to the level without asking — its light comes on and the keys it covers fill with the level's colour. Turning it on at Critical (or moving to Critical while it is on) asks you to confirm first. A reply that arrives while its tab is hidden always waits for you, so keep the tab shown to let the panel work unattended
 
   The control takes its colour from the level (green at Read, blue at Unknown, amber at Write, red at Critical), so a permissive session stays visible at a glance. On a narrow panel the labels shorten to **R U W C** and **Auto**; hover any key for a short description. A new session starts from **Allowed** / **Auto-approve by default** in Settings under AI assistant > Behaviour; clicking here only changes the current session

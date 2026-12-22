@@ -74,9 +74,9 @@ void ai_status_layout(NsRect status, int dpi, const AiStatusMeasure *m,
     int seg_h  = ns_scale(SZ_CTRL_H, dpi) - 2 * pad_xs;   /* a key's face */
     if (seg_h < 0) seg_h = 0;
     int key_h  = seg_h + ns_key_depth(dpi);               /* the key's rect */
-    int tray_h = key_h + 2 * pad_xs;
-    int tray_y = status.y + (status.h - tray_h) / 2;
-    int seg_y  = tray_y + pad_xs;
+    /* The face, not the rect, is centred in the row: the lip and shadow hang
+     * below it, as they do under the tab bar's keys. */
+    int seg_y  = status.y + (status.h - seg_h) / 2;
     int w      = nonneg(status.w);
     int led    = ns_scale(SZ_LED, dpi);
 
@@ -84,9 +84,7 @@ void ai_status_layout(NsRect status, int dpi, const AiStatusMeasure *m,
      * SP_XS between it and the text. */
     int btn_full = afull + 2 * pad_sm + led + pad_xs;
     int btn_comp = acomp + 2 * pad_sm + led + pad_xs;
-    /* What the tray takes left of the cells and right of them: its SP_SM
-     * inset from the panel's edge and its SP_XS padding each side. */
-    int lead = pad_sm + 2 * pad_xs;
+    int lead = pad_sm;   /* the strip's inset from the panel's left edge */
     int need_full    = lead + full_w + gap_md + bar_w + pad_sm + text_w + pad_sm + btn_full + pad_sm;
     int need_text    = lead + full_w + gap_md + text_w + pad_sm + btn_full + pad_sm;
     int need_nometer = lead + full_w + gap_md + btn_full + pad_sm;
@@ -108,14 +106,10 @@ void ai_status_layout(NsRect status, int dpi, const AiStatusMeasure *m,
     out->auto_btn.w = btn_w;
     out->auto_btn.h = key_h;
 
-    out->policy.x = status.x + pad_sm + pad_xs;
+    out->policy.x = status.x + pad_sm;
     out->policy.y = seg_y;
     out->policy.w = out->compact ? comp_w : full_w;
     out->policy.h = key_h;
-    out->tray.x = status.x + pad_sm;
-    out->tray.y = tray_y;
-    out->tray.w = out->policy.w + 2 * pad_xs;
-    out->tray.h = tray_h;
     out->policy_clip = out->auto_btn.x - pad_xs;
 
     int meter_right = out->auto_btn.x - pad_sm;

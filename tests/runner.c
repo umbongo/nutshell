@@ -5274,7 +5274,7 @@ int test_ns_key_latched_cell_label_contrast(void);
 int test_ns_key_level_cell_surfaces(void);
 int test_ns_key_level_cell_contrast_every_state(void);
 int test_ns_key_led_contrast(void);
-int test_ns_key_tray_is_a_step_darker_with_a_shadow(void);
+int test_ns_key_shading_is_a_third_of_the_first_design(void);
 int test_ns_key_focus_ring_contrast(void);
 int test_ns_key_fit_failure_uses_best_attempt(void);
 int test_ns_key_hover_is_visible_everywhere(void);
@@ -5397,7 +5397,7 @@ int test_paint_cover_degenerate_rect_is_covered(void);
 
 int test_ai_status_layout_tier_inside_each_band_96(void);
 int test_ai_status_layout_tier1_geometry_96(void);
-int test_ai_status_layout_tray_and_keys_192(void);
+int test_ai_status_layout_keys_192(void);
 int test_ai_status_layout_thresholds_96(void);
 int test_ai_status_layout_thresholds_120_and_144(void);
 int test_ai_status_layout_no_meter_goes_straight_to_tier3(void);
@@ -6310,6 +6310,7 @@ int test_ais_undo_rec_text(void);
 int test_ais_undo_reused_and_empty_call_id(void);
 int test_ais_undo_gate_and_status_texts(void);
 int test_ai_stream_copy_tools_settings(void);
+int test_ai_stream_web_fetch_needs_its_setting(void);
 int test_ai_stream_settings_done_clear(void);
 
 int main(void) {
@@ -11305,7 +11306,7 @@ int main(void) {
     failed += test_ns_key_level_cell_surfaces();
     failed += test_ns_key_level_cell_contrast_every_state();
     failed += test_ns_key_led_contrast();
-    failed += test_ns_key_tray_is_a_step_darker_with_a_shadow();
+    failed += test_ns_key_shading_is_a_third_of_the_first_design();
     failed += test_ns_key_focus_ring_contrast();
     failed += test_ns_key_fit_failure_uses_best_attempt();
     failed += test_ns_key_hover_is_visible_everywhere();
@@ -11482,7 +11483,7 @@ int main(void) {
     failed += test_paint_cover_degenerate_rect_is_covered();
     failed += test_ai_status_layout_tier_inside_each_band_96();
     failed += test_ai_status_layout_tier1_geometry_96();
-    failed += test_ai_status_layout_tray_and_keys_192();
+    failed += test_ai_status_layout_keys_192();
     failed += test_ai_status_layout_thresholds_96();
     failed += test_ai_status_layout_thresholds_120_and_144();
     failed += test_ai_status_layout_no_meter_goes_straight_to_tier3();
@@ -12588,6 +12589,7 @@ int test_net_ipv6_embedded_forms_refused(void);
         failed += test_ais_undo_reused_and_empty_call_id();
         failed += test_ais_undo_gate_and_status_texts();
         failed += test_ai_stream_copy_tools_settings();
+    failed += test_ai_stream_web_fetch_needs_its_setting();
         failed += test_ai_stream_settings_done_clear();
     }
 

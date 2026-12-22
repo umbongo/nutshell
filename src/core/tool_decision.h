@@ -131,8 +131,8 @@ const char *tool_decision_row_label(ToolDecision d);
  * with "Unknown tool". Only web_fetch gets this: any other unregistered name
  * stays TOOL_DISPATCH_NORMAL and is answered by the executor as before.
  * `registered` is whether the stream's registry holds a tool of that name
- * (the caller's ai_tools_find() != NULL; this module never touches the
- * registry). `name` NULL is NORMAL. */
+ * (the caller's ai_stream_has_tool(), which is also 0 once the setting was
+ * turned off mid-reply; this module never touches the registry). `name` NULL is NORMAL. */
 typedef enum {
     TOOL_DISPATCH_NORMAL = 0,   /* the usual path: gate, run, or "Unknown tool" */
     TOOL_DISPATCH_FETCH_OFF     /* a web_fetch call while web fetch is off */
