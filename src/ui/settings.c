@@ -34,6 +34,7 @@
 #include "ns_tokens.h"
 #include "ns_draw.h"
 #include "ns_check.h"
+#include "ns_label.h"
 #include "ns_slider.h"
 #include "ns_tip.h"
 #include "voice_lang.h"
@@ -192,6 +193,7 @@ static HWND page_ctrl(SettingsDlgData *d, const char *cls, const char *text,
     int h = (_stricmp(cls, "COMBOBOX") == 0) ? 200 : 10;
     HWND w = CreateWindow(cls, text, st, 0, 0, 10, h, d->hPage,
                           (HMENU)(UINT_PTR)ctrl_id, NULL, NULL);
+    if (_stricmp(cls, "STATIC") == 0) ns_label_attach(w);
     page_track(d, w, help);
     return w;
 }
@@ -202,6 +204,7 @@ static HWND page_ctrl_w(SettingsDlgData *d, const WCHAR *cls, const WCHAR *text,
 {
     HWND w = CreateWindowW(cls, text, WS_CHILD | WS_VISIBLE | style, 0, 0, 10, 10,
                            d->hPage, (HMENU)(UINT_PTR)ctrl_id, NULL, NULL);
+    if (_wcsicmp(cls, L"STATIC") == 0) ns_label_attach(w);
     page_track(d, w, help);
     return w;
 }
@@ -2020,10 +2023,12 @@ static LRESULT CALLBACK SettingsPageProc(HWND hwnd, UINT umsg,
         if (d && d->theme) {
             HWND hCtl = (HWND)lParam;
             const ThemeColors *th = d->theme;
-            /* Main text unless the row says otherwise: a hint is dim, a note is
-             * dim or (a warning) in the warning colour; so is a verdict on the
-             * typed language or key that says it is wrong. */
-            COLORREF col = theme_cr(th->text_main);
+            /* Main text (greyed when disabled) unless the row says otherwise:
+             * a hint is dim, a note is dim or (a warning) in the warning
+             * colour; so is a verdict on the typed language or key that says
+             * it is wrong. */
+            COLORREF col = theme_cr(IsWindowEnabled(hCtl) ? d->tok.text_main
+                                                          : d->tok.text_disabled);
             if (hCtl == d->hPageSub || hCtl == d->hDbgUsage) {
                 col = theme_cr(th->text_dim);
             } else {
@@ -3757,7 +3762,7 @@ static LRESULT CALLBACK SettingsWndProc(HWND hwnd, UINT umsg,
         add_row(nd, SETTINGS_PAGE_ABOUT, SRID_ABOUT_VERSION, NULL,
                 make_hint(nd, "Nutshell v" APP_VERSION), NULL, 1);
         add_row(nd, SETTINGS_PAGE_ABOUT, SRID_ABOUT_COPYRIGHT, NULL,
-                make_hint(nd, "Copyright (C) 2026 Thomas Sulkiewicz"), NULL, 1);
+                make_hint(nd, "Copyright (C) 2027 Thomas Sulkiewicz"), NULL, 1);
         add_row(nd, SETTINGS_PAGE_ABOUT, SRID_ABOUT_BLURB, NULL,
                 make_hint(nd, "Windows SSH terminal with built-in AI assistance."), NULL, 1);
 

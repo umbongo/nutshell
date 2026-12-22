@@ -127,11 +127,16 @@ int ns_tip_pop_ex(HWND tip, HWND host, const char *text, const RECT *anchor,
     ti.lpszText = (LPSTR)text;
     SendMessageA(tip, TTM_UPDATETIPTEXTA, 0, (LPARAM)&ti);
 
-    /* Place it below the control, or above when it would run off the monitor. */
+    /* Show it below the control first: a tip that is not showing measures as
+     * its margins alone (18x16 for a 626x36 tip), so its real size is only
+     * known now. The move below comes before it has painted anything. */
     int x = anchor->left;
     int y = anchor->bottom + 2;
-    LRESULT sz = SendMessageA(tip, TTM_GETBUBBLESIZE, 0, (LPARAM)&ti);
-    int w = LOWORD(sz), h = HIWORD(sz);
+    SendMessageA(tip, TTM_TRACKPOSITION, 0, MAKELPARAM(x, y));
+    SendMessageA(tip, TTM_TRACKACTIVATE, TRUE, (LPARAM)&ti);
+    RECT shown = {0, 0, 0, 0};
+    (void)GetWindowRect(tip, &shown);
+    int w = shown.right - shown.left, h = shown.bottom - shown.top;
     MONITORINFO mi;
     memset(&mi, 0, sizeof(mi));
     mi.cbSize = sizeof(mi);
@@ -147,8 +152,8 @@ int ns_tip_pop_ex(HWND tip, HWND host, const char *text, const RECT *anchor,
         if (x + w > mi.rcWork.right) x = mi.rcWork.right - w;
         if (x < mi.rcWork.left) x = mi.rcWork.left;
     }
-    SendMessageA(tip, TTM_TRACKPOSITION, 0, MAKELPARAM(x, y));
-    SendMessageA(tip, TTM_TRACKACTIVATE, TRUE, (LPARAM)&ti);
+    if (x != shown.left || y != shown.top)
+        SendMessageA(tip, TTM_TRACKPOSITION, 0, MAKELPARAM(x, y));
     return 1;
 }
 

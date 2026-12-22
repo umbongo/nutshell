@@ -214,4 +214,46 @@ int test_ns_tip_win_rect_tool_moves(void)
     TEST_END();
 }
 
+/* A popped tip is placed by the size it has once shown, not by the empty one
+ * it reports before: just above (or below) the anchor, and never over it. */
+int test_ns_tip_win_pop_clears_anchor(void)
+{
+    TEST_BEGIN();
+    TipFix f;
+    ASSERT_TRUE(fix_make(&f));
+    if (f.tip) {
+        static const char *const texts[] = {
+            "Short", "A notice long enough to need more than one line, so that "
+                     "its height is well past the margins of an empty one." };
+        RECT a = { 300, 300, 330, 330 }, r;
+        for (int i = 0; i < 2; i++) {
+            ASSERT_TRUE(ns_tip_pop_ex(f.tip, f.top, texts[i], &a, 1) != 0);
+            GetWindowRect(f.tip, &r);
+            ASSERT_TRUE(r.bottom - r.top > 0);
+            ASSERT_EQ((int)r.bottom, 298);
+            ns_tip_unpop(f.tip, f.top);
+
+            ASSERT_TRUE(ns_tip_pop(f.tip, f.top, texts[i], &a) != 0);
+            GetWindowRect(f.tip, &r);
+            ASSERT_EQ((int)r.top, 332);
+            ns_tip_unpop(f.tip, f.top);
+        }
+
+        /* At the bottom of the work area the default tip goes above. */
+        MONITORINFO mi;
+        memset(&mi, 0, sizeof(mi));
+        mi.cbSize = sizeof(mi);
+        ASSERT_TRUE(GetMonitorInfo(MonitorFromRect(&a, MONITOR_DEFAULTTONEAREST),
+                                   &mi) != 0);
+        a.bottom = mi.rcWork.bottom - 20;
+        a.top = a.bottom - 30;
+        ASSERT_TRUE(ns_tip_pop(f.tip, f.top, texts[1], &a) != 0);
+        GetWindowRect(f.tip, &r);
+        ASSERT_EQ((int)r.bottom, (int)a.top - 2);
+        ns_tip_unpop(f.tip, f.top);
+    }
+    fix_free(&f);
+    TEST_END();
+}
+
 #endif /* _WIN32 */

@@ -27,7 +27,7 @@ BEGIN
             VALUE "FileDescription",  "Nutshell SSH Client"
             VALUE "FileVersion",      APP_VERSION
             VALUE "InternalName",     "nutshell"
-            VALUE "LegalCopyright",   "Copyright (C) 2026"
+            VALUE "LegalCopyright",   "Copyright (C) 2027"
             VALUE "OriginalFilename", "nutshell.exe"
             VALUE "ProductName",      "Nutshell"
             VALUE "ProductVersion",   APP_VERSION

@@ -3274,7 +3274,10 @@ static void on_ai_clicked(void) {
 static void on_ai_dock_toggle(HWND hwnd) {
     g_ai_docked = !g_ai_docked;
 
-    /* Close current AI window (saves state via WM_DESTROY) */
+    /* Close current AI window (saves state via WM_DESTROY); a message still
+     * being typed goes over to the new one. */
+    AiChatDraft draft;
+    ai_chat_take_draft(g_hwndAiChat, &draft);
     if (g_hwndAiChat && IsWindow(g_hwndAiChat)) {
         ai_chat_close(g_hwndAiChat);
         g_hwndAiChat = NULL;
@@ -3284,6 +3287,7 @@ static void on_ai_dock_toggle(HWND hwnd) {
 
     /* Reopen in new mode */
     on_ai_clicked();
+    ai_chat_put_draft(g_hwndAiChat, &draft);
 }
 
 /* Swap the menu bar for a freshly built one (the AI items come and go with
@@ -4152,7 +4156,7 @@ static void do_copy(HWND hwnd)
 
 #define ABOUT_CLASS     "Nutshell_About"
 #define ABOUT_TAGLINE   "Windows SSH terminal with built-in AI assistance."
-#define ABOUT_COPYRIGHT "Copyright \xA9 2026 Thomas Sulkiewicz"
+#define ABOUT_COPYRIGHT "Copyright \xC2\xA9 2027 Thomas Sulkiewicz"   /* UTF-8 */
 
 /* The About window's content stack, measured from the type ramp. */
 static void about_compute_layout(AboutLayout *out, int dpi)
@@ -4170,11 +4174,14 @@ static void about_draw_row(HDC hdc, const AboutRect *row, int client_w,
                            NsFontRole role, unsigned int colour, int dpi,
                            const char *text)
 {
+    WCHAR wide[BUILD_INFO_DEPS_MAX];
+    if (!MultiByteToWideChar(CP_UTF8, 0, text, -1, wide, BUILD_INFO_DEPS_MAX))
+        return;
     RECT rc = { 0, row->y, client_w, row->y + row->h };
     HFONT font = ns_font(role, dpi);
     HGDIOBJ old = font ? SelectObject(hdc, (HGDIOBJ)font) : NULL;
     SetTextColor(hdc, theme_cr(colour));
-    DrawTextA(hdc, text, -1, &rc,
+    DrawTextW(hdc, wide, -1, &rc,
               DT_CENTER | DT_SINGLELINE | DT_VCENTER | DT_NOPREFIX |
                   DT_END_ELLIPSIS);
     if (old) SelectObject(hdc, old);
