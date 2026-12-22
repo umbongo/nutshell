@@ -166,8 +166,8 @@ int test_ui_tokens_onyx_synapse_accent_calm(void)
     ASSERT_EQ((int)base->chat.ai_accent, (int)a);
     ASSERT_EQ((int)base->chat.thinking_border, (int)a);
 
-    /* User-bubble text over that fill, and the white paper-plane glyph
-     * ai_chat.c draws over chat.send_btn, both clear 4.5:1. */
+    /* User-bubble text over that fill, and white over chat.send_btn, both
+     * clear 4.5:1. (The Send key is `raised` since v1.3.39; the token stays.) */
     ASSERT_TRUE(theme_contrast(base->chat.user_text, base->chat.user_bubble) >= MIN_CONTRAST);
     ASSERT_TRUE(theme_contrast(0xFFFFFFu, base->chat.send_btn) >= MIN_CONTRAST);
     /* send_btn is a deeper shade of the accent, not the old 0x6BAAFF. */

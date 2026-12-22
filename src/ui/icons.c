@@ -124,9 +124,6 @@ static const uint8_t g_glyphs[NS_ICON_COUNT][192] = {
       OP_DOT, 48, 72, 4,
       OP_DOT, 64, 72, 4,
       OP_DOT, 80, 72, 4, OP_END },
-    /* NS_ICON_SEND — up arrow */
-    { OP_MOVE, 64, 100, OP_LINE, 64, 36, OP_STROKE,
-      OP_MOVE, 40, 60, OP_LINE, 64, 36, OP_LINE, 88, 60, OP_STROKE, OP_END },
     /* NS_ICON_STOP — filled square */
     { OP_MOVE, 32, 32, OP_LINE, 96, 32, OP_LINE, 96, 96, OP_LINE, 32, 96,
       OP_CLOSE, OP_FILLSTROKE, OP_END },

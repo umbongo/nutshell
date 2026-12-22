@@ -5356,6 +5356,10 @@ int test_ai_composer_clamp_h_96(void);
 int test_ai_composer_clamp_h_192(void);
 int test_ai_composer_clamp_h_minimum_wins_on_tiny_panel(void);
 int test_ai_composer_clamp_h_bad_inputs(void);
+int test_ai_composer_h_grows_to_five_lines(void);
+int test_ai_composer_h_shows_every_line(void);
+int test_ai_composer_h_dragged_and_small_panel(void);
+int test_ai_composer_first_line(void);
 
 /* test_text_lines.c */
 int test_text_lf_empty(void);
@@ -11451,6 +11455,10 @@ int main(void) {
     failed += test_ai_composer_clamp_h_192();
     failed += test_ai_composer_clamp_h_minimum_wins_on_tiny_panel();
     failed += test_ai_composer_clamp_h_bad_inputs();
+    failed += test_ai_composer_h_grows_to_five_lines();
+    failed += test_ai_composer_h_shows_every_line();
+    failed += test_ai_composer_h_dragged_and_small_panel();
+    failed += test_ai_composer_first_line();
     failed += test_text_lf_empty();
     failed += test_text_lf_no_newlines();
     failed += test_text_lf_bare_lf();

@@ -31,11 +31,33 @@ typedef struct {
 
 void ai_panel_layout(NsRect panel, int dpi, int composer_h, AiPanelLayout *out);
 
-/* Clamps a requested composer height to [2 * line_h + 2 * ns_scale(SP_SM,
- * dpi), panel_h / 2]. The minimum wins when the two conflict (a tiny
- * panel). line_h is the input font's line height in device pixels; a
- * value <= 0 is treated as ns_scale(16, dpi). */
+/* The message box (composer). It starts one line tall, level with the square
+ * Send key (SZ_SEND), and grows by a line for each line its text takes, up to
+ * AI_COMPOSER_MAX_LINES; past that it scrolls. All heights are the box's
+ * outer height in device pixels, its hairline border included; line_h is the
+ * input font's line height, and a value <= 0 is treated as ns_scale(16, dpi).
+ */
+#define AI_COMPOSER_MAX_LINES 5
+
+/* The box's height for text of `lines` lines (wrapped lines count). drag_h is
+ * the height the user dragged the sash to, 0 for none: the box is never
+ * shorter than that. Clamped as ai_composer_clamp_h(). */
+int ai_composer_h(int lines, int drag_h, int panel_h, int line_h, int dpi);
+
+/* Clamps a box height to [the one-line height, panel_h / 2]. The minimum wins
+ * when the two conflict (a tiny panel). */
 int ai_composer_clamp_h(int want_h, int panel_h, int line_h, int dpi);
+
+/* The space above the first line, inside the border. The same at every
+ * height, so the text does not move as the box grows. */
+int ai_composer_pad_y(int line_h, int dpi);
+
+/* How many whole lines a box of box_h shows; at least 1. */
+int ai_composer_visible_lines(int box_h, int line_h, int dpi);
+
+/* The first line to show: `first`, moved back so that no blank lines follow
+ * the last one while there is text above to show. */
+int ai_composer_first_line(int first, int total, int visible);
 
 /* Status-line controls, left to right (docs/superpowers/specs/
  * 2026-10-18-ai-auto-approve-button-design.md section 3): the policy pill

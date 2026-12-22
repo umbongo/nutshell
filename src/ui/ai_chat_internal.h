@@ -176,6 +176,8 @@ typedef struct {
     HWND hThinkingBox;  /* Embedded textbox for thinking/processing content */
     HWND hInput;
     HWND hSendBtn;
+    HICON hSendIcon;       /* the nutshell on Send; ai_chat_send_icon() */
+    int   send_icon_px;    /* the size it was loaded at */
     HWND hNewChatBtn;
     HWND hSaveBtn;
     HWND hUndockBtn;
@@ -387,13 +389,15 @@ typedef struct {
     /* Custom scrollbar for input text box */
     HWND hInputScrollbar;
     int  input_line_h;     /* cached line height in px for input */
-    /* Composer (message box) height at 96 DPI, set by dragging the sash
-     * above it; 0 means AI_INPUT_BASE_H. Scaled and clamped by
-     * ai_chat_input_h(). Not persisted. */
+    int  input_lines;      /* lines the box's text takes, wrapped ones too */
+    int  input_fitting;    /* 1 inside ai_chat_input_fit() */
+    /* The least height of the message box at 96 DPI, set by dragging the sash
+     * above it; 0 means none. Scaled and clamped by ai_chat_input_h(). Sending
+     * a message and New chat drop it. Not persisted. */
     int  input_base_h;
     int  sash_dragging;         /* 1 while the sash is captured */
     int  sash_drag_start_y;     /* client y at button-down */
-    int  sash_drag_start_base;  /* input_base_h at button-down */
+    int  sash_drag_start_base;  /* the box height at button-down, at 96 DPI */
 
     /* Docked mode: 1 = child window in main frame, 0 = floating */
     int docked;
@@ -574,10 +578,6 @@ typedef struct {
 
 #define BTN_NOERASE_SUBCLASS_ID 43
 
-/* Default message-box height at 96 DPI (about two lines) before the user
- * drags the sash. */
-#define AI_INPUT_BASE_H 46
-
 /* Prototypes */
 
 /* ai_chat_stream.c */
@@ -591,6 +591,10 @@ LRESULT CALLBACK ai_chat_input_subclass_proc(HWND hwnd, UINT msg,
                                              DWORD_PTR dwRefData);
 int ai_chat_input_paste_text(HWND hInput);
 void ai_chat_input_sync_scroll(AiChatData *d);
+int ai_chat_input_visible(const AiChatData *d);   /* whole lines the box shows */
+void ai_chat_input_scroll_to(AiChatData *d, int first);
+void ai_chat_input_format(AiChatData *d);
+void ai_chat_input_fit(AiChatData *d);
 
 /* ai_chat_dispatch.c */
 CmdBatch *ai_chat_resolve_batch(AiChatData *d, LPARAM lParam);
@@ -758,6 +762,10 @@ void ai_chat_draw_header_icon_button(LPDRAWITEMSTRUCT dis,
                                      const ThemeColors *theme, int dpi,
                                      NsIconId icon);
 void ai_chat_relayout(AiChatData *d);
+/* As ai_chat_relayout, when only the message box's height has changed: the
+ * list keeps its measured rows, and only the part that moved is repainted. */
+void ai_chat_relayout_composer(AiChatData *d);
+HICON ai_chat_send_icon(AiChatData *d);
 void ai_chat_paint_header(AiChatData *d, HDC hdc);
 void ai_chat_header_sync(AiChatData *d);
 /* The header status text (UTF-8): note, voice cue or activity word; NULL if

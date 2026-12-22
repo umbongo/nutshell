@@ -212,6 +212,13 @@ LRESULT CALLBACK ai_chat_input_subclass_proc(HWND hwnd, UINT msg,
          * focus regardless of the cursor) doesn't get redirected into it. */
         POINT wpt = { GET_X_LPARAM(lParam), GET_Y_LPARAM(lParam) };
         HWND hit = WindowFromPoint(wpt);
+        {
+            /* The box's scrollbar lies over its right edge: part of the box. */
+            HWND wp = GetParent(hwnd);
+            const AiChatData *wd = wp
+                ? (const AiChatData *)(LONG_PTR)GetWindowLongPtr(wp, GWLP_USERDATA) : NULL;
+            if (wd && hit && hit == wd->hInputScrollbar) hit = hwnd;
+        }
         if (hit && hit != hwnd &&
             GetWindowThreadProcessId(hit, NULL) == GetCurrentThreadId()) {
             return SendMessage(hit, msg, wParam, lParam);
@@ -222,15 +229,28 @@ LRESULT CALLBACK ai_chat_input_subclass_proc(HWND hwnd, UINT msg,
             return 0;
         }
         int scroll = edit_scroll_wheel_delta(zdelta, WHEEL_DELTA, 3);
-        SendMessage(hwnd, EM_LINESCROLL, 0, (LPARAM)scroll);
-        /* Sync input scrollbar */
         HWND parent = GetParent(hwnd);
         if (parent) {
             AiChatData *d = (AiChatData *)GetWindowLongPtr(parent,
                                                            GWLP_USERDATA);
-            if (d) ai_chat_input_sync_scroll(d);
+            if (d) {
+                int first = (int)SendMessage(hwnd, EM_GETFIRSTVISIBLELINE, 0, 0);
+                ai_chat_input_scroll_to(d, first + scroll);
+                ai_chat_input_sync_scroll(d);
+            }
         }
         return 0;
+    }
+    if (msg == WM_SETTEXT || msg == WM_KEYDOWN || msg == WM_LBUTTONUP) {
+        /* Setting the text sends no EN_CHANGE (a multiline EDIT), so the box
+         * is fitted here; a key or a drag can have scrolled it. */
+        LRESULT r = DefSubclassProc(hwnd, msg, wParam, lParam);
+        HWND panel = GetParent(hwnd);
+        AiChatData *pd = panel
+            ? (AiChatData *)(LONG_PTR)GetWindowLongPtr(panel, GWLP_USERDATA) : NULL;
+        if (msg == WM_SETTEXT) ai_chat_input_fit(pd);
+        else ai_chat_input_sync_scroll(pd);
+        return r;
     }
     if (msg == WM_NCDESTROY) {
         RemoveWindowSubclass(hwnd, ai_chat_input_subclass_proc, uIdSubclass);
@@ -239,12 +259,85 @@ LRESULT CALLBACK ai_chat_input_subclass_proc(HWND hwnd, UINT msg,
     return DefSubclassProc(hwnd, msg, wParam, lParam);
 }
 
-/* Sync the input scrollbar with the EDIT control's scroll state */
+int ai_chat_input_visible(const AiChatData *d)
+{
+    if (!d || !d->hInput) return 1;
+    RECT wrc;
+    GetWindowRect(d->hInput, &wrc);
+    return ai_composer_visible_lines(wrc.bottom - wrc.top, d->input_line_h, d->dpi);
+}
+
+/* Bring line `first` to the top of the box, as far as the text allows. */
+void ai_chat_input_scroll_to(AiChatData *d, int first)
+{
+    if (!d || !d->hInput) return;
+    int total = (int)SendMessage(d->hInput, EM_GETLINECOUNT, 0, 0);
+    int cur = (int)SendMessage(d->hInput, EM_GETFIRSTVISIBLELINE, 0, 0);
+    int to = ai_composer_first_line(first, total, ai_chat_input_visible(d));
+    if (to != cur) SendMessage(d->hInput, EM_LINESCROLL, 0, (LPARAM)(to - cur));
+}
+
+/* Drop any blank lines the box shows past its text, then match the scrollbar
+ * to it. The scrollbar is shown only while the text overflows; its own style
+ * bit is read, not IsWindowVisible(), which is 0 under a hidden panel. */
 void ai_chat_input_sync_scroll(AiChatData *d)
 {
-    if (!d || !d->hInputScrollbar) return;
-    int lh = d->input_line_h > 0 ? d->input_line_h : 1;
-    csb_sync_edit(d->hInput, d->hInputScrollbar, lh);
+    if (!d || !d->hInput || !d->hInputScrollbar) return;
+    ai_chat_input_scroll_to(d, (int)SendMessage(d->hInput, EM_GETFIRSTVISIBLELINE, 0, 0));
+
+    int total = (int)SendMessage(d->hInput, EM_GETLINECOUNT, 0, 0);
+    int first = (int)SendMessage(d->hInput, EM_GETFIRSTVISIBLELINE, 0, 0);
+    int vis = ai_chat_input_visible(d);
+    csb_set_range(d->hInputScrollbar, 0, total > 1 ? total - 1 : 0, vis);
+    csb_set_pos(d->hInputScrollbar, first);
+
+    int needed = total > vis;
+    int shown = (GetWindowLongPtr(d->hInputScrollbar, GWL_STYLE) & WS_VISIBLE) != 0;
+    if (needed != shown)
+        ShowWindow(d->hInputScrollbar, needed ? SW_SHOWNA : SW_HIDE);
+}
+
+/* Set the box's text area: the padding above the first line, whole lines
+ * below it, and room at the right for the scrollbar whether or not it shows,
+ * so that its coming and going never re-wraps the text. The control forgets
+ * this on a resize and a font change. */
+void ai_chat_input_format(AiChatData *d)
+{
+    if (!d || !d->hInput) return;
+    RECT crc;
+    GetClientRect(d->hInput, &crc);
+    int lh = d->input_line_h > 0 ? d->input_line_h : ns_scale(16, d->dpi);
+    RECT want;
+    want.left = ns_scale(SP_SM, d->dpi);
+    want.top = ai_composer_pad_y(lh, d->dpi);
+    want.right = crc.right - CSB_WIDTH;
+    want.bottom = want.top + ai_chat_input_visible(d) * lh;
+    if (want.right <= want.left) want.right = want.left + 1;
+
+    RECT have;
+    SendMessage(d->hInput, EM_GETRECT, 0, (LPARAM)&have);
+    if (EqualRect(&have, &want)) return;
+    /* EM_SETRECT insets what it is given by this much when the control has
+     * WS_BORDER; EM_GETRECT returns the result. */
+    int inset = GetSystemMetrics(SM_CXBORDER) + 1;
+    InflateRect(&want, inset, inset);
+    SendMessage(d->hInput, EM_SETRECT, 0, (LPARAM)&want);
+}
+
+/* The box's text changed: make the box as tall as it needs, up to
+ * AI_COMPOSER_MAX_LINES, then settle its scroll position. */
+void ai_chat_input_fit(AiChatData *d)
+{
+    if (!d || !d->hInput || !d->hInputScrollbar || d->input_fitting) return;
+    d->input_fitting = 1;
+    d->input_lines = (int)SendMessage(d->hInput, EM_GETLINECOUNT, 0, 0);
+    RECT wrc;
+    GetWindowRect(d->hInput, &wrc);
+    if (wrc.bottom - wrc.top != ai_chat_input_h(d))
+        ai_chat_relayout_composer(d);
+    else
+        ai_chat_input_sync_scroll(d);
+    d->input_fitting = 0;
 }
 
 #endif /* _WIN32 */

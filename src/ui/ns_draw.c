@@ -387,6 +387,24 @@ void ns_draw_icon_key(HDC hdc, const RECT *rc, const ThemeTokens *tokens,
     ns_icon_draw(hdc, icon, &g, NS_CR(c.label), (UINT)dpi);
 }
 
+void ns_draw_image_key(HDC hdc, const RECT *rc, const ThemeTokens *tokens,
+                       const ThemeSurface *surface, unsigned int on_colour,
+                       NsKeyState state, int focused, HICON icon, int image_px,
+                       int dpi)
+{
+    if (!hdc || !rc || !tokens || !surface) return;
+
+    ns_draw_key(hdc, rc, tokens, surface, NS_KEY_KIND_TEXT, on_colour, state,
+                focused, NULL, NULL, dpi);
+    if (!icon || image_px <= 0) return;
+
+    NsRect local = { 0, 0, rc->right - rc->left, rc->bottom - rc->top };
+    NsKeyGeom geo;
+    ns_key_geom(local, dpi, state, &geo);
+    DrawIconEx(hdc, rc->left + geo.face.x + (geo.face.w - image_px) / 2,
+               rc->top + geo.face.y + (geo.face.h - image_px) / 2,
+               icon, image_px, image_px, 0, NULL, DI_NORMAL);
+}
 
 /* ── Button ─────────────────────────────────────────────────────────── */
 
