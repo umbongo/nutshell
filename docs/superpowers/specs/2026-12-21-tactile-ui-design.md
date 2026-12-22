@@ -23,6 +23,7 @@ After using v1.3.35 the maintainer asked for lighter shading: "reduce the shadin
 - The level strip has no tray. Its keys sit straight on the row and are shaded as every other key.
 - A latched key does not sink: it lines up with the standing keys beside it.
 - In the status row and the panel's header each key's face, not its rect, is centred, as in the tab bar. The header's keys have the tab bar's 24 px square face, and Send ends at the same `SP_SM` inset as the keys above it.
+- v1.3.38, asked for the same day: a hairline in the `border` colour, as wide as the divider between the terminal and the panel, parts the panel's header from the conversation. The header is `SP_XS` taller (36 px, as the status row) so the keys stand clear of the line.
 
 ## 1. The tactile key
 

@@ -11,7 +11,7 @@ void ai_panel_layout(NsRect panel, int dpi, int composer_h, AiPanelLayout *out)
     memset(out, 0, sizeof(*out));
     if (composer_h < 0) composer_h = 0;
 
-    int header_h = ns_scale(SP_XXL, dpi);
+    int header_h = ns_scale(SP_XXL, dpi) + ns_scale(SP_XS, dpi);
     int status_h = ns_scale(SZ_CTRL_H, dpi) + 2 * ns_scale(SP_XS, dpi);
     int sash_h = ns_scale(SP_SM, dpi);
 
@@ -19,6 +19,11 @@ void ai_panel_layout(NsRect panel, int dpi, int composer_h, AiPanelLayout *out)
     out->header.y = panel.y;
     out->header.w = panel.w;
     out->header.h = header_h;
+
+    out->header_rule.x = panel.x;
+    out->header_rule.w = panel.w;
+    out->header_rule.h = STROKE_HAIRLINE;
+    out->header_rule.y = panel.y + header_h - STROKE_HAIRLINE;
 
     out->composer.x = panel.x;
     out->composer.w = panel.w;

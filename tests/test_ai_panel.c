@@ -1,6 +1,8 @@
 #include "test_framework.h"
+#include "ai_header_layout.h"
 #include "ai_panel_layout.h"
 #include "ai_panel_states.h"
+#include "ns_key.h"
 #include "ns_scale.h"
 #include "ns_type.h"
 #include "voice_config.h"
@@ -38,7 +40,7 @@ int test_ai_panel_layout_tiles_exact_sum_96(void)
     AiPanelLayout out;
     ai_panel_layout(panel, 96, 40, &out);
 
-    ASSERT_EQ(out.header.h, 32);   /* SP_XXL at 96 */
+    ASSERT_EQ(out.header.h, 36);   /* SP_XXL + SP_XS at 96 */
     ASSERT_EQ(out.status.h, 36);   /* SZ_CTRL_H + 2 * SP_XS at 96 */
     ASSERT_EQ(out.composer.h, 40);
     ASSERT_TRUE(out.thread.h >= 0);
@@ -67,6 +69,39 @@ int test_ai_panel_layout_tiles_exact_sum_96(void)
     TEST_END();
 }
 
+/* The line under the header: one device pixel at every scaling (the divider
+ * between the terminal and the panel is too), the full width, the header's
+ * last row, and clear of the header keys' shadow. */
+int test_ai_panel_layout_header_rule(void)
+{
+    TEST_BEGIN();
+    static const int dpis[] = { 96, 120, 144, 168, 192, 240, 288 };
+    for (size_t i = 0; i < sizeof(dpis) / sizeof(dpis[0]); i++) {
+        int dpi = dpis[i];
+        NsRect panel = { 7, 11, 800, 1200 };
+        AiPanelLayout out;
+        ai_panel_layout(panel, dpi, 80, &out);
+
+        ASSERT_EQ(out.header_rule.h, 1);
+        ASSERT_EQ(out.header_rule.x, panel.x);
+        ASSERT_EQ(out.header_rule.w, panel.w);
+        ASSERT_EQ(out.header_rule.y + 1, out.header.y + out.header.h);
+        ASSERT_EQ(out.header_rule.y + 1, out.thread.y);
+
+        AiHeaderMeasure m;
+        memset(&m, 0, sizeof(m));
+        m.header = out.header;
+        m.btn_h = ns_scale(SP_XL, dpi);
+        m.buttons_w = 3 * m.btn_h;
+        AiHeaderLayout hl;
+        ai_header_layout(&m, &hl);
+        ASSERT_TRUE(hl.buttons.y > out.header.y);
+        ASSERT_TRUE(hl.buttons.y + hl.buttons.h + ns_key_depth(dpi)
+                    < out.header_rule.y);
+    }
+    TEST_END();
+}
+
 int test_ai_panel_layout_tiles_exact_sum_192(void)
 {
     TEST_BEGIN();
@@ -74,7 +109,7 @@ int test_ai_panel_layout_tiles_exact_sum_192(void)
     AiPanelLayout out;
     ai_panel_layout(panel, 192, 80, &out);
 
-    ASSERT_EQ(out.header.h, 64);   /* SP_XXL at 192 */
+    ASSERT_EQ(out.header.h, 72);   /* SP_XXL + SP_XS at 192 */
     ASSERT_EQ(out.status.h, 72);   /* SZ_CTRL_H + 2 * SP_XS at 192 */
     ASSERT_EQ(out.composer.h, 80);
     ASSERT_TRUE(out.thread.h >= 0);

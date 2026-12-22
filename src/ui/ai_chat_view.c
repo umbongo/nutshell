@@ -550,14 +550,18 @@ void ai_chat_paint_header(AiChatData *d, HDC hdc)
      * with bErase FALSE, so as not to flicker the buttons), so the strip
      * the status can occupy -- from the left edge to the buttons -- is
      * filled with the panel background here first. It is also what clears
-     * the status when it goes away. */
+     * the status when it goes away. The fill stops at the rule along the
+     * header's bottom, so the rule does not flicker either. */
     {
         int x0 = l.header.x;
         int x1 = hl.buttons.x;
         if (x1 > x0 && hl.status.h > 0) {
-            RECT strip = { x0, hl.status.y, x1, hl.status.y + hl.status.h };
+            RECT strip = { x0, hl.status.y, x1, l.header_rule.y };
             FillRect(hdc, &strip, d->hBrBgPrimary);
         }
+        ns_draw_separator(hdc, l.header_rule.x,
+                          l.header_rule.x + l.header_rule.w,
+                          l.header_rule.y, theme_cr(tok->border));
     }
 
     int is_word = 0;

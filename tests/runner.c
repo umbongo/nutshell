@@ -5348,6 +5348,7 @@ int test_ns_policy_layout_clip_left_of_pill_hits_nothing(void);
 /* test_ai_panel.c */
 int test_ai_panel_layout_tiles_exact_sum_96(void);
 int test_ai_panel_layout_tiles_exact_sum_192(void);
+int test_ai_panel_layout_header_rule(void);
 int test_ai_panel_layout_thread_nonnegative_when_panel_tiny(void);
 int test_ai_panel_layout_sash_between_status_and_composer(void);
 int test_ai_panel_layout_sash_tiny_panel_keeps_thread_nonnegative(void);
@@ -11442,6 +11443,7 @@ int main(void) {
     printf("\n--- AI Assist panel ---\n");
     failed += test_ai_panel_layout_tiles_exact_sum_96();
     failed += test_ai_panel_layout_tiles_exact_sum_192();
+    failed += test_ai_panel_layout_header_rule();
     failed += test_ai_panel_layout_thread_nonnegative_when_panel_tiny();
     failed += test_ai_panel_layout_sash_between_status_and_composer();
     failed += test_ai_panel_layout_sash_tiny_panel_keeps_thread_nonnegative();
