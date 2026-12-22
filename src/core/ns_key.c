@@ -14,7 +14,8 @@
 #define KEY_BOT_DOWN   (4.0 * KEY_SHADE)  /* rest: bottom darker than base           */
 #define KEY_PRESS_DROP 4.0   /* pressed: the top this much below rest's dark end, at most */
 #define KEY_PRESS_FLIP 1.0   /* pressed: the bottom this much above the top, at most */
-#define KEY_PRESS_GAP  2.25  /* pressed: mean at least this far below rest's (floor 2) */
+#define KEY_PRESS_GAP  2.25  /* pressed: mean at least this far below rest's (tested floor 2;
+                              * 1.4 on warning, where no key is ever pressed) */
 #define KEY_LIP_DARK   (3.5 * UI_THEME_STEP * KEY_SHADE)  /* dark themes  */
 #define KEY_LIP_LIGHT  (2.0 * UI_THEME_STEP * KEY_SHADE)  /* light themes: softer */
 #define KEY_GLINT_DARK   (0.22 * KEY_SHADE)  /* highlight: blend toward white */

@@ -92,7 +92,7 @@ enum {
  * section 2). `cell[k]` is the key's rect (the full height of the input
  * rect, which includes ns_key_depth()). `hit[k]` is its click target: the
  * cell's column plus the gap after it (not after the last), max(hit_h, r.h)
- * tall and centred on r -- or zero-size when the cell does not end at
+ * tall, centred on the key's face and covering all of r -- or zero-size when the cell does not end at
  * or before `clip_right`, so a cell the Auto-approve button covers in part
  * neither takes a click nor shows a tooltip. `clip_right` is the exclusive
  * x past which nothing of the pill paints (ns_draw_policy() clips to it).

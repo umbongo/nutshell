@@ -831,7 +831,8 @@ static const SettingsHelp k_help[SH_COUNT] = {
       "It refuses 127.0.0.0/8, 10.0.0.0/8, 172.16.0.0/12, "
       "192.168.0.0/16, 169.254.0.0/16, 0.0.0.0/8, ::1, ::, fc00::/7, "
       "fe80::/10 and IPv4 forms of those in IPv6; 100.64.0.0/10 and "
-      "multicast are not refused.\nDefault: off.",
+      "multicast are not refused. Turning it off also stops any further "
+      "fetch in a reply already running.\nDefault: off.",
       "off",
       0, 0, 0u),
     E(SH_AI_SEARCH, SETTINGS_PAGE_AI_WEB, SH_KIND_SETTING,

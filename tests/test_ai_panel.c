@@ -362,6 +362,33 @@ int test_ai_status_layout_no_meter_goes_straight_to_tier3(void)
  * it, the pill (as seen), the button and the meter never
  * overlap one another, and
  * widening the row never moves to a narrower tier. */
+/* A level key's click target is the status row's full height, no more and no
+ * less: a taller one would light a key up from the sash below the row. */
+int test_ai_status_layout_key_hits_span_the_row(void)
+{
+    TEST_BEGIN();
+    static const int dpis[] = { 96, 120, 144, 168, 192 };
+    static const int text_w[NS_POLICY_STOPS] = { 28, 58, 32, 42 };
+    for (size_t i = 0; i < sizeof(dpis) / sizeof(dpis[0]); i++) {
+        int dpi = dpis[i];
+        AiStatusMeasure m = STATUS_M96;
+        m.policy_full_w = ns_policy_width(text_w, dpi);
+        m.policy_compact_w = m.policy_full_w;
+        NsRect row = { 10, 7, 4000, ns_scale(SZ_CTRL_H, dpi) + 2 * ns_scale(SP_XS, dpi) };
+        AiStatusLayout sl;
+        NsPolicyLayout pl;
+        ai_status_layout(row, dpi, &m, &sl);
+        ns_policy_layout(sl.policy, text_w, sl.policy_clip, row.h, dpi, &pl);
+        for (int k = 0; k < NS_POLICY_STOPS; k++) {
+            ASSERT_EQ(pl.hit[k].y, row.y);
+            ASSERT_EQ(pl.hit[k].h, row.h);
+            ASSERT_TRUE(pl.cell[k].y >= row.y);
+            ASSERT_TRUE(pl.cell[k].y + pl.cell[k].h <= row.y + row.h);
+        }
+    }
+    TEST_END();
+}
+
 int test_ai_status_layout_width_sweep_invariants(void)
 {
     TEST_BEGIN();

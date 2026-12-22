@@ -5410,6 +5410,7 @@ int test_ai_window_title_names_the_session(void);
 int test_ai_header_layout_never_overlaps(void);
 int test_ai_header_layout_null_arguments_do_nothing(void);
 int test_ai_header_status_pick(void);
+int test_ai_status_layout_key_hits_span_the_row(void);
 int test_ai_status_layout_width_sweep_invariants(void);
 int test_ai_status_layout_negative_and_null_inputs(void);
 int test_ai_status_hit_cells_button_and_clipped_cell(void);
@@ -11496,6 +11497,7 @@ int main(void) {
     failed += test_ai_header_layout_never_overlaps();
     failed += test_ai_header_layout_null_arguments_do_nothing();
     failed += test_ai_header_status_pick();
+    failed += test_ai_status_layout_key_hits_span_the_row();
     failed += test_ai_status_layout_width_sweep_invariants();
     failed += test_ai_status_layout_negative_and_null_inputs();
     failed += test_ai_status_hit_cells_button_and_clipped_cell();

@@ -984,17 +984,23 @@ int test_ns_key_shading_is_a_third_of_the_first_design(void)
             colours(&sv[i], &t, NS_KEY_REST, &c);
             double grad = theme_lstar(c.face_top) - theme_lstar(c.face_bottom);
             double lip  = theme_lstar(c.face_bottom) - theme_lstar(c.lip);
-            unsigned int old_hl = theme_blend(c.face_top, 0xFFFFFFu, t.is_dark ? 0.22 : 0.40);
-            double hl     = theme_lstar(c.highlight) - theme_lstar(c.face_top);
-            double hl_old = theme_lstar(old_hl) - theme_lstar(c.face_top);
-            if (grad > 9.0 * keep + slack || hl > hl_old * 0.5 + slack ||
+            /* The highlight is a blend toward white and the shadow one toward
+             * black: neither goes past the same blend at 34% strength. */
+            double hl  = theme_lstar(c.highlight);
+            double hl_max = theme_lstar(theme_blend(c.face_top, 0xFFFFFFu,
+                                                    (t.is_dark ? 0.22 : 0.40) * keep));
+            double sh  = theme_lstar(c.shadow);
+            double sh_min = theme_lstar(theme_blend(t.bg_primary.base, 0x000000u,
+                                                    (t.is_dark ? 0.50 : 0.20) * keep));
+            if (grad > 9.0 * keep + slack || hl > hl_max + 0.2 || sh < sh_min - 0.2 ||
                 lip > (t.is_dark ? 21.0 : 12.0) * keep + slack)
-                printf("  theme %d %s: gradient %.2f highlight %.2f (was %.2f) lip %.2f\n",
-                       th, sv[i].name, grad, hl, hl_old, lip);
+                printf("  theme %d %s: gradient %.2f lip %.2f highlight %.2f (max %.2f) shadow %.2f (min %.2f)\n",
+                       th, sv[i].name, grad, lip, hl, hl_max, sh, sh_min);
             ASSERT_TRUE(grad <= 9.0 * keep + slack);
             ASSERT_TRUE(lip <= (t.is_dark ? 21.0 : 12.0) * keep + slack);
             ASSERT_TRUE(lip > 0.0);                  /* still there */
-            ASSERT_TRUE(hl <= hl_old * 0.5 + slack); /* a blend is not linear in L* */
+            ASSERT_TRUE(hl <= hl_max + 0.2);
+            ASSERT_TRUE(sh >= sh_min - 0.2);
         }
     }
     TEST_END();

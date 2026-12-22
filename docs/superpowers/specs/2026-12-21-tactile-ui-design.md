@@ -77,7 +77,7 @@ Every button in `src/ui` is drawn as a key. A key has four parts:
 - **The AI panel's header icons**: new chat, save and undock.
 - **Send, Stop and the microphone**: the surfaces are made from `chat.send_btn` / `chat.stop_btn`. Their hand-rolled bevel goes.
 - **The tab bar's buttons**: `+`, `<`, `>` and the AI button (`toolbar.png`).
-- **The "L" session-logging toggle on each tab** becomes a small latching key. Off, it stands up with a `text_dim` "L". On, it is latched down on the `success` surface with its label. It keeps its tooltip. The tabs themselves, the status light on each tab and the menu bar stay as they are. The maintainer approved this on 2026-12-21 ("Yes, as shown").
+- **The "L" session-logging toggle on each tab** becomes a small latching key. Off, it stands up with a `text_dim` "L". On, it is latched on the `success` surface with its label. It keeps its tooltip. The tabs themselves, the status light on each tab and the menu bar stay as they are. The maintainer approved this on 2026-12-21 ("Yes, as shown").
 - **Not keys**:
   - The level badges on command rows (READ, WRITE, CRITICAL). They stay flat, because they are labels that cannot be pressed.
   - The per-row copy icon. It stays a quiet glyph and becomes a key only while the mouse is over it.
@@ -124,7 +124,7 @@ The mockup is `ai-panel.png`.
 
 - **A key with an LED dot** on the left. The dot is `SZ_LED = 6`, a new token, and sits `SP_XS` from the label.
 - **Off**: the key stands up, the label is `text_dim`, and the dot is `rgb_alpha(text_dim, bg_secondary, 0.4)`.
-- **On**: the key is latched down, the face is the ceiling's intent `base`, the label is the intent's `label`, and the dot is lit in the intent's `label`.
+- **On**: the key is latched, the face is the ceiling's intent `base`, the label is the intent's `label`, and the dot is lit in the intent's `label`.
 - **The radius is `ns_type_pill`** of its face height.
 - **Its width grows by the dot plus `SP_XS`.**
 
