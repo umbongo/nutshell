@@ -212,7 +212,9 @@ int test_chat_copy_leading_whitespace_is_not_copied(void)
     /* Review Focus 4: render_inline_spans drops whitespace at the start of
      * a line's content, so the copy does too (markdown only). */
     ASSERT_TRUE(copy_is("-  x\n   para **b**", 0, 18, MDX, "- x\npara b"));
-    ASSERT_TRUE(copy_is("**  a**", 0, 7, MDX, "a"));
+    ASSERT_TRUE(copy_is("`  a`", 0, 5, MDX, "a"));
+    /* an opener followed by white space is not emphasis: kept as typed */
+    ASSERT_TRUE(copy_is("**  a**", 0, 7, MDX, "**  a**"));
     ASSERT_TRUE(copy_is("   para", 0, 7, 0, "   para"));       /* plain keeps */
     TEST_END();
 }

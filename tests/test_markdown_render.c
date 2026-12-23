@@ -551,3 +551,70 @@ int test_md_table_sep_leading_spaces_not_separator(void) {
     ASSERT_FALSE(md_is_table_separator("  | text |"));
     TEST_END();
 }
+
+/* CommonMark flanking: what is emphasis and what stays as typed. `styled` is
+ * the text of the emphasised spans joined by '|', `type` the first one's. */
+int test_md_inline_flanking_table(void)
+{
+    static const struct { const char *line; const char *styled; int type; } k[] = {
+        { "the variables are snake_case_name and foo__bar__ and _x_", "x", MD_SPAN_ITALIC },
+        { "_x_", "x", MD_SPAN_ITALIC },
+        { "*x*", "x", MD_SPAN_ITALIC },
+        { "__x__", "x", MD_SPAN_BOLD },
+        { "**x**", "x", MD_SPAN_BOLD },
+        { "***x***", "x", MD_SPAN_BOLD_ITALIC },
+        { "___x___", "x", MD_SPAN_BOLD_ITALIC },
+        { "__init__", "init", MD_SPAN_BOLD },
+        { "(_x_), then", "x", MD_SPAN_ITALIC },
+        { "**Note:** text", "Note:", MD_SPAN_BOLD },
+        { "**call f()**now", "call f()", MD_SPAN_BOLD },
+        { "a *b c* d", "b c", MD_SPAN_ITALIC },
+        { "un*believ*able", "believ", MD_SPAN_ITALIC },
+        { "_foo_bar_", "foo_bar", MD_SPAN_ITALIC },
+        { "_a _ b_", "a _ b", MD_SPAN_ITALIC },
+        { "*a * b*", "a * b", MD_SPAN_ITALIC },
+        { "**a ** b**", "a ** b", MD_SPAN_BOLD },
+        { "\xE2\x80\x9C_x_\xE2\x80\x9D", "x", MD_SPAN_ITALIC },     /* curly quotes */
+        { "foo__bar__", "", -1 },
+        { "foo__bar__ and", "", -1 },
+        { "a_b and c_d", "", -1 },
+        { "snake_case_", "", -1 },
+        { "_leading and trailing_x", "", -1 },
+        { "_ x_", "", -1 },
+        { "_x _", "", -1 },
+        { "* x*", "", -1 },
+        { "*x *", "", -1 },
+        { "** x**", "", -1 },
+        { "**x **", "", -1 },
+        { "__ x__", "", -1 },
+        { "2 * 3 * 4", "", -1 },
+        { "ls *.c and *.h", "", -1 },
+        { "a _ b _ c", "", -1 },
+        { "set foo_ and bar_ now", "", -1 },
+        { "the _ and _ keys", "", -1 },
+        { "\xD0\xB0_\xD0\xB1_\xD0\xB2", "", -1 },     /* a word in Cyrillic */
+        { "\xC3\xA9__x__", "", -1 },
+        { "*", "", -1 }, { "**", "", -1 }, { "***", "", -1 }, { "____", "", -1 },
+    };
+    TEST_BEGIN();
+    for (size_t i = 0; i < sizeof(k) / sizeof(k[0]); i++) {
+        const char *line = k[i].line;
+        MdSpan spans[MD_MAX_SPANS];
+        int n = md_parse_inline(line, (int)strlen(line), spans);
+        char got[256] = "";
+        int first = -1;
+        for (int j = 0; j < n; j++) {
+            if (spans[j].type == MD_SPAN_TEXT) continue;
+            if (first < 0) first = (int)spans[j].type;
+            size_t o = strlen(got);
+            snprintf(got + o, sizeof(got) - o, "%s%.*s", o ? "|" : "",
+                     spans[j].end - spans[j].start, line + spans[j].start);
+        }
+        if (strcmp(got, k[i].styled) != 0 || first != k[i].type)
+            printf("  flanking case %d [%s]: styled [%s]\n", (int)i, line, got);
+        ASSERT_STR_EQ(got, k[i].styled);
+        ASSERT_EQ(first, k[i].type);
+        if (!k[i].styled[0]) ASSERT_TRUE(md_test_literal(line));
+    }
+    TEST_END();
+}

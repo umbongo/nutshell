@@ -4404,6 +4404,7 @@ int test_md_inline_intraword_underscore_literal(void);
 int test_md_inline_intraword_run_does_not_close(void);
 int test_md_inline_underscore_at_boundary(void);
 int test_md_inline_intraword_star_unchanged(void);
+int test_md_inline_flanking_table(void);
 int test_md_table_sep_minimal(void);
 int test_md_table_sep_colons(void);
 int test_md_table_sep_not_separator(void);
@@ -10431,6 +10432,7 @@ int main(void) {
     failed += test_md_inline_intraword_run_does_not_close();
     failed += test_md_inline_underscore_at_boundary();
     failed += test_md_inline_intraword_star_unchanged();
+    failed += test_md_inline_flanking_table();
     failed += test_md_table_sep_minimal();
     failed += test_md_table_sep_colons();
     failed += test_md_table_sep_not_separator();
