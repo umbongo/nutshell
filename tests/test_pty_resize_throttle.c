@@ -1,5 +1,8 @@
 #include "test_framework.h"
 #include "pty_resize_throttle.h"
+#include "term.h"
+#include <stdio.h>
+#include <string.h>
 
 typedef struct { unsigned ms; int cols, rows; } Req;
 
@@ -146,5 +149,113 @@ int test_prt_init_forgets_last_sent(void)
     ASSERT_EQ(prt_request(&t, 100, 30, 0), 1);
     prt_init(&t);
     ASSERT_EQ(prt_request(&t, 100, 30, 10), 1);
+    TEST_END();
+}
+
+/* ---- the terminal takes a size when ConPTY is sent it ---------------------- */
+
+/* A window 120 columns wide over a stand-in for ConPTY, whose screen is `host`
+ * and which answers each size with a repaint of it, one line feed per row and
+ * 30 ms later (what conhost sends: 2026-10-19-conpty-resize-probe-report.md). */
+typedef struct {
+    Terminal *term, *host;
+    PtyResizeThrottle thr;
+    int      follow;               /* 1 as the window does it, 0 the terminal at once */
+    unsigned frame_at[8];
+    char     frame[8][4096];
+    int      n_frames, next_frame;
+} ResizeRig;
+
+static void rig_feed(ResizeRig *g, const char *s)
+{
+    term_process(g->term, s, strlen(s));
+    term_process(g->host, s, strlen(s));
+}
+
+static void rig_send(ResizeRig *g, int rows, unsigned now)
+{
+    if (g->follow) (void)term_resize(g->term, rows, 120);
+    (void)term_resize(g->host, rows, 120);
+    char *f = g->frame[g->n_frames];
+    size_t n = (size_t)snprintf(f, 4096, "\x1b[?25l\x1b[H");
+    for (int r = 0; r < rows; r++) {
+        const TermRow *row = g->host->lines[term_screen_to_phys(g->host, r)];
+        for (int c = 0; c < row->len && row->cells[c].codepoint; c++)
+            f[n++] = (char)row->cells[c].codepoint;
+        n += (size_t)snprintf(f + n, 4096 - n, r + 1 < rows ? "\x1b[K\r\n" : "\x1b[K");
+    }
+    (void)snprintf(f + n, 4096 - n, "\x1b[%d;%dH\x1b[?25h",
+                   g->host->cursor.row + 1, g->host->cursor.col + 1);
+    g->frame_at[g->n_frames++] = now + 30u;
+}
+
+static void rig_tick(ResizeRig *g, unsigned now)
+{
+    int c, r;
+    if (prt_take(&g->thr, now, &c, &r)) rig_send(g, r, now);
+    while (g->next_frame < g->n_frames && g->frame_at[g->next_frame] <= now) {
+        const char *f = g->frame[g->next_frame++];
+        term_process(g->term, f, strlen(f));
+    }
+}
+
+/* Runs the window through rows[0..n), a step every 7 ms, then lets it settle.
+ * Returns how many of the lines N1..N120 the terminal then holds. */
+static int rig_lines(int follow, const int *rows, int n, int *in_order)
+{
+    static ResizeRig g;
+    memset(&g, 0, sizeof(g));
+    g.follow = follow;
+    prt_init(&g.thr);
+    g.term = term_init(37, 120, 1000);
+    g.host = term_init(37, 120, 1000);
+    g.term->anchor = g.host->anchor = TERM_ANCHOR_TOP;
+    for (int i = 1; i <= 120; i++) {
+        char line[16];
+        (void)snprintf(line, sizeof(line), "N%d\r\n", i);
+        rig_feed(&g, line);
+    }
+    rig_feed(&g, "C:\\>");
+    unsigned now = 1000;
+    (void)prt_request(&g.thr, 120, 37, 0);
+    for (int i = 0; i < n; i++, now += 7) {
+        rig_tick(&g, now);
+        if (!g.follow) (void)term_resize(g.term, rows[i], 120);
+        if (prt_request(&g.thr, 120, rows[i], now)) rig_send(&g, rows[i], now);
+    }
+    for (unsigned end = now + 400; now < end; now += 10) rig_tick(&g, now);
+
+    int found = 0;
+    *in_order = 1;
+    for (int i = 0; i < g.term->lines_count; i++) {
+        const TermRow *row = g.term->lines[(g.term->lines_start + i) % g.term->lines_capacity];
+        if (!row || row->len < 2 || row->cells[0].codepoint != 'N') continue;
+        int v = 0;
+        for (int c = 1; c < row->len && row->cells[c].codepoint; c++)
+            v = v * 10 + (int)row->cells[c].codepoint - '0';
+        if (v != ++found) *in_order = 0;
+    }
+    term_free(g.term);
+    term_free(g.host);
+    return found;
+}
+
+int test_prt_terminal_follows_sends_keeps_lines_once(void)
+{
+    TEST_BEGIN();
+    static const int k_down[5] = { 35, 32, 29, 27, 24 };             /* the harness's burst */
+    static const int k_back[4] = { 33, 25, 29, 37 };                 /* down and back in one interval */
+    static const int k_down_up[10] = { 35, 32, 29, 27, 24, 27, 29, 32, 35, 37 };
+    int order = 0;
+    ASSERT_EQ(rig_lines(1, k_down, 5, &order), 120);
+    ASSERT_TRUE(order);
+    ASSERT_EQ(rig_lines(1, k_back, 4, &order), 120);
+    ASSERT_TRUE(order);
+    ASSERT_EQ(rig_lines(1, k_down_up, 10, &order), 120);
+    ASSERT_TRUE(order);
+    /* The rig sees the fault: a terminal that takes every size at once gets
+     * the repaint for 35 rows on 24, which scrolls 11 lines in twice. */
+    ASSERT_EQ(rig_lines(0, k_down, 5, &order), 131);
+    ASSERT_FALSE(order);
     TEST_END();
 }

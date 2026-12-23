@@ -416,6 +416,13 @@ far end's size and applied at the model's, so a stale frame can still scroll row
 scrollback twice. Every ConPTY resize ends in a full repaint from `ESC[H`, so the screen
 converges.
 
+**Amended 2026-12-23, local shells only.** The stale frame was common, not rare: five quick
+height steps turned 120 lines into 131, and a 5 s drag 300 into about 305. A local shell's
+terminal now takes a size only when the throttle sends it, so it goes through the same sizes as
+ConPTY; during a drag its reflow runs at most 100 ms behind the window. This replaces "the model
+resizes at once" (5.1) and the `WM_EXITSIZEMOVE` flush (5.4) for them: the held size waits for
+the poll tick, as ConPTY may still be repainting. SSH sessions are unchanged.
+
 ---
 
 ## 6. DPI order and logging

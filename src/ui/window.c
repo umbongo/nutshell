@@ -263,6 +263,7 @@ typedef struct Session {
      * 5.2): prt_init() in create_session() and again wherever a transport is
      * published, so no connection inherits the last one's state. */
     PtyResizeThrottle resize_thr;
+    const char *resize_why;           /* why= of the size resize_thr holds */
     struct Session *next;
 } Session;
 
@@ -876,16 +877,69 @@ static void session_send_resize(Session *s, int cols, int rows)
     }
 }
 
-/* Send the size the throttle held, once its interval has passed (flush: at
+/* Reflow the terminal to a new grid. False when it could not allocate: it
+ * keeps its old size, and so must the far end. */
+static bool session_resize_term(Session *s, int cols, int rows, const char *why)
+{
+    if (!term_resize_why(s->term, rows, cols, why ? why : "size")) return false;
+    term_mark_all_dirty(s->term);
+    if (s == g_active_session) dispbuf_resize(&g_renderer.dispbuf, rows, cols);
+    return true;
+}
+
+/* A local shell changes size: the terminal and ConPTY together. ConPTY
+ * answers with a repaint of its whole screen, one line feed per row, so a
+ * repaint drawn for more rows than the terminal has by then scrolls lines into
+ * the scrollback a second time. What has already arrived is therefore read
+ * first, at the size it was drawn for (the poll tick may not run during a
+ * window drag). */
+static void session_resize_both(Session *s, int cols, int rows, const char *edge, const char *why)
+{
+    if (cols != s->term->cols || rows != s->term->rows) {
+        if (s->io.poll && s->io.poll(s->io.ctx, s->term, s->session_log) > 0)
+            s->last_recv_tick = GetTickCount();
+        if (!session_resize_term(s, cols, rows, why)) {
+            prt_init(&s->resize_thr);   /* not sent: the next request tries again */
+            return;
+        }
+    }
+    session_resize_now(s, cols, rows, edge);
+}
+
+/* Give a session the grid that fits the window. A local shell's terminal
+ * takes it at the throttle's pace, the last size always; any other at once. */
+static void session_fit_grid(Session *s, int cols, int rows, const char *why)
+{
+    const bool same = (cols == s->term->cols && rows == s->term->rows);
+    if (s->io.kind == SESSION_LOCAL && s->io.ctx && s->io.resize) {
+        if (same && !s->resize_thr.sent_once) return;
+        s->resize_why = why;
+        if (prt_request(&s->resize_thr, cols, rows, (unsigned)GetTickCount()))
+            session_resize_both(s, cols, rows, "lead", why);
+    } else if (!same && session_resize_term(s, cols, rows, why)) {
+        session_send_resize(s, cols, rows);
+    }
+}
+
+/* Take the size the throttle held, once its interval has passed (flush: at
  * once). */
-static void session_take_resize(Session *s, int flush)
+static void session_take_resize(HWND hwnd, Session *s, int flush)
 {
     int cols = 0, rows = 0;
     if (!s || !s->io.ctx || !s->io.resize) return;
     unsigned now = (unsigned)GetTickCount();
-    if (flush ? prt_flush(&s->resize_thr, now, &cols, &rows)
-              : prt_take(&s->resize_thr, now, &cols, &rows))
+    if (!(flush ? prt_flush(&s->resize_thr, now, &cols, &rows)
+                : prt_take(&s->resize_thr, now, &cols, &rows)))
+        return;
+    if (s->io.kind != SESSION_LOCAL) {
         session_resize_now(s, cols, rows, flush ? "flush" : "trail");
+        return;
+    }
+    session_resize_both(s, cols, rows, flush ? "flush" : "trail", s->resize_why);
+    if (s == g_active_session) {
+        InvalidateRect(hwnd, NULL, FALSE);   /* the gutters moved too */
+        update_scrollbar(hwnd);
+    }
 }
 
 /* Why the next WM_SIZE resizes the terminal, for the term.resize log line
@@ -926,19 +980,14 @@ static void sync_session_grid(HWND hwnd, Session *s)
                                &rows, &cols))
         return;
 
-    if (cols != s->term->cols || rows != s->term->rows) {
+    if (cols != s->term->cols || rows != s->term->rows)
         DLOG(DLOG_RENDER, DLOG_TRACE, s->log_id, "grid.sync",
              "rows_before=%d rows=%d cols_before=%d cols=%d client_w=%ld client_h=%ld",
              s->term->rows, rows, s->term->cols, cols, (long)rc.right, (long)rc.bottom);
-        /* A resize that could not allocate leaves the terminal at its old
-         * size: the display buffer and the remote end keep it too, and the
-         * next grid sync tries again. */
-        if (term_resize_why(s->term, rows, cols, "sync")) {
-            term_mark_all_dirty(s->term);
-            dispbuf_resize(&g_renderer.dispbuf, rows, cols);
-            session_send_resize(s, cols, rows);
-        }
-    }
+    /* A resize that could not allocate leaves the terminal at its old size:
+     * the display buffer and the remote end keep it too, and the next grid
+     * sync tries again. */
+    session_fit_grid(s, cols, rows, "sync");
 }
 
 /* Paint cooldown: cap repaints at ~60fps to prevent thrashing on heavy output */
@@ -1308,6 +1357,7 @@ static Session *create_session(int rows, int cols) {
     memset(&s->io, 0, sizeof(s->io));
     memset(&s->sel, 0, sizeof(s->sel));   /* xmalloc() does not zero */
     prt_init(&s->resize_thr);
+    s->resize_why = NULL;
     s->session_log = NULL;
     s->conn_state = CONN_IDLE;
     s->conn_job = NULL;
@@ -1392,6 +1442,11 @@ static void session_close_io(Session *s)
     /* A reply owed to the dead host must not reach the next connection. */
     if (s->term) term_drop_reply(s->term);
     mouse_tracker_forget(&s->mouse);
+    /* A size still held for a local shell: the terminal takes it alone. */
+    int held_cols = 0, held_rows = 0;
+    if (s->term && s->io.kind == SESSION_LOCAL &&
+        prt_flush(&s->resize_thr, (unsigned)GetTickCount(), &held_cols, &held_rows))
+        (void)session_resize_term(s, held_cols, held_rows, s->resize_why);
     if (!g_active_session || g_active_session == s || g_active_session->mouse.buttons_down == 0)
         mouse_release_capture(g_hwndTabs ? GetParent(g_hwndTabs) : NULL, s);
     if (s->io.ctx && s->io.close) {
@@ -6019,7 +6074,7 @@ static LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lPara
                 Session *s = g_session_list;
                 while (s) {
                     if (s->io.ctx && s->conn_state == CONN_IDLE) {
-                        session_take_resize(s, 0);
+                        session_take_resize(hwnd, s, 0);
                         int poll_rc = s->io.poll(s->io.ctx, s->term,
                                                       s->session_log);
                         session_send_reply(s);
@@ -7060,10 +7115,12 @@ static LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lPara
 
         case WM_EXITSIZEMOVE: {
             /* The drag is over: send any size the throttle still holds, then
-             * let DefWindowProc finish the modal loop as before. */
+             * let DefWindowProc finish the modal loop as before. A local
+             * shell's waits for the poll tick: ConPTY may still be repainting
+             * for the size before it (session_resize_both). */
             for (Session *fs = g_session_list; fs; fs = fs->next) {
-                if (fs->io.ctx && fs->conn_state == CONN_IDLE)
-                    session_take_resize(fs, 1);
+                if (fs->io.ctx && fs->conn_state == CONN_IDLE && fs->io.kind != SESSION_LOCAL)
+                    session_take_resize(hwnd, fs, 1);
             }
             break;
         }
@@ -7122,18 +7179,9 @@ static LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lPara
                 ai_dock_terminal_grid(width, height, g_tab_height,
                                       ai_w, CSB_WIDTH, g_left_margin,
                                       g_renderer.charWidth, g_renderer.charHeight,
-                                      &rows, &cols)) {
-                if (cols != g_active_session->term->cols || rows != g_active_session->term->rows) {
-                    /* False: the terminal kept its old size (see the grid
-                     * sync above); the next WM_SIZE tries again. */
-                    if (term_resize_why(g_active_session->term, rows, cols,
-                                        g_size_why ? g_size_why : "size")) {
-                        term_mark_all_dirty(g_active_session->term);
-                        dispbuf_resize(&g_renderer.dispbuf, rows, cols);
-                        session_send_resize(g_active_session, cols, rows);
-                    }
-                }
-            }
+                                      &rows, &cols))
+                session_fit_grid(g_active_session, cols, rows,
+                                 g_size_why ? g_size_why : "size");
             /* Always repaint the full window on resize so gutter areas
              * (below/right of the character grid) get filled with the
              * background colour instead of showing GDI artifacts. */

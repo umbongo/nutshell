@@ -1909,6 +1909,7 @@ int test_prt_no_pending_no_send(void);
 int test_prt_init_first_request_sends(void);
 int test_prt_wraps_at_2_32(void);
 int test_prt_init_forgets_last_sent(void);
+int test_prt_terminal_follows_sends_keeps_lines_once(void);
 
 /* test_pty_size.c */
 int test_pty_size_first_send(void);
@@ -8771,6 +8772,7 @@ int main(void) {
     failed += test_prt_init_first_request_sends();
     failed += test_prt_wraps_at_2_32();
     failed += test_prt_init_forgets_last_sent();
+    failed += test_prt_terminal_follows_sends_keeps_lines_once();
 
     printf("\n--- Connect Animation ---\n");
     failed += test_anim_dots_zero_elapsed();
