@@ -10,7 +10,6 @@
 #define NSK_UP    0x26
 #define NSK_RIGHT 0x27
 #define NSK_DOWN  0x28
-#define NS_SLIDER_PAGE 6
 
 static int clampi(int v, int lo, int hi)
 {

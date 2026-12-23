@@ -8,7 +8,8 @@
  * disabled. A tab stop; Left/Right/Up/Down, PageUp/PageDown, Home and End
  * move it; the mouse captures while dragging. Every change (drag, click, key)
  * sends the parent WM_COMMAND(MAKEWPARAM(id, NSS_CHANGED), hwnd); ns_slider_set
- * is silent. */
+ * is silent. Screen readers see a trackbar: it answers the TBM_ messages they
+ * read one with, and is named by the label created before it. */
 #ifndef NUTSHELL_NS_SLIDER_H
 #define NUTSHELL_NS_SLIDER_H
 
