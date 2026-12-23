@@ -154,6 +154,10 @@ LRESULT CALLBACK ai_chat_input_subclass_proc(HWND hwnd, UINT msg,
             HWND parent = GetParent(hwnd);
             PostMessage(parent, WM_COMMAND,
                         MAKEWPARAM(IDC_CHAT_SEND, BN_CLICKED), 0);
+            /* ... and the character the key-down queued, or it lands in the
+             * box as a blank line when the Enter only stopped something */
+            MSG qm;
+            (void)PeekMessageW(&qm, hwnd, WM_CHAR, WM_CHAR, PM_REMOVE);
             return 0; /* eat the Enter key */
         }
         /* AI_INPUT_NEWLINE: fall through to default (inserts newline) */
