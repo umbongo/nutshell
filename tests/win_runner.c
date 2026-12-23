@@ -73,6 +73,7 @@ int test_renderer_pair_draws_one_glyph_win(void);
 int test_renderer_symbol_overhangs_blank_cell_win(void);
 int test_renderer_overhang_survives_run_repaint_win(void);
 int test_renderer_c1_cell_draws_blank_win(void);
+int test_renderer_no_linked_glyph_slice_win(void);
 
 /* test_origin_margin_win.c */
 int test_origin_margin_bar_and_gap_pixels(void);
@@ -1010,6 +1011,7 @@ int main(int argc, char **argv)
     failed += test_renderer_symbol_overhangs_blank_cell_win();
     failed += test_renderer_overhang_survives_run_repaint_win();
     failed += test_renderer_c1_cell_draws_blank_win();
+    failed += test_renderer_no_linked_glyph_slice_win();
 
     printf("\n[pty] re-executing with a console of our own "
            "(see win_runner.c for why)\n");
