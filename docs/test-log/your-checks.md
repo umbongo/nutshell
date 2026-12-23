@@ -1,41 +1,46 @@
 # Your checks
 
-These need your eyes, ears or hardware. A session ran the rest of the v1.3.35
-to v1.3.40 checks on 2026-12-22. The results, and the few small steps it did
-not try, are in each version's file.
+A Claude session ran these six on v1.3.41 on 2026-12-23, with scratch configs,
+window messages and test builds: no real microphone, mouse, SSH server or
+Narrator voice. Nothing here has to be done by hand. Two things only you can
+judge are marked **Your call**.
 
-Use v1.3.40 or newer (`nutshell.exe -v` shows the version). It takes about 15
-minutes, in any order, and you can stop at any point. Write `ok` or what you
-saw after **Answer**, or just tell a Claude session.
+1. **Session Manager on your screens**. Opened at 100%, 150% and 200%, and
+   dragged between the 150% and the 100% monitor, on a dark and a light theme.
+   **Answer**: pass for the buttons: none overlap or touch the bottom edge.
+   Two faults: "Type:" has its tail cut off at every scaling, and after a drag
+   the text changes to another, smaller font and the list row keeps its old
+   height.
 
-1. **Session Manager on your screens** (needs 100% and 200% scaling, or two
-   monitors with different scaling). Open it at each scaling, then drag it from
-   one monitor to the other. The buttons should not overlap or touch the bottom
-   edge.
-   **Answer**:
+2. **Passphrase prompt**. Opened with its real options at 100%, 150% and 200%,
+   on a dark and a light theme.
+   **Answer**: pass: readable, nothing cut off.
 
-2. **Passphrase prompt** (needs an SSH key with a passphrase that is not saved
-   in the profile). Connect, and look at the prompt's buttons: readable, with
-   nothing cut off.
-   **Answer**:
+3. **Mic key**. Its colour on screen, read about 7,000 times a second.
+   **Answer**: fail: the pulse is smooth (about 33 small steps a second), but
+   the key is blank for about 1 ms at each step, 5% of the time, which can show
+   as flicker. In a conversation the brightness also jumps with the voice, by
+   up to two thirds of its range (made-up speech levels). **Your call**: how
+   that looks with your own voice.
 
-3. **Mic key** (needs a microphone, with voice turned on). Speak for a few
-   seconds. The red pulse should look smooth, not jumpy.
-   **Answer**:
+4. **Hovering**. Every tab bar key, header key, level key, Send, and the copy
+   key on a code block, on a dark and a light theme.
+   **Answer**: pass: each changes at once by a small, even step and goes back.
+   On the dark theme most keys get lighter, but the allowed levels and
+   Auto-approve get darker. Not tried: Mic. **Your call**: whether the shading
+   looks right.
 
-4. **Hovering**. Move the mouse over the tab bar keys, the AI panel's keys and
-   the copy key on a code block. Each should light up gently, and the shading
-   should look right to you.
-   **Answer**:
+5. **Narrator**. What Windows gives a screen reader for the page list and every
+   page, read through UI Automation.
+   **Answer**: part pass: 60 of 61 controls have the right name, and the arrow
+   keys select one page at a time. Microphone gain has no name or value, and
+   the refresh buttons are named by their symbol. Not tried: hearing it.
 
-5. **Narrator** (Ctrl+Win+Enter turns it on and off). Open Settings and go down
-   the page list with the arrow keys, then Tab through a page. Note anything it
-   reads wrongly or not at all.
-   **Answer**:
-
-6. **Message box**. Type in the AI panel and add lines with Shift+Enter up to
-   seven. The box should grow without flickering.
-   **Answer**:
+6. **Message box**. Grown to seven lines five times on two themes, reading what
+   is on screen between repaints.
+   **Answer**: fail: each time the box grows it is half drawn for about 13 ms
+   (up to 24 ms): it covers the bottom of the level keys and has no lower
+   border. That is about two refreshes on a 164 Hz screen.
 
 ## Checks that come from v1.3.35 to v1.3.40
 
