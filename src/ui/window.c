@@ -4208,6 +4208,23 @@ static void about_place_button(HWND hwnd)
                lay.button.w, lay.button.h, TRUE);
 }
 
+/* Size the window so that its client area is exactly the layout at its DPI,
+ * keeping it centred where `at` (its current or suggested rectangle) is.
+ * AdjustWindowRectEx sizes the caption at the system DPI, so the difference is
+ * measured on the window itself. */
+static void about_fit(HWND hwnd, const RECT *at)
+{
+    AboutLayout lay;
+    about_compute_layout(&lay, get_window_dpi(hwnd));
+    RECT cr, outer;
+    GetClientRect(hwnd, &cr);
+    GetWindowRect(hwnd, &outer);
+    int w = lay.client_w + (int)((outer.right - outer.left) - cr.right);
+    int h = lay.client_h + (int)((outer.bottom - outer.top) - cr.bottom);
+    int x = (int)at->left + ((int)(at->right - at->left) - w) / 2;
+    SetWindowPos(hwnd, NULL, x, at->top, w, h, SWP_NOZORDER | SWP_NOACTIVATE);
+}
+
 static LRESULT CALLBACK AboutDlgProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam) {
     switch (msg) {
         case WM_CREATE: {
@@ -4229,6 +4246,23 @@ static LRESULT CALLBACK AboutDlgProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM 
         case WM_SIZE:
             about_place_button(hwnd);
             return 0;
+        case WM_DPICHANGED: {
+            /* Moved to a monitor with another scale. */
+            const RECT *sug = (const RECT *)lParam;
+            HWND hBtn = GetDlgItem(hwnd, IDOK);
+            HFONT font = ns_font(FONT_BODY, (int)HIWORD(wParam));
+            if (hBtn && font)
+                SendMessage(hBtn, WM_SETFONT, (WPARAM)font, TRUE);
+            /* Onto the new monitor first, so the frame is measured at its
+             * scale. */
+            SetWindowPos(hwnd, NULL, sug->left, sug->top,
+                         sug->right - sug->left, sug->bottom - sug->top,
+                         SWP_NOZORDER | SWP_NOACTIVATE);
+            about_fit(hwnd, sug);
+            about_place_button(hwnd);
+            InvalidateRect(hwnd, NULL, TRUE);
+            return 0;
+        }
         case WM_PAINT: {
             PAINTSTRUCT ps;
             HDC hdc = BeginPaint(hwnd, &ps);
@@ -4332,21 +4366,9 @@ static void show_about_dialog(HWND parent) {
         parent, NULL, g_hInst, NULL);
     if (!dlg) return;
 
-    /* AdjustWindowRectEx sizes the caption at the system DPI; on a
-     * per-monitor-DPI window that can be off by a few pixels, so trim the
-     * window until the client area is exactly the computed layout. */
-    {
-        RECT cr, outer;
-        GetClientRect(dlg, &cr);
-        GetWindowRect(dlg, &outer);
-        int dw = lay.client_w - cr.right;
-        int dh = lay.client_h - cr.bottom;
-        if (dw != 0 || dh != 0)
-            SetWindowPos(dlg, NULL, x - dw / 2, y,
-                         (outer.right - outer.left) + dw,
-                         (outer.bottom - outer.top) + dh,
-                         SWP_NOZORDER | SWP_NOACTIVATE);
-    }
+    /* Trim to the computed layout (see about_fit). */
+    RECT at = { x, y, x + dlgW, y + dlgH };
+    about_fit(dlg, &at);
 
     EnableWindow(parent, FALSE);
 
