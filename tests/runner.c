@@ -5260,6 +5260,8 @@ int test_notice_layout_grows_with_items(void);
 int test_notice_layout_192_is_twice_96(void);
 int test_notice_layout_very_wide_label_keeps_value_width_non_negative(void);
 int test_notice_layout_title_row_follows_measured_height(void);
+int test_notice_layout_label_column_gives_labels_room(void);
+int test_notice_layout_wrapped_label_makes_its_row_taller(void);
 
 /* test_pw_prompt_layout.c */
 int test_pw_layout_today_unchanged(void);
@@ -12475,6 +12477,8 @@ int test_net_ipv6_embedded_forms_refused(void);
         failed += test_notice_layout_192_is_twice_96();
         failed += test_notice_layout_very_wide_label_keeps_value_width_non_negative();
         failed += test_notice_layout_title_row_follows_measured_height();
+        failed += test_notice_layout_label_column_gives_labels_room();
+        failed += test_notice_layout_wrapped_label_makes_its_row_taller();
         failed += test_pw_layout_today_unchanged();
         failed += test_pw_layout_text_row();
         failed += test_pw_text_crlf();

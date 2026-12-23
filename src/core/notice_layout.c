@@ -18,6 +18,13 @@ static NsRect rect(int x, int y, int w, int h)
     return r;
 }
 
+int notice_label_col_w(int text_w, int gap, int label_w, int value_w)
+{
+    int col = text_w - gap - value_w;          /* what the values leave */
+    if (col < text_w * 4 / 10) col = text_w * 4 / 10;
+    return label_w < col ? label_w : col;
+}
+
 void notice_layout(const NoticeLayoutIn *in, NoticeLayout *out)
 {
     int dpi = in->dpi;
@@ -53,6 +60,7 @@ void notice_layout(const NoticeLayoutIn *in, NoticeLayout *out)
         int vx = x0 + in->label_w + small;
         for (int i = 0; i < n; i++) {
             int h = in->value_h[i] > 0 ? in->value_h[i] : 1;
+            if (in->label_h[i] > h) h = in->label_h[i];
             out->label[i] = rect(x0, y, in->label_w, h);
             int vw = right - vx;
             if (vw < 0) vw = 0;   /* a label wider than the column */
