@@ -179,20 +179,35 @@ static int rig_term(void *ctx, int cols, int rows)
     return g->follow ? term_resize(g->term, rows, cols) : 1;
 }
 
+/* Appends s to the frame f, which holds *n characters; what does not fit is
+ * left out whole. */
+static void frame_put(char *f, size_t *n, const char *s, size_t len)
+{
+    if (len >= 4096u - *n) return;
+    memcpy(f + *n, s, len);
+    *n += len;
+    f[*n] = '\0';
+}
+
 static void rig_send(void *ctx, int cols, int rows)
 {
     ResizeRig *g = ctx;
     (void)term_resize(g->host, rows, cols);
     char *f = g->frame[g->n_frames];
-    size_t n = (size_t)snprintf(f, 4096, "\x1b[?25l\x1b[H");
+    char home[64];
+    size_t n = 0;
+    frame_put(f, &n, "\x1b[?25l\x1b[H", 9);
     for (int r = 0; r < rows; r++) {
         const TermRow *row = g->host->lines[term_screen_to_phys(g->host, r)];
-        for (int c = 0; c < row->len && row->cells[c].codepoint; c++)
-            f[n++] = (char)row->cells[c].codepoint;
-        n += (size_t)snprintf(f + n, 4096 - n, r + 1 < rows ? "\x1b[K\r\n" : "\x1b[K");
+        for (int c = 0; c < row->len && row->cells[c].codepoint; c++) {
+            const char ch = (char)row->cells[c].codepoint;
+            frame_put(f, &n, &ch, 1);
+        }
+        frame_put(f, &n, "\x1b[K\r\n", r + 1 < rows ? 5 : 3);
     }
-    (void)snprintf(f + n, 4096 - n, "\x1b[%d;%dH\x1b[?25h",
+    (void)snprintf(home, sizeof(home), "\x1b[%d;%dH\x1b[?25h",
                    g->host->cursor.row + 1, g->host->cursor.col + 1);
+    frame_put(f, &n, home, strlen(home));
     g->frame_at[g->n_frames++] = g->now + 30u;
 }
 
