@@ -63,3 +63,20 @@ int test_uc_width_version(void) {
     ASSERT_STR_EQ(uc_width_unicode_version(), "16.0.0");
     TEST_END();
 }
+
+int test_uc_hangul_compose(void) {
+    TEST_BEGIN();
+    ASSERT_EQ(uc_hangul_compose(0x1100u, 0x1161u), 0xAC00u);   /* first syllable */
+    ASSERT_EQ(uc_hangul_compose(0x1112u, 0x1161u), 0xD558u);
+    ASSERT_EQ(uc_hangul_compose(0xD558u, 0x11ABu), 0xD55Cu);   /* L+V+T: han */
+    ASSERT_EQ(uc_hangul_compose(0x1112u, 0x1175u), 0xD788u);
+    ASSERT_EQ(uc_hangul_compose(0xD788u, 0x11C2u), 0xD7A3u);   /* last syllable */
+    ASSERT_EQ(uc_hangul_compose(0xD55Cu, 0x11ABu), 0u);        /* has a final already */
+    ASSERT_EQ(uc_hangul_compose(0xAC00u, 0x11A7u), 0u);        /* below the finals */
+    ASSERT_EQ(uc_hangul_compose(0xAC00u, 0x11C3u), 0u);        /* an old final */
+    ASSERT_EQ(uc_hangul_compose(0x1113u, 0x1161u), 0u);        /* an old consonant */
+    ASSERT_EQ(uc_hangul_compose(0x1100u, 0x1176u), 0u);        /* an old vowel */
+    ASSERT_EQ(uc_hangul_compose(0x1100u, 0x11A8u), 0u);        /* no vowel */
+    ASSERT_EQ(uc_hangul_compose('a', 0x0301u), 0u);
+    TEST_END();
+}

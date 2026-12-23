@@ -2798,6 +2798,9 @@ int test_runs_none_left(void);
 int test_runs_overhang_after_symbol_blank_next(void);
 int test_runs_overhang_refused(void);
 int test_runs_overhang_refused_c1_mark_cont(void);
+int test_runs_jamo_drawn_as_syllable(void);
+int test_runs_pair_marks_left_to_the_renderer(void);
+int test_runs_mark_placed_and_origin(void);
 /* test_glyph_lack.c */
 int test_glyph_lack_unknown_until_set(void);
 int test_glyph_lack_has_lacks_and_neighbours(void);
@@ -5932,6 +5935,7 @@ int test_uc_width_spec_values(void);
 int test_uc_width_fast_path_below_0x300(void);
 int test_uc_width_tables_sorted_disjoint(void);
 int test_uc_width_version(void);
+int test_uc_hangul_compose(void);
 
 /* test_ns_layout.c */
 int test_hit_copy_appended_without_renumbering(void);
@@ -8592,6 +8596,9 @@ int main(void) {
     failed += test_runs_overhang_after_symbol_blank_next();
     failed += test_runs_overhang_refused();
     failed += test_runs_overhang_refused_c1_mark_cont();
+    failed += test_runs_jamo_drawn_as_syllable();
+    failed += test_runs_pair_marks_left_to_the_renderer();
+    failed += test_runs_mark_placed_and_origin();
     failed += test_glyph_lack_unknown_until_set();
     failed += test_glyph_lack_has_lacks_and_neighbours();
     failed += test_glyph_lack_reset_and_range();
@@ -12012,6 +12019,7 @@ int main(void) {
     failed += test_uc_width_fast_path_below_0x300();
     failed += test_uc_width_tables_sorted_disjoint();
     failed += test_uc_width_version();
+    failed += test_uc_hangul_compose();
 
     failed += test_hit_copy_appended_without_renumbering();
     failed += test_approval_card_layout_copy_rect_placement_96();

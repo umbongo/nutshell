@@ -471,4 +471,20 @@ int test_renderer_no_linked_glyph_slice_win(void)
     TEST_END();
 }
 
+/* U+0301 on U+53E3 lies over the middle of the pair, not of its right half,
+ * and stays inside the pair. */
+int test_renderer_mark_over_whole_pair_win(void)
+{
+    TEST_BEGIN();
+    static LineShot plain, marked;
+    int mid2 = 0;
+    ASSERT_TRUE(draw_line("\xE5\x8F\xA3|", &plain));
+    ASSERT_TRUE(draw_line("\xE5\x8F\xA3\xCC\x81|", &marked));
+    ASSERT_TRUE(shot_diff(&plain, &marked, 0, 2, &mid2) > 0);
+    printf("  mark's middle at %d/2 px, cell %d px\n", mid2, plain.cw);
+    ASSERT_TRUE(mid2 > plain.cw && 2 * mid2 < 5 * plain.cw);   /* 0.5 to 1.25 cells */
+    ASSERT_EQ(shot_diff(&plain, &marked, 2, LINE_COLS, NULL), 0);
+    TEST_END();
+}
+
 #endif

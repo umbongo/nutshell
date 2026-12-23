@@ -173,6 +173,41 @@ static bool symbol_overhangs(Renderer *r, HDC hdc, const TermRow *row, int cols,
     return primary_lacks(r, hdc, cp, r->run_styles[ci].bold);
 }
 
+/* The marks on a pair, each drawn on its own over the whole character
+ * (term_runs.h, term_mark_placed): the run's text holds the base alone. bf is
+ * the font that drew the base. Clipped to the pair; the text colour is the
+ * caller's, and so is the selected font, which is restored. */
+static void draw_pair_marks(HDC hdc, Renderer *r, const TermRow *row, int col,
+                            const WCHAR *base, int base_n, HFONT bf, bool bold, LONG px, LONG py)
+{
+    const uint32_t *marks = NULL;
+    int nm = term_marks_get(row, col, &marks);
+    HGDIOBJ prev = GetCurrentObject(hdc, OBJ_FONT);
+    int base_w = -1;
+    for (int i = 0; i < nm; i++) {
+        if (!term_mark_placed(marks[i])) continue;
+        WCHAR wc = (WCHAR)marks[i];
+        SIZE sz = {0, 0};
+        if (base_w < 0) {
+            SelectObject(hdc, bf);
+            GetTextExtentPoint32W(hdc, base, base_n, &sz);
+            base_w = (int)sz.cx;
+            SetBkMode(hdc, TRANSPARENT);
+        }
+        HFONT fb = bold ? r->hBoldFallbackFont : r->hFallbackFont;
+        bool lacks = fb && primary_lacks(r, hdc, marks[i], bold);
+        SelectObject(hdc, lacks ? fb : bold ? r->hBoldFont : r->hFont);
+        sz.cx = 0;
+        GetTextExtentPoint32W(hdc, &wc, 1, &sz);
+        RECT clip = {px, py, px + 2 * (LONG)r->charWidth, py + r->charHeight};
+        ExtTextOutW(hdc, (int)px + term_mark_origin(marks[i], !lacks, base_w, (int)sz.cx,
+                                                    r->charWidth),
+                    (int)py, ETO_CLIPPED, &clip, &wc, 1, NULL);
+    }
+    if (base_w >= 0) SetBkMode(hdc, OPAQUE);
+    SelectObject(hdc, prev);
+}
+
 /* A blinking cell is not underlined while the blink phase hides it. */
 static bool cell_underlined(const TermCell *c, bool blink_hidden)
 {
@@ -484,6 +519,16 @@ void renderer_draw(Renderer *r, HDC hdc, Terminal *term, int x, int y, const REC
                 }
                 /* Restore primary font -- cur_bold remains valid */
                 SelectObject(hdc, run->bold ? r->hBoldFont : r->hFont);
+            }
+
+            /* The marks on pairs, over the bases drawn above. */
+            for (int ui = 0; row->marks && ui < run->n_units; ui++) {
+                const TermRunUnit *ru = &run->units[ui];
+                if (ru->cells != 2 || r->run_styles[ru->col].hidden) continue;
+                draw_pair_marks(hdc, r, row, ru->col, run_buf + ru->wstart, ru->wcount,
+                                has_missing && missing[ui] ? fb
+                                    : run->bold ? r->hBoldFont : r->hFont,
+                                run->bold, (LONG)x + (LONG)ru->col * r->charWidth, py);
             }
 
             /* Underline (SGR 4): a bar across the full cell width, in the
