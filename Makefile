@@ -289,6 +289,7 @@ $(call write-stamp,$(FUZZ_SRCS_STAMP),$(FUZZ_SRCS_TEXT))
 # drained into, exactly as the app does it.
 WIN_TEST_CC      = x86_64-w64-mingw32-gcc
 WIN_TEST_TARGET  = build/win/test_runner.exe
+WIN_TEST_RES     = build/win/test_runner_res.o
 WIN_TEST_SRCS    = src/ui/icons.c src/ui/local_pty.c \
                    src/core/local_shell.c src/core/pty_ring.c \
                    src/core/string_utils.c src/core/shell_prompt.c \
@@ -489,7 +490,8 @@ endif
 
 wintest:
 	@mkdir -p $(BUILD_DIR)
-	$(WIN_TEST_CC) $(WIN_TEST_CFLAGS) $(WIN_TEST_SRCS) -o $(WIN_TEST_TARGET) $(WIN_TEST_LDFLAGS)
+	$(WINDRES) -Itests tests/win_runner.rc $(WIN_TEST_RES)
+	$(WIN_TEST_CC) $(WIN_TEST_CFLAGS) $(WIN_TEST_SRCS) $(WIN_TEST_RES) -o $(WIN_TEST_TARGET) $(WIN_TEST_LDFLAGS)
 ifeq ($(HOST_WINDOWS),yes)
 	./$(WIN_TEST_TARGET)
 else
