@@ -101,6 +101,17 @@ int ai_chat_input_paste_text(HWND hInput)
     return hInput && ai_input_paste(hInput) == 0;
 }
 
+/* Drop the character this key-down queued. Only that one, told by its scan
+ * code: text posted behind the key stays. */
+static void drop_key_char(HWND hwnd, LPARAM key)
+{
+    const ULONG_PTR scan = ((ULONG_PTR)key >> 16) & 0x1FFu;
+    MSG qm;
+    while (PeekMessageW(&qm, hwnd, WM_CHAR, WM_DEADCHAR, PM_NOREMOVE) &&
+           (((ULONG_PTR)qm.lParam >> 16) & 0x1FFu) == scan)
+        (void)PeekMessageW(&qm, hwnd, WM_CHAR, WM_DEADCHAR, PM_REMOVE);
+}
+
 /* Subclass proc for the multiline input: Enter sends, Shift+Enter inserts newline */
 LRESULT CALLBACK ai_chat_input_subclass_proc(HWND hwnd, UINT msg,
                                            WPARAM wParam, LPARAM lParam,
@@ -156,8 +167,7 @@ LRESULT CALLBACK ai_chat_input_subclass_proc(HWND hwnd, UINT msg,
                         MAKEWPARAM(IDC_CHAT_SEND, BN_CLICKED), 0);
             /* ... and the character the key-down queued, or it lands in the
              * box as a blank line when the Enter only stopped something */
-            MSG qm;
-            (void)PeekMessageW(&qm, hwnd, WM_CHAR, WM_CHAR, PM_REMOVE);
+            drop_key_char(hwnd, lParam);
             return 0; /* eat the Enter key */
         }
         /* AI_INPUT_NEWLINE: fall through to default (inserts newline) */
@@ -168,12 +178,7 @@ LRESULT CALLBACK ai_chat_input_subclass_proc(HWND hwnd, UINT msg,
          * panel. The character the key-down queued (Ctrl+Tab's tab) is
          * dropped first, so it never lands in the box. */
         HWND parent = GetParent(hwnd);
-        const ULONG_PTR scan = ((ULONG_PTR)lParam >> 16) & 0x1FFu;
-        MSG qm;
-        while (PeekMessageW(&qm, hwnd, WM_CHAR, WM_DEADCHAR, PM_NOREMOVE) &&
-               (((ULONG_PTR)qm.lParam >> 16) & 0x1FFu) == scan) {
-            (void)PeekMessageW(&qm, hwnd, WM_CHAR, WM_DEADCHAR, PM_REMOVE);
-        }
+        drop_key_char(hwnd, lParam);
         if (parent) SendMessage(parent, msg, wParam, lParam);
         return 0;
     }
