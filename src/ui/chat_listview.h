@@ -63,6 +63,10 @@ typedef struct {
     int sel_keys;               /* 1 = Shift+arrow came back to the anchor:
                                  * the empty selection still takes them,
                                  * until another key, a click or Escape */
+    int sel_col_on;             /* 1 = Shift+Up/Down has a column to keep: */
+    int sel_col_x;              /* the client x they aim for */
+    ChatSelPos sel_col_at;      /* the focus it goes with; elsewhere, or
+                                 * after a click or a resize, a new one */
     int sel_moved;              /* 1 = this drag passed the 4 px threshold */
     int sel_down_x, sel_down_y; /* where the button went down */
     int sel_last_x, sel_last_y; /* last drag point, re-hit after a wheel */

@@ -869,6 +869,7 @@ static void sel_select_all(ChatListView *lv)
 static void sel_clear(ChatListView *lv)
 {
     lv->sel_keys = 0;
+    lv->sel_col_on = 0;
     if (lv->sel_valid || lv->sel_active) {
         lv->sel_valid = 0;
         lv->sel_active = 0;
@@ -2119,13 +2120,16 @@ static int clv_hit_content(ChatListView *lv, int mx, int my, ChatSelPos *out)
 }
 
 /* Shift+arrow with a selection: move the focus by a cluster (Left, Right)
- * or a line (Up, Down). Returns 1 when the key was taken. */
+ * or a line (Up, Down), the latter in the column the first of them started
+ * from, so a short line on the way does not lose it. Returns 1 when the key
+ * was taken. */
 static int clv_shift_arrow(ChatListView *lv, WPARAM vk)
 {
     if (!(lv->sel_valid || lv->sel_keys) || lv->sel_active || !lv->msg_list)
         return 0;
     int dir = (vk == VK_LEFT || vk == VK_UP) ? -1 : 1;
     ChatSelPos np = lv->sel_focus;
+    int col_x = 0, col_on = 0;      /* the column of a move by a line */
     if (vk == VK_LEFT || vk == VK_RIGHT) {
         np = chat_sel_step_char(lv->msg_list, lv->sel_focus, dir);
     } else {
@@ -2162,9 +2166,14 @@ static int clv_shift_arrow(ChatListView *lv, WPARAM vk)
                 }
             }
             ChatSelPos hit;
-            if (clv_hit_content(lv, x, ty, &hit) &&
-                chat_sel_cmp(hit, lv->sel_focus) * dir > 0)
+            col_x = (lv->sel_col_on &&
+                     chat_sel_cmp(lv->sel_col_at, lv->sel_focus) == 0)
+                    ? lv->sel_col_x : x;
+            if (clv_hit_content(lv, col_x, ty, &hit) &&
+                chat_sel_cmp(hit, lv->sel_focus) * dir > 0) {
                 np = hit;
+                col_on = 1;
+            }
             break;
         }
         if (chat_sel_cmp(np, lv->sel_focus) == 0)   /* no line there: a step */
@@ -2172,6 +2181,9 @@ static int clv_shift_arrow(ChatListView *lv, WPARAM vk)
     }
     if (chat_sel_cmp(np, lv->sel_focus) == 0) return 1;
     lv->sel_focus = np;
+    lv->sel_col_on = col_on;
+    lv->sel_col_x = col_x;
+    lv->sel_col_at = np;
     lv->sel_valid = chat_sel_cmp(lv->sel_anchor, lv->sel_focus) != 0;
     lv->sel_keys = !lv->sel_valid;      /* back on the anchor: still live */
     InvalidateRect(lv->hwnd, NULL, FALSE);
@@ -5223,6 +5235,7 @@ static LRESULT CALLBACK ChatListWndProc(HWND hwnd, UINT msg,
         GetClientRect(hwnd, &rc);
         lv->viewport_height = rc.bottom - rc.top;
         recalc_layout(lv);
+        lv->sel_col_on = 0;      /* the lines may break elsewhere now */
         clv_held_tip_hide(lv);   /* the box it points at has moved */
         return 0;
     }
@@ -5296,6 +5309,7 @@ static LRESULT CALLBACK ChatListWndProc(HWND hwnd, UINT msg,
         lv->sel_focus = p;
         lv->sel_valid = 0;
         lv->sel_keys = 0;
+        lv->sel_col_on = 0;
         lv->sel_active = 1;
         lv->sel_moved = 0;
         lv->sel_down_x = lv->sel_last_x = mx;

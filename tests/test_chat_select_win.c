@@ -1475,6 +1475,49 @@ int test_chat_select_shift_down_extends_a_line_win(void)
     TEST_END();
 }
 
+/* Shift+Down through a short line keeps the column it started from; a step
+ * to the side, or a new drag, starts a new one. */
+int test_chat_select_shift_down_keeps_the_column_win(void)
+{
+    TEST_BEGIN();
+    ChatMsgList list;
+    chat_msg_list_init(&list);
+    /* line 1 at 0, "ab" at 17, line 3 at 20: the same letters as line 1 */
+    chat_msg_append(&list, CHAT_ITEM_USER,
+                    "nnnnnnnnnnnnnnnn\nab\nnnnnnnnnnnnnnnnn");
+    TestView tv;
+    int opened = view_open(&tv, &list, 760, 96, 0);
+    ASSERT_TRUE(opened);
+    if (opened) {
+        view_paint(&tv, 760);
+        ASSERT_TRUE(drag_bytes(&tv, list.head, 0, 10));
+        ChatListView *lv = lv_of(tv.lv);
+        ASSERT_EQ(lv->sel_focus.off, 10);
+        send_shift_key(tv.lv, VK_DOWN);
+        ASSERT_EQ(lv->sel_focus.off, 19);           /* the end of "ab" */
+        send_shift_key(tv.lv, VK_DOWN);
+        ASSERT_EQ(lv->sel_focus.off, 20 + 10);
+        send_shift_key(tv.lv, VK_UP);
+        send_shift_key(tv.lv, VK_UP);
+        ASSERT_EQ(lv->sel_focus.off, 10);
+
+        send_shift_key(tv.lv, VK_DOWN);
+        send_shift_key(tv.lv, VK_LEFT);             /* after the "a" */
+        ASSERT_EQ(lv->sel_focus.off, 18);
+        send_shift_key(tv.lv, VK_DOWN);
+        ASSERT_TRUE(lv->sel_focus.off < 20 + 4);
+
+        ASSERT_TRUE(drag_bytes(&tv, list.head, 0, 10));
+        send_shift_key(tv.lv, VK_DOWN);
+        ASSERT_TRUE(drag_bytes(&tv, list.head, 0, 19));   /* the same end */
+        send_shift_key(tv.lv, VK_DOWN);
+        ASSERT_TRUE(lv->sel_focus.off < 20 + 5);
+    }
+    view_close(&tv);
+    chat_msg_list_clear(&list);
+    TEST_END();
+}
+
 /* Shift+Left back to the anchor keeps the anchor and the keys live: one more
  * Shift+Left selects a cluster on the other side, as in an editor. */
 int test_chat_select_shift_crosses_the_anchor_win(void)
