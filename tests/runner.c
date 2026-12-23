@@ -4270,6 +4270,10 @@ int test_ai_reasoning_deepseek_foreign_cut_plain_turn_not_refused(void);
 int test_ai_conv_add_reply_records_issuer(void);
 int test_ai_moonshot_max_completion_tokens(void);
 int test_ai_stream_chunk_cut_off(void);
+int test_ai_stream_end_openai_markers(void);
+int test_ai_stream_end_anthropic_markers(void);
+int test_ai_stream_end_not_an_end(void);
+int test_ai_stream_end_round(void);
 int test_ai_moonshot_output_limit_per_model(void);
 /* test_ai_agentic_cap.c */
 int test_cap_all_quotes(void);
@@ -10292,6 +10296,10 @@ int main(void) {
     failed += test_ai_conv_add_reply_records_issuer();
     failed += test_ai_moonshot_max_completion_tokens();
     failed += test_ai_stream_chunk_cut_off();
+    failed += test_ai_stream_end_openai_markers();
+    failed += test_ai_stream_end_anthropic_markers();
+    failed += test_ai_stream_end_not_an_end();
+    failed += test_ai_stream_end_round();
     failed += test_stream_cut_off_anthropic_max_tokens();
     failed += test_ai_moonshot_output_limit_per_model();
     failed += test_cap_all_quotes();
