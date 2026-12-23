@@ -16,6 +16,7 @@
 #include "voice_ledger.h"
 #include "ai_gate.h"
 #include "dll_record.h"
+#include "test_audio_hw.h"
 
 #define TT_ROOT L"Software\\NutshellTest\\VoiceTts"
 
@@ -228,6 +229,10 @@ int test_voice_tts_start_quit_wine(void)
 int test_voice_tts_speak_events_wine(void)
 {
     TEST_BEGIN();
+    if (test_has_speaker()) {
+        printf("    SKIP: a speaker is present; this test would speak aloud\n");
+        TEST_END();
+    }
     voice_ledger_reset();
     HWND w = tt_window();
     ASSERT_TRUE(w != NULL);

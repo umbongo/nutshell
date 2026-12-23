@@ -62,3 +62,30 @@ int prt_flush(PtyResizeThrottle *t, unsigned now_ms, int *cols, int *rows)
     if (!t) return 0;
     return prt_release(t, now_ms, cols, rows);
 }
+
+static int pair_set(PtyResizeThrottle *t, int cols, int rows,
+                    const PrtPair *pair, void *ctx)
+{
+    if (!pair->term(ctx, cols, rows)) {
+        prt_init(t);
+        return 0;
+    }
+    pair->send(ctx, cols, rows);
+    return 1;
+}
+
+int prt_pair_request(PtyResizeThrottle *t, int cols, int rows, unsigned now_ms,
+                     const PrtPair *pair, void *ctx)
+{
+    return prt_request(t, cols, rows, now_ms) && pair_set(t, cols, rows, pair, ctx);
+}
+
+int prt_pair_take(PtyResizeThrottle *t, unsigned now_ms, int flush,
+                  const PrtPair *pair, void *ctx)
+{
+    int cols = 0, rows = 0;
+    if (!(flush ? prt_flush(t, now_ms, &cols, &rows)
+                : prt_take(t, now_ms, &cols, &rows)))
+        return 0;
+    return pair_set(t, cols, rows, pair, ctx);
+}

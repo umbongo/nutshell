@@ -13,7 +13,7 @@ typedef struct {
 
 #define VOICE_LANG_DEFAULT "en-GB"
 /* The Other box's cue banner (Settings uses it verbatim). */
-#define VOICE_LANG_OTHER_CUE "2-letter code or name, e.g. cy or Welsh"
+#define VOICE_LANG_OTHER_CUE "e.g. cy or Welsh"
 
 /* The listed languages; the dropdown appends "Other..." itself. */
 const VoiceLang *voice_lang_table(size_t *n);

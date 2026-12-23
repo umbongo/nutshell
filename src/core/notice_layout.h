@@ -16,8 +16,8 @@ typedef struct {
     int opening_h;             /* measured height of the opening at text_w */
     int closing_h;             /* 0 = no closing line */
     int item_count;            /* <= NOTICE_ITEMS_MAX */
-    int label_w;               /* widest bold label, measured; the dialog caps it
-                                  at 40% of text_w */
+    int label_w;               /* the label column: notice_label_col_w() */
+    int label_h[NOTICE_ITEMS_MAX]; /* measured at label_w: a long name wraps */
     int value_h[NOTICE_ITEMS_MAX]; /* measured at the value column's width */
     int has_action;
 } NoticeLayoutIn;
@@ -33,5 +33,10 @@ typedef struct {
 } NoticeLayout;
 
 void notice_layout(const NoticeLayoutIn *in, NoticeLayout *out);
+
+/* Width of the label column, from the widest label and the widest value, each
+ * measured on one line, and the gap between the columns.  The labels get 40%
+ * of text_w, and more when the values leave it; past that they wrap. */
+int notice_label_col_w(int text_w, int gap, int label_w, int value_w);
 
 #endif

@@ -10,6 +10,7 @@
 #include "run_command.h"
 #include "json_parser.h"
 #include "sse_line.h"
+#include "ai_stream_end.h"
 
 #ifdef _WIN32
 #include <stdio.h>
@@ -32,7 +33,7 @@ typedef struct {
     char provider[64];
     int tool_stop;          /* set to 1 when tool_use stop detected */
     int cut_off;            /* 1 when the provider ended the reply at its output limit */
-    int saw_end;            /* 1 once the reply's end arrived ([DONE] or a finish_reason) */
+    int saw_end;            /* 1 once the reply's end marker arrived (ai_stream_line_is_end) */
     int stream_error;       /* 1 when an in-stream {"error":...} event arrived */
     char error_msg[AI_STREAM_ERROR_MSG_MAX + 1];   /* its sanitised message */
     char finish[32];        /* finish_reason seen by a stream without tool state */
@@ -312,7 +313,7 @@ static void stream_process_line(StreamContext *ctx, const char *line, size_t len
 /* One line's JSON (after "data: "), as prepared. */
 static void stream_process_json(StreamContext *ctx, const char *json)
 {
-    if (strncmp(json, "[DONE]", 6) == 0) ctx->saw_end = 1;
+    if (ai_stream_line_is_end(json)) ctx->saw_end = 1;
     /* An in-stream error event ({"error":{"message":...}}): the stream ends
      * and the reply says why, instead of finishing silently. */
     if (strstr(json, "\"error\"") &&
@@ -367,11 +368,6 @@ static void stream_process_json(StreamContext *ctx, const char *json)
         ctx->input_tokens += chunk_input_tokens;
     if (chunk_output_tokens > 0)
         ctx->output_tokens += chunk_output_tokens;
-
-    /* The reply's end has arrived: a read failure after this is harmless. */
-    if (rc == 1 || rc == 2 || ctx->finish[0] ||
-        (ctx->tool_stream && ctx->tool_stream->finish[0]))
-        ctx->saw_end = 1;
 
     /* rc == 1 is [DONE] (no text) or a "stop" finish, whose own text is in
      * content_delta and is posted below with every other delta. */
@@ -623,7 +619,15 @@ unsigned __stdcall ai_chat_stream_thread_proc(void *raw_arg)
         int rc = ai_http_post_stream(url, req_headers, s->body, s->body_len,
                                      stream_callback, &ctx,
                                      &status, errbuf, sizeof(errbuf), &s->nc);
-        sse_line_free(&ctx.sse);   /* a half line at the end is dropped, as before */
+        /* A server may close without a newline after the end marker. A half
+         * line is still dropped; it only counts when it is a whole marker. */
+        if (ctx.sse.len > 6 && !ctx.sse.discarding) {
+            ctx.sse.buf[ctx.sse.len] = '\0';
+            if (strncmp(ctx.sse.buf, "data: ", 6) == 0 &&
+                ai_stream_line_is_end(ctx.sse.buf + 6))
+                ctx.saw_end = 1;
+        }
+        sse_line_free(&ctx.sse);
 
         /* If stream was aborted (user cancelled), discard partial results */
         if (ai_stream_aborted(s))
@@ -642,20 +646,21 @@ unsigned __stdcall ai_chat_stream_thread_proc(void *raw_arg)
             goto out;
         }
 
-        /* A read failure after the reply's end ([DONE] or a finish_reason)
-         * lost nothing: the round arrived whole, so it ends cleanly. */
-        int lost_after_end = rc != 0 && status >= 200 && status < 300 &&
-                             ctx.saw_end;
-        if (lost_after_end)
+        /* The reply is whole only if its end marker arrived: a clean close
+         * without one is a lost connection too. A read failure after the
+         * marker lost nothing, so the round ends cleanly. */
+        const AiRoundEnd ended = ai_stream_round_end(rc, status, ctx.saw_end);
+        if (ended == AI_ROUND_OK_READ_FAILED)
             DLOG(DLOG_AI, DLOG_INFO, 0, "stream.read_failed_after_end",
                  "stream=%u iter=%d status=%d", stream_id, agentic.loop_iter,
                  status);
 
-        if ((rc != 0 && !lost_after_end) || status < 200 || status >= 300) {
+        if (ended == AI_ROUND_LOST || ended == AI_ROUND_FAILED) {
             char msg[1024];
-            if (rc != 0 && status >= 200 && status < 300 && errbuf[0])
-                /* The body broke after a 200: the text says so itself. */
-                snprintf(msg, sizeof(msg), "%s", errbuf);
+            if (ended == AI_ROUND_LOST)
+                /* A broken body says why itself; a clean close does not. */
+                snprintf(msg, sizeof(msg), "%s",
+                         errbuf[0] ? errbuf : "connection lost during reply");
             else if (errbuf[0])
                 snprintf(msg, sizeof(msg), "HTTP %d: %s", status, errbuf);
             else
@@ -663,7 +668,7 @@ unsigned __stdcall ai_chat_stream_thread_proc(void *raw_arg)
             stream_failed = 1;
             DLOG(DLOG_AI, DLOG_WARN, 0, "stream.error",
                  "stream=%u class=%s status=%d ms=%llu", stream_id,
-                 (rc != 0 && status >= 200 && status < 300) ? "connection_lost"
+                 ended == AI_ROUND_LOST ? "connection_lost"
                      : rc != 0 ? "transport" : "http", status,
                  (unsigned long long)(GetTickCount64() - t_stream));
             /* A provider that refused the request over its tools: the error

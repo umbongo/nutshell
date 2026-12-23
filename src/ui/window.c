@@ -172,6 +172,9 @@ static DWORD    g_last_wm_paint_tick = 0; /* GetTickCount() at the last WM_PAINT
  * password and the device asked for one: wParam is the Session*, lParam the
  * transport's serial. The handler re-resolves both before it answers. */
 #define WM_TELNET_PASSWORD      (WM_USER + 7)
+/* A fixed notice raised where a modal loop must not run (the poll tick, a
+ * shell being started): wParam is the NoticeMsgId, lParam its heap text. */
+#define WM_NOTICE_LATER         (WM_USER + 11)
 /* One-shot timer that puts the window title back after Mark Issue's flash. */
 #define IDT_ISSUE_TITLE         5
 /* One-shot timer for a right-click paste held for its set time. */
@@ -263,6 +266,7 @@ typedef struct Session {
      * 5.2): prt_init() in create_session() and again wherever a transport is
      * published, so no connection inherits the last one's state. */
     PtyResizeThrottle resize_thr;
+    const char *resize_why;           /* why= of the size resize_thr holds */
     struct Session *next;
 } Session;
 
@@ -670,6 +674,7 @@ const ThemeTokens *ns_tokens(void) { return &g_tokens; }
 
 static void update_scrollbar(HWND hwnd); /* forward declaration */
 static void paste_cancel(void);          /* forward declaration */
+static void notice_later(HWND hwnd, NoticeMsgId id, const char *text); /* forward declaration */
 static HMENU create_app_menu(void);      /* forward declaration */
 static void on_ai_clicked(void);         /* forward declaration */
 static void ai_feature_on(HWND hwnd);    /* forward declaration */
@@ -691,6 +696,14 @@ static int g_ai_anim_from = 0;        /* animation start width (for close: curre
 static int g_ai_caret_due = 0;        /* 1: scroll the message box to its caret after the slide */
 static int g_ai_splitter_dragging = 0;
 static int g_ai_reopen_after_connect = 0; /* reopen AI panel after first session connects */
+
+/* The width the docked panel takes from a client area this wide, 0 when it
+ * takes none (closed, or floating). */
+static int docked_panel_width(int client_w)
+{
+    if (!g_ai_docked || !g_hwndAiChat || !IsWindowVisible(g_hwndAiChat)) return 0;
+    return ai_dock_shown_width(g_ai_panel_width, client_w);
+}
 
 /* ---- Acorn watermark state ---- */
 static ULONG_PTR g_gdip_token = 0;
@@ -868,16 +881,76 @@ static void session_send_resize(Session *s, int cols, int rows)
     }
 }
 
-/* Send the size the throttle held, once its interval has passed (flush: at
- * once). */
-static void session_take_resize(Session *s, int flush)
+/* Reflow the terminal to a new grid. False when it could not allocate: it
+ * keeps its old size, and so must the far end. */
+static bool session_resize_term(Session *s, int cols, int rows, const char *why)
 {
-    int cols = 0, rows = 0;
+    if (!term_resize_why(s->term, rows, cols, why ? why : "size")) return false;
+    term_mark_all_dirty(s->term);
+    if (s == g_active_session) dispbuf_resize(&g_renderer.dispbuf, rows, cols);
+    return true;
+}
+
+/* A local shell changes size: the terminal and ConPTY together. ConPTY
+ * answers with a repaint of its whole screen, one line feed per row, so a
+ * repaint drawn for more rows than the terminal has by then scrolls lines into
+ * the scrollback a second time. What has already arrived is therefore read
+ * first, at the size it was drawn for (the poll tick may not run during a
+ * window drag). */
+typedef struct { Session *s; const char *edge; } LocalResize;
+
+static int local_resize_term(void *ctx, int cols, int rows)
+{
+    Session *s = ((const LocalResize *)ctx)->s;
+    if (cols == s->term->cols && rows == s->term->rows) return 1;
+    if (s->io.poll && s->io.poll(s->io.ctx, s->term, s->session_log) > 0)
+        s->last_recv_tick = GetTickCount();
+    return session_resize_term(s, cols, rows, s->resize_why);
+}
+
+static void local_resize_send(void *ctx, int cols, int rows)
+{
+    const LocalResize *lr = ctx;
+    session_resize_now(lr->s, cols, rows, lr->edge);
+}
+
+static const PrtPair k_local_resize = { local_resize_term, local_resize_send };
+
+/* Give a session the grid that fits the window. A local shell's terminal
+ * takes it at the throttle's pace, the last size always; any other at once. */
+static void session_fit_grid(Session *s, int cols, int rows, const char *why)
+{
+    const bool same = (cols == s->term->cols && rows == s->term->rows);
+    if (s->io.kind == SESSION_LOCAL && s->io.ctx && s->io.resize) {
+        if (same && !s->resize_thr.sent_once) return;
+        s->resize_why = why;
+        LocalResize lr = { s, "lead" };
+        (void)prt_pair_request(&s->resize_thr, cols, rows,
+                               (unsigned)GetTickCount(), &k_local_resize, &lr);
+    } else if (!same && session_resize_term(s, cols, rows, why)) {
+        session_send_resize(s, cols, rows);
+    }
+}
+
+/* Take the size the throttle held, once its interval has passed (flush: at
+ * once). */
+static void session_take_resize(HWND hwnd, Session *s, int flush)
+{
     if (!s || !s->io.ctx || !s->io.resize) return;
     unsigned now = (unsigned)GetTickCount();
-    if (flush ? prt_flush(&s->resize_thr, now, &cols, &rows)
-              : prt_take(&s->resize_thr, now, &cols, &rows))
-        session_resize_now(s, cols, rows, flush ? "flush" : "trail");
+    if (s->io.kind != SESSION_LOCAL) {
+        int cols = 0, rows = 0;
+        if (flush ? prt_flush(&s->resize_thr, now, &cols, &rows)
+                  : prt_take(&s->resize_thr, now, &cols, &rows))
+            session_resize_now(s, cols, rows, flush ? "flush" : "trail");
+        return;
+    }
+    LocalResize lr = { s, flush ? "flush" : "trail" };
+    if (prt_pair_take(&s->resize_thr, now, flush, &k_local_resize, &lr) &&
+        s == g_active_session) {
+        InvalidateRect(hwnd, NULL, FALSE);   /* the gutters moved too */
+        update_scrollbar(hwnd);
+    }
 }
 
 /* Why the next WM_SIZE resizes the terminal, for the term.resize log line
@@ -910,9 +983,7 @@ static void sync_session_grid(HWND hwnd, Session *s)
      * SIZE_MINIMIZED note in WM_SIZE). */
     RECT rc;
     GetClientRect(hwnd, &rc);
-    int ai_w = 0;
-    if (g_ai_docked && g_hwndAiChat && IsWindowVisible(g_hwndAiChat))
-        ai_w = g_ai_panel_width;
+    const int ai_w = docked_panel_width(rc.right);
     int rows, cols;
     if (!ai_dock_terminal_grid(rc.right, rc.bottom, g_tab_height,
                                ai_w, CSB_WIDTH, g_left_margin,
@@ -920,19 +991,14 @@ static void sync_session_grid(HWND hwnd, Session *s)
                                &rows, &cols))
         return;
 
-    if (cols != s->term->cols || rows != s->term->rows) {
+    if (cols != s->term->cols || rows != s->term->rows)
         DLOG(DLOG_RENDER, DLOG_TRACE, s->log_id, "grid.sync",
              "rows_before=%d rows=%d cols_before=%d cols=%d client_w=%ld client_h=%ld",
              s->term->rows, rows, s->term->cols, cols, (long)rc.right, (long)rc.bottom);
-        /* A resize that could not allocate leaves the terminal at its old
-         * size: the display buffer and the remote end keep it too, and the
-         * next grid sync tries again. */
-        if (term_resize_why(s->term, rows, cols, "sync")) {
-            term_mark_all_dirty(s->term);
-            dispbuf_resize(&g_renderer.dispbuf, rows, cols);
-            session_send_resize(s, cols, rows);
-        }
-    }
+    /* A resize that could not allocate leaves the terminal at its old size:
+     * the display buffer and the remote end keep it too, and the next grid
+     * sync tries again. */
+    session_fit_grid(s, cols, rows, "sync");
 }
 
 /* Paint cooldown: cap repaints at ~60fps to prevent thrashing on heavy output */
@@ -1302,6 +1368,7 @@ static Session *create_session(int rows, int cols) {
     memset(&s->io, 0, sizeof(s->io));
     memset(&s->sel, 0, sizeof(s->sel));   /* xmalloc() does not zero */
     prt_init(&s->resize_thr);
+    s->resize_why = NULL;
     s->session_log = NULL;
     s->conn_state = CONN_IDLE;
     s->conn_job = NULL;
@@ -1386,6 +1453,11 @@ static void session_close_io(Session *s)
     /* A reply owed to the dead host must not reach the next connection. */
     if (s->term) term_drop_reply(s->term);
     mouse_tracker_forget(&s->mouse);
+    /* A size still held for a local shell: the terminal takes it alone. */
+    int held_cols = 0, held_rows = 0;
+    if (s->term && s->io.kind == SESSION_LOCAL &&
+        prt_flush(&s->resize_thr, (unsigned)GetTickCount(), &held_cols, &held_rows))
+        (void)session_resize_term(s, held_cols, held_rows, s->resize_why);
     if (!g_active_session || g_active_session == s || g_active_session->mouse.buttons_down == 0)
         mouse_release_capture(g_hwndTabs ? GetParent(g_hwndTabs) : NULL, s);
     if (s->io.ctx && s->io.close) {
@@ -1674,12 +1746,20 @@ static FILE *open_session_log(Session *s, const char *name, const char *hostname
     FILE *f = fopen(path, "ab");
     if (!f) {
         /* Say so on the tab's own screen (a modal notice at connect would
-         * stall the connect): the indicator stays off and the line says why. */
+         * stall the connect): the indicator stays off and the line says why.
+         * Not in a local shell's tab: ConPTY clears the screen as it starts,
+         * and a line it did not write is overwritten by its next repaint. The
+         * shell is running by now, so there the notice of File > Start Logging
+         * says it. */
         const int open_err = errno;
         const char *why = open_err ? strerror(open_err) : "unknown error";
         DLOG(DLOG_GENERAL, DLOG_WARN, s ? s->log_id : 0u, "log.open.fail",
              "err=%d", open_err);
-        if (s && s->term) {
+        if (s && s->io.kind == SESSION_LOCAL) {
+            char text[768];
+            (void)log_open_error_text(path, open_err, text, sizeof(text));
+            notice_later(GetParent(g_hwndTabs), NOTICE_MSG_LOG_START_FAILED, text);
+        } else if (s && s->term) {
             char line[MAX_PATH + 160];
             int n = snprintf(line, sizeof(line),
                              "\r\n\x1b[33mLogging was not started: could not "
@@ -2565,9 +2645,7 @@ done:
 static void on_session_connect(const Profile *info) {
     RECT rc;
     GetClientRect(GetParent(g_hwndTabs), &rc);
-    int ai_w = 0;
-    if (g_ai_docked && g_hwndAiChat && IsWindowVisible(g_hwndAiChat))
-        ai_w = g_ai_panel_width;
+    const int ai_w = docked_panel_width(rc.right);
     int term_w = ai_dock_terminal_width(rc.right, ai_w, CSB_WIDTH, g_left_margin);
     int term_h = rc.bottom - g_tab_height;
     if (term_h < 1) term_h = 1;
@@ -2831,7 +2909,9 @@ static void on_settings_clicked(void) {
  * Animates from the current panel width to target_w. */
 static void start_ai_panel_anim(HWND hwnd, int target_w)
 {
-    g_ai_anim_from = g_ai_panel_width;
+    RECT rc;
+    GetClientRect(hwnd, &rc);
+    g_ai_anim_from = ai_dock_shown_width(g_ai_panel_width, rc.right);
     g_ai_target_width = target_w;
     ns_anim_list_add(&g_anim_list, ANIM_ID_AI_DOCK,
                       (unsigned long)GetTickCount(), MOTION_BASE);
@@ -3275,24 +3355,19 @@ static void on_ai_clicked(void) {
 static void on_ai_dock_toggle(HWND hwnd) {
     g_ai_docked = !g_ai_docked;
 
-    /* Close current AI window (saves state via WM_DESTROY); a message still
-     * being typed goes over to the new one. Voice ends first: a conversation
-     * takes its unfinished words out of the box, and the draft must not hold
-     * them. */
+    /* The panel itself goes over: a reply being written, its thinking, the
+     * zoom and a half-typed message go with it. Speech and recording end. */
     voice_on_deactivate();
     voice_on_panel_closed();
-    AiChatDraft draft;
-    ai_chat_take_draft(g_hwndAiChat, &draft);
-    if (g_hwndAiChat && IsWindow(g_hwndAiChat)) {
-        ai_chat_close(g_hwndAiChat);
-        g_hwndAiChat = NULL;
-    }
+    if (g_hwndAiChat && IsWindow(g_hwndAiChat))
+        ai_chat_set_docked(g_hwndAiChat, hwnd, g_ai_docked,
+                           g_config->settings.ai_font);
     g_ai_panel_width = 0;
     relayout_main(hwnd);
 
-    /* Reopen in new mode */
+    /* Show it (or make it) in the new mode */
     on_ai_clicked();
-    ai_chat_put_draft(g_hwndAiChat, &draft);
+    ai_chat_focus_input(g_hwndAiChat);
     /* Sliding in re-wraps the box at every width on the way. */
     g_ai_caret_due = g_ai_docked;
 }
@@ -3589,6 +3664,26 @@ static void paste_cancel(void)
         g_paste.sent      = 0;
         g_paste.total     = 0;
     }
+}
+
+/* Raise a fixed notice once the current message is done with. */
+static void notice_later(HWND hwnd, NoticeMsgId id, const char *text)
+{
+    char *copy = _strdup(text);
+    if (copy && !PostMessage(hwnd, WM_NOTICE_LATER, (WPARAM)id, (LPARAM)copy)) free(copy);
+}
+
+/* The transport of a session is gone. A paste still being sent to it ends
+ * here and the user is told how much went: the caller is the poll tick, so
+ * the notice waits. A tab the user closes calls paste_cancel() instead. */
+static void paste_connection_lost(const Session *s)
+{
+    if (!g_paste.buf || g_paste.io_ctx != s->io.ctx) return;
+    char why[256];
+    (void)paste_stopped_text(g_paste.sent, g_paste.total, why, sizeof(why));
+    HWND owner = g_paste.hwnd;
+    paste_cancel();
+    notice_later(owner, NOTICE_MSG_PASTE_STOPPED, why);
 }
 
 /* Called when paste completes naturally — sends bracket-close if needed, then cleans up */
@@ -4207,6 +4302,23 @@ static void about_place_button(HWND hwnd)
                lay.button.w, lay.button.h, TRUE);
 }
 
+/* Size the window so that its client area is exactly the layout at its DPI,
+ * keeping it centred where `at` (its current or suggested rectangle) is.
+ * AdjustWindowRectEx sizes the caption at the system DPI, so the difference is
+ * measured on the window itself. */
+static void about_fit(HWND hwnd, const RECT *at)
+{
+    AboutLayout lay;
+    about_compute_layout(&lay, get_window_dpi(hwnd));
+    RECT cr, outer;
+    GetClientRect(hwnd, &cr);
+    GetWindowRect(hwnd, &outer);
+    int w = lay.client_w + (int)((outer.right - outer.left) - cr.right);
+    int h = lay.client_h + (int)((outer.bottom - outer.top) - cr.bottom);
+    int x = (int)at->left + ((int)(at->right - at->left) - w) / 2;
+    SetWindowPos(hwnd, NULL, x, at->top, w, h, SWP_NOZORDER | SWP_NOACTIVATE);
+}
+
 static LRESULT CALLBACK AboutDlgProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam) {
     switch (msg) {
         case WM_CREATE: {
@@ -4228,6 +4340,23 @@ static LRESULT CALLBACK AboutDlgProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM 
         case WM_SIZE:
             about_place_button(hwnd);
             return 0;
+        case WM_DPICHANGED: {
+            /* Moved to a monitor with another scale. */
+            const RECT *sug = (const RECT *)lParam;
+            HWND hBtn = GetDlgItem(hwnd, IDOK);
+            HFONT font = ns_font(FONT_BODY, (int)HIWORD(wParam));
+            if (hBtn && font)
+                SendMessage(hBtn, WM_SETFONT, (WPARAM)font, TRUE);
+            /* Onto the new monitor first, so the frame is measured at its
+             * scale. */
+            SetWindowPos(hwnd, NULL, sug->left, sug->top,
+                         sug->right - sug->left, sug->bottom - sug->top,
+                         SWP_NOZORDER | SWP_NOACTIVATE);
+            about_fit(hwnd, sug);
+            about_place_button(hwnd);
+            InvalidateRect(hwnd, NULL, TRUE);
+            return 0;
+        }
         case WM_PAINT: {
             PAINTSTRUCT ps;
             HDC hdc = BeginPaint(hwnd, &ps);
@@ -4331,21 +4460,9 @@ static void show_about_dialog(HWND parent) {
         parent, NULL, g_hInst, NULL);
     if (!dlg) return;
 
-    /* AdjustWindowRectEx sizes the caption at the system DPI; on a
-     * per-monitor-DPI window that can be off by a few pixels, so trim the
-     * window until the client area is exactly the computed layout. */
-    {
-        RECT cr, outer;
-        GetClientRect(dlg, &cr);
-        GetWindowRect(dlg, &outer);
-        int dw = lay.client_w - cr.right;
-        int dh = lay.client_h - cr.bottom;
-        if (dw != 0 || dh != 0)
-            SetWindowPos(dlg, NULL, x - dw / 2, y,
-                         (outer.right - outer.left) + dw,
-                         (outer.bottom - outer.top) + dh,
-                         SWP_NOZORDER | SWP_NOACTIVATE);
-    }
+    /* Trim to the computed layout (see about_fit). */
+    RECT at = { x, y, x + dlgW, y + dlgH };
+    about_fit(dlg, &at);
 
     EnableWindow(parent, FALSE);
 
@@ -5996,7 +6113,7 @@ static LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lPara
                 Session *s = g_session_list;
                 while (s) {
                     if (s->io.ctx && s->conn_state == CONN_IDLE) {
-                        session_take_resize(s, 0);
+                        session_take_resize(hwnd, s, 0);
                         int poll_rc = s->io.poll(s->io.ctx, s->term,
                                                       s->session_log);
                         session_send_reply(s);
@@ -6130,8 +6247,7 @@ static LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lPara
                                 }
                                 if (iev == INPUT_STALL_TIMEOUT) {
                                     s->term->full_redraw_needed = true;
-                                    if (g_paste.io_ctx == s->io.ctx)
-                                        paste_cancel();
+                                    paste_connection_lost(s);
                                     DLOG(DLOG_SSH, DLOG_WARN, s->log_id, "ssh.timeout.input",
                                          "silent_ms=%lu", silent_ms);
                                     term_say(s->term,
@@ -6185,8 +6301,7 @@ static LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lPara
                                                            s->last_socket_data_tick,
                                                            NETWORK_FAILURE_TIMEOUT_MS)) {
                                 s->term->full_redraw_needed = true;
-                                if (g_paste.io_ctx == s->io.ctx)
-                                    paste_cancel();
+                                paste_connection_lost(s);
                                 DLOG(DLOG_SSH, DLOG_WARN, s->log_id, "ssh.timeout.network",
                                      "silent_ms=%lu", (unsigned long)(now_tick - s->last_socket_data_tick));
                                 term_say(s->term,
@@ -6212,8 +6327,7 @@ static LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lPara
                                 if (n < 0) n = 0;
                                 if (n > (int)sizeof(banner)) n = (int)sizeof(banner) - 1;
                                 s->term->full_redraw_needed = true;
-                                if (g_paste.io_ctx == s->io.ctx)
-                                    paste_cancel();
+                                paste_connection_lost(s);
                                 DLOG(DLOG_SSH, DLOG_INFO, s->log_id, "ssh.timeout.idle", "mins=%d",
                                      g_config->settings.ssh_user_idle_timeout_mins);
                                 term_say(s->term, banner, (size_t)n);
@@ -6231,8 +6345,7 @@ static LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lPara
                              * gone, so say so now rather than leaving the tab
                              * connected until the network rail times out. */
                             s->term->full_redraw_needed = true;
-                            if (g_paste.io_ctx == s->io.ctx)
-                                paste_cancel();
+                            paste_connection_lost(s);
                             DLOG(DLOG_SSH, DLOG_WARN, s->log_id, "ssh.connection_lost",
                                  "kind=%s", session_kind_name(s->io.kind));
                             term_say(s->term, "\r\n[Connection lost]\r\n", 21);
@@ -6251,8 +6364,7 @@ static LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lPara
                              * the transport poll, so force a full display-buffer
                              * invalidation before handling the disconnect. */
                             s->term->full_redraw_needed = true;
-                            if (g_paste.io_ctx == s->io.ctx)
-                                paste_cancel();
+                            paste_connection_lost(s);
                             DLOG(s->io.kind == SESSION_LOCAL ? DLOG_SHELL : DLOG_SSH, DLOG_INFO,
                                  s->log_id, "session.eof", "kind=%s",
                                  session_kind_name(s->io.kind));
@@ -6497,6 +6609,16 @@ static LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lPara
         case WM_OPEN_DEMO_NOTICE:
             show_demo_notice(hwnd, (int)wParam);
             return 0;
+
+        case WM_NOTICE_LATER: {
+            char *text = (char *)lParam;
+            /* Under an open dialog the notice belongs to the dialog, or it
+             * would open behind it. */
+            HWND over = IsWindowEnabled(hwnd) ? hwnd : GetLastActivePopup(hwnd);
+            (void)notice_dlg_msg(over, (NoticeMsgId)wParam, text, g_theme);
+            free(text);
+            return 0;
+        }
 
         case WM_TELNET_PASSWORD: {
             Session *s = g_session_list;
@@ -7037,10 +7159,12 @@ static LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lPara
 
         case WM_EXITSIZEMOVE: {
             /* The drag is over: send any size the throttle still holds, then
-             * let DefWindowProc finish the modal loop as before. */
+             * let DefWindowProc finish the modal loop as before. A local
+             * shell's waits for the poll tick: ConPTY may still be repainting
+             * for the size before it (local_resize_term). */
             for (Session *fs = g_session_list; fs; fs = fs->next) {
-                if (fs->io.ctx && fs->conn_state == CONN_IDLE)
-                    session_take_resize(fs, 1);
+                if (fs->io.ctx && fs->conn_state == CONN_IDLE && fs->io.kind != SESSION_LOCAL)
+                    session_take_resize(hwnd, fs, 1);
             }
             break;
         }
@@ -7068,12 +7192,8 @@ static LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lPara
             int height = HIWORD(lParam);
 
             /* Docked AI panel — leave a splitter gap between terminal and panel */
-            int ai_w = 0;
+            const int ai_w = docked_panel_width(width);
             if (g_ai_docked && g_hwndAiChat && IsWindowVisible(g_hwndAiChat)) {
-                ai_w = g_ai_panel_width;
-                /* Clamp to max if window was resized smaller */
-                if (ai_w > width * AI_DOCK_MAX_PCT / 100)
-                    ai_w = width * AI_DOCK_MAX_PCT / 100;
                 int splitter = AI_DOCK_SPLITTER_W;
                 SetWindowPos(g_hwndAiChat, NULL,
                     width - ai_w + splitter, g_tab_height,
@@ -7103,18 +7223,9 @@ static LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lPara
                 ai_dock_terminal_grid(width, height, g_tab_height,
                                       ai_w, CSB_WIDTH, g_left_margin,
                                       g_renderer.charWidth, g_renderer.charHeight,
-                                      &rows, &cols)) {
-                if (cols != g_active_session->term->cols || rows != g_active_session->term->rows) {
-                    /* False: the terminal kept its old size (see the grid
-                     * sync above); the next WM_SIZE tries again. */
-                    if (term_resize_why(g_active_session->term, rows, cols,
-                                        g_size_why ? g_size_why : "size")) {
-                        term_mark_all_dirty(g_active_session->term);
-                        dispbuf_resize(&g_renderer.dispbuf, rows, cols);
-                        session_send_resize(g_active_session, cols, rows);
-                    }
-                }
-            }
+                                      &rows, &cols))
+                session_fit_grid(g_active_session, cols, rows,
+                                 g_size_why ? g_size_why : "size");
             /* Always repaint the full window on resize so gutter areas
              * (below/right of the character grid) get filled with the
              * background colour instead of showing GDI artifacts. */
@@ -7197,11 +7308,9 @@ static LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lPara
             g_last_wm_paint_tick = GetTickCount();
 
             /* Determine terminal area right edge (excludes docked AI panel) */
-            int ai_w = 0;
-            if (g_ai_docked && g_hwndAiChat && IsWindowVisible(g_hwndAiChat))
-                ai_w = g_ai_panel_width;
             RECT client;
             GetClientRect(hwnd, &client);
+            const int ai_w = docked_panel_width(client.right);
             int term_right_edge = client.right - ai_w;
 
             if (g_active_session && g_active_session->term) {
@@ -7623,7 +7732,7 @@ static LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lPara
                 ScreenToClient(hwnd, &pt);
                 RECT crc;
                 GetClientRect(hwnd, &crc);
-                int splitter_x = crc.right - g_ai_panel_width;
+                int splitter_x = crc.right - ai_dock_shown_width(g_ai_panel_width, crc.right);
                 if (ai_dock_splitter_hit(pt.x, splitter_x,
                                           AI_DOCK_SPLITTER_W,
                                           AI_DOCK_SPLITTER_PAD,
@@ -7646,7 +7755,7 @@ static LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lPara
             if (g_ai_docked && g_ai_panel_width > 0 && g_hwndAiChat) {
                 RECT crc;
                 GetClientRect(hwnd, &crc);
-                int splitter_x = crc.right - g_ai_panel_width;
+                int splitter_x = crc.right - ai_dock_shown_width(g_ai_panel_width, crc.right);
                 if (ai_dock_splitter_hit(mx, splitter_x,
                                           AI_DOCK_SPLITTER_W,
                                           AI_DOCK_SPLITTER_PAD,
@@ -7700,7 +7809,7 @@ static LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lPara
             if (g_ai_docked && g_ai_panel_width > 0 && g_hwndAiChat) {
                 RECT crc;
                 GetClientRect(hwnd, &crc);
-                int splitter_x = crc.right - g_ai_panel_width;
+                int splitter_x = crc.right - ai_dock_shown_width(g_ai_panel_width, crc.right);
                 if (ai_dock_splitter_hit(mx, splitter_x,
                                           AI_DOCK_SPLITTER_W,
                                           AI_DOCK_SPLITTER_PAD,

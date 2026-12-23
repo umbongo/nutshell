@@ -790,6 +790,27 @@ static void hide_ctrl(const SettingsCtrl *c)
     if (c->hExtra2) ShowWindow(c->hExtra2, SW_HIDE);
 }
 
+/* Move the two rect tools (the controls that can be disabled) to their
+ * rows; an empty rect while the row is hidden. */
+static void move_rect_tips(SettingsDlgData *d)
+{
+    if (d->hTip) {
+        static const int k_rect_tools[] = { IDC_AUTOCONNECT_COMBO,
+                                            IDC_DBG_RECORDER_LEVEL };
+        for (size_t i = 0; i < sizeof(k_rect_tools) / sizeof(k_rect_tools[0]); i++) {
+            HWND hc = GetDlgItem(d->hPage, k_rect_tools[i]);
+            if (hc && (GetWindowLongA(hc, GWL_STYLE) & WS_VISIBLE) != 0) {
+                RECT rc;
+                GetWindowRect(hc, &rc);
+                MapWindowPoints(NULL, d->hPage, (POINT *)&rc, 2);
+                ns_tip_move_rect(d->hTip, d->hPage, (UINT_PTR)k_rect_tools[i], &rc);
+            } else {
+                ns_tip_move_rect(d->hTip, d->hPage, (UINT_PTR)k_rect_tools[i], NULL);
+            }
+        }
+    }
+}
+
 /* The current page: builds its rows from its table (settings_pages.c), sizes the captions
  * to their text, lets the System instructions box take the leftover height,
  * and positions every control by its row's geometry. */
@@ -961,23 +982,7 @@ static void relayout_page(SettingsDlgData *d, const SettingsMetrics *m,
         InvalidateRect(d->hPage, NULL, TRUE);   /* the rules are painted on the background */
     }
 
-    /* Move the two rect tools (the controls that can be disabled) to their
-     * rows; an empty rect while the row is hidden. */
-    if (d->hTip) {
-        static const int k_rect_tools[] = { IDC_AUTOCONNECT_COMBO,
-                                            IDC_DBG_RECORDER_LEVEL };
-        for (size_t i = 0; i < sizeof(k_rect_tools) / sizeof(k_rect_tools[0]); i++) {
-            HWND hc = GetDlgItem(d->hPage, k_rect_tools[i]);
-            if (hc && (GetWindowLongA(hc, GWL_STYLE) & WS_VISIBLE) != 0) {
-                RECT rc;
-                GetWindowRect(hc, &rc);
-                MapWindowPoints(NULL, d->hPage, (POINT *)&rc, 2);
-                ns_tip_move_rect(d->hTip, d->hPage, (UINT_PTR)k_rect_tools[i], &rc);
-            } else {
-                ns_tip_move_rect(d->hTip, d->hPage, (UINT_PTR)k_rect_tools[i], NULL);
-            }
-        }
-    }
+    move_rect_tips(d);
 
     /* Reposition the AI notes scrollbar flush against the notes edit. */
     {
@@ -1037,6 +1042,42 @@ static void relayout(HWND hwnd, SettingsDlgData *d)
                  SWP_NOZORDER | SWP_NOACTIVATE);
 
     relayout_page(d, &m, page_w, content.h);
+}
+
+/* The page was scrolled from `old` to d->scroll. Scrolling only moves what
+ * relayout() placed: no measuring and no resizing (which would reset the combo
+ * boxes), so a step is cheap. The page is painted before returning, because a
+ * thumb drag sends moves faster than WM_PAINT would otherwise get a turn. */
+static void page_scrolled(SettingsDlgData *d, int old)
+{
+    d->scroll = settings_scroll_clamp(d->scroll,
+                                      settings_scroll_max(d->view_h, d->page_h));
+    csb_set_pos(d->hPageScroll, d->scroll);
+    const int dy = old - d->scroll;
+    if (dy == 0) return;
+    if (d->tip_focus && d->scroll != d->tip_scroll) help_pop_hide(d);
+
+    /* Only what is shown: the other pages' controls (hidden) are placed by the
+     * relayout() that shows them. One deferred batch: moving them one at a time
+     * costs far more. */
+    HDWP batch = BeginDeferWindowPos(MAX_SETTINGS_CTRLS);
+    for (HWND h = GetWindow(d->hPage, GW_CHILD); h && batch;
+         h = GetWindow(h, GW_HWNDNEXT)) {
+        if (h == d->hPageScroll || !(GetWindowLongA(h, GWL_STYLE) & WS_VISIBLE))
+            continue;
+        RECT rc;
+        GetWindowRect(h, &rc);
+        MapWindowPoints(NULL, d->hPage, (POINT *)&rc, 2);
+        batch = DeferWindowPos(batch, h, NULL, rc.left, rc.top + dy, 0, 0,
+                               SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE |
+                               SWP_NOREDRAW | SWP_NOCOPYBITS);
+    }
+    if (batch) EndDeferWindowPos(batch);
+    for (int i = 0; i < d->n_rules; i++) d->rules[i].y += dy;
+    move_rect_tips(d);
+    RedrawWindow(d->hPage, NULL, NULL,
+                 RDW_INVALIDATE | RDW_ERASE | RDW_FRAME | RDW_ALLCHILDREN |
+                 RDW_UPDATENOW);
 }
 
 void caption_set_textw(SettingsDlgData *d, HWND h, const WCHAR *text)
@@ -2127,6 +2168,7 @@ static LRESULT CALLBACK SettingsPageProc(HWND hwnd, UINT umsg,
                 GetClientRect(hwnd, &rc);
                 SettingsMetrics m;
                 settings_metrics_init(&m, d->dpi);
+                const int before = d->scroll;
                 switch (code) {
                 case SB_LINEUP:      d->scroll -= m.form_field_h; break;
                 case SB_LINEDOWN:    d->scroll += m.form_field_h; break;
@@ -2139,7 +2181,7 @@ static LRESULT CALLBACK SettingsPageProc(HWND hwnd, UINT umsg,
                 case SB_TOP:         d->scroll = 0;          break;
                 case SB_BOTTOM:      d->scroll = 0x7FFFFFFF; break;
                 }
-                relayout(GetParent(hwnd), d);
+                page_scrolled(d, before);
                 return 0;
             }
         }
@@ -2161,8 +2203,9 @@ static LRESULT CALLBACK SettingsPageProc(HWND hwnd, UINT umsg,
                 settings_metrics_init(&m, d->dpi);
                 int zdelta = GET_WHEEL_DELTA_WPARAM(wParam);
                 int notches = zdelta / WHEEL_DELTA;
+                const int before = d->scroll;
                 d->scroll -= notches * 3 * m.form_field_h;
-                relayout(GetParent(hwnd), d);
+                page_scrolled(d, before);
             }
             return 0;
         }

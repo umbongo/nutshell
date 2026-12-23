@@ -187,3 +187,37 @@ int test_notice_layout_title_row_follows_measured_height(void)
     ASSERT_TRUE(b.client_h < a.client_h);
     TEST_END();
 }
+
+/* The label column: 40% of the text width at most, unless the values are short
+ * enough to leave the labels more, when they get what they need. */
+int test_notice_layout_label_column_gives_labels_room(void)
+{
+    TEST_BEGIN();
+    /* short labels: as wide as the widest */
+    ASSERT_EQ(notice_label_col_w(400, 8, 100, 30), 100);
+    /* long labels, short values: the labels show whole */
+    ASSERT_EQ(notice_label_col_w(400, 8, 220, 30), 220);
+    /* more than the values leave: what they leave */
+    ASSERT_EQ(notice_label_col_w(400, 8, 380, 30), 400 - 8 - 30);
+    /* long values: back to 40% (the labels wrap) */
+    ASSERT_EQ(notice_label_col_w(400, 8, 220, 900), 160);
+    /* values in between: they stay on one line and the labels take the rest */
+    ASSERT_EQ(notice_label_col_w(400, 8, 300, 150), 400 - 8 - 150);
+    TEST_END();
+}
+
+/* A row is as tall as the taller of its wrapped label and its value. */
+int test_notice_layout_wrapped_label_makes_its_row_taller(void)
+{
+    TEST_BEGIN();
+    NoticeLayoutIn in;
+    NoticeLayout L;
+    mk_in(&in, 96, 2, 0);
+    in.label_h[0] = 54;
+    notice_layout(&in, &L);
+    ASSERT_EQ(L.label[0].h, 54);
+    ASSERT_EQ(L.value[0].h, 54);
+    ASSERT_TRUE(L.label[1].y >= L.label[0].y + 54);
+    TEST_END();
+}
+

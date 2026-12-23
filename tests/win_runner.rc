@@ -1,0 +1,3 @@
+// The wintest runner's manifest. Without Common-Controls 6 the runner does
+// not start on Windows.
+1 24 "win_runner.manifest"

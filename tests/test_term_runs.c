@@ -324,3 +324,75 @@ int test_runs_overhang_refused_c1_mark_cont(void) {
     term_free(t);
     TEST_END();
 }
+
+/* Conjoining jamo reach the terminal as a wide consonant with marks. The run
+ * draws the syllable they spell; the cell keeps the jamo, so a copy gives
+ * back what the host sent. */
+int test_runs_jamo_drawn_as_syllable(void) {
+    TEST_BEGIN();
+    Terminal *t = mk(6, "\xE1\x84\x92\xE1\x85\xA1\xE1\x86\xAB" "|");   /* 1112 1161 11AB */
+    TermRunStyle st[MAXC]; styles_init(st, 6);
+    TermRun *o = run();
+    ASSERT_TRUE(term_run_next(row0(t), 6, 0, 6, CW, st, o));
+    ASSERT_EQ(o->text[0], 0xD55C);
+    ASSERT_EQ(o->dx[0], 20);
+    ASSERT_EQ(o->units[0].wcount, 1);
+    ASSERT_EQ(o->text[1], '|');
+    ASSERT_EQ(row0(t)->cells[0].codepoint, 0x1112u);
+    ASSERT_EQ(term_marks_get(row0(t), 0, NULL), 2);
+    term_free(t);
+    t = mk(6, "\xE1\x84\x80\xE1\x85\xA1\xCC\x81");      /* a mark after the syllable */
+    ASSERT_TRUE(term_run_next(row0(t), 6, 0, 6, CW, st, o));
+    ASSERT_EQ(o->text[0], 0xAC00);
+    ASSERT_EQ(o->units[0].wcount, 1);
+    term_free(t);
+    t = mk(6, "\xE1\x84\x80\xE1\x86\xA8");              /* no vowel: drawn as sent */
+    ASSERT_TRUE(term_run_next(row0(t), 6, 0, 6, CW, st, o));
+    ASSERT_EQ(o->text[0], 0x1100);
+    ASSERT_EQ(o->text[1], 0x11A8);
+    ASSERT_EQ(o->units[0].wcount, 2);
+    term_free(t);
+    TEST_END();
+}
+
+/* A pair's text holds its base alone: the renderer draws the marks over the
+ * whole character. What has no ink stays in the text. */
+int test_runs_pair_marks_left_to_the_renderer(void) {
+    TEST_BEGIN();
+    Terminal *t = mk(6, "\xE4\xB8\xAD\xCC\x81" "|");    /* 4E2D 0301 | */
+    TermRunStyle st[MAXC]; styles_init(st, 6);
+    TermRun *o = run();
+    ASSERT_TRUE(term_run_next(row0(t), 6, 0, 6, CW, st, o));
+    ASSERT_EQ(o->text[0], 0x4E2D);
+    ASSERT_EQ(o->dx[0], 20);
+    ASSERT_EQ(o->units[0].wcount, 1);
+    ASSERT_EQ(o->text[1], '|');
+    term_free(t);
+    t = mk(6, "\xE2\x9C\x85\xEF\xB8\x8F");              /* 2705 FE0F */
+    ASSERT_TRUE(term_run_next(row0(t), 6, 0, 6, CW, st, o));
+    ASSERT_EQ(o->text[0], 0x2705);
+    ASSERT_EQ(o->text[1], 0xFE0F);
+    ASSERT_EQ(o->units[0].wcount, 2);
+    term_free(t);
+    TEST_END();
+}
+
+int test_runs_mark_placed_and_origin(void) {
+    TEST_BEGIN();
+    ASSERT_TRUE(term_mark_placed(0x0301u));
+    ASSERT_TRUE(term_mark_placed(0x3099u));
+    ASSERT_TRUE(term_mark_placed(0x20DDu));
+    ASSERT_FALSE(term_mark_placed(0x200Du));
+    ASSERT_FALSE(term_mark_placed(0xFE0Fu));
+    ASSERT_FALSE(term_mark_placed(0x1161u));
+    ASSERT_FALSE(term_mark_placed(0xE0100u));
+    ASSERT_FALSE(term_mark_placed('a'));
+    /* cells of 14 pixels, a 24 pixel ideograph */
+    ASSERT_EQ(term_mark_origin(0x0301u, true, 24, 0, 14), 5);     /* its cell centred on it */
+    ASSERT_EQ(term_mark_origin(0x0338u, false, 24, 0, 14), 12);   /* drawn round its origin */
+    ASSERT_EQ(term_mark_origin(0x0E34u, false, 24, 14, 14), 5);   /* its advance centred */
+    ASSERT_EQ(term_mark_origin(0x3099u, false, 24, 0, 14), 0);    /* drawn for a full character */
+    ASSERT_EQ(term_mark_origin(0x0301u, true, 0, 0, 14), 7);      /* unknown base: the pair */
+    ASSERT_EQ(term_mark_origin(0x0301u, true, 40, 0, 14), 7);     /* never past the pair */
+    TEST_END();
+}

@@ -60,3 +60,8 @@ int md_code_blocks(const char *text, size_t len, MdCodeSpan *out, int max)
     }
     return count;
 }
+
+int md_list_indent(int base, int mark_w, int space_w)
+{
+    return mark_w - space_w + 2 <= base ? base : mark_w;
+}

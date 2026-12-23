@@ -18,6 +18,7 @@
 #include "chat_msg.h"
 #include "chat_copy.h"
 #include "text_runs.h"
+#include "ns_draw.h"
 #include "ui_theme.h"
 #include "ns_reduced_motion.h"
 #include "ai_prompt.h"
@@ -665,6 +666,69 @@ int test_chat_select_win_thinking_drag_scrolls(void)
         ASSERT_TRUE(s1 <= max_scroll);
         SendMessageA(tv.lv, WM_LBUTTONUP, 0, pt(fx, below));
     }
+    view_close(&tv);
+    chat_msg_list_clear(&list);
+    TEST_END();
+}
+
+/* The open box's scroll bar thumb drags the text; its track pages; neither
+ * starts a selection. */
+int test_chat_select_win_thinking_thumb_drags(void)
+{
+    TEST_BEGIN();
+    ChatMsgList list;
+    TestView tv;
+    chat_msg_list_init(&list);
+    ChatMsgItem *ai = chat_msg_append(&list, CHAT_ITEM_AI_TEXT, "answer");
+    set_think_lines(ai, 200, 0);
+    ai->u.ai.thinking_complete = 1;
+    ASSERT_TRUE(view_open_h(&tv, &list, 420, 600, 96, 1));
+    view_paint(&tv, 420);
+    chat_listview_scroll_to_top(tv.lv);
+    view_paint(&tv, 420);
+    int fx = -1, fy = -1;
+    for (int i = 0; i < ai->runs.n; i++) {
+        const TextRun *r = &ai->runs.v[i];
+        if (r->part != TR_PART_THINKING) continue;
+        fx = r->x;
+        fy = r->y + r->h / 2;
+        break;
+    }
+    ASSERT_TRUE(fy >= 0);
+    ASSERT_TRUE(fx >= 0);
+    ai->u.ai.thinking_scroll_y = 0;
+    ai->u.ai.thinking_autoscroll = 0;
+    view_paint(&tv, 420);
+    /* the thumb is at the box's right edge: find it from the list's edge in */
+    ChatListView *lv = lv_of(tv.lv);
+    int bar_x = -1;
+    for (int x = 419; x > fx && bar_x < 0; x--) {
+        SendMessageA(tv.lv, WM_LBUTTONDOWN, MK_LBUTTON, pt(x, fy));
+        if (lv->think_drag_id) bar_x = x;
+        else SendMessageA(tv.lv, WM_LBUTTONUP, 0, pt(x, fy));
+    }
+    ASSERT_TRUE(bar_x > 0);
+    ASSERT_EQ(lv->sel_active, 0);
+    SendMessageA(tv.lv, WM_MOUSEMOVE, MK_LBUTTON, pt(bar_x - 80, fy + 60));
+    const int s1 = ai->u.ai.thinking_scroll_y;
+    ASSERT_TRUE(s1 > 0);
+    ASSERT_EQ(lv->sel_active, 0);
+    ASSERT_EQ(lv->sel_valid, 0);
+    SendMessageA(tv.lv, WM_MOUSEMOVE, MK_LBUTTON, pt(bar_x, fy - 500));
+    ASSERT_EQ(ai->u.ai.thinking_scroll_y, 0);
+    SendMessageA(tv.lv, WM_MOUSEMOVE, MK_LBUTTON, pt(bar_x, 5000));
+    ASSERT_TRUE(ai->u.ai.thinking_scroll_y > s1);
+    ASSERT_EQ(ai->u.ai.thinking_autoscroll, 1);   /* dragged to the end */
+    SendMessageA(tv.lv, WM_LBUTTONUP, 0, pt(bar_x, 5000));
+    ASSERT_EQ(lv->think_drag_id, 0);
+    /* back to the top; a press on the track below the thumb pages down */
+    ai->u.ai.thinking_scroll_y = 0;
+    view_paint(&tv, 420);
+    SendMessageA(tv.lv, WM_LBUTTONDOWN, MK_LBUTTON, pt(bar_x, fy + 150));
+    ASSERT_TRUE(ai->u.ai.thinking_scroll_y > 0);
+    ASSERT_EQ(lv->think_drag_id, 0);
+    ASSERT_EQ(lv->sel_active, 0);
+    SendMessageA(tv.lv, WM_LBUTTONUP, 0, pt(bar_x, fy + 150));
     view_close(&tv);
     chat_msg_list_clear(&list);
     TEST_END();
@@ -1405,6 +1469,49 @@ int test_chat_select_shift_down_extends_a_line_win(void)
             /* same x on line 1 as where the focus started: "first" ends at 5 */
             ASSERT_EQ(lv->sel_focus.off, 5);
         }
+    }
+    view_close(&tv);
+    chat_msg_list_clear(&list);
+    TEST_END();
+}
+
+/* Shift+Down through a short line keeps the column it started from; a step
+ * to the side, or a new drag, starts a new one. */
+int test_chat_select_shift_down_keeps_the_column_win(void)
+{
+    TEST_BEGIN();
+    ChatMsgList list;
+    chat_msg_list_init(&list);
+    /* line 1 at 0, "ab" at 17, line 3 at 20: the same letters as line 1 */
+    chat_msg_append(&list, CHAT_ITEM_USER,
+                    "nnnnnnnnnnnnnnnn\nab\nnnnnnnnnnnnnnnnn");
+    TestView tv;
+    int opened = view_open(&tv, &list, 760, 96, 0);
+    ASSERT_TRUE(opened);
+    if (opened) {
+        view_paint(&tv, 760);
+        ASSERT_TRUE(drag_bytes(&tv, list.head, 0, 10));
+        ChatListView *lv = lv_of(tv.lv);
+        ASSERT_EQ(lv->sel_focus.off, 10);
+        send_shift_key(tv.lv, VK_DOWN);
+        ASSERT_EQ(lv->sel_focus.off, 19);           /* the end of "ab" */
+        send_shift_key(tv.lv, VK_DOWN);
+        ASSERT_EQ(lv->sel_focus.off, 20 + 10);
+        send_shift_key(tv.lv, VK_UP);
+        send_shift_key(tv.lv, VK_UP);
+        ASSERT_EQ(lv->sel_focus.off, 10);
+
+        send_shift_key(tv.lv, VK_DOWN);
+        send_shift_key(tv.lv, VK_LEFT);             /* after the "a" */
+        ASSERT_EQ(lv->sel_focus.off, 18);
+        send_shift_key(tv.lv, VK_DOWN);
+        ASSERT_TRUE(lv->sel_focus.off < 20 + 4);
+
+        ASSERT_TRUE(drag_bytes(&tv, list.head, 0, 10));
+        send_shift_key(tv.lv, VK_DOWN);
+        ASSERT_TRUE(drag_bytes(&tv, list.head, 0, 19));   /* the same end */
+        send_shift_key(tv.lv, VK_DOWN);
+        ASSERT_TRUE(lv->sel_focus.off < 20 + 5);
     }
     view_close(&tv);
     chat_msg_list_clear(&list);
@@ -2153,7 +2260,10 @@ int test_chat_read_win_reading_draws_stop(void)
     const ThemeTokens *tok = ns_tokens();
     COLORREF accent = theme_rgb(tok->accent.base);
     COLORREF dim = theme_rgb(tok->text_dim);
-    COLORREF off = theme_rgb(tok->text_disabled);
+    ASSERT_TRUE(ns_icons_init());           /* GDI+, or no glyph is drawn */
+    /* half way from the idle colour to the chat's background */
+    const ThemeColors *th = ui_theme_get(0);
+    COLORREF off = rgb_alpha(dim, theme_rgb(th->bg_primary), 0.5f);
     for (int d = 0; d < 2; d++) {
         int dpi = dpis[d];
         ChatMsgList list;
@@ -2186,7 +2296,7 @@ int test_chat_read_win_reading_draws_stop(void)
         ASSERT_TRUE(glyph_diff(p, &rc, NS_ICON_SPEAKER, accent, dpi) > 0);
         free(p);
 
-        /* Disabled: the speaker in the disabled text colour. */
+        /* Disabled: the speaker dimmer than idle. */
         chat_listview_set_read_aloud(tv.lv, 1, 0, 1);
         p = view_pixels(&tv, READ_W);
         ASSERT_NOT_NULL(p);
@@ -2200,6 +2310,7 @@ int test_chat_read_win_reading_draws_stop(void)
         view_close(&tv);
         chat_msg_list_clear(&list);
     }
+    ns_icons_shutdown();
     TEST_END();
 }
 

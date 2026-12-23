@@ -32,6 +32,16 @@ int uc_width(uint32_t cp)
     return 1;
 }
 
+uint32_t uc_hangul_compose(uint32_t base, uint32_t jamo)
+{
+    if (base >= 0x1100u && base <= 0x1112u && jamo >= 0x1161u && jamo <= 0x1175u)
+        return 0xAC00u + ((base - 0x1100u) * 21u + (jamo - 0x1161u)) * 28u;
+    if (base >= 0xAC00u && base <= 0xD7A3u && (base - 0xAC00u) % 28u == 0u &&
+        jamo >= 0x11A8u && jamo <= 0x11C2u)
+        return base + (jamo - 0x11A7u);
+    return 0;
+}
+
 const char *uc_width_unicode_version(void)
 {
     return UC_WIDTH_UNICODE_VERSION;

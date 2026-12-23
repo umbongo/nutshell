@@ -102,17 +102,22 @@ static void notice_measure(HWND hwnd, NoticeDlg *d)
     in.opening_h = notice_text_h(hdc, body, d->n.opening, text_w);
     in.closing_h = d->n.closing[0] ? notice_text_h(hdc, body, d->n.closing, text_w) : 0;
 
-    int cap = text_w * 4 / 10;
-    int lw = 0;
+    int gap = ns_scale(SP_SM, d->dpi);
+    int lw = 0, widest_value = 0;
     for (int i = 0; i < in.item_count; i++) {
         int w = notice_text_w(hdc, notice_label_font(d), d->n.items[i].label);
         if (w > lw) lw = w;
+        w = notice_text_w(hdc, body, d->n.items[i].value);
+        if (w > widest_value) widest_value = w;
     }
-    if (lw > cap) lw = cap;
+    lw = notice_label_col_w(text_w, gap, lw, widest_value);
     in.label_w = lw;
-    int vw = text_w - lw - ns_scale(SP_SM, d->dpi);
-    for (int i = 0; i < in.item_count; i++)
+    int vw = text_w - lw - gap;
+    for (int i = 0; i < in.item_count; i++) {
+        in.label_h[i] = notice_text_h(hdc, notice_label_font(d),
+                                      d->n.items[i].label, lw);
         in.value_h[i] = notice_text_h(hdc, body, d->n.items[i].value, vw);
+    }
     ReleaseDC(hwnd, hdc);
     notice_layout(&in, &d->lay);
 }
@@ -290,7 +295,7 @@ static LRESULT CALLBACK notice_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
         d->n.item_count = cnt;
         for (int i = 0; i < cnt; i++) {
             d->h_label[i] = mk_static(hwnd, d->n.items[i].label,
-                                      NOTICE_ID_LABEL0 + i, SS_ENDELLIPSIS);
+                                      NOTICE_ID_LABEL0 + i, 0);
             d->h_value[i] = mk_static(hwnd, d->n.items[i].value, NOTICE_ID_VALUE0 + i, 0);
         }
         if (d->n.closing[0])
@@ -391,6 +396,7 @@ static int notice_run(HWND owner, const Notice *n, const ThemeColors *theme, int
     if (!n) return ask ? -1 : 0;
     /* MessageBox takes the root owner: a child window (a tab pane, say) owns
      * nothing, and disabling only it would leave the top-level usable. */
+    HWND over = owner;   /* what it is centred on: the pane that raised it */
     if (owner && IsWindow(owner) && (GetWindowLongA(owner, GWL_STYLE) & WS_CHILD))
         owner = GetAncestor(owner, GA_ROOT);
     static int registered = 0;
@@ -443,7 +449,7 @@ static int notice_run(HWND owner, const Notice *n, const ThemeColors *theme, int
             anchor = omi.rcWork;
         else
             SystemParametersInfoA(SPI_GETWORKAREA, 0, &anchor, 0);
-    } else if (!GetWindowRect(owner, &anchor)) {
+    } else if (!GetWindowRect(IsWindowVisible(over) ? over : owner, &anchor)) {
         SystemParametersInfoA(SPI_GETWORKAREA, 0, &anchor, 0);
     }
 

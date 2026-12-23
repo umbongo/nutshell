@@ -370,12 +370,7 @@ void ai_chat_voice_on_destroy(AiChatData *d)
 
 static HWND main_window_of(const AiChatData *d)
 {
-    if (!d || !d->hwnd) return NULL;
-    HWND root = GetAncestor(d->hwnd, GA_ROOT);
-    if (root && root != d->hwnd) return root;
-    /* Undocked: an owned top-level window, so no parent and no other root. */
-    HWND owner = GetParent(d->hwnd);
-    return owner ? owner : GetWindow(d->hwnd, GW_OWNER);
+    return (d && d->hwnd) ? panel_main_window(d->hwnd) : NULL;
 }
 
 /* No card waits for the user: an unsettled command batch whose queue still needs a
@@ -520,7 +515,13 @@ void ai_chat_voice_paint_cue(AiChatData *d, HWND edit)
         HGDIOBJ old = f ? SelectObject(hdc, f) : NULL;
         int old_bk = SetBkMode(hdc, TRANSPARENT);
         COLORREF old_fg = SetTextColor(hdc, theme_cr(ns_tokens()->text_dim));
-        DrawTextW(hdc, w, -1, &rc, DT_LEFT | DT_TOP | DT_NOPREFIX | DT_SINGLELINE);
+        /* Wrapped when the box is tall enough for all of it, else one line
+         * that ends in an ellipsis: never cut mid-letter. */
+        RECT need = rc;
+        DrawTextW(hdc, w, -1, &need, DT_CALCRECT | DT_WORDBREAK | DT_NOPREFIX);
+        const UINT fit = (need.bottom <= rc.bottom && need.right <= rc.right)
+                       ? DT_WORDBREAK : DT_SINGLELINE | DT_END_ELLIPSIS;
+        DrawTextW(hdc, w, -1, &rc, DT_LEFT | DT_TOP | DT_NOPREFIX | fit);
         SetTextColor(hdc, old_fg);
         SetBkMode(hdc, old_bk);
         if (old) SelectObject(hdc, old);

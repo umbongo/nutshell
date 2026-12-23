@@ -299,8 +299,13 @@ function Get-AnsiDemoSamples {
     Save-NutshellScreenshot -Session $Session -Path $Path | Out-Null
     $geo = Get-AnsiDemoGeometry -Session $Session
     if ($geo.Rows -lt 17 -or $geo.Cols -lt 24) { throw "$What grid too small to sample: $($geo.Text)" }
-    $s = @(for ($i = 0; $i -le 16; $i++) { Get-AnsiDemoSwatch -Path $Path -Geo $geo -Line $i })
     $want0 = if ($Light) { @(0x24, 0x29, 0x2F) } else { @(0x00, 0x00, 0x00) }
+    # A terminal that grows after the text was printed keeps it at the bottom
+    # (TERM_ANCHOR_BOTTOM), so the lines start at the first row or end at the last.
+    foreach ($first in @(0, ($geo.Rows - 17))) {
+        $s = @(for ($i = 0; $i -le 16; $i++) { Get-AnsiDemoSwatch -Path $Path -Geo $geo -Line ($first + $i) })
+        if (Test-AnsiDemoNear -Rgb $s[0].Rgb -Want $want0) { break }
+    }
     $want1 = if ($Light) { @(0xCF, 0x22, 0x2E) } else { @(0xCC, 0x33, 0x33) }
     $hex0 = if ($Light) { "24292F" } else { "000000" }
     $hex1 = if ($Light) { "CF222E" } else { "CC3333" }

@@ -22,6 +22,7 @@ int test_icons_speaker_renders(void);
 
 /* test_md_render_win.c */
 int test_md_render_win_measure_equals_paint_and_runs(void);
+int test_md_render_win_loose_list_numbers(void);
 
 /* test_chat_select_win.c */
 int test_chat_select_win_runs_match_paint(void);
@@ -30,6 +31,7 @@ int test_chat_select_win_thinking_pref_modes(void);
 int test_chat_select_win_thinking_compact_box(void);
 int test_chat_select_win_thinking_extended_box(void);
 int test_chat_select_win_thinking_drag_scrolls(void);
+int test_chat_select_win_thinking_thumb_drags(void);
 int test_chat_select_win_thinking_auto_follows_complete(void);
 int test_chat_select_win_thinking_click_cycles_and_anchors(void);
 int test_chat_select_win_thinking_mode_change_holds_reader_place(void);
@@ -43,6 +45,7 @@ int test_ai_input_wm_char_wide_pump_win(void);
 int test_chat_select_win_mouse_and_keys(void);
 int test_chat_select_shift_right_extends_one_cluster_win(void);
 int test_chat_select_shift_down_extends_a_line_win(void);
+int test_chat_select_shift_down_keeps_the_column_win(void);
 int test_chat_select_shift_crosses_the_anchor_win(void);
 int test_chat_select_shift_down_through_clipped_thinking_win(void);
 int test_chat_select_highlight_lines_meet_win(void);
@@ -73,6 +76,8 @@ int test_renderer_pair_draws_one_glyph_win(void);
 int test_renderer_symbol_overhangs_blank_cell_win(void);
 int test_renderer_overhang_survives_run_repaint_win(void);
 int test_renderer_c1_cell_draws_blank_win(void);
+int test_renderer_no_linked_glyph_slice_win(void);
+int test_renderer_mark_over_whole_pair_win(void);
 
 /* test_origin_margin_win.c */
 int test_origin_margin_bar_and_gap_pixels(void);
@@ -150,6 +155,7 @@ int test_telnet_io_win_negotiates_and_logs_in(void);
 int test_telnet_io_win_eof_reports_closed(void);
 int test_telnet_io_win_serial_unique(void);
 int test_telnet_io_win_queued_reports_a_stalled_peer(void);
+int test_web_search_win_custom_http(void);
 int test_winhttp_open_refuses_while_off(void);
 int test_winhttp_open_opens_while_on(void);
 int test_voice_audio_start_stop(void);
@@ -653,12 +659,14 @@ int main(int argc, char **argv)
     failed += test_icons_render_at_multiple_sizes();
     failed += test_icons_speaker_renders();
     failed += test_md_render_win_measure_equals_paint_and_runs();
+    failed += test_md_render_win_loose_list_numbers();
     failed += test_chat_select_win_runs_match_paint();
     failed += test_chat_select_win_reason_in_row();
     failed += test_chat_select_win_thinking_pref_modes();
     failed += test_chat_select_win_thinking_compact_box();
     failed += test_chat_select_win_thinking_extended_box();
     failed += test_chat_select_win_thinking_drag_scrolls();
+    failed += test_chat_select_win_thinking_thumb_drags();
     failed += test_chat_select_win_thinking_auto_follows_complete();
     failed += test_chat_select_win_thinking_click_cycles_and_anchors();
     failed += test_chat_select_win_thinking_mode_change_holds_reader_place();
@@ -672,6 +680,7 @@ int main(int argc, char **argv)
     failed += test_chat_select_win_mouse_and_keys();
     failed += test_chat_select_shift_right_extends_one_cluster_win();
     failed += test_chat_select_shift_down_extends_a_line_win();
+    failed += test_chat_select_shift_down_keeps_the_column_win();
     failed += test_chat_select_shift_crosses_the_anchor_win();
     failed += test_chat_select_shift_down_through_clipped_thinking_win();
     failed += test_chat_select_highlight_lines_meet_win();
@@ -749,6 +758,7 @@ int main(int argc, char **argv)
     failed += test_telnet_io_win_eof_reports_closed();
     failed += test_telnet_io_win_queued_reports_a_stalled_peer();
     failed += test_telnet_io_win_serial_unique();
+    failed += test_web_search_win_custom_http();
     failed += test_winhttp_open_refuses_while_off();
     failed += test_winhttp_open_opens_while_on();
     failed += test_voice_audio_start_stop();
@@ -1010,6 +1020,8 @@ int main(int argc, char **argv)
     failed += test_renderer_symbol_overhangs_blank_cell_win();
     failed += test_renderer_overhang_survives_run_repaint_win();
     failed += test_renderer_c1_cell_draws_blank_win();
+    failed += test_renderer_no_linked_glyph_slice_win();
+    failed += test_renderer_mark_over_whole_pair_win();
 
     printf("\n[pty] re-executing with a console of our own "
            "(see win_runner.c for why)\n");

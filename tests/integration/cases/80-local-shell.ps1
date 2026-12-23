@@ -223,8 +223,8 @@ Invoke-Case "local_shell_powershell" @{ paste_confirm = $false } {
 # conpty-anchor spec 7.2. A local cmd tab (saved profile "cmd", since --local
 # would pick PowerShell) prints 120 numbered lines and KEEP_MARKER; five quick
 # shrinks and five quick grows must reflow top-anchored (term.resize
-# anchor=top why=size), send at most two sizes to the ConPTY per burst, and
-# lose no line. Edit > Select All covers the scrollback too, so the clipboard
+# anchor=top why=size) and only at the sizes sent to the ConPTY, at most two per
+# burst (a reflow ahead of the send repeats lines), and lose no line. Edit > Select All covers the scrollback too, so the clipboard
 # is the oracle for "every line once".
 function Wait-NutshellCmdPrompt {
     <# Presses Enter (posted) until the log ends in a cmd "X:\path>" prompt. #>
@@ -300,12 +300,13 @@ Invoke-Case "local_resize_keeps_history" @{ debug_enabled = $true; debug_level_t
     Start-Sleep -Milliseconds 1500
     $ev = @(Get-NutshellResizeEvents -Session $s)
     $shrink = @($ev | Select-Object -Skip $base)
-    Assert-True ($shrink.Count -eq 5) "expected 5 term.resize why=size lines for the shrink, found $($shrink.Count)"
     Assert-True (@($shrink | Where-Object { $_.Anchor -ne "top" }).Count -eq 0) "a local shell resize was not anchor=top"
     $sends = @(Get-NutshellResizeSends -Session $s)
     $shrinkSends = @($sends | Select-Object -Skip $baseSend)
     Assert-True ($shrinkSends.Count -ge 1 -and $shrinkSends.Count -le 2) `
         "the shrink burst sent $($shrinkSends.Count) sizes to the ConPTY, expected at most 2 (throttle)"
+    Assert-True ($shrink.Count -eq $shrinkSends.Count) `
+        "the terminal took $($shrink.Count) sizes in the shrink, the ConPTY $($shrinkSends.Count): they must change together"
     $last = $shrink[$shrink.Count - 1]; $lastSend = $shrinkSends[$shrinkSends.Count - 1]
     Assert-True ($lastSend.Rows -eq $last.Rows -and $lastSend.Cols -eq $last.Cols) `
         "the last resize.send $($lastSend.Cols)x$($lastSend.Rows) is not the final grid $($last.Cols)x$($last.Rows)"
@@ -326,7 +327,6 @@ Invoke-Case "local_resize_keeps_history" @{ debug_enabled = $true; debug_level_t
     }
     Start-Sleep -Milliseconds 1500
     $grow = @(@(Get-NutshellResizeEvents -Session $s) | Select-Object -Skip $base)
-    Assert-True ($grow.Count -eq 5) "expected 5 term.resize why=size lines for the grow, found $($grow.Count)"
     Assert-True (@($grow | Where-Object { $_.Anchor -ne "top" }).Count -eq 0) "a local shell grow was not anchor=top"
     foreach ($e in $grow) {
         Assert-True ($e.Scroll -ge $e.ScrollBefore) "a grow lowered the scrollback depth: $($e.ScrollBefore) -> $($e.Scroll)"
@@ -334,6 +334,8 @@ Invoke-Case "local_resize_keeps_history" @{ debug_enabled = $true; debug_level_t
     $growSends = @(@(Get-NutshellResizeSends -Session $s) | Select-Object -Skip $baseSend)
     Assert-True ($growSends.Count -ge 1 -and $growSends.Count -le 2) `
         "the grow burst sent $($growSends.Count) sizes to the ConPTY, expected at most 2 (throttle)"
+    Assert-True ($grow.Count -eq $growSends.Count) `
+        "the terminal took $($grow.Count) sizes in the grow, the ConPTY $($growSends.Count): they must change together"
     $lastGrow = $grow[$grow.Count - 1]; $lastGrowSend = $growSends[$growSends.Count - 1]
     Assert-True ($lastGrowSend.Rows -eq $lastGrow.Rows -and $lastGrowSend.Cols -eq $lastGrow.Cols) `
         "the last grow resize.send $($lastGrowSend.Cols)x$($lastGrowSend.Rows) is not the final grid $($lastGrow.Cols)x$($lastGrow.Rows)"

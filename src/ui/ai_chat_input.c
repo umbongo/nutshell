@@ -101,6 +101,17 @@ int ai_chat_input_paste_text(HWND hInput)
     return hInput && ai_input_paste(hInput) == 0;
 }
 
+/* Drop the character this key-down queued. Only that one, told by its scan
+ * code: text posted behind the key stays. */
+static void drop_key_char(HWND hwnd, LPARAM key)
+{
+    const ULONG_PTR scan = ((ULONG_PTR)key >> 16) & 0x1FFu;
+    MSG qm;
+    while (PeekMessageW(&qm, hwnd, WM_CHAR, WM_DEADCHAR, PM_NOREMOVE) &&
+           (((ULONG_PTR)qm.lParam >> 16) & 0x1FFu) == scan)
+        (void)PeekMessageW(&qm, hwnd, WM_CHAR, WM_DEADCHAR, PM_REMOVE);
+}
+
 /* Subclass proc for the multiline input: Enter sends, Shift+Enter inserts newline */
 LRESULT CALLBACK ai_chat_input_subclass_proc(HWND hwnd, UINT msg,
                                            WPARAM wParam, LPARAM lParam,
@@ -137,7 +148,7 @@ LRESULT CALLBACK ai_chat_input_subclass_proc(HWND hwnd, UINT msg,
             if (att) {
                 ai_attachment_free(&pd->pending_attachment);
                 pd->pending_attachment = att;
-                ai_input_replace_sel_utf8(hwnd, "[Image attached] ");
+                ai_input_replace_sel_utf8(hwnd, AI_IMAGE_MARK " ");
                 return 0;
             }
         }
@@ -154,6 +165,9 @@ LRESULT CALLBACK ai_chat_input_subclass_proc(HWND hwnd, UINT msg,
             HWND parent = GetParent(hwnd);
             PostMessage(parent, WM_COMMAND,
                         MAKEWPARAM(IDC_CHAT_SEND, BN_CLICKED), 0);
+            /* ... and the character the key-down queued, or it lands in the
+             * box as a blank line when the Enter only stopped something */
+            drop_key_char(hwnd, lParam);
             return 0; /* eat the Enter key */
         }
         /* AI_INPUT_NEWLINE: fall through to default (inserts newline) */
@@ -164,12 +178,7 @@ LRESULT CALLBACK ai_chat_input_subclass_proc(HWND hwnd, UINT msg,
          * panel. The character the key-down queued (Ctrl+Tab's tab) is
          * dropped first, so it never lands in the box. */
         HWND parent = GetParent(hwnd);
-        const ULONG_PTR scan = ((ULONG_PTR)lParam >> 16) & 0x1FFu;
-        MSG qm;
-        while (PeekMessageW(&qm, hwnd, WM_CHAR, WM_DEADCHAR, PM_NOREMOVE) &&
-               (((ULONG_PTR)qm.lParam >> 16) & 0x1FFu) == scan) {
-            (void)PeekMessageW(&qm, hwnd, WM_CHAR, WM_DEADCHAR, PM_REMOVE);
-        }
+        drop_key_char(hwnd, lParam);
         if (parent) SendMessage(parent, msg, wParam, lParam);
         return 0;
     }
@@ -346,51 +355,12 @@ static AiChatData *panel_data(HWND hwnd)
     return (AiChatData *)(LONG_PTR)GetWindowLongPtr(hwnd, GWLP_USERDATA);
 }
 
-void ai_chat_take_draft(HWND hwnd, AiChatDraft *out)
-{
-    memset(out, 0, sizeof(*out));
-    AiChatData *d = panel_data(hwnd);
-    if (!d || !d->hInput) return;
-    int len = GetWindowTextLengthW(d->hInput);
-    if (len > 0) {
-        out->text = (WCHAR *)calloc((size_t)len + 1, sizeof(WCHAR));
-        if (!out->text) return;
-        GetWindowTextW(d->hInput, out->text, len + 1);
-        SendMessageW(d->hInput, EM_GETSEL, (WPARAM)&out->sel_start,
-                     (LPARAM)&out->sel_end);
-    }
-    out->attachment = d->pending_attachment;
-    d->pending_attachment = NULL;
-}
-
 void ai_chat_show_caret(HWND hwnd)
 {
     AiChatData *d = panel_data(hwnd);
     if (!d || !d->hInput) return;
     SendMessageW(d->hInput, EM_SCROLLCARET, 0, 0);
     ai_chat_input_sync_scroll(d);
-}
-
-void ai_chat_put_draft(HWND hwnd, AiChatDraft *draft)
-{
-    AiChatData *d = panel_data(hwnd);
-    if (d && d->hInput && draft->text) {
-        SetWindowTextW(d->hInput, draft->text);
-        SendMessageW(d->hInput, EM_SETSEL, (WPARAM)draft->sel_start,
-                     (LPARAM)draft->sel_end);
-        ai_chat_show_caret(hwnd);
-    }
-    if (d && draft->attachment) {
-        ai_attachment_free(&d->pending_attachment);
-        d->pending_attachment = draft->attachment;
-        draft->attachment = NULL;
-    }
-    ai_attachment_free(&draft->attachment);
-    if (draft->text) {
-        secure_zero(draft->text, wcslen(draft->text) * sizeof(WCHAR));
-        free(draft->text);
-    }
-    memset(draft, 0, sizeof(*draft));
 }
 
 #endif /* _WIN32 */

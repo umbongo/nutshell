@@ -179,7 +179,8 @@ static void emit_markdown(CopyBuf *b, const char *text, int s0, int s1,
 {
     const char *t = text + s0;      /* segment-relative */
     int seg_end = s1 - s0;
-    int in_code = 0, olist = 0;
+    int in_code = 0;
+    MdOlist olist = {0, 0};
     int p = 0;
     while (p < seg_end) {
         int q = p;
@@ -188,9 +189,9 @@ static void emit_markdown(CopyBuf *b, const char *text, int s0, int s1,
         const char *line = lb_set(lb, t + p, q - p);
         if (!line) { b->oom = 1; return; }
         MdLineInfo info = md_classify_line(line, in_code);
+        int item_num = md_olist_step(&olist, info.type, line);
 
         if (info.type == MD_LINE_TABLE) {
-            olist = 0;
             RowSpan rows[MD_TABLE_MAX_ROWS];
             int next = 0;
             int n = table_rows(t, seg_end, p, q, rows, &next, lb);
@@ -228,23 +229,18 @@ static void emit_markdown(CopyBuf *b, const char *text, int s0, int s1,
             if (ls < hi && ls + info.content_offset > lo) cb_put(b, "- ", 2);
             emit_spans(b, line, info.content_offset, q - p, ls, lo, hi);
             break;
-        case MD_LINE_OLIST: {
-            olist++;
+        case MD_LINE_OLIST:
             if (ls < hi && ls + info.content_offset > lo) {
                 char num[16];
-                int k = snprintf(num, sizeof(num), "%d. ", olist);
+                int k = snprintf(num, sizeof(num), "%d. ", item_num);
                 if (k > 0) cb_put(b, num, (size_t)k);
             }
             emit_spans(b, line, info.content_offset, q - p, ls, lo, hi);
             break;
-        }
         case MD_LINE_PARAGRAPH:
-            olist = 0;
             emit_spans(b, line, 0, q - p, ls, lo, hi);
             break;
         case MD_LINE_EMPTY:
-            olist = 0;
-            break;
         case MD_LINE_HRULE:
         case MD_LINE_TABLE:
             break;

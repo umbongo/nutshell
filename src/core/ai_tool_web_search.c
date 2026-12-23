@@ -515,7 +515,9 @@ static void ws_close_cb(uintptr_t h)
 
 #define WS_CANCELLED (-2)   /* ws_get result: stopped by the flag or the token */
 
-/* One GET of `url` over https. 0 with a malloc'd, NUL-terminated *body (at
+/* One GET of `url`, over https or http as its scheme says (the built-in
+ * addresses are https; WinHTTP's default policy refuses a redirect from https
+ * to http). 0 with a malloc'd, NUL-terminated *body (at
  * most WS_MAX_BODY bytes), or -1 (WS_CANCELLED when stopped) with *err a static text. The request handle
  * is armed on `nc` while the calls run, so the UI thread can close it and
  * wake a blocked call; after any failed call the token is read before the
@@ -566,12 +568,15 @@ static int ws_get(const char *url, volatile int *cancel, AiNetCancel *nc,
     int ok = 0;
     unsigned long long end = (unsigned long long)GetTickCount64() + WS_TOTAL_MS;
 
-    DWORD port = (uc.nPort == 0) ? INTERNET_DEFAULT_HTTPS_PORT : (DWORD)uc.nPort;
+    const int tls = uc.nScheme != INTERNET_SCHEME_HTTP;
+    DWORD port = (uc.nPort != 0) ? (DWORD)uc.nPort
+               : tls ? INTERNET_DEFAULT_HTTPS_PORT : INTERNET_DEFAULT_HTTP_PORT;
     conn = WinHttpConnect(session, w_host, (INTERNET_PORT)port, 0);
     if (!conn) { *err = "WinHttpConnect failed"; goto done; }
 
     req = WinHttpOpenRequest(conn, L"GET", w_path, NULL, WINHTTP_NO_REFERER,
-                             WINHTTP_DEFAULT_ACCEPT_TYPES, WINHTTP_FLAG_SECURE);
+                             WINHTTP_DEFAULT_ACCEPT_TYPES,
+                             tls ? WINHTTP_FLAG_SECURE : 0);
     if (!req) { *err = "WinHttpOpenRequest failed"; goto done; }
     if (ai_nc_arm(nc, (uintptr_t)req, ws_close_cb) != 0) goto done;   /* fired */
     armed = nc != NULL;

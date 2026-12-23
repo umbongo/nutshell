@@ -493,3 +493,33 @@ int test_thinking_scroll_lines(void)
     ASSERT_EQ(think_scroll_lines(100, 1, 16, 120, 72), 48);
     TEST_END();
 }
+
+int test_thinking_thumb(void)
+{
+    TEST_BEGIN();
+    int y = -1, h = -1;
+    ASSERT_EQ(think_thumb(100, 100, 20, 0, &y, &h), 0);   /* nothing overflows */
+    ASSERT_EQ(think_thumb(100, 50, 20, 0, &y, &h), 0);
+    ASSERT_EQ(think_thumb(0, 500, 20, 0, &y, &h), 0);
+    ASSERT_EQ(y, -1);
+    ASSERT_EQ(think_thumb(100, 400, 20, 0, &y, &h), 1);
+    ASSERT_EQ(h, 25);
+    ASSERT_EQ(y, 0);
+    ASSERT_EQ(think_thumb(100, 400, 20, 300, &y, &h), 1);
+    ASSERT_EQ(y, 75);                                     /* at the bottom */
+    ASSERT_EQ(think_thumb(100, 400, 20, 9999, &y, &h), 1);
+    ASSERT_EQ(y, 75);
+    ASSERT_EQ(think_thumb(100, 100000, 20, 0, &y, &h), 1);
+    ASSERT_EQ(h, 20);                                     /* the smallest */
+    ASSERT_EQ(think_thumb(10, 400, 20, 0, &y, &h), 1);
+    ASSERT_EQ(h, 10);                                     /* never past the box */
+
+    ASSERT_EQ(think_thumb_scroll(100, 400, 25, -5), 0);
+    ASSERT_EQ(think_thumb_scroll(100, 400, 25, 0), 0);
+    ASSERT_EQ(think_thumb_scroll(100, 400, 25, 75), 300);
+    ASSERT_EQ(think_thumb_scroll(100, 400, 25, 500), 300);
+    ASSERT_EQ(think_thumb_scroll(100, 400, 25, 25), 100);
+    ASSERT_EQ(think_thumb_scroll(10, 400, 10, 5), 0);     /* no travel */
+    ASSERT_EQ(think_thumb_scroll(100, 90, 25, 5), 0);
+    TEST_END();
+}

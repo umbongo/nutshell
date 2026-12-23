@@ -135,4 +135,45 @@ int test_md_render_win_measure_equals_paint_and_runs(void)
     TEST_END();
 }
 
+/* A loose list paints 9., 10. although a blank line stands between, and the
+ * wider marker does not reach the item's text. */
+int test_md_render_win_loose_list_numbers(void)
+{
+    TEST_BEGIN();
+    static const char t[] = "9. nine\n\n10. ten\n\ntext\n\n2026. year";
+    HDC screen = GetDC(NULL);
+    HDC dc = CreateCompatibleDC(screen);
+    HFONT f = mk(FW_NORMAL, "Segoe UI");
+    TextRuns runs;
+    text_runs_init(&runs);
+    MdRunCtx rc;
+    memset(&rc, 0, sizeof(rc));
+    rc.runs = &runs;
+    rc.part = TR_PART_MAIN;
+    int hm = md_render_ex(dc, t, 0, 0, 400, f, f, f, ui_theme_get(0),
+                          MD_MODE_MARKDOWN, 0, 0, NULL, NULL);
+    int hp = md_render_ex(dc, t, 0, 0, 400, f, f, f, ui_theme_get(0),
+                          MD_MODE_MARKDOWN, 1, 0, NULL, &rc);
+    ASSERT_EQ(hm, hp);
+    static const char *const want[] = { "9. ", "10. ", "2026. " };
+    int k = 0;
+    HGDIOBJ old = SelectObject(dc, f);
+    for (int i = 0; i + 1 < runs.n; i++) {
+        const TextRun *r = &runs.v[i];
+        if (!r->synthetic[0]) continue;
+        ASSERT_TRUE(k < 3 && strcmp(r->synthetic, want[k]) == 0);
+        SIZE sz;
+        GetTextExtentPoint32A(dc, r->synthetic, (int)strlen(r->synthetic) - 1, &sz);
+        ASSERT_TRUE(runs.v[i + 1].x >= r->x + sz.cx);
+        k++;
+    }
+    ASSERT_EQ(k, 3);
+    SelectObject(dc, old);
+    text_runs_free(&runs);
+    DeleteObject(f);
+    DeleteDC(dc);
+    ReleaseDC(NULL, screen);
+    TEST_END();
+}
+
 #endif /* _WIN32 */

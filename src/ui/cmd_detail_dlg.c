@@ -51,7 +51,8 @@ typedef struct {
     wchar_t *note_w;        /* UTF-16, "" when there is no note */
     wchar_t *why_w;         /* UTF-16 "Why: <class reason>", "" when there is none */
     int why_h;              /* height reserved under the note for it, or 0 */
-    int tool;               /* 1 = a tool call's card: the note is the address */
+    int tool;               /* 1 = a tool call's card: the note is its Details */
+    int fetch;              /* ... and it is web_fetch: the note is the address */
     int note_need_h;        /* height the note and "Why:" line want, uncapped
                                by the layout (tool rows grow the window to it) */
     CmdSafetyLevel safety;
@@ -226,7 +227,11 @@ static void detail_paint(DetailData *d, HDC hdc)
                                    : GetStockObject(DEFAULT_GUI_FONT));
     SetTextColor(hdc, theme_cr(tk->text_dim));
     RECT label_rc = nrect_to_rect(&d->lay.label);
-    DrawTextW(hdc, d->tool ? L"Address to fetch:" : L"The assistant says:", -1,
+    /* Only web_fetch's Details are an address; a search or a settings
+     * change shows its own details. */
+    const wchar_t *heading = !d->tool ? L"The assistant says:"
+                           : d->fetch ? L"Address to fetch:" : L"Details:";
+    DrawTextW(hdc, heading, -1,
               &label_rc,
               DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX);
 
@@ -480,6 +485,7 @@ void cmd_detail_show(HWND owner, const char *command, const char *note,
     memset(&d, 0, sizeof(d));
     d.safety = safety;
     d.tool = tool ? 1 : 0;
+    d.fetch = tool && command && strncmp(command, "web_fetch:", 10) == 0;
     d.command = _strdup(command ? command : "");
     d.command_w = to_wide(command, 1);
     d.note_w = to_wide(note, 0);

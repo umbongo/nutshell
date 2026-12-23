@@ -9,6 +9,7 @@
 #include "md_render.h"
 #include "markdown.h"
 #include "md_table.h"
+#include "md_blocks.h"   /* md_list_indent */
 #include "ns_type.h"
 #include "ns_draw.h"
 #include "theme.h"
@@ -194,6 +195,18 @@ static void md_sel_fill(HDC hdc, const MdRunCtx *rc, int s, int e,
     RECT r = { px + x0, py, px + x1, py + h };
     if (r.right > max_right) r.right = max_right;
     md_fill(hdc, &r, rgb_alpha(rc->focus, under, MD_SEL_ALPHA));
+}
+
+/* The indent of a list item in `font`: MD_LIST_INDENT until the marker
+ * would reach the text (a zoomed chat). */
+static int list_indent(HDC hdc, HFONT font, const wchar_t *marker)
+{
+    HGDIOBJ old = SelectObject(hdc, (HGDIOBJ)font);
+    SIZE mark = { 0, 0 }, space = { 0, 0 };
+    GetTextExtentPoint32W(hdc, marker, (int)wcslen(marker), &mark);
+    GetTextExtentPoint32W(hdc, L" ", 1, &space);
+    SelectObject(hdc, old);
+    return md_list_indent(MD_LIST_INDENT, (int)mark.cx, (int)space.cx);
 }
 
 /* A bullet or number over its marker's source bytes [s, e): filled whole
@@ -1053,7 +1066,7 @@ static int md_render_core(HDC hdc, const char *text, int x, int y,
     int cur_y = y;
     int in_code_block = 0;
     int cur_block = -1;  /* index of the fenced block being walked, or -1 */
-    int olist_num = 0;   /* current ordered list number */
+    MdOlist olist = {0, 0};
 
     /* Process line by line */
     const char *p = text;
@@ -1077,13 +1090,13 @@ static int md_render_core(HDC hdc, const char *text, int x, int y,
         line_buf[line_len] = '\0';
 
         MdLineInfo info = md_classify_line(line_buf, in_code_block);
+        const int item_num = md_olist_step(&olist, info.type, line_buf);
 
         /* A table is a run of consecutive MD_LINE_TABLE lines, handled as
          * one block (own column layout) rather than line-by-line like
          * every other case below -- so it's intercepted before the
          * switch, and consumes as many following lines as belong to it. */
         if (info.type == MD_LINE_TABLE) {
-            olist_num = 0;
             const char *next_p = (*eol == '\n') ? eol + 1 : eol;
             int h = md_render_table_block(hdc, line_buf, line_len, &next_p,
                                           x, cur_y, max_width,
@@ -1244,6 +1257,7 @@ static int md_render_core(HDC hdc, const char *text, int x, int y,
         case MD_LINE_ULIST: {
             const char *content = line_buf + info.content_offset;
             int content_len = line_len - info.content_offset;
+            const int indent = list_indent(hdc, hFont, L"\x2022 ");
 
             /* Draw bullet */
             if (paint) {
@@ -1255,28 +1269,28 @@ static int md_render_core(HDC hdc, const char *text, int x, int y,
                 TEXTMETRIC tm;
                 GetTextMetrics(hdc, &tm);
                 md_synth_fill(hdc, rc, src, src + info.content_offset, x,
-                              cur_y, MD_LIST_INDENT, tm.tmHeight, surface);
+                              cur_y, indent, tm.tmHeight, surface);
                 SetTextColor(hdc, structure_clr);
                 RECT brc;
                 brc.left   = x;
                 brc.top    = cur_y;
-                brc.right  = x + MD_LIST_INDENT;
+                brc.right  = x + indent;
                 brc.bottom = cur_y + 1000;
                 DrawTextW(hdc, bullet, 2, &brc, DT_LEFT | DT_TOP);
-                md_record(rc, x, cur_y, MD_LIST_INDENT, tm.tmHeight, src,
+                md_record(rc, x, cur_y, indent, tm.tmHeight, src,
                           src + info.content_offset, NULL, 0, "- ");
                 SelectObject(hdc, old_font);
             }
 
             int h = render_inline_spans(hdc, content, content_len,
-                                        x + MD_LIST_INDENT, cur_y,
-                                        max_width - MD_LIST_INDENT,
+                                        x + indent, cur_y,
+                                        max_width - indent,
                                         hFont, hMonoFont, hBoldFont,
                                         theme, paint, body_clr, code_clr,
                                         rc, src + info.content_offset,
                                         surface, 0, 1);
-            md_gap_fill(hdc, rc, paint, src + line_len, x + MD_LIST_INDENT,
-                        cur_y + h, max_width - MD_LIST_INDENT,
+            md_gap_fill(hdc, rc, paint, src + line_len, x + indent,
+                        cur_y + h, max_width - indent,
                         MD_LINE_SPACING, surface);
             cur_y += h + MD_LINE_SPACING;
             break;
@@ -1285,42 +1299,54 @@ static int md_render_core(HDC hdc, const char *text, int x, int y,
         case MD_LINE_OLIST: {
             const char *content = line_buf + info.content_offset;
             int content_len = line_len - info.content_offset;
-            olist_num++;
+            /* Numbers keep the fixed indent for as long as bullets do, then
+             * all take one digit's marker width; one of more digits takes
+             * its own when that is wider. */
+            int indent = list_indent(hdc, hFont, L"\x2022 ");
+            if (indent > MD_LIST_INDENT)
+                indent = list_indent(hdc, hFont, L"0. ");
+            if (item_num > 9) {
+                wchar_t mark[16];
+                (void)swprintf(mark, sizeof(mark) / sizeof(mark[0]), L"%d. ",
+                               item_num);
+                int own = list_indent(hdc, hFont, mark);
+                if (own > indent) indent = own;
+            }
 
             /* Draw number prefix */
             if (paint) {
                 char num_str[16];
                 int num_len = snprintf(num_str, sizeof(num_str),
-                                       "%d. ", olist_num);
+                                       "%d. ", item_num);
                 MdWBuf nb;
                 mdbuf_init(&nb, num_str, num_len);
                 HFONT old_font = (HFONT)SelectObject(hdc, hFont);
                 TEXTMETRIC tm;
                 GetTextMetrics(hdc, &tm);
                 md_synth_fill(hdc, rc, src, src + info.content_offset, x,
-                              cur_y, MD_LIST_INDENT, tm.tmHeight, surface);
+                              cur_y, indent, tm.tmHeight, surface);
                 SetTextColor(hdc, structure_clr);
                 RECT nrc;
                 nrc.left   = x;
                 nrc.top    = cur_y;
-                nrc.right  = x + MD_LIST_INDENT;
+                nrc.right  = x + indent;
                 nrc.bottom = cur_y + 1000;
                 DrawTextW(hdc, nb.ptr, nb.len, &nrc, DT_LEFT | DT_TOP);
-                md_record(rc, x, cur_y, MD_LIST_INDENT, tm.tmHeight, src,
+                md_record(rc, x, cur_y, indent, tm.tmHeight, src,
                           src + info.content_offset, NULL, 0, num_str);
                 SelectObject(hdc, old_font);
                 mdbuf_free(&nb);
             }
 
             int h = render_inline_spans(hdc, content, content_len,
-                                        x + MD_LIST_INDENT, cur_y,
-                                        max_width - MD_LIST_INDENT,
+                                        x + indent, cur_y,
+                                        max_width - indent,
                                         hFont, hMonoFont, hBoldFont,
                                         theme, paint, body_clr, code_clr,
                                         rc, src + info.content_offset,
                                         surface, 0, 1);
-            md_gap_fill(hdc, rc, paint, src + line_len, x + MD_LIST_INDENT,
-                        cur_y + h, max_width - MD_LIST_INDENT,
+            md_gap_fill(hdc, rc, paint, src + line_len, x + indent,
+                        cur_y + h, max_width - indent,
                         MD_LINE_SPACING, surface);
             cur_y += h + MD_LINE_SPACING;
             break;
@@ -1380,8 +1406,6 @@ static int md_render_core(HDC hdc, const char *text, int x, int y,
         }
 
         case MD_LINE_EMPTY: {
-            /* Reset ordered list counter on blank line */
-            olist_num = 0;
             /* Real paragraph break: full font line height plus MD_LINE_SPACING.
              * MD_PARA_SPACING (6 px) made \n\n indistinguishable from \n. */
             HFONT old = (HFONT)SelectObject(hdc, hFont);
@@ -1399,8 +1423,6 @@ static int md_render_core(HDC hdc, const char *text, int x, int y,
         }
 
         case MD_LINE_PARAGRAPH: {
-            /* Reset ordered list counter */
-            olist_num = 0;
             int h = render_inline_spans(hdc, line_buf, line_len,
                                         x, cur_y, max_width,
                                         hFont, hMonoFont, hBoldFont,

@@ -287,6 +287,12 @@ static CmdBatch *runcmd_reply_take(AiChatData *d, AiSessionState *owner,
     return batch;
 }
 
+static const char *undock_tip(int docked)
+{
+    return docked ? "Undock\nOpen AI Assist in a separate window."
+                  : "Dock\nDock AI Assist inside the main window.";
+}
+
 /* All that the panel itself draws; the rest are child windows. */
 static void panel_paint(AiChatData *d, HDC hdc, const RECT *rc)
 {
@@ -492,8 +498,7 @@ static LRESULT CALLBACK AiChatWndProc(HWND hwnd, UINT msg,
                 "Save chat\nSave the conversation as a text file.");
             if (nd->hUndockBtn)
                 ai_chat_add_tooltip(nd->hTooltip, nd->hUndockBtn,
-                    nd->docked ? "Undock\nOpen AI Assist in a separate window."
-                               : "Dock\nDock AI Assist inside the main window.");
+                                    undock_tip(nd->docked));
             ai_chat_add_tooltip(nd->hTooltip, nd->hSendBtn,
                 "Send\nSend your message to the AI.\n"
                 "Shortcut: press Enter in the input box.");
@@ -804,8 +809,8 @@ static LRESULT CALLBACK AiChatWndProc(HWND hwnd, UINT msg,
              * Session Manager -- both handled by the main window
              * (window.c), so post there rather than act locally. */
             if (!d) return 0;
-            HWND main_hwnd = GetParent(hwnd);
-            if (!main_hwnd) return 0;
+            HWND main_hwnd = panel_main_window(hwnd);
+            if (!main_hwnd || main_hwnd == hwnd) return 0;
             /* Same precedence as ai_chat_update_panel_state(): no transport means
              * NO_SESSION is showing (even if the key is also empty), so
              * check active_io first rather than api_key. */
@@ -879,9 +884,10 @@ static LRESULT CALLBACK AiChatWndProc(HWND hwnd, UINT msg,
                 if (d->hChatList)
                     chat_listview_invalidate(d->hChatList);
                 ai_chat_update_panel_state(d);
-                /* Clear input field; a dragged height goes with it */
+                /* A message being typed or dictated stays in the box: nobody
+                 * sent it. Only a dragged height goes. */
                 d->input_base_h = 0;
-                ai_input_set_utf8(d->hInput, "");
+                ai_chat_input_fit(d);
                 SetFocus(d->hInput);
                 ai_chat_update_context_bar(d);
             }
@@ -1629,6 +1635,21 @@ next_coalesce:;
                 &reply_reasoning,
                 &resp_stream->conv.messages[resp_stream->conv.msg_count - 1]);
 
+        /* A plain reply that changed settings on the way: its settings turns
+         * join the shown conversation too, or a tab switch would redraw the
+         * chat without the change and its Undo, and the next request would not
+         * know of it. Web tool turns stay out, as always (their pages would
+         * fill the request). With every turn kept, the reply is stored as the
+         * thread stored it, so the words between the rounds stay in place. */
+        char *last_turn_text = NULL;
+        if (wParam == 2 && src && src == d->active_state && !took_calls) {
+            int all_kept = 0;
+            const AiConversation *rc = &resp_stream->conv;
+            if (ai_conv_keep_tool_turns(&d->conv, rc, AIS_TOOL_CHANGE, &all_kept) > 0 &&
+                all_kept && rmsg->reply_stored && rc->msg_count > 0)
+                last_turn_text = _strdup(ai_msg_content(&rc->messages[rc->msg_count - 1]));
+        }
+
         /* The done/error message is the thread's last: drop our reference. */
         ai_stream_table_finish(&d->streams, rmsg->stream_id);
         resp_stream = NULL;
@@ -1795,7 +1816,9 @@ next_coalesce:;
              * tool turn, above): adding the text again would put a plain
              * assistant turn after an unanswered call. */
             const int added_here = !took_calls && text &&
-                ai_conv_add(&d->conv, AI_ROLE_ASSISTANT, text) == 0;
+                ai_conv_add(&d->conv, AI_ROLE_ASSISTANT,
+                            last_turn_text ? last_turn_text : text) == 0;
+            free(last_turn_text);
             if (added_here)
                 ai_msg_move_reasoning(&d->conv.messages[d->conv.msg_count - 1],
                                       &reply_reasoning);
@@ -2191,9 +2214,9 @@ next_coalesce:;
 
     case WM_KEYDOWN: {
         /* Ctrl+0 resets the chat zoom; the main window's other chords (tabs,
-         * fullscreen, the panel toggle, Mark Issue) go on to it, which owns
-         * the panel (GA_ROOTOWNER: its parent when docked, its owner when
-         * floating). The input box and the list send their chords here. */
+         * fullscreen, the panel toggle, Mark Issue) go on to it
+         * (panel_main_window). The input box and the list send their chords
+         * here. */
         const MainChord mc = main_chord_now(wParam);
         if (mc == MCHORD_ZOOM_RESET) {
             if (d) ai_chat_zoom_to(d, zoom_reset_size(1));
@@ -2366,7 +2389,8 @@ next_coalesce:;
             /* Abort and orphan every reply in flight -- the active session's
              * and any background tab's -- and put those sessions back to
              * idle: the threads free their own streams, and a panel built
-             * later (undock/redock) starts with no stale busy flag.
+             * later starts with no stale busy flag. (Docking and undocking
+             * move the panel, ai_chat_set_docked(), and never come here.)
              *
              * A table entry can have a NULL owner (defensive: nothing
              * today launches a stream with d->active_state NULL, but
@@ -2395,11 +2419,11 @@ next_coalesce:;
             KillTimer(hwnd, TIMER_CMD_QUEUE);
             KillTimer(hwnd, TIMER_STREAM_REAP);
             ai_chat_voice_on_destroy(d);   /* kills TIMER_MOTION and TIMER_VOICE_STATUS */
-            /* A command still running when the panel closes (undock/redock
-             * builds a new panel over the same session) ends with its cause,
-             * an [EXEC] batch as well as a run_command batch: its rows are
-             * recorded in the session's run log, so after a redock none reads
-             * "running" for good. Before the save-back take below: a
+            /* A command still running when the panel closes ends with its
+             * cause, an [EXEC] batch as well as a run_command batch: its rows
+             * are recorded in the session's run log, so in a panel built later
+             * over the same session none reads "running" for good. Before the
+             * save-back take below: a
              * run_command batch stores its results in the working copy. */
             ai_chat_dispatch_cancel(d, NULL, 0,
                 runcmd_path_plan(RUNCMD_PATH_PANEL_CLOSED).cause);
@@ -3347,6 +3371,91 @@ int ai_chat_copy_selection(HWND hwnd)
     AiChatData *d = (AiChatData *)(LONG_PTR)GetWindowLongPtr(hwnd, GWLP_USERDATA);
     if (!d || !d->hChatList) return 0;
     return chat_listview_copy_selection(d->hChatList);
+}
+
+void ai_chat_set_docked(HWND hwnd, HWND main_wnd, int docked, const char *ai_font)
+{
+    if (!hwnd || !IsWindow(hwnd) || !main_wnd) return;
+    AiChatData *d = (AiChatData *)(LONG_PTR)GetWindowLongPtr(hwnd, GWLP_USERDATA);
+    if (!d) return;
+    docked = docked ? 1 : 0;
+
+    /* Windows keeps WS_MINIMIZE through a style change: restore first. */
+    if (IsIconic(hwnd)) ShowWindow(hwnd, SW_SHOWNOACTIVATE);
+    ShowWindow(hwnd, SW_HIDE);
+    if (docked != d->docked) {
+        RECT was;
+        GetWindowRect(hwnd, &was);
+        d->docked = docked;
+        const LONG_PTR style = GetWindowLongPtr(hwnd, GWL_STYLE) &
+            ~(LONG_PTR)(WS_OVERLAPPEDWINDOW | WS_CHILD | WS_MAXIMIZE | WS_CLIPSIBLINGS);
+        if (docked) {
+            /* No owner, then a child style, then the parent: SetParent() wants
+             * the style to fit the new relation already. */
+            SetWindowLongPtr(hwnd, GWLP_HWNDPARENT, 0);
+            SetWindowLongPtr(hwnd, GWL_STYLE, style | WS_CHILD);
+            SetParent(hwnd, main_wnd);
+            /* Out of sight until the main window lays it out. */
+            RECT rc;
+            GetClientRect(main_wnd, &rc);
+            SetWindowPos(hwnd, NULL, rc.right, 0, was.right - was.left,
+                         was.bottom - was.top,
+                         SWP_NOZORDER | SWP_NOACTIVATE | SWP_FRAMECHANGED);
+        } else {
+            SetParent(hwnd, NULL);
+            SetWindowLongPtr(hwnd, GWL_STYLE, style | WS_OVERLAPPEDWINDOW);
+            SetWindowLongPtr(hwnd, GWLP_HWNDPARENT, (LONG_PTR)main_wnd);
+            /* Where it was docked, whole on that monitor. */
+            const int w = ns_scale(500, d->dpi), h = ns_scale(600, d->dpi);
+            int x = was.left, y = was.top;
+            MONITORINFO mi;
+            memset(&mi, 0, sizeof(mi));
+            mi.cbSize = sizeof(mi);
+            if (GetMonitorInfo(MonitorFromWindow(main_wnd, MONITOR_DEFAULTTONEAREST), &mi)) {
+                if (x + w > mi.rcWork.right) x = mi.rcWork.right - w;
+                if (y + h > mi.rcWork.bottom) y = mi.rcWork.bottom - h;
+                if (x < mi.rcWork.left) x = mi.rcWork.left;
+                if (y < mi.rcWork.top) y = mi.rcWork.top;
+            }
+            SetWindowPos(hwnd, NULL, x, y, w, h,
+                         SWP_NOZORDER | SWP_NOACTIVATE | SWP_FRAMECHANGED);
+            if (d->theme) {
+                themed_apply_title_bar(hwnd, d->theme);
+                themed_apply_borders(hwnd, d->theme);
+            }
+        }
+        if (d->hTooltip) {
+            /* Owned by the main window in both modes: a child owns nothing. */
+            SetWindowLongPtr(d->hTooltip, GWLP_HWNDPARENT, (LONG_PTR)main_wnd);
+            TOOLINFO ti;
+            memset(&ti, 0, sizeof(ti));
+            ti.cbSize   = sizeof(ti);
+            ti.uFlags   = TTF_SUBCLASS | TTF_IDISHWND;
+            ti.hwnd     = hwnd;
+            ti.uId      = (UINT_PTR)d->hUndockBtn;
+            ti.lpszText = (LPSTR)(uintptr_t)undock_tip(docked);
+            SendMessage(d->hTooltip, TTM_UPDATETIPTEXT, 0, (LPARAM)&ti);
+        }
+    }
+
+    /* A changed AI font shows from here on (the settings help says so), and
+     * the scale follows the monitor the panel is on now. */
+    const int dpi = get_window_dpi(hwnd);
+    if (ai_font && ai_font[0] && strcmp(ai_font, d->ai_font_name) != 0) {
+        snprintf(d->ai_font_name, sizeof(d->ai_font_name), "%s", ai_font);
+        ai_chat_apply_dpi(d, dpi);
+    } else if (dpi > 0 && dpi != d->dpi) {
+        ai_chat_apply_dpi(d, dpi);
+    }
+    InvalidateRect(hwnd, NULL, TRUE);
+    if (d->hUndockBtn) InvalidateRect(d->hUndockBtn, NULL, TRUE);
+}
+
+void ai_chat_focus_input(HWND hwnd)
+{
+    if (!hwnd || !IsWindow(hwnd)) return;
+    AiChatData *d = (AiChatData *)(LONG_PTR)GetWindowLongPtr(hwnd, GWLP_USERDATA);
+    if (d && d->hInput) SetFocus(d->hInput);
 }
 
 void ai_chat_close(HWND hwnd)

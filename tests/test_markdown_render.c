@@ -8,6 +8,7 @@
 
 #include "test_framework.h"
 #include "../src/core/markdown.h"
+#include <stdio.h>
 #include <string.h>
 
 /* ---- md_classify_line: edge cases ---- */
@@ -549,5 +550,138 @@ int test_md_table_sep_leading_spaces_not_separator(void) {
     TEST_BEGIN();
     /* Leading spaces with text after | is still NOT a separator. */
     ASSERT_FALSE(md_is_table_separator("  | text |"));
+    TEST_END();
+}
+
+/* CommonMark flanking: what is emphasis and what stays as typed. `styled` is
+ * the text of the emphasised spans joined by '|', `type` the first one's. */
+int test_md_inline_flanking_table(void)
+{
+    static const struct { const char *line; const char *styled; int type; } k[] = {
+        { "the variables are snake_case_name and foo__bar__ and _x_", "x", MD_SPAN_ITALIC },
+        { "_x_", "x", MD_SPAN_ITALIC },
+        { "*x*", "x", MD_SPAN_ITALIC },
+        { "__x__", "x", MD_SPAN_BOLD },
+        { "**x**", "x", MD_SPAN_BOLD },
+        { "***x***", "x", MD_SPAN_BOLD_ITALIC },
+        { "___x___", "x", MD_SPAN_BOLD_ITALIC },
+        { "__init__", "init", MD_SPAN_BOLD },
+        { "(_x_), then", "x", MD_SPAN_ITALIC },
+        { "**Note:** text", "Note:", MD_SPAN_BOLD },
+        { "**call f()**now", "call f()", MD_SPAN_BOLD },
+        { "a *b c* d", "b c", MD_SPAN_ITALIC },
+        { "un*believ*able", "believ", MD_SPAN_ITALIC },
+        { "_foo_bar_", "foo_bar", MD_SPAN_ITALIC },
+        { "_a _ b_", "a _ b", MD_SPAN_ITALIC },
+        { "*a * b*", "a * b", MD_SPAN_ITALIC },
+        { "**a ** b**", "a ** b", MD_SPAN_BOLD },
+        { "\xE2\x80\x9C_x_\xE2\x80\x9D", "x", MD_SPAN_ITALIC },     /* curly quotes */
+        { "foo__bar__", "", -1 },
+        { "foo__bar__ and", "", -1 },
+        { "a_b and c_d", "", -1 },
+        { "snake_case_", "", -1 },
+        { "_leading and trailing_x", "", -1 },
+        { "_ x_", "", -1 },
+        { "_x _", "", -1 },
+        { "* x*", "", -1 },
+        { "*x *", "", -1 },
+        { "** x**", "", -1 },
+        { "**x **", "", -1 },
+        { "__ x__", "", -1 },
+        { "2 * 3 * 4", "", -1 },
+        { "ls *.c and *.h", "", -1 },
+        { "a _ b _ c", "", -1 },
+        { "set foo_ and bar_ now", "", -1 },
+        { "the _ and _ keys", "", -1 },
+        { "\xD0\xB0_\xD0\xB1_\xD0\xB2", "", -1 },     /* a word in Cyrillic */
+        { "\xC3\xA9__x__", "", -1 },
+        { "*", "", -1 }, { "**", "", -1 }, { "***", "", -1 }, { "____", "", -1 },
+    };
+    TEST_BEGIN();
+    for (size_t i = 0; i < sizeof(k) / sizeof(k[0]); i++) {
+        const char *line = k[i].line;
+        MdSpan spans[MD_MAX_SPANS];
+        int n = md_parse_inline(line, (int)strlen(line), spans);
+        char got[256] = "";
+        int first = -1;
+        for (int j = 0; j < n; j++) {
+            if (spans[j].type == MD_SPAN_TEXT) continue;
+            if (first < 0) first = (int)spans[j].type;
+            size_t o = strlen(got);
+            snprintf(got + o, sizeof(got) - o, "%s%.*s", o ? "|" : "",
+                     spans[j].end - spans[j].start, line + spans[j].start);
+        }
+        if (strcmp(got, k[i].styled) != 0 || first != k[i].type)
+            printf("  flanking case %d [%s]: styled [%s]\n", (int)i, line, got);
+        ASSERT_STR_EQ(got, k[i].styled);
+        ASSERT_EQ(first, k[i].type);
+        if (!k[i].styled[0]) ASSERT_TRUE(md_test_literal(line));
+    }
+    TEST_END();
+}
+
+/* The number an ordered item shows: a list starts at its first item's own
+ * number and counts up; blank lines and code blocks do not end it, any other
+ * line does. */
+static int olist_nums_are(const char *text, const int *want, int n)
+{
+    MdOlist ol = {0, 0};
+    int in_code = 0, k = 0;
+    char line[64];
+    while (*text) {
+        size_t len = strcspn(text, "\n");
+        if (len >= sizeof(line)) return 0;
+        memcpy(line, text, len);
+        line[len] = '\0';
+        MdLineInfo info = md_classify_line(line, in_code);
+        if (info.type == MD_LINE_CODE_FENCE) in_code = !in_code;
+        int num = md_olist_step(&ol, info.type, line);
+        if (info.type == MD_LINE_OLIST && (k >= n || num != want[k++])) return 0;
+        text += len + (text[len] == '\n');
+    }
+    return k == n;
+}
+
+int test_md_olist_blank_line_keeps_the_count(void) {
+    TEST_BEGIN();
+    const int want[] = {1, 2, 3};
+    ASSERT_TRUE(olist_nums_are("1. a\n2. b\n3. c", want, 3));
+    ASSERT_TRUE(olist_nums_are("1. a\n\n2. b\n\n3. c", want, 3));
+    ASSERT_TRUE(olist_nums_are("1. a\n\n\n1. b\n\n1. c", want, 3));
+    ASSERT_TRUE(olist_nums_are("1. a\n```\n1. x\n```\n1. b\n1. c", want, 3));
+    TEST_END();
+}
+
+int test_md_olist_starts_at_its_first_number(void) {
+    TEST_BEGIN();
+    const int three[] = {3, 4};
+    ASSERT_TRUE(olist_nums_are("3. a\n4. b", three, 2));
+    /* a detail paragraph between numbered steps */
+    const int steps[] = {1, 2, 3};
+    ASSERT_TRUE(olist_nums_are("1. a\n   more\n\n2. b\n\ntext\n\n3. c", steps, 3));
+    const int zero[] = {0, 1};
+    ASSERT_TRUE(olist_nums_are("0. a\n0. b", zero, 2));
+    TEST_END();
+}
+
+int test_md_olist_other_blocks_end_the_list(void) {
+    TEST_BEGIN();
+    const int ones[] = {1, 1};
+    static const char *const between[] = {
+        "text", "# Heading", "- bullet", "> quote", "---", "| a | b |"
+    };
+    for (int i = 0; i < (int)(sizeof(between) / sizeof(between[0])); i++) {
+        char t[64];
+        snprintf(t, sizeof(t), "1. a\n\n%s\n\n1. b", between[i]);
+        ASSERT_TRUE(olist_nums_are(t, ones, 2));
+    }
+    TEST_END();
+}
+
+/* More digits than an int holds stop at nine of them. */
+int test_md_olist_huge_number_is_bounded(void) {
+    TEST_BEGIN();
+    const int big[] = {999999999, 999999999};
+    ASSERT_TRUE(olist_nums_are("99999999999999999999. a\n1. b", big, 2));
     TEST_END();
 }

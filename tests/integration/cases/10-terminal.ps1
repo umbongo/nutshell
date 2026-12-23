@@ -383,12 +383,14 @@ Invoke-Case "select_while_scrolled_back_copies_highlight" $script:SelSettings {
     $live = @((Get-SelClipboard) -split "`r`n")
     Assert-True ($live.Count -eq 3) "the live drag copied $($live.Count) lines"
     $liveFirst = Assert-SelConsecutive -Lines $live
-    Send-NutshellWheel -Session $s -Lines 100
+    # The wheel moves three lines a notch (window.c), so scroll a multiple of 3:
+    # 100 would leave 33 notches, 99 lines.
+    Send-NutshellWheel -Session $s -Lines 99
     Send-NutshellDrag -Session $s -From $a -To $b
     $back = @((Get-SelClipboard) -split "`r`n")
     Assert-True ($back.Count -eq 3) "the scrolled-back drag copied $($back.Count) lines"
     $backFirst = Assert-SelConsecutive -Lines $back
-    Assert-True ($backFirst -eq $liveFirst - 100) "scrolled back 100 lines, the drag copied from $backFirst, not $($liveFirst - 100)"
+    Assert-True ($backFirst -eq $liveFirst - 99) "scrolled back 99 lines, the drag copied from $backFirst, not $($liveFirst - 99)"
     "rows 0-2 hold $liveFirst.. live and $backFirst.. scrolled back"
 }
 

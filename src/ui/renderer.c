@@ -140,12 +140,14 @@ static void resolve_cell(const TermPalette *pal, const TermCell *cell,
     *out_bold = (cell->attr.flags & TERM_ATTR_BOLD) != 0;
 }
 
-/* Does the primary font lack cp (a BMP code point)? Remembered per font in
- * r->lack, so GDI is asked once per code point, not once per cell per paint.
- * The font selected into hdc is restored. */
+/* Does the primary font lack cp? Remembered per font in r->lack, so GDI is
+ * asked once per code point, not once per cell per paint. Beyond the BMP the
+ * answer is always yes: GetGlyphIndicesW cannot tell, so the runs draw every
+ * such character with the fallback font. The font selected into hdc is
+ * restored. */
 static bool primary_lacks(Renderer *r, HDC hdc, uint32_t cp, bool bold)
 {
-    if (cp > 0xFFFFu) return false;
+    if (cp > 0xFFFFu) return true;
     GlyphLack *g = &r->lack[bold ? 1 : 0];
     GlyphState st = glyph_lack_get(g, cp);
     if (st != GLYPH_UNKNOWN) return st == GLYPH_LACKS;
@@ -169,6 +171,41 @@ static bool symbol_overhangs(Renderer *r, HDC hdc, const TermRow *row, int cols,
     if (!term_glyph_may_overhang(row, cols, ci, r->run_styles)) return false;
     uint32_t cp = cell_text_codepoint(row->cells[ci].codepoint);
     return primary_lacks(r, hdc, cp, r->run_styles[ci].bold);
+}
+
+/* The marks on a pair, each drawn on its own over the whole character
+ * (term_runs.h, term_mark_placed): the run's text holds the base alone. bf is
+ * the font that drew the base. Clipped to the pair; the text colour is the
+ * caller's, and so is the selected font, which is restored. */
+static void draw_pair_marks(HDC hdc, Renderer *r, const TermRow *row, int col,
+                            const WCHAR *base, int base_n, HFONT bf, bool bold, LONG px, LONG py)
+{
+    const uint32_t *marks = NULL;
+    int nm = term_marks_get(row, col, &marks);
+    HGDIOBJ prev = GetCurrentObject(hdc, OBJ_FONT);
+    int base_w = -1;
+    for (int i = 0; i < nm; i++) {
+        if (!term_mark_placed(marks[i])) continue;
+        WCHAR wc = (WCHAR)marks[i];
+        SIZE sz = {0, 0};
+        if (base_w < 0) {
+            SelectObject(hdc, bf);
+            GetTextExtentPoint32W(hdc, base, base_n, &sz);
+            base_w = (int)sz.cx;
+            SetBkMode(hdc, TRANSPARENT);
+        }
+        HFONT fb = bold ? r->hBoldFallbackFont : r->hFallbackFont;
+        bool lacks = fb && primary_lacks(r, hdc, marks[i], bold);
+        SelectObject(hdc, lacks ? fb : bold ? r->hBoldFont : r->hFont);
+        sz.cx = 0;
+        GetTextExtentPoint32W(hdc, &wc, 1, &sz);
+        RECT clip = {px, py, px + 2 * (LONG)r->charWidth, py + r->charHeight};
+        ExtTextOutW(hdc, (int)px + term_mark_origin(marks[i], !lacks, base_w, (int)sz.cx,
+                                                    r->charWidth),
+                    (int)py, ETO_CLIPPED, &clip, &wc, 1, NULL);
+    }
+    if (base_w >= 0) SetBkMode(hdc, OPAQUE);
+    SelectObject(hdc, prev);
 }
 
 /* A blinking cell is not underlined while the blink phase hides it. */
@@ -381,7 +418,7 @@ void renderer_draw(Renderer *r, HDC hdc, Terminal *term, int x, int y, const REC
             if (r->run_styles[ci].clean) continue;   /* the pass below redraws its overhang */
             const DisplayCell *old = &r->dispbuf.cells[row_idx * term->cols + ci];
             uint32_t old_cp = cell_text_codepoint(old->codepoint);
-            bool was_symbol = old_cp > 0x7Fu && old_cp <= 0xFFFFu &&
+            bool was_symbol = old_cp > 0x7Fu && old_cp <= 0x10FFFFu &&
                               primary_lacks(r, hdc, old_cp,
                                             (old->flags & TERM_ATTR_BOLD) != 0);
             if (was_symbol || symbol_overhangs(r, hdc, row, term->cols, ci))
@@ -433,51 +470,65 @@ void renderer_draw(Renderer *r, HDC hdc, Terminal *term, int x, int y, const REC
             for (int gi = 0; gi < run_len && !need_fallback_check; gi++) {
                 if (run_buf[gi] > 0x7Fu) need_fallback_check = true;
             }
+            HFONT fb = run->bold ? r->hBoldFallbackFont : r->hFallbackFont;
             WORD glyph_indices[TERM_RUN_MAX];
+            WCHAR primary_buf[TERM_RUN_MAX];
+            bool missing[TERM_RUN_MAX];
             bool has_missing = false;
-            if (need_fallback_check) {
+            if (need_fallback_check && fb) {
                 GetGlyphIndicesW(hdc, run_buf, (int)run_len, glyph_indices,
                                  GGI_MARK_NONEXISTING_GLYPHS);
-                for (int ui = 0; ui < run->n_units && !has_missing; ui++) {
+                memcpy(primary_buf, run_buf, (size_t)run_len * sizeof(WCHAR));
+                for (int ui = 0; ui < run->n_units; ui++) {
                     const TermRunUnit *ru = &run->units[ui];
+                    missing[ui] = false;
                     for (int wi = ru->wstart; wi < ru->wstart + ru->wcount; wi++) {
                         if (run_buf[wi] >= 0xDC00u && run_buf[wi] <= 0xDFFFu) continue;
-                        if (glyph_indices[wi] == 0xFFFF) { has_missing = true; break; }
+                        if (glyph_indices[wi] == 0xFFFF) { missing[ui] = true; break; }
                     }
+                    if (!missing[ui]) continue;
+                    has_missing = true;
+                    for (int wi = ru->wstart; wi < ru->wstart + ru->wcount; wi++)
+                        primary_buf[wi] = L' ';
                 }
             }
 
-            /* Draw the entire run with the primary font */
+            /* Draw the entire run with the primary font. The units it lacks are
+             * blanks here: GDI would draw them from a linked font, often wider
+             * than their cells, and the overdraw below covers only those cells,
+             * so a slice of that other glyph stayed in the next one. */
             ExtTextOutW(hdc, (int)px, (int)py, ETO_OPAQUE | ETO_CLIPPED, &runRect,
-                        run_buf, (UINT)run_len, run_dx);
+                        has_missing ? primary_buf : run_buf, (UINT)run_len, run_dx);
 
             /* Overdraw missing-glyph units using the Unicode fallback font.
              * Each missing unit (one cell or a pair) is redrawn on its own,
              * clipped to its own rectangle, with its whole WCHAR span, so the
              * proportional fallback font stays within the terminal grid. */
             if (has_missing) {
-                HFONT fb = run->bold ? r->hBoldFallbackFont : r->hFallbackFont;
-                if (fb) {
-                    SelectObject(hdc, fb);
-                    for (int ui = 0; ui < run->n_units; ui++) {
-                        const TermRunUnit *ru = &run->units[ui];
-                        bool missing = false;
-                        for (int wi = ru->wstart; wi < ru->wstart + ru->wcount; wi++) {
-                            if (run_buf[wi] >= 0xDC00u && run_buf[wi] <= 0xDFFFu) continue;
-                            if (glyph_indices[wi] == 0xFFFF) { missing = true; break; }
-                        }
-                        if (!missing) continue;
-                        LONG px_c = (LONG)x + (LONG)ru->col * r->charWidth;
-                        RECT cellRect = {px_c, py,
-                                         px_c + (LONG)ru->cells * r->charWidth,
-                                         py + r->charHeight};
-                        ExtTextOutW(hdc, (int)px_c, (int)py, ETO_OPAQUE | ETO_CLIPPED,
-                                    &cellRect, run_buf + ru->wstart, (UINT)ru->wcount,
-                                    run_dx + ru->wstart);
-                    }
-                    /* Restore primary font -- cur_bold remains valid */
-                    SelectObject(hdc, run->bold ? r->hBoldFont : r->hFont);
+                SelectObject(hdc, fb);
+                for (int ui = 0; ui < run->n_units; ui++) {
+                    const TermRunUnit *ru = &run->units[ui];
+                    if (!missing[ui]) continue;
+                    LONG px_c = (LONG)x + (LONG)ru->col * r->charWidth;
+                    RECT cellRect = {px_c, py,
+                                     px_c + (LONG)ru->cells * r->charWidth,
+                                     py + r->charHeight};
+                    ExtTextOutW(hdc, (int)px_c, (int)py, ETO_OPAQUE | ETO_CLIPPED,
+                                &cellRect, run_buf + ru->wstart, (UINT)ru->wcount,
+                                run_dx + ru->wstart);
                 }
+                /* Restore primary font -- cur_bold remains valid */
+                SelectObject(hdc, run->bold ? r->hBoldFont : r->hFont);
+            }
+
+            /* The marks on pairs, over the bases drawn above. */
+            for (int ui = 0; row->marks && ui < run->n_units; ui++) {
+                const TermRunUnit *ru = &run->units[ui];
+                if (ru->cells != 2 || r->run_styles[ru->col].hidden) continue;
+                draw_pair_marks(hdc, r, row, ru->col, run_buf + ru->wstart, ru->wcount,
+                                has_missing && missing[ui] ? fb
+                                    : run->bold ? r->hBoldFont : r->hFont,
+                                run->bold, (LONG)x + (LONG)ru->col * r->charWidth, py);
             }
 
             /* Underline (SGR 4): a bar across the full cell width, in the
@@ -510,8 +561,16 @@ void renderer_draw(Renderer *r, HDC hdc, Terminal *term, int x, int y, const REC
                 INT gdx[8];
                 const uint32_t *gmarks = NULL;
                 int gn = 0;
-                gbuf[gn] = (WCHAR)cell_text_codepoint(row->cells[ci].codepoint);
-                gdx[gn++] = r->charWidth;
+                uint32_t gcp = cell_text_codepoint(row->cells[ci].codepoint);
+                if (gcp > 0xFFFFu) {
+                    gbuf[gn] = (WCHAR)(0xD800u + ((gcp - 0x10000u) >> 10));
+                    gdx[gn++] = r->charWidth;
+                    gbuf[gn] = (WCHAR)(0xDC00u + ((gcp - 0x10000u) & 0x3FFu));
+                    gdx[gn++] = 0;
+                } else {
+                    gbuf[gn] = (WCHAR)gcp;
+                    gdx[gn++] = r->charWidth;
+                }
                 int gnm = term_marks_get(row, ci, &gmarks);
                 for (int mi = 0; mi < gnm && gn < 8; mi++) {
                     if (gmarks[mi] > 0xFFFFu) continue;

@@ -117,8 +117,12 @@ int test_chat_copy_ordered_list_copies_the_displayed_number(void)
      * carries no number */
     ASSERT_TRUE(copy_is(t, at(t, "1. b"), at(t, "b") + 1, MDX, "2. b"));
     ASSERT_TRUE(copy_is(t, at(t, "b"), at(t, "b") + 1, MDX, "b"));
-    /* a paragraph or blank line restarts the count, as the painter does */
-    ASSERT_TRUE(copy_is("1. a\n\n1. b", 0, 10, MDX, "1. a\n\n1. b"));
+    /* a blank line does not end the list; a paragraph does, as the painter
+     * has it, and the next list starts at its own first number */
+    ASSERT_TRUE(copy_is("1. a\n\n1. b", 0, 10, MDX, "1. a\n\n2. b"));
+    ASSERT_TRUE(copy_is("1. a\n\n2. b", 0, 10, MDX, "1. a\n\n2. b"));
+    ASSERT_TRUE(copy_is("1. a\nx\n1. b", 0, 11, MDX, "1. a\nx\n1. b"));
+    ASSERT_TRUE(copy_is("1. a\nx\n2. b", 0, 11, MDX, "1. a\nx\n2. b"));
     TEST_END();
 }
 
@@ -212,7 +216,9 @@ int test_chat_copy_leading_whitespace_is_not_copied(void)
     /* Review Focus 4: render_inline_spans drops whitespace at the start of
      * a line's content, so the copy does too (markdown only). */
     ASSERT_TRUE(copy_is("-  x\n   para **b**", 0, 18, MDX, "- x\npara b"));
-    ASSERT_TRUE(copy_is("**  a**", 0, 7, MDX, "a"));
+    ASSERT_TRUE(copy_is("`  a`", 0, 5, MDX, "a"));
+    /* an opener followed by white space is not emphasis: kept as typed */
+    ASSERT_TRUE(copy_is("**  a**", 0, 7, MDX, "**  a**"));
     ASSERT_TRUE(copy_is("   para", 0, 7, 0, "   para"));       /* plain keeps */
     TEST_END();
 }

@@ -175,7 +175,7 @@ int ai_chat_thinking_set(AiChatData *d, int idx, const char *text)
 }
 
 /* Rebuild the chat display from the conversation history.
- * Used when switching sessions (and redocking) to replay the loaded
+ * Used when switching sessions to replay the loaded
  * conversation. Which rows a stored turn yields is chat_rebuild_replay()'s
  * (src/core/chat_rebuild.c, native tests): the rows of every tool call and
  * its result, the replayed command rows of the session's run log, the live

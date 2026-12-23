@@ -102,12 +102,25 @@ Invoke-Case "mouse_shift_click_not_reported" $script:MouseSettings {
     "Shift+click with modes 1000;1006 set sends nothing to the program"
 }
 
-# ---- Alternate screen, no mouse mode: the wheel sends arrow keys -------------------
-Invoke-Case "mouse_wheel_scrolls_less" $script:MouseSettings {
-    param($s)
+# ---- Alternate screen, no mouse mode: the wheel does nothing unless asked to -----
+# alt_screen_wheel is "nothing" by default (a full-screen program that does not
+# ask for the mouse gets no keys from the wheel) and "arrows" sends arrow keys.
+
+function Invoke-WheelInLess {
+    <# Open less on 200 numbered lines, send one wheel notch down, return the
+       highest line number less drew afterwards (0: it drew nothing) and the
+       terminal height. With -ProveAlive a Down arrow key follows, which must
+       move less: it shows a quiet log means the wheel sent nothing. #>
+    param($s, [switch] $ProveAlive)
     Start-NutshellLogging -Session $s | Out-Null
     Wait-NutshellShell -Session $s
     $tmpFile = $null
+    $highest = {
+        param($from)
+        $new = (Get-NutshellLogText -Session $s).Substring($from)
+        $nums = @([regex]::Matches($new, "(?m)(\d+)\s*$") | ForEach-Object { [int]$_.Groups[1].Value })
+        if ($nums.Count -gt 0) { ($nums | Measure-Object -Maximum).Maximum } else { 0 }
+    }
     try {
         Send-NutshellLine -Session $s -Line 'echo NSM_LINES=$(tput lines)' -SettleMs 300
         Assert-True (Wait-NutshellLog -Session $s -Pattern "NSM_LINES=(\d+)" -TimeoutSec 5) "no tput lines report"
@@ -122,19 +135,38 @@ Invoke-Case "mouse_wheel_scrolls_less" $script:MouseSettings {
         Assert-True (Wait-NutshellLog -Session $s -Pattern "(?m)^1\s*$" -TimeoutSec 8) "less never drew its first screen (no line '1' seen in the log)"
 
         $lenBefore = (Get-NutshellLogText -Session $s).Length
-        # One notch down (a negative -Lines is wheel-down): three Down arrows.
+        # One notch down (a negative -Lines is wheel-down).
         Send-NutshellWheel -Session $s -Lines -3
         Start-Sleep -Milliseconds 900
-        $new = (Get-NutshellLogText -Session $s).Substring($lenBefore)
-        $nums = [regex]::Matches($new, "(?m)^(\d+)\s*$") | ForEach-Object { [int]$_.Groups[1].Value }
-        $max = if ($nums.Count -gt 0) { ($nums | Measure-Object -Maximum).Maximum } else { 0 }
-        # less shows termLines-1 numbered lines on entry (the last row is its
-        # prompt), so a line number of termLines or more can only have been
-        # drawn by moving the view down.
-        Assert-True ($max -ge $termLines) "the wheel did not move less: highest line number drawn afterwards was $max, expected >= $termLines (terminal height $termLines)"
-        "wheel notch down in less (alternate screen, no mouse mode) moved the view: line $max drawn (terminal height $termLines)"
+        $max = & $highest $lenBefore
+        if ($ProveAlive) {
+            $lenKey = (Get-NutshellLogText -Session $s).Length
+            Send-NutshellKey -Session $s -Key Down -SettleMs 900
+            Assert-True ((& $highest $lenKey) -ge $termLines) "less did not move for a Down arrow key either; the case proves nothing"
+        }
+        return [pscustomobject]@{ Max = $max; Lines = $termLines }
     } finally {
         Send-NutshellText -Session $s -Text "q" -SettleMs 400
         if ($tmpFile) { Send-NutshellLine -Session $s -Line "rm -f $tmpFile" -SettleMs 300 }
     }
+}
+
+$script:WheelArrowSettings = $script:MouseSettings.Clone()
+$script:WheelArrowSettings["alt_screen_wheel"] = "arrows"
+
+Invoke-Case "mouse_wheel_scrolls_less" $script:WheelArrowSettings {
+    param($s)
+    $r = Invoke-WheelInLess $s
+    # less shows termLines-1 numbered lines on entry (the last row is its
+    # prompt), so a line number of termLines or more can only have been
+    # drawn by moving the view down.
+    Assert-True ($r.Max -ge $r.Lines) "the wheel did not move less: highest line number drawn afterwards was $($r.Max), expected >= $($r.Lines) (the terminal height)"
+    "alt_screen_wheel arrows: a wheel notch down in less moved the view: line $($r.Max) drawn (terminal height $($r.Lines))"
+}
+
+Invoke-Case "mouse_wheel_does_nothing_in_less_by_default" $script:MouseSettings {
+    param($s)
+    $r = Invoke-WheelInLess $s -ProveAlive
+    Assert-True ($r.Max -eq 0) "the wheel moved less with the default setting: line $($r.Max) was drawn"
+    "default alt_screen_wheel: a wheel notch in less drew nothing; a Down arrow key still moved it"
 }

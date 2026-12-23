@@ -130,6 +130,46 @@ static inline MdLineInfo md_classify_line(const char *line, int in_code_block)
     return info;
 }
 
+/* ---- Ordered list numbers ---- */
+
+/* The list being walked; start it zeroed. */
+typedef struct {
+    int on;               /* 1 = inside an ordered list */
+    int num;              /* the last item's number */
+} MdOlist;
+
+/* Feed every line to this, in order, with its type and text; an ordered item
+ * returns the number it shows, any other line 0. A list starts at its first
+ * item's own number and counts up from there, whatever the later items say.
+ * A blank line or a code block between items does not end the list; every
+ * other kind of line does. */
+static inline int md_olist_step(MdOlist *ol, MdLineType type, const char *line)
+{
+    enum { MD_OLIST_MAX = 999999999 };    /* nine digits, as in CommonMark */
+
+    if (type == MD_LINE_EMPTY || type == MD_LINE_CODE_FENCE ||
+        type == MD_LINE_CODE)
+        return 0;
+    if (type != MD_LINE_OLIST) {
+        ol->on = 0;
+        return 0;
+    }
+    if (ol->on) {
+        if (ol->num < MD_OLIST_MAX) ol->num++;
+        return ol->num;
+    }
+    ol->on = 1;
+    ol->num = 0;
+    for (; *line >= '0' && *line <= '9'; line++) {
+        if (ol->num > MD_OLIST_MAX / 10) {
+            ol->num = MD_OLIST_MAX;
+            break;
+        }
+        ol->num = ol->num * 10 + (*line - '0');
+    }
+    return ol->num;
+}
+
 /* ---- Inline span parsing ---- */
 
 typedef enum {
@@ -149,18 +189,65 @@ typedef struct {
 
 #define MD_MAX_SPANS 128
 
-static inline int md_is_alnum_ascii(char c)
+/* What stands beside a run of '*' or '_', as CommonMark's flanking rules see
+ * it: white space (the line's ends too), punctuation, or anything else. */
+typedef enum { MD_CH_SPACE, MD_CH_PUNCT, MD_CH_WORD } MdCharClass;
+
+/* The class of the character that starts at p (p < len) or, with before set,
+ * the one that ends at p - 1 (p > 0). Beyond the line is white space. Of
+ * the non-ASCII characters only the common spaces and punctuation are told
+ * apart (U+00A0..BF, the U+2000 and U+3000 blocks); the rest are letters.
+ * Never reads outside line[0..len). */
+static inline MdCharClass md_char_class(const char *line, int len, int p, int before)
 {
-    return (c >= '0' && c <= '9') || (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z');
+    if (before) {
+        if (p <= 0) return MD_CH_SPACE;
+        int back = 1;
+        p--;
+        while (p > 0 && back < 4 && ((unsigned char)line[p] & 0xC0) == 0x80) {
+            p--;
+            back++;
+        }
+    }
+    if (p < 0 || p >= len) return MD_CH_SPACE;
+    const unsigned char c = (unsigned char)line[p];
+    if (c < 0x80) {
+        if (c == ' ' || c == '\t' || c == '\r' || c == '\n') return MD_CH_SPACE;
+        if ((c >= '0' && c <= '9') || (c >= 'a' && c <= 'z') ||
+            (c >= 'A' && c <= 'Z') || c < 0x20 || c == 0x7F)
+            return MD_CH_WORD;
+        return MD_CH_PUNCT;
+    }
+    const unsigned char c1 = p + 1 < len ? (unsigned char)line[p + 1] : 0;
+    const unsigned char c2 = p + 2 < len ? (unsigned char)line[p + 2] : 0;
+    if (c == 0xC2)                                  /* U+0080..U+00BF */
+        return c1 == 0xA0 ? MD_CH_SPACE
+             : (c1 == 0xA1 || c1 == 0xAB || c1 == 0xBB || c1 == 0xBF)
+                   ? MD_CH_PUNCT : MD_CH_WORD;
+    if (c == 0xE2 && c1 == 0x80)                    /* U+2000..U+203F */
+        return (c2 <= 0x8A || c2 == 0xAF) ? MD_CH_SPACE : MD_CH_PUNCT;
+    if (c == 0xE3 && c1 == 0x80)                    /* U+3000..U+303F */
+        return c2 == 0x80 ? MD_CH_SPACE : MD_CH_PUNCT;
+    return MD_CH_WORD;
 }
 
-/* True when the run of `runlen` marker characters at `pos` has an ASCII
- * letter or digit on both sides. For '_' such a run neither opens nor closes
- * emphasis (CommonMark), so snake_case_name stays literal. */
-static inline int md_run_is_intraword(const char *line, int len, int pos, int runlen)
+/* May the marker run line[pos, pos + runlen) open (closing 0) or close
+ * (closing 1) emphasis? An opener is not followed by white space and a closer
+ * is not preceded by it. '_' follows CommonMark's whole flanking rule, so it
+ * never opens or closes inside a word; '*' may. */
+static inline int md_run_can(const char *line, int len, int pos, int runlen,
+                             int closing)
 {
-    return pos > 0 && pos + runlen < len &&
-           md_is_alnum_ascii(line[pos - 1]) && md_is_alnum_ascii(line[pos + runlen]);
+    const MdCharClass prev = md_char_class(line, len, pos, 1);
+    const MdCharClass next = md_char_class(line, len, pos + runlen, 0);
+    if (line[pos] != '_')
+        return (closing ? prev : next) != MD_CH_SPACE;
+    const int left = next != MD_CH_SPACE &&
+                     (next != MD_CH_PUNCT || prev != MD_CH_WORD);
+    const int right = prev != MD_CH_SPACE &&
+                      (prev != MD_CH_PUNCT || next != MD_CH_WORD);
+    return closing ? right && (!left || next == MD_CH_PUNCT)
+                   : left && (!right || prev == MD_CH_PUNCT);
 }
 
 /* Parse inline spans in a line. Returns the number of spans found.
@@ -230,8 +317,8 @@ static inline int md_parse_inline(const char *line, int len, MdSpan *out)
             int stars = 0;
             while (i + stars < len && line[i + stars] == marker) stars++;
 
-            /* An intraword underscore run is plain text. */
-            if (marker == '_' && md_run_is_intraword(line, len, i, stars)) {
+            /* A run that cannot open is plain text. */
+            if (!md_run_can(line, len, i, stars, 0)) {
                 i += stars;
                 continue;
             }
@@ -250,8 +337,7 @@ static inline int md_parse_inline(const char *line, int len, MdSpan *out)
                         int cstars = 0;
                         while (close + cstars < len && line[close + cstars] == marker)
                             cstars++;
-                        if (marker == '_' &&
-                            md_run_is_intraword(line, len, close, cstars)) {
+                        if (!md_run_can(line, len, close, cstars, 1)) {
                             close += cstars;
                             continue;
                         }
@@ -282,22 +368,21 @@ static inline int md_parse_inline(const char *line, int len, MdSpan *out)
                 int start = i + 1;
                 int close = start;
                 while (close < len) {
-                    if (marker == '_' && line[close] == marker) {
-                        /* An intraword run never closes, whatever its length. */
+                    if (line[close] == marker) {
+                        /* A run that cannot close is skipped whole. */
                         int cstars = 0;
                         while (close + cstars < len && line[close + cstars] == marker)
                             cstars++;
-                        if (md_run_is_intraword(line, len, close, cstars)) {
+                        int cfrom = close;
+                        while (cfrom > start && line[cfrom - 1] == marker) cfrom--;
+                        if (!md_run_can(line, len, cfrom, close + cstars - cfrom, 1)) {
                             close += cstars;
                             continue;
                         }
                     }
                     /* close > start: an empty span would swallow the markers. */
                     if (line[close] == marker && close > start &&
-                        (close + 1 >= len || line[close + 1] != marker) &&
-                        !(marker == '_' && close > 0 &&
-                          md_is_alnum_ascii(line[close - 1]) && close + 1 < len &&
-                          md_is_alnum_ascii(line[close + 1]))) {
+                        (close + 1 >= len || line[close + 1] != marker)) {
                         /* Found single closing marker */
                         if (i > text_start) {
                             out[count].type = MD_SPAN_TEXT;

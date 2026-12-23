@@ -393,4 +393,98 @@ int test_renderer_c1_cell_draws_blank_win(void)
     TEST_END();
 }
 
+/* Draws one line of bytes at the size of the cases above (Consolas 24 at 150%)
+ * into out, w * h pixels of 4 bytes; false when GDI gave no bitmap. */
+enum { LINE_COLS = 10, LINE_MAX_W = 400, LINE_MAX_H = 120 };
+typedef struct { unsigned char px[LINE_MAX_W * LINE_MAX_H * 4]; int w, h, cw; } LineShot;
+
+static bool draw_line(const char *bytes, LineShot *out)
+{
+    Renderer r;
+    memset(&r, 0, sizeof(r));
+    renderer_init(&r, "Consolas", 24, 144);
+    Terminal *term = term_init(2, LINE_COLS, 0);
+    int w = r.charWidth * LINE_COLS, h = r.charHeight * 2;
+    HDC mem = CreateCompatibleDC(NULL);
+    BITMAPINFO bmi;
+    ZeroMemory(&bmi, sizeof(bmi));
+    bmi.bmiHeader.biSize        = sizeof(bmi.bmiHeader);
+    bmi.bmiHeader.biWidth       = w;
+    bmi.bmiHeader.biHeight      = -h;
+    bmi.bmiHeader.biPlanes      = 1;
+    bmi.bmiHeader.biBitCount    = 32;
+    bmi.bmiHeader.biCompression = BI_RGB;
+    void *bits = NULL;
+    HBITMAP bmp = CreateDIBSection(mem, &bmi, DIB_RGB_COLORS, &bits, NULL, 0);
+    bool ok = term && bits && w > 0 && w <= LINE_MAX_W && h <= LINE_MAX_H;
+    if (ok) {
+        HGDIOBJ old = SelectObject(mem, bmp);
+        term->cursor.visible = false;
+        term_process(term, bytes, strlen(bytes));
+        RECT rc = { 0, 0, w, h };
+        renderer_draw(&r, mem, term, 0, 0, &rc, NULL);
+        GdiFlush();
+        memcpy(out->px, bits, (size_t)w * (size_t)h * 4u);
+        out->w = w; out->h = h; out->cw = r.charWidth;
+        SelectObject(mem, old);
+    }
+    if (bmp) DeleteObject(bmp);
+    DeleteDC(mem);
+    if (term) term_free(term);
+    renderer_free(&r);
+    return ok;
+}
+
+/* The pixels of columns [from, to) that differ between two shots, and twice
+ * the middle of their horizontal extent. */
+static int shot_diff(const LineShot *a, const LineShot *b, int from, int to, int *mid2)
+{
+    int n = 0, lo = a->w, hi = -1;
+    for (int y = 0; y < a->h; y++) {
+        for (int x = from * a->cw; x < to * a->cw; x++) {
+            size_t i = ((size_t)y * (size_t)a->w + (size_t)x) * 4u;
+            if (memcmp(a->px + i, b->px + i, 3) == 0) continue;
+            n++;
+            if (x < lo) lo = x;
+            if (x > hi) hi = x;
+        }
+    }
+    if (mid2) *mid2 = lo + hi;
+    return n;
+}
+
+/* A character the primary font lacks was first drawn with the font GDI links
+ * to it, and only its own cells were drawn over: a slice of that wider glyph
+ * stayed in the next cell of the same run. A next cell of another colour is
+ * another run and never had the slice. */
+int test_renderer_no_linked_glyph_slice_win(void)
+{
+    TEST_BEGIN();
+    static LineShot one, two;
+    /* symbol, blank; and an emoji pair, blank */
+    ASSERT_TRUE(draw_line("\xE2\x9A\xA0 ", &one));
+    ASSERT_TRUE(draw_line("\xE2\x9A\xA0\x1b[93m ", &two));
+    ASSERT_EQ(shot_diff(&one, &two, 0, LINE_COLS, NULL), 0);
+    ASSERT_TRUE(draw_line("\xF0\x9F\x98\x80 ", &one));
+    ASSERT_TRUE(draw_line("\xF0\x9F\x98\x80\x1b[93m ", &two));
+    ASSERT_EQ(shot_diff(&one, &two, 0, LINE_COLS, NULL), 0);
+    TEST_END();
+}
+
+/* U+0301 on U+53E3 lies over the middle of the pair, not of its right half,
+ * and stays inside the pair. */
+int test_renderer_mark_over_whole_pair_win(void)
+{
+    TEST_BEGIN();
+    static LineShot plain, marked;
+    int mid2 = 0;
+    ASSERT_TRUE(draw_line("\xE5\x8F\xA3|", &plain));
+    ASSERT_TRUE(draw_line("\xE5\x8F\xA3\xCC\x81|", &marked));
+    ASSERT_TRUE(shot_diff(&plain, &marked, 0, 2, &mid2) > 0);
+    printf("  mark's middle at %d/2 px, cell %d px\n", mid2, plain.cw);
+    ASSERT_TRUE(mid2 > plain.cw && 2 * mid2 < 5 * plain.cw);   /* 0.5 to 1.25 cells */
+    ASSERT_EQ(shot_diff(&plain, &marked, 2, LINE_COLS, NULL), 0);
+    TEST_END();
+}
+
 #endif

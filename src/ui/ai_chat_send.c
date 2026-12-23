@@ -661,16 +661,9 @@ VoiceSendStatus ai_chat_send_user_message_ex(AiChatData *d, int voice_turn)
      * this length. */
     const size_t input_len = strlen(input);
 
-    /* Strip any "[Image attached] " prefixes inserted by clipboard paste */
-    {
-        const char *img_prefix = "[Image attached] ";
-        size_t pfx_len = strlen(img_prefix);
-        char *text_start = input;
-        while (strstr(text_start, img_prefix) == text_start)
-            text_start += pfx_len;
-        if (text_start != input)
-            memmove(input, text_start, strlen(text_start) + 1);
-    }
+    /* The image mark pasting left in the box is not part of the message,
+     * unless the image is all there is. */
+    ai_input_outgoing_text(input, d->pending_attachment != NULL);
 
     if (input[0] == '\0') {
         secure_zero(input, input_len);

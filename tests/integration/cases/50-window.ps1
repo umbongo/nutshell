@@ -592,12 +592,12 @@ if (($ActiveTiers -contains "gate") -and ($Only.Count -eq 0 -or $Only -contains 
 
         # 0 = separator; -1 = a popup item (submenu, walked separately below
         # for Edit's "Send Key"); other values are the IDM_* constants from
-        # resource.h. New Edit layout: Copy, Paste, Select All, "Send Key"
-        # (popup), separator, Settings.
+        # resource.h. Edit layout: Copy, Paste, Select All, "Send Key"
+        # (popup), Reset Terminal Modes, separator, Settings.
         $expected = @{
             0 = @(2001, 2008, 0, 2002, 2003, 0, 2004, 2005, 0, 2007, 0, 2006)  # File: new session, close tab, ...
-            1 = @(2010, 2011, 2012, -1, 0, 2013)                          # Edit
-            2 = @(2020, 2022, 2021)                                       # View
+            1 = @(2010, 2011, 2012, -1, 2014, 0, 2013)                    # Edit: ..., Send Key, Reset Terminal Modes, -, Settings
+            2 = @(2020, 2022, -1, 2021)                                   # View: ..., AI Approval (popup), Fullscreen
             3 = @(2033, 2029, 0, 2031, 2032, 0, 2030)                     # Help: shortcuts, guide, mark issue, log folder, about
         }
         if (-not $aiOn) {
@@ -636,7 +636,7 @@ if (($ActiveTiers -contains "gate") -and ($Only.Count -eq 0 -or $Only -contains 
         $path = Join-Path $Artifacts "$name.png"
         Save-NutshellScreenshot -Session $session -Path $path | Out-Null
         $fileN = $expected[0].Count; $viewN = $expected[2].Count
-        $detail = "AI assistant " + $(if ($aiOn) { "on" } else { "off" }) + ": 4 top-level menus; File $fileN items, Edit 6 (incl. Send Key popup), View $viewN, Help 7; Send Key submenu 23 items (F1-F12, PgUp/PgDn, Ctrl+V/Shift+Insert/Ctrl+=/Ctrl+-, raw/Alt one-shots); every WM_COMMAND id matched resource.h/create_app_menu() in order (captions not API-observable -- owner-drawn, see case comment)"
+        $detail = "AI assistant " + $(if ($aiOn) { "on" } else { "off" }) + ": 4 top-level menus; File $fileN items, Edit 7 (incl. Send Key popup), View $viewN, Help 7; Send Key submenu 23 items (F1-F12, PgUp/PgDn, Ctrl+V/Shift+Insert/Ctrl+=/Ctrl+-, raw/Alt one-shots); every WM_COMMAND id matched resource.h/create_app_menu() in order (captions not API-observable -- owner-drawn, see case comment)"
         $ok = $true
     } catch {
         $detail = $_.Exception.Message
@@ -728,16 +728,63 @@ function Get-NutshellSettingsWindows {
 }
 
 # The Settings dialog's help tips (settings_help.c): one tooltips_class32
-# window holds a tool per labelled control, and the API key eye button keeps
-# its own tip. A tip window is hidden until hovered, and Get-NutshellWindows
-# lists visible windows only, so this walks every top-level window itself.
-# A mismatch in the counts means a control gained or lost a tool. The case
-# also posts Edit > Settings a second time: the re-entry guard must leave
-# exactly one Settings window, the same one.
+# window holds a tool per labelled control, and each API key eye button keeps
+# a tip window of its own with one tool. A tip window is hidden until hovered,
+# and Get-NutshellWindows lists visible windows only, so this walks every
+# top-level window itself. No total is asserted: it grows with every setting
+# (rows' labels and controls, a second tool for each editable combo's edit, two
+# rect tools for controls that can be disabled; 157 at v1.3.42). What must
+# hold is that every control the user can set or press on a page has a tool of
+# its own. The case also posts Edit > Settings a second time: the re-entry
+# guard must leave exactly one Settings window, the same one.
+if (-not ("NutshellTipNative" -as [type])) {
+    Add-Type -TypeDefinition @"
+using System;
+using System.Runtime.InteropServices;
+public static class NutshellTipNative {
+    [DllImport("kernel32.dll")] static extern IntPtr OpenProcess(uint access, bool inherit, uint pid);
+    [DllImport("kernel32.dll")] static extern bool CloseHandle(IntPtr h);
+    [DllImport("kernel32.dll")] static extern IntPtr VirtualAllocEx(IntPtr p, IntPtr a, IntPtr size, uint type, uint protect);
+    [DllImport("kernel32.dll")] static extern bool VirtualFreeEx(IntPtr p, IntPtr a, IntPtr size, uint type);
+    [DllImport("kernel32.dll")] static extern bool WriteProcessMemory(IntPtr p, IntPtr a, byte[] b, IntPtr n, IntPtr done);
+    [DllImport("kernel32.dll")] static extern bool ReadProcessMemory(IntPtr p, IntPtr a, byte[] b, IntPtr n, IntPtr done);
+    [DllImport("user32.dll", EntryPoint="SendMessageW")] static extern IntPtr Send(IntPtr h, uint m, IntPtr w, IntPtr l);
+
+    /* The uId of every tool of a tooltip window in another 64-bit process:
+     * TTM_ENUMTOOLSW into a TOOLINFOW (72 bytes, uId at 16) allocated there,
+     * with lpszText null so no text is copied. */
+    public static long[] ToolIds(IntPtr tip, uint pid) {
+        int count = Send(tip, 0x040D, IntPtr.Zero, IntPtr.Zero).ToInt32();
+        IntPtr proc = OpenProcess(0x38, false, pid);
+        if (proc == IntPtr.Zero) throw new InvalidOperationException("OpenProcess failed");
+        IntPtr size = (IntPtr)72;
+        IntPtr mem = VirtualAllocEx(proc, IntPtr.Zero, size, 0x3000, 0x04);
+        long[] ids = new long[count];
+        try {
+            byte[] info = new byte[72];
+            for (int i = 0; i < count; i++) {
+                Array.Clear(info, 0, info.Length);
+                info[0] = 72;
+                if (!WriteProcessMemory(proc, mem, info, size, IntPtr.Zero)) throw new InvalidOperationException("write failed");
+                if (Send(tip, 0x043A, (IntPtr)i, mem) == IntPtr.Zero) throw new InvalidOperationException("TTM_ENUMTOOLSW failed at " + i);
+                if (!ReadProcessMemory(proc, mem, info, size, IntPtr.Zero)) throw new InvalidOperationException("read failed");
+                ids[i] = BitConverter.ToInt64(info, 16);
+            }
+        } finally {
+            VirtualFreeEx(proc, mem, IntPtr.Zero, 0x8000);
+            CloseHandle(proc);
+        }
+        return ids;
+    }
+}
+"@
+}
+
 Invoke-Case -Name "settings_help_tool_count" -Settings @{} -ExtraArgs @("-nc") -Body {
     param($s)
     $dlg = Open-NutshellSettings -Session $s
     $counts = New-Object System.Collections.ArrayList
+    $tools = @{}
     $after = [IntPtr]::Zero
     for ($i = 0; $i -lt 500; $i++) {
         $h = [NutshellNative]::FindWindowEx([IntPtr]::Zero, $after, "tooltips_class32", [IntPtr]::Zero)
@@ -747,20 +794,32 @@ Invoke-Case -Name "settings_help_tool_count" -Settings @{} -ExtraArgs @("-nc") -
         [NutshellNative]::GetWindowThreadProcessId($h, [ref]$ownerPid) | Out-Null
         if ($ownerPid -ne [uint32]$s.Process.Id) { continue }
         if ([NutshellNative]::GetParent($h) -ne $dlg) { continue }
-        # TTM_GETTOOLCOUNT (WM_USER + 13)
-        $n = [NutshellNative]::SendMsg($h, 0x040D, [IntPtr]::Zero, [IntPtr]::Zero).ToInt32()
-        [void]$counts.Add($n)
+        $ids = [NutshellTipNative]::ToolIds($h, $ownerPid)
+        [void]$counts.Add($ids.Count)
+        foreach ($id in $ids) { $tools[[long]$id] = $true }
     }
     $seen = (@($counts | Sort-Object) -join ", ")
-    # 84 before the Voice page. The Voice page adds 23 tools to the dialog's
-    # window: 3 tickboxes (Enable voice, Use current AI assistant, Review
-    # before sending) = 3; 9 labelled rows (Provider, API key, Base URL, Model,
-    # Language, Input device, Push-to-talk key, Mode, Mic start delay) each with
-    # a label and a control = 18; the Test button = 1; the editable Model
-    # combo's edit gets a second tool = 1. 84 + 23 = 107, plus 3 for the Live model row (label, combo, the combo edit's second tool; the dim note has no tip) = 110, plus 4 for the refresh buttons of the speech-to-text Model and Live model rows and of the AI speech model and voice rows (one tip each, through page_track) = 114. The new API key box
-    # keeps an eye tip of its own: one more tooltip window holding 1 tool, so
-    # the windows hold [1, 1, 114]. Not run here (no pwsh); check on Windows.
-    Assert-True ($seen -eq "1, 1, 114") "the Settings dialog's tooltip windows hold tools [$seen], expected [1, 1, 114]"
+
+    # The controls of the pages: the page host's own children (not a combo's
+    # inner edit, not the nav list or Save/Cancel, which belong to the dialog).
+    $hostWnd = [NutshellNative]::GetParent((Get-NutshellControl -Dialog $dlg -Id 1017))   # IDC_AI_CUSTOM_MODEL
+    Assert-True ($hostWnd -ne [IntPtr]::Zero -and $hostWnd -ne $dlg) "the Settings page host was not found"
+    $checked = 0
+    $bare = New-Object System.Collections.ArrayList
+    $eyes = 0
+    foreach ($w in (Get-NutshellChildWindows -Hwnd $dlg)) {
+        $f = $w -split "`t"
+        if ($f[2] -eq "NutshellPwEye") { $eyes++; continue }
+        if (@("Button", "Edit", "ComboBox", "ListBox", "Nutshell_Slider") -notcontains $f[2]) { continue }
+        if ([NutshellNative]::GetParent([IntPtr][long]$f[0]) -ne $hostWnd) { continue }
+        $checked++
+        if (-not $tools.ContainsKey([long]$f[0])) { [void]$bare.Add("$($f[2]) id $($f[1]) '$($f[3])'") }
+    }
+    Assert-True ($checked -ge 80) "only $checked page controls found; the walk of the dialog is wrong"
+    Assert-True ($bare.Count -eq 0) "page controls with no help tip: $($bare -join '; ')"
+    $single = @($counts | Where-Object { $_ -eq 1 }).Count
+    Assert-True ($counts.Count -eq $eyes + 1 -and $single -eq $eyes) `
+        "the Settings dialog's tooltip windows hold tools [$seen]; expected one for the pages and one of 1 tool for each of the $eyes API key eyes"
 
     # A second Edit > Settings while the dialog is open opens nothing more.
     [NutshellNative]::PostMessage($s.Main, $WM_COMMAND, [IntPtr]$IDM_EDIT_SETTINGS, [IntPtr]::Zero) | Out-Null
@@ -770,7 +829,7 @@ Invoke-Case -Name "settings_help_tool_count" -Settings @{} -ExtraArgs @("-nc") -
     Assert-True ([NutshellNative]::IsWindow($dlg)) "the first Settings window is gone after a second Edit > Settings"
 
     Close-NutshellDialog -Dialog $dlg -Button Cancel
-    "tooltip windows of the Settings dialog hold [$seen] tools (114 labelled controls incl. the Enable AI assistant box and the Voice page, 2 API key eyes of 1 each); a second Edit > Settings left one Settings window"
+    "all $checked page controls have a help tip; tooltip windows hold [$seen] tools ($eyes API key eyes of 1 each); a second Edit > Settings left one Settings window"
 }
 
 # The sheet on all four themes, for the eye: --ui-demo=shortcuts opens it over

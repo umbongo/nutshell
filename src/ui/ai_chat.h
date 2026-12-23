@@ -232,20 +232,15 @@ void ai_chat_apply_demo_extras(HWND hwnd, const char *state,
  * aborted; its thread frees its own state when it notices. */
 void ai_chat_close(HWND hwnd);
 
-/* A message not sent yet: the box's text and selection, and the image waiting
- * to go with it. Docking and undocking build a new panel, and carry it over. */
-typedef struct {
-    WCHAR        *text;         /* heap, NULL when the box is empty */
-    DWORD         sel_start, sel_end;
-    AiAttachment *attachment;   /* heap, NULL without one */
-} AiChatDraft;
+/* Make the panel a docked child of `main_wnd`, or a floating window it owns.
+ * The same window goes over, so a reply being written, running commands, the
+ * thinking text, the zoom and a half-typed message all go on. It is left
+ * hidden: the caller lays it out and shows it. `ai_font` is the AI font setting
+ * as it is now. */
+void ai_chat_set_docked(HWND hwnd, HWND main_wnd, int docked, const char *ai_font);
 
-/* Fill `out` from the panel, which gives up its image but keeps its text: for
- * a panel about to close. All NULL without a panel. */
-void ai_chat_take_draft(HWND hwnd, AiChatDraft *out);
-
-/* Put `draft` in the panel's box and free what it holds, panel or not. */
-void ai_chat_put_draft(HWND hwnd, AiChatDraft *draft);
+/* Put the keyboard focus in the message box. */
+void ai_chat_focus_input(HWND hwnd);
 
 /* Scroll the box so that its caret is in view. */
 void ai_chat_show_caret(HWND hwnd);

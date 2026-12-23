@@ -47,6 +47,18 @@ static inline int ai_dock_clamp_width(int requested_w, int client_w,
     return requested_w;
 }
 
+/* The width the docked panel is drawn at: the width it was given (panel_w),
+ * held to AI_DOCK_MAX_PCT of a client area that has become narrower since. The
+ * given width itself is kept, so the panel gets it back when the window grows.
+ * Layout, painting and the splitter's hit tests all take it from here: they
+ * must agree on where the panel starts, or the divider is painted under it. */
+static inline int ai_dock_shown_width(int panel_w, int client_w)
+{
+    if (panel_w <= 0 || client_w <= 0) return 0;
+    int max_w = client_w * AI_DOCK_MAX_PCT / 100;
+    return panel_w < max_w ? panel_w : max_w;
+}
+
 /* Calculate terminal area width given all the chrome.
  * panel_w is 0 when the AI panel is closed or floating. */
 static inline int ai_dock_terminal_width(int client_w, int panel_w,

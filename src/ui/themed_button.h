@@ -230,6 +230,15 @@ static inline void themed_paint_combo_button(HWND hwnd, const ThemeColors *theme
         if (oldFont) SelectObject(hdc, oldFont);
     }
 
+    /* Keyboard focus: the ring the other controls draw.  An editable combo's
+     * focus is on its child edit. */
+    HWND focus = GetFocus();
+    if (focus && (focus == hwnd || GetParent(focus) == hwnd)) {
+        ThemeTokens tok;
+        ui_theme_resolve(theme, &tok);
+        ns_draw_focus_ring(hdc, &rc, theme_cr(tok.focus), get_window_dpi(hwnd));
+    }
+
     ReleaseDC(hwnd, hdc);
 }
 
@@ -251,6 +260,20 @@ static inline LRESULT CALLBACK themed_border_subclass(
         if (_stricmp(cls, "ComboBox") == 0) {
             LRESULT lr = DefSubclassProc(hwnd, msg, wParam, lParam);
             themed_paint_combo_button(hwnd, theme);
+            return lr;
+        }
+    }
+
+    /* The focus ring comes and goes with the focus: the combo's own, or its
+     * child edit's (which tells the combo by WM_COMMAND). */
+    if (msg == WM_SETFOCUS || msg == WM_KILLFOCUS ||
+        (msg == WM_COMMAND && (HIWORD(wParam) == EN_SETFOCUS ||
+                               HIWORD(wParam) == EN_KILLFOCUS))) {
+        char cls[16];
+        GetClassNameA(hwnd, cls, (int)sizeof(cls));
+        if (_stricmp(cls, "ComboBox") == 0) {
+            LRESULT lr = DefSubclassProc(hwnd, msg, wParam, lParam);
+            InvalidateRect(hwnd, NULL, FALSE);
             return lr;
         }
     }

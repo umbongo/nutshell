@@ -1,5 +1,6 @@
 #include "term_runs.h"
 #include "string_utils.h"
+#include "unicode_width.h"
 #include "../term/term_wide.h"
 
 static int cp_wchars(uint32_t cp) { return cp > 0xFFFFu ? 2 : 1; }
@@ -22,6 +23,25 @@ static void put_cp(TermRun *out, uint32_t cp, int dx)
         out->text[out->n] = (uint16_t)cp;
         out->dx[out->n++] = dx;
     }
+}
+
+bool term_mark_placed(uint32_t cp)
+{
+    if (cp > 0xFFFFu || uc_width(cp) != 0) return false;
+    if ((cp >= 0x1160u && cp <= 0x11FFu) || (cp >= 0xD7B0u && cp <= 0xD7FFu)) return false;
+    if (cp == 0x034Fu || cp == 0x061Cu || cp == 0xFEFFu) return false;
+    if (cp >= 0x180Bu && cp <= 0x180Fu) return false;
+    if (cp >= 0x200Bu && cp <= 0x206Fu) return false;
+    if (cp >= 0xFE00u && cp <= 0xFE0Fu) return false;
+    return !(cp >= 0xFFF9u && cp <= 0xFFFBu);
+}
+
+int term_mark_origin(uint32_t cp, bool mark_in_primary, int base_w, int mark_w, int char_w)
+{
+    if (base_w <= 0 || base_w > 2 * char_w) base_w = 2 * char_w;
+    if ((cp >= 0x302Au && cp <= 0x302Fu) || cp == 0x3099u || cp == 0x309Au) return 0;
+    if (mark_in_primary) return (base_w - char_w) / 2;
+    return (base_w - (mark_w > 0 ? mark_w : 0)) / 2;
 }
 
 bool term_run_next(const TermRow *row, int cols, int col, int right_col, int char_w,
@@ -54,8 +74,11 @@ bool term_run_next(const TermRow *row, int cols, int col, int right_col, int cha
         const uint32_t *marks = NULL;
         int nm = s->hidden ? 0 : term_marks_get(row, u, &marks);
         if (s->hidden || base == 0) base = ' ';
+        int m0 = 0;
+        for (uint32_t syl; m0 < nm && (syl = uc_hangul_compose(base, marks[m0])) != 0; m0++)
+            base = syl;
         int need = cp_wchars(base);
-        for (int i = 0; i < nm; i++) need += cp_wchars(marks[i]);
+        for (int i = m0; i < nm; i++) need += cp_wchars(marks[i]);
         if (out->n + need > TERM_RUN_MAX || out->n_units >= TERM_RUN_MAX) break;
 
         TermRunUnit *ru = &out->units[out->n_units++];
@@ -63,7 +86,8 @@ bool term_run_next(const TermRow *row, int cols, int col, int right_col, int cha
         ru->cells = cells;
         ru->wstart = out->n;
         put_cp(out, base, cells * char_w);
-        for (int i = 0; i < nm; i++) put_cp(out, marks[i], 0);
+        for (int i = m0; i < nm; i++)
+            if (cells == 1 || !term_mark_placed(marks[i])) put_cp(out, marks[i], 0);
         ru->wcount = out->n - ru->wstart;
         u += cells;
     }
