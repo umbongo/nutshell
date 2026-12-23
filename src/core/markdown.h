@@ -130,6 +130,46 @@ static inline MdLineInfo md_classify_line(const char *line, int in_code_block)
     return info;
 }
 
+/* ---- Ordered list numbers ---- */
+
+/* The list being walked; start it zeroed. */
+typedef struct {
+    int on;               /* 1 = inside an ordered list */
+    int num;              /* the last item's number */
+} MdOlist;
+
+/* Feed every line to this, in order, with its type and text; an ordered item
+ * returns the number it shows, any other line 0. A list starts at its first
+ * item's own number and counts up from there, whatever the later items say.
+ * A blank line or a code block between items does not end the list; every
+ * other kind of line does. */
+static inline int md_olist_step(MdOlist *ol, MdLineType type, const char *line)
+{
+    enum { MD_OLIST_MAX = 999999999 };    /* nine digits, as in CommonMark */
+
+    if (type == MD_LINE_EMPTY || type == MD_LINE_CODE_FENCE ||
+        type == MD_LINE_CODE)
+        return 0;
+    if (type != MD_LINE_OLIST) {
+        ol->on = 0;
+        return 0;
+    }
+    if (ol->on) {
+        if (ol->num < MD_OLIST_MAX) ol->num++;
+        return ol->num;
+    }
+    ol->on = 1;
+    ol->num = 0;
+    for (; *line >= '0' && *line <= '9'; line++) {
+        if (ol->num > MD_OLIST_MAX / 10) {
+            ol->num = MD_OLIST_MAX;
+            break;
+        }
+        ol->num = ol->num * 10 + (*line - '0');
+    }
+    return ol->num;
+}
+
 /* ---- Inline span parsing ---- */
 
 typedef enum {

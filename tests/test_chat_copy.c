@@ -117,8 +117,12 @@ int test_chat_copy_ordered_list_copies_the_displayed_number(void)
      * carries no number */
     ASSERT_TRUE(copy_is(t, at(t, "1. b"), at(t, "b") + 1, MDX, "2. b"));
     ASSERT_TRUE(copy_is(t, at(t, "b"), at(t, "b") + 1, MDX, "b"));
-    /* a paragraph or blank line restarts the count, as the painter does */
-    ASSERT_TRUE(copy_is("1. a\n\n1. b", 0, 10, MDX, "1. a\n\n1. b"));
+    /* a blank line does not end the list; a paragraph does, as the painter
+     * has it, and the next list starts at its own first number */
+    ASSERT_TRUE(copy_is("1. a\n\n1. b", 0, 10, MDX, "1. a\n\n2. b"));
+    ASSERT_TRUE(copy_is("1. a\n\n2. b", 0, 10, MDX, "1. a\n\n2. b"));
+    ASSERT_TRUE(copy_is("1. a\nx\n1. b", 0, 11, MDX, "1. a\nx\n1. b"));
+    ASSERT_TRUE(copy_is("1. a\nx\n2. b", 0, 11, MDX, "1. a\nx\n2. b"));
     TEST_END();
 }
 

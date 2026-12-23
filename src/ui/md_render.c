@@ -1066,7 +1066,7 @@ static int md_render_core(HDC hdc, const char *text, int x, int y,
     int cur_y = y;
     int in_code_block = 0;
     int cur_block = -1;  /* index of the fenced block being walked, or -1 */
-    int olist_num = 0;   /* current ordered list number */
+    MdOlist olist = {0, 0};
 
     /* Process line by line */
     const char *p = text;
@@ -1090,13 +1090,13 @@ static int md_render_core(HDC hdc, const char *text, int x, int y,
         line_buf[line_len] = '\0';
 
         MdLineInfo info = md_classify_line(line_buf, in_code_block);
+        const int item_num = md_olist_step(&olist, info.type, line_buf);
 
         /* A table is a run of consecutive MD_LINE_TABLE lines, handled as
          * one block (own column layout) rather than line-by-line like
          * every other case below -- so it's intercepted before the
          * switch, and consumes as many following lines as belong to it. */
         if (info.type == MD_LINE_TABLE) {
-            olist_num = 0;
             const char *next_p = (*eol == '\n') ? eol + 1 : eol;
             int h = md_render_table_block(hdc, line_buf, line_len, &next_p,
                                           x, cur_y, max_width,
@@ -1300,17 +1300,24 @@ static int md_render_core(HDC hdc, const char *text, int x, int y,
             const char *content = line_buf + info.content_offset;
             int content_len = line_len - info.content_offset;
             /* Numbers keep the fixed indent for as long as bullets do, then
-             * all take one digit's marker width. */
+             * all take one digit's marker width; one of more digits takes
+             * its own when that is wider. */
             int indent = list_indent(hdc, hFont, L"\x2022 ");
             if (indent > MD_LIST_INDENT)
                 indent = list_indent(hdc, hFont, L"0. ");
-            olist_num++;
+            if (item_num > 9) {
+                wchar_t mark[16];
+                (void)swprintf(mark, sizeof(mark) / sizeof(mark[0]), L"%d. ",
+                               item_num);
+                int own = list_indent(hdc, hFont, mark);
+                if (own > indent) indent = own;
+            }
 
             /* Draw number prefix */
             if (paint) {
                 char num_str[16];
                 int num_len = snprintf(num_str, sizeof(num_str),
-                                       "%d. ", olist_num);
+                                       "%d. ", item_num);
                 MdWBuf nb;
                 mdbuf_init(&nb, num_str, num_len);
                 HFONT old_font = (HFONT)SelectObject(hdc, hFont);
@@ -1399,8 +1406,6 @@ static int md_render_core(HDC hdc, const char *text, int x, int y,
         }
 
         case MD_LINE_EMPTY: {
-            /* Reset ordered list counter on blank line */
-            olist_num = 0;
             /* Real paragraph break: full font line height plus MD_LINE_SPACING.
              * MD_PARA_SPACING (6 px) made \n\n indistinguishable from \n. */
             HFONT old = (HFONT)SelectObject(hdc, hFont);
@@ -1418,8 +1423,6 @@ static int md_render_core(HDC hdc, const char *text, int x, int y,
         }
 
         case MD_LINE_PARAGRAPH: {
-            /* Reset ordered list counter */
-            olist_num = 0;
             int h = render_inline_spans(hdc, line_buf, line_len,
                                         x, cur_y, max_width,
                                         hFont, hMonoFont, hBoldFont,

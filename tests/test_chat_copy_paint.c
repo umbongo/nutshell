@@ -37,6 +37,8 @@ static const char *const FIXTURES[] = {
     "```bash\n[EXEC]ls[/EXEC]\n```\nDone.",
     /* Review Focus 4: whitespace at the start of the content */
     "-  x\n   para **b**\n**  a**\n1.   n",
+    /* lists with blank lines, a command and a paragraph between the items */
+    "1. a\n\n1. b\n\n[EXEC]ls[/EXEC]\n3. c\n\ntext\n\n4. d\n# H\n1. e",
     /* more cells than the painter draws, a ragged block */
     "|1|2|3|4|5|6|7|8|9|10|11|12|13|14|15|16|17|18|\n| a | b | c |\n"
     "|---|---|\n| x | y | z |",

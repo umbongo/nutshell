@@ -103,16 +103,17 @@ static char *dup_line(const char *s, int n)
 /* md_render_core over the segment text[s0, s1), with base s0. */
 static void markdown_seg(FakePaint *fp, const char *text, int s0, int s1)
 {
-    int in_code = 0, olist = 0, p = s0;
+    int in_code = 0, p = s0;
+    MdOlist olist = {0, 0};
     while (p < s1) {
         int q = p;
         while (q < s1 && text[q] != '\n') q++;
         char *line = dup_line(text + p, q - p);
         if (!line) return;
         MdLineInfo info = md_classify_line(line, in_code);
+        int item_num = md_olist_step(&olist, info.type, line);
 
         if (info.type == MD_LINE_TABLE) {
-            olist = 0;
             int rs[MD_TABLE_MAX_ROWS], re[MD_TABLE_MAX_ROWS], n = 0;
             rs[n] = p; re[n] = q; n++;
             int r = (q < s1) ? q + 1 : q;
@@ -168,17 +169,15 @@ static void markdown_seg(FakePaint *fp, const char *text, int s0, int s1)
             break;
         case MD_LINE_OLIST: {
             char num[16];
-            snprintf(num, sizeof(num), "%d. ", ++olist);
+            snprintf(num, sizeof(num), "%d. ", item_num);
             add_run(fp, text, p, p + info.content_offset, NULL, 0, num, -1);
             tokens(fp, text, line, info.content_offset, q - p, p, -1);
             break;
         }
         case MD_LINE_PARAGRAPH:
-            olist = 0;
             tokens(fp, text, line, 0, q - p, p, -1);
             break;
         case MD_LINE_EMPTY:
-            olist = 0;
             add_run(fp, text, p, p, NULL, 0, NULL, -1);
             break;
         case MD_LINE_HRULE:

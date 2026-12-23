@@ -8,6 +8,7 @@
 
 #include "test_framework.h"
 #include "../src/core/markdown.h"
+#include <stdio.h>
 #include <string.h>
 
 /* ---- md_classify_line: edge cases ---- */
@@ -616,5 +617,71 @@ int test_md_inline_flanking_table(void)
         ASSERT_EQ(first, k[i].type);
         if (!k[i].styled[0]) ASSERT_TRUE(md_test_literal(line));
     }
+    TEST_END();
+}
+
+/* The number an ordered item shows: a list starts at its first item's own
+ * number and counts up; blank lines and code blocks do not end it, any other
+ * line does. */
+static int olist_nums_are(const char *text, const int *want, int n)
+{
+    MdOlist ol = {0, 0};
+    int in_code = 0, k = 0;
+    char line[64];
+    while (*text) {
+        size_t len = strcspn(text, "\n");
+        if (len >= sizeof(line)) return 0;
+        memcpy(line, text, len);
+        line[len] = '\0';
+        MdLineInfo info = md_classify_line(line, in_code);
+        if (info.type == MD_LINE_CODE_FENCE) in_code = !in_code;
+        int num = md_olist_step(&ol, info.type, line);
+        if (info.type == MD_LINE_OLIST && (k >= n || num != want[k++])) return 0;
+        text += len + (text[len] == '\n');
+    }
+    return k == n;
+}
+
+int test_md_olist_blank_line_keeps_the_count(void) {
+    TEST_BEGIN();
+    const int want[] = {1, 2, 3};
+    ASSERT_TRUE(olist_nums_are("1. a\n2. b\n3. c", want, 3));
+    ASSERT_TRUE(olist_nums_are("1. a\n\n2. b\n\n3. c", want, 3));
+    ASSERT_TRUE(olist_nums_are("1. a\n\n\n1. b\n\n1. c", want, 3));
+    ASSERT_TRUE(olist_nums_are("1. a\n```\n1. x\n```\n1. b\n1. c", want, 3));
+    TEST_END();
+}
+
+int test_md_olist_starts_at_its_first_number(void) {
+    TEST_BEGIN();
+    const int three[] = {3, 4};
+    ASSERT_TRUE(olist_nums_are("3. a\n4. b", three, 2));
+    /* a detail paragraph between numbered steps */
+    const int steps[] = {1, 2, 3};
+    ASSERT_TRUE(olist_nums_are("1. a\n   more\n\n2. b\n\ntext\n\n3. c", steps, 3));
+    const int zero[] = {0, 1};
+    ASSERT_TRUE(olist_nums_are("0. a\n0. b", zero, 2));
+    TEST_END();
+}
+
+int test_md_olist_other_blocks_end_the_list(void) {
+    TEST_BEGIN();
+    const int ones[] = {1, 1};
+    static const char *const between[] = {
+        "text", "# Heading", "- bullet", "> quote", "---", "| a | b |"
+    };
+    for (int i = 0; i < (int)(sizeof(between) / sizeof(between[0])); i++) {
+        char t[64];
+        snprintf(t, sizeof(t), "1. a\n\n%s\n\n1. b", between[i]);
+        ASSERT_TRUE(olist_nums_are(t, ones, 2));
+    }
+    TEST_END();
+}
+
+/* More digits than an int holds stop at nine of them. */
+int test_md_olist_huge_number_is_bounded(void) {
+    TEST_BEGIN();
+    const int big[] = {999999999, 999999999};
+    ASSERT_TRUE(olist_nums_are("99999999999999999999. a\n1. b", big, 2));
     TEST_END();
 }
