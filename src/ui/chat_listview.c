@@ -2640,7 +2640,10 @@ static int paint_ai_item(ChatListView *lv, HDC hdc, ChatMsgItem *item,
         if (reading)
             clr = RGB_FROM_THEME(tok->accent.base);
         else if (lv->read_disabled)
-            clr = RGB_FROM_THEME(tok->text_disabled);
+            /* half way from the idle colour to the background: the
+             * text_disabled token is brighter than text_dim */
+            clr = rgb_alpha(RGB_FROM_THEME(tok->text_dim),
+                            RGB_FROM_THEME(lv->theme->bg_primary), 0.5f);
         else
             clr = RGB_FROM_THEME(
                 ns_hover_state_for(&lv->hover, CLV_READ_BTN_ID(item->id))

@@ -18,6 +18,7 @@
 #include "chat_msg.h"
 #include "chat_copy.h"
 #include "text_runs.h"
+#include "ns_draw.h"
 #include "ui_theme.h"
 #include "ns_reduced_motion.h"
 #include "ai_prompt.h"
@@ -2216,8 +2217,10 @@ int test_chat_read_win_reading_draws_stop(void)
     const ThemeTokens *tok = ns_tokens();
     COLORREF accent = theme_rgb(tok->accent.base);
     COLORREF dim = theme_rgb(tok->text_dim);
-    COLORREF off = theme_rgb(tok->text_disabled);
     ASSERT_TRUE(ns_icons_init());           /* GDI+, or no glyph is drawn */
+    /* half way from the idle colour to the chat's background */
+    const ThemeColors *th = ui_theme_get(0);
+    COLORREF off = rgb_alpha(dim, theme_rgb(th->bg_primary), 0.5f);
     for (int d = 0; d < 2; d++) {
         int dpi = dpis[d];
         ChatMsgList list;
@@ -2250,7 +2253,7 @@ int test_chat_read_win_reading_draws_stop(void)
         ASSERT_TRUE(glyph_diff(p, &rc, NS_ICON_SPEAKER, accent, dpi) > 0);
         free(p);
 
-        /* Disabled: the speaker in the disabled text colour. */
+        /* Disabled: the speaker dimmer than idle. */
         chat_listview_set_read_aloud(tv.lv, 1, 0, 1);
         p = view_pixels(&tv, READ_W);
         ASSERT_NOT_NULL(p);
