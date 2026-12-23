@@ -79,6 +79,9 @@ check without a pass:
 - `not run`: the maintainer accepts it untested, or it is left to a harness
   case; say which, and name the case in `harness.md`.
 
+`open` does not settle a check: a session ran what it could, and the line says
+what was seen and what is left, usually for the maintainer.
+
 When every check is settled but not all passed, `**Status**:` becomes `DONE`
 with the counts of each result. A file whose checks are all settled is moved
 to `docs/test-log/done/`. A failed check stays in its file until the
