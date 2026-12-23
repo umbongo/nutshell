@@ -194,12 +194,15 @@ static LRESULT CALLBACK list_empty_proc(HWND hList, UINT m, WPARAM wp, LPARAM lp
         RECT msg_rc = rc;
         msg_rc.left  += ns_scale(8, dpi);
         msg_rc.right -= ns_scale(8, dpi);
-        msg_rc.bottom = msg_rc.top + row_h;
         HFONT old_font = (HFONT)SelectObject(hdc, ns_font(FONT_BODY, dpi));
+        /* The first line sits where a row's text would; more wrap below it. */
+        TEXTMETRICA tm;
+        if (GetTextMetricsA(hdc, &tm) && row_h > tm.tmHeight)
+            msg_rc.top += (row_h - tm.tmHeight) / 2;
         SetBkMode(hdc, TRANSPARENT);
         SetTextColor(hdc, theme_cr(ns_tokens()->text_dim));
         DrawTextA(hdc, SESSMGR_EMPTY_TEXT, -1, &msg_rc,
-                  DT_SINGLELINE | DT_VCENTER | DT_NOPREFIX | DT_END_ELLIPSIS);
+                  DT_WORDBREAK | DT_NOPREFIX);
         SelectObject(hdc, old_font);
         EndPaint(hList, &ps);
         return 0;
