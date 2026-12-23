@@ -6612,7 +6612,10 @@ static LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lPara
 
         case WM_NOTICE_LATER: {
             char *text = (char *)lParam;
-            (void)notice_dlg_msg(hwnd, (NoticeMsgId)wParam, text, g_theme);
+            /* Under an open dialog the notice belongs to the dialog, or it
+             * would open behind it. */
+            HWND over = IsWindowEnabled(hwnd) ? hwnd : GetLastActivePopup(hwnd);
+            (void)notice_dlg_msg(over, (NoticeMsgId)wParam, text, g_theme);
             free(text);
             return 0;
         }
