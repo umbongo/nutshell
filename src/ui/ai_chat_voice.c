@@ -515,7 +515,13 @@ void ai_chat_voice_paint_cue(AiChatData *d, HWND edit)
         HGDIOBJ old = f ? SelectObject(hdc, f) : NULL;
         int old_bk = SetBkMode(hdc, TRANSPARENT);
         COLORREF old_fg = SetTextColor(hdc, theme_cr(ns_tokens()->text_dim));
-        DrawTextW(hdc, w, -1, &rc, DT_LEFT | DT_TOP | DT_NOPREFIX | DT_SINGLELINE);
+        /* Wrapped when the box is tall enough for all of it, else one line
+         * that ends in an ellipsis: never cut mid-letter. */
+        RECT need = rc;
+        DrawTextW(hdc, w, -1, &need, DT_CALCRECT | DT_WORDBREAK | DT_NOPREFIX);
+        const UINT fit = (need.bottom <= rc.bottom && need.right <= rc.right)
+                       ? DT_WORDBREAK : DT_SINGLELINE | DT_END_ELLIPSIS;
+        DrawTextW(hdc, w, -1, &rc, DT_LEFT | DT_TOP | DT_NOPREFIX | fit);
         SetTextColor(hdc, old_fg);
         SetBkMode(hdc, old_bk);
         if (old) SelectObject(hdc, old);
