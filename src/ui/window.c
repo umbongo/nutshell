@@ -692,6 +692,14 @@ static int g_ai_caret_due = 0;        /* 1: scroll the message box to its caret 
 static int g_ai_splitter_dragging = 0;
 static int g_ai_reopen_after_connect = 0; /* reopen AI panel after first session connects */
 
+/* The width the docked panel takes from a client area this wide, 0 when it
+ * takes none (closed, or floating). */
+static int docked_panel_width(int client_w)
+{
+    if (!g_ai_docked || !g_hwndAiChat || !IsWindowVisible(g_hwndAiChat)) return 0;
+    return ai_dock_shown_width(g_ai_panel_width, client_w);
+}
+
 /* ---- Acorn watermark state ---- */
 static ULONG_PTR g_gdip_token = 0;
 static GpImage  *g_acorn_image = NULL;
@@ -910,9 +918,7 @@ static void sync_session_grid(HWND hwnd, Session *s)
      * SIZE_MINIMIZED note in WM_SIZE). */
     RECT rc;
     GetClientRect(hwnd, &rc);
-    int ai_w = 0;
-    if (g_ai_docked && g_hwndAiChat && IsWindowVisible(g_hwndAiChat))
-        ai_w = g_ai_panel_width;
+    const int ai_w = docked_panel_width(rc.right);
     int rows, cols;
     if (!ai_dock_terminal_grid(rc.right, rc.bottom, g_tab_height,
                                ai_w, CSB_WIDTH, g_left_margin,
@@ -2565,9 +2571,7 @@ done:
 static void on_session_connect(const Profile *info) {
     RECT rc;
     GetClientRect(GetParent(g_hwndTabs), &rc);
-    int ai_w = 0;
-    if (g_ai_docked && g_hwndAiChat && IsWindowVisible(g_hwndAiChat))
-        ai_w = g_ai_panel_width;
+    const int ai_w = docked_panel_width(rc.right);
     int term_w = ai_dock_terminal_width(rc.right, ai_w, CSB_WIDTH, g_left_margin);
     int term_h = rc.bottom - g_tab_height;
     if (term_h < 1) term_h = 1;
@@ -2831,7 +2835,9 @@ static void on_settings_clicked(void) {
  * Animates from the current panel width to target_w. */
 static void start_ai_panel_anim(HWND hwnd, int target_w)
 {
-    g_ai_anim_from = g_ai_panel_width;
+    RECT rc;
+    GetClientRect(hwnd, &rc);
+    g_ai_anim_from = ai_dock_shown_width(g_ai_panel_width, rc.right);
     g_ai_target_width = target_w;
     ns_anim_list_add(&g_anim_list, ANIM_ID_AI_DOCK,
                       (unsigned long)GetTickCount(), MOTION_BASE);
@@ -3275,24 +3281,19 @@ static void on_ai_clicked(void) {
 static void on_ai_dock_toggle(HWND hwnd) {
     g_ai_docked = !g_ai_docked;
 
-    /* Close current AI window (saves state via WM_DESTROY); a message still
-     * being typed goes over to the new one. Voice ends first: a conversation
-     * takes its unfinished words out of the box, and the draft must not hold
-     * them. */
+    /* The panel itself goes over: a reply being written, its thinking, the
+     * zoom and a half-typed message go with it. Speech and recording end. */
     voice_on_deactivate();
     voice_on_panel_closed();
-    AiChatDraft draft;
-    ai_chat_take_draft(g_hwndAiChat, &draft);
-    if (g_hwndAiChat && IsWindow(g_hwndAiChat)) {
-        ai_chat_close(g_hwndAiChat);
-        g_hwndAiChat = NULL;
-    }
+    if (g_hwndAiChat && IsWindow(g_hwndAiChat))
+        ai_chat_set_docked(g_hwndAiChat, hwnd, g_ai_docked,
+                           g_config->settings.ai_font);
     g_ai_panel_width = 0;
     relayout_main(hwnd);
 
-    /* Reopen in new mode */
+    /* Show it (or make it) in the new mode */
     on_ai_clicked();
-    ai_chat_put_draft(g_hwndAiChat, &draft);
+    ai_chat_focus_input(g_hwndAiChat);
     /* Sliding in re-wraps the box at every width on the way. */
     g_ai_caret_due = g_ai_docked;
 }
@@ -7068,12 +7069,8 @@ static LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lPara
             int height = HIWORD(lParam);
 
             /* Docked AI panel — leave a splitter gap between terminal and panel */
-            int ai_w = 0;
+            const int ai_w = docked_panel_width(width);
             if (g_ai_docked && g_hwndAiChat && IsWindowVisible(g_hwndAiChat)) {
-                ai_w = g_ai_panel_width;
-                /* Clamp to max if window was resized smaller */
-                if (ai_w > width * AI_DOCK_MAX_PCT / 100)
-                    ai_w = width * AI_DOCK_MAX_PCT / 100;
                 int splitter = AI_DOCK_SPLITTER_W;
                 SetWindowPos(g_hwndAiChat, NULL,
                     width - ai_w + splitter, g_tab_height,
@@ -7197,11 +7194,9 @@ static LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lPara
             g_last_wm_paint_tick = GetTickCount();
 
             /* Determine terminal area right edge (excludes docked AI panel) */
-            int ai_w = 0;
-            if (g_ai_docked && g_hwndAiChat && IsWindowVisible(g_hwndAiChat))
-                ai_w = g_ai_panel_width;
             RECT client;
             GetClientRect(hwnd, &client);
+            const int ai_w = docked_panel_width(client.right);
             int term_right_edge = client.right - ai_w;
 
             if (g_active_session && g_active_session->term) {
@@ -7623,7 +7618,7 @@ static LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lPara
                 ScreenToClient(hwnd, &pt);
                 RECT crc;
                 GetClientRect(hwnd, &crc);
-                int splitter_x = crc.right - g_ai_panel_width;
+                int splitter_x = crc.right - ai_dock_shown_width(g_ai_panel_width, crc.right);
                 if (ai_dock_splitter_hit(pt.x, splitter_x,
                                           AI_DOCK_SPLITTER_W,
                                           AI_DOCK_SPLITTER_PAD,
@@ -7646,7 +7641,7 @@ static LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lPara
             if (g_ai_docked && g_ai_panel_width > 0 && g_hwndAiChat) {
                 RECT crc;
                 GetClientRect(hwnd, &crc);
-                int splitter_x = crc.right - g_ai_panel_width;
+                int splitter_x = crc.right - ai_dock_shown_width(g_ai_panel_width, crc.right);
                 if (ai_dock_splitter_hit(mx, splitter_x,
                                           AI_DOCK_SPLITTER_W,
                                           AI_DOCK_SPLITTER_PAD,
@@ -7700,7 +7695,7 @@ static LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lPara
             if (g_ai_docked && g_ai_panel_width > 0 && g_hwndAiChat) {
                 RECT crc;
                 GetClientRect(hwnd, &crc);
-                int splitter_x = crc.right - g_ai_panel_width;
+                int splitter_x = crc.right - ai_dock_shown_width(g_ai_panel_width, crc.right);
                 if (ai_dock_splitter_hit(mx, splitter_x,
                                           AI_DOCK_SPLITTER_W,
                                           AI_DOCK_SPLITTER_PAD,

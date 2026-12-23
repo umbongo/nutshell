@@ -278,6 +278,71 @@ void ai_conv_take(AiConversation *dst, AiConversation *src)
     src->snapshot_msg = -1;
 }
 
+/* Copy one message, every heap field included. On failure `m` holds what was
+ * copied so far, which ai_msg_free() frees: returns -1. */
+static int msg_dup(AiMessage *m, const AiMessage *sm)
+{
+    *m = *sm;
+    m->content_overflow = NULL;
+    m->attachment = NULL;
+    m->tool_calls = NULL;
+    m->n_tool_calls = 0;
+    m->reasoning = NULL;
+    m->thought_sig = NULL;
+    m->parts = NULL;
+    m->n_parts = 0;
+
+    if (sm->content_overflow) {
+        m->content_overflow = (char *)malloc(sm->content_len + 1);
+        if (!m->content_overflow) return -1;
+        memcpy(m->content_overflow, sm->content_overflow, sm->content_len);
+        m->content_overflow[sm->content_len] = '\0';
+    }
+    if (sm->attachment) {
+        m->attachment = ai_attachment_dup(sm->attachment);
+        if (!m->attachment) return -1;
+    }
+    if (sm->tool_calls && sm->n_tool_calls > 0) {
+        size_t sz = (size_t)sm->n_tool_calls * sizeof(AiToolCall);
+        m->tool_calls = (AiToolCall *)malloc(sz);
+        if (!m->tool_calls) return -1;
+        memcpy(m->tool_calls, sm->tool_calls, sz);
+        m->n_tool_calls = sm->n_tool_calls;
+    }
+    if (sm->reasoning) {
+        size_t rl = strlen(sm->reasoning);
+        m->reasoning = (char *)malloc(rl + 1);
+        if (!m->reasoning) return -1;
+        memcpy(m->reasoning, sm->reasoning, rl + 1);
+    }
+    if (sm->thought_sig) {
+        size_t sl = strlen(sm->thought_sig);
+        m->thought_sig = (char *)malloc(sl + 1);
+        if (!m->thought_sig) return -1;
+        memcpy(m->thought_sig, sm->thought_sig, sl + 1);
+    }
+    if (sm->parts && sm->n_parts > 0) {
+        size_t sz = (size_t)sm->n_parts * sizeof(AiToolPart);
+        m->parts = (AiToolPart *)g_alloc(sz);
+        if (!m->parts) return -1;
+        memcpy(m->parts, sm->parts, sz);
+        /* the copy owns each content: n_parts counts only the parts
+         * whose content is settled, so a failure frees exactly those */
+        for (int k = 0; k < sm->n_parts; k++)
+            m->parts[k].content = NULL;
+        m->n_parts = sm->n_parts;
+        for (int k = 0; k < sm->n_parts; k++) {
+            const AiToolPart *sp = &sm->parts[k];
+            if (!sp->content) continue;
+            m->parts[k].content = (char *)g_alloc(sp->content_len + 1);
+            if (!m->parts[k].content) return -1;
+            memcpy(m->parts[k].content, sp->content, sp->content_len);
+            m->parts[k].content[sp->content_len] = '\0';
+        }
+    }
+    return 0;
+}
+
 int ai_conv_copy(AiConversation *dst, const AiConversation *src)
 {
     if (!dst || !src) return -1;
@@ -297,66 +362,10 @@ int ai_conv_copy(AiConversation *dst, const AiConversation *src)
         dst->msg_cap = cap;
     }
     for (int i = 0; i < n; i++) {
-        const AiMessage *sm = &src->messages[i];
-        AiMessage *m = &dst->messages[i];
-        *m = *sm;
-        m->content_overflow = NULL;
-        m->attachment = NULL;
-        m->tool_calls = NULL;
-        m->n_tool_calls = 0;
-        m->reasoning = NULL;
-        m->thought_sig = NULL;
-        m->parts = NULL;
-        m->n_parts = 0;
         dst->msg_count = i + 1;   /* a failure below frees what we have */
-
-        if (sm->content_overflow) {
-            m->content_overflow = (char *)malloc(sm->content_len + 1);
-            if (!m->content_overflow) goto fail;
-            memcpy(m->content_overflow, sm->content_overflow, sm->content_len);
-            m->content_overflow[sm->content_len] = '\0';
-        }
-        if (sm->attachment) {
-            m->attachment = ai_attachment_dup(sm->attachment);
-            if (!m->attachment) goto fail;
-        }
-        if (sm->tool_calls && sm->n_tool_calls > 0) {
-            size_t sz = (size_t)sm->n_tool_calls * sizeof(AiToolCall);
-            m->tool_calls = (AiToolCall *)malloc(sz);
-            if (!m->tool_calls) goto fail;
-            memcpy(m->tool_calls, sm->tool_calls, sz);
-            m->n_tool_calls = sm->n_tool_calls;
-        }
-        if (sm->reasoning) {
-            size_t rl = strlen(sm->reasoning);
-            m->reasoning = (char *)malloc(rl + 1);
-            if (!m->reasoning) goto fail;
-            memcpy(m->reasoning, sm->reasoning, rl + 1);
-        }
-        if (sm->thought_sig) {
-            size_t sl = strlen(sm->thought_sig);
-            m->thought_sig = (char *)malloc(sl + 1);
-            if (!m->thought_sig) goto fail;
-            memcpy(m->thought_sig, sm->thought_sig, sl + 1);
-        }
-        if (sm->parts && sm->n_parts > 0) {
-            size_t sz = (size_t)sm->n_parts * sizeof(AiToolPart);
-            m->parts = (AiToolPart *)g_alloc(sz);
-            if (!m->parts) goto fail;
-            memcpy(m->parts, sm->parts, sz);
-            /* the copy owns each content: n_parts counts only the parts
-             * whose content is settled, so a failure frees exactly those */
-            for (int k = 0; k < sm->n_parts; k++)
-                m->parts[k].content = NULL;
-            m->n_parts = sm->n_parts;
-            for (int k = 0; k < sm->n_parts; k++) {
-                const AiToolPart *sp = &sm->parts[k];
-                if (!sp->content) continue;
-                m->parts[k].content = (char *)g_alloc(sp->content_len + 1);
-                if (!m->parts[k].content) goto fail;
-                memcpy(m->parts[k].content, sp->content, sp->content_len);
-                m->parts[k].content[sp->content_len] = '\0';
-            }
+        if (msg_dup(&dst->messages[i], &src->messages[i]) != 0) {
+            ai_conv_reset(dst);
+            return -1;
         }
     }
 
@@ -371,10 +380,63 @@ int ai_conv_copy(AiConversation *dst, const AiConversation *src)
         }
     }
     return 0;
+}
 
-fail:
-    ai_conv_reset(dst);
-    return -1;
+/* Is messages[i] an assistant turn with tool calls whose results follow it?
+ * *has_tool: one of the calls is to `tool`. */
+static int answered_tool_turn(const AiConversation *c, int i, const char *tool,
+                              int *has_tool)
+{
+    *has_tool = 0;
+    const AiMessage *m = &c->messages[i];
+    if (m->role != AI_ROLE_ASSISTANT || !m->tool_calls || m->n_tool_calls <= 0 ||
+        i + 1 >= c->msg_count || c->messages[i + 1].role != AI_ROLE_TOOL)
+        return 0;
+    for (int k = 0; k < m->n_tool_calls; k++)
+        if (strcmp(m->tool_calls[k].name, tool) == 0) *has_tool = 1;
+    return 1;
+}
+
+int ai_conv_keep_tool_turns(AiConversation *dst, const AiConversation *reply,
+                            const char *tool, int *all)
+{
+    if (all) *all = 0;
+    if (!dst || !reply || !tool || dst == reply) return 0;
+    const int from = dst->msg_count;
+    int turns = 0, want = 0, has = 0;
+    for (int i = from; i < reply->msg_count; i++)
+        if (answered_tool_turn(reply, i, tool, &has)) { turns++; want += has; }
+    if (want == 0) return 0;
+    if (ai_conv_reserve(dst, 2 * want) != 0) return 0;
+
+    int kept = 0;
+    for (int i = from; i < reply->msg_count; i++) {
+        if (!answered_tool_turn(reply, i, tool, &has) || !has) continue;
+        AiMessage *m = &dst->messages[dst->msg_count];
+        AiMessage *r = m + 1;
+        memset(m, 0, 2 * sizeof(*m));
+        if (msg_dup(m, &reply->messages[i]) != 0 ||
+            msg_dup(r, &reply->messages[i + 1]) != 0) {
+            ai_msg_free(m);   /* both or neither: a call never lacks its result */
+            ai_msg_free(r);
+            break;
+        }
+        dst->msg_count += 2;
+        kept++;
+    }
+    const int whole = kept == turns;
+    if (!whole) {
+        for (int i = from; i < dst->msg_count; i++) {
+            AiMessage *m = &dst->messages[i];
+            if (m->role != AI_ROLE_ASSISTANT) continue;
+            free(m->content_overflow);
+            m->content_overflow = NULL;
+            m->content[0] = '\0';
+            m->content_len = 0;
+        }
+    }
+    if (all) *all = whole;
+    return kept;
 }
 
 int ai_conv_freeze_snapshot(AiConversation *conv, const char *text, size_t len,

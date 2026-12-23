@@ -2592,6 +2592,9 @@ int test_dock_chat_layout_with_approval(void);
 int test_dock_initial_cols_no_panel(void);
 int test_dock_initial_cols_with_panel(void);
 int test_dock_initial_cols_zero_char_width(void);
+int test_dock_shown_width_fits(void);
+int test_dock_shown_width_narrow_window(void);
+int test_dock_shown_width_nothing(void);
 
 /* test_app_font.c */
 int test_app_font_sizes_count(void);
@@ -3241,6 +3244,11 @@ int test_ai_conv_take_background_path_model(void);
 int test_ai_conv_take_self_and_null_are_noops(void);
 int test_ai_conv_take_repeated_switch_then_send(void);
 int test_ai_conv_copy_replaces_destination(void);
+int test_ai_conv_keep_tool_turns_settings_only(void);
+int test_ai_conv_keep_tool_turns_drops_web(void);
+int test_ai_conv_keep_tool_turns_nothing_to_keep(void);
+int test_ai_conv_keep_tool_turns_open_turn(void);
+int test_ai_conv_keep_tool_turns_oom(void);
 int test_worker_life_last_release_frees(void);
 int test_worker_life_cancel_is_sticky(void);
 int test_worker_life_ids_unique_nonzero(void);
@@ -8923,6 +8931,9 @@ int main(void) {
     failed += test_dock_initial_cols_no_panel();
     failed += test_dock_initial_cols_with_panel();
     failed += test_dock_initial_cols_zero_char_width();
+    failed += test_dock_shown_width_fits();
+    failed += test_dock_shown_width_narrow_window();
+    failed += test_dock_shown_width_nothing();
 
     printf("\n--- App Font ---\n");
     failed += test_app_font_sizes_count();
@@ -11859,6 +11870,11 @@ int main(void) {
     failed += test_ai_conv_take_self_and_null_are_noops();
     failed += test_ai_conv_take_repeated_switch_then_send();
     failed += test_ai_conv_copy_replaces_destination();
+    failed += test_ai_conv_keep_tool_turns_settings_only();
+    failed += test_ai_conv_keep_tool_turns_drops_web();
+    failed += test_ai_conv_keep_tool_turns_nothing_to_keep();
+    failed += test_ai_conv_keep_tool_turns_open_turn();
+    failed += test_ai_conv_keep_tool_turns_oom();
     failed += test_worker_life_last_release_frees();
     failed += test_worker_life_cancel_is_sticky();
     failed += test_worker_life_ids_unique_nonzero();

@@ -16,13 +16,24 @@
  * are out of its reach. */
 #define WM_APP_MAIN_CHORD (WM_APP + 0x52)
 
+/* The main window of the AI panel, or of any window inside it: the top-level
+ * window it is in when docked, that window's owner when floating. Not
+ * GA_ROOTOWNER: that walks GetParent(), which gives an owner only for a
+ * WS_POPUP window, and the floating panel is an overlapped one, so it stops at
+ * the panel itself. */
+static inline HWND panel_main_window(HWND in_panel)
+{
+    HWND top = GetAncestor(in_panel, GA_ROOT);
+    HWND owner = top ? GetWindow(top, GW_OWNER) : NULL;
+    return owner ? owner : top;
+}
+
 /* The panel's side: send chord `mc` (key-down lParam `keydown_lparam`) from
- * window `from` to the main window that owns the panel (GA_ROOTOWNER: its
- * parent when docked, its owner when floating), when
- * main_chord_should_forward() allows it. */
+ * window `from` to the main window, when main_chord_should_forward() allows
+ * it. */
 static inline void main_chord_forward(HWND from, MainChord mc, LPARAM keydown_lparam)
 {
-    HWND main_wnd = GetAncestor(from, GA_ROOTOWNER);
+    HWND main_wnd = panel_main_window(from);
     if (main_wnd && main_wnd != from &&
         main_chord_should_forward(mc, IsWindowEnabled(main_wnd) != 0))
         SendMessage(main_wnd, WM_APP_MAIN_CHORD, (WPARAM)mc,

@@ -216,6 +216,17 @@ void ai_conv_take(AiConversation *dst, AiConversation *src);
  * half-shared). dst == src is a no-op returning 0. */
 int ai_conv_copy(AiConversation *dst, const AiConversation *src);
 
+/* Append to `dst` the tool turns of a finished reply that called `tool`, each
+ * with its results. `reply` is the stream's own conversation: dst's messages,
+ * then the turns the reply added. Only turns with a call to `tool` are kept, so
+ * web pages the reply fetched stay out of the next request. Returns how many
+ * were appended (0 when there is none, or out of memory).
+ * *all (may be NULL) is 1 when they are all the reply's tool turns: each then
+ * keeps its own text, and the reply's text is that of its last turn. When it is
+ * 0 the kept turns carry no text, and the caller stores the whole reply's. */
+int ai_conv_keep_tool_turns(AiConversation *dst, const AiConversation *reply,
+                            const char *tool, int *all);
+
 /* TEST ONLY. Replace the allocator ai_conv_copy() uses for a message's parts
  * (the array and each part's content; default malloc, NULL restores it), so a
  * test can fail one allocation. Not for product code. */

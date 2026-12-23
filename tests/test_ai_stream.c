@@ -7,6 +7,8 @@
  * them, so every interleaving is deterministic. */
 #include "test_framework.h"
 #include "ai_prompt.h"
+#include "ai_agentic.h"
+#include "ai_conv_guard.h"
 #include "ai_stream.h"
 #include "worker_life.h"
 #include "tool_decision.h"
@@ -257,6 +259,157 @@ int test_ai_conv_copy_replaces_destination(void)
     ai_conv_reset(src);
     ai_conv_reset(dst);
     free(src); free(dst);
+    TEST_END();
+}
+
+/* ---- the shown chat keeps a reply's settings turns ---------------------- */
+
+/* One tool round: the model's words, a call to `name`, its result. */
+static void add_round(AiConversation *c, const char *words, const char *name,
+                      const char *id, const char *out)
+{
+    AiToolCall call;
+    memset(&call, 0, sizeof(call));
+    snprintf(call.id, sizeof(call.id), "%s", id);
+    snprintf(call.name, sizeof(call.name), "%s", name);
+    snprintf(call.input_json, sizeof(call.input_json), "{}");
+    (void)agentic_add_assistant_tool_msg_ex(c, words, "why", "p", "m", &call, 1, NULL);
+    AiToolResult res;
+    memset(&res, 0, sizeof(res));
+    snprintf(res.tool_use_id, sizeof(res.tool_use_id), "%s", id);
+    res.content = (char *)(uintptr_t)out;
+    res.content_len = strlen(out);
+    (void)agentic_add_tool_results(c, &call, &res, 1);
+}
+
+/* The shown chat and the stream's copy of it, as they are at the send. */
+static void start_reply(AiConversation *shown, AiConversation *reply)
+{
+    ai_conv_init(shown, "m");
+    ai_conv_init(reply, "m");
+    (void)ai_conv_add(shown, AI_ROLE_SYSTEM, "sys");
+    (void)ai_conv_add(shown, AI_ROLE_USER, "make the font bigger");
+    (void)ai_conv_copy(reply, shown);
+}
+
+int test_ai_conv_keep_tool_turns_settings_only(void)
+{
+    TEST_BEGIN();
+    AiConversation shown, reply;
+    start_reply(&shown, &reply);
+    add_round(&reply, "Changing it.", "change_settings", "c1", "applied");
+    ASSERT_EQ(ai_conv_add(&reply, AI_ROLE_ASSISTANT, "Done."), 0);
+
+    int all = 0;
+    ASSERT_EQ(ai_conv_keep_tool_turns(&shown, &reply, "change_settings", &all), 1);
+    ASSERT_EQ(all, 1);
+    ASSERT_EQ(shown.msg_count, 4);
+    const AiMessage *t = &shown.messages[2];
+    ASSERT_EQ(t->n_tool_calls, 1);
+    ASSERT_STR_EQ(t->tool_calls[0].id, "c1");
+    ASSERT_STR_EQ(ai_msg_content(t), "Changing it.");
+    ASSERT_STR_EQ(t->reasoning, "why");
+    ASSERT_EQ(shown.messages[3].role, AI_ROLE_TOOL);
+    ASSERT_STR_EQ(shown.messages[3].parts[0].content, "applied");
+    /* a copy: the stream's conversation is untouched */
+    ASSERT_EQ(reply.msg_count, 5);
+    ASSERT_TRUE(t->tool_calls != reply.messages[2].tool_calls);
+    ASSERT_EQ(ai_conv_add(&shown, AI_ROLE_ASSISTANT, "Done."), 0);
+    ASSERT_EQ(ai_conv_tool_pairs_well_formed(&shown), 1);
+    ai_conv_reset(&shown);
+    ai_conv_reset(&reply);
+    TEST_END();
+}
+
+int test_ai_conv_keep_tool_turns_drops_web(void)
+{
+    TEST_BEGIN();
+    AiConversation shown, reply;
+    start_reply(&shown, &reply);
+    add_round(&reply, "Reading.", "web_fetch", "w1", "a long page");
+    add_round(&reply, "Changing it.", "change_settings", "c1", "applied");
+    ASSERT_EQ(ai_conv_add(&reply, AI_ROLE_ASSISTANT, "Done."), 0);
+
+    int all = 1;
+    ASSERT_EQ(ai_conv_keep_tool_turns(&shown, &reply, "change_settings", &all), 1);
+    ASSERT_EQ(all, 0);
+    ASSERT_EQ(shown.msg_count, 4);
+    ASSERT_STR_EQ(shown.messages[2].tool_calls[0].name, "change_settings");
+    ASSERT_STR_EQ(ai_msg_content(&shown.messages[2]), "");   /* the caller stores it all */
+    ASSERT_EQ((int)shown.messages[2].content_len, 0);
+    ASSERT_STR_EQ(shown.messages[3].parts[0].content, "applied");
+    ASSERT_EQ(ai_conv_tool_pairs_well_formed(&shown), 1);
+    ai_conv_reset(&shown);
+    ai_conv_reset(&reply);
+    TEST_END();
+}
+
+int test_ai_conv_keep_tool_turns_nothing_to_keep(void)
+{
+    TEST_BEGIN();
+    AiConversation shown, reply;
+    start_reply(&shown, &reply);
+    int all = 1;
+    ASSERT_EQ(ai_conv_keep_tool_turns(&shown, &reply, "change_settings", &all), 0);
+    ASSERT_EQ(all, 0);
+    add_round(&reply, "", "web_fetch", "w1", "page");
+    ASSERT_EQ(ai_conv_add(&reply, AI_ROLE_ASSISTANT, "Done."), 0);
+    ASSERT_EQ(ai_conv_keep_tool_turns(&shown, &reply, "change_settings", &all), 0);
+    ASSERT_EQ(shown.msg_count, 2);
+    ASSERT_EQ(ai_conv_keep_tool_turns(NULL, &reply, "change_settings", NULL), 0);
+    ASSERT_EQ(ai_conv_keep_tool_turns(&shown, NULL, "change_settings", NULL), 0);
+    ASSERT_EQ(ai_conv_keep_tool_turns(&shown, &shown, "change_settings", NULL), 0);
+    ai_conv_reset(&shown);
+    ai_conv_reset(&reply);
+    TEST_END();
+}
+
+/* A call nobody answered is not kept, and an earlier round of the shown chat is
+ * not kept twice. */
+int test_ai_conv_keep_tool_turns_open_turn(void)
+{
+    TEST_BEGIN();
+    AiConversation shown, reply;
+    ai_conv_init(&shown, "m");
+    ai_conv_init(&reply, "m");
+    ASSERT_EQ(ai_conv_add(&shown, AI_ROLE_USER, "q"), 0);
+    add_round(&shown, "", "change_settings", "c0", "applied");
+    ASSERT_EQ(ai_conv_add(&shown, AI_ROLE_ASSISTANT, "ok"), 0);
+    ASSERT_EQ(ai_conv_copy(&reply, &shown), 0);
+    AiToolCall call;
+    memset(&call, 0, sizeof(call));
+    snprintf(call.id, sizeof(call.id), "c1");
+    snprintf(call.name, sizeof(call.name), "change_settings");
+    ASSERT_EQ(agentic_add_assistant_tool_msg_ex(&reply, "", NULL, NULL, NULL, &call, 1, NULL), 0);
+    ASSERT_EQ(ai_conv_keep_tool_turns(&shown, &reply, "change_settings", NULL), 0);
+    ASSERT_EQ(shown.msg_count, 4);
+    ai_conv_reset(&shown);
+    ai_conv_reset(&reply);
+    TEST_END();
+}
+
+static void *no_alloc(size_t n)
+{
+    (void)n;
+    return NULL;
+}
+
+int test_ai_conv_keep_tool_turns_oom(void)
+{
+    TEST_BEGIN();
+    AiConversation shown, reply;
+    start_reply(&shown, &reply);
+    add_round(&reply, "", "change_settings", "c1", "applied");
+    ASSERT_EQ(ai_conv_add(&reply, AI_ROLE_ASSISTANT, "Done."), 0);
+    ai_prompt_set_alloc_for_test(no_alloc);
+    int all = 1;
+    int kept = ai_conv_keep_tool_turns(&shown, &reply, "change_settings", &all);
+    ai_prompt_set_alloc_for_test(NULL);
+    ASSERT_EQ(kept, 0);
+    ASSERT_EQ(all, 0);
+    ASSERT_EQ(shown.msg_count, 2);          /* never a call without its result */
+    ai_conv_reset(&shown);
+    ai_conv_reset(&reply);
     TEST_END();
 }
 

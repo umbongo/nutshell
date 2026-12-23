@@ -21,6 +21,33 @@ int test_dock_can_open_connected(void) {
     TEST_END();
 }
 
+/* ---- The width the panel is drawn at ---- */
+
+int test_dock_shown_width_fits(void) {
+    TEST_BEGIN();
+    ASSERT_EQ(ai_dock_shown_width(600, 1200), 600);
+    ASSERT_EQ(ai_dock_shown_width(900, 1200), 900);    /* exactly 75% */
+    TEST_END();
+}
+
+int test_dock_shown_width_narrow_window(void) {
+    TEST_BEGIN();
+    /* The window shrank under a 900 px panel: it is held to 75%. */
+    ASSERT_EQ(ai_dock_shown_width(900, 1000), 750);
+    ASSERT_EQ(ai_dock_shown_width(900, 300), 225);
+    /* and gets its own width back when the window grows */
+    ASSERT_EQ(ai_dock_shown_width(900, 1600), 900);
+    TEST_END();
+}
+
+int test_dock_shown_width_nothing(void) {
+    TEST_BEGIN();
+    ASSERT_EQ(ai_dock_shown_width(0, 1200), 0);
+    ASSERT_EQ(ai_dock_shown_width(-5, 1200), 0);
+    ASSERT_EQ(ai_dock_shown_width(600, 0), 0);         /* iconic */
+    TEST_END();
+}
+
 /* ---- Panel width calculation ---- */
 
 int test_dock_pct_to_px_default(void) {
