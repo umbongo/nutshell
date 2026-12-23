@@ -897,18 +897,24 @@ static bool session_resize_term(Session *s, int cols, int rows, const char *why)
  * the scrollback a second time. What has already arrived is therefore read
  * first, at the size it was drawn for (the poll tick may not run during a
  * window drag). */
-static void session_resize_both(Session *s, int cols, int rows, const char *edge, const char *why)
+typedef struct { Session *s; const char *edge; } LocalResize;
+
+static int local_resize_term(void *ctx, int cols, int rows)
 {
-    if (cols != s->term->cols || rows != s->term->rows) {
-        if (s->io.poll && s->io.poll(s->io.ctx, s->term, s->session_log) > 0)
-            s->last_recv_tick = GetTickCount();
-        if (!session_resize_term(s, cols, rows, why)) {
-            prt_init(&s->resize_thr);   /* not sent: the next request tries again */
-            return;
-        }
-    }
-    session_resize_now(s, cols, rows, edge);
+    Session *s = ((const LocalResize *)ctx)->s;
+    if (cols == s->term->cols && rows == s->term->rows) return 1;
+    if (s->io.poll && s->io.poll(s->io.ctx, s->term, s->session_log) > 0)
+        s->last_recv_tick = GetTickCount();
+    return session_resize_term(s, cols, rows, s->resize_why);
 }
+
+static void local_resize_send(void *ctx, int cols, int rows)
+{
+    const LocalResize *lr = ctx;
+    session_resize_now(lr->s, cols, rows, lr->edge);
+}
+
+static const PrtPair k_local_resize = { local_resize_term, local_resize_send };
 
 /* Give a session the grid that fits the window. A local shell's terminal
  * takes it at the throttle's pace, the last size always; any other at once. */
@@ -918,8 +924,9 @@ static void session_fit_grid(Session *s, int cols, int rows, const char *why)
     if (s->io.kind == SESSION_LOCAL && s->io.ctx && s->io.resize) {
         if (same && !s->resize_thr.sent_once) return;
         s->resize_why = why;
-        if (prt_request(&s->resize_thr, cols, rows, (unsigned)GetTickCount()))
-            session_resize_both(s, cols, rows, "lead", why);
+        LocalResize lr = { s, "lead" };
+        (void)prt_pair_request(&s->resize_thr, cols, rows,
+                               (unsigned)GetTickCount(), &k_local_resize, &lr);
     } else if (!same && session_resize_term(s, cols, rows, why)) {
         session_send_resize(s, cols, rows);
     }
@@ -929,18 +936,18 @@ static void session_fit_grid(Session *s, int cols, int rows, const char *why)
  * once). */
 static void session_take_resize(HWND hwnd, Session *s, int flush)
 {
-    int cols = 0, rows = 0;
     if (!s || !s->io.ctx || !s->io.resize) return;
     unsigned now = (unsigned)GetTickCount();
-    if (!(flush ? prt_flush(&s->resize_thr, now, &cols, &rows)
-                : prt_take(&s->resize_thr, now, &cols, &rows)))
-        return;
     if (s->io.kind != SESSION_LOCAL) {
-        session_resize_now(s, cols, rows, flush ? "flush" : "trail");
+        int cols = 0, rows = 0;
+        if (flush ? prt_flush(&s->resize_thr, now, &cols, &rows)
+                  : prt_take(&s->resize_thr, now, &cols, &rows))
+            session_resize_now(s, cols, rows, flush ? "flush" : "trail");
         return;
     }
-    session_resize_both(s, cols, rows, flush ? "flush" : "trail", s->resize_why);
-    if (s == g_active_session) {
+    LocalResize lr = { s, flush ? "flush" : "trail" };
+    if (prt_pair_take(&s->resize_thr, now, flush, &k_local_resize, &lr) &&
+        s == g_active_session) {
         InvalidateRect(hwnd, NULL, FALSE);   /* the gutters moved too */
         update_scrollbar(hwnd);
     }
@@ -7151,7 +7158,7 @@ static LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lPara
             /* The drag is over: send any size the throttle still holds, then
              * let DefWindowProc finish the modal loop as before. A local
              * shell's waits for the poll tick: ConPTY may still be repainting
-             * for the size before it (session_resize_both). */
+             * for the size before it (local_resize_term). */
             for (Session *fs = g_session_list; fs; fs = fs->next) {
                 if (fs->io.ctx && fs->conn_state == CONN_IDLE && fs->io.kind != SESSION_LOCAL)
                     session_take_resize(hwnd, fs, 1);

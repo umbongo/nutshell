@@ -30,4 +30,20 @@ int  prt_take(PtyResizeThrottle *t, unsigned now_ms, int *cols, int *rows);
 /* 1 = send the held size now, interval or not. */
 int  prt_flush(PtyResizeThrottle *t, unsigned now_ms, int *cols, int *rows);
 
+/* A local shell: the terminal takes a size only when ConPTY is sent it, never
+ * at the request, so a repaint always meets the grid it was drawn for. */
+typedef struct {
+    /* Read what has already arrived, then resize the terminal. 0 = it could
+     * not: nothing is sent, and the next request tries again. */
+    int  (*term)(void *ctx, int cols, int rows);
+    void (*send)(void *ctx, int cols, int rows);
+} PrtPair;
+
+/* 1 = both took the size; 0 = held, nothing new, or the terminal could not. */
+int prt_pair_request(PtyResizeThrottle *t, int cols, int rows, unsigned now_ms,
+                     const PrtPair *pair, void *ctx);
+/* The held size, once its interval has passed (flush: at once). */
+int prt_pair_take(PtyResizeThrottle *t, unsigned now_ms, int flush,
+                  const PrtPair *pair, void *ctx);
+
 #endif
