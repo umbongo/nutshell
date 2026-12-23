@@ -172,6 +172,9 @@ static DWORD    g_last_wm_paint_tick = 0; /* GetTickCount() at the last WM_PAINT
  * password and the device asked for one: wParam is the Session*, lParam the
  * transport's serial. The handler re-resolves both before it answers. */
 #define WM_TELNET_PASSWORD      (WM_USER + 7)
+/* A fixed notice raised where a modal loop must not run (the poll
+ * tick): wParam is the NoticeMsgId, lParam its heap text. */
+#define WM_NOTICE_LATER         (WM_USER + 11)
 /* One-shot timer that puts the window title back after Mark Issue's flash. */
 #define IDT_ISSUE_TITLE         5
 /* One-shot timer for a right-click paste held for its set time. */
@@ -3647,6 +3650,26 @@ static void paste_cancel(void)
     }
 }
 
+/* Raise a fixed notice once the current message is done with. */
+static void notice_later(HWND hwnd, NoticeMsgId id, const char *text)
+{
+    char *copy = _strdup(text);
+    if (copy && !PostMessage(hwnd, WM_NOTICE_LATER, (WPARAM)id, (LPARAM)copy)) free(copy);
+}
+
+/* The transport of a session is gone. A paste still being sent to it ends
+ * here and the user is told how much went: the caller is the poll tick, so
+ * the notice waits. A tab the user closes calls paste_cancel() instead. */
+static void paste_connection_lost(const Session *s)
+{
+    if (!g_paste.buf || g_paste.io_ctx != s->io.ctx) return;
+    char why[256];
+    (void)paste_stopped_text(g_paste.sent, g_paste.total, why, sizeof(why));
+    HWND owner = g_paste.hwnd;
+    paste_cancel();
+    notice_later(owner, NOTICE_MSG_PASTE_STOPPED, why);
+}
+
 /* Called when paste completes naturally — sends bracket-close if needed, then cleans up */
 static void paste_finish(void)
 {
@@ -6208,8 +6231,7 @@ static LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lPara
                                 }
                                 if (iev == INPUT_STALL_TIMEOUT) {
                                     s->term->full_redraw_needed = true;
-                                    if (g_paste.io_ctx == s->io.ctx)
-                                        paste_cancel();
+                                    paste_connection_lost(s);
                                     DLOG(DLOG_SSH, DLOG_WARN, s->log_id, "ssh.timeout.input",
                                          "silent_ms=%lu", silent_ms);
                                     term_say(s->term,
@@ -6263,8 +6285,7 @@ static LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lPara
                                                            s->last_socket_data_tick,
                                                            NETWORK_FAILURE_TIMEOUT_MS)) {
                                 s->term->full_redraw_needed = true;
-                                if (g_paste.io_ctx == s->io.ctx)
-                                    paste_cancel();
+                                paste_connection_lost(s);
                                 DLOG(DLOG_SSH, DLOG_WARN, s->log_id, "ssh.timeout.network",
                                      "silent_ms=%lu", (unsigned long)(now_tick - s->last_socket_data_tick));
                                 term_say(s->term,
@@ -6290,8 +6311,7 @@ static LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lPara
                                 if (n < 0) n = 0;
                                 if (n > (int)sizeof(banner)) n = (int)sizeof(banner) - 1;
                                 s->term->full_redraw_needed = true;
-                                if (g_paste.io_ctx == s->io.ctx)
-                                    paste_cancel();
+                                paste_connection_lost(s);
                                 DLOG(DLOG_SSH, DLOG_INFO, s->log_id, "ssh.timeout.idle", "mins=%d",
                                      g_config->settings.ssh_user_idle_timeout_mins);
                                 term_say(s->term, banner, (size_t)n);
@@ -6309,8 +6329,7 @@ static LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lPara
                              * gone, so say so now rather than leaving the tab
                              * connected until the network rail times out. */
                             s->term->full_redraw_needed = true;
-                            if (g_paste.io_ctx == s->io.ctx)
-                                paste_cancel();
+                            paste_connection_lost(s);
                             DLOG(DLOG_SSH, DLOG_WARN, s->log_id, "ssh.connection_lost",
                                  "kind=%s", session_kind_name(s->io.kind));
                             term_say(s->term, "\r\n[Connection lost]\r\n", 21);
@@ -6329,8 +6348,7 @@ static LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lPara
                              * the transport poll, so force a full display-buffer
                              * invalidation before handling the disconnect. */
                             s->term->full_redraw_needed = true;
-                            if (g_paste.io_ctx == s->io.ctx)
-                                paste_cancel();
+                            paste_connection_lost(s);
                             DLOG(s->io.kind == SESSION_LOCAL ? DLOG_SHELL : DLOG_SSH, DLOG_INFO,
                                  s->log_id, "session.eof", "kind=%s",
                                  session_kind_name(s->io.kind));
@@ -6575,6 +6593,13 @@ static LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lPara
         case WM_OPEN_DEMO_NOTICE:
             show_demo_notice(hwnd, (int)wParam);
             return 0;
+
+        case WM_NOTICE_LATER: {
+            char *text = (char *)lParam;
+            (void)notice_dlg_msg(hwnd, (NoticeMsgId)wParam, text, g_theme);
+            free(text);
+            return 0;
+        }
 
         case WM_TELNET_PASSWORD: {
             Session *s = g_session_list;
