@@ -169,8 +169,19 @@ int test_ns_tip_win_count_and_text(void)
         get_text(f.tip, f.combo_drop, (UINT_PTR)cbi.hwndItem, buf, 64);
         ASSERT_STR_EQ(buf, "ffffff");
 
-        /* A CBS_DROPDOWNLIST combo has no item edit. */
-        ASSERT_EQ(ns_tip_add_combo(f.tip, f.combo_list, "x"), 0);
+        /* A CBS_DROPDOWNLIST combo has no item edit. Wine reports no item
+         * window; Windows reports the combo itself, where ns_tip_add_combo
+         * would add the combo a second time (the product only calls it on
+         * editable combos). */
+        COMBOBOXINFO list;
+        memset(&list, 0, sizeof(list));
+        list.cbSize = sizeof(list);
+        ASSERT_TRUE(GetComboBoxInfo(f.combo_list, &list));
+        if (list.hwndItem != f.combo_list) {
+            ASSERT_NULL(list.hwndItem);
+            int added = ns_tip_add_combo(f.tip, f.combo_list, "x");
+            ASSERT_EQ(added, 0);
+        }
         ASSERT_EQ((int)SendMessage(f.tip, TTM_GETTOOLCOUNT, 0, 0), 7);
     }
     fix_free(&f);
