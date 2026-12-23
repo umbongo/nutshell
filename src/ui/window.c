@@ -172,8 +172,8 @@ static DWORD    g_last_wm_paint_tick = 0; /* GetTickCount() at the last WM_PAINT
  * password and the device asked for one: wParam is the Session*, lParam the
  * transport's serial. The handler re-resolves both before it answers. */
 #define WM_TELNET_PASSWORD      (WM_USER + 7)
-/* A fixed notice raised where a modal loop must not run (the poll
- * tick): wParam is the NoticeMsgId, lParam its heap text. */
+/* A fixed notice raised where a modal loop must not run (the poll tick, a
+ * shell being started): wParam is the NoticeMsgId, lParam its heap text. */
 #define WM_NOTICE_LATER         (WM_USER + 11)
 /* One-shot timer that puts the window title back after Mark Issue's flash. */
 #define IDT_ISSUE_TITLE         5
@@ -674,6 +674,7 @@ const ThemeTokens *ns_tokens(void) { return &g_tokens; }
 
 static void update_scrollbar(HWND hwnd); /* forward declaration */
 static void paste_cancel(void);          /* forward declaration */
+static void notice_later(HWND hwnd, NoticeMsgId id, const char *text); /* forward declaration */
 static HMENU create_app_menu(void);      /* forward declaration */
 static void on_ai_clicked(void);         /* forward declaration */
 static void ai_feature_on(HWND hwnd);    /* forward declaration */
@@ -1738,12 +1739,20 @@ static FILE *open_session_log(Session *s, const char *name, const char *hostname
     FILE *f = fopen(path, "ab");
     if (!f) {
         /* Say so on the tab's own screen (a modal notice at connect would
-         * stall the connect): the indicator stays off and the line says why. */
+         * stall the connect): the indicator stays off and the line says why.
+         * Not in a local shell's tab: ConPTY clears the screen as it starts,
+         * and a line it did not write is overwritten by its next repaint. The
+         * shell is running by now, so there the notice of File > Start Logging
+         * says it. */
         const int open_err = errno;
         const char *why = open_err ? strerror(open_err) : "unknown error";
         DLOG(DLOG_GENERAL, DLOG_WARN, s ? s->log_id : 0u, "log.open.fail",
              "err=%d", open_err);
-        if (s && s->term) {
+        if (s && s->io.kind == SESSION_LOCAL) {
+            char text[768];
+            (void)log_open_error_text(path, open_err, text, sizeof(text));
+            notice_later(GetParent(g_hwndTabs), NOTICE_MSG_LOG_START_FAILED, text);
+        } else if (s && s->term) {
             char line[MAX_PATH + 160];
             int n = snprintf(line, sizeof(line),
                              "\r\n\x1b[33mLogging was not started: could not "
