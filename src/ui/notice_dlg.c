@@ -391,6 +391,7 @@ static int notice_run(HWND owner, const Notice *n, const ThemeColors *theme, int
     if (!n) return ask ? -1 : 0;
     /* MessageBox takes the root owner: a child window (a tab pane, say) owns
      * nothing, and disabling only it would leave the top-level usable. */
+    HWND over = owner;   /* what it is centred on: the pane that raised it */
     if (owner && IsWindow(owner) && (GetWindowLongA(owner, GWL_STYLE) & WS_CHILD))
         owner = GetAncestor(owner, GA_ROOT);
     static int registered = 0;
@@ -443,7 +444,7 @@ static int notice_run(HWND owner, const Notice *n, const ThemeColors *theme, int
             anchor = omi.rcWork;
         else
             SystemParametersInfoA(SPI_GETWORKAREA, 0, &anchor, 0);
-    } else if (!GetWindowRect(owner, &anchor)) {
+    } else if (!GetWindowRect(IsWindowVisible(over) ? over : owner, &anchor)) {
         SystemParametersInfoA(SPI_GETWORKAREA, 0, &anchor, 0);
     }
 
