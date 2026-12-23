@@ -166,3 +166,18 @@ int test_md_blocks_respects_len_not_nul(void)
     ASSERT_TRUE(span_eq(t, sp[0], "ab"));
     TEST_END();
 }
+
+/* md_list_indent: the fixed indent while the marker leaves a gap before the
+ * text, else as wide as the marker and its space (a zoomed font). */
+int test_md_list_indent_follows_the_font(void)
+{
+    TEST_BEGIN();
+    /* Inter "bullet space" at 10 pt: 96 and 144 DPI, the layout as before */
+    ASSERT_EQ(md_list_indent(16, 11, 4), 16);
+    ASSERT_EQ(md_list_indent(16, 17, 6), 16);
+    ASSERT_EQ(md_list_indent(16, 20, 6), 16);   /* a 14 px mark: just fits */
+    /* zoomed: the mark would reach the text */
+    ASSERT_EQ(md_list_indent(16, 23, 8), 23);
+    ASSERT_EQ(md_list_indent(16, 39, 13), 39);
+    TEST_END();
+}

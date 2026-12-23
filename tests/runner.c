@@ -6077,6 +6077,7 @@ int test_md_blocks_crlf(void);
 int test_md_blocks_indented_fence_not_counted(void);
 int test_md_blocks_max_smaller_than_count_returns_full_count(void);
 int test_md_blocks_respects_len_not_nul(void);
+int test_md_list_indent_follows_the_font(void);
 
 /* test_chat_cursor.c */
 int test_chat_cursor_every_hit_kind(void);
@@ -12153,6 +12154,7 @@ int main(void) {
     failed += test_md_blocks_indented_fence_not_counted();
     failed += test_md_blocks_max_smaller_than_count_returns_full_count();
     failed += test_md_blocks_respects_len_not_nul();
+    failed += test_md_list_indent_follows_the_font();
 
     /* test_chat_cursor.c */
     failed += test_chat_cursor_every_hit_kind();

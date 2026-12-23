@@ -27,4 +27,10 @@ typedef struct { size_t start, end; } MdCodeSpan;
  * counts as no blocks. */
 int md_code_blocks(const char *text, size_t len, MdCodeSpan *out, int max);
 
+/* Indent of a list item's text. `mark_w` is the measured width of the marker
+ * and its space, `space_w` of the space alone. `base` (the unzoomed indent)
+ * is kept while the mark itself ends at least 2 px short of it; a larger font
+ * gets the marker's own width. */
+int md_list_indent(int base, int mark_w, int space_w);
+
 #endif /* NUTSHELL_MD_BLOCKS_H */

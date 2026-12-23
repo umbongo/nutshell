@@ -9,6 +9,7 @@
 #include "md_render.h"
 #include "markdown.h"
 #include "md_table.h"
+#include "md_blocks.h"   /* md_list_indent */
 #include "ns_type.h"
 #include "ns_draw.h"
 #include "theme.h"
@@ -194,6 +195,18 @@ static void md_sel_fill(HDC hdc, const MdRunCtx *rc, int s, int e,
     RECT r = { px + x0, py, px + x1, py + h };
     if (r.right > max_right) r.right = max_right;
     md_fill(hdc, &r, rgb_alpha(rc->focus, under, MD_SEL_ALPHA));
+}
+
+/* The indent of a list item in `font`: MD_LIST_INDENT until the marker
+ * would reach the text (a zoomed chat). */
+static int list_indent(HDC hdc, HFONT font, const wchar_t *marker)
+{
+    HGDIOBJ old = SelectObject(hdc, (HGDIOBJ)font);
+    SIZE mark = { 0, 0 }, space = { 0, 0 };
+    GetTextExtentPoint32W(hdc, marker, (int)wcslen(marker), &mark);
+    GetTextExtentPoint32W(hdc, L" ", 1, &space);
+    SelectObject(hdc, old);
+    return md_list_indent(MD_LIST_INDENT, (int)mark.cx, (int)space.cx);
 }
 
 /* A bullet or number over its marker's source bytes [s, e): filled whole
@@ -1244,6 +1257,7 @@ static int md_render_core(HDC hdc, const char *text, int x, int y,
         case MD_LINE_ULIST: {
             const char *content = line_buf + info.content_offset;
             int content_len = line_len - info.content_offset;
+            const int indent = list_indent(hdc, hFont, L"\x2022 ");
 
             /* Draw bullet */
             if (paint) {
@@ -1255,28 +1269,28 @@ static int md_render_core(HDC hdc, const char *text, int x, int y,
                 TEXTMETRIC tm;
                 GetTextMetrics(hdc, &tm);
                 md_synth_fill(hdc, rc, src, src + info.content_offset, x,
-                              cur_y, MD_LIST_INDENT, tm.tmHeight, surface);
+                              cur_y, indent, tm.tmHeight, surface);
                 SetTextColor(hdc, structure_clr);
                 RECT brc;
                 brc.left   = x;
                 brc.top    = cur_y;
-                brc.right  = x + MD_LIST_INDENT;
+                brc.right  = x + indent;
                 brc.bottom = cur_y + 1000;
                 DrawTextW(hdc, bullet, 2, &brc, DT_LEFT | DT_TOP);
-                md_record(rc, x, cur_y, MD_LIST_INDENT, tm.tmHeight, src,
+                md_record(rc, x, cur_y, indent, tm.tmHeight, src,
                           src + info.content_offset, NULL, 0, "- ");
                 SelectObject(hdc, old_font);
             }
 
             int h = render_inline_spans(hdc, content, content_len,
-                                        x + MD_LIST_INDENT, cur_y,
-                                        max_width - MD_LIST_INDENT,
+                                        x + indent, cur_y,
+                                        max_width - indent,
                                         hFont, hMonoFont, hBoldFont,
                                         theme, paint, body_clr, code_clr,
                                         rc, src + info.content_offset,
                                         surface, 0, 1);
-            md_gap_fill(hdc, rc, paint, src + line_len, x + MD_LIST_INDENT,
-                        cur_y + h, max_width - MD_LIST_INDENT,
+            md_gap_fill(hdc, rc, paint, src + line_len, x + indent,
+                        cur_y + h, max_width - indent,
                         MD_LINE_SPACING, surface);
             cur_y += h + MD_LINE_SPACING;
             break;
@@ -1285,6 +1299,11 @@ static int md_render_core(HDC hdc, const char *text, int x, int y,
         case MD_LINE_OLIST: {
             const char *content = line_buf + info.content_offset;
             int content_len = line_len - info.content_offset;
+            /* Numbers keep the fixed indent for as long as bullets do, then
+             * all take one digit's marker width. */
+            int indent = list_indent(hdc, hFont, L"\x2022 ");
+            if (indent > MD_LIST_INDENT)
+                indent = list_indent(hdc, hFont, L"0. ");
             olist_num++;
 
             /* Draw number prefix */
@@ -1298,29 +1317,29 @@ static int md_render_core(HDC hdc, const char *text, int x, int y,
                 TEXTMETRIC tm;
                 GetTextMetrics(hdc, &tm);
                 md_synth_fill(hdc, rc, src, src + info.content_offset, x,
-                              cur_y, MD_LIST_INDENT, tm.tmHeight, surface);
+                              cur_y, indent, tm.tmHeight, surface);
                 SetTextColor(hdc, structure_clr);
                 RECT nrc;
                 nrc.left   = x;
                 nrc.top    = cur_y;
-                nrc.right  = x + MD_LIST_INDENT;
+                nrc.right  = x + indent;
                 nrc.bottom = cur_y + 1000;
                 DrawTextW(hdc, nb.ptr, nb.len, &nrc, DT_LEFT | DT_TOP);
-                md_record(rc, x, cur_y, MD_LIST_INDENT, tm.tmHeight, src,
+                md_record(rc, x, cur_y, indent, tm.tmHeight, src,
                           src + info.content_offset, NULL, 0, num_str);
                 SelectObject(hdc, old_font);
                 mdbuf_free(&nb);
             }
 
             int h = render_inline_spans(hdc, content, content_len,
-                                        x + MD_LIST_INDENT, cur_y,
-                                        max_width - MD_LIST_INDENT,
+                                        x + indent, cur_y,
+                                        max_width - indent,
                                         hFont, hMonoFont, hBoldFont,
                                         theme, paint, body_clr, code_clr,
                                         rc, src + info.content_offset,
                                         surface, 0, 1);
-            md_gap_fill(hdc, rc, paint, src + line_len, x + MD_LIST_INDENT,
-                        cur_y + h, max_width - MD_LIST_INDENT,
+            md_gap_fill(hdc, rc, paint, src + line_len, x + indent,
+                        cur_y + h, max_width - indent,
                         MD_LINE_SPACING, surface);
             cur_y += h + MD_LINE_SPACING;
             break;
