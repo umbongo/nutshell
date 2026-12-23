@@ -118,6 +118,29 @@ int think_scroll_lines(int scroll_y, int lines, int line_h, int full_h, int body
     return sy;
 }
 
+int think_thumb(int vis_h, int full_h, int min_h, int scroll, int *y, int *h)
+{
+    if (vis_h <= 0 || full_h <= vis_h || !y || !h) return 0;
+    const int max_scroll = full_h - vis_h;
+    int th = (int)((long long)vis_h * vis_h / full_h);
+    if (th < min_h) th = min_h;
+    if (th > vis_h) th = vis_h;
+    if (scroll > max_scroll) scroll = max_scroll;
+    if (scroll < 0) scroll = 0;
+    *y = (int)((long long)scroll * (vis_h - th) / max_scroll);
+    *h = th;
+    return 1;
+}
+
+int think_thumb_scroll(int vis_h, int full_h, int thumb_h, int y)
+{
+    const int max_scroll = full_h - vis_h;
+    const int travel = vis_h - thumb_h;
+    if (max_scroll <= 0 || travel <= 0 || y <= 0) return 0;
+    if (y >= travel) return max_scroll;
+    return (int)(((long long)y * max_scroll + travel / 2) / travel);
+}
+
 unsigned int think_mode_label_colour(const ThemeChatColors *chat, ThinkMode m)
 {
     switch (m) {

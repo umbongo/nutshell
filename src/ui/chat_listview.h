@@ -71,6 +71,11 @@ typedef struct {
     DWORD dbl_time;             /* GetTickCount() of that double-click */
     int dbl_x, dbl_y;           /* where it was */
 
+    /* A drag of an open Thinking box's scroll bar thumb: the item's id (0 =
+     * no drag) and where in the thumb it was pressed. */
+    int think_drag_id;
+    int think_drag_grab;
+
     /* Id of the user item whose copy on_paint() pinned at the top of the
      * list this frame (its runs are in pinned_runs), 0 when none. */
     int pinned_id;

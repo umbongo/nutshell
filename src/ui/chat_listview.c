@@ -1981,6 +1981,74 @@ static int clv_think_scroll_by(ChatListView *lv, ChatMsgItem *it, int lines)
                                   body.bottom - body.top, line_h);
 }
 
+/* The open Thinking box whose scroll bar is at (mx, my): the thumb's column,
+ * a couple of pixels either side. NULL when there is none there; else its
+ * body, text height and line height. */
+static ChatMsgItem *clv_think_bar_at(ChatListView *lv, int mx, int my,
+                                     RECT *body, int *full_h, int *line_h)
+{
+    if (!lv->msg_list || my < lv->sticky_bottom) return NULL;
+    const int dpi = CLV_DPI(lv);
+    for (ChatMsgItem *it = lv->msg_list->head; it; it = it->next) {
+        if (it->type != CHAT_ITEM_AI_TEXT || !it->measured_height ||
+            it->u.ai.thinking_mode != THINK_MODE_OPEN ||
+            !clv_think_body(lv, it, body, full_h, line_h))
+            continue;
+        if (my >= body->top && my < body->bottom &&
+            mx >= body->right - ns_scale(8, dpi) &&
+            mx < body->right + ns_scale(2, dpi) &&
+            *full_h > body->bottom - body->top)
+            return it;
+    }
+    return NULL;
+}
+
+/* A button-down on that scroll bar: the thumb starts a drag, the track above
+ * or below it pages. Returns 1 when the press was the scroll bar's, so no
+ * text selection starts. */
+static int clv_think_bar_press(ChatListView *lv, int mx, int my)
+{
+    RECT body;
+    int full_h = 0, line_h = 0, y = 0, h = 0;
+    ChatMsgItem *it = clv_think_bar_at(lv, mx, my, &body, &full_h, &line_h);
+    if (!it) return 0;
+    const int vis_h = body.bottom - body.top;
+    if (!think_thumb(vis_h, full_h, ns_scale(20, CLV_DPI(lv)),
+                     it->u.ai.thinking_scroll_y, &y, &h))
+        return 0;
+    const int at = my - body.top;
+    if (at >= y && at < y + h) {
+        lv->think_drag_id = it->id;
+        lv->think_drag_grab = at - y;
+        SetCapture(lv->hwnd);
+    } else {
+        int page = vis_h / line_h;
+        if (page < 1) page = 1;
+        clv_think_scroll_apply(lv, it, at < y ? -page : page, full_h, vis_h,
+                               line_h);
+    }
+    return 1;
+}
+
+/* The held thumb follows the pointer. The geometry is read afresh: the text
+ * may still be arriving. */
+static void clv_think_thumb_drag(ChatListView *lv, int my)
+{
+    ChatMsgItem *it = chat_msg_find(lv->msg_list, lv->think_drag_id);
+    RECT body;
+    int full_h = 0, line_h = 0, y = 0, h = 0;
+    if (!it || !clv_think_body(lv, it, &body, &full_h, &line_h)) return;
+    const int vis_h = body.bottom - body.top;
+    if (!think_thumb(vis_h, full_h, ns_scale(20, CLV_DPI(lv)),
+                     it->u.ai.thinking_scroll_y, &y, &h))
+        return;
+    const int sy = think_thumb_scroll(vis_h, full_h, h,
+                                      my - lv->think_drag_grab - body.top);
+    it->u.ai.thinking_scroll_y = sy;
+    it->u.ai.thinking_autoscroll = stick_scroll_after_user(sy, full_h - vis_h);
+    InvalidateRect(lv->hwnd, NULL, FALSE);
+}
+
 /* A drag whose pointer is above or below the Thinking box the focus is
  * in scrolls that box by selection_autoscroll_step() lines per drag event,
  * as the list does at its own edges. */
@@ -2525,17 +2593,12 @@ static int paint_ai_item(ChatListView *lv, HDC hdc, ChatMsgItem *item,
             free(tt_owned);
 
             /* Scrollbar thumb when the open box's content overflows */
-            if (scrolls) {
+            int thumb_y = 0, thumb_h = 0;
+            if (scrolls && think_thumb(vis_h, full_h, ns_scale(20, CLV_DPI(lv)),
+                                       eff_scroll, &thumb_y, &thumb_h)) {
                 int sb_x = body_rc.right - sb_w;
-                int track_h = vis_h;
-                int thumb_h = (vis_h * vis_h) / full_h;
-                int min_thumb = ns_scale(20, CLV_DPI(lv));
-                if (thumb_h < min_thumb) thumb_h = min_thumb;
-                int thumb_y = body_rc.top;
-                if (max_scroll > 0)
-                    thumb_y += (eff_scroll * (track_h - thumb_h)) / max_scroll;
-
-                RECT thumb_rc = { sb_x, thumb_y, sb_x + sb_w, thumb_y + thumb_h };
+                RECT thumb_rc = { sb_x, body_rc.top + thumb_y,
+                                  sb_x + sb_w, body_rc.top + thumb_y + thumb_h };
                 ns_draw_round_fill(hdc, &thumb_rc, sb_w / 2, dim_clr, 255);
             }
         }
@@ -5171,6 +5234,12 @@ static LRESULT CALLBACK ChatListWndProc(HWND hwnd, UINT msg,
         int my = GET_Y_LPARAM(lParam);
         UpdateWindow(hwnd);  /* hit-test against current runs */
 
+        if (clv_think_bar_press(lv, mx, my)) {
+            lv->dbl_armed = 0;
+            lv->sel_keep_on_up = 0;
+            return 0;
+        }
+
         /* Triple-click: a down soon after a handled double-click, at the
          * same point, selects the source line -- taken before the normal
          * path so nothing clears it, and no capture is taken. */
@@ -5237,6 +5306,8 @@ static LRESULT CALLBACK ChatListWndProc(HWND hwnd, UINT msg,
         int mx = GET_X_LPARAM(lParam);
         int my = GET_Y_LPARAM(lParam);
         UpdateWindow(hwnd);  /* hit-test against current runs */
+        if (clv_think_bar_press(lv, mx, my))
+            return 0;   /* a quick second press on the scroll bar */
         /* The Read aloud button: a quick second press (speaker, then Stop)
          * arrives as a double-click and acts as a press; a disabled one
          * does nothing at all (no word selection). */
@@ -5265,6 +5336,12 @@ static LRESULT CALLBACK ChatListWndProc(HWND hwnd, UINT msg,
     }
 
     case WM_MOUSEMOVE: {
+        if (lv->think_drag_id) {
+            /* (without the button: see the selection drag below) */
+            if (wParam & MK_LBUTTON)
+                clv_think_thumb_drag(lv, GET_Y_LPARAM(lParam));
+            return 0;
+        }
         if (!lv->sel_active) {
             int mx = GET_X_LPARAM(lParam);
             int my_hov = GET_Y_LPARAM(lParam);
@@ -5341,6 +5418,11 @@ static LRESULT CALLBACK ChatListWndProc(HWND hwnd, UINT msg,
                 : clv_run_at(lv, pt.x, pt.y, &cur_runs, &cur_run) ? CHAT_HIT_TEXT
                 : CHAT_HIT_NONE;
             ChatCursorKind ck = chat_cursor_for_hit(kind, lv->sel_active);
+            RECT bar_body;
+            int bar_full = 0, bar_line = 0;
+            if (lv->think_drag_id || (!lv->sel_active &&
+                    clv_think_bar_at(lv, pt.x, pt.y, &bar_body, &bar_full, &bar_line)))
+                ck = CHAT_CURSOR_ARROW;
             SetCursor(LoadCursor(NULL, ck == CHAT_CURSOR_HAND  ? IDC_HAND
                                      : ck == CHAT_CURSOR_IBEAM ? IDC_IBEAM
                                                                : IDC_ARROW));
@@ -5350,6 +5432,11 @@ static LRESULT CALLBACK ChatListWndProc(HWND hwnd, UINT msg,
     }
 
     case WM_LBUTTONUP: {
+        if (lv->think_drag_id) {
+            lv->think_drag_id = 0;
+            ReleaseCapture();
+            return 0;
+        }
         /* A triple-click took no capture and keeps what it selected. */
         if (lv->sel_keep_on_up && !lv->sel_active) {
             lv->sel_keep_on_up = 0;
@@ -5379,6 +5466,7 @@ static LRESULT CALLBACK ChatListWndProc(HWND hwnd, UINT msg,
          * button came up (WM_LBUTTONUP releases capture) or a dialog the
          * click opened took capture: it never stays pressed. */
         lv->sel_active = 0;
+        lv->think_drag_id = 0;
         NsHoverChange rel = ns_hover_release(&lv->hover);
         if (rel.changed) chatlv_invalidate_id(lv, rel.old_id, NULL);
         return 0;

@@ -30,6 +30,7 @@ int test_chat_select_win_thinking_pref_modes(void);
 int test_chat_select_win_thinking_compact_box(void);
 int test_chat_select_win_thinking_extended_box(void);
 int test_chat_select_win_thinking_drag_scrolls(void);
+int test_chat_select_win_thinking_thumb_drags(void);
 int test_chat_select_win_thinking_auto_follows_complete(void);
 int test_chat_select_win_thinking_click_cycles_and_anchors(void);
 int test_chat_select_win_thinking_mode_change_holds_reader_place(void);
@@ -662,6 +663,7 @@ int main(int argc, char **argv)
     failed += test_chat_select_win_thinking_compact_box();
     failed += test_chat_select_win_thinking_extended_box();
     failed += test_chat_select_win_thinking_drag_scrolls();
+    failed += test_chat_select_win_thinking_thumb_drags();
     failed += test_chat_select_win_thinking_auto_follows_complete();
     failed += test_chat_select_win_thinking_click_cycles_and_anchors();
     failed += test_chat_select_win_thinking_mode_change_holds_reader_place();

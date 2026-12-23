@@ -114,4 +114,13 @@ unsigned int think_mode_label_colour(const ThemeChatColors *chat, ThinkMode m);
  * range mode picks the collapsed one. */
 unsigned int think_mode_pill_colour(const ThemeChatColors *chat, ThinkMode m);
 
+/* The open box's scroll bar thumb, for a box vis_h high showing full_h of
+ * text at offset scroll: its top from the track's top and its height (at
+ * least min_h, at most the box). Returns 0, outputs untouched, when nothing
+ * overflows. */
+int think_thumb(int vis_h, int full_h, int min_h, int scroll, int *y, int *h);
+
+/* The scroll offset that puts that thumb's top at y, clamped to the range. */
+int think_thumb_scroll(int vis_h, int full_h, int thumb_h, int y);
+
 #endif

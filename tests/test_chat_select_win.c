@@ -670,6 +670,69 @@ int test_chat_select_win_thinking_drag_scrolls(void)
     TEST_END();
 }
 
+/* The open box's scroll bar thumb drags the text; its track pages; neither
+ * starts a selection. */
+int test_chat_select_win_thinking_thumb_drags(void)
+{
+    TEST_BEGIN();
+    ChatMsgList list;
+    TestView tv;
+    chat_msg_list_init(&list);
+    ChatMsgItem *ai = chat_msg_append(&list, CHAT_ITEM_AI_TEXT, "answer");
+    set_think_lines(ai, 200, 0);
+    ai->u.ai.thinking_complete = 1;
+    ASSERT_TRUE(view_open_h(&tv, &list, 420, 600, 96, 1));
+    view_paint(&tv, 420);
+    chat_listview_scroll_to_top(tv.lv);
+    view_paint(&tv, 420);
+    int fx = -1, fy = -1;
+    for (int i = 0; i < ai->runs.n; i++) {
+        const TextRun *r = &ai->runs.v[i];
+        if (r->part != TR_PART_THINKING) continue;
+        fx = r->x;
+        fy = r->y + r->h / 2;
+        break;
+    }
+    ASSERT_TRUE(fy >= 0);
+    ASSERT_TRUE(fx >= 0);
+    ai->u.ai.thinking_scroll_y = 0;
+    ai->u.ai.thinking_autoscroll = 0;
+    view_paint(&tv, 420);
+    /* the thumb is at the box's right edge: find it from the list's edge in */
+    ChatListView *lv = lv_of(tv.lv);
+    int bar_x = -1;
+    for (int x = 419; x > fx && bar_x < 0; x--) {
+        SendMessageA(tv.lv, WM_LBUTTONDOWN, MK_LBUTTON, pt(x, fy));
+        if (lv->think_drag_id) bar_x = x;
+        else SendMessageA(tv.lv, WM_LBUTTONUP, 0, pt(x, fy));
+    }
+    ASSERT_TRUE(bar_x > 0);
+    ASSERT_EQ(lv->sel_active, 0);
+    SendMessageA(tv.lv, WM_MOUSEMOVE, MK_LBUTTON, pt(bar_x - 80, fy + 60));
+    const int s1 = ai->u.ai.thinking_scroll_y;
+    ASSERT_TRUE(s1 > 0);
+    ASSERT_EQ(lv->sel_active, 0);
+    ASSERT_EQ(lv->sel_valid, 0);
+    SendMessageA(tv.lv, WM_MOUSEMOVE, MK_LBUTTON, pt(bar_x, fy - 500));
+    ASSERT_EQ(ai->u.ai.thinking_scroll_y, 0);
+    SendMessageA(tv.lv, WM_MOUSEMOVE, MK_LBUTTON, pt(bar_x, 5000));
+    ASSERT_TRUE(ai->u.ai.thinking_scroll_y > s1);
+    ASSERT_EQ(ai->u.ai.thinking_autoscroll, 1);   /* dragged to the end */
+    SendMessageA(tv.lv, WM_LBUTTONUP, 0, pt(bar_x, 5000));
+    ASSERT_EQ(lv->think_drag_id, 0);
+    /* back to the top; a press on the track below the thumb pages down */
+    ai->u.ai.thinking_scroll_y = 0;
+    view_paint(&tv, 420);
+    SendMessageA(tv.lv, WM_LBUTTONDOWN, MK_LBUTTON, pt(bar_x, fy + 150));
+    ASSERT_TRUE(ai->u.ai.thinking_scroll_y > 0);
+    ASSERT_EQ(lv->think_drag_id, 0);
+    ASSERT_EQ(lv->sel_active, 0);
+    SendMessageA(tv.lv, WM_LBUTTONUP, 0, pt(bar_x, fy + 150));
+    view_close(&tv);
+    chat_msg_list_clear(&list);
+    TEST_END();
+}
+
 int test_chat_select_win_thinking_extended_box(void)
 {
     TEST_BEGIN();

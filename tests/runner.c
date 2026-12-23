@@ -5011,6 +5011,7 @@ int test_settings_scrollback_for_new_tab(void);
 int test_settings_scrollback_agrees_with_validate(void);
 
 /* test_thinking_mode.c */
+int test_thinking_thumb(void);
 int test_thinking_mode_next_cycle(void);
 int test_thinking_mode_effective(void);
 int test_thinking_pref_from_mode(void);
@@ -11267,6 +11268,7 @@ int main(void) {
     failed += test_settings_entry_or_keep_huge_unsigned();
     failed += test_settings_scrollback_for_new_tab();
     failed += test_settings_scrollback_agrees_with_validate();
+    failed += test_thinking_thumb();
     failed += test_thinking_mode_next_cycle();
     failed += test_thinking_mode_effective();
     failed += test_thinking_pref_from_mode();
