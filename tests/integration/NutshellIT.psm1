@@ -1069,14 +1069,18 @@ function Wait-NutshellLog {
 }
 
 function Open-NutshellSecondTab {
-    <# Open the Session Manager, pick the first saved profile and Connect, giving a second tab. #>
+    <# Open the Session Manager, pick the session's own profile and Connect,
+       giving a second tab. By name: the app adds a "Local shell" profile of its
+       own, which can be item 0. #>
     param([Parameter(Mandatory)] $Session, [int] $ConnectWaitSec = 8)
     Send-NutshellCommand -Session $Session -Id $script:IDM_FILE_CONNECT -SettleMs 1200
     $sm = (Get-NutshellWindows -Session $Session) | Where-Object { $_ -match "Session Manager" } | Select-Object -First 1
     if (-not $sm) { throw "Session Manager did not open" }
     $hsm = [IntPtr][long]($sm -split "`t")[0]
     $list = [NutshellNative]::GetDlgItem($hsm, 1000)                                  # IDC_LIST_SESSIONS
-    [NutshellNative]::SendMsg($list, 0x0186, [IntPtr]0, [IntPtr]::Zero) | Out-Null     # LB_SETCURSEL 0
+    $i = [NutshellNative]::SendMsgStr($list, 0x01A2, [IntPtr](-1), $Session.Env.ProfileName).ToInt32()   # LB_FINDSTRINGEXACT
+    if ($i -lt 0) { throw "profile '$($Session.Env.ProfileName)' is not in the Session Manager list" }
+    [NutshellNative]::SendMsg($list, 0x0186, [IntPtr]$i, [IntPtr]::Zero) | Out-Null     # LB_SETCURSEL
     [NutshellNative]::PostMessage($hsm, $script:WM_COMMAND, [IntPtr]((1 -shl 16) -bor 1000), $list) | Out-Null  # LBN_SELCHANGE
     Start-Sleep -Milliseconds 400
     [NutshellNative]::PostMessage($hsm, $script:WM_COMMAND, [IntPtr]1, [IntPtr]::Zero) | Out-Null   # IDOK = Connect
@@ -1465,8 +1469,10 @@ function Set-NutshellControlText {
 
 function Get-NutshellControlText {
     param([Parameter(Mandatory)] $Control)
+    # WM_GETTEXT, not GetWindowText: GetWindowText does not read the text of a
+    # control in another process (an edit's content comes back empty).
     $sb = New-Object System.Text.StringBuilder 1024
-    [NutshellNative]::GetWindowText($Control, $sb, $sb.Capacity) | Out-Null
+    [NutshellNative]::SendMsgSb($Control, 0x000D, [IntPtr]$sb.Capacity, $sb) | Out-Null
     return $sb.ToString()
 }
 
