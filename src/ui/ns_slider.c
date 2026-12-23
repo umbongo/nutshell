@@ -2,6 +2,7 @@
 #include <winsock2.h>
 #include <windows.h>
 #include <windowsx.h>
+#include <commctrl.h>
 #include <stdlib.h>
 #include "ns_slider.h"
 #include "dpi_util.h"
@@ -15,6 +16,13 @@
 
 #define NS_SLIDER_CLASS "Nutshell_Slider"
 #define NS_SLIDER_HOT_ID 1
+
+/* The answer to WM_GETOBJECT / OBJID_QUERYCLASSNAMEIDX that says "treat me as a
+ * trackbar" (Windows' list of standard class names, 65536 + index). */
+#define NS_SLIDER_AS_TRACKBAR (65536 + 18)
+#ifndef OBJID_QUERYCLASSNAMEIDX
+#define OBJID_QUERYCLASSNAMEIDX ((LONG)0xFFFFFFF4)
+#endif
 
 typedef struct {
     int min, max, value;
@@ -53,6 +61,7 @@ static void set_value(HWND hwnd, NsSlider *s, int v, int send)
     if (v == s->value) return;
     s->value = v;
     InvalidateRect(hwnd, NULL, FALSE);
+    NotifyWinEvent(EVENT_OBJECT_VALUECHANGE, hwnd, OBJID_CLIENT, CHILDID_SELF);
     if (send) notify(hwnd);
 }
 
@@ -146,6 +155,18 @@ static LRESULT CALLBACK slider_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
         return 0;
     case WM_GETDLGCODE:
         return DLGC_WANTARROWS;
+    /* Screen readers: Windows' own trackbar support reads this window, and
+     * takes its name from the label before it. */
+    case WM_GETOBJECT:
+        if ((LONG)lp == OBJID_QUERYCLASSNAMEIDX) return NS_SLIDER_AS_TRACKBAR;
+        break;
+    case TBM_GETPOS:      return s->value;
+    case TBM_GETRANGEMIN: return s->min;
+    case TBM_GETRANGEMAX: return s->max;
+    case TBM_GETLINESIZE: return 1;
+    case TBM_SETPOS:
+        if (IsWindowEnabled(hwnd)) set_value(hwnd, s, (int)lp, 1);
+        return 0;
     case WM_LBUTTONDOWN:
         if (!IsWindowEnabled(hwnd)) return 0;
         SetFocus(hwnd);

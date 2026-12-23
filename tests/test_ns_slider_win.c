@@ -4,6 +4,7 @@
 #ifdef _WIN32
 
 #include <windows.h>
+#include <commctrl.h>
 #include "test_framework.h"
 #include "ns_slider.h"
 
@@ -37,6 +38,35 @@ static HWND make_parent(void)
     g_last_id = 0;
     return CreateWindowExA(0, "NsSliderTestParent", "p", WS_OVERLAPPEDWINDOW,
                            0, 0, 400, 200, NULL, NULL, inst, NULL);
+}
+
+/* Screen readers read the slider as a trackbar: the class answer, the value
+ * and the range, and a change made through them. */
+int test_ns_slider_win_reads_as_trackbar(void)
+{
+    TEST_BEGIN();
+    HWND top = make_parent();
+    ASSERT_TRUE(top != NULL);
+    HWND sl = ns_slider_create(top, 4242, -12, 30, 5);
+    ASSERT_TRUE(sl != NULL);
+    ASSERT_EQ((int)SendMessage(sl, WM_GETOBJECT, 0,
+                               (LPARAM)(LONG)0xFFFFFFF4), 65536 + 18);
+    ASSERT_EQ((int)SendMessage(sl, TBM_GETPOS, 0, 0), 5);
+    ASSERT_EQ((int)SendMessage(sl, TBM_GETRANGEMIN, 0, 0), -12);
+    ASSERT_EQ((int)SendMessage(sl, TBM_GETRANGEMAX, 0, 0), 30);
+    ASSERT_EQ((int)SendMessage(sl, TBM_GETLINESIZE, 0, 0), 1);
+
+    SendMessage(sl, TBM_SETPOS, TRUE, 9);
+    ASSERT_EQ(ns_slider_get(sl), 9);
+    ASSERT_EQ(g_changed, 1);
+    SendMessage(sl, TBM_SETPOS, TRUE, 99);
+    ASSERT_EQ(ns_slider_get(sl), 30);
+
+    EnableWindow(sl, FALSE);
+    SendMessage(sl, TBM_SETPOS, TRUE, 0);
+    ASSERT_EQ(ns_slider_get(sl), 30);
+    DestroyWindow(top);
+    TEST_END();
 }
 
 int test_ns_slider_win_keys_and_notify(void)

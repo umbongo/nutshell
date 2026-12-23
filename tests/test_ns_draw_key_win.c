@@ -38,6 +38,49 @@ static double contrast(COLORREF a, COLORREF b)
     return (la + 0.05) / (lb + 0.05);
 }
 
+/* Drawing into the buffer leaves the target alone until ns_buf_end, which
+ * copies the rect and nothing outside it. */
+int test_ns_draw_key_win_buffer_is_one_step(void)
+{
+    TEST_BEGIN();
+    HDC screen = GetDC(NULL);
+    HDC dc = CreateCompatibleDC(screen);
+    HBITMAP bmp = CreateCompatibleBitmap(screen, 60, 40);
+    HGDIOBJ old = SelectObject(dc, bmp);
+    RECT all = { 0, 0, 60, 40 }, part = { 20, 10, 40, 30 };
+    HBRUSH bg = CreateSolidBrush(BG_CR);
+    HBRUSH red = CreateSolidBrush(RGB(200, 0, 0));
+    FillRect(dc, &all, bg);
+
+    NsPaintBuf b;
+    HDC mem = ns_buf_begin(&b, dc, &part);
+    ASSERT_TRUE(mem != NULL && mem != dc);
+    ASSERT_EQ((int)px(mem, 25, 15), (int)BG_CR);   /* starts as the target */
+    ASSERT_TRUE(GetCurrentObject(mem, OBJ_FONT) == GetCurrentObject(dc, OBJ_FONT));
+    RECT r = { 20, 10, 40, 20 };
+    FillRect(mem, &r, red);
+    ASSERT_EQ((int)px(dc, 25, 15), (int)BG_CR);    /* not on the target yet */
+    ns_buf_end(&b);
+    ASSERT_EQ((int)px(dc, 25, 15), (int)RGB(200, 0, 0));
+    ASSERT_EQ((int)px(dc, 25, 25), (int)BG_CR);
+    ASSERT_EQ((int)px(dc, 19, 15), (int)BG_CR);
+    ASSERT_EQ((int)px(dc, 40, 15), (int)BG_CR);
+    ns_buf_end(&b);                                /* a second end does nothing */
+
+    /* An empty rect: the target itself. */
+    RECT none = { 5, 5, 5, 5 };
+    ASSERT_TRUE(ns_buf_begin(&b, dc, &none) == dc);
+    ns_buf_end(&b);
+
+    DeleteObject(red);
+    DeleteObject(bg);
+    SelectObject(dc, old);
+    DeleteObject(bmp);
+    DeleteDC(dc);
+    ReleaseDC(NULL, screen);
+    TEST_END();
+}
+
 int test_ns_draw_key_win_lip_pressed_and_disabled(void)
 {
     TEST_BEGIN();

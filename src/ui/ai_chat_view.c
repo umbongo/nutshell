@@ -517,8 +517,10 @@ static void ai_chat_relayout_ex(AiChatData *d, int composer_only)
     }
 
     /* ---- Composer: the box from the left, the scrollbar inside its right
-     * edge, and the square keys at its bottom right. ---- */
+     * edge, and the square keys at its bottom right. With `composer_only`
+     * the caller repaints them, together with the status row. ---- */
     {
+        const BOOL redraw = !composer_only;
         int input_y = l.composer.y;
         int inset = ns_scale(SP_SM, d->dpi);   /* the header's and status row's inset */
         int input_x = l.composer.x + inset;
@@ -526,17 +528,17 @@ static void ai_chat_relayout_ex(AiChatData *d, int composer_only)
         int key_y = input_y + input_h - send_w;
         int send_x = l.composer.x + l.composer.w - send_w - inset;
         if (d->hInput)
-            MoveWindow(d->hInput, input_x, input_y, input_w, input_h, TRUE);
+            MoveWindow(d->hInput, input_x, input_y, input_w, input_h, redraw);
         if (d->hInputScrollbar)
             MoveWindow(d->hInputScrollbar,
                        input_x + input_w - STROKE_HAIRLINE - CSB_WIDTH,
                        input_y + STROKE_HAIRLINE, CSB_WIDTH,
-                       input_h - 2 * STROKE_HAIRLINE, TRUE);
+                       input_h - 2 * STROKE_HAIRLINE, redraw);
         if (d->hSendBtn)
-            MoveWindow(d->hSendBtn, send_x, key_y, send_w, send_w + key_depth, TRUE);
+            MoveWindow(d->hSendBtn, send_x, key_y, send_w, send_w + key_depth, redraw);
         if (d->hMicBtn)
             MoveWindow(d->hMicBtn, send_x - margin - send_w, key_y,
-                       send_w, send_w + key_depth, TRUE);
+                       send_w, send_w + key_depth, redraw);
         ai_chat_input_format(d);
         ai_chat_input_sync_scroll(d);
     }
@@ -560,12 +562,23 @@ void ai_chat_relayout_composer(AiChatData *d)
 
     ai_chat_relayout_ex(d, 1);
 
-    /* From the status row, where it was or where it is, down. */
+    /* Repaint now, not at the next WM_PAINT: until then the box would cover
+     * the status row's old place. The conversation goes first, with whatever
+     * it gained from a shrinking box: it is the slow one, and must not come
+     * between the status row and the box. */
     ai_chat_compute_layout(d, &l);
     int old_status_y = at.y - (l.composer.y - l.status.y);
     GetClientRect(d->hwnd, &dirty);
-    dirty.top = old_status_y < l.status.y ? old_status_y : l.status.y;
-    InvalidateRect(d->hwnd, &dirty, TRUE);
+    if (old_status_y < l.status.y) {
+        RECT gained = { 0, old_status_y, dirty.right, l.status.y };
+        RedrawWindow(d->hwnd, &gained, NULL, RDW_INVALIDATE | RDW_ALLCHILDREN);
+    }
+    if (d->hDisplay)
+        RedrawWindow(d->hDisplay, NULL, NULL, RDW_ALLCHILDREN | RDW_UPDATENOW);
+    dirty.top = l.status.y;
+    RedrawWindow(d->hwnd, &dirty, NULL,
+                 RDW_INVALIDATE | RDW_ERASE | RDW_FRAME | RDW_ALLCHILDREN |
+                 RDW_UPDATENOW);
 }
 
 RECT ai_chat_to_RECT(NsRect r)

@@ -2239,28 +2239,32 @@ next_coalesce:;
              * that's conditional on d->activity.phase. */
             PAINTSTRUCT ps;
             ai_chat_header_sync(d); /* the status tip follows the status */
-            HDC hdc = BeginPaint(hwnd, &ps);
+            HDC target = BeginPaint(hwnd, &ps);
+            /* Background and all in one step: an erase first would show. */
+            NsPaintBuf buf;
+            HDC hdc = ns_buf_begin(&buf, target, &ps.rcPaint);
+            FillRect(hdc, &ps.rcPaint, d->hBrBgPrimary);
             ai_chat_paint_header(d, hdc);
             ai_chat_paint_status_line(d, hdc);
             ai_chat_paint_sash(d, hdc);
+            ns_buf_end(&buf);
             EndPaint(hwnd, &ps);
             return 0;
         }
         break;
 
     case WM_ERASEBKGND:
-        if (d && d->theme) {
-            HDC hdc_bg = (HDC)wParam;
-            RECT rc_bg;
-            GetClientRect(hwnd, &rc_bg);
-            FillRect(hdc_bg, &rc_bg, d->hBrBgPrimary);
-            return 1;
-        }
+        if (d && d->theme) return 1;   /* WM_PAINT fills the background */
         break;
 
     case WM_DRAWITEM:
         if (d && d->theme) {
-            LPDRAWITEMSTRUCT dis = (LPDRAWITEMSTRUCT)lParam;
+            /* Each key clears its corners before it is drawn: off screen, or
+             * a key that repaints often (the microphone's pulse) flickers. */
+            DRAWITEMSTRUCT item = *(const DRAWITEMSTRUCT *)lParam;
+            LPDRAWITEMSTRUCT dis = &item;
+            NsPaintBuf buf;
+            item.hDC = ns_buf_begin(&buf, item.hDC, &item.rcItem);
             if ((int)dis->CtlID == IDC_CHAT_SEND) {
                 /* Send: the nutshell on a raised key like the panel's others.
                  * Stop: a tactile icon key on the chat's own stop colour
@@ -2322,6 +2326,7 @@ next_coalesce:;
              * owner-drawn Permit Write / Auto Approve "tab" buttons are
              * gone too -- the one policy control replaced both, painted in
              * the status line (WM_PAINT / ai_chat_status_hit()). */
+            ns_buf_end(&buf);
             return TRUE;
         }
         break;
@@ -2558,7 +2563,7 @@ HWND ai_chat_show(HWND parent, const char *api_key, const char *provider,
 
     DWORD style = docked
         ? (WS_CHILD | WS_CLIPCHILDREN)       /* hidden until first resize */
-        : (WS_OVERLAPPEDWINDOW | WS_VISIBLE);
+        : (WS_OVERLAPPEDWINDOW | WS_CLIPCHILDREN | WS_VISIBLE);
 
     HWND hwnd = CreateWindowEx(
         0, AI_CHAT_CLASS, "AI Assist",

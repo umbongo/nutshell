@@ -52,9 +52,9 @@ static const struct { int ctl; ProfileHelpId help; } k_help_map[] = {
 };
 #define N_HELP_MAP ((int)(sizeof(k_help_map) / sizeof(k_help_map[0])))
 
-/* Posted by WM_DPICHANGED: re-fit the keys once the default processing (which
- * rescales the dialog's children) has run. */
-#define SM_REFIT_KEYS (WM_APP + 1)
+/* Posted by WM_DPICHANGED: re-fit the text and the keys once the default
+ * processing (which rescales the dialog's children) has run. */
+#define SM_REFIT (WM_APP + 1)
 
 /* The buttons drawn as tactile keys. */
 static const int k_key_ids[] = {
@@ -700,6 +700,50 @@ static void sm_fit_keys(HWND hwnd, const SessMgrState *st)
     }
 }
 
+/* A row of the session list, px at 96 DPI. */
+#define SM_ROW_H 22
+
+/* Gives every child the UI font at the current DPI, and fits what follows from
+ * it: the labels (the template's are a little short for this font, which cut
+ * the tails of "Type:"), the session rows, the notes' line height and the help
+ * tip. At WM_INITDIALOG, and after a move to a monitor with another scaling,
+ * where default processing gives the children the template's font. */
+static void sm_fit_font(HWND hwnd, SessMgrState *st)
+{
+    int dpi = get_window_dpi(hwnd);
+    if (dpi <= 0) dpi = 96;
+    HFONT font = ns_font(FONT_BODY, dpi);
+    if (!font) return;
+    st->hDlgFont = font;
+
+    TEXTMETRIC tm;
+    memset(&tm, 0, sizeof(tm));
+    HDC hdc = GetDC(hwnd);
+    if (hdc) {
+        HGDIOBJ old = SelectObject(hdc, font);
+        GetTextMetrics(hdc, &tm);
+        SelectObject(hdc, old);
+        ReleaseDC(hwnd, hdc);
+    }
+    st->ai_line_h = tm.tmHeight + tm.tmExternalLeading;
+    if (st->ai_line_h < 1) st->ai_line_h = ns_scale(16, dpi);
+
+    HWND child = NULL;
+    while ((child = FindWindowEx(hwnd, child, NULL, NULL)) != NULL) {
+        SendMessage(child, WM_SETFONT, (WPARAM)font, TRUE);
+        char cls[16];
+        RECT rc;
+        if (GetClassNameA(child, cls, (int)sizeof(cls)) &&
+            lstrcmpiA(cls, "Static") == 0 && GetWindowRect(child, &rc) &&
+            rc.bottom - rc.top < tm.tmHeight)
+            SetWindowPos(child, NULL, 0, 0, rc.right - rc.left, tm.tmHeight,
+                         SWP_NOMOVE | SWP_NOZORDER | SWP_NOACTIVATE);
+    }
+    SendDlgItemMessage(hwnd, IDC_LIST_SESSIONS, LB_SETITEMHEIGHT, 0,
+                       ns_scale(SM_ROW_H, dpi));
+    if (st->hTip) ns_tip_set_dpi(st->hTip, dpi, font);
+}
+
 static INT_PTR CALLBACK SessMgrDlgProc(HWND hwnd, UINT msg,
                                         WPARAM wParam, LPARAM lParam)
 {
@@ -785,14 +829,7 @@ static INT_PTR CALLBACK SessMgrDlgProc(HWND hwnd, UINT msg,
 
         /* Apply configured font at UI size to all child controls.
          * Done after theme setup so WM_CTLCOLOR* repaints use correct colors. */
-        {
-            st->hDlgFont = ns_font(FONT_BODY, get_window_dpi(hwnd));
-            if (st->hDlgFont) {
-                HWND hChild = NULL;
-                while ((hChild = FindWindowEx(hwnd, hChild, NULL, NULL)) != NULL)
-                    SendMessage(hChild, WM_SETFONT, (WPARAM)st->hDlgFont, TRUE);
-            }
-        }
+        sm_fit_font(hwnd, st);
 
         /* Hover and F1 help, one tool per field. Created after the font loop
          * so it can borrow the dialog font. */
@@ -819,16 +856,6 @@ static INT_PTR CALLBACK SessMgrDlgProc(HWND hwnd, UINT msg,
         {
             HWND hEdit = GetDlgItem(hwnd, IDC_EDIT_AI_NOTES);
             if (hEdit) {
-                /* Measure line height from the configured font */
-                HDC hdc = GetDC(hEdit);
-                HGDIOBJ old = SelectObject(hdc, (HGDIOBJ)st->hDlgFont);
-                TEXTMETRIC tm;
-                GetTextMetrics(hdc, &tm);
-                st->ai_line_h = tm.tmHeight + tm.tmExternalLeading;
-                if (st->ai_line_h < 1) st->ai_line_h = 16;
-                SelectObject(hdc, old);
-                ReleaseDC(hEdit, hdc);
-
                 /* Position the scrollbar on the right edge of the edit */
                 RECT erc;
                 GetWindowRect(hEdit, &erc);
@@ -1284,7 +1311,7 @@ static INT_PTR CALLBACK SessMgrDlgProc(HWND hwnd, UINT msg,
             LPMEASUREITEMSTRUCT mis = (LPMEASUREITEMSTRUCT)lParam;
             int dpi = get_window_dpi(hwnd);
             if (dpi <= 0) dpi = 96;
-            mis->itemHeight = (UINT)ns_scale(22, dpi);
+            mis->itemHeight = (UINT)ns_scale(SM_ROW_H, dpi);
             return TRUE;
         }
         break;
@@ -1318,12 +1345,17 @@ static INT_PTR CALLBACK SessMgrDlgProc(HWND hwnd, UINT msg,
         break;
 
     case WM_DPICHANGED:
-        /* Default processing rescales the children; refit the keys after it. */
-        PostMessage(hwnd, SM_REFIT_KEYS, 0, 0);
+        /* Default processing rescales the children; refit the text and
+         * the keys after it. */
+        PostMessage(hwnd, SM_REFIT, 0, 0);
         break;
 
-    case SM_REFIT_KEYS:
-        if (st) sm_fit_keys(hwnd, st);
+    case SM_REFIT:
+        if (st) {
+            sm_fit_font(hwnd, st);
+            sm_fit_keys(hwnd, st);
+            InvalidateRect(hwnd, NULL, TRUE);
+        }
         return TRUE;
 
     case WM_MOVE:
