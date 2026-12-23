@@ -46,6 +46,23 @@ static void geom(HWND hwnd, Geom *g)
     g->cy = rc.bottom / 2;
 }
 
+static void thumb_rect(const NsSlider *s, const Geom *g, RECT *th)
+{
+    int x = ns_slider_x_of(s->value, g->track_x, g->track_w, s->min, s->max);
+    th->left = x - g->thumb_d / 2;
+    th->top = g->cy - g->thumb_d / 2;
+    th->right = th->left + g->thumb_d;
+    th->bottom = th->top + g->thumb_d;
+}
+
+static void track_rect(const Geom *g, RECT *tr)
+{
+    tr->left = g->track_x;
+    tr->top = g->cy - g->track_h / 2;
+    tr->right = g->track_x + g->track_w;
+    tr->bottom = tr->top + g->track_h;
+}
+
 static void notify(HWND hwnd)
 {
     HWND parent = GetParent(hwnd);
@@ -95,8 +112,8 @@ static void paint(HWND hwnd, HDC target, const NsSlider *s)
     int tx = ns_slider_x_of(s->value, g.track_x, g.track_w, s->min, s->max);
     int radius = g.track_h / 2;
 
-    RECT track = { g.track_x, g.cy - radius, g.track_x + g.track_w,
-                   g.cy - radius + g.track_h };
+    RECT track;
+    track_rect(&g, &track);
     ns_draw_round_fill(dc, &track, radius, theme_cr(tk->raised.base), 255);
     if (tx > g.track_x) {
         RECT fill = track;
@@ -107,7 +124,8 @@ static void paint(HWND hwnd, HDC target, const NsSlider *s)
     }
 
     int r = g.thumb_d / 2;
-    RECT th = { tx - r, g.cy - r, tx - r + g.thumb_d, g.cy - r + g.thumb_d };
+    RECT th;
+    thumb_rect(s, &g, &th);
     unsigned thumb_fill = !enabled ? tk->raised.disabled
                         : s->dragging ? tk->raised.pressed
                         : hot ? tk->raised.hover : tk->bg_primary.base;
@@ -164,6 +182,16 @@ static LRESULT CALLBACK slider_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
     case TBM_GETRANGEMIN: return s->min;
     case TBM_GETRANGEMAX: return s->max;
     case TBM_GETLINESIZE: return 1;
+    case TBM_GETPAGESIZE: return NS_SLIDER_PAGE;
+    case TBM_GETTHUMBRECT:
+    case TBM_GETCHANNELRECT:
+        if (lp) {
+            Geom g;
+            geom(hwnd, &g);
+            if (msg == TBM_GETTHUMBRECT) thumb_rect(s, &g, (RECT *)lp);
+            else track_rect(&g, (RECT *)lp);
+        }
+        return 0;
     case TBM_SETPOS:
         if (IsWindowEnabled(hwnd)) set_value(hwnd, s, (int)lp, 1);
         return 0;

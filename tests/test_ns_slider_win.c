@@ -55,6 +55,20 @@ int test_ns_slider_win_reads_as_trackbar(void)
     ASSERT_EQ((int)SendMessage(sl, TBM_GETRANGEMIN, 0, 0), -12);
     ASSERT_EQ((int)SendMessage(sl, TBM_GETRANGEMAX, 0, 0), 30);
     ASSERT_EQ((int)SendMessage(sl, TBM_GETLINESIZE, 0, 0), 1);
+    ASSERT_EQ((int)SendMessage(sl, TBM_GETPAGESIZE, 0, 0), 6);
+
+    /* The thumb and the track: inside the control, the thumb at the value. */
+    MoveWindow(sl, 10, 10, 300, 24, FALSE);
+    RECT th = {-1, -1, -1, -1}, tr = {-1, -1, -1, -1};
+    SendMessage(sl, TBM_GETCHANNELRECT, 0, (LPARAM)&tr);
+    SendMessage(sl, TBM_GETTHUMBRECT, 0, (LPARAM)&th);
+    ASSERT_TRUE(tr.left >= 0 && tr.left < tr.right && tr.right <= 300);
+    ASSERT_TRUE(tr.top >= 0 && tr.top < tr.bottom && tr.bottom <= 24);
+    ASSERT_TRUE(th.left > tr.left && th.right < tr.right);
+    ns_slider_set(sl, -12);
+    SendMessage(sl, TBM_GETTHUMBRECT, 0, (LPARAM)&th);
+    ASSERT_EQ((int)(th.left + th.right) / 2, (int)tr.left);
+    ns_slider_set(sl, 5);
 
     SendMessage(sl, TBM_SETPOS, TRUE, 9);
     ASSERT_EQ(ns_slider_get(sl), 9);

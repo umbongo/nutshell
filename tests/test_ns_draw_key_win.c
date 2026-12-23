@@ -51,12 +51,14 @@ int test_ns_draw_key_win_buffer_is_one_step(void)
     HBRUSH bg = CreateSolidBrush(BG_CR);
     HBRUSH red = CreateSolidBrush(RGB(200, 0, 0));
     FillRect(dc, &all, bg);
+    /* Not the font a new DC has. */
+    HGDIOBJ old_font = SelectObject(dc, GetStockObject(ANSI_FIXED_FONT));
 
     NsPaintBuf b;
     HDC mem = ns_buf_begin(&b, dc, &part);
     ASSERT_TRUE(mem != NULL && mem != dc);
-    ASSERT_EQ((int)px(mem, 25, 15), (int)BG_CR);   /* starts as the target */
-    ASSERT_TRUE(GetCurrentObject(mem, OBJ_FONT) == GetCurrentObject(dc, OBJ_FONT));
+    ASSERT_TRUE(GetCurrentObject(mem, OBJ_FONT) == GetStockObject(ANSI_FIXED_FONT));
+    FillRect(mem, &part, bg);
     RECT r = { 20, 10, 40, 20 };
     FillRect(mem, &r, red);
     ASSERT_EQ((int)px(dc, 25, 15), (int)BG_CR);    /* not on the target yet */
@@ -67,10 +69,13 @@ int test_ns_draw_key_win_buffer_is_one_step(void)
     ASSERT_EQ((int)px(dc, 40, 15), (int)BG_CR);
     ns_buf_end(&b);                                /* a second end does nothing */
 
-    /* An empty rect: the target itself. */
-    RECT none = { 5, 5, 5, 5 };
+    /* An empty rect, or one that starts before 0,0: the target itself. */
+    RECT none = { 5, 5, 5, 5 }, before = { -4, 0, 10, 10 };
     ASSERT_TRUE(ns_buf_begin(&b, dc, &none) == dc);
     ns_buf_end(&b);
+    ASSERT_TRUE(ns_buf_begin(&b, dc, &before) == dc);
+    ns_buf_end(&b);
+    SelectObject(dc, old_font);
 
     DeleteObject(red);
     DeleteObject(bg);

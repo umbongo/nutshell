@@ -287,6 +287,15 @@ static CmdBatch *runcmd_reply_take(AiChatData *d, AiSessionState *owner,
     return batch;
 }
 
+/* All that the panel itself draws; the rest are child windows. */
+static void panel_paint(AiChatData *d, HDC hdc, const RECT *rc)
+{
+    FillRect(hdc, rc, d->hBrBgPrimary);
+    ai_chat_paint_header(d, hdc);
+    ai_chat_paint_status_line(d, hdc);
+    ai_chat_paint_sash(d, hdc);
+}
+
 static LRESULT CALLBACK AiChatWndProc(HWND hwnd, UINT msg,
                                        WPARAM wParam, LPARAM lParam)
 {
@@ -2242,13 +2251,18 @@ next_coalesce:;
             HDC target = BeginPaint(hwnd, &ps);
             /* Background and all in one step: an erase first would show. */
             NsPaintBuf buf;
-            HDC hdc = ns_buf_begin(&buf, target, &ps.rcPaint);
-            FillRect(hdc, &ps.rcPaint, d->hBrBgPrimary);
-            ai_chat_paint_header(d, hdc);
-            ai_chat_paint_status_line(d, hdc);
-            ai_chat_paint_sash(d, hdc);
+            panel_paint(d, ns_buf_begin(&buf, target, &ps.rcPaint), &ps.rcPaint);
             ns_buf_end(&buf);
             EndPaint(hwnd, &ps);
+            return 0;
+        }
+        break;
+
+    case WM_PRINTCLIENT:   /* WM_PRINT: into the caller's DC */
+        if (d && d->theme) {
+            RECT all;
+            GetClientRect(hwnd, &all);
+            panel_paint(d, (HDC)wParam, &all);
             return 0;
         }
         break;

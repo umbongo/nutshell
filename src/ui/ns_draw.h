@@ -120,10 +120,11 @@ void ns_draw_image_key(HDC hdc, const RECT *rc, const ThemeTokens *tokens,
                        int dpi);
 
 /* Off-screen painting, so that no half-painted state reaches the screen: draw
- * into the DC ns_buf_begin returns, then ns_buf_end copies `rc` to `target` in
- * one step. The buffer has `target`'s coordinates and font, and starts as a
- * copy of what `target` shows in `rc`. Short of memory, ns_buf_begin returns
- * `target` itself and ns_buf_end does nothing. */
+ * into the DC ns_buf_begin returns, all of `rc` (what it holds at first is
+ * undefined), then ns_buf_end copies `rc` to `target` in one step. The buffer
+ * has `target`'s coordinates and font. Short of memory, or for a rect that is
+ * empty or starts left of or above 0,0, ns_buf_begin returns `target` itself
+ * and ns_buf_end does nothing. */
 typedef struct {
     HDC     target, dc;
     HBITMAP bmp;

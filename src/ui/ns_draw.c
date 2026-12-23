@@ -296,9 +296,11 @@ static void key_paint(HDC hdc, int w, int h, const ThemeTokens *tokens,
 HDC ns_buf_begin(NsPaintBuf *b, HDC target, const RECT *rc)
 {
     memset(b, 0, sizeof(*b));
-    if (rc->right <= rc->left || rc->bottom <= rc->top) return target;
+    if (rc->right <= rc->left || rc->bottom <= rc->top ||
+        rc->left < 0 || rc->top < 0) return target;
     HDC dc = CreateCompatibleDC(target);
-    /* From 0,0, so that the buffer needs no origin of its own. */
+    /* From 0,0: with an origin of its own, clip regions, which are in device
+     * px (ns_draw_policy_glow's), would land elsewhere. */
     HBITMAP bmp = dc ? CreateCompatibleBitmap(target, rc->right, rc->bottom) : NULL;
     if (!bmp) {
         if (dc) DeleteDC(dc);
@@ -310,8 +312,6 @@ HDC ns_buf_begin(NsPaintBuf *b, HDC target, const RECT *rc)
     b->rc = *rc;
     b->old = SelectObject(dc, bmp);
     SelectObject(dc, GetCurrentObject(target, OBJ_FONT));
-    BitBlt(dc, rc->left, rc->top, rc->right - rc->left, rc->bottom - rc->top,
-           target, rc->left, rc->top, SRCCOPY);
     return dc;
 }
 
