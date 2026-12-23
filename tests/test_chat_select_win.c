@@ -2154,6 +2154,7 @@ int test_chat_read_win_reading_draws_stop(void)
     COLORREF accent = theme_rgb(tok->accent.base);
     COLORREF dim = theme_rgb(tok->text_dim);
     COLORREF off = theme_rgb(tok->text_disabled);
+    ASSERT_TRUE(ns_icons_init());           /* GDI+, or no glyph is drawn */
     for (int d = 0; d < 2; d++) {
         int dpi = dpis[d];
         ChatMsgList list;
@@ -2200,6 +2201,7 @@ int test_chat_read_win_reading_draws_stop(void)
         view_close(&tv);
         chat_msg_list_clear(&list);
     }
+    ns_icons_shutdown();
     TEST_END();
 }
 
