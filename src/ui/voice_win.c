@@ -1349,7 +1349,9 @@ static void report_link_failure(const VoiceLiveMsg *m)
     if (ev->kind == VLE_ERROR) {
         snprintf(text, sizeof(text), LIVE_ERR_PREFIX "%s",
                  ev->text && ev->text[0] ? ev->text : "unknown error");
-    } else if (m->http_status != 0 || g_dict.link == VDL_CONNECTING) {
+    } else if (m->http_status != 0 ||
+               (g_dict.link == VDL_CONNECTING && !g_err_reported)) {
+        /* (a provider's own error text already said why: no second note) */
         voice_stt_http_error(m->http_status, ev->text ? ev->text : "", text, sizeof(text));
     }
     if (text[0]) chat_error(text);
