@@ -1343,6 +1343,7 @@ int test_ai_body_frame_no_snapshot(void);
 int test_ai_body_frame_no_delim_note_appended(void);
 int test_ai_body_frame_empty_tool_content_no_note(void);
 int test_ai_body_frame_overflow_returns_zero(void);
+int test_ai_input_outgoing_text(void);
 
 #ifndef NO_SSH_LIBS
 /* test_ssh.c */
@@ -7570,6 +7571,7 @@ int main(void) {
     failed += test_ai_body_frame_no_delim_note_appended();
     failed += test_ai_body_frame_empty_tool_content_no_note();
     failed += test_ai_body_frame_overflow_returns_zero();
+    failed += test_ai_input_outgoing_text();
 
 #ifndef NO_SSH_LIBS
     printf("\n--- SSH ---\n");

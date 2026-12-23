@@ -889,6 +889,16 @@ typedef enum {
  * shift_held: 1 if Shift is down, 0 otherwise. */
 AiInputAction ai_input_key_action(int is_enter, int shift_held);
 
+/* The mark pasting an image leaves in the input box. */
+#define AI_IMAGE_MARK "[Image attached]"
+
+/* Turn the input box's text into the message to send, in place: leading
+ * image marks (with their space) are taken off. An image sent with no text
+ * keeps AI_IMAGE_MARK as its text (no provider gets an empty text part).
+ * An empty result means there is nothing to send: an empty box, or a mark
+ * with no image behind it. */
+void ai_input_outgoing_text(char *input, int has_image);
+
 /* Nutshell's own USER notes that cannot enter the conversation yet (spec
  * 2026-11-05 run-command tool, decision 19): the "policy raised" note, an
  * older [EXEC] batch's continue text and the like, held while an assistant

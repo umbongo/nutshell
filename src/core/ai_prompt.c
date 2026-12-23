@@ -1424,6 +1424,28 @@ static size_t emit_text_message(const char *role, const char *text, size_t len,
     return pos;
 }
 
+/* The image part and the close of an Anthropic message's content array:
+ * "data:<media type>;base64,<data>" split into the Messages API's own block
+ * (it has no image_url type). 0 when it does not fit or is not such a URI. */
+static size_t emit_anthropic_image(const char *uri, char *buf, size_t buf_size,
+                                   size_t pos)
+{
+    const char *semi = strstr(uri, ";base64,");
+    if (strncmp(uri, "data:", 5) != 0 || !semi) return 0;
+    const char *data = semi + 8;
+    int n = snprintf(buf + pos, buf_size - pos,
+                     "},{\"type\":\"image\",\"source\":{\"type\":\"base64\","
+                     "\"media_type\":\"%.*s\",\"data\":",
+                     (int)(semi - (uri + 5)), uri + 5);
+    if (n < 0 || pos + (size_t)n >= buf_size) return 0;
+    pos = json_escape_string(data, strlen(data), buf, buf_size, pos + (size_t)n, 1);
+    if (pos == 0) return 0;
+    static const char close[] = "}}]}";
+    if (pos + sizeof(close) - 1 >= buf_size) return 0;
+    memcpy(buf + pos, close, sizeof(close) - 1);
+    return pos + sizeof(close) - 1;
+}
+
 static size_t build_body_core(const AiConversation *conv,
                               const AiAttachment *last_user_attachment,
                               const char *tools_json,
@@ -1895,21 +1917,27 @@ static size_t build_body_core(const AiConversation *conv,
             pos = emit_msg_content(msg, frame, i == block_idx, buf, buf_size, pos);
             if (pos == 0) return 0;
 
-            /* image_url part — base64_url is already a complete data URI */
-            const char *img_mid = "},{\"type\":\"image_url\",\"image_url\":{\"url\":";
-            size_t img_mid_len = strlen(img_mid);
-            if (pos + img_mid_len >= buf_size) return 0;
-            memcpy(buf + pos, img_mid, img_mid_len);
-            pos += img_mid_len;
+            if (is_anthropic) {
+                pos = emit_anthropic_image(last_user_attachment->base64_url,
+                                           buf, buf_size, pos);
+                if (pos == 0) return 0;
+            } else {
+                /* image_url part — base64_url is already a complete data URI */
+                const char *img_mid = "},{\"type\":\"image_url\",\"image_url\":{\"url\":";
+                size_t img_mid_len = strlen(img_mid);
+                if (pos + img_mid_len >= buf_size) return 0;
+                memcpy(buf + pos, img_mid, img_mid_len);
+                pos += img_mid_len;
 
-            pos = json_escape_string(last_user_attachment->base64_url, strlen(last_user_attachment->base64_url), buf, buf_size, pos, 1);
-            if (pos == 0) return 0;
+                pos = json_escape_string(last_user_attachment->base64_url, strlen(last_user_attachment->base64_url), buf, buf_size, pos, 1);
+                if (pos == 0) return 0;
 
-            const char *img_close = "}}]}";
-            size_t img_close_len = strlen(img_close);
-            if (pos + img_close_len >= buf_size) return 0;
-            memcpy(buf + pos, img_close, img_close_len);
-            pos += img_close_len;
+                const char *img_close = "}}]}";
+                size_t img_close_len = strlen(img_close);
+                if (pos + img_close_len >= buf_size) return 0;
+                memcpy(buf + pos, img_close, img_close_len);
+                pos += img_close_len;
+            }
         } else {
             int rn = snprintf(buf + pos, buf_size - pos, "{\"role\":\"%s\",\"content\":", role);
             if (rn < 0 || pos + (size_t)rn >= buf_size) return 0;
@@ -2937,6 +2965,20 @@ size_t ai_build_policy_blocked_note(const char *list, char *buf, size_t buf_size
         "them, and try again.", list ? list : "");
     if (n < 0 || (size_t)n >= buf_size) return 0;
     return (size_t)n;
+}
+
+void ai_input_outgoing_text(char *input, int has_image)
+{
+    static const char mark[] = AI_IMAGE_MARK " ";
+    const size_t mark_len = sizeof(mark) - 1;
+    if (!input) return;
+    char *text = input;
+    while (strncmp(text, mark, mark_len) == 0) text += mark_len;
+    if (text == input) return;
+    if (!*text && has_image)
+        memcpy(input, AI_IMAGE_MARK, sizeof(AI_IMAGE_MARK));
+    else
+        memmove(input, text, strlen(text) + 1);
 }
 
 AiInputAction ai_input_key_action(int is_enter, int shift_held)

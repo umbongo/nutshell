@@ -137,7 +137,7 @@ LRESULT CALLBACK ai_chat_input_subclass_proc(HWND hwnd, UINT msg,
             if (att) {
                 ai_attachment_free(&pd->pending_attachment);
                 pd->pending_attachment = att;
-                ai_input_replace_sel_utf8(hwnd, "[Image attached] ");
+                ai_input_replace_sel_utf8(hwnd, AI_IMAGE_MARK " ");
                 return 0;
             }
         }

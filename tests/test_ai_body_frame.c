@@ -167,8 +167,14 @@ int test_ai_body_frame_block_with_attachment(void)
         ASSERT_NOT_NULL(tp);
         const char *sent = strstr(tp, SENTINEL);
         const char *second = strstr(tp, "\\nsecond\"");
-        const char *img = strstr(tp, "\"type\":\"image_url\"");
+        /* Anthropic's Messages API has its own image block */
+        const int anth = kProviders[p] && strcmp(kProviders[p], "anthropic") == 0;
+        const char *img = strstr(tp, anth
+            ? "{\"type\":\"image\",\"source\":{\"type\":\"base64\","
+              "\"media_type\":\"image/png\",\"data\":\"AAAA\"}}]}"
+            : "\"type\":\"image_url\"");
         ASSERT_TRUE(sent != NULL && second != NULL && img != NULL);
+        ASSERT_EQ(count_of(buf, "image_url"), anth ? 0 : 2);
         ASSERT_TRUE(sent < second && second < img);
         ASSERT_EQ(count_of(buf, SENTINEL), 1);
     }
@@ -1166,5 +1172,27 @@ int test_snapshot_has_and_trim(void)
         ASSERT_NULL(c->snapshot);
     }
     free_conv(c);
+    TEST_END();
+}
+
+int test_ai_input_outgoing_text(void)
+{
+    TEST_BEGIN();
+    static const struct { const char *in; int img; const char *out; } k[] = {
+        { "[Image attached] ",                    1, "[Image attached]" },
+        { "[Image attached] [Image attached] ",   1, "[Image attached]" },
+        { "[Image attached] what is this",        1, "what is this" },
+        { "what is this",                         1, "what is this" },
+        { "",                                     1, "" },   /* mark deleted */
+        { "",                                     0, "" },
+        { "[Image attached] ",                    0, "" },
+        { "hello",                                0, "hello" },
+    };
+    for (size_t i = 0; i < sizeof(k) / sizeof(k[0]); i++) {
+        char buf[64];
+        snprintf(buf, sizeof(buf), "%s", k[i].in);
+        ai_input_outgoing_text(buf, k[i].img);
+        ASSERT_STR_EQ(buf, k[i].out);
+    }
     TEST_END();
 }
