@@ -15,6 +15,7 @@
 #include "voice_gate.h"
 #include "ai_gate.h"
 #include "voice_listen.h"
+#include "test_audio_hw.h"
 
 static LRESULT CALLBACK vr_wndproc(HWND h, UINT m, WPARAM w, LPARAM l)
 {
@@ -257,6 +258,10 @@ int test_voice_render_preempt(void)
 int test_voice_render_real_wine(void)
 {
     TEST_BEGIN();
+    if (test_has_speaker()) {
+        printf("    SKIP: a speaker is present; this test would play on it\n");
+        TEST_END();
+    }
     HWND w = vr_begin(0);
     ASSERT_NOT_NULL(w);
     ASSERT_EQ(voice_audio_render_open(VR_TOKEN), 1);

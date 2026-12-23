@@ -16,6 +16,7 @@
 #include "ai_gate.h"
 #include "dll_record.h"
 #include "voice_listen.h"
+#include "test_audio_hw.h"
 
 static LRESULT CALLBACK va_wndproc(HWND h, UINT m, WPARAM w, LPARAM l)
 {
@@ -194,6 +195,7 @@ int test_voice_audio_enumerate_defined(void)
 int test_voice_audio_capture_no_device_or_data(void)
 {
     TEST_BEGIN();
+    SKIP_IF_MIC();
     va_begin_test();
     HWND w = va_window();
     ASSERT_NOT_NULL(w);
@@ -224,6 +226,7 @@ int test_voice_audio_capture_no_device_or_data(void)
 int test_voice_audio_bad_id_falls_back(void)
 {
     TEST_BEGIN();
+    SKIP_IF_MIC();
     va_begin_test();
     HWND w = va_window();
     ASSERT_NOT_NULL(w);
@@ -257,6 +260,7 @@ int test_voice_audio_bad_id_falls_back(void)
 int test_voice_audio_error_carries_generation(void)
 {
     TEST_BEGIN();
+    SKIP_IF_MIC();
     va_begin_test();
     HWND w = va_window();
     ASSERT_NOT_NULL(w);
@@ -283,9 +287,6 @@ int test_voice_audio_error_carries_generation(void)
             ASSERT_EQ(VOICE_ERR_GEN(lp), 0u);
             ASSERT_EQ((int)VOICE_ERR_TOKEN(lp), 3);
         }
-    } else {
-        /* an endpoint exists: the bogus id fell back to it, so there is no error to read */
-        printf("    [voice_audio] a capture device is present; generation check skipped\n");
     }
     va_end_test(w);
     TEST_END();
@@ -325,6 +326,7 @@ static int va_wait_token(unsigned token, DWORD ms, unsigned char *seen, unsigned
 int test_voice_audio_queue_keeps_begin_and_end(void)
 {
     TEST_BEGIN();
+    SKIP_IF_MIC();
     va_begin_test();
     HWND w = va_window();
     ASSERT_NOT_NULL(w);
@@ -347,6 +349,7 @@ int test_voice_audio_queue_keeps_begin_and_end(void)
 int test_voice_audio_queue_grows_past_initial_capacity(void)
 {
     TEST_BEGIN();
+    SKIP_IF_MIC();
     enum { PAIRS = 3 * VOICE_AUDIO_QUEUE_MIN };
     unsigned char seen[PAIRS + 1];
     memset(seen, 0, sizeof(seen));
@@ -398,9 +401,9 @@ int test_voice_audio_test_capture_has_no_time_limit(void)
         ASSERT_EQ(peak[1], 1000);
     }
     /* The product thread. NOTE: without a capture endpoint (Wine here) this
-     * half passes vacuously, as begin only posts an error; with one it shows
-     * a test-only begin never posts VAM_CAPTURED. The ingest half above is
-     * what always runs. */
+     * half passes vacuously, as begin only posts an error. With one it is
+     * skipped: it would record from it. The ingest half above always runs. */
+    SKIP_IF_MIC();
     va_begin_test();
     HWND w = va_window();
     ASSERT_NOT_NULL(w);
@@ -484,6 +487,7 @@ int test_voice_audio_ingest_applies_gain_live(void)
 int test_voice_audio_set_gain_after_begin_is_kept(void)
 {
     TEST_BEGIN();
+    SKIP_IF_MIC();
     va_begin_test();
     HWND w = va_window();
     ASSERT_NOT_NULL(w);
@@ -686,6 +690,7 @@ static int cv_index(const CvGot *g, int e)
 int test_voice_audio_conv_begin_headless(void)
 {
     TEST_BEGIN();
+    SKIP_IF_MIC();
     va_begin_test();
     HWND w = va_window();
     ASSERT_NOT_NULL(w);
@@ -842,7 +847,8 @@ int test_voice_audio_conv_end_turn(void)
 int test_voice_audio_conv_preempted_is_reported(void)
 {
     TEST_BEGIN();
-    for (int via_begin = 0; via_begin < 2; via_begin++) {
+    /* via_begin 1 opens the capture device after pre-empting. */
+    for (int via_begin = 0; via_begin < (test_has_mic() ? 1 : 2); via_begin++) {
         va_begin_test();
         HWND w = va_window();
         ASSERT_EQ(voice_audio_start(w), 1);
