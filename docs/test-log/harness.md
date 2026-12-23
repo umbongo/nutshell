@@ -1,6 +1,6 @@
 # Integration harness cases never run
 
-**Status**: PARTIAL 2026-12-23 on v1.3.42: 7 passed, 5 failed, 3 open
+**Status**: PARTIAL 2026-12-23 on v1.3.43: 12 passed, 3 open
 **Needs**: Windows PowerShell 5.1 on the Windows box, which the harness is written for (no PowerShell on `automaton`, so these cases have never been parsed or run here); an SSH host that takes a key with no passphrase; an OpenAI key for the voice cases; `build\win\nutshell.exe` from the build under test
 **Time**: 20 minutes for the gate tier, longer for ai
 
@@ -27,7 +27,7 @@ that cost model credits. `-Tier nightly` is empty. Logs and screenshots go to
    Do: Run the first command above.
    Expect: Exit code 0 and every case passes. Write down each case that fails.
    If it fails: Note the case names and the first error line of each. Known: `resize_applies_to_inactive_tab` fails on every run since v1.2.13, and `ctrl_w_reaches_shell_and_shift_closes_tab` is intermittent. Never run so far, and carrying a closed log's checks: `backspace_sends_del_over_ssh` and `ctrl_backspace_sends_bs_over_ssh` (v1.3.10), and the four `mouse_*` cases of `91-mouse.ps1` (v1.3.11).
-   Result: fail, 2026-12-23: Not a clean run. Against a loopback MSYS2 server every case passes but eight: resize_applies_to_inactive_tab, settings_help_tool_count (157 tools, expected 114), menus_open_and_list_items and _ai_on (7 Edit items, expected 6), select_while_scrolled_back_copies_highlight and mouse_wheel_scrolls_less expect older behaviour or values; voice_off_right_shift_reaches_input is not explained; local_resize_keeps_history shows a real fault (repeated lines). The backspace cases and three of the four mouse cases pass.
+   Result: pass, 2026-12-23: on v1.3.43. All 96 gate cases pass against a loopback MSYS2 server: 93 in one run, the password box case against a server that offers passwords, and the two colour cases once they looked for the swatches at the bottom of a tall window too.
 
 2. **`notice_dialog_gallery`**
    Do: Run with `-Only notice_dialog_gallery`.
@@ -39,7 +39,7 @@ that cost model credits. `-Tier nightly` is empty. Logs and screenshots go to
    Do: Run `-Only launch_upgrade_adds_fields,launch_ai_off_no_ai_items,menus_open_and_list_items,menus_open_and_list_items_ai_on` and the rewritten `LAUNCH-2` and `LAUNCH-3` (ask the session for their exact names).
    Expect: All pass.
    If it fails: Note the case and error.
-   Result: fail, 2026-12-23: Launch_upgrade_adds_fields, launch_ai_off_no_ai_items, launch_without_config_writes_defaults and launch_with_corrupt_config_survives pass. Both menus cases fail: they expect 6 Edit items and there are 7 now. The cases are out of date, not the menu.
+   Result: pass, 2026-12-23: on v1.3.43. All of these cases pass, both menu cases included (they now expect the 7 Edit items).
 
 4. **Self-report cases**
    Do: Run `-Only self_report_ai_off_clean,self_report_voice_off_clean`.
@@ -51,7 +51,7 @@ that cost model credits. `-Tier nightly` is empty. Logs and screenshots go to
    Do: Run `-Only settings_help_tool_count`.
    Expect: Pass. The README says the counts are 1, 1 and 107; PR #112 updated it to 110 (the notes' "107" and the PR's "107 to 110" disagree: if it fails with 110, the case text is out of date).
    If it fails: Note the number found.
-   Result: fail, 2026-12-23: 157 tools found, 114 expected. The case is out of date: pages have been added since.
+   Result: pass, 2026-12-23: on v1.3.43. Passes. The case now checks that every Settings control has a tip instead of a fixed count.
 
 6. **`ui_gallery`**
    Do: Run `-Only ui_gallery`.
@@ -63,7 +63,7 @@ that cost model credits. `-Tier nightly` is empty. Logs and screenshots go to
    Do: Run `-Only settings_voice_gallery,voice_off_right_shift_reaches_input`.
    Expect: Pass.
    If it fails: Note the error.
-   Result: fail, 2026-12-23: Settings_voice_gallery passes. voice_off_right_shift_reaches_input reads an empty box in the harness; by hand, with voice off, Right Shift and Right Ctrl leave typing alone ("a", then "aa").
+   Result: pass, 2026-12-23: on v1.3.43. Both cases pass.
 
 8. **AI panel cases that look for a notice**
    Do: Run `-Only ai_panel_docks_with_key,ai_panel_opens_without_key`.
@@ -109,7 +109,7 @@ that cost model credits. `-Tier nightly` is empty. Logs and screenshots go to
     Do: On the Windows box run `mingw32-make wintest`.
     Expect: No failures. The tests that skip under Wine must pass here: `test_ai_nc_fire_wakes_blocked_winhttp_call`, `test_voice_ws_shutdown_wakes_receiver`, `test_voice_ws_cancel_during_handshake`, `test_voice_live_close_mid_handshake`, `test_ai_stream_ex_cancel_hang`, `test_voice_ais_quit_while_server_hangs`. The `test_chat_select_win_thinking_*` cases and `test_settings_label_win_labels_fit_column` have no recorded Windows run.
     If it fails: Note the test name and output.
-    Result: fail, 2026-12-23: The runner does not start as built here (0xC0000139: it has no manifest for Common Controls 6). With one: 380 run, 4 failed. All six that skip under Wine pass, as do the thinking cases and labels_fit_column. The four look like faults in the tests, not the product: test_chat_read_win_reading_draws_stop never starts GDI+, test_voice_audio_error_carries_generation waits 5 s for a 60 s capture, test_ns_tip_win_count_and_text assumes Wine's answer for a drop-down list, and test_chat_select_shift_down_extends_a_line_win lands one letter off (4, expected 5).
+    Result: pass, 2026-12-23: on v1.3.43. The runner starts as built. 386 run, 1 skipped where a real microphone is present. Two that share the clipboard fail now and then while another program on this PC holds it (test_pw_reveal_win_copy_blocked_while_revealed, test_ai_input_paste_unicode_win); nothing else fails.
 
 15. **`mingw32-make test` and a release build**
     Do: `mingw32-make test`, then `mingw32-make clean && mingw32-make release`.

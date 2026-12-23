@@ -1,6 +1,6 @@
 # Older backlog: hand checks still open from PRs #85 to #103
 
-**Status**: PARTIAL 2026-12-23 on v1.3.42: 18 passed, 1 failed, 5 open
+**Status**: PARTIAL 2026-12-23 on v1.3.43: 19 passed, 5 open
 **Needs**: an SSH host (a Linux host, not a network device); an AI key; the second monitor and display scales for #87; a paramiko server for #89 (`tests/manual/kbdint_server.py`; needs `python3` with paramiko on the Linux host)
 **Time**: 60 minutes
 
@@ -120,7 +120,7 @@ every other file here.
     Do: Use Retry on a failed reply, New Chat, Undock AI Assist and redock.
     Expect: Each works and the conversation survives.
     If it fails: Note which.
-    Result: pass, 2026-12-23: A stand-in stalled mid-reply: "Stalled - no response [Retry]" showed after 30 s, and a click sent the question again. New Chat, undock and redock work. Undocking during a reply loses that reply.
+    Result: pass, 2026-12-23: A stand-in stalled mid-reply: "Stalled - no response [Retry]" showed after 30 s, and a click sent the question again. New Chat, undock and redock work. Undocking during a reply lost that reply; from v1.3.43 the reply goes on.
 
 17. **An error ending**
     Do: Cause a reply to end with an error (wrong model name).
@@ -158,7 +158,7 @@ every other file here.
     Do: `--ui-demo=thinking`, `thinking-compact`, `thinking-open` on four themes. Click to cycle. Change it, restart, undock and redock.
     Expect: Mode survives restart and undock. Settings > Automatic resets it. (The maintainer reported #96 fine on 2026-11-13; run again only if you want it itemised.)
     If it fails: Screenshot.
-    Result: fail, 2026-12-23: The three demos look right on four themes, clicks cycle and the setting survives a restart. But the Thinking row and its text vanish on undocking and stay gone after redocking. See Faults 4.
+    Result: pass, 2026-12-23: on v1.3.43. The Thinking row, its mode and its text now survive undocking and redocking.
 
 ## PR #103: help text
 
