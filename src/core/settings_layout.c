@@ -559,6 +559,16 @@ int settings_scroll_max(int view_h, int content_h)
     return max > 0 ? max : 0;
 }
 
+int settings_wheel_px(int delta, int notch, int px_per_notch, int *rem)
+{
+    if (notch <= 0 || !rem) return 0;
+    if ((*rem > 0 && delta < 0) || (*rem < 0 && delta > 0)) *rem = 0;
+    const int total = *rem + delta * px_per_notch;
+    const int px = total / notch;
+    *rem = total - px * notch;
+    return -px;
+}
+
 int settings_scroll_clamp(int pos, int max)
 {
     if (max < 0) max = 0;

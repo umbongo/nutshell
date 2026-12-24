@@ -20,7 +20,7 @@ static int                     g_dwm_probed;
 
 /* DwmSetWindowAttribute, found on the first call; 0 when it isn't there or
  * refuses. */
-static int set_attr(HWND hwnd, DWORD attr, BOOL value)
+static int set_attr(HWND hwnd, DWORD attr, DWORD value)
 {
     if (!hwnd) return 0;
 
@@ -42,12 +42,17 @@ static int set_attr(HWND hwnd, DWORD attr, BOOL value)
 
 void ns_dwm_set_dark_mode(HWND hwnd, BOOL dark)
 {
-    (void)set_attr(hwnd, DWMWA_USE_IMMERSIVE_DARK_MODE, dark);
+    (void)set_attr(hwnd, DWMWA_USE_IMMERSIVE_DARK_MODE, dark ? 1u : 0u);
+}
+
+void ns_dwm_set_title_colour(HWND hwnd, COLORREF colour)
+{
+    (void)set_attr(hwnd, DWMWA_CAPTION_COLOR, colour);
 }
 
 int ns_dwm_set_cloak(HWND hwnd, BOOL cloaked)
 {
-    return set_attr(hwnd, DWMWA_CLOAK, cloaked);
+    return set_attr(hwnd, DWMWA_CLOAK, cloaked ? 1u : 0u);
 }
 
 #endif /* _WIN32 */

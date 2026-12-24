@@ -17,7 +17,6 @@
 #include <string.h>
 
 #ifdef _WIN32
-#include "dwm_util.h" /* also defines DWMWA_USE_IMMERSIVE_DARK_MODE */
 
 static COLORREF to_colorref(uint32_t rgb) {
     /* TermAttr stores 0xRRGGBB, Windows uses 0x00BBGGRR */
@@ -662,19 +661,6 @@ void renderer_draw_origin_margin(HDC hdc, int x0, int w, int bar_w,
             fill_solid(hdc, x0, segs[i].top, x0 + w, segs[i].bottom, bg);
         }
     }
-}
-
-void renderer_apply_theme(HWND hwnd, COLORREF bg_colorref)
-{
-    /* Convert COLORREF (0x00BBGGRR) to 0x00RRGGBB for theme_is_dark */
-    unsigned int r = (unsigned int)( bg_colorref        & 0xFF);
-    unsigned int g = (unsigned int)((bg_colorref >>  8) & 0xFF);
-    unsigned int b = (unsigned int)((bg_colorref >> 16) & 0xFF);
-    unsigned int bg_rgb = (r << 16) | (g << 8) | b;
-    BOOL dark = theme_is_dark(bg_rgb) ? TRUE : FALSE;
-    /* Silently a no-op on older Windows versions and if dwmapi.dll can't be
-     * loaded at all -- that is fine (ns_dwm_set_dark_mode, dwm_util.h). */
-    ns_dwm_set_dark_mode(hwnd, dark);
 }
 
 #endif

@@ -1,8 +1,8 @@
 #ifndef NUTSHELL_RESOURCE_H
 #define NUTSHELL_RESOURCE_H
 
-#define APP_VERSION        "1.3.46"
-#define APP_VERSION_BINARY  1,3,46,0
+#define APP_VERSION        "1.3.49"
+#define APP_VERSION_BINARY  1,3,49,0
 
 #define IDI_APPICON         100
 #define IDD_SESSION_MANAGER 101

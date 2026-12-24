@@ -18,7 +18,8 @@ static inline COLORREF theme_cr(unsigned int rgb)
 }
 
 /*
- * Apply dark/light title bar to a window based on the theme's bg_primary.
+ * Give a window the theme's title bar: light or dark by bg_primary, in the
+ * theme's own colour where it has one.
  * Call from WM_CREATE after setting up the theme.
  */
 static inline void themed_apply_title_bar(HWND hwnd, const ThemeColors *theme)
@@ -26,6 +27,8 @@ static inline void themed_apply_title_bar(HWND hwnd, const ThemeColors *theme)
     if (!hwnd || !theme) return;
     BOOL dark = theme_is_dark(theme->bg_primary) ? TRUE : FALSE;
     ns_dwm_set_dark_mode(hwnd, dark);
+    ns_dwm_set_title_colour(hwnd, theme->title_bar ? theme_cr(theme->title_bar)
+                                                   : DWMWA_COLOR_DEFAULT);
 }
 
 /*

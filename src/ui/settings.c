@@ -150,6 +150,7 @@ static void help_pop_hide(SettingsDlgData *d);
 static void ai_url_warn_sync(SettingsDlgData *d);
 static void autoconnect_warn_update(SettingsDlgData *d);
 static void ai_url_warn_update(SettingsDlgData *d);
+static int is_combo_class(HWND h);
 static void sys_notes_sync_scroll(SettingsDlgData *d);
 static void ai_enable_sync(SettingsDlgData *d);
 static void voice_test_apply(SettingsDlgData *d, VoiceTestEvent ev);
@@ -163,10 +164,24 @@ static SettingsDlgData *g_voice_dlg;
 /* Controls are created with placeholder geometry; relayout() positions them
  * for real once every control on every page exists. */
 
+/* The wheel over a closed drop-down scrolls the page, as it does everywhere
+ * else on it; the drop-down's own answer is to change the setting. Once open,
+ * the wheel is its list's. */
+static LRESULT CALLBACK combo_wheel_proc(HWND hwnd, UINT msg, WPARAM wParam,
+                                         LPARAM lParam, UINT_PTR id, DWORD_PTR dwRef)
+{
+    (void)dwRef;
+    if (msg == WM_MOUSEWHEEL && !SendMessage(hwnd, CB_GETDROPPEDSTATE, 0, 0))
+        return SendMessage(GetParent(hwnd), msg, wParam, lParam);
+    if (msg == WM_NCDESTROY) RemoveWindowSubclass(hwnd, combo_wheel_proc, id);
+    return DefSubclassProc(hwnd, msg, wParam, lParam);
+}
+
 /* Record a control for the help tip: the attach loop in WM_CREATE adds one
  * tool per record. SH_NONE (a hint, a title) records nothing. */
 static void page_track(SettingsDlgData *d, HWND h, SettingsHelpId help)
 {
+    if (is_combo_class(h)) SetWindowSubclass(h, combo_wheel_proc, 1, 0);
     if (!h || help == SH_NONE) return;
     if (d->n_tips >= (int)(sizeof(d->tips) / sizeof(d->tips[0]))) {
         if (d->tips_dropped++ == 0)
@@ -601,9 +616,11 @@ static void draw_nav_item(SettingsDlgData *d, LPDRAWITEMSTRUCT dis)
 
     SetTextColor(hdc, theme_cr(selected ? tok->raised.label : tok->text_main));
 
-    /* The keyboard focus is on the list: ring its row (the list clears
-     * ODS_FOCUS / sets ODS_NOFOCUSRECT while the cues are hidden). */
-    if ((dis->itemState & ODS_FOCUS) && !(dis->itemState & ODS_NOFOCUSRECT))
+    /* The keyboard focus is on the list: ring its row, unless the cues are
+     * hidden (ODS_NOFOCUSRECT). Not ODS_FOCUS: while it has the focus the
+     * list draws this row twice around every paint, first without that flag,
+     * so the ring would blink as the pointer moves over the other rows. */
+    if (selected && GetFocus() == dis->hwndItem && !(dis->itemState & ODS_NOFOCUSRECT))
         ns_draw_focus_ring(hdc, &fill, theme_cr(tok->focus), dpi);
 
     useFont = ns_font(FONT_BODY, dpi);
@@ -672,6 +689,11 @@ static LRESULT CALLBACK nav_list_proc(HWND hwnd, UINT msg, WPARAM wParam,
         }
         break;
     }
+    case WM_MOUSEWHEEL:
+        /* The menu scrolls only where it is taller than the window. */
+        if (!(GetWindowLong(hwnd, GWL_STYLE) & WS_VSCROLL))
+            return SendMessage(GetParent(hwnd), msg, wParam, lParam);
+        break;
     case WM_MOUSELEAVE: {
         d->nav_hover_tracking = 0;
         NsHoverChange ch = ns_hover_leave(&d->nav_hover);
@@ -2196,16 +2218,16 @@ static LRESULT CALLBACK SettingsPageProc(HWND hwnd, UINT umsg,
 
             if (hNotes && hHit == hNotes && IsWindowVisible(hNotes)) {
                 int zdelta = GET_WHEEL_DELTA_WPARAM(wParam);
-                int scroll = edit_scroll_wheel_delta(zdelta, WHEEL_DELTA, 3);
+                int scroll = edit_scroll_wheel_accum(zdelta, WHEEL_DELTA, 3,
+                                                     &d->notes_wheel_rem);
                 SendMessage(hNotes, EM_LINESCROLL, 0, (LPARAM)scroll);
                 sys_notes_sync_scroll(d);
             } else {
                 SettingsMetrics m;
                 settings_metrics_init(&m, d->dpi);
-                int zdelta = GET_WHEEL_DELTA_WPARAM(wParam);
-                int notches = zdelta / WHEEL_DELTA;
                 const int before = d->scroll;
-                d->scroll -= notches * 3 * m.form_field_h;
+                d->scroll += settings_wheel_px(GET_WHEEL_DELTA_WPARAM(wParam), WHEEL_DELTA,
+                                               3 * m.form_field_h, &d->wheel_rem);
                 page_scrolled(d, before);
             }
             return 0;
@@ -4101,6 +4123,11 @@ static LRESULT CALLBACK SettingsWndProc(HWND hwnd, UINT umsg,
         }
         break;
 
+    case WM_MOUSEWHEEL:
+        /* Over the menu (when it has nothing to scroll) or the buttons. */
+        if (d && d->hPage) return SendMessage(d->hPage, umsg, wParam, lParam);
+        break;
+
     case WM_CTLCOLORSTATIC:
         if (d && d->theme) {
             SetTextColor((HDC)wParam, theme_cr(d->theme->text_dim));
@@ -4121,7 +4148,13 @@ static LRESULT CALLBACK SettingsWndProc(HWND hwnd, UINT umsg,
         if (d && d->theme) {
             LPDRAWITEMSTRUCT dis = (LPDRAWITEMSTRUCT)lParam;
             if ((int)dis->CtlID == IDC_SETTINGS_NAV) {
-                draw_nav_item(d, dis);
+                /* Off-screen: the list redraws the selected row on every hover
+                 * change while it has the focus, and must not show it half drawn. */
+                DRAWITEMSTRUCT item = *dis;
+                NsPaintBuf buf;
+                item.hDC = ns_buf_begin(&buf, dis->hDC, &dis->rcItem);
+                draw_nav_item(d, &item);
+                ns_buf_end(&buf);
                 return TRUE;
             }
             int is_primary = ((int)dis->CtlID == IDOK);

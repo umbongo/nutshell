@@ -282,6 +282,25 @@ int test_ui_theme_dark_themes_have_light_text(void) {
     TEST_END();
 }
 
+/* Only Sage & Sand gives its windows a title bar of its own: the colour of
+ * their body. White, which Windows writes the title in, reads well on it. */
+int test_ui_theme_title_bar_by_name(void) {
+    TEST_BEGIN();
+    for (int i = 0; i < NUM_UI_THEMES; i++) {
+        const ThemeColors *t = ui_theme_get(i);
+        ThemeTokens tok;
+        ui_theme_resolve(t, &tok);
+        ASSERT_TRUE(tok.title_bar == t->title_bar);
+        if (strcmp(t->name, "Sage & Sand") == 0) {
+            ASSERT_TRUE(t->title_bar == t->bg_primary);
+            ASSERT_TRUE(theme_contrast(0xFFFFFF, t->title_bar) >= 4.5);
+        } else {
+            ASSERT_TRUE(t->title_bar == 0);
+        }
+    }
+    TEST_END();
+}
+
 /* The terminal's contrast floor, by theme name (spec 2026-10-19-light-theme-
  * ansi-contrast-design.md, section 5.5 and the maintainer's decision 1):
  * the light themes floor indexed text at 4.5, the dark ones not at all.

@@ -1739,6 +1739,65 @@ int test_chat_fold_refresh_single_command_folds(void) {
     TEST_END();
 }
 
+/* Decided rows keep their box while their batch works, and lose it when the
+ * last command is done. */
+int test_chat_panel_until_batch_is_done(void) {
+    TEST_BEGIN();
+    ChatMsgList list;
+    chat_msg_list_init(&list);
+    ChatMsgItem *a = add_row(&list, 4, 1, 0, 0, CHAT_RUN_DONE,    1);
+    ChatMsgItem *b = add_row(&list, 4, 1, 0, 0, CHAT_RUN_RUNNING, 1);
+    ChatMsgItem *c = add_row(&list, 4, 1, 0, 0, CHAT_RUN_NONE,    1);
+    a->dirty = b->dirty = c->dirty = 0;
+    ASSERT_EQ(chat_msg_fold_refresh(&list), 3);
+    ASSERT_EQ(a->u.cmd.panel, CHAT_PANEL_IN | CHAT_PANEL_FIRST);
+    ASSERT_EQ(b->u.cmd.panel, CHAT_PANEL_IN);
+    ASSERT_EQ(c->u.cmd.panel, CHAT_PANEL_IN | CHAT_PANEL_LAST);
+    ASSERT_TRUE(a->dirty && b->dirty && c->dirty);   /* their heights change */
+    ASSERT_EQ(chat_msg_fold_refresh(&list), 0);
+
+    b->u.cmd.run = CHAT_RUN_DONE;
+    c->u.cmd.run = CHAT_RUN_DONE;
+    ASSERT_EQ(chat_msg_fold_refresh(&list), 3);
+    ASSERT_EQ(a->u.cmd.panel | b->u.cmd.panel | c->u.cmd.panel, 0);
+    ASSERT_EQ(a->u.cmd.fold, CHAT_FOLD_CLOSED);
+    /* opened again, the list of what ran has no box */
+    chat_msg_fold_toggle(a);
+    chat_msg_fold_refresh(&list);
+    ASSERT_EQ(a->u.cmd.panel | b->u.cmd.panel | c->u.cmd.panel, 0);
+    chat_msg_list_clear(&list);
+    TEST_END();
+}
+
+/* A box holds only rows that follow each other, of one batch: a row still on
+ * the card, another batch, text between, a tool's row and a row of no batch
+ * all end it. */
+int test_chat_panel_ends_at_other_rows(void) {
+    TEST_BEGIN();
+    const int one = CHAT_PANEL_IN | CHAT_PANEL_FIRST | CHAT_PANEL_LAST;
+    ChatMsgList list;
+    chat_msg_list_init(&list);
+    ChatMsgItem *a = add_row(&list, 4,  1, 0, 0, CHAT_RUN_RUNNING, 1);
+    ChatMsgItem *w = add_row(&list, 4, -1, 0, 0, CHAT_RUN_NONE,    0);
+    ChatMsgItem *b = add_row(&list, 4,  1, 0, 0, CHAT_RUN_NONE,    1);
+    ChatMsgItem *o = add_row(&list, 5,  1, 0, 0, CHAT_RUN_NONE,    1);
+    chat_msg_append(&list, CHAT_ITEM_STATUS, "note");
+    ChatMsgItem *p = add_row(&list, 5,  1, 0, 0, CHAT_RUN_NONE,    1);
+    ChatMsgItem *z = add_row(&list, 0,  1, 0, 0, CHAT_RUN_NONE,    1);
+    ChatMsgItem *t = add_row(&list, 6,  1, 0, 0, CHAT_RUN_NONE,    1);
+    t->u.cmd.tool = 1;
+    chat_msg_fold_refresh(&list);
+    ASSERT_EQ(a->u.cmd.panel, one);
+    ASSERT_EQ(w->u.cmd.panel, 0);
+    ASSERT_EQ(b->u.cmd.panel, one);
+    ASSERT_EQ(o->u.cmd.panel, one);
+    ASSERT_EQ(p->u.cmd.panel, one);
+    ASSERT_EQ(z->u.cmd.panel, 0);
+    ASSERT_EQ(t->u.cmd.panel, 0);
+    chat_msg_list_clear(&list);
+    TEST_END();
+}
+
 int test_chat_fold_refresh_pending_stays_whole(void) {
     TEST_BEGIN();
     ChatMsgList list;
@@ -1748,7 +1807,7 @@ int test_chat_fold_refresh_pending_stays_whole(void) {
     ChatMsgItem *r1 = add_row(&list, 3, -1, 0, 0, CHAT_RUN_NONE,   0);
     ChatMsgItem *r2 = add_row(&list, 3, 1, 0, 0, CHAT_RUN_RUNNING, 1);
     ChatMsgItem *r3 = add_row(&list, 3, 1, 0, 0, CHAT_RUN_NONE,    1);
-    ASSERT_EQ(chat_msg_fold_refresh(&list), 0);
+    ASSERT_EQ(chat_msg_fold_refresh(&list), 3);   /* the decided rows get their box */
     ChatMsgItem *rows[4] = { r0, r1, r2, r3 };
     for (int i = 0; i < 4; i++) {
         ASSERT_EQ(rows[i]->u.cmd.fold, CHAT_FOLD_NONE);
@@ -1952,7 +2011,7 @@ int test_chat_fold_refresh_held_row_on_card_never_folds(void) {
     ChatMsgItem *b = add_row(&list, 3, 1, 0, 0, CHAT_RUN_DONE, 1);
     /* a held row still on the card: blocked, not approved, not settled */
     ChatMsgItem *h = add_row(&list, 3, 0, 1, 0, CHAT_RUN_NONE, 0);
-    ASSERT_EQ(chat_msg_fold_refresh(&list), 0);
+    ASSERT_EQ(chat_msg_fold_refresh(&list), 2);   /* a and b get their box */
     ASSERT_EQ(a->u.cmd.fold, CHAT_FOLD_NONE);
     ASSERT_EQ(b->u.cmd.fold_hidden, 0);
     ASSERT_EQ(h->u.cmd.fold_hidden, 0);
@@ -1961,7 +2020,7 @@ int test_chat_fold_refresh_held_row_on_card_never_folds(void) {
     chat_msg_list_init(&list);
     h = add_row(&list, 3, 0, 1, 0, CHAT_RUN_NONE, 0);
     a = add_row(&list, 3, 1, 0, 0, CHAT_RUN_DONE, 1);
-    ASSERT_EQ(chat_msg_fold_refresh(&list), 0);
+    ASSERT_EQ(chat_msg_fold_refresh(&list), 1);
     ASSERT_EQ(a->u.cmd.fold, CHAT_FOLD_NONE);
     chat_msg_list_clear(&list);
     TEST_END();
@@ -1993,7 +2052,7 @@ int test_chat_fold_refresh_open_choice_survives_unfold_refold(void) {
     ASSERT_EQ(a->u.cmd.fold_open, 1);
     /* b finishes: the group comes back open, not closed */
     b->u.cmd.run = CHAT_RUN_DONE;
-    ASSERT_EQ(chat_msg_fold_refresh(&list), 1);
+    ASSERT_EQ(chat_msg_fold_refresh(&list), 2);   /* a folds; both leave their box */
     ASSERT_EQ(a->u.cmd.fold, CHAT_FOLD_OPEN);
     ASSERT_EQ(b->u.cmd.fold_hidden, 0);
     chat_msg_list_clear(&list);
@@ -2028,6 +2087,9 @@ int test_chat_fold_refresh_marks_changed_group_dirty(void) {
     ChatMsgItem *c = add_row(&list, 1, 1, 0, 0, CHAT_RUN_DONE, 1);
     ChatMsgItem *o = add_row(&list, 7, 1, 0, 0, CHAT_RUN_DONE, 1);
     ChatMsgItem *p = add_row(&list, 7, 1, 0, 0, CHAT_RUN_RUNNING, 1);
+    /* batch 7 is at work, already in its box */
+    o->u.cmd.panel = CHAT_PANEL_IN | CHAT_PANEL_FIRST;
+    p->u.cmd.panel = CHAT_PANEL_IN | CHAT_PANEL_LAST;
     a->dirty = b->dirty = c->dirty = o->dirty = p->dirty = 0;
     chat_msg_fold_refresh(&list);
     ASSERT_EQ(a->dirty, 1);

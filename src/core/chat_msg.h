@@ -14,6 +14,13 @@
 enum { CHAT_RUN_NONE = 0, CHAT_RUN_RUNNING, CHAT_RUN_DONE, CHAT_RUN_ABORTED,
        CHAT_RUN_UNFINISHED /* sent, and the panel stopped waiting for it */ };
 
+/* A decided command row of a batch that is still at work: the box stays round
+ * it until the batch is done. FIRST and LAST mark the ends of a run of rows
+ * that follow each other in the list (chat_msg_fold_refresh()). */
+#define CHAT_PANEL_IN    1
+#define CHAT_PANEL_FIRST 2
+#define CHAT_PANEL_LAST  4
+
 /* How a finished command card shows (chat_msg_fold_refresh()). */
 enum { CHAT_FOLD_NONE = 0,  /* in full, as it always was */
        CHAT_FOLD_CLOSED,    /* the group's head: one "N commands" row */
@@ -122,6 +129,9 @@ typedef struct ChatMsgItem {
             int fold_hidden;    /* 1 = a row of a closed group: not shown */
             int fold_changed;   /* 1 = this row's fold/fold_hidden changed in
                                   * the last chat_msg_fold_refresh() call */
+            int panel;          /* CHAT_PANEL_* bits: the row is in the box
+                                  * of a batch still at work; derived by
+                                  * chat_msg_fold_refresh() */
             int fold_open;      /* the user's choice on the group's first
                                   * row: 1 = keep it expanded (default 0) */
             int settings;       /* 1 = a change_settings card's row
@@ -397,8 +407,9 @@ int chat_batch_fold_text(const ChatBatchCounts *c, char *label, size_t lcap,
  * batch, folded when the whole batch is final, is that one run, and holds no
  * tool row. Sets u.cmd.fold (CLOSED or, with fold_open, OPEN) on the
  * group's first row and u.cmd.fold_hidden on the rest of a closed group;
- * every other row gets NONE / 0. Returns how many rows changed (0 on a
- * second call). Does not mark anything dirty. */
+ * every other row gets NONE / 0. While the batch is not final its decided
+ * rows get u.cmd.panel instead. Returns how many rows changed (0 on a
+ * second call); each row whose height that changes is marked dirty. */
 int chat_msg_fold_refresh(ChatMsgList *list);
 
 /* Flip fold_open on the head of a folded group. Returns the new value; does

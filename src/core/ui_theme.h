@@ -66,6 +66,7 @@ typedef struct {
     unsigned int danger;        /* Intent: danger / deny / critical */
     unsigned int info;          /* Intent: informational (was [EXEC] purple) */
     unsigned int link;          /* Intent: hyperlink-style text */
+    unsigned int title_bar;     /* The windows' title bar; 0: Windows' own light or dark one */
     ThemeOverrides overrides;   /* 0 fields = derive (see ui_theme_resolve) */
     ThemeChatColors chat;       /* Chat panel colors */
 } ThemeColors;
@@ -128,6 +129,7 @@ typedef struct {
      * through term_colors_resolve(&ns_tokens()->term, ...). */
     TermPalette term;
     ThemeChatColors chat;   /* copied through unchanged for the migration window */
+    unsigned int title_bar; /* ThemeColors.title_bar */
     int is_dark;
 } ThemeTokens;
 
@@ -144,6 +146,9 @@ typedef struct {
 /* text_dim tinted over a surface: the markdown table header fill and the dim
  * chips of the chat list view. */
 #define UI_DIM_TINT_ALPHA 0.12f
+
+/* text_dim over bg_secondary: an unticked box on a command card. */
+#define UI_CHECK_REST_ALPHA 0.30f
 
 /* What the markdown role colours must reach as text on every surface they
  * are painted on: the 4.5 WCAG floor plus a 0.2 margin. */

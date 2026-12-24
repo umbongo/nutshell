@@ -36,6 +36,7 @@
 #include "ns_font.h"
 #include "stick_scroll.h"
 #include "thinking_mode.h"
+#include "theme.h"
 #include "main_chord_win.h"
 #include "chat_exec.h"
 #include "chat_copy.h"
@@ -76,7 +77,6 @@ static const char *CHATLIST_CLASS = "NutshellChatList";
 #define BASE_AI_INDENT    30
 #define BASE_CODE_PAD      6
 #define BASE_ICON_SIZE    20   /* AI avatar circle diameter */
-#define BASE_CORNER_R      6   /* User bubble corner radius */
 #define BASE_SIDE_PAD      8   /* Left/right margin for the whole panel */
 
 /* The Thinking disclosure's row/chevron/label/summary/body geometry comes
@@ -1354,6 +1354,43 @@ static int clv_cmd_row_h(ChatListView *lv, int text_h)
     return approval_row_height(text_h, CLV_DPI(lv));
 }
 
+/* A row in the box of a batch at work: as tall as what it shows, so that with
+ * the list's gap between items its rows stand about as close as the card's. */
+static int clv_panel_row_h(ChatListView *lv, int text_h)
+{
+    const int dpi = CLV_DPI(lv);
+    int h = clv_cmd_row_h(lv, text_h) - lv->msg_gap;
+    if (h < text_h) h = text_h;
+    if (h < ns_scale(SZ_TAG_H, dpi)) h = ns_scale(SZ_TAG_H, dpi);
+    if (h < ns_scale(SZ_ICON, dpi)) h = ns_scale(SZ_ICON, dpi);
+    return h;
+}
+
+/* The box's border and padding above its first row and below its last. */
+static int clv_panel_pad(ChatListView *lv)
+{
+    return ns_scale(STROKE_HAIRLINE, CLV_DPI(lv)) + ns_scale(SP_MD, CLV_DPI(lv));
+}
+
+/* The warning colour as text in the box: Sage & Sand's own amber is too dark to
+ * read on it, so it is lightened just enough; the others are as they are. */
+static COLORREF clv_box_warn_text(void)
+{
+    const ThemeTokens *tok = ns_tokens();
+    return RGB_FROM_THEME(theme_role_color(tok->warning.base, tok->bg_secondary.base,
+                                           tok->text_main));
+}
+
+/* The box round commands, one step lighter than the panel: the same while they
+ * wait for approval and while they run. */
+static void paint_cmd_box(ChatListView *lv, HDC hdc, const RECT *box, COLORREF border)
+{
+    const int dpi = CLV_DPI(lv), radius = ns_scale(R_CARD, dpi);
+    ns_draw_round_fill(hdc, box, radius,
+                       RGB_FROM_THEME(ns_tokens()->bg_secondary.base), 255);
+    ns_draw_round_stroke(hdc, box, radius, border, ns_scale(STROKE_HAIRLINE, dpi));
+}
+
 /* ── Per-container geometry, computed on demand ───────────────────────
  * Pending command batches: a "container" is a run of consecutive
  * unsettled CHAT_ITEM_COMMAND items sharing a batch id, drawn as one
@@ -1779,7 +1816,10 @@ static int measure_item(ChatListView *lv, HDC hdc, ChatMsgItem *item,
                 text_line_h = tm.tmHeight;
             }
             SelectObject(hdc, old_font);
-            int row_h = clv_cmd_row_h(lv, text_line_h);
+            int row_h = item->u.cmd.panel ? clv_panel_row_h(lv, text_line_h)
+                                          : clv_cmd_row_h(lv, text_line_h);
+            if (item->u.cmd.panel & CHAT_PANEL_FIRST) row_h += clv_panel_pad(lv);
+            if (item->u.cmd.panel & CHAT_PANEL_LAST)  row_h += clv_panel_pad(lv);
             char summary[CLV_SUMMARY_MAX];
             if (clv_batch_summary_text(lv, item, summary, sizeof(summary)))
                 row_h += clv_batch_summary_h(lv, hdc);
@@ -2719,7 +2759,7 @@ static void paint_cmd_text(ChatListView *lv, HDC hdc, const ChatMsgItem *item,
     draw_text_utf8(hdc, cmd_text, &cmd_rc, flags);
     if (reason_total > 0) {
         SelectObject(hdc, ns_font(FONT_CAPTION, CLV_DPI(lv)));
-        SetTextColor(hdc, RGB_FROM_THEME(ns_tokens()->warning.base));
+        SetTextColor(hdc, clv_box_warn_text());
         draw_text_utf8(hdc, item->u.cmd.reason, &reason_rc,
                        DT_SINGLELINE | DT_VCENTER | DT_NOPREFIX | DT_LEFT |
                        DT_END_ELLIPSIS);
@@ -2780,7 +2820,8 @@ static void paint_cmd_row(ChatListView *lv, HDC hdc, ChatMsgItem *item,
         COLORREF dim = RGB_FROM_THEME(tok->text_dim);
         if (q_right > q_left)
             ns_draw_chip(hdc, &q_rc,
-                         rgb_alpha(dim, RGB_FROM_THEME(tc->cmd_bg), UI_DIM_TINT_ALPHA),
+                         rgb_alpha(dim, RGB_FROM_THEME(tok->bg_secondary.base),
+                                   UI_DIM_TINT_ALPHA),
                          dim, lv->hSmallFont, qlabel);
         text_right = q_left - gap;
         text_shortened = 1;
@@ -2807,7 +2848,7 @@ static void paint_cmd_row(ChatListView *lv, HDC hdc, ChatMsgItem *item,
     /* Copy glyph between the text and the chip */
     paint_copy_glyph(lv, hdc, &row->copy,
                      CLV_CMD_ROW_HIT_ID(container_idx, row_idx, HIT_COPY),
-                     tc->cmd_bg);
+                     tok->bg_secondary.base);
 
     /* Selection checkbox */
     if (row->checkbox.w > 0 && row->checkbox.h > 0) {
@@ -2830,7 +2871,9 @@ static void paint_cmd_row(ChatListView *lv, HDC hdc, ChatMsgItem *item,
                           DT_CENTER | DT_VCENTER | DT_SINGLELINE);
             } else {
                 COLORREF stroke = chk_hover ? RGB_FROM_THEME(tok->accent.base)
-                                            : RGB_FROM_THEME(tok->border);
+                                            : rgb_alpha(RGB_FROM_THEME(tok->text_dim),
+                                                        RGB_FROM_THEME(tok->bg_secondary.base),
+                                                        UI_CHECK_REST_ALPHA);
                 ns_draw_round_stroke(hdc, &chk_rc, ns_scale(R_CTRL, dpi),
                                      stroke, STROKE_HAIRLINE);
             }
@@ -2857,7 +2900,6 @@ typedef struct {
     const char *cmd_text;
     const char *label;       /* outcome chip text */
     ChatCmdIntent intent;
-    int text_h;
     /* A finished card folded to one row (chat_msg_fold_refresh()): the first
      * row of the group carries the fold row, laid out like a collapsed
      * Thinking row. Closed, it is all there is (layout stays zero); open,
@@ -2865,6 +2907,7 @@ typedef struct {
     int has_fold;
     ThinkingLayout fold;
     int row_top;             /* top of the command row proper */
+    int row_bot;             /* and its bottom; the summary line may follow */
 } SettledGeom;
 
 /* The fold row's rect/chevron/label at (box_left..box_right, top): a
@@ -2897,6 +2940,13 @@ static void settled_row_geometry(ChatListView *lv, HDC hdc, ChatMsgItem *item,
         g->has_fold = 1;
         if (item->u.cmd.fold == CHAT_FOLD_CLOSED) return;   /* no row */
         g->row_top = top + g->fold.total_h;
+    }
+    if (item->u.cmd.panel) {
+        /* In the box of a batch at work: the insets of the live card's rows. */
+        box_left  = left + side_pad + clv_panel_pad(lv);
+        box_right = right - side_pad - clv_panel_pad(lv);
+        if (box_right < box_left) box_right = box_left;
+        if (item->u.cmd.panel & CHAT_PANEL_FIRST) g->row_top += clv_panel_pad(lv);
     }
 
     /* Outcome -> label + intent from chat_cmd_label() (src/core/chat_msg.c),
@@ -2945,11 +2995,14 @@ static void settled_row_geometry(ChatListView *lv, HDC hdc, ChatMsgItem *item,
     TEXTMETRICA tm;
     GetTextMetricsA(hdc, &tm);
     SelectObject(hdc, old_mf);
-    g->text_h = tm.tmHeight;
     csz.cx += clv_reason_width(lv, hdc, item, NULL);
 
-    NsRect row_r = { box_left, g->row_top, box_right - box_left,
-                     approval_row_height(tm.tmHeight, dpi) };
+    const int full_h = approval_row_height(tm.tmHeight, dpi);
+    const int row_h = item->u.cmd.panel ? clv_panel_row_h(lv, tm.tmHeight) : full_h;
+    g->row_bot = g->row_top + row_h;
+    /* The layout centres everything in a full row's height. */
+    NsRect row_r = { box_left, g->row_top - (full_h - row_h) / 2,
+                     box_right - box_left, full_h };
     settled_row_layout(row_r, csz.cx, chip_w, tm.tmHeight, dpi, &g->layout);
 }
 
@@ -3027,7 +3080,8 @@ static int paint_cmd_settled_row(ChatListView *lv, HDC hdc, ChatMsgItem *item,
      * from the outcome itself. */
     COLORREF chip_bg, chip_fg, text_clr;
     COLORREF dim = RGB_FROM_THEME(tok->text_dim);
-    COLORREF panel_bg = RGB_FROM_THEME(tok->bg_primary.base);
+    const unsigned int under = item->u.cmd.panel ? tok->bg_secondary.base
+                                                 : tok->bg_primary.base;
 
     switch (sg.intent) {
     case CHAT_CMD_INTENT_SUCCESS:
@@ -3047,7 +3101,7 @@ static int paint_cmd_settled_row(ChatListView *lv, HDC hdc, ChatMsgItem *item,
         break;
     case CHAT_CMD_INTENT_DIM:
     default:
-        chip_bg = rgb_alpha(dim, panel_bg, UI_DIM_TINT_ALPHA);
+        chip_bg = rgb_alpha(dim, RGB_FROM_THEME(under), UI_DIM_TINT_ALPHA);
         chip_fg = dim;
         text_clr = dim;
         break;
@@ -3083,7 +3137,7 @@ static int paint_cmd_settled_row(ChatListView *lv, HDC hdc, ChatMsgItem *item,
     /* Copy glyph, left of the chip (zero-size when the row is too narrow) */
     paint_copy_glyph(lv, hdc, &layout.copy,
                      id_ok ? CLV_SETTLED_HIT_ID(item->id, HIT_COPY) : -1,
-                     tok->bg_primary.base);
+                     under);
 
     /* The batch summary line, under the row when this is its batch's last
      * item: measure_item() added its height to the row's, so it fills the
@@ -3093,10 +3147,8 @@ static int paint_cmd_settled_row(ChatListView *lv, HDC hdc, ChatMsgItem *item,
         paint_batch_summary(lv, hdc, summary,
                             layout.text.x > 0 ? layout.text.x
                                               : rc->left + lv->ai_indent,
-                            rc->right,
-                            sg.row_top + approval_row_height(sg.text_h,
-                                                             CLV_DPI(lv)),
-                            rc->bottom);
+                            item->u.cmd.panel ? layout.tag.x + layout.tag.w : rc->right,
+                            sg.row_bot, rc->bottom);
 
     /* Single-line row height (plus the summary line, when drawn) -- exactly
      * what measure_item() returned, never wraps. */
@@ -3207,10 +3259,8 @@ static void build_cmd_card_geometry(ChatListView *lv, HDC hdc_for_measure,
 static int paint_cmd_container(ChatListView *lv, HDC hdc, ChatMsgItem *first,
                                int container_idx, RECT *rc)
 {
-    const ThemeChatColors *tc = &lv->theme->chat;
     const ThemeTokens *tok = ns_tokens();
     int dpi = CLV_DPI(lv);
-    int corner = ns_scale(BASE_CORNER_R, dpi);
 
     RECT client_rc;
     GetClientRect(lv->hwnd, &client_rc);
@@ -3221,26 +3271,13 @@ static int paint_cmd_container(ChatListView *lv, HDC hdc, ChatMsgItem *first,
 
     RECT box = { g.box_left, g.box_top, g.box_right, g.box_bot };
 
-    /* Background */
-    HBRUSH bg_br = CreateSolidBrush(RGB_FROM_THEME(tc->cmd_bg));
-    FillRect(hdc, &box, bg_br);
-    DeleteObject(bg_br);
-
-    /* Border */
     /* A settings card that lets the AI do more (tier C) carries the warning
      * intent: its border and header. Any other card is the ordinary one. */
     const int settings_card = g.first && g.first->u.cmd.tool && g.first->u.cmd.settings;
     const int warn_card = settings_card &&
                           g.first->u.cmd.settings_tone == CHAT_SETTINGS_TONE_WIDENS;
-    HPEN border_pen = CreatePen(PS_SOLID, g.border_w,
-                                warn_card ? RGB_FROM_THEME(tok->warning.base)
-                                          : RGB_FROM_THEME(tc->cmd_border));
-    HGDIOBJ old_pen = SelectObject(hdc, border_pen);
-    HGDIOBJ old_br  = SelectObject(hdc, GetStockObject(NULL_BRUSH));
-    RoundRect(hdc, box.left, box.top, box.right, box.bottom, corner, corner);
-    SelectObject(hdc, old_br);
-    SelectObject(hdc, old_pen);
-    DeleteObject(border_pen);
+    paint_cmd_box(lv, hdc, &box, RGB_FROM_THEME(warn_card ? tok->warning.base
+                                                          : tok->border));
 
     SetBkMode(hdc, TRANSPARENT);
 
@@ -3256,7 +3293,7 @@ static int paint_cmd_container(ChatListView *lv, HDC hdc, ChatMsgItem *first,
                               g.n, g.held_count, g.quoted_count,
                               hdr_buf, sizeof(hdr_buf));
 
-        SetTextColor(hdc, RGB_FROM_THEME(warn_card ? tok->warning.base : tok->text_main));
+        SetTextColor(hdc, warn_card ? clv_box_warn_text() : RGB_FROM_THEME(tok->text_main));
         HGDIOBJ hf = SelectObject(hdc, lv->hBoldFont ? lv->hBoldFont
                                        : GetStockObject(DEFAULT_GUI_FONT));
         RECT calc_rc = hdr_rc;
@@ -3274,7 +3311,7 @@ static int paint_cmd_container(ChatListView *lv, HDC hdc, ChatMsgItem *first,
                      g.first->u.cmd.settings_opening);
             RECT open_rc = hdr_rc;
             open_rc.left = calc_rc.right;
-            SetTextColor(hdc, RGB_FROM_THEME(tok->warning.base));
+            SetTextColor(hdc, clv_box_warn_text());
             HGDIOBJ of = SelectObject(hdc, lv->hFont ? lv->hFont
                                            : GetStockObject(DEFAULT_GUI_FONT));
             draw_text_utf8(hdc, open_buf, &open_rc,
@@ -3320,7 +3357,7 @@ static int paint_cmd_container(ChatListView *lv, HDC hdc, ChatMsgItem *first,
 
         RECT track_rc = { track_left, track_top, track_left + sb_w, track_bot };
         ns_draw_round_fill(hdc, &track_rc, sb_w / 2,
-                           RGB_FROM_THEME(tc->cmd_border), 255);
+                           RGB_FROM_THEME(tok->border), 255);
 
         int max_cmd_scroll = g.total_h - g.visible_h;
         if (max_cmd_scroll < 1) max_cmd_scroll = 1;
@@ -3345,7 +3382,7 @@ static int paint_cmd_container(ChatListView *lv, HDC hdc, ChatMsgItem *first,
 
         HFONT key_font = lv->hSmallFont ? lv->hSmallFont
                                         : (HFONT)GetStockObject(DEFAULT_GUI_FONT);
-        const unsigned int card_bg = tc->cmd_bg;   /* what the keys sit on */
+        const unsigned int card_bg = tok->bg_secondary.base;   /* what the keys sit on */
 
         ns_draw_key(hdc, &deny_rc, tok, &tok->raised, NS_KEY_KIND_TEXT, card_bg,
                     clv_key_state(lv, CLV_CMD_CARD_HIT_ID(container_idx, HIT_DENY_ALL), 1),
@@ -3945,6 +3982,20 @@ static void paint_frame(ChatListView *lv, HDC hdc)
             last_user_h = h;
         }
 
+        /* The box of a batch at work goes down before the first of its rows,
+         * which may itself be above the viewport. */
+        if (item->type == CHAT_ITEM_COMMAND &&
+            (item->u.cmd.panel & CHAT_PANEL_FIRST)) {
+            RECT box = { 2 * side_pad, y, cw - 2 * side_pad, y };
+            for (const ChatMsgItem *it = item; it; it = it->next) {
+                box.bottom += it->measured_height;
+                if (it->u.cmd.panel & CHAT_PANEL_LAST) break;
+                box.bottom += lv->msg_gap;
+            }
+            if (box.bottom > 0 && box.top < ch)
+                paint_cmd_box(lv, mem_dc, &box, RGB_FROM_THEME(ns_tokens()->border));
+        }
+
         /* Skip items entirely above viewport */
         if (y + h > 0 && y < ch) {
             RECT item_rc;
@@ -4291,8 +4342,12 @@ static int chatlv_settled_row_hit(ChatListView *lv, int mx, int my,
     while (item) {
         int h = item->measured_height;
         if (h == 0) { item = item->next; continue; }
+        /* Rows in a box are only as tall as what they show: the gap below one
+         * is still its own, with the lip of its copy key. */
+        const int own_gap = item->type == CHAT_ITEM_COMMAND &&
+            item->u.cmd.panel && !(item->u.cmd.panel & CHAT_PANEL_LAST);
         if (item->type == CHAT_ITEM_COMMAND && item->u.cmd.settled &&
-            my >= y && my < y + h) {
+            my >= y && my < y + h + (own_gap ? lv->msg_gap : 0)) {
             if (item->id < 0 || item->id >= CLV_ITEM_ID_LIMIT) return 0;
             HDC hdc = GetDC(lv->hwnd);
             if (!hdc) return 0;
