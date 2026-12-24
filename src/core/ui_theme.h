@@ -147,6 +147,9 @@ typedef struct {
  * chips of the chat list view. */
 #define UI_DIM_TINT_ALPHA 0.12f
 
+/* text_dim over bg_secondary: an unticked box on a command card. */
+#define UI_CHECK_REST_ALPHA 0.30f
+
 /* What the markdown role colours must reach as text on every surface they
  * are painted on: the 4.5 WCAG floor plus a 0.2 margin. */
 #define UI_TEXT_MIN_RATIO 4.7

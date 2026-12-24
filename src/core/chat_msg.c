@@ -620,6 +620,12 @@ static int fold_candidate(const ChatMsgItem *it)
            !it->u.cmd.tool && it->u.cmd.batch != 0;
 }
 
+/* Whether `a` is a decided row of the same batch as the decided row `b`. */
+static int same_group(const ChatMsgItem *a, const ChatMsgItem *b)
+{
+    return fold_candidate(a) && a->u.cmd.batch == b->u.cmd.batch;
+}
+
 /* One batch's members, gathered by the first pass of chat_msg_fold_refresh(). */
 typedef struct {
     int batch;                  /* 0 = slot unused */
@@ -650,7 +656,8 @@ int chat_msg_fold_refresh(ChatMsgList *list)
          * from the last refresh must not outlive this call. */
         it->u.cmd.fold_changed = 0;
         if (it->u.cmd.batch != 0) ncmd++;
-        if (it->u.cmd.fold != CHAT_FOLD_NONE || it->u.cmd.fold_hidden)
+        if (it->u.cmd.fold != CHAT_FOLD_NONE || it->u.cmd.fold_hidden ||
+            it->u.cmd.panel)
             stale = 1;
     }
     /* No batch and nothing to unfold: the common case allocates nothing. */
@@ -675,10 +682,11 @@ int chat_msg_fold_refresh(ChatMsgList *list)
      * (a tool row, or one not yet settled) and the counts would not describe
      * the group. Other rows between the members do not matter. */
     int changed = 0;
-    for (ChatMsgItem *it = list->head; it; it = it->next) {
+    const ChatMsgItem *prev = NULL;
+    for (ChatMsgItem *it = list->head; it; prev = it, it = it->next) {
         if (it->type != CHAT_ITEM_COMMAND) continue;
         it->u.cmd.fold_changed = 0;
-        int f = CHAT_FOLD_NONE, h = 0;
+        int f = CHAT_FOLD_NONE, h = 0, p = 0;
         FoldSlot *sl = NULL;
         if (fold_candidate(it)) {
             sl = fold_slot(tab, cap - 1, it->u.cmd.batch);
@@ -688,7 +696,16 @@ int chat_msg_fold_refresh(ChatMsgList *list)
                                             : CHAT_FOLD_CLOSED;
                 else
                     h = !sl->head->u.cmd.fold_open;
+            } else if (!chat_batch_is_final(&sl->c)) {
+                p = CHAT_PANEL_IN;
+                if (!same_group(prev, it)) p |= CHAT_PANEL_FIRST;
+                if (!same_group(it->next, it)) p |= CHAT_PANEL_LAST;
             }
+        }
+        const int panel_changed = it->u.cmd.panel != p;
+        if (panel_changed) {
+            it->u.cmd.panel = p;
+            it->dirty = 1;
         }
         if (it->u.cmd.fold != f || it->u.cmd.fold_hidden != h) {
             it->u.cmd.fold = f;
@@ -697,6 +714,8 @@ int chat_msg_fold_refresh(ChatMsgList *list)
             changed++;
             if (sl) sl->changed = 1;
             else it->dirty = 1;
+        } else if (panel_changed) {
+            changed++;
         }
     }
 

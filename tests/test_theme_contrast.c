@@ -16,7 +16,7 @@
  *
  * Every pair meets its floor on every theme, with two exceptions, listed in
  * k_exempt with their measured ratios: the unselected checkbox stroke
- * (`border` on `chat.cmd_bg`), which is faint by design, and the markdown
+ * (`text_dim` at 30% on `bg_secondary`), faint by design, and the markdown
  * structure colour on a selected table-header cell, a known finding kept
  * counted on three themes (see k_exempt).  The list is a ratchet: the measured ratio may not drop more than RATIO_SLACK below the
  * recorded one, and an exemption whose pair now meets its floor fails the
@@ -63,8 +63,8 @@
 
 /* ---- The exemptions ------------------------------------------------------
  *
- * 1. The unselected checkbox stroke of an approval-card row (`border` on
- * `chat.cmd_bg`, chat_listview.c) reads 1.18-1.49:1 on the four themes, under
+ * 1. The unselected checkbox stroke of an approval-card row (`text_dim` at 30%
+ * on `bg_secondary`, chat_listview.c) reads 1.57-1.86:1 on the four themes, under
  * the 3.0 non-text floor, and stays so on purpose: the checkbox is identified
  * by its label (the command text beside it) and its states carry the
  * meaning: the hot stroke is accent.base (a row in the table below, at 3.0)
@@ -98,15 +98,15 @@ typedef struct {
 
 static const Exemption k_exempt[] = {
     /* Onyx Synapse */
-    { "Onyx Synapse", "border", "chat.cmd_bg", 1.19 },
+    { "Onyx Synapse", "checkbox at rest", "bg_secondary.base", 1.66 },
     { "Onyx Synapse", "md structure(link role)", "sel30(table header fill)", 4.11 },
     /* Onyx Light */
-    { "Onyx Light", "border", "chat.cmd_bg", 1.18 },
+    { "Onyx Light", "checkbox at rest", "bg_secondary.base", 1.57 },
     /* Sage & Sand */
-    { "Sage & Sand", "border", "chat.cmd_bg", 1.49 },
+    { "Sage & Sand", "checkbox at rest", "bg_secondary.base", 1.86 },
     { "Sage & Sand", "md structure(link role)", "sel30(table header fill)", 3.93 },
     /* Moss & Mist */
-    { "Moss & Mist", "border", "chat.cmd_bg", 1.20 },
+    { "Moss & Mist", "checkbox at rest", "bg_secondary.base", 1.57 },
     { "Moss & Mist", "md structure(link role)", "sel30(table header fill)", 4.40 },
 };
 #define EXPECTED_EXEMPTIONS 7
@@ -208,8 +208,14 @@ SEL(s_cell_info,      "latched cell face(info)",
  * header's alpha) over its panel (chat_listview.c). */
 SEL(s_chip_on_bgp,    "tint12(text_dim on bg_primary)",
     test_blend(t->text_dim, t->bg_primary.base, UI_DIM_TINT_ALPHA));
-SEL(s_chip_on_cmd,    "tint12(text_dim on chat.cmd_bg)",
-    test_blend(t->text_dim, t->chat.cmd_bg, UI_DIM_TINT_ALPHA));
+SEL(s_chip_on_bgs,    "tint12(text_dim on bg_secondary)",
+    test_blend(t->text_dim, t->bg_secondary.base, UI_DIM_TINT_ALPHA));
+/* derived: warning text on a command card, lightened where it must be. */
+SEL(s_warn_on_card,   "warning text on a card",
+    theme_role_color(t->warning.base, t->bg_secondary.base, t->text_main));
+/* derived: an unticked box on a command card. */
+SEL(s_check_rest,     "checkbox at rest",
+    test_blend(t->text_dim, t->bg_secondary.base, UI_CHECK_REST_ALPHA));
 /* derived: a markdown table's header fill (md_render.c). */
 SEL(s_hdr_fill,       "table header fill(text_dim 12% on bg_primary)",
     test_blend(t->text_dim, t->bg_primary.base, UI_DIM_TINT_ALPHA));
@@ -250,7 +256,6 @@ static const Pair k_pairs[] = {
     /* -- text_main (4.5) -- */
     { &s_text_main, &s_bgs_hover,    FLOOR_TEXT },  /* hovered tab */
     { &s_text_main, &s_raised_hover, FLOOR_TEXT },  /* hot suggestion chip */
-    { &s_text_main, &s_c_cmd_bg,     FLOOR_TEXT },  /* approval card header, Deny all, hot cmd text */
     /* tab "L" glyph, logging on, is success.label on success.base: held at 4.5
      * by tests/test_ui_tokens.c, so it is not a row here. */
     { &s_text_main, &s_border,       FLOOR_TEXT },  /* tab "L" glyph, logging off */
@@ -281,7 +286,8 @@ static const Pair k_pairs[] = {
     /* -- chat block (4.5) -- */
     { &s_c_user_text,  &s_c_user_bubble, FLOOR_TEXT },  /* user message bubble */
     { &s_c_user_text,  &s_sel_on_user,   FLOOR_TEXT },  /* selected text in the bubble */
-    { &s_c_cmd_text,   &s_c_cmd_bg,      FLOOR_TEXT },  /* command rows, detail dialog edit */
+    { &s_c_cmd_text,   &s_c_cmd_bg,      FLOOR_TEXT },  /* detail dialog edit */
+    { &s_c_cmd_text,   &s_bgs_base,      FLOOR_TEXT },  /* command rows */
     { &s_c_ai_accent,  &s_bgp_base,      FLOOR_TEXT },  /* "AI" name next to the avatar */
     { &s_c_status,     &s_bgp_base,      FLOOR_TEXT },  /* status messages in the chat */
     { &s_c_status,     &s_sel_on_bgp,    FLOOR_TEXT },  /* selected status message */
@@ -292,7 +298,7 @@ static const Pair k_pairs[] = {
 
     /* -- intents painted as text (4.5) -- */
     { &s_warn_base,    &s_bgp_base,      FLOOR_TEXT },  /* detail dialog reason, settings URL warning */
-    { &s_warn_base,    &s_c_cmd_bg,      FLOOR_TEXT },  /* approval row reason */
+    { &s_warn_on_card, &s_bgs_base,      FLOOR_TEXT },  /* approval row reason */
     { &s_link_base,    &s_bgp_base,      FLOOR_TEXT },  /* [Retry] */
     { &s_md_code,      &s_bgp_base,      FLOOR_TEXT },  /* [EXEC] command text (inline code is on cmd_bg) */
     { &s_md_code,      &s_sel_on_bgp,    FLOOR_TEXT },  /* selected [EXEC] command text */
@@ -312,9 +318,8 @@ static const Pair k_pairs[] = {
      *    test_ui_tokens.c's) -- */
     /* The Auto-approve key off (text_dim on a raised key) is judged on the drawn,
      * fitted gradient ends in tests/test_ns_key.c, not on the flat raised.hover. */
-    { &s_text_dim,     &s_c_cmd_bg,      FLOOR_TEXT },  /* held rows, held reason */
     { &s_text_dim,     &s_chip_on_bgp,   FLOOR_TEXT },  /* dim chip on a settled command */
-    { &s_text_dim,     &s_chip_on_cmd,   FLOOR_TEXT },  /* "quoted" chip on a live row */
+    { &s_text_dim,     &s_chip_on_bgs,   FLOOR_TEXT },  /* dim chips in a command box */
     { &s_text_dim,     &s_sel_on_bgs,    FLOOR_TEXT },  /* selected Thinking body */
     { &s_text_dim,     &s_sel_on_bgp,    FLOOR_TEXT },  /* selected blockquote */
 
@@ -329,8 +334,8 @@ static const Pair k_pairs[] = {
     { &s_white,        &s_c_stop,        FLOOR_NONTEXT }, /* stop icon */
     { &s_white,        &s_c_stop_down,   FLOOR_NONTEXT }, /* pressed */
     { &s_acc_base,     &s_bgp_base,      FLOOR_NONTEXT }, /* empty-state glyph */
-    { &s_acc_base,     &s_c_cmd_bg,      FLOOR_NONTEXT }, /* checkbox stroke, hot */
-    { &s_border,       &s_c_cmd_bg,      FLOOR_NONTEXT }, /* checkbox stroke, unselected */
+    { &s_acc_base,     &s_bgs_base,      FLOOR_NONTEXT }, /* checkbox stroke, hot */
+    { &s_check_rest,   &s_bgs_base,      FLOOR_NONTEXT }, /* checkbox stroke, unselected */
 };
 #define N_PAIRS ((int)(sizeof(k_pairs) / sizeof(k_pairs[0])))
 #define N_EXEMPT ((int)(sizeof(k_exempt) / sizeof(k_exempt[0])))

@@ -2605,10 +2605,10 @@ static int settings_card_run(int theme, int dpi, int tone)
     /* the border: the warning token for tone C, the ordinary card border for B */
     const int mid = item_top_of(lv, f.card) - lv->scroll_y + f.card->measured_height / 2;
     const unsigned want_c = tone == CHAT_SETTINGS_TONE_WIDENS
-        ? g_win_tokens.warning.base : ui_theme_get(theme)->chat.cmd_border;
+        ? g_win_tokens.warning.base : g_win_tokens.border;
     const COLORREF want = theme_rgb(want_c);
     const COLORREF other = theme_rgb(tone == CHAT_SETTINGS_TONE_WIDENS
-        ? ui_theme_get(theme)->chat.cmd_border : g_win_tokens.warning.base);
+        ? g_win_tokens.border : g_win_tokens.warning.base);
     if (!paint_has_border(&tv, SC_W, mid, want)) {
         printf("  theme %d tone %d: the expected border colour is not painted\n", theme, tone);
         bad++;
@@ -2691,11 +2691,99 @@ static int settings_card_run(int theme, int dpi, int tone)
 int test_clv_settings_card_paint(void)
 {
     TEST_BEGIN();
+    ASSERT_TRUE(ns_icons_init());           /* GDI+, or no box is drawn */
     for (int theme = 0; theme < 2; theme++) {
         ASSERT_EQ(settings_card_run(theme, 96, 1), 0);
         ASSERT_EQ(settings_card_run(theme, 96, CHAT_SETTINGS_TONE_WIDENS), 0);
     }
     ASSERT_EQ(settings_card_run(0, 144, CHAT_SETTINGS_TONE_WIDENS), 0);
+    ns_icons_shutdown();
+    TEST_END();
+}
+
+/* The box round commands at work: the colour of bg_secondary from the first row
+ * to the last, between them too, and also when the first is scrolled away;
+ * gone once the last command is done. */
+static int cmd_box_run(int theme, int dpi)
+{
+    int bad = 0;
+    ChatMsgList list;
+    chat_msg_list_init(&list);
+    chat_msg_append(&list, CHAT_ITEM_USER, "restart nginx");
+    ChatMsgItem *row[3];
+    for (int i = 0; i < 3; i++) {
+        row[i] = chat_msg_append(&list, CHAT_ITEM_COMMAND, "");
+        chat_msg_set_command(row[i], "nginx -t", CMD_READ, 0);
+        chat_msg_set_batch(row[i], 7);
+        row[i]->u.cmd.approved = 1;
+        row[i]->u.cmd.settled = 1;
+        row[i]->u.cmd.run = i == 0 ? CHAT_RUN_DONE : i == 1 ? CHAT_RUN_RUNNING
+                                                            : CHAT_RUN_NONE;
+    }
+    const int width = 400 * dpi / 96;
+    TestView tv;
+    if (!view_open_h(&tv, &list, width, 400 * dpi / 96, dpi, 1)) return 1;
+    ui_theme_resolve(ui_theme_get(theme), &g_win_tokens);
+    chat_listview_set_theme(tv.lv, ui_theme_get(theme));
+    chat_listview_invalidate(tv.lv);
+    ChatListView *lv = lv_of(tv.lv);
+    const DWORD in = g_win_tokens.bg_secondary.base, out_c = g_win_tokens.bg_primary.base;
+    const int x = 22 * dpi / 96;    /* inside the box, left of the text */
+    const int top = item_top_of(lv, row[0]) - lv->scroll_y;
+    const int bot = item_top_of(lv, row[2]) - lv->scroll_y + row[2]->measured_height;
+    const int gap = item_top_of(lv, row[1]) - lv->scroll_y - lv->msg_gap / 2;
+    DWORD *px = view_pixels(&tv, width);
+    if (!px) bad++;
+    else {
+        #define PX(y) (px[(y) * width + x] & 0xFFFFFF)
+        if (PX(top + 4) != in || PX(gap) != in || PX(bot - 4) != in) {
+            printf("  theme %d dpi %d: box %06lX %06lX %06lX\n", theme, dpi,
+                   PX(top + 4), PX(gap), PX(bot - 4));
+            bad++;
+        }
+        if (PX(top - 3) != out_c || PX(bot + 3) != out_c) bad++;
+        if ((px[(top) * width + 16 * dpi / 96] & 0xFFFFFF) == in) bad++;  /* round corner */
+        free(px);
+    }
+
+    /* the first row above the view: the box is still under the others */
+    lv->stick_to_bottom = 0;
+    lv->scroll_y = item_top_of(lv, row[2]) - 2;
+    px = view_pixels(&tv, width);
+    if (!px) bad++;
+    else {
+        if (PX(row[2]->measured_height / 2 + 2) != in &&
+            lv->sticky_bottom <= row[2]->measured_height / 2 + 2) bad++;
+        free(px);
+    }
+
+    /* done: one folded line, no box */
+    row[1]->u.cmd.run = row[2]->u.cmd.run = CHAT_RUN_DONE;
+    lv->scroll_y = 0;
+    chat_listview_invalidate(tv.lv);
+    px = view_pixels(&tv, width);
+    if (!px) bad++;
+    else {
+        for (int y = 0; y < tv.height; y++)
+            if (PX(y) == in) { bad++; break; }
+        #undef PX
+        free(px);
+    }
+    if (row[0]->u.cmd.fold != CHAT_FOLD_CLOSED) bad++;
+    view_close(&tv);
+    chat_msg_list_clear(&list);
+    return bad;
+}
+
+int test_clv_cmd_box_while_running(void)
+{
+    TEST_BEGIN();
+    ASSERT_TRUE(ns_icons_init());           /* GDI+, or no box is drawn */
+    for (int theme = 0; theme < NUM_UI_THEMES; theme++) {
+        ASSERT_EQ(cmd_box_run(theme, 96), 0);
+        ASSERT_EQ(cmd_box_run(theme, 144), 0);
+    }
+    ns_icons_shutdown();
     TEST_END();
 }
 

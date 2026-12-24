@@ -3179,6 +3179,8 @@ int test_chat_batch_fold_text_not_final_or_small_cap(void);
 int test_chat_fold_refresh_closes_final_group(void);
 int test_chat_fold_refresh_single_command_folds(void);
 int test_chat_fold_refresh_pending_stays_whole(void);
+int test_chat_panel_until_batch_is_done(void);
+int test_chat_panel_ends_at_other_rows(void);
 int test_chat_fold_refresh_unfolds_when_work_returns(void);
 int test_chat_fold_refresh_open_choice(void);
 int test_chat_fold_refresh_skips_tools_and_batch_zero(void);
@@ -9415,6 +9417,8 @@ int main(void) {
     failed += test_chat_fold_refresh_closes_final_group();
     failed += test_chat_fold_refresh_single_command_folds();
     failed += test_chat_fold_refresh_pending_stays_whole();
+    failed += test_chat_panel_until_batch_is_done();
+    failed += test_chat_panel_ends_at_other_rows();
     failed += test_chat_fold_refresh_unfolds_when_work_returns();
     failed += test_chat_fold_refresh_open_choice();
     failed += test_chat_fold_refresh_skips_tools_and_batch_zero();
