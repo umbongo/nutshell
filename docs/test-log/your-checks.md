@@ -17,6 +17,8 @@ you do not have. Tell a session what you saw and it fills in the logs.
 2. **Hover.** Point at a purple bar beside a command the AI ran, at a few
    labels in Settings, and at the panel's keys. Do the tips appear in a
    sensible place and read well, and does the shading of the keys look right?
+   With a touchpad, also scroll a long Settings page slowly with two fingers:
+   the page follows smoothly (v1.3.48 or later).
 3. **Tab dots.** Compare the dot of a tab that is connecting with one whose
    server has stopped answering. They are the same amber; the connecting one
    has a thin ring. Can you tell them apart?
@@ -35,7 +37,8 @@ you do not have. Tell a session what you saw and it fills in the logs.
    my theme?" and "make the font bigger", watch a thinking model's Thinking
    box, and ask it to search the web once with DuckDuckGo. With Anthropic,
    also paste a screenshot into the message box and send it with no words: the
-   reply describes it.
+   reply describes it. Approve two or more commands at once: their box stays
+   while they run and is gone when the last is done (v1.3.49 or later).
 8. **Dictation.** With each speech-to-text key you have, dictate one sentence
    with "the colour of the organisation". Once, with OpenAI or Mistral, let a
    live dictation run to ten minutes and cut the network just before the end.
@@ -89,12 +92,12 @@ you do not have. Tell a session what you saw and it fills in the logs.
 | Yours | Test log and check |
 | --- | --- |
 | 1 | `v1.3.30-rclick-paste-hold.md` 1 to 4, 6, 7 |
-| 2 | `v1.3.28-ai-command-marker.md` 2, `v1.3.35-tactile-ui.md` 8, `older-backlog.md` 14 |
+| 2 | `v1.3.28-ai-command-marker.md` 2, `v1.3.35-tactile-ui.md` 8, `older-backlog.md` 14, `v1.3.48-title-bar-and-wheel.md` 3 |
 | 3 | `v1.3.14-terminal-ssh-fixes.md` 2 |
 | 4 | `v1.2.90-91-ai-switch-and-notices.md` 22, 23 |
 | 5 | `v1.2.92-94-voice-input.md` 19, `v1.2.99-voice-conversation.md` 17, `v1.3.8-voice-read-aloud.md` 14, 15 |
 | 6 | `v1.3.12-light-palette.md` 2, `older-backlog.md` 13 |
-| 7 | `v1.3.43-sweep-faults.md` 1, `v1.3.29-ai-settings-tool.md` 11, `v1.3.7-web-tools.md` 1, `older-backlog.md` 10, 20, `harness.md` 8, 12 |
+| 7 | `v1.3.43-sweep-faults.md` 1, `v1.3.29-ai-settings-tool.md` 11, `v1.3.7-web-tools.md` 1, `older-backlog.md` 10, 20, `harness.md` 8, 12, `v1.3.49-command-box.md` 2 |
 | 8 | `v1.2.92-94-voice-input.md` 29, 30, 31, 33, 35, `v1.3.15-small-fixes.md` 1, `v1.2.95-voice-live-dictation.md` 1, 2, 16, `v1.3.1-voice-ai-speech.md` 17, `harness.md` 13 |
 | 9 | `v1.3.1-voice-ai-speech.md` 5, 8, `v1.3.22-tts-providers-a.md` 1 to 5, `v1.3.23-tts-providers-b.md` 1 to 11, `v1.3.7-ai-speech-followups.md` 2 |
 | 10 | `v1.2.99-voice-conversation.md` 1, 2, 4, 5, 7, 9, 13, 24, 26, `v1.3.1-voice-ai-speech.md` 1, 2, 21, `v1.3.7-voice-mute.md` 4, 10, `v1.3.35-tactile-ui.md` 7 |
