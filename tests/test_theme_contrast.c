@@ -324,7 +324,7 @@ static const Pair k_pairs[] = {
     { &s_accel_sel,    &s_acc_base,      FLOOR_DIM },   /* menu accelerator on the selected row */
 
     /* -- glyphs and strokes that identify a control (non-text, 3.0) -- */
-    { &s_white,        &s_c_send,        FLOOR_NONTEXT }, /* send icon (ai_chat.c) */
+    { &s_white,        &s_c_send,        FLOOR_NONTEXT }, /* white on the chat.send token */
     { &s_white,        &s_c_send_down,   FLOOR_NONTEXT }, /* pressed */
     { &s_white,        &s_c_stop,        FLOOR_NONTEXT }, /* stop icon */
     { &s_white,        &s_c_stop_down,   FLOOR_NONTEXT }, /* pressed */

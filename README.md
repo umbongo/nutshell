@@ -2,7 +2,7 @@
 
 # Nutshell SSH
 
-**Version**: v1.3.44 \
+**Version**: v1.3.45 \
 **Author**: Thomas Sulkiewicz
 
 ## Overview
@@ -275,7 +275,7 @@ There is no on/off switch here. Start or stop logging for one tab with **File > 
 
 ### AI Chat Assistant
 
-With the AI assistant enabled (Settings > AI assistant > Provider), click the **AI** button in the tab strip (or press **Ctrl+Shift+Space**, or use View > AI Assist) to open the panel. The button is green when an API key is configured, grey otherwise — either way the panel opens; it just shows one of the [empty states](#empty-no-key-and-no-session-states) below when there's nothing to display yet.
+With the AI assistant enabled (Settings > AI assistant > Provider), click the **AI** button (the nutshell) in the tab strip (or press **Ctrl+Shift+Space**, or use View > AI Assist) to open the panel. The panel opens whether or not an API key is configured; it shows one of the [empty states](#empty-no-key-and-no-session-states) below when there's nothing to display yet.
 
 The AI assistant can see the recent history of your terminal output (1,000 lines by default, configurable up to 50,000) and run commands in the session. Each tab maintains its own independent conversation history.
 
@@ -303,7 +303,7 @@ A line above the input box, always visible once a session is connected:
 - **Enter** sends the message
 - **Shift+Enter** inserts a newline (for multi-line messages)
 - **Ctrl+V** with an image on the clipboard attaches a screenshot (sent as base64 PNG to multimodal-capable providers)
-- Click **Send**, the button with the nutshell (or press Enter), to submit; while a reply is streaming the button becomes **Stop**, which cancels the request at once
+- Click **Send**, the button with the up arrow (or press Enter), to submit; while a reply is streaming the button becomes **Stop**, which cancels the request at once
 
 #### Selecting and Copying
 

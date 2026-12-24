@@ -48,10 +48,8 @@ static const uint8_t g_glyphs[NS_ICON_COUNT][192] = {
       OP_MOVE, 28, 64, OP_LINE, 100, 64, OP_STROKE, OP_END },
     /* NS_ICON_AI — AI CPU. A square chip body with 16 pin stubs (4 per
      * side) and an inner die, drawn in fg. A small 4-point sparkle in
-     * the center of the die is the AI marker and uses the accent color
-     * — green when an AI key is configured, fg otherwise. The accent
-     * region is intentionally kept small (well under 35% of the icon)
-     * so the configured-state cue reads as a highlight, not a tint. */
+     * the center of the die is the AI marker and uses the accent color,
+     * which is fg unless the caller gives another. */
     { /* Chip body */
       OP_MOVE, 28, 28, OP_LINE, 100, 28, OP_LINE, 100, 100,
       OP_LINE, 28, 100, OP_CLOSE,
@@ -221,6 +219,10 @@ static const uint8_t g_glyphs[NS_ICON_COUNT][192] = {
       OP_MOVE, 88, 46, OP_CURVE, 98, 56, 98, 72, 88, 82, OP_STROKE,
       OP_MOVE, 100, 32, OP_CURVE, 120, 50, 120, 78, 100, 96, OP_STROKE,
       OP_END },
+
+    /* NS_ICON_ARROW_UP */
+    { OP_MOVE, 64, 104, OP_LINE, 64, 24, OP_STROKE,
+      OP_MOVE, 32, 56, OP_LINE, 64, 24, OP_LINE, 96, 56, OP_STROKE, OP_END },
 };
 
 static ULONG_PTR g_gdip_token = 0;
