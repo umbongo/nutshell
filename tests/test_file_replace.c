@@ -10,6 +10,7 @@
 #define FR_TMP TEST_TMP("nutshell_file_replace.tmp")
 #define FR_DST TEST_TMP("nutshell_file_replace.txt")
 #define FR_CFG TEST_TMP("nutshell_file_replace.config")
+#define FR_CFG_TMP TEST_TMP("nutshell_file_replace.config.tmp")
 
 static void fr_put(const char *path, const char *text)
 {
@@ -143,6 +144,16 @@ int test_file_replace_does_not_wait_for_a_read_only_file(void)
     TEST_END();
 }
 
+#ifdef _WIN32
+/* As fr_let_go(), but the 40 ms start once the save has made its temp file,
+ * so the first rename is refused however long the save took to get there. */
+static DWORD WINAPI fr_let_go_after_tmp(LPVOID held)
+{
+    for (int i = 0; i < 1000 && !fr_exists(FR_CFG_TMP); i++) Sleep(1);
+    return fr_let_go(held);
+}
+#endif
+
 /* The save the user sees: a setting changed while the config is held. */
 int test_config_save_waits_for_a_held_config(void)
 {
@@ -152,12 +163,13 @@ int test_config_save_waits_for_a_held_config(void)
     fr_put(FR_CFG, "old");
     HANDLE h = fr_hold(FR_CFG);
     ASSERT_TRUE(h != INVALID_HANDLE_VALUE);
-    HANDLE t = CreateThread(NULL, 0, fr_let_go, h, 0, NULL);
+    (void)remove(FR_CFG_TMP);
+    HANDLE t = CreateThread(NULL, 0, fr_let_go_after_tmp, h, 0, NULL);
     ASSERT_NOT_NULL(t);
     ASSERT_EQ(config_save(cfg, FR_CFG), 0);
     if (t) { WaitForSingleObject(t, INFINITE); CloseHandle(t); }
     ASSERT_TRUE(!fr_is(FR_CFG, "old"));
-    ASSERT_TRUE(!fr_exists(TEST_TMP("nutshell_file_replace.config.tmp")));
+    ASSERT_TRUE(!fr_exists(FR_CFG_TMP));
     config_free(cfg);
     (void)remove(FR_CFG);
 #endif
