@@ -251,8 +251,7 @@ static const SettingsHelp k_help[SH_COUNT] = {
       "provider's key. It is stored in nutshell.config encrypted with "
       "Windows DPAPI: only your Windows account on this PC can read it, "
       "and on another PC or account you enter it again. Hold the eye "
-      "button to see what you typed. The AI button in the tab strip "
-      "turns green once a key is set.\nDefault: empty.",
+      "button to see what you typed.\nDefault: empty.",
       "empty",
       0, 0, 0u),
     E(SH_AI_MODEL, SETTINGS_PAGE_AI_PROVIDER, SH_KIND_SETTING,

@@ -176,8 +176,6 @@ typedef struct {
     HWND hThinkingBox;  /* Embedded textbox for thinking/processing content */
     HWND hInput;
     HWND hSendBtn;
-    HICON hSendIcon;       /* the nutshell on Send; ai_chat_send_icon() */
-    int   send_icon_px;    /* the size it was loaded at */
     HWND hNewChatBtn;
     HWND hSaveBtn;
     HWND hUndockBtn;
@@ -765,7 +763,6 @@ void ai_chat_relayout(AiChatData *d);
 /* As ai_chat_relayout, when only the message box's height has changed: the
  * list keeps its measured rows, and only the part that moved is repainted. */
 void ai_chat_relayout_composer(AiChatData *d);
-HICON ai_chat_send_icon(AiChatData *d);
 void ai_chat_paint_header(AiChatData *d, HDC hdc);
 void ai_chat_header_sync(AiChatData *d);
 /* The header status text (UTF-8): note, voice cue or activity word; NULL if

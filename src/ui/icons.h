@@ -16,7 +16,7 @@ typedef enum {
     NS_ICON_CHEV_LEFT,
     NS_ICON_CHEV_RIGHT,
     NS_ICON_PLUS,
-    NS_ICON_AI,          /* chat bubble with sparkle cutout — AI panel mark */
+    NS_ICON_AI,          /* CPU chip with a sparkle: the AI panel's empty state */
     NS_ICON_DOCK,
     NS_ICON_UNDOCK,
     NS_ICON_SAVE,
@@ -45,6 +45,7 @@ typedef enum {
     NS_ICON_SPARKLE,
     NS_ICON_EYE,
     NS_ICON_SPEAKER,
+    NS_ICON_ARROW_UP,
     NS_ICON_COUNT
 } NsIconId;
 

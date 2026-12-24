@@ -2831,10 +2831,6 @@ static void apply_settings_now(HWND parent, int ai_was_enabled) {
     /* Update tab strip font (may have changed) */
     tabs_set_font(g_hwndTabs, g_config->settings.font, 0);
 
-    /* Update AI button state (green/grey based on API key) */
-    tabs_set_ai_active(g_hwndTabs,
-                       g_config->settings.ai_api_key[0] != '\0');
-
     /* Update AI chat window with new key/provider/theme if open */
     if (g_hwndAiChat && IsWindow(g_hwndAiChat)) {
         ai_chat_update_key(g_hwndAiChat,
@@ -5711,8 +5707,6 @@ static LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lPara
             tabs_set_callbacks(g_hwndTabs, on_tab_select, on_tab_new, on_tab_close, on_settings_clicked, on_log_toggle);
             tabs_set_ai_callback(g_hwndTabs, on_ai_clicked);
             tabs_set_status_click_callback(g_hwndTabs, on_status_click);
-            tabs_set_ai_active(g_hwndTabs,
-                               g_config->settings.ai_api_key[0] != '\0');
             tabs_set_theme(g_hwndTabs, g_theme);
             /* Nothing of the AI assistant (its panel, its DLLs, its menu
              * items, its tab button) exists while the switch is off. */

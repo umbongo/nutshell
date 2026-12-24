@@ -94,10 +94,10 @@ int test_icons_render_at_multiple_sizes(void)
     TEST_END();
 }
 
-/* Ink (distance from white over 64 in some channel, 0 or 1) of the speaker
+/* Ink (distance from white over 64 in some channel, 0 or 1) of a
  * glyph rendered at 32 px, black on white, at (gx, gy) on the 128 grid;
  * a (2r+1)-square neighbourhood, for the thin outer arc. */
-static int speaker_ink_at(int gx, int gy, int r)
+static int ink_at(NsIconId id, int gx, int gy, int r)
 {
     enum { SZ = 32 };
     HDC screen = GetDC(NULL);
@@ -117,7 +117,7 @@ static int speaker_ink_at(int gx, int gy, int r)
     HBRUSH br = CreateSolidBrush(RGB(255, 255, 255));
     FillRect(mem, &rc, br);
     DeleteObject(br);
-    ns_icon_draw(mem, NS_ICON_SPEAKER, &rc, RGB(0, 0, 0), 96);
+    ns_icon_draw(mem, id, &rc, RGB(0, 0, 0), 96);
     GdiFlush();
     int cx = gx * SZ / 128, cy = gy * SZ / 128, ink = 0;
     const DWORD *px = (const DWORD *)bits;
@@ -146,9 +146,24 @@ int test_icons_speaker_renders(void)
     /* The shape, on the 128-grid scaled to the 32 px render: ink inside the
      * cone (50,64), none between the cone and the arcs (80,40), ink on the
      * outer arc (118,64). */
-    ASSERT_TRUE(speaker_ink_at(50, 64, 0) > 0);
-    ASSERT_EQ(speaker_ink_at(80, 40, 0), 0);
-    ASSERT_TRUE(speaker_ink_at(118, 64, 1) > 0);
+    ASSERT_TRUE(ink_at(NS_ICON_SPEAKER, 50, 64, 0) > 0);
+    ASSERT_EQ(ink_at(NS_ICON_SPEAKER, 80, 40, 0), 0);
+    ASSERT_TRUE(ink_at(NS_ICON_SPEAKER, 118, 64, 1) > 0);
+    ns_icons_shutdown();
+    TEST_END();
+}
+
+int test_icons_arrow_up_renders(void)
+{
+    TEST_BEGIN();
+    ASSERT_TRUE(ns_icons_init());
+    ASSERT_EQ((int)NS_ICON_ARROW_UP, (int)NS_ICON_SPEAKER + 1);   /* appended: no id moved */
+    ASSERT_TRUE(ink_at(NS_ICON_ARROW_UP, 64, 24, 1) > 0);    /* the tip, at the top */
+    ASSERT_TRUE(ink_at(NS_ICON_ARROW_UP, 64, 96, 1) > 0);    /* the shaft */
+    ASSERT_TRUE(ink_at(NS_ICON_ARROW_UP, 36, 52, 1) > 0);    /* the head's two sides */
+    ASSERT_TRUE(ink_at(NS_ICON_ARROW_UP, 92, 52, 1) > 0);
+    ASSERT_EQ(ink_at(NS_ICON_ARROW_UP, 36, 92, 1), 0);       /* no head at the bottom */
+    ASSERT_EQ(ink_at(NS_ICON_ARROW_UP, 92, 92, 1), 0);
     ns_icons_shutdown();
     TEST_END();
 }
