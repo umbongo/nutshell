@@ -5,7 +5,7 @@ description: Run the Nutshell checkpoint or retrospective ritual — compact the
 
 # Checkpoint and retrospective
 
-Last updated: 2026-12-13 (every closure claim on an Open item checked against the commits before the item moves; agents stopped counted from `TaskStop` tool calls). Before that 2026-12-05 (host load measured at every retrospective). Before that 2026-11-28 (the compaction leaves in-flight branches' Open items alone; before that, token use measured at every retrospective). Changes are recorded in `.claude/CHANGELOG.md`.
+Last updated: 2026-12-24 (what a run on the Windows box can and cannot measure; the exe's library versions). Before that 2026-12-13 (every closure claim on an Open item checked against the commits before the item moves; agents stopped counted from `TaskStop` tool calls). Before that 2026-12-05 (host load measured at every retrospective). Before that 2026-11-28 (the compaction leaves in-flight branches' Open items alone; before that, token use measured at every retrospective). Changes are recorded in `.claude/CHANGELOG.md`.
 
 ## When it runs
 
@@ -44,7 +44,10 @@ worktrees and leaves the tree ready for a new session.
    the last PR that changed code; logs expire. The job id ends
    `gh pr view N --json statusCheckRollup --jq '.statusCheckRollup[]|select(.name=="Native tests").detailsUrl'`,
    then `gh api repos/umbongo/nutshell/actions/jobs/<id>/logs | grep 'Tests
-   Run'`); list PRs with `merged_at`, the open CodeQL alerts
+   Run'`; a newer `gh` prints nothing without `--allow-escape-sequences`,
+   and Git Bash's grep needs `-a`); compare the libraries `nutshell.exe -v`
+   names with those in `MEMORY.md` ("The Windows box"; a move of build
+   machine changed OpenSSL unnoticed); list PRs with `merged_at`, the open CodeQL alerts
    (`gh api repos/umbongo/nutshell/code-scanning/alerts?state=open`) and
    `gh release list` (without `gh`: `mcp__github__*`, or "not measured");
    count what the notes claim (test totals, open items); on `automaton`,
@@ -56,7 +59,10 @@ worktrees and leaves the tree ready for a new session.
      tests-only PRs alike: an item closed in other words escapes `--grep`
      (the subjects found #145's and #154's closures on 2026-12-13). Read
      a diff only where a subject touches the item.
-   - **Token use** (maintainer, 2026-11-26; `automaton` only): run
+   - **Token use** (maintainer, 2026-11-26; `automaton` only: elsewhere
+     write "not measured", for host load too, and leave the window open; a
+     later window from `automaton` leaves out the work done on the Windows
+     box since 2026-12-20, so say that before comparing): run
      `token-usage.py` (beside this file) with `--since` the newest
      `docs/token-usage/*.json` file's `until` (never the last
      retrospective's date: windows must not overlap), `--until` now,

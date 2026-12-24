@@ -5,10 +5,10 @@ session through the `@.claude/memory/MEMORY.md` import in CLAUDE.md. Keep
 entries short and factual; the reasoning lives in the docs they cite.
 Every edit here gets a dated entry in `.claude/CHANGELOG.md`.
 
-Last updated: 2026-12-13 (the retrospective of PRs #132 and #141-#160: auto-compaction at
-about 367k tokens, Ubuntu 26.04 on `automaton`, the AI settings tool's table, baselines and
-the Open summary). Before that 2026-12-06 (8 vCPU) and 2026-12-05 (the retrospective of PRs
-#123-#140: v1.3.14 released, host load and Wine facts, sub-agent waits).
+Last updated: 2026-12-24 (the retrospective of PRs #161, #162 and #164-#175: the exe is built
+on the Windows box, its libraries, the Windows checks run, no auto-merge, baselines and the Open
+summary). Before that 2026-12-13 (PRs #132 and #141-#160: auto-compaction, Ubuntu 26.04, the AI
+settings tool's table).
 
 ## Retrospectives: ask after each merge (maintainer's rule, 2026-11-04)
 
@@ -30,16 +30,18 @@ the Open summary). Before that 2026-12-06 (8 vCPU) and 2026-12-05 (the retrospec
   maintainer declined a retrospective on 2026-11-04 and asked for none
   until the backlog was cleared (*reported*), so the 2026-11-12 one covered
   14 merges.
-- **Last retrospective:** 2026-12-13, marker commit `3324269` (merge of
-  PR #160, v1.3.30; it covered 21 merges, #132 and #141 to #160). The
+- **Last retrospective:** 2026-12-24, marker commit `14984978` (merge of
+  PR #175, v1.3.44; it covered 14 merges, #161, #162 and #164 to #175). The
   next one covers the merges since it
-  (`git log --merges --first-parent 3324269..origin/main`); move this
+  (`git log --merges --first-parent 14984978..origin/main`); move this
   marker at every retrospective.
 - **Token use is measured at each retrospective** (the `checkpoint`
   skill's step 1; the maintainer asked on 2026-11-26 for a comparison
   before and after that day's loop change): the files are in
   `docs/token-usage/`, and the next window starts at the newest file's
-  `until` (2026-12-13T15:14 UTC). The first window after
+  `until` (2026-12-13T15:14 UTC; the 2026-12-24 retrospective ran on the
+  Windows box and measured none, so that window is still open, and
+  transcripts go after 30 days). The first window after
   the 2026-11-26 loop change (the main session runs a plan itself) was too
   short to judge the expected 14-17% saving: 2.3 days, 2 implementer
   agents. Idle cache rewrites fell from 106 to 3; the controller's share
@@ -111,7 +113,8 @@ the Open summary). Before that 2026-12-06 (8 vCPU) and 2026-12-05 (the retrospec
   other Linux host is a cloud session (above). Full clone, `gh`
   authenticated, worktrees under `~/nutshell-wt/`, other Claude sessions
   often running at once. It builds the gate-passing exe; the commands are in
-  CLAUDE.md ("Building on Linux"). Wine's DPI for `wintest` is
+  CLAUDE.md ("Building on Linux"). It was unreachable on 2026-12-20, and every
+  build since v1.3.32 was made on the Windows box (below). Wine's DPI for `wintest` is
   `HKCU\Control Panel\Desktop\LogPixels` (REG_DWORD 192 for 200 %; delete
   the value to restore 96) -- reported 2026-10-19, not measured here, and it
   changes the shared `~/.wine` prefix for every session. No `pwsh` is
@@ -191,46 +194,59 @@ the Open summary). Before that 2026-12-06 (8 vCPU) and 2026-12-05 (the retrospec
   abort a blocked WinHTTP call or wake a blocked WebSocket receive (five
   `wintest` skips), give a capture or render audio device under `xvfb`
   (`VAE_NO_DEVICE`), or run SAPI speech in full. The network-cancel, audio
-  and speech paths of the AI switch and of voice are therefore unproven
-  until a Windows run.
+  and speech paths of the AI switch and of voice are therefore proven
+  only by a Windows run; they were run there on 2026-12-23.
 - **A new config field goes into the selftest and harness configs too**
   (PR #110's review): a config that lacks a field this version knows gets
   the upgrade notice at every launch, and `make selftest-wine` then times
   out on the modal dialog.
-- **A Windows-host `make test` is a third build** that neither `automaton`
-  nor CI runs. It differs from the two here in two ways: MSYS2's gcc is
-  newer (15.2 on 2026-11-13, *reported*; the cross-compile is gcc 13), so it
-  warns where they do not, and it builds the native test runner, `tests/`
-  included, with `_WIN32` defined. It broke twice unseen:
-  `tests/test_settings_label_win.c` (PR #93) was missing from
-  `WIN_ONLY_TESTS`, so it did not link from PR #93 to PR #100, and once
-  PR #98 made it `-Werror`, four `-Wformat-truncation` warnings in a `_WIN32`
-  branch of `ai_tool_web_search.c`, which gcc 13 compiles without a word,
-  failed it (fixed in PR #100). A new `tests/*_win.c` file goes into
-  `WIN_ONLY_TESTS` (since 2026-11-28 the native test
-  `test_win_only_list_every_win_file_is_listed` fails on any host when one
-  is missing; `test_ai_netcancel_win.c`, missed in PR #106, was added in
-  PR #126); a change to the build flags, or one a newer gcc may warn
-  on, asks the maintainer for a `mingw32-make test`.
+- **A Windows-host `make test` is a third build** that CI does not run. It
+  differs in two ways: MSYS2's gcc is newer (16.2 on 2026-12-20; the
+  cross-compile is gcc 13), so it warns where they do not, and it builds the
+  native test runner, `tests/` included, with `_WIN32` defined. It broke
+  twice unseen while only `automaton` built (PR #93, PR #98; fixed in PR
+  #100). The reverse holds now: code under `#ifndef _WIN32`, and warnings of
+  the older gcc, are seen only by the hosted checks. A new `tests/*_win.c`
+  file goes into `WIN_ONLY_TESTS` (the native test
+  `test_win_only_list_every_win_file_is_listed` fails when one is missing).
 - **Never-pushed branches** can live in `~/nutshell-wt/*` worktrees, the
   main clone `~/nutshell` or the Windows box; check `automaton`'s
   (`repo-status` step 7) before calling an Open item untouched.
-- **The Windows box** (MSYS2, `mingw32-make`): runs the integration harness
-  and `mingw32-make wintest`, and can build too. Command blocks written for
-  the maintainer there prefix a local file with `.\` and carry no `#`
-  comment lines (maintainer, *reported* 2026-11).
-- Native suite baseline: 5,832 run, 0 failed, 3 skipped, in the hosted
-  `Native tests` run on PR #160's head (real libssh2, 2026-12-13); 5,790
-  run, 3 skipped on `automaton` with the libssh2 stub. Before that 5,159
-  hosted and 5,117 stub (PR #138), 4,673 and 4,632 (PR #122). The 3 skips are the
-  missing Mistral capture fixtures and stay until they are captured
-  (PR #120, gate waived). Earlier hosted counts: 4,133 (#101), 4,132 (#96
-  to #100), 4,118 (#94), 3,736 (#93), 3,314 (#81). Earlier stub counts:
-  4,092 (#101), 4,077 (#94), 3,279 (2026-11-03), 3,035 (2026-10-19), 2,485
-  (2026-10-13), 1,960 (2026-09-21). The two counts differ by the
-  libssh2-gated files, so compare like with like. `wintest`: 374 run, 9
-  skipped after PR #160; 312 run, 8 skipped after PR #138; 257 run, 6 skipped after PR #122 (5 for Wine's
-  WinHTTP, 1 capture); 58 after PR #101, 45 on 2026-11-03.
+- **The Windows box builds the committed exe since v1.3.32** (2026-12-20;
+  MSYS2, `mingw32-make`, gcc 16.2), and runs `make test`, `make wintest`
+  and the whole harness gate tier. Facts from its first two weeks:
+  - **The exe's libraries are pacman's, not the `vcpkg.json` pins.** v1.3.31
+    has OpenSSL 3.6.1 and zlib 1.3.1, v1.3.44 has OpenSSL 4.1.1 and zlib 1.4
+    (`nutshell.exe -v`; libssh2 1.11.1 in both). A `pacman -Syu` changes them.
+  - `lint-gate`, `test SAN=1`, `fuzz-run` and `selftest-wine` do not run here
+    (no cppcheck, no clang, no Wine): only the hosted checks see those, and
+    nothing runs `selftest-wine`.
+  - `wintest` could not start on Windows until ca1ae734 (PR #174) gave the
+    runner a Common-Controls 6 manifest. "Cannot start here" had been written
+    in seven pull requests before anyone looked for the cause.
+  - `test_pw_reveal_win_copy_blocked_while_revealed` and
+    `test_ai_input_paste_unicode_win` fail while another program holds the
+    clipboard; `test_voice_ws_fragmented` can hang on a busy PC (it sends
+    200 KB before anything reads).
+  - The harness's SSH cases run against a loopback MSYS2 `sshd` on this PC,
+    started from PowerShell with MSYS2's PATH (started from Git Bash it mixes
+    two sets of DLLs).
+  - Another program (a virus scanner, an indexer) can hold a file just written
+    for 5 to 10 ms, and `MoveFileEx` then fails with error 5 or 32. Replace a
+    file through `file_replace()` (`src/core/file_replace.h`, v1.3.44), which
+    retries.
+- Command blocks written for the maintainer's Windows machine prefix a local
+  file with `.\` and carry no `#` comment lines (maintainer, *reported*
+  2026-11).
+- Native suite baseline: 5,997 run, 0 failed, 3 skipped, in the hosted
+  `Native tests` run on PR #175's head (real libssh2, 2026-12-24); 5,993 run,
+  4 skipped on the Windows box. `wintest` on Windows: 386 run, 1 skipped; it
+  was 374 run, 9 skipped under Wine after PR #160. Harness gate tier: 96
+  cases, all pass (v1.3.43). Before that 5,832 hosted, 5,790 with the libssh2
+  stub on `automaton` (PR #160); earlier counts are in the retrospectives.
+  The 3 hosted skips are the missing Mistral capture fixtures and stay until
+  they are captured (PR #120, gate waived). The counts differ by the
+  libssh2-gated files, so compare like with like.
 - After any change to `NutshellIT.psm1`'s `Add-Type` sources, run the
   harness from a fresh PowerShell window; the module stops at load and says
   so (`tests/integration/README.md`).
@@ -261,14 +277,17 @@ the Open summary). Before that 2026-12-06 (8 vCPU) and 2026-12-05 (the retrospec
   committed as `docs: checkpoint YYYY-MM-DD — ...`. Retrospectives go in
   `docs/retrospectives/`.
 - `build/win/nutshell.exe` (about 5.7 MB, UPX-packed, version resource left
-  uncompressed) is committed on every build; 224 commits on `main` touch it
-  (2026-11-28). Git LFS
+  uncompressed) is committed on every build; 266 commits on `main` touch it
+  (2026-12-24). Git LFS
   is an open question, untracking it is not (the gate reads its version).
 - 93 files are CRLF in the index (2026-11-21, unchanged since 2026-11-12); `.gitattributes` holds only
   `tests/fixtures/*.bin binary`. Eight of the 93 are fuzz seeds under
   `tests/fuzz/corpus/` whose CR bytes are test input: mark that tree binary
   before any renormalise, or it rewrites them. The notes ask for eol rules
   and a lone renormalising pull request.
+- **Nutshell depends on no file at run time but its config** (maintainer,
+  2026-12-21: portable and lean). New data (rule tables, word lists) is
+  compiled in as static const data; no data file, no DLL beside the exe.
 - `.claude/` is gitignored except `memory/`, `skills/` and `CHANGELOG.md`.
 - **A new Settings field also needs a row in the AI settings tool's
   table or its never list** (`src/core/ai_settings.c`, since v1.3.29), beside its load and
@@ -298,12 +317,10 @@ the Open summary). Before that 2026-12-06 (8 vCPU) and 2026-12-05 (the retrospec
   `<!-- shortcuts:end -->` with `src/core/shortcuts.c` byte for byte, and
   fails rather than skips under `CI` when README.md cannot be read. The
   regeneration recipe is in that test file.
-- **`gh pr merge --auto` merges at once when the PR is already mergeable**
-  and prints nothing on success. CodeQL's `analyze` is not required, so a
-  red one does not block. PR #44 was merged with `analyze` red (four new
-  files unstaged), #45 with it pending, which is why `Native tests` exists.
-  The rule is in CLAUDE.md: `gh pr checks N --watch` until every check is
-  green, then merge.
+- **Never `gh pr merge --auto`** (maintainer, 2026-12-20; CLAUDE.md): it
+  waits only for the two required checks. PR #164 merged that way before
+  `analyze` had finished, and #44 and #45 with it red and pending.
+  `gh pr merge` prints nothing on success.
 - **A stacked PR**: GitHub retargets it to `main` when its base branch is
   deleted on merge (else `gh api -X PATCH repos/umbongo/nutshell/pulls/N
   -f base=main`); it then needs
@@ -317,8 +334,7 @@ the Open summary). Before that 2026-12-06 (8 vCPU) and 2026-12-05 (the retrospec
   `nutshell.exe.sha256` beside it since PR #87. v1.3.14 (tag at `ce84b54`,
   2026-12-05) was the first release since v1.1.21 and the first run of the
   `.sha256` step; both assets published, workflow green. It was still the
-  latest release on 2026-12-13, with 16 builds (v1.3.15 to v1.3.30)
-  unreleased; a release tag needs the maintainer's word.
+  latest release on 2026-12-24, with v1.3.15 to v1.3.44 unreleased; a release tag needs the maintainer's word.
 - CodeQL (`codeql.yml`) runs on pull requests and on pushes to `main`,
   builds `make test` on ubuntu; since 2026-09-24 it installs `libssh2-1-dev`
   too, so the SSH files are scanned for real. `src/ui` is still never
@@ -384,52 +400,42 @@ the Open summary). Before that 2026-12-06 (8 vCPU) and 2026-12-05 (the retrospec
 ## Open items worth knowing before starting work
 
 See the "Open" list in the notes document for the authoritative version.
-As of 2026-12-13 (`main` at v1.3.30 since PR #160; last release v1.3.14; no open pull
-request; no open CodeQL alert):
+As of 2026-12-24 (`main` at v1.3.44 since PR #175; last release v1.3.14; one open
+pull request, Dependabot's #163; no open CodeQL alert):
 
-- **Windows testing** (2026-12-05): v1.3.11's mouse checks were walked
-  through with the maintainer (15 passed, 3 not run), and v1.3.9 and
-  v1.3.10 closed as passed through use. The logs for v1.2.89 to v1.3.8 are
-  still open (v1.2.93 and v1.2.94 were tried once, not itemised). The maintainer wants as few hand tests as possible (rule of
-  2026-12-05, CLAUDE.md "Keep the Windows test log"): a log lists only
-  what no automated suite reaches, and checks they confirm through
-  everyday use are closed without a session. The open logs written before
-  that rule may hold checks the tests already prove. `docs/test-log/` holds
-  one file per build, walked through on "I'm ready to test". The hand
-  checks for the AI assistant switch (#106), the notice dialog (#107),
-  voice input (#108 to #110), live dictation (#112), conversation mode
-  (#117) and AI speech (#120) are in the Open list, with the older backlog
-  from PRs #85 to #101. The Mistral stream parser is proven first by the
-  maintainer's v1.3.1 hand test: its capture gate was waived. On
-  2026-12-13, 36 version logs were open (22 at the 2026-12-05
-  retrospective, 14 added since, none run) plus `older-backlog.md`, and
-  3 were done; no Windows session was held between the two
-  retrospectives.
+- **Windows testing**: on 2026-12-23 a session ran every open check it could
+  on v1.3.42 and v1.3.43, for the first time since the logs began; the faults
+  it found were fixed in PRs #173 and #174. 24 logs are in
+  `docs/test-log/done/`. What is left needs the maintainer's hands, ears, keys
+  or devices and is one list, `docs/test-log/your-checks.md`, which names the
+  log and check behind each line. Still unproven for that reason: real speech
+  and AI providers (the Mistral stream parser included, since its stand-in was
+  written here), real speakers and headsets, an input method, SSH to a Windows
+  server.
+- **Look and feel is settled in use, not in screenshots**: the maintainer saw
+  pictures of PR #166's keys in all four themes before the merge, and still
+  changed their shading, frame and Send key once they used the build (PRs
+  #168, #169, #170).
 - **The todo list is being worked in batches of one pull request**
   (maintainer, 2026-11-28), quick wins first; the web tool items
   (`web_search`, `web_fetch`, `winhttp_open`) and the voice follow-ups are
   held back. Batch 1 was PR #122. Check `gh pr list` and
   `~/nutshell-wt/*` before starting an Open item: a branch may hold it.
-- Still open and larger: `run_command` live rounds on five of six
-  providers; harness cases never run (telnet, `97-voice.ps1`,
-  `settings_help_tool_count`, `ui_gallery`, PR #140's three anchor cases,
-  PR #148's `LAUNCH-2`/`LAUNCH-3`); the rest of security review M2
-  (rebinding and proxies) and L1-L5, L7, L8; the IME; grapheme
-  clustering; sub-project 3 needs a spec first. Closed in the 2026-12-13
-  window: the AI settings tool (#158), the AI command marker (#157), wide
-  characters (#149), the classifier rework (#151, #156), speech providers
-  (#152, #153), security review H1, H2, M1, M3, M4, L6 and M2's ranges
-  (#148, #151, #154), typed Unicode input and the tmux command queue
-  (#145).
-- **Never-pushed or parked branches on `automaton`** (2026-12-13):
-  `fix/voice-self-interrupt` (pushed, 16 commits ahead of `main`, parked
-  since 2026-11-28, worktree `~/nutshell-wt/voice-self-interrupt`) and
-  the local-only `docs/voice-realtime-speech-spec` (1 commit, 2026-11-25).
-  `backup/remove-auto-connect`, which PR #148's body says is kept
-  locally, is not on `automaton` or the remote.
+- Still open and larger: the approved network-device command levels
+  (`docs/superpowers/specs/2026-12-21-network-cli-classification.md` section 9;
+  PR #167 only moved today's rules into tables); `run_command` live rounds on
+  five of six providers; the key-gated harness cases (the `ai` tier,
+  `97-voice.ps1`); the rest of security review M2 (rebinding and proxies) and
+  L1-L5, L7, L8; the IME; grapheme clustering; sub-project 3 needs a spec
+  first.
+- **Parked branches**: `fix/voice-self-interrupt` (pushed, 16 commits ahead of
+  `main`, parked since 2026-11-28) and, on `automaton` only when last seen on
+  2026-12-13, `docs/voice-realtime-speech-spec` (1 commit). `feat/wide-chars`
+  is still on the remote; all 16 of its commit subjects are in `main` (PR
+  #149), so it can go when the maintainer says so.
 
-`src/ui/window.c` is 7,885 lines, `settings.c` 4,640, `chat_listview.c`
-5,528, `ai_chat.c` 3,356 (the nine `ai_chat*.c` files 9,392) on 2026-12-13.
+`src/ui/window.c` is 8,124 lines, `chat_listview.c` 5,859, `settings.c` 4,979,
+`ai_chat.c` 3,515 (the nine `ai_chat*.c` files 9,901) on 2026-12-24.
 
 ## Local shell and keys, facts that outlive the session
 

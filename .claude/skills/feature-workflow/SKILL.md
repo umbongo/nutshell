@@ -5,7 +5,7 @@ description: The end-to-end workflow for a Nutshell feature or fix, how work is 
 
 # Feature workflow and bot allocation
 
-Last updated: 2026-12-05 (briefs that build or run Wine: foreground with a timeout, wintest in the worktree's own prefix, no hand-back while a command runs; earlier that day the test log lists only what automation cannot reach). Before that 2026-11-28 (the review of a branch with no plan; build once, after the fix wave; merge when ready and the Windows test log). Changes are recorded in `.claude/CHANGELOG.md`.
+Last updated: 2026-12-24 (no auto-merge; a session runs the Windows checks itself; source goes through the hosted checks before the build). Before that 2026-12-05 (briefs that build or run Wine: foreground with a timeout, wintest in the worktree's own prefix, no hand-back while a command runs; earlier that day the test log lists only what automation cannot reach). Before that 2026-11-28 (the review of a branch with no plan; build once, after the fix wave; merge when ready and the Windows test log). Changes are recorded in `.claude/CHANGELOG.md`.
 The rules live in CLAUDE.md ("Software Development Rules", "Branches, pull
 requests and the merge gate"); this skill walks through them in order, and
 CLAUDE.md wins where they disagree. History and rationale: the retrospectives.
@@ -187,7 +187,11 @@ open as drafts, ending with the `Models:` line and the Claude Code footer.
    wave** (maintainer, 2026-11-28): the review reads sources, and every
    check but `Version bump` runs without the exe, so a draft pushed before
    the build shows that one check red until then. PR #117 built four exes
-   in 70 minutes, one per review wave. Any change under `src/`, the Makefile or `nutshell.rc`
+   in 70 minutes, one per review wave. On the Windows box `lint-gate`
+   (no cppcheck there), `test SAN=1` and `fuzz-run` do not run, so push the sources to the draft
+   and see `Lint`, `Sanitizers`, `Fuzz` and `analyze` green before the bump:
+   `Lint` found an uninitialised rectangle after the build in PR #166 and
+   again in PR #170, and each cost a version number and another exe. Any change under `src/`, the Makefile or `nutshell.rc`
    needs `APP_VERSION` and `APP_VERSION_BINARY` raised in
    `src/ui/resource.h`, README's `**Version**:` line to match, and a
    rebuilt `build/win/nutshell.exe` committed, built on the Windows box
@@ -214,10 +218,10 @@ open as drafts, ending with the `Models:` line and the Claude Code footer.
    state. Never wait on a PID (`wait` works only for a child of the same
    shell, `kill -0` loops risk PID reuse) or with `pgrep` (`-x` matches the
    process name, not its arguments; `-f` matches its own command line).
-8. **Windows checks and the test log.** Wine is not Windows (PR #90), and
-   nothing built on `automaton` has run there. A pull request that
+8. **Windows checks and the test log.** Wine is not Windows (PR #90), so
+   a build made on `automaton` has not run on Windows until someone runs it. A pull request that
    changes `src/` adds `docs/test-log/vX.Y.Z-<topic>.md` in the build
-   commit for the checks only a person on Windows can make, as Do /
+   commit for the checks only a run on Windows can make, as Do /
    Expect / If it fails / Result (`docs/test-log/README.md` has the
    format). Only what no automated suite reaches goes in (maintainer,
    2026-12-05): Win32 windows and dialogs, DPI, sound, audio, speech,
@@ -227,8 +231,12 @@ open as drafts, ending with the `Models:` line and the Claude Code footer.
    keeps the item and points at the file; it does not repeat the steps.
    Never add it as a late push to a PR whose checks are green (that reruns
    all seven and moves the head). The integration tier
-   (`Run-Integration.ps1 -Tier gate`) is the maintainer's to run on
-   Windows and is not a gate. When the maintainer says they are ready to
+   (`Run-Integration.ps1 -Tier gate`) runs on Windows and is not a gate.
+   **A session on the Windows box runs the checks itself** (maintainer,
+   2026-12-22; CLAUDE.md), the harness cases the change touches included,
+   on the exe just built and before the build commit, which carries the
+   results too, so nothing is pushed late. A failed check is fixed first. What needs a person goes in
+   `docs/test-log/your-checks.md` and is asked for after the merge. When the maintainer says they are ready to
    test, guide them from the open files, one group at a time, newest build
    first; record each result in the file and move a file whose checks are
    all settled to `docs/test-log/done/` (a docs-only PR). A check the
@@ -241,17 +249,17 @@ open as drafts, ending with the `Models:` line and the Claude Code footer.
    `main`, the review done and its findings fixed after the maintainer has
    seen them, and the main session's check of the diff (step 5) done. Then,
    on `automaton` or the Windows box: `gh pr ready N`, read the checks once
-   more (`gh pr view N --json statusCheckRollup,mergeStateStatus`), then
-   `gh pr merge N --merge --auto` (it merges at once when mergeable, and
-   CodeQL is not required, so never run it on a head whose checks are not
-   all green). It prints nothing on success; read the PR state afterwards
+   more (`gh pr view N --json statusCheckRollup,mergeStateStatus,headRefOid`), then
+   `gh pr merge N --merge --match-head-commit <sha>`. Never `--auto`
+   (maintainer, 2026-12-20): it waits only for the two required checks, and
+   PR #164 merged before `analyze` had finished. It prints nothing on success; read the PR state afterwards
    and tell the maintainer what was merged. In auto mode the classifier
    has refused `gh pr ready` without a go-ahead in the session (MEMORY.md);
    if it does, report the green checks and leave `ready` and `merge` to the
    maintainer, and do not use the MCP calls instead. **In a cloud (Linux)
    session never merge:** warn that the pipeline requires a successful
    `make test` and compiled code, which a cloud instance cannot do
-   (CLAUDE.md), and do not mark ready or enable auto-merge. Never merge a
+   (CLAUDE.md), and do not mark ready. Never merge a
    red check; never push to `main`; never rewrite someone else's branch.
    The rule covers merging only: a feature's design still needs the
    maintainer's approval before it is built, and a release tag their word.

@@ -4,16 +4,14 @@
 landed at v1.0.92/v1.0.96 (see "Todo" below for what's
 shipped since — approval-card fixes, prompt-gated dispatch, four-level auto
 approve, markdown tables, role colour, smart scrolling, and pending command
-batches). Native suite: **5,832 tests**, 0 failures, 3 skipped (hosted `Native tests`, real
-libssh2, PR #160's head, 2026-12-13; 5,790 with the libssh2 stub on `automaton`;
-`wintest` 374 run, 0 failed, 9 skipped under Wine). Integration suite (`tests/integration/Run-Integration.ps1`): twelve case files
-(`cases\10-terminal` … `97-voice`, `85-telnet` new in PR #81), 94 registered cases
-(the README's case tables and the telnet file), manual only since 2026-09-15, DPI-aware since
-PR #71; `ui_gallery` captures 24 `--ui-demo` states x 4 themes = 96 images. Next action is sub-project 3 (main window
+batches). Native suite: **5,997 tests**, 0 failures, 3 skipped (hosted `Native tests`, real
+libssh2, PR #175's head, 2026-12-24; 5,993 run, 4 skipped on the Windows box; `wintest` on Windows
+386 run, 0 failed, 1 skipped). Integration suite (`tests/integration/Run-Integration.ps1`): 96 cases in
+the gate tier, all passing on Windows on v1.3.43, manual only since 2026-09-15. Next action is sub-project 3 (main window
 chrome: single toolbar replacing the menu bar, tab strip, status). Resume
 from "Todo" below.
 
-Branch: `main` — the redesign branch `ui-polish` was renamed to `main` on 2026-09-07 (the pre-redesign main was kept as branch `v1.0.76`). Now at v1.3.30 (2026-12-13). The last release is v1.3.14 (2026-12-05, the first since v1.1.21); the 16 builds since, v1.3.15 to v1.3.30, are unreleased.
+Branch: `main` — the redesign branch `ui-polish` was renamed to `main` on 2026-09-07 (the pre-redesign main was kept as branch `v1.0.76`). Now at v1.3.44 (2026-12-24). The last release is v1.3.14 (2026-12-05); the builds since, v1.3.15 to v1.3.44, are unreleased.
 
 ## Decisions so far
 
@@ -740,402 +738,153 @@ Done, in order (details in the commit messages and the specs named):
 - Closed (PR #153, d54d99f): TTS providers Part B (Google Cloud, Gemini, MiniMax, Qwen; plan `docs/superpowers/plans/2026-12-05-tts-providers.md`): built as v1.3.23; its Windows checks are in `docs/test-log/v1.3.23-tts-providers-b.md`. A provider or list endpoint whose first real call fails becomes a follow-up (fix it, or remove it from `k_providers[]` or grey it).
 - Closed (PR #154, 558e203): Split the Voice list Refresh block of `src/ui/settings.c` into `settings_vlist.c` (B7 review, Minor 5).
 - Closed (PR #154, 4539481 and 3ae76a9 (12 fuzz targets)): A direct fuzz target for `json_scan` (B3 review, Minor 5).
+- Closed (PR #174, e047d44e and 6f970963): Windows test logs of v1.3.15 to v1.3.30, none run: all were run on 2026-12-23; the
+  checks left are in `docs/test-log/your-checks.md`.
+- Closed (PR #174, e047d44e and 6f970963): AI switch, notice dialog and cancellation, nothing run on Windows: the harness cases pass
+  (`harness.md` 1 to 7), `wintest` runs there (14) and the hand checks pass
+  (`v1.2.90-91-ai-switch-and-notices.md`). Left: Narrator, and the `ai` tier with a real key
+  (`your-checks.md` 7 and 17).
+- Closed (PR #174, e047d44e): Voice, the maintainer's test of 1.2.94 (2026-11-24, *reported*): review by default, the gain
+  slider and meter, the header status and the Language list work; the other checks were run on
+  2026-12-23 (`v1.2.92-94-voice-input.md`).
+- Closed (PR #174, e047d44e and 6f970963): Windows hand check, Extended thinking mode: passes (`older-backlog.md` 20 and 21,
+  `done/v1.3.5-thinking-view.md`). Left: a real reasoning model (`your-checks.md` 7), and two
+  parts in the "no test log covers" item.
+- Closed (PR #174, e047d44e and 6f970963): Windows hand check, themed checkboxes: all seven checks pass
+  (`done/v1.2.89-checkboxes.md`; 125 % and 200 % in a test build).
+- Closed (PR #174, e047d44e and 6f970963): Live dictation, nothing run on Windows: run with a sound file as the microphone and stand-in
+  servers (`v1.2.95-voice-live-dictation.md`); `wintest`, `make test` and the release build run on
+  Windows. Left: real OpenAI and Mistral, and their upload size limits (`your-checks.md` 8).
+- Closed (PR #174, e047d44e and 6f970963): Read aloud, nothing run on Windows: `v1.3.8-voice-read-aloud.md`, 24 checks pass. Check 24 is
+  recorded as failed: at 150 % in the default window, `--ui-demo=voice-read-aloud` opens with the
+  first reply scrolled out of view. Left: the lock during a reply (`your-checks.md` 5).
+- Closed (PR #145, fecdb7f8): After a rebuild of the chat list, Nutshell's own continue notes were drawn as user bubbles:
+  `src/core/chat_rebuild.c` skips `nutshell_note` rows. Closed before the last retrospective and
+  missed by it.
+- Closed (PR #174, e047d44e and 6f970963): The notice move, harness cases changed and unrun: the gate tier passes on Windows
+  (`harness.md` 1, 8 and 9). `ai_panel_docks_with_key` needs a real key (`your-checks.md` 7).
+- Closed (PR #174, e047d44e and 6f970963): Windows hand check of the 19 notices: `v1.2.90-91-ai-switch-and-notices.md` 17 to 20 pass, on
+  two of the four themes. A docked panel's notice was centred on the main window; it is centred on
+  the panel since d31b2927.
+- Closed (PR #174, e047d44e and 6f970963): Notice alert sound and activation, on Windows: one sound call per notice, of the right kind,
+  and a notice over a minimised window is placed right. Left for a person: hearing it, no other
+  window flashing up, and a taskbar at the top or left (`your-checks.md` 4 and 18).
+- Closed (PR #174, e047d44e and 6f970963): Terminal escapes, replay `mc` against tmux: run live, `mc` in tmux with two panes is drawn right
+  through 30 fast resizes (`done/v1.3.26-glyph-overhang.md`, last check).
+- Closed (PR #174, e047d44e and 6f970963, 6a836e9d): Harness cases on `main`, `resize_applies_to_inactive_tab` failing since v1.2.13 and
+  `ctrl_w_reaches_shell_and_shift_closes_tab` now and then: all 96 gate cases pass on v1.3.43. The
+  harness picked the second tab wrongly; it now picks it by profile name.
+- Closed (PR #174, e047d44e and 6f970963): `mingw32-make test` on the Windows box: runs on every build since v1.3.32 (gcc 16.2; 5,993 run,
+  0 failed on v1.3.44).
+- Closed (PR #140, 289f5ca9): SSH to a Windows host repaints after a resize like the local shell: the top-anchored reflow is a
+  per-profile setting whose Auto picks top for Windows since v1.3.13. What is left is in the
+  "Top-anchored reflow" item.
+- Closed (PR #174, e047d44e and 6f970963): CJK fallback font: none needed. Chinese, Japanese and Korean are drawn whole on two columns with
+  Windows' own font linking (`v1.3.19-wide-characters.md` 1).
+- Closed (PR #174, e047d44e and 6f970963): Wine skips `test_voice_lists_fetch_cancel`: it runs in `wintest` on Windows, 386 run, 1 skipped
+  (that one is a real-microphone case).
+- Closed (PR #174, e047d44e and 6f970963): Windows checks for TTS providers Part A: the page and the clear-text warning pass
+  (`v1.3.22-tts-providers-a.md` 6 to 8). The first real call per provider is `your-checks.md` 9.
+- Done, 2026-12-13 to 2026-12-24, v1.3.31 to v1.3.44: the alternate screen's flash (#162); a
+  warning at 6 s and a time-out at 20 s when typed input gets no reply (#164); the classification of
+  network-device commands (#165) and their rules as tables (#167); tactile keys, the Settings page
+  tables and the notice on a held tick (#166), their lighter shading (#168) and the line under the
+  panel's header (#169); the nutshell on Send and the growing message box (#170); the manual checks'
+  results (#171) and the faults they found (#172, #173, #174); the settings save that failed while
+  another program held the file (#175).
 
 Open, in priority order:
-- [ ] **Windows hand checks never recorded as run** (2026-11-12 retrospective, F1). Each PR
-      body lists them; nothing records a run except where noted. #85: web_fetch refuses
-      `127.0.0.1`, `[::1]`, `169.254.169.254` and a redirect to one; SSH to a silent port
-      fails after about 15 s; the clear-text URL warning; the "quoted, not run" chip. #86: a
-      real session that streams, pastes an image and runs one approved command (likely
-      covered by the v1.2.77 Kimi test, not recorded as such). #87: About at 125 % and
-      200 % and after a DPI change, a real zlib version, `-v` two lines, `mingw32-make test`
-      twice, `cli_version_redirect_file`. #88: the data block seen at a loopback listener,
-      Anthropic `cache_control` returning 200, sensitive cards at Read. #89: the spec's hand
-      tests against `tests/manual/kbdint_server.py`. #92: the four-theme gallery judgement
-      (Moss & Mist's deep-sage accent, the light-theme indicator greens). #93: the spec's
-      13-item checklist and `settings_help_tool_count` (83 tools since PR #96's combo). #94: v1.2.82 on screen (title,
-      fold anchor, row heights after a scaling change), Retry, New Chat, undock and redock,
-      an error ending, `cls`/`Clear-Host` capture, `--ui-demo=tool`. #96 (run by the maintainer on Windows on 2026-11-13 and reported fine, *reported*, not
-      itemised): the three modes on the four themes (`--ui-demo=thinking`,
-      `thinking-compact`, `thinking-open`), a live reply under Automatic (compact then, since 2026-11-21, extended, then
-      collapsed), the click cycle and the clicked row keeping its place, the choice
-      surviving a restart and an undock and redock, Settings > Automatic resetting it. All:
-      `--ui-demo=all` on the four themes and a `ui_gallery` run (20 states x 4 themes).
-- [ ] **Windows test logs of v1.3.15 to v1.3.30: none run yet** (the 2026-12-13
-      retrospective). 14 files in `docs/test-log/`: `v1.3.15-small-fixes.md` to
-      `v1.3.24-small-fixes.md`, `v1.3.26-glyph-overhang.md`, `v1.3.28-ai-command-marker.md`,
-      `v1.3.29-ai-settings-tool.md` and `v1.3.30-rclick-paste-hold.md` (right-click hold to
-      paste, PR #160: 7 checks). v1.3.25 was never built and v1.3.27 has no hand checks (the
-      native suite proves it). The steps are in each file; walk them newest first.
-- [ ] **AI switch / notice dialog / cancellation: nothing run on Windows** (feat/ai-switch).
-      (a) Integration harness cases never run (no pwsh on automaton): `notice_dialog_gallery`,
-      the rewritten `LAUNCH-2` and `LAUNCH-3`, `launch_upgrade_adds_fields`,
-      `menus_open_and_list_items` and its `_ai_on` twin, `settings_help_tool_count` (now
-      "1, 84"), `launch_ai_off_no_ai_items`, `self_report_ai_off_clean`, and the AI cases now
-      passing `ai_enabled = $true`; run `-Tier gate` and `-Tier ai`. (b) `mingw32-make
-      wintest` on Windows: `test_ai_nc_fire_wakes_blocked_winhttp_call` SKIPs under Wine, so a
-      close from the UI thread waking a blocked synchronous WinHTTP call is unproven until it
-      runs on Windows. (c) Hand checks: upgrading the maintainer's real config (with a key)
-      keeps the assistant on and the notice reads well; turning the assistant off mid-reply
-      stops at once and closes the conversations; Stop is immediate; exit while a reply
-      streams; Refresh Models then close Settings; the notice on Windows 11 (dark title bar,
-      per-monitor DPI when dragged between monitors, Narrator reading it, Ctrl+C copies it);
-      the tab strip with the AI button hidden; the Help sheet without the AI section;
-      Settings' AI controls disabled while the box is unticked.
-- [ ] **Voice input: nothing run on Windows** (feat/voice-input; the whole path was built and
-      tested here under Wine and the native suite with no microphone). (a) A real microphone
-      in Hold and Toggle at Mic start delays 0, 150 and 400. (b) The privacy-blocked path
-      (Settings > Privacy & security > Microphone off gives the privacy message). (c)
-      Unplugging a USB or Bluetooth mic mid-recording. (d) A Bluetooth headset not dropping to
-      hands-free on a Right Shift chord (and a Right Ctrl one, still an option). (e) Right Shift
-      chords (capitals, Shift+click, Shift+Insert, Ctrl+Shift+C/V, Shift+arrows) and Right Ctrl chords (Ctrl+C/V, Ctrl+=, Ctrl+wheel,
-      Ctrl+letter to the shell) in the terminal and the AI input, docked and undocked. (f)
-      AltGr on a European layout. (g) F8 and F9. (h) Alt+Tab and a modal opening
-      mid-recording. (i) A real STT round trip on OpenAI, Groq, Mistral, Gemini and a Custom
-      base URL. (j) "Use current AI assistant" with each chat provider. (k) The Settings
-      device list with two microphones, hot-plug while the page is open, a saved device
-      unplugged; Test and the meter. (l) The mic button's pulse and cue on the four themes
-      and at 125 % and 200 %. (m) `mingw32-make wintest`, including
-      `test_voice_stt_cancel_blocked`'s Windows-only "Cancelled" and timing assertions. (n)
-      Harness cases never run (no pwsh): `settings_voice_gallery`,
-      `self_report_voice_off_clean`, `voice_off_right_shift_reaches_input`, the updated
-      `settings_help_tool_count` (now "1, 1, 110" since PR #112, the arithmetic unverified) and
-      `ui_gallery` with its two new states (22 x 4 = 88 captures). (o) A microphone with a
-      non-Latin friendly name in the Settings device list: the combo is ANSI, so the name may
-      come out as question marks. (p) The mic button's busy look when a card finishes. (q)
-      The cheat sheet at 1920x1040 and 96 DPI with voice on: its two extra rows push the page
-      past one screen (1013 px against 1001), so it scrolls a little; with voice off (the
-      default) it still fits, and `test_cheatsheet_layout_*` measures it that way. Shortening the voice
-      row's condition did not change the estimate (still 1013 px), so the real sheet needs a look.
-      (r) The upgrade notice on the maintainer's real config shows one "Voice: off until you
-      choose to turn it on" line, not the 12 voice sub-settings. (s) Enable voice, Save, reopen
-      Settings: the microphones are listed with no restart; turning voice (or the assistant)
-      off while recording and while transcribing stops at once, and no transcript arrives
-      later. (t) Changing the STT provider on the Voice page moves a default model to the new
-      provider's default and keeps a typed one.
-      (u) CLOSED in code (feat/voice-conversation, PR 2; hand check pending, see the
-      Conversation mode item): Win+L during a Toggle recording now ends it, through
-      WTS_SESSION_LOCK on a delay-loaded wtsapi32 (`voice_lock_win.c`, registered only
-      while a recording or conversation runs). It used to run to the 60 s cap, because
-      locking may not send WM_ACTIVATEAPP. (v) With the microphone blocked in Windows privacy
-      settings, an open that returns E_ACCESSDENIED (Activate or Initialize) shows "Windows
-      may be blocking the microphone: Settings > Privacy & security > Microphone" (panel and
-      Settings > Voice Test); never seen, Wine does not return it.
-      The Right Shift default (feat/voice-rshift-toggle) adds: (w) Right Shift on a real
-      keyboard opens and stops a recording in Toggle (the new default) and in Hold to talk.
-      (x) Capitals typed with Right Shift (terminal and AI input), Shift+click, Shift+Insert,
-      Ctrl+Shift+C/V and Shift+arrows never start a recording, and Left Shift never does.
-      (y) Ctrl+Shift and Win+Shift+S with the other modifier held first never start one: the
-      `GetKeyState` chord path is untested off Windows. (z) Shift+numpad arrows with NumLock
-      on (the driver's fake shifts) neither start nor stop a recording. (aa) A 1.2.92
-      config with untouched voice settings opens as Right Shift and Toggle with no upgrade
-      notice, and one with voice enabled keeps Right Ctrl and Hold to talk.
-      (ab) The Settings Voice page on a fresh
-      config lists Right Shift and Toggle first and selects them, and the Mic start delay
-      field is greyed under Toggle and enabled under Hold to talk. (ac) The renamed harness
-      case `voice_off_right_shift_reaches_input` has not been run. (ad) Both Shift keys held
-      then released in either order, then a clean Right Shift press works; a capital typed
-      with Right Shift during a Toggle recording keeps it recording. Item (u), Win+L during a
-      Toggle recording, mattered more once Toggle was the default; it is now fixed in code
-      (with auto-send off, the default since feat/voice-review-default, such a
-      recording now only fills the box).
-      Review by default (feat/voice-review-default) adds: (ae) with "Send automatically when I
-      finish speaking" unticked (the default), speak into an empty box: the words appear in
-      it, nothing is sent, the caret is at the end and focus is in the box; the cue reads
-      "press Right Shift again to finish" and the empty-state hint ends "Your words appear in
-      the box for you to review." (af) The same with a typed draft in the box: the words are
-      appended after one space, nothing is sent. (ag) With the box ticked: an empty box sends
-      as before (approvals unchanged), a draft is appended and not sent, and the cue says "to
-      send". (ah) The maintainer's 1.2.93 config (with `voice_review`) opens at 1.2.94 with an
-      upgrade notice listing "Voice: send automatically: off, so your words wait in the box
-      for you to review", "Voice: microphone gain: 0 dB", and, if its language was empty,
-      "Voice: language: English (UK) (choose Auto-detect in Settings > Voice if you speak
-      another language)"; the next save drops `voice_review`. (ai) The tick box label fits on the
-      Voice page at 100 %, 125 % and 200 %.
-      Voice improvements (feat/voice-improvements) adds: (aj) the Microphone gain slider and
-      meter with the real mic (HD Pro Webcam C920): the Good zone is reachable by gain alone,
-      clipping shows "Too loud — lower the gain", silence shows "Speak to see the level".
-      (ak) Test stays on until stopped, and stops on each trigger: the Stop test button, a
-      page change, Save, Cancel, unticking Enable voice, unticking the AI assistant, and
-      unplugging the mic; a device change restarts it. (al) The slider by keyboard (arrows,
-      PgUp/PgDn, Home/End) and mouse, and the gain is live while testing. (am) The header
-      status docked and undocked with a long note (for example "Still transcribing the last
-      recording"), and its tooltip shows the full text. (an) The model chip is gone and the
-      session name is vertically centred (SS_CENTERIMAGE) on Windows 11. (ao) English (UK) on
-      OpenAI gpt-transcribe spells "colour" and "organise" and the request is accepted
-      (`languages[]` is unverified on the wire). (ap) The Language tooltip shows on hover over
-      the dropdown and over the Other box. (aq) The Other flow: pick Other..., the cue
-      "2-letter code or name, e.g. cy or Welsh" shows in the empty focused box; type "Welsh"
-      to get "Welsh (cy)", Save, reopen shows Other... with cy; type "xx" and the
-      not-recognised hint shows and the old language is kept. (ar) The Voice page at 125 %
-      and 200 %: every row reachable by scrolling, nothing overlapping. (as) The harness
-      `ui_gallery` case (30-ui-demo.ps1, with the new header-status state) has not been run.
+- [ ] **What only a person can check on Windows**: `docs/test-log/your-checks.md`, 18 lines in
+      five groups, each naming the logs and checks it settles (partly closed by #174: on
+      2026-12-23 a session ran every open check it could on v1.3.42 and v1.3.43). It replaces the
+      "nothing run on Windows" items this list held. Line 19 asks the maintainer whether
+      two checks may be left untested.
+- [ ] **Network-device command levels, approved and not built** (PR #165, section 9 of
+      `2026-12-21-network-cli-classification.md`; PR #167 only moved today's rules into tables,
+      with no level changed). Start with 9.2's P1: reads of stored secrets, PAN-OS `scp export` and
+      the FortiOS hops run today at a Read ceiling. With it: an end-to-end test of the sensitive
+      mark, and Appendix B's checks on real devices.
+- [ ] **Where the exe is built, and with which libraries** (retrospective 2026-12-24, F1): since
+      v1.3.32 it is built on the Windows box with MSYS2's unpinned packages (OpenSSL 4.1.1, zlib
+      1.4), while `vcpkg.json` and README's build section still describe the pinned vcpkg ones
+      (OpenSSL 3.6.1, zlib 1.3.1). The maintainer rules (P-d).
+- [ ] **Hand checks no test log covers** (found on 2026-12-24 when the long lists of the voice,
+      notice and thinking items were matched one by one with `docs/test-log/`; the lists
+      themselves are in this file at `14984978`). Voice input: Right Ctrl plus a letter reaches
+      the shell; the empty-state hint ends "Your words appear in the box for you to review."; the
+      next save drops `voice_review`. Live dictation: an input method while recording.
+      Conversation: ducking with a microphone that is not the default communications device; a
+      OneCore voice speaking; starting and ending with the mic button; hiding the panel, docked
+      and floating; the Settings Test meter while a conversation is paused by the dialog; a
+      remote-desktop disconnect; the key with focus outside the panel; full volume after a
+      cut-in; whether trimming the message list between a send and its reply can skip the reply.
+      Fixed in code in PR 3 and not seen working: a launch notice kept when the conversation ends
+      first; a spoken reply over 10 minutes; the silence clock after a refused turn and after a
+      paused repeat. Thinking: a live reply under Automatic going extended then collapsed; "Always
+      extended" surviving a restart; Settings > Automatic resetting a changed row. Notices: text
+      not clipped on the two themes not tried. Most can be run by a session.
+- [ ] Follow-ups of the 2026-12-20 to 24 pull requests: a command the AI runs does not start the
+      unanswered-input check (#164); the Settings footer's unsaved-change count is not built (#166);
+      a very large paste is re-wrapped a few extra times while the panel is resized (#170); a custom
+      AI server that never sends an end marker counts as cut off, on purpose (#174); in
+      `wintest`, `test_voice_ws_fragmented` can hang on a busy PC, since it sends 200 KB before
+      anything reads (#174).
+- [ ] Small faults seen in the 2026-12-23 run and left: the microphone Test says only "Speak to see
+      the level" on a microphone Windows keeps silent; at 150 % in the default window,
+      `--ui-demo=voice-read-aloud` opens with the first reply scrolled out of view; `ns_tip_add_combo` registers a second
+      tool for a combo's edit.
 - [ ] Voice follow-up (final review, 2026-11-24, M5): a 1.2.93 exe reading a 1.2.94 config
       sends en-GB raw as `language`, which OpenAI-format providers reject; an accepted
       older-exe case, noted so it is not rediscovered.
-- [ ] Voice, maintainer's test of 1.2.94 (2026-11-24, *reported*, not itemised): review by
-      default works (the words wait in the box, but only once the mic is switched off, as
-      designed: transcription runs on the whole recording, and live transcription is a
-      non-goal of the spec); the gain slider and meter look good (aj); the header status
-      works (am); the Language dropdown looks good. The rest of the voice checks above stay
-      open.
 - [ ] Review the AI panel's header status (feat/voice-improvements, v1.2.94) at a later date:
       it works, but the maintainer does not like it (2026-11-24). Design to be revisited; no
       direction given yet.
-- [ ] Windows hand check: Extended thinking mode (25 lines) streams, follows the tail,
-      cycles collapsed→compact→extended→open, and Settings 'Always extended' persists
-      (PR #101; also: a reply completing under Automatic while scrolled up keeps the text
-      being read in place, and `--ui-demo=thinking-extended` on the four themes).
-- [ ] Windows hand check: themed checkboxes (feat/checkbox-style, v1.2.89; seen only under
-      Wine at 96 DPI). Settings (every page with a checkbox) and the password prompt on the
-      four themes; at 125 % and 200 % and dragged to a monitor of a different scale; no
-      frame of the native box flashing on click, focus change or Space; the keyboard focus
-      ring on a checked box; no label ellipsised (Debugging's "Keep recent detail for issue
-      marks, at" row was widened to 300 px on an estimate).
-- [ ] **Live dictation (PR 1 of live voice, feat/voice-live-dictation): nothing run on
-      Windows.** Built and tested here under Wine and the native suite with no microphone and
-      no live provider. (a) Live text with OpenAI `gpt-live-transcribe` (the maintainer's
-      provider): words appear while speaking, provisional words settle when each segment
-      completes, English (UK) spelling ("colour", "organise") with the British prompt, and
-      the 24 kHz audio sounds right to the model (no garbled words). (b) The same with Mistral
-      `voxtral-mini-transcribe-realtime-3`. (c) Typing paused while recording and until the
-      last words arrive (typed keys, paste, cut, Backspace, Delete, undo, an IME); Ctrl+C
-      still copies; clicks in the box do not move where words go. (d) Send or Enter while
-      recording: the mic stops, the final words arrive, then it sends; a slow final gives
-      "The last words did not arrive..." and nothing is sent. (e) Escape with the AI panel
-      focused removes the recording's words and keeps the draft; Escape in the terminal goes
-      to the terminal (vi, `less`) and the recording carries on. (f) Alt+Tab and a modal
-      mid-recording keep the words and send nothing, even with auto-send on. (g) A tab
-      change and New chat mid-recording: words kept, nothing sent. (h) Saving Settings with a
-      voice setting changed ends the recording at once. (i) The connection pulled
-      mid-recording (Wi-Fi off): "Live text stopped...", then the batch fallback replaces the
-      live text when the mic stops; the fallback failing too keeps the live text with its
-      chat note. (j) A live key rejected (HTTP 401/403) and a wrong model (Mistral 403): the
-      chat note, and the batch fallback at stop. (k) A 5-minute recording with long pauses:
-      the session survives the idle gaps (neither provider documents an idle limit). (l) A
-      10-minute recording reaching the cap, with the fallback forced: OpenAI's 25 MB limit is
-      documented, Mistral's batch size limit is not. (m) `mingw32-make wintest` on Windows:
-      `test_voice_ws_shutdown_wakes_receiver`, `test_voice_ws_cancel_during_handshake` and
-      `test_voice_live_close_mid_handshake` take Wine skips, so a WebSocket close waking a
-      blocked receive and a handle close aborting a blocked handshake are unproven until they
-      run there. (n) `mingw32-make test` and `mingw32-make clean && mingw32-make release` on
-      the Windows box (newer gcc and MSYS2 headers, live spec §7.5). (o) The Live model row
-      and the "Live text as you speak needs OpenAI or Mistral" note on the Voice page for each
-      provider and with "Use current AI assistant". (p) The upgrade notice line "Voice: live
-      speech-to-text model". (q) The integration harness had no live-dictation case: the
-      WAV-injection seam came in PR #117 (103e18d) and the case `voice_live_dictation_fixture`
-      is in the Conversation mode item's (n), never run.
-- [ ] **Conversation mode (PR 2 of live voice, feat/voice-conversation): nothing run on
-      Windows.** Built and tested here under Wine and the native suite (4519 tests, 170
-      `wintest`) with no microphone, no working SAPI and no real audio device; live spec
-      §16 "Found at build time (PR 2)" says what each fact rests on. Each line is its own
-      check.
-      (a) Echo cancellation: what the effects manager reports on the maintainer's devices
-      (the two interface IIDs come from the windows-rs 0.58.0 metadata mirror, a wrong one
-      fails safe to half-duplex), the render-endpoint reference being set, and a reply on
-      speakers not transcribed back.
-      (b) Ducking: other apps' audio lowered during a conversation, with the Communications
-      setting at its default and at "Do nothing", and with a capture device that is not the
-      default communications device; whether Nutshell's own speech is lowered (the opt-out
-      `SetDuckingPreference` is built, never run).
-      (c) Cutting in on speakers and on a headset: a cough does not stop a reply; the key
-      stops speech and keeps the conversation; "carry on" and "say that again" are handled
-      locally; the detector numbers (12 dB margin, 15 dB impulse decay, 300 ms un-duck)
-      against real speech and real slams.
-      (d) Voices: the default on a PC with and without the English (UK) pack; which en-GB
-      voices are listed; the notice dialog; a OneCore voice speaking (the dedupe keeps the
-      SAPI token over a OneCore one of the same name, so this is only reached for a
-      OneCore-only voice).
-      (e) A Bluetooth headset in a conversation (the communications category may move it
-      to hands-free, with worse sound).
-      (f) A full conversation with the free-space question and its approval card: the mic
-      indicator off while the card waits; the round cap needing an on-screen approval after
-      voice turns; Alt+Tab and Settings pausing; Win+L; 3 minutes without a turn; the
-      self-report and the SAPI control.
-      (g) The SAPI speak path: word offsets, end of reply, purge latency, volume (duck)
-      mid-reply, SetVoice with a OneCore token, the notify event's reset mode.
-      (h) Task 13's Win32 routing, which no `wintest` links: the key and the mic button
-      starting and ending a conversation, Escape, the Send/Stop caption, the pause while a
-      dialog is open, lock, panel hide docked and floating, the mic pulse following the
-      level, `WM_ACTIVATEAPP` timing (the hint is passed from the message), the Settings
-      Test meter working while a conversation is paused by the dialog, and the draft cue
-      while typing in Listening.
-      (i) The Settings > Voice layout (`--ui-demo=settings-voice`: Mode, Pause, Windows
-      voice, wrapped notes, the dim "seconds" hint) at 100 %, 125 % and 200 %, and Play
-      sample (also: it does nothing after Enable voice and Conversation are ticked but not
-      yet saved).
-      (j) The push-to-talk key state after a lock during a batch dictation recording: the
-      next press starts a recording (the fix is `ptt_end_capture` in `post_step`).
-      (k) Half-duplex priming: user speech in the first 500 ms of a reply lifts the echo
-      estimate; how long a cut-in is blocked, and a reply jumping 10 dB louder cutting
-      with no user.
-      (l) `mingw32-make test` and `mingw32-make clean && mingw32-make release` on the
-      Windows box (newer gcc and MSYS2 headers; the copied echo cancellation declarations
-      are guarded by `#ifndef`).
-      (m) The SAPI self-report control (`--self-report-sapi`) reporting `sapi-control:
-      held` and both `sapi.dll` lines; under Wine it passes on the DLL lines with
-      `sapi-control: unavailable` (SetInterest and SetNotifyWin32Event return E_NOTIMPL).
-      (n) The two harness cases written and never parsed or run, `voice_live_dictation_fixture`
-      and `voice_conversation_card_fixture` (`97-voice.ps1`, ai tier, need
-      `nutshell-it.exe` from `make harness-exe` and `NUTSHELL_IT_STT_KEY` besides the model
-      key); likely first fixes: `GetNewClosure()` with the `$Exe` override, the
-      `SpeechAudioFormatInfo` overload, reading the Send button text, the mic click as
-      `WM_COMMAND`. The conversation case does not assert the command ran.
-      (o) Follow-ups noted in the build, not built: Play sample has no help entry [fixed in code in PR 3; hand check pending]; a
-      notice raised for a launch is lost if the conversation ends before the handler runs [fixed in code in PR 3; hand check pending];
-      the echo estimate's and detector's deferred minors are in the live spec §16.
-      (p) From the final whole-branch review (2026-11-25), not built, no code: keeping the
-      British-voice notice open for more than 30 s loses the held reply (the first reply of a
-      first conversation); the cheat sheet's width check skips the `SC_VOICE` rows and the
-      voice row is now much longer, so eyeball `--ui-demo=shortcuts`; `test_vspeak_long_reply`
-      checks chunk sizes only and cannot detect non-linear time; `test_vconv_win_off_mid_reply`
-      uses the fake ops table, so the real speech thread's join on voice off is a hand check.
-      The final review's fixes (a cut-in's turn, the watchdogs, an RDP or console disconnect
-      counting as a lock, the posted resume after a dialog, the key with focus outside the
-      panel, a changed chat, full volume after a cut-in) each want a Windows hand check too.
-      (q) Follow-ups from the re-review of those fixes, not built: a spoken reply longer than
-      10 minutes is cut silently by the Speaking watchdog ("continue" resumes it; refreshing
-      the clock on each spoken word would avoid it) [fixed in code in PR 3; hand check pending]; a Hearing or Ending watchdog expiry
-      restarts the 3-minute silence clock, against the rule that a failed turn must not, so
-      with uploads hanging a noisy room can keep a conversation alive [fixed in code in PR 3; hand check pending]; after a pause cuts an approval
-      announcement the header returns to "Working..." although a card waits, and the
-      announcement is not repeated; Settings is destroyed before its owner is re-enabled, so
-      Windows may activate another application for a moment and the conversation would show
-      "Paused ... in the background" until the user clicks back (unverified, hand check); the
-      note shown when an RDP or console disconnect ends recording still reads "Windows was
-      locked".
-      (r) From the two Opus reviews of the whole branch (2026-11-25), not built: Retry (and any
-      other send that does not go through `voice_send_pressed`) leaves a running conversation
-      Listening with the microphone open while the chat works, and its reply is not spoken
-      (spec 5.2 closes the capture while Working): it needs an "external send" event for the
-      controller (Listening to Working, capture closed, the reply baseline taken), not a
-      patch [fixed in code in PR 3; hand check pending]; Enter while a reply is being spoken stops the speech instead of sending the typed
-      text (Send shows Stop), against spec 5.1 "sent with Enter as normal": the maintainer
-      decides; `voice_audio_conv_end` and `voice_audio_conv_mode` go through `va_push_raw`,
-      which drops the command if `realloc` fails, so under memory exhaustion the glue believes
-      the capture closed while the device stays open (a close that cannot fail: a token field
-      under the queue lock) [fixed in code in PR 3; hand check pending]; the glue's event queue drops events past 24 silently, a `VCE_END`
-      included (not reachable today, at most about 3 per step) [fixed in code in PR 3; hand check pending]; hand checks: the ducking
-      opt-out is set on the default render session after the capture client is initialised
-      (Microsoft's guidance applies it to the communications stream's session before it
-      opens), so do other apps and the reply duck?; the speech thread's CPU during an idle
-      conversation (the SAPI notify event's reset mode); whether trimming the chat's message
-      list between a send and its reply can make the conversation skip the reply; the failed
-      post of a conversation turn (`va_post` now frees it) has no test, the seam cannot make
-      `PostMessage` fail.
-      (s) From the Opus re-review of those fixes (2026-11-25), not built: the "I couldn't
-      send that" phrase after a refused turn still restarts the 3-minute silence clock
-      (`on_sent` reaches Speaking through `enter_speaking`, which clears `local_speech`), so
-      with the chat full a noisy room keeps the microphone open; set `local_speech = 1` on
-      the refusal path [fixed in code in PR 3; hand check pending]. A local repeat that is paused and resumed also restarts it [fixed in code in PR 3; hand check pending].
-      `voice_echo.c:204` and `:208` compare tick counts without a wrap-safe subtraction (a
-      conversation spanning the 49.7-day wrap only) [fixed in code in PR 3; hand check pending].
-- [ ] **AI speech (PR 3 of live voice): nothing run on Windows.** Built and tested here under
-      Wine and the native suite with no real audio device and no live provider; the Mistral
-      capture (plan Task 0) was waived by the maintainer on 2026-11-26, so the parser, built
-      against the SDK shape with provisional fixtures, is first proven by these hand checks.
-      Each line is its own check.
-      (a) Mistral `voice_1787` and the other English (UK) voices: accent, time to the first
-      word, no gap or click between chunks, the duck, stop latency.
-      (b) Kokoro-FastAPI with `bf_emma`, and with no key.
-      (c) Shared, separate and rebound keys; the DPAPI blob and its binding.
-      (d) The passing fallback: Wi-Fi pulled mid-reply.
-      (e) The once-per-conversation note: a wrong key, a wrong model, a 22,050 Hz server.
-      (f) "Carry on" after a cut-in (R9).
-      (g) Headphones unplugged, and a default-device change.
-      (h) Echo cancellation with our render client, and whether our render session is ducked.
-      (i) The cost on Mistral's usage page.
-      (j) Play sample with unsaved values.
-      (k) The page at 100 %, 125 % and 200 %, with the privacy line and the reseeding.
-      (l) `mingw32-make test` and `mingw32-make clean && mingw32-make release` on the Windows
-      box.
-      (m) Retry during a conversation.
-      (n) A hung upload ending the conversation at its deadline.
-      (o) The real WASAPI render path (Initialize, GetBuffer, padding, PLAY_DONE) has run
-      nowhere: under Wine `test_voice_render_real_wine` gets VAE_NO_DEVICE.
-      (p) On Windows, `test_ai_stream_ex_cancel_hang` and `test_voice_ais_quit_while_server_hangs`
-      must pass (they skip under Wine); for the latter only `VRES_SPEECH_REQ == 0`
-      discriminates.
-      (q) Inspection item: R36's order in `src/ui/voice_win.c`, `voice_ais_quit_all(3000)`
-      before `voice_audio_stop` at both call sites (the only two); `voice_win.c` is not in the
-      wintest build.
-      (r) A conversation started with a held-only legacy command card on screen (every entry
-      APPROVE_BLOCKED; `cmd_batch_finished` counts BLOCKED as finished,
-      `cmd_batch.c:133-139`, so `busy_of` is 0 and the start is allowed): raise the ceiling
-      (`apply_policy_change` -> `chat_approval_unblock_all`, `ai_chat_status.c:56-59`), click
-      Run (`ai_chat.c:1002-1030`), and `ai_chat_send_continue_message`
-      (`ai_chat_send.c:739-771`) launches a turn the conversation never sees; it stays in
-      Listening and the reply is not spoken. Should: Working on the launch, or a held-only
-      card blocks the start. Follow-up.
-      (s) A failed Play sample with a wrong key shows `Could not play the sample: the speech
-      provider refused the key (HTTP 401)` in the note under the meter (v1.3.1).
-      (t) The speech-to-text upload now refuses redirects ("Redirect refused (HTTP n)"): check
-      each built-in provider live.
-      (u) A short one-sentence reply right after the PC wakes or the output device changes: the
-      reply must be heard before the header returns to Listening, and Stop must still stop it.
-      The done guard (`src/ui/voice_aispeech_win.c:797-826`) is armed at the worker's exit
-      whether or not playback has begun, and does not flush; a render endpoint that takes more
-      than 2 s to open would post `VTT_DONE` first. Cannot happen under Wine. Follow-up if
-      seen: re-arm while audio is queued, flush when the guard ends a reply.
-      (v) Save Settings with a Custom speech URL near 248 bytes and a long key: the save must
-      succeed. The bound-key blob is about 1,019 of `CFG_BLOB_MAX` 1,024 at maximum lengths
-      (`src/config/loader.c:347-365`); a real DPAPI blob one block larger would abort the whole
-      save.
-      (w) If Mistral answers `response_format: "wav"` with raw PCM in its first delta, the first
-      reply gives "AI speech is off for this conversation: unsupported audio format" (before
-      v1.3.1 every reply failed in passing). That is the capture's question (R25) answered by
-      ear: report it and the fix is the `pcm` path.
-- [ ] Live dictation follow-ups (PR #112, parked minors; nothing run on Windows): an error
+- [ ] **Conversation mode follow-ups** (partly closed by #174: the checks were run on 2026-12-23,
+      `v1.2.99-voice-conversation.md`; speakers, headsets and a named voice are left,
+      `your-checks.md` 5, 10 and 11). Not built: Enter while a reply is being spoken stops the
+      speech and does not send the typed text, against spec 5.1 (seen on Windows, `v1.2.99` 15:
+      the maintainer decides); after a pause cuts an approval announcement the header returns to
+      "Working..." although a card waits, and the announcement is not repeated; the note after a
+      remote-desktop or console disconnect still reads "Windows was locked"; the echo estimate's
+      and detector's deferred minors (live spec §16). Test gaps: the cheat sheet's width check
+      skips the `SC_VOICE` rows; `test_vspeak_long_reply` checks chunk sizes only;
+      `test_vconv_win_off_mid_reply` uses a fake speech table; the failed post of a turn has no
+      test.
+- [ ] **AI speech follow-ups** (partly closed by #174: `v1.3.1-voice-ai-speech.md` was run on
+      2026-12-23 against a stand-in written here, which proves little about Mistral's real
+      stream; real voices, devices and cost are `your-checks.md` 9 to 12).
+      (r) Seen on Windows (`v1.3.1` 24): a conversation started while a held-only legacy command
+      card is on screen (every entry APPROVE_BLOCKED, so `cmd_batch_finished` counts it as
+      finished) never sees the turn launched by raising the ceiling and pressing Run; it stays
+      in Listening and the reply is not spoken. Should: Working on the launch, or a held-only
+      card blocks the start.
+      (u) If a short reply right after the PC wakes is not heard (`v1.3.1` 20): the done guard in
+      `src/ui/voice_aispeech_win.c` is armed at the worker's exit whether or not playback has
+      begun. Re-arm while audio is queued, flush when the guard ends a reply.
+      (w) If Mistral answers `response_format: "wav"` with raw PCM, the first reply gives "AI
+      speech is off for this conversation: unsupported audio format"; the fix is the `pcm` path
+      (`v1.3.1` 1).
+      (q) To inspect: `voice_ais_quit_all(3000)` before `voice_audio_stop` at both call sites in
+      `src/ui/voice_win.c`, which is not in the wintest build.
+- [ ] Live dictation follow-ups (PR #112, parked minors): an error
       followed by a ready timeout gives two chat lines; a READY and the 10 s timeout landing
       at the same moment shows "stopped" instead of "unavailable"; teardown can stall the UI
       for up to 1 s if slow; the box-changed check is skipped for the fallback and Escape
-      writes (typing is locked then); Shift+Insert is caught as "box changed" (a hand
-      check); messages queued when the window is destroyed are not wiped; the glue has no
+      writes (typing is locked then); messages queued when the window is destroyed are not wiped; the glue has no
       automated test, so only the hand checks cover it. From PR #108, not built: the live
       level bar under the input; Gemini's default model `gemini-2.5-flash` is unconfirmed
       on Google's page.
-- [ ] **Read aloud: nothing run on Windows** (v1.3.8; the checks are in
-      `docs/test-log/v1.3.8-voice-read-aloud.md`).
-- [ ] After a rebuild of the chat list (tab switch, undock/redock), Nutshell's own continue
-      notes (`nutshell_note` USER messages, e.g. "The commands above have been executed..."
-      and "NOTE: N command(s) were NOT run because...") are drawn as ordinary user bubbles, as
-      if the user typed them, one per `[EXEC]` round; live they add no row. Found during the
-      read-aloud final review (2026-11-29); proposed: hide `nutshell_note` rows in
-      `chat_rebuild_replay`'s output, keeping the field read-aloud now carries.
 - [ ] Read aloud follow-ups, not built: the reader is never tested against the real speech
       engines (the Wine fixtures in `test_voice_tts_win.c`/`test_voice_aispeech_win.c` are
       static; about 100 lines to share); a Windows voice that never reports ready leaves the
       button on Stop with no time-out (unverified); with Voice saved on in the config, the
       `--ui-demo` buttons are live (the maintainer may want demo states to refuse a press).
-- [ ] **The notice move (feat/notice-msgboxes, 2026-11-23), harness cases changed and
-      unrun** (no `pwsh` on `automaton`): `ai_panel_docks_with_key` and
-      `ai_panel_opens_without_key` (20-ai.ps1) now look for a `#32770` or a
-      `Nutshell_Notice` when asserting no dialog appeared; the telnet cases
-      `telnet_port_refused_reports_in_tab` and `ssh_password_box_cancel_reports_in_tab`
-      (85-telnet.ps1) only had wording changed, their
-      title match still holds; `NutshellIT.psm1`'s class comment and README's
-      `Wait-NutshellDialog` row mention `Nutshell_Notice`. Run the `gate` tier on Windows.
-- [ ] **Windows hand check of the 19 notices** (the notice move, feat/notice-msgboxes): Close
-      Tab, Tab Limit, Reconnect, Debug Log Folder (two), Session Not Found, Connection
-      Error, Edit, Delete, Save, Connect (Session Manager), Open Log Folder, Refresh Models
-      (four), the two open-folder refusals and Save Error (AI panel). For each: the right
-      owner (centred on it, the owner disabled while it is up), the tone (icon and accent),
-      the text unchanged and not clipped on four themes, Enter and Escape both close it,
-      focus returns to the owner. The docked AI panel's Save Error notice must disable the
-      main window, not only the panel.
-- [ ] **Notice alert sound and activation, on Windows** (the notice move, PR #107; Wine
-      shows neither): each notice plays the system sound for its tone (information or
-      warning, as `MessageBox` did) once, launch notices included; and closing a notice
-      leaves Nutshell in front, not another application, both for a single notice and for
-      two nested ones (e.g. two tabs failing at once). Also: a notice raised while the main
-      window is minimized appears centred on its restored position, with a taskbar on the
-      top or left edge.
 - [ ] SSH: a resize during the connect (maintainer's issue mark, 2026-11-25) is fixed in
       v1.3.4: the current size is sent when the channel is adopted, and the poll keeps the
       remote pty at the terminal's size, so a request that got EAGAIN is finished and never
       lost. Left: the harness case that resizes mid-connect and reads `stty size` is not
-      written (no existing case gives the pattern); the hand check is in
-      `docs/test-log/v1.3.4-session-io.md`.
+      written (no existing case gives the pattern); the hand check
+      passed on 2026-12-23 (`done/v1.3.4-session-io.md` 1).
 - [ ] Thinking row follow-ups (PR #96; the spec's "Flagged to the maintainer", to confirm):
       under Automatic a click on a streaming row goes extended to open (the next mode in
       the cycle; compact to open before 2026-11-21), so hiding the text takes two clicks; Save under Automatic never includes
@@ -1156,8 +905,6 @@ Open, in priority order:
       the four v1.2.74 review leftovers (a font left selected in one header paint path, the
       status dot's size written twice, the rounds note's spare row, two "web_fetch is off"
       rows in one round).
-- [ ] Terminal escapes: replay `mc` against tmux as vim, htop and less were (PR #128; mc is not
-      installed on `automaton`). ED 3 (erase scrollback) is handled since v1.3.14 (setting "Let clear erase the scrollback").
 - [ ] Settings follow-ups (PR #93 and its spec's non-goals): a generated README settings
       block (*reported*); ~~the automatic log opened at connect (`open_session_log`) still
       fails silently~~ done (small batch 2026-12-05: a line on the tab's screen and a debug
@@ -1169,44 +916,24 @@ Open, in priority order:
       measured 14 ms at 10,000 lines and 66 ms at 50,000 for 200 columns); a user-supplied
       issue log can hold a typed secret, so `term.rx`/`term.key` payloads are never printed
       and tests use synthetic text.
-- [ ] Rebuild the vcpkg OpenSSL with no-autoload-config no-engine (security review 2026-12-05 H3; the startup call is the interim fix).
+- [ ] Rebuild the vcpkg OpenSSL with no-autoload-config no-engine (security review 2026-12-05 H3; the startup call is the interim fix). Since v1.3.32 the exe links MSYS2's OpenSSL, not vcpkg's, so this waits for the ruling on where the exe is built (retrospective 2026-12-24, P-d). MSYS2's names `/mingw64/etc/ssl` as its config folder (`openssl version -d`), so the comment in `src/main.c` that names `/etc/ssl` is out of date; the startup call covers either.
 - [ ] The local shell's pipe write (`local_pty_write`) is blocking and can stall the UI thread when the child stops reading (found in the v1.3.14 plan; not reproduced).
-- [ ] Telnet follow-ups (PR #81): `tests/integration/cases/85-telnet.ps1` (five cases) has
-      never been parsed or run -- no `pwsh` on `automaton`, so the Windows box is the first
-      place it can run (`-Only telnet_autologin_never_logs_password,...`); a stray `IAC SB`
+- [ ] Telnet follow-ups (PR #81): ~~`85-telnet.ps1` has never been run~~ its five cases pass on
+      Windows (`harness.md` 9); a stray `IAC SB`
       with no `IAC SE` swallows later output (PuTTY does the same) -- DONE: abandoned
       after `TN_SB_LIMIT` bytes (small batch 2026-12-05); the minor test gaps in
       #81's final review. From PR #80: no Wine test separates "mask after every edit
       message" from a message whitelist.
 - [ ] Top-anchored reflow for ConPTY sessions (v1.3.13, branch feat/conpty-anchor,
-      spec `2026-12-05-conpty-anchor-design.md`): built; the Windows checks are
-      pending in `docs/test-log/v1.3.13-conpty-anchor.md`. Open: Win32-OpenSSH without
+      spec `2026-12-05-conpty-anchor-design.md`): built, and its checks pass on
+      Windows but for a Windows SSH server (`your-checks.md` 15). Since #174 a local shell takes
+      a new size only when the shell is sent it; SSH is unchanged, so SSH to a Windows host may
+      still repeat lines in the scrollback after fast resizes. Open: Win32-OpenSSH without
       ConPTY (`ssh-shellhost`) is unmeasured, Auto picks top for it too and Off is the
       escape hatch (spec 13.4); the cursor-pushed-out case is unprobed (spec 3.3).
-- [ ] Harness cases on `main`: `resize_applies_to_inactive_tab` fails on every run
-      (since v1.2.13); `ctrl_w_reaches_shell_and_shift_closes_tab` failed the v1.2.36 and
-      v1.2.37 gate runs and passed the v1.2.41 one, so it is intermittent -- both are
-      tab-switch cases; investigate together (tab B never reports its grid). Not run
-      since, as far as the log shows: PR #76's four gate cases, the telnet cases and
-      `settings_help_tool_count` (see their own items), `ui_gallery` since the PR #92 token
-      changes, and its states added since: `runlist` (PR #94), `thinking-compact` and
-      `thinking-open` (PR #96), `thinking-extended` (PR #101). The list-view `wintest` cases
-      added since PR #93 (the `test_chat_select_win_thinking_*` cases, six of them after
-      PR #101's `extended_box` and `mode_change_holds_reader_place`, and
-      `test_settings_label_win_labels_fit_column`) have no recorded run on Windows, only
-      under Wine.
-- [ ] Harness work found unrun at the 2026-12-05 retrospective (no `pwsh` on `automaton`):
-      no case was written for the chords added in v1.3.5 (Ctrl+Tab, Ctrl+Shift+Tab, Ctrl+0,
-      the main-window chords forwarded from the AI panel; PR #129); PR #140's new cases
-      `local_resize_keeps_history`, `ssh_anchor_follows_profile` and
-      `ssh_anchor_follows_profile_on` have never been parsed or run. PR #148 (v1.3.18) changed
-      `LAUNCH-2` and `LAUNCH-3` again (they expect the Session Manager on a no-config launch
-      and cancel it); not run.
-- [ ] `mingw32-make test` on the Windows box, on the newest build (v1.3.30 at the 2026-12-13
-      retrospective). Asked for by PR #138 (v1.3.14: MSYS2's newer gcc warns where the
-      cross-compiler does not, e.g. `-Wformat-truncation`) and PR #144 (v1.3.15: test temp
-      names use `_getpid` under `_WIN32`); PR #147's Makefile fix for Ubuntu 26.04 left the
-      MSYS2 path (gcc 15, UCRT) unchanged and unproven.
+- [ ] No harness case was written for the chords added in v1.3.5 (Ctrl+Tab, Ctrl+Shift+Tab,
+      Ctrl+0, the main-window chords forwarded from the AI panel; PR #129); the hand checks pass
+      (`done/v1.3.5-shortcuts.md`). The rest of this item, cases never run, closed by #174.
 - [ ] Mouse reporting: a drag past column 223 (the X10 encoding's limit) was accepted
       untested by the maintainer (PR #136).
 - [ ] Review and critique the whole repository, security first (maintainer's request,
@@ -1243,7 +970,7 @@ Open, in priority order:
       test input (it stays tied to this item: no eol rule converts them today). (Untracking `build/win/nutshell.exe` is off the list: the gate
       now relies on the committed exe being built from `APP_VERSION`.)
 - [ ] Harness batches B (sessions, auth, host key, connection), C (terminal, clipboard,
-      settings), D (AI extras) — 31 cases planned; the suite has since grown to 94 cases, so reconcile the plan with what exists first; `bvtuser` exists on tompi for auth cases.
+      settings), D (AI extras) — 31 cases planned; the suite has since grown to 96 gate cases, so reconcile the plan with what exists first; `bvtuser` exists on tompi for auth cases.
       Manual runs only now; still worth having for release checks.
 - [ ] Security audit follow-ups (`2026-09-09-security-audit.md`, kept local; C2 and H2
       landed in PR #24, H3/H4 in PR #54, H5/H6 in v1.2.14 -- DPAPI with the config
@@ -1309,10 +1036,6 @@ Open, in priority order:
       tab that takes a partial paint waits for the next full invalidate from elsewhere
       (as before); and `rcPaint` is the update region's bounding box, which the per-row
       shadow poisoning now makes harmless.
-- [ ] SSH to a Windows host (Win32-OpenSSH runs the remote shell under a server-side ConPTY)
-      shows the same full-viewport repaints after a resize as the local shell. The top-anchored
-      reflow of `2026-10-18-conpty-resize-anchor-design.md` is per session: offer it as a
-      profile option, or switch to it when platform detection says Windows.
 - [ ] Wide characters, phase 2 (v1.3.19 draws wide pairs and combining marks; hand checks in
       `docs/test-log/v1.3.19-wide-characters.md`): ZWJ sequences (a family emoji) and VS16 clusters
       are still one cell per codepoint with the joiner attached as a mark, so such a cluster is
@@ -1322,11 +1045,8 @@ Open, in priority order:
 - [ ] The IME: typed characters reach the host as UTF-8 since v1.3.16 (PR #145, 426b715; Alt
       with a non-Latin key sends ESC and UTF-8, dd8d7b0), and IME text arrives through
       `DefWindowProcW` as `WM_CHAR`s. Left: no `WM_IME_*` handling and no composition-window
-      positioning (spec section 3 of `2026-12-05-wide-characters-design.md`). Test-log item 6 of
-      `docs/test-log/v1.3.19-wide-characters.md` records what arrives.
-- [ ] CJK fallback font: Cascadia Mono and Consolas have no CJK glyphs and the only fallback
-      is "Segoe UI Symbol". Whether a CJK fallback is needed is decided by test-log item 1 of
-      `docs/test-log/v1.3.19-wide-characters.md`.
+      positioning (spec section 3 of `2026-12-05-wide-characters-design.md`). Typing with a real input method
+      is `your-checks.md` 16.
 - [ ] Combining-mark store, accepted and bounded (final review of the wide-character
       branch, 2026-12-05): `find` in `src/term/term_wide.c` (lines 75-80) is a linear scan
       of a row's entries, and a hostile mark load costs about 4.6x the cell memory with
@@ -1356,22 +1076,18 @@ Open, in priority order:
       (d) `AiMessage` still holds 16 KB inline per slot; a heap-content refactor (parked Task 1
       Minor 6). (e) Inside tmux `run_command`'s capture on the alternate screen returns the whole
       visible screen (status bar, other panes, only the last screenful of a long output).
-- [ ] Mouse reporting (v1.3.11, PR #135; hand checks passed on Windows 2026-12-05, `docs/test-log/done/v1.3.11-mouse-reporting.md`, the local shell included; the `91-mouse.ps1` harness cases have never run), follow-ups from the reviews: ~~the wheel on a dead tab ... sends arrow keys~~, ~~`alt_tap_mouse_press` not called for `WM_RBUTTONDBLCLK`~~, ~~a clamped release stores the unclamped `last_col`~~, ~~`hwheel_accum` not per session~~, ~~the splitter's `SetCapture` unguarded~~ all done (small batch 2026-12-05); still open: the build/route/report block repeats in five handlers (a helper would do); ~~a colon sub-parameter in a private-mode request is applied as its own mode~~ not so: the parser drops any non-SGR CSI with a sub-parameter, pinned by a test (PR #154, 4e96c3a); ~~test gaps (two held buttons in motion, default-encoding modifier release and motion, utf8/urxvt cleared by ESC c, `Terminal.mouse` after `term_init`, a mislabelled Shift test)~~ done (small batch 2026-12-05); ~~the ConPTY probe's digit accumulator can overflow on absurd input~~ done (PR #154, 8be5c84); `91-mouse.ps1` case (c) needs a positive click after the Shift click, (b) exactly-once checks.
+- [ ] Mouse reporting (v1.3.11, PR #135; hand checks passed on Windows 2026-12-05, `docs/test-log/done/v1.3.11-mouse-reporting.md`, the local shell included; the `91-mouse.ps1` harness cases pass in the gate tier since 2026-12-23), follow-ups from the reviews: ~~the wheel on a dead tab ... sends arrow keys~~, ~~`alt_tap_mouse_press` not called for `WM_RBUTTONDBLCLK`~~, ~~a clamped release stores the unclamped `last_col`~~, ~~`hwheel_accum` not per session~~, ~~the splitter's `SetCapture` unguarded~~ all done (small batch 2026-12-05); still open: the build/route/report block repeats in five handlers (a helper would do); ~~a colon sub-parameter in a private-mode request is applied as its own mode~~ not so: the parser drops any non-SGR CSI with a sub-parameter, pinned by a test (PR #154, 4e96c3a); ~~test gaps (two held buttons in motion, default-encoding modifier release and motion, utf8/urxvt cleared by ESC c, `Terminal.mouse` after `term_init`, a mislabelled Shift test)~~ done (small batch 2026-12-05); ~~the ConPTY probe's digit accumulator can overflow on absurd input~~ done (PR #154, 8be5c84); `91-mouse.ps1` case (c) needs a positive click after the Shift click, (b) exactly-once checks.
 - [ ] Security review of 2026-12-05, remaining items (H1, H2, M4, M1, M3, L6 and M2's ranges are closed, see Done; H3 openssl.cnf and H7/H8 window messages are tracked in the review report on the maintainer's machine, `~/nutshell-security-review-2026-12-05.md`): **M2, the rest**: check the address WinHTTP actually connected to (`WINHTTP_OPTION_CONNECTION_INFO` after `WinHttpReceiveResponse`) and fail closed when it is internal, which covers rebinding; with a proxy in use, no unattended fetch (`ai_tool_web_fetch.c` still names rebinding an accepted risk); **L1** custom window messages trust ids and pointers from the queue; **L2** `read_debug_log` is `TOOL_SAFE` and reads every session's log; **L3** the manifest has no `trustInfo`/`requestedExecutionLevel`; **L4** the shipped binary's hardening flags; **L5** libssh2's default algorithm lists include legacy choices; **L7** the `web_fetch` approval row still hides the query string (`net_url_display_marked`; the Details show it); **L8** a REPL prompt ending in `>`, `$`, `#` or `%` counts as a shell prompt, so a queued command can be typed into a REPL.
 - [ ] Classifier gaps found by the 2026-12-12 Fable checks and the bash oracle (the same on `main`, not loosenings): `$((N=7))` is never read as an assignment (2,650 of the oracle's 46,406 assigning lines; fix idea: treat `$((` like `$[`); `let N=7` and `read N` are UNKNOWN; `eval echo $_` and `eval echo $x` are READ (`echo '$(reboot)'; eval echo $_` is 0:1); `{ eval x; }`, `! eval`, `builtin eval`, `trap '...' DEBUG`, `. <(...)` and, on LINUX, `( ... )` and `if`/`for`/`while` bodies are UNKNOWN whatever the payload; arithmetic assignment without `${` or `$[` (`echo $(( N=7 ))`, `let 'N=7'`, `[[ 'N=7' -eq 0 ]]`) is UNKNOWN; 5 of 12,000 sampled `ps` lines print the environment under procps 4.0.4 and are unmarked (`ps -eT -k comm`, `ps -O -t -Te`, `ps -ewf -Te -u -1`); 100 KB of unclosed `${a[` takes about 1.4 s per classification (nothing measurable at the product's 1,023-byte cap).
 - [ ] Classifier, earlier residuals still open: quadratic time at 100 KB, `--exclude-from` and `--ignore-file` with a UNC path, `cat /etc/!(passwd)`, `${x@P}`, arithmetic evaluating a variable's value (`y='N=5'; echo ${a[y]}`), zsh `%1$n`, the newline separator. A command with a newline is unreachable while the approval queue refuses control characters.
-
 - [ ] Remove the OpenAI speech row after 2027-01-06, when OpenAI shuts down `gpt-4o-mini-tts` (spec `2026-12-05-tts-providers-design.md` §12 Q1, §13).
 - [ ] A list reply holding any string over 8,191 bytes is unreadable as a whole (the `json_parse` limit).
 - [ ] Widen the speech key (`tts_api_key`, 255 bytes) if a MiniMax key over 255 characters is seen.
 - [ ] MiniMax code 1013 is classed BUSY by ruling, unconfirmed (it is not on MiniMax's error page).
-- [ ] Wine skips `test_voice_lists_fetch_cancel`; the cancel is a Windows check.
-- [ ] Windows checks for TTS providers Part A: the first real call per provider, Mistral after the upgrade, the Voice page's look and the clear-text warning, all in `docs/test-log/v1.3.22-tts-providers-a.md`.
 
 Process (CLAUDE.md): hand off wherever possible; Opus orchestrates a multi-step
 package and reviews diffs, Sonnet writes code and tests, the main session keeps the
-decisions and reads the diff in full; `gh pr merge N --merge --auto` merges at once
-when the PR is mergeable and only `Version bump` and `Native tests` are required
-(CodeQL, `Sanitizers`, `Lint` and `Fuzz` are not), so `gh pr checks N --watch` until every check is green first. Run the harness tier a change touches by hand first. "Create a checkpoint" = compact this
+decisions and reads the diff in full; a pull request is merged when all seven checks are
+green on its head, never with `--auto` (CLAUDE.md). Run the harness tier a change touches by hand first. "Create a checkpoint" = compact this
 list, compact memory, delete temp files and worktrees, leave the tree ready for a new
 session.
