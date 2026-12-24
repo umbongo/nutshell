@@ -265,8 +265,9 @@ settings tool's table).
   voice work: a backup branch is named `v` + the version on `main`.
   `v1.3.11` is a branch only, at `b653373` (merge of PR #136, the docs
   after PR #135's mouse reporting), the long-term backup asked for on
-  2026-12-05. `v1.3.46` is a branch only, at `4a25afee` (merge of PR #178,
-  the white flash at start-up), the long-term backup asked for on 2026-12-24.
+  2026-12-05. `v1.3.46` is both a branch and a release tag, at `4a25afee`
+  (merge of PR #178, the white flash at start-up), the long-term backup asked
+  for on 2026-12-24; name it in full (`refs/heads/v1.3.46`, `refs/tags/v1.3.46`).
 - `main` was the redesign branch `ui-polish`, renamed on 2026-09-07. The
   pre-redesign main lives on as branch **and** tag `v1.0.76`. `v1.1.21` is
   also both a branch and a tag; the branch is fully contained in `main`.
