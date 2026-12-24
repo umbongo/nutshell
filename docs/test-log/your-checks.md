@@ -81,7 +81,8 @@ you do not have. Tell a session what you saw and it fills in the logs.
 
 19. Say yes and a session closes them: the font on a 350% screen
     (`v1.3.15-small-fixes.md` 6), and Process Monitor watching that Nutshell
-    never reads `C:\etc\ssl\openssl.cnf` (`v1.3.15-small-fixes.md` 4).
+    never reads `C:\etc\ssl\openssl.cnf` (`v1.3.15-small-fixes.md` 4; since
+    v1.3.32 the exe's OpenSSL names `\mingw64\etc\ssl` instead).
 
 ## Where each one comes from
 

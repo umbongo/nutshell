@@ -1,20 +1,25 @@
 # Windows test log
 
-This folder lists what still has to be tested by hand on Windows. The exe is
-built on Linux (`automaton`). The last build run on Windows is v1.3.11
-(2026-12-05), for its own mouse checks only; older builds' logs remain open.
-Wine runs the automated tests there, but it cannot show a real microphone,
-real speakers, the Windows 11 title bar, sound, DPI changes or a real
-provider.
+This folder lists what still has to be tested by hand on Windows, and what was
+found. The exe has been built on the maintainer's Windows PC since v1.3.32
+(2026-12-20). On 2026-12-23 a Claude session ran every open check it could, on
+v1.3.42 and v1.3.43. **What is left for the maintainer is one list,
+`your-checks.md`**; it names the log and check behind each line.
 
-When the maintainer says "I'm ready to test", a Claude session reads these
-files and walks through them one group at a time. Each check should take a
-minute or two and be judged by eye or ear.
+A session runs the checks it can itself, before the merge where possible, with
+a scratch copy of the exe and its own config (maintainer, 2026-12-22). A check
+that needs a person, a real key or a device goes into `your-checks.md` and does
+not hold up the merge. A result that used a stand-in (a posted key, a sound file
+as the microphone, a scripted server) says so in its Result line.
+
+When the maintainer says "I'm ready to test", a Claude session starts from
+`your-checks.md`, reads the logs it names and walks through them one group at a time. Each check
+should take a minute or two and be judged by eye or ear.
 
 ## One file per build
 
 A code pull request adds one file here, named `vX.Y.Z-<topic>.md`, for the
-checks only a person on Windows can make. Only what no automated suite
+checks only a run on Windows can make. Only what no automated suite
 (`make test`, `wintest`, `selftest-wine`, the hosted checks) can reach goes
 in: what Wine does not show (Win32 windows and dialogs, DPI, the title bar,
 sound, audio devices, speech, cancelling a blocked WinHTTP call), a real
@@ -95,6 +100,9 @@ firewall. Terminal checks use a Linux host or the local shell.
 `your-checks.md` is the maintainer's own short list: the checks a session has
 tried and could not settle without a person. A session runs what it can first,
 adds only what is left to that list, and takes a line off once it is answered.
+A new line takes the next free number and names its log and check in the table at
+the end; numbers are never reused, so the table stays right. The result itself
+goes in the version's log.
 
 List the folder: every `v*.md` file here is a build with open checks, and a
 higher version is a newer build. `older-backlog.md` and `harness.md` come

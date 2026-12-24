@@ -51,11 +51,16 @@ answer and never triggers a retrospective (my rule of 2026-11-21).
 The Makefile's default path: `x86_64-w64-mingw32-gcc` with the vcpkg libs at `~/vcpkg/`. Only on `automaton` (`hostname`): a cloud Linux session has no MinGW, and its `make clean` would delete the tracked `build/win/nutshell.exe`, so it runs `make test` only. On any host, a `make release` that fails after `make clean` leaves the exe deleted: `git restore build/win/nutshell.exe` before committing anything.
 
 - Commands: `make clean && make release`, `make test` (native gcc; it uses the libssh2 stub when no real libssh2 is installed), and `WINEPREFIX="$PWD/build/wineprefix" xvfb-run -a make wintest` to run the Win32-only harness under Wine (`WIN_ONLY_TESTS` and `WIN_TEST_SRCS` in the Makefile: icons, ConPTY, Win32 drawing, telnet socket I/O and more). The worktree's own prefix (the one `make selftest-wine` already uses; about 690 MB, made on the first run) lets worktrees run Wine at the same time; a bare `xvfb-run -a make wintest` uses the shared `~/.wine`, where two runs collide. If Wine reports that no driver could be loaded, a stale wineserver is the usual cause: `WINEPREFIX="$PWD/build/wineprefix" wineserver -k` clears it for that prefix only; in `~/.wine` it kills every Wine process there, so first check `pgrep -a wine` shows no run another session started.
-- Libraries: `vcpkg.json` at the repo root names the three (libssh2, openssl, zlib) and pins `builtin-baseline` to the vcpkg commit the committed exe is built with. The Makefile does not read it: it keeps using the classic `~/vcpkg/installed/x64-mingw-gcc-static` directory. A new machine checks out that vcpkg commit, adds the `x64-mingw-gcc-static` triplet (a MinGW triplet, not in vcpkg itself), and runs `~/vcpkg/vcpkg install --x-manifest-root=. --x-install-root=$HOME/vcpkg/installed --triplet x64-mingw-gcc-static --host-triplet x64-linux --overlay-triplets=$HOME/vcpkg/custom-triplets`.
+- Libraries: `vcpkg.json` at the repo root names the three (libssh2, openssl, zlib) and pins `builtin-baseline` to the vcpkg commit that exes built on `automaton` use (the committed exe up to v1.3.31; since then it is built on Windows, below). The Makefile does not read it: it keeps using the classic `~/vcpkg/installed/x64-mingw-gcc-static` directory. A new machine checks out that vcpkg commit, adds the `x64-mingw-gcc-static` triplet (a MinGW triplet, not in vcpkg itself), and runs `~/vcpkg/vcpkg install --x-manifest-root=. --x-install-root=$HOME/vcpkg/installed --triplet x64-mingw-gcc-static --host-triplet x64-linux --overlay-triplets=$HOME/vcpkg/custom-triplets`.
 
 ### Building on Windows (MSYS2 MINGW64)
 
 The Makefile detects a Windows host (`OS=Windows_NT`) and switches to the pacman-installed libs, `-lz`, static linking, and `windres`.
+The committed exe has been built here since v1.3.32 (2026-12-20). Its libraries
+are whatever pacman has installed, not the `vcpkg.json` pins: the move took
+OpenSSL from 3.6.1 to 4.1.1 and zlib from 1.3.1 to 1.4. On either machine, run
+the built exe with `-v`, compare it with the versions in `MEMORY.md` ("The
+Windows box"), and name any that changed in the pull request body and there.
 
 - One-time setup: `pacman -S mingw-w64-x86_64-make mingw-w64-x86_64-libssh2 mingw-w64-x86_64-openssl mingw-w64-x86_64-zlib mingw-w64-x86_64-upx mingw-w64-x86_64-gdb`
 - PATH must have `C:\msys64\mingw64\bin` before `C:\msys64\usr\bin`.
@@ -325,17 +330,20 @@ Both run on every push to a pull request, so the flow is simply:
 git switch -c my-change && git push -u origin my-change
 gh pr create --draft            # work in a draft until the change is done
 gh pr ready N
-gh pr checks N --watch          # every check green, CodeQL included
-gh pr merge N --merge --auto    # merges at once when the PR is mergeable
+gh pr checks N --watch          # until all seven below are green
+gh pr view N --json headRefOid,statusCheckRollup
+gh pr merge N --merge --match-head-commit <sha>   # <sha>: the head just checked
 ```
 
-`gh pr ready` before `gh pr merge --auto`, in that order — auto-merge cannot be
-enabled while a pull request is still a draft. `gh pr merge --auto` merges at
-once when the pull request is already mergeable, and CodeQL's `analyze` is not
-required, so run `gh pr checks N --watch` until every check is green before
-merging (on 2026-09-23 PR #44 was merged with `analyze` red and `main` did not
-build; `Native tests` now catches that, CodeQL findings it does not). Never
-push to `main` directly; never merge a red check.
+**Never `gh pr merge --auto`** (my rule of 2026-12-20: "dont auto merge, merge
+once the all the checks pass"). Auto-merge waits only for the two required
+checks: PR #164 merged 16 seconds after it was enabled, before CodeQL's
+`analyze` had finished. Wait for all seven on the latest commit (`Version
+bump`, `Native tests`, `analyze`, `CodeQL`, `Sanitizers`, `Lint`, `Fuzz`; count
+them, since `CodeQL` appears only once `analyze` ends), then merge that commit
+(on 2026-09-23 PR #44 was merged with `analyze` red and `main` did not build;
+`Native tests` now catches that, CodeQL findings it does not).
+Never push to `main` directly; never merge a red check.
 
 **Merge a pull request as soon as it is ready; do not wait for my go-ahead**
 (my rule of 2026-11-28: "Always merge when ready". It replaces the per-merge
@@ -349,7 +357,7 @@ still needs my word.
 **Keep the Windows test log** (same rule: "keep a log of what needs to be
 tested that you can guide me on when I say I'm ready to test"). A pull
 request that changes `src/` adds a file `docs/test-log/vX.Y.Z-<topic>.md`
-for the checks only a person on Windows can make, and only those (my rule of
+for the checks only a run on Windows can make, and only those (my rule of
 2026-12-05: "I dont want to run manual tests if i can avoid it"). A check
 belongs there when no automated suite (`make test`, `wintest`,
 `selftest-wine`, the hosted checks) can reach it: what Wine does not show
@@ -358,13 +366,27 @@ cancelling a blocked WinHTTP call), a real server, device or provider, or how
 something looks and feels. Nothing the automated tests already prove goes in.
 A change they cover exactly adds no file, and its pull request body says so in
 one line. Each check says what to do, what to expect and what to note if it
-fails (the format is in `docs/test-log/README.md`). When I say I am ready to
-test, take me through the open files one group at a time, newest build first,
-record each result in the file, and move a file whose checks are all settled
-to `docs/test-log/done/`. When I confirm that everyday use has shown a check's
-behaviour, record it as passed through use, quoting what I said, without a
-test session; a check an automated test proves exactly is closed as not
-needed, naming the test.
+fails (the format is in `docs/test-log/README.md`).
+
+**Run the checks yourself first** (my rule of 2026-12-22: "always try to run
+the checks yourself. for the ones that you need be to check, merge it first and
+then ask me to check it in the new version. sometimes i cant check it
+immediately so keep a log of what i need to manually check"). A session on the
+Windows box runs every check it can on the exe it has just built, with a scratch
+copy and its own config, never mine, and commits the exe and the results
+together. A check that fails is a fault to fix before the merge. What needs my
+hands, ears, keys or devices does not hold up the merge: its line goes in
+`docs/test-log/your-checks.md`, the list of what is left for me, and the session
+asks me after the merge. A session that cannot run Windows leaves the Result
+lines empty, and the next one on the Windows box runs them.
+
+When I say I am ready to test, first run any open check no session has tried,
+then take me through `your-checks.md` one group at a time. Record each result
+in the version's own log, take the line off `your-checks.md`, and move a log
+whose checks are all settled to `docs/test-log/done/`. When I confirm that
+everyday use has shown a check's behaviour, record it as passed through use,
+quoting what I said, without a test session; a check an automated test proves
+exactly is closed as not needed, naming the test.
 
 `Sanitizers`, `Lint` and `Fuzz` (`.github/workflows/quality.yml`) are
 deterministic, expected green before a merge and not in the ruleset; the
@@ -375,8 +397,8 @@ never the crashing input.
 **From a cloud (Linux) session, do not merge: stop and warn the maintainer.**
 The gate needs `make test` to pass on the hosted runner and the Windows exe to
 have been compiled from the committed sources on the maintainer's box; a cloud
-session can do neither, so it must not mark a pull request ready or enable
-auto-merge. Say, in one line, that the pipeline requires a successful
+session can do neither, so it must not mark a pull request ready or
+merge it. Say, in one line, that the pipeline requires a successful
 `make test` and compiled code before it can merge and that this cannot be done
 from a cloud instance, and stop at the pushed branch. There is no desktop-runner gate any more: do not
 restart, register or wait on a self-hosted runner for a pull request.

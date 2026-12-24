@@ -4,6 +4,39 @@ Every change to `.claude/memory/` or `.claude/skills/` gets a dated entry
 here in the same commit. Newest first. Git history has the diffs; this file
 has the why.
 
+## 2026-12-24 — retrospective of PRs #161, #162 and #164-#175
+
+On the Windows box. Models: claude-opus-5-6 (retrospective, edits); claude-sonnet-5-6
+(matching the Open items with the test logs); claude-fable-5-2 (critique, one round).
+
+The maintainer asked for a retrospective after PR #175 ("Run it").
+`docs/retrospectives/2026-12-24-fourteen-merges-retrospective.md` has the measurements.
+
+- **`memory/MEMORY.md`**: the last-retrospective marker moves to `14984978` (14 merges); the
+  Windows box builds the exe since v1.3.32, with MSYS2's libraries (OpenSSL 4.1.1, zlib 1.4) and
+  not the `vcpkg.json` pins, and what does not run there; the wintest manifest, the tests that fail
+  for outside reasons, the loopback `sshd`, and `file_replace()`; baselines 5,997 hosted, 5,993 and
+  386 on Windows, 96 harness cases; never `--auto`; no run-time file but the config; the Windows
+  checks run and the list of what is left; the parked branches, the Open summary and file sizes.
+  Older baselines left to the retrospectives. The token window stays open.
+- **`skills/feature-workflow/SKILL.md`**: `gh pr merge --match-head-commit`, never `--auto`
+  (maintainer, 2026-12-20); a session on the Windows box runs the checks on the exe just built and
+  commits the results with it (maintainer, 2026-12-22); there, the hosted source checks go green
+  before the bump and build (`Lint` failed after the build in #166 and #170).
+- **`skills/checkpoint/SKILL.md`**: "not measured" for token use and host load off `automaton`, and
+  what a later window leaves out; compare the exe's libraries; `gh api` logs need
+  `--allow-escape-sequences` in a newer `gh`.
+- **CLAUDE.md**: the same two rules, quoted; the seven checks by name; where the exe is built and
+  with which libraries; the test log is for what only a run on Windows can show, not only a person.
+- **`docs/test-log/README.md`** and `your-checks.md`: brought up to date, with how a line is added.
+- **`.github/workflows/fuzz-weekly.yml`**: a comment no longer counts the fuzz targets (it said
+  seven; there are twelve). Nothing a workflow enforces changes.
+
+Critique, one round by claude-fable-5-2, ten findings (the retrospective's section 5 has them):
+nine accepted, one in part (a conflict between two pull requests that both edit
+`your-checks.md` is accepted as rare). Three became recommendations or part of a proposal because
+they change the gate, a repository setting or what is installed.
+
 ## 2026-12-13 — retrospective of PRs #132 and #141-#160
 
 Session: https://claude.ai/code/session_01AHuBtC8v8JiKQA98PPMWmP, on `automaton`.
