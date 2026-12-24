@@ -13,6 +13,7 @@
 #include "ns_tokens.h"
 #include "ns_hover.h"
 #include "ns_reduced_motion.h"
+#include "resource.h"
 
 #ifdef _WIN32
 
@@ -61,7 +62,8 @@ typedef struct TabControlData {
     HFONT hSmallFont;  /* cached small font for indicator labels */
     HWND  hTooltip;    /* Win32 tooltip control */
     int   ai_visible;  /* 0 = the AI button is hidden and its slot reclaimed */
-    int   ai_active;   /* 1 = API key configured -> green, 0 = grey */
+    HICON hAiIcon;     /* the logo on the AI button; tabs_ai_icon() */
+    int   ai_icon_px;  /* the size it was loaded at */
     int   dpi;         /* per-window DPI for layout scaling */
     char  font_name[64];
     const ThemeColors *theme;
@@ -97,6 +99,23 @@ enum {
 static COLORREF tc(unsigned int rgb)
 {
     return RGB((rgb >> 16) & 0xFF, (rgb >> 8) & 0xFF, rgb & 0xFF);
+}
+
+/* The nutshell logo on the AI button, loaded at the size it is drawn at and
+ * kept until the scale changes. A size the .ico does not hold is scaled down
+ * from the next one up. */
+static HICON tabs_ai_icon(TabControlData *data)
+{
+    int px = ns_scale(SZ_ICON, data->dpi);
+    if (data->hAiIcon && data->ai_icon_px == px) return data->hAiIcon;
+    HICON icon = NULL;
+    if (FAILED(LoadIconWithScaleDown(GetModuleHandleW(NULL),
+                                     MAKEINTRESOURCEW(IDI_APPICON), px, px, &icon)))
+        return data->hAiIcon;
+    if (data->hAiIcon) DestroyIcon(data->hAiIcon);
+    data->hAiIcon = icon;
+    data->ai_icon_px = px;
+    return icon;
 }
 
 /* Return the COLORREF for a connection-status dot, from ns_tokens()'s
@@ -385,6 +404,7 @@ static LRESULT CALLBACK TabsWndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM l
             if (data) {
                 /* data->hFont / data->hSmallFont come from the ns_font cache. */
                 if (data->hTooltip)   DestroyWindow(data->hTooltip);
+                if (data->hAiIcon)    DestroyIcon(data->hAiIcon);
                 free(data);
                 SetWindowLongPtr(hwnd, GWLP_USERDATA, 0);   /* WM_CAPTURECHANGED may follow */
             }
@@ -744,34 +764,14 @@ static LRESULT CALLBACK TabsWndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM l
                                      tabs_key_state(data, TABS_HOVER_RIGHT), 0,
                                      NS_ICON_CHEV_RIGHT, btnSz, data->dpi);
                 }
-                /* AI button — CPU chip glyph. Chip body and pins always
-                 * render in the key's glyph colour; the inner sparkle uses the accent
-                 * color, which goes green only when an AI key is
-                 * configured. The accent region is small by design so
-                 * the green stays well under 35% of the icon. */
+                /* AI button: the nutshell logo in its own colours. */
                 if (g.ai_visible && aiX > x) {
                     RECT rcAi = {aiX, btnY, aiX + btnSz, btnY + btnH};
-                    NsKeyState aiState = tabs_key_state(data, TABS_HOVER_AI);
-                    ns_draw_key(hdc, &rcAi, ktok, &ktok->raised, NS_KEY_KIND_TEXT,
-                                t->bg_secondary, aiState, 0, NULL, NULL,
-                                data->dpi);
-                    /* The glyph on the face, which sits one lip lower while
-                     * pressed. */
-                    NsRect aiLocal = { 0, 0, btnSz, btnH };
-                    NsKeyGeom aiGeo;
-                    ns_key_geom(aiLocal, data->dpi, aiState, &aiGeo);
-                    RECT aiFace = { aiX + aiGeo.face.x, btnY + aiGeo.face.y,
-                                    aiX + aiGeo.face.x + aiGeo.face.w,
-                                    btnY + aiGeo.face.y + aiGeo.face.h };
-                    NsKeyColours aiCol;   /* the key's own label, as ns_draw_icon_key reads it */
-                    ns_key_colours(&ktok->raised, t->bg_secondary,
-                                   ktok->is_dark, aiState, &aiCol);
-                    COLORREF aiBody = tc(aiCol.label);
-                    COLORREF aiAccent = data->ai_active
-                                      ? tc(ns_tokens()->success.base) : aiBody;
-                    ns_icon_draw_accent(hdc, NS_ICON_AI, &aiFace,
-                                        aiBody, aiAccent, 0, 255,
-                                        (UINT)data->dpi);
+                    ns_draw_image_key(hdc, &rcAi, ktok, &ktok->raised,
+                                      t->bg_secondary,
+                                      tabs_key_state(data, TABS_HOVER_AI), 0,
+                                      tabs_ai_icon(data),
+                                      ns_scale(SZ_ICON, data->dpi), data->dpi);
                 }
             }
 
@@ -1101,14 +1101,6 @@ void tabs_set_ai_callback(HWND hwnd, TabAiCallback on_ai)
     TabControlData *data = (TabControlData *)GetWindowLongPtr(hwnd, GWLP_USERDATA);
     if (!data) return;
     data->on_ai = on_ai;
-}
-
-void tabs_set_ai_active(HWND hwnd, int active)
-{
-    TabControlData *data = (TabControlData *)GetWindowLongPtr(hwnd, GWLP_USERDATA);
-    if (!data) return;
-    data->ai_active = active;
-    InvalidateRect(hwnd, NULL, FALSE);
 }
 
 void tabs_set_ai_visible(HWND hwnd, int visible)

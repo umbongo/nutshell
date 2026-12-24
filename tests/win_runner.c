@@ -19,6 +19,7 @@ int _tf_skipped = 0;
 int test_icons_all_render_non_empty(void);
 int test_icons_render_at_multiple_sizes(void);
 int test_icons_speaker_renders(void);
+int test_icons_arrow_up_renders(void);
 
 /* test_md_render_win.c */
 int test_md_render_win_measure_equals_paint_and_runs(void);
@@ -658,6 +659,7 @@ int main(int argc, char **argv)
     failed += test_icons_all_render_non_empty();
     failed += test_icons_render_at_multiple_sizes();
     failed += test_icons_speaker_renders();
+    failed += test_icons_arrow_up_renders();
     failed += test_md_render_win_measure_equals_paint_and_runs();
     failed += test_md_render_win_loose_list_numbers();
     failed += test_chat_select_win_runs_match_paint();

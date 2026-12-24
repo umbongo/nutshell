@@ -2303,7 +2303,7 @@ next_coalesce:;
             NsPaintBuf buf;
             item.hDC = ns_buf_begin(&buf, item.hDC, &item.rcItem);
             if ((int)dis->CtlID == IDC_CHAT_SEND) {
-                /* Send: the nutshell on a raised key like the panel's others.
+                /* Send: an up arrow on a raised key like the panel's others.
                  * Stop: a tactile icon key on the chat's own stop colour
                  * (ns_key_surface_from), the white glyph kept wherever white
                  * reaches 3:1 on the face (NS_KEY_KIND_ICON). The window is
@@ -2342,10 +2342,10 @@ next_coalesce:;
                                          d->theme->bg_primary, ks, focused,
                                          NS_ICON_STOP, rc.right - rc.left, d->dpi);
                     } else {
-                        ns_draw_image_key(hdc, &rc, tok, &tok->raised,
-                                          d->theme->bg_primary, ks, focused,
-                                          ai_chat_send_icon(d),
-                                          ns_scale(SZ_SEND_ICON, d->dpi), d->dpi);
+                        ns_draw_icon_key(hdc, &rc, tok, &tok->raised, NS_KEY_KIND_TEXT,
+                                         d->theme->bg_primary, ks, focused,
+                                         NS_ICON_ARROW_UP,
+                                         ns_scale(SZ_SEND_ICON, d->dpi), d->dpi);
                     }
                 }
             } else if ((int)dis->CtlID == IDC_CHAT_MIC) {
@@ -2443,7 +2443,6 @@ next_coalesce:;
             if (d->hChatFont) DeleteObject(d->hChatFont);
             if (d->hBoldFont) DeleteObject(d->hBoldFont);
             if (d->hMonoFont) DeleteObject(d->hMonoFont);
-            if (d->hSendIcon) DestroyIcon(d->hSendIcon);
             if (d->hTooltip) DestroyWindow(d->hTooltip);
             if (d->hBrBgPrimary)   DeleteObject(d->hBrBgPrimary);
             if (d->hBrBgSecondary) DeleteObject(d->hBrBgSecondary);

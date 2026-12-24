@@ -412,23 +412,6 @@ void ai_chat_header_sync(AiChatData *d)
     ai_chat_header_tip_update(d, &hl);
 }
 
-/* The nutshell on the Send key, loaded at the size it is drawn at and kept
- * until the scale changes. A size the .ico does not hold is scaled down from
- * the next one up. */
-HICON ai_chat_send_icon(AiChatData *d)
-{
-    int px = ns_scale(SZ_SEND_ICON, d->dpi);
-    if (d->hSendIcon && d->send_icon_px == px) return d->hSendIcon;
-    HICON icon = NULL;
-    if (FAILED(LoadIconWithScaleDown(GetModuleHandleW(NULL),
-                                     MAKEINTRESOURCEW(IDI_APPICON), px, px, &icon)))
-        return d->hSendIcon;
-    if (d->hSendIcon) DestroyIcon(d->hSendIcon);
-    d->hSendIcon = icon;
-    d->send_icon_px = px;
-    return icon;
-}
-
 /* The message box's width: the row less Send and, with voice on, the mic. */
 static int ai_chat_input_w(const AiChatData *d, int composer_w)
 {
