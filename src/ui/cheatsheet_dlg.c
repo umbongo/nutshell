@@ -1,4 +1,5 @@
 #include "cheatsheet_dlg.h"
+#include "ns_show.h"
 
 #ifdef _WIN32
 #include "cheatsheet_layout.h"
@@ -407,8 +408,7 @@ void cheatsheet_show(HWND parent, HWND floating_panel, const ThemeColors *theme)
     if (floating_panel && IsWindow(floating_panel))
         panel_was_disabled = EnableWindow(floating_panel, FALSE);
 
-    ShowWindow(dlg, SW_SHOW);
-    UpdateWindow(dlg);
+    ns_show_painted(dlg);
     if (d.hClose) SetFocus(d.hClose);
 
     MSG m;

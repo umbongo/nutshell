@@ -60,6 +60,7 @@
 #include "voice_lists.h"
 #include "voice_lists_win.h"
 #include "winhttp_open.h"
+#include "ns_show.h"
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -4942,7 +4943,7 @@ static int settings_dlg_run(HWND parent, Config *cfg, const char *config_path,
                                    ncw, nch, &cw, &ch, &wx, &wy);
         SetWindowPos(hwnd, NULL, wx, wy, cw + ncw, ch + nch,
                      SWP_NOZORDER | SWP_NOACTIVATE);
-        ShowWindow(hwnd, SW_SHOW);
+        ns_show_painted(hwnd);
 
         MSG msg;
         while (IsWindow(hwnd) && GetMessage(&msg, NULL, 0, 0)) {

@@ -419,6 +419,8 @@ int test_ns_tip_win_pop_clears_anchor(void);
 /* test_ns_label_win.c */
 int test_ns_label_win_disabled_is_not_etched(void);
 int test_ns_label_win_leaves_other_statics(void);
+/* test_ns_show_win.c */
+int test_ns_show_win_paints_children_first(void);
 
 /* test_local_pty.c */
 extern FILE *nspty_report;
@@ -621,6 +623,7 @@ static int run_ns_tip_tests(void)
     failed += test_ns_tip_win_pop_clears_anchor();
     failed += test_ns_label_win_disabled_is_not_etched();
     failed += test_ns_label_win_leaves_other_statics();
+    failed += test_ns_show_win_paints_children_first();
     DeactivateActCtx(0, cookie);
     ReleaseActCtx(ctx);
     return failed;

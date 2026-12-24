@@ -18,9 +18,11 @@ typedef union {
 static DwmSetWindowAttributeFn g_dwm_set_attr;
 static int                     g_dwm_probed;
 
-void ns_dwm_set_dark_mode(HWND hwnd, BOOL dark)
+/* DwmSetWindowAttribute, found on the first call; 0 when it isn't there or
+ * refuses. */
+static int set_attr(HWND hwnd, DWORD attr, BOOL value)
 {
-    if (!hwnd) return;
+    if (!hwnd) return 0;
 
     if (!g_dwm_probed) {
         g_dwm_probed = 1;
@@ -33,9 +35,19 @@ void ns_dwm_set_dark_mode(HWND hwnd, BOOL dark)
             g_dwm_set_attr = a.fn;
         }
     }
-    if (!g_dwm_set_attr) return;
+    if (!g_dwm_set_attr) return 0;
 
-    g_dwm_set_attr(hwnd, DWMWA_USE_IMMERSIVE_DARK_MODE, &dark, sizeof(dark));
+    return SUCCEEDED(g_dwm_set_attr(hwnd, attr, &value, sizeof(value))) ? 1 : 0;
+}
+
+void ns_dwm_set_dark_mode(HWND hwnd, BOOL dark)
+{
+    (void)set_attr(hwnd, DWMWA_USE_IMMERSIVE_DARK_MODE, dark);
+}
+
+int ns_dwm_set_cloak(HWND hwnd, BOOL cloaked)
+{
+    return set_attr(hwnd, DWMWA_CLOAK, cloaked);
 }
 
 #endif /* _WIN32 */
