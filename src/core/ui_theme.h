@@ -66,6 +66,7 @@ typedef struct {
     unsigned int danger;        /* Intent: danger / deny / critical */
     unsigned int info;          /* Intent: informational (was [EXEC] purple) */
     unsigned int link;          /* Intent: hyperlink-style text */
+    unsigned int title_bar;     /* The windows' title bar; 0: Windows' own light or dark one */
     ThemeOverrides overrides;   /* 0 fields = derive (see ui_theme_resolve) */
     ThemeChatColors chat;       /* Chat panel colors */
 } ThemeColors;
@@ -128,6 +129,7 @@ typedef struct {
      * through term_colors_resolve(&ns_tokens()->term, ...). */
     TermPalette term;
     ThemeChatColors chat;   /* copied through unchanged for the migration window */
+    unsigned int title_bar; /* ThemeColors.title_bar */
     int is_dark;
 } ThemeTokens;
 

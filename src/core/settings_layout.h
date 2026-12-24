@@ -296,6 +296,13 @@ int settings_scroll_max(int view_h, int content_h);
 /* Clamp pos into [0, max]. */
 int settings_scroll_clamp(int pos, int max);
 
+/* How far a wheel movement scrolls, px, down positive. `delta` is
+ * WM_MOUSEWHEEL's (up positive), `notch` one full notch of it (WHEEL_DELTA) and
+ * `px_per_notch` what that scrolls. Touchpads and smooth wheels send parts of a
+ * notch: what doesn't make a whole pixel stays in *rem for the next call, and
+ * is dropped when the direction turns. */
+int settings_wheel_px(int delta, int notch, int px_per_notch, int *rem);
+
 /* The scroll offset that shows the span y..y+h (page coordinates, before
  * scrolling) in a viewport view_h tall, given the current offset `scroll` and
  * the page's content height. Already in view: unchanged. Above: scrolls up to

@@ -150,6 +150,7 @@ static void help_pop_hide(SettingsDlgData *d);
 static void ai_url_warn_sync(SettingsDlgData *d);
 static void autoconnect_warn_update(SettingsDlgData *d);
 static void ai_url_warn_update(SettingsDlgData *d);
+static int is_combo_class(HWND h);
 static void sys_notes_sync_scroll(SettingsDlgData *d);
 static void ai_enable_sync(SettingsDlgData *d);
 static void voice_test_apply(SettingsDlgData *d, VoiceTestEvent ev);
@@ -163,10 +164,24 @@ static SettingsDlgData *g_voice_dlg;
 /* Controls are created with placeholder geometry; relayout() positions them
  * for real once every control on every page exists. */
 
+/* The wheel over a closed drop-down scrolls the page, as it does everywhere
+ * else on it; the drop-down's own answer is to change the setting. Once open,
+ * the wheel is its list's. */
+static LRESULT CALLBACK combo_wheel_proc(HWND hwnd, UINT msg, WPARAM wParam,
+                                         LPARAM lParam, UINT_PTR id, DWORD_PTR dwRef)
+{
+    (void)dwRef;
+    if (msg == WM_MOUSEWHEEL && !SendMessage(hwnd, CB_GETDROPPEDSTATE, 0, 0))
+        return SendMessage(GetParent(hwnd), msg, wParam, lParam);
+    if (msg == WM_NCDESTROY) RemoveWindowSubclass(hwnd, combo_wheel_proc, id);
+    return DefSubclassProc(hwnd, msg, wParam, lParam);
+}
+
 /* Record a control for the help tip: the attach loop in WM_CREATE adds one
  * tool per record. SH_NONE (a hint, a title) records nothing. */
 static void page_track(SettingsDlgData *d, HWND h, SettingsHelpId help)
 {
+    if (is_combo_class(h)) SetWindowSubclass(h, combo_wheel_proc, 1, 0);
     if (!h || help == SH_NONE) return;
     if (d->n_tips >= (int)(sizeof(d->tips) / sizeof(d->tips[0]))) {
         if (d->tips_dropped++ == 0)
@@ -674,6 +689,11 @@ static LRESULT CALLBACK nav_list_proc(HWND hwnd, UINT msg, WPARAM wParam,
         }
         break;
     }
+    case WM_MOUSEWHEEL:
+        /* The menu scrolls only where it is taller than the window. */
+        if (!(GetWindowLong(hwnd, GWL_STYLE) & WS_VSCROLL))
+            return SendMessage(GetParent(hwnd), msg, wParam, lParam);
+        break;
     case WM_MOUSELEAVE: {
         d->nav_hover_tracking = 0;
         NsHoverChange ch = ns_hover_leave(&d->nav_hover);
@@ -2198,16 +2218,16 @@ static LRESULT CALLBACK SettingsPageProc(HWND hwnd, UINT umsg,
 
             if (hNotes && hHit == hNotes && IsWindowVisible(hNotes)) {
                 int zdelta = GET_WHEEL_DELTA_WPARAM(wParam);
-                int scroll = edit_scroll_wheel_delta(zdelta, WHEEL_DELTA, 3);
+                int scroll = edit_scroll_wheel_accum(zdelta, WHEEL_DELTA, 3,
+                                                     &d->notes_wheel_rem);
                 SendMessage(hNotes, EM_LINESCROLL, 0, (LPARAM)scroll);
                 sys_notes_sync_scroll(d);
             } else {
                 SettingsMetrics m;
                 settings_metrics_init(&m, d->dpi);
-                int zdelta = GET_WHEEL_DELTA_WPARAM(wParam);
-                int notches = zdelta / WHEEL_DELTA;
                 const int before = d->scroll;
-                d->scroll -= notches * 3 * m.form_field_h;
+                d->scroll += settings_wheel_px(GET_WHEEL_DELTA_WPARAM(wParam), WHEEL_DELTA,
+                                               3 * m.form_field_h, &d->wheel_rem);
                 page_scrolled(d, before);
             }
             return 0;
@@ -4101,6 +4121,11 @@ static LRESULT CALLBACK SettingsWndProc(HWND hwnd, UINT umsg,
             DeleteObject(hPen);
             return 1;
         }
+        break;
+
+    case WM_MOUSEWHEEL:
+        /* Over the menu (when it has nothing to scroll) or the buttons. */
+        if (d && d->hPage) return SendMessage(d->hPage, umsg, wParam, lParam);
         break;
 
     case WM_CTLCOLORSTATIC:

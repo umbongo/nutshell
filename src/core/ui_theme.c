@@ -146,6 +146,7 @@ static const ThemeColors k_themes[NUM_UI_THEMES] = {
         .danger       = 0xC05738, /* darkened from indicator_red 0xC75A3A */
         .info         = 0x896B9D,
         .link         = 0x8A9BA4, /* +13 L* so it reads as text: 4.86 on bg_primary */
+        .title_bar    = 0x2B2D24, /* bg_primary: Windows' neutral dark bar looks foreign on it */
         .chat = {
             0xA3B18A, 0x1A1A14, 0xA3B18A,
             0x232520, 0x3F4138, 0xD4D1C4,
@@ -341,6 +342,7 @@ void ui_theme_resolve(const ThemeColors *base, ThemeTokens *out)
     int step_dir = is_dark ? 1 : -1;
 
     out->is_dark = is_dark;
+    out->title_bar = base->title_bar;
 
     resolve_surface(base->bg_primary, step_dir, 0, base->bg_primary, base->text_main, &out->bg_primary);
     resolve_surface(base->bg_secondary, step_dir, 0, base->bg_primary, base->text_main, &out->bg_secondary);

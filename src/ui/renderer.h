@@ -53,10 +53,6 @@ typedef struct {
 void renderer_init(Renderer *r, const char *fontName, int fontSize, int dpi);
 void renderer_free(Renderer *r);
 void renderer_draw(Renderer *r, HDC hdc, Terminal *term, int x, int y, const RECT *paintRect, const Selection *sel);
-/* Apply dark/light title bar to hwnd based on the background COLORREF.
- * Uses DwmSetWindowAttribute with DWMWA_USE_IMMERSIVE_DARK_MODE; no-op on
- * systems that do not support it (pre-Windows 10 1903). */
-void renderer_apply_theme(HWND hwnd, COLORREF bg_colorref);
 
 /* Paint the terminal's left margin [x0, x0 + w): a bar segment gets `bar` in
  * [x0, x0 + bar_w) and `bg` in the rest, a background segment `bg` across the

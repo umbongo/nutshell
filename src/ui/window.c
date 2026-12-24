@@ -2817,7 +2817,7 @@ static void apply_settings_now(HWND parent, int ai_was_enabled) {
                   g_config->settings.font_size,
                   get_window_dpi(parent));
     apply_config_colors();
-    renderer_apply_theme(parent, g_renderer.defaultBg);
+    themed_apply_title_bar(parent, g_theme);
     origin_tip_destroy();
 
     /* The terminal font/size feeds ns_font's FONT_MONO face too. This only
@@ -3197,7 +3197,7 @@ static void create_demo_session(HWND hwnd)
                 tabs_set_theme(g_hwndTabs, g_theme);
                 if (g_hwndScrollbar) csb_set_theme(g_hwndScrollbar, g_theme);
                 apply_config_colors();
-                renderer_apply_theme(hwnd, g_renderer.defaultBg);
+                themed_apply_title_bar(hwnd, g_theme);
                 origin_tip_destroy();
                 HMENU oldMenu = GetMenu(hwnd);
                 SetMenu(hwnd, create_app_menu());
@@ -4005,7 +4005,7 @@ static void apply_zoom_size(HWND hwnd, int new_size)
     renderer_init(&g_renderer, g_config->settings.font, new_size,
                   get_window_dpi(hwnd));
     apply_config_colors();
-    renderer_apply_theme(hwnd, g_renderer.defaultBg);
+    themed_apply_title_bar(hwnd, g_theme);
     origin_tip_destroy();
 
     /* Mark all rows dirty so the renderer repaints with the new font */
@@ -5723,7 +5723,7 @@ static LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lPara
                               ? g_config->settings.font_size : 12,
                           get_window_dpi(hwnd));
             apply_config_colors();
-            renderer_apply_theme(hwnd, g_renderer.defaultBg);
+            themed_apply_title_bar(hwnd, g_theme);
             origin_tip_destroy();
 
             /* Start I/O timer (10ms) and animation timer (500ms) */
@@ -7279,7 +7279,7 @@ static LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lPara
             renderer_init(&g_renderer, g_config->settings.font,
                           g_config->settings.font_size, newDpi);
             apply_config_colors();
-            renderer_apply_theme(hwnd, g_renderer.defaultBg);
+            themed_apply_title_bar(hwnd, g_theme);
             origin_tip_destroy();
             /* The grid may stay the same size, so the WM_SIZE below need not
              * mark any row dirty: repaint every row at the new DPI. */

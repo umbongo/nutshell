@@ -331,6 +331,8 @@ static LRESULT CALLBACK DetailProc(HWND hwnd, UINT msg, WPARAM wParam,
         apply_fonts(d);
         measure_tag(d);
         ns_dwm_set_dark_mode(hwnd, tk->is_dark ? TRUE : FALSE);
+        ns_dwm_set_title_colour(hwnd, tk->title_bar ? theme_cr(tk->title_bar)
+                                                    : DWMWA_COLOR_DEFAULT);
         detail_relayout(d);
         return 0;
     }

@@ -179,6 +179,8 @@ typedef struct {
 
     int      cur_page; /* SETTINGS_PAGE_* currently shown */
     int      scroll;   /* current page scroll offset, px */
+    int      wheel_rem;        /* the wheel's part of a pixel, for settings_wheel_px */
+    int      notes_wheel_rem;  /* and its part of a notch over the system notes */
     int      page_h;   /* content height of the current page, px */
     int      view_h;   /* height of the page viewport, px */
     int      initial_page; /* SETTINGS_PAGE_* to open on, or -1 for default */

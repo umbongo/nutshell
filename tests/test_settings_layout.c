@@ -565,6 +565,29 @@ int test_sl_scroll_max_never_negative(void) {
     TEST_END();
 }
 
+int test_sl_wheel_px_keeps_part_notches(void) {
+    TEST_BEGIN();
+    int rem = 0;
+    ASSERT_EQ(settings_wheel_px(-120, 120, 162, &rem), 162);   /* a notch down */
+    ASSERT_EQ(settings_wheel_px(240, 120, 162, &rem), -324);   /* two up */
+    ASSERT_EQ(rem, 0);
+
+    /* A touchpad's small steps add up to exactly what one notch scrolls. */
+    int sum = 0;
+    for (int i = 0; i < 120; i++) sum += settings_wheel_px(-1, 120, 162, &rem);
+    ASSERT_EQ(sum, 162);
+    ASSERT_EQ(rem, 0);
+    ASSERT_EQ(settings_wheel_px(-30, 120, 162, &rem), 40);
+    ASSERT_TRUE(rem != 0);
+
+    /* Turning back starts afresh. */
+    ASSERT_EQ(settings_wheel_px(30, 120, 162, &rem), -40);
+
+    ASSERT_EQ(settings_wheel_px(-120, 0, 162, &rem), 0);
+    ASSERT_EQ(settings_wheel_px(-120, 120, 162, NULL), 0);
+    TEST_END();
+}
+
 int test_sl_scroll_clamp_within_range(void) {
     TEST_BEGIN();
     ASSERT_EQ(settings_scroll_clamp(50, 200), 50);
