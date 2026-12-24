@@ -601,9 +601,11 @@ static void draw_nav_item(SettingsDlgData *d, LPDRAWITEMSTRUCT dis)
 
     SetTextColor(hdc, theme_cr(selected ? tok->raised.label : tok->text_main));
 
-    /* The keyboard focus is on the list: ring its row (the list clears
-     * ODS_FOCUS / sets ODS_NOFOCUSRECT while the cues are hidden). */
-    if ((dis->itemState & ODS_FOCUS) && !(dis->itemState & ODS_NOFOCUSRECT))
+    /* The keyboard focus is on the list: ring its row, unless the cues are
+     * hidden (ODS_NOFOCUSRECT). Not ODS_FOCUS: while it has the focus the
+     * list draws this row twice around every paint, first without that flag,
+     * so the ring would blink as the pointer moves over the other rows. */
+    if (selected && GetFocus() == dis->hwndItem && !(dis->itemState & ODS_NOFOCUSRECT))
         ns_draw_focus_ring(hdc, &fill, theme_cr(tok->focus), dpi);
 
     useFont = ns_font(FONT_BODY, dpi);
@@ -4121,7 +4123,13 @@ static LRESULT CALLBACK SettingsWndProc(HWND hwnd, UINT umsg,
         if (d && d->theme) {
             LPDRAWITEMSTRUCT dis = (LPDRAWITEMSTRUCT)lParam;
             if ((int)dis->CtlID == IDC_SETTINGS_NAV) {
-                draw_nav_item(d, dis);
+                /* Off-screen: the list redraws the selected row on every hover
+                 * change while it has the focus, and must not show it half drawn. */
+                DRAWITEMSTRUCT item = *dis;
+                NsPaintBuf buf;
+                item.hDC = ns_buf_begin(&buf, dis->hDC, &dis->rcItem);
+                draw_nav_item(d, &item);
+                ns_buf_end(&buf);
                 return TRUE;
             }
             int is_primary = ((int)dis->CtlID == IDOK);
