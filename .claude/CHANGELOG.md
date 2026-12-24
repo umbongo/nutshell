@@ -4,6 +4,14 @@ Every change to `.claude/memory/` or `.claude/skills/` gets a dated entry
 here in the same commit. Newest first. Git history has the diffs; this file
 has the why.
 
+## 2026-12-24 — the v1.3.46 backup branch
+
+Models: claude-opus-5-6 (edit).
+
+- **`memory/MEMORY.md`**: `v1.3.46` (at `4a25afee`, the merge of PR #178) joins the snapshot
+  branches that are never deleted. The maintainer asked for it as a long-term backup once the
+  white flash at start-up was gone.
+
 ## 2026-12-24 — retrospective of PRs #161, #162 and #164-#175
 
 On the Windows box. Models: claude-opus-5-6 (retrospective, edits); claude-sonnet-5-6

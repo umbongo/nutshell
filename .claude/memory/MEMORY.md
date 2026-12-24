@@ -254,7 +254,7 @@ settings tool's table).
 ## Repository facts
 
 - **Branches named with a version number (`v1.0.76`, `v1.1.21`, `v1.2.13`,
-  `v1.2.41`, `v1.2.60`, `v1.2.89`, `v1.3.11`) are snapshots and are never deleted** (maintainer, 2026-10-20),
+  `v1.2.41`, `v1.2.60`, `v1.2.89`, `v1.3.11`, `v1.3.46`) are snapshots and are never deleted** (maintainer, 2026-10-20),
   even though each is contained in `main`. "Clear out merged branches" means
   feature branches only; GitHub deletes those on merge
   (`delete_branch_on_merge` is on; a merged branch that still shows locally
@@ -265,7 +265,8 @@ settings tool's table).
   voice work: a backup branch is named `v` + the version on `main`.
   `v1.3.11` is a branch only, at `b653373` (merge of PR #136, the docs
   after PR #135's mouse reporting), the long-term backup asked for on
-  2026-12-05.
+  2026-12-05. `v1.3.46` is a branch only, at `4a25afee` (merge of PR #178,
+  the white flash at start-up), the long-term backup asked for on 2026-12-24.
 - `main` was the redesign branch `ui-polish`, renamed on 2026-09-07. The
   pre-redesign main lives on as branch **and** tag `v1.0.76`. `v1.1.21` is
   also both a branch and a tag; the branch is fully contained in `main`.
