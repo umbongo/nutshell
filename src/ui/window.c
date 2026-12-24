@@ -83,6 +83,7 @@
 #include "term_origin.h"
 #include "origin_bar.h"
 #include "pw_prompt.h"
+#include "ns_show.h"
 #include "about_layout.h"
 #include "build_info.h"
 #include "ns_motion.h"
@@ -7225,6 +7226,35 @@ static LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lPara
              * background colour instead of showing GDI artifacts. */
             InvalidateRect(hwnd, NULL, FALSE);
             update_scrollbar(hwnd);
+            /* What a child gained is white until it is painted, and the main
+             * area's own paint can come first and be slow. Dragging an edge
+             * paints only the tab strip here, which is cheap: a long chat in
+             * the AI panel is not, and it catches up between the steps. */
+            GUITHREADINFO gti;
+            memset(&gti, 0, sizeof(gti));
+            gti.cbSize = sizeof(gti);
+            if (GetGUIThreadInfo(GetCurrentThreadId(), &gti) &&
+                (gti.flags & GUI_INMOVESIZE)) {
+                if (g_hwndTabs)
+                    RedrawWindow(g_hwndTabs, NULL, NULL, RDW_UPDATENOW | RDW_ALLCHILDREN);
+            } else if (!g_size_why) {
+                /* Maximise, restore, full screen: one jump. The main area is
+                 * filled first, for the children's paint can take a frame;
+                 * the fill covers the text, so every row is drawn again. Not
+                 * for the app's own relayouts (g_size_why): the panel's slide
+                 * sends one a step, and the text would flicker. */
+                HDC dc = GetDC(hwnd);
+                if (dc) {
+                    RECT all = { 0, 0, width, height };
+                    HBRUSH bg = CreateSolidBrush(g_renderer.defaultBg);
+                    FillRect(dc, &all, bg);
+                    DeleteObject(bg);
+                    ReleaseDC(hwnd, dc);
+                }
+                force_full_terminal_repaint(hwnd,
+                    g_active_session ? g_active_session->term : NULL);
+                ns_paint_children(hwnd);
+            }
             return 0;
         }
 
@@ -8090,8 +8120,7 @@ void ui_init(HINSTANCE instance) {
         return;
     }
 
-    ShowWindow(hwnd, SW_SHOW);
-    UpdateWindow(hwnd);
+    ns_show_painted(hwnd);
 }
 
 void ui_run(void) {
