@@ -46,6 +46,56 @@ int test_notice_layout_buttons_right_aligned(void)
     TEST_END();
 }
 
+/* With a third button the row reads OK, action, cancel, the last one right
+ * aligned, and all of it fits. Without the action the other two stay put. */
+int test_notice_layout_three_buttons(void)
+{
+    TEST_BEGIN();
+    int dpis[3] = { 96, 144, 192 };
+    for (int d = 0; d < 3; d++) {
+        NoticeLayoutIn in;
+        NoticeLayout L;
+        mk_in(&in, dpis[d], 0, 1);
+        in.has_cancel = 1;
+        notice_layout(&in, &L);
+        int pad = ns_scale(SP_LG, dpis[d]);
+        ASSERT_EQ(L.cancel.x + L.cancel.w, L.client_w - pad);
+        ASSERT_TRUE(L.action.x + L.action.w < L.cancel.x);
+        ASSERT_TRUE(L.ok.x + L.ok.w < L.action.x);
+        ASSERT_TRUE(L.ok.x >= L.opening.x);
+        ASSERT_EQ(L.cancel.y, L.ok.y);
+        ASSERT_EQ(L.cancel.h, L.ok.h);
+        ASSERT_EQ(L.action.y, L.ok.y);
+        ASSERT_EQ(L.ok.y + L.ok.h + pad, L.client_h);
+        in.has_action = 0;
+        notice_layout(&in, &L);
+        ASSERT_TRUE(empty(L.action));
+        ASSERT_TRUE(L.ok.x + L.ok.w < L.cancel.x);
+        in.has_cancel = 0;
+        notice_layout(&in, &L);
+        ASSERT_TRUE(empty(L.cancel));
+        ASSERT_EQ(L.ok.x + L.ok.w, L.client_w - pad);
+    }
+    TEST_END();
+}
+
+int test_notice_settings_unsaved_ask(void)
+{
+    TEST_BEGIN();
+    Notice n;
+    memset(&n, 0x5a, sizeof(n));
+    notice_settings_unsaved_ask(&n);
+    ASSERT_EQ(n.tone, NOTICE_INFO);
+    ASSERT_STR_EQ(n.title, "Save your changes?");
+    ASSERT_STR_EQ(n.ok_label, "Save");
+    ASSERT_STR_EQ(n.action, "Don't save");
+    ASSERT_STR_EQ(n.cancel_label, "Keep editing");
+    ASSERT_EQ(n.item_count, 0);
+    notice_save_thinking_ask(&n);   /* every other notice keeps two at most */
+    ASSERT_STR_EQ(n.cancel_label, "");
+    TEST_END();
+}
+
 int test_notice_layout_rows_in_order_without_overlap(void)
 {
     TEST_BEGIN();

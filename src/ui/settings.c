@@ -15,6 +15,9 @@
 #include "edit_scroll.h"
 #include "settings_layout.h"
 #include "settings_tab.h"
+#include "settings_same.h"
+#include "icons.h"
+#include "theme.h"
 #include "ai_prompt.h"
 #include "thinking_mode.h"
 #include "ai_http.h"
@@ -86,9 +89,14 @@
 #define IDC_AI_SYSTEM_NOTES 1021
 #define IDC_AI_FONT_COMBO   1022
 #define IDC_SSH_IDLE_EDIT   1030
+#define IDC_SETTINGS_SAVED  1099 /* the "Saved" note beside Save */
 #define WM_AI_MODELS_DONE   (WM_USER + 200)
+#define WM_SETTINGS_CHECK   (WM_USER + 203)  /* something on a page changed: is Save on? */
 #define IDT_SYSNOTES_SCROLL 51  /* timer for AI instructions scroll sync */
 #define IDT_HELP_POP        52  /* F1 help showing: hide it when the focus moves */
+#define IDT_SAVED           53  /* "Saved" showing: hide it when this fires */
+#define SAVED_NOTE_MS       2500
+#define SETTINGS_SAVED_W    72  /* room for its tick and word, 96 dpi */
 
 static const char *SETTINGS_CLASS = "Nutshell_Settings";
 static const char *PAGE_CLASS     = "Nutshell_SettingsPage";
@@ -153,6 +161,7 @@ static void ai_url_warn_update(SettingsDlgData *d);
 static int is_combo_class(HWND h);
 static void sys_notes_sync_scroll(SettingsDlgData *d);
 static void ai_enable_sync(SettingsDlgData *d);
+static int settings_check(SettingsDlgData *d);
 static void voice_test_apply(SettingsDlgData *d, VoiceTestEvent ev);
 static void voice_test_note(SettingsDlgData *d, const char *text);
 static void voice_page_read(SettingsDlgData *d, Settings *s);
@@ -1059,7 +1068,11 @@ static void relayout(HWND hwnd, SettingsDlgData *d)
 
     int fh = ns_scale(16, m.dpi);
     int fy = buttons.y + (buttons.h - fh) / 2;
-    int fw = ok_x - m.gap - (buttons.x + m.pad);
+    int sw = ns_scale(SETTINGS_SAVED_W, m.dpi);   /* "Saved", left of Save */
+    int saved_x = ok_x - m.gap - sw;
+    SetWindowPos(d->hSaved, NULL, saved_x, by, sw, m.btn_h,
+                 SWP_NOZORDER | SWP_NOACTIVATE);
+    int fw = saved_x - m.gap - (buttons.x + m.pad);
     if (fw < 0) fw = 0;
     SetWindowPos(d->hFooter, NULL, buttons.x + m.pad, fy, fw, fh,
                  SWP_NOZORDER | SWP_NOACTIVATE);
@@ -1191,7 +1204,7 @@ static void ai_enable_sync(SettingsDlgData *d)
     }
     HWND refresh = GetDlgItem(d->hPage, IDC_AI_REFRESH);
     if (refresh)
-        EnableWindow(refresh, (on && ai_gate_on()) ? TRUE : FALSE);
+        EnableWindow(refresh, (on && ai_gate_on() && !d->models) ? TRUE : FALSE);
 }
 
 /* ---- Voice page ---------------------------------------------------------- */
@@ -1874,6 +1887,26 @@ static void voice_test_apply(SettingsDlgData *d, VoiceTestEvent ev)
     voice_meter_redraw(d);
 }
 
+/* The microphone combo before a list has arrived: the saved one by name, or,
+ * while voice is not saved on, one placeholder. */
+static void voice_dev_fill(const SettingsDlgData *d, HWND cmb)
+{
+    const Settings *vs = &d->cfg->settings;
+    int sel = 0;
+    if (!cmb) return;
+    SendMessage(cmb, CB_RESETCONTENT, 0, 0);
+    if (d->voice_dev_listed) {
+        voice_combo_add_utf8(cmb, "Windows default");
+        if (vs->voice_input_device[0])
+            sel = voice_combo_add_utf8(cmb, vs->voice_input_device_name[0]
+                                                ? vs->voice_input_device_name
+                                                : vs->voice_input_device);
+    } else {
+        SendMessage(cmb, CB_ADDSTRING, 0, (LPARAM)"Save to list microphones");
+    }
+    SendMessage(cmb, CB_SETCURSEL, (WPARAM)sel, 0);
+}
+
 /* The device list arrived: refill the combo and keep the selection by ID. */
 static void voice_dev_take_list(SettingsDlgData *d, const VoiceDeviceList *l)
 {
@@ -1930,6 +1963,8 @@ int settings_voice_on_audio(WPARAM wp, LPARAM lp)
     case VAM_DEVICES:
         voice_dev_take_list(d, (const VoiceDeviceList *)lp);
         voice_audio_free_devices((VoiceDeviceList *)lp);
+        /* A picked microphone that was unplugged is no longer the choice. */
+        (void)settings_check(d);
         return 1;
     case VAM_DEVICES_CHANGED:
         voice_audio_enumerate();
@@ -2896,6 +2931,9 @@ static int settings_key_pretranslate(HWND hwnd, const MSG *msg)
         }
         SettingsKeyAction act = settings_key_action((unsigned)msg->wParam, kind);
         if (act == SKEY_NONE) return 0;
+        /* One press, one action: a held Enter must not save and then press
+         * Close, nor a held Escape answer the question it raised. */
+        if (msg->lParam & (1 << 30)) return 1;
         if (act == SKEY_CLICK_FOCUSED) {
             /* Enter on a push button presses that button, not OK. */
             SendMessage(f, BM_CLICK, 0, 0);
@@ -2909,6 +2947,611 @@ static int settings_key_pretranslate(HWND hwnd, const MSG *msg)
     default:
         return 0;
     }
+}
+
+/* The policy controls' own values, over `cur`. */
+static CmdPolicy page_policy(const SettingsDlgData *d, CmdPolicy cur)
+{
+    int a = (int)SendDlgItemMessage(d->hPage, IDC_AI_POLICY_ALLOWED, CB_GETCURSEL, 0, 0);
+    int on = (IsDlgButtonChecked(d->hPage, IDC_AI_POLICY_AUTO) == BST_CHECKED) ? 1 : 0;
+    if (a >= 0) {
+        cmd_policy_set_allowed(&cur, a);
+        cmd_policy_set_auto(&cur, on);
+    }
+    return cur;
+}
+
+/* Every page's controls read into *s, asking nothing. A field no control
+ * holds, or whose entry is refused, keeps the value *s came with. */
+static void settings_page_read(SettingsDlgData *d, Settings *s)
+{
+    /* Enable AI assistant */
+    s->ai_enabled = (IsDlgButtonChecked(d->hPage, IDC_AI_ENABLE)
+                     == BST_CHECKED) ? 1 : 0;
+
+    /* Terminal font from combo */
+    {
+        char buf[CFG_STR_MAX];
+        GetDlgItemText(d->hPage, IDC_FONT_COMBO, buf, (int)sizeof(buf));
+        if (buf[0])
+            snprintf(s->font, sizeof(s->font), "%s", buf);
+    }
+
+    /* AI Assist font from combo */
+    {
+        char buf[CFG_STR_MAX];
+        GetDlgItemText(d->hPage, IDC_AI_FONT_COMBO, buf, (int)sizeof(buf));
+        if (buf[0])
+            snprintf(s->ai_font, sizeof(s->ai_font), "%s", buf);
+    }
+
+    /* Font size from discrete combo */
+    {
+        int sel = (int)SendDlgItemMessage(d->hPage, IDC_FONTSIZE_COMBO,
+                                          CB_GETCURSEL, 0, 0);
+        if (sel >= 0 && sel < NUM_FONT_SIZES)
+            s->font_size = k_app_font_sizes[sel];
+    }
+
+    /* Numeric fields; keep existing value on parse failure */
+    BOOL ok;
+    UINT v;
+
+    v = GetDlgItemInt(d->hPage, IDC_SCROLLBACK_EDIT, &ok, FALSE);
+    if (ok) s->scrollback_lines = (int)v;
+
+    v = GetDlgItemInt(d->hPage, IDC_PASTEDELAY_EDIT, &ok, FALSE);
+    if (ok) s->paste_delay_ms = (int)v;
+
+    /* Confirm before pasting */
+    s->paste_confirm = (IsDlgButtonChecked(d->hPage, IDC_PASTE_CONFIRM)
+                         == BST_CHECKED) ? 1 : 0;
+    s->clear_erases_scrollback = (IsDlgButtonChecked(d->hPage, IDC_CLEAR_SCROLLBACK)
+                                  == BST_CHECKED) ? 1 : 0;
+    s->alt_screen_wheel = (SendDlgItemMessage(d->hPage, IDC_ALT_WHEEL,
+                                              CB_GETCURSEL, 0, 0) == ALT_WHEEL_ARROWS)
+                          ? ALT_WHEEL_ARROWS : ALT_WHEEL_NOTHING;
+    {
+        LRESULT rsel = SendDlgItemMessage(d->hPage, IDC_RCLICK_PASTE,
+                                          CB_GETCURSEL, 0, 0);
+        s->rclick_paste = (rsel >= 0 && rsel < RCLICK_PASTE_COUNT)
+                          ? (int)rsel : RCLICK_PASTE_HOLD_250;
+    }
+
+    /* Log directory & format */
+    GetDlgItemText(d->hPage, IDC_LOG_DIR_EDIT,
+                   s->log_dir, (int)sizeof(s->log_dir));
+    GetDlgItemText(d->hPage, IDC_LOG_FMT_EDIT,
+                   s->log_format, (int)sizeof(s->log_format));
+
+    /* AI provider from combo */
+    {
+        int sel = (int)SendDlgItemMessage(d->hPage, IDC_AI_PROVIDER_COMBO,
+                                          CB_GETCURSEL, 0, 0);
+        if (sel >= 0 && sel < NUM_AI_PROVIDERS) {
+            strncpy(s->ai_provider, k_ai_providers[sel],
+                    sizeof(s->ai_provider) - 1);
+            s->ai_provider[sizeof(s->ai_provider) - 1] = '\0';
+        }
+    }
+
+    /* AI API key */
+    GetDlgItemText(d->hPage, IDC_AI_KEY_EDIT,
+                   s->ai_api_key, (int)sizeof(s->ai_api_key));
+    /* M-4: a new, non-empty key just typed in drops any stale
+     * foreign/corrupt blob sitting in memory from before -- see
+     * config_secret_drop_stale_preserved()'s doc comment. Without
+     * this, clearing the field again later in the same run (no
+     * config reload in between) would resurrect that old blob on
+     * save instead of writing "". */
+    config_secret_drop_stale_preserved(s->ai_api_key,
+        s->ai_api_key_enc_preserved, sizeof(s->ai_api_key_enc_preserved));
+
+    /* AI custom URL */
+    GetDlgItemText(d->hPage, IDC_AI_CUSTOM_URL,
+                   s->ai_custom_url, (int)sizeof(s->ai_custom_url));
+
+    /* Commands as tool calls: the item index is the mode */
+    {
+        int sel = (int)SendDlgItemMessage(d->hPage, IDC_AI_RUNCMD_MODE,
+                                          CB_GETCURSEL, 0, 0);
+        if (sel == AI_RUNCMD_AUTO || sel == AI_RUNCMD_ON || sel == AI_RUNCMD_OFF)
+            s->ai_runcmd_mode = sel;
+    }
+
+    /* Thinking display: the item index is the ThinkPref */
+    {
+        int sel = (int)SendDlgItemMessage(d->hPage, IDC_AI_THINKING_MODE,
+                                          CB_GETCURSEL, 0, 0);
+        if (sel >= THINK_PREF_AUTO && sel <= THINK_PREF_MAX &&
+            sel != d->think_initial)
+            s->ai_thinking_mode = sel;
+    }
+
+    /* Let the AI type at a prompt in full-screen programs */
+    s->ai_fullscreen_typing = (IsDlgButtonChecked(d->hPage, IDC_AI_FULLSCREEN_TYPING)
+                                == BST_CHECKED) ? 1 : 0;
+
+    /* Let the AI change settings */
+    s->ai_settings_tool_enabled = (IsDlgButtonChecked(d->hPage, IDC_AI_SETTINGS_TOOL)
+                                   == BST_CHECKED) ? 1 : 0;
+
+    /* Thinking in saved chats: the item index is the value */
+    {
+        int sel = (int)SendDlgItemMessage(d->hPage, IDC_AI_SAVE_REASONING,
+                                          CB_GETCURSEL, 0, 0);
+        if (sel == AI_SAVE_REASONING_ASK || sel == AI_SAVE_REASONING_YES ||
+            sel == AI_SAVE_REASONING_NO)
+            s->ai_save_reasoning = sel;
+    }
+
+    /* AI model — read combo text (works for both selection and free-text) */
+    GetDlgItemText(d->hPage, IDC_AI_CUSTOM_MODEL,
+                   s->ai_custom_model, (int)sizeof(s->ai_custom_model));
+
+    /* Colour scheme from combo */
+    {
+        int sel = (int)SendDlgItemMessage(d->hPage, IDC_SCHEME_COMBO,
+                                          CB_GETCURSEL, 0, 0);
+        if (sel >= 0 && sel < NUM_UI_THEMES) {
+            strncpy(s->colour_scheme, ui_theme_name(sel),
+                    sizeof(s->colour_scheme) - 1);
+            s->colour_scheme[sizeof(s->colour_scheme) - 1] = '\0';
+        }
+    }
+
+    /* AI system-wide instructions */
+    GetDlgItemText(d->hPage, IDC_AI_SYSTEM_NOTES,
+                   s->ai_system_notes, (int)sizeof(s->ai_system_notes));
+
+    /* AI max context lines */
+    v = GetDlgItemInt(d->hPage, IDC_AI_CONTEXT_LINES, &ok, FALSE);
+    if (ok) s->ai_max_context_lines = ai_context_clamp_lines((int)v);
+    /* on parse failure: retain previous value */
+
+    /* AI search provider from combo */
+    {
+        int sel = (int)SendDlgItemMessage(d->hPage, IDC_AI_SEARCH_COMBO,
+                                          CB_GETCURSEL, 0, 0);
+        if (sel >= 0 && sel < search_provider_count()) {
+            strncpy(s->ai_search_provider,
+                    search_provider_value(sel),
+                    sizeof(s->ai_search_provider) - 1);
+            s->ai_search_provider[sizeof(s->ai_search_provider) - 1] = '\0';
+        }
+    }
+
+    /* Custom search URL */
+    GetDlgItemText(d->hPage, IDC_AI_SEARCH_URL,
+                   s->ai_search_url, (int)sizeof(s->ai_search_url));
+
+    /* Max search results */
+    v = GetDlgItemInt(d->hPage, IDC_AI_MAX_RESULTS, &ok, FALSE);
+    s->ai_max_search_results =
+        keep_entry(SH_AI_MAX_RESULTS, ok, v, s->ai_max_search_results);
+
+    /* Approval timeout: 0 (never) or 15..3600 s; keep the stored
+     * value on a parse failure or any other entry, as the idle
+     * timeout does */
+    v = GetDlgItemInt(d->hPage, IDC_AI_TOOL_TIMEOUT, &ok, FALSE);
+    s->ai_tool_timeout_sec =
+        keep_entry(SH_AI_TOOL_TIMEOUT, ok, v, s->ai_tool_timeout_sec);
+
+    /* Automatic tool rounds: 1..20; keep the stored value on a parse
+     * failure or any other entry (0 is not allowed) */
+    v = GetDlgItemInt(d->hPage, IDC_AI_TOOL_ROUNDS, &ok, FALSE);
+    s->ai_tool_auto_rounds =
+        keep_entry(SH_AI_TOOL_ROUNDS, ok, v, s->ai_tool_auto_rounds);
+
+    voice_page_read(d, s);
+
+    /* Permit web fetch */
+    s->ai_web_fetch_enabled = (IsDlgButtonChecked(d->hPage, IDC_AI_WEB_FETCH)
+                                == BST_CHECKED) ? 1 : 0;
+
+    /* Render AI markdown */
+    s->markdown_render_enabled = (IsDlgButtonChecked(d->hPage, IDC_AI_MD_RENDER)
+                                   == BST_CHECKED) ? 1 : 0;
+
+    /* Command policy for new sessions: the level and Auto-approve */
+    s->ai_policy_default = page_policy(d, s->ai_policy_default);
+
+    /* SSH user idle timeout */
+    v = GetDlgItemInt(d->hPage, IDC_SSH_IDLE_EDIT, &ok, FALSE);
+    s->ssh_user_idle_timeout_mins =
+        keep_entry(SH_SSH_IDLE, ok, v, s->ssh_user_idle_timeout_mins);
+    /* on parse failure or out-of-range: retain previous value */
+
+    /* Open Session Manager at startup */
+    s->open_session_manager_at_start =
+        (IsDlgButtonChecked(d->hPage, IDC_SESSION_MGR_STARTUP)
+             == BST_CHECKED) ? 1 : 0;
+
+    /* Auto-connect at startup */
+    s->auto_connect = (IsDlgButtonChecked(d->hPage, IDC_AUTOCONNECT_CHECK)
+                        == BST_CHECKED) ? 1 : 0;
+    GetDlgItemText(d->hPage, IDC_AUTOCONNECT_COMBO,
+                   s->auto_connect_session,
+                   (int)sizeof(s->auto_connect_session));
+
+    /* Debugging page (ui_settings_apply gives it to the live logger). */
+    debug_read_page(d, s);
+}
+
+/* ---- Unsaved changes, Save and Close -------------------------------------
+ * Save applies and writes the settings and the window stays open; it is
+ * greyed out while the pages hold what was last saved. Close asks when they do
+ * not (docs/superpowers/specs/2026-12-24-settings-save-stays-open-design.md). */
+
+/* The boxes that may hold an entry Save refuses (a number out of range, an
+ * unknown language or key). Their text counts as a change by itself: the value
+ * it leads to can be the old one. */
+static const int k_text_ids[] = {
+    IDC_SCROLLBACK_EDIT, IDC_PASTEDELAY_EDIT, IDC_SSH_IDLE_EDIT,
+    IDC_AI_CONTEXT_LINES, IDC_AI_TOOL_TIMEOUT, IDC_AI_TOOL_ROUNDS,
+    IDC_AI_MAX_RESULTS, IDC_VOICE_MIC_DELAY, IDC_VOICE_PAUSE,
+    IDC_DBG_MAX_FILE, IDC_DBG_MAX_TOTAL,
+    IDC_VOICE_LANG_OTHER, IDC_VOICE_PTT_KEY_OTHER,
+};
+#define N_TEXT_IDS (sizeof(k_text_ids) / sizeof(k_text_ids[0]))
+_Static_assert(N_TEXT_IDS <= SETTINGS_TEXT_MAX, "SETTINGS_TEXT_MAX in settings_internal.h");
+
+/* Box i's text; "" for an Other box that is not in use. */
+static void page_text(const SettingsDlgData *d, size_t i, char *out, int cap)
+{
+    out[0] = '\0';
+    if (k_text_ids[i] == IDC_VOICE_LANG_OTHER && !voice_lang_is_other(d)) return;
+    if (k_text_ids[i] == IDC_VOICE_PTT_KEY_OTHER && !voice_key_is_other(d)) return;
+    GetDlgItemText(d->hPage, k_text_ids[i], out, cap);
+}
+
+/* What the pages hold, over `from`: a heap copy (voice_page_free wipes it). */
+static Settings *page_copy_over(SettingsDlgData *d, const Settings *from)
+{
+    Settings *c = (Settings *)malloc(sizeof(*c));
+    if (!c) return NULL;
+    *c = *from;
+    settings_page_read(d, c);
+    settings_validate(c);
+    return c;
+}
+
+/* From here on, what the pages hold now is "nothing changed". */
+static void settings_rebase(SettingsDlgData *d)
+{
+    voice_page_free(d->base);
+    d->base = page_copy_over(d, &d->cfg->settings);
+    for (size_t i = 0; i < N_TEXT_IDS; i++)
+        page_text(d, i, d->base_text[i], (int)sizeof(d->base_text[i]));
+}
+
+static int settings_changed(SettingsDlgData *d)
+{
+    if (!d->base || d->write_failed) return 1;
+    for (size_t i = 0; i < N_TEXT_IDS; i++) {
+        char now[sizeof(d->base_text[0])];
+        page_text(d, i, now, (int)sizeof(now));
+        if (strcmp(now, d->base_text[i]) != 0) return 1;
+    }
+    Settings *c = page_copy_over(d, d->base);
+    if (!c) return 1;
+    int same = settings_same(c, d->base);
+    voice_page_free(c);
+    return !same;
+}
+
+static void saved_note_hide(SettingsDlgData *d)
+{
+    KillTimer(d->hDlg, IDT_SAVED);
+    ShowWindow(d->hSaved, SW_HIDE);
+}
+
+static void saved_note_show(SettingsDlgData *d)
+{
+    ShowWindow(d->hSaved, SW_SHOWNA);
+    SetTimer(d->hDlg, IDT_SAVED, SAVED_NOTE_MS, NULL);
+    NotifyWinEvent(EVENT_SYSTEM_ALERT, d->hSaved, OBJID_CLIENT, CHILDID_SELF);
+}
+
+/* Save is on while something has changed. Returns that. */
+static int settings_check(SettingsDlgData *d)
+{
+    int changed = settings_changed(d);
+    if (changed) saved_note_hide(d);
+    if ((IsWindowEnabled(d->hBtnOK) ? 1 : 0) != changed) {
+        /* A disabled window that keeps the focus swallows every key. */
+        if (!changed && GetFocus() == d->hBtnOK) SetFocus(d->hBtnCancel);
+        EnableWindow(d->hBtnOK, changed ? TRUE : FALSE);
+        InvalidateRect(d->hBtnOK, NULL, TRUE);
+    }
+    return changed;
+}
+
+/* The tick and the word, in the theme's success colour. */
+static void saved_note_draw(const SettingsDlgData *d, const DRAWITEMSTRUCT *dis)
+{
+    RECT rc = dis->rcItem;
+    char txt[32];
+    COLORREF col = theme_cr(theme_role_color(d->tok.success.base, d->theme->bg_primary,
+                                             d->theme->text_main));
+    FillRect(dis->hDC, &rc, d->hBrBgPrimary);
+    HGDIOBJ old = SelectObject(dis->hDC, (HGDIOBJ)d->hDlgFont);
+    int oldmode = SetBkMode(dis->hDC, TRANSPARENT);
+    COLORREF oldcol = SetTextColor(dis->hDC, col);
+    SIZE sz = { 0, 0 };
+    GetWindowTextA(dis->hwndItem, txt, (int)sizeof(txt));
+    GetTextExtentPoint32A(dis->hDC, txt, (int)strlen(txt), &sz);
+    DrawTextA(dis->hDC, txt, -1, &rc, DT_RIGHT | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX);
+    int ic = ns_scale(SP_LG, d->dpi);
+    RECT ir;
+    ir.right = rc.right - sz.cx - ns_scale(SP_XS, d->dpi);
+    ir.left = ir.right - ic;
+    ir.top = rc.top + (rc.bottom - rc.top - ic) / 2;
+    ir.bottom = ir.top + ic;
+    ns_icon_draw(dis->hDC, NS_ICON_CHECK, &ir, col, (UINT)d->dpi);
+    SetTextColor(dis->hDC, oldcol);
+    SetBkMode(dis->hDC, oldmode);
+    SelectObject(dis->hDC, old);
+}
+
+static void page_put_text(SettingsDlgData *d, int id, const char *text)
+{
+    char cur[CFG_STR_MAX];
+    cur[0] = '\0';
+    GetDlgItemText(d->hPage, id, cur, (int)sizeof(cur));
+    if (strcmp(cur, text) != 0) SetDlgItemText(d->hPage, id, text);
+}
+
+static void page_put_int(SettingsDlgData *d, int id, int v)
+{
+    char buf[16];
+    (void)snprintf(buf, sizeof(buf), "%d", v);
+    page_put_text(d, id, buf);
+}
+
+/* The dialog in the saved theme: at Save, when the Colour Scheme changed. */
+static void settings_retheme(SettingsDlgData *d)
+{
+    const ThemeColors *th = ui_theme_get(ui_theme_find(d->cfg->settings.colour_scheme));
+    if (th == d->theme) return;
+    d->theme = th;
+    if (d->hBrBgPrimary)   DeleteObject(d->hBrBgPrimary);
+    if (d->hBrBgSecondary) DeleteObject(d->hBrBgSecondary);
+    d->hBrBgPrimary   = CreateSolidBrush(theme_cr(th->bg_primary));
+    d->hBrBgSecondary = CreateSolidBrush(theme_cr(th->bg_secondary));
+    nav_resolve_tokens(d);
+    themed_apply_title_bar(d->hDlg, th);
+    themed_apply_borders(d->hDlg, th);   /* the same subclass, its theme replaced */
+    if (d->hPageScroll)     csb_set_theme(d->hPageScroll, th);
+    if (d->hSysNotesScroll) csb_set_theme(d->hSysNotesScroll, th);
+    ns_tip_set_colours(d->hTip, &d->tok);
+}
+
+/* The dialog as it would open on the settings just saved: what a page keeps
+ * from when it was built is brought up to date. */
+static void settings_after_save(SettingsDlgData *d)
+{
+    const Settings *s = &d->cfg->settings;
+
+    /* A refused entry shows what was kept in its place. */
+    page_put_int(d, IDC_SCROLLBACK_EDIT, s->scrollback_lines);
+    page_put_int(d, IDC_PASTEDELAY_EDIT, s->paste_delay_ms);
+    page_put_int(d, IDC_SSH_IDLE_EDIT, s->ssh_user_idle_timeout_mins);
+    page_put_int(d, IDC_AI_CONTEXT_LINES, s->ai_max_context_lines);
+    page_put_int(d, IDC_AI_TOOL_TIMEOUT, s->ai_tool_timeout_sec);
+    page_put_int(d, IDC_AI_TOOL_ROUNDS, s->ai_tool_auto_rounds);
+    page_put_int(d, IDC_AI_MAX_RESULTS, s->ai_max_search_results);
+    page_put_int(d, IDC_VOICE_MIC_DELAY, s->voice_mic_delay_ms);
+    page_put_int(d, IDC_DBG_MAX_FILE, s->debug_max_file_mb);
+    page_put_int(d, IDC_DBG_MAX_TOTAL, s->debug_max_total_mb);
+    page_put_text(d, IDC_DBG_FOLDER, s->debug_log_dir);
+    {
+        char pause[16];
+        voice_pause_format(s->voice_pause_ms, pause, sizeof(pause));
+        page_put_text(d, IDC_VOICE_PAUSE, pause);
+    }
+
+    d->think_initial = (int)SendDlgItemMessage(d->hPage, IDC_AI_THINKING_MODE,
+                                               CB_GETCURSEL, 0, 0);
+
+    /* The language and key rows show what was saved, as they would on opening:
+     * an unusable Other entry left the old one in place. It is also what the
+     * next unusable entry falls back to. */
+    HWND focus = GetFocus();
+    SendDlgItemMessage(d->hPage, IDC_VOICE_LANG, CB_SETCURSEL,
+                       (WPARAM)voice_lang_combo_index(s->voice_stt_language), 0);
+    int other = voice_lang_is_other(d);
+    page_put_text(d, IDC_VOICE_LANG_OTHER, other ? s->voice_stt_language : "");
+    (void)snprintf(d->voice_lang_prev, sizeof(d->voice_lang_prev), "%s", s->voice_stt_language);
+    (void)snprintf(d->voice_lang_loaded_other, sizeof(d->voice_lang_loaded_other), "%s",
+                   other ? s->voice_stt_language : "");
+    if (!other && focus && focus == GetDlgItem(d->hPage, IDC_VOICE_LANG_OTHER))
+        SetFocus(GetDlgItem(d->hPage, IDC_VOICE_LANG));   /* its box goes away */
+    d->voice_key_prev = voice_ptt_key_valid(s->voice_ptt_key) ? s->voice_ptt_key
+                                                              : (int)VOICE_PTT_RIGHT_SHIFT;
+    SendDlgItemMessage(d->hPage, IDC_VOICE_PTT_KEY, CB_SETCURSEL,
+                       (WPARAM)voice_ptt_combo_index(d->voice_key_prev), 0);
+    page_put_text(d, IDC_VOICE_PTT_KEY_OTHER, voice_ptt_other_text(d->voice_key_prev));
+    if (!voice_key_is_other(d) && focus && focus == GetDlgItem(d->hPage, IDC_VOICE_PTT_KEY_OTHER))
+        SetFocus(GetDlgItem(d->hPage, IDC_VOICE_PTT_KEY));
+
+    /* The speech key is saved: it follows its provider again (R43). */
+    d->voice_tts_key_touched = 0;
+    secure_zero(d->voice_tts_key_bound, sizeof(d->voice_tts_key_bound));
+
+    /* A picked voice or microphone is the saved one now. */
+    if (d->voice_win_touched) { d->voice_win_touched = 0; d->voice_win_missing = 0; }
+    if (d->voice_dev_touched) { d->voice_dev_touched = 0; d->voice_dev_missing = 0; }
+    int listed = voice_gate_on() ? 1 : 0;
+    if (listed != d->voice_dev_listed) {
+        /* Voice went on or off: list the microphones, or stop. The audio
+         * thread is already gone when it went off. */
+        d->voice_dev_listed = listed;
+        d->voice_dev_n = 0;
+        d->voice_dev_missing = 0;
+        voice_dev_fill(d, GetDlgItem(d->hPage, IDC_VOICE_DEVICE));
+        if (listed) voice_audio_watch_devices(1);
+    }
+    if (listed) voice_audio_enumerate();
+
+    {
+        DlogStatus dst;
+        char line[2 * DLOG_MAX_PATH + 320];
+        dlog_status(&dst);
+        (void)settings_debug_current_text(line, sizeof(line), &dst);
+        page_put_text(d, IDC_DBG_CURRENT, line);
+        unsigned long long used_bytes = 0;
+        unsigned used_files = 0;
+        dlog_folder_usage(&used_bytes, &used_files);
+        (void)settings_debug_usage_text(line, sizeof(line), used_bytes, used_files);
+        if (d->hDbgUsage) SetWindowTextA(d->hDbgUsage, line);
+    }
+
+    /* The shared font cache is emptied when the terminal font or its size
+     * changes, so every font here is fetched again. */
+    dpi_refresh_fonts(d);
+    settings_retheme(d);
+    ai_url_warn_sync(d);
+    ai_enable_sync(d);
+    voice_enable_sync(d);
+    voice_lang_sync(d, 0);
+    voice_key_sync(d, 0);
+    relayout(d->hDlg, d);
+    RedrawWindow(d->hDlg, NULL, NULL, RDW_INVALIDATE | RDW_ERASE | RDW_FRAME | RDW_ALLCHILDREN);
+}
+
+static SettingsDlgData *dlg_data(HWND hwnd)
+{
+    return IsWindow(hwnd) ? (SettingsDlgData *)(LONG_PTR)GetWindowLongPtr(hwnd, GWLP_USERDATA)
+                          : NULL;
+}
+
+/* A question before the save. It is modal: d->saving makes a second Save or
+ * Close a no-op meanwhile. The caller fetches d again after it (the window may
+ * be gone). */
+static int settings_ask(HWND hwnd, SettingsDlgData *d, const char *text,
+                        const char *title, UINT more)
+{
+    d->saving = 1;
+    int ans = MessageBoxA(hwnd, text, title, MB_YESNO | MB_ICONWARNING | more);
+    d = dlg_data(hwnd);
+    if (d) d->saving = 0;
+    return ans == IDYES;
+}
+
+/* Save: applies the pages, writes the file and leaves the window open. Returns
+ * 1 when nothing is left unsaved; 0 when a question was answered No, the file
+ * could not be written, or the window is gone. */
+static int settings_save(HWND hwnd)
+{
+    SettingsDlgData *d = dlg_data(hwnd);
+    if (!d || d->saving) return 0;
+    if (!settings_check(d)) return 1;
+    help_pop_hide(d);
+    /* --ui-demo=settings-debug: looks saved, changes nothing. */
+    if (d->demo) {
+        settings_rebase(d);
+        (void)settings_check(d);
+        saved_note_show(d);
+        return 1;
+    }
+
+    /* Turning the assistant off while it works stops the reply and closes the
+     * conversations: ask first. A yes/no decision, not a notice. No ticks the
+     * box again and saves nothing. */
+    if (d->cfg->settings.ai_enabled && ui_ai_is_working() &&
+        IsDlgButtonChecked(d->hPage, IDC_AI_ENABLE) != BST_CHECKED) {
+        int yes = settings_ask(hwnd, d,
+            "Turn off the AI assistant? The running reply will be "
+            "stopped and open conversations closed.", "AI assistant", 0);
+        d = dlg_data(hwnd);
+        if (!d) return 0;
+        if (!yes) {
+            CheckDlgButton(d->hPage, IDC_AI_ENABLE, BST_CHECKED);
+            ai_enable_sync(d);
+            voice_enable_sync(d);
+            (void)settings_check(d);
+            return 0;
+        }
+    }
+
+    /* Critical with Auto-approve on asks first, but only when Save would enter
+     * that state from the stored policy -- the same rule as the panel's
+     * ai_chat_request_policy_change() (spec 2026-10-18 section 2). No puts the
+     * stored policy back on the page, and the rest still saves. */
+    if (cmd_policy_needs_confirm(d->cfg->settings.ai_policy_default,
+                                 page_policy(d, d->cfg->settings.ai_policy_default))) {
+        int yes = settings_ask(hwnd, d, CMD_POLICY_CONFIRM_TEXT,
+                               "Auto-approve by default", MB_DEFBUTTON2);
+        d = dlg_data(hwnd);
+        if (!d) return 0;
+        if (!yes) {
+            CmdPolicy pol = d->cfg->settings.ai_policy_default;
+            cmd_policy_clamp(&pol);
+            SendDlgItemMessage(d->hPage, IDC_AI_POLICY_ALLOWED, CB_SETCURSEL,
+                               (WPARAM)pol.allowed, 0);
+            CheckDlgButton(d->hPage, IDC_AI_POLICY_AUTO,
+                           cmd_policy_auto_on(pol) ? BST_CHECKED : BST_UNCHECKED);
+        }
+    }
+
+    Settings *s = &d->cfg->settings;
+    int ai_was_enabled = s->ai_enabled;
+    settings_page_read(d, s);
+    /* Clamp out-of-range values before persisting */
+    settings_validate(s);
+    int written = config_save(d->cfg, d->config_path) == 0;
+
+    /* Into effect behind this window, which keeps the focus. */
+    HWND focus = GetFocus();
+    d->saving = 1;
+    ui_settings_apply(ai_was_enabled);
+    d = dlg_data(hwnd);
+    if (!d) return 0;
+    if (focus && IsWindow(focus) && IsChild(hwnd, focus) && GetFocus() != focus) SetFocus(focus);
+    settings_after_save(d);
+    d->write_failed = !written;
+    settings_rebase(d);
+
+    if (!written) {
+        /* M5: report a save failure instead of silently discarding the
+         * changes just applied above -- the file may be read-only, locked by
+         * another program, or saving may have been disabled for this session
+         * because nutshell.config could not be read at startup (see
+         * window.c's WM_CREATE / M3). Save stays on, to try again. */
+        Notice sf;
+        notice_save_failed(&sf,
+            "Could not save nutshell.config. Your settings changes "
+            "have not been written to disk.");
+        (void)notice_dlg_show(hwnd, &sf, d->theme);
+        d = dlg_data(hwnd);
+        if (!d) return 0;
+    }
+    d->saving = 0;
+    (void)settings_check(d);
+    if (written) saved_note_show(d);
+    return written;
+}
+
+/* Close, the close box and Escape. Unsaved changes are never dropped without
+ * asking. */
+static void settings_close_request(HWND hwnd)
+{
+    SettingsDlgData *d = dlg_data(hwnd);
+    if (d && d->saving) return;
+    if (d && settings_check(d)) {
+        Notice n;
+        help_pop_hide(d);
+        notice_settings_unsaved_ask(&n);
+        d->saving = 1;
+        int ans = notice_dlg_ask(hwnd, &n, d->theme);
+        d = dlg_data(hwnd);
+        if (!d) return;
+        d->saving = 0;
+        if (ans < 0) return;                          /* Keep editing */
+        if (ans == 0 && !settings_save(hwnd)) return; /* Save, and it could not */
+    }
+    if (IsWindow(hwnd)) DestroyWindow(hwnd);
 }
 
 static LRESULT CALLBACK SettingsWndProc(HWND hwnd, UINT umsg,
@@ -3498,20 +4141,7 @@ static LRESULT CALLBACK SettingsWndProc(HWND hwnd, UINT umsg,
                  * audio thread enumerates then); until then one placeholder. */
                 HWND lbl = make_label2(nd, SH_VOICE_DEVICE);
                 HWND cmb = make_combo2_wide(nd, IDC_VOICE_DEVICE, SH_VOICE_DEVICE);
-                if (nd->voice_dev_listed) {
-                    voice_combo_add_utf8(cmb, "Windows default");
-                    int sel = 0;
-                    if (vs->voice_input_device[0]) {
-                        const char *nm = vs->voice_input_device_name[0]
-                                             ? vs->voice_input_device_name
-                                             : vs->voice_input_device;
-                        sel = voice_combo_add_utf8(cmb, nm);
-                    }
-                    SendMessage(cmb, CB_SETCURSEL, (WPARAM)sel, 0);
-                } else {
-                    SendMessage(cmb, CB_ADDSTRING, 0, (LPARAM)"Save to list microphones");
-                    SendMessage(cmb, CB_SETCURSEL, 0, 0);
-                }
+                voice_dev_fill(nd, cmb);
                 HWND test = page_ctrl(nd, "BUTTON",
                                       settings_help_get((int)SH_VOICE_TEST)->label,
                                       BS_OWNERDRAW, IDC_VOICE_TEST, SH_VOICE_TEST);
@@ -3833,12 +4463,15 @@ static LRESULT CALLBACK SettingsWndProc(HWND hwnd, UINT umsg,
                 make_hint(nd, "Windows SSH terminal with built-in AI assistance."), NULL, 1);
 
         /* ---- Buttons + footer (children of the main window) ---- */
-        nd->hBtnCancel = CreateWindow("BUTTON", "Cancel",
+        nd->hBtnCancel = CreateWindow("BUTTON", "Close",
             WS_CHILD | WS_VISIBLE | BS_OWNERDRAW,
             0, 0, 10, 10, hwnd, (HMENU)IDCANCEL, NULL, NULL);
         nd->hBtnOK = CreateWindow("BUTTON", "Save",
             WS_CHILD | WS_VISIBLE | BS_OWNERDRAW,
             0, 0, 10, 10, hwnd, (HMENU)IDOK, NULL, NULL);
+        nd->hSaved = CreateWindow("STATIC", "Saved",
+            WS_CHILD | SS_OWNERDRAW,
+            0, 0, 10, 10, hwnd, (HMENU)IDC_SETTINGS_SAVED, NULL, NULL);
         nd->hFooter = CreateWindow("STATIC", "Nutshell v" APP_VERSION,
             WS_CHILD | WS_VISIBLE | SS_LEFT,
             0, 0, 10, 10, hwnd, NULL, NULL, NULL);
@@ -3957,6 +4590,8 @@ static LRESULT CALLBACK SettingsWndProc(HWND hwnd, UINT umsg,
         ai_url_warn_sync(nd);
         ai_enable_sync(nd);
         voice_enable_sync(nd);
+        settings_rebase(nd);
+        (void)settings_check(nd);
         relayout(hwnd, nd);
 
         return 0;
@@ -4081,7 +4716,11 @@ static LRESULT CALLBACK SettingsWndProc(HWND hwnd, UINT umsg,
         return 0;
 
     case WM_VOICE_LIST_PICK:
-        if (d) voice_list_pick(d);
+        if (d) { voice_list_pick(d); (void)settings_check(d); }
+        return 0;
+
+    case WM_SETTINGS_CHECK:
+        if (d) { d->check_posted = 0; (void)settings_check(d); }
         return 0;
 
     case WM_TIMER:
@@ -4092,6 +4731,10 @@ static LRESULT CALLBACK SettingsWndProc(HWND hwnd, UINT umsg,
         if (wParam == IDT_HELP_POP && d) {
             /* The F1 help follows the focus: it goes when the focus moves. */
             if (focus_owner(GetFocus()) != d->tip_focus) help_pop_hide(d);
+            return 0;
+        }
+        if (wParam == IDT_SAVED && d) {
+            saved_note_hide(d);
             return 0;
         }
         break;
@@ -4157,6 +4800,10 @@ static LRESULT CALLBACK SettingsWndProc(HWND hwnd, UINT umsg,
                 ns_buf_end(&buf);
                 return TRUE;
             }
+            if ((int)dis->CtlID == IDC_SETTINGS_SAVED) {
+                saved_note_draw(d, dis);
+                return TRUE;
+            }
             int is_primary = ((int)dis->CtlID == IDOK);
             draw_themed_button_tok(dis, d->theme, &d->tok, is_primary);
             return TRUE;
@@ -4164,6 +4811,12 @@ static LRESULT CALLBACK SettingsWndProc(HWND hwnd, UINT umsg,
         break;
 
     case WM_COMMAND:
+        /* From a page's control: see, once this message is done with, whether
+         * anything differs from what was saved. (Posted because an editable
+         * combo's text only follows its notification.) */
+        if (d && lParam && !d->check_posted && IsChild(d->hPage, (HWND)lParam)) {
+            d->check_posted = PostMessage(hwnd, WM_SETTINGS_CHECK, 0, 0) ? 1 : 0;
+        }
         switch (LOWORD(wParam)) {
 
         case IDC_SETTINGS_NAV:
@@ -4505,309 +5158,12 @@ static LRESULT CALLBACK SettingsWndProc(HWND hwnd, UINT umsg,
             }
             break;
 
-        case IDOK: {
-            if (!d) { DestroyWindow(hwnd); break; }
-            if (d->saving) break;
-            /* --ui-demo=settings-debug: show the page, change nothing. */
-            if (d->demo) { DestroyWindow(hwnd); break; }
-            Settings *s = &d->cfg->settings;
-
-            /* Turning the assistant off while it works stops the reply and
-             * closes the conversations: ask first. A yes/no decision, not a
-             * notice. No leaves the dialog open with the box ticked again,
-             * before anything has been read back. */
-            {
-                int want = (IsDlgButtonChecked(d->hPage, IDC_AI_ENABLE)
-                            == BST_CHECKED) ? 1 : 0;
-                if (s->ai_enabled && !want && ui_ai_is_working()) {
-                    /* Modal: d->saving makes a second Save/Cancel/close a
-                     * no-op meanwhile, and d is fetched again after it in
-                     * case the window went (as the policy confirm below). */
-                    d->saving = 1;
-                    int ans = MessageBoxA(hwnd,
-                        "Turn off the AI assistant? The running reply will be "
-                        "stopped and open conversations closed.",
-                        "AI assistant", MB_YESNO | MB_ICONWARNING);
-                    if (!IsWindow(hwnd)) return 0;
-                    d = (SettingsDlgData *)(LONG_PTR)GetWindowLongPtr(
-                        hwnd, GWLP_USERDATA);
-                    if (!d) return 0;
-                    d->saving = 0;
-                    s = &d->cfg->settings;
-                    if (ans != IDYES) {
-                        CheckDlgButton(d->hPage, IDC_AI_ENABLE, BST_CHECKED);
-                        ai_enable_sync(d);
-                        voice_enable_sync(d);
-                        break;
-                    }
-                }
-                s->ai_enabled = want;
-            }
-
-            /* Terminal font from combo */
-            {
-                char buf[CFG_STR_MAX];
-                GetDlgItemText(d->hPage, IDC_FONT_COMBO, buf, (int)sizeof(buf));
-                if (buf[0])
-                    snprintf(s->font, sizeof(s->font), "%s", buf);
-            }
-
-            /* AI Assist font from combo */
-            {
-                char buf[CFG_STR_MAX];
-                GetDlgItemText(d->hPage, IDC_AI_FONT_COMBO, buf, (int)sizeof(buf));
-                if (buf[0])
-                    snprintf(s->ai_font, sizeof(s->ai_font), "%s", buf);
-            }
-
-            /* Font size from discrete combo */
-            {
-                int sel = (int)SendDlgItemMessage(d->hPage, IDC_FONTSIZE_COMBO,
-                                                  CB_GETCURSEL, 0, 0);
-                if (sel >= 0 && sel < NUM_FONT_SIZES)
-                    s->font_size = k_app_font_sizes[sel];
-            }
-
-            /* Numeric fields; keep existing value on parse failure */
-            BOOL ok;
-            UINT v;
-
-            v = GetDlgItemInt(d->hPage, IDC_SCROLLBACK_EDIT, &ok, FALSE);
-            if (ok) s->scrollback_lines = (int)v;
-
-            v = GetDlgItemInt(d->hPage, IDC_PASTEDELAY_EDIT, &ok, FALSE);
-            if (ok) s->paste_delay_ms = (int)v;
-
-            /* Confirm before pasting */
-            s->paste_confirm = (IsDlgButtonChecked(d->hPage, IDC_PASTE_CONFIRM)
-                                 == BST_CHECKED) ? 1 : 0;
-            s->clear_erases_scrollback = (IsDlgButtonChecked(d->hPage, IDC_CLEAR_SCROLLBACK)
-                                          == BST_CHECKED) ? 1 : 0;
-            s->alt_screen_wheel = (SendDlgItemMessage(d->hPage, IDC_ALT_WHEEL,
-                                                      CB_GETCURSEL, 0, 0) == ALT_WHEEL_ARROWS)
-                                  ? ALT_WHEEL_ARROWS : ALT_WHEEL_NOTHING;
-            {
-                LRESULT rsel = SendDlgItemMessage(d->hPage, IDC_RCLICK_PASTE,
-                                                  CB_GETCURSEL, 0, 0);
-                s->rclick_paste = (rsel >= 0 && rsel < RCLICK_PASTE_COUNT)
-                                  ? (int)rsel : RCLICK_PASTE_HOLD_250;
-            }
-
-            /* Log directory & format */
-            GetDlgItemText(d->hPage, IDC_LOG_DIR_EDIT,
-                           s->log_dir, (int)sizeof(s->log_dir));
-            GetDlgItemText(d->hPage, IDC_LOG_FMT_EDIT,
-                           s->log_format, (int)sizeof(s->log_format));
-
-            /* AI provider from combo */
-            {
-                int sel = (int)SendDlgItemMessage(d->hPage, IDC_AI_PROVIDER_COMBO,
-                                                  CB_GETCURSEL, 0, 0);
-                if (sel >= 0 && sel < NUM_AI_PROVIDERS) {
-                    strncpy(s->ai_provider, k_ai_providers[sel],
-                            sizeof(s->ai_provider) - 1);
-                    s->ai_provider[sizeof(s->ai_provider) - 1] = '\0';
-                }
-            }
-
-            /* AI API key */
-            GetDlgItemText(d->hPage, IDC_AI_KEY_EDIT,
-                           s->ai_api_key, (int)sizeof(s->ai_api_key));
-            /* M-4: a new, non-empty key just typed in drops any stale
-             * foreign/corrupt blob sitting in memory from before -- see
-             * config_secret_drop_stale_preserved()'s doc comment. Without
-             * this, clearing the field again later in the same run (no
-             * config reload in between) would resurrect that old blob on
-             * save instead of writing "". */
-            config_secret_drop_stale_preserved(s->ai_api_key,
-                s->ai_api_key_enc_preserved, sizeof(s->ai_api_key_enc_preserved));
-
-            /* AI custom URL */
-            GetDlgItemText(d->hPage, IDC_AI_CUSTOM_URL,
-                           s->ai_custom_url, (int)sizeof(s->ai_custom_url));
-
-            /* Commands as tool calls: the item index is the mode */
-            {
-                int sel = (int)SendDlgItemMessage(d->hPage, IDC_AI_RUNCMD_MODE,
-                                                  CB_GETCURSEL, 0, 0);
-                if (sel == AI_RUNCMD_AUTO || sel == AI_RUNCMD_ON || sel == AI_RUNCMD_OFF)
-                    s->ai_runcmd_mode = sel;
-            }
-
-            /* Thinking display: the item index is the ThinkPref */
-            {
-                int sel = (int)SendDlgItemMessage(d->hPage, IDC_AI_THINKING_MODE,
-                                                  CB_GETCURSEL, 0, 0);
-                if (sel >= THINK_PREF_AUTO && sel <= THINK_PREF_MAX &&
-                    sel != d->think_initial)
-                    s->ai_thinking_mode = sel;
-            }
-
-            /* Let the AI type at a prompt in full-screen programs */
-            s->ai_fullscreen_typing = (IsDlgButtonChecked(d->hPage, IDC_AI_FULLSCREEN_TYPING)
-                                        == BST_CHECKED) ? 1 : 0;
-
-            /* Let the AI change settings */
-            s->ai_settings_tool_enabled = (IsDlgButtonChecked(d->hPage, IDC_AI_SETTINGS_TOOL)
-                                           == BST_CHECKED) ? 1 : 0;
-
-            /* Thinking in saved chats: the item index is the value */
-            {
-                int sel = (int)SendDlgItemMessage(d->hPage, IDC_AI_SAVE_REASONING,
-                                                  CB_GETCURSEL, 0, 0);
-                if (sel == AI_SAVE_REASONING_ASK || sel == AI_SAVE_REASONING_YES ||
-                    sel == AI_SAVE_REASONING_NO)
-                    s->ai_save_reasoning = sel;
-            }
-
-            /* AI model — read combo text (works for both selection and free-text) */
-            GetDlgItemText(d->hPage, IDC_AI_CUSTOM_MODEL,
-                           s->ai_custom_model, (int)sizeof(s->ai_custom_model));
-
-            /* Colour scheme from combo */
-            {
-                int sel = (int)SendDlgItemMessage(d->hPage, IDC_SCHEME_COMBO,
-                                                  CB_GETCURSEL, 0, 0);
-                if (sel >= 0 && sel < NUM_UI_THEMES) {
-                    strncpy(s->colour_scheme, ui_theme_name(sel),
-                            sizeof(s->colour_scheme) - 1);
-                    s->colour_scheme[sizeof(s->colour_scheme) - 1] = '\0';
-                }
-            }
-
-            /* AI system-wide instructions */
-            GetDlgItemText(d->hPage, IDC_AI_SYSTEM_NOTES,
-                           s->ai_system_notes, (int)sizeof(s->ai_system_notes));
-
-            /* AI max context lines */
-            v = GetDlgItemInt(d->hPage, IDC_AI_CONTEXT_LINES, &ok, FALSE);
-            if (ok) s->ai_max_context_lines = ai_context_clamp_lines((int)v);
-            /* on parse failure: retain previous value */
-
-            /* AI search provider from combo */
-            {
-                int sel = (int)SendDlgItemMessage(d->hPage, IDC_AI_SEARCH_COMBO,
-                                                  CB_GETCURSEL, 0, 0);
-                if (sel >= 0 && sel < search_provider_count()) {
-                    strncpy(s->ai_search_provider,
-                            search_provider_value(sel),
-                            sizeof(s->ai_search_provider) - 1);
-                    s->ai_search_provider[sizeof(s->ai_search_provider) - 1] = '\0';
-                }
-            }
-
-            /* Custom search URL */
-            GetDlgItemText(d->hPage, IDC_AI_SEARCH_URL,
-                           s->ai_search_url, (int)sizeof(s->ai_search_url));
-
-            /* Max search results */
-            v = GetDlgItemInt(d->hPage, IDC_AI_MAX_RESULTS, &ok, FALSE);
-            s->ai_max_search_results =
-                keep_entry(SH_AI_MAX_RESULTS, ok, v, s->ai_max_search_results);
-
-            /* Approval timeout: 0 (never) or 15..3600 s; keep the stored
-             * value on a parse failure or any other entry, as the idle
-             * timeout does */
-            v = GetDlgItemInt(d->hPage, IDC_AI_TOOL_TIMEOUT, &ok, FALSE);
-            s->ai_tool_timeout_sec =
-                keep_entry(SH_AI_TOOL_TIMEOUT, ok, v, s->ai_tool_timeout_sec);
-
-            /* Automatic tool rounds: 1..20; keep the stored value on a parse
-             * failure or any other entry (0 is not allowed) */
-            v = GetDlgItemInt(d->hPage, IDC_AI_TOOL_ROUNDS, &ok, FALSE);
-            s->ai_tool_auto_rounds =
-                keep_entry(SH_AI_TOOL_ROUNDS, ok, v, s->ai_tool_auto_rounds);
-
-            voice_page_read(d, s);
-
-            /* Permit web fetch */
-            s->ai_web_fetch_enabled = (IsDlgButtonChecked(d->hPage, IDC_AI_WEB_FETCH)
-                                        == BST_CHECKED) ? 1 : 0;
-
-            /* Render AI markdown */
-            s->markdown_render_enabled = (IsDlgButtonChecked(d->hPage, IDC_AI_MD_RENDER)
-                                           == BST_CHECKED) ? 1 : 0;
-
-            /* Command policy for new sessions: the level and Auto-approve.
-             * Critical with Auto-approve on asks first, but only when Save
-             * would enter that state from the stored policy -- the same
-             * rule as the panel's ai_chat_request_policy_change() (spec 2026-10-18
-             * section 2); No keeps the stored policy as it was and the
-             * rest of the page still saves. The box is modal, so
-             * d->saving makes a second Save/Cancel/close during it a no-op,
-             * and d is looked up again after it in case the window went. */
-            {
-                int a = (int)SendDlgItemMessage(d->hPage, IDC_AI_POLICY_ALLOWED,
-                                                CB_GETCURSEL, 0, 0);
-                int on = (IsDlgButtonChecked(d->hPage, IDC_AI_POLICY_AUTO)
-                              == BST_CHECKED) ? 1 : 0;
-                if (a >= 0) {
-                    CmdPolicy next = s->ai_policy_default;
-                    cmd_policy_set_allowed(&next, a);
-                    cmd_policy_set_auto(&next, on);
-                    int store = 1;
-                    if (cmd_policy_needs_confirm(s->ai_policy_default, next)) {
-                        d->saving = 1;
-                        int answer = MessageBoxA(hwnd, CMD_POLICY_CONFIRM_TEXT,
-                                                 "Auto-approve by default",
-                                                 MB_YESNO | MB_ICONWARNING |
-                                                 MB_DEFBUTTON2);
-                        if (!IsWindow(hwnd)) return 0;
-                        d = (SettingsDlgData *)(LONG_PTR)GetWindowLongPtr(
-                            hwnd, GWLP_USERDATA);
-                        if (!d) return 0;
-                        d->saving = 0;
-                        s = &d->cfg->settings;
-                        store = (answer == IDYES);
-                    }
-                    if (store)
-                        s->ai_policy_default = next;
-                }
-            }
-
-            /* SSH user idle timeout */
-            v = GetDlgItemInt(d->hPage, IDC_SSH_IDLE_EDIT, &ok, FALSE);
-            s->ssh_user_idle_timeout_mins =
-                keep_entry(SH_SSH_IDLE, ok, v, s->ssh_user_idle_timeout_mins);
-            /* on parse failure or out-of-range: retain previous value */
-
-            /* Open Session Manager at startup */
-            s->open_session_manager_at_start =
-                (IsDlgButtonChecked(d->hPage, IDC_SESSION_MGR_STARTUP)
-                     == BST_CHECKED) ? 1 : 0;
-
-            /* Auto-connect at startup */
-            s->auto_connect = (IsDlgButtonChecked(d->hPage, IDC_AUTOCONNECT_CHECK)
-                                == BST_CHECKED) ? 1 : 0;
-            GetDlgItemText(d->hPage, IDC_AUTOCONNECT_COMBO,
-                           s->auto_connect_session,
-                           (int)sizeof(s->auto_connect_session));
-
-            /* Debugging page. window.c applies it to the live logger
-             * (dlog_configure) once this dialog has closed. */
-            debug_read_page(d, s);
-
-            /* Clamp out-of-range values before persisting */
-            settings_validate(s);
-            /* M5: report a save failure instead of silently discarding the
-             * changes just applied above -- the file may be read-only,
-             * locked by another program, or saving may have been disabled
-             * for this session because nutshell.config could not be read
-             * at startup (see window.c's WM_CREATE / M3). */
-            if (config_save(d->cfg, d->config_path) != 0) {
-                Notice sf;
-                notice_save_failed(&sf,
-                    "Could not save nutshell.config. Your settings changes "
-                    "have not been written to disk.");
-                (void)notice_dlg_show(hwnd, &sf, d->theme);
-            }
-            DestroyWindow(hwnd);
+        case IDOK:
+            (void)settings_save(hwnd);
             break;
-        }
 
-        case IDCANCEL:
-            if (d && d->saving) break;
-            DestroyWindow(hwnd);
+        case IDCANCEL:   /* the Close button and Escape */
+            settings_close_request(hwnd);
             break;
         }
         return 0;
@@ -4839,6 +5195,8 @@ static LRESULT CALLBACK SettingsWndProc(HWND hwnd, UINT umsg,
             /* d->hDlgFont comes from the ns_font cache. */
             if (d->hBrBgPrimary)   DeleteObject(d->hBrBgPrimary);
             if (d->hBrBgSecondary) DeleteObject(d->hBrBgSecondary);
+            KillTimer(hwnd, IDT_SAVED);
+            voice_page_free(d->base);
             free(d);
             SetWindowLongPtr(hwnd, GWLP_USERDATA, (LONG_PTR)NULL);
         }
@@ -4853,8 +5211,7 @@ static LRESULT CALLBACK SettingsWndProc(HWND hwnd, UINT umsg,
         break;
 
     case WM_CLOSE:
-        if (d && d->saving) return 0;
-        DestroyWindow(hwnd);
+        settings_close_request(hwnd);
         return 0;
     }
 

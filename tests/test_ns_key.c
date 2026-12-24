@@ -504,6 +504,20 @@ int test_ns_key_disabled_state_is_safe_from_surfaces(void)
     TEST_END();
 }
 
+/* A greyed Save is plainly dimmer than text_disabled and still readable. */
+int test_ns_key_quiet_label(void)
+{
+    TEST_BEGIN();
+    for (int i = 0; i < NUM_UI_THEMES; i++) {
+        ThemeTokens t;
+        ui_theme_resolve(ui_theme_get(i), &t);
+        double c = theme_contrast(ns_key_quiet_label(&t), t.bg_secondary.base);
+        ASSERT_TRUE(c >= 3.0 && c < 4.0);
+        ASSERT_TRUE(c < theme_contrast(t.text_disabled, t.bg_secondary.base));
+    }
+    TEST_END();
+}
+
 /* has_border is set for the disabled key only (0 is black, not "none"). */
 int test_ns_key_has_border_only_when_disabled(void)
 {

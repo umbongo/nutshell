@@ -232,6 +232,17 @@ void ns_key_disabled_colours(const ThemeTokens *tok, NsKeyColours *out)
     out->label = tok->text_disabled;
 }
 
+unsigned int ns_key_quiet_label(const ThemeTokens *tok)
+{
+    unsigned int face = tok->bg_secondary.base, best = tok->text_disabled;
+    for (int i = 1; i <= 20; i++) {
+        unsigned int c = theme_blend(tok->text_disabled, face, 0.05 * i);
+        if (theme_contrast(c, face) < KEY_DIM_RATIO) break;
+        best = c;
+    }
+    return best;
+}
+
 void ns_key_surface_with_label(unsigned int base, unsigned int label,
                                const ThemeTokens *tok, ThemeSurface *out)
 {

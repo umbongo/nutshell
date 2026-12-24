@@ -5,7 +5,9 @@
 #include <windows.h>
 #include "../config/config.h"
 
-/* config_path - absolute path passed to config_save() on OK; the caller's
+/* Save applies and writes the settings and leaves the window open; Close (and
+ * the close box and Escape) asks first when there are unsaved changes.
+ * config_path - absolute path passed to config_save() on Save; the caller's
  *   resolved startup path (never the bare CONFIG_FILENAME -- a relative
  *   name saves into whatever the process's current directory has become,
  *   e.g. after a GetOpenFileName browse dialog).
@@ -14,8 +16,8 @@
  *   page id falls back to the default too.
  * Returns 1 when it ran a dialog (shown and closed), 0 when it ran none:
  *   one is already open (it is brought to the front), cfg is NULL, or the
- *   window could not be created. The caller must not refresh anything the
- *   dialog could have changed on 0. */
+ *   window could not be created. Nothing is left for the caller to apply
+ *   either way: each Save calls ui_settings_apply(). */
 int settings_dlg_show(HWND parent, Config *cfg, const char *config_path,
                       int initial_page);
 
@@ -24,15 +26,21 @@ int settings_dlg_show(HWND parent, Config *cfg, const char *config_path,
  * then asks first. */
 int ui_ai_is_working(void);
 
+/* Defined in window.c: puts the settings just saved into effect in the main
+ * window, its sessions and the AI panel. ai_was_enabled is the Enable AI
+ * assistant switch before the save. The shared fonts may be recreated: the
+ * caller fetches its own again. */
+void ui_settings_apply(int ai_was_enabled);
+
 /* --ui-demo=settings-debug: Settings opened on the Debugging page with
- * "Enable debugging" ticked in memory only. Save and Cancel both just close;
- * nothing is written and cfg is not touched. */
+ * "Enable debugging" ticked in memory only. Save only looks saved: nothing is
+ * written or applied and cfg is not touched. */
 void settings_dlg_show_demo_debug(HWND parent, Config *cfg);
 
 /* --ui-demo=settings-voice: Settings opened on `page` (SETTINGS_PAGE_VOICE)
  * with the AI assistant and Enable voice ticked in memory only, and no
- * microphone list (nothing starts the audio thread or COM). Save and Cancel
- * both just close; nothing is written and cfg is not touched. */
+ * microphone list (nothing starts the audio thread or COM). Save only looks
+ * saved: nothing is written or applied and cfg is not touched. */
 void settings_dlg_show_demo_page(HWND parent, Config *cfg, int page);
 
 /* 1 when a font family of that name is installed (the check the Font setting

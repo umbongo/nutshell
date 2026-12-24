@@ -1482,7 +1482,7 @@ function Invoke-NutshellButton {
        every push button in this codebase is, via draw_themed_button/
        WM_DRAWITEM -- since owner-draw only changes painting, not the button
        window procedure's own message handling). Tested against Session
-       Manager's Save/Connect/Cancel/New/Edit/Delete, Settings' Save/Cancel,
+       Manager's Save/Connect/Cancel/New/Edit/Delete, Settings' Save/Close,
        the paste preview's Paste/Cancel and the passphrase prompt's OK/Cancel
        -- all plain BUTTON children created with IDOK/IDCANCEL/IDC_* ids, so
        BM_CLICK was sufficient everywhere; WM_COMMAND/BN_CLICKED to the parent
@@ -1564,8 +1564,8 @@ function Get-NutshellListItems {
 function Close-NutshellDialog {
     <# Click OK/Cancel/Yes/No. IDOK=1/IDCANCEL=2 are the real control ids on
        every Nutshell dialog's own OK/Cancel-equivalent button (Session
-       Manager's Connect is IDOK, Cancel is IDCANCEL; Settings' Save is IDOK,
-       Cancel is IDCANCEL; the paste preview's Paste is IDOK, Cancel is
+       Manager's Connect is IDOK, Cancel is IDCANCEL; Settings' Save is IDOK
+       and leaves it open, Close is IDCANCEL; the paste preview's Paste is IDOK, Cancel is
        IDCANCEL; the passphrase prompt's OK/Cancel are IDOK/IDCANCEL).
        IDYES=6/IDNO=7 are the standard ids MessageBox(MB_YESNO) assigns its
        buttons (the host-key TOFU/mismatch dialogs), so no title/caption

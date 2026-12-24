@@ -27,6 +27,7 @@ typedef struct {
     char action[48];           /* "" = no action button */
     int  action_page;          /* SETTINGS_PAGE_*, -1 = none */
     char ok_label[48];         /* "" = "OK" */
+    char cancel_label[48];     /* "" = no third button; notice_dlg_ask returns -1 for it */
 } Notice;
 
 #define NOTICE_QUEUE_MAX 4
@@ -40,6 +41,9 @@ int  notice_queue_push(NoticeQueue *q, const Notice *n);
 
 /* Save AI Chat: asks whether to include the AI's thinking (notice_dlg_ask). */
 void notice_save_thinking_ask(Notice *n);
+/* Settings closed with changes that are not saved: Save (0), Don't save (1)
+ * or Keep editing (-1) from notice_dlg_ask. */
+void notice_settings_unsaved_ask(Notice *n);
 
 void notice_no_folder(Notice *n);
 void notice_unreadable(Notice *n);

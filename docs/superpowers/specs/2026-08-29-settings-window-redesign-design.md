@@ -5,6 +5,9 @@
 **Status**: Approved for implementation
 See also: 2026-09-07-design-system-foundation-design.md and the redesign notes (2026-09-06-ui-redesign-notes.md).
 
+Save and Cancel are Save and Close since v1.3.50, and Save leaves the window
+open: see `2026-12-24-settings-save-stays-open-design.md`.
+
 ## Problem
 
 The Settings window is a single 400 x 1022 px fixed-size window. Every

@@ -95,6 +95,11 @@ void ns_key_icon_colours(const ThemeSurface *surf, unsigned int on_colour,
  * shadow (highlight, lip and shadow are the face colour). */
 void ns_key_disabled_colours(const ThemeTokens *tok, NsKeyColours *out);
 
+/* The label of a dialog's disabled primary button, which is off until there is
+ * something to do (Settings' Save): quieter than text_disabled, down to the
+ * 3:1 a label dimmed on purpose needs on the disabled face. */
+unsigned int ns_key_quiet_label(const ThemeTokens *tok);
+
 /* A ThemeSurface for an arbitrary fill (the chat Send / Stop colours): the
  * same recipe ui_theme_resolve() uses for the filled surfaces -- label is
  * the best of white / bg_primary / text_main, hover and pressed step away

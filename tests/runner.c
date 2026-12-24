@@ -5017,6 +5017,13 @@ int test_cheatsheet_input_from_table_stops_at_the_section_capacity(void);
 int test_cheatsheet_input_from_table_stops_at_the_row_capacity(void);
 int test_cheatsheet_layout_without_the_ai_section_still_has_two_columns(void);
 
+/* test_settings_same.c */
+int test_settings_same_table_covers_struct(void);
+int test_settings_same_each_field_counts(void);
+int test_settings_same_ignores_bytes_after_string(void);
+int test_settings_same_speech_key_binding(void);
+int test_settings_same_null(void);
+
 /* test_settings_entry.c */
 int test_search_providers_table(void);
 int test_search_provider_index_case_and_unknown(void);
@@ -5282,6 +5289,8 @@ int test_notice_msg_title_args(void);
 int test_notice_msg_long_arg_truncates(void);
 int test_notice_msg_bad_id(void);
 int test_notice_layout_buttons_right_aligned(void);
+int test_notice_layout_three_buttons(void);
+int test_notice_settings_unsaved_ask(void);
 int test_notice_layout_rows_in_order_without_overlap(void);
 int test_notice_layout_no_action_and_no_closing(void);
 int test_notice_layout_grows_with_items(void);
@@ -5307,6 +5316,7 @@ int test_ns_key_label_contrast_all_states(void);
 int test_ns_key_light_themes_get_softer_lip(void);
 int test_ns_key_hover_uses_surface_hover(void);
 int test_ns_key_disabled_is_flat(void);
+int test_ns_key_quiet_label(void);
 int test_ns_key_surface_from_steps_away_from_label(void);
 int test_ns_key_latched_cell_label_contrast(void);
 int test_ns_key_level_cell_surfaces(void);
@@ -11295,6 +11305,11 @@ int main(void) {
 
     failed += test_search_providers_table();
     failed += test_search_provider_index_case_and_unknown();
+    failed += test_settings_same_table_covers_struct();
+    failed += test_settings_same_each_field_counts();
+    failed += test_settings_same_ignores_bytes_after_string();
+    failed += test_settings_same_speech_key_binding();
+    failed += test_settings_same_null();
     failed += test_settings_entry_or_keep_range();
     failed += test_settings_entry_or_keep_zero_ok();
     failed += test_settings_entry_or_keep_huge_unsigned();
@@ -11376,6 +11391,7 @@ int main(void) {
     failed += test_ns_key_light_themes_get_softer_lip();
     failed += test_ns_key_hover_uses_surface_hover();
     failed += test_ns_key_disabled_is_flat();
+    failed += test_ns_key_quiet_label();
     failed += test_ns_key_surface_from_steps_away_from_label();
     failed += test_ns_key_latched_cell_label_contrast();
     failed += test_ns_key_level_cell_surfaces();
@@ -12529,6 +12545,8 @@ int test_net_ipv6_embedded_forms_refused(void);
         failed += test_notice_msg_long_arg_truncates();
         failed += test_notice_msg_bad_id();
         failed += test_notice_layout_buttons_right_aligned();
+        failed += test_notice_layout_three_buttons();
+        failed += test_notice_settings_unsaved_ask();
         failed += test_notice_layout_rows_in_order_without_overlap();
         failed += test_notice_layout_no_action_and_no_closing();
         failed += test_notice_layout_grows_with_items();

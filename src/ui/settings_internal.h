@@ -31,6 +31,9 @@
 extern const char * const k_ai_providers[];
 #define NUM_AI_PROVIDERS 6
 
+/* The most boxes whose raw text counts towards "changed" (settings.c, k_text_ids). */
+#define SETTINGS_TEXT_MAX 16
+
 /* One entry per row of a page (settings_pages.c): the windows that make the
  * row up. The row's kind, lines and widths are in `def`; the dialog only
  * keeps whether it is shown right now. */
@@ -79,6 +82,7 @@ typedef struct {
     HWND     hPage;       /* page host (child of main window) */
     HWND     hBtnOK;
     HWND     hBtnCancel;
+    HWND     hSaved;      /* "Saved" with its tick, left of Save, for a moment after one */
     HWND     hFooter;     /* "Nutshell vX.Y.Z" footer (child of main window) */
     HWND     hPageTitle;  /* the page's heading (child of page host) */
     HWND     hPageSub;    /* the page's group, dim, under the heading */
@@ -90,7 +94,11 @@ typedef struct {
     HWND     tip_focus;   /* the control whose F1 help is showing, or NULL */
     int      tip_scroll;  /* the page scroll offset when that help was shown */
     int      cues_shown;  /* keyboard focus cues have been switched on (first Tab or F1) */
-    int      saving;      /* the Auto-approve confirmation box is up: Save/Cancel/close are no-ops */
+    int      saving;      /* a save is running or its question is up: Save and Close are no-ops */
+    Settings *base;       /* what the pages held at open or at the last save, or NULL (then Save stays on); wiped when freed */
+    char     base_text[SETTINGS_TEXT_MAX][64]; /* and the text of the boxes whose entry may be refused (k_text_ids) */
+    int      write_failed; /* the last save took effect but did not reach the file: Save stays on */
+    int      check_posted; /* a WM_SETTINGS_CHECK is on its way */
     struct FetchModelsCtx *models;   /* the Refresh Models request in flight (UI's reference), or NULL */
     ThreadJoinList models_thread;    /* its thread's handle, kept so closing can join it */
     struct VoiceListCtx *vlist[2];   /* the list fetch in flight for the speech block [0] and the speech-to-text block [1], or NULL */
@@ -187,8 +195,8 @@ typedef struct {
 
     SettingsCtrl ctrls[MAX_SETTINGS_CTRLS];
     int          n_ctrls;
-    int      think_initial; /* the Thinking display combo's selection when the page was built:
-                             * OK writes it back only if the user changed it, so a click on a
+    int      think_initial; /* the Thinking display combo's selection when the page was built or
+                             * last saved: Save writes it back only if the user changed it, so a click on a
                              * Thinking row while the dialog is open is not overwritten */
 } SettingsDlgData;
 

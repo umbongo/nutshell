@@ -184,6 +184,17 @@ void notice_save_thinking_ask(Notice *n)
     n->action_page = -1;
 }
 
+void notice_settings_unsaved_ask(Notice *n)
+{
+    blank(n, NOTICE_INFO);
+    set(n->title, sizeof(n->title), "Save your changes?");
+    set(n->opening, sizeof(n->opening), "You have changes that aren't saved yet.");
+    set(n->ok_label, sizeof(n->ok_label), "Save");
+    set(n->action, sizeof(n->action), "Don't save");
+    set(n->cancel_label, sizeof(n->cancel_label), "Keep editing");
+    n->action_page = -1;
+}
+
 void notice_save_failed(Notice *n, const char *text)
 {
     blank(n, NOTICE_WARNING);

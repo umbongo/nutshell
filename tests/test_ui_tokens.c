@@ -840,8 +840,8 @@ static const MsgBoxAllowEntry MSGBOX_ALLOWLIST[] = {
     /* the Disconnect yes/no (on_status_click), the WM_CONN_PROMPT host-key
      * prompt, and the two NULL-owner registration/creation failures */
     { "window.c", 4 },
-    /* the two yes/no prompts (an "ans" prompt and CMD_POLICY_CONFIRM_TEXT) */
-    { "settings.c", 2 },
+    /* settings_ask(), the yes/no before a save (AI off, CMD_POLICY_CONFIRM_TEXT) */
+    { "settings.c", 1 },
     /* "Delete Session" and "Save Profile" yes/no */
     { "session_manager.c", 2 },
     /* the Auto-approve confirm */

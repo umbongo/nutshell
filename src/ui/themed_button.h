@@ -142,6 +142,13 @@ static inline void draw_themed_button_tok(LPDRAWITEMSTRUCT dis,
     HFONT font = (HFONT)SendMessage(dis->hwndItem, WM_GETFONT, 0, 0);
     int dpi = get_window_dpi(dis->hwndItem);
 
+    if (is_primary && state == NS_BTN_DISABLED) {
+        ThemeTokens quiet = *tok;
+        quiet.text_disabled = ns_key_quiet_label(tok);
+        ns_draw_key(hdc, &rc, &quiet, surface, NS_KEY_KIND_TEXT, tok->bg_primary.base,
+                    NS_KEY_DISABLED, focused, text, font, dpi);
+        return;
+    }
     ns_draw_button(hdc, &rc, surface, state, focused, text, font, dpi);
 }
 

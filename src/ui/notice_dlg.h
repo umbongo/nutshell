@@ -25,6 +25,7 @@
 #define NOTICE_ID_VALUE0   140
 #define NOTICE_ID_ACTION   10
 #define NOTICE_ID_OK       IDOK
+#define NOTICE_ID_CANCEL   IDCANCEL   /* the third button (Notice.cancel_label) */
 
 /* Shows `n` (copied at create time) and runs a modal loop; `owner` is
  * disabled for the duration (and re-enabled only if it was enabled), and may
@@ -47,7 +48,8 @@ int notice_dlg_show(HWND owner, const Notice *n, const ThemeColors *theme);
 
 /* The same dialog as a question: returns 1 for the action button (or Enter on
  * it), 0 for the OK button (Enter on it included; its text is n->ok_label),
- * -1 for Escape, the close box or a WM_QUIT (reposted for the main loop).
+ * -1 for Escape, the close box, the third button (n->cancel_label) or a
+ * WM_QUIT (reposted for the main loop).
  * Also -1 when the dialog cannot be created. */
 int notice_dlg_ask(HWND owner, const Notice *n, const ThemeColors *theme);
 
