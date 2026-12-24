@@ -9,6 +9,7 @@
 #endif
 
 #include "knownhosts.h"
+#include "file_replace.h"
 #include <string.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -449,18 +450,10 @@ static int knownhosts_write_atomic(const char *path, LIBSSH2_KNOWNHOSTS *store)
         return KNOWNHOSTS_ERROR;
     }
 
-#ifdef _WIN32
-    if (!MoveFileExA(tmp_path, path,
-                     MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH)) {
+    if (file_replace(tmp_path, path) != 0) {
         remove_temp_file(tmp_path);
         return KNOWNHOSTS_ERROR;
     }
-#else
-    if (rename(tmp_path, path) != 0) {
-        remove_temp_file(tmp_path);
-        return KNOWNHOSTS_ERROR;
-    }
-#endif
 
     return KNOWNHOSTS_OK;
 }

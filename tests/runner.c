@@ -2805,6 +2805,13 @@ int test_runs_overhang_refused_c1_mark_cont(void);
 int test_runs_jamo_drawn_as_syllable(void);
 int test_runs_pair_marks_left_to_the_renderer(void);
 int test_runs_mark_placed_and_origin(void);
+/* test_file_replace.c */
+int test_file_replace_replaces_and_creates(void);
+int test_file_replace_waits_for_a_held_file(void);
+int test_file_replace_gives_up_on_a_file_held_for_good(void);
+int test_file_replace_does_not_wait_for_a_read_only_file(void);
+int test_config_save_waits_for_a_held_config(void);
+
 /* test_glyph_lack.c */
 int test_glyph_lack_unknown_until_set(void);
 int test_glyph_lack_has_lacks_and_neighbours(void);
@@ -8614,6 +8621,11 @@ int main(void) {
     failed += test_runs_jamo_drawn_as_syllable();
     failed += test_runs_pair_marks_left_to_the_renderer();
     failed += test_runs_mark_placed_and_origin();
+    failed += test_file_replace_replaces_and_creates();
+    failed += test_file_replace_waits_for_a_held_file();
+    failed += test_file_replace_gives_up_on_a_file_held_for_good();
+    failed += test_file_replace_does_not_wait_for_a_read_only_file();
+    failed += test_config_save_waits_for_a_held_config();
     failed += test_glyph_lack_unknown_until_set();
     failed += test_glyph_lack_has_lacks_and_neighbours();
     failed += test_glyph_lack_reset_and_range();
