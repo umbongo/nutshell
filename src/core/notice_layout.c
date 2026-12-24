@@ -10,6 +10,7 @@
 #define NOTICE_BAR_W    4
 #define NOTICE_GLYPH    16
 #define NOTICE_ACTION_W (SZ_BTN_MIN_W + SP_XXL + SP_XL)
+#define NOTICE_CHOICE_W (SZ_BTN_MIN_W + SP_XL)   /* the second and third of three buttons */
 
 static NsRect rect(int x, int y, int w, int h)
 {
@@ -78,8 +79,20 @@ void notice_layout(const NoticeLayoutIn *in, NoticeLayout *out)
 
     y += pad;
     int bw = ns_scale(SZ_BTN_MIN_W, dpi);
-    out->ok = rect(right - bw, y, bw, ctlh);
-    if (in->has_action) {
+    if (in->has_cancel) {
+        /* A choice of three reads left to right, the default first. */
+        int cw = ns_scale(NOTICE_CHOICE_W, dpi);
+        int x = right - cw;
+        out->cancel = rect(x, y, cw, ctlh);
+        if (in->has_action) {
+            x -= small + cw;
+            out->action = rect(x, y, cw, ctlh);
+        }
+        out->ok = rect(x - small - bw, y, bw, ctlh);
+    } else {
+        out->ok = rect(right - bw, y, bw, ctlh);
+    }
+    if (in->has_action && !in->has_cancel) {
         int aw = ns_scale(NOTICE_ACTION_W, dpi);
         out->action = rect(out->ok.x - small - aw, y, aw, ctlh);
     }

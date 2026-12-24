@@ -20,6 +20,7 @@ typedef struct {
     int label_h[NOTICE_ITEMS_MAX]; /* measured at label_w: a long name wraps */
     int value_h[NOTICE_ITEMS_MAX]; /* measured at the value column's width */
     int has_action;
+    int has_cancel;            /* a third button: the row is then OK, action, cancel */
 } NoticeLayoutIn;
 
 typedef struct {
@@ -28,6 +29,7 @@ typedef struct {
     NsRect closing;            /* empty when closing_h is 0 */
     NsRect action;             /* empty without an action */
     NsRect ok;
+    NsRect cancel;             /* empty without a third button */
     int client_w, client_h;
     int text_w;                /* the width the dialog measures opening/closing with */
 } NoticeLayout;

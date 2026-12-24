@@ -20,6 +20,13 @@ void ns_tip_set_dpi(HWND tip, int dpi, HFONT font)
     SendMessageA(tip, TTM_SETMARGIN, 0, (LPARAM)&margin);
 }
 
+void ns_tip_set_colours(HWND tip, const ThemeTokens *tokens)
+{
+    if (!tip || !tokens) return;
+    SendMessageA(tip, TTM_SETTIPBKCOLOR, (WPARAM)theme_cr(tokens->raised.base), 0);
+    SendMessageA(tip, TTM_SETTIPTEXTCOLOR, (WPARAM)theme_cr(tokens->text_main), 0);
+}
+
 HWND ns_tip_create(HWND owner, int dpi, HFONT font, const ThemeTokens *tokens)
 {
     HWND tip = CreateWindowExA(WS_EX_TOPMOST, TOOLTIPS_CLASSA, NULL,
@@ -31,12 +38,7 @@ HWND ns_tip_create(HWND owner, int dpi, HFONT font, const ThemeTokens *tokens)
 
     /* Visual styles ignore TTM_SETTIPBKCOLOR / TTM_SETTIPTEXTCOLOR. */
     ns_control_classic(tip);
-    if (tokens) {
-        SendMessageA(tip, TTM_SETTIPBKCOLOR,
-                     (WPARAM)theme_cr(tokens->raised.base), 0);
-        SendMessageA(tip, TTM_SETTIPTEXTCOLOR,
-                     (WPARAM)theme_cr(tokens->text_main), 0);
-    }
+    ns_tip_set_colours(tip, tokens);
     if (font) SendMessageA(tip, WM_SETFONT, (WPARAM)font, FALSE);
 
     ns_tip_set_dpi(tip, dpi, NULL);

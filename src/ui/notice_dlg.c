@@ -33,7 +33,7 @@ typedef struct {
     int     ask;               /* notice_dlg_ask: Escape and the close box give -1 */
     int     level;             /* nesting depth of its loop, 1 = outermost */
     NoticeLayout lay;
-    HWND    h_title, h_opening, h_closing, h_action, h_ok;
+    HWND    h_title, h_opening, h_closing, h_action, h_ok, h_cancel;
     HWND    h_label[NOTICE_ITEMS_MAX], h_value[NOTICE_ITEMS_MAX];
     HBRUSH  br_bg;             /* bg_primary.base: window and static text */
 } NoticeDlg;
@@ -91,6 +91,7 @@ static void notice_measure(HWND hwnd, NoticeDlg *d)
     in.item_count = d->n.item_count < NOTICE_ITEMS_MAX ? d->n.item_count : NOTICE_ITEMS_MAX;
     if (in.item_count < 0) in.item_count = 0;
     in.has_action = d->n.action[0] != '\0';
+    in.has_cancel = d->n.cancel_label[0] != '\0';
 
     NoticeLayout probe;                     /* text_w does not depend on heights */
     notice_layout(&in, &probe);
@@ -135,6 +136,7 @@ static void notice_place(NoticeDlg *d)
     if (d->h_closing) SendMessageA(d->h_closing, WM_SETFONT, (WPARAM)body, TRUE);
     SendMessageA(d->h_ok, WM_SETFONT, (WPARAM)body, TRUE);
     if (d->h_action) SendMessageA(d->h_action, WM_SETFONT, (WPARAM)body, TRUE);
+    if (d->h_cancel) SendMessageA(d->h_cancel, WM_SETFONT, (WPARAM)body, TRUE);
     for (int i = 0; i < d->n.item_count && i < NOTICE_ITEMS_MAX; i++) {
         SendMessageA(d->h_label[i], WM_SETFONT, (WPARAM)notice_label_font(d), TRUE);
         SendMessageA(d->h_value[i], WM_SETFONT, (WPARAM)body, TRUE);
@@ -146,6 +148,7 @@ static void notice_place(NoticeDlg *d)
     move_to(d->h_closing, &d->lay.closing);
     move_to(d->h_action, &d->lay.action);
     move_to(d->h_ok, &d->lay.ok);
+    move_to(d->h_cancel, &d->lay.cancel);
 }
 
 /* Measure, lay out, size the window to the layout and centre it on `anchor`
@@ -248,11 +251,18 @@ static void notice_copy(HWND hwnd, const NoticeDlg *d)
     free(crlf);
 }
 
-/* Moves focus between the buttons; with one button it stays put. */
-static void notice_tab(NoticeDlg *d)
+/* Moves focus between the buttons (dir -1 = backwards); with one it stays put. */
+static void notice_tab(NoticeDlg *d, int dir)
 {
-    if (!d->h_action) { SetFocus(d->h_ok); return; }
-    SetFocus(GetFocus() == d->h_ok ? d->h_action : d->h_ok);
+    HWND btn[3];
+    int n = 0, at = 0;
+    btn[n++] = d->h_ok;
+    if (d->h_action) btn[n++] = d->h_action;
+    if (d->h_cancel) btn[n++] = d->h_cancel;
+    HWND f = GetFocus();
+    for (int i = 0; i < n; i++)
+        if (btn[i] == f) at = i;
+    SetFocus(btn[(at + dir + n) % n]);
 }
 
 /* A key for the dialog, called from the modal loop. Returns 1 when handled. */
@@ -262,13 +272,18 @@ static int notice_key(HWND hwnd, NoticeDlg *d, WPARAM vk, LPARAM lp)
     case VK_RETURN:
         /* A held Enter (auto-repeat) must not dismiss a notice unread. */
         if (lp & (1 << 30)) return 1;
-        notice_close(hwnd, d, (d->h_action && GetFocus() == d->h_action) ? 1 : 0);
+        if (d->h_cancel && GetFocus() == d->h_cancel)
+            notice_close(hwnd, d, d->ask ? -1 : 0);
+        else
+            notice_close(hwnd, d, (d->h_action && GetFocus() == d->h_action) ? 1 : 0);
         return 1;
     case VK_ESCAPE:
+        /* Nor may the Escape still held from the window behind it. */
+        if (lp & (1 << 30)) return 1;
         notice_close(hwnd, d, d->ask ? -1 : 0);
         return 1;
     case VK_TAB:
-        notice_tab(d);
+        notice_tab(d, (GetKeyState(VK_SHIFT) & 0x8000) ? -1 : 1);
         return 1;
     case 'C':
         if (GetKeyState(VK_CONTROL) & 0x8000) { notice_copy(hwnd, d); return 1; }
@@ -303,6 +318,8 @@ static LRESULT CALLBACK notice_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
         /* Tab order: the action, then OK (OK is the default focus). */
         if (d->n.action[0]) d->h_action = mk_button(hwnd, d->n.action, NOTICE_ID_ACTION);
         d->h_ok = mk_button(hwnd, d->n.ok_label[0] ? d->n.ok_label : "OK", NOTICE_ID_OK);
+        if (d->n.cancel_label[0])
+            d->h_cancel = mk_button(hwnd, d->n.cancel_label, NOTICE_ID_CANCEL);
         return 0;
     }
     case WM_ERASEBKGND:

@@ -205,14 +205,27 @@ if (($ActiveTiers -contains "gate") -and ($Only.Count -eq 0 -or $Only -contains 
         Assert-True ($null -ne $first.profiles -and @($first.profiles).Count -ge 1) "first-run config has no profiles -- the Local shell profile is missing"
         Assert-True ($first.settings.ai_enabled -eq $false) "first-run config does not hold ai_enabled = false"
 
-        $set = Open-NutshellSettings -Session $session
-        Close-NutshellDialog -Dialog $set -Button OK   # Settings' IDOK is Save
-        Start-Sleep -Milliseconds 500
-        Assert-True (Test-Path $cfgPath) "no nutshell.config was written after Settings > Save"
+        # Save (IDOK) is off until something changes, writes the file and leaves
+        # the window open; Close (IDCANCEL) then asks nothing.
+        $set = Open-NutshellSettings -Session $session -Page "Appearance"
+        $save = Get-NutshellControl -Dialog $set -Id 1
+        Assert-True (-not [NutshellNative]::IsWindowEnabled($save)) "Settings' Save is on with nothing changed"
+        $scheme = Get-NutshellControl -Dialog $set -Id 1020   # IDC_SCHEME_COMBO, src/ui/settings.c
+        Select-NutshellCombo -Control $scheme -Item "Onyx Light"
+        Start-Sleep -Milliseconds 300
+        Assert-True ([NutshellNative]::IsWindowEnabled($save)) "Settings' Save is still off after a change"
+        Close-NutshellDialog -Dialog $set -Button OK
+        Start-Sleep -Milliseconds 800
+        Assert-True ([NutshellNative]::IsWindow($set)) "Settings closed on Save"
+        Assert-True (-not [NutshellNative]::IsWindowEnabled($save)) "Settings' Save is still on after a save"
         $json = Get-Content $cfgPath -Raw | ConvertFrom-Json
+        Assert-True ($json.settings.colour_scheme -eq "Onyx Light") "Settings > Save did not write the new colour scheme"
+        Close-NutshellDialog -Dialog $set -Button Cancel
+        Start-Sleep -Milliseconds 500
+        Assert-True (-not [NutshellNative]::IsWindow($set)) "Close left Settings open with nothing unsaved"
         Assert-True ($null -ne $json.settings) "written config has no 'settings' object"
         Assert-True ($null -ne $json.settings.font -and $json.settings.font -ne "") "written config's settings.font is empty -- doesn't look like real defaults"
-        $detail = "first run: file saved at start with the Local shell profile and ai_enabled false; Welcome notice listed AI assistant 'off until you choose to turn it on'; OK closed it; the Session Manager opened at start (new default) and Cancel closed it; Settings > Save wrote default keys (font='$($json.settings.font)')"
+        $detail = "first run: file saved at start with the Local shell profile and ai_enabled false; Welcome notice listed AI assistant 'off until you choose to turn it on'; OK closed it; the Session Manager opened at start (new default) and Cancel closed it; Settings > Save, off until a change, wrote the new colour scheme and stayed open, and Close closed it (font='$($json.settings.font)')"
         $ok = $true
     } catch {
         $detail = $_.Exception.Message
@@ -801,7 +814,7 @@ Invoke-Case -Name "settings_help_tool_count" -Settings @{} -ExtraArgs @("-nc") -
     $seen = (@($counts | Sort-Object) -join ", ")
 
     # The controls of the pages: the page host's own children (not a combo's
-    # inner edit, not the nav list or Save/Cancel, which belong to the dialog).
+    # inner edit, not the nav list or Save/Close, which belong to the dialog).
     $hostWnd = [NutshellNative]::GetParent((Get-NutshellControl -Dialog $dlg -Id 1017))   # IDC_AI_CUSTOM_MODEL
     Assert-True ($hostWnd -ne [IntPtr]::Zero -and $hostWnd -ne $dlg) "the Settings page host was not found"
     $checked = 0

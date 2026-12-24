@@ -147,6 +147,8 @@ int test_notice_dlg_win_held_enter_does_not_dismiss(void);
 int test_notice_dlg_ask_action_win(void);
 int test_notice_dlg_ask_ok_win(void);
 int test_notice_dlg_ask_escape_win(void);
+int test_notice_dlg_ask_three_buttons_win(void);
+int test_notice_dlg_ask_held_escape_win(void);
 int test_notice_dlg_show_escape_still_zero_win(void);
 int test_ns_font_win_bold_is_cached_and_bold(void);
 
@@ -753,6 +755,8 @@ int main(int argc, char **argv)
     failed += test_notice_dlg_ask_action_win();
     failed += test_notice_dlg_ask_ok_win();
     failed += test_notice_dlg_ask_escape_win();
+    failed += test_notice_dlg_ask_three_buttons_win();
+    failed += test_notice_dlg_ask_held_escape_win();
     failed += test_notice_dlg_show_escape_still_zero_win();
     failed += test_ai_approval_menu_absent_win();
     failed += test_ai_approval_menu_greyed_win();

@@ -60,6 +60,9 @@ typedef enum {
     PLAN_ESC,
     PLAN_TAB_ENTER,            /* Tab to the action, Enter */
     PLAN_TAB_CYCLE,            /* OK -> action -> OK, then Escape */
+    PLAN_TAB_TAB_ENTER,        /* Tab twice to the third button, Enter */
+    PLAN_CANCEL_CLICK,         /* the third button is clicked */
+    PLAN_REPEAT_ESC,           /* an auto-repeat Escape is ignored, then a real one */
     PLAN_OWNER_STATE,          /* record the owner's enabled state, Escape */
     PLAN_CLOSE_BOX,            /* WM_CLOSE */
     PLAN_FIT,                  /* every child inside the client area, Escape */
@@ -190,6 +193,23 @@ static VOID CALLBACK notice_timer(HWND h, UINT m, UINT_PTR id, DWORD t)
     case PLAN_TAB_CYCLE:
         if (step < 3) { g_focus[step] = GetFocus(); key(dlg, VK_TAB); }
         else { g_focus[3] = GetFocus(); KillTimer(NULL, id); key(dlg, VK_ESCAPE); }
+        break;
+    case PLAN_TAB_TAB_ENTER:
+        if (step < 2) { g_focus[step] = GetFocus(); key(dlg, VK_TAB); }
+        else { g_focus[2] = GetFocus(); KillTimer(NULL, id); key(dlg, VK_RETURN); }
+        break;
+    case PLAN_CANCEL_CLICK:
+        KillTimer(NULL, id);
+        SendMessageA(GetDlgItem(dlg, NOTICE_ID_CANCEL), BM_CLICK, 0, 0);
+        break;
+    case PLAN_REPEAT_ESC:
+        if (step == 0) {
+            key_repeat(dlg, VK_ESCAPE);
+        } else {
+            g_repeat_left_open = IsWindow(dlg) ? 1 : 0;
+            KillTimer(NULL, id);
+            key(dlg, VK_ESCAPE);
+        }
         break;
     case PLAN_OWNER_STATE:
         g_owner_enabled_in_dlg = IsWindowEnabled(g_owner) ? 1 : 0;
@@ -584,6 +604,37 @@ int test_notice_dlg_ask_escape_win(void)
     ASSERT_FALSE(IsWindow(g_dlg));
     ASSERT_EQ(run_ask(NULL, &n, PLAN_CLOSE_BOX), -1);   /* the close box cancels too */
     ASSERT_FALSE(IsWindow(g_dlg));
+    TEST_END();
+}
+
+/* Save (0), Don't save (1), Keep editing (-1), whichever way it is given. */
+int test_notice_dlg_ask_three_buttons_win(void)
+{
+    TEST_BEGIN();
+    Notice n;
+    notice_settings_unsaved_ask(&n);
+    ASSERT_EQ(run_ask(NULL, &n, PLAN_ENTER), 0);
+    ASSERT_EQ(run_ask(NULL, &n, PLAN_TAB_ENTER), 1);
+    ASSERT_EQ(run_ask(NULL, &n, PLAN_TAB_TAB_ENTER), -1);
+    ASSERT_TRUE(g_focus[0] != g_focus[1] && g_focus[1] != g_focus[2] && g_focus[0] != g_focus[2]);
+    ASSERT_EQ(run_ask(NULL, &n, PLAN_CANCEL_CLICK), -1);
+    ASSERT_EQ(run_ask(NULL, &n, PLAN_ESC), -1);
+    ASSERT_EQ(run_ask(NULL, &n, PLAN_CLOSE_BOX), -1);
+    g_fit_ok = 0;
+    ASSERT_EQ(run_ask(NULL, &n, PLAN_FIT), -1);
+    ASSERT_EQ(g_fit_ok, 1);
+    TEST_END();
+}
+
+/* The Escape that closed the window behind must not answer the question. */
+int test_notice_dlg_ask_held_escape_win(void)
+{
+    TEST_BEGIN();
+    Notice n;
+    notice_settings_unsaved_ask(&n);
+    g_repeat_left_open = -1;
+    ASSERT_EQ(run_ask(NULL, &n, PLAN_REPEAT_ESC), -1);
+    ASSERT_EQ(g_repeat_left_open, 1);
     TEST_END();
 }
 

@@ -2775,8 +2775,8 @@ static void apply_config_colors(void)
         if (cs->term) term_set_default_colors(cs->term, tfg, tbg);
 }
 
-/* Everything Save ran after the Settings dialog closed, and what the AI's
- * settings tool runs after it changes a setting: the same code, so a change
+/* Everything a Save in the Settings window puts into effect (the window stays
+ * open, and this one disabled behind it), and what the AI's settings tool runs after it changes a setting: the same code, so a change
  * made either way lands the same way. ai_was_enabled is the AI assistant
  * switch before the change (all the old Settings this reads; a copy would
  * duplicate the secrets). The tool can never change ai_enabled, so it passes
@@ -2889,13 +2889,15 @@ static void apply_settings_now(HWND parent, int ai_was_enabled) {
  * no-key state's "Open Settings" button land on Provider. */
 static void on_settings_clicked_page(int initial_page) {
     HWND parent = GetParent(g_hwndTabs);
-    int ai_was_enabled = g_config->settings.ai_enabled;
-    if (!settings_dlg_show(parent, g_config, active_config_path(), initial_page))
-        return;   /* already open (brought forward) or never shown: nothing changed */
-    /* The main window may have been destroyed while the modal loop ran
-     * (WM_DESTROY clears g_config): touch nothing more. */
-    if (!g_config || !IsWindow(parent)) return;
-    apply_settings_now(parent, ai_was_enabled);
+    /* Each Save applies itself (ui_settings_apply), so nothing is left to do
+     * when it closes; the main window may be gone by then. */
+    (void)settings_dlg_show(parent, g_config, active_config_path(), initial_page);
+}
+
+void ui_settings_apply(int ai_was_enabled)
+{
+    if (!g_config || !g_hwndTabs || !IsWindow(g_hwndTabs)) return;
+    apply_settings_now(GetParent(g_hwndTabs), ai_was_enabled);
 }
 
 static void on_settings_clicked(void) {

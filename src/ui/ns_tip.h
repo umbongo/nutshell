@@ -22,6 +22,9 @@ HWND ns_tip_create(HWND owner, int dpi, HFONT font, const ThemeTokens *tokens);
  * width and margins ns_tip_create set, and the font (borrowed). */
 void ns_tip_set_dpi(HWND tip, int dpi, HFONT font);
 
+/* The colours again, after the owner's theme changed. */
+void ns_tip_set_colours(HWND tip, const ThemeTokens *tokens);
+
 /* Add `tool` (a window) as a tool: TTF_IDISHWND | TTF_SUBCLASS, hwnd is the
  * tool's parent and uId the tool. Changes no window style. Non-zero on
  * success. */
