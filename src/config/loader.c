@@ -8,6 +8,7 @@
 #include "xmalloc.h"
 #include "secure_zero.h"
 #include "crypto.h"
+#include "file_replace.h"
 #include "settings_entry.h"
 #include "settings_help.h"
 #include "voice_config.h"
@@ -1633,19 +1634,8 @@ int config_save(const Config *cfg, const char *path)
         return -1;
     }
 
-    /* Atomically replace the real config file with the completed temp file.
-     * M5: MOVEFILE_WRITE_THROUGH makes MoveFileExA wait for the rename (and
-     * the data behind it) to actually reach disk before returning, instead
-     * of a cached, technically-successful rename that a crash or power loss
-     * moments later could still lose -- the whole point of the temp-file
-     * dance above. */
-#ifdef _WIN32
-    int moved = MoveFileExA(tmp_path, path,
-                            MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH)
-                ? 0 : -1;
-#else
-    int moved = rename(tmp_path, path);
-#endif
+    /* Atomically replace the real config file with the completed temp file. */
+    int moved = file_replace(tmp_path, path);
     if (moved != 0) {
         /* The temp file never made it into place -- clean it up rather
          * than leaving an orphaned ".tmp" (holding the same encrypted
