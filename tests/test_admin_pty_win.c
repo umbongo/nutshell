@@ -204,6 +204,36 @@ int test_admin_pty_win_runs_a_shell(void)
     TEST_END();
 }
 
+/* The helper clears an inherited "ignore Ctrl+C" for its shell, as an ordinary
+ * local shell's Nutshell does. */
+int test_admin_pty_win_ctrl_c_works_when_inherited_ignored(void)
+{
+    TEST_BEGIN();
+    reset_launch();
+    char err[512];
+    ASSERT_TRUE(SetConsoleCtrlHandler(NULL, TRUE));
+    AdminPty *p = start("C:\\Windows\\System32\\cmd.exe /q", err, sizeof(err));
+    const int state = p ? (int)settle(p, 15000u) : -1;
+    (void)SetConsoleCtrlHandler(NULL, FALSE);
+    ASSERT_EQ(state, (int)ADMIN_PTY_READY);
+    if (state == (int)ADMIN_PTY_READY) {
+        Terminal *term = term_init(30, 100, 500);
+        SessionIo io = session_io_admin(p);
+        /* Neither sum is in what is typed. */
+        ASSERT_TRUE(say(&io, "set /a 2000+1 & ping -n 30 127.0.0.1 >nul\r"));
+        ASSERT_TRUE(poll_until(&io, term, "2001", 10000u));
+        Sleep(1000);
+        ASSERT_TRUE(say(&io, "\x03"));
+        Sleep(500);
+        ASSERT_TRUE(say(&io, "set /a 6*7+1000\r"));
+        ASSERT_TRUE(poll_until(&io, term, "1042", 8000u));
+        term_free(term);
+    }
+    if (p) admin_pty_close(p);
+    reset_launch();
+    TEST_END();
+}
+
 int test_admin_pty_win_close_ends_the_helper(void)
 {
     TEST_BEGIN();

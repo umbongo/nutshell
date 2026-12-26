@@ -35,6 +35,33 @@ function Wait-NutshellPowerShellPrompt {
     throw "no PowerShell prompt within ${TimeoutSec}s (still starting, or the shell field did not launch powershell.exe)"
 }
 
+function Assert-NutshellCtrlCInterrupts {
+    <# Ctrl+C ends a running Start-Sleep in a PowerShell tab, and the shell goes on.
+       Needs logging on and a prompt. #>
+    param([Parameter(Mandatory)] $Session)
+    Send-NutshellLine -Session $Session -Line "Start-Sleep 30"
+    Start-Sleep -Milliseconds 1000
+    Send-NutshellChord -Session $Session -Key C -Ctrl -SettleMs 500
+    $n3 = Get-Random -Minimum 1000 -Maximum 8999
+    $n4 = $n3 + 1
+    $out3 = "PSC1_$n3"
+    $out4 = "PSC2_$n4"
+    Send-NutshellLine -Session $Session -Line ('Write-Output ("PSC1_" + {0})' -f $n3)
+    Assert-True (Wait-NutshellLog -Session $Session -Pattern ([regex]::Escape($out3)) -TimeoutSec 5) `
+        "shell did not return within 5s: Ctrl+C did not interrupt Start-Sleep 30"
+    Send-NutshellLine -Session $Session -Line ('Write-Output ("PSC2_" + {0})' -f $n4)
+    Assert-True (Wait-NutshellLog -Session $Session -Pattern ([regex]::Escape($out4)) -TimeoutSec 5) `
+        "the shell did not run a second command after the interrupt"
+}
+
+function Invoke-IgnoringCtrlC {
+    <# Run $Body with this process ignoring Ctrl+C, which every program it starts
+       inherits, as when Nutshell is started from Git Bash. Afterwards it is off. #>
+    param([Parameter(Mandatory)] [scriptblock] $Body)
+    [NutshellNative]::SetConsoleCtrlHandler([IntPtr]::Zero, $true) | Out-Null
+    try { & $Body } finally { [NutshellNative]::SetConsoleCtrlHandler([IntPtr]::Zero, $false) | Out-Null }
+}
+
 # ---- local_shell: --local runs a shell, exits, and reconnects ------------------
 # The automatic search picks PowerShell first (2026-09-24 hardening: busybox
 # removed, installed shells detected -- PowerShell 7, else Windows
@@ -182,19 +209,7 @@ Invoke-Case "local_shell_powershell" @{ paste_confirm = $false } {
         "the pasted second line never produced its output ($out2) -- its '\r' did not submit it"
 
     # 3. Ctrl+C interrupts a running command.
-    Send-NutshellLine -Session $s -Line "Start-Sleep 30"
-    Start-Sleep -Milliseconds 1000
-    Send-NutshellChord -Session $s -Key C -Ctrl -SettleMs 500
-    $n3 = Get-Random -Minimum 1000 -Maximum 8999
-    $n4 = $n3 + 1
-    $out3 = "PSC1_$n3"
-    $out4 = "PSC2_$n4"
-    Send-NutshellLine -Session $s -Line ('Write-Output ("PSC1_" + {0})' -f $n3)
-    Assert-True (Wait-NutshellLog -Session $s -Pattern ([regex]::Escape($out3)) -TimeoutSec 5) `
-        "shell did not return within 5s: Ctrl+C did not interrupt Start-Sleep 30"
-    Send-NutshellLine -Session $s -Line ('Write-Output ("PSC2_" + {0})' -f $n4)
-    Assert-True (Wait-NutshellLog -Session $s -Pattern ([regex]::Escape($out4)) -TimeoutSec 5) `
-        "the shell did not run a second command after the interrupt"
+    Assert-NutshellCtrlCInterrupts -Session $s
 
     # 4. `exit` ends the session -- same technique as local_shell step 2: the
     #    log is the oracle, so the evidence is that nothing typed afterwards
@@ -218,6 +233,16 @@ Invoke-Case "local_shell_powershell" @{ paste_confirm = $false } {
     "PowerShell prompt appeared; two-line paste ran both lines with no extra Enter; Ctrl+C interrupted Start-Sleep 30; exit ended the session with no dialog on disconnect"
 } -ExtraArgs @("-sn", "ps") -ExtraProfiles @(@{ name = "ps"; kind = "local"; shell = "powershell.exe -NoLogo" })
 
+# ---- local_shell_ctrl_c_inherited: started by a program that ignores Ctrl+C ----
+Invoke-IgnoringCtrlC {
+    Invoke-Case "local_shell_ctrl_c_inherited" @{} {
+        param($s)
+        Start-NutshellLogging -Session $s | Out-Null
+        Wait-NutshellPowerShellPrompt -Session $s
+        Assert-NutshellCtrlCInterrupts -Session $s
+        "Ctrl+C interrupted Start-Sleep 30 although Nutshell was started ignoring Ctrl+C"
+    } -ExtraArgs @("-sn", "ps") -ExtraProfiles @(@{ name = "ps"; kind = "local"; shell = "powershell.exe -NoLogo -NoProfile" })
+}
 
 # ---- local_resize_keeps_history: a drag-shrink and grow keep every line --------
 # conpty-anchor spec 7.2. A local cmd tab (saved profile "cmd", since --local
