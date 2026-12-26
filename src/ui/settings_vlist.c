@@ -90,6 +90,11 @@ static void voice_list_sigs_of(SettingsDlgData *d, const Settings *c, unsigned l
     a = vlist_fnv(a, c->stt_api_key_for);
     a = vlist_fnv(a, c->voice_stt_provider);
     a = vlist_fnv(a, c->voice_stt_url);
+    if (c->voice_stt_use_ai && voice_ais_key_shared(c) != VAIS_KEY_OWN) {   /* the assistant's reads */
+        a = vlist_fnv(a, c->ai_api_key);
+        a = vlist_fnv(a, c->ai_custom_url);
+        a = vlist_fnv(a, c->ai_provider);
+    }
     unsigned long long b = vlist_fnv(h, c->voice_stt_provider);
     b = vlist_fnv(b, c->voice_stt_url);
     b = vlist_fnv(b, c->stt_api_key);
@@ -276,11 +281,14 @@ void voice_list_start(SettingsDlgData *d, int block)
         } else {
             SttTarget t;
             if (!voice_stt_resolve(c, &t, err, sizeof(err))) {
+                /* Nothing chosen and an assistant that cannot transcribe: it is a key that is missing. */
+                if (c->voice_stt_use_ai && voice_stt_use_ai_reason(c->ai_provider, c->ai_custom_url))
+                    voice_stt_no_key_msg(c, err, sizeof(err));
                 ok = 0;
             } else {
                 snprintf(ctx->key, sizeof(ctx->key), "%s", voice_stt_key(c, &t));
                 if (!voice_list_stt_key_ok(&t, ctx->key)) {   /* keyless is for Custom only */
-                    snprintf(err, sizeof(err), "%s", voice_list_stt_key_msg(&t));
+                    voice_list_stt_key_msg(c, &t, err, sizeof(err));
                     ok = 0;
                 } else {
                     ok = voice_list_ask_stt(c, &t, &ctx->asks[0]);

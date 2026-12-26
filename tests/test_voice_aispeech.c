@@ -1370,7 +1370,7 @@ int test_vais_resolve_shared_key_message(void)
     snprintf(s.voice_stt_provider, sizeof s.voice_stt_provider, "mistral");
     ASSERT_EQ(voice_ais_key_shared(&s), (int)VAIS_KEY_STT);
     ASSERT_EQ(voice_ais_resolve(&s, &t, err, sizeof err), 0);
-    ASSERT_STR_EQ(err, "Enter an API key for voice");
+    ASSERT_STR_EQ(err, "Enter an API key for Mistral in Settings > Voice.");
     snprintf(s.stt_api_key, sizeof s.stt_api_key, "k");
     ASSERT_EQ(voice_ais_resolve(&s, &t, err, sizeof err), 1);
     /* Not shared: the own-key message. */

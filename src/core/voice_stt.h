@@ -61,6 +61,14 @@ const char *voice_stt_key(const Settings *s, const SttTarget *t);
  * the provider the Voice page then shows. t may not be NULL. */
 int voice_stt_ready(const Settings *s, SttTarget *t, char *err, size_t cap);
 
+/* 1 when a voice provider was chosen at some time, not just the untouched default. */
+int voice_stt_provider_set_up(const Settings *s);
+
+/* "Enter an API key for <name> in Settings > Voice.", the provider the Voice page
+ * shows for s: VOICE_STT_PAGE_DEFAULT when nothing was set up and the assistant
+ * cannot transcribe, else the stored one. */
+void voice_stt_no_key_msg(const Settings *s, char *err, size_t cap);
+
 /* The base a custom chat URL derives from: it minus "/chat/completions",
  * normalised. 0 when the URL is not usable. */
 int voice_stt_chat_base(const char *chat_url, char *base, size_t cap);

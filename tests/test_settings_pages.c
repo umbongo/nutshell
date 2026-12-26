@@ -222,6 +222,7 @@ int test_sp_warning_notes_are_flagged(void) {
         { SETTINGS_PAGE_VOICE, SRID_N_VOICE_NO_UK },
         { SETTINGS_PAGE_VOICE, SRID_N_VOICE_TTS_WARN },
         { SETTINGS_PAGE_VOICE, SRID_N_VOICE_BASE_WARN },
+        { SETTINGS_PAGE_VOICE, SRID_N_VOICE_GOES_WARN },
         { SETTINGS_PAGE_VOICE, SRID_N_VOICE_KEY_MISSING },
         { SETTINGS_PAGE_DEBUG, SRID_N_DBG_CONTENT },
     };
@@ -675,6 +676,30 @@ int test_sp_voice_rows_follow_the_page_state(void)
     ASSERT_EQ(voice_at(c, SH_VOICE_MIC_DELAY), -1);
     ASSERT_TRUE(voice_at(c, SH_VOICE_PAUSE) >= 0);
     ASSERT_TRUE(voice_at(c, SH_VOICE_MUTE_SPEAKING) >= 0);
+    TEST_END();
+}
+
+/* One warning for a moved clear-text reading address, Advanced open or not. */
+int test_sp_voice_one_base_warning(void)
+{
+    TEST_BEGIN();
+    VoicePageState in;
+    memset(&in, 0, sizeof in);
+    in.voice = in.assistant = in.has_key = 1;
+    in.provider = "mistral";
+    in.base_elsewhere = in.reader_insecure = 1;
+    unsigned c = voice_conds(&in);
+    ASSERT_EQ(voice_at(c, SRID_N_VOICE_GOES_WARN), voice_at(c, SRID_N_VOICE_READS_GO) + 1);
+    ASSERT_EQ(voice_at(c, SRID_N_VOICE_BASE_WARN), -1);
+    in.advanced = 1;
+    c = voice_conds(&in);
+    ASSERT_EQ(voice_at(c, SRID_N_VOICE_GOES_WARN), -1);
+    ASSERT_TRUE(voice_at(c, SRID_N_VOICE_BASE_WARN) >= 0);
+    /* Play's error sits under the voice row */
+    ASSERT_EQ(voice_at(c | SPC_V_PLAY_NOTE, SRID_N_VOICE_PLAY),
+              voice_at(c, SH_VOICE_AI_VOICE) >= 0 ? voice_at(c, SH_VOICE_AI_VOICE) + 1
+                                                  : voice_at(c, SH_VOICE_WIN_VOICE) + 1);
+    ASSERT_EQ(voice_at(c, SRID_N_VOICE_PLAY), -1);
     TEST_END();
 }
 

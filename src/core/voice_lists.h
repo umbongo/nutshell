@@ -41,8 +41,8 @@ int voice_list_ask_stt(const Settings *s, const SttTarget *t, VoiceListAsk *a);
  * provider but Custom (the only keyless one). The caller then says voice_list_stt_key_msg(). */
 int voice_list_stt_key_ok(const SttTarget *t, const char *key);
 /* The status line for that refusal: the assistant's own key when the target uses it
- * ("Enter the AI assistant's API key."), else "Enter an API key for voice.". */
-const char *voice_list_stt_key_msg(const SttTarget *t);
+ * ("Enter the AI assistant's API key."), else voice_stt_no_key_msg(). */
+void voice_list_stt_key_msg(const Settings *s, const SttTarget *t, char *out, size_t cap);
 
 typedef struct {
     char url[1024];

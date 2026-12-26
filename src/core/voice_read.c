@@ -169,7 +169,7 @@ void voice_read_error_text(int engine, long hr, const char *resolve_err, char *o
         size_t i;
         parts[0] = head;
         parts[1] = reason;
-        parts[2] = ".";
+        parts[2] = reason[0] && reason[strlen(reason) - 1] == '.' ? "" : ".";
         for (i = 0; i < 3; i++) {
             size_t l = strlen(parts[i]);
             if (l > cap - 1 - n)

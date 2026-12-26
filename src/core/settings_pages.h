@@ -77,6 +77,8 @@ typedef enum {
     SRID_N_VOICE_LANG_OTHER,   /* Voice: a verdict on the typed language */
     SRID_N_VOICE_BASE_WARN,
     SRID_N_VOICE_DUCK,
+    SRID_N_VOICE_GOES_WARN,    /* Voice: the moved reading address is clear text */
+    SRID_N_VOICE_PLAY,         /* Voice: why Play could not speak */
     SRID_N_DBG_CONTENT,        /* Debugging: what Include terminal content also logs (a warning) */
     SRID_N_DBG_FOLDER,         /* Debugging: who to give the folder to */
     /* other rows */
@@ -90,6 +92,7 @@ typedef enum {
 #define SPC_AI_CUSTOM     (1u << 1)   /* Provider: the custom provider */
 #define SPC_AI_CLEAR      (1u << 2)   /* Provider: custom, and its URL is clear text */
 #define SPC_SEARCH_CUSTOM (1u << 3)   /* Web: the custom search provider */
+#define SPC_V_PLAY_NOTE   (1u << 0)   /* Voice page only: Play has an error (bit 0 is free there) */
 #define SPC_DBG_ON        (1u << 4)   /* Debugging: Enable debugging ticked */
 #define SPC_V_BLOCK         (1u << 5)   /* Voice: the assistant is off (the "needs" note) */
 #define SPC_V_URL           (1u << 6)   /* Voice: Custom (the server address) */

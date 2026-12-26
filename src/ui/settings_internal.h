@@ -123,6 +123,11 @@ typedef struct {
     int      voice_key_touched;   /* the user edited the key box since it was filled */
     int      voice_key_setting;   /* the page itself is setting that box */
     int      voice_showed_key;    /* it was filled with a saved key */
+    int      voice_url_setting;   /* the page itself is setting the server address */
+    int      voice_adv_by_page;   /* the page ticked "Show advanced settings" for Custom */
+    char     voice_live_for[32];  /* the provider the Live model box was last seeded for */
+    HWND     hVoicePlayNote;      /* why Play could not speak, under the Voice row */
+    SettingsCtrl *ctrl_voice_play_note;
     char     voice_boxes_for[32]; /* the provider the reading boxes hold values of */
     HWND     hVoiceBlock, hVoiceHears, hVoiceGoes, hVoiceKeyMissing, hVoiceReadsGo, hVoiceTalk; /* captions */
     HWND     hVoiceSharedStatus;  /* block 0's status, when one key does both */
@@ -146,8 +151,8 @@ typedef struct {
     int      voice_tts_key_touched; /* the user edited the speech key this session (R43) */
     int      voice_tts_key_setting; /* the page itself is setting the key edit's text */
     int      voice_base_seeding;    /* voice_ais_seed is setting the Base URL edit's text */
-    char     voice_tts_key_bound[CFG_STR_MAX]; /* the page binding when the key was last typed (R43) */
-    VoiceLiveProvider voice_live_seeded; /* the provider the Live model list was last seeded from */
+    char     voice_tts_key_bound[CFG_STR_MAX]; /* what the key was last typed for (R43) */
+    char     voice_tts_key_typed[CFG_STR_MAX]; /* that unsaved key; wiped with the dialog */
     int      voice_lang_tone;     /* 0 neutral, 1 error: the hint's colour */
     char     voice_lang_prev[32]; /* the language saved when the page was built */
     char     voice_lang_loaded_other[32]; /* what the Other box was filled with at load ("" if not Other) */

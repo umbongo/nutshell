@@ -43,6 +43,44 @@ int voice_page_uses_assistant(const Settings *s, const char *provider, const cha
  * an assistant changed on its own page. */
 void voice_page_follow(const Settings *s, char *provider, size_t pcap, char *url, size_t ucap);
 
+/* 1 when the key box shows the saved key of `provider`. Following an assistant
+ * that can transcribe, its key is used and the box is empty. */
+int voice_page_own_key(const Settings *s, const char *provider, int follows);
+
+/* The model (live: the live text model) the box shows for `provider`: the saved
+ * one for the saved provider, else "" (that provider's default). */
+const char *voice_page_model_shown(const Settings *s, const char *saved_provider,
+                                   const char *provider, int live);
+
+typedef struct {
+    int home;               /* it is the provider the page opens with */
+    int follows, own_key;
+    int set_url;            /* url is for the server address box */
+    char url[512];
+} VoicePagePick;
+
+/* A provider chosen by hand. s is the saved settings with the assistant's
+ * present fields: choosing what the page opens with for them restores it. */
+void voice_page_choose(const Settings *s, const char *provider, VoicePagePick *out);
+
+/* After the user edited the address or the key box (s as for choose): 1 when
+ * they show what following the assistant shows. */
+int voice_page_still_follows(const Settings *s, const char *provider, const char *url,
+                             const char *key);
+/* A box that showed no key and is empty again was not edited. */
+int voice_page_key_touched(const char *key, int showed_key);
+
+/* "Show advanced settings" after a choice in either list. chose_custom: Custom
+ * was just chosen, which ticks it. A tick the page made itself (*by_page) goes
+ * when neither list is Custom (any_custom). */
+int voice_page_advanced(int ticked, int *by_page, int chose_custom, int any_custom);
+
+/* What an unsaved reading key was typed for: Custom (its address may still be
+ * corrected), else the provider and base. */
+void voice_page_typed_owner(const Settings *s, char *out, size_t cap);
+/* 1 when s still reads with that and needs a key of its own for it. */
+int voice_page_typed_applies(const Settings *s, const char *owner);
+
 /* The tick after a provider change, while the user has not touched it. */
 int voice_page_tick_after_provider(const VoicePageView *v, const char *new_provider);
 

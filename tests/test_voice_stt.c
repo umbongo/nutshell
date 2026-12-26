@@ -908,6 +908,10 @@ int test_voice_stt_ready(void)
     /* a setting that cannot resolve keeps resolve's reason */
     snprintf(s->ai_provider, sizeof s->ai_provider, "anthropic");
     ASSERT_EQ(voice_stt_ready(s, &t, err, sizeof err), 0);
+    ASSERT_STR_EQ(err, "Enter an API key for Custom in Settings > Voice.");   /* the page shows the stored one */
+    snprintf(s->voice_stt_provider, sizeof s->voice_stt_provider, "openai");    /* nothing was set up */
+    s->stt_api_key[0] = '\0';
+    ASSERT_EQ(voice_stt_ready(s, &t, err, sizeof err), 0);
     ASSERT_STR_EQ(err, "Enter an API key for Mistral in Settings > Voice.");
     ASSERT_EQ(voice_stt_resolve(s, &t, err, sizeof err), 0);   /* resolve keeps its reason */
     ASSERT_STR_EQ(err, "Anthropic has no voice service");

@@ -493,8 +493,10 @@ int voice_ais_resolve(const Settings *s, VoiceAisTarget *t, char *err, size_t ca
     t->key_from = (VoiceAisKey)voice_ais_key_shared(s);
     if (p->needs_key && voice_ais_key(s, t)[0] == '\0') {
         /* A shared key is the speech-to-text one; the speech key row is hidden then (R13). */
-        put_err(err, cap, t->key_from == VAIS_KEY_OWN ? "Enter an API key for reading replies aloud"
-                                                      : "Enter an API key for voice");
+        if (t->key_from == VAIS_KEY_STT) voice_stt_no_key_msg(s, err, cap);
+        else put_err(err, cap, t->key_from == VAIS_KEY_CHAT
+                                   ? "Enter the AI assistant's API key in Settings > Provider."
+                                   : "Enter an API key for reading replies aloud");
         return 0;
     }
     return 1;

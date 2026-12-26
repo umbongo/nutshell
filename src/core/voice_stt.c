@@ -225,25 +225,42 @@ const char *voice_stt_key(const Settings *s, const SttTarget *t)
     return strcmp(bound, t->provider) == 0 ? s->stt_api_key : "";
 }
 
+int voice_stt_provider_set_up(const Settings *s)
+{
+    if (!s) return 0;
+    SttTarget openai;
+    memset(&openai, 0, sizeof openai);
+    snprintf(openai.provider, sizeof openai.provider, "openai");
+    return strcmp(s->voice_stt_provider, "openai") != 0 || voice_stt_key(s, &openai)[0] ||
+           s->stt_api_key_enc_preserved[0];
+}
+
+void voice_stt_no_key_msg(const Settings *s, char *err, size_t cap)
+{
+    if (!s || !err || !cap) return;
+    const char *id = s->voice_stt_provider;
+    if (s->voice_stt_use_ai && voice_stt_use_ai_reason(s->ai_provider, s->ai_custom_url) &&
+        !voice_stt_provider_set_up(s))
+        id = VOICE_STT_PAGE_DEFAULT;
+    const SttProvider *p = voice_stt_provider_find(id);
+    snprintf(err, cap, "Enter an API key for %s in Settings > Voice.", p ? p->label : id);
+}
+
 int voice_stt_ready(const Settings *s, SttTarget *t, char *err, size_t cap)
 {
     /* The page shows its own default provider for such an assistant: ask for that key. */
     if (s && t && s->voice_stt_use_ai &&
         voice_stt_use_ai_reason(s->ai_provider, s->ai_custom_url)) {
         memset(t, 0, sizeof *t);
-        if (err && cap)
-            snprintf(err, cap, "Enter an API key for %s in Settings > Voice.",
-                     voice_stt_provider_find(VOICE_STT_PAGE_DEFAULT)->label);
+        voice_stt_no_key_msg(s, err, cap);
         return 0;
     }
     if (!voice_stt_resolve(s, t, err, cap)) return 0;
     if (voice_stt_key(s, t)[0] || strcmp(t->provider, "custom") == 0) return 1;
     if (t->key_from_chat) {
         put_err(err, cap, "Enter the AI assistant's API key in Settings > Provider.");
-    } else if (err && cap) {
-        const SttProvider *p = voice_stt_provider_find(t->provider);
-        snprintf(err, cap, "Enter an API key for %s in Settings > Voice.",
-                 p ? p->label : t->provider);
+    } else {
+        voice_stt_no_key_msg(s, err, cap);
     }
     return 0;
 }

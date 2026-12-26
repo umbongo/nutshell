@@ -269,7 +269,7 @@ static int render_default(const Settings *s, int id, char *out, size_t n)
         return 1;
     case SH_VOICE_TTS_KEY:
         (void)snprintf(out, n, "%s", s->tts_api_key[0] != '\0' ? s->tts_api_key
-            : "none; the key above is used when the provider is the same");
+            : "none; the voice key is used when the provider is the same");
         return 1;
     case SH_VOICE_AI_VOICE:
         (void)snprintf(out, n, "%s", s->voice_ai_voice[0] != '\0' ? s->voice_ai_voice

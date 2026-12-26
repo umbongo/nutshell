@@ -723,8 +723,8 @@ static const SettingsHelp k_help[SH_COUNT] = {
       "for the provider it was entered for. When one provider does both at the "
       "same base, its one key is used; a reading address on another host "
       "asks for its own."
-      "\nDefault: none; the key above is used when the provider is the same.",
-      "none; the key above is used when the provider is the same",
+      "\nDefault: none; the voice key is used when the provider is the same.",
+      "none; the voice key is used when the provider is the same",
       0, 0, 0u),
     E(SH_VOICE_AI_VOICE, SETTINGS_PAGE_VOICE, SH_KIND_SETTING,
       "Voice:",
@@ -795,8 +795,8 @@ static const SettingsHelp k_help[SH_COUNT] = {
       NULL,
       "Use a different provider to read aloud\n\nTick it to have the Windows "
       "voice or another provider read replies. Unticked, the provider above "
-      "does it when it has a voice, and otherwise the Windows voice does. It is "
-      "ticked for you when the provider cannot read aloud itself.",
+      "does it. A provider that cannot read aloud leaves reading to the Windows "
+      "voice while this is unticked.",
       NULL,
       0, 0, 0u),
     E(SH_VOICE_ADVANCED, SETTINGS_PAGE_VOICE, SH_KIND_ACTION,

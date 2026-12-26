@@ -62,7 +62,7 @@ typedef struct {
  * "Enter the reading model your server uses", "Enter the voice your server uses" (Custom only),
  * "Enter an ElevenLabs voice ID", "Enter a Google voice name such as en-GB-Neural2-A" and, when
  * the provider needs a key and voice_ais_key() gives "", "Enter an API key for reading replies
- * aloud" (its own key) or "Enter an API key for voice" (a shared one). For a built-in,
+ * aloud" (its own key) or voice_stt_no_key_msg() (a shared one). For a built-in,
  * an empty voice takes voices[0] and an empty model takes models[0] (only when has_model);
  * Custom has no default. */
 /* t->host (and t->provider, url, model, voice) are filled before a later error such as a

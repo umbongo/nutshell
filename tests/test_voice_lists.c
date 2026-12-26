@@ -1060,10 +1060,18 @@ int test_vlist_classify(void)
         ASSERT_EQ(voice_list_stt_key_ok(&st, ""), 1);
         ASSERT_EQ(voice_list_stt_key_ok(NULL, "k"), 0);
         st.key_from_chat = 0;
-        ASSERT_STR_EQ(voice_list_stt_key_msg(&st), "Enter an API key for voice.");
+        static Settings ks;
+        char msg[200];
+        config_default_settings(&ks);
+        ks.voice_stt_use_ai = 0;
+        snprintf(ks.voice_stt_provider, sizeof ks.voice_stt_provider, "%s", "groq");
+        voice_list_stt_key_msg(&ks, &st, msg, sizeof msg);
+        ASSERT_STR_EQ(msg, "Enter an API key for Groq in Settings > Voice.");
         st.key_from_chat = 1;
-        ASSERT_STR_EQ(voice_list_stt_key_msg(&st), "Enter the AI assistant's API key.");
-        ASSERT_STR_EQ(voice_list_stt_key_msg(NULL), "Enter an API key for voice.");
+        voice_list_stt_key_msg(&ks, &st, msg, sizeof msg);
+        ASSERT_STR_EQ(msg, "Enter the AI assistant's API key.");
+        voice_list_stt_key_msg(&ks, NULL, msg, sizeof msg);
+        ASSERT_STR_EQ(msg, "Enter an API key for Groq in Settings > Voice.");
     }
     r = cls("gemini", 0, 400, "", "{\"error\":{\"code\":400,\"message\":\"API key not valid.\",\"details\":[{\"@type\":\"x\",\"reason\":\"OTHER\"},{\"reason\":\"API_KEY_INVALID\"}]}}", 0);
     ASSERT_EQ((int)r.o, (int)VLR_KEY);                          /* any details entry */

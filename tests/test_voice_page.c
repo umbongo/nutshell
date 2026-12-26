@@ -5,6 +5,7 @@
 #include "voice_aispeech.h"
 #include "voice_page.h"
 #include "voice_stt.h"
+#include "voice_read.h"
 #include <stdlib.h>
 #include <string.h>
 #include <stdio.h>
@@ -1131,5 +1132,278 @@ int test_voice_page_has_key(void)
     ASSERT_EQ(voice_page_has_key(s, 0), 1);
     ASSERT_EQ(voice_page_has_key(s, 1), 1);
     free(s);
+    TEST_END();
+}
+
+/* ---- the reviewed faults ---- */
+
+int test_voice_page_own_key_follows_the_assistant(void)
+{
+    TEST_BEGIN();
+    Settings *s = vp_new("openai");
+    ASSERT_NOT_NULL(s);
+    if (!s) return 1;
+    SET(s->stt_api_key, "sk-old");
+    SET(s->stt_api_key_for, "openai");
+    ASSERT_EQ(voice_page_own_key(s, "openai", 1), 0);   /* the assistant's is used */
+    ASSERT_EQ(voice_page_own_key(s, "openai", 0), 1);
+    SET(s->ai_provider, "anthropic");
+    ASSERT_EQ(voice_page_own_key(s, "openai", 1), 1);   /* this one will be used */
+    ASSERT_EQ(voice_page_own_key(s, "groq", 1), 0);
+    free(s);
+    TEST_END();
+}
+
+int test_voice_page_model_is_the_providers_own(void)
+{
+    TEST_BEGIN();
+    Settings *s = vp_new("anthropic");
+    ASSERT_NOT_NULL(s);
+    if (!s) return 1;
+    SET(s->voice_stt_model, "typed-model");
+    SET(s->voice_stt_live_model, "typed-live");
+    ASSERT_STR_EQ(voice_page_model_shown(s, "mistral", "mistral", 0), "typed-model");
+    ASSERT_STR_EQ(voice_page_model_shown(s, "mistral", "mistral", 1), "typed-live");
+    ASSERT_STR_EQ(voice_page_model_shown(s, "mistral", "openai", 0), "");
+    ASSERT_STR_EQ(voice_page_model_shown(s, "mistral", "groq", 1), "");
+    free(s);
+    TEST_END();
+}
+
+int test_voice_page_choose_back_restores(void)
+{
+    TEST_BEGIN();
+    VoicePagePick p;
+    Settings *s = vp_new("custom");
+    ASSERT_NOT_NULL(s);
+    if (!s) return 1;
+    voice_page_choose(s, "groq", &p);
+    ASSERT_EQ(p.home, 0);
+    ASSERT_EQ(p.follows, 0);
+    voice_page_choose(s, "custom", &p);
+    ASSERT_EQ(p.home, 1);
+    ASSERT_EQ(p.follows, 1);
+    ASSERT_EQ(p.own_key, 0);
+    ASSERT_EQ(p.set_url, 1);
+    ASSERT_STR_EQ(p.url, CUSTOM_BASE);
+    free(s);
+
+    s = vp_new("openai");
+    ASSERT_NOT_NULL(s);
+    if (!s) return 1;
+    SET(s->stt_api_key, "sk-old");
+    SET(s->stt_api_key_for, "openai");
+    voice_page_choose(s, "openai", &p);
+    ASSERT_EQ(p.follows, 1);
+    ASSERT_EQ(p.own_key, 0);
+    /* a parked key of a provider the page did not open with shows */
+    SET(s->stt_api_key_for, "groq");
+    voice_page_choose(s, "groq", &p);
+    ASSERT_EQ(p.home, 0);
+    ASSERT_EQ(p.own_key, 1);
+    free(s);
+
+    /* not following: the saved provider comes back with its key and address */
+    s = vp_new("anthropic");
+    ASSERT_NOT_NULL(s);
+    if (!s) return 1;
+    s->voice_stt_use_ai = 0;
+    SET(s->voice_stt_provider, "custom");
+    SET(s->voice_stt_url, "https://stt.example/v1");
+    SET(s->stt_api_key, "own");
+    SET(s->stt_api_key_for, "custom");
+    voice_page_choose(s, "custom", &p);
+    ASSERT_EQ(p.follows, 0);
+    ASSERT_EQ(p.own_key, 1);
+    ASSERT_STR_EQ(p.url, "https://stt.example/v1");
+    free(s);
+
+    /* Custom chosen with no saved address takes a Custom assistant's */
+    s = vp_new("custom");
+    ASSERT_NOT_NULL(s);
+    if (!s) return 1;
+    s->voice_stt_use_ai = 0;
+    SET(s->voice_stt_provider, "groq");
+    voice_page_choose(s, "custom", &p);
+    ASSERT_EQ(p.home, 0);
+    ASSERT_EQ(p.set_url, 1);
+    ASSERT_STR_EQ(p.url, CUSTOM_BASE);
+    free(s);
+    TEST_END();
+}
+
+int test_voice_page_follows_again_after_an_undone_edit(void)
+{
+    TEST_BEGIN();
+    Settings *s = vp_new("custom");
+    ASSERT_NOT_NULL(s);
+    if (!s) return 1;
+    ASSERT_EQ(voice_page_still_follows(s, "custom", CUSTOM_BASE, ""), 1);
+    ASSERT_EQ(voice_page_still_follows(s, "custom", "http://other/v1", ""), 0);
+    ASSERT_EQ(voice_page_still_follows(s, "custom", "", ""), 0);
+    ASSERT_EQ(voice_page_still_follows(s, "custom", CUSTOM_BASE, "typed"), 0);
+    ASSERT_EQ(voice_page_still_follows(s, "groq", "", ""), 0);
+    s->voice_stt_use_ai = 0;                             /* never followed */
+    SET(s->voice_stt_provider, "groq");
+    ASSERT_EQ(voice_page_still_follows(s, "groq", "", ""), 0);
+    ASSERT_EQ(voice_page_key_touched("", 0), 0);
+    ASSERT_EQ(voice_page_key_touched("", 1), 1);
+    ASSERT_EQ(voice_page_key_touched("x", 0), 1);
+    free(s);
+    TEST_END();
+}
+
+int test_voice_page_advanced_tick_of_the_pages_own(void)
+{
+    TEST_BEGIN();
+    int by_page = 0;
+    ASSERT_EQ(voice_page_advanced(0, &by_page, 1, 1), 1);
+    ASSERT_EQ(by_page, 1);
+    ASSERT_EQ(voice_page_advanced(1, &by_page, 0, 1), 1);   /* the other list is still Custom */
+    ASSERT_EQ(voice_page_advanced(1, &by_page, 0, 0), 0);
+    ASSERT_EQ(by_page, 0);
+    ASSERT_EQ(voice_page_advanced(1, &by_page, 1, 1), 1);   /* the user's tick stays */
+    ASSERT_EQ(by_page, 0);
+    ASSERT_EQ(voice_page_advanced(1, &by_page, 0, 0), 1);
+    TEST_END();
+}
+
+int test_voice_page_typed_reading_key(void)
+{
+    TEST_BEGIN();
+    Settings *s = vp_new("anthropic");
+    ASSERT_NOT_NULL(s);
+    if (!s) return 1;
+    SET(s->voice_stt_provider, "groq");
+    s->voice_stt_use_ai = 0;
+    s->voice_speech_engine = VOICE_SPEECH_AI;
+    SET(s->voice_tts_provider, "custom");
+    SET(s->voice_tts_url, "https://a.example/v1");
+    char owner[CFG_STR_MAX];
+    voice_page_typed_owner(s, owner, sizeof owner);
+    ASSERT_EQ(voice_page_typed_applies(s, owner), 1);
+    SET(s->voice_tts_url, "https://b.example/v1");        /* a corrected address */
+    ASSERT_EQ(voice_page_typed_applies(s, owner), 1);
+    s->voice_speech_engine = VOICE_SPEECH_WINDOWS;
+    ASSERT_EQ(voice_page_typed_applies(s, owner), 0);
+    s->voice_speech_engine = VOICE_SPEECH_AI;
+    SET(s->voice_tts_provider, "elevenlabs");
+    ASSERT_EQ(voice_page_typed_applies(s, owner), 0);     /* another reader */
+    voice_page_typed_owner(s, owner, sizeof owner);
+    ASSERT_EQ(voice_page_typed_applies(s, owner), 1);
+    SET(s->voice_tts_base, "https://proxy.example/v1");   /* a built-in moved */
+    ASSERT_EQ(voice_page_typed_applies(s, owner), 0);
+    /* one key does both: the typed one is not kept */
+    SET(s->voice_stt_provider, "custom");
+    SET(s->voice_stt_url, "https://a.example/v1");
+    SET(s->voice_tts_provider, "custom");
+    SET(s->voice_tts_url, "https://a.example/v1");
+    voice_page_typed_owner(s, owner, sizeof owner);
+    ASSERT_EQ(voice_page_typed_applies(s, owner), 0);
+    free(s);
+    TEST_END();
+}
+
+/* A blob from another PC holds the switch only for its own provider. */
+int test_voice_page_preserved_blob_of_another_provider(void)
+{
+    TEST_BEGIN();
+    Settings *s = vp_new("openai");
+    ASSERT_NOT_NULL(s);
+    if (!s) return 1;
+    s->voice_enabled = 1;
+    s->voice_stt_use_ai = 0;
+    SET(s->voice_stt_provider, "groq");
+    SET(s->stt_api_key_enc_preserved, "$dpapi$v1$foreign");
+    ASSERT_EQ(voice_page_uses_assistant(s, "openai", "", ""), 1);
+    VoicePageChoice c;
+    memset(&c, 0, sizeof c);
+    c.provider = "openai";
+    c.url = c.key = "";
+    voice_page_apply(s, &c);
+    ASSERT_EQ(s->voice_stt_use_ai, 1);
+    ASSERT_STR_EQ(s->voice_stt_provider, "groq");       /* the blob's still */
+    ASSERT_STR_EQ(s->stt_api_key_enc_preserved, "$dpapi$v1$foreign");
+    free(s);
+    TEST_END();
+}
+
+/* A built-in reader's moved clear-text address is warned about with Advanced
+ * closed too, and by one row only. */
+int test_voice_page_rows_base_warning_closed(void)
+{
+    TEST_BEGIN();
+    VoicePageRows r;
+    VoicePageState in = vp_state("mistral");
+    in.base_elsewhere = 1;
+    in.reader_insecure = 1;
+    voice_page_rows(&in, &r);
+    ASSERT_EQ(r.reader_url_warning, 1);
+    ASSERT_EQ(r.read_base, 0);
+    in.advanced = 1;
+    voice_page_rows(&in, &r);
+    ASSERT_EQ(r.reader_url_warning, 1);
+    ASSERT_EQ(r.read_base, 1);
+    TEST_END();
+}
+
+/* Which of reading model, address and style show, for every speech provider. */
+int test_voice_page_rows_per_reader(void)
+{
+    TEST_BEGIN();
+    static const struct { const char *id; int model, base, style; } want[] = {
+        {"mistral", 1, 1, 0}, {"qwen", 1, 1, 0}, {"azure", 0, 1, 0},
+        {"elevenlabs", 1, 1, 0}, {"google", 0, 1, 0}, {"gemini", 1, 1, 1},
+        {"minimax", 1, 1, 0}, {"openai", 1, 1, 1}, {"siliconflow", 1, 1, 0},
+        {"custom", 1, 0, 1},
+    };
+    size_t n = 0;
+    const VoiceAisProvider *tab = voice_ais_providers(&n);
+    ASSERT_EQ(n, sizeof want / sizeof want[0]);
+    for (size_t i = 0; i < n; i++) {
+        size_t k = 0;
+        while (k < sizeof want / sizeof want[0] && strcmp(want[k].id, tab[i].id) != 0) k++;
+        ASSERT_TRUE(k < sizeof want / sizeof want[0]);
+        if (k >= sizeof want / sizeof want[0]) continue;
+        VoicePageRows r;
+        VoicePageState in = vp_state("groq");
+        in.different = 1;
+        in.reader = tab[i].id;
+        in.advanced = 1;
+        voice_page_rows(&in, &r);
+        ASSERT_EQ(r.read_model, want[k].model);
+        ASSERT_EQ(r.read_base, want[k].base);
+        ASSERT_EQ(r.style, want[k].style);
+    }
+    TEST_END();
+}
+
+/* The one message for a missing key names the provider the page shows. */
+int test_voice_page_no_key_message(void)
+{
+    TEST_BEGIN();
+    char out[200];
+    Settings *s = vp_new("anthropic");
+    ASSERT_NOT_NULL(s);
+    if (!s) return 1;
+    voice_stt_no_key_msg(s, out, sizeof out);
+    ASSERT_STR_EQ(out, "Enter an API key for Mistral in Settings > Voice.");
+    SET(s->voice_stt_provider, "groq");
+    voice_stt_no_key_msg(s, out, sizeof out);
+    ASSERT_STR_EQ(out, "Enter an API key for Groq in Settings > Voice.");
+    s->voice_stt_use_ai = 0;
+    SET(s->voice_stt_provider, "openai");
+    voice_stt_no_key_msg(s, out, sizeof out);
+    ASSERT_STR_EQ(out, "Enter an API key for OpenAI in Settings > Voice.");
+    SttTarget t;
+    s->voice_stt_use_ai = 1;
+    SET(s->stt_api_key, "sk");
+    SET(s->stt_api_key_for, "openai");
+    ASSERT_EQ(voice_stt_ready(s, &t, out, sizeof out), 0);
+    ASSERT_STR_EQ(out, "Enter an API key for OpenAI in Settings > Voice.");
+    free(s);
+    voice_read_error_text(VOICE_SPEECH_AI, VOICE_AIS_HR_RESOLVE,
+                          "Enter an API key for Groq in Settings > Voice.", out, sizeof out);
+    ASSERT_STR_EQ(out, "Could not read the reply aloud: Enter an API key for Groq in Settings > Voice.");
     TEST_END();
 }

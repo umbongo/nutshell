@@ -1302,7 +1302,7 @@ int test_sl_kind_title_has_heading_and_subtitle(void) {
         SettingsPageRow rows[2] = { row_of(SROW_TITLE, 1), row_of(SROW_SECTION, 1) };
         int usable = ns_scale(560, d);
         SettingsRowGeom t, s;
-        settings_page_row_geom(&m, rows, 1, 0, usable, 0, &t);
+        settings_page_row_geom(&m, rows, 2, 0, usable, 0, &t);
         settings_page_row_geom(&m, rows, 2, 1, usable, 0, &s);
         ASSERT_EQ(t.label.x, m.pad);
         ASSERT_EQ(t.label.y, m.pad);
@@ -1548,7 +1548,7 @@ int test_sl_narrow_button_keeps_its_width(void) {
     rows[0].spec.extra_w = 70;
     rows[0].flags = SROW_F_BUTTON;
     SettingsRowGeom g;
-    settings_page_row_geom(&m, rows, 2, 0, usable, 0, &g);
+    settings_page_row_geom(&m, rows, 1, 0, usable, 0, &g);
     ASSERT_EQ(g.extra.w, 70);
     ASSERT_TRUE(g.extra.x + g.extra.w <= usable - m.pad);
     TEST_END();

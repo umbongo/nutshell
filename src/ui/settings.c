@@ -165,6 +165,7 @@ static void ai_enable_sync(SettingsDlgData *d);
 static int settings_check(SettingsDlgData *d);
 static void voice_test_apply(SettingsDlgData *d, VoiceTestEvent ev);
 static void voice_test_note(SettingsDlgData *d, const char *text);
+static void voice_play_note(SettingsDlgData *d, const char *text);
 static void voice_page_read(SettingsDlgData *d, Settings *s);
 static void page_put_text(SettingsDlgData *d, int id, const char *text);
 static int voice_lang_is_other(const SettingsDlgData *d);
@@ -1333,59 +1334,43 @@ const SttProvider *voice_effective_provider(const SettingsDlgData *d)
     return voice_stt_provider_find(voice_ui_provider(d));
 }
 
-/* Refill the Speech-to-text model list from the provider; the text now in the
- * box (the current value) is kept. */
+/* The Speech-to-text model list and text belong to one provider: refilled when
+ * another takes over, with the saved model if it is the saved one, else its
+ * default. */
 static void voice_model_seed(SettingsDlgData *d)
 {
     HWND cmb = GetDlgItem(d->hPage, IDC_VOICE_MODEL);
     if (!cmb) return;
     const SttProvider *p = voice_effective_provider(d);
-    if (p == d->voice_seeded && SendMessage(cmb, CB_GETCOUNT, 0, 0) > 0) return;
-    const SttProvider *prev = d->voice_seeded;
+    if (p == d->voice_seeded) return;
     d->voice_seeded = p;
-    char cur[4 * CFG_STR_MAX];
-    voice_combo_text_utf8(cmb, cur, sizeof(cur));
-    /* Empty means "the provider's default model": show that default. A text
-     * that is one of the previous provider's seeds follows the provider too;
-     * one the user typed is kept. */
-    int follow = (cur[0] == '\0');
-    for (size_t k = 0; !follow && prev && prev != p && prev->models && prev->models[k]; k++)
-        if (strcmp(cur, prev->models[k]) == 0) follow = 1;
+    const char *text = voice_page_model_shown(&d->cfg->settings, d->voice_view.provider,
+                                              voice_ui_provider(d), 0);
     SendMessage(cmb, CB_RESETCONTENT, 0, 0);
     if (p && p->models)
         for (size_t i = 0; p->models[i]; i++)
             voice_combo_add_utf8(cmb, p->models[i]);
-    if (follow && p && p->models && p->models[0])
-        voice_combo_set_utf8(cmb, p->models[0]);
-    else
-        voice_combo_set_utf8(cmb, cur);
+    if (!text[0] && p && p->models && p->models[0]) text = p->models[0];
+    voice_combo_set_utf8(cmb, text);
 }
 
-/* Refill the Live text model list from the provider. Empty means the
- * provider's default (shown as the cue); a text that is one of the previous
- * provider's seeds is cleared with the provider, one the user typed is kept. */
+/* The Live text model, the same way. Empty means the provider's default (shown
+ * as the cue). */
 static void voice_live_seed(SettingsDlgData *d)
 {
     HWND cmb = GetDlgItem(d->hPage, IDC_VOICE_LIVE_MODEL);
     if (!cmb) return;
     const char *pid = voice_ui_provider(d);
+    if (strcmp(pid, d->voice_live_for) == 0) return;
+    (void)snprintf(d->voice_live_for, sizeof(d->voice_live_for), "%s", pid);
     VoiceLiveProvider p = strcmp(pid, "mistral") == 0 ? VLP_MISTRAL
                         : strcmp(pid, "openai") == 0 ? VLP_OPENAI : VLP_NONE;
-    if (p == VLP_NONE || (p == d->voice_live_seeded && SendMessage(cmb, CB_GETCOUNT, 0, 0) > 0))
-        return;
-    char cur[4 * CFG_STR_MAX];
-    voice_combo_text_utf8(cmb, cur, sizeof(cur));
-    if (d->voice_live_seeded != VLP_NONE && d->voice_live_seeded != p) {
-        const char *const *prev = voice_live_models(d->voice_live_seeded);
-        for (size_t k = 0; prev && prev[k]; k++)
-            if (strcmp(cur, prev[k]) == 0) cur[0] = '\0';
-    }
-    d->voice_live_seeded = p;
     SendMessage(cmb, CB_RESETCONTENT, 0, 0);
-    const char *const *models = voice_live_models(p);
+    const char *const *models = p == VLP_NONE ? NULL : voice_live_models(p);
     for (size_t i = 0; models && models[i]; i++)
         voice_combo_add_utf8(cmb, models[i]);
-    voice_combo_set_utf8(cmb, cur);
+    voice_combo_set_utf8(cmb, voice_page_model_shown(&d->cfg->settings, d->voice_view.provider,
+                                                     pid, 1));
 }
 
 /* The voice Play speaks: the combo's choice, with Automatic resolved as
@@ -1473,9 +1458,8 @@ static void voice_boxes_sync(SettingsDlgData *d)
 }
 
 /* A copy of the saved settings with the AI Provider page's unsaved provider,
- * key and address, and the Voice page's values read into it (nothing saved).
- * It holds keys: secure_zero and free it (voice_page_free). */
-Settings *voice_page_copy(SettingsDlgData *d)
+ * key and address. It holds keys: free it with voice_page_free. */
+static Settings *voice_saved_copy(SettingsDlgData *d)
 {
     Settings *c = (Settings *)malloc(sizeof(*c));
     if (!c) return NULL;
@@ -1485,7 +1469,14 @@ Settings *voice_page_copy(SettingsDlgData *d)
         (void)snprintf(c->ai_provider, sizeof(c->ai_provider), "%s", k_ai_providers[sel]);
     GetDlgItemText(d->hPage, IDC_AI_KEY_EDIT, c->ai_api_key, (int)sizeof(c->ai_api_key));
     GetDlgItemText(d->hPage, IDC_AI_CUSTOM_URL, c->ai_custom_url, (int)sizeof(c->ai_custom_url));
-    voice_page_read(d, c);
+    return c;
+}
+
+/* The same with the Voice page's values read into it (nothing saved). */
+Settings *voice_page_copy(SettingsDlgData *d)
+{
+    Settings *c = voice_saved_copy(d);
+    if (c) voice_page_read(d, c);
     return c;
 }
 
@@ -1512,17 +1503,40 @@ static void voice_edit_show(SettingsDlgData *d, int id, int *setting, const char
     secure_zero(cur, sizeof(cur));
 }
 
-/* The reading key box follows the provider binding while the user has not
- * touched it: a saved key shows only for the provider it was entered for. */
+/* The reading key box shows the key typed for this reader, else the saved key
+ * where it was entered for this provider and base. */
 static void voice_tts_key_follow(SettingsDlgData *d, const Settings *c)
 {
-    if (d->voice_tts_key_touched) return;
     char bind[CFG_STR_MAX];
+    voice_page_typed_owner(c, bind, sizeof(bind));
+    if (d->voice_tts_key_touched &&
+        voice_ais_key_still_bound(d->voice_tts_key_bound, bind)) {
+        voice_edit_show(d, IDC_VOICE_TTS_KEY, &d->voice_tts_key_setting, d->voice_tts_key_typed);
+        return;
+    }
     voice_ais_binding(c, bind, sizeof(bind));
     const Settings *sv = &d->cfg->settings;
     const int match = bind[0] && strcmp(sv->tts_api_key_for, bind) == 0;
     voice_edit_show(d, IDC_VOICE_TTS_KEY, &d->voice_tts_key_setting, match ? sv->tts_api_key : "");
     secure_zero(bind, sizeof(bind));
+}
+
+/* The user typed in the reading key box: keep the key and what it is for. */
+static void voice_tts_key_typed(SettingsDlgData *d)
+{
+    Settings *c = voice_page_copy(d);
+    if (!c) return;
+    char bind[CFG_STR_MAX];
+    voice_ais_binding(c, bind, sizeof(bind));
+    const Settings *sv = &d->cfg->settings;
+    const int showed = bind[0] && strcmp(sv->tts_api_key_for, bind) == 0 && sv->tts_api_key[0];
+    secure_zero(d->voice_tts_key_typed, sizeof(d->voice_tts_key_typed));
+    GetDlgItemText(d->hPage, IDC_VOICE_TTS_KEY, d->voice_tts_key_typed,
+                   (int)sizeof(d->voice_tts_key_typed));
+    d->voice_tts_key_touched = voice_page_key_touched(d->voice_tts_key_typed, showed);
+    voice_page_typed_owner(c, d->voice_tts_key_bound, sizeof(d->voice_tts_key_bound));
+    secure_zero(bind, sizeof(bind));
+    voice_page_free(c);
 }
 
 /* The key box shows what is saved for the provider now chosen. */
@@ -1534,47 +1548,88 @@ static void voice_key_show_saved(SettingsDlgData *d, int show)
     d->voice_showed_key = k[0] != '\0';
 }
 
-/* Choosing Custom, in either list, needs its address and models: show Advanced. */
-static void voice_custom_chosen(SettingsDlgData *d, const char *id)
+/* Choosing Custom, in either list, needs its address and models: show Advanced,
+ * and take that tick back when Custom goes. */
+static void voice_advanced_sync(SettingsDlgData *d, int chose_custom)
 {
-    if (strcmp(id, "custom") == 0) CheckDlgButton(d->hPage, IDC_VOICE_ADVANCED, BST_CHECKED);
+    const int any = strcmp(voice_ui_provider(d), "custom") == 0 ||
+                    strcmp(voice_reader_now(d), "custom") == 0;
+    const int tick = voice_page_advanced(voice_checked(d, IDC_VOICE_ADVANCED),
+                                         &d->voice_adv_by_page, chose_custom, any);
+    CheckDlgButton(d->hPage, IDC_VOICE_ADVANCED, tick ? BST_CHECKED : BST_UNCHECKED);
 }
 
-/* Another provider in the list, by hand or (follows) from the assistant. */
-static void voice_provider_changed(SettingsDlgData *d, int follows)
+/* Sets the server address without it counting as the user's edit. */
+static void voice_url_show(SettingsDlgData *d, const char *url)
+{
+    d->voice_url_setting = 1;
+    page_put_text(d, IDC_VOICE_URL, url);
+    d->voice_url_setting = 0;
+}
+
+/* The tick and the Advanced box after another provider took the list. */
+static void voice_provider_moved(SettingsDlgData *d, int chose_custom)
 {
     const char *id = voice_ui_provider(d);
-    d->voice_follows = follows;
-    voice_key_show_saved(d, 1);
-    if (strcmp(id, "custom") == 0 && !follows)
-        page_put_text(d, IDC_VOICE_URL, d->cfg->settings.voice_stt_url);
     if (!d->voice_tick_touched) {
         const int tick = voice_page_tick_after_provider(&d->voice_view, id);
         CheckDlgButton(d->hPage, IDC_VOICE_DIFFERENT, tick ? BST_CHECKED : BST_UNCHECKED);
         if (tick && (d->voice_view.keep_windows || d->voice_view.never_set_up))
             voice_reader_select(d, VOICE_READER_WINDOWS);
     }
-    voice_custom_chosen(d, id);
+    voice_advanced_sync(d, chose_custom);
+}
+
+/* A provider chosen by hand: the one the page opens with comes back as it was. */
+static void voice_provider_chosen(SettingsDlgData *d)
+{
+    Settings *s = voice_saved_copy(d);
+    if (!s) return;
+    VoicePagePick pick;
+    voice_page_choose(s, voice_ui_provider(d), &pick);
+    voice_page_free(s);
+    d->voice_follows = pick.follows;
+    voice_key_show_saved(d, pick.own_key);
+    if (pick.set_url) voice_url_show(d, pick.url);
+    voice_provider_moved(d, !pick.home && strcmp(voice_ui_provider(d), "custom") == 0);
+}
+
+/* The user edited the address or the key: an edit ends following the assistant,
+ * and putting it back follows again. */
+static void voice_follow_edit(SettingsDlgData *d)
+{
+    Settings *s = voice_saved_copy(d);
+    if (!s) return;
+    char url[512], key[CFG_STR_MAX];
+    voice_ui_url(d, IDC_VOICE_URL, url, sizeof(url));
+    key[0] = '\0';
+    GetDlgItemText(d->hPage, IDC_VOICE_KEY, key, (int)sizeof(key));
+    d->voice_follows = voice_page_still_follows(s, voice_ui_provider(d), url, key);
+    secure_zero(key, sizeof(key));
+    voice_page_free(s);
 }
 
 /* The assistant changed on its own page: a page that follows it moves too. */
 static void voice_assistant_changed(SettingsDlgData *d)
 {
     if (!d->voice_follows) return;
-    Settings *c = voice_page_copy(d);
-    if (!c) return;
+    Settings *s = voice_saved_copy(d);
+    if (!s) return;
     char provider[32], url[512];
     (void)snprintf(provider, sizeof(provider), "%s", voice_ui_provider(d));
     url[0] = '\0';
-    voice_page_follow(c, provider, sizeof(provider), url, sizeof(url));
-    voice_page_free(c);
+    voice_page_follow(s, provider, sizeof(provider), url, sizeof(url));
+    const int own_key = voice_page_own_key(s, provider, 1);
+    voice_page_free(s);
     char now[512];
     voice_ui_url(d, IDC_VOICE_URL, now, sizeof(now));
-    const int same_provider = strcmp(provider, voice_ui_provider(d)) == 0;
-    if (same_provider && (strcmp(provider, "custom") != 0 || strcmp(url, now) == 0)) return;
+    const int custom = strcmp(provider, "custom") == 0;
+    const int moved = strcmp(provider, voice_ui_provider(d)) != 0 ||
+                      (custom && strcmp(url, now) != 0);
     voice_ui_provider_select(d, provider);
-    if (strcmp(provider, "custom") == 0) page_put_text(d, IDC_VOICE_URL, url);
-    voice_provider_changed(d, 1);
+    if (moved && custom) voice_url_show(d, url);
+    voice_key_show_saved(d, own_key);    /* the same provider's key may now be used, or not */
+    if (moved) voice_provider_moved(d, custom);
 }
 
 /* The page as core/voice_page first opens it on the saved settings. */
@@ -1584,7 +1639,9 @@ static void voice_page_show_saved(SettingsDlgData *d)
     voice_page_open(s, &d->voice_view);
     const VoicePageView *v = &d->voice_view;
     voice_ui_provider_select(d, v->provider);
-    page_put_text(d, IDC_VOICE_URL, v->url);
+    voice_url_show(d, v->url);
+    HWND reading = GetDlgItem(d->hPage, IDC_VOICE_TTS_URL);
+    if (reading) voice_base_set(d, reading, s->voice_tts_url);
     voice_key_show_saved(d, v->own_key);
     d->voice_follows = v->follows;
     /* After a save the tickbox stays as the user left it while it says the same. */
@@ -1656,7 +1713,7 @@ static int voice_rows_sync(SettingsDlgData *d)
     if (GetWindowTextLength(d->hVoiceSharedStatus) == 0) r.shared_status = 0;   /* "save first" is said once */
 
     char line[320];
-    voice_page_goes_line(provider, url, strcmp(reader, provider) == 0, in.uses_assistant,
+    voice_page_goes_line(provider, url, in.reader_shares, in.uses_assistant,
                          line, sizeof(line));
     caption_set_text(d, d->hVoiceGoes, line);
     caption_set_text(d, d->hVoiceHears, voice_page_hears_line(strcmp(reader, provider) == 0));
@@ -1677,9 +1734,10 @@ static int voice_rows_sync(SettingsDlgData *d)
                  (LPARAM)(in.uses_assistant ? L"The AI assistant's key" : L""));
     voice_page_free(c);
 
-    const unsigned mask = settings_voice_conds(&r, in.advanced, voice_lang_is_other(d),
-                                               voice_key_is_other(d),
-                                               GetWindowTextLength(d->hVoiceTestNote) > 0);
+    unsigned mask = settings_voice_conds(&r, in.advanced, voice_lang_is_other(d),
+                                         voice_key_is_other(d),
+                                         GetWindowTextLength(d->hVoiceTestNote) > 0);
+    if (GetWindowTextLength(d->hVoicePlayNote) > 0) mask |= SPC_V_PLAY_NOTE;
     int changed = 0;
     for (int i = 0; i < d->n_ctrls; i++) {
         SettingsCtrl *sc = &d->ctrls[i];
@@ -1696,7 +1754,7 @@ static int voice_rows_sync(SettingsDlgData *d)
  * messages go to the main window (the Settings window's owner), which reaps the
  * speech thread on VTT_EXITED. sapi.dll loads here, on the click. A provider's
  * voice: the page's unsaved values are resolved and a resolve error shows in
- * the dim note under the meter; nothing is sent when it fails. */
+ * the dim note under the Voice row; nothing is sent when it fails. */
 static void voice_play_sample(SettingsDlgData *d, int provider_voice)
 {
     HWND owner = GetWindow(GetParent(d->hPage), GW_OWNER);
@@ -1707,10 +1765,10 @@ static void voice_play_sample(SettingsDlgData *d, int provider_voice)
         VoiceAisTarget t;
         char err[160];
         if (!voice_ais_resolve(c, &t, err, sizeof(err))) {
-            voice_test_note(d, err);
+            voice_play_note(d, err);
         } else {
             voice_read_win_stop(VRX_SAMPLE);   /* only now that a sample can start */
-            voice_test_note(d, voice_ais_sample(owner, &t, voice_ais_key(c, &t)) ? "" : "Voice is not running.");
+            voice_play_note(d, voice_ais_sample(owner, &t, voice_ais_key(c, &t)) ? "" : "Voice is not running.");
         }
         voice_page_free(c);
         return;
@@ -1729,6 +1787,7 @@ void voice_enable_sync(SettingsDlgData *d)
     int ai_on = voice_ai_ticked(d);
     int on = ai_on && voice_ticked(d);
     if (!on) voice_test_apply(d, VT_EV_VOICE_OFF);   /* a ticked-off feature ends the Test */
+    if (!on) voice_play_note(d, "");
     HWND box = GetDlgItem(d->hPage, IDC_VOICE_ENABLE);
     for (int i = 0; i < d->n_ctrls; i++) {
         const SettingsCtrl *c = &d->ctrls[i];
@@ -1867,18 +1926,29 @@ static void voice_meter_redraw(SettingsDlgData *d)
 }
 
 /* The dim line under the meter ("" hides the row). */
-static void voice_test_note(SettingsDlgData *d, const char *text)
+/* A note row that shows while it has text. */
+static void voice_note_put(SettingsDlgData *d, HWND h, SettingsCtrl *row, const char *text)
 {
-    if (!d->hVoiceTestNote || !d->ctrl_voice_test_note) return;
-    caption_set_text(d, d->hVoiceTestNote, text);
+    if (!h || !row) return;
+    caption_set_text(d, h, text);
     int show = text[0] ? 1 : 0;
-    if (d->ctrl_voice_test_note->visible != show) {
-        d->ctrl_voice_test_note->visible = show;
+    if (row->visible != show) {
+        row->visible = show;
         if (d->cur_page == SETTINGS_PAGE_VOICE) {
             relayout(d->hDlg, d);
             InvalidateRect(d->hPage, NULL, TRUE);
         }
     }
+}
+
+static void voice_test_note(SettingsDlgData *d, const char *text)
+{
+    voice_note_put(d, d->hVoiceTestNote, d->ctrl_voice_test_note, text);
+}
+
+static void voice_play_note(SettingsDlgData *d, const char *text)
+{
+    voice_note_put(d, d->hVoicePlayNote, d->ctrl_voice_play_note, text);
 }
 
 /* The slider's gain in dB (the saved value until the slider exists). */
@@ -2025,7 +2095,7 @@ void settings_voice_sample_failed(long hr)
     if (!d || !d->hDlg || !IsWindow(d->hDlg) || !d->hPage) return;
     char note[256];
     voice_ais_sample_failure_note_for(voice_ais_page_provider(d) ? voice_ais_page_provider(d)->id : NULL, hr, note, sizeof(note));
-    voice_test_note(d, note);
+    voice_play_note(d, note);
 }
 
 int settings_voice_on_audio(WPARAM wp, LPARAM lp)
@@ -2722,13 +2792,11 @@ static void voice_page_read(SettingsDlgData *d, Settings *s)
             s->voice_ai_style[o] = '\0';
         }
     }
-    /* The reading key is rebound to the provider on the page only when the user
-     * edited it this session; a stale preserved blob goes with a new key. A key
-     * typed for another binding than the page has now is dropped, not rebound. */
-    char now[CFG_STR_MAX];
-    voice_ais_binding(s, now, sizeof(now));
-    if (voice_ais_key_save_decision(&d->voice_tts_key_touched, d->voice_tts_key_bound, now)) {
-        GetDlgItemText(d->hPage, IDC_VOICE_TTS_KEY, s->tts_api_key, (int)sizeof(s->tts_api_key));
+    /* The reading key is rebound only when the user typed it this session, for
+     * the reader the page still has; a stale preserved blob goes with a new key.
+     * The dialog's state is left alone: the page is read again and again. */
+    if (d->voice_tts_key_touched && voice_page_typed_applies(s, d->voice_tts_key_bound)) {
+        (void)snprintf(s->tts_api_key, sizeof(s->tts_api_key), "%s", d->voice_tts_key_typed);
         voice_ais_binding(s, s->tts_api_key_for, sizeof(s->tts_api_key_for));
         config_secret_drop_stale_preserved(s->tts_api_key,
             s->tts_api_key_enc_preserved, sizeof(s->tts_api_key_enc_preserved));
@@ -3435,6 +3503,7 @@ static void settings_after_save(SettingsDlgData *d)
     /* Both keys are saved: each box follows its provider again. */
     d->voice_tts_key_touched = 0;
     secure_zero(d->voice_tts_key_bound, sizeof(d->voice_tts_key_bound));
+    secure_zero(d->voice_tts_key_typed, sizeof(d->voice_tts_key_typed));
     voice_page_show_saved(d);
 
     /* A picked voice or microphone is the saved one now. */
@@ -4143,6 +4212,8 @@ static LRESULT CALLBACK SettingsWndProc(HWND hwnd, UINT umsg,
             }
             nd->hVoiceListStatus[0] = voice_status(nd, SRID_N_VOICE_AIS_STATUS);
             nd->hVoiceReadsGo = voice_note(nd, SRID_N_VOICE_READS_GO, "");
+            (void)voice_note(nd, SRID_N_VOICE_GOES_WARN,
+                "Not encrypted: your API key and each spoken reply's text cross the network in plain text.");
             {
                 /* Windows voice: Automatic first, then every installed voice. The list
                  * is read from the registry (never sapi.dll); the saved voice is
@@ -4188,6 +4259,9 @@ static LRESULT CALLBACK SettingsWndProc(HWND hwnd, UINT umsg,
                 HWND play = voice_button(nd, "Play", IDC_VOICE_PLAY_AI_VOICE, SH_VOICE_PLAY_AI_VOICE);
                 add_row(nd, SETTINGS_PAGE_VOICE, SH_VOICE_AI_VOICE, lbl, cmb, play, 1);
             }
+            /* Why Play could not speak. */
+            nd->hVoicePlayNote = make_hint(nd, "");
+            nd->ctrl_voice_play_note = add_row(nd, SETTINGS_PAGE_VOICE, SRID_N_VOICE_PLAY, NULL, nd->hVoicePlayNote, NULL, 0);
             (void)voice_note(nd, SRID_N_VOICE_WINDOWS_READS, "The Windows voice on this PC reads replies");
             (void)voice_note(nd, SRID_N_VOICE_WIN_MISSING,
                 "The saved voice is not installed on this PC: using Automatic");
@@ -4890,8 +4964,10 @@ static LRESULT CALLBACK SettingsWndProc(HWND hwnd, UINT umsg,
 
         case IDC_VOICE_ENABLE:
         case IDC_VOICE_ADVANCED:
-            if (d && HIWORD(wParam) == BN_CLICKED)
+            if (d && HIWORD(wParam) == BN_CLICKED) {
+                if (LOWORD(wParam) == IDC_VOICE_ADVANCED) d->voice_adv_by_page = 0;   /* the user's now */
                 voice_enable_sync(d);
+            }
             break;
 
         case IDC_VOICE_DIFFERENT:
@@ -4949,8 +5025,12 @@ static LRESULT CALLBACK SettingsWndProc(HWND hwnd, UINT umsg,
 
         case IDC_VOICE_KEY:
             if (d && HIWORD(wParam) == EN_CHANGE && !d->voice_key_setting) {
-                d->voice_key_touched = 1;
-                d->voice_follows = 0;
+                char key[CFG_STR_MAX];
+                key[0] = '\0';
+                GetDlgItemText(d->hPage, IDC_VOICE_KEY, key, (int)sizeof(key));
+                d->voice_key_touched = voice_page_key_touched(key, d->voice_showed_key);
+                secure_zero(key, sizeof(key));
+                voice_follow_edit(d);
                 voice_enable_sync(d);
             }
             break;
@@ -4996,20 +5076,24 @@ static LRESULT CALLBACK SettingsWndProc(HWND hwnd, UINT umsg,
 
         case IDC_VOICE_PROVIDER:
             if (d && HIWORD(wParam) == CBN_SELCHANGE) {
-                voice_provider_changed(d, 0);
+                voice_play_note(d, "");
+                voice_provider_chosen(d);
                 voice_enable_sync(d);
             }
             break;
 
         case IDC_VOICE_URL:
-            if (d && HIWORD(wParam) == EN_CHANGE && d->hVoiceTalk)
+            if (d && HIWORD(wParam) == EN_CHANGE && d->hVoiceTalk) {
+                if (!d->voice_url_setting) voice_follow_edit(d);
                 voice_enable_sync(d);
+            }
             break;
 
         case IDC_VOICE_TTS_PROVIDER:
             if (d && HIWORD(wParam) == CBN_SELCHANGE) {
                 d->voice_tick_touched = 1;
-                voice_custom_chosen(d, voice_reader_chosen(d));
+                voice_play_note(d, "");
+                voice_advanced_sync(d, strcmp(voice_reader_chosen(d), "custom") == 0);
                 voice_enable_sync(d);
             }
             break;
@@ -5022,14 +5106,8 @@ static LRESULT CALLBACK SettingsWndProc(HWND hwnd, UINT umsg,
 
         case IDC_VOICE_TTS_KEY:
             if (d && HIWORD(wParam) == EN_CHANGE && !d->voice_tts_key_setting) {
-                /* Only a key the user typed is rebound at Save, to the binding it was typed
-                 * for. */
-                Settings *c = voice_page_copy(d);
-                if (c) {
-                    voice_ais_binding(c, d->voice_tts_key_bound, sizeof(d->voice_tts_key_bound));
-                    d->voice_tts_key_touched = 1;
-                    voice_page_free(c);
-                }
+                /* Only a key the user typed is rebound at Save. */
+                voice_tts_key_typed(d);
                 voice_enable_sync(d);   /* a changed key cancels a check in flight */
             }
             break;
@@ -5185,6 +5263,7 @@ static LRESULT CALLBACK SettingsWndProc(HWND hwnd, UINT umsg,
             if (d->hBrBgSecondary) DeleteObject(d->hBrBgSecondary);
             KillTimer(hwnd, IDT_SAVED);
             voice_page_free(d->base);
+            secure_zero(d->voice_tts_key_typed, sizeof(d->voice_tts_key_typed));
             free(d);
             SetWindowLongPtr(hwnd, GWLP_USERDATA, (LONG_PTR)NULL);
         }

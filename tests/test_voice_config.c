@@ -1888,7 +1888,7 @@ int test_voice_ais_notice_lines(void)
         ASSERT_STR_EQ(n.items[2].value, "none");
         ASSERT_STR_EQ(n.items[3].label, "Voice: reading API key");
         ASSERT_STR_EQ(n.items[3].value,
-                      "none; the key above is used when the provider is the same");
+                      "none; the voice key is used when the provider is the same");
         ASSERT_STR_EQ(n.items[4].label, "Voice: provider's voice");
         ASSERT_STR_EQ(n.items[4].value,
                       "the provider's default (for Mistral, Mary, British English)");
