@@ -1082,7 +1082,6 @@ static const char *const k_short[SH_COUNT] = {
     [SH_VOICE_LANGUAGE_OTHER] = "A two-letter ISO 639-1 code such as cy, or the English name",
     [SH_VOICE_MIC_GAIN] = "-12 to 30 dB; aim for Good on the meter",
     [SH_VOICE_PTT_KEY_OTHER] = "F1 to F24 (not F10 or F11), Pause, Scroll Lock or Insert",
-    [SH_VOICE_PTT_MODE] = "Hold to talk also shows its start delay",
     [SH_VOICE_MIC_DELAY] = "0 to 400 ms",
     [SH_VOICE_TTS_URL] = "Such as https://host/v1",
     [SH_VOICE_TTS_BASE] = "Change it for a region or proxy",

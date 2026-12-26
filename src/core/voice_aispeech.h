@@ -56,11 +56,13 @@ typedef struct {
 } VoiceAisTarget;
 
 /* 1 and *t filled, or 0 with a user-facing reason in err (err may be NULL). The
- * reasons: "The speech provider is not known", "Enter the Custom server URL", "The
- * speech Base URL is not valid", "The speech Base URL is too long" (any provider: the key binding
- * would not fit CFG_STR_MAX, and the speech key is its own and one is typed), "Enter the speech
- * model your server uses", "Enter the voice your server uses" (Custom only) and, when the
- * provider needs a key and voice_ais_key() gives "", "Enter a speech API key". For a built-in,
+ * reasons: "The read-aloud provider is not known", "Enter the reading server address", "The
+ * reading server address is not valid", "The reading server address is too long" (any provider:
+ * the key binding would not fit CFG_STR_MAX, and the reading key is its own and one is typed),
+ * "Enter the reading model your server uses", "Enter the voice your server uses" (Custom only),
+ * "Enter an ElevenLabs voice ID", "Enter a Google voice name such as en-GB-Neural2-A" and, when
+ * the provider needs a key and voice_ais_key() gives "", "Enter an API key for reading replies
+ * aloud" (its own key) or "Enter an API key for voice" (a shared one). For a built-in,
  * an empty voice takes voices[0] and an empty model takes models[0] (only when has_model);
  * Custom has no default. */
 /* t->host (and t->provider, url, model, voice) are filled before a later error such as a
@@ -142,7 +144,7 @@ long voice_ais_decoder_failure(int format_err, int notwav_err, uint64_t frames_d
 /* The reason for the chat note, no full stop: for RESOLVE it is resolve_err. */
 void voice_ais_failure_reason(long hr, const char *resolve_err, char *out, size_t cap);
 /* The same, taking a provider id that no longer changes the text: a 3xx always ends
- * ": check the Base URL". */
+ * ": check the server address". */
 void voice_ais_failure_reason_for(const char *provider, long hr, const char *resolve_err,
                                   char *out, size_t cap);
 
