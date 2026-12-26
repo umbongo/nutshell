@@ -51,13 +51,24 @@ automatically, Play sample and the four refresh buttons. No label is cut.
 
 ### Which provider the page shows
 
-The page is worked out from the saved fields. There is no new config key.
+The page is worked out from the saved fields. The one new config key,
+`stt_api_key_for`, is written only beside a key that cannot be read here (see
+Keys).
 
 1. `voice_stt_use_ai` is on and the assistant can transcribe: the assistant's
    provider, key box empty. For Custom the address is the assistant's base URL.
-2. `voice_stt_use_ai` is on, the assistant cannot, and no provider was set up
-   (the stored one is `openai` with no key): Mistral, empty box.
+2. The assistant cannot transcribe and no provider was set up (the stored one
+   is `openai` with no key and no kept key), whether `voice_stt_use_ai` is on or
+   off: Mistral, empty box.
 3. Otherwise the stored provider, address and key.
+
+The runtime picks the same way, in one core function (`voice_stt_source`): with
+`voice_stt_use_ai` on, an assistant that cannot transcribe and a provider of the
+user's own set up (Custom without a key included), that provider hears, as the
+page shows and any save stores.
+
+While voice is on in the file and the page as opened would store other voice
+settings than the file holds, Save is on from the start.
 
 While the page follows the assistant (cases 1 and 2, box and provider
 untouched), changing the assistant's provider on its own page changes this one.
@@ -92,41 +103,51 @@ meanwhile counts with its present values.
 - Voice never set up (off, everything at its default): opens unticked, so the
   provider reads. With a Custom assistant it opens ticked on Windows voice,
   because a Custom server may not have speech.
-- Never set up means every saved voice field but Enable voice is at its default,
-  and either voice is off or (case 2) the assistant cannot transcribe, so voice
-  can never have worked.
+- Never set up means every saved voice field but Enable voice and
+  `voice_stt_use_ai` is at its default, and either voice is off or (case 2) the
+  assistant cannot transcribe, so voice can never have worked. v1.3.52 wrote
+  `voice_stt_use_ai` off at any save when the assistant could not transcribe,
+  so such a file with voice off and an assistant that can follows it, like a
+  fresh one. With voice on it keeps the Windows voice.
 - While voice is off and was never set up, a save leaves the provider and
   reading fields as they were.
 - Case 2 with nothing chosen and voice ticked: a save leaves the reading fields
-  as they were too, unless the reader tickbox is on.
+  as they were too, unless the reader tickbox is on. OpenAI chosen to read
+  there stores `voice_stt_use_ai = 1`, so that it is read with its own key and
+  not offered the missing key of the untouched default.
 - A voice that was used with every default and then switched off looks the same
   as one never set up. The page names who reads before the user saves it on.
 
 ### Keys
 
 - The speech-to-text key gets a binding, as the speech key has:
-  `Settings.stt_api_key_for`, a provider id, runtime only. It is sent only to
+  `Settings.stt_api_key_for`, a provider id. It is sent only to
   that provider. This fixes the old fault where changing the provider sent the
   old provider's key to the new one.
 - Changing the provider empties the box; changing back shows the saved key.
-- A saved key goes only when the user types a new one or empties its box. When
+- A saved key goes only when the user types a new one or empties its box. A key
+  kept unreadable counts too: a user edit of the box, even one that ends empty,
+  lets the assistant's key be used, and the kept key is dropped at Save. When
   the provider changes and no key is typed, the old key stays in the file, bound
   to its provider.
 - In the file: a key for the stored provider is written as before, so older
   versions read it. One kept for another provider is written
   `"<provider>\n<key>"` inside the encrypted value, the speech key's format.
-  Loading a value with no binding binds it to the stored provider.
+  Loading a value with no binding binds it to the stored provider. v1.3.52
+  sends a parked key's whole stored value, as it did with any wrong key.
 - Custom is bound by its id, not its address, as the assistant's Custom key is.
 - A key that cannot be decrypted on this PC is kept as it is, with its provider
   written beside it in `stt_api_key_for` (only then). When it decrypts again, a
-  binding inside it wins, else that field, else the stored provider. While it is
+  binding inside it wins, else that field, else the stored provider. v1.3.52
+  forgets that field when it saves. While it is
   kept, `voice_stt_use_ai` does not change from 0 to 1 unless the box is touched.
   This holds for the blob's own provider only: a blob of another provider stays
   stored with it, and the assistant's key is used.
 - A key or blob with no binding is bound to the stored id before an unknown id is
   replaced by the default.
 - The text before a line break is a binding only when more than line breaks
-  follows it (and, for this key, when it is a provider id); else it is the key,
+  follows it (and, for this key, when it has the shape of a binding: 1 to 31 of
+  `a-z`, `0-9`, `_` and `-`); else it is the key,
   without its trailing line breaks.
 - Dictation, live text and conversation check for a key before recording:
   "Enter an API key for Mistral in Settings > Voice."
