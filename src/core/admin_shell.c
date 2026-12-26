@@ -59,12 +59,41 @@ size_t admin_shell_quote_arg(const char *in, char *out, size_t cap)
     return pos;
 }
 
+int admin_shell_cmd_is_absolute(const char *cmd)
+{
+    if (!cmd) return 0;
+    if (cmd[0] == '"') cmd++;
+    const int letter = (cmd[0] >= 'A' && cmd[0] <= 'Z') || (cmd[0] >= 'a' && cmd[0] <= 'z');
+    if (letter && cmd[1] == ':') return cmd[2] == '\\' || cmd[2] == '/';
+    return cmd[0] == '\\' && cmd[1] == '\\' && cmd[2] != '\0';
+}
+
+int admin_shell_set_command(AdminShellArgs *a, const char *exe, const char *command)
+{
+    if (!a) return 0;
+    a->shell[0] = '\0';
+    if (!exe || !command) return 0;
+    while (*command == ' ') command++;
+    int n = -1;
+    if (command[0] == '"') {
+        n = snprintf(a->shell, sizeof(a->shell), "%s", command);
+    } else {
+        const size_t len = strlen(exe);
+        if (len > 0u && strncmp(command, exe, len) == 0 &&
+            (command[len] == '\0' || command[len] == ' '))
+            n = snprintf(a->shell, sizeof(a->shell), "\"%s\"%s", exe, command + len);
+    }
+    if (n > 0 && (size_t)n < sizeof(a->shell) && admin_shell_cmd_is_absolute(a->shell)) return 1;
+    a->shell[0] = '\0';
+    return 0;
+}
+
 int admin_shell_args_build(const AdminShellArgs *a, char *out, size_t cap)
 {
     if (!out || cap == 0u) return 0;
     out[0] = '\0';
     if (!a || !id_ok(a->id) || a->server_pid == 0ul ||
-        !size_ok(a->cols) || !size_ok(a->rows))
+        !size_ok(a->cols) || !size_ok(a->rows) || !admin_shell_cmd_is_absolute(a->shell))
         return 0;
     int n = snprintf(out, cap, ADMIN_SHELL_FLAG " %s %lu %d %d ", a->id,
                      a->server_pid, a->cols, a->rows);
@@ -99,7 +128,7 @@ int admin_shell_args_parse(int argc, char **argv, AdminShellArgs *out)
     if (!id_ok(argv[2]) || !parse_num(argv[3], 0xFFFFFFFFul, &pid) ||
         !parse_num(argv[4], 0x7FFFul, &cols) ||
         !parse_num(argv[5], 0x7FFFul, &rows) ||
-        strlen(argv[6]) >= sizeof(out->shell))
+        strlen(argv[6]) >= sizeof(out->shell) || !admin_shell_cmd_is_absolute(argv[6]))
         return 0;
     (void)snprintf(out->id, sizeof(out->id), "%s", argv[2]);
     (void)snprintf(out->shell, sizeof(out->shell), "%s", argv[6]);

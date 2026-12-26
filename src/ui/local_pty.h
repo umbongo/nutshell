@@ -71,7 +71,9 @@ void local_pty_close(void *ctx);
 int local_pty_read(LocalPty *pty, char *out, size_t cap);
 
 /* An auto-reset event (a Win32 HANDLE) set whenever bytes arrive and at the end
- * of the stream. Set it before the first local_pty_read(); NULL takes it away. */
+ * of the stream. While it is set, a full buffer makes the shell wait and nothing
+ * is dropped, so keep reading. Set it before the first local_pty_read(); NULL takes
+ * it away, which local_pty_close() needs. */
 void local_pty_set_data_event(LocalPty *pty, void *event);
 
 /* The shell's process handle, to wait on. The LocalPty keeps owning it. */

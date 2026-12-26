@@ -7,6 +7,7 @@
 #ifdef _WIN32
 
 #include <windows.h>
+#include <aclapi.h>
 #include "test_framework.h"
 #include "admin_pty.h"
 #include "admin_shell.h"
@@ -22,6 +23,8 @@
 static HANDLE g_helper;          /* a second handle to the helper */
 static WCHAR  g_args[4096];
 static int    g_stranger;        /* get on the pipe before the helper does */
+static int    g_open_pipe;       /* what the stranger found was not locked down */
+static int    g_copy;            /* start a copy of the exe instead */
 static int    g_wrong_pid;       /* tell the helper another Nutshell asked */
 static DWORD  g_refuse;          /* fail with this error */
 
@@ -30,7 +33,7 @@ static void reset_launch(void)
     if (g_helper) CloseHandle(g_helper);
     g_helper = NULL;
     g_args[0] = L'\0';
-    g_stranger = g_wrong_pid = 0;
+    g_stranger = g_wrong_pid = g_copy = g_open_pipe = 0;
     g_refuse = 0;
 }
 
@@ -40,6 +43,36 @@ static DWORD WINAPI stranger_thread(LPVOID param)
     Sleep(1500);
     CloseHandle(h);
     return 0;
+}
+
+/* Only this user and Administrators may open the pipe, and nobody can stand
+ * beside it with a second one of the same name. */
+static int pipe_locked_down(HANDLE client, const WCHAR *name)
+{
+    PACL acl = NULL;
+    PSECURITY_DESCRIPTOR sd = NULL;
+    int ok = 0;
+    if (GetSecurityInfo(client, SE_KERNEL_OBJECT, DACL_SECURITY_INFORMATION, NULL, NULL,
+                        &acl, NULL, &sd) == ERROR_SUCCESS && acl && acl->AceCount == 2u) {
+        BYTE admins[SECURITY_MAX_SID_SIZE], everyone[SECURITY_MAX_SID_SIZE];
+        DWORD n = (DWORD)sizeof(admins), m = (DWORD)sizeof(everyone);
+        ACCESS_ALLOWED_ACE *a = NULL, *b = NULL;
+        ok = CreateWellKnownSid(WinBuiltinAdministratorsSid, NULL, admins, &n) &&
+             CreateWellKnownSid(WinWorldSid, NULL, everyone, &m) &&
+             GetAce(acl, 0, (LPVOID *)&a) && GetAce(acl, 1, (LPVOID *)&b) &&
+             EqualSid((PSID)&a->SidStart, admins) && !EqualSid((PSID)&b->SidStart, everyone);
+    }
+    if (sd) LocalFree(sd);
+    const HANDLE second = CreateNamedPipeW(name, PIPE_ACCESS_DUPLEX, PIPE_TYPE_BYTE, 2,
+                                           512, 512, 0, NULL);
+    if (second != INVALID_HANDLE_VALUE) { CloseHandle(second); ok = 0; }
+    return ok;
+}
+
+static void copy_name(WCHAR *out, size_t cap, const WCHAR *exe)
+{
+    _snwprintf(out, cap, L"%ls.other.exe", exe);
+    out[cap - 1u] = L'\0';
 }
 
 static int launch_plain(HWND owner, const WCHAR *exe, const WCHAR *args,
@@ -60,10 +93,17 @@ static int launch_plain(HWND owner, const WCHAR *exe, const WCHAR *args,
         _snwprintf(name, 128, L"\\\\.\\pipe\\nutshell-admin-%ls", id);
         HANDLE h = CreateFileW(name, GENERIC_READ | GENERIC_WRITE, 0, NULL, OPEN_EXISTING, 0, NULL);
         if (h == INVALID_HANDLE_VALUE) { *err = GetLastError(); return 0; }
+        g_open_pipe = !pipe_locked_down(h, name);
         {
             HANDLE t = CreateThread(NULL, 0, stranger_thread, h, 0, NULL);
             if (t) CloseHandle(t);
         }
+    }
+    WCHAR other[1024];
+    if (g_copy) {
+        copy_name(other, 1024u, exe);
+        if (!CopyFileW(exe, other, FALSE)) { *err = GetLastError(); return 0; }
+        exe = other;
     }
     if (g_wrong_pid) pid = 4ul;    /* the System process */
     _snwprintf(cmd, 8192, L"\"%ls\" --admin-shell %ls %lu %ls", exe, id, pid, rest);
@@ -130,7 +170,7 @@ int test_admin_pty_win_runs_a_shell(void)
     if (!p) { printf("  %s\n", err); TEST_END(); }
     ASSERT_EQ((int)settle(p, 15000u), (int)ADMIN_PTY_READY);
     /* The prompt's details show what will run. */
-    ASSERT_TRUE(wcsstr(g_args, L"\"C:\\Windows\\System32\\cmd.exe\"") != NULL);
+    ASSERT_TRUE(wcsstr(g_args, L"C:\\Windows\\System32\\cmd.exe\\\"") != NULL);
     if (admin_pty_state(p) == ADMIN_PTY_READY) {
         Terminal *term = term_init(30, 100, 500);
         SessionIo io = session_io_admin(p);
@@ -234,6 +274,7 @@ int test_admin_pty_win_stranger_is_sent_off(void)
     ASSERT_NOT_NULL(p);
     if (!p) { TEST_END(); }
     ASSERT_EQ((int)settle(p, 15000u), (int)ADMIN_PTY_READY);
+    ASSERT_EQ(g_open_pipe, 0);
     if (admin_pty_state(p) == ADMIN_PTY_FAILED) printf("  %s\n", admin_pty_error(p));
     admin_pty_close(p);
     if (g_helper) (void)WaitForSingleObject(g_helper, 5000u);
@@ -257,6 +298,118 @@ int test_admin_pty_win_helper_checks_the_tab(void)
     ASSERT_TRUE(GetExitCodeProcess(g_helper, &code) && code == 1u);
     admin_pty_close(p);
     reset_launch();
+    TEST_END();
+}
+
+/* ... and only when it is the same exe. */
+int test_admin_pty_win_helper_refuses_another_exe(void)
+{
+    TEST_BEGIN();
+    reset_launch();
+    char err[512];
+    g_copy = 1;
+    AdminPty *p = start("C:\\Windows\\System32\\cmd.exe", err, sizeof(err));
+    ASSERT_NOT_NULL(p);
+    if (!p) { TEST_END(); }
+    ASSERT_EQ((int)settle(p, 10000u), (int)ADMIN_PTY_FAILED);
+    DWORD code = 0;
+    ASSERT_NOT_NULL(g_helper);
+    ASSERT_EQ((int)WaitForSingleObject(g_helper, 5000u), (int)WAIT_OBJECT_0);
+    ASSERT_TRUE(GetExitCodeProcess(g_helper, &code) && code == 1u);
+    admin_pty_close(p);
+    WCHAR exe[900], other[1024];
+    if (GetModuleFileNameW(NULL, exe, 900u) < 900u) {
+        copy_name(other, 1024u, exe);
+        (void)DeleteFileW(other);
+    }
+    reset_launch();
+    TEST_END();
+}
+
+/* Automatic, and a bare name: the command line has the program's full path. */
+int test_admin_pty_win_passes_the_full_path(void)
+{
+    TEST_BEGIN();
+    const char *shells[] = { "", "cmd.exe /k rem x" };
+    for (int i = 0; i < 2; i++) {
+        reset_launch();
+        char err[512];
+        AdminPty *p = start(shells[i], err, sizeof(err));
+        ASSERT_NOT_NULL(p);
+        if (!p) { TEST_END(); }
+        ASSERT_EQ((int)settle(p, 15000u), (int)ADMIN_PTY_READY);
+        ASSERT_TRUE(wcsstr(g_args, L":\\") != NULL);
+        ASSERT_TRUE(admin_pty_shell_name(p)[0] != '\0');
+        if (i == 1) {
+            ASSERT_TRUE(wcsstr(g_args, L"/k rem x") != NULL);
+            ASSERT_STR_EQ(admin_pty_shell_name(p), "cmd");
+        }
+        admin_pty_close(p);
+        if (g_helper) (void)WaitForSingleObject(g_helper, 5000u);
+    }
+    reset_launch();
+    TEST_END();
+}
+
+/* Run `count` numbered lines and `exit` with nobody polling at first, then poll to the
+ * end. Returns how many of the lines came, in order. */
+static int lines_through(int count, int type_after_exit)
+{
+    char err[512], cmd[200];
+    int seen = 0;
+    reset_launch();
+    AdminPty *p = start("C:\\Windows\\System32\\cmd.exe /q", err, sizeof(err));
+    if (!p) return -1;
+    FILE *log = tmpfile();
+    if (log && settle(p, 15000u) == ADMIN_PTY_READY) {
+        Terminal *term = term_init(30, 100, 500);
+        SessionIo io = session_io_admin(p);
+        (void)snprintf(cmd, sizeof(cmd),
+                       "(for /l %%i in (1,1,%d) do @echo row %%i of many end) & exit\r", count);
+        (void)say(&io, cmd);
+        if (type_after_exit) {
+            /* The rest fits in the pipe, so the helper is gone before it is read. */
+            if (WaitForSingleObject(g_helper, 10000u) != WAIT_OBJECT_0) seen = -2;
+            (void)say(&io, "x");
+        } else {
+            Sleep(1500);
+        }
+        const DWORD t0 = GetTickCount();
+        while (GetTickCount() - t0 < 40000u) {
+            const int rc = io.poll(io.ctx, term, log);
+            if (rc == -2) break;
+            if (rc == 0) Sleep(5);
+        }
+        rewind(log);
+        char line[512];
+        while (seen >= 0 && fgets(line, sizeof(line), log)) {
+            const char *at = strstr(line, "row ");
+            int n = 0;
+            if (at && sscanf(at, "row %d of many end", &n) == 1 && n == seen + 1) seen = n;
+        }
+        term_free(term);
+    }
+    if (log) fclose(log);
+    admin_pty_close(p);
+    reset_launch();
+    return seen;
+}
+
+/* A shell faster than the window waits for it; nothing is dropped. */
+int test_admin_pty_win_keeps_every_line(void)
+{
+    TEST_BEGIN();
+    ASSERT_EQ(lines_through(15000, 0), 15000);
+    TEST_END();
+}
+
+/* A key pressed as the shell ends does not cost its last lines. */
+int test_admin_pty_win_typing_at_the_end_keeps_the_tail(void)
+{
+    TEST_BEGIN();
+    /* About 100 KB, 81 bytes a row: more than the tab takes in unread (64 KB, and 16
+     * in hand), less than that and the pipe's 64 KB. */
+    ASSERT_EQ(lines_through(1250, 1), 1250);
     TEST_END();
 }
 

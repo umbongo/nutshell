@@ -2,7 +2,7 @@
 
 # Nutshell SSH
 
-**Version**: v1.3.51 \
+**Version**: v1.3.52 \
 **Author**: Thomas Sulkiewicz
 
 ## Overview
@@ -445,7 +445,7 @@ Passwords, passphrases and keys are never logged, and neither are keystrokes or 
   - The AI provider receives the last N terminal lines (the **Max terminal lines** setting) and anything the assistant reads: the debug log, fetched pages and, with **Commands as tool calls** On, the output of every command it runs (up to 16 KiB each). Keep secrets off the screen while AI Assist is in use.
   - With **Permit web fetch** on, the model can contact any public web address and send it text from the session. A fetch runs unasked only with Auto-approve on at Unknown or above, in the tab you are looking at and within the automatic-tool-round cap (Settings > AI assistant > Behaviour, default 3); otherwise (Auto-approve off or at Read, a background tab, or past the cap) it waits for your click on a card. The query string is one channel for that text, and the card row hides it, but the path and a subdomain carry data too: reading the card, and **Details** for the address (non-ASCII and control characters escaped, a very long one cut with `…`), is the check, not the row's shape. Addresses that are local or private (loopback, link-local and private ranges, IPv4 and IPv6) are refused; the shared range 100.64.0.0/10 and multicast are not. The address check resolves the name itself, so a DNS answer that changes between that check and WinHTTP's own lookup (rebinding), or a configured proxy that resolves on its own, is not caught.
   - A local shell runs with your Windows privileges, and so does anything the assistant runs in it.
-  - A local shell set to **Administrator** runs with full administrator rights, but Nutshell's own window does not. Another program running under your account can send keys to that window, and so to the administrator shell. `sudo` for Windows has the same limit. Close the tab when you are done.
+  - A local shell set to **Administrator** runs with full administrator rights, but Nutshell's own window does not. Another program running under your account can send keys to that window, and so to the administrator shell. `sudo` for Windows has the same limit. Close the tab when you are done. Such a program could also replace a `nutshell.exe` kept in a folder it can write to, before you next say Yes; a folder only administrators can change prevents that.
   - `nutshell.config` kept in a shared folder exposes its non-secret fields (hosts, usernames, settings) to everyone who can read it. The secrets stay DPAPI-locked.
 
 ### Keyboard Shortcuts
@@ -619,13 +619,14 @@ connecting at startup or a reconnect. Such a session has a shield and the word
 
 - Windows asks for permission each time the tab opens or reconnects. It names
   `nutshell.exe`, with an unknown publisher because the exe is not signed. "Show
-  more details" shows the shell command. After **No** the tab says so; click its
+  more details" shows the program it will run. After **No** the tab says so; click its
   status dot to try again.
 - Only that shell is raised. Nutshell and its other tabs keep normal rights. A
   second `nutshell.exe` runs in Task Manager for as long as the tab is open.
 - When Nutshell itself was started as administrator, Windows does not ask, and
-  every local shell has administrator rights, also one set to Normal.
-- **Auto-approve** starts off in an administrator tab, whatever the default in
+  every local shell has administrator rights, also one set to Normal. Their tabs
+  all have the shield.
+- **Auto-approve** starts off in such a tab, whatever the default in
   Settings is. You can still turn it on for that tab.
 
 ### Safety

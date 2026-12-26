@@ -14,7 +14,9 @@ you do not have. Tell a session what you saw and it fills in the logs.
     **Yes** to Windows: `whoami /groups | findstr S-1-16-12288` prints a line,
     and in a normal tab it prints none. Click the tab's status dot to disconnect
     and again to reconnect: Windows asks again. Say **No**: the tab says so. Was
-    Windows's prompt in front, and not only flashing on the taskbar?
+    Windows's prompt in front, and not only flashing on the taskbar? If you have a
+    login without administrator rights, try it once there too, with an
+    administrator's password in the prompt.
 
 ## Quick ones (about 15 minutes)
 
@@ -118,4 +120,4 @@ you do not have. Tell a session what you saw and it fills in the logs.
 | 16 | `v1.3.16-ai-assistant-batch.md` 1, 2, `v1.3.19-wide-characters.md` 7, `v1.2.92-94-voice-input.md` 14 |
 | 17 | `v1.2.90-91-ai-switch-and-notices.md` 15, `v1.3.35-tactile-ui.md` 9, `older-backlog.md` 14 |
 | 18 | `v1.2.90-91-ai-switch-and-notices.md` 21, `v1.2.92-94-voice-input.md` 35, `v1.3.14-terminal-ssh-fixes.md` 8 |
-| 20 | `v1.3.52-admin-local-shell.md` 1 to 4 |
+| 20 | `v1.3.52-admin-local-shell.md` 1 to 5 |

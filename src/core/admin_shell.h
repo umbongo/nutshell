@@ -26,11 +26,22 @@ typedef struct {
     char          id[ADMIN_PIPE_ID_LEN + 1];   /* the pipe's name after the prefix */
     unsigned long server_pid;                  /* the Nutshell that asked */
     int           cols, rows;
-    char          shell[ADMIN_SHELL_CMD_MAX];  /* Profile.shell; "" = automatic */
+    char          shell[ADMIN_SHELL_CMD_MAX];  /* the resolved command: a full path first */
 } AdminShellArgs;
 
 /* 1 when argv[1] is ADMIN_SHELL_FLAG: this process is the helper. */
 int admin_shell_is_helper(int argc, char **argv);
+
+/* 1 when `cmd` starts with a full path ("C:\..." or "\\server\...", quoted or not).
+ * The tab finds the shell, so Windows's prompt shows the program that will be
+ * raised and the raised process never searches for one. */
+int admin_shell_cmd_is_absolute(const char *cmd);
+
+/* Put a resolved command in a->shell with its program in quotes, so the helper
+ * cannot split it anywhere else: LocalShellSpec leaves out quotes that Windows
+ * would not need. `exe` is the program, `command` the whole line. Returns 1, or
+ * 0 (a->shell emptied) when it is not a full path or does not fit. */
+int admin_shell_set_command(AdminShellArgs *a, const char *exe, const char *command);
 
 /* The arguments after the exe's own name, quoted so CommandLineToArgvW gives
  * them back exactly. Returns 1, or 0 (out emptied) when an argument is bad or

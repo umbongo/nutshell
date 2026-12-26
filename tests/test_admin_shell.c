@@ -13,6 +13,7 @@ static AdminShellArgs good_args(void)
     a.server_pid = 4321ul;
     a.cols = 120;
     a.rows = 40;
+    (void)snprintf(a.shell, sizeof(a.shell), "%s", "C:\\x\\cmd.exe");
     return a;
 }
 
@@ -22,7 +23,7 @@ int test_admin_shell_args_build_text(void)
     AdminShellArgs a = good_args();
     char out[256];
     ASSERT_EQ(admin_shell_args_build(&a, out, sizeof(out)), 1);
-    ASSERT_STR_EQ(out, "--admin-shell " ID " 4321 120 40 \"\"");
+    ASSERT_STR_EQ(out, "--admin-shell " ID " 4321 120 40 \"C:\\x\\cmd.exe\"");
     (void)snprintf(a.shell, sizeof(a.shell), "%s",
                    "\"C:\\Program Files\\x y\\sh.exe\" -c a\\");
     ASSERT_EQ(admin_shell_args_build(&a, out, sizeof(out)), 1);
@@ -66,16 +67,59 @@ int test_admin_shell_args_build_refuses_bad(void)
     ASSERT_EQ(admin_shell_args_build(&a, out, sizeof(out)), 0);
     a = good_args(); a.rows = 0x8000;
     ASSERT_EQ(admin_shell_args_build(&a, out, sizeof(out)), 0);
+    a = good_args(); a.shell[0] = '\0';
+    ASSERT_EQ(admin_shell_args_build(&a, out, sizeof(out)), 0);
     a = good_args();
     ASSERT_EQ(admin_shell_args_build(&a, out, 40u), 0);
     ASSERT_STR_EQ(out, "");
     TEST_END();
 }
 
+int test_admin_shell_cmd_is_absolute(void)
+{
+    TEST_BEGIN();
+    ASSERT_TRUE(admin_shell_cmd_is_absolute("C:\\a\\b.exe -x"));
+    ASSERT_TRUE(admin_shell_cmd_is_absolute("\"d:/a b/c.exe\" -x"));
+    ASSERT_TRUE(admin_shell_cmd_is_absolute("\\\\server\\share\\c.exe"));
+    ASSERT_TRUE(!admin_shell_cmd_is_absolute(NULL));
+    ASSERT_TRUE(!admin_shell_cmd_is_absolute("\""));
+    ASSERT_TRUE(!admin_shell_cmd_is_absolute("C:"));
+    ASSERT_TRUE(!admin_shell_cmd_is_absolute("1:\\a.exe"));
+    ASSERT_TRUE(!admin_shell_cmd_is_absolute("\\\\"));
+    ASSERT_TRUE(!admin_shell_cmd_is_absolute("powershell.exe -c C:\\x"));
+    TEST_END();
+}
+
+int test_admin_shell_set_command(void)
+{
+    TEST_BEGIN();
+    AdminShellArgs a = good_args();
+    ASSERT_EQ(admin_shell_set_command(&a, "C:\\w\\cmd.exe", "C:\\w\\cmd.exe /k rem x"), 1);
+    ASSERT_STR_EQ(a.shell, "\"C:\\w\\cmd.exe\" /k rem x");
+    ASSERT_EQ(admin_shell_set_command(&a, "C:\\w\\cmd.exe", "  C:\\w\\cmd.exe"), 1);
+    ASSERT_STR_EQ(a.shell, "\"C:\\w\\cmd.exe\"");
+    ASSERT_EQ(admin_shell_set_command(&a, "C:\\a b\\c.exe", "\"C:\\a b\\c.exe\" -i"), 1);
+    ASSERT_STR_EQ(a.shell, "\"C:\\a b\\c.exe\" -i");
+    /* Not a full path, or a line that does not start with the program. */
+    ASSERT_EQ(admin_shell_set_command(&a, "cmd.exe", "cmd.exe"), 0);
+    ASSERT_STR_EQ(a.shell, "");
+    ASSERT_EQ(admin_shell_set_command(&a, "C:\\a", "C:\\ab"), 0);
+    ASSERT_EQ(admin_shell_set_command(&a, "", "C:\\a"), 0);
+    /* The two quotes no longer fit. */
+    char big[ADMIN_SHELL_CMD_MAX];
+    memset(big, 'x', sizeof(big) - 1u);
+    memcpy(big, "C:\\", 3u);
+    big[sizeof(big) - 1u] = '\0';
+    ASSERT_EQ(admin_shell_set_command(&a, big, big), 0);
+    big[sizeof(big) - 3u] = '\0';
+    ASSERT_EQ(admin_shell_set_command(&a, big, big), 1);
+    TEST_END();
+}
+
 int test_admin_shell_args_parse(void)
 {
     TEST_BEGIN();
-    char *ok[] = { "nutshell.exe", "--admin-shell", ID, "4321", "120", "40", "cmd.exe /k dir" };
+    char *ok[] = { "nutshell.exe", "--admin-shell", ID, "4321", "120", "40", "C:\\x\\cmd.exe /k dir" };
     AdminShellArgs a;
     ASSERT_EQ(admin_shell_is_helper(7, ok), 1);
     ASSERT_EQ(admin_shell_args_parse(7, ok, &a), 1);
@@ -83,7 +127,15 @@ int test_admin_shell_args_parse(void)
     ASSERT_EQ(a.server_pid, 4321ul);
     ASSERT_EQ(a.cols, 120);
     ASSERT_EQ(a.rows, 40);
-    ASSERT_STR_EQ(a.shell, "cmd.exe /k dir");
+    ASSERT_STR_EQ(a.shell, "C:\\x\\cmd.exe /k dir");
+    /* Nothing the helper would have to search for. */
+    char *search[] = { "", "cmd.exe", "\"cmd.exe\"", ".\\cmd.exe", "C:cmd.exe", "\\cmd.exe" };
+    for (size_t i = 0; i < sizeof(search) / sizeof(search[0]); i++) {
+        char *w[7];
+        memcpy(w, ok, sizeof(w));
+        w[6] = search[i];
+        ASSERT_EQ(admin_shell_args_parse(7, w, &a), 0);
+    }
     ASSERT_EQ(admin_shell_args_parse(6, ok, &a), 0);
     char *bad_num[] = { "0", "-1", "+5", " 5", "5x", "", "99999999999999999999" };
     for (size_t i = 0; i < sizeof(bad_num) / sizeof(bad_num[0]); i++) {
@@ -103,6 +155,7 @@ int test_admin_shell_args_parse(void)
     ASSERT_EQ(admin_shell_args_parse(7, v, &a), 0);
     char big[ADMIN_SHELL_CMD_MAX + 1];
     memset(big, 'x', sizeof(big) - 1u);
+    memcpy(big, "C:\\", 3u);
     big[sizeof(big) - 1u] = '\0';
     memcpy(v, ok, sizeof(v));
     v[6] = big;

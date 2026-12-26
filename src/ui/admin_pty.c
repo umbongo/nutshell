@@ -159,6 +159,7 @@ struct AdminPty {
     int           lock;
 
     Link          link;           /* the thread's */
+    int           deaf;           /* the thread's: a send failed; read what is left */
 };
 
 static volatile LONG g_live_threads;
@@ -416,23 +417,25 @@ static int take_frame(AdminPty *p, int type, const unsigned char *body, size_t l
     }
 }
 
-/* Hand the queue over to the link. */
-static int send_queue(AdminPty *p)
+/* Hand the queue over to the link. After a failed send there is nobody to send
+ * to, but what the shell said last may still be in the pipe. */
+static void send_queue(AdminPty *p)
 {
-    if (p->link.writing) return 1;
+    if (p->link.writing || p->deaf) return;
     EnterCriticalSection(&p->cs);
     unsigned char *q = p->q;
     const size_t n = p->q_len;
     if (n > 0u) { p->q = NULL; p->q_len = p->q_cap = 0; }
     LeaveCriticalSection(&p->cs);
-    return n == 0u || link_write(&p->link, q, n);
+    if (n > 0u && !link_write(&p->link, q, n)) p->deaf = 1;
 }
 
 static void talk(AdminPty *p, ULONGLONG deadline)
 {
     Link *l = &p->link;
     for (;;) {
-        if (!send_queue(p) || !link_read(l)) return;
+        send_queue(p);
+        if (!link_read(l)) return;
         HANDLE h[4] = { p->stop, p->wake, l->rd.hEvent, l->wr.hEvent };
         DWORD wait = INFINITE;
         if (admin_pty_state(p) == ADMIN_PTY_STARTING) {
@@ -445,7 +448,7 @@ static void talk(AdminPty *p, ULONGLONG deadline)
             fail(p, "The administrator shell did not start in time.");
             return;
         }
-        if (link_write_done(l) < 0) return;
+        if (link_write_done(l) < 0) p->deaf = 1;
         DWORD got = 0;
         const int r = link_read_done(l, &got);
         if (r < 0) return;
@@ -494,16 +497,20 @@ AdminPty *admin_pty_start(const AdminPtyOpts *o, char *err, size_t err_size)
     /* A shell that is not there is said before Windows asks for anything. */
     LocalShellSpec *spec = (LocalShellSpec *)calloc(1u, sizeof(*spec));
     const int found = spec && local_shell_prepare(shell, spec, err, err_size);
-    free(spec);
-    if (!found) {
+    AdminPty *p = found ? (AdminPty *)calloc(1u, sizeof(*p)) : NULL;
+    if (!p) {
         if (err_size > 0u && !err[0])
             (void)snprintf(err, err_size, "Out of memory starting the local shell.");
+        free(spec);
         return NULL;
     }
-
-    AdminPty *p = (AdminPty *)calloc(1u, sizeof(*p));
-    if (!p) {
-        (void)snprintf(err, err_size, "Out of memory starting the local shell.");
+    /* What was found, not the setting: the prompt shows the program itself, and
+     * the helper does not search again with more rights. */
+    const int fits = admin_shell_set_command(&p->args, spec->exe, spec->command);
+    free(spec);
+    if (!fits) {
+        (void)snprintf(err, err_size, "The shell command is too long to run as administrator.");
+        free(p);
         return NULL;
     }
     p->refs = 1;
@@ -520,7 +527,6 @@ AdminPty *admin_pty_start(const AdminPtyOpts *o, char *err, size_t err_size)
     p->args.server_pid = GetCurrentProcessId();
     p->args.cols = o->cols < 1 ? 80 : o->cols > 0x7FFF ? 0x7FFF : o->cols;
     p->args.rows = o->rows < 1 ? 24 : o->rows > 0x7FFF ? 0x7FFF : o->rows;
-    (void)snprintf(p->args.shell, sizeof(p->args.shell), "%s", shell);
     unsigned char rnd[ADMIN_PIPE_ID_LEN / 2];
     const int have_id = ns_random_bytes(rnd, sizeof(rnd));
     for (size_t i = 0; have_id && i < sizeof(rnd); i++)
@@ -681,6 +687,31 @@ static int image_path(HANDLE proc, WCHAR *out, DWORD cap)
     return QueryFullProcessImageNameW(proc, 0, out, &n) && n > 0u;
 }
 
+/* The Nutshell that asked, for its exe's path. When the prompt was answered with
+ * another account that process belongs to someone else, and only the debug
+ * privilege opens it: on for this one call. */
+static HANDLE open_asker(DWORD pid)
+{
+    HANDLE proc = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, FALSE, pid);
+    if (proc || GetLastError() != ERROR_ACCESS_DENIED) return proc;
+    HANDLE tok = NULL;
+    TOKEN_PRIVILEGES on, was;
+    DWORD n = (DWORD)sizeof(was);
+    memset(&on, 0, sizeof(on));
+    memset(&was, 0, sizeof(was));
+    on.PrivilegeCount = 1;
+    on.Privileges[0].Attributes = SE_PRIVILEGE_ENABLED;
+    if (!OpenProcessToken(GetCurrentProcess(), TOKEN_QUERY | TOKEN_ADJUST_PRIVILEGES, &tok))
+        return NULL;
+    if (LookupPrivilegeValueW(NULL, L"SeDebugPrivilege", &on.Privileges[0].Luid) &&
+        AdjustTokenPrivileges(tok, FALSE, &on, (DWORD)sizeof(was), &was, &n)) {
+        proc = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, FALSE, pid);
+        (void)AdjustTokenPrivileges(tok, FALSE, &was, 0, NULL, NULL);
+    }
+    CloseHandle(tok);
+    return proc;
+}
+
 /* The pipe's other end is the Nutshell that asked: the process on our command
  * line, running this same exe. */
 static int server_is_us(HANDLE pipe, unsigned long want)
@@ -688,7 +719,7 @@ static int server_is_us(HANDLE pipe, unsigned long want)
     enum { CAP = 32768 };
     ULONG pid = 0;
     if (!GetNamedPipeServerProcessId(pipe, &pid) || pid != want) return 0;
-    HANDLE proc = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, FALSE, pid);
+    HANDLE proc = open_asker(pid);
     if (!proc) return 0;
     WCHAR *a = (WCHAR *)malloc(2u * CAP * sizeof(WCHAR));
     const int same = a && image_path(proc, a, CAP) &&

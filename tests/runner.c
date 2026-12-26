@@ -5564,6 +5564,8 @@ int test_pty_ring_init_free(void);
 int test_admin_shell_args_build_text(void);
 int test_admin_shell_quote_arg_rules(void);
 int test_admin_shell_args_build_refuses_bad(void);
+int test_admin_shell_cmd_is_absolute(void);
+int test_admin_shell_set_command(void);
 int test_admin_shell_args_parse(void);
 int test_admin_frame_split_anywhere(void);
 int test_admin_frame_limits(void);
@@ -11705,6 +11707,8 @@ int main(void) {
     failed += test_admin_shell_args_build_text();
     failed += test_admin_shell_quote_arg_rules();
     failed += test_admin_shell_args_build_refuses_bad();
+    failed += test_admin_shell_cmd_is_absolute();
+    failed += test_admin_shell_set_command();
     failed += test_admin_shell_args_parse();
     failed += test_admin_frame_split_anywhere();
     failed += test_admin_frame_limits();

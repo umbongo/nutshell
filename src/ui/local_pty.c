@@ -289,6 +289,14 @@ static DWORD WINAPI reader_thread(LPVOID param)
             memcpy(p->first + p->first_len, buf, take);
             p->first_len += take;
         }
+        /* The administrator helper passes every byte on, so with an event set a
+         * full ring makes the shell wait. Taking the event away ends the wait. */
+        while (p->data_event && pty_ring_space(&p->ring) < (size_t)got) {
+            SetEvent(p->data_event);
+            LeaveCriticalSection(&p->cs);
+            Sleep(1);
+            EnterCriticalSection(&p->cs);
+        }
         (void)pty_ring_push(&p->ring, buf, (size_t)got);
         if (p->data_event) SetEvent(p->data_event);
         LeaveCriticalSection(&p->cs);

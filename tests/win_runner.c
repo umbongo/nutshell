@@ -113,6 +113,10 @@ int test_admin_pty_win_refused(void);
 int test_admin_pty_win_bad_shell_before_the_prompt(void);
 int test_admin_pty_win_stranger_is_sent_off(void);
 int test_admin_pty_win_helper_checks_the_tab(void);
+int test_admin_pty_win_helper_refuses_another_exe(void);
+int test_admin_pty_win_passes_the_full_path(void);
+int test_admin_pty_win_keeps_every_line(void);
+int test_admin_pty_win_typing_at_the_end_keeps_the_tail(void);
 
 /* test_pw_reveal_win.c */
 int test_pw_reveal_win_press_shows_release_restores_mask(void);
@@ -738,6 +742,10 @@ int main(int argc, char **argv)
     failed += test_admin_pty_win_bad_shell_before_the_prompt();
     failed += test_admin_pty_win_stranger_is_sent_off();
     failed += test_admin_pty_win_helper_checks_the_tab();
+    failed += test_admin_pty_win_helper_refuses_another_exe();
+    failed += test_admin_pty_win_passes_the_full_path();
+    failed += test_admin_pty_win_keeps_every_line();
+    failed += test_admin_pty_win_typing_at_the_end_keeps_the_tail();
     failed += test_pw_reveal_win_press_shows_release_restores_mask();
     failed += test_pw_reveal_win_text_caret_selection_unchanged();
     failed += test_pw_reveal_win_capture_lost_masks();

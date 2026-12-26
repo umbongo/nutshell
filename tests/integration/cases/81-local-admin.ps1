@@ -40,11 +40,15 @@ function Get-AdminHelpers {
       Where-Object { $_.ExecutablePath -eq $Session.Env.Exe -and $_.CommandLine -match "--admin-shell" })
 }
 
-$adminSettings = @{ debug_enabled = $true; debug_log_dir = "debuglogs" }
+# Auto-approve is on by default here, so the cases see that an administrator tab
+# starts with it off.
+$adminSettings = @{ debug_enabled = $true; debug_log_dir = "debuglogs"
+                    ai_enabled = $true; ai_api_key = ""; ai_policy_default = "read/read" }
 
 # ---- local_shell_admin: the switch is saved, stays saved, and runs the shell ----
 Invoke-AdminSeamCase -Name "local_shell_admin" -Seam "plain" -Settings $adminSettings -ExtraArgs @("-nc") `
-    -ExtraProfiles @(@{ name = "Shell"; kind = "local"; shell = "powershell.exe -NoLogo -NoProfile" }) -Body {
+    -ExtraProfiles @(@{ name = "Shell"; kind = "local"; shell = "powershell.exe -NoLogo -NoProfile" },
+                     @{ name = "Plain"; kind = "local"; shell = "cmd.exe" }) -Body {
     param($s)
     $dlg = Open-NutshellSessionManager -Session $s
     $list = Get-NutshellControl -Dialog $dlg -Id 1000
@@ -116,8 +120,21 @@ Invoke-AdminSeamCase -Name "local_shell_admin" -Seam "plain" -Settings $adminSet
     $s2 = Start-Nutshell -Env $s.Env -ExtraArgs @("-sn", "Shell renamed")
     try {
         Assert-True (Wait-NutshellDebugLog -Session $s2 -Pattern "shell\.resolve .*admin=1" -TimeoutSec 20) "after a restart the session was not an administrator shell"
+        Open-NutshellAiPanel -Session $s2 | Out-Null
+        Assert-True (-not (Get-NutshellAiPolicy -Session $s2).Auto) "Auto-approve is on in a new administrator tab"
+        [NutshellNative]::PostMessage((Get-NutshellAiPanel -Session $s2), $WM_COMMAND, [IntPtr]4015, [IntPtr]::Zero) | Out-Null
+        Start-Sleep -Milliseconds 300
+        Assert-True (Get-NutshellAiPolicy -Session $s2).Auto "Auto-approve cannot be turned on for an administrator tab"
     } finally { Stop-Nutshell -Session $s2 }
-    "the switch was saved, survived another selection, a copy, a rename, a reconnect and a restart; the shell ran in one helper, which ended with the shell and with Nutshell"
+
+    # The default still counts in a normal tab.
+    $s3 = Start-Nutshell -Env $s.Env -ExtraArgs @("-sn", "Plain")
+    try {
+        Assert-True (Wait-NutshellDebugLog -Session $s3 -Pattern "shell\.resolve .*admin=0" -TimeoutSec 20) "the normal session did not start as a normal shell"
+        Open-NutshellAiPanel -Session $s3 | Out-Null
+        Assert-True (Get-NutshellAiPolicy -Session $s3).Auto "the Auto-approve default did not reach a normal tab"
+    } finally { Stop-Nutshell -Session $s3 }
+    "the switch was saved, survived another selection, a copy, a rename, a reconnect and a restart; the shell ran in one helper, which ended with the shell and with Nutshell; Auto-approve started off in it and on, as set, in a normal tab"
 }
 
 # ---- local_shell_admin_refused: No on the prompt leaves a tab that says so -------

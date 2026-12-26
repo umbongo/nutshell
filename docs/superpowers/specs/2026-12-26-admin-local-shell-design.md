@@ -17,7 +17,8 @@ mockups, and asked for an "Admin" label in the session list)
 - Windows asks for permission each time such a tab opens or reconnects. Until
   that is answered the tab is connecting; the window stays usable. **No** leaves
   a line saying so and a disconnected tab, which can be reconnected.
-- Nothing asks when Nutshell itself already runs as administrator.
+- Nothing asks when Nutshell itself already runs as administrator. Every local
+  tab then has the shield and starts with Auto-approve off, also a Normal one.
 - **Auto-approve starts off** in an administrator tab, whatever the default in
   Settings is. It can be turned on for that tab.
 
@@ -29,7 +30,8 @@ Nutshell starts its own exe a second time through `ShellExecuteEx` with the verb
 That process, the helper, has no window. It opens the shell with the same
 `local_pty` code as any other local shell and passes bytes between it and one
 named pipe that the tab owns. The shell's command is on the helper's command
-line, so "Show more details" in the Windows prompt shows it. No extra file.
+line as a full path, so "Show more details" in the Windows prompt shows what will
+run. No extra file.
 
 | File | What |
 |---|---|
@@ -42,8 +44,8 @@ to the helper; ready (what shell it is), output, exit and error to the tab. A
 length over the limit or an unknown type ends the connection.
 
 The tab resolves the shell itself first, so a wrong shell command is reported
-before Windows asks for anything. The helper resolves it again and its ready
-frame says which shell runs and how the AI's platform is locked; a value the tab
+before Windows asks for anything, and passes the full path on: the helper refuses
+a command that does not start with one, and never searches. Its ready frame says which shell runs and how the AI's platform is locked; a value the tab
 does not know is read as the strict lock.
 
 ## Who can use the pipe
@@ -55,7 +57,8 @@ does not know is read as the strict lock.
 - The tab accepts only the process it started (`GetNamedPipeClientProcessId`);
   anything else is disconnected and the wait goes on.
 - The helper goes on only when the pipe's other end is the process named on its
-  command line and runs the same exe file as itself. It opens the pipe with
+  command line and runs the same exe file as itself. With another account's rights it
+  needs the debug privilege for that check, on for that one call. It opens the pipe with
   `SECURITY_IDENTIFICATION`, so the other end cannot borrow its rights.
 - When either end goes away the other notices the broken pipe: the helper closes
   the shell and ends, the tab says the connection is closed.

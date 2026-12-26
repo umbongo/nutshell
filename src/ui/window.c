@@ -2728,9 +2728,10 @@ static void on_session_connect(const Profile *info) {
     s->platform_scan_ticks = 0;
 
     /* Before the tab exists: selecting it seeds the policy. */
-    s->ai_state.admin_shell = config_profile_as_admin(info);
-
     int is_local = profile_is_local(info);
+    /* A Nutshell started as administrator gives every local shell those rights. */
+    const int raised = is_local && (config_profile_as_admin(info) || admin_is_elevated());
+    s->ai_state.admin_shell = raised;
 
     /* A local shell has nothing to connect to, so it never shows the
      * "Connecting..." animation -- start_local_shell() below either has a
@@ -2759,7 +2760,7 @@ static void on_session_connect(const Profile *info) {
         free_session(s);
         return;
     }
-    tabs_set_admin(g_hwndTabs, idx, config_profile_as_admin(info));
+    tabs_set_admin(g_hwndTabs, idx, raised);
     tabs_set_active(g_hwndTabs, idx);
     tabs_set_status(g_hwndTabs, idx, TAB_CONNECTING);
     invalidate_terminal(GetParent(g_hwndTabs));

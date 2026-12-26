@@ -46,6 +46,12 @@ BEGIN
     LTEXT           "Auth:",            IDC_STATIC_AUTH,198,  76,  35,   8
     COMBOBOX        IDC_COMBO_AUTH,                   237,  74, 281,  40, CBS_DROPDOWNLIST | WS_VSCROLL | WS_TABSTOP
 
+    /* Local only: in the space User and Auth vacate. Before Platform, so Tab
+     * goes down the form. The two sets are never visible at the same time (see
+     * toggle_kind_fields in session_manager.c). */
+    LTEXT           "Shell (blank = automatic):", IDC_STATIC_SHELL, 198, 60, 160, 8
+    COMBOBOX        IDC_EDIT_SHELL,                   198,  71, 320, 100, CBS_DROPDOWN | CBS_AUTOHSCROLL | WS_VSCROLL | WS_TABSTOP
+
     LTEXT           "Platform:",        -1,           198,  94,  45,   8
     COMBOBOX        IDC_COMBO_PLATFORM,               237,  92, 281, 100, CBS_DROPDOWNLIST | WS_VSCROLL | WS_TABSTOP
 
@@ -55,12 +61,6 @@ BEGIN
     LTEXT           "Key:",             IDC_STATIC_KEY,198, 134,  35,   8
     EDITTEXT        IDC_EDIT_KEYPATH,                 237, 132, 259,  14, ES_AUTOHSCROLL
     PUSHBUTTON      "...", IDC_BTN_BROWSE_KEY,        498, 132,  20,  14
-
-    /* Local only: occupies the space Host/Port/User/Auth vacate.  Declared
-     * last so it z-orders on top of the rows above; the two sets are never
-     * visible at the same time (see toggle_kind_fields in session_manager.c). */
-    LTEXT           "Shell (blank = automatic):", IDC_STATIC_SHELL, 198, 60, 160, 8
-    COMBOBOX        IDC_EDIT_SHELL,                   198,  71, 320, 100, CBS_DROPDOWN | CBS_AUTOHSCROLL | WS_VSCROLL | WS_TABSTOP
 
     RTEXT           "Resize:",          IDC_STATIC_ANCHOR,181, 152,  52,   8
     COMBOBOX        IDC_COMBO_ANCHOR,                 237, 150, 281,  60, CBS_DROPDOWNLIST | WS_VSCROLL | WS_TABSTOP
