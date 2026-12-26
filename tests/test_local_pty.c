@@ -851,6 +851,47 @@ int test_local_pty_powershell_settles_after_command_error(void)
     TEST_END();
 }
 
+/* ---- Ctrl+C reaches a shell whose Nutshell inherited "ignore Ctrl+C" ----
+ *
+ * A program that ignores Ctrl+C (Git Bash's do) passes that on to whatever it
+ * starts, and so on down: Nutshell's shells ignored it too. */
+int test_local_pty_ctrl_c_works_when_inherited_ignored(void)
+{
+    TEST_BEGIN();
+
+    LocalShellSpec spec;
+    spec_for(&spec, "cmd.exe /q");
+
+    char err[512];
+    err[0] = '\0';
+    ASSERT_TRUE(SetConsoleCtrlHandler(NULL, TRUE));
+    LocalPty *pty = local_pty_open(&spec, 80, 24, err, sizeof(err));
+    (void)SetConsoleCtrlHandler(NULL, FALSE);
+    if (!pty) {
+        RPT("  [skip] local_pty_open failed: %s\n", err);
+        ASSERT_TRUE(err[0] != '\0');
+        TEST_END();
+    }
+
+    Terminal *term = term_init(24, 80, 200);
+    ASSERT_NOT_NULL(term);
+
+    /* Neither sum is in what is typed. */
+    static const char BUSY[] = "set /a 2000+1 & ping -n 30 127.0.0.1 >nul\r";
+    ASSERT_TRUE(local_pty_write(pty, BUSY, sizeof(BUSY) - 1) >= 0);
+    ASSERT_TRUE(wait_for_screen(pty, term, "2001", 10000));
+    drain(pty, term, 1000);
+    ASSERT_TRUE(local_pty_write(pty, "\x03", 1) >= 0);
+    drain(pty, term, 500);
+    static const char NEXT[] = "set /a 6*7+1000\r";
+    ASSERT_TRUE(local_pty_write(pty, NEXT, sizeof(NEXT) - 1) >= 0);
+    ASSERT_TRUE(wait_for_screen(pty, term, "1042", 8000));
+
+    local_pty_close(pty);
+    term_free(term);
+    TEST_END();
+}
+
 /* 7. What character does the layout make of Ctrl+Space, Ctrl+Shift+Space
  * and Ctrl+Alt+F, for every layout loaded in this session? (What WM_CHAR
  * the window gets; ToUnicodeEx with flag 0x4 leaves the keyboard state

@@ -836,11 +836,6 @@ Open, in priority order:
       since #183 Save lights up only when something changed, which may be enough: the maintainer says);
       a very large paste is re-wrapped a few extra times while the panel is resized (#170); a custom
       AI server that never sends an end marker counts as cut off, on purpose (#174).
-- [ ] **Ctrl+C does nothing in a local shell when Nutshell was started by a program that ignores it**,
-      such as Git Bash (measured 2026-12-26 on v1.3.52 with `local_shell_powershell`: passes, and
-      fails with only that inherited flag set). The shell inherits the flag; clear it with
-      `SetConsoleCtrlHandler(NULL, FALSE)` before the shell is started, in the administrator helper
-      too, and test both ways.
 - [ ] **Windows Defender stopped v1.3.43's exe as it started** (2026-12-26, `Trojan:Win32/Bearfoos.B!ml`,
       a machine-learning verdict; a file scan of the same exe and of later ones finds nothing). Most likely a
       false alarm, not proven. The maintainer chooses: sign the exe, stop packing it with UPX (10.9 MB

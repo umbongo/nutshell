@@ -152,3 +152,16 @@ Invoke-AdminSeamCase -Name "local_shell_admin_refused" -Seam "refuse" -Settings 
     Assert-True ($n -eq 2) "expected a second refusal, the log has $n"
     "the refused prompt left a disconnected tab that says why, with no helper, and could be tried again"
 }
+
+# ---- local_shell_admin_ctrl_c_inherited: the same fault through the helper -------
+Invoke-IgnoringCtrlC {
+    Invoke-AdminSeamCase -Name "local_shell_admin_ctrl_c_inherited" -Seam "plain" -Settings $adminSettings -ExtraArgs @("-sn", "Shell") `
+        -ExtraProfiles @(@{ name = "Shell"; kind = "local"; run_as_admin = $true; shell = "powershell.exe -NoLogo -NoProfile" }) -Body {
+        param($s)
+        Assert-True (Wait-NutshellDebugLog -Session $s -Pattern "shell\.resolve .*admin=1" -TimeoutSec 20) "the administrator shell never started"
+        Start-NutshellLogging -Session $s | Out-Null
+        Wait-NutshellPowerShellPrompt -Session $s
+        Assert-NutshellCtrlCInterrupts -Session $s
+        "Ctrl+C interrupted Start-Sleep 30 in the helper's shell although Nutshell was started ignoring Ctrl+C"
+    }
+}

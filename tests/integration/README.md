@@ -48,8 +48,8 @@ driver in name order (so they share its scope — `Invoke-Case`, `$Artifacts`,
 | `cases\50-window.ps1` | `settings_help_tool_count`: after Edit > Settings, every button, edit, combo, list and slider on the Settings pages has a tool in the dialog's hidden `tooltips_class32` windows (read with `TTM_ENUMTOOLSW`), and there is one such window for the pages and one of 1 tool per API key eye; a second Edit > Settings leaves one Settings window, the same one |
 | `cases\60-tabs-logging.ps1` | tabs (`TABS-*`) and logging (`LOG-*`) |
 | `cases\70-cli.ps1` | CLI flags (`CLI-1`'s several small cases), `self_report_ai_off_clean` and `self_report_voice_off_clean` |
-| `cases\80-local-shell.ps1` | `local_shell` (`--local`: echo, exit, silent reconnect, and the old screen kept: `RECONNECT_MARKER` once after the reconnect), `local_resize_keeps_history` (a local `cmd` tab: 120 numbered lines and `KEEP_MARKER`, five quick shrinks and five grows log `term.resize anchor=top why=size` once per `resize.send`, at most two per burst, and Select All + Copy holds every line once) and `local_shell_powershell` (a saved local profile running `powershell.exe -NoLogo`: prompt, two-line paste, Ctrl+C on `Start-Sleep`, exit) |
-| `cases\81-local-admin.ps1` | `local_shell_admin` and `local_shell_admin_refused`: the administrator local shell on the harness-only exe, whose `NUTSHELL_ADMIN_SEAM` stands in for Windows's permission prompt; skipped without that exe |
+| `cases\80-local-shell.ps1` | `local_shell` (`--local`: echo, exit, silent reconnect, and the old screen kept: `RECONNECT_MARKER` once after the reconnect), `local_resize_keeps_history` (a local `cmd` tab: 120 numbered lines and `KEEP_MARKER`, five quick shrinks and five grows log `term.resize anchor=top why=size` once per `resize.send`, at most two per burst, and Select All + Copy holds every line once) and `local_shell_powershell` (a saved local profile running `powershell.exe -NoLogo`: prompt, two-line paste, Ctrl+C on `Start-Sleep`, exit); `local_shell_ctrl_c_inherited` (Ctrl+C in a Nutshell started by a program that ignores it) |
+| `cases\81-local-admin.ps1` | `local_shell_admin`, `local_shell_admin_refused` and `local_shell_admin_ctrl_c_inherited`: the administrator local shell on the harness-only exe, whose `NUTSHELL_ADMIN_SEAM` stands in for Windows's permission prompt; skipped without that exe |
 | `cases\85-telnet.ps1` | telnet against a scripted loopback responder (`Start-TelnetResponder`/`Stop-TelnetResponder`, a `TcpListener` in its own runspace; no real device): `telnet_autologin_never_logs_password`, `telnet_port_refused_reports_in_tab`, `telnet_port_check_is_passive_and_echoes_locally`, `telnet_password_box_asks_and_sends`, plus `ssh_password_box_cancel_reports_in_tab` (needs the SSH host). Status lines are written to the terminal only, so they are read back with Edit > Select All and the clipboard, not from the session log |
 | `cases\90-keys.ps1` | special keys: F-keys, Alt+letter, Shift+Tab/Ctrl+arrows, Ctrl+Space, PgUp/PgDn by screen, the Send Key menu (including "Send Next Key with Alt"), Backspace over SSH, Ctrl+W/T vs. Ctrl+Shift+W/T |
 | `cases\91-mouse.ps1` | mouse reporting: SGR and default-encoding click reports, Shift+click kept for Nutshell, the wheel in `less` on the alternate screen |
@@ -128,9 +128,7 @@ it succeeding.
 
 Start it from a PowerShell window. `cli_version_prints`, `cli_list_profiles`, `cli_help`
 and `cli_unknown_flag_errors` read the console's screen and fail without a normal one,
-such as in a tool that captures output. Started from Git Bash, `local_shell_powershell`
-fails: Git Bash's programs inherit "ignore Ctrl+C", and Nutshell passes that on to its
-shell (a fault in the app, in the notes' Open list). Cases that read text through the
+such as in a tool that captures output. Cases that read text through the
 clipboard replace what is on it and do not put it back.
 
 Run a subset with `-Only connect_shows_prompt,pty_resizes_with_window`. A name that did
@@ -235,6 +233,8 @@ touches before marking its pull request ready.
 | `local_shell` | `--local`: echo, exit, silent reconnect |
 | `local_shell_admin` | (needs `build\win\nutshell-it.exe`) the Run as switch: saved, kept by a copy, a rename, a reconnect and a restart; the shell runs in one helper process, which ends with the shell and with Nutshell |
 | `local_shell_admin_refused` | (needs `build\win\nutshell-it.exe`) No on the permission prompt: the tab says so, is disconnected and can be tried again |
+| `local_shell_admin_ctrl_c_inherited` | (needs `build\win\nutshell-it.exe`) `local_shell_ctrl_c_inherited` in an administrator shell, not raised |
+| `local_shell_ctrl_c_inherited` | Nutshell started by a program that ignores Ctrl+C, as from Git Bash: Ctrl+C still interrupts `Start-Sleep` in its shell |
 | `local_shell_powershell` | a saved local profile running `powershell.exe -NoLogo`: prompt, two-line paste, Ctrl+C on `Start-Sleep`, exit |
 | `telnet_autologin_never_logs_password` | against the scripted loopback responder in `cases\85-telnet.ps1`: option negotiation, auto-login at `Username:`/`Password:`, and the password stays out of every log |
 | `telnet_port_refused_reports_in_tab` | a refused connection is reported in the tab; status lines are read back with Edit > Select All and the clipboard |
