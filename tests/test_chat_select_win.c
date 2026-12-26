@@ -14,6 +14,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include "test_framework.h"
+#include "clipboard.h"
 #include "chat_listview.h"
 #include "chat_msg.h"
 #include "chat_copy.h"
@@ -2387,7 +2388,7 @@ int test_chat_read_win_off_paints_as_never_on(void)
 static void clip_text(HWND owner, char *out, size_t cap)
 {
     out[0] = '\0';
-    if (!OpenClipboard(owner)) return;
+    if (!clip_open(owner)) return;
     HANDLE h = GetClipboardData(CF_UNICODETEXT);
     if (h) {
         const wchar_t *w = (const wchar_t *)GlobalLock(h);
@@ -2401,7 +2402,7 @@ static void clip_text(HWND owner, char *out, size_t cap)
 
 static void clip_clear(HWND owner)
 {
-    if (OpenClipboard(owner)) {
+    if (clip_open(owner)) {
         EmptyClipboard();
         CloseClipboard();
     }

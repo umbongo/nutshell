@@ -95,6 +95,25 @@ int test_voice_ws_echo(void)
     TEST_END();
 }
 
+typedef struct {
+    WsLoop     *l;
+    VoiceWs    *ws;
+    const char *s;
+    size_t      n;
+    int         rc;
+} FragArg;
+
+/* Sends while the test receives: WinHTTP reads the socket only during a
+ * receive, so sent first, on the same thread, the message can fill the socket
+ * buffers and wait for ever. */
+static DWORD WINAPI frag_thread(LPVOID p)
+{
+    FragArg *a = (FragArg *)p;
+    a->rc = ws_loop_send_fragmented(a->l, a->s, a->n, 3);
+    if (a->rc != 0) voice_ws_abort(a->ws);      /* nothing more will come: end the receive */
+    return 0;
+}
+
 int test_voice_ws_fragmented(void)
 {
     TEST_BEGIN();
@@ -114,11 +133,18 @@ int test_voice_ws_fragmented(void)
         if (big) {
             for (size_t i = 0; i < N; i++) big[i] = (char)('a' + (i % 26));
             big[N] = '\0';
-            ASSERT_EQ(ws_loop_send_fragmented(l, big, N, 3), 0);
+            FragArg a = { l, ws, big, N, -1 };
+            HANDLE t = CreateThread(NULL, 0, frag_thread, &a, 0, NULL);
+            ASSERT_NOT_NULL(t);
             char *m = NULL;
             size_t n = 0;
             int cl = -1;
-            ASSERT_EQ(voice_ws_recv(ws, &m, &n, &cl), 0);
+            if (t) {
+                ASSERT_EQ(voice_ws_recv(ws, &m, &n, &cl), 0);
+                WaitForSingleObject(t, INFINITE);       /* the server's send has a time limit */
+                CloseHandle(t);
+                ASSERT_EQ(a.rc, 0);
+            }
             ASSERT_EQ((int)n, (int)N);
             if (m && n == N) ASSERT_TRUE(memcmp(m, big, N) == 0);
             if (m) ASSERT_EQ((int)m[n], 0);

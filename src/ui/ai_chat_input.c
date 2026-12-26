@@ -6,6 +6,7 @@
 
 #include "ai_chat_internal.h"
 #include "ai_input_text.h"
+#include "clipboard.h"
 #include "main_chord_win.h"
 
 #ifdef _WIN32
@@ -23,7 +24,7 @@ static AiAttachment *clipboard_to_png_attachment(HWND owner)
 {
     if (!IsClipboardFormatAvailable(CF_BITMAP))
         return NULL;
-    if (!OpenClipboard(owner))
+    if (!clip_open(owner))
         return NULL;
 
     HBITMAP hbm = (HBITMAP)GetClipboardData(CF_BITMAP);

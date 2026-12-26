@@ -2,6 +2,11 @@
 
 #ifdef _WIN32
 
+/* Ten waits: 0.2 s, or 0.3 s where Windows rounds each up to its timer. The
+ * longest one open can hold up the window it was asked for in. */
+#define CLIP_OPEN_TRIES    11
+#define CLIP_OPEN_WAIT_MS  20
+
 /* Convert `len` bytes of UTF-8 into a moveable global block holding a
  * NUL-terminated UTF-16 string, or NULL on any failure. */
 static HGLOBAL utf8_to_hglobal(const char *utf8, size_t len)
@@ -19,6 +24,15 @@ static HGLOBAL utf8_to_hglobal(const char *utf8, size_t len)
     return hg;
 }
 
+int clip_open(HWND owner)
+{
+    for (int i = 0; ; i++) {
+        if (OpenClipboard(owner)) return 1;
+        if (i == CLIP_OPEN_TRIES - 1) return 0;
+        Sleep(CLIP_OPEN_WAIT_MS);
+    }
+}
+
 int clip_set_utf8(const char *utf8, size_t len)
 {
     HGLOBAL hg = utf8_to_hglobal(utf8, len);
@@ -34,7 +48,7 @@ int clip_copy_utf8(HWND owner, const char *utf8, size_t len)
      * never wipes what the user already has on it. */
     HGLOBAL hg = utf8_to_hglobal(utf8, len);
     if (!hg) return 0;
-    if (!OpenClipboard(owner)) { GlobalFree(hg); return 0; }
+    if (!clip_open(owner)) { GlobalFree(hg); return 0; }
     int ok = 0;
     if (EmptyClipboard() && SetClipboardData(CF_UNICODETEXT, hg)) ok = 1;
     else GlobalFree(hg);

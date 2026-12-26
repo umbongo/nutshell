@@ -8,6 +8,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include "test_framework.h"
+#include "clipboard.h"
 #include "ai_input_text.h"
 
 static HWND make_edit(void)
@@ -71,7 +72,7 @@ static int put_clip_wide(const wchar_t *text)
     if (!p) { GlobalFree(hg); return 0; }
     memcpy(p, text, bytes);
     GlobalUnlock(hg);
-    if (!OpenClipboard(NULL)) { GlobalFree(hg); return 0; }
+    if (!clip_open(NULL)) { GlobalFree(hg); return 0; }
     EmptyClipboard();
     HANDLE h = SetClipboardData(CF_UNICODETEXT, hg);
     CloseClipboard();

@@ -1,6 +1,7 @@
 /* src/ui/ai_input_text.c -- the AI message box's text as UTF-8 and UTF-16
  * (ai_input_text.h). */
 #include "ai_input_text.h"
+#include "clipboard.h"
 #include "secure_zero.h"
 #include "text_lines.h"
 #include <stdlib.h>
@@ -95,7 +96,7 @@ static wchar_t *clip_text_for_edit(HWND owner)
 {
     wchar_t *out = NULL;
     if (!IsClipboardFormatAvailable(CF_UNICODETEXT)) return NULL;
-    if (!OpenClipboard(owner)) return NULL;
+    if (!clip_open(owner)) return NULL;
     HGLOBAL hg = GetClipboardData(CF_UNICODETEXT);
     const wchar_t *src = hg ? (const wchar_t *)GlobalLock(hg) : NULL;
     if (src) {

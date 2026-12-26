@@ -12,6 +12,8 @@
 #include "base64.h"
 
 #define WSL_MAX_FRAME (4u * 1024u * 1024u)
+/* A send nobody reads fails after this long instead of hanging the run. */
+#define WSL_SEND_MS   5000
 
 struct WsLoop {
     int              mode;
@@ -61,6 +63,8 @@ static int send_frame(WsLoop *w, int opcode, int fin, const void *p, size_t n)
     SOCKET s = w->cs;
     int rc = s == INVALID_SOCKET ? -1 : send_all(s, hdr, hl);
     if (rc == 0 && n) rc = send_all(s, p, n);
+    /* The rest will never come: end a client blocked in a receive for it. */
+    if (rc != 0 && s != INVALID_SOCKET) shutdown(s, SD_BOTH);
     LeaveCriticalSection(&w->send_lock);
     return rc;
 }
@@ -183,15 +187,15 @@ static void serve(WsLoop *w, SOCKET s)
         if (op >= 8) {                      /* control frame */
             unsigned char cb[125];
             if (len > sizeof(cb) || recv_exact(w, s, cb, (size_t)len) != 0) break;
+            /* Unmasked before it goes back: a close code still under the
+             * client's random mask is now and then one WinHTTP refuses. */
+            for (size_t i = 0; i < (size_t)len; i++) cb[i] ^= mask[i & 3];
             if (op == 8) {
                 send_frame(w, 8, 1, cb, (size_t)len);
                 InterlockedExchange(&w->close_seen, 1);
                 break;
             }
-            if (op == 9) {
-                for (size_t i = 0; i < (size_t)len; i++) cb[i] ^= mask[i & 3];
-                send_frame(w, 10, 1, cb, (size_t)len);
-            }
+            if (op == 9) send_frame(w, 10, 1, cb, (size_t)len);
             continue;
         }
         if (mlen + (size_t)len > WSL_MAX_FRAME) break;
@@ -228,6 +232,8 @@ static DWORD WINAPI loop_thread(LPVOID arg)
         if (r <= 0) continue;
         SOCKET c = accept(w->ls, NULL, NULL);
         if (c == INVALID_SOCKET) continue;
+        DWORD send_ms = WSL_SEND_MS;
+        setsockopt(c, SOL_SOCKET, SO_SNDTIMEO, (const char *)&send_ms, sizeof(send_ms));
         EnterCriticalSection(&w->send_lock);
         w->cs = c;
         LeaveCriticalSection(&w->send_lock);

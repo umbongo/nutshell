@@ -3731,7 +3731,9 @@ static char *read_clipboard_text_utf8(HWND hwnd)
 {
     char *local = NULL;
 
-    if (IsClipboardFormatAvailable(CF_UNICODETEXT) && OpenClipboard(hwnd)) {
+    if (IsClipboardFormatAvailable(CF_UNICODETEXT)) {
+        /* Busy is not "no Unicode text": the fallback below would garble it. */
+        if (!clip_open(hwnd)) return NULL;
         HANDLE hClip = GetClipboardData(CF_UNICODETEXT);
         if (hClip) {
             const wchar_t *wraw = (const wchar_t *)GlobalLock(hClip);
@@ -3762,7 +3764,7 @@ static char *read_clipboard_text_utf8(HWND hwnd)
      * expects UTF-8 throughout (paste_filter_controls(), the terminal
      * write, the confirm dialog), mangling anything outside plain ASCII. */
     if (!IsClipboardFormatAvailable(CF_TEXT)) return NULL;
-    if (!OpenClipboard(hwnd)) return NULL;
+    if (!clip_open(hwnd)) return NULL;
 
     HANDLE hClip = GetClipboardData(CF_TEXT);
     if (!hClip) { CloseClipboard(); return NULL; }

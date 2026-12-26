@@ -164,7 +164,7 @@ NON_TEST_SRCS = src/main.c $(wildcard src/ui/*.c)
 WIN_ONLY_TESTS = tests/test_winhttp_open_win.c tests/test_icons.c tests/test_local_pty.c tests/test_renderer_wide_win.c tests/test_origin_margin_win.c tests/win_runner.c tests/test_ns_check_win.c \
                  tests/test_md_render_win.c tests/test_chat_select_win.c tests/test_ai_input_text_win.c \
                  tests/test_pw_reveal_win.c tests/test_telnet_io_win.c \
-                 tests/test_ns_tip_win.c tests/test_ns_label_win.c tests/test_ns_show_win.c tests/test_settings_label_win.c \
+                 tests/test_ns_tip_win.c tests/test_ns_label_win.c tests/test_clipboard_win.c tests/test_ns_show_win.c tests/test_settings_label_win.c \
                  tests/test_notice_dlg_win.c tests/test_voice_audio_win.c tests/test_voice_render_win.c tests/test_voice_stt_win.c tests/test_voice_net_win.c tests/test_voice_ptt_win.c tests/test_voice_ws_win.c tests/test_voice_live_win.c tests/test_voice_lock_win.c tests/test_voice_tts_win.c tests/test_voice_aispeech_win.c tests/test_voice_conv_win.c tests/test_voice_read_win.c tests/ws_loopback_win.c tests/http_loopback_win.c tests/test_ns_slider_win.c tests/test_ns_draw_level_meter_win.c tests/test_ns_draw_key_win.c tests/test_ai_netcancel_win.c tests/test_ai_approval_menu_win.c tests/test_web_search_win.c
 
 # Exclude SSH/knownhosts networking files when libssh2 is unavailable
@@ -307,7 +307,7 @@ WIN_TEST_SRCS    = src/ui/icons.c src/ui/local_pty.c \
                    src/core/md_table.c src/core/theme.c src/core/ui_theme.c \
                    src/core/term_colors.c \
                    src/core/ns_scale.c src/core/ns_type.c src/core/cmd_policy.c \
-                   src/ui/chat_listview.c src/ui/clipboard.c src/ui/ns_font.c \
+                   src/ui/chat_listview.c src/ui/clipboard.c tests/test_clipboard_win.c src/ui/ns_font.c \
                    src/core/chat_msg.c src/core/ai_settings_text.c src/core/ai_settings_decide.c src/core/ai_settings.c src/core/ai_settings_tool.c src/core/app_font.c src/core/log_format.c src/core/utf8_cut.c src/core/chat_copy.c src/core/chat_exec.c \
                    src/core/chat_turn.c \
                    src/core/exec_scan.c \
