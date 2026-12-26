@@ -65,6 +65,29 @@ int  local_pty_write(void *ctx, const char *data, size_t len);
 int  local_pty_resize(void *ctx, int cols, int rows);
 void local_pty_close(void *ctx);
 
+/* The next bytes from the shell, undecoded: the administrator helper
+ * (admin_pty.c) sends them on instead of showing them. Returns how many were
+ * copied, 0 when there are none now, -2 at the end of the stream. */
+int local_pty_read(LocalPty *pty, char *out, size_t cap);
+
+/* An auto-reset event (a Win32 HANDLE) set whenever bytes arrive and at the end
+ * of the stream. While it is set, a full buffer makes the shell wait and nothing
+ * is dropped, so keep reading. Set it before the first local_pty_read(); NULL takes
+ * it away, which local_pty_close() needs. */
+void local_pty_set_data_event(LocalPty *pty, void *event);
+
+/* The shell's process handle, to wait on. The LocalPty keeps owning it. */
+void *local_pty_process(const LocalPty *pty);
+
+/* Show bytes from a local shell: into the emulator, the session log (without
+ * its escape sequences) and the debug log. poll() does this with what it reads. */
+void local_pty_deliver(Terminal *term, FILE *log_file, const char *data, size_t len);
+
+/* The LocalPty behind `io`, or NULL when it is another transport. A
+ * SESSION_LOCAL session is not always one: an administrator shell's ctx is an
+ * AdminPty. */
+LocalPty *local_pty_from_io(const SessionIo *io);
+
 /* Non-zero once the child process has exited (the harness waits on this). */
 int local_pty_child_exited(const LocalPty *pty);
 

@@ -3157,6 +3157,14 @@ void ai_build_auth_headers(const char *provider, const char *api_key,
 
 /* ---- Unattended-round counter (guard-rails spec 2026-11-04 section 1) ---- */
 
+void ai_session_seed_policy(AiSessionState *st, CmdPolicy def)
+{
+    if (!st || st->policy_seeded) return;
+    st->policy = st->admin_shell ? cmd_policy_attended(def) : def;
+    cmd_policy_clamp(&st->policy);
+    st->policy_seeded = 1;
+}
+
 void ai_session_discard(AiSessionState *st)
 {
     if (!st) return;

@@ -209,6 +209,10 @@ Profile *config_find_profile_by_host(const Config *cfg, const char *host);
  * (exact, case-sensitive). NULL when none, or on NULL input. */
 Profile *config_find_profile_match(const Config *cfg, const Profile *key);
 
+/* 1 when the profile is a local shell saved to run as administrator. The flag
+ * means nothing on any other kind. NULL-safe. */
+int config_profile_as_admin(const Profile *p);
+
 /* Insert a saved "Local shell" profile at index 0 when the config has no
  * profile of kind "local" yet (spec section 5). Returns 1 when it
  * inserted one (the caller should then config_save()), 0 when a local

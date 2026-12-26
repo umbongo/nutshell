@@ -959,6 +959,10 @@ typedef struct {
                                    * (from the configured default, or by the
                                    * user) -- guards against re-seeding an
                                    * explicit choice on a later session switch */
+    int admin_shell;             /* 1: a local shell run as administrator, so the
+                                   * tab starts with Auto-approve off. Like
+                                   * `platform`, it describes the session and
+                                   * survives ai_session_discard() */
     int activity_phase;          /* ActivityPhase saved on session switch */
     int last_turn_error;         /* 1 when the last turn ended in an error reply (voice
                                   * conversation reads it); cleared by each send */
@@ -998,10 +1002,15 @@ typedef struct {
 /* Turning the AI assistant off: forget everything this session's AI state
  * holds -- conversation (valid = 0), pending batches, run log, queued notes,
  * stream buffers, busy flag, activity and every round counter -- and leave it
- * as a fresh one. Keeps `platform` and `platform_contradicted`: they describe
- * the host, not the assistant. The caller has already ended every stream and
+ * as a fresh one. Keeps `platform`, `platform_contradicted` and `admin_shell`:
+ * they describe the session, not the assistant. The caller has already ended every stream and
  * destroyed the panel. Safe to call twice; NULL-safe. */
 void ai_session_discard(AiSessionState *st);
+
+/* Give the session its first command policy, once: `def` (the configured
+ * default, clamped), with Auto-approve off for an administrator shell. A
+ * session that has one keeps it. NULL-safe. */
+void ai_session_seed_policy(AiSessionState *st, CmdPolicy def);
 
 /* The user typed a message: auto_rounds = 0. NULL-safe. */
 void ai_rounds_user_message(AiSessionState *s);

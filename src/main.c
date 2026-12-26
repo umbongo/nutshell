@@ -11,6 +11,8 @@
 #include "core/dlog.h"
 #include "core/text_lines.h"
 #include "config/config.h"
+#include "core/admin_shell.h"
+#include "ui/admin_pty.h"
 #include "ui/ui.h"
 #ifdef NS_VOICE_WAV_SEAM
 #include "ui/voice_audio_win.h"
@@ -325,6 +327,13 @@ int WINAPI WinMain(HINSTANCE hInstance, HINSTANCE hPrevInstance, LPSTR lpCmdLine
 
     char **argv = NULL;
     int argc = build_utf8_argv(&argv);
+    /* Started by another Nutshell, raised, to run one shell for its tab: no
+     * window, no config, no log. */
+    if (admin_shell_is_helper(argc, argv)) {
+        const int rc = admin_helper_run(argc, argv);
+        free_utf8_argv(argc, argv);
+        return rc;
+    }
     CliOptions opts;
     cli_parse(argc, argv, &opts);
     free_utf8_argv(argc, argv);

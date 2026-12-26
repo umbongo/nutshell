@@ -1856,6 +1856,8 @@ int test_tabmgr_unanswered_flag_and_status(void);
 int test_tabmgr_warning_for_either_cause(void);
 int test_tooltip_append_unanswered_wording(void);
 int test_tooltip_append_unanswered_truncates(void);
+int test_tabmgr_admin_flag(void);
+int test_tooltip_append_admin(void);
 
 /* test_write_stall.c */
 int test_write_stall_begins_at_5s(void);
@@ -3407,6 +3409,8 @@ int test_cmd_batch_add_user_acted_zero(void);
 /* test_ai_session_discard.c */
 int test_ai_session_discard_clears_everything(void);
 int test_ai_session_discard_keeps_platform(void);
+int test_ai_session_seed_policy_default(void);
+int test_ai_session_seed_policy_admin_is_attended(void);
 int test_ai_session_discard_twice_is_safe(void);
 
 /* test_ai_rounds.c */
@@ -5090,6 +5094,7 @@ int test_profile_help_fields_say_what_empty_means(void);
 int test_profile_help_review_wording(void);
 int test_profile_help_every_editable_field_is_mapped(void);
 int test_profile_help_resize_text(void);
+int test_profile_help_run_as_text(void);
 /* test_conpty_anchor.c */
 int test_top_anchor_mode_names_round_trip(void);
 int test_top_anchor_mode_unknown_is_auto(void);
@@ -5102,6 +5107,10 @@ int test_config_profile_top_anchor_default_auto(void);
 int test_config_profile_top_anchor_roundtrip(void);
 int test_config_profile_top_anchor_missing_no_notice(void);
 int test_config_profile_top_anchor_unknown_kept(void);
+int test_config_profile_admin_default_off(void);
+int test_config_profile_admin_roundtrip(void);
+int test_config_profile_admin_missing_or_bad_is_off(void);
+int test_config_profile_admin_only_for_local(void);
 
 /* test_settings_layout.c */
 int test_sl_scale_identity_at_96(void);
@@ -5552,6 +5561,15 @@ int test_ui_demo_build_local_swaps_terminal_text_only(void);
 
 /* test_pty_ring.c */
 int test_pty_ring_init_free(void);
+int test_admin_shell_args_build_text(void);
+int test_admin_shell_quote_arg_rules(void);
+int test_admin_shell_args_build_refuses_bad(void);
+int test_admin_shell_cmd_is_absolute(void);
+int test_admin_shell_set_command(void);
+int test_admin_shell_args_parse(void);
+int test_admin_frame_split_anywhere(void);
+int test_admin_frame_limits(void);
+int test_admin_shell_numbers(void);
 int test_pty_ring_init_explicit_small_cap(void);
 int test_pty_ring_double_free(void);
 int test_pty_ring_null_safety(void);
@@ -8742,6 +8760,8 @@ int main(void) {
     failed += test_tabmgr_warning_for_either_cause();
     failed += test_tooltip_append_unanswered_wording();
     failed += test_tooltip_append_unanswered_truncates();
+    failed += test_tabmgr_admin_flag();
+    failed += test_tooltip_append_admin();
     failed += test_write_stall_begins_at_5s();
     failed += test_write_stall_empty_queue_ends();
     failed += test_write_stall_empty_never_begins();
@@ -9551,6 +9571,8 @@ int main(void) {
     printf("\n--- AI auto rounds ---\n");
     failed += test_ai_session_discard_clears_everything();
     failed += test_ai_session_discard_keeps_platform();
+    failed += test_ai_session_seed_policy_default();
+    failed += test_ai_session_seed_policy_admin_is_attended();
     failed += test_ai_session_discard_twice_is_safe();
     failed += test_ai_rounds_user_message_resets();
     failed += test_ai_rounds_voice_turn_keeps_count();
@@ -11339,6 +11361,7 @@ int main(void) {
     failed += test_profile_help_review_wording();
     failed += test_profile_help_every_editable_field_is_mapped();
     failed += test_profile_help_resize_text();
+    failed += test_profile_help_run_as_text();
     failed += test_top_anchor_mode_names_round_trip();
     failed += test_top_anchor_mode_unknown_is_auto();
     failed += test_ssh_banner_is_windows_accepts();
@@ -11350,6 +11373,10 @@ int main(void) {
     failed += test_config_profile_top_anchor_roundtrip();
     failed += test_config_profile_top_anchor_missing_no_notice();
     failed += test_config_profile_top_anchor_unknown_kept();
+    failed += test_config_profile_admin_default_off();
+    failed += test_config_profile_admin_roundtrip();
+    failed += test_config_profile_admin_missing_or_bad_is_off();
+    failed += test_config_profile_admin_only_for_local();
     failed += test_settings_help_table_matches_enum();
     failed += test_settings_help_play_sample();
     failed += test_settings_help_tts_provider_texts();
@@ -11677,6 +11704,15 @@ int main(void) {
     failed += test_ui_demo_states_list_ends_in_all();
     failed += test_ui_demo_build_local_swaps_terminal_text_only();
     failed += test_pty_ring_init_free();
+    failed += test_admin_shell_args_build_text();
+    failed += test_admin_shell_quote_arg_rules();
+    failed += test_admin_shell_args_build_refuses_bad();
+    failed += test_admin_shell_cmd_is_absolute();
+    failed += test_admin_shell_set_command();
+    failed += test_admin_shell_args_parse();
+    failed += test_admin_frame_split_anywhere();
+    failed += test_admin_frame_limits();
+    failed += test_admin_shell_numbers();
     failed += test_pty_ring_init_explicit_small_cap();
     failed += test_pty_ring_double_free();
     failed += test_pty_ring_null_safety();

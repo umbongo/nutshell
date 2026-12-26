@@ -2,6 +2,7 @@
 
 #include <windows.h>
 #include "local_shell_probe.h"
+#include <stdio.h>
 #include <string.h>
 
 static int probe_exists(void *ctx, const char *path)
@@ -85,4 +86,35 @@ void local_shell_fill_probe(LocalShellProbe *probe)
     probe->registry_string = probe_registry_string;
     probe->normalize_path   = probe_normalize_path;
     probe->ctx             = NULL;
+}
+
+int local_shell_prepare(const char *profile_shell, LocalShellSpec *spec,
+                        char *err, size_t err_size)
+{
+    LocalShellProbe probe;
+    local_shell_fill_probe(&probe);
+    if (local_shell_resolve(profile_shell, &probe, spec) == SHELL_NONE) {
+        (void)snprintf(err, err_size, "%s",
+                       spec->error[0] ? spec->error : LOCAL_SHELL_NONE_MESSAGE);
+        return 0;
+    }
+    /* Security: a bare custom executable name ("powershell.exe", no path)
+     * must never be handed to CreateProcess as-is -- its own search would try
+     * the exe's folder and the current directory before System32. Resolve it
+     * ourselves first, against System32, the Windows directory and absolute
+     * PATH entries only; refuse to launch anything CreateProcess itself would
+     * have had to search CWD or the exe's own directory to find (also covers a
+     * relative custom path, or an unquoted absolute one whose split point
+     * between path and arguments can't be told apart -- see
+     * local_shell_resolve_bare()'s own doc comment). spec->error already names
+     * which of those it was; fall back to the bare-name wording only on the
+     * (unreachable in practice) chance it's empty. */
+    if (!local_shell_resolve_bare(spec, &probe)) {
+        (void)snprintf(err, err_size, "%s",
+                       spec->error[0] ? spec->error :
+                       "Could not find the shell executable in System32, "
+                       "the Windows directory, or PATH.");
+        return 0;
+    }
+    return 1;
 }

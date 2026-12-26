@@ -9,6 +9,8 @@
 #include <commctrl.h>
 #include <stdio.h>
 #include <string.h>
+#include "admin_pty.h"
+#include "admin_shell.h"
 #include "test_framework.h"
 
 int _tf_failed = 0;
@@ -102,6 +104,19 @@ int test_ns_draw_key_win_buffer_is_one_step(void);
 int test_ns_check_win_check_state_round_trips(void);
 int test_ns_check_win_click_toggles_and_paints(void);
 int test_ns_check_win_null_and_destroy_are_safe(void);
+int test_ns_check_win_switch_keys(void);
+
+/* test_admin_pty_win.c */
+int test_admin_pty_win_runs_a_shell(void);
+int test_admin_pty_win_close_ends_the_helper(void);
+int test_admin_pty_win_refused(void);
+int test_admin_pty_win_bad_shell_before_the_prompt(void);
+int test_admin_pty_win_stranger_is_sent_off(void);
+int test_admin_pty_win_helper_checks_the_tab(void);
+int test_admin_pty_win_helper_refuses_another_exe(void);
+int test_admin_pty_win_passes_the_full_path(void);
+int test_admin_pty_win_keeps_every_line(void);
+int test_admin_pty_win_typing_at_the_end_keeps_the_tail(void);
 
 /* test_pw_reveal_win.c */
 int test_pw_reveal_win_press_shows_release_restores_mask(void);
@@ -640,6 +655,8 @@ static int run_ns_tip_tests(void)
 
 int main(int argc, char **argv)
 {
+    /* test_admin_pty_win.c runs this executable as the administrator helper. */
+    if (admin_shell_is_helper(argc, argv)) return admin_helper_run(argc, argv);
     if (argc >= 2 && strcmp(argv[1], KEY_DUMP_FLAG) == 0)
         return nspty_key_dump_main();
     if (argc >= 2 && strcmp(argv[1], MOUSE_PROBE_FLAG) == 0)
@@ -718,6 +735,17 @@ int main(int argc, char **argv)
     failed += test_ns_check_win_check_state_round_trips();
     failed += test_ns_check_win_click_toggles_and_paints();
     failed += test_ns_check_win_null_and_destroy_are_safe();
+    failed += test_ns_check_win_switch_keys();
+    failed += test_admin_pty_win_runs_a_shell();
+    failed += test_admin_pty_win_close_ends_the_helper();
+    failed += test_admin_pty_win_refused();
+    failed += test_admin_pty_win_bad_shell_before_the_prompt();
+    failed += test_admin_pty_win_stranger_is_sent_off();
+    failed += test_admin_pty_win_helper_checks_the_tab();
+    failed += test_admin_pty_win_helper_refuses_another_exe();
+    failed += test_admin_pty_win_passes_the_full_path();
+    failed += test_admin_pty_win_keeps_every_line();
+    failed += test_admin_pty_win_typing_at_the_end_keeps_the_tail();
     failed += test_pw_reveal_win_press_shows_release_restores_mask();
     failed += test_pw_reveal_win_text_caret_selection_unchanged();
     failed += test_pw_reveal_win_capture_lost_masks();

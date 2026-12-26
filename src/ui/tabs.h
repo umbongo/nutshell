@@ -45,6 +45,8 @@ void      tabs_set_connect_info(HWND hwnd, int index,
                                 unsigned long long connect_ms);
 void      tabs_set_logging(HWND hwnd, int index, int logging);
 int       tabs_get_logging(HWND hwnd, int index);
+/* The shield before the title: a local shell run as administrator. */
+void      tabs_set_admin(HWND hwnd, int index, int admin);
 void      tabs_set_ai_callback(HWND hwnd, TabAiCallback on_ai);
 void      tabs_set_status_click_callback(HWND hwnd, TabStatusClickCallback on_status_click);
 /* Show (default) or hide the AI button; hidden, it is not painted, hit,

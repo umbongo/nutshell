@@ -1258,6 +1258,7 @@ Config *config_load_report(const char *path, ConfigLoadReport *rep)
             if ((sv = json_obj_str(jp, "top_anchor"))) {
                 field_copy(pr->top_anchor, sizeof(pr->top_anchor), sv);
             }
+            pr->run_as_admin = json_obj_bool(jp, "run_as_admin", 0) ? 1 : 0;
             vec_push(&cfg->profiles, pr);
         }
     }
@@ -1599,6 +1600,8 @@ int config_save(const Config *cfg, const char *path)
         fputs(",\n", f);
         fputs("      \"top_anchor\": ", f);
         fprint_json_str(f, pr->top_anchor);
+        fprintf(f, ",\n      \"run_as_admin\": %s",
+                pr->run_as_admin ? "true" : "false");
         fputs("\n    }", f);
         if (i + 1u < n) {
             fputc(',', f);
@@ -1717,6 +1720,11 @@ Profile *config_find_profile_match(const Config *cfg, const Profile *key)
         }
     }
     return NULL;
+}
+
+int config_profile_as_admin(const Profile *p)
+{
+    return p && p->run_as_admin && strcmp(p->kind, "local") == 0;
 }
 
 int config_ensure_local_profile(Config *cfg)

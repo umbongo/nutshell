@@ -88,3 +88,11 @@ void tooltip_append_unanswered(char *buf, size_t n, unsigned long silent_ms)
     (void)snprintf(buf + len, n - len, "\nNo response from the server for %lu s",
                    silent_ms / 1000UL);
 }
+
+void tooltip_append_admin(char *buf, size_t n)
+{
+    if (!buf || n == 0) return;
+    size_t len = strlen(buf);
+    if (len >= n) return;
+    (void)snprintf(buf + len, n - len, "\nRuns as administrator");
+}

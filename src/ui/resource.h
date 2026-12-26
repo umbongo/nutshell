@@ -1,8 +1,8 @@
 #ifndef NUTSHELL_RESOURCE_H
 #define NUTSHELL_RESOURCE_H
 
-#define APP_VERSION        "1.3.51"
-#define APP_VERSION_BINARY  1,3,51,0
+#define APP_VERSION        "1.3.52"
+#define APP_VERSION_BINARY  1,3,52,0
 
 #define IDI_APPICON         100
 #define IDD_SESSION_MANAGER 101
@@ -78,6 +78,9 @@
 #define IDC_STATIC_PASS     1029
 #define IDC_STATIC_ANCHOR   1030  /* Resize: top-anchor mode (SSH only) */
 #define IDC_COMBO_ANCHOR    1031
+#define IDC_STATIC_RUN_AS   1032  /* Run as: Normal or Administrator (local shell only) */
+#define IDC_RUN_NORMAL      1033
+#define IDC_RUN_ADMIN       1034
 
 /* Inline command approval buttons (in chat_listview → WM_COMMAND to chat panel) */
 #define IDC_CMD_APPROVE_BASE 3000  /* 3000..3015 for up to 16 commands */

@@ -4207,3 +4207,84 @@ int test_config_saved_session_manager_off_stays_off(void)
     remove(TMP_CFG);
     TEST_END();
 }
+
+/* ---- run_as_admin: a local shell that runs as administrator -------------- */
+
+int test_config_profile_admin_default_off(void)
+{
+    TEST_BEGIN();
+    Profile *p = config_profile_new();
+    ASSERT_NOT_NULL(p);
+    ASSERT_EQ(p->run_as_admin, 0);
+    config_profile_free(p);
+    TEST_END();
+}
+
+int test_config_profile_admin_roundtrip(void)
+{
+    TEST_BEGIN();
+    Config *orig = config_new_default();
+    ASSERT_NOT_NULL(orig);
+    for (int i = 0; i < 2; i++) {
+        Profile *p = config_profile_new();
+        (void)snprintf(p->name, sizeof(p->name), "%s", i ? "Admin" : "Plain");
+        (void)snprintf(p->kind, sizeof(p->kind), "%s", "local");
+        p->run_as_admin = i;
+        vec_push(&orig->profiles, p);
+    }
+    ASSERT_EQ(config_save(orig, TMP_CFG), 0);
+    config_free(orig);
+    /* Twice: what was loaded is saved and loaded again. */
+    for (int round = 0; round < 2; round++) {
+        Config *c = config_load(TMP_CFG);
+        ASSERT_NOT_NULL(c);
+        ASSERT_EQ(vec_size(&c->profiles), (size_t)2);
+        for (size_t i = 0; i < 2u; i++) {
+            Profile *lp = (Profile *)vec_get(&c->profiles, i);
+            ASSERT_NOT_NULL(lp);
+            ASSERT_EQ(lp->run_as_admin, (int)i);
+            ASSERT_EQ(config_profile_as_admin(lp), (int)i);
+        }
+        ASSERT_EQ(config_save(c, TMP_CFG), 0);
+        config_free(c);
+    }
+    remove(TMP_CFG);
+    TEST_END();
+}
+
+int test_config_profile_admin_missing_or_bad_is_off(void)
+{
+    TEST_BEGIN();
+    static const char *const k_tail[] = {
+        "", ", \"run_as_admin\": \"yes\"", ", \"run_as_admin\": 1", ", \"run_as_admin\": null"
+    };
+    for (size_t i = 0; i < sizeof(k_tail) / sizeof(k_tail[0]); i++) {
+        char text[256];
+        (void)snprintf(text, sizeof(text), "{\"settings\": {}, \"profiles\": ["
+                       "{\"name\": \"A\", \"kind\": \"local\"%s}]}", k_tail[i]);
+        ASSERT_TRUE(cfg_write_text(text));
+        Config *c = config_load(TMP_CFG);
+        ASSERT_NOT_NULL(c);
+        ASSERT_EQ(((Profile *)vec_get(&c->profiles, 0u))->run_as_admin, 0);
+        config_free(c);
+    }
+    remove(TMP_CFG);
+    TEST_END();
+}
+
+/* Only a local shell can run as administrator, whatever the file says. */
+int test_config_profile_admin_only_for_local(void)
+{
+    TEST_BEGIN();
+    Profile *p = config_profile_new();
+    ASSERT_NOT_NULL(p);
+    p->run_as_admin = 1;
+    ASSERT_EQ(config_profile_as_admin(p), 0);   /* kind "ssh" */
+    (void)snprintf(p->kind, sizeof(p->kind), "%s", "telnet");
+    ASSERT_EQ(config_profile_as_admin(p), 0);
+    (void)snprintf(p->kind, sizeof(p->kind), "%s", "local");
+    ASSERT_EQ(config_profile_as_admin(p), 1);
+    ASSERT_EQ(config_profile_as_admin(NULL), 0);
+    config_profile_free(p);
+    TEST_END();
+}

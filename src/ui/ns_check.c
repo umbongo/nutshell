@@ -8,6 +8,7 @@
 #include "dpi_util.h"
 #include "ns_check_geom.h"
 #include "ns_draw.h"
+#include "ns_key.h"
 #include "ns_hover.h"
 #include "ns_scale.h"
 #include "ns_tokens.h"
@@ -20,6 +21,8 @@
 typedef struct {
     NsHover hover;
     int     tracking;   /* a TrackMouseEvent(TME_LEAVE) is pending */
+    int     is_key;     /* ns_check_attach_key */
+    NsIconId icon;      /* its icon */
 } NsCheck;
 
 /* Repaint now, so whatever the native control painted for a state change is
@@ -27,6 +30,57 @@ typedef struct {
 static void redraw_now(HWND hwnd)
 {
     RedrawWindow(hwnd, NULL, NULL, RDW_INVALIDATE | RDW_UPDATENOW);
+}
+
+/* The control's text in `font`, and its width on `dc`. */
+static int label_text(HWND hwnd, HDC dc, WCHAR *text, int cap, int *width)
+{
+    const int n = GetWindowTextW(hwnd, text, cap);
+    SIZE sz = { 0, 0 };
+    if (n > 0) GetTextExtentPoint32W(dc, text, n, &sz);
+    *width = (int)sz.cx;
+    return n;
+}
+
+/* One key of a switch: icon and label, centred together on the face. */
+static void paint_key(HWND hwnd, HDC dc, const RECT *rc, const NsCheck *nc, int checked,
+                      int hot, int pressed, int focused, const ThemeTokens *tk, int dpi)
+{
+    const ThemeSurface *surface = checked ? &tk->accent : &tk->raised;
+    const NsKeyState state = !IsWindowEnabled(hwnd) ? NS_KEY_DISABLED
+                           : checked ? NS_KEY_LATCHED
+                           : pressed ? NS_KEY_PRESSED
+                           : hot     ? NS_KEY_HOVER : NS_KEY_REST;
+    ns_draw_key(dc, rc, tk, surface, NS_KEY_KIND_TEXT, tk->bg_primary.base, state,
+                focused, NULL, NULL, dpi);
+
+    NsKeyColours c;
+    if (state == NS_KEY_DISABLED) ns_key_disabled_colours(tk, &c);
+    else ns_key_colours(surface, tk->bg_primary.base, tk->is_dark, state, &c);
+    const NsRect local = { 0, 0, rc->right - rc->left, rc->bottom - rc->top };
+    NsKeyGeom geo;
+    ns_key_geom(local, dpi, state, &geo);
+
+    HFONT font = (HFONT)SendMessage(hwnd, WM_GETFONT, 0, 0);
+    HGDIOBJ old_font = font ? SelectObject(dc, font) : NULL;
+    WCHAR text[64];
+    int text_w = 0;
+    const int n = label_text(hwnd, dc, text, (int)(sizeof text / sizeof text[0]), &text_w);
+    int side = ns_scale(SZ_ICON, dpi);
+    if (side > geo.face.h) side = geo.face.h;
+    const int gap = ns_scale(6, dpi);
+    int x = rc->left + geo.face.x + (geo.face.w - side - gap - text_w) / 2;
+    if (x < rc->left + geo.face.x + gap) x = rc->left + geo.face.x + gap;
+    const int y = rc->top + geo.face.y;
+    RECT ic = { x, y + (geo.face.h - side) / 2, x + side, y + (geo.face.h - side) / 2 + side };
+    ns_icon_draw(dc, nc->icon, &ic, theme_cr(c.label), (UINT)dpi);
+    RECT tr = { ic.right + gap, y, rc->left + geo.face.x + geo.face.w, y + geo.face.h };
+    SetBkMode(dc, TRANSPARENT);
+    SetTextColor(dc, theme_cr(c.label));
+    if (n > 0)
+        DrawTextW(dc, text, n, &tr,
+                  DT_SINGLELINE | DT_VCENTER | DT_LEFT | DT_NOPREFIX | DT_END_ELLIPSIS);
+    if (old_font) SelectObject(dc, old_font);
 }
 
 static void paint(HWND hwnd, HDC target, const NsCheck *nc)
@@ -61,6 +115,15 @@ static void paint(HWND hwnd, HDC target, const NsCheck *nc)
               ns_hover_state_for(&nc->hover, NS_CHECK_HOT_ID) != 0;
     int focused = enabled && GetFocus() == hwnd &&
                   !(SendMessage(hwnd, WM_QUERYUISTATE, 0, 0) & UISF_HIDEFOCUS);
+
+    if (nc->is_key) {
+        paint_key(hwnd, dc, &rc, nc, checked, hot, pressed, focused, tk, dpi);
+        BitBlt(target, 0, 0, w, h, dc, 0, 0, SRCCOPY);
+        SelectObject(dc, old_bmp);
+        DeleteObject(bmp);
+        DeleteDC(dc);
+        return;
+    }
 
     NsCheckLayout L;
     ns_check_layout(w, h, dpi, &L);
@@ -173,7 +236,7 @@ static LRESULT CALLBACK check_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp,
     return DefSubclassProc(hwnd, msg, wp, lp);
 }
 
-void ns_check_attach(HWND chk)
+static void attach(HWND chk, int is_key, NsIconId icon)
 {
     if (!chk) return;
     DWORD_PTR existing = 0;
@@ -182,12 +245,18 @@ void ns_check_attach(HWND chk)
     NsCheck *nc = (NsCheck *)calloc(1, sizeof *nc);
     if (!nc) return;
     ns_hover_init(&nc->hover);
+    nc->is_key = is_key;
+    nc->icon = icon;
     if (!SetWindowSubclass(chk, check_proc, NS_CHECK_SUBCLASS_ID,
                            (DWORD_PTR)nc))
         free(nc);
     else
         InvalidateRect(chk, NULL, FALSE);
 }
+
+void ns_check_attach(HWND chk) { attach(chk, 0, NS_ICON_USER); }
+
+void ns_check_attach_key(HWND radio, NsIconId icon) { attach(radio, 1, icon); }
 
 int ns_check_is_attached(HWND chk)
 {

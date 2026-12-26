@@ -27,6 +27,7 @@ typedef struct {
     char               host[128];
     unsigned long long connect_ms;    /* millisecond timestamp at connect; 0 = not set */
     int                logging;       /* 1 = session logging active */
+    int                admin;         /* 1 = a local shell run as administrator (the shield) */
     size_t             stalled_bytes; /* queued bytes the server is not accepting; 0 = not stalled */
     unsigned long      unanswered_ms; /* ms the server has not answered input (warning shown); 0 = not shown */
 } TabEntry;
@@ -78,6 +79,9 @@ void      tabmgr_set_connect_info(TabManager *m, int index,
                                    unsigned long long connect_ms);
 void      tabmgr_set_logging   (TabManager *m, int index, int logging);
 int       tabmgr_get_logging   (const TabManager *m, int index);
+/* The administrator shield: what the tab is, whatever its status. */
+void      tabmgr_set_admin     (TabManager *m, int index, int admin);
+int       tabmgr_get_admin     (const TabManager *m, int index);
 
 /* Where the tab strip's fixed buttons sit, in client x, at `dpi`. The one
  * geometry that layout, hit-testing, hover, paint, click and the tooltip all

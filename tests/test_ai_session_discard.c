@@ -101,3 +101,50 @@ int test_ai_session_discard_twice_is_safe(void)
     cmd_batch_set_free(&s.batches);
     TEST_END();
 }
+
+/* ---- ai_session_seed_policy ------------------------------------------------ */
+
+int test_ai_session_seed_policy_default(void)
+{
+    TEST_BEGIN();
+    AiSessionState s;
+    fill_state(&s);
+    s.policy_seeded = 0;
+    CmdPolicy def = cmd_policy_default();
+    def.allowed = CMD_WRITE;
+    cmd_policy_set_auto(&def, 1);
+    ai_session_seed_policy(&s, def);
+    ASSERT_EQ((int)s.policy.allowed, (int)CMD_WRITE);
+    ASSERT_EQ(cmd_policy_auto_on(s.policy), 1);
+    ASSERT_EQ(s.policy_seeded, 1);
+    /* Seeded once: a later default does not touch it. */
+    ai_session_seed_policy(&s, cmd_policy_default());
+    ASSERT_EQ(cmd_policy_auto_on(s.policy), 1);
+    ai_session_seed_policy(NULL, def);
+    ai_session_discard(&s);
+    TEST_END();
+}
+
+/* An administrator tab starts with Auto-approve off, and does so again after
+ * the assistant was switched off and on. */
+int test_ai_session_seed_policy_admin_is_attended(void)
+{
+    TEST_BEGIN();
+    AiSessionState s;
+    fill_state(&s);
+    s.policy_seeded = 0;
+    s.admin_shell = 1;
+    CmdPolicy def = cmd_policy_default();
+    def.allowed = CMD_WRITE;
+    cmd_policy_set_auto(&def, 1);
+    ai_session_seed_policy(&s, def);
+    ASSERT_EQ((int)s.policy.allowed, (int)CMD_WRITE);
+    ASSERT_EQ(cmd_policy_auto_on(s.policy), 0);
+    ai_session_discard(&s);
+    ASSERT_EQ(s.admin_shell, 1);
+    ASSERT_EQ(s.policy_seeded, 0);
+    ai_session_seed_policy(&s, def);
+    ASSERT_EQ(cmd_policy_auto_on(s.policy), 0);
+    ai_session_discard(&s);
+    TEST_END();
+}

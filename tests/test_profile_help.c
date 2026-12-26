@@ -171,7 +171,10 @@ int test_profile_help_every_editable_field_is_mapped(void) {
             int is_field = strncmp(line, "EDITTEXT", 8) == 0 ||
                            strncmp(line, "COMBOBOX", 8) == 0;
             int is_browse = strstr(line, "IDC_BTN_BROWSE_KEY") != NULL;
-            if (is_field || is_browse) {
+            /* The two Run as keys are one field: the group starts at the first. */
+            int is_radio = strstr(line, "BS_AUTORADIOBUTTON") != NULL &&
+                           strstr(line, "WS_GROUP") != NULL;
+            if (is_field || is_browse || is_radio) {
                 char id[64] = {0};
                 const char *p = strstr(line, "IDC_");
                 size_t k = 0;
@@ -190,9 +193,23 @@ int test_profile_help_every_editable_field_is_mapped(void) {
         }
     }
     /* Type, Name, Host, Port, User, Auth, Platform, Password, Key,
-     * Browse, Shell, Resize, AI notes: one per help entry. */
+     * Browse, Run as, Shell, Resize, AI notes: one per help entry. */
     ASSERT_EQ(editable, (int)PH_COUNT);
     free(rc);
     free(src);
+    TEST_END();
+}
+
+int test_profile_help_run_as_text(void) {
+    TEST_BEGIN();
+    const ProfileHelp *e = profile_help_get((int)PH_RUN_AS);
+    ASSERT_NOT_NULL(e);
+    if (!e) { TEST_END(); }
+    ASSERT_STR_EQ(e->label, "Run as");
+    ASSERT_STR_EQ(e->text,
+        "Normal runs the shell with your usual rights. Administrator runs it "
+        "with full rights to this PC: Windows asks for your permission each "
+        "time the session opens or reconnects. The choice is saved with the "
+        "session, and only this shell gets the rights, not all of Nutshell.");
     TEST_END();
 }

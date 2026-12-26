@@ -57,6 +57,7 @@ typedef struct {
 #define AI_NOTES_MAX 2560
 #endif
     char ai_notes[AI_NOTES_MAX]; // Per-session notes for AI context
+    int run_as_admin;     // Local shell only: 1 = run it as administrator (config_profile_as_admin())
 } Profile;
 
 #endif

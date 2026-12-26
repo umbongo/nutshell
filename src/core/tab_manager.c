@@ -171,6 +171,18 @@ int tabmgr_get_logging(const TabManager *m, int index)
     return m->tabs[index].logging;
 }
 
+void tabmgr_set_admin(TabManager *m, int index, int admin)
+{
+    if (index < 0 || index >= m->count) return;
+    m->tabs[index].admin = admin ? 1 : 0;
+}
+
+int tabmgr_get_admin(const TabManager *m, int index)
+{
+    if (index < 0 || index >= m->count) return 0;
+    return m->tabs[index].admin;
+}
+
 /* ---- Button tooltip text (pure layout, no Win32 dependency) -------------- */
 #define BTN_BASE  24
 #define GAP_BASE  2

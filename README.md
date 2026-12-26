@@ -2,7 +2,7 @@
 
 # Nutshell SSH
 
-**Version**: v1.3.51 \
+**Version**: v1.3.52 \
 **Author**: Thomas Sulkiewicz
 
 ## Overview
@@ -67,7 +67,7 @@ Open the **Session Manager** with **Ctrl+Shift+T** or by clicking the **+** area
 
 | Field | Description |
 |-------|-------------|
-| **Type** | **SSH** (the default), **Telnet** or **Local shell**. Telnet shows Host, Port (23), User, Password and Platform — see [Telnet](#telnet). Local hides Host, Port, User and Auth and shows **Shell command** instead — see [Local shell](#local-shell) |
+| **Type** | **SSH** (the default), **Telnet** or **Local shell**. Telnet shows Host, Port (23), User, Password and Platform — see [Telnet](#telnet). Local hides Host, Port, User and Auth and shows **Run as** and **Shell command** instead — see [Local shell](#local-shell) |
 | **Name** | Optional friendly label (shown in the tab and tooltips) |
 | **Host** | Hostname or IP address |
 | **Port** | SSH port (default: 22); telnet's default is 23 |
@@ -77,6 +77,7 @@ Open the **Session Manager** with **Ctrl+Shift+T** or by clicking the **+** area
 | **Resize** | SSH only: which line of the screen stays put when the window is resized. **Auto-detect** (the default) keeps the top line when the server says it is OpenSSH for Windows and the bottom line otherwise; **Off** keeps the bottom line, as before; **On** always keeps the top line. Local shells always keep the top line, Telnet the bottom |
 | **Password / Key Path** | Password for password auth, or path to private key file for key auth |
 | **Passphrase** | Passphrase for encrypted SSH keys (shown when auth type is Key) |
+| **Run as** | Local sessions only: **Normal** or **Administrator**. Saved with the session — see [Running it as administrator](#running-it-as-administrator) |
 | **Shell command** | Local sessions only: the command line to run, blank for automatic detection |
 | **AI Notes** | Per-session context notes sent to the AI assistant (optional) |
 
@@ -444,6 +445,7 @@ Passwords, passphrases and keys are never logged, and neither are keystrokes or 
   - The AI provider receives the last N terminal lines (the **Max terminal lines** setting) and anything the assistant reads: the debug log, fetched pages and, with **Commands as tool calls** On, the output of every command it runs (up to 16 KiB each). Keep secrets off the screen while AI Assist is in use.
   - With **Permit web fetch** on, the model can contact any public web address and send it text from the session. A fetch runs unasked only with Auto-approve on at Unknown or above, in the tab you are looking at and within the automatic-tool-round cap (Settings > AI assistant > Behaviour, default 3); otherwise (Auto-approve off or at Read, a background tab, or past the cap) it waits for your click on a card. The query string is one channel for that text, and the card row hides it, but the path and a subdomain carry data too: reading the card, and **Details** for the address (non-ASCII and control characters escaped, a very long one cut with `…`), is the check, not the row's shape. Addresses that are local or private (loopback, link-local and private ranges, IPv4 and IPv6) are refused; the shared range 100.64.0.0/10 and multicast are not. The address check resolves the name itself, so a DNS answer that changes between that check and WinHTTP's own lookup (rebinding), or a configured proxy that resolves on its own, is not caught.
   - A local shell runs with your Windows privileges, and so does anything the assistant runs in it.
+  - A local shell set to **Administrator** runs with full administrator rights, but Nutshell's own window does not. Another program running under your account can send keys to that window, and so to the administrator shell. `sudo` for Windows has the same limit. Close the tab when you are done. Such a program could also replace a `nutshell.exe` kept in a folder it can write to, before you next say Yes; a folder only administrators can change prevents that.
   - `nutshell.config` kept in a shared folder exposes its non-secret fields (hosts, usernames, settings) to everyone who can read it. The secrets stay DPAPI-locked.
 
 ### Keyboard Shortcuts
@@ -608,6 +610,25 @@ would run instead of the real one. If the name can't be found there, the
 session refuses to start rather than guess. A command that already names a
 path (custom or one of the detected entries above) is unaffected.
 
+### Running it as administrator
+
+In the Session Manager, set **Run as** to **Administrator** and press Save. The
+setting stays with the session, however you open it: a double-click, `-sn`,
+connecting at startup or a reconnect. Such a session has a shield and the word
+**Admin** in the session list, and a shield on its tab.
+
+- Windows asks for permission each time the tab opens or reconnects. It names
+  `nutshell.exe`, with an unknown publisher because the exe is not signed. "Show
+  more details" shows the program it will run. After **No** the tab says so; click its
+  status dot to try again.
+- Only that shell is raised. Nutshell and its other tabs keep normal rights. A
+  second `nutshell.exe` runs in Task Manager for as long as the tab is open.
+- When Nutshell itself was started as administrator, Windows does not ask, and
+  every local shell has administrator rights, also one set to Normal. Their tabs
+  all have the shield.
+- **Auto-approve** starts off in such a tab, whatever the default in
+  Settings is. You can still turn it on for that tab.
+
 ### Safety
 
 The AI assistant drives a local session exactly as it drives an SSH one, and
@@ -619,7 +640,7 @@ way; set them with that in mind.
 
 The profile's `kind` and `shell` keys are new in v1.2.1. Opening the same
 `nutshell.config` with v1.1.x or earlier and saving will **drop them**, which
-turns a local profile back into an empty SSH one. A telnet profile becomes an SSH profile the same way. Keep a copy of the config
+turns a local profile back into an empty SSH one. Versions before v1.3.52 drop `run_as_admin` the same way, so an administrator session goes back to Normal. A telnet profile becomes an SSH profile the same way. Keep a copy of the config
 if you need to move between versions.
 
 ## Telnet
@@ -763,6 +784,7 @@ Selected files by area, not a full listing.
 │   │   ├── json_validate.c/.h         #   JSON string escaping for AI request bodies
 │   │   ├── key_encode.c/.h            #   Keystroke to xterm byte sequences
 │   │   ├── local_shell.c/.h           #   Local shell resolver and command line (pure; probes injected)
+│   │   ├── admin_shell.c/.h           #   Administrator shell: helper command line and pipe frames (pure)
 │   │   ├── log_format.c/.h            #   Log filename formatting (strftime)
 │   │   ├── markdown.h                 #   Header-only markdown line classifier and inline parser
 │   │   ├── md_table.c/.h              #   Markdown table parsing/column layout (pure; src/ui/md_render.c paints them)
@@ -832,6 +854,7 @@ Selected files by area, not a full listing.
 │       ├── clipboard.c/.h            #   Clipboard text and image access
 │       ├── cmd_detail_dlg.c/.h       #   Command Details dialog for approval cards
 │       ├── local_pty.c/.h            #   ConPTY backend for local shells
+│       ├── admin_pty.c/.h            #   Administrator local shell: the raised helper and its pipe
 │       ├── pw_prompt.c/.h            #   Modal password and keyboard-interactive prompt
 │       ├── pw_reveal.c/.h            #   Hold-to-reveal eye on password fields
 │       ├── telnet_io.c/.h            #   Telnet socket backend

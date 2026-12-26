@@ -9,6 +9,7 @@
 #include "term.h"
 #include "conpty_anchor.h"
 #include "session_io.h"
+#include "admin_pty.h"
 #include "pty_resize_throttle.h"
 #include "tabs.h"
 #include "xmalloc.h"
@@ -208,6 +209,7 @@ typedef struct Session {
     ConnState       conn_state;
     struct ConnJob *conn_job;      /* the attempt in flight, or NULL; this
                                      * session holds the UI's reference */
+    AdminPty       *admin_start;   /* an administrator shell not yet running, or NULL */
     Profile         conn_profile;  /* the profile; the thread gets a copy */
     char            conn_error[512]; /* last connection error (UI thread only) */
     ULONGLONG       conn_start_ms;
@@ -1373,6 +1375,7 @@ static Session *create_session(int rows, int cols) {
     s->session_log = NULL;
     s->conn_state = CONN_IDLE;
     s->conn_job = NULL;
+    s->admin_start = NULL;
     s->conn_error[0] = '\0';
     s->conn_start_ms = 0;
     s->conn_dots = 0;
@@ -1516,6 +1519,10 @@ static void free_session(Session *s) {
             conn_job_release(s->conn_job);
             s->conn_job = NULL;
         }
+        if (s->admin_start) {
+            admin_pty_close(s->admin_start);
+            s->admin_start = NULL;
+        }
         mouse_release_all(GetParent(g_hwndTabs), s);   /* before the transport goes */
         session_close_io(s);
         if (s->session_log) fclose(s->session_log);
@@ -1583,7 +1590,7 @@ static void on_tab_close(int index, void *user_data) {
     Session *s = (Session *)user_data;
     key_oneshot_clear();
 
-    if (s->conn_state == CONN_CONNECTING) {
+    if (s->conn_state == CONN_CONNECTING && !s->admin_start) {
         (void)notice_dlg_msg(GetParent(g_hwndTabs), NOTICE_MSG_CLOSE_CONNECTING,
                              NULL, g_theme);
         return;
@@ -1807,100 +1814,49 @@ static void ai_panel_attach(Session *s)
                            (s && s->shell_name[0]) ? s->shell_name : NULL);
 }
 
-/* Resolve the shell, spawn it and publish the transport on `s`. Everything
- * happens on the UI thread: there is no handshake and no authentication to
- * wait for, so the connection thread the SSH path needs would only add a
- * round trip. Returns 1 when the shell is running, 0 when it is not (the
- * reason is already in the terminal and the tab is DISCONNECTED).
- *
- * `tidx` is the session's tab index, or -1 if it has none. */
-static int start_local_shell(HWND hwnd, Session *s, int tidx)
+/* Reopen the AI panel that was closed for the first session -- the SSH path
+ * does this in WM_CONN_DONE, which a local session never reaches. */
+static void ai_panel_reopen_if_due(const Session *s)
 {
-    if (!s) return 0;
-
-    LocalShellProbe probe;
-    local_shell_fill_probe(&probe);
-
-    /* LocalShellSpec carries a full PATH, so it is too big for the stack of
-     * a thread with the Windows default reserve; the UI thread has room, but
-     * the heap keeps it honest either way. */
-    LocalShellSpec *spec = (LocalShellSpec *)calloc(1u, sizeof(*spec));
-    if (!spec) {
-        term_say(s->term, "\r\nOut of memory starting the local shell.\r\n", 43);
-        if (tidx >= 0) tabs_set_status(g_hwndTabs, tidx, TAB_DISCONNECTED);
-        return 0;
+    if (g_ai_reopen_after_connect && s == g_active_session) {
+        g_ai_reopen_after_connect = 0;
+        on_ai_clicked();
     }
+}
 
-    LocalShellKind kind = local_shell_resolve(s->conn_profile.shell, &probe, spec);
+/* The shell did not start: say why in the tab, which is DISCONNECTED now. */
+static void local_shell_failed(Session *s, int tidx, const char *why)
+{
+    if (!why || !why[0]) why = "Could not start the local shell.";
+    DLOG(DLOG_SHELL, DLOG_WARN, s->log_id, "shell.start_failed", "reason=%s", why);
+    char msg[700];
+    int n = snprintf(msg, sizeof(msg), "\r\n%s\r\n", why);
+    if (n > 0) term_say(s->term, msg, strlen(msg));
+    if (tidx >= 0) tabs_set_status(g_hwndTabs, tidx, TAB_DISCONNECTED);
+}
 
-    char err[512];
-    err[0] = '\0';
-    LocalPty *pty = NULL;
-    if (kind != SHELL_NONE) {
-        /* Security: a bare custom executable name ("powershell.exe", no
-         * path) must never be handed to CreateProcess as-is -- its own
-         * search would try the exe's folder and the current directory
-         * before System32. Resolve it ourselves first, against System32,
-         * the Windows directory and absolute PATH entries only; refuse to
-         * launch anything CreateProcess itself would have had to search
-         * CWD or the exe's own directory to find (also covers a relative
-         * custom path, or an unquoted absolute one whose split point
-         * between path and arguments can't be told apart -- see
-         * local_shell_resolve_bare()'s own doc comment). spec->error
-         * already names which of those it was; fall back to the bare-name
-         * wording only on the (unreachable in practice) chance it's empty. */
-        if (!local_shell_resolve_bare(spec, &probe)) {
-            (void)snprintf(err, sizeof(err), "%s",
-                           spec->error[0] ? spec->error :
-                           "Could not find the shell executable in System32, "
-                           "the Windows directory, or PATH.");
-        } else {
-            int cols = (s->term && s->term->cols > 0) ? s->term->cols : 80;
-            int rows = (s->term && s->term->rows > 0) ? s->term->rows : 24;
-            pty = local_pty_open_ex(spec, cols, rows, s->log_id, 0ul,
-                                    err, sizeof(err));
-        }
-    } else {
-        (void)snprintf(err, sizeof(err), "%s",
-                       spec->error[0] ? spec->error : LOCAL_SHELL_NONE_MESSAGE);
-    }
-
-    if (!pty) {
-        DLOG(DLOG_SHELL, DLOG_WARN, s->log_id, "shell.start_failed", "reason=%s",
-             err[0] ? err : "unknown");
-        char msg[600];
-        int n = snprintf(msg, sizeof(msg), "\r\n%s\r\n",
-                         err[0] ? err : "Could not start the local shell.");
-        if (n > 0) term_say(s->term, msg, strlen(msg));
-        if (tidx >= 0) tabs_set_status(g_hwndTabs, tidx, TAB_DISCONNECTED);
-        free(spec);
-        return 0;
-    }
-
-    {
-        /* session_io_local() only has the pty handle, not this Session --
-         * fill in the keystroke-tick pointer the AI dispatcher's no-prefix
-         * safety check reads (SessionIo.last_input_tick,
-         * src/term/session_io.h) on the local copy, then publish s->io in
-         * one assignment rather than two, same as the SSH connect path.
-         * Points at last_term_input_tick, not last_user_input_tick: only
-         * a keystroke/paste actually written to this terminal may hold
-         * the dispatcher back, not AI-panel typing or wheel scrolling. */
-        SessionIo io = session_io_local(pty);
-        io.last_input_tick = &s->last_term_input_tick;
-        s->io = io;
-        prt_init(&s->resize_thr);   /* a new transport starts a fresh throttle */
-        session_input_stall_reset(s);
-    }
+/* A shell runs behind `io`: publish it on `s` and show the tab connected.
+ * `name` is local_shell_spec_name()'s, `lock` local_shell_platform_lock()'s. */
+static void local_shell_running(HWND hwnd, Session *s, int tidx, SessionIo io,
+                                const char *name, int lock)
+{
+    /* The constructors only have the transport, not this Session -- fill in
+     * the keystroke-tick pointer the AI dispatcher's no-prefix safety check
+     * reads (SessionIo.last_input_tick, src/term/session_io.h) on the local
+     * copy, then publish s->io in one assignment rather than two, same as the
+     * SSH connect path. Points at last_term_input_tick, not
+     * last_user_input_tick: only a keystroke/paste actually written to this
+     * terminal may hold the dispatcher back, not AI-panel typing or wheel
+     * scrolling. */
+    io.last_input_tick = &s->last_term_input_tick;
+    s->io = io;
+    prt_init(&s->resize_thr);   /* a new transport starts a fresh throttle */
+    session_input_stall_reset(s);
 
     /* The shell's name, for the AI system prompt (spec section 6). A custom
      * powershell/pwsh command is named "PowerShell", so the model does not
      * write bash at it; the kind (and so the platform scan) is unchanged. */
-    {
-        const char *name = local_shell_spec_name(spec);
-        (void)snprintf(s->shell_name, sizeof(s->shell_name), "%s",
-                       name ? name : "");
-    }
+    (void)snprintf(s->shell_name, sizeof(s->shell_name), "%s", name ? name : "");
 
     /* Platform. An explicit profile setting always wins (on_session_connect
      * already locked it). Otherwise a known POSIX-ish shell pins Linux with
@@ -1914,18 +1870,12 @@ static int start_local_shell(HWND hwnd, Session *s, int tidx)
      * shells is locked the same strict way (H3): it could be anything, so
      * it never gets the looser auto-scan by default either.
      *
-     * H3: this reads spec->kind, not the local `kind` captured above from
-     * local_shell_resolve() -- local_shell_resolve_bare() (already called,
-     * a few lines up) may have reclassified spec->kind since then (a custom
-     * command whose executable turned out to be, or turned out to name, an
-     * already-detected or positively-recognised shell -- see
-     * local_shell.c's reclassify_if_known_shell()/reclassify_by_base_name(),
-     * M2), and it is that corrected kind the lock must act on. Using the
-     * stale `kind` here let a custom command pointing at PowerShell or cmd
-     * keep whichever ruleset the profile-level check above left it on --
-     * usually `auto` -- rather than ever getting this strict lock. */
+     * H3: `lock` comes from the spec after local_shell_resolve_bare(), which may
+     * have reclassified a custom command whose executable turned out to be, or
+     * to name, a known shell (local_shell.c, M2). The kind from before that let a
+     * custom command pointing at PowerShell or cmd keep the profile's ruleset,
+     * usually `auto`, rather than ever getting this strict lock. */
     if (!s->platform_locked) {
-        LocalShellPlatformLock lock = local_shell_platform_lock(spec);
         if (lock == LOCAL_SHELL_LOCK_LINUX) {
             s->ai_state.platform  = (int)CMD_PLATFORM_LINUX;
             s->platform_locked    = 1;
@@ -1938,8 +1888,8 @@ static int start_local_shell(HWND hwnd, Session *s, int tidx)
     }
 
     DLOG(DLOG_SHELL, DLOG_INFO, s->log_id, "shell.resolve",
-         "shell=%s kind=%d platform_locked=%d profile=%s",
-         s->shell_name[0] ? s->shell_name : "-", (int)spec->kind, s->platform_locked,
+         "shell=%s admin=%d platform_locked=%d profile=%s",
+         s->shell_name[0] ? s->shell_name : "-", s->ai_state.admin_shell, s->platform_locked,
          s->conn_profile.name[0] ? s->conn_profile.name : "-");
 
     DWORD tick_now = GetTickCount();
@@ -1969,8 +1919,97 @@ static int start_local_shell(HWND hwnd, Session *s, int tidx)
     if (s == g_active_session) ai_panel_attach(s);
 
     sync_session_grid(hwnd, s);
+}
+
+/* An administrator shell (spec 2026-12-26): Windows asks for permission first,
+ * so the tab is connecting and admin_shell_step() picks up the result. */
+static void start_admin_shell(HWND hwnd, Session *s, int tidx)
+{
+    char err[512];
+    const AdminPtyOpts o = {
+        .owner = hwnd, .shell = s->conn_profile.shell, .log_id = s->log_id,
+        .cols = s->term ? s->term->cols : 0, .rows = s->term ? s->term->rows : 0,
+    };
+    s->admin_start = admin_pty_start(&o, err, sizeof(err));
+    if (!s->admin_start) {
+        local_shell_failed(s, tidx, err);
+        return;
+    }
+    term_say(s->term, "Waiting for permission from Windows", 35);   /* dots follow */
+    s->conn_state    = CONN_CONNECTING;
+    s->conn_start_ms = GetTickCount64();
+    s->conn_dots     = 0;
+    if (tidx >= 0) tabs_set_status(g_hwndTabs, tidx, TAB_CONNECTING);
+}
+
+/* The poll tick of a tab whose administrator shell is starting. */
+static void admin_shell_step(HWND hwnd, Session *s)
+{
+    AdminPty *p = s->admin_start;
+    const AdminPtyState st = admin_pty_state(p);
+    if (st == ADMIN_PTY_STARTING) return;
+    const int tidx = tabs_find(g_hwndTabs, s);
+    s->admin_start = NULL;
+    s->conn_state = CONN_IDLE;
+    if (st == ADMIN_PTY_FAILED) {
+        char why[600];
+        (void)snprintf(why, sizeof(why), "%s\r\nClick the tab's status dot to try again.",
+                       admin_pty_error(p));
+        admin_pty_close(p);
+        local_shell_failed(s, tidx, why);
+    } else {
+        local_shell_running(hwnd, s, tidx, session_io_admin(p), admin_pty_shell_name(p),
+                            admin_pty_platform_lock(p));
+        /* The window may have changed size while Windows was asking. */
+        (void)s->io.resize(s->io.ctx, s->term->cols, s->term->rows);
+        ai_panel_reopen_if_due(s);
+    }
+    update_scrollbar(hwnd);
+    force_full_terminal_repaint(hwnd, s->term);
+}
+
+/* Resolve the shell, spawn it and publish the transport on `s`. Everything
+ * happens on the UI thread: there is no handshake and no authentication to
+ * wait for, so the connection thread the SSH path needs would only add a
+ * round trip. Returns 1 when the shell is running, 0 when it is not (yet: an
+ * administrator shell is starting, or the reason is already in the terminal and
+ * the tab is DISCONNECTED).
+ *
+ * `tidx` is the session's tab index, or -1 if it has none. */
+static int start_local_shell(HWND hwnd, Session *s, int tidx)
+{
+    if (!s) return 0;
+
+    /* With the rights already here there is nothing to ask for. */
+    if (config_profile_as_admin(&s->conn_profile) && !admin_is_elevated()) {
+        start_admin_shell(hwnd, s, tidx);
+        return 0;
+    }
+
+    /* LocalShellSpec carries a full PATH, so it is too big for the stack of
+     * a thread with the Windows default reserve; the UI thread has room, but
+     * the heap keeps it honest either way. */
+    LocalShellSpec *spec = (LocalShellSpec *)calloc(1u, sizeof(*spec));
+    if (!spec) {
+        local_shell_failed(s, tidx, "Out of memory starting the local shell.");
+        return 0;
+    }
+
+    char err[512];
+    err[0] = '\0';
+    LocalPty *pty = NULL;
+    if (local_shell_prepare(s->conn_profile.shell, spec, err, sizeof(err))) {
+        int cols = (s->term && s->term->cols > 0) ? s->term->cols : 80;
+        int rows = (s->term && s->term->rows > 0) ? s->term->rows : 24;
+        pty = local_pty_open_ex(spec, cols, rows, s->log_id, 0ul, err, sizeof(err));
+    }
+    if (pty)
+        local_shell_running(hwnd, s, tidx, session_io_local(pty),
+                            local_shell_spec_name(spec), (int)local_shell_platform_lock(spec));
+    else
+        local_shell_failed(s, tidx, err);
     free(spec);
-    return 1;
+    return pty != NULL;
 }
 
 /* ---- Background connection thread --------------------------------------- */
@@ -2688,7 +2727,11 @@ static void on_session_connect(const Profile *info) {
     s->platform_scanned  = 0;
     s->platform_scan_ticks = 0;
 
+    /* Before the tab exists: selecting it seeds the policy. */
     int is_local = profile_is_local(info);
+    /* A Nutshell started as administrator gives every local shell those rights. */
+    const int raised = is_local && (config_profile_as_admin(info) || admin_is_elevated());
+    s->ai_state.admin_shell = raised;
 
     /* A local shell has nothing to connect to, so it never shows the
      * "Connecting..." animation -- start_local_shell() below either has a
@@ -2717,6 +2760,7 @@ static void on_session_connect(const Profile *info) {
         free_session(s);
         return;
     }
+    tabs_set_admin(g_hwndTabs, idx, raised);
     tabs_set_active(g_hwndTabs, idx);
     tabs_set_status(g_hwndTabs, idx, TAB_CONNECTING);
     invalidate_terminal(GetParent(g_hwndTabs));
@@ -2724,15 +2768,7 @@ static void on_session_connect(const Profile *info) {
     if (is_local) {
         HWND parent = GetParent(g_hwndTabs);
         s->conn_state = CONN_IDLE;
-        if (start_local_shell(parent, s, idx)) {
-            /* Reopen the AI panel that was closed for the first session --
-             * the SSH path does this in WM_CONN_DONE, which a local session
-             * never reaches. */
-            if (g_ai_reopen_after_connect && s == g_active_session) {
-                g_ai_reopen_after_connect = 0;
-                on_ai_clicked();
-            }
-        }
+        if (start_local_shell(parent, s, idx)) ai_panel_reopen_if_due(s);
         update_scrollbar(parent);
         force_full_terminal_repaint(parent, s->term);
         return;
@@ -5406,7 +5442,8 @@ static void pump_wait_ms(DWORD timeout_ms, int (*is_done)(void))
 
 static int conn_jobs_done(void)
 {
-    return InterlockedCompareExchange(&g_live_conn_jobs, 0, 0) <= 0;
+    return InterlockedCompareExchange(&g_live_conn_jobs, 0, 0) <= 0 &&
+           admin_pty_live_count() == 0;
 }
 
 /* Margin geometry of the active terminal's view, shared by the paint and the
@@ -6111,6 +6148,7 @@ static LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lPara
                 /* Poll connected sessions only (skip those still connecting) */
                 Session *s = g_session_list;
                 while (s) {
+                    if (s->admin_start) admin_shell_step(hwnd, s);
                     if (s->io.ctx && s->conn_state == CONN_IDLE) {
                         session_take_resize(hwnd, s, 0);
                         int poll_rc = s->io.poll(s->io.ctx, s->term,
@@ -6125,10 +6163,10 @@ static LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lPara
                          * local session's "disconnected" signal is instead
                          * the shell process itself, watched here once this
                          * tick's pending output (if any) has been drained. */
-                        if (poll_rc == 0 && s->io.kind == SESSION_LOCAL &&
-                            local_pty_child_exited((const LocalPty *)s->io.ctx)) {
+                        const LocalPty *lpty = local_pty_from_io(&s->io);
+                        if (poll_rc == 0 && lpty && local_pty_child_exited(lpty)) {
                             DLOG(DLOG_SHELL, DLOG_INFO, s->log_id, "shell.exit", "code=%ld",
-                                 local_pty_exit_code((const LocalPty *)s->io.ctx));
+                                 local_pty_exit_code(lpty));
                             poll_rc = -2;
                         }
 
@@ -8137,12 +8175,12 @@ void ui_run(void) {
     }
     /* A worker still running after the bounded waits in WM_DESTROY -- a
      * connection blocked in a slow TCP connect or on an unanswered host-key
-     * prompt, or an AI stream blocked in a network read -- must not have
+     * prompt, an administrator shell waiting for Windows's prompt, or an AI stream blocked in a network read -- must not have
      * WSACleanup and the CRT/OpenSSL exit handlers run under it. Everything
      * worth saving is already saved and closed, so end the process here. The
      * debug log is the exception: this path skips dlog_shutdown(), so give the
      * writer a bounded moment to put the last lines on disk first. */
-    if (InterlockedCompareExchange(&g_live_conn_jobs, 0, 0) > 0 ||
+    if (!conn_jobs_done() ||
         ai_stream_live_count() > 0) {
         (void)dlog_flush_wait(500);
         TerminateProcess(GetCurrentProcess(), 0);

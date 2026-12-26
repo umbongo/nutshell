@@ -8,6 +8,7 @@
 #include "test_framework.h"
 #include "ns_check.h"
 #include "ns_check_geom.h"
+#include "ns_key.h"
 #include "ns_tokens.h"
 #include "ui_theme.h"
 #include "icons.h"
@@ -145,6 +146,54 @@ int test_ns_check_win_null_and_destroy_are_safe(void)
     SendMessage(chk, WM_SETTEXT, 0, (LPARAM)"changed");
     DestroyWindow(top);                          /* frees the subclass data */
     ASSERT_TRUE(1);
+    TEST_END();
+}
+
+/* The switch: two radio buttons painted as keys. One is latched in the accent
+ * colour, and choosing the other moves it. */
+int test_ns_check_win_switch_keys(void)
+{
+    TEST_BEGIN();
+    ASSERT_TRUE(ns_icons_init());
+    const ThemeTokens *tk = tokens();
+    HWND top = make_parent();
+    HWND key[2];
+    for (int i = 0; i < 2; i++) {
+        key[i] = CreateWindowExA(0, "BUTTON", i ? "Administrator" : "Normal",
+                                 WS_CHILD | WS_VISIBLE | WS_TABSTOP | BS_AUTORADIOBUTTON |
+                                     (i ? 0 : WS_GROUP),
+                                 10 + i * 160, 10, 150, 30, top, (HMENU)(UINT_PTR)(201 + i),
+                                 GetModuleHandle(NULL), NULL);
+        ns_check_attach_key(key[i], i ? NS_ICON_SHIELD : NS_ICON_USER);
+        ASSERT_TRUE(ns_check_is_attached(key[i]));
+    }
+    ShowWindow(top, SW_SHOWNA);
+    CheckRadioButton(top, 201, 202, 201);
+    for (int chosen = 0; chosen < 2; chosen++) {
+        if (chosen) SendMessage(key[1], BM_CLICK, 0, 0);
+        for (int i = 0; i < 2; i++) {
+            ASSERT_EQ((int)IsDlgButtonChecked(top, 201 + i),
+                      i == chosen ? BST_CHECKED : BST_UNCHECKED);
+            NsKeyColours want;
+            ns_key_colours(i == chosen ? &tk->accent : &tk->raised, tk->bg_primary.base,
+                           tk->is_dark, i == chosen ? NS_KEY_LATCHED : NS_KEY_REST, &want);
+            Shot s;
+            shot_take(&s, key[i]);
+            /* The face shades from top to bottom: the middle lies between. */
+            const COLORREF got = GetPixel(s.mem, 12, 14);
+            const int g = GetGValue(got);
+            const int a = (int)((want.face_top >> 8) & 0xFFu), b = (int)((want.face_bottom >> 8) & 0xFFu);
+            ASSERT_TRUE(g >= (a < b ? a : b) - 2 && g <= (a > b ? a : b) + 2);
+            /* Something is drawn on it: the icon and the label. */
+            int marks = 0;
+            for (int x = 20; x < 130; x++)
+                if (GetPixel(s.mem, x, 14) != got) marks++;
+            ASSERT_TRUE(marks > 10);
+            shot_free(&s);
+        }
+    }
+    DestroyWindow(top);
+    ns_icons_shutdown();
     TEST_END();
 }
 
