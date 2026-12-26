@@ -126,7 +126,15 @@ it succeeding.
 .\tests\integration\Run-Integration.ps1 -HostName tompi -User thomas -KeyPath $HOME\.ssh\thomas
 ```
 
-Run a subset with `-Only connect_shows_prompt,pty_resizes_with_window`. Exit code is
+Start it from a PowerShell window. `cli_version_prints`, `cli_list_profiles`, `cli_help`
+and `cli_unknown_flag_errors` read the console's screen and fail without a normal one,
+such as in a tool that captures output. Started from Git Bash, `local_shell_powershell`
+fails: Git Bash's programs inherit "ignore Ctrl+C", and Nutshell passes that on to its
+shell (a fault in the app, in the notes' Open list). Cases that read text through the
+clipboard replace what is on it and do not put it back.
+
+Run a subset with `-Only connect_shows_prompt,pty_resizes_with_window`. A name that did
+not run is listed at the end, and a run of no case at all fails. Exit code is
 non-zero when any case fails. Per-case logs and screenshots are written to
 `tests\integration\artifacts\` (git-ignored); each case's scratch copy of the exe
 and config lives under `artifacts\scratch\` for the duration of the case and is
@@ -153,7 +161,7 @@ cases run:
 
 - **`gate`** — every case that needs no AI key, i.e. every case in `cases\*.ps1`
   except the five key-gated `ai_*` ones (the ones run through `Invoke-AiCase`).
-  The name is only the tier's label; nothing is gated on it. About 8–10 minutes with the section
+  The name is only the tier's label; nothing is gated on it. About 20 minutes with the section
   1/4/5/8 additions below (was 3–4 minutes for the original set). This was the
   tier the decommissioned desktop-runner workflow ran per pull request; run it
   yourself before opening the gate on a change that touches what it covers.
@@ -172,7 +180,7 @@ Until 2026-09-15 `.github/workflows/integration.yml` ran the `gate` tier once
 per pull request on a self-hosted runner on the dev box. That was
 decommissioned: the runner died whenever its console was closed from the
 in-use desktop, and the screenshot-comparison cases flaked whenever someone
-was using that desktop. The merge gate is now two hosted checks, `Version
+was using that desktop. The merge gate requires two hosted checks (a merge waits for all seven), `Version
 bump` (version bumped, README current, committed exe built from that version)
 and `Native tests` (the committed sources compile and the native suite passes
 on Ubuntu) — see CLAUDE.md. This suite is a manual tool: run the tier a change
