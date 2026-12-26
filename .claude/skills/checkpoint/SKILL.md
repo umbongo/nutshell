@@ -5,7 +5,7 @@ description: Run the Nutshell checkpoint or retrospective ritual — compact the
 
 # Checkpoint and retrospective
 
-Last updated: 2026-12-24 (what a run on the Windows box can and cannot measure; the exe's library versions). Before that 2026-12-13 (every closure claim on an Open item checked against the commits before the item moves; agents stopped counted from `TaskStop` tool calls). Before that 2026-12-05 (host load measured at every retrospective). Before that 2026-11-28 (the compaction leaves in-flight branches' Open items alone; before that, token use measured at every retrospective). Changes are recorded in `.claude/CHANGELOG.md`.
+Last updated: 2026-12-26 (when the harness last ran whole; settled test logs move to `done/`). Before that 2026-12-24 (what a run on the Windows box can and cannot measure; the exe's library versions). Before that 2026-12-13 (every closure claim on an Open item checked against the commits before the item moves; agents stopped counted from `TaskStop` tool calls). Before that 2026-12-05 (host load measured at every retrospective). Before that 2026-11-28 (the compaction leaves in-flight branches' Open items alone; before that, token use measured at every retrospective). Changes are recorded in `.claude/CHANGELOG.md`.
 
 ## When it runs
 
@@ -50,6 +50,8 @@ worktrees and leaves the tree ready for a new session.
    machine changed OpenSSL unnoticed); list PRs with `merged_at`, the open CodeQL alerts
    (`gh api repos/umbongo/nutshell/code-scanning/alerts?state=open`) and
    `gh release list` (without `gh`: `mcp__github__*`, or "not measured");
+   name the version the whole harness gate tier last ran on
+   (`docs/test-log/harness.md` check 1, brought up to date by each such run);
    count what the notes claim (test totals, open items); on `automaton`,
    report never-pushed branches (`repo-status` step 7), which may already
    fix an Open item. Check facts from a brief or an earlier session
@@ -95,6 +97,8 @@ worktrees and leaves the tree ready for a new session.
    Read each merged PR body's "not run", "Not verified", "Follow-ups",
    "Deferred" and "Known limits" sections and carry into Open what the
    notes lack (why: the 2026-11-12 retrospective, "Rules added").
+   Move test logs whose checks are all settled, and which no row of
+   `your-checks.md` names, to `docs/test-log/done/`.
    Leave untouched any Open item an unmerged branch edits (open pull
    requests, worktrees and local-only branches): it would conflict there.
 3. **Update `MEMORY.md`.** Add only facts that will still be true next

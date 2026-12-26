@@ -4,6 +4,24 @@ Every change to `.claude/memory/` or `.claude/skills/` gets a dated entry
 here in the same commit. Newest first. Git history has the diffs; this file
 has the why.
 
+## 2026-12-26 — retrospective of PRs #163 and #176-#185
+
+On the Windows box. Models: claude-opus-5-6 (retrospective, edits); claude-fable-5-2 (critique,
+one round).
+
+The maintainer asked for a retrospective after PR #185 ("Run it").
+`docs/retrospectives/2026-12-26-ten-merges-retrospective.md` has the measurements.
+
+- **`memory/MEMORY.md`**: the last-retrospective marker moves to `787630ed` (10 merges); baselines
+  6,027 hosted, 6,023 and 404 on Windows, 98 harness cases; where to read how the harness is
+  started; Defender stopped an old exe; `ns_show_painted()`; the administrator shell is the same exe
+  started again; v1.3.50 is the latest release; the Open summary and sizes.
+- **`skills/checkpoint/SKILL.md`**: name the version the whole harness gate tier last ran on, read from
+  `docs/test-log/harness.md`; move settled test logs that `your-checks.md` does not name to `done/`.
+
+Critique, one round by claude-fable-5-2, eleven findings (the retrospective's section 5 has them):
+nine accepted, two in part.
+
 ## 2026-12-26 — the unreliable Windows tests
 
 Models: claude-opus-5-6 (edit).

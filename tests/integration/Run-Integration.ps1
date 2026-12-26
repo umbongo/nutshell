@@ -200,6 +200,9 @@ function Invoke-AiCase {
     Invoke-Case $Name $AiSettings $Body "ai"
 }
 
+# powershell -File passes "a,b" as one string.
+$Only = @($Only | ForEach-Object { $_ -split ',' } | ForEach-Object { $_.Trim() } | Where-Object { $_ })
+
 # ---- Cases (tests\integration\cases\*.ps1, dot-sourced in name order) -----------
 
 Get-ChildItem -Path (Join-Path $PSScriptRoot "cases") -Filter "*.ps1" | Sort-Object Name | ForEach-Object {
@@ -213,4 +216,7 @@ $failed = @($results | Where-Object { -not $_.Passed }).Count
 Write-Host ""
 Write-Host ("Integration: {0} passed, {1} failed" -f $passed, $failed)
 $results | Format-Table -AutoSize | Out-String | Write-Host
+$notRun = @($Only | Where-Object { @($results | ForEach-Object { $_.Name }) -notcontains $_ })
+if ($notRun.Count -gt 0) { Write-Host ("Asked for but not run (skipped, another tier, or no such case): " + ($notRun -join ", ")) }
+if ($Only.Count -gt 0 -and $results.Count -eq 0) { exit 1 }
 if ($failed -gt 0) { exit 1 } else { exit 0 }
