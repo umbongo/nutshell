@@ -1,0 +1,344 @@
+/* src/core/voice_page.c -- see voice_page.h. No logging: keys are user content. */
+#include "voice_page.h"
+#include "voice_aispeech.h"
+#include "voice_config.h"
+#include "voice_stt.h"
+#include "secure_zero.h"
+#include <stdio.h>
+#include <string.h>
+
+static int is(const char *a, const char *b)
+{
+    return a && b && strcmp(a, b) == 0;
+}
+
+static void copy_str(char *out, size_t cap, const char *in)
+{
+    size_t n = in ? strlen(in) : 0;
+    if (cap == 0) return;
+    if (n >= cap) n = cap - 1u;
+    if (n) memmove(out, in, n);
+    out[n] = '\0';
+}
+
+static int same_base(const char *a, const char *b)
+{
+    char x[512], y[512];
+    return voice_base_url_normalise(a, x, sizeof x) &&
+           voice_base_url_normalise(b, y, sizeof y) && strcmp(x, y) == 0;
+}
+
+static int assistant_can(const Settings *s)
+{
+    return voice_stt_use_ai_reason(s->ai_provider, s->ai_custom_url) == NULL;
+}
+
+/* The page's provider (and server) is the assistant's, whether or not it has a key. */
+static int same_as_assistant(const Settings *s, const char *provider, const char *url)
+{
+    char base[512];
+    if (!assistant_can(s) || !is(provider, s->ai_provider)) return 0;
+    if (!is(provider, "custom")) return 1;
+    return voice_stt_chat_base(s->ai_custom_url, base, sizeof base) && same_base(url, base);
+}
+
+const char *voice_page_saved_key(const Settings *s, const char *provider)
+{
+    SttTarget t;
+    if (!s || !provider) return "";
+    memset(&t, 0, sizeof t);
+    copy_str(t.provider, sizeof t.provider, provider);
+    return voice_stt_key(s, &t);
+}
+
+/* A provider was chosen for voice at some time: not just the untouched default. */
+static int provider_set_up(const Settings *s)
+{
+    return !is(s->voice_stt_provider, "openai") || voice_page_saved_key(s, "openai")[0] ||
+           s->stt_api_key_enc_preserved[0];
+}
+
+/* Everything voice at its default; voice_enabled is the caller's to judge. */
+static int fields_never_set_up(const Settings *s)
+{
+    return s->voice_stt_use_ai && s->voice_speech_engine == VOICE_SPEECH_WINDOWS &&
+           is(s->voice_stt_provider, "openai") &&
+           is(s->voice_tts_provider, VOICE_AIS_DEFAULT_PROVIDER) &&
+           !s->stt_api_key[0] && !s->stt_api_key_enc_preserved[0] &&
+           !s->tts_api_key[0] && !s->tts_api_key_enc_preserved[0] &&
+           !s->voice_stt_url[0] && !s->voice_tts_url[0] && !s->voice_tts_base[0] &&
+           !s->voice_windows_voice[0] && !s->voice_stt_model[0] &&
+           !s->voice_stt_live_model[0] && !s->voice_ai_tts_model[0] && !s->voice_ai_voice[0];
+}
+
+int voice_page_same_can_read(const char *stt_provider)
+{
+    return is(stt_provider, "mistral") || is(stt_provider, "gemini") || is(stt_provider, "custom");
+}
+
+const char *voice_page_same_reader(const char *stt_provider)
+{
+    if (!voice_page_same_can_read(stt_provider)) return VOICE_READER_WINDOWS;
+    return voice_ais_provider_find(stt_provider)->id;
+}
+
+int voice_page_uses_assistant(const Settings *s, const char *provider, const char *url,
+                              const char *key)
+{
+    if (!s || (key && key[0]) || !same_as_assistant(s, provider, url)) return 0;
+    return s->ai_api_key[0] != '\0' || is(provider, "custom");
+}
+
+void voice_page_follow(const Settings *s, char *provider, size_t pcap, char *url, size_t ucap)
+{
+    if (!s || !provider || !url || !pcap || !ucap) return;
+    url[0] = '\0';
+    if (assistant_can(s)) {
+        copy_str(provider, pcap, s->ai_provider);
+        if (is(s->ai_provider, "custom")) {
+            char base[512];
+            if (voice_stt_chat_base(s->ai_custom_url, base, sizeof base))
+                copy_str(url, ucap, base);
+        }
+    } else if (!provider_set_up(s)) {
+        copy_str(provider, pcap, "mistral");
+    } else {
+        copy_str(provider, pcap, s->voice_stt_provider);
+        if (is(s->voice_stt_provider, "custom")) copy_str(url, ucap, s->voice_stt_url);
+    }
+}
+
+int voice_page_reader_shares(const char *provider, const char *url, const char *reader,
+                             const char *reader_url, const char *reader_base)
+{
+    if (!is(provider, reader) || !voice_ais_provider_find(reader)) return 0;
+    if (is(reader, "custom")) return same_base(url, reader_url);
+    if (!reader_base || !reader_base[0]) return 1;
+    const SttProvider *p = voice_stt_provider_find(provider);
+    return p && voice_ais_same_origin(reader_base, p->base);
+}
+
+void voice_page_open(const Settings *s, VoicePageView *v)
+{
+    if (!v) return;
+    memset(v, 0, sizeof *v);
+    if (!s) return;
+    v->never_set_up = !s->voice_enabled && fields_never_set_up(s);
+    v->follows = s->voice_stt_use_ai && (assistant_can(s) || !provider_set_up(s));
+    if (v->follows) {
+        voice_page_follow(s, v->provider, sizeof v->provider, v->url, sizeof v->url);
+        /* Case 1 shows an empty box; case 2 may hold a key parked for Mistral. */
+        v->own_key = !assistant_can(s) && voice_page_saved_key(s, v->provider)[0];
+    } else {
+        copy_str(v->provider, sizeof v->provider, s->voice_stt_provider);
+        if (is(v->provider, "custom")) copy_str(v->url, sizeof v->url, s->voice_stt_url);
+        v->own_key = voice_page_saved_key(s, v->provider)[0] != '\0';
+    }
+
+    const int ai = s->voice_speech_engine == VOICE_SPEECH_AI;
+    const char *saved = ai ? s->voice_tts_provider : VOICE_READER_WINDOWS;
+    const char *same = voice_page_same_reader(v->provider);
+    v->keep_windows = !v->never_set_up && !ai;
+    if (v->never_set_up) {
+        v->different = is(v->provider, "custom");   /* a Custom server may not have speech */
+        copy_str(v->reader, sizeof v->reader, v->different ? VOICE_READER_WINDOWS : same);
+        return;
+    }
+    copy_str(v->reader, sizeof v->reader, saved);
+    v->different = !is(saved, same) ||
+                   (ai && !voice_page_reader_shares(v->provider, v->url, saved,
+                                                    s->voice_tts_url, s->voice_tts_base));
+}
+
+int voice_page_tick_after_provider(const VoicePageView *v, const char *new_provider)
+{
+    if (!v) return 0;
+    if (v->keep_windows) return !is(voice_page_same_reader(new_provider), VOICE_READER_WINDOWS);
+    if (v->never_set_up) return is(new_provider, "custom");
+    return v->different;
+}
+
+static void apply_key(Settings *s, const VoicePageChoice *c, const char *key)
+{
+    if (!c->key_touched) return;
+    if (key[0]) {
+        if (is(key, voice_page_saved_key(s, c->provider))) return;
+        copy_str(s->stt_api_key, sizeof s->stt_api_key, key);
+        copy_str(s->stt_api_key_for, sizeof s->stt_api_key_for, c->provider);
+        config_secret_drop_stale_preserved(s->stt_api_key, s->stt_api_key_enc_preserved,
+                                           sizeof s->stt_api_key_enc_preserved);
+    } else if (c->showed_key && voice_page_saved_key(s, c->provider)[0]) {
+        secure_zero(s->stt_api_key, sizeof s->stt_api_key);
+        s->stt_api_key_for[0] = '\0';
+    }
+}
+
+static void apply_reader(Settings *s, const VoicePageChoice *c)
+{
+    const char *reader = c->different ? c->reader : voice_page_same_reader(c->provider);
+    if (!reader || !reader[0]) return;
+    if (is(reader, VOICE_READER_WINDOWS)) {
+        s->voice_speech_engine = VOICE_SPEECH_WINDOWS;
+        return;
+    }
+    s->voice_speech_engine = VOICE_SPEECH_AI;
+    if (!is(reader, s->voice_tts_provider)) (void)voice_ais_set_provider(s, reader);
+    if (c->different) return;
+    /* Unticked: the same server as the one that hears. */
+    if (is(reader, "custom")) {
+        char base[512];
+        if (voice_base_url_normalise(c->url, base, sizeof base) &&
+            !same_base(s->voice_tts_url, base))
+            copy_str(s->voice_tts_url, sizeof s->voice_tts_url, base);
+    } else if (!voice_page_reader_shares(c->provider, c->url, reader, "", s->voice_tts_base)) {
+        s->voice_tts_base[0] = '\0';
+    }
+}
+
+void voice_page_apply(Settings *s, const VoicePageChoice *c)
+{
+    if (!s || !c || !c->provider) return;
+    const char *key = c->key ? c->key : "";
+    const char *url = c->url ? c->url : "";
+    const int typed = c->key_touched && key[0];
+    if (!s->voice_enabled && !typed && fields_never_set_up(s)) return;
+
+    /* Spec case 2 with nothing chosen: a later change of assistant still works. */
+    const int leave = c->follows && !key[0] && !assistant_can(s) && !provider_set_up(s);
+    apply_key(s, c, key);
+    if (!leave) {
+        if (!key[0] && same_as_assistant(s, c->provider, url)) {
+            s->voice_stt_use_ai = 1;
+        } else {
+            /* A key with no binding belongs to the provider being replaced. */
+            if (s->stt_api_key[0] && !s->stt_api_key_for[0] &&
+                !is(c->provider, s->voice_stt_provider))
+                copy_str(s->stt_api_key_for, sizeof s->stt_api_key_for, s->voice_stt_provider);
+            s->voice_stt_use_ai = 0;
+            copy_str(s->voice_stt_provider, sizeof s->voice_stt_provider, c->provider);
+            if (is(c->provider, "custom"))
+                copy_str(s->voice_stt_url, sizeof s->voice_stt_url, url);
+        }
+    }
+    apply_reader(s, c);
+}
+
+/* ---- When I finish speaking ---- */
+
+const char *voice_finish_label(int f)
+{
+    if (f == VFIN_SEND) return "Send them straight away";
+    if (f == VFIN_CONVERSE) return "Hold a conversation";
+    return "Put my words in the message box";
+}
+
+int voice_finish_from(int mode, int auto_send)
+{
+    if (mode == VOICE_MODE_CONVERSATION) return VFIN_CONVERSE;
+    return auto_send ? VFIN_SEND : VFIN_BOX;
+}
+
+void voice_finish_apply(int f, int *mode, int *auto_send)
+{
+    if (!mode || !auto_send) return;
+    if (f == VFIN_CONVERSE) {
+        *mode = VOICE_MODE_CONVERSATION;
+        return;
+    }
+    *mode = VOICE_MODE_DICTATION;
+    *auto_send = f == VFIN_SEND;
+}
+
+/* ---- Rows ---- */
+
+void voice_page_rows(const VoicePageState *in, VoicePageRows *out)
+{
+    if (!out) return;
+    memset(out, 0, sizeof *out);
+    if (!in) return;
+    const int custom = is(in->provider, "custom");
+    const char *reader = in->different ? in->reader : voice_page_same_reader(in->provider);
+    const int windows = !reader || is(reader, VOICE_READER_WINDOWS);
+    const VoiceAisProvider *p = windows ? NULL : voice_ais_provider_find(reader);
+    const int conv = in->finish == VFIN_CONVERSE;
+
+    out->ai_note = !in->assistant;
+    out->url = custom;
+    out->url_warning = custom && in->insecure;
+    out->key_missing = in->voice && !in->has_key && !in->uses_assistant && !custom;
+    out->check_status = in->check_status != 0;
+
+    out->read_with = in->different != 0;
+    /* A Custom reading address always shows: hiding it once it matched would take
+     * the box away while it is being typed in. */
+    out->reader_url = in->different && is(reader, "custom");
+    out->reader_url_warning = in->different && !windows && in->reader_insecure &&
+                              (out->reader_url || in->advanced);
+    out->reader_key = in->different && !windows && !in->reader_shares;
+    out->reader_status = out->reader_key && in->read_status;
+    out->reader_goes = out->reader_key;
+    out->windows_reads = !in->different && windows;
+    out->win_voice_missing = windows && in->win_voice_missing;
+    out->no_uk_voice = windows && in->no_uk_voice;
+
+    out->echo_note = conv && in->no_echo_cancel;
+    if (!in->advanced) return;
+    out->language = 1;
+    out->key_mode = !conv;
+    out->mic_delay = out->key_mode && in->key_mode == VOICE_MODE_HOLD;
+    out->gain = 1;
+    out->stt_model = 1;
+    out->live_model = is(in->provider, "openai") || is(in->provider, "mistral");
+    out->read_model = !windows && (!p || p->has_model);
+    out->read_base = p && !is(p->id, "custom");
+    out->style = p && p->style;
+    out->pause = conv;
+    out->mute = conv;
+    out->duck_note = conv;
+}
+
+/* ---- Captions ---- */
+
+/* host[:port] of a URL, without any user@ part. */
+static void host_of(const char *url, char *out, size_t cap)
+{
+    out[0] = '\0';
+    if (!url) return;
+    while (*url == ' ' || *url == '\t') url++;
+    const char *p = strstr(url, "://");
+    p = p ? p + 3 : url;
+    size_t n = strcspn(p, "/?# \t\r\n");
+    for (size_t i = n; i > 0; i--)
+        if (p[i - 1] == '@') { p += i; n -= i; break; }
+    if (n >= cap) n = cap - 1u;
+    memcpy(out, p, n);
+    out[n] = '\0';
+}
+
+void voice_page_goes_line(const char *provider, const char *url, int reads_too,
+                          int uses_assistant, char *out, size_t cap)
+{
+    if (!out || !cap) return;
+    out[0] = '\0';
+    const SttProvider *p = voice_stt_provider_find(provider);
+    if (!p) return;
+    char host[256];
+    host_of(is(p->id, "custom") ? url : p->base, host, sizeof host);
+    if (!host[0]) return;
+    (void)snprintf(out, cap, "%sRecordings%s to %s",
+                   uses_assistant ? "Uses the AI assistant's key. " : "",
+                   reads_too ? ", and replies you have read aloud, go" : " go", host);
+}
+
+void voice_page_reads_line(const char *reader, const char *reader_url, const char *reader_base,
+                           char *out, size_t cap)
+{
+    if (!out || !cap) return;
+    out[0] = '\0';
+    const VoiceAisProvider *p = voice_ais_provider_find(reader);
+    if (!p) return;
+    char host[256];
+    host_of(is(p->id, "custom") ? reader_url
+            : (reader_base && reader_base[0]) ? reader_base : p->base, host, sizeof host);
+    if (host[0]) (void)snprintf(out, cap, "Replies you have read aloud go to %s", host);
+}

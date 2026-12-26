@@ -1,0 +1,677 @@
+/* tests/test_voice_page.c -- the Voice settings page's decisions. Keys are made up. */
+#include "test_framework.h"
+#include "config.h"
+#include "voice_config.h"
+#include "voice_page.h"
+#include "voice_stt.h"
+#include <stdlib.h>
+#include <string.h>
+#include <stdio.h>
+
+#define SET(field, text) snprintf((field), sizeof(field), "%s", (text))
+#define CUSTOM_CHAT "http://box.lan:8080/v1/chat/completions"
+#define CUSTOM_BASE "http://box.lan:8080/v1"
+
+static Settings *vp_new(const char *assistant)
+{
+    Settings *s = (Settings *)calloc(1, sizeof(*s));
+    if (!s) return NULL;
+    config_default_settings(s);
+    s->ai_enabled = 1;
+    SET(s->ai_provider, assistant);
+    SET(s->ai_api_key, "ai-key");
+    if (strcmp(assistant, "custom") == 0) SET(s->ai_custom_url, CUSTOM_CHAT);
+    return s;
+}
+
+/* The page as it opens, nothing touched. */
+static VoicePageChoice vp_choice(const Settings *s, const VoicePageView *v)
+{
+    VoicePageChoice c;
+    memset(&c, 0, sizeof c);
+    c.provider = v->provider;
+    c.url = v->url;
+    c.key = v->own_key ? voice_page_saved_key(s, v->provider) : "";
+    c.showed_key = v->own_key;
+    c.follows = v->follows;
+    c.different = v->different;
+    c.reader = v->reader;
+    return c;
+}
+
+/* ---- the table of saved states for the round trip ---- */
+
+typedef void (*VpSetup)(Settings *s);
+
+static void st_default_off(Settings *s) { (void)s; }
+static void st_default_on(Settings *s) { s->voice_enabled = 1; }
+static void st_parked_groq(Settings *s)
+{
+    s->voice_enabled = 1;
+    SET(s->stt_api_key, "gsk-parked");
+    SET(s->stt_api_key_for, "groq");
+}
+static void st_own_groq(Settings *s)
+{
+    s->voice_enabled = 1;
+    s->voice_stt_use_ai = 0;
+    SET(s->voice_stt_provider, "groq");
+    SET(s->stt_api_key, "gsk-own");
+    SET(s->stt_api_key_for, "groq");
+}
+static void st_unbound_groq(Settings *s) { st_own_groq(s); s->stt_api_key_for[0] = '\0'; }
+static void st_two_keys(Settings *s)
+{
+    s->voice_enabled = 1;
+    s->voice_stt_use_ai = 0;
+    SET(s->voice_stt_provider, "mistral");
+    SET(s->stt_api_key, "mi-own");
+    SET(s->stt_api_key_for, "mistral");
+    s->voice_speech_engine = VOICE_SPEECH_AI;
+    SET(s->voice_tts_provider, "elevenlabs");
+    SET(s->tts_api_key, "xi-own");
+    SET(s->tts_api_key_for, "elevenlabs");
+    SET(s->voice_ai_voice, "voice-x");
+    SET(s->voice_ai_tts_model, "model-x");
+}
+static void st_same_mistral(Settings *s)
+{
+    st_two_keys(s);
+    SET(s->voice_tts_provider, "mistral");
+    s->tts_api_key[0] = s->tts_api_key_for[0] = '\0';
+}
+static void st_other_host(Settings *s)
+{
+    st_same_mistral(s);
+    SET(s->voice_tts_base, "https://proxy.lan/v1");
+}
+static void st_unknown_reader(Settings *s)
+{
+    st_two_keys(s);
+    SET(s->voice_tts_provider, "a-provider-of-the-future");
+}
+static void st_custom_own(Settings *s)
+{
+    s->voice_enabled = 1;
+    s->voice_stt_use_ai = 0;
+    SET(s->voice_stt_provider, "custom");
+    SET(s->voice_stt_url, "http://10.0.0.5:8880/v1/");
+    s->voice_speech_engine = VOICE_SPEECH_AI;
+    SET(s->voice_tts_provider, "custom");
+    SET(s->voice_tts_url, "http://10.0.0.5:8880/v1/audio/speech");
+    SET(s->voice_ai_tts_model, "kokoro");
+}
+static void st_custom_two_servers(Settings *s)
+{
+    st_custom_own(s);
+    SET(s->voice_tts_url, "http://10.0.0.6:8880/v1");
+}
+
+static const struct { const char *assistant; VpSetup set; } k_round[] = {
+    { "openai", st_default_off }, { "openai", st_default_on }, { "anthropic", st_default_off },
+    { "anthropic", st_default_on }, { "gemini", st_default_on }, { "custom", st_default_off },
+    { "openai", st_parked_groq }, { "gemini", st_parked_groq }, { "openai", st_own_groq },
+    { "anthropic", st_own_groq }, { "openai", st_unbound_groq }, { "openai", st_two_keys },
+    { "gemini", st_two_keys }, { "openai", st_same_mistral }, { "openai", st_other_host },
+    { "openai", st_unknown_reader }, { "openai", st_custom_own },
+    { "openai", st_custom_two_servers },
+};
+
+int test_voice_page_round_trip_changes_nothing(void)
+{
+    TEST_BEGIN();
+    for (size_t i = 0; i < sizeof k_round / sizeof k_round[0]; i++) {
+        Settings *s = vp_new(k_round[i].assistant);
+        ASSERT_NOT_NULL(s);
+        if (!s) continue;
+        k_round[i].set(s);
+        Settings *was = (Settings *)malloc(sizeof(*was));
+        ASSERT_NOT_NULL(was);
+        if (was) {
+            memcpy(was, s, sizeof(*s));
+            VoicePageView v;
+            voice_page_open(s, &v);
+            VoicePageChoice c = vp_choice(s, &v);
+            voice_page_apply(s, &c);
+            if (memcmp(was, s, sizeof(*s)) != 0) printf("  round trip case %u\n", (unsigned)i);
+            ASSERT_EQ(memcmp(was, s, sizeof(*s)), 0);
+            free(was);
+        }
+        free(s);
+    }
+    TEST_END();
+}
+
+/* A saved Windows voice survives with every provider, ticked where one could read. */
+int test_voice_page_saved_windows_voice_stays(void)
+{
+    TEST_BEGIN();
+    static const char *const p[] = { "openai", "groq", "mistral", "gemini", "custom" };
+    for (size_t i = 0; i < 5; i++) {
+        Settings *s = vp_new("anthropic");
+        ASSERT_NOT_NULL(s);
+        if (!s) continue;
+        s->voice_enabled = 1;
+        s->voice_stt_use_ai = 0;
+        SET(s->voice_stt_provider, p[i]);
+        SET(s->voice_stt_url, "http://10.0.0.5/v1");
+        SET(s->voice_windows_voice, "tok-hazel");
+        VoicePageView v;
+        voice_page_open(s, &v);
+        ASSERT_EQ(v.keep_windows, 1);
+        ASSERT_EQ(v.different, voice_page_same_can_read(p[i]));
+        ASSERT_STR_EQ(v.reader, "windows");
+        ASSERT_EQ(voice_page_tick_after_provider(&v, "mistral"), 1);
+        ASSERT_EQ(voice_page_tick_after_provider(&v, "groq"), 0);
+        VoicePageChoice c = vp_choice(s, &v);
+        voice_page_apply(s, &c);
+        ASSERT_EQ(s->voice_speech_engine, VOICE_SPEECH_WINDOWS);
+        free(s);
+    }
+    TEST_END();
+}
+
+int test_voice_page_open_follows_or_not(void)
+{
+    TEST_BEGIN();
+    VoicePageView v;
+    Settings *s = vp_new("gemini");
+    ASSERT_NOT_NULL(s);
+    if (!s) return 1;
+    /* case 1 */
+    st_parked_groq(s);
+    voice_page_open(s, &v);
+    ASSERT_EQ(v.follows, 1);
+    ASSERT_STR_EQ(v.provider, "gemini");
+    ASSERT_STR_EQ(v.url, "");
+    ASSERT_EQ(v.own_key, 0);
+    /* case 1, Custom: the address is the assistant's base */
+    SET(s->ai_provider, "custom");
+    SET(s->ai_custom_url, CUSTOM_CHAT);
+    voice_page_open(s, &v);
+    ASSERT_STR_EQ(v.provider, "custom");
+    ASSERT_STR_EQ(v.url, CUSTOM_BASE);
+    /* case 2 */
+    config_default_settings(s);
+    SET(s->ai_provider, "anthropic");
+    voice_page_open(s, &v);
+    ASSERT_EQ(v.follows, 1);
+    ASSERT_STR_EQ(v.provider, "mistral");
+    ASSERT_EQ(v.own_key, 0);
+    /* case 3: openai with a key is a set-up provider */
+    SET(s->stt_api_key, "sk-own");
+    voice_page_open(s, &v);
+    ASSERT_EQ(v.follows, 0);
+    ASSERT_STR_EQ(v.provider, "openai");
+    ASSERT_EQ(v.own_key, 1);
+    /* case 3: use_ai off */
+    st_own_groq(s);
+    voice_page_open(s, &v);
+    ASSERT_EQ(v.follows, 0);
+    ASSERT_STR_EQ(v.provider, "groq");
+    ASSERT_EQ(v.own_key, 1);
+    ASSERT_STR_EQ(voice_page_saved_key(s, "groq"), "gsk-own");
+    ASSERT_STR_EQ(voice_page_saved_key(s, "mistral"), "");
+    free(s);
+    TEST_END();
+}
+
+int test_voice_page_tick_and_never_set_up(void)
+{
+    TEST_BEGIN();
+    VoicePageView v;
+    Settings *s = vp_new("openai");
+    ASSERT_NOT_NULL(s);
+    if (!s) return 1;
+    voice_page_open(s, &v);
+    ASSERT_EQ(v.never_set_up, 1);
+    ASSERT_EQ(v.different, 0);
+    ASSERT_STR_EQ(v.reader, "windows");       /* OpenAI does not read by default */
+    s->voice_enabled = 1;                      /* used before: not never set up */
+    voice_page_open(s, &v);
+    ASSERT_EQ(v.never_set_up, 0);
+    s->voice_enabled = 0;
+    SET(s->ai_provider, "gemini");
+    voice_page_open(s, &v);
+    ASSERT_EQ(v.different, 0);
+    ASSERT_STR_EQ(v.reader, "gemini");
+    SET(s->ai_provider, "custom");
+    SET(s->ai_custom_url, CUSTOM_CHAT);
+    voice_page_open(s, &v);
+    ASSERT_EQ(v.never_set_up, 1);
+    ASSERT_EQ(v.different, 1);
+    ASSERT_STR_EQ(v.reader, "windows");
+    ASSERT_EQ(voice_page_tick_after_provider(&v, "mistral"), 0);
+    ASSERT_EQ(voice_page_tick_after_provider(&v, "custom"), 1);
+    /* a saved AI reader: the tick stays as it is */
+    st_two_keys(s);
+    voice_page_open(s, &v);
+    ASSERT_EQ(v.keep_windows, 0);
+    ASSERT_EQ(v.different, 1);
+    ASSERT_STR_EQ(v.reader, "elevenlabs");
+    ASSERT_EQ(voice_page_tick_after_provider(&v, "groq"), 1);
+    st_same_mistral(s);
+    voice_page_open(s, &v);
+    ASSERT_EQ(v.different, 0);
+    ASSERT_EQ(voice_page_tick_after_provider(&v, "groq"), 0);
+    st_other_host(s);
+    voice_page_open(s, &v);
+    ASSERT_EQ(v.different, 1);
+    st_custom_own(s);
+    voice_page_open(s, &v);
+    ASSERT_EQ(v.different, 0);
+    st_custom_two_servers(s);
+    voice_page_open(s, &v);
+    ASSERT_EQ(v.different, 1);
+    free(s);
+    TEST_END();
+}
+
+int test_voice_page_same_reader_and_shares(void)
+{
+    TEST_BEGIN();
+    ASSERT_EQ(voice_page_same_can_read("mistral"), 1);
+    ASSERT_EQ(voice_page_same_can_read("gemini"), 1);
+    ASSERT_EQ(voice_page_same_can_read("custom"), 1);
+    ASSERT_EQ(voice_page_same_can_read("openai"), 0);
+    ASSERT_EQ(voice_page_same_can_read("groq"), 0);
+    ASSERT_STR_EQ(voice_page_same_reader("mistral"), "mistral");
+    ASSERT_STR_EQ(voice_page_same_reader("openai"), "windows");
+    ASSERT_EQ(voice_page_reader_shares("openai", "", "openai", "", ""), 1);
+    ASSERT_EQ(voice_page_reader_shares("mistral", "", "elevenlabs", "", ""), 0);
+    ASSERT_EQ(voice_page_reader_shares("groq", "", "windows", "", ""), 0);
+    ASSERT_EQ(voice_page_reader_shares("mistral", "", "mistral", "", "https://proxy.lan/v1"), 0);
+    ASSERT_EQ(voice_page_reader_shares("mistral", "", "mistral", "",
+                                       "https://api.mistral.ai/v2"), 1);
+    ASSERT_EQ(voice_page_reader_shares("custom", CUSTOM_BASE, "custom", CUSTOM_BASE "/", ""), 1);
+    ASSERT_EQ(voice_page_reader_shares("custom", CUSTOM_BASE, "custom", "http://b/v1", ""), 0);
+    TEST_END();
+}
+
+int test_voice_page_uses_assistant_and_follow(void)
+{
+    TEST_BEGIN();
+    Settings *s = vp_new("gemini");
+    ASSERT_NOT_NULL(s);
+    if (!s) return 1;
+    ASSERT_EQ(voice_page_uses_assistant(s, "gemini", "", ""), 1);
+    ASSERT_EQ(voice_page_uses_assistant(s, "gemini", "", "typed"), 0);
+    ASSERT_EQ(voice_page_uses_assistant(s, "mistral", "", ""), 0);
+    s->ai_api_key[0] = '\0';
+    ASSERT_EQ(voice_page_uses_assistant(s, "gemini", "", ""), 0);
+    SET(s->ai_provider, "custom");
+    SET(s->ai_custom_url, CUSTOM_CHAT);
+    ASSERT_EQ(voice_page_uses_assistant(s, "custom", CUSTOM_BASE "/", ""), 1);
+    ASSERT_EQ(voice_page_uses_assistant(s, "custom", "http://other/v1", ""), 0);
+    SET(s->ai_provider, "anthropic");
+    SET(s->ai_api_key, "ai-key");
+    ASSERT_EQ(voice_page_uses_assistant(s, "anthropic", "", ""), 0);
+
+    char p[32], u[512];
+    voice_page_follow(s, p, sizeof p, u, sizeof u);
+    ASSERT_STR_EQ(p, "mistral");
+    ASSERT_STR_EQ(u, "");
+    st_parked_groq(s);                          /* the stored one is openai with no key */
+    voice_page_follow(s, p, sizeof p, u, sizeof u);
+    ASSERT_STR_EQ(p, "mistral");
+    SET(s->voice_stt_provider, "custom");
+    SET(s->voice_stt_url, "http://10.0.0.5/v1");
+    voice_page_follow(s, p, sizeof p, u, sizeof u);
+    ASSERT_STR_EQ(p, "custom");
+    ASSERT_STR_EQ(u, "http://10.0.0.5/v1");
+    SET(s->ai_provider, "openai");
+    voice_page_follow(s, p, sizeof p, u, sizeof u);
+    ASSERT_STR_EQ(p, "openai");
+    ASSERT_STR_EQ(u, "");
+    free(s);
+    TEST_END();
+}
+
+int test_voice_page_apply_provider_and_use_ai(void)
+{
+    TEST_BEGIN();
+    VoicePageView v;
+    Settings *s = vp_new("openai");
+    ASSERT_NOT_NULL(s);
+    if (!s) return 1;
+    /* own provider equal to the assistant's with no key: the assistant's key */
+    s->voice_enabled = 1;
+    s->voice_stt_use_ai = 0;
+    voice_page_open(s, &v);
+    VoicePageChoice c = vp_choice(s, &v);
+    voice_page_apply(s, &c);
+    ASSERT_EQ(s->voice_stt_use_ai, 1);
+    /* another provider chosen by hand */
+    c.provider = "groq";
+    c.follows = 0;
+    voice_page_apply(s, &c);
+    ASSERT_EQ(s->voice_stt_use_ai, 0);
+    ASSERT_STR_EQ(s->voice_stt_provider, "groq");
+    /* Custom at another address than the assistant's */
+    SET(s->ai_provider, "custom");
+    SET(s->ai_custom_url, CUSTOM_CHAT);
+    c.provider = "custom";
+    c.url = "http://10.0.0.5/v1";
+    voice_page_apply(s, &c);
+    ASSERT_EQ(s->voice_stt_use_ai, 0);
+    ASSERT_STR_EQ(s->voice_stt_url, "http://10.0.0.5/v1");
+    /* unticked Custom: the reading address is the same one */
+    ASSERT_EQ(s->voice_speech_engine, VOICE_SPEECH_AI);
+    ASSERT_STR_EQ(s->voice_tts_provider, "custom");
+    ASSERT_STR_EQ(s->voice_tts_url, "http://10.0.0.5/v1");
+    /* at the assistant's address: follows the assistant again, address left alone */
+    c.url = CUSTOM_BASE;
+    voice_page_apply(s, &c);
+    ASSERT_EQ(s->voice_stt_use_ai, 1);
+    ASSERT_STR_EQ(s->voice_stt_url, "http://10.0.0.5/v1");
+    ASSERT_STR_EQ(s->voice_tts_url, CUSTOM_BASE);
+    free(s);
+    TEST_END();
+}
+
+int test_voice_page_apply_keys(void)
+{
+    TEST_BEGIN();
+    Settings *s = vp_new("openai");
+    ASSERT_NOT_NULL(s);
+    if (!s) return 1;
+    st_own_groq(s);
+    VoicePageView v;
+    voice_page_open(s, &v);
+    VoicePageChoice c = vp_choice(s, &v);
+    /* the provider changes and no key is typed: the old key stays, bound to it */
+    c.provider = "mistral";
+    c.key = "";
+    c.showed_key = 0;
+    s->stt_api_key_for[0] = '\0';
+    voice_page_apply(s, &c);
+    ASSERT_STR_EQ(s->stt_api_key, "gsk-own");
+    ASSERT_STR_EQ(s->stt_api_key_for, "groq");
+    ASSERT_STR_EQ(s->voice_stt_provider, "mistral");
+    /* typed then emptied on a box that showed nothing: the parked key stays */
+    c.key_touched = 1;
+    voice_page_apply(s, &c);
+    ASSERT_STR_EQ(s->stt_api_key, "gsk-own");
+    /* a box that showed a key for another provider does not remove it either */
+    c.showed_key = 1;
+    voice_page_apply(s, &c);
+    ASSERT_STR_EQ(s->stt_api_key, "gsk-own");
+    /* the key untouched is never removed, whatever the box holds */
+    c.provider = "groq";
+    c.key_touched = 0;
+    voice_page_apply(s, &c);
+    ASSERT_STR_EQ(s->stt_api_key, "gsk-own");
+    /* emptied by hand while showing this provider's key: gone */
+    c.key_touched = 1;
+    voice_page_apply(s, &c);
+    ASSERT_STR_EQ(s->stt_api_key, "");
+    ASSERT_STR_EQ(s->stt_api_key_for, "");
+    /* a new key is bound to the provider now selected, and drops a stale blob */
+    SET(s->stt_api_key_enc_preserved, "$dpapi$v1$old");
+    c.provider = "mistral";
+    c.key = "mi-new";
+    voice_page_apply(s, &c);
+    ASSERT_STR_EQ(s->stt_api_key, "mi-new");
+    ASSERT_STR_EQ(s->stt_api_key_for, "mistral");
+    ASSERT_STR_EQ(s->stt_api_key_enc_preserved, "");
+    ASSERT_EQ(s->voice_stt_use_ai, 0);
+    free(s);
+    TEST_END();
+}
+
+/* Case 2 with nothing chosen is left alone; voice off and never set up too. */
+int test_voice_page_apply_leaves_alone(void)
+{
+    TEST_BEGIN();
+    VoicePageView v;
+    Settings *s = vp_new("anthropic");
+    ASSERT_NOT_NULL(s);
+    if (!s) return 1;
+    voice_page_open(s, &v);
+    VoicePageChoice c = vp_choice(s, &v);
+    s->voice_enabled = 1;                       /* ticked on the page */
+    voice_page_apply(s, &c);
+    ASSERT_EQ(s->voice_stt_use_ai, 1);
+    ASSERT_STR_EQ(s->voice_stt_provider, "openai");
+    /* a key typed in case 2 is a choice */
+    c.key = "mi-new";
+    c.key_touched = 1;
+    c.follows = 0;
+    voice_page_apply(s, &c);
+    ASSERT_EQ(s->voice_stt_use_ai, 0);
+    ASSERT_STR_EQ(s->voice_stt_provider, "mistral");
+    ASSERT_STR_EQ(s->stt_api_key_for, "mistral");
+    /* voice off and never set up: provider and reading fields stay */
+    config_default_settings(s);
+    SET(s->ai_provider, "gemini");
+    c = vp_choice(s, &v);
+    c.provider = "groq";
+    c.follows = 0;
+    c.different = 1;
+    c.reader = "elevenlabs";
+    voice_page_apply(s, &c);
+    ASSERT_EQ(s->voice_stt_use_ai, 1);
+    ASSERT_STR_EQ(s->voice_stt_provider, "openai");
+    ASSERT_EQ(s->voice_speech_engine, VOICE_SPEECH_WINDOWS);
+    ASSERT_STR_EQ(s->voice_tts_provider, "mistral");
+    /* the same choice with voice on is stored */
+    s->voice_enabled = 1;
+    voice_page_apply(s, &c);
+    ASSERT_STR_EQ(s->voice_stt_provider, "groq");
+    ASSERT_EQ(s->voice_speech_engine, VOICE_SPEECH_AI);
+    ASSERT_STR_EQ(s->voice_tts_provider, "elevenlabs");
+    free(s);
+    TEST_END();
+}
+
+int test_voice_page_apply_reader(void)
+{
+    TEST_BEGIN();
+    VoicePageView v;
+    Settings *s = vp_new("openai");
+    ASSERT_NOT_NULL(s);
+    if (!s) return 1;
+    st_two_keys(s);
+    voice_page_open(s, &v);
+    VoicePageChoice c = vp_choice(s, &v);
+    /* the reader "windows" leaves the stored provider and its boxes */
+    c.reader = "windows";
+    voice_page_apply(s, &c);
+    ASSERT_EQ(s->voice_speech_engine, VOICE_SPEECH_WINDOWS);
+    ASSERT_STR_EQ(s->voice_tts_provider, "elevenlabs");
+    ASSERT_STR_EQ(s->voice_ai_voice, "voice-x");
+    /* a changed reader takes the new provider's defaults */
+    c.reader = "openai";
+    voice_page_apply(s, &c);
+    ASSERT_EQ(s->voice_speech_engine, VOICE_SPEECH_AI);
+    ASSERT_STR_EQ(s->voice_tts_provider, "openai");
+    ASSERT_STR_EQ(s->voice_ai_voice, "");
+    ASSERT_STR_EQ(s->voice_ai_tts_model, "");
+    ASSERT_STR_EQ(s->tts_api_key, "xi-own");
+    /* unticked: the hearing provider reads, or Windows when it cannot */
+    c.different = 0;
+    voice_page_apply(s, &c);
+    ASSERT_STR_EQ(s->voice_tts_provider, "mistral");
+    c.provider = "groq";
+    voice_page_apply(s, &c);
+    ASSERT_EQ(s->voice_speech_engine, VOICE_SPEECH_WINDOWS);
+    /* unticked on a base at another host: back to the provider's own */
+    st_other_host(s);
+    c.provider = "mistral";
+    voice_page_apply(s, &c);
+    ASSERT_STR_EQ(s->voice_tts_base, "");
+    free(s);
+    TEST_END();
+}
+
+int test_voice_page_finish(void)
+{
+    TEST_BEGIN();
+    ASSERT_STR_EQ(voice_finish_label(VFIN_BOX), "Put my words in the message box");
+    ASSERT_STR_EQ(voice_finish_label(VFIN_SEND), "Send them straight away");
+    ASSERT_STR_EQ(voice_finish_label(VFIN_CONVERSE), "Hold a conversation");
+    ASSERT_EQ(voice_finish_from(VOICE_MODE_DICTATION, 0), VFIN_BOX);
+    ASSERT_EQ(voice_finish_from(VOICE_MODE_DICTATION, 1), VFIN_SEND);
+    ASSERT_EQ(voice_finish_from(VOICE_MODE_CONVERSATION, 0), VFIN_CONVERSE);
+    ASSERT_EQ(voice_finish_from(VOICE_MODE_CONVERSATION, 1), VFIN_CONVERSE);
+    int mode = VOICE_MODE_CONVERSATION, send = 0;
+    voice_finish_apply(VFIN_SEND, &mode, &send);
+    ASSERT_EQ(mode, VOICE_MODE_DICTATION);
+    ASSERT_EQ(send, 1);
+    voice_finish_apply(VFIN_CONVERSE, &mode, &send);
+    ASSERT_EQ(mode, VOICE_MODE_CONVERSATION);
+    ASSERT_EQ(send, 1);
+    voice_finish_apply(VFIN_BOX, &mode, &send);
+    ASSERT_EQ(mode, VOICE_MODE_DICTATION);
+    ASSERT_EQ(send, 0);
+    TEST_END();
+}
+
+static VoicePageState vp_state(const char *provider)
+{
+    VoicePageState in;
+    memset(&in, 0, sizeof in);
+    in.voice = in.assistant = in.has_key = 1;
+    in.provider = provider;
+    in.reader = "windows";
+    in.key_mode = VOICE_MODE_TOGGLE;
+    return in;
+}
+
+int test_voice_page_rows_service(void)
+{
+    TEST_BEGIN();
+    VoicePageRows r;
+    VoicePageState in = vp_state("mistral");
+    voice_page_rows(&in, &r);
+    ASSERT_EQ(r.ai_note + r.url + r.url_warning + r.key_missing + r.read_with + r.reader_key, 0);
+    ASSERT_EQ(r.windows_reads, 0);
+    ASSERT_EQ(r.language + r.gain + r.stt_model + r.read_model + r.style + r.pause, 0);
+    in.assistant = 0;
+    in.has_key = 0;
+    in.check_status = 1;
+    voice_page_rows(&in, &r);
+    ASSERT_EQ(r.ai_note, 1);
+    ASSERT_EQ(r.key_missing, 1);
+    ASSERT_EQ(r.check_status, 1);
+    in.uses_assistant = 1;
+    voice_page_rows(&in, &r);
+    ASSERT_EQ(r.key_missing, 0);
+    in.uses_assistant = 0;
+    in.voice = 0;
+    voice_page_rows(&in, &r);
+    ASSERT_EQ(r.key_missing, 0);
+    /* Custom: the address row and its warning, no key warning */
+    in = vp_state("custom");
+    in.has_key = 0;
+    in.insecure = 1;
+    voice_page_rows(&in, &r);
+    ASSERT_EQ(r.url, 1);
+    ASSERT_EQ(r.url_warning, 1);
+    ASSERT_EQ(r.key_missing, 0);
+    in.provider = "groq";
+    voice_page_rows(&in, &r);
+    ASSERT_EQ(r.url_warning, 0);
+    ASSERT_EQ(r.windows_reads, 1);
+    in.no_uk_voice = in.win_voice_missing = 1;
+    voice_page_rows(&in, &r);
+    ASSERT_EQ(r.no_uk_voice, 1);
+    ASSERT_EQ(r.win_voice_missing, 1);
+    in.provider = "mistral";                    /* a provider reads: no Windows notes */
+    voice_page_rows(&in, &r);
+    ASSERT_EQ(r.no_uk_voice + r.win_voice_missing, 0);
+    TEST_END();
+}
+
+int test_voice_page_rows_reader(void)
+{
+    TEST_BEGIN();
+    VoicePageRows r;
+    VoicePageState in = vp_state("groq");
+    in.different = 1;
+    in.reader = "elevenlabs";
+    in.read_status = 1;
+    voice_page_rows(&in, &r);
+    ASSERT_EQ(r.read_with, 1);
+    ASSERT_EQ(r.reader_key, 1);
+    ASSERT_EQ(r.reader_status, 1);
+    ASSERT_EQ(r.reader_goes, 1);
+    ASSERT_EQ(r.reader_url + r.windows_reads, 0);
+    in.reader_shares = 1;
+    voice_page_rows(&in, &r);
+    ASSERT_EQ(r.reader_key + r.reader_status + r.reader_goes, 0);
+    in.reader = "custom";
+    in.reader_shares = 0;
+    in.reader_insecure = 1;
+    voice_page_rows(&in, &r);
+    ASSERT_EQ(r.reader_url, 1);
+    ASSERT_EQ(r.reader_url_warning, 1);
+    in.reader = "windows";
+    voice_page_rows(&in, &r);
+    ASSERT_EQ(r.read_with, 1);
+    ASSERT_EQ(r.reader_url + r.reader_key + r.reader_url_warning + r.windows_reads, 0);
+    TEST_END();
+}
+
+int test_voice_page_rows_advanced(void)
+{
+    TEST_BEGIN();
+    VoicePageRows r;
+    VoicePageState in = vp_state("mistral");
+    in.advanced = 1;
+    voice_page_rows(&in, &r);
+    ASSERT_EQ(r.language + r.key_mode + r.gain + r.stt_model + r.live_model, 5);
+    ASSERT_EQ(r.mic_delay, 0);
+    ASSERT_EQ(r.read_model, 1);
+    ASSERT_EQ(r.read_base, 1);
+    ASSERT_EQ(r.pause + r.mute + r.duck_note + r.echo_note, 0);
+    in.key_mode = VOICE_MODE_HOLD;
+    voice_page_rows(&in, &r);
+    ASSERT_EQ(r.mic_delay, 1);
+    in.finish = VFIN_CONVERSE;
+    in.no_echo_cancel = 1;
+    voice_page_rows(&in, &r);
+    ASSERT_EQ(r.key_mode + r.mic_delay, 0);
+    ASSERT_EQ(r.pause + r.mute + r.duck_note + r.echo_note, 4);
+    in.provider = "groq";                       /* no live text, Windows reads */
+    voice_page_rows(&in, &r);
+    ASSERT_EQ(r.live_model + r.read_model + r.read_base + r.style, 0);
+    in.different = 1;
+    in.reader = "openai";
+    voice_page_rows(&in, &r);
+    ASSERT_EQ(r.read_model, 1);
+    ASSERT_EQ(r.read_base, 1);
+    ASSERT_EQ(r.style, 1);
+    in.reader = "custom";
+    voice_page_rows(&in, &r);
+    ASSERT_EQ(r.read_model, 1);
+    ASSERT_EQ(r.read_base, 0);
+    in.reader = "from-the-future";
+    voice_page_rows(&in, &r);
+    ASSERT_EQ(r.read_model, 1);
+    ASSERT_EQ(r.read_base + r.reader_url + r.style, 0);
+    TEST_END();
+}
+
+int test_voice_page_captions(void)
+{
+    TEST_BEGIN();
+    char out[200];
+    voice_page_goes_line("mistral", "", 1, 0, out, sizeof out);
+    ASSERT_STR_EQ(out, "Recordings, and replies you have read aloud, go to api.mistral.ai");
+    voice_page_goes_line("groq", "", 0, 0, out, sizeof out);
+    ASSERT_STR_EQ(out, "Recordings go to api.groq.com");
+    voice_page_goes_line("custom", "http://user@box.lan:8080/v1", 0, 1, out, sizeof out);
+    ASSERT_STR_EQ(out, "Uses the AI assistant's key. Recordings go to box.lan:8080");
+    voice_page_goes_line("custom", "", 0, 1, out, sizeof out);
+    ASSERT_STR_EQ(out, "");
+    voice_page_reads_line("elevenlabs", "", "", out, sizeof out);
+    ASSERT_STR_EQ(out, "Replies you have read aloud go to api.elevenlabs.io");
+    voice_page_reads_line("mistral", "", "https://proxy.lan/v1", out, sizeof out);
+    ASSERT_STR_EQ(out, "Replies you have read aloud go to proxy.lan");
+    voice_page_reads_line("custom", "http://10.0.0.5/v1", "", out, sizeof out);
+    ASSERT_STR_EQ(out, "Replies you have read aloud go to 10.0.0.5");
+    voice_page_reads_line("windows", "", "", out, sizeof out);
+    ASSERT_STR_EQ(out, "");
+    TEST_END();
+}
