@@ -108,6 +108,7 @@ int test_ns_check_win_switch_keys(void);
 
 /* test_admin_pty_win.c */
 int test_admin_pty_win_runs_a_shell(void);
+int test_admin_pty_win_ctrl_c_works_when_inherited_ignored(void);
 int test_admin_pty_win_close_ends_the_helper(void);
 int test_admin_pty_win_refused(void);
 int test_admin_pty_win_bad_shell_before_the_prompt(void);
@@ -454,6 +455,7 @@ int test_local_pty_records_fullscreen_modes(void);
 int test_local_pty_records_mouse_modes(void);
 int test_local_pty_mode_number_saturates(void);
 int test_local_pty_powershell_settles_after_command_error(void);
+int test_local_pty_ctrl_c_works_when_inherited_ignored(void);
 int test_key_layout_records_ctrl_space(void);
 int test_local_pty_open_ex_passes_pcon_flags(void);
 int test_local_pty_console_probe_dumps(void);
@@ -511,7 +513,7 @@ int nsprobe_console_main(const char *scenario, const char *dump_path);
 /* test_local_pty_records_wide_columns runs this executable again as a console
  * program that prints a wide and a variation-selector character. */
 #define WIDE_PROBE_FLAG "--wide-probe"
-#define PTY_CASE_COUNT 12
+#define PTY_CASE_COUNT 14
 
 struct PtyCase { const char *name; int (*fn)(void); };
 
@@ -533,6 +535,8 @@ static int run_pty_cases(void)
           test_local_pty_records_mouse_modes },
         { "test_local_pty_powershell_settles_after_command_error",
           test_local_pty_powershell_settles_after_command_error },
+        { "test_local_pty_ctrl_c_works_when_inherited_ignored",
+          test_local_pty_ctrl_c_works_when_inherited_ignored },
         { "test_key_layout_records_ctrl_space",
           test_key_layout_records_ctrl_space },
         { "test_local_pty_open_ex_passes_pcon_flags",
@@ -737,6 +741,7 @@ int main(int argc, char **argv)
     failed += test_ns_check_win_null_and_destroy_are_safe();
     failed += test_ns_check_win_switch_keys();
     failed += test_admin_pty_win_runs_a_shell();
+    failed += test_admin_pty_win_ctrl_c_works_when_inherited_ignored();
     failed += test_admin_pty_win_close_ends_the_helper();
     failed += test_admin_pty_win_refused();
     failed += test_admin_pty_win_bad_shell_before_the_prompt();
