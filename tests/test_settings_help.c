@@ -283,9 +283,9 @@ static int render_default(const Settings *s, int id, char *out, size_t n)
         (void)snprintf(out, n, "%s", s->voice_speech_engine == VOICE_SPEECH_AI
                        ? "your provider's voice" : "the Windows voice");
         return 1;
-    case SH_VOICE_TTS_PROVIDER:
-        (void)snprintf(out, n, "%s", strcmp(s->voice_tts_provider, "mistral") == 0
-                       ? "Mistral" : s->voice_tts_provider);
+    case SH_VOICE_TTS_PROVIDER:                 /* a new tick starts at the engine in use */
+        (void)snprintf(out, n, "%s", s->voice_speech_engine == VOICE_SPEECH_AI
+                       ? s->voice_tts_provider : "the Windows voice");
         return 1;
     case SH_VOICE_STT_MODEL:      str = s->voice_stt_model; break;
     case SH_VOICE_STT_LIVE_MODEL:

@@ -6,6 +6,7 @@
 #include "voice_page.h"
 #include "voice_stt.h"
 #include "voice_read.h"
+#include "settings_same.h"
 #include <stdlib.h>
 #include <string.h>
 #include <stdio.h>
@@ -162,7 +163,8 @@ int test_voice_page_saved_windows_voice_stays(void)
         VoicePageView v;
         voice_page_open(s, &v);
         ASSERT_EQ(v.keep_windows, 1);
-        ASSERT_EQ(v.different, voice_page_same_can_read(p[i]));
+        /* "openai" with no key is nothing set up: the page shows Mistral */
+        ASSERT_EQ(v.different, voice_page_same_can_read(i == 0 ? "mistral" : p[i]));
         ASSERT_STR_EQ(v.reader, "windows");
         ASSERT_EQ(voice_page_tick_after_provider(&v, "mistral"), 1);
         ASSERT_EQ(voice_page_tick_after_provider(&v, "groq"), 0);
@@ -796,7 +798,6 @@ static void m_mic_delay(Settings *s) { s->voice_mic_delay_ms = 300; }
 static void m_mute(Settings *s) { s->voice_conv_mute_speaking = 1; }
 static void m_language(Settings *s) { SET(s->voice_stt_language, "cy"); }
 static void m_style(Settings *s) { SET(s->voice_ai_style, "calm"); }
-static void m_use_ai(Settings *s) { s->voice_stt_use_ai = 0; }
 static void m_engine(Settings *s) { s->voice_speech_engine = VOICE_SPEECH_AI; }
 static void m_provider(Settings *s) { SET(s->voice_stt_provider, "groq"); }
 static void m_url(Settings *s) { SET(s->voice_stt_url, "http://h/v1"); }
@@ -819,7 +820,7 @@ int test_voice_page_never_set_up_every_field(void)
     TEST_BEGIN();
     static const VpSetup set[] = {
         m_device, m_device_name, m_mode, m_auto_send, m_gain, m_pause, m_ptt_key, m_ptt_mode,
-        m_mic_delay, m_mute, m_language, m_style, m_use_ai, m_engine, m_provider, m_url, m_model,
+        m_mic_delay, m_mute, m_language, m_style, m_engine, m_provider, m_url, m_model,
         m_live, m_key, m_key_blob, m_tts_provider, m_tts_url, m_tts_base, m_tts_key, m_tts_blob,
         m_win_voice, m_win_voice_name, m_ai_voice, m_ai_model,
     };
@@ -1246,9 +1247,10 @@ int test_voice_page_follows_again_after_an_undone_edit(void)
     s->voice_stt_use_ai = 0;                             /* never followed */
     SET(s->voice_stt_provider, "groq");
     ASSERT_EQ(voice_page_still_follows(s, "groq", "", ""), 0);
-    ASSERT_EQ(voice_page_key_touched("", 0), 0);
-    ASSERT_EQ(voice_page_key_touched("", 1), 1);
-    ASSERT_EQ(voice_page_key_touched("x", 0), 1);
+    ASSERT_EQ(voice_page_key_touched("", 0, 0), 0);
+    ASSERT_EQ(voice_page_key_touched("", 1, 0), 1);
+    ASSERT_EQ(voice_page_key_touched("", 0, 1), 1);
+    ASSERT_EQ(voice_page_key_touched("x", 0, 0), 1);
     free(s);
     TEST_END();
 }
@@ -1394,16 +1396,209 @@ int test_voice_page_no_key_message(void)
     s->voice_stt_use_ai = 0;
     SET(s->voice_stt_provider, "openai");
     voice_stt_no_key_msg(s, out, sizeof out);
+    ASSERT_STR_EQ(out, "Enter an API key for Mistral in Settings > Voice.");
+    SET(s->ai_provider, "gemini");              /* it can transcribe: OpenAI was chosen */
+    voice_stt_no_key_msg(s, out, sizeof out);
     ASSERT_STR_EQ(out, "Enter an API key for OpenAI in Settings > Voice.");
+    SET(s->ai_provider, "anthropic");
     SttTarget t;
     s->voice_stt_use_ai = 1;
     SET(s->stt_api_key, "sk");
     SET(s->stt_api_key_for, "openai");
-    ASSERT_EQ(voice_stt_ready(s, &t, out, sizeof out), 0);
-    ASSERT_STR_EQ(out, "Enter an API key for OpenAI in Settings > Voice.");
+    ASSERT_EQ(voice_stt_ready(s, &t, out, sizeof out), 1);   /* the set up provider hears */
+    ASSERT_STR_EQ(t.url, "https://api.openai.com/v1/audio/transcriptions");
+    ASSERT_STR_EQ(voice_stt_key(s, &t), "sk");
     free(s);
     voice_read_error_text(VOICE_SPEECH_AI, VOICE_AIS_HR_RESOLVE,
                           "Enter an API key for Groq in Settings > Voice.", out, sizeof out);
     ASSERT_STR_EQ(out, "Could not read the reply aloud: Enter an API key for Groq in Settings > Voice.");
+    TEST_END();
+}
+
+/* The assistant cannot transcribe and the user's own provider is set up: that
+ * provider is the one that hears, whatever use_ai says (Custom without a key too). */
+int test_voice_page_own_provider_when_assistant_cannot(void)
+{
+    TEST_BEGIN();
+    Settings *s = vp_new("anthropic");
+    ASSERT_NOT_NULL(s);
+    if (!s) return 1;
+    SttTarget t;
+    char err[200] = "";
+    SET(s->voice_stt_provider, "groq");
+    SET(s->stt_api_key, "gsk-own");
+    ASSERT_EQ(voice_stt_source(s), VSTT_OWN);
+    ASSERT_EQ(voice_stt_by_assistant(s), 0);
+    ASSERT_EQ(voice_stt_ready(s, &t, err, sizeof err), 1);
+    ASSERT_STR_EQ(t.url, "https://api.groq.com/openai/v1/audio/transcriptions");
+    ASSERT_EQ(t.key_from_chat, 0);
+    ASSERT_STR_EQ(voice_stt_key(s, &t), "gsk-own");
+    ASSERT_EQ(voice_page_has_key(s, 0), 1);
+    SET(s->voice_stt_provider, "custom");
+    SET(s->voice_stt_url, "http://10.0.0.5/v1");
+    s->stt_api_key[0] = '\0';
+    ASSERT_EQ(voice_stt_ready(s, &t, err, sizeof err), 1);
+    ASSERT_STR_EQ(t.url, "http://10.0.0.5/v1/audio/transcriptions");
+    /* reading shares that provider's key */
+    SET(s->voice_tts_provider, "custom");
+    SET(s->voice_tts_url, "http://10.0.0.5/v1");
+    SET(s->stt_api_key, "own");
+    SET(s->stt_api_key_for, "custom");
+    ASSERT_EQ(voice_ais_key_shared(s), VAIS_KEY_STT);
+    /* an assistant that can transcribe, followed or not */
+    SET(s->ai_provider, "openai");
+    ASSERT_EQ(voice_stt_source(s), VSTT_ASSISTANT);
+    ASSERT_EQ(voice_stt_by_assistant(s), 1);
+    s->voice_stt_use_ai = 0;
+    ASSERT_EQ(voice_stt_source(s), VSTT_OWN);
+    free(s);
+    TEST_END();
+}
+
+/* v1.3.52 wrote use_ai=false at any save when the assistant could not transcribe:
+ * with no provider of the user's own that file is a fresh one. */
+int test_voice_page_upgrader_opens_as_fresh(void)
+{
+    TEST_BEGIN();
+    Settings *s = vp_new("anthropic");
+    ASSERT_NOT_NULL(s);
+    if (!s) return 1;
+    s->voice_stt_use_ai = 0;
+    VoicePageView v;
+    SttTarget t;
+    char err[200] = "";
+    for (int on = 0; on < 2; on++) {
+        s->voice_enabled = on;
+        ASSERT_EQ(voice_stt_source(s), VSTT_UNSET);
+        voice_page_open(s, &v);
+        ASSERT_STR_EQ(v.provider, "mistral");
+        ASSERT_EQ(v.follows, 1);
+        ASSERT_EQ(v.never_set_up, 1);
+        ASSERT_EQ(v.different, 0);
+        ASSERT_STR_EQ(v.reader, "mistral");
+        ASSERT_EQ(voice_stt_ready(s, &t, err, sizeof err), 0);
+        ASSERT_STR_EQ(err, "Enter an API key for Mistral in Settings > Voice.");
+        VoicePageChoice c = vp_choice(s, &v);
+        voice_page_apply(s, &c);                    /* nothing chosen: left as it was */
+        ASSERT_EQ(s->voice_stt_use_ai, 0);
+        ASSERT_STR_EQ(s->voice_stt_provider, "openai");
+        ASSERT_EQ(s->voice_speech_engine, VOICE_SPEECH_WINDOWS);
+    }
+    /* a reading key of the user's own is read with, and a missing one names Mistral */
+    VoiceAisTarget a;
+    s->voice_speech_engine = VOICE_SPEECH_AI;
+    ASSERT_EQ(voice_ais_resolve(s, &a, err, sizeof err), 0);
+    voice_page_read_msg(s, err, sizeof err);
+    ASSERT_STR_EQ(err, "Enter an API key for Mistral in Settings > Voice.");
+    /* choosing a reader with its own key while nothing is set up: it is read with */
+    voice_page_open(s, &v);
+    VoicePageChoice r = vp_choice(s, &v);
+    r.different = 1;
+    r.reader = "openai";
+    voice_page_apply(s, &r);
+    ASSERT_STR_EQ(s->voice_tts_provider, "openai");
+    ASSERT_EQ(s->voice_stt_use_ai, 1);
+    s->voice_stt_use_ai = 0;                    /* no other reader needs it */
+    r.reader = "gemini";
+    voice_page_apply(s, &r);
+    ASSERT_EQ(s->voice_stt_use_ai, 0);
+    SET(s->tts_api_key, "sk-read");
+    voice_ais_binding(s, s->tts_api_key_for, sizeof s->tts_api_key_for);
+    ASSERT_EQ(voice_ais_key_shared(s), VAIS_KEY_OWN);
+    ASSERT_EQ(voice_ais_resolve(s, &a, err, sizeof err), 1);
+    ASSERT_STR_EQ(voice_ais_key(s, &a), "sk-read");
+
+    /* an assistant that can transcribe, voice off: as a fresh file, following it */
+    free(s);
+    s = vp_new("openai");
+    ASSERT_NOT_NULL(s);
+    if (!s) return 1;
+    s->voice_stt_use_ai = 0;
+    voice_page_open(s, &v);
+    ASSERT_EQ(v.follows, 1);
+    ASSERT_EQ(v.never_set_up, 1);
+    ASSERT_STR_EQ(v.provider, "openai");
+    ASSERT_EQ(v.own_key, 0);
+    ASSERT_EQ(voice_page_uses_assistant(s, v.provider, v.url, ""), 1);
+    VoicePageChoice c = vp_choice(s, &v);
+    s->voice_enabled = 1;                           /* ticked on the page */
+    voice_page_apply(s, &c);
+    ASSERT_EQ(s->voice_stt_use_ai, 1);
+    /* voice was on: not fresh, and the Windows voice stays */
+    s->voice_stt_use_ai = 0;
+    voice_page_open(s, &v);
+    ASSERT_EQ(v.never_set_up, 0);
+    ASSERT_EQ(v.follows, 0);
+    ASSERT_EQ(v.keep_windows, 1);
+    ASSERT_STR_EQ(v.reader, "windows");
+    free(s);
+    TEST_END();
+}
+
+/* Voice on and the page would store something else: Save is on from the start. */
+int test_voice_page_unsaved_on_open(void)
+{
+    TEST_BEGIN();
+    Settings *file = vp_new("openai");
+    Settings *page = vp_new("openai");
+    ASSERT_NOT_NULL(file);
+    ASSERT_NOT_NULL(page);
+    if (!file || !page) return 1;
+    file->voice_enabled = 1;
+    file->voice_stt_use_ai = 0;                     /* stored OpenAI, no key */
+    *page = *file;
+    VoicePageView v;
+    voice_page_open(file, &v);
+    VoicePageChoice c = vp_choice(file, &v);
+    voice_page_apply(page, &c);
+    ASSERT_EQ(voice_page_unsaved_on_open(file, page), 1);
+    ASSERT_EQ(voice_page_unsaved_on_open(page, page), 0);
+    file->voice_enabled = page->voice_enabled = 0;
+    ASSERT_EQ(voice_page_unsaved_on_open(file, page), 0);
+    file->voice_enabled = page->voice_enabled = 1;
+    *page = *file;
+    page->scrollback_lines++;                       /* not a voice setting */
+    ASSERT_EQ(voice_page_unsaved_on_open(file, page), 0);
+    ASSERT_EQ(voice_page_unsaved_on_open(NULL, page), 0);
+    ASSERT_EQ(voice_page_unsaved_on_open(file, NULL), 0);
+    free(file);
+    free(page);
+    TEST_END();
+}
+
+/* A key kept unreadable: emptying the box by hand gives the assistant's key, and
+ * the blob goes with the save. */
+int test_voice_page_emptied_box_drops_blob(void)
+{
+    TEST_BEGIN();
+    static const char *const assistants[] = {"openai", "anthropic"};
+    for (int i = 0; i < 2; i++) {
+        Settings *s = vp_new(assistants[i]);
+        Settings *file = vp_new(assistants[i]);
+        ASSERT_NOT_NULL(s);
+        ASSERT_NOT_NULL(file);
+        if (!s || !file) return 1;
+        s->voice_enabled = 1;
+        s->voice_stt_use_ai = 0;
+        SET(s->voice_stt_provider, i ? "groq" : "openai");
+        SET(s->stt_api_key_enc_preserved, "$dpapi$v1$foreign");
+        SET(s->stt_api_key_for, i ? "groq" : "openai");
+        *file = *s;
+        VoicePageView v;
+        voice_page_open(s, &v);
+        VoicePageChoice c = vp_choice(s, &v);
+        ASSERT_EQ(voice_page_uses_assistant(s, v.provider, v.url, ""), 0);
+        c.key_touched = voice_page_key_touched("", 0, s->stt_api_key_enc_preserved[0] != 0);
+        ASSERT_EQ(c.key_touched, 1);
+        voice_page_apply(s, &c);
+        ASSERT_STR_EQ(s->stt_api_key_enc_preserved, "");
+        ASSERT_STR_EQ(s->stt_api_key_for, "");
+        ASSERT_EQ(s->voice_stt_use_ai, i ? 0 : 1);
+        ASSERT_EQ(voice_page_uses_assistant(s, v.provider, v.url, ""), i ? 0 : 1);
+        ASSERT_EQ(voice_page_has_key(s, 0), i ? 0 : 1);
+        ASSERT_EQ(settings_same(s, file), 0);       /* so Save is on */
+        free(s);
+        free(file);
+    }
     TEST_END();
 }

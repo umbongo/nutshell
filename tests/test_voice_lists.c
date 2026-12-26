@@ -1050,29 +1050,6 @@ int test_vlist_classify(void)
     r = cls("gemini", 0, 400, "", "{\"error\":{\"code\":400,\"message\":\"API key not valid. Please pass a valid API key.\",\"status\":\"INVALID_ARGUMENT\",\"details\":[{\"@type\":\"type.googleapis.com/google.rpc.ErrorInfo\",\"reason\":\"API_KEY_INVALID\",\"domain\":\"googleapis.com\"}]}}", 0);
     ASSERT_EQ((int)r.o, (int)VLR_KEY);
     ASSERT_STR_EQ(r.detail, "API key not valid. Please pass a valid API key.");
-    {   /* keyless is for Custom only (refresh spec section 5) */
-        SttTarget st;
-        memset(&st, 0, sizeof st);
-        snprintf(st.provider, sizeof st.provider, "%s", "openai");
-        ASSERT_EQ(voice_list_stt_key_ok(&st, ""), 0);
-        ASSERT_EQ(voice_list_stt_key_ok(&st, "sk-x"), 1);
-        snprintf(st.provider, sizeof st.provider, "%s", "custom");
-        ASSERT_EQ(voice_list_stt_key_ok(&st, ""), 1);
-        ASSERT_EQ(voice_list_stt_key_ok(NULL, "k"), 0);
-        st.key_from_chat = 0;
-        static Settings ks;
-        char msg[200];
-        config_default_settings(&ks);
-        ks.voice_stt_use_ai = 0;
-        snprintf(ks.voice_stt_provider, sizeof ks.voice_stt_provider, "%s", "groq");
-        voice_list_stt_key_msg(&ks, &st, msg, sizeof msg);
-        ASSERT_STR_EQ(msg, "Enter an API key for Groq in Settings > Voice.");
-        st.key_from_chat = 1;
-        voice_list_stt_key_msg(&ks, &st, msg, sizeof msg);
-        ASSERT_STR_EQ(msg, "Enter the AI assistant's API key.");
-        voice_list_stt_key_msg(&ks, NULL, msg, sizeof msg);
-        ASSERT_STR_EQ(msg, "Enter an API key for Groq in Settings > Voice.");
-    }
     r = cls("gemini", 0, 400, "", "{\"error\":{\"code\":400,\"message\":\"API key not valid.\",\"details\":[{\"@type\":\"x\",\"reason\":\"OTHER\"},{\"reason\":\"API_KEY_INVALID\"}]}}", 0);
     ASSERT_EQ((int)r.o, (int)VLR_KEY);                          /* any details entry */
     r = cls("google", 0, 400, "", "{\"error\":{\"code\":400,\"message\":\"Bad field\",\"details\":[{\"reason\":\"OTHER_REASON\"}]}}", 0);

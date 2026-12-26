@@ -716,10 +716,10 @@ void settings_validate(Settings *s)
     if (s->open_session_manager_at_start != 0) s->open_session_manager_at_start = 1;
     cmd_policy_clamp(&s->ai_policy_default);
     /* A retired OpenAI speech model loads as its replacement. Done once the
-     * whole object is read: with "use the AI provider" on, the provider that
-     * transcribes is ai_provider, not voice_stt_provider. */
+     * whole object is read: when the assistant's provider transcribes, the
+     * model is that provider's, not voice_stt_provider's. */
     {
-        const char *eff = s->voice_stt_use_ai ? s->ai_provider : s->voice_stt_provider;
+        const char *eff = voice_stt_by_assistant(s) ? s->ai_provider : s->voice_stt_provider;
         voice_stt_model_migrate(eff, s->voice_stt_model,
                                 s->voice_stt_model, sizeof(s->voice_stt_model));
     }

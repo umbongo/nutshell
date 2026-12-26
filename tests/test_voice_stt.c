@@ -907,8 +907,8 @@ int test_voice_stt_ready(void)
     ASSERT_EQ(voice_stt_ready(s, &t, err, sizeof err), 1);
     /* a setting that cannot resolve keeps resolve's reason */
     snprintf(s->ai_provider, sizeof s->ai_provider, "anthropic");
-    ASSERT_EQ(voice_stt_ready(s, &t, err, sizeof err), 0);
-    ASSERT_STR_EQ(err, "Enter an API key for Custom in Settings > Voice.");   /* the page shows the stored one */
+    ASSERT_EQ(voice_stt_ready(s, &t, err, sizeof err), 1);   /* the stored Custom hears, keyless */
+    ASSERT_STR_EQ(t.url, "http://10.0.0.5/v1/audio/transcriptions");
     snprintf(s->voice_stt_provider, sizeof s->voice_stt_provider, "openai");    /* nothing was set up */
     s->stt_api_key[0] = '\0';
     ASSERT_EQ(voice_stt_ready(s, &t, err, sizeof err), 0);

@@ -80,7 +80,7 @@ static void voice_list_sigs_of(SettingsDlgData *d, const Settings *c, unsigned l
     unsigned long long h = 1469598103934665603ULL;
     char flags[8];
     snprintf(flags, sizeof(flags), "%d%d%d%d", voice_ai_ticked(d), voice_ticked(d), voice_gate_on(),
-             c->voice_stt_use_ai);
+             voice_stt_by_assistant(c));
     h = vlist_fnv(h, flags);
     unsigned long long a = vlist_fnv(h, c->voice_tts_provider);
     a = vlist_fnv(a, c->voice_tts_url);
@@ -90,7 +90,7 @@ static void voice_list_sigs_of(SettingsDlgData *d, const Settings *c, unsigned l
     a = vlist_fnv(a, c->stt_api_key_for);
     a = vlist_fnv(a, c->voice_stt_provider);
     a = vlist_fnv(a, c->voice_stt_url);
-    if (c->voice_stt_use_ai && voice_ais_key_shared(c) != VAIS_KEY_OWN) {   /* the assistant's reads */
+    if (voice_stt_by_assistant(c) && voice_ais_key_shared(c) != VAIS_KEY_OWN) {   /* the assistant's reads */
         a = vlist_fnv(a, c->ai_api_key);
         a = vlist_fnv(a, c->ai_custom_url);
         a = vlist_fnv(a, c->ai_provider);
@@ -99,7 +99,7 @@ static void voice_list_sigs_of(SettingsDlgData *d, const Settings *c, unsigned l
     b = vlist_fnv(b, c->voice_stt_url);
     b = vlist_fnv(b, c->stt_api_key);
     b = vlist_fnv(b, c->stt_api_key_for);
-    if (c->voice_stt_use_ai) {                           /* its key and host are the assistant's */
+    if (voice_stt_by_assistant(c)) {                     /* its key and host are the assistant's */
         b = vlist_fnv(b, c->ai_api_key);
         b = vlist_fnv(b, c->ai_custom_url);
         b = vlist_fnv(b, c->ai_provider);
@@ -268,6 +268,7 @@ void voice_list_start(SettingsDlgData *d, int block)
         if (block == 0) {
             VoiceAisTarget t;
             if (!voice_ais_resolve(c, &t, err, sizeof(err))) {
+                voice_page_read_msg(c, err, sizeof(err));
                 ok = 0;
             } else {
                 const char *k = voice_ais_key(c, &t);
@@ -280,19 +281,11 @@ void voice_list_start(SettingsDlgData *d, int block)
             }
         } else {
             SttTarget t;
-            if (!voice_stt_resolve(c, &t, err, sizeof(err))) {
-                /* Nothing chosen and an assistant that cannot transcribe: it is a key that is missing. */
-                if (c->voice_stt_use_ai && voice_stt_use_ai_reason(c->ai_provider, c->ai_custom_url))
-                    voice_stt_no_key_msg(c, err, sizeof(err));
+            if (!voice_stt_ready(c, &t, err, sizeof(err))) {   /* keyless is for Custom only */
                 ok = 0;
             } else {
                 snprintf(ctx->key, sizeof(ctx->key), "%s", voice_stt_key(c, &t));
-                if (!voice_list_stt_key_ok(&t, ctx->key)) {   /* keyless is for Custom only */
-                    voice_list_stt_key_msg(c, &t, err, sizeof(err));
-                    ok = 0;
-                } else {
-                    ok = voice_list_ask_stt(c, &t, &ctx->asks[0]);
-                }
+                ok = voice_list_ask_stt(c, &t, &ctx->asks[0]);
                 ctx->n_asks = ok ? 1u : 0u;
             }
         }

@@ -690,8 +690,8 @@ static const SettingsHelp k_help[SH_COUNT] = {
       "different provider to read aloud: the Windows voice, or a provider, each "
       "with its own account and key. Custom is any OpenAI-compatible "
       "/audio/speech server, for example Kokoro on your network. OpenAI's "
-      "reading voices stop on 6 January 2027.\nDefault: Mistral.",
-      "Mistral",
+      "reading voices stop on 6 January 2027.\nDefault: the Windows voice.",
+      "the Windows voice",
       0, 0, 0u),
     E(SH_VOICE_TTS_URL, SETTINGS_PAGE_VOICE, SH_KIND_SETTING,
       "Reading server address:",

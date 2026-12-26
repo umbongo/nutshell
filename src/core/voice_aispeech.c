@@ -366,14 +366,6 @@ int voice_ais_key_still_bound(const char *typed_for, const char *now)
     return typed_for && now && strcmp(typed_for, now) == 0;
 }
 
-int voice_ais_key_save_decision(int *touched, const char *typed_for, const char *now)
-{
-    if (!touched || !*touched) return 0;
-    if (voice_ais_key_still_bound(typed_for, now)) return 1;
-    *touched = 0;
-    return 0;
-}
-
 /* 1 to 63 of [A-Za-z0-9_-]: an ElevenLabs voice ID goes into the URL path. */
 static int eleven_voice_ok(const char *v)
 {

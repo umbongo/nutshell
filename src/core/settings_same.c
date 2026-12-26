@@ -66,7 +66,7 @@ static const SettingsSameField k_fields[] = {
     F(voice_stt_language, SAME_STR),
     F(stt_api_key, SAME_STR),
     F(stt_api_key_for, SAME_SKIP),
-    F(stt_api_key_enc_preserved, SAME_SKIP),
+    F(stt_api_key_enc_preserved, SAME_STR),
     F(voice_input_device, SAME_STR),
     F(voice_input_device_name, SAME_SKIP),
     F(voice_mic_gain_db, SAME_INT),
@@ -97,14 +97,20 @@ const SettingsSameField *settings_same_fields(size_t *count)
     return k_fields;
 }
 
-int settings_same(const Settings *a, const Settings *b)
+static int is_voice_field(const char *name)
+{
+    return strncmp(name, "voice_", 6) == 0 || strncmp(name, "stt_", 4) == 0 ||
+           strncmp(name, "tts_", 4) == 0;
+}
+
+static int same_fields(const Settings *a, const Settings *b, int voice_only)
 {
     if (!a || !b) return 0;
     const unsigned char *pa = (const unsigned char *)a;
     const unsigned char *pb = (const unsigned char *)b;
     for (size_t i = 0; i < sizeof(k_fields) / sizeof(k_fields[0]); i++) {
         const SettingsSameField *f = &k_fields[i];
-        if (f->kind == SAME_SKIP) continue;
+        if (f->kind == SAME_SKIP || (voice_only && !is_voice_field(f->name))) continue;
         if (f->kind == SAME_STR) {
             if (strncmp((const char *)pa + f->off, (const char *)pb + f->off, f->size) != 0)
                 return 0;
@@ -115,4 +121,14 @@ int settings_same(const Settings *a, const Settings *b)
     if (a->stt_api_key[0] && strcmp(a->stt_api_key_for, b->stt_api_key_for) != 0) return 0;
     if (a->tts_api_key[0] && strcmp(a->tts_api_key_for, b->tts_api_key_for) != 0) return 0;
     return 1;
+}
+
+int settings_same(const Settings *a, const Settings *b)
+{
+    return same_fields(a, b, 0);
+}
+
+int settings_same_voice(const Settings *a, const Settings *b)
+{
+    return same_fields(a, b, 1);
 }

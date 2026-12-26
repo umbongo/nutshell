@@ -1883,7 +1883,7 @@ int test_voice_ais_notice_lines(void)
         ASSERT_STR_EQ(n.items[0].label, "Voice: who reads aloud");
         ASSERT_STR_EQ(n.items[0].value, "the Windows voice");
         ASSERT_STR_EQ(n.items[1].label, "Voice: read aloud with");
-        ASSERT_STR_EQ(n.items[1].value, "Mistral");
+        ASSERT_STR_EQ(n.items[1].value, "the Windows voice");
         ASSERT_STR_EQ(n.items[2].label, "Voice: reading server address");
         ASSERT_STR_EQ(n.items[2].value, "none");
         ASSERT_STR_EQ(n.items[3].label, "Voice: reading API key");

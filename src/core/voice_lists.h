@@ -37,13 +37,6 @@ typedef struct {
 int voice_list_ask_tts(const Settings *s, const VoiceAisTarget *t, VoiceListRow row, VoiceListAsk *a);
 int voice_list_ask_stt(const Settings *s, const SttTarget *t, VoiceListAsk *a);
 
-/* 0 when a speech-to-text list request must not go out: no target, or an empty key on any
- * provider but Custom (the only keyless one). The caller then says voice_list_stt_key_msg(). */
-int voice_list_stt_key_ok(const SttTarget *t, const char *key);
-/* The status line for that refusal: the assistant's own key when the target uses it
- * ("Enter the AI assistant's API key."), else voice_stt_no_key_msg(). */
-void voice_list_stt_key_msg(const Settings *s, const SttTarget *t, char *out, size_t cap);
-
 typedef struct {
     char url[1024];
     int  post;             /* 1: POST with body as application/json (MiniMax get_voice) */

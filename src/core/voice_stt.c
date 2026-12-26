@@ -167,11 +167,24 @@ const char *voice_stt_prompt(const SttTarget *t)
     return voice_lang_spelling_hint(t->language);
 }
 
+VoiceSttSource voice_stt_source(const Settings *s)
+{
+    if (!s) return VSTT_OWN;
+    if (!voice_stt_use_ai_reason(s->ai_provider, s->ai_custom_url))
+        return s->voice_stt_use_ai ? VSTT_ASSISTANT : VSTT_OWN;
+    return voice_stt_provider_set_up(s) ? VSTT_OWN : VSTT_UNSET;
+}
+
+int voice_stt_by_assistant(const Settings *s)
+{
+    return s && s->voice_stt_use_ai && voice_stt_source(s) != VSTT_OWN;
+}
+
 int voice_stt_resolve(const Settings *s, SttTarget *t, char *err, size_t cap)
 {
     if (!s || !t) return 0;
     memset(t, 0, sizeof *t);
-    if (s->voice_stt_use_ai) {
+    if (voice_stt_by_assistant(s)) {
         const char *why = voice_stt_use_ai_reason(s->ai_provider, s->ai_custom_url);
         if (why) { put_err(err, cap, why); return 0; }
         const SttProvider *p = voice_stt_provider_find(s->ai_provider);
@@ -231,7 +244,8 @@ int voice_stt_provider_set_up(const Settings *s)
     SttTarget openai;
     memset(&openai, 0, sizeof openai);
     snprintf(openai.provider, sizeof openai.provider, "openai");
-    return strcmp(s->voice_stt_provider, "openai") != 0 || voice_stt_key(s, &openai)[0] ||
+    return (s->voice_stt_provider[0] && strcmp(s->voice_stt_provider, "openai") != 0) ||
+           voice_stt_key(s, &openai)[0] ||
            s->stt_api_key_enc_preserved[0];
 }
 
@@ -239,9 +253,7 @@ void voice_stt_no_key_msg(const Settings *s, char *err, size_t cap)
 {
     if (!s || !err || !cap) return;
     const char *id = s->voice_stt_provider;
-    if (s->voice_stt_use_ai && voice_stt_use_ai_reason(s->ai_provider, s->ai_custom_url) &&
-        !voice_stt_provider_set_up(s))
-        id = VOICE_STT_PAGE_DEFAULT;
+    if (voice_stt_source(s) == VSTT_UNSET) id = VOICE_STT_PAGE_DEFAULT;
     const SttProvider *p = voice_stt_provider_find(id);
     snprintf(err, cap, "Enter an API key for %s in Settings > Voice.", p ? p->label : id);
 }
@@ -249,8 +261,7 @@ void voice_stt_no_key_msg(const Settings *s, char *err, size_t cap)
 int voice_stt_ready(const Settings *s, SttTarget *t, char *err, size_t cap)
 {
     /* The page shows its own default provider for such an assistant: ask for that key. */
-    if (s && t && s->voice_stt_use_ai &&
-        voice_stt_use_ai_reason(s->ai_provider, s->ai_custom_url)) {
+    if (s && t && voice_stt_source(s) == VSTT_UNSET) {
         memset(t, 0, sizeof *t);
         voice_stt_no_key_msg(s, err, cap);
         return 0;

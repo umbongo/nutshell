@@ -67,8 +67,14 @@ void voice_page_choose(const Settings *s, const char *provider, VoicePagePick *o
  * they show what following the assistant shows. */
 int voice_page_still_follows(const Settings *s, const char *provider, const char *url,
                              const char *key);
-/* A box that showed no key and is empty again was not edited. */
-int voice_page_key_touched(const char *key, int showed_key);
+/* A box that showed no key and is empty again was not edited, unless a key kept
+ * unreadable from another PC is held: emptying the box by hand then counts. */
+int voice_page_key_touched(const char *key, int showed_key, int held);
+
+/* 1 when the page as opened would store other voice settings than the file
+ * holds while voice is on in it: Save is then on from the start. `page` is the
+ * file with the pages' values read over it. */
+int voice_page_unsaved_on_open(const Settings *file, const Settings *page);
 
 /* "Show advanced settings" after a choice in either list. chose_custom: Custom
  * was just chosen, which ticks it. A tick the page made itself (*by_page) goes
@@ -109,6 +115,10 @@ void voice_page_apply(Settings *s, const VoicePageChoice *c);
 /* 1 when apply would change nothing: voice off and never set up, with no key
  * typed. The caller then leaves the reading boxes unwritten too. */
 int voice_page_leaves_alone(const Settings *s, const VoicePageChoice *c);
+
+/* The reading Check's and Play's message for s (the page's copy): with nothing
+ * set up the page shows one default provider, so a missing key is named for it. */
+void voice_page_read_msg(const Settings *s, char *err, size_t cap);
 
 /* 1 when there is a key to check: typed, saved or the assistant's. `reader` 0 for
  * the hearing provider's, 1 for the reading provider's. */

@@ -1,5 +1,6 @@
 /* src/core/voice_page.c -- see voice_page.h. No logging: keys are user content. */
 #include "voice_page.h"
+#include "settings_same.h"
 #include "voice_aispeech.h"
 #include "voice_config.h"
 #include "voice_stt.h"
@@ -61,6 +62,7 @@ static int fields_at_default(const Settings *s)
     memcpy(d, s, sizeof(*d));
     voice_settings_default(d);
     d->voice_enabled = s->voice_enabled;
+    d->voice_stt_use_ai = s->voice_stt_use_ai;   /* v1.3.52 wrote it off by itself */
     const int same = memcmp(d, s, sizeof(*d)) == 0;
     secure_zero(d, sizeof(*d));
     free(d);
@@ -104,7 +106,7 @@ void voice_page_follow(const Settings *s, char *provider, size_t pcap, char *url
             if (voice_stt_chat_base(s->ai_custom_url, base, sizeof base))
                 copy_str(url, ucap, base);
         }
-    } else if (!voice_stt_provider_set_up(s)) {
+    } else if (voice_stt_source(s) == VSTT_UNSET) {
         copy_str(provider, pcap, VOICE_STT_PAGE_DEFAULT);
     } else {
         copy_str(provider, pcap, s->voice_stt_provider);
@@ -130,16 +132,16 @@ void voice_page_open(const Settings *s, VoicePageView *v)
     /* Voice on with an assistant that cannot transcribe has never worked. */
     v->pristine = fields_at_default(s);
     v->never_set_up = v->pristine && (!s->voice_enabled || !assistant_can(s));
-    v->follows = s->voice_stt_use_ai && (assistant_can(s) || !voice_stt_provider_set_up(s));
+    /* A fresh file follows an assistant that can transcribe, whatever use_ai says. */
+    v->follows = voice_stt_source(s) != VSTT_OWN || (v->never_set_up && assistant_can(s));
     if (v->follows) {
         voice_page_follow(s, v->provider, sizeof v->provider, v->url, sizeof v->url);
-        /* Case 1 shows an empty box; case 2 may hold a key parked for Mistral. */
-        v->own_key = !assistant_can(s) && voice_page_saved_key(s, v->provider)[0];
     } else {
         copy_str(v->provider, sizeof v->provider, s->voice_stt_provider);
         if (is(v->provider, "custom")) copy_str(v->url, sizeof v->url, s->voice_stt_url);
-        v->own_key = voice_page_saved_key(s, v->provider)[0] != '\0';
     }
+    /* Case 1 shows an empty box; case 2 may hold a key parked for Mistral. */
+    v->own_key = voice_page_own_key(s, v->provider, v->follows);
 
     const int ai = s->voice_speech_engine == VOICE_SPEECH_AI;
     const char *saved = ai ? s->voice_tts_provider : VOICE_READER_WINDOWS;
@@ -204,9 +206,14 @@ int voice_page_still_follows(const Settings *s, const char *provider, const char
     return is(key, v.own_key ? voice_page_saved_key(s, provider) : "");
 }
 
-int voice_page_key_touched(const char *key, int showed_key)
+int voice_page_key_touched(const char *key, int showed_key, int held)
 {
-    return (key && key[0]) || showed_key;
+    return (key && key[0]) || showed_key || held;
+}
+
+int voice_page_unsaved_on_open(const Settings *file, const Settings *page)
+{
+    return file && page && file->voice_enabled && !settings_same_voice(file, page);
 }
 
 int voice_page_advanced(int ticked, int *by_page, int chose_custom, int any_custom)
@@ -261,6 +268,9 @@ static void apply_key(Settings *s, const VoicePageChoice *c, const char *key)
     } else if (c->showed_key && voice_page_saved_key(s, c->provider)[0]) {
         secure_zero(s->stt_api_key, sizeof s->stt_api_key);
         s->stt_api_key_for[0] = '\0';
+    } else if (blob_of(s, c->provider)) {
+        secure_zero(s->stt_api_key_enc_preserved, sizeof s->stt_api_key_enc_preserved);
+        s->stt_api_key_for[0] = '\0';
     }
 }
 
@@ -305,7 +315,7 @@ void voice_page_apply(Settings *s, const VoicePageChoice *c)
     if (voice_page_leaves_alone(s, c)) return;
 
     /* Spec case 2 with nothing chosen: a later change of assistant still works. */
-    const int leave = c->follows && !key[0] && !assistant_can(s) && !voice_stt_provider_set_up(s);
+    const int leave = c->follows && !key[0] && voice_stt_source(s) == VSTT_UNSET;
     apply_key(s, c, key);
     if (!leave) {
         /* A blob from another PC still counts on its own one, until the box is touched. */
@@ -324,6 +334,12 @@ void voice_page_apply(Settings *s, const VoicePageChoice *c)
         }
     }
     if (!leave || c->different) apply_reader(s, c);
+    /* OpenAI chosen to read while nothing is set up: with use_ai off the untouched
+     * default (OpenAI too) would offer it its missing key. Stored as a fresh file
+     * has it, the reader's own key is the one. */
+    if (leave && c->different && s->voice_speech_engine == VOICE_SPEECH_AI &&
+        is(s->voice_tts_provider, "openai"))
+        s->voice_stt_use_ai = 1;
 }
 
 /* ---- When I finish speaking ---- */
@@ -471,6 +487,14 @@ void voice_page_key_line(const char *provider, char *out, size_t cap)
     out[0] = '\0';
     const SttProvider *p = voice_stt_provider_find(provider);
     if (p) (void)snprintf(out, cap, "Enter an API key for %s", p->label);
+}
+
+void voice_page_read_msg(const Settings *s, char *err, size_t cap)
+{
+    if (!s || !err || !cap) return;
+    if (voice_stt_source(s) == VSTT_UNSET && is(s->voice_tts_provider, VOICE_STT_PAGE_DEFAULT) &&
+        !voice_page_has_key(s, 1))
+        voice_stt_no_key_msg(s, err, cap);
 }
 
 int voice_page_has_key(const Settings *s, int reader)

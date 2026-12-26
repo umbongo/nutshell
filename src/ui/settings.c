@@ -1533,7 +1533,7 @@ static void voice_tts_key_typed(SettingsDlgData *d)
     secure_zero(d->voice_tts_key_typed, sizeof(d->voice_tts_key_typed));
     GetDlgItemText(d->hPage, IDC_VOICE_TTS_KEY, d->voice_tts_key_typed,
                    (int)sizeof(d->voice_tts_key_typed));
-    d->voice_tts_key_touched = voice_page_key_touched(d->voice_tts_key_typed, showed);
+    d->voice_tts_key_touched = voice_page_key_touched(d->voice_tts_key_typed, showed, 0);
     voice_page_typed_owner(c, d->voice_tts_key_bound, sizeof(d->voice_tts_key_bound));
     secure_zero(bind, sizeof(bind));
     voice_page_free(c);
@@ -1716,7 +1716,7 @@ static int voice_rows_sync(SettingsDlgData *d)
     voice_page_goes_line(provider, url, in.reader_shares, in.uses_assistant,
                          line, sizeof(line));
     caption_set_text(d, d->hVoiceGoes, line);
-    caption_set_text(d, d->hVoiceHears, voice_page_hears_line(strcmp(reader, provider) == 0));
+    caption_set_text(d, d->hVoiceHears, voice_page_hears_line(in.reader_shares));
     voice_page_key_line(provider, line, sizeof(line));
     caption_set_text(d, d->hVoiceKeyMissing, line);
     voice_page_reads_line(reader, c->voice_tts_url, c->voice_tts_base, line, sizeof(line));
@@ -1765,6 +1765,7 @@ static void voice_play_sample(SettingsDlgData *d, int provider_voice)
         VoiceAisTarget t;
         char err[160];
         if (!voice_ais_resolve(c, &t, err, sizeof(err))) {
+            voice_page_read_msg(c, err, sizeof(err));
             voice_play_note(d, err);
         } else {
             voice_read_win_stop(VRX_SAMPLE);   /* only now that a sample can start */
@@ -3353,6 +3354,7 @@ static void settings_rebase(SettingsDlgData *d)
 static int settings_changed(SettingsDlgData *d)
 {
     if (!d->base || d->write_failed) return 1;
+    if (voice_page_unsaved_on_open(&d->cfg->settings, d->base)) return 1;
     for (size_t i = 0; i < N_TEXT_IDS; i++) {
         char now[sizeof(d->base_text[0])];
         page_text(d, i, now, (int)sizeof(now));
@@ -5028,7 +5030,8 @@ static LRESULT CALLBACK SettingsWndProc(HWND hwnd, UINT umsg,
                 char key[CFG_STR_MAX];
                 key[0] = '\0';
                 GetDlgItemText(d->hPage, IDC_VOICE_KEY, key, (int)sizeof(key));
-                d->voice_key_touched = voice_page_key_touched(key, d->voice_showed_key);
+                d->voice_key_touched = voice_page_key_touched(
+                    key, d->voice_showed_key, d->cfg->settings.stt_api_key_enc_preserved[0] != 0);
                 secure_zero(key, sizeof(key));
                 voice_follow_edit(d);
                 voice_enable_sync(d);

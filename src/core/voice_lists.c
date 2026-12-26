@@ -147,20 +147,6 @@ int voice_list_ask_stt(const Settings *s, const SttTarget *t, VoiceListAsk *a)
     return 1;
 }
 
-int voice_list_stt_key_ok(const SttTarget *t, const char *key)
-{
-    if (!t) return 0;
-    if (key && key[0]) return 1;
-    return strcmp(t->provider, "custom") == 0;
-}
-
-void voice_list_stt_key_msg(const Settings *s, const SttTarget *t, char *out, size_t cap)
-{
-    if (!out || !cap) return;
-    if (t && t->key_from_chat) snprintf(out, cap, "Enter the AI assistant's API key.");
-    else voice_stt_no_key_msg(s, out, cap);
-}
-
 /* ---- the request ---- */
 
 typedef struct {
