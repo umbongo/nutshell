@@ -5,10 +5,10 @@ session through the `@.claude/memory/MEMORY.md` import in CLAUDE.md. Keep
 entries short and factual; the reasoning lives in the docs they cite.
 Every edit here gets a dated entry in `.claude/CHANGELOG.md`.
 
-Last updated: 2026-12-24 (the retrospective of PRs #161, #162 and #164-#175: the exe is built
-on the Windows box, its libraries, the Windows checks run, no auto-merge, baselines and the Open
-summary). Before that 2026-12-13 (PRs #132 and #141-#160: auto-compaction, Ubuntu 26.04, the AI
-settings tool's table).
+Last updated: 2026-12-26 (the retrospective of PRs #163 and #176-#185: baselines, how to run the
+harness, windows shown painted, the administrator shell, releases and the Open summary). Before that
+2026-12-24 (PRs #161, #162 and #164-#175: the exe is built on the Windows box, its libraries, the
+Windows checks run, no auto-merge).
 
 ## Retrospectives: ask after each merge (maintainer's rule, 2026-11-04)
 
@@ -30,17 +30,17 @@ settings tool's table).
   maintainer declined a retrospective on 2026-11-04 and asked for none
   until the backlog was cleared (*reported*), so the 2026-11-12 one covered
   14 merges.
-- **Last retrospective:** 2026-12-24, marker commit `14984978` (merge of
-  PR #175, v1.3.44; it covered 14 merges, #161, #162 and #164 to #175). The
-  next one covers the merges since it
-  (`git log --merges --first-parent 14984978..origin/main`); move this
+- **Last retrospective:** 2026-12-26, marker commit `787630ed` (merge of
+  PR #185, v1.3.52; it covered 10 merges, #163, #176 to #179 and #181 to
+  #185, with #180 inside #181). The next one covers the merges since it
+  (`git log --merges --first-parent 787630ed..origin/main`); move this
   marker at every retrospective.
 - **Token use is measured at each retrospective** (the `checkpoint`
   skill's step 1; the maintainer asked on 2026-11-26 for a comparison
   before and after that day's loop change): the files are in
   `docs/token-usage/`, and the next window starts at the newest file's
-  `until` (2026-12-13T15:14 UTC; the 2026-12-24 retrospective ran on the
-  Windows box and measured none, so that window is still open, and
+  `until` (2026-12-13T15:14 UTC; the retrospectives of 2026-12-24 and 26 ran
+  on the Windows box and measured none, so that window is still open, and
   transcripts go after 30 days). The first window after
   the 2026-11-26 loop change (the main session runs a plan itself) was too
   short to judge the expected 14-17% saving: 2.3 days, 2 implementer
@@ -216,7 +216,7 @@ settings tool's table).
   MSYS2, `mingw32-make`, gcc 16.2), and runs `make test`, `make wintest`
   and the whole harness gate tier. Facts from its first two weeks:
   - **The exe's libraries are pacman's, not the `vcpkg.json` pins.** v1.3.31
-    has OpenSSL 3.6.1 and zlib 1.3.1, v1.3.44 has OpenSSL 4.1.1 and zlib 1.4
+    has OpenSSL 3.6.1 and zlib 1.3.1, v1.3.44 to v1.3.52 have OpenSSL 4.1.1 and zlib 1.4
     (`nutshell.exe -v`; libssh2 1.11.1 in both). A `pacman -Syu` changes them.
   - `lint-gate`, `test SAN=1`, `fuzz-run` and `selftest-wine` do not run here
     (no cppcheck, no clang, no Wine): only the hosted checks see those, and
@@ -232,6 +232,12 @@ settings tool's table).
   - The harness's SSH cases run against a loopback MSYS2 `sshd` on this PC,
     started from PowerShell with MSYS2's PATH (started from Git Bash it mixes
     two sets of DLLs).
+  - Run the harness from a real PowerShell window; why, and what it does to
+    the clipboard, is in `tests/integration/README.md` ("Running").
+  - Windows Defender stopped v1.3.43's exe when it was started on 2026-12-26
+    (`Trojan:Win32/Bearfoos.B!ml`, a machine-learning verdict). A file scan of
+    the same exe, and of v1.3.44, 46, 50 and 52, found nothing. The exe is
+    unsigned and UPX-packed. Never add an exclusion for it.
   - Another program (a virus scanner, an indexer) can hold a file just written
     for 5 to 10 ms, and `MoveFileEx` then fails with error 5 or 32. Replace a
     file through `file_replace()` (`src/core/file_replace.h`, v1.3.44), which
@@ -239,12 +245,12 @@ settings tool's table).
 - Command blocks written for the maintainer's Windows machine prefix a local
   file with `.\` and carry no `#` comment lines (maintainer, *reported*
   2026-11).
-- Native suite baseline: 5,997 run, 0 failed, 3 skipped, in the hosted
-  `Native tests` run on PR #175's head (real libssh2, 2026-12-24); 5,993 run,
-  4 skipped on the Windows box. `wintest` on Windows: 386 run, 1 skipped; it
-  was 374 run, 9 skipped under Wine after PR #160. Harness gate tier: 96
-  cases, all pass (v1.3.43). Before that 5,832 hosted, 5,790 with the libssh2
-  stub on `automaton` (PR #160); earlier counts are in the retrospectives.
+- Native suite baseline: 6,027 run, 0 failed, 3 skipped, in the hosted
+  `Native tests` run on PR #185's head (real libssh2, 2026-12-26); 6,023 run,
+  4 skipped on the Windows box. `wintest` on Windows: 404 run, 1 skipped; it
+  was 374 run, 9 skipped under Wine after PR #160. Harness gate tier: 98
+  cases; the last whole run is in `docs/test-log/harness.md` check 1. With the libssh2
+  stub on `automaton`, 5,790 (PR #160); earlier counts are in the retrospectives.
   The 3 hosted skips are the missing Mistral capture fixtures and stay until
   they are captured (PR #120, gate waived). The counts differ by the
   libssh2-gated files, so compare like with like.
@@ -280,8 +286,8 @@ settings tool's table).
   committed as `docs: checkpoint YYYY-MM-DD — ...`. Retrospectives go in
   `docs/retrospectives/`.
 - `build/win/nutshell.exe` (about 5.7 MB, UPX-packed, version resource left
-  uncompressed) is committed on every build; 266 commits on `main` touch it
-  (2026-12-24). Git LFS
+  uncompressed) is committed on every build; 274 commits on `main` touch it
+  (2026-12-26). Git LFS
   is an open question, untracking it is not (the gate reads its version).
 - 93 files are CRLF in the index (2026-11-21, unchanged since 2026-11-12); `.gitattributes` holds only
   `tests/fixtures/*.bin binary`. Eight of the 93 are fuzz seeds under
@@ -291,6 +297,9 @@ settings tool's table).
 - **Nutshell depends on no file at run time but its config** (maintainer,
   2026-12-21: portable and lean). New data (rule tables, word lists) is
   compiled in as static const data; no data file, no DLL beside the exe.
+- A window that flashes white as it opens on a dark theme is shown with
+  `ns_show_painted()` (`src/ui/ns_show.c`, v1.3.46: the main window, Settings and
+  the shortcut sheet). The other windows were filmed and need no change.
 - `.claude/` is gitignored except `memory/`, `skills/` and `CHANGELOG.md`.
 - **A new Settings field also needs a row in the AI settings tool's
   table or its never list** (`src/core/ai_settings.c`, since v1.3.29), beside its load and
@@ -336,8 +345,8 @@ settings tool's table).
   publishes the committed exe with `gh release create`, with
   `nutshell.exe.sha256` beside it since PR #87. v1.3.14 (tag at `ce84b54`,
   2026-12-05) was the first release since v1.1.21 and the first run of the
-  `.sha256` step; both assets published, workflow green. It was still the
-  latest release on 2026-12-24, with v1.3.15 to v1.3.44 unreleased; a release tag needs the maintainer's word.
+  `.sha256` step; both assets published, workflow green. v1.3.46 and v1.3.50
+  followed on 2026-12-24; v1.3.50 is the latest. A release tag needs the maintainer's word.
 - CodeQL (`codeql.yml`) runs on pull requests and on pushes to `main`,
   builds `make test` on ubuntu; since 2026-09-24 it installs `libssh2-1-dev`
   too, so the SSH files are scanned for real. `src/ui` is still never
@@ -403,12 +412,12 @@ settings tool's table).
 ## Open items worth knowing before starting work
 
 See the "Open" list in the notes document for the authoritative version.
-As of 2026-12-24 (`main` at v1.3.44 since PR #175; last release v1.3.14; one open
-pull request, Dependabot's #163; no open CodeQL alert):
+As of 2026-12-26 (`main` at v1.3.52 since PR #185; last release v1.3.50; no open
+pull request and no open CodeQL alert):
 
 - **Windows testing**: on 2026-12-23 a session ran every open check it could
   on v1.3.42 and v1.3.43, for the first time since the logs began; the faults
-  it found were fixed in PRs #173 and #174. 24 logs are in
+  it found were fixed in PRs #173 and #174. 28 logs are in
   `docs/test-log/done/`. What is left needs the maintainer's hands, ears, keys
   or devices and is one list, `docs/test-log/your-checks.md`, which names the
   log and check behind each line. Still unproven for that reason: real speech
@@ -437,11 +446,17 @@ pull request, Dependabot's #163; no open CodeQL alert):
   is still on the remote; all 16 of its commit subjects are in `main` (PR
   #149), so it can go when the maintainer says so.
 
-`src/ui/window.c` is 8,124 lines, `chat_listview.c` 5,859, `settings.c` 4,979,
-`ai_chat.c` 3,515 (the nine `ai_chat*.c` files 9,901) on 2026-12-24.
+`src/ui/window.c` is 8,189 lines, `chat_listview.c` 5,914, `settings.c` 5,370,
+`ai_chat.c` 3,511 (the nine `ai_chat*.c` files 9,881) on 2026-12-26.
 
 ## Local shell and keys, facts that outlive the session
 
+- **An administrator shell is the same exe started again** through Windows's
+  prompt (`--admin-shell`, v1.3.52; `src/ui/admin_pty.c`,
+  `docs/superpowers/specs/2026-12-26-admin-local-shell-design.md`). `main()`
+  must reach that branch before it opens a window, the config or a log. No test
+  can answer the prompt: the harness exe (`make harness-exe`) takes
+  `NUTSHELL_ADMIN_SEAM` in its place.
 - The shell resolver order (`src/core/local_shell.c`, v1.2.14): profile
   command, then PowerShell 7, Windows PowerShell, Git for Windows bash, MSYS2
   bash, cmd -- only shells installed on the PC, absolute paths only. busybox

@@ -27,7 +27,7 @@ that cost model credits. `-Tier nightly` is empty. Logs and screenshots go to
    Do: Run the first command above.
    Expect: Exit code 0 and every case passes. Write down each case that fails.
    If it fails: Note the case names and the first error line of each. Known: `resize_applies_to_inactive_tab` fails on every run since v1.2.13, and `ctrl_w_reaches_shell_and_shift_closes_tab` is intermittent. Never run so far, and carrying a closed log's checks: `backspace_sends_del_over_ssh` and `ctrl_backspace_sends_bs_over_ssh` (v1.3.10), and the four `mouse_*` cases of `91-mouse.ps1` (v1.3.11).
-   Result: pass, 2026-12-23: on v1.3.43. All 96 gate cases pass against a loopback MSYS2 server: 93 in one run, the password box case against a server that offers passwords, and the two colour cases once they looked for the swatches at the bottom of a tall window too.
+   Result: pass, 2026-12-23: on v1.3.43. All 96 gate cases pass against a loopback MSYS2 server: 93 in one run, the password box case against a server that offers passwords, and the two colour cases once they looked for the swatches at the bottom of a tall window too. On v1.3.52, 2026-12-26, 26 of the 98 cases were run and pass: those that need neither a server nor the clipboard, the three local-shell ones and the two administrator-shell ones. The SSH, telnet, mouse and selection cases have not run since v1.3.43.
 
 2. **`notice_dialog_gallery`**
    Do: Run with `-Only notice_dialog_gallery`.

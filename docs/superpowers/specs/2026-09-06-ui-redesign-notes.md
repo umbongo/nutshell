@@ -4,14 +4,14 @@
 landed at v1.0.92/v1.0.96 (see "Todo" below for what's
 shipped since — approval-card fixes, prompt-gated dispatch, four-level auto
 approve, markdown tables, role colour, smart scrolling, and pending command
-batches). Native suite: **5,997 tests**, 0 failures, 3 skipped (hosted `Native tests`, real
-libssh2, PR #175's head, 2026-12-24; 5,993 run, 4 skipped on the Windows box; `wintest` on Windows
-386 run, 0 failed, 1 skipped). Integration suite (`tests/integration/Run-Integration.ps1`): 96 cases in
-the gate tier, all passing on Windows on v1.3.43, manual only since 2026-09-15. Next action is sub-project 3 (main window
+batches). Native suite: **6,027 tests**, 0 failures, 3 skipped (hosted `Native tests`, real
+libssh2, PR #185's head, 2026-12-26; 6,023 run, 4 skipped on the Windows box; `wintest` on Windows
+404 run, 0 failed, 1 skipped). Integration suite (`tests/integration/Run-Integration.ps1`): 98 cases in
+the gate tier (last whole run: `docs/test-log/harness.md` check 1), manual only since 2026-09-15. Next action is sub-project 3 (main window
 chrome: single toolbar replacing the menu bar, tab strip, status). Resume
 from "Todo" below.
 
-Branch: `main` — the redesign branch `ui-polish` was renamed to `main` on 2026-09-07 (the pre-redesign main was kept as branch `v1.0.76`). Now at v1.3.44 (2026-12-24). The last release is v1.3.14 (2026-12-05); the builds since, v1.3.15 to v1.3.44, are unreleased.
+Branch: `main` — the redesign branch `ui-polish` was renamed to `main` on 2026-09-07 (the pre-redesign main was kept as branch `v1.0.76`). Now at v1.3.52 (2026-12-26). The last release is v1.3.50 (2026-12-24).
 
 ## Decisions so far
 
@@ -792,9 +792,17 @@ Done, in order (details in the commit messages and the specs named):
   panel's header (#169); the nutshell on Send and the growing message box (#170); the manual checks'
   results (#171) and the faults they found (#172, #173, #174); the settings save that failed while
   another program held the file (#175).
+- Closed (PR #184, c74a5d41): `test_voice_ws_fragmented` could hang `wintest`; it now sends while the
+  test receives. The same pull request fixed three tests that failed now and then, two of them for a
+  fault in the app: copy and paste did nothing while another program held the clipboard.
+- Done, 2026-12-24 to 2026-12-26, v1.3.45 to v1.3.52: the logo on the AI button and an arrow on Send
+  (#177); no white flash as windows open or jump in size (#178); the Settings menu's selected row,
+  the Sage & Sand title bar, the wheel in Settings and one box round commands (#180, #181); Settings
+  stays open on Save and Close asks (#183); the clipboard and the unsteady tests (#184); a local
+  shell as administrator (#185); codeql-action 4.39.7 (#163).
 
 Open, in priority order:
-- [ ] **What only a person can check on Windows**: `docs/test-log/your-checks.md`, 18 lines in
+- [ ] **What only a person can check on Windows**: `docs/test-log/your-checks.md`, 19 lines in
       five groups, each naming the logs and checks it settles (partly closed by #174: on
       2026-12-23 a session ran every open check it could on v1.3.42 and v1.3.43). It replaces the
       "nothing run on Windows" items this list held. Line 19 asks the maintainer whether
@@ -824,11 +832,26 @@ Open, in priority order:
       extended" surviving a restart; Settings > Automatic resetting a changed row. Notices: text
       not clipped on the two themes not tried. Most can be run by a session.
 - [ ] Follow-ups of the 2026-12-20 to 24 pull requests: a command the AI runs does not start the
-      unanswered-input check (#164); the Settings footer's unsaved-change count is not built (#166);
+      unanswered-input check (#164); the Settings footer's unsaved-change count is not built (#166;
+      since #183 Save lights up only when something changed, which may be enough: the maintainer says);
       a very large paste is re-wrapped a few extra times while the panel is resized (#170); a custom
-      AI server that never sends an end marker counts as cut off, on purpose (#174); in
-      `wintest`, `test_voice_ws_fragmented` can hang on a busy PC, since it sends 200 KB before
-      anything reads (#174).
+      AI server that never sends an end marker counts as cut off, on purpose (#174).
+- [ ] **Ctrl+C does nothing in a local shell when Nutshell was started by a program that ignores it**,
+      such as Git Bash (measured 2026-12-26 on v1.3.52 with `local_shell_powershell`: passes, and
+      fails with only that inherited flag set). The shell inherits the flag; clear it with
+      `SetConsoleCtrlHandler(NULL, FALSE)` before the shell is started, in the administrator helper
+      too, and test both ways.
+- [ ] **Windows Defender stopped v1.3.43's exe as it started** (2026-12-26, `Trojan:Win32/Bearfoos.B!ml`,
+      a machine-learning verdict; a file scan of the same exe and of later ones finds nothing). Most likely a
+      false alarm, not proven. The maintainer chooses: sign the exe, stop packing it with UPX (10.9 MB
+      and not 5.9), report it to Microsoft, or wait and see.
+- [ ] Follow-ups of the 2026-12-24 to 26 pull requests: on F11 the title bar and borders show light
+      for one frame, and the paste preview is a light window on every theme (#178); the exe is not
+      signed, so Windows's prompt for an administrator shell says "Unknown publisher", and another
+      program under the same account can type into such a tab (#185, in the README).
+- [ ] Harness and `wintest` upkeep (retrospective 2026-12-26): the cases that use the clipboard do
+      not put the user's text back, so a run on a PC in use loses it; `wintest` compiles every file in one command on each run, several minutes, where
+      `make test` builds per object since #87.
 - [ ] Small faults seen in the 2026-12-23 run and left: the microphone Test says only "Speak to see
       the level" on a microphone Windows keeps silent; at 150 % in the default window,
       `--ui-demo=voice-read-aloud` opens with the first reply scrolled out of view; `ns_tip_add_combo` registers a second
@@ -970,7 +993,7 @@ Open, in priority order:
       test input (it stays tied to this item: no eol rule converts them today). (Untracking `build/win/nutshell.exe` is off the list: the gate
       now relies on the committed exe being built from `APP_VERSION`.)
 - [ ] Harness batches B (sessions, auth, host key, connection), C (terminal, clipboard,
-      settings), D (AI extras) — 31 cases planned; the suite has since grown to 96 gate cases, so reconcile the plan with what exists first; `bvtuser` exists on tompi for auth cases.
+      settings), D (AI extras) — 31 cases planned; the suite has since grown to 98 gate cases, so reconcile the plan with what exists first; `bvtuser` exists on tompi for auth cases.
       Manual runs only now; still worth having for release checks.
 - [ ] Security audit follow-ups (`2026-09-09-security-audit.md`, kept local; C2 and H2
       landed in PR #24, H3/H4 in PR #54, H5/H6 in v1.2.14 -- DPAPI with the config
