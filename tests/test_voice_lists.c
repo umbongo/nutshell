@@ -1060,10 +1060,10 @@ int test_vlist_classify(void)
         ASSERT_EQ(voice_list_stt_key_ok(&st, ""), 1);
         ASSERT_EQ(voice_list_stt_key_ok(NULL, "k"), 0);
         st.key_from_chat = 0;
-        ASSERT_STR_EQ(voice_list_stt_key_msg(&st), "Enter a speech-to-text API key.");
+        ASSERT_STR_EQ(voice_list_stt_key_msg(&st), "Enter an API key for voice.");
         st.key_from_chat = 1;
         ASSERT_STR_EQ(voice_list_stt_key_msg(&st), "Enter the AI assistant's API key.");
-        ASSERT_STR_EQ(voice_list_stt_key_msg(NULL), "Enter a speech-to-text API key.");
+        ASSERT_STR_EQ(voice_list_stt_key_msg(NULL), "Enter an API key for voice.");
     }
     r = cls("gemini", 0, 400, "", "{\"error\":{\"code\":400,\"message\":\"API key not valid.\",\"details\":[{\"@type\":\"x\",\"reason\":\"OTHER\"},{\"reason\":\"API_KEY_INVALID\"}]}}", 0);
     ASSERT_EQ((int)r.o, (int)VLR_KEY);                          /* any details entry */
@@ -1289,13 +1289,13 @@ int test_vlist_status_lines(void)
     ASSERT_STR_EQ(out, "List request refused (code 2013): invalid params. The key could not be checked.");
     res[VL_ROW_TTS_MODEL] = R(VLR_NA, 0, 0, "", -1);
     status_of(&sp, res, out, sizeof out);
-    ASSERT_STR_EQ(out, "The provider is busy (HTTP 503); try \xE2\x86\xBB again.");
+    ASSERT_STR_EQ(out, "The provider is busy (HTTP 503); press Check again.");
     res[VL_ROW_TTS_VOICE] = R(VLR_BUSY, 200, 0, "rate limit", 1002);
     status_of(&sp, res, out, sizeof out);
-    ASSERT_STR_EQ(out, "The provider is busy (code 1002); try \xE2\x86\xBB again.");
+    ASSERT_STR_EQ(out, "The provider is busy (code 1002); press Check again.");
     res[VL_ROW_TTS_VOICE] = R(VLR_NOLIST, 404, 0, "", -1);
     status_of(&sp, res, out, sizeof out);
-    ASSERT_STR_EQ(out, "No list at this Base URL (HTTP 404); the key could not be checked. Play sample checks it.");
+    ASSERT_STR_EQ(out, "No list at this server address (HTTP 404); the key could not be checked. Play checks it.");
     status_of(&st, res, out, sizeof out);                          /* the other block sees none of it */
     ASSERT_STR_EQ(out, "");
     res[VL_ROW_TTS_VOICE] = R(VLR_NET, 0, 0, "timed out", -1);
@@ -1315,21 +1315,21 @@ int test_vlist_status_lines(void)
     res[VL_ROW_STT_MODEL] = R(VLR_OK, 200, 4, "", -1);
     res[VL_ROW_STT_LIVE] = R(VLR_OK, 200, 1, "", -1);
     status_of(&st, res, out, sizeof out);
-    ASSERT_STR_EQ(out, "Key works: 4 speech-to-text models, 1 live.");
+    ASSERT_STR_EQ(out, "Key works: 4 voice models, 1 live.");
     res[VL_ROW_STT_MODEL].count = 1;
     res[VL_ROW_STT_LIVE].count = 2;
     status_of(&st, res, out, sizeof out);
-    ASSERT_STR_EQ(out, "Key works: 1 speech-to-text model, 2 live.");
+    ASSERT_STR_EQ(out, "Key works: 1 voice model, 2 live.");
     res[VL_ROW_STT_LIVE] = R(VLR_NA, 0, 0, "", -1);
     res[VL_ROW_STT_MODEL].count = 2;
     status_of(&st, res, out, sizeof out);
-    ASSERT_STR_EQ(out, "Key works: 2 speech-to-text models.");
+    ASSERT_STR_EQ(out, "Key works: 2 voice models.");
     res[VL_ROW_STT_MODEL].count = 0;
     status_of(&st, res, out, sizeof out);
     ASSERT_STR_EQ(out, "Key works, but the provider listed none that fit; the suggestions stay.");
     res[VL_ROW_STT_MODEL] = R(VLR_NOLIST, 404, 0, "", -1);
     status_of(&st, res, out, sizeof out);
-    ASSERT_STR_EQ(out, "No list at this Base URL (HTTP 404); the key could not be checked.");
+    ASSERT_STR_EQ(out, "No list at this server address (HTTP 404); the key could not be checked.");
     res[VL_ROW_STT_MODEL] = R(VLR_KEY, 401, 0, "bad", -1);
     status_of(&st, res, out, sizeof out);
     ASSERT_STR_EQ(out, "Key refused (HTTP 401): bad.");

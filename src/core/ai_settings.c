@@ -743,7 +743,7 @@ int ai_settings_check(const AiSettingEntry *e, const AiSettingValue *v, const Ai
         }
         if (strcmp(e->key, "voice_speech_engine") == 0 && strcmp(e->tokens[v->i], "ai") == 0 &&
             !(env && env->ai_speech_ready))
-            REFUSE("AI speech is not set up: choose a provider and key in Settings > Voice.");
+            REFUSE("Read aloud is not set up: choose a provider and key in Settings > Voice.");
         return 1;
     case AIS_T_FONT:
         if (!app_font_face_known(v->s)) {

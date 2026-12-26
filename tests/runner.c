@@ -4794,6 +4794,15 @@ int test_voice_lang_hint(void);
 int test_voice_lang_combo_index(void);
 int test_voice_lang_save_value(void);
 int test_voice_lang_other_hint_loaded(void);
+/* test_voice_page.c and the voice key binding */
+int test_voice_stt_key_binding(void);
+int test_voice_stt_ready(void);
+int test_voice_config_stt_key_binding_validate(void);
+int test_voice_config_stt_key_bound_on_disk(void);
+int test_voice_config_stt_key_limits_and_legacy(void);
+int test_config_stt_key_survives_provider_change(void);
+int test_settings_same_stt_key_binding(void);
+
 /* test_voice_stt.c */
 int test_voice_stt_provider_table(void);
 int test_voice_base_url_normalise(void);
@@ -12826,6 +12835,13 @@ int test_net_ipv6_embedded_forms_refused(void);
     failed += test_origin_mark_inside_wrapped_echo_no_bar();
     failed += test_origin_honest_echo_keeps_bar_through_resizes();
     failed += test_origin_marks_in_command_match_exactly();
+    failed += test_voice_stt_key_binding();
+    failed += test_voice_stt_ready();
+    failed += test_voice_config_stt_key_binding_validate();
+    failed += test_voice_config_stt_key_bound_on_disk();
+    failed += test_voice_config_stt_key_limits_and_legacy();
+    failed += test_config_stt_key_survives_provider_change();
+    failed += test_settings_same_stt_key_binding();
 
     printf("\nTests Run: %d, Failed: %d, Skipped: %d\n", _tf_run, _tf_failed, _tf_skipped);
     return failed > 0;

@@ -48,6 +48,19 @@ int voice_stt_model_migrate(const char *provider, const char *model, char *out, 
 /* 1 and *t filled, or 0 with a user-facing reason in err. */
 int voice_stt_resolve(const Settings *s, SttTarget *t, char *err, size_t cap);
 
+/* The key to send to target t, never NULL: the assistant's when t->key_from_chat,
+ * else stt_api_key only when it is bound to t->provider (an empty binding counts
+ * as bound to voice_stt_provider), else "". Every sender takes its key here. */
+const char *voice_stt_key(const Settings *s, const SttTarget *t);
+
+/* voice_stt_resolve plus a key check, for the start of a recording: a provider
+ * other than Custom with no key is 0 with what to enter. t may not be NULL. */
+int voice_stt_ready(const Settings *s, SttTarget *t, char *err, size_t cap);
+
+/* The base a custom chat URL derives from: it minus "/chat/completions",
+ * normalised. 0 when the URL is not usable. */
+int voice_stt_chat_base(const char *chat_url, char *base, size_t cap);
+
 /* The spelling hint to send as `prompt` for this target, or NULL (the provider
  * does not take a prompt, or the language has no hint). */
 const char *voice_stt_prompt(const SttTarget *t);

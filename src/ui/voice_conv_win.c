@@ -453,7 +453,7 @@ static void header_raw(const char *t)
     g_ops->header(t);
 }
 
-#define HDR_AI_FAILED "AI speech failed: using Windows speech"
+#define HDR_AI_FAILED "The provider's voice failed: using the Windows voice"
 
 /* Starts the wanted engine; AI speech that cannot start reads with Windows speech, with the header. */
 static int start_best(void)
@@ -1050,8 +1050,8 @@ static void ai_turn_off(long hr)
     /* The provider comes through the ops (the settings live in window.c, which this file
      * must not depend on: the Wine harness links it without the main window). */
     voice_ais_failure_reason_for(g_ops->ai_provider ? g_ops->ai_provider() : NULL, hr, resolve_err, reason, sizeof reason);
-    snprintf(text, sizeof text, "AI speech is off for this conversation: %s. "
-             "Replies are read with Windows speech.", reason);
+    snprintf(text, sizeof text, "The provider's voice is off for this conversation: %s. "
+             "The Windows voice reads the replies.", reason);
     g_ai_off = 1;
     note(text);
 }

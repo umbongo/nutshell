@@ -351,6 +351,45 @@ static void split_bound_key(const char *plain, char *binding_out, size_t binding
     field_copy(key_out, key_cap, nl + 1);
 }
 
+/* The speech-to-text value: "<key>", or "<binding>\n<key>" for a key kept for a
+ * provider other than the stored one. A key too long for its field is kept as
+ * the blob it came in, not cut. */
+static void load_stt_key(const char *raw, Settings *s, int *out_migrated)
+{
+    char bound[CFG_STR_MAX * 2 + 2];
+    int migrated = 0;
+    load_secret(raw, bound, sizeof(bound),
+                s->stt_api_key_enc_preserved, sizeof(s->stt_api_key_enc_preserved),
+                &migrated, sizeof(bound));
+    const char *nl = strchr(bound, '\n');
+    if (strlen(nl ? nl + 1 : bound) >= sizeof(s->stt_api_key) &&
+        (crypto_is_dpapi(raw) || crypto_is_encrypted(raw))) {
+        s->stt_api_key[0] = '\0';
+        s->stt_api_key_for[0] = '\0';
+        preserve_blob_or_drop(raw, s->stt_api_key_enc_preserved,
+                              sizeof(s->stt_api_key_enc_preserved));
+    } else {
+        split_bound_key(bound, s->stt_api_key_for, sizeof(s->stt_api_key_for),
+                        s->stt_api_key, sizeof(s->stt_api_key));
+        if (out_migrated && migrated) *out_migrated = 1;
+    }
+    secure_zero(bound, sizeof(bound));
+}
+
+/* The key is written plain while it belongs to the stored provider, so an older
+ * version reads it. */
+static int stt_secret_prepare(const Settings *s, char *out, size_t out_cap)
+{
+    if (s->stt_api_key[0] == '\0' || s->stt_api_key_for[0] == '\0' ||
+        strcmp(s->stt_api_key_for, s->voice_stt_provider) == 0)
+        return secret_prepare(s->stt_api_key, s->stt_api_key_enc_preserved, out, out_cap);
+    char bound[CFG_STR_MAX * 2 + 2];
+    (void)snprintf(bound, sizeof(bound), "%s\n%s", s->stt_api_key_for, s->stt_api_key);
+    int rc = secret_prepare(bound, s->stt_api_key_enc_preserved, out, out_cap);
+    secure_zero(bound, sizeof(bound));
+    return rc;
+}
+
 /* secret_prepare() for the speech key: encrypts "<binding>\n<key>" through a
  * stack buffer that is wiped. An empty key stores nothing new (the preserved
  * blob, if any, is written back).
@@ -784,6 +823,7 @@ void config_free(Config *cfg)
      * passwords are wiped by config_profile_free() above already). */
     secure_zero(cfg->settings.ai_api_key, sizeof(cfg->settings.ai_api_key));
     secure_zero(cfg->settings.stt_api_key, sizeof(cfg->settings.stt_api_key));
+    secure_zero(cfg->settings.stt_api_key_for, sizeof(cfg->settings.stt_api_key_for));
     secure_zero(cfg->settings.tts_api_key, sizeof(cfg->settings.tts_api_key));
     secure_zero(cfg->settings.tts_api_key_for, sizeof(cfg->settings.tts_api_key_for));
     free(cfg);
@@ -1084,9 +1124,7 @@ Config *config_load_report(const char *path, ConfigLoadReport *rep)
             field_copy(s->voice_stt_language, sizeof(s->voice_stt_language), sv);
         }
         if ((sv = json_obj_str(jset, "stt_api_key"))) {
-            load_secret(sv, s->stt_api_key, sizeof(s->stt_api_key),
-                        s->stt_api_key_enc_preserved, sizeof(s->stt_api_key_enc_preserved),
-                        &migrated, CFG_STR_MAX);
+            load_stt_key(sv, s, &migrated);
         }
         if ((sv = json_obj_str(jset, "voice_input_device"))) {
             field_copy(s->voice_input_device, sizeof(s->voice_input_device), sv);
@@ -1321,8 +1359,7 @@ int config_save(const Config *cfg, const char *path)
     }
 
     char stt_api_key_blob[CFG_BLOB_MAX];
-    if (secret_prepare(s->stt_api_key, s->stt_api_key_enc_preserved,
-                        stt_api_key_blob, sizeof(stt_api_key_blob)) != CRYPTO_OK) {
+    if (stt_secret_prepare(s, stt_api_key_blob, sizeof(stt_api_key_blob)) != CRYPTO_OK) {
         secure_zero(stt_api_key_blob, sizeof(stt_api_key_blob));
         secure_zero(ai_api_key_blob, sizeof(ai_api_key_blob));
         return -1;

@@ -158,7 +158,7 @@ void voice_read_error_text(int engine, long hr, const char *resolve_err, char *o
     if (engine != VOICE_SPEECH_AI) {
         strcpy(reason, "the Windows voice did not start");
     } else if (hr == 0) {
-        strcpy(reason, "AI speech did not start");
+        strcpy(reason, "the provider's voice did not start");
     } else {
         voice_ais_failure_reason(hr, resolve_err, reason, sizeof reason);
     }

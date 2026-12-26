@@ -86,11 +86,13 @@ static void voice_list_sigs_of(SettingsDlgData *d, const Settings *c, unsigned l
     a = vlist_fnv(a, c->voice_tts_base);
     a = vlist_fnv(a, c->tts_api_key);
     a = vlist_fnv(a, c->stt_api_key);                    /* a shared key follows the speech-to-text one */
+    a = vlist_fnv(a, c->stt_api_key_for);
     a = vlist_fnv(a, c->voice_stt_provider);
     a = vlist_fnv(a, c->voice_stt_url);
     unsigned long long b = vlist_fnv(h, c->voice_stt_provider);
     b = vlist_fnv(b, c->voice_stt_url);
     b = vlist_fnv(b, c->stt_api_key);
+    b = vlist_fnv(b, c->stt_api_key_for);
     if (c->voice_stt_use_ai) {                           /* its key and host are the assistant's */
         char buf[CFG_STR_MAX];
         buf[0] = '\0';
@@ -275,7 +277,7 @@ void voice_list_start(SettingsDlgData *d, int block)
             if (!voice_stt_resolve(c, &t, err, sizeof(err))) {
                 ok = 0;
             } else {
-                snprintf(ctx->key, sizeof(ctx->key), "%s", t.key_from_chat ? c->ai_api_key : c->stt_api_key);
+                snprintf(ctx->key, sizeof(ctx->key), "%s", voice_stt_key(c, &t));
                 if (!voice_list_stt_key_ok(&t, ctx->key)) {   /* keyless is for Custom only */
                     snprintf(err, sizeof(err), "%s", voice_list_stt_key_msg(&t));
                     ok = 0;

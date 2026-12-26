@@ -4288,3 +4288,35 @@ int test_config_profile_admin_only_for_local(void)
     config_profile_free(p);
     TEST_END();
 }
+
+/* Changing the voice provider and saving keeps the old key, bound to its provider. */
+int test_config_stt_key_survives_provider_change(void)
+{
+    TEST_BEGIN();
+    const char *path = TEST_TMP("nutshell_stt_bind.config");
+    Config *cfg = config_new_default();
+    Settings *s = &cfg->settings;
+    s->voice_stt_use_ai = 0;
+    snprintf(s->voice_stt_provider, sizeof s->voice_stt_provider, "groq");
+    snprintf(s->stt_api_key, sizeof s->stt_api_key, "gsk-made-up");
+    ASSERT_EQ(config_save(cfg, path), 0);
+    config_free(cfg);
+    Config *l = config_load(path);
+    ASSERT_NOT_NULL(l);
+    if (l) {
+        ASSERT_STR_EQ(l->settings.stt_api_key_for, "groq");
+        snprintf(l->settings.voice_stt_provider, sizeof l->settings.voice_stt_provider, "mistral");
+        ASSERT_EQ(config_save(l, path), 0);
+        config_free(l);
+    }
+    l = config_load(path);
+    ASSERT_NOT_NULL(l);
+    if (l) {
+        ASSERT_STR_EQ(l->settings.voice_stt_provider, "mistral");
+        ASSERT_STR_EQ(l->settings.stt_api_key, "gsk-made-up");
+        ASSERT_STR_EQ(l->settings.stt_api_key_for, "groq");
+        config_free(l);
+    }
+    remove(path);
+    TEST_END();
+}

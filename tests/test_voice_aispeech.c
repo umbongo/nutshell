@@ -133,16 +133,16 @@ int test_vais_resolve_custom(void)
 
     set_custom(&s, "", "kokoro", "bf_emma");
     ASSERT_EQ(voice_ais_resolve(&s, &t, err, sizeof err), 0);
-    ASSERT_STR_EQ(err, "Enter the Custom server URL");
+    ASSERT_STR_EQ(err, "Enter the reading server address");
     set_custom(&s, "   ", "kokoro", "bf_emma");
     ASSERT_EQ(voice_ais_resolve(&s, &t, err, sizeof err), 0);
-    ASSERT_STR_EQ(err, "Enter the Custom server URL");
+    ASSERT_STR_EQ(err, "Enter the reading server address");
     set_custom(&s, "ftp://nope", "kokoro", "bf_emma");
     ASSERT_EQ(voice_ais_resolve(&s, &t, err, sizeof err), 0);
-    ASSERT_STR_EQ(err, "The speech Base URL is not valid");
+    ASSERT_STR_EQ(err, "The reading server address is not valid");
     set_custom(&s, "http://h/v1", "", "bf_emma");
     ASSERT_EQ(voice_ais_resolve(&s, &t, err, sizeof err), 0);
-    ASSERT_STR_EQ(err, "Enter the speech model your server uses");
+    ASSERT_STR_EQ(err, "Enter the reading model your server uses");
     set_custom(&s, "http://h/v1", "kokoro", "");
     ASSERT_EQ(voice_ais_resolve(&s, &t, err, sizeof err), 0);
     ASSERT_STR_EQ(err, "Enter the voice your server uses");
@@ -163,7 +163,7 @@ int test_vais_unknown_provider(void)
         snprintf(s.tts_api_key_for, sizeof s.tts_api_key_for, "mistral");
         err[0] = '\0';
         ASSERT_EQ(voice_ais_resolve(&s, &t, err, sizeof err), 0);
-        ASSERT_STR_EQ(err, "The speech provider is not known");
+        ASSERT_STR_EQ(err, "The read-aloud provider is not known");
         ASSERT_EQ(voice_ais_key_shared(&s), 0);
         char b[64];
         voice_ais_binding(&s, b, sizeof b);
@@ -230,11 +230,11 @@ int test_vais_resolve_host_on_error(void)
     char err[200];
     base_settings(&s);
     ASSERT_EQ(voice_ais_resolve(&s, &t, err, sizeof err), 0);   /* Mistral without a key */
-    ASSERT_STR_EQ(err, "Enter a speech API key");
+    ASSERT_STR_EQ(err, "Enter an API key for reading replies aloud");
     ASSERT_STR_EQ(t.host, "api.mistral.ai");
     set_custom(&s, "http://some-host:8880/v1", "", "bf_emma");   /* Custom without a model */
     ASSERT_EQ(voice_ais_resolve(&s, &t, err, sizeof err), 0);
-    ASSERT_STR_EQ(err, "Enter the speech model your server uses");
+    ASSERT_STR_EQ(err, "Enter the reading model your server uses");
     ASSERT_STR_EQ(t.host, "some-host:8880");
     TEST_END();
 }
@@ -342,12 +342,12 @@ int test_vais_key_binding(void)
     /* Back to Mistral: the custom-bound key is not its key. */
     snprintf(s.voice_tts_provider, sizeof s.voice_tts_provider, "mistral");
     ASSERT_EQ(voice_ais_resolve(&s, &t, err, sizeof err), 0);
-    ASSERT_STR_EQ(err, "Enter a speech API key");
+    ASSERT_STR_EQ(err, "Enter an API key for reading replies aloud");
     ASSERT_STR_EQ(voice_ais_key(&s, &t), "");
     /* No binding at all is no key. */
     s.tts_api_key_for[0] = '\0';
     ASSERT_EQ(voice_ais_resolve(&s, &t, err, sizeof err), 0);
-    ASSERT_STR_EQ(err, "Enter a speech API key");
+    ASSERT_STR_EQ(err, "Enter an API key for reading replies aloud");
     TEST_END();
 }
 
@@ -370,7 +370,7 @@ int test_vais_too_long_only_with_own_typed_key(void)
     /* a typed own key cannot be bound: refused */
     snprintf(s.tts_api_key, sizeof s.tts_api_key, "secret");
     ASSERT_EQ(voice_ais_resolve(&s, &t, err, sizeof err), 0);
-    ASSERT_STR_EQ(err, "The speech Base URL is too long");
+    ASSERT_STR_EQ(err, "The reading server address is too long");
     ASSERT_TRUE(strstr(err, "secret") == NULL);
     /* the speech-to-text key at the same base is used: usable even with an own key typed */
     snprintf(s.voice_stt_provider, sizeof s.voice_stt_provider, "custom");
@@ -407,7 +407,7 @@ int test_vais_binding_too_long_never_matches(void)
     snprintf(s.tts_api_key, sizeof s.tts_api_key, "secret");
     /* F6: resolve used to succeed here and send with no key; now it says why it cannot. */
     ASSERT_EQ(voice_ais_resolve(&s, &t, err, sizeof err), 0);
-    ASSERT_STR_EQ(err, "The speech Base URL is too long");
+    ASSERT_STR_EQ(err, "The reading server address is too long");
     ASSERT_STR_EQ(voice_ais_key(&s, &t), "");
     /* A small buffer is also "" rather than a cut string. */
     set_custom(&s, "http://a/v1", "kokoro", "bf_emma");
@@ -442,8 +442,8 @@ int test_vais_resolve_refuses_hostile_base_urls(void)
         set_custom(&s, bad[i], "kokoro", "bf_emma");
         err[0] = '\0';
         ASSERT_EQ(voice_ais_resolve(&s, &t, err, sizeof err), 0);
-        ASSERT_TRUE(strcmp(err, "The speech Base URL is not valid") == 0 ||
-                    strcmp(err, "Enter the speech Base URL") == 0);
+        ASSERT_TRUE(strcmp(err, "The reading server address is not valid") == 0 ||
+                    strcmp(err, "Enter the reading server address") == 0);
     }
     /* what is accepted, and the host the privacy line names */
     set_custom(&s, "http://h.example./v1", "kokoro", "bf_emma");
@@ -483,7 +483,7 @@ int test_vais_resolve_refuses_userinfo_and_ipv6(void)
         set_custom(&s, bad[i], "kokoro", "bf_emma");
         err[0] = '\0';
         ASSERT_EQ(voice_ais_resolve(&s, &t, err, sizeof err), 0);
-        ASSERT_STR_EQ(err, "The speech Base URL is not valid");
+        ASSERT_STR_EQ(err, "The reading server address is not valid");
     }
     const char *const good[] = {
         "http://host:8880/v1", "http://host", "https://h.example/v1/a@b", "http://h/v1/[x]",
@@ -527,13 +527,13 @@ int test_vais_resolve_base_url_binding_boundary(void)
         } else {
             ASSERT_STR_EQ(b, "");
             ASSERT_EQ(voice_ais_resolve(&s, &t, err, sizeof err), 0);
-            ASSERT_STR_EQ(err, "The speech Base URL is too long");
+            ASSERT_STR_EQ(err, "The reading server address is too long");
         }
     }
     /* a base that does not normalise is "not valid", not "too long" */
     set_custom(&s, "ftp://x", "kokoro", "bf_emma");
     ASSERT_EQ(voice_ais_resolve(&s, &t, err, sizeof err), 0);
-    ASSERT_STR_EQ(err, "The speech Base URL is not valid");
+    ASSERT_STR_EQ(err, "The reading server address is not valid");
     TEST_END();
 }
 
@@ -754,29 +754,29 @@ int test_vais_failure_reasons(void)
     TEST_BEGIN();
     char o[200];
     voice_ais_failure_reason(401, NULL, o, sizeof o);
-    ASSERT_STR_EQ(o, "the speech provider refused the key (HTTP 401)");
+    ASSERT_STR_EQ(o, "the read-aloud provider refused the key (HTTP 401)");
     voice_ais_failure_reason(403, NULL, o, sizeof o);
-    ASSERT_STR_EQ(o, "the speech provider refused the key (HTTP 403)");
+    ASSERT_STR_EQ(o, "the read-aloud provider refused the key (HTTP 403)");
     voice_ais_failure_reason(404, NULL, o, sizeof o);
-    ASSERT_STR_EQ(o, "the speech model or voice was not found (HTTP 404)");
+    ASSERT_STR_EQ(o, "the reading model or voice was not found (HTTP 404)");
     voice_ais_failure_reason(422, NULL, o, sizeof o);
-    ASSERT_STR_EQ(o, "the speech provider refused the request (HTTP 422)");
+    ASSERT_STR_EQ(o, "the read-aloud provider refused the request (HTTP 422)");
     voice_ais_failure_reason(400, NULL, o, sizeof o);
-    ASSERT_STR_EQ(o, "the speech provider refused the request (HTTP 400)");
+    ASSERT_STR_EQ(o, "the read-aloud provider refused the request (HTTP 400)");
     voice_ais_failure_reason(300, NULL, o, sizeof o);
-    ASSERT_STR_EQ(o, "the server redirected the request (HTTP 300): check the Base URL");
+    ASSERT_STR_EQ(o, "the server redirected the request (HTTP 300): check the server address");
     voice_ais_failure_reason(301, NULL, o, sizeof o);
-    ASSERT_STR_EQ(o, "the server redirected the request (HTTP 301): check the Base URL");
+    ASSERT_STR_EQ(o, "the server redirected the request (HTTP 301): check the server address");
     voice_ais_failure_reason(308, NULL, o, sizeof o);
-    ASSERT_STR_EQ(o, "the server redirected the request (HTTP 308): check the Base URL");
+    ASSERT_STR_EQ(o, "the server redirected the request (HTTP 308): check the server address");
     voice_ais_failure_reason(399, NULL, o, sizeof o);
-    ASSERT_STR_EQ(o, "the server redirected the request (HTTP 399): check the Base URL");
+    ASSERT_STR_EQ(o, "the server redirected the request (HTTP 399): check the server address");
     voice_ais_failure_reason(408, NULL, o, sizeof o);
-    ASSERT_STR_EQ(o, "the speech provider returned HTTP 408");
+    ASSERT_STR_EQ(o, "the read-aloud provider returned HTTP 408");
     voice_ais_failure_reason(VOICE_AIS_HR_FORMAT, NULL, o, sizeof o);
     ASSERT_STR_EQ(o, "unsupported audio format");
-    voice_ais_failure_reason(VOICE_AIS_HR_RESOLVE, "Enter a speech API key", o, sizeof o);
-    ASSERT_STR_EQ(o, "Enter a speech API key");
+    voice_ais_failure_reason(VOICE_AIS_HR_RESOLVE, "Enter an API key for reading replies aloud", o, sizeof o);
+    ASSERT_STR_EQ(o, "Enter an API key for reading replies aloud");
     voice_ais_failure_reason(VOICE_AIS_HR_RESOLVE, NULL, o, sizeof o);
     ASSERT_TRUE(o[0] != '\0');
     voice_ais_failure_reason(VOICE_AIS_HR_NET, NULL, o, sizeof o);
@@ -861,17 +861,17 @@ int test_vais_redirect_reason_per_provider(void)
     TEST_BEGIN();
     char o[200];
     voice_ais_failure_reason_for("mistral", 301, NULL, o, sizeof o);
-    ASSERT_STR_EQ(o, "the server redirected the request (HTTP 301): check the Base URL");
+    ASSERT_STR_EQ(o, "the server redirected the request (HTTP 301): check the server address");
     voice_ais_failure_reason_for("custom", 301, NULL, o, sizeof o);
-    ASSERT_STR_EQ(o, "the server redirected the request (HTTP 301): check the Base URL");
+    ASSERT_STR_EQ(o, "the server redirected the request (HTTP 301): check the server address");
     voice_ais_failure_reason_for(NULL, 308, NULL, o, sizeof o);
-    ASSERT_STR_EQ(o, "the server redirected the request (HTTP 308): check the Base URL");
+    ASSERT_STR_EQ(o, "the server redirected the request (HTTP 308): check the server address");
     voice_ais_failure_reason_for("mistral", 401, NULL, o, sizeof o);
-    ASSERT_STR_EQ(o, "the speech provider refused the key (HTTP 401)");
+    ASSERT_STR_EQ(o, "the read-aloud provider refused the key (HTTP 401)");
     voice_ais_sample_failure_note_for("mistral", 302, o, sizeof o);
-    ASSERT_STR_EQ(o, "Could not play the sample: the server redirected the request (HTTP 302): check the Base URL");
+    ASSERT_STR_EQ(o, "Could not play the sample: the server redirected the request (HTTP 302): check the server address");
     voice_ais_sample_failure_note_for("custom", 302, o, sizeof o);
-    ASSERT_STR_EQ(o, "Could not play the sample: the server redirected the request (HTTP 302): check the Base URL");
+    ASSERT_STR_EQ(o, "Could not play the sample: the server redirected the request (HTTP 302): check the server address");
     TEST_END();
 }
 
@@ -880,19 +880,19 @@ int test_vais_sample_failure_note(void)
     TEST_BEGIN();
     char o[200];
     voice_ais_sample_failure_note(401, o, sizeof o);
-    ASSERT_STR_EQ(o, "Could not play the sample: the speech provider refused the key (HTTP 401)");
+    ASSERT_STR_EQ(o, "Could not play the sample: the read-aloud provider refused the key (HTTP 401)");
     voice_ais_sample_failure_note(404, o, sizeof o);
-    ASSERT_STR_EQ(o, "Could not play the sample: the speech model or voice was not found (HTTP 404)");
+    ASSERT_STR_EQ(o, "Could not play the sample: the reading model or voice was not found (HTTP 404)");
     voice_ais_sample_failure_note(VOICE_AIS_HR_NET, o, sizeof o);
-    ASSERT_STR_EQ(o, "Could not play the sample: the speech provider could not be reached");
+    ASSERT_STR_EQ(o, "Could not play the sample: the read-aloud provider could not be reached");
     voice_ais_sample_failure_note(VOICE_AIS_HR_FORMAT, o, sizeof o);
     ASSERT_STR_EQ(o, "Could not play the sample: unsupported audio format");
     voice_ais_sample_failure_note(302, o, sizeof o);
-    ASSERT_STR_EQ(o, "Could not play the sample: the server redirected the request (HTTP 302): check the Base URL");
+    ASSERT_STR_EQ(o, "Could not play the sample: the server redirected the request (HTTP 302): check the server address");
     voice_ais_sample_failure_note(-99, o, sizeof o);      /* an unknown hr still gives a reason */
-    ASSERT_STR_EQ(o, "Could not play the sample: the speech request failed");
+    ASSERT_STR_EQ(o, "Could not play the sample: the read-aloud request failed");
     voice_ais_sample_failure_note(0, o, sizeof o);
-    ASSERT_STR_EQ(o, "Could not play the sample: the speech request failed");
+    ASSERT_STR_EQ(o, "Could not play the sample: the read-aloud request failed");
     char small[20];                                         /* cut, terminated, no overrun */
     voice_ais_sample_failure_note(401, small, sizeof small);
     ASSERT_EQ(strlen(small), sizeof small - 1);
@@ -1370,13 +1370,13 @@ int test_vais_resolve_shared_key_message(void)
     snprintf(s.voice_stt_provider, sizeof s.voice_stt_provider, "mistral");
     ASSERT_EQ(voice_ais_key_shared(&s), (int)VAIS_KEY_STT);
     ASSERT_EQ(voice_ais_resolve(&s, &t, err, sizeof err), 0);
-    ASSERT_STR_EQ(err, "Enter a speech-to-text API key");
+    ASSERT_STR_EQ(err, "Enter an API key for voice");
     snprintf(s.stt_api_key, sizeof s.stt_api_key, "k");
     ASSERT_EQ(voice_ais_resolve(&s, &t, err, sizeof err), 1);
     /* Not shared: the own-key message. */
     base_settings(&s);
     ASSERT_EQ(voice_ais_resolve(&s, &t, err, sizeof err), 0);
-    ASSERT_STR_EQ(err, "Enter a speech API key");
+    ASSERT_STR_EQ(err, "Enter an API key for reading replies aloud");
     TEST_END();
 }
 
@@ -1624,7 +1624,7 @@ int test_vais_edited_base_host_and_key(void)
     snprintf(s.tts_api_key_for, sizeof s.tts_api_key_for, "mistral");
     snprintf(s.voice_tts_base, sizeof s.voice_tts_base, "https://eu.example.com/v1");
     ASSERT_EQ(voice_ais_resolve(&s, &t, err, sizeof err), 0);
-    ASSERT_STR_EQ(err, "Enter a speech API key");
+    ASSERT_STR_EQ(err, "Enter an API key for reading replies aloud");
     ASSERT_STR_EQ(t.url, "https://eu.example.com/v1/audio/speech");
     ASSERT_STR_EQ(t.host, "eu.example.com");
     voice_ais_binding(&s, b, sizeof b);
@@ -1664,7 +1664,7 @@ int test_vais_bad_base(void)
     snprintf(s.tts_api_key, sizeof s.tts_api_key, "sk-m");
     snprintf(s.voice_tts_base, sizeof s.voice_tts_base, "https://h/v1?x=1");
     ASSERT_EQ(voice_ais_resolve(&s, &t, err, sizeof err), 0);
-    ASSERT_STR_EQ(err, "The speech Base URL is not valid");
+    ASSERT_STR_EQ(err, "The reading server address is not valid");
     snprintf(s.voice_tts_base, sizeof s.voice_tts_base, "http://127.0.0.1:9/v1");
     snprintf(s.tts_api_key_for, sizeof s.tts_api_key_for, "mistral http://127.0.0.1:9/v1");
     ASSERT_EQ(voice_ais_resolve(&s, &t, err, sizeof err), 1);   /* plain http is allowed */
@@ -1752,11 +1752,11 @@ int test_vais_resolve_builtin_binding_too_long(void)
     ASSERT_STR_EQ(b, "");
     /* no key typed: not "too long" (a built-in then asks for its key instead) */
     ASSERT_EQ(voice_ais_resolve(&s, &t, err, sizeof err), 0);
-    ASSERT_TRUE(strcmp(err, "The speech Base URL is too long") != 0);
+    ASSERT_TRUE(strcmp(err, "The reading server address is too long") != 0);
     /* an own key typed: refused as too long */
     snprintf(s.tts_api_key, sizeof s.tts_api_key, "secret");
     ASSERT_EQ(voice_ais_resolve(&s, &t, err, sizeof err), 0);
-    ASSERT_STR_EQ(err, "The speech Base URL is too long");
+    ASSERT_STR_EQ(err, "The reading server address is too long");
     ASSERT_TRUE(strstr(err, "secret") == NULL);
     TEST_END();
 }
@@ -1856,7 +1856,7 @@ int test_vais_azure_region_edit_asks_key(void)
     ASSERT_STR_EQ(voice_ais_key(&s, &t), "az-key");
     snprintf(s.voice_tts_base, sizeof s.voice_tts_base, "https://westeurope.tts.speech.microsoft.com");
     ASSERT_EQ(voice_ais_resolve(&s, &t, err, sizeof err), 0);
-    ASSERT_STR_EQ(err, "Enter a speech API key");
+    ASSERT_STR_EQ(err, "Enter an API key for reading replies aloud");
     ASSERT_STR_EQ(voice_ais_key(&s, &t), "");
     ASSERT_STR_EQ(t.host, "westeurope.tts.speech.microsoft.com");
     TEST_END();
@@ -2061,7 +2061,7 @@ int test_vais_415_fatal(void)
     ASSERT_EQ(voice_ais_failure_fatal(415), 1);
     char r[200];
     voice_ais_failure_reason_for("azure", 415, NULL, r, sizeof r);
-    ASSERT_STR_EQ(r, "the speech provider returned HTTP 415");
+    ASSERT_STR_EQ(r, "the read-aloud provider returned HTTP 415");
     TEST_END();
 }
 
@@ -2162,11 +2162,11 @@ int test_vais_code_hr(void)
     ASSERT_EQ(voice_ais_failure_fatal(VOICE_AIS_HR_STREAM), 0);
     char why[128];
     voice_ais_failure_reason_for("minimax", VOICE_AIS_HR_CODE_KEY(1004), NULL, why, sizeof why);
-    ASSERT_STR_EQ(why, "the speech provider refused the key (code 1004)");
+    ASSERT_STR_EQ(why, "the read-aloud provider refused the key (code 1004)");
     voice_ais_failure_reason_for("minimax", VOICE_AIS_HR_CODE_REQ(2013), NULL, why, sizeof why);
-    ASSERT_STR_EQ(why, "the speech provider refused the request (code 2013)");
+    ASSERT_STR_EQ(why, "the read-aloud provider refused the request (code 2013)");
     voice_ais_failure_reason_for("minimax", VOICE_AIS_HR_CODE_BUSY(1002), NULL, why, sizeof why);
-    ASSERT_STR_EQ(why, "the speech provider could not answer (code 1002)");
+    ASSERT_STR_EQ(why, "the read-aloud provider could not answer (code 1002)");
     ASSERT_EQ(voice_ais_hr_code(VOICE_AIS_HR_CODE_KEY(1004)), 1004L);
     ASSERT_EQ(voice_ais_hr_code(VOICE_AIS_HR_CODE_REQ(0)), 0L);
     ASSERT_EQ(voice_ais_hr_code(VOICE_AIS_HR_CODE_BUSY(99999)), 99999L);

@@ -157,7 +157,7 @@ int voice_list_stt_key_ok(const SttTarget *t, const char *key)
 const char *voice_list_stt_key_msg(const SttTarget *t)
 {
     return (t && t->key_from_chat) ? "Enter the AI assistant's API key."
-                                   : "Enter a speech-to-text API key.";
+                                   : "Enter an API key for voice.";
 }
 
 /* ---- the request ---- */
@@ -1088,7 +1088,7 @@ void voice_list_status(const VoiceListAsk *a, const VoiceListResult res[VL_ROW_C
                 if (rows[i] == VL_ROW_TTS_MODEL) snprintf(tmp, sizeof tmp, "%lu model%s", n, plural(n));
                 else if (rows[i] == VL_ROW_TTS_VOICE) snprintf(tmp, sizeof tmp, "%lu voice%s", n, plural(n));
                 else if (rows[i] == VL_ROW_STT_MODEL)
-                    snprintf(tmp, sizeof tmp, "%lu speech-to-text model%s", n, plural(n));
+                    snprintf(tmp, sizeof tmp, "%lu voice model%s", n, plural(n));
                 else snprintf(tmp, sizeof tmp, "%lu live", n);
                 if (!first) cat(t, sizeof t, ", ");
                 cat(t, sizeof t, tmp);
@@ -1127,14 +1127,14 @@ void voice_list_status(const VoiceListAsk *a, const VoiceListResult res[VL_ROW_C
             cat(t, sizeof t, " The key could not be checked.");
             break;
         case VLR_NOLIST:
-            snprintf(tmp, sizeof tmp, "No list at this Base URL (HTTP %d); the key could not be checked.", r->status);
+            snprintf(tmp, sizeof tmp, "No list at this server address (HTTP %d); the key could not be checked.", r->status);
             cat(t, sizeof t, tmp);
-            if (speech) cat(t, sizeof t, " Play sample checks it.");
+            if (speech) cat(t, sizeof t, " Play checks it.");
             break;
         case VLR_BUSY:
             cat(t, sizeof t, "The provider is busy (");
             cat(t, sizeof t, cause(r, tmp, sizeof tmp));
-            cat(t, sizeof t, "); try \xE2\x86\xBB again.");
+            cat(t, sizeof t, "); press Check again.");
             break;
         case VLR_BADKEY:                                           /* nothing was sent */
             cat(t, sizeof t, "That key has a character a header cannot hold; check it.");

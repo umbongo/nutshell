@@ -2173,3 +2173,114 @@ int test_voice_ais_empty_key_drops_binding(void)
     remove(VCFG);
     TEST_END();
 }
+
+int test_voice_config_stt_key_binding_validate(void)
+{
+    TEST_BEGIN();
+    Settings *s = (Settings *)calloc(1, sizeof(*s));
+    ASSERT_NOT_NULL(s);
+    if (!s) return 1;
+    config_default_settings(s);
+    ASSERT_STR_EQ(s->stt_api_key_for, "");
+    voice_settings_validate(s);
+    ASSERT_STR_EQ(s->stt_api_key_for, "");                 /* no key, no binding */
+    snprintf(s->stt_api_key, sizeof s->stt_api_key, "k");
+    snprintf(s->voice_stt_provider, sizeof s->voice_stt_provider, "nonsense");
+    voice_settings_validate(s);
+    ASSERT_STR_EQ(s->stt_api_key_for, "openai");           /* after the provider was validated */
+    snprintf(s->voice_stt_provider, sizeof s->voice_stt_provider, "groq");
+    voice_settings_validate(s);
+    ASSERT_STR_EQ(s->stt_api_key_for, "openai");           /* a binding is never moved */
+    snprintf(s->stt_api_key_for, sizeof s->stt_api_key_for, "unheard-of");
+    voice_settings_validate(s);
+    ASSERT_STR_EQ(s->stt_api_key_for, "unheard-of");
+    const uint64_t d = voice_settings_digest(s);
+    snprintf(s->stt_api_key_for, sizeof s->stt_api_key_for, "groq");
+    ASSERT_TRUE(voice_settings_digest(s) != d);
+    free(s);
+    TEST_END();
+}
+
+/* The value is plain for the stored provider's key, "<provider>\n<key>" otherwise. */
+int test_voice_config_stt_key_bound_on_disk(void)
+{
+    TEST_BEGIN();
+    static const struct { const char *bound_to; const char *plain; } cases[] = {
+        { "groq", "gsk-key" }, { "", "gsk-key" }, { "mistral", "mistral\ngsk-key" },
+    };
+    for (size_t i = 0; i < 3; i++) {
+        remove(VCFG);
+        Config *cfg = config_new_default();
+        snprintf(cfg->settings.voice_stt_provider, sizeof cfg->settings.voice_stt_provider, "groq");
+        snprintf(cfg->settings.stt_api_key, sizeof cfg->settings.stt_api_key, "gsk-key");
+        snprintf(cfg->settings.stt_api_key_for, sizeof cfg->settings.stt_api_key_for, "%s",
+                 cases[i].bound_to);
+        ASSERT_EQ(config_save(cfg, VCFG), 0);
+        config_free(cfg);
+        char *txt = vcfg_read();
+        ASSERT_NOT_NULL(txt);
+        if (txt) {
+            const char *at = strstr(txt, "\"stt_api_key\": \"");
+            ASSERT_NOT_NULL(at);
+            ASSERT_TRUE(strstr(txt, "stt_api_key_for") == NULL);
+            if (at) {
+                char blob[1100], plain[600] = "";
+                at += strlen("\"stt_api_key\": \"");
+                snprintf(blob, sizeof blob, "%.*s", (int)strcspn(at, "\""), at);
+                ASSERT_EQ(crypto_decrypt_dpapi(blob, plain, sizeof plain), CRYPTO_OK);
+                ASSERT_STR_EQ(plain, cases[i].plain);
+            }
+            free(txt);
+        }
+        Config *l = config_load(VCFG);
+        ASSERT_NOT_NULL(l);
+        if (l) {
+            ASSERT_STR_EQ(l->settings.stt_api_key, "gsk-key");
+            ASSERT_STR_EQ(l->settings.stt_api_key_for, i == 2 ? "mistral" : "groq");
+            config_free(l);
+        }
+    }
+    remove(VCFG);
+    TEST_END();
+}
+
+/* A full-length key loads with and without a binding; a legacy AES blob migrates. */
+int test_voice_config_stt_key_limits_and_legacy(void)
+{
+    TEST_BEGIN();
+    char key[CFG_STR_MAX];
+    memset(key, 'k', sizeof key - 1);
+    key[sizeof key - 1] = '\0';
+    remove(VCFG);
+    Config *cfg = config_new_default();
+    snprintf(cfg->settings.stt_api_key, sizeof cfg->settings.stt_api_key, "%s", key);
+    snprintf(cfg->settings.stt_api_key_for, sizeof cfg->settings.stt_api_key_for, "mistral");
+    ASSERT_EQ(config_save(cfg, VCFG), 0);
+    config_free(cfg);
+    Config *l = config_load(VCFG);
+    ASSERT_NOT_NULL(l);
+    if (l) {
+        ASSERT_STR_EQ(l->settings.stt_api_key, key);
+        ASSERT_STR_EQ(l->settings.stt_api_key_for, "mistral");
+        ASSERT_STR_EQ(l->settings.stt_api_key_enc_preserved, "");
+        config_free(l);
+    }
+    char enc[1024], json[2048];
+    ASSERT_EQ(crypto_encrypt("legacy-key", enc, sizeof enc), CRYPTO_OK);
+    snprintf(json, sizeof json,
+             "{\"settings\": {\"font\": \"Consolas\", \"stt_api_key\": \"%s\"}, \"profiles\": []}", enc);
+    ASSERT_TRUE(vcfg_write(json));
+    l = config_load(VCFG);
+    ASSERT_NOT_NULL(l);
+    if (l) {
+        ASSERT_STR_EQ(l->settings.stt_api_key, "legacy-key");
+        ASSERT_STR_EQ(l->settings.stt_api_key_for, "openai");
+        ASSERT_EQ(config_save(l, VCFG), 0);
+        config_free(l);
+    }
+    char *txt = vcfg_read();
+    ASSERT_NOT_NULL(txt);
+    if (txt) { ASSERT_TRUE(strstr(txt, "\"stt_api_key\": \"$dpapi$v1$") != NULL); free(txt); }
+    remove(VCFG);
+    TEST_END();
+}

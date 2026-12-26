@@ -106,20 +106,20 @@ int test_voice_stt_use_ai_reason(void)
     ASSERT_NULL(voice_stt_use_ai_reason("gemini", ""));
     ASSERT_NULL(voice_stt_use_ai_reason("custom", "https://h/v1/chat/completions/"));
     ASSERT_STR_EQ(voice_stt_use_ai_reason("anthropic", ""),
-                  "Anthropic has no speech-to-text API");
+                  "Anthropic has no voice service");
     ASSERT_STR_EQ(voice_stt_use_ai_reason("deepseek", ""),
-                  "DeepSeek has no speech-to-text API");
+                  "DeepSeek has no voice service");
     ASSERT_STR_EQ(voice_stt_use_ai_reason("moonshot", ""),
-                  "Moonshot has no speech-to-text API");
+                  "Moonshot has no voice service");
     ASSERT_STR_EQ(voice_stt_use_ai_reason("custom", "https://h/api/generate"),
-                  "Set a separate voice provider: the custom chat URL has no /chat/completions to derive from");
+                  "Choose another voice provider: the assistant's server address does not end in /chat/completions");
     ASSERT_NOT_NULL(voice_stt_use_ai_reason("custom", ""));
     ASSERT_STR_EQ(voice_stt_use_ai_reason("", ""),
-                  "Choose an AI provider that has a speech-to-text API");
+                  "The AI assistant's provider has no voice service");
     ASSERT_STR_EQ(voice_stt_use_ai_reason("xai", ""),
-                  "Choose an AI provider that has a speech-to-text API");
+                  "The AI assistant's provider has no voice service");
     ASSERT_STR_EQ(voice_stt_use_ai_reason(NULL, ""),
-                  "Choose an AI provider that has a speech-to-text API");
+                  "The AI assistant's provider has no voice service");
     ASSERT_NOT_NULL(voice_stt_use_ai_reason("custom", "ftp://h/chat/completions"));
     ASSERT_NOT_NULL(voice_stt_use_ai_reason("custom", "/chat/completions"));
     ASSERT_NOT_NULL(voice_stt_use_ai_reason("custom", "https:///chat/completions"));
@@ -160,7 +160,7 @@ int test_voice_stt_resolve_use_ai(void)
 
     strcpy(s.ai_provider, "anthropic");
     ASSERT_EQ(voice_stt_resolve(&s, &t, err, sizeof err), 0);
-    ASSERT_STR_EQ(err, "Anthropic has no speech-to-text API");
+    ASSERT_STR_EQ(err, "Anthropic has no voice service");
 
     /* unknown or empty chat provider with empty / short / foreign-scheme URLs */
     static const char *const provs[] = {"", "xai", "custom"};
@@ -204,11 +204,11 @@ int test_voice_stt_resolve_separate(void)
 
     s.voice_stt_url[0] = '\0';
     ASSERT_EQ(voice_stt_resolve(&s, &t, err, sizeof err), 0);
-    ASSERT_STR_EQ(err, "Enter a base URL for the custom voice provider");
+    ASSERT_STR_EQ(err, "Enter the server address in Settings > Voice.");
 
     strcpy(s.voice_stt_provider, "");
     ASSERT_EQ(voice_stt_resolve(&s, &t, err, sizeof err), 0);
-    ASSERT_STR_EQ(err, "Choose a speech-to-text provider");
+    ASSERT_STR_EQ(err, "Choose a voice provider in Settings > Voice.");
     strcpy(s.voice_stt_provider, "nope");
     ASSERT_EQ(voice_stt_resolve(&s, &t, err, sizeof err), 0);
 
@@ -531,19 +531,19 @@ int test_voice_stt_http_error(void)
     TEST_BEGIN();
     char o[200];
     voice_stt_http_error(401, NULL, o, sizeof o);
-    ASSERT_STR_EQ(o, "The speech-to-text key was refused (HTTP 401). Check it in Settings > Voice.");
+    ASSERT_STR_EQ(o, "The voice key was refused (HTTP 401). Check it in Settings > Voice.");
     voice_stt_http_error(403, NULL, o, sizeof o);
-    ASSERT_STR_EQ(o, "The speech-to-text key was refused (HTTP 403). Check it in Settings > Voice.");
+    ASSERT_STR_EQ(o, "The voice key was refused (HTTP 403). Check it in Settings > Voice.");
     voice_stt_http_error(404, NULL, o, sizeof o);
-    ASSERT_STR_EQ(o, "The speech-to-text model or URL was not found (HTTP 404). Check them in Settings > Voice.");
+    ASSERT_STR_EQ(o, "The voice model or server address was not found (HTTP 404). Check them in Settings > Voice.");
     voice_stt_http_error(413, NULL, o, sizeof o);
     ASSERT_STR_EQ(o, "The recording was too large for the provider.");
     voice_stt_http_error(429, NULL, o, sizeof o);
-    ASSERT_STR_EQ(o, "The speech-to-text provider is rate limiting (HTTP 429). Try again shortly.");
+    ASSERT_STR_EQ(o, "The voice provider is rate limiting (HTTP 429). Try again shortly.");
     voice_stt_http_error(500, NULL, o, sizeof o);
-    ASSERT_STR_EQ(o, "Speech-to-text failed (HTTP 500).");
+    ASSERT_STR_EQ(o, "Voice failed (HTTP 500).");
     voice_stt_http_error(0, "timed out", o, sizeof o);
-    ASSERT_STR_EQ(o, "Speech-to-text could not connect: timed out");
+    ASSERT_STR_EQ(o, "Voice could not connect: timed out");
     TEST_END();
 }
 
@@ -842,5 +842,73 @@ int test_voice_stt_retry_plain(void)
     free(g);
     ASSERT_NULL(strstr(tx, "language"));
     ASSERT_NULL(strstr(tx, "British"));
+    TEST_END();
+}
+
+/* A saved key goes only to the provider it was entered for. */
+int test_voice_stt_key_binding(void)
+{
+    TEST_BEGIN();
+    Settings *s = (Settings *)calloc(1, sizeof(*s));
+    ASSERT_NOT_NULL(s);
+    if (!s) return 1;
+    config_default_settings(s);
+    snprintf(s->ai_api_key, sizeof s->ai_api_key, "ai-key");
+    snprintf(s->stt_api_key, sizeof s->stt_api_key, "gsk-key");
+    snprintf(s->voice_stt_provider, sizeof s->voice_stt_provider, "groq");
+    SttTarget t;
+    memset(&t, 0, sizeof t);
+    snprintf(t.provider, sizeof t.provider, "groq");
+    ASSERT_STR_EQ(voice_stt_key(s, &t), "gsk-key");       /* unbound: the stored provider */
+    snprintf(t.provider, sizeof t.provider, "mistral");
+    ASSERT_STR_EQ(voice_stt_key(s, &t), "");
+    snprintf(s->stt_api_key_for, sizeof s->stt_api_key_for, "mistral");
+    ASSERT_STR_EQ(voice_stt_key(s, &t), "gsk-key");
+    snprintf(t.provider, sizeof t.provider, "groq");
+    ASSERT_STR_EQ(voice_stt_key(s, &t), "");
+    t.key_from_chat = 1;
+    ASSERT_STR_EQ(voice_stt_key(s, &t), "ai-key");
+    ASSERT_STR_EQ(voice_stt_key(NULL, &t), "");
+    ASSERT_STR_EQ(voice_stt_key(s, NULL), "");
+    free(s);
+    TEST_END();
+}
+
+int test_voice_stt_ready(void)
+{
+    TEST_BEGIN();
+    Settings *s = (Settings *)calloc(1, sizeof(*s));
+    ASSERT_NOT_NULL(s);
+    if (!s) return 1;
+    config_default_settings(s);
+    s->voice_stt_use_ai = 0;
+    snprintf(s->voice_stt_provider, sizeof s->voice_stt_provider, "mistral");
+    SttTarget t;
+    char err[200] = "";
+    ASSERT_EQ(voice_stt_ready(s, &t, err, sizeof err), 0);
+    ASSERT_STR_EQ(err, "Enter an API key for Mistral in Settings > Voice.");
+    ASSERT_EQ(voice_stt_resolve(s, &t, err, sizeof err), 1);   /* resolve itself needs no key */
+    snprintf(s->stt_api_key, sizeof s->stt_api_key, "mi-key");
+    ASSERT_EQ(voice_stt_ready(s, &t, err, sizeof err), 1);
+    /* a key for another provider is no key */
+    snprintf(s->stt_api_key_for, sizeof s->stt_api_key_for, "groq");
+    ASSERT_EQ(voice_stt_ready(s, &t, err, sizeof err), 0);
+    /* Custom needs none */
+    snprintf(s->voice_stt_provider, sizeof s->voice_stt_provider, "custom");
+    snprintf(s->voice_stt_url, sizeof s->voice_stt_url, "http://10.0.0.5/v1");
+    ASSERT_EQ(voice_stt_ready(s, &t, err, sizeof err), 1);
+    /* the assistant's key */
+    s->voice_stt_use_ai = 1;
+    snprintf(s->ai_provider, sizeof s->ai_provider, "openai");
+    s->ai_api_key[0] = '\0';
+    ASSERT_EQ(voice_stt_ready(s, &t, err, sizeof err), 0);
+    ASSERT_STR_EQ(err, "Enter the AI assistant's API key in Settings > Provider.");
+    snprintf(s->ai_api_key, sizeof s->ai_api_key, "ai-key");
+    ASSERT_EQ(voice_stt_ready(s, &t, err, sizeof err), 1);
+    /* a setting that cannot resolve keeps resolve's reason */
+    snprintf(s->ai_provider, sizeof s->ai_provider, "anthropic");
+    ASSERT_EQ(voice_stt_ready(s, &t, err, sizeof err), 0);
+    ASSERT_STR_EQ(err, "Anthropic has no voice service");
+    free(s);
     TEST_END();
 }

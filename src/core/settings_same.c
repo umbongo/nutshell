@@ -65,6 +65,7 @@ static const SettingsSameField k_fields[] = {
     F(voice_stt_live_model, SAME_STR),
     F(voice_stt_language, SAME_STR),
     F(stt_api_key, SAME_STR),
+    F(stt_api_key_for, SAME_SKIP),
     F(stt_api_key_enc_preserved, SAME_SKIP),
     F(voice_input_device, SAME_STR),
     F(voice_input_device_name, SAME_SKIP),
@@ -111,6 +112,7 @@ int settings_same(const Settings *a, const Settings *b)
             return 0;
         }
     }
+    if (a->stt_api_key[0] && strcmp(a->stt_api_key_for, b->stt_api_key_for) != 0) return 0;
     if (a->tts_api_key[0] && strcmp(a->tts_api_key_for, b->tts_api_key_for) != 0) return 0;
     return 1;
 }

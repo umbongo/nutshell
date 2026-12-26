@@ -277,6 +277,7 @@ void voice_settings_default(Settings *s)
     s->voice_stt_live_model[0] = '\0';
     (void)snprintf(s->voice_stt_language, sizeof(s->voice_stt_language), "%s", VOICE_LANG_DEFAULT);
     s->stt_api_key[0] = '\0';
+    s->stt_api_key_for[0] = '\0';
     s->stt_api_key_enc_preserved[0] = '\0';
     s->voice_input_device[0] = '\0';
     s->voice_input_device_name[0] = '\0';
@@ -326,6 +327,9 @@ void voice_settings_validate(Settings *s)
         if (strcmp(s->voice_stt_provider, k_providers[i]) == 0) { known = 1; break; }
     if (!known)
         (void)snprintf(s->voice_stt_provider, sizeof(s->voice_stt_provider), "openai");
+    /* a key with no binding was saved for the stored provider */
+    if (s->stt_api_key[0] && !s->stt_api_key_for[0])
+        (void)snprintf(s->stt_api_key_for, sizeof(s->stt_api_key_for), "%s", s->voice_stt_provider);
     /* a model id never holds a line break: it goes into a URL and a JSON body */
     if (strchr(s->voice_stt_live_model, '\r') || strchr(s->voice_stt_live_model, '\n'))
         s->voice_stt_live_model[0] = '\0';
@@ -373,6 +377,7 @@ uint64_t voice_settings_digest(const Settings *s)
     h = fnv_str(h, s->voice_stt_live_model);
     h = fnv_str(h, s->voice_stt_language);
     h = fnv_str(h, s->stt_api_key);
+    h = fnv_str(h, s->stt_api_key_for);
     h = fnv_str(h, s->voice_input_device);
     h = fnv_str(h, s->voice_input_device_name);
     h = fnv_int(h, s->voice_mic_gain_db);
