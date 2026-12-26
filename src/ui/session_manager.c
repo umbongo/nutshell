@@ -26,6 +26,8 @@
 #include "secure_zero.h"
 #include "pw_reveal.h"
 #include "ns_tip.h"
+#include "ns_check.h"
+#include "ns_draw.h"
 #include "../core/profile_help.h"
 
 #define IDT_AINOTES_SCROLL 50  /* timer ID for AI notes scroll sync */
@@ -46,6 +48,8 @@ static const struct { int ctl; ProfileHelpId help; } k_help_map[] = {
     { IDC_EDIT_PASS, PH_PASSWORD },
     { IDC_EDIT_KEYPATH, PH_KEY },
     { IDC_BTN_BROWSE_KEY, PH_BROWSE },
+    { IDC_RUN_NORMAL, PH_RUN_AS },
+    { IDC_RUN_ADMIN, PH_RUN_AS },
     { IDC_EDIT_SHELL, PH_SHELL },
     { IDC_COMBO_ANCHOR, PH_RESIZE },
     { IDC_EDIT_AI_NOTES, PH_AI_NOTES },
@@ -59,7 +63,8 @@ static const struct { int ctl; ProfileHelpId help; } k_help_map[] = {
 /* The buttons drawn as tactile keys. */
 static const int k_key_ids[] = {
     IDC_BTN_NEW, IDC_BTN_EDIT, IDC_BTN_DELETE,
-    IDC_BTN_SAVE, IDC_BTN_BROWSE_KEY, IDOK, IDCANCEL
+    IDC_BTN_SAVE, IDC_BTN_BROWSE_KEY, IDOK, IDCANCEL,
+    IDC_RUN_NORMAL, IDC_RUN_ADMIN   /* the switch: radio buttons, ns_check paints them */
 };
 #define N_KEY_IDS ((int)(sizeof(k_key_ids) / sizeof(k_key_ids[0])))
 
@@ -80,7 +85,7 @@ typedef struct {
     HWND        hTip;         /* the help tip (ns_tip), hover and F1 */
     HWND        tip_focus;    /* the control whose F1 help is showing, or NULL */
     ProfileKind last_kind;    /* ProfileKind the Type combo showed before the current change */
-    int         key_face96[8]; /* each key's face height at 96 DPI (see sm_fit_keys) */
+    int         key_face96[N_KEY_IDS]; /* each key's face height at 96 DPI (see sm_fit_keys) */
 
     /* Shell combo (IDC_EDIT_SHELL): row 0 is always "Automatic (...)",
      * stored command "" (index 0 of shell_cmd is unused/empty); rows 1..n
@@ -110,8 +115,41 @@ typedef struct {
 /* Shown in the list while no session is saved. */
 #define SESSMGR_EMPTY_TEXT "No sessions yet. Click New to add one."
 
-/* Paint a single owner-drawn session row: theme bg, server icon, name. */
-static void paint_session_row(LPDRAWITEMSTRUCT dis, const ThemeColors *theme)
+/* The "Admin" label at the right end of a session row, `row` minus `pad`: a
+ * shield and the word on a small raised pill. It only says what the session is;
+ * it is not a key. Returns its left edge, where the name has to stop. */
+static int paint_admin_label(HDC hdc, const RECT *row, int pad, int dpi)
+{
+    const ThemeTokens *tk = ns_tokens();
+    static const char text[] = "Admin";
+    HGDIOBJ old_font = SelectObject(hdc, ns_font(FONT_CAPTION, dpi));
+    SIZE sz = { 0, 0 };
+    GetTextExtentPoint32A(hdc, text, (int)sizeof(text) - 1, &sz);
+    const int in = ns_scale(5, dpi);
+    const int inset = ns_scale(2, dpi);
+    RECT pill = { 0, row->top + inset, row->right - pad, row->bottom - inset };
+    const int h = pill.bottom - pill.top;
+    int side = ns_scale(12, dpi);
+    if (side > h) side = h;
+    pill.left = pill.right - (in + side + in / 2 + (int)sz.cx + in + inset);
+    ns_draw_round_fill(hdc, &pill, ns_scale(R_CTRL, dpi), theme_cr(tk->raised.base), 255);
+
+    RECT ic = { pill.left + in, pill.top + (h - side) / 2, 0, 0 };
+    ic.right = ic.left + side;
+    ic.bottom = ic.top + side;
+    ns_icon_draw(hdc, NS_ICON_SHIELD, &ic, theme_cr(tk->text_main), (UINT)dpi);
+    RECT tr = { ic.right + in / 2, pill.top, pill.right, pill.bottom };
+    SetBkMode(hdc, TRANSPARENT);
+    SetTextColor(hdc, theme_cr(tk->text_main));
+    DrawTextA(hdc, text, -1, &tr, DT_SINGLELINE | DT_VCENTER | DT_LEFT | DT_NOPREFIX);
+    SelectObject(hdc, old_font);
+    return pill.left;
+}
+
+/* Paint a single owner-drawn session row: theme bg, server icon, name, and the
+ * Admin label when the saved session is an administrator shell. */
+static void paint_session_row(LPDRAWITEMSTRUCT dis, const ThemeColors *theme,
+                              const Config *cfg)
 {
     HDC hdc = dis->hDC;
     RECT rc = dis->rcItem;
@@ -148,6 +186,11 @@ static void paint_session_row(LPDRAWITEMSTRUCT dis, const ThemeColors *theme)
     };
     ns_icon_draw(hdc, NS_ICON_SERVER, &icon_rc, fg, dpi);
 
+    int text_right = rc.right - pad;
+    if ((size_t)dis->itemID < vec_size(&cfg->profiles) &&
+        config_profile_as_admin((const Profile *)vec_get(&cfg->profiles, (size_t)dis->itemID)))
+        text_right = paint_admin_label(hdc, &rc, pad, (int)dpi) - pad;
+
     {
         char text[256];
         text[0] = '\0';
@@ -156,7 +199,7 @@ static void paint_session_row(LPDRAWITEMSTRUCT dis, const ThemeColors *theme)
         RECT text_rc = {
             icon_rc.right + pad,
             rc.top,
-            rc.right - pad,
+            text_right,
             rc.bottom
         };
         SetBkMode(hdc, TRANSPARENT);
@@ -385,6 +428,13 @@ static int combo_from_kind(ProfileKind k)
     }
 }
 
+/* The Run as switch: 1 = Administrator. */
+static void run_as_show(HWND hwnd, int admin)
+{
+    CheckRadioButton(hwnd, IDC_RUN_NORMAL, IDC_RUN_ADMIN,
+                     admin ? IDC_RUN_ADMIN : IDC_RUN_NORMAL);
+}
+
 /* Clear all form fields and reset auth combo to Password. */
 static void form_clear(HWND hwnd, SessMgrState *st)
 {
@@ -395,6 +445,7 @@ static void form_clear(HWND hwnd, SessMgrState *st)
     SetDlgItemTextA(hwnd, IDC_EDIT_PASS,    "");
     SetDlgItemTextA(hwnd, IDC_EDIT_KEYPATH, "");
     shell_combo_show(hwnd, st, "");
+    run_as_show(hwnd, 0);
     SetDlgItemTextA(hwnd, IDC_EDIT_AI_NOTES, "");
     SendMessage(GetDlgItem(hwnd, IDC_COMBO_AUTH), CB_SETCURSEL, 0, 0);
     SendMessage(GetDlgItem(hwnd, IDC_COMBO_PLATFORM), CB_SETCURSEL, 0, 0);
@@ -418,6 +469,7 @@ static void form_load(HWND hwnd, SessMgrState *st, const Profile *pr)
      * the user had just picked it; a custom command that matches none of
      * the detected shells shows as typed text instead. */
     shell_combo_show(hwnd, st, pr->shell);
+    run_as_show(hwnd, config_profile_as_admin(pr));
     SetDlgItemTextA(hwnd, IDC_EDIT_AI_NOTES, pr->ai_notes);
     SendMessage(GetDlgItem(hwnd, IDC_COMBO_AUTH), CB_SETCURSEL,
                 pr->auth_type == AUTH_KEY ? 1 : 0, 0);
@@ -474,6 +526,7 @@ static void toggle_kind_fields(HWND hwnd)
     static const int telnet_hide_ids[] = {
         IDC_STATIC_AUTH, IDC_COMBO_AUTH, IDC_STATIC_KEY, IDC_EDIT_KEYPATH,
         IDC_BTN_BROWSE_KEY, IDC_STATIC_SHELL, IDC_EDIT_SHELL,
+        IDC_STATIC_RUN_AS, IDC_RUN_NORMAL, IDC_RUN_ADMIN,
         IDC_STATIC_ANCHOR, IDC_COMBO_ANCHOR
     };
     static const int ssh_ids[] = {
@@ -482,7 +535,9 @@ static void toggle_kind_fields(HWND hwnd)
         IDC_STATIC_PASS, IDC_EDIT_PASS, IDC_STATIC_KEY, IDC_EDIT_KEYPATH,
         IDC_BTN_BROWSE_KEY, IDC_STATIC_ANCHOR, IDC_COMBO_ANCHOR
     };
-    static const int shell_ids[] = { IDC_STATIC_SHELL, IDC_EDIT_SHELL };
+    static const int shell_ids[] = {
+        IDC_STATIC_RUN_AS, IDC_RUN_NORMAL, IDC_RUN_ADMIN, IDC_STATIC_SHELL, IDC_EDIT_SHELL
+    };
 
     const int *hide_ids = is_local  ? ssh_ids
                         : is_telnet ? telnet_hide_ids : shell_ids;
@@ -502,8 +557,8 @@ static void toggle_kind_fields(HWND hwnd)
     if (is_local) {
         for (int i = 0; i < hide_n; i++)
             ShowWindow(GetDlgItem(hwnd, ssh_ids[i]), SW_HIDE);
-        ShowWindow(GetDlgItem(hwnd, IDC_STATIC_SHELL), SW_SHOW);
-        ShowWindow(GetDlgItem(hwnd, IDC_EDIT_SHELL),   SW_SHOW);
+        for (size_t i = 0; i < sizeof(shell_ids) / sizeof(shell_ids[0]); i++)
+            ShowWindow(GetDlgItem(hwnd, shell_ids[i]), SW_SHOW);
     } else {
         for (int i = 0; i < hide_n; i++)
             ShowWindow(GetDlgItem(hwnd, hide_ids[i]), SW_HIDE);
@@ -580,6 +635,7 @@ static int form_read(HWND hwnd, const SessMgrState *st, Profile *pr)
     if (is_local) {
         snprintf(pr->kind, sizeof(pr->kind), "%s", "local");
         shell_combo_read(hwnd, st, pr->shell, sizeof(pr->shell));
+        pr->run_as_admin = IsDlgButtonChecked(hwnd, IDC_RUN_ADMIN) == BST_CHECKED;
         GetDlgItemTextA(hwnd, IDC_EDIT_AI_NOTES, pr->ai_notes, sizeof(pr->ai_notes));
 
         int plat_idx = (int)SendMessage(GetDlgItem(hwnd, IDC_COMBO_PLATFORM),
@@ -819,9 +875,15 @@ static INT_PTR CALLBACK SessMgrDlgProc(HWND hwnd, UINT msg,
             for (int i = 0; i < N_KEY_IDS; i++) {
                 HWND hBtn = GetDlgItem(hwnd, k_key_ids[i]);
                 if (hBtn) {
-                    LONG style = GetWindowLong(hBtn, GWL_STYLE);
-                    style = (style & ~(BS_DEFPUSHBUTTON | BS_PUSHBUTTON)) | BS_OWNERDRAW;
-                    SetWindowLong(hBtn, GWL_STYLE, style);
+                    if (k_key_ids[i] == IDC_RUN_NORMAL) {
+                        ns_check_attach_key(hBtn, NS_ICON_USER);
+                    } else if (k_key_ids[i] == IDC_RUN_ADMIN) {
+                        ns_check_attach_key(hBtn, NS_ICON_SHIELD);
+                    } else {
+                        LONG style = GetWindowLong(hBtn, GWL_STYLE);
+                        style = (style & ~(BS_DEFPUSHBUTTON | BS_PUSHBUTTON)) | BS_OWNERDRAW;
+                        SetWindowLong(hBtn, GWL_STYLE, style);
+                    }
                     RECT brc;
                     GetWindowRect(hBtn, &brc);
                     st->key_face96[i] = (brc.bottom - brc.top) * 96 / init_dpi;
@@ -1300,7 +1362,7 @@ static INT_PTR CALLBACK SessMgrDlgProc(HWND hwnd, UINT msg,
         if (st && st->theme) {
             LPDRAWITEMSTRUCT dis = (LPDRAWITEMSTRUCT)lParam;
             if ((int)dis->CtlID == IDC_LIST_SESSIONS) {
-                paint_session_row(dis, st->theme);
+                paint_session_row(dis, st->theme, st->cfg);
                 return TRUE;
             }
             int is_primary = ((int)dis->CtlID == IDOK);

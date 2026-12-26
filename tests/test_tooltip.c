@@ -236,3 +236,16 @@ int test_tooltip_append_unanswered_truncates(void)
     tooltip_append_unanswered(NULL, 5, 1000);          /* no crash */
     TEST_END();
 }
+
+int test_tooltip_append_admin(void)
+{
+    TEST_BEGIN();
+    char b[64] = "x";
+    tooltip_append_admin(b, sizeof(b));
+    ASSERT_STR_EQ(b, "x\nRuns as administrator");
+    char small[6] = "abc";
+    tooltip_append_admin(small, sizeof(small));
+    ASSERT_STR_EQ(small, "abc\nR");
+    tooltip_append_admin(NULL, 5u);
+    TEST_END();
+}

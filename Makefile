@@ -161,7 +161,7 @@ endif
 NON_TEST_SRCS = src/main.c $(wildcard src/ui/*.c)
 
 # Win32-only tests belong to the `wintest` harness, never to `test`
-WIN_ONLY_TESTS = tests/test_winhttp_open_win.c tests/test_icons.c tests/test_local_pty.c tests/test_renderer_wide_win.c tests/test_origin_margin_win.c tests/win_runner.c tests/test_ns_check_win.c \
+WIN_ONLY_TESTS = tests/test_admin_pty_win.c tests/test_winhttp_open_win.c tests/test_icons.c tests/test_local_pty.c tests/test_renderer_wide_win.c tests/test_origin_margin_win.c tests/win_runner.c tests/test_ns_check_win.c \
                  tests/test_md_render_win.c tests/test_chat_select_win.c tests/test_ai_input_text_win.c \
                  tests/test_pw_reveal_win.c tests/test_telnet_io_win.c \
                  tests/test_ns_tip_win.c tests/test_ns_label_win.c tests/test_clipboard_win.c tests/test_ns_show_win.c tests/test_settings_label_win.c \
@@ -326,6 +326,7 @@ WIN_TEST_SRCS    = src/ui/icons.c src/ui/local_pty.c \
                    tests/test_telnet_io_win.c \
                    src/ui/ns_tip.c tests/test_ns_tip_win.c src/ui/ns_label.c tests/test_ns_label_win.c src/ui/ns_show.c tests/test_ns_show_win.c \
                    src/ui/ns_check.c src/core/ns_check_geom.c tests/test_ns_check_win.c \
+                   src/ui/admin_pty.c src/core/admin_shell.c src/ui/local_shell_probe.c tests/test_admin_pty_win.c \
                    src/core/settings_help.c src/core/settings_layout.c src/core/settings_pages.c \
                    src/ui/notice_dlg.c src/core/notice.c src/core/notice_layout.c src/core/opt_feature.c \
                    src/core/winhttp_open.c src/core/ai_gate.c tests/test_winhttp_open_win.c \
@@ -362,8 +363,8 @@ WIN_TEST_LDFLAGS = $(DEP_LIB) -lcrypto -lgdiplus -lgdi32 -luser32 -lcomctl32 -lw
 # (make seam-leak-check SEAM_CHECK_DEFS=-DNS_VOICE_WAV_SEAM) must fail.
 SEAM_DIR        = build/seamcheck
 SEAM_CHECK_DEFS =
-SEAM_CHECK_SRCS = src/core/cli_args.c src/ui/voice_audio_win.c src/main.c
-SEAM_MARKERS    = ns-voice-wav-seam|--voice-wav
+SEAM_CHECK_SRCS = src/core/cli_args.c src/ui/voice_audio_win.c src/ui/admin_pty.c src/main.c
+SEAM_MARKERS    = ns-voice-wav-seam|--voice-wav|NUTSHELL_ADMIN_SEAM
 
 seam-leak-check:
 	@rm -rf $(SEAM_DIR); mkdir -p $(SEAM_DIR)
@@ -375,7 +376,8 @@ seam-leak-check:
 		grep -E -l '$(SEAM_MARKERS)' $(SEAM_DIR)/*.s; exit 1; \
 	else echo "seam-leak-check: ok (no seam in $(SEAM_CHECK_SRCS))"; fi
 
-# The harness exe: every source recompiled with -DNS_VOICE_WAV_SEAM into its own object
+# The harness exe: every source recompiled with -DNS_VOICE_WAV_SEAM and -DNS_ADMIN_SEAM (an
+# administrator shell without the prompt, src/ui/admin_pty.c) into its own object
 # directory, linked to build/win/nutshell-it.exe (git-ignored, never UPX-packed, never
 # committed). It touches neither the release objects nor build/win/nutshell.exe.
 IT_DIR     = build/win/it-obj
@@ -390,7 +392,7 @@ $(IT_TARGET): $(IT_OBJS) $(DELAY_LIBS)
 
 $(IT_DIR)/%.o: %.c
 	@mkdir -p $(dir $@)
-	$(CC) $(CFLAGS) -DNS_VOICE_WAV_SEAM -c $< -o $@
+	$(CC) $(CFLAGS) -DNS_VOICE_WAV_SEAM -DNS_ADMIN_SEAM -c $< -o $@
 
 $(IT_DIR)/%.o: %.rc
 	@mkdir -p $(dir $@)

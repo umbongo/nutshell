@@ -2808,10 +2808,7 @@ void ai_chat_set_markdown(HWND hwnd, int enabled)
  * on (or that was already seeded) keeps its own choice. */
 static void ai_chat_seed_policy(AiChatData *d, AiSessionState *state)
 {
-    if (!state || state->policy_seeded) return;
-    state->policy = d->policy_default;
-    cmd_policy_clamp(&state->policy);
-    state->policy_seeded = 1;
+    ai_session_seed_policy(state, d->policy_default);
 }
 
 void ai_chat_set_policy_default(HWND hwnd, CmdPolicy policy)

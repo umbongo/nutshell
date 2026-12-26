@@ -28,6 +28,7 @@ static const char *TABS_CLASS_NAME = "Nutshell_Tabs";
 #define TAB_MIN_W_BASE    100
 #define ACCENT_BAR_H_BASE 3
 #define PAD_BASE          8   /* left margin before [+] button */
+#define ADMIN_ICON_BASE   14   /* the shield of an administrator tab */
 #define TAB_START_GAP_BASE 12  /* gap between [+] and first tab */
 
 /* TAB_OVERHEAD and TAB_START_X as scaled expressions -- ns_scale(base, dpi)
@@ -116,6 +117,15 @@ static HICON tabs_ai_icon(TabControlData *data)
     data->hAiIcon = icon;
     data->ai_icon_px = px;
     return icon;
+}
+
+/* What an administrator tab is wider by: the shield before its title and the
+ * gap after it. 0 for any other tab. */
+static int tab_admin_w(const TabControlData *data, int i)
+{
+    return tabmgr_get_admin(&data->m, i)
+               ? ns_scale(ADMIN_ICON_BASE, data->dpi) + ns_scale(INDICATOR_GAP_BASE, data->dpi)
+               : 0;
 }
 
 /* Return the COLORREF for a connection-status dot, from ns_tokens()'s
@@ -221,7 +231,7 @@ static int tabs_rect_for_tab(HWND hwnd, TabControlData *data, int index,
     HFONT hOld = (HFONT)SelectObject(hdc, data->hFont);
     int tw = 0;
     for (int i = 0; i <= index; i++) {
-        tw = tab_w_s(hdc, data->m.tabs[i].title, overhead, minW);
+        tw = tab_w_s(hdc, data->m.tabs[i].title, overhead + tab_admin_w(data, i), minW);
         if (i < index) x += tw + ns_scale(TAB_GAP_BASE, data->dpi);
     }
     SelectObject(hdc, hOld);
@@ -314,7 +324,7 @@ static int tabs_hit_id(HWND hwnd, TabControlData *data, int mx, int my,
     HDC hdc_h = GetDC(hwnd);
     HFONT hOld = (HFONT)SelectObject(hdc_h, data->hFont);
     for (int i = 0; i < data->m.count; i++) {
-        int tw = tab_w_s(hdc_h, data->m.tabs[i].title, overhead_h, minW_h);
+        int tw = tab_w_s(hdc_h, data->m.tabs[i].title, overhead_h + tab_admin_w(data, i), minW_h);
         if (mx >= x && mx <= x + tw) {
             SelectObject(hdc_h, hOld);
             ReleaseDC(hwnd, hdc_h);
@@ -522,7 +532,7 @@ static LRESULT CALLBACK TabsWndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM l
                 int overhead_s = TAB_OVERHEAD_S;
                 int min_w_s = ns_scale(TAB_MIN_W_BASE, data->dpi);
                 for (int i = 0; i < data->m.count; i++) {
-                    int tw = tab_w_s(hdc_m, data->m.tabs[i].title, overhead_s, min_w_s);
+                    int tw = tab_w_s(hdc_m, data->m.tabs[i].title, overhead_s + tab_admin_w(data, i), min_w_s);
                     if (pt.x >= tx && pt.x <= tx + tw) { tab_idx = i; break; }
                     tx += tw + ns_scale(TAB_GAP_BASE, data->dpi);
                 }
@@ -550,6 +560,7 @@ static LRESULT CALLBACK TabsWndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM l
                         tooltip_append_stall(tip_buf, sizeof(tip_buf), e->stalled_bytes);
                     if (e->status == TAB_CONNECTED && e->unanswered_ms > 0)
                         tooltip_append_unanswered(tip_buf, sizeof(tip_buf), e->unanswered_ms);
+                    if (e->admin) tooltip_append_admin(tip_buf, sizeof(tip_buf));
                     ttt->lpszText = tip_buf;
                 } else {
                     ttt->lpszText = (LPSTR)"";
@@ -630,7 +641,7 @@ static LRESULT CALLBACK TabsWndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM l
             int x    = tabStartX;
 
             for (int i = 0; i < data->m.count; i++) {
-                int tw = tab_w_s(hdc, data->m.tabs[i].title, overhead, minW);
+                int tw = tab_w_s(hdc, data->m.tabs[i].title, overhead + tab_admin_w(data, i), minW);
                 RECT rcTab = {x, tabY, x + tw, tabY + tabH};
 
                 /* Background & border. Hover fill comes straight from the
@@ -725,6 +736,13 @@ static LRESULT CALLBACK TabsWndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM l
                 SetTextColor(hdc, cText);
                 RECT rcText = rcTab;
                 rcText.left  += indGap + indW + indGap + indW + indGap;
+                if (tabmgr_get_admin(&data->m, i)) {
+                    const int side = ns_scale(ADMIN_ICON_BASE, data->dpi);
+                    const int top = tabY + (tabH - side) / 2;
+                    RECT rcAdmin = {rcText.left, top, rcText.left + side, top + side};
+                    ns_icon_draw(hdc, NS_ICON_SHIELD, &rcAdmin, cText, (UINT)data->dpi);
+                    rcText.left += tab_admin_w(data, i);
+                }
                 rcText.right -= closeSz + ns_scale(6, data->dpi);
                 DrawText(hdc, data->m.tabs[i].title, -1, &rcText,
                          DT_LEFT | DT_VCENTER | DT_SINGLELINE);
@@ -865,7 +883,7 @@ static LRESULT CALLBACK TabsWndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM l
             HFONT hOldHt = (HFONT)SelectObject(hdc_ht, data->hFont);
 
             for (int i = 0; i < data->m.count; i++) {
-                int tw = tab_w_s(hdc_ht, data->m.tabs[i].title, overhead_h, minW_h);
+                int tw = tab_w_s(hdc_ht, data->m.tabs[i].title, overhead_h + tab_admin_w(data, i), minW_h);
                 if (mx >= x && mx <= x + tw) {
                     SelectObject(hdc_ht, hOldHt);
                     ReleaseDC(hwnd, hdc_ht);
@@ -1079,6 +1097,14 @@ void tabs_set_connect_info(HWND hwnd, int index,
     TabControlData *data = (TabControlData *)GetWindowLongPtr(hwnd, GWLP_USERDATA);
     if (!data) return;
     tabmgr_set_connect_info(&data->m, index, username, host, connect_ms);
+}
+
+void tabs_set_admin(HWND hwnd, int index, int admin)
+{
+    TabControlData *data = (TabControlData *)GetWindowLongPtr(hwnd, GWLP_USERDATA);
+    if (!data) return;
+    tabmgr_set_admin(&data->m, index, admin);
+    InvalidateRect(hwnd, NULL, FALSE);
 }
 
 void tabs_set_logging(HWND hwnd, int index, int logging)

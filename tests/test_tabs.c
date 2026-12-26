@@ -756,3 +756,31 @@ int test_tabs_log_key_rect_face_matches_light_and_clears_accent(void)
     tabs_log_key_rect(96, 0, 0, 30, NULL);          /* NULL out is safe */
     TEST_END();
 }
+
+/* ---- tabmgr_set_admin ----------------------------------------------------- */
+
+int test_tabmgr_admin_flag(void)
+{
+    TEST_BEGIN();
+    TabManager m;
+    tabmgr_init(&m);
+    tabmgr_add(&m, "A", NULL);
+    tabmgr_add(&m, "B", NULL);
+    ASSERT_EQ(tabmgr_get_admin(&m, 0), 0);
+    tabmgr_set_admin(&m, 1, 5);
+    ASSERT_EQ(tabmgr_get_admin(&m, 0), 0);
+    ASSERT_EQ(tabmgr_get_admin(&m, 1), 1);
+    /* It is what the tab is, not a state of the connection. */
+    tabmgr_set_status(&m, 1, TAB_CONNECTED);
+    tabmgr_set_status(&m, 1, TAB_DISCONNECTED);
+    ASSERT_EQ(tabmgr_get_admin(&m, 1), 1);
+    tabmgr_remove(&m, 0);
+    ASSERT_EQ(tabmgr_get_admin(&m, 0), 1);      /* follows its tab */
+    tabmgr_remove(&m, 0);
+    tabmgr_add(&m, "C", NULL);
+    ASSERT_EQ(tabmgr_get_admin(&m, 0), 0);      /* a new tab starts without */
+    tabmgr_set_admin(&m, 99, 1);
+    ASSERT_EQ(tabmgr_get_admin(&m, 99), 0);
+    ASSERT_EQ(tabmgr_get_admin(&m, -1), 0);
+    TEST_END();
+}

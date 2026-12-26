@@ -42,6 +42,11 @@ static const ProfileHelp TABLE[PH_COUNT] = {
     PH(PH_BROWSE, "Browse",
        "Choose the private key file in a file dialog instead of typing its "
        "path."),
+    PH(PH_RUN_AS, "Run as",
+       "Normal runs the shell with your usual rights. Administrator runs it "
+       "with full rights to this PC: Windows asks for your permission each "
+       "time the session opens or reconnects. The choice is saved with the "
+       "session, and only this shell gets the rights, not all of Nutshell."),
     PH(PH_SHELL, "Shell",
        "Automatic (the first choice) picks one installed on this PC: "
        "PowerShell 7, Windows PowerShell, Git Bash, MSYS2 bash or cmd, in "

@@ -41,4 +41,7 @@ void tooltip_append_stall(char *buf, size_t n, size_t queued);
  * silent_ms in whole seconds, rounded down) to buf, cut to n. */
 void tooltip_append_unanswered(char *buf, size_t n, unsigned long silent_ms);
 
+/* Append "Runs as administrator" (a newline first) to buf, cut to n. */
+void tooltip_append_admin(char *buf, size_t n);
+
 #endif

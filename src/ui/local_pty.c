@@ -118,6 +118,7 @@ struct LocalPty {
                              * (diagnostics only).                            */
     unsigned log_id;       /* the session's debug-log id; 0 = none            */
     FILE   *raw_tap;       /* local_pty_set_raw_tap(); NULL = none            */
+    HANDLE  data_event;    /* local_pty_set_data_event(); under cs            */
 };
 
 /* ---- log helpers -------------------------------------------------------- */
@@ -289,6 +290,7 @@ static DWORD WINAPI reader_thread(LPVOID param)
             p->first_len += take;
         }
         (void)pty_ring_push(&p->ring, buf, (size_t)got);
+        if (p->data_event) SetEvent(p->data_event);
         LeaveCriticalSection(&p->cs);
 
         /* No stop check here: keep draining until ReadFile itself fails or
@@ -298,6 +300,7 @@ static DWORD WINAPI reader_thread(LPVOID param)
 
     EnterCriticalSection(&p->cs);
     pty_ring_set_eof(&p->ring);
+    if (p->data_event) SetEvent(p->data_event);
     LeaveCriticalSection(&p->cs);
     DLOG(DLOG_SHELL, DLOG_DEBUG, p->log_id, "shell.reader.stop", "bytes=%llu", bytes);
     return 0;
@@ -549,6 +552,13 @@ fail:
 
 /* ---- poll --------------------------------------------------------------- */
 
+void local_pty_deliver(Terminal *term, FILE *log_file, const char *data, size_t len)
+{
+    term_process(term, data, len);
+    log_chunk(log_file, data, len);
+    DLOG_CONTENT(DLOG_TERM, DLOG_TRACE, term->log_id, "term.rx", "data", data, len);
+}
+
 int local_pty_poll(void *ctx, Terminal *term, FILE *log_file)
 {
     LocalPty *p = (LocalPty *)ctx;
@@ -576,10 +586,7 @@ int local_pty_poll(void *ctx, Terminal *term, FILE *log_file)
                 (void)fwrite(buf, 1u, got, p->raw_tap);
                 (void)fflush(p->raw_tap);
             }
-            term_process(term, buf, got);
-            log_chunk(log_file, buf, got);
-            DLOG_CONTENT(DLOG_TERM, DLOG_TRACE, term->log_id, "term.rx", "data",
-                         buf, got);
+            local_pty_deliver(term, log_file, buf, got);
             total += got;
         }
         if (got < sizeof(buf)) break;   /* ring drained for now */
@@ -753,6 +760,37 @@ SessionIo session_io_local(LocalPty *pty)
     io.close  = local_pty_close;
     io.ctx    = pty;
     return io;
+}
+
+LocalPty *local_pty_from_io(const SessionIo *io)
+{
+    return (io && io->poll == local_pty_poll) ? (LocalPty *)io->ctx : NULL;
+}
+
+/* ---- raw reading (the administrator helper) ----------------------------- */
+
+int local_pty_read(LocalPty *pty, char *out, size_t cap)
+{
+    if (!pty || !out || cap == 0u) return 0;
+    if (cap > 0x7FFFFFFFu) cap = 0x7FFFFFFFu;
+    EnterCriticalSection(&pty->cs);
+    size_t got = pty_ring_drain(&pty->ring, out, cap);
+    const int done = got == 0u && pty_ring_eof(&pty->ring);
+    LeaveCriticalSection(&pty->cs);
+    return done ? -2 : (int)got;
+}
+
+void local_pty_set_data_event(LocalPty *pty, void *event)
+{
+    if (!pty) return;
+    EnterCriticalSection(&pty->cs);
+    pty->data_event = (HANDLE)event;
+    LeaveCriticalSection(&pty->cs);
+}
+
+void *local_pty_process(const LocalPty *pty)
+{
+    return pty ? pty->proc : NULL;
 }
 
 /* ---- diagnostics -------------------------------------------------------- */

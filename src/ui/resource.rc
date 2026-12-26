@@ -29,6 +29,12 @@ BEGIN
     LTEXT           "Name:",            -1,           198,  22,  35,   8
     EDITTEXT        IDC_EDIT_NAME,                    237,  20, 281,  14, ES_AUTOHSCROLL
 
+    /* Local only, one switch: the two keys sit side by side where Host and
+     * Port are for the other types. After Name, so Tab goes there next. */
+    LTEXT           "Run as:",          IDC_STATIC_RUN_AS,198, 40,  37,   8
+    CONTROL         "Normal",           IDC_RUN_NORMAL, "Button", BS_AUTORADIOBUTTON | WS_GROUP | WS_TABSTOP, 237, 38, 139, 14
+    CONTROL         "Administrator",    IDC_RUN_ADMIN,  "Button", BS_AUTORADIOBUTTON, 378, 38, 140, 14
+
     LTEXT           "Host:",            IDC_STATIC_HOST,198,  40,  35,   8
     EDITTEXT        IDC_EDIT_HOST,                    237,  38, 202,  14, ES_AUTOHSCROLL
     LTEXT           "Port:",            IDC_STATIC_PORT,444,  40,  22,   8
@@ -53,8 +59,8 @@ BEGIN
     /* Local only: occupies the space Host/Port/User/Auth vacate.  Declared
      * last so it z-orders on top of the rows above; the two sets are never
      * visible at the same time (see toggle_kind_fields in session_manager.c). */
-    LTEXT           "Shell (blank = automatic):", IDC_STATIC_SHELL, 198, 40, 160, 8
-    COMBOBOX        IDC_EDIT_SHELL,                   198,  52, 320, 100, CBS_DROPDOWN | CBS_AUTOHSCROLL | WS_VSCROLL | WS_TABSTOP
+    LTEXT           "Shell (blank = automatic):", IDC_STATIC_SHELL, 198, 60, 160, 8
+    COMBOBOX        IDC_EDIT_SHELL,                   198,  71, 320, 100, CBS_DROPDOWN | CBS_AUTOHSCROLL | WS_VSCROLL | WS_TABSTOP
 
     RTEXT           "Resize:",          IDC_STATIC_ANCHOR,181, 152,  52,   8
     COMBOBOX        IDC_COMBO_ANCHOR,                 237, 150, 281,  60, CBS_DROPDOWNLIST | WS_VSCROLL | WS_TABSTOP
