@@ -4,6 +4,15 @@ Every change to `.claude/memory/` or `.claude/skills/` gets a dated entry
 here in the same commit. Newest first. Git history has the diffs; this file
 has the why.
 
+## 2026-12-26 — the unreliable Windows tests
+
+Models: claude-opus-5-6 (edit).
+
+- **`memory/MEMORY.md`**: the note that three `wintest` tests fail or hang for outside reasons
+  goes, because v1.3.51 fixes them. In its place, what caused it: the clipboard needs
+  `clip_open()`, and a WebSocket test server must not send a large message before the client
+  receives.
+
 ## 2026-12-24 — the v1.3.46 backup branch
 
 Models: claude-opus-5-6 (edit).

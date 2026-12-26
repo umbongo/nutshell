@@ -12,6 +12,14 @@
 #include <windows.h>
 #include <stddef.h>
 
+/* OpenClipboard(), tried again while another program has the clipboard:
+ * clipboard history, a remote desktop or a password manager opens it for a
+ * few milliseconds after every change, and a single try then fails. Returns 1
+ * with the clipboard open (the caller closes it), 0 after 0.2 to 0.3 seconds,
+ * with no messages handled meanwhile. All of Nutshell opens the clipboard
+ * through this. */
+int clip_open(HWND owner);
+
 /* Set the one CF_UNICODETEXT format from `len` bytes of UTF-8. The caller
  * must already have the clipboard open (and should EmptyClipboard() first).
  * Returns 1 when the text was placed, 0 otherwise; NULL or empty text, and

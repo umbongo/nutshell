@@ -38,7 +38,8 @@ void ws_loop_set_script(WsLoop *w,
 /* Send one text message to the client (waits up to 3 s for the upgrade). 0 ok. */
 int ws_loop_send_text(WsLoop *w, const char *s);
 /* The same message split into `parts` frames (a text frame, continuations,
- * the last with FIN). 0 ok. */
+ * the last with FIN). 0 ok. It returns only when the client has taken nearly all
+ * of it, so a large message needs a client that is already receiving. */
 int ws_loop_send_fragmented(WsLoop *w, const char *s, size_t n, int parts);
 
 /* The raw request head (up to the blank line) of the accepted connection;

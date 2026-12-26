@@ -224,10 +224,11 @@ settings tool's table).
   - `wintest` could not start on Windows until ca1ae734 (PR #174) gave the
     runner a Common-Controls 6 manifest. "Cannot start here" had been written
     in seven pull requests before anyone looked for the cause.
-  - `test_pw_reveal_win_copy_blocked_while_revealed` and
-    `test_ai_input_paste_unicode_win` fail while another program holds the
-    clipboard; `test_voice_ws_fragmented` can hang on a busy PC (it sends
-    200 KB before anything reads).
+  - Other programs open the clipboard for a few milliseconds after every
+    change, so a single `OpenClipboard` now and then fails. Open it through
+    `clip_open()` (`src/ui/clipboard.h`, v1.3.51), in tests too.
+  - WinHTTP reads a WebSocket's data only during a receive: a test server that
+    sends a large message must do it while the client is receiving.
   - The harness's SSH cases run against a loopback MSYS2 `sshd` on this PC,
     started from PowerShell with MSYS2's PATH (started from Git Bash it mixes
     two sets of DLLs).

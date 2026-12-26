@@ -8,6 +8,7 @@
 #include <stdio.h>
 #include <string.h>
 #include "test_framework.h"
+#include "clipboard.h"
 #include "pw_reveal.h"
 #include "pw_prompt.h"
 
@@ -422,7 +423,7 @@ int test_pw_reveal_win_empty_field_never_reveals(void)
 static int clip_text_is(HWND owner, const char *want)
 {
     int ok = 0;
-    if (!OpenClipboard(owner)) return 0;
+    if (!clip_open(owner)) return 0;
     HANDLE h = GetClipboardData(CF_TEXT);
     if (h) {
         const char *p = (const char *)GlobalLock(h);
@@ -443,7 +444,7 @@ int test_pw_reveal_win_copy_blocked_while_revealed(void)
         size_t n = strlen(sentinel) + 1;
         HGLOBAL g = GlobalAlloc(GMEM_MOVEABLE, n);
         ASSERT_NOT_NULL(g);
-        if (g && OpenClipboard(f.top)) {
+        if (g && clip_open(f.top)) {
             char *p = (char *)GlobalLock(g);
             memcpy(p, sentinel, n);
             GlobalUnlock(g);
