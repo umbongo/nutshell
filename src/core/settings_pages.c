@@ -14,6 +14,8 @@
 #define NOSPEC            { 0, 0, 0, 0, 0 }
 #define W_COMBO           220    /* a drop-down list of short choices (the mockup's width) */
 #define W_NUM             100    /* a number box */
+#define W_WITH_BTN        300    /* a box with its button beside it */
+#define W_BTN             70     /* Check, Play, Test */
 
 #define TITLE(p)          { SRID_TITLE_BASE + (p), SROW_TITLE, 1, NOSPEC, 0, SH_NONE, 0, 0, NULL }
 #define SECT(id, txt)     { (id), SROW_SECTION, 1, NOSPEC, 0, SH_NONE, 0, 0, (txt) }
@@ -111,57 +113,59 @@ static const SettingsRowDef k_behaviour[] = {
     FIELD(SH_AI_TOOL_ROUNDS, W_NUM, 0, 0, 1, 0, 0, 0),  HINT(SH_AI_TOOL_ROUNDS),
 };
 
+/* The rows come and go by voice_page_rows (settings_voice_conds). */
 static const SettingsRowDef k_voice[] = {
     TITLE(SETTINGS_PAGE_VOICE),
-    SECT(SRID_SECT_VOICE, "Input"),
+    SECT(SRID_SECT_SERVICE, "Service"),
     CHECK(SH_VOICE_ENABLE, 0, 0, 0, 0),                 HINT(SH_VOICE_ENABLE),
     NOTE(SRID_N_VOICE_BLOCK, 2, 0, SPC_V_BLOCK, 0),
-    FIELD(SH_VOICE_MODE, W_COMBO, 0, 0, 1, 0, 0, 0),    HINT(SH_VOICE_MODE),
-    CHECK(SH_VOICE_STT_USE_AI, 0, 0, 0, 0),             HINT(SH_VOICE_STT_USE_AI),
-    NOTE(SRID_N_VOICE_AI_REASON, 2, 0, SPC_V_AI_REASON, 0),
-    FIELD(SH_VOICE_STT_PROVIDER, W_COMBO, 0, 0, 1, 0, SPC_V_OWN, 0), HINT(SH_VOICE_STT_PROVIDER),
-    FIELD(SH_VOICE_STT_KEY, 0, 0, 0, 1, 0, SPC_V_OWN, 0),  HINT(SH_VOICE_STT_KEY),
-    FIELD(SH_VOICE_STT_URL, 0, 0, 0, 1, 0, SPC_V_STT_CUSTOM, 0), HINT(SH_VOICE_STT_URL),
-    NOTE(SRID_N_VOICE_URL_WARN, 3, SROW_F_WARN, SPC_V_STT_CLEAR, 0),
-    FIELD(SH_VOICE_STT_MODEL, 0, 26, 0, 1, 0, 0, 0),    HINT(SH_VOICE_STT_MODEL),
-    FIELD(SH_VOICE_STT_LIVE_MODEL, 0, 26, 0, 1, 0, SPC_V_LIVE, 0), HINT(SH_VOICE_STT_LIVE_MODEL),
-    NOTE(SRID_N_VOICE_LIVE, 2, 0, 0, SPC_V_LIVE),
-    NOTE(SRID_N_VOICE_STT_STATUS, 3, 0, SPC_V_STT_STATUS, 0),
-    FIELD(SH_VOICE_LANGUAGE, 340, 170, 0, 1, 0, 0, 0),  HINT(SH_VOICE_LANGUAGE),
-    NOTE(SRID_N_VOICE_LANG_OTHER, 2, 0, SPC_V_LANG_OTHER, 0),
-
-    SECT(SRID_SECT_MIC, "Microphone"),
-    FIELD(SH_VOICE_DEVICE, 0, 70, 0, 1, 0, 0, 0),       HINT(SH_VOICE_DEVICE),
-    FIELD_NH(SRID_VOICE_METER, 1),
-    NOTE(SRID_N_VOICE_TEST, 2, 0, SPC_V_TEST_NOTE, 0),
-    FIELD(SH_VOICE_MIC_GAIN, 0, 60, 0, 1, 0, 0, 0),     HINT(SH_VOICE_MIC_GAIN),
-    FIELD(SH_VOICE_PTT_KEY, 340, 170, 0, 1, 0, 0, 0),   HINT(SH_VOICE_PTT_KEY),
-    NOTE(SRID_N_VOICE_KEY_OTHER, 2, 0, SPC_V_KEY_OTHER, 0),
-    FIELD(SH_VOICE_PTT_MODE, W_COMBO, 0, 0, 1, 0, 0, 0), HINT(SH_VOICE_PTT_MODE),
-    FIELD(SH_VOICE_MIC_DELAY, 70, 0, 0, 1, 0, 0, 0),    HINT(SH_VOICE_MIC_DELAY),
-    CHECK(SH_VOICE_AUTO_SEND, 0, 0, 0, 0),              HINT(SH_VOICE_AUTO_SEND),
-
-    SECT(SRID_SECT_SPEECH, "Speech"),
-    FIELD(SH_VOICE_SPEECH, W_COMBO, 0, 0, 1, 0, 0, 0),  HINT(SH_VOICE_SPEECH),
-    FIELD(SH_VOICE_WIN_VOICE, 0, 0, 0, 1, 0, 0, 0),
+    FIELD(SH_VOICE_STT_PROVIDER, W_COMBO, 0, 0, 1, 0, 0, 0),
+    NOTE(SRID_N_VOICE_HEARS, 1, 0, 0, 0),
+    FIELD(SH_VOICE_STT_URL, 0, 0, 0, 1, 0, SPC_V_URL, 0), HINT(SH_VOICE_STT_URL),
+    NOTE(SRID_N_VOICE_URL_WARN, 3, SROW_F_WARN, SPC_V_URL_WARN, 0),
+    FIELD(SH_VOICE_STT_KEY, W_WITH_BTN, W_BTN, 0, 1, SROW_F_BUTTON, 0, 0),
+    NOTE(SRID_N_VOICE_GOES, 2, 0, 0, 0),
+    NOTE(SRID_N_VOICE_KEY_MISSING, 1, SROW_F_WARN, SPC_V_KEY_MISSING, 0),
+    NOTE(SRID_N_VOICE_STT_STATUS, 3, 0, SPC_V_CHECK_STATUS, 0),
+    NOTE(SRID_N_VOICE_SHARED_STATUS, 3, 0, SPC_V_SHARED_STATUS, 0),
+    CHECK(SH_VOICE_DIFFERENT, 0, 0, 0, 0),
+    FIELD(SH_VOICE_TTS_PROVIDER, W_COMBO, 0, 0, 1, 0, SPC_V_DIFFERENT, 0),
+    FIELD(SH_VOICE_TTS_URL, 0, 0, 0, 1, 0, SPC_V_READER_URL, 0), HINT(SH_VOICE_TTS_URL),
+    NOTE(SRID_N_VOICE_TTS_WARN, 3, SROW_F_WARN, SPC_V_READER_URL | SPC_V_READER_WARN, 0),
+    FIELD(SH_VOICE_TTS_KEY, W_WITH_BTN, W_BTN, 0, 1, SROW_F_BUTTON, SPC_V_READER_KEY, 0),
+    NOTE(SRID_N_VOICE_AIS_STATUS, 3, 0, SPC_V_READ_STATUS, 0),
+    NOTE(SRID_N_VOICE_READS_GO, 2, 0, SPC_V_READER_KEY, 0),
+    FIELD(SH_VOICE_WIN_VOICE, W_WITH_BTN, W_BTN, 0, 1, SROW_F_BUTTON, SPC_V_WINDOWS_VOICE, 0),
+    FIELD(SH_VOICE_AI_VOICE, W_WITH_BTN, W_BTN, 0, 1, SROW_F_BUTTON, 0, SPC_V_WINDOWS_VOICE),
+    NOTE(SRID_N_VOICE_WINDOWS_READS, 2, 0, SPC_V_WINDOWS_READS, 0),
     NOTE(SRID_N_VOICE_WIN_MISSING, 2, 0, SPC_V_WIN_MISSING, 0),
     NOTE(SRID_N_VOICE_NO_UK, 4, SROW_F_WARN, SPC_V_NO_UK, 0),
-    FIELD(SH_VOICE_TTS_PROVIDER, W_COMBO, 0, 0, 1, 0, SPC_V_AIS, 0), HINT(SH_VOICE_TTS_PROVIDER),
-    FIELD(SH_VOICE_TTS_URL, 0, 0, 0, 1, 0, SPC_V_TTS_URL, 0), HINT(SH_VOICE_TTS_URL),
-    FIELD(SH_VOICE_TTS_BASE, 0, 0, 0, 1, 0, SPC_V_TTS_BASE, 0), HINT(SH_VOICE_TTS_BASE),
-    NOTE(SRID_N_VOICE_TTS_WARN, 3, SROW_F_WARN, SPC_V_TTS_CLEAR, 0),
-    FIELD(SH_VOICE_TTS_KEY, 0, 0, 0, 1, 0, SPC_V_TTS_KEY, 0), HINT(SH_VOICE_TTS_KEY),
-    FIELD(SH_VOICE_AI_VOICE, 0, 26, 0, 1, 0, SPC_V_AIS, 0), HINT(SH_VOICE_AI_VOICE),
-    FIELD(SH_VOICE_AI_MODEL, 0, 26, 0, 1, 0, SPC_V_TTS_MODEL, 0), HINT(SH_VOICE_AI_MODEL),
-    NOTE(SRID_N_VOICE_AIS_STATUS, 3, 0, SPC_V_AIS_STATUS, 0),
-    FIELD(SH_VOICE_AI_STYLE, 0, 0, 0, 3, 0, SPC_V_TTS_STYLE, 0), HINT(SH_VOICE_AI_STYLE),
-    NOTE(SRID_N_VOICE_PRIVACY, 2, 0, SPC_V_PRIVACY, 0),
-    FIELD(SH_VOICE_PLAY_SAMPLE, 140, 0, 0, 1, 0, 0, 0),
 
-    SECT(SRID_SECT_CONVERSATION, "Conversation"),
-    FIELD(SH_VOICE_PAUSE, 140, 70, 0, 1, 0, 0, 0),      HINT(SH_VOICE_PAUSE),
-    CHECK(SH_VOICE_MUTE_SPEAKING, 0, 0, 0, 0),          HINT(SH_VOICE_MUTE_SPEAKING),
+    SECT(SRID_SECT_TALKING, "Talking"),
+    FIELD(SH_VOICE_MODE, W_WITH_BTN, 0, 0, 1, 0, 0, 0),
+    FIELD(SH_VOICE_PTT_KEY, 340, 170, 0, 1, 0, 0, 0),
+    NOTE(SRID_N_VOICE_TALK, 1, 0, 0, 0),
+    NOTE(SRID_N_VOICE_KEY_OTHER, 2, 0, SPC_V_KEY_OTHER, 0),
+    FIELD(SH_VOICE_DEVICE, W_WITH_BTN, W_BTN, 0, 1, SROW_F_BUTTON, 0, 0),
+    FIELD_NH(SRID_VOICE_METER, 1),
+    NOTE(SRID_N_VOICE_TEST, 2, 0, SPC_V_TEST_NOTE, 0),
     NOTE(SRID_N_VOICE_AEC, 2, 0, SPC_V_NO_AEC, 0),
+    CHECK(SH_VOICE_ADVANCED, 0, 0, 0, 0),
+
+    SECT_IF(SRID_SECT_ADVANCED, "Advanced", SPC_V_ADVANCED),
+    FIELD(SH_VOICE_LANGUAGE, 340, 170, 0, 1, 0, SPC_V_ADVANCED, 0),
+    NOTE(SRID_N_VOICE_LANG_OTHER, 2, 0, SPC_V_ADVANCED | SPC_V_LANG_OTHER, 0),
+    FIELD(SH_VOICE_PTT_MODE, W_COMBO, 0, 0, 1, 0, SPC_V_KEY_MODE, 0), HINT(SH_VOICE_PTT_MODE),
+    FIELD(SH_VOICE_MIC_DELAY, 70, 0, 0, 1, 0, SPC_V_MIC_DELAY, 0), HINT(SH_VOICE_MIC_DELAY),
+    FIELD(SH_VOICE_MIC_GAIN, 0, 60, 0, 1, 0, SPC_V_ADVANCED, 0), HINT(SH_VOICE_MIC_GAIN),
+    FIELD(SH_VOICE_STT_MODEL, 0, 0, 0, 1, 0, SPC_V_ADVANCED, 0),
+    FIELD(SH_VOICE_STT_LIVE_MODEL, 0, 0, 0, 1, 0, SPC_V_LIVE, 0),
+    FIELD(SH_VOICE_AI_MODEL, 0, 0, 0, 1, 0, SPC_V_READ_MODEL, 0),
+    FIELD(SH_VOICE_TTS_BASE, 0, 0, 0, 1, 0, SPC_V_READ_BASE, 0), HINT(SH_VOICE_TTS_BASE),
+    NOTE(SRID_N_VOICE_BASE_WARN, 3, SROW_F_WARN, SPC_V_READ_BASE | SPC_V_READER_WARN, 0),
+    FIELD(SH_VOICE_AI_STYLE, 0, 0, 0, 3, 0, SPC_V_STYLE, 0),
+    FIELD(SH_VOICE_PAUSE, 140, 70, 0, 1, 0, SPC_V_CONV, 0),
+    CHECK(SH_VOICE_MUTE_SPEAKING, 0, 0, SPC_V_CONV, 0),
     NOTE(SRID_N_VOICE_DUCK, 3, 0, SPC_V_CONV, 0),
 };
 
@@ -341,4 +345,39 @@ int settings_pages_ctrl_total(void)
             if (defs[i].kind != SROW_TITLE) total++;
     }
     return total;
+}
+
+unsigned settings_voice_conds(const VoicePageRows *r, int advanced, int lang_other,
+                              int key_other, int test_note)
+{
+    if (!r) return 0;
+    unsigned c = 0;
+    if (r->ai_note)           c |= SPC_V_BLOCK;
+    if (r->url)               c |= SPC_V_URL;
+    if (r->url_warning)       c |= SPC_V_URL_WARN;
+    if (r->key_missing)       c |= SPC_V_KEY_MISSING;
+    if (r->check_status)      c |= SPC_V_CHECK_STATUS;
+    if (r->shared_status)     c |= SPC_V_SHARED_STATUS;
+    if (r->read_with)         c |= SPC_V_DIFFERENT;
+    if (r->reader_url)        c |= SPC_V_READER_URL;
+    if (r->reader_url_warning) c |= SPC_V_READER_WARN;
+    if (r->reader_key)        c |= SPC_V_READER_KEY;
+    if (r->reader_status)     c |= SPC_V_READ_STATUS;
+    if (r->windows_voice)     c |= SPC_V_WINDOWS_VOICE;
+    if (r->windows_reads)     c |= SPC_V_WINDOWS_READS;
+    if (r->win_voice_missing) c |= SPC_V_WIN_MISSING;
+    if (r->no_uk_voice)       c |= SPC_V_NO_UK;
+    if (r->echo_note)         c |= SPC_V_NO_AEC;
+    if (key_other)            c |= SPC_V_KEY_OTHER;
+    if (test_note)            c |= SPC_V_TEST_NOTE;
+    if (advanced)             c |= SPC_V_ADVANCED;
+    if (r->language && lang_other) c |= SPC_V_LANG_OTHER;
+    if (r->key_mode)          c |= SPC_V_KEY_MODE;
+    if (r->mic_delay)         c |= SPC_V_MIC_DELAY;
+    if (r->live_model)        c |= SPC_V_LIVE;
+    if (r->read_model)        c |= SPC_V_READ_MODEL;
+    if (r->read_base)         c |= SPC_V_READ_BASE;
+    if (r->style)             c |= SPC_V_STYLE;
+    if (r->pause)             c |= SPC_V_CONV;
+    return c;
 }

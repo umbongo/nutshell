@@ -35,12 +35,12 @@ static const char *const k_lab_level[]    = { "Off", "Errors", "Info", "Debug", 
 static const char *const k_tok_pttkey[]   = { "right_shift", "right_ctrl", "f8", "f9" };
 static const char *const k_lab_pttkey[]   = { "Right Shift", "Right Ctrl", "F8", "F9" };
 static const char *const k_tok_pttmode[]  = { "toggle", "hold" };
-static const char *const k_lab_pttmode[]  = { "Toggle", "Hold to talk" };
+static const char *const k_lab_pttmode[]  = { "Press to start and stop", "Hold to talk" };
 static const char *const k_tok_vmode[]    = { "dictation", "conversation" };
 static const char *const k_lab_vmode[]    = { "Dictation", "Conversation" };
 static const char *const k_tok_speech[]   = { "windows", "ai" };
-static const char *const k_lab_speech[]   = { "Windows voice", "AI speech" };
-/* Spec 6.4: to windows B, to ai C (reply text goes to a speech provider). */
+static const char *const k_lab_speech[]   = { "Windows voice", "Provider's voice" };
+/* Spec 6.4: to windows B, to ai C (reply text goes to a voice provider). */
 static const AiSettingTier k_tier_speech[] = { AIS_TIER_B, AIS_TIER_C };
 
 /* ---- The allow list ------------------------------------------------------- */
@@ -208,14 +208,14 @@ static const AiSettingEntry k_entries[] = {
 
     /* Voice */
     E_BOOL("voice_enabled", SH_VOICE_ENABLE, NULL, "voice", C, B,
-           "turns on the microphone and a speech provider",
+           "turns on the microphone and a voice provider",
            "Whether voice input is on.", NULL, voice_enabled),
     { .key = "voice_speech_engine", .sh_id = SH_VOICE_SPEECH, .group = "voice", .type = AIS_T_ENUM,
       .tokens = k_tok_speech, .token_labels = k_lab_speech,
       .n_tokens = (int)(sizeof(k_tok_speech) / sizeof(k_tok_speech[0])),
       .tier_up = B, .tier_down = B, .tier_to = k_tier_speech,
-      .widens = "sends the AI's reply text to a speech provider",
-      .desc = "Who speaks the AI's replies: windows or ai (ai needs a speech key set up).",
+      .widens = "sends the AI's reply text to a voice provider",
+      .desc = "Who speaks the AI's replies: windows or ai (ai needs the reading provider's key in Settings > Voice).",
       .off = OFS(voice_speech_engine), .width = sizeof(int), .cap = SZ(voice_speech_engine) },
     E_ENUM("voice_mode", SH_VOICE_MODE, NULL, "voice", k_tok_vmode, k_lab_vmode, B, B, NULL,
            "Where a transcript goes: dictation or conversation.", NULL, voice_mode, sizeof(int)),
@@ -225,10 +225,10 @@ static const AiSettingEntry k_entries[] = {
            "Whether the microphone is muted while a reply is spoken.", NULL,
            voice_conv_mute_speaking),
     E_ENUM("voice_ptt_key", SH_VOICE_PTT_KEY, NULL, "voice", k_tok_pttkey, k_lab_pttkey, B, B, NULL,
-           "The push-to-talk key: right_shift, right_ctrl, f8 or f9.", NULL, voice_ptt_key,
+           "The talk key: right_shift, right_ctrl, f8 or f9.", NULL, voice_ptt_key,
            sizeof(int)),
     E_ENUM("voice_ptt_mode", SH_VOICE_PTT_MODE, NULL, "voice", k_tok_pttmode, k_lab_pttmode, B, B,
-           NULL, "How the push-to-talk key works: toggle or hold.", NULL, voice_ptt_mode,
+           NULL, "How the talk key works: press to start and stop, or hold.", NULL, voice_ptt_mode,
            sizeof(int)),
     E_INT("voice_mic_gain_db", SH_VOICE_MIC_GAIN, "voice", VOICE_GAIN_MIN_DB, VOICE_GAIN_MAX_DB, 0,
           B, B, NULL, "Microphone gain in dB.", NULL, voice_mic_gain_db),
@@ -306,7 +306,7 @@ static const AiSettingNever k_never[] = {
     { "voice_windows_voice_name", R_DEVICE, PG_VOICE },
     { "voice_ai_voice",           R_DEVICE, PG_VOICE },
     { "voice_ai_style",
-      "free text that is sent to a speech provider", PG_VOICE },
+      "free text that is sent to a voice provider", PG_VOICE },
     { "voice_stt_language",       R_DEVICE, PG_VOICE },
     { "foreground_colour",
       "it has no effect: the colour theme owns the terminal's colours",
@@ -372,12 +372,12 @@ static const struct { const char *key; const char *label; } k_labels[] = {
     { "ai_search_provider", "Search Engine" },
     { "ai_max_search_results", "Max Results" },
     { "voice_enabled", "Enable voice" },
-    { "voice_speech_engine", "Speech" },
-    { "voice_mode", "Mode" },
-    { "voice_auto_send", "Send automatically when I finish speaking" },
-    { "voice_conv_mute_speaking", "Mute the microphone while a reply is spoken" },
-    { "voice_ptt_key", "Push-to-talk key" },
-    { "voice_ptt_mode", "Key mode" },
+    { "voice_speech_engine", "Who reads aloud" },
+    { "voice_mode", "When I finish speaking" },
+    { "voice_auto_send", "Send when I finish speaking" },
+    { "voice_conv_mute_speaking", "Mute the microphone during replies" },
+    { "voice_ptt_key", "Talk key" },
+    { "voice_ptt_mode", "Talk key works by" },
     { "voice_mic_gain_db", "Microphone gain" },
     { "voice_mic_delay_ms", "Mic start delay (ms)" },
     { "voice_pause_ms", "Pause before sending" },

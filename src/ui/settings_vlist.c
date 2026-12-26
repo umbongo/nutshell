@@ -19,9 +19,9 @@
 
 #ifdef _WIN32
 
-/* ---- Refresh the speech and speech-to-text lists ---------------------------- *
+/* ---- Check a key and refresh its lists ---------------------------- *
  * One worker per block (0 the AI speech rows, 1 the speech-to-text rows), started by a click on
- * a refresh button, on the FetchModelsCtx pattern: a WorkerLife, an AiNetCancel, the window's
+ * a Check button, on the FetchModelsCtx pattern: a WorkerLife, an AiNetCancel, the window's
  * thread-join list. The worker never reads the dialog. The result comes back as
  * WM_VOICE_LIST_DONE with the fetch's id, resolved against what the window still holds, so a
  * result for a fetch that was cancelled is dropped unread. */
@@ -94,16 +94,9 @@ static void voice_list_sigs_of(SettingsDlgData *d, const Settings *c, unsigned l
     b = vlist_fnv(b, c->stt_api_key);
     b = vlist_fnv(b, c->stt_api_key_for);
     if (c->voice_stt_use_ai) {                           /* its key and host are the assistant's */
-        char buf[CFG_STR_MAX];
-        buf[0] = '\0';
-        GetDlgItemText(d->hPage, IDC_AI_KEY_EDIT, buf, (int)sizeof(buf));
-        b = vlist_fnv(b, buf);
-        buf[0] = '\0';
-        GetDlgItemText(d->hPage, IDC_AI_CUSTOM_URL, buf, (int)sizeof(buf));
-        b = vlist_fnv(b, buf);
-        snprintf(buf, sizeof(buf), "%d", (int)SendDlgItemMessage(d->hPage, IDC_AI_PROVIDER_COMBO, CB_GETCURSEL, 0, 0));
-        b = vlist_fnv(b, buf);
-        secure_zero(buf, sizeof(buf));
+        b = vlist_fnv(b, c->ai_api_key);
+        b = vlist_fnv(b, c->ai_custom_url);
+        b = vlist_fnv(b, c->ai_provider);
     }
     sig[0] = a;
     sig[1] = b;
@@ -123,14 +116,17 @@ int voice_list_status_shown(const SettingsDlgData *d, int block)
     return d->hVoiceListStatus[block] && GetWindowTextLength(d->hVoiceListStatus[block]) > 0;
 }
 
-/* Sets a block's line; the row shows while it has text (voice_speech_apply and voice_rows_apply
- * read it). The caller syncs the rows. */
+/* Sets a block's line; the row shows while it has text (voice_rows_sync reads it). Block 0 has
+ * a second line by the first key, for when that key does both; "save first" is not repeated
+ * there. The caller syncs the rows. */
 static void voice_list_status_put(SettingsDlgData *d, int block, const char *text, unsigned long long sig)
 {
     if (!d->hVoiceListStatus[block]) return;
     wchar_t w[512];
     if (MultiByteToWideChar(CP_UTF8, 0, text, -1, w, (int)(sizeof(w) / sizeof(w[0]))) <= 0) w[0] = L'\0';
     caption_set_textw(d, d->hVoiceListStatus[block], w);
+    if (block == 0)
+        caption_set_textw(d, d->hVoiceSharedStatus, strcmp(text, VOICE_LIST_SAVE_FIRST) == 0 ? L"" : w);
     d->vlist_status_sig[block] = sig;
 }
 
@@ -171,27 +167,34 @@ void voice_list_sync(SettingsDlgData *d)
     }
 }
 
-/* The four refresh buttons, enabled last (refresh spec 6): both ticks, voice saved on, the row
- * shown by the caller's layout, the provider has a list for it, and the block is not fetching. */
+static int voice_list_block_can(int block, const char *provider)
+{
+    if (!provider) return 0;
+    return block == 0
+        ? voice_list_can(VL_ROW_TTS_MODEL, provider) != VL_NONE || voice_list_can(VL_ROW_TTS_VOICE, provider) != VL_NONE
+        : voice_list_can(VL_ROW_STT_MODEL, provider) != VL_NONE || voice_list_can(VL_ROW_STT_LIVE, provider) != VL_NONE;
+}
+
+/* The provider that reads publishes a list to check its key against. */
+int voice_list_reader_can(const SettingsDlgData *d)
+{
+    const VoiceAisProvider *p = voice_ais_page_provider(d);
+    return voice_list_block_can(0, p ? p->id : NULL);
+}
+
+/* The two Check buttons, enabled last: both ticks, voice saved on, the provider has a list to
+ * ask for, and the block is not fetching. */
 void voice_list_buttons(SettingsDlgData *d)
 {
     if (!d || !d->hPage) return;
     const int on = voice_ai_ticked(d) && voice_ticked(d) && voice_gate_on();
-    const VoiceAisProvider *tp = voice_ais_page_provider(d);
     const SttProvider *sp = voice_effective_provider(d);
-    struct { int id; int block; VoiceListRow row; const char *prov; } b[4] = {
-        { IDC_VOICE_AI_MODEL_REFRESH, 0, VL_ROW_TTS_MODEL, tp ? tp->id : NULL },
-        { IDC_VOICE_AI_VOICE_REFRESH, 0, VL_ROW_TTS_VOICE, tp ? tp->id : NULL },
-        { IDC_VOICE_MODEL_REFRESH,    1, VL_ROW_STT_MODEL, sp ? sp->id : NULL },
-        { IDC_VOICE_LIVE_REFRESH,     1, VL_ROW_STT_LIVE,  sp ? sp->id : NULL },
-    };
-    for (int i = 0; i < 4; i++) {
-        HWND h = GetDlgItem(d->hPage, b[i].id);
-        if (!h) continue;
-        const int en = on && !d->vlist[b[i].block] && b[i].prov &&
-                       voice_list_can(b[i].row, b[i].prov) != VL_NONE;
-        EnableWindow(h, en ? TRUE : FALSE);
-    }
+    HWND first = GetDlgItem(d->hPage, IDC_VOICE_STT_CHECK);
+    HWND second = GetDlgItem(d->hPage, IDC_VOICE_TTS_CHECK);
+    if (first)
+        EnableWindow(first, on && !d->vlist[1] && voice_list_block_can(1, sp ? sp->id : NULL));
+    if (second)
+        EnableWindow(second, on && !d->vlist[0] && voice_list_reader_can(d));
 }
 
 /* Refills a combo with the merged list and puts back the text it had, listed or not (an empty
@@ -237,7 +240,7 @@ static void voice_list_fill(SettingsDlgData *d, const VoiceListCtx *ctx, VoiceLi
     free(buf);
 }
 
-/* A refresh button was clicked: resolve the block as Play sample does (or Test, for speech to
+/* A Check button was clicked: resolve the block as Play sample does (or Test, for speech to
  * text), copy the key, start the worker. A resolve failure sends nothing and says why. */
 void voice_list_start(SettingsDlgData *d, int block)
 {
@@ -267,13 +270,6 @@ void voice_list_start(SettingsDlgData *d, int block)
             }
         } else {
             SttTarget t;
-            if (c->voice_stt_use_ai) {                    /* the assistant's values on its own page */
-                int sel = (int)SendDlgItemMessage(d->hPage, IDC_AI_PROVIDER_COMBO, CB_GETCURSEL, 0, 0);
-                if (sel >= 0 && sel < NUM_AI_PROVIDERS)
-                    snprintf(c->ai_provider, sizeof(c->ai_provider), "%s", k_ai_providers[sel]);
-                GetDlgItemText(d->hPage, IDC_AI_KEY_EDIT, c->ai_api_key, (int)sizeof(c->ai_api_key));
-                GetDlgItemText(d->hPage, IDC_AI_CUSTOM_URL, c->ai_custom_url, (int)sizeof(c->ai_custom_url));
-            }
             if (!voice_stt_resolve(c, &t, err, sizeof(err))) {
                 ok = 0;
             } else {

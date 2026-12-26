@@ -66,6 +66,10 @@ typedef struct {
  * written afterwards. */
 void voice_page_apply(Settings *s, const VoicePageChoice *c);
 
+/* 1 when apply would change nothing: voice off and never set up, with no key
+ * typed. The caller then leaves the reading boxes unwritten too. */
+int voice_page_leaves_alone(const Settings *s, const VoicePageChoice *c);
+
 /* "When I finish speaking". */
 typedef enum { VFIN_BOX = 0, VFIN_SEND, VFIN_CONVERSE, VFIN_COUNT } VoiceFinish;
 const char *voice_finish_label(int f);
@@ -82,6 +86,7 @@ typedef struct {
     int different;
     const char *reader;     /* the list's selection, read only when different */
     int reader_shares;      /* voice_page_reader_shares() */
+    int base_elsewhere;     /* unticked, but the edited reading address is another host's */
     int reader_insecure;    /* the reading address or base is clear text */
     int advanced;           /* Show advanced settings ticked */
     int finish;             /* VoiceFinish */
@@ -101,6 +106,8 @@ typedef struct {
     int read_with;          /* "Read aloud with" */
     int reader_url, reader_url_warning;
     int reader_key, reader_status, reader_goes;
+    int shared_status;      /* the reading Check's result when it used the one key */
+    int windows_voice;      /* the Voice row lists the Windows voices, else the provider's */
     int windows_reads;      /* "The Windows voice on this PC reads replies" */
     int win_voice_missing, no_uk_voice;
     int language, key_mode, mic_delay, gain, stt_model, live_model;
@@ -119,5 +126,12 @@ void voice_page_goes_line(const char *provider, const char *url, int reads_too,
  * or no host yet. */
 void voice_page_reads_line(const char *reader, const char *reader_url, const char *reader_base,
                            char *out, size_t cap);
+
+/* Under Provider: "Hears you and reads replies aloud" (reads_too) or "Hears you". */
+const char *voice_page_hears_line(int reads_too);
+/* Under Talk key: how it works for this "When I finish speaking" and key mode. */
+const char *voice_page_talk_line(int finish, int key_mode);
+/* "Enter an API key for Mistral"; "" for an unknown provider. */
+void voice_page_key_line(const char *provider, char *out, size_t cap);
 
 #endif /* NUTSHELL_VOICE_PAGE_H */

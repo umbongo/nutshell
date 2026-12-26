@@ -134,7 +134,6 @@
 #define IDC_AI_ENABLE            3098 /* Settings > Provider: "Enable AI assistant" tickbox */
 #define IDC_AI_THINKING_MODE     3097 /* Settings: "Thinking display" combo (Automatic, Always collapsed, Always compact, Always open) */
 #define IDC_VOICE_ENABLE         3099 /* Settings > Voice: "Enable voice" tickbox */
-#define IDC_VOICE_USE_AI         3100 /* "Use current AI assistant to convert speech to text" tickbox */
 #define IDC_VOICE_PROVIDER       3101 /* speech-to-text provider combo */
 #define IDC_VOICE_KEY            3102 /* speech-to-text API key edit */
 #define IDC_VOICE_URL            3103 /* custom speech-to-text base URL edit */
@@ -146,7 +145,6 @@
 #define IDC_VOICE_PTT_KEY        3109 /* push-to-talk key combo */
 #define IDC_VOICE_PTT_MODE       3110 /* Toggle / Hold to talk combo */
 #define IDC_VOICE_MIC_DELAY      3111 /* mic start delay (ms) edit */
-#define IDC_VOICE_AUTO_SEND      3112 /* "Send automatically when I finish speaking" tickbox */
 #define IDC_VOICE_GAIN           3113 /* Settings > Voice: microphone gain slider (ns_slider) */
 #define IDC_VOICE_GAIN_VALUE     3114 /* its value label ("+12 dB") */
 #define IDC_VOICE_LIVE_MODEL     3116 /* Settings > Voice: live speech-to-text model (editable combo, OpenAI/Mistral) */
@@ -155,7 +153,6 @@
 #define IDC_VOICE_PAUSE          3118 /* Conversation: "Pause before sending" edit (seconds, one decimal) */
 #define IDC_VOICE_WIN_VOICE      3119 /* Conversation: Windows voice combo (Automatic first) */
 #define IDC_VOICE_PLAY_SAMPLE    3120 /* Conversation: "Play sample" button */
-#define IDC_VOICE_SPEECH         3121 /* Conversation: Speech combo (Windows speech / AI speech) */
 #define IDC_VOICE_TTS_PROVIDER   3122 /* AI speech: provider combo (one entry per speech provider) */
 #define IDC_VOICE_TTS_URL        3123 /* AI speech: Custom base URL edit */
 #define IDC_VOICE_TTS_KEY        3124 /* AI speech: API key edit */
@@ -167,10 +164,11 @@
 #define IDC_CLEAR_SCROLLBACK     3131 /* Settings: let clear erase the scrollback checkbox */
 #define IDC_AI_FULLSCREEN_TYPING 3132 /* Settings: "Let the AI type at a prompt in full-screen programs" tickbox */
 #define IDC_VOICE_TTS_BASE       3134 /* AI speech: a built-in provider's base URL edit */
-#define IDC_VOICE_AI_MODEL_REFRESH 3135 /* AI speech: refresh the speech model list (the key check too) */
-#define IDC_VOICE_AI_VOICE_REFRESH 3136 /* AI speech: refresh the voice list */
-#define IDC_VOICE_MODEL_REFRESH  3137 /* speech-to-text: refresh the model list (the key check too) */
-#define IDC_VOICE_LIVE_REFRESH   3138 /* speech-to-text: refresh the live model list */
+#define IDC_VOICE_STT_CHECK      3135 /* Check the key under Provider */
+#define IDC_VOICE_TTS_CHECK      3136 /* Check the reading key */
+#define IDC_VOICE_PLAY_AI_VOICE  3137 /* Play, beside the provider's Voice */
+#define IDC_VOICE_DIFFERENT      3141 /* "Use a different provider to read aloud" */
+#define IDC_VOICE_ADVANCED       3142 /* "Show advanced settings" */
 #define IDC_AI_SAVE_REASONING    3130 /* Settings: "Thinking in saved chats" combo (Ask each time, Yes, No) */
 #define IDC_AI_SETTINGS_TOOL     3139 /* Settings: "Let the AI change settings" tickbox */
 #define IDC_ALT_WHEEL            3133 /* Settings: "Wheel in full-screen apps" combo (Do nothing, Send arrow keys) */

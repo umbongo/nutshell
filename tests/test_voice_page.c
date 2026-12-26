@@ -675,3 +675,101 @@ int test_voice_page_captions(void)
     ASSERT_STR_EQ(out, "");
     TEST_END();
 }
+
+int test_voice_page_leaves_alone(void)
+{
+    TEST_BEGIN();
+    Settings s;
+    config_default_settings(&s);
+    VoicePageChoice c;
+    memset(&c, 0, sizeof c);
+    c.provider = "mistral";
+    c.url = c.key = "";
+    ASSERT_EQ(voice_page_leaves_alone(&s, &c), 1);
+    c.key = "made-up";
+    ASSERT_EQ(voice_page_leaves_alone(&s, &c), 1);      /* not typed by the user */
+    c.key_touched = 1;
+    ASSERT_EQ(voice_page_leaves_alone(&s, &c), 0);
+    c.key_touched = 0;
+    s.voice_enabled = 1;
+    ASSERT_EQ(voice_page_leaves_alone(&s, &c), 0);
+    s.voice_enabled = 0;
+    s.voice_speech_engine = VOICE_SPEECH_AI;
+    ASSERT_EQ(voice_page_leaves_alone(&s, &c), 0);
+    ASSERT_EQ(voice_page_leaves_alone(NULL, &c), 0);
+    TEST_END();
+}
+
+int test_voice_page_voice_row_and_shared_status(void)
+{
+    TEST_BEGIN();
+    VoicePageRows r;
+    VoicePageState in = vp_state("mistral");
+    in.reader_shares = 1;
+    in.read_status = 1;
+    voice_page_rows(&in, &r);
+    ASSERT_EQ(r.windows_voice, 0);
+    ASSERT_EQ(r.shared_status, 1);
+    ASSERT_EQ(r.reader_status, 0);
+    in.different = 1;
+    in.reader = "elevenlabs";
+    in.reader_shares = 0;
+    voice_page_rows(&in, &r);
+    ASSERT_EQ(r.windows_voice, 0);
+    ASSERT_EQ(r.shared_status, 0);
+    ASSERT_EQ(r.reader_status, 1);
+    in.reader = "windows";
+    voice_page_rows(&in, &r);
+    ASSERT_EQ(r.windows_voice, 1);
+    ASSERT_EQ(r.shared_status, 0);
+    TEST_END();
+}
+
+int test_voice_page_state_captions(void)
+{
+    TEST_BEGIN();
+    char out[96];
+    ASSERT_STR_EQ(voice_page_hears_line(1), "Hears you and reads replies aloud");
+    ASSERT_STR_EQ(voice_page_hears_line(0), "Hears you");
+    ASSERT_STR_EQ(voice_page_talk_line(VFIN_BOX, VOICE_MODE_TOGGLE),
+                  "Press to start, press again to stop");
+    ASSERT_STR_EQ(voice_page_talk_line(VFIN_SEND, VOICE_MODE_HOLD), "Hold it while you speak");
+    ASSERT_STR_EQ(voice_page_talk_line(VFIN_CONVERSE, VOICE_MODE_HOLD),
+                  "Press to start talking, again to end");
+    voice_page_key_line("gemini", out, sizeof out);
+    ASSERT_STR_EQ(out, "Enter an API key for Google Gemini");
+    voice_page_key_line("nope", out, sizeof out);
+    ASSERT_STR_EQ(out, "");
+    TEST_END();
+}
+
+/* A built-in's edited base is in Advanced, ticked or not: warn there too. */
+int test_voice_page_rows_base_warning(void)
+{
+    TEST_BEGIN();
+    VoicePageRows r;
+    VoicePageState in = vp_state("mistral");
+    in.reader_insecure = 1;
+    voice_page_rows(&in, &r);
+    ASSERT_EQ(r.reader_url_warning, 0);
+    in.advanced = 1;
+    voice_page_rows(&in, &r);
+    ASSERT_EQ(r.reader_url_warning, 1);
+    TEST_END();
+}
+
+/* Unticked, a reading address moved to another host needs its own key. */
+int test_voice_page_rows_base_elsewhere(void)
+{
+    TEST_BEGIN();
+    VoicePageRows r;
+    VoicePageState in = vp_state("mistral");
+    voice_page_rows(&in, &r);
+    ASSERT_EQ(r.reader_key, 0);
+    in.base_elsewhere = 1;
+    voice_page_rows(&in, &r);
+    ASSERT_EQ(r.reader_key, 1);
+    ASSERT_EQ(r.reader_goes, 1);
+    ASSERT_EQ(r.read_with, 0);
+    TEST_END();
+}

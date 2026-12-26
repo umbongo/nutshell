@@ -69,7 +69,7 @@ int voice_ptt_save_value(int sel, const char *other_text, int prev);
 const char *voice_ptt_other_text(int key);         /* Right Shift, Right Ctrl: a press is never consumed */
 const char *voice_ptt_mode_json(int mode);      /* "toggle" "hold"; default for out of range */
 int voice_ptt_mode_from_json(const char *s);    /* unknown/NULL -> VOICE_MODE_TOGGLE */
-const char *voice_ptt_mode_label(int mode);     /* "Toggle" "Hold to talk"; default for out of range */
+const char *voice_ptt_mode_label(int mode);     /* "Press to start and stop" "Hold to talk"; default for out of range */
 const char *voice_mode_json(int mode);          /* "dictation" "conversation"; Dictation for out of range */
 int voice_mode_from_json(const char *s);        /* unknown/NULL -> VOICE_MODE_DICTATION */
 
@@ -84,22 +84,6 @@ int voice_pause_round(int ms);                  /* clamped, then to the nearest 
 int voice_pause_parse(const char *text, int keep_ms); /* Settings entry in seconds ("1.2", "1,5") -> ms, rounded to 100 and clamped; keep_ms when it is not a plain non-negative number */
 void voice_pause_format(int ms, char *out, size_t cap); /* "1.2": seconds with one decimal, ms clamped and rounded */
 
-/* What the Voice page leaves enabled (1) for a voice_on / Mode / Key mode state. */
-typedef struct { int key_mode; int mic_delay; int auto_send; int conversation; int speech; } VoiceModeEnables;
-void voice_mode_enables(int voice_on, int mode, int ptt_mode, VoiceModeEnables *out);
-/* What the Voice page's speech rows do for the page's own state (not the saved one).
- * speech_enabled: the Speech section is live (Voice on, either mode).
- * speech: the Speech row is enabled. The rest are shown while 1: ai_rows (provider, AI voice,
- * Play sample's AI path), url (Custom's row, Custom only), base (the built-in Base URL row,
- * any built-in), key (not while the speech-to-text key is shared), model (the entry's
- * has_model; 1 for NULL), style (the style row shows: = ai_rows), style_on (it is enabled:
- * the entry's style; 0 for NULL, which greys it out but keeps it visible), uk_line (Windows
- * speech, no British woman's voice installed), privacy (whenever the AI rows are).
- * p: the page's provider entry, NULL for an unknown id: it keeps the AI rows and shows
- * neither url nor base. Never reads a model name. */
-typedef struct { int speech, ai_rows, url, base, key, model, style, style_on, uk_line, privacy; } VoiceSpeechEnables;
-void voice_speech_enables(int speech_enabled, int engine, const VoiceAisProvider *p,
-                          int key_shared, int uk_voice_installed, VoiceSpeechEnables *out);
 int voice_gain_clamp(int db);                   /* into VOICE_GAIN_MIN_DB..VOICE_GAIN_MAX_DB */
 void voice_gain_label(int db, char *out, size_t cap); /* "+12 dB" "0 dB" "-12 dB" */
 void voice_settings_default(Settings *s);       /* called by config_default_settings */

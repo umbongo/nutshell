@@ -102,10 +102,10 @@ int test_voice_config_json_names(void)
     ASSERT_EQ(voice_ptt_mode_from_json(NULL), (int)VOICE_MODE_TOGGLE);
     ASSERT_EQ(voice_ptt_mode_from_json(""), (int)VOICE_MODE_TOGGLE);
     ASSERT_EQ(voice_ptt_mode_from_json("bogus"), (int)VOICE_MODE_TOGGLE);
-    ASSERT_STR_EQ(voice_ptt_mode_label(VOICE_MODE_TOGGLE), "Toggle");
+    ASSERT_STR_EQ(voice_ptt_mode_label(VOICE_MODE_TOGGLE), "Press to start and stop");
     ASSERT_STR_EQ(voice_ptt_mode_label(VOICE_MODE_HOLD), "Hold to talk");
-    ASSERT_STR_EQ(voice_ptt_mode_label(-1), "Toggle");
-    ASSERT_STR_EQ(voice_ptt_mode_label(2), "Toggle");
+    ASSERT_STR_EQ(voice_ptt_mode_label(-1), "Press to start and stop");
+    ASSERT_STR_EQ(voice_ptt_mode_label(2), "Press to start and stop");
     TEST_END();
 }
 
@@ -584,11 +584,11 @@ int test_notice_upgrade_lists_voice_subkey_when_switch_present(void)
     r.missing[r.missing_count++] = vkey_index("voice_auto_send");
     ASSERT_EQ(notice_upgrade(&n, "1.2.90", &r, &s), 1);
     ASSERT_EQ(n.item_count, 1);
-    ASSERT_STR_EQ(n.items[0].label, "Voice: send automatically");
+    ASSERT_STR_EQ(n.items[0].label, "Voice: send when I finish speaking");
     ASSERT_STR_EQ(n.items[0].value, "off, so your words wait in the box for you to review");
     char txt[1024];
     notice_plain_text(&n, txt, sizeof txt);
-    ASSERT_TRUE(strstr(txt, "- Voice: send automatically: off, so your words wait in the box for you to review") != NULL);
+    ASSERT_TRUE(strstr(txt, "- Voice: send when I finish speaking: off, so your words wait in the box for you to review") != NULL);
     /* With the voice switch missing too, the sub-key folds into "Voice". */
     r.missing[r.missing_count++] = vkey_index("voice_enabled");
     ASSERT_EQ(notice_upgrade(&n, "1.2.90", &r, &s), 1);
@@ -1175,7 +1175,7 @@ int test_voice_live_model_missing_key_reported(void)
     config_default_settings(&s);
     ASSERT_EQ(notice_upgrade(&n, "1.2.95", &rep, &s), 1);
     ASSERT_EQ(n.item_count, 1);
-    ASSERT_STR_EQ(n.items[0].label, "Voice: live speech-to-text model");
+    ASSERT_STR_EQ(n.items[0].label, "Voice: live text model");
     ASSERT_STR_EQ(n.items[0].value, "the provider's default");
 
     /* with the voice switch missing too it folds into "Voice" */
@@ -1416,9 +1416,9 @@ int test_voice_conv_settings_notice_lines(void)
     ASSERT_EQ(notice_upgrade(&n, "1.2.96", &rep, &s), 1);
     ASSERT_EQ(n.item_count, 4);
     if (n.item_count == 4) {
-        ASSERT_STR_EQ(n.items[0].label, "Voice: mode");
+        ASSERT_STR_EQ(n.items[0].label, "Voice: when I finish speaking");
         ASSERT_STR_EQ(n.items[0].value,
-                      "Dictation, so your words wait in the box for you to press Send");
+                      "put the words in the message box");
         ASSERT_STR_EQ(n.items[1].label, "Voice: pause before sending");
         ASSERT_STR_EQ(n.items[1].value, "1.2 seconds");
         ASSERT_STR_EQ(n.items[2].label, "Voice: Windows voice");
@@ -1492,7 +1492,7 @@ int test_voice_mute_setting_default_and_old_config(void)
     ASSERT_EQ(notice_upgrade(&n, "1.3.2", &rep, &s), 1);
     ASSERT_EQ(n.item_count, 1);
     if (n.item_count == 1) {
-        ASSERT_STR_EQ(n.items[0].label, "Voice: mute the microphone while a reply is spoken");
+        ASSERT_STR_EQ(n.items[0].label, "Voice: mute the microphone during replies");
         ASSERT_STR_EQ(n.items[0].value, "Off");
     }
     remove(VCFG);
@@ -1585,7 +1585,7 @@ int test_voice_conv_auto_send_unchanged(void)
     config_default_settings(&s);
     ASSERT_EQ(notice_upgrade(&n, "1.2.96", &rep, &s), 1);
     ASSERT_EQ(n.item_count, 1);
-    ASSERT_STR_EQ(n.items[0].label, "Voice: send automatically");
+    ASSERT_STR_EQ(n.items[0].label, "Voice: send when I finish speaking");
     ASSERT_STR_EQ(n.items[0].value, "off, so your words wait in the box for you to review");
     remove(VCFG);
     TEST_END();
@@ -1628,164 +1628,6 @@ int test_voice_pause_format(void)
     ASSERT_STR_EQ(b, "0.5");
     voice_pause_format(1250, b, sizeof(b));  /* rounded */
     ASSERT_STR_EQ(b, "1.3");
-    TEST_END();
-}
-
-int test_voice_mode_enables(void)
-{
-    TEST_BEGIN();
-    VoiceModeEnables e;
-    /* Dictation, Toggle key */
-    voice_mode_enables(1, VOICE_MODE_DICTATION, VOICE_MODE_TOGGLE, &e);
-    ASSERT_EQ(e.key_mode, 1);
-    ASSERT_EQ(e.mic_delay, 0);
-    ASSERT_EQ(e.auto_send, 1);
-    ASSERT_EQ(e.conversation, 0);
-    /* Dictation, Hold key */
-    voice_mode_enables(1, VOICE_MODE_DICTATION, VOICE_MODE_HOLD, &e);
-    ASSERT_EQ(e.mic_delay, 1);
-    /* Conversation: key mode, delay and auto-send off, the section on */
-    voice_mode_enables(1, VOICE_MODE_CONVERSATION, VOICE_MODE_HOLD, &e);
-    ASSERT_EQ(e.key_mode, 0);
-    ASSERT_EQ(e.mic_delay, 0);
-    ASSERT_EQ(e.auto_send, 0);
-    ASSERT_EQ(e.conversation, 1);
-    /* The Speech section follows Voice on, in either mode */
-    voice_mode_enables(1, VOICE_MODE_DICTATION, VOICE_MODE_TOGGLE, &e);
-    ASSERT_EQ(e.speech, 1);
-    voice_mode_enables(1, VOICE_MODE_CONVERSATION, VOICE_MODE_HOLD, &e);
-    ASSERT_EQ(e.speech, 1);
-    voice_mode_enables(0, VOICE_MODE_DICTATION, VOICE_MODE_HOLD, &e);
-    ASSERT_EQ(e.speech, 0);
-    /* Voice off: everything off */
-    voice_mode_enables(0, VOICE_MODE_CONVERSATION, VOICE_MODE_TOGGLE, &e);
-    ASSERT_EQ(e.key_mode + e.mic_delay + e.auto_send + e.conversation + e.speech, 0);
-    voice_mode_enables(0, VOICE_MODE_DICTATION, VOICE_MODE_HOLD, &e);
-    ASSERT_EQ(e.key_mode + e.mic_delay + e.auto_send + e.conversation + e.speech, 0);
-    TEST_END();
-}
-
-int test_voice_speech_enables(void)
-{
-    TEST_BEGIN();
-    VoiceSpeechEnables e;
-    const VoiceAisProvider *mis = voice_ais_provider_find("mistral");
-    const VoiceAisProvider *cus = voice_ais_provider_find("custom");
-    ASSERT_NOT_NULL(mis);
-    ASSERT_NOT_NULL(cus);
-    if (!mis || !cus) { TEST_END(); }
-    /* Voice off (the Speech section off): everything off */
-    voice_speech_enables(0, VOICE_SPEECH_AI, cus, 0, 0, &e);
-    ASSERT_EQ(e.speech + e.ai_rows + e.url + e.base + e.key + e.model + e.style + e.style_on +
-              e.uk_line + e.privacy, 0);
-    /* Windows speech, no British woman's voice installed: the line, nothing of AI */
-    voice_speech_enables(1, VOICE_SPEECH_WINDOWS, mis, 0, 0, &e);
-    ASSERT_EQ(e.speech, 1);
-    ASSERT_EQ(e.uk_line, 1);
-    ASSERT_EQ(e.ai_rows + e.url + e.base + e.key + e.model + e.style + e.style_on + e.privacy, 0);
-    /* Windows speech with such a voice installed: no line */
-    voice_speech_enables(1, VOICE_SPEECH_WINDOWS, mis, 0, 1, &e);
-    ASSERT_EQ(e.uk_line, 0);
-    ASSERT_EQ(e.speech, 1);
-    /* AI speech with Mistral, key shared: no key or url; the base row; privacy on; no UK line */
-    voice_speech_enables(1, VOICE_SPEECH_AI, mis, 1, 0, &e);
-    ASSERT_EQ(e.ai_rows, 1);
-    ASSERT_EQ(e.privacy, 1);
-    ASSERT_EQ(e.base, 1);
-    ASSERT_EQ(e.key + e.url + e.uk_line, 0);
-    /* Mistral with its own key: the key row, no custom url, style shown but greyed */
-    voice_speech_enables(1, VOICE_SPEECH_AI, mis, 0, 0, &e);
-    ASSERT_EQ(e.key, 1);
-    ASSERT_EQ(e.url, 0);
-    ASSERT_EQ(e.style, 1);
-    ASSERT_EQ(e.style_on, 0);
-    /* Custom: url (not base), key and an enabled style */
-    voice_speech_enables(1, VOICE_SPEECH_AI, cus, 0, 0, &e);
-    ASSERT_EQ(e.url, 1);
-    ASSERT_EQ(e.base, 0);
-    ASSERT_EQ(e.key, 1);
-    ASSERT_EQ(e.style, 1);
-    ASSERT_EQ(e.style_on, 1);
-    ASSERT_EQ(e.privacy, 1);
-    TEST_END();
-}
-
-int test_voice_speech_enables_per_entry(void)
-{
-    TEST_BEGIN();
-    size_t n = 0;
-    const VoiceAisProvider *tab = voice_ais_providers(&n);
-    ASSERT_TRUE(n >= 2);
-    for (size_t i = 0; i < n; i++) {
-        const VoiceAisProvider *p = &tab[i];
-        const int is_custom = strcmp(p->id, "custom") == 0;
-        for (int shared = 0; shared <= 1; shared++) {
-            VoiceSpeechEnables e;
-            voice_speech_enables(1, VOICE_SPEECH_AI, p, shared, 0, &e);
-            ASSERT_EQ(e.ai_rows, 1);
-            ASSERT_EQ(e.url, is_custom);
-            ASSERT_EQ(e.base, !e.url);
-            ASSERT_EQ(e.model, p->has_model);
-            ASSERT_EQ(e.style, 1);
-            ASSERT_EQ(e.style_on, p->style);
-            ASSERT_EQ(e.key, !shared);
-            ASSERT_EQ(e.privacy, 1);
-            ASSERT_EQ(e.uk_line, 0);
-        }
-    }
-    TEST_END();
-}
-
-int test_voice_speech_enables_unknown(void)
-{
-    TEST_BEGIN();
-    VoiceSpeechEnables e;
-    voice_speech_enables(1, VOICE_SPEECH_AI, NULL, 0, 0, &e);
-    ASSERT_EQ(e.ai_rows, 1);
-    ASSERT_EQ(e.url, 0);
-    ASSERT_EQ(e.base, 0);
-    ASSERT_EQ(e.model, 1);
-    ASSERT_EQ(e.style_on, 0);
-    ASSERT_EQ(e.privacy, 1);
-    TEST_END();
-}
-
-int test_voice_speech_enables_off(void)
-{
-    TEST_BEGIN();
-    VoiceSpeechEnables e;
-    size_t n = 0;
-    const VoiceAisProvider *tab = voice_ais_providers(&n);
-    for (size_t i = 0; i < n; i++) {
-        voice_speech_enables(1, VOICE_SPEECH_WINDOWS, &tab[i], 0, 0, &e);
-        ASSERT_EQ(e.speech, 1);
-        ASSERT_EQ(e.ai_rows + e.url + e.base + e.key + e.model + e.style + e.style_on + e.privacy, 0);
-        voice_speech_enables(0, VOICE_SPEECH_AI, &tab[i], 0, 0, &e);
-        ASSERT_EQ(e.speech + e.ai_rows + e.url + e.base + e.key + e.model + e.style + e.style_on +
-                  e.uk_line + e.privacy, 0);
-    }
-    voice_speech_enables(0, VOICE_SPEECH_AI, NULL, 0, 0, &e);
-    ASSERT_EQ(e.speech + e.ai_rows + e.url + e.base + e.key + e.model + e.style + e.style_on +
-              e.uk_line + e.privacy, 0);
-    TEST_END();
-}
-
-int test_voice_speech_rows_follow_voice_on(void)
-{
-    TEST_BEGIN();
-    VoiceModeEnables m; VoiceSpeechEnables e;
-    voice_mode_enables(1, VOICE_MODE_DICTATION, VOICE_MODE_TOGGLE, &m);
-    ASSERT_EQ(m.conversation, 0);                      /* the Conversation rows unchanged */
-    const VoiceAisProvider *cus = voice_ais_provider_find("custom");
-    const VoiceAisProvider *mis = voice_ais_provider_find("mistral");
-    voice_speech_enables(m.speech, VOICE_SPEECH_AI, cus, 0, 0, &e);
-    ASSERT_EQ(e.speech, 1); ASSERT_EQ(e.ai_rows, 1); ASSERT_EQ(e.privacy, 1);
-    ASSERT_EQ(e.url, 1); ASSERT_EQ(e.style, 1);
-    voice_speech_enables(m.speech, VOICE_SPEECH_WINDOWS, mis, 0, 0, &e);
-    ASSERT_EQ(e.speech, 1); ASSERT_EQ(e.uk_line, 1);
-    voice_mode_enables(0, VOICE_MODE_DICTATION, VOICE_MODE_TOGGLE, &m);
-    voice_speech_enables(m.speech, VOICE_SPEECH_AI, cus, 0, 0, &e);
-    ASSERT_EQ(e.speech + e.ai_rows + e.url + e.key + e.style + e.uk_line + e.privacy, 0);
     TEST_END();
 }
 
@@ -2038,19 +1880,19 @@ int test_voice_ais_notice_lines(void)
     ASSERT_EQ(notice_upgrade(&n, "1.2.100", &r, &s), 1);
     ASSERT_EQ(n.item_count, 7);
     if (n.item_count == 7) {
-        ASSERT_STR_EQ(n.items[0].label, "Voice: speech");
-        ASSERT_STR_EQ(n.items[0].value, "Windows speech");
-        ASSERT_STR_EQ(n.items[1].label, "Voice: speech provider");
+        ASSERT_STR_EQ(n.items[0].label, "Voice: who reads aloud");
+        ASSERT_STR_EQ(n.items[0].value, "the Windows voice");
+        ASSERT_STR_EQ(n.items[1].label, "Voice: read aloud with");
         ASSERT_STR_EQ(n.items[1].value, "Mistral");
-        ASSERT_STR_EQ(n.items[2].label, "Voice: speech URL");
+        ASSERT_STR_EQ(n.items[2].label, "Voice: reading server address");
         ASSERT_STR_EQ(n.items[2].value, "none");
-        ASSERT_STR_EQ(n.items[3].label, "Voice: speech API key");
+        ASSERT_STR_EQ(n.items[3].label, "Voice: reading API key");
         ASSERT_STR_EQ(n.items[3].value,
-                      "none; the speech-to-text key is used when the provider is the same");
-        ASSERT_STR_EQ(n.items[4].label, "Voice: AI voice");
+                      "none; the key above is used when the provider is the same");
+        ASSERT_STR_EQ(n.items[4].label, "Voice: provider's voice");
         ASSERT_STR_EQ(n.items[4].value,
                       "the provider's default (for Mistral, Mary, British English)");
-        ASSERT_STR_EQ(n.items[5].label, "Voice: AI speech model");
+        ASSERT_STR_EQ(n.items[5].label, "Voice: reading model");
         ASSERT_STR_EQ(n.items[5].value, "the provider's default");
         ASSERT_STR_EQ(n.items[6].label, "Voice: accent and style");
         ASSERT_STR_EQ(n.items[6].value, "none");

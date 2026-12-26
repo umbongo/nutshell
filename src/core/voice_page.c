@@ -195,13 +195,19 @@ static void apply_reader(Settings *s, const VoicePageChoice *c)
     }
 }
 
+int voice_page_leaves_alone(const Settings *s, const VoicePageChoice *c)
+{
+    if (!s || !c) return 0;
+    const int typed = c->key_touched && c->key && c->key[0];
+    return !s->voice_enabled && !typed && fields_never_set_up(s);
+}
+
 void voice_page_apply(Settings *s, const VoicePageChoice *c)
 {
     if (!s || !c || !c->provider) return;
     const char *key = c->key ? c->key : "";
     const char *url = c->url ? c->url : "";
-    const int typed = c->key_touched && key[0];
-    if (!s->voice_enabled && !typed && fields_never_set_up(s)) return;
+    if (voice_page_leaves_alone(s, c)) return;
 
     /* Spec case 2 with nothing chosen: a later change of assistant still works. */
     const int leave = c->follows && !key[0] && !assistant_can(s) && !provider_set_up(s);
@@ -272,15 +278,17 @@ void voice_page_rows(const VoicePageState *in, VoicePageRows *out)
     /* A Custom reading address always shows: hiding it once it matched would take
      * the box away while it is being typed in. */
     out->reader_url = in->different && is(reader, "custom");
-    out->reader_url_warning = in->different && !windows && in->reader_insecure &&
-                              (out->reader_url || in->advanced);
-    out->reader_key = in->different && !windows && !in->reader_shares;
+    /* Unticked, one key does both unless the address was moved to another host. */
+    out->reader_key = !windows && !in->reader_shares && (in->different || in->base_elsewhere);
     out->reader_status = out->reader_key && in->read_status;
     out->reader_goes = out->reader_key;
+    out->shared_status = !out->reader_key && !windows && in->read_status != 0;
+    out->windows_voice = windows;
     out->windows_reads = !in->different && windows;
     out->win_voice_missing = windows && in->win_voice_missing;
     out->no_uk_voice = windows && in->no_uk_voice;
 
+    out->reader_url_warning = out->reader_url && in->reader_insecure;
     out->echo_note = conv && in->no_echo_cancel;
     if (!in->advanced) return;
     out->language = 1;
@@ -291,6 +299,8 @@ void voice_page_rows(const VoicePageState *in, VoicePageRows *out)
     out->live_model = is(in->provider, "openai") || is(in->provider, "mistral");
     out->read_model = !windows && (!p || p->has_model);
     out->read_base = p && !is(p->id, "custom");
+    out->reader_url_warning = out->reader_url_warning ||
+                              (out->read_base && in->reader_insecure);
     out->style = p && p->style;
     out->pause = conv;
     out->mute = conv;
@@ -341,4 +351,24 @@ void voice_page_reads_line(const char *reader, const char *reader_url, const cha
     host_of(is(p->id, "custom") ? reader_url
             : (reader_base && reader_base[0]) ? reader_base : p->base, host, sizeof host);
     if (host[0]) (void)snprintf(out, cap, "Replies you have read aloud go to %s", host);
+}
+
+const char *voice_page_hears_line(int reads_too)
+{
+    return reads_too ? "Hears you and reads replies aloud" : "Hears you";
+}
+
+const char *voice_page_talk_line(int finish, int key_mode)
+{
+    if (finish == VFIN_CONVERSE) return "Press to start talking, again to end";
+    if (key_mode == VOICE_MODE_HOLD) return "Hold it while you speak";
+    return "Press to start, press again to stop";
+}
+
+void voice_page_key_line(const char *provider, char *out, size_t cap)
+{
+    if (!out || !cap) return;
+    out[0] = '\0';
+    const SttProvider *p = voice_stt_provider_find(provider);
+    if (p) (void)snprintf(out, cap, "Enter an API key for %s", p->label);
 }

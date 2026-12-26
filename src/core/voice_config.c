@@ -7,7 +7,7 @@
 static const char *const k_key_json[VOICE_PTT_COUNT]  = { "right_shift", "right_ctrl", "f8", "f9" };
 static const char *const k_key_label[VOICE_PTT_COUNT] = { "Right Shift", "Right Ctrl", "F8", "F9" };
 static const char *const k_mode_json[VOICE_MODE_COUNT] = { "toggle", "hold" };
-static const char *const k_mode_label[VOICE_MODE_COUNT] = { "Toggle", "Hold to talk" };
+static const char *const k_mode_label[VOICE_MODE_COUNT] = { "Press to start and stop", "Hold to talk" };
 
 typedef struct { const char *json; const char *label; int vk; } OtherKey;
 #define OTHER_FN(n) { "f" #n, "F" #n, 0x70 + (n) - 1 }
@@ -222,35 +222,6 @@ void voice_pause_format(int ms, char *out, size_t cap)
 {
     ms = voice_pause_round(ms);
     (void)snprintf(out, cap, "%d.%d", ms / 1000, ms % 1000 / 100);
-}
-
-void voice_mode_enables(int voice_on, int mode, int ptt_mode, VoiceModeEnables *out)
-{
-    const int conv = mode == VOICE_MODE_CONVERSATION;
-    out->key_mode = voice_on && !conv;
-    out->mic_delay = voice_on && !conv && ptt_mode == VOICE_MODE_HOLD;
-    out->auto_send = voice_on && !conv;
-    out->conversation = voice_on && conv;
-    out->speech = voice_on;
-}
-
-void voice_speech_enables(int speech_enabled, int engine, const VoiceAisProvider *p,
-                          int key_shared, int uk_voice_installed, VoiceSpeechEnables *out)
-{
-    memset(out, 0, sizeof(*out));
-    if (!speech_enabled) return;
-    const int ai = engine == VOICE_SPEECH_AI;
-    const int custom = p && strcmp(p->id, "custom") == 0;
-    out->speech = 1;
-    out->ai_rows = ai;
-    out->url = ai && custom;
-    out->base = ai && p && !custom;
-    out->key = ai && !key_shared;
-    out->model = ai && (!p || p->has_model);
-    out->style = ai;
-    out->style_on = ai && p && p->style;
-    out->uk_line = !ai && !uk_voice_installed;
-    out->privacy = ai;
 }
 
 int voice_gain_clamp(int db)
