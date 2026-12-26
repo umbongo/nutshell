@@ -275,6 +275,16 @@ void voice_settings_default(Settings *s)
     s->voice_ai_style[0] = '\0';
 }
 
+int voice_stt_binding_ok(const char *id, size_t len)
+{
+    if (!id || len < 1 || len > 31) return 0;
+    for (size_t i = 0; i < len; i++) {
+        const char c = id[i];
+        if (!((c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') || c == '_' || c == '-')) return 0;
+    }
+    return 1;
+}
+
 void voice_settings_validate(Settings *s)
 {
     if (!s) return;
@@ -292,15 +302,22 @@ void voice_settings_validate(Settings *s)
         s->voice_ptt_key = (int)VOICE_PTT_RIGHT_SHIFT;
     if (s->voice_ptt_mode < 0 || s->voice_ptt_mode >= (int)VOICE_MODE_COUNT)
         s->voice_ptt_mode = (int)VOICE_MODE_TOGGLE;
+    /* A key (or a blob kept from another PC) with no binding was saved for the
+     * stored provider: bound before an unknown id is replaced, so it never goes
+     * to the default one. An id the file cannot carry is bound as "unknown". */
+    if (s->stt_api_key[0] || s->stt_api_key_enc_preserved[0]) {
+        if (!s->stt_api_key_for[0])
+            (void)snprintf(s->stt_api_key_for, sizeof(s->stt_api_key_for), "%s",
+                           s->voice_stt_provider);
+        if (!voice_stt_binding_ok(s->stt_api_key_for, strlen(s->stt_api_key_for)))
+            (void)snprintf(s->stt_api_key_for, sizeof(s->stt_api_key_for), "unknown");
+    }
     static const char *const k_providers[] = { "openai", "groq", "mistral", "gemini", "custom" };
     int known = 0;
     for (size_t i = 0; i < sizeof(k_providers) / sizeof(k_providers[0]); i++)
         if (strcmp(s->voice_stt_provider, k_providers[i]) == 0) { known = 1; break; }
     if (!known)
         (void)snprintf(s->voice_stt_provider, sizeof(s->voice_stt_provider), "openai");
-    /* a key with no binding was saved for the stored provider */
-    if (s->stt_api_key[0] && !s->stt_api_key_for[0])
-        (void)snprintf(s->stt_api_key_for, sizeof(s->stt_api_key_for), "%s", s->voice_stt_provider);
     /* a model id never holds a line break: it goes into a URL and a JSON body */
     if (strchr(s->voice_stt_live_model, '\r') || strchr(s->voice_stt_live_model, '\n'))
         s->voice_stt_live_model[0] = '\0';

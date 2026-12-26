@@ -38,10 +38,10 @@ int voice_list_ask_tts(const Settings *s, const VoiceAisTarget *t, VoiceListRow 
 int voice_list_ask_stt(const Settings *s, const SttTarget *t, VoiceListAsk *a);
 
 /* 0 when a speech-to-text list request must not go out: no target, or an empty key on any
- * provider but Custom (the only keyless one). The caller then says "Enter an API key for voice". */
+ * provider but Custom (the only keyless one). The caller then says voice_list_stt_key_msg(). */
 int voice_list_stt_key_ok(const SttTarget *t, const char *key);
 /* The status line for that refusal: the assistant's own key when the target uses it
- * ("Use current AI assistant"), else the speech-to-text key. */
+ * ("Enter the AI assistant's API key."), else "Enter an API key for voice.". */
 const char *voice_list_stt_key_msg(const SttTarget *t);
 
 typedef struct {
@@ -91,6 +91,9 @@ size_t voice_list_finish(const VoiceListAsk *a, VoiceListRow row, const VoiceLis
  * strings that would not fit are left out. */
 size_t voice_list_merge(const VoiceListAsk *a, VoiceListRow row, const VoiceList *l,
                         const char *const *seeds, char *buf, size_t cap);
+/* A voice id as the list shows it: a built-in voice with a name as "Name \xC2\xB7 id",
+ * else the id. */
+void voice_list_seed_shown(const char *provider, const char *id, char *out, size_t cap);
 /* The id to save for a shown string: the text after the last " · ", else the text. 0 when it does not fit. */
 int voice_list_value(const char *shown, char *out, size_t cap);
 

@@ -87,6 +87,9 @@ void voice_pause_format(int ms, char *out, size_t cap); /* "1.2": seconds with o
 int voice_gain_clamp(int db);                   /* into VOICE_GAIN_MIN_DB..VOICE_GAIN_MAX_DB */
 void voice_gain_label(int db, char *out, size_t cap); /* "+12 dB" "0 dB" "-12 dB" */
 void voice_settings_default(Settings *s);       /* called by config_default_settings */
+/* 1 when `id` can be stored before the line break of a bound speech-to-text key:
+ * 1 to 31 of [a-z0-9_-]. */
+int voice_stt_binding_ok(const char *id, size_t len);
 void voice_settings_validate(Settings *s);      /* called by settings_validate */
 /* FNV-1a 64 over every voice_* field, stt_api_key, its binding and the AI provider, key and
  * URL ("Use current AI assistant" reads them): equal digests mean no voice

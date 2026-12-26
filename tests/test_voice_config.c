@@ -2029,10 +2029,19 @@ int test_voice_config_stt_key_binding_validate(void)
     snprintf(s->stt_api_key, sizeof s->stt_api_key, "k");
     snprintf(s->voice_stt_provider, sizeof s->voice_stt_provider, "nonsense");
     voice_settings_validate(s);
-    ASSERT_STR_EQ(s->stt_api_key_for, "openai");           /* after the provider was validated */
+    ASSERT_STR_EQ(s->stt_api_key_for, "nonsense");         /* the stored id, never the default */
+    ASSERT_STR_EQ(s->voice_stt_provider, "openai");
     snprintf(s->voice_stt_provider, sizeof s->voice_stt_provider, "groq");
     voice_settings_validate(s);
-    ASSERT_STR_EQ(s->stt_api_key_for, "openai");           /* a binding is never moved */
+    ASSERT_STR_EQ(s->stt_api_key_for, "nonsense");         /* a binding is never moved */
+    /* a blob is bound the same way */
+    s->stt_api_key[0] = '\0';
+    s->stt_api_key_for[0] = '\0';
+    snprintf(s->stt_api_key_enc_preserved, sizeof s->stt_api_key_enc_preserved, "$dpapi$v1$x");
+    snprintf(s->voice_stt_provider, sizeof s->voice_stt_provider, "Old Co");
+    voice_settings_validate(s);
+    ASSERT_STR_EQ(s->stt_api_key_for, "unknown");          /* an id the file cannot carry */
+    snprintf(s->stt_api_key, sizeof s->stt_api_key, "k");
     snprintf(s->stt_api_key_for, sizeof s->stt_api_key_for, "unheard-of");
     voice_settings_validate(s);
     ASSERT_STR_EQ(s->stt_api_key_for, "unheard-of");
@@ -2124,5 +2133,148 @@ int test_voice_config_stt_key_limits_and_legacy(void)
     ASSERT_NOT_NULL(txt);
     if (txt) { ASSERT_TRUE(strstr(txt, "\"stt_api_key\": \"$dpapi$v1$") != NULL); free(txt); }
     remove(VCFG);
+    TEST_END();
+}
+
+/* Loads a file holding `key_value` for stt_api_key; extra is more settings JSON. */
+static Config *vcfg_load_key(const char *extra, const char *key_value)
+{
+    char text[2400];
+    snprintf(text, sizeof text,
+             "{\"settings\": {\"font\": \"Consolas\", %s\"stt_api_key\": \"%s\"}, \"profiles\": []}",
+             extra, key_value);
+    return vcfg_write(text) ? config_load(VCFG) : NULL;
+}
+
+/* A blob from another PC keeps its provider: here the provider changes and the
+ * file goes back, and the key is neither lost nor sent elsewhere. */
+int test_voice_config_stt_blob_keeps_provider(void)
+{
+    TEST_BEGIN();
+    remove(VCFG);
+    const char *enc = "$dpapi$v1$Zm9yZWlnbg==";
+    Config *c = vcfg_load_key("\"voice_stt_use_ai\": false, \"voice_stt_provider\": \"groq\", ", enc);
+    ASSERT_NOT_NULL(c);
+    if (c) {
+        ASSERT_STR_EQ(c->settings.stt_api_key_for, "groq");
+        snprintf(c->settings.voice_stt_provider, sizeof c->settings.voice_stt_provider, "mistral");
+        ASSERT_EQ(config_save(c, VCFG), 0);
+        config_free(c);
+    }
+    char *txt = vcfg_read();
+    ASSERT_NOT_NULL(txt);
+    if (txt) {
+        ASSERT_TRUE(strstr(txt, "\"stt_api_key_for\": \"groq\"") != NULL);
+        free(txt);
+    }
+    c = config_load(VCFG);
+    ASSERT_NOT_NULL(c);
+    if (c) {
+        ASSERT_STR_EQ(c->settings.stt_api_key_for, "groq");
+        ASSERT_STR_EQ(c->settings.stt_api_key_enc_preserved, enc);
+        /* a new key drops the blob and the field */
+        snprintf(c->settings.stt_api_key, sizeof c->settings.stt_api_key, "mi-new");
+        snprintf(c->settings.stt_api_key_for, sizeof c->settings.stt_api_key_for, "mistral");
+        config_secret_drop_stale_preserved(c->settings.stt_api_key,
+            c->settings.stt_api_key_enc_preserved, sizeof c->settings.stt_api_key_enc_preserved);
+        ASSERT_EQ(config_save(c, VCFG), 0);
+        config_free(c);
+    }
+    txt = vcfg_read();
+    ASSERT_NOT_NULL(txt);
+    if (txt) {
+        ASSERT_TRUE(strstr(txt, "stt_api_key_for") == NULL);
+        free(txt);
+    }
+    remove(VCFG);
+    TEST_END();
+}
+
+/* When the blob decrypts: the binding inside wins, else the plain field, else
+ * the stored provider. */
+int test_voice_config_stt_binding_order(void)
+{
+    TEST_BEGIN();
+    static const struct { const char *extra, *value, *want_for, *want_key; } k[] = {
+        { "\"voice_stt_provider\": \"mistral\", \"stt_api_key_for\": \"groq\", ",
+          "gemini\\nsk-a", "gemini", "sk-a" },
+        { "\"voice_stt_provider\": \"mistral\", \"stt_api_key_for\": \"groq\", ",
+          "sk-b", "groq", "sk-b" },
+        { "\"voice_stt_provider\": \"mistral\", ", "sk-c", "mistral", "sk-c" },
+        /* an unknown stored provider: never the default's */
+        { "\"voice_stt_provider\": \"acme\", ", "sk-d", "acme", "sk-d" },
+        /* a key that ends in a line break is all key */
+        { "\"voice_stt_provider\": \"groq\", ", "sk-e\\n", "groq", "sk-e" },
+        { "\"voice_stt_provider\": \"groq\", ", "sk-f\\r\\n", "groq", "sk-f" },
+        { "\"voice_stt_provider\": \"groq\", ", "Sk.g\\nrest", "groq", "Sk.g\nrest" },
+        { "\"voice_stt_provider\": \"groq\", ",
+          "abcdefghijklmnopqrstuvwxyz012345\\nx", "groq", "abcdefghijklmnopqrstuvwxyz012345\nx" },
+        { "\"voice_stt_provider\": \"groq\", ",
+          "abcdefghijklmnopqrstuvwxyz01234\\nx", "abcdefghijklmnopqrstuvwxyz01234", "x" },
+    };
+    for (size_t i = 0; i < sizeof k / sizeof k[0]; i++) {
+        remove(VCFG);
+        Config *c = vcfg_load_key(k[i].extra, k[i].value);
+        ASSERT_NOT_NULL(c);
+        if (!c) continue;
+        if (strcmp(c->settings.stt_api_key_for, k[i].want_for) != 0 ||
+            strcmp(c->settings.stt_api_key, k[i].want_key) != 0)
+            printf("  binding case %u\n", (unsigned)i);
+        ASSERT_STR_EQ(c->settings.stt_api_key_for, k[i].want_for);
+        ASSERT_STR_EQ(c->settings.stt_api_key, k[i].want_key);
+        config_free(c);
+    }
+    remove(VCFG);
+    TEST_END();
+}
+
+/* The reading key has the same rule for a trailing line break; its binding may
+ * hold spaces and an address. */
+int test_voice_config_tts_key_trailing_newline(void)
+{
+    TEST_BEGIN();
+    static const struct { const char *value, *want_for, *want_key; } k[] = {
+        { "xi-key\\n", "", "xi-key" },
+        { "xi-key\\r\\n", "", "xi-key" },
+        { "custom http://h/v1\\nxi-key", "custom http://h/v1", "xi-key" },
+        { "\\nxi-key", "", "xi-key" },
+    };
+    for (size_t i = 0; i < sizeof k / sizeof k[0]; i++) {
+        remove(VCFG);
+        char text[600];
+        snprintf(text, sizeof text,
+                 "{\"settings\": {\"font\": \"Consolas\", \"tts_api_key\": \"%s\"}, \"profiles\": []}",
+                 k[i].value);
+        ASSERT_TRUE(vcfg_write(text));
+        Config *c = config_load(VCFG);
+        ASSERT_NOT_NULL(c);
+        if (!c) continue;
+        ASSERT_STR_EQ(c->settings.tts_api_key_for, k[i].want_for);
+        ASSERT_STR_EQ(c->settings.tts_api_key, k[i].want_key);
+        config_free(c);
+    }
+    remove(VCFG);
+    TEST_END();
+}
+
+/* What config_free() wipes first. */
+int test_voice_config_wipe_secrets(void)
+{
+    TEST_BEGIN();
+    Settings *s = (Settings *)calloc(1, sizeof(*s));
+    ASSERT_NOT_NULL(s);
+    if (!s) return 1;
+    snprintf(s->ai_api_key, sizeof s->ai_api_key, "ai");
+    snprintf(s->stt_api_key, sizeof s->stt_api_key, "stt");
+    snprintf(s->stt_api_key_for, sizeof s->stt_api_key_for, "groq");
+    snprintf(s->tts_api_key, sizeof s->tts_api_key, "tts");
+    snprintf(s->tts_api_key_for, sizeof s->tts_api_key_for, "mistral");
+    config_wipe_secrets(s);
+    ASSERT_EQ(s->ai_api_key[0] | s->ai_api_key[1], 0);
+    ASSERT_EQ(s->stt_api_key[0] | s->stt_api_key[1], 0);
+    ASSERT_EQ(s->stt_api_key_for[0] | s->stt_api_key_for[1], 0);
+    ASSERT_EQ(s->tts_api_key[0] | s->tts_api_key[1], 0);
+    ASSERT_EQ(s->tts_api_key_for[0] | s->tts_api_key_for[1], 0);
+    free(s);
     TEST_END();
 }

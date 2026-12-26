@@ -332,23 +332,34 @@ static int secret_prepare(const char *plain, const char *preserved,
 }
 
 /* The speech key is stored bound to its provider: the DPAPI plaintext is
- * "<binding>\n<key>". Split `plain` at its first newline: the part before goes
- * to `binding_out`, the rest to `key_out`. No newline: the binding is empty and
- * the key is the whole plaintext. */
-static void split_bound_key(const char *plain, char *binding_out, size_t binding_cap,
-                            char *key_out, size_t key_cap)
+ * "<binding>\n<key>". The part before the first newline is a binding only when
+ * something other than CR/LF follows it (and, for the speech-to-text key, when
+ * it is a provider id); otherwise the whole value is the key. Returns the key,
+ * its length without trailing CR/LF in *key_len and the binding's length in
+ * *binding_len. */
+static const char *split_bound_key(const char *plain, int stt, size_t *binding_len,
+                                   size_t *key_len)
 {
-    binding_out[0] = '\0';
+    const char *key = plain;
+    *binding_len = 0;
     const char *nl = strchr(plain, '\n');
-    if (!nl) {
-        field_copy(key_out, key_cap, plain);
-        return;
+    if (nl && nl[1u + strspn(nl + 1, "\r\n")] != '\0' &&
+        (!stt || voice_stt_binding_ok(plain, (size_t)(nl - plain)))) {
+        *binding_len = (size_t)(nl - plain);
+        key = nl + 1;
     }
-    size_t bl = (size_t)(nl - plain);
-    if (bl >= binding_cap) bl = binding_cap - 1u;
-    memcpy(binding_out, plain, bl);
-    binding_out[bl] = '\0';
-    field_copy(key_out, key_cap, nl + 1);
+    size_t n = strlen(key);
+    while (n > 0 && (key[n - 1] == '\r' || key[n - 1] == '\n')) n--;
+    *key_len = n;
+    return key;
+}
+
+/* Copy `len` bytes of `in`, cut to fit, NUL-terminated. */
+static void copy_part(char *out, size_t cap, const char *in, size_t len)
+{
+    if (len >= cap) len = cap - 1u;
+    memcpy(out, in, len);
+    out[len] = '\0';
 }
 
 /* The speech-to-text value: "<key>", or "<binding>\n<key>" for a key kept for a
@@ -358,19 +369,19 @@ static void load_stt_key(const char *raw, Settings *s, int *out_migrated)
 {
     char bound[CFG_STR_MAX * 2 + 2];
     int migrated = 0;
+    size_t bl = 0, kl = 0;
     load_secret(raw, bound, sizeof(bound),
                 s->stt_api_key_enc_preserved, sizeof(s->stt_api_key_enc_preserved),
                 &migrated, sizeof(bound));
-    const char *nl = strchr(bound, '\n');
-    if (strlen(nl ? nl + 1 : bound) >= sizeof(s->stt_api_key) &&
-        (crypto_is_dpapi(raw) || crypto_is_encrypted(raw))) {
+    const char *key = split_bound_key(bound, 1, &bl, &kl);
+    if (kl >= sizeof(s->stt_api_key) && (crypto_is_dpapi(raw) || crypto_is_encrypted(raw))) {
         s->stt_api_key[0] = '\0';
         s->stt_api_key_for[0] = '\0';
         preserve_blob_or_drop(raw, s->stt_api_key_enc_preserved,
                               sizeof(s->stt_api_key_enc_preserved));
     } else {
-        split_bound_key(bound, s->stt_api_key_for, sizeof(s->stt_api_key_for),
-                        s->stt_api_key, sizeof(s->stt_api_key));
+        copy_part(s->stt_api_key_for, sizeof(s->stt_api_key_for), bound, bl);
+        copy_part(s->stt_api_key, sizeof(s->stt_api_key), key, kl);
         if (out_migrated && migrated) *out_migrated = 1;
     }
     secure_zero(bound, sizeof(bound));
@@ -779,6 +790,16 @@ void config_default_settings(Settings *s)
     voice_settings_default(s);
 }
 
+void config_wipe_secrets(Settings *s)
+{
+    if (!s) return;
+    secure_zero(s->ai_api_key, sizeof(s->ai_api_key));
+    secure_zero(s->stt_api_key, sizeof(s->stt_api_key));
+    secure_zero(s->stt_api_key_for, sizeof(s->stt_api_key_for));
+    secure_zero(s->tts_api_key, sizeof(s->tts_api_key));
+    secure_zero(s->tts_api_key_for, sizeof(s->tts_api_key_for));
+}
+
 Profile *config_profile_new(void)
 {
     Profile *p = xcalloc(1u, sizeof(Profile));
@@ -821,11 +842,7 @@ void config_free(Config *cfg)
     vec_free(&cfg->profiles);
     /* Wipe the one secret that lives directly in Settings (profile
      * passwords are wiped by config_profile_free() above already). */
-    secure_zero(cfg->settings.ai_api_key, sizeof(cfg->settings.ai_api_key));
-    secure_zero(cfg->settings.stt_api_key, sizeof(cfg->settings.stt_api_key));
-    secure_zero(cfg->settings.stt_api_key_for, sizeof(cfg->settings.stt_api_key_for));
-    secure_zero(cfg->settings.tts_api_key, sizeof(cfg->settings.tts_api_key));
-    secure_zero(cfg->settings.tts_api_key_for, sizeof(cfg->settings.tts_api_key_for));
+    config_wipe_secrets(&cfg->settings);
     free(cfg);
 }
 
@@ -1126,6 +1143,13 @@ Config *config_load_report(const char *path, ConfigLoadReport *rep)
         if ((sv = json_obj_str(jset, "stt_api_key"))) {
             load_stt_key(sv, s, &migrated);
         }
+        /* Written beside a blob that could not be read, so its provider is not
+         * forgotten; a binding inside the value wins. settings_validate() falls
+         * back to the stored provider. */
+        if (!s->stt_api_key_for[0] && (s->stt_api_key[0] || s->stt_api_key_enc_preserved[0]) &&
+            (sv = json_obj_str(jset, "stt_api_key_for"))) {
+            field_copy(s->stt_api_key_for, sizeof(s->stt_api_key_for), sv);
+        }
         if ((sv = json_obj_str(jset, "voice_input_device"))) {
             field_copy(s->voice_input_device, sizeof(s->voice_input_device), sv);
         }
@@ -1165,8 +1189,10 @@ Config *config_load_report(const char *path, ConfigLoadReport *rep)
             load_secret(sv, bound, sizeof(bound),
                         s->tts_api_key_enc_preserved, sizeof(s->tts_api_key_enc_preserved),
                         &migrated, sizeof(bound));
-            split_bound_key(bound, s->tts_api_key_for, sizeof(s->tts_api_key_for),
-                            s->tts_api_key, sizeof(s->tts_api_key));
+            size_t bl = 0, kl = 0;
+            const char *key = split_bound_key(bound, 0, &bl, &kl);
+            copy_part(s->tts_api_key_for, sizeof(s->tts_api_key_for), bound, bl);
+            copy_part(s->tts_api_key, sizeof(s->tts_api_key), key, kl);
             secure_zero(bound, sizeof(bound));
         }
         if ((sv = json_obj_str(jset, "voice_ai_voice"))) {
@@ -1547,6 +1573,10 @@ int config_save(const Config *cfg, const char *path)
     fputs(",\n", f);
     fputs("    \"stt_api_key\": ", f);
     fprint_json_str(f, stt_api_key_blob);
+    if (!s->stt_api_key[0] && s->stt_api_key_enc_preserved[0] && s->stt_api_key_for[0]) {
+        fputs(",\n    \"stt_api_key_for\": ", f);
+        fprint_json_str(f, s->stt_api_key_for);
+    }
     fputs(",\n", f);
     fputs("    \"voice_input_device\": ", f);
     fprint_json_str(f, s->voice_input_device);

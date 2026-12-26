@@ -12,6 +12,7 @@
 #include "voice_aispeech.h"
 #include "voice_lists.h"
 #include "voice_lists_win.h"
+#include "voice_page.h"
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -102,11 +103,14 @@ static void voice_list_sigs_of(SettingsDlgData *d, const Settings *c, unsigned l
     sig[1] = b;
 }
 
-static int voice_list_sigs(SettingsDlgData *d, unsigned long long sig[2])
+/* has_key, when not NULL: has_key[b] is 1 when block b has a key to check (block 0
+ * reads, block 1 hears). */
+static int voice_list_sigs(SettingsDlgData *d, unsigned long long sig[2], int has_key[2])
 {
     Settings *c = voice_page_copy(d);
     if (!c) return 0;
     voice_list_sigs_of(d, c, sig);
+    for (int b = 0; has_key && b < 2; b++) has_key[b] = voice_page_has_key(c, b == 0);
     voice_page_free(c);
     return 1;
 }
@@ -147,7 +151,8 @@ void voice_list_sync(SettingsDlgData *d)
 {
     if (!d || !d->hVoiceListStatus[0]) return;
     unsigned long long sig[2] = {0, 0};
-    if (!voice_list_sigs(d, sig)) return;
+    int has_key[2] = {0, 0};
+    if (!voice_list_sigs(d, sig, has_key)) return;
     const int ticked = voice_ai_ticked(d) && voice_ticked(d);
     const int unsaved = ticked && !voice_gate_on();
     for (int b = 0; b < 2; b++) {
@@ -156,7 +161,7 @@ void voice_list_sync(SettingsDlgData *d)
             voice_list_status_put(d, b, "", sig[b]);
         }
         if (d->vlist[b]) continue;                       /* busy: its line says so */
-        if (unsaved) {
+        if (unsaved && has_key[b]) {
             voice_list_status_put(d, b, VOICE_LIST_SAVE_FIRST, sig[b]);
         } else if (voice_list_status_shown(d, b)) {
             char txt[64];
@@ -322,7 +327,7 @@ void voice_list_done(SettingsDlgData *d, unsigned id, int block)
     d->vlist[block] = NULL;
     thread_join_reap(&d->vlist_thread);
     unsigned long long sig[2] = {0, 0};
-    if (!voice_list_sigs(d, sig) || sig[block] != d->vlist_sig[block]) {
+    if (!voice_list_sigs(d, sig, NULL) || sig[block] != d->vlist_sig[block]) {
         vlist_ctx_release(ctx);                           /* the block changed meanwhile */
         voice_enable_sync(d);
         return;
@@ -350,7 +355,10 @@ void voice_list_pick(SettingsDlgData *d)
     char shown[CFG_STR_MAX], val[CFG_STR_MAX];
     if (WideCharToMultiByte(CP_UTF8, 0, w, -1, shown, (int)sizeof(shown), NULL, NULL) <= 0) return;
     if (!voice_list_value(shown, val, sizeof(val))) return;
-    MultiByteToWideChar(CP_UTF8, 0, val, -1, w, (int)(sizeof(w) / sizeof(w[0])));
+    /* A built-in voice with a name keeps it; any other shows its id alone. */
+    const VoiceAisProvider *p = voice_ais_page_provider(d);
+    voice_list_seed_shown(p ? p->id : NULL, val, shown, sizeof(shown));
+    if (MultiByteToWideChar(CP_UTF8, 0, shown, -1, w, (int)(sizeof(w) / sizeof(w[0]))) <= 0) return;
     SetWindowTextW(cmb, w);
 }
 

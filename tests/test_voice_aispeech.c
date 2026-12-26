@@ -2336,3 +2336,30 @@ int test_vais_qwen_resolve(void)
         ASSERT_EQ((long)p[i].max_chunk, strcmp(p[i].id, "qwen") == 0 ? 600L : 0L);
     TEST_END();
 }
+
+/* Reading with the shared speech-to-text key keeps that key's binding. */
+int test_vais_shared_key_respects_binding(void)
+{
+    TEST_BEGIN();
+    Settings *s = (Settings *)calloc(1, sizeof(*s));
+    ASSERT_NOT_NULL(s);
+    if (!s) return 1;
+    config_default_settings(s);
+    s->voice_stt_use_ai = 0;
+    snprintf(s->voice_stt_provider, sizeof s->voice_stt_provider, "mistral");
+    snprintf(s->voice_tts_provider, sizeof s->voice_tts_provider, "mistral");
+    snprintf(s->stt_api_key, sizeof s->stt_api_key, "gsk-other");
+    snprintf(s->stt_api_key_for, sizeof s->stt_api_key_for, "groq");
+    VoiceAisTarget t;
+    memset(&t, 0, sizeof t);
+    t.key_from = (VoiceAisKey)voice_ais_key_shared(s);
+    ASSERT_EQ(t.key_from, VAIS_KEY_STT);
+    ASSERT_STR_EQ(voice_ais_key(s, &t), "");
+    char err[160];
+    ASSERT_EQ(voice_ais_resolve(s, &t, err, sizeof err), 0);
+    snprintf(s->stt_api_key_for, sizeof s->stt_api_key_for, "mistral");
+    ASSERT_EQ(voice_ais_resolve(s, &t, err, sizeof err), 1);
+    ASSERT_STR_EQ(voice_ais_key(s, &t), "gsk-other");
+    free(s);
+    TEST_END();
+}

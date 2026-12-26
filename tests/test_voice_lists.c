@@ -1420,3 +1420,58 @@ int test_vlist_review_fixes(void)
     ASSERT_STR_EQ(det, "xyz");
     TEST_END();
 }
+
+/* The built-in voices show a name, in the fetched list's "name . id" form. */
+int test_voice_list_seed_shown(void)
+{
+    TEST_BEGIN();
+    static const struct { const char *p, *id, *want; } k[] = {
+        { "mistral", "voice_1787", "Mary, English (UK) \xC2\xB7 voice_1787" },
+        { "mistral", "voice_1786", "Sky, English (UK) \xC2\xB7 voice_1786" },
+        { "mistral", "voice_590", "Harriet, English (UK) \xC2\xB7 voice_590" },
+        { "mistral", "gb_jane_neutral", "Jane, English (UK) \xC2\xB7 gb_jane_neutral" },
+        { "elevenlabs", "6WwXjDDEMyNmFG95zycZ", "Eldrin, British \xC2\xB7 6WwXjDDEMyNmFG95zycZ" },
+        { "elevenlabs", "WQP7cQUF5aAS6Axh5yaa", "Elara \xC2\xB7 WQP7cQUF5aAS6Axh5yaa" },
+        { "elevenlabs", "BFd5oBc2DDna33pSi4Gf", "Alicia \xC2\xB7 BFd5oBc2DDna33pSi4Gf" },
+        { "openai", "voice_1787", "voice_1787" },
+        { "mistral", "other", "other" },
+        { "mistral", "", "" },
+    };
+    char out[200], id[64];
+    for (size_t i = 0; i < sizeof k / sizeof k[0]; i++) {
+        voice_list_seed_shown(k[i].p, k[i].id, out, sizeof out);
+        ASSERT_STR_EQ(out, k[i].want);
+        ASSERT_EQ(voice_list_value(out, id, sizeof id), 1);
+        ASSERT_STR_EQ(id, k[i].id);
+    }
+    /* every Mistral and ElevenLabs seed has a name */
+    static const char *const named[] = { "mistral", "elevenlabs" };
+    for (size_t n = 0; n < 2; n++) {
+        const VoiceAisProvider *p = voice_ais_provider_find(named[n]);
+        for (size_t i = 0; p->voices[i]; i++) {
+            voice_list_seed_shown(p->id, p->voices[i], out, sizeof out);
+            ASSERT_TRUE(strcmp(out, p->voices[i]) != 0);
+        }
+    }
+    /* the combo's strings: seeds, then a fetched list holding one of them */
+    VoiceListAsk a;
+    memset(&a, 0, sizeof a);
+    snprintf(a.provider, sizeof a.provider, "mistral");
+    a.row = VL_ROW_TTS_VOICE;
+    static const char *const seeds[] = { "voice_1787", NULL };
+    char buf[400];
+    ASSERT_EQ(voice_list_merge(&a, VL_ROW_TTS_VOICE, NULL, seeds, buf, sizeof buf), 1);
+    ASSERT_STR_EQ(buf, "Mary, English (UK) \xC2\xB7 voice_1787");
+    VoiceListEntry e[2];
+    memset(e, 0, sizeof e);
+    snprintf(e[0].id, sizeof e[0].id, "voice_1787");
+    snprintf(e[1].id, sizeof e[1].id, "new-one");
+    VoiceList l = { e, 2, 2 };
+    ASSERT_EQ(voice_list_merge(&a, VL_ROW_TTS_VOICE, &l, seeds, buf, sizeof buf), 2);
+    ASSERT_STR_EQ(buf, "Mary, English (UK) \xC2\xB7 voice_1787");
+    ASSERT_STR_EQ(buf + strlen(buf) + 1, "new-one");
+    /* a model row is never renamed */
+    ASSERT_EQ(voice_list_merge(&a, VL_ROW_TTS_MODEL, NULL, seeds, buf, sizeof buf), 1);
+    ASSERT_STR_EQ(buf, "voice_1787");
+    TEST_END();
+}

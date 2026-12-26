@@ -53,8 +53,12 @@ int voice_stt_resolve(const Settings *s, SttTarget *t, char *err, size_t cap);
  * as bound to voice_stt_provider), else "". Every sender takes its key here. */
 const char *voice_stt_key(const Settings *s, const SttTarget *t);
 
+#define VOICE_STT_PAGE_DEFAULT "mistral"
+
 /* voice_stt_resolve plus a key check, for the start of a recording: a provider
- * other than Custom with no key is 0 with what to enter. t may not be NULL. */
+ * other than Custom with no key is 0 with what to enter. With use_ai on and an
+ * assistant that cannot transcribe it asks for a VOICE_STT_PAGE_DEFAULT key,
+ * the provider the Voice page then shows. t may not be NULL. */
 int voice_stt_ready(const Settings *s, SttTarget *t, char *err, size_t cap);
 
 /* The base a custom chat URL derives from: it minus "/chat/completions",

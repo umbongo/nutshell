@@ -82,8 +82,13 @@ of assistant still works by itself.
 - Voice never set up (off, everything at its default): opens unticked, so the
   provider reads. With a Custom assistant it opens ticked on Windows voice,
   because a Custom server may not have speech.
+- Never set up means every saved voice field but Enable voice is at its default,
+  and either voice is off or (case 2) the assistant cannot transcribe, so voice
+  can never have worked.
 - While voice is off and was never set up, a save leaves the provider and
   reading fields as they were.
+- Case 2 with nothing chosen and voice ticked: a save leaves the reading fields
+  as they were too, unless the reader tickbox is on.
 - A voice that was used with every default and then switched off looks the same
   as one never set up. The page names who reads before the user saves it on.
 
@@ -102,10 +107,27 @@ of assistant still works by itself.
   `"<provider>\n<key>"` inside the encrypted value, the speech key's format.
   Loading a value with no binding binds it to the stored provider.
 - Custom is bound by its id, not its address, as the assistant's Custom key is.
-- Accepted corner: a key that cannot be decrypted on this PC is kept as it is and
-  cannot be given a binding.
+- A key that cannot be decrypted on this PC is kept as it is, with its provider
+  written beside it in `stt_api_key_for` (only then). When it decrypts again, a
+  binding inside it wins, else that field, else the stored provider. While it is
+  kept, `voice_stt_use_ai` does not change from 0 to 1 unless the box is touched.
+- A key or blob with no binding is bound to the stored id before an unknown id is
+  replaced by the default.
+- The text before a line break is a binding only when more than line breaks
+  follows it (and, for this key, when it is a provider id); else it is the key,
+  without its trailing line breaks.
 - Dictation, live text and conversation check for a key before recording:
   "Enter an API key for Mistral in Settings > Voice."
+
+### An address that is not one
+
+Unticked Custom with an address that does not normalise copies it as typed to the
+reading address, so reading is refused and nothing goes to the old server.
+
+### Built-in voice names
+
+A built-in voice whose id says nothing shows in the list's "name · id" form
+(Mistral's and ElevenLabs' seeds); the saved value stays the id.
 
 ### Check
 

@@ -23,6 +23,7 @@ typedef struct {
     char reader[32];        /* "windows" or a speech provider id: the read-aloud selection */
     int  keep_windows;      /* a saved Windows voice: the tick follows it until touched */
     int  never_set_up;
+    int  pristine;          /* every saved voice field but Enable voice is at its default */
 } VoicePageView;
 
 void voice_page_open(const Settings *s, VoicePageView *v);
@@ -58,6 +59,7 @@ typedef struct {
     int follows;            /* still following the assistant, nothing chosen by hand */
     int different;
     const char *reader;     /* read only when different */
+    int pristine;           /* VoicePageView.pristine, as the saved settings were read */
 } VoicePageChoice;
 
 /* The page to the fields: use_ai, provider, url, key and its binding, engine,
@@ -69,6 +71,10 @@ void voice_page_apply(Settings *s, const VoicePageChoice *c);
 /* 1 when apply would change nothing: voice off and never set up, with no key
  * typed. The caller then leaves the reading boxes unwritten too. */
 int voice_page_leaves_alone(const Settings *s, const VoicePageChoice *c);
+
+/* 1 when there is a key to check: typed, saved or the assistant's. `reader` 0 for
+ * the hearing provider's, 1 for the reading provider's. */
+int voice_page_has_key(const Settings *s, int reader);
 
 /* "When I finish speaking". */
 typedef enum { VFIN_BOX = 0, VFIN_SEND, VFIN_CONVERSE, VFIN_COUNT } VoiceFinish;

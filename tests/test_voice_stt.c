@@ -541,7 +541,7 @@ int test_voice_stt_http_error(void)
     voice_stt_http_error(429, NULL, o, sizeof o);
     ASSERT_STR_EQ(o, "The voice provider is rate limiting (HTTP 429). Try again shortly.");
     voice_stt_http_error(500, NULL, o, sizeof o);
-    ASSERT_STR_EQ(o, "Voice failed (HTTP 500).");
+    ASSERT_STR_EQ(o, "Transcription failed (HTTP 500).");
     voice_stt_http_error(0, "timed out", o, sizeof o);
     ASSERT_STR_EQ(o, "Voice could not connect: timed out");
     TEST_END();
@@ -908,7 +908,20 @@ int test_voice_stt_ready(void)
     /* a setting that cannot resolve keeps resolve's reason */
     snprintf(s->ai_provider, sizeof s->ai_provider, "anthropic");
     ASSERT_EQ(voice_stt_ready(s, &t, err, sizeof err), 0);
+    ASSERT_STR_EQ(err, "Enter an API key for Mistral in Settings > Voice.");
+    ASSERT_EQ(voice_stt_resolve(s, &t, err, sizeof err), 0);   /* resolve keeps its reason */
     ASSERT_STR_EQ(err, "Anthropic has no voice service");
     free(s);
+    TEST_END();
+}
+
+int test_voice_stt_error_wording(void)
+{
+    TEST_BEGIN();
+    char out[64], err[64] = "";
+    const char *body = "{\"error\":{\"message\":\"nope\"}}";
+    ASSERT_EQ(voice_stt_parse(STT_SHAPE_OPENAI, body, strlen(body), out, sizeof out,
+                              err, sizeof err), 0);
+    ASSERT_STR_EQ(err, "Transcription error: nope");
     TEST_END();
 }

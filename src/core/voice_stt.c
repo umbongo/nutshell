@@ -227,6 +227,15 @@ const char *voice_stt_key(const Settings *s, const SttTarget *t)
 
 int voice_stt_ready(const Settings *s, SttTarget *t, char *err, size_t cap)
 {
+    /* The page shows its own default provider for such an assistant: ask for that key. */
+    if (s && t && s->voice_stt_use_ai &&
+        voice_stt_use_ai_reason(s->ai_provider, s->ai_custom_url)) {
+        memset(t, 0, sizeof *t);
+        if (err && cap)
+            snprintf(err, cap, "Enter an API key for %s in Settings > Voice.",
+                     voice_stt_provider_find(VOICE_STT_PAGE_DEFAULT)->label);
+        return 0;
+    }
     if (!voice_stt_resolve(s, t, err, cap)) return 0;
     if (voice_stt_key(s, t)[0] || strcmp(t->provider, "custom") == 0) return 1;
     if (t->key_from_chat) {
@@ -490,7 +499,7 @@ int voice_stt_parse(SttShape shape, const char *body, size_t len,
         if (e && e->type == JSON_OBJECT) msg = json_obj_str(e, "message");
         else if (e && e->type == JSON_STRING) msg = e->as.str_val;
         if (msg && err && errcap)
-            snprintf(err, errcap, "Voice error: %s", msg);
+            snprintf(err, errcap, "Transcription error: %s", msg);
         else
             put_err(err, errcap, "The voice provider's reply had no transcript");
     }
@@ -510,7 +519,7 @@ void voice_stt_http_error(int status, const char *transport_err, char *out, size
     else if (status == 429)
         snprintf(out, cap, "The voice provider is rate limiting (HTTP 429). Try again shortly.");
     else if (status >= 400)
-        snprintf(out, cap, "Voice failed (HTTP %d).", status);
+        snprintf(out, cap, "Transcription failed (HTTP %d).", status);
     else
         snprintf(out, cap, "Voice could not connect: %s",
                  transport_err && transport_err[0] ? transport_err : "unknown error");

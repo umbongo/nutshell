@@ -1440,14 +1440,19 @@ static void voice_ais_seed(SettingsDlgData *d, const VoiceAisProvider *p, const 
         if (base_txt && cb) voice_base_set(d, cb, base_txt);
         return;
     }
-    for (size_t i = 0; p->voices && p->voices[i]; i++)
-        voice_combo_add_utf8(cv, p->voices[i]);
+    for (size_t i = 0; p->voices && p->voices[i]; i++) {
+        char shown[CFG_STR_MAX + 80];
+        voice_list_seed_shown(p->id, p->voices[i], shown, sizeof(shown));
+        voice_combo_add_utf8(cv, shown);
+    }
     for (size_t i = 0; p->models && p->models[i]; i++)
         voice_combo_add_utf8(cm, p->models[i]);
     const int deflt = strcmp(p->id, "custom") != 0;      /* Custom has no default */
     const char *dv = deflt && p->voices && p->voices[0] ? p->voices[0] : "";
     const char *dm = deflt && p->models && p->models[0] ? p->models[0] : "";
-    voice_combo_set_utf8(cv, voice_txt && voice_txt[0] ? voice_txt : dv);
+    char shown[CFG_STR_MAX + 80];
+    voice_list_seed_shown(p->id, voice_txt && voice_txt[0] ? voice_txt : dv, shown, sizeof(shown));
+    voice_combo_set_utf8(cv, shown);
     voice_combo_set_utf8(cm, model_txt && model_txt[0] ? model_txt : dm);
     if (cb) voice_base_set(d, cb, voice_ais_base_text(p, base_txt));
 }
@@ -1669,7 +1674,7 @@ static int voice_rows_sync(SettingsDlgData *d)
     }
     HWND keybox = GetDlgItem(d->hPage, IDC_VOICE_KEY);
     SendMessageW(keybox, EM_SETCUEBANNER, TRUE,
-                 (LPARAM)(in.uses_assistant ? L"Using the AI assistant's key" : L""));
+                 (LPARAM)(in.uses_assistant ? L"The AI assistant's key" : L""));
     voice_page_free(c);
 
     const unsigned mask = settings_voice_conds(&r, in.advanced, voice_lang_is_other(d),
@@ -2600,6 +2605,7 @@ static void voice_page_read(SettingsDlgData *d, Settings *s)
         c.follows = d->voice_follows;
         c.different = different;
         c.reader = reader;
+        c.pristine = d->voice_view.pristine;   /* as the saved settings were read */
         leaves_alone = voice_page_leaves_alone(s, &c);
         voice_page_apply(s, &c);
         secure_zero(key, sizeof(key));
@@ -4178,6 +4184,7 @@ static LRESULT CALLBACK SettingsWndProc(HWND hwnd, UINT umsg,
                 HWND lbl = make_label2(nd, SH_VOICE_AI_VOICE);
                 HWND cmb = make_combo2_w(nd, IDC_VOICE_AI_VOICE, CBS_DROPDOWN, SH_VOICE_AI_VOICE);
                 SendMessage(cmb, CB_LIMITTEXT, (WPARAM)(sizeof(vs->voice_ai_voice) - 1u), 0);
+                SendMessage(cmb, CB_SETDROPPEDWIDTH, (WPARAM)ns_scale(360, nd->dpi), 0);
                 HWND play = voice_button(nd, "Play", IDC_VOICE_PLAY_AI_VOICE, SH_VOICE_PLAY_AI_VOICE);
                 add_row(nd, SETTINGS_PAGE_VOICE, SH_VOICE_AI_VOICE, lbl, cmb, play, 1);
             }
