@@ -56,9 +56,10 @@ function Assert-NutshellCtrlCInterrupts {
 
 function Invoke-IgnoringCtrlC {
     <# Run $Body with this process ignoring Ctrl+C, which every program it starts
-       inherits, as when Nutshell is started from Git Bash. Afterwards it is off. #>
+       inherits, as when Nutshell is started from Git Bash. Afterwards it is off,
+       whatever it was before (Windows does not say), for the cases after it too. #>
     param([Parameter(Mandatory)] [scriptblock] $Body)
-    [NutshellNative]::SetConsoleCtrlHandler([IntPtr]::Zero, $true) | Out-Null
+    Assert-True ([NutshellNative]::SetConsoleCtrlHandler([IntPtr]::Zero, $true)) "could not make this process ignore Ctrl+C"
     try { & $Body } finally { [NutshellNative]::SetConsoleCtrlHandler([IntPtr]::Zero, $false) | Out-Null }
 }
 

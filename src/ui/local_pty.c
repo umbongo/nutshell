@@ -498,8 +498,8 @@ LocalPty *local_pty_open_ex(const LocalShellSpec *spec, int cols, int rows,
 
         /* A program that ignores Ctrl+C (Git Bash's do) passes that on to what
          * it starts, so we may hold it, and so would the shell: Ctrl+C would
-         * then do nothing there. Off for good: we have no console, so it
-         * never did anything for us. */
+         * then do nothing there. Off for good: Nutshell has no console, so it
+         * never did anything for Nutshell itself. */
         (void)SetConsoleCtrlHandler(NULL, FALSE);
 
         /* CreateProcessW may write to lpCommandLine, so it gets its own

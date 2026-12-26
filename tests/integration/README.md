@@ -128,9 +128,7 @@ it succeeding.
 
 Start it from a PowerShell window. `cli_version_prints`, `cli_list_profiles`, `cli_help`
 and `cli_unknown_flag_errors` read the console's screen and fail without a normal one,
-such as in a tool that captures output. Started from Git Bash, `local_shell_powershell`
-fails: Git Bash's programs inherit "ignore Ctrl+C", and Nutshell passes that on to its
-shell (a fault in the app, in the notes' Open list). Cases that read text through the
+such as in a tool that captures output. Cases that read text through the
 clipboard replace what is on it and do not put it back.
 
 Run a subset with `-Only connect_shows_prompt,pty_resizes_with_window`. A name that did
