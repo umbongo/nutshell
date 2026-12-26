@@ -56,11 +56,13 @@ typedef struct {
 } VoiceAisTarget;
 
 /* 1 and *t filled, or 0 with a user-facing reason in err (err may be NULL). The
- * reasons: "The speech provider is not known", "Enter the Custom server URL", "The
- * speech Base URL is not valid", "The speech Base URL is too long" (any provider: the key binding
- * would not fit CFG_STR_MAX, and the speech key is its own and one is typed), "Enter the speech
- * model your server uses", "Enter the voice your server uses" (Custom only) and, when the
- * provider needs a key and voice_ais_key() gives "", "Enter a speech API key". For a built-in,
+ * reasons: "The read-aloud provider is not known", "Enter the reading server address", "The
+ * reading server address is not valid", "The reading server address is too long" (any provider:
+ * the key binding would not fit CFG_STR_MAX, and the reading key is its own and one is typed),
+ * "Enter the reading model your server uses", "Enter the voice your server uses" (Custom only),
+ * "Enter an ElevenLabs voice ID", "Enter a Google voice name such as en-GB-Neural2-A" and, when
+ * the provider needs a key and voice_ais_key() gives "", "Enter an API key for reading replies
+ * aloud" (its own key) or voice_stt_no_key_msg() (a shared one). For a built-in,
  * an empty voice takes voices[0] and an empty model takes models[0] (only when has_model);
  * Custom has no default. */
 /* t->host (and t->provider, url, model, voice) are filled before a later error such as a
@@ -77,10 +79,6 @@ void voice_ais_binding(const Settings *s, char *out, size_t cap);
  * user's for the binding now on the page only when the two are equal; otherwise it is not
  * kept (and never rebound), and the key is asked for again. NULL is never kept. */
 int  voice_ais_key_still_bound(const char *typed_for, const char *now);
-/* Save-time decision on the typed speech key: 1 when *touched and the key is still bound
- * (write it and rebind it to `now`); otherwise 0, and a touched flag that is no longer valid
- * is reset to 0 so the stale key is not kept. NULL touched: 0. */
-int  voice_ais_key_save_decision(int *touched, const char *typed_for, const char *now);
 
 /* The key the speech provider shares with the effective speech-to-text target: its
  * own key (VAIS_KEY_CHAT when it reads the AI assistant's, else VAIS_KEY_STT) when
@@ -142,7 +140,7 @@ long voice_ais_decoder_failure(int format_err, int notwav_err, uint64_t frames_d
 /* The reason for the chat note, no full stop: for RESOLVE it is resolve_err. */
 void voice_ais_failure_reason(long hr, const char *resolve_err, char *out, size_t cap);
 /* The same, taking a provider id that no longer changes the text: a 3xx always ends
- * ": check the Base URL". */
+ * ": check the server address". */
 void voice_ais_failure_reason_for(const char *provider, long hr, const char *resolve_err,
                                   char *out, size_t cap);
 

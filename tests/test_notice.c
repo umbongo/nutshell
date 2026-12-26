@@ -210,7 +210,7 @@ int test_notice_upgrade_voice_tts_base_line(void)
     rep_add(&r, "voice_tts_base");
     ASSERT_EQ(notice_upgrade(&n, "1.3.12", &r, &s), 1);
     ASSERT_EQ(n.item_count, 1);
-    ASSERT_STR_EQ(n.items[0].label, "Voice: speech base URL");
+    ASSERT_STR_EQ(n.items[0].label, "Voice: reading base address");
     ASSERT_STR_EQ(n.items[0].value, "the provider's default");
     TEST_END();
 }
@@ -483,7 +483,7 @@ int test_notice_msg_voice_british_names_the_voice(void)
     ASSERT_STR_EQ(n.opening,
         "Windows has no British English woman's voice installed, so replies use "
         "Microsoft Zira. To get one, add English (United Kingdom) under Windows "
-        "Settings > Time & language > Speech, or choose AI speech in Settings > Voice.");
+        "Settings > Time & language > Speech, or let a provider read aloud in Settings > Voice.");
     ASSERT_EQ(notice_msg(&n, NOTICE_MSG_VOICE_BRITISH, "50%s %d"), 1);
     ASSERT_TRUE(strstr(n.opening, "replies use 50%s %d. To get one") != NULL);
     TEST_END();

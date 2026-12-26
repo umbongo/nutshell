@@ -54,8 +54,8 @@ you do not have. Tell a session what you saw and it fills in the logs.
    with "the colour of the organisation". Once, with OpenAI or Mistral, let a
    live dictation run to ten minutes and cut the network just before the end.
    While the AI runs a command, look at the microphone key: it shows it is busy.
-9. **Speech.** For each speech key: press Refresh beside AI voice and AI
-   model, press Play sample, then have one long reply read aloud. Listen for
+9. **Speech.** For each speech key: choose its provider under Read aloud
+   with, press Check, press Play, then have one long reply read aloud. Listen for
    pitch, clicks and gaps. Try a Mandarin voice on Azure, SiliconFlow, Google,
    MiniMax and Qwen, one wrong Google key, and your Kokoro server with and
    without a key. Then look at Mistral's usage page.
@@ -67,7 +67,7 @@ you do not have. Tell a session what you saw and it fills in the logs.
     stopping itself or dipping. Then talk over a reply, cough, and cut in
     early and late. Watch the mic key follow your voice. Do it once with
     Windows speech, once with Mistral, once with a named voice, and once with
-    "mute the microphone while it speaks" ticked. Do you like that box?
+    "Mute the microphone during replies" ticked. Do you like that box?
 11. **The same on a Bluetooth headset with music on.** Listen for the music
     dropping, also with Windows' Communications setting at "Do nothing". Press
     Ctrl+C with Right Ctrl as the voice key. Pull out a wired headphone

@@ -21,6 +21,7 @@
 #include "voice_win.h"
 #include "voice_voices.h"
 #include "voice_aispeech.h"
+#include "voice_page.h"
 
 #define IDC_AI_PROVIDER_COMBO 1013
 #define IDC_AI_KEY_EDIT     1014
@@ -105,28 +106,31 @@ typedef struct {
     ThreadJoinList vlist_thread;     /* their threads' handles, kept so closing can join them */
     unsigned long long vlist_sig[2];        /* the block's state when its fetch started: a change cancels it */
     unsigned long long vlist_status_sig[2]; /* the block's state when its status line was set: a change clears it */
-    HWND     hVoiceListStatus[2];    /* the status lines under the AI speech model row and the Live model row */
-    SettingsCtrl *ctrl_vlist_status[2];
+    HWND     hVoiceListStatus[2];    /* the status lines block 0: the reading key's; block 1: the key's */
 
     SettingsCtrl *ctrl_ai_base_url;   /* toggled by provider combo */
     SettingsCtrl *ctrl_ai_url_warn;   /* shown for a clear-text custom endpoint */
     SettingsCtrl *ctrl_ai_search_url; /* toggled by search-provider combo */
 
-    /* The Voice page: the rows that come and go, and the dim notes. */
-    HWND     hVoiceBlock;    /* dim "Needs the AI assistant" under Enable voice */
-    HWND     hVoiceAiNote;   /* dim reason "Use current AI assistant" cannot be ticked */
-    HWND     hVoiceHead[2];  /* [0] the Conversation section's heading, [1] the Speech one (greyed with their rows) */
     HWND     hAutoWarn;      /* warning-coloured line under Auto-connect, shown while it is ticked */
     SettingsCtrl *ctrl_auto_warn;
     HWND     hUrlWarn;       /* warning-coloured "not encrypted" line under the AI Base URL */
-    HWND     hVoiceUrlWarn;  /* warning-coloured "not encrypted" line under the voice Base URL */
-    SettingsCtrl *ctrl_voice_block;
-    SettingsCtrl *ctrl_voice_ai_note;
-    SettingsCtrl *ctrl_voice_provider;
-    SettingsCtrl *ctrl_voice_key;
-    SettingsCtrl *ctrl_voice_url;
-    SettingsCtrl *ctrl_voice_url_warn;
-    int      voice_use_ai_wanted; /* the user's choice, kept while the AI provider cannot do speech */
+
+    /* The Voice page (core/voice_page decides; these are what it needs kept). */
+    VoicePageView voice_view;     /* as the page opened on the saved settings */
+    int      voice_follows;       /* still following the AI assistant */
+    int      voice_tick_touched;  /* the user set the tickbox or the reader */
+    int      voice_key_touched;   /* the user edited the key box since it was filled */
+    int      voice_key_setting;   /* the page itself is setting that box */
+    int      voice_showed_key;    /* it was filled with a saved key */
+    int      voice_url_setting;   /* the page itself is setting the server address */
+    int      voice_adv_by_page;   /* the page ticked "Show advanced settings" for Custom */
+    char     voice_live_for[32];  /* the provider the Live model box was last seeded for */
+    HWND     hVoicePlayNote;      /* why Play could not speak, under the Voice row */
+    SettingsCtrl *ctrl_voice_play_note;
+    char     voice_boxes_for[32]; /* the provider the reading boxes hold values of */
+    HWND     hVoiceBlock, hVoiceHears, hVoiceGoes, hVoiceKeyMissing, hVoiceReadsGo, hVoiceTalk; /* captions */
+    HWND     hVoiceSharedStatus;  /* block 0's status, when one key does both */
     int      voice_dev_listed;    /* the device combo lists microphones (voice saved on) */
     HWND     hDlg;                /* the dialog window (timers, relayout) */
     HWND     hVoiceTestNote;      /* dim "No microphone was found." under the meter */
@@ -139,39 +143,16 @@ typedef struct {
     HWND     hVoiceLangHint;      /* the Other language box's hint, under the Language row */
     SettingsCtrl *ctrl_voice_lang;       /* the Language row (its extra is the Other box) */
     SettingsCtrl *ctrl_voice_lang_hint;
-    HWND     hVoiceNoteVoice;     /* dim "The saved voice is not installed on this PC: using Automatic" */
-    HWND     hVoiceNoteUk;        /* dim "No British English woman's voice is installed: ..." */
-    HWND     hVoiceNoteAec;       /* dim "Your microphone reports no echo cancellation: ..." */
-    HWND     hVoiceNoteDuck;      /* dim "Windows may lower other sounds during a conversation. ..." */
-    SettingsCtrl *ctrl_voice_note_voice;
-    SettingsCtrl *ctrl_voice_note_uk;
-    SettingsCtrl *ctrl_voice_note_aec;
-    SettingsCtrl *ctrl_voice_note_duck;
     size_t   voice_win_n;         /* installed Windows voices read when the page was built */
     VoiceInfo voice_win[VOICE_INFO_MAX];   /* entry i is combo item i + 1 (item 0 is Automatic) */
     int      voice_win_missing;   /* the saved voice is not in the list */
     int      voice_win_touched;   /* the user changed the voice combo */
-    /* AI speech rows (Speech = AI speech) */
-    HWND     hVoiceTtsWarn;       /* warning "not encrypted" line under the visible Base URL row (Custom's or a built-in's) */
-    HWND     hVoicePrivacy;       /* dim "Each spoken reply's text is sent to <host>." */
-    SettingsCtrl *ctrl_tts_provider;
-    SettingsCtrl *ctrl_tts_url;       /* Custom's Base URL row */
-    SettingsCtrl *ctrl_tts_base;      /* a built-in's Base URL row (never shown with the Custom one) */
-    SettingsCtrl *ctrl_tts_url_warn;
-    SettingsCtrl *ctrl_tts_key;
-    SettingsCtrl *ctrl_ais_voice;
-    SettingsCtrl *ctrl_ais_model;
-    SettingsCtrl *ctrl_ais_style;
-    SettingsCtrl *ctrl_ais_privacy;
     int      voice_uk_installed;  /* a British English woman's voice is installed */
     int      voice_tts_key_touched; /* the user edited the speech key this session (R43) */
     int      voice_tts_key_setting; /* the page itself is setting the key edit's text */
     int      voice_base_seeding;    /* voice_ais_seed is setting the Base URL edit's text */
-    char     voice_tts_key_bound[CFG_STR_MAX]; /* the page binding when the key was last typed (R43) */
-    HWND     hVoiceLiveNote;      /* dim "Live text as you speak needs OpenAI or Mistral" */
-    SettingsCtrl *ctrl_voice_live;       /* the Live model row (OpenAI or Mistral) */
-    SettingsCtrl *ctrl_voice_live_note;  /* the note in the same slot otherwise */
-    VoiceLiveProvider voice_live_seeded; /* the provider the Live model list was last seeded from */
+    char     voice_tts_key_bound[CFG_STR_MAX]; /* what the key was last typed for (R43) */
+    char     voice_tts_key_typed[CFG_STR_MAX]; /* that unsaved key; wiped with the dialog */
     int      voice_lang_tone;     /* 0 neutral, 1 error: the hint's colour */
     char     voice_lang_prev[32]; /* the language saved when the page was built */
     char     voice_lang_loaded_other[32]; /* what the Other box was filled with at load ("" if not Other) */

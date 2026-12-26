@@ -540,7 +540,7 @@ int test_shortcuts_voice_rows_need_both_switches(void)
         if (strcmp(out[i].chord, "Right Shift") == 0 &&
             strcmp(out[i].action, "Talk to the assistant: press, speak, press again (in Conversation mode, press to start and end a conversation, or to stop a spoken reply)") == 0 &&
             strcmp(out[i].condition,
-                   "Voice on; key and mode in Settings > Voice") == 0)
+                   "Voice on; key in Settings > Voice") == 0)
             hold++;
         if (strcmp(out[i].chord, "Esc") == 0 &&
             strcmp(out[i].action, "Cancel a voice recording, stop a spoken reply or end a conversation") == 0 &&
@@ -568,7 +568,7 @@ int test_shortcuts_voice_rows_pr2(void)
             ASSERT_STR_EQ(out[i].action,
                 "Talk to the assistant: press, speak, press again (in Conversation mode, "
                 "press to start and end a conversation, or to stop a spoken reply)");
-            ASSERT_STR_EQ(out[i].condition, "Voice on; key and mode in Settings > Voice");
+            ASSERT_STR_EQ(out[i].condition, "Voice on; key in Settings > Voice");
             key++;
         } else if (strcmp(out[i].chord, "Esc") == 0) {
             ASSERT_STR_EQ(out[i].action,

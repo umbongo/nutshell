@@ -458,63 +458,61 @@ static const SettingsHelp k_help[SH_COUNT] = {
       "Off",
       0, 0, 0u),
     E(SH_VOICE_STT_USE_AI, SETTINGS_PAGE_VOICE, SH_KIND_SETTING,
-      "Use current AI assistant to convert speech to text",
+      "Use the AI assistant's provider",
       NULL,
-      "Use current AI assistant to convert speech to text\n\nSends your "
-      "recording to the AI assistant's own provider, with its API key, so "
-      "there is nothing more to set up. It is unavailable when that provider "
-      "offers no speech-to-text, and a note beside the box says why. "
-      "Untick it to pick a speech provider and key of your own "
-      "below.\nDefault: On.",
+      "Use the AI assistant's provider\n\nSends your recordings to the AI "
+      "assistant's own provider with its API key. On the Voice page this is "
+      "what happens when Provider is the assistant's one and its API key box is "
+      "empty. Choose another provider there, or type a key of its own, to turn "
+      "it off.\nDefault: On.",
       "On",
       0, 0, 0u),
     E(SH_VOICE_STT_PROVIDER, SETTINGS_PAGE_VOICE, SH_KIND_SETTING,
       "Provider:",
       NULL,
-      "Provider:\n\nThe speech-to-text service that turns your recording "
-      "into text: openai, groq, mistral, gemini, or custom for any "
-      "OpenAI-compatible server given in Base URL. Changing it refills the "
-      "Model list with that provider's models. Shown only when Use current "
-      "AI assistant is unticked.\nDefault: openai.",
+      "Provider:\n\nThe one service that hears you, and reads replies aloud when "
+      "it can: Mistral, Google Gemini, OpenAI, Groq, or Custom for any "
+      "OpenAI-compatible server. Choosing another puts that provider's saved "
+      "key and models on the page. OpenAI's reading voices stop on 6 January "
+      "2027; its speech to text carries on.\nDefault: openai.",
       "openai",
       0, 0, 0u),
     E(SH_VOICE_STT_KEY, SETTINGS_PAGE_VOICE, SH_KIND_SETTING,
       "API key:",
       NULL,
-      "API key:\n\nThe key for the speech-to-text provider above. It is "
-      "stored encrypted for your Windows user, like the AI assistant's key, "
-      "and sent only to that provider. The eye button beside the box shows "
-      "or hides it. Shown only when Use current AI assistant is "
-      "unticked.\nDefault: empty.",
+      "API key:\n\nThe key for the provider above. Left empty when the provider "
+      "is the AI assistant's, the assistant's key is used. It is stored "
+      "encrypted for your Windows user and sent only to that provider. The eye "
+      "button beside the box shows or hides it.\nDefault: empty.",
       "empty",
       0, 0, 0u),
     E(SH_VOICE_STT_URL, SETTINGS_PAGE_VOICE, SH_KIND_SETTING,
-      "Base URL:",
+      "Server address:",
       NULL,
-      "Base URL:\n\nThe base URL of the custom speech-to-text server, such "
-      "as https://host/v1, not a full endpoint; a pasted "
-      "/audio/transcriptions address is accepted and trimmed back. Shown "
-      "only when Provider is custom. Use https: with plain http to anything "
-      "but this PC, your key and recordings cross the network unencrypted, "
-      "and a warning says so.\nDefault: empty.",
+      "Server address:\n\nThe base URL of the Custom server, such as "
+      "https://host/v1, not a full endpoint; a pasted /audio/transcriptions "
+      "address is accepted and trimmed back. Shown only when Provider is "
+      "Custom. Use https: with plain http to anything but this PC, your key and "
+      "recordings cross the network unencrypted, and a warning says so."
+      "\nDefault: empty.",
       "empty",
       0, 0, 0u),
     E(SH_VOICE_STT_MODEL, SETTINGS_PAGE_VOICE, SH_KIND_SETTING,
-      "Model:",
+      "Speech-to-text model:",
       NULL,
-      "Model:\n\nThe speech-to-text model, typed in or picked from the list "
-      "for the provider. Left empty, each provider uses its default model. "
-      "A typed name must match the provider's model id exactly, and the "
-      "list is only a suggestion, so a newer model can be typed "
-      "in.\nDefault: empty (the provider's default model).",
+      "Speech-to-text model:\n\nThe model that turns a recording into text, "
+      "typed in or picked from the list for the provider. Left empty, each "
+      "provider uses its default model. A typed name must match the provider's "
+      "model id exactly, so a newer model than the list's can be typed in."
+      "\nDefault: empty (the provider's default model).",
       "empty (the provider's default model)",
       0, 0, 0u),
     E(SH_VOICE_STT_LIVE_MODEL, SETTINGS_PAGE_VOICE, SH_KIND_SETTING,
-      "Live model:",
+      "Live text model:",
       NULL,
-      "Live model:\n\nThe model used while the words appear as you speak, "
-      "with OpenAI or Mistral. Shown only for those two providers. Left "
-      "empty, OpenAI uses gpt-live-transcribe and Mistral uses "
+      "Live text model:\n\nThe model used while the words appear as you speak. "
+      "Shown only for OpenAI and Mistral. Left empty, OpenAI uses "
+      "gpt-live-transcribe and Mistral uses "
       "voxtral-mini-transcribe-realtime-3. A typed name must match the "
       "provider's model id exactly."
       "\nDefault: the provider's default.",
@@ -523,7 +521,7 @@ static const SettingsHelp k_help[SH_COUNT] = {
     E(SH_VOICE_LANGUAGE, SETTINGS_PAGE_VOICE, SH_KIND_SETTING,
       "Language:",
       NULL,
-      "Language:\n\nTells the speech-to-text service which language you will "
+      "Language:\n\nTells the provider which language you will "
       "speak. Auto-detect lets it guess, which is weakest on short commands. "
       "English (UK) also asks for British spelling where the provider allows "
       "it (OpenAI, Groq, custom servers, Gemini). Not listed? Choose Other... "
@@ -537,13 +535,13 @@ static const SettingsHelp k_help[SH_COUNT] = {
       NULL,
       "Other language:\n\nType a two-letter ISO 639-1 language code such as "
       "cy for Welsh or mi for Maori, or the language's English name such as "
-      "Welsh. Your speech-to-text provider must support it.\nDefault: empty.",
+      "Welsh. Your provider must support it.\nDefault: empty.",
       "empty",
       0, 0, 0u),
     E(SH_VOICE_DEVICE, SETTINGS_PAGE_VOICE, SH_KIND_SETTING,
-      "Input device:",
+      "Microphone:",
       NULL,
-      "Input device:\n\nThe microphone voice input records from. Windows "
+      "Microphone:\n\nThe microphone voice input records from. Windows "
       "default follows whatever Windows uses, and a named microphone is "
       "used only while it is plugged in; otherwise Windows default is used "
       "and your choice is kept. The list is filled after Enable voice has "
@@ -567,9 +565,9 @@ static const SettingsHelp k_help[SH_COUNT] = {
       "0 dB",
       VOICE_GAIN_MIN_DB, VOICE_GAIN_MAX_DB, 0u),
     E(SH_VOICE_PTT_KEY, SETTINGS_PAGE_VOICE, SH_KIND_SETTING,
-      "Push-to-talk key:",
+      "Talk key:",
       NULL,
-      "Push-to-talk key:\n\nThe key you press to speak while the AI panel "
+      "Talk key:\n\nThe key you press to speak while the AI panel "
       "has focus: Right Shift, Right Ctrl, F8 or F9, or Other... to type a key "
       "name such as F7, Pause, Scroll Lock or Insert. Right Shift chords "
       "such as a capital letter, Shift+click, Shift+Insert, Shift+arrows "
@@ -577,14 +575,14 @@ static const SettingsHelp k_help[SH_COUNT] = {
       "microphone opens only on a clean press of the key alone; a press with "
       "another modifier already held (Ctrl+F8, Shift+Right Ctrl) never starts "
       "one. In Hold to talk, any other key or a mouse click while you "
-      "hold it cancels the recording; in Toggle the recording carries on.\n"
+      "hold it cancels the recording; otherwise the recording carries on.\n"
       "Default: Right Shift.",
       "Right Shift",
       0, 0, 0u),
     E(SH_VOICE_PTT_KEY_OTHER, SETTINGS_PAGE_VOICE, SH_KIND_SETTING,
       "Other key:",
       NULL,
-      "Other key:\n\nType the name of the key to use for push-to-talk: F1 to "
+      "Other key:\n\nType the name of the key to talk with: F1 to "
       "F24 (not F10, which Windows keeps for the menu bar, nor F11, which is Fullscreen), Pause, Scroll Lock "
       "or Insert. Keys that type text are not offered, because the key is "
       "taken whenever the AI panel has focus. A name that is not recognised "
@@ -592,16 +590,15 @@ static const SettingsHelp k_help[SH_COUNT] = {
       "empty",
       0, 0, 0u),
     E(SH_VOICE_PTT_MODE, SETTINGS_PAGE_VOICE, SH_KIND_SETTING,
-      "Key mode:",
+      "Talk key works by:",
       NULL,
-      "Key mode:\n\nToggle records from one clean press of the key to the "
-      "next. Hold to talk records while you hold the key and stops when "
-      "you let go. A recording stops by itself after 10 minutes when the "
-      "words appear as you speak (OpenAI and Mistral), and after 60 seconds "
-      "otherwise. Escape throws it away, but only while the AI panel has the "
-      "keyboard focus. Hold to talk and the Mic start delay apply in Dictation "
-      "only.\nDefault: Toggle.",
-      "Toggle",
+      "Talk key works by:\n\nPress to start and stop records from one clean "
+      "press of the key to the next. Hold to talk records while you hold the "
+      "key and stops when you let go. A recording stops by itself after 10 "
+      "minutes when the words appear as you speak (OpenAI and Mistral), and "
+      "after 60 seconds otherwise. Escape throws it away, but only while the AI "
+      "panel has the keyboard focus.\nDefault: Press to start and stop.",
+      "Press to start and stop",
       0, 0, 0u),
     E(SH_VOICE_MIC_DELAY, SETTINGS_PAGE_VOICE, SH_KIND_SETTING,
       "Mic start delay (ms):",
@@ -614,60 +611,55 @@ static const SettingsHelp k_help[SH_COUNT] = {
       "150",
       VOICE_MIC_DELAY_MIN, VOICE_MIC_DELAY_MAX, 0u),
     E(SH_VOICE_AUTO_SEND, SETTINGS_PAGE_VOICE, SH_KIND_SETTING,
-      "Send automatically when I finish speaking",
+      "Send when I finish speaking",
       NULL,
-      "Send automatically when I finish speaking\n\nWhen off, your words "
-      "appear in the message box for you to read, edit and send with Enter; "
-      "nothing is sent until you do. When on, the transcript is sent as soon "
-      "as it arrives, as a message you typed would be, and every approval "
-      "still applies. Either way, if the box already holds a draft, or the "
-      "assistant is busy, your words are added to the box and not sent."
-      "\nDefault: Off.",
+      "Send when I finish speaking\n\nWhen off, your words appear in the "
+      "message box for you to read, edit and send with Enter; nothing is sent "
+      "until you do. When on, the words are sent as soon as they arrive, and "
+      "every approval still applies. On the Voice page this is the second "
+      "choice of When I finish speaking.\nDefault: Off.",
       "Off",
       0, 0, 0u),
     E(SH_VOICE_MODE, SETTINGS_PAGE_VOICE, SH_KIND_SETTING,
-      "Mode:",
+      "When I finish speaking:",
       NULL,
-      "Mode:\n\nDictation puts your words in the message box for you to read "
-      "and send with Send, and each finished reply has a speaker button "
-      "under it that reads that reply aloud. Conversation sends each turn "
-      "by itself after a pause and reads the assistant's replies aloud. In "
-      "Conversation mode "
-      "the voice key always toggles: press it to start a conversation, "
-      "press it again to end it, or press it to stop a spoken reply. A "
-      "conversation also ends on Escape while the AI panel has the keyboard "
-      "focus, when Windows locks, or after 3 minutes with nothing said."
-      "\nDefault: Dictation, so your words wait in the box for you to press Send.",
-      "Dictation, so your words wait in the box for you to press Send",
+      "When I finish speaking:\n\nYour words can wait in the message box for "
+      "you to send, or be sent at once; a finished reply then has a speaker "
+      "button that reads it aloud. Or choose a hands-free conversation, which "
+      "sends each turn after a pause and reads the replies aloud; the talk key "
+      "starts and ends it, and stops a spoken reply. A conversation also ends "
+      "on Escape, when Windows locks, or after 3 quiet minutes."
+      "\nDefault: put the words in the message box.",
+      "put the words in the message box",
       0, 0, 0u),
     E(SH_VOICE_PAUSE, SETTINGS_PAGE_VOICE, SH_KIND_SETTING,
       "Pause before sending:",
       NULL,
-      "Pause before sending:\n\nIn Conversation mode, how long you must stay "
-      "silent before what you said is sent. Set from 0.5 to 3 seconds; a "
+      "Pause before sending:\n\nIn a hands-free conversation, how long you must "
+      "stay silent before what you said is sent. Set from 0.5 to 3 seconds; a "
       "shorter pause answers sooner but may cut you off mid-thought. It "
-      "applies in Conversation mode only.\nDefault: 1.2 seconds.",
+      "applies to conversations only.\nDefault: 1.2 seconds.",
       "1.2 seconds",
       0, 0, 0u),
     E(SH_VOICE_MUTE_SPEAKING, SETTINGS_PAGE_VOICE, SH_KIND_SETTING,
-      "Mute the microphone while a reply is spoken",
+      "Mute the microphone during replies",
       NULL,
-      "Mute the microphone while a reply is spoken\n\nWhile the assistant is "
+      "Mute the microphone during replies\n\nWhile the assistant is "
       "speaking, nothing the microphone picks up is used, so the assistant's "
       "own voice cannot interrupt it. Listening starts again when the reply "
-      "ends. To interrupt a reply, press the voice key (Right Shift unless "
+      "ends. To interrupt a reply, press the talk key (Right Shift unless "
       "you changed it). Turn this on if replies keep cutting themselves off "
       "on this PC.\nDefault: Off.",
       "Off",
       0, 0, 0u),
     E(SH_VOICE_WIN_VOICE, SETTINGS_PAGE_VOICE, SH_KIND_SETTING,
-      "Windows voice:",
+      "Voice:",
       NULL,
-      "Windows voice:\n\nThe voice that reads the assistant's replies aloud "
-      "with Windows speech, in Conversation mode and when you press a reply's speaker button. Automatic picks an English (UK) woman's voice "
-      "when one is installed, and otherwise the Windows default. To add a "
-      "voice, open Windows Settings, then Time & language, then Speech, "
-      "and choose Add voices."
+      "Voice:\n\nThe Windows voice that reads replies aloud, in a conversation "
+      "and when you press a reply's speaker button. Automatic picks an English "
+      "(UK) woman's voice when one is installed, and otherwise the Windows "
+      "default. To add a voice, open Windows Settings, then Time & language, "
+      "then Speech, and choose Add voices."
       "\nDefault: Automatic (an English (UK) woman's voice if one is installed).",
       "Automatic (an English (UK) woman's voice if one is installed)",
       0, 0, 0u),
@@ -676,74 +668,68 @@ static const SettingsHelp k_help[SH_COUNT] = {
       NULL,
       "Windows voice name:\n\nThe friendly name of the chosen Windows voice, "
       "kept so Settings can show it when the voice is not installed on this "
-      "PC. It is set by the Windows voice choice, not typed."
+      "PC. It is set by the Voice choice, not typed."
       "\nDefault: none, as Automatic is used.",
       "none, as Automatic is used",
       0, 0, 0u),
     E(SH_VOICE_SPEECH, SETTINGS_PAGE_VOICE, SH_KIND_SETTING,
-      "Speech:",
+      "Who reads aloud:",
       NULL,
-      "Speech:\n\nWho reads the assistant's replies aloud: every reply in "
-      "Conversation mode, and in Dictation mode the reply whose speaker "
-      "button you press. Windows speech uses a voice installed on this PC. "
-      "AI speech sends the reply's text to the speech provider and plays the "
-      "AI-generated voice it returns; every reply read this way is a new "
-      "request to the provider. If AI speech fails in Conversation mode, the "
-      "rest of the reply is read with Windows speech; in Dictation mode the "
-      "reading stops and the chat says why."
-      "\nDefault: Windows speech.",
-      "Windows speech",
+      "Who reads aloud:\n\nThe Windows voice on this PC, or your provider's "
+      "voice, which sends each reply's text to it. Replies are read in a "
+      "conversation, and when you press a reply's speaker button. On the Voice "
+      "page this follows Provider and Read aloud with. If the provider fails in "
+      "a conversation, Windows reads the rest of the reply."
+      "\nDefault: the Windows voice.",
+      "the Windows voice",
       0, 0, 0u),
     E(SH_VOICE_TTS_PROVIDER, SETTINGS_PAGE_VOICE, SH_KIND_SETTING,
-      "Speech provider:",
+      "Read aloud with:",
       NULL,
-      "Speech provider:\n\nWho turns the reply text into speech. Each "
-      "provider needs its own account and key; the Base URL, voice and model "
-      "rows fill with the chosen provider's defaults. Custom is any "
-      "OpenAI-compatible /audio/speech server, for example Kokoro on your "
-      "network. Shown when Speech is AI speech."
-      "\nDefault: Mistral.",
-      "Mistral",
+      "Read aloud with:\n\nWho reads replies aloud when you tick Use a "
+      "different provider to read aloud: the Windows voice, or a provider, each "
+      "with its own account and key. Custom is any OpenAI-compatible "
+      "/audio/speech server, for example Kokoro on your network. OpenAI's "
+      "reading voices stop on 6 January 2027.\nDefault: the Windows voice.",
+      "the Windows voice",
       0, 0, 0u),
     E(SH_VOICE_TTS_URL, SETTINGS_PAGE_VOICE, SH_KIND_SETTING,
-      "Custom server URL:",
+      "Reading server address:",
       NULL,
-      "Custom server URL:\n\nThe address of the Custom speech server. A pasted "
-      "/audio/speech is trimmed. The text of each spoken reply, and the "
-      "speech key, go to this server. An http:// address is not encrypted."
-      "\nDefault: none.",
+      "Reading server address:\n\nThe address of the Custom server that reads "
+      "replies. A pasted /audio/speech is trimmed. The text of each spoken "
+      "reply, and the reading key, go to this server. An http:// address is not "
+      "encrypted.\nDefault: none.",
       "none",
       0, 0, 0u),
     E(SH_VOICE_TTS_BASE, SETTINGS_PAGE_VOICE, SH_KIND_SETTING,
-      "Speech base URL:",
+      "Reading server address:",
       NULL,
-      "Speech base URL:\n\nWhere the speech provider's requests go. The box "
-      "starts with the selected provider's own address. Change it for another "
-      "region, a China or international endpoint, or a proxy. A pasted full "
-      "endpoint is trimmed to its base. Choosing another provider puts its "
-      "default back. For Azure, replace eastus with your resource's region; "
-      "a resource's own endpoint works too. "
-      "The text of each spoken reply and the speech key go to this address. "
-      "An http:// address is not encrypted."
+      "Reading server address:\n\nWhere a built-in provider's reading requests "
+      "go. The box starts with that provider's own address. Change it for "
+      "another region, a China or international endpoint, or a proxy. A pasted "
+      "full endpoint is trimmed to its base. Choosing another provider puts its "
+      "default back. For Azure, replace eastus with your resource's region; a "
+      "resource's own endpoint works too. The text of each spoken reply and the "
+      "key go to this address. An http:// address is not encrypted."
       "\nDefault: the provider's default.",
       "the provider's default",
       0, 0, 0u),
     E(SH_VOICE_TTS_KEY, SETTINGS_PAGE_VOICE, SH_KIND_SETTING,
-      "Speech API key:",
+      "API key:",
       NULL,
-      "Speech API key:\n\nShown only when the speech provider is not the "
-      "speech-to-text one. It is kept encrypted for this Windows user and "
-      "only for the provider it was entered for. When both use the same "
-      "provider at the same base, the speech-to-text key is used; a base "
-      "edited to another host asks for its own key."
-      "\nDefault: none; the speech-to-text key is used when the provider is "
-      "the same.",
-      "none; the speech-to-text key is used when the provider is the same",
+      "API key:\n\nThe key for the provider that reads replies, shown only when "
+      "it needs its own. It is kept encrypted for this Windows user and only "
+      "for the provider it was entered for. When one provider does both at the "
+      "same base, its one key is used; a reading address on another host "
+      "asks for its own."
+      "\nDefault: none; the voice key is used when the provider is the same.",
+      "none; the voice key is used when the provider is the same",
       0, 0, 0u),
     E(SH_VOICE_AI_VOICE, SETTINGS_PAGE_VOICE, SH_KIND_SETTING,
-      "AI voice:",
+      "Voice:",
       NULL,
-      "AI voice:\n\nThe voice the speech provider reads replies in. The "
+      "Voice:\n\nThe voice the provider reads replies in. The "
       "list holds the provider's voices, its default first; you can type "
       "another. For Google and Azure the voice name starts with a locale "
       "(en-GB-..., zh-CN-...) and so chooses the language. ElevenLabs takes a voice "
@@ -752,9 +738,9 @@ static const SettingsHelp k_help[SH_COUNT] = {
       "the provider's default (for Mistral, Mary, British English)",
       0, 0, 0u),
     E(SH_VOICE_AI_MODEL, SETTINGS_PAGE_VOICE, SH_KIND_SETTING,
-      "AI speech model:",
+      "Reading model:",
       NULL,
-      "AI speech model:\n\nThe speech model the provider uses. Empty means "
+      "Reading model:\n\nThe model the provider reads with. Empty means "
       "the provider's default. Custom needs one, such as the model name your "
       "server lists. Hidden where the voice name already chooses the model."
       "\nDefault: the provider's default.",
@@ -766,55 +752,59 @@ static const SettingsHelp k_help[SH_COUNT] = {
       "Accent and style:\n\nFor Custom, OpenAI and Gemini, what you type here "
       "is sent as instructions, for example a calm British accent. OpenAI reads "
       "it only with its gpt- models (such as gpt-4o-mini-tts) and not with "
-      "tts-1. Greyed for other providers. Leave it empty to send none."
+      "tts-1. Shown only for those three. Leave it empty to send none."
       "\nDefault: none.",
       "none",
       0, 0, 0u),
     E(SH_VOICE_PLAY_SAMPLE, SETTINGS_PAGE_VOICE, SH_KIND_ACTION,
-      "Play sample",
+      "Play",
       NULL,
-      "Play sample\n\nSpeaks a short sentence with the chosen speech and "
-      "voice, using the values on this page before you press Save. It sends "
-      "that sentence to the speech provider when AI speech is chosen.",
-      NULL,
-      0, 0, 0u),
-    E(SH_VOICE_AI_MODEL_REFRESH, SETTINGS_PAGE_VOICE, SH_KIND_ACTION,
-      "Refresh speech models",
-      NULL,
-      "Refresh speech models\n\nAsks the speech provider for its model and voice lists "
-      "with the key above and fills both lists. The same call checks the key: the "
-      "line under the model shows whether it works. The value now in each box is "
-      "kept. Greyed until voice is saved on, and where the provider publishes no "
-      "model list (Azure, Google, MiniMax). Nothing is saved until you press Save.",
+      "Play\n\nSpeaks a short sentence in the Windows voice chosen beside it, "
+      "using the values on this page before you press Save. Nothing is sent "
+      "over the network.",
       NULL,
       0, 0, 0u),
-    E(SH_VOICE_AI_VOICE_REFRESH, SETTINGS_PAGE_VOICE, SH_KIND_ACTION,
-      "Refresh voices",
+    E(SH_VOICE_STT_CHECK, SETTINGS_PAGE_VOICE, SH_KIND_ACTION,
+      "Check",
       NULL,
-      "Refresh voices\n\nAsks the speech provider for its model and voice lists "
-      "with the key above and fills both lists. The same call checks the key: the "
-      "line under the model shows whether it works. The value now in each box is "
-      "kept; for ElevenLabs a voice shows as its name and id, and only the id is "
-      "saved. Greyed until voice is saved on, and where the provider publishes no "
-      "voice list (OpenAI, Qwen, Custom).",
+      "Check\n\nAsks the provider whether it accepts the key, and fills the "
+      "model and voice lists with what it offers; the line below says what it "
+      "found. The values now in the boxes are kept. Greyed until voice is saved "
+      "on. Nothing is saved until you press Save.",
       NULL,
       0, 0, 0u),
-    E(SH_VOICE_STT_MODEL_REFRESH, SETTINGS_PAGE_VOICE, SH_KIND_ACTION,
-      "Refresh speech-to-text models",
+    E(SH_VOICE_TTS_CHECK, SETTINGS_PAGE_VOICE, SH_KIND_ACTION,
+      "Check",
       NULL,
-      "Refresh speech-to-text models\n\nAsks the speech-to-text provider for its "
-      "model list with the key above and fills the Model and Live model lists. The "
-      "same call checks the key: the line under the Live model shows whether it "
-      "works. The value now in each box is kept. Greyed until voice is saved on.",
+      "Check\n\nAsks the provider that reads replies whether it accepts the key, "
+      "and fills its voice and model lists where it publishes them; the line "
+      "below says what it found. Greyed until voice is saved on, and where the "
+      "provider publishes no list.",
       NULL,
       0, 0, 0u),
-    E(SH_VOICE_STT_LIVE_REFRESH, SETTINGS_PAGE_VOICE, SH_KIND_ACTION,
-      "Refresh live models",
+    E(SH_VOICE_PLAY_AI_VOICE, SETTINGS_PAGE_VOICE, SH_KIND_ACTION,
+      "Play",
       NULL,
-      "Refresh live models\n\nAsks the speech-to-text provider for its model list "
-      "with the key above and fills the Model and Live model lists. The same call "
-      "checks the key: the line under the Live model shows whether it works. The "
-      "value now in each box is kept. Greyed until voice is saved on.",
+      "Play\n\nSpeaks a short sentence in the voice chosen beside it, using the "
+      "values on this page before you press Save. It sends that sentence to the "
+      "provider that reads replies.",
+      NULL,
+      0, 0, 0u),
+    E(SH_VOICE_DIFFERENT, SETTINGS_PAGE_VOICE, SH_KIND_ACTION,
+      "Use a different provider to read aloud",
+      NULL,
+      "Use a different provider to read aloud\n\nTick it to have the Windows "
+      "voice or another provider read replies. Unticked, the provider above "
+      "does it. A provider that cannot read aloud leaves reading to the Windows "
+      "voice while this is unticked.",
+      NULL,
+      0, 0, 0u),
+    E(SH_VOICE_ADVANCED, SETTINGS_PAGE_VOICE, SH_KIND_ACTION,
+      "Show advanced settings",
+      NULL,
+      "Show advanced settings\n\nShows the language, how the talk key works, the "
+      "microphone gain, the model names and the reading settings. It only "
+      "changes what this page shows and is not saved.",
       NULL,
       0, 0, 0u),
 
@@ -1087,33 +1077,14 @@ static const char *const k_short[SH_COUNT] = {
     [SH_AI_TOOL_TIMEOUT] = "15 to 3,600 seconds; 0 waits until you answer",
     [SH_AI_TOOL_ROUNDS] = "1 to 20 auto-approved fetches or searches in a row; a message resets",
     [SH_AI_SETTINGS_TOOL] = "Changes that let it do more always ask you first",
-    [SH_VOICE_ENABLE] = "Needs the AI assistant; audio is sent only for a recording you start",
-    [SH_VOICE_STT_USE_AI] = "Sends your recording to the assistant's provider with its key",
-    [SH_VOICE_STT_PROVIDER] = "Changing it refills the Model list",
-    [SH_VOICE_STT_KEY] = "Stored encrypted for your Windows user and sent only to this provider",
-    [SH_VOICE_STT_URL] = "A base URL such as https://host/v1, not a full endpoint",
-    [SH_VOICE_STT_MODEL] = "Leave empty to use the provider's default model",
-    [SH_VOICE_STT_LIVE_MODEL] = "The model for live text as you speak; empty uses the provider's default",
-    [SH_VOICE_LANGUAGE] = "Auto-detect is weakest on short commands",
+    [SH_VOICE_ENABLE] = "Records only when you start it",
+    [SH_VOICE_STT_URL] = "Such as https://host/v1",
     [SH_VOICE_LANGUAGE_OTHER] = "A two-letter ISO 639-1 code such as cy, or the English name",
-    [SH_VOICE_DEVICE] = "Windows default follows Windows; the list fills once voice is saved on",
-    [SH_VOICE_MIC_GAIN] = "-12 to 30 dB, in Nutshell only; aim for Good on the meter",
-    [SH_VOICE_PTT_KEY] = "Choose Other to type a key name such as F7 or Pause",
+    [SH_VOICE_MIC_GAIN] = "-12 to 30 dB; aim for Good on the meter",
     [SH_VOICE_PTT_KEY_OTHER] = "F1 to F24 (not F10 or F11), Pause, Scroll Lock or Insert",
-    [SH_VOICE_PTT_MODE] = "Toggle records from one press to the next; Hold records while held",
-    [SH_VOICE_MIC_DELAY] = "0 to 400 ms the key is held before the microphone opens",
-    [SH_VOICE_AUTO_SEND] = "When off, your words wait in the message box for you to send",
-    [SH_VOICE_MODE] = "Dictation fills the message box; Conversation sends each turn itself",
-    [SH_VOICE_PAUSE] = "0.5 to 3 seconds of silence before sending in Conversation mode",
-    [SH_VOICE_MUTE_SPEAKING] = "Stops the assistant's own voice from interrupting it",
-    [SH_VOICE_SPEECH] = "AI speech sends each reply's text to the speech provider",
-    [SH_VOICE_TTS_PROVIDER] = "Each provider needs its own account and key",
-    [SH_VOICE_TTS_URL] = "The reply text and the speech key go to this server",
-    [SH_VOICE_TTS_BASE] = "Reply text and the speech key go here; change it for a region or proxy",
-    [SH_VOICE_TTS_KEY] = "Kept encrypted for your Windows user, for this provider only",
-    [SH_VOICE_AI_VOICE] = "Type a name or ID not in the list; ElevenLabs takes an ID, not a name",
-    [SH_VOICE_AI_MODEL] = "Empty means the provider's default; Custom needs one",
-    [SH_VOICE_AI_STYLE] = "Sent as instructions, for example a calm British accent",
+    [SH_VOICE_MIC_DELAY] = "0 to 400 ms",
+    [SH_VOICE_TTS_URL] = "Such as https://host/v1",
+    [SH_VOICE_TTS_BASE] = "Change it for a region or proxy",
     [SH_AI_WEB_FETCH] = "Can send session text to any site; asks unless Auto-approve allows it",
     [SH_AI_SEARCH] = "None removes the web_search tool",
     [SH_AI_SEARCH_URL] = "The search words are added as q=; the query can still reach DuckDuckGo",

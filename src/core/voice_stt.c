@@ -87,11 +87,9 @@ int voice_base_url_normalise(const char *in, char *out, size_t cap)
 }
 
 #define CUSTOM_CHAT_REASON \
-    "Set a separate voice provider: the custom chat URL has no /chat/completions to derive from"
+    "Choose another voice provider: the assistant's server address does not end in /chat/completions"
 
-/* The base a custom chat URL derives from: it minus "/chat/completions", normalised
- * (http/https, a host). Returns 0 when the URL is not usable. */
-static int custom_chat_base(const char *chat_url, char *base, size_t cap)
+int voice_stt_chat_base(const char *chat_url, char *base, size_t cap)
 {
     char buf[512];
     size_t n;
@@ -105,17 +103,17 @@ static int custom_chat_base(const char *chat_url, char *base, size_t cap)
 const char *voice_stt_use_ai_reason(const char *chat_provider, const char *chat_custom_url)
 {
     if (!chat_provider) chat_provider = "";
-    if (strcmp(chat_provider, "anthropic") == 0) return "Anthropic has no speech-to-text API";
-    if (strcmp(chat_provider, "deepseek") == 0) return "DeepSeek has no speech-to-text API";
-    if (strcmp(chat_provider, "moonshot") == 0) return "Moonshot has no speech-to-text API";
+    if (strcmp(chat_provider, "anthropic") == 0) return "Anthropic has no voice service";
+    if (strcmp(chat_provider, "deepseek") == 0) return "DeepSeek has no voice service";
+    if (strcmp(chat_provider, "moonshot") == 0) return "Moonshot has no voice service";
     if (strcmp(chat_provider, "custom") == 0) {
         char base[512];
-        if (!custom_chat_base(chat_custom_url, base, sizeof base)) return CUSTOM_CHAT_REASON;
+        if (!voice_stt_chat_base(chat_custom_url, base, sizeof base)) return CUSTOM_CHAT_REASON;
         return NULL;
     }
     if (strcmp(chat_provider, "openai") == 0 || strcmp(chat_provider, "gemini") == 0)
         return NULL;
-    return "Choose an AI provider that has a speech-to-text API";
+    return "The AI assistant's provider has no voice service";
 }
 
 static void put_err(char *err, size_t cap, const char *msg)
@@ -169,23 +167,36 @@ const char *voice_stt_prompt(const SttTarget *t)
     return voice_lang_spelling_hint(t->language);
 }
 
+VoiceSttSource voice_stt_source(const Settings *s)
+{
+    if (!s) return VSTT_OWN;
+    if (!voice_stt_use_ai_reason(s->ai_provider, s->ai_custom_url))
+        return s->voice_stt_use_ai ? VSTT_ASSISTANT : VSTT_OWN;
+    return voice_stt_provider_set_up(s) ? VSTT_OWN : VSTT_UNSET;
+}
+
+int voice_stt_by_assistant(const Settings *s)
+{
+    return s && s->voice_stt_use_ai && voice_stt_source(s) != VSTT_OWN;
+}
+
 int voice_stt_resolve(const Settings *s, SttTarget *t, char *err, size_t cap)
 {
     if (!s || !t) return 0;
     memset(t, 0, sizeof *t);
-    if (s->voice_stt_use_ai) {
+    if (voice_stt_by_assistant(s)) {
         const char *why = voice_stt_use_ai_reason(s->ai_provider, s->ai_custom_url);
         if (why) { put_err(err, cap, why); return 0; }
         const SttProvider *p = voice_stt_provider_find(s->ai_provider);
         if (!p) p = voice_stt_provider_find("custom");
         if (strcmp(p->id, "custom") == 0) {
             char buf[512];
-            if (!custom_chat_base(s->ai_custom_url, buf, sizeof buf)) {
+            if (!voice_stt_chat_base(s->ai_custom_url, buf, sizeof buf)) {
                 put_err(err, cap, CUSTOM_CHAT_REASON);
                 return 0;
             }
             if (snprintf(t->url, sizeof t->url, "%s/audio/transcriptions", buf) >= (int)sizeof t->url) {
-                put_err(err, cap, "The custom chat URL is too long");
+                put_err(err, cap, "The assistant's server address is too long");
                 return 0;
             }
         } else if (p->shape == STT_SHAPE_GEMINI_CHAT) {
@@ -198,11 +209,11 @@ int voice_stt_resolve(const Settings *s, SttTarget *t, char *err, size_t cap)
         return 1;
     }
     const SttProvider *p = voice_stt_provider_find(s->voice_stt_provider);
-    if (!p) { put_err(err, cap, "Choose a speech-to-text provider"); return 0; }
+    if (!p) { put_err(err, cap, "Choose a voice provider in Settings > Voice."); return 0; }
     char base[512];
     if (strcmp(p->id, "custom") == 0) {
         if (!voice_base_url_normalise(s->voice_stt_url, base, sizeof base)) {
-            put_err(err, cap, "Enter a base URL for the custom voice provider");
+            put_err(err, cap, "Enter the server address in Settings > Voice.");
             return 0;
         }
     } else {
@@ -211,12 +222,58 @@ int voice_stt_resolve(const Settings *s, SttTarget *t, char *err, size_t cap)
     const char *tail = p->shape == STT_SHAPE_GEMINI_CHAT ? "/chat/completions"
                                                           : "/audio/transcriptions";
     if (snprintf(t->url, sizeof t->url, "%s%s", base, tail) >= (int)sizeof t->url) {
-        put_err(err, cap, "The voice provider URL is too long");
+        put_err(err, cap, "The voice server address is too long");
         return 0;
     }
     fill_common(s, t, p, p->models[0]);
     t->key_from_chat = 0;
     return 1;
+}
+
+const char *voice_stt_key(const Settings *s, const SttTarget *t)
+{
+    if (!s || !t) return "";
+    if (t->key_from_chat) return s->ai_api_key;
+    const char *bound = s->stt_api_key_for[0] ? s->stt_api_key_for : s->voice_stt_provider;
+    return strcmp(bound, t->provider) == 0 ? s->stt_api_key : "";
+}
+
+int voice_stt_provider_set_up(const Settings *s)
+{
+    if (!s) return 0;
+    SttTarget openai;
+    memset(&openai, 0, sizeof openai);
+    snprintf(openai.provider, sizeof openai.provider, "openai");
+    return (s->voice_stt_provider[0] && strcmp(s->voice_stt_provider, "openai") != 0) ||
+           voice_stt_key(s, &openai)[0] ||
+           s->stt_api_key_enc_preserved[0];
+}
+
+void voice_stt_no_key_msg(const Settings *s, char *err, size_t cap)
+{
+    if (!s || !err || !cap) return;
+    const char *id = s->voice_stt_provider;
+    if (voice_stt_source(s) == VSTT_UNSET) id = VOICE_STT_PAGE_DEFAULT;
+    const SttProvider *p = voice_stt_provider_find(id);
+    snprintf(err, cap, "Enter an API key for %s in Settings > Voice.", p ? p->label : id);
+}
+
+int voice_stt_ready(const Settings *s, SttTarget *t, char *err, size_t cap)
+{
+    /* The page shows its own default provider for such an assistant: ask for that key. */
+    if (s && t && voice_stt_source(s) == VSTT_UNSET) {
+        memset(t, 0, sizeof *t);
+        voice_stt_no_key_msg(s, err, cap);
+        return 0;
+    }
+    if (!voice_stt_resolve(s, t, err, cap)) return 0;
+    if (voice_stt_key(s, t)[0] || strcmp(t->provider, "custom") == 0) return 1;
+    if (t->key_from_chat) {
+        put_err(err, cap, "Enter the AI assistant's API key in Settings > Provider.");
+    } else {
+        voice_stt_no_key_msg(s, err, cap);
+    }
+    return 0;
 }
 
 /* ---- request bodies ---- */
@@ -420,7 +477,7 @@ int voice_stt_parse(SttShape shape, const char *body, size_t len,
                     char *out, size_t cap, char *err, size_t errcap)
 {
     if (out && cap) out[0] = '\0';
-    if (!body || !out || cap == 0) { put_err(err, errcap, "Empty speech-to-text response"); return 0; }
+    if (!body || !out || cap == 0) { put_err(err, errcap, "The voice provider's reply was empty"); return 0; }
     JsonNode *root = json_parse(body);
     if (!root || root->type != JSON_OBJECT) {
         json_free(root);
@@ -444,7 +501,7 @@ int voice_stt_parse(SttShape shape, const char *body, size_t len,
                 return 0;
             }
         }
-        put_err(err, errcap, "The speech-to-text response was not valid JSON");
+        put_err(err, errcap, "The voice provider's reply was not valid JSON");
         return 0;
     }
     const char *text = NULL;
@@ -470,9 +527,9 @@ int voice_stt_parse(SttShape shape, const char *body, size_t len,
         if (e && e->type == JSON_OBJECT) msg = json_obj_str(e, "message");
         else if (e && e->type == JSON_STRING) msg = e->as.str_val;
         if (msg && err && errcap)
-            snprintf(err, errcap, "Speech-to-text error: %s", msg);
+            snprintf(err, errcap, "Transcription error: %s", msg);
         else
-            put_err(err, errcap, "The speech-to-text response had no transcript");
+            put_err(err, errcap, "The voice provider's reply had no transcript");
     }
     json_free(root);
     return rc;
@@ -482,16 +539,16 @@ void voice_stt_http_error(int status, const char *transport_err, char *out, size
 {
     if (!out || cap == 0) return;
     if (status == 401 || status == 403)
-        snprintf(out, cap, "The speech-to-text key was refused (HTTP %d). Check it in Settings > Voice.", status);
+        snprintf(out, cap, "The voice key was refused (HTTP %d). Check it in Settings > Voice.", status);
     else if (status == 404)
-        snprintf(out, cap, "The speech-to-text model or URL was not found (HTTP 404). Check them in Settings > Voice.");
+        snprintf(out, cap, "The voice model or server address was not found (HTTP 404). Check them in Settings > Voice.");
     else if (status == 413)
         snprintf(out, cap, "The recording was too large for the provider.");
     else if (status == 429)
-        snprintf(out, cap, "The speech-to-text provider is rate limiting (HTTP 429). Try again shortly.");
+        snprintf(out, cap, "The voice provider is rate limiting (HTTP 429). Try again shortly.");
     else if (status >= 400)
-        snprintf(out, cap, "Speech-to-text failed (HTTP %d).", status);
+        snprintf(out, cap, "Transcription failed (HTTP %d).", status);
     else
-        snprintf(out, cap, "Speech-to-text could not connect: %s",
+        snprintf(out, cap, "Voice could not connect: %s",
                  transport_err && transport_err[0] ? transport_err : "unknown error");
 }

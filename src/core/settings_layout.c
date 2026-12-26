@@ -219,7 +219,7 @@ void settings_layout_regions(int client_w, int client_h,
  * form_ctrl_h tall and centred in the form_field_h pitch. */
 
 static void row_place(const SettingsMetrics *m, int label_w, int usable_w, int top,
-                      const SettingsRowSpec *spec, SettingsRowGeom *g)
+                      const SettingsRowSpec *spec, int keep_extra, SettingsRowGeom *g)
 {
     int vpad = (m->form_field_h - m->form_ctrl_h) / 2;
     if (vpad < 0) vpad = 0;
@@ -274,7 +274,7 @@ static void row_place(const SettingsMetrics *m, int label_w, int usable_w, int t
     if (spec->extra_w > 0) {
         int new_w = g->ctrl.w - we - gap_e;
         if (new_w < 0) new_w = 0;
-        if (own >= 0 && new_w < own) {
+        if (own >= 0 && new_w < own && !keep_extra) {
             /* Cut to the page: the companion gives way, the control keeps
              * its width while the row has room for it. */
             int room_e = g->ctrl.w - own - gap_e;
@@ -457,7 +457,7 @@ void settings_page_row_geom(const SettingsMetrics *m, const SettingsPageRow *row
         case SROW_WIDE: {
             SettingsRowSpec spec = r->spec;
             if (r->kind == SROW_WIDE) spec.full_w = 1;
-            row_place(m, label_w, usable_w, top, &spec, g);
+            row_place(m, label_w, usable_w, top, &spec, (r->flags & SROW_F_BUTTON) != 0, g);
             if (lines > 1) g->ctrl.h = lines * m->form_ctrl_h;
             if (r->kind == SROW_CHECK) {
                 g->ctrl.y = top;

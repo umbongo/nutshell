@@ -349,7 +349,10 @@ const char *voice_ais_key(const Settings *s, const VoiceAisTarget *t)
     if (!s || !t) return "";
     switch (t->key_from) {
     case VAIS_KEY_CHAT: return s->ai_api_key;
-    case VAIS_KEY_STT: return s->stt_api_key;
+    case VAIS_KEY_STT: {
+        SttTarget st;
+        return voice_stt_resolve(s, &st, NULL, 0) ? voice_stt_key(s, &st) : "";
+    }
     default: break;
     }
     char b[CFG_STR_MAX];
@@ -361,14 +364,6 @@ const char *voice_ais_key(const Settings *s, const VoiceAisTarget *t)
 int voice_ais_key_still_bound(const char *typed_for, const char *now)
 {
     return typed_for && now && strcmp(typed_for, now) == 0;
-}
-
-int voice_ais_key_save_decision(int *touched, const char *typed_for, const char *now)
-{
-    if (!touched || !*touched) return 0;
-    if (voice_ais_key_still_bound(typed_for, now)) return 1;
-    *touched = 0;
-    return 0;
 }
 
 /* 1 to 63 of [A-Za-z0-9_-]: an ElevenLabs voice ID goes into the URL path. */
@@ -399,26 +394,26 @@ int voice_ais_resolve(const Settings *s, VoiceAisTarget *t, char *err, size_t ca
     if (!s || !t) return 0;
     memset(t, 0, sizeof *t);
     const VoiceAisProvider *p = voice_ais_provider_find(s->voice_tts_provider);
-    if (!p) { put_err(err, cap, "The speech provider is not known"); return 0; }
+    if (!p) { put_err(err, cap, "The read-aloud provider is not known"); return 0; }
     snprintf(t->provider, sizeof t->provider, "%s", p->id);
     t->shape = p->shape;
     int custom = strcmp(p->id, "custom") == 0;
     if (custom) {
         char base[512];
-        if (blank(s->voice_tts_url)) { put_err(err, cap, "Enter the Custom server URL"); return 0; }
+        if (blank(s->voice_tts_url)) { put_err(err, cap, "Enter the reading server address"); return 0; }
         if (!voice_base_url_normalise(s->voice_tts_url, base, sizeof base) ||
             base_unreadable(base) ||
             snprintf(t->url, sizeof t->url, "%s" SPEECH_SUFFIX, base) >= (int)sizeof t->url) {
-            put_err(err, cap, "The speech Base URL is not valid");
+            put_err(err, cap, "The reading server address is not valid");
             return 0;
         }
         url_host(base, t->host, sizeof t->host);
         if (binding_too_long(s)) {
-            put_err(err, cap, "The speech Base URL is too long");
+            put_err(err, cap, "The reading server address is too long");
             return 0;
         }
         if (s->voice_ai_tts_model[0] == '\0') {
-            put_err(err, cap, "Enter the speech model your server uses");
+            put_err(err, cap, "Enter the reading model your server uses");
             return 0;
         }
         if (s->voice_ai_voice[0] == '\0') {
@@ -436,12 +431,12 @@ int voice_ais_resolve(const Settings *s, VoiceAisTarget *t, char *err, size_t ca
         if (!voice_ais_base_normalise(builtin_base(s, p), p->suffix, 0, base, sizeof base) ||
             base_unreadable(base) ||
             strlen(base) + strlen(p->suffix) >= sizeof t->url) {
-            put_err(err, cap, "The speech Base URL is not valid");
+            put_err(err, cap, "The reading server address is not valid");
             return 0;
         }
         url_host(base, t->host, sizeof t->host);
         if (binding_too_long(s)) {
-            put_err(err, cap, "The speech Base URL is too long");
+            put_err(err, cap, "The reading server address is too long");
             return 0;
         }
         /* a provider without a model row (Azure) has no model, whatever the setting holds */
@@ -461,7 +456,7 @@ int voice_ais_resolve(const Settings *s, VoiceAisTarget *t, char *err, size_t ca
                 size_t head = (size_t)(ph - p->suffix);
                 if (snprintf(t->url, sizeof t->url, "%s%.*s%s%s", base, (int)head, p->suffix,
                              t->voice, ph + 7) >= (int)sizeof t->url) {
-                    put_err(err, cap, "The speech Base URL is not valid");
+                    put_err(err, cap, "The reading server address is not valid");
                     return 0;
                 }
             } else {
@@ -490,8 +485,10 @@ int voice_ais_resolve(const Settings *s, VoiceAisTarget *t, char *err, size_t ca
     t->key_from = (VoiceAisKey)voice_ais_key_shared(s);
     if (p->needs_key && voice_ais_key(s, t)[0] == '\0') {
         /* A shared key is the speech-to-text one; the speech key row is hidden then (R13). */
-        put_err(err, cap, t->key_from == VAIS_KEY_OWN ? "Enter a speech API key"
-                                                      : "Enter a speech-to-text API key");
+        if (t->key_from == VAIS_KEY_STT) voice_stt_no_key_msg(s, err, cap);
+        else put_err(err, cap, t->key_from == VAIS_KEY_CHAT
+                                   ? "Enter the AI assistant's API key in Settings > Provider."
+                                   : "Enter an API key for reading replies aloud");
         return 0;
     }
     return 1;
@@ -556,43 +553,43 @@ void voice_ais_failure_reason_for(const char *provider, long hr, const char *res
     if (voice_ais_hr_code(hr) >= 0) {
         const char *what = hr <= -300000L ? "could not answer"
                          : hr <= -200000L ? "refused the request" : "refused the key";
-        snprintf(out, cap, "the speech provider %s (code %ld)", what, voice_ais_hr_code(hr));
+        snprintf(out, cap, "the read-aloud provider %s (code %ld)", what, voice_ais_hr_code(hr));
         return;
     }
     switch (hr) {
     case 401:
     case 403:
-        snprintf(out, cap, "the speech provider refused the key (HTTP %ld)", hr);
+        snprintf(out, cap, "the read-aloud provider refused the key (HTTP %ld)", hr);
         break;
     case 404:
-        snprintf(out, cap, "the speech model or voice was not found (HTTP 404)");
+        snprintf(out, cap, "the reading model or voice was not found (HTTP 404)");
         break;
     case 400:
     case 422:
-        snprintf(out, cap, "the speech provider refused the request (HTTP %ld)", hr);
+        snprintf(out, cap, "the read-aloud provider refused the request (HTTP %ld)", hr);
         break;
     case VOICE_AIS_HR_FORMAT:
         snprintf(out, cap, "unsupported audio format");
         break;
     case VOICE_AIS_HR_RESOLVE:
         snprintf(out, cap, "%s", resolve_err && resolve_err[0] ? resolve_err
-                                                               : "the speech settings cannot be used");
+                                                               : "the read-aloud settings cannot be used");
         break;
     case VOICE_AIS_HR_NET:
-        snprintf(out, cap, "the speech provider could not be reached");
+        snprintf(out, cap, "the read-aloud provider could not be reached");
         break;
     case VOICE_AIS_HR_DEVICE:
         snprintf(out, cap, "the audio device was lost");
         break;
     case VOICE_AIS_HR_STREAM:
-        snprintf(out, cap, "the speech stream was broken");
+        snprintf(out, cap, "the audio stream was broken");
         break;
     default:
         if (hr >= 300 && hr <= 399) {
-            snprintf(out, cap, "the server redirected the request (HTTP %ld): check the Base URL", hr);
+            snprintf(out, cap, "the server redirected the request (HTTP %ld): check the server address", hr);
         }
-        else if (hr > 0) snprintf(out, cap, "the speech provider returned HTTP %ld", hr);
-        else snprintf(out, cap, "the speech request failed");
+        else if (hr > 0) snprintf(out, cap, "the read-aloud provider returned HTTP %ld", hr);
+        else snprintf(out, cap, "the read-aloud request failed");
         break;
     }
 }

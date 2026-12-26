@@ -147,19 +147,6 @@ int voice_list_ask_stt(const Settings *s, const SttTarget *t, VoiceListAsk *a)
     return 1;
 }
 
-int voice_list_stt_key_ok(const SttTarget *t, const char *key)
-{
-    if (!t) return 0;
-    if (key && key[0]) return 1;
-    return strcmp(t->provider, "custom") == 0;
-}
-
-const char *voice_list_stt_key_msg(const SttTarget *t)
-{
-    return (t && t->key_from_chat) ? "Enter the AI assistant's API key."
-                                   : "Enter a speech-to-text API key.";
-}
-
 /* ---- the request ---- */
 
 typedef struct {
@@ -875,6 +862,34 @@ size_t voice_list_finish(const VoiceListAsk *a, VoiceListRow row, const VoiceLis
 
 /* ---- the combo's strings ---- */
 
+/* The one "name, then id" form of the voice list; voice_list_value() undoes it. */
+static void shown_with_name(const char *name, const char *id, char *out, size_t cap)
+{
+    (void)snprintf(out, cap, "%s \xC2\xB7 %s", name, id);
+}
+
+/* The built-in voices whose id says nothing: the names stated in the docs
+ * (specs 2026-11-24 voice live conversation and 2026-12-05 TTS providers). */
+void voice_list_seed_shown(const char *provider, const char *id, char *out, size_t cap)
+{
+    static const struct { const char *provider, *id, *name; } k[] = {
+        { "mistral", "voice_1787", "Mary, English (UK)" },
+        { "mistral", "voice_1786", "Sky, English (UK)" },
+        { "mistral", "voice_590", "Harriet, English (UK)" },
+        { "mistral", "gb_jane_neutral", "Jane, English (UK)" },
+        { "elevenlabs", "6WwXjDDEMyNmFG95zycZ", "Eldrin, British" },
+        { "elevenlabs", "WQP7cQUF5aAS6Axh5yaa", "Elara" },
+        { "elevenlabs", "BFd5oBc2DDna33pSi4Gf", "Alicia" },
+    };
+    if (!out || !cap) return;
+    for (size_t i = 0; provider && id && i < sizeof k / sizeof k[0]; i++)
+        if (strcmp(k[i].provider, provider) == 0 && strcmp(k[i].id, id) == 0) {
+            shown_with_name(k[i].name, id, out, cap);
+            return;
+        }
+    (void)snprintf(out, cap, "%s", id ? id : "");
+}
+
 static int put_str(char *buf, size_t cap, size_t *pos, const char *s)
 {
     size_t n = strlen(s);
@@ -893,15 +908,23 @@ size_t voice_list_merge(const VoiceListAsk *a, VoiceListRow row, const VoiceList
     int silicon_voice = a && row == VL_ROW_TTS_VOICE && strcmp(a->provider, "siliconflow") == 0;
     int eleven_voice = a && row == VL_ROW_TTS_VOICE && strcmp(a->provider, "elevenlabs") == 0;
     if ((!fetched || silicon_voice) && seeds)
-        for (const char *const *s = seeds; *s; s++)
-            if (put_str(buf, cap, &pos, *s)) count++;
+        for (const char *const *s = seeds; *s; s++) {
+            char shown[CFG_STR_MAX + 80];
+            if (a && row == VL_ROW_TTS_VOICE)
+                voice_list_seed_shown(a->provider, *s, shown, sizeof shown);
+            else
+                snprintf(shown, sizeof shown, "%s", *s);
+            if (put_str(buf, cap, &pos, shown)) count++;
+        }
     if (!fetched) return count;
     for (size_t i = 0; i < l->n; i++) {
         const VoiceListEntry *e = &l->e[i];
         if (silicon_voice && seeds && str_in(e->id, seeds)) continue;
         char shown[CFG_STR_MAX + 80];
         if (eleven_voice && e->name[0])
-            snprintf(shown, sizeof shown, "%s \xC2\xB7 %s", e->name, e->id);
+            shown_with_name(e->name, e->id, shown, sizeof shown);
+        else if (a && row == VL_ROW_TTS_VOICE)
+            voice_list_seed_shown(a->provider, e->id, shown, sizeof shown);
         else
             snprintf(shown, sizeof shown, "%s", e->id);
         if (put_str(buf, cap, &pos, shown)) count++;
@@ -1088,7 +1111,7 @@ void voice_list_status(const VoiceListAsk *a, const VoiceListResult res[VL_ROW_C
                 if (rows[i] == VL_ROW_TTS_MODEL) snprintf(tmp, sizeof tmp, "%lu model%s", n, plural(n));
                 else if (rows[i] == VL_ROW_TTS_VOICE) snprintf(tmp, sizeof tmp, "%lu voice%s", n, plural(n));
                 else if (rows[i] == VL_ROW_STT_MODEL)
-                    snprintf(tmp, sizeof tmp, "%lu speech-to-text model%s", n, plural(n));
+                    snprintf(tmp, sizeof tmp, "%lu voice model%s", n, plural(n));
                 else snprintf(tmp, sizeof tmp, "%lu live", n);
                 if (!first) cat(t, sizeof t, ", ");
                 cat(t, sizeof t, tmp);
@@ -1127,14 +1150,14 @@ void voice_list_status(const VoiceListAsk *a, const VoiceListResult res[VL_ROW_C
             cat(t, sizeof t, " The key could not be checked.");
             break;
         case VLR_NOLIST:
-            snprintf(tmp, sizeof tmp, "No list at this Base URL (HTTP %d); the key could not be checked.", r->status);
+            snprintf(tmp, sizeof tmp, "No list at this server address (HTTP %d); the key could not be checked.", r->status);
             cat(t, sizeof t, tmp);
-            if (speech) cat(t, sizeof t, " Play sample checks it.");
+            if (speech) cat(t, sizeof t, " Play checks it.");
             break;
         case VLR_BUSY:
             cat(t, sizeof t, "The provider is busy (");
             cat(t, sizeof t, cause(r, tmp, sizeof tmp));
-            cat(t, sizeof t, "); try \xE2\x86\xBB again.");
+            cat(t, sizeof t, "); press Check again.");
             break;
         case VLR_BADKEY:                                           /* nothing was sent */
             cat(t, sizeof t, "That key has a character a header cannot hold; check it.");
@@ -1152,3 +1175,4 @@ void voice_list_status(const VoiceListAsk *a, const VoiceListResult res[VL_ROW_C
     }
     snprintf(out, cap, "%s", t);
 }
+

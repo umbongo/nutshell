@@ -1050,21 +1050,6 @@ int test_vlist_classify(void)
     r = cls("gemini", 0, 400, "", "{\"error\":{\"code\":400,\"message\":\"API key not valid. Please pass a valid API key.\",\"status\":\"INVALID_ARGUMENT\",\"details\":[{\"@type\":\"type.googleapis.com/google.rpc.ErrorInfo\",\"reason\":\"API_KEY_INVALID\",\"domain\":\"googleapis.com\"}]}}", 0);
     ASSERT_EQ((int)r.o, (int)VLR_KEY);
     ASSERT_STR_EQ(r.detail, "API key not valid. Please pass a valid API key.");
-    {   /* keyless is for Custom only (refresh spec section 5) */
-        SttTarget st;
-        memset(&st, 0, sizeof st);
-        snprintf(st.provider, sizeof st.provider, "%s", "openai");
-        ASSERT_EQ(voice_list_stt_key_ok(&st, ""), 0);
-        ASSERT_EQ(voice_list_stt_key_ok(&st, "sk-x"), 1);
-        snprintf(st.provider, sizeof st.provider, "%s", "custom");
-        ASSERT_EQ(voice_list_stt_key_ok(&st, ""), 1);
-        ASSERT_EQ(voice_list_stt_key_ok(NULL, "k"), 0);
-        st.key_from_chat = 0;
-        ASSERT_STR_EQ(voice_list_stt_key_msg(&st), "Enter a speech-to-text API key.");
-        st.key_from_chat = 1;
-        ASSERT_STR_EQ(voice_list_stt_key_msg(&st), "Enter the AI assistant's API key.");
-        ASSERT_STR_EQ(voice_list_stt_key_msg(NULL), "Enter a speech-to-text API key.");
-    }
     r = cls("gemini", 0, 400, "", "{\"error\":{\"code\":400,\"message\":\"API key not valid.\",\"details\":[{\"@type\":\"x\",\"reason\":\"OTHER\"},{\"reason\":\"API_KEY_INVALID\"}]}}", 0);
     ASSERT_EQ((int)r.o, (int)VLR_KEY);                          /* any details entry */
     r = cls("google", 0, 400, "", "{\"error\":{\"code\":400,\"message\":\"Bad field\",\"details\":[{\"reason\":\"OTHER_REASON\"}]}}", 0);
@@ -1289,13 +1274,13 @@ int test_vlist_status_lines(void)
     ASSERT_STR_EQ(out, "List request refused (code 2013): invalid params. The key could not be checked.");
     res[VL_ROW_TTS_MODEL] = R(VLR_NA, 0, 0, "", -1);
     status_of(&sp, res, out, sizeof out);
-    ASSERT_STR_EQ(out, "The provider is busy (HTTP 503); try \xE2\x86\xBB again.");
+    ASSERT_STR_EQ(out, "The provider is busy (HTTP 503); press Check again.");
     res[VL_ROW_TTS_VOICE] = R(VLR_BUSY, 200, 0, "rate limit", 1002);
     status_of(&sp, res, out, sizeof out);
-    ASSERT_STR_EQ(out, "The provider is busy (code 1002); try \xE2\x86\xBB again.");
+    ASSERT_STR_EQ(out, "The provider is busy (code 1002); press Check again.");
     res[VL_ROW_TTS_VOICE] = R(VLR_NOLIST, 404, 0, "", -1);
     status_of(&sp, res, out, sizeof out);
-    ASSERT_STR_EQ(out, "No list at this Base URL (HTTP 404); the key could not be checked. Play sample checks it.");
+    ASSERT_STR_EQ(out, "No list at this server address (HTTP 404); the key could not be checked. Play checks it.");
     status_of(&st, res, out, sizeof out);                          /* the other block sees none of it */
     ASSERT_STR_EQ(out, "");
     res[VL_ROW_TTS_VOICE] = R(VLR_NET, 0, 0, "timed out", -1);
@@ -1315,21 +1300,21 @@ int test_vlist_status_lines(void)
     res[VL_ROW_STT_MODEL] = R(VLR_OK, 200, 4, "", -1);
     res[VL_ROW_STT_LIVE] = R(VLR_OK, 200, 1, "", -1);
     status_of(&st, res, out, sizeof out);
-    ASSERT_STR_EQ(out, "Key works: 4 speech-to-text models, 1 live.");
+    ASSERT_STR_EQ(out, "Key works: 4 voice models, 1 live.");
     res[VL_ROW_STT_MODEL].count = 1;
     res[VL_ROW_STT_LIVE].count = 2;
     status_of(&st, res, out, sizeof out);
-    ASSERT_STR_EQ(out, "Key works: 1 speech-to-text model, 2 live.");
+    ASSERT_STR_EQ(out, "Key works: 1 voice model, 2 live.");
     res[VL_ROW_STT_LIVE] = R(VLR_NA, 0, 0, "", -1);
     res[VL_ROW_STT_MODEL].count = 2;
     status_of(&st, res, out, sizeof out);
-    ASSERT_STR_EQ(out, "Key works: 2 speech-to-text models.");
+    ASSERT_STR_EQ(out, "Key works: 2 voice models.");
     res[VL_ROW_STT_MODEL].count = 0;
     status_of(&st, res, out, sizeof out);
     ASSERT_STR_EQ(out, "Key works, but the provider listed none that fit; the suggestions stay.");
     res[VL_ROW_STT_MODEL] = R(VLR_NOLIST, 404, 0, "", -1);
     status_of(&st, res, out, sizeof out);
-    ASSERT_STR_EQ(out, "No list at this Base URL (HTTP 404); the key could not be checked.");
+    ASSERT_STR_EQ(out, "No list at this server address (HTTP 404); the key could not be checked.");
     res[VL_ROW_STT_MODEL] = R(VLR_KEY, 401, 0, "bad", -1);
     status_of(&st, res, out, sizeof out);
     ASSERT_STR_EQ(out, "Key refused (HTTP 401): bad.");
@@ -1418,5 +1403,60 @@ int test_vlist_review_fixes(void)
     VoiceListResult r = cls("google", 0, 401, "", "{\"error\":{\"message\":\"x\\u0085y\\u202ez\"}}", 0);
     snprintf(det, sizeof det, "%s", r.detail);
     ASSERT_STR_EQ(det, "xyz");
+    TEST_END();
+}
+
+/* The built-in voices show a name, in the fetched list's "name . id" form. */
+int test_voice_list_seed_shown(void)
+{
+    TEST_BEGIN();
+    static const struct { const char *p, *id, *want; } k[] = {
+        { "mistral", "voice_1787", "Mary, English (UK) \xC2\xB7 voice_1787" },
+        { "mistral", "voice_1786", "Sky, English (UK) \xC2\xB7 voice_1786" },
+        { "mistral", "voice_590", "Harriet, English (UK) \xC2\xB7 voice_590" },
+        { "mistral", "gb_jane_neutral", "Jane, English (UK) \xC2\xB7 gb_jane_neutral" },
+        { "elevenlabs", "6WwXjDDEMyNmFG95zycZ", "Eldrin, British \xC2\xB7 6WwXjDDEMyNmFG95zycZ" },
+        { "elevenlabs", "WQP7cQUF5aAS6Axh5yaa", "Elara \xC2\xB7 WQP7cQUF5aAS6Axh5yaa" },
+        { "elevenlabs", "BFd5oBc2DDna33pSi4Gf", "Alicia \xC2\xB7 BFd5oBc2DDna33pSi4Gf" },
+        { "openai", "voice_1787", "voice_1787" },
+        { "mistral", "other", "other" },
+        { "mistral", "", "" },
+    };
+    char out[200], id[64];
+    for (size_t i = 0; i < sizeof k / sizeof k[0]; i++) {
+        voice_list_seed_shown(k[i].p, k[i].id, out, sizeof out);
+        ASSERT_STR_EQ(out, k[i].want);
+        ASSERT_EQ(voice_list_value(out, id, sizeof id), 1);
+        ASSERT_STR_EQ(id, k[i].id);
+    }
+    /* every Mistral and ElevenLabs seed has a name */
+    static const char *const named[] = { "mistral", "elevenlabs" };
+    for (size_t n = 0; n < 2; n++) {
+        const VoiceAisProvider *p = voice_ais_provider_find(named[n]);
+        for (size_t i = 0; p->voices[i]; i++) {
+            voice_list_seed_shown(p->id, p->voices[i], out, sizeof out);
+            ASSERT_TRUE(strcmp(out, p->voices[i]) != 0);
+        }
+    }
+    /* the combo's strings: seeds, then a fetched list holding one of them */
+    VoiceListAsk a;
+    memset(&a, 0, sizeof a);
+    snprintf(a.provider, sizeof a.provider, "mistral");
+    a.row = VL_ROW_TTS_VOICE;
+    static const char *const seeds[] = { "voice_1787", NULL };
+    char buf[400];
+    ASSERT_EQ(voice_list_merge(&a, VL_ROW_TTS_VOICE, NULL, seeds, buf, sizeof buf), 1);
+    ASSERT_STR_EQ(buf, "Mary, English (UK) \xC2\xB7 voice_1787");
+    VoiceListEntry e[2];
+    memset(e, 0, sizeof e);
+    snprintf(e[0].id, sizeof e[0].id, "voice_1787");
+    snprintf(e[1].id, sizeof e[1].id, "new-one");
+    VoiceList l = { e, 2, 2 };
+    ASSERT_EQ(voice_list_merge(&a, VL_ROW_TTS_VOICE, &l, seeds, buf, sizeof buf), 2);
+    ASSERT_STR_EQ(buf, "Mary, English (UK) \xC2\xB7 voice_1787");
+    ASSERT_STR_EQ(buf + strlen(buf) + 1, "new-one");
+    /* a model row is never renamed */
+    ASSERT_EQ(voice_list_merge(&a, VL_ROW_TTS_MODEL, NULL, seeds, buf, sizeof buf), 1);
+    ASSERT_STR_EQ(buf, "voice_1787");
     TEST_END();
 }

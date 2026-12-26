@@ -45,8 +45,42 @@ typedef struct {
  * untouched. Other providers keep their own whisper-1 and the like. */
 int voice_stt_model_migrate(const char *provider, const char *model, char *out, size_t cap);
 
+/* Whose provider hears, decided here for everything that sends: the assistant's
+ * (use_ai on and it can transcribe), the stored one, or neither (the assistant
+ * cannot transcribe and no provider of the user's own is set up; use_ai does not
+ * matter then, as v1.3.52 stored it off at any save). */
+typedef enum { VSTT_ASSISTANT = 0, VSTT_OWN, VSTT_UNSET } VoiceSttSource;
+VoiceSttSource voice_stt_source(const Settings *s);
+/* 1 when voice_stt_resolve takes the assistant branch: use_ai on, and the source
+ * is not the stored provider. */
+int voice_stt_by_assistant(const Settings *s);
+
 /* 1 and *t filled, or 0 with a user-facing reason in err. */
 int voice_stt_resolve(const Settings *s, SttTarget *t, char *err, size_t cap);
+
+/* The key to send to target t, never NULL: the assistant's when t->key_from_chat,
+ * else stt_api_key only when it is bound to t->provider (an empty binding counts
+ * as bound to voice_stt_provider), else "". Every sender takes its key here. */
+const char *voice_stt_key(const Settings *s, const SttTarget *t);
+
+#define VOICE_STT_PAGE_DEFAULT "mistral"
+
+/* voice_stt_resolve plus a key check, for the start of a recording: a provider
+ * other than Custom with no key is 0 with what to enter. With VSTT_UNSET it asks
+ * for a VOICE_STT_PAGE_DEFAULT key, the provider the Voice page then shows.
+ * t may not be NULL. */
+int voice_stt_ready(const Settings *s, SttTarget *t, char *err, size_t cap);
+
+/* 1 when a voice provider was chosen at some time, not just the untouched default. */
+int voice_stt_provider_set_up(const Settings *s);
+
+/* "Enter an API key for <name> in Settings > Voice.", the provider the Voice page
+ * shows for s: VOICE_STT_PAGE_DEFAULT with VSTT_UNSET, else the stored one. */
+void voice_stt_no_key_msg(const Settings *s, char *err, size_t cap);
+
+/* The base a custom chat URL derives from: it minus "/chat/completions",
+ * normalised. 0 when the URL is not usable. */
+int voice_stt_chat_base(const char *chat_url, char *base, size_t cap);
 
 /* The spelling hint to send as `prompt` for this target, or NULL (the provider
  * does not take a prompt, or the language has no hint). */

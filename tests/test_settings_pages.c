@@ -1,5 +1,6 @@
 #include "test_framework.h"
 #include "settings_pages.h"
+#include "voice_config.h"
 #include "ns_scale.h"
 #include "ns_type.h"
 #include <stdio.h>
@@ -220,6 +221,9 @@ int test_sp_warning_notes_are_flagged(void) {
         { SETTINGS_PAGE_VOICE, SRID_N_VOICE_URL_WARN },
         { SETTINGS_PAGE_VOICE, SRID_N_VOICE_NO_UK },
         { SETTINGS_PAGE_VOICE, SRID_N_VOICE_TTS_WARN },
+        { SETTINGS_PAGE_VOICE, SRID_N_VOICE_BASE_WARN },
+        { SETTINGS_PAGE_VOICE, SRID_N_VOICE_GOES_WARN },
+        { SETTINGS_PAGE_VOICE, SRID_N_VOICE_KEY_MISSING },
         { SETTINGS_PAGE_DEBUG, SRID_N_DBG_CONTENT },
     };
     for (size_t i = 0; i < sizeof(warn) / sizeof(warn[0]); i++) {
@@ -286,16 +290,24 @@ int test_sp_conditions_decide_the_rows(void) {
     ASSERT_EQ(n, base + 3);
     ASSERT_EQ(defs[0]->kind, SROW_TITLE);
 
-    /* Voice: the Live model row or its note, never both */
+    /* Voice: Advanced is only there with its tickbox, and the live text model
+     * only for a provider that has one */
+    n = settings_page_build(SETTINGS_PAGE_VOICE, 0u, rows, defs, CAP);
+    for (int i = 0; i < n; i++) {
+        ASSERT_TRUE(defs[i]->id != SRID_SECT_ADVANCED);
+        ASSERT_TRUE(defs[i]->id != SH_VOICE_STT_MODEL);
+        ASSERT_TRUE(defs[i]->id != SH_VOICE_TTS_PROVIDER);
+    }
     for (int live = 0; live < 2; live++) {
-        n = settings_page_build(SETTINGS_PAGE_VOICE, live ? SPC_V_LIVE : 0u, rows, defs, CAP);
-        int row = 0, note = 0;
+        n = settings_page_build(SETTINGS_PAGE_VOICE,
+                                SPC_V_ADVANCED | (live ? SPC_V_LIVE : 0u), rows, defs, CAP);
+        int row = 0, sect = 0;
         for (int i = 0; i < n; i++) {
             if (defs[i]->id == SH_VOICE_STT_LIVE_MODEL) row++;
-            if (defs[i]->id == SRID_N_VOICE_LIVE) note++;
+            if (defs[i]->id == SRID_SECT_ADVANCED) sect++;
         }
         ASSERT_EQ(row, live);
-        ASSERT_EQ(note, 1 - live);
+        ASSERT_EQ(sect, 1);
     }
     TEST_END();
 }
@@ -593,5 +605,113 @@ int test_sp_build_is_safe_with_bad_arguments(void) {
     ASSERT_EQ(settings_page_stretch_index(NULL, 3), -1);
     ASSERT_EQ(settings_row_shown(NULL, 0u), 0);
     ASSERT_EQ(settings_page_conds(SETTINGS_PAGE_NONE), 0u);
+    TEST_END();
+}
+
+/* Where the row with this id comes in the page built for `conds`, or -1. */
+static int voice_at(unsigned conds, int id)
+{
+    const SettingsRowDef *defs[CAP];
+    int n = settings_page_build(SETTINGS_PAGE_VOICE, conds, NULL, defs, CAP);
+    for (int i = 0; i < n; i++)
+        if (defs[i]->id == id) return i;
+    return -1;
+}
+
+/* The page's rows for a state, through the same two steps the dialog takes. */
+static unsigned voice_conds(const VoicePageState *in)
+{
+    VoicePageRows r;
+    voice_page_rows(in, &r);
+    return settings_voice_conds(&r, in->advanced, 0, 0, 0);
+}
+
+int test_sp_voice_rows_follow_the_page_state(void)
+{
+    TEST_BEGIN();
+    VoicePageState in;
+    memset(&in, 0, sizeof in);
+    in.voice = in.assistant = in.has_key = 1;
+    in.provider = "mistral";
+    unsigned c = voice_conds(&in);
+    ASSERT_TRUE(voice_at(c, SH_VOICE_ENABLE) < voice_at(c, SH_VOICE_STT_PROVIDER));
+    ASSERT_TRUE(voice_at(c, SH_VOICE_STT_PROVIDER) < voice_at(c, SH_VOICE_STT_KEY));
+    ASSERT_TRUE(voice_at(c, SH_VOICE_STT_KEY) < voice_at(c, SH_VOICE_DIFFERENT));
+    ASSERT_TRUE(voice_at(c, SH_VOICE_DIFFERENT) < voice_at(c, SH_VOICE_AI_VOICE));
+    ASSERT_EQ(voice_at(c, SH_VOICE_WIN_VOICE), -1);
+    ASSERT_EQ(voice_at(c, SH_VOICE_STT_URL), -1);
+    ASSERT_EQ(voice_at(c, SH_VOICE_TTS_KEY), -1);
+    ASSERT_TRUE(voice_at(c, SH_VOICE_MODE) < voice_at(c, SH_VOICE_PTT_KEY));
+    ASSERT_TRUE(voice_at(c, SH_VOICE_PTT_KEY) < voice_at(c, SH_VOICE_DEVICE));
+    ASSERT_TRUE(voice_at(c, SH_VOICE_DEVICE) < voice_at(c, SH_VOICE_ADVANCED));
+    ASSERT_EQ(voice_at(c, SH_VOICE_LANGUAGE), -1);
+
+    /* two providers: the reading one, its key and where replies go */
+    in.provider = "groq";
+    in.different = 1;
+    in.reader = "elevenlabs";
+    c = voice_conds(&in);
+    ASSERT_TRUE(voice_at(c, SH_VOICE_DIFFERENT) < voice_at(c, SH_VOICE_TTS_PROVIDER));
+    ASSERT_TRUE(voice_at(c, SH_VOICE_TTS_PROVIDER) < voice_at(c, SH_VOICE_TTS_KEY));
+    ASSERT_TRUE(voice_at(c, SH_VOICE_TTS_KEY) < voice_at(c, SRID_N_VOICE_READS_GO));
+    ASSERT_TRUE(voice_at(c, SRID_N_VOICE_READS_GO) < voice_at(c, SH_VOICE_AI_VOICE));
+
+    /* Windows reads: its own voice row, and no reading key */
+    in.different = 0;
+    c = voice_conds(&in);
+    ASSERT_TRUE(voice_at(c, SH_VOICE_WIN_VOICE) >= 0);
+    ASSERT_TRUE(voice_at(c, SH_VOICE_WIN_VOICE) < voice_at(c, SRID_N_VOICE_WINDOWS_READS));
+    ASSERT_EQ(voice_at(c, SH_VOICE_AI_VOICE), -1);
+
+    /* advanced: below its tickbox, which is the last row of Talking */
+    in.advanced = 1;
+    in.key_mode = VOICE_MODE_HOLD;
+    c = voice_conds(&in);
+    ASSERT_EQ(voice_at(c, SRID_SECT_ADVANCED), voice_at(c, SH_VOICE_ADVANCED) + 1);
+    ASSERT_TRUE(voice_at(c, SH_VOICE_PTT_MODE) < voice_at(c, SH_VOICE_MIC_DELAY));
+    ASSERT_EQ(voice_at(c, SH_VOICE_PAUSE), -1);
+    in.finish = VFIN_CONVERSE;
+    c = voice_conds(&in);
+    ASSERT_EQ(voice_at(c, SH_VOICE_PTT_MODE), -1);
+    ASSERT_EQ(voice_at(c, SH_VOICE_MIC_DELAY), -1);
+    ASSERT_TRUE(voice_at(c, SH_VOICE_PAUSE) >= 0);
+    ASSERT_TRUE(voice_at(c, SH_VOICE_MUTE_SPEAKING) >= 0);
+    TEST_END();
+}
+
+/* One warning for a moved clear-text reading address, Advanced open or not. */
+int test_sp_voice_one_base_warning(void)
+{
+    TEST_BEGIN();
+    VoicePageState in;
+    memset(&in, 0, sizeof in);
+    in.voice = in.assistant = in.has_key = 1;
+    in.provider = "mistral";
+    in.base_elsewhere = in.reader_insecure = 1;
+    unsigned c = voice_conds(&in);
+    ASSERT_EQ(voice_at(c, SRID_N_VOICE_GOES_WARN), voice_at(c, SRID_N_VOICE_READS_GO) + 1);
+    ASSERT_EQ(voice_at(c, SRID_N_VOICE_BASE_WARN), -1);
+    in.advanced = 1;
+    c = voice_conds(&in);
+    ASSERT_EQ(voice_at(c, SRID_N_VOICE_GOES_WARN), -1);
+    ASSERT_TRUE(voice_at(c, SRID_N_VOICE_BASE_WARN) >= 0);
+    /* Play's error sits under the voice row */
+    ASSERT_EQ(voice_at(c | SPC_V_PLAY_NOTE, SRID_N_VOICE_PLAY),
+              voice_at(c, SH_VOICE_AI_VOICE) >= 0 ? voice_at(c, SH_VOICE_AI_VOICE) + 1
+                                                  : voice_at(c, SH_VOICE_WIN_VOICE) + 1);
+    ASSERT_EQ(voice_at(c, SRID_N_VOICE_PLAY), -1);
+    TEST_END();
+}
+
+int test_sp_voice_conds_for_what_the_dialog_adds(void)
+{
+    TEST_BEGIN();
+    VoicePageRows r;
+    memset(&r, 0, sizeof r);
+    ASSERT_EQ(settings_voice_conds(&r, 0, 1, 0, 0), 0u);   /* no language row: no verdict */
+    r.language = 1;
+    ASSERT_EQ(settings_voice_conds(&r, 1, 1, 1, 1),
+              SPC_V_ADVANCED | SPC_V_LANG_OTHER | SPC_V_KEY_OTHER | SPC_V_TEST_NOTE);
+    ASSERT_EQ(settings_voice_conds(NULL, 1, 1, 1, 1), 0u);
     TEST_END();
 }

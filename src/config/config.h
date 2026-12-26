@@ -105,6 +105,7 @@ typedef struct Settings {
     char voice_stt_live_model[CFG_STR_MAX]; /* live (as-you-speak) model, OpenAI/Mistral; empty = the provider's default */
     char voice_stt_language[16];         /* empty = auto-detect */
     char stt_api_key[CFG_STR_MAX];       /* the speech-to-text key, DPAPI-protected like ai_api_key */
+    char stt_api_key_for[CFG_STR_MAX];   /* the provider the key belongs to; a JSON key only beside a blob that could not be read */
     char stt_api_key_enc_preserved[CFG_BLOB_MAX]; /* same contract as ai_api_key_enc_preserved */
     char voice_input_device[CFG_STR_MAX];      /* endpoint ID, empty = Windows default */
     char voice_input_device_name[CFG_STR_MAX]; /* its friendly name, for display */
@@ -197,6 +198,8 @@ void config_free(Config *cfg);
 
 void config_default_settings(Settings *s);
 void settings_validate(Settings *s);
+/* Zeroes the keys held in Settings and their bindings; config_free() calls it. */
+void config_wipe_secrets(Settings *s);
 Profile *config_profile_new(void);
 void config_profile_free(Profile *p);
 

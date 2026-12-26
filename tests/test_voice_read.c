@@ -288,11 +288,11 @@ int test_vread_error_text(void)
     voice_read_error_text(VOICE_SPEECH_WINDOWS, (long)0x80004005, NULL, b, sizeof b);
     ASSERT_STR_EQ(b, "Could not read the reply aloud: the Windows voice did not start.");
     voice_read_error_text(VOICE_SPEECH_AI, 0, NULL, b, sizeof b);
-    ASSERT_STR_EQ(b, "Could not read the reply aloud: AI speech did not start.");
+    ASSERT_STR_EQ(b, "Could not read the reply aloud: the provider's voice did not start.");
     voice_read_error_text(VOICE_SPEECH_AI, 401, NULL, b, sizeof b);
-    ASSERT_STR_EQ(b, "Could not read the reply aloud: the speech provider refused the key (HTTP 401).");
-    voice_read_error_text(VOICE_SPEECH_AI, VOICE_AIS_HR_RESOLVE, "Enter a speech API key", b, sizeof b);
-    ASSERT_STR_EQ(b, "Could not read the reply aloud: Enter a speech API key.");
+    ASSERT_STR_EQ(b, "Could not read the reply aloud: the read-aloud provider refused the key (HTTP 401).");
+    voice_read_error_text(VOICE_SPEECH_AI, VOICE_AIS_HR_RESOLVE, "Enter an API key for reading replies aloud", b, sizeof b);
+    ASSERT_STR_EQ(b, "Could not read the reply aloud: Enter an API key for reading replies aloud.");
     voice_read_error_text(VOICE_SPEECH_AI, 401, NULL, b, 10);
     ASSERT_EQ((int)strlen(b), 9);
     TEST_END();

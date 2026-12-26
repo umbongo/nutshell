@@ -332,23 +332,73 @@ static int secret_prepare(const char *plain, const char *preserved,
 }
 
 /* The speech key is stored bound to its provider: the DPAPI plaintext is
- * "<binding>\n<key>". Split `plain` at its first newline: the part before goes
- * to `binding_out`, the rest to `key_out`. No newline: the binding is empty and
- * the key is the whole plaintext. */
-static void split_bound_key(const char *plain, char *binding_out, size_t binding_cap,
-                            char *key_out, size_t key_cap)
+ * "<binding>\n<key>". The part before the first newline is a binding only when
+ * something other than CR/LF follows it (and, for the speech-to-text key, when
+ * it is a provider id); otherwise the whole value is the key. Returns the key,
+ * its length without trailing CR/LF in *key_len and the binding's length in
+ * *binding_len. */
+static const char *split_bound_key(const char *plain, int stt, size_t *binding_len,
+                                   size_t *key_len)
 {
-    binding_out[0] = '\0';
+    const char *key = plain;
+    *binding_len = 0;
     const char *nl = strchr(plain, '\n');
-    if (!nl) {
-        field_copy(key_out, key_cap, plain);
-        return;
+    if (nl && nl[1u + strspn(nl + 1, "\r\n")] != '\0' &&
+        (!stt || voice_stt_binding_ok(plain, (size_t)(nl - plain)))) {
+        *binding_len = (size_t)(nl - plain);
+        key = nl + 1;
     }
-    size_t bl = (size_t)(nl - plain);
-    if (bl >= binding_cap) bl = binding_cap - 1u;
-    memcpy(binding_out, plain, bl);
-    binding_out[bl] = '\0';
-    field_copy(key_out, key_cap, nl + 1);
+    size_t n = strlen(key);
+    while (n > 0 && (key[n - 1] == '\r' || key[n - 1] == '\n')) n--;
+    *key_len = n;
+    return key;
+}
+
+/* Copy `len` bytes of `in`, cut to fit, NUL-terminated. */
+static void copy_part(char *out, size_t cap, const char *in, size_t len)
+{
+    if (len >= cap) len = cap - 1u;
+    memcpy(out, in, len);
+    out[len] = '\0';
+}
+
+/* The speech-to-text value: "<key>", or "<binding>\n<key>" for a key kept for a
+ * provider other than the stored one. A key too long for its field is kept as
+ * the blob it came in, not cut. */
+static void load_stt_key(const char *raw, Settings *s, int *out_migrated)
+{
+    char bound[CFG_STR_MAX * 2 + 2];
+    int migrated = 0;
+    size_t bl = 0, kl = 0;
+    load_secret(raw, bound, sizeof(bound),
+                s->stt_api_key_enc_preserved, sizeof(s->stt_api_key_enc_preserved),
+                &migrated, sizeof(bound));
+    const char *key = split_bound_key(bound, 1, &bl, &kl);
+    if (kl >= sizeof(s->stt_api_key) && (crypto_is_dpapi(raw) || crypto_is_encrypted(raw))) {
+        s->stt_api_key[0] = '\0';
+        s->stt_api_key_for[0] = '\0';
+        preserve_blob_or_drop(raw, s->stt_api_key_enc_preserved,
+                              sizeof(s->stt_api_key_enc_preserved));
+    } else {
+        copy_part(s->stt_api_key_for, sizeof(s->stt_api_key_for), bound, bl);
+        copy_part(s->stt_api_key, sizeof(s->stt_api_key), key, kl);
+        if (out_migrated && migrated) *out_migrated = 1;
+    }
+    secure_zero(bound, sizeof(bound));
+}
+
+/* The key is written plain while it belongs to the stored provider, so an older
+ * version reads it. */
+static int stt_secret_prepare(const Settings *s, char *out, size_t out_cap)
+{
+    if (s->stt_api_key[0] == '\0' || s->stt_api_key_for[0] == '\0' ||
+        strcmp(s->stt_api_key_for, s->voice_stt_provider) == 0)
+        return secret_prepare(s->stt_api_key, s->stt_api_key_enc_preserved, out, out_cap);
+    char bound[CFG_STR_MAX * 2 + 2];
+    (void)snprintf(bound, sizeof(bound), "%s\n%s", s->stt_api_key_for, s->stt_api_key);
+    int rc = secret_prepare(bound, s->stt_api_key_enc_preserved, out, out_cap);
+    secure_zero(bound, sizeof(bound));
+    return rc;
 }
 
 /* secret_prepare() for the speech key: encrypts "<binding>\n<key>" through a
@@ -583,31 +633,31 @@ static const ConfigSettingKey k_setting_keys[] = {
                                         SH_AI_POLICY_ALLOWED, NULL),
     CK("voice_enabled",                 NULL, NULL, SH_VOICE_ENABLE, "Voice"),
     CK("voice_stt_use_ai",              NULL, NULL, SH_VOICE_STT_USE_AI, "Voice: use the AI assistant's provider"),
-    CK("voice_stt_provider",            NULL, NULL, SH_VOICE_STT_PROVIDER, "Voice: speech-to-text provider"),
-    CK("voice_stt_url",                 NULL, NULL, SH_VOICE_STT_URL, "Voice: speech-to-text URL"),
+    CK("voice_stt_provider",            NULL, NULL, SH_VOICE_STT_PROVIDER, "Voice: provider"),
+    CK("voice_stt_url",                 NULL, NULL, SH_VOICE_STT_URL, "Voice: server address"),
     CK("voice_stt_model",               NULL, NULL, SH_VOICE_STT_MODEL, "Voice: speech-to-text model"),
-    CK("voice_stt_live_model",          NULL, NULL, SH_VOICE_STT_LIVE_MODEL, "Voice: live speech-to-text model"),
+    CK("voice_stt_live_model",          NULL, NULL, SH_VOICE_STT_LIVE_MODEL, "Voice: live text model"),
     CK("voice_stt_language",            NULL, NULL, SH_VOICE_LANGUAGE, "Voice: language"),
-    CK("stt_api_key",                   NULL, NULL, SH_VOICE_STT_KEY, "Voice: speech-to-text API key"),
+    CK("stt_api_key",                   NULL, NULL, SH_VOICE_STT_KEY, "Voice: API key"),
     CK("voice_input_device",            NULL, NULL, SH_VOICE_DEVICE, "Voice: microphone"),
     CK("voice_input_device_name",       NULL, NULL, SH_VOICE_DEVICE, "Voice: microphone name"),
     CK("voice_mic_gain_db",             NULL, NULL, SH_VOICE_MIC_GAIN, "Voice: microphone gain"),
-    CK("voice_ptt_key",                 NULL, NULL, SH_VOICE_PTT_KEY, "Voice: push-to-talk key"),
-    CK("voice_ptt_mode",                NULL, NULL, SH_VOICE_PTT_MODE, "Voice: push-to-talk mode"),
+    CK("voice_ptt_key",                 NULL, NULL, SH_VOICE_PTT_KEY, "Voice: talk key"),
+    CK("voice_ptt_mode",                NULL, NULL, SH_VOICE_PTT_MODE, "Voice: talk key works by"),
     CK("voice_mic_delay_ms",            NULL, NULL, SH_VOICE_MIC_DELAY, "Voice: mic start delay"),
-    CK("voice_auto_send",               NULL, NULL, SH_VOICE_AUTO_SEND, "Voice: send automatically"),
-    CK("voice_mode",                    NULL, NULL, SH_VOICE_MODE, "Voice: mode"),
+    CK("voice_auto_send",               NULL, NULL, SH_VOICE_AUTO_SEND, "Voice: send when I finish speaking"),
+    CK("voice_mode",                    NULL, NULL, SH_VOICE_MODE, "Voice: when I finish speaking"),
     CK("voice_pause_ms",                NULL, NULL, SH_VOICE_PAUSE, "Voice: pause before sending"),
-    CK("voice_conv_mute_speaking",      NULL, NULL, SH_VOICE_MUTE_SPEAKING, "Voice: mute the microphone while a reply is spoken"),
+    CK("voice_conv_mute_speaking",      NULL, NULL, SH_VOICE_MUTE_SPEAKING, "Voice: mute the microphone during replies"),
     CK("voice_windows_voice",           NULL, NULL, SH_VOICE_WIN_VOICE, "Voice: Windows voice"),
     CK("voice_windows_voice_name",      NULL, NULL, SH_VOICE_WIN_VOICE_NAME, "Voice: Windows voice name"),
-    CK("voice_speech_engine",           NULL, NULL, SH_VOICE_SPEECH, "Voice: speech"),
-    CK("voice_tts_provider",            NULL, NULL, SH_VOICE_TTS_PROVIDER, "Voice: speech provider"),
-    CK("voice_tts_url",                 NULL, NULL, SH_VOICE_TTS_URL, "Voice: speech URL"),
-    CK("voice_tts_base",                NULL, NULL, SH_VOICE_TTS_BASE, "Voice: speech base URL"),
-    CK("tts_api_key",                   NULL, NULL, SH_VOICE_TTS_KEY, "Voice: speech API key"),
-    CK("voice_ai_voice",                NULL, NULL, SH_VOICE_AI_VOICE, "Voice: AI voice"),
-    CK("voice_ai_tts_model",            NULL, NULL, SH_VOICE_AI_MODEL, "Voice: AI speech model"),
+    CK("voice_speech_engine",           NULL, NULL, SH_VOICE_SPEECH, "Voice: who reads aloud"),
+    CK("voice_tts_provider",            NULL, NULL, SH_VOICE_TTS_PROVIDER, "Voice: read aloud with"),
+    CK("voice_tts_url",                 NULL, NULL, SH_VOICE_TTS_URL, "Voice: reading server address"),
+    CK("voice_tts_base",                NULL, NULL, SH_VOICE_TTS_BASE, "Voice: reading base address"),
+    CK("tts_api_key",                   NULL, NULL, SH_VOICE_TTS_KEY, "Voice: reading API key"),
+    CK("voice_ai_voice",                NULL, NULL, SH_VOICE_AI_VOICE, "Voice: provider's voice"),
+    CK("voice_ai_tts_model",            NULL, NULL, SH_VOICE_AI_MODEL, "Voice: reading model"),
     CK("voice_ai_style",                NULL, NULL, SH_VOICE_AI_STYLE, "Voice: accent and style"),
 };
 #undef CK
@@ -666,10 +716,10 @@ void settings_validate(Settings *s)
     if (s->open_session_manager_at_start != 0) s->open_session_manager_at_start = 1;
     cmd_policy_clamp(&s->ai_policy_default);
     /* A retired OpenAI speech model loads as its replacement. Done once the
-     * whole object is read: with "use the AI provider" on, the provider that
-     * transcribes is ai_provider, not voice_stt_provider. */
+     * whole object is read: when the assistant's provider transcribes, the
+     * model is that provider's, not voice_stt_provider's. */
     {
-        const char *eff = s->voice_stt_use_ai ? s->ai_provider : s->voice_stt_provider;
+        const char *eff = voice_stt_by_assistant(s) ? s->ai_provider : s->voice_stt_provider;
         voice_stt_model_migrate(eff, s->voice_stt_model,
                                 s->voice_stt_model, sizeof(s->voice_stt_model));
     }
@@ -740,6 +790,16 @@ void config_default_settings(Settings *s)
     voice_settings_default(s);
 }
 
+void config_wipe_secrets(Settings *s)
+{
+    if (!s) return;
+    secure_zero(s->ai_api_key, sizeof(s->ai_api_key));
+    secure_zero(s->stt_api_key, sizeof(s->stt_api_key));
+    secure_zero(s->stt_api_key_for, sizeof(s->stt_api_key_for));
+    secure_zero(s->tts_api_key, sizeof(s->tts_api_key));
+    secure_zero(s->tts_api_key_for, sizeof(s->tts_api_key_for));
+}
+
 Profile *config_profile_new(void)
 {
     Profile *p = xcalloc(1u, sizeof(Profile));
@@ -782,10 +842,7 @@ void config_free(Config *cfg)
     vec_free(&cfg->profiles);
     /* Wipe the one secret that lives directly in Settings (profile
      * passwords are wiped by config_profile_free() above already). */
-    secure_zero(cfg->settings.ai_api_key, sizeof(cfg->settings.ai_api_key));
-    secure_zero(cfg->settings.stt_api_key, sizeof(cfg->settings.stt_api_key));
-    secure_zero(cfg->settings.tts_api_key, sizeof(cfg->settings.tts_api_key));
-    secure_zero(cfg->settings.tts_api_key_for, sizeof(cfg->settings.tts_api_key_for));
+    config_wipe_secrets(&cfg->settings);
     free(cfg);
 }
 
@@ -1084,9 +1141,14 @@ Config *config_load_report(const char *path, ConfigLoadReport *rep)
             field_copy(s->voice_stt_language, sizeof(s->voice_stt_language), sv);
         }
         if ((sv = json_obj_str(jset, "stt_api_key"))) {
-            load_secret(sv, s->stt_api_key, sizeof(s->stt_api_key),
-                        s->stt_api_key_enc_preserved, sizeof(s->stt_api_key_enc_preserved),
-                        &migrated, CFG_STR_MAX);
+            load_stt_key(sv, s, &migrated);
+        }
+        /* Written beside a blob that could not be read, so its provider is not
+         * forgotten; a binding inside the value wins. settings_validate() falls
+         * back to the stored provider. */
+        if (!s->stt_api_key_for[0] && (s->stt_api_key[0] || s->stt_api_key_enc_preserved[0]) &&
+            (sv = json_obj_str(jset, "stt_api_key_for"))) {
+            field_copy(s->stt_api_key_for, sizeof(s->stt_api_key_for), sv);
         }
         if ((sv = json_obj_str(jset, "voice_input_device"))) {
             field_copy(s->voice_input_device, sizeof(s->voice_input_device), sv);
@@ -1127,8 +1189,10 @@ Config *config_load_report(const char *path, ConfigLoadReport *rep)
             load_secret(sv, bound, sizeof(bound),
                         s->tts_api_key_enc_preserved, sizeof(s->tts_api_key_enc_preserved),
                         &migrated, sizeof(bound));
-            split_bound_key(bound, s->tts_api_key_for, sizeof(s->tts_api_key_for),
-                            s->tts_api_key, sizeof(s->tts_api_key));
+            size_t bl = 0, kl = 0;
+            const char *key = split_bound_key(bound, 0, &bl, &kl);
+            copy_part(s->tts_api_key_for, sizeof(s->tts_api_key_for), bound, bl);
+            copy_part(s->tts_api_key, sizeof(s->tts_api_key), key, kl);
             secure_zero(bound, sizeof(bound));
         }
         if ((sv = json_obj_str(jset, "voice_ai_voice"))) {
@@ -1321,8 +1385,7 @@ int config_save(const Config *cfg, const char *path)
     }
 
     char stt_api_key_blob[CFG_BLOB_MAX];
-    if (secret_prepare(s->stt_api_key, s->stt_api_key_enc_preserved,
-                        stt_api_key_blob, sizeof(stt_api_key_blob)) != CRYPTO_OK) {
+    if (stt_secret_prepare(s, stt_api_key_blob, sizeof(stt_api_key_blob)) != CRYPTO_OK) {
         secure_zero(stt_api_key_blob, sizeof(stt_api_key_blob));
         secure_zero(ai_api_key_blob, sizeof(ai_api_key_blob));
         return -1;
@@ -1510,6 +1573,10 @@ int config_save(const Config *cfg, const char *path)
     fputs(",\n", f);
     fputs("    \"stt_api_key\": ", f);
     fprint_json_str(f, stt_api_key_blob);
+    if (!s->stt_api_key[0] && s->stt_api_key_enc_preserved[0] && s->stt_api_key_for[0]) {
+        fputs(",\n    \"stt_api_key_for\": ", f);
+        fprint_json_str(f, s->stt_api_key_for);
+    }
     fputs(",\n", f);
     fputs("    \"voice_input_device\": ", f);
     fprint_json_str(f, s->voice_input_device);
