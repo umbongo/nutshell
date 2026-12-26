@@ -41,7 +41,8 @@ provider); Accent and style (a provider that takes one); Pause before sending,
 Mute the microphone during replies and the ducking note (conversation).
 
 The tickbox is not saved: the page opens without the advanced rows. Choosing
-Custom ticks it, because a Custom server needs a model.
+Custom ticks it, because a Custom server needs a model. A tick the page made
+itself, and the user has not touched, goes when the provider stops being Custom.
 
 Gone from the page: "Use current AI assistant", Speech, Mode, Send
 automatically, Play sample and the four refresh buttons. No label is cut.
@@ -66,6 +67,15 @@ normalised base) stores `voice_stt_use_ai = 1` and leaves the stored provider
 and key alone. Anything else stores 0, the provider and the address. In case 2
 with nothing chosen and no key, all of it is left as it was, so a later change
 of assistant still works by itself.
+
+The speech-to-text and live model boxes show the saved model for the saved
+provider and the new provider's default for any other: a model is never carried
+from one provider to another. A new Custom address keeps it.
+
+Choosing by hand the provider the page opened with (or was last saved with)
+restores what it opened with: following or not, the key box, Custom's address,
+the model, and the tick while the user has not touched it. An assistant changed
+meanwhile counts with its present values.
 
 ### Who reads
 
@@ -111,6 +121,8 @@ of assistant still works by itself.
   written beside it in `stt_api_key_for` (only then). When it decrypts again, a
   binding inside it wins, else that field, else the stored provider. While it is
   kept, `voice_stt_use_ai` does not change from 0 to 1 unless the box is touched.
+  This holds for the blob's own provider only: a blob of another provider stays
+  stored with it, and the assistant's key is used.
 - A key or blob with no binding is bound to the stored id before an unknown id is
   replaced by the default.
 - The text before a line break is a binding only when more than line breaks
