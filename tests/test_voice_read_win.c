@@ -68,7 +68,7 @@ static void f_binding(VoiceBinding *out) { *out = g_binding; }
 static int f_resolve(char *out, size_t cap)
 {
     g.resolve_calls++;
-    snprintf(out, cap, "%s", "Enter a speech API key");
+    snprintf(out, cap, "%s", "Enter an API key for reading replies aloud");
     return 1;
 }
 static unsigned f_gen(unsigned token) { (void)token; return g_gen_zero ? 0u : g_next_gen; }
@@ -230,7 +230,7 @@ int test_vread_win_start_refused_shows_error(void)
     g_start_ok = 0;
     voice_read_win_press(&s, 7, 0);
     ASSERT_EQ(g.note, 1);
-    ASSERT_STR_EQ(g.note_text, "Could not read the reply aloud: AI speech did not start.");
+    ASSERT_STR_EQ(g.note_text, "Could not read the reply aloud: the provider's voice did not start.");
     ASSERT_EQ(g.speak, 0);
     ASSERT_EQ(g.view_reading, 0);
     done();
@@ -265,7 +265,7 @@ int test_vread_win_resolve_reason(void)
     voice_read_win_press(&s, 7, 0);
     msg(VTT_ERROR, VOICE_READ_TOKEN, 10, 1, VOICE_AIS_HR_RESOLVE);
     ASSERT_EQ(g.note, 1);
-    ASSERT_STR_EQ(g.note_text, "Could not read the reply aloud: Enter a speech API key.");
+    ASSERT_STR_EQ(g.note_text, "Could not read the reply aloud: Enter an API key for reading replies aloud.");
     done();
     TEST_END();
 }
@@ -395,7 +395,7 @@ int test_vread_win_old_context_messages_dropped(void)
 
 
 static const char *NOTE_WIN = "Could not read the reply aloud: the Windows voice did not start.";
-static const char *NOTE_AI = "Could not read the reply aloud: AI speech did not start.";
+static const char *NOTE_AI = "Could not read the reply aloud: the provider's voice did not start.";
 
 int test_vread_win_no_context_gen_refuses(void)
 {

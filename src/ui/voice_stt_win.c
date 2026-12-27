@@ -123,7 +123,7 @@ static DWORD WINAPI stt_thread(LPVOID arg)
         snprintf(ctype, sizeof(ctype), "application/json");
     } else {
         if (!random_boundary(boundary, sizeof(boundary))) {
-            set_fail(j, "Speech-to-text could not start (no random source).");
+            set_fail(j, "Voice could not start (no random source).");
             goto done;
         }
         body = voice_stt_multipart(boundary, j->wav, j->wav_len, &j->target, &body_len);
@@ -136,7 +136,7 @@ static DWORD WINAPI stt_thread(LPVOID arg)
     free(j->wav);
     j->wav = NULL;
     if (!body) {
-        set_fail(j, "Speech-to-text could not build the request.");
+        set_fail(j, "Voice could not build the request.");
         goto done;
     }
 
@@ -283,7 +283,7 @@ int voice_stt_submit(HWND notify, const Settings *s, unsigned char *wav, size_t 
     }
     if (!j || !res) {
         free(j);
-        put_text(err, errcap, slot < 0 ? "Speech-to-text is busy. Try again shortly."
+        put_text(err, errcap, slot < 0 ? "Voice is busy. Try again shortly."
                                        : "Out of memory.");
         drop_wav(wav, wav_len);
         return 0;
@@ -291,14 +291,14 @@ int voice_stt_submit(HWND notify, const Settings *s, unsigned char *wav, size_t 
     j->notify = notify;
     ai_nc_init(&j->nc);
     j->target = t;
-    put_text(j->secret, sizeof(j->secret), t.key_from_chat ? s->ai_api_key : s->stt_api_key);
+    put_text(j->secret, sizeof(j->secret), voice_stt_key(s, &t));
     j->wav = wav;
     j->wav_len = wav_len;
     j->token = token;
     j->res = res;
     j->thread = CreateThread(NULL, 0, stt_thread, j, 0, NULL);
     if (!j->thread) {
-        put_text(err, errcap, "Speech-to-text could not start a thread.");
+        put_text(err, errcap, "Voice could not start a thread.");
         secure_zero(j->secret, sizeof(j->secret));
         drop_wav(wav, wav_len);
         voice_stt_result_free(res);

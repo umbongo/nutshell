@@ -26,4 +26,7 @@ const SettingsSameField *settings_same_fields(size_t *count);
  * for counts only while there is a key. */
 int settings_same(const Settings *a, const Settings *b);
 
+/* settings_same over the voice fields only (voice_*, stt_*, tts_*). */
+int settings_same_voice(const Settings *a, const Settings *b);
+
 #endif

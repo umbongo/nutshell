@@ -197,6 +197,7 @@ typedef enum {
 
 /* SettingsPageRow.flags */
 #define SROW_F_WARN 1u   /* NOTE: paint in the warning colour (geometry unchanged) */
+#define SROW_F_BUTTON 8u /* FIELD: its companion is a button that keeps its width */
 
 typedef struct {
     SettingsRowKind kind;

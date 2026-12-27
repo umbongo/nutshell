@@ -23,6 +23,7 @@
 
 #include "settings_layout.h"
 #include "settings_help.h"
+#include "voice_page.h"
 
 /* Raise this when the pages outgrow it; settings.c's add_row refuses to
  * overflow, and the pages test checks the table fits. */
@@ -49,7 +50,7 @@ typedef enum {
     SRID_SECT_SESSIONS, SRID_SECT_AUTOCONNECT,
     SRID_SECT_ASSISTANT, SRID_SECT_PROVIDER, SRID_SECT_COMMANDS,
     SRID_SECT_CONTEXT, SRID_SECT_DISPLAY, SRID_SECT_PERMISSIONS, SRID_SECT_LIMITS,
-    SRID_SECT_VOICE, SRID_SECT_MIC, SRID_SECT_SPEECH, SRID_SECT_CONVERSATION,
+    SRID_SECT_SERVICE, SRID_SECT_TALKING, SRID_SECT_ADVANCED,
     SRID_SECT_FETCH, SRID_SECT_SEARCH,
     SRID_SECT_DEBUG, SRID_SECT_LEVELS, SRID_SECT_MARKS, SRID_SECT_FILES,
     SRID_SECT_ABOUT,
@@ -57,20 +58,27 @@ typedef enum {
     SRID_N_AUTOCONNECT_WARN,   /* Startup: shown while Auto-connect is ticked */
     SRID_N_AI_URL_WARN,        /* Provider: a clear-text custom URL */
     SRID_N_VOICE_BLOCK,        /* Voice: needs the AI assistant */
-    SRID_N_VOICE_AI_REASON,    /* Voice: why Use current AI assistant cannot be ticked */
+    SRID_N_VOICE_HEARS,        /* Voice: what the provider does */
     SRID_N_VOICE_URL_WARN,
-    SRID_N_VOICE_LIVE,         /* Voice: Live text needs OpenAI or Mistral (in place of the row) */
-    SRID_N_VOICE_STT_STATUS,   /* Voice: the speech-to-text list status line */
-    SRID_N_VOICE_LANG_OTHER,   /* Voice: a verdict on the typed language */
-    SRID_N_VOICE_TEST,         /* Voice: the microphone test's result */
-    SRID_N_VOICE_KEY_OTHER,    /* Voice: a verdict on the typed key */
+    SRID_N_VOICE_GOES,         /* Voice: where recordings go */
+    SRID_N_VOICE_KEY_MISSING,  /* Voice: the provider has no key */
+    SRID_N_VOICE_STT_STATUS,   /* Voice: what the first Check found */
+    SRID_N_VOICE_SHARED_STATUS,/* Voice: and its reading half, when one key does both */
+    SRID_N_VOICE_TTS_WARN,
+    SRID_N_VOICE_AIS_STATUS,   /* Voice: what the reading Check found */
+    SRID_N_VOICE_READS_GO,     /* Voice: where replies read aloud go */
+    SRID_N_VOICE_WINDOWS_READS,
     SRID_N_VOICE_WIN_MISSING,  /* Voice: the saved Windows voice is gone */
     SRID_N_VOICE_NO_UK,        /* Voice: no UK woman's voice installed */
-    SRID_N_VOICE_TTS_WARN,
-    SRID_N_VOICE_AIS_STATUS,   /* Voice: the AI speech list status line */
-    SRID_N_VOICE_PRIVACY,
+    SRID_N_VOICE_TALK,         /* Voice: how the talk key works */
+    SRID_N_VOICE_KEY_OTHER,    /* Voice: a verdict on the typed key */
+    SRID_N_VOICE_TEST,         /* Voice: the microphone test's result */
     SRID_N_VOICE_AEC,
+    SRID_N_VOICE_LANG_OTHER,   /* Voice: a verdict on the typed language */
+    SRID_N_VOICE_BASE_WARN,
     SRID_N_VOICE_DUCK,
+    SRID_N_VOICE_GOES_WARN,    /* Voice: the moved reading address is clear text */
+    SRID_N_VOICE_PLAY,         /* Voice: why Play could not speak */
     SRID_N_DBG_CONTENT,        /* Debugging: what Include terminal content also logs (a warning) */
     SRID_N_DBG_FOLDER,         /* Debugging: who to give the folder to */
     /* other rows */
@@ -84,30 +92,39 @@ typedef enum {
 #define SPC_AI_CUSTOM     (1u << 1)   /* Provider: the custom provider */
 #define SPC_AI_CLEAR      (1u << 2)   /* Provider: custom, and its URL is clear text */
 #define SPC_SEARCH_CUSTOM (1u << 3)   /* Web: the custom search provider */
+#define SPC_V_PLAY_NOTE   (1u << 0)   /* Voice page only: Play has an error (bit 0 is free there) */
 #define SPC_DBG_ON        (1u << 4)   /* Debugging: Enable debugging ticked */
-#define SPC_V_BLOCK       (1u << 5)   /* Voice: the assistant is off (the "needs" note) */
-#define SPC_V_AI_REASON   (1u << 6)   /* Voice: Use current AI assistant is not possible */
-#define SPC_V_OWN         (1u << 7)   /* Voice: its own speech-to-text provider (not the assistant's) */
-#define SPC_V_STT_CUSTOM  (1u << 8)   /* Voice: own provider is Custom (the Base URL row) */
-#define SPC_V_STT_CLEAR   (1u << 9)   /* Voice: that URL is clear text */
-#define SPC_V_LIVE        (1u << 10)  /* Voice: the Live model row (OpenAI or Mistral) */
-#define SPC_V_STT_STATUS  (1u << 11)  /* Voice: the speech-to-text list status line */
-#define SPC_V_LANG_OTHER  (1u << 12)  /* Voice: Language is Other */
-#define SPC_V_TEST_NOTE   (1u << 13)  /* Voice: the microphone test has a result to show */
-#define SPC_V_KEY_OTHER   (1u << 14)  /* Voice: Push-to-talk key is Other */
-#define SPC_V_WIN_MISSING (1u << 15)  /* Voice: the saved Windows voice is not installed */
-#define SPC_V_NO_UK       (1u << 16)  /* Voice: no UK woman's voice installed */
-#define SPC_V_AIS         (1u << 17)  /* Voice: Speech is AI speech (provider and voice rows) */
-#define SPC_V_TTS_URL     (1u << 18)  /* Voice: Custom speech provider (its Base URL row) */
-#define SPC_V_TTS_BASE    (1u << 19)  /* Voice: a built-in speech provider's Base URL row */
-#define SPC_V_TTS_KEY     (1u << 20)  /* Voice: the speech key row */
-#define SPC_V_TTS_MODEL   (1u << 21)  /* Voice: the speech model row */
-#define SPC_V_TTS_STYLE   (1u << 22)  /* Voice: the accent and style box */
-#define SPC_V_TTS_CLEAR   (1u << 23)  /* Voice: a speech URL is clear text */
-#define SPC_V_AIS_STATUS  (1u << 24)  /* Voice: the AI speech list status line */
-#define SPC_V_PRIVACY     (1u << 25)  /* Voice: where each reply's text goes */
-#define SPC_V_CONV        (1u << 26)  /* Voice: Conversation mode (the ducking note) */
-#define SPC_V_NO_AEC      (1u << 27)  /* Voice: the microphone reports no echo cancellation */
+#define SPC_V_BLOCK         (1u << 5)   /* Voice: the assistant is off (the "needs" note) */
+#define SPC_V_URL           (1u << 6)   /* Voice: Custom (the server address) */
+#define SPC_V_URL_WARN      (1u << 7)   /* Voice: that address is clear text */
+#define SPC_V_KEY_MISSING   (1u << 8)
+#define SPC_V_CHECK_STATUS  (1u << 9)
+#define SPC_V_SHARED_STATUS (1u << 10)
+#define SPC_V_DIFFERENT     (1u << 11)  /* Voice: a different provider reads */
+#define SPC_V_READER_URL    (1u << 12)
+#define SPC_V_READER_WARN   (1u << 13)  /* Voice: a reading address is clear text */
+#define SPC_V_READER_KEY    (1u << 14)
+#define SPC_V_READ_STATUS   (1u << 15)
+#define SPC_V_WINDOWS_VOICE (1u << 16)  /* Voice: the Voice row lists the Windows voices */
+#define SPC_V_WINDOWS_READS (1u << 17)
+#define SPC_V_WIN_MISSING   (1u << 18)
+#define SPC_V_NO_UK         (1u << 19)
+#define SPC_V_KEY_OTHER     (1u << 20)  /* Voice: Talk key is Other */
+#define SPC_V_TEST_NOTE     (1u << 21)
+#define SPC_V_NO_AEC        (1u << 22)
+#define SPC_V_ADVANCED      (1u << 23)  /* Voice: Show advanced settings */
+#define SPC_V_LANG_OTHER    (1u << 24)
+#define SPC_V_KEY_MODE      (1u << 25)
+#define SPC_V_MIC_DELAY     (1u << 26)
+#define SPC_V_LIVE          (1u << 27)
+#define SPC_V_READ_MODEL    (1u << 28)
+#define SPC_V_READ_BASE     (1u << 29)
+#define SPC_V_STYLE         (1u << 30)
+#define SPC_V_CONV          (1u << 31)
+
+/* The Voice page's conditions, from voice_page_rows and the page's own state. */
+unsigned settings_voice_conds(const VoicePageRows *r, int advanced, int lang_other,
+                              int key_other, int test_note);
 
 /* SettingsPageRow.flags, besides SROW_F_WARN: */
 #define SROW_F_STRETCH 2u   /* this FIELD / WIDE row fills the page's leftover height */

@@ -75,7 +75,7 @@ static const Shortcut TABLE[] = {
     { S5, "Esc",         "Clear the selection", "list focused", SC_AI, 0 },
     { S5, "Right Shift", "Talk to the assistant: press, speak, press again (in Conversation mode, "
       "press to start and end a conversation, or to stop a spoken reply)",
-      "Voice on; key and mode in Settings > Voice", SC_AI | SC_VOICE, 0 },
+      "Voice on; key in Settings > Voice", SC_AI | SC_VOICE, 0 },
     { S5, "Esc",         "Cancel a voice recording, stop a spoken reply or end a conversation",
       "AI panel focused",
       SC_AI | SC_VOICE, 0 },

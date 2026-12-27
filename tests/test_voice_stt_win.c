@@ -103,7 +103,7 @@ int test_voice_stt_unresolvable_target(void)
     ASSERT_NOT_NULL(wav);
     char err[200] = "";
     ASSERT_EQ(voice_stt_submit(w, &s, wav, n, 2u, err, sizeof(err)), 0);
-    ASSERT_TRUE(strstr(err, "Enter a base URL") != NULL);
+    ASSERT_TRUE(strstr(err, "Enter the server address") != NULL);
     ASSERT_TRUE(vs_wait(300) == NULL);
     voice_gate_set_enabled(0);
     ai_gate_set_enabled(0);

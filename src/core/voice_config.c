@@ -7,7 +7,7 @@
 static const char *const k_key_json[VOICE_PTT_COUNT]  = { "right_shift", "right_ctrl", "f8", "f9" };
 static const char *const k_key_label[VOICE_PTT_COUNT] = { "Right Shift", "Right Ctrl", "F8", "F9" };
 static const char *const k_mode_json[VOICE_MODE_COUNT] = { "toggle", "hold" };
-static const char *const k_mode_label[VOICE_MODE_COUNT] = { "Toggle", "Hold to talk" };
+static const char *const k_mode_label[VOICE_MODE_COUNT] = { "Press to start and stop", "Hold to talk" };
 
 typedef struct { const char *json; const char *label; int vk; } OtherKey;
 #define OTHER_FN(n) { "f" #n, "F" #n, 0x70 + (n) - 1 }
@@ -224,35 +224,6 @@ void voice_pause_format(int ms, char *out, size_t cap)
     (void)snprintf(out, cap, "%d.%d", ms / 1000, ms % 1000 / 100);
 }
 
-void voice_mode_enables(int voice_on, int mode, int ptt_mode, VoiceModeEnables *out)
-{
-    const int conv = mode == VOICE_MODE_CONVERSATION;
-    out->key_mode = voice_on && !conv;
-    out->mic_delay = voice_on && !conv && ptt_mode == VOICE_MODE_HOLD;
-    out->auto_send = voice_on && !conv;
-    out->conversation = voice_on && conv;
-    out->speech = voice_on;
-}
-
-void voice_speech_enables(int speech_enabled, int engine, const VoiceAisProvider *p,
-                          int key_shared, int uk_voice_installed, VoiceSpeechEnables *out)
-{
-    memset(out, 0, sizeof(*out));
-    if (!speech_enabled) return;
-    const int ai = engine == VOICE_SPEECH_AI;
-    const int custom = p && strcmp(p->id, "custom") == 0;
-    out->speech = 1;
-    out->ai_rows = ai;
-    out->url = ai && custom;
-    out->base = ai && p && !custom;
-    out->key = ai && !key_shared;
-    out->model = ai && (!p || p->has_model);
-    out->style = ai;
-    out->style_on = ai && p && p->style;
-    out->uk_line = !ai && !uk_voice_installed;
-    out->privacy = ai;
-}
-
 int voice_gain_clamp(int db)
 {
     if (db < VOICE_GAIN_MIN_DB) return VOICE_GAIN_MIN_DB;
@@ -277,6 +248,7 @@ void voice_settings_default(Settings *s)
     s->voice_stt_live_model[0] = '\0';
     (void)snprintf(s->voice_stt_language, sizeof(s->voice_stt_language), "%s", VOICE_LANG_DEFAULT);
     s->stt_api_key[0] = '\0';
+    s->stt_api_key_for[0] = '\0';
     s->stt_api_key_enc_preserved[0] = '\0';
     s->voice_input_device[0] = '\0';
     s->voice_input_device_name[0] = '\0';
@@ -303,6 +275,16 @@ void voice_settings_default(Settings *s)
     s->voice_ai_style[0] = '\0';
 }
 
+int voice_stt_binding_ok(const char *id, size_t len)
+{
+    if (!id || len < 1 || len > 31) return 0;
+    for (size_t i = 0; i < len; i++) {
+        const char c = id[i];
+        if (!((c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') || c == '_' || c == '-')) return 0;
+    }
+    return 1;
+}
+
 void voice_settings_validate(Settings *s)
 {
     if (!s) return;
@@ -320,6 +302,16 @@ void voice_settings_validate(Settings *s)
         s->voice_ptt_key = (int)VOICE_PTT_RIGHT_SHIFT;
     if (s->voice_ptt_mode < 0 || s->voice_ptt_mode >= (int)VOICE_MODE_COUNT)
         s->voice_ptt_mode = (int)VOICE_MODE_TOGGLE;
+    /* A key (or a blob kept from another PC) with no binding was saved for the
+     * stored provider: bound before an unknown id is replaced, so it never goes
+     * to the default one. An id the file cannot carry is bound as "unknown". */
+    if (s->stt_api_key[0] || s->stt_api_key_enc_preserved[0]) {
+        if (!s->stt_api_key_for[0])
+            (void)snprintf(s->stt_api_key_for, sizeof(s->stt_api_key_for), "%s",
+                           s->voice_stt_provider);
+        if (!voice_stt_binding_ok(s->stt_api_key_for, strlen(s->stt_api_key_for)))
+            (void)snprintf(s->stt_api_key_for, sizeof(s->stt_api_key_for), "unknown");
+    }
     static const char *const k_providers[] = { "openai", "groq", "mistral", "gemini", "custom" };
     int known = 0;
     for (size_t i = 0; i < sizeof(k_providers) / sizeof(k_providers[0]); i++)
@@ -373,6 +365,7 @@ uint64_t voice_settings_digest(const Settings *s)
     h = fnv_str(h, s->voice_stt_live_model);
     h = fnv_str(h, s->voice_stt_language);
     h = fnv_str(h, s->stt_api_key);
+    h = fnv_str(h, s->stt_api_key_for);
     h = fnv_str(h, s->voice_input_device);
     h = fnv_str(h, s->voice_input_device_name);
     h = fnv_int(h, s->voice_mic_gain_db);

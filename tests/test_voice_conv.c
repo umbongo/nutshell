@@ -1725,7 +1725,7 @@ int test_vconv_ending_note_text(void)
 int test_vconv_ai_failed_header_text(void)
 {
     TEST_BEGIN();
-    ASSERT_STR_EQ(voice_conv_header_text(VCH_AI_FAILED), "AI speech failed: using Windows speech");
+    ASSERT_STR_EQ(voice_conv_header_text(VCH_AI_FAILED), "The provider's voice failed: using the Windows voice");
     TEST_END();
 }
 

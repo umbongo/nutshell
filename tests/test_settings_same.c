@@ -105,3 +105,20 @@ int test_settings_same_null(void)
     free(a);
     TEST_END();
 }
+
+int test_settings_same_stt_key_binding(void)
+{
+    TEST_BEGIN();
+    Settings *a = (Settings *)calloc(1, sizeof(Settings));
+    Settings *b = (Settings *)calloc(1, sizeof(Settings));
+    ASSERT_NOT_NULL(a); ASSERT_NOT_NULL(b);
+    strcpy(b->stt_api_key_for, "mistral");
+    ASSERT_EQ(settings_same(a, b), 1);
+    strcpy(a->stt_api_key, "k");
+    strcpy(b->stt_api_key, "k");
+    ASSERT_EQ(settings_same(a, b), 0);
+    strcpy(a->stt_api_key_for, "mistral");
+    ASSERT_EQ(settings_same(a, b), 1);
+    free(a); free(b);
+    TEST_END();
+}

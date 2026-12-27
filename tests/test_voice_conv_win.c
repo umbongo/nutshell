@@ -148,7 +148,7 @@ static int f_dialog_open(void) { return F.dialog_open; }
 static int f_chat_same(void) { return !F.chat_differs; }
 static void f_cancel_work(void) { F.cancel_work++; }
 static void f_note(const char *t) { F.notes++; snprintf(F.note, sizeof F.note, "%s", t); }
-static void f_header(const char *t) { F.headers++; if (strcmp(t, "AI speech failed: using Windows speech") == 0) F.ai_headers++; snprintf(F.header, sizeof F.header, "%s", t); }
+static void f_header(const char *t) { F.headers++; if (strcmp(t, "The provider's voice failed: using the Windows voice") == 0) F.ai_headers++; snprintf(F.header, sizeof F.header, "%s", t); }
 static void f_live_begin(void) { F.live_begin++; }
 static void f_live_replace(const char *t) { F.live_replace++; snprintf(F.live_text, sizeof F.live_text, "%s", t); }
 static void f_drop_words(void) { F.drop_words++; }
@@ -1238,7 +1238,7 @@ static void tts_msg_hr(unsigned tok, VoiceTtsKind kind, unsigned id, size_t off,
     voice_conv_on_tts(&m);
 }
 
-#define AI_NOTE_FMT "AI speech is off for this conversation: %s. Replies are read with Windows speech."
+#define AI_NOTE_FMT "The provider's voice is off for this conversation: %s. The Windows voice reads the replies."
 
 /* One more reply: the user speaks and the chat answers with `reply`. */
 static void next_reply(const char *reply)
@@ -1286,7 +1286,7 @@ int test_vconv_win_ai_fallback_rest_of_reply(void)
     F.headers = 0;
     F.notes = 0;
     tts_msg_hr(ai, VTT_ERROR, first, 40, VOICE_AIS_HR_NET);
-    ASSERT_TRUE(strcmp(F.header, "AI speech failed: using Windows speech") == 0);
+    ASSERT_TRUE(strcmp(F.header, "The provider's voice failed: using the Windows voice") == 0);
     ASSERT_EQ(F.notes, 0);
     ASSERT_EQ(F.tts_quit, 1);                          /* the AI context is gone */
     ASSERT_EQ(F.ai_live, 0);
@@ -1404,7 +1404,7 @@ int test_vconv_win_ai_passing_retries(void)
         }
         ASSERT_EQ(F.ai_starts, 1);                     /* every reply starts AI speech again */
         tts_msg_hr(F.ai_tok, VTT_ERROR, F.ai_speak_id, 20, hrs[i]);
-        ASSERT_TRUE(strcmp(F.header, "AI speech failed: using Windows speech") == 0);
+        ASSERT_TRUE(strcmp(F.header, "The provider's voice failed: using the Windows voice") == 0);
         ASSERT_EQ(F.notes, 0);                         /* no chat note */
         ASSERT_EQ(F.speak_from, (size_t)20);
         tts_msg_hr(F.win_tok, VTT_DONE, F.speak_id, 0, 0);
@@ -1436,9 +1436,9 @@ int test_vconv_win_ai_fatal_note_once(void)
     tts_msg_hr(F.ai_tok, VTT_ERROR, F.ai_speak_id, 0, 401);
     ASSERT_EQ(F.notes, 1);
     ASSERT_TRUE(strcmp(F.note,
-        "AI speech is off for this conversation: the speech provider refused the key (HTTP 401). "
-        "Replies are read with Windows speech.") == 0);
-    ASSERT_TRUE(strcmp(F.header, "AI speech failed: using Windows speech") != 0);   /* no header */
+        "The provider's voice is off for this conversation: the read-aloud provider refused the key (HTTP 401). "
+        "The Windows voice reads the replies.") == 0);
+    ASSERT_TRUE(strcmp(F.header, "The provider's voice failed: using the Windows voice") != 0);   /* no header */
     ASSERT_EQ(F.win_starts, 1);
     ASSERT_EQ(F.speak_from, (size_t)0);
     tts_msg_hr(F.win_tok, VTT_DONE, F.speak_id, 0, 0);
@@ -1468,13 +1468,13 @@ int test_vconv_win_ai_fatal_resolve(void)
     TEST_BEGIN();
     HWND w = vc_begin();
     start_ai();
-    snprintf(F.resolve_err, sizeof F.resolve_err, "%s", "Enter a speech API key");
+    snprintf(F.resolve_err, sizeof F.resolve_err, "%s", "Enter an API key for reading replies aloud");
     voice_conv_start(0);
     to_speaking();
     tts_msg_hr(F.ai_tok, VTT_ERROR, F.ai_speak_id, 0, VOICE_AIS_HR_RESOLVE);
     ASSERT_EQ(F.resolve_calls, 1);
     ASSERT_EQ(F.notes >= 1, 1);
-    ASSERT_TRUE(note_is("Enter a speech API key"));
+    ASSERT_TRUE(note_is("Enter an API key for reading replies aloud"));
     voice_conv_event(VCE_END, VCX_OFF, 0);
     ASSERT_TRUE(voice_ledger_all_zero());
     vc_end(w);
@@ -1575,7 +1575,7 @@ int test_vconv_win_ai_fatal_while_not_playing(void)
     F.notes = 0;
     tts_msg_hr(ai, VTT_ERROR, id, 0, 401);
     ASSERT_EQ(F.notes >= 1, 1);
-    ASSERT_TRUE(note_is("the speech provider refused the key (HTTP 401)"));
+    ASSERT_TRUE(note_is("the read-aloud provider refused the key (HTTP 401)"));
     F.ai_starts = 0;
     next_reply(VC_REPLY_B);
     ASSERT_EQ(F.ai_starts, 0);                         /* Windows speech from here on */

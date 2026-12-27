@@ -646,7 +646,7 @@ const char *voice_conv_header_text(VoiceConvHeader h)
     case VCH_CARRYING_ON:      return "Carrying on";
     case VCH_LIVE_UNAVAILABLE: return "Live text is unavailable: the words will appear when you stop";
     case VCH_LIVE_STOPPED:     return "Live text stopped: the rest will appear when you stop";
-    case VCH_AI_FAILED:        return "AI speech failed: using Windows speech";
+    case VCH_AI_FAILED:        return "The provider's voice failed: using the Windows voice";
     case VCH_SPEAKING_MUTED:   return "Microphone off while the assistant speaks. Press the voice key to interrupt.";
     case VCH_NONE:
     default:                   return "";

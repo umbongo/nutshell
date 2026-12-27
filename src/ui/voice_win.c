@@ -252,10 +252,20 @@ static void open_capture(const Settings *s)
     }
 }
 
+/* The key for a live link's provider, whatever the settings say now. */
+static const char *live_key(const Settings *s, const VoiceLiveTarget *lt)
+{
+    SttTarget t;
+    memset(&t, 0, sizeof t);
+    snprintf(t.provider, sizeof t.provider, "%s", lt->prov == VLP_MISTRAL ? "mistral" : "openai");
+    t.key_from_chat = lt->key_from_chat;
+    return voice_stt_key(s, &t);
+}
+
 static void open_link(const Settings *s)
 {
     char err[200] = "";
-    const char *key = s ? (g_live_t.key_from_chat ? s->ai_api_key : s->stt_api_key) : "";
+    const char *key = s ? live_key(s, &g_live_t) : "";
     g_fail_reported = 0;
     if (s && voice_live_start(g_main, &g_live_t, key, g_token, err, sizeof(err))) {
         g_link_open = 1;
@@ -485,6 +495,16 @@ static void start_recording(void)
     dict_event(VDE_START, g_live, (s && s->voice_auto_send && draft == 0) ? 1 : 0);
 }
 
+/* Before a microphone opens: 0 with the reason in the chat when voice cannot be heard. */
+static int voice_ready_or_say(const Settings *s)
+{
+    SttTarget t;
+    char err[300] = "";
+    if (!s || voice_stt_ready(s, &t, err, sizeof err)) return 1;
+    chat_error(err);
+    return 0;
+}
+
 static VoiceBinding g_conv_bind;   /* the panel state the conversation started in */
 
 /* A clean key press or mic click in conversation mode: start, or end a running one. The
@@ -497,7 +517,7 @@ static void conv_press(void)
         voice_conv_event(VCE_PRESS, 0, 0);
         return;
     }
-    if (!s || !g_audio_up) return;
+    if (!s || !g_audio_up || !voice_ready_or_say(s)) return;
     voice_live_reap(0);
     g_digest = voice_settings_digest(s);
     ai_chat_voice_binding(ui_ai_panel(), &g_conv_bind);
@@ -514,6 +534,10 @@ static void act(VoiceStep st, VoiceEvent ev)
             /* Every clean press yields VA_OPEN: the key machine leaves recording at once. */
             voice_ptt_capture_ended(&g_ptt, 0);
             conv_press();
+            break;
+        }
+        if (!voice_ready_or_say(ui_current_settings())) {
+            ptt_end_capture();
             break;
         }
         g_start_latched = (ev == VE_MIC_CLICK);
@@ -768,7 +792,7 @@ static int rc_link_start(unsigned live_token)
     char err[200] = "";
     if (!s || !voice_live_resolve(s, &t)) return 0;
     t.gate_rms = 0;   /* the listener already gated the turn: every window is speech */
-    return voice_live_start(g_main, &t, t.key_from_chat ? s->ai_api_key : s->stt_api_key,
+    return voice_live_start(g_main, &t, live_key(s, &t),
                             live_token, err, sizeof(err));
 }
 

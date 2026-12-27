@@ -1007,7 +1007,7 @@ int test_voice_ais_google_whole_b64(void)
     TEST_END();
 }
 
-/* A WHOLE-JSON reply that cannot be played fails the chunk as "the speech stream was broken",
+/* A WHOLE-JSON reply that cannot be played fails the chunk as "the audio stream was broken",
  * never a silent success: an empty audio string, a bare 44-byte WAV header and an error body. */
 static int vr_whole_fails_as(const char *json, int minimax)   /* 0 when every check held */
 {
@@ -1037,7 +1037,7 @@ static int vr_whole_fails_as(const char *json, int minimax)   /* 0 when every ch
         ASSERT_EQ((int)vr_error_hr(), (int)VOICE_AIS_HR_STREAM);
         char why[128];
         voice_ais_failure_reason_for(minimax ? "minimax" : "google", vr_error_hr(), NULL, why, sizeof(why));
-        ASSERT_STR_EQ(why, "the speech stream was broken");
+        ASSERT_STR_EQ(why, "the audio stream was broken");
         voice_ais_quit(VA_TOKEN, 3000);
     }
     if (h) hl_stop(h);
@@ -1131,7 +1131,7 @@ int test_voice_ais_minimax_code_fatal(void)
         ASSERT_EQ(voice_ais_failure_fatal(vr_error_hr()), 1);
         char why[128];
         voice_ais_failure_reason_for("minimax", vr_error_hr(), NULL, why, sizeof(why));
-        ASSERT_STR_EQ(why, "the speech provider refused the key (code 1004)");
+        ASSERT_STR_EQ(why, "the read-aloud provider refused the key (code 1004)");
         voice_ais_quit(VA_TOKEN, 3000);
     }
     if (h) hl_stop(h);

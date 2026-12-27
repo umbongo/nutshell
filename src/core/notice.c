@@ -99,7 +99,7 @@ static const MsgRow k_msgs[NOTICE_MSG_COUNT] = {
     [NOTICE_MSG_VOICE_BRITISH] = { NOTICE_INFO, ARG_NAME, "Spoken replies",
         "Windows has no British English woman's voice installed, so replies use ",
         ". To get one, add English (United Kingdom) under Windows Settings > Time & "
-        "language > Speech, or choose AI speech in Settings > Voice." },
+        "language > Speech, or let a provider read aloud in Settings > Voice." },
     /* window.c on_log_toggle, the log file could not be opened; the opening is
      * log_open_error_text() */
     [NOTICE_MSG_LOG_START_FAILED] = { NOTICE_WARNING, ARG_TEXT, "Start Logging",

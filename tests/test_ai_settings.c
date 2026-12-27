@@ -781,7 +781,7 @@ int test_ais_check_enums(void)
     ASSERT_EQ(ai.i, 1);
     AiSettingsEnv no = make_env(0);
     ASSERT_EQ(ai_settings_check(se, &ai, &no, err, sizeof err), 0);
-    ASSERT_TRUE(strstr(err, "AI speech is not set up") != NULL);
+    ASSERT_TRUE(strstr(err, "Read aloud is not set up") != NULL);
     ASSERT_EQ(ai_settings_check(se, &ai, &env, err, sizeof err), 1);
     ai.i = 0;
     ASSERT_EQ(ai_settings_check(se, &ai, &no, err, sizeof err), 1);

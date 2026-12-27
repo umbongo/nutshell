@@ -1536,3 +1536,20 @@ int test_sl_kind_bad_arguments_write_nothing(void) {
     settings_page_row_geom(&m, rows, 1, 0, 500, 0, NULL);
     TEST_END();
 }
+
+/* On a narrow page a row's button keeps its width; the control gives way. */
+int test_sl_narrow_button_keeps_its_width(void) {
+    TEST_BEGIN();
+    SettingsMetrics m;
+    settings_metrics_init(&m, 96);
+    const int usable = 500;
+    SettingsPageRow rows[1] = { row_of(SROW_FIELD, 1) };
+    rows[0].spec.ctrl_w = 300;
+    rows[0].spec.extra_w = 70;
+    rows[0].flags = SROW_F_BUTTON;
+    SettingsRowGeom g;
+    settings_page_row_geom(&m, rows, 1, 0, usable, 0, &g);
+    ASSERT_EQ(g.extra.w, 70);
+    ASSERT_TRUE(g.extra.x + g.extra.w <= usable - m.pad);
+    TEST_END();
+}

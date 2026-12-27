@@ -7,8 +7,13 @@ the microphone and silent speech. This is what is left: it needs your hands,
 ears, keys or devices. Do them in any order, and skip any for a key or device
 you do not have. Tell a session what you saw and it fills in the logs.
 
-## New (about 3 minutes)
+## New (about 8 minutes)
 
+21. **The simpler Voice page** (v1.3.54 or later). Open Settings > Voice and
+    change nothing: are your providers right, are your keys filled in, and is
+    Save grey? If not, close without saving. Then press Check beside each key and
+    Play beside Voice. Last, dictate one sentence, send it and have the reply read
+    aloud.
 20. **Administrator shell** (v1.3.52 or later). In the Session Manager pick your
     local shell, set Run as to Administrator, press Save and connect. Say
     **Yes** to Windows: `whoami /groups | findstr S-1-16-12288` prints a line,
@@ -54,8 +59,8 @@ you do not have. Tell a session what you saw and it fills in the logs.
    with "the colour of the organisation". Once, with OpenAI or Mistral, let a
    live dictation run to ten minutes and cut the network just before the end.
    While the AI runs a command, look at the microphone key: it shows it is busy.
-9. **Speech.** For each speech key: press Refresh beside AI voice and AI
-   model, press Play sample, then have one long reply read aloud. Listen for
+9. **Speech.** For each speech key: choose its provider under Read aloud
+   with, press Check, press Play, then have one long reply read aloud. Listen for
    pitch, clicks and gaps. Try a Mandarin voice on Azure, SiliconFlow, Google,
    MiniMax and Qwen, one wrong Google key, and your Kokoro server with and
    without a key. Then look at Mistral's usage page.
@@ -67,7 +72,7 @@ you do not have. Tell a session what you saw and it fills in the logs.
     stopping itself or dipping. Then talk over a reply, cough, and cut in
     early and late. Watch the mic key follow your voice. Do it once with
     Windows speech, once with Mistral, once with a named voice, and once with
-    "mute the microphone while it speaks" ticked. Do you like that box?
+    "Mute the microphone during replies" ticked. Do you like that box?
 11. **The same on a Bluetooth headset with music on.** Listen for the music
     dropping, also with Windows' Communications setting at "Do nothing". Press
     Ctrl+C with Right Ctrl as the voice key. Pull out a wired headphone
@@ -121,3 +126,4 @@ you do not have. Tell a session what you saw and it fills in the logs.
 | 17 | `v1.2.90-91-ai-switch-and-notices.md` 15, `v1.3.35-tactile-ui.md` 9, `older-backlog.md` 14 |
 | 18 | `v1.2.90-91-ai-switch-and-notices.md` 21, `v1.2.92-94-voice-input.md` 35, `v1.3.14-terminal-ssh-fixes.md` 8 |
 | 20 | `v1.3.52-admin-local-shell.md` 1 to 5 |
+| 21 | `v1.3.54-simpler-voice.md` 5 to 7 |
