@@ -11,7 +11,7 @@
 
 The patch number never goes past 99: after `1.0.99` comes `1.1.0` (`1,1,0,0`), not `1.0.100`.
 
-CI enforces this: the `Version bump` check (`.github/scripts/check-version.sh`) fails any pull request that touches `src/`, the `Makefile` or `nutshell.rc` without raising `APP_VERSION`, or that leaves the four version records disagreeing (`APP_VERSION`, `APP_VERSION_BINARY`, README's `**Version**:` line and the committed exe's FileVersion).
+CI enforces this: the `Version bump` check (`.github/scripts/check-version.sh`) fails any pull request that is ready for review and touches `src/`, the `Makefile` or `nutshell.rc` without raising `APP_VERSION`, or that leaves the four version records disagreeing (`APP_VERSION`, `APP_VERSION_BINARY`, README's `**Version**:` line and the committed exe's FileVersion).
 
 ## Memory and skills
 
@@ -324,7 +324,10 @@ verifies three things:
   change whenever build inputs changed, and the version resource embedded in
   the committed exe equals `APP_VERSION`. A stale or forgotten binary fails.
 
-Both run on every push to a pull request, so the flow is simply:
+Both run on every push to a pull request. While it is a draft, `Version bump`
+passes without checking under the name `Version bump (waits for ready)`, so the
+required check is missing, not green; `gh pr ready` runs the real one on the
+same commit. The flow is simply:
 
 ```
 git switch -c my-change && git push -u origin my-change
@@ -340,7 +343,8 @@ once the all the checks pass"). Auto-merge waits only for the two required
 checks: PR #164 merged 16 seconds after it was enabled, before CodeQL's
 `analyze` had finished. Wait for all seven on the latest commit (`Version
 bump`, `Native tests`, `analyze`, `CodeQL`, `Sanitizers`, `Lint`, `Fuzz`; count
-them, since `CodeQL` appears only once `analyze` ends), then merge that commit
+them, since `CodeQL` appears only once `analyze` ends, and leave out
+`Version bump (waits for ready)`), then merge that commit
 (on 2026-09-23 PR #44 was merged with `analyze` red and `main` did not build;
 `Native tests` now catches that, CodeQL findings it does not).
 Never push to `main` directly; never merge a red check.

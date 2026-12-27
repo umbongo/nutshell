@@ -18,8 +18,8 @@ name: Quality
 # pull request that changes nothing under src/, tests/, build-support/, the
 # Makefile, nutshell.rc, README.md or this workflow skips its work steps but
 # still reports green. The skip lives in a step condition, never in a paths
-# filter on the trigger, so every pull request shows the same set of checks
-# and none of them can sit at "waiting for status to be reported".
+# filter on the trigger, so every pull request shows the same set of these
+# checks and none of them can sit at "waiting for status to be reported".
 
 on:
   pull_request:

@@ -321,6 +321,8 @@ Windows checks run, no auto-merge).
   line and the exe's FileVersion agree. If `src/`, `Makefile` or
   `nutshell.rc` changed against the base, it also requires the version to
   be strictly greater than the base's and the exe to be in the diff.
+  On a draft (since 2026-12-27) the job passes unchecked as `Version bump
+  (waits for ready)`, and `ready_for_review` runs the real check.
 - `Native tests` skips its compile and suite (still reporting green) when
   a pull request changes nothing under `src/`, `tests/`, `build-support/`,
   the Makefile, `nutshell.rc`, `README.md` or `checks.yml`. `README.md`
@@ -368,7 +370,8 @@ Windows checks run, no auto-merge).
   `CodeQL` (upload), `Sanitizers`, `Lint` and `Fuzz`. On an actions-only bump
   `Native tests` and the three quality jobs skip their work (still green)
   unless the bump touches their own workflow file (`checks.yml`,
-  `quality.yml`). Only the first two are required.
+  `quality.yml`). Only the first two are required. A draft has `Version bump (waits
+  for ready)` in place of the first.
 - `gh pr edit` fails with a projectCards GraphQL error. Update a body with
   `gh api -X PATCH repos/umbongo/nutshell/pulls/N -F body=@file`.
 - In Claude Code's auto permission mode the classifier refused

@@ -20,6 +20,8 @@ name: Checks
 on:
   pull_request:
     branches: [main]
+    # The three defaults, plus ready_for_review for "Version bump" below.
+    types: [opened, synchronize, reopened, ready_for_review]
 
 permissions:
   contents: read
@@ -33,15 +35,22 @@ concurrency:
 
 jobs:
   version-bump:
-    name: Version bump
+    # The version is bumped last (CLAUDE.md), so on a draft this check could
+    # only fail, with an e-mail for each push. A draft's run passes under
+    # another name: the required "Version bump" is then not reported at all,
+    # and marking the pull request ready runs it on the same commit. Never a
+    # job-level "if": GitHub counts a skipped required check as passed.
+    name: ${{ github.event.pull_request.draft && 'Version bump (waits for ready)' || 'Version bump' }}
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        if: ${{ !github.event.pull_request.draft }}
         with:
           fetch-depth: 0
 
       - name: Check version, README and the committed exe agree
+        if: ${{ !github.event.pull_request.draft }}
         env:
           BASE_SHA: ${{ github.event.pull_request.base.sha }}
         run: bash .github/scripts/check-version.sh "$BASE_SHA"
