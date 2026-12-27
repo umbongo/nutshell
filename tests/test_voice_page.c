@@ -872,7 +872,7 @@ int test_voice_page_never_set_up_read_twice(void)
     TEST_END();
 }
 
-/* Voice on with an assistant that cannot transcribe has never worked. */
+/* Voice on: the file is set up, so its Windows voice is the user's to change. */
 int test_voice_page_never_set_up_voice_on(void)
 {
     TEST_BEGIN();
@@ -882,11 +882,11 @@ int test_voice_page_never_set_up_voice_on(void)
     s->voice_enabled = 1;
     VoicePageView v;
     voice_page_open(s, &v);
-    ASSERT_EQ(v.never_set_up, 1);
-    ASSERT_EQ(v.keep_windows, 0);
-    ASSERT_EQ(v.different, 0);
+    ASSERT_EQ(v.never_set_up, 0);
+    ASSERT_EQ(v.keep_windows, 1);
+    ASSERT_EQ(v.different, 1);
     ASSERT_STR_EQ(v.provider, "mistral");
-    ASSERT_STR_EQ(v.reader, "mistral");
+    ASSERT_STR_EQ(v.reader, "windows");
     s->voice_auto_send = 1;
     voice_page_open(s, &v);
     ASSERT_EQ(v.never_set_up, 0);
@@ -913,18 +913,17 @@ int test_voice_page_case2_save_leaves_reader(void)
     voice_page_apply(s, &c);
     ASSERT_EQ(s->voice_speech_engine, VOICE_SPEECH_WINDOWS);
     ASSERT_STR_EQ(s->voice_tts_provider, "mistral");
-    /* reopened: the same page, and a key typed stores Mistral as reader */
+    /* reopened with voice on: the Windows voice shows ticked, and a typed key keeps it */
     voice_page_open(s, &v);
-    ASSERT_EQ(v.different, 0);
+    ASSERT_EQ(v.different, 1);
     ASSERT_STR_EQ(v.provider, "mistral");
-    ASSERT_STR_EQ(v.reader, "mistral");
+    ASSERT_STR_EQ(v.reader, "windows");
     c = vp_choice(s, &v);
     c.key = "mi-new";
     c.key_touched = 1;
     c.follows = 0;
     voice_page_apply(s, &c);
-    ASSERT_EQ(s->voice_speech_engine, VOICE_SPEECH_AI);
-    ASSERT_STR_EQ(s->voice_tts_provider, "mistral");
+    ASSERT_EQ(s->voice_speech_engine, VOICE_SPEECH_WINDOWS);
     /* the reader tickbox on is a choice of reader */
     config_default_settings(s);
     SET(s->ai_provider, "anthropic");
@@ -1473,9 +1472,10 @@ int test_voice_page_upgrader_opens_as_fresh(void)
         voice_page_open(s, &v);
         ASSERT_STR_EQ(v.provider, "mistral");
         ASSERT_EQ(v.follows, 1);
-        ASSERT_EQ(v.never_set_up, 1);
-        ASSERT_EQ(v.different, 0);
-        ASSERT_STR_EQ(v.reader, "mistral");
+        ASSERT_EQ(v.never_set_up, !on);                 /* on: the file is set up */
+        ASSERT_EQ(v.keep_windows, on);
+        ASSERT_EQ(v.different, on);
+        ASSERT_STR_EQ(v.reader, on ? "windows" : "mistral");
         ASSERT_EQ(voice_stt_ready(s, &t, err, sizeof err), 0);
         ASSERT_STR_EQ(err, "Enter an API key for Mistral in Settings > Voice.");
         VoicePageChoice c = vp_choice(s, &v);
@@ -1600,5 +1600,210 @@ int test_voice_page_emptied_box_drops_blob(void)
         free(s);
         free(file);
     }
+    TEST_END();
+}
+
+/* The assistant changed on the AI Provider page while the Voice page follows it,
+ * as settings.c does it (voice_assistant_changed, voice_provider_moved). */
+static void vp_assistant_changed(Settings *s, const VoicePageView *v, VoicePageChoice *c,
+                                 char provider[32], char url[512])
+{
+    snprintf(provider, 32, "%s", c->provider);
+    url[0] = '\0';
+    voice_page_follow(s, provider, 32, url, 512);
+    const int own_key = voice_page_own_key(s, provider, 1);
+    const int moved = strcmp(provider, c->provider) != 0;
+    c->provider = provider;
+    c->url = url;
+    c->key = own_key ? voice_page_saved_key(s, provider) : "";
+    c->showed_key = own_key;
+    if (!moved) return;
+    c->different = voice_page_tick_after_provider(v, provider);
+    if (c->different && (v->keep_windows || v->never_set_up)) c->reader = "windows";
+}
+
+/* A saved Windows voice with voice on and every default: no save the user did
+ * not ask for may hand replies to a provider. */
+int test_voice_page_voice_on_keeps_windows_voice(void)
+{
+    TEST_BEGIN();
+    Settings *s = vp_new("anthropic");
+    Settings *was = (Settings *)malloc(sizeof(*was));
+    ASSERT_NOT_NULL(s);
+    ASSERT_NOT_NULL(was);
+    if (!s || !was) return 1;
+    VoicePageView v;
+    char provider[32], url[512];
+    for (int use_ai = 0; use_ai < 2; use_ai++) {
+        config_default_settings(s);
+        SET(s->ai_provider, "anthropic");
+        SET(s->ai_api_key, "ai-key");
+        s->voice_enabled = 1;
+        s->voice_stt_use_ai = use_ai;
+        memcpy(was, s, sizeof(*s));
+
+        /* as it opens */
+        voice_page_open(s, &v);
+        ASSERT_STR_EQ(v.reader, "windows");
+        ASSERT_EQ(v.keep_windows, 1);
+        ASSERT_EQ(v.different, 1);
+        ASSERT_STR_EQ(v.provider, "mistral");
+
+        /* saved untouched: nothing changes */
+        VoicePageChoice c = vp_choice(s, &v);
+        voice_page_apply(s, &c);
+        ASSERT_EQ(memcmp(was, s, sizeof(*s)), 0);
+
+        /* the assistant changed to Gemini, then saved */
+        c = vp_choice(s, &v);
+        SET(s->ai_provider, "gemini");
+        vp_assistant_changed(s, &v, &c, provider, url);
+        ASSERT_STR_EQ(c.provider, "gemini");
+        ASSERT_EQ(c.different, 1);
+        voice_page_apply(s, &c);
+        ASSERT_EQ(s->voice_speech_engine, VOICE_SPEECH_WINDOWS);
+
+        /* a Mistral key typed for hearing, then saved */
+        memcpy(s, was, sizeof(*s));
+        voice_page_open(s, &v);
+        c = vp_choice(s, &v);
+        c.key = "mi-new";
+        c.key_touched = 1;
+        c.follows = 0;
+        voice_page_apply(s, &c);
+        ASSERT_STR_EQ(s->stt_api_key, "mi-new");
+        ASSERT_EQ(s->voice_speech_engine, VOICE_SPEECH_WINDOWS);
+    }
+    /* every assistant: voice on is never "never set up" */
+    static const char *const who[] = { "openai", "gemini", "custom", "deepseek", "moonshot" };
+    for (size_t i = 0; i < sizeof who / sizeof who[0]; i++) {
+        for (int use_ai = 0; use_ai < 2; use_ai++) {
+            config_default_settings(s);
+            SET(s->ai_provider, who[i]);
+            if (strcmp(who[i], "custom") == 0) SET(s->ai_custom_url, CUSTOM_CHAT);
+            s->voice_enabled = 1;
+            s->voice_stt_use_ai = use_ai;
+            voice_page_open(s, &v);
+            ASSERT_EQ(v.never_set_up, 0);
+            ASSERT_EQ(v.keep_windows, 1);
+            ASSERT_STR_EQ(v.reader, "windows");
+        }
+    }
+    free(was);
+    free(s);
+    TEST_END();
+}
+
+/* Accepted: voice ticked in the open window with no key typed saves the Windows
+ * voice, and it reopens ticked. */
+int test_voice_page_ticked_without_key_reopens_windows(void)
+{
+    TEST_BEGIN();
+    Settings *s = vp_new("anthropic");
+    ASSERT_NOT_NULL(s);
+    if (!s) return 1;
+    VoicePageView v;
+    voice_page_open(s, &v);
+    ASSERT_EQ(v.different, 0);
+    ASSERT_STR_EQ(v.provider, "mistral");
+    VoicePageChoice c = vp_choice(s, &v);
+    s->voice_enabled = 1;
+    voice_page_apply(s, &c);
+    ASSERT_EQ(s->voice_enabled, 1);
+    ASSERT_EQ(s->voice_speech_engine, VOICE_SPEECH_WINDOWS);
+    voice_page_open(s, &v);
+    ASSERT_EQ(v.different, 1);
+    ASSERT_STR_EQ(v.reader, "windows");
+    /* voice ticked and a key typed in the same window: Mistral reads */
+    config_default_settings(s);
+    SET(s->ai_provider, "anthropic");
+    voice_page_open(s, &v);
+    c = vp_choice(s, &v);
+    s->voice_enabled = 1;
+    c.key = "mi-new";
+    c.key_touched = 1;
+    c.follows = 0;
+    voice_page_apply(s, &c);
+    ASSERT_EQ(s->voice_speech_engine, VOICE_SPEECH_AI);
+    ASSERT_STR_EQ(s->voice_tts_provider, "mistral");
+    free(s);
+    TEST_END();
+}
+
+/* No hearing key to share: a reading key of the user's own for exactly this
+ * address reads. */
+int test_voice_page_own_reading_key_when_no_hearing_key(void)
+{
+    TEST_BEGIN();
+    Settings *s = vp_new("anthropic");
+    ASSERT_NOT_NULL(s);
+    if (!s) return 1;
+    s->voice_enabled = 1;
+    SET(s->voice_stt_provider, "mistral");
+    s->voice_speech_engine = VOICE_SPEECH_AI;
+    SET(s->voice_tts_provider, "mistral");
+    SET(s->tts_api_key, "mi-read");
+    SET(s->tts_api_key_for, "mistral");
+    VoiceAisTarget a;
+    char err[200] = "";
+    for (int saved = 0; saved < 2; saved++) {
+        ASSERT_EQ(voice_ais_key_shared(s), VAIS_KEY_OWN);
+        ASSERT_EQ(voice_ais_resolve(s, &a, err, sizeof err), 1);
+        ASSERT_STR_EQ(voice_ais_key(s, &a), "mi-read");
+        ASSERT_EQ(voice_page_has_key(s, 1), 1);
+        VoicePageView v;
+        voice_page_open(s, &v);
+        VoicePageChoice c = vp_choice(s, &v);
+        voice_page_apply(s, &c);
+    }
+    /* entered for another address: not sent */
+    SET(s->tts_api_key_for, "mistral https://proxy.lan:443/v1");
+    ASSERT_EQ(voice_ais_resolve(s, &a, err, sizeof err), 0);
+    ASSERT_STR_EQ(voice_ais_key(s, &a), "");
+    ASSERT_EQ(voice_page_has_key(s, 1), 0);
+    /* a hearing key is still the one used */
+    SET(s->tts_api_key_for, "mistral");
+    SET(s->stt_api_key, "mi-hear");
+    SET(s->stt_api_key_for, "mistral");
+    ASSERT_EQ(voice_ais_key_shared(s), VAIS_KEY_STT);
+    ASSERT_EQ(voice_ais_resolve(s, &a, err, sizeof err), 1);
+    ASSERT_STR_EQ(voice_ais_key(s, &a), "mi-hear");
+    free(s);
+    TEST_END();
+}
+
+/* The page shows Mistral over a stored OpenAI that was never set up: OpenAI's
+ * models are not Mistral's. */
+int test_voice_page_model_not_carried_to_shown_provider(void)
+{
+    TEST_BEGIN();
+    Settings *s = vp_new("anthropic");
+    ASSERT_NOT_NULL(s);
+    if (!s) return 1;
+    s->voice_stt_use_ai = 0;
+    SET(s->voice_stt_model, "gpt-transcribe");
+    SET(s->voice_stt_live_model, "gpt-live-x");
+    VoicePageView v;
+    voice_page_open(s, &v);
+    ASSERT_STR_EQ(v.provider, "mistral");
+    const char *model = voice_page_model_shown(s, v.provider, "mistral", 0);
+    const char *live = voice_page_model_shown(s, v.provider, "mistral", 1);
+    ASSERT_STR_EQ(model, "");
+    ASSERT_STR_EQ(live, "");
+    VoicePageChoice c = vp_choice(s, &v);
+    c.key = "mi-new";
+    c.key_touched = 1;
+    c.follows = 0;
+    /* the page writes what its boxes show over the copy it saves */
+    char m[CFG_STR_MAX], l[CFG_STR_MAX];
+    snprintf(m, sizeof m, "%s", model);
+    snprintf(l, sizeof l, "%s", live);
+    voice_page_apply(s, &c);
+    SET(s->voice_stt_model, m);
+    SET(s->voice_stt_live_model, l);
+    ASSERT_STR_EQ(s->voice_stt_provider, "mistral");
+    ASSERT_STR_EQ(s->voice_stt_model, "");
+    ASSERT_STR_EQ(s->voice_stt_live_model, "");
+    free(s);
     TEST_END();
 }

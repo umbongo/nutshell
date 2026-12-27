@@ -341,7 +341,13 @@ int voice_ais_key_shared(const Settings *s)
     } else if (!voice_ais_same_origin(builtin_base(s, p), st.url)) {
         return VAIS_KEY_OWN;      /* the same provider at another host: its key does not go there */
     }
-    return st.key_from_chat ? VAIS_KEY_CHAT : VAIS_KEY_STT;
+    if (st.key_from_chat) return VAIS_KEY_CHAT;
+    /* No key to share: one of the reader's own, bound to this address, still reads. */
+    char b[CFG_STR_MAX];
+    voice_ais_binding(s, b, sizeof b);
+    if (!voice_stt_key(s, &st)[0] && s->tts_api_key[0] && b[0] && strcmp(b, s->tts_api_key_for) == 0)
+        return VAIS_KEY_OWN;
+    return VAIS_KEY_STT;
 }
 
 const char *voice_ais_key(const Settings *s, const VoiceAisTarget *t)

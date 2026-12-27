@@ -84,7 +84,9 @@ int  voice_ais_key_still_bound(const char *typed_for, const char *now);
  * own key (VAIS_KEY_CHAT when it reads the AI assistant's, else VAIS_KEY_STT) when
  * the provider ids match and the bases agree (Custom: the normalised bases; a built-in:
  * voice_ais_same_origin), VAIS_KEY_OWN
- * otherwise or when that target does not resolve. Returns a VoiceAisKey. */
+ * otherwise or when that target does not resolve. Also VAIS_KEY_OWN when the shared
+ * speech-to-text key is empty and tts_api_key is bound to the current binding.
+ * Returns a VoiceAisKey. */
 int  voice_ais_key_shared(const Settings *s);
 
 /* The key to send: the shared one, or the saved tts_api_key when tts_api_key_for

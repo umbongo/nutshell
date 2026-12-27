@@ -103,12 +103,14 @@ meanwhile counts with its present values.
 - Voice never set up (off, everything at its default): opens unticked, so the
   provider reads. With a Custom assistant it opens ticked on Windows voice,
   because a Custom server may not have speech.
-- Never set up means every saved voice field but Enable voice and
-  `voice_stt_use_ai` is at its default, and either voice is off or (case 2) the
-  assistant cannot transcribe, so voice can never have worked. v1.3.52 wrote
-  `voice_stt_use_ai` off at any save when the assistant could not transcribe,
-  so such a file with voice off and an assistant that can follows it, like a
-  fresh one. With voice on it keeps the Windows voice.
+- Never set up means voice is off and every saved voice field but Enable voice
+  and `voice_stt_use_ai` is at its default. v1.3.52 wrote `voice_stt_use_ai`
+  off at any save when the assistant could not transcribe, so such a file with
+  voice off and an assistant that can follows it, like a fresh one. With voice
+  on, whatever the assistant, the file is in use (the Windows voice reads), so
+  it keeps the Windows voice.
+- So voice ticked in the open window and saved with no key stores the Windows
+  voice, and the page then opens ticked on it.
 - While voice is off and was never set up, a save leaves the provider and
   reading fields as they were.
 - Case 2 with nothing chosen and voice ticked: a save leaves the reading fields
@@ -136,6 +138,8 @@ meanwhile counts with its present values.
   Loading a value with no binding binds it to the stored provider. v1.3.52
   sends a parked key's whole stored value, as it did with any wrong key.
 - Custom is bound by its id, not its address, as the assistant's Custom key is.
+- One provider hearing and reading on one address uses the hearing key. When
+  there is none, a reading key bound to exactly that address is used.
 - A key that cannot be decrypted on this PC is kept as it is, with its provider
   written beside it in `stt_api_key_for` (only then). When it decrypts again, a
   binding inside it wins, else that field, else the stored provider. v1.3.52

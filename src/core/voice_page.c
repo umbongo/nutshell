@@ -129,9 +129,10 @@ void voice_page_open(const Settings *s, VoicePageView *v)
     if (!v) return;
     memset(v, 0, sizeof *v);
     if (!s) return;
-    /* Voice on with an assistant that cannot transcribe has never worked. */
     v->pristine = fields_at_default(s);
-    v->never_set_up = v->pristine && (!s->voice_enabled || !assistant_can(s));
+    /* With voice on the file is in use (the Windows voice reads), even where
+     * nothing can transcribe: no provider takes that over by itself. */
+    v->never_set_up = v->pristine && !s->voice_enabled;
     /* A fresh file follows an assistant that can transcribe, whatever use_ai says. */
     v->follows = voice_stt_source(s) != VSTT_OWN || (v->never_set_up && assistant_can(s));
     if (v->follows) {
@@ -168,6 +169,8 @@ const char *voice_page_model_shown(const Settings *s, const char *saved_provider
                                    const char *provider, int live)
 {
     if (!s || !is(provider, saved_provider)) return "";
+    if (!s->voice_stt_use_ai && voice_stt_source(s) == VSTT_UNSET && !is(provider, s->voice_stt_provider))
+        return "";                      /* it was chosen for the stored provider */
     return live ? s->voice_stt_live_model : s->voice_stt_model;
 }
 
