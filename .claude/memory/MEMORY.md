@@ -370,7 +370,8 @@ Windows checks run, no auto-merge).
   `CodeQL` (upload), `Sanitizers`, `Lint` and `Fuzz`. On an actions-only bump
   `Native tests` and the three quality jobs skip their work (still green)
   unless the bump touches their own workflow file (`checks.yml`,
-  `quality.yml`). Only the first two are required.
+  `quality.yml`). Only the first two are required. A draft has `Version bump (waits
+  for ready)` in place of the first.
 - `gh pr edit` fails with a projectCards GraphQL error. Update a body with
   `gh api -X PATCH repos/umbongo/nutshell/pulls/N -F body=@file`.
 - In Claude Code's auto permission mode the classifier refused

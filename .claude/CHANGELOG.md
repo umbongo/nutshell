@@ -11,7 +11,7 @@ Models: claude-opus-5-6 (edit), claude-fable-5-2 (review).
 The maintainer asked why GitHub kept sending "run failed" e-mails: the last five failed runs were
 all `Version bump` on drafts, red by design until the bump.
 
-- **`skills/feature-workflow/SKILL.md`** (step 6) and **`memory/MEMORY.md`** (the merge gate): on a
+- **`skills/feature-workflow/SKILL.md`** (steps 6, 7 and 9) and **`memory/MEMORY.md`** (the merge gate): on a
   draft the job passes under the name `Version bump (waits for ready)`; `gh pr ready` runs the
   real, required check. `.github/workflows/checks.yml` and `CLAUDE.md` change with them.
 

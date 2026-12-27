@@ -208,7 +208,9 @@ open as drafts, ending with the `Models:` line and the Claude Code footer.
    `mcp__github__pull_request_read` (`get_check_runs`) without `gh`. Expect
    `Version bump`, `Native tests`, `analyze`, `CodeQL`, `Sanitizers`, `Lint`
    and `Fuzz`; all seven must be `success`, even on a docs-only PR (the
-   quality jobs skip their work but report green). Only the first two are
+   quality jobs skip their work but report green). A draft shows `Version bump
+   (waits for ready)` in place of the first; once ready both may be listed, and
+   that one does not count. Only the first two are
    required, but none is merged red. `mergeable_state` should be `clean`
    and the branch up to date with `main`. Checks run on `pull_request`
    only, so a red gate is always the PR's. **In the main session the only
@@ -246,11 +248,12 @@ open as drafts, ending with the `Models:` line and the Claude Code footer.
    proves exactly is closed as not needed, naming the test.
 9. **Merge when ready** (maintainer, 2026-11-28: "Always merge when
    ready"; it replaces the per-merge go-ahead of 2026-11-12). Ready means
-   all seven checks green on the latest commit, the branch up to date with
+   the other six checks green on the draft's latest commit, the branch up to date with
    `main`, the review done and its findings fixed after the maintainer has
    seen them, and the main session's check of the diff (step 5) done. Then,
-   on `automaton` or the Windows box: `gh pr ready N`, read the checks once
-   more (`gh pr view N --json statusCheckRollup,mergeStateStatus,headRefOid`), then
+   on `automaton` or the Windows box: `gh pr ready N` (once the last push's run
+   has started), which runs `Version bump` and `Native tests`; wait for all seven
+   green (`gh pr checks N --watch`, then `gh pr view N --json statusCheckRollup,mergeStateStatus,headRefOid`), then
    `gh pr merge N --merge --match-head-commit <sha>`. Never `--auto`
    (maintainer, 2026-12-20): it waits only for the two required checks, and
    PR #164 merged before `analyze` had finished. It prints nothing on success; read the PR state afterwards
