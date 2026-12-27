@@ -4,6 +4,17 @@ Every change to `.claude/memory/` or `.claude/skills/` gets a dated entry
 here in the same commit. Newest first. Git history has the diffs; this file
 has the why.
 
+## 2026-12-27 — `Version bump` waits until a pull request is ready
+
+Models: claude-opus-5-6 (edit), claude-fable-5-2 (review).
+
+The maintainer asked why GitHub kept sending "run failed" e-mails: the last five failed runs were
+all `Version bump` on drafts, red by design until the bump.
+
+- **`skills/feature-workflow/SKILL.md`** (step 6) and **`memory/MEMORY.md`** (the merge gate): on a
+  draft the job passes under the name `Version bump (waits for ready)`; `gh pr ready` runs the
+  real, required check. `.github/workflows/checks.yml` and `CLAUDE.md` change with them.
+
 ## 2026-12-26 — retrospective of PRs #163 and #176-#185
 
 On the Windows box. Models: claude-opus-5-6 (retrospective, edits); claude-fable-5-2 (critique,

@@ -185,8 +185,9 @@ open as drafts, ending with the `Models:` line and the Claude Code footer.
    and about 2.5 minutes for the checks to rerun.
 6. **The gate.** **Bump and build once, after the final review's fix
    wave** (maintainer, 2026-11-28): the review reads sources, and every
-   check but `Version bump` runs without the exe, so a draft pushed before
-   the build shows that one check red until then. PR #117 built four exes
+   check but `Version bump` runs without the exe, so on a draft that one shows
+   as `Version bump (waits for ready)`, green and unchecked, and the real one
+   runs at `gh pr ready`. PR #117 built four exes
    in 70 minutes, one per review wave. On the Windows box `lint-gate`
    (no cppcheck there), `test SAN=1` and `fuzz-run` do not run, so push the sources to the draft
    and see `Lint`, `Sanitizers`, `Fuzz` and `analyze` green before the bump:

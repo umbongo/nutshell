@@ -321,6 +321,8 @@ Windows checks run, no auto-merge).
   line and the exe's FileVersion agree. If `src/`, `Makefile` or
   `nutshell.rc` changed against the base, it also requires the version to
   be strictly greater than the base's and the exe to be in the diff.
+  On a draft (since 2026-12-27) the job passes unchecked as `Version bump
+  (waits for ready)`, and `ready_for_review` runs the real check.
 - `Native tests` skips its compile and suite (still reporting green) when
   a pull request changes nothing under `src/`, `tests/`, `build-support/`,
   the Makefile, `nutshell.rc`, `README.md` or `checks.yml`. `README.md`

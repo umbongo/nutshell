@@ -324,7 +324,10 @@ verifies three things:
   change whenever build inputs changed, and the version resource embedded in
   the committed exe equals `APP_VERSION`. A stale or forgotten binary fails.
 
-Both run on every push to a pull request, so the flow is simply:
+Both run on every push to a pull request. While it is a draft, `Version bump`
+passes without checking under the name `Version bump (waits for ready)`, so the
+required check is missing, not green; `gh pr ready` runs the real one on the
+same commit. The flow is simply:
 
 ```
 git switch -c my-change && git push -u origin my-change
