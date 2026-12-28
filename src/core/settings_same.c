@@ -87,6 +87,7 @@ static const SettingsSameField k_fields[] = {
     F(tts_api_key_for, SAME_SKIP),
     F(tts_api_key_enc_preserved, SAME_SKIP),
     F(voice_ai_voice, SAME_STR),
+    F(voice_speed, SAME_INT),
     F(voice_ai_tts_model, SAME_STR),
     F(voice_ai_style, SAME_STR),
 };

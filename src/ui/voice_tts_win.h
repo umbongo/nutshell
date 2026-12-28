@@ -61,6 +61,14 @@ void voice_tts_stop(unsigned token);
 /* ISpVoice::SetVolume, 0..100. */
 void voice_tts_volume(unsigned token, int percent);
 
+/* How fast it reads, percent (voice_speed.h): the next speak sets the voice's rate from it,
+ * counted from the rate Windows gave the voice, so 100 leaves that alone. */
+void voice_tts_speed(unsigned token, int percent);
+
+/* TEST-ONLY seam: the Windows rate the voice started with and the one set for the last reply
+ * begun; 0 when no reply has begun. */
+int  voice_tts_test_rate(unsigned token, long *base, long *rate);
+
 /* Stop, release SpVoice, join (bounded by wait_ms; the thread then detaches
  * and frees itself). Releases VRES_SPVOICE. Idempotent per token. */
 void voice_tts_quit(unsigned token, unsigned wait_ms);
@@ -84,10 +92,10 @@ void voice_tts_quit_all(unsigned wait_ms);
 int  voice_tts_running(void);   /* 1 while any speech thread is held */
 int  voice_tts_count(void);     /* how many context slots are in use (UI thread; a pure read) */
 
-/* Play sample: start (VOICE_TTS_SAMPLE_TOKEN), speak "Hello. This is how replies
- * will sound.", and the thread quits itself after VTT_DONE or VTT_ERROR; the UI
- * reaps it with voice_tts_quit on VTT_EXITED. */
-int  voice_tts_sample(HWND notify, const char *voice_id);
+/* Play sample: start (VOICE_TTS_SAMPLE_TOKEN), speak VOICE_SPEED_SAMPLE at `speed`, and the
+ * thread quits itself after VTT_DONE or VTT_ERROR; the UI reaps it with voice_tts_quit on
+ * VTT_EXITED. A sample still speaking is ended first (bounded wait). */
+int  voice_tts_sample(HWND notify, const char *voice_id, int speed);
 
 /* --self-report control: create SpVoice and keep it (1), or 0 when voice is off
  * or SAPI is unavailable. Release with voice_tts_selftest_release. */

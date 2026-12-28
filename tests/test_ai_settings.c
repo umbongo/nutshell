@@ -52,8 +52,8 @@ int test_ais_complete(void)
     const ConfigSettingKey *keys = config_setting_keys(&nkeys);
     const AiSettingEntry *allow = ai_settings_entries(&nallow);
     const AiSettingNever *never = ai_settings_never(&nnever);
-    ASSERT_EQ(nkeys, (size_t)77);
-    ASSERT_EQ(nallow, (size_t)48);
+    ASSERT_EQ(nkeys, (size_t)78);
+    ASSERT_EQ(nallow, (size_t)49);
     ASSERT_EQ(nnever, (size_t)30);
     for (size_t i = 0; i < nkeys; i++) {
         int a = ai_settings_find(keys[i].key) != NULL;
@@ -255,6 +255,7 @@ static const ExpTier k_exp[] = {
     { "voice_mode", AIS_TIER_B, AIS_TIER_B }, { "voice_auto_send", AIS_TIER_B, AIS_TIER_B },
     { "voice_conv_mute_speaking", AIS_TIER_B, AIS_TIER_B },
     { "voice_ptt_key", AIS_TIER_B, AIS_TIER_B }, { "voice_ptt_mode", AIS_TIER_B, AIS_TIER_B },
+    { "voice_speed", AIS_TIER_B, AIS_TIER_B },
     { "voice_mic_gain_db", AIS_TIER_B, AIS_TIER_B }, { "voice_mic_delay_ms", AIS_TIER_B, AIS_TIER_B },
     { "voice_pause_ms", AIS_TIER_B, AIS_TIER_B },
 };
@@ -437,7 +438,7 @@ int test_ais_restore_writes_only_its_field(void)
         config_free(cfg);
         tested++;
     }
-    ASSERT_EQ(tested, 47);
+    ASSERT_EQ(tested, 48);
     TEST_END();
 }
 
@@ -990,5 +991,25 @@ int test_app_font_faces(void)
     ASSERT_FALSE(app_font_face_known(""));
     ASSERT_FALSE(app_font_face_known(NULL));
     ASSERT_NOT_NULL(app_font_faces(NULL));
+    TEST_END();
+}
+
+/* Only the slider's stops are accepted, as with the font sizes. */
+int test_ais_voice_speed_stops_only(void)
+{
+    TEST_BEGIN();
+    char err[256];
+    const AiSettingEntry *e = ai_settings_find("voice_speed");
+    ASSERT_NOT_NULL(e);
+    ASSERT_STR_EQ(ai_settings_label(e), "Speed");
+    ASSERT_STR_EQ(e->desc, "How fast replies are read aloud, in percent: 100 is normal.");
+    ASSERT_EQ(e->min, 70);
+    ASSERT_EQ(e->max, 195);
+    ASSERT_EQ(chk_int("voice_speed", 70, err, sizeof err), 1);
+    ASSERT_EQ(chk_int("voice_speed", 125, err, sizeof err), 1);
+    ASSERT_EQ(chk_int("voice_speed", 195, err, sizeof err), 1);
+    ASSERT_EQ(chk_int("voice_speed", 120, err, sizeof err), 0);
+    ASSERT_TRUE(strstr(err, "70, 80, 90, 100, 110, 125, 140, 155, 175, 195") != NULL);
+    ASSERT_EQ(chk_int("voice_speed", 0, err, sizeof err), 0);
     TEST_END();
 }

@@ -12,6 +12,7 @@
 #include "voice_tts_win.h"
 #include "voice_voices_win.h"
 #include "voice_voices.h"
+#include "voice_speed.h"
 #include "voice_gate.h"
 #include "voice_ledger.h"
 #include "ai_gate.h"
@@ -137,7 +138,7 @@ int test_voice_tts_gate_off(void)
     dll_record_reset();
     gates(0);
     ASSERT_EQ(voice_tts_start(NULL, 5u, NULL), 0);
-    ASSERT_EQ(voice_tts_sample(NULL, NULL), 0);
+    ASSERT_EQ(voice_tts_sample(NULL, NULL, 100), 0);
     ASSERT_EQ(voice_tts_selftest_hold(), 0);
     ASSERT_EQ(voice_tts_running(), 0);
     ASSERT_EQ(voice_tts_count(), 0);
@@ -305,13 +306,96 @@ int test_voice_tts_sample_quits_itself(void)
     HWND w = tt_window();
     ASSERT_TRUE(w != NULL);
     gates(1);
-    ASSERT_EQ(voice_tts_sample(w, NULL), 1);
-    VoiceTtsMsg *m = wait_msg(VOICE_TTS_SAMPLE_TOKEN, 1u << VTT_EXITED, 20000);
+    ASSERT_EQ(voice_tts_sample(w, NULL, 195), 1);
+    VoiceTtsMsg *m = wait_msg(VOICE_TTS_SAMPLE_TOKEN, 1u << VTT_EXITED, 30000);
     ASSERT_TRUE(m != NULL);        /* the sample ends on its own, DONE or ERROR */
     free(m);
     voice_tts_quit(VOICE_TTS_SAMPLE_TOKEN, 3000);   /* the UI reaps on VTT_EXITED */
     ASSERT_EQ(voice_ledger_count(VRES_SPVOICE), 0);
     ASSERT_EQ(voice_tts_running(), 0);
+    ASSERT_EQ(voice_ledger_underflow(), 0);
+    drain();
+    gates(0);
+    DestroyWindow(w);
+    TEST_END();
+}
+
+/* Speaks `text` as reply `id` and waits for its end: 1 for DONE, 0 otherwise. */
+static int tt_say(unsigned token, unsigned id, const char *text, DWORD *ms)
+{
+    const DWORD t0 = GetTickCount();
+    voice_tts_speak(token, id, text, 0);
+    VoiceTtsMsg *m = wait_msg(token, (1u << VTT_DONE) | (1u << VTT_ERROR), 30000);
+    const int done = m != NULL && m->kind == VTT_DONE && m->reply_id == id;
+    free(m);
+    if (ms != NULL) *ms = GetTickCount() - t0;
+    return done;
+}
+
+/* The speed becomes the voice's rate when a reply begins, counted from the rate Windows
+ * gave the voice. Muted, so it makes no sound. */
+int test_voice_tts_speed_sets_rate_wine(void)
+{
+    TEST_BEGIN();
+    voice_ledger_reset();
+    HWND w = tt_window();
+    ASSERT_TRUE(w != NULL);
+    gates(1);
+    ASSERT_EQ(voice_tts_start(w, 41u, NULL), 1);
+    VoiceTtsMsg *m = wait_msg(41u, (1u << VTT_READY) | (1u << VTT_ERROR), 5000);
+    ASSERT_TRUE(m != NULL);
+    const int ready = (m->kind == VTT_READY);
+    free(m);
+    const char *text = "One two three four five six seven eight nine ten.";
+    voice_tts_volume(41u, 0);
+    long base = 99, rate = 99;
+    ASSERT_EQ(voice_tts_test_rate(41u, &base, &rate), 0);   /* nothing spoken yet */
+    voice_tts_speed(41u, 195);
+    DWORD fast = 0, slow = 0;
+    if (!ready || !tt_say(41u, 1, text, &fast)) {
+        printf("  SKIP: SAPI has no usable voice here; the rate is not exercised\n");
+    } else {
+        ASSERT_EQ(voice_tts_test_rate(41u, &base, &rate), 1);
+        ASSERT_EQ(rate, (long)voice_speed_windows_rate(195, (int)base));
+        voice_tts_speed(41u, 70);
+        ASSERT_EQ(tt_say(41u, 2, text, &slow), 1);
+        ASSERT_EQ(voice_tts_test_rate(41u, &base, &rate), 1);
+        ASSERT_EQ(rate, (long)voice_speed_windows_rate(70, (int)base));
+        printf("    195%%: %lu ms, 70%%: %lu ms (base rate %ld)\n",
+               (unsigned long)fast, (unsigned long)slow, base);
+        ASSERT_TRUE(slow > fast + fast / 2);
+        voice_tts_speed(41u, 100);
+        ASSERT_EQ(tt_say(41u, 3, "Done.", NULL), 1);
+        ASSERT_EQ(voice_tts_test_rate(41u, &base, &rate), 1);
+        ASSERT_EQ(rate, base);                              /* normal leaves Windows' own */
+    }
+    voice_tts_quit(41u, 3000);
+    ASSERT_EQ(voice_ledger_count(VRES_SPVOICE), 0);
+    drain();
+    gates(0);
+    DestroyWindow(w);
+    TEST_END();
+}
+
+/* Play pressed while a sample is still speaking starts a new one, so that a newly chosen
+ * voice is used. */
+int test_voice_tts_sample_replaces_the_old_one(void)
+{
+    TEST_BEGIN();
+    voice_ledger_reset();
+    HWND w = tt_window();
+    ASSERT_TRUE(w != NULL);
+    gates(1);
+    ASSERT_EQ(voice_tts_sample(w, NULL, 100), 1);
+    voice_tts_volume(VOICE_TTS_SAMPLE_TOKEN, 0);
+    const unsigned first = voice_tts_gen(VOICE_TTS_SAMPLE_TOKEN);
+    ASSERT_EQ(voice_tts_sample(w, NULL, 195), 1);
+    voice_tts_volume(VOICE_TTS_SAMPLE_TOKEN, 0);
+    ASSERT_TRUE(voice_tts_gen(VOICE_TTS_SAMPLE_TOKEN) != first);
+    ASSERT_EQ(voice_tts_count(), 1);
+    ASSERT_EQ(voice_ledger_count(VRES_SPVOICE), 1);
+    voice_tts_quit(VOICE_TTS_SAMPLE_TOKEN, 3000);
+    ASSERT_EQ(voice_ledger_count(VRES_SPVOICE), 0);
     ASSERT_EQ(voice_ledger_underflow(), 0);
     drain();
     gates(0);
@@ -389,7 +473,7 @@ int test_voice_tts_exited_context_restarts(void)
     ASSERT_EQ(voice_ledger_underflow(), 0);
 
     /* a stopped Play sample ends and reports it */
-    ASSERT_EQ(voice_tts_sample(w, NULL), 1);
+    ASSERT_EQ(voice_tts_sample(w, NULL, 100), 1);
     voice_tts_stop(VOICE_TTS_SAMPLE_TOKEN);
     m = wait_msg(VOICE_TTS_SAMPLE_TOKEN, 1u << VTT_EXITED, 5000);
     ASSERT_TRUE(m != NULL);

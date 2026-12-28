@@ -695,10 +695,10 @@ int test_sp_voice_one_base_warning(void)
     c = voice_conds(&in);
     ASSERT_EQ(voice_at(c, SRID_N_VOICE_GOES_WARN), -1);
     ASSERT_TRUE(voice_at(c, SRID_N_VOICE_BASE_WARN) >= 0);
-    /* Play's error sits under the voice row */
+    /* Play's error sits under the voice row and its Speed row */
     ASSERT_EQ(voice_at(c | SPC_V_PLAY_NOTE, SRID_N_VOICE_PLAY),
-              voice_at(c, SH_VOICE_AI_VOICE) >= 0 ? voice_at(c, SH_VOICE_AI_VOICE) + 1
-                                                  : voice_at(c, SH_VOICE_WIN_VOICE) + 1);
+              voice_at(c, SH_VOICE_AI_VOICE) >= 0 ? voice_at(c, SH_VOICE_AI_VOICE) + 2
+                                                  : voice_at(c, SH_VOICE_WIN_VOICE) + 2);
     ASSERT_EQ(voice_at(c, SRID_N_VOICE_PLAY), -1);
     TEST_END();
 }
@@ -713,5 +713,24 @@ int test_sp_voice_conds_for_what_the_dialog_adds(void)
     ASSERT_EQ(settings_voice_conds(&r, 1, 1, 1, 1),
               SPC_V_ADVANCED | SPC_V_LANG_OTHER | SPC_V_KEY_OTHER | SPC_V_TEST_NOTE);
     ASSERT_EQ(settings_voice_conds(NULL, 1, 1, 1, 1), 0u);
+    TEST_END();
+}
+
+/* Speed sits directly under the voice, whoever reads, without Advanced. */
+int test_sp_voice_speed_row_under_the_voice(void)
+{
+    TEST_BEGIN();
+    int n = 0, at = -1;
+    const SettingsRowDef *defs = settings_page_defs(SETTINGS_PAGE_VOICE, &n);
+    for (int i = 0; i < n; i++)
+        if (defs[i].id == SH_VOICE_SPEED) at = i;
+    ASSERT_TRUE(at > 0 && at + 1 < n);
+    ASSERT_EQ(defs[at - 1].id, SH_VOICE_AI_VOICE);
+    ASSERT_EQ(defs[at - 2].id, SH_VOICE_WIN_VOICE);
+    ASSERT_EQ(defs[at + 1].id, SRID_N_VOICE_PLAY);
+    ASSERT_EQ(defs[at].kind, SROW_FIELD);
+    ASSERT_EQ(defs[at].need, 0u);
+    ASSERT_EQ(defs[at].hide, 0u);
+    ASSERT_STR_EQ(settings_help_get(SH_VOICE_SPEED)->label, "Speed:");
     TEST_END();
 }

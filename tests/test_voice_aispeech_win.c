@@ -27,6 +27,7 @@
 #include "ai_netcancel.h"
 #include "voice_wavstream.h"
 #include "voice_aispeech.h"
+#include "voice_speed.h"
 #include "ai_http.h"
 #include "base64.h"
 #include "sse_line.h"
@@ -68,6 +69,7 @@ static struct {
     int hold_after_first;      /* push one block, then wait for `release` */
     HANDLE release;
     volatile LONG calls, running, first_pushed, refused;
+    char said[512];            /* every chunk asked for, a space between */
 } g_fk;
 
 static void fk_reset(void)
@@ -83,7 +85,11 @@ static void fk_reset(void)
 static long fake_fetch(void *job, const VoiceAisTarget *t, const char *key, const char *text,
                        size_t len, VoiceAisPush push)
 {
-    (void)t; (void)key; (void)text; (void)len;
+    (void)t; (void)key;
+    {
+        const size_t o = strlen(g_fk.said);
+        snprintf(g_fk.said + o, sizeof(g_fk.said) - o, "%s%.*s", o ? " " : "", (int)len, text);
+    }
     InterlockedIncrement(&g_fk.calls);
     InterlockedIncrement(&g_fk.running);
     size_t sent = 0;
@@ -270,7 +276,7 @@ int test_voice_ais_gate_off(void)
     ASSERT_EQ(voice_ais_owns(VA_TOKEN), 0);
     ASSERT_EQ(voice_ais_gen(VA_TOKEN), 0u);
     VoiceAisTarget t = va_target();
-    ASSERT_EQ(voice_ais_sample(w, &t, "k"), 0);
+    ASSERT_EQ(voice_ais_sample(w, &t, "k", 100), 0);
     voice_ais_speak(VA_TOKEN, 1, "Hello.", 0, &t, "k");   /* no context: nothing */
     va_pump(100);
     ASSERT_EQ((int)g_fk.calls, 0);
@@ -591,9 +597,10 @@ int test_voice_ais_sample_self_quits(void)
     HWND w = va_begin();
     ASSERT_NOT_NULL(w);
     VoiceAisTarget t = va_target();
-    ASSERT_EQ(voice_ais_sample(w, &t, "key"), 1);
+    ASSERT_EQ(voice_ais_sample(w, &t, "key", 100), 1);
     ASSERT_EQ(voice_ais_owns(VOICE_AIS_SAMPLE_TOKEN), 1);
     ASSERT_EQ(va_wait_end(1, 6000), 1);
+    ASSERT_STR_EQ(g_fk.said, VOICE_SPEED_SAMPLE);
     const int i = va_find(VTT_DONE, 1);
     ASSERT_TRUE(i >= 0);
     if (i >= 0) ASSERT_EQ((int)g_log[i].token, (int)VOICE_AIS_SAMPLE_TOKEN);
@@ -745,7 +752,7 @@ int test_voice_ais_quit_all_two_contexts(void)
     g_fk.sleep_ms = 10;
     ASSERT_EQ(voice_ais_start(w, VA_TOKEN), 1);
     voice_ais_speak(VA_TOKEN, 1, "One. Two.", 0, &t, "key");
-    ASSERT_EQ(voice_ais_sample(w, &t, "key"), 1);
+    ASSERT_EQ(voice_ais_sample(w, &t, "key", 100), 1);
     ASSERT_EQ(voice_ais_running(), 2);
     va_wait_played(2, 5000);
     voice_ais_quit_all(3000);
@@ -755,6 +762,73 @@ int test_voice_ais_quit_all_two_contexts(void)
     va_pump(300);
     ASSERT_EQ(voice_ledger_all_zero(), 1);
     va_end(w);
+    TEST_END();
+}
+
+/* ---- reading speed ---- */
+
+/* The speed is kept with the context and taken when a reply starts, a sample's too. */
+int test_voice_ais_speed_applies_to_each_reply(void)
+{
+    TEST_BEGIN();
+    HWND w = va_begin();
+    ASSERT_NOT_NULL(w);
+    VoiceAisTarget t = va_target();
+    g_fk.frames = 48000;                  /* 2 s */
+    ASSERT_EQ(voice_ais_start(w, VA_TOKEN), 1);
+    voice_ais_speed(VA_TOKEN, 195);
+    ULONGLONG t0 = GetTickCount64();
+    voice_ais_speak(VA_TOKEN, 1, "One.", 0, &t, "key");
+    ASSERT_EQ(va_wait_end(1, 8000), 1);
+    ASSERT_TRUE(va_find(VTT_DONE, 1) >= 0);
+    ASSERT_TRUE(GetTickCount64() - t0 < 1800);
+    ASSERT_TRUE(voice_audio_test_render_frames(1) >= 24200 && voice_audio_test_render_frames(1) <= 25000);
+    /* changed now: the next reply's */
+    voice_ais_speed(VA_TOKEN, 100);
+    voice_ais_speak(VA_TOKEN, 2, "Two.", 0, &t, "key");
+    ASSERT_EQ(va_wait_end(2, 8000), 1);
+    ASSERT_EQ((int)voice_audio_test_render_frames(2), 48000);
+    voice_ais_quit(VA_TOKEN, 3000);
+
+    ASSERT_EQ(voice_ais_sample(w, &t, "key", 195), 1);
+    va_pump(100);
+    ASSERT_EQ(va_wait_played(1, 3000), 1);
+    voice_ais_quit(VOICE_AIS_SAMPLE_TOKEN, 3000);
+    ASSERT_EQ(voice_ledger_all_zero(), 1);
+    va_end(w);
+    TEST_END();
+}
+
+/* A slow reply outlasts the done guard by far: the guard is re-armed by progress and the
+ * reply ends by itself. With the end lost, the guard still ends it, after the audio. */
+int test_voice_ais_done_guard_at_slow_speed(void)
+{
+    TEST_BEGIN();
+    for (int lost = 0; lost < 2; lost++) {
+        HWND w = va_begin();
+        ASSERT_NOT_NULL(w);
+        VoiceAisTarget t = va_target();
+        g_fk.frames = 72000;              /* 3 s, 4.3 s at 70 %, all pushed at once */
+        g_fk.arm_fail_push = lost;
+        ASSERT_EQ(voice_ais_start(w, VA_TOKEN), 1);
+        voice_ais_speed(VA_TOKEN, 70);
+        const ULONGLONG t0 = GetTickCount64();
+        voice_ais_speak(VA_TOKEN, 1, "One. Two.", 0, &t, "key");
+        ASSERT_EQ(va_wait_end(1, 15000), 1);
+        const int i = va_find(VTT_DONE, 1);
+        ASSERT_TRUE(i >= 0);
+        ASSERT_EQ(va_count(VTT_ERROR, 1), 0);
+        if (i >= 0) {
+            ASSERT_TRUE(g_log[i].tick - t0 >= 4000);
+            if (lost) ASSERT_TRUE(g_log[i].tick - g_progress_tick >= 1800);
+        }
+        /* without its end the last few ms stay held */
+        const uint64_t f = voice_audio_test_render_frames(1);
+        ASSERT_TRUE(f >= (lost ? 100000u : 102400u) && f <= 103300u);
+        voice_ais_quit(VA_TOKEN, 3000);
+        ASSERT_EQ(voice_ledger_all_zero(), 1);
+        va_end(w);
+    }
     TEST_END();
 }
 

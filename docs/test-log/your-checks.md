@@ -7,8 +7,12 @@ the microphone and silent speech. This is what is left: it needs your hands,
 ears, keys or devices. Do them in any order, and skip any for a key or device
 you do not have. Tell a session what you saw and it fills in the logs.
 
-## New (about 8 minutes)
+## New (about 12 minutes)
 
+22. **How fast replies are read** (v1.3.55 or later). On Settings > Voice, under
+    Voice, move Speed and press Play: try 1.25×, 1.4×, 1.75× and 0.8× with your
+    usual voice. Is it clean, at the same pitch, with no clicks or echo? Pick the
+    speed you like, press Save and have one long reply read aloud.
 21. **The simpler Voice page** (v1.3.54 or later). Open Settings > Voice and
     change nothing: are your providers right, are your keys filled in, and is
     Save grey? If not, close without saving. Then press Check beside each key and
@@ -127,3 +131,4 @@ you do not have. Tell a session what you saw and it fills in the logs.
 | 18 | `v1.2.90-91-ai-switch-and-notices.md` 21, `v1.2.92-94-voice-input.md` 35, `v1.3.14-terminal-ssh-fixes.md` 8 |
 | 20 | `v1.3.52-admin-local-shell.md` 1 to 5 |
 | 21 | `v1.3.54-simpler-voice.md` 5 to 7 |
+| 22 | `v1.3.55-voice-speed.md` 5, 6 |

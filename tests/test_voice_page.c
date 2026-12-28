@@ -791,6 +791,7 @@ static void m_device_name(Settings *s) { SET(s->voice_input_device_name, "Headse
 static void m_mode(Settings *s) { s->voice_mode = VOICE_MODE_CONVERSATION; }
 static void m_auto_send(Settings *s) { s->voice_auto_send = 1; }
 static void m_gain(Settings *s) { s->voice_mic_gain_db = 6; }
+static void m_speed(Settings *s) { s->voice_speed = 125; }
 static void m_pause(Settings *s) { s->voice_pause_ms = 2000; }
 static void m_ptt_key(Settings *s) { s->voice_ptt_key = VOICE_PTT_F9; }
 static void m_ptt_mode(Settings *s) { s->voice_ptt_mode = VOICE_MODE_HOLD; }
@@ -822,7 +823,7 @@ int test_voice_page_never_set_up_every_field(void)
         m_device, m_device_name, m_mode, m_auto_send, m_gain, m_pause, m_ptt_key, m_ptt_mode,
         m_mic_delay, m_mute, m_language, m_style, m_engine, m_provider, m_url, m_model,
         m_live, m_key, m_key_blob, m_tts_provider, m_tts_url, m_tts_base, m_tts_key, m_tts_blob,
-        m_win_voice, m_win_voice_name, m_ai_voice, m_ai_model,
+        m_win_voice, m_win_voice_name, m_ai_voice, m_ai_model, m_speed,
     };
     Settings *s = vp_new("openai");
     ASSERT_NOT_NULL(s);

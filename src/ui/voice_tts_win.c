@@ -12,6 +12,7 @@
 #include "voice_gate.h"
 #include "voice_ledger.h"
 #include "voice_speak.h"
+#include "voice_speed.h"
 #include "dll_record.h"
 #include "secure_zero.h"
 
@@ -47,6 +48,9 @@ typedef struct TtsCtx {
     char *speak_text;             /* owned copy, wiped on free */
     size_t speak_len, speak_from;
     int volume;                   /* -1 = no change pending */
+    int speed;                    /* percent, taken when a reply begins */
+    int rate_set;                 /* a reply has had its rate (voice_tts_test_rate) */
+    long base_rate, last_rate;
 } TtsCtx;
 
 static TtsCtx *g_ctx[TTS_MAX_CTX];   /* UI thread only */
@@ -278,17 +282,20 @@ static DWORD WINAPI tts_thread(LPVOID arg)
     }
     SetEvent(c->ready_evt);
 
+    long base = 0;   /* the user's own Windows rate, read once from the voice just selected */
+    if (v != NULL && FAILED(ISpVoice_GetRate(v, &base))) base = 0;
+
     int running = (v != NULL);
     while (running) {
         HANDLE hs[2] = { c->cmd_evt, notify_h };
         const DWORD w = WaitForMultipleObjects(2, hs, FALSE, INFINITE);
         if (w == WAIT_OBJECT_0) {
-            int quit, stop, have, vol;
+            int quit, stop, have, vol, speed;
             unsigned rid = 0;
             char *text = NULL;
             size_t tlen = 0, from = 0;
             EnterCriticalSection(&c->cs);
-            quit = c->quit; stop = c->stop; have = c->have_speak; vol = c->volume;
+            quit = c->quit; stop = c->stop; have = c->have_speak; vol = c->volume; speed = c->speed;
             c->stop = 0; c->have_speak = 0; c->volume = -1;
             if (have) {
                 rid = c->speak_reply; text = c->speak_text; tlen = c->speak_len; from = c->speak_from;
@@ -304,6 +311,11 @@ static DWORD WINAPI tts_thread(LPVOID arg)
             } else if (have) {
                 purge(v);
                 reply_clear(&reply);
+                const long rate = voice_speed_windows_rate(speed, (int)base);
+                (void)ISpVoice_SetRate(v, rate);
+                EnterCriticalSection(&c->cs);
+                c->rate_set = 1; c->base_rate = base; c->last_rate = rate;
+                LeaveCriticalSection(&c->cs);
                 begin_reply(c, v, &reply, rid, text, tlen, from);
                 if (c->auto_quit && reply.ch == NULL) running = 0;   /* DONE or ERROR already posted */
             } else if (stop) {
@@ -365,6 +377,7 @@ int voice_tts_start(HWND notify, unsigned token, const char *voice_id)
     c->token = token;
     c->gen = (unsigned)InterlockedIncrement(&g_gen);
     c->volume = -1;
+    c->speed = VOICE_SPEED_NORMAL;
     c->auto_quit = (token == VOICE_TTS_SAMPLE_TOKEN);
     if (voice_id != NULL) {
         strncpy(c->voice_id, voice_id, sizeof(c->voice_id) - 1);
@@ -445,6 +458,26 @@ void voice_tts_volume(unsigned token, int percent)
     SetEvent(c->cmd_evt);
 }
 
+void voice_tts_speed(unsigned token, int percent)
+{
+    TtsCtx *c = find(token);
+    if (c == NULL) return;
+    EnterCriticalSection(&c->cs);
+    c->speed = percent;   /* no wake: the next speak reads it */
+    LeaveCriticalSection(&c->cs);
+}
+
+int voice_tts_test_rate(unsigned token, long *base, long *rate)
+{
+    TtsCtx *c = find(token);
+    if (c == NULL) return 0;
+    EnterCriticalSection(&c->cs);
+    const int set = c->rate_set;
+    if (set) { *base = c->base_rate; *rate = c->last_rate; }
+    LeaveCriticalSection(&c->cs);
+    return set;
+}
+
 void voice_tts_quit(unsigned token, unsigned wait_ms)
 {
     int slot = -1;
@@ -490,10 +523,13 @@ int voice_tts_count(void)
     return n;
 }
 
-int voice_tts_sample(HWND notify, const char *voice_id)
+int voice_tts_sample(HWND notify, const char *voice_id, int speed)
 {
+    /* One still speaking would keep its voice (start is idempotent): end it first. */
+    voice_tts_quit(VOICE_TTS_SAMPLE_TOKEN, 1000);
     if (!voice_tts_start(notify, VOICE_TTS_SAMPLE_TOKEN, voice_id)) return 0;
-    voice_tts_speak(VOICE_TTS_SAMPLE_TOKEN, 1, "Hello. This is how replies will sound.", 0);
+    voice_tts_speed(VOICE_TTS_SAMPLE_TOKEN, speed);
+    voice_tts_speak(VOICE_TTS_SAMPLE_TOKEN, 1, VOICE_SPEED_SAMPLE, 0);
     return 1;
 }
 

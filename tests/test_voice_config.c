@@ -2278,3 +2278,59 @@ int test_voice_config_wipe_secrets(void)
     free(s);
     TEST_END();
 }
+
+/* ---- reading speed ------------------------------------------------------ */
+
+int test_voice_speed_default_validate_digest(void)
+{
+    TEST_BEGIN();
+    Settings s;
+    config_default_settings(&s);
+    ASSERT_EQ(s.voice_speed, 100);
+    s.voice_speed = 123;
+    voice_settings_validate(&s);
+    ASSERT_EQ(s.voice_speed, 125);
+    s.voice_speed = 0;
+    voice_settings_validate(&s);
+    ASSERT_EQ(s.voice_speed, 70);
+    s.voice_speed = 100000;
+    voice_settings_validate(&s);
+    ASSERT_EQ(s.voice_speed, 195);
+    Settings b = s;
+    b.voice_speed = 110;
+    ASSERT_TRUE(voice_settings_digest(&b) != voice_settings_digest(&s));
+    TEST_END();
+}
+
+int test_voice_speed_load_and_roundtrip(void)
+{
+    TEST_BEGIN();
+    static const struct { const char *json; int want; } k[] = {
+        { "140", 140 }, { "117", 110 }, { "1", 70 }, { "1e300", 195 }, { "-1e300", 70 },
+        { "\"155\"", 100 }, { "null", 100 }, { "true", 100 },
+    };
+    for (size_t i = 0; i < sizeof k / sizeof k[0]; i++) {
+        char text[128];
+        (void)snprintf(text, sizeof text, "{\"settings\":{\"voice_speed\":%s}}", k[i].json);
+        ASSERT_TRUE(vcfg_write(text));
+        Config *l = config_load(VCFG);
+        ASSERT_NOT_NULL(l);
+        if (l) {
+            ASSERT_EQ(l->settings.voice_speed, k[i].want);
+            config_free(l);
+        }
+    }
+    remove(VCFG);
+    Config *cfg = config_new_default();
+    cfg->settings.voice_speed = 175;
+    ASSERT_EQ(config_save(cfg, VCFG), 0);
+    config_free(cfg);
+    Config *l = config_load(VCFG);
+    ASSERT_NOT_NULL(l);
+    if (l) {
+        ASSERT_EQ(l->settings.voice_speed, 175);
+        config_free(l);
+    }
+    remove(VCFG);
+    TEST_END();
+}

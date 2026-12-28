@@ -128,6 +128,11 @@ int  voice_audio_render_data(unsigned token, unsigned reply_id, unsigned chunk,
 void voice_audio_render_end(unsigned token, unsigned reply_id);
 void voice_audio_render_flush(unsigned token, unsigned min_reply);   /* cannot be lost */
 void voice_audio_render_gain(unsigned token, int percent);
+/* How fast the queued audio is read, percent (voice_speed.h), keeping the pitch. Like the gain:
+ * the owner's only, and every render_open starts at 100. It takes effect with the next reply,
+ * so it is sent after the open or flush and before that reply's data. Positions and
+ * frames_in_chunk stay in the frames that were pushed. */
+void voice_audio_render_speed(unsigned token, int percent);
 void voice_audio_render_close(unsigned token);                       /* cannot be lost */
 long voice_audio_render_queued_ms(void);           /* any thread, interlocked; 0 with none */
 /* TEST-ONLY seams, never product code: */

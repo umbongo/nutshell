@@ -107,7 +107,7 @@ static size_t va_cap_samples(int cap_ms)
 typedef enum { VC_ENUM = 1, VC_BEGIN, VC_END, VC_WATCH, VC_SET_GAIN,
                VC_CONV_BEGIN, VC_CONV_MODE, VC_CONV_ATTACH, VC_CONV_END, VC_CONV_END_TURN,
                VC_TEST_CONV_OPEN, VC_TEST_CONV_INGEST,
-               VC_R_OPEN, VC_R_DATA, VC_R_END, VC_R_FLUSH, VC_R_GAIN, VC_R_CLOSE,
+               VC_R_OPEN, VC_R_DATA, VC_R_END, VC_R_FLUSH, VC_R_GAIN, VC_R_SPEED, VC_R_CLOSE,
                /* a failed unlosable push, replayed at its place in the queue (va_pop makes these) */
                VC_P_CONV_END, VC_P_FLUSH, VC_P_CLOSE } VaCmdKind;
 typedef struct {
@@ -246,6 +246,7 @@ typedef struct {
     int           nends;
     VoicePlayPos  pos;                /* after the last frame written */
     int           have_pos;
+    int           pos_speed;          /* percent the frames before pos were read at */
     /* null sink: a simulated 100 ms buffer draining in real time */
     UINT32        sim_pad;
     LONGLONG      sim_last;
@@ -1159,7 +1160,7 @@ static int va_r_fill(VaRender *r, UINT32 pad, size_t *wrote)
     VoicePlayPos pos;
     memset(&pos, 0, sizeof(pos));
     size_t n = voice_playq_read(r->q, (int16_t *)buf, avail, &pos);
-    if (n > 0) { r->pos = pos; r->have_pos = 1; }
+    if (n > 0) { r->pos = pos; r->have_pos = 1; r->pos_speed = voice_playq_speed(r->q); }
     if (r->null_sink) {
         int pk = 0;
         for (size_t i = 0; i < n; i++) {
@@ -1225,9 +1226,11 @@ static void va_r_service(VaState *st, ULONGLONG now, int ev_fired)
 
     if (r->started && r->have_pos && now - r->t_last_post >= VA_R_POST_MS) {
         r->t_last_post = now;
-        /* R24: written position less padding, clamped within the chunk. */
+        /* R24: written position less padding, clamped within the chunk. Padding is device
+         * frames and the position the provider's, so it is scaled by the speed. */
         VoicePlayPos shown = r->pos;
-        shown.frames_in_chunk = shown.frames_in_chunk > pad ? shown.frames_in_chunk - pad : 0;
+        const uint64_t unheard = (uint64_t)pad * (unsigned)r->pos_speed / 100u;
+        shown.frames_in_chunk = shown.frames_in_chunk > unheard ? shown.frames_in_chunk - unheard : 0;
         VoiceRenderMsg *p = (VoiceRenderMsg *)calloc(1, sizeof(*p));
         if (p) {
             p->token = r->token;
@@ -1361,6 +1364,9 @@ static void va_r_command(VaState *st, VaCmd *c)
     case VC_R_GAIN:      /* the owner's only: a stale or closed token changes nothing */
         if (va_r_is(st, c->token)) voice_playq_set_gain(r->q, c->gain_db);
         break;
+    case VC_R_SPEED:     /* the same; a new queue is at 100 % */
+        if (va_r_is(st, c->token)) voice_playq_set_speed(r->q, c->gain_db);
+        break;
     case VC_R_CLOSE:
         if (va_r_is(st, c->token)) va_r_close(st);
         break;
@@ -1461,7 +1467,7 @@ static DWORD WINAPI va_thread(LPVOID arg)
                     va_ingest(&st, c.data, c.n);
                 break;
             case VC_R_OPEN: case VC_R_DATA: case VC_R_END: case VC_R_FLUSH: case VC_R_GAIN:
-            case VC_R_CLOSE:
+            case VC_R_SPEED: case VC_R_CLOSE:
                 va_r_command(&st, &c);
                 break;
             }
@@ -1877,6 +1883,7 @@ int voice_audio_render_data(unsigned token, unsigned reply_id, unsigned chunk, i
 
 void voice_audio_render_end(unsigned token, unsigned reply_id) { va_r_push(VC_R_END, token, reply_id, 0); }
 void voice_audio_render_gain(unsigned token, int percent) { va_r_push(VC_R_GAIN, token, 0, percent); }
+void voice_audio_render_speed(unsigned token, int percent) { va_r_push(VC_R_SPEED, token, 0, percent); }
 
 void voice_audio_render_flush(unsigned token, unsigned min_reply)
 {

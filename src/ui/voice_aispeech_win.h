@@ -59,11 +59,14 @@ void voice_ais_speak(unsigned token, unsigned reply_id, const char *utf8, size_t
                      const VoiceAisTarget *t, const char *key);
 void voice_ais_stop(unsigned token);                 /* nothing is posted for what is dropped */
 void voice_ais_volume(unsigned token, int percent);  /* kept across opens */
+/* How fast it reads, percent (voice_speed.h). Kept with the context; applies from the next speak. */
+void voice_ais_speed(unsigned token, int percent);
 void voice_ais_quit(unsigned token, unsigned wait_ms);
 void voice_ais_quit_all(unsigned wait_ms);           /* before voice_audio_stop (R36) */
-/* Play sample: start the sample context and speak "Hello. This is how replies will sound.";
- * it quits itself after its VTT_DONE or VTT_ERROR. 0 when it cannot start. */
-int  voice_ais_sample(HWND notify, const VoiceAisTarget *t, const char *key);
+/* Play sample: start the sample context and speak VOICE_SPEED_SAMPLE at `speed` (a sample
+ * still playing starts over); it quits itself after its VTT_DONE or VTT_ERROR. 0 when it
+ * cannot start. */
+int  voice_ais_sample(HWND notify, const VoiceAisTarget *t, const char *key, int speed);
 int  voice_ais_running(void);                        /* contexts held */
 int  voice_ais_owns(unsigned token);                 /* 1 when an AI context holds this token */
 unsigned voice_ais_gen(unsigned token);              /* its generation (VoiceTtsMsg.gen), 0 when none */

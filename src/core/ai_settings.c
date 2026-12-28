@@ -4,6 +4,7 @@
 #include "ai_settings.h"
 #include "ai_prompt.h"
 #include "app_font.h"
+#include "voice_speed.h"
 #include "log_format.h"
 #include "settings_help.h"
 #include "ui_theme.h"
@@ -78,7 +79,7 @@ static const AiSettingEntry k_entries[] = {
     E_STR("font", SH_TERMINAL_FONT, NULL, "appearance", AIS_T_FONT, A, A, NULL,
           "The terminal's font (one of Nutshell's list, installed on this PC).", NULL, font),
     { .key = "font_size", .sh_id = SH_FONT_SIZE, .group = "appearance", .type = AIS_T_INT,
-      .min = 6, .max = 20, .discrete = 1, .tier_up = A, .tier_down = A,
+      .min = 6, .max = 20, .discrete = AIS_D_FONT_SIZE, .tier_up = A, .tier_down = A,
       .desc = "The terminal's font size in points; only 6, 8, 10, 12, 14, 16, 18 or 20.",
       .off = OFS(font_size), .width = sizeof(int) },
     E_STR("ai_font", SH_AI_FONT, NULL, "appearance", AIS_T_FONT, A, A, NULL,
@@ -232,6 +233,11 @@ static const AiSettingEntry k_entries[] = {
            sizeof(int)),
     E_INT("voice_mic_gain_db", SH_VOICE_MIC_GAIN, "voice", VOICE_GAIN_MIN_DB, VOICE_GAIN_MAX_DB, 0,
           B, B, NULL, "Microphone gain in dB.", NULL, voice_mic_gain_db),
+    { .key = "voice_speed", .sh_id = SH_VOICE_SPEED, .group = "voice", .type = AIS_T_INT,
+      .min = VOICE_SPEED_MIN, .max = VOICE_SPEED_MAX, .discrete = AIS_D_VOICE_SPEED,
+      .tier_up = B, .tier_down = B,
+      .desc = "How fast replies are read aloud, in percent: 100 is normal.",
+      .off = OFS(voice_speed), .width = sizeof(int) },
     E_INT("voice_mic_delay_ms", SH_VOICE_MIC_DELAY, "voice", VOICE_MIC_DELAY_MIN, VOICE_MIC_DELAY_MAX,
           0, B, B, NULL, "Milliseconds before the microphone starts after the key.", NULL,
           voice_mic_delay_ms),
@@ -378,6 +384,7 @@ static const struct { const char *key; const char *label; } k_labels[] = {
     { "voice_conv_mute_speaking", "Mute the microphone during replies" },
     { "voice_ptt_key", "Talk key" },
     { "voice_ptt_mode", "Talk key works by" },
+    { "voice_speed", "Speed" },
     { "voice_mic_gain_db", "Microphone gain" },
     { "voice_mic_delay_ms", "Mic start delay (ms)" },
     { "voice_pause_ms", "Pause before sending" },
@@ -702,6 +709,18 @@ int ai_settings_log_format_ok(const char *fmt)
     return 1;
 }
 
+int ai_settings_choices(const AiSettingEntry *e, int out[AIS_CHOICES_MAX])
+{
+    int n = 0;
+    if (e->discrete == AIS_D_FONT_SIZE) {
+        for (; n < APP_FONT_NUM_SIZES && n < AIS_CHOICES_MAX; n++) out[n] = k_app_font_sizes[n];
+    } else if (e->discrete == AIS_D_VOICE_SPEED) {
+        for (int s = VOICE_SPEED_STEP_MIN; s <= VOICE_SPEED_STEP_MAX; s++)
+            out[n++] = voice_speed_percent(s);
+    }
+    return n;
+}
+
 int ai_settings_check(const AiSettingEntry *e, const AiSettingValue *v, const AiSettingsEnv *env,
                       char *err, size_t cap)
 {
@@ -715,13 +734,15 @@ int ai_settings_check(const AiSettingEntry *e, const AiSettingValue *v, const Ai
         return 1;
     case AIS_T_INT:
         if (e->discrete) {
-            for (int i = 0; i < APP_FONT_NUM_SIZES; i++)
-                if (k_app_font_sizes[i] == v->i) return 1;
+            int choice[AIS_CHOICES_MAX];
+            const int n = ai_settings_choices(e, choice);
+            for (int i = 0; i < n; i++)
+                if (choice[i] == v->i) return 1;
             size_t used = 0;
             list[0] = '\0';
-            for (int i = 0; i < APP_FONT_NUM_SIZES; i++) {
+            for (int i = 0; i < n; i++) {
                 int w = snprintf(list + used, sizeof list - used, "%s%d", i ? ", " : "",
-                                 k_app_font_sizes[i]);
+                                 choice[i]);
                 if (w < 0 || (size_t)w >= sizeof list - used) break;
                 used += (size_t)w;
             }

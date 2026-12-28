@@ -512,4 +512,180 @@ int test_voice_audio_conv_end_then_same_token_open(void)
     TEST_END();
 }
 
+/* ---- reading speed ---- */
+
+typedef struct {
+    int done, errors, rising, played;
+    uint64_t done_frames, max_played;
+    double lead;           /* least (frames written x speed) - position over the PLAYEDs */
+    ULONGLONG t_done;
+} VrRun;
+
+/* Pumps until reply `id`'s PLAY_DONE (or ms). */
+static VrRun vr_run(unsigned id, int percent, size_t total, DWORD ms)
+{
+    VrRun r;
+    memset(&r, 0, sizeof(r));
+    r.rising = 1;
+    r.lead = 1e12;
+    uint64_t last = 0;
+    WPARAM wp = 0; LPARAM lp = 0;
+    ULONGLONG end = GetTickCount64() + ms;
+    while (!r.done && GetTickCount64() < end) {
+        if (!vr_wait(VRBIT(VAM_PLAYED) | VRBIT(VAM_PLAY_DONE) | VRBIT(VAM_RENDER_ERROR), 100, &wp, &lp))
+            continue;
+        if (wp == VAM_RENDER_ERROR) { r.errors++; break; }
+        VoiceRenderMsg *m = (VoiceRenderMsg *)lp;
+        if (m->reply_id == id && wp == VAM_PLAYED) {
+            const double written = (double)voice_audio_test_render_frames(id) * percent / 100.0;
+            /* only while the device is being kept full: at the end its padding runs out */
+            if (written + 8000.0 < (double)total && written - (double)m->frames_in_chunk < r.lead)
+                r.lead = written - (double)m->frames_in_chunk;
+            if (m->frames_in_chunk < last) r.rising = 0;
+            last = m->frames_in_chunk;
+            if (last > r.max_played) r.max_played = last;
+            r.played++;
+        } else if (m->reply_id == id) {
+            r.done++;
+            r.done_frames = m->frames_in_chunk;
+            r.t_done = GetTickCount64();
+        }
+        free(m);
+    }
+    return r;
+}
+
+static int vr_data(unsigned id, size_t n)
+{
+    int16_t *s = vr_samples(n, 8000);
+    if (s == NULL) return 0;
+    if (voice_audio_render_data(VR_TOKEN, id, 0, s, n) == 1) return 1;
+    free(s);
+    return 0;
+}
+
+static int vr_near(uint64_t v, uint64_t want, uint64_t slack)
+{
+    return v + slack >= want && v <= want + slack;
+}
+
+int test_voice_render_speed_length_and_position(void)
+{
+    TEST_BEGIN();
+    HWND w = vr_begin(1);
+    ASSERT_NOT_NULL(w);
+    ASSERT_EQ(vr_open_wait(VR_TOKEN), 1);
+    static const struct { int percent; unsigned id; } runs[] = { { 195, 1 }, { 70, 2 }, { 100, 3 } };
+    for (size_t k = 0; k < sizeof(runs) / sizeof(runs[0]); k++) {
+        const unsigned id = runs[k].id;
+        const int pc = runs[k].percent;
+        const size_t n = 48000;                          /* 2 s as the provider sent it */
+        voice_audio_render_speed(VR_TOKEN, pc);
+        const ULONGLONG t0 = GetTickCount64();
+        ASSERT_EQ(vr_data(id, n), 1);
+        voice_audio_render_end(VR_TOKEN, id);
+        const VrRun r = vr_run(id, pc, n, 8000);
+        ASSERT_EQ(r.errors, 0);
+        ASSERT_EQ(r.done, 1);
+        ASSERT_EQ((int)r.done_frames, (int)n);           /* the place is in the provider's frames */
+        ASSERT_TRUE(r.rising);
+        ASSERT_TRUE(r.max_played <= n);
+        const uint64_t want = (uint64_t)n * 100u / (unsigned)pc;
+        ASSERT_TRUE(vr_near(voice_audio_test_render_frames(id), want, 400));
+        const ULONGLONG ms = r.t_done - t0, real = want / 24u;
+        ASSERT_TRUE(ms + 60 >= real && ms <= real + 500);
+        /* the padding taken off is the device's frames, scaled: a full 100 ms buffer at
+         * this speed, never only the 2400 frames of it */
+        if (pc == 195) ASSERT_TRUE(r.played > 2 && r.lead >= 3500.0);
+        ASSERT_EQ(vr_wait(VRBIT(VAM_PLAY_DONE), 200, &(WPARAM){0}, &(LPARAM){0}), 0);
+        ASSERT_EQ((int)voice_audio_render_queued_ms(), 0);
+    }
+    voice_audio_render_close(VR_TOKEN);
+    vr_end(w);
+    TEST_END();
+}
+
+/* Every open starts at normal speed, and a stale token's speed changes nothing. */
+int test_voice_render_speed_owner(void)
+{
+    TEST_BEGIN();
+    HWND w = vr_begin(1);
+    ASSERT_NOT_NULL(w);
+    ASSERT_EQ(vr_open_wait(VR_TOKEN), 1);
+    voice_audio_render_speed(VR_TOKEN, 195);
+    voice_audio_render_close(VR_TOKEN);
+    ASSERT_EQ(vr_open_wait(VR_TOKEN), 1);
+    voice_audio_render_speed(VR_TOKEN + 1, 195);
+    ASSERT_EQ(vr_data(1, 4800), 1);
+    voice_audio_render_end(VR_TOKEN, 1);
+    const VrRun r = vr_run(1, 100, 4800, 3000);
+    ASSERT_EQ(r.done, 1);
+    ASSERT_EQ((int)voice_audio_test_render_frames(1), 4800);
+    voice_audio_render_close(VR_TOKEN);
+    vr_end(w);
+    TEST_END();
+}
+
+/* The fetch falls behind: the device drains, the client stays up past the stall time, and
+ * the reply ends in full once the rest and the end arrive. */
+int test_voice_render_speed_underrun(void)
+{
+    TEST_BEGIN();
+    HWND w = vr_begin(1);
+    ASSERT_NOT_NULL(w);
+    ASSERT_EQ(vr_open_wait(VR_TOKEN), 1);
+    voice_audio_render_speed(VR_TOKEN, 195);
+    ASSERT_EQ(vr_data(1, 24000), 1);
+    VrRun r = vr_run(1, 195, 48000, 2600);               /* no end yet */
+    ASSERT_EQ(r.errors, 0);
+    ASSERT_EQ(r.done, 0);
+    ASSERT_TRUE(voice_audio_render_queued_ms() > 0);     /* the held samples are still to come */
+    ASSERT_EQ(vr_data(1, 24000), 1);
+    r = vr_run(1, 195, 48000, 2600);
+    ASSERT_EQ(r.errors, 0);
+    ASSERT_EQ(r.done, 0);
+    voice_audio_render_end(VR_TOKEN, 1);                 /* the end alone, after the drain */
+    r = vr_run(1, 195, 48000, 3000);
+    ASSERT_EQ(r.done, 1);
+    ASSERT_EQ((int)r.done_frames, 48000);
+    ASSERT_TRUE(vr_near(voice_audio_test_render_frames(1), 24615, 400));
+    ASSERT_EQ((int)voice_audio_render_queued_ms(), 0);
+    voice_audio_render_close(VR_TOKEN);
+    vr_end(w);
+    TEST_END();
+}
+
+/* A flush mid-reply drops the held samples too, the duck works, and a speed set after the
+ * flush is the new reply's. */
+int test_voice_render_speed_flush_and_duck(void)
+{
+    TEST_BEGIN();
+    HWND w = vr_begin(1);
+    ASSERT_NOT_NULL(w);
+    ASSERT_EQ(vr_open_wait(VR_TOKEN), 1);
+    voice_audio_render_speed(VR_TOKEN, 195);
+    ASSERT_EQ(vr_data(1, 96000), 1);
+    Sleep(200);
+    ASSERT_TRUE(voice_audio_test_render_frames(1) > 0);
+    voice_audio_render_flush(VR_TOKEN, 2);
+    Sleep(50);
+    const uint64_t after = voice_audio_test_render_frames(1);
+    ASSERT_EQ((int)voice_audio_render_queued_ms(), 0);
+    voice_audio_render_speed(VR_TOKEN, 70);
+    voice_audio_render_gain(VR_TOKEN, 18);
+    (void)voice_audio_test_render_peak();
+    ASSERT_EQ(vr_data(2, 9600), 1);
+    voice_audio_render_end(VR_TOKEN, 2);
+    const VrRun r = vr_run(2, 70, 9600, 4000);
+    ASSERT_EQ(r.done, 1);
+    ASSERT_EQ((int)r.done_frames, 9600);
+    ASSERT_EQ((int)voice_audio_test_render_frames(1), (int)after);
+    ASSERT_TRUE(vr_near(voice_audio_test_render_frames(2), 13714, 400));
+    const int pk = voice_audio_test_render_peak();
+    ASSERT_TRUE(pk >= 1200 && pk <= 1500);               /* 18 % of 8000 */
+    voice_audio_render_close(VR_TOKEN);
+    vr_end(w);
+    TEST_END();
+}
+
 #endif /* _WIN32 */

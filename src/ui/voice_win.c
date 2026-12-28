@@ -15,6 +15,7 @@
 #include "voice_live_win.h"
 #include "voice_lock_win.h"
 #include "voice_ptt.h"
+#include "voice_speed.h"
 #include "voice_read_win.h"
 #include "voice_stt.h"
 #include "voice_stt_win.h"
@@ -857,17 +858,22 @@ static int rc_tts_start(unsigned token, int engine)
 
 static void rc_tts_speak(unsigned token, unsigned id, const char *text, size_t from)
 {
+    const Settings *s = ui_current_settings();
+    /* Read aloud, conversations and a resume after a cut-in all start here: the speed is
+     * taken as the reply starts. */
+    const int speed = s ? s->voice_speed : VOICE_SPEED_NORMAL;
     if (voice_ais_owns(token)) {
-        const Settings *s = ui_current_settings();
         VoiceAisTarget t;
         char err[160];
         const char *key = "";
         memset(&t, 0, sizeof t);
         if (s && voice_ais_resolve(s, &t, err, sizeof err)) key = voice_ais_key(s, &t);
         else t.url[0] = '\0';   /* the engine posts VTT_ERROR(RESOLVE) at once */
+        voice_ais_speed(token, speed);
         voice_ais_speak(token, id, text, from, &t, key);
         return;
     }
+    voice_tts_speed(token, speed);
     voice_tts_speak(token, id, text, from);
 }
 
