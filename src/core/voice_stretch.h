@@ -29,9 +29,10 @@ typedef struct VoiceStretch {
     int started;
     size_t natural;                      /* index in in[] of what follows the last segment */
     uint64_t want_num;                   /* nominal position, in 1/100 samples, relative to in[0] */
-    int16_t out[VOICE_ST_HOP];           /* the finished hop being read out */
+    int16_t out[4 * VOICE_ST_HOP];       /* the finished hop, or the tail, being read out */
     size_t out_n, out_pos;
-    uint64_t fed, given;                 /* totals since init, input and output samples */
+    uint64_t fed, given;                 /* totals since init, input samples and output made */
+    int done;                            /* the last piece is made */
 } VoiceStretch;
 
 /* percent is clamped to 50..200. */
