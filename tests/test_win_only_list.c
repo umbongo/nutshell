@@ -131,6 +131,53 @@ int test_win_only_list_every_win_file_is_listed(void)
     TEST_END();
 }
 
+/* A search of the whole desktop in a Win32 test can find, type into and close
+ * a dialog of a Nutshell the user has open: own_window() (win_own_window.h)
+ * sees only the test's own windows. FindWindowEx is fine under a parent. */
+static const char *wol_desktop_search(const char *text)
+{
+    static const char *const calls[] = {
+        "FindWindow(", "FindWindowA(", "FindWindowW(", "EnumWindows(",
+        "FindWindowEx(NULL", "FindWindowExA(NULL", "FindWindowExW(NULL",
+    };
+    static const char control[] = "FindWindowA(DECOY_CLS";   /* own_window's own test */
+    for (size_t i = 0u; i < sizeof calls / sizeof calls[0]; i++)
+        for (const char *p = text; (p = strstr(p, calls[i])) != NULL; p++)
+            if (strncmp(p, control, sizeof control - 1u) != 0) return calls[i];
+    return NULL;
+}
+
+int test_win_only_no_desktop_wide_window_search(void)
+{
+    TEST_BEGIN();
+    ASSERT_NOT_NULL(wol_desktop_search("HWND d = FindWindowA(CLS, NULL);"));
+    ASSERT_NOT_NULL(wol_desktop_search("w = FindWindowExA(NULL, w, CLS, NULL)"));
+    ASSERT_NULL(wol_desktop_search("FindWindowExA(dlg, NULL, \"EDIT\", NULL)"));
+
+    char *mk = wol_read_whole("Makefile");
+    if (!mk) {
+        const char *ci = getenv("CI");
+        ASSERT_FALSE(ci && ci[0]);
+        printf("  [win_only_list] Makefile not readable from cwd -- skipping\n");
+        TEST_END();
+    }
+    static char names[WOL_MAX_FILES][WOL_NAME_MAX];
+    size_t n = wol_parse_list(mk, names, WOL_MAX_FILES);
+    free(mk);
+    ASSERT_TRUE(n >= 10u);
+    for (size_t i = 0u; i < n; i++) {
+        char *text = wol_read_whole(names[i]);
+        ASSERT_NOT_NULL(text);
+        const char *hit = text ? wol_desktop_search(text) : NULL;
+        if (hit) {
+            printf("  %s calls %s...): use own_window()\n", names[i], hit);
+            ASSERT_TRUE(0);
+        }
+        free(text);
+    }
+    TEST_END();
+}
+
 /* Headers a harness-linked src/ui file includes for types or constants only:
  * the Makefile leaves their .c out of WIN_TEST_SRCS on purpose, and the link
  * would fail if a harness file called them. */

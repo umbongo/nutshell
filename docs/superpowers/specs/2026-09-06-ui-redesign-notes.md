@@ -5,7 +5,7 @@ landed at v1.0.92/v1.0.96 (see "Todo" below for what's
 shipped since — approval-card fixes, prompt-gated dispatch, four-level auto
 approve, markdown tables, role colour, smart scrolling, and pending command
 batches). Native suite: **5,986 tests**, 0 failures, 3 skipped (hosted `Native tests`, real
-libssh2, PR #195's head, 2026-12-28; 5,983 run, 4 skipped on the Windows box; `wintest` on Windows
+libssh2, PR #195's head, 2026-12-28; 5,984 run, 4 skipped on the Windows box since PR #196; `wintest` on Windows
 413 run, 0 failed, 1 skipped). Integration suite (`tests/integration/Run-Integration.ps1`): 101 cases in
 the gate tier (last whole run: `docs/test-log/harness.md` check 1), manual only since 2026-09-15. Next action is sub-project 3 (main window
 chrome: single toolbar replacing the menu bar, tab strip, status). Resume
@@ -819,7 +819,9 @@ Done, in order (details in the commit messages and the specs named):
 - Closed (PR #196): the notice and password prompt tests of `wintest` looked for their dialog on the
   whole desktop, and could close one in a Nutshell the user had open. They now see only their own.
 - Closed (the maintainer's ruling of 2026-12-28): the OpenAI speech row stays, although OpenAI shuts
-  `gpt-4o-mini-tts` down on 2027-01-06; a new model is expected and is picked from the model list.
+  `gpt-4o-mini-tts` down on 2027-01-06; they expect a new model to pick from the list. The list shows one
+  by itself only if its id contains "tts", and it must run on `/v1/audio/speech`; the replacement OpenAI
+  names, `gpt-realtime-2.1-mini`, does neither.
   From that day until one is picked, reading aloud with that model fails with OpenAI's own error.
 
 Open, in priority order:
@@ -861,8 +863,9 @@ Open, in priority order:
       model name typed by hand can still show for Mistral after the assistant changes to Anthropic; picking the assistant's provider by hand
       follows it only after a save; two changes have no test that fails when undone (the model
       migration in `loader.c`, the `use_ai` part of `voice_stt_ready`).
-- [ ] Harness and `wintest` upkeep (retrospective 2026-12-26): the cases that use the clipboard do
-      not put the user's text back, so a run on a PC in use loses it; `wintest` compiles every file in one command on each run, several minutes, where
+- [ ] Harness and `wintest` upkeep (retrospective 2026-12-26): the cases that use the clipboard, and
+      four `wintest` files (`test_clipboard_win.c`, `test_pw_reveal_win.c`, `test_ai_input_text_win.c`,
+      `test_chat_select_win.c`), do not put the user's text back, so a run on a PC in use loses it; `wintest` compiles every file in one command on each run, several minutes, where
       `make test` builds per object since #87.
 - [ ] Small faults seen in the 2026-12-23 run and left: the microphone Test says only "Speak to see
       the level" on a microphone Windows keeps silent; at 150 % in the default window,
@@ -932,7 +935,7 @@ Open, in priority order:
       Custom stay Off until tried. Duplicate "session ended" rows (*reported*); the `[EXEC]`
       continue path's failed launch leaves a second approved batch waiting, and its Stop
       differs from the tool path's; the run log keeps 16 records; a batch broken by other
-      rows never folds (commands plus a web fetch, or prose between commands); the list view
+      rows never folds (prose between commands, say); the list view
       has no automated paint test (a `wintest` fixture for the list view and header paint);
       opening a card while a reply streams stops the list following the stream (by intent).
 - [ ] Tool-gate follow-ups (PR #91): a pending call in a reply cut off at the output limit

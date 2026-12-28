@@ -622,7 +622,8 @@ voice, the language, no clicks between chunks), with what to note if it fails
   or PCM, is fixed or removed from `k_providers[]` in a follow-up and reported to
   the maintainer; resampling stays a non-goal. The builder ships every row as
   designed, Google's included.
-- Add to the notes document's Open list: removing the OpenAI row after 2027-01-06.
+- ~~Add to the notes document's Open list: removing the OpenAI row after 2027-01-06.~~ The row stays
+  (maintainer, 2026-12-28).
 
 ## Sources (read 2026-12-05)
 

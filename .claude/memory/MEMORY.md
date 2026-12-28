@@ -5,7 +5,8 @@ session through the `@.claude/memory/MEMORY.md` import in CLAUDE.md. Keep
 entries short and factual; the reasoning lives in the docs they cite.
 Every edit here gets a dated entry in `.claude/CHANGELOG.md`.
 
-Last updated: 2026-12-29 (counts, the Open summary, the OpenAI voices stay). Before that 2026-12-28 (the retrospective of PRs #186-#189: asked for after every 20 merges,
+Last updated: 2026-12-29 (counts, the Open summary, the OpenAI voices stay). Before that
+2026-12-28 (the retrospective of PRs #186-#189: asked for after every 20 merges,
 baselines, how to rehearse an upgrade, the Open summary). Before that 2026-12-26 (PRs #163 and
 #176-#185: how to run the harness, windows shown painted, the administrator shell, releases).
 
@@ -220,8 +221,8 @@ baselines, how to rehearse an upgrade, the Open summary). Before that 2026-12-26
     change, so a single `OpenClipboard` now and then fails. Open it through
     `clip_open()` (`src/ui/clipboard.h`, v1.3.51), in tests too.
   - A Win32 test finds its window with `own_window()` (`tests/win_own_window.h`),
-    never `FindWindow`: that searches the whole desktop, and until PR #196 the
-    dialog tests could close a dialog in a Nutshell the user had open.
+    never `FindWindow` (a native test checks): that searches the whole desktop, and until
+    PR #196 the dialog tests could close a dialog in a Nutshell the user had open.
   - WinHTTP reads a WebSocket's data only during a receive: a test server that
     sends a large message must do it while the client is receiving.
   - The harness's SSH cases run against a loopback MSYS2 `sshd` on this PC,
@@ -247,8 +248,8 @@ baselines, how to rehearse an upgrade, the Open summary). Before that 2026-12-26
   file with `.\` and carry no `#` comment lines (maintainer, *reported*
   2026-11).
 - Native suite baseline: 5,986 run, 0 failed, 3 skipped, in the hosted
-  `Native tests` run on PR #195's head (real libssh2, 2026-12-28); 5,983 run,
-  4 skipped on the Windows box. `wintest` on Windows: 413 run, 1 skipped
+  `Native tests` run on PR #195's head (real libssh2, 2026-12-28); 5,984 run,
+  4 skipped on the Windows box since PR #196, which added one. `wintest` on Windows: 413 run, 1 skipped
   (2026-12-29); it was 374 run, 9 skipped under Wine after PR #160. The counts
   fell in v1.3.56, whose web tools took their tests with them. Harness gate
   tier: 101 cases; the last whole run is in `docs/test-log/harness.md` check 1.
@@ -422,8 +423,10 @@ As of 2026-12-29 (`main` at v1.3.56 since PR #195; last release v1.3.55; no othe
 pull request and no open CodeQL alert):
 
 - **OpenAI's speech voices stay** (maintainer, 2026-12-28), although OpenAI shuts
-  down `gpt-4o-mini-tts` on 2027-01-06: a new model is expected, and is picked from
-  the model list. Do not remove the row or offer to.
+  down `gpt-4o-mini-tts` on 2027-01-06: they expect a new model to pick from the
+  list. Do not remove the row or offer to. The code lists a new model by itself only if its id
+  contains "tts" (`src/core/voice_lists.c`), and it works only on `/v1/audio/speech`; OpenAI's
+  named replacement, `gpt-realtime-2.1-mini`, does neither.
 - **Windows testing**: on 2026-12-23 a session ran every open check it could
   on v1.3.42 and v1.3.43, for the first time since the logs began; the faults
   it found were fixed in PRs #173 and #174. What needed the maintainer was one
