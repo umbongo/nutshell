@@ -4,8 +4,6 @@
 #include "test_framework.h"
 #include "tool_decision.h"
 #include "ai_tools.h"
-#include "ai_tool_web_search.h"
-#include "ai_tool_web_fetch.h"
 #include "cmd_policy.h"
 #include <stdio.h>
 #include <string.h>
@@ -356,88 +354,6 @@ int test_tool_decision_row_labels(void)
     TEST_END();
 }
 
-/* ---- The dispatch rule: a web_fetch call while Permit Web Fetch is off ---- */
-
-int test_tool_dispatch_web_fetch_off_is_fetch_off(void)
-{
-    TEST_BEGIN();
-    /* Not registered: the lookup found nothing. */
-    ASSERT_EQ((int)tool_dispatch_rule("web_fetch", 0), (int)TOOL_DISPATCH_FETCH_OFF);
-    TEST_END();
-}
-
-int test_tool_dispatch_web_fetch_on_is_normal(void)
-{
-    TEST_BEGIN();
-    ASSERT_EQ((int)tool_dispatch_rule("web_fetch", 1), (int)TOOL_DISPATCH_NORMAL);
-    TEST_END();
-}
-
-int test_tool_dispatch_other_names_are_never_fetch_off(void)
-{
-    TEST_BEGIN();
-    /* An unregistered name that is not web_fetch keeps the old path (the
-     * executor's "Unknown tool"); near-misses are not web_fetch either. */
-    ASSERT_EQ((int)tool_dispatch_rule("rm_rf", 0), (int)TOOL_DISPATCH_NORMAL);
-    ASSERT_EQ((int)tool_dispatch_rule("web_fetch2", 0), (int)TOOL_DISPATCH_NORMAL);
-    ASSERT_EQ((int)tool_dispatch_rule("WEB_FETCH", 0), (int)TOOL_DISPATCH_NORMAL);
-    ASSERT_EQ((int)tool_dispatch_rule("web_fetc", 0), (int)TOOL_DISPATCH_NORMAL);
-    ASSERT_EQ((int)tool_dispatch_rule("", 0), (int)TOOL_DISPATCH_NORMAL);
-    ASSERT_EQ((int)tool_dispatch_rule(NULL, 0), (int)TOOL_DISPATCH_NORMAL);
-    ASSERT_EQ((int)tool_dispatch_rule(NULL, 1), (int)TOOL_DISPATCH_NORMAL);
-    /* A registered tool, web_search included, is never fetch-off. */
-    ASSERT_EQ((int)tool_dispatch_rule("web_search", 1), (int)TOOL_DISPATCH_NORMAL);
-    ASSERT_EQ((int)tool_dispatch_rule("web_search", 0), (int)TOOL_DISPATCH_NORMAL);
-    TEST_END();
-}
-
-int test_tool_dispatch_fetch_off_texts(void)
-{
-    TEST_BEGIN();
-    ASSERT_STR_EQ(tool_fetch_off_row(),
-                  "web_fetch is off: turn on Permit Web Fetch in Settings > "
-                  "AI assistant > Web access to allow it");
-    /* The model's note: Nutshell's own sentence, naming the cause so it can
-     * tell the user; it must fit a tool_note. */
-    const char *note = tool_fetch_off_note();
-    ASSERT_NOT_NULL(note);
-    ASSERT_TRUE(strstr(note, "Permit Web Fetch") != NULL);
-    ASSERT_TRUE(strstr(note, "not run") != NULL);
-    ASSERT_TRUE(strlen(note) < AI_TOOL_NOTE_MAX);
-    TEST_END();
-}
-
-/* web_search carries web_fetch's safety class (not SAFE), so the gate asks
- * for it by default and lets it run at Unknown or above only in an attended
- * tab with Auto-approve on (maintainer, 2026-12-12). */
-int test_web_search_safety_class_and_gate_outcomes(void)
-{
-    TEST_BEGIN();
-    ASSERT_EQ((int)WEB_SEARCH_TOOL_SAFETY, (int)WEB_FETCH_TOOL_SAFETY);
-    ASSERT_TRUE(WEB_SEARCH_TOOL_SAFETY != TOOL_SAFE);
-
-    int asked_default = 0;
-    for (int allowed = CMD_READ; allowed <= CMD_CRITICAL; allowed++) {
-        for (int auto_on = 0; auto_on <= 1; auto_on++) {
-            CmdPolicy p = cmd_policy_default();
-            cmd_policy_set_allowed(&p, allowed);
-            cmd_policy_set_auto(&p, auto_on);
-            for (int attended = 0; attended <= 1; attended++) {
-                ToolGate ws = tool_gate_decide(WEB_SEARCH_TOOL_SAFETY, p, attended);
-                if (allowed == CMD_READ && !auto_on && !attended) {
-                    ASSERT_EQ((int)ws, (int)TOOL_GATE_ASK);
-                    asked_default = 1;
-                }
-            }
-        }
-    }
-    ASSERT_TRUE(asked_default);
-    /* Auto-approve at Unknown, unattended: runs (as a fetch does). */
-    CmdPolicy a = auto_at(CMD_UNKNOWN);
-    ASSERT_EQ((int)tool_gate_decide(WEB_SEARCH_TOOL_SAFETY, a, 0), (int)TOOL_GATE_RUN);
-    ASSERT_EQ((int)tool_gate_decide(WEB_SEARCH_TOOL_SAFETY, a, 1), (int)TOOL_GATE_ASK);
-    TEST_END();
-}
 
 /* A denied, expired or cancelled answer on a tool card is never a run
  * outcome, and each carries a note for the model. */

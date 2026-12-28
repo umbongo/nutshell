@@ -2444,7 +2444,7 @@ int test_chat_replay_win_command_and_tool_rows_click(void)
     TEST_BEGIN();
     static const char CMD[] = "ls -la /var/replay-probe";
     static const char TOOL_ROW[] =
-        "using tool: web_fetch - https://replay.example/probe";
+        "using tool: doc_fetch - https://replay.example/probe";
 
     AiConversation conv;
     ai_conv_init(&conv, "m");
@@ -2458,7 +2458,7 @@ int test_chat_replay_win_command_and_tool_rows_click(void)
     AiToolCall call;
     memset(&call, 0, sizeof(call));
     snprintf(call.id, sizeof(call.id), "t1");
-    snprintf(call.name, sizeof(call.name), "web_fetch");
+    snprintf(call.name, sizeof(call.name), "doc_fetch");
     snprintf(call.input_json, sizeof(call.input_json),
              "{\"url\":\"https://replay.example/probe\"}");
     AiToolResult res;

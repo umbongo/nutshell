@@ -173,16 +173,6 @@ static const SettingsRowDef k_voice[] = {
     NOTE(SRID_N_VOICE_DUCK, 3, 0, SPC_V_CONV, 0),
 };
 
-static const SettingsRowDef k_web[] = {
-    TITLE(SETTINGS_PAGE_AI_WEB),
-    SECT(SRID_SECT_FETCH, "Fetching"),
-    CHECK(SH_AI_WEB_FETCH, 0, 0, 0, 0),                 HINT(SH_AI_WEB_FETCH),
-    SECT(SRID_SECT_SEARCH, "Searching"),
-    FIELD(SH_AI_SEARCH, W_COMBO, 0, 0, 1, 0, 0, 0),     HINT(SH_AI_SEARCH),
-    FIELD(SH_AI_SEARCH_URL, 0, 0, 0, 1, 0, SPC_SEARCH_CUSTOM, 0), HINT(SH_AI_SEARCH_URL),
-    FIELD(SH_AI_MAX_RESULTS, 70, 0, 0, 1, 0, 0, 0),     HINT(SH_AI_MAX_RESULTS),
-};
-
 static const SettingsRowDef k_debug[] = {
     TITLE(SETTINGS_PAGE_DEBUG),
     SECT(SRID_SECT_DEBUG, "Debug log"),
@@ -226,7 +216,6 @@ static const struct { const SettingsRowDef *defs; int n; } k_pages[SETTINGS_PAGE
     [SETTINGS_PAGE_AI_PROVIDER]  = PAGE(k_provider),
     [SETTINGS_PAGE_AI_BEHAVIOUR] = PAGE(k_behaviour),
     [SETTINGS_PAGE_VOICE]        = PAGE(k_voice),
-    [SETTINGS_PAGE_AI_WEB]       = PAGE(k_web),
     [SETTINGS_PAGE_DEBUG]        = PAGE(k_debug),
     [SETTINGS_PAGE_ABOUT]        = PAGE(k_about),
 };
@@ -243,8 +232,7 @@ const char *settings_page_subtitle(int page_id)
         case SETTINGS_PAGE_STARTUP:      return "Connection";
         case SETTINGS_PAGE_AI_PROVIDER:
         case SETTINGS_PAGE_AI_BEHAVIOUR:
-        case SETTINGS_PAGE_VOICE:
-        case SETTINGS_PAGE_AI_WEB:       return "AI assistant";
+        case SETTINGS_PAGE_VOICE:        return "AI assistant";
         case SETTINGS_PAGE_DEBUG:
         case SETTINGS_PAGE_ABOUT:        return "Help";
         default:                         return NULL;

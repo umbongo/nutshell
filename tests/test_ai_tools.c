@@ -1,6 +1,5 @@
 #include "test_framework.h"
 #include "ai_tools.h"
-#include "ai_tool_web_search.h"
 #include "ai_agentic.h"
 #include "ai_prompt.h"
 #include "chat_approval.h"
@@ -121,14 +120,14 @@ int test_ai_tools_register(void)
     AiToolRegistry reg;
     ai_tools_init(&reg);
 
-    AiToolDef t = make_tool("web_search", "Search the web", SIMPLE_SCHEMA);
+    AiToolDef t = make_tool("doc_search", "Search the web", SIMPLE_SCHEMA);
     int rc = ai_tools_register(&reg, &t);
     ASSERT_EQ(rc, 0);
     ASSERT_EQ(reg.count, 1);
 
-    const AiToolDef *found = ai_tools_find(&reg, "web_search");
+    const AiToolDef *found = ai_tools_find(&reg, "doc_search");
     ASSERT_NOT_NULL(found);
-    ASSERT_STR_EQ(found->name, "web_search");
+    ASSERT_STR_EQ(found->name, "doc_search");
     TEST_END();
 }
 
@@ -213,7 +212,7 @@ int test_ai_tools_serialize_anthropic_one(void)
     AiToolRegistry reg;
     ai_tools_init(&reg);
 
-    AiToolDef t = make_tool("web_search", "Search the web", SIMPLE_SCHEMA);
+    AiToolDef t = make_tool("doc_search", "Search the web", SIMPLE_SCHEMA);
     ai_tools_register(&reg, &t);
 
     char buf[4096];
@@ -221,7 +220,7 @@ int test_ai_tools_serialize_anthropic_one(void)
     ASSERT_TRUE(n > 0);
 
     /* Verify the key structural elements are present */
-    ASSERT_NOT_NULL(strstr(buf, "\"name\":\"web_search\""));
+    ASSERT_NOT_NULL(strstr(buf, "\"name\":\"doc_search\""));
     ASSERT_NOT_NULL(strstr(buf, "\"description\":\"Search the web\""));
     ASSERT_NOT_NULL(strstr(buf, "\"input_schema\":"));
     /* Schema embedded verbatim */
@@ -236,7 +235,7 @@ int test_ai_tools_serialize_anthropic_overflow(void)
     AiToolRegistry reg;
     ai_tools_init(&reg);
 
-    AiToolDef t = make_tool("web_search", "Search the web", SIMPLE_SCHEMA);
+    AiToolDef t = make_tool("doc_search", "Search the web", SIMPLE_SCHEMA);
     ai_tools_register(&reg, &t);
 
     char tiny[4];
@@ -268,7 +267,7 @@ int test_ai_tools_serialize_openai_one(void)
     AiToolRegistry reg;
     ai_tools_init(&reg);
 
-    AiToolDef t = make_tool("web_search", "Search the web", SIMPLE_SCHEMA);
+    AiToolDef t = make_tool("doc_search", "Search the web", SIMPLE_SCHEMA);
     ai_tools_register(&reg, &t);
 
     char buf[4096];
@@ -278,7 +277,7 @@ int test_ai_tools_serialize_openai_one(void)
     /* Verify OpenAI function wrapper */
     ASSERT_NOT_NULL(strstr(buf, "\"type\":\"function\""));
     ASSERT_NOT_NULL(strstr(buf, "\"function\":"));
-    ASSERT_NOT_NULL(strstr(buf, "\"name\":\"web_search\""));
+    ASSERT_NOT_NULL(strstr(buf, "\"name\":\"doc_search\""));
     ASSERT_NOT_NULL(strstr(buf, "\"description\":\"Search the web\""));
     ASSERT_NOT_NULL(strstr(buf, "\"parameters\":"));
     TEST_END();
@@ -290,7 +289,7 @@ int test_ai_tools_serialize_openai_overflow(void)
     AiToolRegistry reg;
     ai_tools_init(&reg);
 
-    AiToolDef t = make_tool("web_search", "Search the web", SIMPLE_SCHEMA);
+    AiToolDef t = make_tool("doc_search", "Search the web", SIMPLE_SCHEMA);
     ai_tools_register(&reg, &t);
 
     char tiny[4];
@@ -315,7 +314,7 @@ int test_ai_parse_tool_calls_anthropic_basic(void)
         "    {"
         "      \"type\": \"tool_use\","
         "      \"id\": \"toolu_01abc\","
-        "      \"name\": \"web_search\","
+        "      \"name\": \"doc_search\","
         "      \"input\": {\"query\": \"nutshell ssh client\"}"
         "    }"
         "  ]"
@@ -325,7 +324,7 @@ int test_ai_parse_tool_calls_anthropic_basic(void)
     int n = ai_parse_tool_calls_anthropic(resp, calls, 8);
     ASSERT_EQ(n, 1);
     ASSERT_STR_EQ(calls[0].id,   "toolu_01abc");
-    ASSERT_STR_EQ(calls[0].name, "web_search");
+    ASSERT_STR_EQ(calls[0].name, "doc_search");
     /* input_json should contain "query" and "nutshell ssh client" */
     ASSERT_NOT_NULL(strstr(calls[0].input_json, "query"));
     ASSERT_NOT_NULL(strstr(calls[0].input_json, "nutshell ssh client"));
@@ -342,13 +341,13 @@ int test_ai_parse_tool_calls_anthropic_multiple(void)
         "    {"
         "      \"type\": \"tool_use\","
         "      \"id\": \"toolu_01\","
-        "      \"name\": \"web_search\","
+        "      \"name\": \"doc_search\","
         "      \"input\": {\"query\": \"first query\"}"
         "    },"
         "    {"
         "      \"type\": \"tool_use\","
         "      \"id\": \"toolu_02\","
-        "      \"name\": \"web_search\","
+        "      \"name\": \"doc_search\","
         "      \"input\": {\"query\": \"second query\"}"
         "    }"
         "  ]"
@@ -406,7 +405,7 @@ int test_ai_parse_tool_calls_openai_basic(void)
         "        \"id\": \"call_abc123\","
         "        \"type\": \"function\","
         "        \"function\": {"
-        "          \"name\": \"web_search\","
+        "          \"name\": \"doc_search\","
         "          \"arguments\": \"{\\\"query\\\":\\\"nutshell ssh\\\"}\""
         "        }"
         "      }]"
@@ -418,7 +417,7 @@ int test_ai_parse_tool_calls_openai_basic(void)
     int n = ai_parse_tool_calls_openai(resp, calls, 8);
     ASSERT_EQ(n, 1);
     ASSERT_STR_EQ(calls[0].id,   "call_abc123");
-    ASSERT_STR_EQ(calls[0].name, "web_search");
+    ASSERT_STR_EQ(calls[0].name, "doc_search");
     ASSERT_NOT_NULL(strstr(calls[0].input_json, "nutshell ssh"));
     TEST_END();
 }
@@ -434,14 +433,14 @@ int test_ai_parse_tool_calls_openai_multiple(void)
         "        {"
         "          \"id\": \"call_001\","
         "          \"function\": {"
-        "            \"name\": \"web_search\","
+        "            \"name\": \"doc_search\","
         "            \"arguments\": \"{\\\"query\\\":\\\"first\\\"}\""
         "          }"
         "        },"
         "        {"
         "          \"id\": \"call_002\","
         "          \"function\": {"
-        "            \"name\": \"web_search\","
+        "            \"name\": \"doc_search\","
         "            \"arguments\": \"{\\\"query\\\":\\\"second\\\"}\""
         "          }"
         "        }"
@@ -498,14 +497,14 @@ int test_ai_tool_execute_basic(void)
     AiToolRegistry reg;
     ai_tools_init(&reg);
 
-    AiToolDef t = make_tool("web_search", "Search", SIMPLE_SCHEMA);
+    AiToolDef t = make_tool("doc_search", "Search", SIMPLE_SCHEMA);
     t.execute = mock_execute;
     ai_tools_register(&reg, &t);
 
     AiToolCall call;
     memset(&call, 0, sizeof(call));
     snprintf(call.id,         sizeof(call.id),         "toolu_01");
-    snprintf(call.name,       sizeof(call.name),       "web_search");
+    snprintf(call.name,       sizeof(call.name),       "doc_search");
     snprintf(call.input_json, sizeof(call.input_json), "{\"query\":\"test\"}");
 
     AiToolResult result;
@@ -698,7 +697,7 @@ int test_ai_tools_validate_schemas_valid(void)
     AiToolRegistry reg;
     ai_tools_init(&reg);
 
-    AiToolDef t = make_tool("web_search", "Search", SIMPLE_SCHEMA);
+    AiToolDef t = make_tool("doc_search", "Search", SIMPLE_SCHEMA);
     ai_tools_register(&reg, &t);
 
     int rc = ai_tools_validate_schemas(&reg);
@@ -730,7 +729,7 @@ int test_ai_tool_input_max_boundary(void)
     AiToolRegistry reg;
     ai_tools_init(&reg);
 
-    AiToolDef t = make_tool("web_search", "Search", SIMPLE_SCHEMA);
+    AiToolDef t = make_tool("doc_search", "Search", SIMPLE_SCHEMA);
     ai_tools_register(&reg, &t);
 
     /* Build an input_json string that is exactly AI_TOOL_INPUT_MAX-1 chars
@@ -738,7 +737,7 @@ int test_ai_tool_input_max_boundary(void)
     AiToolCall call;
     memset(&call, 0, sizeof(call));
     snprintf(call.id,   sizeof(call.id),   "toolu_boundary");
-    snprintf(call.name, sizeof(call.name), "web_search");
+    snprintf(call.name, sizeof(call.name), "doc_search");
 
     /* Fill with a long query value: {"query":"AAA...A"} */
     /* Prefix: {"query":" = 10 chars, suffix: "} = 2 chars, total overhead 12 */
@@ -791,13 +790,13 @@ int test_ai_stream_anthropic_tool_use_block(void)
     const char *start_chunk =
         "{\"type\":\"content_block_start\",\"index\":0,"
         "\"content_block\":{\"type\":\"tool_use\","
-        "\"id\":\"toolu_01\",\"name\":\"web_search\"}}";
+        "\"id\":\"toolu_01\",\"name\":\"doc_search\"}}";
     int rc = ai_parse_tool_stream_anthropic(start_chunk, &state);
     ASSERT_EQ(rc, 0);
     ASSERT_EQ((int)state.current_block_type, (int)BLOCK_TOOL_USE);
     ASSERT_EQ(state.tool_call_active, 1);
     ASSERT_STR_EQ(state.active_tool_call.id,   "toolu_01");
-    ASSERT_STR_EQ(state.active_tool_call.name, "web_search");
+    ASSERT_STR_EQ(state.active_tool_call.name, "doc_search");
 
     /* content_block_delta: input_json_delta */
     const char *delta_chunk =
@@ -816,7 +815,7 @@ int test_ai_stream_anthropic_tool_use_block(void)
     ASSERT_EQ(state.pending_tool_count, 1);
     ASSERT_NOT_NULL(state.pending_tool_calls);
     ASSERT_STR_EQ(state.pending_tool_calls[0].id,   "toolu_01");
-    ASSERT_STR_EQ(state.pending_tool_calls[0].name, "web_search");
+    ASSERT_STR_EQ(state.pending_tool_calls[0].name, "doc_search");
     ASSERT_NOT_NULL(strstr(state.pending_tool_calls[0].input_json, "query"));
     ASSERT_EQ(state.tool_call_active, 0);
     ASSERT_EQ((int)state.current_block_type, (int)BLOCK_NONE);
@@ -900,7 +899,7 @@ int test_ai_stream_anthropic_mixed_blocks(void)
     const char *tool_start =
         "{\"type\":\"content_block_start\",\"index\":1,"
         "\"content_block\":{\"type\":\"tool_use\","
-        "\"id\":\"toolu_mix\",\"name\":\"web_search\"}}";
+        "\"id\":\"toolu_mix\",\"name\":\"doc_search\"}}";
     ai_parse_tool_stream_anthropic(tool_start, &state);
 
     const char *tool_delta =
@@ -916,7 +915,7 @@ int test_ai_stream_anthropic_mixed_blocks(void)
     ASSERT_EQ(state.pending_tool_count, 1);
     ASSERT_NOT_NULL(state.pending_tool_calls);
     ASSERT_STR_EQ(state.pending_tool_calls[0].id,   "toolu_mix");
-    ASSERT_STR_EQ(state.pending_tool_calls[0].name, "web_search");
+    ASSERT_STR_EQ(state.pending_tool_calls[0].name, "doc_search");
     ASSERT_NOT_NULL(strstr(state.pending_tool_calls[0].input_json, "mixed"));
 
     ai_tools_stream_reset(&state);
@@ -938,12 +937,12 @@ int test_ai_stream_openai_tool_call(void)
         "{\"choices\":[{\"index\":0,"
         "\"delta\":{\"tool_calls\":[{\"index\":0,\"id\":\"call_01\","
         "\"type\":\"function\","
-        "\"function\":{\"name\":\"web_search\",\"arguments\":\"\"}}]}}]}";
+        "\"function\":{\"name\":\"doc_search\",\"arguments\":\"\"}}]}}]}";
     int rc = ai_parse_tool_stream_openai(chunk1, &state);
     ASSERT_EQ(rc, 0);
     ASSERT_EQ(state.pending_tool_count, 1);
     ASSERT_STR_EQ(state.pending_tool_calls[0].id,   "call_01");
-    ASSERT_STR_EQ(state.pending_tool_calls[0].name, "web_search");
+    ASSERT_STR_EQ(state.pending_tool_calls[0].name, "doc_search");
 
     /* Second chunk: append arguments */
     const char *chunk2 =
@@ -963,7 +962,7 @@ int test_ai_stream_openai_tool_call(void)
 
     ASSERT_EQ(state.pending_tool_count, 1);
     ASSERT_STR_EQ(state.pending_tool_calls[0].id,   "call_01");
-    ASSERT_STR_EQ(state.pending_tool_calls[0].name, "web_search");
+    ASSERT_STR_EQ(state.pending_tool_calls[0].name, "doc_search");
     ASSERT_NOT_NULL(strstr(state.pending_tool_calls[0].input_json, "query"));
 
     ai_tools_stream_reset(&state);
@@ -1004,7 +1003,7 @@ int test_ai_stream_openai_no_tools(void)
 #define SSE_CALL_FIRST \
     "{\"choices\":[{\"index\":0,\"delta\":{\"tool_calls\":[{\"index\":0," \
     "\"id\":\"call_9\",\"type\":\"function\"," \
-    "\"function\":{\"name\":\"web_fetch\",\"arguments\":\"\"}}]},\"finish_reason\":null}]}"
+    "\"function\":{\"name\":\"doc_fetch\",\"arguments\":\"\"}}]},\"finish_reason\":null}]}"
 #define SSE_CALL_ARGS \
     "{\"choices\":[{\"index\":0,\"delta\":{\"tool_calls\":[{\"index\":0," \
     "\"function\":{\"arguments\":\"{\\\"url\\\":\\\"https://example.org/\\\"}\"}}]}," \
@@ -1034,7 +1033,7 @@ int test_ai_stream_openai_finish_stop_with_pending_call(void)
     ASSERT_EQ(rc, 1);                       /* a stop, as before */
     ASSERT_EQ(st.pending_tool_count, 1);    /* the call is still pending */
     ASSERT_STR_EQ(st.finish, "stop");
-    ASSERT_STR_EQ(st.pending_tool_calls[0].name, "web_fetch");
+    ASSERT_STR_EQ(st.pending_tool_calls[0].name, "doc_fetch");
     /* The loop runs although tool_stop (rc == 2) never came. */
     ASSERT_EQ(ai_tool_round_should_run("moonshot", 0, st.pending_tool_count, 0), 1);
     ai_tools_stream_reset(&st);
@@ -1065,7 +1064,7 @@ int test_ai_stream_openai_empty_later_id_keeps_id(void)
     ai_tools_stream_init(&st);
     ASSERT_EQ(ai_parse_tool_stream_openai(
         "{\"choices\":[{\"index\":0,\"delta\":{\"tool_calls\":[{\"index\":0,"
-        "\"id\":\"call_1\",\"function\":{\"name\":\"web_search\","
+        "\"id\":\"call_1\",\"function\":{\"name\":\"doc_search\","
         "\"arguments\":\"\"}}]}}]}", &st), 0);
     /* Later chunk of the same call carries "id":"" */
     ASSERT_EQ(ai_parse_tool_stream_openai(
@@ -1105,13 +1104,13 @@ int test_ai_stream_openai_empty_later_name_keeps_name(void)
     ai_tools_stream_init(&st);
     ASSERT_EQ(ai_parse_tool_stream_openai(
         "{\"choices\":[{\"index\":0,\"delta\":{\"tool_calls\":[{\"index\":0,"
-        "\"id\":\"call_1\",\"function\":{\"name\":\"web_search\","
+        "\"id\":\"call_1\",\"function\":{\"name\":\"doc_search\","
         "\"arguments\":\"\"}}]}}]}", &st), 0);
     /* Later chunk of the same call carries "name":"" */
     ASSERT_EQ(ai_parse_tool_stream_openai(
         "{\"choices\":[{\"index\":0,\"delta\":{\"tool_calls\":[{\"index\":0,"
         "\"function\":{\"name\":\"\",\"arguments\":\"{}\"}}]}}]}", &st), 0);
-    ASSERT_STR_EQ(st.pending_tool_calls[0].name, "web_search");
+    ASSERT_STR_EQ(st.pending_tool_calls[0].name, "doc_search");
     ASSERT_STR_EQ(st.pending_tool_calls[0].input_json, "{}");
     /* A later different non-empty name still replaces it (unchanged rule) */
     ASSERT_EQ(ai_parse_tool_stream_openai(
@@ -1131,12 +1130,12 @@ int test_ai_stream_openai_whole_call_in_finish_chunk(void)
     int rc = feed_ex(&st,
         "{\"choices\":[{\"index\":0,\"delta\":{\"tool_calls\":[{\"index\":0,"
         "\"id\":\"call_7\",\"type\":\"function\",\"function\":{\"name\":"
-        "\"web_fetch\",\"arguments\":\"{\\\"url\\\":\\\"https://example.org/\\\"}\"}}]},"
+        "\"doc_fetch\",\"arguments\":\"{\\\"url\\\":\\\"https://example.org/\\\"}\"}}]},"
         "\"finish_reason\":\"tool_calls\"}]}", text, sizeof(text));
     ASSERT_EQ(rc, 2);
     ASSERT_EQ(st.pending_tool_count, 1);
     ASSERT_STR_EQ(st.pending_tool_calls[0].id, "call_7");
-    ASSERT_STR_EQ(st.pending_tool_calls[0].name, "web_fetch");
+    ASSERT_STR_EQ(st.pending_tool_calls[0].name, "doc_fetch");
     ASSERT_NOT_NULL(strstr(st.pending_tool_calls[0].input_json, "example.org"));
     ASSERT_STR_EQ(st.finish, "tool_calls");
     ai_tools_stream_reset(&st);
@@ -1152,7 +1151,7 @@ int test_ai_stream_openai_tool_delta_without_index(void)
     ASSERT_EQ(feed_ex(&st,
         "{\"choices\":[{\"index\":0,\"delta\":{\"tool_calls\":[{"
         "\"id\":\"call_3\",\"type\":\"function\",\"function\":{\"name\":"
-        "\"web_fetch\",\"arguments\":\"{\\\"url\\\":\"}}]},\"finish_reason\":null}]}",
+        "\"doc_fetch\",\"arguments\":\"{\\\"url\\\":\"}}]},\"finish_reason\":null}]}",
         text, sizeof(text)), 0);
     ASSERT_EQ(st.pending_tool_count, 1);           /* index 0, one call */
     ASSERT_EQ(st.index_defaulted, 1);
@@ -1162,7 +1161,7 @@ int test_ai_stream_openai_tool_delta_without_index(void)
         "\"finish_reason\":null}]}", text, sizeof(text)), 0);
     ASSERT_EQ(st.pending_tool_count, 1);           /* still one call */
     ASSERT_EQ(st.index_defaulted, 2);
-    ASSERT_STR_EQ(st.pending_tool_calls[0].name, "web_fetch");
+    ASSERT_STR_EQ(st.pending_tool_calls[0].name, "doc_fetch");
     ASSERT_STR_EQ(st.pending_tool_calls[0].input_json,
                   "{\"url\":\"https://example.org/\"}");
     ai_tools_stream_reset(&st);
@@ -1184,7 +1183,7 @@ int test_ai_stream_openai_index_less_calls_split_on_id(void)
     /* Call a: id and name first, arguments over two chunks (no index, no id). */
     ASSERT_EQ(feed_ex(&st,
         "{\"choices\":[{\"index\":0,\"delta\":{\"tool_calls\":[{\"id\":\"a\","
-        "\"type\":\"function\",\"function\":{\"name\":\"web_fetch\","
+        "\"type\":\"function\",\"function\":{\"name\":\"doc_fetch\","
         "\"arguments\":\"{\\\"url\\\":\"}}]},\"finish_reason\":null}]}",
         text, sizeof(text)), 0);
     ASSERT_EQ(feed_ex(&st,
@@ -1195,7 +1194,7 @@ int test_ai_stream_openai_index_less_calls_split_on_id(void)
     /* Call b: a different id starts a new call, arguments over two chunks. */
     ASSERT_EQ(feed_ex(&st,
         "{\"choices\":[{\"index\":0,\"delta\":{\"tool_calls\":[{\"id\":\"b\","
-        "\"type\":\"function\",\"function\":{\"name\":\"web_search\","
+        "\"type\":\"function\",\"function\":{\"name\":\"doc_search\","
         "\"arguments\":\"{\\\"query\\\":\"}}]},\"finish_reason\":null}]}",
         text, sizeof(text)), 0);
     ASSERT_EQ(st.pending_tool_count, 2);
@@ -1205,11 +1204,11 @@ int test_ai_stream_openai_index_less_calls_split_on_id(void)
         "\"finish_reason\":\"stop\"}]}", text, sizeof(text)), 1);
     ASSERT_EQ(st.pending_tool_count, 2);
     ASSERT_STR_EQ(st.pending_tool_calls[0].id, "a");
-    ASSERT_STR_EQ(st.pending_tool_calls[0].name, "web_fetch");
+    ASSERT_STR_EQ(st.pending_tool_calls[0].name, "doc_fetch");
     ASSERT_STR_EQ(st.pending_tool_calls[0].input_json,
                   "{\"url\":\"https://a.example/\"}");
     ASSERT_STR_EQ(st.pending_tool_calls[1].id, "b");
-    ASSERT_STR_EQ(st.pending_tool_calls[1].name, "web_search");
+    ASSERT_STR_EQ(st.pending_tool_calls[1].name, "doc_search");
     ASSERT_STR_EQ(st.pending_tool_calls[1].input_json, "{\"query\":\"cats\"}");
     ai_tools_stream_reset(&st);
     TEST_END();
@@ -1223,14 +1222,14 @@ int test_ai_stream_openai_index_less_two_calls_in_one_delta(void)
     char text[256];
     ASSERT_EQ(feed_ex(&st,
         "{\"choices\":[{\"index\":0,\"delta\":{\"tool_calls\":["
-        "{\"id\":\"a\",\"function\":{\"name\":\"web_fetch\",\"arguments\":\"{\\\"url\\\":\\\"https://a.example/\\\"}\"}},"
-        "{\"id\":\"b\",\"function\":{\"name\":\"web_search\",\"arguments\":\"{\\\"query\\\":\\\"x\\\"}\"}}]},"
+        "{\"id\":\"a\",\"function\":{\"name\":\"doc_fetch\",\"arguments\":\"{\\\"url\\\":\\\"https://a.example/\\\"}\"}},"
+        "{\"id\":\"b\",\"function\":{\"name\":\"doc_search\",\"arguments\":\"{\\\"query\\\":\\\"x\\\"}\"}}]},"
         "\"finish_reason\":null}]}", text, sizeof(text)), 0);
     ASSERT_EQ(st.pending_tool_count, 2);
-    ASSERT_STR_EQ(st.pending_tool_calls[0].name, "web_fetch");
+    ASSERT_STR_EQ(st.pending_tool_calls[0].name, "doc_fetch");
     ASSERT_STR_EQ(st.pending_tool_calls[0].input_json,
                   "{\"url\":\"https://a.example/\"}");
-    ASSERT_STR_EQ(st.pending_tool_calls[1].name, "web_search");
+    ASSERT_STR_EQ(st.pending_tool_calls[1].name, "doc_search");
     ASSERT_STR_EQ(st.pending_tool_calls[1].input_json, "{\"query\":\"x\"}");
     ASSERT_EQ(st.index_defaulted, 2);
     ai_tools_stream_reset(&st);
@@ -1245,7 +1244,7 @@ int test_ai_stream_openai_index_less_id_only_on_first_chunk_stays_one_call(void)
     char text[256];
     ASSERT_EQ(feed_ex(&st,
         "{\"choices\":[{\"index\":0,\"delta\":{\"tool_calls\":[{\"id\":\"k1\","
-        "\"function\":{\"name\":\"web_fetch\",\"arguments\":\"{\\\"u\"}}]},"
+        "\"function\":{\"name\":\"doc_fetch\",\"arguments\":\"{\\\"u\"}}]},"
         "\"finish_reason\":null}]}", text, sizeof(text)), 0);
     ASSERT_EQ(feed_ex(&st,
         "{\"choices\":[{\"index\":0,\"delta\":{\"tool_calls\":[{"
@@ -1265,14 +1264,14 @@ int test_ai_stream_openai_index_less_id_only_on_first_chunk_stays_one_call(void)
     ai_tools_stream_init(&st);
     ASSERT_EQ(feed_ex(&st,
         "{\"choices\":[{\"index\":0,\"delta\":{\"tool_calls\":[{"
-        "\"function\":{\"name\":\"web_fetch\",\"arguments\":\"{}\"}}]},"
+        "\"function\":{\"name\":\"doc_fetch\",\"arguments\":\"{}\"}}]},"
         "\"finish_reason\":null}]}", text, sizeof(text)), 0);
     ASSERT_EQ(feed_ex(&st,
         "{\"choices\":[{\"index\":0,\"delta\":{\"tool_calls\":[{\"id\":\"n\","
-        "\"function\":{\"name\":\"web_search\",\"arguments\":\"{}\"}}]},"
+        "\"function\":{\"name\":\"doc_search\",\"arguments\":\"{}\"}}]},"
         "\"finish_reason\":null}]}", text, sizeof(text)), 0);
     ASSERT_EQ(st.pending_tool_count, 2);
-    ASSERT_STR_EQ(st.pending_tool_calls[1].name, "web_search");
+    ASSERT_STR_EQ(st.pending_tool_calls[1].name, "doc_search");
     ai_tools_stream_reset(&st);
     TEST_END();
 }
@@ -1291,7 +1290,7 @@ int test_ai_stream_openai_index_less_parallel_calls_survive(void)
     char text[256];
     ASSERT_EQ(feed_ex(&st,
         "{\"choices\":[{\"index\":0,\"delta\":{\"tool_calls\":[{\"id\":\"a\","
-        "\"type\":\"function\",\"function\":{\"name\":\"web_fetch\","
+        "\"type\":\"function\",\"function\":{\"name\":\"doc_fetch\","
         "\"arguments\":\"\"}}]},\"finish_reason\":null}]}", text, sizeof(text)), 0);
     ASSERT_EQ(feed_ex(&st,
         "{\"choices\":[{\"index\":0,\"delta\":{\"tool_calls\":[{\"id\":\"a\","
@@ -1308,7 +1307,7 @@ int test_ai_stream_openai_index_less_parallel_calls_survive(void)
     ASSERT_EQ(st.pending_tool_count, 2);
     ASSERT_EQ(feed_ex(&st,
         "{\"choices\":[{\"index\":0,\"delta\":{\"tool_calls\":[{"
-        "\"function\":{\"name\":\"web_search\",\"arguments\":\"{\\\"query\\\":\"}}]},"
+        "\"function\":{\"name\":\"doc_search\",\"arguments\":\"{\\\"query\\\":\"}}]},"
         "\"finish_reason\":null}]}", text, sizeof(text)), 0);
     ASSERT_EQ(feed_ex(&st,
         "{\"choices\":[{\"index\":0,\"delta\":{\"tool_calls\":[{"
@@ -1317,12 +1316,12 @@ int test_ai_stream_openai_index_less_parallel_calls_survive(void)
     ASSERT_EQ(st.pending_tool_count, 2);
     ASSERT_EQ(st.index_defaulted, 6);
     ASSERT_STR_EQ(st.pending_tool_calls[0].id, "a");
-    ASSERT_STR_EQ(st.pending_tool_calls[0].name, "web_fetch");
+    ASSERT_STR_EQ(st.pending_tool_calls[0].name, "doc_fetch");
     ASSERT_STR_EQ(st.pending_tool_calls[0].input_json,
                   "{\"url\":\"https://a.example/\"}");
     ASSERT_EQ(st.pending_tool_calls[0].overflowed, 0);
     ASSERT_STR_EQ(st.pending_tool_calls[1].id, "b");
-    ASSERT_STR_EQ(st.pending_tool_calls[1].name, "web_search");
+    ASSERT_STR_EQ(st.pending_tool_calls[1].name, "doc_search");
     ASSERT_STR_EQ(st.pending_tool_calls[1].input_json, "{\"query\":\"cats\"}");
     ASSERT_EQ(st.pending_tool_calls[1].overflowed, 0);
     ai_tools_stream_reset(&st);
@@ -1331,8 +1330,8 @@ int test_ai_stream_openai_index_less_parallel_calls_survive(void)
     ai_tools_stream_init(&st);
     ASSERT_EQ(feed_ex(&st,
         "{\"choices\":[{\"index\":0,\"delta\":{\"tool_calls\":["
-        "{\"index\":0,\"id\":\"a\",\"function\":{\"name\":\"web_fetch\",\"arguments\":\"{}\"}},"
-        "{\"index\":0,\"id\":\"b\",\"function\":{\"name\":\"web_search\",\"arguments\":\"{}\"}}]},"
+        "{\"index\":0,\"id\":\"a\",\"function\":{\"name\":\"doc_fetch\",\"arguments\":\"{}\"}},"
+        "{\"index\":0,\"id\":\"b\",\"function\":{\"name\":\"doc_search\",\"arguments\":\"{}\"}}]},"
         "\"finish_reason\":null}]}", text, sizeof(text)), 0);
     ASSERT_EQ(st.pending_tool_count, 1);
     ASSERT_EQ(st.pending_tool_calls[0].overflowed, 1);
@@ -1372,8 +1371,8 @@ int test_ai_stream_openai_indexed_parallel_calls_unchanged(void)
     char text[256];
     ASSERT_EQ(feed_ex(&st,
         "{\"choices\":[{\"index\":0,\"delta\":{\"tool_calls\":["
-        "{\"index\":0,\"id\":\"a\",\"function\":{\"name\":\"web_fetch\",\"arguments\":\"{\\\"url\\\":\"}},"
-        "{\"index\":1,\"id\":\"b\",\"function\":{\"name\":\"web_search\",\"arguments\":\"{\\\"query\\\":\"}}]},"
+        "{\"index\":0,\"id\":\"a\",\"function\":{\"name\":\"doc_fetch\",\"arguments\":\"{\\\"url\\\":\"}},"
+        "{\"index\":1,\"id\":\"b\",\"function\":{\"name\":\"doc_search\",\"arguments\":\"{\\\"query\\\":\"}}]},"
         "\"finish_reason\":null}]}", text, sizeof(text)), 0);
     ASSERT_EQ(feed_ex(&st,
         "{\"choices\":[{\"index\":0,\"delta\":{\"tool_calls\":["
@@ -1406,7 +1405,7 @@ int test_ai_stream_openai_text_kept_with_finish_reason(void)
     rc = feed_ex(&st,
         "{\"choices\":[{\"index\":0,\"delta\":{\"content\":\"Fetching.\","
         "\"tool_calls\":[{\"index\":0,\"id\":\"c1\",\"type\":\"function\","
-        "\"function\":{\"name\":\"web_fetch\",\"arguments\":\"{}\"}}]},"
+        "\"function\":{\"name\":\"doc_fetch\",\"arguments\":\"{}\"}}]},"
         "\"finish_reason\":\"tool_calls\"}]}", text, sizeof(text));
     ASSERT_EQ(rc, 2);
     ASSERT_STR_EQ(text, "Fetching.");
@@ -1516,7 +1515,7 @@ int test_tool_stream_overflow_keeps_rest_of_chunk(void)
 
     oa_frag(chunk, sizeof chunk, 0, "call_1", "run_command", "{\\\"note\\\":\\\"");
     ASSERT_EQ(ai_parse_tool_stream_openai(chunk, &st), 0);
-    oa_frag(chunk, sizeof chunk, 1, "call_2", "web_search", "");
+    oa_frag(chunk, sizeof chunk, 1, "call_2", "doc_search", "");
     ASSERT_EQ(ai_parse_tool_stream_openai(chunk, &st), 0);
 
     /* one chunk: call 0 overflows, call 1 completes, then the finish */
@@ -1618,9 +1617,9 @@ int test_tool_stream_index_reuse_overflows(void)
     snprintf(chunk, sizeof chunk,
         "{\"choices\":[{\"index\":0,\"delta\":{\"tool_calls\":["
         "{\"index\":0,\"id\":\"call_B\",\"type\":\"function\",\"function\":"
-        "{\"name\":\"web_search\",\"arguments\":\"{\\\"query\\\":\\\"q\\\"}\"}},"
+        "{\"name\":\"doc_search\",\"arguments\":\"{\\\"query\\\":\\\"q\\\"}\"}},"
         "{\"index\":1,\"id\":\"call_C\",\"type\":\"function\",\"function\":"
-        "{\"name\":\"web_fetch\",\"arguments\":\"{\\\"url\\\":\\\"https://example.org/\\\"}\"}}"
+        "{\"name\":\"doc_fetch\",\"arguments\":\"{\\\"url\\\":\\\"https://example.org/\\\"}\"}}"
         "]},\"finish_reason\":\"tool_calls\"}]}");
     ASSERT_EQ(ai_parse_tool_stream_openai(chunk, &st), 1);
     ASSERT_EQ(st.pending_tool_count, 2);
@@ -1628,7 +1627,7 @@ int test_tool_stream_index_reuse_overflows(void)
     ASSERT_STR_EQ(st.pending_tool_calls[0].name, "run_command");
     ASSERT_EQ(st.pending_tool_calls[0].overflowed, 1);
     ASSERT_STR_EQ(st.pending_tool_calls[1].id, "call_C");
-    ASSERT_STR_EQ(st.pending_tool_calls[1].name, "web_fetch");
+    ASSERT_STR_EQ(st.pending_tool_calls[1].name, "doc_fetch");
     ASSERT_EQ(st.pending_tool_calls[1].overflowed, 0);
     ASSERT_STR_EQ(st.pending_tool_calls[1].input_json,
                   "{\"url\":\"https://example.org/\"}");
@@ -1707,7 +1706,7 @@ int test_tool_stream_anthropic_overflow_sticky(void)
     TEST_END();
 }
 
-int test_tool_stream_web_fetch_url_not_spliced(void)
+int test_tool_stream_doc_fetch_url_not_spliced(void)
 {
     TEST_BEGIN();
     static char big[4300];
@@ -1715,7 +1714,7 @@ int test_tool_stream_web_fetch_url_not_spliced(void)
     AiToolStreamState st;
     ai_tools_stream_init(&st);
 
-    oa_frag(chunk, sizeof chunk, 0, "call_1", "web_fetch", "{\\\"note\\\":\\\"");
+    oa_frag(chunk, sizeof chunk, 0, "call_1", "doc_fetch", "{\\\"note\\\":\\\"");
     ASSERT_EQ(ai_parse_tool_stream_openai(chunk, &st), 0);
     fill_overflow(big, 4200);
     oa_frag(chunk, sizeof chunk, 0, NULL, NULL, big);
@@ -1776,13 +1775,13 @@ int test_ai_tools_stream_compact_drops_index_gaps(void)
     ASSERT_EQ(feed_ex(&st,
         "{\"choices\":[{\"index\":0,\"delta\":{\"tool_calls\":[{\"index\":5,"
         "\"id\":\"call_5\",\"type\":\"function\",\"function\":{\"name\":"
-        "\"web_fetch\",\"arguments\":\"{}\"}}]},\"finish_reason\":\"stop\"}]}",
+        "\"doc_fetch\",\"arguments\":\"{}\"}}]},\"finish_reason\":\"stop\"}]}",
         text, sizeof(text)), 1);
     ASSERT_EQ(st.pending_tool_count, 6);
     ASSERT_EQ(ai_tools_stream_compact(&st), 5);
     ASSERT_EQ(st.pending_tool_count, 1);
     ASSERT_STR_EQ(st.pending_tool_calls[0].id, "call_5");
-    ASSERT_STR_EQ(st.pending_tool_calls[0].name, "web_fetch");
+    ASSERT_STR_EQ(st.pending_tool_calls[0].name, "doc_fetch");
     ASSERT_STR_EQ(st.pending_tool_calls[0].input_json, "{}");
     ASSERT_EQ(ai_tools_stream_compact(&st), 0);   /* idempotent */
     ai_tools_stream_reset(&st);
@@ -1799,15 +1798,15 @@ int test_ai_tools_stream_compact_keeps_order_and_only_holes(void)
      * (and one with an id but no name) is not a hole. */
     ASSERT_EQ(feed_ex(&st,
         "{\"choices\":[{\"index\":0,\"delta\":{\"tool_calls\":["
-        "{\"index\":0,\"id\":\"a\",\"function\":{\"name\":\"web_fetch\",\"arguments\":\"1\"}},"
-        "{\"index\":2,\"function\":{\"name\":\"web_search\",\"arguments\":\"2\"}},"
+        "{\"index\":0,\"id\":\"a\",\"function\":{\"name\":\"doc_fetch\",\"arguments\":\"1\"}},"
+        "{\"index\":2,\"function\":{\"name\":\"doc_search\",\"arguments\":\"2\"}},"
         "{\"index\":3,\"id\":\"d\",\"function\":{\"arguments\":\"3\"}}]},"
         "\"finish_reason\":null}]}", text, sizeof(text)), 0);
     ASSERT_EQ(st.pending_tool_count, 4);
     ASSERT_EQ(ai_tools_stream_compact(&st), 1);
     ASSERT_EQ(st.pending_tool_count, 3);
     ASSERT_STR_EQ(st.pending_tool_calls[0].id, "a");
-    ASSERT_STR_EQ(st.pending_tool_calls[1].name, "web_search");
+    ASSERT_STR_EQ(st.pending_tool_calls[1].name, "doc_search");
     ASSERT_STR_EQ(st.pending_tool_calls[1].input_json, "2");
     ASSERT_STR_EQ(st.pending_tool_calls[2].id, "d");
     ASSERT_STR_EQ(st.pending_tool_calls[2].input_json, "3");
@@ -1976,7 +1975,7 @@ int test_ai_stream_error_reset(void)
     const char *start_chunk =
         "{\"type\":\"content_block_start\",\"index\":0,"
         "\"content_block\":{\"type\":\"tool_use\","
-        "\"id\":\"toolu_partial\",\"name\":\"web_search\"}}";
+        "\"id\":\"toolu_partial\",\"name\":\"doc_search\"}}";
     ai_parse_tool_stream_anthropic(start_chunk, &state);
 
     /* Partial delta */
@@ -2013,7 +2012,7 @@ int test_ai_stream_anthropic_invalid_json(void)
     TEST_END();
 }
 
-/* ---- Error text goes to tool_note, except web_search's -------------------- */
+/* ---- Error text goes to tool_note -------------------- */
 
 /* tool_data is the text to return; the call fails (-1) with it. */
 static int mock_execute_fail_with_data(const char *input_json, void *tool_data,
@@ -2051,7 +2050,7 @@ int test_tool_execute_error_goes_to_note(void)
 {
     TEST_BEGIN();
     AiToolResult r;
-    ASSERT_EQ(run_failing_tool("web_fetch", "Refused: x", &r), -1);
+    ASSERT_EQ(run_failing_tool("doc_fetch", "Refused: x", &r), -1);
     ASSERT_NULL(r.content);
     ASSERT_EQ(r.content_len, 0);
     ASSERT_STR_EQ(r.tool_note, "Refused: x");
@@ -2079,159 +2078,12 @@ int test_tool_execute_error_goes_to_note(void)
     longtxt[sizeof(longtxt) - 1] = '\0';
     /* a 3-byte euro sign straddling byte 255: bytes 253..255 */
     memcpy(longtxt + 253, "\xE2\x82\xAC", 3);
-    ASSERT_EQ(run_failing_tool("web_fetch", longtxt, &r), -1);
+    ASSERT_EQ(run_failing_tool("doc_fetch", longtxt, &r), -1);
     ASSERT_EQ(strlen(r.tool_note), 253);
     TEST_END();
 }
 
-int test_tool_execute_web_search_error_stays_content(void)
-{
-    TEST_BEGIN();
-    AiToolResult r;
-    ASSERT_EQ(run_failing_tool("web_search", "HTTP 500: body", &r), -1);
-    ASSERT_NOT_NULL(r.content);
-    if (r.content) ASSERT_STR_EQ(r.content, "HTTP 500: body");
-    ASSERT_EQ(r.content_len, 14);
-    ASSERT_STR_EQ(r.tool_note, "");
-    ASSERT_EQ(r.is_error, 1);
-    free(r.content);
-    TEST_END();
-}
-
 /* ---- ai_tool_card_text ------------------------------------------------- */
-
-int test_ai_tool_card_text_web_fetch(void)
-{
-    TEST_BEGIN();
-    AiToolCall call;
-    char row[256], detail[1024];
-
-    memset(&call, 0, sizeof call);
-    snprintf(call.id, sizeof call.id, "toolu_1");
-    snprintf(call.name, sizeof call.name, "web_fetch");
-    snprintf(call.input_json, sizeof call.input_json,
-             "{\"url\":\"https://u@a.test/x?q=1\"}");
-    ASSERT_EQ(ai_tool_card_text(&call, row, sizeof row, detail, sizeof detail), 0);
-    ASSERT_STR_EQ(row, "web_fetch: https://a.test/x?\xE2\x80\xA6");
-    ASSERT_STR_EQ(detail, "https://a.test/x?q=1");
-
-    /* no query: no mark */
-    snprintf(call.input_json, sizeof call.input_json, "{\"url\":\"https://a.test/x\"}");
-    ASSERT_EQ(ai_tool_card_text(&call, row, sizeof row, detail, sizeof detail), 0);
-    ASSERT_STR_EQ(row, "web_fetch: https://a.test/x");
-    ASSERT_STR_EQ(detail, "https://a.test/x");
-
-    /* a control (JSON \u001b) in the URL: removed from the row, escaped in the detail */
-    snprintf(call.input_json, sizeof call.input_json,
-             "{\"url\":\"https://a.test/a\\u001bb\\u202ec\"}");
-    ASSERT_EQ(ai_tool_card_text(&call, row, sizeof row, detail, sizeof detail), 0);
-    ASSERT_STR_EQ(row, "web_fetch: https://a.test/ab\xEF\xBF\xBD" "c");
-    ASSERT_STR_EQ(detail, "https://a.test/a\\x1Bb\\u202Ec");
-
-    /* invisible characters (JSON \u escapes and raw bytes): never raw on the
-     * card, U+FFFD in the row, an escape in Details */
-    snprintf(call.input_json, sizeof call.input_json,
-             "{\"url\":\"https://a.test/p\\u200ba\\ufeffb\\u00adc\\ud800\\udc00d\"}");
-    ASSERT_EQ(ai_tool_card_text(&call, row, sizeof row, detail, sizeof detail), 0);
-    ASSERT_TRUE(strstr(row, "\xE2\x80\x8B") == NULL);
-    ASSERT_TRUE(strstr(detail, "\xE2\x80\x8B") == NULL);
-    ASSERT_TRUE(strstr(row, "\xEF\xBB\xBF") == NULL);
-    ASSERT_TRUE(strstr(detail, "\xEF\xBB\xBF") == NULL);
-    ASSERT_TRUE(strstr(row, "\xC2\xAD") == NULL);
-    ASSERT_TRUE(strstr(detail, "\xC2\xAD") == NULL);
-    ASSERT_TRUE(strstr(row, "\xEF\xBF\xBD") != NULL);
-    snprintf(call.input_json, sizeof call.input_json,
-             "{\"url\":\"https://a.test/p\xE2\x80\x8B" "a\xEF\xBB\xBF" "b\xC2\xAD" "c\xF3\xA0\x81\x81" "d\"}");
-    ASSERT_EQ(ai_tool_card_text(&call, row, sizeof row, detail, sizeof detail), 0);
-    ASSERT_STR_EQ(row, "web_fetch: https://a.test/p\xEF\xBF\xBD" "a\xEF\xBF\xBD" "b\xEF\xBF\xBD" "c\xEF\xBF\xBD" "d");
-    ASSERT_STR_EQ(detail, "https://a.test/p\\u200Ba\\uFEFFb\\u00ADc\\U000E0041d");
-    /* an invalid UTF-8 byte: U+FFFD in the row, \xNN in Details */
-    snprintf(call.input_json, sizeof call.input_json, "{\"url\":\"https://a.test/a\xFF" "b\"}");
-    ASSERT_EQ(ai_tool_card_text(&call, row, sizeof row, detail, sizeof detail), 0);
-    ASSERT_STR_EQ(row, "web_fetch: https://a.test/a\xEF\xBF\xBD" "b");
-    ASSERT_STR_EQ(detail, "https://a.test/a\\xFFb");
-
-    /* a schemeless URL quoting "://" in its path still loses its userinfo */
-    snprintf(call.input_json, sizeof call.input_json,
-             "{\"url\":\"user:pw@host/p://x\"}");
-    ASSERT_EQ(ai_tool_card_text(&call, row, sizeof row, detail, sizeof detail), 0);
-    ASSERT_STR_EQ(row, "web_fetch: host/p://x");
-    ASSERT_STR_EQ(detail, "host/p://x");
-
-    /* the query never reaches the row, even a long one */
-    snprintf(call.input_json, sizeof call.input_json,
-             "{\"url\":\"https://a.test/?token=hunter2&x=1\"}");
-    ASSERT_EQ(ai_tool_card_text(&call, row, sizeof row, detail, sizeof detail), 0);
-    ASSERT_TRUE(strstr(row, "hunter2") == NULL);
-    ASSERT_TRUE(strstr(detail, "hunter2") != NULL);
-
-    /* missing, empty or non-string url, malformed JSON */
-    snprintf(call.input_json, sizeof call.input_json, "{}");
-    ASSERT_EQ(ai_tool_card_text(&call, row, sizeof row, detail, sizeof detail), -1);
-    ASSERT_STR_EQ(row, "web_fetch: (no url)");
-    ASSERT_STR_EQ(detail, "");
-    snprintf(call.input_json, sizeof call.input_json, "{\"url\":\"\"}");
-    ASSERT_EQ(ai_tool_card_text(&call, row, sizeof row, detail, sizeof detail), -1);
-    ASSERT_STR_EQ(row, "web_fetch: (no url)");
-    snprintf(call.input_json, sizeof call.input_json, "{\"url\":42}");
-    ASSERT_EQ(ai_tool_card_text(&call, row, sizeof row, detail, sizeof detail), -1);
-    ASSERT_STR_EQ(row, "web_fetch: (no url)");
-    snprintf(call.input_json, sizeof call.input_json, "not json");
-    ASSERT_EQ(ai_tool_card_text(&call, row, sizeof row, detail, sizeof detail), -1);
-    ASSERT_STR_EQ(row, "web_fetch: (no url)");
-
-    /* NULL call; NULL or zero-size buffers */
-    ASSERT_EQ(ai_tool_card_text(NULL, row, sizeof row, detail, sizeof detail), -1);
-    ASSERT_STR_EQ(row, "");
-    ASSERT_STR_EQ(detail, "");
-    snprintf(call.input_json, sizeof call.input_json, "{\"url\":\"https://a.test/x\"}");
-    ASSERT_EQ(ai_tool_card_text(&call, NULL, 0, detail, sizeof detail), 0);
-    ASSERT_STR_EQ(detail, "https://a.test/x");
-    ASSERT_EQ(ai_tool_card_text(&call, row, sizeof row, NULL, 0), 0);
-    ASSERT_STR_EQ(row, "web_fetch: https://a.test/x");
-
-    /* a small row buffer: NUL-terminated */
-    memset(row, 'x', sizeof row);
-    ai_tool_card_text(&call, row, 8, detail, sizeof detail);
-    ASSERT_TRUE(strlen(row) < 8);
-    TEST_END();
-}
-
-/* A remote http:// fetch says it is not encrypted, first, so the approval
- * note's cut cannot remove the line. */
-int test_ai_tool_card_text_web_fetch_cleartext(void)
-{
-    TEST_BEGIN();
-    AiToolCall call;
-    char row[256], detail[CMD_NOTE_MAX], big[1100];
-    size_t i;
-
-    memset(&call, 0, sizeof call);
-    snprintf(call.name, sizeof call.name, "web_fetch");
-
-    snprintf(call.input_json, sizeof call.input_json, "{\"url\":\"http://a.test/x\"}");
-    ASSERT_EQ(ai_tool_card_text(&call, row, sizeof row, detail, sizeof detail), 0);
-    ASSERT_STR_EQ(detail, "Not encrypted: the page is fetched in plain text.\nhttp://a.test/x");
-
-    /* https, loopback http: no line */
-    snprintf(call.input_json, sizeof call.input_json, "{\"url\":\"https://a.test/x\"}");
-    ASSERT_EQ(ai_tool_card_text(&call, row, sizeof row, detail, sizeof detail), 0);
-    ASSERT_TRUE(strstr(detail, "Not encrypted") == NULL);
-    snprintf(call.input_json, sizeof call.input_json, "{\"url\":\"http://localhost:8080/x\"}");
-    ASSERT_EQ(ai_tool_card_text(&call, row, sizeof row, detail, sizeof detail), 0);
-    ASSERT_TRUE(strstr(detail, "Not encrypted") == NULL);
-
-    /* a long URL at the real cap: the line stays, the URL is cut */
-    strcpy(big, "http://a.test/");
-    for (i = strlen(big); i < 600; i++) big[i] = 'p';
-    big[600] = '\0';
-    snprintf(call.input_json, sizeof call.input_json, "{\"url\":\"%s\"}", big);
-    ASSERT_EQ(ai_tool_card_text(&call, row, sizeof row, detail, sizeof detail), 0);
-    ASSERT_TRUE(strncmp(detail, "Not encrypted: the page is fetched in plain text.\n", 50) == 0);
-    ASSERT_TRUE(strstr(detail, "http://a.test/") != NULL);
-    ASSERT_TRUE(strlen(detail) < (size_t)CMD_NOTE_MAX);
-    TEST_END();
-}
 
 int test_ai_tool_card_text_other_tool(void)
 {
@@ -2262,11 +2114,11 @@ int test_ai_tool_card_text_other_tool(void)
     ASSERT_EQ(ai_tool_card_text(&call, row, sizeof row, detail, sizeof detail), 0);
     ASSERT_STR_EQ(row, "ev[2Jilx");
 
-    /* a tool named like web_fetch but longer is another tool */
-    snprintf(call.name, sizeof call.name, "web_fetch2");
+    /* the arguments are shown as they are, an address's query included */
+    snprintf(call.name, sizeof call.name, "doc_fetch2");
     snprintf(call.input_json, sizeof call.input_json, "{\"url\":\"https://a.test/?q=1\"}");
     ASSERT_EQ(ai_tool_card_text(&call, row, sizeof row, detail, sizeof detail), 0);
-    ASSERT_STR_EQ(row, "web_fetch2");
+    ASSERT_STR_EQ(row, "doc_fetch2");
 
     /* a long input is cut with the ellipsis at the detail's capacity */
     snprintf(call.name, sizeof call.name, "custom");
@@ -2308,7 +2160,7 @@ int test_ai_tool_card_text_detail_fits_approval_note(void)
     url[n] = '\0';
     memset(&call, 0, sizeof call);
     snprintf(call.id, sizeof call.id, "toolu_1");
-    snprintf(call.name, sizeof call.name, "web_fetch");
+    snprintf(call.name, sizeof call.name, "doc_fetch");
     snprintf(call.input_json, sizeof call.input_json, "{\"url\":\"%s\"}", url);
 
     /* at the real cap: whole escapes, then the ellipsis */
@@ -2403,11 +2255,11 @@ int test_ai_stream_gemini_signature_captured(void)
     const char *chunk =
         "{\"choices\":[{\"index\":0,\"delta\":{\"role\":\"assistant\","
         "\"tool_calls\":[{\"id\":\"function-call-1\",\"type\":\"function\","
-        "\"function\":{\"name\":\"web_search\",\"arguments\":\"{\\\"query\\\":\\\"x\\\"}\"},"
+        "\"function\":{\"name\":\"doc_search\",\"arguments\":\"{\\\"query\\\":\\\"x\\\"}\"},"
         "\"extra_content\":{\"google\":{\"thought_signature\":\"c2ln\"}}}]}}]}";
     ASSERT_EQ(ai_parse_tool_stream_openai(chunk, &state), 0);
     ASSERT_EQ(state.pending_tool_count, 1);
-    ASSERT_STR_EQ(state.pending_tool_calls[0].name, "web_search");
+    ASSERT_STR_EQ(state.pending_tool_calls[0].name, "doc_search");
     ASSERT_NOT_NULL(state.sig);
     ASSERT_STR_EQ(state.sig, "c2ln");
     ASSERT_EQ((int)state.sig_len, 4);
@@ -2438,10 +2290,10 @@ int test_ai_stream_gemini_parallel_first_only(void)
     const char *chunk =
         "{\"choices\":[{\"index\":0,\"delta\":{\"tool_calls\":["
         "{\"id\":\"a\",\"type\":\"function\","
-        "\"function\":{\"name\":\"web_search\",\"arguments\":\"{}\"},"
+        "\"function\":{\"name\":\"doc_search\",\"arguments\":\"{}\"},"
         "\"extra_content\":{\"google\":{\"thought_signature\":\"Zmlyc3Q=\"}}},"
         "{\"id\":\"b\",\"type\":\"function\","
-        "\"function\":{\"name\":\"web_fetch\",\"arguments\":\"{}\"},"
+        "\"function\":{\"name\":\"doc_fetch\",\"arguments\":\"{}\"},"
         "\"extra_content\":{\"google\":{\"thought_signature\":\"c2Vjb25k\"}}}]}}]}";
     ASSERT_EQ(ai_parse_tool_stream_openai(chunk, &state), 0);
     ASSERT_EQ(state.pending_tool_count, 2);
@@ -2454,10 +2306,10 @@ int test_ai_stream_gemini_parallel_first_only(void)
     const char *usual =
         "{\"choices\":[{\"index\":0,\"delta\":{\"tool_calls\":["
         "{\"id\":\"a\",\"type\":\"function\","
-        "\"function\":{\"name\":\"web_search\",\"arguments\":\"{}\"},"
+        "\"function\":{\"name\":\"doc_search\",\"arguments\":\"{}\"},"
         "\"extra_content\":{\"google\":{\"thought_signature\":\"Zmlyc3Q=\"}}},"
         "{\"id\":\"b\",\"type\":\"function\","
-        "\"function\":{\"name\":\"web_fetch\",\"arguments\":\"{}\"}}]}}]}";
+        "\"function\":{\"name\":\"doc_fetch\",\"arguments\":\"{}\"}}]}}]}";
     ASSERT_EQ(ai_parse_tool_stream_openai(usual, &state), 0);
     ASSERT_EQ(state.pending_tool_count, 2);
     ASSERT_STR_EQ(state.sig, "Zmlyc3Q=");
@@ -2467,7 +2319,7 @@ int test_ai_stream_gemini_parallel_first_only(void)
     const char *none =
         "{\"choices\":[{\"index\":0,\"delta\":{\"tool_calls\":["
         "{\"id\":\"a\",\"type\":\"function\","
-        "\"function\":{\"name\":\"web_search\",\"arguments\":\"{}\"}}]}}]}";
+        "\"function\":{\"name\":\"doc_search\",\"arguments\":\"{}\"}}]}}]}";
     ASSERT_EQ(ai_parse_tool_stream_openai(none, &state), 0);
     ASSERT_NULL(state.sig);
     ASSERT_EQ((int)state.sig_len, 0);
@@ -2498,11 +2350,11 @@ static char *long_sig_chunk(const char *esc)
         "{\"choices\":[{\"index\":0,\"delta\":{\"content\":\"hello\","
         "\"reasoning_content\":\"hmm\",\"tool_calls\":["
         "{\"id\":\"a\",\"type\":\"function\","
-        "\"function\":{\"name\":\"web_search\",\"arguments\":\"{}\"},"
+        "\"function\":{\"name\":\"doc_search\",\"arguments\":\"{}\"},"
         "\"extra_content\":{\"google\":{\"thought_signature\":\"";
     const char *tail =
         "\"}}},{\"id\":\"b\",\"type\":\"function\","
-        "\"function\":{\"name\":\"web_fetch\",\"arguments\":\"{}\"}}]}}],"
+        "\"function\":{\"name\":\"doc_fetch\",\"arguments\":\"{}\"}}]}}],"
         "\"usage\":{\"prompt_tokens\":11,\"completion_tokens\":7}}";
     char *chunk = (char *)malloc(strlen(head) + strlen(esc) + strlen(tail) + 1);
     if (!chunk) return NULL;
@@ -2538,8 +2390,8 @@ int test_ai_stream_gemini_long_signature_kept(void)
     ASSERT_EQ(in_tok, 11);
     ASSERT_EQ(out_tok, 7);
     ASSERT_EQ(state.pending_tool_count, 2);
-    ASSERT_STR_EQ(state.pending_tool_calls[0].name, "web_search");
-    ASSERT_STR_EQ(state.pending_tool_calls[1].name, "web_fetch");
+    ASSERT_STR_EQ(state.pending_tool_calls[0].name, "doc_search");
+    ASSERT_STR_EQ(state.pending_tool_calls[1].name, "doc_fetch");
     ASSERT_NOT_NULL(state.sig);
     ASSERT_EQ((int)state.sig_len, SIG_LEN);
     ASSERT_TRUE(strcmp(state.sig, sig) == 0);
@@ -2671,157 +2523,5 @@ int test_ai_stream_line_prepare_leaves_other_lines(void)
 
     free(big);
     ai_tools_stream_reset(&state);
-    TEST_END();
-}
-
-/* ---- ws_card_text (the web_search approval card) ---------------------- */
-
-static void ws_call(AiToolCall *c, const char *json)
-{
-    memset(c, 0, sizeof *c);
-    snprintf(c->name, sizeof c->name, "web_search");
-    snprintf(c->input_json, sizeof c->input_json, "%s", json);
-}
-
-int test_ws_card_text(void)
-{
-    TEST_BEGIN();
-    AiToolCall call;
-    WebSearchContext ctx;
-    char row[256], detail[1024];
-
-    memset(&ctx, 0, sizeof ctx);
-    ws_call(&call, "{\"query\":\"cats of rome\"}");
-
-    /* default provider */
-    ASSERT_EQ(ws_card_text(NULL, &call, row, sizeof row, detail, sizeof detail), 0);
-    ASSERT_STR_EQ(row, "web_search: cats of rome");
-    ASSERT_STR_EQ(detail, "Sent to: api.duckduckgo.com\nQuery: cats of rome");
-
-    snprintf(ctx.search_provider, sizeof ctx.search_provider, "duckduckgo-html");
-    ASSERT_EQ(ws_card_text(&ctx, &call, row, sizeof row, detail, sizeof detail), 0);
-    ASSERT_TRUE(strstr(detail, "Sent to: html.duckduckgo.com") != NULL);
-    ASSERT_TRUE(strstr(detail, "Not encrypted") == NULL);
-
-    /* custom https: its host, no warning */
-    snprintf(ctx.search_provider, sizeof ctx.search_provider, "custom");
-    snprintf(ctx.search_url, sizeof ctx.search_url, "https://u:p@search.example/api?x=1");
-    ASSERT_EQ(ws_card_text(&ctx, &call, row, sizeof row, detail, sizeof detail), 0);
-    ASSERT_STR_EQ(detail, "Sent to: search.example (or DuckDuckGo)\nQuery: cats of rome");
-    ASSERT_TRUE(strstr(detail, "u:p") == NULL);
-
-    /* custom http: the clear-text warning, and a non-default port shown */
-    snprintf(ctx.search_url, sizeof ctx.search_url, "http://search.example:8080/s");
-    ASSERT_EQ(ws_card_text(&ctx, &call, row, sizeof row, detail, sizeof detail), 0);
-    ASSERT_TRUE(strstr(detail, "Sent to: search.example:8080") != NULL);
-    ASSERT_TRUE(strstr(detail, "Not encrypted") != NULL);
-
-    /* IPv6 host with a port keeps its brackets */
-    snprintf(ctx.search_url, sizeof ctx.search_url, "http://[2001:db8::1]:8080/s");
-    ASSERT_EQ(ws_card_text(&ctx, &call, row, sizeof row, detail, sizeof detail), 0);
-    ASSERT_TRUE(strstr(detail, "Sent to: [2001:db8::1]:8080") != NULL);
-    snprintf(ctx.search_url, sizeof ctx.search_url, "https://[2001:db8::1]/s");
-    ASSERT_EQ(ws_card_text(&ctx, &call, row, sizeof row, detail, sizeof detail), 0);
-    ASSERT_TRUE(strstr(detail, "Sent to: [2001:db8::1] (or") != NULL);
-    snprintf(ctx.search_url, sizeof ctx.search_url, "https://search.example/api");
-
-    /* loopback http: no warning (the same test the Settings hint uses) */
-    snprintf(ctx.search_url, sizeof ctx.search_url, "http://localhost:9000/s");
-    ASSERT_EQ(ws_card_text(&ctx, &call, row, sizeof row, detail, sizeof detail), 0);
-    ASSERT_TRUE(strstr(detail, "Not encrypted") == NULL);
-
-    /* custom with an empty URL falls back to the default provider */
-    ctx.search_url[0] = '\0';
-    ASSERT_EQ(ws_card_text(&ctx, &call, row, sizeof row, detail, sizeof detail), 0);
-    ASSERT_TRUE(strstr(detail, "api.duckduckgo.com") != NULL);
-
-    /* controls and bidi are escaped, never raw; a long query is cut in the row */
-    ws_call(&call, "{\"query\":\"a\\u001bb\\u202ec\"}");
-    ASSERT_EQ(ws_card_text(NULL, &call, row, sizeof row, detail, sizeof detail), 0);
-    ASSERT_TRUE(strstr(row, "\x1B") == NULL);
-    ASSERT_TRUE(strstr(row, "\xE2\x80\xAE") == NULL);
-    ASSERT_TRUE(strstr(detail, "\\x1B") != NULL);
-    ASSERT_TRUE(strstr(detail, "\\u202E") != NULL);
-    {
-        char longq[400], js[460];
-        memset(longq, 'z', sizeof longq - 1);
-        longq[sizeof longq - 1] = '\0';
-        snprintf(js, sizeof js, "{\"query\":\"%s\"}", longq);
-        ws_call(&call, js);
-        ASSERT_EQ(ws_card_text(NULL, &call, row, sizeof row, detail, sizeof detail), 0);
-        ASSERT_TRUE(strlen(row) < 100);
-        ASSERT_TRUE(strstr(row, "\xE2\x80\xA6") != NULL);
-    }
-
-    /* At the real approval cap (CMD_NOTE_MAX) a long query never pushes the
-     * destination or the warning off the card, and the cut is not in an escape. */
-    {
-        char capd[CMD_NOTE_MAX], js[1400], q[300];
-        size_t i, n;
-        snprintf(ctx.search_provider, sizeof ctx.search_provider, "custom");
-        snprintf(ctx.search_url, sizeof ctx.search_url, "http://search.example.net/s");
-        /* 41 Japanese characters (3 bytes each, escaped as \u1234 / \U...) */
-        q[0] = '\0';
-        for (i = 0; i < 41; i++) strcat(q, "\xE6\x97\xA5");
-        snprintf(js, sizeof js, "{\"query\":\"%s\"}", q);
-        ws_call(&call, js);
-        ASSERT_EQ(ws_card_text(&ctx, &call, row, sizeof row, capd, sizeof capd), 0);
-        ASSERT_TRUE(strstr(capd, "Sent to: search.example.net") != NULL);
-        ASSERT_TRUE(strstr(capd, "Not encrypted") != NULL);
-        ASSERT_TRUE(strlen(capd) < sizeof capd);
-        /* the text never ends inside an escape: the last backslash, if any,
-         * is followed by a whole escape */
-        n = strlen(capd);
-        ASSERT_TRUE(n >= 3);
-        {
-            /* every \u is followed by 4 hex digits, every \U by 8 */
-            for (const char *b = strchr(capd, '\\'); b; b = strchr(b + 1, '\\')) {
-                size_t need = b[1] == 'u' ? 4 : b[1] == 'U' ? 8 : b[1] == 'x' ? 2 : 0;
-                size_t k;
-                for (k = 0; k < need; k++)
-                    ASSERT_TRUE((b[2 + k] >= '0' && b[2 + k] <= '9') ||
-                                (b[2 + k] >= 'A' && b[2 + k] <= 'F'));
-            }
-        }
-        /* 230 plain characters */
-        {
-            char lq[231];
-            memset(lq, 'k', 230);
-            lq[230] = '\0';
-            snprintf(js, sizeof js, "{\"query\":\"%s\"}", lq);
-            ws_call(&call, js);
-            ASSERT_EQ(ws_card_text(&ctx, &call, row, sizeof row, capd, sizeof capd), 0);
-            ASSERT_TRUE(strstr(capd, "Sent to: search.example.net") != NULL);
-            ASSERT_TRUE(strstr(capd, "Not encrypted") != NULL);
-            ASSERT_TRUE(strlen(capd) < sizeof capd);
-        }
-        /* a query with a non-BMP character right at the cut */
-        for (i = 0; i < 60; i++) {
-            char qq[200];
-            memset(qq, 'a', i);
-            strcpy(qq + i, "\xF0\x9F\x98\x80\xF0\x9F\x98\x80");
-            snprintf(js, sizeof js, "{\"query\":\"%s\"}", qq);
-            ws_call(&call, js);
-            ASSERT_EQ(ws_card_text(&ctx, &call, row, sizeof row, capd, sizeof capd), 0);
-            ASSERT_TRUE(strstr(capd, "Not encrypted") != NULL);
-        }
-    }
-
-    /* no query / bad JSON / NULL call */
-    ws_call(&call, "{}");
-    ASSERT_EQ(ws_card_text(NULL, &call, row, sizeof row, detail, sizeof detail), -1);
-    ASSERT_STR_EQ(row, "web_search: (no query)");
-    ASSERT_STR_EQ(detail, "");
-    ws_call(&call, "not json");
-    ASSERT_EQ(ws_card_text(NULL, &call, row, sizeof row, detail, sizeof detail), -1);
-    ASSERT_EQ(ws_card_text(NULL, NULL, row, sizeof row, detail, sizeof detail), -1);
-
-    /* a tiny detail buffer is cut, never overrun */
-    ws_call(&call, "{\"query\":\"cats of rome\"}");
-    {
-        char tiny[16];
-        ASSERT_EQ(ws_card_text(NULL, &call, row, sizeof row, tiny, sizeof tiny), 0);
-        ASSERT_TRUE(strlen(tiny) < sizeof tiny);
-    }
     TEST_END();
 }

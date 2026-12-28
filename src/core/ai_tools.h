@@ -22,9 +22,6 @@
 #define AI_TOOL_STREAM_CALLS_MAX 64
 
 #define AI_TOOL_LOOP_MAX       5
-#define AI_TOOL_SEARCH_MAX     3
-
-#define AI_TOOL_USER_AGENT     "Nutshell/1.0 (Windows NT 10.0; Win64; x64)"
 
 typedef enum {
     TOOL_SAFE,
@@ -90,12 +87,8 @@ int  ai_parse_tool_calls_anthropic(const char *response_json, AiToolCall *calls,
 int  ai_parse_tool_calls_openai(const char *response_json, AiToolCall *calls, int max_calls);
 
 /* An execute callback returns 0 on success and -1 on failure; the failure's
- * text is Nutshell's own and goes to tool_note. A tool whose failure text
- * quotes remote data (a host taken from a server's Location header, say)
- * returns AI_TOOL_FAIL_CONTENT instead: still a failure (is_error is set), but
- * the text stays in content, inside the data block, where it is framed and
- * escaped like any other tool output. */
-#define AI_TOOL_FAIL_CONTENT 1
+ * text must be Nutshell's own words, for it goes to tool_note, outside the
+ * data block: it never quotes remote data. */
 
 /* Execute a tool call */
 int  ai_tool_execute(const AiToolRegistry *reg, const AiToolCall *call,
@@ -105,17 +98,12 @@ int  ai_tool_execute(const AiToolRegistry *reg, const AiToolCall *call,
 int  ai_tool_result_anthropic(const AiToolResult *result, char *buf, size_t max);
 int  ai_tool_result_openai(const AiToolResult *result, char *buf, size_t max);
 
-/* The text of a tool-approval card for call: row is the one-line summary and
- * detail the full text behind the Details toggle.
- *   web_fetch    row "web_fetch: " + net_url_display_marked(url) (no query,
- *                no userinfo); detail net_url_detail(url).
- *   any other    row the tool name (controls and bidi removed); detail the
- *                call's input_json with controls and bidi escaped
- *                (net_text_escape).
- * Both are NUL-terminated within their capacity (a NULL buffer or capacity 0
- * is skipped); a detail that does not fit ends in U+2026. Returns 0, or -1
- * when call is NULL or a web_fetch call has no usable "url" string (row is
- * then "web_fetch: (no url)", detail ""; for a NULL call both are ""). */
+/* The text of a tool-approval card for call: row is the one-line summary (the
+ * tool name, controls and bidi removed) and detail the full text behind the
+ * Details toggle (the call's input_json with controls and bidi escaped,
+ * net_text_escape). Both are NUL-terminated within their capacity (a NULL
+ * buffer or capacity 0 is skipped); a detail that does not fit ends in U+2026.
+ * Returns 0, or -1 when call is NULL (both are then ""). */
 int  ai_tool_card_text(const AiToolCall *call, char *row, size_t row_cap,
                        char *detail, size_t detail_cap);
 

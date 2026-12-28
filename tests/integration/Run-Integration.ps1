@@ -174,7 +174,7 @@ function ConvertTo-NutshellFileToken {
 
 # ---- AI Assist setup ------------------------------------------------------------
 # Skipped (not failed) when no key is available. Kept deliberately cheap: two
-# real requests, a 30-line terminal context, no web tools. Assertions read the
+# real requests, a 30-line terminal context. Assertions read the
 # terminal log, so they prove the whole loop: prompt -> reply -> [EXEC] parse ->
 # approval -> execution over SSH. Used by cases\20-ai.ps1.
 
@@ -187,7 +187,7 @@ if ($AiCfg) {
     if ($AiCfg.Model -and -not $PSBoundParameters.ContainsKey("AiModel")) { $AiModel = $AiCfg.Model }
 }
 $AiSettings = @{ ai_enabled = $true; ai_provider = $AiProvider; ai_custom_model = $AiModel; ai_api_key = $AiKey
-                 ai_max_context_lines = 30; ai_search_provider = "none"; ai_web_fetch_enabled = $false; ai_settings_tool_enabled = $true }
+                 ai_max_context_lines = 30; ai_settings_tool_enabled = $true }
 
 function Invoke-AiCase {
     param([string] $Name, [scriptblock] $Body)

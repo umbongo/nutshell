@@ -316,11 +316,6 @@ AiSettingTier ai_settings_tier_for(const AiSettingEntry *e, const AiSettingValue
     case AIS_T_ENUM:
         if (e->tier_to) {
             if (new_v->i < 0 || new_v->i >= e->n_tokens) return worst;
-            /* Between the two built-in search providers is B (spec 6.4): the
-             * table alone cannot say it, it needs the old value. */
-            if (strcmp(e->key, "ai_search_provider") == 0 && old_v->i >= 1 && new_v->i >= 1 &&
-                old_v->i != new_v->i)
-                return AIS_TIER_B;
             return e->tier_to[new_v->i];
         }
         return e->tier_up;

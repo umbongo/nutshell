@@ -1,8 +1,8 @@
 #ifndef NUTSHELL_RESOURCE_H
 #define NUTSHELL_RESOURCE_H
 
-#define APP_VERSION        "1.3.55"
-#define APP_VERSION_BINARY  1,3,55,0
+#define APP_VERSION        "1.3.56"
+#define APP_VERSION_BINARY  1,3,56,0
 
 #define IDI_APPICON         100
 #define IDD_SESSION_MANAGER 101
@@ -95,10 +95,6 @@
 #define IDC_CMD_DETAIL       3047  /* Open the command details popup; lParam = ChatMsgItem id */
 #define IDC_CMD_SETTINGS_UNDO 3048 /* Undo click on a "Settings changed" row; lParam = ChatMsgItem id */
 #define IDC_CMD_TOGGLE_BASE  3050  /* 3050..3059 for up to 10 command tickboxes */
-#define IDC_AI_SEARCH_COMBO  3061  /* Settings: search engine dropdown */
-#define IDC_AI_SEARCH_URL    3062  /* Settings: custom search URL edit */
-#define IDC_AI_MAX_RESULTS   3063  /* Settings: max search results */
-#define IDC_AI_WEB_FETCH     3064  /* Settings: permit web fetch checkbox */
 #define IDC_AI_MD_RENDER     3066  /* Settings: render AI markdown checkbox */
 #define IDC_AUTOCONNECT_CHECK 3067 /* Settings: auto-connect at startup checkbox */
 #define IDC_AUTOCONNECT_COMBO 3068 /* Settings: auto-connect session dropdown */

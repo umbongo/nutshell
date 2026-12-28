@@ -30,10 +30,9 @@ typedef enum {
 #define AIS_VALUE_STR_MAX CFG_STR_MAX
 
 /* A value of one setting. Bool and int: `i`. Enum: `i` is the index into the
- * entry's tokens, or -1 when the stored value is none of them (the search
- * provider "custom", a push-to-talk "Other" key). A value read from Settings
- * keeps that stored value exactly so Undo can put it back: `s` holds a stored
- * string, `raw_i` a stored int, and `has_raw` is 1. A value from the model has
+ * entry's tokens, or -1 when the stored value is none of them (a
+ * push-to-talk "Other" key). A value read from Settings keeps that stored
+ * value exactly so Undo can put it back: `raw_i` holds it and `has_raw` is 1. A value from the model has
  * has_raw 0 and is never accepted with i < 0.
  * Font, theme, profile, model, log format: `s`. Policy: `p`, with has_level /
  * has_auto saying which parts a parsed value carries. Debug levels: `levels`
@@ -59,7 +58,7 @@ typedef struct AiSettingEntry {
     const char *key;            /* the config key (or "session_approval") */
     int sh_id;                  /* SettingsHelpId, SH_NONE (-1) when there is none */
     const char *own_label;      /* the label when sh_id is SH_NONE, else NULL */
-    const char *group;          /* appearance terminal logging startup ai web voice debug */
+    const char *group;          /* appearance terminal logging startup ai voice debug */
     AiSettingType type;
     int min, max;               /* INT */
     int zero_means_never;       /* INT: 0 is also valid */

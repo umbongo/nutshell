@@ -21,9 +21,8 @@
  * class reason (or, for a sensitive command, why it always asks: "reads
  * credentials"); non-empty adds a "Why: <reason>"
  * line under the note, NULL or "" adds nothing. `tool` non-zero marks a tool
- * call's card: `command` is its row text, `note` its Details text (the
- * address, escaped), shown under "Address to fetch:" (web_fetch) or "Details:" and
- * wrapped in full (no ellipsis); the window grows to fit it, up to the monitor's work area.
+ * call's card: `command` is its row text, `note` its Details text (its
+ * input, escaped), shown under "Details:" and wrapped in full (no ellipsis); the window grows to fit it, up to the monitor's work area.
  * Zero keeps the command layout. All four text inputs
  * are COPIED at open, so the caller's list items may be freed or rebuilt
  * (a stream chunk, a batch eviction) while it runs. `dpi` is the owner's

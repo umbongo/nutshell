@@ -6,7 +6,6 @@
 #include "ns_type.h"
 #include "settings_debug.h"
 #include "settings_entry.h"
-#include "search_providers.h"
 #include "cmd_policy.h"
 #include "ai_prompt.h"
 #include "tool_decision.h"
@@ -103,7 +102,6 @@ static const struct { SettingsHelpId id; const char *name; } k_names[] = {
     N(SH_VOICE_AI_VOICE), N(SH_VOICE_SPEED), N(SH_VOICE_AI_MODEL), N(SH_VOICE_AI_STYLE), N(SH_VOICE_PLAY_SAMPLE),
     N(SH_VOICE_STT_CHECK), N(SH_VOICE_TTS_CHECK), N(SH_VOICE_PLAY_AI_VOICE), N(SH_VOICE_DIFFERENT),
     N(SH_VOICE_ADVANCED),
-    N(SH_AI_WEB_FETCH), N(SH_AI_SEARCH), N(SH_AI_SEARCH_URL), N(SH_AI_MAX_RESULTS),
     N(SH_DBG_ENABLE), N(SH_DBG_LEVEL_RENDER), N(SH_DBG_LEVEL_TERM), N(SH_DBG_LEVEL_AI),
     N(SH_DBG_LEVEL_SSH), N(SH_DBG_LEVEL_SHELL), N(SH_DBG_LEVEL_GENERAL),
     N(SH_DBG_RECORDER), N(SH_DBG_SCREENSHOT), N(SH_DBG_CONTENT), N(SH_DBG_FOLDER),
@@ -118,7 +116,7 @@ int test_settings_help_table_matches_enum(void) {
     const SettingsHelp *t = settings_help_table(&n);
     ASSERT_NOT_NULL(t);
     ASSERT_EQ(n, (size_t)SH_COUNT);
-    ASSERT_EQ(SH_COUNT, 92);
+    ASSERT_EQ(SH_COUNT, 88);
     ASSERT_EQ(sizeof(k_names) / sizeof(k_names[0]), (size_t)SH_COUNT);
     ASSERT_NOT_NULL(settings_help_table(NULL));
     if (t != NULL && n == (size_t)SH_COUNT) {
@@ -254,7 +252,6 @@ static int render_default(const Settings *s, int id, char *out, size_t n)
     case SH_AI_MODEL:             str = s->ai_custom_model; break;
     case SH_AI_BASE_URL:          str = s->ai_custom_url; break;
     case SH_AI_SYSTEM_NOTES:      str = s->ai_system_notes; break;
-    case SH_AI_SEARCH_URL:        str = s->ai_search_url; break;
     case SH_VOICE_STT_PROVIDER:   str = s->voice_stt_provider; break;
     case SH_VOICE_STT_KEY:        str = s->stt_api_key; break;
     case SH_VOICE_STT_URL:        str = s->voice_stt_url; break;
@@ -310,7 +307,6 @@ static int render_default(const Settings *s, int id, char *out, size_t n)
     case SH_DBG_MAX_TOTAL:     num = s->debug_max_total_mb; thousands = 1; break;
     case SH_FONT_SIZE:         num = s->font_size; break;
     case SH_AI_TOOL_ROUNDS:    num = s->ai_tool_auto_rounds; break;
-    case SH_AI_MAX_RESULTS:    num = s->ai_max_search_results; break;
     case SH_VOICE_MIC_DELAY:   num = s->voice_mic_delay_ms; break;
     case SH_DBG_MAX_FILE:      num = s->debug_max_file_mb; break;
     default: isnum = 0; break;
@@ -330,7 +326,6 @@ static int render_default(const Settings *s, int id, char *out, size_t n)
     case SH_AI_FULLSCREEN_TYPING: flag = s->ai_fullscreen_typing; break;
     case SH_AI_SETTINGS_TOOL:     flag = s->ai_settings_tool_enabled; break;
     case SH_AI_POLICY_AUTO:       flag = cmd_policy_auto_on(s->ai_policy_default); break;
-    case SH_AI_WEB_FETCH:         flag = s->ai_web_fetch_enabled; break;
     case SH_DBG_ENABLE:           flag = s->debug_enabled; break;
     case SH_DBG_SCREENSHOT:       flag = s->debug_screenshot; break;
     case SH_DBG_CONTENT:          flag = s->debug_include_content; break;
@@ -441,11 +436,6 @@ static int render_default(const Settings *s, int id, char *out, size_t n)
         (void)snprintf(out, n, "%s", cmd_policy_stop_label(s->ai_policy_default.allowed));
         return 1;
     }
-    if (id == SH_AI_SEARCH) {
-        (void)snprintf(out, n, "%s",
-                       search_provider_label(search_provider_index(s->ai_search_provider)));
-        return 1;
-    }
     if (is_level_id(id)) {
         (void)snprintf(out, n, "%s",
                        settings_debug_level_label(s->debug_levels[k_level_cat[level_index(id)]]));
@@ -553,10 +543,8 @@ int test_settings_help_ranges_match_validate(void) {
         ASSERT_EQ(sb->max, SETTINGS_SCROLLBACK_MAX);
     }
     const SettingsHelp *idle = settings_help_get((int)SH_SSH_IDLE);
-    const SettingsHelp *res = settings_help_get((int)SH_AI_MAX_RESULTS);
     ASSERT_NOT_NULL(idle);
-    ASSERT_NOT_NULL(res);
-    if (idle == NULL || res == NULL) { TEST_END(); }
+    if (idle == NULL) { TEST_END(); }
     Settings s;
     /* Idle Timeout */
     config_default_settings(&s);
@@ -572,19 +560,6 @@ int test_settings_help_ranges_match_validate(void) {
     s.ssh_user_idle_timeout_mins = idle->max + 1;
     settings_validate(&s);
     ASSERT_EQ(s.ssh_user_idle_timeout_mins, idle->max);
-    /* Max Results */
-    s.ai_max_search_results = res->min;
-    settings_validate(&s);
-    ASSERT_EQ(s.ai_max_search_results, res->min);
-    s.ai_max_search_results = res->max;
-    settings_validate(&s);
-    ASSERT_EQ(s.ai_max_search_results, res->max);
-    s.ai_max_search_results = res->min - 1;
-    settings_validate(&s);
-    ASSERT_EQ(s.ai_max_search_results, res->min);
-    s.ai_max_search_results = res->max + 1;
-    settings_validate(&s);
-    ASSERT_EQ(s.ai_max_search_results, res->max);
     TEST_END();
 }
 
@@ -595,7 +570,7 @@ int test_settings_help_keep_entries(void) {
     for (size_t i = 0; i < n; i++) {
         const SettingsHelp *e = &t[i];
         int expect = e->id == SH_SSH_IDLE || e->id == SH_AI_TOOL_TIMEOUT
-                  || e->id == SH_AI_TOOL_ROUNDS || e->id == SH_AI_MAX_RESULTS;
+                  || e->id == SH_AI_TOOL_ROUNDS;
         int has = (e->flags & SH_F_KEEP_OUT_OF_RANGE) != 0;
         if (has != expect) printf("  %s: KEEP_OUT_OF_RANGE flag is %d\n", e->name, has);
         ASSERT_EQ(has, expect);
@@ -662,21 +637,6 @@ int test_settings_help_labels_match_sources(void) {
                 printf("  Allowed text lacks \"%s\"\n", cmd_policy_stop_label(i));
             ASSERT_TRUE(strstr(e->text, cmd_policy_stop_label(i)) != NULL);
         }
-    e = settings_help_get((int)SH_AI_SEARCH);
-    ASSERT_NOT_NULL(e);
-    if (e != NULL)
-        for (int i = 0; i < search_provider_count(); i++) {
-            if (strstr(e->text, search_provider_label(i)) == NULL)
-                printf("  Search text lacks \"%s\"\n", search_provider_label(i));
-            ASSERT_TRUE(strstr(e->text, search_provider_label(i)) != NULL);
-        }
-    /* gemini and custom get tools with Commands as tool calls On (the
-     * Provider and Commands as tool calls tips say so); the Search Engine
-     * tip must not claim they get none. */
-    if (e != NULL) {
-        ASSERT_TRUE(strstr(e->text, "get no tools") == NULL);
-        ASSERT_TRUE(strstr(e->text, "Commands as tool calls") != NULL);
-    }
     TEST_END();
 }
 
@@ -704,8 +664,8 @@ static int is_ident_char(char c)
            (c >= '0' && c <= '9') || c == '_';
 }
 
-/* name occurs in src as a whole identifier (SH_AI_SEARCH must not match
- * inside SH_AI_SEARCH_URL, nor FOO_SH_AI_SEARCH). */
+/* name occurs in src as a whole identifier (SH_VOICE_LANGUAGE must not
+ * match inside SH_VOICE_LANGUAGE_OTHER, nor FOO_SH_VOICE_LANGUAGE). */
 static int has_identifier(const char *src, const char *name)
 {
     size_t n = strlen(name);
@@ -790,9 +750,9 @@ int test_settings_help_voice_entries(void) {
     ASSERT_EQ((int)SH_VOICE_WIN_VOICE_NAME - (int)SH_VOICE_ENABLE + 1, 22);
     ASSERT_EQ((int)SH_VOICE_PLAY_SAMPLE - (int)SH_VOICE_ENABLE + 1, 32);
     ASSERT_EQ((int)SH_VOICE_ADVANCED - (int)SH_VOICE_ENABLE + 1, 37);   /* the buttons and tickboxes follow */
-    /* between the AI Behaviour and the AI Web entries */
+    /* between the AI Behaviour and the Debugging entries */
     ASSERT_EQ(settings_help_get((int)SH_VOICE_ENABLE - 1)->page, SETTINGS_PAGE_AI_BEHAVIOUR);
-    ASSERT_EQ(settings_help_get((int)SH_VOICE_ADVANCED + 1)->page, SETTINGS_PAGE_AI_WEB);
+    ASSERT_EQ(settings_help_get((int)SH_VOICE_ADVANCED + 1)->page, SETTINGS_PAGE_DEBUG);
     const SettingsHelp *e = settings_help_get((int)SH_VOICE_ENABLE);
     ASSERT_STR_EQ(e->label, "Enable voice");
     ASSERT_STR_EQ(e->default_text, "Off");
@@ -845,23 +805,6 @@ int test_settings_help_play_sample(void) {
         ASSERT_EQ(e->kind, SH_KIND_ACTION);
         ASSERT_STR_EQ(e->label, "Play");
         ASSERT_NULL(e->default_text);
-    }
-    TEST_END();
-}
-
-int test_settings_help_search_url_says_how_the_query_is_added(void) {
-    TEST_BEGIN();
-    const SettingsHelp *e = settings_help_get((int)SH_AI_SEARCH_URL);
-    ASSERT_NOT_NULL(e);
-    if (e != NULL) {
-        ASSERT_TRUE(strstr(e->text, "without a query string") == NULL);
-        ASSERT_TRUE(strstr(e->text, "q=") != NULL);
-        ASSERT_TRUE(strstr(e->text, "after ?") != NULL);
-        ASSERT_TRUE(strstr(e->text, "after &") != NULL);
-        ASSERT_TRUE(strstr(e->text, "encode") != NULL);
-        ASSERT_TRUE(strstr(e->text, "#") != NULL);
-        ASSERT_TRUE(strstr(e->text, "spaces are not allowed") != NULL);
-        ASSERT_TRUE(strlen(e->text) <= SETTINGS_HELP_TEXT_MAX);
     }
     TEST_END();
 }
@@ -1046,7 +989,7 @@ int test_settings_help_short_shape(void) {
         ASSERT_TRUE(strcmp(s, t[i].label) != 0);
     }
     /* Most settings have one. */
-    ASSERT_TRUE(with >= 50);
+    ASSERT_TRUE(with >= 46);
     TEST_END();
 }
 

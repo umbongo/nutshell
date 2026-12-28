@@ -3,8 +3,8 @@
 
 #include <stddef.h>
 
-/* Helpers that frame untrusted text (terminal output, web pages, search
- * results, the debug log) as a delimited data block in an AI request.
+/* Helpers that frame untrusted text (terminal output, a tool's output such as
+ * the debug log) as a delimited data block in an AI request.
  * Portable: no windows.h, no OpenSSL include. */
 
 #define AI_DELIM_PREFIX "----nutshell-data-"   /* 18 bytes */

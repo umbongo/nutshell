@@ -43,16 +43,16 @@ int test_rebuild_call_text_variants(void) {
     char out[256];
     memset(&c, 0, sizeof(c));
 
-    snprintf(c.name, sizeof(c.name), "web_search");
+    snprintf(c.name, sizeof(c.name), "doc_search");
     snprintf(c.input_json, sizeof(c.input_json), "{\"query\":\"x\"}");
     ASSERT_TRUE(chat_rebuild_call_text(&c, out, sizeof(out)) > 0);
-    ASSERT_STR_EQ(out, "using tool: web_search");
+    ASSERT_STR_EQ(out, "using tool: doc_search");
 
-    snprintf(c.name, sizeof(c.name), "web_fetch");
+    snprintf(c.name, sizeof(c.name), "doc_fetch");
     snprintf(c.input_json, sizeof(c.input_json),
              "{\"url\":\"https://example.com/a\"}");
     chat_rebuild_call_text(&c, out, sizeof(out));
-    ASSERT_STR_EQ(out, "using tool: web_fetch - https://example.com/a");
+    ASSERT_STR_EQ(out, "using tool: doc_fetch");
 
     snprintf(c.name, sizeof(c.name), "run_command");
     snprintf(c.input_json, sizeof(c.input_json),
@@ -102,13 +102,13 @@ int test_rebuild_part_other_tool_note_and_preview(void) {
     ChatMsgList list;
     chat_msg_list_init(&list);
     char out[1024];
-    chat_rebuild_part_rows(&list, "web_fetch", "fetched 2 pages", "hello", 5, 0, 0);
+    chat_rebuild_part_rows(&list, "doc_fetch", "fetched 2 pages", "hello", 5, 0, 0);
     dump(&list, out, sizeof(out));
     ASSERT_STR_EQ(out, "S:fetched 2 pages\nR:hello\n");
     chat_msg_list_clear(&list);
 
     /* No note: only the preview. */
-    chat_rebuild_part_rows(&list, "web_search", "", "results", 7, 0, 0);
+    chat_rebuild_part_rows(&list, "doc_search", "", "results", 7, 0, 0);
     dump(&list, out, sizeof(out));
     ASSERT_STR_EQ(out, "R:results\n");
     chat_msg_list_clear(&list);
@@ -122,7 +122,7 @@ int test_rebuild_part_long_content_is_not_a_cut(void) {
     char content[301];
     memset(content, 'x', 300);
     content[300] = '\0';
-    chat_rebuild_part_rows(&list, "web_fetch", "", content, 300, 0, 0);
+    chat_rebuild_part_rows(&list, "doc_fetch", "", content, 300, 0, 0);
     ASSERT_EQ(list.count, 1);              /* the preview only: no cut row */
     ASSERT_EQ(list.head->type, CHAT_ITEM_TOOL_RESULT);
     ASSERT_EQ((int)strlen(list.head->text), 200);
@@ -137,25 +137,25 @@ int test_rebuild_part_cut_rows(void) {
     char out[1024];
 
     /* A recorded count says how much. */
-    chat_rebuild_part_rows(&list, "web_fetch", "", "abc", 3, 1234, 0);
+    chat_rebuild_part_rows(&list, "doc_fetch", "", "abc", 3, 1234, 0);
     dump(&list, out, sizeof(out));
-    ASSERT_STR_EQ(out, "S:[web_fetch output cut: 1234 bytes omitted]\nR:abc\n");
+    ASSERT_STR_EQ(out, "S:[doc_fetch output cut: 1234 bytes omitted]\nR:abc\n");
     chat_msg_list_clear(&list);
 
     /* No count, but the note holds the cap's line: it names the cap. The
      * note's own newline reads as a space in its row. */
-    chat_rebuild_part_rows(&list, "web_fetch",
+    chat_rebuild_part_rows(&list, "doc_fetch",
                            "fetched\n[truncated by nutshell at 65536 bytes]",
                            "abc", 3, 0, 0);
     dump(&list, out, sizeof(out));
     ASSERT_STR_EQ(out,
         "S:fetched [truncated by nutshell at 65536 bytes]\n"
-        "S:[web_fetch output truncated at 64 KiB]\n"
+        "S:[doc_fetch output truncated at 64 KiB]\n"
         "R:abc\n");
     chat_msg_list_clear(&list);
 
     /* No count and no cap line: no cut row, whatever the note says. */
-    chat_rebuild_part_rows(&list, "web_fetch", "cut short by the site", "abc",
+    chat_rebuild_part_rows(&list, "doc_fetch", "cut short by the site", "abc",
                            3, 0, 0);
     dump(&list, out, sizeof(out));
     ASSERT_STR_EQ(out, "S:cut short by the site\nR:abc\n");
@@ -171,7 +171,7 @@ int test_rebuild_part_preview_cut_on_utf8_boundary(void) {
     memset(content, 'a', 199);
     memcpy(content + 199, "\xC3\xA9\xC3\xA9", 4);   /* bytes 199-202 */
     content[203] = '\0';
-    chat_rebuild_part_rows(&list, "web_fetch", "", content, 203, 0, 0);
+    chat_rebuild_part_rows(&list, "doc_fetch", "", content, 203, 0, 0);
     ASSERT_EQ(list.count, 1);
     ASSERT_EQ((int)strlen(list.head->text), 199);    /* never half an e-acute */
     ASSERT_EQ((unsigned char)list.head->text[198], 'a');
@@ -180,7 +180,7 @@ int test_rebuild_part_preview_cut_on_utf8_boundary(void) {
     /* Exactly 200 bytes of ASCII: kept whole. */
     memset(content, 'b', 200);
     content[200] = '\0';
-    chat_rebuild_part_rows(&list, "web_fetch", "", content, 200, 0, 0);
+    chat_rebuild_part_rows(&list, "doc_fetch", "", content, 200, 0, 0);
     ASSERT_EQ((int)strlen(list.head->text), 200);
     chat_msg_list_clear(&list);
     TEST_END();
@@ -212,14 +212,14 @@ int test_rebuild_part_empty_covered_and_null(void) {
     ChatMsgList list;
     chat_msg_list_init(&list);
     /* Nothing to say: no rows (the old rebuild drew an empty one). */
-    chat_rebuild_part_rows(&list, "web_search", "", NULL, 0, 0, 0);
-    chat_rebuild_part_rows(&list, "web_search", NULL, "", 0, 0, 0);
+    chat_rebuild_part_rows(&list, "doc_search", "", NULL, 0, 0, 0);
+    chat_rebuild_part_rows(&list, "doc_search", NULL, "", 0, 0, 0);
     ASSERT_EQ(list.count, 0);
     /* A covered run_command result: the card says it all. */
     chat_rebuild_part_rows(&list, "run_command", "ran", "out", 3, 9, 1);
     ASSERT_EQ(list.count, 0);
     /* NULL list, NULL name. */
-    chat_rebuild_part_rows(NULL, "web_fetch", "n", "c", 1, 0, 0);
+    chat_rebuild_part_rows(NULL, "doc_fetch", "n", "c", 1, 0, 0);
     chat_rebuild_part_rows(&list, NULL, "n", "c", 1, 0, 0);
     ASSERT_EQ(list.count, 2);
     chat_msg_list_clear(&list);
@@ -341,8 +341,8 @@ int test_rebuild_replay_web_rounds_interleave_call_and_result(void) {
     conv_start(&conv);
     ai_conv_add(&conv, AI_ROLE_USER, "look it up");
     AiToolCall calls[2];
-    set_call(&calls[0], "t1", "web_search", "{\"query\":\"q\"}");
-    set_call(&calls[1], "t2", "web_fetch", "{\"url\":\"https://example.com/a\"}");
+    set_call(&calls[0], "t1", "doc_search", "{\"query\":\"q\"}");
+    set_call(&calls[1], "t2", "doc_fetch", "{\"url\":\"https://example.com/a\"}");
     AiToolResult res[2];
     set_result(&res[0], "t1", "", "three hits", 0);
     set_result(&res[1], "t2", "fetched", "page text", 0);
@@ -357,9 +357,9 @@ int test_rebuild_replay_web_rounds_interleave_call_and_result(void) {
     dump(&list, out, sizeof(out));
     ASSERT_STR_EQ(out,
         "U:look it up\n"
-        "C:using tool: web_search\n"
+        "C:using tool: doc_search\n"
         "R:three hits\n"
-        "C:using tool: web_fetch - https://example.com/a\n"
+        "C:using tool: doc_fetch\n"
         "S:fetched\n"
         "R:page text\n"
         "A:done\n");
@@ -374,8 +374,8 @@ int test_rebuild_replay_results_matched_by_id_not_position(void) {
     conv_start(&conv);
     ai_conv_add(&conv, AI_ROLE_USER, "q");
     AiToolCall calls[2];
-    set_call(&calls[0], "t1", "web_search", "{}");
-    set_call(&calls[1], "t2", "web_fetch", "{}");
+    set_call(&calls[0], "t1", "doc_search", "{}");
+    set_call(&calls[1], "t2", "doc_fetch", "{}");
     AiToolResult res[2];
     set_result(&res[0], "t2", "", "second", 0);    /* answers arrive reordered */
     set_result(&res[1], "t1", "", "first", 0);
@@ -389,8 +389,8 @@ int test_rebuild_replay_results_matched_by_id_not_position(void) {
     dump(&list, out, sizeof(out));
     ASSERT_STR_EQ(out,
         "U:q\n"
-        "C:using tool: web_search\nR:first\n"
-        "C:using tool: web_fetch\nR:second\n");
+        "C:using tool: doc_search\nR:first\n"
+        "C:using tool: doc_fetch\nR:second\n");
     chat_msg_list_clear(&list);
     ai_conv_reset(&conv);
     TEST_END();
@@ -786,9 +786,9 @@ int test_rebuild_replay_exec_text_in_a_tool_round_is_split(void) {
     conv_start(&conv);
     ai_conv_add(&conv, AI_ROLE_USER, "check");
     /* A hidden tab's reply: text with an [EXEC] marker in a round that also
-     * made a web tool call; its batch ended and was recorded. */
+     * made a tool call; its batch ended and was recorded. */
     AiToolCall call;
-    set_call(&call, "t1", "web_search", "{}");
+    set_call(&call, "t1", "doc_search", "{}");
     AiToolResult res;
     set_result(&res, "t1", "", "hits", 0);
     int idx = add_tool_round(&conv,
@@ -805,7 +805,7 @@ int test_rebuild_replay_exec_text_in_a_tool_round_is_split(void) {
     dump(&list, out, sizeof(out));
     ASSERT_STR_EQ(out,
         "U:check\n"
-        "C:using tool: web_search\n"
+        "C:using tool: doc_search\n"
         "R:hits\n"
         "A:Checking.\n\n"
         "K:uname -a\n");
@@ -870,13 +870,13 @@ int test_rebuild_replay_partless_tool_turn(void) {
     conv_start(&conv);
     ai_conv_add(&conv, AI_ROLE_USER, "q");
     AiToolCall call;
-    set_call(&call, "t1", "web_fetch", "{\"url\":\"https://example.com/\"}");
+    set_call(&call, "t1", "doc_fetch", "{\"url\":\"https://example.com/\"}");
     agentic_add_assistant_tool_msg(&conv, "", &call, 1);
     /* The older shape: one answer in the message's own fields. */
     ai_conv_add(&conv, AI_ROLE_TOOL, "old style output");
     AiMessage *t = &conv.messages[conv.msg_count - 1];
     snprintf(t->tool_call_id, sizeof(t->tool_call_id), "t1");
-    snprintf(t->tool_name, sizeof(t->tool_name), "web_fetch");
+    snprintf(t->tool_name, sizeof(t->tool_name), "doc_fetch");
     snprintf(t->tool_note, sizeof(t->tool_note), "fetched");
 
     ChatMsgList list;
@@ -886,7 +886,7 @@ int test_rebuild_replay_partless_tool_turn(void) {
     dump(&list, out, sizeof(out));
     ASSERT_STR_EQ(out,
         "U:q\n"
-        "C:using tool: web_fetch - https://example.com/\n"
+        "C:using tool: doc_fetch\n"
         "S:fetched\n"
         "R:old style output\n");
     chat_msg_list_clear(&list);
@@ -901,7 +901,7 @@ int test_rebuild_replay_orphan_tool_turn_and_empty_part(void) {
     ai_conv_add(&conv, AI_ROLE_USER, "q");
     /* A results turn with no assistant turn above it: its parts still draw. */
     AiToolCall call;
-    set_call(&call, "t9", "web_search", "{}");
+    set_call(&call, "t9", "doc_search", "{}");
     AiToolResult res;
     set_result(&res, "t9", "no key set", NULL, 0);
     agentic_add_assistant_tool_msg(&conv, "", &call, 1);
@@ -967,17 +967,17 @@ int test_rebuild_replay_demo_tool_state_shows_the_cut(void) {
     chat_rebuild_replay(&list, &conv, NULL, 0, NULL, NULL);
     char out[2048];
     dump(&list, out, sizeof(out));
-    ASSERT_TRUE(strstr(out, "C:using tool: web_search\n"
+    ASSERT_TRUE(strstr(out, "C:using tool: read_debug_log\n"
                             "S:[truncated by nutshell at 65536 bytes]\n"
-                            "S:[web_search output truncated at 64 KiB]\n"
-                            "R:Rate limit dashboard") == out + strlen("U:Why are we hitting API rate limits again? Look it up.\n"));
+                            "S:[read_debug_log output truncated at 64 KiB]\n"
+                            "R:3 lines, 08:51:40") == out + strlen("U:Why did the db-02 session drop just now? Check the debug log.\n"));
     chat_msg_list_clear(&list);
     ai_conv_reset(&conv);
     TEST_END();
 }
 
 /* Production keys a hidden-tab reply's record to the FINAL turn; the earlier
- * web tool rounds are turns of their own, and their text, marker included,
+ * other tool rounds are turns of their own, and their text, marker included,
  * must be split too so the command is drawn once. */
 int test_rebuild_replay_record_on_final_turn_splits_earlier_rounds(void) {
     TEST_BEGIN();
@@ -985,7 +985,7 @@ int test_rebuild_replay_record_on_final_turn_splits_earlier_rounds(void) {
     conv_start(&conv);
     ai_conv_add(&conv, AI_ROLE_USER, "check");
     AiToolCall call;
-    set_call(&call, "t1", "web_search", "{}");
+    set_call(&call, "t1", "doc_search", "{}");
     AiToolResult res;
     set_result(&res, "t1", "", "hits", 0);
     add_tool_round(&conv, "Checking.\n[EXEC]uname -a[/EXEC]\nmore", &call, &res, 1);
@@ -1004,7 +1004,7 @@ int test_rebuild_replay_record_on_final_turn_splits_earlier_rounds(void) {
     dump(&list, out, sizeof(out));
     ASSERT_STR_EQ(out,
         "U:check\n"
-        "C:using tool: web_search\n"
+        "C:using tool: doc_search\n"
         "R:hits\n"
         "A:Checking.\n\n"
         "A:Done.\n"
@@ -1023,7 +1023,7 @@ int test_rebuild_replay_record_on_final_turn_splits_earlier_rounds(void) {
     chat_rebuild_replay(&list, &conv, NULL, 0, NULL, &set);
     dump(&list, out, sizeof(out));
     ASSERT_STR_EQ(out,
-        "U:check\nC:using tool: web_search\nR:hits\nA:Checking.\n\nA:Done.\nK:uname -a\n");
+        "U:check\nC:using tool: doc_search\nR:hits\nA:Checking.\n\nA:Done.\nK:uname -a\n");
     chat_msg_list_clear(&list);
     cmd_batch_set_free(&set);
 
@@ -1044,7 +1044,7 @@ int test_rebuild_replay_earlier_round_split_stops_at_user_turn(void) {
     conv_start(&conv);
     ai_conv_add(&conv, AI_ROLE_USER, "one");
     AiToolCall call;
-    set_call(&call, "t1", "web_search", "{}");
+    set_call(&call, "t1", "doc_search", "{}");
     AiToolResult res;
     set_result(&res, "t1", "", "hits", 0);
     add_tool_round(&conv, "old [EXEC]ls[/EXEC] text", &call, &res, 1);
@@ -1064,26 +1064,6 @@ int test_rebuild_replay_earlier_round_split_stops_at_user_turn(void) {
     chat_msg_list_clear(&list);
     cmd_run_log_free(&log);
     ai_conv_reset(&conv);
-    TEST_END();
-}
-
-/* A long URL is cut where the live row cuts it. */
-int test_rebuild_call_text_web_fetch_url_cut_like_live(void) {
-    TEST_BEGIN();
-    AiToolCall c;
-    memset(&c, 0, sizeof(c));
-    snprintf(c.name, sizeof(c.name), "web_fetch");
-    char url[400] = "https://example.com/";
-    size_t n = strlen(url);
-    memset(url + n, 'a', 300);
-    url[n + 300] = '\0';
-    snprintf(c.input_json, sizeof(c.input_json), "{\"url\":\"%s\"}", url);
-    char out[512];
-    chat_rebuild_call_text(&c, out, sizeof(out));
-    /* "using tool: web_fetch - " is 24 bytes; the URL keeps at most 159 of
-     * them, as the live row does (the display form may be shorter still). */
-    ASSERT_TRUE(strlen(out) > 24);
-    ASSERT_TRUE(strlen(out) <= 24 + 159);
     TEST_END();
 }
 
@@ -1204,7 +1184,7 @@ static CmdBatch *runcmd_card(CmdBatchSet *set, AiConversation *conv,
     }
     *idx_out = add_tool_round(conv, "", calls, NULL, n_calls);
     (void)res;
-    RunCmdReply *r = runcmd_plan(calls, n_calls, 1);
+    RunCmdReply *r = runcmd_plan(calls, n_calls);
     cmd_batch_set_init(set);
     CmdBatch *b = cmd_batch_add(set, NULL, NULL);
     for (int i = 0; i < r->n_calls; i++) {
@@ -1640,13 +1620,13 @@ int test_chat_rebuild_replayed_row_equals_live_row(void) {
     TEST_END();
 }
 
-/* A conversation with one web_fetch call "t1" and its result. */
+/* A conversation with one doc_fetch call "t1" and its result. */
 static void tool_conv(AiConversation *conv)
 {
     conv_start(conv);
     ai_conv_add(conv, AI_ROLE_USER, "fetch it");
     AiToolCall call;
-    set_call(&call, "t1", "web_fetch", "{\"url\":\"https://a.example/x\"}");
+    set_call(&call, "t1", "doc_fetch", "{\"url\":\"https://a.example/x\"}");
     AiToolResult res;
     set_result(&res, "t1", "fetched", "page text", 0);
     add_tool_round(conv, "", &call, &res, 1);
@@ -1662,7 +1642,7 @@ static void record_tool_card(CmdRunLog *log, const char *id, int outcome)
     b->tool_stream_id = 3;
     b->tool_gen = 1;
     snprintf(b->tool_call_id, sizeof(b->tool_call_id), "%s", id);
-    chat_approval_add_tool(&b->q, "using tool: web_fetch - https://a.example/x",
+    chat_approval_add_tool(&b->q, "using tool: doc_fetch - https://a.example/x",
                            "Address to fetch:\nhttps://a.example/x", CMD_READ);
     if (outcome == (int)TOOL_DECISION_APPROVED) chat_approval_approve(&b->q, 0);
     else if (outcome != (int)TOOL_DECISION_CANCELLED) chat_approval_deny(&b->q, 0);
@@ -1687,8 +1667,8 @@ int test_chat_rebuild_tool_record_replays_by_call_id(void) {
      * result */
     ASSERT_STR_EQ(out,
         "U:fetch it\n"
-        "K:using tool: web_fetch - https://a.example/x\n"
-        "C:using tool: web_fetch - https://a.example/x\n"
+        "K:using tool: doc_fetch - https://a.example/x\n"
+        "C:using tool: doc_fetch\n"
         "S:fetched\nR:page text\n");
     const ChatMsgItem *k = first_command(&list);
     ASSERT_NOT_NULL(k);
@@ -1724,7 +1704,7 @@ int test_chat_rebuild_refused_tool_draws_no_using_tool_row(void) {
         chat_rebuild_replay(&list, &conv, NULL, 0, &log, NULL);
         char out[1024];
         dump(&list, out, sizeof(out));
-        ASSERT_STR_EQ(out, "U:fetch it\nK:using tool: web_fetch - https://a.example/x\n");
+        ASSERT_STR_EQ(out, "U:fetch it\nK:using tool: doc_fetch - https://a.example/x\n");
         ASSERT_EQ(first_command(&list)->u.cmd.tool_outcome, outcomes[oi]);
         chat_msg_list_clear(&list);
         cmd_run_log_free(&log);
@@ -1748,7 +1728,7 @@ int test_chat_rebuild_unknown_tool_call_id_draws_nothing(void) {
     char out[1024];
     dump(&list, out, sizeof(out));
     ASSERT_STR_EQ(out,
-        "U:fetch it\nC:using tool: web_fetch - https://a.example/x\n"
+        "U:fetch it\nC:using tool: doc_fetch\n"
         "S:fetched\nR:page text\n");
     chat_msg_list_clear(&list);
     cmd_run_log_free(&log);
@@ -1756,15 +1736,15 @@ int test_chat_rebuild_unknown_tool_call_id_draws_nothing(void) {
     TEST_END();
 }
 
-/* Two web_fetch calls, two records: each lands under its own call. */
+/* Two doc_fetch calls, two records: each lands under its own call. */
 int test_chat_rebuild_tool_records_each_match_their_call(void) {
     TEST_BEGIN();
     AiConversation conv;
     conv_start(&conv);
     ai_conv_add(&conv, AI_ROLE_USER, "go");
     AiToolCall calls[2];
-    set_call(&calls[0], "a", "web_fetch", "{\"url\":\"https://a.example/x\"}");
-    set_call(&calls[1], "b", "web_fetch", "{\"url\":\"https://a.example/x\"}");
+    set_call(&calls[0], "a", "doc_fetch", "{\"url\":\"https://a.example/x\"}");
+    set_call(&calls[1], "b", "doc_fetch", "{\"url\":\"https://a.example/x\"}");
     AiToolResult res[2];
     set_result(&res[0], "a", "", "one", 0);
     set_result(&res[1], "b", "", "two", 0);
@@ -1781,9 +1761,9 @@ int test_chat_rebuild_tool_records_each_match_their_call(void) {
     dump(&list, out, sizeof(out));
     ASSERT_STR_EQ(out,
         "U:go\n"
-        "K:using tool: web_fetch - https://a.example/x\n"
-        "C:using tool: web_fetch - https://a.example/x\nR:one\n"
-        "K:using tool: web_fetch - https://a.example/x\n");
+        "K:using tool: doc_fetch - https://a.example/x\n"
+        "C:using tool: doc_fetch\nR:one\n"
+        "K:using tool: doc_fetch - https://a.example/x\n");
     chat_msg_list_clear(&list);
     cmd_run_log_free(&log);
     ai_conv_reset(&conv);
@@ -2004,7 +1984,7 @@ int test_chat_rebuild_settings_rows_skip_other_answers_of_same_id(void) {
         AiToolCall call;
         AiToolResult res;
         if (pass == 0) set_call(&call, "call_0", "change_settings", "{}");
-        else           set_call(&call, "call_0", "web_fetch", "{\"url\":\"https://a.example/\"}");
+        else           set_call(&call, "call_0", "doc_fetch", "{\"url\":\"https://a.example/\"}");
         set_result(&res, "call_0", "earlier", NULL, 0);
         add_tool_round(&conv, "", &call, &res, 1);
         free_results(&res, 1);

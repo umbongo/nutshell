@@ -124,14 +124,14 @@ int test_ais_text_widening_words(void)
     Settings *s = t_settings();
     ASSERT_NOT_NULL(s);
     if (s) {
-        set_i(s, "ai_web_fetch_enabled", 0);
+        set_i(s, "debug_screenshot", 0);
         set_i(s, "font_size", 10);
         AiSettingsPlan p;
-        ASSERT_EQ(t_plan("{\"changes\":[{\"key\":\"ai_web_fetch_enabled\",\"value\":true},"
+        ASSERT_EQ(t_plan("{\"changes\":[{\"key\":\"debug_screenshot\",\"value\":true},"
                          "{\"key\":\"font_size\",\"value\":14}]}", s, cmd_policy_default(), &p), 2);
         char det[AIS_CARD_DETAIL_MAX];
         ASSERT_TRUE(ai_settings_card_detail(&p, 0, "openai", NULL, det, sizeof det) > 0);
-        const AiSettingEntry *e = ai_settings_find("ai_web_fetch_enabled");
+        const AiSettingEntry *e = ai_settings_find("debug_screenshot");
         ASSERT_NOT_NULL(e);
         if (e) ASSERT_TRUE(has(det, e->widens));
         ASSERT_STR_EQ(ai_settings_card_opening(&p), "This lets the AI do more:");
@@ -204,8 +204,8 @@ int test_ais_text_approval_lines(void)
         ASSERT_TRUE(has(det, closing));
 
         /* a card with no approval change has none of these lines */
-        set_i(s, "ai_web_fetch_enabled", 0);
-        ASSERT_EQ(t_plan("{\"changes\":[{\"key\":\"ai_web_fetch_enabled\",\"value\":true}]}",
+        set_i(s, "debug_screenshot", 0);
+        ASSERT_EQ(t_plan("{\"changes\":[{\"key\":\"debug_screenshot\",\"value\":true}]}",
                          s, tpol(CMD_READ, 0), &p), 1);
         ai_settings_card_detail(&p, 0, "openai", "prod (10.0.0.5)", det, sizeof det);
         ASSERT_TRUE(!has(det, "Session:"));
@@ -253,12 +253,12 @@ int test_ais_text_result_outcomes(void)
     ASSERT_NOT_NULL(s);
     if (s) {
         set_i(s, "font_size", 10);
-        set_i(s, "ai_web_fetch_enabled", 0);
+        set_i(s, "debug_screenshot", 0);
         set_i(s, "ai_fullscreen_typing", 0);
         AiSettingsPlan p;
         char note[AI_TOOL_PART_NOTE_MAX];
         ASSERT_EQ(t_plan("{\"changes\":[{\"key\":\"font_size\",\"value\":14},"
-                         "{\"key\":\"ai_web_fetch_enabled\",\"value\":false},"
+                         "{\"key\":\"debug_screenshot\",\"value\":false},"
                          "{\"key\":\"ai_provider\",\"value\":\"openai\"},"
                          "{\"key\":\"ai_fullscreen_typing\",\"value\":true}]}",
                          s, cmd_policy_default(), &p), 2);
@@ -273,7 +273,7 @@ int test_ais_text_result_outcomes(void)
         const AiSettingEntry *fe = ai_settings_find("font_size");
         ASSERT_NOT_NULL(fe);
         if (fe && fe->shows) ASSERT_TRUE(has(note, fe->shows));
-        ASSERT_TRUE(has(note, "Already set: ai_web_fetch_enabled"));
+        ASSERT_TRUE(has(note, "Already set: debug_screenshot"));
         ASSERT_TRUE(has(note, "Refused: ai_provider"));
         ASSERT_TRUE(has(note, "Settings > AI assistant"));
         ASSERT_TRUE(has(note, "Not applied: ai_fullscreen_typing (the user did not approve)"));
@@ -687,27 +687,23 @@ int test_ais_undo_outside_token_list(void)
     ASSERT_NOT_NULL(s);
     ASSERT_NOT_NULL(log);
     if (s && log) {
-        /* the search provider is "custom" (not a token the AI may choose) and the
-         * push-to-talk key is an "Other" key (not in the list) */
-        snprintf(s->ai_search_provider, sizeof s->ai_search_provider, "custom");
+        /* the push-to-talk key is an "Other" key (not a token the AI may choose) */
         s->voice_ptt_key = 99;
         AiSettingsPlan p;
-        ASSERT_EQ(t_plan("{\"changes\":[{\"key\":\"ai_search_provider\",\"value\":\"none\"},"
-                         "{\"key\":\"voice_ptt_key\",\"value\":\"f8\"}]}", s, cmd_policy_default(), &p), 2);
+        ASSERT_EQ(t_plan("{\"changes\":[{\"key\":\"voice_ptt_key\",\"value\":\"f8\"}]}",
+                         s, cmd_policy_default(), &p), 1);
         ASSERT_EQ(p.items[0].outcome, AIS_OUT_PENDING);
         AiSettingsEnv env = t_env();
         ai_settings_plan_write(&p, s, &env);
         ASSERT_EQ(p.items[0].outcome, AIS_OUT_APPLIED);
-        ASSERT_STR_EQ(s->ai_search_provider, "none");
         ASSERT_EQ(s->voice_ptt_key, 2);   /* f8 is token 2 */
-        ASSERT_EQ(ai_settings_undo_record(log, "c1", &p), 2);
+        ASSERT_EQ(ai_settings_undo_record(log, "c1", &p), 1);
         AiSettingsUndoRec *r = ai_settings_undo_find(log, "c1");
         ASSERT_NOT_NULL(r);
         AiSettingsUndoPlan u;
         if (r) {
-            ASSERT_EQ(ai_settings_undo_plan(r, s, cmd_policy_default(), &u), 2);
-            ASSERT_EQ(ai_settings_undo_write(&u, s), 2);
-            ASSERT_STR_EQ(s->ai_search_provider, "custom");
+            ASSERT_EQ(ai_settings_undo_plan(r, s, cmd_policy_default(), &u), 1);
+            ASSERT_EQ(ai_settings_undo_write(&u, s), 1);
             ASSERT_EQ(s->voice_ptt_key, 99);
         }
         free(log);
@@ -1041,21 +1037,21 @@ int test_ais_text_card_rows_one_per_change(void)
     ASSERT_NOT_NULL(s);
     if (s) {
         set_i(s, "ai_fullscreen_typing", 0);
-        set_i(s, "ai_web_fetch_enabled", 0);
+        set_i(s, "debug_screenshot", 0);
         set_i(s, "font_size", 10);
         AiSettingsPlan p;
         /* the model's order: a tier C bool, a policy raise to Write with Auto-approve, a tier C bool */
         ASSERT_EQ(t_plan("{\"changes\":[{\"key\":\"ai_fullscreen_typing\",\"value\":true},"
                          "{\"key\":\"font_size\",\"value\":14},"
                          "{\"key\":\"session_approval\",\"value\":{\"level\":\"write\",\"auto_approve\":true}},"
-                         "{\"key\":\"ai_web_fetch_enabled\",\"value\":true}],\"note\":\"as you asked\"}",
+                         "{\"key\":\"debug_screenshot\",\"value\":true}],\"note\":\"as you asked\"}",
                          s, tpol(CMD_READ, 0), &p), 4);
         int ord[AIS_CHANGES_MAX];
         ASSERT_EQ(ai_settings_card_items(&p, ord), 4);
         /* the policy item first, then the tier C items in the model's order, the font last */
         ASSERT_STR_EQ(p.items[ord[0]].e->key, "session_approval");
         ASSERT_STR_EQ(p.items[ord[1]].e->key, "ai_fullscreen_typing");
-        ASSERT_STR_EQ(p.items[ord[2]].e->key, "ai_web_fetch_enabled");
+        ASSERT_STR_EQ(p.items[ord[2]].e->key, "debug_screenshot");
         ASSERT_STR_EQ(p.items[ord[3]].e->key, "font_size");
         char row[400], det[AIS_CARD_DETAIL_MAX];
         ASSERT_TRUE(ai_settings_card_item_row(&p, 0, row, sizeof row) > 0);
@@ -1136,7 +1132,7 @@ int test_ais_text_card_rebuild_details(void)
     cmd_batch_set_init(&set);
     ASSERT_NOT_NULL(s);
     if (s) {
-        set_i(s, "ai_web_fetch_enabled", 0);
+        set_i(s, "debug_screenshot", 0);
         set_i(s, "font_size", 10);
         AiSettingsPlan *p = (AiSettingsPlan *)calloc(1, sizeof *p);
         ASSERT_NOT_NULL(p);
@@ -1148,7 +1144,7 @@ int test_ais_text_card_rebuild_details(void)
             note[AIS_NOTE_MAX] = '\0';
             char json[AIS_NOTE_MAX + 200];
             snprintf(json, sizeof json, "{\"changes\":[{\"key\":\"font_size\",\"value\":14},"
-                     "{\"key\":\"ai_web_fetch_enabled\",\"value\":true}],\"note\":\"%s\"}", note);
+                     "{\"key\":\"debug_screenshot\",\"value\":true}],\"note\":\"%s\"}", note);
             ASSERT_EQ(t_plan(json, s, cmd_policy_default(), p), 2);
             char row[400], det[AIS_CARD_DETAIL_MAX];
             for (int k = 0; k < 2; k++) {
@@ -1173,7 +1169,7 @@ int test_ais_text_card_rebuild_details(void)
                 if (rows == 0) {
                     ASSERT_TRUE(has(it->u.cmd.note, note));   /* whole, not cut */
                     ASSERT_TRUE(strstr(it->u.cmd.note, "\xE2\x80\xA6") == NULL);
-                    ASSERT_TRUE(has(it->u.cmd.note, ai_settings_find("ai_web_fetch_enabled")->widens));
+                    ASSERT_TRUE(has(it->u.cmd.note, ai_settings_find("debug_screenshot")->widens));
                 } else {
                     ASSERT_STR_EQ(it->u.cmd.note, "Font Size 10 -> 14");
                 }
@@ -1227,7 +1223,7 @@ int test_ais_call_record_status_rows(void)
         /* one applied, one refused (never allowed), one not applied: all three rows kept */
         ASSERT_EQ(t_plan("{\"changes\":[{\"key\":\"font_size\",\"value\":14},"
                          "{\"key\":\"ai_provider\",\"value\":\"openai\"},"
-                         "{\"key\":\"ai_web_fetch_enabled\",\"value\":true}]}",
+                         "{\"key\":\"debug_screenshot\",\"value\":true}]}",
                          s, cmd_policy_default(), &p) >= 1, 1);
         for (int i = 0; i < p.n; i++) {
             if (p.items[i].outcome != AIS_OUT_PENDING) continue;

@@ -81,22 +81,12 @@ void ai_chat_force_state(HWND hwnd, int state_id);
 void ai_chat_update_key(HWND hwnd, const char *api_key, const char *provider,
                         const char *custom_url, const char *custom_model);
 
-/* Update tool configuration (search provider, fetch enabled, etc.).
+/* Update tool configuration.
  * Call after settings change and on initial window creation.
- * search_provider: "none", "duckduckgo-api", "duckduckgo-html", or "custom".
- * search_url: custom endpoint URL (only used when search_provider="custom").
- * max_search_results: 1-20, 0 uses default (7).
- * web_fetch_enabled: 1 to enable, 0 to disable (at once, replies already
- * running included).
  * settings_tool_enabled: 1 to offer get_settings and change_settings (the
  * "Let the AI change settings" switch; the AI assistant must be on too, which
  * the panel's existence already means), 0 to offer neither. */
-void ai_chat_update_tools(HWND hwnd,
-                          const char *search_provider,
-                          const char *search_url,
-                          int max_search_results,
-                          int web_fetch_enabled,
-                          int settings_tool_enabled);
+void ai_chat_update_tools(HWND hwnd, int settings_tool_enabled);
 
 /* The main window's side of the settings tools: plain functions called on the
  * UI thread, so the panel never holds a copy of Settings (it holds secrets).

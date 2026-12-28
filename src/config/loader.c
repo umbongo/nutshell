@@ -609,10 +609,6 @@ static const ConfigSettingKey k_setting_keys[] = {
     CK("ai_custom_model",               NULL, NULL, SH_AI_MODEL, NULL),
     CK("ai_api_key",                    NULL, NULL, SH_AI_KEY, NULL),
     CK("ai_system_notes",               NULL, NULL, SH_AI_SYSTEM_NOTES, NULL),
-    CK("ai_search_provider",            NULL, NULL, SH_AI_SEARCH, NULL),
-    CK("ai_search_url",                 NULL, NULL, SH_AI_SEARCH_URL, NULL),
-    CK("ai_max_search_results",         NULL, NULL, SH_AI_MAX_RESULTS, NULL),
-    CK("ai_web_fetch_enabled",          NULL, NULL, SH_AI_WEB_FETCH, NULL),
     CK("ai_runcmd_mode",                NULL, NULL, SH_AI_RUNCMD_MODE, NULL),
     CK("ai_thinking_mode",              NULL, NULL, SH_AI_THINKING_MODE, NULL),
     CK("ai_fullscreen_typing",          NULL, NULL, SH_AI_FULLSCREEN_TYPING, NULL),
@@ -688,8 +684,6 @@ void settings_validate(Settings *s)
         s->scrollback_lines = SETTINGS_SCROLLBACK_MAX;
     if (s->paste_delay_ms < 0)    s->paste_delay_ms = 0;
     if (s->paste_delay_ms > 5000) s->paste_delay_ms = 5000;
-    if (s->ai_max_search_results < 1)  s->ai_max_search_results = 1;
-    if (s->ai_max_search_results > 20) s->ai_max_search_results = 20;
     if (s->ai_runcmd_mode != AI_RUNCMD_ON && s->ai_runcmd_mode != AI_RUNCMD_OFF)
         s->ai_runcmd_mode = AI_RUNCMD_AUTO;
     if (s->ai_thinking_mode < THINK_PREF_AUTO || s->ai_thinking_mode > THINK_PREF_MAX)
@@ -767,10 +761,6 @@ void config_default_settings(Settings *s)
     field_copy(s->colour_scheme,        sizeof(s->colour_scheme),        "Onyx Synapse");
     field_copy(s->ai_provider,          sizeof(s->ai_provider),          AI_DEFAULT_PROVIDER);
     /* ai_api_key defaults to empty (already zeroed by memset) */
-    field_copy(s->ai_search_provider, sizeof(s->ai_search_provider), "duckduckgo-api");
-    /* ai_search_url defaults to empty (already zeroed by memset) */
-    s->ai_max_search_results = 7;
-    s->ai_web_fetch_enabled = 0;
     s->ai_runcmd_mode = AI_RUNCMD_AUTO;
     s->ai_thinking_mode = THINK_PREF_AUTO;
     s->ai_fullscreen_typing = 1;
@@ -962,16 +952,6 @@ Config *config_load_report(const char *path, ConfigLoadReport *rep)
         if ((sv = json_obj_str(jset, "ai_system_notes"))) {
             field_copy(s->ai_system_notes, sizeof(s->ai_system_notes), sv);
         }
-        if ((sv = json_obj_str(jset, "ai_search_provider"))) {
-            field_copy(s->ai_search_provider, sizeof(s->ai_search_provider), sv);
-        }
-        if ((sv = json_obj_str(jset, "ai_search_url"))) {
-            field_copy(s->ai_search_url, sizeof(s->ai_search_url), sv);
-        }
-        s->ai_max_search_results = (int)json_obj_num(jset, "ai_max_search_results",
-                                                     (double)s->ai_max_search_results);
-        s->ai_web_fetch_enabled = json_obj_bool(jset, "ai_web_fetch_enabled",
-                                                s->ai_web_fetch_enabled);
         /* "Commands as tool calls": an unknown or absent value is Automatic. */
         s->ai_runcmd_mode = AI_RUNCMD_AUTO;
         if ((sv = json_obj_str(jset, "ai_runcmd_mode"))) {
@@ -1511,15 +1491,6 @@ int config_save(const Config *cfg, const char *path)
     fputs("    \"ai_system_notes\": ", f);
     fprint_json_str(f, s->ai_system_notes);
     fputs(",\n", f);
-    fputs("    \"ai_search_provider\": ", f);
-    fprint_json_str(f, s->ai_search_provider);
-    fputs(",\n", f);
-    fputs("    \"ai_search_url\": ", f);
-    fprint_json_str(f, s->ai_search_url);
-    fputs(",\n", f);
-    fprintf(f, "    \"ai_max_search_results\": %d,\n", s->ai_max_search_results);
-    fprintf(f, "    \"ai_web_fetch_enabled\": %s,\n",
-            s->ai_web_fetch_enabled ? "true" : "false");
     fprintf(f, "    \"ai_runcmd_mode\": \"%s\",\n",
             s->ai_runcmd_mode == AI_RUNCMD_ON ? "on"
             : s->ai_runcmd_mode == AI_RUNCMD_OFF ? "off" : "automatic");

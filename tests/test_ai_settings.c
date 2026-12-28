@@ -52,9 +52,9 @@ int test_ais_complete(void)
     const ConfigSettingKey *keys = config_setting_keys(&nkeys);
     const AiSettingEntry *allow = ai_settings_entries(&nallow);
     const AiSettingNever *never = ai_settings_never(&nnever);
-    ASSERT_EQ(nkeys, (size_t)78);
-    ASSERT_EQ(nallow, (size_t)49);
-    ASSERT_EQ(nnever, (size_t)30);
+    ASSERT_EQ(nkeys, (size_t)74);
+    ASSERT_EQ(nallow, (size_t)46);
+    ASSERT_EQ(nnever, (size_t)29);
     for (size_t i = 0; i < nkeys; i++) {
         int a = ai_settings_find(keys[i].key) != NULL;
         int n = ai_settings_never_find(keys[i].key) != NULL;
@@ -131,9 +131,6 @@ int test_ais_never_has_secrets_and_switches(void)
     ASSERT_TRUE(sa && sa->live && sa->tier_up == AIS_TIER_C && sa->tier_down == AIS_TIER_A);
     const AiSettingEntry *lg = ai_settings_find("logging_enabled");
     ASSERT_TRUE(lg && lg->tier_up == AIS_TIER_C && lg->tier_down == AIS_TIER_B);
-    const AiSettingEntry *sp = ai_settings_find("ai_search_provider");
-    ASSERT_TRUE(sp && sp->tier_to != NULL && sp->n_tokens == 3);
-    if (sp && sp->tier_to) ASSERT_EQ(sp->tier_to[0], AIS_TIER_A);
     TEST_END();
 }
 
@@ -203,7 +200,7 @@ int test_ais_ranges_match_settings_help(void)
             ASSERT_EQ(back.i, vals[k]);
         }
     }
-    ASSERT_TRUE(ints >= 13);
+    ASSERT_TRUE(ints >= 12);
     /* Voice ranges have no help-table range: pin them to voice_config.h */
     const AiSettingEntry *g = ai_settings_find("voice_mic_gain_db");
     ASSERT_TRUE(g && g->min == VOICE_GAIN_MIN_DB && g->max == VOICE_GAIN_MAX_DB);
@@ -247,9 +244,6 @@ static const ExpTier k_exp[] = {
     { "ai_policy_default", AIS_TIER_C, AIS_TIER_A }, { "session_approval", AIS_TIER_C, AIS_TIER_A },
     { "ai_fullscreen_typing", AIS_TIER_C, AIS_TIER_A }, { "ai_save_reasoning", AIS_TIER_B, AIS_TIER_B },
     { "ai_custom_model", AIS_TIER_C, AIS_TIER_C },
-    { "ai_web_fetch_enabled", AIS_TIER_C, AIS_TIER_A },
-    { "ai_search_provider", AIS_TIER_C, AIS_TIER_C },   /* per target below */
-    { "ai_max_search_results", AIS_TIER_B, AIS_TIER_B },
     { "voice_enabled", AIS_TIER_C, AIS_TIER_B },
     { "voice_speech_engine", AIS_TIER_B, AIS_TIER_B },  /* per target below */
     { "voice_mode", AIS_TIER_B, AIS_TIER_B }, { "voice_auto_send", AIS_TIER_B, AIS_TIER_B },
@@ -276,18 +270,11 @@ int test_ais_tier_table(void)
                    (int)e->tier_down, (int)k_exp[i].up, (int)k_exp[i].down);
         ASSERT_EQ(e->tier_up, k_exp[i].up);
         ASSERT_EQ(e->tier_down, k_exp[i].down);
-        /* only the two enums with a per-target tier carry one */
-        int has_to = strcmp(e->key, "ai_search_provider") == 0 || strcmp(e->key, "voice_speech_engine") == 0;
+        /* only the one enum with a per-target tier carries one */
+        int has_to = strcmp(e->key, "voice_speech_engine") == 0;
         ASSERT_EQ(e->tier_to != NULL, has_to);
     }
-    /* per target: search none A, either built-in C (the move between them is B,
-     * decided with the old value); speech windows B, ai C */
-    const AiSettingEntry *sp = ai_settings_find("ai_search_provider");
-    ASSERT_EQ(sp->n_tokens, 3);
-    ASSERT_STR_EQ(sp->tokens[0], "none");
-    ASSERT_EQ(sp->tier_to[0], AIS_TIER_A);
-    ASSERT_EQ(sp->tier_to[1], AIS_TIER_C);
-    ASSERT_EQ(sp->tier_to[2], AIS_TIER_C);
+    /* per target: speech windows B, ai C */
     const AiSettingEntry *se = ai_settings_find("voice_speech_engine");
     ASSERT_EQ(se->n_tokens, 2);
     ASSERT_STR_EQ(se->tokens[1], "ai");
@@ -438,7 +425,7 @@ int test_ais_restore_writes_only_its_field(void)
         config_free(cfg);
         tested++;
     }
-    ASSERT_EQ(tested, 48);
+    ASSERT_EQ(tested, 45);
     TEST_END();
 }
 
@@ -479,7 +466,7 @@ int test_ais_enum_tokens_match_loader_words(void)
             config_free(cfg);
         }
     }
-    ASSERT_EQ(enums, 11);
+    ASSERT_EQ(enums, 10);
     TEST_END();
 }
 
@@ -488,20 +475,7 @@ int test_ais_restore_outside_token_list(void)
     TEST_BEGIN();
     char err[256];
     AiSettingsEnv env = make_env(0);
-    /* the search provider is "custom"; the AI sets none; Undo puts custom back */
-    const AiSettingEntry *sp = ai_settings_find("ai_search_provider");
     Settings s;
-    config_default_settings(&s);
-    snprintf(s.ai_search_provider, sizeof s.ai_search_provider, "custom");
-    AiSettingValue old_v, none;
-    ai_settings_get(sp, &s, &old_v);
-    ASSERT_EQ(old_v.i, -1);
-    memset(&none, 0, sizeof none);
-    none.i = ai_settings_enum_parse(sp, "none");
-    ASSERT_EQ(ai_settings_apply_checked(sp, &s, &none, &env, err, sizeof err), 1);
-    ASSERT_STR_EQ(s.ai_search_provider, "none");
-    ai_settings_restore(sp, &s, &old_v);
-    ASSERT_STR_EQ(s.ai_search_provider, "custom");
     /* an "Other" push-to-talk key (F7) changed to f8; Undo restores the exact key */
     const AiSettingEntry *pk = ai_settings_find("voice_ptt_key");
     config_default_settings(&s);
@@ -527,15 +501,7 @@ int test_ais_restore_outside_token_list(void)
     ASSERT_FALSE(ai_settings_value_equal(pk, &old_k, &other2));
     ASSERT_TRUE(ai_settings_value_equal(pk, &old_k, &other1b));
     ASSERT_FALSE(ai_settings_value_equal(pk, &old_k, &f8));
-    /* a custom provider differs from another custom provider and from none */
-    AiSettingValue c2;
-    snprintf(s.ai_search_provider, sizeof s.ai_search_provider, "custom2");
-    ai_settings_get(sp, &s, &c2);
-    ASSERT_FALSE(ai_settings_value_equal(sp, &old_v, &c2));
-    ASSERT_FALSE(ai_settings_value_equal(sp, &old_v, &none));
-    ASSERT_TRUE(ai_settings_value_equal(sp, &old_v, &old_v));
     /* the model can never supply such a value: i < 0 is refused, even with a raw part */
-    ASSERT_EQ(ai_settings_check(sp, &old_v, &env, err, sizeof err), 0);
     ASSERT_EQ(ai_settings_check(pk, &old_k, &env, err, sizeof err), 0);
     Settings keep = s;
     ASSERT_EQ(ai_settings_apply_checked(pk, &s, &old_k, &env, err, sizeof err), 0);
@@ -544,8 +510,6 @@ int test_ais_restore_outside_token_list(void)
     char t[64];
     ai_settings_value_text(pk, &old_k, t, sizeof t);
     ASSERT_TRUE(t[0] != '\0' && strcmp(t, "(other)") != 0);
-    ai_settings_value_text(sp, &old_v, t, sizeof t);
-    ASSERT_STR_EQ(t, "custom");
     TEST_END();
 }
 
@@ -750,20 +714,6 @@ int test_ais_check_enums(void)
                 strcmp(a->tokens[1], "arrows") == 0);
     ASSERT_STR_EQ(a->token_labels[0], "Do nothing");
     ASSERT_STR_EQ(a->token_labels[1], "Send arrow keys");
-    const AiSettingEntry *sp = ai_settings_find("ai_search_provider");
-    ASSERT_TRUE(sp && sp->n_tokens == 3);
-    ASSERT_EQ(ai_settings_enum_parse(sp, "custom"), -1);
-    ASSERT_EQ(ai_settings_enum_parse(sp, "none"), 0);
-    ASSERT_EQ(ai_settings_enum_parse(sp, "duckduckgo-api"), 1);
-    ASSERT_EQ(ai_settings_enum_parse(sp, "duckduckgo-html"), 2);
-    /* a stored "custom" reads as no token, with the string kept */
-    Settings s;
-    config_default_settings(&s);
-    snprintf(s.ai_search_provider, sizeof s.ai_search_provider, "custom");
-    AiSettingValue cv;
-    ai_settings_get(sp, &s, &cv);
-    ASSERT_EQ(cv.i, -1);
-    ASSERT_STR_EQ(cv.s, "custom");
     /* themes by exact name */
     ASSERT_EQ(chk_str("colour_scheme", "light", &env, err, sizeof err), 0);
     ASSERT_EQ(chk_str("colour_scheme", "onyx light", &env, err, sizeof err), 0);

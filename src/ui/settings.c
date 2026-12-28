@@ -42,7 +42,6 @@
 #include "ns_tip.h"
 #include "voice_lang.h"
 #include "settings_help.h"
-#include "search_providers.h"
 #include "settings_entry.h"
 #include "opt_feature.h"
 #include "voice_audio_win.h"
@@ -1225,8 +1224,7 @@ static void ai_enable_sync(SettingsDlgData *d)
     for (int i = 0; i < d->n_ctrls; i++) {
         const SettingsCtrl *c = &d->ctrls[i];
         if (c->page != SETTINGS_PAGE_AI_PROVIDER &&
-            c->page != SETTINGS_PAGE_AI_BEHAVIOUR &&
-            c->page != SETTINGS_PAGE_AI_WEB)
+            c->page != SETTINGS_PAGE_AI_BEHAVIOUR)
             continue;
         /* A section's heading and the switch's own hint stay as they are. */
         if (c->def && (c->def->kind == SROW_SECTION ||
@@ -3265,27 +3263,6 @@ static void settings_page_read(SettingsDlgData *d, Settings *s)
     if (ok) s->ai_max_context_lines = ai_context_clamp_lines((int)v);
     /* on parse failure: retain previous value */
 
-    /* AI search provider from combo */
-    {
-        int sel = (int)SendDlgItemMessage(d->hPage, IDC_AI_SEARCH_COMBO,
-                                          CB_GETCURSEL, 0, 0);
-        if (sel >= 0 && sel < search_provider_count()) {
-            strncpy(s->ai_search_provider,
-                    search_provider_value(sel),
-                    sizeof(s->ai_search_provider) - 1);
-            s->ai_search_provider[sizeof(s->ai_search_provider) - 1] = '\0';
-        }
-    }
-
-    /* Custom search URL */
-    GetDlgItemText(d->hPage, IDC_AI_SEARCH_URL,
-                   s->ai_search_url, (int)sizeof(s->ai_search_url));
-
-    /* Max search results */
-    v = GetDlgItemInt(d->hPage, IDC_AI_MAX_RESULTS, &ok, FALSE);
-    s->ai_max_search_results =
-        keep_entry(SH_AI_MAX_RESULTS, ok, v, s->ai_max_search_results);
-
     /* Approval timeout: 0 (never) or 15..3600 s; keep the stored
      * value on a parse failure or any other entry, as the idle
      * timeout does */
@@ -3300,10 +3277,6 @@ static void settings_page_read(SettingsDlgData *d, Settings *s)
         keep_entry(SH_AI_TOOL_ROUNDS, ok, v, s->ai_tool_auto_rounds);
 
     voice_page_read(d, s);
-
-    /* Permit web fetch */
-    s->ai_web_fetch_enabled = (IsDlgButtonChecked(d->hPage, IDC_AI_WEB_FETCH)
-                                == BST_CHECKED) ? 1 : 0;
 
     /* Render AI markdown */
     s->markdown_render_enabled = (IsDlgButtonChecked(d->hPage, IDC_AI_MD_RENDER)
@@ -3345,7 +3318,7 @@ static void settings_page_read(SettingsDlgData *d, Settings *s)
 static const int k_text_ids[] = {
     IDC_SCROLLBACK_EDIT, IDC_PASTEDELAY_EDIT, IDC_SSH_IDLE_EDIT,
     IDC_AI_CONTEXT_LINES, IDC_AI_TOOL_TIMEOUT, IDC_AI_TOOL_ROUNDS,
-    IDC_AI_MAX_RESULTS, IDC_VOICE_MIC_DELAY, IDC_VOICE_PAUSE,
+    IDC_VOICE_MIC_DELAY, IDC_VOICE_PAUSE,
     IDC_DBG_MAX_FILE, IDC_DBG_MAX_TOTAL,
     IDC_VOICE_LANG_OTHER, IDC_VOICE_PTT_KEY_OTHER,
 };
@@ -3497,7 +3470,6 @@ static void settings_after_save(SettingsDlgData *d)
     page_put_int(d, IDC_AI_CONTEXT_LINES, s->ai_max_context_lines);
     page_put_int(d, IDC_AI_TOOL_TIMEOUT, s->ai_tool_timeout_sec);
     page_put_int(d, IDC_AI_TOOL_ROUNDS, s->ai_tool_auto_rounds);
-    page_put_int(d, IDC_AI_MAX_RESULTS, s->ai_max_search_results);
     page_put_int(d, IDC_VOICE_MIC_DELAY, s->voice_mic_delay_ms);
     page_put_int(d, IDC_DBG_MAX_FILE, s->debug_max_file_mb);
     page_put_int(d, IDC_DBG_MAX_TOTAL, s->debug_max_total_mb);
@@ -4520,47 +4492,6 @@ static LRESULT CALLBACK SettingsWndProc(HWND hwnd, UINT umsg,
             }
         }
 
-        /* ==== AI_WEB ==== */
-        {
-            HWND chk = make_check2(nd, IDC_AI_WEB_FETCH, SH_AI_WEB_FETCH);
-            SendMessage(chk, BM_SETCHECK,
-                        nd->cfg->settings.ai_web_fetch_enabled ? BST_CHECKED : BST_UNCHECKED, 0);
-            add_row(nd, SETTINGS_PAGE_AI_WEB, SH_AI_WEB_FETCH, NULL, chk, NULL, 1);
-        }
-        {
-        int is_custom_search =
-            (_stricmp(nd->cfg->settings.ai_search_provider, "custom") == 0);
-        {
-            HWND lbl = make_label2(nd, SH_AI_SEARCH);
-            HWND cmb = make_combo2(nd, IDC_AI_SEARCH_COMBO, CBS_DROPDOWNLIST,
-                                   SH_AI_SEARCH);
-            int sel = 0;
-            for (int i = 0; i < search_provider_count(); i++)
-                SendMessage(cmb, CB_ADDSTRING, 0, (LPARAM)search_provider_label(i));
-            /* An unknown stored value (-1) shows the first entry. */
-            sel = search_provider_index(nd->cfg->settings.ai_search_provider);
-            if (sel < 0) sel = 0;
-            SendMessage(cmb, CB_SETCURSEL, (WPARAM)sel, 0);
-            add_row(nd, SETTINGS_PAGE_AI_WEB, SH_AI_SEARCH, lbl, cmb, NULL, 1);
-        }
-        {
-            HWND lbl = make_label2(nd, SH_AI_SEARCH_URL);
-            HWND ed = make_edit2(nd, nd->cfg->settings.ai_search_url,
-                                 IDC_AI_SEARCH_URL, 0, SH_AI_SEARCH_URL);
-            nd->ctrl_ai_search_url = add_row(nd, SETTINGS_PAGE_AI_WEB, SH_AI_SEARCH_URL, lbl, ed, NULL, is_custom_search);
-        }
-        }
-        {
-            char buf[8];
-            int max_r = nd->cfg->settings.ai_max_search_results;
-            if (max_r <= 0) max_r = 7;
-            (void)snprintf(buf, sizeof(buf), "%d", max_r);
-            HWND lbl = make_label2(nd, SH_AI_MAX_RESULTS);
-            HWND ed = make_edit2(nd, buf, IDC_AI_MAX_RESULTS, ES_NUMBER,
-                                 SH_AI_MAX_RESULTS);
-            add_row(nd, SETTINGS_PAGE_AI_WEB, SH_AI_MAX_RESULTS, lbl, ed, NULL, 1);
-        }
-
         /* ==== DEBUGGING ==== */
         debug_build_page(nd);
 
@@ -4950,20 +4881,6 @@ static LRESULT CALLBACK SettingsWndProc(HWND hwnd, UINT umsg,
                     if (d->cur_page != SETTINGS_PAGE_VOICE)
                         voice_test_apply(d, VT_EV_PAGE_AWAY);
                     page_title_set(d);
-                    relayout(hwnd, d);
-                    InvalidateRect(d->hPage, NULL, TRUE);
-                }
-            }
-            break;
-
-        case IDC_AI_SEARCH_COMBO:
-            /* Show/hide custom search URL field */
-            if (HIWORD(wParam) == CBN_SELCHANGE && d) {
-                int sel = (int)SendDlgItemMessage(d->hPage, IDC_AI_SEARCH_COMBO,
-                                                  CB_GETCURSEL, 0, 0);
-                if (sel >= 0 && sel < search_provider_count() && d->ctrl_ai_search_url) {
-                    d->ctrl_ai_search_url->visible =
-                        (_stricmp(search_provider_value(sel), "custom") == 0);
                     relayout(hwnd, d);
                     InvalidateRect(d->hPage, NULL, TRUE);
                 }

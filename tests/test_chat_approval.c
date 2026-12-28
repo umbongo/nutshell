@@ -1073,7 +1073,7 @@ int test_chat_approval_add_tool_pending_even_with_auto(void) {
     chat_approval_init(&q);
     q.policy.allowed = CMD_CRITICAL;
     q.policy.unattended = CMD_CRITICAL;
-    int i = chat_approval_add_tool(&q, "web_fetch: https://a.test/",
+    int i = chat_approval_add_tool(&q, "doc_fetch: https://a.test/",
                                    "https://a.test/?q=1", CMD_UNKNOWN);
     ASSERT_EQ(i, 0);
     ASSERT_EQ((int)q.entries[i].status, (int)APPROVE_PENDING);
@@ -1081,7 +1081,7 @@ int test_chat_approval_add_tool_pending_even_with_auto(void) {
     ASSERT_EQ((int)q.entries[i].safety, (int)CMD_UNKNOWN);
     ASSERT_EQ((int)q.entries[i].safety_mask, (int)CMD_MASK_OF(CMD_UNKNOWN));
     ASSERT_EQ(q.entries[i].quoted, 0);
-    ASSERT_STR_EQ(q.entries[i].command, "web_fetch: https://a.test/");
+    ASSERT_STR_EQ(q.entries[i].command, "doc_fetch: https://a.test/");
     ASSERT_STR_EQ(q.entries[i].note, "https://a.test/?q=1");
     ASSERT_STR_EQ(q.entries[i].reason, "");
     ASSERT_EQ(q.count, 1);
@@ -1090,7 +1090,7 @@ int test_chat_approval_add_tool_pending_even_with_auto(void) {
     int j = chat_approval_add(&q, "ls", CMD_PLATFORM_LINUX);
     ASSERT_EQ(q.entries[j].tool, 0);
     /* a NULL detail is an empty note */
-    int k = chat_approval_add_tool(&q, "web_fetch: https://b.test/", NULL, CMD_UNKNOWN);
+    int k = chat_approval_add_tool(&q, "doc_fetch: https://b.test/", NULL, CMD_UNKNOWN);
     ASSERT_TRUE(k > 0);
     ASSERT_STR_EQ(q.entries[k].note, "");
     TEST_END();
@@ -1107,16 +1107,16 @@ int test_chat_approval_add_tool_refuses(void) {
     memset(big, 'a', sizeof(big));
     big[1024] = '\0';                       /* 1024 bytes: refused */
     ASSERT_EQ(chat_approval_add_tool(&q, big, "d", CMD_UNKNOWN), -1);
-    ASSERT_EQ(chat_approval_add_tool(&q, "web_fetch: a\x1b", "d", CMD_UNKNOWN), -1);
-    ASSERT_EQ(chat_approval_add_tool(&q, "web_fetch: \xE2\x80\xAE", "d", CMD_UNKNOWN), -1);
+    ASSERT_EQ(chat_approval_add_tool(&q, "doc_fetch: a\x1b", "d", CMD_UNKNOWN), -1);
+    ASSERT_EQ(chat_approval_add_tool(&q, "doc_fetch: \xE2\x80\xAE", "d", CMD_UNKNOWN), -1);
     ASSERT_EQ(q.count, 0);
     big[1023] = '\0';                       /* 1023 bytes: accepted */
     ASSERT_EQ(chat_approval_add_tool(&q, big, "d", CMD_UNKNOWN), 0);
     ASSERT_EQ(q.count, 1);
     for (int n = 1; n < APPROVAL_MAX_CMDS; n++)
-        ASSERT_EQ(chat_approval_add_tool(&q, "web_fetch: a", "d", CMD_UNKNOWN), n);
+        ASSERT_EQ(chat_approval_add_tool(&q, "doc_fetch: a", "d", CMD_UNKNOWN), n);
     ASSERT_EQ(q.count, APPROVAL_MAX_CMDS);
-    ASSERT_EQ(chat_approval_add_tool(&q, "web_fetch: a", "d", CMD_UNKNOWN), -1);
+    ASSERT_EQ(chat_approval_add_tool(&q, "doc_fetch: a", "d", CMD_UNKNOWN), -1);
     ASSERT_EQ(q.count, APPROVAL_MAX_CMDS);
     TEST_END();
 }
@@ -1132,7 +1132,7 @@ int test_chat_approval_add_tool_detail_ellipsis(void) {
     /* ASCII, far too long */
     memset(d, 'x', sizeof(d));
     d[599] = '\0';
-    int i = chat_approval_add_tool(&q, "web_fetch: a", d, CMD_UNKNOWN);
+    int i = chat_approval_add_tool(&q, "doc_fetch: a", d, CMD_UNKNOWN);
     ASSERT_EQ(i, 0);
     size_t n = strlen(q.entries[i].note);
     ASSERT_TRUE(n < CMD_NOTE_MAX);
@@ -1143,7 +1143,7 @@ int test_chat_approval_add_tool_detail_ellipsis(void) {
     /* exactly CMD_NOTE_MAX bytes of detail (one too many): cut too */
     memset(d, 'y', sizeof(d));
     d[CMD_NOTE_MAX] = '\0';
-    i = chat_approval_add_tool(&q, "web_fetch: a", d, CMD_UNKNOWN);
+    i = chat_approval_add_tool(&q, "doc_fetch: a", d, CMD_UNKNOWN);
     n = strlen(q.entries[i].note);
     ASSERT_TRUE(n < CMD_NOTE_MAX);
     ASSERT_EQ(memcmp(q.entries[i].note + n - 3, "\xE2\x80\xA6", 3), 0);
@@ -1151,7 +1151,7 @@ int test_chat_approval_add_tool_detail_ellipsis(void) {
     /* CMD_NOTE_MAX - 1 bytes fits whole, no ellipsis added */
     memset(d, 'z', sizeof(d));
     d[CMD_NOTE_MAX - 1] = '\0';
-    i = chat_approval_add_tool(&q, "web_fetch: a", d, CMD_UNKNOWN);
+    i = chat_approval_add_tool(&q, "doc_fetch: a", d, CMD_UNKNOWN);
     ASSERT_EQ((int)strlen(q.entries[i].note), CMD_NOTE_MAX - 1);
     ASSERT_STR_EQ(q.entries[i].note, d);
 
@@ -1164,7 +1164,7 @@ int test_chat_approval_add_tool_detail_ellipsis(void) {
             d[pos++] = (char)0xE2; d[pos++] = (char)0x82; d[pos++] = (char)0xAC;
         }
         d[pos] = '\0';
-        i = chat_approval_add_tool(&q, "web_fetch: a", d, CMD_UNKNOWN);
+        i = chat_approval_add_tool(&q, "doc_fetch: a", d, CMD_UNKNOWN);
         ASSERT_TRUE(i >= 0);
         const unsigned char *s = (const unsigned char *)q.entries[i].note;
         n = strlen((const char *)s);
@@ -1192,7 +1192,7 @@ int test_chat_approval_policy_walks_skip_tool(void) {
     chat_approval_init(&q);
     q.policy.allowed = CMD_READ;
     q.policy.unattended = POLICY_NONE;
-    int t = chat_approval_add_tool(&q, "web_fetch: https://a.test/", "u", CMD_UNKNOWN);
+    int t = chat_approval_add_tool(&q, "doc_fetch: https://a.test/", "u", CMD_UNKNOWN);
     int c = chat_approval_add_session(&q, "sudo cat /etc/shadow", CMD_PLATFORM_LINUX, 0);
     ASSERT_EQ((int)q.entries[t].status, (int)APPROVE_PENDING);
     ASSERT_EQ((int)q.entries[c].status, (int)APPROVE_BLOCKED);

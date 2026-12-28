@@ -235,8 +235,8 @@ static void reply_record_quoted(AiChatData *d, AiSessionState *owner,
  * reply was answered here or there was nothing open to answer. *turn_msg (may
  * be NULL) is the stored turn's index, -1 when nothing was open. */
 static CmdBatch *runcmd_reply_take(AiChatData *d, AiSessionState *owner,
-                                   int displayed, int fetch_registered,
-                                   ReplyMarkers *mk, int *turn_msg)
+                                   int displayed, ReplyMarkers *mk,
+                                   int *turn_msg)
 {
     AiConversation *conv = ai_chat_owner_conv(d, owner);
     const AiMessage *turn = ai_conv_open_tool_turn(conv);
@@ -251,8 +251,7 @@ static CmdBatch *runcmd_reply_take(AiChatData *d, AiSessionState *owner,
     }
     const int reply_msg = (int)(turn - conv->messages);
     /* NULL for out of memory (the guard above says there are calls). */
-    RunCmdReply *r = runcmd_plan(turn->tool_calls, turn->n_tool_calls,
-                                 fetch_registered);
+    RunCmdReply *r = runcmd_plan(turn->tool_calls, turn->n_tool_calls);
     if (!r) {
         ai_chat_runcmd_answer_oom(d, owner);
         return NULL;
@@ -1638,7 +1637,7 @@ next_coalesce:;
         /* A plain reply that changed settings on the way: its settings turns
          * join the shown conversation too, or a tab switch would redraw the
          * chat without the change and its Undo, and the next request would not
-         * know of it. Web tool turns stay out, as always (their pages would
+         * know of it. Other tools' turns stay out, as always (a debug log would
          * fill the request). With every turn kept, the reply is stored as the
          * thread stored it, so the words between the rounds stay in place. */
         char *last_turn_text = NULL;
@@ -1706,8 +1705,7 @@ next_coalesce:;
                 if (took_calls) {
                     /* The stored tool turn is this reply: plan its calls and
                      * build the one batch, or answer them. Never a request. */
-                    (void)runcmd_reply_take(d, src, 0, rmsg->fetch_registered,
-                                            &mk, &quoted_msg);
+                    (void)runcmd_reply_take(d, src, 0, &mk, &quoted_msg);
                 } else {
                     /* The reply is the last message here, before any NOTE
                      * below is added: reply_msg names it, not conv_mark - 1
@@ -1981,8 +1979,7 @@ next_coalesce:;
             if (took_calls) {
                 /* The calls are the stored tool turn's, planned and answered
                  * or batched here; nothing starts a request of its own. */
-                batch = runcmd_reply_take(d, src, 1, rmsg->fetch_registered,
-                                          &mk, &quoted_msg);
+                batch = runcmd_reply_take(d, src, 1, &mk, &quoted_msg);
             } else if (ncmds > 0 && !inert && d->active_state) {
                 batch = reply_batch_build(d, d->active_state, 1, reply_msg,
                                           NULL, &mk, NULL);
@@ -2687,24 +2684,12 @@ void ai_chat_update_key(HWND hwnd, const char *api_key, const char *provider,
     ai_chat_update_panel_state(d);
 }
 
-void ai_chat_update_tools(HWND hwnd,
-                          const char *search_provider,
-                          const char *search_url,
-                          int max_search_results,
-                          int web_fetch_enabled,
-                          int settings_tool_enabled)
+void ai_chat_update_tools(HWND hwnd, int settings_tool_enabled)
 {
     if (!hwnd || !IsWindow(hwnd)) return;
     AiChatData *d = (AiChatData *)(LONG_PTR)GetWindowLongPtr(hwnd, GWLP_USERDATA);
     if (!d) return;
-    ai_chat_register_tools(d,
-                        search_provider ? search_provider : "none",
-                        search_url,
-                        max_search_results,
-                        web_fetch_enabled,
-                        settings_tool_enabled);
-    /* Off takes effect at once, also for a reply already running. */
-    if (!web_fetch_enabled) ai_stream_table_revoke_fetch(&d->streams);
+    ai_chat_register_tools(d, settings_tool_enabled);
 }
 
 void ai_chat_set_settings_host(HWND hwnd, const AiSettingsHost *host)

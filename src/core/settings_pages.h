@@ -51,7 +51,6 @@ typedef enum {
     SRID_SECT_ASSISTANT, SRID_SECT_PROVIDER, SRID_SECT_COMMANDS,
     SRID_SECT_CONTEXT, SRID_SECT_DISPLAY, SRID_SECT_PERMISSIONS, SRID_SECT_LIMITS,
     SRID_SECT_SERVICE, SRID_SECT_TALKING, SRID_SECT_ADVANCED,
-    SRID_SECT_FETCH, SRID_SECT_SEARCH,
     SRID_SECT_DEBUG, SRID_SECT_LEVELS, SRID_SECT_MARKS, SRID_SECT_FILES,
     SRID_SECT_ABOUT,
     /* notes (state-driven captions) */
@@ -91,7 +90,6 @@ typedef enum {
 #define SPC_AUTO_TICKED   (1u << 0)   /* Startup: Auto-connect ticked */
 #define SPC_AI_CUSTOM     (1u << 1)   /* Provider: the custom provider */
 #define SPC_AI_CLEAR      (1u << 2)   /* Provider: custom, and its URL is clear text */
-#define SPC_SEARCH_CUSTOM (1u << 3)   /* Web: the custom search provider */
 #define SPC_V_PLAY_NOTE   (1u << 0)   /* Voice page only: Play has an error (bit 0 is free there) */
 #define SPC_DBG_ON        (1u << 4)   /* Debugging: Enable debugging ticked */
 #define SPC_V_BLOCK         (1u << 5)   /* Voice: the assistant is off (the "needs" note) */

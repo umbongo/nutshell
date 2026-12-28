@@ -26,11 +26,6 @@ static const char *const k_tok_wheel[]    = { "nothing", "arrows" };
 static const char *const k_lab_wheel[]    = { "Do nothing", "Send arrow keys" };
 static const char *const k_tok_rclick[]  = { "off", "immediate", "hold_250ms", "hold_500ms", "hold_1s" };
 static const char *const k_lab_rclick[]  = { "Off", "Immediately", "Hold 250 ms", "Hold 500 ms", "Hold 1 second" };
-static const char *const k_tok_search[]   = { "none", "duckduckgo-api", "duckduckgo-html" };
-static const char *const k_lab_search[]   = { "None", "DuckDuckGo (API)", "DuckDuckGo (HTML page)" };
-/* To none A; to a built-in C. Between the two built-ins is B: that needs the
- * old value, so ai_settings_tier_for() (Task 3) applies it. */
-static const AiSettingTier k_tier_search[] = { AIS_TIER_A, AIS_TIER_C, AIS_TIER_C };
 static const char *const k_tok_level[]    = { "off", "errors", "info", "debug", "trace" };
 static const char *const k_lab_level[]    = { "Off", "Errors", "Info", "Debug", "Trace" };
 static const char *const k_tok_pttkey[]   = { "right_shift", "right_ctrl", "f8", "f9" };
@@ -193,20 +188,6 @@ static const AiSettingEntry k_entries[] = {
           "sends every later message, with the terminal text, to this model",
           "The model name the AI conversation uses.", "from the next message", ai_custom_model),
 
-    /* Web access */
-    E_BOOL("ai_web_fetch_enabled", SH_AI_WEB_FETCH, NULL, "web", C, A,
-           "lets the AI fetch web pages it chooses",
-           "Whether the AI may fetch web pages.", NULL, ai_web_fetch_enabled),
-    { .key = "ai_search_provider", .sh_id = SH_AI_SEARCH, .group = "web", .type = AIS_T_ENUM,
-      .tokens = k_tok_search, .token_labels = k_lab_search,
-      .n_tokens = (int)(sizeof(k_tok_search) / sizeof(k_tok_search[0])),
-      .tier_up = C, .tier_down = C, .tier_to = k_tier_search,
-      .widens = "sends your searches to a web search provider (a new network destination)",
-      .desc = "The web search provider: none, duckduckgo-api or duckduckgo-html.",
-      .off = OFS(ai_search_provider), .width = 0, .cap = SZ(ai_search_provider) },
-    E_INT("ai_max_search_results", SH_AI_MAX_RESULTS, "web", 1, 20, 0, B, B, NULL,
-          "Search results returned per web search.", NULL, ai_max_search_results),
-
     /* Voice */
     E_BOOL("voice_enabled", SH_VOICE_ENABLE, NULL, "voice", C, B,
            "turns on the microphone and a voice provider",
@@ -270,7 +251,6 @@ const AiSettingEntry *ai_settings_find(const char *key)
 #define PG_PROVIDER  "Settings > AI assistant > Provider"
 #define PG_BEHAVIOUR "Settings > AI assistant > Behaviour"
 #define PG_VOICE     "Settings > AI assistant > Voice"
-#define PG_WEB       "Settings > AI assistant > Web access"
 
 #define R_SECRET   "a secret: the AI never reads or writes keys"
 #define R_ENDPOINT "an endpoint or provider: it decides where your conversation, terminal text or voice is sent"
@@ -287,7 +267,6 @@ static const AiSettingNever k_never[] = {
       "only you decide whether the AI may change settings", PG_BEHAVIOUR },
     { "ai_provider",  R_ENDPOINT, PG_PROVIDER },
     { "ai_custom_url", R_ENDPOINT, PG_PROVIDER },
-    { "ai_search_url", R_ENDPOINT, PG_WEB },
     { "voice_stt_use_ai",      R_ENDPOINT, PG_VOICE },
     { "voice_stt_provider",    R_ENDPOINT, PG_VOICE },
     { "voice_stt_url",         R_ENDPOINT, PG_VOICE },
@@ -374,9 +353,6 @@ static const struct { const char *key; const char *label; } k_labels[] = {
     { "ai_fullscreen_typing", "Let the AI type at a prompt in full-screen programs" },
     { "ai_save_reasoning", "Thinking in saved chats" },
     { "ai_custom_model", "Model" },
-    { "ai_web_fetch_enabled", "Permit Web Fetch" },
-    { "ai_search_provider", "Search Engine" },
-    { "ai_max_search_results", "Max Results" },
     { "voice_enabled", "Enable voice" },
     { "voice_speech_engine", "Who reads aloud" },
     { "voice_mode", "When I finish speaking" },
@@ -428,14 +404,8 @@ void ai_settings_get(const AiSettingEntry *e, const Settings *s, AiSettingValue 
         break;
     case AIS_T_ENUM:
         out->has_raw = 1;
-        if (e->width == 0) {
-            (void)snprintf(out->s, sizeof out->s, "%s", (const char *)field_ptr(e, s));
-            out->i = ai_settings_enum_parse(e, out->s);
-        } else {
-            int v = read_num(e, s);
-            out->raw_i = v;
-            out->i = (v >= 0 && v < e->n_tokens) ? v : -1;
-        }
+        out->raw_i = read_num(e, s);
+        out->i = (out->raw_i >= 0 && out->raw_i < e->n_tokens) ? out->raw_i : -1;
         break;
     case AIS_T_FONT: case AIS_T_THEME: case AIS_T_PROFILE: case AIS_T_MODEL: case AIS_T_LOGFMT:
         (void)snprintf(out->s, sizeof out->s, "%s", (const char *)field_ptr(e, s));
@@ -489,13 +459,8 @@ static void write_value(const AiSettingEntry *e, Settings *s, const AiSettingVal
         write_num(e, s, v->i);
         break;
     case AIS_T_ENUM:
-        if (v->i >= 0 && v->i < e->n_tokens) {
-            if (e->width == 0) (void)snprintf(dst, e->cap, "%s", e->tokens[v->i]);
-            else write_num(e, s, v->i);
-        } else if (v->has_raw) {   /* a stored value outside the list, put back as it was */
-            if (e->width == 0) (void)snprintf(dst, e->cap, "%s", v->s);
-            else write_num(e, s, v->raw_i);
-        }
+        if (v->i >= 0 && v->i < e->n_tokens) write_num(e, s, v->i);
+        else if (v->has_raw) write_num(e, s, v->raw_i);   /* a stored value outside the list, put back as it was */
         break;
     case AIS_T_FONT:
         (void)snprintf(dst, e->cap, "%s", canonical_face(v->s));
@@ -532,7 +497,6 @@ int ai_settings_value_equal(const AiSettingEntry *e, const AiSettingValue *a, co
         if (a->i >= 0 && b->i >= 0) return a->i == b->i;
         if (a->i >= 0 || b->i >= 0) return 0;
         /* both outside the list: the stored values must match exactly */
-        if (e->width == 0) return strcmp(a->s, b->s) == 0;
         return a->has_raw && b->has_raw && a->raw_i == b->raw_i;
     case AIS_T_FONT:
         return strcmp(canonical_face(a->s), canonical_face(b->s)) == 0;
@@ -586,7 +550,6 @@ int ai_settings_value_text(const AiSettingEntry *e, const AiSettingValue *v, cha
         break;
     case AIS_T_ENUM:
         if (v->i >= 0 && v->i < e->n_tokens) (void)snprintf(out, cap, "%s", e->token_labels[v->i]);
-        else if (v->s[0]) (void)snprintf(out, cap, "%s", v->s);
         else if (v->has_raw && strcmp(e->key, "voice_ptt_key") == 0)
             (void)snprintf(out, cap, "%s", voice_ptt_key_json(v->raw_i));
         else (void)snprintf(out, cap, "%s", "(other)");

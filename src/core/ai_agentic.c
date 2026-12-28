@@ -23,17 +23,6 @@ int agentic_check_rate_limit(AgenticState *state, const char *tool_name,
                               char *err_buf, size_t err_size)
 {
     if (!state || !tool_name) return 1;
-    if (strcmp(tool_name, "web_search") == 0) {
-        if (state->search_count >= AI_TOOL_SEARCH_MAX) {
-            if (err_buf && err_size > 0) {
-                snprintf(err_buf, err_size,
-                    "Search limit reached (%d per message). "
-                    "Please ask the user to send a new message if more searches are needed.",
-                    AI_TOOL_SEARCH_MAX);
-            }
-            return 0;
-        }
-    }
     if (strcmp(tool_name, "change_settings") == 0) {
         /* Checked and consumed in one step: an attempt counts whatever its
          * outcome (a declined, expired or refused call included). */
@@ -49,15 +38,6 @@ int agentic_check_rate_limit(AgenticState *state, const char *tool_name,
         state->settings_change_count++;
     }
     return 1;
-}
-
-void agentic_record_tool_call(AgenticState *state, const char *tool_name)
-{
-    if (!state || !tool_name) return;
-    if (strcmp(tool_name, "web_search") == 0) {
-        state->search_count++;
-    }
-    /* change_settings is counted by agentic_check_rate_limit() itself. */
 }
 
 int agentic_add_assistant_tool_msg(AiConversation *conv,

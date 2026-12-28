@@ -433,9 +433,10 @@ pull request and no open CodeQL alert):
   changed their shading, frame and Send key once they used the build (PRs
   #168, #169, #170).
 - **The todo list is being worked in batches of one pull request**
-  (maintainer, 2026-11-28), quick wins first; the web tool items
-  (`web_search`, `web_fetch`, `winhttp_open`) and the voice follow-ups are
-  held back. Batch 1 was PR #122. Check `gh pr list` and
+  (maintainer, 2026-11-28), quick wins first; the voice follow-ups are
+  held back. The web tools (`web_search`, `web_fetch`) are gone since v1.3.56
+  (maintainer, 2026-12-28: "remove the feature from the codebase. if the user wants web access it can
+  craft the right command and have the terminal execute it"): do not bring them back. Batch 1 was PR #122. Check `gh pr list` and
   `~/nutshell-wt/*` before starting an Open item: a branch may hold it.
 - Still open and larger: the approved network-device command levels
   (`docs/superpowers/specs/2026-12-21-network-cli-classification.md` section 9;

@@ -683,8 +683,7 @@ const char *voice_conv_phrase_text(VoiceConvPhrase p)
     }
 }
 
-/* The tool gate's table today holds run_command, web_fetch and web_search:
- * none writes a file. The names below are the file-writing tools a future
+/* No tool Nutshell offers today writes a file. The names below are the file-writing tools a future
  * tool would carry; a write tool must be added here when it is added. */
 VoiceCardKind voice_card_kind(const char *tool_name)
 {

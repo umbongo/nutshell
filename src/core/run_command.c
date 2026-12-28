@@ -214,8 +214,7 @@ void runcmd_set_alloc_for_test(void *(*alloc)(size_t))
     g_alloc = alloc ? alloc : malloc;
 }
 
-RunCmdReply *runcmd_plan(const AiToolCall *calls, int n_calls,
-                         int fetch_registered)
+RunCmdReply *runcmd_plan(const AiToolCall *calls, int n_calls)
 {
     if (!calls || n_calls <= 0) return NULL;
 
@@ -239,8 +238,6 @@ RunCmdReply *runcmd_plan(const AiToolCall *calls, int n_calls,
 
         if (strncmp(calls[i].name, RUNCMD_TOOL_NAME, AI_TOOL_NAME_MAX) != 0) {
             c->kind = RUNCMD_KIND_OTHER_TOOL;
-            c->fetch_off = tool_dispatch_rule(calls[i].name, fetch_registered)
-                           == TOOL_DISPATCH_FETCH_OFF;
             continue;
         }
         c->parse = runcmd_parse_input(calls[i].input_json, c->command, c->note);
@@ -783,12 +780,8 @@ int runcmd_build_results(const RunCmdReply *r, const ApprovalQueue *q, RunCmdCau
         snprintf(res->tool_use_id, sizeof(res->tool_use_id), "%s", c->tool_use_id);
         switch (c->kind) {
         case RUNCMD_KIND_OTHER_TOOL:
-            if (c->fetch_off) {
-                note_part(&nb, tool_fetch_off_note());
-            } else {
-                note_part(&nb, NOTE_OTHER_TOOL);
-                res->is_error = 1;
-            }
+            note_part(&nb, NOTE_OTHER_TOOL);
+            res->is_error = 1;
             break;
         case RUNCMD_KIND_INVALID:
             note_part(&nb, runcmd_parse_error(c->parse));
@@ -1141,7 +1134,7 @@ char *runcmd_frame_result(const AiToolPart *part, const char *delim, size_t *out
 
 /* ---- Aging ---- */
 
-/* A results turn that holds a run_command part: a command round. Web results
+/* A results turn that holds a run_command part: a command round. Other tools'
  * turns between command rounds are not rounds for aging (spec decision 11,
  * review of B1-B11). */
 static int turn_is_command_round(const AiMessage *msg)

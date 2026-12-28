@@ -37,65 +37,10 @@ static int debug_tool_active(const AiChatData *d)
     return d && dlog_enabled() && ai_chat_provider_tools(d);
 }
 
-/* Initialise the tool registry from the configured search/fetch settings. */
-void ai_chat_register_tools(AiChatData *d,
-                                const char *search_provider,
-                                const char *search_url,
-                                int max_search_results,
-                                int web_fetch_enabled,
-                                int settings_tool_enabled)
+/* Initialise the tool registry from the settings. */
+void ai_chat_register_tools(AiChatData *d, int settings_tool_enabled)
 {
     ai_tools_init(&d->tool_registry);
-
-    if (search_provider && strcmp(search_provider, "none") != 0) {
-        snprintf(d->search_ctx.search_provider,
-                 sizeof(d->search_ctx.search_provider),
-                 "%s", search_provider);
-        snprintf(d->search_ctx.search_url,
-                 sizeof(d->search_ctx.search_url),
-                 "%s", search_url ? search_url : "");
-        d->search_ctx.max_search_results =
-            max_search_results > 0 ? max_search_results : 7;
-
-        AiToolDef search_tool;
-        memset(&search_tool, 0, sizeof(search_tool));
-        snprintf(search_tool.name, sizeof(search_tool.name), "web_search");
-        snprintf(search_tool.description, sizeof(search_tool.description),
-                 "Search the web for current information. Use this when the user "
-                 "asks about recent events, current data, or anything that requires "
-                 "up-to-date information beyond your training data.");
-        snprintf(search_tool.input_schema_json,
-                 sizeof(search_tool.input_schema_json),
-                 "{\"type\":\"object\","
-                 "\"properties\":{\"query\":{\"type\":\"string\","
-                 "\"description\":\"The search query\"}},"
-                 "\"required\":[\"query\"]}");
-        search_tool.safety = WEB_SEARCH_TOOL_SAFETY;   /* asks like web_fetch */
-        search_tool.execute = tool_web_search_execute;
-        search_tool.tool_data = &d->search_ctx;
-        ai_tools_register(&d->tool_registry, &search_tool);
-    }
-
-    if (web_fetch_enabled) {
-        d->fetch_ctx.timeout_ms = 10000;
-
-        AiToolDef fetch_tool;
-        memset(&fetch_tool, 0, sizeof(fetch_tool));
-        snprintf(fetch_tool.name, sizeof(fetch_tool.name), "web_fetch");
-        snprintf(fetch_tool.description, sizeof(fetch_tool.description),
-                 "Fetch the contents of a specific web page URL. Use this to retrieve "
-                 "detailed information from a URL found via web search or provided by the user.");
-        snprintf(fetch_tool.input_schema_json,
-                 sizeof(fetch_tool.input_schema_json),
-                 "{\"type\":\"object\","
-                 "\"properties\":{\"url\":{\"type\":\"string\","
-                 "\"description\":\"The URL to fetch\"}},"
-                 "\"required\":[\"url\"]}");
-        fetch_tool.safety = WEB_FETCH_TOOL_SAFETY;   /* reaches out to a URL: asks unless Auto-approve is on at Unknown+ */
-        fetch_tool.execute = tool_web_fetch_execute;
-        fetch_tool.tool_data = &d->fetch_ctx;
-        ai_tools_register(&d->tool_registry, &fetch_tool);
-    }
 
     /* THE gate for get_settings and change_settings (spec 6.8): both or
      * neither, and only while the switch is on and the main window has given
@@ -309,12 +254,8 @@ int ai_chat_launch_stream_thread(AiChatData *d, const char *src)
             d->settings_host.snapshot(&d->settings_snap, d->approval_q.policy,
                                       d->settings_host.ctx);
         ai_stream_copy_tools(s, launch_reg, d->tools_gen,
-                             &d->search_ctx, &d->fetch_ctx,
                              with_debug ? &debug_ctx : NULL,
                              settings_tools ? &d->settings_snap : NULL);
-        /* The stream's own fetch copy reports each hop as a chat row. */
-        s->fetch.on_hop = ai_chat_fetch_on_hop;
-        s->fetch.user = s;
         s->has_tools = 1;
         s->run_command = offers_runcmd;
         /* Serialize tool definitions for this provider */
@@ -389,7 +330,7 @@ int ai_chat_launch_stream_thread(AiChatData *d, const char *src)
     s = NULL;   /* the thread may free it from here on; only the id is ours */
     SetTimer(d->hwnd, TIMER_STREAM_REAP, STREAM_REAP_MS, NULL);
 
-    /* One-time notification when web tools are configured but this provider
+    /* One-time notification when tools are configured but this provider
      * is not offered them (ai_provider_tools_note decides which note). */
     if (!d->tool_support_notified) {
         const char *note = ai_provider_tools_note_text(

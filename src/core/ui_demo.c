@@ -356,32 +356,31 @@ static void build_executing(AiConversation *conv, ApprovalQueue *approval)
 }
 
 /* ---------------------------------------------------------------------
- * "tool": a web_search tool call, and a truncated tool result. The
+ * "tool": a read_debug_log tool call, and a truncated tool result. The
  * replay (chat_rebuild.c, called by ai_chat_rebuild_display) shows the "using
  * tool:" line for the call, the result's note, the truncation row (the result
  * carries the cap's note, so the cut is real: a result merely longer than the
  * 200-byte preview gets no such row) and the preview.
  * --------------------------------------------------------------------- */
 static const char TOOL_USER_MSG[] =
-    "Why are we hitting API rate limits again? Look it up.";
+    "Why did the db-02 session drop just now? Check the debug log.";
 
 static const char TOOL_RESULT_CONTENT[] =
-    "Rate limit dashboard (api.example.internal) -- 3 keys tracked.\n"
+    "3 lines, 08:51:40 to 08:52:12, categories ssh.\n"
     "\n"
-    "key-prod-1: 12,400 / 15,000 requests this hour (82%)\n"
-    "key-prod-2: 4,102 / 15,000 (27%)\n"
-    "key-batch:  15,000 / 15,000 (100%) -- THROTTLED since 08:52 UTC\n"
+    "08:51:40.112 INFO  ssh  keepalive.sent session=4 host=db-02\n"
+    "08:51:55.114 WARN  ssh  keepalive.missed session=4 host=db-02 count=1\n"
+    "08:52:12.118 ERROR ssh  session.closed session=4 host=db-02 "
+    "reason=peer_reset idle_s=0\n"
     "\n"
-    "Recommend rotating key-batch or raising its quota before the "
-    "nightly batch job at 02:00 UTC. Full response payload continues "
-    "with per-endpoint breakdowns and a 30-day trend chart.";
+    "Older lines were left out to keep this answer short; ask again with a "
+    "narrower time range to see them.";
 
 static const char TOOL_SUMMARY_MSG[] =
-    "Your `key-batch` API key hit its hourly limit at **08:52 UTC** and "
-    "is currently throttled; `key-prod-1` is close behind at 82%.\n"
+    "The server reset the `db-02` connection at **08:52 UTC**, after one "
+    "missed keepalive; Nutshell did not close it.\n"
     "\n"
-    "Want me to raise the quota or spread `key-batch` traffic across a "
-    "second key?";
+    "Want me to reconnect and check whether the machine restarted?";
 
 static void build_tool(AiConversation *conv)
 {
@@ -391,9 +390,9 @@ static void build_tool(AiConversation *conv)
     AiToolCall call;
     memset(&call, 0, sizeof(call));
     snprintf(call.id, sizeof(call.id), "toolu_01demo");
-    snprintf(call.name, sizeof(call.name), "web_search");
+    snprintf(call.name, sizeof(call.name), "read_debug_log");
     snprintf(call.input_json, sizeof(call.input_json),
-             "{\"query\":\"api rate limit dashboard\"}");
+             "{\"category\":\"ssh\"}");
     agentic_add_assistant_tool_msg(conv, "", &call, 1);
 
     AiToolResult result;

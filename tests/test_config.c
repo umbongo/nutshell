@@ -631,6 +631,48 @@ int test_config_load_unknown_fields(void)
     TEST_END();
 }
 
+/* The four keys of the web tools (removed in v1.3.56): a config that still
+ * holds them loads as before, and the next save leaves them out. */
+int test_config_removed_web_keys_load_and_are_dropped(void)
+{
+    TEST_BEGIN();
+    static const char *const gone[] = { "ai_search_provider", "ai_search_url",
+                                        "ai_max_search_results", "ai_web_fetch_enabled" };
+    FILE *f = test_fopen_private(TMP_CFG);
+    ASSERT_NOT_NULL(f);
+    fputs(
+        "{\n"
+        "  \"settings\": {\n"
+        "    \"font\": \"Hack\",\n"
+        "    \"ai_search_provider\": \"custom\",\n"
+        "    \"ai_search_url\": \"https://search.example/api\",\n"
+        "    \"ai_max_search_results\": 7,\n"
+        "    \"ai_web_fetch_enabled\": true,\n"
+        "    \"font_size\": 14\n"
+        "  }\n"
+        "}\n", f);
+    fclose(f);
+
+    Config *cfg = config_load(TMP_CFG);
+    ASSERT_NOT_NULL(cfg);
+    ASSERT_STR_EQ(cfg->settings.font, "Hack");
+    ASSERT_EQ(cfg->settings.font_size, 14);
+    ASSERT_EQ(config_save(cfg, TMP_CFG), 0);
+    config_free(cfg);
+
+    static char text[65536];
+    f = fopen(TMP_CFG, "rb");
+    ASSERT_NOT_NULL(f);
+    size_t n = fread(text, 1, sizeof(text) - 1, f);
+    fclose(f);
+    text[n] = '\0';
+    ASSERT_NOT_NULL(strstr(text, "\"font_size\": 14"));
+    for (size_t i = 0; i < sizeof(gone) / sizeof(gone[0]); i++)
+        ASSERT_NULL(strstr(text, gone[i]));
+    remove(TMP_CFG);
+    TEST_END();
+}
+
 /* A key with a \u0000 escape no longer fails the whole parse (review of the
  * fix wave, 2026-11-11): the member is kept, never matches a name, and the
  * other settings load. */
@@ -3754,7 +3796,7 @@ int test_config_keys_match_saved_file(void)
     size_t n = 0;
     const ConfigSettingKey *keys = config_setting_keys(&n);
     ASSERT_TRUE(n <= CFG_KEYS_MAX);
-    ASSERT_EQ(n, (size_t)78);
+    ASSERT_EQ(n, (size_t)74);
     {
         int ir = cfg_key_index("ai_tool_auto_rounds");
         ASSERT_TRUE(ir >= 0);

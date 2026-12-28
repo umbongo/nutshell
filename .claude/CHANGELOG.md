@@ -4,6 +4,13 @@ Every change to `.claude/memory/` or `.claude/skills/` gets a dated entry
 here in the same commit. Newest first. Git history has the diffs; this file
 has the why.
 
+## 2026-12-28 — the web tools are gone
+
+On the Windows box. Models: claude-opus-5-6.
+
+- **`memory/MEMORY.md`**: the todo-list entry no longer holds back the web tool items. The maintainer
+  had `web_search`, `web_fetch` and the Web access page removed; the AI uses a terminal command instead.
+
 ## 2026-12-28 — v1.3.55 released
 
 On the Windows box. Models: claude-opus-5-6.

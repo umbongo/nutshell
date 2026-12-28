@@ -1838,7 +1838,7 @@ int test_chat_msg_fold_batch_split_by_fetch_row(void) {
     ChatMsgList list;
     chat_msg_list_init(&list);
     ChatMsgItem *a = add_row(&list, 5, 1, 0, 0, CHAT_RUN_DONE, 1);
-    ChatMsgItem *st = chat_msg_append(&list, CHAT_ITEM_STATUS, "web_fetch is off");
+    ChatMsgItem *st = chat_msg_append(&list, CHAT_ITEM_STATUS, "doc_fetch is off");
     ChatMsgItem *b = add_row(&list, 5, 1, 0, 0, CHAT_RUN_DONE, 1);
     ChatMsgItem *c = add_row(&list, 5, 1, 0, 0, CHAT_RUN_DONE, 1);
     ASSERT_EQ(chat_msg_fold_refresh(&list), 3);

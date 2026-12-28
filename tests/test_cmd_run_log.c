@@ -782,7 +782,7 @@ static CmdBatch *make_runcmd_batch(CmdBatchSet *set, int n_calls, int refuse_at)
         snprintf(calls[i].input_json, sizeof(calls[i].input_json),
                  "{\"command\":\"echo %d\"}", i);
     }
-    RunCmdReply *r = runcmd_plan(calls, n_calls, 1);
+    RunCmdReply *r = runcmd_plan(calls, n_calls);
     free(calls);
     if (!r) return NULL;
     for (int i = 0; i < r->n_calls; i++) {
@@ -884,7 +884,7 @@ static CmdBatch *make_tool_batch(CmdBatchSet *set, const char *id)
     b->tool_stream_id = 9;
     b->tool_gen = 2;
     snprintf(b->tool_call_id, sizeof(b->tool_call_id), "%s", id);
-    if (chat_approval_add_tool(&b->q, "using tool: web_fetch - https://a.example/x",
+    if (chat_approval_add_tool(&b->q, "using tool: doc_fetch - https://a.example/x",
                                "Address to fetch:\nhttps://a.example/x",
                                CMD_READ) < 0)
         return NULL;
@@ -907,7 +907,7 @@ int test_cmd_run_log_record_tool_fields(void)
     ASSERT_EQ(r->reply_msg, -1);
     ASSERT_EQ((int)r->turn_hash, 0);
     ASSERT_STR_EQ(r->call_id, "call_77");
-    ASSERT_STR_EQ(r->rows[0].command, "using tool: web_fetch - https://a.example/x");
+    ASSERT_STR_EQ(r->rows[0].command, "using tool: doc_fetch - https://a.example/x");
     ASSERT_STR_EQ(r->rows[0].note, "Address to fetch:\nhttps://a.example/x");
     ASSERT_EQ((int)r->rows[0].safety, (int)CMD_READ);
     ASSERT_EQ(r->rows[0].tool, 1);
