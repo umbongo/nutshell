@@ -117,7 +117,6 @@ int test_sp_title_and_subtitle_follow_the_nav(void) {
     }
     ASSERT_STR_EQ(settings_page_title(SETTINGS_PAGE_AI_BEHAVIOUR), "Behaviour");
     ASSERT_STR_EQ(settings_page_subtitle(SETTINGS_PAGE_AI_BEHAVIOUR), "AI assistant");
-    ASSERT_STR_EQ(settings_page_title(SETTINGS_PAGE_AI_WEB), "Web access");
     ASSERT_NULL(settings_page_subtitle(SETTINGS_PAGE_NONE));
     ASSERT_NULL(settings_page_subtitle(SETTINGS_PAGE_COUNT));
     TEST_END();

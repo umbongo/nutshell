@@ -72,41 +72,19 @@ static int stream_post_tool_decide(AiStream *s, unsigned gen, int loop_iter,
     m->safety = safety;
     snprintf(m->name, sizeof(m->name), "%s", call->name);
     snprintf(m->call_id, sizeof(m->call_id), "%s", call->id);
-    /* -1 (a web_fetch without a url) still fills a row the user can read. */
     /* The Details cap is CMD_NOTE_MAX, the size of the approval entry's note
      * it is copied into: ai_tool_card_text cuts on an escape boundary, and
      * chat_approval_add_tool then copies it whole (its own cut knows only
      * UTF-8 and would split a \UXXXXXXXX escape). */
     _Static_assert(CMD_NOTE_MAX <= sizeof(((AiToolDecideMsg *)0)->detail),
                    "the note cap must fit the message's detail buffer");
-    const AiToolDef *sdef = strcmp(call->name, "web_search") == 0
-                          ? ai_tools_find(&s->tools, "web_search") : NULL;
-    if (sdef)   /* the card says what is sent and where */
-        (void)ws_card_text((const WebSearchContext *)sdef->tool_data, call,
-                           m->row, sizeof(m->row), m->detail, CMD_NOTE_MAX);
-    else
-        (void)ai_tool_card_text(call, m->row, sizeof(m->row),
-                                m->detail, CMD_NOTE_MAX);
+    (void)ai_tool_card_text(call, m->row, sizeof(m->row),
+                            m->detail, CMD_NOTE_MAX);
     if (!PostMessage((HWND)s->post_target, WM_AI_TOOL_DECIDE, 0, (LPARAM)m)) {
         free(m);
         return 0;
     }
     return 1;
-}
-
-static void post_tool_msg(AiStream *s, ChatItemType type, const char *text);
-
-/* Answer a web_fetch call that Permit Web Fetch does not allow: nothing runs,
- * and the model gets Nutshell's note (not an error) so it can tell the user. */
-static void stream_answer_fetch_off(const AiStream *s, const AiToolCall *call,
-                                    AiToolResult *res)
-{
-    snprintf(res->tool_use_id, sizeof(res->tool_use_id), "%s", call->id);
-    snprintf(res->tool_note, sizeof(res->tool_note), "%s", tool_fetch_off_note());
-    res->content = NULL;
-    res->is_error = 0;
-    DLOG(DLOG_AI, DLOG_INFO, 0, "tool.call",
-         "stream=%u tool=%s ok=0 fetch_off=1", s->id, call->name);
 }
 
 /* Poll the decision slot (gen) every AI_TOOL_DECIDE_POLL_MS until the UI
@@ -124,6 +102,8 @@ static ToolDecision stream_poll_slot(AiStream *s, unsigned gen)
     }
     return d;
 }
+
+static void post_tool_msg(AiStream *s, ChatItemType type, const char *text);
 
 /* A change_settings call (spec 6.6 "Threads"), decided and applied by the
  * panel on the UI thread. This thread parses the input, publishes the slot
@@ -231,25 +211,10 @@ static ToolDecision stream_ask_tool(AiStream *s, const AiToolCall *call,
     if (d == TOOL_DECISION_EXPIRED)   /* a failed post here just frees it */
         (void)stream_post_tool_decide(s, gen, loop_iter,
                                       AI_TOOL_DECIDE_EXPIRED, safety, call);
-    /* Tool name, stream and outcome only: never the URL. */
+    /* Tool name, stream and outcome only: never the input. */
     DLOG(DLOG_AI, DLOG_INFO, 0, "tool.decide", "stream=%u gen=%u tool=%s outcome=%d",
          s->id, gen, call->name, (int)d);
     return d;
-}
-
-/* Pin an approved web_fetch to the host the user saw (spec decision 23).
- * An unparseable url stays unpinned: the fetch refuses it itself. */
-static void stream_pin_fetch_host(AiStream *s, const AiToolCall *call)
-{
-    s->fetch.pinned_host[0] = '\0';
-    JsonNode *input = json_parse(call->input_json);
-    if (!input) return;
-    const char *url = json_obj_str(input, "url");
-    NetUrlParts parts;
-    if (url && net_url_parse(url, &parts) == 0)
-        snprintf(s->fetch.pinned_host, sizeof(s->fetch.pinned_host),
-                 "%s", parts.host);
-    json_free(input);
 }
 
 /* Store a reply as a plain assistant turn together with its reasoning and its
@@ -265,8 +230,6 @@ static int store_plain_reply(AiConversation *conv, const AiStream *s,
     return ai_conv_add_reply(conv, ctx->full_content, ctx->full_thinking,
                              ctx->thinking_cut, s->provider, conv->model) == 0;
 }
-
-static void post_tool_msg(AiStream *s, ChatItemType type, const char *text);
 
 /* A reply line was thrown away (too long for SSE_LINE_MAX, a buffer that would
  * not grow, or a signature that could not be read): its reasoning may have been
@@ -453,12 +416,11 @@ void ai_response_msg_free(AiResponseMsg *m)
  * this stream is still the session's current one. `calls` (n_calls of them,
  * heap-allocated; NULL for none) become the message's: they are freed here
  * when nothing could be posted. `exec_inert` is the stream's run_command
- * flag on every message, and `fetch_registered` says whether its registry
- * held web_fetch. */
+ * flag on every message. */
 static void post_response_ex(AiStream *s, WPARAM kind, const char *content,
                              const char *thinking, int in_tok, int out_tok,
                              int reply_stored, AiToolCall *calls, int n_calls,
-                             int fetch_registered, int sent_estimate)
+                             int sent_estimate)
 {
     AiResponseMsg *rmsg = (AiResponseMsg *)calloc(1, sizeof(*rmsg));
     if (!rmsg) {
@@ -480,7 +442,6 @@ static void post_response_ex(AiStream *s, WPARAM kind, const char *content,
     rmsg->calls = calls;
     rmsg->n_calls = calls ? n_calls : 0;
     rmsg->exec_inert = s->run_command;
-    rmsg->fetch_registered = fetch_registered;
     if (!PostMessage((HWND)s->post_target, WM_AI_RESPONSE, kind, (LPARAM)rmsg)) {
         ai_response_msg_free(rmsg);
         return;
@@ -493,7 +454,7 @@ static void post_response(AiStream *s, WPARAM kind, const char *content,
                           int reply_stored)
 {
     post_response_ex(s, kind, content, thinking, in_tok, out_tok,
-                     reply_stored, NULL, 0, 0, 0);
+                     reply_stored, NULL, 0, 0);
 }
 
 static void post_error_response(AiStream *s, const char *msg)
@@ -506,23 +467,6 @@ static void post_error_response(AiStream *s, const char *msg)
 static void post_tool_msg(AiStream *s, ChatItemType type, const char *text)
 {
     stream_post_text(s, WM_AI_TOOL_MSG, (WPARAM)type, text);
-}
-
-/* web_fetch progress (WebFetchContext.on_hop): runs on the stream thread, so it
- * only posts a row (stream_post_text copies the text; display_url is the fetch
- * loop's stack buffer). user is the stream, which outlives the tool call. */
-void ai_chat_fetch_on_hop(void *user, const char *display_url, int refused)
-{
-    AiStream *s = (AiStream *)user;
-    char row[256];
-    if (!s) return;
-    if (refused)
-        snprintf(row, sizeof(row), "fetch refused: %s (local or private address)",
-                 display_url ? display_url : "");
-    else
-        snprintf(row, sizeof(row), "fetching: %s",
-                 display_url ? display_url : "");
-    post_tool_msg(s, CHAT_ITEM_TOOL_CALL, row);
 }
 
 /* Background thread: streaming AI API call.
@@ -585,18 +529,12 @@ unsigned __stdcall ai_chat_stream_thread_proc(void *raw_arg)
     int last_sent_estimate = 0;   /* the latest request's own estimate */
     int reported_estimate = 0;    /* the estimate of the request whose count won (the marker's ratio) */
     int loop_done = 0;
-    /* The tool round (agentic.loop_iter) that already posted "web_fetch is
-     * off": one row per round, however many fetch calls the round made and
-     * whichever of the two sites below saw them first. A new round (the
-     * iteration advanced) posts again. */
-    int fetch_off_posted_iter = -1;
     int line_skip_noted = 0;   /* the "line skipped" row went out (once per stream) */
     int reply_stored = 0;   /* the normal end's ai_conv_add() of the reply took */
     /* A run_command reply's calls, copied from the stored turn and handed to
      * the panel in the done message (post_response_ex takes them). */
     AiToolCall *handoff_calls = NULL;
     int handoff_n = 0;
-    int handoff_fetch_registered = 0;
 
     while (!loop_done) {
         StreamContext ctx;
@@ -830,17 +768,6 @@ unsigned __stdcall ai_chat_stream_thread_proc(void *raw_arg)
                 memcpy(handoff_calls, turn->tool_calls,
                        (size_t)stored_n * sizeof(AiToolCall));
                 handoff_n = stored_n;
-                handoff_fetch_registered = ai_stream_has_tool(s, "web_fetch");
-                for (int fi = 0; fi < stored_n; fi++) {
-                    if (tool_dispatch_rule(handoff_calls[fi].name,
-                            ai_stream_has_tool(s, handoff_calls[fi].name)) ==
-                        TOOL_DISPATCH_FETCH_OFF) {
-                        if (fetch_off_posted_iter != agentic.loop_iter) {
-                            fetch_off_posted_iter = agentic.loop_iter;
-                            post_tool_msg(s, CHAT_ITEM_STATUS, tool_fetch_off_row());
-                        }
-                    }
-                }
                 DLOG(DLOG_AI, DLOG_INFO, 0, "stream.runcmd_stop",
                      "stream=%u iter=%d calls=%d", stream_id,
                      agentic.loop_iter, stored_n);
@@ -862,21 +789,6 @@ unsigned __stdcall ai_chat_stream_thread_proc(void *raw_arg)
             for (int ti = 0; ti < tool_stream_ptr->pending_tool_count; ti++) {
                 AiToolCall *call = &tool_stream_ptr->pending_tool_calls[ti];
 
-                /* A web_fetch call while Permit Web Fetch is off: no card and
-                 * no "using tool" row. A status row says why, and the model
-                 * gets Nutshell's note (not an error) so it can tell the
-                 * user. Nothing is counted against the rate limit. */
-                if (tool_dispatch_rule(call->name,
-                        ai_stream_has_tool(s, call->name)) ==
-                    TOOL_DISPATCH_FETCH_OFF) {
-                    stream_answer_fetch_off(s, call, &results[ti]);
-                    if (fetch_off_posted_iter != agentic.loop_iter) {
-                        fetch_off_posted_iter = agentic.loop_iter;
-                        post_tool_msg(s, CHAT_ITEM_STATUS, tool_fetch_off_row());
-                    }
-                    continue;
-                }
-
                 /* Rate limit check */
                 char rate_err[256] = "";
                 if (!agentic_check_rate_limit(&agentic, call->name,
@@ -894,35 +806,21 @@ unsigned __stdcall ai_chat_stream_thread_proc(void *raw_arg)
                     continue;
                 }
 
-                /* Notify UI of tool call (include provider for web_search) */
+                /* Notify UI of tool call */
                 char tool_call_text[256];
                 const AiToolDef *tdef = ai_tools_find(&s->tools, call->name);
-                const char *provider_suffix = NULL;
-                if (tdef && tdef->tool_data &&
-                    strcmp(call->name, "web_search") == 0) {
-                    const WebSearchContext *wsc =
-                        (const WebSearchContext *)tdef->tool_data;
-                    if (wsc->search_provider[0])
-                        provider_suffix = wsc->search_provider;
-                }
+                const char *suffix = NULL;
                 /* read_debug_log: the query in words, not just the name. */
                 char debug_desc[160];
-                if (!provider_suffix && strcmp(call->name, DLOG_TOOL_NAME) == 0) {
+                if (strcmp(call->name, DLOG_TOOL_NAME) == 0) {
                     (void)ai_debug_tool_describe(call->input_json, debug_desc,
                                                  sizeof(debug_desc));
-                    if (debug_desc[0]) provider_suffix = debug_desc;
+                    if (debug_desc[0]) suffix = debug_desc;
                 }
-                /* web_fetch: the requested URL (display form). */
-                char fetch_desc[CHAT_REBUILD_FETCH_DESC_MAX];
-                if (!provider_suffix && strcmp(call->name, "web_fetch") == 0) {
-                    (void)web_fetch_describe(call->input_json, fetch_desc,
-                                             sizeof(fetch_desc));
-                    if (fetch_desc[0]) provider_suffix = fetch_desc;
-                }
-                if (provider_suffix)
+                if (suffix)
                     snprintf(tool_call_text, sizeof(tool_call_text),
                              "using tool: %s - %s", call->name,
-                             provider_suffix);
+                             suffix);
                 else
                     snprintf(tool_call_text, sizeof(tool_call_text),
                              "using tool: %s", call->name);
@@ -940,7 +838,6 @@ unsigned __stdcall ai_chat_stream_thread_proc(void *raw_arg)
                 if (!asks)
                     post_tool_msg(s, CHAT_ITEM_TOOL_CALL, tool_call_text);
 
-                int pinned = 0;
                 if (asks) {
                     const ToolDecision dec = stream_ask_tool(
                         s, call, tdef->safety, agentic.loop_iter);
@@ -959,32 +856,13 @@ unsigned __stdcall ai_chat_stream_thread_proc(void *raw_arg)
                         results[ti].is_error = 0;
                         continue;
                     }
-                    /* Permit Web Fetch turned off while the card waited: the
-                     * setting wins over the approval. */
-                    if (tool_dispatch_rule(call->name,
-                            ai_stream_has_tool(s, call->name)) ==
-                        TOOL_DISPATCH_FETCH_OFF) {
-                        stream_answer_fetch_off(s, call, &results[ti]);
-                        if (fetch_off_posted_iter != agentic.loop_iter) {
-                            fetch_off_posted_iter = agentic.loop_iter;
-                            post_tool_msg(s, CHAT_ITEM_STATUS, tool_fetch_off_row());
-                        }
-                        continue;
-                    }
                     post_tool_msg(s, CHAT_ITEM_TOOL_CALL, tool_call_text);
-                    if (dec == TOOL_DECISION_APPROVED &&
-                        strcmp(call->name, "web_fetch") == 0) {
-                        stream_pin_fetch_host(s, call);
-                        pinned = 1;
-                    }
                 }
 
                 /* Execute (the stream's own registry snapshot and abort flag) */
                 const ULONGLONG t_tool = GetTickCount64();
                 ai_tool_execute(&s->tools, call, ai_stream_abort_flag(s),
                                 &results[ti]);
-                if (pinned) s->fetch.pinned_host[0] = '\0';
-                agentic_record_tool_call(&agentic, call->name);
                 /* The tool's name and outcome only: never its arguments or result. */
                 DLOG(DLOG_AI, DLOG_INFO, 0, "tool.call", "stream=%u tool=%s ok=%d ms=%llu",
                      stream_id, call->name, results[ti].is_error ? 0 : 1,
@@ -1121,8 +999,7 @@ unsigned __stdcall ai_chat_stream_thread_proc(void *raw_arg)
     if (!ai_stream_aborted(s)) {
         post_response_ex(s, 2, final_content, final_thinking,
                          total_input_tokens, total_output_tokens, reply_stored,
-                         handoff_calls, handoff_n, handoff_fetch_registered,
-                         reported_estimate);
+                         handoff_calls, handoff_n, reported_estimate);
         handoff_calls = NULL;   /* the message owns them now, posted or freed */
     }
 

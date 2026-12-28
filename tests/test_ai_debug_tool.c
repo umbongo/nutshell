@@ -126,13 +126,13 @@ int test_ai_debug_tool_registration_keeps_other_tools(void)
     ai_debug_tool_ctx_init(&ctx);
     AiToolDef other;
     memset(&other, 0, sizeof(other));
-    strcpy(other.name, "web_search");
+    strcpy(other.name, "doc_search");
     strcpy(other.input_schema_json, "{\"type\":\"object\"}");
     other.execute = dummy_exec;
     ASSERT_EQ(ai_tools_register(&reg, &other), 0);
     ASSERT_EQ(ai_debug_tool_register(&reg, &ctx), 0);
     ASSERT_EQ(reg.count, 2);
-    ASSERT_NOT_NULL(ai_tools_find(&reg, "web_search"));
+    ASSERT_NOT_NULL(ai_tools_find(&reg, "doc_search"));
     ASSERT_NOT_NULL(ai_tools_find(&reg, "read_debug_log"));
     TEST_END();
 }
@@ -151,7 +151,7 @@ int test_ai_debug_tool_stream_copy_rebinds_context(void)
     AiStream *s = ai_stream_new();
     ASSERT_NOT_NULL(s);
     if (!s) { TEST_END(); }
-    ai_stream_copy_tools(s, &reg, 3u, NULL, NULL, &ctx, NULL);
+    ai_stream_copy_tools(s, &reg, 3u, &ctx, NULL);
     ASSERT_EQ(s->tools.count, 1);
     ASSERT_TRUE(s->tools.tools[0].tool_data == &s->debug_log);
     ASSERT_EQ(s->debug_log.calls, 0);
@@ -167,7 +167,7 @@ int test_ai_debug_tool_stream_copy_rebinds_context(void)
     /* Without a context the pointer is left alone. */
     AiStream *s2 = ai_stream_new();
     if (s2) {
-        ai_stream_copy_tools(s2, &reg, 3u, NULL, NULL, NULL, NULL);
+        ai_stream_copy_tools(s2, &reg, 3u, NULL, NULL);
         ASSERT_TRUE(s2->tools.tools[0].tool_data == &ctx);
         ai_stream_discard(s2);
     }

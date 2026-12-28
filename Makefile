@@ -165,7 +165,7 @@ WIN_ONLY_TESTS = tests/test_admin_pty_win.c tests/test_winhttp_open_win.c tests/
                  tests/test_md_render_win.c tests/test_chat_select_win.c tests/test_ai_input_text_win.c \
                  tests/test_pw_reveal_win.c tests/test_telnet_io_win.c \
                  tests/test_ns_tip_win.c tests/test_ns_label_win.c tests/test_clipboard_win.c tests/test_ns_show_win.c tests/test_settings_label_win.c \
-                 tests/test_notice_dlg_win.c tests/test_voice_audio_win.c tests/test_voice_render_win.c tests/test_voice_stt_win.c tests/test_voice_net_win.c tests/test_voice_ptt_win.c tests/test_voice_ws_win.c tests/test_voice_live_win.c tests/test_voice_lock_win.c tests/test_voice_tts_win.c tests/test_voice_aispeech_win.c tests/test_voice_conv_win.c tests/test_voice_read_win.c tests/ws_loopback_win.c tests/http_loopback_win.c tests/test_ns_slider_win.c tests/test_ns_draw_level_meter_win.c tests/test_ns_draw_key_win.c tests/test_ai_netcancel_win.c tests/test_ai_approval_menu_win.c tests/test_web_search_win.c
+                 tests/test_notice_dlg_win.c tests/test_voice_audio_win.c tests/test_voice_render_win.c tests/test_voice_stt_win.c tests/test_voice_net_win.c tests/test_voice_ptt_win.c tests/test_voice_ws_win.c tests/test_voice_live_win.c tests/test_voice_lock_win.c tests/test_voice_tts_win.c tests/test_voice_aispeech_win.c tests/test_voice_conv_win.c tests/test_voice_read_win.c tests/ws_loopback_win.c tests/http_loopback_win.c tests/test_ns_slider_win.c tests/test_ns_draw_level_meter_win.c tests/test_ns_draw_key_win.c tests/test_ai_netcancel_win.c tests/test_ai_approval_menu_win.c
 
 # Exclude SSH/knownhosts networking files when libssh2 is unavailable
 # (tests then compile against the stub header in tests/stubs/)
@@ -248,7 +248,7 @@ ifeq ($(origin FUZZ_CC),undefined)
 FUZZ_CC := $(firstword $(foreach c,clang clang-18 clang-17 clang-16,$(shell command -v $(c))))
 endif
 FUZZ_TIME    ?= 60
-FUZZ_TARGETS = json jsonscan term exec_markers cmd_classify html url runcmd aisse wavstream aisreply voicelist
+FUZZ_TARGETS = json jsonscan term exec_markers cmd_classify url runcmd aisse wavstream aisreply voicelist
 FUZZ_DIR     = build/fuzz
 FUZZ_BINS    = $(FUZZ_TARGETS:%=$(FUZZ_DIR)/%)
 FUZZ_CFLAGS  = $(TEST_CFLAGS) -Wno-ignored-attributes -Wno-unknown-warning-option
@@ -331,8 +331,7 @@ WIN_TEST_SRCS    = src/ui/icons.c src/ui/local_pty.c \
                    src/ui/notice_dlg.c src/core/notice.c src/core/notice_layout.c src/core/opt_feature.c \
                    src/core/winhttp_open.c src/core/ai_gate.c tests/test_winhttp_open_win.c \
                    tests/test_notice_dlg_win.c \
-                   src/ui/thread_join.c src/core/ai_netcancel.c src/core/ai_watchdog.c src/core/ai_tool_web_fetch.c src/core/net_guard.c src/core/paste_filter.c src/core/html_util.c src/core/dll_record.c tests/test_ai_netcancel_win.c \
-                   src/core/ai_tool_web_search.c tests/test_web_search_win.c \
+                   src/ui/thread_join.c src/core/ai_netcancel.c src/core/net_guard.c src/core/paste_filter.c src/core/dll_record.c tests/test_ai_netcancel_win.c \
                    tests/test_settings_label_win.c \
                    src/ui/voice_audio_win.c src/core/wav.c src/core/voice_vad.c src/core/voice_listen.c src/core/voice_playq.c src/core/voice_stretch.c src/core/voice_speed.c tests/test_voice_audio_win.c tests/test_voice_render_win.c \
                    src/ui/voice_stt_win.c src/ui/ai_http_win.c src/core/ai_http.c src/core/voice_stt.c src/core/json_scan.c src/core/voice_lang.c src/core/voice_gate.c \

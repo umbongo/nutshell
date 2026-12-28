@@ -433,12 +433,9 @@ int ai_tool_execute(const AiToolRegistry *reg, const AiToolCall *call,
                            &result->was_truncated);
     result->is_error = (rc != 0) ? 1 : 0;
 
-    /* A failure's text is Nutshell's own (a refusal, a limit, "no such host")
-     * for every tool but web_search, whose errors may quote the provider's
-     * response and so stay with the data, and a tool that says its text
-     * quotes remote data (AI_TOOL_FAIL_CONTENT). */
-    if (result->is_error && rc != AI_TOOL_FAIL_CONTENT &&
-        strcmp(call->name, "web_search") != 0) {
+    /* A failure's text is Nutshell's own (a refusal, a limit): a note, not
+     * data. */
+    if (result->is_error) {
         size_t n = result->content ? result->content_len : 0;
         if (n > AI_TOOL_NOTE_MAX - 1) {
             n = AI_TOOL_NOTE_MAX - 1;
@@ -1144,45 +1141,9 @@ static void card_label(const char *src, char *out, size_t cap)
 int ai_tool_card_text(const AiToolCall *call, char *row, size_t row_cap,
                       char *detail, size_t detail_cap)
 {
-    static const char prefix[] = "web_fetch: ";
-    const size_t plen = sizeof prefix - 1;
-
     if (row && row_cap > 0) row[0] = '\0';
     if (detail && detail_cap > 0) detail[0] = '\0';
     if (!call) return -1;
-
-    if (strncmp(call->name, "web_fetch", AI_TOOL_NAME_MAX) == 0) {
-        JsonNode *input = json_parse(call->input_json);
-        const char *url = input ? json_obj_str(input, "url") : NULL;
-        int rc = 0;
-
-        if (!url || url[0] == '\0') {
-            if (row && row_cap > 0) snprintf(row, row_cap, "%s(no url)", prefix);
-            rc = -1;
-        } else {
-            if (row && row_cap > 0) {
-                size_t head = plen < row_cap - 1 ? plen : row_cap - 1;
-                memcpy(row, prefix, head);
-                row[head] = '\0';
-                if (head == plen)
-                    net_url_display_marked(url, row + plen, row_cap - plen);
-            }
-            if (detail && detail_cap > 0) {
-                /* The warning goes first: the Details are cut at the caller's
-                 * cap, and only the URL may lose its tail. */
-                static const char warn[] =
-                    "Not encrypted: the page is fetched in plain text.\n";
-                size_t off = 0;
-                if (net_url_cleartext_remote(url) && detail_cap > sizeof warn + 8) {
-                    memcpy(detail, warn, sizeof warn);
-                    off = sizeof warn - 1;
-                }
-                net_url_detail(url, detail + off, detail_cap - off);
-            }
-        }
-        if (input) json_free(input);
-        return rc;
-    }
 
     if (row && row_cap > 0) card_label(call->name, row, row_cap);
     if (detail && detail_cap > 0)

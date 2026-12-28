@@ -194,8 +194,8 @@ int test_add_tool_results_stores_note_and_caps(void)
     r[1].is_error = 1;
     AiToolCall calls[2];
     memset(calls, 0, sizeof(calls));
-    snprintf(calls[0].name, sizeof(calls[0].name), "web_fetch");
-    snprintf(calls[1].name, sizeof(calls[1].name), "web_fetch");
+    snprintf(calls[0].name, sizeof(calls[0].name), "doc_fetch");
+    snprintf(calls[1].name, sizeof(calls[1].name), "doc_fetch");
 
     ASSERT_EQ(agentic_add_tool_results(&conv, calls, r, 2), 0);
     ASSERT_EQ(conv.msg_count, 1);

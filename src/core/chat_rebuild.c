@@ -3,7 +3,6 @@
 #include "ai_agentic.h"
 #include "ai_conv_guard.h"
 #include "ai_send_window.h"
-#include "ai_tool_web_fetch.h"
 #include "run_command.h"
 #include "tool_decision.h"
 #include <stdio.h>
@@ -33,10 +32,7 @@ size_t chat_rebuild_call_text(const AiToolCall *call, char *out, size_t cap)
     if (!call) return 0;
 
     char desc[1100] = "";
-    if (strcmp(call->name, "web_fetch") == 0)
-        (void)web_fetch_describe(call->input_json, desc,
-                                 CHAT_REBUILD_FETCH_DESC_MAX);
-    else if (strcmp(call->name, "run_command") == 0)
+    if (strcmp(call->name, "run_command") == 0)
         (void)runcmd_describe(call->input_json, desc, sizeof(desc));
 
     char row[CALL_ROW_MAX];

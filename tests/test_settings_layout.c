@@ -180,7 +180,7 @@ int test_sl_min_h_fits_full_nav_list(void) {
 
 int test_sl_nav_count_is_15(void) {
     TEST_BEGIN();
-    ASSERT_EQ(settings_nav_count(), 15);
+    ASSERT_EQ(settings_nav_count(), 14);
     TEST_END();
 }
 
@@ -224,7 +224,7 @@ int test_sl_nav_children_well_formed(void) {
 
 int test_sl_nav_exact_sequence(void) {
     TEST_BEGIN();
-    ASSERT_EQ(settings_nav_count(), 15);
+    ASSERT_EQ(settings_nav_count(), 14);
 
     struct { int page_id; int depth; int is_header; const char *label; } expect[] = {
         { SETTINGS_PAGE_NONE,         0, 1, "General" },
@@ -238,13 +238,12 @@ int test_sl_nav_exact_sequence(void) {
         { SETTINGS_PAGE_AI_PROVIDER,  1, 0, "Provider" },
         { SETTINGS_PAGE_AI_BEHAVIOUR, 1, 0, "Behaviour" },
         { SETTINGS_PAGE_VOICE,        1, 0, "Voice" },
-        { SETTINGS_PAGE_AI_WEB,       1, 0, "Web access" },
         { SETTINGS_PAGE_NONE,         0, 1, "Help" },
         { SETTINGS_PAGE_DEBUG,        1, 0, "Debugging" },
         { SETTINGS_PAGE_ABOUT,        1, 0, "About" },
     };
 
-    for (int i = 0; i < 15; i++) {
+    for (int i = 0; i < 14; i++) {
         const SettingsNavEntry *e = settings_nav_at(i);
         ASSERT_NOT_NULL(e);
         ASSERT_EQ(e->page_id, expect[i].page_id);
@@ -280,11 +279,11 @@ int test_sl_nav_every_page_under_a_header(void) {
 int test_sl_nav_page_ids_stable_for_deep_links(void) {
     TEST_BEGIN();
     ASSERT_EQ(SETTINGS_PAGE_APPEARANCE, 0);
-    ASSERT_EQ(SETTINGS_PAGE_DEBUG, 9);
-    ASSERT_EQ(SETTINGS_PAGE_ABOUT, 10);
-    ASSERT_EQ(SETTINGS_PAGE_COUNT, 11);
+    ASSERT_EQ(SETTINGS_PAGE_DEBUG, 8);
+    ASSERT_EQ(SETTINGS_PAGE_ABOUT, 9);
+    ASSERT_EQ(SETTINGS_PAGE_COUNT, 10);
     ASSERT_EQ(settings_nav_index_of_page(SETTINGS_PAGE_APPEARANCE), 1);
-    ASSERT_EQ(settings_nav_index_of_page(SETTINGS_PAGE_ABOUT), 14);
+    ASSERT_EQ(settings_nav_index_of_page(SETTINGS_PAGE_ABOUT), 13);
     TEST_END();
 }
 
@@ -330,14 +329,14 @@ int test_sl_nav_step_skips_headers(void) {
     int app = settings_nav_index_of_page(SETTINGS_PAGE_APPEARANCE);
     int log = settings_nav_index_of_page(SETTINGS_PAGE_LOGGING);
     int ssh = settings_nav_index_of_page(SETTINGS_PAGE_SSH);
-    int web = settings_nav_index_of_page(SETTINGS_PAGE_AI_WEB);
+    int voi = settings_nav_index_of_page(SETTINGS_PAGE_VOICE);
     int dbg = settings_nav_index_of_page(SETTINGS_PAGE_DEBUG);
     int abt = settings_nav_index_of_page(SETTINGS_PAGE_ABOUT);
     ASSERT_EQ(settings_nav_step(app, 1), app + 1);
     ASSERT_EQ(settings_nav_step(log, 1), ssh);      /* over "Connection" */
     ASSERT_EQ(settings_nav_step(ssh, -1), log);
-    ASSERT_EQ(settings_nav_step(web, 1), dbg);      /* over "Help" */
-    ASSERT_EQ(settings_nav_step(dbg, -1), web);
+    ASSERT_EQ(settings_nav_step(voi, 1), dbg);      /* over "Help" */
+    ASSERT_EQ(settings_nav_step(dbg, -1), voi);
     ASSERT_EQ(settings_nav_step(abt, 1), -1);
     ASSERT_EQ(settings_nav_step(app, -1), -1);      /* "General" above is a header */
     ASSERT_EQ(settings_nav_step(0, 1), app);        /* from a header too */
@@ -427,7 +426,6 @@ int test_sl_page_title_valid(void) {
     ASSERT_STR_EQ(settings_page_title(SETTINGS_PAGE_AI_PROVIDER), "Provider");
     ASSERT_STR_EQ(settings_page_title(SETTINGS_PAGE_AI_BEHAVIOUR), "Behaviour");
     ASSERT_STR_EQ(settings_page_title(SETTINGS_PAGE_VOICE), "Voice");
-    ASSERT_STR_EQ(settings_page_title(SETTINGS_PAGE_AI_WEB), "Web access");
     ASSERT_STR_EQ(settings_page_title(SETTINGS_PAGE_DEBUG), "Debugging");
     ASSERT_STR_EQ(settings_page_title(SETTINGS_PAGE_ABOUT), "About");
     TEST_END();

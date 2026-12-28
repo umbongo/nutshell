@@ -21,7 +21,6 @@ static const SettingsNavEntry NAV_TABLE[] = {
     { SETTINGS_PAGE_AI_PROVIDER,  1, 0, "Provider" },
     { SETTINGS_PAGE_AI_BEHAVIOUR, 1, 0, "Behaviour" },
     { SETTINGS_PAGE_VOICE,        1, 0, "Voice" },
-    { SETTINGS_PAGE_AI_WEB,       1, 0, "Web access" },
     { SETTINGS_PAGE_NONE,         0, 1, "Help" },
     { SETTINGS_PAGE_DEBUG,        1, 0, "Debugging" },
     { SETTINGS_PAGE_ABOUT,        1, 0, "About" },
@@ -97,7 +96,6 @@ const char *settings_page_title(int page_id)
         case SETTINGS_PAGE_AI_PROVIDER:  return "Provider";
         case SETTINGS_PAGE_AI_BEHAVIOUR: return "Behaviour";
         case SETTINGS_PAGE_VOICE:        return "Voice";
-        case SETTINGS_PAGE_AI_WEB:       return "Web access";
         case SETTINGS_PAGE_DEBUG:        return "Debugging";
         case SETTINGS_PAGE_ABOUT:        return "About";
         default:                         return NULL;

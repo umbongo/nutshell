@@ -141,21 +141,3 @@ const char *tool_decision_row_label(ToolDecision d)
     }
 }
 
-ToolDispatch tool_dispatch_rule(const char *name, int registered)
-{
-    if (name && strcmp(name, "web_fetch") == 0 && !registered)
-        return TOOL_DISPATCH_FETCH_OFF;
-    return TOOL_DISPATCH_NORMAL;
-}
-
-const char *tool_fetch_off_row(void)
-{
-    return "web_fetch is off: turn on Permit Web Fetch in Settings > "
-           "AI assistant > Web access to allow it";
-}
-
-const char *tool_fetch_off_note(void)
-{
-    return "Web fetch is turned off in the user's settings (Permit Web Fetch), "
-           "so this tool call was not run.";
-}

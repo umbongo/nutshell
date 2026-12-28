@@ -1,10 +1,8 @@
 /* tests/test_ai_netcancel.c -- the cancel token that closes a blocked
- * request's handle (src/core/ai_netcancel.h), the stream's token, and the
- * web_search / web_fetch honouring of it through their native paths. */
+ * request's handle (src/core/ai_netcancel.h), and the stream's token. */
 #include "test_framework.h"
 #include "ai_netcancel.h"
 #include "ai_stream.h"
-#include "ai_tool_web_search.h"
 #include <stdlib.h>
 #include <string.h>
 
@@ -197,62 +195,6 @@ int test_ai_stream_orphan_fires_token(void)
     TEST_END();
 }
 
-int test_ai_stream_copy_tools_points_contexts_at_token(void)
-{
-    TEST_BEGIN();
-    AiStream *s = ai_stream_new();
-    ASSERT_NOT_NULL(s);
-    if (!s) { TEST_END(); }
-    WebSearchContext search;
-    WebFetchContext  fetch;
-    memset(&search, 0, sizeof(search));
-    memset(&fetch, 0, sizeof(fetch));
-    ai_stream_copy_tools(s, NULL, 1u, &search, &fetch, NULL, NULL);
-    ASSERT_TRUE(s->search.nc == &s->nc);
-    ASSERT_TRUE(s->fetch.nc == &s->nc);
-    ai_stream_orphan(s);
-    ai_stream_release(s);
-    TEST_END();
-}
-
-/* ---- web_search: the native path stops on cancel ------------------------ */
-
-int test_web_search_cancelled_flag_stops_before_request(void)
-{
-    TEST_BEGIN();
-    volatile int cancel = 1;
-    char *buf = NULL;
-    size_t len = 0;
-    int trunc = 0;
-    int rc = tool_web_search_execute("{\"query\":\"cats\"}", NULL, &cancel,
-                                     &buf, &len, &trunc);
-    ASSERT_EQ(rc, -1);
-    ASSERT_NOT_NULL(buf);
-    if (buf) ASSERT_TRUE(strstr(buf, "cancelled") != NULL);
-    free(buf);
-    TEST_END();
-}
-
-int test_web_search_fired_token_stops_before_request(void)
-{
-    TEST_BEGIN();
-    AiNetCancel nc;
-    ai_nc_init(&nc);
-    ai_nc_fire(&nc);
-    WebSearchContext ctx;
-    memset(&ctx, 0, sizeof(ctx));
-    ctx.nc = &nc;
-    char *buf = NULL;
-    size_t len = 0;
-    int trunc = 0;
-    int rc = tool_web_search_execute("{\"query\":\"cats\"}", &ctx, NULL,
-                                     &buf, &len, &trunc);
-    ASSERT_EQ(rc, -1);
-    ASSERT_NOT_NULL(buf);
-    if (buf) ASSERT_TRUE(strstr(buf, "cancelled") != NULL);
-    free(buf);
-    TEST_END();
-}
 
 /* ---- disarm waits for a fire whose close is still running -------------- */
 

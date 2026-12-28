@@ -41,55 +41,18 @@ int test_agentic_mid_iteration(void)
 
 /* ---- Rate limiting tests --------------------------------------------------- */
 
-int test_agentic_search_rate_limit(void)
+int test_agentic_other_tools_no_limit(void)
 {
     TEST_BEGIN();
     AgenticState state;
     agentic_state_reset(&state);
 
-    for (int i = 0; i < AI_TOOL_SEARCH_MAX; i++) {
-        agentic_record_tool_call(&state, "web_search");
-    }
-
+    /* Only change_settings has a limit: any other tool is always allowed. */
     char err[256];
     err[0] = '\0';
-    int allowed = agentic_check_rate_limit(&state, "web_search", err, sizeof(err));
-    ASSERT_EQ(allowed, 0);
-    ASSERT_TRUE(strlen(err) > 0);
-    ASSERT_TRUE(strstr(err, "Search limit reached") != NULL);
-    TEST_END();
-}
-
-int test_agentic_search_under_limit(void)
-{
-    TEST_BEGIN();
-    AgenticState state;
-    agentic_state_reset(&state);
-
-    agentic_record_tool_call(&state, "web_search");
-
-    char err[256];
-    err[0] = '\0';
-    int allowed = agentic_check_rate_limit(&state, "web_search", err, sizeof(err));
-    ASSERT_EQ(allowed, 1);
-    TEST_END();
-}
-
-int test_agentic_non_search_no_limit(void)
-{
-    TEST_BEGIN();
-    AgenticState state;
-    agentic_state_reset(&state);
-
-    /* Record many "web_fetch" calls — should never be rate limited */
-    for (int i = 0; i < 100; i++) {
-        agentic_record_tool_call(&state, "web_fetch");
-    }
-
-    char err[256];
-    err[0] = '\0';
-    int allowed = agentic_check_rate_limit(&state, "web_fetch", err, sizeof(err));
-    ASSERT_EQ(allowed, 1);
+    for (int i = 0; i < 100; i++)
+        ASSERT_EQ(agentic_check_rate_limit(&state, "demo_beta", err, sizeof(err)), 1);
+    ASSERT_STR_EQ(err, "");
     TEST_END();
 }
 
@@ -98,11 +61,11 @@ int test_agentic_state_reset_clears(void)
     TEST_BEGIN();
     AgenticState state;
     state.loop_iter = 4;
-    state.search_count = 3;
+    state.settings_change_count = 3;
 
     agentic_state_reset(&state);
     ASSERT_EQ(state.loop_iter, 0);
-    ASSERT_EQ(state.search_count, 0);
+    ASSERT_EQ(state.settings_change_count, 0);
     TEST_END();
 }
 
@@ -117,7 +80,7 @@ int test_agentic_add_assistant_tool_msg(void)
     AiToolCall calls[1];
     memset(calls, 0, sizeof(calls));
     strncpy(calls[0].id, "toolu_01", sizeof(calls[0].id) - 1);
-    strncpy(calls[0].name, "web_search", sizeof(calls[0].name) - 1);
+    strncpy(calls[0].name, "doc_search", sizeof(calls[0].name) - 1);
     strncpy(calls[0].input_json, "{\"query\":\"test\"}", sizeof(calls[0].input_json) - 1);
 
     int rc = agentic_add_assistant_tool_msg(&conv, "Let me search for that.", calls, 1);
@@ -130,7 +93,7 @@ int test_agentic_add_assistant_tool_msg(void)
     ASSERT_EQ(msg->n_tool_calls, 1);
     ASSERT_NOT_NULL(msg->tool_calls);
     ASSERT_STR_EQ(msg->tool_calls[0].id, "toolu_01");
-    ASSERT_STR_EQ(msg->tool_calls[0].name, "web_search");
+    ASSERT_STR_EQ(msg->tool_calls[0].name, "doc_search");
 
     ai_msg_free(msg);
     ai_conv_reset(&conv);
@@ -146,9 +109,9 @@ int test_agentic_add_tool_results(void)
     AiToolCall calls[2];
     memset(calls, 0, sizeof(calls));
     strncpy(calls[0].id, "toolu_01", sizeof(calls[0].id) - 1);
-    strncpy(calls[0].name, "web_search", sizeof(calls[0].name) - 1);
+    strncpy(calls[0].name, "doc_search", sizeof(calls[0].name) - 1);
     strncpy(calls[1].id, "toolu_02", sizeof(calls[1].id) - 1);
-    strncpy(calls[1].name, "web_fetch", sizeof(calls[1].name) - 1);
+    strncpy(calls[1].name, "doc_fetch", sizeof(calls[1].name) - 1);
 
     const char *content0 = "search results here";
     const char *content1 = "fetched page content";
@@ -174,12 +137,12 @@ int test_agentic_add_tool_results(void)
     ASSERT_EQ(m0->n_parts, 2);
     ASSERT_STR_EQ(m0->parts[0].content, "search results here");
     ASSERT_STR_EQ(m0->parts[0].tool_call_id, "toolu_01");
-    ASSERT_STR_EQ(m0->parts[0].tool_name, "web_search");
+    ASSERT_STR_EQ(m0->parts[0].tool_name, "doc_search");
     ASSERT_EQ(m0->parts[0].is_error, 0);
 
     ASSERT_STR_EQ(m0->parts[1].content, "fetched page content");
     ASSERT_STR_EQ(m0->parts[1].tool_call_id, "toolu_02");
-    ASSERT_STR_EQ(m0->parts[1].tool_name, "web_fetch");
+    ASSERT_STR_EQ(m0->parts[1].tool_name, "doc_fetch");
     ASSERT_EQ(m0->parts[1].is_error, 1);
 
     ai_msg_free(m0);
@@ -205,7 +168,7 @@ int test_agentic_conversation_grows(void)
     const char *content = "result";
     AiToolCall calls[1];
     memset(calls, 0, sizeof(calls));
-    strncpy(calls[0].name, "web_search", sizeof(calls[0].name) - 1);
+    strncpy(calls[0].name, "doc_search", sizeof(calls[0].name) - 1);
 
     AiToolResult results[1];
     memset(results, 0, sizeof(results));
@@ -244,9 +207,9 @@ int test_agentic_truncation_warning(void)
 {
     TEST_BEGIN();
     char buf[256];
-    int n = agentic_truncation_warning("web_search", 0, buf, sizeof(buf));
+    int n = agentic_truncation_warning("doc_search", 0, buf, sizeof(buf));
     ASSERT_TRUE(n > 0);
-    ASSERT_TRUE(strstr(buf, "web_search") != NULL);
+    ASSERT_TRUE(strstr(buf, "doc_search") != NULL);
     ASSERT_TRUE(strstr(buf, "truncated") != NULL);
     TEST_END();
 }
@@ -256,8 +219,8 @@ int test_agentic_truncation_warning_text(void)
 {
     TEST_BEGIN();
     char buf[256];
-    int n = agentic_truncation_warning("web_fetch", 0, buf, sizeof(buf));
-    ASSERT_STR_EQ(buf, "[web_fetch output truncated at 64 KiB]");
+    int n = agentic_truncation_warning("doc_fetch", 0, buf, sizeof(buf));
+    ASSERT_STR_EQ(buf, "[doc_fetch output truncated at 64 KiB]");
     ASSERT_EQ(n, (int)strlen(buf));
     n = agentic_truncation_warning("run_command", 1234, buf, sizeof(buf));
     ASSERT_STR_EQ(buf, "[run_command output cut: 1234 bytes omitted]");
@@ -270,7 +233,7 @@ int test_agentic_truncation_warning_text(void)
     ASSERT_EQ(agentic_truncation_warning("x", 0, buf, 0), 0);
     /* A small buffer is cut, never overrun. */
     char small[8];
-    agentic_truncation_warning("web_fetch", 5, small, sizeof(small));
+    agentic_truncation_warning("doc_fetch", 5, small, sizeof(small));
     ASSERT_EQ(strlen(small), 7);
     TEST_END();
 }
@@ -446,7 +409,7 @@ int test_agentic_runcmd_result_not_capped(void)
     AiToolCall calls[2];
     memset(calls, 0, sizeof(calls));
     strcpy(calls[0].name, RUNCMD_TOOL_NAME);
-    strcpy(calls[1].name, "web_fetch");
+    strcpy(calls[1].name, "doc_fetch");
     AiToolResult res[2];
     memset(res, 0, sizeof(res));
     res[0].content = a; res[0].content_len = big;
@@ -474,7 +437,7 @@ int test_agentic_note_copy_keeps_marker(void)
     ai_conv_init(&conv, "m");
     AiToolCall call;
     memset(&call, 0, sizeof(call));
-    strcpy(call.name, "web_fetch");
+    strcpy(call.name, "doc_fetch");
     AiToolResult r;
     memset(&r, 0, sizeof(r));
     size_t marker = strlen(AI_TOOL_TRUNC_NOTE);
@@ -510,7 +473,7 @@ int test_agentic_long_note_copy_cut_safely(void)
     ai_conv_init(&conv, "m");
     AiToolCall call;
     memset(&call, 0, sizeof(call));
-    strcpy(call.name, "web_fetch");
+    strcpy(call.name, "doc_fetch");
     AiToolResult r;
     memset(&r, 0, sizeof(r));
     /* 254 ASCII bytes then a 2-byte character that straddles byte 255. */
@@ -527,7 +490,7 @@ int test_agentic_long_note_copy_cut_safely(void)
 /* ---- Reasoning kept with a tool-call turn (Moonshot / Kimi) --------------- */
 
 static const char REASON_TOOLS[] =
-    "[{\"type\":\"function\",\"function\":{\"name\":\"web_fetch\","
+    "[{\"type\":\"function\",\"function\":{\"name\":\"doc_fetch\","
     "\"description\":\"d\",\"parameters\":{\"type\":\"object\"}}}]";
 
 /* system, user, assistant(tool call, reasoning), tool result. */
@@ -540,7 +503,7 @@ static void reasoning_conv(AiConversation *conv, const char *reasoning)
     AiToolCall call;
     memset(&call, 0, sizeof(call));
     snprintf(call.id, sizeof(call.id), "call_1");
-    snprintf(call.name, sizeof(call.name), "web_fetch");
+    snprintf(call.name, sizeof(call.name), "doc_fetch");
     snprintf(call.input_json, sizeof(call.input_json), "{\"url\":\"https://x.test/\"}");
     agentic_add_assistant_tool_msg_ex(conv, "", reasoning, NULL, NULL, &call, 1, NULL);
 
@@ -556,7 +519,7 @@ static void reasoning_conv(AiConversation *conv, const char *reasoning)
 /* DeepSeek's reasoning rule (spec decision 23) applies only to a request that
  * offers run_command: the tests of that rule build with this array. */
 static const char REASON_TOOLS_RC[] =
-    "[{\"type\":\"function\",\"function\":{\"name\":\"web_fetch\","
+    "[{\"type\":\"function\",\"function\":{\"name\":\"doc_fetch\","
     "\"description\":\"d\",\"parameters\":{\"type\":\"object\"}}},"
     "{\"type\":\"function\",\"function\":{\"name\":\"run_command\","
     "\"description\":\"d\",\"parameters\":{\"type\":\"object\"}}}]";
@@ -785,7 +748,7 @@ int test_ai_reasoning_deepseek_cut_not_sent(void)
     /* without tools the field is not sent, so nothing is refused */
     ASSERT_TRUE(ai_build_request_body_tools(&conv, NULL, NULL, buf, sizeof(buf), 1,
                                             "deepseek") > 0);
-    /* nor with web tools only (Commands as tool calls Off): built as before */
+    /* nor with other tools only (Commands as tool calls Off): built as before */
     ASSERT_TRUE(ai_build_request_body_tools(&conv, NULL, REASON_TOOLS, buf, sizeof(buf), 1,
                                             "deepseek") > 0);
     ASSERT_NULL(strstr(buf, "reasoning_content"));
@@ -1201,7 +1164,7 @@ int test_ai_moonshot_output_limit_per_model(void)
 static void five_calls(AiToolCall calls[5], AiToolResult res[5],
                        char *bufs[5])
 {
-    static const char *names[5] = { "web_fetch", RUNCMD_TOOL_NAME, "web_search",
+    static const char *names[5] = { "doc_fetch", RUNCMD_TOOL_NAME, "doc_search",
                                     RUNCMD_TOOL_NAME, "read_debug_log" };
     memset(calls, 0, 5 * sizeof(AiToolCall));
     memset(res, 0, 5 * sizeof(AiToolResult));
@@ -1442,7 +1405,7 @@ int test_agentic_notes_only_keeps_notes(void)
     AiToolResult res[4];
     memset(calls, 0, sizeof(calls));
     memset(res, 0, sizeof(res));
-    static const char *names[4] = { RUNCMD_TOOL_NAME, RUNCMD_TOOL_NAME, RUNCMD_TOOL_NAME, "web_search" };
+    static const char *names[4] = { RUNCMD_TOOL_NAME, RUNCMD_TOOL_NAME, RUNCMD_TOOL_NAME, "doc_search" };
     static const char *notes[4] = { "ran", "not run (denied)", "", "" };
     char out0[] = "hello", out2[] = "world";
     for (int i = 0; i < 4; i++) {
@@ -1508,7 +1471,7 @@ int test_agentic_parts_keep_full_note(void)
     ai_conv_init(&conv, "m");
     AiToolCall call;
     memset(&call, 0, sizeof(call));
-    strcpy(call.name, "web_fetch");
+    strcpy(call.name, "doc_fetch");
     AiToolResult r;
     memset(&r, 0, sizeof(r));
     memset(r.tool_note, 'n', 400);
@@ -1611,10 +1574,10 @@ static void signature_conv(AiConversation *conv, const char *provider,
     AiToolCall calls[2];
     memset(calls, 0, sizeof(calls));
     snprintf(calls[0].id, sizeof(calls[0].id), "call_a");
-    snprintf(calls[0].name, sizeof(calls[0].name), "web_search");
+    snprintf(calls[0].name, sizeof(calls[0].name), "doc_search");
     snprintf(calls[0].input_json, sizeof(calls[0].input_json), "{\"query\":\"x\"}");
     snprintf(calls[1].id, sizeof(calls[1].id), "call_b");
-    snprintf(calls[1].name, sizeof(calls[1].name), "web_fetch");
+    snprintf(calls[1].name, sizeof(calls[1].name), "doc_fetch");
     snprintf(calls[1].input_json, sizeof(calls[1].input_json), "{\"url\":\"https://x.test/\"}");
     agentic_add_assistant_tool_msg_ex(conv, "", NULL, provider, "gem-model",
                                       calls, 2, sig);
@@ -1769,7 +1732,7 @@ int test_agentic_round_past_64_messages(void)
     AiToolCall call;
     memset(&call, 0, sizeof(call));
     snprintf(call.id, sizeof(call.id), "toolu_1");
-    snprintf(call.name, sizeof(call.name), "web_search");
+    snprintf(call.name, sizeof(call.name), "doc_search");
     snprintf(call.input_json, sizeof(call.input_json), "{\"query\":\"q\"}");
     ASSERT_EQ(agentic_add_assistant_tool_msg_ex(&conv, "", NULL, NULL, NULL,
                                                 &call, 1, NULL), 0);

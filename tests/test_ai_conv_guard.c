@@ -984,8 +984,8 @@ int test_ids_empty_get_made_up(void)
     AiToolCall calls[2];
     ASSERT_NOT_NULL(c);
     if (c) {
-        set_call(&calls[0], "", "web_search");
-        set_call(&calls[1], "", "web_search");
+        set_call(&calls[0], "", "doc_search");
+        set_call(&calls[1], "", "doc_search");
         ASSERT_EQ(agentic_add_assistant_tool_msg(c, "x", calls, 2), 0);
         const AiMessage *a = &c->messages[c->msg_count - 1];
         ASSERT_STR_EQ(a->tool_calls[0].id, "call_1");
@@ -1001,15 +1001,15 @@ int test_ids_empty_get_made_up(void)
         ASSERT_EQ(body_ok(c, "anthropic"), 1);
 
         /* a later turn picks a number no earlier id uses */
-        set_call(&calls[0], "", "web_search");
+        set_call(&calls[0], "", "doc_search");
         ASSERT_EQ(agentic_add_assistant_tool_msg(c, "y", calls, 1), 0);
         ASSERT_STR_EQ(c->messages[c->msg_count - 1].tool_calls[0].id, "call_3");
         ASSERT_EQ(results_for(c, calls, 1), 0);
         ASSERT_EQ(ai_conv_tool_pairs_well_formed(c), 1);
 
         /* the provider's own id "call_4" is never reused for a made-up one */
-        set_call(&calls[0], "call_4", "web_search");
-        set_call(&calls[1], "", "web_search");
+        set_call(&calls[0], "call_4", "doc_search");
+        set_call(&calls[1], "", "doc_search");
         ASSERT_EQ(agentic_add_assistant_tool_msg(c, "z", calls, 2), 0);
         ASSERT_STR_EQ(c->messages[c->msg_count - 1].tool_calls[0].id, "call_4");
         ASSERT_STR_EQ(c->messages[c->msg_count - 1].tool_calls[1].id, "call_5");
@@ -1027,13 +1027,13 @@ int test_ids_repeated_get_made_up(void)
     AiToolCall calls[2];
     ASSERT_NOT_NULL(c);
     if (c) {
-        set_call(&calls[0], "a", "web_search");
-        set_call(&calls[1], "a", "web_fetch");
+        set_call(&calls[0], "a", "doc_search");
+        set_call(&calls[1], "a", "doc_fetch");
         ASSERT_EQ(agentic_add_assistant_tool_msg(c, "x", calls, 2), 0);
         const AiMessage *a = &c->messages[c->msg_count - 1];
         ASSERT_STR_EQ(a->tool_calls[0].id, "a");
         ASSERT_STR_EQ(a->tool_calls[1].id, "call_1");
-        ASSERT_STR_EQ(a->tool_calls[1].name, "web_fetch");
+        ASSERT_STR_EQ(a->tool_calls[1].name, "doc_fetch");
         /* the results are paired by the stored ids, in call order */
         AiToolResult r[2];
         char text[] = "out";
@@ -1088,14 +1088,14 @@ int test_ids_unique_stored_unchanged(void)
     AiToolCall calls[2];
     ASSERT_NOT_NULL(c);
     if (c) {
-        set_call(&calls[0], "toolu_01", "web_search");
-        set_call(&calls[1], "toolu_02", "web_fetch");
+        set_call(&calls[0], "toolu_01", "doc_search");
+        set_call(&calls[1], "toolu_02", "doc_fetch");
         ASSERT_EQ(agentic_add_assistant_tool_msg(c, "x", calls, 2), 0);
         const AiMessage *a = &c->messages[c->msg_count - 1];
         ASSERT_EQ(memcmp(a->tool_calls, calls, sizeof(calls)), 0);
         AiToolCall caller[2];
-        set_call(&caller[0], "zzz", "web_search");
-        set_call(&caller[1], "yyy", "web_fetch");
+        set_call(&caller[0], "zzz", "doc_search");
+        set_call(&caller[1], "yyy", "doc_fetch");
         ASSERT_EQ(results_for(c, caller, 2), 0);
         const AiMessage *t = &c->messages[c->msg_count - 1];
         ASSERT_STR_EQ(t->parts[0].tool_call_id, "toolu_01");
@@ -1136,19 +1136,19 @@ int test_results_pair_by_id(void)
     AiToolCall calls[2];
     ASSERT_NOT_NULL(c);
     if (c) {
-        /* calls a (web_search), b (web_fetch); results arrive b first: each
+        /* calls a (doc_search), b (doc_fetch); results arrive b first: each
          * pairs with its own call by id, content and name follow the call */
-        set_call(&calls[0], "a", "web_search");
-        set_call(&calls[1], "b", "web_fetch");
+        set_call(&calls[0], "a", "doc_search");
+        set_call(&calls[1], "b", "doc_fetch");
         ASSERT_EQ(agentic_add_assistant_tool_msg(c, "x", calls, 2), 0);
         const char *rev[2] = {"b", "a"};
         ASSERT_EQ(results_with_ids(c, calls, rev, 2), 0);
         const AiMessage *t = &c->messages[c->msg_count - 1];
         ASSERT_STR_EQ(t->parts[0].tool_call_id, "b");
-        ASSERT_STR_EQ(t->parts[0].tool_name, "web_fetch");
+        ASSERT_STR_EQ(t->parts[0].tool_name, "doc_fetch");
         ASSERT_STR_EQ(t->parts[0].content, "R0");
         ASSERT_STR_EQ(t->parts[1].tool_call_id, "a");
-        ASSERT_STR_EQ(t->parts[1].tool_name, "web_search");
+        ASSERT_STR_EQ(t->parts[1].tool_name, "doc_search");
         ASSERT_STR_EQ(t->parts[1].content, "R1");
         ASSERT_EQ(ai_conv_tool_pairs_well_formed(c), 1);
         ASSERT_EQ(body_ok(c, "openai"), 1);
@@ -1170,15 +1170,15 @@ int test_results_pair_by_id(void)
         ai_conv_reset(c);
         ai_conv_add(c, AI_ROLE_SYSTEM, "SYS");
         ai_conv_add(c, AI_ROLE_USER, "go");
-        set_call(&calls[0], "", "web_search");
-        set_call(&calls[1], "", "web_fetch");
+        set_call(&calls[0], "", "doc_search");
+        set_call(&calls[1], "", "doc_fetch");
         ASSERT_EQ(agentic_add_assistant_tool_msg(c, "x", calls, 2), 0);
         const char *none[2] = {"", ""};
         ASSERT_EQ(results_with_ids(c, calls, none, 2), 0);
         t = &c->messages[c->msg_count - 1];
         ASSERT_STR_EQ(t->parts[0].tool_call_id, "call_1");
         ASSERT_STR_EQ(t->parts[1].tool_call_id, "call_2");
-        ASSERT_STR_EQ(t->parts[1].tool_name, "web_fetch");
+        ASSERT_STR_EQ(t->parts[1].tool_name, "doc_fetch");
         ASSERT_EQ(ai_conv_tool_pairs_well_formed(c), 1);
 
         /* a repeated id: calls a, a (stored a, call_1), results a, a: the
@@ -1187,8 +1187,8 @@ int test_results_pair_by_id(void)
         ai_conv_reset(c);
         ai_conv_add(c, AI_ROLE_SYSTEM, "SYS");
         ai_conv_add(c, AI_ROLE_USER, "go");
-        set_call(&calls[0], "a", "web_search");
-        set_call(&calls[1], "a", "web_fetch");
+        set_call(&calls[0], "a", "doc_search");
+        set_call(&calls[1], "a", "doc_fetch");
         ASSERT_EQ(agentic_add_assistant_tool_msg(c, "x", calls, 2), 0);
         const char *rep[2] = {"a", "a"};
         ASSERT_EQ(results_with_ids(c, calls, rep, 2), 0);
@@ -1204,7 +1204,7 @@ int test_results_pair_by_id(void)
 /* The "no second cap" rule for run_command reads the call a result is PAIRED
  * with (by id, R50), not the call at the result's own position (C0): results
  * in a different order from the calls, ids matching. a is run_command, b is
- * web_fetch; both results are 70,000 bytes, over the 65,536 cap. b's is cut
+ * doc_fetch; both results are 70,000 bytes, over the 65,536 cap. b's is cut
  * (and noted), a's is kept whole whichever order the results come in. */
 int test_results_runcmd_no_second_cap_by_pair(void)
 {
@@ -1219,7 +1219,7 @@ int test_results_runcmd_no_second_cap_by_pair(void)
         memset(big0, 'x', 70000); big0[70000] = '\0';
         memset(big1, 'y', 70000); big1[70000] = '\0';
         set_call(&calls[0], "a", "run_command");
-        set_call(&calls[1], "b", "web_fetch");
+        set_call(&calls[1], "b", "doc_fetch");
         ASSERT_EQ(agentic_add_assistant_tool_msg(c, "x", calls, 2), 0);
         /* results b first, then a */
         AiToolResult r[2];
@@ -1231,8 +1231,8 @@ int test_results_runcmd_no_second_cap_by_pair(void)
         ASSERT_EQ(agentic_add_tool_results(c, calls, r, 2), 0);
         const AiMessage *t = &c->messages[c->msg_count - 1];
         ASSERT_STR_EQ(t->parts[0].tool_call_id, "b");
-        ASSERT_STR_EQ(t->parts[0].tool_name, "web_fetch");
-        ASSERT_EQ((int)t->parts[0].content_len, 65536);       /* the web tool is capped */
+        ASSERT_STR_EQ(t->parts[0].tool_name, "doc_fetch");
+        ASSERT_EQ((int)t->parts[0].content_len, 65536);       /* the tool is capped */
         ASSERT_TRUE(t->parts[0].tool_note[0] != '\0');
         ASSERT_STR_EQ(t->parts[1].tool_call_id, "a");
         ASSERT_STR_EQ(t->parts[1].tool_name, "run_command");
@@ -1271,8 +1271,8 @@ int test_results_out_of_place_fail_the_pair_check(void)
     AiToolCall calls[2];
     ASSERT_NOT_NULL(c);
     if (c) {
-        set_call(&calls[0], "a", "web_search");
-        set_call(&calls[1], "b", "web_fetch");
+        set_call(&calls[0], "a", "doc_search");
+        set_call(&calls[1], "b", "doc_fetch");
 
         /* ids that name no call */
         ASSERT_EQ(agentic_add_assistant_tool_msg(c, "x", calls, 2), 0);
@@ -1311,7 +1311,7 @@ int test_results_out_of_place_fail_the_pair_check(void)
         ASSERT_EQ(agentic_add_assistant_tool_msg(c, "x", calls, 2), 0);
         AiToolCall three[3];
         memcpy(three, calls, sizeof(calls));
-        set_call(&three[2], "c", "web_fetch");
+        set_call(&three[2], "c", "doc_fetch");
         const char *abc[3] = {"a", "b", "c"};
         ASSERT_EQ(results_with_ids(c, three, abc, 3), 0);
         ASSERT_STR_EQ(c->messages[c->msg_count - 1].parts[2].tool_call_id, "c");
@@ -1629,8 +1629,8 @@ int test_body_failure_text_reasoning_cut(void)
     TEST_BEGIN();
     static const char tools[] =
         "[{\"type\":\"function\",\"function\":{\"name\":\"run_command\"}}]";
-    static const char web_tools[] =
-        "[{\"type\":\"function\",\"function\":{\"name\":\"web_fetch\"}}]";
+    static const char other_tools[] =
+        "[{\"type\":\"function\",\"function\":{\"name\":\"doc_fetch\"}}]";
     const char *cut_row =
         "[request not sent: a reply's reasoning was too long to send back whole; "
         "start a New Chat, or set Commands as tool calls to Off]";
@@ -1643,8 +1643,8 @@ int test_body_failure_text_reasoning_cut(void)
         /* only for deepseek with run_command offered: otherwise the generic cause */
         const char *generic = ai_body_failure_text(c);
         ASSERT_STR_EQ(ai_body_failure_text_for(c, "deepseek", NULL), generic);
-        /* web tools only (the option Off): the row's advice would be false */
-        ASSERT_STR_EQ(ai_body_failure_text_for(c, "deepseek", web_tools), generic);
+        /* other tools only (the option Off): the row's advice would be false */
+        ASSERT_STR_EQ(ai_body_failure_text_for(c, "deepseek", other_tools), generic);
         ASSERT_STR_EQ(ai_body_failure_text_for(c, "deepseek", ""), generic);
         ASSERT_STR_EQ(ai_body_failure_text_for(c, "moonshot", tools), generic);
         ASSERT_STR_EQ(ai_body_failure_text_for(c, NULL, tools), generic);

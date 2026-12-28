@@ -16,8 +16,6 @@
 #include "dispatch_alt_stall.h"
 #include "thinking_mode.h"
 #include "ai_tools.h"
-#include "ai_tool_web_search.h"
-#include "ai_tool_web_fetch.h"
 #include "ai_agentic.h"
 #include "ai_settings_text.h"
 #include "run_command.h"
@@ -167,7 +165,7 @@ typedef struct {
 /* Every AiChatData field is read and written on the UI thread only. The AI
  * stream thread (ai_chat_stream_thread_proc) owns nothing here -- it reads and
  * writes only its own AiStream (src/core/ai_stream.h), including its own
- * copy of the tool registry and search/fetch contexts snapshotted before
+ * copy of the tool registry and its context, snapshotted before
  * the thread starts (ai_stream_copy_tools(), called under ai_chat_launch_stream_thread
  * before _beginthreadex) -- so no lock guards this struct. */
 typedef struct {
@@ -432,8 +430,6 @@ typedef struct {
 
     /* Tool use */
     AiToolRegistry tool_registry;
-    WebSearchContext search_ctx;
-    WebFetchContext  fetch_ctx;
     int settings_tool_enabled;  /* the "Let the AI change settings" switch, as of the last ai_chat_update_tools() */
     AiSettingsSnapshot settings_snap;  /* refilled at each launch while get_settings is registered */
     AiSettingsHost settings_host;      /* the main window's table (window.c); valid when has_settings_host */
@@ -518,7 +514,6 @@ typedef struct {
     int n_calls;               /* how many; 0 when calls is NULL */
     int exec_inert;            /* the stream's run_command flag: this reply's [EXEC]
                                 * text is not acted on (set on every done message) */
-    int fetch_registered;      /* the stream's registry held web_fetch (planner input) */
 } AiResponseMsg;
 
 /* Free the message and what it owns (content, thinking, calls). NULL-safe.
@@ -580,7 +575,6 @@ typedef struct {
 
 /* ai_chat_stream.c */
 unsigned __stdcall ai_chat_stream_thread_proc(void *raw_arg);
-void ai_chat_fetch_on_hop(void *user, const char *display_url, int refused);
 
 /* ai_chat_input.c */
 LRESULT CALLBACK ai_chat_input_subclass_proc(HWND hwnd, UINT msg,
@@ -678,9 +672,7 @@ void ai_chat_on_tool_decide(AiChatData *d, AiToolDecideMsg *m);
 void ai_chat_cancel_tool_batches(AiChatData *d, AiSessionState *state);
 
 /* ai_chat_send.c */
-void ai_chat_register_tools(AiChatData *d, const char *search_provider,
-                            const char *search_url, int max_search_results,
-                            int web_fetch_enabled, int settings_tool_enabled);
+void ai_chat_register_tools(AiChatData *d, int settings_tool_enabled);
 int  ai_chat_launch_stream_thread(AiChatData *d, const char *src);   /* 1 launched, 0 failed (a status row says why) */
 void ai_chat_abort_session_stream(AiChatData *d, AiSessionState *state);
 void ai_chat_drain_stream_messages(HWND hwnd);

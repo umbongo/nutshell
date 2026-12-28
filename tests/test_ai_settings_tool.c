@@ -64,7 +64,7 @@ int test_ais_snapshot_no_secret(void)
         char *out = NULL;
         size_t len = 0;
         const char *groups[] = { "all", "appearance", "terminal", "logging", "startup",
-                                 "ai", "web", "voice", "debug" };
+                                 "ai", "voice", "debug" };
         for (size_t g = 0; g < sizeof groups / sizeof groups[0]; g++) {
             ASSERT_EQ(ai_settings_render(snap, groups[g], NULL, &out, &len), 0);
             ASSERT_TRUE(out != NULL && has_bytes(out, len, "font_size") == (g <= 1));
@@ -245,8 +245,8 @@ int test_ais_register_both(void)
     ai_tools_init(&all);
     DebugLogToolContext dbg;
     ai_debug_tool_ctx_init(&dbg);
-    ASSERT_EQ(add_dummy(&all, "web_search"), 0);
-    ASSERT_EQ(add_dummy(&all, "web_fetch"), 0);
+    ASSERT_EQ(add_dummy(&all, "doc_search"), 0);
+    ASSERT_EQ(add_dummy(&all, "doc_fetch"), 0);
     ASSERT_EQ(ai_debug_tool_register(&all, &dbg), 0);
     ASSERT_EQ(runcmd_register(&all), 0);
     ASSERT_EQ(ai_settings_tools_register(&all, &snap), 0);
@@ -288,8 +288,8 @@ int test_ais_switch_off_absent(void)
     AiToolRegistry off, on;
     ai_tools_init(&off);
     ai_tools_init(&on);
-    ASSERT_EQ(add_dummy(&off, "web_search"), 0);
-    ASSERT_EQ(add_dummy(&on, "web_search"), 0);
+    ASSERT_EQ(add_dummy(&off, "doc_search"), 0);
+    ASSERT_EQ(add_dummy(&on, "doc_search"), 0);
     /* the panel's own decision (ai_chat_register_tools): the switch off registers nothing,
      * the switch on registers both */
     ASSERT_EQ(ai_settings_tools_sync(&off, &snap, 1, 0, 1), 0);
@@ -329,11 +329,11 @@ int test_ais_tools_wanted_decision(void)
                 ASSERT_EQ(ai_settings_tools_wanted(ai, sw, host), want);
                 AiToolRegistry reg;
                 ai_tools_init(&reg);
-                ASSERT_EQ(add_dummy(&reg, "web_search"), 0);
+                ASSERT_EQ(add_dummy(&reg, "doc_search"), 0);
                 ASSERT_EQ(ai_settings_tools_sync(&reg, &snap, ai, sw, host), want);
                 ASSERT_EQ(serialised_has(&reg, "get_settings"), want);
                 ASSERT_EQ(serialised_has(&reg, "change_settings"), want);
-                ASSERT_EQ(serialised_has(&reg, "web_search"), 1);
+                ASSERT_EQ(serialised_has(&reg, "doc_search"), 1);
                 ASSERT_EQ(reg.count, want ? 3 : 1);
             }
     /* any other non-zero value counts as on; a NULL argument registers nothing */
@@ -354,17 +354,14 @@ int test_ais_rate_limit(void)
     agentic_state_reset(&st);
     for (int i = 0; i < AI_TOOL_SETTINGS_CHANGE_MAX; i++) {
         ASSERT_EQ(agentic_check_rate_limit(&st, AIS_TOOL_CHANGE, err, sizeof err), 1);
-        agentic_record_tool_call(&st, AIS_TOOL_CHANGE);
     }
     err[0] = '\0';
     ASSERT_EQ(agentic_check_rate_limit(&st, AIS_TOOL_CHANGE, err, sizeof err), 0);
     ASSERT_TRUE(strstr(err, "Settings change limit reached (4 per message). Ask the user to "
                             "send a new message if more changes are needed.") != NULL);
-    /* get_settings and web_search are unaffected. */
+    /* get_settings and doc_search are unaffected. */
     ASSERT_EQ(agentic_check_rate_limit(&st, AIS_TOOL_GET, err, sizeof err), 1);
-    ASSERT_EQ(agentic_check_rate_limit(&st, "web_search", err, sizeof err), 1);
-    for (int i = 0; i < AI_TOOL_SEARCH_MAX; i++) agentic_record_tool_call(&st, "web_search");
-    ASSERT_EQ(agentic_check_rate_limit(&st, "web_search", err, sizeof err), 0);
+    ASSERT_EQ(agentic_check_rate_limit(&st, "doc_search", err, sizeof err), 1);
     agentic_state_reset(&st);
     ASSERT_EQ(agentic_check_rate_limit(&st, AIS_TOOL_CHANGE, err, sizeof err), 1);
     TEST_END();
@@ -399,10 +396,9 @@ int test_ais_rate_limit_counts_every_attempt(void)
     ASSERT_EQ(agentic_check_rate_limit(&st, AIS_TOOL_CHANGE, err, sizeof err), 0);
     ASSERT_TRUE(err[0] != '\0');
     ASSERT_EQ(st.settings_change_count, AI_TOOL_SETTINGS_CHANGE_MAX);   /* a refusal adds nothing */
-    /* Recording does not count a second time. */
+    /* One attempt counts once. */
     agentic_state_reset(&st);
     ASSERT_EQ(agentic_check_rate_limit(&st, AIS_TOOL_CHANGE, err, sizeof err), 1);
-    agentic_record_tool_call(&st, AIS_TOOL_CHANGE);
     ASSERT_EQ(st.settings_change_count, 1);
     /* A later stream of the same message starts from the earlier count. */
     agentic_state_reset(&st);

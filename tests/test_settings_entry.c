@@ -1,26 +1,5 @@
 #include "test_framework.h"
-#include "search_providers.h"
 #include "settings_entry.h"
-
-int test_search_providers_table(void) {
-    TEST_BEGIN();
-    ASSERT_EQ(search_provider_count(), 4);
-    ASSERT_STR_EQ(search_provider_label(1), "DuckDuckGo (API)");
-    ASSERT_STR_EQ(search_provider_value(2), "duckduckgo-html");
-    ASSERT_NULL(search_provider_label(4)); ASSERT_NULL(search_provider_value(-1));
-    for (int i = 0; i < 4; i++) ASSERT_EQ(search_provider_index(search_provider_value(i)), i);
-    TEST_END();
-}
-
-int test_search_provider_index_case_and_unknown(void) {
-    TEST_BEGIN();
-    ASSERT_EQ(search_provider_index("DuckDuckGo-API"), 1);
-    ASSERT_EQ(search_provider_index("CUSTOM"), 3);
-    ASSERT_EQ(search_provider_index("bing"), -1);
-    ASSERT_EQ(search_provider_index(""), -1);
-    ASSERT_EQ(search_provider_index(NULL), -1);
-    TEST_END();
-}
 
 int test_settings_entry_or_keep_range(void) {
     TEST_BEGIN();

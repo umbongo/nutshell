@@ -10,7 +10,6 @@
 /* Agentic loop state — tracks iteration and rate limits per user message */
 typedef struct {
     int loop_iter;        /* current iteration (0-based), reset per user message */
-    int search_count;     /* web_search invocations this user message */
     int settings_change_count; /* change_settings attempts this user message: consumed by
                                 * agentic_check_rate_limit(); the stream starts it at the
                                 * session's count (AiStream.settings_change_base) so the limit
@@ -30,9 +29,6 @@ int agentic_can_continue(const AgenticState *state);
  * If rate-limited, writes an error message to err_buf. */
 int agentic_check_rate_limit(AgenticState *state, const char *tool_name,
                              char *err_buf, size_t err_size);
-
-/* Record that a tool call was made (for rate limiting). */
-void agentic_record_tool_call(AgenticState *state, const char *tool_name);
 
 /* Add an assistant message with tool_use blocks to the conversation.
  * assistant_text: the text content from the assistant response (may be empty).

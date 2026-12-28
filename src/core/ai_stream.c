@@ -76,40 +76,24 @@ int ai_stream_live_count(void)
 }
 
 void ai_stream_copy_tools(AiStream *s, const AiToolRegistry *reg,
-                          unsigned gen, const WebSearchContext *search,
-                          const WebFetchContext *fetch,
+                          unsigned gen,
                           const DebugLogToolContext *debug,
                           const AiSettingsSnapshot *settings)
 {
     if (!s) return;
     ai_tools_init(&s->tools);
     s->tools_gen = gen;
-    if (search) s->search = *search;
-    if (fetch)  s->fetch  = *fetch;
     if (debug)  s->debug_log = *debug;
     if (settings) s->settings_snap = *settings;
-    s->search.nc = &s->nc;   /* the tools' requests arm the stream's token */
-    s->fetch.nc  = &s->nc;
     if (!reg) return;
     s->tools = *reg;
     for (int i = 0; i < s->tools.count && i < AI_TOOL_MAX; i++) {
         AiToolDef *t = &s->tools.tools[i];
-        if (search && t->tool_data == (const void *)search)
-            t->tool_data = &s->search;
-        else if (fetch && t->tool_data == (const void *)fetch)
-            t->tool_data = &s->fetch;
-        else if (debug && t->tool_data == (const void *)debug)
+        if (debug && t->tool_data == (const void *)debug)
             t->tool_data = &s->debug_log;
         else if (settings && t->tool_data == (const void *)settings)
             t->tool_data = &s->settings_snap;
     }
-}
-
-int ai_stream_has_tool(const AiStream *s, const char *name)
-{
-    if (!s || !name || !ai_tools_find(&s->tools, name)) return 0;
-    return strcmp(name, "web_fetch") != 0 ||
-           !__atomic_load_n(&s->fetch_revoked, __ATOMIC_SEQ_CST);
 }
 
 void ai_stream_settings_done_set(AiStream *s)
@@ -224,14 +208,6 @@ int ai_stream_table_abort_all(AiStreamTable *t)
     return n;
 }
 
-void ai_stream_table_revoke_fetch(AiStreamTable *t)
-{
-    if (!t) return;
-    for (int i = 0; i < t->count; i++) {
-        AiStream *s = t->slot[i].stream;
-        if (s) __atomic_store_n(&s->fetch_revoked, 1, __ATOMIC_SEQ_CST);
-    }
-}
 
 void *ai_stream_table_lost_owner(const AiStreamTable *t)
 {

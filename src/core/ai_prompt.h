@@ -219,7 +219,7 @@ int ai_conv_copy(AiConversation *dst, const AiConversation *src);
 /* Append to `dst` the tool turns of a finished reply that called `tool`, each
  * with its results. `reply` is the stream's own conversation: dst's messages,
  * then the turns the reply added. Only turns with a call to `tool` are kept, so
- * web pages the reply fetched stay out of the next request. Returns how many
+ * the debug log a reply read stays out of the next request. Returns how many
  * were appended (0 when there is none, or out of memory).
  * *all (may be NULL) is 1 when they are all the reply's tool turns: each then
  * keeps its own text, and the reply's text is that of its last turn. When it is
@@ -452,7 +452,7 @@ enum { AI_RUNCMD_AUTO = 0, AI_RUNCMD_ON = 1, AI_RUNCMD_OFF = 2 };
  * table; flipping a row is one line. */
 int ai_runcmd_auto_default(const char *provider);
 
-/* 1 if the provider gets native tools (web_search, web_fetch, read_debug_log
+/* 1 if the provider gets native tools (read_debug_log, the settings tools
  * and, with ai_provider_runcmd(), run_command) in a request. anthropic,
  * openai, deepseek and moonshot always; gemini and custom only when mode is
  * AI_RUNCMD_ON (the user's statement that the endpoint accepts them); any
@@ -468,7 +468,7 @@ int ai_provider_supports_tools(const char *provider);
  * ai_runcmd_auto_default() says. */
 int ai_provider_runcmd(const char *provider, int mode);
 
-/* Which one-time note a send shows when web tools are configured
+/* Which one-time note a send shows when tools are configured
  * (tools_configured: the registry is non-empty) and the provider is not
  * offered them: AI_TOOLS_NOTE_NONE (the provider gets tools, or none are
  * configured), AI_TOOLS_NOTE_GENERAL (gemini on Automatic or Off, an

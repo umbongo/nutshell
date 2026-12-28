@@ -297,7 +297,7 @@ int test_runcmd_auto_default_table(void)
 int test_provider_runcmd_gemini(void)
 {
     TEST_BEGIN();
-    /* spec section 1: Gemini's tools, the web tools included, come only with On */
+    /* spec section 1: Gemini's tools come only with On */
     ASSERT_EQ(ai_provider_tools("gemini", AI_RUNCMD_AUTO), 0);
     ASSERT_EQ(ai_provider_tools("gemini", AI_RUNCMD_ON), 1);
     ASSERT_EQ(ai_provider_tools("gemini", AI_RUNCMD_OFF), 0);
@@ -311,7 +311,7 @@ int test_provider_runcmd_modes(void)
 {
     TEST_BEGIN();
     const char *all[] = { "anthropic", "openai", "deepseek", "moonshot", "gemini", "custom" };
-    const int web_tools[] = { 1, 1, 1, 1, 0, 0 };   /* ai_provider_tools, AUTO */
+    const int other_tools[] = { 1, 1, 1, 1, 0, 0 };   /* ai_provider_tools, AUTO */
 
     ASSERT_EQ((int)AI_RUNCMD_AUTO, 0);
     ASSERT_EQ((int)AI_RUNCMD_ON, 1);
@@ -319,16 +319,16 @@ int test_provider_runcmd_modes(void)
 
     for (int i = 0; i < 6; i++) {
         const char *p = all[i];
-        /* Off: no run_command anywhere, the web tools unchanged */
+        /* Off: no run_command anywhere, the other tools unchanged */
         ASSERT_EQ(ai_provider_runcmd(p, AI_RUNCMD_OFF), 0);
-        ASSERT_EQ(ai_provider_tools(p, AI_RUNCMD_OFF), web_tools[i]);
+        ASSERT_EQ(ai_provider_tools(p, AI_RUNCMD_OFF), other_tools[i]);
         /* On: every provider */
         ASSERT_EQ(ai_provider_runcmd(p, AI_RUNCMD_ON), 1);
         ASSERT_EQ(ai_provider_tools(p, AI_RUNCMD_ON), 1);
-        /* Automatic: the table; web tools as today */
+        /* Automatic: the table; the other tools as today */
         ASSERT_EQ(ai_provider_runcmd(p, AI_RUNCMD_AUTO), ai_runcmd_auto_default(p));
-        ASSERT_EQ(ai_provider_tools(p, AI_RUNCMD_AUTO), web_tools[i]);
-        ASSERT_EQ(ai_provider_supports_tools(p), web_tools[i]);
+        ASSERT_EQ(ai_provider_tools(p, AI_RUNCMD_AUTO), other_tools[i]);
+        ASSERT_EQ(ai_provider_supports_tools(p), other_tools[i]);
     }
 
     /* unknown providers and NULL never get tools, whatever the mode */
@@ -401,11 +401,11 @@ int test_runcmd_plan_order(void)
     AiToolCall *c = calloc(4, sizeof(*c));
     ASSERT_NOT_NULL(c);
     set_call(&c[0], "id0", RUNCMD_TOOL_NAME, "{\"command\":\"ls\",\"note\":\"list\"}");
-    set_call(&c[1], "id1", "web_fetch", "{\"url\":\"https://example.com\"}");
+    set_call(&c[1], "id1", "doc_fetch", "{\"url\":\"https://example.com\"}");
     set_call(&c[2], "id2", RUNCMD_TOOL_NAME, "{}");
     set_call(&c[3], "id3", RUNCMD_TOOL_NAME, "{\"command\":\"a\\nb\"}");
 
-    RunCmdReply *r = runcmd_plan(c, 4, 1);
+    RunCmdReply *r = runcmd_plan(c, 4);
     ASSERT_NOT_NULL(r);
     ASSERT_EQ(r->n_calls, 4);
     ASSERT_EQ(r->n_slot, 1);
@@ -419,14 +419,13 @@ int test_runcmd_plan_order(void)
     ASSERT_STR_EQ(r->calls[1].tool_use_id, "id1");
     ASSERT_STR_EQ(r->calls[2].tool_use_id, "id2");
     ASSERT_STR_EQ(r->calls[3].tool_use_id, "id3");
-    ASSERT_STR_EQ(r->calls[1].tool_name, "web_fetch");
+    ASSERT_STR_EQ(r->calls[1].tool_name, "doc_fetch");
     ASSERT_STR_EQ(r->calls[0].tool_name, RUNCMD_TOOL_NAME);
     ASSERT_STR_EQ(r->calls[0].command, "ls");
     ASSERT_STR_EQ(r->calls[0].note, "list");
     ASSERT_STR_EQ(r->calls[2].command, "");
     for (int i = 0; i < 4; i++) {
         ASSERT_EQ(r->calls[i].entry, -1);
-        ASSERT_EQ(r->calls[i].fetch_off, 0);
         ASSERT_EQ(r->calls[i].cap.started, 0);
         ASSERT_EQ(r->calls[i].cap.captured, 0);
         ASSERT_NULL(r->calls[i].cap.head);
@@ -434,11 +433,6 @@ int test_runcmd_plan_order(void)
     }
     runcmd_reply_free(r);
 
-    r = runcmd_plan(c, 4, 0);
-    ASSERT_NOT_NULL(r);
-    for (int i = 0; i < 4; i++)
-        ASSERT_EQ(r->calls[i].fetch_off, i == 1 ? 1 : 0);
-    runcmd_reply_free(r);
     free(c);
     TEST_END();
 }
@@ -449,7 +443,7 @@ int test_runcmd_plan_over_cap(void)
     AiToolCall *c = calloc(17, sizeof(*c));
     ASSERT_NOT_NULL(c);
     for (int i = 0; i < 17; i++) set_cmd_call(&c[i], i);
-    RunCmdReply *r = runcmd_plan(c, 17, 1);
+    RunCmdReply *r = runcmd_plan(c, 17);
     ASSERT_NOT_NULL(r);
     ASSERT_EQ(r->n_calls, 17);
     ASSERT_EQ(r->n_slot, 16);
@@ -464,7 +458,7 @@ int test_runcmd_plan_over_cap(void)
     c = calloc(AI_TOOL_STREAM_CALLS_MAX, sizeof(*c));
     ASSERT_NOT_NULL(c);
     for (int i = 0; i < AI_TOOL_STREAM_CALLS_MAX; i++) set_cmd_call(&c[i], i);
-    r = runcmd_plan(c, AI_TOOL_STREAM_CALLS_MAX, 1);
+    r = runcmd_plan(c, AI_TOOL_STREAM_CALLS_MAX);
     ASSERT_NOT_NULL(r);
     ASSERT_EQ(r->n_slot, RUNCMD_SLOT_MAX);
     ASSERT_EQ(r->calls[AI_TOOL_STREAM_CALLS_MAX - 1].kind, RUNCMD_KIND_OVER_CAP);
@@ -480,7 +474,7 @@ int test_runcmd_plan_mixed_cap(void)
     ASSERT_NOT_NULL(c);
     for (int i = 0; i < 3; i++) set_call(&c[i], "bad", RUNCMD_TOOL_NAME, "{}");
     for (int i = 3; i < 19; i++) set_cmd_call(&c[i], i);
-    RunCmdReply *r = runcmd_plan(c, 19, 1);
+    RunCmdReply *r = runcmd_plan(c, 19);
     ASSERT_NOT_NULL(r);
     ASSERT_EQ(r->n_slot, 16);
     for (int i = 0; i < 3; i++) ASSERT_EQ(r->calls[i].kind, RUNCMD_KIND_INVALID);
@@ -495,15 +489,15 @@ int test_runcmd_plan_edges(void)
     TEST_BEGIN();
     AiToolCall c;
     set_cmd_call(&c, 1);
-    ASSERT_NULL(runcmd_plan(NULL, 1, 1));
-    ASSERT_NULL(runcmd_plan(&c, 0, 1));
-    ASSERT_NULL(runcmd_plan(&c, -3, 1));
+    ASSERT_NULL(runcmd_plan(NULL, 1));
+    ASSERT_NULL(runcmd_plan(&c, 0));
+    ASSERT_NULL(runcmd_plan(&c, -3));
     runcmd_reply_free(NULL);                       /* NULL-safe */
 
     /* a stream that cut the input to {} is INVALID, not a slot */
     set_call(&c, "x", RUNCMD_TOOL_NAME, "{}");
     c.overflowed = 1;
-    RunCmdReply *r = runcmd_plan(&c, 1, 1);
+    RunCmdReply *r = runcmd_plan(&c, 1);
     ASSERT_NOT_NULL(r);
     ASSERT_EQ(r->calls[0].kind, RUNCMD_KIND_INVALID);
     ASSERT_EQ(r->n_slot, 0);
@@ -520,10 +514,10 @@ int test_runcmd_plan_oom_returns_null(void)
         runcmd_set_alloc_for_test(plan_failing_alloc);
         g_plan_alloc_calls = 0;
         g_plan_alloc_fail_at = at;
-        ASSERT_NULL(runcmd_plan(&c, 1, 1));
+        ASSERT_NULL(runcmd_plan(&c, 1));
     }
     runcmd_set_alloc_for_test(NULL);
-    RunCmdReply *r = runcmd_plan(&c, 1, 1);
+    RunCmdReply *r = runcmd_plan(&c, 1);
     ASSERT_NOT_NULL(r);
     runcmd_reply_free(r);
     TEST_END();
@@ -535,7 +529,7 @@ int test_runcmd_call_for_entry(void)
     AiToolCall *c = calloc(3, sizeof(*c));
     ASSERT_NOT_NULL(c);
     for (int i = 0; i < 3; i++) set_cmd_call(&c[i], i);
-    RunCmdReply *r = runcmd_plan(c, 3, 1);
+    RunCmdReply *r = runcmd_plan(c, 3);
     ASSERT_NOT_NULL(r);
     r->calls[2].entry = 5;
     ASSERT_TRUE(runcmd_call_for_entry(r, 5) == &r->calls[2]);
@@ -551,7 +545,7 @@ int test_runcmd_reply_has_call(void)
 {
     TEST_BEGIN();
     AiToolCall c[2];
-    set_call(&c[0], "a", "web_search", "{\"query\":\"x\"}");
+    set_call(&c[0], "a", "doc_search", "{\"query\":\"x\"}");
     ASSERT_EQ(runcmd_reply_has_call(c, 1), 0);
     set_cmd_call(&c[1], 1);
     ASSERT_EQ(runcmd_reply_has_call(c, 2), 1);
@@ -566,13 +560,13 @@ int test_runcmd_round_plan_no_room_arg(void)
 {
     TEST_BEGIN();
     AiToolCall web, cmd, both[2];
-    set_call(&web, "a", "web_search", "{\"query\":\"x\"}");
+    set_call(&web, "a", "doc_search", "{\"query\":\"x\"}");
     set_cmd_call(&cmd, 1);
     both[0] = web; both[1] = cmd;
     /* a run_command call in a stream that registered the tool stops */
     ASSERT_EQ((int)runcmd_round_plan(1, &cmd, 1), (int)RUNCMD_ROUND_STOP);
     ASSERT_EQ((int)runcmd_round_plan(1, both, 2), (int)RUNCMD_ROUND_STOP);
-    /* web tools only: today's loop */
+    /* other tools only: today's loop */
     ASSERT_EQ((int)runcmd_round_plan(1, &web, 1), (int)RUNCMD_ROUND_LOOP);
     /* a stream that did not register run_command never stops for one: a call
      * to it is answered by the executor as an unknown tool, as before */
@@ -1334,7 +1328,7 @@ static RunCmdReply *plan_runs(int n)
         snprintf(id, sizeof(id), "r%d", i);
         set_call(&c[i], id, RUNCMD_TOOL_NAME, "{\"command\":\"cmd\"}");
     }
-    RunCmdReply *r = runcmd_plan(c, n, 1);
+    RunCmdReply *r = runcmd_plan(c, n);
     free(c);
     return r;
 }
@@ -1379,8 +1373,8 @@ int test_runcmd_results_every_row(void)
         set_call(&c[i], id, RUNCMD_TOOL_NAME, "{\"command\":\"cmd\"}");
     }
     set_call(&c[7], "bad", RUNCMD_TOOL_NAME, "{}");
-    set_call(&c[8], "web", "web_search", "{\"query\":\"q\"}");
-    RunCmdReply *r = runcmd_plan(c, 9, 1);
+    set_call(&c[8], "web", "doc_search", "{\"query\":\"q\"}");
+    RunCmdReply *r = runcmd_plan(c, 9);
     ASSERT_NOT_NULL(r);
     r->calls[6].kind = RUNCMD_KIND_OVER_CAP;           /* valid, past the slots */
     const ApprovalStatus st[5] = { APPROVE_COMPLETED, APPROVE_DENIED, APPROVE_BLOCKED,
@@ -1511,8 +1505,8 @@ int test_runcmd_results_whole_reply(void)
     set_call(&c[0], "a", RUNCMD_TOOL_NAME, "{\"command\":\"ls\"}");
     set_call(&c[1], "b", RUNCMD_TOOL_NAME, "{\"command\":\"pwd\"}");
     set_call(&c[2], "bad", RUNCMD_TOOL_NAME, "{}");
-    set_call(&c[3], "web", "web_search", "{\"query\":\"q\"}");
-    RunCmdReply *r = runcmd_plan(c, 4, 1);
+    set_call(&c[3], "web", "doc_search", "{\"query\":\"q\"}");
+    RunCmdReply *r = runcmd_plan(c, 4);
     ASSERT_NOT_NULL(r);
     AiToolResult res[4];
 
@@ -1531,7 +1525,7 @@ int test_runcmd_results_whole_reply(void)
     runcmd_reply_free(r);
 
     /* NO_SLOT: only calls with their own rows exist */
-    r = runcmd_plan(&c[2], 2, 1);
+    r = runcmd_plan(&c[2], 2);
     ASSERT_NOT_NULL(r);
     ASSERT_EQ(r->n_slot, 0);
     ASSERT_EQ(runcmd_build_results(r, NULL, RUNCMD_CAUSE_NO_SLOT, res), 2);
@@ -1586,31 +1580,6 @@ int test_runcmd_no_slot_does_not_relaunch(void)
     ASSERT_EQ(runcmd_cause_relaunches(RUNCMD_CAUSE_NO_SLOT), 0);
     ASSERT_EQ(runcmd_cause_relaunches(RUNCMD_CAUSE_DECIDED), 0);
     ASSERT_EQ(runcmd_cause_relaunches(RUNCMD_CAUSE_STOP), 0);
-    TEST_END();
-}
-
-int test_runcmd_results_fetch_off(void)
-{
-    TEST_BEGIN();
-    AiToolCall c[3];
-    set_call(&c[0], "run", RUNCMD_TOOL_NAME, "{\"command\":\"ls\"}");
-    set_call(&c[1], "f1", "web_fetch", "{\"url\":\"https://example.com\"}");
-    set_call(&c[2], "s1", "web_search", "{\"query\":\"q\"}");
-    RunCmdReply *off = runcmd_plan(c, 3, 0);
-    RunCmdReply *on = runcmd_plan(c, 3, 1);
-    ASSERT_NOT_NULL(off);
-    ASSERT_NOT_NULL(on);
-    AiToolResult res[3];
-    ASSERT_EQ(runcmd_build_results(off, NULL, RUNCMD_CAUSE_SET_FULL, res), 3);
-    ASSERT_STR_EQ(res[1].tool_note, tool_fetch_off_note());
-    ASSERT_EQ(res[1].is_error, 0);
-    ASSERT_STR_EQ(res[2].tool_note, NOTE_OTHER_TOOL);   /* only web_fetch is the fetch-off case */
-    ASSERT_EQ(res[2].is_error, 1);
-    ASSERT_EQ(runcmd_build_results(on, NULL, RUNCMD_CAUSE_SET_FULL, res), 3);
-    ASSERT_STR_EQ(res[1].tool_note, NOTE_OTHER_TOOL);
-    ASSERT_EQ(res[1].is_error, 1);
-    runcmd_reply_free(off);
-    runcmd_reply_free(on);
     TEST_END();
 }
 
@@ -2164,7 +2133,7 @@ int test_runcmd_age_results(void)
     char big[201], tiny[11];
     memset(big, 'o', 200); big[200] = '\0';
     memset(tiny, 't', 10); tiny[10] = '\0';
-    const char *names[3] = { RUNCMD_TOOL_NAME, "web_search", RUNCMD_TOOL_NAME };
+    const char *names[3] = { RUNCMD_TOOL_NAME, "doc_search", RUNCMD_TOOL_NAME };
     for (int round = 1; round <= 5; round++) {
         /* part 2 is a run_command part: short in round 1, notes-only in round 2, else long */
         const char *c2 = round == 1 ? tiny : round == 2 ? NULL : big;
@@ -2321,7 +2290,7 @@ int test_runcmd_body_bounded_over_rounds(void)
         set_call(&call, id, RUNCMD_TOOL_NAME, "{\"command\":\"journalctl\"}");
         ASSERT_EQ(agentic_add_assistant_tool_msg_ex(c, "", NULL, NULL, NULL, &call, 1, NULL), 0);
 
-        RunCmdReply *r = runcmd_plan(&call, 1, 1);
+        RunCmdReply *r = runcmd_plan(&call, 1);
         ASSERT_NOT_NULL(r);
         const ApprovalStatus st[1] = { APPROVE_COMPLETED };
         ApprovalQueue q;
@@ -2488,7 +2457,7 @@ int test_context_estimate_tool_less_unchanged(void)
 }
 
 /* One scenario of the meter against the body. calls per round: nrc run_command calls
- * of out_len bytes (cut in the middle when cut) and, when web, one web_search part of
+ * of out_len bytes (cut in the middle when cut) and, when web, one doc_search part of
  * 2000 bytes. Returns the worst ratio of the meter (tokens * 4) to the body over the
  * rounds, or a negative number when a body failed to build. */
 static double meter_vs_body(const char *provider, int rounds, int nrc, size_t out_len,
@@ -2528,7 +2497,7 @@ static double meter_vs_body(const char *provider, int rounds, int nrc, size_t ou
         if (web) {
             char id[48];
             snprintf(id, sizeof(id), "call_%d_w", round);
-            set_call(&calls[n], id, "web_search", "{\"query\":\"kernel oops\"}");
+            set_call(&calls[n], id, "doc_search", "{\"query\":\"kernel oops\"}");
             snprintf(res[n].tool_use_id, sizeof(res[n].tool_use_id), "%s", id);
             res[n].content = (char *)malloc(2001);
             memset(res[n].content, 's', 2000);
@@ -2558,7 +2527,7 @@ int test_context_meter_tracks_body_every_round(void)
     /* the meter counts the calls, ids, framing and JSON the body carries: within 10 % on every round */
     double w1 = meter_vs_body("anthropic", 20, 1, 16384, 1, 0);       /* one 16 KiB cut output a round */
     double w2 = meter_vs_body("openai", 20, 1, 16384, 1, 0);
-    double w3 = meter_vs_body("anthropic", 20, 3, 6000, 1, 1);        /* three commands and a web_search */
+    double w3 = meter_vs_body("anthropic", 20, 3, 6000, 1, 1);        /* three commands and a doc_search */
     double w4 = meter_vs_body("openai", 20, 3, 6000, 1, 1);
     double w5 = meter_vs_body("anthropic", 20, 2, 300, 0, 1);         /* small, uncut: the framing dominates */
     double w6 = meter_vs_body("openai", 20, 2, 300, 0, 1);
@@ -3541,12 +3510,12 @@ int test_runcmd_age_counts_command_rounds(void)
     char big[201];
     memset(big, 'o', 200); big[200] = '\0';
     add_one_round(c, 1, RUNCMD_TOOL_NAME, big, 0, 0, "ran");
-    add_one_round(c, 2, "web_search", "found", 0, 0, "");
+    add_one_round(c, 2, "doc_search", "found", 0, 0, "");
     add_one_round(c, 3, RUNCMD_TOOL_NAME, big, 0, 0, "ran");
-    add_one_round(c, 4, "web_search", "found", 0, 0, "");
+    add_one_round(c, 4, "doc_search", "found", 0, 0, "");
     add_one_round(c, 5, RUNCMD_TOOL_NAME, big, 0, 0, "ran");
-    add_one_round(c, 6, "web_search", "found", 0, 0, "");
-    add_one_round(c, 7, "web_search", "found", 0, 0, "");
+    add_one_round(c, 6, "doc_search", "found", 0, 0, "");
+    add_one_round(c, 7, "doc_search", "found", 0, 0, "");
     ASSERT_TRUE(ai_conv_tool_pairs_well_formed(c));
     ASSERT_EQ(runcmd_age_results(c), 1);               /* only the oldest of three command rounds */
     ASSERT_STR_EQ(c->messages[2].parts[0].content, RUNCMD_AGED_STUB);
@@ -3582,10 +3551,10 @@ int test_runcmd_estimate_follows_command_rounds(void)
     snprintf(stub, sizeof(stub), "%s", RUNCMD_AGED_STUB);
     for (int round = 1; round <= 7; round++) {
         int cmd = round <= 5 && round % 2 == 1;           /* command rounds 1, 3, 5; web 2, 4, 6, 7 */
-        add_one_round(a, round, cmd ? RUNCMD_TOOL_NAME : "web_search",
+        add_one_round(a, round, cmd ? RUNCMD_TOOL_NAME : "doc_search",
                       cmd ? big : "found", 0, 0, cmd ? "ran" : "");
         /* B: command rounds 1 and 3 already the stub */
-        add_one_round(b, round, cmd ? RUNCMD_TOOL_NAME : "web_search",
+        add_one_round(b, round, cmd ? RUNCMD_TOOL_NAME : "doc_search",
                       cmd ? (round < 5 ? stub : big) : "found", 0, 0, cmd ? "ran" : "");
     }
     ASSERT_EQ((int)runcmd_request_estimate(a, "anthropic", 0, 0),
@@ -3600,7 +3569,7 @@ int test_runcmd_estimate_follows_command_rounds(void)
     memset(bigger, 'o', 300); bigger[300] = '\0';
     for (int round = 1; round <= 7; round++) {
         int cmd = round <= 5 && round % 2 == 1;
-        add_one_round(c, round, cmd ? RUNCMD_TOOL_NAME : "web_search",
+        add_one_round(c, round, cmd ? RUNCMD_TOOL_NAME : "doc_search",
                       cmd ? (round == 5 ? bigger : big) : "found", 0, 0, cmd ? "ran" : "");
     }
     ASSERT_EQ((int)runcmd_request_estimate(c, "anthropic", 0, 0),
@@ -3620,7 +3589,7 @@ int test_runcmd_oom_results(void)
     AiToolCall calls[3];
     AiToolResult res[3];
     set_call(&calls[0], "call_a", RUNCMD_TOOL_NAME, "{\"command\":\"ls\"}");
-    set_call(&calls[1], "call_b", "web_search", "{\"query\":\"q\"}");
+    set_call(&calls[1], "call_b", "doc_search", "{\"query\":\"q\"}");
     set_call(&calls[2], "call_c", RUNCMD_TOOL_NAME, "{}");
     memset(res, 0x55, sizeof(res));                 /* every element is zeroed first */
     ASSERT_EQ(runcmd_oom_results(calls, 3, res), 3);
@@ -3698,7 +3667,7 @@ static int idless_round(const char *provider)
 
     /* plan from the stored calls: the ids are the stored ones */
     if (!runcmd_reply_has_call(turn->tool_calls, turn->n_tool_calls)) goto done;
-    r = runcmd_plan(turn->tool_calls, turn->n_tool_calls, 0);
+    r = runcmd_plan(turn->tool_calls, turn->n_tool_calls);
     if (!r || r->n_slot != 2 || strcmp(r->calls[0].tool_use_id, "call_1") != 0 ||
         strcmp(r->calls[1].tool_use_id, "call_2") != 0 ||
         strcmp(r->calls[0].command, "ls -la") != 0) goto done;
@@ -3968,7 +3937,7 @@ int test_runcmd_unqueued_rows(void)
     AiToolCall *c = calloc(17, sizeof(*c));
     ASSERT_NOT_NULL(c);
     for (int i = 0; i < 17; i++) set_cmd_call(&c[i], i);
-    RunCmdReply *r = runcmd_plan(c, 17, 1);
+    RunCmdReply *r = runcmd_plan(c, 17);
     ASSERT_NOT_NULL(r);
     char out[RUNCMD_ROW_TEXT_MAX];
 
@@ -4051,9 +4020,9 @@ int test_runcmd_quoted_row(void)
     TEST_END();
 }
 
-/* The one-time note: which providers are told web tools are not offered.
+/* The one-time note: which providers are told tools are not offered.
  * main told every provider without tools (gemini, custom, unknown) while
- * web search was configured; the branch must too, Custom with its own text. */
+ * tools were configured; the branch must too, Custom with its own text. */
 int test_provider_tools_note_table(void)
 {
     TEST_BEGIN();
@@ -4072,7 +4041,7 @@ int test_provider_tools_note_table(void)
         for (int m = 0; m < 3; m++)
             ASSERT_EQ(ai_provider_tools_note(t[i].p, m, 1), t[i].want[m]);
 
-    /* no web tools configured: never a note */
+    /* no tools configured: never a note */
     for (size_t i = 0; i < sizeof(t) / sizeof(t[0]); i++)
         for (int m = 0; m < 3; m++)
             ASSERT_EQ(ai_provider_tools_note(t[i].p, m, 0), 0);
@@ -4087,7 +4056,7 @@ int test_provider_tools_note_table(void)
     ASSERT_STR_EQ(ai_provider_tools_note_text(2),
         "[Note: a Custom endpoint gets tools only with Settings > Provider > Commands as tool calls set to On]");
     ASSERT_STR_EQ(ai_provider_tools_note_text(1),
-        "[Note: web search/fetch tools are offered to Anthropic, OpenAI, DeepSeek and Moonshot; Gemini gets them with Settings > Provider > Commands as tool calls set to On]");
+        "[Note: the assistant's tools are offered to Anthropic, OpenAI, DeepSeek and Moonshot; Gemini gets them with Settings > Provider > Commands as tool calls set to On]");
     TEST_END();
 }
 

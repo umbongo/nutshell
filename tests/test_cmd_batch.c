@@ -275,7 +275,7 @@ int test_cmd_batch_skips_tool_batches(void) {
     ASSERT_EQ(cmd_batch_is_tool(t), 1);
     ASSERT_EQ(cmd_batch_is_tool(c), 0);
     ASSERT_EQ(cmd_batch_is_tool(NULL), 0);
-    ASSERT_EQ(chat_approval_add_tool(&t->q, "web_fetch: https://a.test/", "u",
+    ASSERT_EQ(chat_approval_add_tool(&t->q, "doc_fetch: https://a.test/", "u",
                                      CMD_UNKNOWN), 0);
     ASSERT_EQ(chat_approval_add_session(&c->q, "ls -la", CMD_PLATFORM_LINUX, 0), 0);
     c->q.entries[0].status = APPROVE_PENDING;
@@ -446,7 +446,7 @@ static struct RunCmdReply *make_runcmd_reply(int n)
         snprintf(c[i].name, sizeof(c[i].name), "%s", RUNCMD_TOOL_NAME);
         snprintf(c[i].input_json, sizeof(c[i].input_json), "{\"command\":\"echo %d\"}", i);
     }
-    RunCmdReply *r = runcmd_plan(c, n, 1);
+    RunCmdReply *r = runcmd_plan(c, n);
     free(c);
     if (!r) return NULL;
     for (int i = 0; i < r->n_calls; i++) {

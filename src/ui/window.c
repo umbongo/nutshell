@@ -2885,10 +2885,6 @@ static void apply_settings_now(HWND parent, int ai_was_enabled) {
         ai_chat_set_theme(g_hwndAiChat,
                           g_config->settings.colour_scheme);
         ai_chat_update_tools(g_hwndAiChat,
-                             g_config->settings.ai_search_provider,
-                             g_config->settings.ai_search_url,
-                             g_config->settings.ai_max_search_results,
-                             g_config->settings.ai_web_fetch_enabled,
                              g_config->settings.ai_settings_tool_enabled);
         ai_chat_set_context_lines(g_hwndAiChat,
                                   g_config->settings.ai_max_context_lines);
@@ -3101,10 +3097,6 @@ static HWND create_ai_chat(HWND parent)
         };
         ai_chat_set_settings_host(hwnd, &k_settings_host);
         ai_chat_update_tools(hwnd,
-                             g_config->settings.ai_search_provider,
-                             g_config->settings.ai_search_url,
-                             g_config->settings.ai_max_search_results,
-                             g_config->settings.ai_web_fetch_enabled,
                              g_config->settings.ai_settings_tool_enabled);
         ai_chat_set_markdown(hwnd, g_config->settings.markdown_render_enabled);
         ai_chat_set_context_lines(hwnd, g_config->settings.ai_max_context_lines);

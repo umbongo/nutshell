@@ -40,7 +40,7 @@ static void build_overflow_conv(AiConversation *c)
     ai_conv_add(c, AI_ROLE_ASSISTANT, "hi");
     c->messages[2].tool_calls = calloc(1, sizeof(AiToolCall));
     c->messages[2].n_tool_calls = 1;
-    strcpy(c->messages[2].tool_calls[0].name, "web_search");
+    strcpy(c->messages[2].tool_calls[0].name, "doc_search");
 }
 
 /* ---- ai_conv_take ------------------------------------------------------ */
@@ -229,7 +229,7 @@ int test_ai_conv_take_repeated_switch_then_send(void)
                   ai_msg_content(&panel->messages[0]));
     ASSERT_STR_EQ(stream->messages[1].attachment->base64_url,
                   panel->messages[1].attachment->base64_url);
-    ASSERT_STR_EQ(stream->messages[2].tool_calls[0].name, "web_search");
+    ASSERT_STR_EQ(stream->messages[2].tool_calls[0].name, "doc_search");
 
     /* Everything frees independently. */
     ai_conv_reset(stream);
@@ -321,12 +321,12 @@ int test_ai_conv_keep_tool_turns_settings_only(void)
     TEST_END();
 }
 
-int test_ai_conv_keep_tool_turns_drops_web(void)
+int test_ai_conv_keep_tool_turns_drops_others(void)
 {
     TEST_BEGIN();
     AiConversation shown, reply;
     start_reply(&shown, &reply);
-    add_round(&reply, "Reading.", "web_fetch", "w1", "a long page");
+    add_round(&reply, "Reading.", "doc_fetch", "w1", "a long page");
     add_round(&reply, "Changing it.", "change_settings", "c1", "applied");
     ASSERT_EQ(ai_conv_add(&reply, AI_ROLE_ASSISTANT, "Done."), 0);
 
@@ -352,7 +352,7 @@ int test_ai_conv_keep_tool_turns_nothing_to_keep(void)
     int all = 1;
     ASSERT_EQ(ai_conv_keep_tool_turns(&shown, &reply, "change_settings", &all), 0);
     ASSERT_EQ(all, 0);
-    add_round(&reply, "", "web_fetch", "w1", "page");
+    add_round(&reply, "", "doc_fetch", "w1", "page");
     ASSERT_EQ(ai_conv_add(&reply, AI_ROLE_ASSISTANT, "Done."), 0);
     ASSERT_EQ(ai_conv_keep_tool_turns(&shown, &reply, "change_settings", &all), 0);
     ASSERT_EQ(shown.msg_count, 2);
@@ -707,91 +707,33 @@ int test_ai_stream_copy_tools_rebinds_context(void)
     TEST_BEGIN();
     AiToolRegistry reg;
     ai_tools_init(&reg);
-    WebSearchContext search;
-    WebFetchContext fetch;
-    memset(&search, 0, sizeof(search));
-    memset(&fetch, 0, sizeof(fetch));
-    strcpy(search.search_provider, "duckduckgo-api");
-    fetch.timeout_ms = 1234;
+    DebugLogToolContext debug;
+    memset(&debug, 0, sizeof(debug));
     AiToolDef def;
     memset(&def, 0, sizeof(def));
-    strcpy(def.name, "web_search");
+    strcpy(def.name, "demo_alpha");
     def.execute = dummy_exec;
-    def.tool_data = &search;
+    def.tool_data = &debug;
     ai_tools_register(&reg, &def);
-    strcpy(def.name, "web_fetch");
-    def.tool_data = &fetch;
+    static int other;
+    strcpy(def.name, "demo_beta");
+    def.tool_data = &other;
     ai_tools_register(&reg, &def);
 
     AiStream *s = ai_stream_new();
-    ai_stream_copy_tools(s, &reg, 7u, &search, &fetch, NULL, NULL);
+    ai_stream_copy_tools(s, &reg, 7u, &debug, NULL);
     ASSERT_EQ(s->tools.count, 2);
     ASSERT_EQ(s->tools_gen, 7u);
-    ASSERT_TRUE(s->tools.tools[0].tool_data == &s->search);
-    ASSERT_TRUE(s->tools.tools[1].tool_data == &s->fetch);
-    ASSERT_STR_EQ(s->search.search_provider, "duckduckgo-api");
-    ASSERT_EQ(s->fetch.timeout_ms, 1234);
+    ASSERT_TRUE(s->tools.tools[0].tool_data == &s->debug_log);
+    ASSERT_TRUE(s->tools.tools[1].tool_data == &other);   /* static data: kept as it is */
 
     /* A settings change after launch does not reach the running stream. */
-    strcpy(search.search_provider, "custom");
+    debug.calls = 5;
     reg.count = 0;
-    ASSERT_STR_EQ(s->search.search_provider, "duckduckgo-api");
+    ASSERT_EQ(s->debug_log.calls, 0);
     ASSERT_EQ(s->tools.count, 2);
 
     ai_stream_discard(s);
-    TEST_END();
-}
-
-/* web_fetch is a stream's to run only while Permit Web Fetch is on: never
- * when the registry lacks it, and no longer once it is turned off mid-reply.
- * The other tools are untouched, and so is a stream started later. */
-int test_ai_stream_web_fetch_needs_its_setting(void)
-{
-    TEST_BEGIN();
-    AiToolRegistry off, on;
-    AiToolDef def;
-    memset(&def, 0, sizeof(def));
-    def.execute = dummy_exec;
-    ai_tools_init(&off);
-    strcpy(def.name, "web_search");
-    ai_tools_register(&off, &def);
-    on = off;
-    strcpy(def.name, "web_fetch");
-    ai_tools_register(&on, &def);
-
-    AiStream *never = ai_stream_new(), *a = ai_stream_new(), *b = ai_stream_new();
-    ASSERT_TRUE(never && a && b);
-    ai_stream_copy_tools(never, &off, 1u, NULL, NULL, NULL, NULL);
-    ai_stream_copy_tools(a, &on, 2u, NULL, NULL, NULL, NULL);
-    ai_stream_copy_tools(b, &on, 2u, NULL, NULL, NULL, NULL);
-    ASSERT_EQ(ai_stream_has_tool(never, "web_fetch"), 0);
-    ASSERT_EQ(ai_stream_has_tool(never, "web_search"), 1);
-    ASSERT_EQ(ai_stream_has_tool(a, "web_fetch"), 1);
-    ASSERT_EQ(ai_stream_has_tool(a, "no_such_tool"), 0);
-    ASSERT_EQ(ai_stream_has_tool(NULL, "web_fetch"), 0);
-    ASSERT_EQ(ai_stream_has_tool(a, NULL), 0);
-
-    AiStreamTable t;
-    ai_stream_table_init(&t);
-    int o1, o2;
-    ASSERT_EQ(ai_stream_table_add(&t, a, &o1), 0);
-    ASSERT_EQ(ai_stream_table_add(&t, b, &o2), 0);
-    ai_stream_table_revoke_fetch(&t);
-    ai_stream_table_revoke_fetch(NULL);
-    ASSERT_EQ(ai_stream_has_tool(a, "web_fetch"), 0);     /* every running reply */
-    ASSERT_EQ(ai_stream_has_tool(b, "web_fetch"), 0);
-    ASSERT_EQ(ai_stream_has_tool(a, "web_search"), 1);    /* nothing else */
-
-    AiStream *later = ai_stream_new();
-    ASSERT_NOT_NULL(later);
-    ai_stream_copy_tools(later, &on, 3u, NULL, NULL, NULL, NULL);
-    ASSERT_EQ(ai_stream_has_tool(later, "web_fetch"), 1);
-
-    ai_stream_release(a);      /* the threads' references */
-    ai_stream_release(b);
-    ai_stream_table_abort_all(&t);
-    ai_stream_discard(later);
-    ai_stream_discard(never);
     TEST_END();
 }
 
@@ -810,7 +752,7 @@ int test_ai_stream_copy_tools_settings(void)
     ASSERT_NOT_NULL(s);
     if (s) {
         ASSERT_EQ(ai_stream_settings_done(s), 0);
-        ai_stream_copy_tools(s, &reg, 2u, NULL, NULL, NULL, &panel_snap);
+        ai_stream_copy_tools(s, &reg, 2u, NULL, &panel_snap);
         const AiToolDef *g = ai_tools_find(&s->tools, AIS_TOOL_GET);
         ASSERT_NOT_NULL(g);
         ASSERT_TRUE(g && g->tool_data == &s->settings_snap);
@@ -830,7 +772,7 @@ int test_ai_stream_copy_tools_settings(void)
     AiStream *s2 = ai_stream_new();
     ASSERT_NOT_NULL(s2);
     if (s2) {
-        ai_stream_copy_tools(s2, &reg, 2u, NULL, NULL, NULL, NULL);
+        ai_stream_copy_tools(s2, &reg, 2u, NULL, NULL);
         const AiToolDef *g = ai_tools_find(&s2->tools, AIS_TOOL_GET);
         ASSERT_TRUE(g && g->tool_data == &panel_snap);
         ai_stream_discard(s2);

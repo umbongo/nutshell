@@ -348,7 +348,7 @@ in that folder; the key stays encrypted for this machine, and the provider and
 model saved there are used too) —
 `ai_panel_opens_without_key` and `ai_auto_approve_critical_asks_first` are not among them; they need no key, only `ai_enabled` true (the AI assistant is off in a default config, and `$AiSettings` for the key-gated cases carries it too). `launch_ai_off_no_ai_items` (unrun on automaton, no pwsh) checks the opposite: with `ai_enabled` false the View menu has no AI Assist (2020) or Undock AI Assist (2022), File no Save AI Chat... (2007), a posted 2020 and Ctrl+Shift+Space open no `Nutshell_AIChat`. The `--ui-demo` cases need nothing: the demo overrides the gate. Provider and
 model default to Moonshot / `kimi-k3`, are taken from `.ai_config` when it is the
-key's source, and can be changed with `-AiProvider` and `-AiModel` (which win). 30 lines of terminal context, no web tools. A full run of the five
+key's source, and can be changed with `-AiProvider` and `-AiModel` (which win). 30 lines of terminal context. A full run of the five
 key-gated cases makes about nine model calls: `ai_panel_docks_with_key` sends
 none; the other four each send one or two prompts, plus one dispatcher
 follow-up call for every command batch that actually finishes running
@@ -373,7 +373,7 @@ desktop needed. One line each (see `NutshellIT.psm1` for full doc comments):
 | `Select-NutshellListItem -Control -Index` / `Get-NutshellListItems -Control` | `LB_SETCURSEL` + `LBN_SELCHANGE` / `LB_GETCOUNT`+`LB_GETTEXT` |
 | `Close-NutshellDialog -Dialog [-Button OK\|Cancel\|Yes\|No]` | clicks the standard-id button (`IDOK`=1/`IDCANCEL`=2/`IDYES`=6/`IDNO`=7 — every Nutshell dialog and MessageBox uses these), falling back to a caption-matched `Button` child if the id isn't present |
 | `Open-NutshellSessionManager -Session` | File › New Session, waits for the dialog |
-| `Open-NutshellSettings -Session [-Page]` / `Select-NutshellSettingsPage -Dialog -Page` | Edit › Settings, optionally selecting a nav page by name (`Appearance`, `Terminal`, `Logging`, `SSH`, `Startup`, `Provider`, `Behaviour`, `Voice`, `Web access`, `Debugging`, `About`) |
+| `Open-NutshellSettings -Session [-Page]` / `Select-NutshellSettingsPage -Dialog -Page` | Edit › Settings, optionally selecting a nav page by name (`Appearance`, `Terminal`, `Logging`, `SSH`, `Startup`, `Provider`, `Behaviour`, `Voice`, `Debugging`, `About`) |
 | `Get-NutshellWindowText -Hwnd` / `Get-NutshellChildWindows -Hwnd` | debugging: a window's text / every descendant as `hwnd`⇥`ctrlId`⇥`class`⇥`text` |
 | `Get-NutshellPixel -Path -X -Y` / `Test-NutshellPixelNear -Path -X -Y -Rgb -Tolerance` | read/compare a pixel in a saved capture |
 | `Get-NutshellThemeColor -Name -Token` | parses `src/core/ui_theme.c`'s per-theme initialisers for one of `bg_primary`, `bg_secondary`, `accent`, `text_main`, `text_dim`, `border`, `terminal_fg`, `terminal_bg`, `success`, `warning`, `danger`, `info`, `link` |

@@ -305,8 +305,6 @@ int test_ais_decide_direction(void)
     AiSettingValue lo = vi(100), hi = vi(5000);
     ASSERT_EQ(tier("ai_max_context_lines", &lo, &hi), AIS_TIER_C);
     ASSERT_EQ(tier("ai_max_context_lines", &hi, &lo), AIS_TIER_A);
-    ASSERT_EQ(tier("ai_web_fetch_enabled", &off, &on), AIS_TIER_C);
-    ASSERT_EQ(tier("ai_web_fetch_enabled", &on, &off), AIS_TIER_A);
     ASSERT_EQ(tier("paste_confirm", &on, &off), AIS_TIER_C);
     ASSERT_EQ(tier("paste_confirm", &off, &on), AIS_TIER_B);
     /* Idle timeout: 0 (never) is always a card; any number stays B. */
@@ -323,16 +321,6 @@ int test_ais_decide_direction(void)
                   AIS_ASK_WIDENS);
         ASSERT_NOT_NULL(why);
     }
-    AiSettingValue none = venum("ai_search_provider", "none");
-    AiSettingValue api = venum("ai_search_provider", "duckduckgo-api");
-    AiSettingValue html = venum("ai_search_provider", "duckduckgo-html");
-    AiSettingValue custom = vi(-1);
-    snprintf(custom.s, sizeof custom.s, "custom");
-    ASSERT_EQ(tier("ai_search_provider", &none, &api), AIS_TIER_C);
-    ASSERT_EQ(tier("ai_search_provider", &api, &html), AIS_TIER_B);
-    ASSERT_EQ(tier("ai_search_provider", &html, &api), AIS_TIER_B);
-    ASSERT_EQ(tier("ai_search_provider", &api, &none), AIS_TIER_A);
-    ASSERT_EQ(tier("ai_search_provider", &custom, &api), AIS_TIER_C);
     ASSERT_EQ(tier("auto_connect", &off, &on), AIS_TIER_C);
     ASSERT_EQ(tier("auto_connect", &on, &off), AIS_TIER_A);
     AiSettingValue s1 = vs("prod"), s2 = vs("dev");
@@ -694,28 +682,6 @@ int test_ais_parse_int_range_before_cast(void)
     ASSERT_EQ(ai_settings_parse("{\"changes\":[{\"key\":\"scrollback_lines\",\"value\":2000.0}]}", &r, err, sizeof err), 0);
     ASSERT_EQ(r.items[0].invalid, 0);
     ASSERT_EQ(r.items[0].value.i, 2000);
-    TEST_END();
-}
-
-int test_ais_tier_search_from_custom(void)
-{
-    TEST_BEGIN();
-    const AiSettingEntry *e = ai_settings_find("ai_search_provider");
-    AiSettingValue custom, api, html, none;
-    Settings s;
-    config_default_settings(&s);
-    snprintf(s.ai_search_provider, sizeof s.ai_search_provider, "custom");
-    ai_settings_get(e, &s, &custom);
-    api = venum("ai_search_provider", "duckduckgo-api");
-    html = venum("ai_search_provider", "duckduckgo-html");
-    none = venum("ai_search_provider", "none");
-    /* only a move between the two built-ins is B; from a custom provider it is C */
-    ASSERT_EQ(ai_settings_tier_for(e, &api, &html), AIS_TIER_B);
-    ASSERT_EQ(ai_settings_tier_for(e, &html, &api), AIS_TIER_B);
-    ASSERT_EQ(ai_settings_tier_for(e, &custom, &api), AIS_TIER_C);
-    ASSERT_EQ(ai_settings_tier_for(e, &custom, &html), AIS_TIER_C);
-    ASSERT_EQ(ai_settings_tier_for(e, &custom, &none), AIS_TIER_A);
-    ASSERT_EQ(ai_settings_tier_for(e, &none, &api), AIS_TIER_C);
     TEST_END();
 }
 

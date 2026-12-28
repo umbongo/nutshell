@@ -713,7 +713,7 @@ function New-NutshellTestEnv {
     # nothing to add and shows no "Welcome" notice (the upgrade notice lists
     # every missing key). A key added to that table needs a line here. Values
     # are config_new_default()'s, except those a case relies on (no paste
-    # delay, no web search, log_dir in the scratch folder).
+    # delay, log_dir in the scratch folder).
     $s = @{
         font = "Consolas"; ai_font = "Consolas"; font_size = 10
         scrollback_lines = 10000; paste_delay_ms = 0
@@ -730,8 +730,6 @@ function New-NutshellTestEnv {
         ai_provider = "anthropic"; ai_enabled = $false
         ai_custom_url = ""; ai_custom_model = ""
         ai_api_key = ""; ai_system_notes = ""
-        ai_search_provider = "none"; ai_search_url = ""; ai_max_search_results = 7
-        ai_web_fetch_enabled = $false
         ai_runcmd_mode = "automatic"; ai_thinking_mode = "auto"; ai_fullscreen_typing = $true; ai_save_reasoning = "ask"
         ssh_user_idle_timeout_mins = 0
         markdown_render_enabled = $true; ai_max_context_lines = 1000
@@ -1601,9 +1599,9 @@ function Open-NutshellSessionManager {
 
 function Select-NutshellSettingsPage {
     <# Select a page in the Settings nav listbox (IDC_SETTINGS_NAV) by its
-       exact display name -- one of the eleven selectable entries in
+       exact display name -- one of the ten selectable entries in
        src/core/settings_layout.c's NAV_TABLE: Appearance, Terminal, Logging,
-       SSH, Startup, Provider, Behaviour, Voice, "Web access", Debugging, About
+       SSH, Startup, Provider, Behaviour, Voice, Debugging, About
        (the other four NAV_TABLE rows are non-selectable group headers: General,
        Connection, AI assistant, Help). #>
     param([Parameter(Mandatory)] $Dialog, [Parameter(Mandatory)] [string] $Page)

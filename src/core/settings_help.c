@@ -238,7 +238,7 @@ static const SettingsHelp k_help[SH_COUNT] = {
       "gemini, moonshot, deepseek, or custom for any OpenAI-compatible "
       "endpoint given in Base URL. Changing it clears Model; pick or "
       "type one again, or leave Model empty for the provider's default. "
-      "Tool calls (web search, web fetch, the debug log) work with "
+      "Tool calls (the debug log, changing settings) work with "
       "anthropic, openai, deepseek and moonshot; gemini and custom get "
       "them only with Commands as tool calls set to On.\nDefault: anthropic.",
       "anthropic",
@@ -297,10 +297,10 @@ static const SettingsHelp k_help[SH_COUNT] = {
       "Commands as tool calls:\n\nHow the assistant runs terminal "
       "commands. On: through its run_command tool, each call an ordinary "
       "command card; for custom it also tells Nutshell the endpoint "
-      "accepts the OpenAI \"tools\" field, so web search, web fetch and "
-      "the debug log come with it, and a server that silently ignores "
+      "accepts the OpenAI \"tools\" field, so the debug log and changing "
+      "settings come with it, and a server that silently ignores "
       "tools then leaves the assistant unable to run anything. Off: "
-      "[EXEC] markers; web tools stay as they are. Automatic: On for "
+      "[EXEC] markers; other tools stay as they are. Automatic: On for "
       "anthropic, openai and moonshot; Off for deepseek, gemini and "
       "custom, whose tool calls are not yet verified against the live "
       "services. Turn it Off if requests start failing with an error "
@@ -391,7 +391,7 @@ static const SettingsHelp k_help[SH_COUNT] = {
       "and shown as held; commands at or below it ask you first, unless "
       "Auto-approve is on. This is only where a new session starts: the "
       "AI panel's status line changes it for one session. It never holds "
-      "a tool call; web_fetch and web_search are governed by Auto-approve.\nDefault: Read.",
+      "a change the assistant makes to Nutshell's settings.\nDefault: Read.",
       "Read",
       0, 0, 0u),
     E(SH_AI_POLICY_AUTO, SETTINGS_PAGE_AI_BEHAVIOUR, SH_KIND_SETTING,
@@ -402,7 +402,7 @@ static const SettingsHelp k_help[SH_COUNT] = {
       "Allowed at Critical, Save asks you to confirm. Even when it is "
       "on, a background tab always asks, and after 3 automatic rounds in "
       "a row the next batch waits for you. With Allowed at Unknown or "
-      "above it also lets web_fetch and web_search run without a card, up to the "
+      "above it also lets some settings changes run without a card, up to the "
       "Automatic tool rounds limit.\nDefault: off.",
       "off",
       0, 0, 0u),
@@ -423,8 +423,8 @@ static const SettingsHelp k_help[SH_COUNT] = {
       "Automatic tool rounds:",
       NULL,
       "Automatic tool rounds:\n\nHow many rounds in a row the assistant "
-      "may run a tool that would otherwise ask (web_fetch and web_search) without "
-      "asking, while Auto-approve covers it, from 1 to 20. When the "
+      "may change settings under Auto-approve before a card asks "
+      "again, from 1 to 20. When the "
       "count is reached, the next such call waits on a card under "
       "\"[Auto-approve paused after N automatic tool rounds]\", for as "
       "long as Approval timeout allows. Typing a message or "
@@ -818,60 +818,6 @@ static const SettingsHelp k_help[SH_COUNT] = {
       NULL,
       0, 0, 0u),
 
-    /* AI_WEB */
-    E(SH_AI_WEB_FETCH, SETTINGS_PAGE_AI_WEB, SH_KIND_SETTING,
-      "Permit Web Fetch",
-      NULL,
-      "Permit Web Fetch\n\nGives the assistant the web_fetch tool, which "
-      "downloads an http or https page it names. The address can carry "
-      "text from your session to any site, so each fetch asks on a card "
-      "unless Auto-approve is on at Unknown or above; a background tab, "
-      "and the call after the Automatic tool rounds limit, ask anyway. "
-      "It refuses 127.0.0.0/8, 10.0.0.0/8, 172.16.0.0/12, "
-      "192.168.0.0/16, 169.254.0.0/16, 0.0.0.0/8, ::1, ::, fc00::/7, "
-      "fe80::/10 and IPv4 forms of those in IPv6; 100.64.0.0/10 and "
-      "multicast are not refused. Turning it off also stops any further "
-      "fetch in a reply already running.\nDefault: off.",
-      "off",
-      0, 0, 0u),
-    E(SH_AI_SEARCH, SETTINGS_PAGE_AI_WEB, SH_KIND_SETTING,
-      "Search Engine:",
-      NULL,
-      "Search Engine:\n\nThe search service behind the assistant's "
-      "web_search tool: None, DuckDuckGo (API), DuckDuckGo (HTML) or "
-      "Custom. None removes the tool, so the assistant cannot search. "
-      "DuckDuckGo (API) falls back to the HTML page when it finds "
-      "nothing. A search asks first, like web_fetch, on a card that "
-      "shows the query and where it goes. Gemini and custom providers get tools only with "
-      "Commands as tool calls set to On; without it this has no effect "
-      "with them.\nDefault: DuckDuckGo (API).",
-      "DuckDuckGo (API)",
-      0, 0, 0u),
-    E(SH_AI_SEARCH_URL, SETTINGS_PAGE_AI_WEB, SH_KIND_SETTING,
-      "Search URL:",
-      NULL,
-      "Search URL:\n\nYour own search endpoint, used when Search Engine is "
-      "Custom and shown only then. Nutshell adds the search words as q= "
-      "(after ?, or after & when the address already has a ?) and "
-      "encodes special characters. An address with # is not accepted, "
-      "and spaces are not allowed in it. The reply is read as DuckDuckGo "
-      "API JSON; with no results, the search is retried on DuckDuckGo's "
-      "HTML page. Left empty with Custom chosen, searches go to "
-      "DuckDuckGo (API); either way the query can reach "
-      "DuckDuckGo.\nDefault: empty.",
-      "empty",
-      0, 0, 0u),
-    E(SH_AI_MAX_RESULTS, SETTINGS_PAGE_AI_WEB, SH_KIND_SETTING,
-      "Max Results:",
-      NULL,
-      "Max Results:\n\nHow many search results the web_search tool gives "
-      "the assistant for each query, from 1 to 20. More results give it "
-      "more to choose from, but every result is added to the "
-      "conversation and sent with each later message. A number outside 1 "
-      "to 20 is not saved.\nDefault: 7.",
-      "7",
-      1, 20, SH_F_KEEP_OUT_OF_RANGE),
-
     /* DEBUG */
     E(SH_DBG_ENABLE, SETTINGS_PAGE_DEBUG, SH_KIND_SETTING,
       "Enable debugging",
@@ -1085,7 +1031,7 @@ static const char *const k_short[SH_COUNT] = {
     [SH_AI_POLICY_ALLOWED] = "Commands above this level are blocked and shown as held",
     [SH_AI_POLICY_AUTO] = "Commands up to Allowed run unasked; background tabs still ask",
     [SH_AI_TOOL_TIMEOUT] = "15 to 3,600 seconds; 0 waits until you answer",
-    [SH_AI_TOOL_ROUNDS] = "1 to 20 auto-approved fetches or searches in a row; a message resets",
+    [SH_AI_TOOL_ROUNDS] = "1 to 20 auto-approved settings changes in a row; a message resets",
     [SH_AI_SETTINGS_TOOL] = "Changes that let it do more always ask you first",
     [SH_VOICE_ENABLE] = "Records only when you start it",
     [SH_VOICE_STT_URL] = "Such as https://host/v1",
@@ -1095,10 +1041,6 @@ static const char *const k_short[SH_COUNT] = {
     [SH_VOICE_MIC_DELAY] = "0 to 400 ms",
     [SH_VOICE_TTS_URL] = "Such as https://host/v1",
     [SH_VOICE_TTS_BASE] = "Change it for a region or proxy",
-    [SH_AI_WEB_FETCH] = "Can send session text to any site; asks unless Auto-approve allows it",
-    [SH_AI_SEARCH] = "None removes the web_search tool",
-    [SH_AI_SEARCH_URL] = "The search words are added as q=; the query can still reach DuckDuckGo",
-    [SH_AI_MAX_RESULTS] = "1 to 20 results per query; each is added to the conversation",
     [SH_DBG_ENABLE] = "Writes a detailed log; unticked, only errors and warnings are written",
     [SH_DBG_LEVEL_RENDER] = "Use Trace for a display fault such as text that does not redraw",
     [SH_DBG_LEVEL_TERM] = "Use Trace with Include terminal content when output looks wrong",

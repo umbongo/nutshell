@@ -2,7 +2,7 @@
 
 # Nutshell SSH
 
-**Version**: v1.3.55 \
+**Version**: v1.3.56 \
 **Author**: Thomas Sulkiewicz
 
 ## Overview
@@ -204,7 +204,7 @@ The window opens at 880 x 590 and is resizable down to a minimum that still show
 |-------|-------|
 | **General** | Appearance, Terminal, Logging |
 | **Connection** | SSH, Startup |
-| **AI assistant** | Provider, Behaviour, Voice, Web access |
+| **AI assistant** | Provider, Behaviour, Voice |
 | **Help** | Debugging, About |
 
 #### General > Appearance
@@ -264,15 +264,9 @@ There is no on/off switch here. Start or stop logging for one tab with **File > 
 - **Thinking display** — how the Thinking row of a reply shows the model's reasoning: Automatic (default; the last 25 lines while a reply streams, collapsed once it has finished), Always collapsed, Always compact (the last four lines), Always extended (the last 25 lines) or Always open (all of it). Clicking a Thinking row in the chat cycles the same choice and saves it; Automatic is the reset; see [Thought Process](#thought-process)
 - **Render AI markdown** — format AI replies as markdown; turn off to see raw text. Headings, list/blockquote markers, and table header text pick up the theme's link hue, and code (inline and fenced) picks up the theme's info hue, so the structure of a reply reads at a glance
 - **Approval timeout** — how long a tool approval card waits before it expires: 15 to 3,600 seconds, 0 to wait until you answer (default: 60). See [Tool Calls](#tool-calls)
-- **Automatic tool rounds** — how many rounds in a row a tool call may run without asking while Auto-approve covers it, 1 to 20 (default: 3). See [Tool Calls](#tool-calls)
+- **Automatic tool rounds** — how many rounds in a row the AI may change settings under Auto-approve before a card asks again, 1 to 20 (default: 3). See [Tool Calls](#tool-calls)
 - **Allowed** — the highest level a new session may run: Read / Unknown / Write / Critical (default: Read). Commands above it are blocked outright and show as held; commands at or below it ask first unless Auto-approve is on.
 - **Auto-approve by default** — start new sessions with Auto-approve on, so commands up to **Allowed** run without asking (default: off). With **Allowed** at Critical, Save asks you to confirm. The AI panel's status line changes both per session.
-
-#### AI assistant > Web access
-- **Permit web fetch** — allow the AI to fetch arbitrary URLs as a tool call (default: off). Whether a fetch asks first depends on Auto-approve (see [Tool Calls](#tool-calls)). With it off the AI is not offered the tool; turning it off also stops any further fetch in a reply that is already running, even one waiting on its card. If the AI calls `web_fetch` anyway, no card appears, a status row under the reply says "web_fetch is off: turn on Permit Web Fetch in Settings > AI assistant > Web access to allow it", and the AI is told the call was not run
-- **Search engine** — None, DuckDuckGo (API) (default), DuckDuckGo (HTML), or Custom
-- **Search URL** — shown only for the Custom search engine
-- **Max results** — search results returned to the AI per query (1 to 20; default: 7)
 
 ### AI Chat Assistant
 
@@ -325,13 +319,13 @@ With **Auto-approve** on, rows at or below the level are approved and start runn
 
 #### Tool Calls
 
-Tools work with Anthropic, OpenAI, DeepSeek and Moonshot (Kimi); the gate below applies to every provider that has them. Gemini and a Custom endpoint get tools (the web tools included) only with **Commands as tool calls** set to On, see [Commands as Tool Calls](#commands-as-tool-calls). Moonshot requests carry an output limit of 16384 tokens (half the context window for the small moonshot-v1-8k and -32k), and Kimi's reasoning travels back with its tool calls as its thinking models require. If a provider ends a reply at its output limit, the thread shows "reply cut off at the provider's output limit".
+Tools work with Anthropic, OpenAI, DeepSeek and Moonshot (Kimi); the gate below applies to every provider that has them. Gemini and a Custom endpoint get tools only with **Commands as tool calls** set to On, see [Commands as Tool Calls](#commands-as-tool-calls). Moonshot requests carry an output limit of 16384 tokens (half the context window for the small moonshot-v1-8k and -32k), and Kimi's reasoning travels back with its tool calls as its thinking models require. If a provider ends a reply at its output limit, the thread shows "reply cut off at the provider's output limit".
 
-`read_debug_log` runs as it always has. `web_fetch` and `web_search` ask first: the call lands in a one-row approval card (`web_fetch: <address>` or `web_search: <query>`, tagged **UNKNOWN**) headed "1 tool call", with **Deny all** and **Run 1 selected**, and the AI waits for your answer. A search card's **Details** show the query and the host it is sent to (the search service, or your custom Search URL's host), with a "Not encrypted" line when that URL is a remote `http://` one.
+The tools are `read_debug_log` (while debugging is on), `get_settings` and `change_settings` (see [Changing settings](#changing-settings)) and `run_command` (see [Commands as Tool Calls](#commands-as-tool-calls)). The first two only read and run at once. A settings change may ask first, on a card with **Don't apply** and **Apply**, and the AI waits for your answer.
 
-- **Auto-approve** — with Auto-approve on at **Unknown** or above, a fetch or search in the tab you are looking at runs without asking, until the automatic-tool-round cap below; one from a background tab always asks. With Auto-approve off, or on at **Read**, it asks. The **Allowed** ceiling never holds or blocks a tool call. After N automatic tool rounds in a row (Settings > AI assistant > Behaviour, **Automatic tool rounds**, default 3, 1–20) the next one asks again, under the row "[Auto-approve paused after N automatic tool rounds]"; a typed message or a click on **Run 1 selected** resets the count
-- **The row** — shows the address without its query string (a trailing `?…` marks one that was dropped); the row replaces every non-ASCII character with �, so nothing invisible reaches it; **Details** shows the full address minus any `user:password@` part, with every non-ASCII character escaped (`\u200B`, `\U000E0041`) and control characters shown as `\x1B`, and a very long address cut with `…`
-- **Redirects** — a fetch you approved on a card does not follow a redirect to another host: it returns "redirect to another host refused; ask again with the new URL"
+There is no web search or web fetch tool. When a task needs something from the internet, the AI writes a terminal command for it (`curl`, or `Invoke-WebRequest` in PowerShell). It is an ordinary command: it is classified, shows on a command card and follows **Allowed** and **Auto-approve** like any other.
+
+- **Auto-approve** — with Auto-approve on at **Unknown** or above, a settings change that does not let the AI do more, in the tab you are looking at, runs without asking, until the automatic-tool-round cap below; one from a background tab always asks. With Auto-approve off, or on at **Read**, it asks. The **Allowed** ceiling never holds or blocks a tool call. After N automatic tool rounds in a row (Settings > AI assistant > Behaviour, **Automatic tool rounds**, default 3, 1–20) the next one asks again, under the row "[Auto-approve paused after N automatic tool rounds]"; a typed message or a click on **Apply** resets the count
 - **Waiting** — Stop, Retry and closing the tab release a waiting call. A card expires after the **Approval timeout** (default 60 s, 0 = never, **Settings > AI assistant > Behaviour**, 15 to 3600 s), then reads "expired, not run". A change applies to cards shown after you Save; a card already waiting keeps its timeout
 
 #### Changing settings
@@ -339,16 +333,16 @@ Tools work with Anthropic, OpenAI, DeepSeek and Moonshot (Kimi); the gate below 
 With **Let the AI change settings** on (Settings > AI assistant > Behaviour), the AI can read your settings and change them when you ask ("make the font bigger", "switch to the light theme"). It never sees a key or a password.
 
 - **Look and feel** — font, colours and the like change at once and are saved, and a row under the reply says what changed, with an **Undo** button. Other changes follow the tool approval rules above and may ask
-- **Anything that lets the AI do more asks first** — a card headed "settings change" with **Don't apply** and **Apply**, in the warning colour. That covers the approval level, Auto-approve (the default and this session's), the AI model, turning on web access or logging, voice and who reads replies aloud, and auto-connect: turning auto-connect on always asks, and so does choosing which session it connects
+- **Anything that lets the AI do more asks first** — a card headed "settings change" with **Don't apply** and **Apply**, in the warning colour. That covers the approval level, Auto-approve (the default and this session's), the AI model, turning on logging, voice and who reads replies aloud, and auto-connect: turning auto-connect on always asks, and so does choosing which session it connects
 - **Undo** puts each setting back, once, only if it still holds the value the AI set; a setting you changed since is left alone and named. An Undo that would let the AI do more asks the same way, in the same themed dialog. Undo is your own click putting an earlier state back, so it still works with the switch off; it is kept for this session only (also across a tab switch, not across a restart) and is not offered while the Settings window is open
 - **Never reachable** — API keys and passwords, the provider and its address, the AI's own instructions, and the two switches **Enable AI assistant** and **Let the AI change settings**. Only you can change those, in Settings
 - It cannot change anything while the Settings window is open, and turning the switch off removes the tools at once
 
 #### Commands as Tool Calls
 
-With **Commands as tool calls** (Settings > AI assistant > Provider) On, the assistant runs terminal commands through a `run_command` tool instead of `[EXEC]` markers in its reply. Each call is an ordinary command card, with the same rows, risk tags, chips and summary line as an `[EXEC]` card, under the same rules: the **Allowed** ceiling holds or blocks it, a sensitive command (a read of credentials, shell history and the like) still always asks, and **Auto-approve** and its 3-round pause work as described under [Command Execution](#command-execution). A reply can carry up to 16 commands, which land in one card. The card never expires: the **Approval timeout** is for tool cards (`web_fetch`, `web_search`) and does not apply to it, so it waits for Run, Deny, Stop or New Chat. When all its commands are finished it folds to one "N commands" row like an `[EXEC]` card (see [Command Execution](#command-execution)). Unlike an `[EXEC]` card, a `run_command` card also ends when you send a message: its commands that were not decided are not run, they read "not run (the user sent a new message instead)", and the assistant is told so.
+With **Commands as tool calls** (Settings > AI assistant > Provider) On, the assistant runs terminal commands through a `run_command` tool instead of `[EXEC]` markers in its reply. Each call is an ordinary command card, with the same rows, risk tags, chips and summary line as an `[EXEC]` card, under the same rules: the **Allowed** ceiling holds or blocks it, a sensitive command (a read of credentials, shell history and the like) still always asks, and **Auto-approve** and its 3-round pause work as described under [Command Execution](#command-execution). A reply can carry up to 16 commands, which land in one card. The card never expires: the **Approval timeout** is for tool cards (a settings change) and does not apply to it, so it waits for Run, Deny, Stop or New Chat. When all its commands are finished it folds to one "N commands" row like an `[EXEC]` card (see [Command Execution](#command-execution)). Unlike an `[EXEC]` card, a `run_command` card also ends when you send a message: its commands that were not decided are not run, they read "not run (the user sent a new message instead)", and the assistant is told so.
 
-- **Which providers** — **Automatic** is On for Anthropic, OpenAI and Moonshot and Off for DeepSeek, Gemini and Custom, whose tool calls are written from their documentation and not yet verified against the live services. **On** enables the tool for any provider, and for Gemini and Custom it also brings the web tools (`web_search`, `web_fetch` while **Permit web fetch** is on, and `read_debug_log` while debugging is on); with a Custom endpoint, On tells Nutshell the endpoint accepts the OpenAI `tools` field, and a server that silently ignores tools then leaves the assistant unable to run anything. **Off** keeps `[EXEC]` markers. If the provider rejects a request that carried the tool (HTTP 400 or 422) with an error that mentions tools, functions or reasoning_content, a row under the error says to set the option to Off
+- **Which providers** — **Automatic** is On for Anthropic, OpenAI and Moonshot and Off for DeepSeek, Gemini and Custom, whose tool calls are written from their documentation and not yet verified against the live services. **On** enables the tool for any provider, and for Gemini and Custom it also brings the other tools (`get_settings` and `change_settings` while **Let the AI change settings** is on, and `read_debug_log` while debugging is on); with a Custom endpoint, On tells Nutshell the endpoint accepts the OpenAI `tools` field, and a server that silently ignores tools then leaves the assistant unable to run anything. **Off** keeps `[EXEC]` markers. If the provider rejects a request that carried the tool (HTTP 400 or 422) with an error that mentions tools, functions or reasoning_content, a row under the error says to set the option to Off
 - **`[EXEC]` markers** — in a conversation where the tool is on, a marker in a reply is shown "quoted, not run" and never runs; a command comes only from a `run_command` call
 - **Output** — the output of each command goes back to the assistant as data. Each command keeps up to 16 KiB (the first three quarters and the last quarter, with a marker where the middle was cut); when a reply has more than four commands they share 64 KiB, so each gets less. A prompt that changed while the command ran (a new host after `ssh`, a REPL after `python3`) is included as the last line of the output, so the assistant can see it. Older output is dropped to save room: only the two most recent rounds of commands keep theirs, and an older command stays in the conversation with a note that it ran
 - **No new request without your action** — Stop, **Deny all**, and a reply in which no command could run (all refused or held, or the session had ended) start no new request; the results are kept and go with your next typed message. A card you Run, or one Auto-approve ran, continues the conversation when its commands finish, as an `[EXEC]` card does
@@ -442,8 +436,8 @@ Passwords, passphrases and keys are never logged, and neither are keystrokes or 
 - **SSH key passphrases** are cached in memory only for the duration of the session and securely zeroed on close
 - **Threat model** — what Nutshell assumes and what it does not protect against:
   - The remote host and everything it prints are untrusted. Terminal output can carry text meant to steer the AI, which is why every command is classified and, unless you turn on Auto-approve, waits for your click.
-  - The AI provider receives the last N terminal lines (the **Max terminal lines** setting) and anything the assistant reads: the debug log, fetched pages and, with **Commands as tool calls** On, the output of every command it runs (up to 16 KiB each). Keep secrets off the screen while AI Assist is in use.
-  - With **Permit web fetch** on, the model can contact any public web address and send it text from the session. A fetch runs unasked only with Auto-approve on at Unknown or above, in the tab you are looking at and within the automatic-tool-round cap (Settings > AI assistant > Behaviour, default 3); otherwise (Auto-approve off or at Read, a background tab, or past the cap) it waits for your click on a card. The query string is one channel for that text, and the card row hides it, but the path and a subdomain carry data too: reading the card, and **Details** for the address (non-ASCII and control characters escaped, a very long one cut with `…`), is the check, not the row's shape. Addresses that are local or private (loopback, link-local and private ranges, IPv4 and IPv6) are refused; the shared range 100.64.0.0/10 and multicast are not. The address check resolves the name itself, so a DNS answer that changes between that check and WinHTTP's own lookup (rebinding), or a configured proxy that resolves on its own, is not caught.
+  - The AI provider receives the last N terminal lines (the **Max terminal lines** setting) and anything the assistant reads: the debug log, its own settings and, with **Commands as tool calls** On, the output of every command it runs (up to 16 KiB each). Keep secrets off the screen while AI Assist is in use.
+  - The AI has no web tool, but a command it suggests can reach the network (`curl` and the like) and send text from the session. Such a command goes through the same card and **Auto-approve** rules as any other: read it before you click **Run**.
   - A local shell runs with your Windows privileges, and so does anything the assistant runs in it.
   - A local shell set to **Administrator** runs with full administrator rights, but Nutshell's own window does not. Another program running under your account can send keys to that window, and so to the administrator shell. `sudo` for Windows has the same limit. Close the tab when you are done. Such a program could also replace a `nutshell.exe` kept in a folder it can write to, before you next say Yes; a folder only administrators can change prevents that.
   - `nutshell.config` kept in a shared folder exposes its non-secret fields (hosts, usernames, settings) to everyone who can read it. The secrets stay DPAPI-locked.
@@ -758,8 +752,6 @@ Selected files by area, not a full listing.
 │   │   ├── ai_panel_layout.c/.h       #   AI panel geometry (header/thread/status line/composer, Thinking disclosure)
 │   │   ├── ai_panel_states.c/.h       #   Copy for the panel's empty/no-key/no-session states
 │   │   ├── ai_prompt.c/.h             #   Conversations, request building, response parsing
-│   │   ├── ai_tool_web_fetch.c/.h     #   Web fetch tool (arbitrary URL fetch, as an AI tool call)
-│   │   ├── ai_tool_web_search.c/.h    #   Web search tool (DuckDuckGo API/HTML or custom)
 │   │   ├── ai_tools.c/.h              #   AI tool-call registry and dispatch
 │   │   ├── app_font.c/.h              #   Font management and size snapping
 │   │   ├── base64.c/.h                #   Base64 encoding (OpenSSL)
@@ -780,7 +772,6 @@ Selected files by area, not a full listing.
 │   │   ├── display_buffer.c/.h        #   Display invalidation tracking
 │   │   ├── dlog*.c/.h                 #   Runtime debug log: categories, levels, issue marks, rotation, queries
 │   │   ├── edit_scroll.c/.h           #   Scroll math for text editors
-│   │   ├── html_util.c/.h             #   HTML tag stripping for web-fetch/search tool results
 │   │   ├── json_validate.c/.h         #   JSON string escaping for AI request bodies
 │   │   ├── key_encode.c/.h            #   Keystroke to xterm byte sequences
 │   │   ├── local_shell.c/.h           #   Local shell resolver and command line (pure; probes injected)
@@ -788,7 +779,7 @@ Selected files by area, not a full listing.
 │   │   ├── log_format.c/.h            #   Log filename formatting (strftime)
 │   │   ├── markdown.h                 #   Header-only markdown line classifier and inline parser
 │   │   ├── md_table.c/.h              #   Markdown table parsing/column layout (pure; src/ui/md_render.c paints them)
-│   │   ├── net_guard.c/.h             #   Web-fetch address policy and strict URL parser
+│   │   ├── net_guard.c/.h             #   Strict URL parser, plain-http check and text escaping
 │   │   ├── ns_hover.c/.h              #   Hover/hot-state tracker for painted controls
 │   │   ├── ns_layout.c/.h             #   Pure layout geometry (buttons, cards, approval card + hit-test)
 │   │   ├── ns_motion.c/.h             #   Easing curves and animation progress (one timer, all panels)

@@ -62,7 +62,7 @@ static void buf_add(Buf *b, const char *fmt, ...)
 /* ---- Words ---------------------------------------------------------------- */
 
 static const char *k_groups[] = { "appearance", "terminal", "logging", "startup",
-                                  "ai", "web", "voice", "debug" };
+                                  "ai", "voice", "debug" };
 #define N_GROUPS (sizeof k_groups / sizeof k_groups[0])
 
 static const char *tier_words(AiSettingTier t)
@@ -191,7 +191,6 @@ static const struct { const char *key, *label; } k_never_labels[] = {
     { "ai_settings_tool_enabled", "Let the AI change settings" },
     { "ai_provider", "AI provider" },
     { "ai_custom_url", "AI base URL" },
-    { "ai_search_url", "Search URL" },
     { "voice_stt_use_ai", "Voice: use the AI assistant's provider" },
     { "voice_stt_provider", "Voice provider" },
     { "voice_stt_url", "Voice server address" },
@@ -374,7 +373,7 @@ static const char k_get_desc[] =
 static const char k_get_schema[] =
     "{\"type\":\"object\",\"properties\":{"
     "\"group\":{\"type\":\"string\",\"enum\":[\"appearance\",\"terminal\",\"logging\",\"startup\","
-    "\"ai\",\"web\",\"voice\",\"debug\",\"all\"],\"description\":\"Which settings (default all)\"},"
+    "\"ai\",\"voice\",\"debug\",\"all\"],\"description\":\"Which settings (default all)\"},"
     "\"key\":{\"type\":\"string\",\"description\":\"One setting's config key, for its full help text\"}}}";
 
 static const char k_change_desc[] =

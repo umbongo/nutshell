@@ -110,7 +110,6 @@ typedef struct {
 
     SettingsCtrl *ctrl_ai_base_url;   /* toggled by provider combo */
     SettingsCtrl *ctrl_ai_url_warn;   /* shown for a clear-text custom endpoint */
-    SettingsCtrl *ctrl_ai_search_url; /* toggled by search-provider combo */
 
     HWND     hAutoWarn;      /* warning-coloured line under Auto-connect, shown while it is ticked */
     SettingsCtrl *ctrl_auto_warn;

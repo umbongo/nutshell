@@ -134,7 +134,6 @@ typedef struct {
     RunCmdUnsent unsent;             /* NONE from runcmd_plan; the UI sets it when the write is refused */
     char command[RUNCMD_COMMAND_MAX + 1], note[RUNCMD_NOTE_MAX];
     int  entry;                      /* ApprovalEntry index; -1 unless SLOT and queued */
-    int  fetch_off;                  /* OTHER_TOOL web_fetch the stream's registry lacked (spec section 4) */
     RunCmdCapture cap;
 } RunCmdCall;
 
@@ -146,12 +145,9 @@ typedef struct RunCmdReply { RunCmdCall *calls; int n_calls; int n_slot; } RunCm
  * run_command), INVALID (the input does not parse), OVER_CAP (valid, but
  * RUNCMD_SLOT_MAX slots are taken) or SLOT. INVALID and OTHER_TOOL calls take
  * no slot. n_calls may exceed RUNCMD_SLOT_MAX (the stream keeps up to
- * AI_TOOL_STREAM_CALLS_MAX). When !fetch_registered, a web_fetch call has
- * fetch_off set (tool_dispatch_rule's TOOL_DISPATCH_FETCH_OFF). command and
- * note are filled for SLOT and OVER_CAP; every entry is -1 and every capture
+ * AI_TOOL_STREAM_CALLS_MAX). command and note are filled for SLOT and OVER_CAP; every entry is -1 and every capture
  * zero. NULL when calls is NULL, n_calls <= 0 or an allocation fails. */
-RunCmdReply *runcmd_plan(const AiToolCall *calls, int n_calls,
-                         int fetch_registered);
+RunCmdReply *runcmd_plan(const AiToolCall *calls, int n_calls);
 
 /* Free every capture's text, the calls and the reply. NULL-safe. */
 void runcmd_reply_free(RunCmdReply *r);
@@ -339,7 +335,7 @@ RunCmdPathPlan runcmd_path_plan(RunCmdPath p);
 
 /* Build one result per call of r, in call order, into out[r->n_calls] (the
  * caller's array; every element is zeroed first, then filled): tool_use_id,
- * is_error (1 only for an OTHER_TOOL call without fetch_off and an INVALID
+ * is_error (1 only for an OTHER_TOOL call and an INVALID
  * call), tool_note (decision 13's table and decision 10's capture notes,
  * parts joined with "; ", always under AI_TOOL_PART_NOTE_MAX) and, for a call
  * that ran (COMPLETED, or EXECUTING with rows read), content, the malloc'd

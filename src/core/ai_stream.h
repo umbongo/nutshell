@@ -6,8 +6,6 @@
 #include <stdint.h>
 #include "ai_prompt.h"
 #include "ai_tools.h"
-#include "ai_tool_web_search.h"
-#include "ai_tool_web_fetch.h"
 #include "worker_life.h"
 #include "ai_netcancel.h"
 #include "tool_decision.h"
@@ -37,8 +35,7 @@
 typedef struct AiStream {
     WorkerLife life;
     AiNetCancel nc;            /* the in-flight request handle, closed by ai_stream_orphan() so a
-                                * blocked WinHTTP call returns at once; also reached by the
-                                * tools through search.nc and fetch.nc */
+                                * blocked WinHTTP call returns at once */
     unsigned   id;             /* process-unique, never 0 */
     volatile int finished;     /* set by the thread on its way out */
     volatile int delivered;    /* set by the thread once its final (done or
@@ -54,18 +51,14 @@ typedef struct AiStream {
     char  *body;               /* AI_BODY_MAX bytes, rebuilt by the tool loop */
     size_t body_len;
 
-    /* Tool snapshot: tools[].tool_data points at search/fetch/debug_log below, never
-     * at the panel's own copies, so a settings change or a closed panel
-     * cannot reach a running tool. The one exception is fetch_revoked. */
+    /* Tool snapshot: tools[].tool_data points at debug_log or settings_snap
+     * below, never at the panel's own copies, so a settings change or a closed
+     * panel cannot reach a running tool. */
     int              has_tools;
-    volatile int     fetch_revoked;  /* set by the UI thread when Permit Web Fetch is
-                                      * turned off mid-reply; never cleared (atomic) */
     int              run_command;  /* 1: the launch registered run_command (ai_provider_runcmd at launch);
                                     * the thread's own copy, never re-derived from the panel */
     unsigned         tools_gen;   /* the panel's registry generation it came from */
     AiToolRegistry   tools;
-    WebSearchContext search;
-    WebFetchContext  fetch;
     DebugLogToolContext debug_log;   /* read_debug_log's per-message call counter */
     /* The settings tools (ai_settings_tool.h): get_settings reads this copy of
      * the panel's snapshot, taken at launch; the panel writes a change's
@@ -131,19 +124,14 @@ volatile int *ai_stream_abort_flag(AiStream *s);
 int ai_stream_live_count(void);
 
 /* Snapshot a tool registry into the stream. Any tool whose tool_data is
- * `search`, `fetch`, `debug` or `settings` is rebound to the stream's own copy
+ * `debug` or `settings` is rebound to the stream's own copy
  * of that context (for `settings`, the copy of the snapshot is made here);
  * other tool_data pointers are kept as they are, so they must outlive the
  * stream (static data). Any context may be NULL. */
 void ai_stream_copy_tools(AiStream *s, const AiToolRegistry *reg,
-                          unsigned gen, const WebSearchContext *search,
-                          const WebFetchContext *fetch,
+                          unsigned gen,
                           const DebugLogToolContext *debug,
                           const AiSettingsSnapshot *settings);
-
-/* Is the tool `name` this stream's to run? It is in the registry snapshot,
- * and it is not web_fetch once Permit Web Fetch was turned off mid-reply. */
-int ai_stream_has_tool(const AiStream *s, const char *name);
 
 /* The settings tools' hand-off (sequentially consistent, like tool_decision). */
 void ai_stream_settings_done_set(AiStream *s);
@@ -202,11 +190,6 @@ int ai_stream_table_abort_owner(AiStreamTable *t, const void *owner);
 /* Abort and orphan every stream (panel closed or undocked, app exit).
  * Returns how many. */
 int ai_stream_table_abort_all(AiStreamTable *t);
-
-/* Permit Web Fetch was turned off: no registered stream starts another
- * web_fetch, one waiting on a card included. Turning it on again applies
- * from the next message, as any other setting does. */
-void ai_stream_table_revoke_fetch(AiStreamTable *t);
 
 /* The owner of a registered stream whose thread has finished without
  * delivering its final message (an allocation or PostMessage failure), or

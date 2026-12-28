@@ -355,8 +355,8 @@ int test_vconv_card_kind(void)
     ASSERT_EQ(voice_card_kind("run_command"), VCARD_COMMAND);
     ASSERT_EQ(voice_card_kind("write_file"), VCARD_WRITE);
     ASSERT_EQ(voice_card_kind("edit_file"), VCARD_WRITE);
-    ASSERT_EQ(voice_card_kind("web_fetch"), VCARD_OTHER);
-    ASSERT_EQ(voice_card_kind("web_search"), VCARD_OTHER);
+    ASSERT_EQ(voice_card_kind("doc_fetch"), VCARD_OTHER);
+    ASSERT_EQ(voice_card_kind("doc_search"), VCARD_OTHER);
     ASSERT_EQ(voice_card_kind("something_else"), VCARD_OTHER);
     ASSERT_EQ(voice_card_kind(""), VCARD_OTHER);
     TEST_END();

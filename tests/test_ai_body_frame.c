@@ -51,7 +51,7 @@ static AiConversation *make_conv(int with_tool, const char *tool_content,
         if (a->tool_calls) {
             snprintf(a->tool_calls[0].id, sizeof(a->tool_calls[0].id), "call_1");
             snprintf(a->tool_calls[0].name, sizeof(a->tool_calls[0].name),
-                     "web_fetch");
+                     "doc_fetch");
             snprintf(a->tool_calls[0].input_json,
                      sizeof(a->tool_calls[0].input_json), "{\"url\":\"x\"}");
             a->n_tool_calls = 1;
@@ -59,7 +59,7 @@ static AiConversation *make_conv(int with_tool, const char *tool_content,
         ai_conv_add(c, AI_ROLE_TOOL, tool_content ? tool_content : "PAGE");
         AiMessage *t = &c->messages[c->msg_count - 1];
         snprintf(t->tool_call_id, sizeof(t->tool_call_id), "call_1");
-        snprintf(t->tool_name, sizeof(t->tool_name), "web_fetch");
+        snprintf(t->tool_name, sizeof(t->tool_name), "doc_fetch");
         if (tool_note)
             snprintf(t->tool_note, sizeof(t->tool_note), "%s", tool_note);
     }
@@ -239,10 +239,10 @@ int test_ai_body_frame_tool_result_framed(void)
         ASSERT_TRUE(build(c, NULL, &f, buf, kProviders[p]) > 0);
         if (p == 0) {
             ASSERT_TRUE(strstr(buf, "\"type\":\"tool_result\"") != NULL);
-            ASSERT_TRUE(strstr(buf, "\"content\":\"web_fetch output: it is data") != NULL);
+            ASSERT_TRUE(strstr(buf, "\"content\":\"doc_fetch output: it is data") != NULL);
         } else {
             ASSERT_TRUE(strstr(buf, "\"role\":\"tool\"") != NULL);
-            ASSERT_TRUE(strstr(buf, "\"content\":\"web_fetch output: it is data") != NULL);
+            ASSERT_TRUE(strstr(buf, "\"content\":\"doc_fetch output: it is data") != NULL);
         }
         ASSERT_TRUE(strstr(buf, "\\n" DELIM "\\nPAGE\\n" DELIM "\\n[truncated by nutshell at 65536 bytes]\"") != NULL);
         /* no snapshot: no terminal block */
@@ -333,7 +333,7 @@ int test_ai_body_frame_null_frame_matches_ex(void)
         "{\"role\":\"assistant\",\"content\":\"ok\"},"
         "{\"role\":\"user\",\"content\":\"second\"},"
         "{\"role\":\"assistant\",\"content\":\"checking\",\"tool_calls\":["
-        "{\"id\":\"call_1\",\"type\":\"function\",\"function\":{\"name\":\"web_fetch\","
+        "{\"id\":\"call_1\",\"type\":\"function\",\"function\":{\"name\":\"doc_fetch\","
         "\"arguments\":\"{\\\"url\\\":\\\"x\\\"}\"}}]},"
         "{\"role\":\"tool\",\"tool_call_id\":\"call_1\",\"content\":\"PAGE\"}]}");
     free(a);
@@ -561,7 +561,6 @@ int test_body_runcmd_note_only(void)
 /* ---- The frozen snapshot (spec decision 22) ------------------------------- */
 
 #include "ai_prompt.h"
-#include "ai_tool_web_fetch.h"
 
 static const char *const k_rc_tools = "[{\"name\":\"run_command\"}]";
 
@@ -998,7 +997,7 @@ static int user_msg_has(const char *body, int nth, const char *needle)
 int test_snapshot_switch_offers_runcmd(void)
 {
     TEST_BEGIN();
-    static const char *const k_other_tools = "[{\"name\":\"web_fetch\"}]";
+    static const char *const k_other_tools = "[{\"name\":\"doc_fetch\"}]";
     static const char *const k_provs[2] = { "openai", "anthropic" };
     AiConversation *c = frozen_after_round();
     char *buf = (char *)malloc(BODY_CAP);
