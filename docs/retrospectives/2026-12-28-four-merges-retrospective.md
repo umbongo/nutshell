@@ -29,7 +29,7 @@ claude-opus-5-6, which also led #187 to #189. The maintainer asked for it after 
 | Libraries in the exe | OpenSSL 4.1.1, zlib 1.4, libssh2 1.11.1 | the same |
 | Open CodeQL alerts on `main` | 0 | 0 |
 | Last release | v1.3.50 | v1.3.50 |
-| Notes document, open items | 55 | 55 (one closed, one added) |
+| Notes document, open items | 55 | 54 (two closed, one added) |
 | Test logs open / done | 27 / 28 | 28 / 28 |
 
 ## 2. Findings, ranked by the cost of not acting
@@ -48,7 +48,7 @@ No rule changes; both are what the workflow already says.
 **F2. OpenAI's speech models shut down on 2027-01-06, nine days from now** (by OpenAI's page as read on 2026-12-05). The row stays in Nutshell by the
 maintainer's decision, to be removed after that date. Nothing says what a saved OpenAI voice then becomes;
 from that day until the row is gone, reading aloud with it fails with OpenAI's own error. It stood near the end of
-the Open list; it is now fifth.
+the Open list; it is now fourth.
 
 **F3. The version v1.3.50 users have carries two faults that `main` has fixed.** Copy and paste can do nothing while
 another program holds the clipboard (#184), and Ctrl+C does nothing in a local shell started from Git Bash
@@ -60,7 +60,8 @@ administrator shell has been tried. Neither has happened. The SSH, telnet, mouse
 took the maintainer's question to change it (#189). The check now waits until a pull request is ready.
 
 **F5. Proposals put only in a retrospective get no answer.** P-a to P-g have been in one, two or three merged retrospectives and
-none has a ruling. This time they are also asked for in the session.
+none had a ruling. This time they were also asked for in the session, and all seven were
+answered the same day (section 3).
 
 What went well: both code pull requests had every source check green before the build commit (at 07:06:55 and
 the commit at 07:07:17 for #187), the step that none of the six followed last time (its F4). Ctrl+C, that retrospective's
@@ -77,17 +78,20 @@ A hand-written config had first raised a false alarm about a lost key.
    auto-merge" in the repository's settings (still on; the maintainer's to do); install cppcheck on the Windows box (a download, so it
    needs their word); the approved network-device levels.
 
-### Proposals for the maintainer to rule on
+### Proposals, ruled on 2026-12-28
 
-- **P-f: the whole gate tier runs before a pull request that is to be released is merged.** Recommended.
+The maintainer answered "yes to all" to these recommendations.
+
+- **P-f: the whole gate tier runs before a pull request that is to be released is merged.** Yes. For a version already
+  merged, such as v1.3.54, this is read as: before its tag.
 - **P-e: a test failure seen a second time is explained before the next code merge**, answering whether the app does
-  the same thing the test does. Recommended.
-- **P-g: Windows Defender.** Recommended: wait unless it blocks a current version, then ship the exe unpacked.
-- **P-d: where the exe is built.** Recommended: stay on the Windows box and write the library versions down.
-- **P-b: every code pull request body has an "Open items" line.** Recommended: #188's body names none of the five things it
+  the same thing the test does. Yes.
+- **P-g: Windows Defender.** Wait unless it blocks a current version, then ship the exe unpacked.
+- **P-d: where the exe is built.** Stay on the Windows box and write the library versions down.
+- **P-b: every code pull request body has an "Open items" line.** Yes: #188's body names none of the five things it
   left on purpose. They reached the notes only because the same session wrote this; with 20 merges between two
   retrospectives, another session would miss them.
-- **P-a (a spec quotes its approval) and P-c (a compacted final review is redone).** Recommended: drop both; nothing in
+- **P-a (a spec quotes its approval) and P-c (a compacted final review is redone).** Dropped: nothing in
   three windows bears on them.
 
 ## 4. Changes in this pull request
@@ -95,7 +99,9 @@ A hand-written config had first raised a false alarm about a lost key.
 - **When a retrospective is asked for** (maintainer, 2026-12-28, while this one was being made: "only ask for a
   retro after every 20 merges"): CLAUDE.md, `MEMORY.md`, and the `checkpoint` and `feature-workflow` skills. It
   replaces the ask after each merge. Read here as: at the 20th, 40th, 60th merge since the marker. This retrospective covers 4 merges because it had already been started.
-- **Notes document**: counts; Ctrl+C closed by #187; one line for the window's work; the OpenAI row moved up; the Voice page's
+- **The rulings of section 3**: CLAUDE.md, the `feature-workflow` skill (the pull request body, step 10, failures), `MEMORY.md`, the
+  harness README, and README's build section and `vcpkg.json`, which still named the old libraries.
+- **Notes document**: counts; two items closed or cut down by the rulings; Ctrl+C closed by #187; one line for the window's work; the OpenAI row moved up; the Voice page's
   follow-ups added.
 - **`MEMORY.md`**: the marker, now `2ce5d3b3`; baselines; how to rehearse an upgrade; sizes; the older history of the cadence is shortened.
 - **`docs/test-log/harness.md`**: what ran on v1.3.53 and v1.3.54. No log could move to `done/`.
@@ -118,4 +124,16 @@ size, commit and Open figures of section 1.
 6. **The token-use window's transcripts may expire before anyone is prompted**: accepted as a fact, already in `MEMORY.md`;
    the rule against mentioning a retrospective is gone.
 
-No second round: the rule became simpler and closer to the maintainer's words.
+
+A second round, by a fresh claude-fable-5-2, on the texts of the rulings. Seven findings:
+
+1. **Three texts still let `automaton` build the committed exe**: accepted, corrected.
+2. **Finding H3 of the security review was downgraded by the ruling on where to build**: accepted; it is open again, and named
+   as not ruled on.
+3. **A second failure cannot be recognised if the first is not written down**: accepted. Failures are named in the pull
+   request body, with the search that finds them; two long-fixed "known" failures left `harness.md`.
+4. **The gate-tier rule went beyond the yes and was loose**: accepted in part. Reading it as "before the tag" for a version already
+   merged stays, marked as a reading, or v1.3.54 could never be released; the rest is reworded.
+5. **The checkpoint did not read the "Open items" line**: accepted; it does now, and "code" means `src/`.
+6. **"Current" and "blocked" were undefined for Defender**: accepted, with what unpacking takes.
+7. **The changelog's critique line seemed to cover the rulings**: accepted.

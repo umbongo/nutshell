@@ -74,8 +74,8 @@ baselines, how to rehearse an upgrade, the Open summary). Before that 2026-12-26
   `compactMetadata`: every `preTokens` between 366,924 and 374,802; Claude
   Code 2.1.346, `autoCompactEnabled` only, no window set). Before it the
   main session reached 967k (2026-12-05). Two Fable final reviews compacted
-  mid-review in that window (what to do about it is the retrospective's
-  proposal P-c, for the maintainer to rule on). Cause not established.
+  mid-review in that window (redoing such a review was proposed as P-c and
+  dropped by the maintainer, 2026-12-28). Cause not established.
 
 ## Working from a cloud (Linux) session
 
@@ -102,8 +102,8 @@ baselines, how to rehearse an upgrade, the Open summary). Before that 2026-12-26
 - **`automaton`**: the Linux box whose `hostname` prints `automaton`; any
   other Linux host is a cloud session (above). Full clone, `gh`
   authenticated, worktrees under `~/nutshell-wt/`, other Claude sessions
-  often running at once. It builds the gate-passing exe; the commands are in
-  CLAUDE.md ("Building on Linux"). It was unreachable on 2026-12-20, and every
+  often running at once. It built the committed exe up to v1.3.31 and no longer
+  does (below); the commands are in CLAUDE.md ("Building on Linux"). It was unreachable on 2026-12-20, and every
   build since v1.3.32 was made on the Windows box (below). Wine's DPI for `wintest` is
   `HKCU\Control Panel\Desktop\LogPixels` (REG_DWORD 192 for 200 %; delete
   the value to restore 96) -- reported 2026-10-19, not measured here, and it
@@ -205,8 +205,10 @@ baselines, how to rehearse an upgrade, the Open summary). Before that 2026-12-26
 - **The Windows box builds the committed exe since v1.3.32** (2026-12-20;
   MSYS2, `mingw32-make`, gcc 16.2), and runs `make test`, `make wintest`
   and the whole harness gate tier. Facts from its first two weeks:
+  - **The exe stays built here** (maintainer, 2026-12-28), its library versions
+    written down here and in README, and not pinned.
   - **The exe's libraries are pacman's, not the `vcpkg.json` pins.** v1.3.31
-    has OpenSSL 3.6.1 and zlib 1.3.1, v1.3.44 to v1.3.54 have OpenSSL 4.1.1 and zlib 1.4
+    has OpenSSL 3.6.1 and zlib 1.3.1, every one since v1.3.44 has OpenSSL 4.1.1 and zlib 1.4
     (`nutshell.exe -v`; libssh2 1.11.1 in both). A `pacman -Syu` changes them.
   - `lint-gate`, `test SAN=1`, `fuzz-run` and `selftest-wine` do not run here
     (no cppcheck, no clang, no Wine): only the hosted checks see those, and
@@ -227,7 +229,9 @@ baselines, how to rehearse an upgrade, the Open summary). Before that 2026-12-26
   - Windows Defender stopped v1.3.43's exe when it was started on 2026-12-26
     (`Trojan:Win32/Bearfoos.B!ml`, a machine-learning verdict). A file scan of
     the same exe, and of v1.3.44, 46, 50 and 52, found nothing. The exe is
-    unsigned and UPX-packed. Never add an exclusion for it.
+    unsigned and UPX-packed. Never add an exclusion for it. The maintainer's
+    ruling (2026-12-28): wait; if the latest release or a later version is blocked, ship
+    the exe unpacked (a Makefile change, so with a version bump).
   - Another program (a virus scanner, an indexer) can hold a file just written
     for 5 to 10 ms, and `MoveFileEx` then fails with error 5 or 32. Replace a
     file through `file_replace()` (`src/core/file_replace.h`, v1.3.44), which

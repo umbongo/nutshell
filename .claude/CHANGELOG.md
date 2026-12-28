@@ -7,7 +7,7 @@ has the why.
 ## 2026-12-28 — a retrospective is asked for after every 20 merges; retrospective of PRs #186-#189
 
 On the Windows box. Models: claude-opus-5-6 (retrospective, edits); claude-fable-5-2 (critique,
-one round).
+two rounds).
 
 The maintainer asked for a retrospective after PR #189 ("Run it") and, while it was being made: "only
 ask for a retro after every 20 merges, commit that to mem".
@@ -23,8 +23,17 @@ ask for a retro after every 20 merges, commit that to mem".
   OpenAI's speech shutdown on 2027-01-06; sizes; the history of the
   cadence before 2026-12 is shortened.
 
-Critique, one round by claude-fable-5-2, six findings (the retrospective's section 5 has them): five
-accepted, one in part.
+The maintainer's rulings on proposals P-a to P-g ("yes to all", 2026-12-28), in the same pull request:
+
+- **`CLAUDE.md`** and **`skills/feature-workflow/SKILL.md`**: an "Open items" line in every code pull
+  request body (P-b); a test failure seen twice is explained before the next code merge (P-e); the whole gate
+  tier runs on a version before it is released (P-f). P-a and P-c are dropped.
+- **`skills/checkpoint/SKILL.md`**: it reads the "Open items" line.
+- **`memory/MEMORY.md`**: the exe stays built on the Windows box (P-d); wait on Defender (P-g).
+
+Critique, two rounds by claude-fable-5-2 (the retrospective's section 5 has them): on the retrospective and
+its cadence, six findings, five accepted and one in part; on the rulings, seven, six accepted and
+one in part.
 
 ## 2026-12-27 — `Version bump` waits until a pull request is ready
 

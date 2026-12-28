@@ -56,9 +56,11 @@ The Makefile's default path: `x86_64-w64-mingw32-gcc` with the vcpkg libs at `~/
 The Makefile detects a Windows host (`OS=Windows_NT`) and switches to the pacman-installed libs, `-lz`, static linking, and `windres`.
 The committed exe has been built here since v1.3.32 (2026-12-20). Its libraries
 are whatever pacman has installed, not the `vcpkg.json` pins: the move took
-OpenSSL from 3.6.1 to 4.1.1 and zlib from 1.3.1 to 1.4. On either machine, run
+OpenSSL from 3.6.1 to 4.1.1 and zlib from 1.3.1 to 1.4. It stays built here,
+not on `automaton` (my ruling of 2026-12-28). After a build, run
 the built exe with `-v`, compare it with the versions in `MEMORY.md` ("The
-Windows box"), and name any that changed in the pull request body and there.
+Windows box"), and name any that changed in the pull request body, there and in
+README's "Windows host" section.
 
 - One-time setup: `pacman -S mingw-w64-x86_64-make mingw-w64-x86_64-libssh2 mingw-w64-x86_64-openssl mingw-w64-x86_64-zlib mingw-w64-x86_64-upx mingw-w64-x86_64-gdb`
 - PATH must have `C:\msys64\mingw64\bin` before `C:\msys64\usr\bin`.
@@ -276,7 +278,10 @@ runs on a locked desktop and on an RDP-disconnected session alike. It is a
 run it per pull request was decommissioned on 2026-09-15 (it died whenever its
 console was closed from the in-use desktop, and the screenshot cases flaked
 under interactive use). Run the tier a change touches yourself before opening
-the gate, and never restart or wait on a runner. Two hard rules:
+the gate, and never restart or wait on a runner. **No version is
+released until the whole gate tier has passed on it** (my ruling of
+2026-12-28); when I plan to release a merge, run it before that merge. Two hard
+rules:
 
 - **Never stop a `nutshell` process you did not start.** Each case launches
   its own scratch copy of the exe and tears it down itself; killing an
@@ -355,6 +360,14 @@ after I have seen them, and the diff checked by the main session. Then mark it
 ready, merge it and tell me what went in. This covers merging only: a new
 feature's design still needs my approval before it is built, and a release tag
 still needs my word.
+
+**A test failure seen a second time is explained before the next code merge**
+(my ruling of 2026-12-28), and the explanation says whether the app does the
+same thing the test does. If you cannot explain it, ask me whether to wait.
+Name every failure you see in the pull request body, so that the next session
+can tell a second one. **The body of every pull request that changes `src/` has an
+"Open items" line** (same day): what it closes or partly closes in the notes'
+Open list and what it leaves undone, or "none".
 
 **Keep the Windows test log** (same rule: "keep a log of what needs to be
 tested that you can guide me on when I say I'm ready to test"). A pull

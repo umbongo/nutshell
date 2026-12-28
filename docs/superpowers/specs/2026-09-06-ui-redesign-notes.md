@@ -806,6 +806,8 @@ Done, in order (details in the commit messages and the specs named):
 - Done, 2026-12-26 to 27, v1.3.53 and v1.3.54: Ctrl+C above (#187); one provider and one key on the Voice
   page (#188, `2026-12-26-simpler-voice-design.md`); `Version bump` waits until a pull request is
   ready (#189).
+- Closed (the maintainer's ruling of 2026-12-28, P-d): the exe stays built on the Windows box with MSYS2's
+  libraries, their versions written down in README and `MEMORY.md`; README and `vcpkg.json` corrected.
 
 Open, in priority order:
 - [ ] **What only a person can check on Windows**: `docs/test-log/your-checks.md`, 21 lines in
@@ -818,10 +820,6 @@ Open, in priority order:
       with no level changed). Start with 9.2's P1: reads of stored secrets, PAN-OS `scp export` and
       the FortiOS hops run today at a Read ceiling. With it: an end-to-end test of the sensitive
       mark, and Appendix B's checks on real devices.
-- [ ] **Where the exe is built, and with which libraries** (retrospective 2026-12-24, F1): since
-      v1.3.32 it is built on the Windows box with MSYS2's unpinned packages (OpenSSL 4.1.1, zlib
-      1.4), while `vcpkg.json` and README's build section still describe the pinned vcpkg ones
-      (OpenSSL 3.6.1, zlib 1.3.1). The maintainer rules (P-d).
 - [ ] **Hand checks no test log covers** (found on 2026-12-24 when the long lists of the voice,
       notice and thinking items were matched one by one with `docs/test-log/`; the lists
       themselves are in this file at `14984978`). Voice input: Right Ctrl plus a letter reaches
@@ -847,8 +845,8 @@ Open, in priority order:
       AI server that never sends an end marker counts as cut off, on purpose (#174).
 - [ ] **Windows Defender stopped v1.3.43's exe as it started** (2026-12-26, `Trojan:Win32/Bearfoos.B!ml`,
       a machine-learning verdict; a file scan of the same exe and of later ones finds nothing). Most likely a
-      false alarm, not proven. The maintainer chooses: sign the exe, stop packing it with UPX (10.9 MB
-      and not 5.9), report it to Microsoft, or wait and see.
+      false alarm, not proven. The maintainer's ruling (2026-12-28): wait; if the latest release or a later version is
+      blocked, ship the exe unpacked (10.9 MB and not 5.7; a Makefile change, so with a version bump).
 - [ ] Follow-ups of the 2026-12-24 to 26 pull requests: on F11 the title bar and borders show light
       for one frame, and the paste preview is a light window on every theme (#178); the exe is not
       signed, so Windows's prompt for an administrator shell says "Unknown publisher", and another
@@ -948,7 +946,7 @@ Open, in priority order:
       measured 14 ms at 10,000 lines and 66 ms at 50,000 for 200 columns); a user-supplied
       issue log can hold a typed secret, so `term.rx`/`term.key` payloads are never printed
       and tests use synthetic text.
-- [ ] Rebuild the vcpkg OpenSSL with no-autoload-config no-engine (security review 2026-12-05 H3; the startup call is the interim fix). Since v1.3.32 the exe links MSYS2's OpenSSL, not vcpkg's, so this waits for the ruling on where the exe is built (retrospective 2026-12-24, P-d). MSYS2's names `/mingw64/etc/ssl` as its config folder (`openssl version -d`), so the comment in `src/main.c` that names `/etc/ssl` is out of date; the startup call covers either.
+- [ ] OpenSSL built with no-autoload-config and no-engine (security review 2026-12-05 H3; the startup call is the interim fix). The plan was to rebuild vcpkg's; the exe stays on MSYS2's (maintainer, 2026-12-28), whose package is not built that way as far as is known, so either build our own or accept the startup call: not ruled on. MSYS2's names `/mingw64/etc/ssl` as its config folder (`openssl version -d`), so the comment in `src/main.c` that names `/etc/ssl` is out of date; the startup call covers either.
 - [ ] The local shell's pipe write (`local_pty_write`) is blocking and can stall the UI thread when the child stops reading (found in the v1.3.14 plan; not reproduced).
 - [ ] Telnet follow-ups (PR #81): ~~`85-telnet.ps1` has never been run~~ its five cases pass on
       Windows (`harness.md` 9); a stray `IAC SB`

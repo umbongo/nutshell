@@ -916,6 +916,8 @@ mingw32-make clean && mingw32-make release
 
 Use `mingw32-make`, not the MSYS `make` — the latter breaks gcc's temp-file handling. The build links libssh2, OpenSSL and zlib statically, so the exe has no MSYS2 DLL dependencies.
 
+The committed exe is built this way, with the library versions MSYS2 has at the time: OpenSSL 4.1.1, libssh2 1.11.1 and zlib 1.4 in v1.3.54. About and `nutshell.exe -v` print the versions built in (`OpenSSL <v>, libssh2 <v>, zlib <v>`).
+
 ### Linux host (cross-compile)
 
 -   GCC (MinGW-w64) — `x86_64-w64-mingw32-gcc` for Windows cross-compile, native `gcc` for tests
@@ -924,7 +926,7 @@ Use `mingw32-make`, not the MSYS `make` — the latter breaks gcc's temp-file ha
 -   `libssl-dev` (OpenSSL headers for the native `make test`); optionally `libssh2-1-dev` and `zlib1g-dev`, so the native build uses the real libssh2 instead of the test stub
 -   cppcheck (static analysis; the `Lint` check pins 2.13)
 -   `clang` (libFuzzer, for `make fuzz`; set `FUZZ_CC` if it is not on PATH as `clang`, `clang-18`, `clang-17` or `clang-16`)
--   vcpkg with the custom `x64-mingw-gcc-static` triplet for MinGW-targeted OpenSSL and libssh2 (see `~/vcpkg/custom-triplets/`). It ships libssh2 1.11.1, OpenSSL 3.6.1 and zlib 1.3.1 at this release; About and `nutshell.exe -v` print the versions built in (`OpenSSL <v>, libssh2 <v>, zlib <v>`)
+-   vcpkg with the custom `x64-mingw-gcc-static` triplet for MinGW-targeted OpenSSL and libssh2 (see `~/vcpkg/custom-triplets/`). The commit pinned in `vcpkg.json` has libssh2 1.11.1, OpenSSL 3.6.1 and zlib 1.3.1
 
 ```bash
 make clean && make release

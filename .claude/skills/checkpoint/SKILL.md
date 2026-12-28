@@ -96,7 +96,7 @@ worktrees and leaves the tree ready for a new session.
    closed, and M2 was closed only in part, L7 not at all. A closed item
    moves to Done; a partly closed one is rewritten to what remains,
    marked "partly closed by #N".
-   Read each merged PR body's "not run", "Not verified", "Follow-ups",
+   Read each merged PR body's "Open items" line and its "not run", "Not verified", "Follow-ups",
    "Deferred" and "Known limits" sections and carry into Open what the
    notes lack (why: the 2026-11-12 retrospective, "Rules added").
    Move test logs whose checks are all settled, and which no row of
