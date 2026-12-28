@@ -4299,7 +4299,7 @@ static LRESULT CALLBACK SettingsWndProc(HWND hwnd, UINT umsg,
                 page_track(nd, sl, SH_VOICE_SPEED);
                 WCHAR wtxt[16];
                 voice_speed_text(vs->voice_speed, wtxt, 16);
-                HWND val = page_ctrl_w(nd, L"STATIC", wtxt, SS_LEFT | SS_NOTIFY | SS_NOPREFIX,
+                HWND val = page_ctrl_w(nd, L"STATIC", wtxt, SS_LEFT | SS_CENTERIMAGE | SS_NOTIFY | SS_NOPREFIX,
                                        IDC_VOICE_SPEED_VALUE, SH_VOICE_SPEED);
                 add_row(nd, SETTINGS_PAGE_VOICE, SH_VOICE_SPEED, lbl, sl, val, 1);
             }
@@ -4431,7 +4431,7 @@ static LRESULT CALLBACK SettingsWndProc(HWND hwnd, UINT umsg,
                 page_track(nd, sl, SH_VOICE_MIC_GAIN);
                 char gtxt[16];
                 voice_gain_label(g0, gtxt, sizeof(gtxt));
-                HWND val = page_ctrl(nd, "STATIC", gtxt, SS_LEFT,
+                HWND val = page_ctrl(nd, "STATIC", gtxt, SS_LEFT | SS_CENTERIMAGE,
                                      IDC_VOICE_GAIN_VALUE, SH_VOICE_MIC_GAIN);
                 add_row(nd, SETTINGS_PAGE_VOICE, SH_VOICE_MIC_GAIN, lbl, sl, val, 1);
             }
