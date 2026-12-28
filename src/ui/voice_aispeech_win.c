@@ -14,6 +14,7 @@
 #include "voice_ledger.h"
 #include "voice_ptt.h"
 #include "voice_speak.h"
+#include "voice_speed.h"
 #include "secure_zero.h"
 #include "ai_http.h"
 #include "ai_netcancel.h"
@@ -26,7 +27,6 @@
 #define AIS_MAX_CHUNKS   2048
 #define AIS_QUEUE_LIMIT_MS 20000
 #define AIS_GEN_BASE     0x40000000u   /* apart from the SAPI engine's generations */
-#define AIS_SAMPLE_TEXT  "Hello. This is how replies will sound."
 
 /* One worker's state. Allocated by the UI thread, freed by the UI thread after the worker has
  * ended; the worker never frees it. Every field below `thread` that the worker and the UI both
@@ -53,7 +53,7 @@ typedef struct {
     HWND notify;
     unsigned token, gen;
     int slot;
-    int auto_quit, holding, volume;
+    int auto_quit, holding, volume, speed;
     /* the reply being spoken (UI side) */
     int speaking;
     unsigned reply_id;             /* the caller's, used only in posts to it */
@@ -544,6 +544,7 @@ int voice_ais_start(HWND notify, unsigned token)
     c->gen = ++g_gen;
     c->slot = slot;
     c->volume = 100;
+    c->speed = VOICE_SPEED_NORMAL;
     c->auto_quit = (token == VOICE_AIS_SAMPLE_TOKEN);
     g_ctx[slot] = c;
     if (g_fetch == NULL) g_fetch = ais_fetch;   /* the real one, unless a test installed a fake */
@@ -573,6 +574,12 @@ void voice_ais_volume(unsigned token, int percent)
     if (percent > 100) percent = 100;
     c->volume = percent;
     if (c->holding) voice_audio_render_gain(token, percent);
+}
+
+void voice_ais_speed(unsigned token, int percent)
+{
+    AisCtx *c = ctx_find(token);
+    if (c != NULL) c->speed = percent;   /* sent at the next speak */
 }
 
 void voice_ais_stop(unsigned token)
@@ -648,6 +655,9 @@ void voice_ais_speak(unsigned token, unsigned reply_id, const char *utf8, size_t
         c->holding = 1;
         if (c->volume != 100) voice_audio_render_gain(token, c->volume);   /* after the open */
     }
+    /* After the flush or open and before any data: the queue takes it for this reply. Sent
+     * at 100 too, since the client may still be at the last reply's speed. */
+    voice_audio_render_speed(token, c->speed);
 
     AisJob *j = (AisJob *)calloc(1, sizeof(*j));
     const size_t klen = key != NULL ? strlen(key) : 0;
@@ -775,10 +785,11 @@ void voice_ais_quit_all(unsigned wait_ms)
         if (g_ctx[i] != NULL) ctx_quit_one(g_ctx[i], wait_ms);
 }
 
-int voice_ais_sample(HWND notify, const VoiceAisTarget *t, const char *key)
+int voice_ais_sample(HWND notify, const VoiceAisTarget *t, const char *key, int speed)
 {
     if (!voice_ais_start(notify, VOICE_AIS_SAMPLE_TOKEN)) return 0;
-    voice_ais_speak(VOICE_AIS_SAMPLE_TOKEN, 1, AIS_SAMPLE_TEXT, 0, t, key);
+    voice_ais_speed(VOICE_AIS_SAMPLE_TOKEN, speed);
+    voice_ais_speak(VOICE_AIS_SAMPLE_TOKEN, 1, VOICE_SPEED_SAMPLE, 0, t, key);
     return 1;
 }
 

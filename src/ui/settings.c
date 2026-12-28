@@ -51,6 +51,7 @@
 #include "voice_combo_utf8.h"
 #include "voice_gate.h"
 #include "voice_level.h"
+#include "voice_speed.h"
 #include "voice_test.h"
 #include "voice_stt.h"
 #include "voice_live.h"
@@ -171,6 +172,7 @@ static void page_put_text(SettingsDlgData *d, int id, const char *text);
 static int voice_lang_is_other(const SettingsDlgData *d);
 static int voice_key_is_other(const SettingsDlgData *d);
 static int voice_gain_now(const SettingsDlgData *d);
+static int voice_speed_now(const SettingsDlgData *d);
 
 /* The open Settings dialog that listens for WM_VOICE_AUDIO (UI thread only). */
 static SettingsDlgData *g_voice_dlg;
@@ -1769,13 +1771,24 @@ static void voice_play_sample(SettingsDlgData *d, int provider_voice)
             voice_play_note(d, err);
         } else {
             voice_read_win_stop(VRX_SAMPLE);   /* only now that a sample can start */
-            voice_play_note(d, voice_ais_sample(owner, &t, voice_ais_key(c, &t)) ? "" : "Voice is not running.");
+            voice_play_note(d, voice_ais_sample(owner, &t, voice_ais_key(c, &t), voice_speed_now(d))
+                                   ? "" : "Voice is not running.");
         }
         voice_page_free(c);
         return;
     }
     voice_read_win_stop(VRX_SAMPLE);   /* the reading stops cleanly before the sample takes the voice */
-    (void)voice_tts_sample(owner, voice_win_chosen_id(d));
+    (void)voice_tts_sample(owner, voice_win_chosen_id(d), voice_speed_now(d));
+}
+
+/* The window is closing: a paused conversation goes on after it, and its microphone would
+ * hear a sample still speaking. Neither call waits to speak of: a stopped Windows sample
+ * ends its own thread (VTT_EXITED reaps it); the AI one posts nothing when stopped, so it
+ * is quit, its request closed and its thread given 100 ms before it is left to finish. */
+static void voice_samples_stop(void)
+{
+    voice_tts_stop(VOICE_TTS_SAMPLE_TOKEN);
+    voice_ais_quit(VOICE_AIS_SAMPLE_TOKEN, 100);
 }
 
 /* The Enable voice box is usable only while the AI tick is on; every other
@@ -1968,6 +1981,22 @@ static void voice_gain_changed(SettingsDlgData *d)
     voice_gain_label(voice_gain_now(d), txt, sizeof(txt));
     SetDlgItemText(d->hPage, IDC_VOICE_GAIN_VALUE, txt);
     if (d->voice_testing) voice_audio_set_gain(voice_gain_now(d));
+}
+
+/* The speed the slider shows (the saved one until the slider exists). */
+static int voice_speed_now(const SettingsDlgData *d)
+{
+    HWND sl = GetDlgItem(d->hPage, IDC_VOICE_SPEED);
+    return sl ? voice_speed_percent(ns_slider_get(sl))
+              : voice_speed_snap(d->cfg->settings.voice_speed);
+}
+
+/* "1.25x" in UTF-16: the sign is not ASCII, so the label is a wide window. */
+static void voice_speed_text(int percent, WCHAR *out, int cap)
+{
+    char txt[16];
+    voice_speed_label(percent, txt, sizeof(txt));
+    if (!MultiByteToWideChar(CP_UTF8, 0, txt, -1, out, cap)) out[0] = L'\0';
 }
 
 /* The endpoint ID the device combo currently stands for ("" = Windows default). */
@@ -2765,6 +2794,7 @@ static void voice_page_read(SettingsDlgData *d, Settings *s)
     s->voice_mic_delay_ms =
         keep_entry(SH_VOICE_MIC_DELAY, ok, v, s->voice_mic_delay_ms);
     s->voice_mic_gain_db = voice_gain_now(d);
+    s->voice_speed = voice_speed_now(d);   /* with any provider, like the voice it reads */
     s->voice_conv_mute_speaking = voice_checked(d, IDC_VOICE_MUTE_SPEAKING) ? 1 : 0;
     /* The reading boxes, only when they belong to the provider now stored. */
     if (!leaves_alone && s->voice_speech_engine == VOICE_SPEECH_AI &&
@@ -4261,6 +4291,18 @@ static LRESULT CALLBACK SettingsWndProc(HWND hwnd, UINT umsg,
                 HWND play = voice_button(nd, "Play", IDC_VOICE_PLAY_AI_VOICE, SH_VOICE_PLAY_AI_VOICE);
                 add_row(nd, SETTINGS_PAGE_VOICE, SH_VOICE_AI_VOICE, lbl, cmb, play, 1);
             }
+            {
+                /* Reading speed: the themed slider over the ten stops, its "1.25x" beside it. */
+                HWND lbl = make_label2(nd, SH_VOICE_SPEED);
+                HWND sl = ns_slider_create(nd->hPage, IDC_VOICE_SPEED, VOICE_SPEED_STEP_MIN,
+                                           VOICE_SPEED_STEP_MAX, voice_speed_step(vs->voice_speed));
+                page_track(nd, sl, SH_VOICE_SPEED);
+                WCHAR wtxt[16];
+                voice_speed_text(vs->voice_speed, wtxt, 16);
+                HWND val = page_ctrl_w(nd, L"STATIC", wtxt, SS_LEFT | SS_NOTIFY | SS_NOPREFIX,
+                                       IDC_VOICE_SPEED_VALUE, SH_VOICE_SPEED);
+                add_row(nd, SETTINGS_PAGE_VOICE, SH_VOICE_SPEED, lbl, sl, val, 1);
+            }
             /* Why Play could not speak. */
             nd->hVoicePlayNote = make_hint(nd, "");
             nd->ctrl_voice_play_note = add_row(nd, SETTINGS_PAGE_VOICE, SRID_N_VOICE_PLAY, NULL, nd->hVoicePlayNote, NULL, 0);
@@ -5077,6 +5119,14 @@ static LRESULT CALLBACK SettingsWndProc(HWND hwnd, UINT umsg,
             if (d && HIWORD(wParam) == NSS_CHANGED) voice_gain_changed(d);
             break;
 
+        case IDC_VOICE_SPEED:
+            if (d && HIWORD(wParam) == NSS_CHANGED) {
+                WCHAR wtxt[16];
+                voice_speed_text(voice_speed_now(d), wtxt, 16);
+                SetDlgItemTextW(d->hPage, IDC_VOICE_SPEED_VALUE, wtxt);
+            }
+            break;
+
         case IDC_VOICE_PROVIDER:
             if (d && HIWORD(wParam) == CBN_SELCHANGE) {
                 voice_play_note(d, "");
@@ -5252,6 +5302,7 @@ static LRESULT CALLBACK SettingsWndProc(HWND hwnd, UINT umsg,
             }
             thread_join_detach_all(&d->models_thread);   /* whatever is left, finished or not */
             voice_list_close(d);   /* fire both fetches, join, release */
+            voice_samples_stop();  /* every way out of the window comes here */
             KillTimer(hwnd, IDT_SYSNOTES_SCROLL);
             if (g_voice_dlg == d) {
                 voice_test_apply(d, VT_EV_CLOSE);
