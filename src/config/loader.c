@@ -3,6 +3,7 @@
 #include "thinking_mode.h"
 #include "tool_decision.h"
 #include "app_font.h"
+#include "voice_speed.h"
 #include "ui_theme.h"
 #include "json_parser.h"
 #include "xmalloc.h"
@@ -657,6 +658,7 @@ static const ConfigSettingKey k_setting_keys[] = {
     CK("voice_tts_base",                NULL, NULL, SH_VOICE_TTS_BASE, "Voice: reading base address"),
     CK("tts_api_key",                   NULL, NULL, SH_VOICE_TTS_KEY, "Voice: reading API key"),
     CK("voice_ai_voice",                NULL, NULL, SH_VOICE_AI_VOICE, "Voice: provider's voice"),
+    CK("voice_speed",                   NULL, NULL, SH_VOICE_SPEED, "Voice: speed"),
     CK("voice_ai_tts_model",            NULL, NULL, SH_VOICE_AI_MODEL, "Voice: reading model"),
     CK("voice_ai_style",                NULL, NULL, SH_VOICE_AI_STYLE, "Voice: accent and style"),
 };
@@ -1195,6 +1197,12 @@ Config *config_load_report(const char *path, ConfigLoadReport *rep)
             copy_part(s->tts_api_key, sizeof(s->tts_api_key), key, kl);
             secure_zero(bound, sizeof(bound));
         }
+        {
+            double v = json_obj_num(jset, "voice_speed", (double)s->voice_speed);
+            if (v < 0.0) v = 0.0;           /* the cast below needs a number that fits */
+            if (v > 1000.0) v = 1000.0;
+            s->voice_speed = voice_speed_snap((int)v);
+        }
         if ((sv = json_obj_str(jset, "voice_ai_voice"))) {
             field_copy(s->voice_ai_voice, sizeof(s->voice_ai_voice), sv);
         }
@@ -1622,6 +1630,7 @@ int config_save(const Config *cfg, const char *path)
     fputs("    \"voice_ai_voice\": ", f);
     fprint_json_str(f, s->voice_ai_voice);
     fputs(",\n", f);
+    fprintf(f, "    \"voice_speed\": %d,\n", s->voice_speed);
     fputs("    \"voice_ai_tts_model\": ", f);
     fprint_json_str(f, s->voice_ai_tts_model);
     fputs(",\n", f);

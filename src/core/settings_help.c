@@ -737,6 +737,16 @@ static const SettingsHelp k_help[SH_COUNT] = {
       "\nDefault: the provider's default (for Mistral, Mary, British English).",
       "the provider's default (for Mistral, Mary, British English)",
       0, 0, 0u),
+    E(SH_VOICE_SPEED, SETTINGS_PAGE_VOICE, SH_KIND_SETTING,
+      "Speed:",
+      "Speed",
+      "Speed\n\nHow fast replies are read aloud, from 0.7x to 1.95x; the voice "
+      "keeps its pitch. It applies to every reply read aloud, in a "
+      "conversation and from a reply's speaker button. Play uses the speed "
+      "shown here before you press Save. Normal leaves the sound as the voice "
+      "gives it.\nDefault: Normal.",
+      "Normal",
+      0, 0, 0u),
     E(SH_VOICE_AI_MODEL, SETTINGS_PAGE_VOICE, SH_KIND_SETTING,
       "Reading model:",
       NULL,
@@ -759,9 +769,9 @@ static const SettingsHelp k_help[SH_COUNT] = {
     E(SH_VOICE_PLAY_SAMPLE, SETTINGS_PAGE_VOICE, SH_KIND_ACTION,
       "Play",
       NULL,
-      "Play\n\nSpeaks a short sentence in the Windows voice chosen beside it, "
-      "using the values on this page before you press Save. Nothing is sent "
-      "over the network.",
+      "Play\n\nSpeaks a few sentences in the Windows voice chosen beside it, "
+      "at the speed shown, using the values on this page before you press "
+      "Save. Nothing is sent over the network.",
       NULL,
       0, 0, 0u),
     E(SH_VOICE_STT_CHECK, SETTINGS_PAGE_VOICE, SH_KIND_ACTION,
@@ -785,9 +795,9 @@ static const SettingsHelp k_help[SH_COUNT] = {
     E(SH_VOICE_PLAY_AI_VOICE, SETTINGS_PAGE_VOICE, SH_KIND_ACTION,
       "Play",
       NULL,
-      "Play\n\nSpeaks a short sentence in the voice chosen beside it, using the "
-      "values on this page before you press Save. It sends that sentence to the "
-      "provider that reads replies.",
+      "Play\n\nSpeaks a few sentences in the voice chosen beside it, at the "
+      "speed shown, using the values on this page before you press Save. It "
+      "sends those sentences to the provider that reads replies.",
       NULL,
       0, 0, 0u),
     E(SH_VOICE_DIFFERENT, SETTINGS_PAGE_VOICE, SH_KIND_ACTION,

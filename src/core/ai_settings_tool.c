@@ -104,8 +104,10 @@ static void add_type(Buf *b, const AiSettingEntry *e, const AiSettingsSnapshot *
     case AIS_T_INT:
         if (e->discrete) {
             buf_add(b, "whole number, one of ");
-            for (int i = 0; i < APP_FONT_NUM_SIZES; i++)
-                buf_add(b, "%s%d", i ? ", " : "", k_app_font_sizes[i]);
+            int choice[AIS_CHOICES_MAX];
+            const int n = ai_settings_choices(e, choice);
+            for (int i = 0; i < n; i++)
+                buf_add(b, "%s%d", i ? ", " : "", choice[i]);
         } else if (e->zero_means_never) {
             buf_add(b, "whole number from %d to %d, or 0 for never", e->min, e->max);
         } else {

@@ -1,5 +1,6 @@
 /* src/core/voice_config.c -- see voice_config.h */
 #include "voice_config.h"
+#include "voice_speed.h"
 #include "voice_lang.h"
 #include <stdio.h>
 #include <string.h>
@@ -271,6 +272,7 @@ void voice_settings_default(Settings *s)
     s->tts_api_key_for[0] = '\0';
     s->tts_api_key_enc_preserved[0] = '\0';
     s->voice_ai_voice[0] = '\0';
+    s->voice_speed = VOICE_SPEED_NORMAL;
     s->voice_ai_tts_model[0] = '\0';
     s->voice_ai_style[0] = '\0';
 }
@@ -294,6 +296,7 @@ void voice_settings_validate(Settings *s)
     if (s->voice_mic_delay_ms < VOICE_MIC_DELAY_MIN) s->voice_mic_delay_ms = VOICE_MIC_DELAY_MIN;
     if (s->voice_mic_delay_ms > VOICE_MIC_DELAY_MAX) s->voice_mic_delay_ms = VOICE_MIC_DELAY_MAX;
     s->voice_mic_gain_db = voice_gain_clamp(s->voice_mic_gain_db);
+    s->voice_speed = voice_speed_snap(s->voice_speed);
     if (s->voice_speech_engine != VOICE_SPEECH_AI) s->voice_speech_engine = VOICE_SPEECH_WINDOWS;
     if (s->voice_mode != VOICE_MODE_CONVERSATION) s->voice_mode = VOICE_MODE_DICTATION;
     s->voice_pause_ms = voice_pause_clamp(s->voice_pause_ms);
@@ -385,6 +388,7 @@ uint64_t voice_settings_digest(const Settings *s)
     h = fnv_str(h, s->tts_api_key);
     h = fnv_str(h, s->tts_api_key_for);
     h = fnv_str(h, s->voice_ai_voice);
+    h = fnv_int(h, s->voice_speed);
     h = fnv_str(h, s->voice_ai_tts_model);
     h = fnv_str(h, s->voice_ai_style);
     h = fnv_str(h, s->ai_provider);

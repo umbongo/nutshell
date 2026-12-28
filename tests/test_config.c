@@ -3754,7 +3754,7 @@ int test_config_keys_match_saved_file(void)
     size_t n = 0;
     const ConfigSettingKey *keys = config_setting_keys(&n);
     ASSERT_TRUE(n <= CFG_KEYS_MAX);
-    ASSERT_EQ(n, (size_t)77);
+    ASSERT_EQ(n, (size_t)78);
     {
         int ir = cfg_key_index("ai_tool_auto_rounds");
         ASSERT_TRUE(ir >= 0);

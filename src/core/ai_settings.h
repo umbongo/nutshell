@@ -50,6 +50,10 @@ typedef struct {
 } AiSettingValue;
 
 #define AIS_LEVELS_ALL ((1u << DLOG_CAT_COUNT) - 1u)
+#define AIS_CHOICES_MAX 16
+/* AiSettingEntry.discrete */
+#define AIS_D_FONT_SIZE   1
+#define AIS_D_VOICE_SPEED 2
 
 typedef struct AiSettingEntry {
     const char *key;            /* the config key (or "session_approval") */
@@ -60,7 +64,7 @@ typedef struct AiSettingEntry {
     int min, max;               /* INT */
     int zero_means_never;       /* INT: 0 is also valid */
     int never_is_c;             /* INT: setting it to 0 (never) is tier C whatever the old value */
-    int discrete;               /* INT: the value must be one of k_app_font_sizes */
+    int discrete;               /* INT: only the values ai_settings_choices() lists */
     const char *const *tokens;       /* ENUM: config words */
     const char *const *token_labels; /* ENUM: Settings labels */
     int n_tokens;
@@ -104,6 +108,9 @@ typedef struct {
     const char *provider;
     void *ctx;
 } AiSettingsEnv;
+
+/* The values a discrete setting takes; returns how many. */
+int ai_settings_choices(const AiSettingEntry *e, int out[AIS_CHOICES_MAX]);
 
 /* 1 ok; 0 refused, with the reason and the valid values in `err`. A check that
  * needs the environment (font, profile, AI speech) refuses when `env` or its

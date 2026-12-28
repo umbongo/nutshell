@@ -15,6 +15,7 @@
 #include "thinking_mode.h"
 #include "dlog_types.h"
 #include "voice_config.h"
+#include "voice_speed.h"
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -99,7 +100,7 @@ static const struct { SettingsHelpId id; const char *name; } k_names[] = {
     N(SH_VOICE_AUTO_SEND),
     N(SH_VOICE_MODE), N(SH_VOICE_PAUSE), N(SH_VOICE_MUTE_SPEAKING), N(SH_VOICE_WIN_VOICE), N(SH_VOICE_WIN_VOICE_NAME),
     N(SH_VOICE_SPEECH), N(SH_VOICE_TTS_PROVIDER), N(SH_VOICE_TTS_URL), N(SH_VOICE_TTS_BASE), N(SH_VOICE_TTS_KEY),
-    N(SH_VOICE_AI_VOICE), N(SH_VOICE_AI_MODEL), N(SH_VOICE_AI_STYLE), N(SH_VOICE_PLAY_SAMPLE),
+    N(SH_VOICE_AI_VOICE), N(SH_VOICE_SPEED), N(SH_VOICE_AI_MODEL), N(SH_VOICE_AI_STYLE), N(SH_VOICE_PLAY_SAMPLE),
     N(SH_VOICE_STT_CHECK), N(SH_VOICE_TTS_CHECK), N(SH_VOICE_PLAY_AI_VOICE), N(SH_VOICE_DIFFERENT),
     N(SH_VOICE_ADVANCED),
     N(SH_AI_WEB_FETCH), N(SH_AI_SEARCH), N(SH_AI_SEARCH_URL), N(SH_AI_MAX_RESULTS),
@@ -117,7 +118,7 @@ int test_settings_help_table_matches_enum(void) {
     const SettingsHelp *t = settings_help_table(&n);
     ASSERT_NOT_NULL(t);
     ASSERT_EQ(n, (size_t)SH_COUNT);
-    ASSERT_EQ(SH_COUNT, 91);
+    ASSERT_EQ(SH_COUNT, 92);
     ASSERT_EQ(sizeof(k_names) / sizeof(k_names[0]), (size_t)SH_COUNT);
     ASSERT_NOT_NULL(settings_help_table(NULL));
     if (t != NULL && n == (size_t)SH_COUNT) {
@@ -362,6 +363,10 @@ static int render_default(const Settings *s, int id, char *out, size_t n)
     if (id == SH_VOICE_DEVICE) {
         (void)snprintf(out, n, "%s", s->voice_input_device[0] != '\0'
                                      ? s->voice_input_device_name : "Windows default");
+        return 1;
+    }
+    if (id == SH_VOICE_SPEED) {
+        voice_speed_label(s->voice_speed, out, n);
         return 1;
     }
     if (id == SH_VOICE_MIC_GAIN) {
@@ -783,8 +788,8 @@ int test_settings_help_voice_entries(void) {
                          ? SH_KIND_ACTION : SH_KIND_SETTING);
     }
     ASSERT_EQ((int)SH_VOICE_WIN_VOICE_NAME - (int)SH_VOICE_ENABLE + 1, 22);
-    ASSERT_EQ((int)SH_VOICE_PLAY_SAMPLE - (int)SH_VOICE_ENABLE + 1, 31);
-    ASSERT_EQ((int)SH_VOICE_ADVANCED - (int)SH_VOICE_ENABLE + 1, 36);   /* the buttons and tickboxes follow */
+    ASSERT_EQ((int)SH_VOICE_PLAY_SAMPLE - (int)SH_VOICE_ENABLE + 1, 32);
+    ASSERT_EQ((int)SH_VOICE_ADVANCED - (int)SH_VOICE_ENABLE + 1, 37);   /* the buttons and tickboxes follow */
     /* between the AI Behaviour and the AI Web entries */
     ASSERT_EQ(settings_help_get((int)SH_VOICE_ENABLE - 1)->page, SETTINGS_PAGE_AI_BEHAVIOUR);
     ASSERT_EQ(settings_help_get((int)SH_VOICE_ADVANCED + 1)->page, SETTINGS_PAGE_AI_WEB);
