@@ -5,7 +5,7 @@ description: The end-to-end workflow for a Nutshell feature or fix, how work is 
 
 # Feature workflow and bot allocation
 
-Last updated: 2026-12-24 (no auto-merge; a session runs the Windows checks itself; source goes through the hosted checks before the build). Before that 2026-12-05 (briefs that build or run Wine: foreground with a timeout, wintest in the worktree's own prefix, no hand-back while a command runs; earlier that day the test log lists only what automation cannot reach). Before that 2026-11-28 (the review of a branch with no plan; build once, after the fix wave; merge when ready and the Windows test log). Changes are recorded in `.claude/CHANGELOG.md`.
+Last updated: 2026-12-28 (a retrospective is asked for after every 20 merges; the "Open items" line, a failure seen twice, the gate tier before a release). Before that 2026-12-24 (no auto-merge; a session runs the Windows checks itself; source goes through the hosted checks before the build). Before that 2026-12-05 (briefs that build or run Wine: foreground with a timeout, wintest in the worktree's own prefix, no hand-back while a command runs; earlier that day the test log lists only what automation cannot reach). Before that 2026-11-28 (the review of a branch with no plan; build once, after the fix wave; merge when ready and the Windows test log). Changes are recorded in `.claude/CHANGELOG.md`.
 The rules live in CLAUDE.md ("Software Development Rules", "Branches, pull
 requests and the merge gate"); this skill walks through them in order, and
 CLAUDE.md wins where they disagree. History and rationale: the retrospectives.
@@ -130,6 +130,10 @@ naming each model and what it did, then the co-author trailer (CLAUDE.md,
 imperative, version in parentheses when bumped, e.g.
 `fix(tabs): Ctrl+W reattaches the surviving tab (v1.1.13)`. Pull requests
 open as drafts, ending with the `Models:` line and the Claude Code footer.
+The body of a pull request that changes `src/` has an **"Open items" line** (maintainer,
+2026-12-28) with each that applies: "closes <item>", "partly closes <item>: <what
+remains>", "leaves <what this change left undone>"; or "none". The checkpoint carries it
+into the notes. #188 left five things and its body named none.
 
 ## The workflow, in order
 
@@ -196,8 +200,8 @@ open as drafts, ending with the `Models:` line and the Claude Code footer.
    needs `APP_VERSION` and `APP_VERSION_BINARY` raised in
    `src/ui/resource.h`, README's `**Version**:` line to match, and a
    rebuilt `build/win/nutshell.exe` committed, built on the Windows box
-   (`mingw32-make clean && mingw32-make release`) or on `automaton`
-   (CLAUDE.md, "Building on Linux"). A spec or plan names the new version
+   (`mingw32-make clean && mingw32-make release`; not on `automaton`,
+   maintainer, 2026-12-28). A spec or plan names the new version
    as "one above both `main`'s and the branch's last build, at build time"
    (patch +1; after X.Y.99 comes X.(Y+1).0), never a literal number. From
    a cloud session, which has neither toolchain, stop at the pushed branch
@@ -250,7 +254,7 @@ open as drafts, ending with the `Models:` line and the Claude Code footer.
    ready"; it replaces the per-merge go-ahead of 2026-11-12). Ready means
    the other six checks green on the draft's latest commit, the branch up to date with
    `main`, the review done and its findings fixed after the maintainer has
-   seen them, and the main session's check of the diff (step 5) done. Then,
+   seen them, no test failure seen twice left unexplained, and the main session's check of the diff (step 5) done. Then,
    on `automaton` or the Windows box: `gh pr ready N` (once the last push's run
    has started), which runs `Version bump` and `Native tests`; wait for all seven
    green (`gh pr checks N --watch`, then `gh pr view N --json statusCheckRollup,mergeStateStatus,headRefOid`), then
@@ -267,14 +271,25 @@ open as drafts, ending with the `Models:` line and the Claude Code footer.
    red check; never push to `main`; never rewrite someone else's branch.
    The rule covers merging only: a feature's design still needs the
    maintainer's approval before it is built, and a release tag their word.
-   Once the merge is confirmed and the branch gone, ask about a
-   retrospective and read the new alerts (both in Standing rules).
-10. **Release**, separately: tag `vX.Y.Z` matching `APP_VERSION` and push
+   Once the merge is confirmed and the branch gone, read the new alerts,
+   and count the merges since the last retrospective (both in Standing rules).
+10. **Release**, separately. No tag until every case of the harness gate tier has
+    passed on that version, on the Windows box, in one run or several (maintainer,
+    2026-12-28; `docs/test-log/harness.md` check 1 names the version). When the
+    maintainer plans to release a merge, run it before that merge: a fault
+    found after it is already on `main`. Then tag `vX.Y.Z` matching `APP_VERSION` and push
     the tag; the release workflow re-verifies and publishes the committed
     exe. Nothing is built at release time.
 
 ## Failures that are not flakes
 
+- **A test failure seen a second time is explained before the next code merge**
+  (maintainer, 2026-12-28). The explanation says whether the app does the same
+  thing the test does: a clipboard test written off in two pull requests was
+  the app's own fault (#184). If it cannot be explained, the maintainer
+  says whether to wait. Name every failure in the pull request body, the first
+  time too, and look for an earlier one with
+  `gh pr list --state all --search "<test name>"`.
 - A `Version bump` failure is deterministic; its log names the mismatch.
 - A CodeQL alert is fixed or dismissed with a reason. Read the SARIF first
   (command in MEMORY.md, "GitHub API quirks"). It reads sources, not the
@@ -286,14 +301,10 @@ open as drafts, ending with the `Models:` line and the Claude Code footer.
 
 ## Standing rules around it
 
-- **After every merge-and-delete, or a pull request closed unmerged, ask
-  the maintainer whether to run a retrospective** (the `checkpoint`
-  skill), in the same session, right after confirming the branch is gone;
-  run it only on a yes. The ask states the merge count since the last
-  retrospective (maintainer, 2026-11-21; the command and what counts are in
-  `checkpoint`, "When it runs"). The count informs the decision and never
-  triggers one: no merge counter, no scheduled Routine (maintainer,
-  2026-11-04).
+- **Ask the maintainer whether to run a retrospective only after every 20
+  merges** (maintainer, 2026-12-28; the command and what counts are in the
+  `checkpoint` skill, "When it runs"): at the 20th, 40th, 60th since the last
+  one, not in between. Run one only on a yes.
 - **New CodeQL alerts after any merge to `main`** (the session's, the
   maintainer's or Dependabot's): a pull request's run reports only its
   changed lines, so a new alert on old code shows only in the push run.

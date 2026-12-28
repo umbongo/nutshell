@@ -159,10 +159,11 @@ cases run:
 
 - **`gate`** — every case that needs no AI key, i.e. every case in `cases\*.ps1`
   except the five key-gated `ai_*` ones (the ones run through `Invoke-AiCase`).
-  The name is only the tier's label; nothing is gated on it. About 20 minutes with the section
+  The name is only the tier's label; no pull request check runs it. About 20 minutes with the section
   1/4/5/8 additions below (was 3–4 minutes for the original set). This was the
   tier the decommissioned desktop-runner workflow ran per pull request; run it
-  yourself before opening the gate on a change that touches what it covers.
+  yourself before opening the gate on a change that touches what it covers, and
+  the whole tier on a version before it is released (maintainer, 2026-12-28).
 - **`ai`** — the five key-gated `ai_*` cases (see "AI Assist cases" below).
 - **`nightly`** — reserved, currently empty; no case in this suite is slow/flaky
   enough yet to warrant it (idle-timeout and host-unreachable scenarios from

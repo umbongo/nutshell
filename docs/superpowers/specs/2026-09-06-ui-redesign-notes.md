@@ -4,14 +4,14 @@
 landed at v1.0.92/v1.0.96 (see "Todo" below for what's
 shipped since — approval-card fixes, prompt-gated dispatch, four-level auto
 approve, markdown tables, role colour, smart scrolling, and pending command
-batches). Native suite: **6,027 tests**, 0 failures, 3 skipped (hosted `Native tests`, real
-libssh2, PR #185's head, 2026-12-26; 6,023 run, 4 skipped on the Windows box; `wintest` on Windows
-404 run, 0 failed, 1 skipped). Integration suite (`tests/integration/Run-Integration.ps1`): 98 cases in
+batches). Native suite: **6,088 tests**, 0 failures, 3 skipped (hosted `Native tests`, real
+libssh2, PR #188's head, 2026-12-27; 6,084 run, 4 skipped on the Windows box; `wintest` on Windows
+407 run, 0 failed, 1 skipped). Integration suite (`tests/integration/Run-Integration.ps1`): 100 cases in
 the gate tier (last whole run: `docs/test-log/harness.md` check 1), manual only since 2026-09-15. Next action is sub-project 3 (main window
 chrome: single toolbar replacing the menu bar, tab strip, status). Resume
 from "Todo" below.
 
-Branch: `main` — the redesign branch `ui-polish` was renamed to `main` on 2026-09-07 (the pre-redesign main was kept as branch `v1.0.76`). Now at v1.3.52 (2026-12-26). The last release is v1.3.50 (2026-12-24).
+Branch: `main` — the redesign branch `ui-polish` was renamed to `main` on 2026-09-07 (the pre-redesign main was kept as branch `v1.0.76`). Now at v1.3.54 (2026-12-27). The last release is v1.3.50 (2026-12-24).
 
 ## Decisions so far
 
@@ -800,10 +800,18 @@ Done, in order (details in the commit messages and the specs named):
   the Sage & Sand title bar, the wheel in Settings and one box round commands (#180, #181); Settings
   stays open on Save and Close asks (#183); the clipboard and the unsteady tests (#184); a local
   shell as administrator (#185); codeql-action 4.39.7 (#163).
+- Closed (PR #187, a40c5ddc and 39b75eb0): Ctrl+C did nothing in a local shell when Nutshell was
+  started by a program that ignores it, such as Git Bash. Tests for both kinds of shell fail without
+  the fix.
+- Done, 2026-12-26 to 27, v1.3.53 and v1.3.54: Ctrl+C above (#187); one provider and one key on the Voice
+  page (#188, `2026-12-26-simpler-voice-design.md`); `Version bump` waits until a pull request is
+  ready (#189).
+- Closed (the maintainer's ruling of 2026-12-28, P-d): the exe stays built on the Windows box with MSYS2's
+  libraries, their versions written down in README and `MEMORY.md`; README and `vcpkg.json` corrected.
 
 Open, in priority order:
-- [ ] **What only a person can check on Windows**: `docs/test-log/your-checks.md`, 19 lines in
-      five groups, each naming the logs and checks it settles (partly closed by #174: on
+- [ ] **What only a person can check on Windows**: `docs/test-log/your-checks.md`, 21 lines in
+      six groups, each naming the logs and checks it settles (partly closed by #174: on
       2026-12-23 a session ran every open check it could on v1.3.42 and v1.3.43). It replaces the
       "nothing run on Windows" items this list held. Line 19 asks the maintainer whether
       two checks may be left untested.
@@ -812,10 +820,6 @@ Open, in priority order:
       with no level changed). Start with 9.2's P1: reads of stored secrets, PAN-OS `scp export` and
       the FortiOS hops run today at a Read ceiling. With it: an end-to-end test of the sensitive
       mark, and Appendix B's checks on real devices.
-- [ ] **Where the exe is built, and with which libraries** (retrospective 2026-12-24, F1): since
-      v1.3.32 it is built on the Windows box with MSYS2's unpinned packages (OpenSSL 4.1.1, zlib
-      1.4), while `vcpkg.json` and README's build section still describe the pinned vcpkg ones
-      (OpenSSL 3.6.1, zlib 1.3.1). The maintainer rules (P-d).
 - [ ] **Hand checks no test log covers** (found on 2026-12-24 when the long lists of the voice,
       notice and thinking items were matched one by one with `docs/test-log/`; the lists
       themselves are in this file at `14984978`). Voice input: Right Ctrl plus a letter reaches
@@ -831,6 +835,9 @@ Open, in priority order:
       paused repeat. Thinking: a live reply under Automatic going extended then collapsed; "Always
       extended" surviving a restart; Settings > Automatic resetting a changed row. Notices: text
       not clipped on the two themes not tried. Most can be run by a session.
+- [ ] **Remove the OpenAI speech row once OpenAI shuts down `gpt-4o-mini-tts` on 2027-01-06** (spec
+      `2026-12-05-tts-providers-design.md` §12 Q1, §13). Decide with it what a saved OpenAI voice
+      becomes: from that day until the row is gone, reading aloud with it fails with OpenAI's own error.
 - [ ] Follow-ups of the 2026-12-20 to 24 pull requests: a command the AI runs does not start the
       unanswered-input check (#164); the Settings footer's unsaved-change count is not built (#166;
       since #183 Save lights up only when something changed, which may be enough: the maintainer says);
@@ -838,12 +845,17 @@ Open, in priority order:
       AI server that never sends an end marker counts as cut off, on purpose (#174).
 - [ ] **Windows Defender stopped v1.3.43's exe as it started** (2026-12-26, `Trojan:Win32/Bearfoos.B!ml`,
       a machine-learning verdict; a file scan of the same exe and of later ones finds nothing). Most likely a
-      false alarm, not proven. The maintainer chooses: sign the exe, stop packing it with UPX (10.9 MB
-      and not 5.9), report it to Microsoft, or wait and see.
+      false alarm, not proven. The maintainer's ruling (2026-12-28): wait; if the latest release or a later version is
+      blocked, ship the exe unpacked (10.9 MB and not 5.7; a Makefile change, so with a version bump).
 - [ ] Follow-ups of the 2026-12-24 to 26 pull requests: on F11 the title bar and borders show light
       for one frame, and the paste preview is a light window on every theme (#178); the exe is not
       signed, so Windows's prompt for an administrator shell says "Unknown publisher", and another
       program under the same account can type into such a tab (#185, in the README).
+- [ ] Voice page follow-ups (#188), all left on purpose: Save lights once for a few values edited by
+      hand in the config; a typed, unsaved Custom reading key follows a changed address; an OpenAI
+      model name typed by hand can still show for Mistral after the assistant changes to Anthropic; picking the assistant's provider by hand
+      follows it only after a save; two changes have no test that fails when undone (the model
+      migration in `loader.c`, the `use_ai` part of `voice_stt_ready`).
 - [ ] Harness and `wintest` upkeep (retrospective 2026-12-26): the cases that use the clipboard do
       not put the user's text back, so a run on a PC in use loses it; `wintest` compiles every file in one command on each run, several minutes, where
       `make test` builds per object since #87.
@@ -934,7 +946,7 @@ Open, in priority order:
       measured 14 ms at 10,000 lines and 66 ms at 50,000 for 200 columns); a user-supplied
       issue log can hold a typed secret, so `term.rx`/`term.key` payloads are never printed
       and tests use synthetic text.
-- [ ] Rebuild the vcpkg OpenSSL with no-autoload-config no-engine (security review 2026-12-05 H3; the startup call is the interim fix). Since v1.3.32 the exe links MSYS2's OpenSSL, not vcpkg's, so this waits for the ruling on where the exe is built (retrospective 2026-12-24, P-d). MSYS2's names `/mingw64/etc/ssl` as its config folder (`openssl version -d`), so the comment in `src/main.c` that names `/etc/ssl` is out of date; the startup call covers either.
+- [ ] OpenSSL built with no-autoload-config and no-engine (security review 2026-12-05 H3; the startup call is the interim fix). The plan was to rebuild vcpkg's; the exe stays on MSYS2's (maintainer, 2026-12-28), whose package is not built that way as far as is known, so either build our own or accept the startup call: not ruled on. MSYS2's names `/mingw64/etc/ssl` as its config folder (`openssl version -d`), so the comment in `src/main.c` that names `/etc/ssl` is out of date; the startup call covers either.
 - [ ] The local shell's pipe write (`local_pty_write`) is blocking and can stall the UI thread when the child stops reading (found in the v1.3.14 plan; not reproduced).
 - [ ] Telnet follow-ups (PR #81): ~~`85-telnet.ps1` has never been run~~ its five cases pass on
       Windows (`harness.md` 9); a stray `IAC SB`
@@ -988,7 +1000,7 @@ Open, in priority order:
       test input (it stays tied to this item: no eol rule converts them today). (Untracking `build/win/nutshell.exe` is off the list: the gate
       now relies on the committed exe being built from `APP_VERSION`.)
 - [ ] Harness batches B (sessions, auth, host key, connection), C (terminal, clipboard,
-      settings), D (AI extras) — 31 cases planned; the suite has since grown to 98 gate cases, so reconcile the plan with what exists first; `bvtuser` exists on tompi for auth cases.
+      settings), D (AI extras) — 31 cases planned; the suite has since grown to 100 gate cases, so reconcile the plan with what exists first; `bvtuser` exists on tompi for auth cases.
       Manual runs only now; still worth having for release checks.
 - [ ] Security audit follow-ups (`2026-09-09-security-audit.md`, kept local; C2 and H2
       landed in PR #24, H3/H4 in PR #54, H5/H6 in v1.2.14 -- DPAPI with the config
@@ -1098,7 +1110,6 @@ Open, in priority order:
 - [ ] Security review of 2026-12-05, remaining items (H1, H2, M4, M1, M3, L6 and M2's ranges are closed, see Done; H3 openssl.cnf and H7/H8 window messages are tracked in the review report on the maintainer's machine, `~/nutshell-security-review-2026-12-05.md`): **M2, the rest**: check the address WinHTTP actually connected to (`WINHTTP_OPTION_CONNECTION_INFO` after `WinHttpReceiveResponse`) and fail closed when it is internal, which covers rebinding; with a proxy in use, no unattended fetch (`ai_tool_web_fetch.c` still names rebinding an accepted risk); **L1** custom window messages trust ids and pointers from the queue; **L2** `read_debug_log` is `TOOL_SAFE` and reads every session's log; **L3** the manifest has no `trustInfo`/`requestedExecutionLevel`; **L4** the shipped binary's hardening flags; **L5** libssh2's default algorithm lists include legacy choices; **L7** the `web_fetch` approval row still hides the query string (`net_url_display_marked`; the Details show it); **L8** a REPL prompt ending in `>`, `$`, `#` or `%` counts as a shell prompt, so a queued command can be typed into a REPL.
 - [ ] Classifier gaps found by the 2026-12-12 Fable checks and the bash oracle (the same on `main`, not loosenings): `$((N=7))` is never read as an assignment (2,650 of the oracle's 46,406 assigning lines; fix idea: treat `$((` like `$[`); `let N=7` and `read N` are UNKNOWN; `eval echo $_` and `eval echo $x` are READ (`echo '$(reboot)'; eval echo $_` is 0:1); `{ eval x; }`, `! eval`, `builtin eval`, `trap '...' DEBUG`, `. <(...)` and, on LINUX, `( ... )` and `if`/`for`/`while` bodies are UNKNOWN whatever the payload; arithmetic assignment without `${` or `$[` (`echo $(( N=7 ))`, `let 'N=7'`, `[[ 'N=7' -eq 0 ]]`) is UNKNOWN; 5 of 12,000 sampled `ps` lines print the environment under procps 4.0.4 and are unmarked (`ps -eT -k comm`, `ps -O -t -Te`, `ps -ewf -Te -u -1`); 100 KB of unclosed `${a[` takes about 1.4 s per classification (nothing measurable at the product's 1,023-byte cap).
 - [ ] Classifier, earlier residuals still open: quadratic time at 100 KB, `--exclude-from` and `--ignore-file` with a UNC path, `cat /etc/!(passwd)`, `${x@P}`, arithmetic evaluating a variable's value (`y='N=5'; echo ${a[y]}`), zsh `%1$n`, the newline separator. A command with a newline is unreachable while the approval queue refuses control characters.
-- [ ] Remove the OpenAI speech row after 2027-01-06, when OpenAI shuts down `gpt-4o-mini-tts` (spec `2026-12-05-tts-providers-design.md` §12 Q1, §13).
 - [ ] A list reply holding any string over 8,191 bytes is unreadable as a whole (the `json_parse` limit).
 - [ ] Widen the speech key (`tts_api_key`, 255 bytes) if a MiniMax key over 255 characters is seen.
 - [ ] MiniMax code 1013 is classed BUSY by ruling, unconfirmed (it is not on MiniMax's error page).

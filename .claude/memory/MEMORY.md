@@ -5,43 +5,33 @@ session through the `@.claude/memory/MEMORY.md` import in CLAUDE.md. Keep
 entries short and factual; the reasoning lives in the docs they cite.
 Every edit here gets a dated entry in `.claude/CHANGELOG.md`.
 
-Last updated: 2026-12-26 (the retrospective of PRs #163 and #176-#185: baselines, how to run the
-harness, windows shown painted, the administrator shell, releases and the Open summary). Before that
-2026-12-24 (PRs #161, #162 and #164-#175: the exe is built on the Windows box, its libraries, the
-Windows checks run, no auto-merge).
+Last updated: 2026-12-28 (the retrospective of PRs #186-#189: asked for after every 20 merges,
+baselines, how to rehearse an upgrade, the Open summary). Before that 2026-12-26 (PRs #163 and
+#176-#185: how to run the harness, windows shown painted, the administrator shell, releases).
 
-## Retrospectives: ask after each merge (maintainer's rule, 2026-11-04)
+## Retrospectives: ask after every 20 merges (maintainer's rule, 2026-12-28)
 
-- **After a branch is merged and deleted, or its pull request closed
-  unmerged, ask the maintainer whether to run a retrospective** with the
-  `checkpoint` skill: refresh this memory file, the skills under
-  `.claude/skills/`, and the workflows (`.github/workflows/*.yml` and the
-  process sections of CLAUDE.md), record it in `.claude/CHANGELOG.md`, and
-  open a draft PR. Run it only on a yes.
-- **The ask states how many merges `main` has had since the last
-  retrospective** (maintainer, 2026-11-21): the command and what counts
-  are in the `checkpoint` skill's "When it runs"; `<marker>` is the commit
-  below. The count informs the decision and never triggers one; the
-  no-counter rule stands.
-- This replaced the every-10-merges cadence of 2026-09-21. There is no
-  merge counter any more. The daily Routine "Nutshell: retrospective every
-  10 merges" in the maintainer's Claude account was disabled on 2026-11-04
-  (deleting it is the maintainer's click at claude.ai/code/routines). The
-  maintainer declined a retrospective on 2026-11-04 and asked for none
-  until the backlog was cleared (*reported*), so the 2026-11-12 one covered
-  14 merges.
-- **Last retrospective:** 2026-12-26, marker commit `787630ed` (merge of
-  PR #185, v1.3.52; it covered 10 merges, #163, #176 to #179 and #181 to
-  #185, with #180 inside #181). The next one covers the merges since it
-  (`git log --merges --first-parent 787630ed..origin/main`); move this
+- **Ask the maintainer whether to run a retrospective only after every 20
+  merges** ("only ask for a retro after every 20 merges"), with the
+  `checkpoint` skill, whose "When it runs" has the command and what counts.
+  That is the 20th, 40th, 60th since the marker, not in between. Run it only
+  on a yes.
+- This replaced the ask after each merge (2026-11-04), which had replaced
+  every 10 merges (2026-09-21). The daily Routine "Nutshell: retrospective
+  every 10 merges" in the maintainer's Claude account is disabled (deleting
+  it is the maintainer's click at claude.ai/code/routines).
+- **Last retrospective:** 2026-12-28, marker commit `2ce5d3b3` (merge of
+  PR #189, v1.3.54; it covered 4 merges, #186 to #189). The next one covers
+  the merges since it
+  (`git log --merges --first-parent 2ce5d3b3..origin/main`); move this
   marker at every retrospective.
 - **Token use is measured at each retrospective** (the `checkpoint`
   skill's step 1; the maintainer asked on 2026-11-26 for a comparison
   before and after that day's loop change): the files are in
   `docs/token-usage/`, and the next window starts at the newest file's
-  `until` (2026-12-13T15:14 UTC; the retrospectives of 2026-12-24 and 26 ran
+  `until` (2026-12-13T15:14 UTC; the retrospectives of 2026-12-24, 26 and 28 ran
   on the Windows box and measured none, so that window is still open, and
-  transcripts go after 30 days). The first window after
+  transcripts go after 30 days, its first ones from 2027-01-12). The first window after
   the 2026-11-26 loop change (the main session runs a plan itself) was too
   short to judge the expected 14-17% saving: 2.3 days, 2 implementer
   agents. Idle cache rewrites fell from 106 to 3; the controller's share
@@ -84,8 +74,8 @@ Windows checks run, no auto-merge).
   `compactMetadata`: every `preTokens` between 366,924 and 374,802; Claude
   Code 2.1.346, `autoCompactEnabled` only, no window set). Before it the
   main session reached 967k (2026-12-05). Two Fable final reviews compacted
-  mid-review in that window (what to do about it is the retrospective's
-  proposal P-c, for the maintainer to rule on). Cause not established.
+  mid-review in that window (redoing such a review was proposed as P-c and
+  dropped by the maintainer, 2026-12-28). Cause not established.
 
 ## Working from a cloud (Linux) session
 
@@ -112,8 +102,8 @@ Windows checks run, no auto-merge).
 - **`automaton`**: the Linux box whose `hostname` prints `automaton`; any
   other Linux host is a cloud session (above). Full clone, `gh`
   authenticated, worktrees under `~/nutshell-wt/`, other Claude sessions
-  often running at once. It builds the gate-passing exe; the commands are in
-  CLAUDE.md ("Building on Linux"). It was unreachable on 2026-12-20, and every
+  often running at once. It built the committed exe up to v1.3.31 and no longer
+  does (below); the commands are in CLAUDE.md ("Building on Linux"). It was unreachable on 2026-12-20, and every
   build since v1.3.32 was made on the Windows box (below). Wine's DPI for `wintest` is
   `HKCU\Control Panel\Desktop\LogPixels` (REG_DWORD 192 for 200 %; delete
   the value to restore 96) -- reported 2026-10-19, not measured here, and it
@@ -215,8 +205,10 @@ Windows checks run, no auto-merge).
 - **The Windows box builds the committed exe since v1.3.32** (2026-12-20;
   MSYS2, `mingw32-make`, gcc 16.2), and runs `make test`, `make wintest`
   and the whole harness gate tier. Facts from its first two weeks:
+  - **The exe stays built here** (maintainer, 2026-12-28), its library versions
+    written down here and in README, and not pinned.
   - **The exe's libraries are pacman's, not the `vcpkg.json` pins.** v1.3.31
-    has OpenSSL 3.6.1 and zlib 1.3.1, v1.3.44 to v1.3.52 have OpenSSL 4.1.1 and zlib 1.4
+    has OpenSSL 3.6.1 and zlib 1.3.1, every one since v1.3.44 has OpenSSL 4.1.1 and zlib 1.4
     (`nutshell.exe -v`; libssh2 1.11.1 in both). A `pacman -Syu` changes them.
   - `lint-gate`, `test SAN=1`, `fuzz-run` and `selftest-wine` do not run here
     (no cppcheck, no clang, no Wine): only the hosted checks see those, and
@@ -237,18 +229,24 @@ Windows checks run, no auto-merge).
   - Windows Defender stopped v1.3.43's exe when it was started on 2026-12-26
     (`Trojan:Win32/Bearfoos.B!ml`, a machine-learning verdict). A file scan of
     the same exe, and of v1.3.44, 46, 50 and 52, found nothing. The exe is
-    unsigned and UPX-packed. Never add an exclusion for it.
+    unsigned and UPX-packed. Never add an exclusion for it. The maintainer's
+    ruling (2026-12-28): wait; if the latest release or a later version is blocked, ship
+    the exe unpacked (a Makefile change, so with a version bump).
   - Another program (a virus scanner, an indexer) can hold a file just written
     for 5 to 10 ms, and `MoveFileEx` then fails with error 5 or 32. Replace a
     file through `file_replace()` (`src/core/file_replace.h`, v1.3.44), which
     retries.
+  - An upgrade is rehearsed with a config that the old exe saved itself, keys
+    typed into its Settings. A hand-written config is not the same: a bare
+    `tts_api_key` is bound to no provider, both versions ignore it, and that
+    looked like a lost key (PR #188).
 - Command blocks written for the maintainer's Windows machine prefix a local
   file with `.\` and carry no `#` comment lines (maintainer, *reported*
   2026-11).
-- Native suite baseline: 6,027 run, 0 failed, 3 skipped, in the hosted
-  `Native tests` run on PR #185's head (real libssh2, 2026-12-26); 6,023 run,
-  4 skipped on the Windows box. `wintest` on Windows: 404 run, 1 skipped; it
-  was 374 run, 9 skipped under Wine after PR #160. Harness gate tier: 98
+- Native suite baseline: 6,088 run, 0 failed, 3 skipped, in the hosted
+  `Native tests` run on PR #188's head (real libssh2, 2026-12-27); 6,084 run,
+  4 skipped on the Windows box. `wintest` on Windows: 407 run, 1 skipped; it
+  was 374 run, 9 skipped under Wine after PR #160. Harness gate tier: 100
   cases; the last whole run is in `docs/test-log/harness.md` check 1. With the libssh2
   stub on `automaton`, 5,790 (PR #160); earlier counts are in the retrospectives.
   The 3 hosted skips are the missing Mistral capture fixtures and stay until
@@ -286,8 +284,8 @@ Windows checks run, no auto-merge).
   committed as `docs: checkpoint YYYY-MM-DD — ...`. Retrospectives go in
   `docs/retrospectives/`.
 - `build/win/nutshell.exe` (about 5.7 MB, UPX-packed, version resource left
-  uncompressed) is committed on every build; 274 commits on `main` touch it
-  (2026-12-26). Git LFS
+  uncompressed) is committed on every build; 276 commits on `main` touch it
+  (2026-12-28). Git LFS
   is an open question, untracking it is not (the gate reads its version).
 - 93 files are CRLF in the index (2026-11-21, unchanged since 2026-11-12); `.gitattributes` holds only
   `tests/fixtures/*.bin binary`. Eight of the 93 are fuzz seeds under
@@ -415,8 +413,11 @@ Windows checks run, no auto-merge).
 ## Open items worth knowing before starting work
 
 See the "Open" list in the notes document for the authoritative version.
-As of 2026-12-26 (`main` at v1.3.52 since PR #185; last release v1.3.50; no open
+As of 2026-12-28 (`main` at v1.3.54 since PR #188; last release v1.3.50; no open
 pull request and no open CodeQL alert):
+
+- **OpenAI shuts down its speech models on 2027-01-06.** Removing the row, and
+  what a saved OpenAI voice becomes, is the one Open item with a near date.
 
 - **Windows testing**: on 2026-12-23 a session ran every open check it could
   on v1.3.42 and v1.3.43, for the first time since the logs began; the faults
@@ -449,8 +450,8 @@ pull request and no open CodeQL alert):
   is still on the remote; all 16 of its commit subjects are in `main` (PR
   #149), so it can go when the maintainer says so.
 
-`src/ui/window.c` is 8,189 lines, `chat_listview.c` 5,914, `settings.c` 5,370,
-`ai_chat.c` 3,511 (the nine `ai_chat*.c` files 9,881) on 2026-12-26.
+`src/ui/window.c` is 8,189 lines, `chat_listview.c` 5,914, `settings.c` 5,440,
+`ai_chat.c` 3,511 (the nine `ai_chat*.c` files 9,881) on 2026-12-28.
 
 ## Local shell and keys, facts that outlive the session
 

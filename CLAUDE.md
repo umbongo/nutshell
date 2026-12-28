@@ -28,14 +28,12 @@ skill gets a dated entry in `.claude/CHANGELOG.md` in the same commit; that
 file is the record of change. Retrospectives go in `docs/retrospectives/`,
 headed `**Status**: DRAFT until its pull request is merged; the merge is the
 review.` Merging the retrospective's pull request is that review, so nothing
-edits the file at merge (my rule of 2026-11-12). **Whenever a branch has been merged and deleted,
-or its pull request closed unmerged, ask me whether to run a retrospective**
-(the `checkpoint` skill) and run it only on a yes. There is no merge counter
-and no scheduled Routine (my rule of 2026-11-04, replacing "every 10
-merges"); the last-retrospective marker in `MEMORY.md` says where the next
-one starts. The ask states how many merges there have been since that
-marker (the command is in the `checkpoint` skill); the number informs my
-answer and never triggers a retrospective (my rule of 2026-11-21).
+edits the file at merge (my rule of 2026-11-12). **Ask me whether to run a retrospective
+only after every 20 merges** (the `checkpoint` skill; my rule of 2026-12-28:
+"only ask for a retro after every 20 merges", replacing the ask after every
+merge), and run it only on a yes. That is at the 20th, 40th, 60th merge since the
+last-retrospective marker in `MEMORY.md`, and not in between (the command is
+in the `checkpoint` skill). There is no scheduled Routine.
 
 ## Build Commands
 
@@ -58,9 +56,11 @@ The Makefile's default path: `x86_64-w64-mingw32-gcc` with the vcpkg libs at `~/
 The Makefile detects a Windows host (`OS=Windows_NT`) and switches to the pacman-installed libs, `-lz`, static linking, and `windres`.
 The committed exe has been built here since v1.3.32 (2026-12-20). Its libraries
 are whatever pacman has installed, not the `vcpkg.json` pins: the move took
-OpenSSL from 3.6.1 to 4.1.1 and zlib from 1.3.1 to 1.4. On either machine, run
+OpenSSL from 3.6.1 to 4.1.1 and zlib from 1.3.1 to 1.4. It stays built here,
+not on `automaton` (my ruling of 2026-12-28). After a build, run
 the built exe with `-v`, compare it with the versions in `MEMORY.md` ("The
-Windows box"), and name any that changed in the pull request body and there.
+Windows box"), and name any that changed in the pull request body, there and in
+README's "Windows host" section.
 
 - One-time setup: `pacman -S mingw-w64-x86_64-make mingw-w64-x86_64-libssh2 mingw-w64-x86_64-openssl mingw-w64-x86_64-zlib mingw-w64-x86_64-upx mingw-w64-x86_64-gdb`
 - PATH must have `C:\msys64\mingw64\bin` before `C:\msys64\usr\bin`.
@@ -278,7 +278,10 @@ runs on a locked desktop and on an RDP-disconnected session alike. It is a
 run it per pull request was decommissioned on 2026-09-15 (it died whenever its
 console was closed from the in-use desktop, and the screenshot cases flaked
 under interactive use). Run the tier a change touches yourself before opening
-the gate, and never restart or wait on a runner. Two hard rules:
+the gate, and never restart or wait on a runner. **No version is
+released until the whole gate tier has passed on it** (my ruling of
+2026-12-28); when I plan to release a merge, run it before that merge. Two hard
+rules:
 
 - **Never stop a `nutshell` process you did not start.** Each case launches
   its own scratch copy of the exe and tears it down itself; killing an
@@ -357,6 +360,14 @@ after I have seen them, and the diff checked by the main session. Then mark it
 ready, merge it and tell me what went in. This covers merging only: a new
 feature's design still needs my approval before it is built, and a release tag
 still needs my word.
+
+**A test failure seen a second time is explained before the next code merge**
+(my ruling of 2026-12-28), and the explanation says whether the app does the
+same thing the test does. If you cannot explain it, ask me whether to wait.
+Name every failure you see in the pull request body, so that the next session
+can tell a second one. **The body of every pull request that changes `src/` has an
+"Open items" line** (same day): what it closes or partly closes in the notes'
+Open list and what it leaves undone, or "none".
 
 **Keep the Windows test log** (same rule: "keep a log of what needs to be
 tested that you can guide me on when I say I'm ready to test"). A pull

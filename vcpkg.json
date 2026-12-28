@@ -1,5 +1,5 @@
 {
-  "$comment": "Libraries the Makefile links (libssh2, OpenSSL, zlib), pinned to the vcpkg commit the committed exe is built with. The Makefile still reads ~/vcpkg/installed/x64-mingw-gcc-static directly; see CLAUDE.md, Building on Linux.",
+  "$comment": "Libraries the Makefile links (libssh2, OpenSSL, zlib), pinned to the vcpkg commit that a Linux build uses. The committed exe is built on Windows with MSYS2's libraries (README, Windows host). The Makefile still reads ~/vcpkg/installed/x64-mingw-gcc-static directly; see CLAUDE.md, Building on Linux.",
   "name": "nutshell",
   "dependencies": [
     "libssh2",
