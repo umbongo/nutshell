@@ -58,7 +58,7 @@ typedef struct AiSettingEntry {
     const char *key;            /* the config key (or "session_approval") */
     int sh_id;                  /* SettingsHelpId, SH_NONE (-1) when there is none */
     const char *own_label;      /* the label when sh_id is SH_NONE, else NULL */
-    const char *group;          /* appearance terminal logging startup ai web voice debug */
+    const char *group;          /* appearance terminal logging startup ai voice debug */
     AiSettingType type;
     int min, max;               /* INT */
     int zero_means_never;       /* INT: 0 is also valid */

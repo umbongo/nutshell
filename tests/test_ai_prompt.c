@@ -1007,8 +1007,10 @@ int test_ai_system_prompt_powershell_examples(void) {
         "Include every command the user needs in one response. "
         "Put each [EXEC]...[/EXEC] marker on its own line, never inside a "
         "code block or inline code: a marker inside code is shown but not run. "
-        "You have no web search or web fetch tool: when the task needs something "
-        "from the internet, get it with a terminal command such as curl.";
+        "You have no web search or web fetch tool. If the task needs something "
+        "from the internet, get it with a terminal command this host has, such as "
+        "curl. If it has none (a network device, say) or no internet access, say so "
+        "and ask the user to paste what you need.";
     ASSERT_STR_EQ(ssh_buf, expected_ssh);
     TEST_END();
 }
@@ -1019,10 +1021,10 @@ int test_ai_system_prompt_powershell_examples(void) {
 int test_prompt_web_goes_through_the_terminal(void) {
     TEST_BEGIN();
     static const struct { SessionKind kind; const char *shell, *cmd, *not_cmd; } k[] = {
-        { SESSION_SSH,    NULL,         "such as curl.",              "Invoke-WebRequest" },
-        { SESSION_TELNET, NULL,         "such as curl.",              "Invoke-WebRequest" },
-        { SESSION_LOCAL,  "cmd",        "such as curl.",              "Invoke-WebRequest" },
-        { SESSION_LOCAL,  "PowerShell", "such as Invoke-WebRequest.", "such as curl" },
+        { SESSION_SSH,    NULL,         "such as curl.",              "Invoke-RestMethod" },
+        { SESSION_TELNET, NULL,         "such as curl.",              "Invoke-RestMethod" },
+        { SESSION_LOCAL,  "cmd",        "such as curl.",              "Invoke-RestMethod" },
+        { SESSION_LOCAL,  "PowerShell", "such as Invoke-RestMethod.", "such as curl" },
     };
     static AiToolRegistry reg;
     ai_tools_init(&reg);
@@ -1034,6 +1036,7 @@ int test_prompt_web_goes_through_the_terminal(void) {
                                       0, tools ? &reg : NULL);
             ASSERT_NOT_NULL(strstr(buf, "You have no web search or web fetch tool"));
             ASSERT_NOT_NULL(strstr(buf, k[i].cmd));
+            ASSERT_NOT_NULL(strstr(buf, "ask the user to paste what you need."));
             ASSERT_NULL(strstr(buf, k[i].not_cmd));
             ASSERT_NULL(strstr(buf, "web_search"));
             ASSERT_NULL(strstr(buf, "web_fetch"));
@@ -1052,13 +1055,13 @@ int test_ai_system_prompt_tools_paragraph(void) {
     AiToolDef def;
     memset(&def, 0, sizeof(def));
     snprintf(def.name, sizeof(def.name), "doc_search");
-    snprintf(def.description, sizeof(def.description), "Search the web");
+    snprintf(def.description, sizeof(def.description), "Search the log");
     snprintf(def.input_schema_json, sizeof(def.input_schema_json), "{}");
     ASSERT_EQ(ai_tools_register(&reg, &def), 0);
 
     ai_build_system_prompt_ex(buf, sizeof(buf), NULL, NULL, SESSION_SSH, NULL,
                               0, &reg);
-    ASSERT_NOT_NULL(strstr(buf, "- doc_search: Search the web\n"));
+    ASSERT_NOT_NULL(strstr(buf, "- doc_search: Search the log\n"));
     ASSERT_NOT_NULL(strstr(buf, "You do NOT need to use [EXEC] markers for "
                                 "these tools."));
 
@@ -1099,7 +1102,7 @@ int test_ai_system_prompt_stable(void) {
     "task needs in the same reply. Each call runs one single-line command " \
     "after the user approves it, and its output comes back as the call's " \
     "result. In a reply that calls run_command, call no other tool: use " \
-    "any other in an earlier reply. Never say " \
+    "any other tool in an earlier reply. Never say " \
     "'let's start with' or do only the first step. Do not write [EXEC] " \
     "markers: in this chat they are shown but never run."
 
@@ -1198,7 +1201,7 @@ int test_prompt_tools_paragraph_both_ways(void) {
     AiToolDef def;
     memset(&def, 0, sizeof(def));
     snprintf(def.name, sizeof(def.name), "doc_search");
-    snprintf(def.description, sizeof(def.description), "Search the web");
+    snprintf(def.description, sizeof(def.description), "Search the log");
     snprintf(def.input_schema_json, sizeof(def.input_schema_json), "{}");
     ASSERT_EQ(ai_tools_register(&ws, &def), 0);
     ai_build_system_prompt_ex(buf, sizeof(buf), NULL, NULL, SESSION_SSH, NULL,
@@ -5043,7 +5046,7 @@ static const char k_moonshot_exec_body[] =
     "es.\"},{\"role\":\"user\",\"content\":\"thanks, now show disk usage\"}]}";
 /* k_moonshot_exec_body: 442 bytes */
 
-static const char k_moonshot_webfetch_body[] =
+static const char k_moonshot_tool_body[] =
     "{\"model\":\"kimi-k3.1-pro\",\"max_completion_tokens\":16384,\"stream\":"
     "true,\"messages\":[{\"role\":\"system\",\"content\":\"You are a test.\"}"
     ",{\"role\":\"user\",\"content\":\"what is on example.com?\"},{\"role\":"
@@ -5056,12 +5059,12 @@ static const char k_moonshot_webfetch_body[] =
     "n----nutshell-data-00000000000000aa\\nExample Domain\\nThis domain is fo"
     "r use in examples.\\n----nutshell-data-00000000000000aa\"}],\"tools\":[{"
     "\"type\":\"function\",\"function\":{\"name\":\"doc_fetch\",\"description"
-    "\":\"Fetch the contents of a specific web page URL. Use this to retrieve"
-    " detailed information from a URL found via web search or provided by the"
+    "\":\"Fetch the contents of one document by its URL. Use this to retrieve"
+    " detailed information from a URL found via doc search or provided by the"
     " user.\",\"parameters\":{\"type\":\"object\",\"properties\":{\"url\":{\""
     "type\":\"string\",\"description\":\"The URL to fetch\"}},\"required\":["
     "\"url\"]}}}]}";
-/* k_moonshot_webfetch_body: 1043 bytes */
+/* k_moonshot_tool_body: 1043 bytes */
 
 int test_body_moonshot_pinned(void)
 {
@@ -5099,8 +5102,8 @@ int test_body_moonshot_pinned(void)
         memset(&def, 0, sizeof(def));
         snprintf(def.name, sizeof(def.name), "doc_fetch");
         snprintf(def.description, sizeof(def.description),
-                 "Fetch the contents of a specific web page URL. Use this to retrieve "
-                 "detailed information from a URL found via web search or provided by the user.");
+                 "Fetch the contents of one document by its URL. Use this to retrieve "
+                 "detailed information from a URL found via doc search or provided by the user.");
         snprintf(def.input_schema_json, sizeof(def.input_schema_json),
                  "{\"type\":\"object\",\"properties\":{\"url\":{\"type\":\"string\","
                  "\"description\":\"The URL to fetch\"}},\"required\":[\"url\"]}");
@@ -5124,9 +5127,9 @@ int test_body_moonshot_pinned(void)
         ASSERT_EQ(agentic_add_tool_results(c2, &call, &res, 1), 0);
         size_t n2 = ai_build_request_body_frame(c2, NULL, tools_json, &frame, buf, TT_CAP,
                                                 1, "moonshot");
-        ASSERT_EQ(n2, sizeof(k_moonshot_webfetch_body) - 1);
-        ASSERT_TRUE(memcmp(buf, k_moonshot_webfetch_body,
-                           sizeof(k_moonshot_webfetch_body)) == 0);
+        ASSERT_EQ(n2, sizeof(k_moonshot_tool_body) - 1);
+        ASSERT_TRUE(memcmp(buf, k_moonshot_tool_body,
+                           sizeof(k_moonshot_tool_body)) == 0);
     }
     if (c1) ai_conv_reset(c1);
     if (c2) ai_conv_reset(c2);
@@ -5243,8 +5246,8 @@ static const char k_deepseek_plain_reasoner_body[] =
     ":\"system\",\"content\":\"You are a test.\"},{\"role\":\"user\",\"conten"
     "t\":\"hello\"},{\"role\":\"assistant\",\"content\":\"Hi there.\"},{\"rol"
     "e\":\"user\",\"content\":\"what next?\"}],\"tools\":[{\"type\":\"functio"
-    "n\",\"function\":{\"name\":\"doc_search\",\"description\":\"Search the w"
-    "eb.\",\"parameters\":{\"type\":\"object\",\"properties\":{\"query\":{\"t"
+    "n\",\"function\":{\"name\":\"doc_search\",\"description\":\"Search the l"
+    "og.\",\"parameters\":{\"type\":\"object\",\"properties\":{\"query\":{\"t"
     "ype\":\"string\"}},\"required\":[\"query\"]}}}]}";
 /* k_deepseek_plain_reasoner_body: 406 bytes */
 
@@ -5260,7 +5263,7 @@ static const char k_deepseek_round_reasoner_body[] =
     "e two\\n----nutshell-data-00000000000000aa\"},{\"role\":\"assistant\",\""
     "content\":\"Here is the news.\"},{\"role\":\"user\",\"content\":\"thanks"
     "\"}],\"tools\":[{\"type\":\"function\",\"function\":{\"name\":\"doc_sear"
-    "ch\",\"description\":\"Search the web.\",\"parameters\":{\"type\":\"obje"
+    "ch\",\"description\":\"Search the log.\",\"parameters\":{\"type\":\"obje"
     "ct\",\"properties\":{\"query\":{\"type\":\"string\"}},\"required\":[\"qu"
     "ery\"]}}}]}";
 /* k_deepseek_round_reasoner_body: 820 bytes */
@@ -5270,7 +5273,7 @@ static const char k_deepseek_plain_chat_body[] =
     "ystem\",\"content\":\"You are a test.\"},{\"role\":\"user\",\"content\":"
     "\"hello\"},{\"role\":\"assistant\",\"content\":\"Hi there.\"},{\"role\":"
     "\"user\",\"content\":\"what next?\"}],\"tools\":[{\"type\":\"function\","
-    "\"function\":{\"name\":\"doc_search\",\"description\":\"Search the web."
+    "\"function\":{\"name\":\"doc_search\",\"description\":\"Search the log."
     "\",\"parameters\":{\"type\":\"object\",\"properties\":{\"query\":{\"type"
     "\":\"string\"}},\"required\":[\"query\"]}}}]}";
 /* k_deepseek_plain_chat_body: 402 bytes */
@@ -5287,7 +5290,7 @@ static const char k_deepseek_round_chat_body[] =
     "\\n----nutshell-data-00000000000000aa\"},{\"role\":\"assistant\",\"conte"
     "nt\":\"Here is the news.\"},{\"role\":\"user\",\"content\":\"thanks\"}],"
     "\"tools\":[{\"type\":\"function\",\"function\":{\"name\":\"doc_search\","
-    "\"description\":\"Search the web.\",\"parameters\":{\"type\":\"object\","
+    "\"description\":\"Search the log.\",\"parameters\":{\"type\":\"object\","
     "\"properties\":{\"query\":{\"type\":\"string\"}},\"required\":[\"query\""
     "]}}}]}";
 /* k_deepseek_round_chat_body: 816 bytes */
@@ -5295,7 +5298,7 @@ static const char k_deepseek_round_chat_body[] =
 
 #define DS_SEARCH_TOOLS \
     "[{\"type\":\"function\",\"function\":{\"name\":\"doc_search\"," \
-    "\"description\":\"Search the web.\",\"parameters\":{\"type\":\"object\"," \
+    "\"description\":\"Search the log.\",\"parameters\":{\"type\":\"object\"," \
     "\"properties\":{\"query\":{\"type\":\"string\"}},\"required\":[\"query\"]}}}]"
 
 /* The pinned conversations, the way 6432ca0's capture built them, plus what

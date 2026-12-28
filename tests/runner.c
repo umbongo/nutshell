@@ -4070,9 +4070,6 @@ int test_ai_build_body_tool_result_grouping_anthropic(void);
 int test_ai_build_body_tools_null_tools_json(void);
 int test_ai_build_body_tools_with_tools_json(void);
 
-
-
-/* test_doc_fetch_guard.c */
 /* test_ai_netcancel.c */
 int test_ai_nc_fire_before_arm_refuses(void);
 int test_ai_nc_fire_closes_armed_handle_once(void);
@@ -5102,7 +5099,7 @@ int test_sl_metrics_monotonic_with_dpi(void);
 int test_sl_metrics_never_zero_across_dpis(void);
 int test_sl_min_h_fits_full_nav_list(void);
 int test_sl_label_column_width(void);
-int test_sl_nav_count_is_15(void);
+int test_sl_nav_count_is_14(void);
 int test_sl_nav_every_page_under_a_header(void);
 int test_sl_nav_page_ids_stable_for_deep_links(void);
 int test_sl_nav_indent_headers_and_pages(void);
@@ -11133,7 +11130,7 @@ int main(void) {
     failed += test_sl_metrics_never_zero_across_dpis();
     failed += test_sl_min_h_fits_full_nav_list();
     failed += test_sl_label_column_width();
-    failed += test_sl_nav_count_is_15();
+    failed += test_sl_nav_count_is_14();
     failed += test_sl_nav_every_page_under_a_header();
     failed += test_sl_nav_page_ids_stable_for_deep_links();
     failed += test_sl_nav_indent_headers_and_pages();

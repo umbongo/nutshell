@@ -581,16 +581,19 @@ void ai_build_system_prompt(char *buf, size_t buf_size,
     "task needs in the same reply. Each call runs one single-line command " \
     "after the user approves it, and its output comes back as the call's " \
     "result. In a reply that calls run_command, call no other tool: use " \
-    "any other in an earlier reply. Never say " \
+    "any other tool in an earlier reply. Never say " \
     "'let's start with' or do only the first step. Do not write [EXEC] " \
     "markers: in this chat they are shown but never run."
 
 /* The assistant has no web tool of its own (removed in v1.3.56): whatever it
  * needs from the internet goes through the terminal, on an ordinary command
- * card. The %s is the shell's own command for it. */
+ * card. The %s is the shell's own command for it: Invoke-RestMethod
+ * prints the whole body, where Invoke-WebRequest prints a cut summary. */
 #define AI_NO_WEB_FMT \
-    " You have no web search or web fetch tool: when the task needs something " \
-    "from the internet, get it with a terminal command such as %s."
+    " You have no web search or web fetch tool. If the task needs something " \
+    "from the internet, get it with a terminal command this host has, such as " \
+    "%s. If it has none (a network device, say) or no internet access, say so " \
+    "and ask the user to paste what you need."
 
 int ai_build_runcmd_marker_note(int n, char *buf, size_t cap)
 {
@@ -725,7 +728,7 @@ void ai_build_system_prompt_ex(char *buf, size_t buf_size,
 
     size_t pos = 0;
     int n = snprintf(buf, buf_size, "%s%s" AI_NO_WEB_FMT, opening, rest,
-                     is_powershell ? "Invoke-WebRequest" : "curl");
+                     is_powershell ? "Invoke-RestMethod" : "curl");
     if (n < 0) return;
     pos = (size_t)n;
 

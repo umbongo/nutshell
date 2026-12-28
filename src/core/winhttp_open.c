@@ -56,8 +56,8 @@ static void tls_close_session(void *session, void *user)
 
 HINTERNET ns_winhttp_open(const wchar_t *agent)
 {
-    /* The one choke point for every AI request (chat, models list, web
-     * tools): nothing leaves the process while the assistant is off. */
+    /* The one choke point for every AI request (chat, models list,
+     * speech): nothing leaves the process while the assistant is off. */
     if (!ai_gate_on()) {
         SetLastError(ERROR_ACCESS_DENIED);
         return NULL;

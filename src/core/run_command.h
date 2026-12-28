@@ -484,7 +484,7 @@ char *runcmd_frame_result(const AiToolPart *part, const char *delim, size_t *out
 /* Aging (spec decision 11): the output of a run_command part in a results
  * turn older than the newest RUNCMD_AGE_ROUNDS command rounds is replaced by
  * the stub. A command round is a results turn that holds a run_command part;
- * web results turns between them are not rounds. */
+ * other tools' results turns between them are not rounds. */
 #define RUNCMD_AGE_ROUNDS 2
 #define RUNCMD_AGED_STUB "[output dropped to save room; run the command again if you need it]"
 

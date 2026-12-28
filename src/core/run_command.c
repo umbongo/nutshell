@@ -1134,7 +1134,7 @@ char *runcmd_frame_result(const AiToolPart *part, const char *delim, size_t *out
 
 /* ---- Aging ---- */
 
-/* A results turn that holds a run_command part: a command round. Web results
+/* A results turn that holds a run_command part: a command round. Other tools'
  * turns between command rounds are not rounds for aging (spec decision 11,
  * review of B1-B11). */
 static int turn_is_command_round(const AiMessage *msg)

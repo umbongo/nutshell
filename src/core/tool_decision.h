@@ -80,7 +80,7 @@ typedef enum {
     TOOL_DECISION_NONE = 0,      /* nothing published, or a stale generation */
     TOOL_DECISION_PENDING,
     TOOL_DECISION_RUN,           /* the gate said RUN: no card */
-    TOOL_DECISION_APPROVED,      /* Run on the card: redirects pinned (spec section 23) */
+    TOOL_DECISION_APPROVED,      /* Apply (or Run) on the card */
     TOOL_DECISION_NOT_APPROVED,  /* Deny, refused card, failed post */
     TOOL_DECISION_TOO_MANY,      /* the owner's set was full (spec decision 14) */
     TOOL_DECISION_EXPIRED,

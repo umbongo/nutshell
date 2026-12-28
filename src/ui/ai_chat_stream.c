@@ -833,7 +833,10 @@ unsigned __stdcall ai_chat_stream_thread_proc(void *raw_arg)
                 }
 
                 /* A SAFE call is announced at once; any other waits for the
-                 * user's say and is announced only when it actually runs. */
+                 * user's say and is announced only when it actually runs. No tool
+                 * takes the second way today (change_settings has its own card,
+                 * run_command ends the round before this): it is here so that a
+                 * tool added later asks first. */
                 const int asks = tdef && tdef->safety != TOOL_SAFE;
                 if (!asks)
                     post_tool_msg(s, CHAT_ITEM_TOOL_CALL, tool_call_text);

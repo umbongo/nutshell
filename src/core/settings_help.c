@@ -410,7 +410,7 @@ static const SettingsHelp k_help[SH_COUNT] = {
       "Approval timeout (seconds):",
       NULL,
       "Approval timeout (seconds):\n\nHow long a tool approval card "
-      "waits for Run or Deny before it expires and the call is not run: "
+      "waits for Apply or Don't apply before it expires and the call is not run: "
       "15 to 3,600 seconds, or 0 to wait until you answer, press Stop or "
       "close the tab. A card appears when Auto-approve does not cover "
       "the call, when it comes from a background tab, or after the "
@@ -424,12 +424,9 @@ static const SettingsHelp k_help[SH_COUNT] = {
       NULL,
       "Automatic tool rounds:\n\nHow many rounds in a row the assistant "
       "may change settings under Auto-approve before a card asks "
-      "again, from 1 to 20. When the "
-      "count is reached, the next such call waits on a card under "
-      "\"[Auto-approve paused after N automatic tool rounds]\", for as "
-      "long as Approval timeout allows. Typing a message or "
-      "pressing Run on a card starts the count again; "
-      "read_debug_log never counts. A change applies to replies started "
+      "again, from 1 to 20. The card waits for as long as Approval "
+      "timeout allows. Typing a message or pressing Apply on a card "
+      "starts the count again; read_debug_log never counts. A change applies to replies started "
       "after Save; a number outside 1 to 20 is not saved.\nDefault: 3.",
       "3",
       1, 20, SH_F_KEEP_OUT_OF_RANGE),

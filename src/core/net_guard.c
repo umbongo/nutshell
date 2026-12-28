@@ -1,8 +1,5 @@
 #include "net_guard.h"
 
-#include "paste_filter.h"
-
-#include <stdlib.h>
 #include <string.h>
 
 static char lower_c(char c)
@@ -90,9 +87,9 @@ int net_url_parse(const char *url, NetUrlParts *out)
         hlen -= n;
     }
 
-    {   /* ASCII only: a byte >= 0x80 would reach GetAddrInfoW (IDN mapping,
-         * so full-width digits can name 127.0.0.1) and WinHttpConnect (which
-         * wants punycode) behind the guard's back. The path may keep them. */
+    {   /* ASCII only: a host with a byte >= 0x80 needs punycode, and IDN
+         * mapping can turn full-width digits into 127.0.0.1. The path may
+         * keep them. */
         const char *h;
         for (h = out->host; *h; h++)
             if ((unsigned char)*h >= 0x80) return -1;

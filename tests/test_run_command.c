@@ -559,15 +559,15 @@ int test_runcmd_reply_has_call(void)
 int test_runcmd_round_plan_no_room_arg(void)
 {
     TEST_BEGIN();
-    AiToolCall web, cmd, both[2];
-    set_call(&web, "a", "doc_search", "{\"query\":\"x\"}");
+    AiToolCall other, cmd, both[2];
+    set_call(&other, "a", "doc_search", "{\"query\":\"x\"}");
     set_cmd_call(&cmd, 1);
-    both[0] = web; both[1] = cmd;
+    both[0] = other; both[1] = cmd;
     /* a run_command call in a stream that registered the tool stops */
     ASSERT_EQ((int)runcmd_round_plan(1, &cmd, 1), (int)RUNCMD_ROUND_STOP);
     ASSERT_EQ((int)runcmd_round_plan(1, both, 2), (int)RUNCMD_ROUND_STOP);
     /* other tools only: today's loop */
-    ASSERT_EQ((int)runcmd_round_plan(1, &web, 1), (int)RUNCMD_ROUND_LOOP);
+    ASSERT_EQ((int)runcmd_round_plan(1, &other, 1), (int)RUNCMD_ROUND_LOOP);
     /* a stream that did not register run_command never stops for one: a call
      * to it is answered by the executor as an unknown tool, as before */
     ASSERT_EQ((int)runcmd_round_plan(0, &cmd, 1), (int)RUNCMD_ROUND_LOOP);
@@ -1373,7 +1373,7 @@ int test_runcmd_results_every_row(void)
         set_call(&c[i], id, RUNCMD_TOOL_NAME, "{\"command\":\"cmd\"}");
     }
     set_call(&c[7], "bad", RUNCMD_TOOL_NAME, "{}");
-    set_call(&c[8], "web", "doc_search", "{\"query\":\"q\"}");
+    set_call(&c[8], "other", "doc_search", "{\"query\":\"q\"}");
     RunCmdReply *r = runcmd_plan(c, 9);
     ASSERT_NOT_NULL(r);
     r->calls[6].kind = RUNCMD_KIND_OVER_CAP;           /* valid, past the slots */
@@ -1505,7 +1505,7 @@ int test_runcmd_results_whole_reply(void)
     set_call(&c[0], "a", RUNCMD_TOOL_NAME, "{\"command\":\"ls\"}");
     set_call(&c[1], "b", RUNCMD_TOOL_NAME, "{\"command\":\"pwd\"}");
     set_call(&c[2], "bad", RUNCMD_TOOL_NAME, "{}");
-    set_call(&c[3], "web", "doc_search", "{\"query\":\"q\"}");
+    set_call(&c[3], "other", "doc_search", "{\"query\":\"q\"}");
     RunCmdReply *r = runcmd_plan(c, 4);
     ASSERT_NOT_NULL(r);
     AiToolResult res[4];
@@ -2457,11 +2457,11 @@ int test_context_estimate_tool_less_unchanged(void)
 }
 
 /* One scenario of the meter against the body. calls per round: nrc run_command calls
- * of out_len bytes (cut in the middle when cut) and, when web, one doc_search part of
+ * of out_len bytes (cut in the middle when cut) and, when other, one doc_search part of
  * 2000 bytes. Returns the worst ratio of the meter (tokens * 4) to the body over the
  * rounds, or a negative number when a body failed to build. */
 static double meter_vs_body(const char *provider, int rounds, int nrc, size_t out_len,
-                            int cut, int web)
+                            int cut, int other)
 {
     AiConversation *c = (AiConversation *)calloc(1, sizeof(*c));
     char *body = (char *)malloc(AI_BODY_MAX);
@@ -2494,7 +2494,7 @@ static double meter_vs_body(const char *provider, int rounds, int nrc, size_t ou
                 snprintf(res[n].tool_note, sizeof(res[n].tool_note), "ran; output cut: 12345 bytes omitted from the middle");
             }
         }
-        if (web) {
+        if (other) {
             char id[48];
             snprintf(id, sizeof(id), "call_%d_w", round);
             set_call(&calls[n], id, "doc_search", "{\"query\":\"kernel oops\"}");
@@ -3499,7 +3499,7 @@ int test_runcmd_age_cut_note_joins(void)
     TEST_END();
 }
 
-/* Aging counts run_command rounds: web results between them age nothing. */
+/* Aging counts run_command rounds: other results between them age nothing. */
 int test_runcmd_age_counts_command_rounds(void)
 {
     TEST_BEGIN();
@@ -3521,7 +3521,7 @@ int test_runcmd_age_counts_command_rounds(void)
     ASSERT_STR_EQ(c->messages[2].parts[0].content, RUNCMD_AGED_STUB);
     ASSERT_STR_EQ(c->messages[6].parts[0].content, big);
     ASSERT_STR_EQ(c->messages[10].parts[0].content, big);
-    for (int m = 4; m < 14; m += 4)                    /* the web results are untouched */
+    for (int m = 4; m < 14; m += 4)                    /* the other results are untouched */
         ASSERT_STR_EQ(c->messages[m].parts[0].content, "found");
     /* the part check agrees: the coming append (a command round) ages round 3 */
     ASSERT_EQ(runcmd_part_ages(c, 6, &c->messages[6].parts[0], 1), 1);
@@ -3532,7 +3532,7 @@ int test_runcmd_age_counts_command_rounds(void)
     TEST_END();
 }
 
-/* The estimate follows the same rule: with web turns between command rounds
+/* The estimate follows the same rule: with other turns between command rounds
  * the newest command round counts in full, the two before it as the stub. */
 int test_runcmd_estimate_follows_command_rounds(void)
 {
@@ -3550,7 +3550,7 @@ int test_runcmd_estimate_follows_command_rounds(void)
     char stub[256];
     snprintf(stub, sizeof(stub), "%s", RUNCMD_AGED_STUB);
     for (int round = 1; round <= 7; round++) {
-        int cmd = round <= 5 && round % 2 == 1;           /* command rounds 1, 3, 5; web 2, 4, 6, 7 */
+        int cmd = round <= 5 && round % 2 == 1;           /* command rounds 1, 3, 5; other 2, 4, 6, 7 */
         add_one_round(a, round, cmd ? RUNCMD_TOOL_NAME : "doc_search",
                       cmd ? big : "found", 0, 0, cmd ? "ran" : "");
         /* B: command rounds 1 and 3 already the stub */
@@ -3560,7 +3560,7 @@ int test_runcmd_estimate_follows_command_rounds(void)
     ASSERT_EQ((int)runcmd_request_estimate(a, "anthropic", 0, 0),
               (int)runcmd_request_estimate(b, "anthropic", 0, 0));
     /* the newest command round counts in full: 100 more bytes there, 100
-     * more in the estimate (web turns after it do not age it) */
+     * more in the estimate (other turns after it do not age it) */
     AiConversation *c = (AiConversation *)calloc(1, sizeof(*c));
     ASSERT_NOT_NULL(c);
     ai_conv_init(c, "m");

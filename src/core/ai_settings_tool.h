@@ -36,7 +36,7 @@ void ai_settings_snapshot_take(const Settings *s, CmdPolicy live, AiSettingsSnap
 /* Render the snapshot as text for the model, heap-allocated in *out (NUL
  * terminated, *len its length). With `key`: that one setting, with its
  * Settings tooltip. Otherwise `group` (appearance, terminal, logging,
- * startup, ai, web, voice, debug or all; NULL means all). Every rendering
+ * startup, ai, voice, debug or all; NULL means all). Every rendering
  * of a group ends with the section of settings the AI cannot change.
  * Returns 0, or -1 for an unknown group or key (*out then holds the text
  * naming the valid ones, or, for a never-list key, why it is not reachable).

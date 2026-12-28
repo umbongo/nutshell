@@ -178,7 +178,7 @@ int test_sl_min_h_fits_full_nav_list(void) {
 
 /* ---- Nav model ---- */
 
-int test_sl_nav_count_is_15(void) {
+int test_sl_nav_count_is_14(void) {
     TEST_BEGIN();
     ASSERT_EQ(settings_nav_count(), 14);
     TEST_END();
@@ -275,7 +275,7 @@ int test_sl_nav_every_page_under_a_header(void) {
     TEST_END();
 }
 
-/* A page's index moves with the table, but its id (the deep-link key) does not. */
+/* A page's index moves with the table, but its id does not. */
 int test_sl_nav_page_ids_stable_for_deep_links(void) {
     TEST_BEGIN();
     ASSERT_EQ(SETTINGS_PAGE_APPEARANCE, 0);
