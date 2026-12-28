@@ -1,6 +1,6 @@
 # Voice: how fast replies are read
 
-**Status**: DRAFT, waits for the maintainer's approval
+**Status**: approved 2026-12-28 ("Approve it")
 
 The request (2026-12-28): "add an option in the settings to speed up and slow
 down the the voice playback. include a means to test the speed to see if its
@@ -62,6 +62,11 @@ core or less. At Normal it is switched off and the sound is unchanged.
   read or a conversation, as every other voice setting does today.
 - The place reached in a reply is counted in the provider's audio, before the
   speed change, so stopping, cutting in and resuming stay at the right word.
+- Normal leaves the Windows voice at the rate the user set in Windows itself; the
+  other stops are steps from that.
+- The longer sample stops when Settings closes, so that it does not talk into a
+  conversation that goes on then. Play with another Windows voice chosen while
+  the sample still speaks starts over with that voice.
 - Stop, a duck and the end of a reply act as promptly as now.
 - The AI settings tool may read and set it, like the microphone gain.
 - No new file, DLL, network call or device.
