@@ -485,3 +485,23 @@ int test_vplayq_speed_change_waits_for_next_reply(void)
     }
     TEST_END();
 }
+
+/* The speed the queued audio is being read at: a change waits for the next reply. */
+int test_vplayq_speed_in_use(void)
+{
+    TEST_BEGIN();
+    VoicePlayQ *q = voice_playq_new();
+    int16_t out[100];
+    ASSERT_EQ(voice_playq_speed(NULL), 100);
+    ASSERT_EQ(voice_playq_speed(q), 100);
+    voice_playq_set_speed(q, 195);
+    ASSERT_EQ(voice_playq_speed(q), 195);
+    voice_playq_push(q, 1, 0, saw(3000, 0), 3000);
+    (void)voice_playq_read(q, out, 100, NULL);
+    voice_playq_set_speed(q, 70);
+    ASSERT_EQ(voice_playq_speed(q), 195);
+    voice_playq_flush(q, 2);
+    ASSERT_EQ(voice_playq_speed(q), 70);
+    voice_playq_free(q);
+    TEST_END();
+}

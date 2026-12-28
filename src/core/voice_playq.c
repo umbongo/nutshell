@@ -286,6 +286,11 @@ void voice_playq_set_speed(VoicePlayQ *q, int percent)
     if (!q->in_reply) restart(q);
 }
 
+int voice_playq_speed(const VoicePlayQ *q)
+{
+    return q ? q->speed : 100;
+}
+
 uint64_t voice_playq_queued_frames(const VoicePlayQ *q)
 {
     if (!q) return 0;

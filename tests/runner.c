@@ -5024,6 +5024,7 @@ int test_vspeed_labels(void);
 int test_vspeed_snap(void);
 int test_vspeed_stops_round_trip(void);
 int test_vplayq_speed_change_waits_for_next_reply(void);
+int test_vplayq_speed_in_use(void);
 int test_vplayq_speed_flush_and_gain(void);
 int test_vplayq_speed_exact_fill_ends_at_once(void);
 int test_vplayq_speed_replies_not_blended(void);
@@ -11261,6 +11262,7 @@ int main(void) {
     failed += test_vspeed_snap();
     failed += test_vspeed_stops_round_trip();
     failed += test_vplayq_speed_change_waits_for_next_reply();
+    failed += test_vplayq_speed_in_use();
     failed += test_vplayq_speed_flush_and_gain();
     failed += test_vplayq_speed_exact_fill_ends_at_once();
     failed += test_vplayq_speed_replies_not_blended();

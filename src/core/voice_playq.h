@@ -39,6 +39,8 @@ void   voice_playq_set_gain(VoicePlayQ *q, int percent);
  * takes effect from the next reply: at once when nothing of one has been taken,
  * else after its end or a flush. */
 void   voice_playq_set_speed(VoicePlayQ *q, int percent);
+/* The speed the audio is being read at now. */
+int    voice_playq_speed(const VoicePlayQ *q);
 
 /* Copies up to frames samples into out, with gain. Fewer on an underrun. pos
  * (optional) is set to the position after the last frame written, and left
