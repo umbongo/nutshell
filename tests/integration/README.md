@@ -132,9 +132,12 @@ such as in a tool that captures output. Cases that read text through the
 clipboard replace what is on it and do not put it back.
 
 Run one window at a time where you can. Several at once is quicker (v1.3.54's 100
-gate cases took about 5 minutes in four), but the click on a notice's OK button is lost
-when another window takes the focus, so the two launch cases that press it can fail:
-run a case that failed again alone. The cases that use the clipboard
+gate cases took about 5 minutes in four), but the harness's click on a notice's OK
+button (`BM_CLICK`) does nothing while another window is in front, so
+`launch_without_config_writes_defaults` and `launch_upgrade_adds_fields` can fail.
+Run `50-window` with no other window running, and leave the PC alone meanwhile.
+(Measured on 2026-12-28: 20 clicks of 20 worked with the notice in front, 0 of 9 with
+another Nutshell in front.) The cases that use the clipboard
 (`10-terminal`, `80-local-shell`, `85-telnet`, `91-mouse`, `95-ai-select`) stay in one
 window, and each window needs its own copy of this folder, for `artifacts\`.
 `81-local-admin` uses helpers from `80-local-shell`, and `91-mouse` from `90-keys`.
