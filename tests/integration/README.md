@@ -131,6 +131,14 @@ and `cli_unknown_flag_errors` read the console's screen and fail without a norma
 such as in a tool that captures output. Cases that read text through the
 clipboard replace what is on it and do not put it back.
 
+Run one window at a time where you can. Several at once is quicker (v1.3.54's 100
+gate cases took about 5 minutes in four), but the click on a notice's OK button is lost
+when another window takes the focus, so the two launch cases that press it can fail:
+run a case that failed again alone. The cases that use the clipboard
+(`10-terminal`, `80-local-shell`, `85-telnet`, `91-mouse`, `95-ai-select`) stay in one
+window, and each window needs its own copy of this folder, for `artifacts\`.
+`81-local-admin` uses helpers from `80-local-shell`, and `91-mouse` from `90-keys`.
+
 Run a subset with `-Only connect_shows_prompt,pty_resizes_with_window`. A name that did
 not run is listed at the end, and a run of no case at all fails. Exit code is
 non-zero when any case fails. Per-case logs and screenshots are written to
