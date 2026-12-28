@@ -154,27 +154,33 @@ int test_win_only_no_desktop_wide_window_search(void)
     ASSERT_NOT_NULL(wol_desktop_search("w = FindWindowExA(NULL, w, CLS, NULL)"));
     ASSERT_NULL(wol_desktop_search("FindWindowExA(dlg, NULL, \"EDIT\", NULL)"));
 
-    char *mk = wol_read_whole("Makefile");
-    if (!mk) {
+    DIR *d = opendir("tests");
+    if (!d) {
         const char *ci = getenv("CI");
         ASSERT_FALSE(ci && ci[0]);
-        printf("  [win_only_list] Makefile not readable from cwd -- skipping\n");
+        printf("  [win_only_list] tests/ not readable from cwd -- skipping\n");
         TEST_END();
     }
-    static char names[WOL_MAX_FILES][WOL_NAME_MAX];
-    size_t n = wol_parse_list(mk, names, WOL_MAX_FILES);
-    free(mk);
-    ASSERT_TRUE(n >= 10u);
-    for (size_t i = 0u; i < n; i++) {
-        char *text = wol_read_whole(names[i]);
+    struct dirent *de;
+    size_t files = 0u;
+    while ((de = readdir(d)) != NULL) {
+        size_t len = strlen(de->d_name);
+        if (len < 3u || strcmp(de->d_name + len - 2u, ".c") != 0) continue;
+        if (strcmp(de->d_name, "test_win_only_list.c") == 0) continue;   /* names the calls */
+        char path[WOL_NAME_MAX];
+        if (snprintf(path, sizeof path, "tests/%s", de->d_name) >= (int)sizeof path) continue;
+        char *text = wol_read_whole(path);
         ASSERT_NOT_NULL(text);
         const char *hit = text ? wol_desktop_search(text) : NULL;
         if (hit) {
-            printf("  %s calls %s...): use own_window()\n", names[i], hit);
+            printf("  %s calls %s...): use own_window()\n", path, hit);
             ASSERT_TRUE(0);
         }
         free(text);
+        files++;
     }
+    closedir(d);
+    ASSERT_TRUE(files > 0u);
     TEST_END();
 }
 
