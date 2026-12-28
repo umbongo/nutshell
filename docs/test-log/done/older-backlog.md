@@ -1,6 +1,6 @@
 # Older backlog: hand checks still open from PRs #85 to #103
 
-**Status**: PARTIAL 2026-12-23 on v1.3.43: 19 passed, 5 open
+**Status**: DONE 2026-12-28: 19 passed, 5 not run (closed by the maintainer)
 **Needs**: an SSH host (a Linux host, not a network device); an AI key; the second monitor and display scales for #87; a paramiko server for #89 (`tests/manual/kbdint_server.py`; needs `python3` with paramiko on the Linux host)
 **Time**: 60 minutes
 
@@ -76,7 +76,7 @@ every other file here.
     Do: Send a message with the Anthropic provider and a real key.
     Expect: A normal reply, no HTTP error.
     If it fails: Note the message.
-    Result: open, 2026-12-23: Needs a real Anthropic key: send one message with the Anthropic provider and see a normal reply. test_ai_body_frame_cache_control_anthropic_only proves only what is sent.
+    Result: not run, 2026-12-28: closed by the maintainer, tested or accepted untested (which was not recorded). Was open, 2026-12-23: Needs a real Anthropic key: send one message with the Anthropic provider and see a normal reply. test_ai_body_frame_cache_control_anthropic_only proves only what is sent.
 
 11. **Sensitive cards at Read**
     Do: Set the ceiling to Read. Ask the assistant to run a sensitive command (for example reading shell history).
@@ -90,7 +90,7 @@ every other file here.
     Do: Run `tests/manual/kbdint_server.py` on a Linux host and connect to it with a profile (the spec's hand tests: ask the session).
     Expect: Each server prompt is shown and answered as the spec says.
     If it fails: Note the prompt and what happened.
-    Result: open, 2026-12-23: Needs paramiko for the test server. Pure logic is covered by tests/test_ssh_kbd.c, but not the prompts on screen. Shortest way: run tests/manual/kbdint_server.py on a Linux host that has paramiko and log in.
+    Result: not run, 2026-12-28: closed by the maintainer, tested or accepted untested (which was not recorded). Was open, 2026-12-23: Needs paramiko for the test server. Pure logic is covered by tests/test_ssh_kbd.c, but not the prompts on screen. Shortest way: run tests/manual/kbdint_server.py on a Linux host that has paramiko and log in.
 
 ## PR #92: themes
 
@@ -98,7 +98,7 @@ every other file here.
     Do: Run `.\nutshell.exe --ui-demo=all` on each of the four themes (`--theme "<name>"`).
     Expect: Moss & Mist's deep-sage accent and the light-theme indicator greens look right to you.
     If it fails: Screenshot and theme name.
-    Result: open, 2026-12-23: part run. --ui-demo=all on four themes: I saw nothing out of place at the top of the panel. Left: a person's taste on the sage accent and the greens.
+    Result: not run, 2026-12-28: closed by the maintainer, tested or accepted untested (which was not recorded). Was open, 2026-12-23: part run. --ui-demo=all on four themes: I saw nothing out of place at the top of the panel. Left: a person's taste on the sage accent and the greens.
 
 ## PR #93: Settings
 
@@ -106,7 +106,7 @@ every other file here.
     Do: (steps not recorded here; the list is in the PR #93 spec: ask the session).
     Expect: All items pass.
     If it fails: Note the item.
-    Result: open, 2026-12-23: part run. The list is in the spec 2026-11-05-settings-help-design.md. Pass: 2, 3, 4 (one Settings window, the same one), 8, 10, 11, 12 (a new tab adds 0.7 MB at 100 lines and at 50,000; the full history takes 165 MB and then stays there). Out of date since the v1.3.35 page rebuild: 9 and 13 (window 896 x 629 at 100%, and two pages scroll). Left for a person: how the hover tips look (1, 6, 7) and Narrator (5).
+    Result: not run, 2026-12-28: closed by the maintainer, tested or accepted untested (which was not recorded). Was open, 2026-12-23: part run. The list is in the spec 2026-11-05-settings-help-design.md. Pass: 2, 3, 4 (one Settings window, the same one), 8, 10, 11, 12 (a new tab adds 0.7 MB at 100 lines and at 50,000; the full history takes 165 MB and then stays there). Out of date since the v1.3.35 page rebuild: 9 and 13 (window 896 x 629 at 100%, and two pages scroll). Left for a person: how the hover tips look (1, 6, 7) and Narrator (5).
 
 ## PR #94: AI panel and run_command
 
@@ -146,7 +146,7 @@ every other file here.
     Do: Run `.\nutshell.exe --ui-demo=thinking-extended` on the four themes. Then with a real reasoning model watch a reply stream.
     Expect: A box of 25 lines that follows the tail. A click cycles collapsed, compact, extended, open. Settings > AI Assistant > Behaviour > Thinking display "Always extended" persists after a restart.
     If it fails: Screenshot.
-    Result: open, 2026-12-23: part run. Demo on four themes; clicks go collapsed, 4 lines, 25 lines at the end of the text, all, collapsed. The setting survives a restart (tried with "Always open"). Left: watching a real reasoning model stream.
+    Result: not run, 2026-12-28: closed by the maintainer, tested or accepted untested (which was not recorded). Was open, 2026-12-23: part run. Demo on four themes; clicks go collapsed, 4 lines, 25 lines at the end of the text, all, collapsed. The setting survives a restart (tried with "Always open"). Left: watching a real reasoning model stream.
 
 21. **Reading in place**
     Do: Scroll up while a reply completes under Automatic.

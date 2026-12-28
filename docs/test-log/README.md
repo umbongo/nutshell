@@ -3,8 +3,9 @@
 This folder lists what still has to be tested by hand on Windows, and what was
 found. The exe has been built on the maintainer's Windows PC since v1.3.32
 (2026-12-20). On 2026-12-23 a Claude session ran every open check it could, on
-v1.3.42 and v1.3.43. **What is left for the maintainer is one list,
-`your-checks.md`**; it names the log and check behind each line.
+v1.3.42 and v1.3.43. On 2026-12-28 the maintainer closed what was left. **What
+needs the maintainer is one list, `your-checks.md`**; it names the log and check
+behind each line.
 
 A session runs the checks it can itself, before the merge where possible, with
 a scratch copy of the exe and its own config (maintainer, 2026-12-22). A check
@@ -56,7 +57,7 @@ One exe carries everything, so test the newest build first and work back.
    behind another window). Cosmetic checks come later.
 3. Voice goes last. It needs a microphone, headphones and provider keys, so
    it takes the longest to set up.
-4. `older-backlog.md` and `harness.md` come after everything else.
+4. `harness.md` comes after everything else.
 
 ## Getting the build
 
@@ -105,6 +106,6 @@ the end; numbers are never reused, so the table stays right. The result itself
 goes in the version's log.
 
 List the folder: every `v*.md` file here is a build with open checks, and a
-higher version is a newer build. `older-backlog.md` and `harness.md` come
-last. This README keeps no index, so that two pull requests adding a file each
+higher version is a newer build. `harness.md` comes last and stays here when
+settled, since each whole run of the gate tier is recorded in it. This README keeps no index, so that two pull requests adding a file each
 never touch the same line.
