@@ -322,4 +322,4 @@ into the notes. #188 left five things and its body named none.
   A semver-major bump of `actions/checkout` or `upload-artifact` changes
   the runner's Node runtime; read its release notes first.
 - **Branch survey.** "What are my branches" goes through `repo-status`;
-  a cloud clone is shallow, and two names are both a branch and a tag.
+  a cloud clone is shallow, and three names are both a branch and a tag.

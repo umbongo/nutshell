@@ -4,14 +4,14 @@
 landed at v1.0.92/v1.0.96 (see "Todo" below for what's
 shipped since — approval-card fixes, prompt-gated dispatch, four-level auto
 approve, markdown tables, role colour, smart scrolling, and pending command
-batches). Native suite: **6,088 tests**, 0 failures, 3 skipped (hosted `Native tests`, real
-libssh2, PR #188's head, 2026-12-27; 6,084 run, 4 skipped on the Windows box; `wintest` on Windows
-407 run, 0 failed, 1 skipped). Integration suite (`tests/integration/Run-Integration.ps1`): 100 cases in
+batches). Native suite: **5,986 tests**, 0 failures, 3 skipped (hosted `Native tests`, real
+libssh2, PR #195's head, 2026-12-28; 5,983 run, 4 skipped on the Windows box; `wintest` on Windows
+413 run, 0 failed, 1 skipped). Integration suite (`tests/integration/Run-Integration.ps1`): 101 cases in
 the gate tier (last whole run: `docs/test-log/harness.md` check 1), manual only since 2026-09-15. Next action is sub-project 3 (main window
 chrome: single toolbar replacing the menu bar, tab strip, status). Resume
 from "Todo" below.
 
-Branch: `main` — the redesign branch `ui-polish` was renamed to `main` on 2026-09-07 (the pre-redesign main was kept as branch `v1.0.76`). Now at v1.3.54 (2026-12-27). The last release is v1.3.50 (2026-12-24).
+Branch: `main` — the redesign branch `ui-polish` was renamed to `main` on 2026-09-07 (the pre-redesign main was kept as branch `v1.0.76`). Now at v1.3.56 (2026-12-28). The last release is v1.3.55 (2026-12-28).
 
 ## Decisions so far
 
@@ -812,6 +812,15 @@ Done, in order (details in the commit messages and the specs named):
   22 lines of `docs/test-log/your-checks.md`, most of them tested and the rest accepted untested;
   which is which was not recorded. Where an item here says a `your-checks.md` number is left, it
   is closed in that sense, not proven.
+- Done, 2026-12-28, v1.3.55 and v1.3.56: a speed setting for replies read aloud (#192,
+  `2026-12-28-voice-speed-design.md`); web search, web fetch and the Web access page removed at the
+  maintainer's word (#195), and with them what was open about them: security review M2's rest and L7,
+  and the window between web fetch's last check and a WinHTTP call.
+- Closed (PR #196): the notice and password prompt tests of `wintest` looked for their dialog on the
+  whole desktop, and could close one in a Nutshell the user had open. They now see only their own.
+- Closed (the maintainer's ruling of 2026-12-28): the OpenAI speech row stays, although OpenAI shuts
+  `gpt-4o-mini-tts` down on 2027-01-06; a new model is expected and is picked from the model list.
+  From that day until one is picked, reading aloud with that model fails with OpenAI's own error.
 
 Open, in priority order:
 - [ ] **Network-device command levels, approved and not built** (PR #165, section 9 of
@@ -834,9 +843,6 @@ Open, in priority order:
       paused repeat. Thinking: a live reply under Automatic going extended then collapsed; "Always
       extended" surviving a restart; Settings > Automatic resetting a changed row. Notices: text
       not clipped on the two themes not tried. Most can be run by a session.
-- [ ] **Remove the OpenAI speech row once OpenAI shuts down `gpt-4o-mini-tts` on 2027-01-06** (spec
-      `2026-12-05-tts-providers-design.md` §12 Q1, §13). Decide with it what a saved OpenAI voice
-      becomes: from that day until the row is gone, reading aloud with it fails with OpenAI's own error.
 - [ ] Follow-ups of the 2026-12-20 to 24 pull requests: a command the AI runs does not start the
       unanswered-input check (#164); the Settings footer's unsaved-change count is not built (#166;
       since #183 Save lights up only when something changed, which may be enough: the maintainer says);
@@ -932,9 +938,8 @@ Open, in priority order:
 - [ ] Tool-gate follow-ups (PR #91): a pending call in a reply cut off at the output limit
       is not run; DeepSeek's reasoner may need the reasoning pass-back on tool loops; Kimi's
       reasoning on plain replies is not kept; history carries no tool turns (spec non-goal);
-      the four v1.2.74 review leftovers (a font left selected in one header paint path, the
-      status dot's size written twice, the rounds note's spare row, two "web_fetch is off"
-      rows in one round).
+      three v1.2.74 review leftovers (a font left selected in one header paint path, the
+      status dot's size written twice, the rounds note's spare row).
 - [ ] Settings follow-ups (PR #93 and its spec's non-goals): a generated README settings
       block (*reported*); ~~the automatic log opened at connect (`open_session_log`) still
       fails silently~~ done (small batch 2026-12-05: a line on the tab's screen and a debug
@@ -1013,11 +1018,7 @@ Open, in priority order:
       `docs/test-log/v1.3.7-*.md`): Alt+drag block selection is in the README but not on
       the in-app shortcut sheet (a row or note for it breaks the one-page rule at 1080p:
       the maintainer decides); a block selection is cleared by output anywhere in its rows;
-      web fetch keeps a few-instruction window between its last check and a WinHTTP call on
-      a handle the watchdog may close (the design `ai_netcancel.h` already accepts for
-      cancel); ~~the custom search URL may still be `http://`~~ done: web_search asks for
-      approval and its card says "Not encrypted" for a remote `http://` URL (PR #154, 85d33d8
-      and ee72bba); a finite WAV size that is
+      a finite WAV size that is
       fully delivered on a connection the server keeps open waits for the close, the
       receive timeout or the 6-minute cap; the AI speech time cap does not cover an error
       body; with "Mute the microphone while a reply is spoken" on, anything said during a
@@ -1092,10 +1093,11 @@ Open, in priority order:
       own directory) -- DONE: `TEST_TMP(name)` adds a per-process prefix (small batch
       2026-12-05).
 - [ ] AI assistant batch follow-ups (final review of 2026-12-05; hand checks in `docs/test-log/done/v1.3.16-ai-assistant-batch.md`):
-      (a) finished `web_fetch` cards do not replay for the displayed session when the reply ends
+      (a) A finished generic tool card does not replay for the displayed session when the reply ends
       in text (`ai_chat.c` takes the stream's conversation only for a background session or a
       `run_command` handoff, so `chat_rebuild_replay` never sees the call id); fixing it changes
-      what the model is sent on later turns, so it needs the maintainer's design call.
+      what the model is sent on later turns, so it needs the maintainer's design call. No tool
+      raises that card since `web_fetch` went in v1.3.56, so it waits for the next one that does.
       (b) Tool cards are keyed by the raw provider call id, not the stored turn's id
       (`ai_chat_stream.c`, `make_ids_unique` in `ai_agentic.c`): an empty id gets no record, a
       reused id replays the newest record for every occurrence; fix together with the orphan
@@ -1107,7 +1109,7 @@ Open, in priority order:
       Minor 6). (e) Inside tmux `run_command`'s capture on the alternate screen returns the whole
       visible screen (status bar, other panes, only the last screenful of a long output).
 - [ ] Mouse reporting (v1.3.11, PR #135; hand checks passed on Windows 2026-12-05, `docs/test-log/done/v1.3.11-mouse-reporting.md`, the local shell included; the `91-mouse.ps1` harness cases pass in the gate tier since 2026-12-23), follow-ups from the reviews: ~~the wheel on a dead tab ... sends arrow keys~~, ~~`alt_tap_mouse_press` not called for `WM_RBUTTONDBLCLK`~~, ~~a clamped release stores the unclamped `last_col`~~, ~~`hwheel_accum` not per session~~, ~~the splitter's `SetCapture` unguarded~~ all done (small batch 2026-12-05); still open: the build/route/report block repeats in five handlers (a helper would do); ~~a colon sub-parameter in a private-mode request is applied as its own mode~~ not so: the parser drops any non-SGR CSI with a sub-parameter, pinned by a test (PR #154, 4e96c3a); ~~test gaps (two held buttons in motion, default-encoding modifier release and motion, utf8/urxvt cleared by ESC c, `Terminal.mouse` after `term_init`, a mislabelled Shift test)~~ done (small batch 2026-12-05); ~~the ConPTY probe's digit accumulator can overflow on absurd input~~ done (PR #154, 8be5c84); `91-mouse.ps1` case (c) needs a positive click after the Shift click, (b) exactly-once checks.
-- [ ] Security review of 2026-12-05, remaining items (H1, H2, M4, M1, M3, L6 and M2's ranges are closed, see Done; H3 openssl.cnf and H7/H8 window messages are tracked in the review report on the maintainer's machine, `~/nutshell-security-review-2026-12-05.md`): **M2, the rest**: check the address WinHTTP actually connected to (`WINHTTP_OPTION_CONNECTION_INFO` after `WinHttpReceiveResponse`) and fail closed when it is internal, which covers rebinding; with a proxy in use, no unattended fetch (`ai_tool_web_fetch.c` still names rebinding an accepted risk); **L1** custom window messages trust ids and pointers from the queue; **L2** `read_debug_log` is `TOOL_SAFE` and reads every session's log; **L3** the manifest has no `trustInfo`/`requestedExecutionLevel`; **L4** the shipped binary's hardening flags; **L5** libssh2's default algorithm lists include legacy choices; **L7** the `web_fetch` approval row still hides the query string (`net_url_display_marked`; the Details show it); **L8** a REPL prompt ending in `>`, `$`, `#` or `%` counts as a shell prompt, so a queued command can be typed into a REPL.
+- [ ] Security review of 2026-12-05, remaining items (H1, H2, M1 to M4, L6 and L7 are closed, see Done; H3 openssl.cnf and H7/H8 window messages are tracked in the review report on the maintainer's machine, `~/nutshell-security-review-2026-12-05.md`): **L1** custom window messages trust ids and pointers from the queue; **L2** `read_debug_log` is `TOOL_SAFE` and reads every session's log; **L3** the manifest has no `trustInfo`/`requestedExecutionLevel`; **L4** the shipped binary's hardening flags; **L5** libssh2's default algorithm lists include legacy choices; **L8** a REPL prompt ending in `>`, `$`, `#` or `%` counts as a shell prompt, so a queued command can be typed into a REPL.
 - [ ] Classifier gaps found by the 2026-12-12 Fable checks and the bash oracle (the same on `main`, not loosenings): `$((N=7))` is never read as an assignment (2,650 of the oracle's 46,406 assigning lines; fix idea: treat `$((` like `$[`); `let N=7` and `read N` are UNKNOWN; `eval echo $_` and `eval echo $x` are READ (`echo '$(reboot)'; eval echo $_` is 0:1); `{ eval x; }`, `! eval`, `builtin eval`, `trap '...' DEBUG`, `. <(...)` and, on LINUX, `( ... )` and `if`/`for`/`while` bodies are UNKNOWN whatever the payload; arithmetic assignment without `${` or `$[` (`echo $(( N=7 ))`, `let 'N=7'`, `[[ 'N=7' -eq 0 ]]`) is UNKNOWN; 5 of 12,000 sampled `ps` lines print the environment under procps 4.0.4 and are unmarked (`ps -eT -k comm`, `ps -O -t -Te`, `ps -ewf -Te -u -1`); 100 KB of unclosed `${a[` takes about 1.4 s per classification (nothing measurable at the product's 1,023-byte cap).
 - [ ] Classifier, earlier residuals still open: quadratic time at 100 KB, `--exclude-from` and `--ignore-file` with a UNC path, `cat /etc/!(passwd)`, `${x@P}`, arithmetic evaluating a variable's value (`y='N=5'; echo ${a[y]}`), zsh `%1$n`, the newline separator. A command with a newline is unreachable while the approval queue refuses control characters.
 - [ ] A list reply holding any string over 8,191 bytes is unreadable as a whole (the `json_parse` limit).

@@ -4,6 +4,17 @@ Every change to `.claude/memory/` or `.claude/skills/` gets a dated entry
 here in the same commit. Newest first. Git history has the diffs; this file
 has the why.
 
+## 2026-12-29 — the documentation checked against v1.3.56
+
+On the Windows box. Models: claude-opus-5-6 (edits); claude-sonnet-5-6 (the check).
+
+- **`memory/MEMORY.md`**: the test counts and file sizes; `main` at v1.3.56; the OpenAI voices
+  stay (the maintainer's ruling of 2026-12-28); security review M2's rest and L7 went with the web
+  tools; Win32 tests find their windows with `own_window()` (PR #196).
+- **`skills/repo-status`**: `v1.3.11` and `v1.3.46` among the snapshot branches; releases are
+  measured, not listed (it still said v1.1.21 was the only one).
+- **`skills/feature-workflow`**: three names are both a branch and a tag, not two.
+
 ## 2026-12-28 — the web tools are gone
 
 On the Windows box. Models: claude-opus-5-6.

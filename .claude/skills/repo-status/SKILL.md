@@ -5,7 +5,7 @@ description: Survey the state of umbongo/nutshell — branches, tags, open pull 
 
 # Repo status — branches, PRs and checks
 
-Last updated: 2026-11-28 (the dated known state became stable facts only). Changes are recorded in `.claude/CHANGELOG.md`.
+Last updated: 2026-12-29 (snapshot branches; releases are measured). Changes are recorded in `.claude/CHANGELOG.md`.
 
 ## Why the naive commands mislead here
 
@@ -14,7 +14,7 @@ Last updated: 2026-11-28 (the dated known state became stable facts only). Chang
   The clone on `automaton` is full and has `gh`, so `gh pr list` and
   `gh pr checks N` replace the `mcp__github__*` calls below; run
   `git fetch --prune origin` first, or deleted branches still show.
-- `v1.0.76` and `v1.1.21` are both a branch and a tag. A plain
+- `v1.0.76`, `v1.1.21` and `v1.3.46` are both a branch and a tag. A plain
   `git fetch origin v1.1.21` resolves to the tag.
 - Ahead/behind counts without a merge base are wrong. Unshallow first
   if the question is about divergence.
@@ -54,17 +54,17 @@ A short table: branch, tip subject, relation to `main` (ahead/behind or
 which have an open PR, which are stale. Say explicitly when a number could
 not be measured (shallow history) rather than reporting a wrong one.
 
-## Stable facts, checked 2026-11-28
+## Stable facts, checked 2026-12-29
 
 Snapshot branches with no tag: `v1.2.13` (the backup kept before the
 v1.2.14 security fixes), `v1.2.41` (at `7960bd2`), `v1.2.60` (at
-`0f5bf9a`, the comctl32 fix) and `v1.2.89` (at `4c1a4e7`, the backup
-before the AI switch and voice work). `v1.0.76` and `v1.1.21` are both a
-branch and a tag, and `git ls-remote --tags origin` lists eight
+`0f5bf9a`, the comctl32 fix), `v1.2.89` (at `4c1a4e7`, the backup
+before the AI switch and voice work) and `v1.3.11`. `v1.0.76`, `v1.1.21` and
+`v1.3.46` are both a branch and a tag, and `git ls-remote --tags origin` lists eight
 `archive/*` tags (a local `git tag` may show fewer). Merged feature
 branches are deleted on merge; a local copy and its worktree under
-`~/nutshell-wt/` can outlive the merge. The only release is v1.1.21
-(2026-09-14). `docs/voice-realtime-speech-spec` is local-only on
+`~/nutshell-wt/` can outlive the merge. Releases are
+measured with `gh release list`. `docs/voice-realtime-speech-spec` is local-only on
 `automaton` (one commit, `f79e110`: the Realtime API alternative to AI
 speech, set aside, *reported*). The version on `main`, the open pull
 requests and the branches in flight are measured each time, never read
