@@ -1,6 +1,6 @@
 # Integration harness cases never run
 
-**Status**: PARTIAL 2026-12-23 on v1.3.43: 12 passed, 3 open
+**Status**: DONE 2026-12-28: 12 passed, 3 not run (closed by the maintainer)
 **Needs**: Windows PowerShell 5.1 on the Windows box, which the harness is written for (no PowerShell on `automaton`, so these cases have never been parsed or run here); an SSH host that takes a key with no passphrase; an OpenAI key for the voice cases; `build\win\nutshell.exe` from the build under test
 **Time**: 20 minutes for the gate tier, longer for ai
 
@@ -69,7 +69,7 @@ that cost model credits. `-Tier nightly` is empty. Logs and screenshots go to
    Do: Run `-Only ai_panel_docks_with_key,ai_panel_opens_without_key`.
    Expect: Pass. A `Nutshell_Notice` window counts as an unexpected dialog.
    If it fails: Note the error.
-   Result: open, 2026-12-23: Ai_panel_opens_without_key passes. ai_panel_docks_with_key needs an AI key.
+   Result: not run, 2026-12-28: closed by the maintainer, tested or accepted untested (which was not recorded). Was open, 2026-12-23: Ai_panel_opens_without_key passes. ai_panel_docks_with_key needs an AI key.
 
 9. **Telnet cases**
    Do: Run `-Only telnet_autologin_never_logs_password,telnet_port_refused_reports_in_tab,telnet_port_check_is_passive_and_echoes_locally,telnet_password_box_asks_and_sends,ssh_password_box_cancel_reports_in_tab`.
@@ -95,13 +95,13 @@ that cost model credits. `-Tier nightly` is empty. Logs and screenshots go to
     Do: Run the second command above with a real AI key in the harness settings.
     Expect: All pass. They cost model credits.
     If it fails: Note the case and error.
-    Result: open, 2026-12-23: Needs a real AI key; the cases cost credits.
+    Result: not run, 2026-12-28: closed by the maintainer, tested or accepted untested (which was not recorded). Was open, 2026-12-23: Needs a real AI key; the cases cost credits.
 
 13. **Voice fixtures**
     Do: Build the harness exe on automaton (`make harness-exe`) and copy `build\win\nutshell-it.exe` over. Set `NUTSHELL_IT_STT_KEY` to `<your OpenAI key>`. Run `-Only voice_live_dictation_fixture,voice_conversation_card_fixture`.
     Expect: Pass. The first types "check the disk space on this machine" from a synthesised WAV. The second runs a conversation through Hearing, Sending and Waiting for your approval. (Written, never parsed. Likely first fixes: `GetNewClosure()` with the `$Exe` override, the `SpeechAudioFormatInfo` overload, reading the Send button text, the mic click as `WM_COMMAND`. The conversation case does not check that the command ran.)
     If it fails: Note the case and the first error line.
-    Result: open, 2026-12-23: Needs a real OpenAI key.
+    Result: not run, 2026-12-28: closed by the maintainer, tested or accepted untested (which was not recorded). Was open, 2026-12-23: Needs a real OpenAI key.
 
 ## Windows unit tests
 

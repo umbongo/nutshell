@@ -421,10 +421,10 @@ pull request and no open CodeQL alert):
 
 - **Windows testing**: on 2026-12-23 a session ran every open check it could
   on v1.3.42 and v1.3.43, for the first time since the logs began; the faults
-  it found were fixed in PRs #173 and #174. 28 logs are in
-  `docs/test-log/done/`. What is left needs the maintainer's hands, ears, keys
-  or devices and is one list, `docs/test-log/your-checks.md`, which names the
-  log and check behind each line. Still unproven for that reason: real speech
+  it found were fixed in PRs #173 and #174. What needed the maintainer was one
+  list, `docs/test-log/your-checks.md`; on 2026-12-28 they closed all of it, most
+  of it tested and the rest accepted untested, so do not ask for those checks
+  again. Which were tested was not recorded, so no log proves: real speech
   and AI providers (the Mistral stream parser included, since its stand-in was
   written here), real speakers and headsets, an input method, SSH to a Windows
   server.

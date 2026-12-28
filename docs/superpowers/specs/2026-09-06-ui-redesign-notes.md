@@ -573,7 +573,7 @@ Done, in order (details in the commit messages and the specs named):
   16 MB paste cap); a dead channel ends the session at once; the parser is reset before
   Nutshell's own lines; "Let clear erase the scrollback" setting; C0, ESC, CAN and SUB inside
   a CSI; DCS, APC, PM and SOS swallowed; OSC 10/11 answered; blink at 1 Hz; the caption shows
-  the program's title. Hand checks in `docs/test-log/v1.3.14-terminal-ssh-fixes.md`. Tagged
+  the program's title. Hand checks in `docs/test-log/done/v1.3.14-terminal-ssh-fixes.md`. Tagged
   and released as v1.3.14 on 2026-12-05 (`release.yml` green, `nutshell.exe.sha256`
   published for the first time).
 - Merge record, 2026-12-05 to 2026-12-13 (the 2026-12-13 retrospective, 21 merges after
@@ -585,13 +585,13 @@ Done, in order (details in the commit messages and the specs named):
   (security review H3's startup call): `gpt-transcribe` replaces the retiring models, a blank
   key path skips publickey, Enter and Escape in Settings, the session-log failure line, the
   font cache per DPI, the Push-to-talk Other... choice, mouse-reporting leftovers, per-process
-  test temp names. Hand checks in `docs/test-log/v1.3.15-small-fixes.md`.
+  test temp names. Hand checks in `docs/test-log/done/v1.3.15-small-fixes.md`.
 - v1.3.16 (PR #145, 97b289d; spec `2026-12-05-ai-assistant-batch-design.md`): queued AI
   commands run at a prompt inside tmux; a conversation is limited by the model's context
   window, not 64 messages; Save AI Chat asks about the thinking; View > AI Approval and a
   reason for every level; keyboard selection in the chat; typed Unicode in the terminal and
   the message box; finished command and tool cards survive a tab switch. Hand checks in
-  `docs/test-log/v1.3.16-ai-assistant-batch.md`.
+  `docs/test-log/done/v1.3.16-ai-assistant-batch.md`.
 - v1.3.17 (PR #147, 0d7d433): the cross-compile and lint fixed after `automaton`'s upgrade to
   Ubuntu 26.04 (mingw-w64 headers 13: `-fno-builtin-*` for the printf and scanf family in
   `FMT_FIX`; a cppcheck 2.19 false positive).
@@ -617,7 +617,7 @@ Done, in order (details in the commit messages and the specs named):
 - v1.3.30 (PR #160, 3324269; spec `2026-12-13-rclick-paste-hold-design.md`): right-click
   paste waits for a hold (Settings > Terminal > Right-click paste: Off, Immediately, Hold
   250 ms, the default, 500 ms or 1 second); a program that has the mouse still gets a plain
-  right-click. Hand checks in `docs/test-log/v1.3.30-rclick-paste-hold.md`.
+  right-click. Hand checks in `docs/test-log/done/v1.3.30-rclick-paste-hold.md`.
 - Items closed and moved out of Open at the 2026-12-13 retrospective, each as it stood, with
   the PR and commit that closed it. Seven were still unticked though already closed (three
   by #145, three by #154, the light palette by #139 and #138), and parts of six more were
@@ -668,7 +668,7 @@ Done, in order (details in the commit messages and the specs named):
       candidates are a growable message list, or compacting or dropping the oldest turns
       when the slots run low. `thinking_history` (`ai_chat_internal.h`) is sized by the
       same constant. Already done in v1.3.16 (#145, 2defa43, a growable message list), found on 2026-12-12. Leftovers, undecided: no hard cap, and 17 KB inline per message.
-- Closed (PR #138, ce84b54): Terminal attributes: closed in v1.3.14 (blink drawn at about 1 Hz, steady under reduced motion; the OSC 0/2 title shown in the window caption; hand checks in `docs/test-log/v1.3.14-terminal-ssh-fixes.md`). Found 2026-11-12 while checking this list: underline is drawn
+- Closed (PR #138, ce84b54): Terminal attributes: closed in v1.3.14 (blink drawn at about 1 Hz, steady under reduced motion; the OSC 0/2 title shown in the window caption; hand checks in `docs/test-log/done/v1.3.14-terminal-ssh-fixes.md`). Found 2026-11-12 while checking this list: underline is drawn
       since v1.3.3 (Windows hand check not run: `printf '\033[4munderlined\033[0m plain\n'`
       at 100 % and 150 % scaling, on a line with a missing glyph too, and a line under
       bold and under reverse video). Blink (`TERM_ATTR_BLINK`) is parsed and not drawn,
@@ -687,7 +687,7 @@ Done, in order (details in the commit messages and the specs named):
       feature"). Not to be proposed again.
 - Closed (PR #139, 3e681cb (palette); OSC 10/11 in PR #138, ce84b54. The item already said nothing was left): Designed light-theme ANSI palette (follow-up to the contrast floor, maintainer's
       decision 3 of 2026-10-19): the palette part is done in v1.3.12 (spec
-      `2026-12-05-light-theme-palette-design.md`, test log `docs/test-log/v1.3.12-light-palette.md`):
+      `2026-12-05-light-theme-palette-design.md`, test log `docs/test-log/done/v1.3.12-light-palette.md`):
       a designed GitHub-Light-style 0-15 on Onyx Light and Moss & Mist, unfloored; 16-255
       floored; explicit backgrounds raw. OSC 10/11 (colour queries) are answered since v1.3.14, so programs detect a light background; nothing is left here.
 - Closed (PR #135, 474de76): Terminal selection follow-ups (spec `2026-10-20-putty-selection-design.md` section 4;
@@ -735,25 +735,25 @@ Done, in order (details in the commit messages and the specs named):
 - Closed (PR #156, 026ef8d): Classifier, ANSI-C and locale quoting that names a secret is unmarked, as on `main` (re-review of 8f55c2d, item 4): `cat $'.env\0junk'` (bash cuts at the NUL), `cat $".env"` and `cat /etc/$"shadow"` are READ with no marker (the review also listed `cat $'/etc/shadow'`, which is marked on this branch and on `main`). Closed by #156 (v1.3.27, 026ef8d); each example string is in `tests/test_cmd_classify_r8.c`. The remainders are in the 2026-12-12 gaps item below.
 - Closed (PR #156, 026ef8d): Classifier, ANSI-C inside a double-quoted `${...}` is not decoded (re-review of e95e29c, Open item 1; unmarked on `main` too): `cat "${x:-$'/etc/sh\x61dow'}"` and `cat "${x:-$'.e\x6ev'}"` are READ with no marker, though bash 5.3.9 reads the secret. Fix idea: a third extra reading that opens `$'` whatever the double-quote state. Closed by #156 (v1.3.27, 026ef8d); each example string is in `tests/test_cmd_classify_r8.c`. The remainders are in the 2026-12-12 gaps item below.
 - Closed (PR #156, 026ef8d): Classifier, a letter brace sequence the parser refuses for length is read literally (re-review of e95e29c, Open item 2; unmarked on `main` too): `cat /etc/shado{w..w..0000000001}` and `cat .en{v..v..0000000001}` are READ with no marker. Fix idea: mark a `{a..b..N}` body with letter ends that was refused for length. Closed by #156 (v1.3.27, 026ef8d); each example string is in `tests/test_cmd_classify_r8.c`. The remainders are in the 2026-12-12 gaps item below.
-- Closed (PR #153, d54d99f): TTS providers Part B (Google Cloud, Gemini, MiniMax, Qwen; plan `docs/superpowers/plans/2026-12-05-tts-providers.md`): built as v1.3.23; its Windows checks are in `docs/test-log/v1.3.23-tts-providers-b.md`. A provider or list endpoint whose first real call fails becomes a follow-up (fix it, or remove it from `k_providers[]` or grey it).
+- Closed (PR #153, d54d99f): TTS providers Part B (Google Cloud, Gemini, MiniMax, Qwen; plan `docs/superpowers/plans/2026-12-05-tts-providers.md`): built as v1.3.23; its Windows checks are in `docs/test-log/done/v1.3.23-tts-providers-b.md`. A provider or list endpoint whose first real call fails becomes a follow-up (fix it, or remove it from `k_providers[]` or grey it).
 - Closed (PR #154, 558e203): Split the Voice list Refresh block of `src/ui/settings.c` into `settings_vlist.c` (B7 review, Minor 5).
 - Closed (PR #154, 4539481 and 3ae76a9 (12 fuzz targets)): A direct fuzz target for `json_scan` (B3 review, Minor 5).
 - Closed (PR #174, e047d44e and 6f970963): Windows test logs of v1.3.15 to v1.3.30, none run: all were run on 2026-12-23; the
   checks left are in `docs/test-log/your-checks.md`.
 - Closed (PR #174, e047d44e and 6f970963): AI switch, notice dialog and cancellation, nothing run on Windows: the harness cases pass
   (`harness.md` 1 to 7), `wintest` runs there (14) and the hand checks pass
-  (`v1.2.90-91-ai-switch-and-notices.md`). Left: Narrator, and the `ai` tier with a real key
+  (`done/v1.2.90-91-ai-switch-and-notices.md`). Left: Narrator, and the `ai` tier with a real key
   (`your-checks.md` 7 and 17).
 - Closed (PR #174, e047d44e): Voice, the maintainer's test of 1.2.94 (2026-11-24, *reported*): review by default, the gain
   slider and meter, the header status and the Language list work; the other checks were run on
-  2026-12-23 (`v1.2.92-94-voice-input.md`).
-- Closed (PR #174, e047d44e and 6f970963): Windows hand check, Extended thinking mode: passes (`older-backlog.md` 20 and 21,
+  2026-12-23 (`done/v1.2.92-94-voice-input.md`).
+- Closed (PR #174, e047d44e and 6f970963): Windows hand check, Extended thinking mode: passes (`done/older-backlog.md` 20 and 21,
   `done/v1.3.5-thinking-view.md`). Left: a real reasoning model (`your-checks.md` 7), and two
   parts in the "no test log covers" item.
 - Closed (PR #174, e047d44e and 6f970963): Windows hand check, themed checkboxes: all seven checks pass
   (`done/v1.2.89-checkboxes.md`; 125 % and 200 % in a test build).
 - Closed (PR #174, e047d44e and 6f970963): Live dictation, nothing run on Windows: run with a sound file as the microphone and stand-in
-  servers (`v1.2.95-voice-live-dictation.md`); `wintest`, `make test` and the release build run on
+  servers (`done/v1.2.95-voice-live-dictation.md`); `wintest`, `make test` and the release build run on
   Windows. Left: real OpenAI and Mistral, and their upload size limits (`your-checks.md` 8).
 - Closed (PR #174, e047d44e and 6f970963): Read aloud, nothing run on Windows: `v1.3.8-voice-read-aloud.md`, 24 checks pass. Check 24 is
   recorded as failed: at 150 % in the default window, `--ui-demo=voice-read-aloud` opens with the
@@ -763,7 +763,7 @@ Done, in order (details in the commit messages and the specs named):
   missed by it.
 - Closed (PR #174, e047d44e and 6f970963): The notice move, harness cases changed and unrun: the gate tier passes on Windows
   (`harness.md` 1, 8 and 9). `ai_panel_docks_with_key` needs a real key (`your-checks.md` 7).
-- Closed (PR #174, e047d44e and 6f970963): Windows hand check of the 19 notices: `v1.2.90-91-ai-switch-and-notices.md` 17 to 20 pass, on
+- Closed (PR #174, e047d44e and 6f970963): Windows hand check of the 19 notices: `done/v1.2.90-91-ai-switch-and-notices.md` 17 to 20 pass, on
   two of the four themes. A docked panel's notice was centred on the main window; it is centred on
   the panel since d31b2927.
 - Closed (PR #174, e047d44e and 6f970963): Notice alert sound and activation, on Windows: one sound call per notice, of the right kind,
@@ -780,11 +780,11 @@ Done, in order (details in the commit messages and the specs named):
   per-profile setting whose Auto picks top for Windows since v1.3.13. What is left is in the
   "Top-anchored reflow" item.
 - Closed (PR #174, e047d44e and 6f970963): CJK fallback font: none needed. Chinese, Japanese and Korean are drawn whole on two columns with
-  Windows' own font linking (`v1.3.19-wide-characters.md` 1).
+  Windows' own font linking (`done/v1.3.19-wide-characters.md` 1).
 - Closed (PR #174, e047d44e and 6f970963): Wine skips `test_voice_lists_fetch_cancel`: it runs in `wintest` on Windows, 386 run, 1 skipped
   (that one is a real-microphone case).
 - Closed (PR #174, e047d44e and 6f970963): Windows checks for TTS providers Part A: the page and the clear-text warning pass
-  (`v1.3.22-tts-providers-a.md` 6 to 8). The first real call per provider is `your-checks.md` 9.
+  (`done/v1.3.22-tts-providers-a.md` 6 to 8). The first real call per provider is `your-checks.md` 9.
 - Done, 2026-12-13 to 2026-12-24, v1.3.31 to v1.3.44: the alternate screen's flash (#162); a
   warning at 6 s and a time-out at 20 s when typed input gets no reply (#164); the classification of
   network-device commands (#165) and their rules as tables (#167); tactile keys, the Settings page
@@ -808,13 +808,12 @@ Done, in order (details in the commit messages and the specs named):
   ready (#189).
 - Closed (the maintainer's ruling of 2026-12-28, P-d): the exe stays built on the Windows box with MSYS2's
   libraries, their versions written down in README and `MEMORY.md`; README and `vcpkg.json` corrected.
+- Closed (the maintainer's word of 2026-12-28): What only a person can check on Windows. They closed all
+  22 lines of `docs/test-log/your-checks.md`, most of them tested and the rest accepted untested;
+  which is which was not recorded. Where an item here says a `your-checks.md` number is left, it
+  is closed in that sense, not proven.
 
 Open, in priority order:
-- [ ] **What only a person can check on Windows**: `docs/test-log/your-checks.md`, 21 lines in
-      six groups, each naming the logs and checks it settles (partly closed by #174: on
-      2026-12-23 a session ran every open check it could on v1.3.42 and v1.3.43). It replaces the
-      "nothing run on Windows" items this list held. Line 19 asks the maintainer whether
-      two checks may be left untested.
 - [ ] **Network-device command levels, approved and not built** (PR #165, section 9 of
       `2026-12-21-network-cli-classification.md`; PR #167 only moved today's rules into tables,
       with no level changed). Start with 9.2's P1: reads of stored secrets, PAN-OS `scp export` and
@@ -870,8 +869,8 @@ Open, in priority order:
       it works, but the maintainer does not like it (2026-11-24). Design to be revisited; no
       direction given yet.
 - [ ] **Conversation mode follow-ups** (partly closed by #174: the checks were run on 2026-12-23,
-      `v1.2.99-voice-conversation.md`; speakers, headsets and a named voice are left,
-      `your-checks.md` 5, 10 and 11). Not built: Enter while a reply is being spoken stops the
+      `done/v1.2.99-voice-conversation.md`; speakers, headsets and a named voice were
+      closed by the maintainer, `your-checks.md` 5, 10 and 11). Not built: Enter while a reply is being spoken stops the
       speech and does not send the typed text, against spec 5.1 (seen on Windows, `v1.2.99` 15:
       the maintainer decides); after a pause cuts an approval announcement the header returns to
       "Working..." although a card waits, and the announcement is not repeated; the note after a
@@ -880,9 +879,10 @@ Open, in priority order:
       skips the `SC_VOICE` rows; `test_vspeak_long_reply` checks chunk sizes only;
       `test_vconv_win_off_mid_reply` uses a fake speech table; the failed post of a turn has no
       test.
-- [ ] **AI speech follow-ups** (partly closed by #174: `v1.3.1-voice-ai-speech.md` was run on
+- [ ] **AI speech follow-ups** (partly closed by #174: `done/v1.3.1-voice-ai-speech.md` was run on
       2026-12-23 against a stand-in written here, which proves little about Mistral's real
-      stream; real voices, devices and cost are `your-checks.md` 9 to 12).
+      stream; real voices, devices and cost, `your-checks.md` 9 to 12, were closed
+      by the maintainer).
       (r) Seen on Windows (`v1.3.1` 24): a conversation started while a held-only legacy command
       card is on screen (every entry APPROVE_BLOCKED, so `cmd_batch_finished` counts it as
       finished) never sees the turn launched by raising the ceiling and pressing Run; it stays
@@ -956,7 +956,7 @@ Open, in priority order:
       message" from a message whitelist.
 - [ ] Top-anchored reflow for ConPTY sessions (v1.3.13, branch feat/conpty-anchor,
       spec `2026-12-05-conpty-anchor-design.md`): built, and its checks pass on
-      Windows but for a Windows SSH server (`your-checks.md` 15). Since #174 a local shell takes
+      Windows but for a Windows SSH server (`your-checks.md` 15, closed by the maintainer). Since #174 a local shell takes
       a new size only when the shell is sent it; SSH is unchanged, so SSH to a Windows host may
       still repeat lines in the scrollback after fast resizes. Open: Win32-OpenSSH without
       ConPTY (`ssh-shellhost`) is unmeasured, Auto picks top for it too and Off is the
@@ -1067,7 +1067,7 @@ Open, in priority order:
       (as before); and `rcPaint` is the update region's bounding box, which the per-row
       shadow poisoning now makes harmless.
 - [ ] Wide characters, phase 2 (v1.3.19 draws wide pairs and combining marks; hand checks in
-      `docs/test-log/v1.3.19-wide-characters.md`): ZWJ sequences (a family emoji) and VS16 clusters
+      `docs/test-log/done/v1.3.19-wide-characters.md`): ZWJ sequences (a family emoji) and VS16 clusters
       are still one cell per codepoint with the joiner attached as a mark, so such a cluster is
       three two-cell emoji, not one grapheme. Needs grapheme clustering and the 2027 mode
       (spec section 6.9 of `2026-12-05-wide-characters-design.md`); the local shell's ConPTY
@@ -1076,7 +1076,7 @@ Open, in priority order:
       with a non-Latin key sends ESC and UTF-8, dd8d7b0), and IME text arrives through
       `DefWindowProcW` as `WM_CHAR`s. Left: no `WM_IME_*` handling and no composition-window
       positioning (spec section 3 of `2026-12-05-wide-characters-design.md`). Typing with a real input method
-      is `your-checks.md` 16.
+      was `your-checks.md` 16, closed by the maintainer.
 - [ ] Combining-mark store, accepted and bounded (final review of the wide-character
       branch, 2026-12-05): `find` in `src/term/term_wide.c` (lines 75-80) is a linear scan
       of a row's entries, and a hostile mark load costs about 4.6x the cell memory with
@@ -1091,7 +1091,7 @@ Open, in priority order:
       shared temp directory collide when several worktrees test at once (give each run its
       own directory) -- DONE: `TEST_TMP(name)` adds a per-process prefix (small batch
       2026-12-05).
-- [ ] AI assistant batch follow-ups (final review of 2026-12-05; hand checks in `docs/test-log/v1.3.16-ai-assistant-batch.md`):
+- [ ] AI assistant batch follow-ups (final review of 2026-12-05; hand checks in `docs/test-log/done/v1.3.16-ai-assistant-batch.md`):
       (a) finished `web_fetch` cards do not replay for the displayed session when the reply ends
       in text (`ai_chat.c` takes the stream's conversation only for a background session or a
       `run_command` handoff, so `chat_rebuild_replay` never sees the call id); fixing it changes
