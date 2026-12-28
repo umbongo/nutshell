@@ -8,6 +8,7 @@
 #include <stdio.h>
 #include <string.h>
 #include "test_framework.h"
+#include "win_own_window.h"
 #include "clipboard.h"
 #include "pw_reveal.h"
 #include "pw_prompt.h"
@@ -521,7 +522,7 @@ static VOID CALLBACK pw_activate_timer(HWND h, UINT m, UINT_PTR id, DWORD t)
 {
     (void)h; (void)m; (void)t;
     KillTimer(NULL, id);
-    HWND dlg = FindWindowA("NutshellPassDlg", NULL);
+    HWND dlg = own_window("NutshellPassDlg", NULL);
     if (!dlg) return;
     HWND edit = FindWindowExA(dlg, NULL, "EDIT", NULL);
     SetFocus(dlg);
@@ -553,7 +554,7 @@ static VOID CALLBACK pw_save_timer(HWND h, UINT m, UINT_PTR id, DWORD t)
 {
     (void)h; (void)m; (void)t;
     KillTimer(NULL, id);
-    HWND dlg = FindWindowA("NutshellPassDlg", NULL);
+    HWND dlg = own_window("NutshellPassDlg", NULL);
     if (!dlg) return;
     HWND edit = FindWindowExA(dlg, NULL, "EDIT", NULL);
     HWND chk = FindWindowExA(dlg, NULL, "BUTTON", "Save password to this profile");

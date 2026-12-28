@@ -143,6 +143,7 @@ int test_pw_prompt_win_activate_keeps_focus_on_field(void);
 int test_pw_prompt_win_save_ticked_ok_returns_one(void);
 int test_pw_prompt_win_save_unticked_ok_returns_zero(void);
 int test_pw_prompt_win_save_ticked_cancel_returns_zero(void);
+int test_own_window_ignores_other_threads(void);
 int test_notice_dlg_win_opens_with_class_caption_and_controls(void);
 int test_notice_dlg_win_no_action_button_when_action_empty(void);
 int test_notice_dlg_win_enter_on_ok_returns_zero_and_window_is_gone(void);
@@ -779,6 +780,7 @@ int main(int argc, char **argv)
     failed += test_pw_prompt_win_save_ticked_ok_returns_one();
     failed += test_pw_prompt_win_save_unticked_ok_returns_zero();
     failed += test_pw_prompt_win_save_ticked_cancel_returns_zero();
+    failed += test_own_window_ignores_other_threads();
     failed += test_notice_dlg_win_opens_with_class_caption_and_controls();
     failed += test_notice_dlg_win_no_action_button_when_action_empty();
     failed += test_notice_dlg_win_enter_on_ok_returns_zero_and_window_is_gone();
