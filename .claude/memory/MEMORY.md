@@ -346,7 +346,7 @@ baselines, how to rehearse an upgrade, the Open summary). Before that 2026-12-26
   `nutshell.exe.sha256` beside it since PR #87. v1.3.14 (tag at `ce84b54`,
   2026-12-05) was the first release since v1.1.21 and the first run of the
   `.sha256` step; both assets published, workflow green. v1.3.46 and v1.3.50
-  followed on 2026-12-24, and v1.3.54 on 2026-12-28, the latest. A release tag needs the maintainer's word.
+  followed on 2026-12-24, and v1.3.54 and v1.3.55 on 2026-12-28; v1.3.55 is the latest. A release tag needs the maintainer's word.
 - CodeQL (`codeql.yml`) runs on pull requests and on pushes to `main`,
   builds `make test` on ubuntu; since 2026-09-24 it installs `libssh2-1-dev`
   too, so the SSH files are scanned for real. `src/ui` is still never
@@ -413,7 +413,7 @@ baselines, how to rehearse an upgrade, the Open summary). Before that 2026-12-26
 ## Open items worth knowing before starting work
 
 See the "Open" list in the notes document for the authoritative version.
-As of 2026-12-28 (`main` at v1.3.54 since PR #188; last release v1.3.54; no open
+As of 2026-12-28 (`main` at v1.3.55 since PR #192; last release v1.3.55; no open
 pull request and no open CodeQL alert):
 
 - **OpenAI shuts down its speech models on 2027-01-06.** Removing the row, and
