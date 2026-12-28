@@ -970,6 +970,41 @@ if (($ActiveTiers -contains "gate") -and ($Only.Count -eq 0 -or $Only -contains 
     [void]$results.Add([pscustomobject]@{ Name = $name; Passed = $ok; Detail = $detail })
 }
 
+# Settings > Voice > Speed: posted arrow keys move the slider (ten stops, 70 to
+# 195 %), the label follows with the real multiplication sign, Save is on only
+# while the slider differs from the saved value, and Save writes voice_speed.
+# Scratch config; no Play, so no sound and no request.
+Invoke-Case -Name "settings_voice_speed_slider" -Settings @{ ai_enabled = $true; voice_enabled = $true; voice_defaults_rev = 3 } -ExtraArgs @("-nc") -Body {
+    param($s)
+    $dlg = Open-NutshellSettings -Session $s -Page "Voice"
+    $slider = Get-NutshellControl -Dialog $dlg -Id 3143                                  # IDC_VOICE_SPEED
+    $value = Get-NutshellControl -Dialog $dlg -Id 3144                                   # IDC_VOICE_SPEED_VALUE
+    $save = Get-NutshellControl -Dialog $dlg -Id 1                                       # IDOK
+    Assert-True ($slider -ne [IntPtr]::Zero -and $value -ne [IntPtr]::Zero) "the Voice page has no Speed slider or value"
+    Assert-True ((Get-NutshellControlText -Control $value) -eq "Normal") "the value reads '$(Get-NutshellControlText -Control $value)', expected Normal"
+    Assert-True (-not [NutshellNative]::IsWindowEnabled($save)) "Save is on with nothing changed"
+    $press = {
+        param([int] $Vk)
+        [NutshellNative]::PostMessage($slider, 0x0100, [IntPtr]$Vk, [IntPtr]::Zero) | Out-Null   # WM_KEYDOWN
+        Start-Sleep -Milliseconds 300
+    }
+    & $press 0x27; & $press 0x27                                                         # Right, Right
+    $want = "1.25" + [char]0x00D7
+    Assert-True ((Get-NutshellControlText -Control $value) -eq $want) "after two steps the value reads '$(Get-NutshellControlText -Control $value)', expected $want"
+    Assert-True ([NutshellNative]::IsWindowEnabled($save)) "Save is off after the slider moved"
+    & $press 0x25; & $press 0x25                                                         # Left, Left
+    Assert-True ((Get-NutshellControlText -Control $value) -eq "Normal") "the value did not return to Normal"
+    Assert-True (-not [NutshellNative]::IsWindowEnabled($save)) "Save is still on with the slider back at the saved value"
+    & $press 0x27; & $press 0x27
+    Close-NutshellDialog -Dialog $dlg -Button OK                                         # Save
+    Start-Sleep -Milliseconds 800
+    $cfg = [IO.File]::ReadAllText((Join-Path $s.Env.Root "nutshell.config")) | ConvertFrom-Json
+    Assert-True ($cfg.settings.voice_speed -eq 125) "voice_speed saved as '$($cfg.settings.voice_speed)', expected 125"
+    Assert-True (-not [NutshellNative]::IsWindowEnabled($save)) "Save is still on after a save"
+    Close-NutshellDialog -Dialog $dlg -Button Cancel
+    "Speed: Normal, two steps to $want with Save on, back to Normal with Save off, then saved as voice_speed 125"
+}
+
 # Voice off, the assistant on, the panel open: neither Right Shift (the
 # default push-to-talk key) nor Right Ctrl (an option) does anything of its
 # own. A posted Right Shift down/up (VK_SHIFT, scan code 0x36, extended bit
