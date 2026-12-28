@@ -5,21 +5,23 @@ description: Run the Nutshell checkpoint or retrospective ritual — compact the
 
 # Checkpoint and retrospective
 
-Last updated: 2026-12-26 (when the harness last ran whole; settled test logs move to `done/`). Before that 2026-12-24 (what a run on the Windows box can and cannot measure; the exe's library versions). Before that 2026-12-13 (every closure claim on an Open item checked against the commits before the item moves; agents stopped counted from `TaskStop` tool calls). Before that 2026-12-05 (host load measured at every retrospective). Before that 2026-11-28 (the compaction leaves in-flight branches' Open items alone; before that, token use measured at every retrospective). Changes are recorded in `.claude/CHANGELOG.md`.
+Last updated: 2026-12-28 (the ask comes at every 20th merge, not after each one). Before that 2026-12-26 (when the harness last ran whole; settled test logs move to `done/`). Before that 2026-12-24 (what a run on the Windows box can and cannot measure; the exe's library versions). Before that 2026-12-13 (every closure claim on an Open item checked against the commits before the item moves; agents stopped counted from `TaskStop` tool calls). Before that 2026-12-05 (host load measured at every retrospective). Before that 2026-11-28 (the compaction leaves in-flight branches' Open items alone; before that, token use measured at every retrospective). Changes are recorded in `.claude/CHANGELOG.md`.
 
 ## When it runs
 
-- **After a branch is merged and deleted, or its pull request closed
-  unmerged** (maintainer's rule of 2026-11-04): the session that confirmed
-  it asks whether to run a retrospective now, and runs this skill only on a
-  yes. The ask states how many merges `main` has had since the last
-  retrospective (maintainer, 2026-11-21): after `git fetch origin` (and an
-  unshallow in a cloud clone),
+- **After every 20 merges** (maintainer, 2026-12-28: "only ask for a retro
+  after every 20 merges"; it replaces the ask after each merge or closed
+  pull request). The session that merged a pull request, or confirmed the
+  maintainer's merge of it, counts after `git fetch origin` (and an
+  unshallow in a cloud clone)
   `git rev-list --count --merges --first-parent <marker>..origin/main`,
-  every merge counted, docs, Dependabot and the last retrospective's own
-  included. The count informs the decision and never triggers one: no
-  merge counter, no Routine. The "Last retrospective" marker in
-  `.claude/memory/MEMORY.md` is `<marker>`, and the scope is
+  every merge included: docs, Dependabot and the last retrospective's own.
+  If that merge was the 20th, 40th, 60th and so on, it asks, with the count,
+  and runs this skill only on a yes; at any other count it does not ask. So a
+  no needs no record. A 20th merge that no session saw is not asked about
+  late: the next ask is at 40. No Routine. The "Last retrospective" marker in
+  `.claude/memory/MEMORY.md` is `<marker>`; only a retrospective moves it, not a
+  checkpoint. The scope is
   `git log --merges --first-parent <marker>..origin/main`.
 - On request: "create a checkpoint", "do a retrospective".
 

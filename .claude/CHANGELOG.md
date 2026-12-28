@@ -4,6 +4,28 @@ Every change to `.claude/memory/` or `.claude/skills/` gets a dated entry
 here in the same commit. Newest first. Git history has the diffs; this file
 has the why.
 
+## 2026-12-28 — a retrospective is asked for after every 20 merges; retrospective of PRs #186-#189
+
+On the Windows box. Models: claude-opus-5-6 (retrospective, edits); claude-fable-5-2 (critique,
+one round).
+
+The maintainer asked for a retrospective after PR #189 ("Run it") and, while it was being made: "only
+ask for a retro after every 20 merges, commit that to mem".
+`docs/retrospectives/2026-12-28-four-merges-retrospective.md` has the measurements.
+
+- **`CLAUDE.md`**, **`memory/MEMORY.md`**, **`skills/checkpoint/SKILL.md`** and
+  **`skills/feature-workflow/SKILL.md`** (step 9, Standing rules): the ask comes at the 20th, 40th, 60th
+  merge since the marker. That is a reading of "every 20 merges", and needs no record of a no. Gone: the
+  ask after each merge and after a pull request closed unmerged (2026-11-04), and "the count never
+  triggers an ask" (2026-11-21). Only a retrospective moves the marker, not a checkpoint.
+- **`memory/MEMORY.md`**: the marker moves to `2ce5d3b3` (4 merges); baselines 6,088 hosted, 6,084
+  and 407 on Windows, 100 harness cases; an upgrade is rehearsed with a config the old exe saved;
+  OpenAI's speech shutdown on 2027-01-06; sizes; the history of the
+  cadence before 2026-12 is shortened.
+
+Critique, one round by claude-fable-5-2, six findings (the retrospective's section 5 has them): five
+accepted, one in part.
+
 ## 2026-12-27 — `Version bump` waits until a pull request is ready
 
 Models: claude-opus-5-6 (edit), claude-fable-5-2 (review).

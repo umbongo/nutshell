@@ -28,14 +28,12 @@ skill gets a dated entry in `.claude/CHANGELOG.md` in the same commit; that
 file is the record of change. Retrospectives go in `docs/retrospectives/`,
 headed `**Status**: DRAFT until its pull request is merged; the merge is the
 review.` Merging the retrospective's pull request is that review, so nothing
-edits the file at merge (my rule of 2026-11-12). **Whenever a branch has been merged and deleted,
-or its pull request closed unmerged, ask me whether to run a retrospective**
-(the `checkpoint` skill) and run it only on a yes. There is no merge counter
-and no scheduled Routine (my rule of 2026-11-04, replacing "every 10
-merges"); the last-retrospective marker in `MEMORY.md` says where the next
-one starts. The ask states how many merges there have been since that
-marker (the command is in the `checkpoint` skill); the number informs my
-answer and never triggers a retrospective (my rule of 2026-11-21).
+edits the file at merge (my rule of 2026-11-12). **Ask me whether to run a retrospective
+only after every 20 merges** (the `checkpoint` skill; my rule of 2026-12-28:
+"only ask for a retro after every 20 merges", replacing the ask after every
+merge), and run it only on a yes. That is at the 20th, 40th, 60th merge since the
+last-retrospective marker in `MEMORY.md`, and not in between (the command is
+in the `checkpoint` skill). There is no scheduled Routine.
 
 ## Build Commands
 

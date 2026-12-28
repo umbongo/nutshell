@@ -5,7 +5,7 @@ description: The end-to-end workflow for a Nutshell feature or fix, how work is 
 
 # Feature workflow and bot allocation
 
-Last updated: 2026-12-24 (no auto-merge; a session runs the Windows checks itself; source goes through the hosted checks before the build). Before that 2026-12-05 (briefs that build or run Wine: foreground with a timeout, wintest in the worktree's own prefix, no hand-back while a command runs; earlier that day the test log lists only what automation cannot reach). Before that 2026-11-28 (the review of a branch with no plan; build once, after the fix wave; merge when ready and the Windows test log). Changes are recorded in `.claude/CHANGELOG.md`.
+Last updated: 2026-12-28 (a retrospective is asked for after every 20 merges). Before that 2026-12-24 (no auto-merge; a session runs the Windows checks itself; source goes through the hosted checks before the build). Before that 2026-12-05 (briefs that build or run Wine: foreground with a timeout, wintest in the worktree's own prefix, no hand-back while a command runs; earlier that day the test log lists only what automation cannot reach). Before that 2026-11-28 (the review of a branch with no plan; build once, after the fix wave; merge when ready and the Windows test log). Changes are recorded in `.claude/CHANGELOG.md`.
 The rules live in CLAUDE.md ("Software Development Rules", "Branches, pull
 requests and the merge gate"); this skill walks through them in order, and
 CLAUDE.md wins where they disagree. History and rationale: the retrospectives.
@@ -267,8 +267,8 @@ open as drafts, ending with the `Models:` line and the Claude Code footer.
    red check; never push to `main`; never rewrite someone else's branch.
    The rule covers merging only: a feature's design still needs the
    maintainer's approval before it is built, and a release tag their word.
-   Once the merge is confirmed and the branch gone, ask about a
-   retrospective and read the new alerts (both in Standing rules).
+   Once the merge is confirmed and the branch gone, read the new alerts,
+   and count the merges since the last retrospective (both in Standing rules).
 10. **Release**, separately: tag `vX.Y.Z` matching `APP_VERSION` and push
     the tag; the release workflow re-verifies and publishes the committed
     exe. Nothing is built at release time.
@@ -286,14 +286,10 @@ open as drafts, ending with the `Models:` line and the Claude Code footer.
 
 ## Standing rules around it
 
-- **After every merge-and-delete, or a pull request closed unmerged, ask
-  the maintainer whether to run a retrospective** (the `checkpoint`
-  skill), in the same session, right after confirming the branch is gone;
-  run it only on a yes. The ask states the merge count since the last
-  retrospective (maintainer, 2026-11-21; the command and what counts are in
-  `checkpoint`, "When it runs"). The count informs the decision and never
-  triggers one: no merge counter, no scheduled Routine (maintainer,
-  2026-11-04).
+- **Ask the maintainer whether to run a retrospective only after every 20
+  merges** (maintainer, 2026-12-28; the command and what counts are in the
+  `checkpoint` skill, "When it runs"): at the 20th, 40th, 60th since the last
+  one, not in between. Run one only on a yes.
 - **New CodeQL alerts after any merge to `main`** (the session's, the
   maintainer's or Dependabot's): a pull request's run reports only its
   changed lines, so a new alert on old code shows only in the push run.
