@@ -34,15 +34,24 @@ void   voice_playq_flush(VoicePlayQ *q, unsigned min_reply);
 /* 0..100 percent (clamped), Q16, applied at read time with saturation. */
 void   voice_playq_set_gain(VoicePlayQ *q, int percent);
 
+/* How fast it is read, in percent (50..200, 100 as queued). Any other speed
+ * stretches the queued audio, keeping the pitch (voice_stretch.h). A change
+ * takes effect from the next reply: at once when nothing of one has been taken,
+ * else after its end or a flush. */
+void   voice_playq_set_speed(VoicePlayQ *q, int percent);
+
 /* Copies up to frames samples into out, with gain. Fewer on an underrun. pos
  * (optional) is set to the position after the last frame written, and left
- * alone when nothing was written. out NULL or frames 0 only walks past end
- * markers at the head of the queue. */
+ * alone when nothing was written. pos counts the pushed frames, before any
+ * speed change. out NULL or frames 0 only walks past end
+ * markers at the head of the queue, never one whose reply is still to be heard. */
 size_t voice_playq_read(VoicePlayQ *q, int16_t *out, size_t frames, VoicePlayPos *pos);
 
 /* 1 once per reply whose end marker read has reached; sets *reply_id. */
 int    voice_playq_take_end(VoicePlayQ *q, unsigned *reply_id);
 
+/* Pushed frames not heard yet, those the stretcher holds included: 0 only when
+ * nothing is left. */
 uint64_t voice_playq_queued_frames(const VoicePlayQ *q);
 
 #endif
