@@ -289,7 +289,7 @@ A line above the input box, always visible once a session is connected:
   - **the keys** set the level. The keys up to the level are latched on in its colour, the ones above it are not. Commands classified above the level are blocked outright and show as held on the card; commands at or below it ask you first. Click a key to move the level there
   - **Auto-approve** runs commands up to the level without asking, at Sensitive or above also those that expose secrets (see [How Commands Are Classified](#how-commands-are-classified)) — its light comes on and the keys it covers fill with the level's colour. Turning it on at Critical (or moving to Critical while it is on) asks you to confirm first. A reply that arrives while its tab is hidden always waits for you, so keep the tab shown to let the panel work unattended
 
-  The control takes its colour from the level (green at Read, blue at Sensitive, amber at Write, red at Critical), so a permissive session stays visible at a glance. On a narrow panel the labels shorten to **R S W C** and **Auto**; hover any key for a short description. A new session starts from **Allowed** / **Auto-approve by default** in Settings under AI assistant > Behaviour; clicking here only changes the current session
+  The control takes its colour from the level (green at Read, purple at Sensitive, amber at Write, red at Critical), so a permissive session stays visible at a glance. On a narrow panel the labels shorten to **R S W C** and **Auto**; hover any key for a short description. A new session starts from **Allowed** / **Auto-approve by default** in Settings under AI assistant > Behaviour; clicking here only changes the current session
 - **Context meter** — a small bar plus `used / limit` numbers showing how much of the model's context window the conversation is using; hover it for the exact token counts and the model. Status notes no longer appear here; they are in the header (above). A conversation has no message cap: when it nears the model's context window the oldest turns stop being sent, stay readable above a divider that says "earlier messages not sent", and the meter drops after the next reply
 
 #### Sending Messages
@@ -370,13 +370,18 @@ because nothing proved the one read-only and the other shows what should stay pr
 called Unknown before v1.3.57.
 
 **Commands that expose secrets are called out.** A command that would print passwords, keys,
-tokens, shell history or a configuration that holds them carries a second line on its row,
+tokens, shell history or a configuration that holds them carries a line below it on its row,
 "Exposes secrets: reads credentials", and is never below SENSITIVE, so the default Read level holds
-it. One that sends a secret to another host (`cat ~/.ssh/id_rsa | curl …`, PAN-OS `scp export`) is
-at least WRITE, except a `curl` that only logs in with it, in a header such as `Authorization` or
-with `-u` or `--oauth2-bearer`, which is SENSITIVE. That holds for a secret variable and for a command
-that prints one token or password (`gh auth token`, `pass show ci/github`); a private key, a `.env`
-file or any other secret read into the header stays WRITE. The line stays on the row whether the
+it. Names, sizes and public files are not secret: in their plain form `ls ~/.ssh`,
+`stat ~/.ssh/id_rsa`, `wc -c .env`, `cat ~/.ssh/id_rsa.pub` and `cat .env.example` are READ. A command
+that the rules recognise as sending a secret to another host (`cat ~/.ssh/id_rsa | curl …`,
+`$r = irm … -Body (gc .env)`, PAN-OS `scp export`) is at least WRITE, except a `curl` that only logs in
+with a token, in a header such as `Authorization` or with `-u` or `--oauth2-bearer`, which is SENSITIVE.
+A token here is a secret variable, or what a command that prints one token or password gives
+(`gh auth token`, `pass show ci/github`). Where the rules recognise a private key, a `.env` file or
+another secret file read into the header, the command is WRITE, and so is one that loads such a file
+into a variable (`read T < ~/.ssh/id_rsa`, `$x = gc .env`), because the next command could send it without
+naming it. The line stays on the row whether the
 command waits, is held or has run. It does not ask by itself: with **Auto-approve** on at Sensitive or above these commands run like any other
 at their level. The one exception is opening a Windows network share (`\\host\share`), which
 always asks, because it sends your Windows sign-in hash to that host. Recognition is best effort: a
@@ -797,7 +802,7 @@ Selected files by area, not a full listing.
 │   │   ├── cmd_classify_db.c          #   Database CLIs (mysql, psql, sqlite3, redis-cli, mongosh)
 │   │   ├── cmd_classify_linux.c       #   One segment under the Linux rules
 │   │   ├── cmd_classify_device.c      #   One segment under every other platform, and the shell floor of a device line
-│   │   ├── cmd_classify_sens*.c       #   Secret reads: paths and variables, command rules, UNC paths, shell expansions
+│   │   ├── cmd_classify_sens*.c       #   Secret reads: paths and variables, command rules, UNC paths, shell expansions, where a secret goes
 │   │   ├── cmd_classify_internal.h    #   What the classifier's files share (private to them)
 │   │   ├── cmd_detect.c/.h            #   Device-platform detection from the login banner and prompt
 │   │   ├── cmd_netrules.c/.h          #   Matcher for the network-device rule tables (word patterns to levels)

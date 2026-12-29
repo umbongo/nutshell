@@ -2,7 +2,8 @@
  * say, that a command shows a secret. This file holds the phrase, the work
  * budget of one classification, and the path and variable rules. The readings
  * of a word are in cmd_classify_sens_expand.c, UNC paths in
- * cmd_classify_sens_unc.c and the command rules in cmd_classify_sens_cmds.c. */
+ * cmd_classify_sens_unc.c, the command rules in cmd_classify_sens_cmds.c, and
+ * where a secret goes (another host, a variable) in cmd_classify_sens_flow.c. */
 #include "cmd_classify_internal.h"
 #include "cmd_secret_rules.h"
 #include <string.h>
