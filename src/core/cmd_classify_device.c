@@ -1130,6 +1130,27 @@ static int filter_word_writes(CmdPlatform platform, const char *w, size_t wl)
     return word_prefix_of_any_ci(w, wl, fw.write) && !word_prefix_of_any_ci(w, wl, fw.read);
 }
 
+/* 1 when the '|' just before p belongs to the pattern of a display filter, as in
+ * "| include ^interface|shutdown": it has no blank before it, and the pipe
+ * before it leads to a filter that takes one. */
+static int nxos_pipe_in_pattern(const char *seg, const char *p)
+{
+    static const struct { const char *name; int least; } takes[] = {
+        { "include", 1 }, { "begin", 1 }, { "exclude", 3 }, { "section", 3 }, { "grep", 4 }, { "egrep", 2 }
+    };
+    while (p - seg > 1 && p[-1] == '|' && p[-2] != ' ' && p[-2] != '\t') {
+        const char *end = p - 1, *ts;
+        size_t tl;
+        for (p = end; p > seg && p[-1] != '|'; p--) {}
+        if (p == seg) return 0;                              /* the command itself */
+        const char *look = p;
+        if (!next_token_to(&look, end, &ts, &tl)) return 0;
+        for (size_t i = 0; i < sizeof takes / sizeof takes[0]; i++)
+            if (tok_abbrev_ci(ts, tl, takes[i].name, takes[i].least)) return 1;
+    }
+    return 0;
+}
+
 /* The program a pipe feeds on NX-OS and VyOS, by the Linux rules: "| sort -o
  * /bootflash/x" writes and "| awk '...'" can run anything. A display filter is
  * Read, and vsh takes commands of the device itself. */
@@ -1180,9 +1201,7 @@ static CmdSafetyLevel device_pipe_program(CmdPlatform platform, const char *seg,
                 "refresh", "request", "resolve", "trim", NULL
             };
             if (word_prefix_of_any_ci(name, n, filters)) return CMD_READ;
-            /* "| include ^interface|shutdown": the '|' of a pattern has no
-             * blank before it */
-            if (!full && p - seg > 1 && p[-1] == '|' && p[-2] != ' ' && p[-2] != '\t') return CMD_READ;
+            if (!full && nxos_pipe_in_pattern(seg, p)) return CMD_READ;
         }
     } else if (n > 2 && word_prefix_of_any_ci(name, n, vyos_filter_read)) {
         return CMD_READ;

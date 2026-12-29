@@ -297,3 +297,28 @@ int test_cmd_classify_review_rpm_macros(void) {
     TEST_END();
 }
 
+/* The '|' of an NX-OS pattern has no blank before it, but neither has a pipe
+ * that was typed close. */
+int test_cmd_classify_review_nxos_close_pipe(void) {
+    TEST_BEGIN();
+    static const char *const pairs[][2] = {
+        { "show clock|rm -rf /bootflash", "show clock | rm -rf /bootflash" },
+        { "show clock|dd of=/dev/sda", "show clock | dd of=/dev/sda" },
+        { "show clock |rm -rf /bootflash", "show clock | rm -rf /bootflash" },
+        { "show clock | sort|rm -rf /bootflash", "show clock | sort | rm -rf /bootflash" },
+        { "show clock|sort|rm -rf /bootflash", "show clock | sort | rm -rf /bootflash" },
+        { "show clock | no-more|rm -rf /bootflash", "show clock | no-more | rm -rf /bootflash" },
+        { "show clock|reboot", "show clock | reboot" },
+    };
+    static const char *const reads[] = {
+        "show clock | include a|b", "show clock | inc a|b|c", "show clock | exclude down|rm", "show clock | grep a|b",
+        "show clock|include a|b", "show clock | begin a|reload", "show clock | egrep -i up|down", "show clock | section a|b",
+        "show interface status | include connected|notconnect",
+    };
+    for (size_t i = 0; i < sizeof pairs / sizeof pairs[0]; i++)
+        ASSERT_EQ((int)cmd_classify(pairs[i][0], CMD_PLATFORM_CISCO_NXOS), (int)cmd_classify(pairs[i][1], CMD_PLATFORM_CISCO_NXOS));
+    ASSERT_EQ((int)cmd_classify(pairs[0][0], CMD_PLATFORM_CISCO_NXOS), (int)CMD_CRITICAL);
+    ASSERT_EQ((int)cmd_classify(pairs[1][0], CMD_PLATFORM_CISCO_NXOS), (int)CMD_CRITICAL);
+    ASSERT_EQ(outside(reads, COUNT(reads), CMD_PLATFORM_CISCO_NXOS, CMD_READ, CMD_READ), 0);
+    TEST_END();
+}

@@ -809,6 +809,7 @@ int test_cmd_classify_review_made_words(void);
 int test_cmd_classify_review_nested_commands(void);
 int test_cmd_classify_review_downloaded_scripts(void);
 int test_cmd_classify_review_rpm_macros(void);
+int test_cmd_classify_review_nxos_close_pipe(void);
 int test_cmd_classify_pipe_and_kill_forms(void);
 int test_secret_sent_by_a_sender_further_on(void);
 int test_secret_file_loaded_into_a_variable(void);
@@ -7302,6 +7303,7 @@ int main(void) {
     failed += test_cmd_classify_review_nested_commands();
     failed += test_cmd_classify_review_downloaded_scripts();
     failed += test_cmd_classify_review_rpm_macros();
+    failed += test_cmd_classify_review_nxos_close_pipe();
     failed += test_cmd_classify_pipe_and_kill_forms();
     failed += test_secret_sent_by_a_sender_further_on();
     failed += test_secret_file_loaded_into_a_variable();
