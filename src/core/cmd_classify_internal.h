@@ -246,6 +246,30 @@ void sens_login_value(const char *s, size_t n);
 void sens_login_refuse(void);
 int sens_login_narrow(int sends, const char *line, const char *seg, size_t n, int read_before);
 int sens_send_reaches(int sends, const char *seg, size_t n, int piped);
+int sens_can_send(const char *word, size_t len);
+int sens_sends_only_given(int sends);
+int sens_text_has_secret(const char *s, size_t n);
+
+/* ----- cmd_classify_sens_flow.c: a sender that is not the first word of its segment ----- */
+
+#define SENS_SENDS "sends a secret to another host"
+
+typedef struct {
+    const char *line;      /* the whole line, the outer one for a substitution */
+    const char *seg;       /* the segment in the text it was split from ... */
+    size_t n;              /* ... and its length */
+    int read_before;       /* an earlier part of the line may have read a secret */
+    int piped_secret;      /* a secret comes in through a pipe */
+    int *open_groups;      /* "{", "(", then and do not closed yet, kept from segment to segment */
+} SensSegment;
+
+void sens_flow_reset(void);
+void sens_flow_segment_begin(void);
+void sens_flow_judged(const char *word);
+void sens_flow_line_read(const char *word);
+void sens_flow_unread(const char *s, size_t n);
+void sens_flow_segment(const SensSegment *g);
+const char *sens_flow_reason(void);
 
 /* ----- cmd_classify_linux.c: one segment under the Linux rules ----- */
 

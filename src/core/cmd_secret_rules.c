@@ -1,6 +1,7 @@
 /* src/core/cmd_secret_rules.c -- commands that print secrets, as word
  * patterns. See the header, and cmd_netrules.h for the pattern language. */
 #include "cmd_secret_rules.h"
+#include <ctype.h>
 #include <string.h>
 
 /* ----- Displays of a device's configuration ----- */
@@ -256,19 +257,36 @@ int cmd_secret_prints_one_token(const NetWord *words, size_t n)
 /* ----- Commands that send what they are given to another host ----- */
 
 static const char *const senders[] = {
-    "{curl|wget|http|https|xh|nc|ncat|netcat|socat|telnet|ftp|tftp} ...",
-    "{mail|mailx|sendmail|mutt|msmtp|swaks} ...",
-    "{dig|host|nslookup|drill|ping|ping6} ...",
+    "{curl|wget|wget2|http|https|xh|xhs|curlie|aria2c|axel|lynx|links|elinks|w3m|grpcurl} ...",
+    "{nc|ncat|netcat|nc.openbsd|nc.traditional|socat|telnet|ftp|tftp|lftp|ncftpput|curlftpfs} ...",
+    "{websocat|wscat|mosquitto_pub|mqtt|nats|kcat|kafkacat|amqp-publish|snmptrap} ...",
+    "{mail|mailx|sendmail|mutt|neomutt|msmtp|swaks|sendemail} ...",
+    "{dig|host|nslookup|drill|kdig|delv|dog|doggo|resolvectl|ping|ping6|fping|hping3|nping} ...",
+    "{traceroute|traceroute6|tracepath|tracepath6|mtr|tracert|pathping|whois|nmap} ...",
+    "{ntfy|pastebinit|croc|wormhole|smbclient|rsync|pscp} ...",
+    "getent ... {hosts|ahosts|ahostsv4|ahostsv6} ...",
+    "logger ... {-n|--server|-n*|--server=*} ...",
     "openssl ... s_client ...",
     "{iwr|irm|invoke-webrequest|invoke-restmethod|send-mailmessage|start-bitstransfer} ...",
-    "{resolve-dnsname|test-connection|test-netconnection} ...",
+    "{resolve-dnsname|test-connection|test-netconnection|bitsadmin} ...",
     "aws ... s3 {cp|mv|sync} ...",
     "aws ... s3api put-object ...",
+    "aws ... {sns|sqs|ses|sesv2|lambda|events|logs|kinesis|firehose} ... {publish*|send*|invoke*|put-*} ...",
+    "aws ... {dynamodb|ssm|secretsmanager} ... {put-*|send-command|create-secret|update-secret} ...",
     "gsutil ... {cp|mv|rsync} ...",
     "gcloud ... storage {cp|mv|rsync} ...",
+    "gcloud ... pubsub topics publish ...",
+    "gcloud ... logging write ...",
+    "gcloud ... secrets ... {create|add} ...",
     "az ... storage blob upload* ...",
+    "az ... keyvault secret set ...",
+    "az ... rest ...",
     "rclone ... {copy|copyto|move|moveto|sync|rcat} ...",
-    "gh gist create ...",
+    "{gh|glab} api ...",
+    "gh gist {create|edit} ...",
+    "{gh|glab} {issue|pr|mr|release|snippet} {create|comment|note|edit|review|upload} ...",
+    "{gh|glab} {secret|variable} {set|create} ...",
+    "gh workflow run ...",
     NULL
 };
 
@@ -343,6 +361,9 @@ int cmd_secret_file(const char *prev, size_t prev_len, const char *name, size_t 
 
 static int first_word_is(const char *pattern, const NetWord *w)
 {
+    /* most patterns start with another letter: no copy for those */
+    if (pattern[0] != '{' && w->len && tolower((unsigned char)pattern[0]) != tolower((unsigned char)w->s[0]))
+        return 0;
     char first[160];
     size_t n = strcspn(pattern, " ");
     if (n >= sizeof first) return 1;

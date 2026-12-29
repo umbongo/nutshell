@@ -789,6 +789,7 @@ int test_curl_login_credential_is_sensitive(void);
 int test_cmd_classify_read_keeps_the_floors(void);
 int test_cmd_classify_device_read_keeps_the_floors(void);
 int test_cmd_classify_pipe_and_kill_forms(void);
+int test_secret_sent_by_a_sender_further_on(void);
 int test_secret_tables_are_well_formed(void);
 int test_negatives_not_marked(void);
 int test_db_cli_read_only_forms_stay_read(void);
@@ -7261,6 +7262,7 @@ int main(void) {
     failed += test_cmd_classify_read_keeps_the_floors();
     failed += test_cmd_classify_device_read_keeps_the_floors();
     failed += test_cmd_classify_pipe_and_kill_forms();
+    failed += test_secret_sent_by_a_sender_further_on();
     failed += test_secret_tables_are_well_formed();
     failed += test_negatives_not_marked();
     failed += test_db_cli_read_only_forms_stay_read();

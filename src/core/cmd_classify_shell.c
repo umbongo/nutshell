@@ -66,6 +66,7 @@ static CmdSafetyLevel inner_level(const char *open, const char *end, QuoteMode m
     *mask_out = 0;
     if (n == 0 || n >= sizeof buf || subst_depth >= 4) {
         *mask_out = CMD_MASK_OF(CMD_SENSITIVE);
+        sens_flow_unread(open, n);
         return CMD_SENSITIVE;
     }
     memcpy(buf, open, n);
@@ -377,6 +378,7 @@ static CmdSafetyLevel classify_inner_line(const char *line, char *reason, size_t
     if (reason && cap > 0) reason[0] = '\0';
     if (!line[0] || subst_depth >= 4) {
         seg_inner_mask |= CMD_MASK_OF(CMD_SENSITIVE);
+        sens_flow_unread(line, strlen(line));
         if (reason && cap > 0)
             snprintf(reason, cap, line[0] ? "nested too deeply to classify"
                                           : "empty command line");

@@ -80,6 +80,7 @@ CmdSafetyLevel classify_linux_segment(const char *seg, size_t seg_len,
     if (seg_nest >= SEG_NEST_LIMIT) {
         if (reason_buf && reason_buf_size > 0)
             snprintf(reason_buf, reason_buf_size, "wrappers nested too deeply to classify");
+        sens_flow_unread(seg, seg_len);
         return CMD_SENSITIVE;
     }
     CmdSafetyLevel res;
@@ -183,6 +184,13 @@ static int kill_flag_is_9(const char *ts, size_t tl, const char *rest)
     return 0;
 }
 
+/* 1 when the segment's first word opens a group or belongs to a loop or an if. */
+static int sens_opens_group(const char *ts, size_t tl)
+{
+    static const char *const kw[] = { "then", "do", "else", "elif", "if", "while", "until", NULL };
+    return tl > 0 && (ts[0] == '(' || ts[0] == '{' || tok_in_list(ts, tl, kw));
+}
+
 /* The rules, command by command. A return here may forget a redirect or sudo:
  * classify_linux_segment_raw() holds their floors for every one of them. */
 static CmdSafetyLevel classify_linux_segment_rules(const char *seg, size_t seg_len,
@@ -232,6 +240,9 @@ static CmdSafetyLevel classify_linux_segment_rules(const char *seg, size_t seg_l
         sens_peel(&sb, &sbl, &sp);
         if (!sens_phrase[0]) sens_command_rules(sb, sbl, sp);
         sens_send_rule(sb, sbl, sp);
+        /* In a group or a loop the rest of the line can feed it ("done <
+         * .env"): sens_flow_segment() judges it there. */
+        if (sbl && !sens_opens_group(tok1_start, tok1_len)) sens_flow_judged(sb);
     }
 
     /* "NAME=value cmd" and "exec cmd": the command that follows is judged,
@@ -445,6 +456,7 @@ static CmdSafetyLevel classify_linux_segment_rules(const char *seg, size_t seg_l
         CmdSafetyLevel wl;
         char wr[256];
         if (classify_line_wrapper(base1, base1_len, p, seg_end, &wl, wr, sizeof wr)) {
+            sens_flow_line_read(base1);
             if (redir > wl) wl = redir;
             if (has_sudo && wl < CMD_WRITE) wl = CMD_WRITE;
             if (wl > CMD_READ && reason_buf && reason_buf_size > 0) {

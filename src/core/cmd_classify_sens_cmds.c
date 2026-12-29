@@ -678,6 +678,11 @@ __attribute__((noinline)) void sens_send_rule(const char *base, size_t bl, const
         sens_sends |= SENS_SEND_INPUT | (sens_expands_secret(args) ? SENS_SEND_NOW : 0);
         return;
     }
+    /* PuTTY's are given the password as an argument: that is their login. */
+    if (sens_ci_eq(base, bl, "plink") || sens_ci_eq(base, bl, "psftp")) {
+        sens_sends |= SENS_SEND_INPUT;
+        return;
+    }
     int scp = sens_ci_eq(base, bl, "scp");
     NetWord w[SENS_ARGS_MAX + 1] = { { base, bl } };
     if (bl > 4 && sens_ci_eq(base + bl - 4, 4, ".exe")) w[0].len -= 4;
@@ -708,8 +713,21 @@ __attribute__((noinline)) void sens_send_rule(const char *base, size_t bl, const
     sens_args_free(&g);
 }
 
+/* 1 when a command of this name can send (sens_send_rule() knows it). */
+int sens_can_send(const char *word, size_t len)
+{
+    static const char *const others[] = { "ssh", "sftp", "scp", "plink", "psftp", NULL };
+    for (int i = 0; others[i]; i++)
+        if (sens_ci_eq(word, len, others[i])) return 1;
+    return cmd_secret_sender_known(word, len);
+}
+
+/* 1 when the command sends its input or named files only: the rest of its
+ * arguments say where to, or with which key. */
+int sens_sends_only_given(int sends) { return !(sends & SENS_SEND_TEXT); }
+
 /* 1 when the text names a secret, whatever was noted before it. */
-static int sens_text_has_secret(const char *s, size_t n)
+int sens_text_has_secret(const char *s, size_t n)
 {
     char saved[sizeof sens_phrase];
     int saved_subst = sens_in_subst;

@@ -118,6 +118,7 @@ static CmdSafetyLevel classify_pass(const char *command, CmdPlatform platform,
     int saved_cmd_rules = sens_cmd_rules;
     int saved_caret = sens_caret_ruleset;
     int line_sends = sens_sends;
+    int open_groups = 0;
     const char *first_seg = command + strspn(command, " \t");
     quote_scan_init(&qs, mode);
     tok_mode = mode;
@@ -178,6 +179,7 @@ static CmdSafetyLevel classify_pass(const char *command, CmdPlatform platform,
         int read_before = sens_core_depth > 1 || (seg_start != first_seg && sens_phrase[0]);
         sens_sends = 0;
         sens_login_begin();
+        sens_flow_segment_begin();
         switch (platform) {
         case CMD_PLATFORM_CISCO_IOS:
             seg_level = classify_net_segment(&netrules_cisco_ios, seg_start,
@@ -284,6 +286,12 @@ static CmdSafetyLevel classify_pass(const char *command, CmdPlatform platform,
         int sends = sens_sends;
         int login_sends = sens_login_narrow(sends, sens_top_line, seg_start, seg_len, read_before);
 
+        if (sens_cmd_rules) {
+            const SensSegment here = { sens_top_line, seg_start, seg_len, read_before,
+                                       piped_secret, &open_groups };
+            sens_flow_segment(&here);
+        }
+
         if (is_pipe_target) {
             CmdSafetyLevel pipe_level = scan_pipe_target(seg_start);
             if (pipe_level > seg_level) seg_level = pipe_level;
@@ -320,7 +328,7 @@ static CmdSafetyLevel classify_pass(const char *command, CmdPlatform platform,
             sens_send_reaches(login_sends, seg_start, seg_len, piped_secret)) {
             seg_level = CMD_WRITE;
             if (worst == CMD_READ && reason_buf && reason_buf_size > 0)
-                snprintf(reason_buf, reason_buf_size, "sends a secret to another host");
+                snprintf(reason_buf, reason_buf_size, "%s", SENS_SENDS);
         }
         /* An outer command may hand its input to this one: "sh -c 'nc h 1'
          * < .env". */
@@ -473,7 +481,14 @@ static unsigned classify_mask_top(const char *command, CmdPlatform platform,
     unsigned mask = CMD_MASK_OF(CMD_READ);
     sens_phrase[0] = '\0';
     sens_net_reset();
+    sens_flow_reset();
     CmdSafetyLevel level = classify_core(command, platform, class_reason, class_cap, &mask);
+    const char *flow = sens_phrase[0] ? sens_flow_reason() : NULL;
+    if (flow && level < CMD_WRITE) {
+        level = CMD_WRITE;
+        mask |= CMD_MASK_OF(CMD_WRITE);
+        if (class_reason && class_cap > 0) snprintf(class_reason, class_cap, "%s", flow);
+    }
     if (sens_net_any || sens_net_unread || sens_work_out) {
         /* Name the share as well, or a card that asks under Auto-approve
          * would not say why. */

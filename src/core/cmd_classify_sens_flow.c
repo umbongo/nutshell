@@ -1,0 +1,537 @@
+/* src/core/cmd_classify_sens_flow.c -- Where a secret goes when the command
+ * that sends it is not the first word of its segment: "$r = irm ...", "f() {
+ * curl ...; }", "x) curl ...", "cmd /c curl ...".
+ *
+ * The rules of a segment judge its first command (sens_send_rule() and
+ * sens_send_reaches() in cmd_classify_sens_cmds.c), and by what reaches it.
+ * This walk looks at every other word in command position and asks less: when
+ * the line shows a secret anywhere, a sender there makes it a WRITE. It notes
+ * what it finds, classify_mask_top() acts on it, and a line with no secret is
+ * never changed. Best effort: a command built at run time is not seen. */
+#include "cmd_classify_internal.h"
+#include "cmd_secret_rules.h"
+#include <string.h>
+#include <ctype.h>
+#include <stdlib.h>
+#include <stdint.h>
+
+#define FLOW_SEND 1u   /* a sender in command position */
+
+static _Thread_local unsigned flow_found = 0;
+
+/* The words of the segment that its own rules took for a command, and those of
+ * them whose whole command line they read ("sh -c", eval, xargs). */
+#define FLOW_JUDGED_MAX 16
+typedef struct { uintptr_t at[FLOW_JUDGED_MAX]; int n; } FlowMarks;
+static _Thread_local FlowMarks flow_judged, flow_read;
+
+#define FLOW_NAME 64
+#define FLOW_DEPTH 3        /* quoted command lines inside each other */
+#define FLOW_WORDS 256      /* words looked up in one segment; past it, a sender */
+
+void sens_flow_reset(void) { flow_found = 0; }
+
+void sens_flow_segment_begin(void) { flow_judged.n = flow_read.n = 0; }
+
+static void flow_mark(FlowMarks *m, const char *word)
+{
+    if (m->n < FLOW_JUDGED_MAX) m->at[m->n++] = (uintptr_t)word;
+}
+
+/* The segment's rules judge the command whose word starts at `word`. */
+void sens_flow_judged(const char *word) { flow_mark(&flow_judged, word); }
+
+/* They classified the command line that the wrapper at `word` runs. */
+void sens_flow_line_read(const char *word) { flow_mark(&flow_read, word); }
+
+/* 1 when one of the marks lies in the word. */
+static int flow_marked(const FlowMarks *m, const char *ts, size_t tl)
+{
+    for (int i = 0; i < m->n; i++)
+        if (m->at[i] >= (uintptr_t)ts && m->at[i] < (uintptr_t)(ts + tl)) return 1;
+    return 0;
+}
+
+/* Why a line that shows a secret is a WRITE, or NULL. */
+const char *sens_flow_reason(void)
+{
+    if (flow_found & FLOW_SEND) return SENS_SENDS;
+    return NULL;
+}
+
+typedef struct {
+    const SensSegment *g;
+    const char *s, *end;    /* the text walked: the segment, or a quoted command line in it */
+    int depth;              /* 0 for the segment itself */
+    int words;
+    int parens;             /* '(' open */
+    int started;            /* a word was read */
+    int grouped;            /* the segment starts inside a group: what is fed to the
+                             * group ("done < .env") reaches it unseen */
+    /* what the next word can be */
+    int cmd;                /* a command */
+    int wrap;               /* behind a wrapper: any word may be the command */
+    int may_wrap;           /* behind "docker": "exec" or "run" makes it one */
+    int shell;              /* behind a shell: a quoted word is a command line */
+    int code;               /* behind python and its like: a quoted word is a program */
+    int remote;             /* behind ssh: 1 its options and host, 2 the remote command */
+    int lhs;                /* after "$x": "=" makes the next word a command */
+    int loop;               /* in a for or an if: do, then and else end the list */
+    int cond;               /* cmd's "if": exist F, not, a==b */
+    int skip;               /* the next word is a value */
+    int stop;               /* the rest was judged through the wrapper it stands behind */
+} Flow;
+
+static void flow_walk(Flow *f);
+
+/* The word with its quotes and cmd's and PowerShell's escapes taken off, the
+ * backslashes too with `bs`, and its folder and ".exe" stripped. */
+static size_t flow_name(const char *ts, size_t tl, int bs, char out[FLOW_NAME])
+{
+    char buf[256];
+    size_t n = 0, bl;
+    if (tl >= sizeof buf) { out[0] = '\0'; return 0; }
+    for (size_t i = 0; i < tl; i++) {
+        if (n == 0 && ts[i] == '@') continue;      /* cmd's "@curl" */
+        if (strchr("'\"^`", ts[i]) || (bs && ts[i] == '\\')) continue;
+        buf[n++] = ts[i];
+    }
+    const char *b = strip_path(buf, n, &bl);
+    if (bl >= FLOW_NAME) bl = 0;
+    memcpy(out, b, bl);
+    out[bl] = '\0';
+    return bl;
+}
+
+/* 1 when the word, with its backslashes read as a path's or as escapes, is one
+ * of the list, whatever its case. */
+static int flow_in(const char *ts, size_t tl, const char *const *list)
+{
+    char w[FLOW_NAME];
+    for (int bs = 0; bs < 2; bs++) {
+        size_t n = flow_name(ts, tl, bs, w);
+        for (int i = 0; n && list[i]; i++)
+            if (tok_eq_ci(w, n, list[i])) return 1;
+        if (!memchr(ts, '\\', tl)) break;
+    }
+    return 0;
+}
+
+static int flow_is(const char *ts, size_t tl, const char *lit)
+{
+    const char *const one[] = { lit, NULL };
+    return flow_in(ts, tl, one);
+}
+
+/* 1 when the word names a command that can send; its name goes to w. */
+static int flow_sender_word(const char *ts, size_t tl, char w[FLOW_NAME], size_t *wl)
+{
+    for (int bs = 0; bs < 2; bs++) {
+        *wl = flow_name(ts, tl, bs, w);
+        if (*wl && sens_can_send(w, *wl)) return 1;
+        if (!memchr(ts, '\\', tl)) break;
+    }
+    return 0;
+}
+
+/* A .NET call that opens a connection, wherever it stands. */
+static int flow_dotnet(const char *ts, size_t tl)
+{
+    static const char *const types[] = {
+        "net.webclient", "net.http.", "net.sockets.", "net.webrequest", "net.mail.", NULL
+    };
+    if (!memchr(ts, '.', tl)) return 0;
+    for (int i = 0; types[i]; i++)
+        if (sens_has_ci(ts, tl, types[i])) return 1;
+    return 0;
+}
+
+/* A text the classifier gave up on, nested too deeply: any sender's name in it
+ * counts. */
+void sens_flow_unread(const char *s, size_t n)
+{
+    size_t i = 0;
+    if (flow_found & FLOW_SEND) return;
+    for (int words = 0; i < n; words++) {
+        while (i < n && !isalnum((unsigned char)s[i])) i++;
+        size_t at = i;
+        while (i < n && (isalnum((unsigned char)s[i]) || strchr("-_.", s[i]))) i++;
+        if (i > at && (words >= FLOW_WORDS || sens_can_send(s + at, i - at))) {
+            flow_found |= FLOW_SEND;
+            return;
+        }
+    }
+}
+
+/* A word in command position, or one behind a wrapper: notes it when it sends.
+ * ssh and scp count only when they are given the secret, as everywhere: their
+ * keys and hosts are not sent. curl with a login credential where one belongs
+ * keeps its exception (sens_login_narrow()). */
+static void flow_command(Flow *f, const char *ts, size_t tl)
+{
+    char w[FLOW_NAME];
+    size_t wl;
+    if (flow_found & FLOW_SEND) return;
+    if (++f->words > FLOW_WORDS) { flow_found |= FLOW_SEND; return; }
+    if (!flow_sender_word(ts, tl, w, &wl)) return;
+    if (f->depth == 0 && !f->grouped) {
+        if (flow_marked(&flow_judged, ts, tl)) return;
+        /* The segment's own first word, spelt so that its rules know it. */
+        if (!f->started) {
+            char plain[FLOW_NAME];
+            size_t pl;
+            if (tl >= sizeof plain) return;
+            tok_unquote(ts, tl, plain, sizeof plain);
+            const char *b = strip_path(plain, strlen(plain), &pl);
+            if (sens_ci_eq(b, pl, w)) return;
+        }
+    }
+    int saved = sens_sends;
+    sens_sends = 0;
+    sens_send_rule(w, wl, ts + tl);
+    int sends = sens_sends;
+    if (sends && sens_sends_only_given(sends)) {
+        if (!sens_send_reaches(sends, ts, (size_t)(f->end - ts), f->g->piped_secret)) sends = 0;
+    } else if (sends && f->depth == 0 && tok_eq_ci(w, wl, "curl")) {
+        size_t n = (size_t)(f->end - ts);
+        int before = f->g->read_before ||
+                     (sens_phrase[0] && sens_text_has_secret(f->s, (size_t)(ts - f->s)));
+        sens_login_begin();
+        (void)classify_linux_segment(ts, n, NULL, 0);     /* finds the login values */
+        int left = sens_login_narrow(sends, f->g->line, ts, n, before);
+        if (left != sends && !f->g->piped_secret) sends = 0;
+    }
+    sens_sends = saved;
+    if (sends) flow_found |= FLOW_SEND;
+}
+
+/* A quoted word that a shell runs as a command line. */
+static void flow_line(Flow *f, const char *ts, size_t tl, int only_its_own_secret)
+{
+    if (f->depth >= FLOW_DEPTH) { sens_flow_unread(ts, tl); return; }
+    char *copy = (char *)malloc(tl + 1);
+    if (!copy) { flow_found |= FLOW_SEND; return; }
+    tok_unquote(ts, tl, copy, tl + 1);
+    size_t n = strlen(copy);
+    if (n && (!only_its_own_secret || (sens_phrase[0] && sens_text_has_secret(copy, n)))) {
+        Flow in;
+        memset(&in, 0, sizeof in);
+        in.g = f->g;
+        in.s = copy;
+        in.end = copy + n;
+        in.depth = f->depth + 1;
+        in.words = f->words;
+        flow_walk(&in);
+        f->words = in.words;
+    }
+    free(copy);
+}
+
+/* The next word may be a command: after a separator, a bracket or a keyword. */
+static void flow_new_command(Flow *f)
+{
+    f->cmd = 1;
+    f->wrap = f->may_wrap = f->shell = f->code = f->remote = f->lhs = f->loop = f->cond = f->skip = f->stop = 0;
+}
+
+/* Words the command that follows them runs after. */
+static const char *const flow_keywords[] = {
+    "then", "do", "else", "elif", "while", "until", "!", "exec", "builtin", "command", "coproc",
+    "noglob", "nocorrect", "and", "or", "not", "begin", "try", "finally", "call", ".", NULL
+};
+
+/* Programs that run the command among their arguments. Which word that is
+ * depends on their options, so any later one counts. */
+static const char *const flow_wrappers[] = {
+    "sudo", "doas", "su", "runuser", "pkexec", "run0", "env", "nice", "nohup", "timeout", "time",
+    "stdbuf", "ionice", "setsid", "chroot", "unshare", "nsenter", "setpriv", "capsh", "firejail",
+    "bwrap", "systemd-run", "systemd-inhibit", "script", "unbuffer", "proxychains", "proxychains4",
+    "torsocks", "torify", "tsocks", "sshpass", "start", "start-process", "saps", "wsl", "busybox",
+    "toybox", "parallel", "xargs", "watch", "caffeinate", "taskset", "chrt", "flock", "strace",
+    "ltrace", "numactl", "prlimit", "cgexec", "dbus-run-session", "xvfb-run", "faketime",
+    "fakeroot", "tmux", "screen", "sg", "at", "invoke-command", "icm", "start-job", "forfiles",
+    "winpty", "runas", "psexec", "conhost", "trap", "eval", "ssh-agent", NULL
+};
+static const char *const flow_containers[] = {
+    "docker", "podman", "nerdctl", "kubectl", "oc", "lxc", "incus", "machinectl", "flatpak",
+    "snap", "ip", "conda", "poetry", NULL
+};
+/* Those of them, and the shells, that take a command line in one word. */
+static const char *const flow_shells[] = {
+    "sh", "bash", "zsh", "dash", "ksh", "mksh", "ash", "fish", "csh", "tcsh", "pwsh",
+    "powershell", "cmd", "script", "su", "runuser", "sg", "tmux", "screen", "trap", "flock",
+    "watch", "eval", "parallel", "wsl", "forfiles", "psexec", "runas", "invoke-command", "icm",
+    "start-process", "saps", NULL
+};
+
+static const char *const flow_interpreters[] = {
+    "python", "python2", "python3", "py", "perl", "ruby", "node", "deno", "bun", "php", "lua",
+    "tclsh", NULL
+};
+
+/* An assignment at the start of the word ts[0..tl): the index just past its
+ * '=', or 0. PowerShell's "$x", "$env:x", "[type]$x" and a shell's NAME. *open
+ * is set for a PowerShell name with no '=' in the word. */
+static size_t flow_assign(const char *ts, size_t tl, int *open)
+{
+    size_t d = 0;
+    *open = 0;
+    if (assign_name_len(ts, tl) > 0) {
+        const char *eq = memchr(ts, '=', tl);
+        return eq ? (size_t)(eq - ts) + 1 : 0;
+    }
+    if (ts[0] != '$' && ts[0] != '[') return 0;
+    if (ts[0] == '$' && tl > 1 && ts[1] == '(') return 0;
+    for (size_t i = 0; i < tl; i++) {
+        if (ts[i] == '[' || ts[i] == '{') d++;
+        else if ((ts[i] == ']' || ts[i] == '}') && d > 0) d--;
+        else if (ts[i] == '=' && d == 0) return i + 1;
+    }
+    *open = 1;
+    return 0;
+}
+
+/* The words of ssh before its command: its options and the host. */
+static void flow_ssh_word(Flow *f, const char *ts, size_t tl)
+{
+    if (f->skip) { f->skip = 0; return; }
+    if (ts[0] != '-') { f->remote = 2; return; }
+    if (tl == 2 && strchr("bcDEeFIiJLlmOopQRSWw", ts[1])) f->skip = 1;
+}
+
+static void flow_word(Flow *f, const char *ts, size_t tl)
+{
+    static const char *const ends_list[] = { "do", "then", "else", NULL };
+    static const char *const runs[] = {
+        "-exec", "-execdir", "-ok", "-okdir", "--exec", "--exec-batch", NULL
+    };
+    int quoted = memchr(ts, '\'', tl) || memchr(ts, '"', tl) || memchr(ts, '\\', tl);
+    if (f->stop) return;
+    if (f->remote == 1) { flow_ssh_word(f, ts, tl); return; }
+    if (f->skip) { f->skip = 0; return; }
+
+    if (f->lhs) {                                   /* "$x" was read: "= cmd", "+=cmd", ", $y" */
+        size_t e = 0;
+        while (e < tl && e < 3 && strchr("+-*/%?", ts[e])) e++;
+        f->lhs = 0;
+        if (e < tl && ts[e] == '=' && !(e + 1 < tl && ts[e + 1] == '=')) {
+            f->cmd = 1;
+            if (e + 1 < tl) flow_word(f, ts + e + 1, tl - e - 1);
+            return;
+        }
+        if (ts[0] == ',' || ts[0] == '$') f->lhs = 1;
+        return;
+    }
+    /* Behind a wrapper the segment's rules read, they know which word it runs. */
+    if (f->wrap && ts[0] != '-' && f->depth == 0 && flow_marked(&flow_judged, ts, tl)) f->cmd = 1;
+    if (!f->cmd) {
+        if (f->loop && flow_in(ts, tl, ends_list)) { flow_new_command(f); return; }
+        if (tok_in_list(ts, tl, runs)) { flow_new_command(f); return; }
+        if (f->may_wrap && (flow_is(ts, tl, "exec") || flow_is(ts, tl, "run"))) { f->wrap = 1; return; }
+        if (f->remote == 2) {
+            char w[FLOW_NAME];
+            size_t wl;
+            if (quoted) flow_line(f, ts, tl, 1);
+            else if (flow_sender_word(ts, tl, w, &wl) && sens_phrase[0] &&
+                     sens_text_has_secret(ts, (size_t)(f->end - ts)))
+                flow_found |= FLOW_SEND;
+            return;
+        }
+        if (f->shell && quoted) {
+            const char *eq = ts[0] == '-' ? memchr(ts, '=', tl) : NULL;
+            if (eq) flow_line(f, eq + 1, tl - (size_t)(eq + 1 - ts), 0);    /* --command="..." */
+            flow_line(f, ts, tl, 0);
+        }
+        if (f->code && quoted) sens_flow_unread(ts, tl);
+        if (f->wrap) {
+            if (flow_in(ts, tl, flow_interpreters)) f->code = 1;
+            if (flow_in(ts, tl, flow_shells)) f->shell = 1;
+            flow_command(f, ts, tl);
+        }
+        return;
+    }
+
+    if (f->cond) {                                  /* cmd: if [/i] [not] exist F cmd */
+        static const char *const tests[] = { "exist", "defined", "errorlevel", "cmdextversion", NULL };
+        if (tok_eq_ci(ts, tl, "/i") || tok_eq_ci(ts, tl, "not")) return;
+        f->cond = 0;
+        if (flow_in(ts, tl, tests)) { f->skip = 1; return; }
+        if (tl > 2 && sens_has_ci(ts, tl, "==")) return;
+    }
+    if (tok_eq(ts, tl, "[") || tok_eq(ts, tl, "[[")) { f->cmd = 0; return; }
+    int open;
+    size_t eq = flow_assign(ts, tl, &open);
+    if (open) { f->cmd = 0; f->lhs = 1; return; }
+    if (eq) {
+        /* "$r=irm ...", "[string]$r=(irm ...)"; "C=curl" names the sender that
+         * "$C" runs. The command after "C=x" is still to come. */
+        if (eq < tl) {
+            int ps = ts[0] == '$' || ts[0] == '[';
+            f->started = 1;
+            if (ps) flow_word(f, ts + eq, tl - eq);
+            else flow_command(f, ts + eq, tl - eq);
+        }
+        return;
+    }
+    if (flow_is(ts, tl, "if")) { f->cond = 1; f->loop = 1; return; }
+    if (flow_in(ts, tl, flow_keywords)) return;
+    f->cmd = 0;
+    if (flow_is(ts, tl, "for") || flow_is(ts, tl, "foreach") || flow_is(ts, tl, "select")) {
+        f->loop = 1;
+        return;
+    }
+    f->wrap = f->shell = 0;
+    if (f->depth == 0 && !f->grouped && flow_marked(&flow_read, ts, tl)) { f->stop = 1; return; }
+    if (flow_in(ts, tl, flow_shells)) f->shell = f->wrap = 1;
+    if (flow_in(ts, tl, flow_wrappers)) f->wrap = 1;
+    if (flow_in(ts, tl, flow_containers)) f->may_wrap = 1;
+    if (flow_in(ts, tl, flow_interpreters)) f->code = 1;
+    if (flow_is(ts, tl, "ssh")) f->remote = 1;
+    flow_command(f, ts, tl);
+}
+
+/* The end of the text opened just before p by '(' or '{', or `end`. */
+static const char *flow_close(const char *p, const char *end, char open, char close)
+{
+    QuoteScan qs;
+    int depth = 1;
+    quote_scan_init(&qs, tok_mode);
+    while (p < end) {
+        const char *here = p;
+        if (!quote_step(&qs, &p, end)) continue;
+        if (*here == open) depth++;
+        else if (*here == close && --depth == 0) return p;
+    }
+    return end;
+}
+
+static void flow_group(Flow *f, int by)
+{
+    if (f->depth == 0 && *f->g->open_groups + by >= 0) *f->g->open_groups += by;
+}
+
+/* The segment's first word: "then" and "do" open a group, "fi" and "done"
+ * close it. */
+static void flow_group_word(Flow *f, const char *ts, size_t tl)
+{
+    if (tok_eq(ts, tl, "then") || tok_eq(ts, tl, "do")) flow_group(f, 1);
+    else if (tok_eq(ts, tl, "fi") || tok_eq(ts, tl, "done")) flow_group(f, -1);
+}
+
+/* Reads the words of f->s. A command substitution is part of its word: what it
+ * runs is classified as a line of its own, and walked then. */
+static void flow_walk(Flow *f)
+{
+    const char *p = f->s, *w = NULL;
+    QuoteScan qs;
+    int file = 0;                       /* the next word is a redirection's file */
+    quote_scan_init(&qs, tok_mode);
+    flow_new_command(f);
+    for (;;) {
+        const char *here = p;
+        char c = p < f->end ? *p : '\n';
+        if (p < f->end && !quote_step(&qs, &p, f->end)) {
+            if (!w) w = here;
+            continue;
+        }
+        char prev = here > f->s ? here[-1] : ' ';
+        int w_label = w && f->cmd;
+        if (c == '(' && strchr("$<>", prev)) {
+            if (!w) w = here;
+            p = flow_close(p, f->end, '(', ')');
+            continue;
+        }
+        if (c == '{' && prev == '$') {
+            p = flow_close(p, f->end, '{', '}');
+            continue;
+        }
+        if (c == '`' && here < f->end && memchr(p, '`', (size_t)(f->end - p))) {
+            if (!w) w = here;
+            p = (const char *)memchr(p, '`', (size_t)(f->end - p)) + 1;
+            continue;
+        }
+        if (c == '{' && w && prev != '@') {             /* "a{b,c}", not "else{" */
+            const char *close = flow_close(p, f->end, '{', '}');
+            size_t n = (size_t)(close - p);
+            if (memchr(p, ',', n) && !memchr(p, ' ', n)) { p = close; continue; }
+        }
+        if (!strchr(" \t\r\n(){};|&<>", c)) {
+            if (!w) w = here;
+            continue;
+        }
+        if (w) {
+            size_t n = (size_t)(here - w);
+            const char *brace = f->cmd && w > f->s && w[-1] == '{' ? memchr(w, ',', n) : NULL;
+            const char *next = here;
+            int digits = c == '<' || c == '>';
+            for (size_t i = 0; digits && i < n; i++) digits = isdigit((unsigned char)w[i]) != 0;
+            while (next < f->end && (*next == ' ' || *next == '\t')) next++;
+            if (flow_dotnet(w, n)) flow_found |= FLOW_SEND;
+            if (!f->started && f->depth == 0) flow_group_word(f, w, n);
+            if (digits) {
+                /* "2>": the redirection's own number */
+            } else if (file) {
+                file = 0;
+                if (f->shell && memchr(w, ' ', n)) flow_line(f, w, n, 0);    /* sh <<< "..." */
+            } else if (f->cmd && ((c == ')' && f->parens == 0) ||                    /* a case label */
+                                  (c == '(' && p < f->end && *p == ')') ||          /* "name()" */
+                                  (next < f->end && *next == '=' && w[0] != '$' && w[0] != '[' &&
+                                   !memchr(w, '=', n)))) {                           /* a key */
+                f->cmd = 0;
+            } else {
+                flow_word(f, w, brace ? (size_t)(brace - w) : n);
+            }
+            f->started = 1;
+            w = NULL;
+        }
+        if (here >= f->end) break;
+        switch (c) {
+        case ' ': case '\t':
+            break;
+        case '<': case '>':
+            while (p < f->end && strchr("<>&|", *p)) p++;
+            file = 1;
+            break;
+        case '&':
+            if (p < f->end && *p == '>') break;             /* "&>" */
+            file = 0;
+            f->started = 1;
+            flow_new_command(f);
+            break;
+        case '{':
+            f->started = 1;
+            flow_group(f, 1);
+            flow_new_command(f);
+            if (prev == '@') f->cmd = 0;
+            break;
+        default:
+            if (c == '(') {
+                f->parens++;
+                flow_group(f, 1);
+            } else if (c == '}') {
+                flow_group(f, -1);
+            } else if (c == ')' && f->parens > 0) {
+                f->parens--;
+                flow_group(f, -1);
+            } else if (c == ')' && !w_label) {
+                flow_group(f, -1);          /* closes one of an earlier segment */
+            }
+            file = 0;
+            f->started = 1;
+            flow_new_command(f);
+            break;
+        }
+    }
+}
+
+/* Walks one segment, after its own rules have judged it. */
+__attribute__((noinline)) void sens_flow_segment(const SensSegment *g)
+{
+    Flow f;
+    memset(&f, 0, sizeof f);
+    f.g = g;
+    f.s = g->seg;
+    f.end = g->seg + g->n;
+    f.grouped = *g->open_groups > 0;
+    flow_walk(&f);
+}
