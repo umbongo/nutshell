@@ -28,11 +28,16 @@
 #include "ai_chat.h"
 #include "selection.h"
 #include "mouse_report.h"
+#include "rclick_paste.h"
 #include "ui_theme.h"
+#include "term_origin.h"
+#include "origin_bar.h"
+#include "key_encode.h"
 #include "worker_life.h"
 #include "conn_prompt.h"
 #include "telnet_io.h"
 #include "telnet_status.h"
+#include "main_chords.h"
 
 #define WM_SHOW_SESSION_MANAGER (WM_USER + 1)
 #define WM_CONN_DONE            (WM_USER + 2)
@@ -347,6 +352,7 @@ typedef enum {
 
 /* ---- window.c -------------------------------------------------------------- */
 
+extern int g_dpi;                           /* set on create and WM_DPICHANGED; every measurement reads it */
 extern int g_tab_height;                    /* the top edge of the terminal, px */
 extern int g_left_margin;                   /* the left edge of the text, px */
 extern HWND g_hwndTabs;                     /* the tab strip */
@@ -356,24 +362,18 @@ extern HINSTANCE g_hInst;                   /* for windows and classes created l
 extern HWND g_hwndAiChat;                   /* the AI panel; NULL when there is none */
 extern HWND g_hwndScrollbar;                /* the terminal scrollbar */
 extern const ThemeColors *g_theme;          /* the theme in use */
+extern int g_ai_splitter_dragging;          /* the splitter drag holds the capture */
 extern int g_ai_reopen_after_connect;       /* set at connect, used at WM_CONN_DONE */
-extern PasteState g_paste;                  /* its target is checked before a session closes */
-extern Session *g_drag_session;             /* the selection drag that holds the capture */
 
-void rclick_paste_abort(HWND hwnd);
 int docked_panel_width(int client_w);
-void end_terminal_drag(HWND hwnd);
 void ai_panel_detach(Session *s);
 const char *active_config_path(void);
 FILE *open_session_log(Session *s, const char *name, const char *hostname);
 void ai_panel_attach(Session *s);
 void ai_panel_reopen_if_due(const Session *s);
 void hide_ai_panel(HWND parent);
-void paste_cancel(void);
-void key_oneshot_clear(void);
-void mouse_release_capture(HWND hwnd, const Session *s);
-void mouse_release_all(HWND hwnd, Session *s);
-void origin_tip_destroy(void);
+void on_ai_clicked(void);
+void mark_issue(HWND hwnd, const char *via);
 
 /* ---- window_connect.c ------------------------------------------------------ */
 
@@ -431,5 +431,66 @@ void apply_config_colors(void);
 void window_update_scrollbar(HWND hwnd);
 void apply_zoom_size(HWND hwnd, int new_size);
 void apply_zoom(HWND hwnd, int delta);
+
+/* ---- window_keys.c --------------------------------------------------------- */
+
+void key_oneshot_clear(void);
+void session_send_key(HWND hwnd, NsKey key, unsigned char ch,
+                      unsigned int mods);
+void main_chord_run(HWND hwnd, MainChord mc, bool is_repeat);
+bool key_on_keydown(HWND hwnd, WPARAM vk, LPARAM lParam);
+SysKeyDownResult key_on_syskeydown(HWND hwnd, WPARAM vk, LPARAM lParam);
+bool key_on_syschar(HWND hwnd, WPARAM ch, LPARAM lParam);
+void key_on_char(HWND hwnd, WPARAM wParam);
+void key_on_send_menu(HWND hwnd, UINT id);
+
+/* ---- window_mouse.c -------------------------------------------------------- */
+
+typedef struct { DWORD tick; int x, y, count; } LastPress;   /* named so that window.c can see g_last_press */
+
+extern HWND g_origin_tip;                   /* WndProc tests it before it calls the tip functions */
+extern RclickPaste g_rclick;                /* armed by WM_RBUTTONDOWN, fired by its timer */
+extern void *g_rclick_session;              /* the tab the hold began in */
+extern Session *g_drag_session;             /* the selection drag that holds the capture */
+extern int g_drag_button;                   /* the button that owns the drag */
+extern LastPress g_last_press;              /* an Alt press in WM_LBUTTONDOWN resets its count */
+
+bool rclick_button_still_down(void);
+bool rclick_cursor_over_terminal(HWND hwnd);
+int rclick_reporting_now(void);
+void rclick_paste_abort(HWND hwnd);
+void end_terminal_drag(HWND hwnd);
+bool sync_selection(HWND hwnd, Session *s);
+bool copy_terminal_selection(HWND hwnd, Session *s);
+void start_terminal_drag(HWND hwnd, Session *s, int px, int py, int clicks, bool block);
+void extend_terminal_drag_from(HWND hwnd, Session *s, int px, int py, int button);
+void extend_terminal_drag(HWND hwnd, Session *s, int px, int py);
+int terminal_press_clicks(int x, int y);
+bool release_terminal_drag(HWND hwnd, LPARAM lParam, int button);
+void selection_tick(HWND hwnd);
+void do_copy(HWND hwnd);
+void mouse_release_capture(HWND hwnd, const Session *s);
+void mouse_release_all(HWND hwnd, Session *s);
+MouseEvent mouse_make_event(const Session *s, MouseEvKind kind, int button,
+                            int x, int y, bool ctrl);
+MouseRoute mouse_route_of(const Session *s, const MouseEvent *ev, WPARAM wParam);
+void mouse_send_event(HWND hwnd, Session *s, const MouseEvent *ev);
+int origin_margin_layout(const Terminal *term, TermOriginRun *runs,
+                         int max_runs, int *n_runs, OriginBarSeg *segs,
+                         int max_segs);
+int origin_bar_width(void);
+void origin_tip_destroy(void);
+void origin_hover_update(HWND hwnd, int x, int y);
+void origin_tip_revalidate(HWND hwnd);
+
+/* ---- window_paste.c -------------------------------------------------------- */
+
+extern PasteState g_paste;                  /* its target is checked before a session closes */
+
+void paste_cancel(void);
+void notice_later(HWND hwnd, NoticeMsgId id, const char *text);
+void paste_connection_lost(const Session *s);
+void paste_timer_tick(void);
+void do_paste(HWND hwnd);
 
 #endif /* NUTSHELL_WINDOW_INTERNAL_H */
