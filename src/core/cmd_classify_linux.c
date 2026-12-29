@@ -1328,7 +1328,7 @@ static CmdSafetyLevel classify_linux_segment_rules(const char *seg, size_t seg_l
         if (has_sudo && level < CMD_WRITE) level = CMD_WRITE;
         if (reason_buf && reason_buf_size > 0 && level > CMD_READ)
             snprintf(reason_buf, reason_buf_size,
-                     level == CMD_WRITE ? "sed: in-place edit or w/W script command"
+                     level == CMD_WRITE ? "sed: in-place edit, or a script that writes or runs a command"
                                         : "sed: -f/unrecognised flag or an e script command");
         return level > redir ? level : redir;
     }

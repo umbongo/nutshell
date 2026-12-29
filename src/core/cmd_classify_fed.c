@@ -21,7 +21,8 @@ typedef struct {
     CmdSafetyLevel level;
     char *why;
     size_t cap;
-    FedWord here;           /* the text of a here-string */
+    FedWord here;           /* the text of a here-string or a here-document */
+    const char *doc;        /* the end of the line that a here-document follows, or NULL */
     FedWord input;          /* the command of "< <(cmd)" */
 } Fed;
 
@@ -114,16 +115,20 @@ static int fed_next(Fed *f, const char **pp, const char *end, FedWord *w)
 {
     const char *p = *pp;
     for (;;) {
+        if (f && f->doc && end > f->doc) end = f->doc;
         while (p < end && fed_blank(*p)) p++;
         if (p >= end) { *pp = p; return 0; }
         const char *op = redirect_op_end(p, end);
         if (!op || *op == '(') break;
         int here = op - p == 3 && memcmp(p, "<<<", 3) == 0, input = op - p == 1 && *p == '<';
+        int doc = op - p > 1 && p[0] == '<' && p[1] == '<' && !here;
         p = op;
         while (p < end && fed_blank(*p)) p++;
         const char *e = fed_word_end(p, end);
         if (f && here) { f->here.s = p; f->here.e = e; }
         if (f && input && e - p > 2 && p[1] == '(' && strchr("<=", *p)) { f->input.s = p; f->input.e = e; }
+        const char *line = f && doc && !f->doc ? memchr(e, '\n', (size_t)(end - e)) : NULL;
+        if (line) { f->doc = line; f->here.s = line + 1; f->here.e = end; }
         if (e == p) { *pp = p; return 0; }
         p = e;
     }
@@ -200,15 +205,31 @@ static int fed_downloads(const char *s, const char *e)
     return 0;
 }
 
+static void fed_rate(Fed *f, const char *line)
+{
+    char why[256] = "";
+    if (!line[0] || f->level == CMD_CRITICAL) return;
+    CmdSafetyLevel level = classify_quoted_line(line, why, sizeof why);
+    if (level > CMD_SENSITIVE) fed_raise(f, level, why);
+}
+
 /* The text is run as a shell reads it. */
 static void fed_line(Fed *f, FedWord text)
 {
-    char *line = (char *)malloc(fed_len(text) + 1), why[256] = "";
+    char *line = (char *)malloc(fed_len(text) + 1);
     if (!line) { fed_raise(f, CMD_CRITICAL, "out of memory"); return; }
-    tok_unquote(text.s, fed_len(text), line, fed_len(text) + 1);
-    if (line[0]) {
-        CmdSafetyLevel level = classify_quoted_line(line, why, sizeof why);
-        if (level > CMD_SENSITIVE) fed_raise(f, level, why);
+    if (f->doc && text.s == f->doc + 1) {                     /* no quotes around it */
+        memcpy(line, text.s, fed_len(text));
+        line[fed_len(text)] = '\0';
+    } else {
+        tok_unquote(text.s, fed_len(text), line, fed_len(text) + 1);
+    }
+    fed_rate(f, line);
+    /* and line by line: the rules see a line break as part of a word */
+    for (char *s = strchr(line, '\n') ? line : NULL, *nl; s; s = nl ? nl + 1 : NULL) {
+        nl = strchr(s, '\n');
+        if (nl) *nl = '\0';
+        fed_rate(f, s);
     }
     free(line);
 }
@@ -358,12 +379,11 @@ static void fed_subscripts(Fed *f, const char *p, const char *end)
         size_t n = fed_len(w);
         if (!memchr(w.s, '\'', n) || !memchr(w.s, '[', n)) continue;
         if (!sens_has_ci(w.s, n, "$(") && !memchr(w.s, '`', n)) continue;
-        char *line = (char *)malloc(n + 8), why[256] = "";
+        char *line = (char *)malloc(n + 8);
         if (!line) { fed_raise(f, CMD_CRITICAL, "out of memory"); return; }
         memcpy(line, "echo ", 5);
         tok_unquote(w.s, n, line + 5, n + 1);
-        CmdSafetyLevel level = classify_quoted_line(line, why, sizeof why);
-        if (level > CMD_SENSITIVE) fed_raise(f, level, why);
+        fed_rate(f, line);
         free(line);
     }
 }
@@ -384,7 +404,7 @@ static void fed_made(Fed *f, FedWord w, const char *end)
     if (ifs && !(tok_mode == QMODE_POSIX)) return;
     size_t cap = (size_t)(end - w.s) * 2 + 8, n = 0;
     if (cap > 2048) return;
-    char *line = (char *)malloc(cap), why[256] = "";
+    char *line = (char *)malloc(cap);
     if (!line) { fed_raise(f, CMD_CRITICAL, "out of memory"); return; }
     if (ifs) {
         for (const char *p = w.s; p < end; p++) {
@@ -421,8 +441,7 @@ static void fed_made(Fed *f, FedWord w, const char *end)
         n += (size_t)(end - w.e);
     }
     line[n] = '\0';
-    CmdSafetyLevel level = classify_quoted_line(line, why, sizeof why);
-    if (level > CMD_SENSITIVE) fed_raise(f, level, why);
+    fed_rate(f, line);
     free(line);
 }
 
@@ -495,12 +514,11 @@ static void fed_simple(Fed *f, const char *p, const char *end, int depth)
     } else if (fed_in(w, containers)) {
         const char *in = fed_in_container(p, end);
         if (!in) return;
-        char *line = (char *)malloc((size_t)(end - in) + 1), why[256] = "";
+        char *line = (char *)malloc((size_t)(end - in) + 1);
         if (!line) { fed_raise(f, CMD_CRITICAL, "out of memory"); return; }
         memcpy(line, in, (size_t)(end - in));
         line[end - in] = '\0';
-        CmdSafetyLevel level = classify_quoted_line(line, why, sizeof why);
-        if (level > CMD_SENSITIVE) fed_raise(f, level, why);
+        fed_rate(f, line);
         free(line);
     } else if (fed_in(w, evaluates)) {
         fed_subscripts(f, p, end);

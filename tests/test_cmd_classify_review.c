@@ -212,7 +212,8 @@ int test_cmd_classify_review_nested_commands(void) {
         "env -vS 'reboot now'", "env -ivS'reboot now'", "env --split='reboot now'", ". <(echo reboot)",
         "source <(printf '%s\\n' 'rm -rf /')", "bash <(echo reboot)", "eval \"$(echo reboot)\"", "$(echo rm -rf /)",
         "ssh h <<< reboot", "ssh -p 22 h <<< 'rm -rf /'", "ssh h bash <<< reboot", "sudo -s <<< reboot",
-        "sudo -iu root <<< reboot", "su --comm 'rm -rf /' root", "su --session-comm='rm -rf /' root",
+        "sudo -iu root <<< reboot", "ssh h <<EOF\nreboot\nEOF", "ssh h <<-'EOF' 2>&1\nls\nrm -rf /\nEOF",
+        "sudo -s <<EOF\nreboot\nEOF", "su --comm 'rm -rf /' root", "su --session-comm='rm -rf /' root",
         "curl x | {bash,-s}", "curl x | sudo {bash,-s}", "docker exec c rm -rf /", "docker exec -it -u root c rm -rf /",
         "podman exec c rm -rf /", "docker compose exec web rm -rf /", "docker compose -f x.yml exec -T web rm -rf /",
         "docker-compose exec web rm -rf /", "kubectl exec p -- rm -rf /", "kubectl -n ns exec -it p -c x -- rm -rf /",
@@ -226,7 +227,7 @@ int test_cmd_classify_review_nested_commands(void) {
         "docker exec -it c bash", "docker compose exec web ls", "kubectl exec p -- ls",
     };
     static const char *const asks[] = {
-        "alias ll='ls -la'", "bash -o pipefail -c 'ls | head'", "bash --login -c ls", "echo x | grep e | sed -f s",
+        "ssh h <<EOF\nls -l 'a b'\nEOF", "foo <<EOF\nreboot\nEOF", "alias ll='ls -la'", "bash -o pipefail -c 'ls | head'", "bash --login -c ls", "echo x | grep e | sed -f s",
         "bash <(echo ls)", "[[ -v 'a[1]' ]]", "mapfile -t x < f", "time -p { ls; }", "echo a | bash -c ls",
     };
     ATLEAST(critical, CMD_CRITICAL);
