@@ -50,9 +50,9 @@ void sens_note(const char *phrase)
  *    SENS_WORK_MAX they stop and the line is marked: the rules could not
  *    finish reading it;
  *  - class_spend(), for each pass, command and walk, in the same units by the
- *    time it takes. It may go on for half as much again. Then what is nested is no
- *    longer rated and the line is marked, a WRITE at least; the commands of
- *    the line itself are still rated one by one, so nothing found is lost.
+ *    time it takes. It may go on for half as much again. Then what is nested,
+ *    before and behind that point, is no longer rated: the line is marked,
+ *    always asks and is CRITICAL, as any command in it could be.
  * Everyday commands spend a few thousand units; the busiest of a corpus of
  * 7,300 lines, several commands run together, 92,000. A line that uses up the
  * whole budget takes about 20 ms at -O2, so a batch of hostile commands cannot
@@ -144,7 +144,7 @@ int sens_name_is_secret(const char *n, size_t len)
     if (len >= 4 && ci_memcmp(n, "AWS_", 4) == 0) return 1;
     if (sens_ci_suffix(n, len, "DATABASE_URL")) return 1;
     if (len > 4 && memcmp(n + len - 4, "_PWD", 4) == 0 && !tok_in_list(n, len - 4, dirs)) return 1;
-    if (tok_eq(n, len, "PASS")) return 1;               /* a script's "$pass" counts */
+    if (tok_eq(n, len, "PASS")) return 1;               /* in capitals only: "$pass" is mostly a counter */
     for (int i = 0; joined[i]; i++)
         if (sens_ci_eq(n, len, joined[i])) return 1;
     if (sens_ci_suffix(n, len, "_PASS") && !sens_ci_suffix(n, len, "TEST_PASS") &&

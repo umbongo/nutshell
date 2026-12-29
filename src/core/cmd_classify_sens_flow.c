@@ -116,6 +116,7 @@ typedef struct {
     int values;             /* ... after so many that are its own ("flock FILE") */
     int lines;              /* a quoted word, or a here-string, is a command line not read yet */
     int here_string;        /* the redirection just read is "<<<" */
+    int by_cmd;             /* the command names cmd.exe: it reads the line its own way */
 } Flow;
 
 static void flow_walk(Flow *f);
@@ -211,6 +212,29 @@ void sens_flow_notes_restore(const FlowNotes *n)
     flow_read = n->read;
     sens_sends = n->sends;
     seg_inner_mask = n->mask;
+}
+
+void sens_line_notes(LineNotes *n)
+{
+    n->flow = sens_flow_notes();
+    n->found = flow_found;
+    n->net_any = sens_net_any;
+    n->net_unread = sens_net_unread;
+    n->net_stored = sens_net_stored;
+    n->unread = class_unread;
+    memcpy(n->phrase, sens_phrase, sizeof n->phrase);
+}
+
+void sens_line_notes_restore(const LineNotes *n)
+{
+    sens_flow_notes_restore(&n->flow);
+    flow_found = n->found;
+    sens_net_any = n->net_any;
+    sens_net_unread = n->net_unread;
+    sens_net_stored = n->net_stored;
+    class_unread = n->unread;
+    memcpy(sens_phrase, n->phrase, sizeof n->phrase);
+    if (sens_work_out) sens_note(SENS_COMPLEX);       /* the budget is the whole line's */
 }
 
 /* A word in command position, or one behind a wrapper: notes it when it sends.
@@ -340,7 +364,8 @@ static void flow_judge_line(Flow *f, const char *ts, size_t tl)
     tok_unquote(ts, tl, line, tl + 1);
     unsigned inner = seg_inner_mask;
     seg_inner_mask = 0;
-    CmdSafetyLevel level = classify_quoted_line(line, why, sizeof why);
+    CmdSafetyLevel level = f->by_cmd ? classify_line_for_cmd(line, why, sizeof why)
+                                     : classify_quoted_line(line, why, sizeof why);
     flow_rate(f, level, seg_inner_mask, why);
     seg_inner_mask = inner;
     free(line);
@@ -418,7 +443,7 @@ static void flow_new_command(Flow *f)
 {
     f->cmd = 1;
     f->wrap = f->may_wrap = f->shell = f->code = f->remote = f->lhs = f->loop = f->cond = f->skip = f->opts = f->stop = 0;
-    f->in_cmd = f->seek = f->values = f->lines = 0;
+    f->in_cmd = f->seek = f->values = f->lines = f->by_cmd = 0;
 }
 
 /* Words the command that follows them runs after, beside shell_grammar_words. */
@@ -766,6 +791,7 @@ static void flow_word(Flow *f, const char *ts, size_t tl)
     if (f->stop || class_spend(80 + tl)) return;
     if (f->remote == 1) { flow_ssh_word(f, ts, tl); return; }
     if (f->skip) { f->skip = 0; return; }
+    if (sens_caret_ruleset && flow_is(ts, tl, "cmd")) f->by_cmd = 1;
 
     if (f->lhs) {                                   /* "$x" was read: "= cmd", "+=cmd", ", $y" */
         size_t e = 0;

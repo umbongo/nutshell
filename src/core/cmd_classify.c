@@ -13,6 +13,7 @@ _Thread_local int sens_cmd_rules = 0;
 _Thread_local int sens_caret_ruleset = 0;   /* the Unknown ruleset: ^ is cmd's escape */
 
 static _Thread_local int sens_core_depth = 0;   /* classify_core() nesting */
+_Thread_local int class_for_cmd = 0;            /* the next classify_core() reads a line for cmd.exe */
 static _Thread_local const char *sens_top_line = "";   /* the line of the outermost call */
 
 /* ----- Platform names, labels and the dropdown order ----- */
@@ -137,7 +138,8 @@ static CmdSafetyLevel classify_pass(const char *command, CmdPlatform platform,
         if (!*p) break;
 
         const char *seg_start = p;
-        const char *amp = NULL;                    /* an "&>" */
+        const char *amp = NULL;                    /* the first "&>" */
+        QuoteScan at_amp = qs;
         while (*p) {
             const char *here = p;
             /* Quoted or escaped characters never split; quote_step has
@@ -156,7 +158,7 @@ static CmdSafetyLevel classify_pass(const char *command, CmdPlatform platform,
                 const char *op = linux_like && (*p == '<' || *p == '>' || *p == '&')
                                      ? redirect_op_end(p, cmd_end) : NULL;
                 if (op) {
-                    if (*p == '&') amp = p;
+                    if (*p == '&' && !amp) { amp = p; at_amp = qs; }
                     p = op;
                     continue;
                 }
@@ -343,11 +345,19 @@ static CmdSafetyLevel classify_pass(const char *command, CmdPlatform platform,
             }
         }
 
-        /* dash and cmd.exe read "ls &>f reboot" as "ls &" and ">f reboot" */
-        if (amp) {
-            const char *after = amp + 1, *ts;
-            size_t tl, n = (size_t)(p - after);
-            if (next_token_to(&after, p, &ts, &tl) && ts[0] != '-') {
+        /* dash and cmd.exe read "ls &>f reboot" as "ls &" and ">f reboot", and so
+         * on up to the next "&>" */
+        while (amp) {
+            const char *next = redirect_op_end(amp, p), *after = amp + 1, *ts;
+            while (next < p) {
+                const char *here = next, *op;
+                if (!quote_step(&at_amp, &next, p)) continue;
+                if (*here == '&') { next = here; break; }
+                op = *here == '<' || *here == '>' ? redirect_op_end(here, p) : NULL;
+                if (op) next = op;
+            }
+            size_t tl, n = (size_t)(next - after);
+            if (next_token_to(&after, next, &ts, &tl) && ts[0] != '-') {
                 char amp_why[256] = "";
                 CmdSafetyLevel ran = classify_linux_segment(amp + 1, n, amp_why, sizeof amp_why);
                 if (ran > seg_level) {
@@ -356,6 +366,7 @@ static CmdSafetyLevel classify_pass(const char *command, CmdPlatform platform,
                         snprintf(reason_buf, reason_buf_size, "%s", amp_why);
                 }
             }
+            amp = next < p ? next : NULL;
         }
 
         /* What an inner command line (sh -c, eval, watch, xargs) ran adds its
@@ -421,7 +432,7 @@ static CmdSafetyLevel classify_pass(const char *command, CmdPlatform platform,
  * metacharacters, or a quote or escape is left open, the command is
  * ambiguous -- see "Quoting model" above -- and the result is the worse of
  * both readings, never better than CMD_SENSITIVE. classify_core() adds a third,
- * cmd.exe's, on an unresolved platform. */
+ * cmd.exe's, for the line itself on an unresolved platform. */
 static CmdSafetyLevel classify_core_body(const char *command, CmdPlatform platform,
                                          char *reason_buf, size_t reason_buf_size,
                                          unsigned *mask_out)
@@ -517,6 +528,8 @@ CmdSafetyLevel classify_core(const char *command, CmdPlatform platform,
                                     unsigned *mask_out)
 {
     CmdSafetyLevel level;
+    int for_cmd = class_for_cmd || sens_core_depth == 0;
+    class_for_cmd = 0;
     if (reason_buf && reason_buf_size > 0) reason_buf[0] = '\0';
     if (sens_core_depth > 0 && class_spend(80)) {
         if (mask_out) *mask_out = CMD_MASK_OF(CMD_SENSITIVE);
@@ -529,7 +542,7 @@ CmdSafetyLevel classify_core(const char *command, CmdPlatform platform,
         sens_line_hands_on = command && sens_line_can_hand_on(command, strlen(command));
     }
     level = classify_core_body(command, platform, reason_buf, reason_buf_size, mask_out);
-    if (command && platform == CMD_PLATFORM_UNKNOWN) {
+    if (command && for_cmd && platform == CMD_PLATFORM_UNKNOWN) {
         char why[256];
         unsigned more = 0;
         CmdSafetyLevel other = classify_cmd_exe(command, &more, why, sizeof why);
@@ -569,9 +582,9 @@ static unsigned classify_mask_one(const char *command, CmdPlatform platform,
         mask |= CMD_MASK_OF(CMD_WRITE);
         if (class_reason && class_cap > 0) snprintf(class_reason, class_cap, "%s", flow);
     }
-    if (class_work_out && level < CMD_WRITE) {
-        level = CMD_WRITE;
-        mask |= CMD_MASK_OF(CMD_WRITE);
+    if (class_work_out && level < CMD_CRITICAL) {       /* what was not rated could be anything */
+        level = CMD_CRITICAL;
+        mask |= CMD_MASK_OF(CMD_CRITICAL);
         if (class_reason && class_cap > 0)
             snprintf(class_reason, class_cap, "too many commands inside each other to rate each");
     }

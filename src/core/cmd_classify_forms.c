@@ -208,7 +208,8 @@ static const OptionRule option_rules[] = {
  * there with a '='. With abbrev a longer entry counts too. */
 static int names_have(const char *list, const char *w, size_t n, int abbrev, int *value)
 {
-    while (list && *list) {
+    if (!list) return 0;
+    while (*list) {
         size_t l = strcspn(list, " ");
         size_t bare = l > 0 && list[l - 1] == '=' ? l - 1 : l;
         if ((bare == n || (abbrev && n > 2 && n < bare)) && memcmp(list, w, n) == 0) {

@@ -72,6 +72,8 @@ CmdSafetyLevel seg_substitution_level(const char *seg, size_t seg_len,
 CmdSafetyLevel scan_redirects(const char *seg, size_t seg_len);
 CmdSafetyLevel classify_quoted_line(const char *line, char *reason, size_t cap);
 CmdSafetyLevel classify_cmd_line(const char *line, char *reason, size_t cap);
+CmdSafetyLevel classify_line_for_cmd(const char *line, char *reason, size_t cap);
+extern _Thread_local int class_for_cmd;
 /* cmd_classify_winquote.c: what only cmd.exe would run of the line. The caller
  * folds *mask and the level into the line's. */
 CmdSafetyLevel classify_cmd_exe(const char *line, unsigned *mask, char *why, size_t cap);
@@ -268,6 +270,7 @@ size_t sens_extglob_reading(char *s, size_t n);
 
 extern _Thread_local int sens_net_any;
 extern _Thread_local int sens_net_unread;
+extern _Thread_local int sens_net_stored;
 
 void sens_net_reset(void);
 int sens_net_phrase_build(char *out, size_t cap);
@@ -326,6 +329,16 @@ typedef struct { uintptr_t at[FLOW_JUDGED_MAX]; int n; } FlowMarks;
 typedef struct { FlowMarks judged, read; int sends; unsigned mask; } FlowNotes;
 FlowNotes sens_flow_notes(void);
 void sens_flow_notes_restore(const FlowNotes *n);
+/* The same with what the whole line has noted: for a text that is only asked for
+ * its level. */
+typedef struct {
+    FlowNotes flow;
+    unsigned found;
+    int net_any, net_unread, net_stored, unread;
+    char phrase[CMD_REASON_MAX];
+} LineNotes;
+void sens_line_notes(LineNotes *n);
+void sens_line_notes_restore(const LineNotes *n);
 void sens_flow_segment_begin(void);
 void sens_flow_judged(const char *word);
 void sens_flow_line_read(const char *word);

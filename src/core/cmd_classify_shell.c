@@ -303,7 +303,7 @@ CmdSafetyLevel seg_substitution_level(const char *seg, size_t seg_len,
     int bare = platform == CMD_PLATFORM_UNKNOWN && seg_len > 0 && seg[0] == '(';
     for (size_t i = 1; platform == CMD_PLATFORM_UNKNOWN && i < seg_len && !bare; i++)
         bare = seg[i] == '(' && !strchr("$<>", seg[i - 1]);
-    if (!bare && !memchr(seg, '\\', seg_len) && !memchr(seg, '`', seg_len) && !memchr(seg, '\xE2', seg_len) &&
+    if (!bare && !memchr(seg, '\\', seg_len) && !memchr(seg, '`', seg_len) && !memchr(seg, 0xE2, seg_len) &&
         !sens_has_ci(seg, seg_len, "<<"))
         return seg_substitution_level_mode(seg, seg_len,
                                            platform == CMD_PLATFORM_UNKNOWN ? QMODE_PWSH : QMODE_POSIX,
@@ -420,6 +420,16 @@ CmdSafetyLevel classify_quoted_line(const char *line, char *reason, size_t cap)
 CmdSafetyLevel classify_cmd_line(const char *line, char *reason, size_t cap)
 {
     return classify_inner_line_on(line, CMD_PLATFORM_UNKNOWN, reason, cap);
+}
+
+/* A line that "cmd /c" is given: read as cmd.exe splits it as well, which the
+ * line itself gets, but no text for another shell. */
+CmdSafetyLevel classify_line_for_cmd(const char *line, char *reason, size_t cap)
+{
+    class_for_cmd = 1;
+    CmdSafetyLevel level = classify_cmd_line(line, reason, cap);
+    class_for_cmd = 0;
+    return level;
 }
 
 /* The words from scan to seg_end, unquoted and joined by single spaces (what

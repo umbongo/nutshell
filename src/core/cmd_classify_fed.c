@@ -550,7 +550,7 @@ CmdSafetyLevel fed_segment_level(const char *seg, size_t n, char *why, size_t ca
     f.why = why;
     f.cap = cap;
     if (cap > 0) why[0] = '\0';
-    if (class_spend(160 + 2 * n)) return CMD_READ;                     /* the line is a WRITE */
+    if (class_spend(160 + 2 * n)) return CMD_READ;                     /* the line is CRITICAL */
     /* PowerShell: "& ([scriptblock]::Create((irm x)))" */
     if (sens_has_ci(seg, n, "scriptblock]::create") && fed_downloads(seg, seg + n))
         fed_raise(&f, CMD_CRITICAL, "runs what it downloads");

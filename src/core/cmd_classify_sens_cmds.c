@@ -351,8 +351,11 @@ static int docker_template_safe(const char *t)
         "index", "print", "printf", "println", "lower", "upper", "title", "join", "split", "true", "false",
         "nil", NULL
     };
-    int inside = 0, any = 0;
+    /* one entry for each block that is open: 1 where "." is what a "with" or a
+     * "range" took. Its argument and its "else" still see the outer one. */
+    int inside[16] = { 0 }, blocks = 0, any = 0;
     while (*t) {
+        int takes = 0, after_else = 0;
         if (t[0] != '{' || t[1] != '{') { t++; continue; }
         any = 1;
         for (t += 2; t[0] != '}' || t[1] != '}';) {
@@ -362,7 +365,7 @@ static int docker_template_safe(const char *t)
                     if (!*t || (*t == '\\' && !*++t)) return 0;
                 t++;
             } else if (*t == '.' || *t == '$') {
-                int var = *t == '$', depth = 0;
+                int var = *t == '$', depth = 0, second_mounts = 0;     /* they hold a driver's options */
                 if (var) {
                     size_t n = strspn(++t, "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_");
                     if (n == 0) return 0;                                      /* "$" is the object */
@@ -376,16 +379,31 @@ static int docker_template_safe(const char *t)
                     while (isalnum((unsigned char)t[n]) || t[n] == '_') n++;
                     if (n == 0 || docker_word(t, n, never)) return 0;          /* "." too */
                     if (depth++ == 0) { first = t; fl = n; }
+                    else if (depth == 2 && sens_ci_eq(t, n, "Mounts")) second_mounts = 1;
                     t += n;
                 }
                 if (var) continue;
-                if (depth == 1 && sens_ci_eq(first, fl, "HostConfig")) return 0;
-                if (!inside && !docker_word(first, fl, fields)) return 0;
+                if (sens_ci_eq(first, fl, "HostConfig") && (depth == 1 || second_mounts)) return 0;
+                if (!inside[blocks] && !docker_word(first, fl, fields)) return 0;
             } else if (isalpha((unsigned char)*t)) {
                 size_t n = 0;
                 while (isalnum((unsigned char)t[n])) n++;
                 if (!docker_word(t, n, words)) return 0;
-                if (sens_ci_eq(t, n, "range") || sens_ci_eq(t, n, "with")) inside = 1;
+                int opens = sens_ci_eq(t, n, "range") || sens_ci_eq(t, n, "with");
+                int is_else = sens_ci_eq(t, n, "else");
+                if (sens_ci_eq(t, n, "end") || is_else) {
+                    if (blocks == 0) return 0;
+                    if (is_else) inside[blocks] = inside[blocks - 1];
+                    else blocks--;
+                    after_else = is_else;
+                } else if (opens || sens_ci_eq(t, n, "if")) {
+                    if (!after_else) {                         /* "else if" opens none */
+                        if (blocks + 1 >= (int)(sizeof inside / sizeof inside[0])) return 0;
+                        blocks++;
+                        inside[blocks] = inside[blocks - 1];
+                    }
+                    takes = opens;
+                }
                 t += n;
             } else if (isdigit((unsigned char)*t) || strchr(" \t,|():=-", *t)) {
                 t++;
@@ -393,6 +411,7 @@ static int docker_template_safe(const char *t)
                 return 0;
             }
         }
+        if (takes) inside[blocks] = 1;
         t += 2;
     }
     return any;
@@ -416,7 +435,7 @@ static int docker_format_safe(const char *args)
         if (trunc) return 0;
         const char *q = memchr(rs, '\'', (size_t)(re - rs));
         /* the shell (or cmd.exe) may change what is not in '...' */
-        if (strpbrk(t, "`%^") || (strchr(t, '$') && (!q || memchr(rs, '"', (size_t)(q - rs)) ||
+        if (strpbrk(t, "`%^") || (strchr(t, '$') && (!q || re - q < 2 || memchr(rs, '"', (size_t)(q - rs)) ||
                                                      memchr(rs, '$', (size_t)(q - rs)) || re[-1] != '\'' ||
                                                      memchr(q + 1, '\'', (size_t)(re - q - 2)))))
             return 0;

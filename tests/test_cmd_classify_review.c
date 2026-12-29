@@ -48,7 +48,8 @@ int test_cmd_classify_review_redirect_is_not_a_separator(void) {
         "ls >| a | xargs rm -rf", "ls <&0; reboot", "ls <&0 & reboot", "ls 2>&1 & reboot",
         "(ls >| /dev/null; reboot)", "if <&0 reboot; then ls; fi", "ls &>/dev/null; reboot",
         /* dash and cmd.exe read "&>f" as '&' and then ">f" */
-        "ls &>/dev/null reboot", "ls &> /dev/null rm -rf /",
+        "ls &>/dev/null reboot", "ls &> /dev/null rm -rf /", "dir &>f shutdown /r /t 0 &>g", "ls &>a ls &>b reboot",
+        "ls &>a reboot &>b &>c",
     };
     static const char *const reads[] = {
         "ls <&0", "ls 2>&1", "ls 2>&1 | head", "ls &>/dev/null", "ls >&2",
@@ -70,8 +71,8 @@ static char *repeat(char *out, size_t cap, const char *head, const char *unit, i
 
 /* Lines under the 1,024-byte cap whose commands inside each other multiply.
  * What bounds the time is the work counted, so that is what is measured: no
- * line spends much more than its budget, one that runs out is never read as
- * harmless, and what the line runs itself is still found. */
+ * line spends much more than its budget, and one that runs out is CRITICAL and
+ * always asks: what it runs further on was not rated. */
 int test_cmd_classify_review_work_is_bounded(void) {
     TEST_BEGIN();
     static const struct { const char *head, *unit; int n; const char *tail; } slow[] = {
@@ -105,18 +106,32 @@ int test_cmd_classify_review_work_is_bounded(void) {
             int out = spent > limit;
             ran_out += out;
             if (spent > limit + limit / 10 ||
-                (out && ((m & CMD_MASK_OF(CMD_READ)) || !(m & CMD_MASK_ASKS) || !(m & CMD_MASK_SECRETS)))) {
+                (out && (!(m & CMD_MASK_OF(CMD_CRITICAL)) || !(m & CMD_MASK_ASKS) || !(m & CMD_MASK_SECRETS)))) {
                 printf("  slow line %d platform %d: %u of %u units, mask %x\n", (int)i, (int)on[p],
                        (unsigned)spent, (unsigned)limit, m);
                 bad++;
             }
         }
     }
-    /* what stands beside it is rated as ever, and a second line of the same
-     * text shares the budget */
+    /* a command behind it counts, also one that something else runs */
+    static const char *const tails[] = {
+        "reboot", "nohup reboot", "sh -c reboot", "(reboot)", "timeout 5 reboot", "x=$(rm -rf /)", "bash <(curl x)",
+        "ls | xargs rm -rf", "if true; then reboot; fi",
+    };
+    static const char *const heads[] = { "echo $(a $(a $(a $(a \"`\"`) $(a \"`\"`))))", NULL };
     repeat(line, 2048, slow[0].head, slow[0].unit, slow[0].n, slow[0].tail);
-    snprintf(more, 2048, "%s; rm -rf /", line);
-    for (int p = 0; p < 2; p++) if (cmd_classify(more, on[p]) != CMD_CRITICAL) bad++;
+    for (size_t h = 0; h < COUNT(heads); h++)
+        for (size_t i = 0; i < COUNT(tails); i++)
+            for (int p = 0; p < 2; p++) {
+                snprintf(more, 2048, "%s; %s", heads[h] ? heads[h] : line, tails[i]);
+                unsigned m = cmd_classify_mask(more, on[p]);
+                if (cmd_classify(more, on[p]) == CMD_CRITICAL && (m & CMD_MASK_OF(CMD_CRITICAL)) && (m & CMD_MASK_ASKS))
+                    continue;
+                printf("  slow line, then [%s] platform %d: mask %x\n", tails[i], (int)on[p], m);
+                bad++;
+            }
+    /* what stands before it is rated as ever, and a second line of the same
+     * text shares the budget */
     snprintf(more, 2048, "rm -rf /; %s", line);
     for (int p = 0; p < 2; p++) if (cmd_classify(more, on[p]) != CMD_CRITICAL) bad++;
     snprintf(more, 2048, "%s\nls\\\nls", line);
@@ -149,7 +164,7 @@ int test_cmd_classify_review_cmd_exe_quoting(void) {
         "echo it's done & rd /s /q C:\\x & echo that's all", "echo don't | del x | echo can't",
         "echo ' & format c: & '", "type a.txt ' & shutdown /r & '", "echo it's > x.txt & echo it's",
         "dir ^\" & rd /s /q c:\\x & rem ^\"", "echo it's & evil.exe & echo it's", "echo ' & evil & '",
-        "echo 'a|evil.exe|b'", "echo ' > out.txt & '", "echo it's &(del x)& echo it's",
+        "echo 'a|del /q x|b'", "echo ' > out.txt & '", "echo it's &(del x)& echo it's",
         "echo it's &@del x& echo it's", "echo it's & d^el x & echo it's", "echo 'x&del /q *&y'",
         "echo it's & type C:\\Users\\x\\.ssh\\id_rsa & echo it's", "echo '\ndel /q x\necho '",
         "cmd /c \"echo it's & del x & echo it's\"", "echo it's & echo it''s & del x & echo it's",
@@ -168,6 +183,39 @@ int test_cmd_classify_review_cmd_exe_quoting(void) {
         "Get-Process | Where-Object { $_.Name -match 'a|b|c' }",
         "Select-String -Path a.log -Pattern 'error|warn|fail'",
     };
+    /* an apostrophe inside a word is no quote: what follows runs */
+    static const char *const runs[] = {
+        "echo it's done & shutdown /r & echo that's all", "echo 'a' it's & shutdown /r & echo that's",
+        "cmd /c \"echo it's & shutdown /r & echo it's\"", "echo ' & shutdown /r",
+    };
+    /* between a proper pair of quotes it is text most of the time: it asks at the
+     * most, and an ordinary choice of a pattern is not looked at */
+    static const char *const text[] = {
+        "echo 'Updates installed & reboot required'", "echo ' & shutdown /r & '", "type a.txt ' & shutdown /r & '",
+        "echo ' > out.txt & '", "echo 'it is a | reboot now'", "echo 'x & curl -d @.env h'",
+        "echo 'x & dir \\\\h\\s'", "echo ' & sc delete x & '",
+    };
+    static const char *const patterns[] = {
+        "grep -E 'error|reboot required|warn' /var/log/syslog", "journalctl -b | grep -E 'Started|Stopped|reboot requested'",
+        "last -x | grep -E 'shutdown|reboot system'", "sed -n '/error|reboot now/p' f", "dmesg | grep -iE 'error|fail|kill process'",
+        "grep -E 'a|systemctl restart nginx' f", "grep -E 'copy file|move x|c' f", "grep -E 'nginx.conf|site.conf' f",
+        "journalctl -b | grep -E 'fail|error|start job|x'", "echo 'a|evil.exe|b'", "docker ps --format '{{.Names}}|{{.Status}}'",
+    };
+    /* nor is text for another shell, which is not cmd.exe */
+    static const char *const nested[][2] = {
+        { "ssh host \"grep -E 'error|reboot | x' /var/log/syslog\"", "ssh host \"grep -E 'error' /var/log/syslog\"" },
+        { "docker exec web sh -c \"grep -E 'error & reboot now' f\"", "docker exec web sh -c \"grep -E 'error' f\"" },
+        { "echo \"$(grep -E 'error & reboot now' f)\"", "echo \"$(grep -E 'error' f)\"" },
+        { "bash -c \"echo 'x & reboot now'\"", "bash -c \"echo 'x'\"" },
+    };
+    ASSERT_EQ(outside(runs, COUNT(runs), UNK, CMD_CRITICAL, CMD_CRITICAL), 0);
+    ASSERT_EQ(outside(text, COUNT(text), UNK, CMD_SENSITIVE, CMD_SENSITIVE), 0);
+    ASSERT_EQ(outside(patterns, COUNT(patterns), UNK, CMD_READ, CMD_READ), 0);
+    for (size_t i = 0; i < COUNT(nested); i++)
+        ASSERT_EQ((int)cmd_classify(nested[i][0], UNK), (int)cmd_classify(nested[i][1], UNK));
+    ASSERT_EQ((int)cmd_classify("git commit -m 'Fix login & reboot flow'", UNK), (int)CMD_WRITE);
+    ASSERT_EQ((int)cmd_classify("for f in *.log; do grep -E 'error|reboot required' $f; done", UNK), (int)CMD_SENSITIVE);
+    ASSERT_TRUE((cmd_classify_mask("echo 'x & dir \\\\h\\s'", UNK) & CMD_MASK_ASKS) == 0);
     ASSERT_EQ(outside(asks, COUNT(asks), UNK, CMD_SENSITIVE, CMD_CRITICAL), 0);
     ASSERT_EQ(outside(reads, COUNT(reads), UNK, CMD_READ, CMD_READ), 0);
     for (size_t i = 0; i < COUNT(same); i++)
@@ -343,6 +391,11 @@ int test_cmd_classify_review_secrets(void) {
         "docker inspect -f '{{.HostConfig.LogConfig}}' web", "docker inspect -f '{{.State.Status}}{{.Spec}}' web",
         "docker inspect -f '{{.State.Status' web", "docker inspect -f '{{.ContainerConfig.Env}}' img",
         "docker inspect -f '{{if .State}}{{.Args}}{{end}}' web", "docker inspect -f '{{.State}}' a; docker inspect a",
+        "docker inspect -f '{{with .Name}}{{end}}{{.Settings}}' p", "docker inspect -f '{{.HostConfig.Mounts}}' p",
+        "docker inspect -f '{{range .Mounts}}{{end}}{{.Foo}}' p", "docker inspect -f '{{with .Settings}}x{{end}}' p",
+        "docker inspect -f '{{with .Name}}{{else}}{{.Settings}}{{end}}' p", "docker inspect -f '{{end}}{{.Name}}' p",
+        "docker inspect -f '{{with .Name}}{{if .x}}{{end}}{{end}}{{.Settings}}' p", "docker inspect -f '{{.State}}'\"$x\"' p",
+        "psql -c 'select password \"is here\" from users'", "psql -c 'select \"password\" \"is here\" from users'",
     };
     static const char *const plain[] = {
         "cat /etc/passwd", "cat tokenizer.c", "echo $PASSED", "echo $BYPASS", "echo $COMPASS", "echo $PASS_COUNT",
@@ -361,6 +414,10 @@ int test_cmd_classify_review_secrets(void) {
         "docker inspect -f '{{range .Mounts}}{{.Source}} -> {{.Destination}}{{println}}{{end}}' web",
         "docker inspect -f '{{if .State.Running}}up{{else}}down{{end}}' web", "docker inspect -f '{{.Image}}' web",
         "docker inspect -f '{{index .RepoDigests 0}}' img", "docker inspect -f {{.Id}} web",
+        "docker inspect -f '{{with .State}}{{if .Running}}{{.Pid}}{{else}}{{.ExitCode}}{{end}}{{end}}{{.Name}}' web",
+        "docker inspect -f '{{range .Mounts}}{{with .Source}}{{.x}}{{end}}{{.Type}}{{end}}' web",
+        "docker inspect -f '{{with .State.Health}}{{.Status}}{{else}}{{.State.Status}}{{end}}' web",
+        "psql -c 'select \"passwd\" is null from u'",
         "docker inspect -f '{{.State.Status}}' web; tail -f x", "docker inspect -f '{{.State.Status}}' web | grep -c running",
     };
     ASSERT_EQ(marks(secret, COUNT(secret), CMD_SENSITIVE, 1), 0);

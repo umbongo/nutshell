@@ -6,11 +6,13 @@
  *
  * What the other readings see as separate commands they have rated. This one
  * looks at the commands that only cmd.exe would start, and at what only it
- * would redirect. The text between two proper quotes is a pattern, a filter or
- * a program far more often than an attack ("grep -E 'error|reboot|warn' f",
- * "awk '$3 > 100'"), so there it counts only what looks like a command or a
- * file. An apostrophe inside a word ("it's") is no quote in any shell's idiom:
- * a line with one is taken at its word. */
+ * would redirect. The text between a proper pair of quotes is a pattern, a
+ * filter or a message far more often than an attack ("grep -E 'error|reboot
+ * now|warn' f", "awk '$3 > 100'"), so there it counts only what looks like a
+ * command or a file, and asks (SENSITIVE) at the most. An apostrophe inside a
+ * word ("it's") is no quote in any shell's idiom: what follows is taken at its
+ * word. Only the line itself is read like this, and one given to "cmd /c": a
+ * text for bash or ssh does not reach cmd.exe. */
 #include "cmd_classify_internal.h"
 #include <string.h>
 #include <stdlib.h>
@@ -21,19 +23,55 @@
 
 static int wq_blank(char c) { return c == ' ' || c == '\t' || c == '\r'; }
 
-/* 1 when the text has an apostrophe with a letter on both sides, outside an
- * option or a "name='value'". */
-static int wq_has_apostrophe(const char *s, const char *end)
+/* How the other two readings, a POSIX shell's and PowerShell's, see the line. */
+typedef struct {
+    const char *line, *end;
+    QuoteScan quotes[2];
+    const char *next[2];    /* where each reads on */
+    int active;             /* the character is one to either */
+    int in_word[2];         /* the quote that is open is an apostrophe inside a word */
+    int option, value;      /* the word is an option, or a "name=value" */
+} WqOther;
+
+static void wq_other_init(WqOther *o, const char *line, const char *end)
 {
-    int option = 0, value = 0;
-    for (const char *p = s; p < end; p++) {
-        if (wq_blank(*p) || *p == '\n') { option = value = 0; continue; }
-        if (p == s || wq_blank(p[-1]) || p[-1] == '\n') option = *p == '-';
-        if (*p == '=') value = 1;
-        if (*p == '\'' && !option && !value && p > s && p + 1 < end &&
-            isalpha((unsigned char)p[-1]) && isalpha((unsigned char)p[1])) return 1;
+    memset(o, 0, sizeof *o);
+    o->line = o->next[0] = o->next[1] = line;
+    o->end = end;
+    quote_scan_init(&o->quotes[0], QMODE_POSIX);
+    quote_scan_init(&o->quotes[1], QMODE_PWSH);
+}
+
+/* Reads the character at p, the next one of the line. */
+static void wq_other_step(WqOther *o, const char *p)
+{
+    int starts = p == o->line || wq_blank(p[-1]) || p[-1] == '\n';
+    if (starts) { o->option = *p == '-'; o->value = 0; }
+    if (*p == '=') o->value = 1;
+    int in_word = *p == '\'' && !o->option && !o->value && !starts && p + 1 < o->end &&
+                  isalpha((unsigned char)p[-1]) && isalpha((unsigned char)p[1]);
+    o->active = 0;
+    for (int m = 0; m < 2; m++) {
+        if (o->next[m] > p) continue;
+        int was = o->quotes[m].in_sq;
+        o->active |= quote_step(&o->quotes[m], &o->next[m], o->end);
+        if (!was) o->in_word[m] = in_word;
     }
-    return 0;
+}
+
+/* 1 when an apostrophe inside a word opened the quotes that p stands in. */
+static int wq_other_prose(const WqOther *o)
+{
+    return (o->quotes[0].in_sq && o->in_word[0]) || (o->quotes[1].in_sq && o->in_word[1]);
+}
+
+/* 1 when the choice of a pattern starts at text ("error|reboot now|warn"), not
+ * a command with an option of cmd.exe's ("x|del /q y"). */
+static int wq_is_choice(const char *text)
+{
+    for (const char *s = strstr(text, " /"); s; s = strstr(s + 1, " /"))
+        if (isalpha((unsigned char)s[2]) && (s[3] == '\0' || s[3] == ':' || wq_blank(s[3]))) return 0;
+    return 1;
 }
 
 /* The command that starts at p, as cmd.exe would run it, spelt so that the
@@ -107,44 +145,35 @@ static int wq_nul(const char *p, const char *end)
 CmdSafetyLevel classify_cmd_exe(const char *line, unsigned *mask, char *why, size_t cap)
 {
     const char *end = line + strlen(line), *p = line;
-    const char *ends[2];
-    QuoteScan other[2];
+    const char *last_quote = strrchr(line, '\'');
     CmdSafetyLevel worst = CMD_READ;
-    int active[2] = { 1, 1 }, dq = 0;
+    WqOther other;
+    int dq = 0;
     *mask = 0;
     if (cap > 0) why[0] = '\0';
     if (!strpbrk(line, "'^`\\") || !strpbrk(line, "&|>\n") || class_spend((size_t)(end - line))) return CMD_READ;
-    int prose = wq_has_apostrophe(line, end);
     char *text = (char *)malloc(WQ_LINE);
     if (!text) return CMD_SENSITIVE;
-    quote_scan_init(&other[0], QMODE_POSIX);
-    quote_scan_init(&other[1], QMODE_PWSH);
-    ends[0] = ends[1] = line;
+    wq_other_init(&other, line, end);
     for (; p < end; p++) {
-        /* what the character at p is to the other two */
-        for (int m = 0; m < 2; m++) {
-            active[m] = 0;
-            if (ends[m] > p) continue;
-            active[m] = quote_step(&other[m], &ends[m], end);
-        }
+        wq_other_step(&other, p);
         char c = *p;
         if (c == '"') { dq = !dq; continue; }
         if (c == '\n') dq = 0;
         if (dq) continue;
         if (c == '^') {                     /* the escaped character is passed over */
-            if (p + 1 < end) {
-                p++;
-                for (int m = 0; m < 2; m++)
-                    if (ends[m] <= p) (void)quote_step(&other[m], &ends[m], end);
-            }
+            if (p + 1 < end) wq_other_step(&other, ++p);
             continue;
         }
-        if (active[0] || active[1] || !strchr("&|>\n", c)) continue;
+        if (other.active || !strchr("&|>\n", c)) continue;
+        int prose = wq_other_prose(&other);
+        int pair = !prose && other.quotes[0].in_sq && other.quotes[1].in_sq && p < last_quote;
         if (c == '>') {
             if (wq_nul(p, end) || !(prose || wq_like_a_file(p, end))) continue;
-            *mask |= CMD_MASK_OF(CMD_WRITE);
-            if (worst < CMD_WRITE) {
-                worst = CMD_WRITE;
+            CmdSafetyLevel level = pair ? CMD_SENSITIVE : CMD_WRITE;
+            *mask |= CMD_MASK_OF(level);
+            if (worst < level) {
+                worst = level;
                 snprintf(why, cap, "cmd.exe reads the apostrophes as text: it writes to a file");
             }
             continue;
@@ -153,14 +182,24 @@ CmdSafetyLevel classify_cmd_exe(const char *line, unsigned *mask, char *why, siz
         int amp = c == '&' && !(p > line && p[-1] == '&');
         (void)wq_copy(p + 1, end, text, WQ_LINE);
         if (!text[0] || (!prose && !wq_like_a_command(text, amp, 0))) continue;
+        if (pair && c == '|' && !wq_blank(p[-1]) && !wq_blank(p[1]) && wq_is_choice(text)) continue;
         char inner[256] = "";
         unsigned saved = seg_inner_mask;
+        LineNotes notes;
+        if (pair) sens_line_notes(&notes);
         seg_inner_mask = 0;
         CmdSafetyLevel level = classify_cmd_line(text, inner, sizeof inner);
         unsigned ran = seg_inner_mask;
         seg_inner_mask = saved;
-        if (level == CMD_SENSITIVE && !prose && !wq_like_a_command(text, amp, 1)) continue;
-        *mask |= ran;
+        int reads = 0;                      /* a secret, or a network share */
+        if (pair) {
+            reads = (sens_phrase[0] && !notes.phrase[0]) || (sens_net_any && !notes.net_any);
+            if (reads && level < CMD_SENSITIVE) level = CMD_SENSITIVE;
+            sens_line_notes_restore(&notes);
+        }
+        if (level == CMD_SENSITIVE && !prose && !reads && !wq_like_a_command(text, amp, 1)) continue;
+        if (pair && level > CMD_SENSITIVE) level = CMD_SENSITIVE;
+        *mask |= pair ? CMD_MASK_OF(level) : ran;
         if (level <= worst) continue;
         worst = level;
         snprintf(why, cap, "cmd.exe reads the apostrophes as text: %s", inner);
