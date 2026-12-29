@@ -1135,7 +1135,7 @@ static int filter_word_writes(CmdPlatform platform, const char *w, size_t wl)
  * before it leads to a filter that takes one. */
 static int nxos_pipe_in_pattern(const char *seg, const char *p)
 {
-    static const struct { const char *name; int least; } takes[] = {
+    static const struct { const char *name; size_t least; } takes[] = {
         { "include", 1 }, { "begin", 1 }, { "exclude", 3 }, { "section", 3 }, { "grep", 4 }, { "egrep", 2 }
     };
     while (p - seg > 1 && p[-1] == '|' && p[-2] != ' ' && p[-2] != '\t') {
