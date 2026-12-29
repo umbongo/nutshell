@@ -227,7 +227,8 @@ baselines, how to rehearse an upgrade, the Open summary). Before that 2026-12-26
     sends a large message must do it while the client is receiving.
   - The harness's SSH cases run against a loopback MSYS2 `sshd` on this PC,
     started from PowerShell with MSYS2's PATH (started from Git Bash it mixes
-    two sets of DLLs).
+    two sets of DLLs). Put a new server's host key in `sshclient\known_hosts` under the run's own
+    `APPDATA` first, or the first SSH case waits at the question whether to trust it.
   - Run the harness from a real PowerShell window; why, and what it does to
     the clipboard, is in `tests/integration/README.md` ("Running").
   - Windows Defender stopped v1.3.43's exe when it was started on 2026-12-26
@@ -352,7 +353,7 @@ baselines, how to rehearse an upgrade, the Open summary). Before that 2026-12-26
   `nutshell.exe.sha256` beside it since PR #87. v1.3.14 (tag at `ce84b54`,
   2026-12-05) was the first release since v1.1.21 and the first run of the
   `.sha256` step; both assets published, workflow green. v1.3.46 and v1.3.50
-  followed on 2026-12-24, and v1.3.54 and v1.3.55 on 2026-12-28; v1.3.55 is the latest. A release tag needs the maintainer's word.
+  followed on 2026-12-24, and v1.3.54 and v1.3.55 on 2026-12-28, and v1.3.56 on 2026-12-29, the latest. A release tag needs the maintainer's word.
 - CodeQL (`codeql.yml`) runs on pull requests and on pushes to `main`,
   builds `make test` on ubuntu; since 2026-09-24 it installs `libssh2-1-dev`
   too, so the SSH files are scanned for real. `src/ui` is still never
@@ -419,7 +420,7 @@ baselines, how to rehearse an upgrade, the Open summary). Before that 2026-12-26
 ## Open items worth knowing before starting work
 
 See the "Open" list in the notes document for the authoritative version.
-As of 2026-12-29 (`main` at v1.3.56 since PR #195; last release v1.3.55; no other open
+As of 2026-12-29 (`main` at v1.3.56 since PR #195; last release v1.3.56; no other open
 pull request and no open CodeQL alert):
 
 - **OpenAI's speech voices stay** (maintainer, 2026-12-28), although OpenAI shuts

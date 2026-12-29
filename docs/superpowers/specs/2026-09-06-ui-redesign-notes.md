@@ -11,7 +11,7 @@ the gate tier (last whole run: `docs/test-log/harness.md` check 1), manual only 
 chrome: single toolbar replacing the menu bar, tab strip, status). Resume
 from "Todo" below.
 
-Branch: `main` — the redesign branch `ui-polish` was renamed to `main` on 2026-09-07 (the pre-redesign main was kept as branch `v1.0.76`). Now at v1.3.56 (2026-12-28). The last release is v1.3.55 (2026-12-28).
+Branch: `main` — the redesign branch `ui-polish` was renamed to `main` on 2026-09-07 (the pre-redesign main was kept as branch `v1.0.76`). Now at v1.3.56 (2026-12-28). The last release is v1.3.56 (2026-12-29).
 
 ## Decisions so far
 

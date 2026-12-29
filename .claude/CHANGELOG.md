@@ -4,6 +4,13 @@ Every change to `.claude/memory/` or `.claude/skills/` gets a dated entry
 here in the same commit. Newest first. Git history has the diffs; this file
 has the why.
 
+## 2026-12-29 — v1.3.56 released
+
+On the Windows box. Models: claude-opus-5-6.
+
+- **`memory/MEMORY.md`**: v1.3.56 is the latest release. The whole gate tier passed on it first
+  (`docs/test-log/harness.md` check 1). A new loopback test server's key has to be known before the run.
+
 ## 2026-12-29 — the documentation checked against v1.3.56
 
 On the Windows box. Models: claude-opus-5-6 (edits); claude-sonnet-5-6 (the check).
