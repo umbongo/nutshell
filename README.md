@@ -385,7 +385,7 @@ naming it. The line stays on the row whether the
 command waits, is held or has run. It does not ask by itself: with **Auto-approve** on at Sensitive or above these commands run like any other
 at their level. Two kinds always ask: opening a Windows network share (`\\host\share`), because it
 sends your Windows sign-in hash to that host, and a line with so many commands inside each other that
-Nutshell stops reading it. Files count by their name:
+Nutshell stops reading it (when that is for the time it takes, the line is CRITICAL too). Files count by their name:
 `passwords.txt`, `credentials.csv` and `deploy_key` are marked, `tokenizer.c` is not. Recognition is best effort: a
 command that Nutshell does not know to expose secrets is not marked.
 

@@ -50,9 +50,9 @@ void sens_note(const char *phrase)
  *    SENS_WORK_MAX they stop and the line is marked: the rules could not
  *    finish reading it;
  *  - class_spend(), for each pass, command and walk, in the same units by the
- *    time it takes. It may go on for half as much again. Then what is nested is no
- *    longer rated and the line is marked, a WRITE at least; the commands of
- *    the line itself are still rated one by one, so nothing found is lost.
+ *    time it takes. It may go on for half as much again. Then what is nested,
+ *    before and behind that point, is no longer rated: the line is marked,
+ *    always asks and is CRITICAL, as any command in it could be.
  * Everyday commands spend a few thousand units; the busiest of a corpus of
  * 7,300 lines, several commands run together, 92,000. A line that uses up the
  * whole budget takes about 20 ms at -O2, so a batch of hostile commands cannot

@@ -569,9 +569,9 @@ static unsigned classify_mask_one(const char *command, CmdPlatform platform,
         mask |= CMD_MASK_OF(CMD_WRITE);
         if (class_reason && class_cap > 0) snprintf(class_reason, class_cap, "%s", flow);
     }
-    if (class_work_out && level < CMD_WRITE) {
-        level = CMD_WRITE;
-        mask |= CMD_MASK_OF(CMD_WRITE);
+    if (class_work_out && level < CMD_CRITICAL) {       /* what was not rated could be anything */
+        level = CMD_CRITICAL;
+        mask |= CMD_MASK_OF(CMD_CRITICAL);
         if (class_reason && class_cap > 0)
             snprintf(class_reason, class_cap, "too many commands inside each other to rate each");
     }

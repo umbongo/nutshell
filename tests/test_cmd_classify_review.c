@@ -70,8 +70,8 @@ static char *repeat(char *out, size_t cap, const char *head, const char *unit, i
 
 /* Lines under the 1,024-byte cap whose commands inside each other multiply.
  * What bounds the time is the work counted, so that is what is measured: no
- * line spends much more than its budget, one that runs out is never read as
- * harmless, and what the line runs itself is still found. */
+ * line spends much more than its budget, and one that runs out is CRITICAL and
+ * always asks: what it runs further on was not rated. */
 int test_cmd_classify_review_work_is_bounded(void) {
     TEST_BEGIN();
     static const struct { const char *head, *unit; int n; const char *tail; } slow[] = {
@@ -105,18 +105,32 @@ int test_cmd_classify_review_work_is_bounded(void) {
             int out = spent > limit;
             ran_out += out;
             if (spent > limit + limit / 10 ||
-                (out && ((m & CMD_MASK_OF(CMD_READ)) || !(m & CMD_MASK_ASKS) || !(m & CMD_MASK_SECRETS)))) {
+                (out && (!(m & CMD_MASK_OF(CMD_CRITICAL)) || !(m & CMD_MASK_ASKS) || !(m & CMD_MASK_SECRETS)))) {
                 printf("  slow line %d platform %d: %u of %u units, mask %x\n", (int)i, (int)on[p],
                        (unsigned)spent, (unsigned)limit, m);
                 bad++;
             }
         }
     }
-    /* what stands beside it is rated as ever, and a second line of the same
-     * text shares the budget */
+    /* a command behind it counts, also one that something else runs */
+    static const char *const tails[] = {
+        "reboot", "nohup reboot", "sh -c reboot", "(reboot)", "timeout 5 reboot", "x=$(rm -rf /)", "bash <(curl x)",
+        "ls | xargs rm -rf", "if true; then reboot; fi",
+    };
+    static const char *const heads[] = { "echo $(a $(a $(a $(a \"`\"`) $(a \"`\"`))))", NULL };
     repeat(line, 2048, slow[0].head, slow[0].unit, slow[0].n, slow[0].tail);
-    snprintf(more, 2048, "%s; rm -rf /", line);
-    for (int p = 0; p < 2; p++) if (cmd_classify(more, on[p]) != CMD_CRITICAL) bad++;
+    for (size_t h = 0; h < COUNT(heads); h++)
+        for (size_t i = 0; i < COUNT(tails); i++)
+            for (int p = 0; p < 2; p++) {
+                snprintf(more, 2048, "%s; %s", heads[h] ? heads[h] : line, tails[i]);
+                unsigned m = cmd_classify_mask(more, on[p]);
+                if (cmd_classify(more, on[p]) == CMD_CRITICAL && (m & CMD_MASK_OF(CMD_CRITICAL)) && (m & CMD_MASK_ASKS))
+                    continue;
+                printf("  slow line, then [%s] platform %d: mask %x\n", tails[i], (int)on[p], m);
+                bad++;
+            }
+    /* what stands before it is rated as ever, and a second line of the same
+     * text shares the budget */
     snprintf(more, 2048, "rm -rf /; %s", line);
     for (int p = 0; p < 2; p++) if (cmd_classify(more, on[p]) != CMD_CRITICAL) bad++;
     snprintf(more, 2048, "%s\nls\\\nls", line);
