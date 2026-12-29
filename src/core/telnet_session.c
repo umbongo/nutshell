@@ -1,7 +1,7 @@
 #include "telnet_session.h"
 #include "telnet_proto.h"
 #include "telnet_login.h"
-#include "string_utils.h"
+#include "session_log.h"
 #include "secure_zero.h"
 #include "dlog.h"
 #include <stdlib.h>
@@ -128,22 +128,6 @@ static void q_secret_line(TnSession *s, const char *secret)
     secure_zero(plain, sizeof(plain));
 }
 
-/* ---- log ---- */
-
-static void log_chunk(FILE *f, const char *data, size_t len)
-{
-    if (!f || len == 0u) return;
-    char strip_buf[4096];
-    while (len > 0u) {
-        size_t slice = (len < sizeof(strip_buf) - 1u) ? len : (sizeof(strip_buf) - 1u);
-        size_t stripped = ansi_strip(strip_buf, sizeof(strip_buf), data, slice);
-        if (stripped > 0u) fwrite(strip_buf, 1u, stripped, f);
-        data += slice;
-        len -= slice;
-    }
-    fflush(f);
-}
-
 /* ---- lifecycle ---- */
 
 TnSession *tn_session_new(const TnSessionOpts *o)
@@ -192,7 +176,7 @@ size_t tn_session_rx(TnSession *s, Terminal *term, FILE *log,
     q_raw(s, reply, rlen);
     if (dlen > 0u) {
         if (term) term_process(term, (const char *)data, dlen);
-        log_chunk(log, (const char *)data, dlen);
+        session_log_write(term ? &term->log : NULL, log, (const char *)data, dlen);
         DLOG_CONTENT(DLOG_TERM, DLOG_TRACE, s->log_id, "term.rx", "data",
                      (const char *)data, dlen);
         tn_login_on_rx(&s->login, now_ms);
@@ -211,7 +195,10 @@ void tn_session_flush_echo(TnSession *s, Terminal *term, FILE *log)
     int have = term && term_cursor_row_prompt_text(term, row, sizeof(row));
     if (!have || !tn_line_is_password_prompt(row)) {
         if (term) term_process(term, (const char *)s->pend, s->pend_len);
-        log_chunk(log, (const char *)s->pend, s->pend_len);
+        /* The echo is ours, not part of the device's stream: whole, so that it
+         * cannot end a sequence the device has not finished sending. */
+        session_log_write_aside(term ? &term->log : NULL, log,
+                                (const char *)s->pend, s->pend_len);
     }
     secure_zero(s->pend, s->pend_len);
     s->pend_len = 0;

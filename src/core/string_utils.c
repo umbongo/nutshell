@@ -158,17 +158,26 @@ typedef enum {
     AS_OSC_ESC      /* saw ESC inside an OSC (potential ST: ESC \) */
 } AnsiState;
 
-size_t ansi_strip(char *dst, size_t dst_size,
-                  const char *src, size_t src_len)
+size_t ansi_strip_feed(AnsiStripper *st, char *dst, size_t dst_size,
+                       const char *src, size_t src_len)
 {
     if (!dst || dst_size == 0u) return 0u;
-    if (!src) { dst[0] = '\0'; return 0u; }
+    if (!st || !src) { dst[0] = '\0'; return 0u; }
 
-    AnsiState state = AS_NORMAL;
+    AnsiState state = (AnsiState)st->state;
     size_t out = 0u;
 
     for (size_t i = 0u; i < src_len; i++) {
         unsigned char c = (unsigned char)src[i];
+
+        if (state == AS_NORMAL) {
+            st->seq_len = 0u;
+        } else if (st->seq_len >= ANSI_SEQ_MAX) {
+            state = AS_NORMAL;            /* it never ended: give it up */
+            st->seq_len = 0u;
+        } else {
+            st->seq_len++;
+        }
 
         switch (state) {
         case AS_NORMAL:
@@ -217,6 +226,14 @@ size_t ansi_strip(char *dst, size_t dst_size,
         }
     }
 
+    st->state = (unsigned char)state;
     dst[out] = '\0';
     return out;
+}
+
+size_t ansi_strip(char *dst, size_t dst_size,
+                  const char *src, size_t src_len)
+{
+    AnsiStripper st = { 0, 0u };
+    return ansi_strip_feed(&st, dst, dst_size, src, src_len);
 }
