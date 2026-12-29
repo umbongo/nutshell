@@ -202,11 +202,14 @@ CmdSafetyLevel scan_db_cli_args(const char *base, size_t bl, const char *p,
 
 extern _Thread_local char sens_phrase[CMD_REASON_MAX];
 extern _Thread_local int sens_work_out;
+extern _Thread_local int class_work_out;    /* commands inside the line were left unrated */
 extern _Thread_local int sens_line_hands_on;
 
 void sens_note(const char *phrase);
 void sens_work_reset(size_t len);
 int sens_spend(size_t units);
+int class_spend(size_t units);
+size_t class_work_spent(size_t *limit);
 int sens_ci_eq(const char *a, size_t al, const char *lit);
 int sens_ci_prefix(const char *a, size_t al, const char *lit);
 int sens_name_is_secret(const char *n, size_t len);

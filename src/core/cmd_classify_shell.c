@@ -297,6 +297,13 @@ CmdSafetyLevel seg_substitution_level(const char *seg, size_t seg_len,
                                              char *reason, size_t reason_cap)
 {
     char reason_b[256];
+    /* Without an escape, a typographic quote or a here-document both readings
+     * are one, but for the "(...)" that only PowerShell runs. */
+    if (!memchr(seg, '\\', seg_len) && !memchr(seg, '`', seg_len) && !memchr(seg, '\xE2', seg_len) &&
+        !sens_has_ci(seg, seg_len, "<<"))
+        return seg_substitution_level_mode(seg, seg_len,
+                                           platform == CMD_PLATFORM_UNKNOWN ? QMODE_PWSH : QMODE_POSIX,
+                                           platform, mask_out, reason, reason_cap);
     unsigned mask_a = 0, mask_b = 0;
     CmdSafetyLevel a = seg_substitution_level_mode(seg, seg_len, QMODE_POSIX, platform,
                                                    &mask_a, reason, reason_cap);

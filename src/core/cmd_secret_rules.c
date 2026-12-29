@@ -290,10 +290,25 @@ static const char *const senders[] = {
     NULL
 };
 
+/* 0 when no spelling of the pattern's first word starts with the letter that w
+ * does: the matcher need not look. */
+static int may_start(const char *pattern, const NetWord *w)
+{
+    if (w->len == 0) return 1;
+    int c = tolower((unsigned char)w->s[0]);
+    if (pattern[0] != '{') return pattern[0] == '*' || tolower((unsigned char)pattern[0]) == c;
+    for (const char *a = pattern + 1; *a && *a != ' '; a++) {
+        if (*a == '*' || tolower((unsigned char)*a) == c) return 1;
+        while (*a && *a != '|' && *a != ' ') a++;
+        if (*a != '|') break;
+    }
+    return 0;
+}
+
 int cmd_secret_sender(const NetWord *words, size_t n)
 {
-    for (int i = 0; senders[i]; i++)
-        if (netrules_match(senders[i], words, n)) return 1;
+    for (int i = 0; n && senders[i]; i++)
+        if (may_start(senders[i], words) && netrules_match(senders[i], words, n)) return 1;
     return 0;
 }
 
@@ -474,9 +489,7 @@ int cmd_secret_named(const char *name, size_t len, int shown)
 
 static int first_word_is(const char *pattern, const NetWord *w)
 {
-    /* most patterns start with another letter: no copy for those */
-    if (pattern[0] != '{' && w->len && tolower((unsigned char)pattern[0]) != tolower((unsigned char)w->s[0]))
-        return 0;
+    if (!may_start(pattern, w)) return 0;
     char first[160];
     size_t n = strcspn(pattern, " ");
     if (n >= sizeof first) return 1;
@@ -505,7 +518,7 @@ int cmd_secret_sender_known(const char *word, size_t len)
 
 const char *cmd_secret_command_phrase(const NetWord *words, size_t n)
 {
-    for (int i = 0; command_rules[i].pattern; i++)
-        if (netrules_match(command_rules[i].pattern, words, n)) return command_rules[i].phrase;
+    for (int i = 0; n && command_rules[i].pattern; i++)
+        if (may_start(command_rules[i].pattern, words) && netrules_match(command_rules[i].pattern, words, n)) return command_rules[i].phrase;
     return NULL;
 }

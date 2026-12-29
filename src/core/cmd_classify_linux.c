@@ -89,6 +89,7 @@ CmdSafetyLevel classify_linux_segment(const char *seg, size_t seg_len,
 static CmdSafetyLevel classify_linux_within(const char *seg, size_t seg_len,
                                             char *reason_buf, size_t reason_buf_size)
 {
+    if (class_spend(240 + 2 * seg_len) && seg_nest > 0) return CMD_SENSITIVE;
     if (seg_nest >= SEG_NEST_LIMIT) {
         if (reason_buf && reason_buf_size > 0)
             snprintf(reason_buf, reason_buf_size, "wrappers nested too deeply to classify");

@@ -179,6 +179,7 @@ static CmdSafetyLevel classify_pass(const char *command, CmdPlatform platform,
         if (!is_pipe_target) pipeline = seg_start;
 
         CmdSafetyLevel seg_level;
+        (void)class_spend(80 + seg_len);
         TokSpan outer_span = tok_span_set(seg_start, seg_len);
 
         seg_inner_mask = 0;
@@ -503,8 +504,12 @@ CmdSafetyLevel classify_core(const char *command, CmdPlatform platform,
 {
     CmdSafetyLevel level;
     if (reason_buf && reason_buf_size > 0) reason_buf[0] = '\0';
-    if (sens_core_depth++ == 0) {   /* a top-level call: a fresh work budget */
-        sens_work_reset(command ? strlen(command) : 0);
+    if (sens_core_depth > 0 && class_spend(80)) {
+        if (mask_out) *mask_out = CMD_MASK_OF(CMD_SENSITIVE);
+        reason_finalize(command, CMD_SENSITIVE, reason_buf, reason_buf_size);
+        return CMD_SENSITIVE;
+    }
+    if (sens_core_depth++ == 0) {   /* a top-level call */
         sens_in_subst = 0;
         sens_top_line = command ? command : "";
         sens_line_hands_on = command && sens_line_can_hand_on(command, strlen(command));
@@ -538,6 +543,12 @@ static unsigned classify_mask_one(const char *command, CmdPlatform platform,
         level = CMD_WRITE;
         mask |= CMD_MASK_OF(CMD_WRITE);
         if (class_reason && class_cap > 0) snprintf(class_reason, class_cap, "%s", flow);
+    }
+    if (class_work_out && level < CMD_WRITE) {
+        level = CMD_WRITE;
+        mask |= CMD_MASK_OF(CMD_WRITE);
+        if (class_reason && class_cap > 0)
+            snprintf(class_reason, class_cap, "too many commands inside each other to rate each");
     }
     if (sens_net_any || sens_net_unread || sens_work_out) {
         /* Name the share as well, or a card that asks under Auto-approve
@@ -593,6 +604,7 @@ static unsigned classify_mask_top(const char *command, CmdPlatform platform,
                                   CmdSafetyLevel *level_out)
 {
     CmdSafetyLevel level = CMD_READ;
+    sens_work_reset(command ? strlen(command) : 0);     /* one budget for every spelling */
     unsigned mask = classify_mask_one(command, platform, why, class_reason, class_cap, &level);
     if (command && (platform == CMD_PLATFORM_LINUX || platform == CMD_PLATFORM_UNKNOWN)) {
         char *spelled = shell_respelled(command, platform == CMD_PLATFORM_UNKNOWN);

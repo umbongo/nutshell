@@ -189,7 +189,7 @@ static int flow_dotnet(const char *ts, size_t tl)
 void sens_flow_unread(const char *s, size_t n)
 {
     size_t i = 0;
-    if (flow_found & FLOW_SEND) return;
+    if ((flow_found & FLOW_SEND) || class_spend(n)) return;
     for (int words = 0; i < n; words++) {
         while (i < n && !isalnum((unsigned char)s[i])) i++;
         size_t at = i;
@@ -246,6 +246,7 @@ static void flow_command(Flow *f, const char *ts, size_t tl)
 /* ----- How the commands further into the line rate ----- */
 
 #define FLOW_RATE_LIMIT (64u * 1024u)  /* bytes rated for one command line */
+#define FLOW_STRIDE 64                  /* bytes a search reads between two looks at the budget */
 #define FLOW_SEEK 16                    /* words tried behind one unknown wrapper */
 
 /* The rating counts only above SENSITIVE: a construct is that already. */
@@ -263,7 +264,7 @@ static void flow_rate(Flow *f, CmdSafetyLevel level, unsigned mask, const char *
  * built to have this many commands is not an everyday one. */
 static int flow_unrated(Flow *f, const char *s, size_t n)
 {
-    if (!f->r || s < f->quiet_to || n == 0) return 1;
+    if (!f->r || s < f->quiet_to || n == 0 || class_work_out) return 1;
     flow_rated += n;
     if (flow_rated <= FLOW_RATE_LIMIT) return 0;
     flow_rate(f, CMD_WRITE, 0, "too many commands on one line to rate each");
@@ -276,8 +277,9 @@ static const char *flow_command_end(const char *p, const char *end)
     QuoteScan qs;
     int parens = 0, braces = 0;
     quote_scan_init(&qs, tok_mode);
-    while (p < end) {
+    for (const char *s = p; p < end;) {
         const char *here = p;
+        if ((size_t)(p - s) >= FLOW_STRIDE) { s = p; if (class_spend(FLOW_STRIDE / 8)) return p; }
         if (!quote_step(&qs, &p, end)) continue;
         char c = *here;
         const char *op = c == '<' || c == '>' || c == '&' ? redirect_op_end(here, end) : NULL;
@@ -754,7 +756,7 @@ static void flow_word(Flow *f, const char *ts, size_t tl)
         "-exec", "-execdir", "-ok", "-okdir", "--exec", "--exec-batch", NULL
     };
     int quoted = memchr(ts, '\'', tl) || memchr(ts, '"', tl) || memchr(ts, '\\', tl);
-    if (f->stop) return;
+    if (f->stop || class_spend(80 + tl)) return;
     if (f->remote == 1) { flow_ssh_word(f, ts, tl); return; }
     if (f->skip) { f->skip = 0; return; }
 
@@ -914,6 +916,7 @@ static void flow_walk(Flow *f)
     int doc = 0;                        /* 1 it names the end of a here-document */
     const char *doc_word = NULL;
     size_t doc_len = 0;
+    if (class_spend(80 + (size_t)(f->end - f->s))) return;
     quote_scan_init(&qs, tok_mode);
     flow_new_command(f);
     for (;;) {

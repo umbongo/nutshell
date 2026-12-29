@@ -41,32 +41,37 @@ void sens_note(const char *phrase)
 }
 
 /* ----- The work budget of one top-level classification -----
- * Brace alternatives, readings, glob components and nested substitutions
- * multiply: a hostile line under the 1,024-byte cap once took seconds. Every
- * scan below spends from one budget per top-level call, in units of about one
- * character comparison (a glob-matcher step, a byte copied or examined, a
- * name rule tried). When it runs out the scan stops and the line is marked
- * (fail closed): the rules could not finish reading it. Everyday commands
- * spend a few thousand units and long ones under 50,000 (the busiest of an
- * 8,500-line corpus, 42,000). A line that uses the budget up takes about
- * 1.5 ms at -O2 for the reviews' brace and glob inputs and about 20 ms for
- * the slowest known (deeply nested substitutions), inside the 50 ms bound, so
- * a batch of hostile commands cannot freeze the window. A
- * long plain line costs about two units a byte, so the limit grows by
- * SENS_WORK_PER_BYTE for each byte of the command: the time stays linear in
- * its length, and a long harmless line (a pasted history entry) is read in
- * full rather than marked. */
+ * Brace alternatives, readings, glob components, nested substitutions and the
+ * commands of a loop or a group multiply: a hostile line under the 1,024-byte
+ * cap once took seconds. The whole classification spends from one budget per
+ * top-level call, whatever the number of its passes and spellings:
+ *  - the secret-read scans in units of about one character comparison (a
+ *    glob-matcher step, a byte copied or examined, a name rule tried). At
+ *    SENS_WORK_MAX they stop and the line is marked: the rules could not
+ *    finish reading it;
+ *  - class_spend(), for each pass, command and walk, in the same units by the
+ *    time it takes. It may go on for half as much again. Then what is nested is no
+ *    longer rated and the line is marked, a WRITE at least; the commands of
+ *    the line itself are still rated one by one, so nothing found is lost.
+ * Everyday commands spend a few thousand units; the busiest of a corpus of
+ * 7,300 lines, several commands run together, 92,000. A line that uses up the
+ * whole budget takes about 20 ms at -O2, so a batch of hostile commands cannot
+ * freeze the window.
+ * The limit grows by SENS_WORK_PER_BYTE for each byte of the command: the time
+ * stays linear in its length, and a long harmless line (a pasted history
+ * entry) is read in full rather than marked. */
 #define SENS_WORK_MAX ((size_t)250000)
-#define SENS_WORK_PER_BYTE ((size_t)8)
+#define SENS_WORK_PER_BYTE ((size_t)32)
 static _Thread_local size_t sens_work = 0;
 static _Thread_local size_t sens_work_limit = SENS_WORK_MAX;
 _Thread_local int sens_work_out = 0;
+_Thread_local int class_work_out = 0;
 
 /* A fresh budget for a top-level call on a command of `len` bytes. */
 void sens_work_reset(size_t len)
 {
     sens_work = 0;
-    sens_work_out = 0;
+    sens_work_out = class_work_out = 0;
     sens_work_limit = len < ((size_t)-1 - SENS_WORK_MAX) / SENS_WORK_PER_BYTE
                           ? SENS_WORK_MAX + len * SENS_WORK_PER_BYTE
                           : (size_t)-1;
@@ -76,13 +81,31 @@ void sens_work_reset(size_t len)
 int sens_spend(size_t units)
 {
     if (sens_work_out) return 1;
-    if (units > sens_work_limit - sens_work) {
+    if (sens_work > sens_work_limit || units > sens_work_limit - sens_work) {
         sens_work_out = 1;
         sens_note(SENS_COMPLEX);
         return 1;
     }
     sens_work += units;
     return 0;
+}
+
+/* The same for the rating of a command, which may go on for half as much again. */
+int class_spend(size_t units)
+{
+    if (class_work_out) return 1;
+    sens_work += units;
+    if (sens_work <= sens_work_limit || sens_work - sens_work_limit <= sens_work_limit / 2) return 0;
+    class_work_out = sens_work_out = 1;
+    sens_note(SENS_COMPLEX);
+    return 1;
+}
+
+/* What the last top-level call spent, and the most it could have: for the tests. */
+size_t class_work_spent(size_t *limit)
+{
+    if (limit) *limit = sens_work_limit + sens_work_limit / 2;
+    return sens_work;
 }
 
 int sens_ci_eq(const char *a, size_t al, const char *lit)

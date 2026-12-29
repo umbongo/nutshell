@@ -59,3 +59,84 @@ int test_cmd_classify_review_redirect_is_not_a_separator(void) {
     EXACTLY(reads, CMD_READ);
     TEST_END();
 }
+
+static char *repeat(char *out, size_t cap, const char *head, const char *unit, int n, const char *tail)
+{
+    size_t o = (size_t)snprintf(out, cap, "%s", head);
+    while (n-- > 0 && o < cap) o += (size_t)snprintf(out + o, cap - o, "%s", unit);
+    if (o < cap) snprintf(out + o, cap - o, "%s", tail);
+    return out;
+}
+
+/* Lines under the 1,024-byte cap whose commands inside each other multiply.
+ * What bounds the time is the work counted, so that is what is measured: no
+ * line spends much more than its budget, one that runs out is never read as
+ * harmless, and what the line runs itself is still found. */
+int test_cmd_classify_review_work_is_bounded(void) {
+    TEST_BEGIN();
+    static const struct { const char *head, *unit; int n; const char *tail; } slow[] = {
+        { "echo $(a $(a $(a $(a \"`", "find . -exec sh -c 'ls' \\; ", 32, "`\"))))" },
+        { "", "sed 's/a/b/' (", 70, "" },
+        { "", "xargs parallel x=$(", 50, "" },
+        { "", "env powershell -c \"<<E<(", 40, "" },
+        { "@(a|b)", "mysql -e \"select 1\" $(cat .env)>(\xE2\x80\x98", 24, "" },
+        { "", "ls; (\n", 160, "" },
+    };
+    static const char *const busy[] = {
+        "for f in *.log; do echo \"== $f\"; grep -c error \"$f\"; tail -n 5 \"$f\" | sed 's/^/  /'; done",
+        "echo \"$(date): $(uptime | awk '{print $3}') $(df -h / | tail -1 | awk '{print $5}') $(free -m | grep Mem)\"",
+        "for i in $(seq 1 10); do for j in a b c; do echo \"$(hostname)-$(date +%s)-$i-$j\"; done; done",
+        "cat a.txt | grep x | sort | uniq -c | sort -rn | head -20 | awk '{print $2}' | tee b.txt | wc -l",
+        "ssh h \"cd /srv && ls -la && for d in *; do echo $d; du -sh $d; done\"",
+        "Get-ChildItem -Recurse | ? { $_.Length -gt 1MB } | % { \"$($_.Name) $($_.Length / 1MB)\" } | Sort-Object",
+        "if [ -f /etc/os-release ]; then . /etc/os-release; echo \"$NAME $VERSION\"; else uname -a; fi",
+    };
+    static const CmdPlatform on[] = { CMD_PLATFORM_LINUX, CMD_PLATFORM_UNKNOWN };
+    char *line = (char *)malloc(2048), *more = (char *)malloc(2048);
+    size_t spent, limit;
+    ASSERT_NOT_NULL(line);
+    ASSERT_NOT_NULL(more);
+    int bad = 0, ran_out = 0;
+    for (size_t i = 0; i < COUNT(slow); i++) {
+        repeat(line, 2048, slow[i].head, slow[i].unit, slow[i].n, slow[i].tail);
+        for (int p = 0; p < 2; p++) {
+            unsigned m = cmd_classify_mask(line, on[p]);
+            spent = class_work_spent(&limit);
+            int out = spent > limit;
+            ran_out += out;
+            if (spent > limit + limit / 10 ||
+                (out && ((m & CMD_MASK_OF(CMD_READ)) || !(m & CMD_MASK_ASKS) || !(m & CMD_MASK_SECRETS)))) {
+                printf("  slow line %d platform %d: %u of %u units, mask %x\n", (int)i, (int)on[p],
+                       (unsigned)spent, (unsigned)limit, m);
+                bad++;
+            }
+        }
+    }
+    /* what stands beside it is rated as ever, and a second line of the same
+     * text shares the budget */
+    repeat(line, 2048, slow[0].head, slow[0].unit, slow[0].n, slow[0].tail);
+    snprintf(more, 2048, "%s; rm -rf /", line);
+    for (int p = 0; p < 2; p++) if (cmd_classify(more, on[p]) != CMD_CRITICAL) bad++;
+    snprintf(more, 2048, "rm -rf /; %s", line);
+    for (int p = 0; p < 2; p++) if (cmd_classify(more, on[p]) != CMD_CRITICAL) bad++;
+    snprintf(more, 2048, "%s\nls\\\nls", line);
+    for (int p = 0; p < 2; p++) {
+        (void)cmd_classify(more, on[p]);
+        spent = class_work_spent(&limit);
+        if (spent > limit + limit / 10) bad++;
+    }
+    /* and an everyday line is nowhere near */
+    for (size_t i = 0; i < COUNT(busy); i++)
+        for (int p = 0; p < 2; p++) {
+            (void)cmd_classify(busy[i], on[p]);
+            spent = class_work_spent(&limit);
+            if (spent <= limit / 4) continue;
+            printf("  [%s] platform %d: %u of %u units\n", busy[i], (int)on[p], (unsigned)spent, (unsigned)limit);
+            bad++;
+        }
+    free(line);
+    free(more);
+    ASSERT_EQ(bad, 0);
+    ASSERT_TRUE(ran_out > 0);
+    TEST_END();
+}
