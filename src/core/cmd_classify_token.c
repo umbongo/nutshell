@@ -243,8 +243,9 @@ int quoting_agrees(const char *command, int blanks)
  * of the command, and scan_redirects() judges it separately. */
 
 /* If p starts a redirection operator, returns the first character after the
- * operator; else NULL. */
-static const char *redirect_op_end(const char *p, const char *end)
+ * operator; else NULL. The segment splitter steps over an operator with this
+ * too, so that both agree on where a command ends. */
+const char *redirect_op_end(const char *p, const char *end)
 {
     const char *r = p;
     if (r + 1 < end && *r == '&' && r[1] == '>') {
@@ -284,9 +285,35 @@ static const char *word_end(const char *p, const char *end)
     return end;
 }
 
+/* The segment being rated. A token read from inside it ends with it, whatever
+ * follows in the line. */
+static _Thread_local uintptr_t span_from, span_to;
+
+TokSpan tok_span_set(const char *seg, size_t len)
+{
+    TokSpan was = { span_from, span_to };
+    span_from = (uintptr_t)seg;
+    span_to = span_from + len;
+    return was;
+}
+
+void tok_span_restore(TokSpan was)
+{
+    span_from = was.from;
+    span_to = was.to;
+}
+
+/* Where the text at p ends: with the segment, or, in a copy a rule made, with
+ * the string. */
+static const char *tok_limit(const char *p)
+{
+    uintptr_t at = (uintptr_t)p;
+    return at >= span_from && at <= span_to ? p + (span_to - at) : p + strlen(p);
+}
+
 int next_token(const char **p, const char **start, size_t *len)
 {
-    return next_token_to(p, *p + strlen(*p), start, len);
+    return next_token_to(p, tok_limit(*p), start, len);
 }
 
 /* next_token() for a caller that reads a whole line and knows where the

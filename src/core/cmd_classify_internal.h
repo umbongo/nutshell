@@ -42,6 +42,11 @@ void quote_scan_init(QuoteScan *qs, QuoteMode mode);
 int quote_step(QuoteScan *qs, const char **pp, const char *end);
 int is_shell_meta(char c);
 int quoting_agrees(const char *command, int blanks);
+/* Limits next_token() to seg..seg+len until tok_span_restore(). */
+typedef struct { uintptr_t from, to; } TokSpan;
+TokSpan tok_span_set(const char *seg, size_t len);
+void tok_span_restore(TokSpan was);
+const char *redirect_op_end(const char *p, const char *end);
 int next_token(const char **p, const char **start, size_t *len);
 int next_token_to(const char **p, const char *end, const char **start, size_t *len);
 int tok_is_obscured_flag(const char *tok, size_t len);

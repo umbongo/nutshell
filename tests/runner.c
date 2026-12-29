@@ -800,7 +800,10 @@ int test_cmd_classify_sudo_value_past_the_segment(void);
 /* test_cmd_classify_floors.c */
 int test_cmd_classify_read_keeps_the_floors(void);
 int test_cmd_classify_device_read_keeps_the_floors(void);
-int test_cmd_classify_pipe_and_kill_forms(void);
+
+/* test_cmd_classify_review.c */
+int test_cmd_classify_review_redirect_is_not_a_separator(void);
+/*END*/int test_cmd_classify_pipe_and_kill_forms(void);
 int test_secret_sent_by_a_sender_further_on(void);
 int test_secret_file_loaded_into_a_variable(void);
 int test_secret_names_and_public_files_are_plain_reads(void);
@@ -7286,7 +7289,8 @@ int main(void) {
     failed += test_cmd_classify_sudo_value_past_the_segment();
     failed += test_cmd_classify_read_keeps_the_floors();
     failed += test_cmd_classify_device_read_keeps_the_floors();
-    failed += test_cmd_classify_pipe_and_kill_forms();
+    failed += test_cmd_classify_review_redirect_is_not_a_separator();
+/*END2*/    failed += test_cmd_classify_pipe_and_kill_forms();
     failed += test_secret_sent_by_a_sender_further_on();
     failed += test_secret_file_loaded_into_a_variable();
     failed += test_secret_names_and_public_files_are_plain_reads();

@@ -128,7 +128,8 @@ static CmdSafetyLevel classify_pass(const char *command, CmdPlatform platform,
     tok_mode = mode;
     /* The command rules of the secret-read check belong to the Linux
      * reading of a line: LINUX, and UNKNOWN (auto, local PowerShell, cmd). */
-    sens_cmd_rules = (platform == CMD_PLATFORM_LINUX || platform == CMD_PLATFORM_UNKNOWN);
+    int linux_like = platform == CMD_PLATFORM_LINUX || platform == CMD_PLATFORM_UNKNOWN;
+    sens_cmd_rules = linux_like;
     sens_caret_ruleset = (platform == CMD_PLATFORM_UNKNOWN);
 
     while (*p) {
@@ -136,6 +137,7 @@ static CmdSafetyLevel classify_pass(const char *command, CmdPlatform platform,
         if (!*p) break;
 
         const char *seg_start = p;
+        const char *amp = NULL;                    /* an "&>" */
         while (*p) {
             const char *here = p;
             /* Quoted or escaped characters never split; quote_step has
@@ -148,27 +150,28 @@ static CmdSafetyLevel classify_pass(const char *command, CmdPlatform platform,
                  * So does an unresolved platform, which is Linux plus an
                  * overlay: without the split, everything after the first
                  * '|' went unclassified ("cat x | sh" came out READ). */
-                if (*p == '|' && (platform == CMD_PLATFORM_LINUX ||
-                                  platform == CMD_PLATFORM_UNKNOWN)) break;
+                if (*p == '|' && linux_like) break;
+                /* The '|' and '&' of a redirect (">|", "<&0", "2>&1",
+                 * "&>/dev/null") never split. */
+                const char *op = linux_like && (*p == '<' || *p == '>' || *p == '&')
+                                     ? redirect_op_end(p, cmd_end) : NULL;
+                if (op) {
+                    if (*p == '&') amp = p;
+                    p = op;
+                    continue;
+                }
                 if (*p == ';') break;
                 if (*p == '&' && *(p+1) == '&') break;
                 /* A lone '&' -- the background operator, and PowerShell's
                  * call operator, as in "& Remove-Item ..." -- is also a
-                 * separator on Linux and an unresolved platform, but
-                 * never when it's part of a redirect (">&2",
-                 * "&>/dev/null", "2>&1"): those never split. Before this,
-                 * next_token() treated a bare '&' as end-of-input, so an
-                 * unsplit segment starting with '&' never reached a first
+                 * separator on Linux and an unresolved platform. Before
+                 * this, next_token() treated a bare '&' as end-of-input, so
+                 * an unsplit segment starting with '&' never reached a first
                  * token and classified READ: a call-operator launch of
                  * evil.exe, and a background "cat x" ahead of a
                  * destructive "rm -rf", both did (classifier holes v1.2.9
                  * audit). */
-                if (*p == '&' &&
-                    (platform == CMD_PLATFORM_LINUX ||
-                     platform == CMD_PLATFORM_UNKNOWN) &&
-                    *(p + 1) != '>' &&
-                    !(p > command && *(p - 1) == '>'))
-                    break;
+                if (*p == '&' && linux_like) break;
             }
             p++;
         }
@@ -176,6 +179,7 @@ static CmdSafetyLevel classify_pass(const char *command, CmdPlatform platform,
         if (!is_pipe_target) pipeline = seg_start;
 
         CmdSafetyLevel seg_level;
+        TokSpan outer_span = tok_span_set(seg_start, seg_len);
 
         seg_inner_mask = 0;
         seg_piped_in = outer_piped || is_pipe_target;
@@ -321,9 +325,24 @@ static CmdSafetyLevel classify_pass(const char *command, CmdPlatform platform,
         }
         if (in_construct && open_groups > construct_base) in_construct = 2;
         else if (in_construct == 2 && open_groups <= construct_base) in_construct = 0;
-        /* "| & bash" and "| <&0 bash": the '&' splits, the pipe goes on */
+        /* "| & bash": the '&' splits, the pipe goes on */
         size_t filled = seg_len;
-        while (filled > 0 && strchr(" \t<0123456789", seg_start[filled - 1])) filled--;
+        while (filled > 0 && strchr(" \t", seg_start[filled - 1])) filled--;
+
+        /* dash and cmd.exe read "ls &>f reboot" as "ls &" and ">f reboot" */
+        if (amp) {
+            const char *after = amp + 1, *ts;
+            size_t tl, n = (size_t)(p - after);
+            if (next_token_to(&after, p, &ts, &tl) && ts[0] != '-') {
+                char amp_why[256] = "";
+                CmdSafetyLevel ran = classify_linux_segment(amp + 1, n, amp_why, sizeof amp_why);
+                if (ran > seg_level) {
+                    seg_level = ran;
+                    if (worst == CMD_READ && reason_buf && reason_buf_size > 0)
+                        snprintf(reason_buf, reason_buf_size, "%s", amp_why);
+                }
+            }
+        }
 
         /* What an inner command line (sh -c, eval, watch, xargs) ran adds its
          * whole mask to the segment's. */
@@ -362,6 +381,7 @@ static CmdSafetyLevel classify_pass(const char *command, CmdPlatform platform,
          * < .env". */
         line_sends |= sends;
 
+        tok_span_restore(outer_span);
         if (seg_level > worst) worst = seg_level;
         mask |= CMD_MASK_OF(seg_level) | wrapper_mask;
         /* No early-out on CRITICAL: every remaining segment still has

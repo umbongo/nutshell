@@ -275,19 +275,20 @@ static const char *flow_command_end(const char *p, const char *end)
 {
     QuoteScan qs;
     int parens = 0, braces = 0;
-    const char *s = p;
     quote_scan_init(&qs, tok_mode);
     while (p < end) {
         const char *here = p;
         if (!quote_step(&qs, &p, end)) continue;
         char c = *here;
-        if (c == '(') parens++;
+        const char *op = c == '<' || c == '>' || c == '&' ? redirect_op_end(here, end) : NULL;
+        if (op) p = op;                            /* the '|' of ">|" ends nothing */
+        else if (c == '(') parens++;
         else if (c == ')' && parens-- == 0) return here;
         else if (c == '{') braces++;
         else if (c == '}' && braces-- == 0) return here;
         else if (parens || braces) continue;
         else if (c == ';' || c == '|' || c == '\n') return here;
-        else if (c == '&' && !(here > s && strchr("<>", here[-1])) && !(p < end && *p == '>')) return here;
+        else if (c == '&') return here;
     }
     return end;
 }

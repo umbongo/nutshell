@@ -289,12 +289,9 @@ static const char *pipe_skip_redirects(const char *p, const char *end)
 {
     for (;;) {
         while (p < end && strchr(" \t({", *p)) p++;       /* "(", and "( (" */
-        const char *q = p, *ts;
+        const char *q = redirect_op_end(p, end), *ts;
         size_t tl;
-        while (q < end && isdigit((unsigned char)*q)) q++;
-        if (q < end && *q == '&' && q + 1 < end && q[1] == '>') q++;
-        if (q >= end || (*q != '<' && *q != '>') || (q + 1 < end && q[1] == '(')) return p;
-        while (q < end && strchr("<>&", *q)) q++;
+        if (!q || (q < end && *q == '(')) return p;
         (void)pipe_next(&q, end, &ts, &tl);
         p = q;
     }
@@ -444,8 +441,6 @@ CmdSafetyLevel scan_pipe_target(const char *seg, const char *end, int construct)
 {
     const char *before = seg - 1;                  /* the pipe is before seg: this stops */
     while (*before == ' ' || *before == '\t') before--;
-    if (*before == '&')                            /* "| <&0 bash" is split at its '&' */
-        while (seg < end && (isdigit((unsigned char)*seg) || *seg == '-')) seg++;
     /* "curl x |" and the shell on the next line, a comment between them */
     for (const char *s = seg; s < end && strchr(" \t\r\n#", *s); s++) {
         if (*s == '#' && !(s = memchr(s, '\n', (size_t)(end - s)))) break;

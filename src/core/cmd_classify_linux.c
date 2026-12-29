@@ -74,8 +74,20 @@ static __attribute__((noinline)) int classify_quoted_first_word(
     return 1;
 }
 
+static CmdSafetyLevel classify_linux_within(const char *seg, size_t seg_len,
+                                            char *reason_buf, size_t reason_buf_size);
+
 CmdSafetyLevel classify_linux_segment(const char *seg, size_t seg_len,
                                               char *reason_buf, size_t reason_buf_size)
+{
+    TokSpan was = tok_span_set(seg, seg_len);
+    CmdSafetyLevel level = classify_linux_within(seg, seg_len, reason_buf, reason_buf_size);
+    tok_span_restore(was);
+    return level;
+}
+
+static CmdSafetyLevel classify_linux_within(const char *seg, size_t seg_len,
+                                            char *reason_buf, size_t reason_buf_size)
 {
     if (seg_nest >= SEG_NEST_LIMIT) {
         if (reason_buf && reason_buf_size > 0)
