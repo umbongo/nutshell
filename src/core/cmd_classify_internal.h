@@ -70,9 +70,106 @@ int classify_line_wrapper(const char *base, size_t bl, const char *p,
                           const char *seg_end, CmdSafetyLevel *lvl,
                           char *reason, size_t cap);
 
-/* ----- cmd_classify.c: the Linux command tables and the flag lists of the READ commands ----- */
+/* ----- cmd_classify_args.c: checks on the arguments of a Linux command ----- */
+
+typedef struct {
+    const char *name;   /* "--name" */
+    int val;            /* LV_NONE, LV_OPT (only as "=value"), LV_REQ */
+} LongOpt;
+
+enum { LV_NONE = 0, LV_OPT = 1, LV_REQ = 2 };
+
+typedef struct {
+    const char *short_noval;   /* letters that take no value */
+    const char *short_val;     /* letters whose value is the rest of the word or the next word */
+    const char *short_optval;  /* letters whose optional value is the rest of the word */
+    const char *short_write;   /* letters known to write: WRITE */
+    int short_digits;          /* "-5" (a count) is allowed */
+    const LongOpt *longs;      /* allowed long options, {NULL,0}-terminated */
+    const char *const *long_write; /* long options known to write: exact or abbreviated -> WRITE */
+    int long_no_separate;      /* LV_REQ values only as "--name=value" (git's revision options) */
+} FlagSpec;
+
+int flag_word(const FlagSpec *fs, const char *ts, size_t tl, const char **scan,
+              CmdSafetyLevel *level, int *operands_only);
+CmdSafetyLevel flag_scan(const FlagSpec *fs, const char *p, int *operands);
+int sed_is_safe_long_flag(const char *tok, size_t len);
+CmdSafetyLevel sed_script_level(const char *s);
+int curl_value_is_devnull_or_dash(const char *v, size_t vlen);
+int curl_method_is_safe(const char *v, size_t vlen);
+int find_primary_is_allowed(const char *tok, size_t len, int *takes_value);
+int is_wrapper_cmd(const char *tok, size_t len);
+int env_var_is_benign(const char *name, size_t len);
+size_t assign_name_len(const char *ts, size_t tl);
+const char *assign_in_word(const char *ts, size_t tl, size_t *nl, int plain);
+int assign_in_text(const char *t0, size_t n, char *name, size_t cap);
+int printf_word_opaque(const char *ts, size_t tl, int name);
+int printf_word_is_format(const char *ts, size_t tl);
+int printf_format_may_set(const char *ts, size_t tl);
+size_t strip_line_continuations(const char *ts, size_t tl, char *out, size_t out_cap);
+int wrapper_flag(const char *w, size_t wl, const char *ts, size_t tl,
+                 int *takes, CmdSafetyLevel *lvl);
+
+/* ----- cmd_classify_tables.c: the Linux command tables and the flag lists of the READ commands ----- */
+
+/* Subcommand-sensitive: cmd + subcommand -> level */
+typedef struct {
+    const char *cmd;
+    const char *subcmd;
+    CmdSafetyLevel level;
+} SubcmdRule;
+
+/* ip subcommand + action rules (3-token sensitivity) */
+typedef struct {
+    const char *cmd;
+    const char *sub1;
+    const char *sub2;
+    CmdSafetyLevel level;
+} ThreeTokenRule;
+
+typedef struct {
+    const char *cmd;
+    const FlagSpec *spec;
+    int operands;   /* 0: any operand is fine; 1: any operand is WRITE */
+} ReadCmdSpec;
 
 extern const char *linux_critical_cmds[];
+extern const char *linux_critical_prefixes[];
+extern const char *linux_write_cmds[];
+extern const char *pkg_mgr_cmds[];
+extern const char *pkg_mgr_dry_run_flags[];
+extern const SubcmdRule linux_subcmd_rules[];
+extern const ThreeTokenRule linux_3token_rules[];
+extern const char *kill_critical_flags[];
+extern const char *linux_read_cmds[];
+extern const FlagSpec sort_spec;
+extern const FlagSpec uniq_spec;
+extern const FlagSpec less_spec;
+extern const FlagSpec date_spec;
+extern const FlagSpec route_spec;
+extern const FlagSpec git_log_spec;
+extern const FlagSpec git_status_spec;
+extern const FlagSpec git_branch_spec;
+extern const FlagSpec git_rev_parse_spec;
+extern const FlagSpec git_ls_files_spec;
+extern const FlagSpec git_blame_spec;
+extern const ReadCmdSpec read_cmd_specs[];
+
+/* ----- cmd_classify_db.c: the database CLIs ----- */
+
+extern _Thread_local int seg_piped_in;
+
+int is_db_cli(const char *tok, size_t len);
+CmdSafetyLevel scan_db_cli_args(const char *base, size_t bl, const char *p,
+                                const char *end, const char **why);
+
+/* ----- cmd_classify.c: sensitive reads: the phrase, the work budget, path and variable rules ----- */
+
+void sens_note(const char *phrase);
+
+/* ----- cmd_classify.c: what a shell makes of a word: ANSI-C text, braces, extglob, expansions ----- */
+
+int sens_has_brace_list(const char *w, size_t n);
 
 /* ----- cmd_classify.c: the top level ----- */
 
