@@ -28,26 +28,22 @@ int tok_is_iex_or_invoke_expression(const char *tok, size_t len)
 }
 
 /* The interpreters CRITICAL as a pipe target: "curl ... | <this>" runs
- * whatever was downloaded. Shells and scripting languages are matched
- * case-sensitively (their names are case-sensitive on the platforms that ship
- * them), a version after the name allowed ("python3.12"); pwsh, powershell and
- * cmd are matched case-insensitively, like iex/Invoke-Expression above, because
- * PowerShell and cmd.exe both ignore case. */
+ * whatever was downloaded. A version may follow the name ("python3.12"). The
+ * case is ignored, as Windows and macOS do. */
 static const char *const pipe_interpreters[] = {
     "sh", "bash", "zsh", "dash", "ksh", "fish", "busybox", "ash", "mksh", "csh", "tcsh", "rbash",
     "python", "perl", "ruby", "node", "nodejs", "php", "lua", "tclsh", "deno", "bun", "pythonw",
-    "pypy", "ipython", "irb", "wish", "expect", "osascript", "Rscript", "ghci", "guile", NULL
+    "pypy", "ipython", "irb", "wish", "expect", "osascript", "rscript", "ghci", "guile",
+    "pwsh", "powershell", "cmd", "py", NULL
 };
-static const char *const pipe_interpreters_ci[] = { "pwsh", "powershell", "cmd", "py", NULL };
 
 static int is_critical_pipe_interpreter(const char *base, size_t len)
 {
     size_t name = len;
     while (name > 0 && (isdigit((unsigned char)base[name - 1]) || base[name - 1] == '.')) name--;
-    if (tok_in_list(base, len, pipe_interpreters) || tok_in_list(base, name, pipe_interpreters))
-        return 1;
-    for (int i = 0; pipe_interpreters_ci[i]; i++)
-        if (tok_eq_ci(base, len, pipe_interpreters_ci[i])) return 1;
+    for (int i = 0; pipe_interpreters[i]; i++)
+        if (tok_eq_ci(base, len, pipe_interpreters[i]) || tok_eq_ci(base, name, pipe_interpreters[i]))
+            return 1;
     return tok_is_iex_or_invoke_expression(base, len);
 }
 

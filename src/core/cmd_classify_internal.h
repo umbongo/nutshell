@@ -78,6 +78,10 @@ CmdSafetyLevel xargs_pipe_level(const char *p);
 int pipe_opens_construct(const char *seg, const char *end);
 CmdSafetyLevel scan_pipe_target(const char *seg, const char *end, int construct);
 
+/* ----- cmd_classify_forms.c: forms of a reading command that write or run something ----- */
+
+CmdSafetyLevel classify_forms(const char *seg, size_t seg_len, char *why, size_t cap);
+
 /* ----- cmd_classify_args.c: checks on the arguments of a Linux command ----- */
 
 typedef struct {

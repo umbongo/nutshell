@@ -94,6 +94,12 @@ CmdSafetyLevel classify_linux_segment(const char *seg, size_t seg_len,
         return res;
     }
     res = classify_linux_segment_raw(seg, seg_len, reason_buf, reason_buf_size);
+    char form_why[128] = "";
+    CmdSafetyLevel form = classify_forms(seg, seg_len, form_why, sizeof form_why);
+    if (form > res) {
+        res = form;
+        if (reason_buf && reason_buf_size > 0) snprintf(reason_buf, reason_buf_size, "%s", form_why);
+    }
     seg_nest--;
     return res;
 }
