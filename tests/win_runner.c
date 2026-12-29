@@ -84,6 +84,9 @@ int test_private_file_missing_folder_reads_as_before(void);
 int test_private_file_without_acls_still_logs(void);
 int test_private_file_folders(void);
 int test_private_file_debug_log_platform(void);
+int test_private_file_on_a_server_that_does_not_know_the_user(void);
+int test_private_file_refused_log_is_left_alone(void);
+int test_private_file_folder_on_such_a_server_is_usable(void);
 
 /* test_renderer_wide_win.c */
 int test_renderer_pair_draws_one_glyph_win(void);
@@ -1092,6 +1095,9 @@ int main(int argc, char **argv)
     failed += test_private_file_without_acls_still_logs();
     failed += test_private_file_folders();
     failed += test_private_file_debug_log_platform();
+    failed += test_private_file_on_a_server_that_does_not_know_the_user();
+    failed += test_private_file_refused_log_is_left_alone();
+    failed += test_private_file_folder_on_such_a_server_is_usable();
     failed += test_renderer_pair_draws_one_glyph_win();
     failed += test_origin_margin_bar_and_gap_pixels();
     failed += test_origin_margin_adjacent_split();
