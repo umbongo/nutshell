@@ -33,14 +33,12 @@
 #include "voice_gate.h"
 #include "settings_layout.h"
 #include "voice_win.h"
-#include "voice_read_win.h"
 #include "voice_conv_win.h"
 #include "voice_tts_win.h"
 #include "voice_aispeech_win.h"
 #include "winhttp_open.h"
 #include "thinking_mode.h"
 #include "ai_chat_testable.h"
-#include "ui_demo.h"
 #include "cmd_policy.h"
 #include "app_font.h"
 #include "ns_font.h"
@@ -53,7 +51,6 @@
 #include "ns_show.h"
 #include "about_layout.h"
 #include "build_info.h"
-#include "ns_motion.h"
 #include "ns_reduced_motion.h"
 #include "blink.h"
 #include "custom_scrollbar.h"
@@ -99,68 +96,32 @@ static DWORD    g_last_wm_paint_tick = 0; /* GetTickCount() at the last WM_PAINT
 
 HWND g_hwndTabs = NULL;
 Renderer g_renderer = {0};
-Config *g_config = NULL;
+
 HINSTANCE g_hInst = NULL;
 
-static char g_config_path[MAX_PATH]; /* M-8: absolute path resolved at startup */
-/* M3: set at startup when nutshell.config exists but this process could not
- * read it (locked by another program or AV, larger than the size limit, a
- * permissions problem) -- as opposed to no file being there at all, the
- * ordinary first-run case. Saving over a file this process merely failed
- * to open would replace the user's real config with defaults for no
- * reason; every save site (this file, session_manager.c, settings.c) is
- * passed an empty config_path instead of g_config_path whenever this is
- * set, which config_save() already refuses to write to (see its own top-of
- * -function comment), so nothing needs to check this flag directly. */
-static int g_config_save_disabled = 0;
 /* Launch notices queued by WM_CREATE (by value), shown at the top of
  * WM_STARTUP_CONNECT once the window and theme exist. */
 static NoticeQueue g_launch_notices;
 static CliAction g_startup_action = CLI_RUN;
 static char g_startup_arg[256];
-static char g_startup_demo_state[CLI_DEMO_STATE_MAX];
-static char g_startup_theme[CLI_THEME_MAX];
+char g_startup_demo_state[CLI_DEMO_STATE_MAX];
+char g_startup_theme[CLI_THEME_MAX];
 static char g_self_report_path[CLI_REPORT_MAX];
 static int  g_self_report_failed;
 static int  g_self_report_sapi;       /* --self-report-sapi */
-HWND g_hwndAiChat = NULL;
+
 static HMENU g_hAiApprovalMenu = NULL;   /* View > AI Approval, NULL while the AI is off */
-static HFONT g_hMenuFont = NULL;
+HFONT g_hMenuFont = NULL;
 HWND g_hwndScrollbar = NULL;
 
 const ThemeColors *g_theme = NULL;
-static ThemeTokens g_tokens; /* resolved from g_theme wherever g_theme is (re)assigned */
+ThemeTokens g_tokens; /* resolved from g_theme wherever g_theme is (re)assigned */
 
 const ThemeTokens *ns_tokens(void) { return &g_tokens; }
-
-static HMENU create_app_menu(void);      /* forward declaration */
-
-static void ai_feature_on(HWND hwnd);    /* forward declaration */
-static void ai_feature_off(HWND hwnd);   /* forward declaration */
-
-/* ---- Docked AI panel state ---- */
-static int g_ai_docked = 1;           /* 1=docked (default), 0=floating */
-static int g_ai_panel_width = 0;      /* current docked panel width in px, 0=closed */
-static int g_ai_target_width = 0;     /* animation target width */
-static int g_ai_last_width = 0;       /* remembered width for re-open (resets on app start) */
-static int g_ai_anim_from = 0;        /* animation start width (for close: current, open: 0) */
-static int g_ai_caret_due = 0;        /* 1: scroll the message box to its caret after the slide */
-int g_ai_splitter_dragging = 0;
-int g_ai_reopen_after_connect = 0; /* reopen AI panel after first session connects */
-
-/* The width the docked panel takes from a client area this wide, 0 when it
- * takes none (closed, or floating). */
-int docked_panel_width(int client_w)
-{
-    if (!g_ai_docked || !g_hwndAiChat || !IsWindowVisible(g_hwndAiChat)) return 0;
-    return ai_dock_shown_width(g_ai_panel_width, client_w);
-}
 
 /* ---- Acorn watermark state ---- */
 static ULONG_PTR g_gdip_token = 0;
 static GpImage  *g_acorn_image = NULL;
-
-static NsAnimList g_anim_list = {0};
 
 /* Reduced-motion flag: read at startup and on WM_SETTINGCHANGE via
  * SPI_GETCLIENTAREAANIMATION. Non-zero means animations should snap
@@ -178,21 +139,6 @@ static void refresh_reduced_motion(void)
     g_reduced_motion = anim_enabled ? 0 : 1;
 }
 
-/* The window that takes terminal keystrokes is the main window: the terminal
- * click handler (WM_LBUTTONDOWN) reclaims focus with SetFocus(hwnd). If focus
- * sits in the AI panel (or any child of it) move it there. Called as the
- * panel hides: Win32 leaves focus on a hidden child, so without this every
- * key and Enter went to the invisible AI input box. `why` goes to the log. */
-static void ai_panel_release_focus(HWND hwnd, const char *why)
-{
-    if (!g_hwndAiChat || !IsWindow(g_hwndAiChat) || !hwnd) return;
-    const char *role = ai_chat_focus_role(g_hwndAiChat, GetFocus());
-    if (!role) return;
-    SetFocus(hwnd);
-    DLOG(DLOG_GENERAL, DLOG_DEBUG, g_active_session ? g_active_session->log_id : 0u,
-         "ui.focus", "from=%s to=main why=%s", role, why);
-}
-
 /* Set by WM_SIZE(SIZE_MINIMIZED), cleared by the next WM_SIZE. The window
  * surface does not survive the iconic state, but the renderer's
  * display-buffer shadow does, so the restore repaint would skip every
@@ -200,18 +146,6 @@ static void ai_panel_release_focus(HWND hwnd, const char *why)
 static bool g_iconic;
 
 static AltTap g_alt_tap;   /* a mouse press while Alt is down: its release must not open the menu */
-
-
-/* Drop the AI panel's pointers into this session before its transport dies.
- * The panel holds a SessionIo * into the Session struct, so it must be
- * cleared BEFORE io.close() -- spec section 2, "EOF and close order". */
-void ai_panel_detach(Session *s)
-{
-    if (s == g_active_session && g_hwndAiChat && IsWindow(g_hwndAiChat)) {
-        ai_chat_set_session(g_hwndAiChat, NULL, NULL);
-        ai_chat_set_shell_name(g_hwndAiChat, NULL);
-    }
-}
 
 /* The ordinary "not handled specially" step of a message loop --
  * ui_run()'s main loop and every nested modal loop in this file
@@ -226,60 +160,6 @@ static void pump_dispatch(MSG *m)
     if (g_voice_filter && g_voice_filter(m)) return;
     TranslateMessage(m);
     DispatchMessageW(m);
-}
-
-/* Return the directory that contains the running executable. */
-static void get_exe_dir(char *buf, size_t n)
-{
-    if (!buf || n == 0) return;
-    /* L: GetModuleFileNameA returns the buffer's own length (not 0, and not
-     * an error GetLastError() reliably reports pre-Vista) when the path
-     * was truncated to fit -- and does not guarantee NUL termination in
-     * that case either. A truncated path is not safe to derive a
-     * directory from: strrchr() below could find a '\\' that belongs to a
-     * completely different, shorter, wrong directory (e.g. nutshell.exe
-     * sitting under a very deeply nested path). Refuse rather than guess,
-     * same as every other caller of this function already does when it
-     * comes back empty. */
-    DWORD len = GetModuleFileNameA(NULL, buf, (DWORD)n);
-    if (len == 0u || len >= (DWORD)n) {
-        buf[0] = '\0';
-        return;
-    }
-    char *last = strrchr(buf, '\\');
-    if (last) *last = '\0';
-    else buf[0] = '\0';
-}
-
-/* M3: the config path to hand a dialog that may go on to config_save() --
- * "" (never g_config_path) once g_config_save_disabled is set, so every
- * such dialog's own config_save() call refuses to write (config_save()
- * already treats an empty path as "nowhere safe to save", see its own
- * top-of-function comment) instead of overwriting a config file this
- * process only failed to READ this run. */
-const char *active_config_path(void)
-{
-    return g_config_save_disabled ? "" : g_config_path;
-}
-
-/* Save a password the user typed into a prompt box onto the saved profile
- * that matches `session_profile` (kind, host, username, port). Logs only the
- * outcome, never the password. The local copy is wiped on every path. */
-static void save_prompted_password(const Profile *session_profile, const char *password)
-{
-    int ok = 0;
-    Profile *pr = (g_config && session_profile && password)
-                      ? config_find_profile_match(g_config, session_profile) : NULL;
-    if (pr) {
-        char pw[sizeof(pr->password)];
-        snprintf(pw, sizeof(pw), "%s", password);
-        memcpy(pr->password, pw, sizeof(pr->password));
-        secure_zero(pw, sizeof(pw));
-        config_secret_drop_stale_preserved(pr->password, pr->password_enc_preserved,
-                                           sizeof(pr->password_enc_preserved));
-        ok = (config_save(g_config, active_config_path()) == 0);
-    }
-    DLOG(DLOG_GENERAL, DLOG_INFO, 0, "profile.password_saved", "ok=%d", ok);
 }
 
 /* A session log for append, private to this user when Nutshell creates it
@@ -365,708 +245,16 @@ FILE *open_session_log(Session *s, const char *name, const char *hostname)
     return f;
 }
 
-/* Hand the AI panel this session's terminal, transport and shell name in one
- * place, so the three never drift apart. NULL detaches. */
-void ai_panel_attach(Session *s)
-{
-    if (!g_hwndAiChat || !IsWindow(g_hwndAiChat)) return;
-    ai_chat_set_session(g_hwndAiChat, s ? s->term : NULL, session_io_ptr(s));
-    ai_chat_set_shell_name(g_hwndAiChat,
-                           (s && s->shell_name[0]) ? s->shell_name : NULL);
-}
-
-/* Reopen the AI panel that was closed for the first session -- the SSH path
- * does this in WM_CONN_DONE, which a local session never reaches. */
-void ai_panel_reopen_if_due(const Session *s)
-{
-    if (g_ai_reopen_after_connect && s == g_active_session) {
-        g_ai_reopen_after_connect = 0;
-        on_ai_clicked();
-    }
-}
-
-/* Everything a Save in the Settings window puts into effect (the window stays
- * open, and this one disabled behind it), and what the AI's settings tool runs after it changes a setting: the same code, so a change
- * made either way lands the same way. ai_was_enabled is the AI assistant
- * switch before the change (all the old Settings this reads; a copy would
- * duplicate the secrets). The tool can never change ai_enabled, so it passes
- * the current value. */
-static void apply_settings_now(HWND parent, int ai_was_enabled) {
-    dlog_configure(&g_config->settings);
-    for (Session *ts = g_session_list; ts; ts = ts->next)
-        apply_terminal_settings(ts);
-
-    /* The Enable AI assistant switch: apply a change at once, no restart.
-     * Off tears the panel and every conversation down; on builds nothing
-     * until the user opens the panel. */
-    if (g_config->settings.ai_enabled && !ai_was_enabled)
-        ai_feature_on(parent);
-    else if (!g_config->settings.ai_enabled && ai_was_enabled)
-        ai_feature_off(parent);
-    /* Voice follows the AI decision (it needs the assistant) and its own
-     * switch: the gate is set from the saved settings. */
-    voice_feature_apply(parent);
-
-    /* Reload theme from config (colour scheme may have changed) */
-    {
-        int idx = ui_theme_find(g_config->settings.colour_scheme);
-        g_theme = ui_theme_get(idx);
-        ui_theme_resolve(g_theme, &g_tokens);
-        tabs_set_theme(g_hwndTabs, g_theme);
-        if (g_hwndScrollbar) csb_set_theme(g_hwndScrollbar, g_theme);
-        /* Rebuild menu bar with new theme colours */
-        HMENU oldMenu = GetMenu(parent);
-        SetMenu(parent, create_app_menu());
-        if (oldMenu) DestroyMenu(oldMenu);
-        DrawMenuBar(parent);
-    }
-
-    /* Reinitialise renderer — font or size may have changed */
-    renderer_free(&g_renderer);
-    renderer_init(&g_renderer, g_config->settings.font,
-                  g_config->settings.font_size,
-                  get_window_dpi(parent));
-    apply_config_colors();
-    themed_apply_title_bar(parent, g_theme);
-    origin_tip_destroy();
-
-    /* The terminal font/size feeds ns_font's FONT_MONO face too. This only
-     * flushes the cache if something actually changed; either way, refetch
-     * everything that keeps a font handle cached across paints below. */
-    ns_font_set_faces(APP_FONT_UI_FACE, g_config->settings.font,
-                      g_config->settings.font_size);
-    g_hMenuFont = ns_font(FONT_BODY, g_dpi);
-    if (g_hwndAiChat && IsWindow(g_hwndAiChat))
-        ai_chat_refresh_fonts(g_hwndAiChat);
-
-    /* Update tab strip font (may have changed) */
-    tabs_set_font(g_hwndTabs, g_config->settings.font, 0);
-
-    /* Update AI chat window with new key/provider/theme if open */
-    if (g_hwndAiChat && IsWindow(g_hwndAiChat)) {
-        ai_chat_update_key(g_hwndAiChat,
-                           g_config->settings.ai_api_key,
-                           g_config->settings.ai_provider,
-                           g_config->settings.ai_custom_url,
-                           g_config->settings.ai_custom_model);
-        ai_chat_update_notes(g_hwndAiChat,
-                            g_active_session ? g_active_session->conn_profile.ai_notes : NULL,
-                            g_config->settings.ai_system_notes);
-        ai_chat_set_markdown(g_hwndAiChat,
-                             g_config->settings.markdown_render_enabled);
-        ai_chat_set_policy_default(g_hwndAiChat,
-                                   g_config->settings.ai_policy_default);
-        ai_chat_set_theme(g_hwndAiChat,
-                          g_config->settings.colour_scheme);
-        ai_chat_update_tools(g_hwndAiChat,
-                             g_config->settings.ai_settings_tool_enabled);
-        ai_chat_set_context_lines(g_hwndAiChat,
-                                  g_config->settings.ai_max_context_lines);
-        ai_chat_set_tool_timeout(g_hwndAiChat,
-                                 g_config->settings.ai_tool_timeout_sec);
-        ai_chat_set_tool_rounds(g_hwndAiChat,
-                                g_config->settings.ai_tool_auto_rounds);
-        ai_chat_set_runcmd_mode(g_hwndAiChat,
-                                g_config->settings.ai_runcmd_mode);
-        ai_chat_set_thinking_pref(g_hwndAiChat,
-                                  g_config->settings.ai_thinking_mode);
-        ai_chat_set_fullscreen_typing(g_hwndAiChat,
-                                      g_config->settings.ai_fullscreen_typing);
-        ai_chat_set_save_reasoning(g_hwndAiChat,
-                                   g_config->settings.ai_save_reasoning);
-    }
-
-    /* Resize all terminals to the new character grid */
-    send_size_why(parent, "settings");
-    /* WM_SIZE marks rows dirty only when the grid size changed, and
-     * renderer_draw() skips clean rows before looking at a cell, so a theme
-     * change alone (new terminal_fg/bg, new colour tables) would leave every
-     * clean row in the old theme's colours. Repaint them all. Other tabs
-     * repaint fully when selected (on_tab_select). */
-    force_full_terminal_repaint(parent,
-        g_active_session ? g_active_session->term : NULL);
-    InvalidateRect(parent, NULL, TRUE);
-    /* Force tab strip to repaint with new theme */
-    InvalidateRect(g_hwndTabs, NULL, TRUE);
-}
-
-/* initial_page: a SETTINGS_PAGE_* to open Settings on, or -1 for the
- * default page (see settings_dlg_show()). Lets the AI Assist panel's
- * no-key state's "Open Settings" button land on Provider. */
-static void on_settings_clicked_page(int initial_page) {
-    HWND parent = GetParent(g_hwndTabs);
-    /* Each Save applies itself (ui_settings_apply), so nothing is left to do
-     * when it closes; the main window may be gone by then. */
-    (void)settings_dlg_show(parent, g_config, active_config_path(), initial_page);
-}
-
-void ui_settings_apply(int ai_was_enabled)
-{
-    if (!g_config || !g_hwndTabs || !IsWindow(g_hwndTabs)) return;
-    apply_settings_now(GetParent(g_hwndTabs), ai_was_enabled);
-}
-
-static void on_settings_clicked(void) {
-    on_settings_clicked_page(-1);
-}
-
-/* Start the slide animation for the docked AI panel.
- * Animates from the current panel width to target_w. */
-static void start_ai_panel_anim(HWND hwnd, int target_w)
-{
-    RECT rc;
-    GetClientRect(hwnd, &rc);
-    g_ai_anim_from = ai_dock_shown_width(g_ai_panel_width, rc.right);
-    g_ai_target_width = target_w;
-    ns_anim_list_add(&g_anim_list, ANIM_ID_AI_DOCK,
-                      (unsigned long)GetTickCount(), MOTION_BASE);
-    SetTimer(hwnd, ANIM_TIMER_ID, ANIM_TIMER_INTERVAL, NULL);
-}
-
-/* Helper: trigger relayout */
-static void relayout_main(HWND hwnd)
-{
-    send_size_why(hwnd, "ai_dock");
-}
-
-/* ---- The AI settings tools' host ------------------------------------------
- * Plain functions the AI panel calls on this (the UI) thread. The panel never
- * holds a Settings copy (it holds secrets): every call reads g_config here. */
-
-static int host_font_installed(const char *face, void *ctx)
-{
-    (void)ctx;
-    return settings_font_installed(face);
-}
-
-static int host_profile_exists(const char *name, void *ctx)
-{
-    (void)ctx;
-    return g_config && name && config_find_profile_by_name(g_config, name) != NULL;
-}
-
-static void host_env(AiSettingsEnv *env)
-{
-    VoiceAisTarget t;
-    memset(env, 0, sizeof *env);
-    env->font_installed = host_font_installed;
-    env->profile_exists = host_profile_exists;
-    env->ai_speech_ready = voice_ais_resolve(&g_config->settings, &t, NULL, 0) ? 1 : 0;
-    env->provider = g_config->settings.ai_provider;
-}
-
-static void host_snapshot(AiSettingsSnapshot *out, CmdPolicy live, void *ctx)
-{
-    (void)ctx;
-    if (!g_config) { memset(out, 0, sizeof *out); return; }
-    ai_settings_snapshot_take(&g_config->settings, live, out);
-}
-
-static int host_plan(const AiSettingsRequest *req, const AiSettingsCtx *c,
-                     AiSettingsPlan *out, void *ctx)
-{
-    (void)ctx;
-    if (!g_config) return 0;
-    AiSettingsEnv env;
-    host_env(&env);
-    return ai_settings_plan_build(req, &g_config->settings, c, &env, out);
-}
-
-static int host_recheck(AiSettingsPlan *p, const AiSettingsCtx *c, void *ctx)
-{
-    (void)ctx;
-    if (!g_config) return 0;
-    return ai_settings_plan_recheck_ctx(p, &g_config->settings, c);
-}
-
-/* After the values are in g_config->settings: validate, run Save's apply and
- * save the file. 1 saved, 0 applied but not saved (the change stays). */
-static int host_apply_and_save(void)
-{
-    settings_validate(&g_config->settings);
-    apply_settings_now(GetParent(g_hwndTabs), g_config->settings.ai_enabled);
-    if (!g_config) return 0;   /* torn down meanwhile */
-    return config_save(g_config, active_config_path()) == 0 ? 1 : 0;
-}
-
-static int host_apply(AiSettingsPlan *p, void *ctx)
-{
-    (void)ctx;
-    if (!g_config) return 0;
-    AiSettingsEnv env;
-    host_env(&env);
-    ai_settings_plan_write(p, &g_config->settings, &env);
-    return host_apply_and_save();
-}
-
-static int host_undo_plan(const AiSettingsUndoRec *r, CmdPolicy live,
-                          AiSettingsUndoPlan *out, void *ctx)
-{
-    (void)ctx;
-    if (!g_config) return 0;
-    return ai_settings_undo_plan(r, &g_config->settings, live, out);
-}
-
-static int host_undo_apply(const AiSettingsUndoPlan *u, void *ctx)
-{
-    (void)ctx;
-    if (!g_config) return 0;
-    (void)ai_settings_undo_write(u, &g_config->settings);
-    return host_apply_and_save();
-}
-
-static int host_settings_open(void *ctx)
-{
-    (void)ctx;
-    return settings_dlg_is_open();
-}
-
-static int host_ai_enabled(void *ctx)
-{
-    (void)ctx;
-    return g_config && g_config->settings.ai_enabled;
-}
-
-static void host_session_label(char *out, size_t cap, void *ctx)
-{
-    (void)ctx;
-    if (!out || cap == 0) return;
-    out[0] = '\0';
-    if (g_active_session)
-        snprintf(out, cap, "%s (%s)", g_active_session->conn_profile.name,
-                 g_active_session->conn_profile.host);
-}
-
-static void host_provider(char *out, size_t cap, void *ctx)
-{
-    (void)ctx;
-    if (!out || cap == 0) return;
-    snprintf(out, cap, "%s", g_config ? g_config->settings.ai_provider : "");
-}
-
-static HWND create_ai_chat(HWND parent)
-{
-    if (!ai_gate_on()) return NULL;   /* the only panel constructor */
-    HWND hwnd = ai_chat_show(parent,
-                        g_config->settings.ai_api_key,
-                        g_config->settings.ai_provider,
-                        g_config->settings.ai_custom_url,
-                        g_config->settings.ai_custom_model,
-                        g_config->settings.paste_delay_ms,
-                        g_config->settings.font,
-                        g_config->settings.ai_font,
-                        g_config->settings.colour_scheme,
-                        g_active_session ? g_active_session->conn_profile.ai_notes : NULL,
-                        g_config->settings.ai_system_notes,
-                        g_active_session ? &g_active_session->ai_state : NULL,
-                        g_active_session ? g_active_session->conn_profile.name : NULL,
-                        g_ai_docked);
-    if (hwnd) {
-        /* The host goes in before the tools: get_settings and change_settings
-         * are registered only once the panel has it. */
-        static const AiSettingsHost k_settings_host = {
-            host_snapshot, host_plan, host_recheck, host_apply, host_undo_plan,
-            host_undo_apply, host_settings_open, host_ai_enabled, host_session_label,
-            host_provider, NULL
-        };
-        ai_chat_set_settings_host(hwnd, &k_settings_host);
-        ai_chat_update_tools(hwnd,
-                             g_config->settings.ai_settings_tool_enabled);
-        ai_chat_set_markdown(hwnd, g_config->settings.markdown_render_enabled);
-        ai_chat_set_context_lines(hwnd, g_config->settings.ai_max_context_lines);
-        ai_chat_set_tool_timeout(hwnd, g_config->settings.ai_tool_timeout_sec);
-        ai_chat_set_tool_rounds(hwnd, g_config->settings.ai_tool_auto_rounds);
-        ai_chat_set_runcmd_mode(hwnd, g_config->settings.ai_runcmd_mode);
-        ai_chat_set_policy_default(hwnd, g_config->settings.ai_policy_default);
-        ai_chat_set_thinking_pref(hwnd, g_config->settings.ai_thinking_mode);
-        ai_chat_set_fullscreen_typing(hwnd, g_config->settings.ai_fullscreen_typing);
-        ai_chat_set_save_reasoning(hwnd, g_config->settings.ai_save_reasoning);
-        if (voice_feature_running())
-            ai_chat_voice_attach(hwnd, 1);   /* the mic button, while voice is on */
-        voice_read_win_view_sync(hwnd);      /* g_hwndAiChat is not set yet: tell the new panel */
-    }
-    return hwnd;
-}
-
-/* --ui-demo: build a fake "demo" tab with canned terminal output and an AI
- * panel populated from a fixed script -- no SSH, no network, no API key.
- * (Design-System Foundation, spec section 5 / plan task 9.) */
-static void create_demo_session(HWND hwnd)
-{
-    RECT rc;
-    GetClientRect(hwnd, &rc);
-    int term_w = rc.right - g_left_margin - CSB_WIDTH;
-    int term_h = rc.bottom - g_tab_height;
-    if (term_h < 1) term_h = 1;
-    int cols = 80, rows = 24;
-    if (g_renderer.charWidth > 0 && g_renderer.charHeight > 0) {
-        cols = term_w / g_renderer.charWidth;
-        rows = term_h / g_renderer.charHeight;
-    }
-
-    /* The demo shows every state whatever the stored switch says: the
-     * override opens the gate without touching Settings.ai_enabled, so a
-     * Settings save inside a demo writes the tick box as it was. */
-    ai_gate_set_demo_override(1);
-    ai_feature_on(hwnd);
-
-    const char *state = g_startup_demo_state[0] ? g_startup_demo_state : "all";
-    /* "voice-recording", "voice-transcribing" and "settings-voice" show voice
-     * as on, again without touching Settings: the gate's override only.
-     * Nothing starts the audio thread, COM or the push-to-talk filter
-     * (the demo itself does not call voice_feature_apply). "voice-read-aloud" sets its view
-     * directly and needs no override. With Voice saved on in the config, create_demo_session
-     * -> ai_feature_on -> voice_feature_apply runs as in normal use, so the reader is live and a
-     * press on a demo button starts a real reading. */
-    if (ui_demo_is_voice_input_state(state) || strcmp(state, "settings-voice") == 0)
-        voice_gate_set_demo_override(1);
-    int demo_local = (strcmp(state, "local") == 0);
-
-    Session *s = create_session(rows, cols);
-    memset(&s->conn_profile, 0, sizeof(s->conn_profile));
-    snprintf(s->conn_profile.name, sizeof(s->conn_profile.name), "%s",
-             demo_local ? "Local shell" : "demo");
-    if (demo_local) {
-        snprintf(s->conn_profile.kind, sizeof(s->conn_profile.kind), "local");
-        snprintf(s->shell_name, sizeof(s->shell_name), "PowerShell");
-    }
-    /* s->channel / s->ssh are already NULL from create_session -- no
-     * connection exists or ever will for this tab, local demo included:
-     * the "local" state is tab chrome and a status line, no process
-     * (spec section 5). */
-
-    char term_buf[8192];
-    ApprovalQueue demo_approval, demo_approval2;
-    if (ui_demo_build(state, &s->ai_state.conv, &demo_approval, &demo_approval2,
-                      term_buf, sizeof(term_buf)) != 0) {
-        /* Unreachable in practice -- cli_parse already validated the
-         * state -- but never launch with a half-built demo. */
-        state = "all";
-        ui_demo_build(state, &s->ai_state.conv, &demo_approval, &demo_approval2,
-                      term_buf, sizeof(term_buf));
-    }
-    s->ai_state.valid = 1;
-
-    /* The demo tab's policy: Write with Auto-approve off, so the gallery
-     * shows tinted, plain and blocked cells; Write with it on for
-     * --ui-demo=policy-auto, so the solid cells and the filled button
-     * show. ui_demo_policy() already clamps, like every policy from
-     * outside (spec 2026-10-18 section 2). The cards are static data with
-     * their own queue policies, so this changes only what the status line
-     * paints. */
-    s->ai_state.policy = ui_demo_policy(state);
-    s->ai_state.policy_seeded = 1;
-
-    term_reset_parser(s->term);
-    ui_demo_feed_terminal(s->term, state, term_buf);
-
-    int idx = tabs_add(g_hwndTabs, demo_local ? "Local shell" : "demo", s);
-    if (idx < 0) {
-        if (g_session_list == s) g_session_list = s->next;
-        free_session(s);
-        return;
-    }
-    tabs_set_active(g_hwndTabs, idx);        /* -> on_tab_select: g_active_session = s */
-    if (demo_local) {
-        /* The local demo shows the chrome a live local session has: a
-         * CONNECTED dot and a user@machine status line, from the real
-         * environment, with no process behind it. */
-        char user[256], machine[256];
-        if (!window_env_str("USERNAME", user, sizeof(user)))
-            (void)snprintf(user, sizeof(user), "%s", "local");
-        if (!window_env_str("COMPUTERNAME", machine, sizeof(machine)))
-            (void)snprintf(machine, sizeof(machine), "%s", "this PC");
-        tabs_set_connect_info(g_hwndTabs, idx, user, machine,
-                              (unsigned long long)GetTickCount64());
-        tabs_set_status(g_hwndTabs, idx, TAB_CONNECTED);
-    } else {
-        tabs_set_status(g_hwndTabs, idx, TAB_IDLE); /* neutral -- never connects */
-    }
-    invalidate_terminal(hwnd);
-
-    /* --theme <name>: apply only if it names a real theme; an unknown
-     * name silently keeps whatever the config already selected. */
-    if (g_startup_theme[0]) {
-        for (int i = 0; i < NUM_UI_THEMES; i++) {
-            if (strcmp(ui_theme_name(i), g_startup_theme) == 0) {
-                g_theme = ui_theme_get(i);
-                ui_theme_resolve(g_theme, &g_tokens);
-                /* create_ai_chat() looks the theme up again from the config
-                 * string (colour_scheme), not from g_theme -- update it too
-                 * so the AI panel matches the terminal instead of staying
-                 * on whatever the config file had. */
-                snprintf(g_config->settings.colour_scheme,
-                        sizeof(g_config->settings.colour_scheme),
-                        "%s", ui_theme_name(i));
-                tabs_set_theme(g_hwndTabs, g_theme);
-                if (g_hwndScrollbar) csb_set_theme(g_hwndScrollbar, g_theme);
-                apply_config_colors();
-                themed_apply_title_bar(hwnd, g_theme);
-                origin_tip_destroy();
-                HMENU oldMenu = GetMenu(hwnd);
-                SetMenu(hwnd, create_app_menu());
-                if (oldMenu) DestroyMenu(oldMenu);
-                DrawMenuBar(hwnd);
-                break;
-            }
-        }
-    }
-
-    /* Open the AI panel docked -- bypassing on_ai_clicked()'s "no active
-     * SSH session" and "no AI API key" gates entirely, since demo mode has
-     * neither and needs neither. */
-    if (!g_hwndAiChat) {
-        g_hwndAiChat = create_ai_chat(hwnd);
-    } else {
-        ai_chat_switch_session(g_hwndAiChat, &s->ai_state, s->term, NULL,
-                               NULL, NULL, "demo");
-    }
-    if (g_hwndAiChat) {
-        ai_chat_apply_demo_extras(g_hwndAiChat, state, &demo_approval, &demo_approval2);
-
-        if (g_ai_docked) {
-            RECT rc2;
-            GetClientRect(hwnd, &rc2);
-            int target = ai_dock_pct_to_px(rc2.right, AI_DOCK_DEFAULT_PCT,
-                                           AI_DOCK_MIN_PCT, AI_DOCK_MAX_PCT);
-            /* --ui-demo=policy-compact and --ui-demo=ansi: dock the panel
-             * narrow (policy-compact for the status line's compact labels,
-             * ansi so the terminal keeps every swatch line whole), before it
-             * is laid out. */
-            int demo_w = ui_demo_panel_width_px(state, g_dpi);
-            if (demo_w > 0) target = demo_w;
-            int splitter = AI_DOCK_SPLITTER_W;
-            SetWindowPos(g_hwndAiChat, NULL,
-                rc2.right - target + splitter, g_tab_height,
-                target - splitter, rc2.bottom - g_tab_height, SWP_NOZORDER);
-            g_ai_panel_width = target;
-            g_ai_target_width = target;
-            ShowWindow(g_hwndAiChat, SW_SHOW);
-        } else {
-            ShowWindow(g_hwndAiChat, SW_SHOW);
-        }
-    }
-
-    relayout_main(hwnd);
-    force_full_terminal_repaint(hwnd, s->term);
-
-    /* --ui-demo=settings-debug: open Settings on the Debugging page, with
-     * debugging ticked in memory only. Posted, not called: the dialog runs
-     * its own modal loop and must not start inside the startup message. */
-    if (strcmp(state, "settings-debug") == 0)
-        PostMessage(hwnd, WM_OPEN_DEMO_SETTINGS, 0, 0);
-    /* --ui-demo=shortcuts: the keyboard shortcuts sheet over the demo
-     * session, posted for the same reason. */
-    if (strcmp(state, "shortcuts") == 0)
-        PostMessage(hwnd, WM_OPEN_DEMO_SHORTCUTS, 0, 0);
-    /* --ui-demo=notice-info / notice-warning: the themed notice dialog over
-     * the demo session, posted for the same reason. */
-    if (strcmp(state, "notice-info") == 0)
-        PostMessage(hwnd, WM_OPEN_DEMO_NOTICE, 0, 0);
-    if (strcmp(state, "notice-warning") == 0)
-        PostMessage(hwnd, WM_OPEN_DEMO_NOTICE, 1, 0);
-    /* --ui-demo=settings-voice: Settings on the Voice page, posted for the
-     * same reason. */
-    if (strcmp(state, "settings-voice") == 0)
-        PostMessage(hwnd, WM_OPEN_DEMO_SETTINGS_VOICE, 0, 0);
-}
-
-void hide_ai_panel(HWND parent) {
-    if (!g_hwndAiChat || !IsWindow(g_hwndAiChat)) return;
-    voice_on_panel_closed();   /* a conversation ends with its panel */
-    if (g_ai_docked) {
-        g_ai_last_width = g_ai_panel_width;
-        /* Focus goes back to the terminal as the close STARTS, not when the
-         * animation ends: keys typed during the slide belong to the terminal
-         * the user is returning to, and the panel is already on its way out.
-         * The end-of-animation hide checks again, in case a click put focus
-         * back in the panel mid-slide. */
-        ai_panel_release_focus(parent, "hide_start");
-        /* Animate closed — ShowWindow(SW_HIDE) happens when anim finishes */
-        start_ai_panel_anim(parent, 0);
-    } else {
-        ai_panel_release_focus(parent, "hide_floating");
-        ShowWindow(g_hwndAiChat, SW_HIDE);
-    }
-}
-
-void on_ai_clicked(void) {
-    HWND parent = GetParent(g_hwndTabs);
-
-    /* The panel always opens now, session or API key or neither -- it
-     * shows the empty/no-key/no-session state itself (ai_panel_states.h,
-     * decided in ai_chat_view.c's ai_chat_update_panel_state()). No MessageBox gate
-     * here any more (AI Assist Panel task 4). */
-    if (g_hwndAiChat && IsWindow(g_hwndAiChat)) {
-        if (g_ai_docked) {
-            /* Docked toggle: hide and reclaim terminal space */
-            if (IsWindowVisible(g_hwndAiChat)) {
-                hide_ai_panel(parent);
-            } else {
-                ShowWindow(g_hwndAiChat, SW_SHOW);
-                RECT rc;
-                GetClientRect(parent, &rc);
-                int target = g_ai_last_width > 0
-                    ? g_ai_last_width
-                    : ai_dock_pct_to_px(rc.right, AI_DOCK_DEFAULT_PCT,
-                                        AI_DOCK_MIN_PCT, AI_DOCK_MAX_PCT);
-                start_ai_panel_anim(parent, target);
-            }
-        } else {
-            /* Floating toggle */
-            if (IsWindowVisible(g_hwndAiChat)) {
-                voice_on_panel_closed();   /* a conversation ends with its panel */
-                ai_panel_release_focus(parent, "toggle_floating");
-                ShowWindow(g_hwndAiChat, SW_HIDE);
-            } else {
-                ShowWindow(g_hwndAiChat, SW_SHOW);
-                SetForegroundWindow(g_hwndAiChat);
-            }
-        }
-        return;
-    }
-
-    g_hwndAiChat = create_ai_chat(parent);
-
-    /* Set the active session if one exists */
-    if (g_hwndAiChat && g_active_session) {
-        ai_panel_attach(g_active_session);
-    }
-
-    if (g_ai_docked && g_hwndAiChat) {
-        RECT rc;
-        GetClientRect(parent, &rc);
-        int target = g_ai_last_width > 0
-            ? g_ai_last_width
-            : ai_dock_pct_to_px(rc.right, AI_DOCK_DEFAULT_PCT,
-                                AI_DOCK_MIN_PCT, AI_DOCK_MAX_PCT);
-        /* Give the window a proper initial size before showing it,
-         * so child controls are created/laid out at a valid size. */
-        int splitter = AI_DOCK_SPLITTER_W;
-        SetWindowPos(g_hwndAiChat, NULL,
-            rc.right - target + splitter, g_tab_height,
-            target - splitter, rc.bottom - g_tab_height,
-            SWP_NOZORDER);
-        ShowWindow(g_hwndAiChat, SW_SHOW);
-        start_ai_panel_anim(parent, target);
-    }
-}
-
-/* Toggle between docked and floating mode */
-static void on_ai_dock_toggle(HWND hwnd) {
-    g_ai_docked = !g_ai_docked;
-
-    /* The panel itself goes over: a reply being written, its thinking, the
-     * zoom and a half-typed message go with it. Speech and recording end. */
-    voice_on_deactivate();
-    voice_on_panel_closed();
-    if (g_hwndAiChat && IsWindow(g_hwndAiChat))
-        ai_chat_set_docked(g_hwndAiChat, hwnd, g_ai_docked,
-                           g_config->settings.ai_font);
-    g_ai_panel_width = 0;
-    relayout_main(hwnd);
-
-    /* Show it (or make it) in the new mode */
-    on_ai_clicked();
-    ai_chat_focus_input(g_hwndAiChat);
-    /* Sliding in re-wraps the box at every width on the way. */
-    g_ai_caret_due = g_ai_docked;
-}
-
 /* Swap the menu bar for a freshly built one (the AI items come and go with
  * the switch) and free the old one. Before WM_CREATE attaches the first bar
  * there is nothing to swap. */
-static void rebuild_app_menu(HWND hwnd)
+void rebuild_app_menu(HWND hwnd)
 {
     HMENU oldMenu = GetMenu(hwnd);
     if (!oldMenu) return;
     SetMenu(hwnd, create_app_menu());
     DestroyMenu(oldMenu);
     DrawMenuBar(hwnd);
-}
-
-/* Settings (and the --ui-demo override) turn the AI assistant on: load its
- * DLLs and classes once, open the gate, and show the menu items and the tab
- * button. The panel itself is built only when the user opens it. The gate
- * follows Settings.ai_enabled here; the demo override sits beside it. */
-static void ai_feature_on(HWND hwnd)
-{
-    static int inited = 0;
-    if (!inited) {
-        ai_chat_init(g_hInst);   /* Riched20/Msftedit, window classes */
-        inited = 1;
-    }
-    ai_gate_set_enabled(g_config->settings.ai_enabled);
-    voice_feature_apply(hwnd);   /* voice needs the assistant: its gate follows */
-    if (g_hwndTabs) tabs_set_ai_visible(g_hwndTabs, 1);
-    rebuild_app_menu(hwnd);
-}
-
-HWND ui_ai_panel(void)
-{
-    return (g_hwndAiChat && IsWindow(g_hwndAiChat)) ? g_hwndAiChat : NULL;
-}
-
-const ThemeColors *ui_current_theme(void)
-{
-    return g_theme;
-}
-
-const Settings *ui_current_settings(void)
-{
-    return g_config ? &g_config->settings : NULL;
-}
-
-/* 1 while the assistant is working: a reply streaming, a dispatch running,
- * or a tool/command card still waiting in any session. Settings asks before
- * turning the switch off then. */
-int ui_ai_is_working(void)
-{
-    if (g_hwndAiChat && IsWindow(g_hwndAiChat) &&
-        ai_chat_dispatch_running(g_hwndAiChat))
-        return 1;
-    for (Session *s = g_session_list; s; s = s->next) {
-        if (s->ai_state.busy) return 1;
-        for (int i = 0; i < s->ai_state.batches.count; i++)
-            if (!cmd_batch_finished(s->ai_state.batches.b[i])) return 1;
-    }
-    return 0;
-}
-
-/* The switch goes off: no panel, no conversation, no menu items, no tab
- * button, and the gate closed so nothing starts a request. Replies in flight
- * are aborted and orphaned by the panel's WM_DESTROY, which fires each
- * stream's cancel token: the request handle a worker is blocked on is closed
- * at once, so its call returns. The worker threads are then joined for a
- * bounded 2 s; one still running after that is an orphan that frees itself
- * (WorkerLife) and posts nothing. */
-static void ai_feature_off(HWND hwnd)
-{
-    ai_gate_set_enabled(0);
-    voice_feature_apply(hwnd);   /* voice needs the assistant: its gate closes with it */
-    if (ai_gate_on()) return;   /* --ui-demo override: the demo keeps its panel */
-
-    if (g_hwndAiChat && IsWindow(g_hwndAiChat)) {
-        /* Answer every waiting tool card while the panel can still do it. */
-        for (Session *s = g_session_list; s; s = s->next)
-            ai_chat_cancel_tool_batches_for(g_hwndAiChat, &s->ai_state);
-        /* WM_DESTROY aborts every stream, ends the dispatch and saves the
-         * conversation back into the active session ... */
-        ai_chat_close(g_hwndAiChat);
-    }
-    g_hwndAiChat = NULL;
-    g_ai_panel_width = 0;
-    g_ai_target_width = 0;
-    g_ai_last_width = 0;
-    (void)ai_chat_join_streams(2000);   /* the panel's close above orphaned (and fired) every stream */
-    /* ... so the discard comes after it, on every session. */
-    for (Session *s = g_session_list; s; s = s->next)
-        ai_session_discard(&s->ai_state);
-    g_ai_reopen_after_connect = 0;
-
-    if (g_hwndTabs) tabs_set_ai_visible(g_hwndTabs, 0);
-    rebuild_app_menu(hwnd);
-    relayout_main(hwnd);
 }
 
 static void on_log_toggle(int index, void *user_data) {
@@ -1238,7 +426,7 @@ static COLORREF menu_tc(unsigned int rgb)
 }
 
 /* Build the application menu bar */
-static HMENU create_app_menu(void)
+HMENU create_app_menu(void)
 {
     g_menu_item_count = 0;
 
@@ -1578,33 +766,6 @@ static void show_shortcuts(HWND hwnd)
     HWND floating = (!g_ai_docked && g_hwndAiChat && IsWindow(g_hwndAiChat))
                         ? g_hwndAiChat : NULL;
     cheatsheet_show(hwnd, floating, g_theme);
-}
-
-/* --ui-demo=notice-info (which 0) and notice-warning (which 1): the sample
- * notices built by the real builders, with a fake report that lists
- * ai_enabled (decided on) and a sample backup name. The action button's
- * result is ignored: nothing opens Settings from a demo. */
-static void show_demo_notice(HWND hwnd, int which)
-{
-    Notice n;
-    if (which == 0) {
-        ConfigLoadReport rep;
-        memset(&rep, 0, sizeof(rep));
-        size_t nkeys = 0;
-        const ConfigSettingKey *keys = config_setting_keys(&nkeys);
-        for (size_t i = 0; i < nkeys && rep.missing_count < CFG_KEYS_MAX; i++) {
-            if (strcmp(keys[i].key, "ai_enabled") == 0)
-                rep.missing[rep.missing_count++] = (unsigned char)i;
-        }
-        rep.ai_enabled_decided = 1;
-        Settings s;
-        memset(&s, 0, sizeof(s));
-        s.ai_enabled = 1;
-        (void)notice_upgrade(&n, APP_VERSION, &rep, &s);
-    } else {
-        notice_invalid(&n, "nutshell.config.bad-20261123-101500");
-    }
-    (void)notice_dlg_show(hwnd, &n, g_theme);
 }
 
 /* ---- Debug log: Mark Issue, Open Debug Log Folder ----------------------------

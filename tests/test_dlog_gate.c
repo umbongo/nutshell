@@ -32,7 +32,7 @@ typedef struct { const char *path; const char *needle; } GateAllow;
 static const GateAllow k_allow[] = {
     /* save_prompted_password(): the event name profile.password_saved logs
      * only ok=0|1, never the password. */
-    { "src/ui/window.c", "profile.password_saved" },
+    { "src/ui/window_settings.c", "profile.password_saved" },
     { NULL, NULL } };
 
 /* ---- the scanner --------------------------------------------------------------- */
@@ -368,14 +368,14 @@ int test_dlog_gate_allow_entry_excuses_exactly_one_violation(void)
         "void f(void) {\n"
         "  DLOG(A, B, 0, \"profile.password_saved\", \"ok=%d\", ok);\n"
         "  DLOG(A, B, 0, \"e\", \"password=%s\", pw);\n}\n";
-    ASSERT_EQ(gate_unexcused("src/ui/window.c", two, 0), 1);
+    ASSERT_EQ(gate_unexcused("src/ui/window_settings.c", two, 0), 1);
     ASSERT_EQ(gate_unexcused("src/ui/other.c", two, 0), 2);
     const char *one = "  DLOG(A, B, 0, \"profile.password_saved\", \"ok=%d\", ok);\n";
-    ASSERT_EQ(gate_unexcused("src/ui/window.c", one, 0), 0);
+    ASSERT_EQ(gate_unexcused("src/ui/window_settings.c", one, 0), 0);
     const char *twice =
         "  DLOG(A, B, 0, \"profile.password_saved\", \"ok=%d\", ok);\n"
         "  DLOG(A, B, 0, \"profile.password_saved\", \"ok=%d\", ok);\n";
-    ASSERT_EQ(gate_unexcused("src/ui/window.c", twice, 0), 1);
+    ASSERT_EQ(gate_unexcused("src/ui/window_settings.c", twice, 0), 1);
     TEST_END();
 }
 
@@ -386,7 +386,7 @@ int test_dlog_gate_allow_survives_lines_added_above(void)
     size_t n = 0;
     for (int i = 0; i < 50; i++) t[n++] = '\n';
     (void)snprintf(t + n, sizeof(t) - n, "  DLOG(A, B, 0, \"profile.password_saved\", \"ok=%%d\", ok);\n");
-    ASSERT_EQ(gate_unexcused("src/ui/window.c", t, 0), 0);
+    ASSERT_EQ(gate_unexcused("src/ui/window_settings.c", t, 0), 0);
     TEST_END();
 }
 

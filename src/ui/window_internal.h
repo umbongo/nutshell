@@ -32,6 +32,7 @@
 #include "ui_theme.h"
 #include "term_origin.h"
 #include "origin_bar.h"
+#include "ns_motion.h"
 #include "key_encode.h"
 #include "worker_life.h"
 #include "conn_prompt.h"
@@ -357,22 +358,17 @@ extern int g_tab_height;                    /* the top edge of the terminal, px 
 extern int g_left_margin;                   /* the left edge of the text, px */
 extern HWND g_hwndTabs;                     /* the tab strip */
 extern Renderer g_renderer;                 /* the terminal renderer: font, cell size, display buffer */
-extern Config *g_config;                    /* the loaded config; NULL once the window is destroyed */
 extern HINSTANCE g_hInst;                   /* for windows and classes created later */
-extern HWND g_hwndAiChat;                   /* the AI panel; NULL when there is none */
+extern char g_startup_demo_state[CLI_DEMO_STATE_MAX]; /* --ui-demo, read by create_demo_session() */
+extern char g_startup_theme[CLI_THEME_MAX]; /* --theme, read by create_demo_session() */
+extern HFONT g_hMenuFont;                   /* the menu font, from the ns_font cache */
 extern HWND g_hwndScrollbar;                /* the terminal scrollbar */
 extern const ThemeColors *g_theme;          /* the theme in use */
-extern int g_ai_splitter_dragging;          /* the splitter drag holds the capture */
-extern int g_ai_reopen_after_connect;       /* set at connect, used at WM_CONN_DONE */
+extern ThemeTokens g_tokens;                /* g_theme resolved; read it through ns_tokens() */
 
-int docked_panel_width(int client_w);
-void ai_panel_detach(Session *s);
-const char *active_config_path(void);
 FILE *open_session_log(Session *s, const char *name, const char *hostname);
-void ai_panel_attach(Session *s);
-void ai_panel_reopen_if_due(const Session *s);
-void hide_ai_panel(HWND parent);
-void on_ai_clicked(void);
+void rebuild_app_menu(HWND hwnd);
+HMENU create_app_menu(void);
 void mark_issue(HWND hwnd, const char *via);
 
 /* ---- window_connect.c ------------------------------------------------------ */
@@ -492,5 +488,49 @@ void notice_later(HWND hwnd, NoticeMsgId id, const char *text);
 void paste_connection_lost(const Session *s);
 void paste_timer_tick(void);
 void do_paste(HWND hwnd);
+
+/* ---- window_ai.c ----------------------------------------------------------- */
+
+extern HWND g_hwndAiChat;                   /* the AI panel; NULL when there is none */
+extern int g_ai_docked;                     /* docked or floating */
+extern int g_ai_panel_width;                /* WM_TIMER slides it, WM_MOUSEMOVE drags it */
+extern int g_ai_target_width;               /* read by the slide in WM_TIMER */
+extern int g_ai_last_width;                 /* kept by the splitter drag and WM_DPICHANGED */
+extern int g_ai_anim_from;                  /* read by the slide in WM_TIMER */
+extern int g_ai_caret_due;                  /* cleared when the slide ends */
+extern int g_ai_splitter_dragging;          /* the splitter drag holds the capture */
+extern int g_ai_reopen_after_connect;       /* set at connect, used at WM_CONN_DONE */
+extern NsAnimList g_anim_list;              /* stepped by WM_TIMER */
+
+int docked_panel_width(int client_w);
+void ai_panel_release_focus(HWND hwnd, const char *why);
+void ai_panel_detach(Session *s);
+void ai_panel_attach(Session *s);
+void ai_panel_reopen_if_due(const Session *s);
+void relayout_main(HWND hwnd);
+HWND create_ai_chat(HWND parent);
+void hide_ai_panel(HWND parent);
+void on_ai_clicked(void);
+void on_ai_dock_toggle(HWND hwnd);
+void ai_feature_on(HWND hwnd);
+void ai_feature_off(HWND hwnd);
+
+/* ---- window_settings.c ----------------------------------------------------- */
+
+extern Config *g_config;                    /* the loaded config; NULL once the window is destroyed */
+extern char g_config_path[MAX_PATH];        /* set by WM_CREATE; use active_config_path() */
+extern int g_config_save_disabled;          /* set by WM_CREATE; use active_config_path() */
+
+void get_exe_dir(char *buf, size_t n);
+const char *active_config_path(void);
+void save_prompted_password(const Profile *session_profile, const char *password);
+void apply_settings_now(HWND parent, int ai_was_enabled);
+void on_settings_clicked_page(int initial_page);
+void on_settings_clicked(void);
+
+/* ---- window_demo.c --------------------------------------------------------- */
+
+void create_demo_session(HWND hwnd);
+void show_demo_notice(HWND hwnd, int which);
 
 #endif /* NUTSHELL_WINDOW_INTERNAL_H */
