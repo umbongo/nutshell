@@ -225,6 +225,8 @@ blob, buffer too small. **S**
 three `log_chunk()` copies, so logging stops without a word. *Test:* native, one shared helper fed
 every split point of a sample, and a failing file. **S**
 
+**Closed** by `test_session_log_split_at_every_byte` and `test_session_log_write_failure_is_reported_once`; the user is still not told.
+
 **9. A telnet link that dies silently.** The tab stays "connected" for ever: `telnet_io.c` sets no
 TCP keepalive and has no silence limit, so only typing reveals it. *Test:* wintest can show that
 keepalive is set once it is decided; a silent peer needs a decision first. **S**

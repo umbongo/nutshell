@@ -4,6 +4,8 @@
 #include "telnet_session.h"
 #include "session_log.h"
 #include "term.h"
+#include "fake_dlog.h"
+#include "dlog.h"
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -124,14 +126,14 @@ int test_session_log_restart_starts_clean(void)
     remove(pa);
     FILE *a = test_fopen_private(pa);
     ASSERT_NOT_NULL(a);
-    session_log_write(&sl, a, "one\x1b]0;tit", 10);
+    session_log_write(&sl, a, 0u, "one\x1b]0;tit", 10);
     fclose(a);
 
     /* Another file, possibly at the first one's address. */
     remove(pb);
     FILE *b = test_fopen_private(pb);
     ASSERT_NOT_NULL(b);
-    session_log_write(&sl, b, "two", 3);
+    session_log_write(&sl, b, 0u, "two", 3);
     fclose(b);
     size_t n = read_all(pb, got, sizeof(got));
     ASSERT_EQ(n, 3u);
@@ -141,9 +143,9 @@ int test_session_log_restart_starts_clean(void)
     remove(pb);
     b = test_fopen_private(pb);
     ASSERT_NOT_NULL(b);
-    session_log_write(&sl, b, "a\x1b[", 3);
-    session_log_write(&sl, NULL, "zz", 2);
-    session_log_write(&sl, b, "bc", 2);
+    session_log_write(&sl, b, 0u, "a\x1b[", 3);
+    session_log_write(&sl, NULL, 0u, "zz", 2);
+    session_log_write(&sl, b, 0u, "bc", 2);
     fclose(b);
     n = read_all(pb, got, sizeof(got));
     ASSERT_EQ(n, 3u);
@@ -163,9 +165,9 @@ int test_session_log_aside_leaves_the_stream_alone(void)
     remove(path);
     FILE *f = test_fopen_private(path);
     ASSERT_NOT_NULL(f);
-    session_log_write(&sl, f, "a\x1b[3", 4);
-    session_log_write_aside(&sl, f, "typed", 5);
-    session_log_write(&sl, f, "1mb", 3);
+    session_log_write(&sl, f, 0u, "a\x1b[3", 4);
+    session_log_write_aside(&sl, f, 0u, "typed", 5);
+    session_log_write(&sl, f, 0u, "1mb", 3);
     fclose(f);
     size_t n = read_all(path, got, sizeof(got));
     ASSERT_EQ(n, 7u);
@@ -213,5 +215,66 @@ int test_ansi_strip_feed_long_sequence_within_bound(void)
     size_t n = ansi_strip(out, sizeof(out), in, ANSI_SEQ_MAX + 3u);
     ASSERT_EQ(n, 2u);
     ASSERT_STR_EQ(out, "ok");
+    TEST_END();
+}
+
+/* A write that fails (a full disk) is said once per log in the debug log,
+ * with nothing of the session and no path, and the caller can read it. A
+ * stream opened for reading stands in for the disk. */
+int test_session_log_write_failure_is_reported_once(void)
+{
+    TEST_BEGIN();
+    char path[512];
+    snprintf(path, sizeof(path), "%s", TEST_TMP("session_log_full.txt"));
+    remove(path);
+    FILE *f = test_fopen_private(path);
+    ASSERT_NOT_NULL(f);
+    fclose(f);
+    f = fopen(path, "rb");
+    ASSERT_NOT_NULL(f);
+
+    fk_reset();
+    ASSERT_TRUE(fk_start(0, 0));
+    TnSessionOpts o;
+    memset(&o, 0, sizeof(o));
+    o.cols = 80;
+    o.rows = 24;
+    o.log_id = 7;
+    TnSession *s = tn_session_new(&o);
+    Terminal *t = term_init(24, 80, 100);
+    ASSERT_NOT_NULL(s);
+    ASSERT_NOT_NULL(t);
+    t->log_id = 7;
+    ASSERT_FALSE(session_log_failed(&t->log));
+    tn_session_rx(s, t, f, (const unsigned char *)"topsecret1", 10, 0);
+    tn_session_rx(s, t, f, (const unsigned char *)"topsecret2", 10, 0);
+    ASSERT_TRUE(session_log_failed(&t->log));
+    (void)dlog_pump();
+    const char *text = fk_text(FK_LOG_FILE);
+    ASSERT_NOT_NULL(text);
+    if (text) {
+        ASSERT_EQ(fk_count_lines_containing(text, "log.write.fail"), 1);
+        ASSERT_EQ(fk_count_lines_containing(text, "s7 "), 1);
+        ASSERT_TRUE(strstr(text, "topsecret") == NULL);
+        ASSERT_TRUE(strstr(text, "session_log_full") == NULL);
+    }
+
+    /* Another log starts clean. */
+    char path2[512];
+    snprintf(path2, sizeof(path2), "%s", TEST_TMP("session_log_ok.txt"));
+    remove(path2);
+    FILE *ok = test_fopen_private(path2);
+    ASSERT_NOT_NULL(ok);
+    tn_session_rx(s, t, ok, (const unsigned char *)"fine", 4, 0);
+    ASSERT_FALSE(session_log_failed(&t->log));
+    fclose(ok);
+
+    fclose(f);
+    term_free(t);
+    tn_session_free(s);
+    dlog_shutdown();
+    fk_free();
+    remove(path);
+    remove(path2);
     TEST_END();
 }

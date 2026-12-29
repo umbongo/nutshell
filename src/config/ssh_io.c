@@ -34,7 +34,7 @@ int ssh_io_poll(SSHChannel *channel, Terminal *term, FILE *log_file) {
         ssize_t rc = libssh2_channel_read(channel->channel, buf, sizeof(buf));
         if (rc > 0) {
             term_process(term, buf, (size_t)rc);
-            session_log_write(&term->log, log_file, buf, (size_t)rc);
+            session_log_write(&term->log, log_file, term->log_id, buf, (size_t)rc);
             DLOG_CONTENT(DLOG_TERM, DLOG_TRACE, term->log_id, "term.rx", "data",
                          buf, (size_t)rc);
             total_read += (size_t)rc;
@@ -51,7 +51,7 @@ int ssh_io_poll(SSHChannel *channel, Terminal *term, FILE *log_file) {
         rc = libssh2_channel_read_stderr(channel->channel, buf, sizeof(buf));
         if (rc > 0) {
             term_process(term, buf, (size_t)rc);
-            session_log_write(&term->log, log_file, buf, (size_t)rc);
+            session_log_write(&term->log, log_file, term->log_id, buf, (size_t)rc);
             DLOG_CONTENT(DLOG_TERM, DLOG_TRACE, term->log_id, "term.rx", "data",
                          buf, (size_t)rc);
             total_read += (size_t)rc;

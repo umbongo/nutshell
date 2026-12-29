@@ -547,7 +547,7 @@ fail:
 void local_pty_deliver(Terminal *term, FILE *log_file, const char *data, size_t len)
 {
     term_process(term, data, len);
-    session_log_write(&term->log, log_file, data, len);
+    session_log_write(&term->log, log_file, term->log_id, data, len);
     DLOG_CONTENT(DLOG_TERM, DLOG_TRACE, term->log_id, "term.rx", "data", data, len);
 }
 

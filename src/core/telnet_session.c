@@ -176,7 +176,8 @@ size_t tn_session_rx(TnSession *s, Terminal *term, FILE *log,
     q_raw(s, reply, rlen);
     if (dlen > 0u) {
         if (term) term_process(term, (const char *)data, dlen);
-        session_log_write(term ? &term->log : NULL, log, (const char *)data, dlen);
+        session_log_write(term ? &term->log : NULL, log, s->log_id,
+                          (const char *)data, dlen);
         DLOG_CONTENT(DLOG_TERM, DLOG_TRACE, s->log_id, "term.rx", "data",
                      (const char *)data, dlen);
         tn_login_on_rx(&s->login, now_ms);
@@ -197,7 +198,7 @@ void tn_session_flush_echo(TnSession *s, Terminal *term, FILE *log)
         if (term) term_process(term, (const char *)s->pend, s->pend_len);
         /* The echo is ours, not part of the device's stream: whole, so that it
          * cannot end a sequence the device has not finished sending. */
-        session_log_write_aside(term ? &term->log : NULL, log,
+        session_log_write_aside(term ? &term->log : NULL, log, s->log_id,
                                 (const char *)s->pend, s->pend_len);
     }
     secure_zero(s->pend, s->pend_len);

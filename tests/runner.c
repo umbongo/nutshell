@@ -1829,6 +1829,7 @@ int test_paint_force_rows(void);
 /* test_session_log.c */
 int test_session_log_split_at_every_byte(void);
 int test_session_log_random_chunks(void);
+int test_session_log_write_failure_is_reported_once(void);
 int test_session_log_restart_starts_clean(void);
 int test_session_log_aside_leaves_the_stream_alone(void);
 int test_ansi_strip_feed_unterminated_sequence_is_bounded(void);
@@ -8700,6 +8701,7 @@ int main(void) {
     printf("\n--- Log open error ---\n");
     failed += test_session_log_split_at_every_byte();
     failed += test_session_log_random_chunks();
+    failed += test_session_log_write_failure_is_reported_once();
     failed += test_session_log_restart_starts_clean();
     failed += test_session_log_aside_leaves_the_stream_alone();
     failed += test_ansi_strip_feed_unterminated_sequence_is_bounded();
