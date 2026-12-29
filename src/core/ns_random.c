@@ -2,8 +2,8 @@
 
 #ifdef _WIN32
 #include <windows.h>
-/* RtlGenRandom: BCryptGenRandom would add a bcrypt.dll import the exe does not
- * have (the same choice as voice_stt_win.c). */
+/* RtlGenRandom (advapi32), as in voice_stt_win.c.  The exe imports bcrypt.dll
+ * too (the static OpenSSL needs it), but nothing here needs BCryptGenRandom. */
 BOOLEAN WINAPI SystemFunction036(PVOID buf, ULONG len);
 
 int ns_random_bytes(void *out, size_t n)
