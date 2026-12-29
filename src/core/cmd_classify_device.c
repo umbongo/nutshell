@@ -1143,7 +1143,15 @@ static CmdSafetyLevel device_pipe_program(CmdPlatform platform, const char *seg,
     char name[COMMAND_NAME];
     size_t n = command_word_name(ts, tl, tok_mode == QMODE_POSIX, name);
     int nxos = platform == CMD_PLATFORM_CISCO_NXOS;
-    if (nxos && n > 0 && (tok_abbrev_ci(name, n, "vsh", 1) || tok_prefix_ci(name, n, "vsh"))) {
+    int vsh = n > 0 && (tok_abbrev_ci(name, n, "vsh", 1) || tok_prefix_ci(name, n, "vsh"));
+    if (nxos && command_word_wraps(ts, tl)) {         /* "| nice -n 5 vsh -c reload" */
+        const char *q = look, *a;
+        size_t al;
+        char arg[COMMAND_NAME];
+        while (!vsh && next_token_to(&q, end, &a, &al))
+            vsh = tok_eq_ci(arg, command_word_name(a, al, tok_mode == QMODE_POSIX, arg), "vsh");
+    }
+    if (nxos && vsh) {
         snprintf(why, cap, "pipe to vsh: runs commands on the device");
         return CMD_CRITICAL;
     }
@@ -1341,7 +1349,7 @@ static CmdSafetyLevel device_shell_floor_mode(const char *seg, size_t seg_len,
                 snprintf(reason_buf, reason_buf_size,
                          "pipe target runs a shell or interpreter");
         }
-        if (pipe_level < CMD_WRITE) {
+        if (pipe_level < CMD_CRITICAL) {
             char why[256] = "";
             CmdSafetyLevel program = device_pipe_program(platform, seg, tgt_start, end, why, sizeof why);
             if (program > floor) {

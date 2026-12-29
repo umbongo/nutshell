@@ -333,7 +333,8 @@ int test_cmd_classify_holes_devices(void) {
 #define NX CMD_PLATFORM_CISCO_NXOS
         { NX, "show clock | vsh -c reload", CMD_CRITICAL }, { NX, "show clock | vsh", CMD_CRITICAL },
         { NX, "show clock | \"vsh\" -c reload", CMD_CRITICAL }, { NX, "show clock | no-more | vsh -c reload", CMD_CRITICAL },
-        { NX, "show clock | nice -n 5 bash", CMD_CRITICAL },
+        { NX, "show clock | nice -n 5 bash", CMD_CRITICAL }, { NX, "show clock | nice vsh -c reload", CMD_CRITICAL },
+        { NX, "show clock | xargs -n1 vsh -c", CMD_CRITICAL },
         { NX, "show clock | sed -n 1w/bootflash/x", CMD_WRITE }, { NX, "show clock | sort -o /bootflash/x", CMD_WRITE },
         { NX, "show clock | awk 'BEGIN{system(\"reload\")}'", CMD_WRITE }, { NX, "show clock | uniq - /bootflash/x", CMD_WRITE },
         { NX, "show clock | sscp x h", CMD_WRITE }, { NX, "show clock | redirect bootflash:x", CMD_WRITE },
