@@ -1423,7 +1423,7 @@ int test_cmd_classify_comware_critical_hidden_shell(void) {
  * hardcode CMD_PLATFORM_LINUX, so a Comware "reboot" run through the Linux
  * rules would not get the Comware-specific CRITICAL treatment) -- but the
  * Linux ruleset already lists bare "reboot" as CRITICAL in its own right
- * (see linux_critical_cmds in cmd_classify.c and
+ * (see linux_critical_cmds in cmd_classify_tables.c and
  * test_cmd_classify_linux_reboot above), so that half of F16's claim does
  * not hold for this literal command and is not asserted here. See this
  * agent's final report for the flag to the orchestrator. */

@@ -6,8 +6,8 @@
  *
  * A rule is a word pattern, a level, flags and a reason. The tables are
  * static const arrays compiled into the exe (cmd_netrules_<vendor>.c);
- * nothing is read from disk. cmd_classify.c splits a segment into words and
- * calls netrules_classify().
+ * nothing is read from disk. cmd_classify_device.c splits a segment into words
+ * and calls netrules_classify().
  *
  * Pattern language. Elements are separated by one space and matched against
  * the line's words in order, ignoring case:

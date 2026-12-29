@@ -2,7 +2,8 @@
  *
  * Word patterns for commands that print secrets, in the pattern language of
  * cmd_netrules.h. The tables are static const, compiled into the exe.
- * cmd_classify.c splits the words and decides what a match means. */
+ * cmd_classify_sens_cmds.c and cmd_classify_device.c split the words and decide
+ * what a match means. */
 #ifndef NUTSHELL_CMD_SECRET_RULES_H
 #define NUTSHELL_CMD_SECRET_RULES_H
 
@@ -32,9 +33,9 @@ const char *cmd_secret_command_phrase(const NetWord *words, size_t n);
  * sftp are not here: their key options name secrets they do not send. */
 int cmd_secret_sender(const NetWord *words, size_t n);
 
-/* 1 when a file of this name holds credentials: the names cmd_classify.c does
- * not spell out itself. `prev` is the directory before it (NULL when there is
- * none); `last` is 1 for the last component of the path. */
+/* 1 when a file of this name holds credentials: the names cmd_classify_sens.c
+ * does not spell out itself. `prev` is the directory before it (NULL when there
+ * is none); `last` is 1 for the last component of the path. */
 int cmd_secret_file(const char *prev, size_t prev_len, const char *name, size_t len, int last);
 
 #endif

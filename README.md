@@ -774,7 +774,16 @@ Selected files by area, not a full listing.
 │   │   ├── cheatsheet_layout.c/.h     #   Keyboard shortcuts sheet layout (columns, scroll, placement; pure)
 │   │   ├── cli_args.c/.h              #   Command-line flag parsing (--local, --ui-demo, --theme, -sn/-h/-nc/-l/-v/-?)
 │   │   ├── cmd_batch.c/.h             #   Set of pending command-approval batches per AI session (up to 8)
-│   │   ├── cmd_classify.c/.h          #   Command safety classification (Linux, Cisco, HP, Aruba, PAN-OS, Junos, FortiOS, VyOS, RouterOS)
+│   │   ├── cmd_classify.c/.h          #   Command safety classification: entry points, platform names, top level
+│   │   ├── cmd_classify_token.c       #   Words, tokens and the shell quoting models
+│   │   ├── cmd_classify_shell.c       #   Substitutions, redirections, pipe targets, sh -c / eval / xargs
+│   │   ├── cmd_classify_tables.c      #   Linux command tables and the flag lists of the read commands
+│   │   ├── cmd_classify_args.c        #   Checks on the arguments of a Linux command (flags, sed, curl, find, wrappers)
+│   │   ├── cmd_classify_db.c          #   Database CLIs (mysql, psql, sqlite3, redis-cli, mongosh)
+│   │   ├── cmd_classify_linux.c       #   One segment under the Linux rules
+│   │   ├── cmd_classify_device.c      #   One segment under every other platform, and the shell floor of a device line
+│   │   ├── cmd_classify_sens*.c       #   Sensitive reads: paths and variables, command rules, UNC paths, shell expansions
+│   │   ├── cmd_classify_internal.h    #   What the classifier's files share (private to them)
 │   │   ├── cmd_detect.c/.h            #   Device-platform detection from the login banner and prompt
 │   │   ├── cmd_netrules.c/.h          #   Matcher for the network-device rule tables (word patterns to levels)
 │   │   ├── cmd_netrules_*.c           #   The rule tables, one file per vendor (Cisco, Aruba, Palo Alto, Fortinet), compiled in
