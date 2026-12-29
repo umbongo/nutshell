@@ -93,7 +93,8 @@ void cmd_dispatch_stop(CmdDispatch *d);
 
 /* One timer tick: decide, and move the queue's entries along (EXECUTING to
  * COMPLETED, APPROVED to EXECUTING). At most one command a step. After SEND the
- * caller writes the command (cmd_dispatch_write) and calls cmd_dispatch_sent().
+ * caller writes the command (cmd_dispatch_write) and calls cmd_dispatch_sent(),
+ * or, when the write was refused, cmd_dispatch_not_sent() and ends the batch.
  * After any other end it calls cmd_dispatch_stop(). `batch` is the running batch
  * looked up in the displayed session's set, or NULL when it is not there. */
 void cmd_dispatch_step(CmdDispatch *d, CmdBatch *batch, const CmdDispatchEnv *env,
@@ -101,6 +102,10 @@ void cmd_dispatch_step(CmdDispatch *d, CmdBatch *batch, const CmdDispatchEnv *en
 
 /* Entry `idx` was typed: nothing more is sent until the terminal changes. */
 void cmd_dispatch_sent(CmdDispatch *d, int idx, unsigned long long now_ms);
+
+/* Entry `idx` could not be written: it is APPROVED again, so its card and the
+ * model read "not run" when the batch is ended. */
+void cmd_dispatch_not_sent(CmdBatch *batch, int idx);
 
 typedef enum {
     CMD_SEND_OK,

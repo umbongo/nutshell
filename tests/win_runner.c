@@ -130,6 +130,7 @@ int test_ai_panel_stop_types_nothing_more(void);
 int test_ai_panel_tab_switch_leaves_the_queue_behind(void);
 int test_ai_panel_two_queues_never_mix(void);
 int test_ai_panel_lost_session_ends_the_queue(void);
+int test_ai_panel_refused_command_ends_the_queue(void);
 int test_ai_panel_new_chat_drops_the_queue(void);
 int test_ai_panel_destroyed_with_a_queue(void);
 int test_ai_panel_tab_closed_with_a_queue(void);
@@ -1184,6 +1185,7 @@ int main(int argc, char **argv)
     failed += test_ai_panel_tab_switch_leaves_the_queue_behind();
     failed += test_ai_panel_two_queues_never_mix();
     failed += test_ai_panel_lost_session_ends_the_queue();
+    failed += test_ai_panel_refused_command_ends_the_queue();
     failed += test_ai_panel_new_chat_drops_the_queue();
     failed += test_ai_panel_destroyed_with_a_queue();
     failed += test_ai_panel_tab_closed_with_a_queue();

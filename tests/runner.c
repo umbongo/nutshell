@@ -1642,6 +1642,7 @@ int test_dispatch_start_refusals(void);
 int test_dispatch_sends_only_what_is_approved(void);
 int test_dispatch_one_command_is_one_line(void);
 int test_dispatch_refused_write_sends_no_enter(void);
+int test_dispatch_refused_command_reads_not_run(void);
 int test_dispatch_clock_wraps(void);
 int test_dispatch_keystroke_too_recent_zero_elapsed(void);
 int test_dispatch_keystroke_too_recent_just_under_guard(void);
@@ -7995,6 +7996,7 @@ int main(int argc, char **argv) {
     failed += test_dispatch_sends_only_what_is_approved();
     failed += test_dispatch_one_command_is_one_line();
     failed += test_dispatch_refused_write_sends_no_enter();
+    failed += test_dispatch_refused_command_reads_not_run();
     failed += test_dispatch_clock_wraps();
     failed += test_dispatch_keystroke_too_recent_zero_elapsed();
     failed += test_dispatch_keystroke_too_recent_just_under_guard();

@@ -230,6 +230,13 @@ void cmd_dispatch_step(CmdDispatch *d, CmdBatch *batch, const CmdDispatchEnv *en
     out->action = CMD_DISPATCH_SEND;
 }
 
+void cmd_dispatch_not_sent(CmdBatch *batch, int idx)
+{
+    if (!batch || idx < 0 || idx >= batch->q.count) return;
+    if (batch->q.entries[idx].status == APPROVE_EXECUTING)
+        batch->q.entries[idx].status = APPROVE_APPROVED;
+}
+
 void cmd_dispatch_sent(CmdDispatch *d, int idx, unsigned long long now_ms)
 {
     if (!d) return;

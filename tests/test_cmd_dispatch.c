@@ -28,7 +28,7 @@ typedef struct {
     CmdDispatchStep last;
     int          rows;            /* status rows */
     char         row[256];        /* the last of them */
-    int          settled, gave_up, ended, gone;
+    int          settled, gave_up, ended, gone, refused;
 } Rig;
 
 static int rig_write(void *ctx, const char *data, size_t len)
@@ -95,9 +95,14 @@ static CmdDispatchAction tick(Rig *r, unsigned ms)
     case CMD_DISPATCH_WAIT: break;
     case CMD_DISPATCH_SEND: {
         const char *cmd = b->q.entries[r->last.idx].command;
-        if (cmd_dispatch_send_check(&r->io, cmd) == CMD_SEND_OK)
-            (void)cmd_dispatch_write(&r->io, cmd, r->last.line_clear);
-        cmd_dispatch_sent(&r->d, r->last.idx, r->now);
+        if (cmd_dispatch_send_check(&r->io, cmd) == CMD_SEND_OK &&
+            cmd_dispatch_write(&r->io, cmd, r->last.line_clear)) {
+            cmd_dispatch_sent(&r->d, r->last.idx, r->now);
+        } else {
+            r->refused++;
+            cmd_dispatch_not_sent(b, r->last.idx);
+            cmd_dispatch_stop(&r->d);
+        }
         break;
     }
     case CMD_DISPATCH_SETTLED:       r->settled++; cmd_dispatch_stop(&r->d); break;
@@ -695,6 +700,35 @@ int test_dispatch_refused_write_sends_no_enter(void)
         ASSERT_EQ(r.writes, cases[i].writes);
         rig_close(&r);
     }
+    TEST_END();
+}
+
+/* The second command is refused: the first ran, the second did not, and the
+ * third is not typed. */
+int test_dispatch_refused_command_reads_not_run(void)
+{
+    TEST_BEGIN();
+    Rig r;
+    rig_open(&r, SESSION_SSH, NULL);
+    approve(&r, "one");
+    approve(&r, "two");
+    approve(&r, "three");
+    out(&r, "$ ");
+    (void)start(&r);
+    (void)tick(&r, 400);
+    out(&r, "one\r\n$ ");
+    (void)tick(&r, 0);
+    r.refuse_from = r.writes + 1;
+    (void)tick(&r, 400);
+    ASSERT_EQ(r.refused, 1);
+    r.refuse_from = 0;
+    out(&r, "\r\n$ ");
+    minute(&r);
+    ASSERT_STR_EQ(r.typed, CLR "one\r");
+    ASSERT_EQ(status(&r, 0), APPROVE_COMPLETED);
+    ASSERT_EQ(status(&r, 1), APPROVE_APPROVED);
+    ASSERT_EQ(status(&r, 2), APPROVE_APPROVED);
+    rig_close(&r);
     TEST_END();
 }
 

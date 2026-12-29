@@ -348,6 +348,29 @@ int test_ai_panel_lost_session_ends_the_queue(void)
     TEST_END();
 }
 
+/* A command the session would not take did not run: it is not reported as run,
+ * and what comes after it is not typed. */
+int test_ai_panel_refused_command_ends_the_queue(void)
+{
+    TEST_BEGIN();
+    Rig r;
+    ASSERT_TRUE(rig_open(&r, NULL));
+    press(&r, IDC_CMD_APPROVE_ALL, card(&r.a, "cd /tmp/x", "rm -rf build", 0));
+    r.a.refuse_from = 2;                             /* the prefix goes, the command does not */
+    tick(&r);
+    r.a.refuse_from = 0;
+    out(&r.a, "\r\ntom@web:~$ ");
+    ticks(&r);
+    ASSERT_STR_EQ(r.a.typed, CLR);
+    ASSERT_EQ(data(&r)->dispatch.active, 0);
+    ASSERT_EQ(row_shown(&r, "could not be sent"), 1);
+    ASSERT_FALSE(conv_has(&data(&r)->conv, ". ran: "));
+    ASSERT_FALSE(conv_has(&data(&r)->conv, "started, stopped"));
+    ASSERT_TRUE(conv_has(&data(&r)->conv, "not run (batch stopped)"));
+    ASSERT_EQ(rig_close(&r), 0);
+    TEST_END();
+}
+
 int test_ai_panel_new_chat_drops_the_queue(void)
 {
     TEST_BEGIN();

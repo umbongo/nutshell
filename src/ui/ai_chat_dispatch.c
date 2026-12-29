@@ -977,15 +977,17 @@ void ai_chat_origin_seal(AiChatData *d)
     d->origin_term = NULL;
 }
 
-/* line_clear_mode is the step's (cmd_dispatch_step()), decided from the same
+/* Returns 1 when the whole command and its Enter were taken, 0 when it did not
+ * run (a row says why).
+ * line_clear_mode is the step's (cmd_dispatch_step()), decided from the same
  * reading as its own no-prefix safety gate and handed in rather than recomputed
  * here, so the prefix actually written can never disagree with the check that
  * decided it was safe to send at all (dispatch_line_clear.h). */
-static void execute_command(AiChatData *d, const char *cmd,
+static int execute_command(AiChatData *d, const char *cmd,
                              DispatchLineClearMode line_clear_mode,
                              RunCmdCall *call)
 {
-    if (!d || !cmd || !cmd[0]) return;
+    if (!d || !cmd || !cmd[0]) return 0;
     const CmdSendCheck check = cmd_dispatch_send_check(d->active_io, cmd);
     if (check == CMD_SEND_NO_SESSION) {
         chat_msg_append(&d->msg_list, CHAT_ITEM_STATUS,
@@ -993,7 +995,7 @@ static void execute_command(AiChatData *d, const char *cmd,
         if (d->hChatList) chat_listview_invalidate(d->hChatList);
         /* A run_command call is answered as not run, not "ran". */
         if (call) call->unsent = RUNCMD_UNSENT_NO_SESSION;
-        return;
+        return 0;
     }
     /* Defense in depth: even though ai_extract_commands() and
      * chat_approval_add() already refuse a command containing a raw
@@ -1005,7 +1007,7 @@ static void execute_command(AiChatData *d, const char *cmd,
             "[command rejected: control characters inside an EXEC block]");
         if (d->hChatList) chat_listview_invalidate(d->hChatList);
         if (call) call->unsent = RUNCMD_UNSENT_UNSAFE;
-        return;
+        return 0;
     }
 
     /* A run_command call records where its output starts, just before this
@@ -1037,7 +1039,9 @@ static void execute_command(AiChatData *d, const char *cmd,
         if (call) call->unsent = RUNCMD_UNSENT_NO_SESSION;
         /* The row does not show the command: the check removes the id. */
         ai_chat_origin_seal(d);
+        return 0;
     }
+    return 1;
 }
 
 /* Start the command dispatcher on one specific batch: sends every command
@@ -1477,7 +1481,14 @@ void ai_chat_dispatch_tick(AiChatData *d)
         if (d->hChatList) chat_listview_invalidate(d->hChatList);
         RunCmdCall *rcall = batch->runcmd
             ? runcmd_call_for_entry(batch->runcmd, idx) : NULL;
-        execute_command(d, batch->q.entries[idx].command, step.line_clear, rcall);
+        if (!execute_command(d, batch->q.entries[idx].command, step.line_clear, rcall)) {
+            /* It did not run, and what follows it may depend on it: the batch
+             * ends here, with this command and the rest reported as not run. */
+            cmd_dispatch_not_sent(batch, idx);
+            ai_chat_dispatch_cancel(d, NULL, 1,
+                                    runcmd_path_plan(RUNCMD_PATH_SESSION_ENDED).cause);
+            return;
+        }
         cmd_dispatch_sent(&d->dispatch, idx, GetTickCount64());
 
         float now = (float)GetTickCount() / 1000.0f;
