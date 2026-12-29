@@ -401,6 +401,7 @@ int test_ai_panel_new_chat_drops_the_queue(void)
     tick(&r);
     press(&r, IDC_CHAT_NEWCHAT, 0);
     ASSERT_EQ(r.a.st->batches.count, 0);
+    ASSERT_EQ(data(&r)->dispatch.active, 0);         /* the Send button is one again */
     out(&r.a, "one\r\ntom@web:~$ ");
     ticks(&r);
     ASSERT_STR_EQ(r.a.typed, CLR "one\r");
@@ -473,6 +474,11 @@ static int streamed(void *ctx)    /* the first words are on screen */
 {
     const Wait *w = (const Wait *)ctx;
     return data(w->r)->stream_content_len > 0;
+}
+
+static int a_streamed(void *ctx)  /* the same for tab a in the background */
+{
+    return ((const Wait *)ctx)->r->a.st->stream_content_len > 0;
 }
 
 static int a_idle(void *ctx) { return !((const Wait *)ctx)->r->a.st->busy; }
@@ -557,6 +563,10 @@ int test_ai_panel_replies_land_in_their_own_tabs(void)
     ASSERT_TRUE(ask(&r, "question of a"));
     ASSERT_TRUE(pump_until(asked, &w));
     show_tab(&r, &r.b);
+    /* a's first words go to a, not to the tab on screen. */
+    ASSERT_TRUE(pump_until(a_streamed, &w));
+    ASSERT_EQ(data(&r)->stream_content_len, 0u);
+    ASSERT_EQ(row_shown(&r, "Hello"), 0);
     ASSERT_TRUE(ask(&r, "question of b"));
     ASSERT_EQ(data(&r)->streams.count, 2);
     ASSERT_TRUE(pump_until(a_idle, &w));
@@ -567,6 +577,10 @@ int test_ai_panel_replies_land_in_their_own_tabs(void)
     ASSERT_TRUE(conv_has(&data(&r)->conv, "question of b"));
     ASSERT_TRUE(conv_has(&data(&r)->conv, "Hello world"));
     ASSERT_FALSE(conv_has(&data(&r)->conv, "question of a"));
+    show_tab(&r, &r.a);
+    ASSERT_TRUE(conv_has(&data(&r)->conv, "question of a"));
+    ASSERT_FALSE(conv_has(&data(&r)->conv, "question of b"));
+    ASSERT_TRUE(conv_has(&r.b.st->conv, "question of b"));
     ASSERT_EQ(rig_close(&r), 0);
     hl_stop(h);
     TEST_END();
