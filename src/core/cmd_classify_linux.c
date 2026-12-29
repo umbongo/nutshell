@@ -671,7 +671,9 @@ static CmdSafetyLevel classify_linux_segment_raw(const char *seg, size_t seg_len
      * file, -w with %output{} or an @file format), uploads (-T, data or a
      * form), reads a
      * config (-K) or starts a second transfer (--next). -H/-b values that
-     * name a local file ("@F", or a -b value without "=") are WRITE. */
+     * name a local file ("@F", or a -b value without "=") are WRITE. The
+     * values that hold a login credential are handed to sens_login_value();
+     * an option this scan cannot follow gives that up. */
     if (tok_eq(base1, base1_len, "curl")) {
         static const char *const safe_noval[] = {
             "--fail", "--fail-with-body", "--compressed", "--get", "--http1.0",
@@ -705,8 +707,10 @@ static CmdSafetyLevel classify_linux_segment_raw(const char *seg, size_t seg_len
         CmdSafetyLevel level = CMD_READ;
         int outputs = 0, null_outputs = 0, other_io = 0;
         char val[512];
+        sens_login_begin();
         while (next_token(&scan, &ts, &tl)) {
             if (tok_is_obscured_flag(ts, tl)) {
+                sens_login_refuse();
                 if (level < CMD_UNKNOWN) level = CMD_UNKNOWN;
                 continue;
             }
@@ -719,7 +723,11 @@ static CmdSafetyLevel classify_linux_segment_raw(const char *seg, size_t seg_len
                 while (nlen < tl && ts[nlen] != '=') nlen++;
                 int has_eq = nlen < tl;
                 char name[64];
-                if (nlen >= sizeof name) { if (level < CMD_UNKNOWN) level = CMD_UNKNOWN; continue; }
+                if (nlen >= sizeof name) {
+                    sens_login_refuse();
+                    if (level < CMD_UNKNOWN) level = CMD_UNKNOWN;
+                    continue;
+                }
                 memcpy(name, ts, nlen);
                 name[nlen] = '\0';
                 int wants = tok_in_list(name, nlen, safe_val) ||
@@ -728,14 +736,16 @@ static CmdSafetyLevel classify_linux_segment_raw(const char *seg, size_t seg_len
                             tok_eq(name, nlen, "--header") || tok_eq(name, nlen, "--cookie") ||
                             tok_eq(name, nlen, "--write-out");
                 val[0] = '\0';
-                if (wants) {
-                    const char *v; size_t vl;
-                    if (has_eq) tok_unquote(ts + nlen + 1, tl - nlen - 1, val, sizeof val);
-                    else if (next_token(&scan, &v, &vl)) tok_unquote(v, vl, val, sizeof val);
-                }
+                const char *v = ts + nlen + 1;          /* the value as written */
+                size_t vl = has_eq ? tl - nlen - 1 : 0;
+                if (wants && (has_eq || next_token(&scan, &v, &vl)))
+                    tok_unquote(v, vl, val, sizeof val);
                 size_t vlen = strlen(val);
                 if (tok_in_list(name, nlen, safe_noval) && !has_eq) continue;
-                if (tok_in_list(name, nlen, safe_val)) continue;
+                if (tok_in_list(name, nlen, safe_val)) {
+                    if (tok_eq(name, nlen, "--user")) sens_login_value(v, vl);
+                    continue;
+                }
                 if (tok_in_list(name, nlen, write_exact) || tok_has_prefix(name, nlen, write_prefix)) {
                     level = CMD_WRITE;
                     other_io = 1;
@@ -749,6 +759,7 @@ static CmdSafetyLevel classify_linux_segment_raw(const char *seg, size_t seg_len
                     if (!curl_method_is_safe(val, vlen)) level = CMD_WRITE;
                 } else if (tok_eq(name, nlen, "--header")) {
                     if (val[0] == '@') level = CMD_WRITE;
+                    else if (curl_header_is_login(val)) sens_login_value(v, vl);
                 } else if (tok_eq(name, nlen, "--cookie")) {
                     if (val[0] == '@' || !strchr(val, '=')) level = CMD_WRITE;
                 } else if (tok_eq(name, nlen, "--write-out")) {
@@ -757,8 +768,16 @@ static CmdSafetyLevel classify_linux_segment_raw(const char *seg, size_t seg_len
                         other_io = 1;
                         if (level < CMD_UNKNOWN) level = CMD_UNKNOWN;
                     }
+                } else if (tok_eq(name, nlen, "--oauth2-bearer")) {
+                    /* Its value is read again as an operand: no other rule
+                     * is to change with this one. */
+                    const char *peek = scan;
+                    if (has_eq || (next_token(&peek, &v, &vl) && v[0] != '-'))
+                        sens_login_value(v, vl);
+                    if (level < CMD_UNKNOWN) level = CMD_UNKNOWN;
                 } else {
                     /* --config, --next and everything not listed */
+                    sens_login_refuse();
                     if (tok_eq(name, nlen, "--config") || tok_eq(name, nlen, "--next"))
                         other_io = 1;
                     if (level < CMD_UNKNOWN) level = CMD_UNKNOWN;
@@ -774,6 +793,7 @@ static CmdSafetyLevel classify_linux_segment_raw(const char *seg, size_t seg_len
                     continue;
                 }
                 if (!strchr("oTdFcDXHbwAemxuErCUK", c)) {
+                    sens_login_refuse();
                     if (c == ':') other_io = 1;                 /* -: is --next */
                     if (level < CMD_UNKNOWN) level = CMD_UNKNOWN;
                     break;
@@ -781,12 +801,9 @@ static CmdSafetyLevel classify_linux_segment_raw(const char *seg, size_t seg_len
                 /* A value-taking letter: the rest of the word, or the next
                  * word. */
                 val[0] = '\0';
-                if (i + 1 < tl) {
-                    tok_unquote(ts + i + 1, tl - i - 1, val, sizeof val);
-                } else {
-                    const char *v; size_t vl;
-                    if (next_token(&scan, &v, &vl)) tok_unquote(v, vl, val, sizeof val);
-                }
+                const char *v = ts + i + 1;
+                size_t vl = tl - i - 1;
+                if (vl > 0 || next_token(&scan, &v, &vl)) tok_unquote(v, vl, val, sizeof val);
                 size_t vlen = strlen(val);
                 switch (c) {
                 case 'o':
@@ -806,6 +823,10 @@ static CmdSafetyLevel classify_linux_segment_raw(const char *seg, size_t seg_len
                     break;
                 case 'H':
                     if (val[0] == '@') level = CMD_WRITE;
+                    else if (curl_header_is_login(val)) sens_login_value(v, vl);
+                    break;
+                case 'u':
+                    sens_login_value(v, vl);
                     break;
                 case 'b':
                     if (val[0] == '@' || !strchr(val, '=')) level = CMD_WRITE;
@@ -818,10 +839,11 @@ static CmdSafetyLevel classify_linux_segment_raw(const char *seg, size_t seg_len
                     }
                     break;
                 case 'K':
+                    sens_login_refuse();
                     other_io = 1;
                     if (level < CMD_UNKNOWN) level = CMD_UNKNOWN;
                     break;
-                default:        /* A e m x u E r C U: values that stay local */
+                default:        /* A e m x E r C U: values that stay local */
                     break;
                 }
                 break;

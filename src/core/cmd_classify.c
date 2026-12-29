@@ -117,6 +117,7 @@ static CmdSafetyLevel classify_pass(const char *command, CmdPlatform platform,
     int saved_cmd_rules = sens_cmd_rules;
     int saved_caret = sens_caret_ruleset;
     int line_sends = sens_sends;
+    const char *first_seg = command + strspn(command, " \t");
     quote_scan_init(&qs, mode);
     tok_mode = mode;
     /* The command rules of the sensitive-read check belong to the Linux
@@ -172,7 +173,10 @@ static CmdSafetyLevel classify_pass(const char *command, CmdPlatform platform,
         seg_inner_mask = 0;
         seg_piped_in = outer_piped || is_pipe_target;
         int piped_secret = seg_piped_in && sens_phrase[0];
+        /* An inner line can use what the outer one read. */
+        int read_before = sens_core_depth > 1 || (seg_start != first_seg && sens_phrase[0]);
         sens_sends = 0;
+        sens_login_begin();
         switch (platform) {
         case CMD_PLATFORM_CISCO_IOS:
             seg_level = classify_net_segment(&netrules_cisco_ios, seg_start,
@@ -277,6 +281,7 @@ static CmdSafetyLevel classify_pass(const char *command, CmdPlatform platform,
         sens_scan_text(seg_start, seg_len);
         if (!sens_phrase[0]) sens_config_display(platform, seg_start);
         int sends = sens_sends;
+        int login_sends = sens_login_narrow(sends, seg_start, seg_len, read_before);
 
         if (is_pipe_target) {
             CmdSafetyLevel pipe_level = scan_pipe_target(seg_start);
@@ -311,7 +316,7 @@ static CmdSafetyLevel classify_pass(const char *command, CmdPlatform platform,
         }
 
         if (sends && seg_level < CMD_WRITE &&
-            sens_send_reaches(sends, seg_start, seg_len, piped_secret)) {
+            sens_send_reaches(login_sends, seg_start, seg_len, piped_secret)) {
             seg_level = CMD_WRITE;
             if (worst == CMD_READ && reason_buf && reason_buf_size > 0)
                 snprintf(reason_buf, reason_buf_size, "sends a secret to another host");

@@ -260,6 +260,21 @@ int curl_method_is_safe(const char *v, size_t vlen)
     return v != NULL && (tok_eq_ci(v, vlen, "GET") || tok_eq_ci(v, vlen, "HEAD"));
 }
 
+/* 1 when a -H value is a header whose purpose is a login credential. */
+int curl_header_is_login(const char *v)
+{
+    static const char *const names[] = {
+        "Authorization", "Proxy-Authorization", "X-Api-Key", "Api-Key", "ApiKey",
+        "X-Goog-Api-Key", "X-Auth-Token", "X-Auth-Key", "X-Access-Token",
+        "X-Vault-Token", "PRIVATE-TOKEN", "JOB-TOKEN", "DEPLOY-TOKEN", NULL
+    };
+    size_t n = strcspn(v, ":");
+    if (v[n] != ':') return 0;
+    for (int i = 0; names[i]; i++)
+        if (tok_eq_ci(v, n, names[i])) return 1;
+    return 0;
+}
+
 /* ----- find: the -exec/-execdir/-ok/-okdir sub-command, run through the
  * ordinary Linux classifier recursively. ----- */
 

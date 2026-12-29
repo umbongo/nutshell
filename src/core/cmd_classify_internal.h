@@ -97,6 +97,7 @@ int sed_is_safe_long_flag(const char *tok, size_t len);
 CmdSafetyLevel sed_script_level(const char *s);
 int curl_value_is_devnull_or_dash(const char *v, size_t vlen);
 int curl_method_is_safe(const char *v, size_t vlen);
+int curl_header_is_login(const char *v);
 int find_primary_is_allowed(const char *tok, size_t len, int *takes_value);
 int is_wrapper_cmd(const char *tok, size_t len);
 int env_var_is_benign(const char *name, size_t len);
@@ -237,6 +238,10 @@ void sens_peel(const char **base, size_t *bl, const char **args);
 void sens_command_rules(const char *base, size_t bl,
                         const char *args);
 void sens_send_rule(const char *base, size_t bl, const char *args);
+void sens_login_begin(void);
+void sens_login_value(const char *s, size_t n);
+void sens_login_refuse(void);
+int sens_login_narrow(int sends, const char *seg, size_t n, int read_before);
 int sens_send_reaches(int sends, const char *seg, size_t n, int piped);
 
 /* ----- cmd_classify_linux.c: one segment under the Linux rules ----- */

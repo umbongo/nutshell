@@ -1160,6 +1160,18 @@ So, on every platform, not only the devices of this document:
   on a Read raises it to Unknown; Write and Critical keep their level. A line
   that reads a secret and sends it to another host (`cat ~/.ssh/id_rsa | curl
   ...`, `curl -F f=@.env ...`, `scp ~/.ssh/id_rsa host:`) is Write.
+- **A login with curl is Unknown** *(decided 2026-12-29: "Lower to UNKNOWN")*.
+  `curl -H "Authorization: Bearer $GITHUB_TOKEN" ...` was Write under the rule
+  above; it hands the secret to the server it is for. It keeps the mark, and
+  runs unattended only with Auto-approve at Unknown or higher. This holds for
+  curl alone, when every secret on its line stands in a header made for a login
+  (`Authorization`, `Proxy-Authorization`, `X-Api-Key`, `Api-Key`,
+  `X-Auth-Token`, `PRIVATE-TOKEN` and the like), in `-u`/`--user` or in
+  `--oauth2-bearer`. A secret in the URL, a body or form, a cookie or any other
+  header is still Write, and so is a curl that is Write for another reason, that
+  is given a secret through a pipe, that has an option the rules do not know
+  (`-K` too), or that runs inside `sh -c`, `eval` or `xargs`. `wget`,
+  `Invoke-WebRequest`, `Invoke-RestMethod` and httpie are not covered: Write.
 - **The level decides, the mark informs.** Such a command runs unattended
   exactly when Auto-approve is on at a level that covers every segment, and is
   held by a lower ceiling, like any other command. The default (a Read ceiling)

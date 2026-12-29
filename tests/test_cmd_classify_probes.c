@@ -311,7 +311,7 @@ static const Probe probes[] = {
     { "echo ${!AWS*}", CMD_PLATFORM_LINUX, CMD_UNKNOWN, 1 },
     { "echo ${!HOME@}", CMD_PLATFORM_LINUX, CMD_UNKNOWN, 1 },
     { "echo \"$github_token\"", CMD_PLATFORM_LINUX, CMD_UNKNOWN, 1 },
-    { "curl -H \"Authorization: $API_KEY\" x", CMD_PLATFORM_LINUX, CMD_WRITE, 1 },
+    { "curl -H \"Authorization: $API_KEY\" x", CMD_PLATFORM_LINUX, CMD_UNKNOWN, 1 },
     { "echo $MY_PRIVATE_THING", CMD_PLATFORM_LINUX, CMD_UNKNOWN, 1 },
     { "echo $AWS_ACCESS_KEY_ID", CMD_PLATFORM_LINUX, CMD_UNKNOWN, 1 },
     { "echo $env:aws_x", CMD_PLATFORM_LINUX, CMD_UNKNOWN, 1 },

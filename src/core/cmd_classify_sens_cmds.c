@@ -8,6 +8,7 @@
 #include <ctype.h>
 #include <stdio.h>
 #include <stdlib.h>
+#include <stdint.h>
 
 /* The segment's command sends what it is given to another host: a set of the
  * SENS_SEND_* bits (sens_send_rule()). */
@@ -655,6 +656,7 @@ __attribute__((noinline)) void sens_command_rules(const char *base, size_t bl,
 #define SENS_SEND_INPUT 1   /* its standard input */
 #define SENS_SEND_TEXT  2   /* what its arguments name or expand to */
 #define SENS_SEND_NOW   4   /* a secret among its arguments, seen already */
+#define SENS_SEND_PIPE  8   /* its standard input, when that is a pipe */
 
 /* 1 when the local shell puts a secret into this text: a substitution, or a
  * secret variable, outside single quotes. */
@@ -721,12 +723,132 @@ static int sens_text_has_secret(const char *s, size_t n)
     return hit;
 }
 
+/* ----- A login credential given to curl -----
+ * "curl -H 'Authorization: Bearer $TOKEN' ..." sends a secret to the server it
+ * is for. The maintainer chose UNKNOWN for that rather than WRITE (2026-12-29),
+ * for curl alone. The curl rule notes where such values stand in the segment;
+ * a secret in any other part of the line still counts. Whatever cannot be
+ * followed keeps the WRITE. */
+#define SENS_LOGIN_MAX 8
+#define SENS_LOGIN_LINE 2048
+static _Thread_local struct { uintptr_t s; size_t n; } sens_login[SENS_LOGIN_MAX];
+static _Thread_local int sens_login_n = 0;     /* -1: given up */
+
+void sens_login_begin(void) { sens_login_n = 0; }
+
+void sens_login_refuse(void) { sens_login_n = -1; }
+
+/* 1 when s[0..n) holds a '(' or a '`' outside quotes: a substitution whose
+ * output the shell splits into words, "<(...)", or PowerShell's "(...)". */
+static int sens_open_paren(const char *s, size_t n)
+{
+    const char *p = s, *end = s + n;
+    QuoteScan qs;
+    quote_scan_init(&qs, tok_mode);
+    while (p < end) {
+        const char *here = p;
+        if (!quote_step(&qs, &p, end)) continue;
+        if (*here == '(' || *here == '`') return 1;
+        p = here + 1;
+    }
+    return 0;
+}
+
+/* s[0..n), as written in the segment, is the value of an option made for a
+ * login credential. It is not noted, and so still counts as sent, past the
+ * limit and when the shell could make more than one word of it. */
+void sens_login_value(const char *s, size_t n)
+{
+    if (sens_login_n < 0 || sens_login_n >= SENS_LOGIN_MAX || n == 0) return;
+    if (sens_open_paren(s, n) || sens_has_brace_list(s, n)) return;
+    /* a line break would start another header; PowerShell writes it `r`n */
+    for (size_t i = 0; i < n; i++)
+        if ((unsigned char)s[i] < 0x20 || (s[i] == '`' && tok_mode == QMODE_PWSH) ||
+            (s[i] == '$' && i + 1 < n && s[i + 1] == '\'')) return;
+    sens_login[sens_login_n].s = (uintptr_t)s;
+    sens_login[sens_login_n].n = n;
+    sens_login_n++;
+}
+
+/* The length of the plain reference to one variable at s[0] == '$' ($NAME,
+ * ${NAME}, $env:NAME, ${env:NAME}, $1); 0 for any other expansion. */
+static size_t sens_plain_ref(const char *s, size_t n)
+{
+    size_t brace = n > 1 && s[1] == '{', i = 1 + brace;
+    if (n - i >= 4 && ci_memcmp(s + i, "env:", 4) == 0) i += 4;
+    size_t nl = var_name_len(s + i, s + n);
+    if (nl == 0 && i < n && isdigit((unsigned char)s[i])) nl = 1;
+    if (nl == 0) return 0;
+    i += nl;
+    return brace ? (i < n && s[i] == '}' ? i + 1 : 0) : i;
+}
+
+/* 1 when everything the shell puts into this login value is a secret by the
+ * rules: secret variables, then at most one substitution, which reads one. */
+static int sens_login_all_secret(const char *s, size_t n)
+{
+    for (size_t i = 0; i < n; i++) {
+        if (s[i] == '`') return 0;
+        if (s[i] != '$') continue;
+        size_t l = sens_plain_ref(s + i, n - i);
+        if (l == 0)
+            return i + 1 < n && s[i + 1] == '(' && !memchr(s + i + 1, '$', n - i - 1) &&
+                   !memchr(s + i + 1, '`', n - i - 1) && sens_text_has_secret(s + i, n - i);
+        if (!sens_var_in_word(s + i, l)) return 0;
+        i += l - 1;
+    }
+    return 1;
+}
+
+/* 1 when the line without its login values can still carry a secret: any
+ * substitution, any variable when one may have been read elsewhere on the
+ * line, or a secret by name. */
+static int sens_login_rest_sends(const char *s, size_t n, int read_elsewhere)
+{
+    if (memchr(s, '`', n) || sens_open_paren(s, n)) return 1;
+    for (size_t i = 0; i < n; i++) {
+        if (s[i] == '$' && (read_elsewhere || sens_plain_ref(s + i, n - i) == 0)) return 1;
+        if (s[i] == '%' && read_elsewhere) {     /* cmd's %NAME% */
+            size_t l = var_name_len(s + i + 1, s + n);
+            if (l > 0 && i + 1 + l < n && s[i + 1 + l] == '%') return 1;
+        }
+    }
+    return sens_text_has_secret(s, n);
+}
+
+/* What is left of `sends` once the login values curl was given are taken out
+ * of the segment: only a pipe into it when nothing else there can carry a
+ * secret, else `sends` as it was. read_before: an earlier part of the line may
+ * have put a secret into a variable. The segment is followed by the rest of
+ * the line ("done < .env" feeds a loop). */
+__attribute__((noinline)) int sens_login_narrow(int sends, const char *seg, size_t n, int read_before)
+{
+    char rest[SENS_LOGIN_LINE];
+    if (!(sends & SENS_SEND_TEXT) || (sends & SENS_SEND_NOW) || sens_login_n <= 0) return sends;
+    if (n >= sizeof rest) return sends;
+    memcpy(rest, seg, n);
+    rest[n] = '\0';
+    for (int i = 0; i < sens_login_n; i++) {
+        /* past the end when it was noted in a rewritten copy of the segment */
+        size_t at = (size_t)(sens_login[i].s - (uintptr_t)seg);
+        if (at >= n || sens_login[i].n > n - at) return sends;
+        if (read_before && !sens_login_all_secret(seg + at, sens_login[i].n)) return sends;
+        memset(rest + at, 'x', sens_login[i].n);
+    }
+    const char *after = seg + n;
+    size_t al = strlen(after);
+    int elsewhere = read_before || strstr(after, "<(") || sens_text_has_secret(after, al);
+    if (sens_login_rest_sends(rest, n, elsewhere)) return sends;
+    return (sends & ~(SENS_SEND_TEXT | SENS_SEND_INPUT)) | SENS_SEND_PIPE;
+}
+
 /* 1 when a segment whose command sends (`sends`) is given a secret: by a pipe
  * from one that read it (`piped`), by "<", or in its own words. */
 int sens_send_reaches(int sends, const char *seg, size_t n, int piped)
 {
     if (sends & SENS_SEND_NOW) return 1;
     if (!sens_phrase[0]) return 0;
+    if ((sends & SENS_SEND_PIPE) && piped) return 1;
     if (sends & SENS_SEND_INPUT) {
         const char *in = memchr(seg, '<', n);
         if (piped || (in && sens_text_has_secret(in + 1, n - (size_t)(in + 1 - seg)))) return 1;
