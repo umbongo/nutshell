@@ -12,8 +12,9 @@ went unnoticed by `make test`: six in the SSH transport, three in saving and rec
 config, one in the Windows password encryption. Three bugs were found (section 3).
 
 **Since then**, on the same branch: the three bugs are fixed, gaps 7 and 8 are closed, gap 1 is
-closed but for the sign-in on the connection thread and a real handshake, and gap 6 but for the
-stream thread. What is closed says so where it stands below; everything else is as it was measured.
+closed but for the sign-in on the connection thread and a real handshake, gaps 3 and 5 are closed,
+and gaps 4 and 6 but for what they name. What is closed says so where it stands below; everything
+else is as it was measured.
 
 ## 1. What was measured, and how
 
@@ -78,14 +79,15 @@ Native, by folder, then every file under 90% of lines or 65% of branches:
 `voice_win.c`, `tabs.c`, `ai_chat_stream.c`, `ai_chat_view.c`, `ai_chat_send.c`,
 `ai_chat_voice.c`, `help_guide.c`, `cmd_detail_dlg.c`, `paste_dlg.c`, `ai_chat_status.c`,
 `cheatsheet_dlg.c`, `settings_vlist.c`, `ai_chat_input.c`, `ai_chat_undo.c`, `dll_hook_win.c`,
-`gdip_png.c`. Only the harness, run by hand, exercises these.
+`gdip_png.c`. Only the harness, run by hand, exercises these. Since then the nine `ai_chat*.c` files
+are linked into wintest, where `tests/test_ai_panel_win.c` drives the real panel.
 
 ## 3. Bugs found
 
 Bugs 1 and 2 were shown by calling the app's own functions from a scratch program. None was
 seen in the running app: the attempt to drive the real exe against a loopback listener did not
-start (Windows refused the launch) and was not repeated. All three are fixed since, and so is a
-fourth, found while gap 1 was closed.
+start (Windows refused the launch) and was not repeated. All three are fixed since, and so are four
+more, found while gaps 1, 3 and 5 were closed.
 
 **Bug 1. A reconnected tab keeps the dead program's screen modes.** `on_status_click()`
 (`window.c:3498`) and `session_close_io()` reset the mouse, the title and the parser, but not the
@@ -140,6 +142,29 @@ follows that rule; not measured against a real server.
 **Closed** by ending the connection before the free (`ssh_session_free()`), so that libssh2 stops
 waiting: `test_ssh_close_live_tab_releases_the_session`.
 
+**Bug 5. A command the session refused did not stop the ones after it.** When the write of an
+approved command failed, or the command held a character that is never sent, it was still counted as
+typed: the next command of the batch followed at the next prompt, and the assistant was told that
+the first had run. Shown in the real panel with a session that refuses one write.
+
+**Closed** (`26447596`): the batch ends there and the refused command reads "not run".
+`test_dispatch_refused_command_reads_not_run`, `test_ai_panel_refused_command_ends_the_queue`.
+
+**Bug 6. A queue went on in a reconnected session.** The dispatcher looks for a lost session on its
+250 ms tick. A local shell that ends and is started again between two ticks was never seen as lost,
+and the rest of the batch was typed into the new shell, with its new folder and new state. Shown in
+the real panel.
+
+**Closed** (`9c4080ef`): the loss is noted when it happens. `test_dispatch_reconnect_between_ticks_ends_the_batch`,
+`test_ai_panel_quick_reconnect_ends_the_queue`.
+
+**Bug 7. A config save was not flushed to the disk before the rename.** The rename can reach the disk
+first; a power cut right after a save then leaves an empty or half-written file under the real name.
+Read in the code (`knownhosts.c` flushes for this reason); no power was cut.
+
+**Closed** (`60acab7f`): `config_save()` flushes, and gives up the save when that fails.
+`test_config_save_reaches_the_disk_before_the_rename`.
+
 ## 4. The suite itself
 
 1. **No CI job compiles or runs the Windows app.** All jobs are Ubuntu. `make wintest`, the
@@ -181,9 +206,9 @@ no flakiness.
 | SSH error output (stderr) dropped | **no** (closed: `test_ssh_rx_stderr_is_shown`) |
 | Dead-channel flag not kept | **no** (closed: `test_ssh_tx_dead_channel_stays_dead`) |
 | Window size refused once is never sent again | **no** (closed: `test_ssh_resize_last_one_wins`, `test_ssh_resize_failed_is_still_owed`) |
-| Config write failure (disk full) ignored, old file replaced | **no** |
-| Config rename failure ignored | **no** |
-| Damaged config could not be backed up, treated as if it was | **no** |
+| Config write failure (disk full) ignored, old file replaced | **no** (closed: `test_config_save_disk_full_while_writing`, `test_config_save_disk_full_on_close`) |
+| Config rename failure ignored | **no** (closed: `test_config_save_rename_refused`) |
+| Damaged config could not be backed up, treated as if it was | **no** (closed: `test_config_load_backup_refused_keeps_the_file`) |
 | Decrypted password longer than its buffer accepted (up to 4,096 bytes over) | **no** (closed: `test_dpapi_win_small_buffer_takes_nothing`, wintest) |
 | "Try again" from the SSH send treated as dead | yes |
 | Send queue limit off by one | yes |
@@ -198,7 +223,9 @@ no flakiness.
 
 Afterwards 58 faults, the six SSH ones among them, were put into the four transport files one at a time
 in a copy. Each fails at least one test of `tests/test_ssh_transport.c` or `tests/test_ssh_signin.c`,
-and every test there fails for at least one of them.
+and every test there fails for at least one of them. The same was done for gaps 3 to 5: 32 faults in
+`cmd_dispatch.c`, 23 in the panel and the stream table, 18 in saving and backing up the config, and
+seven in the real app. Each fails at least one test, and two of the stream table's only in the native suite.
 
 ## 6. Gaps, ranked
 
@@ -235,6 +262,14 @@ their answer is not, and the AI harness cases need a key. *Already known:* movin
 of `src/ui`, and a timeout for commands that never return, are both on the Open list. *Test:*
 native, with a fake session and clock. **L**, mostly the move.
 
+**Closed.** What the dispatcher decides is now `src/core/cmd_dispatch.c`, moved with unchanged
+behaviour; the panel keeps the timer, the rows and the cards. 23 native tests (`tests/test_cmd_dispatch.c`,
+clock passed in) cover the prompt that is not back, password and yes/no questions, a pager, output that
+looks like a prompt, the 5 s wait, Stop at each step, refused writes, reconnects, withdrawn approval,
+two queues and multi-line commands. The panel tests of gap 4 run it for real. Bugs 5 and 6 came out of
+it. Not changed: a command that never returns still has no timeout, and a program whose own prompt ends
+in `>`, `$`, `#` or `%` still counts as a shell prompt.
+
 **4. Closing a tab or the app while work is in flight.** A crash, a hang on exit, or lost work.
 `free_session`, `on_tab_close`, `WM_DESTROY`, `ui_run`, `ai_chat_join_streams`. The reference
 counts are tested; the order of teardown is not. `CLOSE-1` closes an idle live session only.
@@ -242,12 +277,25 @@ counts are tested; the order of teardown is not. `CLOSE-1` closes an idle live s
 during a timed paste, and close both while a reply streams from a loopback HTTP server; assert the
 exit code and time. No real host or key needed. **M**
 
+**Closed but for the timed paste.** 17 wintests (`tests/test_ai_panel_win.c`) close, switch and reuse tabs,
+start a New Chat and destroy the panel with a queue half run, a reply streaming, a reply already posted
+and the Critical question open. Five harness cases (`tests/integration/cases/86-close-in-flight.ps1`)
+close the real app, or a tab, during an SSH handshake, logged output, an AI reply and with Settings
+open. Connection prompts and voice had ownership tests already (`tests/test_conn_prompt.c`,
+`tests/test_voice_read_win.c`, `tests/test_voice_conv_win.c`). Still in no test: a tab closed during a
+timed paste (it needs the clipboard), and the app closed while it listens or speaks. Closing during a
+handshake with a server that says nothing takes the full 3 s the app allows for it.
+
 **5. Saving the config when the disk or folder refuses.** Lost profiles and passwords.
 `config_save` and `config_backup_unparseable_file` in `loader.c`. *Already known* (v1.2.15 review
 follow-ups), but the last config faults in section 5 show the cost: each error path can be removed
 unnoticed. Two more points: `window.c:5849` ignores a failed save, and `config_save` does
 not flush the file to disk before the rename, as `knownhosts.c` does. *Test:* native fault
 injection, as `test_kh_add_atomic_faults`. **S**. Should wait for the `loader.c` split.
+
+**Closed** by the eight tests of `tests/test_config_save_faults.c`: the C library calls fail through ld's
+`--wrap`, so `src/` has no seam. The missing flush was bug 7. A failed save is still ignored where the
+thinking mode is clicked in the AI panel, and only logged where a typed password is saved (`window.c`).
 
 **6. The assistant's streaming request.** A reply that hangs, is cut off without a word, or cannot
 be stopped. `ai_http_post_stream` (never run) and `ai_chat_stream.c`. The speech variant of the same
@@ -259,7 +307,8 @@ already in `tests/http_loopback_win.c`: whole reply, cut-off reply, HTTP error, 
 
 **The request is closed** (`32e0e60b`, `193290ed`) by the `test_ai_http_chat_*` tests in wintest
 (`tests/test_ai_http_chat_win.c`): no request that carries a key follows a redirect any more. The
-stream thread, `ai_chat_stream.c`, is still in no test.
+stream thread, `ai_chat_stream.c`, runs in the panel tests of gap 4 (a whole reply, one that hangs, one
+that is stopped); its tool loop is still in no test.
 
 **7. Windows password encryption.** Saved passwords and API keys that cannot be read back.
 `crypto_dpapi.c`: tests use a stand-in. *Test:* native on Windows or wintest: round trip, damaged
@@ -306,5 +355,5 @@ connect, and host-key prompts and sign-in kinds on the real exe (harness batch B
 ## 8. Suggested order
 
 The Windows CI job (section 4, item 1); then the small ones that each guard data or a bug found
-here: gaps 2 (first two tests), 5, 7 and 8; then 4 and 6; then the two large ones, 1 and 3. Of these,
-5, 4, the stream thread of 6, and 3 are left.
+here: gaps 2 (first two tests), 5, 7 and 8; then 4 and 6; then the two large ones, 1 and 3. All of these
+are done but for what each entry names; the harness cases of 2 and gaps 9 to 11 are left.
