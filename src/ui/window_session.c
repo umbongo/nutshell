@@ -775,7 +775,12 @@ void on_status_click(int index, void *user_data, TabStatus status) {
         window_update_scrollbar(hParent);
         window_caption_refresh(hParent, false);
         mouse_tracker_forget(&s->mouse);
-        if (s->session_log) { fclose(s->session_log); s->session_log = NULL; }
+        if (s->session_log) {
+            fclose(s->session_log);
+            s->session_log = NULL;
+            /* Lit again only by a new log, so not by a failed attempt. */
+            tabs_set_logging(g_hwndTabs, tabs_find(g_hwndTabs, s), 0);
+        }
         DLOG_EV(DLOG_GENERAL, DLOG_INFO, s->log_id, "session.reconnect");
 
         if (!is_local) {

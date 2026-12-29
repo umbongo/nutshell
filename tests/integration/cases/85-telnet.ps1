@@ -465,3 +465,75 @@ if (($ActiveTiers -contains "gate") -and ($Only.Count -eq 0 -or $Only -contains 
         "Cancel in the SSH Password box printed 'Password entry cancelled.' in the tab and opened no error box"
     } -ExtraArgs @("-sn", "sp") -ExtraProfiles @($sshProfile)
 }
+
+# ---- telnet_failed_reconnect_clears_log_key -------------------------------------
+# Reconnecting closes the session log. When the new attempt fails, nothing
+# opens another, so the tab's [L] key must not stay green. After the failure the
+# tab's dot is red, so any success colour left in the strip is the key.
+Invoke-TelnetCase -Name "telnet_failed_reconnect_clears_log_key" -Steps @(
+        @{ Send = (ConvertTo-TelnetBytes "ready`r`n") }) -Body {
+    param($s)
+    function Test-StripHasSuccess {
+        param([string] $File)
+        $path = Join-Path $Artifacts $File
+        Save-NutshellScreenshot -Session $s -Path $path | Out-Null
+        $band = Get-NutshellTabStripRegion -Session $s -Pad 0.005
+        $c = Get-NutshellThemeColor -Name "Onyx Synapse" -Token "success"
+        return ($null -ne (Find-NutshellColorInRegion -Path $path -Rgb @($c.R, $c.G, $c.B) -YMin $band.Y -YMax ($band.Y + $band.H)))
+    }
+    Assert-True (Wait-TelnetTerminalText -Session $s -Pattern 'ready' -TimeoutSec 15) "never connected"
+    Start-NutshellLogging -Session $s | Out-Null
+    # Hang up and stop listening: the reconnect is refused.
+    [void](Stop-TelnetResponder -Responder $script:TelnetCurrent)
+    Assert-True (Wait-TelnetTerminalText -Session $s -Pattern 'Connection closed by' -TimeoutSec 15) "the tab never reported the drop"
+    Assert-True (Test-StripHasSuccess "telnet_log_key-1-logging.png") "the [L] key is not lit although the tab is logging"
+    Send-NutshellCommand -Session $s -Id 2003 -SettleMs 1000
+    Assert-True (Wait-TelnetTerminalText -Session $s -Pattern 'refused' -TimeoutSec 20) "the reconnect did not fail"
+    Start-Sleep -Milliseconds 500
+    Assert-True (-not (Test-StripHasSuccess "telnet_log_key-2-failed.png")) "the [L] key is still lit after a failed reconnect closed the log"
+    "[L] off after a failed reconnect"
+}
+
+# ---- telnet_reconnect_relights_log_key ------------------------------------------
+# The other half: with logging_enabled a reconnect that succeeds opens a new log
+# and the key is lit again. The dot and the key share the success colour, so the
+# pixels in the strip are counted: with the key unlit only the dot's are left.
+Invoke-TelnetCase -Name "telnet_reconnect_relights_log_key" -Settings @{ logging_enabled = $true } -Steps @(
+        @{ Send = (ConvertTo-TelnetBytes "ready`r`n") },
+        @{ DelayMs = 4000 },
+        @{ Drop = $true },
+        @{ Send = (ConvertTo-TelnetBytes "again`r`n") }) -Body {
+    param($s)
+    function Measure-StripSuccess {
+        param([string] $File)
+        $path = Join-Path $Artifacts $File
+        Save-NutshellScreenshot -Session $s -Path $path | Out-Null
+        $band = Get-NutshellTabStripRegion -Session $s -Pad 0.005
+        $c = Get-NutshellThemeColor -Name "Onyx Synapse" -Token "success"
+        $bmp = New-Object System.Drawing.Bitmap $path
+        try {
+            $n = 0
+            for ($y = [int]($bmp.Height * $band.Y); $y -lt [int]($bmp.Height * ($band.Y + $band.H)); $y += 2) {
+                for ($x = 0; $x -lt [int]($bmp.Width * 0.4); $x += 2) {
+                    $p = $bmp.GetPixel($x, $y)
+                    if ([Math]::Abs($p.R - $c.R) -le 20 -and [Math]::Abs($p.G - $c.G) -le 20 -and [Math]::Abs($p.B - $c.B) -le 20) { $n++ }
+                }
+            }
+            return $n
+        } finally { $bmp.Dispose() }
+    }
+    Assert-True (Wait-TelnetTerminalText -Session $s -Pattern 'ready' -TimeoutSec 15) "never connected"
+    Start-Sleep -Milliseconds 500
+    $before = Measure-StripSuccess "telnet_log_key-3-first.png"
+    Assert-True (Wait-TelnetTerminalText -Session $s -Pattern 'Connection closed by' -TimeoutSec 15) "the tab never reported the drop"
+    Start-Sleep -Milliseconds 1100      # the new log's name is to the second
+    Send-NutshellCommand -Session $s -Id 2003 -SettleMs 1000
+    Assert-True (Wait-TelnetTerminalText -Session $s -Pattern 'again' -TimeoutSec 20) "the reconnect did not succeed"
+    Start-Sleep -Milliseconds 500
+    $after = Measure-StripSuccess "telnet_log_key-4-again.png"
+    Assert-True ($before -gt 0 -and $after -ge (0.9 * $before)) "success pixels in the strip: $before when first connected, $after after the reconnect -- the [L] key is not lit again"
+    $logs = @(Get-ChildItem -Path $s.Env.Logs -Filter *.log)
+    Assert-True ($logs.Count -eq 2) "expected a second session log, found $($logs.Count)"
+    "[L] lit again ($before then $after pixels), second log opened"
+}
+
