@@ -36,14 +36,14 @@ int test_tool_gate_matrix(void)
     GatePolicyCase cases[] = {
         { "default{Read,off}",        cmd_policy_default() },
         { "auto@Read",                auto_at(CMD_READ) },
-        { "auto@Unknown",             auto_at(CMD_UNKNOWN) },
+        { "auto@Sensitive",           auto_at(CMD_SENSITIVE) },
         { "auto@Write",               auto_at(CMD_WRITE) },
         { "ceiling Critical, auto off", ceiling_crit },
         { "POLICY_NONE/none",         none_both },
     };
-    const ToolSafety levels[] = { TOOL_SAFE, TOOL_UNKNOWN, TOOL_WRITE,
+    const ToolSafety levels[] = { TOOL_SAFE, TOOL_SENSITIVE, TOOL_WRITE,
                                   TOOL_CRITICAL, (ToolSafety)9 };
-    const char *level_names[] = { "SAFE", "UNKNOWN", "WRITE", "CRITICAL", "9" };
+    const char *level_names[] = { "SAFE", "SENSITIVE", "WRITE", "CRITICAL", "9" };
 
     for (size_t li = 0; li < sizeof(levels) / sizeof(levels[0]); li++) {
         for (size_t pi = 0; pi < sizeof(cases) / sizeof(cases[0]); pi++) {
@@ -52,8 +52,8 @@ int test_tool_gate_matrix(void)
                 ToolGate want = TOOL_GATE_ASK;
                 if (levels[li] == TOOL_SAFE) {
                     want = TOOL_GATE_RUN;
-                } else if (levels[li] == TOOL_UNKNOWN) {
-                    int auto_ok = (pi == 2 || pi == 3);   /* auto @Unknown, @Write */
+                } else if (levels[li] == TOOL_SENSITIVE) {
+                    int auto_ok = (pi == 2 || pi == 3);   /* auto @Sensitive, @Write */
                     want = (auto_ok && !attended) ? TOOL_GATE_RUN : TOOL_GATE_ASK;
                 }
                 if (got != want) {
@@ -72,7 +72,7 @@ int test_tool_gate_levels_follow_cmd_safety_order(void)
 {
     TEST_BEGIN();
     ASSERT_EQ((int)TOOL_SAFE, (int)CMD_READ);
-    ASSERT_EQ((int)TOOL_UNKNOWN, (int)CMD_UNKNOWN);
+    ASSERT_EQ((int)TOOL_SENSITIVE, (int)CMD_SENSITIVE);
     ASSERT_EQ((int)TOOL_WRITE, (int)CMD_WRITE);
     ASSERT_EQ((int)TOOL_CRITICAL, (int)CMD_CRITICAL);
     TEST_END();

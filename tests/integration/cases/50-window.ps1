@@ -151,7 +151,7 @@ if (($ActiveTiers -contains "gate") -and ($Only.Count -eq 0 -or $Only -contains 
 # off, the AI assistant among it. This case asserts the file while the notice
 # is still open, the notice's text, then (OK) that Settings > Save (IDOK)
 # still writes recognisable default keys. open_session_manager_at_start
-# defaults to 1 (loader.c), so once the notice closes the Session Manager
+# defaults to 1 (config_model.c), so once the notice closes the Session Manager
 # auto-opens (modal); the case asserts that, then closes it with Cancel
 # before it needs the main window.
 if (($ActiveTiers -contains "gate") -and ($Only.Count -eq 0 -or $Only -contains "launch_without_config_writes_defaults")) {
@@ -562,7 +562,7 @@ if (($ActiveTiers -contains "gate") -and ($Only.Count -eq 0 -or $Only -contains 
 
 # ---- MENU-1: menus open and list items -------------------------------------------
 # Message-free: no keystrokes, no foreground needed. The menu is built
-# entirely in code (src/ui/window.c's create_app_menu(), MF_OWNERDRAW
+# entirely in code (src/ui/window_menu.c's create_app_menu(), MF_OWNERDRAW
 # throughout -- there is no MENU resource in resource.rc, so there is nothing
 # there to diff against) and every item's caption is owner-drawn from the
 # app's own MenuItemData struct rather than an MF_STRING, so GetMenuString

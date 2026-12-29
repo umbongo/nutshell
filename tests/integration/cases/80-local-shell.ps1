@@ -191,7 +191,7 @@ Invoke-Case "local_shell_powershell" @{ paste_confirm = $false } {
     $out2 = "PSP2_$n2"
     $line1 = 'Write-Output ("PSP1_" + {0})' -f $n1
     $line2 = 'Write-Output ("PSP2_" + {0})' -f $n2
-    # window.c's paste_chunk_write turns each "\n" of a local paste into "\r",
+    # window_paste.c's paste_chunk_write turns each "\n" of a local paste into "\r",
     # the key that submits a line in PowerShell. The trailing "`r`n" is part of
     # the clipboard text on purpose: without it the second line is typed but
     # never submitted, the same as in any terminal.
@@ -200,7 +200,7 @@ Invoke-Case "local_shell_powershell" @{ paste_confirm = $false } {
     # paste_without_confirmation -- see that case's comment.
     Send-NutshellChord -Session $s -Key V -Ctrl -SettleMs 800
     # No Enter is pressed here. Had PSReadLine turned on bracketed paste
-    # (ESC[?2004h), window.c would wrap the paste in ESC[200~ ... ESC[201~ and
+    # (ESC[?2004h), window_paste.c would wrap the paste in ESC[200~ ... ESC[201~ and
     # PSReadLine would hold both lines in one edit buffer waiting for a real
     # Enter -- so both outputs appearing unaided is also the evidence that it
     # does not, under ConPTY.

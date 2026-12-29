@@ -139,7 +139,7 @@ typedef struct {
 
 /* M3: why config_load_ex() returned NULL (or, on CONFIG_LOAD_INVALID,
  * still returned NULL but the original was preserved as a ".bad-*" backup
- * -- see loader.c's config_backup_unparseable_file()). Distinguishing
+ * -- see config_file.c's config_backup_unparseable_file()). Distinguishing
  * MISSING from UNREADABLE matters because a caller that then falls back to
  * config_new_default() must NOT save that over a file it could not read
  * (locked, too large, a permissions problem) -- there is nothing wrong
@@ -222,7 +222,7 @@ int config_profile_as_admin(const Profile *p);
  * profile at the next start. */
 int config_ensure_local_profile(Config *cfg);
 
-/* ---- Secret-field helpers (see loader.c's load/save contract comment) ---- */
+/* ---- Secret-field helpers (see secrets.c's load/save contract comment) ---- */
 
 /* M-4: when the caller has just stored a new, user-supplied value into a
  * secret's plaintext field (a password or API key edit box), call this to

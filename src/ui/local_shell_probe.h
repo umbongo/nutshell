@@ -6,7 +6,7 @@
  * GetFullPathNameA) that local_shell_resolve(), local_shell_resolve_bare()
  * and local_shell_list_available() (all in src/core/local_shell.c, portable
  * and tested against a fake table) are allowed to ask the machine. Shared by
- * admin_pty.c and window.c (starting a session) and session_manager.c (the profile editor's
+ * admin_pty.c and window_session.c (starting a session) and session_manager.c (the profile editor's
  * "Automatic" dropdown), so the two can never drift apart.
  */
 

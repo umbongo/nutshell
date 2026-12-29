@@ -38,8 +38,8 @@ static void put_text(char *dst, size_t cap, const char *src)
     snprintf(dst, cap, "%s", src ? src : "");
 }
 
-/* RtlGenRandom (advapi32, already imported by the app): BCryptGenRandom would
- * add a bcrypt.dll import the exe does not have. The boundary only has to be
+/* RtlGenRandom (advapi32).  The exe imports bcrypt.dll too (the static OpenSSL
+ * needs it), but nothing here needs BCryptGenRandom: the boundary only has to be
  * unguessable enough not to occur in the body. */
 BOOLEAN WINAPI SystemFunction036(PVOID buf, ULONG len);
 

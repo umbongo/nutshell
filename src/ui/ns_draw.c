@@ -549,10 +549,10 @@ void ns_draw_chip(HDC hdc, const RECT *rc, COLORREF bg, COLORREF fg,
 static const ThemeSurface *policy_intent(const ThemeTokens *tokens, int allowed)
 {
     switch (allowed) {
-    case CMD_UNKNOWN:  return &tokens->info;
-    case CMD_WRITE:    return &tokens->warning;
-    case CMD_CRITICAL: return &tokens->danger;
-    default:           return &tokens->success;
+    case CMD_SENSITIVE: return &tokens->info;
+    case CMD_WRITE:     return &tokens->warning;
+    case CMD_CRITICAL:  return &tokens->danger;
+    default:            return &tokens->success;
     }
 }
 

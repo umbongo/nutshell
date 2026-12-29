@@ -180,7 +180,7 @@ int test_shortcuts_menu_accel_for_the_seven_menu_ids(void)
     TEST_END();
 }
 
-/* Each accelerator fits MenuItemData.accel (char[32] in window.c). */
+/* Each accelerator fits MenuItemData.accel (char[32] in window_internal.h). */
 int test_shortcuts_menu_accels_fit_the_menu_buffer(void)
 {
     TEST_BEGIN();

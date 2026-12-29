@@ -266,22 +266,22 @@ int test_ais_decide_tiers(void)
     const AiSettingEntry *c = ai_settings_find("logging_enabled");
     AiSettingValue o = vi(10), n = vi(14), on = vi(1), off = vi(0), b1 = vi(5), b2 = vi(9);
     const char *reason = NULL;
-    CmdPolicy pols[] = { cmd_policy_default(), pol(CMD_UNKNOWN, 1), pol(CMD_CRITICAL, 1), pol(CMD_WRITE, 0) };
+    CmdPolicy pols[] = { cmd_policy_default(), pol(CMD_SENSITIVE, 1), pol(CMD_CRITICAL, 1), pol(CMD_WRITE, 0) };
     for (int att = 0; att < 2; att++)
         for (size_t i = 0; i < 4; i++) {
             ASSERT_EQ(ai_settings_decide(a, &o, &n, pols[i], att, 1, 1, 0, &reason), AIS_APPLY);
             ASSERT_EQ(ai_settings_decide(c, &off, &on, pols[i], att, 1, 1, 0, &reason), AIS_ASK_WIDENS);
             ASSERT_TRUE(reason != NULL && reason[0]);
         }
-    /* B: runs only where the Unknown gate runs */
+    /* B: runs only where the Sensitive gate runs */
     for (int att = 0; att < 2; att++)
         for (size_t i = 0; i < 4; i++) {
-            int runs = tool_gate_decide(TOOL_UNKNOWN, pols[i], att) == TOOL_GATE_RUN;
+            int runs = tool_gate_decide(TOOL_SENSITIVE, pols[i], att) == TOOL_GATE_RUN;
             AiSettingsDecision d = ai_settings_decide(b, &b1, &b2, pols[i], att, 1, 1, 0, &reason);
             ASSERT_EQ(d, runs ? AIS_APPLY : AIS_ASK);
         }
-    ASSERT_EQ(ai_settings_decide(b, &b1, &b2, pol(CMD_UNKNOWN, 1), 0, 1, 1, 0, &reason), AIS_APPLY);
-    ASSERT_EQ(ai_settings_decide(b, &b1, &b2, pol(CMD_UNKNOWN, 1), 1, 1, 1, 0, &reason), AIS_ASK);
+    ASSERT_EQ(ai_settings_decide(b, &b1, &b2, pol(CMD_SENSITIVE, 1), 0, 1, 1, 0, &reason), AIS_APPLY);
+    ASSERT_EQ(ai_settings_decide(b, &b1, &b2, pol(CMD_SENSITIVE, 1), 1, 1, 1, 0, &reason), AIS_ASK);
     ASSERT_EQ(ai_settings_decide(b, &b1, &b2, cmd_policy_default(), 0, 1, 1, 0, &reason), AIS_ASK);
     /* C under Critical with Auto-approve, unattended */
     ASSERT_EQ(ai_settings_decide(c, &off, &on, pol(CMD_CRITICAL, 1), 0, 1, 1, 0, &reason), AIS_ASK_WIDENS);
@@ -317,7 +317,7 @@ int test_ais_decide_direction(void)
         const char *why = NULL;
         const AiSettingEntry *ie = ai_settings_find("ssh_user_idle_timeout_mins");
         /* even on a tier B row with Auto-approve, never asks */
-        ASSERT_EQ(ai_settings_decide(ie, &i30, &i0, pol(CMD_UNKNOWN, 1), 1, 1, 1, 0, &why),
+        ASSERT_EQ(ai_settings_decide(ie, &i30, &i0, pol(CMD_SENSITIVE, 1), 1, 1, 1, 0, &why),
                   AIS_ASK_WIDENS);
         ASSERT_NOT_NULL(why);
     }
@@ -434,7 +434,7 @@ int test_ais_decide_never(void)
     const AiSettingNever *never = ai_settings_never(&nn);
     Settings cur;
     config_default_settings(&cur);
-    CmdPolicy pols[] = { cmd_policy_default(), pol(CMD_UNKNOWN, 1), pol(CMD_CRITICAL, 1) };
+    CmdPolicy pols[] = { cmd_policy_default(), pol(CMD_SENSITIVE, 1), pol(CMD_CRITICAL, 1) };
     const char *vals[] = { "true", "false", "1", "\"x\"", "{\"level\":\"read\"}" };
     for (size_t i = 0; i < nn; i++)
         for (size_t v = 0; v < 5; v++)
@@ -485,8 +485,8 @@ int test_ais_plan_mixed_takes_highest(void)
                       "{\"key\":\"paste_delay_ms\",\"value\":50}]}", &cur, &ctx, &plan), 2);
     ASSERT_EQ(plan.needs_card, 1);
     ASSERT_EQ(plan.tone, AIS_TIER_B);
-    /* with Auto-approve on at Unknown and unattended, B applies */
-    ctx.live = pol(CMD_UNKNOWN, 1);
+    /* with Auto-approve on at Sensitive and unattended, B applies */
+    ctx.live = pol(CMD_SENSITIVE, 1);
     ASSERT_EQ(plan_of("{\"changes\":[{\"key\":\"paste_delay_ms\",\"value\":50}]}", &cur, &ctx, &plan), 1);
     ASSERT_EQ(plan.needs_card, 0);
     /* an invalid item next to a card item: dropped, listed */
@@ -590,8 +590,35 @@ int test_ais_plan_recheck_stale_item(void)
     ASSERT_EQ(plan_of("{\"changes\":[{\"key\":\"session_approval\",\"value\":{\"level\":\"write\"}}]}", &cur, &ctx, &plan), 1);
     ASSERT_EQ(plan.needs_card, 1);
     ASSERT_EQ(ai_settings_plan_recheck(&plan, &cur, pol(CMD_READ, 0)), 1);
-    ASSERT_EQ(ai_settings_plan_recheck(&plan, &cur, pol(CMD_UNKNOWN, 0)), 0);
+    ASSERT_EQ(ai_settings_plan_recheck(&plan, &cur, pol(CMD_SENSITIVE, 0)), 0);
     ASSERT_EQ(plan.items[0].outcome, AIS_OUT_NOT_APPLIED);
+    TEST_END();
+}
+
+/* "unknown" is what the level was called before v1.3.57: a resumed chat or a
+ * model may still send it. It is the same request as "sensitive", and nothing
+ * Nutshell says back uses the old word. */
+int test_ais_parse_old_level_word(void)
+{
+    TEST_BEGIN();
+    static const char *const words[] = { "sensitive", "unknown" };
+    static const char *const keys[] = { "session_approval", "ai_policy_default" };
+    for (size_t k = 0; k < 2; k++) {
+        for (size_t w = 0; w < 2; w++) {
+            AiSettingsRequest r;
+            char err[160] = "", json[256], shown[96];
+            snprintf(json, sizeof json, "{\"changes\":[{\"key\":\"%s\",\"value\":{\"level\":\"%s\","
+                     "\"auto_approve\":true}}]}", keys[k], words[w]);
+            ASSERT_EQ(ai_settings_parse(json, &r, err, sizeof err), 0);
+            ASSERT_EQ(r.items[0].invalid, 0);
+            ASSERT_EQ(r.items[0].value.has_level, 1);
+            ASSERT_EQ(r.items[0].value.p.allowed, (int)CMD_SENSITIVE);
+            ASSERT_EQ(cmd_policy_auto_on(r.items[0].value.p), 1);
+            ai_settings_value_text(ai_settings_find(keys[k]), &r.items[0].value, shown, sizeof shown);
+            ASSERT_TRUE(strstr(shown, "Sensitive") != NULL);
+            ASSERT_NULL(strstr(shown, "nknown"));
+        }
+    }
     TEST_END();
 }
 
@@ -606,7 +633,7 @@ int test_ais_plan_write(void)
     AiSettingsPlan plan;
     int left = plan_of("{\"changes\":[{\"key\":\"font_size\",\"value\":14},"
                        "{\"key\":\"ai_policy_default\",\"value\":{\"level\":\"write\",\"auto_approve\":true}},"
-                       "{\"key\":\"session_approval\",\"value\":{\"level\":\"unknown\"}},"
+                       "{\"key\":\"session_approval\",\"value\":{\"level\":\"sensitive\"}},"
                        "{\"key\":\"ai_custom_model\",\"value\":\"no-such-model-x\"}]}", &cur, &ctx, &plan);
     ASSERT_EQ(left, 4);
     ASSERT_EQ(plan.needs_card, 1);
@@ -624,7 +651,7 @@ int test_ais_plan_write(void)
     ASSERT_EQ(plan.items[2].outcome, AIS_OUT_PENDING);   /* the live item is the caller's */
     ASSERT_EQ(plan.items[3].outcome, AIS_OUT_APPLIED);
     /* the live item carries the merged value: level changed, Auto-approve kept */
-    ASSERT_EQ(plan.items[2].new_v.p.allowed, CMD_UNKNOWN);
+    ASSERT_EQ(plan.items[2].new_v.p.allowed, CMD_SENSITIVE);
     /* a partial policy keeps the live level / the saved Auto-approve */
     ctx.live = pol(CMD_WRITE, 0);
     cur.ai_policy_default = pol(CMD_CRITICAL, 0);

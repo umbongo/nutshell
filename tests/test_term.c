@@ -1347,7 +1347,7 @@ int test_term_resize_degenerate_round_trip_keeps_scroll_anchor(void) {
     }
     term_process(t, "thomas@tompi:~$ ", 16);
 
-    /* One PgUp: the same jump window.c's scroll_page_up() makes. */
+    /* One PgUp: the same jump window_keys.c makes with scroll_page_up(). */
     t->scrollback_offset = 15;
     char before[96], after[96];
     get_top_visible_text(t, before, sizeof(before));

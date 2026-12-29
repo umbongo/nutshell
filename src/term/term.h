@@ -236,16 +236,16 @@ typedef struct {
     uint32_t erase_seq;
     bool after_cup_home;
     /* Whether ED 3 (ESC[3J, ESC[?3J) erases the scrollback: term_init sets
-     * true; window.c sets it from Settings.clear_erases_scrollback. */
+     * true; window_session.c sets it from Settings.clear_erases_scrollback. */
     bool ed3_clears;
     /* The starting value of mouse.alt_scroll (DECSET 1007): term_init sets
-     * false ("Do nothing"); window.c sets it from Settings.alt_screen_wheel
+     * false ("Do nothing"); window_session.c sets it from Settings.alt_screen_wheel
      * through term_set_alt_scroll_default(). Every mouse reset returns to it. */
     bool alt_scroll_default;
     uint64_t write_gen;
 
     /* The debug log's session id (the "s3" in a log line; 0 prints "-").
-     * Set by whoever owns the session (window.c) right after term_init();
+     * Set by whoever owns the session (window_session.c) right after term_init();
      * the buffer and parser events (term.resize, term.alt_screen.*,
      * term.clear) carry it. */
     unsigned log_id;

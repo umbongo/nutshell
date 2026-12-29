@@ -3,7 +3,7 @@
 #include <string.h>
 
 /* ----- Case-insensitive helpers -----
- * Mirrors cmd_classify.c's ci_lower()/tok_eq_ci() in spirit, but operates on
+ * Mirrors cmd_classify_token.c's ci_lower()/tok_eq_ci() in spirit, but operates on
  * length-delimited buffers that are not guaranteed to be NUL-terminated
  * (text/len may be a raw slice of terminal scrollback). Kept local to this
  * translation unit rather than shared, matching the rest of the codebase's

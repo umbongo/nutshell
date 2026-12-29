@@ -27,7 +27,7 @@ one went:
 | 2 | Hover tips, touchpad scrolling | `done/v1.3.28-ai-command-marker.md` 2, `done/v1.3.35-tactile-ui.md` 8, `done/older-backlog.md` 14, `done/v1.3.48-title-bar-and-wheel.md` 3 |
 | 3 | Tab dots | `done/v1.3.14-terminal-ssh-fixes.md` 2 |
 | 4 | Closing a notice | `done/v1.2.90-91-ai-switch-and-notices.md` 22, 23 |
-| 5 | Locking Windows | `done/v1.2.92-94-voice-input.md` 19, `done/v1.2.99-voice-conversation.md` 17, `v1.3.8-voice-read-aloud.md` 14, 15 |
+| 5 | Locking Windows | `done/v1.2.92-94-voice-input.md` 19, `done/v1.2.99-voice-conversation.md` 17, `done/v1.3.8-voice-read-aloud.md` 14, 15 |
 | 6 | Colours | `done/v1.3.12-light-palette.md` 2, `done/older-backlog.md` 13 |
 | 7 | AI with real keys | `done/v1.3.43-sweep-faults.md` 1, `done/v1.3.29-ai-settings-tool.md` 11, `done/v1.3.7-web-tools.md` 1, `done/older-backlog.md` 10, 20, `harness.md` 8, 12, `done/v1.3.49-command-box.md` 2 |
 | 8 | Dictation with real keys | `done/v1.2.92-94-voice-input.md` 29, 30, 31, 33, 35, `done/v1.3.15-small-fixes.md` 1, `done/v1.2.95-voice-live-dictation.md` 1, 2, 16, `done/v1.3.1-voice-ai-speech.md` 17, `harness.md` 13 |

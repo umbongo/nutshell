@@ -53,7 +53,9 @@ static void reply_batch_append_row(AiChatData *d, const CmdBatch *batch, int qi)
     chat_msg_set_command(item, e->command, e->safety,
                          e->status == APPROVE_BLOCKED);
     chat_msg_set_quoted(item, e->quoted);
-    chat_msg_set_reason(item, (e->safety_mask & CMD_MASK_SENSITIVE) ? e->reason : "");
+    char callout[CMD_CALLOUT_MAX];
+    cmd_callout_text(e->safety_mask, e->reason, callout, sizeof(callout));
+    chat_msg_set_callout(item, callout);
     chat_msg_set_why(item, e->reason);
     chat_msg_set_batch(item, batch->id);
     chat_msg_set_note(item, e->note);
@@ -1344,7 +1346,7 @@ static LRESULT CALLBACK AiChatWndProc(HWND hwnd, UINT msg,
             /* IDC_CMD_DETAIL → open the details popup for one command row.
              * lParam is the ChatMsgItem id (the list view posts it rather
              * than opening the popup itself, like every other card action).
-             * The popup copies command, note, reason and safety before it runs its
+             * The popup copies command, note, reason, call-out and safety before it runs its
              * own modal loop, so nothing it shows points into msg_list --
              * a stream chunk or rebuild that fires while it is open can
              * free the items freely. */
@@ -1369,7 +1371,7 @@ static LRESULT CALLBACK AiChatWndProc(HWND hwnd, UINT msg,
                         }
                     }
                     cmd_detail_show(top ? top : hwnd, dcmd ? dcmd : "", dnote,
-                                    it->u.cmd.why,
+                                    it->u.cmd.why, it->u.cmd.callout,
                                     it->u.cmd.safety, it->u.cmd.tool,
                                     get_window_dpi(hwnd));
                     free(with_open);
@@ -3213,7 +3215,7 @@ void ai_chat_apply_demo_extras(HWND hwnd, const char *state,
                         (LPARAM)longest->id);
     }
 
-    /* The demo session has no channel (window.c's create_demo_session
+    /* The demo session has no channel (window_demo.c's create_demo_session
      * passes NULL), so ai_chat_update_panel_state() would otherwise read every
      * demo state as AI_STATE_NO_SESSION. "empty", "nokey" and "nosession"
      * are the only states that actually leave msg_list empty (every other
@@ -3236,7 +3238,7 @@ void ai_chat_apply_demo_extras(HWND hwnd, const char *state,
     /* "voice-recording" and "voice-transcribing": the mic button and its cue
      * in that look, through the same two calls the feature controller makes
      * and nothing else -- no audio thread, no COM, no push-to-talk filter.
-     * window.c turned the voice gate's demo override on for these. */
+     * window_demo.c turned the voice gate's demo override on for these. */
     if (state && (strcmp(state, "voice-recording") == 0 ||
                   strcmp(state, "voice-transcribing") == 0)) {
         ai_chat_voice_attach(hwnd, 1);

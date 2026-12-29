@@ -1,5 +1,7 @@
 # Auto-approve button on the AI panel's policy row
 
+*The command level called Unknown here is called Sensitive since v1.3.57.*
+
 **Date**: 2026-10-18
 **Thomas**: *"add an auto approve button in the ai assist panel. when used in conjunction
 with the read/unknown/write/critical button it should auto approve the commands for the

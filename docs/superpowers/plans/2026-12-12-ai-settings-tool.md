@@ -1,5 +1,7 @@
 # AI Settings Tool Implementation Plan
 
+*The command level called Unknown here is called Sensitive since v1.3.57.*
+
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
 **Goal:** The AI assistant reads Nutshell's own settings with `get_settings` and changes them with `change_settings`, applied and saved at once as Settings > Save does, with a card for every change that widens what the AI may do, Undo on every change, and a "Let the AI change settings" switch the AI can never touch.

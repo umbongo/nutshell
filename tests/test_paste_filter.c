@@ -106,7 +106,7 @@ int test_paste_filter_keeps_c2_a0_and_above(void)
 int test_paste_filter_in_place_aliasing(void)
 {
     TEST_BEGIN();
-    /* out == in is the common case (window.c filters the clipboard copy
+    /* out == in is the common case (window_paste.c filters the clipboard copy
      * in place); every stripped byte must still compact correctly. */
     char buf[32] = "\x1b" "a" "\x1b" "b" "\x1b" "c";
     size_t removed = 0;

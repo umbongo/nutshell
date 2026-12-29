@@ -303,6 +303,13 @@ static void build_approval(AiConversation *conv, ApprovalQueue *approval)
         "Appends colour aliases for ls, grep and diff to your .bashrc so "
         "their output is coloured in every new shell.");
 
+    /* Pending (exposes secrets): the ceiling allows it and the card still
+     * says what running it gives away. */
+    int secret = chat_approval_add(approval, "cat ~/.ssh/id_rsa",
+                                   CMD_PLATFORM_LINUX);
+    chat_approval_set_note(approval, secret,
+        "Prints your private SSH key so I can check which key the deploy uses.");
+
     /* Blocked (critical) -- lower the ceiling so this row is held */
     cmd_policy_set_allowed(&approval->policy, CMD_READ);
     int blocked = chat_approval_add(approval, "rm -rf /var/log/old",
@@ -310,13 +317,12 @@ static void build_approval(AiConversation *conv, ApprovalQueue *approval)
     chat_approval_set_note(approval, blocked,
         "Deletes the old rotated logs under /var/log/old.");
 
-    /* Pending (sensitive read): a command that reads a credential. It is a
-     * read, so the ceiling does not hold it, but a sensitive command always
-     * asks and its row prints the reason after the command text. */
-    int sensitive = chat_approval_add(approval, "cat ~/.ssh/id_rsa",
-                                      CMD_PLATFORM_LINUX);
-    chat_approval_set_note(approval, sensitive,
-        "Prints your private SSH key so I can check which key the deploy uses.");
+    /* Blocked (exposes secrets): it only reads, but it is SENSITIVE, so the
+     * Read ceiling holds it, with the same words on its row. */
+    int held_secret = chat_approval_add(approval, "printenv",
+                                        CMD_PLATFORM_LINUX);
+    chat_approval_set_note(approval, held_secret,
+        "Lists the environment to see which proxy the shell uses.");
 }
 
 /* ---------------------------------------------------------------------
@@ -614,7 +620,7 @@ static const char DEMO_TERM_TEXT[] =
  * removed as an option (2026-09-24; spec 2026-09-22-local-shell-design.md
  * sections 5 and 9). It changes only the terminal transcript; the tab
  * chrome and status line are the win32 side's doing (create_demo_session in
- * window.c) and there is no process behind either. The conversation is left
+ * window_demo.c) and there is no process behind either. The conversation is left
  * empty on purpose: this state is about the terminal and the tab, not the
  * panel.
  * --------------------------------------------------------------------- */
@@ -800,7 +806,7 @@ int ui_demo_build(const char *state, AiConversation *conv,
      * win32 side seeds the tab's policy from ui_demo_policy(): Write with
      * Auto-approve on, so the pill's solid cells and the filled button
      * show. "policy-compact" is "approval" in a panel ui_demo_panel_width_px()
-     * makes narrow enough for R U W C and "Auto". Neither is part of "all". */
+     * makes narrow enough for R S W C and "Auto". Neither is part of "all". */
     if (strcmp(state, "policy-auto") == 0)
         build_executing(conv, approval);
     if (strcmp(state, "policy-compact") == 0)

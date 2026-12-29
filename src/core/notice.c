@@ -37,19 +37,19 @@ typedef struct {
 } MsgRow;
 
 static const MsgRow k_msgs[NOTICE_MSG_COUNT] = {
-    /* window.c on_tab_close */
+    /* window_session.c on_tab_close */
     [NOTICE_MSG_CLOSE_CONNECTING] = { NOTICE_INFO, ARG_NONE, "Close Tab",
         "Connection in progress. Please wait.", NULL },
-    /* window.c, tabs_add failed */
+    /* window_session.c, tabs_add failed */
     [NOTICE_MSG_TAB_LIMIT] = { NOTICE_INFO, ARG_NONE, "Tab Limit",
         "Maximum number of tabs reached.", NULL },
-    /* window.c on_status_click */
+    /* window_session.c on_status_click */
     [NOTICE_MSG_NO_RECONNECT_PROFILE] = { NOTICE_INFO, ARG_NONE, "Reconnect",
         "No connection profile available for reconnection.", NULL },
-    /* window.c open_debug_log_folder */
+    /* window_log.c open_debug_log_folder */
     [NOTICE_MSG_DEBUG_LOG_MEM_ONLY] = { NOTICE_INFO, ARG_NONE, "Debug Log Folder",
         "No log folder is writable, so Nutshell is keeping the log in memory only. Mark Issue still works.", NULL },
-    /* window.c open_debug_log_folder */
+    /* window_log.c open_debug_log_folder */
     [NOTICE_MSG_DEBUG_LOG_PATH_INVALID] = { NOTICE_WARNING, ARG_NONE, "Debug Log Folder",
         "The log folder path is not valid.", NULL },
     /* window.c, a session name that is not saved; the opening names it */
@@ -100,11 +100,11 @@ static const MsgRow k_msgs[NOTICE_MSG_COUNT] = {
         "Windows has no British English woman's voice installed, so replies use ",
         ". To get one, add English (United Kingdom) under Windows Settings > Time & "
         "language > Speech, or let a provider read aloud in Settings > Voice." },
-    /* window.c on_log_toggle, the log file could not be opened; the opening is
+    /* window_log.c on_log_toggle, the log file could not be opened; the opening is
      * log_open_error_text() */
     [NOTICE_MSG_LOG_START_FAILED] = { NOTICE_WARNING, ARG_TEXT, "Start Logging",
         "Logging was not started: the log file could not be opened.", NULL },
-    /* window.c, a paste stopped before all of it was sent; the opening is
+    /* window_paste.c, a paste stopped before all of it was sent; the opening is
      * paste_stopped_text() */
     [NOTICE_MSG_PASTE_STOPPED] = { NOTICE_WARNING, ARG_TEXT, "Paste Stopped",
         "The paste stopped because the connection did not accept the data. "

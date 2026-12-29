@@ -7,7 +7,7 @@
  * config_setting_keys() to be in exactly one of the two, so a new config field
  * fails `make test` until someone decides its tier.
  *
- * Pure and portable: no windows.h, and no call into src/config/loader.c at
+ * Pure and portable: no windows.h, and no call to config.h's functions at
  * run time (wintest does not link it). Spec:
  * docs/superpowers/specs/2026-12-05-ai-settings-tool-design.md (6.2 to 6.5).
  */

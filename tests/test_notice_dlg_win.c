@@ -18,9 +18,9 @@
 #define CLS "Nutshell_Notice"
 
 /* notice.c's upgrade builder reads the settings key table, which lives in
- * config/loader.c (the whole config stack). The dialog never builds an
- * upgrade notice here, so an empty table stands in. config/loader.c must not
- * join WIN_TEST_SRCS while this stub exists (duplicate symbol). */
+ * config/config_model.c (the whole config stack). The dialog never builds an
+ * upgrade notice here, so an empty table stands in. config/config_model.c must
+ * not join WIN_TEST_SRCS while this stub exists (duplicate symbol). */
 const ConfigSettingKey *config_setting_keys(size_t *count)
 {
     if (count) *count = 0;

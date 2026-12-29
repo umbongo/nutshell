@@ -221,7 +221,7 @@ static void append_record_rows(ChatMsgList *list, const CmdRunRecord *rec,
         chat_msg_set_command(item, r->command ? r->command : "", r->safety,
                              r->blocked);
         chat_msg_set_quoted(item, r->quoted);
-        chat_msg_set_reason(item, r->reason);
+        chat_msg_set_callout(item, r->callout);
         chat_msg_set_why(item, r->why);
         chat_msg_set_batch(item, batch_id);
         chat_msg_set_note(item, r->note);

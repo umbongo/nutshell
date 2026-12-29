@@ -37,7 +37,7 @@ typedef struct {
 } SshKbdAsk;
 
 typedef struct SshKbdCtx {
-    /* set by window.c */
+    /* set by window_connect.c */
     /* Shows one prompt. Writes the typed answer, NUL-terminated, into
      * answer[cap] and the "remember it" tick into *save. Returns 1 for OK, 0
      * for Cancel (or a window close that cancelled the request). */

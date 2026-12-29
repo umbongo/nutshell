@@ -2177,7 +2177,7 @@ int test_ai_tool_card_text_detail_fits_approval_note(void)
     {
         ApprovalQueue q;
         chat_approval_init(&q);
-        ASSERT_EQ(chat_approval_add_tool(&q, row, detail, CMD_UNKNOWN), 0);
+        ASSERT_EQ(chat_approval_add_tool(&q, row, detail, CMD_SENSITIVE), 0);
         ASSERT_STR_EQ(q.entries[0].note, detail);
     }
     TEST_END();

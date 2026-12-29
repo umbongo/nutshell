@@ -19,7 +19,7 @@
 /* The conversation controller's one-shot timer is VOICE_CONV_TIMER_ID (0x56F2), in
  * voice_conv_win.h. */
 
-/* The AI panel (docked or not), or NULL; owned by window.c. */
+/* The AI panel (docked or not), or NULL; owned by window_ai.c. */
 HWND ui_ai_panel(void);
 
 /* pump_dispatch's hook: NULL while the feature is stopped (so voice off
@@ -43,10 +43,10 @@ void voice_mic_clicked(void);
 /* A Read aloud button was pressed; item_id is its row. Refused unless Voice is on. */
 void voice_read_clicked(int item_id);
 
-/* The live settings, owned by window.c; NULL before the config is loaded. */
+/* The live settings, owned by window_settings.c; NULL before the config is loaded. */
 const Settings *ui_current_settings(void);
 
-/* The current theme (for the notice dialog); owned by window.c. */
+/* The current theme (for the notice dialog); from window_settings.c. */
 const ThemeColors *ui_current_theme(void);
 
 /* Bring the voice feature in line with the settings: sets the gate to

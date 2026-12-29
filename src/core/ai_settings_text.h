@@ -1,7 +1,7 @@
 /* src/core/ai_settings_text.h -- the words of a settings change (the card, the
  * result for the model, the "Settings changed" and Undo rows) and the Undo log.
  *
- * Pure and portable: no windows.h, no call into src/config/loader.c.
+ * Pure and portable: no windows.h, no call to config.h's functions.
  *
  * Every text shows the values as Nutshell reads them (ai_settings_value_text of
  * the plan's old and new values), never the model's wording. Text the model

@@ -8,8 +8,8 @@
 
 /* Terminal text selection, PuTTY style (spec
  * docs/superpowers/specs/2026-10-20-putty-selection-design.md). Pure: it
- * reads a const Terminal and never draws or touches the clipboard; window.c
- * owns the mouse capture, the timer and the clipboard.
+ * reads a const Terminal and never draws or touches the clipboard;
+ * window_mouse.c owns the mouse capture, the timer and the clipboard.
  *
  * Points are buffer-absolute: `line` is the terminal's absolute line number
  * (lines_recycled + logical index, term.h), stable while the terminal's epoch
@@ -74,7 +74,7 @@ int selection_press_clicks(bool block, int counted_clicks);
  * With no valid selection (or a different epoch) it is selection_begin() with
  * click_count 1. The caller runs selection_sync() first: this re-stamps gen, so
  * a selection the output has since written over would otherwise come back
- * as fresh (window.c syncs before every extend). */
+ * as fresh (window_mouse.c syncs before every extend). */
 void selection_extend_from(Selection *s, const Terminal *t, int screen_row, int col,
                            int px, int py);
 /* The click count for a press: `within` is true when the press is inside the

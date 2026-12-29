@@ -1,6 +1,6 @@
 /* tests/test_conn_prompt.c -- src/core/conn_prompt.h: the ownership
  * protocol behind the connect-thread's host-key and passphrase prompts
- * (src/ui/window.c). No thread is spawned here -- each test drives the
+ * (src/ui/window_connect.c). No thread is spawned here -- each test drives the
  * worker's and the UI's calls by hand, in whichever order a real race
  * could deliver them, so the dangerous interleavings (especially the one
  * that used to hang the worker forever -- see

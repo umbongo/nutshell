@@ -82,7 +82,7 @@ static int probe_env(void *ctx, const char *name, char *out, size_t out_size)
     return out[0] ? 1 : 0;
 }
 
-/* A custom-command spec, resolved exactly the way window.c's
+/* A custom-command spec, resolved exactly the way window_session.c's
  * start_local_shell() resolves one -- local_shell_resolve() to split
  * `command` into spec->exe/dir/command, then local_shell_resolve_bare()
  * to turn a bare name (e.g. "cmd.exe") into the absolute path

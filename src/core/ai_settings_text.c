@@ -276,8 +276,10 @@ static void policy_lines(const AiSettingsPlanItem *it, Out *o)
     }
     if (na && (!oa || up)) {
         out_add(o, "Auto-approve on at %s: commands up to %s run as soon as the AI sends them, "
-                   "with no card, while you are not watching too. Anything above %s is blocked. "
-                   "Applies %s.\n", L, L, L, it->e->live ? "to this session" : "to new sessions");
+                   "with no card, while you are not watching too%s. Anything above %s is blocked. "
+                   "Applies %s.\n", L, L,
+                b.allowed >= CMD_SENSITIVE ? ", including ones that read passwords and keys" : "",
+                L, it->e->live ? "to this session" : "to new sessions");
         said = 1;
     }
     if (cmd_policy_needs_confirm(a, b)) {

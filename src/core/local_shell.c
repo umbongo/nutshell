@@ -404,7 +404,7 @@ static int base_eq_ci(const char *s, size_t len, const char *lit)
  * still-relative name would be meaningless. A detected LocalShellSpec is
  * ~200 KB (LOCAL_SHELL_ENV_MAX * LOCAL_SHELL_ENV_VALUE_MAX dominates) so it
  * is heap-allocated once and reused across the up-to-5 steps, not put on
- * the caller's stack (window.c's start_local_shell() runs on the UI
+ * the caller's stack (window_session.c's start_local_shell() runs on the UI
  * thread, same concern as local_shell_list_available()). Best effort: an
  * allocation failure just leaves the spec as SHELL_CUSTOM. */
 /* M2: base name of `exe` -- after the last '\' or '/' -- with a trailing
@@ -970,7 +970,7 @@ int local_shell_kind_is_posix(LocalShellKind kind)
     }
 }
 
-/* H3: fixes window.c's start_local_shell(), which used to test the local
+/* H3: fixes window_session.c's start_local_shell(), which used to test the local
  * `kind` variable captured from local_shell_resolve() -- BEFORE
  * local_shell_resolve_bare() had a chance to correct it (reclassify a
  * custom command to SHELL_GITBASH/MSYS2/PWSH/POWERSHELL/CMD, M2) -- rather

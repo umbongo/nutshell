@@ -2,7 +2,7 @@
 #define NUTSHELL_AI_APPROVAL_MENU_H
 
 /* The items of View > AI Approval: the four stops of the approval level
- * (Read, Unknown, Write, Critical) and the Auto-approve switch. Pure: the
+ * (Read, Sensitive, Write, Critical) and the Auto-approve switch. Pure: the
  * Win32 menu is made from this list by src/ui/ai_approval_menu_win.c. */
 
 #include "cmd_policy.h"

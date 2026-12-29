@@ -55,7 +55,7 @@ void ai_chat_cancel_tool_batches_for(HWND hwnd, AiSessionState *state);
 
 /* Update the active session's terminal/transport pointers (without switching
  * conversation). Pass io = NULL when the session has no live transport --
- * window.c does this BEFORE closing a transport, so the panel never holds a
+ * ai_panel_detach() (window_ai.c) does this BEFORE closing a transport, so the panel never holds a
  * freed ctx. */
 void ai_chat_set_session(HWND hwnd, Terminal *term, SessionIo *io);
 

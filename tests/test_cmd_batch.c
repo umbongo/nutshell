@@ -276,7 +276,7 @@ int test_cmd_batch_skips_tool_batches(void) {
     ASSERT_EQ(cmd_batch_is_tool(c), 0);
     ASSERT_EQ(cmd_batch_is_tool(NULL), 0);
     ASSERT_EQ(chat_approval_add_tool(&t->q, "doc_fetch: https://a.test/", "u",
-                                     CMD_UNKNOWN), 0);
+                                     CMD_SENSITIVE), 0);
     ASSERT_EQ(chat_approval_add_session(&c->q, "ls -la", CMD_PLATFORM_LINUX, 0), 0);
     c->q.entries[0].status = APPROVE_PENDING;
 

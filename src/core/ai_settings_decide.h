@@ -1,7 +1,7 @@
 /* src/core/ai_settings_decide.h -- parse a change_settings call, decide each
  * change's tier and the plan for the call.
  *
- * Pure and portable: no windows.h, no call into src/config/loader.c. Where a
+ * Pure and portable: no windows.h, no call to config.h's functions. Where a
  * rule is unclear the stricter outcome is chosen (ask, or refuse). Spec:
  * docs/superpowers/specs/2026-12-05-ai-settings-tool-design.md (6.1, 6.3, 6.4).
  */

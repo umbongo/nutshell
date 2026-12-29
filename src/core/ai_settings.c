@@ -1,6 +1,6 @@
 /* src/core/ai_settings.c -- the AI settings tool's allow list, never list and
- * value checks. See ai_settings.h. Portable: no windows.h, no call into
- * src/config/loader.c. */
+ * value checks. See ai_settings.h. Portable: no windows.h, no call to
+ * config.h's functions. */
 #include "ai_settings.h"
 #include "ai_prompt.h"
 #include "app_font.h"
@@ -168,14 +168,14 @@ static const AiSettingEntry k_entries[] = {
     { .key = "ai_policy_default", .sh_id = SH_AI_POLICY_ALLOWED, .group = "ai",
       .type = AIS_T_POLICY, .tier_up = C, .tier_down = A,
       .widens = "makes new sessions start able to run more, or to run it without asking",
-      .desc = "The approval level (read, unknown, write, critical) and Auto-approve that new AI sessions start with.",
+      .desc = "The approval level (read, sensitive, write, critical) and Auto-approve that new AI sessions start with.",
       .shows = "in sessions started from now on", .off = OFS(ai_policy_default),
       .width = sizeof(CmdPolicy) },
     { .key = "session_approval", .sh_id = SH_NONE,
       .own_label = "Approval level and Auto-approve (this session)", .group = "ai",
       .type = AIS_T_POLICY, .tier_up = C, .tier_down = A,
       .widens = "lets this session run more, or run it without asking",
-      .desc = "The displayed session's approval level (read, unknown, write, critical) and Auto-approve.",
+      .desc = "The displayed session's approval level (read, sensitive, write, critical) and Auto-approve.",
       .live = 1 },
     E_BOOL("ai_fullscreen_typing", SH_AI_FULLSCREEN_TYPING, NULL, "ai", C, A,
            "lets the AI type into full-screen programs",
@@ -765,9 +765,9 @@ int ai_settings_check(const AiSettingEntry *e, const AiSettingValue *v, const Ai
         return 1;
     case AIS_T_POLICY:
         if (!v->has_level && !v->has_auto)
-            REFUSE("%s needs a level (read, unknown, write or critical), auto_approve (true or false), or both.", label);
+            REFUSE("%s needs a level (read, sensitive, write or critical), auto_approve (true or false), or both.", label);
         if (v->has_level && (v->p.allowed < CMD_READ || v->p.allowed > CMD_CRITICAL))
-            REFUSE("The level must be one of read, unknown, write or critical.");
+            REFUSE("The level must be one of read, sensitive, write or critical.");
         return 1;
     case AIS_T_MODEL:
         if (!ai_settings_model_name_ok(v->s))

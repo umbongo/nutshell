@@ -1,5 +1,7 @@
 # One status-line policy control, and SAFE → READ
 
+*The command level called Unknown here is called Sensitive since v1.3.57.*
+
 **Date**: 2026-09-11
 **Thomas**: *"no need for a mock-up, use the cleaner-still version, also change the wording
 throughout from 'safe' to 'read'. create a new branch for this."*

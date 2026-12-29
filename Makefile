@@ -54,10 +54,24 @@ FMT_FIX   = -fno-builtin-printf -fno-builtin-fprintf -fno-builtin-sprintf -fno-b
 EXE       =
 endif
 
+# Stack protection (2026-12-29): a canary in every function that holds a buffer or
+# takes the address of a local, checked before it returns, so an overrun aborts the
+# process instead of running on. Passed when compiling and again when linking,
+# because with -flto the code is generated at link time. __stack_chk_fail comes from
+# libmingwex.a on the MSYS2 toolchain, so no DLL is added. SSP_LINK is for the Linux
+# cross toolchain, which may add -lssp itself: -static makes ld take libssp.a, never
+# libssp.dll.a (nutshell.exe must stay a single file; MSYS2 already links -static).
+SSP = -fstack-protector-strong
+ifeq ($(HOST_WINDOWS),yes)
+SSP_LINK =
+else
+SSP_LINK = -static
+endif
+
 CFLAGS = -std=c11 -Wall -Wextra -Werror -Wpedantic -Wshadow -Wformat=2 -Wconversion $(FMT_FIX) \
-         -Os -ffunction-sections -fdata-sections -flto \
+         -Os -ffunction-sections -fdata-sections -flto $(SSP) \
          -Isrc -Isrc/core -Isrc/config -Isrc/crypto $(DEP_INC) -Isrc/term -Isrc/ssh -Isrc/ui
-LDFLAGS = -mwindows -Os -flto -Wl,--gc-sections -s $(LINK_MODE) \
+LDFLAGS = -mwindows -Os -flto $(SSP) -Wl,--gc-sections -s $(LINK_MODE) $(SSP_LINK) \
           $(DEP_LIB) -lssh2 -lssl -lcrypto $(ZLIB) $(DELAY_LIBS) -ldelayimp -lbcrypt \
           -lgdiplus -lole32 -lshlwapi -lshell32 -lws2_32 -lgdi32 -luser32 -lcomctl32 -lm
 # dwmapi.dll is not a KnownDLL, unlike everything else above (DLL
@@ -111,7 +125,7 @@ TARGET = $(BUILD_DIR)/nutshell.exe
 TEST_CC = gcc
 TEST_CFLAGS = -std=c11 -Wall -Wextra -Werror -g \
               -Isrc -Isrc/core -Isrc/config -Isrc/crypto -Isrc/term -Isrc/ssh -Isrc/ui \
-              -D_TEST -Wno-unused-function
+              -D_TEST -Wno-unused-function $(SSP)
 
 # Extra system libs needed on Windows: static OpenSSL/libssh2 deps, plus the
 # WinHTTP/GDI calls that src/core makes under #ifdef _WIN32.  The 16 MB stack
@@ -165,7 +179,7 @@ WIN_ONLY_TESTS = tests/test_admin_pty_win.c tests/test_winhttp_open_win.c tests/
                  tests/test_md_render_win.c tests/test_chat_select_win.c tests/test_ai_input_text_win.c \
                  tests/test_pw_reveal_win.c tests/test_telnet_io_win.c \
                  tests/test_ns_tip_win.c tests/test_ns_label_win.c tests/test_clipboard_win.c tests/test_ns_show_win.c tests/test_settings_label_win.c \
-                 tests/test_notice_dlg_win.c tests/test_voice_audio_win.c tests/test_voice_render_win.c tests/test_voice_stt_win.c tests/test_voice_net_win.c tests/test_voice_ptt_win.c tests/test_voice_ws_win.c tests/test_voice_live_win.c tests/test_voice_lock_win.c tests/test_voice_tts_win.c tests/test_voice_aispeech_win.c tests/test_voice_conv_win.c tests/test_voice_read_win.c tests/ws_loopback_win.c tests/http_loopback_win.c tests/test_ns_slider_win.c tests/test_ns_draw_level_meter_win.c tests/test_ns_draw_key_win.c tests/test_ai_netcancel_win.c tests/test_ai_approval_menu_win.c
+                 tests/test_notice_dlg_win.c tests/test_voice_audio_win.c tests/test_voice_render_win.c tests/test_voice_stt_win.c tests/test_voice_net_win.c tests/test_voice_ptt_win.c tests/test_voice_ws_win.c tests/test_voice_live_win.c tests/test_voice_lock_win.c tests/test_voice_tts_win.c tests/test_voice_aispeech_win.c tests/test_voice_conv_win.c tests/test_voice_read_win.c tests/ws_loopback_win.c tests/http_loopback_win.c tests/test_ns_slider_win.c tests/test_ns_draw_level_meter_win.c tests/test_ns_draw_key_win.c tests/test_ai_netcancel_win.c tests/test_ai_approval_menu_win.c tests/test_private_file_win.c
 
 # Exclude SSH/knownhosts networking files when libssh2 is unavailable
 # (tests then compile against the stub header in tests/stubs/)
@@ -282,8 +296,8 @@ $(call write-stamp,$(FUZZ_SRCS_STAMP),$(FUZZ_SRCS_TEXT))
 # Windows host, under Wine on Linux if available; otherwise prints a skip
 # notice.  Kept separate from `test`, which never touches Win32.
 #
-# tests/test_notice_dlg_win.c stubs config_setting_keys(): config/loader.c must
-# not join WIN_TEST_SRCS while that stub exists.
+# tests/test_notice_dlg_win.c stubs config_setting_keys(): config/config_model.c
+# must not join WIN_TEST_SRCS while that stub exists.
 # local_pty.c drags in the shell resolver, the ring, the emulator and the
 # two small helpers they use -- term_process() is what the ConPTY bytes are
 # drained into, exactly as the app does it.
@@ -303,6 +317,7 @@ WIN_TEST_SRCS    = src/ui/icons.c src/ui/local_pty.c \
                    src/core/siphash.c src/core/ns_random.c \
                    src/core/dlog.c src/core/dlog_format.c src/core/dlog_files.c \
                    src/core/dlog_types.c src/core/dlog_snapshot.c src/core/dlog_sys.c \
+                   src/core/private_file.c src/core/log_open_error.c tests/test_private_file_win.c \
                    src/ui/md_render.c src/ui/ns_draw.c src/core/text_runs.c \
                    src/core/md_table.c src/core/theme.c src/core/ui_theme.c \
                    src/core/term_colors.c \
@@ -345,7 +360,7 @@ WIN_TEST_SRCS    = src/ui/icons.c src/ui/local_pty.c \
                    src/ui/voice_aispeech_win.c src/core/voice_aispeech.c src/core/voice_ais_shapes.c src/core/hex.c src/core/voice_wavstream.c src/core/sse_line.c src/core/voice_lists.c src/ui/voice_lists_win.c src/ui/voice_combo_utf8.c tests/test_voice_aispeech_win.c \
                    src/ui/voice_read_win.c src/core/voice_read.c tests/test_voice_read_win.c \
                    src/core/grapheme.c src/core/selection.c src/core/text_lines.c src/ui/ai_input_text.c tests/test_ai_input_text_win.c \
-                   src/core/chat_rebuild.c src/core/cmd_run_log.c src/core/cmd_batch.c src/core/chat_approval.c src/core/ai_prompt.c src/core/ai_agentic.c src/core/ai_conv_guard.c src/core/ai_data_block.c src/core/ai_tools.c src/core/cmd_classify.c src/core/cmd_netrules.c src/core/cmd_netrules_cisco.c src/core/cmd_netrules_aruba.c src/core/cmd_netrules_paloalto.c src/core/cmd_netrules_fortinet.c src/core/run_command.c src/core/dlog_query.c \
+                   src/core/chat_rebuild.c src/core/cmd_run_log.c src/core/cmd_batch.c src/core/chat_approval.c src/core/ai_prompt.c src/core/ai_agentic.c src/core/ai_conv_guard.c src/core/ai_data_block.c src/core/ai_tools.c src/core/cmd_classify.c src/core/cmd_classify_args.c src/core/cmd_classify_db.c src/core/cmd_classify_device.c src/core/cmd_classify_forms.c src/core/cmd_classify_linux.c src/core/cmd_classify_pipe.c src/core/cmd_classify_sens.c src/core/cmd_classify_sens_cmds.c src/core/cmd_classify_sens_dirs.c src/core/cmd_classify_sens_expand.c src/core/cmd_classify_sens_flow.c src/core/cmd_classify_sens_unc.c src/core/cmd_classify_winquote.c src/core/cmd_classify_fed.c src/core/cmd_classify_shell.c src/core/cmd_classify_tables.c src/core/cmd_classify_token.c src/core/cmd_netrules.c src/core/cmd_netrules_cisco.c src/core/cmd_netrules_aruba.c src/core/cmd_netrules_paloalto.c src/core/cmd_netrules_fortinet.c src/core/cmd_secret_rules.c src/core/cmd_callout.c src/core/run_command.c src/core/dlog_query.c \
                    tests/win_runner.c
 WIN_TEST_CFLAGS  = -std=c11 -Wall -Wextra -Werror -Wpedantic -Wshadow \
                    -Wformat=2 -Wconversion $(FMT_FIX) \

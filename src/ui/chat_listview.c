@@ -416,13 +416,13 @@ static size_t clv_think_shown_len(const char *tt, ThinkMode mode)
 /* ── Safety tag colour ──────────────────────────────────────────────── */
 
 /* Safety tag chip colours, from ns_tokens() per the design spec's table:
- * READ -> text_dim, UNKNOWN -> info ("needs attention, not yet alarming"),
+ * READ -> text_dim, SENSITIVE -> info ("needs attention, not yet alarming"),
  * WRITE -> warning, CRITICAL -> danger. */
 void chatlv_safety_tag_colors(CmdSafetyLevel level, COLORREF *bg, COLORREF *fg)
 {
     const ThemeTokens *tok = ns_tokens();
     switch (level) {
-    case CMD_UNKNOWN:
+    case CMD_SENSITIVE:
         *bg = RGB_FROM_THEME(tok->info.base);
         *fg = RGB_FROM_THEME(tok->info.label);
         break;
@@ -444,10 +444,10 @@ void chatlv_safety_tag_colors(CmdSafetyLevel level, COLORREF *bg, COLORREF *fg)
 const char *chatlv_safety_tag_text(CmdSafetyLevel level)
 {
     switch (level) {
-    case CMD_UNKNOWN:  return "UNKNOWN";
-    case CMD_WRITE:    return "WRITE";
-    case CMD_CRITICAL: return "CRITICAL";
-    default:           return "READ";
+    case CMD_SENSITIVE: return "SENSITIVE";
+    case CMD_WRITE:     return "WRITE";
+    case CMD_CRITICAL:  return "CRITICAL";
+    default:            return "READ";
     }
 }
 
@@ -1262,25 +1262,46 @@ void chat_listview_set_dpi(HWND hwnd, UINT dpi)
  *  Layout: measure all items, compute total_height
  * ══════════════════════════════════════════════════════════════════════ */
 
-/* The reason a sensitive command asks ("reads credentials"), shown after
- * the command text in the caption font. Its width, in pixels, plus the
- * SP_SM gap that separates it from the command; 0 when the row has no
- * reason. Selects the caption font into `hdc` and puts the old one back.
- * If `text_w` is non-NULL it gets the width of the reason alone. */
-static int clv_reason_width(ChatListView *lv, HDC hdc, const ChatMsgItem *item,
-                            int *text_w)
+/* The call-out under a command that exposes secrets ("Exposes secrets: reads
+ * credentials"), in the caption font: the width of the lead, which the row
+ * keeps before anything else, and the height of one line. Both 0 for any other
+ * row. clv_callout_fit() then settles the height for the width the row gives it.
+ * The one measurement behind the row's height, its painting and its hit-test. */
+static ApprovalCallout clv_callout_measure(ChatListView *lv, HDC hdc,
+                                           const ChatMsgItem *item)
 {
-    if (text_w) *text_w = 0;
-    if (!hdc || item->type != CHAT_ITEM_COMMAND || !item->u.cmd.reason[0])
-        return 0;
+    ApprovalCallout co = { 0, 0 };
+    if (!hdc || item->type != CHAT_ITEM_COMMAND || !item->u.cmd.callout[0])
+        return co;
     int dpi = CLV_DPI(lv);
     HGDIOBJ old = SelectObject(hdc, ns_font(FONT_CAPTION, dpi));
     SIZE sz = { 0, 0 };
-    GetTextExtentPoint32A(hdc, item->u.cmd.reason,
-                          (int)strlen(item->u.cmd.reason), &sz);
+    GetTextExtentPoint32A(hdc, item->u.cmd.callout,
+                          (int)cmd_callout_lead_len(item->u.cmd.callout), &sz);
+    TEXTMETRICA tm;
+    GetTextMetricsA(hdc, &tm);
     SelectObject(hdc, old);
-    if (text_w) *text_w = sz.cx;
-    return sz.cx + ns_scale(SP_SM, dpi);
+    co.lead_w = sz.cx > 0 ? sz.cx : 1;
+    co.h = tm.tmHeight + ns_scale(SP_XS, dpi);
+    return co;
+}
+
+/* How the call-out is measured and painted: the same flags, so that both break
+ * the lines at the same words. DT_EDITCONTROL: a word wider than the line is
+ * broken too, and without it DrawText cuts after the last line with no ellipsis. */
+#define CLV_CALLOUT_FLAGS (DT_WORDBREAK | DT_EDITCONTROL | DT_TOP | DT_NOPREFIX | DT_LEFT)
+
+/* The lines a call-out needs at `width`, up to three; a longer one is cut there. */
+static void clv_callout_fit(ChatListView *lv, HDC hdc, const ChatMsgItem *item,
+                            int width, ApprovalCallout *co)
+{
+    if (co->lead_w <= 0 || width <= 0) return;
+    const int gap = ns_scale(SP_XS, CLV_DPI(lv));
+    RECT rc = { 0, 0, width, 0 };
+    HGDIOBJ old = SelectObject(hdc, ns_font(FONT_CAPTION, CLV_DPI(lv)));
+    draw_text_utf8(hdc, item->u.cmd.callout, &rc, CLV_CALLOUT_FLAGS | DT_CALCRECT);
+    SelectObject(hdc, old);
+    co->h = approval_callout_height(rc.bottom, co->h - gap, gap);
 }
 
 /* ── The summary line under a batch (spec 2026-11-05 run-command tool,
@@ -1346,9 +1367,8 @@ static void paint_batch_summary(ChatListView *lv, HDC hdc, const char *text,
     RestoreDC(hdc, saved);
 }
 
-/* Approval-card row height at the current DPI. v2 rows are always
- * single-line regardless of card width (approval_row_height no longer
- * takes one) -- see ns_layout.h. */
+/* Height of an approval row's command line at the current DPI, whatever the
+ * card's width (see ns_layout.h). A call-out adds its own line below. */
 static int clv_cmd_row_h(ChatListView *lv, int text_h)
 {
     return approval_row_height(text_h, CLV_DPI(lv));
@@ -1408,14 +1428,65 @@ typedef struct {
     int n;                                 /* item/row count, <= APPROVAL_MAX_CMDS */
     ChatMsgItem *items[APPROVAL_MAX_CMDS];
     int text_w[APPROVAL_MAX_CMDS];         /* full unellipsised command text width, px */
+    ApprovalCallout callouts[APPROVAL_MAX_CMDS]; /* what each row says below its command */
     int text_h;                            /* command font line height, px */
-    int row_h;
-    int total_h;                           /* n * row_h */
-    int visible_h;                         /* min(n, APPROVAL_VISIBLE_MAX) * row_h */
+    int row_h;                             /* one row of a card that scrolls: there
+                                            * every row is as tall as the tallest,
+                                            * so the scroll steps by whole rows */
+    int total_h;                           /* all n rows */
+    int visible_h;                         /* the first APPROVAL_VISIBLE_MAX rows */
     int summary_h;                         /* the batch summary line under the card
                                             * (0 when the card's last row is not
                                             * its batch's last, or it has none) */
 } CmdContainerInfo;
+
+/* The left and right edge of a settled row's own content. `left`/`right` are the
+ * item rect's: the panel inset by BASE_SIDE_PAD each side. In the box of a batch
+ * at work the insets are those of the live card's rows. */
+static void clv_settled_edges(ChatListView *lv, const ChatMsgItem *item,
+                              int left, int right, int *box_left, int *box_right)
+{
+    const int side_pad = ns_scale(BASE_SIDE_PAD, CLV_DPI(lv));
+    const int pad = side_pad + clv_panel_pad(lv);
+    *box_left  = left + (item->u.cmd.panel ? pad : lv->ai_indent);
+    *box_right = right - (item->u.cmd.panel ? pad : side_pad);
+    if (*box_right < *box_left) *box_right = *box_left;
+}
+
+/* A settled row's call-out: its rect with the top at `y`, and its size in `*co`
+ * (both 0 without one). On a narrow panel it takes the item's full width, inside
+ * the border of a batch's box. */
+static NsRect clv_settled_callout(ChatListView *lv, HDC hdc, const ChatMsgItem *item,
+                                  int left, int right, int y, ApprovalCallout *co)
+{
+    NsRect none = { 0, 0, 0, 0 };
+    *co = clv_callout_measure(lv, hdc, item);
+    if (co->lead_w <= 0) return none;
+    const int dpi = CLV_DPI(lv);
+    const int in = item->u.cmd.panel
+        ? ns_scale(BASE_SIDE_PAD, dpi) + ns_scale(STROKE_BAR, dpi) : 0;
+    int box_left, box_right;
+    clv_settled_edges(lv, item, left, right, &box_left, &box_right);
+    NsRect r = approval_callout_rect(box_left, box_right, left + in, right - in,
+                                     co->lead_w, y, 0);
+    clv_callout_fit(lv, hdc, item, r.w, co);
+    r.h = co->h;
+    return r;
+}
+
+/* The rect approval_card_layout_ex() lays a card of `n` rows out in: inside the
+ * box's border, less the scrollbar of a card that scrolls. x and w only; `cw` is
+ * the client width. */
+static NsRect clv_card_body(const ChatListView *lv, int cw, int n)
+{
+    const int dpi = CLV_DPI(lv);
+    const int left = 2 * ns_scale(BASE_SIDE_PAD, dpi) + ns_scale(1, dpi);
+    int right = cw - left;
+    if (n > APPROVAL_VISIBLE_MAX)
+        right -= ns_scale(BASE_SCROLLBAR_W, dpi) + ns_scale(3, dpi);
+    NsRect r = { left, 0, right - left, 0 };
+    return r;
+}
 
 static void cmd_container_measure(ChatListView *lv, HDC hdc_for_measure,
                                   ChatMsgItem *first, CmdContainerInfo *out)
@@ -1447,7 +1518,8 @@ static void cmd_container_measure(ChatListView *lv, HDC hdc_for_measure,
             SIZE sz = { 0, 0 };
             if (cmd_text && *cmd_text)
                 GetTextExtentPoint32A(hdc_for_measure, cmd_text, (int)strlen(cmd_text), &sz);
-            out->text_w[n] = sz.cx + clv_reason_width(lv, hdc_for_measure, it, NULL);
+            out->text_w[n] = sz.cx;
+            out->callouts[n] = clv_callout_measure(lv, hdc_for_measure, it);
         }
         n++;
         it = it->next;
@@ -1460,10 +1532,25 @@ static void cmd_container_measure(ChatListView *lv, HDC hdc_for_measure,
         if (clv_batch_summary_text(lv, out->items[n - 1], summary, sizeof(summary)))
             out->summary_h = clv_batch_summary_h(lv, hdc_for_measure);
     }
-    out->row_h = clv_cmd_row_h(lv, out->text_h);
-    int visible_rows = (n < APPROVAL_VISIBLE_MAX) ? n : APPROVAL_VISIBLE_MAX;
-    out->total_h = n * out->row_h;
-    out->visible_h = visible_rows * out->row_h;
+    const int line_h = clv_cmd_row_h(lv, out->text_h);
+    const int tick_boxes = !(first->u.cmd.tool && first->u.cmd.settings);
+    RECT client;
+    GetClientRect(lv->hwnd, &client);
+    const NsRect body = clv_card_body(lv, client.right, n);
+    int callout_h = 0;
+    for (int i = 0; i < n; i++) {
+        ApprovalCallout *co = &out->callouts[i];
+        clv_callout_fit(lv, hdc_for_measure, out->items[i],
+                        approval_card_callout_rect(body, tick_boxes, co->lead_w,
+                                                   CLV_DPI(lv), 0, 0).w, co);
+        if (co->h > callout_h) callout_h = co->h;
+    }
+    out->row_h = line_h + callout_h;
+    for (int i = 0; i < n; i++) {
+        if (n > APPROVAL_VISIBLE_MAX) out->callouts[i].h = callout_h;
+        out->total_h += line_h + out->callouts[i].h;
+        if (i < APPROVAL_VISIBLE_MAX) out->visible_h = out->total_h;
+    }
 
     /* Clamp the container's persisted scroll offset into range, same as
      * v1's lv->cmd_scroll_y clamp in recalc_layout used to. */
@@ -1596,8 +1683,9 @@ static void recalc_layout(ChatListView *lv)
 
     /* Pass 2: compute one scrollable container per run of consecutive
      * unsettled command items sharing a batch id (see cmd_container_measure()
-     * above -- pending command batches). Each row is a single fixed-height
-     * line (checkbox + ellipsised command text + risk tag), laid out by
+     * above -- pending command batches). Each row is one line (checkbox +
+     * ellipsised command text + risk tag), with the call-out below it for
+     * a command that exposes secrets, laid out by
      * ns_layout's approval_card_layout(); see paint_cmd_container() and
      * build_cmd_card_geometry() below. */
     {
@@ -1617,8 +1705,7 @@ static void recalc_layout(ChatListView *lv)
                 int gap_sm     = ns_scale(SP_SM, CLV_DPI(lv));
                 int ctrl_h     = ns_scale(SZ_CTRL_H, CLV_DPI(lv));
                 int border_w   = ns_scale(1, CLV_DPI(lv));
-                int visible_rows = (ci.n < APPROVAL_VISIBLE_MAX) ? ci.n : APPROVAL_VISIBLE_MAX;
-                int interior_h = 2 * pad + 2 * ctrl_h + 2 * gap_sm + visible_rows * ci.row_h
+                int interior_h = 2 * pad + 2 * ctrl_h + 2 * gap_sm + ci.visible_h
                                  + ns_key_depth(CLV_DPI(lv));   /* the action keys' lip + shadow */
                 /* + the summary line under the card, when its batch has one
                  * (build_cmd_card_geometry takes it back off the box). */
@@ -1818,6 +1905,15 @@ static int measure_item(ChatListView *lv, HDC hdc, ChatMsgItem *item,
             SelectObject(hdc, old_font);
             int row_h = item->u.cmd.panel ? clv_panel_row_h(lv, text_line_h)
                                           : clv_cmd_row_h(lv, text_line_h);
+            {
+                RECT client;
+                GetClientRect(lv->hwnd, &client);
+                const int side_pad = ns_scale(BASE_SIDE_PAD, CLV_DPI(lv));
+                ApprovalCallout co;
+                (void)clv_settled_callout(lv, hdc, item, side_pad,
+                                          client.right - side_pad, 0, &co);
+                row_h += co.h;
+            }
             if (item->u.cmd.panel & CHAT_PANEL_FIRST) row_h += clv_panel_pad(lv);
             if (item->u.cmd.panel & CHAT_PANEL_LAST)  row_h += clv_panel_pad(lv);
             char summary[CLV_SUMMARY_MAX];
@@ -2712,58 +2808,34 @@ static int paint_ai_item(ChatListView *lv, HDC hdc, ChatMsgItem *item,
     return painted_h > (rc->bottom - rc->top) ? painted_h : (rc->bottom - rc->top);
 }
 
-/* Draw a command row's text in `text_rc` (one line, vertically centred):
- * the command in the mono font, ellipsised when it does not fit, and --
- * only when the row has a sensitive reason (u.cmd.reason; the class reason
- * u.cmd.why never paints here) -- the reason after it in FONT_CAPTION and
- * the warning colour. When both fit the reason follows the command at an
- * SP_SM gap; when they do not, the reason keeps up to half the width at the
- * right edge and the command gives way. `flags` are the command's DrawText
- * flags (the caller decides about the ellipsis). Painted only, never
- * measured: the row stays one line of the same height either way. */
-static void paint_cmd_text(ChatListView *lv, HDC hdc, const ChatMsgItem *item,
-                           const char *cmd_text, const RECT *text_rc,
-                           COLORREF text_clr, UINT flags)
+/* Draw a command row's text in `text_rc`: one line of the mono font,
+ * vertically centred. `flags` are the DrawText flags (the caller decides about
+ * the ellipsis). */
+static void paint_cmd_text(ChatListView *lv, HDC hdc, const char *cmd_text,
+                           const RECT *text_rc, COLORREF text_clr, UINT flags)
 {
     RECT cmd_rc = *text_rc;
-    int reason_w = 0;
-    int reason_total = clv_reason_width(lv, hdc, item, &reason_w);
-    RECT reason_rc = { 0, 0, 0, 0 };
-    if (reason_total > 0) {
-        int avail = text_rc->right - text_rc->left;
-        int gap = reason_total - reason_w;
-        SIZE csz = { 0, 0 };
-        HGDIOBJ old_m = SelectObject(hdc, lv->hMonoFont ? lv->hMonoFont
-                                          : GetStockObject(ANSI_FIXED_FONT));
-        if (cmd_text && *cmd_text)
-            GetTextExtentPoint32A(hdc, cmd_text, (int)strlen(cmd_text), &csz);
-        SelectObject(hdc, old_m);
-        reason_rc = *text_rc;
-        if (csz.cx + reason_total <= avail) {
-            cmd_rc.right = cmd_rc.left + csz.cx + 1;
-            flags &= ~(UINT)DT_END_ELLIPSIS;
-            reason_rc.left = cmd_rc.left + csz.cx + gap;
-            reason_rc.right = reason_rc.left + reason_w;
-        } else {
-            int keep = reason_w < avail / 2 ? reason_w : avail / 2;
-            reason_rc.left = text_rc->right - keep;
-            cmd_rc.right = reason_rc.left - gap;
-            if (cmd_rc.right < cmd_rc.left) cmd_rc.right = cmd_rc.left;
-            flags |= DT_END_ELLIPSIS;
-        }
-    }
-
     SetTextColor(hdc, text_clr);
     HGDIOBJ old_f = SelectObject(hdc, lv->hMonoFont ? lv->hMonoFont
                                       : GetStockObject(ANSI_FIXED_FONT));
     draw_text_utf8(hdc, cmd_text, &cmd_rc, flags);
-    if (reason_total > 0) {
-        SelectObject(hdc, ns_font(FONT_CAPTION, CLV_DPI(lv)));
-        SetTextColor(hdc, clv_box_warn_text());
-        draw_text_utf8(hdc, item->u.cmd.reason, &reason_rc,
-                       DT_SINGLELINE | DT_VCENTER | DT_NOPREFIX | DT_LEFT |
-                       DT_END_ELLIPSIS);
-    }
+    SelectObject(hdc, old_f);
+}
+
+/* Draw a row's call-out, one to three lines: caption font, the warning colour made
+ * readable on `under`, the surface below the row. `r` is zero-size for a row
+ * without one. */
+static void paint_cmd_callout(ChatListView *lv, HDC hdc, const ChatMsgItem *item,
+                              const NsRect *r, unsigned int under)
+{
+    if (r->w <= 0 || r->h <= 0 || !item->u.cmd.callout[0]) return;
+    const ThemeTokens *tok = ns_tokens();
+    /* Whole lines only: the gap below them would show the top of another. */
+    RECT rc = { r->x, r->y, r->x + r->w, r->y + r->h - ns_scale(SP_XS, CLV_DPI(lv)) };
+    HGDIOBJ old_f = SelectObject(hdc, ns_font(FONT_CAPTION, CLV_DPI(lv)));
+    SetTextColor(hdc, RGB_FROM_THEME(theme_role_color(tok->warning.base, under,
+                                                      tok->text_main)));
+    draw_text_utf8(hdc, item->u.cmd.callout, &rc, CLV_CALLOUT_FLAGS | DT_END_ELLIPSIS);
     SelectObject(hdc, old_f);
 }
 
@@ -2842,8 +2914,9 @@ static void paint_cmd_row(ChatListView *lv, HDC hdc, ChatMsgItem *item,
                                       : RGB_FROM_THEME(tc->cmd_text);
         UINT flags = DT_SINGLELINE | DT_VCENTER | DT_NOPREFIX | DT_LEFT;
         if (row->ellipsis || text_shortened) flags |= DT_END_ELLIPSIS;
-        paint_cmd_text(lv, hdc, item, cmd_text, &text_rc, text_clr, flags);
+        paint_cmd_text(lv, hdc, cmd_text, &text_rc, text_clr, flags);
     }
+    paint_cmd_callout(lv, hdc, item, &row->callout, tok->bg_secondary.base);
 
     /* Copy glyph between the text and the chip */
     paint_copy_glyph(lv, hdc, &row->copy,
@@ -2929,25 +3002,20 @@ static void settled_row_geometry(ChatListView *lv, HDC hdc, ChatMsgItem *item,
      * already inset by side_pad on both sides (on_paint), so only the AI
      * indent and one more side_pad (matching paint_ai_item's box_right) are
      * needed here. */
-    int box_left  = left + lv->ai_indent;
-    int box_right = right - side_pad;
-    if (box_right < box_left) box_right = box_left;
+    int box_left, box_right;
+    clv_settled_edges(lv, item, left, right, &box_left, &box_right);
 
     memset(g, 0, sizeof(*g));
     g->row_top = top;
     if (item->u.cmd.fold != CHAT_FOLD_NONE) {
-        clv_fold_layout(lv, box_left, box_right, top, &g->fold);
+        const int fold_left = left + lv->ai_indent;
+        const int fold_right = right - side_pad > fold_left ? right - side_pad : fold_left;
+        clv_fold_layout(lv, fold_left, fold_right, top, &g->fold);
         g->has_fold = 1;
         if (item->u.cmd.fold == CHAT_FOLD_CLOSED) return;   /* no row */
         g->row_top = top + g->fold.total_h;
     }
-    if (item->u.cmd.panel) {
-        /* In the box of a batch at work: the insets of the live card's rows. */
-        box_left  = left + side_pad + clv_panel_pad(lv);
-        box_right = right - side_pad - clv_panel_pad(lv);
-        if (box_right < box_left) box_right = box_left;
-        if (item->u.cmd.panel & CHAT_PANEL_FIRST) g->row_top += clv_panel_pad(lv);
-    }
+    if (item->u.cmd.panel & CHAT_PANEL_FIRST) g->row_top += clv_panel_pad(lv);
 
     /* Outcome -> label + intent from chat_cmd_label() (src/core/chat_msg.c),
      * the single, natively tested place where the (approved, blocked, run)
@@ -2995,7 +3063,6 @@ static void settled_row_geometry(ChatListView *lv, HDC hdc, ChatMsgItem *item,
     TEXTMETRICA tm;
     GetTextMetricsA(hdc, &tm);
     SelectObject(hdc, old_mf);
-    csz.cx += clv_reason_width(lv, hdc, item, NULL);
 
     const int full_h = approval_row_height(tm.tmHeight, dpi);
     const int row_h = item->u.cmd.panel ? clv_panel_row_h(lv, tm.tmHeight) : full_h;
@@ -3004,6 +3071,10 @@ static void settled_row_geometry(ChatListView *lv, HDC hdc, ChatMsgItem *item,
     NsRect row_r = { box_left, g->row_top - (full_h - row_h) / 2,
                      box_right - box_left, full_h };
     settled_row_layout(row_r, csz.cx, chip_w, tm.tmHeight, dpi, &g->layout);
+
+    ApprovalCallout co;
+    g->layout.callout = clv_settled_callout(lv, hdc, item, left, right, g->row_bot, &co);
+    g->row_bot += co.h;
 }
 
 /* The fold row of a finished card, painted like the Thinking row: chevron
@@ -3123,8 +3194,9 @@ static int paint_cmd_settled_row(ChatListView *lv, HDC hdc, ChatMsgItem *item,
                          layout.text.y + layout.text.h };
         UINT flags = DT_SINGLELINE | DT_VCENTER | DT_NOPREFIX | DT_LEFT;
         if (layout.ellipsis) flags |= DT_END_ELLIPSIS;
-        paint_cmd_text(lv, hdc, item, cmd_text, &text_rc, text_clr, flags);
+        paint_cmd_text(lv, hdc, cmd_text, &text_rc, text_clr, flags);
     }
+    paint_cmd_callout(lv, hdc, item, &layout.callout, under);
 
     /* Outcome chip */
     if (layout.tag.w > 0 && layout.tag.h > 0) {
@@ -3194,7 +3266,6 @@ static void build_cmd_card_geometry(ChatListView *lv, HDC hdc_for_measure,
 
     int side_pad = ns_scale(BASE_SIDE_PAD, CLV_DPI(lv));
     int border_w = ns_scale(1, CLV_DPI(lv));
-    int sb_w     = ns_scale(BASE_SCROLLBAR_W, CLV_DPI(lv));
 
     g->border_w  = border_w;
     g->box_left  = side_pad + side_pad;
@@ -3226,8 +3297,8 @@ static void build_cmd_card_geometry(ChatListView *lv, HDC hdc_for_measure,
     g->row_h = cinfo.row_h;
 
     g->needs_scroll = (cinfo.total_h > cinfo.visible_h);
-    g->card_right = g->needs_scroll
-        ? (g->clip_right - sb_w - ns_scale(3, CLV_DPI(lv))) : g->clip_right;
+    const NsRect card = clv_card_body(lv, cw, n);
+    g->card_right = card.x + card.w;
 
     int scroll = first ? first->u.cmd.container_scroll : 0;
     int first_row = (cinfo.row_h > 0) ? (scroll / cinfo.row_h) : 0;
@@ -3246,7 +3317,7 @@ static void build_cmd_card_geometry(ChatListView *lv, HDC hdc_for_measure,
     approval_card_layout_ex(body, rem_n, &cinfo.text_w[first_row],
                             &checked_arr[first_row], &held_arr[first_row],
                             cinfo.text_h, CLV_DPI(lv), settings_card ? 0 : 1,
-                            &g->layout);
+                            &cinfo.callouts[first_row], &g->layout);
 }
 
 /* ── Paint the grouped command container: outer box, header ("N commands
@@ -4373,6 +4444,10 @@ static int chatlv_settled_row_hit(ChatListView *lv, int mx, int my,
                     ? chatlv_in_copy_key(lv, &er, mx, my)
                     : (mx >= er.left && mx < er.right &&
                        my >= er.top && my < er.bottom);
+                if (!in && order[k] == HIT_TEXT) {
+                    const NsRect *c = &sg.layout.callout;   /* the lines below the command */
+                    in = mx >= c->x && mx < c->x + c->w && my >= c->y && my < c->y + c->h;
+                }
                 if (in) {
                     if (out_item) *out_item = item;
                     if (out_hit) *out_hit = order[k];

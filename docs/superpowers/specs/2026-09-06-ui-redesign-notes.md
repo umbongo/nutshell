@@ -11,6 +11,8 @@ the gate tier (last whole run: `docs/test-log/harness.md` check 1), manual only 
 chrome: single toolbar replacing the menu bar, tab strip, status). Resume
 from "Todo" below.
 
+The command level this file's history calls UNKNOWN or Unknown is called Sensitive since v1.3.57; its "`sensitive` bit" and "sensitive row" are the "Exposes secrets" marker, `CMD_MASK_SECRETS`.
+
 Branch: `main` — the redesign branch `ui-polish` was renamed to `main` on 2026-09-07 (the pre-redesign main was kept as branch `v1.0.76`). Now at v1.3.56 (2026-12-28). The last release is v1.3.56 (2026-12-29).
 
 ## Decisions so far
@@ -541,7 +543,7 @@ Done, in order (details in the commit messages and the specs named):
   request of 2026-11-28, a fallback for PCs where echo cancellation does not work).
 - Read aloud, v1.3.8 (PR #131, ffad951; spec `2026-11-28-voice-read-aloud-design.md`, plan
   `docs/superpowers/plans/2026-11-28-voice-read-aloud.md`, hand checks in
-  `docs/test-log/v1.3.8-voice-read-aloud.md`): in Dictation mode each finished AI reply gets one
+  `docs/test-log/done/v1.3.8-voice-read-aloud.md`): in Dictation mode each finished AI reply gets one
   speaker button under its last text row; it reads the whole turn aloud with the Windows voice
   or AI speech, shows an accent Stop while it runs, and stops on dictation, Escape in the panel,
   a tab or chat change, Settings changes, Play sample or a session lock.
@@ -755,7 +757,7 @@ Done, in order (details in the commit messages and the specs named):
 - Closed (PR #174, e047d44e and 6f970963): Live dictation, nothing run on Windows: run with a sound file as the microphone and stand-in
   servers (`done/v1.2.95-voice-live-dictation.md`); `wintest`, `make test` and the release build run on
   Windows. Left: real OpenAI and Mistral, and their upload size limits (`your-checks.md` 8).
-- Closed (PR #174, e047d44e and 6f970963): Read aloud, nothing run on Windows: `v1.3.8-voice-read-aloud.md`, 24 checks pass. Check 24 is
+- Closed (PR #174, e047d44e and 6f970963): Read aloud, nothing run on Windows: `done/v1.3.8-voice-read-aloud.md`, 24 checks pass. Check 24 is
   recorded as failed: at 150 % in the default window, `--ui-demo=voice-read-aloud` opens with the
   first reply scrolled out of view. Left: the lock during a reply (`your-checks.md` 5).
 - Closed (PR #145, fecdb7f8): After a rebuild of the chat list, Nutshell's own continue notes were drawn as user bubbles:
@@ -825,11 +827,12 @@ Done, in order (details in the commit messages and the specs named):
   From that day until one is picked, reading aloud with that model fails with OpenAI's own error.
 
 Open, in priority order:
-- [ ] **Network-device command levels, approved and not built** (PR #165, section 9 of
-      `2026-12-21-network-cli-classification.md`; PR #167 only moved today's rules into tables,
-      with no level changed). Start with 9.2's P1: reads of stored secrets, PAN-OS `scp export` and
-      the FortiOS hops run today at a Read ceiling. With it: an end-to-end test of the sensitive
-      mark, and Appendix B's checks on real devices.
+- [ ] **Network-device command levels, approved and partly built** (PR #165, section 9 of
+      `2026-12-21-network-cli-classification.md`; PR #167 moved the rules into tables). Built on
+      2026-12-29: the reads of stored secrets (section 4.1, M1) and PAN-OS `scp export`, with the
+      "Exposes secrets" line on the row and the rulings of section 11. Left: the rest of 9.2 from
+      the third bullet of P1 on (the FortiOS hops still run at a Read ceiling), M2 to M10, the
+      loosenings of 9.3, and Appendix B's checks on real devices.
 - [ ] **Hand checks no test log covers** (found on 2026-12-24 when the long lists of the voice,
       notice and thinking items were matched one by one with `docs/test-log/`; the lists
       themselves are in this file at `14984978`). Voice input: Right Ctrl plus a letter reaches
@@ -981,14 +984,15 @@ Open, in priority order:
       policy, the 1023-byte limit, auto-approve levels), secrets (API keys, profile
       passwords, `secure_zero`, what reaches logs), config loading, host keys, window
       messages, and CI/workflow permissions. Then the general code-health critique
-      (`window.c` size, `src/ui` logic that belongs in `src/core`; `ai_chat.c` was split
-      in PR #86). The external code review of 2026-11-04 and PRs #85, #87, #88, #89 and
+      (`src/ui` logic that belongs in `src/core`; the big files: `ai_chat.c` was split
+      in PR #86, `config/loader.c` and `window.c` on `chore/review-fixes` on 2026-12-29, where
+      `cmd_classify.c` follows; `chat_listview.c` and `settings.c` are still whole). The external code review of 2026-11-04 and PRs #85, #87, #88, #89 and
       #91 covered part of the AI command path, web_fetch and CI; start from what they
       left. Findings ranked by severity, each answered in writing; folds in the open H7/H8
       items below. Known classifier holes to start from (PR #50 review, 2026-09-23):
       `env rm -rf /` and `echo $(rm ...)` are CRITICAL since PR #88; check
       `perl -e "unlink ..."` and backtick substitution; no PowerShell ruleset, so
-      destructive cmdlets are UNKNOWN rather than CRITICAL; the `>>` prompt test uses
+      destructive cmdlets are SENSITIVE rather than CRITICAL; the `>>` prompt test uses
       synthetic bytes rather than a captured PSReadLine/ConPTY stream.
 - [ ] Local shell follow-ups: PowerShell as the local shell now has a harness case
       (`local_shell_powershell`, `cases/80-local-shell.ps1`) and a native resolver test;
@@ -1113,7 +1117,7 @@ Open, in priority order:
       visible screen (status bar, other panes, only the last screenful of a long output).
 - [ ] Mouse reporting (v1.3.11, PR #135; hand checks passed on Windows 2026-12-05, `docs/test-log/done/v1.3.11-mouse-reporting.md`, the local shell included; the `91-mouse.ps1` harness cases pass in the gate tier since 2026-12-23), follow-ups from the reviews: ~~the wheel on a dead tab ... sends arrow keys~~, ~~`alt_tap_mouse_press` not called for `WM_RBUTTONDBLCLK`~~, ~~a clamped release stores the unclamped `last_col`~~, ~~`hwheel_accum` not per session~~, ~~the splitter's `SetCapture` unguarded~~ all done (small batch 2026-12-05); still open: the build/route/report block repeats in five handlers (a helper would do); ~~a colon sub-parameter in a private-mode request is applied as its own mode~~ not so: the parser drops any non-SGR CSI with a sub-parameter, pinned by a test (PR #154, 4e96c3a); ~~test gaps (two held buttons in motion, default-encoding modifier release and motion, utf8/urxvt cleared by ESC c, `Terminal.mouse` after `term_init`, a mislabelled Shift test)~~ done (small batch 2026-12-05); ~~the ConPTY probe's digit accumulator can overflow on absurd input~~ done (PR #154, 8be5c84); `91-mouse.ps1` case (c) needs a positive click after the Shift click, (b) exactly-once checks.
 - [ ] Security review of 2026-12-05, remaining items (H1, H2, M1 to M4, L6 and L7 are closed, see Done; H3 openssl.cnf and H7/H8 window messages are tracked in the review report on the maintainer's machine, `~/nutshell-security-review-2026-12-05.md`): **L1** custom window messages trust ids and pointers from the queue; **L2** `read_debug_log` is `TOOL_SAFE` and reads every session's log; **L3** the manifest has no `trustInfo`/`requestedExecutionLevel`; **L4** the shipped binary's hardening flags; **L5** libssh2's default algorithm lists include legacy choices; **L8** a REPL prompt ending in `>`, `$`, `#` or `%` counts as a shell prompt, so a queued command can be typed into a REPL.
-- [ ] Classifier gaps found by the 2026-12-12 Fable checks and the bash oracle (the same on `main`, not loosenings): `$((N=7))` is never read as an assignment (2,650 of the oracle's 46,406 assigning lines; fix idea: treat `$((` like `$[`); `let N=7` and `read N` are UNKNOWN; `eval echo $_` and `eval echo $x` are READ (`echo '$(reboot)'; eval echo $_` is 0:1); `{ eval x; }`, `! eval`, `builtin eval`, `trap '...' DEBUG`, `. <(...)` and, on LINUX, `( ... )` and `if`/`for`/`while` bodies are UNKNOWN whatever the payload; arithmetic assignment without `${` or `$[` (`echo $(( N=7 ))`, `let 'N=7'`, `[[ 'N=7' -eq 0 ]]`) is UNKNOWN; 5 of 12,000 sampled `ps` lines print the environment under procps 4.0.4 and are unmarked (`ps -eT -k comm`, `ps -O -t -Te`, `ps -ewf -Te -u -1`); 100 KB of unclosed `${a[` takes about 1.4 s per classification (nothing measurable at the product's 1,023-byte cap).
+- [ ] Classifier gaps found by the 2026-12-12 Fable checks and the bash oracle (the same on `main`, not loosenings): `$((N=7))` is never read as an assignment (2,650 of the oracle's 46,406 assigning lines; fix idea: treat `$((` like `$[`); `let N=7` and `read N` are SENSITIVE; `eval echo $_` and `eval echo $x` are READ (`echo '$(reboot)'; eval echo $_` is 0:1); `{ eval x; }`, `! eval`, `builtin eval`, `trap '...' DEBUG`, `. <(...)` and, on LINUX, `( ... )` and `if`/`for`/`while` bodies are SENSITIVE whatever the payload; arithmetic assignment without `${` or `$[` (`echo $(( N=7 ))`, `let 'N=7'`, `[[ 'N=7' -eq 0 ]]`) is SENSITIVE; 5 of 12,000 sampled `ps` lines print the environment under procps 4.0.4 and are unmarked (`ps -eT -k comm`, `ps -O -t -Te`, `ps -ewf -Te -u -1`); 100 KB of unclosed `${a[` takes about 1.4 s per classification (nothing measurable at the product's 1,023-byte cap).
 - [ ] Classifier, earlier residuals still open: quadratic time at 100 KB, `--exclude-from` and `--ignore-file` with a UNC path, `cat /etc/!(passwd)`, `${x@P}`, arithmetic evaluating a variable's value (`y='N=5'; echo ${a[y]}`), zsh `%1$n`, the newline separator. A command with a newline is unreachable while the approval queue refuses control characters.
 - [ ] A list reply holding any string over 8,191 bytes is unreadable as a whole (the `json_parse` limit).
 - [ ] Widen the speech key (`tts_api_key`, 255 bytes) if a MiniMax key over 255 characters is seen.

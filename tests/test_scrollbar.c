@@ -1,9 +1,9 @@
 /* test_scrollbar.c
- * Tests for the scrollbar position arithmetic used in window.c.
+ * Tests for the scrollbar position arithmetic used in window_term.c and window.c.
  *
- * update_scrollbar() and WM_VSCROLL are Win32-only and cannot be linked in
+ * window_update_scrollbar() and WM_VSCROLL are Win32-only and cannot be linked in
  * the test build.  The three pure arithmetic formulas that drive them are
- * tested here as inline helpers that mirror the window.c logic exactly.
+ * tested here as inline helpers that mirror that logic exactly.
  *
  * Formula 1 — nPos (thumb position, top-down):
  *   nPos = (total > rows) ? max(0, total - rows - off) : 0

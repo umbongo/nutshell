@@ -122,7 +122,7 @@ Write tests before implementation code. Include corner cases, positive and negat
 
 ## Config Header
 
-There is a single `config.h` at `src/config/config.h`, used by both the Windows cross-compile and native test builds. The `Settings` struct lives there; the `Profile` struct lives in `src/config/profile.h`. A new field in either also needs its load and save code in `src/config/loader.c`.
+There is a single `config.h` at `src/config/config.h`, used by both the Windows cross-compile and native test builds. The `Settings` struct lives there; the `Profile` struct lives in `src/config/profile.h`. A new field in either also needs its load code in `src/config/loader.c`, its save code in `src/config/saver.c`, and its default, validation and (for a setting) known-key entry in `src/config/config_model.c`.
 
 ## Optional features: off unless enabled, not loaded while off
 

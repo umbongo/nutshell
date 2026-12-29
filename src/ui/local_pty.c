@@ -631,7 +631,7 @@ int local_pty_poll(void *ctx, Terminal *term, FILE *log_file)
 /* ---- write -------------------------------------------------------------- */
 
 /* Enter is \r, which is what the key encoder already sends and what a
- * console child reads; the paste path in window.c converts line ends to \r
+ * console child reads; the paste path in window_paste.c converts line ends to \r
  * for a local session for the same reason. Ctrl+C arrives here as the byte
  * 0x03 and conhost turns it into the child's control event. */
 int local_pty_write(void *ctx, const char *data, size_t len)

@@ -27,7 +27,7 @@ int test_ai_approval_menu_state(void) {
     cmd_policy_set_auto(&p, 1);
     ASSERT_EQ(ai_approval_menu_build(1, 1, p, it), AI_APPROVAL_MENU_ITEMS);
     ASSERT_STR_EQ(it[0].label, "Read");
-    ASSERT_STR_EQ(it[1].label, "Unknown");
+    ASSERT_STR_EQ(it[1].label, "Sensitive");
     ASSERT_STR_EQ(it[2].label, "Write");
     ASSERT_STR_EQ(it[3].label, "Critical");
     ASSERT_STR_EQ(it[4].label, "Auto-approve");

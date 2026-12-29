@@ -837,9 +837,11 @@ int test_ui_tokens_scale_gate(void)
 
 typedef struct { const char *file; int count; } MsgBoxAllowEntry;
 static const MsgBoxAllowEntry MSGBOX_ALLOWLIST[] = {
-    /* the Disconnect yes/no (on_status_click), the WM_CONN_PROMPT host-key
-     * prompt, and the two NULL-owner registration/creation failures */
-    { "window.c", 4 },
+    /* the WM_CONN_PROMPT host-key prompt, and the two NULL-owner
+     * registration/creation failures */
+    { "window.c", 3 },
+    /* the Disconnect yes/no (on_status_click) */
+    { "window_session.c", 1 },
     /* settings_ask(), the yes/no before a save (AI off, CMD_POLICY_CONFIRM_TEXT) */
     { "settings.c", 1 },
     /* "Delete Session" and "Save Profile" yes/no */

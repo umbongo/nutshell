@@ -1,5 +1,7 @@
 # UNKNOWN as a fourth safety category, and a five-mode auto-approve
 
+*The command level called Unknown here is called Sensitive since v1.3.57.*
+
 **Date**: 2026-09-11
 **Also fixes**: security audit **C2** — the Linux SAFE tier is a fallthrough, so any command
 the classifier has never seen classifies SAFE and auto-approves at the lowest auto-approve

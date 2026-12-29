@@ -432,7 +432,7 @@ typedef struct {
     AiToolRegistry tool_registry;
     int settings_tool_enabled;  /* the "Let the AI change settings" switch, as of the last ai_chat_update_tools() */
     AiSettingsSnapshot settings_snap;  /* refilled at each launch while get_settings is registered */
-    AiSettingsHost settings_host;      /* the main window's table (window.c); valid when has_settings_host */
+    AiSettingsHost settings_host;      /* the main window's table (window_ai.c); valid when has_settings_host */
     int has_settings_host;
     unsigned tools_gen;         /* bumped on every reconfigure; each stream
                                   * records the generation it snapshotted */

@@ -19,7 +19,7 @@ Invoke-Case "ctrl_c_without_selection_interrupts" @{} {
     Wait-NutshellShell -Session $s
     Send-NutshellLine -Session $s -Line "sleep 30"
     Start-Sleep -Milliseconds 800
-    # Ctrl+C with nothing selected: window.c copies nothing and deliberately
+    # Ctrl+C with nothing selected: window_keys.c copies nothing and deliberately
     # falls through, so the 0x03 that TranslateMessage derives from the key --
     # from the same attached keyboard state Send-NutshellChord sets -- reaches
     # the shell as SIGINT. Exactly one 0x03 is sent, so `sleep` is interrupted

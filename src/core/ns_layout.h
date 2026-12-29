@@ -41,14 +41,32 @@ typedef struct { NsRect inset, header, body; } NsCardLayout;
  * `ellipsis` is set when the caller-supplied full-text pixel width exceeds
  * `text.w`. `held` mirrors the caller's held[] input for this row (a held
  * row paints its checkbox disabled and its text dimmed; it never counts
- * toward `run_enabled`). Rows are always single-line — v1's two-line
+ * toward `run_enabled`). The command text is always single-line — v1's two-line
  * wrapping (and the per-row Allow/Deny buttons that made it necessary) is
- * gone now that the card has a single Run N selected action. */
+ * gone now that the card has a single Run N selected action. `callout` is
+ * the line or lines below the command of a row that exposes secrets (ApprovalCallout), zero-size
+ * on every other row. */
 typedef struct {
-    NsRect checkbox, text, copy, tag;
+    NsRect checkbox, text, copy, tag, callout;
     int ellipsis;
     int held;
 } ApprovalRowLayout;
+
+/* A row's call-out line ("Exposes secrets: reads credentials"), measured by the
+ * caller. `lead_w` is the pixel width of the words that must never be cut
+ * ("Exposes secrets:"), 0 for a row without a call-out. `h` is the height it
+ * adds to the row, one to APPROVAL_CALLOUT_LINES text lines; a row without a call-out may carry it too, so that the
+ * rows of a card that scrolls are all as tall as each other. */
+typedef struct {
+    int lead_w, h;
+} ApprovalCallout;
+
+#define APPROVAL_CALLOUT_LINES 3
+
+/* The height a call-out adds to its row: the lines its wrapped text needs
+ * (`wrapped_h` pixels, measured at the width the row gives it), at least one and
+ * at most APPROVAL_CALLOUT_LINES, and the gap below them. */
+int approval_callout_height(int wrapped_h, int line_h, int gap);
 
 /* The whole approval card v2: a header row ("N commands · M held"), up to
  * APPROVAL_MAX_CMDS rows (rows beyond n_rows, or beyond the visible
@@ -80,7 +98,7 @@ enum {
                          * never produced since the rail went. */
 };
 
-/* Stops on the status line's AI policy control: Read / Unknown / Write /
+/* Stops on the status line's AI policy control: Read / Sensitive / Write /
  * Critical, one cell per CmdSafetyLevel. See cmd_policy.h and
  * docs/superpowers/specs/2026-09-11-status-policy-control-design.md
  * section 4 ("The control"). */
@@ -144,11 +162,25 @@ void approval_card_layout(NsRect r, int n, const int *cmd_text_w,
 /* approval_card_layout() with the tick boxes optional. `tick_boxes` 0 (a
  * settings card: Apply applies all of it, Don't apply none, spec 6.3) leaves
  * every row's checkbox zeroed, gives the text the room, and enables Run
- * whatever `checked` says. */
+ * whatever `checked` says. `callouts` (one per row, or NULL for none) adds each
+ * row's lines below the command. */
 void approval_card_layout_ex(NsRect r, int n, const int *cmd_text_w,
                              const int *checked, const int *held,
                              int text_h, int dpi, int tick_boxes,
+                             const ApprovalCallout *callouts,
                              ApprovalCardLayout *out);
+
+/* The rect of a call-out line that starts at `x` and ends at `right`, `y` and
+ * `h` as given. When its lead does not fit there the line moves left as far as
+ * `min_x`, then grows right as far as `max_right`: on a narrow panel the lead
+ * keeps its room before anything else does. */
+NsRect approval_callout_rect(int x, int right, int min_x, int max_right,
+                             int lead_w, int y, int h);
+
+/* The same for a row of approval_card_layout_ex() in the card rect `r`: what the
+ * layout uses, for a caller that must know the width before the heights. */
+NsRect approval_card_callout_rect(NsRect r, int tick_boxes, int lead_w, int dpi,
+                                  int y, int h);
 
 /* Hit-test a point against a laid-out approval card. Returns a HIT_*
  * constant; `*row_out` (when non-NULL) receives the row index for
@@ -157,9 +189,9 @@ void approval_card_layout_ex(NsRect r, int n, const int *cmd_text_w,
  * layout. */
 int approval_card_hit(const ApprovalCardLayout *l, int x, int y, int *row_out);
 
-/* Height of one approval row with command-text line height `text_h` at
- * `dpi`: max(SZ_CTRL_H, text_h + 2*SP_XS). No longer takes a card width —
- * v2 rows are always single-line regardless of card width. Callers that
+/* Height of one approval row's command line with text line height `text_h` at
+ * `dpi`: max(SZ_CTRL_H, text_h + 2*SP_XS), whatever the card's width. A
+ * call-out adds its own height below it (ApprovalCallout). Callers that
  * need the row height before they have a layout (scroll maths, container
  * sizing) must use this so they agree with approval_card_layout. */
 int approval_row_height(int text_h, int dpi);

@@ -1,5 +1,7 @@
 # Nutshell repository retrospective — 2026-09-21
 
+*The command level called Unknown here is called Sensitive since v1.3.57.*
+
 **Status**: Reviewed (merged)
 **Method**: prepared by Claude from the repository state on 2026-09-21. Numbers are measured, judgements are the author's.
 

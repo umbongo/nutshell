@@ -6,6 +6,7 @@
  * start with the system platform. */
 #include "dlog.h"
 #include "dlog_internal.h"
+#include "private_file.h"
 
 #ifdef _WIN32
 
@@ -115,8 +116,12 @@ static int s_mkdir_p(const char *dir)
             tmp[i] = '\0';
             size_t l = strlen(tmp);
             int drive_only = (l == 2 && tmp[1] == ':');
-            if (!drive_only && l > 1)
-                (void)CreateDirectoryA(tmp, NULL);       /* exists / denied: the final check decides */
+            if (!drive_only && l > 1) {
+                /* Only the log folder itself is made private, not the folders on the way to it.
+                 * Exists / denied: the final check decides. */
+                if (dir[i + strspn(dir + i, "\\/")] == '\0') (void)private_create_dir(tmp);
+                else (void)CreateDirectoryA(tmp, NULL);
+            }
             tmp[i] = saved;
         }
     }
@@ -130,8 +135,8 @@ static int s_file_open(const char *path, void **handle, unsigned long long *size
     /* Shared for reading only, NOT for delete: another Nutshell's retention must not be able to
      * delete the file this instance is writing (its DeleteFile fails with a sharing violation
      * and retention moves on to the next oldest). Readers (the AI tool, tests) share write. */
-    HANDLE h = CreateFileA(path, FILE_APPEND_DATA, FILE_SHARE_READ, NULL,
-                           OPEN_ALWAYS, FILE_ATTRIBUTE_NORMAL, NULL);
+    HANDLE h = private_create_file(path, FILE_APPEND_DATA, FILE_SHARE_READ,
+                                   OPEN_ALWAYS, FILE_ATTRIBUTE_NORMAL);
     if (h == INVALID_HANDLE_VALUE) return (int)GetLastError();
     LARGE_INTEGER li;
     li.QuadPart = 0;
@@ -159,8 +164,8 @@ static void s_file_close(void *handle) { CloseHandle((HANDLE)handle); }
 
 static int s_file_write_all(const char *path, const void *buf, size_t len)
 {
-    HANDLE h = CreateFileA(path, GENERIC_WRITE, FILE_SHARE_READ | FILE_SHARE_DELETE, NULL,
-                           CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, NULL);
+    HANDLE h = private_create_file(path, GENERIC_WRITE, FILE_SHARE_READ | FILE_SHARE_DELETE,
+                                   CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL);
     if (h == INVALID_HANDLE_VALUE) return (int)GetLastError();
     int err = s_file_write(h, buf, len);
     CloseHandle(h);

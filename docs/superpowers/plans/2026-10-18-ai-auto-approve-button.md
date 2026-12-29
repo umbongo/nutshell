@@ -1,5 +1,7 @@
 # Auto-approve Button on the AI Panel's Policy Row — Implementation Plan
 
+*The command level called Unknown here is called Sensitive since v1.3.57.*
+
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (- [ ]) syntax for tracking.
 
 **Goal:** Replace the policy pill's hidden unattended rail with an explicit Auto-approve button: one level plus an on/off switch, compact labels on a narrow row, per-element tooltips, a confirmation before Critical runs unattended, and no all-approved batch built for a hidden tab.

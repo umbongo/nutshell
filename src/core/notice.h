@@ -83,10 +83,10 @@ void notice_launch_plan(NoticeQueue *q, const NoticeLaunch *in);
 int notice_launch_save_wanted(int demo, int added, int local_profile);
 
 typedef enum {
-    NOTICE_MSG_CLOSE_CONNECTING = 0, /* window.c on_tab_close        */
-    NOTICE_MSG_TAB_LIMIT,            /* window.c tabs_add failed      */
-    NOTICE_MSG_NO_RECONNECT_PROFILE, /* window.c on_status_click      */
-    NOTICE_MSG_DEBUG_LOG_MEM_ONLY,   /* window.c open_debug_log_folder */
+    NOTICE_MSG_CLOSE_CONNECTING = 0, /* window_session.c on_tab_close */
+    NOTICE_MSG_TAB_LIMIT,            /* window_session.c tabs_add failed */
+    NOTICE_MSG_NO_RECONNECT_PROFILE, /* window_session.c on_status_click */
+    NOTICE_MSG_DEBUG_LOG_MEM_ONLY,   /* window_log.c open_debug_log_folder */
     NOTICE_MSG_DEBUG_LOG_PATH_INVALID,
     NOTICE_MSG_SESSION_NOT_FOUND,    /* arg: the session name          */
     NOTICE_MSG_CONNECTION_ERROR,     /* arg: the error text            */
@@ -103,8 +103,8 @@ typedef enum {
     NOTICE_MSG_FOLDER_IS_FILE,       /* open_dir.h; arg: the title     */
     NOTICE_MSG_CHAT_SAVE_FAILED,     /* ai_chat.c Save                 */
     NOTICE_MSG_VOICE_BRITISH,        /* voice_win.c; arg: the voice's name */
-    NOTICE_MSG_LOG_START_FAILED,     /* window.c Start Logging; arg: log_open_error_text() */
-    NOTICE_MSG_PASTE_STOPPED,        /* window.c paste; arg: paste_stopped_text() */
+    NOTICE_MSG_LOG_START_FAILED,     /* window_log.c Start Logging; arg: log_open_error_text() */
+    NOTICE_MSG_PASTE_STOPPED,        /* window_paste.c; arg: paste_stopped_text() */
     NOTICE_MSG_COUNT
 } NoticeMsgId;
 
