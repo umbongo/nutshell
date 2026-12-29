@@ -206,11 +206,16 @@ int sens_name_is_secret_path(const char *n, size_t len);
 int sens_var_in_word(const char *t, size_t n);
 int sens_has_ci(const char *s, size_t n, const char *lit);
 const char *sens_opaque_path_phrase(const char *w, size_t n);
+const char *sens_scan_reading(const char *s, size_t n);
 void sens_scan_extglob(const char *s, size_t n);
 int sens_line_can_hand_on(const char *s, size_t n);
 void sens_scan_text(const char *seg, size_t n);
 int sens_text_names_file(const char *seg, size_t n);
 int sens_line_harmless(const char *line);
+
+/* ----- cmd_classify_sens_dirs.c: paths put together on the command line ----- */
+
+void sens_scan_assembled(const char *line, size_t n);
 
 /* ----- cmd_classify_sens_expand.c: what a shell makes of a word: ANSI-C text, braces, extglob, expansions ----- */
 

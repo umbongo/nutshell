@@ -144,6 +144,23 @@ static _Thread_local int sens_path_names_only = 0;
  * holds a secret is not one. */
 static _Thread_local int sens_files_only = 0;
 
+/* Set by sens_scan_reading() for the words after one that shows files. */
+static _Thread_local int sens_shown = 0;
+
+static int sens_shows_files(const char *w, size_t n)
+{
+    static const char *const cmds[] = {
+        "cat", "head", "tail", "less", "more", "most", "tac", "nl", "strings", "xxd", "od", "hexdump",
+        "hd", "base64", "base32", "bat", "batcat", "ccat", "rev", "paste", "fold", "type", "gc",
+        "get-content", "zcat", NULL
+    };
+    size_t l;
+    const char *b = strip_path(w, n, &l);
+    for (int i = 0; cmds[i]; i++)
+        if (sens_ci_eq(b, l, cmds[i])) return 1;
+    return 0;
+}
+
 static int sens_var_is_secret(const char *n, size_t len)
 {
     if (sens_files_only) return sens_name_is_secret_path(n, len);
@@ -253,7 +270,7 @@ static int sens_name_is_wg(const char *n, size_t len)
 static const char *sens_comp_phrase(const char *cs, size_t cl, const char *prev, size_t prev_len,
                                     int last, int saw_proc)
 {
-    (void)sens_spend(64);   /* about sixty name rules */
+    (void)sens_spend(96);   /* about ninety name rules */
     if (sens_ci_eq(cs, cl, ".ssh") ||
         sens_ci_prefix(cs, cl, "id_rsa") || sens_ci_prefix(cs, cl, "id_ed25519") ||
         sens_ci_prefix(cs, cl, "id_ecdsa") || sens_ci_prefix(cs, cl, "id_dsa") ||
@@ -286,6 +303,11 @@ static const char *sens_comp_phrase(const char *cs, size_t cl, const char *prev,
         (prev && sens_ci_eq(prev, prev_len, "gh") && sens_ci_eq(cs, cl, "hosts.yml")) ||
         sens_ci_eq(cs, cl, ".git-credentials") || cmd_secret_file(prev, prev_len, cs, cl, last) ||
         (last && (sens_ci_eq(cs, cl, ".env") || sens_ci_prefix(cs, cl, ".env."))) ||
+        /* not "/etc/pass*", which is passwd, or pam.d's "common-password" */
+        (last && !sens_path_names_only &&
+         !(prev && (sens_ci_eq(prev, prev_len, "pam.d") ||
+                    (sens_ci_eq(prev, prev_len, "etc") && sens_ci_prefix(cs, cl, "pass")))) &&
+         cmd_secret_named(cs, cl, sens_shown)) ||
         (prev && sens_ci_eq(prev, prev_len, ".aws") && sens_ci_eq(cs, cl, "credentials")) ||
         (prev && sens_ci_eq(prev, prev_len, ".kube") && sens_ci_eq(cs, cl, "config")) ||
         (prev && sens_ci_eq(prev, prev_len, "etc") &&
@@ -501,16 +523,24 @@ static const char *sens_glob_comp_phrase(const char *cs, size_t cl, const char *
      * needs two. "*" and a run of them name nothing, at no cost. */
     if (fixed < (parent ? 1u : 2u)) return NULL;
     if (!ext_form) {
-        for (int g = 0; sens_glob_names[g]; g++) {
+        /* "gshadow" after "cat" names a secret in any directory: not for a
+         * glob, which would then need as many fixed positions as elsewhere */
+        const int shown = sens_shown;
+        const char *found = NULL;
+        sens_shown = 0;
+        for (int g = 0; sens_glob_names[g] && !found; g++) {
             const char *nm = sens_glob_names[g];
             size_t nl = strlen(nm);
             if (!sens_glob_match_toks(t, n, nm, nl)) continue;
-            if (sens_work_out) return SENS_COMPLEX;
+            if (sens_work_out) break;
             const char *ph = sens_comp_phrase(nm, nl, prev, prev_len, last, saw_proc);
             if (!ph) continue;
             int by_parent = sens_comp_phrase(nm, nl, NULL, 0, last, 0) == NULL;
-            if (fixed >= ((by_parent && parent) ? 1 : elsewhere)) return ph;
+            if (fixed >= ((by_parent && parent) ? 1 : elsewhere)) found = ph;
         }
+        sens_shown = shown;
+        if (sens_work_out) return SENS_COMPLEX;
+        if (found) return found;
     }
     for (int e = 0; sens_glob_exts[e]; e++)
         if (sens_glob_ends_in(t, n, sens_glob_exts[e])) return SENS_CRED;
@@ -685,20 +715,26 @@ const char *sens_opaque_path_phrase(const char *w, size_t n)
 }
 
 /* The first secrets phrase in one normalised reading, word by word. */
-static const char *sens_scan_reading(const char *s, size_t n)
+const char *sens_scan_reading(const char *s, size_t n)
 {
     size_t i = 0;
-    while (i < n) {
-        while (i < n && sens_is_word_break(s[i])) i++;
+    const char *ph = NULL;
+    sens_shown = 0;
+    while (i < n && !ph) {
+        for (; i < n && sens_is_word_break(s[i]); i++) {
+            if (s[i] == '<') sens_shown = 1;
+            else if (s[i] == ';' || s[i] == '|' || s[i] == '&') sens_shown = 0;
+        }
         size_t st = i;
         while (i < n && !sens_is_word_break(s[i])) i++;
         if (i == st) continue;
-        if (sens_spend(i - st + 1)) return SENS_COMPLEX;
-        if (sens_var_in_word(s + st, i - st)) return SENS_VAR;
-        const char *ph = sens_opaque_path_phrase(s + st, i - st);
-        if (ph) return ph;
+        if (sens_spend(i - st + 1)) ph = SENS_COMPLEX;
+        else if (sens_var_in_word(s + st, i - st)) ph = SENS_VAR;
+        else ph = sens_opaque_path_phrase(s + st, i - st);
+        if (!sens_shown) sens_shown = sens_shows_files(s + st, i - st);
     }
-    return NULL;
+    sens_shown = 0;
+    return ph;
 }
 
 /* The extglob reading of a whole command line, once per top-level call: an

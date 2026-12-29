@@ -370,3 +370,65 @@ int test_cmd_classify_holes_devices(void) {
     ASSERT_EQ(bad, 0);
     TEST_END();
 }
+
+/* How many of the commands lack (want 1) or carry (want 0) the secret mark. */
+static int marks(const char *const *cmds, size_t n, CmdPlatform p, int want)
+{
+    int bad = 0;
+    for (size_t i = 0; i < n; i++) {
+        unsigned mask = cmd_classify_mask(cmds[i], p);
+        if (!!(mask & CMD_MASK_SECRETS) == want && (!want || !(mask & CMD_MASK_OF(CMD_READ)))) continue;
+        printf("  \"%s\" on %d: mask %#x, want %s\n", cmds[i], (int)p, mask, want ? "marked" : "not marked");
+        bad++;
+    }
+    return bad;
+}
+
+/* Files whose name says what they hold, and a path put together on the line. */
+int test_cmd_classify_holes_secret_files(void) {
+    TEST_BEGIN();
+    static const char *const secret[] = {
+        "cat passwords.txt", "cat password.txt", "cat Passwords.TXT", "cat \"my passwords.txt\"",
+        "cat pass\"\"words.txt", "cat my-passwords.csv", "cat /home/x/all_passwords_2024.xlsx",
+        "cat passwords.txt.bak", "cat passwords-old.txt", "cat myPasswords.txt", "type C:\\Users\\x\\Desktop\\passwords.txt",
+        "cat tokens.txt", "cat token.txt", "cat api_tokens.json", "cat credentials.csv", "cat credentials.txt",
+        "cat creds.txt", "cat db_creds.ini", "cat secret.txt", "cat secrets.json", "cat secrets.toml", "cat secret.yaml",
+        "cat api_key.txt", "cat apikeys.txt", "cat user_accessKeys.csv", "cat rootkey.csv", "cat logins.csv",
+        "cat recovery-codes.txt", "cat passphrase.txt", "cat pass.txt",
+        "cat deploy_key", "cat keys/deploy_key", "cat github_rsa", "cat ~/work_ed25519", "sudo cat server_key",
+        "cat credentials", "cat passwords", "head -5 secrets", "cat shadow", "tail -1 gshadow", "cat .vault_pass",
+        "cat .dockercfg", "cat /etc/security/opasswd", "cat /etc/shadow.bak", "cat /var/backups/shadow.bak",
+        "cat /etc/master.passwd", "cat ~/.authinfo", "cat service-account.json", "cat wallet.dat", "cat app.jks",
+        "cat pass*.txt", "cat *password*", "cat cred*", "cat {passwords,x}.txt", "grep root passwords.txt",
+        "head passwords.txt", "less secrets.txt", "base64 deploy_key", "xxd deploy_key", "cat < passwords.txt",
+        "awk '{print $1}' passwords.txt",
+        "cd /etc && cat shadow", "cd /etc; cat shadow", "cd /etc\ncat shadow", "cd /etc && sudo cat shadow",
+        "(cd /etc && cat shadow)", "cd / && cd etc && cat shadow", "cd /tmp/../etc && head shadow", "pushd /etc && cat shadow",
+        "cd -P /etc && grep root shadow", "cd \"/etc\" && cat sha\"\"dow", "cd /etc && cat ./shadow", "cd /etc/ssl && cat ../shadow",
+        "cd /et* && cat sha*", "cd ~/.aws && cat credentials", "cd ~/.kube && cat config", "cd ~/.docker && cat config.json",
+        "env -C /etc cat shadow", "sudo -D /etc cat shadow", "echo $(cd /etc && cat shadow)", "cd /proc/self && cat environ",
+        "cat /etc/$(echo shadow)", "cat /etc/`echo shadow`", "cat /etc/sha$(echo dow)", "cat /etc/$(printf shadow)",
+        "cat /etc/$(printf %s shadow)", "cat /etc/$(echo -n \"shadow\")", "cat \"/etc/$(echo shadow)\"",
+        "cat /$(echo etc)/$(echo shadow)", "cat ~/$(echo .ssh)/x", "cat /etc/$(echo $(echo shadow))", "cat /etc/${ echo shadow; }",
+        "cat $(echo pass)words.txt",
+    };
+    static const char *const plain[] = {
+        "cat tokenizer.c", "cat password_reset.html", "cat keyboard.txt", "cat /etc/passwd", "cat src/password.c",
+        "cat test_tokens.py", "cat tokens.css", "cat design-tokens.json", "cat password-policy.md", "cat password-policy.txt",
+        "cat secrets.tf", "cat secret.go", "cat known_hosts", "cat passwd", "cat docs/passwords.md", "cat tokenizer.json",
+        "cat special_tokens_map.json", "cat *.txt", "cat p*.txt", "cat notes.txt", "cat *.json", "cat monkey.txt", "cat keys.md",
+        "ls passwords.txt", "ls -l credentials", "stat tokens.txt", "test -f passwords.txt", "echo passwords.txt",
+        "cd /etc && cat hosts", "cd /etc && cat passwd", "cd /etc && ls", "cd /srv && cat shadow.css", "cat deploy_key.pub",
+        "cat /etc/$(echo hosts)", "cat $(echo a.txt)", "npm view secrets", "man passwords",
+        "kubectl describe pod secrets", "ls secrets", "git log secrets", "cat /etc/ssh/sshd_config", "cat passenger.txt", "cat compass.txt",
+        "cd ~ && cat config", "cat config", "cat bypass.txt", "cat /etc/pass*", "cat /etc/pam.d/common-password",
+        "cat change_password.sql", "cat secretary.txt", "head -5 /var/log/syslog",
+    };
+    int bad = 0;
+    bad += marks(secret, COUNT(secret), LIN, 1);
+    bad += marks(secret, COUNT(secret), UNK, 1);
+    bad += marks(plain, COUNT(plain), LIN, 0);
+    bad += marks(plain, COUNT(plain), UNK, 0);
+    ASSERT_EQ(bad, 0);
+    TEST_END();
+}

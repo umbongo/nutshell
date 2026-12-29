@@ -44,4 +44,13 @@ int cmd_secret_sender(const NetWord *words, size_t n);
  * is none); `last` is 1 for the last component of the path. */
 int cmd_secret_file(const char *prev, size_t prev_len, const char *name, size_t len, int last);
 
+/* 1 when a file of this name says that it holds passwords, tokens or keys: a
+ * word such as "passwords" and the extension of a text or a table
+ * ("my-passwords.csv", "api_key.txt"), not "tokenizer.c" or
+ * "password_reset.html". With `shown` the word before it shows files (cat,
+ * head, "<"), and a name without an extension counts too ("credentials",
+ * "deploy_key"), as does a glob for one ("pass*"): elsewhere those are words
+ * like any other ("kubectl get secrets"). */
+int cmd_secret_named(const char *name, size_t len, int shown);
+
 #endif

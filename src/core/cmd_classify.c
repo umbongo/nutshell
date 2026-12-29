@@ -489,7 +489,10 @@ CmdSafetyLevel classify_core(const char *command, CmdPlatform platform,
         sens_line_hands_on = command && sens_line_can_hand_on(command, strlen(command));
     }
     level = classify_core_body(command, platform, reason_buf, reason_buf_size, mask_out);
-    if (sens_core_depth == 1 && command) sens_scan_extglob(command, strlen(command));
+    if (sens_core_depth == 1 && command) {
+        sens_scan_extglob(command, strlen(command));
+        sens_scan_assembled(command, strlen(command));
+    }
     sens_core_depth--;
     if (command) reason_finalize(command, level, reason_buf, reason_buf_size);
     return level;

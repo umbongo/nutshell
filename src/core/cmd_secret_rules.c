@@ -331,6 +331,29 @@ static const struct { const char *parent; const char *name; int last_only; } sec
     { NULL, "unattend.xml", 0 },
     { NULL, "autounattend.xml", 0 },
     { "config", "sam", 1 },               /* System32\config\SAM */
+    { NULL, "ntds.dit", 0 },
+    { NULL, "shadow.bak", 0 },
+    { NULL, "gshadow.bak", 0 },
+    { "etc", "shadow~", 0 },
+    { NULL, "opasswd", 0 },               /* /etc/security/opasswd */
+    { NULL, "master.passwd", 0 },         /* BSD */
+    { NULL, ".vault_pass", 0 },
+    { NULL, ".vault_password", 0 },
+    { NULL, ".dockercfg", 0 },
+    { NULL, ".authinfo", 0 },
+    { NULL, ".authinfo.gpg", 0 },
+    { NULL, "pgpass.conf", 0 },
+    { NULL, "wallet.dat", 0 },
+    { NULL, "logins.json", 0 },           /* Firefox */
+    { NULL, "key4.db", 0 },
+    { NULL, "secring.gpg", 0 },
+    { NULL, "service-account.json", 0 },
+    { NULL, "service_account.json", 0 },
+    { NULL, "*.jks", 1 },
+    { NULL, "*.keystore", 1 },
+    { NULL, "*.p8", 1 },
+    { NULL, "*.kdb", 1 },
+    { NULL, "*.psafe3", 1 },
 };
 
 static int name_ci(const char *a, size_t n, const char *lit)
@@ -357,6 +380,91 @@ int cmd_secret_file(const char *prev, size_t prev_len, const char *name, size_t 
         if (!parent || (prev && name_ci(prev, prev_len, parent))) return 1;
     }
     return 0;
+}
+
+static int ends_in(const char *s, size_t n, const char *lower)
+{
+    size_t l = strlen(lower);
+    return n >= l && same_ci(s + n - l, lower, l);
+}
+
+/* Takes an ending of the list off name[0..n), the longest first when the list
+ * has it first. */
+static size_t without_ending(const char *name, size_t n, const char *const *list)
+{
+    for (int i = 0; list[i]; i++)
+        if (n > strlen(list[i]) && ends_in(name, n, list[i])) return n - strlen(list[i]);
+    return n;
+}
+
+int cmd_secret_named(const char *name, size_t len, int shown)
+{
+    static const char *const copies[] = { ".bak", ".old", ".orig", ".save", ".backup", ".swp", "~", NULL };
+    static const char *const texts[] = {
+        ".txt", ".csv", ".tsv", ".json", ".yaml", ".yml", ".toml", ".ini", ".conf", ".cfg", ".cnf",
+        ".config", ".properties", ".xml", ".xlsx", ".xls", ".ods", ".docx", ".doc", ".odt", ".rtf",
+        ".lst", ".list", ".dat", ".db", ".sqlite", ".plist", ".env", NULL
+    };
+    static const char *const after[] = {
+        "0", "1", "2", "3", "4", "5", "6", "7", "8", "9", "old", "new", "backup", "bak", "list",
+        "copy", "export", "final", "all", "prod", "production", "staging", NULL
+    };
+    /* the last word of the name, its separators taken out */
+    static const char *const words[] = {
+        "password", "passwords", "passwd", "passwds", "passphrase", "passphrases", "credential",
+        "credentials", "creds", "secret", "secrets", "apikey", "apikeys", "accesskey", "accesskeys",
+        "privatekey", "privatekeys", "secretkey", "secretkeys", "sshkey", "sshkeys", "deploykey",
+        "deploykeys", "encryptionkey", "rootkey", "masterkey", "recoverycodes", "backupcodes",
+        "recoverykey", "recoverykeys", "seedphrase", "mnemonic", "vaultpass", NULL
+    };
+    static const char *const whole[] = { "pass", "pwds", "logins", "shadow", "gshadow", NULL };
+    static const char *const keys[] = {
+        "_key", "-key", "_rsa", "-rsa", "_dsa", "-dsa", "_ecdsa", "-ecdsa", "_ed25519", "-ed25519", NULL
+    };
+    static const char *const no_token[] = { "design", "special", "added", "style", "theme", "color", NULL };
+    static const char *const parts[] = { "password", "assword", "credential", "secret", "token", NULL };
+    static const char *const starts[] = { "pass", "cred", "secr", "shad", "deploy", NULL };
+    NetWord w = { name, len };
+    size_t globs = 0, n = len;
+    for (size_t i = 0; i < len; i++) globs += name[i] == '*' || name[i] == '?' || name[i] == '[';
+    n = without_ending(name, n, copies);
+    size_t stem = without_ending(name, n, texts);
+    int text = stem != n;
+
+    if (globs) {
+        size_t dot = n;
+        while (dot > 0 && name[dot - 1] != '.') dot--;
+        if (!shown || (!text && dot > 0 && !memchr(name + dot, '*', n - dot))) return 0;
+        for (int i = 0; parts[i]; i++)
+            if (word_has(&w, parts[i])) return 1;
+        for (int i = 0; starts[i]; i++) {
+            size_t l = strlen(starts[i]);
+            if (len > l && same_ci(name, starts[i], l) && strchr("*?[", name[l])) return 1;
+        }
+        return 0;
+    }
+    if (!text && !shown) return 0;
+    if (!text && memchr(name, '.', n) != NULL) return 0;
+
+    char flat[64] = "";
+    size_t f = 0;
+    if (stem > 256) return 0;                      /* no file name is longer */
+    for (size_t i = stem > 63 ? stem - 63 : 0; i < stem; i++)
+        if (!strchr("-_. ()", name[i])) flat[f++] = name[i];
+    int bare = !text && f == stem;                 /* one word, no separator */
+    for (size_t cut = without_ending(flat, f, after); cut != f; cut = without_ending(flat, f, after))
+        f = cut;
+    if (!text && f == 6 && same_ci(flat, "passwd", 6)) return 0;    /* /etc/passwd */
+    for (int i = 0; whole[i]; i++)
+        if (f == strlen(whole[i]) && same_ci(flat, whole[i], f)) return i > 0 || text;
+    for (int i = 0; words[i]; i++)
+        if (ends_in(flat, f, words[i])) return text || !bare || strlen(words[i]) == f;
+    if (ends_in(flat, f, "token") || ends_in(flat, f, "tokens")) {
+        for (int i = 0; no_token[i]; i++)
+            if (word_has(&w, no_token[i])) return 0;
+        return 1;
+    }
+    return !text && without_ending(name, stem, keys) != stem;
 }
 
 static int first_word_is(const char *pattern, const NetWord *w)
