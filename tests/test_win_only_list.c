@@ -131,6 +131,59 @@ int test_win_only_list_every_win_file_is_listed(void)
     TEST_END();
 }
 
+/* A search of the whole desktop in a Win32 test can find, type into and close
+ * a dialog of a Nutshell the user has open: own_window() (win_own_window.h)
+ * sees only the test's own windows. FindWindowEx is fine under a parent. */
+static const char *wol_desktop_search(const char *text)
+{
+    static const char *const calls[] = {
+        "FindWindow(", "FindWindowA(", "FindWindowW(", "EnumWindows(",
+        "FindWindowEx(NULL", "FindWindowExA(NULL", "FindWindowExW(NULL",
+    };
+    static const char control[] = "FindWindowA(DECOY_CLS";   /* own_window's own test */
+    for (size_t i = 0u; i < sizeof calls / sizeof calls[0]; i++)
+        for (const char *p = text; (p = strstr(p, calls[i])) != NULL; p++)
+            if (strncmp(p, control, sizeof control - 1u) != 0) return calls[i];
+    return NULL;
+}
+
+int test_win_only_no_desktop_wide_window_search(void)
+{
+    TEST_BEGIN();
+    ASSERT_NOT_NULL(wol_desktop_search("HWND d = FindWindowA(CLS, NULL);"));
+    ASSERT_NOT_NULL(wol_desktop_search("w = FindWindowExA(NULL, w, CLS, NULL)"));
+    ASSERT_NULL(wol_desktop_search("FindWindowExA(dlg, NULL, \"EDIT\", NULL)"));
+
+    DIR *d = opendir("tests");
+    if (!d) {
+        const char *ci = getenv("CI");
+        ASSERT_FALSE(ci && ci[0]);
+        printf("  [win_only_list] tests/ not readable from cwd -- skipping\n");
+        TEST_END();
+    }
+    struct dirent *de;
+    size_t files = 0u;
+    while ((de = readdir(d)) != NULL) {
+        size_t len = strlen(de->d_name);
+        if (len < 3u || strcmp(de->d_name + len - 2u, ".c") != 0) continue;
+        if (strcmp(de->d_name, "test_win_only_list.c") == 0) continue;   /* names the calls */
+        char path[WOL_NAME_MAX];
+        if (snprintf(path, sizeof path, "tests/%s", de->d_name) >= (int)sizeof path) continue;
+        char *text = wol_read_whole(path);
+        ASSERT_NOT_NULL(text);
+        const char *hit = text ? wol_desktop_search(text) : NULL;
+        if (hit) {
+            printf("  %s calls %s...): use own_window()\n", path, hit);
+            ASSERT_TRUE(0);
+        }
+        free(text);
+        files++;
+    }
+    closedir(d);
+    ASSERT_TRUE(files > 0u);
+    TEST_END();
+}
+
 /* Headers a harness-linked src/ui file includes for types or constants only:
  * the Makefile leaves their .c out of WIN_TEST_SRCS on purpose, and the link
  * would fail if a harness file called them. */

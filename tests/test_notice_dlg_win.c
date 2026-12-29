@@ -9,6 +9,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include "test_framework.h"
+#include "win_own_window.h"
 #include "notice_dlg.h"
 #include "ui_theme.h"
 #include "ns_tokens.h"
@@ -141,9 +142,7 @@ static VOID CALLBACK notice_timer(HWND h, UINT m, UINT_PTR id, DWORD t)
     if (g_plan == PLAN_NEST_INNER) {
         /* Two notices are up; the inner one is owned by the outer. Press the
          * outer's OK: it must vanish at once although the inner loop runs on. */
-        HWND inner = NULL;
-        for (HWND w = NULL; (w = FindWindowExA(NULL, w, CLS, NULL)) != NULL; )
-            if (GetWindow(w, GW_OWNER) == g_outer) inner = w;
+        HWND inner = own_window(CLS, g_outer);
         if (!inner) { KillTimer(NULL, id); return; }
         if (g_step++ == 0) {
             PostMessageA(g_outer, WM_COMMAND, (WPARAM)NOTICE_ID_OK, 0);
@@ -154,7 +153,7 @@ static VOID CALLBACK notice_timer(HWND h, UINT m, UINT_PTR id, DWORD t)
         }
         return;
     }
-    HWND dlg = FindWindowA(CLS, NULL);
+    HWND dlg = own_window(CLS, NULL);
     if (!dlg) { KillTimer(NULL, id); return; }
     g_dlg = dlg;
     g_ok_h = GetDlgItem(dlg, NOTICE_ID_OK);
@@ -305,6 +304,69 @@ static int run_msg(HWND owner, NoticeMsgId id, Plan plan)
 
 /* ---- tests ------------------------------------------------------------ */
 
+#define DECOY_CLS "NutshellOwnWindowTest"
+
+typedef struct {
+    HANDLE ready;
+    HWND   hwnd;
+} Decoy;
+
+static DWORD WINAPI decoy_main(LPVOID arg)
+{
+    Decoy *d = (Decoy *)arg;
+    d->hwnd = CreateWindowExA(0, DECOY_CLS, "decoy", WS_POPUP, 0, 0, 10, 10,
+                              NULL, NULL, GetModuleHandle(NULL), NULL);
+    SetEvent(d->ready);
+    MSG msg;
+    while (d->hwnd && GetMessageA(&msg, NULL, 0, 0) > 0) DispatchMessageA(&msg);
+    if (d->hwnd) DestroyWindow(d->hwnd);
+    return 0;
+}
+
+/* The search these dialog tests use sees only this thread's windows, never
+ * another's: that one may be a dialog of a Nutshell the user has open. */
+int test_own_window_ignores_other_threads(void)
+{
+    TEST_BEGIN();
+    WNDCLASSA wc;
+    memset(&wc, 0, sizeof wc);
+    wc.lpfnWndProc = DefWindowProcA;
+    wc.hInstance = GetModuleHandle(NULL);
+    wc.lpszClassName = DECOY_CLS;
+    ASSERT_TRUE(RegisterClassA(&wc) != 0);
+
+    Decoy d = { CreateEventA(NULL, TRUE, FALSE, NULL), NULL };
+    ASSERT_NOT_NULL(d.ready);
+    DWORD tid = 0;
+    HANDLE th = d.ready ? CreateThread(NULL, 0, decoy_main, &d, 0, &tid) : NULL;
+    ASSERT_NOT_NULL(th);
+    if (th) {
+        WaitForSingleObject(d.ready, INFINITE);
+        ASSERT_NOT_NULL(d.hwnd);
+        ASSERT_NOT_NULL(FindWindowA(DECOY_CLS, NULL));   /* the desktop search sees it */
+        ASSERT_NULL(own_window(DECOY_CLS, NULL));
+
+        HWND top = CreateWindowExA(0, DECOY_CLS, "top", WS_POPUP, 0, 0, 10, 10,
+                                   NULL, NULL, wc.hInstance, NULL);
+        ASSERT_NOT_NULL(top);
+        ASSERT_TRUE(own_window(DECOY_CLS, NULL) == top);
+        ASSERT_NULL(own_window(DECOY_CLS, top));
+        HWND owned = CreateWindowExA(0, DECOY_CLS, "owned", WS_POPUP, 0, 0, 10, 10,
+                                     top, NULL, wc.hInstance, NULL);
+        ASSERT_NOT_NULL(owned);
+        ASSERT_TRUE(own_window(DECOY_CLS, top) == owned);
+        if (top) DestroyWindow(top);   /* takes the owned one with it */
+        ASSERT_NULL(own_window(DECOY_CLS, NULL));
+
+        PostThreadMessageA(tid, WM_QUIT, 0, 0);
+        WaitForSingleObject(th, INFINITE);
+        CloseHandle(th);
+    }
+    if (d.ready) CloseHandle(d.ready);
+    UnregisterClassA(DECOY_CLS, wc.hInstance);
+    TEST_END();
+}
+
 int test_notice_dlg_win_opens_with_class_caption_and_controls(void)
 {
     TEST_BEGIN();
@@ -352,7 +414,7 @@ int test_notice_dlg_win_enter_on_ok_returns_zero_and_window_is_gone(void)
     ASSERT_EQ(run(NULL, &n, PLAN_ENTER), 0);
     ASSERT_NOT_NULL(g_dlg);
     ASSERT_FALSE(IsWindow(g_dlg));
-    ASSERT_NULL(FindWindowA(CLS, NULL));
+    ASSERT_NULL(own_window(CLS, NULL));
     TEST_END();
 }
 
@@ -476,7 +538,7 @@ int test_notice_dlg_win_msg_shows_table_text(void)
     ASSERT_STR_EQ(g_class, CLS);
     ASSERT_STR_EQ(g_caption, "Tab Limit");
     ASSERT_STR_EQ(g_open, "Maximum number of tabs reached.");
-    ASSERT_NULL(FindWindowA(CLS, NULL));
+    ASSERT_NULL(own_window(CLS, NULL));
     TEST_END();
 }
 
@@ -491,7 +553,7 @@ int test_notice_dlg_win_msg_bad_id_shows_nothing(void)
     ASSERT_EQ(notice_dlg_msg(NULL, NOTICE_MSG_COUNT, NULL, ui_theme_get(0)), 0);
     KillTimer(NULL, tid);
     ASSERT_EQ(g_step, 0);   /* the timer never found a window */
-    ASSERT_NULL(FindWindowA(CLS, NULL));
+    ASSERT_NULL(own_window(CLS, NULL));
     TEST_END();
 }
 
@@ -539,7 +601,7 @@ int test_notice_dlg_win_close_hides_before_inner_loop_ends(void)
     g_outer_visible_after_ok = -1;
     ASSERT_EQ(run(NULL, &n, PLAN_NEST_OUTER), 0);
     ASSERT_EQ(g_outer_visible_after_ok, 0);
-    ASSERT_NULL(FindWindowA(CLS, NULL));
+    ASSERT_NULL(own_window(CLS, NULL));
     TEST_END();
 }
 
@@ -556,7 +618,7 @@ int test_notice_dlg_win_single_notice_stays_visible_until_owner_enabled(void)
         g_owner_old_proc = (WNDPROC)SetWindowLongPtrA(owner, GWLP_WNDPROC, (LONG_PTR)owner_watch);
         ASSERT_EQ(run(owner, &n, PLAN_ESC_PLAIN), 0);
         ASSERT_EQ(g_dlg_visible_at_enable, 1);   /* not hidden while the owner is still disabled */
-        ASSERT_NULL(FindWindowA(CLS, NULL));
+        ASSERT_NULL(own_window(CLS, NULL));
         SetWindowLongPtrA(owner, GWLP_WNDPROC, (LONG_PTR)g_owner_old_proc);
         DestroyWindow(owner);
     }

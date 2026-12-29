@@ -9,7 +9,7 @@
 
 Nutshell is a lightweight, AI-enabled, native C terminal for Windows that opens SSH, telnet and local shell sessions. It pairs a full-featured terminal with a built-in AI assistant that can read your terminal output, suggest commands, and run them in the session — with your approval at every step.
 
-Built entirely with the Win32 API, no external UI frameworks. Cross-compiled from Linux with MinGW-w64, or built natively under MSYS2. The release binary is ~5.3 MB (UPX compressed).
+Built entirely with the Win32 API, no external UI frameworks. Cross-compiled from Linux with MinGW-w64, or built natively under MSYS2. The release binary is ~5.7 MB (UPX compressed).
 
 ## AI Chat Assistant
 
@@ -198,7 +198,7 @@ The window is laid out like PuTTY: pick a page on the left, and its settings fil
 
 A page opens with its name and its group's name under it. Its settings are in sections, each a heading with a rule: Behaviour, for example, has Context, Display, Permissions and Limits. A label sits to the left of its control, and most settings have a one-line hint under them in small, dimmer type, saying a unit, a range or a consequence. A warning (auto-connect, a clear-text URL, **Include terminal content**) shows in the warning colour. Hover a control, or press **F1** on it, for the long help.
 
-The window opens at 880 x 590 and is resizable down to a minimum that still shows every page in the list; a page scrolls if you shrink the window below its content. **Save** keeps your changes and **Cancel** drops them; both are raised keys, with **Save** in the accent colour.
+The window opens at 880 x 590 and is resizable down to a minimum that still shows every page in the list; a page scrolls if you shrink the window below its content. **Save** saves your changes and leaves the window open, with "Saved" beside the button. **Close** (or **Esc**) closes it, and asks first when something is not saved: **Save**, **Don't save** or **Keep editing**. Both are raised keys, with **Save** in the accent colour.
 
 | Group | Pages |
 |-------|-------|
@@ -907,7 +907,7 @@ mingw32-make clean && mingw32-make release
 
 Use `mingw32-make`, not the MSYS `make` — the latter breaks gcc's temp-file handling. The build links libssh2, OpenSSL and zlib statically, so the exe has no MSYS2 DLL dependencies.
 
-The committed exe is built this way, with the library versions MSYS2 has at the time: OpenSSL 4.1.1, libssh2 1.11.1 and zlib 1.4 in v1.3.54. About and `nutshell.exe -v` print the versions built in (`OpenSSL <v>, libssh2 <v>, zlib <v>`).
+The committed exe is built this way, with the library versions MSYS2 has at the time: OpenSSL 4.1.1, libssh2 1.11.1 and zlib 1.4 in v1.3.56. About and `nutshell.exe -v` print the versions built in (`OpenSSL <v>, libssh2 <v>, zlib <v>`).
 
 ### Linux host (cross-compile)
 
@@ -929,7 +929,7 @@ Always clean before building to ensure a full rebuild.
 
 | Command | Purpose |
 |---------|---------|
-| `make clean && make release` | **Recommended** — optimised + UPX compressed (~5.3 MB) |
+| `make clean && make release` | **Recommended** — optimised + UPX compressed (~5.7 MB) |
 | `make` | The same `-Os -flto` stripped build as `release`, without the UPX step. It is not a debug build: there is no debug target and the exe has no symbols |
 | `make test` | Run unit tests natively on the build host |
 | `make -j test` | The same, incremental and parallel (one object per source under `build/test`) |

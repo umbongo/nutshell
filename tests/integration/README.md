@@ -169,13 +169,15 @@ avoided rather than merely guarded against.
 cases run:
 
 - **`gate`** — every case that needs no AI key, i.e. every case in `cases\*.ps1`
-  except the five key-gated `ai_*` ones (the ones run through `Invoke-AiCase`).
+  except the five key-gated `ai_*` ones (the ones run through `Invoke-AiCase`)
+  and the two in `97-voice.ps1`.
   The name is only the tier's label; no pull request check runs it. About 20 minutes with the section
   1/4/5/8 additions below (was 3–4 minutes for the original set). This was the
   tier the decommissioned desktop-runner workflow ran per pull request; run it
   yourself before opening the gate on a change that touches what it covers, and
   the whole tier on a version before it is released (maintainer, 2026-12-28).
-- **`ai`** — the five key-gated `ai_*` cases (see "AI Assist cases" below).
+- **`ai`** — the five key-gated `ai_*` cases (see "AI Assist cases" below) and
+  the two voice cases in `97-voice.ps1`, which also need an OpenAI key.
 - **`nightly`** — reserved, currently empty; no case in this suite is slow/flaky
   enough yet to warrant it (idle-timeout and host-unreachable scenarios from
   `docs/superpowers/specs/2026-09-09-integration-coverage.md`'s proposed tiers are not
@@ -231,17 +233,18 @@ touches before marking its pull request ready.
 | `ai_commands_run_one_at_a_time` | two `[EXEC]` blocks (`sleep 6 && echo FIRST_DONE`, then `echo SECOND_DONE`) run in order: the second command's echoed text only reaches the log after `FIRST_DONE`'s output, proving commands are gated on the shell prompt rather than burst-sent |
 | `ai_write_command_held_then_runs_after_allow` | a prompted `touch` is held back while the level is Read (Auto-approve on), then runs via "Run N selected" once the level is raised to Write with Auto-approve off |
 | `ai_prompt_while_approval_pending` | a second prompt gets a normal reply while the first prompt's command batch sits pending (default policy, Auto-approve off); "Run N selected" with `lParam` 0 (the integration-harness "oldest pending batch" convention) then still runs the first batch's command — see docs/superpowers/specs/2026-09-09-pending-command-batches.md |
-| `ui_gallery` | contact sheet of every `--ui-demo` state x theme (24 states x 4 themes = 96 captures, the three voice states included); no SSH host or AI key needed |
+| `ui_gallery` | contact sheet of every `--ui-demo` state x theme (25 states x 4 themes = 100 captures, the three voice states included); no SSH host or AI key needed |
 | `approval_card_run_selected_settles` | "Run N selected" on a live approval card (`--ui-demo=approval`) settles without crashing; no SSH host or AI key needed |
 | `ai_panel_opens_without_key` | the panel opens straight into the no-key empty state with `ai_api_key` empty, no dialog; no AI key needed despite the `ai_` prefix |
+| `launch_ai_off_no_ai_items` | `ai_enabled` false: no AI Assist or Undock AI Assist in View, no Save AI Chat... in File; a posted 2020 and Ctrl+Shift+Space open no panel; no SSH host or AI key needed |
 | `ai_auto_approve_critical_asks_first` | with no key: Auto-approve at Critical raises a Yes/No box; a second toggle during the box is ignored; No leaves Critical/off; Yes turns it on; retired id 4040 does nothing (spec 2026-10-18 section 2) |
 | `help_shortcuts_sheet_opens_and_closes` | Help > Keyboard Shortcuts opens the modal sheet (captured by its own handle, main window disabled under it), a second open is ignored, Esc closes it and re-enables the main window |
 | `help_shortcuts_sheet_fits_the_screen` | the sheet lies inside the work area at the current DPI; at 96 DPI on a 1920x1040 or larger work area it is one page, with no scrollbar |
 | `help_shortcuts_sheet_gallery` | `--ui-demo=shortcuts` on all four themes, the sheet captured by handle into `artifacts\gallery\<Theme>-shortcuts.png`; no SSH host or AI key needed |
 | `notice_dialog_gallery` | `--ui-demo=notice-info` (the upgrade sample) and `--ui-demo=notice-warning` (the invalid-config sample) on all four themes, the `Nutshell_Notice` dialog captured by handle into `artifacts\gallery\<Theme>-notice-info.png` and `-notice-warning.png`; no SSH host or AI key needed |
-| `settings_voice_gallery` | `--ui-demo=settings-voice` (Settings on the Voice page, voice and the assistant ticked in memory only, no microphone list) on all four themes, the Settings window captured by handle into `artifacts\gallery\<Theme>-settings-voice.png`; no SSH host or AI key needed (unrun) |
+| `settings_voice_gallery` | `--ui-demo=settings-voice` (Settings on the Voice page, voice and the assistant ticked in memory only, no microphone list) on all four themes, the Settings window captured by handle into `artifacts\gallery\<Theme>-settings-voice.png`; no SSH host or AI key needed |
 | `settings_voice_speed_slider` | Settings > Voice on a scratch config: posted arrow keys move the Speed slider, its value follows, Save is on only while it differs from the saved one, and Save writes `voice_speed`; no sound and no request |
-| `voice_off_right_shift_reaches_input` | voice off, assistant on, panel open: a posted Right Shift (VK_SHIFT, scan 0x36) down/up and a posted Right Ctrl down/up to the AI input and then a posted `a` leave exactly `a` in the input (a posted key-down does not change the keyboard state, so no capital), and the panel has no mic button before and after (unrun) |
+| `voice_off_right_shift_reaches_input` | voice off, assistant on, panel open: a posted Right Shift (VK_SHIFT, scan 0x36) down/up and a posted Right Ctrl down/up to the AI input and then a posted `a` leave exactly `a` in the input (a posted key-down does not change the keyboard state, so no capital), and the panel has no mic button before and after |
 | `settings_help_tool_count` | after Edit > Settings, every page control (button, edit, combo, list, slider) has a help tip, the tooltip windows are one for the pages plus one of 1 tool per API key eye, and a second Edit > Settings leaves one Settings window, the same one |
 | `local_shell` | `--local`: echo, exit, silent reconnect |
 | `local_shell_admin` | (needs `build\win\nutshell-it.exe`) the Run as switch: saved, kept by a copy, a rename, a reconnect and a restart; the shell runs in one helper process, which ends with the shell and with Nutshell |
@@ -282,8 +285,8 @@ touches before marking its pull request ready.
 | `cli_unknown_flag_redirect_stderr` | (`CLI-1`, v1.2.32) an unrecognised flag redirected: "Unknown option" lands in the stderr file, the stdout file stays empty, non-zero exit code |
 | `cli_no_connect_opens_idle` | (`CLI-1`) `-nc`: main window, no dialog, and no repaint over 5s (nothing animates a connecting-state tab, since nothing tried to connect) |
 | `cli_host_flag_connects` | (`CLI-1`) `-h tompi` resolves the generated profile by host (`config_find_profile_by_host`) and connects, same as `-sn` |
-| `self_report_ai_off_clean` | (spec section 6, unrun) `nutshell.exe -nc --self-report=self_report.txt` with the AI assistant off: exits 0 after writing the DLL record and module list; winhttp.dll, riched20.dll and msftedit.dll were never requested. Standalone case (the window lives about a second). `make selftest-wine` asserts the same under Wine |
-| `self_report_voice_off_clean` | (unrun) the same `--self-report` with the assistant on and voice off: no `requested: mmdevapi.dll`, no `module: mmdevapi.dll` or `audioses.dll`. `make selftest-wine` asserts the same under Wine (`voiceoff`) |
+| `self_report_ai_off_clean` | (spec section 6) `nutshell.exe -nc --self-report=self_report.txt` with the AI assistant off: exits 0 after writing the DLL record and module list; winhttp.dll, riched20.dll and msftedit.dll were never requested. Standalone case (the window lives about a second). `make selftest-wine` asserts the same under Wine |
+| `self_report_voice_off_clean` | the same `--self-report` with the assistant on and voice off: no `requested: mmdevapi.dll`, no `module: mmdevapi.dll` or `audioses.dll`. `make selftest-wine` asserts the same under Wine (`voiceoff`) |
 | `voice_live_dictation_fixture` | (written, unrun, tier `ai`; needs `NUTSHELL_IT_STT_KEY`, an OpenAI key, and `build\win\nutshell-it.exe`) dictation mode fed "check the disk space on this machine" from a WAV the case synthesises with System.Speech: after the mic click the words reach the AI input while the capture is still open, the Send button stays idle and the box keeps its text after the second mic click, and Send empties the box |
 | `voice_conversation_card_fixture` | (written, unrun, tier `ai`; same keys and exe) conversation mode fed "list the files in my home directory": the controller's headers run Hearing, Sending, Waiting for your approval, the capture is closed while the run_command card waits, Auto-approve stays off, and Run selected then approves it |
 | `f_keys_reach_shell` | F1-F4 -> SS3 P-S, F5-F10 -> CSI 15/17/18/19/20/21~ (F10 posted as `WM_SYSKEYDOWN`, matching real Windows), Shift+F11 -> CSI 23;2~ (plain F11 stays the fullscreen toggle), F12 -> CSI 24~, read back from `cat -v` |
@@ -296,9 +299,9 @@ touches before marking its pull request ready.
 | `send_key_alt_next_prefixes_escape` | Edit > Send Key > Send Next Key with Alt (`WM_COMMAND` 2059) arms the one-shot; a plain `f` key-down with no Alt held arrives as exactly one `^[f`, proving the one-shot -- not a real Alt chord -- supplied the ESC prefix |
 | `backspace_sends_del_over_ssh` | Backspace sends DEL (`^?`, 0x7F) over SSH, read back from `cat -v` |
 | `ctrl_backspace_sends_bs_over_ssh` | Ctrl+Backspace sends BS (`^H`, 0x08) over SSH and its `WM_CHAR` (DEL) does not leak: exactly one `^H`, no `^?` |
-| `mouse_click_reports_sgr` | (written, unrun) with `?1000;1006h` set, a posted left click at row 3, col 4 reaches `cat -v` as exactly one `^[[<0;5;4M` press and one `^[[<0;5;4m` release |
-| `mouse_click_reports_default_encoding` | (written, unrun) with only `?1000h`, the click arrives as `ESC [ M` plus three bytes (press ` %$`, release `#%$`) and no SGR report |
-| `mouse_shift_click_not_reported` | (written, unrun) with `?1000;1006h`, a click posted with `MK_SHIFT` in its wParam sends nothing to the program |
+| `mouse_click_reports_sgr` | with `?1000;1006h` set, a posted left click at row 3, col 4 reaches `cat -v` as exactly one `^[[<0;5;4M` press and one `^[[<0;5;4m` release |
+| `mouse_click_reports_default_encoding` | with only `?1000h`, the click arrives as `ESC [ M` plus three bytes (press ` %$`, release `#%$`) and no SGR report |
+| `mouse_shift_click_not_reported` | with `?1000;1006h`, a click posted with `MK_SHIFT` in its wParam sends nothing to the program |
 | `mouse_wheel_scrolls_less` | with `alt_screen_wheel` "arrows", in `less` on a 200-line file (alternate screen, no mouse mode) one posted wheel notch down moves the view: a line number past the first screen is drawn |
 | `mouse_wheel_does_nothing_in_less_by_default` | the same with the default setting draws nothing; a posted Down arrow key afterwards still moves `less` |
 | `ai_panel_select_copy` | `--ui-demo=chat`: drag over "mounts first:" in the reply (rects from `Get-NutshellChatWordRect`, no hardcoded coordinates), nothing copied on release, Ctrl+C posted to the list copies exactly `mounts first:`; no SSH host or AI key needed |
@@ -346,7 +349,7 @@ environment variable `NUTSHELL_IT_AI_KEY` or in the git-ignored file
 `tests\integration\.ai_config\nutshell.config` (saved from a Nutshell instance run
 in that folder; the key stays encrypted for this machine, and the provider and
 model saved there are used too) —
-`ai_panel_opens_without_key` and `ai_auto_approve_critical_asks_first` are not among them; they need no key, only `ai_enabled` true (the AI assistant is off in a default config, and `$AiSettings` for the key-gated cases carries it too). `launch_ai_off_no_ai_items` (unrun on automaton, no pwsh) checks the opposite: with `ai_enabled` false the View menu has no AI Assist (2020) or Undock AI Assist (2022), File no Save AI Chat... (2007), a posted 2020 and Ctrl+Shift+Space open no `Nutshell_AIChat`. The `--ui-demo` cases need nothing: the demo overrides the gate. Provider and
+`ai_panel_opens_without_key` and `ai_auto_approve_critical_asks_first` are not among them; they need no key, only `ai_enabled` true (the AI assistant is off in a default config, and `$AiSettings` for the key-gated cases carries it too). `launch_ai_off_no_ai_items` checks the opposite: with `ai_enabled` false the View menu has no AI Assist (2020) or Undock AI Assist (2022), File no Save AI Chat... (2007), a posted 2020 and Ctrl+Shift+Space open no `Nutshell_AIChat`. The `--ui-demo` cases need nothing: the demo overrides the gate. Provider and
 model default to Moonshot / `kimi-k3`, are taken from `.ai_config` when it is the
 key's source, and can be changed with `-AiProvider` and `-AiModel` (which win). 30 lines of terminal context. A full run of the five
 key-gated cases makes about nine model calls: `ai_panel_docks_with_key` sends
