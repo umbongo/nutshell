@@ -356,20 +356,16 @@ typedef enum {
 extern int g_dpi;                           /* set on create and WM_DPICHANGED; every measurement reads it */
 extern int g_tab_height;                    /* the top edge of the terminal, px */
 extern int g_left_margin;                   /* the left edge of the text, px */
+extern DWORD g_last_wm_paint_tick;          /* set by WM_PAINT, read by Mark Issue */
 extern HWND g_hwndTabs;                     /* the tab strip */
 extern Renderer g_renderer;                 /* the terminal renderer: font, cell size, display buffer */
 extern HINSTANCE g_hInst;                   /* for windows and classes created later */
 extern char g_startup_demo_state[CLI_DEMO_STATE_MAX]; /* --ui-demo, read by create_demo_session() */
 extern char g_startup_theme[CLI_THEME_MAX]; /* --theme, read by create_demo_session() */
-extern HFONT g_hMenuFont;                   /* the menu font, from the ns_font cache */
 extern HWND g_hwndScrollbar;                /* the terminal scrollbar */
 extern const ThemeColors *g_theme;          /* the theme in use */
 extern ThemeTokens g_tokens;                /* g_theme resolved; read it through ns_tokens() */
-
-FILE *open_session_log(Session *s, const char *name, const char *hostname);
-void rebuild_app_menu(HWND hwnd);
-HMENU create_app_menu(void);
-void mark_issue(HWND hwnd, const char *via);
+extern bool g_iconic;                       /* set by WM_SIZE, read by Mark Issue */
 
 /* ---- window_connect.c ------------------------------------------------------ */
 
@@ -532,5 +528,26 @@ void on_settings_clicked(void);
 
 void create_demo_session(HWND hwnd);
 void show_demo_notice(HWND hwnd, int which);
+
+/* ---- window_menu.c --------------------------------------------------------- */
+
+extern HMENU g_hAiApprovalMenu;             /* compared by WM_INITMENUPOPUP */
+extern HFONT g_hMenuFont;                   /* the menu font, from the ns_font cache */
+
+void rebuild_app_menu(HWND hwnd);
+COLORREF menu_tc(unsigned int rgb);
+HMENU create_app_menu(void);
+void show_shortcuts(HWND hwnd);
+
+/* ---- window_about.c -------------------------------------------------------- */
+
+void show_about_dialog(HWND parent);
+
+/* ---- window_log.c ---------------------------------------------------------- */
+
+FILE *open_session_log(Session *s, const char *name, const char *hostname);
+void on_log_toggle(int index, void *user_data);
+void mark_issue(HWND hwnd, const char *via);
+void open_debug_log_folder(HWND hwnd);
 
 #endif /* NUTSHELL_WINDOW_INTERNAL_H */
