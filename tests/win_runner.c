@@ -23,6 +23,12 @@ int test_icons_render_at_multiple_sizes(void);
 int test_icons_speaker_renders(void);
 int test_icons_arrow_up_renders(void);
 
+/* test_crypto_dpapi_win.c */
+int test_dpapi_win_round_trips(void);
+int test_dpapi_win_empty_is_refused(void);
+int test_dpapi_win_damaged_and_truncated_blobs_fail(void);
+int test_dpapi_win_small_buffer_takes_nothing(void);
+
 /* test_md_render_win.c */
 int test_md_render_win_measure_equals_paint_and_runs(void);
 int test_md_render_win_loose_list_numbers(void);
@@ -699,6 +705,10 @@ int main(int argc, char **argv)
     failed += test_icons_render_at_multiple_sizes();
     failed += test_icons_speaker_renders();
     failed += test_icons_arrow_up_renders();
+    failed += test_dpapi_win_round_trips();
+    failed += test_dpapi_win_empty_is_refused();
+    failed += test_dpapi_win_damaged_and_truncated_blobs_fail();
+    failed += test_dpapi_win_small_buffer_takes_nothing();
     failed += test_md_render_win_measure_equals_paint_and_runs();
     failed += test_md_render_win_loose_list_numbers();
     failed += test_chat_select_win_runs_match_paint();

@@ -157,7 +157,7 @@ no flakiness.
 | Config write failure (disk full) ignored, old file replaced | **no** |
 | Config rename failure ignored | **no** |
 | Damaged config could not be backed up, treated as if it was | **no** |
-| Decrypted password longer than its buffer accepted (up to 4,096 bytes over) | **no** |
+| Decrypted password longer than its buffer accepted (up to 4,096 bytes over) | **no** (closed: `test_dpapi_win_small_buffer_takes_nothing`, wintest) |
 | "Try again" from the SSH send treated as dead | yes |
 | Send queue limit off by one | yes |
 | Local shell ring: no space check | yes |
@@ -220,6 +220,8 @@ already in `tests/http_loopback_win.c`: whole reply, cut-off reply, HTTP error, 
 **7. Windows password encryption.** Saved passwords and API keys that cannot be read back.
 `crypto_dpapi.c`: tests use a stand-in. *Test:* native on Windows or wintest: round trip, damaged
 blob, buffer too small. **S**
+
+**Closed** by the four `test_dpapi_win_*` tests in wintest (`tests/test_crypto_dpapi_win.c`).
 
 **8. The session log.** Bug 2, and a full disk: `fwrite` and `fflush` results are ignored in all
 three `log_chunk()` copies, so logging stops without a word. *Test:* native, one shared helper fed
