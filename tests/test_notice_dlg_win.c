@@ -570,8 +570,8 @@ int test_notice_dlg_win_minimized_owner_centres_on_normal_position(void)
         memset(&wp, 0, sizeof wp);
         wp.length = sizeof wp;
         wp.showCmd = SW_SHOWMINIMIZED;
-        /* Centre (600,500), 1000x800: a notice even at 200% DPI stays clear
-         * of the work-area edges, so clamping cannot move its centre. */
+        /* Centre (600,500). On a small screen (a hosted runner's) the notice
+         * would reach past the work area and is moved back into it. */
         wp.rcNormalPosition.left = 100;  wp.rcNormalPosition.top = 100;
         wp.rcNormalPosition.right = 1100; wp.rcNormalPosition.bottom = 900;
         SetWindowPlacement(owner, &wp);
@@ -584,10 +584,14 @@ int test_notice_dlg_win_minimized_owner_centres_on_normal_position(void)
         ASSERT_TRUE(GetMonitorInfoA(MonitorFromWindow(owner, MONITOR_DEFAULTTONEAREST), &mi));
         ASSERT_TRUE(g_dlg_rect.left >= mi.rcWork.left && g_dlg_rect.top >= mi.rcWork.top);
         ASSERT_TRUE(g_dlg_rect.right <= mi.rcWork.right && g_dlg_rect.bottom <= mi.rcWork.bottom);
-        int cx = (g_dlg_rect.left + g_dlg_rect.right) / 2;
-        int cy = (g_dlg_rect.top + g_dlg_rect.bottom) / 2;
-        ASSERT_TRUE(abs(cx - (600 + (int)(mi.rcWork.left - mi.rcMonitor.left))) <= 4);
-        ASSERT_TRUE(abs(cy - (500 + (int)(mi.rcWork.top - mi.rcMonitor.top))) <= 4);
+        const int w = (int)(g_dlg_rect.right - g_dlg_rect.left);
+        const int h = (int)(g_dlg_rect.bottom - g_dlg_rect.top);
+        int left = 600 + (int)(mi.rcWork.left - mi.rcMonitor.left) - w / 2;
+        int top  = 500 + (int)(mi.rcWork.top - mi.rcMonitor.top) - h / 2;
+        if (left > (int)mi.rcWork.right - w) left = (int)mi.rcWork.right - w;
+        if (top > (int)mi.rcWork.bottom - h) top = (int)mi.rcWork.bottom - h;
+        ASSERT_TRUE(abs((int)g_dlg_rect.left - left) <= 4);
+        ASSERT_TRUE(abs((int)g_dlg_rect.top - top) <= 4);
         DestroyWindow(owner);
     }
     TEST_END();

@@ -6553,7 +6553,6 @@ int test_ai_stream_copy_tools_settings(void);
 int test_ai_stream_settings_done_clear(void);
 
 int main(int argc, char **argv) {
-    tf_runner_path = argv[0];
     if (argc > 1 && strcmp(argv[1], "--watchdog-selftest") == 0)
         return tf_watchdog_selftest_main();
     setvbuf(stdout, NULL, _IONBF, 0); /* unbuffered so a crash shows the last [RUN ] line */
