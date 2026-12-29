@@ -2918,6 +2918,7 @@ int test_config_save_waits_for_a_held_config(void);
 int test_config_save_disk_full_while_writing(void);
 int test_config_save_disk_full_on_close(void);
 int test_config_save_first_save_fails_leaves_nothing(void);
+int test_config_save_reaches_the_disk_before_the_rename(void);
 int test_config_save_folder_missing(void);
 int test_config_save_temporary_name_taken(void);
 int test_config_save_rename_refused(void);
@@ -8831,6 +8832,7 @@ int main(int argc, char **argv) {
     failed += test_config_save_disk_full_while_writing();
     failed += test_config_save_disk_full_on_close();
     failed += test_config_save_first_save_fails_leaves_nothing();
+    failed += test_config_save_reaches_the_disk_before_the_rename();
     failed += test_config_save_folder_missing();
     failed += test_config_save_temporary_name_taken();
     failed += test_config_save_rename_refused();

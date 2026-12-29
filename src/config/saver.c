@@ -42,6 +42,19 @@ static FILE *open_private_for_write(const char *path)
     return f;
 }
 
+/* Sends what was written to f on to the disk itself. Without it the rename can
+ * reach the disk before the data does, and a power cut right after a save leaves
+ * an empty or half-written file under the real name. 0 when done. */
+static int flush_to_disk(FILE *f)
+{
+    if (fflush(f) != 0) return -1;
+#ifdef _WIN32
+    return _commit(_fileno(f));
+#else
+    return fsync(fileno(f));
+#endif
+}
+
 /* ---- JSON string output helper -------------------------------------------- */
 
 /* Write s as a quoted, JSON-escaped string to f.
@@ -396,7 +409,7 @@ int config_save(const Config *cfg, const char *path)
      * plaintext secrets, but still not worth leaving around) and leave the
      * real file at `path` completely untouched, rather than renaming
      * something broken over it. */
-    int write_failed = ferror(f);
+    int write_failed = ferror(f) || flush_to_disk(f) != 0;
     if (fclose(f) != 0) write_failed = 1;
     if (write_failed) {
         (void)remove(tmp_path);

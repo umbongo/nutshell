@@ -288,6 +288,30 @@ int test_config_save_first_save_fails_leaves_nothing(void)
     TEST_END();
 }
 
+/* The power can go right after a save: the new file is on the disk, whole,
+ * before it takes the old one's name. */
+int test_config_save_reaches_the_disk_before_the_rename(void)
+{
+    TEST_BEGIN();
+    const char *path = TEST_TMP("save_sync.config");
+    Config *cfg = users_config(12);
+    ASSERT_EQ(save_with(cfg, path, FAULT_NONE), 0);
+    const long old_size = file_size(path);
+    (void)snprintf(cfg->settings.ai_system_notes, sizeof cfg->settings.ai_system_notes,
+                   "a longer file than before");
+    ASSERT_EQ(save_with(cfg, path, FAULT_NONE), 0);
+    ASSERT_EQ(csf.syncs, 1);
+    ASSERT_EQ(csf.path_size_at_sync, old_size);
+    ASSERT_EQ(csf.tmp_size_at_sync, file_size(path));
+    ASSERT_TRUE(file_size(path) > old_size);
+    config_free(cfg);
+    (void)remove(path);
+
+    ASSERT_TRUE(disk_fault_case(FAULT_FLUSH));
+    ASSERT_TRUE(disk_fault_case(FAULT_SYNC));
+    TEST_END();
+}
+
 /* ---- the folder ---- */
 
 int test_config_save_folder_missing(void)
