@@ -23,6 +23,7 @@
 #include "ssh_channel.h"
 #include "write_stats.h"
 #include "input_stall.h"
+#include "link_watch.h"
 #include "render_stuck.h"
 #include "write_stall.h"
 #include "ai_chat.h"
@@ -108,7 +109,7 @@ typedef struct Session {
     int       platform_locked;   /* profile named an explicit platform -- detection may not override it */
     int       platform_scanned;  /* detection is done (resolved via banner, or gave up after the tick bound) */
     int       platform_scan_ticks; /* data-bearing poll ticks spent scanning so far; bounds platform_scanned */
-    DWORD     last_socket_data_tick;  /* GetTickCount() of last libssh2 recv() */
+    LinkWatch link;                   /* SSH only: is the server still answering (link_watch.h) */
     DWORD     last_keepalive_tick;    /* GetTickCount() of last keepalive_send() */
     DWORD     last_user_input_tick;   /* GetTickCount() of last user activity */
     /* GetTickCount() of the last keystroke or paste actually written to
@@ -146,7 +147,6 @@ typedef struct Session {
     /* Mouse buttons a program has been told are down (xterm mouse
      * reporting, src/core/mouse_report.h). Reset in create_session(). */
     MouseTracker mouse;
-    uint64_t  prev_bytes_read;        /* SshSession.bytes_read_total snapshot */
     /* The terminal selection, PuTTY style (spec
      * docs/superpowers/specs/2026-10-20-putty-selection-design.md): per
      * session, buffer-absolute, zeroed in create_session(). */

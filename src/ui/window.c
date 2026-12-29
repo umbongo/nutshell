@@ -908,17 +908,21 @@ static LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lPara
                         if (s->io.kind == SESSION_SSH) {
                             DWORD now_tick = GetTickCount();
 
-                            /* Track socket-level liveness via the libssh2 RECV
-                             * callback's byte counter.  Any change since last
-                             * tick — including silently-consumed keepalive
-                             * replies — proves the link is alive. */
-                            if (s->ssh) {
-                                uint64_t curr = s->ssh->bytes_read_total;
-                                if (curr != s->prev_bytes_read) {
-                                    s->last_socket_data_tick = now_tick;
-                                    s->prev_bytes_read = curr;
-                                }
-                            }
+                            /* Socket-level liveness (src/core/link_watch.h), from
+                             * the libssh2 RECV callback's byte counter: any change
+                             * -- a silently consumed keepalive reply included --
+                             * proves the link is alive. After the PC slept or this
+                             * thread was blocked the link gets a fresh chance: the
+                             * keepalive below goes out in this same tick. */
+                            LinkWatchEvent link_ev = LINK_WATCH_NONE;
+                            if (s->ssh)
+                                link_ev = link_watch_step(&s->link, now_tick,
+                                                          s->ssh->bytes_read_total);
+                            if (link_ev == LINK_WATCH_WAKE)
+                                DLOG(DLOG_SSH, DLOG_INFO, s->log_id, "ssh.link.wake",
+                                     "silent_ms=%lu chance_ms=%lu",
+                                     (unsigned long)link_watch_silent_ms(&s->link, now_tick),
+                                     (unsigned long)LINK_WATCH_CHANCE_MS);
 
                             /* Unanswered input (src/core/input_stall.h): a keystroke
                              * written with no byte back -- echo, output or a
@@ -973,7 +977,8 @@ static LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lPara
                                             tabs_set_unanswered(g_hwndTabs, tidx_in, 0);
                                     }
                                     const int want_ka = input_stall_keepalive_s(
-                                        &s->input_stall, now_ul, SSH_KEEPALIVE_IDLE_S);
+                                        &s->input_stall, now_ul,
+                                        link_watch_keepalive_s(&s->link, SSH_KEEPALIVE_IDLE_S));
                                     if (want_ka != s->ka_applied_s) {
                                         ssh_session_set_keepalive(s->ssh, want_ka);
                                         s->ka_applied_s = want_ka;
@@ -999,14 +1004,11 @@ static LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lPara
 
                             /* Network-failure rail: no socket bytes at all
                              * (not even keepalive replies) for the threshold. */
-                            if (poll_rc != -2 && s->io.ctx &&
-                                ssh_network_should_timeout(now_tick,
-                                                           s->last_socket_data_tick,
-                                                           NETWORK_FAILURE_TIMEOUT_MS)) {
+                            if (poll_rc != -2 && s->io.ctx && link_ev == LINK_WATCH_TIMEOUT) {
                                 s->term->full_redraw_needed = true;
                                 paste_connection_lost(s);
                                 DLOG(DLOG_SSH, DLOG_WARN, s->log_id, "ssh.timeout.network",
-                                     "silent_ms=%lu", (unsigned long)(now_tick - s->last_socket_data_tick));
+                                     "silent_ms=%lu", (unsigned long)link_watch_silent_ms(&s->link, now_tick));
                                 term_end_connection(s->term, "[Connection timed out]");
                                 ai_panel_detach(s);
                                 session_close_io(s);
@@ -1693,10 +1695,9 @@ static LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lPara
 
             s->conn_state = CONN_IDLE;
             DWORD tick_now = GetTickCount();
-            s->last_socket_data_tick = tick_now;
             s->last_keepalive_tick   = tick_now;
             s->last_user_input_tick  = tick_now;
-            s->prev_bytes_read       = (s->ssh ? s->ssh->bytes_read_total : 0);
+            link_watch_init(&s->link, tick_now, s->ssh ? s->ssh->bytes_read_total : 0);
 
             if (is_tn && conn_result == 0) {
                 /* The engine copies the credentials; the session's own copy

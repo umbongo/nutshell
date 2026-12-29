@@ -738,6 +738,10 @@ silent command raises no warning. A paste the server is not accepting keeps the
 stall warning instead, with no 20 second timeout. A session you have not typed
 into still disconnects after 90 seconds without any traffic from the server.
 
+Time the PC spent asleep does not count against a session. After a wake
+Nutshell asks each SSH server for a sign of life every 2 seconds, and
+disconnects a session only when 30 seconds pass without one.
+
 ---
 
 ## Directory Structure
@@ -787,6 +791,7 @@ Selected files by area, not a full listing.
 │   │   ├── edit_scroll.c/.h           #   Scroll math for text editors
 │   │   ├── json_validate.c/.h         #   JSON string escaping for AI request bodies
 │   │   ├── key_encode.c/.h            #   Keystroke to xterm byte sequences
+│   │   ├── link_watch.c/.h            #   Is an SSH link alive: 90 s without a byte, and a fresh 30 s chance after the PC slept
 │   │   ├── local_shell.c/.h           #   Local shell resolver and command line (pure; probes injected)
 │   │   ├── admin_shell.c/.h           #   Administrator shell: helper command line and pipe frames (pure)
 │   │   ├── private_file.c/.h          #   Log files and folders private to the current user

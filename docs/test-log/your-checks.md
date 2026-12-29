@@ -1,10 +1,12 @@
 # Your checks
 
-**One check is waiting for you.** A new line starts at number 24; the README
+**Two checks are waiting for you.** A new line starts at number 25; the README
 says how to add one.
 
 23. **The assistant and the internet** (1 minute, an AI key):
     `v1.3.56-web-tools-removed.md` 2.
+24. **Putting the PC to sleep** (5 minutes, an SSH tab):
+    `vNEXT-wake-from-sleep.md` 1 and 2.
 
 ## Closed on 2026-12-28
 
