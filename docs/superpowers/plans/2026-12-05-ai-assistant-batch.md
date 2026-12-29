@@ -1,5 +1,7 @@
 # AI Assistant Batch Implementation Plan
 
+*The command level called Unknown here is called Sensitive since v1.3.57. `CMD_MASK_SENSITIVE` is now `CMD_MASK_SECRETS`.*
+
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
 **Goal:** Queued AI commands run at a shell prompt inside tmux (with a Settings switch to fall back), a conversation is limited by the model's context window instead of 64 messages, the panel header loses the session name, Save AI Chat asks about the thinking, and the review leftovers of spec 6.5 are fixed.

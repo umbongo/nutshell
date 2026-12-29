@@ -27,13 +27,13 @@ static int rw_level(const char *cmd, CmdPlatform plat, CmdSafetyLevel want)
     return got == want;
 }
 
-/* The worst class in the mask, the sensitive bit and the reason. */
+/* The worst class in the mask, the secrets bit and the reason. */
 static int rw_mark(const char *cmd, CmdPlatform plat, int want_marker, const char *reason)
 {
     char r[CMD_REASON_MAX];
     r[0] = '\0';
     unsigned m = cmd_classify_mask_session_ex(cmd, plat, 0, r, sizeof r);
-    int got = (m & CMD_MASK_SENSITIVE) != 0;
+    int got = (m & CMD_MASK_SECRETS) != 0;
     int ok = got == want_marker && (!reason || !want_marker || strcmp(r, reason) == 0);
     if (!ok)
         printf("  marker mismatch: [%s] platform %d: marker %d want %d, reason \"%s\"%s%s\n",
@@ -100,7 +100,7 @@ int test_rw_db_read_allow_list(void) {
     TEST_END();
 }
 
-int test_rw_db_sessions_without_a_statement_are_unknown(void) {
+int test_rw_db_sessions_without_a_statement_are_sensitive(void) {
     TEST_BEGIN();
     static const char *const bare[] = {
         "mysql", "mysql -u root -p", "mysql prod", "psql", "psql app",
@@ -108,7 +108,7 @@ int test_rw_db_sessions_without_a_statement_are_unknown(void) {
         "mysql -h evil.example", "psql -h db app", "redis-cli -h host",
         NULL
     };
-    ASSERT_TRUE(rw_all(bare, CMD_UNKNOWN));
+    ASSERT_TRUE(rw_all(bare, CMD_SENSITIVE));
     TEST_END();
 }
 
@@ -467,13 +467,13 @@ int test_rw_unc_reason_shows_the_host(void) {
     char r[CMD_REASON_MAX];
     unsigned m;
     m = cmd_classify_mask_session_ex("curl -x proxy.example http://evil.example/", CMD_PLATFORM_LINUX, 0, r, sizeof r);
-    ASSERT_EQ(m & CMD_MASK_SENSITIVE, 0u);
+    ASSERT_EQ(m & CMD_MASK_SECRETS, 0u);
     m = cmd_classify_mask_session_ex("psql -h data.evil.example -c \"SELECT 1\"", CMD_PLATFORM_LINUX, 0, r, sizeof r);
-    ASSERT_EQ(m & CMD_MASK_SENSITIVE, 0u);
+    ASSERT_EQ(m & CMD_MASK_SECRETS, 0u);
     m = cmd_classify_mask_session_ex("kubectl get pods --server https://k.evil.example", CMD_PLATFORM_LINUX, 0, r, sizeof r);
-    ASSERT_EQ(m & CMD_MASK_SENSITIVE, 0u);
+    ASSERT_EQ(m & CMD_MASK_SECRETS, 0u);
     m = cmd_classify_mask_session_ex("ls //evil.example/share //proxy.example/x", CMD_PLATFORM_LINUX, 0, r, sizeof r);
-    ASSERT_TRUE((m & CMD_MASK_SENSITIVE) != 0);
+    ASSERT_TRUE((m & CMD_MASK_SECRETS) != 0);
     ASSERT_STR_EQ(r, "opens a network share: evil.example, proxy.example");
     /* A long host keeps its tail: that is its domain. */
     m = cmd_classify_mask_session_ex(
@@ -487,7 +487,7 @@ int test_rw_unc_reason_shows_the_host(void) {
     all.allowed = (int)CMD_CRITICAL;
     all.unattended = (int)CMD_CRITICAL;
     ASSERT_EQ(cmd_policy_runs_unattended(all, m), 0);
-    all.unattended = (int)CMD_UNKNOWN;
+    all.unattended = (int)CMD_SENSITIVE;
     ASSERT_EQ(cmd_policy_runs_unattended(all, m), 0);
     TEST_END();
 }

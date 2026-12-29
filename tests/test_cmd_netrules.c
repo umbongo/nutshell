@@ -35,11 +35,11 @@ static int nr_m(const char *pattern, const char *line)
 }
 
 static CmdSafetyLevel nr_c(const NetRuleset *rs, const char *line, char *reason, size_t cap,
-                           int *sensitive)
+                           const char **secret)
 {
     NetWord w[NR_MAX_WORDS];
     size_t n = nr_split(line, w);
-    return netrules_classify(rs, w, n, reason, cap, sensitive);
+    return netrules_classify(rs, w, n, reason, cap, secret);
 }
 
 /* ----- The pattern language ----- */
@@ -213,7 +213,7 @@ int test_netrules_most_specific_wins(void) {
         ASSERT_EQ(nr_c(&sets[i], "copy tftp tftp", r, sizeof r, NULL), CMD_CRITICAL);
         ASSERT_EQ(nr_c(&sets[i], "copy x tftp", r, sizeof r, NULL), CMD_WRITE);
         /* nothing matches; no words at all */
-        ASSERT_EQ(nr_c(&sets[i], "foo bar", r, sizeof r, NULL), CMD_UNKNOWN);
+        ASSERT_EQ(nr_c(&sets[i], "foo bar", r, sizeof r, NULL), CMD_SENSITIVE);
         ASSERT_STR_EQ(r, "none: foo");
         ASSERT_EQ(nr_c(&sets[i], "", r, sizeof r, NULL), CMD_READ);
         ASSERT_STR_EQ(r, "none: foo");
@@ -234,7 +234,7 @@ int test_netrules_most_specific_wins(void) {
 int test_netrules_first_word_after_a_gap(void) {
     TEST_BEGIN();
     static const NetRule rows[] = {
-        { "ha ...", CMD_UNKNOWN, 0, "other" },
+        { "ha ...", CMD_SENSITIVE, 0, "other" },
         { "ha ... failover ...", CMD_CRITICAL, NR_FIRST, "failover" },
         { "ha ... manage ...", CMD_WRITE, NR_FIRST, "manage" },
         { "ha ... flash ... format ...", CMD_CRITICAL, NR_FIRST, "format" },
@@ -251,7 +251,7 @@ int test_netrules_first_word_after_a_gap(void) {
     ASSERT_EQ(nr_c(&rs, "ha flash manage format", r, sizeof r, NULL), CMD_CRITICAL);
     ASSERT_STR_EQ(r, "format");
     ASSERT_EQ(nr_c(&rs, "ha flash manage", r, sizeof r, NULL), CMD_WRITE);
-    ASSERT_EQ(nr_c(&rs, "ha x", r, sizeof r, NULL), CMD_UNKNOWN);
+    ASSERT_EQ(nr_c(&rs, "ha x", r, sizeof r, NULL), CMD_SENSITIVE);
     ASSERT_STR_EQ(r, "other");
     TEST_END();
 }
@@ -265,7 +265,7 @@ static const NetRule nr_base_rows[] = {
     { "nat ...", CMD_WRITE, 0, "base {1}" },
     { "reload ...", CMD_WRITE, 0, "base reload" },
     { "wipe ...", CMD_CRITICAL, 0, "base wipe" },
-    { "export ...", CMD_WRITE, NR_SENSITIVE, "export" },
+    { "export ...", CMD_WRITE, NR_SECRETS, "export" },
     { "quiet ...", CMD_WRITE, 0, NULL },
     { NULL, 0, 0, NULL }
 };
@@ -285,7 +285,7 @@ int test_netrules_parent_and_inner(void) {
     ASSERT_EQ(nr_c(&nr_own, "nat x", r, sizeof r, NULL), CMD_WRITE);
     ASSERT_STR_EQ(r, "own nat");
     ASSERT_EQ(nr_c(&nr_own, "wipe x", r, sizeof r, NULL), CMD_READ);
-    ASSERT_EQ(nr_c(&nr_own, "foo x", r, sizeof r, NULL), CMD_UNKNOWN);
+    ASSERT_EQ(nr_c(&nr_own, "foo x", r, sizeof r, NULL), CMD_SENSITIVE);
     ASSERT_STR_EQ(r, "none: foo");
 
     /* an inner command: any number of carriers, {1} counts from the command */
@@ -293,9 +293,9 @@ int test_netrules_parent_and_inner(void) {
     ASSERT_EQ(nr_c(&nr_base, "do do DO nat x", r, sizeof r, NULL), CMD_WRITE);
     ASSERT_STR_EQ(r, "base nat");
     /* nothing to carry */
-    ASSERT_EQ(nr_c(&nr_base, "do", r, sizeof r, NULL), CMD_UNKNOWN);
+    ASSERT_EQ(nr_c(&nr_base, "do", r, sizeof r, NULL), CMD_SENSITIVE);
     ASSERT_STR_EQ(r, "none: do");
-    ASSERT_EQ(nr_c(&nr_base, "do do", r, sizeof r, NULL), CMD_UNKNOWN);
+    ASSERT_EQ(nr_c(&nr_base, "do do", r, sizeof r, NULL), CMD_SENSITIVE);
 
     /* with a parent both judge it: the stricter wins, the parent on a tie */
     ASSERT_EQ(nr_c(&nr_own, "do reload", r, sizeof r, NULL), CMD_CRITICAL);
@@ -319,23 +319,23 @@ int test_netrules_stored_command_floor(void) {
     ASSERT_STR_EQ(r, "stored by action 2");
     ASSERT_EQ(nr_c(&nr_own, "action 1 cli command reload", r, sizeof r, NULL), CMD_CRITICAL);
     /* nothing stored */
-    ASSERT_EQ(nr_c(&nr_base, "action 1 cli command", r, sizeof r, NULL), CMD_UNKNOWN);
+    ASSERT_EQ(nr_c(&nr_base, "action 1 cli command", r, sizeof r, NULL), CMD_SENSITIVE);
     TEST_END();
 }
 
-int test_netrules_sensitive_flag(void) {
+int test_netrules_secrets_flag(void) {
     TEST_BEGIN();
-    int s = 7;
+    const char *s = "x";
     (void)nr_c(&nr_base, "show x", NULL, 0, &s);
-    ASSERT_EQ(s, 0);
+    ASSERT_NULL(s);
     ASSERT_EQ(nr_c(&nr_base, "export x", NULL, 0, &s), CMD_WRITE);
-    ASSERT_EQ(s, 1);
+    ASSERT_STR_EQ(s, "export");
     (void)nr_c(&nr_own, "do export x", NULL, 0, &s);
-    ASSERT_EQ(s, 1);
+    ASSERT_STR_EQ(s, "export");
     (void)nr_c(&nr_base, "action 1 cli command export x", NULL, 0, &s);
-    ASSERT_EQ(s, 1);
+    ASSERT_STR_EQ(s, "export");
     (void)nr_c(&nr_base, "", NULL, 0, &s);
-    ASSERT_EQ(s, 0);
+    ASSERT_NULL(s);
     TEST_END();
 }
 
@@ -383,7 +383,7 @@ int test_netrules_tables_are_well_formed(void) {
     };
     for (size_t t = 0; t < sizeof all / sizeof all[0]; t++) {
         const NetRuleset *rs = all[t].rs;
-        ASSERT_TRUE(rs->parent != NULL || rs->unknown_reason != NULL);
+        ASSERT_TRUE(rs->parent != NULL || rs->no_match_reason != NULL);
         for (const NetRule *r = rs->rules; r->pattern; r++) {
             int ok = netrules_pattern_ok(r->pattern) && r->level <= CMD_CRITICAL;
             /* the words every matching line has at a fixed place */
@@ -399,6 +399,11 @@ int test_netrules_tables_are_well_formed(void) {
                 else ok = ok && p[1] >= '1' && (size_t)(p[1] - '0') <= fixed;
                 ok = ok && p[2] == '}';
             }
+            /* printed on the card after "Exposes secrets:" */
+            if (r->flags & NR_SECRETS)
+                ok = ok && r->reason && r->reason[0] && !strchr(r->reason, '{') &&
+                     strlen(r->reason) + sizeof "; opens a network share" <= CMD_REASON_MAX &&
+                     r->level >= CMD_SENSITIVE;
             if (r->flags & NR_FIRST) ok = ok && strstr(r->pattern, "... ") != NULL;
             if (r->flags & (NR_INNER | NR_INNER_FLOOR_W))
                 ok = ok && strcmp(r->pattern + strlen(r->pattern) - 4, " ...") == 0;
@@ -444,11 +449,12 @@ int test_netrules_port_kept_these(void) {
         { CMD_PLATFORM_CISCO_NXOS, "do guestshell enable", CMD_WRITE, "guestshell enable" },
         { CMD_PLATFORM_CISCO_ASA, "crypto map x", CMD_WRITE, "ASA config: crypto" },
         { CMD_PLATFORM_CISCO_ASA, "do crypto map x", CMD_WRITE, "config command: crypto" },
-        { CMD_PLATFORM_CISCO_ASA, "do do", CMD_UNKNOWN, "unrecognised IOS command: do" },
+        { CMD_PLATFORM_CISCO_ASA, "do do", CMD_SENSITIVE, "unrecognised IOS command: do" },
         /* no abbreviation that was not accepted before */
-        { CMD_PLATFORM_CISCO_IOS, "sh run", CMD_UNKNOWN, "unrecognised IOS command: sh" },
+        { CMD_PLATFORM_CISCO_IOS, "sh run", CMD_SENSITIVE, "reads stored secrets" },
+        { CMD_PLATFORM_CISCO_IOS, "sh ip route", CMD_SENSITIVE, "unrecognised IOS command: sh" },
         { CMD_PLATFORM_CISCO_IOS, "conf t", CMD_WRITE, "configure terminal: enters config mode" },
-        { CMD_PLATFORM_FORTIOS, "showfoo", CMD_UNKNOWN, "unrecognised FortiOS command: showfoo" },
+        { CMD_PLATFORM_FORTIOS, "showfoo", CMD_SENSITIVE, "unrecognised FortiOS command: showfoo" },
     };
     for (size_t i = 0; i < sizeof rows / sizeof rows[0]; i++) {
         char r[128] = "";
@@ -473,7 +479,7 @@ int test_netrules_long_line(void) {
         size_t o = (size_t)sprintf(line, "delete");
         for (size_t k = 0; k < n; k++) { line[o++] = ' '; line[o++] = 'a'; }
         line[o] = '\0';
-        ASSERT_EQ(cmd_classify(line, CMD_PLATFORM_CISCO_IOS), CMD_UNKNOWN);
+        ASSERT_EQ(cmd_classify(line, CMD_PLATFORM_CISCO_IOS), CMD_SENSITIVE);
         strcpy(line + o, " flash:x");
         ASSERT_EQ(cmd_classify(line, CMD_PLATFORM_CISCO_IOS), CMD_CRITICAL);
         free(line);

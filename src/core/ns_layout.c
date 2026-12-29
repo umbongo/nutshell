@@ -88,12 +88,44 @@ void approval_card_layout(NsRect r, int n, const int *cmd_text_w,
                           const int *checked, const int *held,
                           int text_h, int dpi, ApprovalCardLayout *out)
 {
-    approval_card_layout_ex(r, n, cmd_text_w, checked, held, text_h, dpi, 1, out);
+    approval_card_layout_ex(r, n, cmd_text_w, checked, held, text_h, dpi, 1, NULL, out);
+}
+
+int approval_callout_height(int wrapped_h, int line_h, int gap)
+{
+    int lines = line_h > 0 ? (wrapped_h + line_h - 1) / line_h : 0;
+    if (lines < 1) lines = 1;
+    if (lines > APPROVAL_CALLOUT_LINES) lines = APPROVAL_CALLOUT_LINES;
+    return lines * line_h + gap;
+}
+
+NsRect approval_callout_rect(int x, int right, int min_x, int max_right,
+                             int lead_w, int y, int h)
+{
+    if (right - x < lead_w) {
+        x = right - lead_w;
+        if (x < min_x) x = min_x;
+        if (right - x < lead_w) right = x + lead_w;
+        if (right > max_right) right = max_right;
+    }
+    NsRect r = { x, y, right > x ? right - x : 0, h };
+    return r;
+}
+
+NsRect approval_card_callout_rect(NsRect r, int tick_boxes, int lead_w, int dpi,
+                                  int y, int h)
+{
+    const int pad = ns_scale(SP_MD, dpi), edge = ns_scale(STROKE_RULE, dpi);
+    int x = r.x + pad;
+    if (tick_boxes) x += ns_scale(SZ_ICON, dpi) + ns_scale(SP_SM, dpi);
+    return approval_callout_rect(x, r.x + r.w - pad, r.x + edge, r.x + r.w - edge,
+                                 lead_w, y, h);
 }
 
 void approval_card_layout_ex(NsRect r, int n, const int *cmd_text_w,
                              const int *checked, const int *held,
                              int text_h, int dpi, int tick_boxes,
+                             const ApprovalCallout *callouts,
                              ApprovalCardLayout *out)
 {
     if (!out) return;
@@ -110,7 +142,7 @@ void approval_card_layout_ex(NsRect r, int n, const int *cmd_text_w,
     int btn_w   = ns_scale(SZ_BTN_MIN_W, dpi);
     int depth   = ns_key_depth(dpi);   /* the keys' lip and shadow are inside their rects */
 
-    int row_h = approval_row_height(text_h, dpi);
+    const int line_h = approval_row_height(text_h, dpi);
 
     NsRect area;
     area.x = r.x + pad;
@@ -135,7 +167,8 @@ void approval_card_layout_ex(NsRect r, int n, const int *cmd_text_w,
     out->n_rows = n;
     out->first_visible = 0;
 
-    int viewport_h = visible_n * row_h;
+    int viewport_h = visible_n * line_h;
+    for (int i = 0; callouts && i < visible_n; i++) viewport_h += callouts[i].h;
 
     out->viewport.x = area.x;
     out->viewport.y = rows_top;
@@ -143,13 +176,17 @@ void approval_card_layout_ex(NsRect r, int n, const int *cmd_text_w,
     out->viewport.h = viewport_h;
 
     int run_enabled = 0;
+    int row_top = rows_top;
 
     for (int i = 0; i < n; i++) {
         ApprovalRowLayout *row = &out->rows[i];
         if (i >= visible_n) {
             memset(row, 0, sizeof(*row));
         } else {
-            int row_top = rows_top + i * row_h;
+            /* The command's line is centred in the whole row, or in the part
+             * above the call-out when the row has one. */
+            const ApprovalCallout co = callouts ? callouts[i] : (ApprovalCallout){ 0, 0 };
+            const int row_h = co.lead_w > 0 ? line_h : line_h + co.h;
 
             /* checkbox at left */
             if (tick_boxes) {
@@ -189,6 +226,10 @@ void approval_card_layout_ex(NsRect r, int n, const int *cmd_text_w,
 
             row->ellipsis = (cmd_text_w && cmd_text_w[i] > row->text.w) ? 1 : 0;
             row->held = (held && held[i]) ? 1 : 0;
+            if (co.lead_w > 0)
+                row->callout = approval_card_callout_rect(r, tick_boxes, co.lead_w, dpi,
+                                                          row_top + line_h, co.h);
+            row_top += line_h + co.h;
         }
 
         int is_checked = checked && checked[i];
@@ -286,7 +327,10 @@ int approval_card_hit(const ApprovalCardLayout *l, int x, int y, int *row_out)
         if (point_in(row->checkbox, x, y)) { if (row_out) *row_out = i; return HIT_CHECKBOX; }
         if (point_in(row->copy, x, y)) { if (row_out) *row_out = i; return HIT_COPY; }
         if (point_in(row->tag, x, y)) { if (row_out) *row_out = i; return HIT_TAG; }
-        if (point_in(row->text, x, y)) { if (row_out) *row_out = i; return HIT_TEXT; }
+        if (point_in(row->text, x, y) || point_in(row->callout, x, y)) {
+            if (row_out) *row_out = i;
+            return HIT_TEXT;
+        }
     }
     return HIT_NONE;
 }

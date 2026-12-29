@@ -76,6 +76,23 @@ static int is_config_word(const NetWord *w)
     return 0;
 }
 
+/* A configuration by one of its names, on any file system ("disk0:/x.cfg",
+ * "bootflash:startup-config"), or any ".cfg" file. */
+static int is_cfg_file_word(const NetWord *w)
+{
+    NetWord leaf = *w;
+    if (is_config_word(w)) return 1;
+    if (w->len >= 4 && nr_eq(w->s + w->len - 4, ".cfg", 4)) return 1;
+    for (size_t i = 0; i < w->len; i++) {
+        if (w->s[i] == ':' || w->s[i] == '/') {
+            leaf.s = w->s + i + 1;
+            leaf.len = w->len - i - 1;
+        }
+    }
+    return is_config_word(&leaf) || (leaf.len == 11 && nr_eq(leaf.s, "config.text", 11)) ||
+           nr_starts(leaf.s, leaf.len, "private-config", 14);
+}
+
 static int is_elem(const char *e, size_t n, const char *lit)
 {
     return n == strlen(lit) && memcmp(e, lit, n) == 0;
@@ -97,6 +114,7 @@ static int elem_matches(const char *e, size_t n, const NetWord *w)
     }
     if (is_elem(e, n, "@fs"))  return netrules_is_fs_word(w->s, w->len);
     if (is_elem(e, n, "@url")) return is_url_word(w);
+    if (is_elem(e, n, "@cfg")) return is_cfg_file_word(w);
     return word_matches(e, n, w);
 }
 
@@ -247,13 +265,13 @@ typedef struct {
     const NetWord *w;      /* the words the template's {1} counts from */
     size_t n;
     size_t gap;
-    int sensitive;
+    const char *secret;   /* the reason of the first NR_SECRETS rule */
 } Verdict;
 
 static Verdict judge(const NetRuleset *rs, const NetWord *w, size_t n)
 {
-    Verdict v = { CMD_UNKNOWN, NULL, w, n, NO_WORD, 0 };
-    Verdict floor = { CMD_READ, NULL, w, n, NO_WORD, 0 };
+    Verdict v = { CMD_SENSITIVE, NULL, w, n, NO_WORD, NULL };
+    Verdict floor = { CMD_READ, NULL, w, n, NO_WORD, NULL };
     int inner = 0;
 
     /* A loop, not a recursion, so a long "do do do ..." line cannot deepen
@@ -270,10 +288,10 @@ static Verdict judge(const NetRuleset *rs, const NetWord *w, size_t n)
         v.w = w;
         v.n = n;
         if (!r) {
-            v.reason = t->unknown_reason;
+            v.reason = t->no_match_reason;
             break;
         }
-        if (r->flags & NR_SENSITIVE) v.sensitive = 1;
+        if ((r->flags & NR_SECRETS) && !v.secret) v.secret = r->reason;
         if (!(r->flags & (NR_INNER | NR_INNER_FLOOR_W))) {
             v.level = (CmdSafetyLevel)r->level;
             v.reason = r->reason;
@@ -294,12 +312,12 @@ static Verdict judge(const NetRuleset *rs, const NetWord *w, size_t n)
 
     if (inner && rs->parent) {
         Verdict p = judge(rs->parent, w, n);
-        p.sensitive |= v.sensitive;
-        if (v.level > p.level) v.sensitive = p.sensitive;
+        if (!p.secret) p.secret = v.secret;
+        if (v.level > p.level) v.secret = p.secret;
         else v = p;
     }
     if (floor.level > v.level) {
-        floor.sensitive = v.sensitive;
+        floor.secret = v.secret;
         return floor;
     }
     return v;
@@ -330,12 +348,12 @@ static void write_reason(const Verdict *v, char *buf, size_t cap)
 }
 
 CmdSafetyLevel netrules_classify(const NetRuleset *rs, const NetWord *words, size_t n,
-                                 char *reason, size_t reason_size, int *sensitive)
+                                 char *reason, size_t reason_size, const char **secret)
 {
-    if (sensitive) *sensitive = 0;
+    if (secret) *secret = NULL;
     if (n == 0) return CMD_READ;
     Verdict v = judge(rs, words, n);
-    if (sensitive) *sensitive = v.sensitive;
+    if (secret) *secret = v.secret;
     if (v.reason && reason && reason_size > 0) write_reason(&v, reason, reason_size);
     return v.level;
 }
@@ -351,13 +369,13 @@ static int simple_ok(const char *e, size_t n)
     int alnum = 0;
     if (n == 0) return 0;
     if (is_elem(e, n, "*")) return 1;
-    if (e[0] == '@') return is_elem(e, n, "@fs") || is_elem(e, n, "@url");
+    if (e[0] == '@') return is_elem(e, n, "@fs") || is_elem(e, n, "@url") || is_elem(e, n, "@cfg");
     for (size_t i = 0; i < n; i++) {
         char c = e[i];
         if (c >= 'A' && c <= 'Z') caps = alnum = 1;
         else if ((c >= 'a' && c <= 'z') || (c >= '0' && c <= '9')) alnum = 1;
         else if (c == '*') { if (i + 1 != n || caps) return 0; }
-        else if (c != '-' && c != '_' && c != ':' && c != '.' && c != '/') return 0;
+        else if (c != '-' && c != '_' && c != ':' && c != '.' && c != '/' && c != '=') return 0;
     }
     return alnum;
 }

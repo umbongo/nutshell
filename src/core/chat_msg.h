@@ -6,6 +6,7 @@
 #include "cmd_classify.h"
 #include "chat_approval.h"
 #include "cmd_batch.h"
+#include "cmd_callout.h"
 #include "text_runs.h"
 #include "thinking_mode.h"
 
@@ -95,10 +96,11 @@ typedef struct ChatMsgItem {
             char *note;         /* the assistant's explanation of the command
                                   * (heap, may be NULL); secure_zero'd and freed
                                   * with the item like `command` */
-            char reason[CMD_REASON_MAX]; /* why a sensitive command always
-                                  * asks ("reads credentials"), "" when it
-                                  * is not sensitive: the row's chip; set by
-                                  * chat_msg_set_reason() */
+            char callout[CMD_CALLOUT_MAX]; /* the row's second line, "Exposes
+                                  * secrets: reads credentials" (cmd_callout.h),
+                                  * in every state it is drawn in; "" when the
+                                  * command exposes none; set by
+                                  * chat_msg_set_callout() */
             char why[CMD_CLASS_REASON_MAX]; /* the class reason for any level,
                                   * read only by the details popup's "Why:"
                                   * line; set by chat_msg_set_why() */
@@ -184,16 +186,16 @@ int chat_msg_set_text(ChatMsgItem *item, const char *text);
 int chat_msg_set_command(ChatMsgItem *item, const char *command,
                          CmdSafetyLevel safety, int blocked);
 
-/* Set the reason a sensitive command row asks (u.cmd.reason), copied and cut
- * to CMD_REASON_MAX - 1 bytes on a UTF-8 boundary. NULL or "" clears it.
- * NULL-safe; no-op on a NULL or non-command item. Does not mark the item
- * dirty: the row's height does not depend on it. chat_msg_set_command()
- * clears it, so call this after that. */
-void chat_msg_set_reason(ChatMsgItem *item, const char *reason);
+/* Set the call-out line of a row that exposes secrets (u.cmd.callout), copied
+ * and cut to CMD_CALLOUT_MAX - 1 bytes on a UTF-8 boundary. NULL or "" clears
+ * it. NULL-safe; no-op on a NULL or non-command item. Marks the item dirty: the
+ * line adds to the row's height. chat_msg_set_command() clears it, so call this
+ * after that. */
+void chat_msg_set_callout(ChatMsgItem *item, const char *callout);
 
 /* Set the class reason (u.cmd.why) the details popup shows after "Why:",
  * copied and cut to CMD_CLASS_REASON_MAX - 1 bytes on a UTF-8 boundary with
- * "…". Never painted on the row. Same no-ops as chat_msg_set_reason(). */
+ * "…". Never painted on the row. Same no-ops as chat_msg_set_callout(). */
 void chat_msg_set_why(ChatMsgItem *item, const char *why);
 
 /* Set (copy) or clear (NULL) the note on a CHAT_ITEM_COMMAND item. Returns 0

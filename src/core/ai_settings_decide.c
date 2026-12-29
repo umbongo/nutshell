@@ -350,7 +350,7 @@ AiSettingsDecision ai_settings_decide(const AiSettingEntry *e, const AiSettingVa
     }
     if (!displayed) return AIS_ASK;
     if (t == AIS_TIER_B)
-        return tool_gate_decide(TOOL_UNKNOWN, policy, attended) == TOOL_GATE_RUN ? AIS_APPLY : AIS_ASK;
+        return tool_gate_decide(TOOL_SENSITIVE, policy, attended) == TOOL_GATE_RUN ? AIS_APPLY : AIS_ASK;
     return AIS_APPLY;
 }
 

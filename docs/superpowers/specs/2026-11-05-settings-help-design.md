@@ -1,5 +1,7 @@
 # Settings help on hover: design
 
+*The command level called Unknown here is called Sensitive since v1.3.57.*
+
 Date: 2026-11-05, revised 2026-11-10. Status: Implemented (PR #93). Source of
 truth: `main` at `d73eeec` (v1.2.74), which merged PR #91
 (`feat/trust-boundary-tool-gate`; its `settings.c`, `settings_layout.c`

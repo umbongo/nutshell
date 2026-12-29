@@ -290,6 +290,115 @@ int test_private_file_debug_log_platform(void)
     TEST_END();
 }
 
+/* A share reached with another account: the server does not know the user the
+ * permissions name, so a new file or folder would be shut to its maker. */
+int test_private_file_on_a_server_that_does_not_know_the_user(void)
+{
+    TEST_BEGIN();
+    if (under_wine()) TEST_SKIP("Wine keeps no DACL");
+    const char *path = TEST_TMP("pf_foreign.log");
+    char text[64];
+    for (int mode = 1; mode <= 2; mode++) {     /* found out before, and by the file itself */
+        DeleteFileA(path);
+        private_file_foreign_user_for_test(mode);
+        int unrestricted = -1;
+        FILE *f = private_fopen_append(path, &unrestricted);
+        private_file_foreign_user_for_test(0);
+        ASSERT_TRUE(put(f, "a\n"));
+        if (f) fclose(f);
+        ASSERT_EQ(unrestricted, 1);
+        ASSERT_FALSE(is_protected(path));
+        f = private_fopen_append(path, &unrestricted);    /* the next run */
+        ASSERT_TRUE(put(f, "b\n"));
+        if (f) fclose(f);
+        slurp(path, text, sizeof(text));
+        ASSERT_STR_EQ(text, "a\nb\n");
+    }
+    DeleteFileA(path);
+    TEST_END();
+}
+
+/* A file that was there is neither deleted nor changed when it cannot be opened. */
+int test_private_file_refused_log_is_left_alone(void)
+{
+    TEST_BEGIN();
+    const char *path = TEST_TMP("pf_refused.log");
+    char text[64];
+    DeleteFileA(path);
+    FILE *f = fopen(path, "wb");
+    ASSERT_TRUE(put(f, "old"));
+    if (f) fclose(f);
+    ASSERT_TRUE(SetFileAttributesA(path, FILE_ATTRIBUTE_READONLY));
+    for (int mode = 1; mode <= 2; mode++) {
+        private_file_foreign_user_for_test(mode);
+        int unrestricted = -1;
+        f = private_fopen_append(path, &unrestricted);
+        const int err = errno;
+        private_file_foreign_user_for_test(0);
+        ASSERT_NULL(f);
+        if (f) fclose(f);
+        ASSERT_EQ(err, EACCES);
+        ASSERT_EQ(unrestricted, 0);
+    }
+    slurp(path, text, sizeof(text));
+    ASSERT_STR_EQ(text, "old");
+    ASSERT_TRUE(SetFileAttributesA(path, FILE_ATTRIBUTE_NORMAL));
+    DeleteFileA(path);
+    TEST_END();
+}
+
+static int entries_in(const char *pattern)
+{
+    WIN32_FIND_DATAA fd;
+    int n = 0;
+    HANDLE h = FindFirstFileA(pattern, &fd);
+    if (h == INVALID_HANDLE_VALUE) return 0;
+    do n++; while (FindNextFileA(h, &fd));
+    FindClose(h);
+    return n;
+}
+
+/* The same for a folder made there, and for the debug and issue logs. */
+int test_private_file_folder_on_such_a_server_is_usable(void)
+{
+    TEST_BEGIN();
+    if (under_wine()) TEST_SKIP("Wine keeps no DACL");
+    const DlogPlatform *p = dlog_platform_system();
+    const char *dir = TEST_TMP("pf_fdir");
+    const char *log = TEST_TMP("pf_fdir\\nutshell-a.log");
+    const char *issue = TEST_TMP("pf_fdir\\nutshell-a.issue1.log");
+    char text[64];
+    DeleteFileA(log);
+    DeleteFileA(issue);
+    RemoveDirectoryA(dir);
+
+    private_file_foreign_user_for_test(1);
+    ASSERT_EQ(p->mkdir_p(dir), 0);
+    void *h = NULL;
+    unsigned long long size = 0;
+    ASSERT_EQ(p->file_open(log, &h, &size), 0);
+    if (h) {
+        ASSERT_EQ(p->file_write(h, "one", 3), 0);
+        ASSERT_EQ(p->file_read(log, 0, text, sizeof(text)), 3);
+        p->file_close(h);
+    }
+    h = NULL;
+    ASSERT_EQ(p->file_open(log, &h, &size), 0);          /* opened again: appended to */
+    ASSERT_EQ((int)size, 3);
+    if (h) p->file_close(h);
+    ASSERT_EQ(p->file_write_all(issue, "two", 3), 0);
+    ASSERT_EQ(p->file_read(issue, 0, text, sizeof(text)), 3);
+    private_file_foreign_user_for_test(0);
+    ASSERT_FALSE(is_protected(dir));
+    ASSERT_EQ(entries_in(TEST_TMP("pf_fdir\\*")), 4);     /* ".", "..", the two: no trial file left */
+    ASSERT_EQ(entries_in(TEST_TMP("*.nutshell-trial")), 0);
+    DeleteFileA(log);
+
+    DeleteFileA(issue);
+    RemoveDirectoryA(dir);
+    TEST_END();
+}
+
 #endif /* _WIN32 */
 
 /* A session log that really cannot be written: another handle locks the file,

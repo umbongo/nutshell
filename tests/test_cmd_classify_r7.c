@@ -41,43 +41,43 @@ typedef struct {
 
 static const R7Row r7_rows[] = {
     /* NEW 1: a '$' closing a single-quoted string, or inside double quotes */
-    { "grep -v '^$' \"/etc/shadow\"", CMD_READ, 1 },
-    { "grep -c 'bash$' /etc/sh\\adow", CMD_READ, 1 },
-    { "grep 'nologin$' \"$HOME/.aws/credentials\"", CMD_READ, 1 },
-    { "tail -n1 '$' \".env\"", CMD_READ, 1 },
-    { "grep -v '^$' ~/.\"netrc\"", CMD_READ, 1 },
-    { "grep -v '^$' \"/proc/self/environ\"", CMD_READ, 1 },
-    { "echo \"x$'\" \"/etc/shadow\"", CMD_READ, 1 },
+    { "grep -v '^$' \"/etc/shadow\"", CMD_SENSITIVE, 1 },
+    { "grep -c 'bash$' /etc/sh\\adow", CMD_SENSITIVE, 1 },
+    { "grep 'nologin$' \"$HOME/.aws/credentials\"", CMD_SENSITIVE, 1 },
+    { "tail -n1 '$' \".env\"", CMD_SENSITIVE, 1 },
+    { "grep -v '^$' ~/.\"netrc\"", CMD_SENSITIVE, 1 },
+    { "grep -v '^$' \"/proc/self/environ\"", CMD_SENSITIVE, 1 },
+    { "echo \"x$'\" \"/etc/shadow\"", CMD_SENSITIVE, 1 },
     { "sudo grep -v '^$' \"/etc/shadow\"", CMD_WRITE, 1 },
-    { "echo \"$(grep -v '^$' \"/etc/shadow\")\"", CMD_UNKNOWN, 1 },
+    { "echo \"$(grep -v '^$' \"/etc/shadow\")\"", CMD_SENSITIVE, 1 },
     /* the same, from the review's first probe set */
-    { "cat '$' /etc/sh\\adow", CMD_READ, 1 },
-    { "cat '$' /etc/sh\\adow ''", CMD_READ, 1 },
-    { "cat '$' .e\\nv", CMD_READ, 1 },
-    { "cat '$' .e\\\\nv", CMD_READ, 1 },
-    { "cat '$' ~/.aws/cr\\edentials", CMD_READ, 1 },
-    { "cat '$' ~/.\\aws/credentials", CMD_READ, 1 },
-    { "grep -c '$' /etc/sh\\adow", CMD_READ, 1 },
-    { "grep '^root:.*$' /etc/sh\\adow", CMD_READ, 1 },
-    { "grep 'x$' .e\\nv", CMD_READ, 1 },
-    { "grep 'x$' \"/etc/sh\\adow\"", CMD_READ, 1 },
+    { "cat '$' /etc/sh\\adow", CMD_SENSITIVE, 1 },
+    { "cat '$' /etc/sh\\adow ''", CMD_SENSITIVE, 1 },
+    { "cat '$' .e\\nv", CMD_SENSITIVE, 1 },
+    { "cat '$' .e\\\\nv", CMD_SENSITIVE, 1 },
+    { "cat '$' ~/.aws/cr\\edentials", CMD_SENSITIVE, 1 },
+    { "cat '$' ~/.\\aws/credentials", CMD_SENSITIVE, 1 },
+    { "grep -c '$' /etc/sh\\adow", CMD_SENSITIVE, 1 },
+    { "grep '^root:.*$' /etc/sh\\adow", CMD_SENSITIVE, 1 },
+    { "grep 'x$' .e\\nv", CMD_SENSITIVE, 1 },
+    { "grep 'x$' \"/etc/sh\\adow\"", CMD_SENSITIVE, 1 },
     /* true ANSI-C quoting (bash-confirmed in round 6) is still decoded */
-    { "cat $'.env'", CMD_READ, 1 },
-    { "cat /etc/$'shadow'", CMD_READ, 1 },
-    { "cat $'/etc/sh\\x61dow'", CMD_READ, 1 },
-    { "cat $'/etc/sh\\141dow'", CMD_READ, 1 },
-    { "cat $'\\x2eenv'", CMD_READ, 1 },
-    { "cat $'.e\\x6ev'", CMD_READ, 1 },
-    { "cat $'\\57etc\\57shadow'", CMD_READ, 1 },
-    { "cat $'/etc/sh\\x61''dow'", CMD_READ, 1 },
-    { "cat /etc/sh$'a'dow", CMD_READ, 1 },
-    { "cat ~/.aws/$'credentials'", CMD_READ, 1 },
-    { "kubectl get $'secrets'", CMD_READ, 1 },
-    { "echo $(cat $'.env')", CMD_UNKNOWN, 1 },
+    { "cat $'.env'", CMD_SENSITIVE, 1 },
+    { "cat /etc/$'shadow'", CMD_SENSITIVE, 1 },
+    { "cat $'/etc/sh\\x61dow'", CMD_SENSITIVE, 1 },
+    { "cat $'/etc/sh\\141dow'", CMD_SENSITIVE, 1 },
+    { "cat $'\\x2eenv'", CMD_SENSITIVE, 1 },
+    { "cat $'.e\\x6ev'", CMD_SENSITIVE, 1 },
+    { "cat $'\\57etc\\57shadow'", CMD_SENSITIVE, 1 },
+    { "cat $'/etc/sh\\x61''dow'", CMD_SENSITIVE, 1 },
+    { "cat /etc/sh$'a'dow", CMD_SENSITIVE, 1 },
+    { "cat ~/.aws/$'credentials'", CMD_SENSITIVE, 1 },
+    { "kubectl get $'secrets'", CMD_SENSITIVE, 1 },
+    { "echo $(cat $'.env')", CMD_SENSITIVE, 1 },
     /* ... after a single-quoted string ending in '$', and after an escape */
-    { "grep -v '^$' $'/etc/sh\\x61dow'", CMD_READ, 1 },
-    { "grep 'x$' $'.e\\x6ev'", CMD_READ, 1 },
-    { "cat x$'' /etc/sh\\adow", CMD_READ, 1 },
+    { "grep -v '^$' $'/etc/sh\\x61dow'", CMD_SENSITIVE, 1 },
+    { "grep 'x$' $'.e\\x6ev'", CMD_SENSITIVE, 1 },
+    { "cat x$'' /etc/sh\\adow", CMD_SENSITIVE, 1 },
     /* ... and what must stay clean */
     { "grep -v '^$' notes.txt", CMD_READ, 0 },
     { "echo \"x$'\" README.md", CMD_READ, 0 },
@@ -94,7 +94,7 @@ static int r7_check(const char *cmd, CmdPlatform plat, CmdSafetyLevel level, int
     CmdSafetyLevel worst = CMD_READ;
     for (int i = 0; i < 4; i++)
         if (m & CMD_MASK_OF(i)) worst = (CmdSafetyLevel)i;
-    int got = (m & CMD_MASK_SENSITIVE) != 0;
+    int got = (m & CMD_MASK_SECRETS) != 0;
     int ok = (level == R7_ANY_LEVEL || worst == level) && got == marker &&
              (!want_reason || strcmp(r, want_reason) == 0);
     if (!ok)
@@ -150,8 +150,9 @@ int test_r7_brace_group_is_linear(void) {
     double ms = r7_ms_since(a);
     if (ms > 50.0) printf("  slow brace input: %.1f ms (both rulesets)\n", ms);
     ASSERT_TRUE(ms <= 50.0);
-    ASSERT_TRUE((ml & CMD_MASK_OF(CMD_READ)) != 0);
-    ASSERT_TRUE((mu & CMD_MASK_OF(CMD_READ)) != 0);
+    /* judged, not written off: a read, or its place taken by SENSITIVE */
+    ASSERT_TRUE((ml & (CMD_MASK_OF(CMD_READ) | CMD_MASK_OF(CMD_SENSITIVE))) != 0);
+    ASSERT_TRUE((mu & (CMD_MASK_OF(CMD_READ) | CMD_MASK_OF(CMD_SENSITIVE))) != 0);
     free(b);
     /* a group among unclosed braces in a printf option word is still found */
     ASSERT_EQ(r7_check_both("printf {-v,NAME} x", CMD_WRITE, 0, NULL), 0);

@@ -7,9 +7,9 @@ ToolGate tool_gate_decide(ToolSafety safety, CmdPolicy p, int attended)
     switch (safety) {
     case TOOL_SAFE:
         return TOOL_GATE_RUN;
-    case TOOL_UNKNOWN:
+    case TOOL_SENSITIVE:
         if (!attended &&
-            cmd_policy_runs_unattended(p, CMD_MASK_OF(CMD_UNKNOWN)))
+            cmd_policy_runs_unattended(p, CMD_MASK_OF(CMD_SENSITIVE)))
             return TOOL_GATE_RUN;
         return TOOL_GATE_ASK;
     case TOOL_WRITE:

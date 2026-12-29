@@ -54,9 +54,9 @@ int test_policy_set_allowed_clamps_and_drags_unattended_down(void) {
     ASSERT_EQ(p.unattended, (int)CMD_CRITICAL);
 
     /* Lowering the ceiling must take the unattended marker with it. */
-    cmd_policy_set_allowed(&p, CMD_UNKNOWN);
-    ASSERT_EQ(p.allowed, (int)CMD_UNKNOWN);
-    ASSERT_EQ(p.unattended, (int)CMD_UNKNOWN);
+    cmd_policy_set_allowed(&p, CMD_SENSITIVE);
+    ASSERT_EQ(p.allowed, (int)CMD_SENSITIVE);
+    ASSERT_EQ(p.unattended, (int)CMD_SENSITIVE);
 
     cmd_policy_set_allowed(&p, CMD_READ);
     ASSERT_EQ(p.unattended, (int)CMD_READ);
@@ -80,8 +80,8 @@ int test_policy_set_unattended_never_raises_the_ceiling(void) {
     ASSERT_EQ(p.unattended, (int)CMD_READ);   /* request clamped to it */
 
     cmd_policy_set_allowed(&p, CMD_WRITE);
-    cmd_policy_set_unattended(&p, CMD_UNKNOWN);
-    ASSERT_EQ(p.unattended, (int)CMD_UNKNOWN);
+    cmd_policy_set_unattended(&p, CMD_SENSITIVE);
+    ASSERT_EQ(p.unattended, (int)CMD_SENSITIVE);
 
     cmd_policy_set_unattended(&p, POLICY_NONE);
     ASSERT_EQ(p.unattended, POLICY_NONE);
@@ -128,8 +128,8 @@ int test_policy_cycles_wrap_through_every_stop(void) {
     TEST_BEGIN();
     CmdPolicy p = cmd_policy_default();
 
-    /* Ceiling: read -> unknown -> write -> critical -> read. */
-    cmd_policy_cycle_allowed(&p); ASSERT_EQ(p.allowed, (int)CMD_UNKNOWN);
+    /* Ceiling: read -> sensitive -> write -> critical -> read. */
+    cmd_policy_cycle_allowed(&p); ASSERT_EQ(p.allowed, (int)CMD_SENSITIVE);
     cmd_policy_cycle_allowed(&p); ASSERT_EQ(p.allowed, (int)CMD_WRITE);
     cmd_policy_cycle_allowed(&p); ASSERT_EQ(p.allowed, (int)CMD_CRITICAL);
     cmd_policy_cycle_allowed(&p); ASSERT_EQ(p.allowed, (int)CMD_READ);
@@ -142,7 +142,7 @@ int test_policy_cycles_wrap_through_every_stop(void) {
 
     cmd_policy_set_allowed(&p, CMD_WRITE);
     cmd_policy_cycle_unattended(&p); ASSERT_EQ(p.unattended, (int)CMD_READ);
-    cmd_policy_cycle_unattended(&p); ASSERT_EQ(p.unattended, (int)CMD_UNKNOWN);
+    cmd_policy_cycle_unattended(&p); ASSERT_EQ(p.unattended, (int)CMD_SENSITIVE);
     cmd_policy_cycle_unattended(&p); ASSERT_EQ(p.unattended, (int)CMD_WRITE);
     cmd_policy_cycle_unattended(&p); ASSERT_EQ(p.unattended, POLICY_NONE);
 
@@ -159,7 +159,7 @@ int test_policy_blocks_above_the_ceiling(void) {
     static const int expected[4][4] = {
         /* worst:     READ UNK WRITE CRIT */
         /* read     */ { 0, 1, 1, 1 },
-        /* unknown  */ { 0, 0, 1, 1 },
+        /* sensitive */ { 0, 0, 1, 1 },
         /* write    */ { 0, 0, 0, 1 },
         /* critical */ { 0, 0, 0, 0 }
     };
@@ -186,22 +186,22 @@ int test_policy_unattended_mask_is_always_a_prefix_set(void) {
     ASSERT_EQ((int)cmd_policy_unattended_mask(p), 0);
     p.unattended = CMD_READ;
     ASSERT_EQ((int)cmd_policy_unattended_mask(p), (int)CMD_MASK_OF(CMD_READ));
-    p.unattended = CMD_UNKNOWN;
+    p.unattended = CMD_SENSITIVE;
     ASSERT_EQ((int)cmd_policy_unattended_mask(p),
-              (int)(CMD_MASK_OF(CMD_READ) | CMD_MASK_OF(CMD_UNKNOWN)));
+              (int)(CMD_MASK_OF(CMD_READ) | CMD_MASK_OF(CMD_SENSITIVE)));
     p.unattended = CMD_WRITE;
     ASSERT_EQ((int)cmd_policy_unattended_mask(p),
-              (int)(CMD_MASK_OF(CMD_READ) | CMD_MASK_OF(CMD_UNKNOWN) |
+              (int)(CMD_MASK_OF(CMD_READ) | CMD_MASK_OF(CMD_SENSITIVE) |
                     CMD_MASK_OF(CMD_WRITE)));
     p.unattended = CMD_CRITICAL;
     ASSERT_EQ((int)cmd_policy_unattended_mask(p),
-              (int)(CMD_MASK_OF(CMD_READ) | CMD_MASK_OF(CMD_UNKNOWN) |
+              (int)(CMD_MASK_OF(CMD_READ) | CMD_MASK_OF(CMD_SENSITIVE) |
                     CMD_MASK_OF(CMD_WRITE) | CMD_MASK_OF(CMD_CRITICAL)));
 
     /* An out-of-range marker is clamped, never extrapolated. */
     p.unattended = 99;
     ASSERT_EQ((int)cmd_policy_unattended_mask(p),
-              (int)(CMD_MASK_OF(CMD_READ) | CMD_MASK_OF(CMD_UNKNOWN) |
+              (int)(CMD_MASK_OF(CMD_READ) | CMD_MASK_OF(CMD_SENSITIVE) |
                     CMD_MASK_OF(CMD_WRITE) | CMD_MASK_OF(CMD_CRITICAL)));
     TEST_END();
 }
@@ -254,9 +254,9 @@ int test_policy_cannot_express_read_plus_write_unattended(void) {
                 printf("  {allowed=%d, unattended=%d} reproduces {READ,WRITE}\n", a, u);
                 _tf_local_fail = 1;
             }
-            /* And the consequence that matters: a {UNKNOWN, WRITE} pipeline
-             * never runs unattended unless UNKNOWN is itself unattended. */
-            unsigned mixed = CMD_MASK_OF(CMD_UNKNOWN) | CMD_MASK_OF(CMD_WRITE);
+            /* And the consequence that matters: a {SENSITIVE, WRITE} pipeline
+             * never runs unattended unless SENSITIVE is itself unattended. */
+            unsigned mixed = CMD_MASK_OF(CMD_SENSITIVE) | CMD_MASK_OF(CMD_WRITE);
             if (cmd_policy_runs_unattended(p, mixed) && u < CMD_WRITE) {
                 printf("  {allowed=%d, unattended=%d} auto-ran a mixed pipeline\n", a, u);
                 _tf_local_fail = 1;
@@ -268,11 +268,41 @@ int test_policy_cannot_express_read_plus_write_unattended(void) {
 
 /* ---- tokens ------------------------------------------------------------ */
 
+/* The level was called Unknown before v1.3.57: a config or a chat from then
+ * says "unknown", which reads as Sensitive and is never written. */
+int test_policy_stop_old_name_unknown_is_read_never_written(void) {
+    TEST_BEGIN();
+    int stop = 42;
+    ASSERT_EQ(cmd_policy_stop_from_name("sensitive", &stop), 1);
+    ASSERT_EQ(stop, (int)CMD_SENSITIVE);
+    stop = 42;
+    ASSERT_EQ(cmd_policy_stop_from_name("unknown", &stop), 1);
+    ASSERT_EQ(stop, (int)CMD_SENSITIVE);
+    ASSERT_EQ(cmd_policy_stop_from_name("unknown", NULL), 1);
+    ASSERT_EQ(cmd_policy_stop_from_name("unknowns", &stop), 0);
+    ASSERT_EQ(cmd_policy_stop_from_name("Unknown", &stop), 0);
+
+    static const char *const in[]  = { "unknown/unknown", "unknown/none", "sensitive/unknown",
+                                       "unknown/sensitive", "sensitive/sensitive", "critical/unknown" };
+    static const char *const out[] = { "sensitive/sensitive", "sensitive/none", "sensitive/sensitive",
+                                       "sensitive/sensitive", "sensitive/sensitive", "critical/none" };
+    for (size_t i = 0; i < sizeof(in) / sizeof(in[0]); i++) {
+        CmdPolicy p;
+        char tok[32];
+        ASSERT_EQ(cmd_policy_from_token(in[i], &p), 1);
+        cmd_policy_to_token(p, tok, sizeof(tok));
+        ASSERT_STR_EQ(tok, out[i]);
+    }
+    for (int k = POLICY_NONE; k < POLICY_STOP_COUNT; k++)
+        ASSERT_TRUE(strcmp(cmd_policy_stop_name(k), "unknown") != 0);
+    TEST_END();
+}
+
 int test_policy_stop_names_and_labels(void) {
     TEST_BEGIN();
     ASSERT_STR_EQ(cmd_policy_stop_name(POLICY_NONE), "none");
     ASSERT_STR_EQ(cmd_policy_stop_name(CMD_READ), "read");
-    ASSERT_STR_EQ(cmd_policy_stop_name(CMD_UNKNOWN), "unknown");
+    ASSERT_STR_EQ(cmd_policy_stop_name(CMD_SENSITIVE), "sensitive");
     ASSERT_STR_EQ(cmd_policy_stop_name(CMD_WRITE), "write");
     ASSERT_STR_EQ(cmd_policy_stop_name(CMD_CRITICAL), "critical");
     ASSERT_STR_EQ(cmd_policy_stop_name(-5), "none");
@@ -280,7 +310,7 @@ int test_policy_stop_names_and_labels(void) {
 
     ASSERT_STR_EQ(cmd_policy_stop_label(POLICY_NONE), "Nothing");
     ASSERT_STR_EQ(cmd_policy_stop_label(CMD_READ), "Read");
-    ASSERT_STR_EQ(cmd_policy_stop_label(CMD_UNKNOWN), "Unknown");
+    ASSERT_STR_EQ(cmd_policy_stop_label(CMD_SENSITIVE), "Sensitive");
     ASSERT_STR_EQ(cmd_policy_stop_label(CMD_WRITE), "Write");
     ASSERT_STR_EQ(cmd_policy_stop_label(CMD_CRITICAL), "Critical");
     ASSERT_STR_EQ(cmd_policy_stop_label(99), "Nothing");
@@ -426,9 +456,9 @@ int test_policy_set_allowed_moves_both_markers_with_auto_on(void) {
     cmd_policy_set_allowed(&p, CMD_WRITE);
     ASSERT_EQ(p.allowed, (int)CMD_WRITE);
     ASSERT_EQ(p.unattended, (int)CMD_WRITE);
-    cmd_policy_set_allowed(&p, CMD_UNKNOWN);
-    ASSERT_EQ(p.allowed, (int)CMD_UNKNOWN);
-    ASSERT_EQ(p.unattended, (int)CMD_UNKNOWN);
+    cmd_policy_set_allowed(&p, CMD_SENSITIVE);
+    ASSERT_EQ(p.allowed, (int)CMD_SENSITIVE);
+    ASSERT_EQ(p.unattended, (int)CMD_SENSITIVE);
     cmd_policy_set_allowed(&p, 17);             /* clamps, button follows */
     ASSERT_EQ(p.allowed, (int)CMD_CRITICAL);
     ASSERT_EQ(p.unattended, (int)CMD_CRITICAL);
@@ -444,7 +474,7 @@ int test_policy_set_allowed_leaves_auto_off(void) {
     cmd_policy_set_allowed(&p, CMD_CRITICAL);
     ASSERT_EQ(p.allowed, (int)CMD_CRITICAL);
     ASSERT_EQ(p.unattended, POLICY_NONE);
-    cmd_policy_set_allowed(&p, CMD_UNKNOWN);
+    cmd_policy_set_allowed(&p, CMD_SENSITIVE);
     ASSERT_EQ(p.unattended, POLICY_NONE);
     TEST_END();
 }
@@ -569,13 +599,13 @@ int test_policy_attended_keeps_the_ceiling(void) {
 
 /* ---- 2026-10-18: labels and tooltips ----------------------------------- */
 
-#define TIP_UNKNOWN_FULL "Unknown: commands the classifier cannot place, including wrappers such as sh -c or xargs that hide what they run. Click to allow up to this level; Write and Critical stay blocked."
+#define TIP_SENSITIVE_FULL "Sensitive: commands that expose secrets, such as cat .env, and commands Nutshell cannot identify, including wrappers such as sh -c or xargs that hide what they run. Click to allow up to this level; Write and Critical stay blocked."
 #define TIP_AUTO_SUFFIX  " With Auto-approve on, commands up to this level run without asking."
 
 int test_policy_stop_short_labels(void) {
     TEST_BEGIN();
     ASSERT_STR_EQ(cmd_policy_stop_short(CMD_READ), "R");
-    ASSERT_STR_EQ(cmd_policy_stop_short(CMD_UNKNOWN), "U");
+    ASSERT_STR_EQ(cmd_policy_stop_short(CMD_SENSITIVE), "S");
     ASSERT_STR_EQ(cmd_policy_stop_short(CMD_WRITE), "W");
     ASSERT_STR_EQ(cmd_policy_stop_short(CMD_CRITICAL), "C");
     ASSERT_STR_EQ(cmd_policy_stop_short(POLICY_NONE), "");
@@ -589,7 +619,7 @@ int test_policy_auto_label_full_and_compact(void) {
     ASSERT_STR_EQ(cmd_policy_auto_label(1), "Auto");
     ASSERT_STR_EQ(CMD_POLICY_CONFIRM_TEXT,
         "Run every command the assistant proposes, including ones that can "
-        "destroy data, without asking?");
+        "destroy data or read your passwords and keys, without asking?");
     TEST_END();
 }
 
@@ -597,9 +627,9 @@ int test_policy_cell_tip_full_labels_button_off(void) {
     TEST_BEGIN();
     char buf[CMD_POLICY_TIP_MAX];
     cmd_policy_cell_tip(CMD_READ, 0, 0, buf, sizeof(buf));
-    ASSERT_STR_EQ(buf, "Read: commands that only inspect, such as ls, cat or git status. Click to make this the highest level the assistant may run; anything above it is blocked.");
-    cmd_policy_cell_tip(CMD_UNKNOWN, 0, 0, buf, sizeof(buf));
-    ASSERT_STR_EQ(buf, TIP_UNKNOWN_FULL);
+    ASSERT_STR_EQ(buf, "Read: commands that only inspect and show no secrets, such as ls or git status. Click to make this the highest level the assistant may run; anything above it is blocked.");
+    cmd_policy_cell_tip(CMD_SENSITIVE, 0, 0, buf, sizeof(buf));
+    ASSERT_STR_EQ(buf, TIP_SENSITIVE_FULL);
     cmd_policy_cell_tip(CMD_WRITE, 0, 0, buf, sizeof(buf));
     ASSERT_STR_EQ(buf, "Write: commands that change files or state, such as rm, mv or apt install. Click to allow up to this level; Critical stays blocked.");
     cmd_policy_cell_tip(CMD_CRITICAL, 0, 0, buf, sizeof(buf));
@@ -609,7 +639,7 @@ int test_policy_cell_tip_full_labels_button_off(void) {
 
 int test_policy_cell_tip_compact_and_auto_on(void) {
     TEST_BEGIN();
-    static const char *const letters[POLICY_STOP_COUNT] = { "R", "U", "W", "C" };
+    static const char *const letters[POLICY_STOP_COUNT] = { "R", "S", "W", "C" };
     /* `want` is twice the tooltip size so the compiler can see that the
      * concatenation of two tip-sized strings never truncates. */
     char full[CMD_POLICY_TIP_MAX], tip[CMD_POLICY_TIP_MAX];
@@ -629,8 +659,8 @@ int test_policy_cell_tip_compact_and_auto_on(void) {
         snprintf(want, sizeof(want), "%s = %s%s", letters[k], full, TIP_AUTO_SUFFIX);
         ASSERT_STR_EQ(tip, want);
     }
-    cmd_policy_cell_tip(CMD_UNKNOWN, 1, 1, tip, sizeof(tip));
-    ASSERT_STR_EQ(tip, "U = " TIP_UNKNOWN_FULL TIP_AUTO_SUFFIX);
+    cmd_policy_cell_tip(CMD_SENSITIVE, 1, 1, tip, sizeof(tip));
+    ASSERT_STR_EQ(tip, "S = " TIP_SENSITIVE_FULL TIP_AUTO_SUFFIX);
     TEST_END();
 }
 
@@ -638,15 +668,15 @@ int test_policy_auto_tip_off_and_on(void) {
     TEST_BEGIN();
     char buf[CMD_POLICY_TIP_MAX];
     cmd_policy_auto_tip(0, CMD_WRITE, buf, sizeof(buf));
-    ASSERT_STR_EQ(buf, "Auto-approve: off. Click to run commands up to the Write level without asking. Anything above Write stays blocked.");
+    ASSERT_STR_EQ(buf, "Auto-approve: off. Click to run commands up to the Write level, including ones that show secrets, without asking. Anything above Write stays blocked.");
     cmd_policy_auto_tip(1, CMD_WRITE, buf, sizeof(buf));
-    ASSERT_STR_EQ(buf, "Auto-approve: on. Commands up to Write run without asking; anything above is blocked. Keep this tab shown: commands proposed while it is hidden wait for your approval. Click to turn off.");
+    ASSERT_STR_EQ(buf, "Auto-approve: on. Commands up to Write, including ones that show secrets, run without asking; anything above is blocked. Keep this tab shown: commands proposed while it is hidden wait for your approval. Click to turn off.");
     cmd_policy_auto_tip(0, CMD_READ, buf, sizeof(buf));
     ASSERT_STR_EQ(buf, "Auto-approve: off. Click to run commands up to the Read level without asking. Anything above Read stays blocked.");
     TEST_END();
 }
 
-/* Review Focus 4: the longest tip (compact Unknown with the Auto-approve
+/* Review Focus 4: the longest tip (compact Sensitive with the Auto-approve
  * suffix) must fit ai_chat.c's tooltip buffer whole. */
 int test_policy_tips_fit_the_tooltip_buffer(void) {
     TEST_BEGIN();
@@ -691,25 +721,26 @@ int test_policy_tips_reject_out_of_range_and_null(void) {
     TEST_END();
 }
 
-int test_policy_sensitive_never_unattended(void) {
+int test_policy_secrets_go_by_the_level(void) {
     TEST_BEGIN();
-    for (int stop = CMD_READ; stop <= CMD_CRITICAL; stop++) {
+    for (int stop = POLICY_NONE; stop <= CMD_CRITICAL; stop++) {
         CmdPolicy p = cmd_policy_default();
         p.allowed = CMD_CRITICAL;
         p.unattended = stop;
         for (int lvl = CMD_READ; lvl <= CMD_CRITICAL; lvl++) {
             unsigned plain = CMD_MASK_OF(lvl);
-            ASSERT_EQ(cmd_policy_runs_unattended(p, plain | CMD_MASK_SENSITIVE), 0);
+            /* the label changes nothing: the level decides */
+            ASSERT_EQ(cmd_policy_runs_unattended(p, plain | CMD_MASK_SECRETS),
+                      cmd_policy_runs_unattended(p, plain));
+            ASSERT_EQ(cmd_policy_runs_unattended(p, plain | CMD_MASK_SECRETS), lvl <= stop);
+            /* a UNC path asks at every policy */
+            ASSERT_EQ(cmd_policy_runs_unattended(p, plain | CMD_MASK_ASKS), 0);
+            ASSERT_EQ(cmd_policy_runs_unattended(p, plain | CMD_MASK_SECRETS | CMD_MASK_ASKS), 0);
         }
-        /* The same mask without the bit still runs where it is covered. */
-        ASSERT_EQ(cmd_policy_runs_unattended(p, CMD_MASK_OF(CMD_READ)), 1);
+        /* no class at all never runs */
+        ASSERT_EQ(cmd_policy_runs_unattended(p, CMD_MASK_SECRETS), 0);
+        ASSERT_EQ(cmd_policy_runs_unattended(p, 0u), 0);
     }
-    /* The bit alone, and with the whole scale set, never runs either. */
-    CmdPolicy all = cmd_policy_default();
-    all.allowed = CMD_CRITICAL;
-    all.unattended = CMD_CRITICAL;
-    ASSERT_EQ(cmd_policy_runs_unattended(all, CMD_MASK_SENSITIVE), 0);
-    ASSERT_EQ(cmd_policy_runs_unattended(all, 0x1Fu), 0);
     TEST_END();
 }
 
@@ -718,8 +749,8 @@ int test_policy_sensitive_never_unattended(void) {
 int test_policy_held_tick_text_names_each_level(void) {
     TEST_BEGIN();
     char buf[CMD_POLICY_TIP_MAX];
-    ASSERT_EQ(cmd_policy_held_tick_text(CMD_UNKNOWN, NULL, buf, sizeof(buf)), (int)strlen(buf));
-    ASSERT_STR_EQ(buf, "Commands of unknown risk aren't allowed yet: click Unknown below to allow them.");
+    ASSERT_EQ(cmd_policy_held_tick_text(CMD_SENSITIVE, NULL, buf, sizeof(buf)), (int)strlen(buf));
+    ASSERT_STR_EQ(buf, "Sensitive commands aren't allowed yet: click Sensitive below to allow them.");
     cmd_policy_held_tick_text(CMD_WRITE, NULL, buf, sizeof(buf));
     ASSERT_STR_EQ(buf, "Write commands aren't allowed yet: click Write below to allow them.");
     cmd_policy_held_tick_text(CMD_CRITICAL, NULL, buf, sizeof(buf));
@@ -733,8 +764,8 @@ int test_policy_held_tick_text_variants(void) {
     CmdPolicyHeldView v = { 1, 0, 0 };
     cmd_policy_held_tick_text(CMD_CRITICAL, &v, buf, sizeof(buf));
     ASSERT_STR_EQ(buf, "Critical commands aren't allowed yet: click C below to allow them.");
-    cmd_policy_held_tick_text(CMD_UNKNOWN, &v, buf, sizeof(buf));
-    ASSERT_STR_EQ(buf, "Commands of unknown risk aren't allowed yet: click U below to allow them.");
+    cmd_policy_held_tick_text(CMD_SENSITIVE, &v, buf, sizeof(buf));
+    ASSERT_STR_EQ(buf, "Sensitive commands aren't allowed yet: click S below to allow them.");
     cmd_policy_held_tick_text(CMD_WRITE, &v, buf, sizeof(buf));
     ASSERT_STR_EQ(buf, "Write commands aren't allowed yet: click W below to allow them.");
     v.compact = 0; v.clipped = 1;
@@ -744,14 +775,14 @@ int test_policy_held_tick_text_variants(void) {
     v.compact = 1;
     cmd_policy_held_tick_text(CMD_WRITE, &v, buf, sizeof(buf));
     ASSERT_STR_EQ(buf, "Write commands aren't allowed yet: widen this panel and click Write (W) below.");
-    cmd_policy_held_tick_text(CMD_UNKNOWN, &v, buf, sizeof(buf));
-    ASSERT_STR_EQ(buf, "Commands of unknown risk aren't allowed yet: widen this panel and click Unknown (U) below.");
+    cmd_policy_held_tick_text(CMD_SENSITIVE, &v, buf, sizeof(buf));
+    ASSERT_STR_EQ(buf, "Sensitive commands aren't allowed yet: widen this panel and click Sensitive (S) below.");
     CmdPolicyHeldView a = { 0, 0, 1 };
     cmd_policy_held_tick_text(CMD_WRITE, &a, buf, sizeof(buf));
     ASSERT_STR_EQ(buf, "Write commands aren't allowed yet: click Write below to allow them; they'll then run unasked while Auto-approve is on.");
     a.compact = 1;
-    cmd_policy_held_tick_text(CMD_UNKNOWN, &a, buf, sizeof(buf));
-    ASSERT_STR_EQ(buf, "Commands of unknown risk aren't allowed yet: click U below to allow them; they'll then run unasked while Auto-approve is on.");
+    cmd_policy_held_tick_text(CMD_SENSITIVE, &a, buf, sizeof(buf));
+    ASSERT_STR_EQ(buf, "Sensitive commands aren't allowed yet: click S below to allow them; they'll then run unasked while Auto-approve is on.");
     a.compact = 0; a.clipped = 1;
     cmd_policy_held_tick_text(CMD_CRITICAL, &a, buf, sizeof(buf));
     ASSERT_STR_EQ(buf, "Critical commands aren't allowed yet: widen this panel and click Critical (C) below; they'll then run unasked while Auto-approve is on.");
@@ -761,7 +792,7 @@ int test_policy_held_tick_text_variants(void) {
 int test_policy_held_tick_text_is_one_sentence(void) {
     TEST_BEGIN();
     char buf[CMD_POLICY_TIP_MAX];
-    for (int k = CMD_UNKNOWN; k <= CMD_CRITICAL; k++)
+    for (int k = CMD_SENSITIVE; k <= CMD_CRITICAL; k++)
     for (int m = 0; m < 8; m++) {
         CmdPolicyHeldView v = { m & 1, (m >> 1) & 1, (m >> 2) & 1 };
         int n = cmd_policy_held_tick_text(k, &v, buf, sizeof(buf));

@@ -1,5 +1,7 @@
 # Tactile buttons, the AI panel's level strip, and the Settings form
 
+*The command level called Unknown here is called Sensitive since v1.3.57.*
+
 **Status**: approved by the maintainer on 2026-12-21, after the UX review and mockups.
 **Branch**: `feat/tactile-ui`.
 **Mockups**: `2026-12-21-tactile-ui/` beside this file:

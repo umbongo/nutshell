@@ -37,7 +37,8 @@ int test_md_render_win_loose_list_numbers(void);
 
 /* test_chat_select_win.c */
 int test_chat_select_win_runs_match_paint(void);
-int test_chat_select_win_reason_in_row(void);
+int test_chat_select_win_callout_line(void);
+int test_chat_select_win_callout_ellipsis(void);
 int test_chat_select_win_thinking_pref_modes(void);
 int test_chat_select_win_thinking_compact_box(void);
 int test_chat_select_win_thinking_extended_box(void);
@@ -63,6 +64,7 @@ int test_chat_select_highlight_lines_meet_win(void);
 int test_chat_select_win_query_word(void);
 int test_chat_select_win_drag_ignores_buttonless_move(void);
 int test_chat_select_win_short_list(void);
+int test_chat_select_win_risk_tag_words_fit(void);
 int test_clv_settings_card_paint(void);
 int test_clv_cmd_box_while_running(void);
 int test_clv_settings_multirow_card_has_no_tick_boxes(void);
@@ -92,6 +94,9 @@ int test_private_file_without_acls_still_logs(void);
 int test_private_file_folders(void);
 int test_private_file_debug_log_platform(void);
 int test_session_log_locked_file_fails_and_is_due_once(void);
+int test_private_file_on_a_server_that_does_not_know_the_user(void);
+int test_private_file_refused_log_is_left_alone(void);
+int test_private_file_folder_on_such_a_server_is_usable(void);
 
 /* test_renderer_wide_win.c */
 int test_renderer_pair_draws_one_glyph_win(void);
@@ -795,7 +800,8 @@ int main(int argc, char **argv)
     failed += test_md_render_win_measure_equals_paint_and_runs();
     failed += test_md_render_win_loose_list_numbers();
     failed += test_chat_select_win_runs_match_paint();
-    failed += test_chat_select_win_reason_in_row();
+    failed += test_chat_select_win_callout_line();
+    failed += test_chat_select_win_callout_ellipsis();
     failed += test_chat_select_win_thinking_pref_modes();
     failed += test_chat_select_win_thinking_compact_box();
     failed += test_chat_select_win_thinking_extended_box();
@@ -821,6 +827,7 @@ int main(int argc, char **argv)
     failed += test_chat_select_win_query_word();
     failed += test_chat_select_win_drag_ignores_buttonless_move();
     failed += test_chat_select_win_short_list();
+    failed += test_chat_select_win_risk_tag_words_fit();
     failed += test_clv_settings_card_paint();
     failed += test_clv_cmd_box_while_running();
     failed += test_clv_settings_multirow_card_has_no_tick_boxes();
@@ -1188,6 +1195,9 @@ int main(int argc, char **argv)
     failed += test_private_file_without_acls_still_logs();
     failed += test_private_file_folders();
     failed += test_private_file_debug_log_platform();
+    failed += test_private_file_on_a_server_that_does_not_know_the_user();
+    failed += test_private_file_refused_log_is_left_alone();
+    failed += test_private_file_folder_on_such_a_server_is_usable();
     failed += test_renderer_pair_draws_one_glyph_win();
     failed += test_origin_margin_bar_and_gap_pixels();
     failed += test_origin_margin_adjacent_split();

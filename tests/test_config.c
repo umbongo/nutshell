@@ -1390,11 +1390,11 @@ int test_config_validate_review_fix_settings_clamp(void)
 
     /* The invariant survives validation: an unattended marker above the
      * ceiling comes down to it, and the ceiling is never raised. */
-    s.ai_policy_default.allowed = CMD_UNKNOWN;
+    s.ai_policy_default.allowed = CMD_SENSITIVE;
     s.ai_policy_default.unattended = CMD_CRITICAL;
     settings_validate(&s);
-    ASSERT_EQ(s.ai_policy_default.allowed, (int)CMD_UNKNOWN);
-    ASSERT_EQ(s.ai_policy_default.unattended, (int)CMD_UNKNOWN);
+    ASSERT_EQ(s.ai_policy_default.allowed, (int)CMD_SENSITIVE);
+    ASSERT_EQ(s.ai_policy_default.unattended, (int)CMD_SENSITIVE);
 
     /* A split marker rounds down to "button off"; a matched pair passes
      * through untouched (spec 2026-10-18 section 2). */
@@ -1764,7 +1764,7 @@ int test_config_load_read_none_policy_token_unchanged(void)
 int test_config_save_after_load_writes_the_normalised_token(void)
 {
     TEST_BEGIN();
-    Config *cfg = load_policy_token("critical/unknown");
+    Config *cfg = load_policy_token("critical/sensitive");
     ASSERT_NOT_NULL(cfg);
     if (cfg) {
         ASSERT_EQ(config_save(cfg, TMP_CFG), 0);
@@ -1777,8 +1777,46 @@ int test_config_save_after_load_writes_the_normalised_token(void)
             buf[n] = '\0';
             fclose(f);
             ASSERT_TRUE(strstr(buf, "\"ai_policy_default\": \"critical/none\"") != NULL);
-            ASSERT_NULL(strstr(buf, "critical/unknown"));
+            ASSERT_NULL(strstr(buf, "critical/sensitive"));
         }
+    }
+    remove(TMP_CFG);
+    TEST_END();
+}
+
+/* A config from before v1.3.57 calls the level Sensitive "unknown". It loads
+ * as Sensitive, and every save writes the new word, which loads the same. */
+int test_config_policy_old_level_word_loads_and_is_rewritten(void)
+{
+    TEST_BEGIN();
+    static const struct { const char *old_tok; int unattended; const char *line; } rows[] = {
+        { "unknown/none",    POLICY_NONE,   "\"ai_policy_default\": \"sensitive/none\"" },
+        { "unknown/unknown", CMD_SENSITIVE, "\"ai_policy_default\": \"sensitive/sensitive\"" },
+    };
+    for (size_t i = 0; i < sizeof(rows) / sizeof(rows[0]); i++) {
+        Config *cfg = load_policy_token(rows[i].old_tok);
+        ASSERT_NOT_NULL(cfg);
+        if (!cfg) continue;
+        ASSERT_EQ(cfg->settings.ai_policy_default.allowed, (int)CMD_SENSITIVE);
+        ASSERT_EQ(cfg->settings.ai_policy_default.unattended, rows[i].unattended);
+        ASSERT_EQ(config_save(cfg, TMP_CFG), 0);
+        config_free(cfg);
+        FILE *f = fopen(TMP_CFG, "r");
+        ASSERT_NOT_NULL(f);
+        if (f) {
+            char buf[8192];
+            size_t n = fread(buf, 1, sizeof(buf) - 1, f);
+            buf[n] = '\0';
+            fclose(f);
+            ASSERT_TRUE(strstr(buf, rows[i].line) != NULL);
+            ASSERT_NULL(strstr(buf, rows[i].old_tok));
+        }
+        cfg = config_load(TMP_CFG);
+        ASSERT_NOT_NULL(cfg);
+        if (!cfg) continue;
+        ASSERT_EQ(cfg->settings.ai_policy_default.allowed, (int)CMD_SENSITIVE);
+        ASSERT_EQ(cfg->settings.ai_policy_default.unattended, rows[i].unattended);
+        config_free(cfg);
     }
     remove(TMP_CFG);
     TEST_END();

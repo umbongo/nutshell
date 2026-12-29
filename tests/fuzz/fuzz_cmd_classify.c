@@ -1,9 +1,10 @@
 /* libFuzzer target: the command safety classifier.  The first byte picks the
  * platform, the rest is the command.  Besides "does not crash" it checks
- * three invariants and aborts when one breaks:
+ * four invariants and aborts when one breaks:
  *   - the mask of categories contains the category of the single worst level;
  *   - a contradicted session is never looser than the plain classification;
- *   - nor looser than the same command under the UNKNOWN ruleset. */
+ *   - nor looser than the same command under the UNKNOWN ruleset;
+ *   - a command marked as exposing secrets is never READ. */
 #include "cmd_classify.h"
 
 #include <stdint.h>
@@ -32,7 +33,9 @@ int LLVMFuzzerTestOneInput(const uint8_t *data, size_t size)
     unsigned mask = cmd_classify_mask(c, p);
     int ok = (mask & CMD_MASK_OF(plain)) != 0
           && session >= plain
-          && session >= unknown;
+          && session >= unknown
+          && (!(mask & CMD_MASK_SECRETS) ||
+              (plain >= CMD_SENSITIVE && !(mask & CMD_MASK_OF(CMD_READ))));
     free(c);
     if (!ok) abort();
     return 0;

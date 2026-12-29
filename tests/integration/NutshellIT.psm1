@@ -1197,7 +1197,7 @@ function Set-NutshellTerminalFocus {
 
 function Get-NutshellAiPolicy {
     <# The displayed session's policy as the AI panel holds it:
-       @{ Allowed = "Read"|"Unknown"|"Write"|"Critical"; Auto = $true|$false }.
+       @{ Allowed = "Read"|"Sensitive"|"Write"|"Critical"; Auto = $true|$false }.
        Sends WM_AI_GET_POLICY (WM_USER + 104), answered with
        cmd_policy_status_word(): bits 0-7 the level, bit 8 Auto-approve. Sent
        messages are answered inside a modal loop too, so this works while the
@@ -1210,7 +1210,7 @@ function Get-NutshellAiPolicy {
         [IntPtr]::Zero, [IntPtr]::Zero, 0x0002, 2000, [ref]$res)   # SMTO_ABORTIFHUNG
     if ($ok -eq [IntPtr]::Zero) { throw "the AI panel did not answer WM_AI_GET_POLICY within 2 s" }
     $word = $res.ToInt64()
-    $names = @("Read", "Unknown", "Write", "Critical")
+    $names = @("Read", "Sensitive", "Write", "Critical")
     return @{ Allowed = $names[[int]($word -band 0xFF)]; Auto = (($word -band 0x100) -ne 0) }
 }
 
@@ -1218,7 +1218,7 @@ function Set-NutshellAiPolicy {
     <# Put the displayed session's policy on a named level, with Auto-approve
        on or off (docs/superpowers/specs/2026-10-18-ai-auto-approve-button-design.md).
 
-       -Allowed  the level: Read | Unknown | Write | Critical. Commands above it
+       -Allowed  the level: Read | Sensitive | Write | Critical. Commands above it
                  are blocked and show as held.
        -Auto     Auto-approve on: commands up to -Allowed run without asking.
                  Absent means off -- the call is absolute.
@@ -1235,12 +1235,12 @@ function Set-NutshellAiPolicy {
        parameter and ids 4040-4044 were retired in the same change. #>
     param(
         [Parameter(Mandatory)] $Session,
-        [Parameter(Mandatory)] [ValidateSet("Read", "Unknown", "Write", "Critical")] [string] $Allowed,
+        [Parameter(Mandatory)] [ValidateSet("Read", "Sensitive", "Write", "Critical")] [string] $Allowed,
         [switch] $Auto
     )
     $p = Get-NutshellAiPanel -Session $Session
     if ($p -eq [IntPtr]::Zero) { throw "AI Assist panel is not open" }
-    $stop = @{ Read = 0; Unknown = 1; Write = 2; Critical = 3 }
+    $stop = @{ Read = 0; Sensitive = 1; Write = 2; Critical = 3 }
 
     $now = Get-NutshellAiPolicy -Session $Session
     if ($now.Auto -and -not $Auto) {

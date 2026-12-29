@@ -4,7 +4,9 @@
 
 /*
  * cmd_policy -- the AI session's command policy: one four-stop scale
- * (Read / Unknown / Write / Critical) carrying two markers.
+ * (Read / Sensitive / Write / Critical) carrying two markers. Sensitive covers
+ * two kinds of command: those that expose secrets, and those Nutshell cannot
+ * identify (unknown commands).
  *
  *   allowed     the ceiling. A command whose worst category sits above it
  *               is BLOCKED and shows as held on the approval card.
@@ -86,7 +88,7 @@ unsigned cmd_policy_status_word(CmdPolicy p);
  * before the user has seen it (spec 2026-10-18 section 6). */
 CmdPolicy cmd_policy_attended(CmdPolicy p);
 
-/* Ceiling cycle: Read -> Unknown -> Write -> Critical -> Read. NULL-safe. */
+/* Ceiling cycle: Read -> Sensitive -> Write -> Critical -> Read. NULL-safe. */
 void cmd_policy_cycle_allowed(CmdPolicy *p);
 
 /* Unattended cycle: none -> Read -> ... -> allowed -> none. NULL-safe.
@@ -107,23 +109,22 @@ int cmd_policy_blocks(CmdPolicy p, CmdSafetyLevel worst);
  * A set test, not a threshold -- see the spec's section 3 corollary for
  * why it is equivalent to a threshold for today's stops, and why it is
  * still written this way. An empty mask never runs unattended, and neither
- * does any mask carrying CMD_MASK_SENSITIVE (a read of credentials, history,
- * the environment or stored secrets, or a UNC path):
- * it asks at every policy, even Critical
- * with Auto-approve on. The ceiling still blocks it when its category is
- * above `allowed`. */
+ * does one carrying CMD_MASK_ASKS (a UNC path), at every policy, even
+ * Critical with Auto-approve on. CMD_MASK_SECRETS is ignored: a command that
+ * exposes secrets is at least CMD_SENSITIVE, and its level decides (maintainer,
+ * 2026-12-29). */
 int cmd_policy_runs_unattended(CmdPolicy p, unsigned safety_mask);
 
-/* Stable config token for a stop: "none" (POLICY_NONE), "read", "unknown",
- * "write", "critical". Out of range returns "none". */
+/* Stable config token for a stop: "none" (POLICY_NONE), "read",
+ * "sensitive", "write", "critical". Out of range returns "none". */
 const char *cmd_policy_stop_name(int stop);
 
-/* UI label for a stop: "Nothing" (POLICY_NONE), "Read", "Unknown",
+/* UI label for a stop: "Nothing" (POLICY_NONE), "Read", "Sensitive",
  * "Write", "Critical". Out of range returns "Nothing". */
 const char *cmd_policy_stop_label(int stop);
 
 /* One-letter label for a stop on the compact pill (a narrow AI panel):
- * "R", "U", "W", "C". Out of range, POLICY_NONE included, returns "". */
+ * "R", "S", "W", "C". Out of range, POLICY_NONE included, returns "". */
 const char *cmd_policy_stop_short(int stop);
 
 /* The Auto-approve button's label: "Auto-approve", or "Auto" when
@@ -138,7 +139,7 @@ const char *cmd_policy_auto_label(int compact);
  * Auto-approve on), in the AI panel and on Save in Settings. */
 #define CMD_POLICY_CONFIRM_TEXT \
     "Run every command the assistant proposes, including ones that can " \
-    "destroy data, without asking?"
+    "destroy data or read your passwords and keys, without asking?"
 
 /* Tooltip for the cell of `level` (0..3): what the level covers and what
  * a click does. `compact` prefixes the letter ("R = Read: ..."); `auto_on`
@@ -153,7 +154,7 @@ int cmd_policy_auto_tip(int on, int allowed, char *buf, size_t cap);
 /* How the AI panel's strip currently looks, so the held-tick sentence can
  * name the key the user will actually see. */
 typedef struct {
-    int compact;   /* the strip shows the short labels R / U / W / C        */
+    int compact;   /* the strip shows the short labels R / S / W / C        */
     int clipped;   /* the strip is in the CLIPPED tier: the level keys are
                       hidden under Auto-approve until the panel is widened  */
     int auto_on;   /* Auto-approve is on                                    */
@@ -163,13 +164,12 @@ typedef struct {
  * proposed command that is not quoted and whose level sits above the allowed
  * level, so it stays unticked-by-policy and will not run. It names the
  * level's key in the AI panel's strip, e.g. "Critical commands aren't allowed
- * yet: click Critical below to allow them." Variants: Unknown reads "Commands
- * of unknown risk aren't allowed yet: ..."; a compact strip names the short
+ * yet: click Critical below to allow them." Variants: a compact strip names the short
  * label ("click C below to allow them"); a clipped strip says "widen this
  * panel and click Critical (C) below", the full label and its letter, with no
  * "to allow them"; Auto-approve on ends the sentence "; they'll then run
  * unasked while Auto-approve is on." in place of its full stop. `view` may be NULL (the
- * plain wording). Only Unknown, Write and Critical can be held: Read,
+ * plain wording). Only Sensitive, Write and Critical can be held: Read,
  * POLICY_NONE and anything out of range give "" and 0. Returns the length in
  * `buf` (snprintf-truncated to `cap`; 0 for NULL or a zero `cap`). */
 int cmd_policy_held_tick_text(int level, const CmdPolicyHeldView *view,
@@ -185,8 +185,10 @@ int cmd_policy_held_tick_text(int level, const CmdPolicyHeldView *view,
  * the pulse is over. */
 double cmd_policy_pulse_glow(unsigned long elapsed_ms);
 
-/* Parse a stop token into *out. Returns 1 on success, 0 for NULL, empty or
- * an unrecognised token (leaving *out untouched). */
+/* Parse a stop token into *out. "unknown", the name of the level Sensitive
+ * before v1.3.57, still reads as "sensitive": a config of that time and a
+ * resumed chat hold it. Returns 1 on success, 0 for NULL, empty or an
+ * unrecognised token (leaving *out untouched). */
 int cmd_policy_stop_from_name(const char *name, int *out);
 
 /* Write the policy as "<allowed>/<unattended>", e.g. "write/read". Returns

@@ -984,56 +984,61 @@ int test_chat_msg_set_quoted(void) {
     TEST_END();
 }
 
-int test_chat_msg_set_reason(void) {
+int test_chat_msg_set_callout(void) {
     TEST_BEGIN();
     ChatMsgList list;
     chat_msg_list_init(&list);
     ChatMsgItem *it = chat_msg_append(&list, CHAT_ITEM_COMMAND, "");
     ASSERT_NOT_NULL(it);
-    /* a fresh command item has no reason */
-    ASSERT_STR_EQ(it->u.cmd.reason, "");
+    /* a fresh command item has no call-out */
+    ASSERT_STR_EQ(it->u.cmd.callout, "");
 
-    chat_msg_set_reason(it, "reads credentials");
-    ASSERT_STR_EQ(it->u.cmd.reason, "reads credentials");
+    chat_msg_set_callout(it, "reads credentials");
+    ASSERT_STR_EQ(it->u.cmd.callout, "reads credentials");
 
-    /* a new reason replaces the old; the empty string and NULL clear it */
-    chat_msg_set_reason(it, "ab");
-    ASSERT_STR_EQ(it->u.cmd.reason, "ab");
-    chat_msg_set_reason(it, "");
-    ASSERT_STR_EQ(it->u.cmd.reason, "");
-    chat_msg_set_reason(it, "reads credentials");
-    chat_msg_set_reason(it, NULL);
-    ASSERT_STR_EQ(it->u.cmd.reason, "");
+    /* the row grows by a line, so it is measured again */
+    it->dirty = 0;
+    chat_msg_set_callout(it, "reads credentials");
+    ASSERT_EQ(it->dirty, 1);
 
-    /* re-setting the command (a reused item) drops a stale reason */
-    chat_msg_set_reason(it, "reads credentials");
+    /* a new one replaces the old; the empty string and NULL clear it */
+    chat_msg_set_callout(it, "ab");
+    ASSERT_STR_EQ(it->u.cmd.callout, "ab");
+    chat_msg_set_callout(it, "");
+    ASSERT_STR_EQ(it->u.cmd.callout, "");
+    chat_msg_set_callout(it, "reads credentials");
+    chat_msg_set_callout(it, NULL);
+    ASSERT_STR_EQ(it->u.cmd.callout, "");
+
+    /* re-setting the command (a reused item) drops a stale call-out */
+    chat_msg_set_callout(it, "reads credentials");
     ASSERT_EQ(chat_msg_set_command(it, "ls", CMD_READ, 0), 0);
-    ASSERT_STR_EQ(it->u.cmd.reason, "");
+    ASSERT_STR_EQ(it->u.cmd.callout, "");
 
-    /* 100 ASCII bytes: cut to CMD_REASON_MAX - 1, NUL-terminated */
-    char longr[101];
-    memset(longr, 'x', 100);
-    longr[100] = '\0';
-    chat_msg_set_reason(it, longr);
-    ASSERT_EQ((int)strlen(it->u.cmd.reason), CMD_REASON_MAX - 1);
-    ASSERT_EQ((int)it->u.cmd.reason[CMD_REASON_MAX - 1], 0);
+    /* 160 ASCII bytes: cut to CMD_CALLOUT_MAX - 1, NUL-terminated */
+    char longr[161];
+    memset(longr, 'x', 160);
+    longr[160] = '\0';
+    chat_msg_set_callout(it, longr);
+    ASSERT_EQ((int)strlen(it->u.cmd.callout), CMD_CALLOUT_MAX - 1);
+    ASSERT_EQ((int)it->u.cmd.callout[CMD_CALLOUT_MAX - 1], 0);
 
     /* a 2-byte character straddling the limit is dropped whole */
-    char mb[101];
-    memset(mb, 'x', CMD_REASON_MAX - 2);       /* 62 bytes */
-    mb[CMD_REASON_MAX - 2] = '\xC3';           /* bytes 62 and 63 */
-    mb[CMD_REASON_MAX - 1] = '\xA9';
-    memset(mb + CMD_REASON_MAX, 'y', 10);
-    mb[CMD_REASON_MAX + 10] = '\0';
-    chat_msg_set_reason(it, mb);
-    ASSERT_EQ((int)strlen(it->u.cmd.reason), CMD_REASON_MAX - 2);
-    ASSERT_EQ((int)(unsigned char)it->u.cmd.reason[CMD_REASON_MAX - 3], 'x');
+    char mb[161];
+    memset(mb, 'x', CMD_CALLOUT_MAX - 2);
+    mb[CMD_CALLOUT_MAX - 2] = '\xC3';           /* the last two bytes */
+    mb[CMD_CALLOUT_MAX - 1] = '\xA9';
+    memset(mb + CMD_CALLOUT_MAX, 'y', 10);
+    mb[CMD_CALLOUT_MAX + 10] = '\0';
+    chat_msg_set_callout(it, mb);
+    ASSERT_EQ((int)strlen(it->u.cmd.callout), CMD_CALLOUT_MAX - 2);
+    ASSERT_EQ((int)(unsigned char)it->u.cmd.callout[CMD_CALLOUT_MAX - 3], 'x');
 
     /* NULL item and non-command items are no-ops */
-    chat_msg_set_reason(NULL, "reads credentials");
+    chat_msg_set_callout(NULL, "reads credentials");
     ChatMsgItem *user = chat_msg_append(&list, CHAT_ITEM_USER, "hi");
     ASSERT_NOT_NULL(user);
-    chat_msg_set_reason(user, "reads credentials");
+    chat_msg_set_callout(user, "reads credentials");
     ASSERT_STR_EQ(user->text, "hi");
     chat_msg_list_clear(&list);
     TEST_END();
@@ -1106,7 +1111,7 @@ int test_chat_msg_apply_ceiling_skips_tool(void) {
 
     /* A tool row: unblocked and undecided, then held and undecided. */
     chat_msg_set_tool(tool, 1);
-    tool->u.cmd.safety = CMD_UNKNOWN;
+    tool->u.cmd.safety = CMD_SENSITIVE;
     tool->u.cmd.blocked = 0;
     tool->u.cmd.approved = -1;
     ChatMsgItem tool_before = *tool;
@@ -2113,20 +2118,20 @@ int test_chat_fold_refresh_marks_changed_group_dirty(void) {
 }
 
 /* The class reason lives in u.cmd.why (popup only); the chip field stays
- * sensitive-only. One cut length, on a UTF-8 boundary, with an ellipsis. */
+ * secrets-only. One cut length, on a UTF-8 boundary, with an ellipsis. */
 int test_chat_msg_class_reason_popup_only(void) {
     TEST_BEGIN();
-    /* A non-sensitive Write entry: chip empty, class reason non-empty, and
+    /* An unmarked Write entry: chip empty, class reason non-empty, and
      * both survive the run log (the replayed row's popup matches the live one). */
     ApprovalQueue q;
     chat_approval_init(&q);
     int idx = chat_approval_add_session(&q, "touch /tmp/x", CMD_PLATFORM_LINUX, 0);
     ASSERT_TRUE(idx >= 0);
     ASSERT_TRUE(q.entries[idx].reason[0] != '\0');
-    ASSERT_EQ((int)(q.entries[idx].safety_mask & CMD_MASK_SENSITIVE), 0);
+    ASSERT_EQ((int)(q.entries[idx].safety_mask & CMD_MASK_SECRETS), 0);
     CmdRunRow row;
     cmd_run_row_from_entry(&q.entries[idx], 0, &row);
-    ASSERT_STR_EQ(row.reason, "");
+    ASSERT_STR_EQ(row.callout, "");
     ASSERT_STR_EQ(row.why, q.entries[idx].reason);
 
     ChatMsgList list;
@@ -2134,11 +2139,11 @@ int test_chat_msg_class_reason_popup_only(void) {
     ChatMsgItem *it = chat_msg_append(&list, CHAT_ITEM_COMMAND, "");
     ASSERT_NOT_NULL(it);
     chat_msg_set_command(it, "touch /tmp/x", CMD_WRITE, 0);
-    chat_msg_set_reason(it, row.reason);
+    chat_msg_set_callout(it, row.callout);
     chat_msg_set_why(it, row.why);
-    ASSERT_STR_EQ(it->u.cmd.reason, "");
+    ASSERT_STR_EQ(it->u.cmd.callout, "");
     ASSERT_STR_EQ(it->u.cmd.why, q.entries[idx].reason);
-    /* a sensitive row keeps its chip */
+    /* a row that exposes secrets keeps its chip */
     /* The batch path (a rebuilt display) gives the same split. */
     {
         CmdBatchSet bs;
@@ -2153,7 +2158,7 @@ int test_chat_msg_class_reason_popup_only(void) {
         ChatMsgItem *bit = bl.head;
         while (bit && bit->type != CHAT_ITEM_COMMAND) bit = bit->next;
         ASSERT_NOT_NULL(bit);
-        ASSERT_STR_EQ(bit->u.cmd.reason, "");
+        ASSERT_STR_EQ(bit->u.cmd.callout, "");
         ASSERT_TRUE(bit->u.cmd.why[0] != '\0');
         ASSERT_STR_EQ(bit->u.cmd.why, b->q.entries[bi].reason);
         chat_msg_list_clear(&bl);
@@ -2162,7 +2167,7 @@ int test_chat_msg_class_reason_popup_only(void) {
     int s = chat_approval_add_session(&q, "cat ~/.ssh/id_rsa", CMD_PLATFORM_LINUX, 0);
     ASSERT_TRUE(s >= 0);
     cmd_run_row_from_entry(&q.entries[s], 0, &row);
-    ASSERT_STR_EQ(row.reason, "reads credentials");
+    ASSERT_STR_EQ(row.callout, "Exposes secrets: reads credentials");
     ASSERT_STR_EQ(row.why, "reads credentials");
     /* set_command clears a stale why */
     chat_msg_set_command(it, "ls", CMD_READ, 0);

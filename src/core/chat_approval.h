@@ -30,7 +30,7 @@ typedef struct {
     unsigned safety_mask;       /* the SET of categories across the command's segments
                                   * (CMD_MASK_OF(level) per segment) -- what the
                                   * unattended gate tests. Not the same information
-                                  * as `safety`: a {CMD_UNKNOWN, CMD_WRITE} pipeline has
+                                  * as `safety`: a {CMD_SENSITIVE, CMD_WRITE} pipeline has
                                   * safety == CMD_WRITE, so a gate that only looked at
                                   * `safety` could not tell it from a plain write. */
     ApprovalStatus status;
@@ -38,10 +38,10 @@ typedef struct {
                                   * block: the row is shown but can never run, so
                                   * it is always APPROVE_BLOCKED and no policy
                                   * change releases it. Zeroed on every add. */
-    char reason[CMD_CLASS_REASON_MAX]; /* the classifier's why: the sensitive
-                                  * phrase ("reads credentials", "opens a network
+    char reason[CMD_CLASS_REASON_MAX]; /* the classifier's why: what the
+                                  * command exposes ("reads credentials", "opens a network
                                   * share: h") when safety_mask has
-                                  * CMD_MASK_SENSITIVE, else the class reason, cut
+                                  * CMD_MASK_SECRETS, else the class reason, cut
                                   * to CMD_CLASS_REASON_MAX with "…". Zeroed on
                                   * every add. */
     char note[CMD_NOTE_MAX];    /* the assistant's explanation for this command
@@ -78,10 +78,10 @@ void chat_approval_init(ApprovalQueue *q);
  *   every category at or below policy.unattended   -> APPROVE_APPROVED
  *   otherwise                                      -> APPROVE_PENDING
  *
- * A sensitive command (CMD_MASK_SENSITIVE: a credential read or a UNC
- * path, in safety_mask) is never
- * APPROVED here, at any policy: it is PENDING, or BLOCKED above the
- * ceiling, and `reason` holds the phrase.
+ * A command that exposes secrets (CMD_MASK_SECRETS in safety_mask, `reason`
+ * holds the phrase) goes by its level like any other; the level is at least
+ * SENSITIVE. One that opens a network share (CMD_MASK_ASKS) is never APPROVED
+ * here, at any policy: it is PENDING, or BLOCKED above the ceiling.
  *
  * The second test is a set test over safety_mask, not a threshold over
  * `safety` -- see cmd_policy_runs_unattended().

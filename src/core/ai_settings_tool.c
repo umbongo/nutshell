@@ -135,7 +135,7 @@ static void add_type(Buf *b, const AiSettingEntry *e, const AiSettingsSnapshot *
         buf_add(b, "the name of a saved session");
         break;
     case AIS_T_POLICY:
-        buf_add(b, "object {\"level\": \"read\"|\"unknown\"|\"write\"|\"critical\", "
+        buf_add(b, "object {\"level\": \"read\"|\"sensitive\"|\"write\"|\"critical\", "
                    "\"auto_approve\": true|false}, either member optional");
         break;
     case AIS_T_MODEL: {

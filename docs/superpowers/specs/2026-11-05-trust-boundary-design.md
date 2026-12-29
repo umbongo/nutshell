@@ -1,5 +1,7 @@
 # PR: trust boundary — design
 
+*The command level called Unknown here is called Sensitive since v1.3.57. `CMD_MASK_SENSITIVE` is now `CMD_MASK_SECRETS`.*
+
 Date: 2026-11-05. Decisions 1-19: the maintainer's session, 2026-11-04/05;
 decisions 20-23 and *(round 1)*/*(round 2)* points: the accepted critiques
 (last sections); *(author)*: this spec's own, where the survey found a gap.
@@ -34,7 +36,7 @@ Nutshell treats text the user never wrote as if the user had written it:
 4. *(round 1)* Best effort: a command the classifier recognises as a
    sensitive read (credentials, secrets, the environment, shell history;
    decision 10) never runs without a card, at any policy, and its row says
-   why. A read the rules do not recognise is not covered.
+   why. *(Superseded 2026-12-29: see the note at decision 9.)* A read the rules do not recognise is not covered.
 5. One table test pins the review's probes and the classifier fixes.
 6. SAFE tools (`web_search`, `read_debug_log`) behave as today. `web_fetch`
    runs without a click only while Auto-approve is on at Unknown or above
@@ -222,6 +224,13 @@ comment) lose `terminal_text`: `tests/test_ai_prompt.c` 14,
 **8.** Out of scope: the live before/after check (see Non-goals).
 
 ### AI-3: sensitive reads and classifier fixes
+
+*(Superseded in part, 2026-12-29.)* The maintainer ruled that Auto-approve
+covers these commands too. A sensitive command is at least Unknown and goes by
+its level; the flag is only the row's "Exposes secrets" line. Opening a UNC
+share still always asks. The ruling, quoted, is in section 11 of
+`2026-12-21-network-cli-classification.md`. Decisions 9 and 10 below are the
+record of what was built first; the patterns of decision 10 stand.
 
 **9. A sensitive flag beside the class.** `CMD_MASK_SENSITIVE (1u << 4)` in
 `cmd_classify.h`, never in `cmd_policy_unattended_mask()`, so the row lands

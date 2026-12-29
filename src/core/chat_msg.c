@@ -51,7 +51,7 @@ ChatMsgItem *chat_msg_append(ChatMsgList *list, ChatItemType type, const char *t
     } else if (type == CHAT_ITEM_COMMAND) {
         item->u.cmd.command = NULL;
         item->u.cmd.note = NULL;
-        item->u.cmd.reason[0] = '\0';
+        item->u.cmd.callout[0] = '\0';
         item->u.cmd.why[0] = '\0';
         item->u.cmd.safety = CMD_READ;
         item->u.cmd.approved = -1;
@@ -172,7 +172,7 @@ int chat_msg_set_command(ChatMsgItem *item, const char *command,
         free(item->u.cmd.command);
     }
     item->u.cmd.command = new_cmd;
-    item->u.cmd.reason[0] = '\0';    /* a reused item keeps no stale reason */
+    item->u.cmd.callout[0] = '\0';   /* a reused item keeps no stale call-out */
     item->u.cmd.why[0] = '\0';
     item->u.cmd.safety = safety;
     item->u.cmd.approved = -1;
@@ -260,10 +260,11 @@ int chat_card_run_label(int settings, int checked, char *buf, size_t cap)
     return w;
 }
 
-void chat_msg_set_reason(ChatMsgItem *item, const char *reason)
+void chat_msg_set_callout(ChatMsgItem *item, const char *callout)
 {
     if (!item || item->type != CHAT_ITEM_COMMAND) return;
-    utf8_cut_copy(item->u.cmd.reason, sizeof(item->u.cmd.reason), reason, 0);
+    utf8_cut_copy(item->u.cmd.callout, sizeof(item->u.cmd.callout), callout, 0);
+    item->dirty = 1;
 }
 
 void chat_msg_set_why(ChatMsgItem *item, const char *why)
@@ -763,7 +764,9 @@ void chat_msg_append_batch_items(ChatMsgList *list, const CmdBatch *batch)
         chat_msg_set_command(item, e->command, e->safety,
                              e->status == APPROVE_BLOCKED);
         chat_msg_set_quoted(item, e->quoted);
-        chat_msg_set_reason(item, (e->safety_mask & CMD_MASK_SENSITIVE) ? e->reason : "");
+        char callout[CMD_CALLOUT_MAX];
+        cmd_callout_text(e->safety_mask, e->reason, callout, sizeof(callout));
+        chat_msg_set_callout(item, callout);
         chat_msg_set_why(item, e->reason);
         chat_msg_set_batch(item, batch->id);
         chat_msg_set_note(item, e->note);

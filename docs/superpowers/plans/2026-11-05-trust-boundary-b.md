@@ -1,5 +1,7 @@
 # Trust Boundary B (Tool Gate) Implementation Plan
 
+*The command level called Unknown here is called Sensitive since v1.3.57. `CMD_MASK_SENSITIVE` is now `CMD_MASK_SECRETS`.*
+
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
 **Goal:** Ship PR B, "tool gate": a tool call that is not SAFE (today `web_fetch`) runs without a click only while Auto-approve is on at Unknown or above and the tool-round cap is not reached; otherwise it becomes a one-row card the stream thread waits on, released by Run, Deny, Stop, Retry, tab close, panel close or a 10-minute expiry.
