@@ -18,6 +18,8 @@ static const NetRule fortios_rules[] = {
     /* execute */
     { "execute ...", CMD_WRITE, 0, "execute command" },
     { "execute {ping|traceroute|telnet|ssh|time} ...", CMD_READ, 0, NULL },
+    /* alone it shows the time, with one it sets the clock */
+    { "execute time * ...", CMD_WRITE, 0, "execute time: sets the clock" },
     { "execute {factoryreset|factoryreset2|erase-disk|formatlogdisk|reboot|shutdown"
       "|disconnect-admin-session} ...",
       CMD_CRITICAL, 0, "execute {2}" },
@@ -36,6 +38,10 @@ static const NetRule fortios_rules[] = {
     /* diagnose */
     { "diagnose ...", CMD_WRITE, 0, "diagnose command" },
     { "diagnose debug ...", CMD_READ, 0, NULL },
+    { "diagnose debug {crashlog|config-error-log} ... clear ...", CMD_WRITE, 0,
+      "diagnose debug {3} clear: empties a log" },
+    { "diagnose debug authd ... clear-logons ...", CMD_WRITE, 0,
+      "diagnose debug authd: logs users off" },
     { "diagnose sniffer ... packet ...", CMD_READ, 0, NULL },
     { "diagnose sys ...", CMD_WRITE, 0, "diagnose sys" },
     { "diagnose sys ... top ...", CMD_READ, NR_FIRST, NULL },

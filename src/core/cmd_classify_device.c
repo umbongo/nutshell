@@ -22,6 +22,16 @@ static int tok_abbrev_ci(const char *tok, size_t tlen, const char *word, size_t 
     return tlen >= minlen && tlen <= strlen(word) && ci_memcmp(tok, word, tlen) == 0;
 }
 
+/* 1 when a word after p is `lit` or an abbreviation of it of min_len or more. */
+static int seg_has_abbrev_ci(const char *p, const char *lit, size_t min_len)
+{
+    const char *ts;
+    size_t tl;
+    while (next_token(&p, &ts, &tl))
+        if (tok_abbrev_ci(ts, tl, lit, min_len)) return 1;
+    return 0;
+}
+
 /* "configure terminal" by any abbreviation: a prefix of "configure" of 4+
  * characters, then a prefix of "terminal". `rest` points just past the first
  * token. Enters configuration mode, so it is a WRITE. */
@@ -367,8 +377,12 @@ CmdSafetyLevel classify_junos_segment(const char *seg, size_t seg_len,
         const char *p2 = p;
         if (next_token(&p2, &tok2_start, &tok2_len) &&
             (tok_eq_ci(tok2_start, tok2_len, "traffic") ||
-             tok_eq_ci(tok2_start, tok2_len, "interface")))
-            return CMD_READ;
+             tok_eq_ci(tok2_start, tok2_len, "interface"))) {
+            if (!seg_has_abbrev_ci(p2, "write-file", 1)) return CMD_READ;
+            if (reason_buf && reason_buf_size > 0)
+                snprintf(reason_buf, reason_buf_size, "monitor traffic write-file: writes a capture file");
+            return CMD_WRITE;
+        }
     }
     /* file show / file list / file compare (safe); file copy / file
      * archive (write); file delete (critical) */
@@ -615,6 +629,12 @@ CmdSafetyLevel classify_vyos_segment(const char *seg, size_t seg_len,
     if (!next_token(&p, &tok1_start, &tok1_len))
         return CMD_READ;
 
+    if (tok_eq_ci(tok1_start, tok1_len, "monitor") && seg_has_abbrev_ci(p, "save", 2)) {
+        if (reason_buf && reason_buf_size > 0)
+            snprintf(reason_buf, reason_buf_size, "monitor traffic save: writes a capture file");
+        return CMD_WRITE;
+    }
+
     /* --- Safe commands --- */
     if (tok_prefix_ci(tok1_start, tok1_len, "show") ||
         tok_eq_ci(tok1_start, tok1_len, "compare") ||
@@ -789,6 +809,14 @@ CmdSafetyLevel classify_mikrotik_segment(const char *seg, size_t seg_len,
         seg_has_token_ci(seg, seg_len, "save")) {
         if (reason_buf && reason_buf_size > 0)
             snprintf(reason_buf, reason_buf_size, "backup save");
+        return CMD_WRITE;
+    }
+
+    /* "export file=x" and "print file=x" write to a file */
+    for (const char *scan = seg; next_token(&scan, &ts, &tl);) {
+        if (!tok_prefix_ci(ts, tl, "file=")) continue;
+        if (reason_buf && reason_buf_size > 0)
+            snprintf(reason_buf, reason_buf_size, "file=: writes to a file on the router");
         return CMD_WRITE;
     }
 
@@ -1033,12 +1061,25 @@ static const char *const asa_filter_read[] = {
     "begin", "count", "exclude", "format", "grep", "include", "section", NULL
 };
 static const char *const nxos_filter_read[] = {
-    "begin", "count", "cut", "diff", "egrep", "exclude", "grep", "head", "human",
+    "begin", "count", "cut", "diff", "egrep", "end", "exclude", "grep", "head", "human",
     "include", "json", "json-pretty", "last", "less", "no-more", "section", "sed",
-    "sort", "tr", "uniq", "wc", "xml", NULL
+    "sort", "tr", "uniq", "wc", "xml", "xmlin", "xmlout", NULL
 };
+/* sscp copies the output to another host */
 static const char *const nxos_filter_write[] = {
-    "append", "email", "redirect", "save", "tee", NULL
+    "append", "email", "redirect", "save", "sscp", "tee", NULL
+};
+/* The NX-OS filters that are Linux programs with all their options. grep and
+ * egrep are too, but no option of theirs does more than read, and a '>' in
+ * their pattern is no redirection. */
+static const char *const nxos_programs[] = {
+    "awk", "cut", "diff", "head", "less", "sed", "sort", "tr", "uniq", "wc", NULL
+};
+/* Not the names of programs: VyOS runs those with bash. The last line is not
+ * VyOS's either, but bash has nothing to run for it. */
+static const char *const vyos_filter_read[] = {
+    "commands", "count", "json", "match", "more", "no-match", "no-more", "strip-private",
+    "begin", "display", "except", "exclude", "hold", "include", "refresh", "resolve", "section", "trim", NULL
 };
 static const char *const junos_filter_read[] = {
     "compare", "count", "display", "except", "find", "hold", "last", "match",
@@ -1060,6 +1101,7 @@ static FilterWords device_filter_words(CmdPlatform platform)
     case CMD_PLATFORM_CISCO_ASA:  fw.read = asa_filter_read; break;
     case CMD_PLATFORM_CISCO_NXOS: fw.read = nxos_filter_read; fw.write = nxos_filter_write; break;
     case CMD_PLATFORM_JUNOS:      fw.read = junos_filter_read; break;
+    case CMD_PLATFORM_VYOS:       fw.read = vyos_filter_read; break;
     default:                      fw.read = generic_filter_read; break;
     }
     return fw;
@@ -1086,6 +1128,70 @@ static int filter_word_writes(CmdPlatform platform, const char *w, size_t wl)
     if (word_in_list_ci(w, wl, fw.write)) return 1;
     if (word_in_list_ci(w, wl, fw.read)) return 0;
     return word_prefix_of_any_ci(w, wl, fw.write) && !word_prefix_of_any_ci(w, wl, fw.read);
+}
+
+/* The program a pipe feeds on NX-OS and VyOS, by the Linux rules: "| sort -o
+ * /bootflash/x" writes and "| awk '...'" can run anything. A display filter is
+ * Read, and vsh takes commands of the device itself. */
+static CmdSafetyLevel device_pipe_program(CmdPlatform platform, const char *seg, const char *p,
+                                          const char *end, char *why, size_t cap)
+{
+    if (platform != CMD_PLATFORM_CISCO_NXOS && platform != CMD_PLATFORM_VYOS) return CMD_READ;
+    const char *ts, *look = p;
+    size_t tl;
+    if (!next_token_to(&look, end, &ts, &tl)) return CMD_READ;
+    char name[COMMAND_NAME];
+    size_t n = command_word_name(ts, tl, tok_mode == QMODE_POSIX, name);
+    int nxos = platform == CMD_PLATFORM_CISCO_NXOS;
+    if (nxos && n > 0 && (tok_abbrev_ci(name, n, "vsh", 1) || tok_prefix_ci(name, n, "vsh"))) {
+        snprintf(why, cap, "pipe to vsh: runs commands on the device");
+        return CMD_CRITICAL;
+    }
+    if (tok_eq_ci(name, n, "grep") || tok_eq_ci(name, n, "egrep")) return CMD_READ;
+    if (word_in_list_ci(name, n, nxos ? nxos_filter_write : filter_write_common)) return CMD_READ;
+
+    /* where the program's arguments end */
+    QuoteScan qs;
+    quote_scan_init(&qs, tok_mode);
+    const char *stop = look;
+    while (stop < end) {
+        const char *here = stop;
+        if (quote_step(&qs, &stop, end) && *here == '|') { stop = here; break; }
+    }
+    const char *full = NULL;
+    if (nxos) {
+        for (int i = 0; nxos_programs[i] && !full; i++)
+            if (tok_abbrev_ci(name, n, nxos_programs[i], 1)) full = nxos_programs[i];
+        if (!full || !tok_eq_ci(name, n, full)) {
+            /* a filter, or a short form that could be one */
+            static const char *const filters[] = {
+                "begin", "count", "end", "exclude", "human", "include", "json", "json-pretty", "last",
+                "no-more", "section", "xml", "xmlin", "xmlout", "append", "email", "redirect", "save",
+                /* other vendors', an error there */
+                "compare", "details", "display", "except", "find", "format", "hold", "match", "more",
+                "refresh", "request", "resolve", "trim", NULL
+            };
+            if (word_prefix_of_any_ci(name, n, filters)) return CMD_READ;
+            /* "| include ^interface|shutdown": the '|' of a pattern has no
+             * blank before it */
+            if (!full && p - seg > 1 && p[-1] == '|' && p[-2] != ' ' && p[-2] != '\t') return CMD_READ;
+        }
+    } else if (n > 2 && word_prefix_of_any_ci(name, n, vyos_filter_read)) {
+        return CMD_READ;
+    }
+    size_t rest = (size_t)(stop - look), fl = full ? strlen(full) : 0;
+    char *line = xmalloc(fl + (size_t)(stop - ts) + 1);
+    if (full) {
+        memcpy(line, full, fl);
+        memcpy(line + fl, look, rest);
+    } else {
+        rest = (size_t)(stop - ts);
+        memcpy(line, ts, rest);
+    }
+    line[fl + rest] = '\0';
+    CmdSafetyLevel level = classify_linux_segment(line, fl + rest, why, cap);
+    free(line);
+    return level;
 }
 
 /* An output redirect ("show run > bootflash:x", "show run >> flash:y") is
@@ -1236,6 +1342,13 @@ static CmdSafetyLevel device_shell_floor_mode(const char *seg, size_t seg_len,
                          "pipe target runs a shell or interpreter");
         }
         if (pipe_level < CMD_WRITE) {
+            char why[256] = "";
+            CmdSafetyLevel program = device_pipe_program(platform, seg, tgt_start, end, why, sizeof why);
+            if (program > floor) {
+                floor = program;
+                if (reason_buf && reason_buf_size > 0)
+                    snprintf(reason_buf, reason_buf_size, "%s", why[0] ? why : "pipe to a program");
+            }
             const char *tp = tgt_start;
             const char *ts;
             size_t tl;

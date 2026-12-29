@@ -324,3 +324,49 @@ int test_cmd_classify_holes_read_options(void) {
     ASSERT_EQ(off(reads, COUNT(reads), UNK, CMD_READ), 0);
     TEST_END();
 }
+
+/* The NX-OS and VyOS pipes run real programs, and some display commands of the
+ * other devices have a form that writes. */
+int test_cmd_classify_holes_devices(void) {
+    TEST_BEGIN();
+    static const struct { CmdPlatform p; const char *cmd; CmdSafetyLevel want; } rows[] = {
+#define NX CMD_PLATFORM_CISCO_NXOS
+        { NX, "show clock | vsh -c reload", CMD_CRITICAL }, { NX, "show clock | vsh", CMD_CRITICAL },
+        { NX, "show clock | \"vsh\" -c reload", CMD_CRITICAL }, { NX, "show clock | no-more | vsh -c reload", CMD_CRITICAL },
+        { NX, "show clock | nice -n 5 bash", CMD_CRITICAL },
+        { NX, "show clock | sed -n 1w/bootflash/x", CMD_WRITE }, { NX, "show clock | sort -o /bootflash/x", CMD_WRITE },
+        { NX, "show clock | awk 'BEGIN{system(\"reload\")}'", CMD_WRITE }, { NX, "show clock | uniq - /bootflash/x", CMD_WRITE },
+        { NX, "show clock | sscp x h", CMD_WRITE }, { NX, "show clock | redirect bootflash:x", CMD_WRITE },
+        { NX, "show clock | sed 's/a/b/e'", CMD_SENSITIVE }, { NX, "show clock | frobnicate", CMD_SENSITIVE },
+        { NX, "show clock | sort", CMD_READ }, { NX, "show int | include Eth", CMD_READ }, { NX, "show int | inc Eth", CMD_READ },
+        { NX, "show int | i Eth", CMD_READ }, { NX, "show int | sec Eth", CMD_READ }, { NX, "show int | begin Eth | no-more", CMD_READ },
+        { NX, "show int | grep prev 2 Eth", CMD_READ }, { NX, "show ip bgp | grep *>i", CMD_READ },
+        { NX, "show int | egrep 'a|b'", CMD_READ }, { NX, "show int | cut -d ' ' -f 1", CMD_READ },
+        { NX, "show int | sed 's/a/b/'", CMD_READ }, { NX, "show int | json-pretty", CMD_READ }, { NX, "show int | xml", CMD_READ },
+        { NX, "show int | head lines 5", CMD_READ }, { NX, "show int | last 5", CMD_READ }, { NX, "show int | wc lines", CMD_READ },
+        { NX, "show int | count", CMD_READ }, { NX, "show int | exclude down | exclude up", CMD_READ },
+#undef NX
+#define VY CMD_PLATFORM_VYOS
+        { VY, "show log | sort -o /tmp/x", CMD_WRITE }, { VY, "show log | sed -n 1w/tmp/x", CMD_WRITE },
+        { VY, "show log | frobnicate", CMD_SENSITIVE }, { VY, "show log | find / -delete", CMD_CRITICAL },
+        { VY, "show log | grep x | tail -5", CMD_READ }, { VY, "show log | match x", CMD_READ },
+        { VY, "show log | no-more", CMD_READ }, { VY, "show log | head -5", CMD_READ },
+        { VY, "monitor traffic interface eth0 save /tmp/x", CMD_WRITE }, { VY, "monitor traffic interface eth0", CMD_READ },
+#undef VY
+        { CMD_PLATFORM_JUNOS, "monitor traffic interface ge-0/0/0 write-file x", CMD_WRITE },
+        { CMD_PLATFORM_JUNOS, "monitor traffic wri x", CMD_WRITE }, { CMD_PLATFORM_JUNOS, "monitor traffic", CMD_READ },
+        { CMD_PLATFORM_JUNOS, "monitor traffic interface ge-0/0/0 no-resolve", CMD_READ },
+        { CMD_PLATFORM_JUNOS, "monitor interface ge-0/0/0", CMD_READ },
+        { CMD_PLATFORM_FORTIOS, "execute time 10:00:00", CMD_WRITE }, { CMD_PLATFORM_FORTIOS, "execute time", CMD_READ },
+        { CMD_PLATFORM_FORTIOS, "execute ping 1.1.1.1", CMD_READ },
+        { CMD_PLATFORM_FORTIOS, "diagnose debug crashlog clear", CMD_WRITE },
+        { CMD_PLATFORM_FORTIOS, "diagnose debug crashlog read", CMD_READ },
+        { CMD_PLATFORM_FORTIOS, "diagnose debug flow filter clear", CMD_READ },
+        { CMD_PLATFORM_MIKROTIK, "/ip address print file=x", CMD_WRITE },
+        { CMD_PLATFORM_MIKROTIK, "/ip address print", CMD_READ }, { CMD_PLATFORM_MIKROTIK, "/file print", CMD_READ },
+    };
+    int bad = 0;
+    for (size_t i = 0; i < COUNT(rows); i++) bad += off(&rows[i].cmd, 1, rows[i].p, rows[i].want);
+    ASSERT_EQ(bad, 0);
+    TEST_END();
+}
