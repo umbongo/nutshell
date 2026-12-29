@@ -196,6 +196,7 @@ const char *sens_opaque_path_phrase(const char *w, size_t n);
 void sens_scan_extglob(const char *s, size_t n);
 int sens_line_can_hand_on(const char *s, size_t n);
 void sens_scan_text(const char *seg, size_t n);
+int sens_text_names_file(const char *seg, size_t n);
 
 /* ----- cmd_classify_sens_expand.c: what a shell makes of a word: ANSI-C text, braces, extglob, expansions ----- */
 
@@ -250,9 +251,10 @@ int sens_can_send(const char *word, size_t len);
 int sens_sends_only_given(int sends);
 int sens_text_has_secret(const char *s, size_t n);
 
-/* ----- cmd_classify_sens_flow.c: a sender that is not the first word of its segment ----- */
+/* ----- cmd_classify_sens_flow.c: a sender further into the line, and a secret file read into a variable ----- */
 
 #define SENS_SENDS "sends a secret to another host"
+#define SENS_LOADS "loads a secret file into a variable"
 
 typedef struct {
     const char *line;      /* the whole line, the outer one for a substitution */
@@ -260,7 +262,10 @@ typedef struct {
     size_t n;              /* ... and its length */
     int read_before;       /* an earlier part of the line may have read a secret */
     int piped_secret;      /* a secret comes in through a pipe */
+    int piped;             /* the segment reads a pipe, from the command ... */
+    const char *pipeline;  /* ... that starts here; NULL when an outer line has it */
     int *open_groups;      /* "{", "(", then and do not closed yet, kept from segment to segment */
+    int *loading;          /* a FLOW_VALUE_*: an assignment's value goes on in the next one */
 } SensSegment;
 
 void sens_flow_reset(void);

@@ -139,8 +139,13 @@ int sens_name_is_secret_path(const char *n, size_t len)
  * is then not a read of the secret. */
 static _Thread_local int sens_path_names_only = 0;
 
+/* Set while sens_text_names_file() looks for a secret file: a variable that
+ * holds a secret is not one. */
+static _Thread_local int sens_files_only = 0;
+
 static int sens_var_is_secret(const char *n, size_t len)
 {
+    if (sens_files_only) return sens_name_is_secret_path(n, len);
     return sens_name_is_secret(n, len) || (!sens_path_names_only && sens_name_is_secret_path(n, len));
 }
 
@@ -804,23 +809,17 @@ static int sens_seg_names_paths_only(const char *seg, size_t n)
     return 0;
 }
 
-/* Scans one segment's text for secret paths and variables. Leaf function:
- * it never recurses, so its buffer does not count against the classifier's
- * recursion depth. Allocation failure fails closed. */
-__attribute__((noinline)) void sens_scan_text(const char *seg, size_t n)
+/* The first secrets phrase in seg[0..n), in every reading of its quotes and
+ * escapes. Leaf function: it never recurses, so its buffer does not count
+ * against the classifier's recursion depth. Allocation failure fails closed. */
+__attribute__((noinline)) static const char *sens_text_phrase(const char *seg, size_t n)
 {
-    sens_scan_unc(seg, n);
-    /* Inside a command substitution the text is a piece of a segment whose
-     * readings were scanned already (word for word the same words): read
-     * once, not once per nesting level. */
-    if (sens_in_subst || sens_phrase[0]) return;
     char stack_buf[512];
     char *buf = stack_buf;
     if (n + 1 > sizeof stack_buf) {
         buf = (char *)malloc(n + 1);
-        if (!buf) { sens_note(SENS_CRED); return; }
+        if (!buf) return SENS_CRED;
     }
-    sens_path_names_only = sens_seg_names_paths_only(seg, n);
     int has_bs = memchr(seg, '\\', n) != NULL;
     int has_bt = memchr(seg, '`', n) != NULL;
     int has_ansi = 0;
@@ -851,7 +850,29 @@ __attribute__((noinline)) void sens_scan_text(const char *seg, size_t n)
         m = sens_normalise(seg, n, buf, 0, 1, 0);
         ph = sens_scan_reading(buf, m);
     }
+    if (buf != stack_buf) free(buf);
+    return ph;
+}
+
+/* Scans one segment's text for secret paths and variables. */
+void sens_scan_text(const char *seg, size_t n)
+{
+    sens_scan_unc(seg, n);
+    /* Inside a command substitution the text is a piece of a segment whose
+     * readings were scanned already (word for word the same words): read
+     * once, not once per nesting level. */
+    if (sens_in_subst || sens_phrase[0]) return;
+    sens_path_names_only = sens_seg_names_paths_only(seg, n);
+    const char *ph = sens_text_phrase(seg, n);
     sens_path_names_only = 0;
     if (ph) sens_note(ph);
-    if (buf != stack_buf) free(buf);
+}
+
+/* 1 when the text names a secret file. */
+int sens_text_names_file(const char *seg, size_t n)
+{
+    sens_files_only = 1;
+    const char *ph = sens_text_phrase(seg, n);
+    sens_files_only = 0;
+    return ph != NULL;
 }

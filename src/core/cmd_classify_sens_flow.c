@@ -1,11 +1,13 @@
-/* src/core/cmd_classify_sens_flow.c -- Where a secret goes when the command
- * that sends it is not the first word of its segment: "$r = irm ...", "f() {
- * curl ...; }", "x) curl ...", "cmd /c curl ...".
+/* src/core/cmd_classify_sens_flow.c -- Where a secret goes: to another host by
+ * a command that is not the first word of its segment ("$r = irm ...", "f() {
+ * curl ...; }", "x) curl ...", "cmd /c curl ..."), or from its file into a
+ * variable, which the next command can send without naming a secret.
  *
  * The rules of a segment judge its first command (sens_send_rule() and
  * sens_send_reaches() in cmd_classify_sens_cmds.c), and by what reaches it.
  * This walk looks at every other word in command position and asks less: when
- * the line shows a secret anywhere, a sender there makes it a WRITE. It notes
+ * the line shows a secret anywhere, a sender there makes it a WRITE, and so does
+ * a secret file read into a variable ("read T < .env", "$x = gc .env"). It notes
  * what it finds, classify_mask_top() acts on it, and a line with no secret is
  * never changed. Best effort: a command built at run time is not seen. */
 #include "cmd_classify_internal.h"
@@ -15,7 +17,10 @@
 #include <stdlib.h>
 #include <stdint.h>
 
-#define FLOW_SEND 1u   /* a sender in command position */
+#define FLOW_SEND 1u     /* a sender in command position */
+#define FLOW_LOAD 2u     /* a secret file read into a variable */
+#define FLOW_READER 4u   /* read, mapfile: takes its input into a variable */
+#define FLOW_FED 8u      /* a secret file on the input of some command */
 
 static _Thread_local unsigned flow_found = 0;
 
@@ -25,11 +30,17 @@ static _Thread_local unsigned flow_found = 0;
 typedef struct { uintptr_t at[FLOW_JUDGED_MAX]; int n; } FlowMarks;
 static _Thread_local FlowMarks flow_judged, flow_read;
 
+static _Thread_local size_t flow_bytes = 0;   /* read so far, see flow_settled() */
+
 #define FLOW_NAME 64
 #define FLOW_DEPTH 3        /* quoted command lines inside each other */
 #define FLOW_WORDS 256      /* words looked up in one segment; past it, a sender */
 
-void sens_flow_reset(void) { flow_found = 0; }
+void sens_flow_reset(void)
+{
+    flow_found = 0;
+    flow_bytes = 0;
+}
 
 void sens_flow_segment_begin(void) { flow_judged.n = flow_read.n = 0; }
 
@@ -56,6 +67,8 @@ static int flow_marked(const FlowMarks *m, const char *ts, size_t tl)
 const char *sens_flow_reason(void)
 {
     if (flow_found & FLOW_SEND) return SENS_SENDS;
+    if ((flow_found & FLOW_LOAD) || (flow_found & (FLOW_READER | FLOW_FED)) == (FLOW_READER | FLOW_FED))
+        return SENS_LOADS;
     return NULL;
 }
 
@@ -291,6 +304,226 @@ static size_t flow_assign(const char *ts, size_t tl, int *open)
     return 0;
 }
 
+/* ----- A secret file read into a variable ----- */
+
+/* The value of an assignment goes on after the end of the segment: down the
+ * pipeline ("$x = '.env' | gc"), in the next command ("$x = & gc .env"), or to
+ * the end of an open bracket. */
+#define FLOW_VALUE_PIPE 1
+#define FLOW_VALUE_NEXT 2
+#define FLOW_VALUE_OPEN 3
+
+/* A bound on the bytes read for one command. The same text can be read once per
+ * assignment or per pipe; a line built to make that slow is not read to its
+ * end, and counts as one that loads a file. */
+#define FLOW_READ_LIMIT (8u * 1024u * 1024u)
+#define FLOW_NAMES_COST 8u     /* a look for file names costs more than a look for a word */
+
+/* 1 when there is nothing left to find out, or no budget left to do it. */
+static int flow_settled(const char *s, const char *end, size_t cost)
+{
+    if (flow_found & (FLOW_SEND | FLOW_LOAD)) return 1;
+    if (s < end) flow_bytes += (size_t)(end - s) * cost;
+    if (flow_bytes > FLOW_READ_LIMIT) flow_found |= FLOW_LOAD;
+    return (flow_found & FLOW_LOAD) != 0;
+}
+
+static int flow_names_file(const char *s, const char *end)
+{
+    if (s >= end || !sens_phrase[0]) return 0;
+    return flow_settled(s, end, FLOW_NAMES_COST) || sens_text_names_file(s, (size_t)(end - s));
+}
+
+/* Where the value that starts at s ends: at the end of its line, unless a
+ * bracket or an operator carries it over. */
+static const char *flow_value_end(const char *s, const char *end)
+{
+    int open = 0;
+    char last = '=';
+    for (const char *p = s; p < end; p++) {
+        if (*p == '(' || *p == '{') open++;
+        else if (*p == ')' || *p == '}') open--;
+        else if (*p == '\n' && open <= 0 && !strchr("=|,`\\+", last)) return p;
+        if (!strchr(" \t\r\n", *p)) last = *p;
+    }
+    return end;
+}
+
+/* 1 when what is piped into the segment comes from a command that names a
+ * secret file. */
+static int flow_piped_file(const Flow *f)
+{
+    if (!f->g->piped || !sens_phrase[0]) return 0;
+    if (!f->g->pipeline)       /* piped into the line this one stands in */
+        return f->g->piped_secret && (strcmp(sens_phrase, SENS_CRED) == 0 || strcmp(sens_phrase, SENS_HIST) == 0);
+    return flow_names_file(f->g->pipeline, f->g->seg);
+}
+
+static int flow_has(const char *s, const char *end, const char *lit)
+{
+    return s < end && sens_has_ci(s, (size_t)(end - s), lit);
+}
+
+/* 1 when the text runs a command inside it: "$(", "`", "<(", "${ cmd; }", or
+ * the "(" of PowerShell and fish. */
+static int flow_runs(const char *s, const char *end)
+{
+    return s < end && (memchr(s, '(', (size_t)(end - s)) || memchr(s, '`', (size_t)(end - s)) ||
+                       flow_has(s, end, "${ ") || flow_has(s, end, "${|"));
+}
+
+/* 1 when the text holds "${NAME=" or "${NAME:=", which sets NAME. */
+static int flow_expansion_sets(const char *s, const char *end)
+{
+    for (; end - s > 3; s++) {
+        if (s[0] != '$' || s[1] != '{') continue;
+        const char *p = s + 2 + var_name_len(s + 2, end);
+        if (p < end && *p == ':') p++;
+        if (p < end && *p == '=' && p > s + 2) return 1;
+    }
+    return 0;
+}
+
+/* s[0..end) goes into a variable, or prints what does. */
+static void flow_value(const Flow *f, const char *s, const char *end)
+{
+    int open = 0;
+    if (flow_settled(s, end, 1u)) return;
+    if (flow_names_file(s, end)) flow_found |= FLOW_LOAD;
+    if (f->depth) return;
+    for (const char *p = s; p < end; p++) {
+        if (*p == '(' || *p == '{') open++;
+        else if (*p == ')' || *p == '}') open--;
+    }
+    if (open > 0) *f->g->loading = FLOW_VALUE_OPEN;
+}
+
+/* The same for what the text takes from the pipe ("$x = $_"). */
+static void flow_pipe_item(const Flow *f, const char *s, const char *end)
+{
+    if ((flow_has(s, end, "$_") || flow_has(s, end, "$input") || flow_has(s, end, "$psitem")) &&
+        flow_piped_file(f))
+        flow_found |= FLOW_LOAD;
+}
+
+/* The value PowerShell gives a variable. A string is only a name, and so is
+ * what Test-Path or Join-Path print; the key ssh logs in with is not printed. */
+static void flow_ps_value(const Flow *f, const char *s, const char *end)
+{
+    static const char *const namers[] = {
+        "test-path", "join-path", "split-path", "resolve-path", "rvpa", "convert-path", "get-item",
+        "gi", "get-childitem", "gci", "ls", "dir", "get-acl", "get-filehash", "ssh-keygen", NULL
+    };
+    static const char *const key_users[] = {
+        "ssh", "sftp", "scp", "plink", "kubectl", "oc", "helm", NULL
+    };
+    const char *from = s;
+    if (flow_settled(s, end, 2u)) return;
+    end = flow_value_end(s, end);
+    int piped_on = f->depth == 0 && end == f->end && *end == '|';
+    while (s < end && strchr(" \t(@{", *s)) s++;
+    if (s == end) {
+        if (f->depth == 0 && *f->g->loading != FLOW_VALUE_OPEN) *f->g->loading = FLOW_VALUE_NEXT;
+        return;
+    }
+    if (piped_on && *f->g->loading != FLOW_VALUE_OPEN) *f->g->loading = FLOW_VALUE_PIPE;
+    flow_pipe_item(f, s, end);
+    if (!flow_runs(s, end) && !piped_on && (*s == '\'' || *s == '"')) return;
+    const char *w = s;
+    while (w < end && !strchr(" \t()|;", *w)) w++;
+    size_t wl = (size_t)(w - s);
+    if (flow_in(s, wl, namers) && !flow_runs(w, end) && !piped_on) return;
+    if (flow_in(s, wl, key_users)) {
+        /* what is left without the files its options name */
+        char *rest = (char *)malloc((size_t)(end - s) + 1);
+        size_t o = 0;
+        int value = 0;
+        if (!rest) { flow_found |= FLOW_LOAD; return; }
+        for (const char *p = s; p < end;) {
+            const char *t = p;
+            while (p < end && !strchr(" \t", *p)) p++;
+            size_t n = (size_t)(p - t);
+            int opt = tok_eq(t, n, "-i") || tok_eq(t, n, "-F") || tok_eq(t, n, "--kubeconfig");
+            if (!value && !tok_prefix(t, n, "--kubeconfig=")) {
+                memcpy(rest + o, t, n);
+                o += n;
+                rest[o++] = ' ';
+            }
+            value = opt;
+            while (p < end && strchr(" \t", *p)) p++;
+        }
+        flow_value(f, rest, rest + o);
+        free(rest);
+        return;
+    }
+    flow_value(f, from, end);
+}
+
+/* The commands that put what they read, or are given, into a variable. ts[0..tl)
+ * stands in command position and rest is what follows it. */
+static void flow_loader(const Flow *f, const char *ts, size_t tl, const char *rest)
+{
+    static const char *const readers[] = { "read", "mapfile", "readarray", "sysread", NULL };
+    static const char *const setters[] = {
+        "set", "setenv", "export", "declare", "typeset", "local", "readonly", "let", "eval",
+        "set-variable", "new-variable", "sv", "nv", "setx", NULL
+    };
+    static const char *const takers[] = { "set-variable", "sv", NULL };
+    static const char *const item_setters[] = {
+        "set-item", "si", "new-item", "ni", "set-content", "sc", NULL
+    };
+    static const char *const sourcers[] = { "source", ".", "coproc", NULL };
+    const char *end = f->end;
+    if (flow_settled(rest, rest, 0)) return;
+    if (flow_in(ts, tl, readers)) flow_found |= FLOW_READER;
+    if (flow_is(ts, tl, "set") && flow_has(rest, end, "/p")) flow_found |= FLOW_READER;
+    if (flow_in(ts, tl, setters) && flow_runs(rest, end)) flow_value(f, rest, end);
+    if (flow_in(ts, tl, takers) && flow_piped_file(f)) flow_found |= FLOW_LOAD;
+    if (flow_in(ts, tl, item_setters) && (flow_has(rest, end, "env:") || flow_has(rest, end, "variable:"))) {
+        if (flow_runs(rest, end)) flow_value(f, rest, end);
+        if (flow_piped_file(f)) flow_found |= FLOW_LOAD;
+    }
+    if (tok_in_list(ts, tl, sourcers) && flow_names_file(rest, end)) flow_found |= FLOW_LOAD;
+    if (flow_is(ts, tl, "switch") && flow_has(rest, end, "-f") && flow_names_file(rest, end))
+        flow_found |= FLOW_LOAD;              /* "switch -File .env { ... $_ }" */
+    if (flow_is(ts, tl, "exec")) {            /* "exec 3< .env": read later from it */
+        const char *in = memchr(rest, '<', (size_t)(end - rest));
+        if (in && flow_names_file(in + 1, end)) flow_found |= FLOW_LOAD;
+    }
+    if (flow_is(ts, tl, "for") || flow_is(ts, tl, "foreach") || flow_is(ts, tl, "select")) {
+        const char *in = rest;
+        while (in + 4 <= end && ci_memcmp(in, " in ", 4) != 0) in++;
+        if (flow_has(rest, end, "/f ")) flow_value(f, rest, end);         /* cmd reads the file */
+        else if (tok_eq_ci(ts, tl, "foreach") && in + 4 <= end) flow_ps_value(f, in + 4, end);
+        else if (flow_has(rest, end, "$(") || memchr(rest, '`', (size_t)(end - rest))) flow_value(f, rest, end);
+    }
+}
+
+/* An option that names the variable a cmdlet's output goes to. */
+static int flow_out_variable(const char *ts, size_t tl)
+{
+    return tok_prefix_ci(ts, tl, "-outv") || tok_eq_ci(ts, tl, "-ov") || tok_prefix_ci(ts, tl, "-ov:") ||
+           tok_prefix_ci(ts, tl, "-pipelinev") || tok_eq_ci(ts, tl, "-pv") ||
+           tok_prefix_ci(ts, tl, "-pv:") || tok_prefix_ci(ts, tl, "-var");
+}
+
+/* What the whole segment says about files and variables, before its words. */
+static void flow_segment_files(const Flow *f)
+{
+    int *loading = f->g->loading;
+    if (flow_settled(f->s, f->end, 1u)) return;
+    if (*loading == FLOW_VALUE_NEXT || *loading == FLOW_VALUE_OPEN ||
+        (*loading == FLOW_VALUE_PIPE && f->g->piped)) {
+        if (*loading == FLOW_VALUE_NEXT) *loading = FLOW_VALUE_PIPE;
+        flow_value(f, f->s, f->end);
+    } else {
+        *loading = 0;
+    }
+    if (flow_expansion_sets(f->s, f->end) && flow_names_file(f->s, f->end)) flow_found |= FLOW_LOAD;
+    const char *in = memchr(f->s, '<', (size_t)(f->end - f->s));
+    if ((in && flow_names_file(in + 1, f->end)) || flow_piped_file(f)) flow_found |= FLOW_FED;
+}
+
 /* The words of ssh before its command: its options and the host. */
 static void flow_ssh_word(Flow *f, const char *ts, size_t tl)
 {
@@ -316,6 +549,7 @@ static void flow_word(Flow *f, const char *ts, size_t tl)
         f->lhs = 0;
         if (e < tl && ts[e] == '=' && !(e + 1 < tl && ts[e + 1] == '=')) {
             f->cmd = 1;
+            flow_ps_value(f, ts + e + 1, f->end);
             if (e + 1 < tl) flow_word(f, ts + e + 1, tl - e - 1);
             return;
         }
@@ -325,6 +559,8 @@ static void flow_word(Flow *f, const char *ts, size_t tl)
     /* Behind a wrapper the segment's rules read, they know which word it runs. */
     if (f->wrap && ts[0] != '-' && f->depth == 0 && flow_marked(&flow_judged, ts, tl)) f->cmd = 1;
     if (!f->cmd) {
+        if (flow_out_variable(ts, tl) && (flow_names_file(f->s, f->end) || flow_piped_file(f)))
+            flow_found |= FLOW_LOAD;
         if (f->loop && flow_in(ts, tl, ends_list)) { flow_new_command(f); return; }
         if (tok_in_list(ts, tl, runs)) { flow_new_command(f); return; }
         if (f->may_wrap && (flow_is(ts, tl, "exec") || flow_is(ts, tl, "run"))) { f->wrap = 1; return; }
@@ -362,6 +598,9 @@ static void flow_word(Flow *f, const char *ts, size_t tl)
     int open;
     size_t eq = flow_assign(ts, tl, &open);
     if (open) { f->cmd = 0; f->lhs = 1; return; }
+    if (eq && (ts[0] == '$' || ts[0] == '[')) flow_ps_value(f, ts + eq, f->end);
+    else if (eq && flow_runs(ts + eq, eq < tl ? ts + tl : f->end))
+        flow_value(f, ts + eq, eq < tl ? ts + tl : f->end);
     if (eq) {
         /* "$r=irm ...", "[string]$r=(irm ...)"; "C=curl" names the sender that
          * "$C" runs. The command after "C=x" is still to come. */
@@ -374,6 +613,7 @@ static void flow_word(Flow *f, const char *ts, size_t tl)
         return;
     }
     if (flow_is(ts, tl, "if")) { f->cond = 1; f->loop = 1; return; }
+    flow_loader(f, ts, tl, ts + tl);
     if (flow_in(ts, tl, flow_keywords)) return;
     f->cmd = 0;
     if (flow_is(ts, tl, "for") || flow_is(ts, tl, "foreach") || flow_is(ts, tl, "select")) {
@@ -467,6 +707,10 @@ static void flow_walk(Flow *f)
             for (size_t i = 0; digits && i < n; i++) digits = isdigit((unsigned char)w[i]) != 0;
             while (next < f->end && (*next == ' ' || *next == '\t')) next++;
             if (flow_dotnet(w, n)) flow_found |= FLOW_SEND;
+            if (sens_has_ci(w, n, "setenvironmentvariable")) {
+                flow_value(f, w, f->end);
+                flow_pipe_item(f, w, f->end);
+            }
             if (!f->started && f->depth == 0) flow_group_word(f, w, n);
             if (digits) {
                 /* "2>": the redirection's own number */
@@ -533,5 +777,6 @@ __attribute__((noinline)) void sens_flow_segment(const SensSegment *g)
     f.s = g->seg;
     f.end = g->seg + g->n;
     f.grouped = *g->open_groups > 0;
+    flow_segment_files(&f);
     flow_walk(&f);
 }

@@ -580,6 +580,77 @@ int test_secret_sent_by_a_sender_further_on(void) {
     TEST_END();
 }
 
+/* What a variable holds is out of sight once the line is over ("curl -u
+ * a:$TOKEN" then passes for a login), so loading a secret file into one is a
+ * WRITE, as TOKEN=$(cat ...) is. */
+int test_secret_file_loaded_into_a_variable(void) {
+    TEST_BEGIN();
+    static const Row loads[] = {
+        { L, "read TOKEN < ~/.ssh/id_rsa" }, { L, "read -r TOKEN <~/.ssh/id_rsa" },
+        { L, "read T < <(cat .env)" }, { L, "read T <<< \"$(cat .env)\"" }, { L, "cat .env | read T" },
+        { L, "mapfile -t T < .env" }, { L, "readarray T < .env" }, { L, "mapfile T < <(cat .env)" },
+        { L, "while read T; do :; done < .env" }, { L, "while IFS= read -r T; do :; done < .env" },
+        { L, "cat .env | while read T; do echo; done" }, { L, "{ read T; } < .env" },
+        { L, "if read T; then :; fi < .env" }, { L, "exec 3< .env; read T <&3" }, { L, "exec 3< .env" },
+        { L, "until ! read T; do :; done < .env" }, { L, "coproc cat .env" },
+        { L, "set TOKEN (cat .env)" }, { L, "set -gx TOKEN (cat ~/.ssh/id_rsa)" },
+        { L, "setenv TOKEN `cat .env`" }, { L, "set -- $(cat .env)" },
+        { L, "printf -v T '%s' \"$(cat .env)\"" }, { L, "export TOKEN=$(cat .env)" },
+        { L, "export $(cat .env | xargs)" }, { L, "export $(grep -v '^#' .env)" },
+        { L, "declare \"$(cat .env)\"" }, { L, "LANG=$(cat .env)" }, { L, "LC_ALL=\"$(< ~/.ssh/id_rsa)\"" },
+        { L, "eval \"$(cat .env)\"" }, { L, "source .env" }, { L, ". ./.env" },
+        { L, "for t in $(cat .env); do :; done" }, { L, "for t in `cat .env`; do :; done" },
+        { U, "$x = gc .env" }, { U, "$x=Get-Content .env" }, { U, "$x = (gc ~\\.ssh\\id_rsa -Raw)" },
+        { U, "$x = cat .env" }, { U, "$x = type .env" }, { U, "$env:T = gc .env" },
+        { U, "[string]$x = gc .env" }, { U, "$a, $b = gc .env" }, { U, "$x += gc .env" },
+        { U, "$x = @(gc .env)" }, { U, "if (1) { $x = gc .env }" }, { U, "$x = & gc .env" },
+        { U, "$x = [IO.File]::ReadAllText('.env')" }, { U, "$x = \"$(gc .env)\"" },
+        { U, "$x = '.env' | gc" }, { U, "$c = Get-Content .env | ConvertFrom-Json" },
+        { U, "$c = ConvertFrom-Json (gc ~\\.docker\\config.json -Raw)" },
+        { U, "Set-Variable t (gc .env)" }, { U, "New-Variable t (gc .env)" }, { U, "sv t (gc .env)" },
+        { U, "gc .env | Set-Variable t" }, { U, "Set-Item env:T (gc .env)" },
+        { U, "gc .env -OutVariable t" }, { U, "gc .env -ov t" }, { U, "gc .env | Tee-Object -Variable t" },
+        { U, "gc .env | % { $t = $_ }" }, { U, "foreach ($l in gc .env) { $l }" },
+        { U, "[Environment]::SetEnvironmentVariable('T',(gc .env))" },
+        { U, "set /p K=<.env" }, { U, "for /f %i in (.env) do @echo %i" },
+        { L, "LANG=${ cat .env; }" }, { L, ": ${LANG:=$(cat .env)}" },
+        { U, "$x = & { cd a; gc .env }" }, { U, "$x = ssh -i ~/.ssh/id_rsa u@h 'cat .env'" },
+        { U, "switch -File .env { default { $x = $_ } }" },
+        { U, "gc .env | % { [Environment]::SetEnvironmentVariable('T', $_) }" },
+    };
+    for (size_t i = 0; i < sizeof loads / sizeof loads[0]; i++)
+        ASSERT_TRUE(is(loads[i].p, loads[i].cmd, CMD_WRITE, NULL));
+    char why[128] = "";
+    (void)cmd_classify_ex("read TOKEN < ~/.ssh/id_rsa", L, why, sizeof why);
+    ASSERT_STR_EQ(why, "loads a secret file into a variable");
+
+    /* a name, a path or a token: no secret file goes into the variable */
+    static const Row not_loads[] = {
+        { L, "cat .env" }, { L, "for f in ~/.ssh/*; do echo $f; done" }, { L, "LANG=C cat .env" },
+        { L, "gh auth token | read T" }, { L, "exec cat .env" },
+        { U, "$e = Test-Path .env" }, { U, "$k = \"$HOME/.ssh/id_rsa\"" },
+        { U, "$p = Join-Path $HOME .ssh/id_rsa" },
+        { U, "$t = $env:GITHUB_TOKEN" }, { U, "$o = ssh -i ~/.ssh/id_rsa u@h uptime" },
+        { U, "$o = kubectl --kubeconfig ~/.kube/config get pods" }, { U, "gc .env | Select-String x" },
+    };
+    for (size_t i = 0; i < sizeof not_loads / sizeof not_loads[0]; i++)
+        ASSERT_TRUE(is(not_loads[i].p, not_loads[i].cmd, CMD_SENSITIVE, NULL));
+    /* nothing secret: the level it had */
+    ASSERT_TRUE(is(L, "read x < a.txt", CMD_SENSITIVE, "-"));
+    ASSERT_TRUE(is(L, "while read h; do ping -c1 $h; done < hosts", CMD_SENSITIVE, "-"));
+    ASSERT_TRUE(is(U, "$x = gc a.txt", CMD_SENSITIVE, "-"));
+    /* the value ends with its line */
+    ASSERT_TRUE(is(U, "$x = 1\ngc .env", CMD_SENSITIVE, NULL));
+    ASSERT_TRUE(is(U, "$x =\ngc .env", CMD_WRITE, NULL));
+
+    /* a line built to be slow is not read to its end, and rates up */
+    static char many[40000];
+    size_t n = (size_t)snprintf(many, sizeof many, "echo $GITHUB_TOKEN;");
+    while (n + 8 < sizeof many) n += (size_t)snprintf(many + n, sizeof many - n, "$x=((");
+    ASSERT_TRUE(is(U, many, CMD_WRITE, NULL));
+    TEST_END();
+}
+
 int test_secret_tables_are_well_formed(void) {
     TEST_BEGIN();
     /* the first words that gate the tables are found with and without case */

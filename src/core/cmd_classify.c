@@ -118,7 +118,8 @@ static CmdSafetyLevel classify_pass(const char *command, CmdPlatform platform,
     int saved_cmd_rules = sens_cmd_rules;
     int saved_caret = sens_caret_ruleset;
     int line_sends = sens_sends;
-    int open_groups = 0;
+    int open_groups = 0, loading = 0;
+    const char *pipeline = command;
     const char *first_seg = command + strspn(command, " \t");
     quote_scan_init(&qs, mode);
     tok_mode = mode;
@@ -169,6 +170,7 @@ static CmdSafetyLevel classify_pass(const char *command, CmdPlatform platform,
             p++;
         }
         size_t seg_len = (size_t)(p - seg_start);
+        if (!is_pipe_target) pipeline = seg_start;
 
         CmdSafetyLevel seg_level;
 
@@ -288,7 +290,8 @@ static CmdSafetyLevel classify_pass(const char *command, CmdPlatform platform,
 
         if (sens_cmd_rules) {
             const SensSegment here = { sens_top_line, seg_start, seg_len, read_before,
-                                       piped_secret, &open_groups };
+                                       piped_secret, seg_piped_in,
+                                       is_pipe_target ? pipeline : NULL, &open_groups, &loading };
             sens_flow_segment(&here);
         }
 
