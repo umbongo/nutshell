@@ -383,8 +383,9 @@ another secret file read into the header, the command is WRITE, and so is one th
 into a variable (`read T < ~/.ssh/id_rsa`, `$x = gc .env`), because the next command could send it without
 naming it. The line stays on the row whether the
 command waits, is held or has run. It does not ask by itself: with **Auto-approve** on at Sensitive or above these commands run like any other
-at their level. The one exception is opening a Windows network share (`\\host\share`), which
-always asks, because it sends your Windows sign-in hash to that host. Files count by their name:
+at their level. Two kinds always ask: opening a Windows network share (`\\host\share`), because it
+sends your Windows sign-in hash to that host, and a line with so many commands inside each other that
+Nutshell stops reading it. Files count by their name:
 `passwords.txt`, `credentials.csv` and `deploy_key` are marked, `tokenizer.c` is not. Recognition is best effort: a
 command that Nutshell does not know to expose secrets is not marked.
 
@@ -408,8 +409,9 @@ a reboot through as a READ command. The overlay only ever raises a command's cat
 segment is at or below the level. `my-script | tee /etc/hosts` is both SENSITIVE
 (Nutshell cannot identify `my-script`) and WRITE, so with the level on **Sensitive** it is held — the card shows it
 as WRITE, the worst single category. A command inside a loop, an `if`, a group or a function counts as
-it would alone, and a pipe into a shell or another interpreter is CRITICAL whatever wrapper stands
-before it.
+it would alone. One that `docker exec`, `kubectl exec`, `ssh` or `sh -c` runs counts at least as much when
+it is WRITE or CRITICAL. A pipe into a shell or another interpreter is CRITICAL whatever wrapper stands
+before it, and so is a download run without a pipe, as in `bash <(curl …)` or `eval "$(curl …)"`.
 
 #### Thought Process
 
