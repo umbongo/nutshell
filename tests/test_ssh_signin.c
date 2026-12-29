@@ -218,6 +218,12 @@ int test_ssh_session_settings_reach_libssh2(void)
     ASSERT_EQ(fake_ssh.ka_reply, 1);
     ssh_session_set_keepalive(s, -5);
     ASSERT_EQ(fake_ssh.ka_interval, 0);
+    /* each call reaches libssh2, and its wait comes back */
+    int next_s = 7;
+    fake_ssh.ka_next_s = 41;
+    ssh_session_keepalive(s, &next_s);
+    ASSERT_EQ(fake_ssh.ka_sends, 1);
+    ASSERT_EQ(next_s, 41);
     ASSERT_STR_EQ(ssh_session_banner(s), "SSH-2.0-Scripted");
     ASSERT_NULL(ssh_session_banner(NULL));
     fake_ssh.last_errno = LIBSSH2_ERROR_SOCKET_SEND;

@@ -232,6 +232,13 @@ WRAP_VOID(libssh2_keepalive_config, (LIBSSH2_SESSION *s, int want_reply, unsigne
     fake_ssh.ka_interval = (int)interval;
 }
 
+WRAP(int, libssh2_keepalive_send, (LIBSSH2_SESSION *s, int *next_s), (s, next_s))
+    use_session(s);
+    fake_ssh.ka_sends++;
+    *next_s = fake_ssh.ka_next_s;
+    return 0;
+}
+
 /* ---- signing in ---- */
 
 static void copy_text(char *out, size_t cap, const char *in, size_t len)

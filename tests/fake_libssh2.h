@@ -65,6 +65,7 @@ typedef struct {
     const char *good_password, *good_passphrase;
     FakeKbdRound round[FAKE_MAX_ROUNDS];
     int  n_rounds, kbd_rc;
+    int  ka_next_s;                          /* the wait a keepalive call reports */
     const SshSession *watch;                 /* its cached passphrase is looked at on release */
 
     /* ---- the record: read by the test ---- */
@@ -85,7 +86,7 @@ typedef struct {
     int  key_public_given;
     int  blocking;                           /* -1 until set */
     long timeout;                            /* -1 until set */
-    int  ka_calls, ka_reply, ka_interval;
+    int  ka_calls, ka_reply, ka_interval, ka_sends;
     int  handshakes;
     void *abstract;
     ssize_t (*recv_cb)(libssh2_socket_t, void *, size_t, int, void **);

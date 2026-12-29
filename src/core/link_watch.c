@@ -11,16 +11,24 @@ void link_watch_init(LinkWatch *lw, uint32_t now, uint64_t rx_total)
     lw->rx_mark = rx_total;
     lw->chance = 0;
     lw->held = 0;
+    lw->ka_tick = now;
 }
 
-int link_watch_note_keepalive(LinkWatch *lw, uint32_t now, int next_s, int interval_s)
+int link_watch_keepalive(LinkWatch *lw, InputStall *st, uint32_t now, int interval_s,
+                         LinkKeepaliveFn send, void *ctx, LinkWatchEvent *ev)
 {
-    if (!lw) return 0;
+    if (!lw || !send || (uint32_t)(now - lw->ka_tick) < LINK_KEEPALIVE_CALL_MS) return 0;
+    lw->ka_tick = now;
+    int next_s = 0;
+    send(ctx, &next_s);
+    const int was_held = lw->held;
     lw->held = interval_s > 0 && next_s > interval_s;
     if (!lw->held) return 0;
     lw->rx_tick = now;
     lw->chance_tick = now;
-    return 1;
+    input_stall_hold(st, now);
+    if (ev && *ev == LINK_WATCH_TIMEOUT) *ev = LINK_WATCH_NONE;
+    return was_held ? 0 : next_s;
 }
 
 LinkWatchEvent link_watch_step(LinkWatch *lw, uint32_t now, uint64_t rx_total)

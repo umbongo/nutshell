@@ -83,6 +83,11 @@ int ssh_auth_kbdint(SshSession *s, const char *user, SshKbdCtx *ctx);
  * interactive.  NULL-safe. */
 void ssh_session_set_keepalive(SshSession *s, int interval_s);
 
+/* Lets libssh2 send a keepalive when one is due; `ssh` is the SshSession.
+ * *next_s: the seconds it says are left to the next one, 0 when it does not say
+ * (no session, keepalives off, a failed send). For link_watch_keepalive(). */
+void ssh_session_keepalive(void *ssh, int *next_s);
+
 /* The server's identification line, as libssh2 holds it (with or without the
  * "SSH-2.0-" prefix), or NULL for NULL or when there is none.  Valid while the
  * session lives. */

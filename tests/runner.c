@@ -1955,6 +1955,8 @@ int test_link_watch_repeated_sleeps(void);
 int test_link_watch_tick_wraps(void);
 int test_link_watch_clock_set_back(void);
 int test_link_watch_clock_set_back_and_sleep(void);
+int test_link_watch_clock_set_back_after_typing(void);
+int test_link_watch_keepalive_call(void);
 int test_input_stall_held_neither_warns_nor_closes(void);
 int test_link_watch_several_sessions(void);
 int test_link_watch_limits(void);
@@ -8972,6 +8974,8 @@ int main(int argc, char **argv) {
     failed += test_link_watch_tick_wraps();
     failed += test_link_watch_clock_set_back();
     failed += test_link_watch_clock_set_back_and_sleep();
+    failed += test_link_watch_clock_set_back_after_typing();
+    failed += test_link_watch_keepalive_call();
     failed += test_input_stall_held_neither_warns_nor_closes();
     failed += test_link_watch_several_sessions();
     failed += test_link_watch_limits();

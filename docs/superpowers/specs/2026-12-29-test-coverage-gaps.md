@@ -135,7 +135,13 @@ same false close came from setting the PC's clock back by more than about a minu
 keepalives by that clock and sends none until it has caught up. **Closed** too: while libssh2 reports a
 wait longer than the interval, silence is not counted (`test_link_watch_clock_set_back`,
 `test_link_watch_clock_set_back_and_sleep`, `test_input_stall_held_neither_warns_nor_closes`). In that
-time a dead link is left to TCP's own keepalive, which does not use the PC's clock.
+time a dead link is left to TCP's own keepalive, which does not use the PC's clock. The decision, the
+once-a-second rhythm and what it does to both silence checks are one function,
+`link_watch_keepalive()`, tested on a fake clock (`test_link_watch_keepalive_call`,
+`test_link_watch_clock_set_back_after_typing`), and the libssh2 call behind it against the scripted
+libssh2. **Untested:** the poll loop's one call of it in `src/ui/window.c` (that it is made, after both
+checks and before the 90 s one is acted on; the loop runs in no test), and what the real libssh2 reports
+on a PC whose clock is set back, which was read in its source.
 
 **Bug 4. Closing a tab whose server is still there leaked libssh2's whole session**, its keys and
 buffers included. An interactive session does not block, and there `libssh2_session_free()` frees

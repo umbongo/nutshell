@@ -199,6 +199,7 @@ FAKE_SSH_CALLS = libssh2_session_init_ex libssh2_session_free libssh2_session_di
                  libssh2_session_callback_set libssh2_session_callback_set2 \
                  libssh2_session_set_blocking libssh2_session_set_timeout \
                  libssh2_session_last_errno libssh2_session_banner_get libssh2_keepalive_config \
+                 libssh2_keepalive_send \
                  libssh2_userauth_list libssh2_userauth_authenticated \
                  libssh2_userauth_password_ex libssh2_userauth_publickey_fromfile_ex \
                  libssh2_userauth_keyboard_interactive_ex \

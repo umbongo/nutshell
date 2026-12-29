@@ -13,6 +13,9 @@
 
 typedef struct {
     LinkWatch lw;
+    InputStall in;         /* not armed unless the test types */
+    int       in_closed;
+    int       ka_s;        /* the keepalive interval set */
     uint32_t  now;
     uint64_t  rx;
     int       alive;       /* the server answers */
@@ -37,7 +40,25 @@ static void sim_open(Sim *s, uint32_t now, int alive)
     s->rtt = 50;
     s->ka_sent = now;
     s->rx = 1000;
+    s->ka_s = SSH_KEEPALIVE_IDLE_S;
     link_watch_init(&s->lw, now, s->rx);
+    input_stall_init(&s->in);
+}
+
+/* libssh2_keepalive_send(), on a clock that may have been set back. */
+static void sim_keepalive(void *ctx, int *next_s)
+{
+    Sim *s = (Sim *)ctx;
+    const int64_t left = (int64_t)s->ka_s * 1000 + s->ahead - (int64_t)(uint32_t)(s->now - s->ka_sent);
+    if (left > 0) {
+        *next_s = (int)((left + 999) / 1000);
+        return;
+    }
+    s->ka_sent = s->now;
+    s->ahead = 0;
+    s->ka_count++;
+    if (s->alive && !s->pending) { s->pending = 1; s->due = s->now + s->rtt; }
+    *next_s = s->ka_s;
 }
 
 /* One poll tick `later` ms after the last: read, judge, then send a keepalive
@@ -50,25 +71,21 @@ static void sim_tick(Sim *s, uint32_t later)
         s->pending = 0;
         s->rx += 36;
     }
-    const LinkWatchEvent ev = link_watch_step(&s->lw, s->now, s->rx);
+    LinkWatchEvent ev = link_watch_step(&s->lw, s->now, s->rx);
     if (ev == LINK_WATCH_WAKE) s->wakes++;
-    if (ev == LINK_WATCH_TIMEOUT) {
+    if (input_stall_step(&s->in, s->now, s->rx, 0) == INPUT_STALL_TIMEOUT) {
+        s->in_closed = 1;
         s->closed = 1;
         s->closed_at = s->now;
         return;
     }
-    const int every_s = link_watch_keepalive_s(&s->lw, SSH_KEEPALIVE_IDLE_S);
-    int next_s = every_s;
-    const int64_t left = (int64_t)every_s * 1000 + s->ahead - (int64_t)(uint32_t)(s->now - s->ka_sent);
-    if (left <= 0) {
-        s->ka_sent = s->now;
-        s->ahead = 0;
-        s->ka_count++;
-        if (s->alive && !s->pending) { s->pending = 1; s->due = s->now + s->rtt; }
-    } else {
-        next_s = (int)((left + 999) / 1000);
+    s->ka_s = input_stall_keepalive_s(&s->in, s->now,
+                                      link_watch_keepalive_s(&s->lw, SSH_KEEPALIVE_IDLE_S));
+    if (link_watch_keepalive(&s->lw, &s->in, s->now, s->ka_s, sim_keepalive, s, &ev)) s->held++;
+    if (ev == LINK_WATCH_TIMEOUT) {
+        s->closed = 1;
+        s->closed_at = s->now;
     }
-    s->held += link_watch_note_keepalive(&s->lw, s->now, next_s, every_s);
 }
 
 static void sim_run(Sim *s, uint32_t ms)
@@ -277,6 +294,78 @@ int test_link_watch_clock_set_back(void)
     TEST_END();
 }
 
+/* The same with a keystroke the program does not echo (a password prompt): only
+ * a keepalive's answer says that the link lives. */
+int test_link_watch_clock_set_back_after_typing(void)
+{
+    TEST_BEGIN();
+    for (int back = 0; back <= 1; back++) {
+        Sim s;
+        sim_open(&s, 777, 1);
+        sim_run(&s, 31000);
+        if (back) s.ahead = HOUR;
+        (void)input_stall_note_write(&s.in, s.now, s.rx);
+        sim_run(&s, 2 * HOUR);
+        ASSERT_FALSE(s.closed);
+        ASSERT_EQ(s.held, back);                          /* said once */
+        s.alive = 0;
+        s.pending = 0;
+        (void)input_stall_note_write(&s.in, s.now, s.rx);
+        sim_run(&s, 5 * MIN);
+        ASSERT_TRUE(s.in_closed);
+    }
+    TEST_END();
+}
+
+/* What one call does with what libssh2 reports, and when it calls at all. */
+static int g_ka_next, g_ka_sent;
+static void ka_script(void *ctx, int *next_s) { (void)ctx; g_ka_sent++; *next_s = g_ka_next; }
+
+int test_link_watch_keepalive_call(void)
+{
+    TEST_BEGIN();
+    LinkWatch lw;
+    InputStall in;
+    LinkWatchEvent ev = LINK_WATCH_TIMEOUT;
+    link_watch_init(&lw, 1000, 9);
+    input_stall_init(&in);
+    (void)input_stall_note_write(&in, 1000, 9);
+    g_ka_sent = 0;
+    g_ka_next = 31;
+    ASSERT_EQ(link_watch_keepalive(&lw, &in, 1999, 30, ka_script, NULL, &ev), 0);
+    ASSERT_EQ(g_ka_sent, 0);                              /* once a second */
+    /* no longer than the interval, keepalives off, nothing said: no hold */
+    static const int plain[][2] = { { 30, 30 }, { 2, 30 }, { 0, 30 }, { 40, 0 } };
+    uint32_t t = 2000;
+    for (int i = 0; i < 4; i++, t += 1000) {
+        g_ka_next = plain[i][0];
+        ASSERT_EQ(link_watch_keepalive(&lw, &in, t, plain[i][1], ka_script, NULL, &ev), 0);
+        ASSERT_EQ(g_ka_sent, i + 1);
+    }
+    ASSERT_EQ(ev, LINK_WATCH_TIMEOUT);
+    ASSERT_EQ(link_watch_silent_ms(&lw, t), t - 1000u);
+    ASSERT_EQ(input_stall_silent_ms(&in, t), t - 1000u);
+    /* held: both silences start again, the verdict is taken back, said once */
+    g_ka_next = 31;
+    ASSERT_EQ(link_watch_keepalive(&lw, &in, t, 30, ka_script, NULL, &ev), 31);
+    ASSERT_EQ(ev, LINK_WATCH_NONE);
+    ASSERT_EQ(link_watch_silent_ms(&lw, t), 0u);
+    ASSERT_EQ(input_stall_silent_ms(&in, t), 0ul);
+    ev = LINK_WATCH_WAKE;
+    ASSERT_EQ(link_watch_keepalive(&lw, &in, t + 1000, 30, ka_script, NULL, &ev), 0);
+    ASSERT_EQ(ev, LINK_WATCH_WAKE);
+    ASSERT_EQ(link_watch_silent_ms(&lw, t + 1000), 0u);
+    /* over, and held again: said again */
+    g_ka_next = 30;
+    ASSERT_EQ(link_watch_keepalive(&lw, &in, t + 2000, 30, ka_script, NULL, &ev), 0);
+    ASSERT_EQ(link_watch_silent_ms(&lw, t + 2000), 1000u);
+    g_ka_next = 99;
+    ASSERT_EQ(link_watch_keepalive(&lw, NULL, t + 3000, 30, ka_script, NULL, NULL), 99);
+    ASSERT_EQ(link_watch_keepalive(NULL, &in, t, 30, ka_script, NULL, &ev), 0);
+    ASSERT_EQ(link_watch_keepalive(&lw, &in, t + 9000, 30, NULL, NULL, &ev), 0);
+    TEST_END();
+}
+
 /* Set back while the PC slept (the clock corrected on waking), and asleep while
  * no keepalive can go out: the wake is still seen, and the session stays. */
 int test_link_watch_clock_set_back_and_sleep(void)
@@ -343,19 +432,6 @@ int test_link_watch_limits(void)
         ASSERT_EQ(link_watch_step(&lw, t, 10), LINK_WATCH_NONE);
     ASSERT_EQ(link_watch_step(&lw, 151001, 10), LINK_WATCH_TIMEOUT);
 
-    /* no wait longer than the interval, keepalives off, a failed call: not held */
-    link_watch_init(&lw, 0, 9);
-    ASSERT_EQ(link_watch_note_keepalive(&lw, 5000, 30, 30), 0);
-    ASSERT_EQ(link_watch_note_keepalive(&lw, 5000, 0, 30), 0);
-    ASSERT_EQ(link_watch_note_keepalive(&lw, 5000, 40, 0), 0);
-    ASSERT_EQ(link_watch_silent_ms(&lw, 5000), 5000u);
-    ASSERT_EQ(lw.held, 0);
-    ASSERT_EQ(link_watch_note_keepalive(&lw, 5000, 31, 30), 1);
-    ASSERT_EQ(link_watch_silent_ms(&lw, 5000), 0u);
-    ASSERT_EQ(lw.held, 1);
-    ASSERT_EQ(link_watch_note_keepalive(&lw, 6000, 30, 30), 0);
-    ASSERT_EQ(lw.held, 0);
-    ASSERT_EQ(link_watch_note_keepalive(NULL, 6000, 31, 30), 0);
 
     link_watch_init(NULL, 0, 0);
     ASSERT_EQ(link_watch_step(NULL, 0, 0), LINK_WATCH_NONE);

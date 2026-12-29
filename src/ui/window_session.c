@@ -174,8 +174,8 @@ Session *create_session(int rows, int cols) {
      * first assigns it. That was harmless for last_user_input_tick (every
      * real session gets a keystroke, a wheel scroll or an AI-panel
      * keypress within moments, self-healing the garbage before anything
-     * reads it) and for the SSH-only last_keepalive_tick and link (nothing
-     * reads them before WM_CONN_DONE sets them).
+     * reads it) and for the SSH-only link (nothing reads it before
+     * WM_CONN_DONE sets it).
      * last_term_input_tick is different: a session driven entirely from
      * the AI panel may never
      * get a single terminal keystroke, and ai_chat_dispatch_tick()'s no-prefix
@@ -185,7 +185,6 @@ Session *create_session(int rows, int cols) {
      * it meant something. Zero reads as "long ago", the correct default
      * for "never". */
     link_watch_init(&s->link, 0, 0);
-    s->last_keepalive_tick   = 0;
     s->last_user_input_tick  = 0;
     s->last_term_input_tick  = 0;
     s->last_recv_tick        = 0;
@@ -502,7 +501,6 @@ static void local_shell_running(HWND hwnd, Session *s, int tidx, SessionIo io,
          s->conn_profile.name[0] ? s->conn_profile.name : "-");
 
     DWORD tick_now = GetTickCount();
-    s->last_keepalive_tick   = tick_now;
     s->last_user_input_tick  = tick_now;
     s->conn_state            = CONN_IDLE;
 

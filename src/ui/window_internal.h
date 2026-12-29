@@ -114,7 +114,6 @@ typedef struct Session {
     int       platform_scanned;  /* detection is done (resolved via banner, or gave up after the tick bound) */
     int       platform_scan_ticks; /* data-bearing poll ticks spent scanning so far; bounds platform_scanned */
     LinkWatch link;                   /* SSH only: is the server still answering (link_watch.h) */
-    DWORD     last_keepalive_tick;    /* GetTickCount() of last keepalive_send() */
     DWORD     last_user_input_tick;   /* GetTickCount() of last user activity */
     /* GetTickCount() of the last keystroke or paste actually written to
      * *this* session's terminal -- a narrower subset of

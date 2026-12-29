@@ -400,6 +400,16 @@ void ssh_session_set_keepalive(SshSession *s, int interval_s) {
                              interval_s > 0 ? (unsigned int)interval_s : 0u);
 }
 
+void ssh_session_keepalive(void *ssh, int *next_s) {
+    SshSession *s = (SshSession *)ssh;
+    *next_s = 0;
+    /* Called even while a packet is half sent: libssh2 then returns EAGAIN for a
+     * different packet and leaves the pending one alone, and a pending keepalive
+     * can only be finished by this call, so skipping it could wedge the outbound
+     * side (libssh2 1.11 transport.c send_existing). */
+    if (s && s->session) (void)libssh2_keepalive_send(s->session, next_s);
+}
+
 /* ---- keyboard-interactive adapter ----------------------------------------
  * Nothing here decides anything: the hooks below wrap one libssh2 or socket
  * call each, and kbd_cb passes every argument to ssh_kbd_round() (src/core). */

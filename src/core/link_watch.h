@@ -2,6 +2,7 @@
 #define NUTSHELL_CORE_LINK_WATCH_H
 
 #include <stdint.h>
+#include "input_stall.h"
 
 /*
  * Is an SSH connection still alive? A pure state machine fed from the poll
@@ -30,7 +31,7 @@
  * The keepalives are libssh2's, and it times them by the PC's clock, not by the
  * tick counter: with the clock set back, none goes out until the clock is back
  * where it was, and a healthy idle session falls silent. While that lasts
- * (link_watch_note_keepalive()) the silence proves nothing and is not counted.
+ * (link_watch_keepalive()) the silence proves nothing and is not counted.
  * A link that dies in that time is still noticed by TCP, whose own keepalive
  * probes (ssh_session.c) run on another clock.
  *
@@ -54,6 +55,7 @@ typedef struct {
     uint64_t rx_mark;
     int      chance;       /* a chance is running; any byte ends it */
     int      held;         /* the last keepalive call found the clock set back */
+    uint32_t ka_tick;      /* the last keepalive call */
 } LinkWatch;
 
 /* A session connected at `now`. */
@@ -63,11 +65,17 @@ LinkWatchEvent link_watch_step(LinkWatch *lw, uint32_t now, uint64_t rx_total);
 /* The SSH keepalive interval to run: INPUT_STALL_PROBE_S during a chance, else
  * idle_s. */
 int            link_watch_keepalive_s(const LinkWatch *lw, int idle_s);
-/* After each libssh2_keepalive_send(): `next_s` is the wait it reported for the
- * next keepalive, `interval_s` the interval set. A wait longer than the interval
- * means that the PC's clock was set back: 1, and the silence starts again from
- * now. Else 0. */
-int            link_watch_note_keepalive(LinkWatch *lw, uint32_t now, int next_s, int interval_s);
+/* ssh_session_keepalive(): sends a keepalive when one is due and gives the
+ * seconds to the next. */
+typedef void (*LinkKeepaliveFn)(void *ctx, int *next_s);
+#define LINK_KEEPALIVE_CALL_MS 1000u
+/* Every poll tick, after both steps (`ev` is what link_watch_step() said): calls
+ * `send` once a second; `interval_s` is the interval set. A reported wait longer
+ * than the interval means that the PC's clock was set back: the silence of both
+ * watches starts again from now and a timeout in `ev` is taken back. Returns that
+ * wait when such a hold begins (to log), else 0. */
+int            link_watch_keepalive(LinkWatch *lw, InputStall *st, uint32_t now, int interval_s,
+                                    LinkKeepaliveFn send, void *ctx, LinkWatchEvent *ev);
 /* Ms since the last byte. */
 uint32_t       link_watch_silent_ms(const LinkWatch *lw, uint32_t now);
 

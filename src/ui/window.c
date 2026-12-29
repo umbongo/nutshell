@@ -986,35 +986,14 @@ static LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lPara
                                 }
                             }
 
-                            /* Drive libssh2 keepalive ~once per second.  The
-                             * library handles the 30s send cadence internally;
-                             * we just need to give it CPU time. */
-                            if (now_tick - s->last_keepalive_tick >= 1000u) {
-                                int next_secs = 0;
-                                const int was_held = s->link.held;
-                                /* Called even while a packet is half sent: libssh2 then
-                                 * returns EAGAIN for a different packet and leaves the
-                                 * pending one alone, and a pending keepalive can only be
-                                 * finished by this call, so skipping it could wedge the
-                                 * outbound side (libssh2 1.11 transport.c send_existing). */
-                                if (s->ssh && s->ssh->session)
-                                    libssh2_keepalive_send(s->ssh->session,
-                                                           &next_secs);
-                                /* libssh2 goes by the PC's clock. Set back, it sends
-                                 * nothing until that clock has caught up, so the
-                                 * silence of a quiet session means nothing till then
-                                 * (src/core/link_watch.h). */
-                                if (link_watch_note_keepalive(&s->link, now_tick,
-                                                              next_secs, s->ka_applied_s)) {
-                                    input_stall_hold(&s->input_stall, (unsigned long)now_tick);
-                                    if (link_ev == LINK_WATCH_TIMEOUT)
-                                        link_ev = LINK_WATCH_NONE;
-                                    if (!was_held)
-                                        DLOG(DLOG_SSH, DLOG_INFO, s->log_id, "ssh.keepalive.held",
-                                             "next_s=%d interval_s=%d", next_secs, s->ka_applied_s);
-                                }
-                                s->last_keepalive_tick = now_tick;
-                            }
+                            /* Drive libssh2's keepalive, once a second: it keeps the
+                             * 30 s cadence itself and only needs to be called. */
+                            const int held_s = link_watch_keepalive(
+                                &s->link, &s->input_stall, now_tick, s->ka_applied_s,
+                                ssh_session_keepalive, s->ssh, &link_ev);
+                            if (held_s)
+                                DLOG(DLOG_SSH, DLOG_INFO, s->log_id, "ssh.keepalive.held",
+                                     "next_s=%d interval_s=%d", held_s, s->ka_applied_s);
 
                             /* Network-failure rail: no socket bytes at all
                              * (not even keepalive replies) for the threshold. */
@@ -1715,7 +1694,6 @@ static LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lPara
 
             s->conn_state = CONN_IDLE;
             DWORD tick_now = GetTickCount();
-            s->last_keepalive_tick   = tick_now;
             s->last_user_input_tick  = tick_now;
             link_watch_init(&s->link, tick_now, s->ssh ? s->ssh->bytes_read_total : 0);
 
