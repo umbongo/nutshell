@@ -118,6 +118,9 @@ int test_ai_http_chat_stream_cut_off_reply(void);
 int test_ai_http_chat_stream_http_error_with_body(void);
 int test_ai_http_chat_stream_stop_mid_reply(void);
 int test_ai_http_chat_stream_slow_server(void);
+int test_ai_http_chat_error_body_fills_the_buffer(void);
+int test_ai_http_chat_error_body_cut_on_a_character(void);
+int test_ai_http_chat_long_tools_400_gives_the_hint(void);
 
 /* test_admin_pty_win.c */
 int test_admin_pty_win_runs_a_shell(void);
@@ -1107,6 +1110,9 @@ int main(int argc, char **argv)
     failed += test_ai_http_chat_stream_http_error_with_body();
     failed += test_ai_http_chat_stream_stop_mid_reply();
     failed += test_ai_http_chat_stream_slow_server();
+    failed += test_ai_http_chat_error_body_fills_the_buffer();
+    failed += test_ai_http_chat_error_body_cut_on_a_character();
+    failed += test_ai_http_chat_long_tools_400_gives_the_hint();
     failed += test_thread_join_all_finish();
     failed += test_thread_join_is_bounded();
     failed += test_thread_join_full_list_closes_handle();

@@ -23,6 +23,8 @@ struct HttpLoop {
     CRITICAL_SECTION lock;
     char             head[4096];
     char             location[256];   /* the redirect modes' Location, "" for /elsewhere here */
+    const char      *err_body;        /* HLS_ERRBODY */
+    size_t           err_piece;
     unsigned char   *body;       /* the last request body */
     size_t           body_len;
 };
@@ -365,6 +367,18 @@ static void answer(HttpLoop *h, SOCKET c)
     case HLS_CHAT_SLOW:
         send_chat(h, c);
         break;
+    case HLS_ERRBODY: {
+        const size_t len = h->err_body ? strlen(h->err_body) : 0;
+        const size_t piece = h->err_piece ? h->err_piece : len;
+        if (send_head(c, "400 Bad Request", "application/json", "", -1) != 0) break;
+        for (size_t off = 0; off < len; off += piece) {
+            const size_t k = len - off < piece ? len - off : piece;
+            if (send_chunk(c, h->err_body + off, k) != 0) return;
+            Sleep(3);                           /* a separate segment, a separate read */
+        }
+        send_all(c, "0\r\n\r\n", 5);
+        break;
+    }
     case HLS_HANG:
         while (!h->stop) Sleep(20);
         break;
@@ -432,6 +446,13 @@ HttpLoop *hl_start_on(int mode, const HlAudio *a, const char *ip)
 }
 
 int hl_port(HttpLoop *h) { return h ? h->port : 0; }
+
+void hl_set_body(HttpLoop *h, const char *body, size_t piece)
+{
+    if (!h) return;
+    h->err_body = body;
+    h->err_piece = piece;
+}
 
 void hl_set_location(HttpLoop *h, const char *url)
 {

@@ -42,7 +42,8 @@ enum {
     HLS_CHAT,           /* a whole chat reply: each of HL_CHAT_A, _B, _DONE in a chunk of its own */
     HLS_CHAT_CUT,       /* HL_CHAT_A and half of the next line, then the connection closes unfinished */
     HLS_CHAT_STALL,     /* HL_CHAT_A, then silence until hl_stop */
-    HLS_CHAT_SLOW       /* HLS_CHAT with a 1.5 s wait before the head and 600 ms between events */
+    HLS_CHAT_SLOW,      /* HLS_CHAT with a 1.5 s wait before the head and 600 ms between events */
+    HLS_ERRBODY         /* a 400 whose body is hl_set_body()'s, a chunk to each piece */
 };
 
 /* The events of the HLS_CHAT modes. */
@@ -65,6 +66,8 @@ int       hl_port(HttpLoop *h);
 /* Where the redirect modes send the client, in place of /elsewhere on this server. Set before
  * the request. */
 void      hl_set_location(HttpLoop *h, const char *url);
+/* HLS_ERRBODY's body, sent in pieces of `piece` bytes. `body` must outlive the request. */
+void      hl_set_body(HttpLoop *h, const char *body, size_t piece);
 /* Closes everything and joins every thread; frees h. */
 void      hl_stop(HttpLoop *h);
 

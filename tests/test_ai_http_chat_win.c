@@ -11,6 +11,8 @@
 #include "ai_gate.h"
 #include "ai_prompt.h"
 #include "ai_stream_end.h"
+#include "ai_tools.h"
+#include "run_command.h"
 #include "test_framework.h"
 #include "http_loopback_win.h"
 
@@ -305,6 +307,111 @@ int test_ai_http_chat_stream_slow_server(void)
     ASSERT_STR_EQ(c.reply.text, HL_CHAT_A HL_CHAT_B HL_CHAT_DONE);
     ASSERT_EQ(c.reply.chunks >= 3, 1);             /* each event on its own, as it arrived */
     ASSERT_TRUE(c.ms >= 2000);
+    TEST_END();
+}
+
+/* ---- an error reply longer than the caller's buffer ---- */
+
+/* A 400 with `body`, sent `piece` bytes at a time, into a buffer of `cap` bytes. */
+static int tah_error_body(const char *body, size_t piece, char *error, size_t cap)
+{
+    int status = 0;
+    ai_gate_set_enabled(1);
+    HttpLoop *h = hl_start(HLS_ERRBODY, NULL);
+    if (h) {
+        char url[128];
+        hl_set_body(h, body, piece);
+        snprintf(url, sizeof(url), "http://127.0.0.1:%d/v1/chat/completions", hl_port(h));
+        (void)ai_http_post_stream(url, k_tah_headers, "{}", 2, tah_ignore, NULL, &status,
+                                  error, cap, NULL);
+        hl_stop(h);
+    }
+    ai_gate_set_enabled(0);
+    return status;
+}
+
+/* A body of `len` 'a's into a 256-byte buffer: as much as fits, NUL-terminated. */
+static int tah_cut_case(size_t len, size_t piece)
+{
+    static char body[6000];
+    memset(body, 'a', len);
+    body[len] = '\0';
+    char error[256];
+    memset(error, 'x', sizeof(error));
+    const int status = tah_error_body(body, piece, error, sizeof(error));
+    const size_t want = len < sizeof(error) - 1 ? len : sizeof(error) - 1;
+    const size_t got = strnlen(error, sizeof(error));
+    if (status == 400 && got == want && memcmp(error, body, want) == 0) return 1;
+    printf("  body %u in pieces of %u: status %d, %u bytes kept, want %u\n",
+           (unsigned)len, (unsigned)piece, status, (unsigned)got, (unsigned)want);
+    return 0;
+}
+
+int test_ai_http_chat_error_body_fills_the_buffer(void)
+{
+    TEST_BEGIN();
+    static const size_t lens[] = { 100, 254, 255, 256, 257, 5000 };
+    static const size_t pieces[] = { 7, 255, 6000 };
+    int ok = 1;
+    for (size_t i = 0; i < sizeof(lens) / sizeof(lens[0]); i++)
+        for (size_t p = 0; p < sizeof(pieces) / sizeof(pieces[0]); p++)
+            if (lens[i] < 1000 || pieces[p] > 7) ok &= tah_cut_case(lens[i], pieces[p]);
+    ASSERT_TRUE(ok);
+    TEST_END();
+}
+
+/* A three-byte character that does not fit whole is left out whole, wherever the reads fall. */
+int test_ai_http_chat_error_body_cut_on_a_character(void)
+{
+    TEST_BEGIN();
+    static const size_t pieces[] = { 1, 7, 254, 255, 600 };
+    for (size_t before = 253; before <= 254; before++) {
+        char body[400];
+        memset(body, 'a', before);
+        snprintf(body + before, sizeof(body) - before, "\xE2\x82\xAC tail");
+        for (size_t p = 0; p < sizeof(pieces) / sizeof(pieces[0]); p++) {
+            char error[256];
+            ASSERT_EQ(tah_error_body(body, pieces[p], error, sizeof(error)), 400);
+            ASSERT_EQ(strlen(error), before);      /* no half character */
+        }
+    }
+    TEST_END();
+}
+
+/* Long 400s about tools, in the two providers' shapes, as the chat reads them. The word
+ * the hint looks for comes after byte 256. */
+#define TAH_FILL \
+    "The request could not be processed by the selected model because one of the fields " \
+    "supplied in the request body is not accepted by this endpoint; see the API reference " \
+    "for the list of parameters that this model and this account can use. "
+
+#define TAH_OPENAI_400 \
+    "{\n  \"error\": {\n    \"type\": \"invalid_request_error\",\n    \"code\": \"unsupported_value\",\n" \
+    "    \"param\": null,\n    \"message\": \"" TAH_FILL "Function calling tools are not supported.\"\n  }\n}"
+
+#define TAH_ANTHROPIC_400 \
+    "{\"type\":\"error\",\"request_id\":\"req_000000000000000000000000\",\"error\":{\"details\":null," \
+    "\"type\":\"invalid_request_error\",\"message\":\"" TAH_FILL "tools.0.input_schema is invalid.\"}}"
+
+static int tah_tools_400(const char *provider, const char *body, const char *said)
+{
+    static char error[AI_HTTP_ERR_TEXT_CAP];
+    char shown[1024];
+    const int status = tah_error_body(body, 97, error, sizeof(error));
+    ai_http_error_text(error, shown, sizeof(shown));
+    if (status == 400 && runcmd_reject_hint_applies(status, error) &&
+        strncmp(shown, "The request could not", 21) == 0 && strstr(shown, said))
+        return 1;
+    printf("  %s: status %d, hint %d, shown \"%s\"\n", provider, status,
+           runcmd_reject_hint_applies(status, error), shown);
+    return 0;
+}
+
+int test_ai_http_chat_long_tools_400_gives_the_hint(void)
+{
+    TEST_BEGIN();
+    ASSERT_TRUE(tah_tools_400("openai", TAH_OPENAI_400, "tools are not supported."));
+    ASSERT_TRUE(tah_tools_400("anthropic", TAH_ANTHROPIC_400, "input_schema is invalid."));
     TEST_END();
 }
 

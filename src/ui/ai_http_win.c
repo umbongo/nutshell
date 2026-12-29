@@ -9,10 +9,6 @@
 #include <windows.h>
 #include <winhttp.h>
 
-/* The most of a failed (300 or more) reply's body read before the request is closed; the
- * status, not the body, decides the failure. */
-#define AI_HTTP_ERR_BODY_MAX (64u * 1024u)
-
 /* Parse a URL to extract host, path, port, and whether it's HTTPS. */
 static int parse_url(const char *url, wchar_t *host, size_t host_sz,
                      wchar_t *path, size_t path_sz,
@@ -496,30 +492,37 @@ static int ai_http_post_stream_impl(void *session, int recv_ms, const char *cont
         return -1;
     }
 
-    /* On HTTP error, read body into the error buffer instead of streaming */
+    /* On HTTP error, read body into the error buffer instead of streaming: as much of it as
+     * fits, cut on a UTF-8 boundary. */
     if (http_status >= 300) {
-        size_t err_pos = 0, err_total = 0;
+        const size_t room = error && error_size ? error_size - 1 : 0;
+        size_t err_pos = 0;
         char chunk_buf[4096];
         DWORD bytes_read;
         for (;;) {
             if (ai_nc_cancelled(nc)) break;   /* a fired token closed hRequest */
-            if (err_total >= AI_HTTP_ERR_BODY_MAX) break;   /* an endless error body: the status decides */
             DWORD avail = 0;
             if (!WinHttpQueryDataAvailable(hRequest, &avail)) break;
             if (avail == 0) break;
-            DWORD to_read = avail < sizeof(chunk_buf) - 1
-                           ? avail : (DWORD)(sizeof(chunk_buf) - 1);
+            DWORD to_read = avail < sizeof(chunk_buf) ? avail : (DWORD)sizeof(chunk_buf);
             if (!WinHttpReadData(hRequest, chunk_buf, to_read, &bytes_read))
                 break;
             if (bytes_read == 0) break;
-            err_total += (size_t)bytes_read;
-            /* Append to error buffer */
-            if (error && err_pos + (size_t)bytes_read < error_size - 1) {
-                memcpy(error + err_pos, chunk_buf, (size_t)bytes_read);
-                err_pos += (size_t)bytes_read;
-                error[err_pos] = '\0';
+            size_t n = room - err_pos;
+            if (n > (size_t)bytes_read) n = (size_t)bytes_read;
+            if (n) memcpy(error + err_pos, chunk_buf, n);
+            err_pos += n;
+            if (n < (size_t)bytes_read) {
+                /* Full, so the rest is not read (an endless error body ends here too).
+                 * chunk_buf[n] is the first byte left out: while it continues a character,
+                 * the kept part of that character goes as well. */
+                unsigned char next = (unsigned char)chunk_buf[n];
+                while (err_pos > 0 && (next & 0xC0) == 0x80)
+                    next = (unsigned char)error[--err_pos];
+                break;
             }
         }
+        if (error && error_size) error[err_pos] = '\0';
         req_close(hRequest, nc);
         WinHttpCloseHandle(hConnect);
         sess_close(hSession, own);

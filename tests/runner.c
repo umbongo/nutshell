@@ -4050,6 +4050,8 @@ int test_body_runcmd_note_only(void);
 int test_tool_stream_index_bounded(void);
 int test_tool_stream_anthropic_blocks_bounded(void);
 int test_ai_stream_chunk_error_object_message(void);
+int test_ai_http_error_text_reads_the_message(void);
+int test_ai_http_error_text_keeps_and_cleans_the_rest(void);
 int test_ai_stream_chunk_error_string_form(void);
 int test_ai_stream_chunk_error_not_an_error(void);
 int test_ai_stream_chunk_error_anthropic(void);
@@ -10121,6 +10123,8 @@ int main(int argc, char **argv) {
     failed += test_tool_stream_index_reuse_overflows();
     failed += test_tool_stream_anthropic_blocks_bounded();
     failed += test_ai_stream_chunk_error_object_message();
+    failed += test_ai_http_error_text_reads_the_message();
+    failed += test_ai_http_error_text_keeps_and_cleans_the_rest();
     failed += test_ai_stream_chunk_error_string_form();
     failed += test_ai_stream_chunk_error_not_an_error();
     failed += test_ai_stream_chunk_error_anthropic();

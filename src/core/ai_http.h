@@ -11,6 +11,10 @@
     "the server redirected the request. Nutshell did not follow it, so your key was not " \
     "sent on: check the server address in Settings > AI assistant"
 
+/* The size of the buffer the chat gives ai_http_post_stream() for a failed reply's body:
+ * the providers' JSON error bodies fit, so the message in one can be read out of it. */
+#define AI_HTTP_ERR_TEXT_CAP 4096
+
 typedef struct {
     int    status_code;   /* HTTP status (200, 401, etc.) or 0 on transport error */
     char  *body;          /* heap-allocated response body (caller must free) */
@@ -110,6 +114,9 @@ typedef int (*AiStreamCallback)(const char *data, size_t len, void *userdata);
  *
  * It never follows a redirect: a 3xx is -1 with *status_out set and
  * AI_HTTP_REDIRECT_TEXT in `error`; the redirect's body is not read.
+ *
+ * The body of a reply with a status of 400 or more goes into `error`: as much as fits,
+ * NUL-terminated, cut on a UTF-8 boundary.
  *
  * Returns 0 on success, -1 on transport error or an HTTP status of 300 or more. -1 with a 2xx *status_out
  * means the body broke after the headers: `error` then holds "connection
