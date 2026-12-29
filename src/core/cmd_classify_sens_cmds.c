@@ -658,6 +658,13 @@ __attribute__((noinline)) void sens_command_rules(const char *base, size_t bl,
 #define SENS_SEND_NOW   4   /* a secret among its arguments, seen already */
 #define SENS_SEND_PIPE  8   /* its standard input, when that is a pipe */
 
+/* 1 when a command substitution other than a backtick opens at s[0] == '$':
+ * "$(", or bash 5.3's "${ " and "${|". */
+static int sens_opens_subst(const char *s, size_t n)
+{
+    return n > 1 && (s[1] == '(' || (s[1] == '{' && n > 2 && strchr(" \t\n|", s[2])));
+}
+
 /* 1 when the local shell puts a secret into this text: a substitution, or a
  * secret variable, outside single quotes. */
 static int sens_expands_secret(const char *s)
@@ -666,7 +673,7 @@ static int sens_expands_secret(const char *s)
     for (; *s; s++) {
         if (*s == '\'') sq = !sq;
         else if (sq) continue;
-        else if (*s == '`' || (*s == '$' && s[1] == '(')) return 1;
+        else if (*s == '`' || (*s == '$' && sens_opens_subst(s, s[1] ? 3 : 1))) return 1;
         else if (*s == '$' && sens_var_in_word(s, strcspn(s, " \t'"))) return 1;
     }
     return 0;
@@ -810,7 +817,8 @@ static int sens_other_subst(const char *s, size_t n)
 {
     for (size_t i = 0; i < n; i++) {
         if (s[i] == '`') return 1;
-        if (s[i] != '$' || i + 1 >= n || s[i + 1] != '(') continue;
+        if (s[i] != '$' || !sens_opens_subst(s + i, n - i)) continue;
+        if (s[i + 1] == '{') return 1;
         const char *in = s + i + 2;
         const char *close = memchr(in, ')', n - i - 2);
         if (!close || !sens_prints_token(in, (size_t)(close - in))) return 1;

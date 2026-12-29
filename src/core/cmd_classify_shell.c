@@ -23,19 +23,82 @@ _Thread_local int sens_in_subst = 0;
 _Thread_local unsigned seg_inner_mask = 0;
 
 /* ----- Command substitution -----
- * "$(" (POSIX and PowerShell), a POSIX backtick, "<(" / ">(", and -- on an
- * unresolved platform, where the command may reach PowerShell -- any
- * unquoted "(" (PowerShell's "(...)" and "@(...)" run the command inside
- * them as part of an argument). What such a segment runs is not visible to
+ * "$(" (POSIX and PowerShell), a POSIX backtick, bash 5.3's "${ cmd; }" and
+ * "${| cmd; }", "<(" / ">(" (and zsh's "=("), and -- on an unresolved
+ * platform, where the command may reach PowerShell -- any unquoted "("
+ * (PowerShell's "(...)" and "@(...)" run the command inside them as part of
+ * an argument; so does fish's). What such a segment runs is not visible to
  * the per-segment rules, so it is never READ; the inner command is also
  * classified in full (up to a small nesting depth) and the segment gets its
  * level if that is worse. */
 
-/* Classifies the text between open (just after the opening '(' or '`') and
- * its matching close, read with mode. *resume is set just past the close
+typedef enum { SUBST_PAREN, SUBST_BACKTICK, SUBST_BRACE } SubstKind;
+
+/* The '}' that ends the "${NAME...}" whose text starts at p, or end. */
+static const char *param_close(const char *p, const char *end, QuoteMode mode)
+{
+    QuoteScan qs;
+    int depth = 1;
+    quote_scan_init(&qs, mode);
+    while (p < end) {
+        const char *here = p;
+        if (!quote_step(&qs, &p, end)) continue;
+        if (*here == '$' && p < end && *p == '{') { depth++; p++; }
+        else if (*here == '}' && --depth == 0) return here;
+    }
+    return end;
+}
+
+/* 1 when "${" followed by this character runs a command (bash 5.3). */
+static int brace_runs(char c) { return c == ' ' || c == '\t' || c == '\n' || c == '\r' || c == '|'; }
+
+/* The '}' that ends a "${ cmd; }" whose command starts at p, or end. Bash
+ * takes it for a '}' only where a command may start, and "{" opens a group
+ * there; where the two cannot be told apart this ends too late, never too
+ * early. */
+static const char *brace_close(const char *p, const char *end, QuoteMode mode)
+{
+    QuoteScan qs;
+    int depth = 1;
+    char last = ';';                        /* the last character that is no blank */
+    quote_scan_init(&qs, mode);
+    while (p < end) {
+        const char *here = p;
+        if (!quote_step(&qs, &p, end)) { last = 'x'; continue; }
+        char c = *here;
+        if (c == ' ' || c == '\t' || c == '\r') continue;
+        if (c == '$' && p < end && *p == '{') {
+            if (p + 1 < end && brace_runs(p[1])) { depth++; p += 2; last = ';'; continue; }
+            p = param_close(p + 1, end, mode);
+            if (p < end) p++;
+            c = 'x';
+        } else if (c == '{' && (p >= end || brace_runs(*p))) {
+            depth++;
+            c = ';';
+        } else if (c == '}' && strchr(";&\n)}", last) && --depth == 0) {
+            return here;
+        }
+        last = c;
+    }
+    return end;
+}
+
+/* 1 when s[0..n) holds the word lit. */
+static int text_has_word(const char *s, size_t n, const char *lit)
+{
+    size_t l = strlen(lit);
+    for (size_t i = 0; i + l <= n; i++)
+        if (memcmp(s + i, lit, l) == 0 && (i == 0 || strchr(" \t\n;(", s[i - 1])) &&
+            (i + l == n || strchr(" \t\n;)", s[i + l])))
+            return 1;
+    return 0;
+}
+
+/* Classifies the text between open (just after what opens the substitution)
+ * and its matching close, read with mode. *resume is set just past the close
  * (or to end), so the caller's scan does not revisit the inner text. */
 static CmdSafetyLevel inner_level(const char *open, const char *end, QuoteMode mode,
-                                  int backtick, CmdPlatform platform,
+                                  SubstKind kind, CmdPlatform platform,
                                   const char **resume,
                                   unsigned *mask_out, char *reason, size_t reason_cap)
 {
@@ -43,12 +106,14 @@ static CmdSafetyLevel inner_level(const char *open, const char *end, QuoteMode m
     const char *p = open;
     const char *close = end;
     *resume = end;
-    if (backtick) {
+    if (kind == SUBST_BACKTICK) {
         while (p < end) {
             if (*p == '\\' && p + 1 < end) { p += 2; continue; }
             if (*p == '`') { close = p; break; }
             p++;
         }
+    } else if (kind == SUBST_BRACE) {
+        close = brace_close(open, end, mode);
     } else {
         QuoteScan qs;
         int depth = 1;
@@ -57,7 +122,16 @@ static CmdSafetyLevel inner_level(const char *open, const char *end, QuoteMode m
             const char *here = p;
             if (!quote_step(&qs, &p, end)) continue;
             if (*here == '(') depth++;
-            else if (*here == ')' && --depth == 0) { close = here; break; }
+            else if (*here == ')' && --depth == 0) {
+                /* the ')' of a case label: "$(case x in x) cmd;; esac)" */
+                size_t sofar = (size_t)(here - open);
+                if (text_has_word(open, sofar, "case") && !text_has_word(open, sofar, "esac")) {
+                    depth = 1;
+                    continue;
+                }
+                close = here;
+                break;
+            }
         }
     }
     if (close < end) *resume = close + 1;
@@ -89,20 +163,41 @@ static CmdSafetyLevel inner_level(const char *open, const char *end, QuoteMode m
 /* One substitution found by seg_substitution_level_mode(): classifies its
  * inner command (advancing *resume past it) and folds the level, the mask
  * and, when it is the worst so far, the reason into the caller's totals. */
-static void subst_fold(const char *open, const char *end, QuoteMode mode, int backtick,
+static void subst_fold(const char *open, const char *end, QuoteMode mode, SubstKind kind,
                        CmdPlatform platform, const char **resume,
                        CmdSafetyLevel *worst, unsigned *mask_out,
                        char *reason, size_t reason_cap)
 {
     char inner_reason[256];
     unsigned inner_mask = 0;
-    CmdSafetyLevel l = inner_level(open, end, mode, backtick, platform, resume,
+    CmdSafetyLevel l = inner_level(open, end, mode, kind, platform, resume,
                                    &inner_mask, inner_reason, sizeof inner_reason);
     *mask_out |= inner_mask;
     if (l > *worst) {
         *worst = l;
         if (reason && reason_cap > 0) snprintf(reason, reason_cap, "%s", inner_reason);
     }
+}
+
+/* An expansion that can run what a variable holds: "${x@P}" reads it as a
+ * prompt, and zsh's "${(e)x}" expands it again. p is just past the "${". */
+static int param_runs_value(const char *p, const char *close)
+{
+    if (p < close && *p == '(') return 1;
+    return close - p > 2 && close[-1] == 'P' && close[-2] == '@';
+}
+
+/* 1 when a here-document that the shell expands starts at p ("<<EOF", not
+ * "<<'EOF'" nor "<<<"). */
+static int opens_heredoc(const char *seg, const char *p, const char *end)
+{
+    if (end - p < 3 || p[0] != '<' || p[1] != '<' || p[2] == '<' || (p > seg && p[-1] == '<')) return 0;
+    p += 2;
+    if (*p == '-') p++;
+    while (p < end && (*p == ' ' || *p == '\t')) p++;
+    for (; p < end && !strchr(" \t\n;|&", *p); p++)
+        if (*p == '\'' || *p == '"' || *p == '\\') return 0;
+    return 1;
 }
 
 /* CMD_READ when the segment has no substitution under mode, else at least
@@ -117,6 +212,9 @@ static CmdSafetyLevel seg_substitution_level_mode(const char *seg, size_t seg_le
     const char *end = seg + seg_len;
     const char *p = seg;
     int in_sq = 0, in_dq = 0;
+    int doc = 0;                    /* 1 a here-document comes after this line, 2 inside it */
+    const char *param = seg;        /* up to here the text is inside "${...}", where a
+                                     * single quote does not stop a substitution */
     char esc = (mode == QMODE_POSIX) ? '\\' : '`';
     CmdSafetyLevel worst = CMD_READ;
     *mask_out = 0;
@@ -134,27 +232,50 @@ static CmdSafetyLevel seg_substitution_level_mode(const char *seg, size_t seg_le
                 continue;
             }
         }
-        if (in_sq) {
+        if (in_sq && (p >= param || c == '\'')) {
             if (c == '\'') in_sq = 0;
             p++;
             continue;
         }
-        if (c == esc) { p += (p + 1 < end) ? 2 : 1; continue; }
-        if (c == '\'' && !in_dq) { in_sq = 1; p++; continue; }
-        if (c == '"') { in_dq = !in_dq; p++; continue; }
+        if (c == '\n' && doc == 1) { doc = 2; in_dq = 0; }
+        if (c == esc && !in_sq) { p += (p + 1 < end) ? 2 : 1; continue; }
+        if (c == '\'' && !in_dq && doc != 2) { in_sq = 1; p++; continue; }
+        if (c == '"' && !in_sq && doc != 2) { in_dq = !in_dq; p++; continue; }
         if (c == '`') { /* POSIX command substitution */
-            subst_fold(p + 1, end, mode, 1, platform, &p, &worst, mask_out,
+            subst_fold(p + 1, end, mode, SUBST_BACKTICK, platform, &p, &worst, mask_out,
                        reason, reason_cap);
             continue;
         }
         if ((c == '$' || c == '<' || c == '>') && p + 1 < end && p[1] == '(') {
-            subst_fold(p + 2, end, mode, 0, platform, &p, &worst, mask_out,
+            subst_fold(p + 2, end, mode, SUBST_PAREN, platform, &p, &worst, mask_out,
                        reason, reason_cap);
             continue;
         }
-        if (c == '(' && !in_dq && mode == QMODE_PWSH &&
-            platform == CMD_PLATFORM_UNKNOWN) {
-            subst_fold(p + 1, end, mode, 0, platform, &p, &worst, mask_out,
+        if (c == '$' && p + 1 < end && p[1] == '{') {
+            if (p + 2 >= end || brace_runs(p[2])) {
+                const char *open = p + 2 < end ? p + 3 : end;
+                subst_fold(open, end, mode, SUBST_BRACE, platform, &p, &worst, mask_out,
+                           reason, reason_cap);
+                continue;
+            }
+            const char *close = param_close(p + 2, end, mode);
+            if (param_runs_value(p + 2, close)) {
+                *mask_out |= CMD_MASK_OF(CMD_SENSITIVE);
+                if (worst < CMD_SENSITIVE) worst = CMD_SENSITIVE;
+            }
+            if (close > param) param = close;
+            p += 2;
+            continue;
+        }
+        if (!in_dq && !in_sq && !doc && mode == QMODE_POSIX && opens_heredoc(seg, p, end)) doc = 1;
+        /* A word that is a "(...)": PowerShell, and fish. zsh's "=(...)" is
+         * a word of its own too; "a=(1 2)" is an array. */
+        int word_start = p == seg || p[-1] == ' ' || p[-1] == '\t';
+        const char *paren = c == '=' && word_start && p + 1 < end && p[1] == '(' ? p + 1 : p;
+        if (*paren == '(' && !in_dq && !in_sq &&
+            (platform == CMD_PLATFORM_UNKNOWN ? (mode == QMODE_PWSH || paren != p)
+             : platform == CMD_PLATFORM_LINUX && word_start && p > seg)) {
+            subst_fold(paren + 1, end, mode, SUBST_PAREN, platform, &p, &worst, mask_out,
                        reason, reason_cap);
             continue;
         }
