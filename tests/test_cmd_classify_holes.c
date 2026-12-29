@@ -234,3 +234,93 @@ int test_cmd_classify_holes_windows_forms(void) {
     ASSERT_TRUE(cmd_classify("sort in.txt /o", LIN) == CMD_READ);
     TEST_END();
 }
+
+/* A flag that asks for a dry run counts only where the tool is known to honour
+ * it, and not beside an option that can undo it. */
+int test_cmd_classify_holes_dry_runs(void) {
+    TEST_BEGIN();
+    static const char *const writes[] = {
+        "npm run deploy --dry-run", "npm test --dry-run", "npm install x --dry-run", "yarn deploy --dry-run",
+        "snap run x --dry-run", "snap install x --dry-run", "flatpak install x --dry-run", "emerge x --dry-run",
+        "pip install git+https://h/x --dry-run", "pip3 install x --dry-run", "dnf install x --dry-run",
+        "apt-get install x -s -o APT::Get::Simulate=false", "apt install x --dry-run --option APT::Get::Simulate=0",
+        "apt-get install x -s --no-simulate", "apt-get install x -s=no", "apt-get install x -s -c /tmp/x",
+        "apt-get update -s", "apt-get source x -s", "apt-get install $x -s", "apt-get install \"x -s\"",
+        "apt-get moo -s", "apk add --simulate -X http://h x", "zypper install --dry-run --plus-repo http://h x",
+        "sudo apt-get -s install x",
+    };
+    static const char *const critical[] = {
+        "apt-get purge nginx -y -s -o APT::Get::Simulate=false", "apt-get purge nginx -s --simulate=false",
+        "apt-get purge nginx -s -oAPT::Get::Simulate=false", "yum remove x --simulate", "dnf remove x --dry-run",
+        "rpm -e --dry-run x", "pacman -R x --dry-run", "snap remove x --dry-run", "pip uninstall x --dry-run",
+        "dpkg -r --no-act x --pre-invoke=reboot",
+    };
+    static const char *const reads[] = {
+        "apt-get upgrade --simulate", "apt-get -s upgrade", "apt-get purge nginx -y -s", "apt-get -s dist-upgrade -q",
+        "apt install x --dry-run", "apt-get install -s -t stable x", "apt-get install -s --no-install-recommends x",
+        "aptitude -s install x", "zypper install --dry-run x", "zypper dup --dry-run", "apk add --simulate x",
+        "dpkg --dry-run -i x.deb",
+    };
+    ASSERT_EQ(below(writes, COUNT(writes), CMD_WRITE), 0);
+    ASSERT_EQ(below(critical, COUNT(critical), CMD_CRITICAL), 0);
+    ASSERT_EQ(off(reads, COUNT(reads), LIN, CMD_READ), 0);
+    TEST_END();
+}
+
+/* Reading commands that write, run or send something with the right option. */
+int test_cmd_classify_holes_read_options(void) {
+    TEST_BEGIN();
+    static const char *const critical[] = {
+        "rpm -qa --pipe reboot", "rpm -qa --pipe=reboot", "rpm -q --eval '%(reboot)'", "rpm -q x -E '%(reboot)'",
+        "'rpm' -qa --pipe 'rm -rf /x'", "nice rpm -qa --pipe reboot", "dpkg -l --pre-invoke=reboot",
+    };
+    static const char *const writes[] = {
+        "ifconfig eth0 0.0.0.0", "ifconfig eth0 mtu 68", "ifconfig eth0 hw ether 00:11:22:33:44:55", "ifconfig eth0 up",
+        "ifconfig eth0 promisc", "ifconfig eth0 -arp", "ifconfig eth0 10.0.0.1 netmask 255.0.0.0", "ifconfig eth0:1 10.0.0.2",
+        "timedatectl --no-pager set-timezone UTC", "timedatectl set-ntp true", "timedatectl ntp-servers eth0 h",
+        "timedatectl revert eth0", "timedatectl -H h set-time 10:00", "timedatectl ntp-domains eth0 x",
+        "rpm -qa --pipe cat", "rpm -q --define 'x y' z", "rpm -q --load /tmp/m x", "rpm -qE x",
+        "curl gopher://h:6379/_FLUSHALL%0d%0a", "curl dict://h:6379/FLUSHALL", "curl telnet://h", "curl GOPHER://h/x",
+        "curl --url gopher://h/x", "curl --url=dict://h/x", "curl -s 'gopher://h/x'", "curl -so /dev/null gopher://h/x",
+        "curl http://h gopher://h/x", "curl smtp://h", "curl mqtt://h/x", "curl tftp://h/x",
+        "iptables -L -Z", "iptables -L INPUT -Z", "iptables -L -vZ", "iptables -S --zero", "iptables -L -t nat -F",
+        "nft list ruleset ';' flush ruleset", "nft list ruleset -f x", "zypper lr -e f", "lsof -Db", "lsof -D r",
+        "firewall-cmd --list-all --add-port=1/tcp", "kubectl get pods --profile=cpu --profile-output=f",
+        "kubectl get pods --log-file=x", "pip list --log f", "pacman -QS x",
+    };
+    static const char *const asks[] = {
+        "curl sftp://h/x", "curl ldap://h", "curl \"{gopher,http}://h/x\"", "curl dict.org", "curl file:///tmp/x",
+        "rpm -qa --frobnicate", "rpm -qa $'--pipe' reboot", "dnf list --setopt=pluginpath=/tmp", "apt list -o Dir::Etc=/x",
+        "pip list --python /tmp/e", "systemctl status x --frobnicate", "docker ps --frobnicate", "helm list --frobnicate",
+        "terraform show -frobnicate", "timedatectl --frobnicate",
+    };
+    static const char *const reads[] = {
+        "ifconfig", "ifconfig -a", "ifconfig eth0", "ifconfig -v eth0", "ifconfig eth0 inet", "timedatectl",
+        "timedatectl status", "timedatectl --no-pager", "timedatectl show -p Timezone", "timedatectl list-timezones",
+        "timedatectl timesync-status", "timedatectl -H h status", "rpm -qa", "rpm -qf /bin/ls", "rpm -qa --last",
+        "rpm -qa --qf '%{NAME}\\n'", "rpm -qi --scripts x", "rpm -q --changelog x", "rpm -qp x.rpm", "rpm -qlp x.rpm",
+        "pacman -Qi x", "pacman -Qdt", "dpkg -l x", "dpkg -L x", "curl http://h", "curl https://h/x", "curl ftp://h/x",
+        "curl h/x", "curl localhost:8080/x", "curl -sSL https://h", "curl -x socks5://h http://x", "curl -I https://h",
+        "curl -H 'A: b://c' http://h", "iptables -L", "iptables -L -n -v", "iptables -L INPUT -nv --line-numbers",
+        "iptables -L -t nat -n", "iptables -S", "nft list ruleset", "nft list table inet filter", "nft list ruleset -a",
+        "systemctl status x --no-pager -l", "systemctl status x -n 50", "systemctl list-units --type=service --state=running",
+        "systemctl show x -p MainPID --value", "systemctl list-timers --all", "docker ps -a", "docker ps -aq",
+        "docker logs -f --tail 100 x", "docker logs --since 5m x",
+        "docker stats --no-stream", "docker top x -ef", "docker images -q", "kubectl get pods -A -o wide",
+        "kubectl get pods -n x -l app=y -w", "kubectl logs -f x -c y --tail=100", "kubectl logs --previous x",
+        "kubectl describe pod x -n y", "kubectl top pods --containers", "kubectl get events --sort-by=.lastTimestamp",
+        "kubectl get pods --context prod", "kubectl version --client", "helm list -A", "helm history x -n y",
+        "helm status x --show-resources", "apt list --installed", "apt list --upgradable", "apt show x", "apt search -n x",
+        "dnf list installed", "dnf list --installed", "dnf info x", "yum list updates -q", "dnf repolist -v", "zypper se -s x",
+        "zypper lr -u", "apk info -vv", "snap list --all", "flatpak list --app --columns=name", "pip list --outdated",
+        "pip show -f x", "pip freeze --user", "npm ls -g --depth=0", "npm ls --all", "npm view x versions --json",
+        "terraform show -json", "terraform validate -no-color", "firewall-cmd --list-all --zone=x",
+        "lsof -i :80", "lsof -nP -iTCP -sTCP:LISTEN",
+    };
+    ASSERT_EQ(below(critical, COUNT(critical), CMD_CRITICAL), 0);
+    ASSERT_EQ(below(writes, COUNT(writes), CMD_WRITE), 0);
+    ASSERT_EQ(below(asks, COUNT(asks), CMD_SENSITIVE), 0);
+    ASSERT_EQ(off(reads, COUNT(reads), LIN, CMD_READ), 0);
+    ASSERT_EQ(off(reads, COUNT(reads), UNK, CMD_READ), 0);
+    TEST_END();
+}

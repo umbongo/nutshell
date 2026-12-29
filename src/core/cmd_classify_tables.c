@@ -67,20 +67,6 @@ const char *linux_write_cmds[] = {
     NULL
 };
 
-/* Package managers: a dry-run flag anywhere makes the invocation read-only,
- * whatever the subcommand would otherwise be (apt-get purge --dry-run reports
- * what it would remove and removes nothing). */
-const char *pkg_mgr_cmds[] = {
-    "apt", "apt-get", "aptitude", "dnf", "yum", "zypper", "pacman", "apk",
-    "rpm", "dpkg", "snap", "flatpak", "emerge", "pip", "pip3", "npm", "yarn",
-    NULL
-};
-
-const char *pkg_mgr_dry_run_flags[] = {
-    "--simulate", "--dry-run", "--just-print", "--no-act", "--recon",
-    "--assume-no", NULL
-};
-
 const SubcmdRule linux_subcmd_rules[] = {
     /* systemctl */
     { "systemctl", "stop",    CMD_CRITICAL },

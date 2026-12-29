@@ -80,7 +80,9 @@ CmdSafetyLevel scan_pipe_target(const char *seg, const char *end, int construct)
 
 /* ----- cmd_classify_forms.c: forms of a reading command that write or run something ----- */
 
-CmdSafetyLevel classify_forms(const char *seg, size_t seg_len, char *why, size_t cap);
+CmdSafetyLevel classify_forms(const char *seg, size_t seg_len, CmdSafetyLevel rated,
+                              char *why, size_t cap);
+int is_package_dry_run(const char *cmd, size_t cl, const char *p, const char *end);
 
 /* ----- cmd_classify_args.c: checks on the arguments of a Linux command ----- */
 
@@ -150,8 +152,7 @@ typedef struct {
 extern const char *linux_critical_cmds[];
 extern const char *linux_critical_prefixes[];
 extern const char *linux_write_cmds[];
-extern const char *pkg_mgr_cmds[];
-extern const char *pkg_mgr_dry_run_flags[];
+
 extern const SubcmdRule linux_subcmd_rules[];
 extern const ThreeTokenRule linux_3token_rules[];
 extern const char *linux_read_cmds[];

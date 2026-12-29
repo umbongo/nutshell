@@ -88,14 +88,11 @@ CmdSafetyLevel classify_linux_segment(const char *seg, size_t seg_len,
     const char *ts;
     size_t tl;
     seg_nest++;
-    if (next_token(&p, &ts, &tl) && word_has_quoting(ts, tl) &&
-        classify_quoted_first_word(seg, seg_len, ts, tl, reason_buf, reason_buf_size, &res)) {
-        seg_nest--;
-        return res;
-    }
-    res = classify_linux_segment_raw(seg, seg_len, reason_buf, reason_buf_size);
+    if (!next_token(&p, &ts, &tl) || !word_has_quoting(ts, tl) ||
+        !classify_quoted_first_word(seg, seg_len, ts, tl, reason_buf, reason_buf_size, &res))
+        res = classify_linux_segment_raw(seg, seg_len, reason_buf, reason_buf_size);
     char form_why[128] = "";
-    CmdSafetyLevel form = classify_forms(seg, seg_len, form_why, sizeof form_why);
+    CmdSafetyLevel form = classify_forms(seg, seg_len, res, form_why, sizeof form_why);
     if (form > res) {
         res = form;
         if (reason_buf && reason_buf_size > 0) snprintf(reason_buf, reason_buf_size, "%s", form_why);
@@ -657,24 +654,12 @@ static CmdSafetyLevel classify_linux_segment_rules(const char *seg, size_t seg_l
 
     /* Package-manager dry runs report and change nothing (spec 3.3). Checked
      * before the subcommand rules so that "apt-get purge --dry-run" is SAFE
-     * rather than CRITICAL. "-s" is apt's short simulate flag only. */
-    if (tok_in_list(base1, base1_len, pkg_mgr_cmds)) {
-        const char *scan = p;
-        const char *ts;
-        size_t tl;
-        int apt_family = tok_eq(base1, base1_len, "apt")
-                      || tok_eq(base1, base1_len, "apt-get")
-                      || tok_eq(base1, base1_len, "aptitude");
-        while (next_token(&scan, &ts, &tl)) {
-            if (tok_in_list(ts, tl, pkg_mgr_dry_run_flags)
-                || (apt_family && tok_eq(ts, tl, "-s"))) {
-                if (reason_buf && reason_buf_size > 0)
-                    snprintf(reason_buf, reason_buf_size,
-                             "%.*s dry run: reports without changing anything",
-                             (int)base1_len, base1);
-                return redir;
-            }
-        }
+     * rather than CRITICAL. */
+    if (is_package_dry_run(base1, base1_len, p, seg_end)) {
+        if (reason_buf && reason_buf_size > 0)
+            snprintf(reason_buf, reason_buf_size, "%.*s dry run: reports without changing anything",
+                     (int)base1_len, base1);
+        return redir;
     }
 
     /* terraform plan: changes no infrastructure, but it runs provider and

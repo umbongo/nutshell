@@ -790,6 +790,8 @@ int test_cmd_classify_holes_brace_substitution(void);
 int test_cmd_classify_holes_shell_grammar(void);
 int test_cmd_classify_holes_pipe_into_interpreter(void);
 int test_cmd_classify_holes_windows_forms(void);
+int test_cmd_classify_holes_dry_runs(void);
+int test_cmd_classify_holes_read_options(void);
 
 /* test_cmd_classify_floors.c */
 int test_cmd_classify_read_keeps_the_floors(void);
@@ -7272,6 +7274,8 @@ int main(void) {
     failed += test_cmd_classify_holes_shell_grammar();
     failed += test_cmd_classify_holes_pipe_into_interpreter();
     failed += test_cmd_classify_holes_windows_forms();
+    failed += test_cmd_classify_holes_dry_runs();
+    failed += test_cmd_classify_holes_read_options();
     failed += test_cmd_classify_read_keeps_the_floors();
     failed += test_cmd_classify_device_read_keeps_the_floors();
     failed += test_cmd_classify_pipe_and_kill_forms();
