@@ -155,8 +155,17 @@ typedef enum {
     AS_ESC,         /* saw ESC (0x1B) */
     AS_CSI,         /* inside ESC [ ... sequence */
     AS_OSC,         /* inside ESC ] ... sequence (OSC) */
-    AS_OSC_ESC      /* saw ESC inside an OSC (potential ST: ESC \) */
+    AS_OSC_ESC,     /* saw ESC inside an OSC (potential ST: ESC \) */
+    AS_ESC_INTER,   /* ESC and intermediate bytes, e.g. ESC ( B */
+    AS_STRING,      /* inside DCS, APC, PM or SOS */
+    AS_STRING_ESC   /* saw ESC inside one: it ends it and starts an escape */
 } AnsiState;
+
+/* CAN and SUB abort a sequence (as in src/term/parser.c). */
+static int aborts(unsigned char c)
+{
+    return c == 0x18u || c == 0x1Au;
+}
 
 size_t ansi_strip_feed(AnsiStripper *st, char *dst, size_t dst_size,
                        const char *src, size_t src_len)
@@ -179,6 +188,15 @@ size_t ansi_strip_feed(AnsiStripper *st, char *dst, size_t dst_size,
             st->seq_len++;
         }
 
+        /* The ESC that ended a string starts the next escape, as on screen:
+         * a second ESC restarts it, anything else is its first byte. */
+        if (state == AS_STRING_ESC) {
+            if (c == 0x1Bu) continue;
+            state = aborts(c) ? AS_NORMAL : AS_ESC;
+            st->seq_len = 1u;
+            if (state == AS_NORMAL) continue;
+        }
+
         switch (state) {
         case AS_NORMAL:
             if (c == 0x1Bu) {             /* ESC */
@@ -195,6 +213,10 @@ size_t ansi_strip_feed(AnsiStripper *st, char *dst, size_t dst_size,
                 state = AS_CSI;
             } else if (c == ']') {
                 state = AS_OSC;
+            } else if (c == 'P' || c == '_' || c == '^' || c == 'X') {
+                state = AS_STRING;        /* DCS, APC, PM, SOS */
+            } else if (c >= 0x20u && c <= 0x2Fu) {
+                state = AS_ESC_INTER;
             } else {
                 /* Two-char escape sequence (e.g., ESC M reverse-index):
                  * skip just the introducer byte and return to normal. */
@@ -222,6 +244,32 @@ size_t ansi_strip_feed(AnsiStripper *st, char *dst, size_t dst_size,
         case AS_OSC_ESC:
             /* ESC \ = String Terminator; anything else is odd but end OSC */
             state = AS_NORMAL;
+            break;
+
+        case AS_ESC_INTER:
+            if (c == 0x1Bu) {
+                state = AS_ESC;
+                st->seq_len = 0u;
+            } else if (aborts(c)) {
+                state = AS_NORMAL;
+            } else if (c < 0x20u) {       /* the terminal acts on it */
+                if (c != '\r' && out < dst_size - 1u) dst[out++] = (char)c;
+            } else if (c >= 0x30u && c != 0x7Fu) {
+                state = AS_NORMAL;        /* the final byte */
+            }
+            /* else: another intermediate (or DEL), stay */
+            break;
+
+        case AS_STRING:
+            /* BEL does not end these; ESC (of ST), CAN and SUB do. */
+            if (c == 0x1Bu) {
+                state = AS_STRING_ESC;
+            } else if (aborts(c)) {
+                state = AS_NORMAL;
+            }
+            break;
+
+        case AS_STRING_ESC:               /* handled above */
             break;
         }
     }

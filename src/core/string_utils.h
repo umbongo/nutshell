@@ -51,8 +51,8 @@ size_t utf8_codepoint_count(const char *s, size_t len);
  * unchanged. */
 uint32_t cell_text_codepoint(uint32_t cp);
 
-/* The longest CSI or OSC sequence that is still waited for, counted in bytes
- * after its ESC. One that has not ended by then is given up: what follows is
+/* The longest escape sequence (CSI, OSC, DCS and the other strings) that is
+ * still waited for, counted in bytes after its ESC. One that has not ended by then is given up: what follows is
  * text again, so a stray "ESC ]" cannot swallow the rest of a session log. It
  * is the size of one read, so no sequence that fits in a read is cut short. */
 #define ANSI_SEQ_MAX 4096u

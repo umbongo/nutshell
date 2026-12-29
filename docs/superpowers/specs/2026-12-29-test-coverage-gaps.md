@@ -107,7 +107,9 @@ and not run.
 
 Any long coloured output can hit this. The screen is right; only the log is wrong.
 
-**Closed** by `test_session_log_split_at_every_byte` (`tests/test_session_log.c`).
+**Closed** by `test_session_log_split_at_every_byte` (`tests/test_session_log.c`); the same rubbish from
+`ESC ( B` and from DCS, APC, PM and SOS by `test_ansi_strip_intermediate_escapes` and
+`test_ansi_strip_string_sequences`.
 
 **Bug 3, shown by logic only. Waking the PC can close a healthy SSH session.** The poll loop
 closes a session with "[Connection timed out]" when no byte has arrived for 90 s

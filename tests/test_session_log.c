@@ -11,11 +11,14 @@
 #include <string.h>
 
 /* Every shape the stripper handles, with no telnet IAC (0xFF) byte: CSI, OSC
- * ended by BEL and by ST, two-byte escapes, DCS (kept as today), NUL, C1,
- * UTF-8, CR LF, and a lone ESC at the end. */
+ * ended by BEL and by ST, two-byte escapes, escapes with intermediate bytes,
+ * DCS, APC, PM and SOS (with a BEL inside, ended by ST, CAN and SUB, and a
+ * tmux passthrough), NUL, C1, UTF-8, CR LF, and a lone ESC at the end. */
 static const char k_sample[] =
     "a\x1b[31mred\x1b[0m ok\x1b]0;title\x07 end\r\n"
     "\x1b]2;other\x1b\\x\x1b" "My\x1b(Bz\x1bPdcs\x1b\\w"
+    "\x1b)0\x1b#8\x1b%G\x1b_apc\x07more\x1b\\\x1b^pm\x18q\x1bXsos\x1a" "r"
+    "\x1bPtmux;\x1b\x1b]0;t\x07\x1b\\s"
     "n\0n c\x9b" "1m u\xc3\xa9\xe2\x82\xac\xf0\x9f\x98\x80\x1b[?1049h!\x1b";
 #define SAMPLE_LEN (sizeof(k_sample) - 1u)
 
@@ -276,5 +279,58 @@ int test_session_log_write_failure_is_reported_once(void)
     fk_free();
     remove(path);
     remove(path2);
+    TEST_END();
+}
+
+static int strips_to(const char *in, const char *want)
+{
+    char out[128];
+    size_t n = ansi_strip(out, sizeof(out), in, strlen(in));
+    if (n == strlen(want) && memcmp(out, want, n) == 0) return 1;
+    printf("  got \"%s\", want \"%s\"\n", out, want);
+    return 0;
+}
+
+/* ESC, intermediate bytes 0x20-0x2F, a final byte: `tput sgr0` sends ESC ( B. */
+int test_ansi_strip_intermediate_escapes(void)
+{
+    TEST_BEGIN();
+    ASSERT_TRUE(strips_to("a\x1b(Bb", "ab"));
+    ASSERT_TRUE(strips_to("a\x1b)0b", "ab"));
+    ASSERT_TRUE(strips_to("a\x1b#8b", "ab"));
+    ASSERT_TRUE(strips_to("a\x1b%Gb", "ab"));
+    ASSERT_TRUE(strips_to("a\x1b$(Cb", "ab"));          /* two intermediates */
+    ASSERT_TRUE(strips_to("a\x1b(\x18" "b", "ab"));     /* CAN, SUB abort */
+    ASSERT_TRUE(strips_to("a\x1b(\x1a" "b", "ab"));
+    ASSERT_TRUE(strips_to("a\x1b(\x1b[1mb", "ab"));     /* ESC starts again */
+    ASSERT_TRUE(strips_to("a\x1b(\nBb", "a\nb"));       /* a C0 still acts */
+    TEST_END();
+}
+
+/* As the terminal parser (TERM_STATE_STRING): swallowed up to ESC, CAN or SUB;
+ * BEL does not end them. */
+int test_ansi_strip_string_sequences(void)
+{
+    TEST_BEGIN();
+    ASSERT_TRUE(strips_to("a\x1bPq#0;1\x1b\\b", "ab"));             /* DCS */
+    ASSERT_TRUE(strips_to("a\x1b_Gf=1;xx\x1b\\b", "ab"));           /* APC */
+    ASSERT_TRUE(strips_to("a\x1b^private\x1b\\b", "ab"));           /* PM */
+    ASSERT_TRUE(strips_to("a\x1bXstring\x1b\\b", "ab"));            /* SOS */
+    ASSERT_TRUE(strips_to("a\x1bPone\x07two\r\n\x1b\\b", "ab"));    /* BEL inside */
+    ASSERT_TRUE(strips_to("a\x1bPone\x18" "b", "ab"));
+    ASSERT_TRUE(strips_to("a\x1b_one\x1a" "b", "ab"));
+    ASSERT_TRUE(strips_to("a\x1bPone\x1b[31mb", "ab"));             /* ended by a CSI */
+    ASSERT_TRUE(strips_to("a\x1bPtmux;\x1b\x1b]0;t\x07\x1b\\b", "ab"));
+
+    /* One that never ends is given up like a CSI or an OSC. */
+    static char in[ANSI_SEQ_MAX + 8u];
+    static char out[ANSI_SEQ_MAX + 8u];
+    in[0] = '\x1b';
+    in[1] = 'P';
+    memset(in + 2, 'd', ANSI_SEQ_MAX - 1u);      /* ANSI_SEQ_MAX bytes after ESC */
+    memcpy(in + ANSI_SEQ_MAX + 1u, "back", 4);
+    size_t n = ansi_strip(out, sizeof(out), in, ANSI_SEQ_MAX + 5u);
+    ASSERT_EQ(n, 4u);
+    ASSERT_STR_EQ(out, "back");
     TEST_END();
 }
