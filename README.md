@@ -9,7 +9,7 @@
 
 Nutshell is a lightweight, AI-enabled, native C terminal for Windows that opens SSH, telnet and local shell sessions. It pairs a full-featured terminal with a built-in AI assistant that can read your terminal output, suggest commands, and run them in the session — with your approval at every step.
 
-Built entirely with the Win32 API, no external UI frameworks. Cross-compiled from Linux with MinGW-w64, or built natively under MSYS2. The release binary is ~5.7 MB (UPX compressed).
+Built entirely with the Win32 API, no external UI frameworks. Cross-compiled from Linux with MinGW-w64, or built natively under MSYS2. The release binary is ~3.4 MB (UPX compressed).
 
 ## AI Chat Assistant
 
@@ -930,7 +930,7 @@ Always clean before building to ensure a full rebuild.
 
 | Command | Purpose |
 |---------|---------|
-| `make clean && make release` | **Recommended** — optimised + UPX compressed (~5.7 MB) |
+| `make clean && make release` | **Recommended** — optimised + UPX compressed (~3.4 MB) |
 | `make` | The same `-Os -flto` stripped build as `release`, without the UPX step. It is not a debug build: there is no debug target and the exe has no symbols |
 | `make test` | Run unit tests natively on the build host |
 | `make -j test` | The same, incremental and parallel (one object per source under `build/test`) |

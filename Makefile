@@ -54,10 +54,24 @@ FMT_FIX   = -fno-builtin-printf -fno-builtin-fprintf -fno-builtin-sprintf -fno-b
 EXE       =
 endif
 
+# Stack protection (2026-12-29): a canary in every function that holds a buffer or
+# takes the address of a local, checked before it returns, so an overrun aborts the
+# process instead of running on. Passed when compiling and again when linking,
+# because with -flto the code is generated at link time. __stack_chk_fail comes from
+# libmingwex.a on the MSYS2 toolchain, so no DLL is added. SSP_LINK is for the Linux
+# cross toolchain, which may add -lssp itself: -static makes ld take libssp.a, never
+# libssp.dll.a (nutshell.exe must stay a single file; MSYS2 already links -static).
+SSP = -fstack-protector-strong
+ifeq ($(HOST_WINDOWS),yes)
+SSP_LINK =
+else
+SSP_LINK = -static
+endif
+
 CFLAGS = -std=c11 -Wall -Wextra -Werror -Wpedantic -Wshadow -Wformat=2 -Wconversion $(FMT_FIX) \
-         -Os -ffunction-sections -fdata-sections -flto \
+         -Os -ffunction-sections -fdata-sections -flto $(SSP) \
          -Isrc -Isrc/core -Isrc/config -Isrc/crypto $(DEP_INC) -Isrc/term -Isrc/ssh -Isrc/ui
-LDFLAGS = -mwindows -Os -flto -Wl,--gc-sections -s $(LINK_MODE) \
+LDFLAGS = -mwindows -Os -flto $(SSP) -Wl,--gc-sections -s $(LINK_MODE) $(SSP_LINK) \
           $(DEP_LIB) -lssh2 -lssl -lcrypto $(ZLIB) $(DELAY_LIBS) -ldelayimp -lbcrypt \
           -lgdiplus -lole32 -lshlwapi -lshell32 -lws2_32 -lgdi32 -luser32 -lcomctl32 -lm
 # dwmapi.dll is not a KnownDLL, unlike everything else above (DLL
@@ -111,7 +125,7 @@ TARGET = $(BUILD_DIR)/nutshell.exe
 TEST_CC = gcc
 TEST_CFLAGS = -std=c11 -Wall -Wextra -Werror -g \
               -Isrc -Isrc/core -Isrc/config -Isrc/crypto -Isrc/term -Isrc/ssh -Isrc/ui \
-              -D_TEST -Wno-unused-function
+              -D_TEST -Wno-unused-function $(SSP)
 
 # Extra system libs needed on Windows: static OpenSSL/libssh2 deps, plus the
 # WinHTTP/GDI calls that src/core makes under #ifdef _WIN32.  The 16 MB stack
