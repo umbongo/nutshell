@@ -4,6 +4,13 @@
 #include <stddef.h>
 #include "ai_netcancel.h"
 
+/* The error of a streaming POST that a server answered with a 3xx. No request made here
+ * follows a redirect, so a key is never sent to another address. The chat shows it after
+ * "HTTP <status>: ". */
+#define AI_HTTP_REDIRECT_TEXT \
+    "the server redirected the request. Nutshell did not follow it, so your key was not " \
+    "sent on: check the server address in Settings > AI assistant"
+
 typedef struct {
     int    status_code;   /* HTTP status (200, 401, etc.) or 0 on transport error */
     char  *body;          /* heap-allocated response body (caller must free) */
@@ -25,6 +32,10 @@ typedef struct {
  *          it while the call blocks, so another thread firing it makes the
  *          call return at once with a "cancelled" error (same for the
  *          streaming POST and the GET below).
+ *
+ * It never follows a redirect (the key in `headers` would go with it): a 3xx is
+ * -1 with status_code set and "Redirect refused (HTTP n)", and a refusal of that
+ * policy fails before anything is sent. The same holds for every call here.
  *
  * Returns 0 on success (check resp->status_code), -1 on transport error.
  */
@@ -97,7 +108,10 @@ typedef int (*AiStreamCallback)(const char *data, size_t len, void *userdata);
  * nc:        cancel token or NULL (see ai_http_post). A cancelled call
  *            returns -1 with the error "cancelled".
  *
- * Returns 0 on success, -1 on transport error. -1 with a 2xx *status_out
+ * It never follows a redirect: a 3xx is -1 with *status_out set and
+ * AI_HTTP_REDIRECT_TEXT in `error`; the redirect's body is not read.
+ *
+ * Returns 0 on success, -1 on transport error or an HTTP status of 300 or more. -1 with a 2xx *status_out
  * means the body broke after the headers: `error` then holds "connection
  * lost during reply" (the reply may or may not have arrived whole).
  */
@@ -110,10 +124,8 @@ int ai_http_post_stream(const char *url, const char * const *headers,
 /*
  * ai_http_post_stream on a session the caller owns (a WinHTTP HINTERNET passed as
  * void *): the call never opens or closes it. Timeouts: resolve 10 s, connect 10 s,
- * send 30 s and receive recv_ms, set on the session. It never follows a redirect
- * (WINHTTP_OPTION_REDIRECT_POLICY_NEVER), so a bearer key in `headers` is never
- * re-sent to another host: a 3xx comes back as its status, rc -1, the body in
- * `error`. Same callback, status and error contract as ai_http_post_stream; a NULL
+ * send 30 s and receive recv_ms, set on the session. Same callback, status, redirect
+ * and error contract as ai_http_post_stream; a NULL
  * session fails with the error "No session". Do not share the session between
  * concurrent calls. Off Windows it behaves as the stub of ai_http_post_stream.
  */
@@ -133,9 +145,8 @@ int ai_http_post_stream_ct_ex(void *session, const char *url, const char * const
                               int *status_out, char *error, size_t error_size,
                               AiNetCancel *nc);
 
-/* TEST-ONLY seam: while on, the redirect-policy option of ai_http_post_stream_ex, of
- * ai_http_post_ct_ex and of ai_http_get_ex (the calls on a caller's session) is reported as refused (a no-op off
- * Windows). */
+/* TEST-ONLY seam: while on, the redirect-policy option of every request here is reported
+ * as refused (a no-op off Windows). */
 void ai_http_test_fail_redirect_policy(int on);
 
 /* Free the response body. Safe to call with NULL body. */

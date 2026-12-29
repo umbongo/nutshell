@@ -106,6 +106,12 @@ int test_ns_check_win_click_toggles_and_paints(void);
 int test_ns_check_win_null_and_destroy_are_safe(void);
 int test_ns_check_win_switch_keys(void);
 
+/* test_ai_http_chat_win.c */
+int test_ai_http_chat_stream_never_follows_a_redirect(void);
+int test_ai_http_post_never_follows_a_redirect(void);
+int test_ai_http_post_ct_never_follows_a_redirect(void);
+int test_ai_http_chat_refused_redirect_policy_sends_nothing(void);
+
 /* test_admin_pty_win.c */
 int test_admin_pty_win_runs_a_shell(void);
 int test_admin_pty_win_ctrl_c_works_when_inherited_ignored(void);
@@ -1064,6 +1070,10 @@ int main(int argc, char **argv)
     failed += test_voice_live_short_utterance_not_committed();
     failed += test_voice_live_exit_wakes_ui();
     failed += test_ai_http_post_ct_rejects_bad_content_type();
+    failed += test_ai_http_chat_stream_never_follows_a_redirect();
+    failed += test_ai_http_post_never_follows_a_redirect();
+    failed += test_ai_http_post_ct_never_follows_a_redirect();
+    failed += test_ai_http_chat_refused_redirect_policy_sends_nothing();
     failed += test_thread_join_all_finish();
     failed += test_thread_join_is_bounded();
     failed += test_thread_join_full_list_closes_handle();

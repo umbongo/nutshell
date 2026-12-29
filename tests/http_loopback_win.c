@@ -22,6 +22,7 @@ struct HttpLoop {
     volatile LONG64  endless_sent;   /* bytes an endless mode wrote */
     CRITICAL_SECTION lock;
     char             head[4096];
+    char             location[256];   /* the redirect modes' Location, "" for /elsewhere here */
     unsigned char   *body;       /* the last request body */
     size_t           body_len;
 };
@@ -323,16 +324,17 @@ static void answer(HttpLoop *h, SOCKET c)
     case HLS_404: send_status_body(c, "404 Not Found", "{\"error\":\"no such model\"}"); break;
     case HLS_422: send_status_body(c, "422 Unprocessable Entity", "{\"error\":\"unknown field\"}"); break;
     case HLS_429: send_status_body(c, "429 Too Many Requests", "{\"error\":\"slow down\"}"); break;
-    case HLS_302: {
-        char loc[96];
-        snprintf(loc, sizeof(loc), "Location: http://127.0.0.1:%d/elsewhere\r\n", h->port);
-        send_head(c, "302 Found", "text/plain", loc, 0);
-        break;
-    }
-    case HLS_307: {
-        char loc[96];
-        snprintf(loc, sizeof(loc), "Location: http://127.0.0.1:%d/elsewhere\r\n", h->port);
-        send_head(c, "307 Temporary Redirect", "text/plain", loc, 0);
+    case HLS_302:
+    case HLS_307:
+    case HLS_308: {
+        char loc[300];
+        if (h->location[0])
+            snprintf(loc, sizeof(loc), "Location: %s\r\n", h->location);
+        else
+            snprintf(loc, sizeof(loc), "Location: http://127.0.0.1:%d/elsewhere\r\n", h->port);
+        send_head(c, h->mode == HLS_302 ? "302 Found"
+                     : h->mode == HLS_307 ? "307 Temporary Redirect" : "308 Permanent Redirect",
+                  "text/plain", loc, 0);
         break;
     }
     case HLS_HANG:
@@ -359,6 +361,11 @@ static DWORD WINAPI loop_thread(LPVOID p)
 
 HttpLoop *hl_start(int mode, const HlAudio *a)
 {
+    return hl_start_on(mode, a, "127.0.0.1");
+}
+
+HttpLoop *hl_start_on(int mode, const HlAudio *a, const char *ip)
+{
     WSADATA wd;
     if (WSAStartup(MAKEWORD(2, 2), &wd) != 0) return NULL;
     HttpLoop *h = (HttpLoop *)calloc(1, sizeof(*h));
@@ -374,7 +381,7 @@ HttpLoop *hl_start(int mode, const HlAudio *a)
     struct sockaddr_in sa;
     memset(&sa, 0, sizeof(sa));
     sa.sin_family = AF_INET;
-    sa.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
+    sa.sin_addr.s_addr = inet_addr(ip);
     int salen = (int)sizeof(sa);
     if (h->ls == INVALID_SOCKET || bind(h->ls, (struct sockaddr *)&sa, sizeof(sa)) != 0 ||
         listen(h->ls, 4) != 0 || getsockname(h->ls, (struct sockaddr *)&sa, &salen) != 0) {
@@ -397,6 +404,11 @@ HttpLoop *hl_start(int mode, const HlAudio *a)
 }
 
 int hl_port(HttpLoop *h) { return h ? h->port : 0; }
+
+void hl_set_location(HttpLoop *h, const char *url)
+{
+    if (h) snprintf(h->location, sizeof(h->location), "%s", url);
+}
 
 void hl_stop(HttpLoop *h)
 {

@@ -37,7 +37,8 @@ enum {
     HLS_SSE_KEEPALIVE,  /* 200 text/event-stream, then a keep-alive comment every 50 ms (no audio) until the client goes away or hl_stop */
     HLS_PCM16,          /* 200 application/octet-stream: the HlAudio samples as raw 16-bit LE PCM at 24 kHz, no header, the same writes as HLS_WAV */
     HLS_JSON,           /* 200 application/json; the body is the file at HlAudio.sse_file, in the usual writes (1, 7, 4,095 and the rest) */
-    HLS_JSON_THEN_500   /* HLS_JSON for the first request, a 500 for every later one */
+    HLS_JSON_THEN_500,  /* HLS_JSON for the first request, a 500 for every later one */
+    HLS_308             /* HLS_307 with a 308 */
 };
 
 typedef struct {
@@ -49,7 +50,12 @@ typedef struct {
 
 /* Binds 127.0.0.1 port 0 and starts the server thread. `a` may be NULL. NULL on failure. */
 HttpLoop *hl_start(int mode, const HlAudio *a);
+/* hl_start on another loopback address ("127.0.0.2"): a second host for the redirect tests. */
+HttpLoop *hl_start_on(int mode, const HlAudio *a, const char *ip);
 int       hl_port(HttpLoop *h);
+/* Where the redirect modes send the client, in place of /elsewhere on this server. Set before
+ * the request. */
+void      hl_set_location(HttpLoop *h, const char *url);
 /* Closes everything and joins every thread; frees h. */
 void      hl_stop(HttpLoop *h);
 
