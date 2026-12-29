@@ -10,9 +10,9 @@ static const NetRule fortios_rules[] = {
 
     /* Read, but they print passwords, keys or hashes: every "show" prints
      * configuration, and the tables that hold secrets grow by release */
-    { "SHow ...", CMD_UNKNOWN,
+    { "SHow ...", CMD_SENSITIVE,
       NR_SECRETS, "reads stored secrets" },
-    { "get system admin ...", CMD_UNKNOWN,
+    { "get system admin ...", CMD_SENSITIVE,
       NR_SECRETS, "reads stored secrets" },
 
     /* execute */

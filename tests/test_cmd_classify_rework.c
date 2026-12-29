@@ -100,7 +100,7 @@ int test_rw_db_read_allow_list(void) {
     TEST_END();
 }
 
-int test_rw_db_sessions_without_a_statement_are_unknown(void) {
+int test_rw_db_sessions_without_a_statement_are_sensitive(void) {
     TEST_BEGIN();
     static const char *const bare[] = {
         "mysql", "mysql -u root -p", "mysql prod", "psql", "psql app",
@@ -108,7 +108,7 @@ int test_rw_db_sessions_without_a_statement_are_unknown(void) {
         "mysql -h evil.example", "psql -h db app", "redis-cli -h host",
         NULL
     };
-    ASSERT_TRUE(rw_all(bare, CMD_UNKNOWN));
+    ASSERT_TRUE(rw_all(bare, CMD_SENSITIVE));
     TEST_END();
 }
 
@@ -487,7 +487,7 @@ int test_rw_unc_reason_shows_the_host(void) {
     all.allowed = (int)CMD_CRITICAL;
     all.unattended = (int)CMD_CRITICAL;
     ASSERT_EQ(cmd_policy_runs_unattended(all, m), 0);
-    all.unattended = (int)CMD_UNKNOWN;
+    all.unattended = (int)CMD_SENSITIVE;
     ASSERT_EQ(cmd_policy_runs_unattended(all, m), 0);
     TEST_END();
 }

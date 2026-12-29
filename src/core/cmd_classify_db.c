@@ -21,7 +21,7 @@
  *       "\d...", "\l", "\conninfo"; sqlite ".tables" and ".schema [name]"; a
  *       read-only redis verb with plain arguments; mongo
  *       db.<name>.find/findOne/count/countDocuments/stats(...)).
- * Anything else is not READ: UNKNOWN for a session that shows no statement
+ * Anything else is not READ: SENSITIVE for a session that shows no statement
  * (a REPL, an expansion, another host); WRITE for a statement that is not
  * provably read-only, a script file, an output or log option, an option the
  * allow-list does not know, a stdin script or a pipe feeding the CLI;
@@ -776,14 +776,14 @@ static void db_note_unsafe(DbAcc *a, const char *rs, const char *re)
 }
 
 /* A psql database name that may be a connection string: a URI, or
- * "key=value key='value'" pairs. Anything but a plain name is UNKNOWN. */
+ * "key=value key='value'" pairs. Anything but a plain name is SENSITIVE. */
 static void db_psql_dbname(DbAcc *a, const char *v)
 {
     int plain = v[0] != '\0';
     for (const char *q = v; *q; q++)
         if (!(db_ident_char(*q) || *q == '.' || *q == '-')) plain = 0;
     if (plain) return;
-    db_raise(a, CMD_UNKNOWN, "connects with a connection string");
+    db_raise(a, CMD_SENSITIVE, "connects with a connection string");
 }
 
 /* Copies at most cap - 1 bytes of s to dst (a word too long for a verb or a
@@ -875,9 +875,9 @@ static void db_apply(DbAcc *a, DbKind kind, const DbOpt *o, const char *val, siz
         break;
     case OP_HOST: break;
     case OP_URI:
-        db_raise(a, CMD_UNKNOWN, "connects with a connection string");
+        db_raise(a, CMD_SENSITIVE, "connects with a connection string");
         break;
-    case OP_SOCK: db_raise(a, CMD_UNKNOWN, "connects through a socket path"); break;
+    case OP_SOCK: db_raise(a, CMD_SENSITIVE, "connects through a socket path"); break;
     case OP_DBNAME: db_psql_dbname(a, val); break;
     case OP_OUT:
         if (val[0] == '|') db_raise(a, CMD_CRITICAL, "pipes output to a command");
@@ -1033,16 +1033,16 @@ __attribute__((noinline)) CmdSafetyLevel scan_db_cli_args(const char *base, size
         db_note_unsafe(&a, rs, re);
         switch (kind) {
         case DBK_MYSQL:
-            if (!db_plain_name(w)) db_raise(&a, CMD_UNKNOWN, "a database name that is not plain");
+            if (!db_plain_name(w)) db_raise(&a, CMD_SENSITIVE, "a database name that is not plain");
             break;
         case DBK_PSQL:
             if (positional == 1) db_psql_dbname(&a, w);
-            else if (!db_plain_name(w)) db_raise(&a, CMD_UNKNOWN, "a user name that is not plain");
+            else if (!db_plain_name(w)) db_raise(&a, CMD_SENSITIVE, "a user name that is not plain");
             break;
         case DBK_SQLITE:
             if (positional == 1) {
                 if (!db_plain_name(w) && strcmp(w, ":memory:") != 0)
-                    db_raise(&a, CMD_UNKNOWN, "a database file name that is not plain");
+                    db_raise(&a, CMD_SENSITIVE, "a database file name that is not plain");
             } else {
                 DbOpt stmt = { "(statement)", OP_STMT };
                 db_apply(&a, kind, &stmt, w, 0, rs, re, 0);
@@ -1056,7 +1056,7 @@ __attribute__((noinline)) CmdSafetyLevel scan_db_cli_args(const char *base, size
                 if (positional >= 4 && tok_eq_ci(verb, strlen(verb), "config") &&
                     tok_eq_ci(sub, strlen(sub), "get") && db_redis_cfg_secret(w))
                     sens_note("reads credentials");
-                if (!db_redis_plain_arg(w)) db_raise(&a, CMD_UNKNOWN, "an argument that is not plain");
+                if (!db_redis_plain_arg(w)) db_raise(&a, CMD_SENSITIVE, "an argument that is not plain");
             }
             break;
         case DBK_MONGO: {
@@ -1064,7 +1064,7 @@ __attribute__((noinline)) CmdSafetyLevel scan_db_cli_args(const char *base, size
             if (positional > 1 || (wl > 3 && strcmp(w + wl - 3, ".js") == 0))
                 db_raise(&a, CMD_WRITE, "runs a script file");   /* every word after the first */
             else if (!db_plain_name(w) || strchr(w, '/') || strchr(w, ':') || strchr(w, '.')) {
-                db_raise(&a, CMD_UNKNOWN, "connects to another host");
+                db_raise(&a, CMD_SENSITIVE, "connects to another host");
             }
             break;
         }
@@ -1080,7 +1080,7 @@ __attribute__((noinline)) CmdSafetyLevel scan_db_cli_args(const char *base, size
     if (a.n_stmt > 1)
         db_raise(&a, CMD_WRITE, kind == DBK_MONGO ? "more than one script" : "more than one SQL statement");
     if (a.n_stmt == 0 && !a.have_help && !a.have_mode)
-        db_raise(&a, CMD_UNKNOWN, "opens a session or reads statements from stdin");
+        db_raise(&a, CMD_SENSITIVE, "opens a session or reads statements from stdin");
     *why = a.why;
     return a.level;
 }

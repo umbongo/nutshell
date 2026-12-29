@@ -20,7 +20,7 @@ static CmdSafetyLevel classify_linux_segment_raw(const char *seg, size_t seg_len
 /* Nesting of classify_linux_segment() through the wrappers that hand it the
  * rest of the line (env, nice, timeout, sudo, ... and a quoted word after
  * sudo). The text is AI-supplied, so "sudo sudo sudo ..." must not recurse
- * until the stack runs out: past this many levels the segment is UNKNOWN
+ * until the stack runs out: past this many levels the segment is SENSITIVE
  * (and sudo's WRITE floor still applies). Real stacks are two or three deep. */
 #define SEG_NEST_LIMIT 16
 static _Thread_local int seg_nest = 0;
@@ -80,7 +80,7 @@ CmdSafetyLevel classify_linux_segment(const char *seg, size_t seg_len,
     if (seg_nest >= SEG_NEST_LIMIT) {
         if (reason_buf && reason_buf_size > 0)
             snprintf(reason_buf, reason_buf_size, "wrappers nested too deeply to classify");
-        return CMD_UNKNOWN;
+        return CMD_SENSITIVE;
     }
     CmdSafetyLevel res;
     const char *p = seg;
@@ -235,7 +235,7 @@ static CmdSafetyLevel classify_linux_segment_rules(const char *seg, size_t seg_l
     }
 
     /* "NAME=value cmd" and "exec cmd": the command that follows is judged,
-     * and the line is never lower than UNKNOWN (a variable can change what a
+     * and the line is never lower than SENSITIVE (a variable can change what a
      * command does, "LD_PRELOAD=x ls"). */
     {
         size_t assign_k = assign_name_len(tok1_start, tok1_len);
@@ -385,7 +385,7 @@ static CmdSafetyLevel classify_linux_segment_rules(const char *seg, size_t seg_l
             inner_reason[0] = '\0';
             CmdSafetyLevel inner = classify_linux_segment(p, (size_t)(seg_end - p),
                                                           inner_reason, sizeof inner_reason);
-            if (inner > CMD_UNKNOWN) {
+            if (inner > CMD_SENSITIVE) {
                 if (reason_buf && reason_buf_size > 0)
                     snprintf(reason_buf, reason_buf_size, "%s", inner_reason);
                 if (has_sudo && inner < CMD_WRITE) inner = CMD_WRITE;
@@ -465,7 +465,7 @@ static CmdSafetyLevel classify_linux_segment_rules(const char *seg, size_t seg_l
     /* Wrappers: env, nice, nohup, timeout, command, exec, time (and
      * /usr/bin/time), stdbuf, ionice and setsid run another command. Their
      * own options are checked against an allow-list -- anything else is at
-     * least UNKNOWN, time -o/-a and ionice -p/-P/-u are WRITE -- and the
+     * least SENSITIVE, time -o/-a and ionice -p/-P/-u are WRITE -- and the
      * wrapped command is classified recursively, so the result is never
      * lower than the wrapped command alone. Run before any allow-list rule
      * so "env rm F" cannot ride "env"'s bare-form READ. nohup is at least
@@ -495,7 +495,7 @@ static CmdSafetyLevel classify_linux_segment_rules(const char *seg, size_t seg_l
             const char *look = scan;
             if (!next_token(&look, &ts, &tl)) break;
             if (tok_is_obscured_flag(ts, tl)) {
-                if (wlvl < CMD_UNKNOWN) wlvl = CMD_UNKNOWN;
+                if (wlvl < CMD_SENSITIVE) wlvl = CMD_SENSITIVE;
                 scan = look;
                 continue;
             }
@@ -506,7 +506,7 @@ static CmdSafetyLevel classify_linux_segment_rules(const char *seg, size_t seg_l
                 scan = look;
                 if (tok_eq(ts, tl, "--")) break;
                 if (!wrapper_flag(base1, base1_len, ts, tl, &takes, &fl)) {
-                    if (fl < CMD_UNKNOWN) fl = CMD_UNKNOWN;
+                    if (fl < CMD_SENSITIVE) fl = CMD_SENSITIVE;
                 }
                 if (fl > wlvl) wlvl = fl;
                 if (is_env && (tok_eq(ts, tl, "-S") || tok_prefix(ts, tl, "-S") ||
@@ -528,7 +528,7 @@ static CmdSafetyLevel classify_linux_segment_rules(const char *seg, size_t seg_l
                         CmdSafetyLevel sl = classify_linux_segment(buf, strlen(buf), NULL, 0);
                         if (sl > wlvl) wlvl = sl;
                     }
-                    if (wlvl < CMD_UNKNOWN) wlvl = CMD_UNKNOWN;
+                    if (wlvl < CMD_SENSITIVE) wlvl = CMD_SENSITIVE;
                 }
                 if (takes) {
                     const char *v; size_t vl;
@@ -580,7 +580,7 @@ static CmdSafetyLevel classify_linux_segment_rules(const char *seg, size_t seg_l
         /* Nothing left after the wrapper's own options/arguments: fall
          * through unclassified, keeping today's level for the bare
          * wrapper (env/printenv via linux_read_cmds below, everything
-         * else via the final CMD_UNKNOWN fallback). */
+         * else via the final CMD_SENSITIVE fallback). */
     }
 
     if (tok_in_list(base1, base1_len, linux_critical_cmds)) {
@@ -660,13 +660,13 @@ static CmdSafetyLevel classify_linux_segment_rules(const char *seg, size_t seg_l
     }
 
     /* terraform plan: changes no infrastructure, but it runs provider and
-     * data-source code, so it is UNKNOWN rather than READ. Checked ahead
+     * data-source code, so it is SENSITIVE rather than READ. Checked ahead
      * of linux_subcmd_rules, whose "terraform plan" row says READ. */
     if (tok_eq(base1, base1_len, "terraform")) {
         const char *p2 = p;
         const char *sub_s; size_t sub_l;
         if (next_token(&p2, &sub_s, &sub_l) && tok_eq(sub_s, sub_l, "plan")) {
-            CmdSafetyLevel level = CMD_UNKNOWN;
+            CmdSafetyLevel level = CMD_SENSITIVE;
             if (has_sudo && level < CMD_WRITE) level = CMD_WRITE;
             if (reason_buf && reason_buf_size > 0)
                 snprintf(reason_buf, reason_buf_size, "terraform plan: can run arbitrary provider code");
@@ -721,11 +721,11 @@ static CmdSafetyLevel classify_linux_segment_rules(const char *seg, size_t seg_l
         while (next_token(&scan, &ts, &tl)) {
             if (tok_is_obscured_flag(ts, tl)) {
                 sens_login_refuse();
-                if (level < CMD_UNKNOWN) level = CMD_UNKNOWN;
+                if (level < CMD_SENSITIVE) level = CMD_SENSITIVE;
                 continue;
             }
             if (tok_has_active_expansion(ts, tl)) {
-                if (level < CMD_UNKNOWN) level = CMD_UNKNOWN;
+                if (level < CMD_SENSITIVE) level = CMD_SENSITIVE;
             }
             if (tl < 2 || ts[0] != '-') continue;      /* URL or other operand */
             if (ts[1] == '-') {
@@ -735,7 +735,7 @@ static CmdSafetyLevel classify_linux_segment_rules(const char *seg, size_t seg_l
                 char name[64];
                 if (nlen >= sizeof name) {
                     sens_login_refuse();
-                    if (level < CMD_UNKNOWN) level = CMD_UNKNOWN;
+                    if (level < CMD_SENSITIVE) level = CMD_SENSITIVE;
                     continue;
                 }
                 memcpy(name, ts, nlen);
@@ -776,7 +776,7 @@ static CmdSafetyLevel classify_linux_segment_rules(const char *seg, size_t seg_l
                     if (strstr(val, "%output{")) { level = CMD_WRITE; other_io = 1; }
                     else if (val[0] == '@') {
                         other_io = 1;
-                        if (level < CMD_UNKNOWN) level = CMD_UNKNOWN;
+                        if (level < CMD_SENSITIVE) level = CMD_SENSITIVE;
                     }
                 } else if (tok_eq(name, nlen, "--oauth2-bearer")) {
                     /* Its value is read again as an operand: no other rule
@@ -784,13 +784,13 @@ static CmdSafetyLevel classify_linux_segment_rules(const char *seg, size_t seg_l
                     const char *peek = scan;
                     if (has_eq || (next_token(&peek, &v, &vl) && v[0] != '-'))
                         sens_login_value(v, vl);
-                    if (level < CMD_UNKNOWN) level = CMD_UNKNOWN;
+                    if (level < CMD_SENSITIVE) level = CMD_SENSITIVE;
                 } else {
                     /* --config, --next and everything not listed */
                     sens_login_refuse();
                     if (tok_eq(name, nlen, "--config") || tok_eq(name, nlen, "--next"))
                         other_io = 1;
-                    if (level < CMD_UNKNOWN) level = CMD_UNKNOWN;
+                    if (level < CMD_SENSITIVE) level = CMD_SENSITIVE;
                 }
                 continue;
             }
@@ -805,7 +805,7 @@ static CmdSafetyLevel classify_linux_segment_rules(const char *seg, size_t seg_l
                 if (!strchr("oTdFcDXHbwAemxuErCUK", c)) {
                     sens_login_refuse();
                     if (c == ':') other_io = 1;                 /* -: is --next */
-                    if (level < CMD_UNKNOWN) level = CMD_UNKNOWN;
+                    if (level < CMD_SENSITIVE) level = CMD_SENSITIVE;
                     break;
                 }
                 /* A value-taking letter: the rest of the word, or the next
@@ -845,13 +845,13 @@ static CmdSafetyLevel classify_linux_segment_rules(const char *seg, size_t seg_l
                     if (strstr(val, "%output{")) { level = CMD_WRITE; other_io = 1; }
                     else if (val[0] == '@') {
                         other_io = 1;
-                        if (level < CMD_UNKNOWN) level = CMD_UNKNOWN;
+                        if (level < CMD_SENSITIVE) level = CMD_SENSITIVE;
                     }
                     break;
                 case 'K':
                     sens_login_refuse();
                     other_io = 1;
-                    if (level < CMD_UNKNOWN) level = CMD_UNKNOWN;
+                    if (level < CMD_SENSITIVE) level = CMD_SENSITIVE;
                     break;
                 default:        /* A e m x E r C U: values that stay local */
                     break;
@@ -869,7 +869,7 @@ static CmdSafetyLevel classify_linux_segment_rules(const char *seg, size_t seg_l
 
     /* git: global options against an allow-list (-c, --git-dir,
      * --work-tree, --exec-path and anything unlisted can point git at
-     * another program, config or tree: UNKNOWN), then the subcommand. Only
+     * another program, config or tree: SENSITIVE), then the subcommand. Only
      * log/show/diff/whatchanged, status, branch (listing), rev-parse,
      * ls-files, blame and a bare or -v "remote" can be READ, each with its
      * own flag allow-list; every other subcommand is WRITE. */
@@ -892,7 +892,7 @@ static CmdSafetyLevel classify_linux_segment_rules(const char *seg, size_t seg_l
         CmdSafetyLevel level = CMD_READ;
         while (next_token(&scan, &ts, &tl)) {
             if (tok_is_obscured_flag(ts, tl)) {
-                if (level < CMD_UNKNOWN) level = CMD_UNKNOWN;
+                if (level < CMD_SENSITIVE) level = CMD_SENSITIVE;
                 continue;
             }
             if (ts[0] != '-') { sub_s = ts; sub_l = tl; break; }
@@ -902,7 +902,7 @@ static CmdSafetyLevel classify_linux_segment_rules(const char *seg, size_t seg_l
                 continue;
             }
             if (tok_in_list(ts, tl, git_safe_globals)) continue;
-            if (level < CMD_UNKNOWN) level = CMD_UNKNOWN;
+            if (level < CMD_SENSITIVE) level = CMD_SENSITIVE;
             if (tok_in_list(ts, tl, git_valued_globals)) {
                 const char *v; size_t vl;
                 (void)next_token(&scan, &v, &vl);
@@ -973,7 +973,7 @@ static CmdSafetyLevel classify_linux_segment_rules(const char *seg, size_t seg_l
      * abbreviates flush or delete, and "link set", are CRITICAL. Global
      * options are matched by prefix in iproute2's own order, value-taking
      * ones consume their value, -batch/-force and unknown ones are
-     * UNKNOWN. */
+     * SENSITIVE. */
     if (tok_eq(base1, base1_len, "ip")) {
         static const struct {
             const char *name;
@@ -1000,7 +1000,7 @@ static CmdSafetyLevel classify_linux_segment_rules(const char *seg, size_t seg_l
         size_t obj_l = 0, verb_l = 0;
         while (next_token(&scan, &ts, &tl)) {
             if (tok_is_obscured_flag(ts, tl)) {
-                if (level < CMD_UNKNOWN) level = CMD_UNKNOWN;
+                if (level < CMD_SENSITIVE) level = CMD_SENSITIVE;
                 continue;
             }
             if (ts[0] != '-') { obj_s = ts; obj_l = tl; break; }
@@ -1023,10 +1023,10 @@ static CmdSafetyLevel classify_linux_segment_rules(const char *seg, size_t seg_l
                 }
             }
             if (found < 0 || (nl < ol && strcmp(ip_globals[found].name, "-color") != 0)) {
-                if (level < CMD_UNKNOWN) level = CMD_UNKNOWN;
+                if (level < CMD_SENSITIVE) level = CMD_SENSITIVE;
                 continue;
             }
-            if (ip_globals[found].unknown && level < CMD_UNKNOWN) level = CMD_UNKNOWN;
+            if (ip_globals[found].unknown && level < CMD_SENSITIVE) level = CMD_SENSITIVE;
             if (strcmp(ip_globals[found].name, "-all") == 0) all_ns = 1;
             if (ip_globals[found].takes) {
                 const char *v; size_t vl;
@@ -1081,7 +1081,7 @@ static CmdSafetyLevel classify_linux_segment_rules(const char *seg, size_t seg_l
         }
 
         /* An object ip does not know ("/ip firewall ..." is RouterOS, not
-         * iproute2) makes ip exit with an error: UNKNOWN, not a verb rule. */
+         * iproute2) makes ip exit with an error: SENSITIVE, not a verb rule. */
         if (obj_s) {
             static const char *const ip_objects[] = {
                 "address", "addrlabel", "maddress", "route", "rule", "neighbor",
@@ -1096,7 +1096,7 @@ static CmdSafetyLevel classify_linux_segment_rules(const char *seg, size_t seg_l
                 if (obj_l <= strlen(ip_objects[i]) &&
                     memcmp(obj_s, ip_objects[i], obj_l) == 0) { known = 1; break; }
             if (!known) {
-                if (level < CMD_UNKNOWN) level = CMD_UNKNOWN;
+                if (level < CMD_SENSITIVE) level = CMD_SENSITIVE;
                 verb_s = NULL;
             }
         }
@@ -1116,7 +1116,7 @@ static CmdSafetyLevel classify_linux_segment_rules(const char *seg, size_t seg_l
                          (int)obj_l, obj_s, (int)verb_l, verb_s);
         }
         if (has_sudo && level < CMD_WRITE) level = CMD_WRITE;
-        if (level == CMD_UNKNOWN && reason_buf && reason_buf_size > 0)
+        if (level == CMD_SENSITIVE && reason_buf && reason_buf_size > 0)
             snprintf(reason_buf, reason_buf_size, "ip: option outside the known-safe set");
         if (level == CMD_CRITICAL) return level;
         return level > redir ? level : redir;
@@ -1234,9 +1234,9 @@ static CmdSafetyLevel classify_linux_segment_rules(const char *seg, size_t seg_l
         while (next_shell_word(&scan, seg_end, w, sizeof w, &trunc, &rs, &re)) {
             size_t wl = strlen(w);
             CmdSafetyLevel wlv = CMD_READ;
-            if (trunc && level < CMD_UNKNOWN) level = CMD_UNKNOWN;
+            if (trunc && level < CMD_SENSITIVE) level = CMD_SENSITIVE;
             if (!operands_only && tok_has_active_expansion(rs, (size_t)(re - rs))) {
-                if (level < CMD_UNKNOWN) level = CMD_UNKNOWN;
+                if (level < CMD_SENSITIVE) level = CMD_SENSITIVE;
             }
             if (expect_script) {
                 wlv = sed_script_level(w);
@@ -1254,14 +1254,14 @@ static CmdSafetyLevel classify_linux_segment_rules(const char *seg, size_t seg_l
                 } else if (tok_prefix(w, wl, "--in-place")) {
                     wlv = CMD_WRITE;
                 } else if (tok_prefix(w, wl, "--file")) {
-                    wlv = CMD_UNKNOWN;
+                    wlv = CMD_SENSITIVE;
                     script_seen = 1;
                     if (tok_eq(w, wl, "--file")) expect_value = 1;
                 } else if (tok_eq(w, wl, "--line-length")) {
                     expect_value = 1;
                 } else if (!tok_prefix(w, wl, "--line-length=") &&
                            !sed_is_safe_long_flag(w, wl)) {
-                    wlv = CMD_UNKNOWN;
+                    wlv = CMD_SENSITIVE;
                 }
             } else if (!operands_only && wl >= 2 && w[0] == '-') {
                 for (size_t i = 1; i < wl; i++) {
@@ -1274,7 +1274,7 @@ static CmdSafetyLevel classify_linux_segment_rules(const char *seg, size_t seg_l
                         break;
                     }
                     if (c == 'f') {
-                        wlv = CMD_UNKNOWN;
+                        wlv = CMD_SENSITIVE;
                         script_seen = 1;
                         if (!w[i + 1]) expect_value = 1;
                         break;
@@ -1286,7 +1286,7 @@ static CmdSafetyLevel classify_linux_segment_rules(const char *seg, size_t seg_l
                     if (c == 'n' || c == 'E' || c == 'r' || c == 's' ||
                         c == 'z' || c == 'u')
                         continue;
-                    wlv = CMD_UNKNOWN;
+                    wlv = CMD_SENSITIVE;
                     break;
                 }
             } else if (!script_seen) {
@@ -1304,10 +1304,10 @@ static CmdSafetyLevel classify_linux_segment_rules(const char *seg, size_t seg_l
     }
 
     if (tok_eq(base1, base1_len, "perl")) {
-        /* Not a read command in any form -- at least UNKNOWN, WRITE if
+        /* Not a read command in any form -- at least SENSITIVE, WRITE if
          * "-i" (in-place edit, any spelling incl. combined "-pie", "-0pi")
          * appears anywhere in a short flag cluster. */
-        CmdSafetyLevel level = CMD_UNKNOWN;
+        CmdSafetyLevel level = CMD_SENSITIVE;
         const char *scan = p;
         const char *ts;
         size_t tl;
@@ -1435,7 +1435,7 @@ static CmdSafetyLevel classify_linux_segment_rules(const char *seg, size_t seg_l
         while (next_shell_word(&scan, seg_end, w, sizeof w, &trunc, &rs, &re)) {
             size_t wl = strlen(w);
             if (tok_has_active_expansion(rs, (size_t)(re - rs))) {
-                if (level < CMD_UNKNOWN) level = CMD_UNKNOWN;
+                if (level < CMD_SENSITIVE) level = CMD_SENSITIVE;
             }
             if (wl == 0 || w[0] != '-') continue; /* path, operand, ( ) ! */
 
@@ -1462,7 +1462,7 @@ static CmdSafetyLevel classify_linux_segment_rules(const char *seg, size_t seg_l
                     cmd_end = cre;
                 }
                 if (!cmd_start || !cmd_end) {
-                    if (level < CMD_UNKNOWN) level = CMD_UNKNOWN;
+                    if (level < CMD_SENSITIVE) level = CMD_SENSITIVE;
                     continue;
                 }
                 {
@@ -1480,7 +1480,7 @@ static CmdSafetyLevel classify_linux_segment_rules(const char *seg, size_t seg_l
                 {
                     CmdSafetyLevel sub = classify_linux_segment(cmd_start,
                                              (size_t)(cmd_end - cmd_start), NULL, 0);
-                    if (sub < CMD_UNKNOWN) sub = CMD_UNKNOWN;
+                    if (sub < CMD_SENSITIVE) sub = CMD_SENSITIVE;
                     if (sub > level) level = sub;
                 }
                 continue;
@@ -1504,7 +1504,7 @@ static CmdSafetyLevel classify_linux_segment_rules(const char *seg, size_t seg_l
                     continue;
                 }
             }
-            if (level < CMD_UNKNOWN) level = CMD_UNKNOWN;
+            if (level < CMD_SENSITIVE) level = CMD_SENSITIVE;
         }
         if (has_sudo && level < CMD_WRITE) level = CMD_WRITE;
         if (reason_buf && reason_buf_size > 0 && level > CMD_READ)
@@ -1514,7 +1514,7 @@ static CmdSafetyLevel classify_linux_segment_rules(const char *seg, size_t seg_l
     }
 
     /* sort: -o/--output (and any abbreviation of it) writes a file;
-     * --compress-program and every other unlisted flag are UNKNOWN. */
+     * --compress-program and every other unlisted flag are SENSITIVE. */
     if (tok_eq(base1, base1_len, "sort")) {
         CmdSafetyLevel level = flag_scan(&sort_spec, p, NULL);
         if (has_sudo && level < CMD_WRITE) level = CMD_WRITE;
@@ -1538,7 +1538,7 @@ static CmdSafetyLevel classify_linux_segment_rules(const char *seg, size_t seg_l
         return level > redir ? level : redir;
     }
 
-    /* history: bare or "history N" lists. -p only expands (UNKNOWN); every
+    /* history: bare or "history N" lists. -p only expands (SENSITIVE); every
      * other option (-c -w -d -a -r -n -s, however combined) changes the
      * history list or file. */
     if (tok_eq(base1, base1_len, "history")) {
@@ -1548,15 +1548,15 @@ static CmdSafetyLevel classify_linux_segment_rules(const char *seg, size_t seg_l
         CmdSafetyLevel level = CMD_READ;
         while (next_token(&scan, &ts, &tl)) {
             if (tok_is_obscured_flag(ts, tl)) {
-                if (level < CMD_UNKNOWN) level = CMD_UNKNOWN;
+                if (level < CMD_SENSITIVE) level = CMD_SENSITIVE;
             } else if (tok_eq(ts, tl, "-p")) {
-                if (level < CMD_UNKNOWN) level = CMD_UNKNOWN;
+                if (level < CMD_SENSITIVE) level = CMD_SENSITIVE;
             } else if (ts[0] == '-') {
                 level = CMD_WRITE;
             } else {
                 size_t k = 0;
                 while (k < tl && isdigit((unsigned char)ts[k])) k++;
-                if (k != tl && level < CMD_UNKNOWN) level = CMD_UNKNOWN;
+                if (k != tl && level < CMD_SENSITIVE) level = CMD_SENSITIVE;
             }
         }
         if (has_sudo && level < CMD_WRITE) level = CMD_WRITE;
@@ -1574,7 +1574,7 @@ static CmdSafetyLevel classify_linux_segment_rules(const char *seg, size_t seg_l
      * "+cmd" operand is a command run on start, READ only for a line
      * number, G, g, F, or a /pattern or ?pattern search -- anything else
      * ("+!cmd" runs a shell, "+|" pipes, "+v" starts an editor, "+s" saves)
-     * is UNKNOWN. */
+     * is SENSITIVE. */
     if (tok_eq(base1, base1_len, "less")) {
         const char *scan = p;
         const char *ts;
@@ -1595,7 +1595,7 @@ static CmdSafetyLevel classify_linux_segment_rules(const char *seg, size_t seg_l
                 if (*c && strchr("gGpF%", *c)) c++;
                 ok = (*c == '\0');
             }
-            if (!ok && level < CMD_UNKNOWN) level = CMD_UNKNOWN;
+            if (!ok && level < CMD_SENSITIVE) level = CMD_SENSITIVE;
         }
         if (has_sudo && level < CMD_WRITE) level = CMD_WRITE;
         if (reason_buf && reason_buf_size > 0 && level > CMD_READ)
@@ -1678,16 +1678,16 @@ static CmdSafetyLevel classify_linux_segment_rules(const char *seg, size_t seg_l
      * SAFE here -- the audit C2 bug, where an unrecognised command
      * auto-approved at the lowest auto-approve level. It now reaches SAFE
      * only by matching the explicit allow-list above (the subcommand rules)
-     * or linux_read_cmds below; anything else is honestly CMD_UNKNOWN,
+     * or linux_read_cmds below; anything else is honestly CMD_SENSITIVE,
      * combined with whatever scan_redirects already found -- a redirect
-     * still raises UNKNOWN to WRITE ("frobnicate > /etc/passwd" is WRITE,
-     * not UNKNOWN, because the redirect itself writes regardless of
+     * still raises SENSITIVE to WRITE ("frobnicate > /etc/passwd" is WRITE,
+     * not SENSITIVE, because the redirect itself writes regardless of
      * whether "frobnicate" is recognised). */
     if (tok_in_list(base1, base1_len, linux_read_cmds))
         return redir;
 
     {
-        CmdSafetyLevel level = CMD_UNKNOWN;
+        CmdSafetyLevel level = CMD_SENSITIVE;
         if (reason_buf && reason_buf_size > 0) {
             if (base1_len == 0)
                 snprintf(reason_buf, reason_buf_size,

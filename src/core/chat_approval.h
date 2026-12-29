@@ -29,7 +29,7 @@ typedef struct {
     unsigned safety_mask;       /* the SET of categories across the command's segments
                                   * (CMD_MASK_OF(level) per segment) -- what the
                                   * unattended gate tests. Not the same information
-                                  * as `safety`: a {CMD_UNKNOWN, CMD_WRITE} pipeline has
+                                  * as `safety`: a {CMD_SENSITIVE, CMD_WRITE} pipeline has
                                   * safety == CMD_WRITE, so a gate that only looked at
                                   * `safety` could not tell it from a plain write. */
     ApprovalStatus status;
@@ -73,7 +73,7 @@ void chat_approval_init(ApprovalQueue *q);
  *
  * A command that exposes secrets (CMD_MASK_SECRETS in safety_mask, `reason`
  * holds the phrase) goes by its level like any other; the level is at least
- * UNKNOWN. One that opens a network share (CMD_MASK_ASKS) is never APPROVED
+ * SENSITIVE. One that opens a network share (CMD_MASK_ASKS) is never APPROVED
  * here, at any policy: it is PENDING, or BLOCKED above the ceiling.
  *
  * The second test is a set test over safety_mask, not a threshold over

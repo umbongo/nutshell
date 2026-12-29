@@ -55,6 +55,7 @@ int test_chat_select_highlight_lines_meet_win(void);
 int test_chat_select_win_query_word(void);
 int test_chat_select_win_drag_ignores_buttonless_move(void);
 int test_chat_select_win_short_list(void);
+int test_chat_select_win_risk_tag_words_fit(void);
 int test_clv_settings_card_paint(void);
 int test_clv_cmd_box_while_running(void);
 int test_clv_settings_multirow_card_has_no_tick_boxes(void);
@@ -737,6 +738,7 @@ int main(int argc, char **argv)
     failed += test_chat_select_win_query_word();
     failed += test_chat_select_win_drag_ignores_buttonless_move();
     failed += test_chat_select_win_short_list();
+    failed += test_chat_select_win_risk_tag_words_fit();
     failed += test_clv_settings_card_paint();
     failed += test_clv_cmd_box_while_running();
     failed += test_clv_settings_multirow_card_has_no_tick_boxes();

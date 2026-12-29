@@ -250,13 +250,15 @@ Config *config_load_report(const char *path, ConfigLoadReport *rep)
 
         /* The session policy for new sessions. First match wins:
          *
-         *   1. "ai_policy_default", the one key this version writes.
+         *   1. "ai_policy_default", the one key this version writes. Its
+         *      level "sensitive" was "unknown" before v1.3.57; both are read
+         *      (cmd_policy_stop_from_name()).
          *   2. "ai_auto_approve_mode" (v1.1.16): a five-mode auto-approve
          *      set, with no ceiling of its own.
          *   3. "ai_auto_approve_default" (pre-v1.1.16): the numeric form of
          *      the same thing, 0 -> off, 1 -> safe, 2 -> safe+write,
          *      3 -> all (old 2 lands on the *third* mode, not the second --
-         *      inserting CMD_UNKNOWN shifted what the numbers mean).
+         *      inserting CMD_SENSITIVE shifted what the numbers mean).
          *
          * Rules 2 and 3 both land on ceiling `read`, and on unattended
          * `read` for any mode except "off". That looks lossy, and is -- but

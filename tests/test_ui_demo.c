@@ -877,7 +877,7 @@ int test_ui_demo_policy_auto_is_executing_with_auto_on(void)
     TEST_END();
 }
 
-/* "policy-compact" is "approval" in a panel narrow enough for R U W C. */
+/* "policy-compact" is "approval" in a panel narrow enough for R S W C. */
 int test_ui_demo_policy_compact_matches_approval(void)
 {
     TEST_BEGIN();

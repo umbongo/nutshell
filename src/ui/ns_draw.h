@@ -153,9 +153,9 @@ void ns_draw_separator(HDC hdc, int x1, int x2, int y, COLORREF colour);
 /* The AI status line's level strip (docs/superpowers/specs/2026-12-21-tactile-
  * ui-design.md section 2): four separate keys straight on the row's
  * bg_secondary, shaded as every other key, laid out by ns_policy_layout() --
- * Read / Unknown / Write / Critical, or R / U / W / C when `compact`.
+ * Read / Sensitive / Write / Critical, or R / S / W / C when `compact`.
  *
- * The intent surface follows `policy.allowed` (Read -> success, Unknown ->
+ * The intent surface follows `policy.allowed` (Read -> success, Sensitive ->
  * info, Write -> warning, Critical -> danger). A key at or below the level
  * is latched on: the 0.30 tint face with a text_main label, or with
  * Auto-approve on the intent's solid face and label (ns_key_level_cell). A

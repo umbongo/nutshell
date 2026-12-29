@@ -350,7 +350,7 @@ static CmdSafetyLevel classify_pass(const char *command, CmdPlatform platform,
  * quoting rules; if the PowerShell reading would activate different
  * metacharacters, or a quote or escape is left open, the command is
  * ambiguous -- see "Quoting model" above -- and the result is the worse of
- * both readings, never better than CMD_UNKNOWN. */
+ * both readings, never better than CMD_SENSITIVE. */
 static CmdSafetyLevel classify_core_body(const char *command, CmdPlatform platform,
                                          char *reason_buf, size_t reason_buf_size,
                                          unsigned *mask_out)
@@ -370,7 +370,7 @@ static CmdSafetyLevel classify_core_body(const char *command, CmdPlatform platfo
      * also takes the typographic quotes as string delimiters: any of them
      * makes the quoting shell-dependent. When the two readings differ only
      * in where words split (an escaped blank, "My\ File"), both readings
-     * are classified and the worse taken, without the UNKNOWN floor: the
+     * are classified and the worse taken, without the SENSITIVE floor: the
      * segments are the same, only a flag could hide in one reading. */
     int typo = (platform == CMD_PLATFORM_UNKNOWN && has_typo_quote(command));
     int metas_agree = !typo && quoting_agrees(command, 0);
@@ -396,13 +396,13 @@ static CmdSafetyLevel classify_core_body(const char *command, CmdPlatform platfo
         if (mask_out) *mask_out = mask_a | mask_b;
         return worst;
     }
-    if (worst < CMD_UNKNOWN) {
-        worst = CMD_UNKNOWN;
+    if (worst < CMD_SENSITIVE) {
+        worst = CMD_SENSITIVE;
         if (reason_buf && reason_buf_size > 0)
             snprintf(reason_buf, reason_buf_size,
                      "unbalanced or shell-dependent quoting");
     }
-    if (mask_out) *mask_out = mask_a | mask_b | CMD_MASK_OF(CMD_UNKNOWN);
+    if (mask_out) *mask_out = mask_a | mask_b | CMD_MASK_OF(CMD_SENSITIVE);
     return worst;
 }
 
@@ -431,7 +431,7 @@ static void reason_finalize(const char *command, CmdSafetyLevel level,
     if (level > CMD_READ && reason_buf[0] == '\0') {
         if (scan_redirects(command, strlen(command)) >= level)
             snprintf(reason_buf, reason_buf_size, "output redirection writes to a file");
-        else if (level == CMD_UNKNOWN)
+        else if (level == CMD_SENSITIVE)
             snprintf(reason_buf, reason_buf_size, "no rule recognises this command line");
         else if (level == CMD_WRITE)
             snprintf(reason_buf, reason_buf_size, "a rule rates this command as changing state");
@@ -462,7 +462,7 @@ CmdSafetyLevel classify_core(const char *command, CmdPlatform platform,
 
 /* Every entry point comes through here: it resets the secret-read phrase,
  * classifies, and, when any pass at any depth found a secret read, adds
- * CMD_MASK_SECRETS and lifts READ to UNKNOWN in the level and the mask (the
+ * CMD_MASK_SECRETS and lifts READ to SENSITIVE in the level and the mask (the
  * whole line's: which segment read the secret is not kept). `why`, when
  * non-NULL, receives the phrase if it is still empty; `level_out` the worst
  * class. */
@@ -487,9 +487,9 @@ static unsigned classify_mask_top(const char *command, CmdPlatform platform,
     if (sens_phrase[0]) {
         mask |= CMD_MASK_SECRETS;
         if (mask & CMD_MASK_OF(CMD_READ))
-            mask = (mask & ~CMD_MASK_OF(CMD_READ)) | CMD_MASK_OF(CMD_UNKNOWN);
-        if (level < CMD_UNKNOWN) {
-            level = CMD_UNKNOWN;
+            mask = (mask & ~CMD_MASK_OF(CMD_READ)) | CMD_MASK_OF(CMD_SENSITIVE);
+        if (level < CMD_SENSITIVE) {
+            level = CMD_SENSITIVE;
             if (class_reason && class_cap > 0) snprintf(class_reason, class_cap, "%s", sens_phrase);
         }
         if (why && !why[0]) snprintf(why, CMD_REASON_MAX, "%s", sens_phrase);
@@ -519,7 +519,7 @@ unsigned cmd_classify_mask(const char *command, CmdPlatform platform)
 /* ----- A session whose resolved platform host output has contradicted -----
  * CMD_PLATFORM_UNKNOWN is not a strictest ruleset: it is never looser than
  * Linux, but it is looser than every device ruleset somewhere (IOS's "copy
- * running-config startup-config" is CRITICAL under IOS and only UNKNOWN
+ * running-config startup-config" is CRITICAL under IOS and only SENSITIVE
  * under UNKNOWN; Junos's "file delete" CRITICAL against READ). So a
  * contradicted session keeps its resolved platform and is judged under BOTH
  * rulesets, taking the worse of the two -- never looser than either. */

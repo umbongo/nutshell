@@ -65,8 +65,8 @@ static CmdSafetyLevel inner_level(const char *open, const char *end, QuoteMode m
     if (reason && reason_cap > 0) reason[0] = '\0';
     *mask_out = 0;
     if (n == 0 || n >= sizeof buf || subst_depth >= 4) {
-        *mask_out = CMD_MASK_OF(CMD_UNKNOWN);
-        return CMD_UNKNOWN;
+        *mask_out = CMD_MASK_OF(CMD_SENSITIVE);
+        return CMD_SENSITIVE;
     }
     memcpy(buf, open, n);
     buf[n] = '\0';
@@ -82,7 +82,7 @@ static CmdSafetyLevel inner_level(const char *open, const char *end, QuoteMode m
     tok_mode = saved;
     seg_inner_mask = saved_inner;
     *mask_out = inner_mask;
-    return lvl < CMD_UNKNOWN ? CMD_UNKNOWN : lvl;
+    return lvl < CMD_SENSITIVE ? CMD_SENSITIVE : lvl;
 }
 
 /* One substitution found by seg_substitution_level_mode(): classifies its
@@ -105,7 +105,7 @@ static void subst_fold(const char *open, const char *end, QuoteMode mode, int ba
 }
 
 /* CMD_READ when the segment has no substitution under mode, else at least
- * CMD_UNKNOWN (the inner command's level when that is worse). *mask_out
+ * CMD_SENSITIVE (the inner command's level when that is worse). *mask_out
  * collects the mask of every inner command; reason receives the reason of
  * the worst one (empty when the inner command gave none). */
 static CmdSafetyLevel seg_substitution_level_mode(const char *seg, size_t seg_len,
@@ -371,16 +371,16 @@ CmdSafetyLevel scan_pipe_target(const char *seg)
  * segment's mask. */
 
 /* Classifies an inner command line. An empty line or one nested past the
- * depth limit is UNKNOWN. */
+ * depth limit is SENSITIVE. */
 static CmdSafetyLevel classify_inner_line(const char *line, char *reason, size_t cap)
 {
     if (reason && cap > 0) reason[0] = '\0';
     if (!line[0] || subst_depth >= 4) {
-        seg_inner_mask |= CMD_MASK_OF(CMD_UNKNOWN);
+        seg_inner_mask |= CMD_MASK_OF(CMD_SENSITIVE);
         if (reason && cap > 0)
             snprintf(reason, cap, line[0] ? "nested too deeply to classify"
                                           : "empty command line");
-        return CMD_UNKNOWN;
+        return CMD_SENSITIVE;
     }
     QuoteMode saved = tok_mode;
     unsigned saved_mask = seg_inner_mask;
@@ -528,12 +528,12 @@ int classify_line_wrapper(const char *base, size_t bl, const char *p,
         if (!shell_c_form(p, seg_end, line, sizeof line, &trunc, &have_body, &positional))
             return 0;
         if (!have_body) {
-            *lvl = CMD_UNKNOWN;
+            *lvl = CMD_SENSITIVE;
             snprintf(reason, cap, "%.*s -c without a command line", (int)bl, base);
             return 1;
         }
         *lvl = classify_inner_line(line, inner_reason, sizeof inner_reason);
-        if ((trunc || positional) && *lvl < CMD_UNKNOWN) *lvl = CMD_UNKNOWN;
+        if ((trunc || positional) && *lvl < CMD_SENSITIVE) *lvl = CMD_SENSITIVE;
         if (trunc) snprintf(reason, cap, "%.*s -c: command line too long to classify", (int)bl, base);
         else if (positional && !inner_reason[0])
             snprintf(reason, cap, "%.*s -c: positional arguments follow the command line",
@@ -547,12 +547,12 @@ int classify_line_wrapper(const char *base, size_t bl, const char *p,
     if (tok_eq(base, bl, "eval")) {
         int words = join_words(p, seg_end, line, sizeof line, 0, &trunc);
         if (words == 0) {
-            *lvl = CMD_UNKNOWN;
+            *lvl = CMD_SENSITIVE;
             snprintf(reason, cap, "eval without a command line");
             return 1;
         }
         *lvl = classify_inner_line(line, inner_reason, sizeof inner_reason);
-        if (trunc && *lvl < CMD_UNKNOWN) *lvl = CMD_UNKNOWN;
+        if (trunc && *lvl < CMD_SENSITIVE) *lvl = CMD_SENSITIVE;
         if (trunc || inner_reason[0])
             snprintf(reason, cap, "eval: %s",
                      trunc ? "command line too long to classify" : inner_reason);
@@ -580,13 +580,13 @@ int classify_line_wrapper(const char *base, size_t bl, const char *p,
         }
         int words = join_words(scan, seg_end, line, sizeof line, 0, &trunc);
         *lvl = words ? classify_inner_line(line, inner_reason, sizeof inner_reason)
-                     : CMD_UNKNOWN;
+                     : CMD_SENSITIVE;
         if (!words) snprintf(reason, cap, "watch without a command");
         else if (trunc || inner_reason[0])
             snprintf(reason, cap, "watch: %s",
                      trunc ? "command line too long to classify" : inner_reason);
-        if ((unknown_flag || trunc) && *lvl < CMD_UNKNOWN) *lvl = CMD_UNKNOWN;
-        if (unknown_flag && *lvl == CMD_UNKNOWN && (!words || !inner_reason[0]))
+        if ((unknown_flag || trunc) && *lvl < CMD_SENSITIVE) *lvl = CMD_SENSITIVE;
+        if (unknown_flag && *lvl == CMD_SENSITIVE && (!words || !inner_reason[0]))
             snprintf(reason, cap, "watch: option outside the known-safe set");
         return 1;
     }
@@ -634,7 +634,7 @@ int classify_line_wrapper(const char *base, size_t bl, const char *p,
         }
         if (words) {
             CmdSafetyLevel wl = classify_inner_line(line, inner_reason, sizeof inner_reason);
-            if (trunc && wl < CMD_UNKNOWN) wl = CMD_UNKNOWN;
+            if (trunc && wl < CMD_SENSITIVE) wl = CMD_SENSITIVE;
             if (wl > *lvl) {
                 *lvl = wl;
                 snprintf(reason, cap, "%.*s runs: %s", (int)bl, base,

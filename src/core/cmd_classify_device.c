@@ -323,11 +323,11 @@ CmdSafetyLevel classify_hp_comware_segment(const char *seg, size_t seg_len,
     }
 
     /* No write/critical rule claimed this Comware line: honestly
-     * CMD_UNKNOWN rather than a guessed CMD_WRITE (spec section 3). */
+     * CMD_SENSITIVE rather than a guessed CMD_WRITE (spec section 3). */
     if (reason_buf && reason_buf_size > 0)
         snprintf(reason_buf, reason_buf_size, "unrecognised Comware command: %.*s",
                  (int)tok1_len, tok1_start);
-    return CMD_UNKNOWN;
+    return CMD_SENSITIVE;
 }
 
 /* ----- Per-segment Juniper Junos classification ----- */
@@ -591,12 +591,12 @@ CmdSafetyLevel classify_junos_segment(const char *seg, size_t seg_len,
         return CMD_WRITE;
     }
 
-    /* No write/critical rule claimed this Junos line: honestly CMD_UNKNOWN
+    /* No write/critical rule claimed this Junos line: honestly CMD_SENSITIVE
      * rather than a guessed CMD_WRITE (spec section 3). */
     if (reason_buf && reason_buf_size > 0)
         snprintf(reason_buf, reason_buf_size, "unrecognised Junos command: %.*s",
                  (int)tok1_len, tok1_start);
-    return CMD_UNKNOWN;
+    return CMD_SENSITIVE;
 }
 
 /* ----- Per-segment VyOS classification ----- */
@@ -712,12 +712,12 @@ CmdSafetyLevel classify_vyos_segment(const char *seg, size_t seg_len,
         return CMD_WRITE;
     }
 
-    /* No write/critical rule claimed this VyOS line: honestly CMD_UNKNOWN
+    /* No write/critical rule claimed this VyOS line: honestly CMD_SENSITIVE
      * rather than a guessed CMD_WRITE (spec section 3). */
     if (reason_buf && reason_buf_size > 0)
         snprintf(reason_buf, reason_buf_size, "unrecognised VyOS command: %.*s",
                  (int)tok1_len, tok1_start);
-    return CMD_UNKNOWN;
+    return CMD_SENSITIVE;
 }
 
 /* ----- Per-segment MikroTik RouterOS classification -----
@@ -798,11 +798,11 @@ CmdSafetyLevel classify_mikrotik_segment(const char *seg, size_t seg_len,
     }
 
     /* No critical/write/safe verb found anywhere in the segment: honestly
-     * CMD_UNKNOWN rather than a guessed CMD_WRITE, as with the other
+     * CMD_SENSITIVE rather than a guessed CMD_WRITE, as with the other
      * network platforms (spec section 3). */
     if (reason_buf && reason_buf_size > 0)
         snprintf(reason_buf, reason_buf_size, "unrecognised RouterOS command");
-    return CMD_UNKNOWN;
+    return CMD_SENSITIVE;
 }
 
 /* ----- Per-segment CMD_PLATFORM_UNKNOWN classification (spec section 2) -----
@@ -1133,7 +1133,7 @@ static CmdSafetyLevel scan_device_redirect_mode(const char *seg, size_t seg_len,
 /* One quoting-mode reading of the floor: scans the segment's active
  * characters for "||", a single "|", and an output redirect, and returns
  * the worst level any of them implies. reason_buf/reason_buf_size follow
- * the same "only the first UNKNOWN-or-worse finding gets a reason"
+ * the same "only the first SENSITIVE-or-worse finding gets a reason"
  * convention classify_pass() itself uses -- the caller passes NULL/0 once
  * a reason has already been captured. */
 static CmdSafetyLevel device_shell_floor_mode(const char *seg, size_t seg_len,
@@ -1165,7 +1165,7 @@ static CmdSafetyLevel device_shell_floor_mode(const char *seg, size_t seg_len,
          * do (classify_pass() gates that split on platform), so this floor
          * has to catch it itself, the same way it already catches "||":
          * read the way a real Linux shell would read it, never counted for
-         * less than UNKNOWN outside a filter pattern (or, inside one, only
+         * less than SENSITIVE outside a filter pattern (or, inside one, only
          * when the Linux reading is WRITE or worse). Never a redirect's own
          * '&' ("2>&1", "&>file"), never "&&" (already a top-level split on
          * every platform), and never a trailing '&' with nothing after it
@@ -1178,7 +1178,7 @@ static CmdSafetyLevel device_shell_floor_mode(const char *seg, size_t seg_len,
             if (rem >= end) continue;
             CmdSafetyLevel rl = classify_linux_segment(rem, (size_t)(end - rem), NULL, 0);
             if (!in_filter) {
-                if (rl < CMD_UNKNOWN) rl = CMD_UNKNOWN;
+                if (rl < CMD_SENSITIVE) rl = CMD_SENSITIVE;
             } else if (rl < CMD_WRITE) {
                 rl = CMD_READ;
             }
@@ -1197,7 +1197,7 @@ static CmdSafetyLevel device_shell_floor_mode(const char *seg, size_t seg_len,
             /* Rule 1: "||" in the command itself is never a display
              * filter. What comes after it runs as a shell command if the
              * first part fails, read the way a real Linux shell would read
-             * it, and never counts for less than UNKNOWN. Inside a filter
+             * it, and never counts for less than SENSITIVE. Inside a filter
              * pattern ("| include a||b") it is regex alternation, so there
              * it only raises the floor when the Linux reading of the rest
              * is WRITE or worse. classify_linux_segment() reads only the
@@ -1209,7 +1209,7 @@ static CmdSafetyLevel device_shell_floor_mode(const char *seg, size_t seg_len,
             CmdSafetyLevel rl = classify_linux_segment(rem, (size_t)(end - rem),
                                                          NULL, 0);
             if (!in_filter) {
-                if (rl < CMD_UNKNOWN) rl = CMD_UNKNOWN;
+                if (rl < CMD_SENSITIVE) rl = CMD_SENSITIVE;
             } else if (rl < CMD_WRITE) {
                 rl = CMD_READ;
             }

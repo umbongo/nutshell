@@ -4204,7 +4204,7 @@ int test_continue_text_skips_tool(void) {
     ApprovalQueue q;
     chat_approval_init(&q);
     ASSERT_EQ(chat_approval_add_tool(&q, "doc_fetch: https://a.test/", "u",
-                                     CMD_UNKNOWN), 0);
+                                     CMD_SENSITIVE), 0);
     ASSERT_EQ(chat_approval_add_session(&q, "ls", CMD_PLATFORM_LINUX, 0), 1);
     ASSERT_EQ(chat_approval_approve(&q, 0), 0);   /* approved, never sent */
     chat_approval_set_completed(&q, 1);
@@ -4220,7 +4220,7 @@ int test_continue_text_skips_tool(void) {
     ApprovalQueue t;
     chat_approval_init(&t);
     ASSERT_EQ(chat_approval_add_tool(&t, "doc_fetch: https://a.test/", "u",
-                                     CMD_UNKNOWN), 0);
+                                     CMD_SENSITIVE), 0);
     n = ai_build_continue_text(0, NULL, &t, buf, sizeof(buf));
     ASSERT_TRUE(n > 0);
     ASSERT_NULL(strstr(buf, "doc_fetch"));
@@ -5107,7 +5107,7 @@ int test_body_moonshot_pinned(void)
         snprintf(def.input_schema_json, sizeof(def.input_schema_json),
                  "{\"type\":\"object\",\"properties\":{\"url\":{\"type\":\"string\","
                  "\"description\":\"The URL to fetch\"}},\"required\":[\"url\"]}");
-        def.safety = TOOL_UNKNOWN;
+        def.safety = TOOL_SENSITIVE;
         def.execute = tt_unused_exec;
         ASSERT_EQ(ai_tools_register(reg, &def), 0);
         tools_json[0] = '\0';

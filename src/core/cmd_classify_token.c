@@ -111,7 +111,7 @@ int seg_has_token_ci(const char *seg, size_t len, const char *lit)
  * both interpretations. Where the two disagree about which characters are
  * active, or where a quote or escape is left open at the end, the command is
  * ambiguous: classify_core() then takes the worse of the two readings and
- * never reports it better than CMD_UNKNOWN. */
+ * never reports it better than CMD_SENSITIVE. */
 
 /* The quoting reading every word-level scan (next_token, next_shell_word)
  * uses. classify_pass() sets it for the duration of one pass, so the
@@ -336,7 +336,7 @@ int tok_is_obscured_flag(const char *tok, size_t len)
  * Some allow-listed READ commands are safe only while every argument is
  * literal: an unquoted (or double-quoted, where it still expands) shell
  * expansion can produce a flag or path the per-command checks never see, so
- * a word containing one makes the segment at least UNKNOWN. Checked on the
+ * a word containing one makes the segment at least SENSITIVE. Checked on the
  * word's raw span, quotes and escapes still in it -- callers that already
  * unquote a word (find, sed) must check the raw span before they do. */
 

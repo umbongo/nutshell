@@ -5,12 +5,15 @@
 #include <stddef.h>
 
 typedef enum {
-    CMD_READ     = 0,  /* Provably read-only: matched an explicit read rule */
-    CMD_UNKNOWN  = 1,  /* No rule claimed it -- could be anything. Gated like
-                        * a write: "I don't recognise this" is not a promise
-                        * that it only reads. */
-    CMD_WRITE    = 2,  /* Modifies state, requires permit_write */
-    CMD_CRITICAL = 3   /* Can cause outage/data loss, requires permit_write + visual warning */
+    CMD_READ      = 0, /* Provably read-only: matched an explicit read rule */
+    /* Two kinds of command: those that expose secrets (CMD_MASK_SECRETS below),
+     * and those Nutshell cannot identify (unknown commands: no rule claimed
+     * them, so they could be anything). Gated like a write: "I don't recognise
+     * this" is not a promise that it only reads. Called Unknown before
+     * v1.3.57. */
+    CMD_SENSITIVE = 1,
+    CMD_WRITE     = 2, /* Modifies state, requires permit_write */
+    CMD_CRITICAL  = 3  /* Can cause outage/data loss, requires permit_write + visual warning */
 } CmdSafetyLevel;
 
 typedef enum {
@@ -50,7 +53,7 @@ CmdSafetyLevel cmd_classify_ex(const char *command, CmdPlatform platform,
  * cmd_classify() returns the single worst category, which is what the
  * approval card shows. That is not enough to decide auto-approval: the
  * permitted sets are not nested (a "safe and write" mode deliberately
- * excludes unknown), so a pipeline of {UNKNOWN, WRITE} must not pass a
+ * excludes SENSITIVE), so a pipeline of {SENSITIVE, WRITE} must not pass a
  * write-permitting mode just because WRITE is its maximum. The mask keeps
  * every segment's category so the gate can test the whole set. */
 #define CMD_MASK_OF(level) (1u << (unsigned)(level))
@@ -76,8 +79,8 @@ unsigned cmd_classify_mask_session(const char *command, CmdPlatform platform,
  * CMD_MASK_SECRETS: running the command reveals secrets. It is recognised as
  * reading credentials, stored secrets, the environment or shell history, as
  * displaying a device's configuration, as sending any of those off a device,
- * or as opening a UNC path. Such a command is at least CMD_UNKNOWN, in the
- * level and in the mask (UNKNOWN takes the place of READ). The bit itself is
+ * or as opening a UNC path. Such a command is at least CMD_SENSITIVE, in the
+ * level and in the mask (SENSITIVE takes the place of READ). The bit itself is
  * information, not a gate: the approval card prints "Exposes secrets" from it,
  * and Auto-approve goes by the level alone (maintainer, 2026-12-29). Best
  * effort: a read the rules do not recognise is not flagged.

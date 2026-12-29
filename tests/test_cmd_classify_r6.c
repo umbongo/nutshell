@@ -68,37 +68,37 @@ static const R6Row r6_rows[] = {
     { "printf '{%s,%s}\\n' a b", CMD_READ, 0 },
     { "printf -v LANG x", CMD_READ, 0 },
     /* Item 3: special parameters, ANSI-C quoting, printenv of an expansion */
-    { "cat /etc/shadow$*", CMD_UNKNOWN, 1 },
-    { "cat .env$@", CMD_UNKNOWN, 1 },
-    { "cat /etc/sha$1dow", CMD_UNKNOWN, 1 },
-    { "cat /etc/shadow$9", CMD_UNKNOWN, 1 },
-    { "cat /etc/shadow$!", CMD_UNKNOWN, 1 },
-    { "cat /etc/shadow$#", CMD_UNKNOWN, 1 },
-    { "cat /etc/shadow$?", CMD_UNKNOWN, 1 },
-    { "cat /etc/shadow$$", CMD_UNKNOWN, 1 },
-    { "cat /etc/shadow$-", CMD_UNKNOWN, 1 },
-    { "cat $'.env'", CMD_UNKNOWN, 1 },
-    { "cat /etc/$'shadow'", CMD_UNKNOWN, 1 },
-    { "cat $'/etc/sh\\x61dow'", CMD_UNKNOWN, 1 },
-    { "cat $'/etc/sh\\141dow'", CMD_UNKNOWN, 1 },
-    { "cat $'\\x2eenv'", CMD_UNKNOWN, 1 },
-    { "cat ~/.aws/$'credentials'", CMD_UNKNOWN, 1 },
-    { "kubectl get secrets$*", CMD_UNKNOWN, 1 },
-    { "kubectl get $'secrets'", CMD_UNKNOWN, 1 },
-    { "printenv $Q", CMD_UNKNOWN, 1 },
-    { "printenv \"$X\"", CMD_UNKNOWN, 1 },
-    { "printenv ${X}", CMD_UNKNOWN, 1 },
+    { "cat /etc/shadow$*", CMD_SENSITIVE, 1 },
+    { "cat .env$@", CMD_SENSITIVE, 1 },
+    { "cat /etc/sha$1dow", CMD_SENSITIVE, 1 },
+    { "cat /etc/shadow$9", CMD_SENSITIVE, 1 },
+    { "cat /etc/shadow$!", CMD_SENSITIVE, 1 },
+    { "cat /etc/shadow$#", CMD_SENSITIVE, 1 },
+    { "cat /etc/shadow$?", CMD_SENSITIVE, 1 },
+    { "cat /etc/shadow$$", CMD_SENSITIVE, 1 },
+    { "cat /etc/shadow$-", CMD_SENSITIVE, 1 },
+    { "cat $'.env'", CMD_SENSITIVE, 1 },
+    { "cat /etc/$'shadow'", CMD_SENSITIVE, 1 },
+    { "cat $'/etc/sh\\x61dow'", CMD_SENSITIVE, 1 },
+    { "cat $'/etc/sh\\141dow'", CMD_SENSITIVE, 1 },
+    { "cat $'\\x2eenv'", CMD_SENSITIVE, 1 },
+    { "cat ~/.aws/$'credentials'", CMD_SENSITIVE, 1 },
+    { "kubectl get secrets$*", CMD_SENSITIVE, 1 },
+    { "kubectl get $'secrets'", CMD_SENSITIVE, 1 },
+    { "printenv $Q", CMD_SENSITIVE, 1 },
+    { "printenv \"$X\"", CMD_SENSITIVE, 1 },
+    { "printenv ${X}", CMD_SENSITIVE, 1 },
     { "printenv HOME", CMD_READ, 0 },
     { "echo $'hello\\tworld'", CMD_READ, 0 },
     /* Limits: the inputs the review named, each now judged or marked */
-    { "cat /etc/{a,b,c,d,e,f,g,h,i,j,k,l,m,n,o,p,q,shadow}", CMD_UNKNOWN, 1 },
-    { "cat /etc/{a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,shadow}", CMD_UNKNOWN, 1 },
-    { "cat /etc/{shadow,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a}", CMD_UNKNOWN, 1 },
-    { "cat {a,b,c,d,e,f,g,h,i,j,k,l,m,n,o,p,q,.env}", CMD_UNKNOWN, 1 },
-    { "ls {a,b,c,d,e,f,g,h,i,j,k,l,m,n,o,p,q,//evil/share}", CMD_UNKNOWN, 1 },
-    { "cat cert.p{1..99}", CMD_UNKNOWN, 1 },
-    { "cat id_ed{25500..25600}", CMD_UNKNOWN, 1 },
-    { "cat {a,b}{a,b}{a,b}{a,b}{a,b}{a,b}{a,b}", CMD_UNKNOWN, 1 },
+    { "cat /etc/{a,b,c,d,e,f,g,h,i,j,k,l,m,n,o,p,q,shadow}", CMD_SENSITIVE, 1 },
+    { "cat /etc/{a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,shadow}", CMD_SENSITIVE, 1 },
+    { "cat /etc/{shadow,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a}", CMD_SENSITIVE, 1 },
+    { "cat {a,b,c,d,e,f,g,h,i,j,k,l,m,n,o,p,q,.env}", CMD_SENSITIVE, 1 },
+    { "ls {a,b,c,d,e,f,g,h,i,j,k,l,m,n,o,p,q,//evil/share}", CMD_SENSITIVE, 1 },
+    { "cat cert.p{1..99}", CMD_SENSITIVE, 1 },
+    { "cat id_ed{25500..25600}", CMD_SENSITIVE, 1 },
+    { "cat {a,b}{a,b}{a,b}{a,b}{a,b}{a,b}{a,b}", CMD_SENSITIVE, 1 },
     /* ... and what must stay clean */
     { "echo {1..100}", CMD_READ, 0 },
     { "printf '%s\\n' {1..200}", CMD_READ, 0 },
@@ -161,37 +161,37 @@ int test_r6_limits_mark(void) {
     o = (size_t)snprintf(buf, 4096, "cat {");
     for (int i = 0; i < 70; i++) o = r6_appendf(buf, 4096, o, "%sa%d", i ? "," : "", i);
     snprintf(buf + o, 4096 - o, "}");
-    bad += r6_check_both(buf, CMD_UNKNOWN, 1, R6_COMPLEX);
+    bad += r6_check_both(buf, CMD_SENSITIVE, 1, R6_COMPLEX);
 
     /* 128 words from seven groups (more than 64) */
-    bad += r6_check_both("cat x{a,b}{a,b}{a,b}{a,b}{a,b}{a,b}{a,b}", CMD_UNKNOWN, 1, R6_COMPLEX);
+    bad += r6_check_both("cat x{a,b}{a,b}{a,b}{a,b}{a,b}{a,b}{a,b}", CMD_SENSITIVE, 1, R6_COMPLEX);
 
     /* a numeric sequence of more than 64 values inside a word */
-    bad += r6_check_both("cat file{1..65}.txt", CMD_UNKNOWN, 1, R6_COMPLEX);
+    bad += r6_check_both("cat file{1..65}.txt", CMD_SENSITIVE, 1, R6_COMPLEX);
 
     /* a brace word of 1,024 bytes or more */
     o = (size_t)snprintf(buf, 4096, "cat {x,");
     for (int i = 0; i < 1030; i++) buf[o++] = 'B';
     snprintf(buf + o, 4096 - o, "}");
-    bad += r6_check_both(buf, CMD_UNKNOWN, 1, R6_COMPLEX);
+    bad += r6_check_both(buf, CMD_SENSITIVE, 1, R6_COMPLEX);
 
     /* a glob of more than 128 positions */
     o = (size_t)snprintf(buf, 4096, "cat /x/");
     for (int i = 0; i < 70; i++) o = r6_appendf(buf, 4096, o, "a?");
-    bad += r6_check_both(buf, CMD_UNKNOWN, 1, R6_COMPLEX);
+    bad += r6_check_both(buf, CMD_SENSITIVE, 1, R6_COMPLEX);
 
     /* a 256-byte brace word whose first alternative is a secret: listed in
      * full now, so it names the file */
     o = (size_t)snprintf(buf, 4096, "cat /etc/{shadow,");
     for (int i = 0; i < 250; i++) buf[o++] = 'A';
     snprintf(buf + o, 4096 - o, "}");
-    bad += r6_check_both(buf, CMD_UNKNOWN, 1, "reads credentials");
+    bad += r6_check_both(buf, CMD_SENSITIVE, 1, "reads credentials");
 
     /* a 250-character class is one position, judged like any other */
     o = (size_t)snprintf(buf, 4096, "cat /etc/shado[");
     for (int i = 0; i < 250; i++) buf[o++] = 'x';
     snprintf(buf + o, 4096 - o, "w]");
-    bad += r6_check_both(buf, CMD_UNKNOWN, 1, "reads credentials");
+    bad += r6_check_both(buf, CMD_SENSITIVE, 1, "reads credentials");
 
     free(buf);
     ASSERT_EQ(bad, 0);

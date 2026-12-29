@@ -25,20 +25,20 @@ static const NetRule ios_rules[] = {
       CMD_READ, 0, NULL },
     /* Read, but what they print holds passwords, keys or hashes */
     { "SHow {RUnning-config|STARtup-config|CONFiguration|TECh-support|HIStory} ...",
-      CMD_UNKNOWN, NR_SECRETS, "reads stored secrets" },
-    { "SHow ARChive CONFig ...", CMD_UNKNOWN,
+      CMD_SENSITIVE, NR_SECRETS, "reads stored secrets" },
+    { "SHow ARChive CONFig ...", CMD_SENSITIVE,
       NR_SECRETS, "reads stored secrets" },
-    { "SHow ARChive LOG CONFig ...", CMD_UNKNOWN,
+    { "SHow ARChive LOG CONFig ...", CMD_SENSITIVE,
       NR_SECRETS, "reads stored secrets" },
-    { "SHow CRypto ISakmp KEy ...", CMD_UNKNOWN,
+    { "SHow CRypto ISakmp KEy ...", CMD_SENSITIVE,
       NR_SECRETS, "reads stored secrets" },
-    { "SHow CRypto KEYRing ...", CMD_UNKNOWN,
+    { "SHow CRypto KEYRing ...", CMD_SENSITIVE,
       NR_SECRETS, "reads stored secrets" },
-    { "SHow KEy CHain ...", CMD_UNKNOWN,
+    { "SHow KEy CHain ...", CMD_SENSITIVE,
       NR_SECRETS, "reads stored secrets" },
-    { "SHow SNmp {COMmunity|USer} ...", CMD_UNKNOWN,
+    { "SHow SNmp {COMmunity|USer} ...", CMD_SENSITIVE,
       NR_SECRETS, "reads stored secrets" },
-    { "MOre ... @cfg ...", CMD_UNKNOWN,
+    { "MOre ... @cfg ...", CMD_SENSITIVE,
       NR_SECRETS, "reads stored secrets" },
     /* cancels a pending reload */
     { "reload cancel ...", CMD_READ, 0, NULL },
@@ -115,9 +115,9 @@ const NetRuleset netrules_cisco_ios = {
 
 static const NetRule nxos_rules[] = {
     /* Read, but what they print holds keys or typed commands */
-    { "SHow {TACacs-server|RADius-server} ...", CMD_UNKNOWN,
+    { "SHow {TACacs-server|RADius-server} ...", CMD_SENSITIVE,
       NR_SECRETS, "reads stored secrets" },
-    { "SHow CLi HIStory ...", CMD_UNKNOWN,
+    { "SHow CLi HIStory ...", CMD_SENSITIVE,
       NR_SECRETS, "reads stored secrets" },
 
     /* Critical */
@@ -149,7 +149,7 @@ const NetRuleset netrules_cisco_nxos = { nxos_rules, &netrules_cisco_ios, NULL }
 
 static const NetRule asa_rules[] = {
     /* Read, but it prints pre-shared keys */
-    { "SHow CRypto {ISakmp|ikev1|ikev2} KEy ...", CMD_UNKNOWN,
+    { "SHow CRypto {ISakmp|ikev1|ikev2} KEy ...", CMD_SENSITIVE,
       NR_SECRETS, "reads stored secrets" },
 
     /* Critical */

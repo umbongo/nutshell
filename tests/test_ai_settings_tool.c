@@ -47,6 +47,36 @@ static void fill_secrets(Settings *s)
     snprintf(s->host_key_verification, sizeof s->host_key_verification, "%s", SENTINEL);
 }
 
+/* get_settings offers "sensitive" as a level, and the word it replaced
+ * (v1.3.57) nowhere, although a change still accepts it. */
+int test_ais_level_word_offered_is_sensitive(void)
+{
+    TEST_BEGIN();
+    static const char *const keys[] = { "ai_policy_default", "session_approval" };
+    Settings *s = (Settings *)calloc(1, sizeof *s);
+    AiSettingsSnapshot *snap = (AiSettingsSnapshot *)calloc(1, sizeof *snap);
+    ASSERT_NOT_NULL(s);
+    ASSERT_NOT_NULL(snap);
+    if (s && snap) {
+        config_default_settings(s);
+        ai_settings_snapshot_take(s, live_policy(), snap);
+        for (size_t i = 0; i < 2; i++) {
+            char *out = NULL;
+            size_t len = 0;
+            ASSERT_EQ(ai_settings_render(snap, NULL, keys[i], &out, &len), 0);
+            ASSERT_NOT_NULL(out);
+            if (out) {
+                ASSERT_TRUE(strstr(out, "\"read\"|\"sensitive\"|\"write\"|\"critical\"") != NULL);
+                ASSERT_NULL(strstr(out, "nknown"));
+            }
+            free(out);
+        }
+    }
+    free(snap);
+    free(s);
+    TEST_END();
+}
+
 int test_ais_snapshot_no_secret(void)
 {
     TEST_BEGIN();

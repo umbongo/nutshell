@@ -645,7 +645,7 @@ int test_ais_undo_write(void)
         ASSERT_EQ(t_plan("{\"changes\":[{\"key\":\"font_size\",\"value\":14},"
                          "{\"key\":\"colour_scheme\",\"value\":\"Onyx Light\"},"
                          "{\"key\":\"ai_policy_default\",\"value\":{\"level\":\"write\",\"auto_approve\":true}},"
-                         "{\"key\":\"session_approval\",\"value\":{\"level\":\"unknown\"}}]}",
+                         "{\"key\":\"session_approval\",\"value\":{\"level\":\"sensitive\"}}]}",
                          s, tpol(CMD_READ, 0), &p), 4);
         mark_applied(&p);
         ASSERT_EQ(ai_settings_undo_record(log, "c1", &p), 4);
@@ -657,8 +657,8 @@ int test_ais_undo_write(void)
         ASSERT_NOT_NULL(r);
         AiSettingsUndoPlan u;
         if (r) {
-            /* the session policy is live: Unknown, as the change set it */
-            ASSERT_EQ(ai_settings_undo_plan(r, s, tpol(CMD_UNKNOWN, 0), &u), 3);
+            /* the session policy is live: Sensitive, as the change set it */
+            ASSERT_EQ(ai_settings_undo_plan(r, s, tpol(CMD_SENSITIVE, 0), &u), 3);
             ASSERT_EQ(u.has_live, 1);
             ASSERT_EQ(u.live_to.allowed, CMD_READ);
             ASSERT_EQ(cmd_policy_auto_on(u.live_to), 0);
@@ -1150,7 +1150,7 @@ int test_ais_text_card_rebuild_details(void)
             for (int k = 0; k < 2; k++) {
                 ai_settings_card_item_row(p, k, row, sizeof row);
                 ai_settings_card_item_detail(p, k, "openai", "prod (10.0.0.5)", det, sizeof det);
-                ASSERT_TRUE(chat_approval_add_tool(&b->q, row, det, CMD_UNKNOWN) >= 0);
+                ASSERT_TRUE(chat_approval_add_tool(&b->q, row, det, CMD_SENSITIVE) >= 0);
             }
             ai_settings_card_item_detail(p, 0, "openai", "prod (10.0.0.5)", det, sizeof det);
             ASSERT_TRUE(strlen(det) >= CMD_NOTE_MAX);   /* the entry's copy is cut */

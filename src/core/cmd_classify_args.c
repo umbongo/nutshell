@@ -24,7 +24,7 @@
  * any other flag -- including an abbreviated long option, which getopt_long
  * and git accept ("--o=F" for "--output=F") and an attached short value on
  * a letter that is not listed ("-PX", "-oF") -- makes the segment at least
- * UNKNOWN, or WRITE when it is (or abbreviates) one known to write. */
+ * SENSITIVE, or WRITE when it is (or abbreviates) one known to write. */
 
 static int long_in_write_list(const char *name, size_t nlen, const char *const *list)
 {
@@ -45,10 +45,10 @@ int flag_word(const FlagSpec *fs, const char *ts, size_t tl, const char **scan,
 {
     if (*operands_only) return 1;
     if (tok_has_active_expansion(ts, tl)) {
-        if (*level < CMD_UNKNOWN) *level = CMD_UNKNOWN;
+        if (*level < CMD_SENSITIVE) *level = CMD_SENSITIVE;
     }
     if (tok_is_obscured_flag(ts, tl)) {
-        if (*level < CMD_UNKNOWN) *level = CMD_UNKNOWN;
+        if (*level < CMD_SENSITIVE) *level = CMD_SENSITIVE;
         return 0;
     }
     if (tl < 2 || ts[0] != '-') return 1;     /* operand, or "-" (stdin) */
@@ -72,8 +72,8 @@ int flag_word(const FlagSpec *fs, const char *ts, size_t tl, const char **scan,
         }
         if (long_in_write_list(ts, nlen, fs->long_write)) {
             if (*level < CMD_WRITE) *level = CMD_WRITE;
-        } else if (*level < CMD_UNKNOWN) {
-            *level = CMD_UNKNOWN;
+        } else if (*level < CMD_SENSITIVE) {
+            *level = CMD_SENSITIVE;
         }
         return 0;
     }
@@ -94,7 +94,7 @@ int flag_word(const FlagSpec *fs, const char *ts, size_t tl, const char **scan,
             }
             return 0;
         }
-        if (*level < CMD_UNKNOWN) *level = CMD_UNKNOWN;
+        if (*level < CMD_SENSITIVE) *level = CMD_SENSITIVE;
         return 0;
     }
     return 0;
@@ -165,7 +165,7 @@ static const char *sed_skip_regex(const char *p, char d, int brackets)
 
 /* One reading of the script: brackets says whether bracket expressions
  * hide the delimiter. Anything left unparsed -- an address, regex or s/y
- * command that never closes -- is UNKNOWN: a w, W or e may be in it. */
+ * command that never closes -- is SENSITIVE: a w, W or e may be in it. */
 static CmdSafetyLevel sed_script_level_read(const char *s, int brackets)
 {
     CmdSafetyLevel level = CMD_READ;
@@ -182,7 +182,7 @@ static CmdSafetyLevel sed_script_level_read(const char *s, int brackets)
                 if (*p == '\\') { d = p[1]; p++; }
                 p++;
                 p = sed_skip_regex(p, d, brackets);
-                if (!p) return CMD_UNKNOWN;
+                if (!p) return CMD_SENSITIVE;
                 p++;
                 while (*p == 'I' || *p == 'M') p++;
                 continue;
@@ -204,23 +204,23 @@ static CmdSafetyLevel sed_script_level_read(const char *s, int brackets)
             continue;
         }
         if (c == 'e') {
-            if (level < CMD_UNKNOWN) level = CMD_UNKNOWN;
+            if (level < CMD_SENSITIVE) level = CMD_SENSITIVE;
         } else if (c == 's' || c == 'y') {
             char d = *p;
-            if (!d || d == '\n' || d == '\\') return CMD_UNKNOWN;
+            if (!d || d == '\n' || d == '\\') return CMD_SENSITIVE;
             p++;
             /* The pattern (brackets apply only to an s regex), then the
              * replacement or y target, which has no bracket syntax. */
             p = sed_skip_regex(p, d, brackets && c == 's');
-            if (!p) return CMD_UNKNOWN;
+            if (!p) return CMD_SENSITIVE;
             p = sed_skip_regex(p + 1, d, 0);
-            if (!p) return CMD_UNKNOWN;
+            if (!p) return CMD_SENSITIVE;
             p++;
             if (c == 's') {
                 while (*p && *p != ';' && *p != '\n' && *p != '}' &&
                        *p != ' ' && *p != '\t') {
                     if (*p == 'w') return CMD_WRITE;
-                    if (*p == 'e' && level < CMD_UNKNOWN) level = CMD_UNKNOWN;
+                    if (*p == 'e' && level < CMD_SENSITIVE) level = CMD_SENSITIVE;
                     p++;
                 }
             }
@@ -232,7 +232,7 @@ static CmdSafetyLevel sed_script_level_read(const char *s, int brackets)
 }
 
 /* Level of one sed script (already unquoted): WRITE for a w/W command or
- * an s///w flag, at least UNKNOWN for an e command or an s///e flag. Every
+ * an s///w flag, at least SENSITIVE for an e command or an s///e flag. Every
  * command's address is skipped first, so "1w F", "/x/w F" and "$W F" are
  * seen. Parsing errs towards finding a command: anything that is not an s
  * or y command runs to the next ';' or newline, so a w/e hidden after a
@@ -350,7 +350,7 @@ int is_wrapper_cmd(const char *tok, size_t len)
 {
     /* "exec" is deliberately not a wrapper here: it replaces the current
      * shell process rather than running the command alongside it, so
-     * "exec CMD" is at least UNKNOWN, not whatever CMD alone would be (it
+     * "exec CMD" is at least SENSITIVE, not whatever CMD alone would be (it
      * still counts as a wrapper for scan_pipe_target()'s narrower purpose
      * via tok_is_pipe_wrapper(), which is unaffected by this list). */
     static const char *wrappers[] = {

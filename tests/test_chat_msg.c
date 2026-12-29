@@ -1111,7 +1111,7 @@ int test_chat_msg_apply_ceiling_skips_tool(void) {
 
     /* A tool row: unblocked and undecided, then held and undecided. */
     chat_msg_set_tool(tool, 1);
-    tool->u.cmd.safety = CMD_UNKNOWN;
+    tool->u.cmd.safety = CMD_SENSITIVE;
     tool->u.cmd.blocked = 0;
     tool->u.cmd.approved = -1;
     ChatMsgItem tool_before = *tool;

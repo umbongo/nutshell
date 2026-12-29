@@ -270,7 +270,7 @@ typedef struct {
 
 static Verdict judge(const NetRuleset *rs, const NetWord *w, size_t n)
 {
-    Verdict v = { CMD_UNKNOWN, NULL, w, n, NO_WORD, NULL };
+    Verdict v = { CMD_SENSITIVE, NULL, w, n, NO_WORD, NULL };
     Verdict floor = { CMD_READ, NULL, w, n, NO_WORD, NULL };
     int inner = 0;
 
@@ -288,7 +288,7 @@ static Verdict judge(const NetRuleset *rs, const NetWord *w, size_t n)
         v.w = w;
         v.n = n;
         if (!r) {
-            v.reason = t->unknown_reason;
+            v.reason = t->no_match_reason;
             break;
         }
         if ((r->flags & NR_SECRETS) && !v.secret) v.secret = r->reason;

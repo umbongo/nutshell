@@ -84,7 +84,7 @@ int test_ai_rounds_session_policy_untouched(void) {
     TEST_BEGIN();
     AiSessionState s;
     memset(&s, 0, sizeof(s));
-    s.policy = auto_policy(CMD_UNKNOWN);
+    s.policy = auto_policy(CMD_SENSITIVE);
     s.auto_rounds = AI_AUTO_ROUNDS_MAX;
     CmdPolicy before = s.policy;
     CmdPolicy q = ai_rounds_batch_policy(&s, s.policy);

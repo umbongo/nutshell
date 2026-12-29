@@ -20,14 +20,14 @@ static const NetRule panos_rules[] = {
      * last three are configuration mode, where a bare "show" prints the whole
      * tree. */
     { "SHow CONFig {RUNning|CANdidate|MERged|SAVed|pushed-shared-policy|pushed-template}"
-      " ...", CMD_UNKNOWN, NR_SECRETS, "reads stored secrets" },
-    { "SHow SYstem STAte ...", CMD_UNKNOWN,
+      " ...", CMD_SENSITIVE, NR_SECRETS, "reads stored secrets" },
+    { "SHow SYstem STAte ...", CMD_SENSITIVE,
       NR_SECRETS, "reads stored secrets" },
-    { "SHow", CMD_UNKNOWN,
+    { "SHow", CMD_SENSITIVE,
       NR_SECRETS, "reads stored secrets" },
-    { "SHow {mgt-config|deviceconfig|shared} ...", CMD_UNKNOWN,
+    { "SHow {mgt-config|deviceconfig|shared} ...", CMD_SENSITIVE,
       NR_SECRETS, "reads stored secrets" },
-    { "SHow {template|template-stack} ... config ...", CMD_UNKNOWN,
+    { "SHow {template|template-stack} ... config ...", CMD_SENSITIVE,
       NR_SECRETS, "reads stored secrets" },
 
     /* The candidate configuration */

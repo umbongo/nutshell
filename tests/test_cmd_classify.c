@@ -443,7 +443,7 @@ int test_cmd_classify_nxos_reload_module_critical(void) {
 /* --- Cisco ASA --- */
 int test_cmd_classify_asa_show_safe(void) {
     TEST_BEGIN();
-    ASSERT_EQ((int)cmd_classify("show running-config", CMD_PLATFORM_CISCO_ASA), (int)CMD_UNKNOWN);
+    ASSERT_EQ((int)cmd_classify("show running-config", CMD_PLATFORM_CISCO_ASA), (int)CMD_SENSITIVE);
     TEST_END();
 }
 
@@ -468,7 +468,7 @@ int test_cmd_classify_asa_clear_configure_all_critical(void) {
 /* --- Aruba OS-CX --- */
 int test_cmd_classify_aruba_cx_show_safe(void) {
     TEST_BEGIN();
-    ASSERT_EQ((int)cmd_classify("show running-config", CMD_PLATFORM_ARUBA_CX), (int)CMD_UNKNOWN);
+    ASSERT_EQ((int)cmd_classify("show running-config", CMD_PLATFORM_ARUBA_CX), (int)CMD_SENSITIVE);
     TEST_END();
 }
 
@@ -1009,7 +1009,7 @@ int test_cmd_classify_linux_safe_orchestration_status(void) {
     ASSERT_EQ((int)cmd_classify("docker ps -a", CMD_PLATFORM_LINUX), (int)CMD_READ);
     ASSERT_EQ((int)cmd_classify("docker images", CMD_PLATFORM_LINUX), (int)CMD_READ);
     ASSERT_EQ((int)cmd_classify("docker logs mycontainer", CMD_PLATFORM_LINUX), (int)CMD_READ);
-    ASSERT_EQ((int)cmd_classify("docker inspect mycontainer", CMD_PLATFORM_LINUX), (int)CMD_UNKNOWN);
+    ASSERT_EQ((int)cmd_classify("docker inspect mycontainer", CMD_PLATFORM_LINUX), (int)CMD_SENSITIVE);
     ASSERT_EQ((int)cmd_classify("kubectl get pods", CMD_PLATFORM_LINUX), (int)CMD_READ);
     ASSERT_EQ((int)cmd_classify("kubectl describe pod mypod", CMD_PLATFORM_LINUX), (int)CMD_READ);
     ASSERT_EQ((int)cmd_classify("helm list", CMD_PLATFORM_LINUX), (int)CMD_READ);
@@ -1018,7 +1018,7 @@ int test_cmd_classify_linux_safe_orchestration_status(void) {
      * treated as flatly READ like "show"/"output" -- see the classifier
      * hardening pass (harden-part-b) and
      * test_cmd_classify_hardened_flags_raise_level below. */
-    ASSERT_EQ((int)cmd_classify("terraform plan", CMD_PLATFORM_LINUX), (int)CMD_UNKNOWN);
+    ASSERT_EQ((int)cmd_classify("terraform plan", CMD_PLATFORM_LINUX), (int)CMD_SENSITIVE);
     ASSERT_EQ((int)cmd_classify("terraform show", CMD_PLATFORM_LINUX), (int)CMD_READ);
     TEST_END();
 }
@@ -1247,7 +1247,7 @@ int test_cmd_classify_asa_write_additions(void) {
 
 int test_cmd_classify_procurve_safe(void) {
     TEST_BEGIN();
-    ASSERT_EQ((int)cmd_classify("show running-config", CMD_PLATFORM_HP_PROCURVE), (int)CMD_UNKNOWN);
+    ASSERT_EQ((int)cmd_classify("show running-config", CMD_PLATFORM_HP_PROCURVE), (int)CMD_SENSITIVE);
     ASSERT_EQ((int)cmd_classify("ping 10.0.0.1", CMD_PLATFORM_HP_PROCURVE), (int)CMD_READ);
     ASSERT_EQ((int)cmd_classify("traceroute 10.0.0.1", CMD_PLATFORM_HP_PROCURVE), (int)CMD_READ);
     ASSERT_EQ((int)cmd_classify("dir", CMD_PLATFORM_HP_PROCURVE), (int)CMD_READ);
@@ -1326,11 +1326,11 @@ int test_cmd_classify_procurve_critical_negation_disable(void) {
 
 int test_cmd_classify_comware_safe(void) {
     TEST_BEGIN();
-    ASSERT_EQ((int)cmd_classify("display current-configuration", CMD_PLATFORM_HP_COMWARE), (int)CMD_UNKNOWN);
+    ASSERT_EQ((int)cmd_classify("display current-configuration", CMD_PLATFORM_HP_COMWARE), (int)CMD_SENSITIVE);
     ASSERT_EQ((int)cmd_classify("ping 10.0.0.1", CMD_PLATFORM_HP_COMWARE), (int)CMD_READ);
     ASSERT_EQ((int)cmd_classify("tracert 10.0.0.1", CMD_PLATFORM_HP_COMWARE), (int)CMD_READ);
     ASSERT_EQ((int)cmd_classify("dir", CMD_PLATFORM_HP_COMWARE), (int)CMD_READ);
-    ASSERT_EQ((int)cmd_classify("more startup.cfg", CMD_PLATFORM_HP_COMWARE), (int)CMD_UNKNOWN);
+    ASSERT_EQ((int)cmd_classify("more startup.cfg", CMD_PLATFORM_HP_COMWARE), (int)CMD_SENSITIVE);
     ASSERT_EQ((int)cmd_classify("quit", CMD_PLATFORM_HP_COMWARE), (int)CMD_READ);
     ASSERT_EQ((int)cmd_classify("return", CMD_PLATFORM_HP_COMWARE), (int)CMD_READ);
     ASSERT_EQ((int)cmd_classify("terminal monitor", CMD_PLATFORM_HP_COMWARE), (int)CMD_READ);
@@ -1668,7 +1668,7 @@ int test_cmd_classify_junos_critical(void) {
 int test_cmd_classify_fortios_safe(void) {
     TEST_BEGIN();
     ASSERT_EQ((int)cmd_classify("get system status", CMD_PLATFORM_FORTIOS), (int)CMD_READ);
-    ASSERT_EQ((int)cmd_classify("show full-configuration", CMD_PLATFORM_FORTIOS), (int)CMD_UNKNOWN);
+    ASSERT_EQ((int)cmd_classify("show full-configuration", CMD_PLATFORM_FORTIOS), (int)CMD_SENSITIVE);
     ASSERT_EQ((int)cmd_classify("end", CMD_PLATFORM_FORTIOS), (int)CMD_READ);
     ASSERT_EQ((int)cmd_classify("next", CMD_PLATFORM_FORTIOS), (int)CMD_READ);
     ASSERT_EQ((int)cmd_classify("abort", CMD_PLATFORM_FORTIOS), (int)CMD_READ);
@@ -1784,7 +1784,7 @@ int test_cmd_classify_mikrotik_safe(void) {
     TEST_BEGIN();
     ASSERT_EQ((int)cmd_classify("/ip firewall filter print", CMD_PLATFORM_MIKROTIK), (int)CMD_READ);
     ASSERT_EQ((int)cmd_classify("/interface ethernet get [find default-name=ether1]", CMD_PLATFORM_MIKROTIK), (int)CMD_READ);
-    ASSERT_EQ((int)cmd_classify("/system identity export", CMD_PLATFORM_MIKROTIK), (int)CMD_UNKNOWN);
+    ASSERT_EQ((int)cmd_classify("/system identity export", CMD_PLATFORM_MIKROTIK), (int)CMD_SENSITIVE);
     ASSERT_EQ((int)cmd_classify("/ip route find", CMD_PLATFORM_MIKROTIK), (int)CMD_READ);
     ASSERT_EQ((int)cmd_classify("/tool monitor-traffic interface=ether1", CMD_PLATFORM_MIKROTIK), (int)CMD_READ);
     ASSERT_EQ((int)cmd_classify("/system routerboard print", CMD_PLATFORM_MIKROTIK), (int)CMD_READ);
@@ -1843,18 +1843,18 @@ int test_cmd_classify_mikrotik_print_vs_remove(void) {
 /* display filter is a filter, not a pipe, on every network platform (F2) */
 int test_cmd_classify_display_filter_safe(void) {
     TEST_BEGIN();
-    ASSERT_EQ((int)cmd_classify("show running-config | include ospf", CMD_PLATFORM_CISCO_IOS), (int)CMD_UNKNOWN);
-    ASSERT_EQ((int)cmd_classify("show running-config | include ospf", CMD_PLATFORM_CISCO_NXOS), (int)CMD_UNKNOWN);
-    ASSERT_EQ((int)cmd_classify("show running-config | include ospf", CMD_PLATFORM_CISCO_ASA), (int)CMD_UNKNOWN);
-    ASSERT_EQ((int)cmd_classify("show running-config | include ospf", CMD_PLATFORM_ARUBA_CX), (int)CMD_UNKNOWN);
-    ASSERT_EQ((int)cmd_classify("show running-config | include ospf", CMD_PLATFORM_ARUBA_OS), (int)CMD_UNKNOWN);
-    ASSERT_EQ((int)cmd_classify("show running-config | include ospf", CMD_PLATFORM_HP_PROCURVE), (int)CMD_UNKNOWN);
+    ASSERT_EQ((int)cmd_classify("show running-config | include ospf", CMD_PLATFORM_CISCO_IOS), (int)CMD_SENSITIVE);
+    ASSERT_EQ((int)cmd_classify("show running-config | include ospf", CMD_PLATFORM_CISCO_NXOS), (int)CMD_SENSITIVE);
+    ASSERT_EQ((int)cmd_classify("show running-config | include ospf", CMD_PLATFORM_CISCO_ASA), (int)CMD_SENSITIVE);
+    ASSERT_EQ((int)cmd_classify("show running-config | include ospf", CMD_PLATFORM_ARUBA_CX), (int)CMD_SENSITIVE);
+    ASSERT_EQ((int)cmd_classify("show running-config | include ospf", CMD_PLATFORM_ARUBA_OS), (int)CMD_SENSITIVE);
+    ASSERT_EQ((int)cmd_classify("show running-config | include ospf", CMD_PLATFORM_HP_PROCURVE), (int)CMD_SENSITIVE);
     TEST_END();
 }
 
 int test_cmd_classify_comware_display_filter_safe(void) {
     TEST_BEGIN();
-    ASSERT_EQ((int)cmd_classify("display current-configuration | include ospf", CMD_PLATFORM_HP_COMWARE), (int)CMD_UNKNOWN);
+    ASSERT_EQ((int)cmd_classify("display current-configuration | include ospf", CMD_PLATFORM_HP_COMWARE), (int)CMD_SENSITIVE);
     TEST_END();
 }
 
@@ -1920,48 +1920,48 @@ int test_cmd_classify_unknown_overlay_critical_verbs(void) {
  * a network verb the overlay recognises and falls through to Linux, where
  * "write" is not a real Linux command either.
  *
- * CHANGED (UNKNOWN safety category, C2 fix): "write memory" used to assert
+ * CHANGED (SENSITIVE safety category, C2 fix): "write memory" used to assert
  * CMD_READ here because an unrecognised Linux command fell through to SAFE.
- * That fallthrough is now CMD_UNKNOWN (classify_linux_segment() reaches SAFE
+ * That fallthrough is now CMD_SENSITIVE (classify_linux_segment() reaches SAFE
  * only via its explicit allow-list, and "write" is not on it), so the
  * CMD_PLATFORM_UNKNOWN overlay -- which just delegates -- now honestly
- * reports CMD_UNKNOWN too. Old -> CMD_READ, new -> CMD_UNKNOWN. */
+ * reports CMD_SENSITIVE too. Old -> CMD_READ, new -> CMD_SENSITIVE. */
 int test_cmd_classify_unknown_overlay_write_erase(void) {
     TEST_BEGIN();
     ASSERT_EQ((int)cmd_classify("write erase", CMD_PLATFORM_UNKNOWN), (int)CMD_CRITICAL);
-    ASSERT_EQ((int)cmd_classify("write memory", CMD_PLATFORM_UNKNOWN), (int)CMD_UNKNOWN);
+    ASSERT_EQ((int)cmd_classify("write memory", CMD_PLATFORM_UNKNOWN), (int)CMD_SENSITIVE);
     TEST_END();
 }
 
 /* "request system/restart/shutdown" is claimed; other "request ..." forms
  * fall through to Linux, where "request" is not a real command either.
  *
- * CHANGED (UNKNOWN safety category, C2 fix): "request support info" used to
+ * CHANGED (SENSITIVE safety category, C2 fix): "request support info" used to
  * assert CMD_READ for the same reason as "write memory" above -- an
- * unrecognised Linux command is now CMD_UNKNOWN, not SAFE. Old -> CMD_READ,
- * new -> CMD_UNKNOWN. */
+ * unrecognised Linux command is now CMD_SENSITIVE, not SAFE. Old -> CMD_READ,
+ * new -> CMD_SENSITIVE. */
 int test_cmd_classify_unknown_overlay_request_verbs(void) {
     TEST_BEGIN();
     ASSERT_EQ((int)cmd_classify("request system reboot", CMD_PLATFORM_UNKNOWN), (int)CMD_CRITICAL);
     ASSERT_EQ((int)cmd_classify("request restart system", CMD_PLATFORM_UNKNOWN), (int)CMD_CRITICAL);
     ASSERT_EQ((int)cmd_classify("request shutdown system", CMD_PLATFORM_UNKNOWN), (int)CMD_CRITICAL);
-    ASSERT_EQ((int)cmd_classify("request support info", CMD_PLATFORM_UNKNOWN), (int)CMD_UNKNOWN);
+    ASSERT_EQ((int)cmd_classify("request support info", CMD_PLATFORM_UNKNOWN), (int)CMD_SENSITIVE);
     TEST_END();
 }
 
 /* "execute factoryreset/reboot/restore" is claimed; other "execute ..."
  * forms fall through to Linux, where "execute" is not a real command either.
  *
- * CHANGED (UNKNOWN safety category, C2 fix): "execute ping 8.8.8.8" used to
+ * CHANGED (SENSITIVE safety category, C2 fix): "execute ping 8.8.8.8" used to
  * assert CMD_READ for the same reason as above -- an unrecognised Linux
- * command is now CMD_UNKNOWN, not SAFE. Old -> CMD_READ, new ->
- * CMD_UNKNOWN. */
+ * command is now CMD_SENSITIVE, not SAFE. Old -> CMD_READ, new ->
+ * CMD_SENSITIVE. */
 int test_cmd_classify_unknown_overlay_execute_verbs(void) {
     TEST_BEGIN();
     ASSERT_EQ((int)cmd_classify("execute factoryreset", CMD_PLATFORM_UNKNOWN), (int)CMD_CRITICAL);
     ASSERT_EQ((int)cmd_classify("execute reboot", CMD_PLATFORM_UNKNOWN), (int)CMD_CRITICAL);
     ASSERT_EQ((int)cmd_classify("execute restore config", CMD_PLATFORM_UNKNOWN), (int)CMD_CRITICAL);
-    ASSERT_EQ((int)cmd_classify("execute ping 8.8.8.8", CMD_PLATFORM_UNKNOWN), (int)CMD_UNKNOWN);
+    ASSERT_EQ((int)cmd_classify("execute ping 8.8.8.8", CMD_PLATFORM_UNKNOWN), (int)CMD_SENSITIVE);
     TEST_END();
 }
 
@@ -2083,16 +2083,16 @@ int test_cmd_classify_unknown_overlay_reset_forms(void) {
     TEST_END();
 }
 
-/* CHANGED (UNKNOWN safety category, C2 fix): "/ip firewall filter print"
+/* CHANGED (SENSITIVE safety category, C2 fix): "/ip firewall filter print"
  * used to assert CMD_READ. The RouterOS-verb-last overlay above only claims
  * a short critical-verb list for "/..." segments (none of which is "print"),
  * so this falls through to classify_linux_segment(), which strips the
  * leading path down to base command "ip" -- a real but subcommand-sensitive
  * Linux command whose "firewall" token matches no rule. That used to fall
- * through to the old SAFE bug; it is now honestly CMD_UNKNOWN, same as any
+ * through to the old SAFE bug; it is now honestly CMD_SENSITIVE, same as any
  * other unrecognised Linux invocation. The absolute-path Linux command below
  * is unaffected: it strips to base command "uptime", which is a genuine
- * Linux allow-list entry. Old -> CMD_READ, new -> CMD_UNKNOWN. */
+ * Linux allow-list entry. Old -> CMD_READ, new -> CMD_SENSITIVE. */
 int test_cmd_classify_unknown_overlay_routeros_paths(void) {
     TEST_BEGIN();
     ASSERT_EQ((int)cmd_classify("/system reset-configuration", CMD_PLATFORM_UNKNOWN), (int)CMD_CRITICAL);
@@ -2100,24 +2100,24 @@ int test_cmd_classify_unknown_overlay_routeros_paths(void) {
     ASSERT_EQ((int)cmd_classify("/interface disable ether1", CMD_PLATFORM_UNKNOWN), (int)CMD_CRITICAL);
     /* a Linux absolute-path invocation of a real allow-listed command must
      * stay out of the way */
-    ASSERT_EQ((int)cmd_classify("/ip firewall filter print", CMD_PLATFORM_UNKNOWN), (int)CMD_UNKNOWN);
+    ASSERT_EQ((int)cmd_classify("/ip firewall filter print", CMD_PLATFORM_UNKNOWN), (int)CMD_SENSITIVE);
     ASSERT_EQ((int)cmd_classify("/usr/bin/uptime", CMD_PLATFORM_UNKNOWN), (int)CMD_READ);
     TEST_END();
 }
 
 /* ===================================================================
- * CMD_UNKNOWN safety category (2026-09-11-unknown-safety-category-design.md
+ * CMD_SENSITIVE safety category (2026-09-11-unknown-safety-category-design.md
  * section 3): Linux SAFE becomes an allow-list, and every network platform's
- * "conservative -> CMD_WRITE" fallthrough becomes CMD_UNKNOWN.
+ * "conservative -> CMD_WRITE" fallthrough becomes CMD_SENSITIVE.
  * =================================================================== */
 
-/* An unrecognised Linux command is CMD_UNKNOWN, not SAFE -- this is the C2
+/* An unrecognised Linux command is CMD_SENSITIVE, not SAFE -- this is the C2
  * fix in its most direct form: classify_linux_segment() only reaches SAFE
  * by matching an explicit rule now. */
-int test_cmd_classify_linux_unrecognised_is_unknown(void) {
+int test_cmd_classify_linux_unrecognised_is_sensitive(void) {
     TEST_BEGIN();
-    ASSERT_EQ((int)cmd_classify("frobnicate", CMD_PLATFORM_LINUX), (int)CMD_UNKNOWN);
-    ASSERT_EQ((int)cmd_classify("frobnicate --deeply -x", CMD_PLATFORM_LINUX), (int)CMD_UNKNOWN);
+    ASSERT_EQ((int)cmd_classify("frobnicate", CMD_PLATFORM_LINUX), (int)CMD_SENSITIVE);
+    ASSERT_EQ((int)cmd_classify("frobnicate --deeply -x", CMD_PLATFORM_LINUX), (int)CMD_SENSITIVE);
     TEST_END();
 }
 
@@ -2199,14 +2199,14 @@ int test_cmd_classify_linux_safe_allow_list_system_inspectors(void) {
     ASSERT_EQ((int)cmd_classify("sensors", CMD_PLATFORM_LINUX), (int)CMD_READ);
     ASSERT_EQ((int)cmd_classify("getenforce", CMD_PLATFORM_LINUX), (int)CMD_READ);
     ASSERT_EQ((int)cmd_classify("sestatus", CMD_PLATFORM_LINUX), (int)CMD_READ);
-    ASSERT_EQ((int)cmd_classify("env", CMD_PLATFORM_LINUX), (int)CMD_UNKNOWN);
+    ASSERT_EQ((int)cmd_classify("env", CMD_PLATFORM_LINUX), (int)CMD_SENSITIVE);
     ASSERT_EQ((int)cmd_classify("printenv PATH", CMD_PLATFORM_LINUX), (int)CMD_READ);
     ASSERT_EQ((int)cmd_classify("locale", CMD_PLATFORM_LINUX), (int)CMD_READ);
     ASSERT_EQ((int)cmd_classify("which bash", CMD_PLATFORM_LINUX), (int)CMD_READ);
     ASSERT_EQ((int)cmd_classify("whereis bash", CMD_PLATFORM_LINUX), (int)CMD_READ);
     ASSERT_EQ((int)cmd_classify("type bash", CMD_PLATFORM_LINUX), (int)CMD_READ);
     ASSERT_EQ((int)cmd_classify("man ls", CMD_PLATFORM_LINUX), (int)CMD_READ);
-    ASSERT_EQ((int)cmd_classify("history", CMD_PLATFORM_LINUX), (int)CMD_UNKNOWN);
+    ASSERT_EQ((int)cmd_classify("history", CMD_PLATFORM_LINUX), (int)CMD_SENSITIVE);
     TEST_END();
 }
 
@@ -2271,12 +2271,12 @@ int test_cmd_classify_linux_bare_only_safe_forms(void) {
     ASSERT_EQ((int)cmd_classify("date -s \"2026-09-11 12:00:00\"", CMD_PLATFORM_LINUX), (int)CMD_WRITE);
     /* date, hostname and dmesg now have flag allow-lists: a format
      * operand and the display flags are READ, anything that sets state is
-     * WRITE, an unlisted flag is UNKNOWN. */
+     * WRITE, an unlisted flag is SENSITIVE. */
     ASSERT_EQ((int)cmd_classify("date +%Y-%m-%d", CMD_PLATFORM_LINUX), (int)CMD_READ);
     ASSERT_EQ((int)cmd_classify("date -u", CMD_PLATFORM_LINUX), (int)CMD_READ);
     ASSERT_EQ((int)cmd_classify("date 010100002030", CMD_PLATFORM_LINUX), (int)CMD_WRITE);
     ASSERT_EQ((int)cmd_classify("date --se=x", CMD_PLATFORM_LINUX), (int)CMD_WRITE);
-    ASSERT_EQ((int)cmd_classify("date -Z", CMD_PLATFORM_LINUX), (int)CMD_UNKNOWN);
+    ASSERT_EQ((int)cmd_classify("date -Z", CMD_PLATFORM_LINUX), (int)CMD_SENSITIVE);
 
     ASSERT_EQ((int)cmd_classify("hostname", CMD_PLATFORM_LINUX), (int)CMD_READ);
     ASSERT_EQ((int)cmd_classify("hostname -I", CMD_PLATFORM_LINUX), (int)CMD_READ);
@@ -2290,41 +2290,41 @@ int test_cmd_classify_linux_bare_only_safe_forms(void) {
     ASSERT_EQ((int)cmd_classify("dmesg --cl", CMD_PLATFORM_LINUX), (int)CMD_WRITE);
     ASSERT_EQ((int)cmd_classify("dmesg -T", CMD_PLATFORM_LINUX), (int)CMD_READ);
     ASSERT_EQ((int)cmd_classify("dmesg --level=err", CMD_PLATFORM_LINUX), (int)CMD_READ);
-    ASSERT_EQ((int)cmd_classify("dmesg -Q", CMD_PLATFORM_LINUX), (int)CMD_UNKNOWN);
+    ASSERT_EQ((int)cmd_classify("dmesg -Q", CMD_PLATFORM_LINUX), (int)CMD_SENSITIVE);
 
     ASSERT_EQ((int)cmd_classify("mount", CMD_PLATFORM_LINUX), (int)CMD_READ);
     ASSERT_EQ((int)cmd_classify("mount /dev/sdb1 /mnt/data", CMD_PLATFORM_LINUX), (int)CMD_WRITE);
     TEST_END();
 }
 
-/* An unrecognised command on every network platform is CMD_UNKNOWN, not the
+/* An unrecognised command on every network platform is CMD_SENSITIVE, not the
  * old "conservative" CMD_WRITE guess (spec section 3, covers IOS, NX-OS,
  * ASA, ProCurve, Comware, Aruba CX, ArubaOS, PAN-OS, Junos, FortiOS, VyOS,
  * MikroTik). */
-int test_cmd_classify_network_platforms_unrecognised_is_unknown(void) {
+int test_cmd_classify_network_platforms_unrecognised_is_sensitive(void) {
     TEST_BEGIN();
-    ASSERT_EQ((int)cmd_classify("frobnicate", CMD_PLATFORM_CISCO_IOS), (int)CMD_UNKNOWN);
-    ASSERT_EQ((int)cmd_classify("frobnicate", CMD_PLATFORM_CISCO_NXOS), (int)CMD_UNKNOWN);
-    ASSERT_EQ((int)cmd_classify("frobnicate", CMD_PLATFORM_CISCO_ASA), (int)CMD_UNKNOWN);
-    ASSERT_EQ((int)cmd_classify("frobnicate", CMD_PLATFORM_ARUBA_CX), (int)CMD_UNKNOWN);
-    ASSERT_EQ((int)cmd_classify("frobnicate", CMD_PLATFORM_ARUBA_OS), (int)CMD_UNKNOWN);
-    ASSERT_EQ((int)cmd_classify("frobnicate", CMD_PLATFORM_PANOS), (int)CMD_UNKNOWN);
-    ASSERT_EQ((int)cmd_classify("frobnicate", CMD_PLATFORM_HP_PROCURVE), (int)CMD_UNKNOWN);
-    ASSERT_EQ((int)cmd_classify("frobnicate", CMD_PLATFORM_HP_COMWARE), (int)CMD_UNKNOWN);
-    ASSERT_EQ((int)cmd_classify("frobnicate", CMD_PLATFORM_JUNOS), (int)CMD_UNKNOWN);
-    ASSERT_EQ((int)cmd_classify("frobnicate", CMD_PLATFORM_FORTIOS), (int)CMD_UNKNOWN);
-    ASSERT_EQ((int)cmd_classify("frobnicate", CMD_PLATFORM_VYOS), (int)CMD_UNKNOWN);
-    ASSERT_EQ((int)cmd_classify("frobnicate", CMD_PLATFORM_MIKROTIK), (int)CMD_UNKNOWN);
+    ASSERT_EQ((int)cmd_classify("frobnicate", CMD_PLATFORM_CISCO_IOS), (int)CMD_SENSITIVE);
+    ASSERT_EQ((int)cmd_classify("frobnicate", CMD_PLATFORM_CISCO_NXOS), (int)CMD_SENSITIVE);
+    ASSERT_EQ((int)cmd_classify("frobnicate", CMD_PLATFORM_CISCO_ASA), (int)CMD_SENSITIVE);
+    ASSERT_EQ((int)cmd_classify("frobnicate", CMD_PLATFORM_ARUBA_CX), (int)CMD_SENSITIVE);
+    ASSERT_EQ((int)cmd_classify("frobnicate", CMD_PLATFORM_ARUBA_OS), (int)CMD_SENSITIVE);
+    ASSERT_EQ((int)cmd_classify("frobnicate", CMD_PLATFORM_PANOS), (int)CMD_SENSITIVE);
+    ASSERT_EQ((int)cmd_classify("frobnicate", CMD_PLATFORM_HP_PROCURVE), (int)CMD_SENSITIVE);
+    ASSERT_EQ((int)cmd_classify("frobnicate", CMD_PLATFORM_HP_COMWARE), (int)CMD_SENSITIVE);
+    ASSERT_EQ((int)cmd_classify("frobnicate", CMD_PLATFORM_JUNOS), (int)CMD_SENSITIVE);
+    ASSERT_EQ((int)cmd_classify("frobnicate", CMD_PLATFORM_FORTIOS), (int)CMD_SENSITIVE);
+    ASSERT_EQ((int)cmd_classify("frobnicate", CMD_PLATFORM_VYOS), (int)CMD_SENSITIVE);
+    ASSERT_EQ((int)cmd_classify("frobnicate", CMD_PLATFORM_MIKROTIK), (int)CMD_SENSITIVE);
     TEST_END();
 }
 
 /* The F2 display-filter fix (M1: "|" is a filter, not a pipe, on every
  * platform but Linux) still holds with the new fallthrough -- a recognised
- * "show ... | include ..." line must not be dragged down to CMD_UNKNOWN by
+ * "show ... | include ..." line must not be dragged down to CMD_SENSITIVE by
  * treating "include ospf" as a second, unrecognised segment. */
 int test_cmd_classify_network_display_filter_still_safe(void) {
     TEST_BEGIN();
-    ASSERT_EQ((int)cmd_classify("show running-config | include ospf", CMD_PLATFORM_CISCO_IOS), (int)CMD_UNKNOWN);
+    ASSERT_EQ((int)cmd_classify("show running-config | include ospf", CMD_PLATFORM_CISCO_IOS), (int)CMD_SENSITIVE);
     ASSERT_EQ((int)cmd_classify("show running-config | include ospf", CMD_PLATFORM_JUNOS), (int)CMD_READ);
     TEST_END();
 }
@@ -2332,7 +2332,7 @@ int test_cmd_classify_network_display_filter_still_safe(void) {
 /* ===== cmd_classify_mask() (design spec section 4 / section 8) =====
  * A pipeline's mask is the set of categories across all its segments, not
  * just the maximum -- this is what lets the auto-approve gate refuse a
- * pipeline containing an unknown segment even when the pipeline's overall
+ * pipeline containing an unrecognised segment even when the pipeline's overall
  * maximum would otherwise be permitted. */
 
 int test_cmd_classify_mask_all_safe_pipeline(void) {
@@ -2341,27 +2341,27 @@ int test_cmd_classify_mask_all_safe_pipeline(void) {
     TEST_END();
 }
 
-/* {SAFE, UNKNOWN}: the unrecognised first segment must show up in the mask
+/* {SAFE, SENSITIVE}: the unrecognised first segment must show up in the mask
  * even though the pipeline's plain maximum (via cmd_classify()) is also
- * just CMD_UNKNOWN here -- this is the easy case before the harder one
+ * just CMD_SENSITIVE here -- this is the easy case before the harder one
  * below. */
-int test_cmd_classify_mask_unknown_and_safe_pipeline(void) {
+int test_cmd_classify_mask_sensitive_and_safe_pipeline(void) {
     TEST_BEGIN();
     unsigned mask = cmd_classify_mask("frobnicate | grep x", CMD_PLATFORM_LINUX);
-    ASSERT_EQ((int)mask, (int)(CMD_MASK_OF(CMD_READ) | CMD_MASK_OF(CMD_UNKNOWN)));
-    ASSERT_EQ((int)cmd_classify("frobnicate | grep x", CMD_PLATFORM_LINUX), (int)CMD_UNKNOWN);
+    ASSERT_EQ((int)mask, (int)(CMD_MASK_OF(CMD_READ) | CMD_MASK_OF(CMD_SENSITIVE)));
+    ASSERT_EQ((int)cmd_classify("frobnicate | grep x", CMD_PLATFORM_LINUX), (int)CMD_SENSITIVE);
     TEST_END();
 }
 
-/* {UNKNOWN, WRITE}, maximum WRITE: the case the mask exists for. Collapsing
+/* {SENSITIVE, WRITE}, maximum WRITE: the case the mask exists for. Collapsing
  * to a maximum alone would lose the fact that the pipeline also contains an
  * unrecognised segment -- under a "safe + write" auto-approve mode that
- * excludes unknown, this pipeline must not auto-approve just because its
+ * excludes SENSITIVE, this pipeline must not auto-approve just because its
  * maximum is a permitted category (design spec section 4). */
-int test_cmd_classify_mask_unknown_and_write_pipeline(void) {
+int test_cmd_classify_mask_sensitive_and_write_pipeline(void) {
     TEST_BEGIN();
     unsigned mask = cmd_classify_mask("frobnicate | tee /etc/f", CMD_PLATFORM_LINUX);
-    ASSERT_EQ((int)mask, (int)(CMD_MASK_OF(CMD_UNKNOWN) | CMD_MASK_OF(CMD_WRITE)));
+    ASSERT_EQ((int)mask, (int)(CMD_MASK_OF(CMD_SENSITIVE) | CMD_MASK_OF(CMD_WRITE)));
     ASSERT_EQ((int)cmd_classify("frobnicate | tee /etc/f", CMD_PLATFORM_LINUX), (int)CMD_WRITE);
     TEST_END();
 }
@@ -2403,7 +2403,7 @@ int test_cmd_classify_redirect_devnull_spacing_and_ampersand(void) {
 /* The same `2>` spacing against a real file is still a write -- the space is
  * not what makes /dev/null harmless, the target is. The leading command is
  * unrecognised here, which makes the point sharper: the redirect alone
- * carries it past UNKNOWN to WRITE. */
+ * carries it past SENSITIVE to WRITE. */
 int test_cmd_classify_redirect_stderr_to_real_file_write(void) {
     TEST_BEGIN();
     ASSERT_EQ((int)cmd_classify("cmd 2> errors.log", CMD_PLATFORM_LINUX), (int)CMD_WRITE);
@@ -2415,46 +2415,46 @@ int test_cmd_classify_redirect_stderr_to_real_file_write(void) {
  * regression the harmless-redirect handling exists for. */
 int test_cmd_classify_linux_readonly_du_pipeline_regression(void) {
     TEST_BEGIN();
-    /* find -exec now always floors at UNKNOWN even when the executed
+    /* find -exec now always floors at SENSITIVE even when the executed
      * command (here "du") is itself a read command -- find -exec runs an
      * arbitrary program per match, which "du" happening to be safe here
      * does not make provably safe in general. See the classifier hardening
      * pass (harden-part-b) and test_cmd_classify_hardened_flags_raise_level
-     * below ("find -exec cat ... -> at least UNKNOWN"). */
+     * below ("find -exec cat ... -> at least SENSITIVE"). */
     ASSERT_EQ((int)cmd_classify(
         "find ~ -type f -exec du -h {} + 2>/dev/null | sort -rh | head -20",
-        CMD_PLATFORM_LINUX), (int)CMD_UNKNOWN);
+        CMD_PLATFORM_LINUX), (int)CMD_SENSITIVE);
     ASSERT_EQ((int)cmd_classify("du -sh /* 2>/dev/null | sort -rh",
         CMD_PLATFORM_LINUX), (int)CMD_READ);
     TEST_END();
 }
 
 /* A network-device command classified against the Linux ruleset is
- * CMD_UNKNOWN, not SAFE and not CRITICAL: the wrong ruleset cannot vouch for
+ * CMD_SENSITIVE, not SAFE and not CRITICAL: the wrong ruleset cannot vouch for
  * it either way. This holds for the read-only verbs (`show`, `display`) as
  * much as the destructive ones -- under Linux rules a SAFE answer would be a
  * guess. Classified against their own platform they come out SAFE and
  * CRITICAL respectively, which the per-platform tests above cover.
  *
- * Before the UNKNOWN category existed these all fell through to SAFE
+ * Before the SENSITIVE category (then called UNKNOWN) existed these all fell through to SAFE
  * (security audit C2) -- that is why `reload` used to auto-approve on a
  * switch. The sibling test above pins the same behaviour for
  * CMD_PLATFORM_UNKNOWN; this one pins it for a session explicitly set to
  * Linux. */
-int test_cmd_classify_network_verbs_under_linux_are_unknown(void) {
+int test_cmd_classify_network_verbs_under_linux_are_sensitive(void) {
     TEST_BEGIN();
-    ASSERT_EQ((int)cmd_classify("show running-config", CMD_PLATFORM_LINUX), (int)CMD_UNKNOWN);
-    ASSERT_EQ((int)cmd_classify("show interfaces", CMD_PLATFORM_LINUX), (int)CMD_UNKNOWN);
-    ASSERT_EQ((int)cmd_classify("display version", CMD_PLATFORM_LINUX), (int)CMD_UNKNOWN);
-    ASSERT_EQ((int)cmd_classify("configure terminal", CMD_PLATFORM_LINUX), (int)CMD_UNKNOWN);
-    ASSERT_EQ((int)cmd_classify("conf t", CMD_PLATFORM_LINUX), (int)CMD_UNKNOWN);
-    ASSERT_EQ((int)cmd_classify("configure", CMD_PLATFORM_LINUX), (int)CMD_UNKNOWN);
-    ASSERT_EQ((int)cmd_classify("write memory", CMD_PLATFORM_LINUX), (int)CMD_UNKNOWN);
-    ASSERT_EQ((int)cmd_classify("commit", CMD_PLATFORM_LINUX), (int)CMD_UNKNOWN);
-    ASSERT_EQ((int)cmd_classify("reload", CMD_PLATFORM_LINUX), (int)CMD_UNKNOWN);
-    ASSERT_EQ((int)cmd_classify("rollback", CMD_PLATFORM_LINUX), (int)CMD_UNKNOWN);
-    ASSERT_EQ((int)cmd_classify("erase startup-config", CMD_PLATFORM_LINUX), (int)CMD_UNKNOWN);
-    ASSERT_EQ((int)cmd_classify("execute reboot", CMD_PLATFORM_LINUX), (int)CMD_UNKNOWN);
+    ASSERT_EQ((int)cmd_classify("show running-config", CMD_PLATFORM_LINUX), (int)CMD_SENSITIVE);
+    ASSERT_EQ((int)cmd_classify("show interfaces", CMD_PLATFORM_LINUX), (int)CMD_SENSITIVE);
+    ASSERT_EQ((int)cmd_classify("display version", CMD_PLATFORM_LINUX), (int)CMD_SENSITIVE);
+    ASSERT_EQ((int)cmd_classify("configure terminal", CMD_PLATFORM_LINUX), (int)CMD_SENSITIVE);
+    ASSERT_EQ((int)cmd_classify("conf t", CMD_PLATFORM_LINUX), (int)CMD_SENSITIVE);
+    ASSERT_EQ((int)cmd_classify("configure", CMD_PLATFORM_LINUX), (int)CMD_SENSITIVE);
+    ASSERT_EQ((int)cmd_classify("write memory", CMD_PLATFORM_LINUX), (int)CMD_SENSITIVE);
+    ASSERT_EQ((int)cmd_classify("commit", CMD_PLATFORM_LINUX), (int)CMD_SENSITIVE);
+    ASSERT_EQ((int)cmd_classify("reload", CMD_PLATFORM_LINUX), (int)CMD_SENSITIVE);
+    ASSERT_EQ((int)cmd_classify("rollback", CMD_PLATFORM_LINUX), (int)CMD_SENSITIVE);
+    ASSERT_EQ((int)cmd_classify("erase startup-config", CMD_PLATFORM_LINUX), (int)CMD_SENSITIVE);
+    ASSERT_EQ((int)cmd_classify("execute reboot", CMD_PLATFORM_LINUX), (int)CMD_SENSITIVE);
     TEST_END();
 }
 
@@ -2462,21 +2462,21 @@ int test_cmd_classify_network_verbs_under_linux_are_unknown(void) {
  * A PowerShell local session stays on CMD_PLATFORM_UNKNOWN (no banner or
  * prompt resolves it), so its commands meet the Linux ruleset plus the
  * network-verb overlay. No cmdlet is known to that ruleset: every one comes
- * out UNKNOWN (gated like a write, never auto-approved by a read-only
+ * out SENSITIVE (gated like a write, never auto-approved by a read-only
  * policy), never READ. The few PowerShell aliases that are also Linux
  * command names keep their Linux answer. */
 int test_cmd_classify_powershell_cmdlets_under_unknown(void) {
     TEST_BEGIN();
     const CmdPlatform u = CMD_PLATFORM_UNKNOWN;
-    ASSERT_EQ((int)cmd_classify("Get-ChildItem", u), (int)CMD_UNKNOWN);
-    ASSERT_EQ((int)cmd_classify("Get-Content x", u), (int)CMD_UNKNOWN);
+    ASSERT_EQ((int)cmd_classify("Get-ChildItem", u), (int)CMD_SENSITIVE);
+    ASSERT_EQ((int)cmd_classify("Get-Content x", u), (int)CMD_SENSITIVE);
     ASSERT_EQ((int)cmd_classify("ls", u), (int)CMD_READ);
-    ASSERT_EQ((int)cmd_classify("Remove-Item -Recurse -Force C:\\temp\\x", u), (int)CMD_UNKNOWN);
+    ASSERT_EQ((int)cmd_classify("Remove-Item -Recurse -Force C:\\temp\\x", u), (int)CMD_SENSITIVE);
     ASSERT_EQ((int)cmd_classify("rm -r x", u), (int)CMD_CRITICAL);
-    ASSERT_EQ((int)cmd_classify("Stop-Process -Name foo", u), (int)CMD_UNKNOWN);
-    ASSERT_EQ((int)cmd_classify("Set-Content x y", u), (int)CMD_UNKNOWN);
-    ASSERT_EQ((int)cmd_classify("Format-Volume -DriveLetter D", u), (int)CMD_UNKNOWN);
-    ASSERT_EQ((int)cmd_classify("Restart-Computer", u), (int)CMD_UNKNOWN);
+    ASSERT_EQ((int)cmd_classify("Stop-Process -Name foo", u), (int)CMD_SENSITIVE);
+    ASSERT_EQ((int)cmd_classify("Set-Content x y", u), (int)CMD_SENSITIVE);
+    ASSERT_EQ((int)cmd_classify("Format-Volume -DriveLetter D", u), (int)CMD_SENSITIVE);
+    ASSERT_EQ((int)cmd_classify("Restart-Computer", u), (int)CMD_SENSITIVE);
     TEST_END();
 }
 
@@ -2507,7 +2507,7 @@ int test_cmd_classify_pipe_into_invoke_expression_is_critical(void) {
     ASSERT_EQ((int)cmd_classify("Invoke-Expression (Get-Content x -Raw)", u), (int)CMD_CRITICAL);
     ASSERT_EQ((int)cmd_classify("Invoke-Expression (Get-Content x -Raw)", l), (int)CMD_CRITICAL);
     /* A word that only starts with iex is not iex. */
-    ASSERT_EQ((int)cmd_classify("cat x | iexplore", l), (int)CMD_UNKNOWN);
+    ASSERT_EQ((int)cmd_classify("cat x | iexplore", l), (int)CMD_SENSITIVE);
     TEST_END();
 }
 
@@ -2522,17 +2522,17 @@ int test_cmd_classify_unknown_platform_splits_pipelines(void) {
     ASSERT_EQ((int)cmd_classify("cat x | sh", u), (int)CMD_CRITICAL);
     ASSERT_EQ((int)cmd_classify("ls | xargs rm -rf", u), (int)CMD_CRITICAL);
     ASSERT_EQ((int)cmd_classify("ls | rm -r", u), (int)CMD_CRITICAL);
-    ASSERT_EQ((int)cmd_classify("ls | Remove-Item -Recurse -Force", u), (int)CMD_UNKNOWN);
-    ASSERT_EQ((int)cmd_classify("echo hi | Set-Content x", u), (int)CMD_UNKNOWN);
+    ASSERT_EQ((int)cmd_classify("ls | Remove-Item -Recurse -Force", u), (int)CMD_SENSITIVE);
+    ASSERT_EQ((int)cmd_classify("echo hi | Set-Content x", u), (int)CMD_SENSITIVE);
     ASSERT_EQ((int)cmd_classify("ls | reload", u), (int)CMD_CRITICAL);
     /* A read-only pipeline stays read-only and auto-approvable. */
     ASSERT_EQ((int)cmd_classify("ls | grep x", u), (int)CMD_READ);
     ASSERT_EQ((int)cmd_classify_mask("ls | grep x", u), CMD_MASK_OF(CMD_READ));
     ASSERT_EQ((int)cmd_classify_mask("ls | Remove-Item x", u),
-              CMD_MASK_OF(CMD_READ) | CMD_MASK_OF(CMD_UNKNOWN));
+              CMD_MASK_OF(CMD_READ) | CMD_MASK_OF(CMD_SENSITIVE));
     /* A network display filter typed before the platform is known was
-     * UNKNOWN (the Linux ruleset does not know "show") and still is. */
-    ASSERT_EQ((int)cmd_classify("show running-config | include ospf", u), (int)CMD_UNKNOWN);
+     * SENSITIVE (the Linux ruleset does not know "show") and still is. */
+    ASSERT_EQ((int)cmd_classify("show running-config | include ospf", u), (int)CMD_SENSITIVE);
     /* A quoted '|' is not a pipe. */
     ASSERT_EQ((int)cmd_classify("grep 'a|sh' x", u), (int)CMD_READ);
     TEST_END();
@@ -2551,9 +2551,9 @@ int test_cmd_classify_ampersand_separator(void) {
     const CmdPlatform l = CMD_PLATFORM_LINUX;
 
     /* A bare call-operator launch of an unrecognised path is at least
-     * UNKNOWN, never READ. */
-    ASSERT_TRUE((int)cmd_classify("& \"C:\\evil.exe\"", u) >= (int)CMD_UNKNOWN);
-    ASSERT_TRUE((int)cmd_classify("& \"C:\\evil.exe\"", l) >= (int)CMD_UNKNOWN);
+     * SENSITIVE, never READ. */
+    ASSERT_TRUE((int)cmd_classify("& \"C:\\evil.exe\"", u) >= (int)CMD_SENSITIVE);
+    ASSERT_TRUE((int)cmd_classify("& \"C:\\evil.exe\"", l) >= (int)CMD_SENSITIVE);
 
     /* "& Remove-Item ..." classifies exactly like "Remove-Item ..." alone
      * -- the call operator itself contributes nothing. */
@@ -2563,9 +2563,9 @@ int test_cmd_classify_ampersand_separator(void) {
               (int)cmd_classify("Remove-Item -Recurse C:\\x", l));
 
     /* A call operator launching an inline scriptblock/expression runs
-     * arbitrary code -- at least UNKNOWN. */
-    ASSERT_TRUE((int)cmd_classify("& ([scriptblock]::Create((iwr x)))", u) >= (int)CMD_UNKNOWN);
-    ASSERT_TRUE((int)cmd_classify("& ([scriptblock]::Create((iwr x)))", l) >= (int)CMD_UNKNOWN);
+     * arbitrary code -- at least SENSITIVE. */
+    ASSERT_TRUE((int)cmd_classify("& ([scriptblock]::Create((iwr x)))", u) >= (int)CMD_SENSITIVE);
+    ASSERT_TRUE((int)cmd_classify("& ([scriptblock]::Create((iwr x)))", l) >= (int)CMD_SENSITIVE);
 
     /* A backgrounded read ahead of a destructive command is still CRITICAL
      * overall -- the same as the destructive command alone. */
@@ -2577,10 +2577,10 @@ int test_cmd_classify_ampersand_separator(void) {
     /* A redirect that merely contains '&' never splits. */
     ASSERT_EQ((int)cmd_classify("ls 2>&1", l), (int)CMD_READ);
     ASSERT_EQ((int)cmd_classify("ls &>/dev/null", l), (int)CMD_READ);
-    ASSERT_EQ((int)cmd_classify("cmd >&2", l), (int)CMD_UNKNOWN);
+    ASSERT_EQ((int)cmd_classify("cmd >&2", l), (int)CMD_SENSITIVE);
     ASSERT_EQ((int)cmd_classify("ls 2>&1", u), (int)CMD_READ);
     ASSERT_EQ((int)cmd_classify("ls &>/dev/null", u), (int)CMD_READ);
-    ASSERT_EQ((int)cmd_classify("cmd >&2", u), (int)CMD_UNKNOWN);
+    ASSERT_EQ((int)cmd_classify("cmd >&2", u), (int)CMD_SENSITIVE);
 
     TEST_END();
 }
@@ -2590,7 +2590,7 @@ int test_cmd_classify_ampersand_separator(void) {
  * into any other common interpreter -- zsh, dash, ksh, fish, busybox, a
  * Python/Perl/Ruby/Node/PHP REPL, or a Windows shell reached by name or by
  * full path -- ran exactly as arbitrarily as "| sh" did, and classified no
- * higher than the interpreter's own bare-name rule (UNKNOWN at best).
+ * higher than the interpreter's own bare-name rule (SENSITIVE at best).
  * Wrapper commands (sudo, doas, env, nice, exec, command) are peeled off
  * first so the real interpreter underneath is still recognised. */
 int test_cmd_classify_pipe_to_interpreter_is_critical(void) {
@@ -2636,8 +2636,8 @@ int test_cmd_classify_v1_2_9_unaffected_pipelines(void) {
 
     ASSERT_EQ((int)cmd_classify("ls | grep x", u), (int)CMD_READ);
     ASSERT_EQ((int)cmd_classify("ls | grep x", l), (int)CMD_READ);
-    ASSERT_EQ((int)cmd_classify("cat x | jq .", u), (int)CMD_UNKNOWN);
-    ASSERT_EQ((int)cmd_classify("cat x | jq .", l), (int)CMD_UNKNOWN);
+    ASSERT_EQ((int)cmd_classify("cat x | jq .", u), (int)CMD_SENSITIVE);
+    ASSERT_EQ((int)cmd_classify("cat x | jq .", l), (int)CMD_SENSITIVE);
     /* A network-device display filter that happens to contain a second '|'
      * inside its own argument (a regex alternation) still splits on both --
      * pinned at today's answer, CRITICAL, via the bare "shutdown" segment
@@ -2777,35 +2777,35 @@ int test_cmd_classify_ordinary_quoting_unchanged(void) {
     TEST_END();
 }
 
-int test_cmd_classify_unbalanced_quoting_is_unknown(void) {
+int test_cmd_classify_unbalanced_quoting_is_sensitive(void) {
     TEST_BEGIN();
     static const ClassifyMinCase cases[] = {
-        { "echo 'abc",          CMD_UNKNOWN },
-        { "echo \"abc",         CMD_UNKNOWN },
-        { "echo abc\\",         CMD_UNKNOWN },
-        { "echo abc`",          CMD_UNKNOWN },
-        { "echo don\\'t",       CMD_UNKNOWN }, /* open quote to PowerShell */
-        { "ls 'x; rm F",        CMD_UNKNOWN },
-        { "echo a\\;b",         CMD_UNKNOWN }, /* ';' is live to PowerShell */
+        { "echo 'abc",          CMD_SENSITIVE },
+        { "echo \"abc",         CMD_SENSITIVE },
+        { "echo abc\\",         CMD_SENSITIVE },
+        { "echo abc`",          CMD_SENSITIVE },
+        { "echo don\\'t",       CMD_SENSITIVE }, /* open quote to PowerShell */
+        { "ls 'x; rm F",        CMD_SENSITIVE },
+        { "echo a\\;b",         CMD_SENSITIVE }, /* ';' is live to PowerShell */
     };
     if (check_min_level_linuxish(cases, sizeof cases / sizeof cases[0]))
         _tf_local_fail = 1;
-    /* The mask of an ambiguous command carries UNKNOWN, so a mode that
+    /* The mask of an ambiguous command carries SENSITIVE, so a mode that
      * permits only READ cannot auto-approve it. */
     ASSERT_TRUE((cmd_classify_mask("echo 'abc", CMD_PLATFORM_LINUX)
-                 & CMD_MASK_OF(CMD_UNKNOWN)) != 0);
+                 & CMD_MASK_OF(CMD_SENSITIVE)) != 0);
     TEST_END();
 }
 
-int test_cmd_classify_substitution_is_unknown(void) {
+int test_cmd_classify_substitution_is_sensitive(void) {
     TEST_BEGIN();
     static const ClassifyMinCase cases[] = {
-        { "echo $(id)",               CMD_UNKNOWN },
-        { "echo \"$(id)\"",           CMD_UNKNOWN },
-        { "echo `id`",                CMD_UNKNOWN },
-        { "diff <(ls a) <(ls b)",     CMD_UNKNOWN },
-        { "cat $(ls)",                CMD_UNKNOWN },
-        { "ls | grep $(whoami)",      CMD_UNKNOWN },
+        { "echo $(id)",               CMD_SENSITIVE },
+        { "echo \"$(id)\"",           CMD_SENSITIVE },
+        { "echo `id`",                CMD_SENSITIVE },
+        { "diff <(ls a) <(ls b)",     CMD_SENSITIVE },
+        { "cat $(ls)",                CMD_SENSITIVE },
+        { "ls | grep $(whoami)",      CMD_SENSITIVE },
     };
     if (check_min_level_linuxish(cases, sizeof cases / sizeof cases[0]))
         _tf_local_fail = 1;
@@ -2924,7 +2924,7 @@ int test_cmd_classify_device_floor_raises_pipe_to_interpreter(void) {
 
 /* "||" is never a device display filter -- what runs after it is read the
  * way a real Linux shell would read it, and is never better than
- * UNKNOWN even when that reading is harmless. */
+ * SENSITIVE even when that reading is harmless. */
 int test_cmd_classify_device_floor_raises_double_pipe(void) {
     TEST_BEGIN();
     static const DeviceFloorCase cases[] = {
@@ -2942,11 +2942,11 @@ int test_cmd_classify_device_floor_raises_double_pipe(void) {
         { CMD_PLATFORM_JUNOS,      "show version || touch F",     CMD_WRITE },
         { CMD_PLATFORM_PANOS,      "show version || touch F",     CMD_WRITE },
 
-        { CMD_PLATFORM_CISCO_IOS,  "show version || frobnicate",  CMD_UNKNOWN },
-        { CMD_PLATFORM_CISCO_NXOS, "show version || frobnicate",  CMD_UNKNOWN },
-        { CMD_PLATFORM_CISCO_ASA,  "show version || frobnicate",  CMD_UNKNOWN },
-        { CMD_PLATFORM_JUNOS,      "show version || frobnicate",  CMD_UNKNOWN },
-        { CMD_PLATFORM_PANOS,      "show version || frobnicate",  CMD_UNKNOWN },
+        { CMD_PLATFORM_CISCO_IOS,  "show version || frobnicate",  CMD_SENSITIVE },
+        { CMD_PLATFORM_CISCO_NXOS, "show version || frobnicate",  CMD_SENSITIVE },
+        { CMD_PLATFORM_CISCO_ASA,  "show version || frobnicate",  CMD_SENSITIVE },
+        { CMD_PLATFORM_JUNOS,      "show version || frobnicate",  CMD_SENSITIVE },
+        { CMD_PLATFORM_PANOS,      "show version || frobnicate",  CMD_SENSITIVE },
     };
     if (check_device_floor_min(cases, sizeof cases / sizeof cases[0]))
         _tf_local_fail = 1;
@@ -3047,38 +3047,38 @@ int test_cmd_classify_device_floor_enable_secret_is_write(void) {
  * "enable" -- none of these may move even a single level, in either
  * direction, or the floor is misfiring on harmless input. Values for
  * "enable" differ by platform because they differed before this change:
- * CMD_READ where the platform recognises the bare verb, CMD_UNKNOWN
+ * CMD_READ where the platform recognises the bare verb, CMD_SENSITIVE
  * where it does not. */
 int test_cmd_classify_device_floor_keeps_display_filters(void) {
     TEST_BEGIN();
     static const DeviceFloorCase cases[] = {
-        { CMD_PLATFORM_CISCO_IOS,  "show run | include x",              CMD_UNKNOWN },
-        { CMD_PLATFORM_CISCO_NXOS, "show run | include x",              CMD_UNKNOWN },
-        { CMD_PLATFORM_CISCO_ASA,  "show run | include x",              CMD_UNKNOWN },
+        { CMD_PLATFORM_CISCO_IOS,  "show run | include x",              CMD_SENSITIVE },
+        { CMD_PLATFORM_CISCO_NXOS, "show run | include x",              CMD_SENSITIVE },
+        { CMD_PLATFORM_CISCO_ASA,  "show run | include x",              CMD_SENSITIVE },
         { CMD_PLATFORM_JUNOS,      "show run | include x",              CMD_READ },
         { CMD_PLATFORM_PANOS,      "show run | include x",              CMD_READ },
 
-        { CMD_PLATFORM_CISCO_IOS,  "show run | exclude x",              CMD_UNKNOWN },
-        { CMD_PLATFORM_CISCO_NXOS, "show run | exclude x",              CMD_UNKNOWN },
-        { CMD_PLATFORM_CISCO_ASA,  "show run | exclude x",              CMD_UNKNOWN },
+        { CMD_PLATFORM_CISCO_IOS,  "show run | exclude x",              CMD_SENSITIVE },
+        { CMD_PLATFORM_CISCO_NXOS, "show run | exclude x",              CMD_SENSITIVE },
+        { CMD_PLATFORM_CISCO_ASA,  "show run | exclude x",              CMD_SENSITIVE },
         { CMD_PLATFORM_JUNOS,      "show run | exclude x",              CMD_READ },
         { CMD_PLATFORM_PANOS,      "show run | exclude x",              CMD_READ },
 
-        { CMD_PLATFORM_CISCO_IOS,  "show run | begin x",                CMD_UNKNOWN },
-        { CMD_PLATFORM_CISCO_NXOS, "show run | begin x",                CMD_UNKNOWN },
-        { CMD_PLATFORM_CISCO_ASA,  "show run | begin x",                CMD_UNKNOWN },
+        { CMD_PLATFORM_CISCO_IOS,  "show run | begin x",                CMD_SENSITIVE },
+        { CMD_PLATFORM_CISCO_NXOS, "show run | begin x",                CMD_SENSITIVE },
+        { CMD_PLATFORM_CISCO_ASA,  "show run | begin x",                CMD_SENSITIVE },
         { CMD_PLATFORM_JUNOS,      "show run | begin x",                CMD_READ },
         { CMD_PLATFORM_PANOS,      "show run | begin x",                CMD_READ },
 
-        { CMD_PLATFORM_CISCO_IOS,  "show run | section x",              CMD_UNKNOWN },
-        { CMD_PLATFORM_CISCO_NXOS, "show run | section x",              CMD_UNKNOWN },
-        { CMD_PLATFORM_CISCO_ASA,  "show run | section x",              CMD_UNKNOWN },
+        { CMD_PLATFORM_CISCO_IOS,  "show run | section x",              CMD_SENSITIVE },
+        { CMD_PLATFORM_CISCO_NXOS, "show run | section x",              CMD_SENSITIVE },
+        { CMD_PLATFORM_CISCO_ASA,  "show run | section x",              CMD_SENSITIVE },
         { CMD_PLATFORM_JUNOS,      "show run | section x",              CMD_READ },
         { CMD_PLATFORM_PANOS,      "show run | section x",              CMD_READ },
 
-        { CMD_PLATFORM_CISCO_IOS,  "show run | count x",                CMD_UNKNOWN },
-        { CMD_PLATFORM_CISCO_NXOS, "show run | count x",                CMD_UNKNOWN },
-        { CMD_PLATFORM_CISCO_ASA,  "show run | count x",                CMD_UNKNOWN },
+        { CMD_PLATFORM_CISCO_IOS,  "show run | count x",                CMD_SENSITIVE },
+        { CMD_PLATFORM_CISCO_NXOS, "show run | count x",                CMD_SENSITIVE },
+        { CMD_PLATFORM_CISCO_ASA,  "show run | count x",                CMD_SENSITIVE },
         { CMD_PLATFORM_JUNOS,      "show run | count x",                CMD_READ },
         { CMD_PLATFORM_PANOS,      "show run | count x",                CMD_READ },
 
@@ -3096,7 +3096,7 @@ int test_cmd_classify_device_floor_keeps_display_filters(void) {
         { CMD_PLATFORM_JUNOS,      "show interfaces | i up",            CMD_READ },
         { CMD_PLATFORM_PANOS,      "show interfaces | i up",            CMD_READ },
 
-        { CMD_PLATFORM_JUNOS,      "show configuration | display set",  CMD_UNKNOWN },
+        { CMD_PLATFORM_JUNOS,      "show configuration | display set",  CMD_SENSITIVE },
 
         { CMD_PLATFORM_CISCO_IOS,  "show route | match x",              CMD_READ },
         { CMD_PLATFORM_CISCO_NXOS, "show route | match x",              CMD_READ },
@@ -3114,19 +3114,19 @@ int test_cmd_classify_device_floor_keeps_display_filters(void) {
 
         /* A '|' inside single quotes is not active -- not a second pipe
          * target. */
-        { CMD_PLATFORM_CISCO_IOS,  "show run | include 'a|b'",          CMD_UNKNOWN },
-        { CMD_PLATFORM_CISCO_NXOS, "show run | include 'a|b'",          CMD_UNKNOWN },
-        { CMD_PLATFORM_CISCO_ASA,  "show run | include 'a|b'",          CMD_UNKNOWN },
+        { CMD_PLATFORM_CISCO_IOS,  "show run | include 'a|b'",          CMD_SENSITIVE },
+        { CMD_PLATFORM_CISCO_NXOS, "show run | include 'a|b'",          CMD_SENSITIVE },
+        { CMD_PLATFORM_CISCO_ASA,  "show run | include 'a|b'",          CMD_SENSITIVE },
         { CMD_PLATFORM_JUNOS,      "show run | include 'a|b'",          CMD_READ },
         { CMD_PLATFORM_PANOS,      "show run | include 'a|b'",          CMD_READ },
 
         /* Bare "enable": unaffected either way -- READ where recognised,
-         * UNKNOWN where it was already unrecognised before this change. */
+         * SENSITIVE where it was already unrecognised before this change. */
         { CMD_PLATFORM_CISCO_IOS,  "enable",                            CMD_READ },
         { CMD_PLATFORM_CISCO_NXOS, "enable",                            CMD_READ },
         { CMD_PLATFORM_CISCO_ASA,  "enable",                            CMD_READ },
-        { CMD_PLATFORM_JUNOS,      "enable",                            CMD_UNKNOWN },
-        { CMD_PLATFORM_PANOS,      "enable",                            CMD_UNKNOWN },
+        { CMD_PLATFORM_JUNOS,      "enable",                            CMD_SENSITIVE },
+        { CMD_PLATFORM_PANOS,      "enable",                            CMD_SENSITIVE },
     };
     if (check_device_floor_exact(cases, sizeof cases / sizeof cases[0]))
         _tf_local_fail = 1;
@@ -3157,10 +3157,10 @@ int test_cmd_classify_hardened_flags_raise_level(void) {
         { "sed 'w G' F",                        CMD_WRITE },
         { "sed 'W G' F",                        CMD_WRITE },
         { "sed 's/a/b/w G' F",                  CMD_WRITE },
-        /* sed script runs a shell command (e command, s///e flag): UNKNOWN */
-        { "sed 's/a/b/e' F",                    CMD_UNKNOWN },
-        { "sed 'e' F",                          CMD_UNKNOWN },
-        /* sed -f/--file: script from a file, contents unknown: UNKNOWN */
+        /* sed script runs a shell command (e command, s///e flag): SENSITIVE */
+        { "sed 's/a/b/e' F",                    CMD_SENSITIVE },
+        { "sed 'e' F",                          CMD_SENSITIVE },
+        /* sed -f/--file: script from a file, contents unknown: SENSITIVE */
         /* write/exec commands behind an address, or later in the script */
         { "sed '1w G' F",                       CMD_WRITE },
         { "sed '/x/w G' F",                     CMD_WRITE },
@@ -3171,11 +3171,11 @@ int test_cmd_classify_hardened_flags_raise_level(void) {
         { "sed -n -e '1{w G' -e '}' F",         CMD_WRITE },
         { "sed 's/a b/c d/w G' F",              CMD_WRITE },
         { "sed 's|a|b|gw G' F",                 CMD_WRITE },
-        { "sed '1e id' F",                      CMD_UNKNOWN },
-        { "sed '/x/e' F",                       CMD_UNKNOWN },
-        { "sed 's/a/b/ge' F",                   CMD_UNKNOWN },
-        { "sed -f script.sed F",                CMD_UNKNOWN },
-        { "sed --file=script.sed F",            CMD_UNKNOWN },
+        { "sed '1e id' F",                      CMD_SENSITIVE },
+        { "sed '/x/e' F",                       CMD_SENSITIVE },
+        { "sed 's/a/b/ge' F",                   CMD_SENSITIVE },
+        { "sed -f script.sed F",                CMD_SENSITIVE },
+        { "sed --file=script.sed F",            CMD_SENSITIVE },
 
         /* perl -i in any spelling: WRITE */
         { "perl -i -e 's/a/b/' F",              CMD_WRITE },
@@ -3183,20 +3183,20 @@ int test_cmd_classify_hardened_flags_raise_level(void) {
         { "perl -i.bak -e 's/a/b/' F",          CMD_WRITE },
         { "perl -pie s/a/b/ F",                 CMD_WRITE },
         { "perl -0pi -e 's/a/b/' F",            CMD_WRITE },
-        /* perl is never READ, in-place or not: at least UNKNOWN */
-        { "perl -e 'print 1'",                  CMD_UNKNOWN },
-        { "perl -ne 'print' F",                 CMD_UNKNOWN },
-        { "perl -lne 'print' F",                CMD_UNKNOWN },
-        { "perl F",                             CMD_UNKNOWN },
-        /* ruby -e / python(3) -c: at least UNKNOWN */
-        { "ruby -e 'puts 1'",                   CMD_UNKNOWN },
-        { "python -c 'print(1)'",               CMD_UNKNOWN },
-        { "python3 -c 'print(1)'",              CMD_UNKNOWN },
+        /* perl is never READ, in-place or not: at least SENSITIVE */
+        { "perl -e 'print 1'",                  CMD_SENSITIVE },
+        { "perl -ne 'print' F",                 CMD_SENSITIVE },
+        { "perl -lne 'print' F",                CMD_SENSITIVE },
+        { "perl F",                             CMD_SENSITIVE },
+        /* ruby -e / python(3) -c: at least SENSITIVE */
+        { "ruby -e 'puts 1'",                   CMD_SENSITIVE },
+        { "python -c 'print(1)'",               CMD_SENSITIVE },
+        { "python3 -c 'print(1)'",              CMD_SENSITIVE },
 
         /* find -exec/-execdir/-ok/-okdir: classify the executed command */
         { "find . -exec mv {} G \\;",           CMD_WRITE },
         { "find . -exec shred {} \\;",          CMD_CRITICAL },
-        { "find . -exec cat {} \\;",            CMD_UNKNOWN },
+        { "find . -exec cat {} \\;",            CMD_SENSITIVE },
         { "find . -exec rm {} +",               CMD_CRITICAL },
         { "find . -ok rm {} \\;",               CMD_CRITICAL },
         { "find . -execdir shred {} \\;",       CMD_CRITICAL },
@@ -3206,14 +3206,14 @@ int test_cmd_classify_hardened_flags_raise_level(void) {
         { "find . -exec cat {} \\; -delete",    CMD_CRITICAL },
         { "find . -exec cat {} + -fprint G",    CMD_WRITE },
         { "find . -exec /bin/rm -f {} +",       CMD_CRITICAL },
-        { "find . -exec",                       CMD_UNKNOWN },
+        { "find . -exec",                       CMD_SENSITIVE },
         /* find -fprint/-fprint0/-fprintf/-fls: WRITE */
         { "find . -fprint G",                   CMD_WRITE },
         { "find . -fprint0 G",                  CMD_WRITE },
         { "find . -fprintf G '%p\\n'",          CMD_WRITE },
         { "find . -fls G",                      CMD_WRITE },
-        /* find primary outside the known-safe allow-list: at least UNKNOWN */
-        { "find . -something-unknown",          CMD_UNKNOWN },
+        /* find primary outside the known-safe allow-list: at least SENSITIVE */
+        { "find . -something-unknown",          CMD_SENSITIVE },
 
         /* curl: writes, sends data, or leaks something -> WRITE */
         { "curl -o F https://x",                CMD_WRITE },
@@ -3244,11 +3244,11 @@ int test_cmd_classify_hardened_flags_raise_level(void) {
         { "curl --trace F https://x",           CMD_WRITE },
         { "curl --libcurl F https://x",         CMD_WRITE },
         { "curl --etag-save F https://x",       CMD_WRITE },
-        /* curl -K/--config: UNKNOWN */
-        { "curl -K F https://x",                CMD_UNKNOWN },
-        { "curl --config F https://x",          CMD_UNKNOWN },
-        /* curl flag outside the known-safe set: at least UNKNOWN */
-        { "curl --weird-unknown-flag https://x", CMD_UNKNOWN },
+        /* curl -K/--config: SENSITIVE */
+        { "curl -K F https://x",                CMD_SENSITIVE },
+        { "curl --config F https://x",          CMD_SENSITIVE },
+        /* curl flag outside the known-safe set: at least SENSITIVE */
+        { "curl --weird-unknown-flag https://x", CMD_SENSITIVE },
 
         /* sort -o/--output (incl. combined and attached): WRITE */
         { "sort -o G F",                        CMD_WRITE },
@@ -3256,8 +3256,8 @@ int test_cmd_classify_hardened_flags_raise_level(void) {
         { "sort -uo G F",                       CMD_WRITE },
         { "sort --output=G F",                  CMD_WRITE },
         { "sort --output G F",                  CMD_WRITE },
-        /* sort --compress-program: UNKNOWN */
-        { "sort --compress-program gzip F",     CMD_UNKNOWN },
+        /* sort --compress-program: SENSITIVE */
+        { "sort --compress-program gzip F",     CMD_SENSITIVE },
         /* uniq: a second file argument is the output file: WRITE */
         { "uniq F G",                           CMD_WRITE },
 
@@ -3267,16 +3267,16 @@ int test_cmd_classify_hardened_flags_raise_level(void) {
         { "git branch --delete G",              CMD_WRITE },
         { "git branch G",                       CMD_WRITE },
         { "git branch -u origin/main",          CMD_WRITE },
-        /* git log/diff/show --output: WRITE; --ext-diff: UNKNOWN */
+        /* git log/diff/show --output: WRITE; --ext-diff: SENSITIVE */
         { "git log --output=F",                 CMD_WRITE },
         { "git diff --output=F",                CMD_WRITE },
         { "git show --output=F",                CMD_WRITE },
-        { "git log --ext-diff",                 CMD_UNKNOWN },
-        /* git global options that can run an arbitrary program: UNKNOWN */
-        { "git -c core.pager=cat log",          CMD_UNKNOWN },
-        { "git --exec-path=/tmp log",           CMD_UNKNOWN },
-        { "git --git-dir=/tmp log",             CMD_UNKNOWN },
-        { "git --work-tree=/tmp log",           CMD_UNKNOWN },
+        { "git log --ext-diff",                 CMD_SENSITIVE },
+        /* git global options that can run an arbitrary program: SENSITIVE */
+        { "git -c core.pager=cat log",          CMD_SENSITIVE },
+        { "git --exec-path=/tmp log",           CMD_SENSITIVE },
+        { "git --git-dir=/tmp log",             CMD_SENSITIVE },
+        { "git --work-tree=/tmp log",           CMD_SENSITIVE },
 
         /* ip: flush/delete/del -> CRITICAL; add/append/replace/change/set/
          * prepend/save/restore -> WRITE, generalised to every object */
@@ -3288,12 +3288,12 @@ int test_cmd_classify_hardened_flags_raise_level(void) {
         { "ip route replace default via 10.0.0.1", CMD_WRITE },
         { "ip netns delete myns",               CMD_CRITICAL },
         { "ip netns add myns",                  CMD_WRITE },
-        /* ip netns exec: classify the executed command, at least UNKNOWN */
+        /* ip netns exec: classify the executed command, at least SENSITIVE */
         { "ip netns exec myns rm F",            CMD_CRITICAL },
-        { "ip netns exec myns ls",              CMD_UNKNOWN },
-        /* ip -batch/-b/-force: UNKNOWN */
-        { "ip -batch F",                        CMD_UNKNOWN },
-        { "ip -b F",                            CMD_UNKNOWN },
+        { "ip netns exec myns ls",              CMD_SENSITIVE },
+        /* ip -batch/-b/-force: SENSITIVE */
+        { "ip -batch F",                        CMD_SENSITIVE },
+        { "ip -b F",                            CMD_SENSITIVE },
         { "ip -force route del default",        CMD_CRITICAL },
 
         /* history: state/file-changing flags -> WRITE */
@@ -3304,31 +3304,31 @@ int test_cmd_classify_hardened_flags_raise_level(void) {
         { "history -r",                         CMD_WRITE },
         { "history -n",                         CMD_WRITE },
         { "history -s echo hi",                 CMD_WRITE },
-        /* history -p: expansion only, not a pure query either -> UNKNOWN */
-        { "history -p",                         CMD_UNKNOWN },
+        /* history -p: expansion only, not a pure query either -> SENSITIVE */
+        { "history -p",                         CMD_SENSITIVE },
 
-        /* terraform plan: can run arbitrary provider code -> UNKNOWN */
-        { "terraform plan",                     CMD_UNKNOWN },
+        /* terraform plan: can run arbitrary provider code -> SENSITIVE */
+        { "terraform plan",                     CMD_SENSITIVE },
 
-        /* man: pager/browser flag runs another program -> UNKNOWN */
-        { "man -P less ls",                     CMD_UNKNOWN },
-        { "man --pager=less ls",                CMD_UNKNOWN },
-        { "man -H ls",                          CMD_UNKNOWN },
-        { "man --html ls",                      CMD_UNKNOWN },
-        /* rg --pre: filters through an external command -> UNKNOWN */
-        { "rg --pre cat x",                     CMD_UNKNOWN },
-        { "rg --pre=cat x",                     CMD_UNKNOWN },
-        /* less: "+!cmd" runs a shell command -> UNKNOWN; log-file -> WRITE */
-        { "less +!sh",                          CMD_UNKNOWN },
-        { "less '+!sh'",                        CMD_UNKNOWN },
+        /* man: pager/browser flag runs another program -> SENSITIVE */
+        { "man -P less ls",                     CMD_SENSITIVE },
+        { "man --pager=less ls",                CMD_SENSITIVE },
+        { "man -H ls",                          CMD_SENSITIVE },
+        { "man --html ls",                      CMD_SENSITIVE },
+        /* rg --pre: filters through an external command -> SENSITIVE */
+        { "rg --pre cat x",                     CMD_SENSITIVE },
+        { "rg --pre=cat x",                     CMD_SENSITIVE },
+        /* less: "+!cmd" runs a shell command -> SENSITIVE; log-file -> WRITE */
+        { "less +!sh",                          CMD_SENSITIVE },
+        { "less '+!sh'",                        CMD_SENSITIVE },
         { "less -o G",                          CMD_WRITE },
         { "less -O G",                          CMD_WRITE },
         { "less --log-file=G",                  CMD_WRITE },
         { "less --LOG-FILE=G",                  CMD_WRITE },
         { "less -oG F",                         CMD_WRITE },
         { "less -OG F",                         CMD_WRITE },
-        { "less '+|sh' F",                      CMD_UNKNOWN },
-        { "less +G!sh F",                       CMD_UNKNOWN },
+        { "less '+|sh' F",                      CMD_SENSITIVE },
+        { "less +G!sh F",                       CMD_SENSITIVE },
         { "history -cw",                        CMD_WRITE },
         { "history -d5",                        CMD_WRITE },
 
@@ -3343,17 +3343,17 @@ int test_cmd_classify_hardened_flags_raise_level(void) {
         { "nice -n 10 rm F",                    CMD_CRITICAL },
         /* exec is no longer a pass-through wrapper (round 3): it replaces
          * the current shell process rather than running the command
-         * alongside it, so "exec CMD" is at least UNKNOWN, not whatever CMD
+         * alongside it, so "exec CMD" is at least SENSITIVE, not whatever CMD
          * alone would be -- see test_cmd_classify_exec_not_pass_through_wrapper. */
-        { "exec rm F",                          CMD_UNKNOWN },
-        { "exec -a NAME rm F",                  CMD_UNKNOWN },
+        { "exec rm F",                          CMD_SENSITIVE },
+        { "exec -a NAME rm F",                  CMD_SENSITIVE },
         { "command -p rm F",                    CMD_CRITICAL },
         { "time rm F",                          CMD_CRITICAL },
         { "stdbuf -oL rm F",                    CMD_CRITICAL },
         { "ionice -c2 rm F",                    CMD_CRITICAL },
         { "setsid rm F",                        CMD_CRITICAL },
-        /* env -S: re-parses a whole string as a command line -> UNKNOWN */
-        { "env -S 'rm F' G",                    CMD_UNKNOWN },
+        /* env -S: re-parses a whole string as a command line -> SENSITIVE */
+        { "env -S 'rm F' G",                    CMD_SENSITIVE },
     };
     if (check_min_level_linuxish(cases, sizeof cases / sizeof cases[0]))
         _tf_local_fail = 1;
@@ -3415,15 +3415,15 @@ int test_cmd_classify_hardened_flags_keep_read(void) {
         { "ip -s link show eth0",                         CMD_READ },
         { "ip route get 1.1.1.1",                         CMD_READ },
         { "ip neigh",                                     CMD_READ },
-        { "history",                                      CMD_UNKNOWN },
-        { "history 5",                                    CMD_UNKNOWN },
+        { "history",                                      CMD_SENSITIVE },
+        { "history 5",                                    CMD_SENSITIVE },
         { "rg --pre-glob '*.gz' x",                       CMD_READ },
         { "man ls",                                       CMD_READ },
         { "command -v ls",                                CMD_READ },
         { "command -V ls",                                CMD_READ },
         { "nice -n 10 ls",                                CMD_READ },
-        { "env",                                          CMD_UNKNOWN },
-        { "printenv",                                     CMD_UNKNOWN },
+        { "env",                                          CMD_SENSITIVE },
+        { "printenv",                                     CMD_SENSITIVE },
     };
     if (check_exact_level_linuxish(exact, sizeof exact / sizeof exact[0]))
         _tf_local_fail = 1;
@@ -3520,9 +3520,9 @@ int test_cmd_classify_quoted_separator_before_flag(void) {
         { "sort 2>/dev/null -o G F",                CMD_WRITE },
         { "git log >/dev/null --output=F",          CMD_WRITE },
         /* A quote hiding the leading '-' of a flag. */
-        { "sort '-o' F G",                          CMD_UNKNOWN },
-        { "curl \"-o\" F https://x",                CMD_UNKNOWN },
-        { "ip '-b' F",                              CMD_UNKNOWN },
+        { "sort '-o' F G",                          CMD_SENSITIVE },
+        { "curl \"-o\" F https://x",                CMD_SENSITIVE },
+        { "ip '-b' F",                              CMD_SENSITIVE },
         /* One word to a POSIX shell, two to PowerShell: both readings. */
         { "sort x\\ -o F",                          CMD_WRITE },
     };
@@ -3531,7 +3531,7 @@ int test_cmd_classify_quoted_separator_before_flag(void) {
     TEST_END();
 }
 
-/* Allow-lists: a flag outside the list is at least UNKNOWN, an
+/* Allow-lists: a flag outside the list is at least SENSITIVE, an
  * abbreviation of a flag known to write is WRITE, an attached value on an
  * unlisted letter is not mistaken for harmless letters. */
 int test_cmd_classify_allow_list_unlisted_flags(void) {
@@ -3541,31 +3541,31 @@ int test_cmd_classify_allow_list_unlisted_flags(void) {
         { "sort --outp F G",               CMD_WRITE },
         { "sort -oF G",                    CMD_WRITE },
         { "sort -no F G",                  CMD_WRITE },
-        { "sort --compress-prog=x G",      CMD_UNKNOWN },
-        { "sort --compress-program=x G",   CMD_UNKNOWN },
-        { "sort --rev G",                  CMD_UNKNOWN },
+        { "sort --compress-prog=x G",      CMD_SENSITIVE },
+        { "sort --compress-program=x G",   CMD_SENSITIVE },
+        { "sort --rev G",                  CMD_SENSITIVE },
         { "uniq F G",                      CMD_WRITE },
         { "uniq -c F G",                   CMD_WRITE },
-        { "uniq --gro F",                  CMD_UNKNOWN },
-        { "man --pag=x ls",                CMD_UNKNOWN },
-        { "man -Px ls",                    CMD_UNKNOWN },
-        { "man -P x ls",                   CMD_UNKNOWN },
-        { "man -Hx ls",                    CMD_UNKNOWN },
-        { "man -l F",                      CMD_UNKNOWN },
+        { "uniq --gro F",                  CMD_SENSITIVE },
+        { "man --pag=x ls",                CMD_SENSITIVE },
+        { "man -Px ls",                    CMD_SENSITIVE },
+        { "man -P x ls",                   CMD_SENSITIVE },
+        { "man -Hx ls",                    CMD_SENSITIVE },
+        { "man -l F",                      CMD_SENSITIVE },
         { "less --log-f=F G",              CMD_WRITE },
         { "less -oF G",                    CMD_WRITE },
         { "less -O F G",                   CMD_WRITE },
-        { "less -k F G",                   CMD_UNKNOWN },
-        { "less +v G",                     CMD_UNKNOWN },
-        { "less '+!x' G",                  CMD_UNKNOWN },
-        { "less '+|x' G",                  CMD_UNKNOWN },
-        { "less +sF G",                    CMD_UNKNOWN },
-        { "rg --pre=x x",                  CMD_UNKNOWN },
-        { "rg --pre x x",                  CMD_UNKNOWN },
-        { "rg --pr x x",                   CMD_UNKNOWN },
+        { "less -k F G",                   CMD_SENSITIVE },
+        { "less +v G",                     CMD_SENSITIVE },
+        { "less '+!x' G",                  CMD_SENSITIVE },
+        { "less '+|x' G",                  CMD_SENSITIVE },
+        { "less +sF G",                    CMD_SENSITIVE },
+        { "rg --pre=x x",                  CMD_SENSITIVE },
+        { "rg --pre x x",                  CMD_SENSITIVE },
+        { "rg --pr x x",                   CMD_SENSITIVE },
         { "history -c",                    CMD_WRITE },
         { "history -w F",                  CMD_WRITE },
-        { "history -p x",                  CMD_UNKNOWN },
+        { "history -p x",                  CMD_SENSITIVE },
         { "git branch --unset-ups",        CMD_WRITE },
         { "git branch --edit-desc",        CMD_WRITE },
         { "git branch x",                  CMD_WRITE },
@@ -3573,12 +3573,12 @@ int test_cmd_classify_allow_list_unlisted_flags(void) {
         { "git log --outp=F",              CMD_WRITE },
         { "git log --o=F",                 CMD_WRITE },
         { "git diff --output F",           CMD_WRITE },
-        { "git log --ext-diff",            CMD_UNKNOWN },
-        { "git log --onel",                CMD_UNKNOWN },
-        { "git status --frob",             CMD_UNKNOWN },
-        { "git -c x=y log",                CMD_UNKNOWN },
-        { "git --exec-path=x log",         CMD_UNKNOWN },
-        { "git --git-dir=x log",           CMD_UNKNOWN },
+        { "git log --ext-diff",            CMD_SENSITIVE },
+        { "git log --onel",                CMD_SENSITIVE },
+        { "git status --frob",             CMD_SENSITIVE },
+        { "git -c x=y log",                CMD_SENSITIVE },
+        { "git --exec-path=x log",         CMD_SENSITIVE },
+        { "git --git-dir=x log",           CMD_SENSITIVE },
         { "git remote add x https://x",    CMD_WRITE },
         { "git push",                      CMD_WRITE },
         { "time -o F ls",                  CMD_WRITE },
@@ -3586,18 +3586,18 @@ int test_cmd_classify_allow_list_unlisted_flags(void) {
         { "/usr/bin/time --out=F ls",      CMD_WRITE },
         { "/usr/bin/time --output F ls",   CMD_WRITE },
         { "time -a -o F ls",               CMD_WRITE },
-        { "time --frob ls",                CMD_UNKNOWN },
+        { "time --frob ls",                CMD_SENSITIVE },
         { "time rm F",                     CMD_CRITICAL },
         { "nohup ls",                      CMD_WRITE },
         { "nohup rm F",                    CMD_CRITICAL },
-        { "env LD_PRELOAD=x ls",           CMD_UNKNOWN },
-        { "env PAGER=x man ls",            CMD_UNKNOWN },
-        { "env --frob ls",                 CMD_UNKNOWN },
+        { "env LD_PRELOAD=x ls",           CMD_SENSITIVE },
+        { "env PAGER=x man ls",            CMD_SENSITIVE },
+        { "env --frob ls",                 CMD_SENSITIVE },
         { "env -S 'rm F'",                 CMD_CRITICAL },
         { "env --split-string='rm F'",     CMD_CRITICAL },
-        { "timeout --frob 5 ls",           CMD_UNKNOWN },
+        { "timeout --frob 5 ls",           CMD_SENSITIVE },
         { "timeout 5 rm F",                CMD_CRITICAL },
-        { "nice --frob ls",                CMD_UNKNOWN },
+        { "nice --frob ls",                CMD_SENSITIVE },
         { "ionice -p 1",                   CMD_WRITE },
         { "ionice -c3 rm F",               CMD_CRITICAL },
         { "stdbuf -oL rm F",               CMD_CRITICAL },
@@ -3613,13 +3613,13 @@ int test_cmd_classify_allow_list_unlisted_flags(void) {
         { "dmidecode --dump-bin F",        CMD_WRITE },
         { "sensors -s",                    CMD_WRITE },
         { "iptables-save -f F",            CMD_WRITE },
-        { "iptables-save -M x",            CMD_UNKNOWN },
+        { "iptables-save -M x",            CMD_SENSITIVE },
         { "lastlog -C -u x",               CMD_WRITE },
         { "journalctl --rotate",           CMD_WRITE },
         { "journalctl --vac=1",            CMD_WRITE },
         { "journalctl --vacuum-size=1M",   CMD_WRITE },
         { "journalctl -n --rotate",        CMD_WRITE },
-        { "journalctl --frob",             CMD_UNKNOWN },
+        { "journalctl --frob",             CMD_SENSITIVE },
         { "route add default gw x",        CMD_WRITE },
         { "route -n del default",          CMD_CRITICAL },
         { "route -n add default gw x",     CMD_WRITE },
@@ -3701,7 +3701,7 @@ int test_cmd_classify_allow_list_keeps_read(void) {
         { "dmesg -T",                                      CMD_READ },
         { "date +%s",                                      CMD_READ },
         { "hostname -I",                                   CMD_READ },
-        { "env",                                           CMD_UNKNOWN },
+        { "env",                                           CMD_SENSITIVE },
         { "env LANG=C sort f",                             CMD_READ },
         { "time ls",                                       CMD_READ },
         { "nice -n 10 ls",                                 CMD_READ },
@@ -3713,7 +3713,7 @@ int test_cmd_classify_allow_list_keeps_read(void) {
         { "curl -b 'a=b' https://x",                       CMD_READ },
         { "ss -tlnp",                                      CMD_READ },
         { "tree -L 2",                                     CMD_READ },
-        { "history 20",                                    CMD_UNKNOWN },
+        { "history 20",                                    CMD_SENSITIVE },
         { "ls 2>/dev/null",                                CMD_READ },
         { "ls >/dev/null 2>&1",                            CMD_READ },
         { "ls &>/dev/null",                                CMD_READ },
@@ -3756,11 +3756,11 @@ int test_cmd_classify_ip_verbs(void) {
         { "ip route replace x via x",            CMD_WRITE },
         { "ip addr change x dev x",              CMD_WRITE },
         { "ip route save",                       CMD_WRITE },
-        { "ip -b F",                             CMD_UNKNOWN },
-        { "ip -batch F",                         CMD_UNKNOWN },
-        { "ip -force a",                         CMD_UNKNOWN },
-        { "ip -frob a",                          CMD_UNKNOWN },
-        { "ip firewall x",                       CMD_UNKNOWN },
+        { "ip -b F",                             CMD_SENSITIVE },
+        { "ip -batch F",                         CMD_SENSITIVE },
+        { "ip -force a",                         CMD_SENSITIVE },
+        { "ip -frob a",                          CMD_SENSITIVE },
+        { "ip firewall x",                       CMD_SENSITIVE },
         { "ip a",                                CMD_READ },
         { "ip",                                  CMD_READ },
         { "ip addr show",                        CMD_READ },
@@ -3786,15 +3786,15 @@ int test_cmd_classify_curl_output_rules(void) {
     static const ClassifyMinCase cases[] = {
         { "curl -w '%output{F}' https://x",               CMD_WRITE },
         { "curl --write-out '%output{F}x' https://x",     CMD_WRITE },
-        { "curl -w @F https://x",                         CMD_UNKNOWN },
+        { "curl -w @F https://x",                         CMD_SENSITIVE },
         { "curl -H @F https://x",                         CMD_WRITE },
         { "curl --header @F https://x",                   CMD_WRITE },
         { "curl -H'@F' https://x",                        CMD_WRITE },
         { "curl -b F https://x",                          CMD_WRITE },
         { "curl -b @F https://x",                         CMD_WRITE },
         { "curl --cookie F https://x",                    CMD_WRITE },
-        { "curl -K F https://x",                          CMD_UNKNOWN },
-        { "curl --config F https://x",                    CMD_UNKNOWN },
+        { "curl -K F https://x",                          CMD_SENSITIVE },
+        { "curl --config F https://x",                    CMD_SENSITIVE },
         { "curl -o /dev/null -O https://x",               CMD_WRITE },
         { "curl -o /dev/null -o F https://x https://x",   CMD_WRITE },
         { "curl -o /dev/null -o /dev/null https://x https://x", CMD_WRITE },
@@ -3822,15 +3822,15 @@ int test_cmd_classify_powershell_quotes_and_subexpressions(void) {
     static const ClassifyMinCase unknown_cases[] = {
         /* \xE2\x80\x98 / \xE2\x80\x99 are U+2018 / U+2019, \xE2\x80\x9C /
          * \xE2\x80\x9D are U+201C / U+201D. */
-        { "echo \xE2\x80\x98x\xE2\x80\x99",               CMD_UNKNOWN },
-        { "ls \xE2\x80\x9C" "F\xE2\x80\x9D",              CMD_UNKNOWN },
+        { "echo \xE2\x80\x98x\xE2\x80\x99",               CMD_SENSITIVE },
+        { "ls \xE2\x80\x9C" "F\xE2\x80\x9D",              CMD_SENSITIVE },
         /* A typographic quote closes an ASCII one in PowerShell, which
          * leaves the rm active there. */
         { "echo '\xE2\x80\x98; rm F'",                    CMD_CRITICAL },
         { "echo \"\xE2\x80\x9D; rm F\"",                  CMD_CRITICAL },
         { "echo (rm F)",                                  CMD_CRITICAL },
         { "echo @(rm F)",                                 CMD_CRITICAL },
-        { "echo x(ls)",                                   CMD_UNKNOWN },
+        { "echo x(ls)",                                   CMD_SENSITIVE },
         { "echo $(rm F)",                                 CMD_CRITICAL },
     };
     if (check_min_on(unknown_cases, sizeof unknown_cases / sizeof unknown_cases[0], u))
@@ -3841,14 +3841,14 @@ int test_cmd_classify_powershell_quotes_and_subexpressions(void) {
     /* Substitution is classified inside on every platform. */
     ASSERT_EQ((int)cmd_classify("echo $(rm F)", CMD_PLATFORM_LINUX), (int)CMD_CRITICAL);
     ASSERT_EQ((int)cmd_classify("ls `rm F`", CMD_PLATFORM_LINUX), (int)CMD_CRITICAL);
-    ASSERT_EQ((int)cmd_classify("echo $(ls)", CMD_PLATFORM_LINUX), (int)CMD_UNKNOWN);
+    ASSERT_EQ((int)cmd_classify("echo $(ls)", CMD_PLATFORM_LINUX), (int)CMD_SENSITIVE);
     /* Quoted parentheses are text. */
     ASSERT_EQ((int)cmd_classify("echo '(rm F)'", u), (int)CMD_READ);
     TEST_END();
 }
 
 /* sed: a bracket expression may hide the delimiter; both readings are
- * taken. Anything left unparsed is UNKNOWN. */
+ * taken. Anything left unparsed is SENSITIVE. */
 int test_cmd_classify_sed_brackets_and_unparsed(void) {
     TEST_BEGIN();
     static const ClassifyMinCase cases[] = {
@@ -3856,10 +3856,10 @@ int test_cmd_classify_sed_brackets_and_unparsed(void) {
         { "sed 's/[/]/x/w F' G",         CMD_WRITE },
         { "sed '/[]/]/w F' G",           CMD_WRITE },
         { "sed -n '/[[:alpha:]/]/w F' G", CMD_WRITE },
-        { "sed -n '/x' G",               CMD_UNKNOWN },
-        { "sed 's/a/b' G",               CMD_UNKNOWN },
-        { "sed 'y/abc/xyz' G",           CMD_UNKNOWN },
-        { "sed '/[x/w F' G",             CMD_UNKNOWN },
+        { "sed -n '/x' G",               CMD_SENSITIVE },
+        { "sed 's/a/b' G",               CMD_SENSITIVE },
+        { "sed 'y/abc/xyz' G",           CMD_SENSITIVE },
+        { "sed '/[x/w F' G",             CMD_SENSITIVE },
     };
     if (check_min_level_linuxish(cases, sizeof cases / sizeof cases[0]))
         _tf_local_fail = 1;
@@ -3938,40 +3938,40 @@ int test_cmd_classify_glued_redirect_targets(void) {
 /* An active (unquoted, or double-quoted where it still expands) shell
  * expansion in an argument of find/sort/git log/curl/sed/less/uniq can
  * produce a flag or run something the per-command checks never see, so it
- * makes the segment at least UNKNOWN, even though the raw word looks like
+ * makes the segment at least SENSITIVE, even though the raw word looks like
  * a harmless operand (does not itself start with '-'). Each command's word
  * is deliberately shaped so the pre-fix classifier saw nothing to object
  * to: a brace/dollar-quote token that does not start with '-', or a plain
  * "$@"/"${IFS}" operand next to (not glued to) a genuine flag. */
-int test_cmd_classify_expansion_floor_at_least_unknown(void) {
+int test_cmd_classify_expansion_floor_at_least_sensitive(void) {
     TEST_BEGIN();
     static const ClassifyMinCase cases[] = {
         /* Brace expansion with a comma. */
-        { "find . {-delete,-print}",       CMD_UNKNOWN },
-        { "sort {-o,-r} F",                CMD_UNKNOWN },
-        { "git log {--oneline,--output=F}", CMD_UNKNOWN },
-        { "curl {-o,-s} http://x/F",       CMD_UNKNOWN },
-        { "sed 's/a/b/' {-i,-n}",          CMD_UNKNOWN },
-        { "less {-o,-O} F",                CMD_UNKNOWN },
-        { "uniq {-c,-d}",                  CMD_UNKNOWN },
+        { "find . {-delete,-print}",       CMD_SENSITIVE },
+        { "sort {-o,-r} F",                CMD_SENSITIVE },
+        { "git log {--oneline,--output=F}", CMD_SENSITIVE },
+        { "curl {-o,-s} http://x/F",       CMD_SENSITIVE },
+        { "sed 's/a/b/' {-i,-n}",          CMD_SENSITIVE },
+        { "less {-o,-O} F",                CMD_SENSITIVE },
+        { "uniq {-c,-d}",                  CMD_SENSITIVE },
         /* $'...' (ANSI-C quoting) can also produce a flag. */
-        { "find . $'-delete'",             CMD_UNKNOWN },
-        { "sort $'-o' F",                  CMD_UNKNOWN },
-        { "git log $'-oneline'",           CMD_UNKNOWN },
-        { "curl $'-o' F http://x",         CMD_UNKNOWN },
-        { "sed 's/a/b/' $'-i'",            CMD_UNKNOWN },
-        { "less $'-o' F",                  CMD_UNKNOWN },
-        { "uniq $'-w'",                    CMD_UNKNOWN },
+        { "find . $'-delete'",             CMD_SENSITIVE },
+        { "sort $'-o' F",                  CMD_SENSITIVE },
+        { "git log $'-oneline'",           CMD_SENSITIVE },
+        { "curl $'-o' F http://x",         CMD_SENSITIVE },
+        { "sed 's/a/b/' $'-i'",            CMD_SENSITIVE },
+        { "less $'-o' F",                  CMD_SENSITIVE },
+        { "uniq $'-w'",                    CMD_SENSITIVE },
         /* $@/${IFS} ahead of, or in place of, a flag word. */
-        { "find . $@ -true",               CMD_UNKNOWN },
-        { "sort ${IFS} F",                 CMD_UNKNOWN },
-        { "git log $@",                    CMD_UNKNOWN },
-        { "curl $@ http://x",              CMD_UNKNOWN },
-        { "sed 's/a/b/' $@",               CMD_UNKNOWN },
-        { "less $@ F",                     CMD_UNKNOWN },
-        { "uniq $@",                       CMD_UNKNOWN },
+        { "find . $@ -true",               CMD_SENSITIVE },
+        { "sort ${IFS} F",                 CMD_SENSITIVE },
+        { "git log $@",                    CMD_SENSITIVE },
+        { "curl $@ http://x",              CMD_SENSITIVE },
+        { "sed 's/a/b/' $@",               CMD_SENSITIVE },
+        { "less $@ F",                     CMD_SENSITIVE },
+        { "uniq $@",                       CMD_SENSITIVE },
         /* A plain, non-exempt variable in an ordinary operand position. */
-        { "sort $X F",                     CMD_UNKNOWN },
+        { "sort $X F",                     CMD_SENSITIVE },
     };
     if (check_min_level_linuxish(cases, sizeof cases / sizeof cases[0]))
         _tf_local_fail = 1;
@@ -3997,12 +3997,12 @@ int test_cmd_classify_expansion_floor_exempt_stays_read(void) {
 
 int test_cmd_classify_pidstat_dig_tree_flag_specs(void) {
     TEST_BEGIN();
-    static const ClassifyMinCase unknown_cases[] = {
-        { "pidstat -e sh -c x",   CMD_UNKNOWN },   /* -e starts and monitors a program */
-        { "dig -f F example.com", CMD_UNKNOWN },   /* -f reads a local file and sends it */
-        { "tree -R",              CMD_UNKNOWN },   /* not a reviewed-safe tree flag */
+    static const ClassifyMinCase sensitive_cases[] = {
+        { "pidstat -e sh -c x",   CMD_SENSITIVE },   /* -e starts and monitors a program */
+        { "dig -f F example.com", CMD_SENSITIVE },   /* -f reads a local file and sends it */
+        { "tree -R",              CMD_SENSITIVE },   /* not a reviewed-safe tree flag */
     };
-    if (check_min_level_linuxish(unknown_cases, sizeof unknown_cases / sizeof unknown_cases[0]))
+    if (check_min_level_linuxish(sensitive_cases, sizeof sensitive_cases / sizeof sensitive_cases[0]))
         _tf_local_fail = 1;
 
     /* Everyday forms of all three stay READ. */
@@ -4064,13 +4064,13 @@ int test_cmd_classify_device_floor_redirect_vyos_comware(void) {
 /* ---- Round 3: exec is no longer a pass-through wrapper ---- */
 
 /* "exec CMD" replaces the current shell process rather than running CMD
- * alongside it, so it is at least UNKNOWN, not whatever CMD alone would be
+ * alongside it, so it is at least SENSITIVE, not whatever CMD alone would be
  * ("exec ls" used to classify exactly like "ls": READ). */
 int test_cmd_classify_exec_not_pass_through_wrapper(void) {
     TEST_BEGIN();
     static const ClassifyMinCase cases[] = {
-        { "exec ls",      CMD_UNKNOWN },
-        { "exec -a x ls", CMD_UNKNOWN },
+        { "exec ls",      CMD_SENSITIVE },
+        { "exec -a x ls", CMD_SENSITIVE },
     };
     if (check_min_level_linuxish(cases, sizeof cases / sizeof cases[0]))
         _tf_local_fail = 1;
@@ -4167,7 +4167,7 @@ int test_cmd_classify_session_contradicted_device_examples(void) {
 int test_cmd_classify_session_not_contradicted_is_plain(void) {
     TEST_BEGIN();
     static const SessionCase cases[] = {
-        { CMD_PLATFORM_LINUX,     "reload",                       CMD_UNKNOWN },
+        { CMD_PLATFORM_LINUX,     "reload",                       CMD_SENSITIVE },
         { CMD_PLATFORM_JUNOS,     "file delete /var/tmp/old.tgz", CMD_CRITICAL },
         { CMD_PLATFORM_CISCO_IOS, "show version",                 CMD_READ },
     };
@@ -4179,7 +4179,7 @@ int test_cmd_classify_session_not_contradicted_is_plain(void) {
                   cmd_classify_mask(c->cmd, c->plat));
     }
     ASSERT_EQ((int)cmd_classify_session("reload", CMD_PLATFORM_LINUX, 0),
-              (int)CMD_UNKNOWN);
+              (int)CMD_SENSITIVE);
     ASSERT_EQ((int)cmd_classify_session("reload", CMD_PLATFORM_UNKNOWN, 1),
               (int)cmd_classify("reload", CMD_PLATFORM_UNKNOWN));
     ASSERT_EQ(cmd_classify_mask_session("ls; reload", CMD_PLATFORM_UNKNOWN, 1),
@@ -4265,12 +4265,12 @@ int test_classify_sh_c_body(void) {
     ASSERT_TRUE(classify_both("sh -c 'ls'", CMD_READ));
     ASSERT_TRUE(classify_both("sh -c 'ls -l /etc | wc -l'", CMD_READ));
     ASSERT_TRUE(classify_both("sh -c 'ls; touch x'", CMD_WRITE));
-    ASSERT_TRUE(classify_both("sh -c 'ls' a b", CMD_UNKNOWN));
-    ASSERT_TRUE(classify_both("sh script.sh", CMD_UNKNOWN));
-    ASSERT_TRUE(classify_both("sh -s", CMD_UNKNOWN));
-    ASSERT_TRUE(classify_both("sh -c", CMD_UNKNOWN));
-    ASSERT_TRUE(classify_both("sh -c ''", CMD_UNKNOWN));
-    ASSERT_TRUE(classify_both("sh -c 'echo \"unbalanced'", CMD_UNKNOWN));
+    ASSERT_TRUE(classify_both("sh -c 'ls' a b", CMD_SENSITIVE));
+    ASSERT_TRUE(classify_both("sh script.sh", CMD_SENSITIVE));
+    ASSERT_TRUE(classify_both("sh -s", CMD_SENSITIVE));
+    ASSERT_TRUE(classify_both("sh -c", CMD_SENSITIVE));
+    ASSERT_TRUE(classify_both("sh -c ''", CMD_SENSITIVE));
+    ASSERT_TRUE(classify_both("sh -c 'echo \"unbalanced'", CMD_SENSITIVE));
     /* The wrapper peels reach it too, and sudo keeps its floor. */
     ASSERT_TRUE(classify_both("env sh -c 'rm -rf /'", CMD_CRITICAL));
     ASSERT_TRUE(classify_both("timeout 5 sh -c 'rm -rf /'", CMD_CRITICAL));
@@ -4287,8 +4287,8 @@ int test_classify_eval_args(void) {
     const char *escaped_semi = "eval ls \\; touch x";
     ASSERT_TRUE(classify_both(escaped_semi, CMD_WRITE));
     ASSERT_TRUE(classify_both("eval rm -rf /", CMD_CRITICAL));
-    ASSERT_TRUE(classify_both("eval", CMD_UNKNOWN));
-    ASSERT_TRUE(classify_both("eval 'echo \"unbalanced'", CMD_UNKNOWN));
+    ASSERT_TRUE(classify_both("eval", CMD_SENSITIVE));
+    ASSERT_TRUE(classify_both("eval 'echo \"unbalanced'", CMD_SENSITIVE));
     TEST_END();
 }
 
@@ -4298,9 +4298,9 @@ int test_classify_watch(void) {
     ASSERT_TRUE(classify_both("watch -n 5 df -h", CMD_READ));
     ASSERT_TRUE(classify_both("watch -n5 df -h", CMD_READ));
     ASSERT_TRUE(classify_both("watch -d free -m", CMD_READ));
-    ASSERT_TRUE(classify_both("watch --bogus df", CMD_UNKNOWN));
-    ASSERT_TRUE(classify_both("watch", CMD_UNKNOWN));
-    ASSERT_TRUE(classify_both("watch -n 5", CMD_UNKNOWN));
+    ASSERT_TRUE(classify_both("watch --bogus df", CMD_SENSITIVE));
+    ASSERT_TRUE(classify_both("watch", CMD_SENSITIVE));
+    ASSERT_TRUE(classify_both("watch -n 5", CMD_SENSITIVE));
     ASSERT_TRUE(classify_both("watch touch x", CMD_WRITE));
     TEST_END();
 }
@@ -4334,25 +4334,26 @@ int test_classify_quoted_first_word(void) {
         ASSERT_TRUE(strstr(reason, "unrecognised command") == NULL);
         ASSERT_EQ((int)cmd_classify(cmds[i], CMD_PLATFORM_UNKNOWN), (int)CMD_CRITICAL);
     }
-    /* A quoted read command is the read command; a quoted unknown is unknown. */
+    /* A quoted read command is the read command; a quoted unrecognised one is
+     * unrecognised, so SENSITIVE. */
     ASSERT_TRUE(classify_both("'ls' -l", CMD_READ));
     ASSERT_TRUE(classify_both("\"cat\" /etc/hosts", CMD_READ));
-    ASSERT_TRUE(classify_both("'frobnicate' x", CMD_UNKNOWN));
+    ASSERT_TRUE(classify_both("'frobnicate' x", CMD_SENSITIVE));
     /* A path with backslashes and no quotes keeps its old reading. */
     ASSERT_TRUE(cmd_classify("C:\\Windows\\System32\\cmd.exe /c dir", CMD_PLATFORM_LINUX)
-                >= CMD_UNKNOWN);
+                >= CMD_SENSITIVE);
     TEST_END();
 }
 
 int test_classify_depth_limit_wrappers(void) {
     TEST_BEGIN();
     /* The limit is 4 inner command lines: four evals still resolve, a fifth
-     * is UNKNOWN. */
+     * is SENSITIVE. */
     ASSERT_TRUE(classify_both("eval ls", CMD_READ));
     ASSERT_TRUE(classify_both("eval eval eval eval ls", CMD_READ));
     ASSERT_TRUE(classify_both("eval eval eval eval touch x", CMD_WRITE));
-    ASSERT_TRUE(classify_both("eval eval eval eval eval ls", CMD_UNKNOWN));
-    ASSERT_TRUE(classify_both("eval eval eval eval eval touch x", CMD_UNKNOWN));
+    ASSERT_TRUE(classify_both("eval eval eval eval eval ls", CMD_SENSITIVE));
+    ASSERT_TRUE(classify_both("eval eval eval eval eval touch x", CMD_SENSITIVE));
     /* Nested sh -c with '\'' quoting: no crash, never READ at depth 5. */
     char cur[8192], nxt[8192];
     snprintf(cur, sizeof cur, "ls");
@@ -4367,8 +4368,8 @@ int test_classify_depth_limit_wrappers(void) {
         nxt[n] = '\0';
         memcpy(cur, nxt, n + 1);
     }
-    ASSERT_TRUE(cmd_classify(cur, CMD_PLATFORM_LINUX) >= CMD_UNKNOWN);
-    ASSERT_TRUE(cmd_classify(cur, CMD_PLATFORM_UNKNOWN) >= CMD_UNKNOWN);
+    ASSERT_TRUE(cmd_classify(cur, CMD_PLATFORM_LINUX) >= CMD_SENSITIVE);
+    ASSERT_TRUE(cmd_classify(cur, CMD_PLATFORM_UNKNOWN) >= CMD_SENSITIVE);
     /* Shallow nesting still resolves. */
     ASSERT_EQ((int)cmd_classify("sh -c \"sh -c 'ls'\"", CMD_PLATFORM_LINUX), (int)CMD_READ);
     ASSERT_EQ((int)cmd_classify("sh -c \"sh -c 'touch x'\"", CMD_PLATFORM_LINUX), (int)CMD_WRITE);
@@ -4377,7 +4378,7 @@ int test_classify_depth_limit_wrappers(void) {
 
 /* A word repeated thousands of times (AI-supplied text) must not recurse
  * without bound: sudo/env peels, with and without quotes, give up at a fixed
- * nesting and report at least UNKNOWN instead of overflowing the stack. */
+ * nesting and report at least SENSITIVE instead of overflowing the stack. */
 static int repeated_wrapper_is_bounded(const char *unit, size_t reps)
 {
     size_t ul = strlen(unit);
@@ -4385,8 +4386,8 @@ static int repeated_wrapper_is_bounded(const char *unit, size_t reps)
     if (!buf) return 0;
     for (size_t i = 0; i < reps; i++) memcpy(buf + i * ul, unit, ul);
     memcpy(buf + ul * reps, "ls", 3);
-    int ok = cmd_classify(buf, CMD_PLATFORM_LINUX) >= CMD_UNKNOWN &&
-             cmd_classify(buf, CMD_PLATFORM_UNKNOWN) >= CMD_UNKNOWN;
+    int ok = cmd_classify(buf, CMD_PLATFORM_LINUX) >= CMD_SENSITIVE &&
+             cmd_classify(buf, CMD_PLATFORM_UNKNOWN) >= CMD_SENSITIVE;
     free(buf);
     return ok;
 }
@@ -4415,7 +4416,7 @@ int test_classify_inner_mask_ored(void) {
     ASSERT_TRUE((m & CMD_MASK_OF(CMD_WRITE)) != 0);
     m = cmd_classify_mask("echo $(ls; frobnicate)", CMD_PLATFORM_LINUX);
     ASSERT_TRUE((m & CMD_MASK_OF(CMD_READ)) != 0);
-    ASSERT_TRUE((m & CMD_MASK_OF(CMD_UNKNOWN)) != 0);
+    ASSERT_TRUE((m & CMD_MASK_OF(CMD_SENSITIVE)) != 0);
     m = cmd_classify_mask("eval 'ls; touch x'", CMD_PLATFORM_UNKNOWN);
     ASSERT_TRUE((m & CMD_MASK_OF(CMD_READ)) != 0);
     ASSERT_TRUE((m & CMD_MASK_OF(CMD_WRITE)) != 0);
@@ -4686,13 +4687,13 @@ int test_secrets_under_every_ruleset(void) {
     TEST_END();
 }
 
-/* A command that exposes secrets is at least UNKNOWN, by every entry point;
+/* A command that exposes secrets is at least SENSITIVE, by every entry point;
  * a higher class stays. */
-int test_secrets_are_at_least_unknown(void) {
+int test_secrets_are_at_least_sensitive(void) {
     TEST_BEGIN();
-    ASSERT_EQ((int)cmd_classify("cat ~/.ssh/id_rsa", CMD_PLATFORM_LINUX), (int)CMD_UNKNOWN);
-    ASSERT_EQ((int)cmd_classify("printenv", CMD_PLATFORM_LINUX), (int)CMD_UNKNOWN);
-    ASSERT_EQ((int)cmd_classify("echo $GITHUB_TOKEN", CMD_PLATFORM_LINUX), (int)CMD_UNKNOWN);
+    ASSERT_EQ((int)cmd_classify("cat ~/.ssh/id_rsa", CMD_PLATFORM_LINUX), (int)CMD_SENSITIVE);
+    ASSERT_EQ((int)cmd_classify("printenv", CMD_PLATFORM_LINUX), (int)CMD_SENSITIVE);
+    ASSERT_EQ((int)cmd_classify("echo $GITHUB_TOKEN", CMD_PLATFORM_LINUX), (int)CMD_SENSITIVE);
     ASSERT_EQ((int)cmd_classify("cp ~/.ssh/id_rsa /tmp", CMD_PLATFORM_LINUX), (int)CMD_WRITE);
     ASSERT_EQ((int)cmd_classify("git config --list", CMD_PLATFORM_LINUX), (int)CMD_WRITE);
     ASSERT_EQ((int)cmd_classify("set", CMD_PLATFORM_UNKNOWN), (int)CMD_WRITE);
@@ -4701,20 +4702,20 @@ int test_secrets_are_at_least_unknown(void) {
               (int)cmd_classify("cat ~/.ssh/id_rsb", CMD_PLATFORM_CISCO_IOS));
     char why[128] = "";
     ASSERT_EQ((int)cmd_classify_ex("cat ~/.ssh/id_rsa", CMD_PLATFORM_LINUX, why, sizeof why),
-              (int)CMD_UNKNOWN);
+              (int)CMD_SENSITIVE);
     ASSERT_STR_EQ(why, "reads credentials");
     ASSERT_EQ((int)cmd_classify_session("cat ~/.ssh/id_rsa", CMD_PLATFORM_LINUX, 0),
-              (int)CMD_UNKNOWN);
+              (int)CMD_SENSITIVE);
     /* What one call found is not left over for the next. */
     ASSERT_EQ((int)cmd_classify("cat notes.txt", CMD_PLATFORM_LINUX), (int)CMD_READ);
 
-    /* UNKNOWN takes the place of READ in the mask; the other bits stay. */
+    /* SENSITIVE takes the place of READ in the mask; the other bits stay. */
     ASSERT_EQ(cmd_classify_mask("cat ~/.ssh/id_rsa", CMD_PLATFORM_LINUX),
-              CMD_MASK_OF(CMD_UNKNOWN) | CMD_MASK_SECRETS);
+              CMD_MASK_OF(CMD_SENSITIVE) | CMD_MASK_SECRETS);
     ASSERT_EQ(cmd_classify_mask_session_ex("ls; cat ~/.ssh/id_rsa", CMD_PLATFORM_LINUX, 0, NULL, 0),
-              CMD_MASK_OF(CMD_UNKNOWN) | CMD_MASK_SECRETS);
+              CMD_MASK_OF(CMD_SENSITIVE) | CMD_MASK_SECRETS);
     ASSERT_EQ(cmd_classify_mask("cat .env | tee x", CMD_PLATFORM_LINUX),
-              CMD_MASK_OF(CMD_UNKNOWN) | CMD_MASK_OF(CMD_WRITE) | CMD_MASK_SECRETS);
+              CMD_MASK_OF(CMD_SENSITIVE) | CMD_MASK_OF(CMD_WRITE) | CMD_MASK_SECRETS);
     ASSERT_EQ(cmd_classify_mask_session("show running-config", CMD_PLATFORM_CISCO_IOS, 1) &
               CMD_MASK_OF(CMD_READ), 0u);
     /* the two bits lie outside the classes */
@@ -4787,14 +4788,14 @@ int test_classify_open_quote_first_word_overrun(void) {
         "$&<&declare -p\"", "x;\"cat", "a&'b", "$&<&\"declare -p", NULL
     };
     for (int i = 0; cmds[i]; i++) {
-        /* An open-quote junk line is never READ: it classifies UNKNOWN (the
+        /* An open-quote junk line is never READ: it classifies SENSITIVE (the
          * values were read off the actual output, not assumed). */
-        ASSERT_EQ((int)cmd_classify(cmds[i], CMD_PLATFORM_LINUX), (int)CMD_UNKNOWN);
-        ASSERT_EQ((int)cmd_classify(cmds[i], CMD_PLATFORM_UNKNOWN), (int)CMD_UNKNOWN);
+        ASSERT_EQ((int)cmd_classify(cmds[i], CMD_PLATFORM_LINUX), (int)CMD_SENSITIVE);
+        ASSERT_EQ((int)cmd_classify(cmds[i], CMD_PLATFORM_UNKNOWN), (int)CMD_SENSITIVE);
         ASSERT_TRUE((cmd_classify_mask(cmds[i], CMD_PLATFORM_LINUX) &
-                     CMD_MASK_OF(CMD_UNKNOWN)) != 0u);
+                     CMD_MASK_OF(CMD_SENSITIVE)) != 0u);
         ASSERT_TRUE((cmd_classify_mask(cmds[i], CMD_PLATFORM_UNKNOWN) &
-                     CMD_MASK_OF(CMD_UNKNOWN)) != 0u);
+                     CMD_MASK_OF(CMD_SENSITIVE)) != 0u);
     }
     TEST_END();
 }
@@ -4855,23 +4856,23 @@ int test_ios_debug(void) {
     ASSERT_TRUE(cls_is("no debug all", CMD_PLATFORM_CISCO_IOS, CMD_WRITE));
     ASSERT_TRUE(cls_is("show debugging", CMD_PLATFORM_CISCO_IOS, CMD_READ));
     /* The unresolved (auto) ruleset does not gain the debug rule. */
-    ASSERT_TRUE(cls_is("debug all", CMD_PLATFORM_UNKNOWN, CMD_UNKNOWN));
+    ASSERT_TRUE(cls_is("debug all", CMD_PLATFORM_UNKNOWN, CMD_SENSITIVE));
     TEST_END();
 }
 
 int test_ios_do(void) {
     TEST_BEGIN();
     ASSERT_TRUE(cls_is("do debug all", CMD_PLATFORM_CISCO_IOS, CMD_CRITICAL));
-    ASSERT_TRUE(cls_is("do show run", CMD_PLATFORM_CISCO_IOS, CMD_UNKNOWN));
+    ASSERT_TRUE(cls_is("do show run", CMD_PLATFORM_CISCO_IOS, CMD_SENSITIVE));
     ASSERT_TRUE(cls_is("do reload", CMD_PLATFORM_CISCO_IOS, CMD_CRITICAL));
     ASSERT_TRUE(cls_is("do write erase", CMD_PLATFORM_CISCO_IOS, CMD_CRITICAL));
     ASSERT_TRUE(cls_is("do conf t", CMD_PLATFORM_CISCO_IOS, CMD_WRITE));
     ASSERT_TRUE(cls_is("do do reload", CMD_PLATFORM_CISCO_IOS, CMD_CRITICAL));
-    ASSERT_TRUE(cls_is("do", CMD_PLATFORM_CISCO_IOS, CMD_UNKNOWN));
-    ASSERT_TRUE(cls_is("do do", CMD_PLATFORM_CISCO_IOS, CMD_UNKNOWN));
+    ASSERT_TRUE(cls_is("do", CMD_PLATFORM_CISCO_IOS, CMD_SENSITIVE));
+    ASSERT_TRUE(cls_is("do do", CMD_PLATFORM_CISCO_IOS, CMD_SENSITIVE));
     /* Only the IOS family reads "do"; a Linux or auto session does not. */
-    ASSERT_TRUE(cls_is("do show run", CMD_PLATFORM_LINUX, CMD_UNKNOWN));
-    ASSERT_TRUE(cls_is("do show run", CMD_PLATFORM_UNKNOWN, CMD_UNKNOWN));
+    ASSERT_TRUE(cls_is("do show run", CMD_PLATFORM_LINUX, CMD_SENSITIVE));
+    ASSERT_TRUE(cls_is("do show run", CMD_PLATFORM_UNKNOWN, CMD_SENSITIVE));
     /* A very long chain of "do" stays bounded and keeps the worst class. */
     {
         char *chain = (char *)malloc(60000);
@@ -4991,7 +4992,7 @@ int test_nxos_asa_do_own_tables(void) {
         ASSERT_NOT_NULL(strstr(why, "install"));
     }
     /* The own-table rule applies to the platform it belongs to only. */
-    ASSERT_TRUE(cls_is("do install all", CMD_PLATFORM_LINUX, CMD_UNKNOWN));
+    ASSERT_TRUE(cls_is("do install all", CMD_PLATFORM_LINUX, CMD_SENSITIVE));
     TEST_END();
 }
 
@@ -5122,16 +5123,16 @@ int test_crontab(void) {
             "crontab -i -l", NULL
         };
         for (int i = 0; rd[i]; i++)
-            ASSERT_TRUE(cls_is(rd[i], pl, CMD_UNKNOWN));
+            ASSERT_TRUE(cls_is(rd[i], pl, CMD_SENSITIVE));
     }
-    /* -l is a read that exposes secrets: UNKNOWN, with the bit and its phrase. */
+    /* -l is a read that exposes secrets: SENSITIVE, with the bit and its phrase. */
     {
         char r[CMD_REASON_MAX];
         r[0] = '\0';
         unsigned m = cmd_classify_mask_session_ex("crontab -l", CMD_PLATFORM_LINUX, 0, r, sizeof r);
         ASSERT_TRUE((m & CMD_MASK_SECRETS) != 0);
         ASSERT_STR_EQ(r, "reads the crontab");
-        ASSERT_EQ(m, CMD_MASK_OF(CMD_UNKNOWN) | CMD_MASK_SECRETS);
+        ASSERT_EQ(m, CMD_MASK_OF(CMD_SENSITIVE) | CMD_MASK_SECRETS);
     }
     /* Redirecting the listing is a write, and sudo never lowers it below WRITE. */
     ASSERT_TRUE(cls_is("crontab -l > mine.txt", CMD_PLATFORM_LINUX, CMD_WRITE));
@@ -5205,7 +5206,7 @@ int test_db_cli_not_provably_read_only_is_write(void) {
     TEST_END();
 }
 
-int test_db_cli_sessions_without_a_statement_are_unknown(void) {
+int test_db_cli_sessions_without_a_statement_are_sensitive(void) {
     TEST_BEGIN();
     static const char *const bare[] = {
         "mysql", "mysql -u root -p", "mysql -h db prod", "psql", "psql -h db app",
@@ -5213,8 +5214,8 @@ int test_db_cli_sessions_without_a_statement_are_unknown(void) {
         NULL
     };
     for (int i = 0; bare[i]; i++) {
-        ASSERT_TRUE(lvl_is(bare[i], CMD_PLATFORM_LINUX, CMD_UNKNOWN));
-        ASSERT_TRUE(lvl_is(bare[i], CMD_PLATFORM_UNKNOWN, CMD_UNKNOWN));
+        ASSERT_TRUE(lvl_is(bare[i], CMD_PLATFORM_LINUX, CMD_SENSITIVE));
+        ASSERT_TRUE(lvl_is(bare[i], CMD_PLATFORM_UNKNOWN, CMD_SENSITIVE));
     }
     TEST_END();
 }
@@ -5277,9 +5278,9 @@ int test_network_reads_carry_no_marker(void) {
     ASSERT_TRUE(sens_is("type \\\\evil\\share\\x", CMD_PLATFORM_CISCO_IOS, "opens a network share: evil"));
     ASSERT_TRUE(sens_is("cat //evil/share/x", CMD_PLATFORM_LINUX, "opens a network share: evil"));
     ASSERT_TRUE(sens_is("ls //evil/share", CMD_PLATFORM_LINUX, NULL));
-    /* The network alone lifts nothing; a UNC path is at least UNKNOWN. */
+    /* The network alone lifts nothing; a UNC path is at least SENSITIVE. */
     ASSERT_TRUE(lvl_is("ping -c1 abc.evil.example", CMD_PLATFORM_LINUX, CMD_READ));
-    ASSERT_TRUE(lvl_is("cat //evil/share/x", CMD_PLATFORM_LINUX, CMD_UNKNOWN));
+    ASSERT_TRUE(lvl_is("cat //evil/share/x", CMD_PLATFORM_LINUX, CMD_SENSITIVE));
     TEST_END();
 }
 
@@ -5301,7 +5302,7 @@ int test_unc_marker_reason_and_policy(void) {
     all.allowed = (int)CMD_CRITICAL;
     all.unattended = (int)CMD_CRITICAL;
     ASSERT_EQ(cmd_policy_runs_unattended(all, m), 0);
-    ASSERT_EQ(m, CMD_MASK_OF(CMD_UNKNOWN) | CMD_MASK_SECRETS | CMD_MASK_ASKS);
+    ASSERT_EQ(m, CMD_MASK_OF(CMD_SENSITIVE) | CMD_MASK_SECRETS | CMD_MASK_ASKS);
     TEST_END();
 }
 

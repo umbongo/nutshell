@@ -387,10 +387,10 @@ static const SettingsHelp k_help[SH_COUNT] = {
       "Allowed:",
       NULL,
       "Allowed:\n\nThe highest level of command a new AI session may run: "
-      "Read, Unknown, Write or Critical. Commands above it are blocked "
+      "Read, Sensitive, Write or Critical. Commands above it are blocked "
       "and shown as held; commands at or below it ask you first, unless "
-      "Auto-approve is on. A command that shows secrets, such as cat .env, "
-      "is at least Unknown. This is only where a new session starts: the "
+      "Auto-approve is on. Sensitive covers commands that expose secrets, "
+      "such as cat .env, and commands Nutshell cannot identify. This is only where a new session starts: the "
       "AI panel's status line changes it for one session. It never holds "
       "a change the assistant makes to Nutshell's settings.\nDefault: Read.",
       "Read",
@@ -401,11 +401,11 @@ static const SettingsHelp k_help[SH_COUNT] = {
       "Auto-approve by default\n\nStarts new AI sessions with Auto-approve "
       "on, so commands up to the Allowed level run without asking. With "
       "Allowed at Critical, Save asks you to confirm. With Allowed at "
-      "Unknown or above, commands that read passwords and keys run too, and "
+      "Sensitive or above, commands that read passwords and keys run too, and "
       "what they print goes to your AI provider; their rows say \"Exposes "
       "secrets\". Opening a Windows network share always asks. Even when it is "
       "on, a background tab always asks, and after 3 automatic rounds in "
-      "a row the next batch waits for you. With Allowed at Unknown or "
+      "a row the next batch waits for you. With Allowed at Sensitive or "
       "above it also lets some settings changes run without a card, up to the "
       "Automatic tool rounds limit.\nDefault: off.",
       "off",

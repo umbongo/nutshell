@@ -416,13 +416,13 @@ static size_t clv_think_shown_len(const char *tt, ThinkMode mode)
 /* ── Safety tag colour ──────────────────────────────────────────────── */
 
 /* Safety tag chip colours, from ns_tokens() per the design spec's table:
- * READ -> text_dim, UNKNOWN -> info ("needs attention, not yet alarming"),
+ * READ -> text_dim, SENSITIVE -> info ("needs attention, not yet alarming"),
  * WRITE -> warning, CRITICAL -> danger. */
 void chatlv_safety_tag_colors(CmdSafetyLevel level, COLORREF *bg, COLORREF *fg)
 {
     const ThemeTokens *tok = ns_tokens();
     switch (level) {
-    case CMD_UNKNOWN:
+    case CMD_SENSITIVE:
         *bg = RGB_FROM_THEME(tok->info.base);
         *fg = RGB_FROM_THEME(tok->info.label);
         break;
@@ -444,10 +444,10 @@ void chatlv_safety_tag_colors(CmdSafetyLevel level, COLORREF *bg, COLORREF *fg)
 const char *chatlv_safety_tag_text(CmdSafetyLevel level)
 {
     switch (level) {
-    case CMD_UNKNOWN:  return "UNKNOWN";
-    case CMD_WRITE:    return "WRITE";
-    case CMD_CRITICAL: return "CRITICAL";
-    default:           return "READ";
+    case CMD_SENSITIVE: return "SENSITIVE";
+    case CMD_WRITE:     return "WRITE";
+    case CMD_CRITICAL:  return "CRITICAL";
+    default:            return "READ";
     }
 }
 

@@ -525,7 +525,7 @@ static const LongOpt tree_longs[] = {
     { NULL, 0 }
 };
 /* "R" removed from the allowed no-value flags (round-3 review): it was
- * never a reviewed-safe tree option and now falls through to the UNKNOWN
+ * never a reviewed-safe tree option and now falls through to the SENSITIVE
  * default like any other unlisted flag. */
 static const FlagSpec tree_spec = {
     "adlfxqNQpugshDFvtcUriASnCXJ", "LPIHT", NULL, "o", 0, tree_longs, NULL, 0
@@ -735,7 +735,7 @@ const FlagSpec route_spec = {
 
 /* pidstat: "-e program args" starts and monitors a program of its own --
  * left off the allow-list entirely (not in short_noval/short_val/
- * short_optval), so it falls through to flag_word()'s UNKNOWN default like
+ * short_optval), so it falls through to flag_word()'s SENSITIVE default like
  * any other unrecognised flag. */
 static const LongOpt pidstat_longs[] = {
     { "--human", LV_NONE }, { "--dec", LV_REQ },
@@ -746,7 +746,7 @@ static const FlagSpec pidstat_spec = {
 };
 
 /* dig: "-f file" batch-reads a list of lookups from a local file and sends
- * each as a query -- left off the allow-list (UNKNOWN, not WRITE: dig
+ * each as a query -- left off the allow-list (SENSITIVE, not WRITE: dig
  * itself never writes the file, it only reads and transmits it). */
 static const FlagSpec dig_spec = {
     "46hmv", "bckpqtxy", NULL, NULL, 0, NULL, NULL, 0
@@ -754,7 +754,7 @@ static const FlagSpec dig_spec = {
 
 /* git log / show / diff: revision and diff options. git accepts any
  * unambiguous abbreviation of a long option, so an abbreviation of
- * --output is WRITE and any other abbreviation is UNKNOWN. Values of the
+ * --output is WRITE and any other abbreviation is SENSITIVE. Values of the
  * value-taking long options are only taken as "--name=value": a separate
  * word after them is still checked. --ext-diff (runs an external diff
  * program) is not listed. */

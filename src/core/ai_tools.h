@@ -25,7 +25,7 @@
 
 typedef enum {
     TOOL_SAFE,
-    TOOL_UNKNOWN,
+    TOOL_SENSITIVE,   /* the level CMD_SENSITIVE; not "a tool nobody knows" */
     TOOL_WRITE,
     TOOL_CRITICAL
 } ToolSafety;

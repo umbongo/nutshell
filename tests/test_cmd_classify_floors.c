@@ -105,10 +105,10 @@ int test_cmd_classify_device_read_keeps_the_floors(void) {
         { CMD_PLATFORM_VYOS, "show interfaces | match eth > /etc/x", CMD_WRITE },
         { CMD_PLATFORM_VYOS, "show interfaces | match eth >/etc/x", CMD_WRITE },
         { CMD_PLATFORM_HP_COMWARE, "display interface | include up > flash:/x", CMD_WRITE },
-        { CMD_PLATFORM_MIKROTIK, "sudo show system info", CMD_UNKNOWN },
-        { CMD_PLATFORM_MIKROTIK, "doas cat info", CMD_UNKNOWN },
-        { CMD_PLATFORM_MIKROTIK, "env A=b cat info", CMD_UNKNOWN },
-        { CMD_PLATFORM_MIKROTIK, "A=b cat info", CMD_UNKNOWN },
+        { CMD_PLATFORM_MIKROTIK, "sudo show system info", CMD_SENSITIVE },
+        { CMD_PLATFORM_MIKROTIK, "doas cat info", CMD_SENSITIVE },
+        { CMD_PLATFORM_MIKROTIK, "env A=b cat info", CMD_SENSITIVE },
+        { CMD_PLATFORM_MIKROTIK, "A=b cat info", CMD_SENSITIVE },
     };
     for (size_t i = 0; i < sizeof rows / sizeof rows[0]; i++) {
         CmdSafetyLevel got = cmd_classify(rows[i].cmd, rows[i].p);

@@ -2394,10 +2394,10 @@ static int callout_config(int width, int dpi, int held, long *lead_ink,
     chat_msg_list_init(&list);
     chat_msg_append(&list, CHAT_ITEM_USER, "ask");
     ChatMsgItem *card = chat_msg_append(&list, CHAT_ITEM_COMMAND, "");
-    chat_msg_set_command(card, "cat /etc/shadow", CMD_UNKNOWN, held);
+    chat_msg_set_command(card, "cat /etc/shadow", CMD_SENSITIVE, held);
     chat_msg_set_batch(card, 1);
     ChatMsgItem *done = chat_msg_append(&list, CHAT_ITEM_COMMAND, "");
-    chat_msg_set_command(done, "cat ~/.ssh/id_rsa", CMD_UNKNOWN, 0);
+    chat_msg_set_command(done, "cat ~/.ssh/id_rsa", CMD_SENSITIVE, 0);
     chat_msg_set_batch(done, 2);
     done->u.cmd.approved = 1;
     done->u.cmd.settled = 1;
@@ -2900,6 +2900,51 @@ int test_clv_settings_multirow_card_has_no_tick_boxes(void)
     view_close(&tv);
     chat_msg_list_clear(&list);
     cmd_batch_set_free(&set);
+    TEST_END();
+}
+
+/* The risk tag is a fixed width in the card (ns_layout.c): every level's word
+ * fits it, clear of the pill's ends, in the panel's own small font (Segoe UI
+ * 8 pt bold, ai_chat.c) at every DPI and in the narrowest card the tag still
+ * has room in. */
+int test_chat_select_win_risk_tag_words_fit(void)
+{
+    TEST_BEGIN();
+    static const int dpis[] = { 96, 120, 144, 168, 192, 240, 288 };
+    static const int cards[] = { 600, 320, 200, 140 };
+    HDC screen = GetDC(NULL);
+    HDC dc = CreateCompatibleDC(screen);
+    ReleaseDC(NULL, screen);
+    int have_face = 0;
+    for (size_t d = 0; d < sizeof dpis / sizeof dpis[0]; d++) {
+        const int dpi = dpis[d];
+        HFONT f = make_font(8, dpi, FW_BOLD, "Segoe UI");
+        HGDIOBJ old = SelectObject(dc, f);
+        char face[64] = "";
+        GetTextFaceA(dc, (int)sizeof face, face);
+        if (strcmp(face, "Segoe UI") == 0) have_face = 1;
+        for (size_t c = 0; have_face && c < sizeof cards / sizeof cards[0]; c++) {
+            NsRect r = { 0, 0, ns_scale(cards[c], dpi), 800 };
+            int widths[1] = { 5000 };
+            ApprovalCardLayout l;
+            approval_card_layout(r, 1, widths, NULL, NULL, ns_scale(16, dpi), dpi, &l);
+            for (int k = CMD_READ; k <= CMD_CRITICAL; k++) {
+                const char *word = chatlv_safety_tag_text((CmdSafetyLevel)k);
+                SIZE sz = { 0, 0 };
+                GetTextExtentPoint32A(dc, word, (int)strlen(word), &sz);
+                int room = l.rows[0].tag.w - 2 * ns_scale(SP_XS, dpi);
+                if (sz.cx > room)
+                    printf("  %s is %ld px in a tag with room for %d (%d dpi)\n",
+                           word, (long)sz.cx, room, dpi);
+                ASSERT_TRUE(sz.cx <= room);
+            }
+        }
+        SelectObject(dc, old);
+        DeleteObject(f);
+    }
+    DeleteDC(dc);
+    if (!have_face) TEST_SKIP("no Segoe UI here");
+    ASSERT_STR_EQ(chatlv_safety_tag_text(CMD_SENSITIVE), "SENSITIVE");
     TEST_END();
 }
 

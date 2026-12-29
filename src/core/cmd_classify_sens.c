@@ -12,13 +12,13 @@
 
 /* ----- Secret reads -----
  * A command recognised as reading credentials, secrets, the environment or
- * shell history carries CMD_MASK_SECRETS and is at least UNKNOWN (the floor
+ * shell history carries CMD_MASK_SECRETS and is at least SENSITIVE (the floor
  * is classify_mask_top()'s; spec decision 9, as changed on 2026-12-29). Best effort: a read these rules do not name is not flagged.
  *
  * Two kinds of rule, kept apart on purpose:
  *  - Path and variable rules (sens_scan_text) read the raw text of every
  *    segment under EVERY platform ruleset, so a wrongly detected platform, a
- *    device ruleset that rates the line UNKNOWN early, or a contradicted
+ *    device ruleset that rates the line SENSITIVE early, or a contradicted
  *    session cannot hide them. The text is scanned lexically, quote- and
  *    escape-insensitive, so what sits inside quotes, $(...) and `...`, a
  *    `sh -c` body or an xargs line is seen without relying on the

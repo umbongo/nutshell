@@ -15,11 +15,11 @@ static const NetRule cx_rules[] = {
     { "show checkpoint {list|summary|post-configuration} ...", CMD_READ, 0, NULL },
 
     /* Read, but what they print holds passwords, keys or hashes */
-    { "SHow {RUnning-config|STARtup-config|TECh} ...", CMD_UNKNOWN,
+    { "SHow {RUnning-config|STARtup-config|TECh} ...", CMD_SENSITIVE,
       NR_SECRETS, "reads stored secrets" },
-    { "SHow CHeckpoint * ...", CMD_UNKNOWN,
+    { "SHow CHeckpoint * ...", CMD_SENSITIVE,
       NR_SECRETS, "reads stored secrets" },
-    { "SHow SNmp COMmunity ...", CMD_UNKNOWN,
+    { "SHow SNmp COMmunity ...", CMD_SENSITIVE,
       NR_SECRETS, "reads stored secrets" },
 
     /* Critical */
@@ -69,8 +69,8 @@ static const NetRule aos_rules[] = {
 
     /* Read, but what they print holds passwords, keys or hashes */
     { "SHow {RUnning-config|STARtup-config|CONFiguration|TECh-support} ...",
-      CMD_UNKNOWN, NR_SECRETS, "reads stored secrets" },
-    { "SHow {MGmt-user|local-userdb*} ...", CMD_UNKNOWN,
+      CMD_SENSITIVE, NR_SECRETS, "reads stored secrets" },
+    { "SHow {MGmt-user|local-userdb*} ...", CMD_SENSITIVE,
       NR_SECRETS, "reads stored secrets" },
 
     /* Critical */
@@ -128,7 +128,7 @@ static const NetRule procurve_rules[] = {
 
     /* Read, but what they print holds passwords, keys or hashes */
     { "SHow {RUnning-config|STARtup-config|CONFiguration|TECh|SNmp-server} ...",
-      CMD_UNKNOWN, NR_SECRETS, "reads stored secrets" },
+      CMD_SENSITIVE, NR_SECRETS, "reads stored secrets" },
 
     /* Critical */
     { "{reload|boot|factory-reset} ...", CMD_CRITICAL, 0,

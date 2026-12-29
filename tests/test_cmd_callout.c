@@ -57,8 +57,8 @@ int test_cmd_callout_on_every_row_state(void) {
     TEST_BEGIN();
     static const struct { CmdSafetyLevel allowed; int unattended; int st; } k[] = {
         { CMD_READ,    0, APPROVE_BLOCKED },
-        { CMD_UNKNOWN, 0, APPROVE_PENDING },
-        { CMD_UNKNOWN, 1, APPROVE_APPROVED },
+        { CMD_SENSITIVE, 0, APPROVE_PENDING },
+        { CMD_SENSITIVE, 1, APPROVE_APPROVED },
     };
     for (int i = 0; i < 3; i++) {
         CmdBatchSet bs;

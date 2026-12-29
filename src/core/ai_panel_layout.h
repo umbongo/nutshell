@@ -66,7 +66,7 @@ int ai_composer_first_line(int first, int total, int visible);
  * and the Auto-approve button at the right edge. The caller measures both
  * label sets; this picks one of five tiers as the row narrows:
  *   1 full labels, meter bar and text   2 full labels, meter text only
- *   3 full labels, no meter             4 compact labels R U W C / "Auto"
+ *   3 full labels, no meter             4 compact labels R S W C / "Auto"
  *   5 compact, and the pill clipped at the button's left edge - SP_XS.
  * With sm = SP_SM, md = SP_MD, xs = SP_XS, bar = 60 px, lead = sm
  * (the strip's inset), bf/bc = button text + 2*sm + SZ_LED + xs
@@ -76,7 +76,7 @@ int ai_composer_first_line(int first, int total, int visible);
  * (text 0) skips 1 and 2. */
 typedef struct {
     int policy_full_w;     /* ns_policy_width() over the full labels */
-    int policy_compact_w;  /* ns_policy_width() over "R" "U" "W" "C" */
+    int policy_compact_w;  /* ns_policy_width() over "R" "S" "W" "C" */
     int auto_full_w;       /* text width of "Auto-approve" */
     int auto_compact_w;    /* text width of "Auto" */
     int meter_text_w;      /* text width of "used / limit"; 0 = no meter */

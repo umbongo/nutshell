@@ -56,8 +56,8 @@ typedef enum {
  * tool-round cap reached), which means nothing runs unattended.
  *
  *   TOOL_SAFE      RUN at every policy, attended or not.
- *   TOOL_UNKNOWN   RUN only when not attended and Auto-approve is on at
- *                  Unknown or above; otherwise ASK. The ceiling never holds
+ *   TOOL_SENSITIVE RUN only when not attended and Auto-approve is on at
+ *                  Sensitive or above; otherwise ASK. The ceiling never holds
  *                  a tool.
  *   TOOL_WRITE, TOOL_CRITICAL and any out-of-range value: ASK, always. */
 ToolGate tool_gate_decide(ToolSafety safety, CmdPolicy p, int attended);

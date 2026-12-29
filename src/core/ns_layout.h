@@ -91,7 +91,7 @@ enum {
                          * never produced since the rail went. */
 };
 
-/* Stops on the status line's AI policy control: Read / Unknown / Write /
+/* Stops on the status line's AI policy control: Read / Sensitive / Write /
  * Critical, one cell per CmdSafetyLevel. See cmd_policy.h and
  * docs/superpowers/specs/2026-09-11-status-policy-control-design.md
  * section 4 ("The control"). */

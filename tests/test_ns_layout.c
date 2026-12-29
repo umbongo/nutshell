@@ -510,6 +510,35 @@ int test_approval_card_layout_narrow_card_keeps_text_width(void)
     TEST_END();
 }
 
+/* The risk tag keeps its full width in a card of any width that has room for
+ * it, stays inside the card and never lies over the command or the tick box;
+ * the command's box is what shrinks. */
+int test_approval_card_layout_tag_is_never_cut(void)
+{
+    TEST_BEGIN();
+    static const int dpis[] = { 96, 120, 144, 192 };
+    for (size_t d = 0; d < sizeof(dpis) / sizeof(dpis[0]); d++) {
+        const int dpi = dpis[d];
+        int widths[2] = { 900, 20 }, full = 0;
+        for (int base = 700; base >= 120; base -= 5) {
+            NsRect r = { 0, 0, ns_scale(base, dpi), 800 };
+            ApprovalCardLayout l;
+            approval_card_layout(r, 2, widths, NULL, NULL, ns_scale(16, dpi), dpi, &l);
+            for (int i = 0; i < 2; i++) {
+                const ApprovalRowLayout *row = &l.rows[i];
+                if (!full) full = row->tag.w;
+                ASSERT_EQ(row->tag.w, full);
+                ASSERT_TRUE(row->tag.x >= 0 && row->tag.x + row->tag.w <= r.w);
+                ASSERT_TRUE(!rects_overlap(row->checkbox, row->tag));
+                ASSERT_TRUE(row->text.w == 0 || !rects_overlap(row->text, row->tag));
+                if (base >= 200) ASSERT_TRUE(row->text.w >= ns_scale(SP_XL, dpi));
+            }
+        }
+        ASSERT_TRUE(full > 0);
+    }
+    TEST_END();
+}
+
 int test_approval_row_height_matches_layout(void)
 {
     TEST_BEGIN();

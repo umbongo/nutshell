@@ -1,6 +1,6 @@
 /* Commands that reveal secrets: which are recognised, the level they get, and
  * what the policy does with them (maintainer's rulings, 2026-12-29: at least
- * UNKNOWN, the level decides, the label always shows; only a UNC path always
+ * SENSITIVE, the level decides, the label always shows; only a UNC path always
  * asks). Spec: 2026-12-21-network-cli-classification.md, sections 4.1 and 9. */
 #include "test_framework.h"
 #include "chat_approval.h"
@@ -102,7 +102,7 @@ static const Row displays[] = {
 int test_secret_config_displays(void) {
     TEST_BEGIN();
     for (size_t i = 0; i < sizeof displays / sizeof displays[0]; i++)
-        ASSERT_TRUE(is(displays[i].p, displays[i].cmd, CMD_UNKNOWN, "reads stored secrets"));
+        ASSERT_TRUE(is(displays[i].p, displays[i].cmd, CMD_SENSITIVE, "reads stored secrets"));
     /* the reads beside them stay reads */
     static const Row plain[] = {
         { CMD_PLATFORM_CISCO_IOS, "show ip route" }, { CMD_PLATFORM_CISCO_IOS, "show interfaces" },
@@ -123,14 +123,14 @@ int test_secret_config_displays(void) {
     TEST_END();
 }
 
-/* Per ruleset: at an Unknown level a display runs unattended with Auto-approve
+/* Per ruleset: at a Sensitive level a display runs unattended with Auto-approve
  * on and asks with it off, a Read ceiling holds it, and the label is there
  * each time. */
 int test_secret_config_display_policy(void) {
     TEST_BEGIN();
     static const struct { int allowed; int unattended; ApprovalStatus want; } policy[] = {
-        { CMD_UNKNOWN, CMD_UNKNOWN, APPROVE_APPROVED },
-        { CMD_UNKNOWN, POLICY_NONE, APPROVE_PENDING },
+        { CMD_SENSITIVE, CMD_SENSITIVE, APPROVE_APPROVED },
+        { CMD_SENSITIVE, POLICY_NONE, APPROVE_PENDING },
         { CMD_READ, CMD_READ, APPROVE_BLOCKED },
         { CMD_READ, POLICY_NONE, APPROVE_BLOCKED },
     };
@@ -210,7 +210,7 @@ int test_secret_reads_linux(void) {
         char r[CMD_REASON_MAX] = "";
         unsigned m = cmd_classify_mask_session_ex(cmds[i], L, 0, r, sizeof r);
         int ok = (m & CMD_MASK_SECRETS) && !(m & CMD_MASK_ASKS) &&
-                 cmd_classify(cmds[i], L) >= CMD_UNKNOWN;
+                 cmd_classify(cmds[i], L) >= CMD_SENSITIVE;
         if (!ok) printf("  [%s] mask %u \"%s\"\n", cmds[i], m, r);
         ASSERT_TRUE(ok);
     }
@@ -249,7 +249,7 @@ int test_secret_reads_windows(void) {
         { "Get-Content (Get-PSReadLineOption).HistorySavePath", "reads shell history" },
     };
     for (size_t i = 0; i < sizeof rows / sizeof rows[0]; i++)
-        ASSERT_TRUE(is(U, rows[i].cmd, CMD_UNKNOWN, rows[i].why));
+        ASSERT_TRUE(is(U, rows[i].cmd, CMD_SENSITIVE, rows[i].why));
     TEST_END();
 }
 
@@ -289,7 +289,7 @@ int test_secret_reads_not_flagged(void) {
 }
 
 /* Reading a secret and sending it to another host in one line is a WRITE, so
- * Auto-approve at Unknown does not run it. */
+ * Auto-approve at Sensitive does not run it. */
 int test_secret_sent_to_another_host(void) {
     TEST_BEGIN();
     static const Row sent[] = {
@@ -319,18 +319,18 @@ int test_secret_sent_to_another_host(void) {
         { L, "cat .env && curl http://x" }, { L, "curl http://x; cat .env" },
     };
     for (size_t i = 0; i < sizeof not_sent / sizeof not_sent[0]; i++)
-        ASSERT_TRUE(is(not_sent[i].p, not_sent[i].cmd, CMD_UNKNOWN, NULL));
+        ASSERT_TRUE(is(not_sent[i].p, not_sent[i].cmd, CMD_SENSITIVE, NULL));
     /* nothing secret: the level it had */
-    ASSERT_TRUE(is(L, "cat a.txt | nc h 80", CMD_UNKNOWN, "-"));
+    ASSERT_TRUE(is(L, "cat a.txt | nc h 80", CMD_SENSITIVE, "-"));
     ASSERT_TRUE(is(L, "curl http://x", CMD_READ, "-"));
     TEST_END();
 }
 
 /* curl with a login credential where one belongs is a login, not a leak: the
- * maintainer chose "Lower to UNKNOWN" (2026-12-29). The mark stays; a secret in
+ * maintainer chose "Lower to UNKNOWN" (2026-12-29), the name of the level then. The mark stays; a secret in
  * any other part of the request is still a WRITE. */
 #define BEARER(v) "curl -H \"Authorization: Bearer " v "\" https://x"
-int test_curl_login_credential_is_unknown(void) {
+int test_curl_login_credential_is_sensitive(void) {
     TEST_BEGIN();
     static const Row login[] = {
         { L, "curl -H \"Authorization: Bearer $GITHUB_TOKEN\" https://api.github.com/user" },
@@ -379,7 +379,7 @@ int test_curl_login_credential_is_unknown(void) {
         { U, "curl -u me:$DB_PASSWORD https://x" },
     };
     for (size_t i = 0; i < sizeof login / sizeof login[0]; i++)
-        ASSERT_TRUE(is(login[i].p, login[i].cmd, CMD_UNKNOWN, NULL));
+        ASSERT_TRUE(is(login[i].p, login[i].cmd, CMD_SENSITIVE, NULL));
 
 #define AUTH "-H \"Authorization: Bearer $GITHUB_TOKEN\" "
     static const Row sent[] = {
@@ -465,14 +465,14 @@ int test_curl_login_credential_is_unknown(void) {
     /* no secret: the level it had */
     ASSERT_TRUE(is(L, "curl -H \"Authorization: Bearer abc\" https://x", CMD_READ, "-"));
 
-    /* It still says so, and it runs unattended from Unknown up. */
+    /* It still says so, and it runs unattended from Sensitive up. */
     char why[CMD_REASON_MAX] = "";
     unsigned m = cmd_classify_mask_session_ex(login[0].cmd, L, 0, why, sizeof why);
     ASSERT_TRUE((m & CMD_MASK_SECRETS) != 0);
     ASSERT_STR_EQ(why, "reads a secret variable");
     static const struct { int allowed; int unattended; ApprovalStatus want; } policy[] = {
-        { CMD_UNKNOWN, CMD_UNKNOWN, APPROVE_APPROVED },
-        { CMD_UNKNOWN, POLICY_NONE, APPROVE_PENDING },
+        { CMD_SENSITIVE, CMD_SENSITIVE, APPROVE_APPROVED },
+        { CMD_SENSITIVE, POLICY_NONE, APPROVE_PENDING },
         { CMD_READ, CMD_READ, APPROVE_BLOCKED },
     };
     for (size_t k = 0; k < sizeof policy / sizeof policy[0]; k++) {

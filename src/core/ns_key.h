@@ -132,7 +132,7 @@ typedef struct {
 } NsKeyCell;
 
 /* A level cell.  `intent` is the cell's intent surface (success for Read,
- * info for Unknown, warning for Write, danger for Critical).  `allowed` is
+ * info for Sensitive, warning for Write, danger for Critical).  `allowed` is
  * "this cell's level is at or below the ceiling".
  *   allowed, !auto_on: latched, the 0.30 tint face (ns_key_latched_cell_face)
  *                      with the label text_main;

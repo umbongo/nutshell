@@ -72,12 +72,12 @@ typedef struct {
 } NetRule;
 
 /* One platform's rules. A line none of them matches is judged by `parent`
- * (NX-OS and ASA fall through to IOS); with no parent left it is CMD_UNKNOWN
- * with the reason `unknown_reason`. */
+ * (NX-OS and ASA fall through to IOS); with no parent left it is CMD_SENSITIVE
+ * with the reason `no_match_reason`. */
 typedef struct NetRuleset {
     const NetRule *rules;             /* ends at a NULL pattern */
     const struct NetRuleset *parent;
-    const char *unknown_reason;       /* needed only where parent is NULL */
+    const char *no_match_reason;      /* needed only where parent is NULL */
 } NetRuleset;
 
 /* A word of the line as typed: not NUL-terminated, quotes still in it. */

@@ -317,7 +317,7 @@ static void build_approval(AiConversation *conv, ApprovalQueue *approval)
     chat_approval_set_note(approval, blocked,
         "Deletes the old rotated logs under /var/log/old.");
 
-    /* Blocked (exposes secrets): it only reads, but it is UNKNOWN, so the
+    /* Blocked (exposes secrets): it only reads, but it is SENSITIVE, so the
      * Read ceiling holds it, with the same words on its row. */
     int held_secret = chat_approval_add(approval, "printenv",
                                         CMD_PLATFORM_LINUX);
@@ -806,7 +806,7 @@ int ui_demo_build(const char *state, AiConversation *conv,
      * win32 side seeds the tab's policy from ui_demo_policy(): Write with
      * Auto-approve on, so the pill's solid cells and the filled button
      * show. "policy-compact" is "approval" in a panel ui_demo_panel_width_px()
-     * makes narrow enough for R U W C and "Auto". Neither is part of "all". */
+     * makes narrow enough for R S W C and "Auto". Neither is part of "all". */
     if (strcmp(state, "policy-auto") == 0)
         build_executing(conv, approval);
     if (strcmp(state, "policy-compact") == 0)
