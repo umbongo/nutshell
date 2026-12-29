@@ -235,6 +235,8 @@ void sens_scan_assembled(const char *line, size_t n);
 extern _Thread_local int sens_ansi_nul;
 
 int sens_plain(const char *tok, size_t len, char *out, size_t cap);
+char *shell_respelled(const char *line, int windows);
+size_t shell_first_line(const char *line);
 size_t sens_normalise(const char *seg, size_t n, char *out, int bs_sep, int bt_remove,
                       int ansi);
 int sens_has_brace_list(const char *w, size_t n);

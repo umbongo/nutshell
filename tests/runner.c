@@ -794,6 +794,7 @@ int test_cmd_classify_holes_dry_runs(void);
 int test_cmd_classify_holes_read_options(void);
 int test_cmd_classify_holes_devices(void);
 int test_cmd_classify_holes_secret_files(void);
+int test_cmd_classify_holes_lines_and_spelling(void);
 
 /* test_cmd_classify_floors.c */
 int test_cmd_classify_read_keeps_the_floors(void);
@@ -7280,6 +7281,7 @@ int main(void) {
     failed += test_cmd_classify_holes_read_options();
     failed += test_cmd_classify_holes_devices();
     failed += test_cmd_classify_holes_secret_files();
+    failed += test_cmd_classify_holes_lines_and_spelling();
     failed += test_cmd_classify_read_keeps_the_floors();
     failed += test_cmd_classify_device_read_keeps_the_floors();
     failed += test_cmd_classify_pipe_and_kill_forms();

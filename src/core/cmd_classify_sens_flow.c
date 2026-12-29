@@ -109,6 +109,7 @@ typedef struct {
     int loop;               /* in a for or an if: do, then and else end the list */
     int cond;               /* cmd's "if": exist F, not, a==b */
     int skip;               /* the next word is a value */
+    int opts;               /* after "exec": its options come before the command */
     int stop;               /* the rest was judged through the wrapper it stands behind */
     /* what is rated */
     const char *quiet_to;   /* up to here the text is data: a comment, a here-document */
@@ -244,7 +245,7 @@ static void flow_command(Flow *f, const char *ts, size_t tl)
 
 /* ----- How the commands further into the line rate ----- */
 
-#define FLOW_RATE_LIMIT (256u * 1024u)  /* bytes rated for one command line */
+#define FLOW_RATE_LIMIT (64u * 1024u)  /* bytes rated for one command line */
 #define FLOW_SEEK 16                    /* words tried behind one unknown wrapper */
 
 /* The rating counts only above SENSITIVE: a construct is that already. */
@@ -406,7 +407,7 @@ static void flow_line(Flow *f, const char *ts, size_t tl, int only_its_own_secre
 static void flow_new_command(Flow *f)
 {
     f->cmd = 1;
-    f->wrap = f->may_wrap = f->shell = f->code = f->remote = f->lhs = f->loop = f->cond = f->skip = f->stop = 0;
+    f->wrap = f->may_wrap = f->shell = f->code = f->remote = f->lhs = f->loop = f->cond = f->skip = f->opts = f->stop = 0;
     f->in_cmd = f->seek = f->values = f->lines = 0;
 }
 
@@ -718,18 +719,32 @@ static void flow_seek(Flow *f, const char *ts, size_t tl)
 }
 
 /* The command word ts[0..tl): rates it, unless it is the segment's first, which
- * the rules read, and sets what its arguments can be. */
+ * the rules read (but not in "(ls; reboot)", where they see "reboot)"), and sets
+ * what its arguments can be. */
 static void flow_take(Flow *f, const char *ts, size_t tl)
 {
     f->in_cmd = f->lines = 1;
     f->seek = f->values = 0;
     if (!f->r) return;
-    int known = f->started && flow_judge(f, ts, flow_command_end(ts, f->end));
+    int known = (f->started || (ts + tl < f->end && ts[tl] == ')')) && flow_judge(f, ts, flow_command_end(ts, f->end));
     if (flow_is(ts, tl, "ssh")) flow_judge_remote(f, ts + tl);
     else if (!known && (flow_in(ts, tl, flow_wrappers) || (sens_caret_ruleset && flow_is(ts, tl, "cmd")))) {
         f->seek = FLOW_SEEK;
         f->values = flow_in(ts, tl, flow_valued);
     }
+}
+
+/* 1 when a "{", "(" or "!" follows, after `names` words that are none, or any
+ * option: "time -p { reboot; }", "coproc NAME { reboot; }". */
+static int flow_group_after(const Flow *f, const char *p, int names)
+{
+    const char *ts;
+    size_t tl;
+    while (next_token_to(&p, f->end, &ts, &tl)) {
+        if (strchr("{(!", ts[0])) return names <= 0;
+        if (ts[0] != '-' && names-- <= 0) return 0;
+    }
+    return 0;
 }
 
 static void flow_word(Flow *f, const char *ts, size_t tl)
@@ -814,8 +829,17 @@ static void flow_word(Flow *f, const char *ts, size_t tl)
         return;
     }
     if (flow_is(ts, tl, "if")) { f->cond = 1; f->loop = 1; return; }
+    if (f->opts && ts[0] == '-') {                  /* "exec -a NAME cmd" */
+        if (ts[tl - 1] == 'a') f->skip = 1;
+        return;
+    }
+    f->opts = flow_is(ts, tl, "exec");
     flow_loader(f, ts, tl, ts + tl);
-    if (flow_in(ts, tl, flow_keywords)) return;
+    if (flow_in(ts, tl, flow_keywords)) {
+        if (flow_is(ts, tl, "coproc") && flow_group_after(f, ts + tl, 1)) f->skip = 1;
+        return;
+    }
+    if (flow_is(ts, tl, "time") && flow_group_after(f, ts + tl, 0)) return;
     if (tok_eq(ts, tl, "function")) { f->skip = 1; return; }
     f->cmd = 0;
     if (flow_is(ts, tl, "for") || flow_is(ts, tl, "foreach") || flow_is(ts, tl, "select")) {
@@ -904,10 +928,12 @@ static void flow_walk(Flow *f)
         if (c == '(' && strchr("$<>", prev)) {
             if (!w) w = here;
             p = flow_close(p, f->end, '(', ')');
+            if (p == f->end && p[-1] != ')') flow_group(f, 1);     /* "$(ls; reboot)": it goes on */
             continue;
         }
         if (c == '{' && prev == '$') {
             p = flow_close(p, f->end, '{', '}');
+            if (p == f->end && p[-1] != '}') flow_group(f, 1);
             continue;
         }
         if (c == '`' && here < f->end && memchr(p, '`', (size_t)(f->end - p))) {
@@ -969,7 +995,7 @@ static void flow_walk(Flow *f)
                     f->lines = 0;
                     flow_line(f, w, n, 0);
                 }
-            } else if (f->cmd && ((c == ')' && f->parens == 0) ||                    /* a case label */
+            } else if (f->cmd && ((c == ')' && f->parens == 0 && !f->grouped) ||     /* a case label */
                                   (c == '(' && p < f->end && *p == ')') ||          /* "name()" */
                                   (next < f->end && *next == '=' && w[0] != '$' && w[0] != '[' &&
                                    !memchr(w, '=', n)))) {                           /* a key */

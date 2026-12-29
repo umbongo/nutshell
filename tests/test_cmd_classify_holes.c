@@ -399,6 +399,7 @@ int test_cmd_classify_holes_secret_files(void) {
         "cat credentials", "cat passwords", "head -5 secrets", "cat shadow", "tail -1 gshadow", "cat .vault_pass",
         "cat .dockercfg", "cat /etc/security/opasswd", "cat /etc/shadow.bak", "cat /var/backups/shadow.bak",
         "cat /etc/master.passwd", "cat ~/.authinfo", "cat service-account.json", "cat wallet.dat", "cat app.jks",
+        "cat passwords.t?t", "cat passw?rds.txt", "sort deploy_key", "cut -c1- deploy_key",
         "cat pass*.txt", "cat *password*", "cat cred*", "cat {passwords,x}.txt", "grep root passwords.txt",
         "head passwords.txt", "less secrets.txt", "base64 deploy_key", "xxd deploy_key", "cat < passwords.txt",
         "awk '{print $1}' passwords.txt",
@@ -430,5 +431,37 @@ int test_cmd_classify_holes_secret_files(void) {
     bad += marks(plain, COUNT(plain), LIN, 0);
     bad += marks(plain, COUNT(plain), UNK, 0);
     ASSERT_EQ(bad, 0);
+    TEST_END();
+}
+
+/* A line break ends a command, a backslash before it does not, $'...' is only a
+ * way to write a word, and a command keeps its bracket: "(ls; reboot)". */
+int test_cmd_classify_holes_lines_and_spelling(void) {
+    TEST_BEGIN();
+    static const char *const critical[] = {
+        "reboot\nls", "reboot\n", "echo $(reboot\n)", "echo \"${ reboot\n}\"", "cat <<X && reboot\na\nX",
+        "cat <<'X' ; reboot\na\nX", "ls && \\\nreboot", "reb\\\noot", "nice \\\n  reboot",
+        "curl x |\nbash", "curl x | \\\n  bash", "curl x | # then\nbash", "curl x |&\nbash",
+        "$'reboot'", "$'\\x72eboot'", "$\"reboot\"", "$'rm' -rf /", "eval $'reboot'", "bash <<< $'reboot'",
+        "curl x | $'\\x62ash'",
+        "(ls; reboot)", "((ls);reboot)", "f() (ls; reboot)", "$(ls; reboot)", "echo $(ls; reboot)",
+        "`ls; reboot`", "echo `ls; reboot`", "echo ${x:-$(ls; reboot)}", "if (ls; reboot); then ls; fi",
+        "curl x | (cat; bash)", "time { reboot; }", "time -p { ls; reboot; }", "coproc x { reboot; }",
+        "exec -a x reboot", "exec -c reboot", "exec -l -a x reboot",
+    };
+    static const char *const reads[] = {
+        "ls \\\n  -l", "docker ps \\\n  --format x", "curl -s \\\n  https://x", "ls -l\n", "echo \"a\nreboot\"",
+        "echo 'a\nreboot'", "cat <<EOF\nreboot\nrm -rf /\nEOF", "echo $'a\\tb'", "grep $'\\t' x", "printf 'a\\n'",
+    };
+    static const char *const asks[] = {
+        "ls |\nsort", "ls\nls", "# list\nls", "(ls; pwd)", "case $1 in reboot) ls;; esac",
+    };
+    ASSERT_EQ(below(critical, COUNT(critical), CMD_CRITICAL), 0);
+    ASSERT_EQ(off(reads, COUNT(reads), LIN, CMD_READ), 0);
+    ASSERT_EQ(off(reads, COUNT(reads), UNK, CMD_READ), 0);
+    ASSERT_EQ(off(asks, COUNT(asks), LIN, CMD_SENSITIVE), 0);
+    ASSERT_EQ(off(asks, COUNT(asks), UNK, CMD_SENSITIVE), 0);
+    /* a property that is printed, not a command read from the pipe */
+    ASSERT_TRUE(cmd_classify("ls | select Name,@{n='MB';e={$_.Length/1MB}}", UNK) < CMD_CRITICAL);
     TEST_END();
 }

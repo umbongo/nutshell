@@ -371,7 +371,8 @@ static CmdSafetyLevel pipe_command(const char *p, const char *end, int how, int 
         if (!pipe_next(&p, end, &ts, &tl)) return how == PIPE_ARGS && n > 0 ? CMD_CRITICAL : CMD_READ;
         if (pipe_word_interprets(ts, tl)) return CMD_CRITICAL;
         if (how == PIPE_LOOP && (evals_words ? memchr(ts, '$', tl) != NULL : ts[strspn(ts, "\"")] == '$'))
-            return CMD_CRITICAL;                           /* "read l; do $l" */
+            return tok_prefix(ts, tl, "$_.") ? CMD_READ    /* "@{e={$_.Length}}" prints a property */
+                                             : CMD_CRITICAL;               /* "read l; do $l" */
         if (assign_name_len(ts, tl) > 0 || pipe_is(ts, tl, keywords)) continue;
         if (tok_in_list(ts, tl, sources)) {
             if (!pipe_next(&p, end, &ts, &tl)) return CMD_READ;
@@ -448,6 +449,11 @@ CmdSafetyLevel scan_pipe_target(const char *seg, const char *end, int construct)
     while (*before == ' ' || *before == '\t') before--;
     if (*before == '&')                            /* "| <&0 bash" is split at its '&' */
         while (seg < end && (isdigit((unsigned char)*seg) || *seg == '-')) seg++;
+    /* "curl x |" and the shell on the next line, a comment between them */
+    for (const char *s = seg; s < end && strchr(" \t\r\n#", *s); s++) {
+        if (*s == '#' && !(s = memchr(s, '\n', (size_t)(end - s)))) break;
+        if (*s == '\n') seg = s + 1;
+    }
     CmdSafetyLevel level = pipe_command(seg, end, construct ? PIPE_LOOP : PIPE_STDIN, 0);
     /* a call operator on a name that is computed: "| & ('i' + 'ex')" */
     const char *c = seg;

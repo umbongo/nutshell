@@ -423,7 +423,9 @@ int cmd_secret_named(const char *name, size_t len, int shown)
     };
     static const char *const no_token[] = { "design", "special", "added", "style", "theme", "color", NULL };
     static const char *const parts[] = { "password", "assword", "credential", "secret", "token", NULL };
-    static const char *const starts[] = { "pass", "cred", "secr", "shad", "deploy", NULL };
+    static const char *const starts[] = {
+        "pass", "passw", "passwo", "cred", "secr", "secre", "shad", "deploy", NULL
+    };
     NetWord w = { name, len };
     size_t globs = 0, n = len;
     for (size_t i = 0; i < len; i++) globs += name[i] == '*' || name[i] == '?' || name[i] == '[';
@@ -434,7 +436,10 @@ int cmd_secret_named(const char *name, size_t len, int shown)
     if (globs) {
         size_t dot = n;
         while (dot > 0 && name[dot - 1] != '.') dot--;
-        if (!shown || (!text && dot > 0 && !memchr(name + dot, '*', n - dot))) return 0;
+        if (!shown) return 0;
+        if (!text && dot > 0 && !memchr(name + dot, '*', n - dot) && !memchr(name + dot, '?', n - dot) &&
+            !memchr(name + dot, '[', n - dot))
+            return 0;
         for (int i = 0; parts[i]; i++)
             if (word_has(&w, parts[i])) return 1;
         for (int i = 0; starts[i]; i++) {

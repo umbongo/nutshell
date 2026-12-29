@@ -7,6 +7,7 @@
 #include "cmd_classify_internal.h"
 #include <string.h>
 #include <stdio.h>
+#include <stdlib.h>
 
 _Thread_local int sens_cmd_rules = 0;
 _Thread_local int sens_caret_ruleset = 0;   /* the Unknown ruleset: ^ is cmd's escape */
@@ -498,13 +499,8 @@ CmdSafetyLevel classify_core(const char *command, CmdPlatform platform,
     return level;
 }
 
-/* Every entry point comes through here: it resets the secret-read phrase,
- * classifies, and, when any pass at any depth found a secret read, adds
- * CMD_MASK_SECRETS and lifts READ to SENSITIVE in the level and the mask (the
- * whole line's: which segment read the secret is not kept). `why`, when
- * non-NULL, receives the phrase if it is still empty; `level_out` the worst
- * class. */
-static unsigned classify_mask_top(const char *command, CmdPlatform platform,
+/* Classifies one spelling of the line (see classify_mask_top()). */
+static unsigned classify_mask_one(const char *command, CmdPlatform platform,
                                   char *why, char *class_reason, size_t class_cap,
                                   CmdSafetyLevel *level_out)
 {
@@ -543,6 +539,61 @@ static unsigned classify_mask_top(const char *command, CmdPlatform platform,
         }
         if (why && !why[0]) snprintf(why, CMD_REASON_MAX, "%s", sens_phrase);
     }
+    if (level_out) *level_out = level;
+    return mask;
+}
+
+/* Folds what `line` rates into *level and *mask; it never lowers them. */
+static void classify_mask_also(const char *line, CmdPlatform platform, unsigned *mask, char *why,
+                               char *class_reason, size_t class_cap, CmdSafetyLevel *level)
+{
+    char reason[256] = "", phrase[CMD_REASON_MAX] = "";
+    CmdSafetyLevel other;
+    unsigned more = classify_mask_one(line, platform, phrase, reason, sizeof reason, &other);
+    *mask |= more & ~CMD_MASK_OF(CMD_READ);
+    if (other > *level) {
+        *level = other;
+        if (class_reason && class_cap > 0) snprintf(class_reason, class_cap, "%s", reason);
+    }
+    if (why && !why[0]) snprintf(why, CMD_REASON_MAX, "%s", phrase);
+}
+
+/* Every entry point comes through here: it resets the secret-read phrase,
+ * classifies, and, when any pass at any depth found a secret read, adds
+ * CMD_MASK_SECRETS and lifts READ to SENSITIVE in the level and the mask (the
+ * whole line's: which segment read the secret is not kept). `why`, when
+ * non-NULL, receives the phrase if it is still empty; `level_out` the worst
+ * class.
+ *
+ * In a shell the line is also read with its continued lines joined and its
+ * $'...' text decoded, and its first line alone: the rules split a line at ';'
+ * and '|', and see a line break as part of a word ("reboot<break>ls"). */
+static unsigned classify_mask_top(const char *command, CmdPlatform platform,
+                                  char *why, char *class_reason, size_t class_cap,
+                                  CmdSafetyLevel *level_out)
+{
+    CmdSafetyLevel level = CMD_READ;
+    unsigned mask = classify_mask_one(command, platform, why, class_reason, class_cap, &level);
+    if (command && (platform == CMD_PLATFORM_LINUX || platform == CMD_PLATFORM_UNKNOWN)) {
+        char *spelled = shell_respelled(command, platform == CMD_PLATFORM_UNKNOWN);
+        const char *line = spelled ? spelled : command;
+        size_t first = shell_first_line(line);
+        if (spelled) classify_mask_also(spelled, platform, &mask, why, class_reason, class_cap, &level);
+        if (first) {
+            char *one = (char *)malloc(first + 1);
+            if (one) {
+                memcpy(one, line, first);
+                one[first] = '\0';
+                classify_mask_also(one, platform, &mask, why, class_reason, class_cap, &level);
+                free(one);
+            } else {
+                mask |= CMD_MASK_ASKS;
+            }
+        }
+        free(spelled);
+    }
+    if (mask & CMD_MASK_SECRETS)       /* a secret read is at least SENSITIVE, in every reading */
+        mask = (mask & ~CMD_MASK_OF(CMD_READ)) | CMD_MASK_OF(CMD_SENSITIVE);
     if (level_out) *level_out = level;
     return mask;
 }

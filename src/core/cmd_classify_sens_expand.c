@@ -163,6 +163,85 @@ size_t sens_normalise(const char *seg, size_t n, char *out, int bs_sep, int bt_r
     return o;
 }
 
+/* The command line as the class rules read it best: a line continued with a
+ * backslash joined, ANSI-C text ($'rm') and a locale string ($"rm") as plain
+ * quoted text, a line break before a closing bracket as ';', and "`a; b`" as
+ * "$(a; b)". With `windows` the continuations of PowerShell and cmd count too.
+ * NULL when that is the line itself; the caller frees it. */
+char *shell_respelled(const char *line, int windows)
+{
+    size_t n = strlen(line), o = 0;
+    if (!strpbrk(line, "\n`") && !strstr(line, "$'") && !strstr(line, "$\"")) return NULL;
+    if (n > ((size_t)-1 - 16) / 4) return NULL;
+    char *out = (char *)malloc(4 * n + 16), *text = (char *)malloc(n + 1);
+    if (!out || !text) { free(out); free(text); return NULL; }
+    SensQuote q = { 0, 0, 0, 0 };
+    char last = '\n';                              /* the last character that is no blank */
+    const char *tick = NULL;                       /* the backtick that ends a command */
+    for (size_t i = 0; i < n; i++) {
+        char c = line[i];
+        int literal = q.sq, step = sens_quote_step(&q, line, n, i);
+        size_t brk = i + 1 < n && line[i + 1] == '\r' ? i + 2 : i + 1;
+        if (!literal && (c == '\\' || (windows && (c == '`' || c == '^'))) && line[brk] == '\n') {
+            if (c == '`') out[o++] = ' ';
+            q.esc = 0;
+            i = brk;
+            continue;
+        }
+        if (step == 2) continue;
+        if (c == '`' && !literal && !q.dq) {
+            const char *close = strchr(line + i + 1, '`');
+            if (tick == line + i) { out[o++] = last = ')'; tick = NULL; continue; }
+            if (!tick && close && strcspn(line + i + 1, ";|&\n") < (size_t)(close - (line + i + 1))) {
+                tick = close;
+                out[o++] = '$';
+                out[o++] = last = '(';
+                continue;
+            }
+        }
+        if (step == 1) {
+            size_t tn = sens_ansi_c(line, n, &i, text, 0, n + 1);
+            out[o++] = '\'';
+            for (size_t k = 0; k < tn; k++) {
+                if (text[k] == '\'') { memcpy(out + o, "'\\'", 3); o += 3; }
+                out[o++] = text[k];
+            }
+            out[o++] = last = '\'';
+            continue;
+        }
+        if (c == '\n' && !literal) {
+            size_t next = i + strspn(line + i, " \t\r\n");
+            if (line[next] == ')' || line[next] == '}') c = strchr(";&|({\n", last) ? ' ' : ';';
+        }
+        if (!strchr(" \t\r", c)) last = c;
+        out[o++] = c;
+    }
+    out[o] = '\0';
+    free(text);
+    if (strcmp(out, line) != 0) return out;
+    free(out);
+    return NULL;
+}
+
+/* The length of the first line, up to a line break outside quotes and
+ * brackets; 0 when there is none. */
+size_t shell_first_line(const char *line)
+{
+    const char *p = line, *end = line + strlen(line);
+    QuoteScan qs;
+    int open = 0;
+    if (!strchr(line, '\n')) return 0;
+    quote_scan_init(&qs, QMODE_POSIX);
+    while (p < end) {
+        const char *here = p;
+        if (!quote_step(&qs, &p, end)) continue;
+        if (*here == '(' || *here == '{') open++;
+        else if ((*here == ')' || *here == '}') && open > 0) open--;
+        else if (*here == '\n' && !open && here > line + strspn(line, " \t\r\n")) return (size_t)(here - line);
+    }
+    return 0;
+}
+
 /* ----- Brace expansion: the shell turns "{a,b}" into several words ----- */
 
 /* A brace sequence body b[0..n) ("x..y" or "x..y..step"), as bash reads it:

@@ -124,7 +124,8 @@ static CmdSafetyLevel inner_level(const char *open, const char *end, QuoteMode m
             else if (*here == ')' && --depth == 0) {
                 /* the ')' of a case label: "$(case x in x) cmd;; esac)" */
                 size_t sofar = (size_t)(here - open);
-                if (text_has_word(open, sofar, "case") && !text_has_word(open, sofar, "esac")) {
+                if ((platform == CMD_PLATFORM_LINUX || platform == CMD_PLATFORM_UNKNOWN) &&
+                    text_has_word(open, sofar, "case") && !text_has_word(open, sofar, "esac")) {
                     depth = 1;
                     continue;
                 }

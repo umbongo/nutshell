@@ -152,7 +152,7 @@ static int sens_shows_files(const char *w, size_t n)
     static const char *const cmds[] = {
         "cat", "head", "tail", "less", "more", "most", "tac", "nl", "strings", "xxd", "od", "hexdump",
         "hd", "base64", "base32", "bat", "batcat", "ccat", "rev", "paste", "fold", "type", "gc",
-        "get-content", "zcat", NULL
+        "get-content", "zcat", "cut", "sort", "uniq", "diff", "cmp", "awk", "gawk", NULL
     };
     size_t l;
     const char *b = strip_path(w, n, &l);
