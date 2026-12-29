@@ -4134,6 +4134,7 @@ int test_runcmd_path_plan_table(void);
 int test_runcmd_cause_captures_table(void);
 int test_runcmd_finish_relaunches_conditions(void);
 int test_runcmd_results_unsent_command(void);
+int test_runcmd_results_refused_command(void);
 int test_runcmd_cause_starts_next_table(void);
 int test_runcmd_fit_to_notes(void);
 int test_runcmd_fit_multibyte(void);
@@ -10313,6 +10314,7 @@ int main(int argc, char **argv) {
     failed += test_runcmd_cause_captures_table();
     failed += test_runcmd_finish_relaunches_conditions();
     failed += test_runcmd_results_unsent_command();
+    failed += test_runcmd_results_refused_command();
     failed += test_runcmd_cause_starts_next_table();
     failed += test_runcmd_fit_to_notes();
     failed += test_runcmd_fit_multibyte();

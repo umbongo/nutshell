@@ -1694,6 +1694,7 @@ int test_runcmd_cause_tables(void)
     static const struct { RunCmdCause c; int relaunch, appends; } t[] = {
         { RUNCMD_CAUSE_SETTLED, 1, 1 },      { RUNCMD_CAUSE_DECIDED, 0, 1 },
         { RUNCMD_CAUSE_TIMEOUT, 1, 1 },      { RUNCMD_CAUSE_RETRY, 1, 1 },
+        { RUNCMD_CAUSE_NOT_SENT, 1, 1 },
         { RUNCMD_CAUSE_STOP, 0, 1 },         { RUNCMD_CAUSE_TAB_SWITCH, 0, 1 },
         { RUNCMD_CAUSE_SESSION_ENDED, 0, 1 }, { RUNCMD_CAUSE_TYPED, 0, 1 },
         { RUNCMD_CAUSE_NEW_CHAT, 0, 0 },     { RUNCMD_CAUSE_SESSION_CLOSED, 0, 0 },
@@ -2665,6 +2666,7 @@ int test_runcmd_path_plan_table(void)
         { RUNCMD_PATH_TICK_END,       RUNCMD_CAUSE_SETTLED,       1, 1, 1, 0 },
         { RUNCMD_PATH_DECIDED,        RUNCMD_CAUSE_DECIDED,       1, 1, 0, 0 },
         { RUNCMD_PATH_TIMEOUT,        RUNCMD_CAUSE_TIMEOUT,       1, 1, 1, 0 },
+        { RUNCMD_PATH_NOT_SENT,       RUNCMD_CAUSE_NOT_SENT,      1, 1, 1, 0 },
         { RUNCMD_PATH_STOP,           RUNCMD_CAUSE_STOP,          1, 1, 0, 1 },
         { RUNCMD_PATH_SESSION_ENDED,  RUNCMD_CAUSE_SESSION_ENDED, 1, 1, 0, 0 },
         { RUNCMD_PATH_TAB_SWITCH,     RUNCMD_CAUSE_TAB_SWITCH,    1, 1, 0, 0 },
@@ -2685,11 +2687,11 @@ int test_runcmd_path_plan_table(void)
         ASSERT_EQ(pl.append, runcmd_cause_appends(pl.cause));
         ASSERT_EQ(pl.relaunch, runcmd_cause_relaunches(pl.cause));
     }
-    /* relaunch only the tick's end, the timeout and Retry */
+    /* relaunch only the tick's end, the timeout, a refused write and Retry */
     int relaunching = 0;
     for (int p = 0; p < (int)RUNCMD_PATH_COUNT; p++)
         relaunching += runcmd_path_plan((RunCmdPath)p).relaunch;
-    ASSERT_EQ(relaunching, 3);
+    ASSERT_EQ(relaunching, 4);
     /* an out-of-range path answers the safest plan: no capture, no append, no relaunch, no reset */
     RunCmdPathPlan bad = runcmd_path_plan((RunCmdPath)99);
     ASSERT_EQ(bad.capture, 0);
@@ -3808,6 +3810,7 @@ int test_runcmd_cause_captures_table(void)
     static const struct { RunCmdCause c; int captures; } t[] = {
         { RUNCMD_CAUSE_SETTLED, 1 },        { RUNCMD_CAUSE_DECIDED, 1 },
         { RUNCMD_CAUSE_TIMEOUT, 1 },        { RUNCMD_CAUSE_RETRY, 1 },
+        { RUNCMD_CAUSE_NOT_SENT, 1 },
         { RUNCMD_CAUSE_STOP, 1 },           { RUNCMD_CAUSE_TAB_SWITCH, 1 },
         { RUNCMD_CAUSE_SESSION_ENDED, 1 },  { RUNCMD_CAUSE_TYPED, 1 },
         { RUNCMD_CAUSE_NEW_CHAT, 0 },       { RUNCMD_CAUSE_SESSION_CLOSED, 0 },
@@ -3827,10 +3830,11 @@ int test_runcmd_cause_captures_table(void)
 int test_runcmd_finish_relaunches_conditions(void)
 {
     TEST_BEGIN();
-    /* the three causes that relaunch do so only for the displayed, idle owner
+    /* the four causes that relaunch do so only for the displayed, idle owner
      * whose results were stored (governing principle) */
     static const RunCmdCause relaunching[] = {
-        RUNCMD_CAUSE_SETTLED, RUNCMD_CAUSE_TIMEOUT, RUNCMD_CAUSE_RETRY };
+        RUNCMD_CAUSE_SETTLED, RUNCMD_CAUSE_TIMEOUT, RUNCMD_CAUSE_NOT_SENT,
+        RUNCMD_CAUSE_RETRY };
     for (size_t i = 0; i < sizeof(relaunching) / sizeof(relaunching[0]); i++) {
         const RunCmdCause c = relaunching[i];
         ASSERT_EQ(runcmd_finish_relaunches(c, 1, 0, 1), 1);
@@ -3891,6 +3895,39 @@ int test_runcmd_results_unsent_command(void)
     TEST_END();
 }
 
+/* The panel puts a refused command back to APPROVED (cmd_dispatch_not_sent()):
+ * it says why it did not run, and the ones after it that it stopped them. */
+int test_runcmd_results_refused_command(void)
+{
+    TEST_BEGIN();
+    static const struct { RunCmdUnsent unsent; const char *note; int is_error; } rows[] = {
+        { RUNCMD_UNSENT_REFUSED, "not run (the session did not accept the command)", 0 },
+        { RUNCMD_UNSENT_UNSAFE, "not run (command rejected: control characters)", 1 },
+        { RUNCMD_UNSENT_NO_SESSION, "not run (session ended)", 0 } };
+    for (size_t i = 0; i < sizeof(rows) / sizeof(rows[0]); i++) {
+        RunCmdReply *r = plan_runs(4);
+        ASSERT_NOT_NULL(r);
+        const ApprovalStatus st[4] = { APPROVE_COMPLETED, APPROVE_APPROVED,
+                                       APPROVE_APPROVED, APPROVE_DENIED };
+        ApprovalQueue q;
+        queue_of(&q, r, st, 4);
+        cap_excerpt(&r->calls[0], "hello\n", NULL, 0, 0);
+        r->calls[1].unsent = rows[i].unsent;
+        AiToolResult res[4];
+        ASSERT_EQ(runcmd_build_results(r, &q, RUNCMD_CAUSE_NOT_SENT, res), 4);
+        ASSERT_STR_EQ(res[0].tool_note, "ran");
+        ASSERT_STR_EQ(res[1].tool_note, rows[i].note);
+        ASSERT_EQ(res[1].is_error, rows[i].is_error);
+        ASSERT_NULL(res[1].content);
+        ASSERT_STR_EQ(res[2].tool_note,
+                      "cancelled before it was sent (an earlier command could not be sent)");
+        ASSERT_STR_EQ(res[3].tool_note, "not run (denied)");
+        free_results(res, 4);
+        runcmd_reply_free(r);
+    }
+    TEST_END();
+}
+
 /* Only a finish that leaves the session in place and starts no request of its
  * own may start the next approved batch (review of B16, fix round 2). */
 int test_runcmd_cause_starts_next_table(void)
@@ -3899,6 +3936,7 @@ int test_runcmd_cause_starts_next_table(void)
     static const struct { RunCmdCause c; int starts; } t[] = {
         { RUNCMD_CAUSE_SETTLED, 1 },        { RUNCMD_CAUSE_DECIDED, 1 },
         { RUNCMD_CAUSE_TIMEOUT, 1 },        { RUNCMD_CAUSE_STOP, 1 },
+        { RUNCMD_CAUSE_NOT_SENT, 1 },
         { RUNCMD_CAUSE_RETRY, 0 },          { RUNCMD_CAUSE_TYPED, 0 },
         { RUNCMD_CAUSE_TAB_SWITCH, 0 },     { RUNCMD_CAUSE_SESSION_ENDED, 0 },
         { RUNCMD_CAUSE_NEW_CHAT, 0 },       { RUNCMD_CAUSE_SESSION_CLOSED, 0 },
@@ -4074,6 +4112,7 @@ int test_runcmd_cancel_cause_row_session_ended(void)
         { RUNCMD_CAUSE_SETTLED,        RUNCMD_ROW_NONE },
         { RUNCMD_CAUSE_DECIDED,        RUNCMD_ROW_NONE },
         { RUNCMD_CAUSE_TIMEOUT,        RUNCMD_ROW_NONE },
+        { RUNCMD_CAUSE_NOT_SENT,       RUNCMD_ROW_NONE },
         { RUNCMD_CAUSE_RETRY,          RUNCMD_ROW_NONE },
         { RUNCMD_CAUSE_STOP,           RUNCMD_ROW_NONE },
         { RUNCMD_CAUSE_TAB_SWITCH,     RUNCMD_ROW_NONE },

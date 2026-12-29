@@ -1036,7 +1036,7 @@ static int execute_command(AiChatData *d, const char *cmd,
         chat_msg_append(&d->msg_list, CHAT_ITEM_STATUS,
                         "[error: the command could not be sent (the session is not accepting input)]");
         if (d->hChatList) chat_listview_invalidate(d->hChatList);
-        if (call) call->unsent = RUNCMD_UNSENT_NO_SESSION;
+        if (call) call->unsent = RUNCMD_UNSENT_REFUSED;
         /* The row does not show the command: the check removes the id. */
         ai_chat_origin_seal(d);
         return 0;
@@ -1489,10 +1489,12 @@ void ai_chat_dispatch_tick(AiChatData *d)
             ? runcmd_call_for_entry(batch->runcmd, idx) : NULL;
         if (!execute_command(d, batch->q.entries[idx].command, step.line_clear, rcall)) {
             /* It did not run, and what follows it may depend on it: the batch
-             * ends here, with this command and the rest reported as not run. */
+             * ends here, with this command and the rest reported as not run.
+             * The session is still there (the step saw it), so the assistant
+             * goes on from the results as after any other failure. */
             cmd_dispatch_not_sent(batch, idx);
             ai_chat_dispatch_cancel(d, NULL, 1,
-                                    runcmd_path_plan(RUNCMD_PATH_SESSION_ENDED).cause);
+                                    runcmd_path_plan(RUNCMD_PATH_NOT_SENT).cause);
             return;
         }
         cmd_dispatch_sent(&d->dispatch, idx, GetTickCount64());

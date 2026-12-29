@@ -148,7 +148,10 @@ typed: the next command of the batch followed at the next prompt, and the assist
 the first had run. Shown in the real panel with a session that refuses one write.
 
 **Closed** (`26447596`): the batch ends there and the refused command reads "not run".
-`test_dispatch_refused_command_reads_not_run`, `test_ai_panel_refused_command_ends_the_queue`.
+`test_dispatch_refused_command_reads_not_run`, `test_ai_panel_refused_command_ends_the_queue`. At first
+a `run_command` batch was then answered "session ended", in a session that was still there, and the
+assistant got no turn; it now says what was refused and goes on
+(`test_runcmd_results_refused_command`, `test_ai_panel_refused_run_command_goes_on`).
 
 **Bug 6. A queue went on in a reconnected session.** The dispatcher looks for a lost session on its
 250 ms tick. A local shell that ends and is started again between two ticks was never seen as lost,

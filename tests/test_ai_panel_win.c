@@ -170,6 +170,38 @@ static int card(Tab *t, const char *c1, const char *c2, int approved)
     return b->id;
 }
 
+/* The same as a run_command reply of the shown tab: its tool calls are open in the
+ * conversation until the batch ends. */
+static int runcmd_card(Rig *r, const char *c1, const char *c2)
+{
+    static AiToolCall calls[2];
+    const char *const cmds[2] = { c1, c2 };
+    memset(calls, 0, sizeof calls);
+    for (int i = 0; i < 2; i++) {
+        snprintf(calls[i].id, sizeof calls[i].id, "call_%d", i);
+        snprintf(calls[i].name, sizeof calls[i].name, "%s", RUNCMD_TOOL_NAME);
+        snprintf(calls[i].input_json, sizeof calls[i].input_json, "{\"command\":\"%s\"}", cmds[i]);
+    }
+    AiConversation *c = &data(r)->conv;
+    if (c->msg_count == 0) (void)ai_conv_add(c, AI_ROLE_SYSTEM, "");
+    (void)ai_conv_add(c, AI_ROLE_USER, "go on");
+    (void)agentic_add_assistant_tool_msg_ex(c, "", NULL, NULL, NULL, calls, 2, NULL);
+    CmdBatch *b = cmd_batch_find(&r->a.st->batches, card(&r->a, c1, c2, 0));
+    b->runcmd = runcmd_plan(calls, 2);
+    for (int i = 0; i < 2; i++) b->runcmd->calls[i].entry = i;
+    return b->id;
+}
+
+/* How many stored results carry this note. */
+static int noted(const AiConversation *c, const char *text)
+{
+    int n = 0;
+    for (int i = 0; i < c->msg_count; i++)
+        for (int k = 0; k < c->messages[i].n_parts; k++)
+            if (strstr(c->messages[i].parts[k].tool_note, text)) n++;
+    return n;
+}
+
 static void press(Rig *r, int id, int batch)
 {
     SendMessage(r->panel, WM_COMMAND, MAKEWPARAM(id, 0), (LPARAM)batch);
@@ -425,6 +457,34 @@ int test_ai_panel_refused_command_ends_the_queue(void)
     ASSERT_FALSE(conv_has(&data(&r)->conv, "started, stopped"));
     ASSERT_TRUE(conv_has(&data(&r)->conv, "not run (batch stopped)"));
     ASSERT_EQ(rig_close(&r), 0);
+    TEST_END();
+}
+
+/* The same for run_command: the session is there, so nobody is told that it
+ * ended, and the assistant gets its turn with what happened. */
+int test_ai_panel_refused_run_command_goes_on(void)
+{
+    TEST_BEGIN();
+    for (int unsafe = 0; unsafe <= 1; unsafe++) {
+        Rig r;
+        ASSERT_TRUE(rig_open(&r, NULL));
+        const int id = runcmd_card(&r, "cd /tmp/x", "ls build");
+        press(&r, IDC_CMD_APPROVE_ALL, id);
+        if (unsafe) cmd_batch_find(&r.a.st->batches, id)->q.entries[0].command[2] = '\n';
+        else r.a.refuse_from = 2;
+        tick(&r);
+        ASSERT_EQ(data(&r)->dispatch.active, 0);
+        ASSERT_EQ(r.a.st->batches.count, 0);
+        const AiConversation *c = &data(&r)->conv;
+        ASSERT_EQ(noted(c, "session ended"), 0);
+        ASSERT_EQ(noted(c, unsafe ? "not run (command rejected: control characters)"
+                                  : "not run (the session did not accept the command)"), 1);
+        ASSERT_EQ(noted(c, "cancelled before it was sent (an earlier command could not be sent)"), 1);
+        ASSERT_EQ(row_shown(&r, "session ended"), 0);
+        ASSERT_EQ(r.a.st->busy, 1);                  /* the next request is on its way */
+        ASSERT_TRUE(answered(&r));
+        ASSERT_EQ(rig_close(&r), 0);
+    }
     TEST_END();
 }
 
