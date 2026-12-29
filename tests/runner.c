@@ -1826,6 +1826,12 @@ int test_paint_poll_critical_bypasses_cooldown(void);
 int test_paint_poll_cooldown_boundary_scales_with_cooldown(void);
 int test_paint_force_rows(void);
 
+/* test_reconnect_platform.c */
+int test_reconnect_own_profile_is_matched_by_name_too(void);
+int test_reconnect_named_platform_is_set_and_locked(void);
+int test_reconnect_auto_releases_a_lock(void);
+int test_reconnect_auto_keeps_a_detected_platform(void);
+
 /* test_session_log.c */
 int test_session_log_split_at_every_byte(void);
 int test_session_log_random_chunks(void);
@@ -8734,6 +8740,10 @@ int main(void) {
     failed += test_paint_force_rows();
 
     printf("\n--- Log open error ---\n");
+    failed += test_reconnect_own_profile_is_matched_by_name_too();
+    failed += test_reconnect_named_platform_is_set_and_locked();
+    failed += test_reconnect_auto_releases_a_lock();
+    failed += test_reconnect_auto_keeps_a_detected_platform();
     failed += test_session_log_split_at_every_byte();
     failed += test_session_log_random_chunks();
     failed += test_ansi_strip_intermediate_escapes();

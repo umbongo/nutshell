@@ -3,6 +3,7 @@
 #ifdef _WIN32
 
 #include "window_internal.h"
+#include "reconnect_platform.h"
 #include "dlog.h"
 #include "conpty_anchor.h"
 #include "xmalloc.h"
@@ -793,6 +794,17 @@ void on_status_click(int index, void *user_data, TabStatus status) {
             if (pr)
                 memcpy(s->conn_profile.top_anchor, pr->top_anchor,
                        sizeof(s->conn_profile.top_anchor));
+        }
+
+        /* So does an edited platform, a local shell's too (start_local_shell()
+         * below then locks by the shell what the profile leaves open). */
+        const Profile *own = reconnect_own_profile(g_config, &s->conn_profile);
+        if (own) {
+            memcpy(s->conn_profile.platform, own->platform,
+                   sizeof(s->conn_profile.platform));
+            reconnect_apply_platform(own->platform, &s->ai_state.platform,
+                                     &s->platform_locked, &s->platform_scanned,
+                                     &s->platform_scan_ticks);
         }
 
         int tidx = tabs_find(g_hwndTabs, s);

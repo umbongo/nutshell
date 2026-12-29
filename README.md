@@ -73,7 +73,7 @@ Open the **Session Manager** with **Ctrl+Shift+T** or by clicking the **+** area
 | **Port** | SSH port (default: 22); telnet's default is 23 |
 | **Username** | Login username |
 | **Auth Type** | Password or SSH Key |
-| **Platform** | Which CLI this host speaks, used to classify command safety. **Auto-detect** (the default) reads the login banner and prompt; pin it explicitly to Linux/Unix, Cisco IOS/IOS-XE, Cisco NX-OS, Cisco ASA, HP ProCurve, HPE Comware, Aruba OS-CX, ArubaOS, PAN-OS, Junos, FortiOS, VyOS or RouterOS when you'd rather not rely on detection |
+| **Platform** | Which CLI this host speaks, used to classify command safety. **Auto-detect** (the default) reads the login banner and prompt; pin it explicitly to Linux/Unix, Cisco IOS/IOS-XE, Cisco NX-OS, Cisco ASA, HP ProCurve, HPE Comware, Aruba OS-CX, ArubaOS, PAN-OS, Junos, FortiOS, VyOS or RouterOS when you'd rather not rely on detection. An edit to it applies the next time the tab reconnects; a tab left on Auto-detect keeps what it had detected |
 | **Resize** | SSH only: which line of the screen stays put when the window is resized. **Auto-detect** (the default) keeps the top line when the server says it is OpenSSH for Windows and the bottom line otherwise; **Off** keeps the bottom line, as before; **On** always keeps the top line. Local shells always keep the top line, Telnet the bottom |
 | **Password / Key Path** | Password for password auth, or path to private key file for key auth |
 | **Passphrase** | Passphrase for encrypted SSH keys (shown when auth type is Key) |
@@ -783,6 +783,7 @@ Selected files by area, not a full listing.
 │   │   ├── cmd_batch.c/.h             #   Set of pending command-approval batches per AI session (up to 8)
 │   │   ├── cmd_classify.c/.h          #   Command safety classification (Linux, Cisco, HP, Aruba, PAN-OS, Junos, FortiOS, VyOS, RouterOS)
 │   │   ├── cmd_detect.c/.h            #   Device-platform detection from the login banner and prompt
+│   │   ├── reconnect_platform.c/.h    #   An edited platform applies on reconnect
 │   │   ├── cmd_netrules.c/.h          #   Matcher for the network-device rule tables (word patterns to levels)
 │   │   ├── cmd_netrules_*.c           #   The rule tables, one file per vendor (Cisco, Aruba, Palo Alto, Fortinet), compiled in
 │   │   ├── cmd_policy.c/.h            #   Allowed level and Auto-approve policy per session
