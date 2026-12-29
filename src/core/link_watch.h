@@ -27,6 +27,13 @@
  * that one runs for 20 s after a keystroke, this one for as long as the
  * session lives, where repeated short gaps could put the report off for ever.
  *
+ * The keepalives are libssh2's, and it times them by the PC's clock, not by the
+ * tick counter: with the clock set back, none goes out until the clock is back
+ * where it was, and a healthy idle session falls silent. While that lasts
+ * (link_watch_note_keepalive()) the silence proves nothing and is not counted.
+ * A link that dies in that time is still noticed by TCP, whose own keepalive
+ * probes (ssh_session.c) run on another clock.
+ *
  * Ticks are millisecond counts that wrap at 2^32 (GetTickCount); every
  * difference is taken modulo 2^32.
  */
@@ -46,6 +53,7 @@ typedef struct {
     uint32_t chance_tick;  /* when the current chance started */
     uint64_t rx_mark;
     int      chance;       /* a chance is running; any byte ends it */
+    int      held;         /* the last keepalive call found the clock set back */
 } LinkWatch;
 
 /* A session connected at `now`. */
@@ -55,6 +63,11 @@ LinkWatchEvent link_watch_step(LinkWatch *lw, uint32_t now, uint64_t rx_total);
 /* The SSH keepalive interval to run: INPUT_STALL_PROBE_S during a chance, else
  * idle_s. */
 int            link_watch_keepalive_s(const LinkWatch *lw, int idle_s);
+/* After each libssh2_keepalive_send(): `next_s` is the wait it reported for the
+ * next keepalive, `interval_s` the interval set. A wait longer than the interval
+ * means that the PC's clock was set back: 1, and the silence starts again from
+ * now. Else 0. */
+int            link_watch_note_keepalive(LinkWatch *lw, uint32_t now, int next_s, int interval_s);
 /* Ms since the last byte. */
 uint32_t       link_watch_silent_ms(const LinkWatch *lw, uint32_t now);
 

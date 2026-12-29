@@ -10,6 +10,17 @@ void link_watch_init(LinkWatch *lw, uint32_t now, uint64_t rx_total)
     lw->chance_tick = now;
     lw->rx_mark = rx_total;
     lw->chance = 0;
+    lw->held = 0;
+}
+
+int link_watch_note_keepalive(LinkWatch *lw, uint32_t now, int next_s, int interval_s)
+{
+    if (!lw) return 0;
+    lw->held = interval_s > 0 && next_s > interval_s;
+    if (!lw->held) return 0;
+    lw->rx_tick = now;
+    lw->chance_tick = now;
+    return 1;
 }
 
 LinkWatchEvent link_watch_step(LinkWatch *lw, uint32_t now, uint64_t rx_total)

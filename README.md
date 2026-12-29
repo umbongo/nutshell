@@ -743,6 +743,10 @@ Time the PC spent asleep does not count against a session. After a wake
 Nutshell asks each SSH server for a sign of life every 2 seconds, and
 disconnects a session only when 30 seconds pass without one.
 
+Setting the PC's clock back does not count either. The SSH library sends no
+keepalive until the clock is back where it was, so for that time Nutshell does
+not take silence for a lost connection.
+
 ---
 
 ## Directory Structure

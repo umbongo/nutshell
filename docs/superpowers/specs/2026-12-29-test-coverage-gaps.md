@@ -130,7 +130,12 @@ newer unanswered-input check, which allows for "sleep, a blocked UI thread", say
 with a real sleep, where the network adapter may have dropped the connection anyway.
 
 **Closed** (`04d855b2`): after a gap in the polls the link gets a fresh 30 s chance
-(`src/core/link_watch.c`); the nine `test_link_watch_*` tests. Still not tried with a real sleep.
+(`src/core/link_watch.c`); the `test_link_watch_*` tests. Still not tried with a real sleep. The
+same false close came from setting the PC's clock back by more than about a minute: libssh2 times its
+keepalives by that clock and sends none until it has caught up. **Closed** too: while libssh2 reports a
+wait longer than the interval, silence is not counted (`test_link_watch_clock_set_back`,
+`test_link_watch_clock_set_back_and_sleep`, `test_input_stall_held_neither_warns_nor_closes`). In that
+time a dead link is left to TCP's own keepalive, which does not use the PC's clock.
 
 **Bug 4. Closing a tab whose server is still there leaked libssh2's whole session**, its keys and
 buffers included. An interactive session does not block, and there `libssh2_session_free()` frees

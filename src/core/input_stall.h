@@ -58,6 +58,9 @@ InputStallEvent input_stall_step(InputStall *st, unsigned long now, uint64_t rx_
  * for INPUT_STALL_PROBE_AFTER_MS, else
  * idle_s. */
 int             input_stall_keepalive_s(const InputStall *st, unsigned long now, int idle_s);
+/* No keepalive can go out (link_watch_note_keepalive()): the silence so far
+ * proves nothing and starts again from now. A warning already shown stays. */
+void            input_stall_hold(InputStall *st, unsigned long now);
 /* Ms since the arming write; 0 when not armed. */
 unsigned long   input_stall_silent_ms(const InputStall *st, unsigned long now);
 

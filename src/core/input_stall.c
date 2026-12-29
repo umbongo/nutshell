@@ -85,6 +85,11 @@ int input_stall_keepalive_s(const InputStall *st, unsigned long now, int idle_s)
                ? INPUT_STALL_PROBE_S : idle_s;
 }
 
+void input_stall_hold(InputStall *st, unsigned long now)
+{
+    if (st && st->armed) st->start_tick = now;
+}
+
 unsigned long input_stall_silent_ms(const InputStall *st, unsigned long now)
 {
     if (!st || !st->armed) return 0;

@@ -18,6 +18,9 @@ typedef struct {
     int       alive;       /* the server answers */
     uint32_t  rtt;
     uint32_t  ka_sent;     /* tick of the last keepalive */
+    int64_t   ahead;       /* ms the PC's clock was set back since then: libssh2 waits
+                            * for its clock to pass the last keepalive's time again */
+    int       held;        /* ticks at which the watch saw that */
     int       ka_count;
     int       pending;     /* an answer is on its way, due at `due` */
     uint32_t  due;
@@ -54,12 +57,18 @@ static void sim_tick(Sim *s, uint32_t later)
         s->closed_at = s->now;
         return;
     }
-    const uint32_t every = (uint32_t)link_watch_keepalive_s(&s->lw, SSH_KEEPALIVE_IDLE_S) * 1000u;
-    if (s->now - s->ka_sent >= every) {
+    const int every_s = link_watch_keepalive_s(&s->lw, SSH_KEEPALIVE_IDLE_S);
+    int next_s = every_s;
+    const int64_t left = (int64_t)every_s * 1000 + s->ahead - (int64_t)(uint32_t)(s->now - s->ka_sent);
+    if (left <= 0) {
         s->ka_sent = s->now;
+        s->ahead = 0;
         s->ka_count++;
         if (s->alive && !s->pending) { s->pending = 1; s->due = s->now + s->rtt; }
+    } else {
+        next_s = (int)((left + 999) / 1000);
     }
+    s->held += link_watch_note_keepalive(&s->lw, s->now, next_s, every_s);
 }
 
 static void sim_run(Sim *s, uint32_t ms)
@@ -238,6 +247,62 @@ int test_link_watch_tick_wraps(void)
     TEST_END();
 }
 
+/* The PC's clock set back by 20 s to a day, at any point of the keepalive
+ * interval: a healthy idle session stays open, and once keepalives go out again
+ * a dead link is reported as ever. */
+int test_link_watch_clock_set_back(void)
+{
+    TEST_BEGIN();
+    static const uint32_t back[] = { 1000u, 20000u, 61000u, 2 * MIN, HOUR, 24 * HOUR };
+    static const uint32_t before[] = { 1000u, 29900u, 45000u };
+    for (int i = 0; i < 6; i++)
+        for (int b = 0; b < 3; b++) {
+            Sim s;
+            sim_open(&s, 777, 1);
+            sim_run(&s, before[b]);
+            s.ahead = back[i];
+            sim_run(&s, back[i] + 10 * MIN);
+            ASSERT_FALSE(s.closed);
+            ASSERT_EQ(s.held > 0, back[i] > before[b] % 30000u);
+            ASSERT_EQ(s.ahead, 0);                       /* keepalives run again */
+            const int held = s.held;
+            s.alive = 0;
+            s.pending = 0;
+            const uint32_t died = s.now;
+            sim_run(&s, 5 * MIN);
+            ASSERT_TRUE(s.closed);
+            ASSERT_TRUE(s.closed_at - died <= NETWORK_FAILURE_TIMEOUT_MS + TICK);
+            ASSERT_EQ(s.held, held);
+        }
+    TEST_END();
+}
+
+/* Set back while the PC slept (the clock corrected on waking), and asleep while
+ * no keepalive can go out: the wake is still seen, and the session stays. */
+int test_link_watch_clock_set_back_and_sleep(void)
+{
+    TEST_BEGIN();
+    for (int first = 0; first <= 1; first++) {
+        Sim s;
+        sim_open(&s, 777, 1);
+        sim_run(&s, 10000);
+        if (first) { s.ahead = HOUR; sim_run(&s, MIN); }
+        s.pending = 0;
+        sim_tick(&s, 5 * MIN);
+        ASSERT_EQ(s.wakes, 1);
+        if (!first) s.ahead = HOUR;
+        sim_run(&s, 30 * MIN);
+        ASSERT_FALSE(s.closed);
+        sim_run(&s, HOUR);
+        ASSERT_FALSE(s.closed);
+        s.alive = 0;
+        s.pending = 0;
+        sim_run(&s, 5 * MIN);
+        ASSERT_TRUE(s.closed);
+    }
+    TEST_END();
+}
+
 /* Every tab is judged on its own link, all in the same tick after the wake. */
 int test_link_watch_several_sessions(void)
 {
@@ -277,6 +342,20 @@ int test_link_watch_limits(void)
     for (uint32_t t = 61100; t <= 151000; t += TICK)
         ASSERT_EQ(link_watch_step(&lw, t, 10), LINK_WATCH_NONE);
     ASSERT_EQ(link_watch_step(&lw, 151001, 10), LINK_WATCH_TIMEOUT);
+
+    /* no wait longer than the interval, keepalives off, a failed call: not held */
+    link_watch_init(&lw, 0, 9);
+    ASSERT_EQ(link_watch_note_keepalive(&lw, 5000, 30, 30), 0);
+    ASSERT_EQ(link_watch_note_keepalive(&lw, 5000, 0, 30), 0);
+    ASSERT_EQ(link_watch_note_keepalive(&lw, 5000, 40, 0), 0);
+    ASSERT_EQ(link_watch_silent_ms(&lw, 5000), 5000u);
+    ASSERT_EQ(lw.held, 0);
+    ASSERT_EQ(link_watch_note_keepalive(&lw, 5000, 31, 30), 1);
+    ASSERT_EQ(link_watch_silent_ms(&lw, 5000), 0u);
+    ASSERT_EQ(lw.held, 1);
+    ASSERT_EQ(link_watch_note_keepalive(&lw, 6000, 30, 30), 0);
+    ASSERT_EQ(lw.held, 0);
+    ASSERT_EQ(link_watch_note_keepalive(NULL, 6000, 31, 30), 0);
 
     link_watch_init(NULL, 0, 0);
     ASSERT_EQ(link_watch_step(NULL, 0, 0), LINK_WATCH_NONE);
