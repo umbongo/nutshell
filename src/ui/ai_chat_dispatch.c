@@ -965,12 +965,6 @@ void ai_chat_cancel_tool_batches(AiChatData *d, AiSessionState *state)
     }
 }
 
-/* line_clear_mode is the caller's (ai_chat_dispatch_tick's) already-decided
- * DispatchLineClearMode -- computed once per tick from the same
- * term_cursor_row_is_windows_prompt() reading ai_chat_dispatch_tick used for its
- * own no-prefix safety gate, and handed in rather than recomputed here,
- * so the prefix actually written can never disagree with the check that
- * decided it was safe to send at all (dispatch_line_clear.h). */
 /* Seal the command-marker origin the dispatcher stamped. Only the terminal
  * that was stamped is sealed, and only while it is still active_term (a
  * pointer that changed is never dereferenced). The seal sets dirty on rows it
@@ -983,13 +977,17 @@ void ai_chat_origin_seal(AiChatData *d)
     d->origin_term = NULL;
 }
 
+/* line_clear_mode is the step's (cmd_dispatch_step()), decided from the same
+ * reading as its own no-prefix safety gate and handed in rather than recomputed
+ * here, so the prefix actually written can never disagree with the check that
+ * decided it was safe to send at all (dispatch_line_clear.h). */
 static void execute_command(AiChatData *d, const char *cmd,
                              DispatchLineClearMode line_clear_mode,
                              RunCmdCall *call)
 {
     if (!d || !cmd || !cmd[0]) return;
-    SessionIo *io = d->active_io;
-    if (!io || !io->write) {
+    const CmdSendCheck check = cmd_dispatch_send_check(d->active_io, cmd);
+    if (check == CMD_SEND_NO_SESSION) {
         chat_msg_append(&d->msg_list, CHAT_ITEM_STATUS,
                         "[error: no active session]");
         if (d->hChatList) chat_listview_invalidate(d->hChatList);
@@ -1001,10 +999,8 @@ static void execute_command(AiChatData *d, const char *cmd,
      * chat_approval_add() already refuse a command containing a raw
      * control byte, a UTF-8-encoded C1 control, or a bidi override/isolate
      * character, refuse to write one to the channel here too -- this is
-     * the last point before the bytes reach the remote shell. Shared with
-     * paste_filter_controls() -- see text_has_unsafe_command_char() in
-     * src/core/paste_filter.h. */
-    if (text_has_unsafe_command_char(cmd)) {
+     * the last point before the bytes reach the remote shell. */
+    if (check == CMD_SEND_UNSAFE) {
         chat_msg_append(&d->msg_list, CHAT_ITEM_STATUS,
             "[command rejected: control characters inside an EXEC block]");
         if (d->hChatList) chat_listview_invalidate(d->hChatList);
@@ -1029,21 +1025,12 @@ static void execute_command(AiChatData *d, const char *cmd,
      * line) as the readline line-editing idiom it is. PSReadLine
      * (PowerShell) and cmd.exe both take those two bytes as literal input
      * instead, which used to land "^E^U" in front of every dispatched
-     * command (see dispatch_line_clear.h). The caller (ai_chat_dispatch_tick) has
-     * already confirmed the line is otherwise empty and quiet since the
-     * user's last keystroke when no prefix is about to be sent -- see
-     * term_at_unambiguous_prompt() and dispatch_keystroke_too_recent(). */
-    int wrote_ok = 1;
-    if (line_clear_mode == DISPATCH_LINE_CLEAR_READLINE)
-        wrote_ok = io->write(io->ctx, "\x05\x15", 2) >= 0;
-
-    /* Send command + CR to the session (CR = Enter key, same as WM_CHAR).
-     * The outgoing queue refuses a long write at its cap while it still
-     * takes one byte, so a refused command must not be followed by a bare
-     * Enter. */
-    if (wrote_ok) wrote_ok = io->write(io->ctx, cmd, (size_t)strlen(cmd)) >= 0;
-    if (wrote_ok) wrote_ok = io->write(io->ctx, "\r", 1) >= 0;
-    if (!wrote_ok) {
+     * command (see dispatch_line_clear.h). cmd_dispatch_step() has already
+     * confirmed the line is otherwise empty and quiet since the user's last
+     * keystroke when no prefix is about to be sent. The outgoing queue refuses
+     * a long write at its cap while it still takes one byte, so a refused
+     * command is not followed by a bare Enter. */
+    if (!cmd_dispatch_write(d->active_io, cmd, line_clear_mode)) {
         chat_msg_append(&d->msg_list, CHAT_ITEM_STATUS,
                         "[error: the command could not be sent (the session is not accepting input)]");
         if (d->hChatList) chat_listview_invalidate(d->hChatList);
@@ -1051,7 +1038,6 @@ static void execute_command(AiChatData *d, const char *cmd,
         /* The row does not show the command: the check removes the id. */
         ai_chat_origin_seal(d);
     }
-
 }
 
 /* Start the command dispatcher on one specific batch: sends every command
@@ -1072,29 +1058,13 @@ void ai_chat_dispatch_start(AiChatData *d, int batch_id)
      * finishes during a stream, so no continue message is ever produced
      * while busy. An approved row stays APPROVED, and
      * ai_chat_maybe_start_next_batch() picks it up when the stream ends. */
-    if (!d || !d->active_state || d->dispatch_active || ACTIVE_BUSY(d)) return;
+    if (!d || !d->active_state) return;
 
     CmdBatch *batch = cmd_batch_find(&d->active_state->batches, batch_id);
-    if (!batch || chat_approval_next_approved(&batch->q) < 0) return;
-
-    DWORD now = GetTickCount();
-
-    d->dispatch_active = 1;
-
+    if (!cmd_dispatch_start(&d->dispatch, batch, ACTIVE_BUSY(d), d->active_term,
+                            GetTickCount64()))
+        return;
     ai_chat_voice_busy_changed(d);
-    d->dispatch_batch_id = batch->id;
-    d->dispatch_seq = d->active_term ? d->active_term->write_seq : 0;
-    d->dispatch_await_echo = 0;
-    d->dispatch_last_change_tick = now;
-    d->dispatch_last_idx = -1;
-    d->dispatch_sent_count = 0;
-    d->dispatch_stall_reported = 0;
-    d->dispatch_ambiguous_since_tick = 0;
-    d->dispatch_ambiguous_reported = 0;
-    dispatch_alt_stall_reset(&d->alt_stall);
-    d->dispatch_start_tick = now;
-    d->dispatch_last_progress_tick = now;
-    d->dispatch_last_diag_log_tick = 0;
 
     {
         int windows_prompt = term_cursor_row_is_windows_prompt(d->active_term);
@@ -1128,7 +1098,7 @@ void ai_chat_dispatch_start(AiChatData *d, int batch_id)
  * waiting for another user action. */
 void ai_chat_maybe_start_next_batch(AiChatData *d)
 {
-    if (!d || !d->active_state || d->dispatch_active || ACTIVE_BUSY(d)) return;
+    if (!d || !d->active_state || d->dispatch.active || ACTIVE_BUSY(d)) return;
     CmdBatch *nb = cmd_batch_next_runnable(&d->active_state->batches);
     if (nb) ai_chat_dispatch_start(d, nb->id);
 }
@@ -1163,17 +1133,14 @@ void ai_chat_maybe_start_next_batch(AiChatData *d)
 void ai_chat_dispatch_cancel(AiChatData *d, const char *status_msg, int notify,
                              RunCmdCause cause)
 {
-    if (!d || !d->dispatch_active) return;
+    if (!d || !d->dispatch.active) return;
+    const int batch_id = d->dispatch.batch_id;
 
     /* Before the batch is removed and before any caller changes the terminal. */
     ai_chat_origin_seal(d);
     KillTimer(d->hwnd, TIMER_CMD_QUEUE);
-    d->dispatch_active = 0;
+    cmd_dispatch_stop(&d->dispatch);
     ai_chat_voice_busy_changed(d);
-    d->dispatch_stall_reported = 0;
-    d->dispatch_ambiguous_since_tick = 0;
-    d->dispatch_ambiguous_reported = 0;
-    dispatch_alt_stall_reset(&d->alt_stall);
 
     char continue_text[4096] = "";
     int have_continue = 0;
@@ -1181,7 +1148,7 @@ void ai_chat_dispatch_cancel(AiChatData *d, const char *status_msg, int notify,
     CmdBatch *runcmd_batch = NULL;   /* ended by the finish, below */
 
     CmdBatch *batch = d->active_state
-        ? cmd_batch_find(&d->active_state->batches, d->dispatch_batch_id)
+        ? cmd_batch_find(&d->active_state->batches, batch_id)
         : NULL;
     if (batch && batch->runcmd) {
         runcmd_batch = batch;
@@ -1215,15 +1182,14 @@ void ai_chat_dispatch_cancel(AiChatData *d, const char *status_msg, int notify,
         ai_chat_batch_remove_recorded(d, d->active_state, batch, 1);
         if (d->hChatList) chat_listview_invalidate(d->hChatList);
     }
-    d->dispatch_batch_id = 0;
 
     /* Stop at a continuation prompt: the shell is holding an unfinished
      * line (an unclosed quote, a half-typed here-doc). Ctrl+C throws it
      * away so the next thing the user types isn't swallowed by it. At a
      * primary prompt nothing is sent, as before. */
-    if (notify && d->active_io && d->active_io->write && d->active_term &&
-        term_at_continuation_prompt_ex(d->active_term, d->fullscreen_typing))
-        d->active_io->write(d->active_io->ctx, "\x03", 1);
+    if (notify)
+        cmd_dispatch_drop_unfinished_line(d->active_io, d->active_term,
+                                          d->fullscreen_typing);
 
     if (status_msg) {
         chat_msg_append(&d->msg_list, CHAT_ITEM_STATUS, status_msg);
@@ -1239,7 +1205,7 @@ void ai_chat_dispatch_cancel(AiChatData *d, const char *status_msg, int notify,
         ai_chat_runcmd_finish(d, d->active_state, runcmd_batch, cause);
     else if (have_continue &&
              ai_chat_send_continue_message(d, continue_text, unattended) < 0 &&
-             !d->dispatch_active && d->activity.phase == ACTIVITY_EXECUTING) {
+             !d->dispatch.active && d->activity.phase == ACTIVITY_EXECUTING) {
         /* A cancel's continue that cannot launch leaves no request in
          * flight: the line must not keep reading "Executing". */
         chat_activity_reset(&d->activity);
@@ -1342,11 +1308,11 @@ static int describe_cursor_row(const Terminal *term, char *buf, size_t buf_size,
  * reporter's own machine/session -- this exists to capture that, without
  * asking for a debugger attach. Logs at ai WARN (the debug log folder,
  * always on -- see init_app_log(), src/main.c) every field the settle
- * gate (`ready = !dispatch_await_echo && quiet && term_at_prompt(term)`,
- * ai_chat_dispatch_tick() below) and the no-prefix safety checks actually read,
+ * gate (`!await_echo && quiet && term_at_prompt(term)`,
+ * cmd_dispatch_step()) and the no-prefix safety checks actually read,
  * but only once a batch has gone >3 s without sending a command or
- * settling (d->dispatch_last_progress_tick), and at most once every 2 s
- * after that (d->dispatch_last_diag_log_tick) -- cheap in the case that
+ * settling (d->dispatch.last_progress_tick), and at most once every 2 s
+ * after that (d->dispatch.last_diag_log_tick) -- cheap in the case that
  * matters (nothing happening) and silent otherwise. Never logs command
  * text beyond the cursor row (which may hold whatever the user typed
  * there -- acceptable for a local diagnostic log -- but never the AI
@@ -1356,16 +1322,16 @@ static void dispatch_log_stall_if_due(AiChatData *d, CmdBatch *batch)
     if (!d || !batch) return;
 
     DWORD now = GetTickCount();
-    if (now - d->dispatch_last_progress_tick <= 3000u) return;
-    if (d->dispatch_last_diag_log_tick != 0 &&
-        now - d->dispatch_last_diag_log_tick < 2000u) return;
-    d->dispatch_last_diag_log_tick = now;
+    if (now - d->dispatch.last_progress_tick <= 3000u) return;
+    if (d->dispatch.last_diag_log_tick != 0 &&
+        now - d->dispatch.last_diag_log_tick < 2000u) return;
+    d->dispatch.last_diag_log_tick = now;
 
     Terminal *term = d->active_term;
 
     int next_idx = chat_approval_next_approved(&batch->q);
     unsigned long seq = term ? term->write_seq : 0;
-    int quiet = (int)((now - d->dispatch_last_change_tick) >= PROMPT_QUIET_MS);
+    int quiet = (int)((now - d->dispatch.last_change_tick) >= CMD_DISPATCH_QUIET_MS);
     int at_prompt = term_at_prompt_ex(term, d->fullscreen_typing);
     int unambiguous = term_at_unambiguous_prompt_ex(term, d->fullscreen_typing);
     int continuation = term_at_continuation_prompt_ex(term, d->fullscreen_typing);
@@ -1399,9 +1365,9 @@ static void dispatch_log_stall_if_due(AiChatData *d, CmdBatch *batch)
          "continuation=%d windows_prompt=%d mode=%s keystroke_ms=%s "
          "alt_screen=%d fullscreen_typing=%d row=%d col=%d rows=%d cols=%d "
          "row_ok=%d",
-         batch->id, idx_desc, d->dispatch_sent_count, d->dispatch_await_echo,
-         quiet, (unsigned long)(now - d->dispatch_last_change_tick),
-         seq, d->dispatch_seq, at_prompt, unambiguous, continuation,
+         batch->id, idx_desc, d->dispatch.sent_count, d->dispatch.await_echo,
+         quiet, (unsigned long)(now - d->dispatch.last_change_tick),
+         seq, d->dispatch.seq, at_prompt, unambiguous, continuation,
          windows_prompt,
          mode == DISPATCH_LINE_CLEAR_READLINE ? "READLINE" : "NONE",
          keystroke_desc,
@@ -1413,21 +1379,48 @@ static void dispatch_log_stall_if_due(AiChatData *d, CmdBatch *batch)
                  row_desc, strlen(row_desc));
 }
 
-/* TIMER_CMD_QUEUE tick: advance the dispatcher (on d->dispatch_batch_id)
- * by at most one command. Tracks "quiet" (no terminal writes) and
- * "changed since the last send" (dispatch_await_echo) off
- * active_term->write_seq so the prompt that was on screen before a
- * command runs can never be mistaken for the next prompt. See
+/* A batch has ended: no more ticks, and the dispatcher is at rest. */
+static void dispatch_rest(AiChatData *d)
+{
+    KillTimer(d->hwnd, TIMER_CMD_QUEUE);
+    cmd_dispatch_stop(&d->dispatch);
+    ai_chat_voice_busy_changed(d);
+}
+
+static void dispatch_send_button_rest(AiChatData *d)
+{
+    if (!d->hSendBtn) return;
+    SetWindowText(d->hSendBtn, ">");
+    InvalidateRect(d->hSendBtn, NULL, TRUE);
+}
+
+/* TIMER_CMD_QUEUE tick: advance the dispatcher (on d->dispatch.batch_id)
+ * by at most one command. cmd_dispatch_step() (src/core/cmd_dispatch.h)
+ * decides; this does what it says. See
  * docs/superpowers/specs/2026-09-07-command-dispatch-and-
  * auto-approve-levels.md, section A. */
 void ai_chat_dispatch_tick(AiChatData *d)
 {
-    if (!d || !d->dispatch_active) return;
+    if (!d || !d->dispatch.active) return;
+
+    CmdBatch *batch = d->active_state
+        ? cmd_batch_find(&d->active_state->batches, d->dispatch.batch_id)
+        : NULL;
+    if (d->active_term && d->active_io) dispatch_log_stall_if_due(d, batch);
+
+    CmdDispatchEnv env;
+    env.term = d->active_term;
+    env.io = d->active_io;
+    env.shell_name = active_shell_name(d);
+    env.fullscreen_typing = d->fullscreen_typing;
+    env.now_ms = GetTickCount64();
+    CmdDispatchStep step;
+    cmd_dispatch_step(&d->dispatch, batch, &env, &step);
 
     /* The transport can vanish mid-batch (window_ai.c clears active_io before
      * closing it at EOF), and the batch must be abandoned visibly rather
      * than waiting for a prompt that cannot come. */
-    if (!d->active_term || !d->active_io) {
+    if (step.action == CMD_DISPATCH_SESSION_ENDED) {
         /* One row per ended session: a later auto-approved batch dispatched
          * into the same ended session cancels without another. */
         if (!d->session_end_row_posted) {
@@ -1444,272 +1437,66 @@ void ai_chat_dispatch_tick(AiChatData *d)
         return;
     }
 
-    CmdBatch *batch = d->active_state
-        ? cmd_batch_find(&d->active_state->batches, d->dispatch_batch_id)
-        : NULL;
-    if (!batch) {
+    if (step.action == CMD_DISPATCH_BATCH_GONE || !batch) {
         /* The batch vanished from under the dispatcher (e.g. the session
          * it belonged to was switched away from and its dispatch was
          * cancelled, but this stale tick still fired) -- stop cleanly. */
         ai_chat_origin_seal(d);
-        KillTimer(d->hwnd, TIMER_CMD_QUEUE);
-        d->dispatch_active = 0;
-        ai_chat_voice_busy_changed(d);
-        d->dispatch_batch_id = 0;
-        d->dispatch_stall_reported = 0;
-        d->dispatch_ambiguous_since_tick = 0;
-        d->dispatch_ambiguous_reported = 0;
-        dispatch_alt_stall_reset(&d->alt_stall);
-        if (d->hSendBtn) {
-            SetWindowText(d->hSendBtn, ">");
-            InvalidateRect(d->hSendBtn, NULL, TRUE);
-        }
+        dispatch_rest(d);
+        dispatch_send_button_rest(d);
         return;
     }
 
-    dispatch_log_stall_if_due(d, batch);
-
-    unsigned long seq = d->active_term->write_seq;
-    int output_arrived = 0;
-    if (seq != d->dispatch_seq) {
-        output_arrived = 1;
-        d->dispatch_seq = seq;
-        d->dispatch_last_change_tick = GetTickCount();
-        d->dispatch_await_echo = 0;
-        /* Output means the stall (if there was one) is over: the next one
-         * gets its own status line. The ambiguous-prompt wait is *not*
-         * reset here, deliberately: a command that updates a line ending
-         * in something prompt-shaped (a progress bar's "... 50 %",
-         * redirection's "... >") on every burst of output would otherwise
-         * re-arm and re-report every cycle without ever timing out --
-         * dispatch_ambiguous_since_tick/_reported are cleared only when
-         * the check actually passes, or the batch starts, cancels or
-         * finishes (see below and ai_chat_dispatch_start()/ai_chat_dispatch_cancel()). */
-        d->dispatch_stall_reported = 0;
-    }
-
-    int quiet = (GetTickCount() - d->dispatch_last_change_tick) >= PROMPT_QUIET_MS;
-    int ready = !d->dispatch_await_echo && quiet &&
-                term_at_prompt_ex(d->active_term, d->fullscreen_typing);
-    if (!ready) {
-        /* A command is ready to send but a full-screen program (tmux, vim...)
-         * holds the alternate screen: after 3 s say why, once per wait
-         * (dispatch_alt_stall.h). Leaving the alternate screen, a send,
-         * a cancel or the batch ending resets the tracker. */
-        {
-            /* Not while the continuation report below fires, and with the
-             * switch on not while an echo is awaited (the dispatcher's own
-             * send is still landing). */
-            int blocked_on_alt = chat_approval_next_approved(&batch->q) >= 0 &&
-                                 d->active_term->alt_screen_active &&
-                                 !(d->fullscreen_typing && d->dispatch_await_echo) &&
-                                 !term_at_continuation_prompt_ex(
-                                     d->active_term, d->fullscreen_typing);
-            const char *alt_msg = dispatch_alt_stall_step(
-                &d->alt_stall, blocked_on_alt, d->fullscreen_typing,
-                output_arrived,
-                (unsigned long long)GetTickCount64());
-            if (alt_msg) {
-                chat_msg_append(&d->msg_list, CHAT_ITEM_STATUS, alt_msg);
-                if (d->hChatList) chat_listview_invalidate(d->hChatList);
-            }
-        }
-        /* A shell waiting for the rest of an unfinished line looks exactly
-         * like a hang from here: no output, and no primary prompt to send
-         * the next command to. Say so once per stall and keep waiting --
-         * never a Ctrl+C of our own accord, because a command that prompts
-         * with "> " itself (read -p, a REPL) is indistinguishable from an
-         * unclosed quote and killing it would be worse. The check runs
-         * whether or not a command has been sent, so a quote the user
-         * opened by hand before the batch is reported too. */
-        if (quiet && !d->dispatch_await_echo && !d->dispatch_stall_reported &&
-            term_at_continuation_prompt_ex(d->active_term,
-                                           d->fullscreen_typing)) {
-            d->dispatch_stall_reported = 1;
-            chat_msg_append(&d->msg_list, CHAT_ITEM_STATUS,
-                "[the shell is waiting for more input (a \">\" or \">>\" prompt). "
-                "Finish the line in the terminal, or press Stop to cancel.]");
-            if (d->hChatList) chat_listview_invalidate(d->hChatList);
-        }
-        return;
-    }
-    dispatch_alt_stall_reset(&d->alt_stall);   /* the wait (if any) is over */
-
-    int idx = chat_approval_next_approved(&batch->q);
-    if (idx >= 0) {
-        if (d->dispatch_last_idx >= 0) {
-            chat_approval_set_completed(&batch->q, d->dispatch_last_idx);
-            ai_chat_origin_seal(d);
-            /* The finished call's output, read at the prompt (a no-op after
-             * the first tick that sees it, the capture's own flag). */
-            runcmd_take_entry(d, batch, d->dispatch_last_idx);
-            /* Sync the display now, not only right before the next send
-             * below: the checks that follow can return without sending
-             * anything this tick (a no-prefix wait, possibly for several
-             * ticks in a row), and the card for the command that just
-             * finished must not sit showing "running" for that whole
-             * wait. */
+    if (step.completed >= 0) {
+        ai_chat_origin_seal(d);
+        /* The finished call's output, read at the prompt (a no-op after
+         * the first tick that sees it, the capture's own flag). */
+        runcmd_take_entry(d, batch, step.completed);
+        if (step.action != CMD_DISPATCH_SETTLED) {
             chat_msg_batch_sync_run(&d->msg_list, batch->id, &batch->q, 0);
             if (d->hChatList) chat_listview_invalidate(d->hChatList);
         }
+    }
 
-        /* Computed once per tick and reused for both the safety gate below
-         * and the execute_command() call further down, so the prefix
-         * actually written can never disagree with the check that decided
-         * it was safe to send (see execute_command()'s line_clear_mode
-         * parameter doc). term_cursor_row_is_windows_prompt() overrides
-         * the session's own kind/shell name to NONE whenever the live
-         * cursor row looks like a PowerShell or cmd prompt -- an SSH
-         * session to a Windows host, or a pwsh/cmd started as a nested
-         * shell inside a local Git bash/MSYS2 session (dispatch_line_clear.h). */
-        int windows_prompt = term_cursor_row_is_windows_prompt(d->active_term);
-        DispatchLineClearMode line_clear_mode = dispatch_line_clear_mode(
-            active_session_kind(d), active_shell_name(d), windows_prompt);
+    if (step.action == CMD_DISPATCH_GIVE_UP) {
+        ai_chat_dispatch_cancel(d, step.status, 1,
+                                runcmd_path_plan(RUNCMD_PATH_TIMEOUT).cause);
+        return;
+    }
 
-        /* For a local shell that gets no clear-line prefix (PowerShell,
-         * cmd, custom, or one not yet resolved -- see execute_command()
-         * and dispatch_line_clear.h; SSH normally always gets the prefix,
-         * whatever its CmdPlatform, unless windows_prompt overrides it),
-         * term_at_prompt()'s loose check above -- the cursor row simply
-         * ends in a prompt character -- is not enough to send on: "PS
-         * C:\Users\thoma> ls -la >" also ends in '>' (a redirection
-         * operator mid-command) and would have the AI's command appended
-         * to a line the user is still typing. A readline shell (or any SSH
-         * session not currently at a Windows prompt) always gets the
-         * Ctrl+E Ctrl+U prefix regardless of what is on the line first, so
-         * the loose check already covers it -- this block runs only for
-         * the no-prefix path, and only here (inside idx >= 0, after the
-         * previous entry is marked completed), so a fully-sent batch
-         * settling below is never at risk of it and every card reflects
-         * reality before any cancel below. */
-        if (line_clear_mode == DISPATCH_LINE_CLEAR_NONE) {
-            DWORD now_tick = GetTickCount();
+    if (step.status) {
+        chat_msg_append(&d->msg_list, CHAT_ITEM_STATUS, step.status);
+        if (d->hChatList) chat_listview_invalidate(d->hChatList);
+    }
 
-            /* A keystroke landed too recently to trust the cursor row
-             * (ConPTY echoes asynchronously, so a character just typed
-             * but not yet echoed is invisible to the row text below --
-             * see dispatch_keystroke_too_recent()). Delay silently: this
-             * is not "an ambiguous prompt" -- it resolves on its own the
-             * moment the echo catches up (almost always well under a
-             * second), so it must not post the status line below, nor
-             * start or advance the 5 s cancel clock -- only a prompt row
-             * that is genuinely ambiguous does either of those.
-             * last_input_tick (SessionIo.last_input_tick,
-             * src/term/session_io.h) points at Session.last_term_input_tick
-             * specifically, bumped only where a keystroke or paste is
-             * actually written to *this* terminal's session -- not AI-panel
-             * typing or mouse-wheel scrolling, neither of which can glue
-             * text onto a dispatched command, so typing the AI's next
-             * question cannot stall or cancel this batch. NULL when
-             * nothing tracks one for this session, in which case there is
-             * nothing to guard against. */
-            if (d->active_io && d->active_io->last_input_tick) {
-                unsigned long since_keystroke = (unsigned long)
-                    (now_tick - *d->active_io->last_input_tick);
-                if (dispatch_keystroke_too_recent(since_keystroke))
-                    return;
-            }
-
-            /* The stricter, bare-prompt-only check: an ordinary prompt can
-             * legitimately have a space right before its terminator (cmd's
-             * default "$P $G" renders as "C:\x >"; a themed prompt like
-             * "[main] >"), so this alone must not cancel the batch
-             * outright. */
-            if (!term_at_unambiguous_prompt_ex(d->active_term,
-                                               d->fullscreen_typing)) {
-                /* Not something waiting out can necessarily fix -- unlike
-                 * a continuation prompt, finishing the command does not
-                 * make an oddly-shaped prompt stop looking ambiguous --
-                 * but a single failed check must not cancel outright
-                 * either: report once and keep waiting, the same pattern
-                 * as the continuation-prompt stall above, and cancel only
-                 * once the condition has persisted past
-                 * DISPATCH_AMBIGUOUS_PROMPT_TIMEOUT_MS (see
-                 * dispatch_line_clear.h for why that bound exists and how
-                 * it was chosen). The timer and the report-once flag are
-                 * cleared only when this check passes below, or the batch
-                 * starts, cancels or finishes -- never merely because
-                 * output arrived (see the write_seq handling above) --
-                 * so a command that keeps refreshing a prompt-shaped line
-                 * cannot re-arm this every burst without ever timing out. */
-                if (d->dispatch_ambiguous_since_tick == 0)
-                    d->dispatch_ambiguous_since_tick = now_tick;
-
-                unsigned long since_ambiguous = (unsigned long)
-                    (now_tick - d->dispatch_ambiguous_since_tick);
-
-                if (dispatch_ambiguous_prompt_timed_out(since_ambiguous)) {
-                    ai_chat_dispatch_cancel(d,
-                        "[not sent: the input line isn't empty, or the "
-                        "prompt ends with a space before its last "
-                        "character]", 1,
-                        runcmd_path_plan(RUNCMD_PATH_TIMEOUT).cause);
-                    return;
-                }
-
-                if (!d->dispatch_ambiguous_reported) {
-                    d->dispatch_ambiguous_reported = 1;
-                    chat_msg_append(&d->msg_list, CHAT_ITEM_STATUS,
-                        "[not sent yet: the input line isn't empty, or the "
-                        "prompt ends with a space before its last "
-                        "character. Waiting...]");
-                    if (d->hChatList) chat_listview_invalidate(d->hChatList);
-                }
-                return;
-            }
-
-            /* Clear -- reset the wait so a later, unrelated ambiguity
-             * (a different command, later in the batch) gets its own
-             * timeout window and its own status line. */
-            d->dispatch_ambiguous_since_tick = 0;
-            d->dispatch_ambiguous_reported = 0;
-        }
-
-        /* N = commands already sent plus everything still APPROVED right
-         * now (idx included) -- so the label tracks correctly even when
-         * more commands get approved after the dispatcher started. */
-        int approved_now = 0;
-        for (int i = 0; i < batch->q.count; i++)
-            if (batch->q.entries[i].status == APPROVE_APPROVED)
-                approved_now++;
-        int total = d->dispatch_sent_count + approved_now;
-
-        chat_approval_set_executing(&batch->q, idx);
+    if (step.action == CMD_DISPATCH_SEND) {
+        const int idx = step.idx;
         /* The cards follow the queue: the one just finished turns "ran",
          * this one turns "running", the rest stay "queued". */
         chat_msg_batch_sync_run(&d->msg_list, batch->id, &batch->q, 0);
         if (d->hChatList) chat_listview_invalidate(d->hChatList);
         RunCmdCall *rcall = batch->runcmd
             ? runcmd_call_for_entry(batch->runcmd, idx) : NULL;
-        execute_command(d, batch->q.entries[idx].command, line_clear_mode, rcall);
-        d->dispatch_last_idx = idx;
-        d->dispatch_sent_count++;
-        d->dispatch_await_echo = 1;
-        d->dispatch_last_progress_tick = GetTickCount();
+        execute_command(d, batch->q.entries[idx].command, step.line_clear, rcall);
+        cmd_dispatch_sent(&d->dispatch, idx, GetTickCount64());
 
         float now = (float)GetTickCount() / 1000.0f;
         chat_activity_set_phase(&d->activity, ACTIVITY_EXECUTING, now);
-        chat_activity_set_exec(&d->activity, d->dispatch_sent_count, total);
+        chat_activity_set_exec(&d->activity, d->dispatch.sent_count, step.total);
 
         char prog[80];
         snprintf(prog, sizeof(prog), "running %d/%d \xC2\xB7 waiting for prompt",
-                 d->dispatch_sent_count, total);
+                 d->dispatch.sent_count, step.total);
         ai_chat_start_indicator(d, prog);
-    } else {
+    } else if (step.action == CMD_DISPATCH_SETTLED) {
         /* Nothing left to send in this batch -- settle it, remove it, and
          * tell the AI which batch just ran (rule 4) before letting it
          * continue. */
-        if (d->dispatch_last_idx >= 0) {
-            chat_approval_set_completed(&batch->q, d->dispatch_last_idx);
-            ai_chat_origin_seal(d);
-            runcmd_take_entry(d, batch, d->dispatch_last_idx);
-        }
-
         {
             char line[96];
             snprintf(line, sizeof(line), "settled batch %d after %lu ms",
                      batch->id,
-                     (unsigned long)(GetTickCount() - d->dispatch_start_tick));
+                     (unsigned long)(GetTickCount() - d->dispatch.start_tick));
             DLOG(DLOG_AI, DLOG_INFO, 0, "dispatch.settled", "msg=%s", line);
         }
 
@@ -1717,18 +1504,8 @@ void ai_chat_dispatch_tick(AiChatData *d)
             /* The tick's end of a run_command batch: the results answer the
              * model, never the [EXEC] continue text. The finish settles,
              * records, removes, and starts the next request (SETTLED). */
-            KillTimer(d->hwnd, TIMER_CMD_QUEUE);
-            d->dispatch_active = 0;
-            ai_chat_voice_busy_changed(d);
-            d->dispatch_batch_id = 0;
-            d->dispatch_stall_reported = 0;
-            d->dispatch_ambiguous_since_tick = 0;
-            d->dispatch_ambiguous_reported = 0;
-            dispatch_alt_stall_reset(&d->alt_stall);
-            if (d->hSendBtn) {
-                SetWindowText(d->hSendBtn, ">");
-                InvalidateRect(d->hSendBtn, NULL, TRUE);
-            }
+            dispatch_rest(d);
+            dispatch_send_button_rest(d);
             ai_chat_runcmd_finish(d, d->active_state, batch,
                                   runcmd_path_plan(RUNCMD_PATH_TICK_END).cause);
             return;
@@ -1764,23 +1541,13 @@ void ai_chat_dispatch_tick(AiChatData *d)
                                                     NULL, continue_text,
                                                     sizeof(continue_text)) > 0;
 
-        KillTimer(d->hwnd, TIMER_CMD_QUEUE);
-        d->dispatch_active = 0;
-        ai_chat_voice_busy_changed(d);
-        d->dispatch_batch_id = 0;
-        d->dispatch_stall_reported = 0;
-        d->dispatch_ambiguous_since_tick = 0;
-        d->dispatch_ambiguous_reported = 0;
-        dispatch_alt_stall_reset(&d->alt_stall);
+        dispatch_rest(d);
 
         ai_chat_batch_settle_rows(d, batch);
         ai_chat_batch_remove_recorded(d, d->active_state, batch, 1);
         if (d->hChatList) chat_listview_invalidate(d->hChatList);
 
-        if (d->hSendBtn) {
-            SetWindowText(d->hSendBtn, ">");
-            InvalidateRect(d->hSendBtn, NULL, TRUE);
-        }
+        dispatch_send_button_rest(d);
 
         /* The batch is settled (removed and recorded) above. A continue that
          * cannot launch leaves no request in flight: the activity line must
@@ -1788,7 +1555,7 @@ void ai_chat_dispatch_tick(AiChatData *d)
          * by the failed send itself). */
         if (have_continue &&
             ai_chat_send_continue_message(d, continue_text, unattended) < 0 &&
-            !d->dispatch_active && d->activity.phase == ACTIVITY_EXECUTING) {
+            !d->dispatch.active && d->activity.phase == ACTIVITY_EXECUTING) {
             chat_activity_reset(&d->activity);
             ai_chat_header_invalidate(d);
             ai_chat_update_context_bar(d);

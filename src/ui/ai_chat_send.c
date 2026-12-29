@@ -479,10 +479,10 @@ void ai_chat_cancel_active_stream_why(AiChatData *d, AiReplyEnd why)
     KillTimer(d->hwnd, TIMER_HEARTBEAT);
     KillTimer(d->hwnd, TIMER_CMD_QUEUE);
     /* The reset below ends the dispatch without ai_chat_dispatch_cancel() seeing
-     * it (it returns early once dispatch_active is 0): seal the origin id first,
+     * it (it returns early once dispatch.active is 0): seal the origin id first,
      * or it stays open (final review of 2026-12-12). */
     ai_chat_origin_seal(d);
-    d->dispatch_active = 0;
+    d->dispatch.active = 0;
     ai_chat_voice_busy_changed(d);
     chat_activity_reset(&d->activity);
     ai_chat_header_invalidate(d);
@@ -593,7 +593,7 @@ VoiceSendStatus ai_chat_send_user_message_ex(AiChatData *d, int voice_turn)
      * IDC_CHAT_SEND handler's Send/Stop toggle already enforces for the
      * primary UI path. */
     if (!d || !d->active_state) return VSS_NO_SESSION;
-    if (d->active_state->busy || d->dispatch_active) return VSS_BUSY;
+    if (d->active_state->busy || d->dispatch.active) return VSS_BUSY;
 
     char *input = ai_input_get_utf8(d->hInput);
     if (!input) return VSS_EMPTY;
@@ -700,14 +700,14 @@ void ai_chat_send_user_message(AiChatData *d)
 void ai_chat_stop_work(AiChatData *d)
 {
     if (!d) return;
-    if (d->dispatch_active) {
+    if (d->dispatch.active) {
         /* Stopping a batch by hand is an attended round. Marked
          * before the cancel so its continue message resets the
          * unattended-round count; reset directly as well, since a
          * cancel that sends no continue message would not. */
         if (d->active_state) {
             CmdBatch *running = cmd_batch_find(
-                &d->active_state->batches, d->dispatch_batch_id);
+                &d->active_state->batches, d->dispatch.batch_id);
             if (running) running->user_acted = 1;
         }
         ai_chat_dispatch_cancel(d, "[command queue stopped]", 1,

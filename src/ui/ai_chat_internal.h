@@ -13,7 +13,7 @@
 
 #include "ai_prompt.h"
 #include "ai_conv_guard.h"
-#include "dispatch_alt_stall.h"
+#include "cmd_dispatch.h"
 #include "thinking_mode.h"
 #include "ai_tools.h"
 #include "ai_agentic.h"
@@ -160,7 +160,6 @@ typedef struct {
 #define THINKING_ANIM_MS  400   /* Dot animation interval */
 #define HEARTBEAT_MS      1000  /* Heartbeat interval */
 #define CMD_QUEUE_POLL_MS 250   /* Dispatcher tick interval */
-#define PROMPT_QUIET_MS   400   /* Terminal must be quiet this long at a prompt */
 
 /* Every AiChatData field is read and written on the UI thread only. The AI
  * stream thread (ai_chat_stream_thread_proc) owns nothing here -- it reads and
@@ -256,43 +255,13 @@ typedef struct {
      * time, only once active_term is back at a shell prompt. Any number
      * of batches may be pending at once (see src/core/cmd_batch.h and
      * docs/superpowers/specs/2026-09-09-pending-command-batches.md); the
-     * dispatcher only ever runs one at a time -- dispatch_batch_id says
-     * which. See ai_chat_dispatch_start()/ai_chat_dispatch_tick(). */
-    int dispatch_active;             /* 1 while the dispatcher is running */
+     * dispatcher only ever runs one at a time -- dispatch.batch_id says
+     * which. See src/core/cmd_dispatch.h, ai_chat_dispatch_start() and
+     * ai_chat_dispatch_tick(). */
+    CmdDispatch dispatch;
     int session_end_row_posted;      /* the "session ended" row is out for the
                                       * session now attached; reset when a
                                       * session is (re)attached */
-    int dispatch_batch_id;           /* CmdBatch id currently being dispatched, or 0 */
-    unsigned long dispatch_seq;      /* last-seen active_term->write_seq */
-    int dispatch_await_echo;         /* 1 until the terminal changes after a send */
-    DWORD dispatch_last_change_tick; /* GetTickCount() of the last write_seq change */
-    int dispatch_last_idx;           /* batch queue index last set EXECUTING, or -1 */
-    int dispatch_sent_count;         /* commands sent so far in this dispatch run */
-    int dispatch_stall_reported;     /* 1 once the "shell is waiting for more
-                                       * input" status line has been posted for
-                                       * the current stall; cleared the moment
-                                       * the terminal produces output again, so
-                                       * the line appears once per stall */
-    /* No-prefix safety wait (dispatch_line_clear.h): set the first tick
-     * the command about to be sent finds the line ambiguous (or a
-     * keystroke too recent) rather than clearly clear; 0 while not
-     * currently waiting on it. Mirrors dispatch_stall_reported's
-     * report-once behaviour, but unlike a continuation-prompt stall this
-     * one is bounded -- see dispatch_ambiguous_prompt_timed_out(). */
-    DWORD dispatch_ambiguous_since_tick;
-    int   dispatch_ambiguous_reported; /* 1 once this stall's status line
-                                         * has been posted */
-    /* Diagnostic-only (dispatch_log_stall_if_due(), %TEMP%\nutshell.log):
-     * dispatch_start_tick is set once per ai_chat_dispatch_start() and never
-     * touched again, for "settled after X ms". dispatch_last_progress_tick
-     * is set at ai_chat_dispatch_start() and every actual send (execute_command())
-     * -- a batch that hasn't moved either in >3 s is "stalled".
-     * dispatch_last_diag_log_tick rate-limits the stall log itself to
-     * once per 2 s so a long-stuck batch does not flood the file. */
-    DWORD dispatch_start_tick;
-    DWORD dispatch_last_progress_tick;
-    DWORD dispatch_last_diag_log_tick;
-    DispatchAltStall alt_stall;   /* the 3 s "full-screen program is open" status row (dispatch_alt_stall.h) */
     int save_reasoning;           /* "ai_save_reasoning": AI_SAVE_REASONING_*; ai_chat_set_save_reasoning() sets it, Ask until the host pushes it */
     int fullscreen_typing;        /* "ai_fullscreen_typing": ai_chat_set_fullscreen_typing() sets it; 0 until the host pushes it */
     int stream_phase;  /* 0=not started, 1=in thinking, 2=in content */

@@ -764,7 +764,7 @@ static LRESULT CALLBACK AiChatWndProc(HWND hwnd, UINT msg,
     case WM_COMMAND:
         switch (LOWORD(wParam)) {
         case IDC_CHAT_SEND:
-            if (d && (d->dispatch_active || ACTIVE_BUSY(d))) {
+            if (d && (d->dispatch.active || ACTIVE_BUSY(d))) {
                 ai_chat_stop_work(d);
                 voice_on_chat_stop();   /* a conversation ends its turn */
             } else if (voice_send_pressed()) {
@@ -828,7 +828,7 @@ static LRESULT CALLBACK AiChatWndProc(HWND hwnd, UINT msg,
                 /* Cancel any active stream or command dispatch first */
                 if (ACTIVE_BUSY(d))
                     ai_chat_cancel_active_stream(d);
-                if (d->dispatch_active)
+                if (d->dispatch.active)
                     ai_chat_dispatch_cancel(d, NULL, 0,
                         runcmd_path_plan(RUNCMD_PATH_NEW_CHAT).cause);
                 /* A run_command card nobody ran is still in the set: it ends
@@ -1244,8 +1244,8 @@ static LRESULT CALLBACK AiChatWndProc(HWND hwnd, UINT msg,
                      * a card nobody has run goes straight to the finish. */
                     const RunCmdCause retry_cause =
                         runcmd_path_plan(RUNCMD_PATH_RETRY).cause;
-                    if (d->dispatch_active &&
-                        d->dispatch_batch_id == retry_batch->id)
+                    if (d->dispatch.active &&
+                        d->dispatch.batch_id == retry_batch->id)
                         ai_chat_dispatch_cancel(d, NULL, 0, retry_cause);
                     else
                         ai_chat_runcmd_finish(d, d->active_state, retry_batch,
@@ -1258,7 +1258,7 @@ static LRESULT CALLBACK AiChatWndProc(HWND hwnd, UINT msg,
                     ai_chat_maybe_start_next_batch(d);
                     /* R23: Retry is a user launch; only when a turn really started (a launch
                      * that failed leaves the conversation where it was). */
-                    if (ACTIVE_BUSY(d) || d->dispatch_active)
+                    if (ACTIVE_BUSY(d) || d->dispatch.active)
                         voice_on_external_send();
                     return 0;
                 }
@@ -2424,7 +2424,7 @@ next_coalesce:;
              * run_command batch stores its results in the working copy. */
             ai_chat_dispatch_cancel(d, NULL, 0,
                 runcmd_path_plan(RUNCMD_PATH_PANEL_CLOSED).cause);
-            d->dispatch_active = 0;
+            d->dispatch.active = 0;
             /* Save conversation back to session before cleanup */
             if (d->active_state) {
                 ai_conv_take(&d->active_state->conv, &d->conv);
@@ -3449,7 +3449,7 @@ int ai_chat_dispatch_running(HWND hwnd)
 {
     if (!hwnd || !IsWindow(hwnd)) return 0;
     AiChatData *d = (AiChatData *)(LONG_PTR)GetWindowLongPtr(hwnd, GWLP_USERDATA);
-    return d && d->dispatch_active;
+    return d && d->dispatch.active;
 }
 
 int ai_chat_get_policy(HWND panel, CmdPolicy *out)
