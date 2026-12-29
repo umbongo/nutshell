@@ -751,7 +751,7 @@ void on_status_click(int index, void *user_data, TabStatus status) {
         if (ans == IDYES) {
             if (g_paste.io_ctx == s->io.ctx)
                 paste_cancel();
-            term_say(s->term, "\r\n[Disconnected by user]\r\n", 25);
+            term_end_connection(s->term, "[Disconnected by user]");
             ai_panel_detach(s);
             session_close_io(s);
             if (s->session_log) { fclose(s->session_log); s->session_log = NULL; }
@@ -774,13 +774,12 @@ void on_status_click(int index, void *user_data, TabStatus status) {
         }
         /* Clean up any leftover transport state */
         session_close_io(s);
-        term_reset_mouse(s->term);     /* a new connection starts with the mouse off */
-        term_clear_title(s->term);     /* and with no program title */
+        term_begin_connection(s->term);   /* none of the old program's modes carry over */
+        window_update_scrollbar(hParent);
         window_caption_refresh(hParent, false);
         mouse_tracker_forget(&s->mouse);
         if (s->session_log) { fclose(s->session_log); s->session_log = NULL; }
         DLOG_EV(DLOG_GENERAL, DLOG_INFO, s->log_id, "session.reconnect");
-        if (s->term->anchor == TERM_ANCHOR_TOP) term_push_screen_to_scrollback(s->term);
 
         if (!is_local) {
             /* Re-populate password from config — it was zeroed after first auth */

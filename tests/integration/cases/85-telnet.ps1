@@ -44,6 +44,7 @@ function Start-TelnetResponder {
          @{ Expect = '<regex>'; TimeoutMs = n }   wait until the bytes received
              since the previous Expect, read as Latin-1, match the regex; a miss
              or a hang-up records the failure in State.Failure and stops.
+         @{ Drop = $true }                        hang up and wait for the next client
        After the last step it keeps recording until Stop-TelnetResponder.
        Returns @{ Port; Handle; PS; Listener; State }. #>
     param([Parameter(Mandatory)] [hashtable[]] $Steps)
@@ -63,13 +64,18 @@ function Start-TelnetResponder {
         $latin1 = [Text.Encoding]::GetEncoding(28591)
         $client = $null
         try {
-            $acceptBy = [DateTime]::UtcNow.AddSeconds(60)
-            while (-not $Listener.Pending()) {
-                if ($State.Abort) { return }
-                if ([DateTime]::UtcNow -gt $acceptBy) { $State.Failure = "no client connected within 60 s"; return }
-                Start-Sleep -Milliseconds 50
+            # The next client, or $null (with State.Failure set) when none came.
+            $accept = {
+                $acceptBy = [DateTime]::UtcNow.AddSeconds(60)
+                while (-not $Listener.Pending()) {
+                    if ($State.Abort) { return $null }
+                    if ([DateTime]::UtcNow -gt $acceptBy) { $State.Failure = "no client connected within 60 s"; return $null }
+                    Start-Sleep -Milliseconds 50
+                }
+                return $Listener.AcceptTcpClient()
             }
-            $client = $Listener.AcceptTcpClient()
+            $client = & $accept
+            if ($null -eq $client) { return }
             $stream = $client.GetStream()
             $buf = New-Object byte[] 4096
             $mark = 0       # offset into Received where the next Expect starts
@@ -92,6 +98,13 @@ function Start-TelnetResponder {
                 if ($State.Abort) { return }
                 if ($step.ContainsKey('DelayMs')) {
                     Start-Sleep -Milliseconds ([int]$step.DelayMs)
+                    continue
+                }
+                if ($step.ContainsKey('Drop')) {
+                    $client.Close()
+                    $client = & $accept
+                    if ($null -eq $client) { return }
+                    $stream = $client.GetStream()
                     continue
                 }
                 if ($step.ContainsKey('Send')) {
@@ -365,6 +378,67 @@ Invoke-TelnetCase -Name "telnet_password_box_asks_and_sends" -Steps $tnSteps4 -C
     Assert-True ($tnProf.Count -eq 1) "nutshell.config has no single 'tn' profile to check"
     Assert-True ([string]$tnProf[0].password -eq "") "the tn profile gained a stored password although 'Save password to this profile' was not ticked"
     "the Password box opened at the prompt, its text reached the device, and the password is in neither the session log nor nutshell.config"
+}
+
+# ---- telnet_reconnect_after_full_screen_program --------------------------------
+# The link drops while a full-screen program has the terminal: alternate screen,
+# scroll region, hidden cursor, bracketed paste, application cursor keys, reverse
+# video. The program's last screen stays up until the tab reconnects; then the tab
+# is an ordinary one again, with the scrollback from before the drop.
+$tnEsc = [string][char]27
+$tnOld = (1..60 | ForEach-Object { "OLD{0:D3}`r`n" -f $_ }) -join ""
+$tnNew = (1..100 | ForEach-Object { "NEW{0:D3}`r`n" -f $_ }) -join ""
+$tnVim = $tnEsc + "[?1049h" + $tnEsc + "[?1h" + $tnEsc + "[?2004h" + $tnEsc + "[1;5r" +
+         ((1..8 | ForEach-Object { $tnEsc + "[" + $_ + ";1HPAGE" + $_ + " of the file" }) -join "") +
+         $tnEsc + "[?25l" + $tnEsc + "[3;1H" + $tnEsc + "[7m"
+$tnSteps5 = @(
+    @{ DelayMs = 1500 },
+    @{ Send = (ConvertTo-TelnetBytes ($tnOld + "router# vim")) },
+    @{ Send = (ConvertTo-TelnetBytes $tnVim) },
+    @{ DelayMs = 1500 },
+    @{ Drop = $true },
+    @{ DelayMs = 1000 },
+    @{ Send = (ConvertTo-TelnetBytes ($tnNew + "router# ")) },
+    @{ Expect = '\x1b\[A'; TimeoutMs = 30000 }     # Up as a shell gets it, not ESC O A
+)
+Invoke-TelnetCase -Name "telnet_reconnect_after_full_screen_program" -Settings $script:TelnetDebugSettings -Steps $tnSteps5 -Body {
+    param($s)
+    $r = $script:TelnetCurrent
+    Assert-True (Wait-NutshellDebugLog -Session $s -Pattern 'term\.alt_screen\.enter' -TimeoutSec 15) `
+        "the scripted program never reached the alternate screen"
+    Assert-True (Wait-TelnetTerminalText -Session $s -Pattern 'Connection closed by 127\.0\.0\.1' -TimeoutSec 15) `
+        "the tab never reported the drop"
+    $dead = Get-TelnetTerminalText -Session $s
+    $pages = [regex]::Matches($dead, 'PAGE\d of the file').Count
+    Save-NutshellScreenshot -Session $s -Path (Join-Path $Artifacts "telnet_reconnect-1-dropped.png") | Out-Null
+
+    Send-NutshellCommand -Session $s -Id 2003 -SettleMs 1000      # a disconnected tab: reconnect
+    Assert-True (Wait-NutshellDebugLog -Session $s -Pattern 'term\.begin_connection .*was_alt=1' -TimeoutSec 5) `
+        "the debug log has no term.begin_connection was_alt=1 event"
+    Assert-True (Wait-TelnetTerminalText -Session $s -Pattern 'NEW100' -TimeoutSec 20) `
+        "the new connection's output never arrived"
+    Start-Sleep -Milliseconds 500
+    $text = Get-TelnetTerminalText -Session $s
+    Save-NutshellScreenshot -Session $s -Path (Join-Path $Artifacts "telnet_reconnect-2-live.png") | Out-Null
+    $old = [regex]::Matches($text, 'OLD\d{3}').Count
+    $new = [regex]::Matches($text, 'NEW\d{3}').Count
+    $closed = [regex]::Matches($text, 'Connection closed by').Count
+    Assert-True ($old -eq 60) "the scrollback holds $old of the 60 lines from before the drop"
+    Assert-True ($new -eq 100) "the scrollback holds $new of the 100 lines from after the reconnect"
+    Assert-True ($closed -eq 1) "the line 'Connection closed by' is there $closed times, expected once"
+    Assert-True ($text -notmatch 'PAGE\d') "the dead program's screen is still there after the reconnect"
+    Assert-True ($pages -eq 8) "after the drop $pages of the program's 8 lines were still on view"
+
+    Send-NutshellKey -Session $s -Key Up -SettleMs 500
+    Send-NutshellWheel -Session $s -Lines 90
+    Save-NutshellScreenshot -Session $s -Path (Join-Path $Artifacts "telnet_reconnect-3-scrolled.png") | Out-Null
+    $area = @{ X = 0.0; Y = 0.2; W = 0.6; H = 0.7 }
+    $live = Get-NutshellRegionHash -Path (Join-Path $Artifacts "telnet_reconnect-2-live.png") -Region $area
+    $back = Get-NutshellRegionHash -Path (Join-Path $Artifacts "telnet_reconnect-3-scrolled.png") -Region $area
+    Assert-True ($live -ne $back) "the wheel did not scroll the reconnected tab"
+    [void](Stop-TelnetResponder -Responder $r)
+    Assert-TelnetResponderOk -Responder $r
+    "the program's 8 lines stayed after the drop; reconnected: 60 old and 100 new lines in the scrollback, the wheel scrolls, Up sends ESC [ A"
 }
 
 # ---- ssh_password_box_cancel_reports_in_tab -----------------------------------

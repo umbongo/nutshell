@@ -104,6 +104,12 @@ Each tab shows a **status dot**:
 
 Click a tab's status dot: on a connected tab it asks whether to disconnect; on a lost tab it reconnects with the saved profile. **File > Disconnect** does the same for the active tab.
 
+If the connection drops while a full-screen program such as vim or less is on
+screen, its last screen stays, to be read or copied, with the reason on the
+bottom line. Reconnecting puts the tab back to normal: the main screen and its
+history return, and nothing the program had set (hidden cursor, scroll region,
+colours, bracketed paste, the mouse) carries over.
+
 Each tab has an **[L]** button, green while that tab is logging and grey otherwise. Click it to start or stop the log for that tab.
 
 ### Terminal

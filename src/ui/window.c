@@ -954,8 +954,7 @@ static LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lPara
                                     paste_connection_lost(s);
                                     DLOG(DLOG_SSH, DLOG_WARN, s->log_id, "ssh.timeout.input",
                                          "silent_ms=%lu", silent_ms);
-                                    term_say(s->term,
-                                                 "\r\n[Connection timed out]\r\n", 26);
+                                    term_end_connection(s->term, "[Connection timed out]");
                                     ai_panel_detach(s);
                                     session_close_io(s);   /* also clears the tab's warning */
                                     if (tidx_in >= 0)
@@ -1008,8 +1007,7 @@ static LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lPara
                                 paste_connection_lost(s);
                                 DLOG(DLOG_SSH, DLOG_WARN, s->log_id, "ssh.timeout.network",
                                      "silent_ms=%lu", (unsigned long)(now_tick - s->last_socket_data_tick));
-                                term_say(s->term,
-                                             "\r\n[Connection timed out]\r\n", 26);
+                                term_end_connection(s->term, "[Connection timed out]");
                                 ai_panel_detach(s);
                                 session_close_io(s);
                                 int tidx_net = tabs_find(g_hwndTabs, s);
@@ -1026,15 +1024,14 @@ static LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lPara
                                     g_config->settings.ssh_user_idle_timeout_mins)) {
                                 char banner[64];
                                 int n = snprintf(banner, sizeof(banner),
-                                                 "\r\n[Disconnected after %d min idle]\r\n",
+                                                 "[Disconnected after %d min idle]",
                                                  g_config->settings.ssh_user_idle_timeout_mins);
-                                if (n < 0) n = 0;
-                                if (n > (int)sizeof(banner)) n = (int)sizeof(banner) - 1;
+                                if (n < 0) banner[0] = '\0';
                                 s->term->full_redraw_needed = true;
                                 paste_connection_lost(s);
                                 DLOG(DLOG_SSH, DLOG_INFO, s->log_id, "ssh.timeout.idle", "mins=%d",
                                      g_config->settings.ssh_user_idle_timeout_mins);
-                                term_say(s->term, banner, (size_t)n);
+                                term_end_connection(s->term, banner);
                                 ai_panel_detach(s);
                                 session_close_io(s);
                                 int tidx_idle = tabs_find(g_hwndTabs, s);
@@ -1052,7 +1049,7 @@ static LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lPara
                             paste_connection_lost(s);
                             DLOG(DLOG_SSH, DLOG_WARN, s->log_id, "ssh.connection_lost",
                                  "kind=%s", session_kind_name(s->io.kind));
-                            term_say(s->term, "\r\n[Connection lost]\r\n", 21);
+                            term_end_connection(s->term, "[Connection lost]");
                             ai_panel_detach(s);
                             session_close_io(s);
                             int tidx_lost = tabs_find(g_hwndTabs, s);
@@ -1074,14 +1071,11 @@ static LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lPara
                                  session_kind_name(s->io.kind));
                             if (s->io.kind == SESSION_TELNET) {
                                 char line[304];
-                                line[0] = '\r'; line[1] = '\n';
-                                size_t n = tn_status_line(TN_LINE_CLOSED,
-                                    s->conn_profile.host, s->conn_profile.port,
-                                    line + 2, sizeof(line) - 4);
-                                line[n + 2] = '\r'; line[n + 3] = '\n';
-                                term_say(s->term, line, n + 4);
+                                (void)tn_status_line(TN_LINE_CLOSED, s->conn_profile.host,
+                                                     s->conn_profile.port, line, sizeof(line));
+                                term_end_connection(s->term, line);
                             } else {
-                                term_say(s->term, "\r\n[Connection Closed]\r\n", 23);
+                                term_end_connection(s->term, "[Connection Closed]");
                             }
                             ai_panel_detach(s);
                             session_close_io(s);

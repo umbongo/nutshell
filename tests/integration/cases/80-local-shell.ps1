@@ -245,6 +245,39 @@ Invoke-IgnoringCtrlC {
     } -ExtraArgs @("-sn", "ps") -ExtraProfiles @(@{ name = "ps"; kind = "local"; shell = "powershell.exe -NoLogo -NoProfile" })
 }
 
+# ---- local_reconnect_after_full_screen_program ---------------------------------
+# The shell ends while a full-screen program's modes are set (the console passes
+# them on), and the tab reconnects: an ordinary shell again, old text kept.
+Invoke-Case "local_reconnect_after_full_screen_program" @{ debug_enabled = $true; debug_level_term = "trace"; debug_log_dir = "debuglogs" } {
+    param($s)
+    Start-NutshellLogging -Session $s | Out-Null
+    Wait-NutshellPowerShellPrompt -Session $s
+    Send-NutshellLine -Session $s -Line '1..60 | % { "OLD{0:D3}" -f $_ }' -SettleMs 1500
+    $modes = '$e=[string][char]27; [Console]::Write("$e[?1049h$e[?1h$e[?2004h$e[?25l$e[1;5r$e[2;1HPAGE" + "TEXT$e[7m"); sleep 2; [Environment]::Exit(0)'
+    Send-NutshellLine -Session $s -Line $modes -SettleMs 4000
+    Assert-True (Wait-NutshellDebugLog -Session $s -Pattern 'term\.alt_screen\.enter' -TimeoutSec 5) `
+        "the console did not pass the alternate screen on: the case proves nothing"
+    Assert-True (Wait-NutshellDebugLog -Session $s -Pattern 'shell\.exit' -TimeoutSec 10) "the shell did not end"
+    Save-NutshellScreenshot -Session $s -Path (Join-Path $Artifacts "local_reconnect-1-ended.png") | Out-Null
+
+    Send-NutshellCommand -Session $s -Id 2003 -SettleMs 1500      # a disconnected tab: reconnect
+    Start-NutshellLogging -Session $s | Out-Null
+    Wait-NutshellPowerShellPrompt -Session $s -TimeoutSec 30
+    Send-NutshellLine -Session $s -Line '1..100 | % { "NEW{0:D3}" -f $_ }' -SettleMs 2500
+    Save-NutshellScreenshot -Session $s -Path (Join-Path $Artifacts "local_reconnect-2-live.png") | Out-Null
+    Set-Clipboard -Value "nutshell-no-selection"
+    Send-NutshellCommand -Session $s -Id 2012 -SettleMs 500
+    Send-NutshellCommand -Session $s -Id 2010 -SettleMs 500
+    $text = [string](Get-Clipboard -Raw)
+    $old = [regex]::Matches($text, 'OLD\d{3}').Count
+    $new = [regex]::Matches($text, 'NEW\d{3}').Count
+    $closed = [regex]::Matches($text, '\[Connection Closed\]').Count
+    Assert-True ($old -eq 60) "the scrollback holds $old of the 60 lines from before the shell ended"
+    Assert-True ($new -eq 100) "the scrollback holds $new of the 100 lines from after the reconnect"
+    Assert-True ($closed -eq 1) "'[Connection Closed]' is there $closed times, expected once"
+    "60 old and 100 new lines in the scrollback, '[Connection Closed]' once"
+} -ExtraArgs @("--local")
+
 # ---- local_resize_keeps_history: a drag-shrink and grow keep every line --------
 # conpty-anchor spec 7.2. A local cmd tab (saved profile "cmd", since --local
 # would pick PowerShell) prints 120 numbered lines and KEEP_MARKER; five quick
