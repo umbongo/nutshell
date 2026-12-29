@@ -111,6 +111,11 @@ int test_ai_http_chat_stream_never_follows_a_redirect(void);
 int test_ai_http_post_never_follows_a_redirect(void);
 int test_ai_http_post_ct_never_follows_a_redirect(void);
 int test_ai_http_chat_refused_redirect_policy_sends_nothing(void);
+int test_ai_http_chat_stream_whole_reply_in_chunks(void);
+int test_ai_http_chat_stream_cut_off_reply(void);
+int test_ai_http_chat_stream_http_error_with_body(void);
+int test_ai_http_chat_stream_stop_mid_reply(void);
+int test_ai_http_chat_stream_slow_server(void);
 
 /* test_admin_pty_win.c */
 int test_admin_pty_win_runs_a_shell(void);
@@ -1074,6 +1079,11 @@ int main(int argc, char **argv)
     failed += test_ai_http_post_never_follows_a_redirect();
     failed += test_ai_http_post_ct_never_follows_a_redirect();
     failed += test_ai_http_chat_refused_redirect_policy_sends_nothing();
+    failed += test_ai_http_chat_stream_whole_reply_in_chunks();
+    failed += test_ai_http_chat_stream_cut_off_reply();
+    failed += test_ai_http_chat_stream_http_error_with_body();
+    failed += test_ai_http_chat_stream_stop_mid_reply();
+    failed += test_ai_http_chat_stream_slow_server();
     failed += test_thread_join_all_finish();
     failed += test_thread_join_is_bounded();
     failed += test_thread_join_full_list_closes_handle();

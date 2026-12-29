@@ -242,6 +242,28 @@ static int read_request(HttpLoop *h, SOCKET c)
     return 0;
 }
 
+/* The HLS_CHAT modes: a chunked text/event-stream, one event to a chunk. */
+static void send_chat(HttpLoop *h, SOCKET s)
+{
+    static const char *const events[3] = { HL_CHAT_A, HL_CHAT_B, HL_CHAT_DONE };
+    const int slow = h->mode == HLS_CHAT_SLOW;
+    for (int i = 0; slow && i < 30 && !h->stop; i++) Sleep(50);
+    if (send_head(s, "200 OK", "text/event-stream", "Cache-Control: no-cache\r\n", -1) != 0) return;
+    for (int i = 0; i < 3; i++) {
+        if (send_chunk(s, events[i], strlen(events[i])) != 0) return;
+        if (h->mode == HLS_CHAT_CUT) {
+            (void)send_chunk(s, events[1], strlen(events[1]) / 2);
+            return;                             /* no final chunk */
+        }
+        if (h->mode == HLS_CHAT_STALL) {
+            while (!h->stop) Sleep(20);
+            return;
+        }
+        for (int k = 0; k < (slow ? 12 : 1) && !h->stop; k++) Sleep(slow ? 50 : 30);
+    }
+    send_all(s, "0\r\n\r\n", 5);
+}
+
 static void answer(HttpLoop *h, SOCKET c)
 {
     size_t n = 0;
@@ -337,6 +359,12 @@ static void answer(HttpLoop *h, SOCKET c)
                   "text/plain", loc, 0);
         break;
     }
+    case HLS_CHAT:
+    case HLS_CHAT_CUT:
+    case HLS_CHAT_STALL:
+    case HLS_CHAT_SLOW:
+        send_chat(h, c);
+        break;
     case HLS_HANG:
         while (!h->stop) Sleep(20);
         break;

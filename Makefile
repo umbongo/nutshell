@@ -336,7 +336,7 @@ WIN_TEST_SRCS    = src/ui/icons.c src/ui/local_pty.c \
                    src/ui/voice_audio_win.c src/core/wav.c src/core/voice_vad.c src/core/voice_listen.c src/core/voice_playq.c src/core/voice_stretch.c src/core/voice_speed.c tests/test_voice_audio_win.c tests/test_voice_render_win.c \
                    src/ui/voice_stt_win.c src/ui/ai_http_win.c src/core/ai_http.c src/core/voice_stt.c src/core/json_scan.c src/core/voice_lang.c src/core/voice_gate.c \
                    src/core/voice_config.c src/core/base64.c src/core/json_validate.c src/config/json_parser.c src/config/json_tokenizer.c src/core/vector.c \
-                   tests/test_ai_http_chat_win.c \
+                   tests/test_ai_http_chat_win.c src/core/ai_stream_end.c \
                    tests/test_voice_stt_win.c src/ui/voice_net_win.c tests/test_voice_net_win.c src/core/voice_ptt.c tests/test_voice_ptt_win.c \
                    src/ui/voice_ws_win.c tests/test_voice_ws_win.c tests/ws_loopback_win.c tests/http_loopback_win.c \
                    src/ui/voice_live_win.c src/core/voice_live.c src/core/voice_resample.c src/core/voice_sgate.c src/core/voice_ledger.c tests/test_voice_live_win.c src/ui/voice_lock_win.c tests/test_voice_lock_win.c \

@@ -9,6 +9,8 @@
 
 #include "ai_http.h"
 #include "ai_gate.h"
+#include "ai_prompt.h"
+#include "ai_stream_end.h"
 #include "test_framework.h"
 #include "http_loopback_win.h"
 
@@ -146,6 +148,163 @@ int test_ai_http_chat_refused_redirect_policy_sends_nothing(void)
         hl_stop(h);
     }
     ai_gate_set_enabled(0);
+    TEST_END();
+}
+
+/* ---- ai_http_post_stream as the chat calls it: the headers ai_build_auth_headers makes,
+ * its own session and timeouts, a cancel token and the chat's 256-byte error buffer. ---- */
+
+typedef struct {
+    char    text[2048];
+    size_t  len;
+    int     chunks;
+    HANDLE  first;      /* set on the first chunk, or NULL */
+} TahReply;
+
+static int tah_collect(const char *data, size_t len, void *userdata)
+{
+    TahReply *r = (TahReply *)userdata;
+    if (len > sizeof(r->text) - 1 - r->len) len = sizeof(r->text) - 1 - r->len;
+    memcpy(r->text + r->len, data, len);
+    r->len += len;
+    r->text[r->len] = '\0';
+    r->chunks++;
+    if (r->first) SetEvent(r->first);
+    return 0;
+}
+
+typedef struct {
+    int      rc, status;
+    char     error[256];
+    TahReply reply;
+    char     head[2048];
+    DWORD    ms;
+} TahChat;
+
+#define TAH_BODY "{\"model\":\"m\",\"stream\":true}"
+
+static void tah_chat(int mode, AiNetCancel *nc, HANDLE first, TahChat *out)
+{
+    memset(out, 0, sizeof(*out));
+    out->rc = -2;
+    out->reply.first = first;
+    ai_gate_set_enabled(1);
+    HttpLoop *h = hl_start(mode, NULL);
+    if (h) {
+        char url[128], hdr0[300], hdr1[64];
+        const char *headers[3];
+        ai_build_auth_headers("openai", TAH_KEY, hdr0, sizeof(hdr0), hdr1, sizeof(hdr1), headers);
+        snprintf(url, sizeof(url), "http://127.0.0.1:%d/v1/chat/completions", hl_port(h));
+        DWORD t0 = GetTickCount();
+        out->rc = ai_http_post_stream(url, headers, TAH_BODY, strlen(TAH_BODY), tah_collect,
+                                      &out->reply, &out->status, out->error, sizeof(out->error), nc);
+        out->ms = GetTickCount() - t0;
+        snprintf(out->head, sizeof(out->head), "%s", hl_request_head(h));
+        hl_stop(h);
+    }
+    ai_gate_set_enabled(0);
+}
+
+/* How the chat would read the round (ai_chat_stream.c). */
+static AiRoundEnd tah_round(const TahChat *c)
+{
+    return ai_stream_round_end(c->rc, c->status, strstr(c->reply.text, HL_CHAT_DONE) != NULL);
+}
+
+int test_ai_http_chat_stream_whole_reply_in_chunks(void)
+{
+    TEST_BEGIN();
+    static TahChat c;
+    tah_chat(HLS_CHAT, NULL, NULL, &c);
+    ASSERT_EQ(c.rc, 0);
+    ASSERT_EQ(c.status, 200);
+    ASSERT_STR_EQ(c.error, "");
+    ASSERT_STR_EQ(c.reply.text, HL_CHAT_A HL_CHAT_B HL_CHAT_DONE);
+    ASSERT_TRUE(c.reply.chunks >= 2);              /* handed over as they came */
+    ASSERT_EQ(tah_round(&c), AI_ROUND_OK);
+    ASSERT_TRUE(strstr(c.head, "POST /v1/chat/completions ") != NULL);
+    ASSERT_TRUE(strstr(c.head, "Authorization: Bearer " TAH_KEY) != NULL);
+    ASSERT_TRUE(strstr(c.head, "Content-Type: application/json") != NULL);
+    TEST_END();
+}
+
+int test_ai_http_chat_stream_cut_off_reply(void)
+{
+    TEST_BEGIN();
+    static TahChat c;
+    tah_chat(HLS_CHAT_CUT, NULL, NULL, &c);
+    ASSERT_EQ(c.status, 200);
+    ASSERT_TRUE(strncmp(c.reply.text, HL_CHAT_A, strlen(HL_CHAT_A)) == 0);   /* what came is kept */
+    ASSERT_TRUE(strstr(c.reply.text, HL_CHAT_DONE) == NULL);
+    ASSERT_EQ(tah_round(&c), AI_ROUND_LOST);       /* never taken for a whole reply */
+    if (c.rc != 0) ASSERT_STR_EQ(c.error, "connection lost during reply");
+    TEST_END();
+}
+
+int test_ai_http_chat_stream_http_error_with_body(void)
+{
+    TEST_BEGIN();
+    static TahChat c;
+    tah_chat(HLS_401, NULL, NULL, &c);
+    ASSERT_EQ(c.rc, -1);
+    ASSERT_EQ(c.status, 401);
+    ASSERT_STR_EQ(c.error, "{\"error\":\"invalid key\"}");
+    ASSERT_EQ(c.reply.chunks, 0);                  /* an error is not a reply */
+    ASSERT_EQ(tah_round(&c), AI_ROUND_FAILED);
+    TEST_END();
+}
+
+static int tah_under_wine(void)
+{
+    HMODULE nt = GetModuleHandleA("ntdll.dll");
+    return nt && GetProcAddress(nt, "wine_get_version") != NULL;
+}
+
+typedef struct { AiNetCancel *nc; HANDLE first; } TahStop;
+
+static DWORD WINAPI tah_stop_thread(LPVOID p)
+{
+    TahStop *s = (TahStop *)p;
+    if (WaitForSingleObject(s->first, 10000) == WAIT_OBJECT_0) Sleep(300);
+    ai_nc_fire(s->nc);                             /* the Stop button */
+    return 0;
+}
+
+int test_ai_http_chat_stream_stop_mid_reply(void)
+{
+    TEST_BEGIN();
+    if (tah_under_wine()) {
+        TEST_SKIP("Wine does not abort a synchronous WinHTTP call on handle close;"
+                  " runs on a Windows host only");
+    }
+    static TahChat c;
+    static AiNetCancel nc;
+    ai_nc_init(&nc);
+    TahStop s = { &nc, CreateEventW(NULL, TRUE, FALSE, NULL) };
+    ASSERT_NOT_NULL(s.first);
+    HANDLE t = CreateThread(NULL, 0, tah_stop_thread, &s, 0, NULL);
+    ASSERT_NOT_NULL(t);
+    tah_chat(HLS_CHAT_STALL, &nc, s.first, &c);
+    ASSERT_EQ(c.rc, -1);
+    ASSERT_STR_EQ(c.error, "cancelled");
+    ASSERT_STR_EQ(c.reply.text, HL_CHAT_A);
+    ASSERT_TRUE(c.ms < 5000);                      /* far inside the 5 minute receive timeout */
+    WaitForSingleObject(t, 15000);
+    CloseHandle(t);
+    CloseHandle(s.first);
+    TEST_END();
+}
+
+int test_ai_http_chat_stream_slow_server(void)
+{
+    TEST_BEGIN();
+    static TahChat c;
+    tah_chat(HLS_CHAT_SLOW, NULL, NULL, &c);
+    ASSERT_EQ(c.rc, 0);
+    ASSERT_EQ(c.status, 200);
+    ASSERT_STR_EQ(c.reply.text, HL_CHAT_A HL_CHAT_B HL_CHAT_DONE);
+    ASSERT_EQ(c.reply.chunks >= 3, 1);             /* each event on its own, as it arrived */
+    ASSERT_TRUE(c.ms >= 2000);
     TEST_END();
 }
 

@@ -38,8 +38,17 @@ enum {
     HLS_PCM16,          /* 200 application/octet-stream: the HlAudio samples as raw 16-bit LE PCM at 24 kHz, no header, the same writes as HLS_WAV */
     HLS_JSON,           /* 200 application/json; the body is the file at HlAudio.sse_file, in the usual writes (1, 7, 4,095 and the rest) */
     HLS_JSON_THEN_500,  /* HLS_JSON for the first request, a 500 for every later one */
-    HLS_308             /* HLS_307 with a 308 */
+    HLS_308,            /* HLS_307 with a 308 */
+    HLS_CHAT,           /* a whole chat reply: each of HL_CHAT_A, _B, _DONE in a chunk of its own */
+    HLS_CHAT_CUT,       /* HL_CHAT_A and half of the next line, then the connection closes unfinished */
+    HLS_CHAT_STALL,     /* HL_CHAT_A, then silence until hl_stop */
+    HLS_CHAT_SLOW       /* HLS_CHAT with a 1.5 s wait before the head and 600 ms between events */
 };
+
+/* The events of the HLS_CHAT modes. */
+#define HL_CHAT_A    "data: {\"choices\":[{\"delta\":{\"content\":\"Hello \"}}]}\n\n"
+#define HL_CHAT_B    "data: {\"choices\":[{\"delta\":{\"content\":\"world\"},\"finish_reason\":\"stop\"}]}\n\n"
+#define HL_CHAT_DONE "data: [DONE]\n\n"
 
 typedef struct {
     int         channels;   /* 0 means 1 */
