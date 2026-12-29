@@ -455,7 +455,7 @@ int pipe_opens_construct(const char *seg, const char *end)
  * construct: it stands in a loop or a group that the pipe feeds. */
 CmdSafetyLevel scan_pipe_target(const char *seg, const char *end, int construct)
 {
-    if (class_spend(160 + (size_t)(end - seg) / 4)) return CMD_READ;   /* the line is a WRITE */
+    (void)class_spend(160 + (size_t)(end - seg) / 4);   /* "| bash" counts even when it runs out */
     const char *before = seg - 1;                  /* the pipe is before seg: this stops */
     while (*before == ' ' || *before == '\t') before--;
     /* "curl x |" and the shell on the next line, a comment between them */
