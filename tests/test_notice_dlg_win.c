@@ -570,10 +570,11 @@ int test_notice_dlg_win_minimized_owner_centres_on_normal_position(void)
         memset(&wp, 0, sizeof wp);
         wp.length = sizeof wp;
         wp.showCmd = SW_SHOWMINIMIZED;
-        /* Centre (600,500). On a small screen (a hosted runner's) the notice
-         * would reach past the work area and is moved back into it. */
-        wp.rcNormalPosition.left = 100;  wp.rcNormalPosition.top = 100;
-        wp.rcNormalPosition.right = 1100; wp.rcNormalPosition.bottom = 900;
+        /* Centre (440,330), 640x480: fits a hosted runner's 1024x768, where
+         * Windows moves a larger one. A notice that would reach past the work
+         * area is moved back into it. */
+        wp.rcNormalPosition.left = 120;  wp.rcNormalPosition.top = 90;
+        wp.rcNormalPosition.right = 760; wp.rcNormalPosition.bottom = 570;
         SetWindowPlacement(owner, &wp);
         ASSERT_TRUE(IsIconic(owner));
         memset(&g_dlg_rect, 0, sizeof g_dlg_rect);
@@ -586,10 +587,20 @@ int test_notice_dlg_win_minimized_owner_centres_on_normal_position(void)
         ASSERT_TRUE(g_dlg_rect.right <= mi.rcWork.right && g_dlg_rect.bottom <= mi.rcWork.bottom);
         const int w = (int)(g_dlg_rect.right - g_dlg_rect.left);
         const int h = (int)(g_dlg_rect.bottom - g_dlg_rect.top);
-        int left = 600 + (int)(mi.rcWork.left - mi.rcMonitor.left) - w / 2;
-        int top  = 500 + (int)(mi.rcWork.top - mi.rcMonitor.top) - h / 2;
+        int left = 440 + (int)(mi.rcWork.left - mi.rcMonitor.left) - w / 2;
+        int top  = 330 + (int)(mi.rcWork.top - mi.rcMonitor.top) - h / 2;
         if (left > (int)mi.rcWork.right - w) left = (int)mi.rcWork.right - w;
         if (top > (int)mi.rcWork.bottom - h) top = (int)mi.rcWork.bottom - h;
+        if (left < (int)mi.rcWork.left) left = (int)mi.rcWork.left;
+        if (top < (int)mi.rcWork.top) top = (int)mi.rcWork.top;
+        if (abs((int)g_dlg_rect.left - left) > 4 || abs((int)g_dlg_rect.top - top) > 4) {
+            GetWindowPlacement(owner, &wp);
+            printf("  notice %dx%d at (%d,%d), expected (%d,%d); owner %ld,%ld-%ld,%ld; work %ld,%ld-%ld,%ld\n",
+                   w, h, (int)g_dlg_rect.left, (int)g_dlg_rect.top, left, top,
+                   wp.rcNormalPosition.left, wp.rcNormalPosition.top,
+                   wp.rcNormalPosition.right, wp.rcNormalPosition.bottom,
+                   mi.rcWork.left, mi.rcWork.top, mi.rcWork.right, mi.rcWork.bottom);
+        }
         ASSERT_TRUE(abs((int)g_dlg_rect.left - left) <= 4);
         ASSERT_TRUE(abs((int)g_dlg_rect.top - top) <= 4);
         DestroyWindow(owner);
