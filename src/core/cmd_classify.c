@@ -407,7 +407,8 @@ static CmdSafetyLevel classify_pass(const char *command, CmdPlatform platform,
  * quoting rules; if the PowerShell reading would activate different
  * metacharacters, or a quote or escape is left open, the command is
  * ambiguous -- see "Quoting model" above -- and the result is the worse of
- * both readings, never better than CMD_SENSITIVE. */
+ * both readings, never better than CMD_SENSITIVE. classify_core() adds a third,
+ * cmd.exe's, on an unresolved platform. */
 static CmdSafetyLevel classify_core_body(const char *command, CmdPlatform platform,
                                          char *reason_buf, size_t reason_buf_size,
                                          unsigned *mask_out)
@@ -515,6 +516,16 @@ CmdSafetyLevel classify_core(const char *command, CmdPlatform platform,
         sens_line_hands_on = command && sens_line_can_hand_on(command, strlen(command));
     }
     level = classify_core_body(command, platform, reason_buf, reason_buf_size, mask_out);
+    if (command && platform == CMD_PLATFORM_UNKNOWN) {
+        char why[256];
+        unsigned more = 0;
+        CmdSafetyLevel other = classify_cmd_exe(command, &more, why, sizeof why);
+        if (mask_out) *mask_out |= more & ~CMD_MASK_OF(CMD_READ);
+        if (other > level) {
+            level = other;
+            if (reason_buf && reason_buf_size > 0) snprintf(reason_buf, reason_buf_size, "%s", why);
+        }
+    }
     if (sens_core_depth == 1 && command) {
         sens_scan_extglob(command, strlen(command));
         sens_scan_assembled(command, strlen(command));

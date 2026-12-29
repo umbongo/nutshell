@@ -140,3 +140,39 @@ int test_cmd_classify_review_work_is_bounded(void) {
     ASSERT_TRUE(ran_out > 0);
     TEST_END();
 }
+
+/* cmd.exe quotes with '"' alone and escapes with '^', so what stands between
+ * two apostrophes runs there. */
+int test_cmd_classify_review_cmd_exe_quoting(void) {
+    TEST_BEGIN();
+    static const char *const asks[] = {
+        "echo it's done & rd /s /q C:\\x & echo that's all", "echo don't | del x | echo can't",
+        "echo ' & format c: & '", "type a.txt ' & shutdown /r & '", "echo it's > x.txt & echo it's",
+        "dir ^\" & rd /s /q c:\\x & rem ^\"", "echo it's & evil.exe & echo it's", "echo ' & evil & '",
+        "echo 'a|evil.exe|b'", "echo ' > out.txt & '", "echo it's &(del x)& echo it's",
+        "echo it's &@del x& echo it's", "echo it's & d^el x & echo it's", "echo 'x&del /q *&y'",
+        "echo it's & type C:\\Users\\x\\.ssh\\id_rsa & echo it's", "echo '\ndel /q x\necho '",
+        "cmd /c \"echo it's & del x & echo it's\"", "echo it's & echo it''s & del x & echo it's",
+    };
+    static const char *const reads[] = {
+        "grep 'a&b' f", "grep 'a|b' f", "grep -E 'error|warn|fail' f", "grep -E 'start|stop|reboot|kill' f",
+        "grep '<tag>' index.html", "grep -E 'a > b|c' f", "sed 's/a&b/c/' f", "echo '<p>x.y</p>'",
+        "curl -s 'https://example.com/?a=1&b=2&c=3'", "echo \"it's done & over\"", "echo 'a & b'",
+        "echo it''s done", "echo it's a dog's life", "echo it's & dir & echo it's", "grep 'don.t' f | head",
+        "git diff HEAD^ HEAD", "echo it's 2>nul & echo it's",
+    };
+    /* these rate as they did, whatever that is */
+    static const char *const same[] = {
+        "awk '$3 > 100 {print $1, $3}' f", "awk '{print $1 \"&\" $2}' f", "awk '$1 > 0.5 && $2 < 3' f",
+        "jq '.items[] | .name' f", "jq '.[] | length | not' f", "jq '.[] | select(.a > .b) | .name' f",
+        "Get-Process | Where-Object { $_.Name -match 'a|b|c' }",
+        "Select-String -Path a.log -Pattern 'error|warn|fail'",
+    };
+    ASSERT_EQ(outside(asks, COUNT(asks), UNK, CMD_SENSITIVE, CMD_CRITICAL), 0);
+    ASSERT_EQ(outside(reads, COUNT(reads), UNK, CMD_READ, CMD_READ), 0);
+    for (size_t i = 0; i < COUNT(same); i++)
+        ASSERT_EQ((int)cmd_classify(same[i], UNK), (int)cmd_classify(same[i], LIN));
+    /* a POSIX shell keeps the text together */
+    ASSERT_EQ((int)cmd_classify("echo ' & format c: & '", LIN), (int)CMD_READ);
+    TEST_END();
+}

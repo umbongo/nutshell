@@ -411,6 +411,12 @@ CmdSafetyLevel classify_quoted_line(const char *line, char *reason, size_t cap)
                                   reason, cap);
 }
 
+/* One command of a line as cmd.exe splits it. */
+CmdSafetyLevel classify_cmd_line(const char *line, char *reason, size_t cap)
+{
+    return classify_inner_line_on(line, CMD_PLATFORM_UNKNOWN, reason, cap);
+}
+
 /* The words from scan to seg_end, unquoted and joined by single spaces (what
  * eval and watch hand to a shell). Returns the word count; *trunc is set when
  * out was too small. Stops at word ":::" / "::::" when stop_at_colons is set

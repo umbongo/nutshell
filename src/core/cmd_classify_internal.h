@@ -70,6 +70,10 @@ CmdSafetyLevel seg_substitution_level(const char *seg, size_t seg_len,
                                       char *reason, size_t reason_cap);
 CmdSafetyLevel scan_redirects(const char *seg, size_t seg_len);
 CmdSafetyLevel classify_quoted_line(const char *line, char *reason, size_t cap);
+CmdSafetyLevel classify_cmd_line(const char *line, char *reason, size_t cap);
+/* cmd_classify_winquote.c: what only cmd.exe would run of the line. The caller
+ * folds *mask and the level into the line's. */
+CmdSafetyLevel classify_cmd_exe(const char *line, unsigned *mask, char *why, size_t cap);
 CmdSafetyLevel classify_joined_words(const char *scan, const char *seg_end, char *reason, size_t cap);
 CmdSafetyLevel su_command_level(const char *p, const char *seg_end, char *reason, size_t cap);
 int classify_line_wrapper(const char *base, size_t bl, const char *p,
