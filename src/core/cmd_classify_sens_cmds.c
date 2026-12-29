@@ -321,11 +321,6 @@ static void sens_grep_rule(const SensArgs *g, int rg, int always_rec)
         if (sens_dir_sensitive(pos[i], recursive)) { sens_note(SENS_CRED); return; }
 }
 
-/* The rules for a command word and its arguments; base is the word with its
- * path stripped. Called only where a command is about to be classified (not
- * for device rulesets), before any class rule, and returns nothing: it notes
- * the phrase. Out of line so the recursing caller carries none of its
- * buffers. */
 static int sens_cmd_known(const char *base, size_t bl)
 {
     static const char *const words[] = {
@@ -339,6 +334,11 @@ static int sens_cmd_known(const char *base, size_t bl)
     return 0;
 }
 
+/* The rules for a command word and its arguments; base is the word with its
+ * path stripped. Called only where a command is about to be classified (not
+ * for device rulesets), before any class rule, and returns nothing: it notes
+ * the phrase. Out of line so the recursing caller carries none of its
+ * buffers. */
 static void sens_command_rules_known(const char *base, size_t bl, SensArgs *gp)
 {
     SensArgs g = *gp;

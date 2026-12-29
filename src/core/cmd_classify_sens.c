@@ -726,12 +726,6 @@ __attribute__((noinline)) void sens_scan_extglob(const char *s, size_t n)
     free(buf);
 }
 
-/* 1 when the segment seg[0..n) runs a command that only names a path and
- * never shows a file's content (echo, ls, stat, test, cd, ...), with no
- * substitution, input redirection or pipe that could hand the name to
- * another command. The text after the segment is read up to the next
- * non-blank character: a pipe there ("echo $KUBECONFIG | xargs cat") also
- * rules it out. */
 /* Set for the whole top-level line (classify_core() at depth 0) when the
  * line can hand a path one segment names on to another command: then no
  * segment counts as only naming a path. */
@@ -774,6 +768,12 @@ int sens_line_can_hand_on(const char *s, size_t n)
     return 0;
 }
 
+/* 1 when the segment seg[0..n) runs a command that only names a path and
+ * never shows a file's content (echo, ls, stat, test, cd, ...), with no
+ * substitution, input redirection or pipe that could hand the name to
+ * another command. The text after the segment is read up to the next
+ * non-blank character: a pipe there ("echo $KUBECONFIG | xargs cat") also
+ * rules it out. */
 static int sens_seg_names_paths_only(const char *seg, size_t n)
 {
     static const char *const cmds[] = {

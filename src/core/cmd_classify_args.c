@@ -132,12 +132,6 @@ int sed_is_safe_long_flag(const char *tok, size_t len)
     return 0;
 }
 
-/* Level of one sed script (already unquoted): WRITE for a w/W command or
- * an s///w flag, at least UNKNOWN for an e command or an s///e flag. Every
- * command's address is skipped first, so "1w F", "/x/w F" and "$W F" are
- * seen. Parsing errs towards finding a command: anything that is not an s
- * or y command runs to the next ';' or newline, so a w/e hidden after a
- * ';' in text a real sed would treat as an argument still counts. */
 /* Skips a regex body up to (not past) its delimiter d. With brackets set,
  * a bracket expression "[...]" is skipped whole, so a delimiter inside it
  * ("[/]") does not end the regex -- what GNU sed does. Returns NULL when
@@ -237,7 +231,14 @@ static CmdSafetyLevel sed_script_level_read(const char *s, int brackets)
     return level;
 }
 
-/* Bracket expressions are read both ways -- as GNU sed does (a delimiter
+/* Level of one sed script (already unquoted): WRITE for a w/W command or
+ * an s///w flag, at least UNKNOWN for an e command or an s///e flag. Every
+ * command's address is skipped first, so "1w F", "/x/w F" and "$W F" are
+ * seen. Parsing errs towards finding a command: anything that is not an s
+ * or y command runs to the next ';' or newline, so a w/e hidden after a
+ * ';' in text a real sed would treat as an argument still counts.
+ *
+ * Bracket expressions are read both ways -- as GNU sed does (a delimiter
  * inside "[...]" is literal) and as a plain character scan -- and the
  * worse reading wins, so neither parse can hide a w/W/e from the other. */
 CmdSafetyLevel sed_script_level(const char *s)
