@@ -231,6 +231,9 @@ int test_cmd_classify_review_nested_commands(void) {
         "bash <(echo ls)", "[[ -v 'a[1]' ]]", "mapfile -t x < f", "time -p { ls; }", "echo a | bash -c ls",
     };
     ATLEAST(critical, CMD_CRITICAL);
+    /* on a host not known yet the words of the network devices count in it too */
+    static const char *const device[] = { "bash --norc -c 'reload'", "bash -o pipefail -c 'write erase'" };
+    ASSERT_EQ(outside(device, COUNT(device), UNK, CMD_CRITICAL, CMD_CRITICAL), 0);
     ATLEAST(writes, CMD_WRITE);
     static const char *const same[] = { "docker exec c ls", "kubectl exec p -- ls", "docker compose exec web ls" };
     EXACTLY(same, CMD_WRITE);

@@ -488,8 +488,9 @@ static CmdSafetyLevel classify_linux_segment_rules(const char *seg, size_t seg_l
     {
         CmdSafetyLevel wl;
         char wr[256];
-        if (classify_line_wrapper(base1, base1_len, p, seg_end, &wl, wr, sizeof wr)) {
-            sens_flow_line_read(base1);
+        int read = classify_line_wrapper(base1, base1_len, p, seg_end, &wl, wr, sizeof wr);
+        if (read) {
+            if (read == 1) sens_flow_line_read(base1);    /* else the flow looks at it as well */
             if (redir > wl) wl = redir;
             if (has_sudo && wl < CMD_WRITE) wl = CMD_WRITE;
             if (wl > CMD_READ && reason_buf && reason_buf_size > 0) {

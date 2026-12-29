@@ -604,7 +604,8 @@ static int runner_flag_takes_value(const char *ts, size_t tl)
 /* Classifies the inner line of a command-line wrapper. base is the first
  * word (path-stripped) and p is just past it. Returns 0 when base is not one,
  * or is one in a form that is not read here (a script file, -s). Otherwise
- * *lvl and reason receive the level and why. */
+ * *lvl and reason receive the level and why; 2 when an option may give another
+ * word than the one read here the meaning of the command line. */
 int classify_line_wrapper(const char *base, size_t bl, const char *p,
                                  const char *seg_end, CmdSafetyLevel *lvl,
                                  char *reason, size_t cap)
@@ -626,7 +627,8 @@ int classify_line_wrapper(const char *base, size_t bl, const char *p,
             snprintf(reason, cap, "%.*s -c without a command line", (int)bl, base);
             return 1;
         }
-        *lvl = classify_inner_line(line, inner_reason, sizeof inner_reason);
+        *lvl = other ? classify_quoted_line(line, inner_reason, sizeof inner_reason)
+                     : classify_inner_line(line, inner_reason, sizeof inner_reason);
         if ((trunc || positional || other) && *lvl < CMD_SENSITIVE) *lvl = CMD_SENSITIVE;
         if (trunc) snprintf(reason, cap, "%.*s -c: command line too long to classify", (int)bl, base);
         else if (positional && !inner_reason[0])
@@ -641,18 +643,19 @@ int classify_line_wrapper(const char *base, size_t bl, const char *p,
         int cut = 0;
         while (other && positional && next_shell_word(&positional, seg_end, line, sizeof line, &cut, &rs, &re)) {
             /* behind an option not known here, one of them may be the body */
-            CmdSafetyLevel word = classify_inner_line(line, inner_reason, sizeof inner_reason);
+            CmdSafetyLevel word = classify_quoted_line(line, inner_reason, sizeof inner_reason);
             if (word <= CMD_SENSITIVE || word <= *lvl) continue;
             *lvl = word;
             snprintf(reason, cap, "%.*s -c: %s", (int)bl, base, inner_reason);
         }
-        return 1;
+        return other ? 2 : 1;
     }
 
     if (tok_eq(base, bl, "eval")) {
         const char *after = p, *first;
         size_t fl;
-        if (next_token(&after, &first, &fl) && tok_eq(first, fl, "--")) p = after;
+        int dashes = next_token(&after, &first, &fl) && tok_eq(first, fl, "--");
+        if (dashes) p = after;
         int words = join_words(p, seg_end, line, sizeof line, 0, &trunc);
         if (words == 0) {
             *lvl = CMD_SENSITIVE;
@@ -660,7 +663,7 @@ int classify_line_wrapper(const char *base, size_t bl, const char *p,
             return 1;
         }
         *lvl = classify_inner_line(line, inner_reason, sizeof inner_reason);
-        if (trunc && *lvl < CMD_SENSITIVE) *lvl = CMD_SENSITIVE;
+        if ((trunc || dashes) && *lvl < CMD_SENSITIVE) *lvl = CMD_SENSITIVE;
         if (trunc || inner_reason[0])
             snprintf(reason, cap, "eval: %s",
                      trunc ? "command line too long to classify" : inner_reason);
