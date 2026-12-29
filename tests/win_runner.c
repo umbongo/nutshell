@@ -29,7 +29,7 @@ int test_md_render_win_loose_list_numbers(void);
 
 /* test_chat_select_win.c */
 int test_chat_select_win_runs_match_paint(void);
-int test_chat_select_win_reason_in_row(void);
+int test_chat_select_win_callout_line(void);
 int test_chat_select_win_thinking_pref_modes(void);
 int test_chat_select_win_thinking_compact_box(void);
 int test_chat_select_win_thinking_extended_box(void);
@@ -711,7 +711,7 @@ int main(int argc, char **argv)
     failed += test_md_render_win_measure_equals_paint_and_runs();
     failed += test_md_render_win_loose_list_numbers();
     failed += test_chat_select_win_runs_match_paint();
-    failed += test_chat_select_win_reason_in_row();
+    failed += test_chat_select_win_callout_line();
     failed += test_chat_select_win_thinking_pref_modes();
     failed += test_chat_select_win_thinking_compact_box();
     failed += test_chat_select_win_thinking_extended_box();

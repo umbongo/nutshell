@@ -33,6 +33,7 @@
 #include "resource.h"
 #include "ai_panel_layout.h"
 #include "ns_scale.h"
+#include "theme.h"
 #include "ns_type.h"
 #include "icons.h"
 
@@ -414,6 +415,12 @@ static DWORD *view_pixels(TestView *tv, int width)
     return copy;
 }
 
+/* A theme colour (0xRRGGBB) as a COLORREF. */
+static COLORREF theme_cr_of(unsigned int rgb)
+{
+    return RGB((rgb >> 16) & 255, (rgb >> 8) & 255, rgb & 255);
+}
+
 /* Pixels that differ between two paints, over the rows [y0, y1). */
 static long diff_rows(const DWORD *a, const DWORD *b, int width, int y0, int y1)
 {
@@ -424,80 +431,6 @@ static long diff_rows(const DWORD *a, const DWORD *b, int width, int y0, int y1)
                 b[(size_t)y * (size_t)width + (size_t)x])
                 n++;
     return n;
-}
-
-/* One width/DPI: a command card paints more with a reason than without it,
- * the added ink lies inside the card's own rows (the card does not grow:
- * measured height and every later item's position are unchanged), a
- * settled row shows it too, and an empty reason paints exactly as an item
- * that never had one. A command row records no text runs (selection does
- * not reach it), so the painted pixels are the evidence here. */
-static int reason_config(int width, int dpi)
-{
-    int bad = 0;
-    ChatMsgList list;
-    chat_msg_list_init(&list);
-    chat_msg_append(&list, CHAT_ITEM_USER, "ask");
-    ChatMsgItem *card = chat_msg_append(&list, CHAT_ITEM_COMMAND, "");
-    chat_msg_set_command(card, "cat /etc/shadow", CMD_READ, 0);
-    chat_msg_set_batch(card, 1);
-    ChatMsgItem *done = chat_msg_append(&list, CHAT_ITEM_COMMAND, "");
-    chat_msg_set_command(done, "cat ~/.ssh/id_rsa", CMD_READ, 0);
-    chat_msg_set_batch(done, 2);
-    done->u.cmd.approved = 1;
-    done->u.cmd.settled = 1;
-    chat_msg_append(&list, CHAT_ITEM_STATUS, "end");
-
-    TestView tv;
-    if (!view_open(&tv, &list, width, dpi, 1)) {
-        printf("  could not create the windows\n");
-        chat_msg_list_clear(&list);
-        return 1;
-    }
-    view_paint(&tv, width);
-    DWORD *plain = view_pixels(&tv, width);
-    DWORD *plain2 = view_pixels(&tv, width);
-    int h_card = card->measured_height, h_done = done->measured_height;
-
-    chat_msg_set_reason(card, "reads credentials");
-    chat_listview_invalidate(tv.lv);
-    view_paint(&tv, width);
-    DWORD *with_card = view_pixels(&tv, width);
-
-    chat_msg_set_reason(done, "reads credentials");
-    chat_listview_invalidate(tv.lv);
-    view_paint(&tv, width);
-    DWORD *with_both = view_pixels(&tv, width);
-
-    chat_msg_set_reason(card, "");
-    chat_msg_set_reason(done, "");
-    chat_listview_invalidate(tv.lv);
-    view_paint(&tv, width);
-    DWORD *cleared = view_pixels(&tv, width);
-
-    if (!plain || !plain2 || !with_card || !with_both || !cleared) {
-        printf("  no pixels\n");
-        bad++;
-    } else {
-        long dup = diff_rows(plain, plain2, width, 0, tv.height);
-        long d1 = diff_rows(plain, with_card, width, 0, tv.height);
-        long d2 = diff_rows(with_card, with_both, width, 0, tv.height);
-        long d3 = diff_rows(plain, cleared, width, 0, tv.height);
-        if (dup != 0) { printf("  two plain paints differ (%ld)\n", dup); bad++; }
-        if (d1 <= 0) { printf("  the card row shows no reason\n"); bad++; }
-        if (d2 <= 0) { printf("  the settled row shows no reason\n"); bad++; }
-        if (d3 != 0) { printf("  clearing the reason left %ld pixels\n", d3); bad++; }
-    }
-    if (card->measured_height != h_card || done->measured_height != h_done) {
-        printf("  a reason changed a height (%d->%d, %d->%d)\n", h_card,
-               card->measured_height, h_done, done->measured_height);
-        bad++;
-    }
-    free(plain); free(plain2); free(with_card); free(with_both); free(cleared);
-    view_close(&tv);
-    chat_msg_list_clear(&list);
-    if (bad) printf("  (width %d, dpi %d)\n", width, dpi);
-    return bad;
 }
 
 /* The pref picks the row's height: collapsed < compact (four lines) < extended (25) < open
@@ -1160,19 +1093,6 @@ int test_chat_select_win_thinking_click_cycles_and_anchors(void)
 
     view_close(&tv);
     chat_msg_list_clear(&list);
-    TEST_END();
-}
-
-int test_chat_select_win_reason_in_row(void)
-{
-    TEST_BEGIN();
-    static const int widths[2] = { 420, 760 };
-    static const int dpis[2] = { 96, 144 };
-    for (int w = 0; w < 2; w++)
-        for (int d = 0; d < 2; d++) {
-            int bad = reason_config(widths[w], dpis[d]);
-            ASSERT_EQ(bad, 0);
-        }
     TEST_END();
 }
 
@@ -2437,6 +2357,133 @@ static int probe_command_row(TestView *tv, const ChatMsgItem *it,
            it->id, it->u.cmd.tool, top, it->measured_height, *copy_x, *text_x,
            lv->sticky_bottom);
     return 0;
+}
+
+/* Pixels of exactly colour `c` (a COLORREF) in a view_pixels() copy. */
+static long count_colour(const DWORD *a, int width, int height, COLORREF c)
+{
+    const DWORD want = ((DWORD)GetRValue(c) << 16) | ((DWORD)GetGValue(c) << 8) |
+                       (DWORD)GetBValue(c);
+    long n = 0;
+    for (size_t i = 0; i < (size_t)width * (size_t)height; i++)
+        if ((a[i] & 0xFFFFFFu) == want) n++;
+    return n;
+}
+
+static DWORD *callout_paint(TestView *tv, int width, ChatMsgItem *card,
+                            ChatMsgItem *done, const char *callout)
+{
+    chat_msg_set_callout(card, callout);
+    chat_msg_set_callout(done, callout);
+    chat_listview_invalidate(tv->lv);
+    view_paint(tv, width);
+    return view_pixels(tv, width);
+}
+
+/* One width/DPI, a card (its row held when `held`) and a settled row:
+ * - the call-out adds to both heights, and "" takes it away again to the pixel;
+ * - `*lead_ink` and `*whole_ink` get the solid pixels of the lead painted alone
+ *   and of the whole call-out: the caller checks that a narrow panel, which
+ *   wraps them, paints as many;
+ * - a click on the line of the card's row opens that row's details. */
+static int callout_config(int width, int dpi, int held, long *lead_ink,
+                          long *whole_ink)
+{
+    int bad = 0;
+    ChatMsgList list;
+    chat_msg_list_init(&list);
+    chat_msg_append(&list, CHAT_ITEM_USER, "ask");
+    ChatMsgItem *card = chat_msg_append(&list, CHAT_ITEM_COMMAND, "");
+    chat_msg_set_command(card, "cat /etc/shadow", CMD_UNKNOWN, held);
+    chat_msg_set_batch(card, 1);
+    ChatMsgItem *done = chat_msg_append(&list, CHAT_ITEM_COMMAND, "");
+    chat_msg_set_command(done, "cat ~/.ssh/id_rsa", CMD_UNKNOWN, 0);
+    chat_msg_set_batch(done, 2);
+    done->u.cmd.approved = 1;
+    done->u.cmd.settled = 1;
+    chat_msg_append(&list, CHAT_ITEM_STATUS, "end");
+
+    TestView tv;
+    if (!view_open(&tv, &list, width, dpi, 1)) {
+        printf("  could not create the windows\n");
+        chat_msg_list_clear(&list);
+        return 1;
+    }
+    DWORD *plain = callout_paint(&tv, width, card, done, "");
+    const int h_card = card->measured_height, h_done = done->measured_height;
+    DWORD *lead = callout_paint(&tv, width, card, done, "Exposes secrets:");
+    DWORD *whole = callout_paint(&tv, width, card, done,
+                                 "Exposes secrets: reads credentials");
+    const int grew = card->measured_height - h_card;
+    if (grew <= 0 || done->measured_height <= h_done) {
+        printf("  the call-out added %d to the card and %d to the settled row\n",
+               grew, done->measured_height - h_done);
+        bad++;
+    }
+
+    /* A click anywhere on the row's two lines opens its details: the strip that
+     * does, down one column of the command text, is both lines tall. */
+    ChatListView *lv = lv_of(tv.lv);
+    const int top = item_top_of(lv, card) - lv->scroll_y;
+    int strip = 0;
+    for (int dy = 0; dy < card->measured_height; dy++) {
+        g_detail_cmds = 0;
+        g_detail_cmd_id = -1;
+        SendMessageA(tv.lv, WM_LBUTTONDOWN, MK_LBUTTON, pt(width / 3, top + dy));
+        SendMessageA(tv.lv, WM_LBUTTONUP, 0, pt(width / 3, top + dy));
+        pump_messages();
+        if (g_detail_cmds == 1 && g_detail_cmd_id == card->id) strip++;
+    }
+    if (width >= 400 && strip != ns_scale(SZ_CTRL_H, dpi) + grew) {
+        printf("  %d px of the row open its details, not %d\n", strip,
+               ns_scale(SZ_CTRL_H, dpi) + grew);
+        bad++;
+    }
+
+    DWORD *cleared = callout_paint(&tv, width, card, done, "");
+    if (!plain || !lead || !whole || !cleared) {
+        printf("  no pixels\n");
+        bad++;
+    } else {
+        const ThemeTokens *tok = &g_win_tokens;
+        const COLORREF on_card = theme_cr_of(theme_role_color(
+            tok->warning.base, tok->bg_secondary.base, tok->text_main));
+        if (diff_rows(plain, cleared, width, 0, tv.height) != 0) {
+            printf("  clearing the call-out left something\n");
+            bad++;
+        }
+        *lead_ink = count_colour(lead, width, tv.height, on_card) -
+                    count_colour(plain, width, tv.height, on_card);
+        *whole_ink = count_colour(whole, width, tv.height, on_card) -
+                     count_colour(plain, width, tv.height, on_card);
+    }
+    free(plain); free(lead); free(whole); free(cleared);
+    view_close(&tv);
+    chat_msg_list_clear(&list);
+    if (bad) printf("  (width %d, dpi %d, held %d)\n", width, dpi, held);
+    return bad;
+}
+
+int test_chat_select_win_callout_line(void)
+{
+    TEST_BEGIN();
+    /* 128: the panel at its smallest share (AI_DOCK_MIN_PCT) of a 1280 window */
+    static const int widths[4] = { 760, 420, 192, 128 };
+    static const int dpis[3] = { 96, 144, 192 };
+    for (int d = 0; d < 3; d++)
+        for (int held = 0; held < 2; held++) {
+            long ink[4] = { 0, 0, 0, 0 }, whole[4] = { 0, 0, 0, 0 };
+            for (int w = 0; w < 4; w++) {
+                int bad = callout_config(MulDiv(widths[w], dpis[d], 96), dpis[d],
+                                         held, &ink[w], &whole[w]);
+                ASSERT_EQ(bad, 0);
+                ASSERT_TRUE(ink[w] > 0);
+                ASSERT_EQ((int)ink[w], (int)ink[0]);
+                /* only the narrowest cuts the reason, never the lead */
+                ASSERT_TRUE(w == 3 ? whole[w] >= ink[0] : whole[w] == whole[0]);
+            }
+        }
+    TEST_END();
 }
 
 int test_chat_replay_win_command_and_tool_rows_click(void)

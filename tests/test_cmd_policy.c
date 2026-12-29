@@ -569,7 +569,7 @@ int test_policy_attended_keeps_the_ceiling(void) {
 
 /* ---- 2026-10-18: labels and tooltips ----------------------------------- */
 
-#define TIP_UNKNOWN_FULL "Unknown: commands the classifier cannot place, including wrappers such as sh -c or xargs that hide what they run. Click to allow up to this level; Write and Critical stay blocked."
+#define TIP_UNKNOWN_FULL "Unknown: commands the classifier cannot place, including wrappers such as sh -c or xargs that hide what they run, and commands that show secrets, such as cat .env. Click to allow up to this level; Write and Critical stay blocked."
 #define TIP_AUTO_SUFFIX  " With Auto-approve on, commands up to this level run without asking."
 
 int test_policy_stop_short_labels(void) {
@@ -589,7 +589,7 @@ int test_policy_auto_label_full_and_compact(void) {
     ASSERT_STR_EQ(cmd_policy_auto_label(1), "Auto");
     ASSERT_STR_EQ(CMD_POLICY_CONFIRM_TEXT,
         "Run every command the assistant proposes, including ones that can "
-        "destroy data, without asking?");
+        "destroy data or read your passwords and keys, without asking?");
     TEST_END();
 }
 
@@ -597,7 +597,7 @@ int test_policy_cell_tip_full_labels_button_off(void) {
     TEST_BEGIN();
     char buf[CMD_POLICY_TIP_MAX];
     cmd_policy_cell_tip(CMD_READ, 0, 0, buf, sizeof(buf));
-    ASSERT_STR_EQ(buf, "Read: commands that only inspect, such as ls, cat or git status. Click to make this the highest level the assistant may run; anything above it is blocked.");
+    ASSERT_STR_EQ(buf, "Read: commands that only inspect and show no secrets, such as ls or git status. Click to make this the highest level the assistant may run; anything above it is blocked.");
     cmd_policy_cell_tip(CMD_UNKNOWN, 0, 0, buf, sizeof(buf));
     ASSERT_STR_EQ(buf, TIP_UNKNOWN_FULL);
     cmd_policy_cell_tip(CMD_WRITE, 0, 0, buf, sizeof(buf));
@@ -638,9 +638,9 @@ int test_policy_auto_tip_off_and_on(void) {
     TEST_BEGIN();
     char buf[CMD_POLICY_TIP_MAX];
     cmd_policy_auto_tip(0, CMD_WRITE, buf, sizeof(buf));
-    ASSERT_STR_EQ(buf, "Auto-approve: off. Click to run commands up to the Write level without asking. Anything above Write stays blocked.");
+    ASSERT_STR_EQ(buf, "Auto-approve: off. Click to run commands up to the Write level, including ones that show secrets, without asking. Anything above Write stays blocked.");
     cmd_policy_auto_tip(1, CMD_WRITE, buf, sizeof(buf));
-    ASSERT_STR_EQ(buf, "Auto-approve: on. Commands up to Write run without asking; anything above is blocked. Keep this tab shown: commands proposed while it is hidden wait for your approval. Click to turn off.");
+    ASSERT_STR_EQ(buf, "Auto-approve: on. Commands up to Write, including ones that show secrets, run without asking; anything above is blocked. Keep this tab shown: commands proposed while it is hidden wait for your approval. Click to turn off.");
     cmd_policy_auto_tip(0, CMD_READ, buf, sizeof(buf));
     ASSERT_STR_EQ(buf, "Auto-approve: off. Click to run commands up to the Read level without asking. Anything above Read stays blocked.");
     TEST_END();
@@ -691,25 +691,26 @@ int test_policy_tips_reject_out_of_range_and_null(void) {
     TEST_END();
 }
 
-int test_policy_sensitive_never_unattended(void) {
+int test_policy_secrets_go_by_the_level(void) {
     TEST_BEGIN();
-    for (int stop = CMD_READ; stop <= CMD_CRITICAL; stop++) {
+    for (int stop = POLICY_NONE; stop <= CMD_CRITICAL; stop++) {
         CmdPolicy p = cmd_policy_default();
         p.allowed = CMD_CRITICAL;
         p.unattended = stop;
         for (int lvl = CMD_READ; lvl <= CMD_CRITICAL; lvl++) {
             unsigned plain = CMD_MASK_OF(lvl);
-            ASSERT_EQ(cmd_policy_runs_unattended(p, plain | CMD_MASK_SENSITIVE), 0);
+            /* the label changes nothing: the level decides */
+            ASSERT_EQ(cmd_policy_runs_unattended(p, plain | CMD_MASK_SENSITIVE),
+                      cmd_policy_runs_unattended(p, plain));
+            ASSERT_EQ(cmd_policy_runs_unattended(p, plain | CMD_MASK_SENSITIVE), lvl <= stop);
+            /* a UNC path asks at every policy */
+            ASSERT_EQ(cmd_policy_runs_unattended(p, plain | CMD_MASK_ASKS), 0);
+            ASSERT_EQ(cmd_policy_runs_unattended(p, plain | CMD_MASK_SENSITIVE | CMD_MASK_ASKS), 0);
         }
-        /* The same mask without the bit still runs where it is covered. */
-        ASSERT_EQ(cmd_policy_runs_unattended(p, CMD_MASK_OF(CMD_READ)), 1);
+        /* no class at all never runs */
+        ASSERT_EQ(cmd_policy_runs_unattended(p, CMD_MASK_SENSITIVE), 0);
+        ASSERT_EQ(cmd_policy_runs_unattended(p, 0u), 0);
     }
-    /* The bit alone, and with the whole scale set, never runs either. */
-    CmdPolicy all = cmd_policy_default();
-    all.allowed = CMD_CRITICAL;
-    all.unattended = CMD_CRITICAL;
-    ASSERT_EQ(cmd_policy_runs_unattended(all, CMD_MASK_SENSITIVE), 0);
-    ASSERT_EQ(cmd_policy_runs_unattended(all, 0x1Fu), 0);
     TEST_END();
 }
 
@@ -719,7 +720,7 @@ int test_policy_held_tick_text_names_each_level(void) {
     TEST_BEGIN();
     char buf[CMD_POLICY_TIP_MAX];
     ASSERT_EQ(cmd_policy_held_tick_text(CMD_UNKNOWN, NULL, buf, sizeof(buf)), (int)strlen(buf));
-    ASSERT_STR_EQ(buf, "Commands of unknown risk aren't allowed yet: click Unknown below to allow them.");
+    ASSERT_STR_EQ(buf, "Commands of unknown risk, or that show secrets, aren't allowed yet: click Unknown below to allow them.");
     cmd_policy_held_tick_text(CMD_WRITE, NULL, buf, sizeof(buf));
     ASSERT_STR_EQ(buf, "Write commands aren't allowed yet: click Write below to allow them.");
     cmd_policy_held_tick_text(CMD_CRITICAL, NULL, buf, sizeof(buf));
@@ -734,7 +735,7 @@ int test_policy_held_tick_text_variants(void) {
     cmd_policy_held_tick_text(CMD_CRITICAL, &v, buf, sizeof(buf));
     ASSERT_STR_EQ(buf, "Critical commands aren't allowed yet: click C below to allow them.");
     cmd_policy_held_tick_text(CMD_UNKNOWN, &v, buf, sizeof(buf));
-    ASSERT_STR_EQ(buf, "Commands of unknown risk aren't allowed yet: click U below to allow them.");
+    ASSERT_STR_EQ(buf, "Commands of unknown risk, or that show secrets, aren't allowed yet: click U below to allow them.");
     cmd_policy_held_tick_text(CMD_WRITE, &v, buf, sizeof(buf));
     ASSERT_STR_EQ(buf, "Write commands aren't allowed yet: click W below to allow them.");
     v.compact = 0; v.clipped = 1;
@@ -745,13 +746,13 @@ int test_policy_held_tick_text_variants(void) {
     cmd_policy_held_tick_text(CMD_WRITE, &v, buf, sizeof(buf));
     ASSERT_STR_EQ(buf, "Write commands aren't allowed yet: widen this panel and click Write (W) below.");
     cmd_policy_held_tick_text(CMD_UNKNOWN, &v, buf, sizeof(buf));
-    ASSERT_STR_EQ(buf, "Commands of unknown risk aren't allowed yet: widen this panel and click Unknown (U) below.");
+    ASSERT_STR_EQ(buf, "Commands of unknown risk, or that show secrets, aren't allowed yet: widen this panel and click Unknown (U) below.");
     CmdPolicyHeldView a = { 0, 0, 1 };
     cmd_policy_held_tick_text(CMD_WRITE, &a, buf, sizeof(buf));
     ASSERT_STR_EQ(buf, "Write commands aren't allowed yet: click Write below to allow them; they'll then run unasked while Auto-approve is on.");
     a.compact = 1;
     cmd_policy_held_tick_text(CMD_UNKNOWN, &a, buf, sizeof(buf));
-    ASSERT_STR_EQ(buf, "Commands of unknown risk aren't allowed yet: click U below to allow them; they'll then run unasked while Auto-approve is on.");
+    ASSERT_STR_EQ(buf, "Commands of unknown risk, or that show secrets, aren't allowed yet: click U below to allow them; they'll then run unasked while Auto-approve is on.");
     a.compact = 0; a.clipped = 1;
     cmd_policy_held_tick_text(CMD_CRITICAL, &a, buf, sizeof(buf));
     ASSERT_STR_EQ(buf, "Critical commands aren't allowed yet: widen this panel and click Critical (C) below; they'll then run unasked while Auto-approve is on.");

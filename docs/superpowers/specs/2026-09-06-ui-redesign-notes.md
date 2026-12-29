@@ -825,11 +825,12 @@ Done, in order (details in the commit messages and the specs named):
   From that day until one is picked, reading aloud with that model fails with OpenAI's own error.
 
 Open, in priority order:
-- [ ] **Network-device command levels, approved and not built** (PR #165, section 9 of
-      `2026-12-21-network-cli-classification.md`; PR #167 only moved today's rules into tables,
-      with no level changed). Start with 9.2's P1: reads of stored secrets, PAN-OS `scp export` and
-      the FortiOS hops run today at a Read ceiling. With it: an end-to-end test of the sensitive
-      mark, and Appendix B's checks on real devices.
+- [ ] **Network-device command levels, approved and partly built** (PR #165, section 9 of
+      `2026-12-21-network-cli-classification.md`; PR #167 moved the rules into tables). Built on
+      2026-12-29: the reads of stored secrets (section 4.1, M1) and PAN-OS `scp export`, with the
+      "Exposes secrets" line on the row and the rulings of section 11. Left: the rest of 9.2 from
+      the third bullet of P1 on (the FortiOS hops still run at a Read ceiling), M2 to M10, the
+      loosenings of 9.3, and Appendix B's checks on real devices.
 - [ ] **Hand checks no test log covers** (found on 2026-12-24 when the long lists of the voice,
       notice and thinking items were matched one by one with `docs/test-log/`; the lists
       themselves are in this file at `14984978`). Voice input: Right Ctrl plus a letter reaches

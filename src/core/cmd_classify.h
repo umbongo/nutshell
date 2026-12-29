@@ -71,16 +71,29 @@ CmdSafetyLevel cmd_classify_session(const char *command, CmdPlatform platform,
 unsigned cmd_classify_mask_session(const char *command, CmdPlatform platform,
                                    int contradicted);
 
-/* A command recognised as reading credentials, secrets, the environment or
- * shell history, or as opening a UNC path (\\host\share, //host/share:
- * Windows sends the user's NTLM hash to the host), carries this bit beside its
- * class bits. Reading over the network is otherwise a read and carries no
- * bit. It is not a class: cmd_policy_unattended_mask() never includes it, so
- * a policy that would run the command unattended still asks, and nothing
- * derives a level from it. Best effort: a read or a path the rules do not
- * recognise is not flagged. */
+/* Two bits beside the class bits. Neither is a class.
+ *
+ * CMD_MASK_SENSITIVE: running the command reveals secrets. It is recognised as
+ * reading credentials, stored secrets, the environment or shell history, as
+ * displaying a device's configuration, as sending any of those off a device,
+ * or as opening a UNC path. Such a command is at least CMD_UNKNOWN, in the
+ * level and in the mask (UNKNOWN takes the place of READ). The bit itself is
+ * information, not a gate: the approval card prints "Exposes secrets" from it,
+ * and Auto-approve goes by the level alone (maintainer, 2026-12-29). Best
+ * effort: a read the rules do not recognise is not flagged.
+ *
+ * CMD_MASK_ASKS: the command is never run unattended, whatever the policy. It
+ * is set for a UNC path (\\host\share, //host/share: Windows sends the user's
+ * NTLM hash to the host it names), and for a line too long to search for one.
+ * Always with CMD_MASK_SENSITIVE. */
 #define CMD_MASK_SENSITIVE (1u << 4)
+#define CMD_MASK_ASKS      (1u << 5)
 #define CMD_REASON_MAX 64
+/* How the phrases of CMD_MASK_ASKS begin: cmd_callout.c words these rows
+ * differently from "Exposes secrets". */
+#define CMD_PHRASE_NET_SHARE   "opens a network share"
+#define CMD_PHRASE_TOO_COMPLEX "too complex to check for secret reads"
+#define CMD_PHRASE_TOO_MANY    "too many arguments to check"
 /* The one length a class reason is kept at, end to end (ApprovalEntry, the chat
  * item, CmdRunRow and the details popup), NUL included. A longer reason is cut
  * on a UTF-8 boundary with "…" (utf8_cut_copy()). The classifier itself may

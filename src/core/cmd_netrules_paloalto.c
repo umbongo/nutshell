@@ -11,11 +11,24 @@ static const NetRule panos_rules[] = {
       CMD_READ, 0, NULL },
     /* output-format preference only, not a config change */
     { "set cli ...",              CMD_READ, 0, NULL },
-    { "scp export ...",           CMD_READ, 0, NULL },
     { "commit validate ...",      CMD_READ, 0, NULL },
     { "request license info ...", CMD_READ, 0, NULL },
     { "request support info ...", CMD_READ, 0, NULL },
     { "debug show ...",           CMD_READ, 0, NULL },
+
+    /* Read, but what they print holds password hashes and encrypted keys. The
+     * last three are configuration mode, where a bare "show" prints the whole
+     * tree. */
+    { "SHow CONFig {RUNning|CANdidate|MERged|SAVed|pushed-shared-policy|pushed-template}"
+      " ...", CMD_UNKNOWN, NR_SENSITIVE, "reads stored secrets" },
+    { "SHow SYstem STAte ...", CMD_UNKNOWN,
+      NR_SENSITIVE, "reads stored secrets" },
+    { "SHow", CMD_UNKNOWN,
+      NR_SENSITIVE, "reads stored secrets" },
+    { "SHow {mgt-config|deviceconfig|shared} ...", CMD_UNKNOWN,
+      NR_SENSITIVE, "reads stored secrets" },
+    { "SHow {template|template-stack} ... config ...", CMD_UNKNOWN,
+      NR_SENSITIVE, "reads stored secrets" },
 
     /* The candidate configuration */
     { "{configure|set|edit|rename|copy|move|override|revert|import} ...", CMD_WRITE, 0,
@@ -23,6 +36,7 @@ static const NetRule panos_rules[] = {
     { "save ...",       CMD_WRITE, 0, "save config" },
     { "scp import ...", CMD_WRITE, 0, "scp import" },
     { "scp ...",        CMD_WRITE, 0, NULL },
+    { "scp export ...", CMD_WRITE, NR_SENSITIVE, "sends device files to another host" },
     { "set deviceconfig system ... {ip-address|netmask|default-gateway} ...", CMD_CRITICAL, 0,
       "set deviceconfig system {+}: can strand management session" },
     { "commit ...",     CMD_CRITICAL, 0, "commit: applies config changes" },

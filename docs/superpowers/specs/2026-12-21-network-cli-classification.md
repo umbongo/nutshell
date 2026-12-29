@@ -3,8 +3,10 @@
 **Date**: 2026-12-21
 **Status**: The maintainer decided Q1 to Q10 on 2026-12-22: Q1 as Unknown,
 Q2 to Q10 as recommended (section 10), and approved every loosening of
-section 9.3 and the data form of appendix A. Approved in full; nothing is
-built yet.
+section 9.3 and the data form of appendix A. Approved in full. Built so far:
+the data form, and on 2026-12-29 the secret reads (section 4.1, M1 and the
+first two bullets of 9.2's P1), with the rulings of section 11, which replace
+what this document said about commands that always ask.
 **Subject**: `src/core/cmd_classify.c` / `.h`, `src/core/cmd_policy.c`, the
 AI panel's Read / Unknown / Write / Critical strip.
 **Covers**: Palo Alto PAN-OS and Panorama; Cisco IOS / IOS-XE, NX-OS and ASA;
@@ -24,9 +26,9 @@ In the tables:
 
 - **R**, **U**, **W**, **C** are Read, Unknown, Write and Critical.
 - **W+S** is Write with the sensitive bit (`CMD_MASK_SENSITIVE`): the
-  command sends credentials, keys or hashes off the box, so it asks every
-  time, even at Critical with Auto-approve on
-  (`cmd_policy_runs_unattended()`).
+  command sends credentials, keys or hashes off the box. Until 2026-12-29 the
+  bit made it ask every time; now it is the row's "Exposes secrets" label and
+  the level alone decides (section 11).
 - A read whose output holds credentials, keys or hashes is **U** (Q1,
   section 4.1), with the reason "reads stored secrets".
 - **Today** is what `cmd_classify()` returns on `main` at `48d17cd9`
@@ -76,7 +78,7 @@ Two more facts shape the network rows:
 - A pipeline or `;`/`&&` chain takes the worst level of its segments, and the
   Auto-approve gate tests the whole set (`cmd_classify_mask()`).
 - The sensitive bit is not a level. It marks a read of secrets so that it is
-  never auto-approved. Today the command rules that set it (`printenv`,
+  never auto-approved (until section 11). Today the command rules that set it (`printenv`,
   `history`, `kubectl get secret`, ...) run only under the Linux and Unknown
   rulesets; on a device platform only the path and variable scan runs, so no
   device `show` sets it.
@@ -974,14 +976,16 @@ Managed switches reached through FortiLink are driven from the FortiGate:
 
 ## 9. Changes from today, in one place
 
-Every Δ above, grouped by what it would take to build. Nothing here is built
-yet.
+Every Δ above, grouped by what it would take to build. Built: M1 and the first
+two bullets of P1 (2026-12-29). Nothing else here is built yet, the rule-11
+abbreviations of the section 4.1 reads (`sh run` and the like, beyond the forms
+the tables already accept) and every loosening of 9.3 included.
 
 ### 9.1 Mechanics (shape of the classifier)
 
 | # | Change | Platforms | Rows it serves |
 |---|---|---|---|
-| M1 | Device rules that rate the section 4.1 reads Unknown with the reason "reads stored secrets", a display filter never lowering them; rules that set `CMD_MASK_SENSITIVE` on the W+S rows | all device platforms | 4.1, every row marked Q1, every W+S row |
+| M1 (built 2026-12-29) | Device rules that rate the section 4.1 reads Unknown with the reason "reads stored secrets", a display filter never lowering them; rules that set `CMD_MASK_SENSITIVE` on the W+S rows | all device platforms | 4.1, every row marked Q1, every W+S row |
 | M2 | Abbreviation by rule 11: each platform's verb list (exec and configuration together), and a prefix rated as the worst command it can expand to | IOS, NX-OS, ASA, AOS-CX, AOS-S, ArubaOS, FortiOS. PAN-OS only if a device confirms it accepts unexpanded prefixes (appendix B) | `sh`, `wr`, `rel`, `conf t`, `copy run start`, `exec reboot`, `diag sys kill` |
 | M3 | Judge an inner command: `do` on AOS-CX (IOS, NX-OS and ASA have it), PAN-OS `run`, FortiOS `sudo <scope>` | as named | 6, 7.2, 8.1 |
 | M4 | `copy` finds its destination as the last word that is not an option (`vrf X`, `/noconfirm`) and knows every name of the running and startup configuration | IOS, NX-OS, ASA, AOS-CX | 4.5 |
@@ -997,9 +1001,9 @@ yet.
 **P1: runs today at a lower ceiling than its risk** (Read today, or Unknown
 today and Write- or Critical-worthy):
 
-- Every section 4.1 read (R → U, M1): reads of secrets run at a Read ceiling
+- *(built 2026-12-29)* Every section 4.1 read (R → U, M1): reads of secrets run at a Read ceiling
   and are auto-approved today.
-- PAN-OS `scp export` (R → W+S): sends the configuration off the box at a
+- *(built 2026-12-29)* PAN-OS `scp export` (R → W+S): sends the configuration off the box at a
   Read ceiling.
 - FortiOS `execute ssh`, `execute telnet` (R → U): hops at a Read ceiling.
 - FortiOS `diagnose debug ...` (R → W) and `execute time <value>` (R → W).
@@ -1134,6 +1138,60 @@ recommendation; Q2 to Q10 as recommended.
   `mdconnect`/`logon`, ASA `failover exec`/`cluster exec`, with the reason
   saying later lines are judged against the wrong platform. Where today's
   rule is Write (AOS-CX `ssh`, FortiOS `execute ha manage`) it stays Write.
+
+## 11. Decisions of 2026-12-29: commands that expose secrets
+
+The maintainer's request: "ensure that commands that are run by ai that will
+expose secrets are explicitly called out at the approval stage and elevate the
+classification from read to 'unknown'." Two rulings on the same day settled how
+Auto-approve treats them:
+
+1. "regarding commands that show the config, if auto-approve and the right
+   classifier is enabled, these can proceed wihtout notification or addtional
+   approval. if auto approve is enabled i dont want to disrupt the workflow."
+2. "if auto approve is on then no additional approval applies to reading
+   credentials directly too, and for commands that send a config off the device
+   or unmask it secrets. the approval card should still show 'exposes secrets'
+   though".
+
+So, on every platform, not only the devices of this document:
+
+- **A command that exposes secrets is at least Unknown.** `CMD_MASK_SENSITIVE`
+  on a Read raises it to Unknown; Write and Critical keep their level. A line
+  that reads a secret and sends it to another host (`cat ~/.ssh/id_rsa | curl
+  ...`, `curl -F f=@.env ...`, `scp ~/.ssh/id_rsa host:`) is Write.
+- **A login with curl is Unknown** *(decided 2026-12-29: "Lower to UNKNOWN")*.
+  `curl -H "Authorization: Bearer $GITHUB_TOKEN" ...` was Write under the rule
+  above; it hands the secret to the server it is for. It keeps the mark, and
+  runs unattended only with Auto-approve at Unknown or higher. This holds for
+  curl alone, when every secret on its line stands in a header made for a login
+  (`Authorization`, `Proxy-Authorization`, `X-Api-Key`, `Api-Key`,
+  `X-Auth-Token`, `PRIVATE-TOKEN` and the like), in `-u`/`--user` or in
+  `--oauth2-bearer`. The decision is about login tokens: the secret is a
+  variable, or a command substitution that prints one token or one password
+  (`cmd_secret_prints_one_token()`: `gh auth token`, `gcloud auth
+  print-access-token`, one item from `vault`, `pass` or `op`, a file called a
+  token). Any other substitution that reads a secret (a private key,
+  `/etc/shadow`, `.aws/credentials`, a kube config, `.env`, shell history, the
+  environment) is Write, and so is a variable that the line itself sets from
+  one. In doubt, Write. A secret in the URL, a body or form, a cookie or any other
+  header is still Write, and so is a curl that is Write for another reason, that
+  is given a secret through a pipe, that has an option the rules do not know
+  (`-K` too), or that runs inside `sh -c`, `eval` or `xargs`. `wget`,
+  `Invoke-WebRequest`, `Invoke-RestMethod` and httpie are not covered: Write.
+- **The level decides, the mark informs.** Such a command runs unattended
+  exactly when Auto-approve is on at a level that covers every segment, and is
+  held by a lower ceiling, like any other command. The default (a Read ceiling)
+  therefore holds every secret read. This replaces decisions 9 and 10 of
+  `2026-11-05-trust-boundary-design.md` and its goal 4 on always asking, and
+  this document's "W+S asks every time".
+- **The row says it in every state.** "Exposes secrets: reads credentials" is a
+  second line on the row: waiting, held, run by Auto-approve, finished, and
+  rebuilt after a tab switch. On a row that Auto-approve ran it is passive.
+- **One exception: opening a Windows network share** (`\\host\share`) still
+  always asks (`CMD_MASK_ASKS`), because opening it sends the user's Windows
+  sign-in hash to the host it names. A line that does this and anything else
+  asks too, and so does a line too long or too nested to be searched for one.
 
 ## Appendix A. A data form for the rulesets (approved 2026-12-22)
 

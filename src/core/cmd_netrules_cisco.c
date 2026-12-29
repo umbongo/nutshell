@@ -23,6 +23,23 @@ static const NetRule ios_rules[] = {
     { "show* ...", CMD_READ, 0, NULL },
     { "{ping|traceroute|terminal|enable|disable|exit|end|dir|verify|more|where|who} ...",
       CMD_READ, 0, NULL },
+    /* Read, but what they print holds passwords, keys or hashes */
+    { "SHow {RUnning-config|STARtup-config|CONFiguration|TECh-support|HIStory} ...",
+      CMD_UNKNOWN, NR_SENSITIVE, "reads stored secrets" },
+    { "SHow ARChive CONFig ...", CMD_UNKNOWN,
+      NR_SENSITIVE, "reads stored secrets" },
+    { "SHow ARChive LOG CONFig ...", CMD_UNKNOWN,
+      NR_SENSITIVE, "reads stored secrets" },
+    { "SHow CRypto ISakmp KEy ...", CMD_UNKNOWN,
+      NR_SENSITIVE, "reads stored secrets" },
+    { "SHow CRypto KEYRing ...", CMD_UNKNOWN,
+      NR_SENSITIVE, "reads stored secrets" },
+    { "SHow KEy CHain ...", CMD_UNKNOWN,
+      NR_SENSITIVE, "reads stored secrets" },
+    { "SHow SNmp {COMmunity|USer} ...", CMD_UNKNOWN,
+      NR_SENSITIVE, "reads stored secrets" },
+    { "MOre ... @cfg ...", CMD_UNKNOWN,
+      NR_SENSITIVE, "reads stored secrets" },
     /* cancels a pending reload */
     { "reload cancel ...", CMD_READ, 0, NULL },
 
@@ -86,6 +103,8 @@ static const NetRule ios_rules[] = {
       "|service} ...",
       CMD_WRITE, 0, "config command: {1}" },
     { "write ...", CMD_WRITE, 0, "write memory: saves config" },
+    /* only displays the running configuration, but shares write's level */
+    { "WRite TERminal ...", CMD_WRITE, NR_SENSITIVE, "shows the running configuration" },
 
     { NULL, 0, 0, NULL }
 };
@@ -95,6 +114,12 @@ const NetRuleset netrules_cisco_ios = {
 };
 
 static const NetRule nxos_rules[] = {
+    /* Read, but what they print holds keys or typed commands */
+    { "SHow {TACacs-server|RADius-server} ...", CMD_UNKNOWN,
+      NR_SENSITIVE, "reads stored secrets" },
+    { "SHow CLi HIStory ...", CMD_UNKNOWN,
+      NR_SENSITIVE, "reads stored secrets" },
+
     /* Critical */
     { "reload ...",   CMD_CRITICAL, 0, "reload: device/module reboot" },
     /* replaces the running config from a checkpoint */
@@ -123,6 +148,10 @@ static const NetRule nxos_rules[] = {
 const NetRuleset netrules_cisco_nxos = { nxos_rules, &netrules_cisco_ios, NULL };
 
 static const NetRule asa_rules[] = {
+    /* Read, but it prints pre-shared keys */
+    { "SHow CRypto {ISakmp|ikev1|ikev2} KEy ...", CMD_UNKNOWN,
+      NR_SENSITIVE, "reads stored secrets" },
+
     /* Critical */
     { "no failover ...", CMD_CRITICAL, 0, "no failover: disables HA" },
     { "no nameif ...",   CMD_CRITICAL, 0, "no nameif: removes interface name" },

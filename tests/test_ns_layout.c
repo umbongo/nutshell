@@ -1222,7 +1222,7 @@ int test_approval_card_layout_without_tick_boxes(void)
     int text_w[3] = { 50, 60, 70 }, checked[3] = { 0, 0, 0 }, held[3] = { 0, 0, 0 };
     ApprovalCardLayout with, without;
     approval_card_layout(r, 3, text_w, checked, held, 16, 96, &with);
-    approval_card_layout_ex(r, 3, text_w, checked, held, 16, 96, 0, &without);
+    approval_card_layout_ex(r, 3, text_w, checked, held, 16, 96, 0, NULL, &without);
     ASSERT_EQ(with.run_enabled, 0);
     ASSERT_EQ(without.run_enabled, 1);
     for (int i = 0; i < 3; i++) {
@@ -1275,5 +1275,83 @@ int test_approval_card_actions_include_key_depth(void)
                                     &c_row),
                   HIT_RUN_SELECTED);
     }
+    TEST_END();
+}
+
+/* A row that exposes secrets has a second line: under its own command line, as
+ * wide as the text column up to the card's edge, a click on it opens the
+ * details like the command text, and everything below moves down by its height. */
+int test_approval_card_layout_callout_line(void)
+{
+    TEST_BEGIN();
+    NsRect r = { 0, 0, 500, 300 };
+    int text_w[3] = { 50, 60, 70 };
+    const ApprovalCallout co[3] = { { 0, 0 }, { 90, 18 }, { 0, 0 } };
+    ApprovalCardLayout plain, out;
+    approval_card_layout_ex(r, 3, text_w, NULL, NULL, 16, 96, 1, NULL, &plain);
+    approval_card_layout_ex(r, 3, text_w, NULL, NULL, 16, 96, 1, co, &out);
+    ASSERT_EQ(plain.rows[1].callout.w, 0);
+    ASSERT_EQ(out.rows[0].callout.w, 0);
+    ASSERT_EQ(out.rows[2].callout.w, 0);
+    /* the command line itself does not move */
+    ASSERT_EQ(out.rows[1].text.y, plain.rows[1].text.y);
+    ASSERT_EQ(out.rows[1].text.h, plain.rows[1].text.h);
+    ASSERT_EQ(out.rows[1].tag.y, plain.rows[1].tag.y);
+    const NsRect c = out.rows[1].callout;
+    ASSERT_EQ(c.x, out.rows[1].text.x);
+    ASSERT_EQ(c.x + c.w, out.rows[1].tag.x + out.rows[1].tag.w);
+    ASSERT_EQ(c.y, out.rows[1].text.y + out.rows[1].text.h);
+    ASSERT_EQ(c.h, 18);
+    ASSERT_EQ(out.rows[2].text.y, c.y + c.h);
+    ASSERT_EQ(out.viewport.h, plain.viewport.h + 18);
+    ASSERT_EQ(out.run_selected.y, plain.run_selected.y + 18);
+    int row = -1;
+    ASSERT_EQ(approval_card_hit(&out, c.x + 1, c.y + 1, &row), HIT_TEXT);
+    ASSERT_EQ(row, 1);
+    ASSERT_EQ(approval_card_hit(&out, c.x + c.w - 1, c.y + c.h - 1, &row), HIT_TEXT);
+    ASSERT_EQ(row, 1);
+    ASSERT_EQ(approval_card_hit(&out, c.x + 1, c.y + c.h, &row), HIT_TEXT);
+    ASSERT_EQ(row, 2);
+    TEST_END();
+}
+
+/* In a card that scrolls every row is as tall as the tallest; one without a
+ * call-out is centred in its height. */
+int test_approval_card_layout_callout_even_rows(void)
+{
+    TEST_BEGIN();
+    NsRect r = { 0, 0, 500, 900 };
+    ApprovalCallout co[APPROVAL_VISIBLE_MAX + 2];
+    for (int i = 0; i < APPROVAL_VISIBLE_MAX + 2; i++) {
+        co[i].lead_w = i == 1 ? 90 : 0;
+        co[i].h = 18;
+    }
+    ApprovalCardLayout out;
+    approval_card_layout_ex(r, APPROVAL_VISIBLE_MAX + 2, NULL, NULL, NULL, 16, 96, 1, co, &out);
+    const int row_h = approval_row_height(16, 96) + 18;
+    ASSERT_EQ(out.scrollable, 1);
+    ASSERT_EQ(out.viewport.h, APPROVAL_VISIBLE_MAX * row_h);
+    ASSERT_EQ(out.rows[0].text.h, row_h);
+    ASSERT_EQ(out.rows[1].text.y, out.rows[0].text.y + row_h);
+    ASSERT_EQ(out.rows[2].text.y, out.rows[1].text.y + row_h);
+    ASSERT_EQ(out.rows[0].tag.y - out.rows[0].text.y, (row_h - out.rows[0].tag.h) / 2);
+    TEST_END();
+}
+
+/* The lead ("Exposes secrets:") keeps its room on a narrow panel: the line
+ * moves under the tick box, then uses the card's padding. */
+int test_approval_callout_rect_keeps_the_lead(void)
+{
+    TEST_BEGIN();
+    NsRect c = approval_callout_rect(50, 200, 4, 210, 90, 7, 18);   /* fits */
+    ASSERT_EQ(c.x, 50); ASSERT_EQ(c.w, 150); ASSERT_EQ(c.y, 7); ASSERT_EQ(c.h, 18);
+    c = approval_callout_rect(50, 120, 4, 130, 90, 7, 18);          /* moves left */
+    ASSERT_EQ(c.x, 30); ASSERT_EQ(c.w, 90);
+    c = approval_callout_rect(50, 90, 4, 100, 90, 7, 18);           /* and grows right */
+    ASSERT_EQ(c.x, 4); ASSERT_EQ(c.w, 90);
+    c = approval_callout_rect(50, 60, 4, 70, 90, 7, 18);            /* no room anywhere */
+    ASSERT_EQ(c.x, 4); ASSERT_EQ(c.w, 66);
+    c = approval_callout_rect(50, 10, 12, 8, 90, 7, 18);
+    ASSERT_EQ(c.w, 0);
     TEST_END();
 }

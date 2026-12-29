@@ -303,6 +303,13 @@ static void build_approval(AiConversation *conv, ApprovalQueue *approval)
         "Appends colour aliases for ls, grep and diff to your .bashrc so "
         "their output is coloured in every new shell.");
 
+    /* Pending (exposes secrets): the ceiling allows it and the card still
+     * says what running it gives away. */
+    int secret = chat_approval_add(approval, "cat ~/.ssh/id_rsa",
+                                   CMD_PLATFORM_LINUX);
+    chat_approval_set_note(approval, secret,
+        "Prints your private SSH key so I can check which key the deploy uses.");
+
     /* Blocked (critical) -- lower the ceiling so this row is held */
     cmd_policy_set_allowed(&approval->policy, CMD_READ);
     int blocked = chat_approval_add(approval, "rm -rf /var/log/old",
@@ -310,13 +317,12 @@ static void build_approval(AiConversation *conv, ApprovalQueue *approval)
     chat_approval_set_note(approval, blocked,
         "Deletes the old rotated logs under /var/log/old.");
 
-    /* Pending (sensitive read): a command that reads a credential. It is a
-     * read, so the ceiling does not hold it, but a sensitive command always
-     * asks and its row prints the reason after the command text. */
-    int sensitive = chat_approval_add(approval, "cat ~/.ssh/id_rsa",
-                                      CMD_PLATFORM_LINUX);
-    chat_approval_set_note(approval, sensitive,
-        "Prints your private SSH key so I can check which key the deploy uses.");
+    /* Blocked (exposes secrets): it only reads, but it is UNKNOWN, so the
+     * Read ceiling holds it, with the same words on its row. */
+    int held_secret = chat_approval_add(approval, "printenv",
+                                        CMD_PLATFORM_LINUX);
+    chat_approval_set_note(approval, held_secret,
+        "Lists the environment to see which proxy the shell uses.");
 }
 
 /* ---------------------------------------------------------------------

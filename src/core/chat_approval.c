@@ -64,8 +64,8 @@ static int approval_add(ApprovalQueue *q, const char *command,
         why[0] = '\0';
         e->safety_mask = cmd_classify_mask_session_ex(command, platform,
                                                       contradicted, why, sizeof(why));
-        /* The classifier's reason for every level: the sensitive phrase when
-         * CMD_MASK_SENSITIVE is set, else the class reason. */
+        /* The classifier's reason for every level: what the command
+         * exposes when CMD_MASK_SENSITIVE is set, else the class reason. */
         utf8_cut_copy(e->reason, sizeof(e->reason), why, 1);
     }
 

@@ -35,11 +35,11 @@ static int nr_m(const char *pattern, const char *line)
 }
 
 static CmdSafetyLevel nr_c(const NetRuleset *rs, const char *line, char *reason, size_t cap,
-                           int *sensitive)
+                           const char **secret)
 {
     NetWord w[NR_MAX_WORDS];
     size_t n = nr_split(line, w);
-    return netrules_classify(rs, w, n, reason, cap, sensitive);
+    return netrules_classify(rs, w, n, reason, cap, secret);
 }
 
 /* ----- The pattern language ----- */
@@ -325,17 +325,17 @@ int test_netrules_stored_command_floor(void) {
 
 int test_netrules_sensitive_flag(void) {
     TEST_BEGIN();
-    int s = 7;
+    const char *s = "x";
     (void)nr_c(&nr_base, "show x", NULL, 0, &s);
-    ASSERT_EQ(s, 0);
+    ASSERT_NULL(s);
     ASSERT_EQ(nr_c(&nr_base, "export x", NULL, 0, &s), CMD_WRITE);
-    ASSERT_EQ(s, 1);
+    ASSERT_STR_EQ(s, "export");
     (void)nr_c(&nr_own, "do export x", NULL, 0, &s);
-    ASSERT_EQ(s, 1);
+    ASSERT_STR_EQ(s, "export");
     (void)nr_c(&nr_base, "action 1 cli command export x", NULL, 0, &s);
-    ASSERT_EQ(s, 1);
+    ASSERT_STR_EQ(s, "export");
     (void)nr_c(&nr_base, "", NULL, 0, &s);
-    ASSERT_EQ(s, 0);
+    ASSERT_NULL(s);
     TEST_END();
 }
 
@@ -399,6 +399,11 @@ int test_netrules_tables_are_well_formed(void) {
                 else ok = ok && p[1] >= '1' && (size_t)(p[1] - '0') <= fixed;
                 ok = ok && p[2] == '}';
             }
+            /* printed on the card after "Exposes secrets:" */
+            if (r->flags & NR_SENSITIVE)
+                ok = ok && r->reason && r->reason[0] && !strchr(r->reason, '{') &&
+                     strlen(r->reason) + sizeof "; opens a network share" <= CMD_REASON_MAX &&
+                     r->level >= CMD_UNKNOWN;
             if (r->flags & NR_FIRST) ok = ok && strstr(r->pattern, "... ") != NULL;
             if (r->flags & (NR_INNER | NR_INNER_FLOOR_W))
                 ok = ok && strcmp(r->pattern + strlen(r->pattern) - 4, " ...") == 0;
@@ -446,7 +451,8 @@ int test_netrules_port_kept_these(void) {
         { CMD_PLATFORM_CISCO_ASA, "do crypto map x", CMD_WRITE, "config command: crypto" },
         { CMD_PLATFORM_CISCO_ASA, "do do", CMD_UNKNOWN, "unrecognised IOS command: do" },
         /* no abbreviation that was not accepted before */
-        { CMD_PLATFORM_CISCO_IOS, "sh run", CMD_UNKNOWN, "unrecognised IOS command: sh" },
+        { CMD_PLATFORM_CISCO_IOS, "sh run", CMD_UNKNOWN, "reads stored secrets" },
+        { CMD_PLATFORM_CISCO_IOS, "sh ip route", CMD_UNKNOWN, "unrecognised IOS command: sh" },
         { CMD_PLATFORM_CISCO_IOS, "conf t", CMD_WRITE, "configure terminal: enters config mode" },
         { CMD_PLATFORM_FORTIOS, "showfoo", CMD_UNKNOWN, "unrecognised FortiOS command: showfoo" },
     };

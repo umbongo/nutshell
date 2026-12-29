@@ -6,8 +6,8 @@
  *
  * A rule is a word pattern, a level, flags and a reason. The tables are
  * static const arrays compiled into the exe (cmd_netrules_<vendor>.c);
- * nothing is read from disk. cmd_classify.c splits a segment into words and
- * calls netrules_classify().
+ * nothing is read from disk. cmd_classify_device.c splits a segment into words
+ * and calls netrules_classify().
  *
  * Pattern language. Elements are separated by one space and matched against
  * the line's words in order, ignoring case:
@@ -21,6 +21,8 @@
  *   {a|B*|@fs}    one word that matches any of the alternatives
  *   @fs           a word that starts with a device filesystem name (flash:)
  *   @url          a remote URL or transfer keyword (tftp:, scp://h/f, sftp)
+ *   @cfg          a file that holds a configuration: any name of the running
+ *                 or startup configuration, or a name ending in ".cfg"
  *   $word         the destination: the last word that is not a trailing
  *                 option ("vrf X", "/noconfirm"). Only as the last element.
  *                 $config is any name of the running or startup
@@ -47,8 +49,10 @@
 /* As NR_INNER, and never lower than Write: the line stores the command to run
  * later. */
 #define NR_INNER_FLOOR_W 0x02u
-/* The command sends credentials, keys or hashes off the box: sets
- * CMD_MASK_SENSITIVE, so it always asks. */
+/* The command reveals credentials, keys or hashes: it prints them, sends them
+ * off the box or takes the mask off them. Sets CMD_MASK_SENSITIVE. The row's
+ * reason is what the approval card prints after "Exposes secrets:", so it is a
+ * plain phrase that fits CMD_REASON_MAX, with no placeholder. */
 #define NR_SENSITIVE     0x04u
 /* The first word matched after a "..." decides by its position: of the
  * matching rules that carry this flag, only those whose word comes earliest
@@ -93,13 +97,13 @@ extern const NetRuleset netrules_fortios;
 
 /* The level of a line, given as its words. No words is CMD_READ. `reason` (may
  * be NULL) is written only when the deciding rule gives one; otherwise it is
- * left as it was. *sensitive (may be NULL) is set to 1 when a rule that took
- * part carries NR_SENSITIVE, else to 0.
+ * left as it was. *secret (may be NULL) is set to the reason of the first rule
+ * that took part and carries NR_SENSITIVE, else to NULL.
  *
  * A command behind an NR_INNER rule is judged by the whole ruleset and, where
  * there is one, by the parent alone; the stricter wins, the parent on a tie. */
 CmdSafetyLevel netrules_classify(const NetRuleset *rs, const NetWord *words, size_t n,
-                                 char *reason, size_t reason_size, int *sensitive);
+                                 char *reason, size_t reason_size, const char **secret);
 
 /* 1 when the word starts with a device filesystem name ("flash:x"). */
 int netrules_is_fs_word(const char *s, size_t len);
