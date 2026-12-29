@@ -90,9 +90,10 @@ typedef struct {
 } CmdDispatchStep;
 
 /* Start running `batch`. Refused (0, nothing changed) while a batch runs, while
- * the session's stream is busy, for a NULL batch and for one with nothing
- * approved. Sends nothing itself. `term` and `io` may be NULL: the first step
- * then ends the run. */
+ * the session's stream is busy, for a NULL batch, for one with nothing approved
+ * and for one whose card still waits for the user (cmd_batch_undecided()).
+ * Sends nothing itself. `term` and `io` may be NULL: the first step then ends
+ * the run. */
 int cmd_dispatch_start(CmdDispatch *d, const CmdBatch *batch, int stream_busy,
                        const Terminal *term, const SessionIo *io,
                        unsigned long long now_ms);

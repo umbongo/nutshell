@@ -150,9 +150,16 @@ CmdBatch *cmd_batch_runcmd(CmdBatchSet *set);
  * chat_approval_needs_user(). Tool batches are skipped. NULL if none. */
 CmdBatch *cmd_batch_first_pending(CmdBatchSet *set);
 
+/* 1 while the card of `b` is up (settled 0) with an entry still PENDING: the
+ * card waits as a whole, so nothing of it may start, an entry approved on its
+ * own included. A settled batch never waits, whatever its entries say: raising
+ * the ceiling can turn a BLOCKED entry of it PENDING, and nobody would be left
+ * to decide that one. 0 for a tool batch and NULL. */
+int cmd_batch_undecided(const CmdBatch *b);
+
 /* Oldest command batch (list order) with an APPROVE_APPROVED entry not yet
- * sent, per chat_approval_next_approved(). Tool batches are skipped. NULL if
- * none. */
+ * sent, per chat_approval_next_approved(), and no card still waiting for the
+ * user (cmd_batch_undecided()). Tool batches are skipped. NULL if none. */
 CmdBatch *cmd_batch_next_runnable(CmdBatchSet *set);
 
 /* 1 when a command of `b` was approved for another connection than `conn`

@@ -118,11 +118,17 @@ CmdBatch *cmd_batch_first_pending(CmdBatchSet *set)
     return NULL;
 }
 
+int cmd_batch_undecided(const CmdBatch *b)
+{
+    return b && !cmd_batch_is_tool(b) && !b->settled && !chat_approval_all_decided(&b->q);
+}
+
 CmdBatch *cmd_batch_next_runnable(CmdBatchSet *set)
 {
     if (!set) return NULL;
     for (int i = 0; i < set->count; i++) {
         if (set->b[i] && !cmd_batch_is_tool(set->b[i]) &&
+            !cmd_batch_undecided(set->b[i]) &&
             chat_approval_next_approved(&set->b[i]->q) >= 0)
             return set->b[i];
     }

@@ -276,6 +276,7 @@ static const char GUIDE_PART_4[] =
 "why. It stays on the row whatever happens to the command.\r\n"
 "With Auto-approve on,\r\n"
 "rows at or below the level never reach the card -- they run.\r\n"
+"A card with a command that waits for you waits as a whole.\r\n"
 "Click the checkbox of a held row and it stays unticked: a\r\n"
 "tip names the key to click (\"Write commands aren't allowed\r\n"
 "yet: click Write below to allow them.\") and that key\r\n"

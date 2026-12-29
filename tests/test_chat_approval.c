@@ -1278,3 +1278,114 @@ int test_chat_approval_reason_every_level(void) {
     ASSERT_STR_EQ(q.entries[idx].reason, "reads credentials");
     TEST_END();
 }
+
+/* ---- a card waits as a whole ---- */
+
+/* Everything runs by itself but a network share, which always asks. */
+static void auto_all(ApprovalQueue *q)
+{
+    chat_approval_init(q);
+    q->policy.allowed = CMD_CRITICAL;
+    q->policy.unattended = CMD_CRITICAL;
+    q->conn = 7;
+}
+
+/* One command that waits, first, last or in the middle: the ones the policy
+ * approved wait with it, and are approved for no connection any more. */
+int test_approval_mixed_card_waits_as_a_whole(void) {
+    TEST_BEGIN();
+    for (int at = 0; at < 3; at++) {
+        ApprovalQueue q;
+        auto_all(&q);
+        for (int i = 0; i < 3; i++)
+            ASSERT_EQ(chat_approval_add(&q, i == at ? "ls //nas/share" : "uptime",
+                                        CMD_PLATFORM_LINUX), i);
+        ASSERT_TRUE(chat_approval_next_approved(&q) >= 0);
+        ASSERT_EQ(chat_approval_mixed_waits(&q), 2);
+        for (int i = 0; i < 3; i++) {
+            ASSERT_EQ((int)q.entries[i].status, (int)APPROVE_PENDING);
+            ASSERT_EQ(q.entries[i].conn, 0u);
+        }
+        ASSERT_EQ(chat_approval_next_approved(&q), -1);
+        ASSERT_EQ(chat_approval_mixed_waits(&q), 0);     /* a second call finds nothing */
+
+        /* Approved now is approved for the connection of the click. */
+        q.conn = 8;
+        ASSERT_EQ(chat_approval_approve_all(&q), 3);
+        for (int i = 0; i < 3; i++) ASSERT_EQ(q.entries[i].conn, 8u);
+    }
+    TEST_END();
+}
+
+/* Nothing waits: approved commands, alone or beside held and quoted ones, run
+ * as they did. */
+int test_approval_decided_card_does_not_wait(void) {
+    TEST_BEGIN();
+    ApprovalQueue q;
+    auto_all(&q);
+    ASSERT_EQ(chat_approval_mixed_waits(&q), 0);         /* an empty queue */
+    q.policy.allowed = CMD_READ;
+    q.policy.unattended = CMD_READ;
+    ASSERT_EQ(chat_approval_add(&q, "uptime", CMD_PLATFORM_LINUX), 0);
+    ASSERT_EQ(chat_approval_add(&q, "rm -rf /srv", CMD_PLATFORM_LINUX), 1);
+    ASSERT_EQ(chat_approval_add_quoted(&q, "uptime", CMD_PLATFORM_LINUX, 0), 2);
+    ASSERT_EQ(chat_approval_mixed_waits(&q), 0);
+    ASSERT_EQ((int)q.entries[0].status, (int)APPROVE_APPROVED);
+    ASSERT_EQ(q.entries[0].conn, 7u);
+    ASSERT_EQ((int)q.entries[1].status, (int)APPROVE_BLOCKED);
+    ASSERT_EQ((int)q.entries[2].status, (int)APPROVE_BLOCKED);
+    ASSERT_EQ(chat_approval_next_approved(&q), 0);
+    TEST_END();
+}
+
+/* Only an approved command goes back: every other state stays what it is. */
+int test_approval_mixed_card_leaves_the_other_states(void) {
+    TEST_BEGIN();
+    static const ApprovalStatus st[] = {
+        APPROVE_PENDING, APPROVE_APPROVED, APPROVE_DENIED, APPROVE_BLOCKED,
+        APPROVE_EXECUTING, APPROVE_COMPLETED
+    };
+    ApprovalQueue q;
+    auto_all(&q);
+    for (int i = 0; i < 6; i++) {
+        ASSERT_EQ(chat_approval_add(&q, "uptime", CMD_PLATFORM_LINUX), i);
+        q.entries[i].status = st[i];
+    }
+    ASSERT_EQ(chat_approval_add_quoted(&q, "uptime", CMD_PLATFORM_LINUX, 0), 6);
+    ASSERT_EQ(chat_approval_add_tool(&q, "tool", "", CMD_READ), 7);
+    q.entries[7].status = APPROVE_APPROVED;
+    ASSERT_EQ(chat_approval_mixed_waits(&q), 1);
+    for (int i = 0; i < 6; i++)
+        ASSERT_EQ((int)q.entries[i].status,
+                  (int)(st[i] == APPROVE_APPROVED ? APPROVE_PENDING : st[i]));
+    ASSERT_EQ((int)q.entries[6].status, (int)APPROVE_BLOCKED);
+    ASSERT_EQ((int)q.entries[7].status, (int)APPROVE_APPROVED);
+    TEST_END();
+}
+
+/* Deny all takes back a yes that was not sent, and nothing that was. */
+int test_approval_deny_unsent(void) {
+    TEST_BEGIN();
+    static const ApprovalStatus st[] = {
+        APPROVE_PENDING, APPROVE_APPROVED, APPROVE_DENIED, APPROVE_BLOCKED,
+        APPROVE_EXECUTING, APPROVE_COMPLETED
+    };
+    ApprovalQueue q;
+    auto_all(&q);
+    for (int i = 0; i < 6; i++) {
+        ASSERT_EQ(chat_approval_add(&q, "uptime", CMD_PLATFORM_LINUX), i);
+        q.entries[i].status = st[i];
+    }
+    for (int i = 0; i < 6; i++) {
+        const int may = st[i] == APPROVE_PENDING || st[i] == APPROVE_APPROVED;
+        ASSERT_EQ(chat_approval_deny_unsent(&q, i), may ? 0 : -1);
+        ASSERT_EQ((int)q.entries[i].status, (int)(may ? APPROVE_DENIED : st[i]));
+        if (may) ASSERT_EQ(q.entries[i].conn, 0u);
+    }
+    ASSERT_EQ(chat_approval_add_tool(&q, "tool", "", CMD_READ), 6);
+    ASSERT_EQ(chat_approval_approve(&q, 6), 0);
+    ASSERT_EQ(chat_approval_deny_unsent(&q, 6), -1);     /* answered already */
+    ASSERT_EQ(chat_approval_deny_unsent(&q, -1), -1);
+    ASSERT_EQ(chat_approval_deny_unsent(&q, 7), -1);
+    TEST_END();
+}

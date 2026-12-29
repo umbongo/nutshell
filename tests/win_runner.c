@@ -162,6 +162,13 @@ int test_ai_panel_replies_land_in_their_own_tabs(void);
 int test_ai_panel_background_commands_wait_in_their_tab(void);
 int test_ai_panel_destroyed_while_a_reply_hangs(void);
 int test_ai_panel_new_chat_while_a_reply_streams(void);
+int test_ai_panel_mixed_card_waits_then_runs_in_order(void);
+int test_ai_panel_unticked_row_of_a_mixed_card_does_not_run(void);
+int test_ai_panel_deny_all_of_a_mixed_card_runs_nothing(void);
+int test_ai_panel_auto_approved_card_runs_at_once(void);
+int test_ai_panel_approved_row_waits_for_the_last_decision(void);
+int test_ai_panel_lowered_level_leaves_an_undecided_card(void);
+int test_ai_panel_mixed_card_outlives_its_connection(void);
 int test_ai_panel_policy_answer_dies_with_its_tab(void);
 
 /* test_ai_http_chat_win.c */
@@ -1241,6 +1248,13 @@ int main(int argc, char **argv)
     failed += test_ai_panel_background_commands_wait_in_their_tab();
     failed += test_ai_panel_destroyed_while_a_reply_hangs();
     failed += test_ai_panel_new_chat_while_a_reply_streams();
+    failed += test_ai_panel_mixed_card_waits_then_runs_in_order();
+    failed += test_ai_panel_unticked_row_of_a_mixed_card_does_not_run();
+    failed += test_ai_panel_deny_all_of_a_mixed_card_runs_nothing();
+    failed += test_ai_panel_auto_approved_card_runs_at_once();
+    failed += test_ai_panel_approved_row_waits_for_the_last_decision();
+    failed += test_ai_panel_lowered_level_leaves_an_undecided_card();
+    failed += test_ai_panel_mixed_card_outlives_its_connection();
     failed += test_ai_panel_policy_answer_dies_with_its_tab();
     tf_watch_stop();   /* the child has its own, and this side its 300 s wait */
     printf("\n[pty] re-executing with a console of our own "

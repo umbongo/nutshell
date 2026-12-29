@@ -1686,6 +1686,7 @@ int test_cmd_batch_lapsed(void);
 int test_approval_is_for_the_queues_connection(void);
 int test_dispatch_missing_batch_stops_the_run(void);
 int test_dispatch_start_refusals(void);
+int test_dispatch_starts_a_card_only_when_it_is_decided(void);
 int test_dispatch_sends_only_what_is_approved(void);
 int test_dispatch_one_command_is_one_line(void);
 int test_dispatch_refused_write_sends_no_enter(void);
@@ -3564,6 +3565,7 @@ int test_cmd_batch_finished_rule(void);
 int test_cmd_run_batches_unkey(void);
 int test_cmd_batch_settled_flag_lifecycle(void);
 int test_cmd_batch_next_runnable_none(void);
+int test_cmd_batch_undecided_card_is_not_runnable(void);
 int test_cmd_batch_add_user_acted_zero(void);
 
 /* test_ai_session_discard.c */
@@ -4414,6 +4416,10 @@ int test_chat_approval_add_tool_pending_even_with_auto(void);
 int test_chat_approval_add_tool_refuses(void);
 int test_chat_approval_add_tool_detail_ellipsis(void);
 int test_chat_approval_policy_walks_skip_tool(void);
+int test_approval_mixed_card_waits_as_a_whole(void);
+int test_approval_decided_card_does_not_wait(void);
+int test_approval_mixed_card_leaves_the_other_states(void);
+int test_approval_deny_unsent(void);
 int test_cmd_batch_skips_tool_batches(void);
 int test_cmd_batch_full(void);
 int test_cmd_batch_release_frees_runcmd(void);
@@ -8111,6 +8117,7 @@ int main(int argc, char **argv) {
     failed += test_approval_is_for_the_queues_connection();
     failed += test_dispatch_missing_batch_stops_the_run();
     failed += test_dispatch_start_refusals();
+    failed += test_dispatch_starts_a_card_only_when_it_is_decided();
     failed += test_dispatch_sends_only_what_is_approved();
     failed += test_dispatch_one_command_is_one_line();
     failed += test_dispatch_refused_write_sends_no_enter();
@@ -9879,6 +9886,7 @@ int main(int argc, char **argv) {
     failed += test_cmd_run_batches_unkey();
     failed += test_cmd_batch_settled_flag_lifecycle();
     failed += test_cmd_batch_next_runnable_none();
+    failed += test_cmd_batch_undecided_card_is_not_runnable();
     failed += test_cmd_batch_add_user_acted_zero();
 
     printf("\n--- AI auto rounds ---\n");
@@ -10636,6 +10644,10 @@ int main(int argc, char **argv) {
     failed += test_chat_approval_add_tool_refuses();
     failed += test_chat_approval_add_tool_detail_ellipsis();
     failed += test_chat_approval_policy_walks_skip_tool();
+    failed += test_approval_mixed_card_waits_as_a_whole();
+    failed += test_approval_decided_card_does_not_wait();
+    failed += test_approval_mixed_card_leaves_the_other_states();
+    failed += test_approval_deny_unsent();
     failed += test_cmd_batch_skips_tool_batches();
     failed += test_cmd_batch_full();
     failed += test_cmd_batch_release_frees_runcmd();

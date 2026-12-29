@@ -697,7 +697,10 @@ int test_dispatch_start_refusals(void)
     ASSERT_EQ(cmd_dispatch_start(&r.d, r.b, 1, r.term, &r.io, r.now), 0);   /* a reply streams */
     minute(&r);
     ASSERT_EQ(r.typed_len, 0u);
+    ASSERT_EQ(start(&r), 0);                          /* its card still asks about "ls" */
+    ASSERT_EQ(r.d.active, 0);
 
+    r.b->settled = 1;
     ASSERT_EQ(start(&r), 1);
     ASSERT_EQ(tick(&r, 400), CMD_DISPATCH_SEND);
     /* Run on a second card meanwhile: the first run is not disturbed. */
@@ -712,6 +715,38 @@ int test_dispatch_start_refusals(void)
     ASSERT_STR_EQ(r.typed, CLR "uptime\r");
     ASSERT_EQ(status(&r, 0), APPROVE_PENDING);        /* never sent without a yes */
     rig_close(&r);
+    TEST_END();
+}
+
+/* The last row of a card may be approved, denied or held by a lowered ceiling:
+ * the approved one before it starts then, and not a moment earlier. A settled
+ * batch starts although a raised ceiling left a row of it waiting. */
+int test_dispatch_starts_a_card_only_when_it_is_decided(void)
+{
+    TEST_BEGIN();
+    static const ApprovalStatus last[] = {
+        APPROVE_APPROVED, APPROVE_DENIED, APPROVE_BLOCKED, APPROVE_PENDING
+    };
+    for (int i = 0; i < 4; i++) {
+        Rig r;
+        rig_open(&r, SESSION_SSH, NULL);
+        out(&r, "$ ");
+        approve(&r, "uptime");
+        approve(&r, "whoami");
+        r.b->q.entries[1].status = APPROVE_PENDING;
+        ASSERT_EQ(start(&r), 0);
+        minute(&r);
+        ASSERT_EQ(r.typed_len, 0u);
+        r.b->q.entries[1].status = last[i];
+        if (last[i] == APPROVE_PENDING) {
+            ASSERT_EQ(start(&r), 0);
+            r.b->settled = 1;
+        }
+        ASSERT_EQ(start(&r), 1);
+        ASSERT_EQ(tick(&r, 400), CMD_DISPATCH_SEND);
+        ASSERT_STR_EQ(r.typed, CLR "uptime\r");
+        rig_close(&r);
+    }
     TEST_END();
 }
 
@@ -734,6 +769,7 @@ int test_dispatch_sends_only_what_is_approved(void)
     q->entries[5].status = APPROVE_APPROVED;
     q->conn = r.io.conn;
     q->entries[0].conn = q->entries[4].conn = q->conn;
+    r.b->settled = 1;                                 /* a raised ceiling left one waiting */
     out(&r, "$ ");
     (void)start(&r);
     ASSERT_EQ(tick(&r, 400), CMD_DISPATCH_SEND);

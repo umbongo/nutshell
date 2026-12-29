@@ -28,11 +28,12 @@ void ai_chat_invalidate_status_line(AiChatData *d)
  * the newest) and tells the AI so, because it has a stale "blocked by
  * policy" message in its history and will otherwise keep advising the user
  * to change a setting they just changed. Lowering it re-blocks pending rows
- * the new ceiling no longer allows. Auto-approve only affects commands that
- * have not arrived yet, so turning it on releases nothing already waiting
- * (spec 2026-10-18 section 6: one click on the card's own Run button does
- * that); it shares this path so a single gesture that moves both the level
- * and the switch is applied once. */
+ * the new ceiling no longer allows. When that leaves no row of a card to
+ * decide, the rows the user had approved on it start. Auto-approve only
+ * affects commands that have not arrived yet, so turning it on releases
+ * nothing already waiting (spec 2026-10-18 section 6: one click on the card's
+ * own Run button does that); it shares this path so a single gesture that
+ * moves both the level and the switch is applied once. */
 void ai_chat_apply_policy_change(AiChatData *d, CmdPolicy next)
 {
     if (!d) return;
@@ -75,6 +76,14 @@ void ai_chat_apply_policy_change(AiChatData *d, CmdPolicy next)
          * is neither held nor released by the ceiling (spec decision 14). */
         for (ChatMsgItem *it = d->msg_list.head; it; it = it->next)
             chat_msg_apply_ceiling(it, prev.allowed, next.allowed);
+        /* Only a card with an approved row: one with none stays up, so that
+         * the user can raise the ceiling again. Settling frees no batch that
+         * has something to run. */
+        for (int bi = 0; d->active_state && bi < d->active_state->batches.count; bi++) {
+            CmdBatch *b = d->active_state->batches.b[bi];
+            if (!b->settled && chat_approval_next_approved(&b->q) >= 0)
+                ai_chat_settle_batch_if_done(d, b);
+        }
     }
 
     if (d->hChatList) {

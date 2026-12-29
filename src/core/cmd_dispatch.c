@@ -20,7 +20,8 @@ int cmd_dispatch_start(CmdDispatch *d, const CmdBatch *batch, int stream_busy,
                        unsigned long long now_ms)
 {
     if (!d || d->active || stream_busy) return 0;
-    if (!batch || chat_approval_next_approved(&batch->q) < 0) return 0;
+    if (!batch || cmd_batch_undecided(batch)) return 0;
+    if (chat_approval_next_approved(&batch->q) < 0) return 0;
 
     const uint32_t now = (uint32_t)now_ms;
     memset(d, 0, sizeof(*d));
@@ -34,7 +35,6 @@ int cmd_dispatch_start(CmdDispatch *d, const CmdBatch *batch, int stream_busy,
     d->last_progress_tick = now;
     return 1;
 }
-
 
 void cmd_dispatch_stop(CmdDispatch *d)
 {

@@ -622,3 +622,45 @@ int test_approval_is_for_the_queues_connection(void) {
     ASSERT_EQ(q.conn, 3u);
     TEST_END();
 }
+
+/* A card with an undecided row starts nothing, its approved row included; the
+ * next card is not held up by it. Once settled it runs, even when a raised
+ * ceiling has turned a held row of it into one that waits. */
+int test_cmd_batch_undecided_card_is_not_runnable(void) {
+    TEST_BEGIN();
+    CmdBatchSet set;
+    cmd_batch_set_init(&set);
+    CmdBatch *a = cmd_batch_add(&set, NULL, NULL);
+    CmdBatch *b = cmd_batch_add(&set, NULL, NULL);
+    ASSERT_TRUE(a && b);
+    ASSERT_EQ(cmd_batch_undecided(a), 0);            /* an empty queue asks nothing */
+    for (int i = 0; i < 2; i++)
+        ASSERT_EQ(chat_approval_add(&a->q, "uptime", CMD_PLATFORM_LINUX), i);
+    ASSERT_EQ(cmd_batch_undecided(a), 1);
+    ASSERT_EQ(chat_approval_approve(&a->q, 0), 0);
+    ASSERT_EQ(cmd_batch_undecided(a), 1);
+    ASSERT_NULL(cmd_batch_next_runnable(&set));
+    ASSERT_EQ(chat_approval_add(&b->q, "uptime", CMD_PLATFORM_LINUX), 0);
+    ASSERT_EQ(chat_approval_approve(&b->q, 0), 0);
+    ASSERT_TRUE(cmd_batch_next_runnable(&set) == b);
+
+    ASSERT_EQ(chat_approval_deny(&a->q, 1), 0);      /* the last row is decided */
+    ASSERT_EQ(cmd_batch_undecided(a), 0);
+    ASSERT_TRUE(cmd_batch_next_runnable(&set) == a);
+
+    a->q.entries[1].status = APPROVE_BLOCKED;
+    ASSERT_TRUE(cmd_batch_next_runnable(&set) == a);
+    a->settled = 1;
+    ASSERT_EQ(chat_approval_unblock_all(&a->q), 1);
+    ASSERT_EQ((int)a->q.entries[1].status, (int)APPROVE_PENDING);
+    ASSERT_EQ(cmd_batch_undecided(a), 0);
+    ASSERT_TRUE(cmd_batch_next_runnable(&set) == a);
+
+    CmdBatch *t = cmd_batch_add(&set, NULL, NULL);
+    t->tool_stream_id = 5;
+    ASSERT_TRUE(chat_approval_add_tool(&t->q, "tool", "", CMD_READ) >= 0);
+    ASSERT_EQ(cmd_batch_undecided(t), 0);
+    ASSERT_EQ(cmd_batch_undecided(NULL), 0);
+    cmd_batch_set_free(&set);
+    TEST_END();
+}

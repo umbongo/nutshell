@@ -165,6 +165,30 @@ int chat_approval_deny(ApprovalQueue *q, int index)
     return 0;
 }
 
+int chat_approval_deny_unsent(ApprovalQueue *q, int index)
+{
+    if (index < 0 || index >= q->count) return -1;
+    ApprovalEntry *e = &q->entries[index];
+    if (e->status != APPROVE_PENDING && (e->status != APPROVE_APPROVED || e->tool)) return -1;
+    e->status = APPROVE_DENIED;
+    e->conn = 0;
+    return 0;
+}
+
+int chat_approval_mixed_waits(ApprovalQueue *q)
+{
+    if (chat_approval_all_decided(q)) return 0;
+    int n = 0;
+    for (int i = 0; i < q->count; i++) {
+        ApprovalEntry *e = &q->entries[i];
+        if (e->status != APPROVE_APPROVED || e->tool) continue;
+        e->status = APPROVE_PENDING;
+        e->conn = 0;
+        n++;
+    }
+    return n;
+}
+
 int chat_approval_approve_all(ApprovalQueue *q)
 {
     int n = 0;

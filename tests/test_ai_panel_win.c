@@ -1227,6 +1227,302 @@ int test_ai_panel_new_chat_while_a_reply_streams(void)
     TEST_END();
 }
 
+/* ---- a card waits as a whole ---- */
+
+/* A network share always asks, whatever Auto-approve covers; the two others run
+ * by themselves. */
+#define SHARE "ls //nas/share"
+static const char *const k_mixed[3] = { "uptime", SHARE, "date" };
+
+/* The model's reply: [EXEC] markers in its text, or run_command calls. */
+static int write_reply(const char *path, int runcmd, const char *const *cmds, int n)
+{
+    FILE *f = fopen(path, "wb");
+    if (!f) return 0;
+    fputs(runcmd ? "data: {\"choices\":[{\"delta\":{\"tool_calls\":["
+                 : "data: {\"choices\":[{\"delta\":{\"content\":\"", f);
+    for (int i = 0; i < n; i++) {
+        if (runcmd)
+            fprintf(f, "%s{\"index\":%d,\"id\":\"call_%d\",\"type\":\"function\",\"function\":"
+                       "{\"name\":\"" RUNCMD_TOOL_NAME "\",\"arguments\":"
+                       "\"{\\\"command\\\":\\\"%s\\\"}\"}}", i ? "," : "", i, i, cmds[i]);
+        else
+            fprintf(f, "%s[EXEC]%s[/EXEC]", i ? "\\n" : "", cmds[i]);
+    }
+    fprintf(f, "%s},\"finish_reason\":\"%s\"}]}\n\ndata: [DONE]\n\n",
+            runcmd ? "]" : "\"", runcmd ? "tool_calls" : "stop");
+    fclose(f);
+    return 1;
+}
+
+/* Asks with Auto-approve on up to `level` and takes the reply with `cmds`. The
+ * assistant is off from then on, so the request after the card ends at once. */
+static int rig_reply(Rig *r, int runcmd, int level, const char *const *cmds, int n)
+{
+    const char *path = TEST_TMP("panel_card.sse");
+    if (!write_reply(path, runcmd, cmds, n)) return 0;
+    HlAudio body = { 0, 0, 0.0, path };
+    char url[96];
+    HttpLoop *h = serve(HLS_SSE, &body, url, sizeof url);
+    if (!h) return 0;
+    int ok = rig_open(r, url);
+    if (ok) {
+        ai_chat_set_runcmd_mode(r->panel, runcmd ? AI_RUNCMD_ON : AI_RUNCMD_OFF);
+        CmdPolicy *p = &data(r)->approval_q.policy;
+        cmd_policy_set_allowed(p, level);
+        cmd_policy_set_auto(p, 1);
+        Wait w = { r, h, 1, NULL };
+        ok = ask(r, "how is it") && pump_until(a_idle, &w);
+        ai_gate_set_enabled(0);
+    }
+    hl_stop(h);
+    remove(path);
+    return ok;
+}
+
+/* Row `i` of the reply's card, on the card or settled below it. */
+static ChatMsgItem *card_row(const Rig *r, int i)
+{
+    for (ChatMsgItem *it = data(r)->msg_list.head; it; it = it->next)
+        if (it->type == CHAT_ITEM_COMMAND && i-- == 0) return it;
+    return NULL;
+}
+
+/* What the row's chip reads. */
+static const char *chip(const Rig *r, int i)
+{
+    const ChatMsgItem *it = card_row(r, i);
+    return it ? chat_cmd_label(it->u.cmd.approved, it->u.cmd.blocked, it->u.cmd.quoted,
+                               it->u.cmd.run, NULL) : "no row";
+}
+
+/* The card is up and the panel's rows and its queue both say that all wait. */
+static int all_wait(const Rig *r, int n)
+{
+    const CmdBatchSet *set = &r->a.st->batches;
+    if (set->count != 1 || set->b[0]->q.count != n || set->b[0]->settled) return 0;
+    for (int i = 0; i < n; i++) {
+        const ChatMsgItem *it = card_row(r, i);
+        if (set->b[0]->q.entries[i].status != APPROVE_PENDING) return 0;
+        if (!it || it->u.cmd.settled || it->u.cmd.approved != -1 || it->u.cmd.blocked)
+            return 0;
+    }
+    return data(r)->dispatch.active == 0;
+}
+
+/* The prompt comes back after each command, until the queue has ended. */
+static void run_out(Rig *r)
+{
+    for (int i = 0; i < 5; i++) {
+        tick(r);
+        out(&r->a, "ok\r\ntom@web:~$ ");
+    }
+    ticks(r);
+    (void)answered(r);
+}
+
+/* What the model was told of a command: a line of the [EXEC] follow-up, or the
+ * note of a run_command result. */
+static int told(const Rig *r, int runcmd, const char *outcome, const char *cmd)
+{
+    char line[160];
+    if (runcmd) return noted(&data(r)->conv, outcome) > 0;
+    snprintf(line, sizeof line, ". %s: %s", outcome, cmd);
+    return conv_has(&data(r)->conv, line);
+}
+
+/* Auto-approve takes two rows of three. The card asks about all of them, types
+ * nothing, and Run runs them in the order of the reply. */
+int test_ai_panel_mixed_card_waits_then_runs_in_order(void)
+{
+    TEST_BEGIN();
+    for (int runcmd = 0; runcmd <= 1; runcmd++) {
+        Rig r;
+        ASSERT_TRUE(rig_reply(&r, runcmd, CMD_CRITICAL, k_mixed, 3));
+        ASSERT_TRUE(all_wait(&r, 3));
+        ticks(&r);
+        ai_chat_maybe_start_next_batch(data(&r));     /* what the end of a reply does */
+        ticks(&r);
+        ASSERT_EQ(r.a.len, 0u);
+        ASSERT_TRUE(all_wait(&r, 3));
+
+        r.a.st->auto_rounds = 2;
+        press(&r, IDC_CMD_APPROVE_SEL, 0);
+        run_out(&r);
+        ASSERT_STR_EQ(r.a.typed, CLR "uptime\r" CLR SHARE "\r" CLR "date\r");
+        ASSERT_EQ(r.a.st->batches.count, 0);
+        ASSERT_EQ(r.a.st->auto_rounds, 0);            /* the user pressed Run */
+        for (int i = 0; i < 3; i++) {
+            ASSERT_STR_EQ(chip(&r, i), "ran");
+            ASSERT_TRUE(told(&r, runcmd, "ran", k_mixed[i]));
+        }
+        ASSERT_FALSE(told(&r, runcmd, "not run (never decided)", SHARE));
+        ASSERT_EQ(rig_close(&r), 0);
+    }
+    TEST_END();
+}
+
+/* A row Auto-approve would have run is unticked like any other: it does not run,
+ * and its chip and the model say so. */
+int test_ai_panel_unticked_row_of_a_mixed_card_does_not_run(void)
+{
+    TEST_BEGIN();
+    for (int runcmd = 0; runcmd <= 1; runcmd++) {
+        Rig r;
+        ASSERT_TRUE(rig_reply(&r, runcmd, CMD_CRITICAL, k_mixed, 3));
+        ASSERT_TRUE(all_wait(&r, 3));
+        ASSERT_NOT_NULL(card_row(&r, 0));
+        if (card_row(&r, 0)) card_row(&r, 0)->u.cmd.selected = 0;
+        press(&r, IDC_CMD_APPROVE_SEL, 0);
+        run_out(&r);
+        ASSERT_STR_EQ(r.a.typed, CLR SHARE "\r" CLR "date\r");
+        ASSERT_STR_EQ(chip(&r, 0), "denied");
+        ASSERT_STR_EQ(chip(&r, 1), "ran");
+        ASSERT_STR_EQ(chip(&r, 2), "ran");
+        ASSERT_TRUE(told(&r, runcmd, "not run (denied)", "uptime"));
+        ASSERT_EQ(r.a.st->batches.count, 0);
+        ASSERT_EQ(rig_close(&r), 0);
+    }
+    TEST_END();
+}
+
+/* Deny all, before and after one row was approved by itself. */
+int test_ai_panel_deny_all_of_a_mixed_card_runs_nothing(void)
+{
+    TEST_BEGIN();
+    for (int c = 0; c < 4; c++) {
+        const int runcmd = c & 1, one_first = c >> 1;
+        Rig r;
+        ASSERT_TRUE(rig_reply(&r, runcmd, CMD_CRITICAL, k_mixed, 3));
+        if (one_first) {
+            press(&r, IDC_CMD_APPROVE_BASE + 0, 0);
+            ticks(&r);
+            ASSERT_EQ(r.a.len, 0u);
+        }
+        press(&r, IDC_CMD_CANCEL_ALL, 0);
+        run_out(&r);
+        ASSERT_EQ(r.a.len, 0u);
+        ASSERT_EQ(data(&r)->dispatch.active, 0);
+        ASSERT_EQ(r.a.st->batches.count, 0);
+        for (int i = 0; i < 3; i++) ASSERT_STR_EQ(chip(&r, i), "denied");
+        ASSERT_EQ(rig_close(&r), 0);
+    }
+    TEST_END();
+}
+
+/* No row waits: Auto-approve runs the card at once, a held row beside it or not. */
+int test_ai_panel_auto_approved_card_runs_at_once(void)
+{
+    TEST_BEGIN();
+    static const char *const both[2] = { "uptime", "date" };
+    static const char *const held[2] = { "uptime", "rm -rf /srv" };
+    for (int c = 0; c < 4; c++) {
+        const int runcmd = c & 1, with_held = c >> 1;
+        Rig r;
+        ASSERT_TRUE(rig_reply(&r, runcmd, CMD_READ, with_held ? held : both, 2));
+        ASSERT_EQ(data(&r)->dispatch.active, 1);
+        run_out(&r);
+        ASSERT_STR_EQ(r.a.typed, with_held ? CLR "uptime\r" : CLR "uptime\r" CLR "date\r");
+        ASSERT_STR_EQ(chip(&r, 0), "ran");
+        ASSERT_STR_EQ(chip(&r, 1), with_held ? "held" : "ran");
+        ASSERT_EQ(r.a.st->batches.count, 0);
+        ASSERT_EQ(rig_close(&r), 0);
+    }
+    TEST_END();
+}
+
+/* One row approved by itself waits for the others. Whatever decides the last of
+ * them starts it: a yes, a no, a level below it, or Run with nothing ticked. */
+int test_ai_panel_approved_row_waits_for_the_last_decision(void)
+{
+    TEST_BEGIN();
+    enum { APPROVE_LAST, DENY_LAST, LOWER_THE_LEVEL, RUN_NONE_TICKED, WAYS };
+    static const char *const two[2] = { "uptime", SHARE };
+    for (int c = 0; c < 2 * WAYS; c++) {
+        const int runcmd = c & 1, way = c >> 1;
+        Rig r;
+        ASSERT_TRUE(rig_reply(&r, runcmd, CMD_CRITICAL, two, 2));
+        press(&r, IDC_CMD_APPROVE_BASE + 0, 0);
+        ticks(&r);
+        ai_chat_maybe_start_next_batch(data(&r));
+        ticks(&r);
+        ASSERT_EQ(r.a.len, 0u);
+        ASSERT_EQ(data(&r)->dispatch.active, 0);
+        ASSERT_EQ(r.a.st->batches.count, 1);
+
+        if (way == APPROVE_LAST) press(&r, IDC_CMD_APPROVE_BASE + 1, 0);
+        if (way == DENY_LAST) press(&r, IDC_CMD_DENY_BASE + 1, 0);
+        if (way == LOWER_THE_LEVEL) press(&r, IDC_CHAT_POLICY_ALLOW_BASE + CMD_READ, 0);
+        if (way == RUN_NONE_TICKED) {
+            ASSERT_NOT_NULL(card_row(&r, 1));
+            if (card_row(&r, 1)) card_row(&r, 1)->u.cmd.selected = 0;
+            press(&r, IDC_CMD_APPROVE_SEL, 0);
+            ASSERT_EQ(row_shown(&r, "no commands selected"), 0);
+        }
+        ASSERT_EQ(data(&r)->dispatch.active, 1);
+        run_out(&r);
+        ASSERT_STR_EQ(r.a.typed, way == APPROVE_LAST ? CLR "uptime\r" CLR SHARE "\r"
+                                                     : CLR "uptime\r");
+        ASSERT_EQ(r.a.st->batches.count, 0);
+        ASSERT_STR_EQ(chip(&r, 0), "ran");
+        ASSERT_STR_EQ(chip(&r, 1), way == APPROVE_LAST ? "ran" :
+                                   way == LOWER_THE_LEVEL ? "held" : "denied");
+        ASSERT_EQ(rig_close(&r), 0);
+    }
+    TEST_END();
+}
+
+/* A level that holds every row of a card leaves the card up, and raising it
+ * again gives the same card back. */
+int test_ai_panel_lowered_level_leaves_an_undecided_card(void)
+{
+    TEST_BEGIN();
+    static const char *const two[2] = { "mv a b", SHARE };
+    Rig r;
+    ASSERT_TRUE(rig_reply(&r, 0, CMD_WRITE, two, 2));
+    ASSERT_TRUE(all_wait(&r, 2));
+    press(&r, IDC_CHAT_POLICY_ALLOW_BASE + CMD_READ, 0);
+    ticks(&r);
+    ASSERT_EQ(r.a.st->batches.count, 1);
+    ASSERT_STR_EQ(chip(&r, 0), "held");
+    ASSERT_STR_EQ(chip(&r, 1), "held");
+    press(&r, IDC_CHAT_POLICY_ALLOW_BASE + CMD_WRITE, 0);
+    ticks(&r);
+    ASSERT_EQ(r.a.len, 0u);                          /* Auto-approve releases nothing */
+    ASSERT_TRUE(all_wait(&r, 2));
+    ASSERT_EQ(rig_close(&r), 0);
+    TEST_END();
+}
+
+/* The connection is replaced under a mixed card: nothing on it was approved for
+ * the old one, so it stays and runs in the connection of its Run. A row approved
+ * by itself in the old one ends the card. */
+int test_ai_panel_mixed_card_outlives_its_connection(void)
+{
+    TEST_BEGIN();
+    for (int c = 0; c < 4; c++) {
+        const int runcmd = c & 1, one_first = c >> 1;
+        Rig r;
+        ASSERT_TRUE(rig_reply(&r, runcmd, CMD_CRITICAL, k_mixed, 3));
+        if (one_first) press(&r, IDC_CMD_APPROVE_BASE + 0, 0);
+        lose(&r);
+        reconnect(&r);
+        ticks(&r);
+        ASSERT_EQ(r.a.len, 0u);
+        ASSERT_EQ(r.a.st->batches.count, !one_first);
+        if (!one_first) {
+            ASSERT_TRUE(all_wait(&r, 3));
+            press(&r, IDC_CMD_APPROVE_SEL, 0);
+        }
+        run_out(&r);
+        ASSERT_STR_EQ(r.a.typed, one_first ? "" :
+                      CLR "uptime\r" CLR SHARE "\r" CLR "date\r");
+        ASSERT_EQ(r.a.st->batches.count, 0);
+        ASSERT_EQ(rig_close(&r), 0);
+    }
+    TEST_END();
+}
+
 /* ---- the Critical question up while its tab goes ---- */
 
 static Rig *g_box_rig;

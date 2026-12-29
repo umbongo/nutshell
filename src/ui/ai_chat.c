@@ -168,6 +168,8 @@ static CmdBatch *reply_batch_build(AiChatData *d, AiSessionState *owner,
          * index: a refused command shifts every later one down. */
         if (idx >= 0) chat_approval_set_note(&batch->q, idx, mk->notes[ci]);
     }
+    /* The reply's batch is complete, [EXEC] and run_command alike. */
+    (void)chat_approval_mixed_waits(&batch->q);
 
     if (displayed) {
         if (evicted_id > 0) {
@@ -1028,11 +1030,11 @@ static LRESULT CALLBACK AiChatWndProc(HWND hwnd, UINT msg,
                     return 0;
                 }
                 if (batch) {
-                    chat_approval_approve(&batch->q, idx);
+                    const int took = chat_approval_approve(&batch->q, idx) == 0;
 
                     /* Sync approval state back to the matching ChatMsgItem */
                     int ci = 0;
-                    for (ChatMsgItem *it = d->msg_list.head; it; it = it->next) {
+                    for (ChatMsgItem *it = d->msg_list.head; took && it; it = it->next) {
                         if (it->type != CHAT_ITEM_COMMAND || it->u.cmd.settled) continue;
                         if (it->u.cmd.batch != batch->id) continue;
                         if (ci == idx) { it->u.cmd.approved = 1; break; }
@@ -1041,12 +1043,9 @@ static LRESULT CALLBACK AiChatWndProc(HWND hwnd, UINT msg,
 
                     if (d->hChatList) chat_listview_invalidate(d->hChatList);
 
-                    /* Let the dispatcher pick this command up once the
-                     * terminal is at a prompt (no-op if already running). */
+                    /* The command waits for the rest of its card: with the
+                     * last row decided the card settles and starts. */
                     batch->user_acted = 1;
-                    ai_chat_dispatch_start(d, batch->id);
-
-                    /* Check if all decided — if so, the card can settle now */
                     ai_chat_settle_batch_if_done(d, batch);
                 }
                 SetFocus(d->hInput);
@@ -1066,11 +1065,11 @@ static LRESULT CALLBACK AiChatWndProc(HWND hwnd, UINT msg,
                     return 0;
                 }
                 if (batch) {
-                    chat_approval_deny(&batch->q, idx);
+                    const int took = chat_approval_deny(&batch->q, idx) == 0;
 
                     /* Sync denial state back to the matching ChatMsgItem */
                     int ci = 0;
-                    for (ChatMsgItem *it = d->msg_list.head; it; it = it->next) {
+                    for (ChatMsgItem *it = d->msg_list.head; took && it; it = it->next) {
                         if (it->type != CHAT_ITEM_COMMAND || it->u.cmd.settled) continue;
                         if (it->u.cmd.batch != batch->id) continue;
                         if (ci == idx) { it->u.cmd.approved = 0; break; }
@@ -1079,7 +1078,7 @@ static LRESULT CALLBACK AiChatWndProc(HWND hwnd, UINT msg,
 
                     if (d->hChatList) chat_listview_invalidate(d->hChatList);
 
-                    /* Check if all decided */
+                    /* Check if all decided: what was approved starts now */
                     if (chat_approval_all_decided(&batch->q)) {
                         ai_chat_settle_batch_if_done(d, batch);
                         chat_msg_append(&d->msg_list, CHAT_ITEM_STATUS,
@@ -1113,15 +1112,11 @@ static LRESULT CALLBACK AiChatWndProc(HWND hwnd, UINT msg,
                             it->u.cmd.approved = 1;
                     }
 
-                    /* Read before the settle, which may free the batch. */
+                    /* The settle starts the approved commands: they are sent
+                     * one at a time, only once the terminal is at a prompt. */
                     batch->user_acted = 1;
-                    const int approved_id = batch->id;
                     ai_chat_settle_batch_if_done(d, batch);
                     if (d->hChatList) chat_listview_invalidate(d->hChatList);
-
-                    /* Let the dispatcher send the approved commands one at a
-                     * time, only once the terminal is at a prompt. */
-                    ai_chat_dispatch_start(d, approved_id);
                 }
                 SetFocus(d->hInput);
                 return 0;
@@ -1140,7 +1135,6 @@ static LRESULT CALLBACK AiChatWndProc(HWND hwnd, UINT msg,
                 }
                 if (batch) {
                     int ci = 0;
-                    int any_approved = 0;
                     for (ChatMsgItem *it = d->msg_list.head; it; it = it->next) {
                         if (it->type != CHAT_ITEM_COMMAND || it->u.cmd.settled) continue;
                         if (it->u.cmd.batch != batch->id) continue;
@@ -1148,7 +1142,6 @@ static LRESULT CALLBACK AiChatWndProc(HWND hwnd, UINT msg,
                             && !it->u.cmd.blocked) {
                             it->u.cmd.approved = 1;
                             chat_approval_approve(&batch->q, ci);
-                            any_approved = 1;
                         }
                         ci++;
                     }
@@ -1167,11 +1160,11 @@ static LRESULT CALLBACK AiChatWndProc(HWND hwnd, UINT msg,
 
                     if (d->hChatList) chat_listview_invalidate(d->hChatList);
 
-                    if (any_approved) {
-                        /* Let the dispatcher send the approved commands one
-                         * at a time, only once the terminal is at a prompt. */
+                    /* A row approved by itself before counts too. The settle
+                     * below starts them: one at a time, only once the terminal
+                     * is at a prompt. */
+                    if (chat_approval_next_approved(&batch->q) >= 0) {
                         batch->user_acted = 1;
-                        ai_chat_dispatch_start(d, batch->id);
                     } else {
                         chat_msg_append(&d->msg_list, CHAT_ITEM_STATUS,
                                         "[no commands selected]");
@@ -1184,7 +1177,8 @@ static LRESULT CALLBACK AiChatWndProc(HWND hwnd, UINT msg,
                 return 0;
             }
 
-            /* IDC_CMD_CANCEL_ALL → deny all pending commands in one batch */
+            /* IDC_CMD_CANCEL_ALL → deny every command of one batch that is not
+             * held, one approved by itself and still waiting included */
             if (d && ctl_id == IDC_CMD_CANCEL_ALL) {
                 CmdBatch *batch = ai_chat_resolve_batch(d, lParam);
                 if (batch && cmd_batch_is_tool(batch)) {
@@ -1199,10 +1193,9 @@ static LRESULT CALLBACK AiChatWndProc(HWND hwnd, UINT msg,
                     for (ChatMsgItem *it = d->msg_list.head; it; it = it->next) {
                         if (it->type != CHAT_ITEM_COMMAND || it->u.cmd.settled) continue;
                         if (it->u.cmd.batch != batch->id) continue;
-                        if (it->u.cmd.approved == -1 && !it->u.cmd.blocked) {
+                        if (!it->u.cmd.blocked &&
+                            chat_approval_deny_unsent(&batch->q, ci) == 0)
                             it->u.cmd.approved = 0;
-                            chat_approval_deny(&batch->q, ci);
-                        }
                         ci++;
                     }
                     ai_chat_settle_batch_if_done(d, batch);
@@ -2057,12 +2050,9 @@ next_coalesce:;
                     /* Every entry was decided by policy alone -- settle
                      * the batch immediately so its rows show "queued"/
                      * "running"/"ran" instead of sitting on the pending
-                     * card's un-settled styling while it runs. */
-                    const int settled_id = batch->id;   /* the settle may free it */
+                     * card's un-settled styling while it runs. The commands
+                     * start when this reply's stream has ended, below. */
                     ai_chat_settle_batch_if_done(d, batch);
-                    /* Let the dispatcher send the approved commands one
-                     * at a time, only once the terminal is at a prompt. */
-                    ai_chat_dispatch_start(d, settled_id);
                 } else {
                     /* Leave the card pending and reset its container's
                      * scroll -- it stays interactive for the life of
@@ -3011,10 +3001,11 @@ static void do_session_switch(AiChatData *d,
      * after the user's next prompt. Hidden-tab batches are all pending, so
      * they wait for a click; a batch the user had approved on this tab and
      * that the switch away cancelled was removed by ai_chat_dispatch_cancel(), so
-     * only batches still holding approved, unrun rows start here. Showing a
-     * tab starts no model request, run_command conversation or not (spec
-     * decision 5): the rebuilt view shows the stored rows and any waiting
-     * card, and the user continues by Run on the card or a typed message.
+     * only batches with approved, unrun rows and nothing left to decide start
+     * here. Showing a tab starts no model request, run_command conversation or
+     * not (spec decision 5): the rebuilt view shows the stored rows and any
+     * waiting card, and the user continues by Run on the card or a typed
+     * message.
      * The TAB_SWITCH finish above relaunches nothing
      * (runcmd_cause_relaunches), and this call only dispatches a command the
      * user already approved. */

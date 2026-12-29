@@ -108,8 +108,11 @@ void ai_chat_batch_settle_rows(AiChatData *d, CmdBatch *batch)
  * -- PENDING is the only thing that blocks this; BLOCKED counts as
  * decided), render its command items inline (chat_msg_batch_settle) and,
  * if nothing in it is left to run, remove the batch itself. A batch with
- * an approved-but-not-yet-sent entry stays in the set -- ai_chat_dispatch_tick()
- * removes it once execution actually finishes, since its ApprovalQueue is
+ * an approved-but-not-yet-sent entry stays in the set and starts here: this is
+ * the one place a decided card starts, whatever decided its last row (Run, one
+ * row's yes or no, a lowered ceiling, Auto-approve), so none is left with
+ * approved rows nobody starts. ai_chat_dispatch_tick() removes it once
+ * execution actually finishes, since its ApprovalQueue is
  * still needed to drive that. Always follows up with a re-layout
  * (chat_listview_invalidate), since WM_PAINT does not recalc_layout on
  * its own. */
@@ -119,8 +122,7 @@ void ai_chat_settle_batch_if_done(AiChatData *d, CmdBatch *batch)
     if (!chat_approval_all_decided(&batch->q)) return;
 
     /* Still runnable: a command approved but not sent, or sent and still
-     * running (EXECUTING) -- denying the last pending row while another row
-     * runs must not remove the batch under the dispatcher. */
+     * running (EXECUTING): the batch must not be removed under the dispatcher. */
     int has_runnable = !cmd_batch_finished(batch);
 
     /* A tool batch is never removed with its call unanswered (spec decision
@@ -141,7 +143,9 @@ void ai_chat_settle_batch_if_done(AiChatData *d, CmdBatch *batch)
     }
 
     ai_chat_batch_settle_rows(d, batch);
-    if (!has_runnable && d->active_state)
+    if (has_runnable)
+        ai_chat_dispatch_start(d, batch->id);
+    else if (d->active_state)
         ai_chat_batch_remove_recorded(d, d->active_state, batch, 1);
     if (d->hChatList) chat_listview_invalidate(d->hChatList);
 }
@@ -1054,10 +1058,10 @@ static CmdSendCheck execute_command(AiChatData *d, const char *cmd,
  * only once active_term is sitting at a shell prompt (see
  * term_at_prompt()). Does not send anything itself -- the TIMER_CMD_QUEUE
  * tick (ai_chat_dispatch_tick(), driven from AiChatWndProc's WM_TIMER) does the
- * actual sending. Safe to call repeatedly (e.g. once per single-command
- * Approve click, or from a different batch's Run while this one is
- * already running): a no-op while any dispatch is active or the batch
- * has nothing approved yet -- another card's Run while the dispatcher is
+ * actual sending. Safe to call repeatedly (e.g. from a different batch's
+ * Run while this one is already running): a no-op while any dispatch is
+ * active, while the batch's card still has an undecided row or when it has
+ * nothing approved -- another card's Run while the dispatcher is
  * busy just leaves its commands APPROVED, and cmd_batch_next_runnable()
  * picks the batch up once the current one finishes (see
  * ai_chat_maybe_start_next_batch()). */

@@ -135,6 +135,20 @@ int chat_approval_approve(ApprovalQueue *q, int index);
 /* Deny a specific command by index. Returns 0 on success. */
 int chat_approval_deny(ApprovalQueue *q, int index);
 
+/* The user takes back the whole card: deny entry `index` when it is PENDING, or
+ * APPROVED and not sent yet (its connection is forgotten). Returns 0 on success;
+ * -1, and nothing changed, for any other status and for an approved tool entry. */
+int chat_approval_deny_unsent(ApprovalQueue *q, int index);
+
+/* A card waits as a whole. Call once, when every entry of a reply's queue has
+ * been added and before the card is shown or started: with any entry PENDING,
+ * each command the policy approved by itself goes back to PENDING and forgets
+ * its connection, so the user decides all of them together. Entries that are
+ * BLOCKED (quoted ones too), EXECUTING, COMPLETED or DENIED, and tool entries,
+ * stay as they are. With nothing PENDING nothing changes: approved commands
+ * beside held ones run without a question. Returns how many went back. */
+int chat_approval_mixed_waits(ApprovalQueue *q);
+
 /* Approve all pending commands. Returns number approved. */
 int chat_approval_approve_all(ApprovalQueue *q);
 
