@@ -180,7 +180,7 @@ int test_ais_text_approval_lines(void)
         ASSERT_STR_EQ(row, "Change settings: turn on Auto-approve at Write");
         ai_settings_card_detail(&p, 0, "openai", "prod (10.0.0.5)", det, sizeof det);
         ASSERT_TRUE(has(det, "Auto-approve on at Write: commands up to Write run as soon as the AI sends them, "
-                             "with no card, while you are not watching too. Anything above Write is blocked."));
+                             "with no card, while you are not watching too, including ones that read passwords and keys. Anything above Write is blocked."));
         ASSERT_TRUE(!has(det, "each one still waits for your approval"));
         ASSERT_TRUE(!has(det, "including ones that can destroy data"));
         ASSERT_STR_EQ(ai_settings_card_opening(&p), "This lets the AI do more:");

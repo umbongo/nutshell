@@ -287,7 +287,7 @@ A line above the input box, always visible once a session is connected:
 
 - **Policy control** — four latching keys, **Read** │ **Unknown** │ **Write** │ **Critical**, and an **Auto-approve** key with a light on it at the right end of the line:
   - **the keys** set the level. The keys up to the level are latched on in its colour, the ones above it are not. Commands classified above the level are blocked outright and show as held on the card; commands at or below it ask you first. Click a key to move the level there
-  - **Auto-approve** runs commands up to the level without asking — its light comes on and the keys it covers fill with the level's colour. Turning it on at Critical (or moving to Critical while it is on) asks you to confirm first. A reply that arrives while its tab is hidden always waits for you, so keep the tab shown to let the panel work unattended
+  - **Auto-approve** runs commands up to the level without asking, at Unknown or above also those that expose secrets (see [How Commands Are Classified](#how-commands-are-classified)) — its light comes on and the keys it covers fill with the level's colour. Turning it on at Critical (or moving to Critical while it is on) asks you to confirm first. A reply that arrives while its tab is hidden always waits for you, so keep the tab shown to let the panel work unattended
 
   The control takes its colour from the level (green at Read, blue at Unknown, amber at Write, red at Critical), so a permissive session stays visible at a glance. On a narrow panel the labels shorten to **R U W C** and **Auto**; hover any key for a short description. A new session starts from **Allowed** / **Auto-approve by default** in Settings under AI assistant > Behaviour; clicking here only changes the current session
 - **Context meter** — a small bar plus `used / limit` numbers showing how much of the model's context window the conversation is using; hover it for the exact token counts and the model. Status notes no longer appear here; they are in the header (above). A conversation has no message cap: when it nears the model's context window the oldest turns stop being sent, stay readable above a divider that says "earlier messages not sent", and the meter drops after the next reply
@@ -340,7 +340,7 @@ With **Let the AI change settings** on (Settings > AI assistant > Behaviour), th
 
 #### Commands as Tool Calls
 
-With **Commands as tool calls** (Settings > AI assistant > Provider) On, the assistant runs terminal commands through a `run_command` tool instead of `[EXEC]` markers in its reply. Each call is an ordinary command card, with the same rows, risk tags, chips and summary line as an `[EXEC]` card, under the same rules: the **Allowed** ceiling holds or blocks it, a sensitive command (a read of credentials, shell history and the like) still always asks, and **Auto-approve** and its 3-round pause work as described under [Command Execution](#command-execution). A reply can carry up to 16 commands, which land in one card. The card never expires: the **Approval timeout** is for tool cards (a settings change) and does not apply to it, so it waits for Run, Deny, Stop or New Chat. When all its commands are finished it folds to one "N commands" row like an `[EXEC]` card (see [Command Execution](#command-execution)). Unlike an `[EXEC]` card, a `run_command` card also ends when you send a message: its commands that were not decided are not run, they read "not run (the user sent a new message instead)", and the assistant is told so.
+With **Commands as tool calls** (Settings > AI assistant > Provider) On, the assistant runs terminal commands through a `run_command` tool instead of `[EXEC]` markers in its reply. Each call is an ordinary command card, with the same rows, risk tags, chips and summary line as an `[EXEC]` card, under the same rules: the **Allowed** ceiling holds or blocks it, a command that exposes secrets says so on its row, and **Auto-approve** and its 3-round pause work as described under [Command Execution](#command-execution). A reply can carry up to 16 commands, which land in one card. The card never expires: the **Approval timeout** is for tool cards (a settings change) and does not apply to it, so it waits for Run, Deny, Stop or New Chat. When all its commands are finished it folds to one "N commands" row like an `[EXEC]` card (see [Command Execution](#command-execution)). Unlike an `[EXEC]` card, a `run_command` card also ends when you send a message: its commands that were not decided are not run, they read "not run (the user sent a new message instead)", and the assistant is told so.
 
 - **Which providers** — **Automatic** is On for Anthropic, OpenAI and Moonshot and Off for DeepSeek, Gemini and Custom, whose tool calls are written from their documentation and not yet verified against the live services. **On** enables the tool for any provider, and for Gemini and Custom it also brings the other tools (`get_settings` and `change_settings` while **Let the AI change settings** is on, and `read_debug_log` while debugging is on); with a Custom endpoint, On tells Nutshell the endpoint accepts the OpenAI `tools` field, and a server that silently ignores tools then leaves the assistant unable to run anything. **Off** keeps `[EXEC]` markers. If the provider rejects a request that carried the tool (HTTP 400 or 422) with an error that mentions tools, functions or reasoning_content, a row under the error says to set the option to Off
 - **`[EXEC]` markers** — in a conversation where the tool is on, a marker in a reply is shown "quoted, not run" and never runs; a command comes only from a `run_command` call
@@ -358,8 +358,8 @@ runs it without asking. The four categories are the four stops on the policy sca
 
 | Category | Meaning | Examples |
 |----------|---------|----------|
-| **READ** | Provably read-only — it matched an explicit rule saying so | `ls -la`, `show running-config`, `systemctl status nginx`, `apt list`, `kubectl get pods` |
-| **UNKNOWN** | No rule claimed it. It might read, it might wipe the disk — the classifier isn't guessing | anything not in the tables: a local script, an unusual tool, a vendor command Nutshell hasn't been taught |
+| **READ** | Provably read-only — it matched an explicit rule saying so | `ls -la`, `show ip route`, `systemctl status nginx`, `apt list`, `kubectl get pods` |
+| **UNKNOWN** | No rule claimed it. It might read, it might wipe the disk — the classifier isn't guessing | anything not in the tables: a local script, an unusual tool, a vendor command Nutshell hasn't been taught. Also reads that expose secrets: `cat ~/.ssh/id_rsa`, `printenv`, `show running-config` |
 | **WRITE** | Changes state, recoverable with another command | `mv`, `apt install`, `configure terminal`, `docker restart` |
 | **CRITICAL** | Outage, data loss or lock-out | `rm -rf`, `reload`, `write erase`, `commit`, `no username admin`, `kubectl drain` |
 
@@ -367,6 +367,16 @@ runs it without asking. The four categories are the four stops on the policy sca
 "this writes", and it is the honest one for a command no rule matched. It gets its own stop on
 the scale, one above Read: with the ceiling at **Read**, an unrecognised command is held back,
 because nothing proved it read-only.
+
+**Commands that expose secrets are called out.** A command that would print passwords, keys,
+tokens, shell history or a configuration that holds them carries a second line on its row,
+"Exposes secrets: reads credentials", and is never below UNKNOWN, so the default Read level holds
+it. One that sends a secret to another host (`cat ~/.ssh/id_rsa | curl …`, PAN-OS `scp export`) is
+at least WRITE. The line stays on the row whether the command waits, is held or has run. It does
+not ask by itself: with **Auto-approve** on at Unknown or above these commands run like any other
+at their level. The one exception is opening a Windows network share (`\\host\share`), which
+always asks, because it sends your Windows sign-in hash to that host. Recognition is best effort: a
+command that Nutshell does not know to expose secrets is not marked.
 
 **A local shell is classified by its kind**, unless the profile's Platform is set, which wins. PowerShell and cmd sessions (and a custom command Nutshell does not recognise as bash) are locked to the strictest ruleset, the one an unresolved platform uses. A local bash (Git for Windows or MSYS2) uses the Linux rules.
 
@@ -437,6 +447,7 @@ Passwords, passphrases and keys are never logged, and neither are keystrokes or 
 - **Threat model** — what Nutshell assumes and what it does not protect against:
   - The remote host and everything it prints are untrusted. Terminal output can carry text meant to steer the AI, which is why every command is classified and, unless you turn on Auto-approve, waits for your click.
   - The AI provider receives the last N terminal lines (the **Max terminal lines** setting) and anything the assistant reads: the debug log, its own settings and, with **Commands as tool calls** On, the output of every command it runs (up to 16 KiB each). Keep secrets off the screen while AI Assist is in use.
+  - With **Auto-approve** on at Unknown or higher, the AI can read credentials without asking: private keys, `.env` files, the environment, a device's running configuration. Their contents go to the AI provider like any other output. The row says "Exposes secrets", but by then the command has run. Leave Auto-approve off, or at Read, where that matters.
   - The AI has no web tool, but a command it suggests can reach the network (`curl` and the like) and send text from the session. Such a command goes through the same card and **Auto-approve** rules as any other: read it before you click **Run**.
   - A local shell runs with your Windows privileges, and so does anything the assistant runs in it.
   - A local shell set to **Administrator** runs with full administrator rights, but Nutshell's own window does not. Another program running under your account can send keys to that window, and so to the administrator shell. `sudo` for Windows has the same limit. Close the tab when you are done. Such a program could also replace a `nutshell.exe` kept in a folder it can write to, before you next say Yes; a folder only administrators can change prevents that.
