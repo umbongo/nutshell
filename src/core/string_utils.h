@@ -51,9 +51,28 @@ size_t utf8_codepoint_count(const char *s, size_t len);
  * unchanged. */
 uint32_t cell_text_codepoint(uint32_t cp);
 
-/* Strip ANSI/VT escape sequences from src (length src_len) and write the
- * plain-text result into dst (capacity dst_size).  Always null-terminates dst.
- * Returns the number of bytes written (excluding the null terminator). */
+/* The longest escape sequence (CSI, OSC, DCS and the other strings) that is
+ * still waited for, counted in bytes after its ESC. One that has not ended by then is given up: what follows is
+ * text again, so a stray "ESC ]" cannot swallow the rest of a session log. It
+ * is the size of one read, so no sequence that fits in a read is cut short. */
+#define ANSI_SEQ_MAX 4096u
+
+/* Where a stripper is in a stream that arrives in pieces. All zero = the
+ * start of a stream. */
+typedef struct {
+    unsigned char state;    /* private to string_utils.c */
+    size_t        seq_len;  /* bytes of the current sequence after its ESC */
+} AnsiStripper;
+
+/* Strip ANSI/VT escape sequences from the next piece of a stream: a sequence
+ * cut anywhere between two calls with the same `st` is removed as if the
+ * stream had arrived whole. Writes into dst (capacity dst_size; output is never
+ * longer than the input), always null-terminates it, and returns the number of
+ * bytes written (excluding the null terminator). */
+size_t ansi_strip_feed(AnsiStripper *st, char *dst, size_t dst_size,
+                       const char *src, size_t src_len);
+
+/* The same for a text that is whole: nothing is carried to another call. */
 size_t ansi_strip(char *dst, size_t dst_size, const char *src, size_t src_len);
 
 #endif

@@ -1826,6 +1826,16 @@ int test_paint_poll_critical_bypasses_cooldown(void);
 int test_paint_poll_cooldown_boundary_scales_with_cooldown(void);
 int test_paint_force_rows(void);
 
+/* test_session_log.c */
+int test_session_log_split_at_every_byte(void);
+int test_session_log_random_chunks(void);
+int test_ansi_strip_intermediate_escapes(void);
+int test_ansi_strip_string_sequences(void);
+int test_session_log_write_failure_is_reported_once(void);
+int test_session_log_restart_starts_clean(void);
+int test_session_log_aside_leaves_the_stream_alone(void);
+int test_ansi_strip_feed_unterminated_sequence_is_bounded(void);
+int test_ansi_strip_feed_long_sequence_within_bound(void);
 /* test_log_open_error.c */
 int test_log_open_error_names_path_and_reason(void);
 int test_log_open_error_no_errno_and_no_path(void);
@@ -8720,6 +8730,15 @@ int main(void) {
     failed += test_paint_force_rows();
 
     printf("\n--- Log open error ---\n");
+    failed += test_session_log_split_at_every_byte();
+    failed += test_session_log_random_chunks();
+    failed += test_ansi_strip_intermediate_escapes();
+    failed += test_ansi_strip_string_sequences();
+    failed += test_session_log_write_failure_is_reported_once();
+    failed += test_session_log_restart_starts_clean();
+    failed += test_session_log_aside_leaves_the_stream_alone();
+    failed += test_ansi_strip_feed_unterminated_sequence_is_bounded();
+    failed += test_ansi_strip_feed_long_sequence_within_bound();
     failed += test_log_open_error_names_path_and_reason();
     failed += test_log_open_error_no_errno_and_no_path();
     failed += test_log_open_error_truncates_safely();

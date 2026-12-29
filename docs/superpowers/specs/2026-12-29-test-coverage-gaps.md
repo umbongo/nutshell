@@ -1,0 +1,266 @@
+# Test coverage gaps, 2026-12-29
+
+An audit of the tests at v1.3.56 (`4750ac7a`), asked for by the maintainer: "check if there are
+any gaps in the tests. i want to make sure this app is reliable." Nothing in `src/` or `tests/`
+is changed. The ranking comes first so that the maintainer can choose what gets written.
+
+**In short.** The logic in `src/core` is well tested: 97% of its lines run, and most faults put
+into it by hand were caught. The code that joins that logic to a real server, a real window and a
+real disk is not. The SSH transport is almost never run by an automated test, 58% of `src/ui`
+is in no test program, and no CI job builds or tests the Windows app. Ten of 20 hand-made faults
+went unnoticed by `make test`: six in the SSH transport, three in saving and recovering the
+config, one in the Windows password encryption. Three bugs were found (section 3).
+
+## 1. What was measured, and how
+
+Run in copies made with `git archive HEAD`, with gcc 16.2 on Windows 11. From Git Bash,
+`NUTSHELL_DIR` naming the copy:
+
+- Native: `mmake.cmd -j2 test SAN_FLAGS=--coverage TEST_OBJ_DIR=build/cov TEST_TARGET=build/test_runner_cov.exe`
+- Wintest: `mmake.cmd wintest WIN_TEST_CC="x86_64-w64-mingw32-gcc --coverage" WIN_TEST_TARGET=build/win/test_runner_cov.exe`
+- Then `gcov --json-format` on each object, summed per source file.
+- Faults: one edit in a copy, `make test`, restore. 20 that compiled, all listed in section 5.
+
+| Suite | Result | Lines | Branches |
+| --- | --- | --- | --- |
+| `make test` (no `src/ui`, no `main.c`) | 5,984 run, 0 failed, 4 skipped; 5 runs alike | 96.2% of 34,751 | 81.3% of 39,332 |
+| `make wintest`, its `src/ui` files only | 413 run, 1 skipped; 3 runs, 1 failure (section 4) | 80.0% of 12,081 | 57.9% of 9,206 |
+
+Branch figures are gcov's and count some branches no input can take. Not run: the integration
+harness (it needs a live SSH host), selftest-wine, the fuzzers and the sanitizers (Linux). What
+they cover was read from their sources.
+
+## 2. Per module
+
+Native, by folder, then every file under 90% of lines or 65% of branches:
+
+| Module | Lines | Branches | Note |
+| --- | --- | --- | --- |
+| `src/core` | 97.1% | 81.9% | |
+| `src/config` | 90.1% | 79.4% | 94.6% / 84.0% for `loader.c` |
+| `src/term` | 89.9% | 75.8% | 98% or more of `buffer.c` and `parser.c` |
+| `src/crypto` | 76.2% | 53.6% | |
+| `config/ssh_io.c` | **2.7%** | 1.8% | the SSH poll, write, resize and close |
+| `crypto/crypto_dpapi.c` | **10.9%** | 4.8% | tests use a stand-in; the Windows calls never run |
+| `term/ssh_channel.c` | **14.3%** | 21.4% | |
+| `term/ssh_session.c` | **32.6%** | 23.8% | receive callback, keepalive, all sign-in calls: 0 |
+| `core/winhttp_open.c` | 41.7% | 50.0% | the rest runs in wintest |
+| `term/ssh_pty.c` | 48.3% | 36.4% | |
+| `core/app_font.c` | 69.7% | 75.8% | |
+| `core/xmalloc.c` | 75.0% | 31.2% | the out-of-memory `abort()` |
+| `core/chat_activity.c` | 85.7% | 63.6% | |
+| `core/paste_filter.c` | 88.0% | 74.2% | |
+| `core/ai_tools.c` | 89.6% | 62.4% | |
+| `term/knownhosts.c` | 89.8% | 67.1% | write faults are tested |
+| `core/dlog_sys.c` | 90.6% | 55.6% | the crash handler never runs |
+| `crypto/crypto.c` | 92.3% | 63.5% | |
+
+`src/ui` files that wintest links:
+
+| File | Lines | Branches | Not run |
+| --- | --- | --- | --- |
+| `ns_font.c`, `ns_draw.c`, `ns_slider.c` | 52 to 64% | 33 to 44% | |
+| `voice_audio_win.c` | 69.5% | 48.4% | recording, on a PC with a microphone |
+| `chat_listview.c` | 71.7% | 53.9% | |
+| `ai_http_win.c` | 75.7% | 60.9% | `ai_http_post_stream`, used for every chat reply |
+| `telnet_io.c` | 76.4% | 50.7% | resize, password request, negotiation write |
+| `local_pty.c` | 77.6% | 50.8% | failures to open |
+| `admin_pty.c` | 85.2% | 59.5% | |
+| `renderer.c` | 86.3% | 58.7% | |
+| the other 27 | 78 to 100% | 48 to 89% | |
+
+`src/ui` files in no automated test program, 30,253 of 51,888 source lines: `window.c` (8,181),
+`settings.c` (5,408), `ai_chat.c` (3,496), `ai_chat_dispatch.c` (1,799), `session_manager.c`,
+`voice_win.c`, `tabs.c`, `ai_chat_stream.c`, `ai_chat_view.c`, `ai_chat_send.c`,
+`ai_chat_voice.c`, `help_guide.c`, `cmd_detail_dlg.c`, `paste_dlg.c`, `ai_chat_status.c`,
+`cheatsheet_dlg.c`, `settings_vlist.c`, `ai_chat_input.c`, `ai_chat_undo.c`, `dll_hook_win.c`,
+`gdip_png.c`. Only the harness, run by hand, exercises these.
+
+## 3. Bugs found
+
+Bugs 1 and 2 were shown by calling the app's own functions from a scratch program. None was
+seen in the running app: the attempt to drive the real exe against a loopback listener did not
+start (Windows refused the launch) and was not repeated. None is fixed.
+
+**Bug 1. A reconnected tab keeps the dead program's screen modes.** `on_status_click()`
+(`window.c:3498`) and `session_close_io()` reset the mouse, the title and the parser, but not the
+rest. `term_reset_modes()` is called only from Edit > Reset Terminal Modes. The scratch program
+sent what a full-screen program such as vim may set (alternate screen, application cursor keys,
+bracketed paste, hidden cursor, a scroll region, reverse video), then the reconnect calls in
+`window.c`'s order, then 100 lines from the "new shell":
+
+    alt_screen=1 app_cursor=1 bracketed_paste=1 cursor_visible=0 region=0..4 reverse=4 lines 24 -> 24
+
+For the user: a connection lost inside vim, less or htop comes back with no scrollback, perhaps
+no cursor and output confined to part of the window, and the assistant told that a full-screen
+program is running. The menu item clears it. The reconnect check of 2026-12-05
+(`done/v1.3.11-mouse-reporting.md` 14) looked at mouse bytes only.
+
+**Bug 2. Escape sequences split between two reads leave rubbish in the session log.**
+`ansi_strip()` (`string_utils.c`) starts afresh on every call, and the three `log_chunk()`
+helpers (`ssh_io.c`, `telnet_session.c`, `local_pty.c`) call it once per read of up to 4,096
+bytes. Through `tn_session_rx()` with a real log file, the text `red ok end`, with one colour code
+and one title split, was logged as below. The SSH and local shell helpers are the same code, read
+and not run.
+
+    1mred ok tleend
+
+Any long coloured output can hit this. The screen is right; only the log is wrong.
+
+**Closed** by `test_session_log_split_at_every_byte` (`tests/test_session_log.c`); the same rubbish from
+`ESC ( B` and from DCS, APC, PM and SOS by `test_ansi_strip_intermediate_escapes` and
+`test_ansi_strip_string_sequences`.
+
+**Bug 3, shown by logic only. Waking the PC can close a healthy SSH session.** The poll loop
+closes a session with "[Connection timed out]" when no byte has arrived for 90 s
+(`window.c:6328`), by `GetTickCount()`, which also counts time asleep. If nothing is waiting to
+be read on the first tick after a longer sleep, the session is closed without waiting for the
+keepalive that the same tick sends. With a two-minute gap the 90 s check says close; the
+newer unanswered-input check, which allows for "sleep, a blocked UI thread", says wait. Not tried
+with a real sleep, where the network adapter may have dropped the connection anyway.
+
+## 4. The suite itself
+
+1. **No CI job compiles or runs the Windows app.** All jobs are Ubuntu. `make wintest`, the
+   harness and selftest-wine run only when someone runs them, and a pull request that breaks
+   the Windows build shows green. A Windows job that builds the exe and runs wintest is the
+   cheapest large gain here (M). Whether the speech, clipboard and window tests pass on a
+   hosted runner is not known.
+2. **`test_voice_tts_speed_sets_rate_wine` depends on the PC's load.** It needs real speech at 70%
+   to take over 1.5 times as long as at 195% (`test_voice_tts_win.c:366`). It failed in the
+   first of three runs (8,047 and 11,969 ms), with other builds running; the others gave 8,031
+   and 14,359, and 2,453 and 6,281. The rate itself is asserted exactly beside it, so the timing
+   check could go (S).
+3. **Wintest's "1 skipped" is really 13.** Twelve `SKIP:` lines came from tests that count as passed,
+   because this PC has a microphone, a speaker and a Windows voice. Eight are recording tests, which
+   run only on a machine with no microphone. They should count as skipped (S).
+4. **`test_ssh_handshake_timeout_silent_server` cannot fail on Windows:** its body is inside
+   `#ifndef _WIN32`. It does run in CI.
+5. **`test_local_pty_records_fullscreen_modes` asserts nothing:** it prints a recording, or passes
+   without doing anything where `edit.exe` is missing.
+6. **A hang stops `make test` for good on a PC.** One hand-made fault (a worker freed early) spun
+   for five minutes until it was stopped. CI jobs have time limits; the runner has none (S).
+7. The four native skips: three need a captured Mistral reply that is not in the repository (also
+   skipped in CI, already accepted in PR #120), and one is covered by wintest.
+
+No test is unregistered: each of the 6,374 test functions found is called. The native suite showed
+no flakiness.
+
+## 5. Hand-made faults
+
+| Fault | Noticed by `make test` |
+| --- | --- |
+| "Nothing to read yet" on the socket treated as fatal | **no** |
+| The server closing the session is never reported | **no** |
+| SSH read errors ignored | **no** |
+| SSH error output (stderr) dropped | **no** |
+| Dead-channel flag not kept | **no** |
+| Window size refused once is never sent again | **no** |
+| Config write failure (disk full) ignored, old file replaced | **no** |
+| Config rename failure ignored | **no** |
+| Damaged config could not be backed up, treated as if it was | **no** |
+| Decrypted password longer than its buffer accepted (up to 4,096 bytes over) | **no** (closed: `test_dpapi_win_small_buffer_takes_nothing`, wintest) |
+| "Try again" from the SSH send treated as dead | yes |
+| Send queue limit off by one | yes |
+| Local shell ring: no space check | yes |
+| 90 s limit off by one | yes |
+| Changed host key treated as new | yes, 4 or more tests |
+| Auto-approve runs any level | yes, 3 or more tests |
+| Wait for an unclear prompt inverted | yes |
+| Stale connection prompt accepted | yes |
+| Connection worker freed early | yes, as a hang |
+| Reset Terminal Modes forgets bracketed paste | yes |
+
+## 6. Gaps, ranked
+
+Sizes: S up to half a day, M one or two days, L more.
+
+**1. The SSH transport against a server.** A dropped, hung or cut-off session: any of the first six
+faults above. `ssh_io.c`, `ssh_channel.c`, `ssh_session.c`, `ssh_pty.c`. The tests pass NULL or an
+unconnected session, and the harness checks the happy path and a killed shell, by hand.
+*Test:* a loopback SSH server started by the suite (OpenSSH in CI, or a small libssh2-compatible
+one), covering sign-in by password and key, output on both streams, a large paste, resize, normal
+exit, reset mid-output, and a server that goes silent. *Suite:* native, in CI. **L**; a first step
+that puts the libssh2 calls in `ssh_io_poll` behind a table, as `ssh_drain` already does, is **M**.
+
+**2. Losing the connection and reconnecting.** Bugs 1 and 3 live here. `window.c` 3498 and 6138 to
+6518. The harness reconnects a local shell only, after a clean exit, and has no case for a reset,
+a silent network or a wake. *Test:* first a native test for one "prepare the terminal for a new
+connection" function, which also fixes bug 1's shape (**S**); a gap test for the 90 s check
+(**S**); then harness cases on the telnet responder that reset the link inside the alternate
+screen and reconnect (**M**).
+
+**3. The assistant's command dispatcher.** A command typed into the wrong prompt, sent twice, or
+never finishing. `ai_chat_dispatch.c`: the line-clear prefix, the 5 s wait on an unclear prompt,
+session end and refused writes. The policy and classifier are well tested; the code that acts on
+their answer is not, and the AI harness cases need a key. *Already known:* moving the dispatcher out
+of `src/ui`, and a timeout for commands that never return, are both on the Open list. *Test:*
+native, with a fake session and clock. **L**, mostly the move.
+
+**4. Closing a tab or the app while work is in flight.** A crash, a hang on exit, or lost work.
+`free_session`, `on_tab_close`, `WM_DESTROY`, `ui_run`, `ai_chat_join_streams`. The reference
+counts are tested; the order of teardown is not. `CLOSE-1` closes an idle live session only.
+*Test:* harness cases that close the app while connecting to a silent loopback listener, close a tab
+during a timed paste, and close both while a reply streams from a loopback HTTP server; assert the
+exit code and time. No real host or key needed. **M**
+
+**5. Saving the config when the disk or folder refuses.** Lost profiles and passwords.
+`config_save` and `config_backup_unparseable_file` in `loader.c`. *Already known* (v1.2.15 review
+follow-ups), but the last config faults in section 5 show the cost: each error path can be removed
+unnoticed. Two more points: `window.c:5849` ignores a failed save, and `config_save` does
+not flush the file to disk before the rename, as `knownhosts.c` does. *Test:* native fault
+injection, as `test_kh_add_atomic_faults`. **S**. Should wait for the `loader.c` split.
+
+**6. The assistant's streaming request.** A reply that hangs, is cut off without a word, or cannot
+be stopped. `ai_http_post_stream` (never run) and `ai_chat_stream.c`. The speech variant of the same
+function is tested, but not with chat's own settings: a 5-minute receive timeout, and redirects
+followed. Whether a chat request should follow a redirect while carrying the API key is worth a
+decision; the speech requests refuse to. *Test:* wintest, with the loopback server
+already in `tests/http_loopback_win.c`: whole reply, cut-off reply, HTTP error, stop mid-reply, redirect.
+**S** for the request, **M** with the stream thread.
+
+**7. Windows password encryption.** Saved passwords and API keys that cannot be read back.
+`crypto_dpapi.c`: tests use a stand-in. *Test:* native on Windows or wintest: round trip, damaged
+blob, buffer too small. **S**
+
+**Closed** by the four `test_dpapi_win_*` tests in wintest (`tests/test_crypto_dpapi_win.c`).
+
+**8. The session log.** Bug 2, and a full disk: `fwrite` and `fflush` results are ignored in all
+three `log_chunk()` copies, so logging stops without a word. *Test:* native, one shared helper fed
+every split point of a sample, and a failing file. **S**
+
+**Closed** by `test_session_log_split_at_every_byte` and `test_session_log_write_failure_is_reported_once`; the user is still not told.
+
+**9. A telnet link that dies silently.** The tab stays "connected" for ever: `telnet_io.c` sets no
+TCP keepalive and has no silence limit, so only typing reveals it. *Test:* wintest can show that
+keepalive is set once it is decided; a silent peer needs a decision first. **S**
+
+**10. Long sessions and many tabs.** Handles, GDI objects or memory growing until the app fails.
+The leak checker runs in CI on native code only, so nothing watches `src/ui`. *Test:* a harness case
+that opens and closes 50 local tabs and compares handle, GDI and memory counts before and after. **M**
+
+**11. Moving between screens of different DPI.** Wrong grid or stale fonts. `WM_DPICHANGED`
+(`window.c:7295`) rebuilds the renderer and has no test; the Settings layout
+and the message list do. *Test:* a harness case that sends the
+message with a new DPI and compares the reported grid. **S**
+
+Also known and still untested: `local_pty_write` blocking the UI thread, a resize during the
+connect, and host-key prompts and sign-in kinds on the real exe (harness batch B).
+
+## 7. Well covered
+
+- **What the assistant may run.** Classifier, policy, approval cards and run log, with a fuzzer on the
+  classifier. (Rules for commands that expose secrets are changing on another branch.)
+- **Terminal emulation.** Parser and buffer at 98% of lines, with a fuzzer and sanitizers in CI.
+- **Host keys.** Mismatch, old formats, locking and write faults.
+- **The decision logic taken out of the UI**: send queue, drain, resize state, unanswered input,
+  sign-in plan, connection prompt, worker lifetime. The faults put into the queue, the drain, the
+  prompt and the worker lifetime were caught.
+- **Parsers of outside data**: JSON, streamed replies, WAV, telnet options.
+- **Local shell and telnet transports** at a basic level, in wintest and with loopback harness cases.
+- **Loading old and damaged configs**, apart from the failed backup in gap 5.
+
+## 8. Suggested order
+
+The Windows CI job (section 4, item 1); then the small ones that each guard data or a bug found
+here: gaps 2 (first two tests), 5, 7 and 8; then 4 and 6; then the two large ones, 1 and 3.

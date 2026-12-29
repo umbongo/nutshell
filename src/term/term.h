@@ -5,6 +5,7 @@
 #include <stdbool.h>
 #include <stddef.h>
 #include "mouse_report.h"
+#include "session_log.h"
 
 #define TERM_ATTR_BOLD      (1 << 0)
 #define TERM_ATTR_UNDERLINE (1 << 1)
@@ -255,6 +256,11 @@ typedef struct {
      * the buffer and parser events (term.resize, term.alt_screen.*,
      * term.clear) carry it. */
     unsigned log_id;
+
+    /* The session log's state between two reads (src/core/session_log.h),
+     * kept here because there is one Terminal per session. The file is the
+     * owner's. Not touched by a terminal reset. */
+    SessionLog log;
 
     /* The resize mode; term_init() sets TERM_ANCHOR_BOTTOM. Read at each
      * resize, never moves content by itself. */

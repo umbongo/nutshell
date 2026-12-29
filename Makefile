@@ -175,7 +175,7 @@ endif
 NON_TEST_SRCS = src/main.c $(wildcard src/ui/*.c)
 
 # Win32-only tests belong to the `wintest` harness, never to `test`
-WIN_ONLY_TESTS = tests/test_admin_pty_win.c tests/test_winhttp_open_win.c tests/test_icons.c tests/test_local_pty.c tests/test_renderer_wide_win.c tests/test_origin_margin_win.c tests/win_runner.c tests/test_ns_check_win.c \
+WIN_ONLY_TESTS = tests/test_admin_pty_win.c tests/test_winhttp_open_win.c tests/test_icons.c tests/test_local_pty.c tests/test_crypto_dpapi_win.c tests/test_renderer_wide_win.c tests/test_origin_margin_win.c tests/win_runner.c tests/test_ns_check_win.c \
                  tests/test_md_render_win.c tests/test_chat_select_win.c tests/test_ai_input_text_win.c \
                  tests/test_pw_reveal_win.c tests/test_telnet_io_win.c \
                  tests/test_ns_tip_win.c tests/test_ns_label_win.c tests/test_clipboard_win.c tests/test_ns_show_win.c tests/test_settings_label_win.c \
@@ -262,7 +262,7 @@ ifeq ($(origin FUZZ_CC),undefined)
 FUZZ_CC := $(firstword $(foreach c,clang clang-18 clang-17 clang-16,$(shell command -v $(c))))
 endif
 FUZZ_TIME    ?= 60
-FUZZ_TARGETS = json jsonscan term exec_markers cmd_classify url runcmd aisse wavstream aisreply voicelist
+FUZZ_TARGETS = json jsonscan term exec_markers cmd_classify url runcmd aisse wavstream aisreply voicelist ansistrip
 FUZZ_DIR     = build/fuzz
 FUZZ_BINS    = $(FUZZ_TARGETS:%=$(FUZZ_DIR)/%)
 FUZZ_CFLAGS  = $(TEST_CFLAGS) -Wno-ignored-attributes -Wno-unknown-warning-option
@@ -306,7 +306,7 @@ WIN_TEST_TARGET  = build/win/test_runner.exe
 WIN_TEST_RES     = build/win/test_runner_res.o
 WIN_TEST_SRCS    = src/ui/icons.c src/ui/local_pty.c \
                    src/core/local_shell.c src/core/pty_ring.c \
-                   src/core/string_utils.c src/core/shell_prompt.c \
+                   src/core/string_utils.c src/core/session_log.c src/core/shell_prompt.c \
                    src/core/xmalloc.c \
                    src/term/buffer.c src/term/parser.c src/term/term.c src/core/mouse_report.c \
                    src/term/term_wide.c src/core/unicode_width.c \
@@ -361,6 +361,7 @@ WIN_TEST_SRCS    = src/ui/icons.c src/ui/local_pty.c \
                    src/ui/voice_read_win.c src/core/voice_read.c tests/test_voice_read_win.c \
                    src/core/grapheme.c src/core/selection.c src/core/text_lines.c src/ui/ai_input_text.c tests/test_ai_input_text_win.c \
                    src/core/chat_rebuild.c src/core/cmd_run_log.c src/core/cmd_batch.c src/core/chat_approval.c src/core/ai_prompt.c src/core/ai_agentic.c src/core/ai_conv_guard.c src/core/ai_data_block.c src/core/ai_tools.c src/core/cmd_classify.c src/core/cmd_netrules.c src/core/cmd_netrules_cisco.c src/core/cmd_netrules_aruba.c src/core/cmd_netrules_paloalto.c src/core/cmd_netrules_fortinet.c src/core/run_command.c src/core/dlog_query.c \
+                   src/crypto/crypto.c src/crypto/crypto_dpapi.c tests/test_crypto_dpapi_win.c \
                    tests/win_runner.c
 WIN_TEST_CFLAGS  = -std=c11 -Wall -Wextra -Werror -Wpedantic -Wshadow \
                    -Wformat=2 -Wconversion $(FMT_FIX) \
