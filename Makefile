@@ -186,10 +186,28 @@ WIN_ONLY_TESTS = tests/test_admin_pty_win.c tests/test_winhttp_open_win.c tests/
 ifeq ($(HAS_LIBSSH2),no)
 NON_TEST_SRCS += src/term/ssh_session.c src/term/ssh_channel.c src/term/ssh_pty.c \
                  src/config/ssh_io.c src/term/knownhosts.c
-NON_TEST_IMPL = $(WIN_ONLY_TESTS) tests/test_ssh.c tests/session.c tests/test_knownhosts.c tests/test_key_auth.c
+NON_TEST_IMPL = $(WIN_ONLY_TESTS) tests/test_ssh.c tests/session.c tests/test_knownhosts.c tests/test_key_auth.c \
+                tests/fake_libssh2.c tests/test_ssh_transport.c tests/test_ssh_signin.c
 else
 NON_TEST_IMPL = $(WIN_ONLY_TESTS)
+# The libssh2 calls of the SSH transport, sent through tests/fake_libssh2.c in the
+# native test runner only (never the fuzzers, wintest or the app): a test can put a
+# scripted server in their place, and without one they go on to the real libssh2,
+# which stays linked. ld ignores a name the libssh2 at hand does not have.
+FAKE_SSH_CALLS = libssh2_session_init_ex libssh2_session_free libssh2_session_disconnect_ex \
+                 libssh2_session_handshake libssh2_session_abstract \
+                 libssh2_session_callback_set libssh2_session_callback_set2 \
+                 libssh2_session_set_blocking libssh2_session_set_timeout \
+                 libssh2_session_last_errno libssh2_session_banner_get libssh2_keepalive_config \
+                 libssh2_userauth_list libssh2_userauth_authenticated \
+                 libssh2_userauth_password_ex libssh2_userauth_publickey_fromfile_ex \
+                 libssh2_userauth_keyboard_interactive_ex \
+                 libssh2_channel_open_ex libssh2_channel_close libssh2_channel_free \
+                 libssh2_channel_eof libssh2_channel_read_ex libssh2_channel_write_ex \
+                 libssh2_channel_request_pty_ex libssh2_channel_request_pty_size_ex \
+                 libssh2_channel_process_startup
 endif
+TEST_WRAP = $(FAKE_SSH_CALLS:%=-Wl,--wrap=%)
 
 # All test implementation files
 TEST_IMPL_SRCS = $(filter-out $(NON_TEST_IMPL),$(wildcard tests/*.c))
@@ -229,7 +247,7 @@ TEST_OBJS = $(TEST_SRCS:%.c=$(TEST_OBJ_DIR)/%.o)
 #                relinks.
 TEST_FLAGS_STAMP = $(TEST_OBJ_DIR)/flags.stamp
 TEST_SRCS_STAMP  = $(TEST_OBJ_DIR)/srcs.stamp
-TEST_FLAGS_TEXT  = $(TEST_CC) | $(TEST_CFLAGS) | $(TEST_LDFLAGS) | SAN=$(SAN)
+TEST_FLAGS_TEXT  = $(TEST_CC) | $(TEST_CFLAGS) | $(TEST_WRAP) $(TEST_LDFLAGS) | SAN=$(SAN)
 TEST_SRCS_TEXT   = $(sort $(TEST_SRCS))
 
 # $(call write-stamp,path,text): at parse time, create the directory and
@@ -442,7 +460,7 @@ $(TEST_OBJ_DIR)/%.o: %.c $(TEST_FLAGS_STAMP)
 
 $(TEST_TARGET): $(TEST_OBJS) $(TEST_SRCS_STAMP)
 	@mkdir -p $(dir $@)
-	$(TEST_CC) $(TEST_OBJS) -o $@ $(TEST_LDFLAGS) $(SAN_FLAGS)
+	$(TEST_CC) $(TEST_OBJS) -o $@ $(TEST_WRAP) $(TEST_LDFLAGS) $(SAN_FLAGS)
 
 test: $(TEST_TARGET)
 	./$(TEST_TARGET)

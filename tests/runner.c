@@ -1396,6 +1396,33 @@ int test_auth_list_null_and_not_connected(void);
 int test_auth_kbdint_null_and_not_connected(void);
 int test_session_helpers_null_safe(void);
 int test_session_peer_closed(void);
+
+/* test_ssh_transport.c */
+int test_ssh_rx_nothing_yet_is_not_an_error(void);
+int test_ssh_rx_pieces_in_order(void);
+int test_ssh_rx_stderr_is_shown(void);
+int test_ssh_rx_end_is_reported(void);
+int test_ssh_rx_last_output_before_closing_line(void);
+int test_ssh_rx_end_waits_for_stderr(void);
+int test_ssh_rx_lost_connection_is_reported(void);
+int test_ssh_rx_output_before_the_loss(void);
+int test_ssh_rx_flood_is_shared_out(void);
+int test_ssh_tx_short_writes_keep_the_order(void);
+int test_ssh_tx_queued_reports_what_waits(void);
+int test_ssh_tx_full_queue_refuses(void);
+int test_ssh_tx_error_inside_a_paste(void);
+int test_ssh_tx_dead_channel_stays_dead(void);
+int test_ssh_tx_poll_meets_the_dead_channel(void);
+int test_ssh_pty_request_is_what_the_window_has(void);
+int test_ssh_pty_refused_leaves_the_size_unsent(void);
+int test_ssh_resize_refused_is_sent_again(void);
+int test_ssh_resize_failed_is_still_owed(void);
+int test_ssh_resize_last_one_wins(void);
+int test_ssh_resize_goes_before_new_input(void);
+int test_ssh_open_failures_leave_nothing(void);
+int test_ssh_close_in_every_state(void);
+int test_ssh_close_wipes_unsent_input(void);
+int test_ssh_io_closes_the_session_it_was_given(void);
 #endif
 
 /* test_shell_prompt.c */
@@ -7697,6 +7724,31 @@ int main(int argc, char **argv) {
     failed += test_auth_kbdint_null_and_not_connected();
     failed += test_session_helpers_null_safe();
     failed += test_session_peer_closed();
+    failed += test_ssh_rx_nothing_yet_is_not_an_error();
+    failed += test_ssh_rx_pieces_in_order();
+    failed += test_ssh_rx_stderr_is_shown();
+    failed += test_ssh_rx_end_is_reported();
+    failed += test_ssh_rx_last_output_before_closing_line();
+    failed += test_ssh_rx_end_waits_for_stderr();
+    failed += test_ssh_rx_lost_connection_is_reported();
+    failed += test_ssh_rx_output_before_the_loss();
+    failed += test_ssh_rx_flood_is_shared_out();
+    failed += test_ssh_tx_short_writes_keep_the_order();
+    failed += test_ssh_tx_queued_reports_what_waits();
+    failed += test_ssh_tx_full_queue_refuses();
+    failed += test_ssh_tx_error_inside_a_paste();
+    failed += test_ssh_tx_dead_channel_stays_dead();
+    failed += test_ssh_tx_poll_meets_the_dead_channel();
+    failed += test_ssh_pty_request_is_what_the_window_has();
+    failed += test_ssh_pty_refused_leaves_the_size_unsent();
+    failed += test_ssh_resize_refused_is_sent_again();
+    failed += test_ssh_resize_failed_is_still_owed();
+    failed += test_ssh_resize_last_one_wins();
+    failed += test_ssh_resize_goes_before_new_input();
+    failed += test_ssh_open_failures_leave_nothing();
+    failed += test_ssh_close_in_every_state();
+    failed += test_ssh_close_wipes_unsent_input();
+    failed += test_ssh_io_closes_the_session_it_was_given();
 #endif
 
     printf("\n--- Shell Prompt Detection ---\n");
