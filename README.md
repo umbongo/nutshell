@@ -384,7 +384,8 @@ into a variable (`read T < ~/.ssh/id_rsa`, `$x = gc .env`), because the next com
 naming it. The line stays on the row whether the
 command waits, is held or has run. It does not ask by itself: with **Auto-approve** on at Sensitive or above these commands run like any other
 at their level. The one exception is opening a Windows network share (`\\host\share`), which
-always asks, because it sends your Windows sign-in hash to that host. Recognition is best effort: a
+always asks, because it sends your Windows sign-in hash to that host. Files count by their name:
+`passwords.txt`, `credentials.csv` and `deploy_key` are marked, `tokenizer.c` is not. Recognition is best effort: a
 command that Nutshell does not know to expose secrets is not marked.
 
 **A local shell is classified by its kind**, unless the profile's Platform is set, which wins. PowerShell and cmd sessions (and a custom command Nutshell does not recognise as bash) are locked to the strictest ruleset, the one an unresolved platform uses. A local bash (Git for Windows or MSYS2) uses the Linux rules.
@@ -406,7 +407,9 @@ a reboot through as a READ command. The overlay only ever raises a command's cat
 **A pipeline is classified segment by segment**, and Auto-approve runs it only when *every*
 segment is at or below the level. `my-script | tee /etc/hosts` is both SENSITIVE
 (Nutshell cannot identify `my-script`) and WRITE, so with the level on **Sensitive** it is held — the card shows it
-as WRITE, the worst single category.
+as WRITE, the worst single category. A command inside a loop, an `if`, a group or a function counts as
+it would alone, and a pipe into a shell or another interpreter is CRITICAL whatever wrapper stands
+before it.
 
 #### Thought Process
 
@@ -796,13 +799,15 @@ Selected files by area, not a full listing.
 │   │   ├── cmd_batch.c/.h             #   Set of pending command-approval batches per AI session (up to 8)
 │   │   ├── cmd_classify.c/.h          #   Command safety classification: entry points, platform names, top level
 │   │   ├── cmd_classify_token.c       #   Words, tokens and the shell quoting models
-│   │   ├── cmd_classify_shell.c       #   Substitutions, redirections, pipe targets, sh -c / eval / xargs
+│   │   ├── cmd_classify_shell.c       #   Substitutions, redirections, sh -c / eval / xargs
+│   │   ├── cmd_classify_pipe.c        #   Whether a pipe feeds a shell or an interpreter
 │   │   ├── cmd_classify_tables.c      #   Linux command tables and the flag lists of the read commands
 │   │   ├── cmd_classify_args.c        #   Checks on the arguments of a Linux command (flags, sed, curl, find, wrappers)
+│   │   ├── cmd_classify_forms.c       #   Forms of a reading command that write or run something: options, dry runs, script blocks
 │   │   ├── cmd_classify_db.c          #   Database CLIs (mysql, psql, sqlite3, redis-cli, mongosh)
 │   │   ├── cmd_classify_linux.c       #   One segment under the Linux rules
 │   │   ├── cmd_classify_device.c      #   One segment under every other platform, and the shell floor of a device line
-│   │   ├── cmd_classify_sens*.c       #   Secret reads: paths and variables, command rules, UNC paths, shell expansions, where a secret goes
+│   │   ├── cmd_classify_sens*.c       #   Secret reads: paths and variables, command rules, UNC paths, shell expansions, paths put together on the line, where a secret goes
 │   │   ├── cmd_classify_internal.h    #   What the classifier's files share (private to them)
 │   │   ├── cmd_detect.c/.h            #   Device-platform detection from the login banner and prompt
 │   │   ├── cmd_netrules.c/.h          #   Matcher for the network-device rule tables (word patterns to levels)
