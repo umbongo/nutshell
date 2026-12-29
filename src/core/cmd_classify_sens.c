@@ -138,12 +138,13 @@ int sens_name_is_secret(const char *n, size_t len)
         "SECRET", "TOKEN", "PASSWORD", "PASSWD", "PASSPHRASE", "PRIVATE", "API_KEY", "APIKEY", "ACCESS_KEY", NULL
     };
     static const char *const joined[] = {
-        "PASS", "DBPASS", "PGPASS", "SSHPASS", "MYSQLPASS", "ROOTPASS", "USERPASS", "ADMINPASS", NULL
+        "DBPASS", "PGPASS", "SSHPASS", "MYSQLPASS", "ROOTPASS", "USERPASS", "ADMINPASS", NULL
     };
     static const char *const dirs[] = { "OLD", "ORIG", "SAVED", "PREV", "LAST", NULL };
     if (len >= 4 && ci_memcmp(n, "AWS_", 4) == 0) return 1;
     if (sens_ci_suffix(n, len, "DATABASE_URL")) return 1;
     if (len > 4 && memcmp(n + len - 4, "_PWD", 4) == 0 && !tok_in_list(n, len - 4, dirs)) return 1;
+    if (tok_eq(n, len, "PASS")) return 1;               /* a script's "$pass" counts */
     for (int i = 0; joined[i]; i++)
         if (sens_ci_eq(n, len, joined[i])) return 1;
     if (sens_ci_suffix(n, len, "_PASS") && !sens_ci_suffix(n, len, "TEST_PASS") &&

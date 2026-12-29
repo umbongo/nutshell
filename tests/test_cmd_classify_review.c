@@ -234,7 +234,8 @@ int test_cmd_classify_review_nested_commands(void) {
     static const char *const same[] = { "docker exec c ls", "kubectl exec p -- ls", "docker compose exec web ls" };
     EXACTLY(same, CMD_WRITE);
     ATLEAST(asks, CMD_SENSITIVE);
-    static const char *const still[] = { "alias ll='ls -la'", "alias rm='rm -i'", "alias k=kubectl", "time -p { ls; }", "mapfile -t x < f" };
+    static const char *const still[] = { "alias ll='ls -la'", "alias rm='rm -i'", "alias k=kubectl", "alias dc='docker compose'",
+                                         "alias sudo='sudo '", "time -p { ls; }", "mapfile -t x < f" };
     EXACTLY(still, CMD_SENSITIVE);
     /* too deep to look: it asks, whatever the setting */
     static const char *const deep[] = {
@@ -344,7 +345,7 @@ int test_cmd_classify_review_secrets(void) {
         "echo $TESTS_PASS", "cat values.yaml", "cat values-prod.yaml", "terraform show", "terraform show -no-color",
         "curl http://169.254.169.254/latest/meta-data/instance-id", "curl http://169.254.169.254/latest/meta-data/",
         "curl http://metadata.google.internal/computeMetadata/v1/instance/zone", "curl http://h/token",
-        "psql -c 'select id from users'", "psql -c \"select count(*) from users where password is null\"",
+        "psql -c 'select id from users'", "psql -c 'select usename, passwd is null from u'", "psql -c \"select count(*) from users where password is null\"",
         "psql -c 'select password_changed_at from users'", "psql -c 'select total_tokens from usage'",
         "mysql -e \"select 'password'\"", "mysql -e 'show tables'",
         "docker inspect web --format '{{.State.Status}}'", "docker inspect -f '{{.State.Status}}' web",

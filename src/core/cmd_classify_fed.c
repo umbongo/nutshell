@@ -427,15 +427,16 @@ static void fed_made(Fed *f, FedWord w, const char *end)
 }
 
 /* "alias NAME=TEXT". The everyday "alias rm='rm -i'" only makes a command ask,
- * and "alias k=kubectl" hides nothing while "k" is a name that asks itself. */
+ * and "alias dc='docker compose'" hides nothing while "dc" is a name that asks
+ * itself. */
 static void fed_alias(Fed *f, FedWord name, FedWord text)
 {
     static const char *const asking[] = { "rm -i", "rm -I", "rm -iv", "rm -vi", "cp -i", "mv -i", "ln -i", "cp -iv", "mv -iv", NULL };
-    char body[32] = "", word[64];
+    char body[256] = "", word[64];
     size_t n = fed_len(name);
     if (fed_len(text) < sizeof body) tok_unquote(text.s, fed_len(text), body, sizeof body);
     if (n == 2 && tok_in_list(body, strlen(body), asking) && memcmp(body, name.s, 2) == 0) return;
-    if (body[0] && !strpbrk(body, " \t\n;|&<>$`(") && n < sizeof word && f->level < CMD_CRITICAL) {
+    if (body[0] && n < sizeof word && f->level < CMD_CRITICAL) {
         CmdSafetyLevel runs = classify_quoted_line(body, NULL, 0);
         memcpy(word, name.s, n);
         word[n] = '\0';
