@@ -350,9 +350,8 @@ int is_wrapper_cmd(const char *tok, size_t len)
 {
     /* "exec" is deliberately not a wrapper here: it replaces the current
      * shell process rather than running the command alongside it, so
-     * "exec CMD" is at least SENSITIVE, not whatever CMD alone would be (it
-     * still counts as a wrapper for scan_pipe_target()'s narrower purpose
-     * via tok_is_pipe_wrapper(), which is unaffected by this list). */
+     * "exec CMD" is at least SENSITIVE, not whatever CMD alone would be
+     * (scan_pipe_target() looks through it all the same). */
     static const char *wrappers[] = {
         "env", "nice", "nohup", "timeout", "command",
         "time", "stdbuf", "ionice", "setsid", NULL

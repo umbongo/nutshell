@@ -39,7 +39,7 @@ static _Thread_local FlowMarks flow_judged, flow_read;
 static _Thread_local size_t flow_bytes = 0;   /* read so far, see flow_settled() */
 static _Thread_local size_t flow_rated = 0;   /* bytes rated so far, see flow_judge() */
 
-#define FLOW_NAME 64
+#define FLOW_NAME COMMAND_NAME
 #define FLOW_DEPTH 3        /* quoted command lines inside each other */
 #define FLOW_WORDS 256      /* words looked up in one segment; past it, a sender */
 
@@ -123,7 +123,7 @@ static void flow_walk(Flow *f);
 
 /* The word with its quotes and cmd's and PowerShell's escapes taken off, the
  * backslashes too with `bs`, and its folder and ".exe" stripped. */
-static size_t flow_name(const char *ts, size_t tl, int bs, char out[FLOW_NAME])
+size_t command_word_name(const char *ts, size_t tl, int bs, char out[COMMAND_NAME])
 {
     char buf[256];
     size_t n = 0, bl;
@@ -146,7 +146,7 @@ static int flow_in(const char *ts, size_t tl, const char *const *list)
 {
     char w[FLOW_NAME];
     for (int bs = 0; bs < 2; bs++) {
-        size_t n = flow_name(ts, tl, bs, w);
+        size_t n = command_word_name(ts, tl, bs, w);
         for (int i = 0; n && list[i]; i++)
             if (tok_eq_ci(w, n, list[i])) return 1;
         if (!memchr(ts, '\\', tl)) break;
@@ -164,7 +164,7 @@ static int flow_is(const char *ts, size_t tl, const char *lit)
 static int flow_sender_word(const char *ts, size_t tl, char w[FLOW_NAME], size_t *wl)
 {
     for (int bs = 0; bs < 2; bs++) {
-        *wl = flow_name(ts, tl, bs, w);
+        *wl = command_word_name(ts, tl, bs, w);
         if (*wl && sens_can_send(w, *wl)) return 1;
         if (!memchr(ts, '\\', tl)) break;
     }
@@ -443,6 +443,13 @@ static const char *const flow_shells[] = {
     "watch", "eval", "parallel", "wsl", "forfiles", "psexec", "runas", "invoke-command", "icm",
     "start-process", "saps", NULL
 };
+
+/* 0 when the word names no wrapper, else one more than the words of its own that
+ * come before the command. */
+int command_word_wraps(const char *ts, size_t tl)
+{
+    return flow_in(ts, tl, flow_wrappers) ? 1 + flow_in(ts, tl, flow_valued) : 0;
+}
 
 static const char *const flow_interpreters[] = {
     "python", "python2", "python3", "py", "perl", "ruby", "node", "deno", "bun", "php", "lua",

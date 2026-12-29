@@ -54,7 +54,7 @@ void tok_unquote(const char *ts, size_t tl, char *out, size_t out_size);
 int word_has_quoting(const char *ts, size_t tl);
 int word_is_plain(const char *w);
 
-/* ----- cmd_classify_shell.c: substitutions, redirections, pipe targets and command-line wrappers ----- */
+/* ----- cmd_classify_shell.c: substitutions, redirections and command-line wrappers ----- */
 
 extern _Thread_local int sens_in_subst;
 extern _Thread_local unsigned seg_inner_mask;
@@ -64,14 +64,19 @@ CmdSafetyLevel seg_substitution_level(const char *seg, size_t seg_len,
                                       unsigned *mask_out,
                                       char *reason, size_t reason_cap);
 CmdSafetyLevel scan_redirects(const char *seg, size_t seg_len);
-int tok_is_iex_or_invoke_expression(const char *tok, size_t len);
-CmdSafetyLevel scan_pipe_target(const char *seg);
 CmdSafetyLevel classify_quoted_line(const char *line, char *reason, size_t cap);
 CmdSafetyLevel classify_joined_words(const char *scan, const char *seg_end, char *reason, size_t cap);
 CmdSafetyLevel su_command_level(const char *p, const char *seg_end, char *reason, size_t cap);
 int classify_line_wrapper(const char *base, size_t bl, const char *p,
                           const char *seg_end, CmdSafetyLevel *lvl,
                           char *reason, size_t cap);
+
+/* ----- cmd_classify_pipe.c: what a pipe feeds ----- */
+
+int tok_is_iex_or_invoke_expression(const char *tok, size_t len);
+CmdSafetyLevel xargs_pipe_level(const char *p);
+int pipe_opens_construct(const char *seg, const char *end);
+CmdSafetyLevel scan_pipe_target(const char *seg, const char *end, int construct);
 
 /* ----- cmd_classify_args.c: checks on the arguments of a Linux command ----- */
 
@@ -272,6 +277,10 @@ typedef struct {
     int *loading;          /* a FLOW_VALUE_*: an assignment's value goes on in the next one */
 } SensSegment;
 
+#define COMMAND_NAME 64      /* a command's name with its folder and ".exe" off */
+
+size_t command_word_name(const char *ts, size_t tl, int bs, char out[COMMAND_NAME]);
+int command_word_wraps(const char *ts, size_t tl);
 void sens_flow_reset(void);
 void sens_flow_segment_begin(void);
 void sens_flow_judged(const char *word);

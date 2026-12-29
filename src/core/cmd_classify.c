@@ -113,6 +113,8 @@ static CmdSafetyLevel classify_pass(const char *command, CmdPlatform platform,
     const char *p = command;
     const char *cmd_end = command + strlen(command);
     int is_pipe_target = 0;
+    int in_construct = 0;       /* a construct that reads a pipe: 1 it opened, 2 its body too */
+    int construct_base = 0;
     int outer_piped = seg_piped_in;
     QuoteScan qs;
     int saved_cmd_rules = sens_cmd_rules;
@@ -289,6 +291,7 @@ static CmdSafetyLevel classify_pass(const char *command, CmdPlatform platform,
         int login_sends = sens_login_narrow(sends, sens_top_line, seg_start, seg_len, read_before);
 
         unsigned further_mask = 0;
+        int groups_before = open_groups;
         if (sens_cmd_rules) {
             const SensSegment here = { sens_top_line, seg_start, seg_len, read_before,
                                        piped_secret, seg_piped_in,
@@ -304,10 +307,22 @@ static CmdSafetyLevel classify_pass(const char *command, CmdPlatform platform,
             }
         }
 
-        if (is_pipe_target) {
-            CmdSafetyLevel pipe_level = scan_pipe_target(seg_start);
+        /* "| (cat; bash)", "| while read x; do sh; done": the later commands
+         * read the pipe as well */
+        if (is_pipe_target && !in_construct && sens_cmd_rules &&
+            pipe_opens_construct(seg_start, seg_start + seg_len)) {
+            in_construct = 1;
+            construct_base = groups_before;
+        }
+        if (is_pipe_target || in_construct) {
+            CmdSafetyLevel pipe_level = scan_pipe_target(seg_start, seg_start + seg_len, in_construct);
             if (pipe_level > seg_level) seg_level = pipe_level;
         }
+        if (in_construct && open_groups > construct_base) in_construct = 2;
+        else if (in_construct == 2 && open_groups <= construct_base) in_construct = 0;
+        /* "| & bash" and "| <&0 bash": the '&' splits, the pipe goes on */
+        size_t filled = seg_len;
+        while (filled > 0 && strchr(" \t<0123456789", seg_start[filled - 1])) filled--;
 
         /* What an inner command line (sh -c, eval, watch, xargs) ran adds its
          * whole mask to the segment's. */
@@ -351,7 +366,7 @@ static CmdSafetyLevel classify_pass(const char *command, CmdPlatform platform,
         /* No early-out on CRITICAL: every remaining segment still has
          * to contribute its bit to the mask. */
 
-        is_pipe_target = (*p == '|' && *(p+1) != '|');
+        is_pipe_target = (*p == '|' && *(p+1) != '|') || (is_pipe_target && filled == 0 && *p == '&');
         if (*p == '|' && *(p+1) == '|') p += 2;
         else if (*p == '|' && *(p+1) == '&') p += 2;   /* "|&": stderr+stdout pipe */
         else if (*p == '&' && *(p+1) == '&') p += 2;

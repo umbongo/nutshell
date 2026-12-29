@@ -1228,7 +1228,7 @@ static CmdSafetyLevel device_shell_floor_mode(const char *seg, size_t seg_len,
         int amp = (here + 1) < end && here[1] == '&';
         in_filter = 1;
         const char *tgt_start = here + (amp ? 2 : 1);
-        CmdSafetyLevel pipe_level = scan_pipe_target(tgt_start);
+        CmdSafetyLevel pipe_level = scan_pipe_target(tgt_start, end, 0);
         if (pipe_level > floor) {
             floor = pipe_level;
             if (reason_buf && reason_buf_size > 0)

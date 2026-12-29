@@ -1,8 +1,7 @@
 /* src/core/cmd_classify_shell.c -- The shell constructs that make a segment
- * more than its first command: command substitution, output redirection, the
- * target of a pipe, and the wrappers that run a command line of their own (sh
- * -c, eval, watch, xargs, parallel). An inner line goes back through
- * classify_core(). */
+ * more than its first command: command substitution, output redirection, and
+ * the wrappers that run a command line of their own (sh -c, eval, watch, xargs,
+ * parallel). An inner line goes back through classify_core(). */
 #include "cmd_classify_internal.h"
 #include <string.h>
 #include <stdio.h>
@@ -248,6 +247,11 @@ static CmdSafetyLevel seg_substitution_level_mode(const char *seg, size_t seg_le
             continue;
         }
         if ((c == '$' || c == '<' || c == '>') && p + 1 < end && p[1] == '(') {
+            /* "tee >(bash)" is a pipe into bash */
+            if (c == '>' && scan_pipe_target(p + 2, end, 0) == CMD_CRITICAL) {
+                *mask_out |= CMD_MASK_OF(CMD_CRITICAL);
+                worst = CMD_CRITICAL;
+            }
             subst_fold(p + 2, end, mode, SUBST_PAREN, platform, &p, &worst, mask_out,
                        reason, reason_cap);
             continue;
@@ -347,144 +351,6 @@ CmdSafetyLevel scan_redirects(const char *seg, size_t seg_len)
     CmdSafetyLevel a = scan_redirects_mode(seg, seg_len, QMODE_POSIX);
     CmdSafetyLevel b = scan_redirects_mode(seg, seg_len, QMODE_PWSH);
     return a > b ? a : b;
-}
-
-/* ----- Pipe-to-dangerous scanning ----- */
-
-/* Matches "iex" / "Invoke-Expression" (PowerShell's call-a-string-as-code
- * cmdlet and its alias), case-insensitively -- PowerShell itself ignores
- * case -- and also the call-operator form glued directly to an opening
- * paren with no space: "IEX(iwr x)" tokenises as one word, "IEX(iwr",
- * since next_token() only stops on whitespace and the shell
- * metacharacters. The 3-letter prefix only matches when the following
- * character is not an identifier character, so "iexplore" (a different,
- * real program) is never caught by it. */
-int tok_is_iex_or_invoke_expression(const char *tok, size_t len)
-{
-    if (tok_eq_ci(tok, len, "iex") || tok_eq_ci(tok, len, "Invoke-Expression"))
-        return 1;
-    if (len > 3 && ci_memcmp(tok, "iex", 3) == 0) {
-        char c = tok[3];
-        if (!((c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') ||
-              (c >= '0' && c <= '9') || c == '_' || c == '-'))
-            return 1;
-    }
-    return 0;
-}
-
-/* The interpreters CRITICAL as a pipe target: "curl ... | <this>" runs
- * whatever was downloaded. sh/bash/zsh/dash/ksh/fish/busybox and the
- * scripting-language REPLs are matched case-sensitively (their names are
- * case-sensitive on the platforms that ship them); pwsh/powershell/cmd
- * are matched case-insensitively, like iex/Invoke-Expression above,
- * because PowerShell and cmd.exe both ignore case. python3.x (any minor
- * version) is covered by the "python3." prefix. */
-static int is_critical_pipe_interpreter(const char *base, size_t base_len)
-{
-    static const char *case_sensitive_interpreters[] = {
-        "sh", "bash", "zsh", "dash", "ksh", "fish", "busybox",
-        "python", "python2", "python3",
-        "perl", "ruby", "node", "php",
-        NULL
-    };
-    if (tok_in_list(base, base_len, case_sensitive_interpreters))
-        return 1;
-    if (tok_prefix(base, base_len, "python3."))
-        return 1;
-    if (tok_eq_ci(base, base_len, "pwsh") || tok_eq_ci(base, base_len, "powershell")
-        || tok_eq_ci(base, base_len, "cmd"))
-        return 1;
-    if (tok_is_iex_or_invoke_expression(base, base_len))
-        return 1;
-    return 0;
-}
-
-/* Wrappers that never themselves decide a pipe target's severity -- the
- * command they launch does. Peeled off (with their flags and, for "env",
- * VAR=value assignments) so "curl x | sudo bash" and "curl x | env sh"
- * are recognised through them. */
-static int tok_is_pipe_wrapper(const char *tok, size_t len)
-{
-    return tok_eq(tok, len, "sudo") || tok_eq(tok, len, "doas")
-        || tok_eq(tok, len, "env") || tok_eq(tok, len, "nice")
-        || tok_eq(tok, len, "exec") || tok_eq(tok, len, "command");
-}
-
-/* A "-flag" or a VAR=value assignment (env's own syntax): skipped while
- * peeling wrappers off a pipe target, neither is itself the interpreter. */
-static int tok_is_flag_or_assignment(const char *tok, size_t len)
-{
-    if (len == 0) return 0;
-    if (tok[0] == '-') return 1;
-    for (size_t i = 0; i < len; i++) {
-        if (tok[i] == '=') return 1;
-    }
-    return 0;
-}
-
-/* The rule for "xargs" (a pipe target, or the first word): WRITE, or
- * CRITICAL when the command it runs is in linux_critical_cmds. p is just
- * past the "xargs" token. */
-static CmdSafetyLevel xargs_pipe_level(const char *p)
-{
-    const char *next_start;
-    size_t next_len;
-    if (next_token(&p, &next_start, &next_len)) {
-        const char *nb;
-        size_t nbl;
-        nb = strip_path(next_start, next_len, &nbl);
-        if (tok_in_list(nb, nbl, linux_critical_cmds))
-            return CMD_CRITICAL;
-    }
-    return CMD_WRITE;
-}
-
-CmdSafetyLevel scan_pipe_target(const char *seg)
-{
-    const char *p = seg;
-    const char *tok_start;
-    size_t tok_len;
-
-    if (!next_token(&p, &tok_start, &tok_len)) return CMD_READ;
-
-    const char *base;
-    size_t base_len;
-    base = strip_path(tok_start, tok_len, &base_len);
-
-    if (is_critical_pipe_interpreter(base, base_len))
-        return CMD_CRITICAL;
-
-    if (tok_eq(base, base_len, "xargs"))
-        return xargs_pipe_level(p);
-
-    /* Peel off wrapper commands and their flags/assignments to find the
-     * real interpreter: "curl x | sudo -u root bash", "curl x | env sh". */
-    while (tok_is_pipe_wrapper(base, base_len)) {
-        int doas = tok_eq(base, base_len, "doas");
-        if (doas || tok_eq(base, base_len, "sudo")) {
-            const char *cmd = sudo_skip_flags(p, doas);
-            const char *look = cmd;
-            /* "sudo tee ..." writes as root through what looks like an
-             * ordinary pipe target. */
-            if (next_token(&look, &tok_start, &tok_len) && tok_eq(tok_start, tok_len, "tee"))
-                return CMD_CRITICAL;
-            /* An interpreter's name counts as an option's value too. */
-            while (p < cmd && next_token(&p, &tok_start, &tok_len) && tok_start < cmd) {
-                base = strip_path(tok_start, tok_len, &base_len);
-                if (is_critical_pipe_interpreter(base, base_len)) return CMD_CRITICAL;
-            }
-            p = cmd;
-        }
-        if (!next_token(&p, &tok_start, &tok_len)) return CMD_READ;
-        while (tok_is_flag_or_assignment(tok_start, tok_len)) {
-            if (!next_token(&p, &tok_start, &tok_len)) return CMD_READ;
-        }
-        base = strip_path(tok_start, tok_len, &base_len);
-        if (is_critical_pipe_interpreter(base, base_len))
-            return CMD_CRITICAL;
-    }
-
-    return CMD_READ;
 }
 
 /* ----- Command-line wrappers: sh -c, eval, watch, xargs, parallel -----
