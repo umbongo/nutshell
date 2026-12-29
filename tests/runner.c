@@ -784,6 +784,9 @@ int test_secret_reads_windows(void);
 int test_secret_reads_not_flagged(void);
 int test_secret_sent_to_another_host(void);
 int test_curl_login_credential_is_unknown(void);
+/* test_cmd_classify_floors.c */
+int test_cmd_classify_read_keeps_the_floors(void);
+int test_cmd_classify_device_read_keeps_the_floors(void);
 int test_secret_tables_are_well_formed(void);
 int test_negatives_not_sensitive(void);
 int test_db_cli_read_only_forms_stay_read(void);
@@ -7246,6 +7249,8 @@ int main(void) {
     failed += test_secret_reads_not_flagged();
     failed += test_secret_sent_to_another_host();
     failed += test_curl_login_credential_is_unknown();
+    failed += test_cmd_classify_read_keeps_the_floors();
+    failed += test_cmd_classify_device_read_keeps_the_floors();
     failed += test_secret_tables_are_well_formed();
     failed += test_negatives_not_sensitive();
     failed += test_db_cli_read_only_forms_stay_read();

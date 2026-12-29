@@ -304,6 +304,32 @@ int find_primary_is_allowed(const char *tok, size_t len, int *takes_value)
     return 0;
 }
 
+/* The start of the command after sudo, su or doas: p is just past that word. */
+const char *sudo_skip_flags(const char *p)
+{
+    while (*p == ' ' || *p == '\t') p++;
+    while (*p == '-') {
+        /* A flag; it keeps the next word as its value only when it is
+         * one of sudo's flags that takes one ("-u root"), not "-E", "-H"
+         * or "--", which the command follows directly. */
+        const char *fs = p;
+        while (*p && *p != ' ' && *p != '\t') p++;
+        size_t fl = (size_t)(p - fs);
+        int takes = (fl == 2 && strchr("ughpCDRTUrt", fs[1]) != NULL) ||
+                    (fl > 2 && fs[1] == '-' && memchr(fs, '=', fl) == NULL &&
+                     (tok_eq(fs, fl, "--user") || tok_eq(fs, fl, "--group") ||
+                      tok_eq(fs, fl, "--host") || tok_eq(fs, fl, "--prompt") ||
+                      tok_eq(fs, fl, "--chdir") || tok_eq(fs, fl, "--close-from")));
+        while (*p == ' ' || *p == '\t') p++;
+        if (takes) {
+            while (*p && *p != ' ' && *p != '\t') p++;
+            while (*p == ' ' || *p == '\t') p++;
+        }
+        if (fl == 2 && fs[1] == '-') break;       /* "--" ends sudo's flags */
+    }
+    return p;
+}
+
 /* ----- Wrappers: env/nice/nohup/timeout/command/exec (and cheaply
  * time/stdbuf/ionice/setsid) peel their own options/arguments and hand the
  * rest to classify_linux_segment() recursively. ----- */

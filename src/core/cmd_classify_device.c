@@ -745,6 +745,17 @@ CmdSafetyLevel classify_mikrotik_segment(const char *seg, size_t seg_len,
     if (seg_len == 0)
         return CMD_READ;
 
+    /* No RouterOS line starts with one of these: a Linux shell runs it, and
+     * a read verb further on ("sudo cat info") says nothing about it. */
+    static const char *const shell_words[] = {
+        "sudo", "su", "doas", "env", "exec", "command", "nohup", "nice", "ionice",
+        "timeout", "setsid", "stdbuf", "time", NULL
+    };
+    const char *first = seg, *ts = NULL;
+    size_t tl = 0;
+    int shell_line = next_token(&first, &ts, &tl) &&
+                     (tok_in_list(ts, tl, shell_words) || assign_name_len(ts, tl) > 0);
+
     for (int i = 0; critical_verbs[i]; i++) {
         if (seg_has_token_ci(seg, seg_len, critical_verbs[i])) {
             if (reason_buf && reason_buf_size > 0)
@@ -781,7 +792,7 @@ CmdSafetyLevel classify_mikrotik_segment(const char *seg, size_t seg_len,
         return CMD_WRITE;
     }
 
-    for (int i = 0; read_verbs[i]; i++) {
+    for (int i = 0; read_verbs[i] && !shell_line; i++) {
         if (seg_has_token_ci(seg, seg_len, read_verbs[i]))
             return CMD_READ;
     }
@@ -1078,9 +1089,11 @@ static int filter_word_writes(CmdPlatform platform, const char *w, size_t wl)
 }
 
 /* An output redirect ("show run > bootflash:x", "show run >> flash:y") is
- * a write only on a CLI that has shell-style redirection (NX-OS), only in
- * the command before the first display-filter "|" (after it, '>' is part
- * of a filter pattern: "| include *>i"), and only when a real target word
+ * a write only on a CLI that has shell-style redirection (NX-OS), and only
+ * when it is not part of a filter pattern: after the first display-filter
+ * "|" a '>' inside a word belongs to the pattern ("| include *>i"), one that
+ * starts a word does not ("| include x > bootflash:y"). VyOS is bash, which
+ * has no such patterns. It is a write only when a real target word
  * follows the '>' -- a trailing '>' is a display artifact. Built on
  * quote_step() directly rather than reusing scan_redirects(), which treats
  * any '>' as a write -- correct for a real shell, wrong here. */
@@ -1097,13 +1110,16 @@ static CmdSafetyLevel scan_device_redirect_mode(const char *seg, size_t seg_len,
     if (platform != CMD_PLATFORM_CISCO_NXOS && platform != CMD_PLATFORM_VYOS &&
         platform != CMD_PLATFORM_HP_COMWARE)
         return CMD_READ;
+    int in_filter = 0;
     quote_scan_init(&qs, mode);
 
     while (p < end) {
         const char *here = p;
         if (!quote_step(&qs, &p, end)) continue;
-        if (*here == '|') break;                    /* display filter from here */
+        if (*here == '|') in_filter = 1;            /* display filter from here */
         if (*here != '>') continue;
+        if (in_filter && platform != CMD_PLATFORM_VYOS && here[-1] != ' ' && here[-1] != '\t')
+            continue;                               /* part of the pattern */
 
         const char *r = here + 1;
         if (r < end && *r == '>') r++;             /* ">>" append */

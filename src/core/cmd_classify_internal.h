@@ -99,6 +99,7 @@ int curl_value_is_devnull_or_dash(const char *v, size_t vlen);
 int curl_method_is_safe(const char *v, size_t vlen);
 int curl_header_is_login(const char *v);
 int find_primary_is_allowed(const char *tok, size_t len, int *takes_value);
+const char *sudo_skip_flags(const char *p);
 int is_wrapper_cmd(const char *tok, size_t len);
 int env_var_is_benign(const char *name, size_t len);
 size_t assign_name_len(const char *ts, size_t tl);

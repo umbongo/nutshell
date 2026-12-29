@@ -156,8 +156,10 @@ static int crontab_class(const char *args)
 static _Thread_local const char *as_floor_seg = NULL;
 static _Thread_local size_t as_floor_len = 0;
 
-static CmdSafetyLevel classify_linux_segment_raw(const char *seg, size_t seg_len,
-                                                  char *reason_buf, size_t reason_buf_size)
+/* The rules, command by command. A return here may forget a redirect or sudo:
+ * classify_linux_segment_raw() holds their floors for every one of them. */
+static CmdSafetyLevel classify_linux_segment_rules(const char *seg, size_t seg_len,
+                                                   char *reason_buf, size_t reason_buf_size)
 {
     const char *p = seg;
     const char *seg_end = seg + seg_len;
@@ -177,26 +179,7 @@ static CmdSafetyLevel classify_linux_segment_raw(const char *seg, size_t seg_len
     if (tok_eq(base1, base1_len, "sudo") || tok_eq(base1, base1_len, "su")
         || tok_eq(base1, base1_len, "doas")) {
         has_sudo = 1;
-        while (*p == ' ' || *p == '\t') p++;
-        while (*p == '-') {
-            /* A flag; it keeps the next word as its value only when it is
-             * one of sudo's flags that takes one ("-u root"), not "-E", "-H"
-             * or "--", which the command follows directly. */
-            const char *fs = p;
-            while (*p && *p != ' ' && *p != '\t') p++;
-            size_t fl = (size_t)(p - fs);
-            int takes = (fl == 2 && strchr("ughpCDRTUrt", fs[1]) != NULL) ||
-                        (fl > 2 && fs[1] == '-' && memchr(fs, '=', fl) == NULL &&
-                         (tok_eq(fs, fl, "--user") || tok_eq(fs, fl, "--group") ||
-                          tok_eq(fs, fl, "--host") || tok_eq(fs, fl, "--prompt") ||
-                          tok_eq(fs, fl, "--chdir") || tok_eq(fs, fl, "--close-from")));
-            while (*p == ' ' || *p == '\t') p++;
-            if (takes) {
-                while (*p && *p != ' ' && *p != '\t') p++;
-                while (*p == ' ' || *p == '\t') p++;
-            }
-            if (fl == 2 && fs[1] == '-') break;       /* "--" ends sudo's flags */
-        }
+        p = sudo_skip_flags(p);
         if (!next_token(&p, &tok1_start, &tok1_len)) {
             CmdSafetyLevel level = CMD_WRITE;
             if (reason_buf && reason_buf_size > 0)
@@ -1343,7 +1326,7 @@ static CmdSafetyLevel classify_linux_segment_raw(const char *seg, size_t seg_len
              * / 17 corner case) -- narrow SAFE override, doesn't touch any
              * other ufw form */
             if (tok_eq(tok2_start, tok2_len, "status"))
-                return CMD_READ;
+                return redir;
         }
         return CMD_WRITE;
     }
@@ -1688,4 +1671,26 @@ static CmdSafetyLevel classify_linux_segment_raw(const char *seg, size_t seg_len
         }
         return level > redir ? level : redir;
     }
+}
+
+/* One segment, its first word as written. What its rules decided is never
+ * below an output redirect, nor below WRITE behind sudo, su or doas. */
+static CmdSafetyLevel classify_linux_segment_raw(const char *seg, size_t seg_len,
+                                                  char *reason_buf, size_t reason_buf_size)
+{
+    CmdSafetyLevel level = classify_linux_segment_rules(seg, seg_len, reason_buf, reason_buf_size);
+    if (level >= CMD_WRITE) return level;
+    const char *p = seg, *ts;
+    size_t tl, bl;
+    if (next_token(&p, &ts, &tl)) {
+        const char *base = strip_path(ts, tl, &bl);
+        if (tok_eq(base, bl, "sudo") || tok_eq(base, bl, "su") || tok_eq(base, bl, "doas")) {
+            p = sudo_skip_flags(p);
+            if (reason_buf && reason_buf_size > 0 && next_token(&p, &ts, &tl))
+                snprintf(reason_buf, reason_buf_size, "sudo escalation of %.*s", (int)tl, ts);
+            return CMD_WRITE;
+        }
+    }
+    CmdSafetyLevel redir = scan_redirects(seg, seg_len);
+    return level > redir ? level : redir;
 }

@@ -4051,10 +4051,11 @@ int test_cmd_classify_device_floor_redirect_vyos_comware(void) {
     if (check_device_floor_min(cases, sizeof cases / sizeof cases[0]))
         _tf_local_fail = 1;
 
-    /* Ordinary display and BGP filters are unaffected: '>' after the first
-     * '|' is part of the pattern, not a redirect, on these two either. */
-    ASSERT_EQ((int)cmd_classify("show configuration | match >x", CMD_PLATFORM_VYOS),
+    /* A quoted '>' is a pattern on VyOS; bare, bash redirects it even after a
+     * '|'. On Comware a '>' inside a word of the filter is the pattern. */
+    ASSERT_EQ((int)cmd_classify("show configuration | match '>x'", CMD_PLATFORM_VYOS),
               (int)cmd_classify("show configuration", CMD_PLATFORM_VYOS));
+    ASSERT_EQ((int)cmd_classify("show configuration | match >x", CMD_PLATFORM_VYOS), CMD_WRITE);
     ASSERT_EQ((int)cmd_classify("display ip bgp | i *>i", CMD_PLATFORM_HP_COMWARE),
               (int)cmd_classify("display ip bgp", CMD_PLATFORM_HP_COMWARE));
     TEST_END();
