@@ -234,6 +234,40 @@ static CmdSafetyLevel hook_level(const char *value)
     return level > CMD_WRITE ? level : CMD_WRITE;
 }
 
+/* A word that the shell makes may be an option or a subcommand that nobody can
+ * see in the line. MADE_LIST: from text that stands there ("{-Z,}", "-{Db,i}",
+ * "${x:--Z}") with an option in it, or, with `any`, whatever it says; MADE_VAR:
+ * from a variable alone ("$x"), which without quotes may be several words. */
+typedef enum { MADE_NOT, MADE_LIST, MADE_VAR } WordMade;
+
+static WordMade word_made(const char *rs, const char *re, int any)
+{
+    const char *p = rs;
+    while (p < re && (*p == '"' || *p == '-')) p++;
+    if (p >= re || !tok_has_active_expansion(rs, (size_t)(re - rs))) return MADE_NOT;
+    int dash = memchr(rs, '-', (size_t)(re - rs)) != NULL;
+    if (*p == '{') return any || dash ? MADE_LIST : MADE_NOT;
+    if (*p != '$') return MADE_NOT;
+    if (p + 1 < re && p[1] == '{') {
+        const char *q = p + 2;
+        q += var_name_len(q, re);
+        if (q < re && *q != '}' && strchr(":-=+", *q)) {            /* "${x:-text}" */
+            q += *q == ':';
+            q += strspn(q, "-=+") > 0;
+            while (q < re && strchr("'\"\\", *q)) q++;
+            return any || (q < re && (*q == '-' || *q == '$')) ? MADE_LIST : MADE_NOT;
+        }
+    }
+    return MADE_VAR;
+}
+
+/* 1 when an option of the row's command changes something or runs a program.
+ * kubectl and pip have some that only write a log. */
+static int options_act(const OptionRule *r)
+{
+    return r->writes && !names_have(r->writes, "--log-file", 10, 0, NULL);
+}
+
 /* "{--server=x,-A}" makes options: 1 when the rule knows each of them. */
 static int brace_options_known(const OptionRule *r, const char *w)
 {
@@ -262,6 +296,11 @@ static CmdSafetyLevel options_level(const OptionRule *r, const char *p, const ch
             (*rs == '{' && !brace_options_known(r, w))) {
             if (level < CMD_SENSITIVE) level = CMD_SENSITIVE;
             continue;
+        }
+        if (*rs != '{' && *rs != '-') {
+            WordMade made = word_made(rs, re, 0);
+            if ((made == MADE_LIST || (made == MADE_VAR && options_act(r))) && level < CMD_SENSITIVE)
+                level = CMD_SENSITIVE;
         }
         if (sens_caret_ruleset && w[0] == '-' && strpbrk(w, "^%")) {    /* cmd: "--pi^pe" */
             char plain[sizeof w];
@@ -327,6 +366,7 @@ static CmdSafetyLevel terraform_level(const char *p, const char *end)
     CmdSafetyLevel level = CMD_READ;
     while (next_shell_word(&p, end, w, sizeof w, &trunc, &rs, &re)) {
         const char *o = w[0] == '-' && w[1] == '-' ? w + 1 : w;
+        if (word_made(rs, re, 0) == MADE_LIST) level = CMD_SENSITIVE;
         if (o[0] == '-' && o[1] && !names_have(known, o, strcspn(o, "="), 0, NULL)) level = CMD_SENSITIVE;
     }
     return level;
@@ -338,7 +378,9 @@ static CmdSafetyLevel iptables_level(const char *p, const char *end)
     char w[128];
     const char *rs, *re;
     int trunc = 0;
+    CmdSafetyLevel level = CMD_READ;
     while (next_shell_word(&p, end, w, sizeof w, &trunc, &rs, &re)) {
+        if (*rs != '-' && word_made(rs, re, 0) != MADE_NOT) level = CMD_SENSITIVE;
         if (w[0] != '-' || !w[1]) continue;
         if (w[1] == '-') {
             if (names_have("--numeric --verbose --exact --line-numbers --list --list-rules --wait --ipv4 --ipv6",
@@ -356,7 +398,7 @@ static CmdSafetyLevel iptables_level(const char *p, const char *end)
             (void)next_shell_word(&p, end, w, sizeof w, &trunc, &rs, &re);
         else if (w[1 + ok]) return CMD_WRITE;
     }
-    return CMD_READ;
+    return level;
 }
 
 /* nft joins its arguments to one script: "nft list ruleset ';' flush ruleset". */
@@ -383,6 +425,10 @@ static CmdSafetyLevel ifconfig_level(const char *p, const char *end)
             continue;
         if (tok_eq(rs, (size_t)(re - rs), "down")) return CMD_CRITICAL;
         operands++;
+        if (word_made(rs, re, 1) == MADE_LIST || (*rs == '$' && word_made(rs, re, 1) == MADE_VAR)) {
+            if (level < CMD_SENSITIVE) level = CMD_SENSITIVE;                  /* "$x" may be "eth0 down" */
+            if (operands == 1) continue;
+        }
         if (operands == 1 && w[0] != '-') continue;
         if (operands == 2 && (strcmp(w, "inet") == 0 || strcmp(w, "inet6") == 0)) continue;
         level = CMD_WRITE;
@@ -466,19 +512,21 @@ static CmdSafetyLevel curl_scheme_level(const char *p, const char *end)
 }
 
 /* lsof -Db, -Dr and -Du write its device cache file. */
-static int lsof_writes(const char *p, const char *end)
+static CmdSafetyLevel lsof_level(const char *p, const char *end)
 {
     char w[128];
     const char *rs, *re;
     int trunc = 0;
+    CmdSafetyLevel level = CMD_READ;
     while (next_shell_word(&p, end, w, sizeof w, &trunc, &rs, &re)) {
+        if (word_made(rs, re, 0) == MADE_LIST) level = CMD_SENSITIVE;
         if (w[0] != '-') continue;
         size_t d = 1 + strspn(w + 1, "abCEGhHlMnNOPRtUvVX");     /* "-nPDb": letters without a value */
         if (w[d] != 'D') continue;
-        if (!w[++d] && !next_shell_word(&p, end, w + d, sizeof w - d, &trunc, &rs, &re)) return 0;
-        if (w[d] && strchr("bru", w[d])) return 1;
+        if (!w[++d] && !next_shell_word(&p, end, w + d, sizeof w - d, &trunc, &rs, &re)) return level;
+        if (w[d] && strchr("bru", w[d])) return CMD_WRITE;
     }
-    return 0;
+    return level;
 }
 
 /* A dry run of a package manager: "apt-get purge -s nginx" reports what it
@@ -537,6 +585,7 @@ CmdSafetyLevel read_form_level(const char *cmd, size_t cl, const char *p, const 
     if (tok_eq(cmd, cl, "ifconfig")) {
         level = ifconfig_level(p, end);
         return form_says(level, level == CMD_CRITICAL ? "ifconfig down: drops the interface"
+                              : level == CMD_SENSITIVE ? "ifconfig: the shell makes its arguments"
                                                       : "ifconfig: sets something on the interface", why, cap);
     }
     if (tok_eq(cmd, cl, "timedatectl")) {
@@ -549,10 +598,16 @@ CmdSafetyLevel read_form_level(const char *cmd, size_t cl, const char *p, const 
         return form_says(level, level == CMD_WRITE ? "curl: a URL scheme that sends to any service"
                                                    : "curl: a URL scheme outside the known-safe set", why, cap);
     }
-    if (tok_eq(cmd, cl, "iptables"))
-        return form_says(iptables_level(p, end), "iptables: changes counters or rules", why, cap);
-    if (tok_eq(cmd, cl, "lsof"))
-        return form_says(lsof_writes(p, end) ? CMD_WRITE : CMD_READ, "lsof -D: writes its cache file", why, cap);
+    if (tok_eq(cmd, cl, "iptables")) {
+        level = iptables_level(p, end);
+        return form_says(level, level == CMD_WRITE ? "iptables: changes counters or rules"
+                                                   : "iptables: the shell makes its arguments", why, cap);
+    }
+    if (tok_eq(cmd, cl, "lsof")) {
+        level = lsof_level(p, end);
+        return form_says(level, level == CMD_WRITE ? "lsof -D: writes its cache file"
+                                                   : "lsof: the shell makes its options", why, cap);
+    }
     if (tok_eq(cmd, cl, "terraform")) level = terraform_level(p, end);
     if (tok_eq(cmd, cl, "nft") && nft_goes_on(p, end))
         return form_says(CMD_WRITE, "nft: more than one command", why, cap);

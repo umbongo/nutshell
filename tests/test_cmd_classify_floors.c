@@ -122,7 +122,18 @@ static int sweep_options(const char *x, CmdPlatform p)
     for (int i = 0; no_writing_option[i]; i++) listed |= is_tool(x, no_writing_option[i]);
     if (!listed) bad += still_reads(x, "--no-such-option", p) + still_reads(x, "--no-such-option=/etc/x", p);
     for (size_t i = 0; i < sizeof writing_options / sizeof writing_options[0]; i++)
-        if (is_tool(x, writing_options[i].tool)) bad += still_reads(x, writing_options[i].option, p);
+        if (is_tool(x, writing_options[i].tool)) {
+            bad += still_reads(x, writing_options[i].option, p);
+            /* the same, made by the shell */
+            char made[128];
+            const char *o = writing_options[i].option;
+            int first = (int)strcspn(o, " ");
+            if (o[0] == ';') continue;
+            snprintf(made, sizeof made, "{%.*s,}%s", first, o, o + first);
+            bad += still_reads(x, made, p);
+            snprintf(made, sizeof made, "${x:-%.*s}%s", first, o, o + first);
+            bad += still_reads(x, made, p);
+        }
     return bad;
 }
 

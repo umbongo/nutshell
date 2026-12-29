@@ -176,3 +176,29 @@ int test_cmd_classify_review_cmd_exe_quoting(void) {
     ASSERT_EQ((int)cmd_classify("echo ' & format c: & '", LIN), (int)CMD_READ);
     TEST_END();
 }
+
+/* An option or a subcommand that the shell makes from a brace list, a default
+ * value or a variable is not in the line to be read. */
+int test_cmd_classify_review_made_words(void) {
+    TEST_BEGIN();
+    static const char *const asks[] = {
+        "ifconfig {eth0,down}", "ifconfig {eth0,up}", "ifconfig $x", "ifconfig ${x}", "ifconfig ${x:-eth0 down}",
+        "rpm -qa $P reboot", "rpm -qa ${x:---pipe} reboot", "rpm -qa \"$P\" reboot", "rpm -qa $x",
+        "iptables -L {-Z,}", "iptables -L $x", "iptables -L -n ${x:--Z}", "lsof {-Db,}", "lsof -{Db,i}",
+        "lsof ${x:--Db}", "terraform show {-state-out=x,}", "nft list ruleset $x", "firewall-cmd --state $x",
+        "pacman -Q $x", "dpkg -l $x", "systemctl status ${x:--Hevil}", "docker ps ${x--Hevil}",
+        "kubectl get pods ${x:=--profile-output=/etc/x}", "helm list {--post-renderer,reboot}",
+    };
+    static const char *const reads[] = {
+        "cat $f", "ls $dir", "tail -5 $f", "head -n $n $f", "ls {a,b}", "cat {a,b}.txt", "du -sh $dir", "wc -l \"$f\"",
+        "grep x $f", "ping -c 1 $host", "ip addr show $dev", "ps -p $pid", "ifconfig eth0", "ifconfig \"$dev\"",
+        "ifconfig $HOSTNAME", "lsof -p $pid", "lsof -i :$port", "lsof $f", "docker logs $c", "docker logs ${c:-web}",
+        "docker ps --filter name=$n", "systemctl status $svc", "systemctl status {nginx,ssh}",
+        "kubectl get pods -n $ns", "kubectl get pods -n ${ns:-default}", "kubectl logs $p", "kubectl get {pods,svc}",
+        "kubectl get pod $p -o yaml", "helm status $r", "rpm -q bash-{a,b}", "rpm -qi bash", "iptables -L INPUT",
+        "pip show $p", "apt show $p", "dnf info $p", "terraform show $f",
+    };
+    ATLEAST(asks, CMD_SENSITIVE);
+    EXACTLY(reads, CMD_READ);
+    TEST_END();
+}
