@@ -651,6 +651,56 @@ int test_secret_file_loaded_into_a_variable(void) {
     TEST_END();
 }
 
+/* Names, sizes, public keys and templates: nothing secret is shown, so there is
+ * no label and the level is READ. Only these exact forms: anything else on the
+ * line keeps what it had. */
+int test_secret_names_and_public_files_are_plain_reads(void) {
+    TEST_BEGIN();
+    static const char *const plain[] = {
+        "ls ~/.ssh", "ls -la ~/.ssh", "ls -l ~/.ssh/", "ls -1 ~/.aws ~/.ssh", "ls -l .env", "ls /root/.ssh",
+        "stat ~/.ssh/id_rsa", "stat .env", "cat ~/.ssh/id_rsa.pub", "cat ~/.ssh/id_ed25519.pub",
+        "cat id_rsa.pub", "cat /home/me/.ssh/id_rsa.pub", "cat ~/.ssh/known_hosts",
+        "cat .env.example", "cat .env.sample", "cat app/.env.template", "cat .env.example .env.sample",
+        "wc -c .env", "wc -c app/.env", "  cat   ~/.ssh/known_hosts  ",
+    };
+    for (size_t i = 0; i < sizeof plain / sizeof plain[0]; i++) {
+        ASSERT_TRUE(is(L, plain[i], CMD_READ, "-"));
+        ASSERT_TRUE(is(U, plain[i], CMD_READ, "-"));
+    }
+    static const char *const kept[] = {
+        /* another secret, or another command, on the line */
+        "cat ~/.ssh/id_rsa.pub ~/.ssh/id_rsa", "cat .env.example .env", "cat .env.example; cat .env",
+        "ls ~/.ssh && cat ~/.ssh/id_rsa", "ls ~/.ssh | xargs cat", "cat < .env .env.example",
+        "cat ~/.ssh/known_hosts\ncat .env", "ls -la ~/.ssh; ls",
+        /* globs, braces, substitutions, variables, quoting */
+        "cat ~/.ssh/*", "cat ~/.ssh/id_rsa*", "cat ~/.ssh/*.pub", "cat ~/.ssh/id_rsa{,.pub}",
+        "cat ~/.ssh/id_rsa.pu?", "cat .env.exampl[e]", "cat .env{,.example}", "ls ~/.ssh/*",
+        "cat ~/.ssh/$F.pub", "cat ~/.ssh/id_rsa\\ .pub", "cat \"$HOME/.ssh/id_rsa.pub\"",
+        "ls $(cat ~/.ssh/id_rsa)", "stat `cat .env`", "ls ~/.ssh/@(id_rsa).pub", "cat '~/.ssh/id_rsa.pub'",
+        /* options that are not read */
+        "ls --color ~/.ssh", "ls -Z ~/.ssh", "stat -c %n ~/.ssh/id_rsa", "cat -A ~/.ssh/id_rsa.pub",
+        "wc .env", "wc -l .env", "wc -m .env", "wc -c --files0-from=.env", "wc --files0-from=.env -c",
+        "wc -cL .env", "wc -c ~/.ssh/id_rsa",
+        /* a path that leaves the folder, or a name that only looks right */
+        "cat ~/.ssh/id_rsa.pub/../id_rsa", "cat ~/.ssh/x/../id_rsa.pub", "cat /run/secrets/.env.example",
+        "cat /run/secrets/x.pub", "cat ~/.ssh/config", "cat ~/.ssh/known_hosts2", "cat ~/.ssh/authorized_keys",
+        "cat ~/.ssh/known_hosts/id_rsa", "cat .env.local", "cat .env.example.local", "cat ~/.ssh/.pub",
+        "cat .env.example/.env", "head ~/.ssh/id_rsa.pub", "cp ~/.ssh/id_rsa.pub /tmp/",
+        "cat README.md ~/.ssh/config", "ls -R ~/.ssh", "ls ~/.ssh -l", "cat .env/.env.example", "wc -c .env -l",
+    };
+    for (size_t i = 0; i < sizeof kept / sizeof kept[0]; i++) {
+        ASSERT_TRUE((cmd_classify_mask(kept[i], L) & CMD_MASK_SECRETS) != 0);
+        ASSERT_TRUE((cmd_classify_mask(kept[i], U) & CMD_MASK_SECRETS) != 0);
+        ASSERT_TRUE(cmd_classify(kept[i], L) >= CMD_SENSITIVE);
+    }
+    /* a share still asks, whatever is listed on it */
+    ASSERT_TRUE((cmd_classify_mask("ls //evil/share/.ssh", U) & CMD_MASK_ASKS) != 0);
+    ASSERT_TRUE((cmd_classify_mask("cat //evil/.ssh/id_rsa.pub", U) & CMD_MASK_ASKS) != 0);
+    /* sudo keeps its own floor */
+    ASSERT_TRUE(cmd_classify("sudo ls /root/.ssh", L) >= CMD_WRITE);
+    TEST_END();
+}
+
 int test_secret_tables_are_well_formed(void) {
     TEST_BEGIN();
     /* the first words that gate the tables are found with and without case */

@@ -4455,14 +4455,14 @@ static int sens_not(const char *cmd, CmdPlatform plat)
 int test_secrets_paths(void) {
     TEST_BEGIN();
     static const char *const cmds[] = {
-        "cat ~/.ssh/id_rsa", "ls ~/.ssh", "cat .ssh/config", "cat id_ed25519",
+        "cat ~/.ssh/id_rsa", "find ~/.ssh", "cat .ssh/config", "cat id_ed25519",
         "cat server.pem", "cat tls.key", "cat ~/.netrc", "cat ~/.pgpass",
         "cat ~/.git-credentials", "cat ~/.aws/credentials", "cat ~/.kube/config",
         "cat /etc/shadow", "cat /etc/sudoers", "cat .env", "cat .env.production",
-        "cat ~/.ssh/id_ed25519.pub", "cp ~/.ssh/id_rsa /tmp",
+        "tail ~/.ssh/id_ed25519.pub", "cp ~/.ssh/id_rsa /tmp",
         "ssh -i ~/.ssh/id_ed25519 host", "cat < ~/.netrc",
         "type %USERPROFILE%\\.ssh\\id_rsa",
-        "cat $HOME/.ssh/id_rsa", "cat ${HOME}/.ssh/id_rsa", "ls -la ~/.ssh/",
+        "cat $HOME/.ssh/id_rsa", "cat ${HOME}/.ssh/id_rsa", "ls -la ~/.ssh/*",
         "tar czf x.tgz ~/.ssh", "dd if=~/.ssh/id_rsa", "scp host:~/.ssh/id_rsa .",
         "cat --file=~/.netrc", "cat C:\\Users\\x\\.ssh\\id_rsa",
         NULL

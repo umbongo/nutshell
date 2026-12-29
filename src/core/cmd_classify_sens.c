@@ -876,3 +876,90 @@ int sens_text_names_file(const char *seg, size_t n)
     sens_files_only = 0;
     return ph != NULL;
 }
+
+/* ----- Names, sizes and public files -----
+ * The path rules go by a name, not by what the command does with it, so "ls
+ * ~/.ssh" and "cat ~/.ssh/id_rsa.pub" were marked. The few exact forms below show
+ * nothing secret and lose the mark. The line is read as a whole and must be
+ * nothing but one of them: plain words, one command, no quote, variable, glob,
+ * brace, redirection or line break, no "..", and no option but those named. All
+ * else keeps its rating, a harmless line that is written differently included. */
+
+/* The word that starts at *p, and *p moved past it and the blanks after it. */
+static const char *harmless_word(const char **p, size_t *n)
+{
+    const char *w = *p;
+    *n = strcspn(w, " \t");
+    *p = w + *n + strspn(w + *n, " \t");
+    return w;
+}
+
+/* Only letters, digits, "/", ".", "_", "-", blanks, and "~" at the start of a
+ * word; no ".." component and no "//", which can name a network share. */
+static int harmless_text(const char *s)
+{
+    for (size_t i = 0; s[i]; i++) {
+        const char prev = i ? s[i - 1] : ' ';
+        const int starts = prev == ' ' || prev == '\t' || prev == '/';
+        if (isalnum((unsigned char)s[i]) || strchr("_- \t", s[i])) continue;
+        if (s[i] == '~' && (prev == ' ' || prev == '\t')) continue;
+        if (s[i] == '/' && prev != '/') continue;
+        if (s[i] == '.' && !(starts && s[i + 1] == '.')) continue;
+        return 0;
+    }
+    return 1;
+}
+
+/* A public key, known_hosts or a template of a .env file, in a folder that the
+ * path rules say nothing about (".ssh" itself aside). */
+static int harmless_public_file(const char *w, size_t n)
+{
+    static const char *const templates[] = { ".env.example", ".env.sample", ".env.template", NULL };
+    size_t dir = n;
+    while (dir > 0 && w[dir - 1] != '/') dir--;
+    const char *name = w + dir;
+    const size_t nl = n - dir;
+    const int pub = nl > 4 && memcmp(name + nl - 4, ".pub", 4) == 0 && isalnum((unsigned char)name[0]);
+    if (!sens_text_phrase(w, dir))
+        return tok_in_list(name, nl, templates) || (pub && tok_prefix(name, nl, "id_"));
+    if (dir < 5 || memcmp(w + dir - 5, ".ssh/", 5) != 0 || (dir > 5 && w[dir - 6] != '/')) return 0;
+    return !sens_text_phrase(w, dir - 5) && (pub || tok_eq(name, nl, "known_hosts"));
+}
+
+/* ".env" itself, for its size. */
+static int harmless_sized_file(const char *w, size_t n)
+{
+    if (n < 4 || memcmp(w + n - 4, ".env", 4) != 0) return 0;
+    return n == 4 || (w[n - 5] == '/' && !sens_text_phrase(w, n - 4));
+}
+
+#define HARMLESS_FILES 16u     /* more names than this are not read */
+
+/* 1 when the whole line is one of the forms that show no secret. */
+int sens_line_harmless(const char *line)
+{
+    size_t n, files = 0;
+    /* marked for a path, and not because there was too much to read */
+    if (strcmp(sens_phrase, SENS_CRED) != 0 && strcmp(sens_phrase, SENS_HIST) != 0) return 0;
+    if (!harmless_text(line)) return 0;
+    const char *p = line + strspn(line, " \t");
+    const char *cmd = harmless_word(&p, &n);
+    const int ls = tok_eq(cmd, n, "ls"), st = tok_eq(cmd, n, "stat");
+    const int cat = tok_eq(cmd, n, "cat"), wc = tok_eq(cmd, n, "wc");
+    if (!ls && !st && !cat && !wc) return 0;
+    if (wc) {
+        const char *opt = harmless_word(&p, &n);
+        if (!tok_eq(opt, n, "-c")) return 0;
+    }
+    while (*p) {
+        const char *w = harmless_word(&p, &n);
+        if (w[0] == '-') {
+            if (!ls || files || n < 2 || strspn(w + 1, "1AFSadhlrt") < n - 1) return 0;
+            continue;
+        }
+        if (cat && !harmless_public_file(w, n)) return 0;
+        if (wc && !harmless_sized_file(w, n)) return 0;
+        if (++files > HARMLESS_FILES) return 0;
+    }
+    return files > 0;
+}

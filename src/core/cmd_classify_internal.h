@@ -197,6 +197,7 @@ void sens_scan_extglob(const char *s, size_t n);
 int sens_line_can_hand_on(const char *s, size_t n);
 void sens_scan_text(const char *seg, size_t n);
 int sens_text_names_file(const char *seg, size_t n);
+int sens_line_harmless(const char *line);
 
 /* ----- cmd_classify_sens_expand.c: what a shell makes of a word: ANSI-C text, braces, extglob, expansions ----- */
 

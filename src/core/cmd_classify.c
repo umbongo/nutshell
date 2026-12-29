@@ -486,6 +486,10 @@ static unsigned classify_mask_top(const char *command, CmdPlatform platform,
     sens_net_reset();
     sens_flow_reset();
     CmdSafetyLevel level = classify_core(command, platform, class_reason, class_cap, &mask);
+    /* Names, sizes and public files: what the path rules marked by its name. */
+    if (sens_phrase[0] && level <= CMD_SENSITIVE && !sens_net_any && !sens_net_unread && !sens_work_out &&
+        (platform == CMD_PLATFORM_LINUX || platform == CMD_PLATFORM_UNKNOWN) && sens_line_harmless(command))
+        sens_phrase[0] = '\0';
     const char *flow = sens_phrase[0] ? sens_flow_reason() : NULL;
     if (flow && level < CMD_WRITE) {
         level = CMD_WRITE;
