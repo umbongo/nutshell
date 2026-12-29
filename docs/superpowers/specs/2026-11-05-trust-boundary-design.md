@@ -1,5 +1,7 @@
 # PR: trust boundary — design
 
+*The command level called Unknown here is called Sensitive since v1.3.57. `CMD_MASK_SENSITIVE` is now `CMD_MASK_SECRETS`.*
+
 Date: 2026-11-05. Decisions 1-19: the maintainer's session, 2026-11-04/05;
 decisions 20-23 and *(round 1)*/*(round 2)* points: the accepted critiques
 (last sections); *(author)*: this spec's own, where the survey found a gap.

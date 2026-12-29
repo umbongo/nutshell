@@ -1,5 +1,7 @@
 # AI assistant batch: design
 
+*The command level called Unknown here is called Sensitive since v1.3.57.*
+
 **Date**: 2026-12-05
 **Status**: DRAFT, for the maintainer's approval
 **Scope**: one pull request clearing the AI assistant items on the notes' Open list

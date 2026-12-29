@@ -1,5 +1,7 @@
 # AI settings tool: design
 
+*The command level called Unknown here is called Sensitive since v1.3.57.*
+
 **Date**: 2026-12-05
 **Status**: Approved by the maintainer on 2026-12-05 (merge of PR #141).
 **Author**: claude-opus-5-5. Written unattended, then revised the same day with the

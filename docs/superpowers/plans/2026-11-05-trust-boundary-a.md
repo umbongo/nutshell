@@ -1,5 +1,7 @@
 # Trust Boundary A (Prompt and Classifier) Implementation Plan
 
+*The command level called Unknown here is called Sensitive since v1.3.57. `CMD_MASK_SENSITIVE` is now `CMD_MASK_SECRETS`.*
+
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
 **Goal:** Ship PR A, "trust boundary: prompt and classifier": terminal text, command output and tool output leave the system prompt and travel in delimited, escaped data blocks; the classifier gains a sensitive-read flag, the wrapper fixes and the IOS/crontab rules, pinned by a probe table.

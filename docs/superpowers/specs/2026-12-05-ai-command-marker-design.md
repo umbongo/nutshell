@@ -1,5 +1,7 @@
 # AI command marker: telling AI-sent command lines from typed ones
 
+*The command level called Unknown here is called Sensitive since v1.3.57.*
+
 **Date**: 2026-12-05
 **Status**: Approved by the maintainer on 2026-12-05 (merge of PR #142). The design decisions
 were made unattended by the designer (claude-opus-5-5) at the maintainer's request of
