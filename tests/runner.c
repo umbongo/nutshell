@@ -4288,7 +4288,7 @@ int test_body_after_cut_input_validates(void);
 int test_chat_card_header_noun(void);
 int test_chat_msg_set_tool_and_outcome(void);
 int test_chat_msg_apply_ceiling_skips_tool(void);
-int test_chat_msg_set_reason(void);
+int test_chat_msg_set_callout(void);
 int test_chat_msg_class_reason_popup_only(void);
 int test_continue_text_quoted_entry(void);
 
@@ -5338,6 +5338,12 @@ int test_ns_card_layout_no_overlap_inside_parent_192(void);
 int test_ns_card_layout_tiny_rect_no_crash(void);
 int test_approval_card_layout_zero_commands_hides_everything(void);
 int test_approval_card_layout_without_tick_boxes(void);
+int test_approval_card_layout_callout_line(void);
+int test_approval_card_layout_callout_even_rows(void);
+int test_approval_callout_rect_keeps_the_lead(void);
+int test_cmd_callout_words(void);
+int test_cmd_callout_lead_and_detail(void);
+int test_cmd_callout_on_every_row_state(void);
 int test_approval_card_layout_negative_commands_no_crash(void);
 int test_approval_card_layout_rows_no_overlap_inside_parent_96(void);
 int test_approval_card_layout_rows_no_overlap_inside_parent_192(void);
@@ -10347,7 +10353,7 @@ int main(void) {
     failed += test_chat_card_header_noun();
     failed += test_chat_msg_set_tool_and_outcome();
     failed += test_chat_msg_apply_ceiling_skips_tool();
-    failed += test_chat_msg_set_reason();
+    failed += test_chat_msg_set_callout();
     failed += test_chat_msg_class_reason_popup_only();
     failed += test_continue_text_quoted_entry();
 
@@ -11413,6 +11419,12 @@ int main(void) {
     failed += test_ns_card_layout_tiny_rect_no_crash();
     failed += test_approval_card_layout_zero_commands_hides_everything();
     failed += test_approval_card_layout_without_tick_boxes();
+    failed += test_approval_card_layout_callout_line();
+    failed += test_approval_card_layout_callout_even_rows();
+    failed += test_approval_callout_rect_keeps_the_lead();
+    failed += test_cmd_callout_words();
+    failed += test_cmd_callout_lead_and_detail();
+    failed += test_cmd_callout_on_every_row_state();
     failed += test_approval_card_layout_negative_commands_no_crash();
     failed += test_approval_card_layout_rows_no_overlap_inside_parent_96();
     failed += test_approval_card_layout_rows_no_overlap_inside_parent_192();

@@ -59,8 +59,7 @@ void cmd_run_row_from_entry(const ApprovalEntry *e, int batch_ending,
     out->quoted = e->quoted;
     out->tool = e->tool ? 1 : 0;
     utf8_cut_copy(out->why, sizeof(out->why), e->reason, 1);
-    utf8_cut_copy(out->reason, sizeof(out->reason),
-                  (e->safety_mask & CMD_MASK_SENSITIVE) ? e->reason : "", 0);
+    cmd_callout_text(e->safety_mask, e->reason, out->callout, sizeof(out->callout));
     memcpy(out->note, e->note, sizeof(out->note));
     out->note[sizeof(out->note) - 1] = '\0';
     out->run = CHAT_RUN_NONE;

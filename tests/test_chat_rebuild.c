@@ -1600,7 +1600,8 @@ int test_chat_rebuild_replayed_row_equals_live_row(void) {
             ASSERT_NOT_NULL(rv);
             ASSERT_STR_EQ(rv->u.cmd.command, lv->u.cmd.command);
             ASSERT_STR_EQ(rv->u.cmd.note, lv->u.cmd.note);
-            ASSERT_STR_EQ(rv->u.cmd.reason, lv->u.cmd.reason);
+            ASSERT_STR_EQ(lv->u.cmd.callout, "Exposes secrets: reads credentials");
+            ASSERT_STR_EQ(rv->u.cmd.callout, lv->u.cmd.callout);
             ASSERT_STR_EQ(rv->u.cmd.why, lv->u.cmd.why);
             ASSERT_EQ((int)rv->u.cmd.safety, (int)lv->u.cmd.safety);
             ASSERT_EQ(rv->u.cmd.quoted, lv->u.cmd.quoted);

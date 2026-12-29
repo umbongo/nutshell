@@ -53,7 +53,9 @@ static void reply_batch_append_row(AiChatData *d, const CmdBatch *batch, int qi)
     chat_msg_set_command(item, e->command, e->safety,
                          e->status == APPROVE_BLOCKED);
     chat_msg_set_quoted(item, e->quoted);
-    chat_msg_set_reason(item, (e->safety_mask & CMD_MASK_SENSITIVE) ? e->reason : "");
+    char callout[CMD_CALLOUT_MAX];
+    cmd_callout_text(e->safety_mask, e->reason, callout, sizeof(callout));
+    chat_msg_set_callout(item, callout);
     chat_msg_set_why(item, e->reason);
     chat_msg_set_batch(item, batch->id);
     chat_msg_set_note(item, e->note);
@@ -1344,7 +1346,7 @@ static LRESULT CALLBACK AiChatWndProc(HWND hwnd, UINT msg,
             /* IDC_CMD_DETAIL → open the details popup for one command row.
              * lParam is the ChatMsgItem id (the list view posts it rather
              * than opening the popup itself, like every other card action).
-             * The popup copies command, note, reason and safety before it runs its
+             * The popup copies command, note, reason, call-out and safety before it runs its
              * own modal loop, so nothing it shows points into msg_list --
              * a stream chunk or rebuild that fires while it is open can
              * free the items freely. */
@@ -1369,7 +1371,7 @@ static LRESULT CALLBACK AiChatWndProc(HWND hwnd, UINT msg,
                         }
                     }
                     cmd_detail_show(top ? top : hwnd, dcmd ? dcmd : "", dnote,
-                                    it->u.cmd.why,
+                                    it->u.cmd.why, it->u.cmd.callout,
                                     it->u.cmd.safety, it->u.cmd.tool,
                                     get_window_dpi(hwnd));
                     free(with_open);

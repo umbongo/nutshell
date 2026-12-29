@@ -49,7 +49,8 @@ typedef struct {
     char    *command;       /* UTF-8, for the clipboard */
     wchar_t *command_w;     /* UTF-16 with CRLF line ends, for the EDIT */
     wchar_t *note_w;        /* UTF-16, "" when there is no note */
-    wchar_t *why_w;         /* UTF-16 "Why: <class reason>", "" when there is none */
+    wchar_t *why_w;         /* UTF-16 "Why: <class reason>", or what the command
+                               exposes; "" when there is neither */
     int why_h;              /* height reserved under the note for it, or 0 */
     int tool;               /* 1 = a tool call's card: the note is its Details */
     int note_need_h;        /* height the note and "Why:" line want, uncapped
@@ -140,6 +141,9 @@ static UINT note_flags(const DetailData *d)
     return d->tool ? (f | DT_EDITCONTROL) : (f | DT_END_ELLIPSIS);
 }
 
+/* The same for the "Why:" text, measured and painted. */
+#define WHY_FLAGS ((UINT)(DT_WORDBREAK | DT_NOPREFIX))
+
 /* Measure the note, lay the window out and place the child controls. */
 static void detail_relayout(DetailData *d)
 {
@@ -169,18 +173,18 @@ static void detail_relayout(DetailData *d)
         ReleaseDC(d->hwnd, hdc);
     }
 
-    /* A "Why:" line under the note, in the caption font. It is the
-     * classifier's reason, not the assistant's, so it is a line of its
-     * own. The layout reserves its height inside the note rectangle. */
+    /* The "Why:" line, or what the command exposes, under the note in the
+     * caption font, wrapped. It is the classifier's reason, not the
+     * assistant's, so it stands on its own. The layout reserves its height inside the note rectangle. */
     d->why_h = 0;
     if (d->why_w && d->why_w[0]) {
         HDC whdc = GetDC(d->hwnd);
         if (whdc) {
             HGDIOBJ wold = SelectObject(whdc, d->f_caption ? d->f_caption
                                         : GetStockObject(DEFAULT_GUI_FONT));
-            TEXTMETRICW wtm;
-            GetTextMetricsW(whdc, &wtm);
-            d->why_h = wtm.tmHeight + ns_scale(SP_XS, d->dpi);
+            RECT wr = { 0, 0, note_w, 0 };
+            DrawTextW(whdc, d->why_w, -1, &wr, DT_CALCRECT | WHY_FLAGS);
+            d->why_h = wr.bottom - wr.top + ns_scale(SP_XS, d->dpi);
             SelectObject(whdc, wold);
             ReleaseDC(d->hwnd, whdc);
         }
@@ -239,17 +243,17 @@ static void detail_paint(DetailData *d, HDC hdc)
     int why_h = (d->why_h > 0 && note_rc.bottom - note_rc.top > d->why_h)
                     ? d->why_h : 0;
     RECT why_rc = note_rc;
-    why_rc.top = note_rc.bottom - why_h;
+    why_rc.top = note_rc.bottom - why_h + ns_scale(SP_XS, d->dpi);
     note_rc.bottom -= why_h;
     DrawTextW(hdc, note_text(d), -1, &note_rc,
               DT_LEFT | DT_TOP | note_flags(d));
     if (why_h > 0) {
         SelectObject(hdc, d->f_caption ? d->f_caption
                                        : GetStockObject(DEFAULT_GUI_FONT));
-        SetTextColor(hdc, theme_cr(tk->warning.base));
+        SetTextColor(hdc, theme_cr(theme_role_color(tk->warning.base,
+                                                    tk->bg_primary.base, tk->text_main)));
         DrawTextW(hdc, d->why_w, -1, &why_rc,
-                  DT_LEFT | DT_BOTTOM | DT_SINGLELINE | DT_END_ELLIPSIS |
-                  DT_NOPREFIX);
+                  DT_LEFT | DT_TOP | WHY_FLAGS);
     }
     SelectObject(hdc, old);
 
@@ -473,8 +477,8 @@ static LRESULT CALLBACK DetailProc(HWND hwnd, UINT msg, WPARAM wParam,
 /* ---- public API --------------------------------------------------------- */
 
 void cmd_detail_show(HWND owner, const char *command, const char *note,
-                     const char *reason, CmdSafetyLevel safety, int tool,
-                     int dpi)
+                     const char *reason, const char *callout,
+                     CmdSafetyLevel safety, int tool, int dpi)
 {
     if (!owner || !IsWindow(owner)) return;
     if (dpi <= 0) dpi = 96;
@@ -486,7 +490,11 @@ void cmd_detail_show(HWND owner, const char *command, const char *note,
     d.command = _strdup(command ? command : "");
     d.command_w = to_wide(command, 1);
     d.note_w = to_wide(note, 0);
-    if (reason && reason[0]) {
+    if (callout && callout[0]) {
+        char exposes[CMD_CALLOUT_DETAIL_MAX];
+        cmd_callout_detail(callout, exposes, sizeof(exposes));
+        d.why_w = to_wide(exposes, 0);
+    } else if (reason && reason[0]) {
         char why[CMD_CLASS_REASON_MAX + 8];
         snprintf(why, sizeof(why), "Why: %s", reason);
         d.why_w = to_wide(why, 0);
