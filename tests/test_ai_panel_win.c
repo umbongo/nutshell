@@ -35,9 +35,10 @@ void voice_on_panel_closed(void) { g_tap_panel_closed++; }
 const Settings *ui_current_settings(void) { return NULL; }
 void session_mark_user_active(void) {}
 void cmd_detail_show(HWND owner, const char *command, const char *note,
-                     const char *reason, CmdSafetyLevel safety, int tool, int dpi)
+                     const char *reason, const char *callout,
+                     CmdSafetyLevel safety, int tool, int dpi)
 {
-    (void)owner; (void)command; (void)note; (void)reason; (void)safety; (void)tool; (void)dpi;
+    (void)owner; (void)command; (void)note; (void)reason; (void)callout; (void)safety; (void)tool; (void)dpi;
 }
 
 /* ---- the rig ---- */
