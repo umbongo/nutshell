@@ -44,7 +44,7 @@ typedef struct { NsRect inset, header, body; } NsCardLayout;
  * toward `run_enabled`). The command text is always single-line — v1's two-line
  * wrapping (and the per-row Allow/Deny buttons that made it necessary) is
  * gone now that the card has a single Run N selected action. `callout` is
- * the second line of a row that exposes secrets (ApprovalCallout), zero-size
+ * the line or lines below the command of a row that exposes secrets (ApprovalCallout), zero-size
  * on every other row. */
 typedef struct {
     NsRect checkbox, text, copy, tag, callout;
@@ -55,11 +55,18 @@ typedef struct {
 /* A row's call-out line ("Exposes secrets: reads credentials"), measured by the
  * caller. `lead_w` is the pixel width of the words that must never be cut
  * ("Exposes secrets:"), 0 for a row without a call-out. `h` is the height it
- * adds to the row, one or two text lines; a row without a call-out may carry it too, so that the
+ * adds to the row, one to APPROVAL_CALLOUT_LINES text lines; a row without a call-out may carry it too, so that the
  * rows of a card that scrolls are all as tall as each other. */
 typedef struct {
     int lead_w, h;
 } ApprovalCallout;
+
+#define APPROVAL_CALLOUT_LINES 3
+
+/* The height a call-out adds to its row: the lines its wrapped text needs
+ * (`wrapped_h` pixels, measured at the width the row gives it), at least one and
+ * at most APPROVAL_CALLOUT_LINES, and the gap below them. */
+int approval_callout_height(int wrapped_h, int line_h, int gap);
 
 /* The whole approval card v2: a header row ("N commands · M held"), up to
  * APPROVAL_MAX_CMDS rows (rows beyond n_rows, or beyond the visible
@@ -156,7 +163,7 @@ void approval_card_layout(NsRect r, int n, const int *cmd_text_w,
  * settings card: Apply applies all of it, Don't apply none, spec 6.3) leaves
  * every row's checkbox zeroed, gives the text the room, and enables Run
  * whatever `checked` says. `callouts` (one per row, or NULL for none) adds each
- * row's second line. */
+ * row's lines below the command. */
 void approval_card_layout_ex(NsRect r, int n, const int *cmd_text_w,
                              const int *checked, const int *held,
                              int text_h, int dpi, int tick_boxes,

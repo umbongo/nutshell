@@ -91,6 +91,14 @@ void approval_card_layout(NsRect r, int n, const int *cmd_text_w,
     approval_card_layout_ex(r, n, cmd_text_w, checked, held, text_h, dpi, 1, NULL, out);
 }
 
+int approval_callout_height(int wrapped_h, int line_h, int gap)
+{
+    int lines = line_h > 0 ? (wrapped_h + line_h - 1) / line_h : 0;
+    if (lines < 1) lines = 1;
+    if (lines > APPROVAL_CALLOUT_LINES) lines = APPROVAL_CALLOUT_LINES;
+    return lines * line_h + gap;
+}
+
 NsRect approval_callout_rect(int x, int right, int min_x, int max_right,
                              int lead_w, int y, int h)
 {

@@ -2413,16 +2413,29 @@ static int callout_config(int width, int dpi, int held, long *lead_ink,
     const int h_card = card->measured_height, h_done = done->measured_height;
     DWORD *lead = callout_paint(&tv, width, card, done, "Exposes secrets:");
     DWORD *whole = callout_paint(&tv, width, card, done,
-                                 "Exposes secrets: reads credentials");
+                                 "Exposes secrets: reads the environment");
     const int grew = card->measured_height - h_card;
+    /* three lines at most, then an ellipsis */
+    const int grew_done = done->measured_height - h_done;
+    free(callout_paint(&tv, width, card, done,
+                       "Exposes secrets: reads the environment; opens a network share: "
+                       "files.example.org and another one with a name as long as this"));
+    const int most = ns_scale(12, dpi) * 3 * 2;
+    if (card->measured_height - h_card < grew || done->measured_height - h_done < grew_done ||
+        card->measured_height - h_card > most || done->measured_height - h_done > most) {
+        printf("  a long call-out added %d to the card and %d to the settled row\n",
+               card->measured_height - h_card, done->measured_height - h_done);
+        bad++;
+    }
+    free(callout_paint(&tv, width, card, done, "Exposes secrets: reads the environment"));
     if (grew <= 0 || done->measured_height <= h_done) {
         printf("  the call-out added %d to the card and %d to the settled row\n",
                grew, done->measured_height - h_done);
         bad++;
     }
 
-    /* A click anywhere on the row's two lines opens its details: the strip that
-     * does, down one column of the command text, is both lines tall. */
+    /* A click anywhere on the row's lines opens its details: the strip that does,
+     * down one column of the command text, is as tall as all of them. */
     ChatListView *lv = lv_of(tv.lv);
     const int top = item_top_of(lv, card) - lv->scroll_y;
     int strip = 0;
@@ -2464,6 +2477,43 @@ static int callout_config(int width, int dpi, int held, long *lead_ink,
     return bad;
 }
 
+/* A text that needs a fourth line ends in an ellipsis. Word by word the line
+ * gains the ink of one word, until it is cut: an ellipsis changes the ink by
+ * something else there, a bare cut leaves it as the last whole word did. */
+int test_chat_select_win_callout_ellipsis(void)
+{
+    TEST_BEGIN();
+    enum { WORDS = 30 };
+    const int width = 192;
+    ChatMsgList list;
+    chat_msg_list_init(&list);
+    ChatMsgItem *card = chat_msg_append(&list, CHAT_ITEM_COMMAND, "");
+    chat_msg_set_command(card, "cat /etc/shadow", CMD_SENSITIVE, 0);
+    chat_msg_set_batch(card, 1);
+    TestView tv;
+    ASSERT_TRUE(view_open(&tv, &list, width, 96, 1));
+    const ThemeTokens *tok = &g_win_tokens;
+    const COLORREF ink_colour = theme_cr_of(theme_role_color(
+        tok->warning.base, tok->bg_secondary.base, tok->text_main));
+    long ink[WORDS] = { 0 };
+    char text[CMD_CALLOUT_MAX] = "Exposes secrets:";
+    for (int i = 0; i < WORDS; i++) {
+        DWORD *px = callout_paint(&tv, width, card, card, text);
+        if (px) ink[i] = count_colour(px, width, tv.height, ink_colour);
+        free(px);
+        (void)snprintf(text + strlen(text), sizeof(text) - strlen(text), " HH");
+    }
+    view_close(&tv);
+    chat_msg_list_clear(&list);
+    const long word = ink[2] - ink[1];
+    int cut = WORDS - 1;
+    while (cut > 0 && ink[cut - 1] == ink[WORDS - 1]) cut--;
+    ASSERT_TRUE(word > 0);
+    ASSERT_TRUE(cut > 3 && cut < WORDS - 1);
+    ASSERT_TRUE(ink[cut] != ink[cut - 1] + word);
+    TEST_END();
+}
+
 int test_chat_select_win_callout_line(void)
 {
     TEST_BEGIN();
@@ -2479,8 +2529,8 @@ int test_chat_select_win_callout_line(void)
                 ASSERT_EQ(bad, 0);
                 ASSERT_TRUE(ink[w] > 0);
                 ASSERT_EQ((int)ink[w], (int)ink[0]);
-                /* only the narrowest cuts the reason, never the lead */
-                ASSERT_TRUE(w == 3 ? whole[w] >= ink[0] : whole[w] == whole[0]);
+                /* wrapped, never cut: every width paints all of it */
+                ASSERT_EQ((int)whole[w], (int)whole[0]);
             }
         }
     TEST_END();

@@ -1384,3 +1384,17 @@ int test_approval_callout_rect_keeps_the_lead(void)
     ASSERT_EQ(c.w, 0);
     TEST_END();
 }
+
+/* As many lines as the wrapped text needs, one to three, and the gap below. */
+int test_approval_callout_height_up_to_three_lines(void)
+{
+    TEST_BEGIN();
+    ASSERT_EQ(approval_callout_height(14, 14, 4), 18);
+    ASSERT_EQ(approval_callout_height(28, 14, 4), 32);
+    ASSERT_EQ(approval_callout_height(42, 14, 4), 46);
+    ASSERT_EQ(approval_callout_height(56, 14, 4), 46);      /* cut after the third */
+    ASSERT_EQ(approval_callout_height(15, 14, 4), 32);      /* a part of a line is a line */
+    ASSERT_EQ(approval_callout_height(0, 14, 4), 18);       /* not measured: one */
+    ASSERT_EQ(approval_callout_height(28, 0, 4), 4);
+    TEST_END();
+}

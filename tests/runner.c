@@ -5353,6 +5353,7 @@ int test_approval_card_layout_without_tick_boxes(void);
 int test_approval_card_layout_callout_line(void);
 int test_approval_card_layout_callout_even_rows(void);
 int test_approval_callout_rect_keeps_the_lead(void);
+int test_approval_callout_height_up_to_three_lines(void);
 int test_cmd_callout_words(void);
 int test_cmd_callout_lead_and_detail(void);
 int test_cmd_callout_on_every_row_state(void);
@@ -11446,6 +11447,7 @@ int main(void) {
     failed += test_approval_card_layout_callout_line();
     failed += test_approval_card_layout_callout_even_rows();
     failed += test_approval_callout_rect_keeps_the_lead();
+    failed += test_approval_callout_height_up_to_three_lines();
     failed += test_cmd_callout_words();
     failed += test_cmd_callout_lead_and_detail();
     failed += test_cmd_callout_on_every_row_state();

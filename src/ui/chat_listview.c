@@ -1286,18 +1286,22 @@ static ApprovalCallout clv_callout_measure(ChatListView *lv, HDC hdc,
     return co;
 }
 
-/* A second line for a call-out wider than `width`; a longer one is cut there. */
+/* How the call-out is measured and painted: the same flags, so that both break
+ * the lines at the same words. DT_EDITCONTROL: a word wider than the line is
+ * broken too, and without it DrawText cuts after the last line with no ellipsis. */
+#define CLV_CALLOUT_FLAGS (DT_WORDBREAK | DT_EDITCONTROL | DT_TOP | DT_NOPREFIX | DT_LEFT)
+
+/* The lines a call-out needs at `width`, up to three; a longer one is cut there. */
 static void clv_callout_fit(ChatListView *lv, HDC hdc, const ChatMsgItem *item,
                             int width, ApprovalCallout *co)
 {
-    if (co->lead_w <= 0) return;
-    int dpi = CLV_DPI(lv);
-    HGDIOBJ old = SelectObject(hdc, ns_font(FONT_CAPTION, dpi));
-    SIZE sz = { 0, 0 };
-    GetTextExtentPoint32A(hdc, item->u.cmd.callout,
-                          (int)strlen(item->u.cmd.callout), &sz);
+    if (co->lead_w <= 0 || width <= 0) return;
+    const int gap = ns_scale(SP_XS, CLV_DPI(lv));
+    RECT rc = { 0, 0, width, 0 };
+    HGDIOBJ old = SelectObject(hdc, ns_font(FONT_CAPTION, CLV_DPI(lv)));
+    draw_text_utf8(hdc, item->u.cmd.callout, &rc, CLV_CALLOUT_FLAGS | DT_CALCRECT);
     SelectObject(hdc, old);
-    if (sz.cx > width) co->h += co->h - ns_scale(SP_XS, dpi);
+    co->h = approval_callout_height(rc.bottom, co->h - gap, gap);
 }
 
 /* ── The summary line under a batch (spec 2026-11-05 run-command tool,
@@ -1424,7 +1428,7 @@ typedef struct {
     int n;                                 /* item/row count, <= APPROVAL_MAX_CMDS */
     ChatMsgItem *items[APPROVAL_MAX_CMDS];
     int text_w[APPROVAL_MAX_CMDS];         /* full unellipsised command text width, px */
-    ApprovalCallout callouts[APPROVAL_MAX_CMDS]; /* each row's second line */
+    ApprovalCallout callouts[APPROVAL_MAX_CMDS]; /* what each row says below its command */
     int text_h;                            /* command font line height, px */
     int row_h;                             /* one row of a card that scrolls: there
                                             * every row is as tall as the tallest,
@@ -2818,7 +2822,7 @@ static void paint_cmd_text(ChatListView *lv, HDC hdc, const char *cmd_text,
     SelectObject(hdc, old_f);
 }
 
-/* Draw a row's call-out, one or two lines: caption font, the warning colour made
+/* Draw a row's call-out, one to three lines: caption font, the warning colour made
  * readable on `under`, the surface below the row. `r` is zero-size for a row
  * without one. */
 static void paint_cmd_callout(ChatListView *lv, HDC hdc, const ChatMsgItem *item,
@@ -2826,16 +2830,12 @@ static void paint_cmd_callout(ChatListView *lv, HDC hdc, const ChatMsgItem *item
 {
     if (r->w <= 0 || r->h <= 0 || !item->u.cmd.callout[0]) return;
     const ThemeTokens *tok = ns_tokens();
-    /* Whole lines only: the gap below them would show the top of a third. */
+    /* Whole lines only: the gap below them would show the top of another. */
     RECT rc = { r->x, r->y, r->x + r->w, r->y + r->h - ns_scale(SP_XS, CLV_DPI(lv)) };
     HGDIOBJ old_f = SelectObject(hdc, ns_font(FONT_CAPTION, CLV_DPI(lv)));
     SetTextColor(hdc, RGB_FROM_THEME(theme_role_color(tok->warning.base, under,
                                                       tok->text_main)));
-    /* Too narrow even for the lead: the edge cuts it, which leaves more of it
-     * than an ellipsis would. */
-    const UINT end = r->w >= clv_callout_measure(lv, hdc, item).lead_w ? DT_END_ELLIPSIS : 0;
-    draw_text_utf8(hdc, item->u.cmd.callout, &rc,
-                   DT_WORDBREAK | DT_TOP | DT_NOPREFIX | DT_LEFT | end);
+    draw_text_utf8(hdc, item->u.cmd.callout, &rc, CLV_CALLOUT_FLAGS | DT_END_ELLIPSIS);
     SelectObject(hdc, old_f);
 }
 
@@ -4445,7 +4445,7 @@ static int chatlv_settled_row_hit(ChatListView *lv, int mx, int my,
                     : (mx >= er.left && mx < er.right &&
                        my >= er.top && my < er.bottom);
                 if (!in && order[k] == HIT_TEXT) {
-                    const NsRect *c = &sg.layout.callout;   /* the row's second line */
+                    const NsRect *c = &sg.layout.callout;   /* the lines below the command */
                     in = mx >= c->x && mx < c->x + c->w && my >= c->y && my < c->y + c->h;
                 }
                 if (in) {
