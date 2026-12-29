@@ -4749,6 +4749,7 @@ int test_voice_config_stt_key_limits_and_legacy(void);
 int test_config_stt_key_survives_provider_change(void);
 int test_settings_same_stt_key_binding(void);
 int test_config_tts_key_limits(void);
+int test_config_load_wipes_file_text(void);
 
 /* test_voice_stt.c */
 int test_voice_stt_provider_table(void);
@@ -12744,6 +12745,7 @@ int main(void) {
     failed += test_config_stt_key_survives_provider_change();
     failed += test_settings_same_stt_key_binding();
     failed += test_config_tts_key_limits();
+    failed += test_config_load_wipes_file_text();
 
     printf("\nTests Run: %d, Failed: %d, Skipped: %d\n", _tf_run, _tf_failed, _tf_skipped);
     return failed > 0;

@@ -16,6 +16,23 @@
 #include <stdlib.h>
 #include <string.h>
 
+/* The parsed tree holds its own copy of every string in the file, the secrets
+ * among them: zero them before json_free(). Recursion is bounded by
+ * JSON_MAX_DEPTH. */
+static void wipe_json_strings(JsonNode *node)
+{
+    if (!node) return;
+    if (node->type == JSON_STRING) {
+        config_wipe(node->as.str_val, strlen(node->as.str_val));
+    } else if (node->type == JSON_ARRAY) {
+        for (size_t i = 0u; i < vec_size(&node->as.arr); i++)
+            wipe_json_strings((JsonNode *)vec_get(&node->as.arr, i));
+    } else if (node->type == JSON_OBJECT) {
+        for (size_t i = 0u; i < vec_size(&node->as.obj.vals); i++)
+            wipe_json_strings((JsonNode *)vec_get(&node->as.obj.vals, i));
+    }
+}
+
 Config *config_load_report(const char *path, ConfigLoadReport *rep)
 {
     ConfigLoadReport local;
@@ -29,7 +46,8 @@ Config *config_load_report(const char *path, ConfigLoadReport *rep)
     }
 
     ConfigReadStatus rs;
-    char *src = read_file_status(path, &rs);
+    size_t src_len = 0u;
+    char *src = read_file_status(path, &rs, &src_len);
     if (!src) {
         *status_out = (rs == CONFIG_READ_MISSING) ? CONFIG_LOAD_MISSING
                                                   : CONFIG_LOAD_UNREADABLE;
@@ -37,8 +55,9 @@ Config *config_load_report(const char *path, ConfigLoadReport *rep)
     }
 
     JsonNode *root = json_parse(src);
-    free(src);
+    config_wipe_free(src, src_len);
     if (!root || root->type != JSON_OBJECT) {
+        wipe_json_strings(root);
         json_free(root);
         /* The file exists (read_file_status() succeeded) but is not valid
          * config JSON: preserve it under a new name before the caller's
@@ -485,6 +504,7 @@ Config *config_load_report(const char *path, ConfigLoadReport *rep)
         }
     }
 
+    wipe_json_strings(root);
     json_free(root);
 
     /* At least one legacy-encrypted secret decrypted successfully above:

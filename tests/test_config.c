@@ -1,6 +1,7 @@
 #include "test_framework.h"
 #include "ai_prompt.h"
 #include "config.h"
+#include "config_internal.h"
 #include "thinking_mode.h"
 #include "cmd_classify.h"
 #include "conpty_anchor.h"
@@ -4419,5 +4420,63 @@ int test_config_tts_key_limits(void)
         }
     }
     remove(path);
+    TEST_END();
+}
+
+/* The text of the config file, unencrypted secrets and all, is zeroed before
+ * it is freed: the file buffer and the parsed tree's strings. */
+#define WIPE_SECRET "bare-plaintext-secret"
+static size_t g_wipe_file_len;
+static int g_wipe_seen[2], g_wipe_left, g_wipe_file_dirty;
+
+static void wipe_probe(const char *p, size_t len, int wiped)
+{
+    const size_t n = strlen(WIPE_SECRET);
+    int found = 0;
+    for (size_t i = 0; i + n <= len; i++)
+        if (memcmp(p + i, WIPE_SECRET, n) == 0) found = 1;
+    const int is_file = len == g_wipe_file_len;
+    if (!wiped) {
+        if (found) g_wipe_seen[is_file] = 1;
+        return;
+    }
+    if (found) g_wipe_left++;
+    for (size_t i = 0; i < len; i++)
+        if (p[i] != 0) { g_wipe_file_dirty += is_file; break; }
+}
+
+int test_config_load_wipes_file_text(void)
+{
+    TEST_BEGIN();
+    const char *path = TEST_TMP("nutshell_wipe.config");
+    static const struct { const char *text; int ok, tree; } k[] = {
+        /* loads */
+        { "{\"settings\": {\"ai_api_key\": \"" WIPE_SECRET "\"}, \"profiles\": []}", 1, 1 },
+        /* does not parse */
+        { "{\"settings\": {\"ai_api_key\": \"" WIPE_SECRET "\"", 0, 0 },
+        /* parses, but is not a config */
+        { "[{\"password\": \"" WIPE_SECRET "\"}]", 0, 1 },
+    };
+    for (size_t i = 0; i < sizeof k / sizeof k[0]; i++) {
+        FILE *f = test_fopen_private(path);
+        ASSERT_NOT_NULL(f);
+        if (!f) break;
+        fputs(k[i].text, f);
+        fclose(f);
+        g_wipe_file_len = strlen(k[i].text) + 1u;
+        g_wipe_seen[0] = g_wipe_seen[1] = g_wipe_left = g_wipe_file_dirty = 0;
+        ConfigLoadReport rep;
+        g_config_wipe_hook = wipe_probe;
+        Config *c = config_load_report(path, &rep);
+        g_config_wipe_hook = NULL;
+        ASSERT_EQ(c != NULL, k[i].ok);
+        ASSERT_EQ(g_wipe_seen[1], 1);       /* the file buffer held it */
+        ASSERT_EQ(g_wipe_seen[0], k[i].tree); /* and so did the tree */
+        ASSERT_EQ(g_wipe_left, 0);
+        ASSERT_EQ(g_wipe_file_dirty, 0);
+        config_free(c);
+        if (rep.bad_path[0]) remove(rep.bad_path);
+        remove(path);
+    }
     TEST_END();
 }

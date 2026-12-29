@@ -38,7 +38,19 @@ typedef enum {
     CONFIG_READ_UNREADABLE = 2,
 } ConfigReadStatus;
 
-char *read_file_status(const char *path, ConfigReadStatus *status);
+/* *len_out is the size of the returned buffer, all of which the caller wipes
+ * with config_wipe_free(): it holds the file, secrets included. */
+char *read_file_status(const char *path, ConfigReadStatus *status, size_t *len_out);
+
+/* Zeroes `len` bytes of text read from the config file. */
+void config_wipe(char *p, size_t len);
+/* config_wipe() and free(). NULL is ignored. */
+void config_wipe_free(char *p, size_t len);
+#ifdef _TEST
+/* Called by config_wipe() before (wiped 0) and after (wiped 1) zeroing, while
+ * the buffer is still allocated. */
+extern void (*g_config_wipe_hook)(const char *p, size_t len, int wiped);
+#endif
 int config_backup_unparseable_file(const char *path, char *bad_out, size_t bad_cap);
 
 /* ---- secrets.c (the load/save contract is described there) ---------------- */

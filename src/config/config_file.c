@@ -2,6 +2,7 @@
  * not parse, and the fallback location. */
 #include "config_internal.h"
 #include "xmalloc.h"
+#include "secure_zero.h"
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -22,9 +23,31 @@
  * headroom before a real user's file is mistaken for abuse. */
 #define MAX_CONFIG_FILE_SIZE (8L * 1024L * 1024L)
 
+#ifdef _TEST
+void (*g_config_wipe_hook)(const char *p, size_t len, int wiped);
+#endif
+
+void config_wipe(char *p, size_t len)
+{
+#ifdef _TEST
+    if (g_config_wipe_hook) g_config_wipe_hook(p, len, 0);
+#endif
+    secure_zero(p, len);
+#ifdef _TEST
+    if (g_config_wipe_hook) g_config_wipe_hook(p, len, 1);
+#endif
+}
+
+void config_wipe_free(char *p, size_t len)
+{
+    if (!p) return;
+    config_wipe(p, len);
+    free(p);
+}
+
 /* Read entire file at path into a heap buffer (null-terminated), and report
  * why in *status when it fails. Caller must free() the returned pointer. */
-char *read_file_status(const char *path, ConfigReadStatus *status)
+char *read_file_status(const char *path, ConfigReadStatus *status, size_t *len_out)
 {
     if (status) *status = CONFIG_READ_UNREADABLE;
     errno = 0;
@@ -52,6 +75,7 @@ char *read_file_status(const char *path, ConfigReadStatus *status)
     size_t rd = fread(buf, 1u, (size_t)sz, f);
     fclose(f);
     buf[rd] = '\0';
+    *len_out = (size_t)sz + 1u;
     if (status) *status = CONFIG_READ_OK;
     return buf;
 }
