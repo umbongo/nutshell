@@ -1637,6 +1637,7 @@ int test_dispatch_waits_for_a_key_just_pressed(void);
 int test_dispatch_prefix_follows_the_live_prompt(void);
 int test_dispatch_stopped_at_any_step_types_nothing_more(void);
 int test_dispatch_session_ended_ends_the_batch(void);
+int test_dispatch_reconnect_between_ticks_ends_the_batch(void);
 int test_dispatch_missing_batch_stops_the_run(void);
 int test_dispatch_start_refusals(void);
 int test_dispatch_sends_only_what_is_approved(void);
@@ -7991,6 +7992,7 @@ int main(int argc, char **argv) {
     failed += test_dispatch_prefix_follows_the_live_prompt();
     failed += test_dispatch_stopped_at_any_step_types_nothing_more();
     failed += test_dispatch_session_ended_ends_the_batch();
+    failed += test_dispatch_reconnect_between_ticks_ends_the_batch();
     failed += test_dispatch_missing_batch_stops_the_run();
     failed += test_dispatch_start_refusals();
     failed += test_dispatch_sends_only_what_is_approved();

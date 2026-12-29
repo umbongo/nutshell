@@ -2634,6 +2634,7 @@ void ai_chat_set_session(HWND hwnd, Terminal *term, SessionIo *io)
     d->active_term = term;
     d->active_io = io;
     if (io) d->session_end_row_posted = 0;
+    else cmd_dispatch_session_lost(&d->dispatch);
     d->last_snapshot_len = 0;   /* the old terminal's snapshot is not this one's */
     ai_chat_update_panel_state(d);
 }

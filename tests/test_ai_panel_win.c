@@ -348,6 +348,26 @@ int test_ai_panel_lost_session_ends_the_queue(void)
     TEST_END();
 }
 
+/* The connection is lost and a new one is up before the dispatcher's next tick:
+ * the rest of the queue was approved for the old session. */
+int test_ai_panel_quick_reconnect_ends_the_queue(void)
+{
+    TEST_BEGIN();
+    Rig r;
+    ASSERT_TRUE(rig_open(&r, NULL));
+    press(&r, IDC_CMD_APPROVE_ALL, card(&r.a, "one", "two", 0));
+    tick(&r);
+    ai_chat_set_session(r.panel, NULL, NULL);
+    ai_chat_set_session(r.panel, r.a.term, &r.a.io);
+    out(&r.a, "\r\ntom@web:~$ ");
+    ticks(&r);
+    ASSERT_STR_EQ(r.a.typed, CLR "one\r");
+    ASSERT_EQ(data(&r)->dispatch.active, 0);
+    ASSERT_EQ(row_shown(&r, "remaining commands cancelled"), 1);
+    ASSERT_EQ(rig_close(&r), 0);
+    TEST_END();
+}
+
 /* A command the session would not take did not run: it is not reported as run,
  * and what comes after it is not typed. */
 int test_ai_panel_refused_command_ends_the_queue(void)

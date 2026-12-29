@@ -33,6 +33,11 @@ int cmd_dispatch_start(CmdDispatch *d, const CmdBatch *batch, int stream_busy,
     return 1;
 }
 
+void cmd_dispatch_session_lost(CmdDispatch *d)
+{
+    if (d && d->active) d->session_lost = 1;
+}
+
 void cmd_dispatch_stop(CmdDispatch *d)
 {
     if (!d) return;
@@ -150,7 +155,7 @@ void cmd_dispatch_step(CmdDispatch *d, CmdBatch *batch, const CmdDispatchEnv *en
     out->idx = -1;
     if (!d || !d->active) return;
 
-    if (!env->term || !env->io) {
+    if (!env->term || !env->io || d->session_lost) {
         out->action = CMD_DISPATCH_SESSION_ENDED;
         return;
     }

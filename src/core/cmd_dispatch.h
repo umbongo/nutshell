@@ -36,6 +36,8 @@ typedef struct {
                                     * sessions' sets: it means nothing once the
                                     * displayed session has changed */
     unsigned long seq;             /* the last Terminal.write_seq seen */
+    int session_lost;              /* 1 once the session was taken away, even if
+                                    * another is attached before the next step */
     int await_echo;                /* 1 until the terminal changes after a send */
     uint32_t last_change_tick;     /* when seq last changed */
     int last_idx;                  /* queue index of the command sent last, or -1 */
@@ -87,6 +89,10 @@ typedef struct {
  * approved. Sends nothing itself. `term` may be NULL. */
 int cmd_dispatch_start(CmdDispatch *d, const CmdBatch *batch, int stream_busy,
                        const Terminal *term, unsigned long long now_ms);
+
+/* The session's transport is gone. The batch was approved for that session, so
+ * it ends at the next step whatever is attached by then. */
+void cmd_dispatch_session_lost(CmdDispatch *d);
 
 /* The batch is over, however it ended. */
 void cmd_dispatch_stop(CmdDispatch *d);

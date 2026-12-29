@@ -563,6 +563,35 @@ int test_dispatch_session_ended_ends_the_batch(void)
     TEST_END();
 }
 
+/* Lost and connected again between two ticks: the new shell's prompt is not the
+ * one the rest of the batch was approved for. The next batch runs normally. */
+int test_dispatch_reconnect_between_ticks_ends_the_batch(void)
+{
+    TEST_BEGIN();
+    Rig r;
+    rig_open(&r, SESSION_SSH, NULL);
+    cmd_dispatch_session_lost(&r.d);                  /* nothing runs: no effect */
+    approve(&r, "one");
+    approve(&r, "two");
+    out(&r, "$ ");
+    (void)start(&r);
+    (void)tick(&r, 400);
+    cmd_dispatch_session_lost(&r.d);
+    out(&r, "\r\n$ ");
+    ASSERT_EQ(tick(&r, 250), CMD_DISPATCH_SESSION_ENDED);
+    minute(&r);
+    ASSERT_STR_EQ(r.typed, CLR "one\r");
+    ASSERT_EQ(status(&r, 1), APPROVE_APPROVED);
+
+    cmd_batch_remove(&r.set, r.b->id);
+    r.b = cmd_batch_add(&r.set, NULL, NULL);
+    approve(&r, "three");
+    ASSERT_EQ(start(&r), 1);
+    ASSERT_EQ(tick(&r, 400), CMD_DISPATCH_SEND);
+    rig_close(&r);
+    TEST_END();
+}
+
 /* The batch is not in the displayed session's set: another tab's queue is never
  * run in its place. */
 int test_dispatch_missing_batch_stops_the_run(void)
