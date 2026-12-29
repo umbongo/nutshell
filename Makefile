@@ -179,7 +179,7 @@ WIN_ONLY_TESTS = tests/test_admin_pty_win.c tests/test_winhttp_open_win.c tests/
                  tests/test_md_render_win.c tests/test_chat_select_win.c tests/test_ai_input_text_win.c \
                  tests/test_pw_reveal_win.c tests/test_telnet_io_win.c \
                  tests/test_ns_tip_win.c tests/test_ns_label_win.c tests/test_clipboard_win.c tests/test_ns_show_win.c tests/test_settings_label_win.c \
-                 tests/test_notice_dlg_win.c tests/test_voice_audio_win.c tests/test_voice_render_win.c tests/test_voice_stt_win.c tests/test_voice_net_win.c tests/test_voice_ptt_win.c tests/test_voice_ws_win.c tests/test_voice_live_win.c tests/test_voice_lock_win.c tests/test_voice_tts_win.c tests/test_voice_aispeech_win.c tests/test_voice_conv_win.c tests/test_voice_read_win.c tests/ws_loopback_win.c tests/http_loopback_win.c tests/test_ns_slider_win.c tests/test_ns_draw_level_meter_win.c tests/test_ns_draw_key_win.c tests/test_ai_netcancel_win.c tests/test_ai_approval_menu_win.c tests/test_private_file_win.c tests/test_ai_http_chat_win.c
+                 tests/test_notice_dlg_win.c tests/test_voice_audio_win.c tests/test_voice_render_win.c tests/test_voice_stt_win.c tests/test_voice_net_win.c tests/test_voice_ptt_win.c tests/test_voice_ws_win.c tests/test_voice_live_win.c tests/test_voice_lock_win.c tests/test_voice_tts_win.c tests/test_voice_aispeech_win.c tests/test_voice_conv_win.c tests/test_voice_read_win.c tests/ws_loopback_win.c tests/http_loopback_win.c tests/test_ns_slider_win.c tests/test_ns_draw_level_meter_win.c tests/test_ns_draw_key_win.c tests/test_ai_netcancel_win.c tests/test_ai_approval_menu_win.c tests/test_private_file_win.c tests/test_ai_http_chat_win.c tests/test_ai_panel_win.c
 
 # Exclude SSH/knownhosts networking files when libssh2 is unavailable
 # (tests then compile against the stub header in tests/stubs/)
@@ -381,13 +381,15 @@ WIN_TEST_SRCS    = src/ui/icons.c src/ui/local_pty.c \
                    src/core/grapheme.c src/core/selection.c src/core/text_lines.c src/ui/ai_input_text.c tests/test_ai_input_text_win.c \
                    src/core/chat_rebuild.c src/core/cmd_run_log.c src/core/cmd_batch.c src/core/chat_approval.c src/core/ai_prompt.c src/core/ai_agentic.c src/core/ai_conv_guard.c src/core/ai_data_block.c src/core/ai_tools.c src/core/cmd_classify.c src/core/cmd_netrules.c src/core/cmd_netrules_cisco.c src/core/cmd_netrules_aruba.c src/core/cmd_netrules_paloalto.c src/core/cmd_netrules_fortinet.c src/core/run_command.c src/core/dlog_query.c \
                    src/crypto/crypto.c src/crypto/crypto_dpapi.c tests/test_crypto_dpapi_win.c \
+                   src/ui/ai_chat.c src/ui/ai_chat_dispatch.c src/ui/ai_chat_input.c src/ui/ai_chat_send.c src/ui/ai_chat_status.c src/ui/ai_chat_stream.c src/ui/ai_chat_undo.c src/ui/ai_chat_view.c src/ui/ai_chat_voice.c \
+                   src/core/ai_stream.c src/core/worker_life.c src/core/ai_header_layout.c src/core/ai_send_window.c src/core/cmd_dispatch.c src/core/dispatch_alt_stall.c src/core/dispatch_line_clear.c src/core/edit_scroll.c src/core/ns_motion.c src/core/profile_kind.c src/core/ui_demo.c tests/test_ai_panel_win.c \
                    tests/test_watchdog.c \
                    tests/win_runner.c
 WIN_TEST_CFLAGS  = -std=c11 -Wall -Wextra -Werror -Wpedantic -Wshadow \
-                   -Wformat=2 -Wconversion $(FMT_FIX) \
+                   -Wformat=2 -Wconversion -Wno-format-truncation $(FMT_FIX) \
                    -Isrc -Isrc/core -Isrc/config -Isrc/crypto \
                    $(DEP_INC) -Isrc/term -Isrc/ssh -Isrc/ui -Itests
-WIN_TEST_LDFLAGS = $(DEP_LIB) -lcrypto -lgdiplus -lgdi32 -luser32 -lcomctl32 -lws2_32 -lwinhttp -lole32 -lcrypt32 -lwtsapi32 -lwinmm
+WIN_TEST_LDFLAGS = $(DEP_LIB) -lcrypto -lgdiplus -lgdi32 -luser32 -lcomctl32 -lws2_32 -lwinhttp -lole32 -lcrypt32 -lwtsapi32 -lwinmm -lcomdlg32 -lshlwapi
 
 # ── The WAV-injection seam (spec 2026-11-24, section 12; plan Task 16). A harness-only build
 # reads --voice-wav=<file> in place of the microphone; the code is under

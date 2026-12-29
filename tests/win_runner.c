@@ -124,6 +124,23 @@ int test_ns_check_win_click_toggles_and_paints(void);
 int test_ns_check_win_null_and_destroy_are_safe(void);
 int test_ns_check_win_switch_keys(void);
 
+/* test_ai_panel_win.c */
+int test_ai_panel_runs_a_card_into_its_own_tab(void);
+int test_ai_panel_stop_types_nothing_more(void);
+int test_ai_panel_tab_switch_leaves_the_queue_behind(void);
+int test_ai_panel_two_queues_never_mix(void);
+int test_ai_panel_lost_session_ends_the_queue(void);
+int test_ai_panel_new_chat_drops_the_queue(void);
+int test_ai_panel_destroyed_with_a_queue(void);
+int test_ai_panel_tab_closed_with_a_queue(void);
+int test_ai_panel_tab_closed_while_a_reply_streams(void);
+int test_ai_panel_late_reply_of_a_closed_tab_is_dropped(void);
+int test_ai_panel_replies_land_in_their_own_tabs(void);
+int test_ai_panel_background_commands_wait_in_their_tab(void);
+int test_ai_panel_destroyed_while_a_reply_hangs(void);
+int test_ai_panel_new_chat_while_a_reply_streams(void);
+int test_ai_panel_policy_answer_dies_with_its_tab(void);
+
 /* test_ai_http_chat_win.c */
 int test_ai_http_chat_stream_never_follows_a_redirect(void);
 int test_ai_http_post_never_follows_a_redirect(void);
@@ -1162,6 +1179,21 @@ int main(int argc, char **argv)
     failed += test_renderer_no_linked_glyph_slice_win();
     failed += test_renderer_mark_over_whole_pair_win();
 
+    failed += test_ai_panel_runs_a_card_into_its_own_tab();
+    failed += test_ai_panel_stop_types_nothing_more();
+    failed += test_ai_panel_tab_switch_leaves_the_queue_behind();
+    failed += test_ai_panel_two_queues_never_mix();
+    failed += test_ai_panel_lost_session_ends_the_queue();
+    failed += test_ai_panel_new_chat_drops_the_queue();
+    failed += test_ai_panel_destroyed_with_a_queue();
+    failed += test_ai_panel_tab_closed_with_a_queue();
+    failed += test_ai_panel_tab_closed_while_a_reply_streams();
+    failed += test_ai_panel_late_reply_of_a_closed_tab_is_dropped();
+    failed += test_ai_panel_replies_land_in_their_own_tabs();
+    failed += test_ai_panel_background_commands_wait_in_their_tab();
+    failed += test_ai_panel_destroyed_while_a_reply_hangs();
+    failed += test_ai_panel_new_chat_while_a_reply_streams();
+    failed += test_ai_panel_policy_answer_dies_with_its_tab();
     tf_watch_stop();   /* the child has its own, and this side its 300 s wait */
     printf("\n[pty] re-executing with a console of our own "
            "(see win_runner.c for why)\n");

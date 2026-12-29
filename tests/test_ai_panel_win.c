@@ -1,0 +1,662 @@
+/* tests/test_ai_panel_win.c -- the real AI panel (src/ui/ai_chat*.c) with a tab,
+ * a session, a reply or the panel itself going away under work in flight: what
+ * is typed, into which session, and which conversation a reply lands in. The
+ * sessions are real terminals over a transport that records what is written;
+ * the provider is the loopback server. Built only by `make wintest`. */
+#ifdef _WIN32
+#include <winsock2.h>
+#include "ai_chat_internal.h"
+#include "ai_gate.h"
+#include "ai_input_text.h"
+#include "cmd_detail_dlg.h"
+#include "http_loopback_win.h"
+#include "test_framework.h"
+#include "win_own_window.h"
+
+#define CLR "\x05\x15"      /* what goes in front of a command on a readline shell */
+
+/* ---- what the panel asks of the rest of the program ---- */
+
+static int g_tap_panel_closed;   /* voice_on_panel_closed() calls */
+
+void voice_mic_clicked(void) {}
+void voice_read_clicked(int item_id) { (void)item_id; }
+int  voice_send_pressed(void) { return 0; }
+void voice_on_activateapp(int active) { (void)active; }
+void voice_on_activation(void) {}
+void voice_on_box_changed(void) {}
+void voice_on_chat_changed(void) {}
+void voice_on_chat_stop(void) {}
+void voice_on_deactivate(void) {}
+void voice_on_external_send(void) {}
+void voice_on_panel_closed(void) { g_tap_panel_closed++; }
+const Settings *ui_current_settings(void) { return NULL; }
+void session_mark_user_active(void) {}
+void cmd_detail_show(HWND owner, const char *command, const char *note,
+                     const char *reason, CmdSafetyLevel safety, int tool, int dpi)
+{
+    (void)owner; (void)command; (void)note; (void)reason; (void)safety; (void)tool; (void)dpi;
+}
+
+/* ---- the rig ---- */
+
+typedef struct {
+    AiSessionState *st;      /* on the heap: closing the tab really frees it */
+    Terminal       *term;
+    SessionIo       io;
+    char            typed[1024];
+    size_t          len;
+    int             writes, refuse_from;
+} Tab;
+
+typedef struct {
+    HWND parent, panel;
+    Tab  a, b;
+} Rig;
+
+static int tab_write(void *ctx, const char *data, size_t len)
+{
+    Tab *t = (Tab *)ctx;
+    t->writes++;
+    if (t->refuse_from && t->writes >= t->refuse_from) return -1;
+    if (len > sizeof t->typed - 1 - t->len) return -1;
+    memcpy(t->typed + t->len, data, len);
+    t->len += len;
+    t->typed[t->len] = '\0';
+    return (int)len;
+}
+
+static void out(Tab *t, const char *text) { term_process(t->term, text, strlen(text)); }
+
+static void tab_connect(Tab *t)
+{
+    memset(&t->io, 0, sizeof t->io);
+    t->io.write = tab_write;
+    t->io.ctx = t;
+    t->io.kind = SESSION_SSH;
+}
+
+static void tab_open(Tab *t)
+{
+    memset(t, 0, sizeof *t);
+    t->st = (AiSessionState *)calloc(1, sizeof *t->st);
+    cmd_batch_set_init(&t->st->batches);
+    cmd_run_log_init(&t->st->run_log);
+    t->term = term_init(24, 80, 200);
+    tab_connect(t);
+    out(t, "tom@web:~$ ");
+}
+
+/* What free_session() does with a tab, after ai_chat_notify_session_closed(). */
+static void tab_free(Tab *t)
+{
+    if (!t->st) return;
+    cmd_batch_set_free(&t->st->batches);
+    cmd_run_log_free(&t->st->run_log);
+    ai_session_settings_undo_free(t->st);
+    free(t->st->stream_content);
+    free(t->st->stream_thinking);
+    ai_conv_reset(&t->st->conv);
+    memset(t->st, 0xDD, sizeof *t->st);     /* a late use shows */
+    free(t->st);
+    t->st = NULL;
+    term_free(t->term);
+    t->term = NULL;
+}
+
+static AiChatData *data(const Rig *r)
+{
+    return (AiChatData *)GetWindowLongPtr(r->panel, GWLP_USERDATA);
+}
+
+static void panel_open(Rig *r, const char *url, Tab *t)
+{
+    r->panel = ai_chat_show(r->parent, "test-key-not-real", "custom", url ? url : "",
+                            "test-model", 0, NULL, NULL, NULL, NULL, NULL,
+                            t->st, "a", 1);
+    ai_chat_set_session(r->panel, t->term, &t->io);
+}
+
+/* Tab a is shown. Without a url the assistant is off, so a request ends at once
+ * and never reaches a network. */
+static int rig_open(Rig *r, const char *url)
+{
+    static int s_registered;
+    if (!s_registered) { ai_chat_init(GetModuleHandle(NULL)); s_registered = 1; }
+    memset(r, 0, sizeof *r);
+    ai_gate_set_enabled(url != NULL);
+    r->parent = CreateWindowExA(0, "STATIC", "", WS_POPUP, 0, 0, 400, 500, NULL, NULL,
+                                GetModuleHandle(NULL), NULL);
+    tab_open(&r->a);
+    tab_open(&r->b);
+    panel_open(r, url, &r->a);
+    return r->panel != NULL && data(r) != NULL;
+}
+
+/* Returns how many reply threads are still running (ai_chat_join_streams()). */
+static int rig_close(Rig *r)
+{
+    if (r->panel && IsWindow(r->panel)) DestroyWindow(r->panel);
+    const int left = ai_chat_join_streams(5000);
+    tab_free(&r->a);
+    tab_free(&r->b);
+    DestroyWindow(r->parent);
+    ai_gate_set_enabled(0);
+    return left;
+}
+
+static void show_tab(Rig *r, Tab *t)
+{
+    ai_chat_switch_session(r->panel, t->st, t->term, t->io.ctx ? &t->io : NULL, "", "", "tab");
+}
+
+/* on_tab_close() of the shown tab, as far as the panel and the memory go. */
+static void close_shown_tab(Rig *r, Tab *t)
+{
+    ai_chat_set_session(r->panel, NULL, NULL);
+    ai_chat_notify_session_closed(r->panel, t->st);
+    tab_free(t);
+}
+
+/* A card with these commands (NULL ends them) in `t`'s own set. Returns its id. */
+static int card(Tab *t, const char *c1, const char *c2, int approved)
+{
+    CmdBatch *b = cmd_batch_add(&t->st->batches, NULL, NULL);
+    const char *const cmds[2] = { c1, c2 };
+    for (int i = 0; i < 2 && cmds[i]; i++) {
+        const int at = chat_approval_add(&b->q, cmds[i], CMD_PLATFORM_LINUX);
+        if (at >= 0) b->q.entries[at].status = approved ? APPROVE_APPROVED : APPROVE_PENDING;
+    }
+    return b->id;
+}
+
+static void press(Rig *r, int id, int batch)
+{
+    SendMessage(r->panel, WM_COMMAND, MAKEWPARAM(id, 0), (LPARAM)batch);
+}
+
+/* The dispatcher's timer, with the terminal quiet for long enough: once to see
+ * what came in, once to act on it. */
+static void tick(Rig *r)
+{
+    for (int i = 0; i < 2; i++) {
+        if (!IsWindow(r->panel)) return;
+        data(r)->dispatch.last_change_tick -= CMD_DISPATCH_QUIET_MS;
+        SendMessage(r->panel, WM_TIMER, TIMER_CMD_QUEUE, 0);
+    }
+}
+
+static void ticks(Rig *r) { for (int i = 0; i < 5; i++) tick(r); }
+
+static int conv_has(const AiConversation *c, const char *text)
+{
+    for (int i = 0; i < c->msg_count; i++) {
+        const char *m = ai_msg_content(&c->messages[i]);
+        if (m && strstr(m, text)) return 1;
+    }
+    return 0;
+}
+
+static int row_shown(const Rig *r, const char *text)
+{
+    int n = 0;
+    for (const ChatMsgItem *it = data(r)->msg_list.head; it; it = it->next)
+        if (it->text && strstr(it->text, text)) n++;
+    return n;
+}
+
+/* Runs the thread's messages until `*flag` is at least `want`, 10 s at most. */
+typedef int (*DoneFn)(void *ctx);
+static int pump_until(DoneFn done, void *ctx)
+{
+    const ULONGLONG end = GetTickCount64() + 10000;
+    while (!done(ctx)) {
+        MSG m;
+        if (GetTickCount64() > end) return 0;
+        while (PeekMessage(&m, NULL, 0, 0, PM_REMOVE)) DispatchMessage(&m);
+        (void)MsgWaitForMultipleObjects(0, NULL, FALSE, 10, QS_ALLINPUT);
+    }
+    return 1;
+}
+
+/* ---- a queue half run ---- */
+
+int test_ai_panel_runs_a_card_into_its_own_tab(void)
+{
+    TEST_BEGIN();
+    Rig r;
+    ASSERT_TRUE(rig_open(&r, NULL));
+    const int id = card(&r.a, "one", "two", 0);
+    ticks(&r);
+    ASSERT_EQ(r.a.len, 0u);                          /* nobody has pressed Run */
+    press(&r, IDC_CMD_APPROVE_ALL, id);
+    ASSERT_EQ(r.a.len, 0u);                          /* Run itself types nothing */
+    tick(&r);
+    ASSERT_STR_EQ(r.a.typed, CLR "one\r");
+    press(&r, IDC_CMD_APPROVE_ALL, id);              /* pressed twice */
+    ticks(&r);
+    ASSERT_STR_EQ(r.a.typed, CLR "one\r");
+    out(&r.a, "one\r\ntom@web:~$ ");
+    tick(&r);
+    ASSERT_STR_EQ(r.a.typed, CLR "one\r" CLR "two\r");
+    out(&r.a, "two\r\ntom@web:~$ ");
+    ticks(&r);
+    ASSERT_EQ(data(&r)->dispatch.active, 0);
+    ASSERT_EQ(r.a.st->batches.count, 0);
+    ASSERT_STR_EQ(r.a.typed, CLR "one\r" CLR "two\r");
+    ASSERT_EQ(r.b.len, 0u);
+    ASSERT_EQ(rig_close(&r), 0);
+    TEST_END();
+}
+
+int test_ai_panel_stop_types_nothing_more(void)
+{
+    TEST_BEGIN();
+    Rig r;
+    ASSERT_TRUE(rig_open(&r, NULL));
+    press(&r, IDC_CMD_APPROVE_ALL, card(&r.a, "one", "two", 0));
+    tick(&r);
+    press(&r, IDC_CHAT_SEND, 0);                     /* the button reads Stop */
+    ASSERT_EQ(data(&r)->dispatch.active, 0);
+    ASSERT_EQ(r.a.st->batches.count, 0);
+    out(&r.a, "one\r\ntom@web:~$ ");
+    ticks(&r);
+    ASSERT_STR_EQ(r.a.typed, CLR "one\r");
+    /* The model is told what did not run. */
+    ASSERT_TRUE(conv_has(&data(&r)->conv, "started, stopped before it finished"));
+    ASSERT_TRUE(conv_has(&data(&r)->conv, "not run (batch stopped)"));
+    ASSERT_EQ(rig_close(&r), 0);
+    TEST_END();
+}
+
+/* Both tabs' first card is batch 1 of its own set. */
+int test_ai_panel_tab_switch_leaves_the_queue_behind(void)
+{
+    TEST_BEGIN();
+    Rig r;
+    ASSERT_TRUE(rig_open(&r, NULL));
+    const int ia = card(&r.a, "one", "two", 0);
+    const int ib = card(&r.b, "other", NULL, 0);
+    ASSERT_EQ(ia, ib);
+    press(&r, IDC_CMD_APPROVE_ALL, ia);
+    tick(&r);
+    ASSERT_STR_EQ(r.a.typed, CLR "one\r");
+
+    show_tab(&r, &r.b);
+    ASSERT_EQ(data(&r)->dispatch.active, 0);
+    out(&r.a, "one\r\ntom@web:~$ ");
+    out(&r.b, "\r\ntom@web:~$ ");
+    ticks(&r);
+    ASSERT_EQ(r.b.len, 0u);                          /* its own card waits for Run */
+    ASSERT_EQ(r.b.st->batches.count, 1);
+    ASSERT_STR_EQ(r.a.typed, CLR "one\r");
+    ASSERT_EQ(r.a.st->batches.count, 0);
+    ASSERT_EQ(r.a.st->run_log.count, 1);             /* what it did is kept */
+
+    show_tab(&r, &r.a);
+    out(&r.a, "\r\ntom@web:~$ ");
+    ticks(&r);
+    ASSERT_STR_EQ(r.a.typed, CLR "one\r");           /* and it does not start again */
+    ASSERT_EQ(rig_close(&r), 0);
+    TEST_END();
+}
+
+/* Two tabs each with approved commands: each is typed into its own session, and
+ * only while that tab is shown. */
+int test_ai_panel_two_queues_never_mix(void)
+{
+    TEST_BEGIN();
+    Rig r;
+    ASSERT_TRUE(rig_open(&r, NULL));
+    (void)card(&r.a, "a1", "a2", 1);
+    (void)card(&r.b, "b1", "b2", 1);
+    ai_chat_dispatch_start(data(&r), 1);
+    tick(&r);
+    show_tab(&r, &r.b);
+    ASSERT_EQ(data(&r)->dispatch.active, 1);         /* already approved: it goes on */
+    tick(&r);
+    ASSERT_STR_EQ(r.b.typed, CLR "b1\r");
+    out(&r.a, "a1\r\ntom@web:~$ ");
+    ticks(&r);
+    ASSERT_STR_EQ(r.b.typed, CLR "b1\r");            /* a's prompt says nothing about b */
+    out(&r.b, "b1\r\ntom@web:~$ ");
+    ticks(&r);
+    ASSERT_STR_EQ(r.b.typed, CLR "b1\r" CLR "b2\r");
+    ASSERT_STR_EQ(r.a.typed, CLR "a1\r");
+    ASSERT_EQ(rig_close(&r), 0);
+    TEST_END();
+}
+
+int test_ai_panel_lost_session_ends_the_queue(void)
+{
+    TEST_BEGIN();
+    Rig r;
+    ASSERT_TRUE(rig_open(&r, NULL));
+    press(&r, IDC_CMD_APPROVE_ALL, card(&r.a, "one", "two", 0));
+    tick(&r);
+    ai_chat_set_session(r.panel, NULL, NULL);        /* the connection is lost */
+    tick(&r);
+    ASSERT_EQ(data(&r)->dispatch.active, 0);
+    ASSERT_EQ(row_shown(&r, "remaining commands cancelled"), 1);
+    ASSERT_TRUE(conv_has(&data(&r)->conv, "not run (batch stopped)"));
+
+    out(&r.a, "\r\ntom@web:~$ ");
+    ai_chat_set_session(r.panel, r.a.term, &r.a.io);
+    ticks(&r);
+    ASSERT_STR_EQ(r.a.typed, CLR "one\r");
+    ASSERT_EQ(rig_close(&r), 0);
+    TEST_END();
+}
+
+int test_ai_panel_new_chat_drops_the_queue(void)
+{
+    TEST_BEGIN();
+    Rig r;
+    ASSERT_TRUE(rig_open(&r, NULL));
+    press(&r, IDC_CMD_APPROVE_ALL, card(&r.a, "one", "two", 0));
+    (void)card(&r.a, "three", NULL, 1);              /* waits behind it */
+    tick(&r);
+    press(&r, IDC_CHAT_NEWCHAT, 0);
+    ASSERT_EQ(r.a.st->batches.count, 0);
+    out(&r.a, "one\r\ntom@web:~$ ");
+    ticks(&r);
+    ASSERT_STR_EQ(r.a.typed, CLR "one\r");
+    ASSERT_EQ(data(&r)->conv.msg_count, 0);
+    ASSERT_EQ(rig_close(&r), 0);
+    TEST_END();
+}
+
+/* The panel is closed with a command running. The next panel over the same
+ * session starts nothing by itself, and the first one's voice work is told. */
+int test_ai_panel_destroyed_with_a_queue(void)
+{
+    TEST_BEGIN();
+    Rig r;
+    ASSERT_TRUE(rig_open(&r, NULL));
+    press(&r, IDC_CMD_APPROVE_ALL, card(&r.a, "one", "two", 0));
+    tick(&r);
+    g_tap_panel_closed = 0;
+    DestroyWindow(r.panel);
+    ASSERT_EQ(g_tap_panel_closed, 1);
+    ASSERT_EQ(r.a.st->batches.count, 0);
+    ASSERT_EQ(r.a.st->run_log.count, 1);
+    panel_open(&r, NULL, &r.a);
+    ASSERT_NOT_NULL(data(&r));
+    out(&r.a, "one\r\ntom@web:~$ ");
+    ticks(&r);
+    ASSERT_STR_EQ(r.a.typed, CLR "one\r");
+    ASSERT_EQ(rig_close(&r), 0);
+    TEST_END();
+}
+
+/* The shown tab is closed with a command running and another card waiting. */
+int test_ai_panel_tab_closed_with_a_queue(void)
+{
+    TEST_BEGIN();
+    Rig r;
+    ASSERT_TRUE(rig_open(&r, NULL));
+    press(&r, IDC_CMD_APPROVE_ALL, card(&r.a, "one", "two", 0));
+    (void)card(&r.a, "three", NULL, 1);
+    (void)card(&r.b, "other", NULL, 0);
+    tick(&r);
+    close_shown_tab(&r, &r.a);
+    ASSERT_EQ(data(&r)->dispatch.active, 0);
+    ASSERT_NULL(data(&r)->active_state);
+    ticks(&r);
+    press(&r, IDC_CMD_APPROVE_ALL, 1);               /* the dead card's button */
+    press(&r, IDC_CHAT_SEND, 0);
+    ticks(&r);
+    ASSERT_STR_EQ(r.a.typed, CLR "one\r");
+
+    show_tab(&r, &r.b);
+    ticks(&r);
+    ASSERT_EQ(r.b.len, 0u);
+    ASSERT_EQ(r.b.st->batches.count, 1);
+    ASSERT_EQ(rig_close(&r), 0);
+    TEST_END();
+}
+
+/* ---- a reply in flight ---- */
+
+typedef struct { Rig *r; HttpLoop *h; int want; const char *text; } Wait;
+
+static int asked(void *ctx)
+{
+    const Wait *w = (const Wait *)ctx;
+    return hl_requests(w->h) >= w->want;
+}
+
+static int streamed(void *ctx)    /* the first words are on screen */
+{
+    const Wait *w = (const Wait *)ctx;
+    return data(w->r)->stream_content_len > 0;
+}
+
+static int a_idle(void *ctx) { return !((const Wait *)ctx)->r->a.st->busy; }
+static int b_idle(void *ctx) { return !((const Wait *)ctx)->r->b.st->busy; }
+static int no_threads(void *ctx) { (void)ctx; return ai_stream_live_count() == 0; }
+
+static int ask(Rig *r, const char *text)
+{
+    ai_input_set_utf8(data(r)->hInput, text);
+    return ai_chat_send_user_message_ex(data(r), 0) == VSS_SENT;
+}
+
+static HttpLoop *serve(int mode, const HlAudio *a, char *url, size_t cap)
+{
+    HttpLoop *h = hl_start(mode, a);
+    if (h) (void)snprintf(url, cap, "http://127.0.0.1:%d/v1/chat/completions", hl_port(h));
+    return h;
+}
+
+/* The tab is closed while its reply streams. Its memory is reused by the next
+ * tab at once; the late reply reaches neither that one nor the tab now shown. */
+int test_ai_panel_tab_closed_while_a_reply_streams(void)
+{
+    TEST_BEGIN();
+    char url[96];
+    HttpLoop *h = serve(HLS_CHAT_SLOW, NULL, url, sizeof url);
+    ASSERT_NOT_NULL(h);
+    Rig r;
+    ASSERT_TRUE(rig_open(&r, url));
+    Wait w = { &r, h, 1, NULL };
+    ASSERT_TRUE(ask(&r, "question of a"));
+    ASSERT_TRUE(pump_until(asked, &w));
+    close_shown_tab(&r, &r.a);
+    ASSERT_EQ(data(&r)->streams.count, 0);
+    tab_open(&r.a);
+    show_tab(&r, &r.b);
+    ASSERT_TRUE(pump_until(no_threads, NULL));
+    ASSERT_EQ(r.a.st->conv.msg_count, 0);
+    ASSERT_EQ(r.a.st->busy, 0);
+    ASSERT_EQ(data(&r)->conv.msg_count, 0);
+    ASSERT_EQ(r.b.st->busy, 0);
+    ASSERT_EQ(rig_close(&r), 0);
+    hl_stop(h);
+    TEST_END();
+}
+
+/* A message the closed tab's thread had already posted. */
+int test_ai_panel_late_reply_of_a_closed_tab_is_dropped(void)
+{
+    TEST_BEGIN();
+    char url[96];
+    HttpLoop *h = serve(HLS_CHAT, NULL, url, sizeof url);
+    ASSERT_NOT_NULL(h);
+    Rig r;
+    ASSERT_TRUE(rig_open(&r, url));
+    ASSERT_TRUE(ask(&r, "question of a"));
+    /* The whole reply is posted to this thread's queue, unread. */
+    ASSERT_EQ(ai_chat_join_streams(10000), 0);
+    close_shown_tab(&r, &r.a);
+    tab_open(&r.a);
+    show_tab(&r, &r.a);
+    MSG m;
+    while (PeekMessage(&m, NULL, 0, 0, PM_REMOVE)) DispatchMessage(&m);
+    ASSERT_EQ(data(&r)->conv.msg_count, 0);
+    ASSERT_EQ(row_shown(&r, "Hello"), 0);
+    ASSERT_EQ(ai_stream_live_count(), 0);
+    ASSERT_EQ(rig_close(&r), 0);
+    hl_stop(h);
+    TEST_END();
+}
+
+/* Two replies at once: each lands in the conversation that asked. */
+int test_ai_panel_replies_land_in_their_own_tabs(void)
+{
+    TEST_BEGIN();
+    char url[96];
+    HttpLoop *h = serve(HLS_CHAT_SLOW, NULL, url, sizeof url);
+    ASSERT_NOT_NULL(h);
+    Rig r;
+    ASSERT_TRUE(rig_open(&r, url));
+    Wait w = { &r, h, 1, NULL };
+    ASSERT_TRUE(ask(&r, "question of a"));
+    ASSERT_TRUE(pump_until(asked, &w));
+    show_tab(&r, &r.b);
+    ASSERT_TRUE(ask(&r, "question of b"));
+    ASSERT_EQ(data(&r)->streams.count, 2);
+    ASSERT_TRUE(pump_until(a_idle, &w));
+    ASSERT_TRUE(conv_has(&r.a.st->conv, "question of a"));
+    ASSERT_TRUE(conv_has(&r.a.st->conv, "Hello world"));
+    ASSERT_FALSE(conv_has(&r.a.st->conv, "question of b"));
+    ASSERT_TRUE(pump_until(b_idle, &w));
+    ASSERT_TRUE(conv_has(&data(&r)->conv, "question of b"));
+    ASSERT_TRUE(conv_has(&data(&r)->conv, "Hello world"));
+    ASSERT_FALSE(conv_has(&data(&r)->conv, "question of a"));
+    ASSERT_EQ(rig_close(&r), 0);
+    hl_stop(h);
+    TEST_END();
+}
+
+/* A reply with commands for a tab that is no longer shown: a card in that tab,
+ * which waits for Run, and nothing typed anywhere. */
+int test_ai_panel_background_commands_wait_in_their_tab(void)
+{
+    TEST_BEGIN();
+    const char *path = TEST_TMP("panel_reply.sse");
+    FILE *f = fopen(path, "wb");
+    ASSERT_NOT_NULL(f);
+    fputs("data: {\"choices\":[{\"delta\":{\"content\":\"[EXEC]uptime[/EXEC]\"},"
+          "\"finish_reason\":\"stop\"}]}\n\ndata: [DONE]\n\n", f);
+    fclose(f);
+    HlAudio body = { 0, 0, 0.0, path };
+    char url[96];
+    HttpLoop *h = serve(HLS_SSE, &body, url, sizeof url);
+    ASSERT_NOT_NULL(h);
+    Rig r;
+    ASSERT_TRUE(rig_open(&r, url));
+    Wait w = { &r, h, 1, NULL };
+    ASSERT_TRUE(ask(&r, "how long is it up"));
+    show_tab(&r, &r.b);
+    ASSERT_TRUE(pump_until(a_idle, &w));
+    ASSERT_EQ(r.a.st->batches.count, 1);
+    ASSERT_EQ(r.b.st->batches.count, 0);
+    ticks(&r);
+    show_tab(&r, &r.a);
+    ticks(&r);
+    ASSERT_EQ(r.a.len, 0u);
+    ASSERT_EQ(r.b.len, 0u);
+    press(&r, IDC_CMD_APPROVE_ALL, 0);
+    tick(&r);
+    ASSERT_STR_EQ(r.a.typed, CLR "uptime\r");
+    ASSERT_EQ(r.b.len, 0u);
+    ASSERT_EQ(rig_close(&r), 0);
+    hl_stop(h);
+    remove(path);
+    TEST_END();
+}
+
+/* The panel (and with it the app) goes while a reply hangs half way: the thread
+ * leaves at once, not at a network timeout. */
+int test_ai_panel_destroyed_while_a_reply_hangs(void)
+{
+    TEST_BEGIN();
+    char url[96];
+    HttpLoop *h = serve(HLS_CHAT_STALL, NULL, url, sizeof url);
+    ASSERT_NOT_NULL(h);
+    Rig r;
+    ASSERT_TRUE(rig_open(&r, url));
+    Wait w = { &r, h, 1, NULL };
+    ASSERT_TRUE(ask(&r, "question of a"));
+    ASSERT_TRUE(pump_until(streamed, &w));
+    ASSERT_EQ(r.a.st->busy, 1);
+    DestroyWindow(r.panel);
+    ASSERT_EQ(ai_chat_join_streams(2000), 0);         /* what the app waits on exit */
+    ASSERT_EQ(ai_stream_live_count(), 0);
+    ASSERT_EQ(r.a.st->busy, 0);
+    ASSERT_NULL(r.a.st->stream_content);
+    ASSERT_TRUE(conv_has(&r.a.st->conv, "question of a"));
+    ASSERT_EQ(rig_close(&r), 0);
+    hl_stop(h);
+    TEST_END();
+}
+
+/* New Chat while a reply streams: the old reply is not the new chat's first. */
+int test_ai_panel_new_chat_while_a_reply_streams(void)
+{
+    TEST_BEGIN();
+    char url[96];
+    HttpLoop *h = serve(HLS_CHAT, NULL, url, sizeof url);
+    ASSERT_NOT_NULL(h);
+    Rig r;
+    ASSERT_TRUE(rig_open(&r, url));
+    ASSERT_TRUE(ask(&r, "old question"));
+    ASSERT_EQ(ai_chat_join_streams(10000), 0);        /* posted, unread */
+    press(&r, IDC_CHAT_NEWCHAT, 0);
+    MSG m;
+    while (PeekMessage(&m, NULL, 0, 0, PM_REMOVE)) DispatchMessage(&m);
+    ASSERT_EQ(data(&r)->conv.msg_count, 0);
+    ASSERT_NULL(data(&r)->msg_list.head);
+    ASSERT_EQ(r.a.st->busy, 0);
+    ASSERT_EQ(rig_close(&r), 0);
+    hl_stop(h);
+    TEST_END();
+}
+
+/* ---- the Critical question up while its tab goes ---- */
+
+static Rig *g_box_rig;
+static int  g_box_close_tab;     /* 1: the tab closes, 0: another tab is shown, -1: neither */
+static int  g_box_seen;
+
+static void CALLBACK box_timer(HWND hwnd, UINT msg, UINT_PTR id, DWORD now)
+{
+    (void)hwnd; (void)msg; (void)now;
+    HWND box = own_window("#32770", NULL);
+    if (!box) return;
+    KillTimer(NULL, id);
+    g_box_seen++;
+    if (g_box_close_tab == 1) close_shown_tab(g_box_rig, &g_box_rig->a);
+    if (g_box_close_tab >= 0) show_tab(g_box_rig, &g_box_rig->b);
+    PostMessage(box, WM_COMMAND, IDYES, 0);
+}
+
+/* Yes to "run everything unattended" answers for the tab that was asked about. */
+int test_ai_panel_policy_answer_dies_with_its_tab(void)
+{
+    TEST_BEGIN();
+    for (int c = -1; c <= 1; c++) {
+        Rig r;
+        ASSERT_TRUE(rig_open(&r, NULL));
+        CmdPolicy p = cmd_policy_default();
+        cmd_policy_set_allowed(&p, CMD_CRITICAL);
+        cmd_policy_set_auto(&p, 0);
+        data(&r)->approval_q.policy = p;
+        r.b.st->policy = p;
+        r.b.st->policy_seeded = 1;
+        g_box_rig = &r;
+        g_box_close_tab = c;
+        g_box_seen = 0;
+        SetTimer(NULL, 0, 30, box_timer);
+        press(&r, IDC_CHAT_AUTOAPPROVE, 0);
+        ASSERT_EQ(g_box_seen, 1);
+        /* Only with the same tab still shown does the answer count. */
+        ASSERT_EQ(cmd_policy_auto_on(data(&r)->approval_q.policy), c == -1);
+        ASSERT_EQ(data(&r)->policy_confirm_open, 0);
+        ASSERT_EQ(rig_close(&r), 0);
+    }
+    TEST_END();
+}
+
+#endif /* _WIN32 */
