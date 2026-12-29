@@ -1,6 +1,7 @@
 /* notice.c -- see notice.h. */
 
 #include "notice.h"
+#include "log_open_error.h"
 #include "opt_feature.h"
 #include "settings_help.h"
 #include <stdio.h>
@@ -456,4 +457,37 @@ int notice_launch_save_wanted(int demo, int added, int local_profile)
 {
     if (demo) return 0;   /* --ui-demo runs on the real config: save nothing */
     return (added || local_profile) ? 1 : 0;
+}
+
+/* ---- Session logs that cannot be written ---- */
+
+void notice_log_write_failed(Notice *n, const char *const *names,
+                             const int *errs, int count)
+{
+    if (!n) return;
+    blank(n, NOTICE_WARNING);
+    if (!names || !errs || count < 1) return;
+    set(n->title, sizeof(n->title), "Session Log");
+    set(n->closing, sizeof(n->closing),
+        "Logging is still on. Check that the drive with the log folder is "
+        "connected and has free space.");
+    if (count == 1) {
+        (void)snprintf(n->opening, sizeof(n->opening),
+                       "The session log for \"%s\" cannot be written and may "
+                       "be incomplete: %s.", names[0], log_error_reason(errs[0]));
+        return;
+    }
+    set(n->opening, sizeof(n->opening),
+        "These session logs cannot be written and may be incomplete:");
+    for (int i = 0; i < count && i < NOTICE_ITEMS_MAX; i++) {
+        NoticeItem *it = &n->items[n->item_count++];
+        if (i == NOTICE_ITEMS_MAX - 1 && count > NOTICE_ITEMS_MAX) {
+            set(it->label, sizeof(it->label), "And more");
+            (void)snprintf(it->value, sizeof(it->value), "%d other session logs",
+                           count - i);
+        } else {
+            set(it->label, sizeof(it->label), names[i]);
+            set(it->value, sizeof(it->value), log_error_reason(errs[i]));
+        }
+    }
 }

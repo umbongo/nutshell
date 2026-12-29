@@ -422,6 +422,7 @@ A session writes a log file with ANSI escape codes stripped (plain text only). S
 - Log files are named `<Log Name Format>_<name>.log` under the configured Log Directory — `<name>` is the session's profile name, falling back to its host. Log Name Format is a strftime format string (default: `%Y-%m-%d_%H-%M-%S`, e.g. `2026-09-07_14-30-00_myserver.log`). An empty or invalid format falls back to the default.
 - The **[L]** button on a tab is green while that tab is logging and grey otherwise; click it to start or stop the log for that tab
 - Logging status is also shown in tab tooltips
+- If a log that is being written cannot be written any more (a full disk, an unplugged drive), a **Session Log** notice says so, names the tab, gives the system's reason and warns that the log may be incomplete. It is shown once for each log; logs that fail together share one notice. It waits until no other dialog is open and you have paused typing for a moment. Logging stays on, in case space comes back
 - A log file or log folder that Nutshell creates (session, debug and issue logs) is readable only by you, SYSTEM and Administrators; one that already exists keeps its permissions, and FAT and exFAT drives have none to set. A copy of a log takes the permissions of the folder it is put in; a log moved on the same drive keeps its own
 
 ### Analysing an issue with AI

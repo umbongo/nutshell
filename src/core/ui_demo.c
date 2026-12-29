@@ -13,7 +13,7 @@
  * State names, in the order ui_demo_states() reports them.  "all" is
  * always last and always means "union of the panel states" (not "ansi",
  * "local", "thinking", "thinking-compact", "thinking-extended", "thinking-open", "cmddetail", "settings-debug", "policy-auto",
- * "policy-compact", "shortcuts", "notice-info", "notice-warning",
+ * "policy-compact", "shortcuts", "notice-info", "notice-warning", "notice-log-failed",
  * "voice-recording", "voice-transcribing", "voice-read-aloud", "settings-voice", "header-status" or "runlist", which reuse or swap content,
  * open a modal window or exist to show one thing). "ansi" sits before "local"
  * so the names tests/test_ui_demo.c anchors from the end of the list keep
@@ -27,7 +27,7 @@ static const char *const STATE_NAMES[] = {
     "nokey", "nosession", "batches", "runlist", "ansi", "origin", "local", "thinking", "thinking-compact", "thinking-extended",
     "thinking-open", "cmddetail",
     "settings-debug", "policy-auto", "policy-compact", "shortcuts", "notice-info", "notice-warning",
-    "voice-recording", "voice-transcribing", "voice-read-aloud", "settings-voice",
+    "notice-log-failed", "voice-recording", "voice-transcribing", "voice-read-aloud", "settings-voice",
     "header-status", "all"
 };
 #define N_STATES ((int)(sizeof(STATE_NAMES) / sizeof(STATE_NAMES[0])))
@@ -812,7 +812,8 @@ int ui_demo_build(const char *state, AiConversation *conv,
     /* "shortcuts" (2026-10-20) adds nothing either: the win32 side opens the
      * keyboard shortcuts sheet (Help > Keyboard Shortcuts) over the empty
      * demo session. Not part of "all": the sheet is modal. */
-    /* "notice-info" and "notice-warning" (the AI switch, Task 3) likewise add
+    /* "notice-info", "notice-warning" (the AI switch, Task 3) and
+     * "notice-log-failed" (a session log that cannot be written) likewise add
      * nothing: the win32 side opens the themed notice dialog over the empty
      * demo session. Not part of "all": the dialog is modal. */
 

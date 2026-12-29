@@ -516,6 +516,11 @@ static int notice_run(HWND owner, const Notice *n, const ThemeColors *theme, int
     return result;
 }
 
+int notice_dlg_is_open(void)
+{
+    return g_notice_depth > 0;
+}
+
 int notice_dlg_show(HWND owner, const Notice *n, const ThemeColors *theme)
 {
     return notice_run(owner, n, theme, 0);

@@ -1834,6 +1834,8 @@ int test_ansi_strip_string_sequences(void);
 int test_session_log_write_failure_is_reported_once(void);
 int test_session_log_restart_starts_clean(void);
 int test_session_log_aside_leaves_the_stream_alone(void);
+int test_session_log_notice_due_once_per_log(void);
+int test_session_log_notice_waits_its_turn(void);
 int test_ansi_strip_feed_unterminated_sequence_is_bounded(void);
 int test_ansi_strip_feed_long_sequence_within_bound(void);
 /* test_log_open_error.c */
@@ -5301,6 +5303,8 @@ int test_notice_msg_session_not_found_formats_name(void);
 int test_notice_msg_text_args(void);
 int test_notice_msg_log_start_failed(void);
 int test_notice_msg_paste_stopped(void);
+int test_notice_log_write_failed_one(void);
+int test_notice_log_write_failed_several(void);
 int test_notice_msg_title_args(void);
 int test_notice_msg_long_arg_truncates(void);
 int test_notice_msg_bad_id(void);
@@ -8737,6 +8741,8 @@ int main(void) {
     failed += test_session_log_write_failure_is_reported_once();
     failed += test_session_log_restart_starts_clean();
     failed += test_session_log_aside_leaves_the_stream_alone();
+    failed += test_session_log_notice_due_once_per_log();
+    failed += test_session_log_notice_waits_its_turn();
     failed += test_ansi_strip_feed_unterminated_sequence_is_bounded();
     failed += test_ansi_strip_feed_long_sequence_within_bound();
     failed += test_log_open_error_names_path_and_reason();
@@ -12488,6 +12494,8 @@ int main(void) {
         failed += test_notice_msg_text_args();
         failed += test_notice_msg_log_start_failed();
         failed += test_notice_msg_paste_stopped();
+        failed += test_notice_log_write_failed_one();
+        failed += test_notice_log_write_failed_several();
         failed += test_notice_msg_title_args();
         failed += test_notice_msg_long_arg_truncates();
         failed += test_notice_msg_bad_id();

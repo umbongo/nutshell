@@ -46,6 +46,9 @@
  * returns, never from inside it. `theme` may be NULL (the first theme). */
 int notice_dlg_show(HWND owner, const Notice *n, const ThemeColors *theme);
 
+/* Whether a notice is on the screen. */
+int notice_dlg_is_open(void);
+
 /* The same dialog as a question: returns 1 for the action button (or Enter on
  * it), 0 for the OK button (Enter on it included; its text is n->ok_label),
  * -1 for Escape, the close box, the third button (n->cancel_label) or a

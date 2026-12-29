@@ -60,7 +60,8 @@
 #define WM_OPEN_DEMO_SHORTCUTS  (WM_USER + 6)
 /* --ui-demo=notice-info / notice-warning: posted once the demo session
  * exists, to open the themed notice dialog over it. wParam 0 = the upgrade
- * sample (info), 1 = the invalid-config sample (warning). */
+ * sample (info), 1 = the invalid-config sample (warning), 2 = the session log
+ * that cannot be written. */
 #define WM_OPEN_DEMO_NOTICE     (WM_USER + 8)
 /* --ui-demo=settings-voice: posted once the demo session exists, to open
  * Settings on the Voice page (voice and AI ticked in memory only). */
@@ -72,6 +73,9 @@
 /* A fixed notice raised where a modal loop must not run (the poll tick, a
  * shell being started): wParam is the NoticeMsgId, lParam its heap text. */
 #define WM_NOTICE_LATER         (WM_USER + 11)
+/* Posted by the WM_TIMER poll when a session log that cannot be written has
+ * had no notice yet (log_notice_poll()). */
+#define WM_LOG_NOTICE           (WM_USER + 12)
 /* One-shot timer that puts the window title back after Mark Issue's flash. */
 #define IDT_ISSUE_TITLE         5
 /* One-shot timer for a right-click paste held for its set time. */
@@ -547,6 +551,11 @@ void show_about_dialog(HWND parent);
 
 FILE *open_session_log(Session *s, const char *name, const char *hostname);
 void on_log_toggle(int index, void *user_data);
+/* The notice of session logs that cannot be written: the poll tick asks, the
+ * WM_LOG_NOTICE handler shows. Once per log; see session_log.h. */
+void log_notice_poll(HWND hwnd);
+void log_notice_show(HWND hwnd);
+void log_notice_app_closing(void);
 void mark_issue(HWND hwnd, const char *via);
 void open_debug_log_folder(HWND hwnd);
 

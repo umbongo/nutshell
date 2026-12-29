@@ -417,3 +417,50 @@ Invoke-Case "local_resize_keeps_history" @{ debug_enabled = $true; debug_level_t
     Save-NutshellScreenshot -Session $s -Path (Join-Path $Artifacts "local_resize_keeps_history.png") | Out-Null
     "5 shrinks and 5 grows: anchor=top why=size, at most 2 ConPTY sizes per burst, last = final grid, scrollback never shrank, all 120 lines once then KEEP_MARKER and the prompt"
 } -ExtraArgs @("-sn", "cmd") -ExtraProfiles @(@{ name = "cmd"; kind = "local"; shell = "cmd.exe" })
+
+# ---- A session log that cannot be written ---------------------------------------
+# Another handle locks every byte of the log, so the app's next write fails on
+# the real file system, with no disk filled. The notice comes once for that
+# log, and again for a newly started one.
+Invoke-Case "log_write_failure_notice" @{} {
+    param($s)
+
+    function Lock-LogAndWrite {
+        param([string] $Path, [string] $Marker)
+        $fs = [IO.File]::Open($Path, 'Open', 'ReadWrite', 'ReadWrite')
+        $fs.Lock(0, [long]::MaxValue)
+        Send-NutshellLine -Session $s -Line "echo ${Marker}_1"
+        Start-Sleep -Milliseconds 500
+        Send-NutshellLine -Session $s -Line "echo ${Marker}_2"
+        return $fs
+    }
+
+    Start-Sleep -Seconds 2
+    $log1 = Start-NutshellLogging -Session $s
+    Send-NutshellLine -Session $s -Line "echo BEFORE_LOCK"
+    Assert-True (Wait-NutshellLog -Session $s -Pattern "BEFORE_LOCK" -TimeoutSec 15) "the log never received output"
+
+    $fs = Lock-LogAndWrite -Path $log1 -Marker "LOST"
+    try {
+        # Longer than the notice's wait for a pause in typing.
+        $dlg = Wait-NutshellDialog -Session $s -Title "^Session Log$" -TimeoutSec 30
+        Assert-True ($dlg -ne [IntPtr]::Zero) "no Session Log notice although the log cannot be written"
+        Save-NutshellScreenshot -Session $s -Hwnd ([long]$dlg) -Path (Join-Path $Artifacts "log-write-failure-notice.png") | Out-Null
+        [NutshellNative]::PostMessage($dlg, $WM_CLOSE, [IntPtr]::Zero, [IntPtr]::Zero) | Out-Null
+        Start-Sleep -Milliseconds 700
+        Send-NutshellLine -Session $s -Line "echo LOST_AGAIN"
+        $again = Wait-NutshellDialog -Session $s -Title "^Session Log$" -TimeoutSec 5
+        Assert-True ($again -eq [IntPtr]::Zero) "the notice came a second time for the same log"
+    } finally { $fs.Dispose() }
+
+    Send-NutshellCommand -Session $s -Id 2005 -SettleMs 1500   # IDM_FILE_LOG_STOP
+    $log2 = Start-NutshellLogging -Session $s
+    $fs = Lock-LogAndWrite -Path $log2 -Marker "NEWLOG"
+    try {
+        $dlg = Wait-NutshellDialog -Session $s -Title "^Session Log$" -TimeoutSec 30
+        Assert-True ($dlg -ne [IntPtr]::Zero) "no notice for a newly started log"
+        [NutshellNative]::PostMessage($dlg, $WM_CLOSE, [IntPtr]::Zero, [IntPtr]::Zero) | Out-Null
+    } finally { $fs.Dispose() }
+    "one notice per log, again for the next one"
+} -ExtraArgs @("-sn", "lc") -ExtraProfiles @(@{ name = "lc"; kind = "local"; shell = "cmd.exe" })
+

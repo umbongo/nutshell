@@ -1,3 +1,4 @@
+#include <errno.h>
 #include "test_framework.h"
 #include "notice.h"
 #include "settings_layout.h"
@@ -560,6 +561,63 @@ int test_notice_msg_paste_stopped(void)
     ASSERT_STR_EQ(n.opening, "12 of 99 bytes");
     ASSERT_EQ(notice_msg(&n, NOTICE_MSG_PASTE_STOPPED, NULL), 1);
     ASSERT_TRUE(strstr(n.opening, "did not accept") != NULL);
+    TEST_END();
+}
+
+int test_notice_log_write_failed_one(void)
+{
+    TEST_BEGIN();
+    Notice n;
+    const char *names[1] = { "web01" };
+    const int errs[1] = { ENOSPC };
+    char want[256];
+    snprintf(want, sizeof(want), "The session log for \"web01\" cannot be "
+             "written and may be incomplete: %s.", strerror(ENOSPC));
+    notice_log_write_failed(&n, names, errs, 1);
+    ASSERT_STR_EQ(n.title, "Session Log");
+    ASSERT_EQ(n.tone, NOTICE_WARNING);
+    ASSERT_STR_EQ(n.opening, want);
+    ASSERT_EQ(n.item_count, 0);
+    ASSERT_STR_EQ(n.closing, "Logging is still on. Check that the drive with "
+                  "the log folder is connected and has free space.");
+    ASSERT_STR_EQ(n.action, "");
+    /* A name is data, never a format; no errno gives the generic reason. */
+    const char *odd[1] = { "50%s %d" };
+    const int none[1] = { 0 };
+    notice_log_write_failed(&n, odd, none, 1);
+    ASSERT_STR_EQ(n.opening, "The session log for \"50%s %d\" cannot be "
+                  "written and may be incomplete: unknown error.");
+    TEST_END();
+}
+
+int test_notice_log_write_failed_several(void)
+{
+    TEST_BEGIN();
+    static Notice n;
+    const char *names[3] = { "web01", "db01", "Local shell" };
+    const int errs[3] = { ENOSPC, EACCES, 0 };
+    notice_log_write_failed(&n, names, errs, 3);
+    ASSERT_STR_EQ(n.opening,
+                  "These session logs cannot be written and may be incomplete:");
+    ASSERT_EQ(n.item_count, 3);
+    ASSERT_STR_EQ(n.items[0].label, "web01");
+    ASSERT_STR_EQ(n.items[0].value, strerror(ENOSPC));
+    ASSERT_STR_EQ(n.items[1].label, "db01");
+    ASSERT_STR_EQ(n.items[1].value, strerror(EACCES));
+    ASSERT_STR_EQ(n.items[2].label, "Local shell");
+    ASSERT_STR_EQ(n.items[2].value, "unknown error");
+
+    const char *many[NOTICE_ITEMS_MAX + 3];
+    int merr[NOTICE_ITEMS_MAX + 3];
+    for (int i = 0; i < NOTICE_ITEMS_MAX + 3; i++) { many[i] = "s"; merr[i] = 0; }
+    notice_log_write_failed(&n, many, merr, NOTICE_ITEMS_MAX + 3);
+    ASSERT_EQ(n.item_count, NOTICE_ITEMS_MAX);
+    ASSERT_STR_EQ(n.items[NOTICE_ITEMS_MAX - 1].label, "And more");
+    ASSERT_STR_EQ(n.items[NOTICE_ITEMS_MAX - 1].value, "4 other session logs");
+
+    notice_log_write_failed(&n, NULL, NULL, 0);
+    ASSERT_STR_EQ(n.title, "");
+    notice_log_write_failed(NULL, names, errs, 3);
     TEST_END();
 }
 

@@ -179,6 +179,62 @@ int test_session_log_aside_leaves_the_stream_alone(void)
     TEST_END();
 }
 
+/* The notice (spec: one per log). A stream opened for reading stands in for
+ * the disk. */
+int test_session_log_notice_due_once_per_log(void)
+{
+    TEST_BEGIN();
+    char path[512];
+    snprintf(path, sizeof(path), "%s", TEST_TMP("session_log_notice.txt"));
+    remove(path);
+    FILE *f = test_fopen_private(path);
+    ASSERT_NOT_NULL(f);
+    fclose(f);
+    f = fopen(path, "rb");
+    ASSERT_NOT_NULL(f);
+    SessionLog sl;
+    memset(&sl, 0, sizeof(sl));
+    ASSERT_FALSE(session_log_notice_due(&sl));
+    session_log_write(&sl, f, 0u, "one", 3);
+    ASSERT_TRUE(session_log_notice_due(&sl));
+    ASSERT_TRUE(session_log_errno(&sl) != 0);
+    /* Due stays due until the notice has been shown. */
+    session_log_write(&sl, f, 0u, "two", 3);
+    ASSERT_TRUE(session_log_notice_due(&sl));
+    session_log_notice_told(&sl);
+    ASSERT_FALSE(session_log_notice_due(&sl));
+    session_log_write(&sl, f, 0u, "three", 5);
+    session_log_write_aside(&sl, f, 0u, "echo", 4);
+    ASSERT_FALSE(session_log_notice_due(&sl));
+    ASSERT_TRUE(session_log_failed(&sl));
+    /* A newly started log, which may get the old one's FILE and position. */
+    session_log_reset(&sl);
+    ASSERT_FALSE(session_log_failed(&sl));
+    ASSERT_FALSE(session_log_notice_due(&sl));
+    session_log_write(&sl, f, 0u, "four", 4);
+    ASSERT_TRUE(session_log_notice_due(&sl));
+    fclose(f);
+    remove(path);
+    session_log_reset(NULL);
+    session_log_notice_told(NULL);
+    ASSERT_FALSE(session_log_notice_due(NULL));
+    ASSERT_EQ(session_log_errno(NULL), 0);
+    TEST_END();
+}
+
+int test_session_log_notice_waits_its_turn(void)
+{
+    TEST_BEGIN();
+    const unsigned long q = SESSION_LOG_NOTICE_QUIET_MS;
+    ASSERT_TRUE(session_log_notice_may_show(0, 0, q));
+    ASSERT_TRUE(session_log_notice_may_show(0, 0, q * 100u));
+    ASSERT_FALSE(session_log_notice_may_show(1, 0, q));      /* app closing */
+    ASSERT_FALSE(session_log_notice_may_show(0, 1, q));      /* a dialog is up */
+    ASSERT_FALSE(session_log_notice_may_show(0, 0, q - 1u)); /* mid-typing */
+    ASSERT_FALSE(session_log_notice_may_show(0, 0, 0u));
+    TEST_END();
+}
+
 /* A CSI or OSC that never ends is given up after ANSI_SEQ_MAX bytes. */
 int test_ansi_strip_feed_unterminated_sequence_is_bounded(void)
 {

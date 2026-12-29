@@ -14,6 +14,8 @@ typedef struct {
     long         end;       /* ftell() after the last write to it */
     AnsiStripper strip;
     int          failed;    /* a write or flush to it has failed */
+    int          err;       /* errno of the first failure */
+    int          told;      /* the user has had this log's notice */
 } SessionLog;
 
 /* Append output as it arrived from the session, escape sequences removed, and
@@ -35,5 +37,23 @@ void session_log_write_aside(SessionLog *sl, FILE *f, unsigned sid,
 
 /* 1 once a write or flush to the current log has failed (a full disk). */
 int session_log_failed(const SessionLog *sl);
+
+/* The errno of the first failed write or flush to the current log, else 0. */
+int session_log_errno(const SessionLog *sl);
+
+/* A newly started log: nothing failed, nothing said. Call it when the file is
+ * opened, which may be at the old one's address and position. */
+void session_log_reset(SessionLog *sl);
+
+/* One notice per log: due from the first failure until it has been told. */
+int  session_log_notice_due(const SessionLog *sl);
+void session_log_notice_told(SessionLog *sl);
+
+/* Whether a due notice may open now: never while the app closes, never over
+ * another dialog or notice (they would stack), and not until the user has
+ * paused (idle_ms since the last input), since the output that fails to be
+ * logged is often the echo of what is being typed. */
+#define SESSION_LOG_NOTICE_QUIET_MS 1500ul
+int session_log_notice_may_show(int closing, int dialog_up, unsigned long idle_ms);
 
 #endif

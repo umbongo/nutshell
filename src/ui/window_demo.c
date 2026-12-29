@@ -7,6 +7,7 @@
 #include "ai_gate.h"
 #include "voice_gate.h"
 #include "ui_demo.h"
+#include <errno.h>
 #include "themed_button.h"
 #include "custom_scrollbar.h"
 #include "ai_dock.h"
@@ -186,6 +187,8 @@ void create_demo_session(HWND hwnd)
      * the demo session, posted for the same reason. */
     if (strcmp(state, "notice-info") == 0)
         PostMessage(hwnd, WM_OPEN_DEMO_NOTICE, 0, 0);
+    if (strcmp(state, "notice-log-failed") == 0)
+        PostMessage(hwnd, WM_OPEN_DEMO_NOTICE, 2, 0);
     if (strcmp(state, "notice-warning") == 0)
         PostMessage(hwnd, WM_OPEN_DEMO_NOTICE, 1, 0);
     /* --ui-demo=settings-voice: Settings on the Voice page, posted for the
@@ -194,7 +197,8 @@ void create_demo_session(HWND hwnd)
         PostMessage(hwnd, WM_OPEN_DEMO_SETTINGS_VOICE, 0, 0);
 }
 
-/* --ui-demo=notice-info (which 0) and notice-warning (which 1): the sample
+/* --ui-demo=notice-info (which 0), notice-warning (which 1) and
+ * notice-log-failed (which 2): the sample
  * notices built by the real builders, with a fake report that lists
  * ai_enabled (decided on) and a sample backup name. The action button's
  * result is ignored: nothing opens Settings from a demo. */
@@ -215,6 +219,10 @@ void show_demo_notice(HWND hwnd, int which)
         memset(&s, 0, sizeof(s));
         s.ai_enabled = 1;
         (void)notice_upgrade(&n, APP_VERSION, &rep, &s);
+    } else if (which == 2) {
+        const char *const names[1] = { "demo" };
+        const int errs[1] = { ENOSPC };
+        notice_log_write_failed(&n, names, errs, 1);
     } else {
         notice_invalid(&n, "nutshell.config.bad-20261123-101500");
     }

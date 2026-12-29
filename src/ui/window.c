@@ -1186,6 +1186,8 @@ static LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lPara
                 /* Outside the per-session io.ctx/CONN_IDLE gate above. */
                 selection_tick(hwnd);
                 window_caption_tick(hwnd);
+                /* Whichever path wrote to a log, its failure shows here. */
+                log_notice_poll(hwnd);
             } else if (wParam == 2) {
                 /* 500ms animation: append dots to each connecting session */
                 BOOL needs_repaint = FALSE;
@@ -1308,6 +1310,10 @@ static LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lPara
 
         case WM_OPEN_DEMO_NOTICE:
             show_demo_notice(hwnd, (int)wParam);
+            return 0;
+
+        case WM_LOG_NOTICE:
+            log_notice_show(hwnd);
             return 0;
 
         case WM_NOTICE_LATER: {
@@ -2695,6 +2701,7 @@ static LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lPara
             return 1;
 
         case WM_DESTROY:
+            log_notice_app_closing();
             rclick_paste_abort(hwnd);
             origin_tip_destroy();
             /* The AI panel first: its WM_DESTROY saves the conversation into

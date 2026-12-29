@@ -47,28 +47,29 @@ int test_ui_demo_states_list_ends_in_all(void)
     int count = 0;
     const char *const *states = ui_demo_states(&count);
     ASSERT_NOT_NULL(states);
-    ASSERT_EQ(count, 30);
+    ASSERT_EQ(count, 31);
     ASSERT_STR_EQ(states[count - 1], "all");
     ASSERT_STR_EQ(states[count - 2], "header-status");     /* 2026-11-24 */
     ASSERT_STR_EQ(states[count - 3], "settings-voice");    /* modal, not part of "all" */
     ASSERT_STR_EQ(states[count - 4], "voice-read-aloud");  /* 2026-11-28 */
     ASSERT_STR_EQ(states[count - 5], "voice-transcribing");
     ASSERT_STR_EQ(states[count - 6], "voice-recording");
-    ASSERT_STR_EQ(states[count - 7], "notice-warning");
-    ASSERT_STR_EQ(states[count - 8], "notice-info");
-    ASSERT_STR_EQ(states[count - 9], "shortcuts");
-    ASSERT_STR_EQ(states[count - 10], "policy-compact");
-    ASSERT_STR_EQ(states[count - 11], "policy-auto");
-    ASSERT_STR_EQ(states[count - 12], "settings-debug");
-    ASSERT_STR_EQ(states[count - 13], "cmddetail");
-    ASSERT_STR_EQ(states[count - 14], "thinking-open");
-    ASSERT_STR_EQ(states[count - 15], "thinking-extended");
-    ASSERT_STR_EQ(states[count - 16], "thinking-compact");
-    ASSERT_STR_EQ(states[count - 17], "thinking");
-    ASSERT_STR_EQ(states[count - 18], "local");
-    ASSERT_STR_EQ(states[count - 19], "origin");   /* AI command bars; not part of "all" */
-    ASSERT_STR_EQ(states[count - 20], "ansi");
-    ASSERT_STR_EQ(states[count - 21], "runlist");   /* not part of "all" */
+    ASSERT_STR_EQ(states[count - 7], "notice-log-failed");
+    ASSERT_STR_EQ(states[count - 8], "notice-warning");
+    ASSERT_STR_EQ(states[count - 9], "notice-info");
+    ASSERT_STR_EQ(states[count - 10], "shortcuts");
+    ASSERT_STR_EQ(states[count - 11], "policy-compact");
+    ASSERT_STR_EQ(states[count - 12], "policy-auto");
+    ASSERT_STR_EQ(states[count - 13], "settings-debug");
+    ASSERT_STR_EQ(states[count - 14], "cmddetail");
+    ASSERT_STR_EQ(states[count - 15], "thinking-open");
+    ASSERT_STR_EQ(states[count - 16], "thinking-extended");
+    ASSERT_STR_EQ(states[count - 17], "thinking-compact");
+    ASSERT_STR_EQ(states[count - 18], "thinking");
+    ASSERT_STR_EQ(states[count - 19], "local");
+    ASSERT_STR_EQ(states[count - 20], "origin");   /* AI command bars; not part of "all" */
+    ASSERT_STR_EQ(states[count - 21], "ansi");
+    ASSERT_STR_EQ(states[count - 22], "runlist");   /* not part of "all" */
     TEST_END();
 }
 
@@ -630,7 +631,7 @@ int test_ui_demo_shortcuts_is_an_empty_state(void)
 int test_ui_demo_notice_states_are_empty_states(void)
 {
     TEST_BEGIN();
-    const char *names[2] = { "notice-info", "notice-warning" };
+    const char *names[3] = { "notice-info", "notice-warning", "notice-log-failed" };
     for (int i = 0; i < 2; i++) {
         AiConversation conv;
         ApprovalQueue approval, approval2;

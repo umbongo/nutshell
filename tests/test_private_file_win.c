@@ -11,6 +11,9 @@
 #include <string.h>
 #include "test_framework.h"
 #include "private_file.h"
+#include "local_pty.h"
+#include "session_log.h"
+#include "term.h"
 #include "dlog.h"
 #include "log_open_error.h"
 
@@ -288,3 +291,63 @@ int test_private_file_debug_log_platform(void)
 }
 
 #endif /* _WIN32 */
+
+/* A session log that really cannot be written: another handle locks the file,
+ * the failure a write meets on the real file system. The output goes in by the
+ * local shell's poll path. */
+int test_session_log_locked_file_fails_and_is_due_once(void)
+{
+    TEST_BEGIN();
+    char dir[MAX_PATH], path[MAX_PATH + 64];
+    ASSERT_TRUE(GetTempPathA(sizeof(dir), dir) > 0u);
+    (void)snprintf(path, sizeof(path), "%snutshell_locked_log_%lu.log", dir,
+                   (unsigned long)GetCurrentProcessId());
+    (void)DeleteFileA(path);
+    int unrestricted = 0;
+    FILE *f = private_fopen_append(path, &unrestricted);
+    ASSERT_NOT_NULL(f);
+    Terminal *t = term_init(24, 80, 100);
+    ASSERT_NOT_NULL(t);
+
+    local_pty_deliver(t, f, "before\r\n", 8);
+    ASSERT_FALSE(session_log_failed(&t->log));
+
+    HANDLE h = CreateFileA(path, GENERIC_READ | GENERIC_WRITE,
+                           FILE_SHARE_READ | FILE_SHARE_WRITE, NULL,
+                           OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, NULL);
+    ASSERT_TRUE(h != INVALID_HANDLE_VALUE);
+    OVERLAPPED ov;
+    memset(&ov, 0, sizeof(ov));
+    ASSERT_TRUE(LockFileEx(h, LOCKFILE_EXCLUSIVE_LOCK, 0, MAXDWORD, MAXDWORD, &ov));
+
+    int shown = 0;
+    for (int poll = 0; poll < 5; poll++) {
+        local_pty_deliver(t, f, "lost\r\n", 6);
+        if (session_log_notice_due(&t->log)) {
+            session_log_notice_told(&t->log);
+            shown++;
+        }
+    }
+    ASSERT_TRUE(session_log_failed(&t->log));
+    ASSERT_EQ(shown, 1);
+    ASSERT_TRUE(session_log_errno(&t->log) != 0);
+
+    /* Space comes back: logging goes on, and no second notice. */
+    ASSERT_TRUE(UnlockFileEx(h, 0, MAXDWORD, MAXDWORD, &ov));
+    CloseHandle(h);
+    clearerr(f);
+    local_pty_deliver(t, f, "after\r\n", 7);
+    ASSERT_FALSE(session_log_notice_due(&t->log));
+    fclose(f);
+    char got[256];
+    FILE *r = fopen(path, "rb");
+    ASSERT_NOT_NULL(r);
+    size_t n = fread(got, 1u, sizeof(got) - 1u, r);
+    fclose(r);
+    got[n] = '\0';
+    ASSERT_TRUE(strstr(got, "before") != NULL);
+    ASSERT_TRUE(strstr(got, "after") != NULL);
+    term_free(t);
+    (void)DeleteFileA(path);
+    TEST_END();
+}
