@@ -9,6 +9,7 @@
 #include <winsock2.h>   /* Must come before windows.h */
 #include <windows.h>
 #include "ui.h"
+#include "renderer.h"
 #include "term.h"
 #include "session_io.h"
 #include "admin_pty.h"
@@ -27,6 +28,7 @@
 #include "ai_chat.h"
 #include "selection.h"
 #include "mouse_report.h"
+#include "ui_theme.h"
 #include "worker_life.h"
 #include "conn_prompt.h"
 #include "telnet_io.h"
@@ -345,7 +347,33 @@ typedef enum {
 
 /* ---- window.c -------------------------------------------------------------- */
 
+extern int g_tab_height;                    /* the top edge of the terminal, px */
+extern int g_left_margin;                   /* the left edge of the text, px */
+extern HWND g_hwndTabs;                     /* the tab strip */
+extern Renderer g_renderer;                 /* the terminal renderer: font, cell size, display buffer */
 extern Config *g_config;                    /* the loaded config; NULL once the window is destroyed */
+extern HINSTANCE g_hInst;                   /* for windows and classes created later */
+extern HWND g_hwndAiChat;                   /* the AI panel; NULL when there is none */
+extern HWND g_hwndScrollbar;                /* the terminal scrollbar */
+extern const ThemeColors *g_theme;          /* the theme in use */
+extern int g_ai_reopen_after_connect;       /* set at connect, used at WM_CONN_DONE */
+extern PasteState g_paste;                  /* its target is checked before a session closes */
+extern Session *g_drag_session;             /* the selection drag that holds the capture */
+
+void rclick_paste_abort(HWND hwnd);
+int docked_panel_width(int client_w);
+void end_terminal_drag(HWND hwnd);
+void ai_panel_detach(Session *s);
+const char *active_config_path(void);
+FILE *open_session_log(Session *s, const char *name, const char *hostname);
+void ai_panel_attach(Session *s);
+void ai_panel_reopen_if_due(const Session *s);
+void hide_ai_panel(HWND parent);
+void paste_cancel(void);
+void key_oneshot_clear(void);
+void mouse_release_capture(HWND hwnd, const Session *s);
+void mouse_release_all(HWND hwnd, Session *s);
+void origin_tip_destroy(void);
 
 /* ---- window_connect.c ------------------------------------------------------ */
 
@@ -353,5 +381,55 @@ void conn_job_release(ConnJob *j);
 void conn_ui_request_cancel(ConnJob *j);
 int start_connection(Session *s, HWND hwnd);
 int conn_jobs_done(void);
+
+/* ---- window_session.c ------------------------------------------------------ */
+
+extern Session *g_active_session;           /* the selected tab; NULL when there is none */
+extern Session *g_session_list;             /* every open tab */
+
+void term_say(Terminal *t, const char *text, size_t len);
+void session_mark_terminal_input(void);
+void session_note_write(Session *s, int rc, size_t want, const char *src);
+void session_note_write_agg(Session *s, const WriteAgg *a, const char *src);
+int session_write_noted(Session *s, const char *data, size_t len,
+                        const char *src);
+void apply_terminal_settings(Session *s);
+void session_send_reply(Session *s);
+Session *create_session(int rows, int cols);
+SessionIo *session_io_ptr(Session *s);
+void session_input_stall_reset(Session *s);
+void session_close_io(Session *s);
+void free_session(Session *s);
+void on_tab_select(int index, void *user_data);
+void on_tab_close(int index, void *user_data);
+int window_env_str(const char *name, char *out, size_t out_size);
+void admin_shell_step(HWND hwnd, Session *s);
+void on_session_connect(const Profile *info);
+void on_tab_new(void);
+void on_status_click(int index, void *user_data, TabStatus status);
+void session_send_bytes_to(HWND hwnd, Session *s, const char *bytes, size_t n);
+void session_send_bytes(HWND hwnd, const char *bytes, size_t n);
+void close_active_tab(void);
+
+/* ---- window_term.c --------------------------------------------------------- */
+
+extern const char *g_size_why;              /* read by WM_SIZE for its log line */
+extern bool g_issue_flash;                  /* Mark Issue's caption is showing */
+
+void invalidate_terminal_why(HWND hwnd, const char *why);
+void invalidate_terminal(HWND hwnd);
+void force_full_terminal_repaint(HWND hwnd, Terminal *term);
+void session_send_resize(Session *s, int cols, int rows);
+bool session_resize_term(Session *s, int cols, int rows, const char *why);
+void session_fit_grid(Session *s, int cols, int rows, const char *why);
+void session_take_resize(HWND hwnd, Session *s, int flush);
+void send_size_why(HWND hwnd, const char *why);
+void sync_session_grid(HWND hwnd, Session *s);
+void window_caption_refresh(HWND hwnd, bool force);
+void window_caption_tick(HWND hwnd);
+void apply_config_colors(void);
+void window_update_scrollbar(HWND hwnd);
+void apply_zoom_size(HWND hwnd, int new_size);
+void apply_zoom(HWND hwnd, int delta);
 
 #endif /* NUTSHELL_WINDOW_INTERNAL_H */

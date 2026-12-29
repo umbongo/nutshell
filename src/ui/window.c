@@ -7,9 +7,7 @@
 #include "dll_hook_win.h"
 #include "dlog.h"
 #include "open_dir.h"
-#include "renderer.h"
 #include "conpty_anchor.h"
-#include "xmalloc.h"
 #include <string.h>
 #include <stdlib.h>
 #include <errno.h>
@@ -17,19 +15,14 @@
 #include "ssh_timeout.h"
 #include "utf16_input.h"
 #include "resource.h"
-#include "session_manager.h"
 #include "settings_dlg.h"
-#include "settings_entry.h"
 #include "help_guide.h"
 #include "cheatsheet_dlg.h"
 #include "shortcuts.h"
 #include "ssh_io.h"
-#include "local_shell.h"
-#include "local_shell_probe.h"
 #include "local_pty.h"
 #include "log_format.h"
 #include "edit_scroll.h"
-#include "caption_text.h"
 #include "paste_dlg.h"
 #include "clipboard.h"
 #include "paste_filter.h"
@@ -59,7 +52,6 @@
 #include "ns_font.h"
 #include "ns_scale.h"
 #include "ns_draw.h"
-#include "ui_theme.h"
 #include "ns_tokens.h"
 #include "themed_button.h"
 #include "ns_tip.h"
@@ -93,17 +85,6 @@
 #include "main_chord_win.h"
 #include "connect_anim.h"
 
-/* Nutshell's own status text goes through a parser reset first: a connection
- * lost mid DCS/OSC would otherwise swallow it and the next session. */
-static void term_say(Terminal *t, const char *text, size_t len)
-{
-    term_reset_parser(t);
-    term_process(t, text, len);
-}
-
-
-static void hide_ai_panel(HWND parent);
-
 static const wchar_t *CLASS_NAME = L"Nutshell_Window";   /* a Unicode class: WM_CHAR is UTF-16 */
 static const char *APP_TITLE = "Nutshell v" APP_VERSION;
 #define NS_WIDEN2(x) L##x
@@ -114,8 +95,8 @@ static const wchar_t *APP_TITLE_W = L"Nutshell v" NS_WIDEN(APP_VERSION);
 #define TAB_HEIGHT_BASE 32
 #define TERM_LEFT_MARGIN 6
 static int g_dpi = 96;
-static int g_tab_height = TAB_HEIGHT_BASE;
-static int g_left_margin = TERM_LEFT_MARGIN;
+int g_tab_height = TAB_HEIGHT_BASE;
+int g_left_margin = TERM_LEFT_MARGIN;
 
 /* The AI command bar's tooltip: created on the first hover over a bar, torn
  * down whenever the theme or the DPI changes (origin_tip_destroy). */
@@ -123,10 +104,7 @@ static int g_left_margin = TERM_LEFT_MARGIN;
 static HWND    g_origin_tip = NULL;
 static NsHover g_origin_hover = { -1, -1 };
 static RECT    g_origin_tip_rc = { 0, 0, 0, 0 };   /* where the tip's rectangle was last put */
-static void origin_tip_destroy(void);
 
-/* Debug log (spec 2026-10-17-debug-logging-design.md). */
-static unsigned g_next_log_id = 0;        /* Session.log_id counter */
 static unsigned g_cooldown_skips = 0;     /* poll ticks inside the paint cooldown since the last paint (render.stats) */
 static DWORD    g_last_wm_paint_tick = 0; /* GetTickCount() at the last WM_PAINT, 0 = none yet */
 
@@ -138,12 +116,11 @@ static DWORD    g_last_wm_paint_tick = 0; /* GetTickCount() at the last WM_PAINT
  * unknown-platform overlay) rather than scanning every poll forever. */
 #define PLATFORM_DETECT_MAX_TICKS 40
 
-static HWND g_hwndTabs = NULL;
-static Renderer g_renderer = {0};
+HWND g_hwndTabs = NULL;
+Renderer g_renderer = {0};
 Config *g_config = NULL;
-static HINSTANCE g_hInst = NULL;
-static Session *g_active_session = NULL;
-static Session *g_session_list = NULL;
+HINSTANCE g_hInst = NULL;
+
 static char g_config_path[MAX_PATH]; /* M-8: absolute path resolved at startup */
 /* M3: set at startup when nutshell.config exists but this process could not
  * read it (locked by another program or AV, larger than the size limit, a
@@ -165,10 +142,10 @@ static char g_startup_theme[CLI_THEME_MAX];
 static char g_self_report_path[CLI_REPORT_MAX];
 static int  g_self_report_failed;
 static int  g_self_report_sapi;       /* --self-report-sapi */
-static HWND g_hwndAiChat = NULL;
+HWND g_hwndAiChat = NULL;
 static HMENU g_hAiApprovalMenu = NULL;   /* View > AI Approval, NULL while the AI is off */
 static HFONT g_hMenuFont = NULL;
-static HWND g_hwndScrollbar = NULL;
+HWND g_hwndScrollbar = NULL;
 
 /* Right-click paste hold in progress, and the session it began in: a tab
  * switch before the timer fires must not paste into the new tab. */
@@ -205,25 +182,23 @@ static int rclick_reporting_now(void)
            mouse_reporting(&rs->term->mouse, rs->term->scrollback_offset == 0);
 }
 
-static void rclick_paste_abort(HWND hwnd)
+void rclick_paste_abort(HWND hwnd)
 {
     rclick_paste_cancel(&g_rclick);
     g_rclick_session = NULL;
     if (hwnd) KillTimer(hwnd, IDT_RCLICK_PASTE);
 }
-static const ThemeColors *g_theme = NULL;
+const ThemeColors *g_theme = NULL;
 static ThemeTokens g_tokens; /* resolved from g_theme wherever g_theme is (re)assigned */
 
 const ThemeTokens *ns_tokens(void) { return &g_tokens; }
 
-static void update_scrollbar(HWND hwnd); /* forward declaration */
-static void paste_cancel(void);          /* forward declaration */
 static void notice_later(HWND hwnd, NoticeMsgId id, const char *text); /* forward declaration */
 static HMENU create_app_menu(void);      /* forward declaration */
 static void on_ai_clicked(void);         /* forward declaration */
 static void ai_feature_on(HWND hwnd);    /* forward declaration */
 static void ai_feature_off(HWND hwnd);   /* forward declaration */
-static void key_oneshot_clear(void);     /* forward declaration */
+
 /* g_char_in is the one decoder for the window: a UTF-16 unit from WM_CHAR or
  * WM_SYSCHAR, a surrogate pair arriving as two of them. WM_IME_CHAR reaches
  * DefWindowProcW, which turns it into WM_CHARs for this window, so IME text
@@ -238,11 +213,11 @@ static int g_ai_last_width = 0;       /* remembered width for re-open (resets on
 static int g_ai_anim_from = 0;        /* animation start width (for close: current, open: 0) */
 static int g_ai_caret_due = 0;        /* 1: scroll the message box to its caret after the slide */
 static int g_ai_splitter_dragging = 0;
-static int g_ai_reopen_after_connect = 0; /* reopen AI panel after first session connects */
+int g_ai_reopen_after_connect = 0; /* reopen AI panel after first session connects */
 
 /* The width the docked panel takes from a client area this wide, 0 when it
  * takes none (closed, or floating). */
-static int docked_panel_width(int client_w)
+int docked_panel_width(int client_w)
 {
     if (!g_ai_docked || !g_hwndAiChat || !IsWindowVisible(g_hwndAiChat)) return 0;
     return ai_dock_shown_width(g_ai_panel_width, client_w);
@@ -270,81 +245,6 @@ static void refresh_reduced_motion(void)
     g_reduced_motion = anim_enabled ? 0 : 1;
 }
 
-void session_mark_user_active(void) {
-    if (g_active_session) {
-        g_active_session->last_user_input_tick = GetTickCount();
-    }
-}
-
-/* A narrower version of session_mark_user_active() for the handlers that
- * actually write a keystroke or a paste to the active session's terminal
- * -- also bumps last_term_input_tick (see the Session field's comment),
- * which is all the AI dispatcher's no-prefix keystroke guard reads. Every
- * call site here already called session_mark_user_active() before this
- * function existed; this replaces that call, not adds to it, so the two
- * ticks never drift apart at a real terminal keystroke. */
-static void session_mark_terminal_input(void) {
-    if (g_active_session) {
-        DWORD now = GetTickCount();
-        g_active_session->last_user_input_tick = now;
-        g_active_session->last_term_input_tick = now;
-    }
-}
-
-/* Record the outcome of a user keystroke/paste write for Mark Issue
- * (issue.term: last_write_rc, write_fails) and say so when it failed or was
- * short. `want` is the byte count asked for, `fails` how many of the writes in
- * this call failed (a paste is many one-byte writes: one WARN per call, never
- * one per byte), `rc` the last failing return code, or the last one if none
- * failed. The repeat collapser folds identical WARNs from a stuck session. */
-static void session_log_write_fail(Session *s, int rc, size_t want, const char *src)
-{
-    /* No running total here: it would change every line and stop the repeat
-     * collapser folding a stuck session's WARNs. issue.term carries it. */
-    DLOG(DLOG_TERM, DLOG_WARN, s->log_id, "term.write_fail",
-         "src=%s rc=%d want=%zu", src, rc, want);
-}
-
-/* A user write to an SSH session went through: arm the unanswered-input check
- * (src/core/input_stall.h). Local shells and telnet are not covered. */
-static void session_arm_input_stall(Session *s)
-{
-    if (!s || s->io.kind != SESSION_SSH || !s->ssh) return;
-    const unsigned long now = (unsigned long)GetTickCount();
-    if (input_stall_note_write(&s->input_stall, now, s->ssh->bytes_read_total))
-        DLOG(DLOG_SSH, DLOG_DEBUG, s->log_id, "ssh.input_stall.arm",
-             "rx=%llu", (unsigned long long)s->ssh->bytes_read_total);
-}
-
-/* One write call: the bookkeeping is src/core/write_stats.h. */
-static void session_note_write(Session *s, int rc, size_t want, const char *src)
-{
-    if (!s) return;
-    if (write_stats_note(&s->wstats, rc, want, (unsigned long)GetTickCount()))
-        session_log_write_fail(s, rc, want, src);
-    else if (want > 0)
-        session_arm_input_stall(s);
-}
-
-/* A paste's aggregate of one-byte writes counts as one call. */
-static void session_note_write_agg(Session *s, const WriteAgg *a, const char *src)
-{
-    if (!s) return;
-    if (write_stats_note_agg(&s->wstats, a, (unsigned long)GetTickCount()))
-        session_log_write_fail(s, a->rc, 1u, src);
-    else
-        session_arm_input_stall(s);
-}
-
-/* io.write plus session_note_write() for a single call. */
-static int session_write_noted(Session *s, const char *data, size_t len,
-                               const char *src)
-{
-    int rc = s->io.write(s->io.ctx, data, len);
-    session_note_write(s, rc, len, src);
-    return rc;
-}
-
 /* The window that takes terminal keystrokes is the main window: the terminal
  * click handler (WM_LBUTTONDOWN) reclaims focus with SetFocus(hwnd). If focus
  * sits in the AI panel (or any child of it) move it there. Called as the
@@ -358,182 +258,6 @@ static void ai_panel_release_focus(HWND hwnd, const char *why)
     SetFocus(hwnd);
     DLOG(DLOG_GENERAL, DLOG_DEBUG, g_active_session ? g_active_session->log_id : 0u,
          "ui.focus", "from=%s to=main why=%s", role, why);
-}
-
-/* Invalidate only the terminal area (below the tab strip), not the tabs.
- * `why` names the caller in the render "invalidate" log event. */
-static void invalidate_terminal_why(HWND hwnd, const char *why)
-{
-    RECT rc;
-    GetClientRect(hwnd, &rc);
-    rc.top = g_tab_height;
-    DLOG(DLOG_RENDER, DLOG_TRACE, g_active_session ? g_active_session->log_id : 0u,
-         "invalidate", "rect=%ld,%ld,%ld,%ld why=%s",
-         (long)rc.left, (long)rc.top, (long)rc.right, (long)rc.bottom, why);
-    InvalidateRect(hwnd, &rc, FALSE);
-}
-
-static void invalidate_terminal(HWND hwnd)
-{
-    invalidate_terminal_why(hwnd, "other");
-}
-
-/* Force a full repaint: marks every terminal row dirty AND invalidates the
- * display-buffer shadow, so the next WM_PAINT redraws every cell. Use for
- * state transitions outside WM_SIZE — tab switch, disconnect, reconnect —
- * because InvalidateRect alone is not enough: the renderer's cell-level
- * dirty check would still skip cells that match the stale shadow. */
-static void force_full_terminal_repaint(HWND hwnd, Terminal *term)
-{
-    if (term) term_mark_all_dirty(term);
-    dispbuf_invalidate(&g_renderer.dispbuf);
-    DLOG(DLOG_RENDER, DLOG_TRACE, term ? term->log_id : 0u, "dispbuf.invalidate",
-         "why=full_repaint force_all_rows=0");
-    invalidate_terminal_why(hwnd, "full");
-}
-
-/* Send a size to the transport now and log it (resize.send, spec 6.2). */
-static void session_resize_now(Session *s, int cols, int rows, const char *edge)
-{
-    DLOG(s->io.kind == SESSION_LOCAL ? DLOG_SHELL : DLOG_SSH, DLOG_DEBUG, s->log_id,
-         "resize.send", "cols=%d rows=%d edge=%s", cols, rows, edge);
-    (void)s->io.resize(s->io.ctx, cols, rows);
-}
-
-/* The one way the window asks a transport to change size. A bottom-anchored
- * session sends at once. A top-anchored one (ConPTY redraws from the top on
- * every size change) goes through the throttle: at most one resize per
- * PTY_RESIZE_INTERVAL_MS, the newest size winning; the held one goes out
- * from the poll tick (session_take_resize) or WM_EXITSIZEMOVE. */
-static void session_send_resize(Session *s, int cols, int rows)
-{
-    if (!s || !s->io.ctx || !s->io.resize) return;
-    if (s->term && s->term->anchor == TERM_ANCHOR_TOP) {
-        if (prt_request(&s->resize_thr, cols, rows, (unsigned)GetTickCount()))
-            session_resize_now(s, cols, rows, "lead");
-    } else {
-        session_resize_now(s, cols, rows, "direct");
-    }
-}
-
-/* Reflow the terminal to a new grid. False when it could not allocate: it
- * keeps its old size, and so must the far end. */
-static bool session_resize_term(Session *s, int cols, int rows, const char *why)
-{
-    if (!term_resize_why(s->term, rows, cols, why ? why : "size")) return false;
-    term_mark_all_dirty(s->term);
-    if (s == g_active_session) dispbuf_resize(&g_renderer.dispbuf, rows, cols);
-    return true;
-}
-
-/* A local shell changes size: the terminal and ConPTY together. ConPTY
- * answers with a repaint of its whole screen, one line feed per row, so a
- * repaint drawn for more rows than the terminal has by then scrolls lines into
- * the scrollback a second time. What has already arrived is therefore read
- * first, at the size it was drawn for (the poll tick may not run during a
- * window drag). */
-typedef struct { Session *s; const char *edge; } LocalResize;
-
-static int local_resize_term(void *ctx, int cols, int rows)
-{
-    Session *s = ((const LocalResize *)ctx)->s;
-    if (cols == s->term->cols && rows == s->term->rows) return 1;
-    if (s->io.poll && s->io.poll(s->io.ctx, s->term, s->session_log) > 0)
-        s->last_recv_tick = GetTickCount();
-    return session_resize_term(s, cols, rows, s->resize_why);
-}
-
-static void local_resize_send(void *ctx, int cols, int rows)
-{
-    const LocalResize *lr = ctx;
-    session_resize_now(lr->s, cols, rows, lr->edge);
-}
-
-static const PrtPair k_local_resize = { local_resize_term, local_resize_send };
-
-/* Give a session the grid that fits the window. A local shell's terminal
- * takes it at the throttle's pace, the last size always; any other at once. */
-static void session_fit_grid(Session *s, int cols, int rows, const char *why)
-{
-    const bool same = (cols == s->term->cols && rows == s->term->rows);
-    if (s->io.kind == SESSION_LOCAL && s->io.ctx && s->io.resize) {
-        if (same && !s->resize_thr.sent_once) return;
-        s->resize_why = why;
-        LocalResize lr = { s, "lead" };
-        (void)prt_pair_request(&s->resize_thr, cols, rows,
-                               (unsigned)GetTickCount(), &k_local_resize, &lr);
-    } else if (!same && session_resize_term(s, cols, rows, why)) {
-        session_send_resize(s, cols, rows);
-    }
-}
-
-/* Take the size the throttle held, once its interval has passed (flush: at
- * once). */
-static void session_take_resize(HWND hwnd, Session *s, int flush)
-{
-    if (!s || !s->io.ctx || !s->io.resize) return;
-    unsigned now = (unsigned)GetTickCount();
-    if (s->io.kind != SESSION_LOCAL) {
-        int cols = 0, rows = 0;
-        if (flush ? prt_flush(&s->resize_thr, now, &cols, &rows)
-                  : prt_take(&s->resize_thr, now, &cols, &rows))
-            session_resize_now(s, cols, rows, flush ? "flush" : "trail");
-        return;
-    }
-    LocalResize lr = { s, flush ? "flush" : "trail" };
-    if (prt_pair_take(&s->resize_thr, now, flush, &k_local_resize, &lr) &&
-        s == g_active_session) {
-        InvalidateRect(hwnd, NULL, FALSE);   /* the gutters moved too */
-        update_scrollbar(hwnd);
-    }
-}
-
-/* Why the next WM_SIZE resizes the terminal, for the term.resize log line
- * (why=). NULL means a system WM_SIZE ("size"); the synthetic SendMessage
- * sites below set it around the call and restore what was there. */
-static const char *g_size_why;
-
-static void send_size_why(HWND hwnd, const char *why)
-{
-    RECT rc;
-    GetClientRect(hwnd, &rc);
-    const char *saved = g_size_why;
-    g_size_why = why;
-    SendMessage(hwnd, WM_SIZE, SIZE_RESTORED, MAKELPARAM(rc.right, rc.bottom));
-    g_size_why = saved;
-}
-
-/* Bring a session's terminal grid and remote PTY up to the current client
- * area. WM_SIZE only touches the active session, so this is needed whenever a
- * session becomes visible after the window may have changed size without it:
- * on tab switch, and when a connection completes (auth can take seconds and
- * WM_SIZE skips the PTY while io.ctx is NULL). No-op when nothing changed. */
-static void sync_session_grid(HWND hwnd, Session *s)
-{
-    if (!s || !s->term)
-        return;
-
-    /* GetClientRect reports 0x0 while the window is iconic; the helper
-     * refuses to fit a grid to that and we keep the current one (see the
-     * SIZE_MINIMIZED note in WM_SIZE). */
-    RECT rc;
-    GetClientRect(hwnd, &rc);
-    const int ai_w = docked_panel_width(rc.right);
-    int rows, cols;
-    if (!ai_dock_terminal_grid(rc.right, rc.bottom, g_tab_height,
-                               ai_w, CSB_WIDTH, g_left_margin,
-                               g_renderer.charWidth, g_renderer.charHeight,
-                               &rows, &cols))
-        return;
-
-    if (cols != s->term->cols || rows != s->term->rows)
-        DLOG(DLOG_RENDER, DLOG_TRACE, s->log_id, "grid.sync",
-             "rows_before=%d rows=%d cols_before=%d cols=%d client_w=%ld client_h=%ld",
-             s->term->rows, rows, s->term->cols, cols, (long)rc.right, (long)rc.bottom);
-    /* A resize that could not allocate leaves the terminal at its old size:
-     * the display buffer and the remote end keep it too, and the next grid
-     * sync tries again. */
-    session_fit_grid(s, cols, rows, "sync");
 }
 
 /* Set by WM_SIZE(SIZE_MINIMIZED), cleared by the next WM_SIZE. The window
@@ -558,12 +282,12 @@ static PasteWriteResult paste_chunk_write(void *ctx,
                                   PASTE_WRITE_CHUNK, agg);
 }
 
-static PasteState g_paste = {0};
+PasteState g_paste = {0};
 
 /* The session whose terminal drag holds the mouse capture, or NULL. A tab
  * switch or close mid-drag ends that drag and releases the capture through
  * it (spec section 2.5). */
-static Session *g_drag_session = NULL;
+Session *g_drag_session = NULL;
 
 /* The button that owns that drag, MK_LBUTTON or MK_MBUTTON (0 with no drag).
  * The other button's press is ignored and its release does not end the drag,
@@ -587,7 +311,7 @@ static bool g_ctrlc_swallow_char = false;
 /* End the drag that holds the capture. Forget it first, so the
  * WM_CAPTURECHANGED that ReleaseCapture() sends synchronously finds no drag;
  * then release only if this window still holds the capture. */
-static void end_terminal_drag(HWND hwnd)
+void end_terminal_drag(HWND hwnd)
 {
     g_drag_session = NULL;
     g_drag_button = 0;
@@ -788,7 +512,7 @@ static void selection_tick(HWND hwnd)
             if (off != t->scrollback_offset) {
                 t->scrollback_offset = off;
                 DLOG(DLOG_GENERAL, DLOG_DEBUG, d->log_id, "sel.scroll", "offset=%d", off);
-                update_scrollbar(hwnd);
+                window_update_scrollbar(hwnd);
                 force_full_terminal_repaint(hwnd, t);
             }
             extend_terminal_drag(hwnd, d, d->sel.last_x, d->sel.last_y);
@@ -798,366 +522,16 @@ static void selection_tick(HWND hwnd)
         (void)sync_selection(hwnd, s);
 }
 
-/* Settings that reach a live terminal: applied when a session is created and
- * again for every open tab after Settings saves. */
-static void apply_terminal_settings(Session *s) {
-    if (!s || !s->term) return;
-    s->term->ed3_clears = !g_config || g_config->settings.clear_erases_scrollback != 0;
-    term_set_alt_scroll_default(s->term, g_config &&
-                                g_config->settings.alt_screen_wheel == ALT_WHEEL_ARROWS);
-}
-
-/* ---- Caption: the program's title (OSC 0/2) after "Nutshell v<version> - " ---------- */
-
-static bool    g_issue_flash = false;       /* Mark Issue's caption is showing */
-static Session *g_cap_session = NULL;       /* the pair the shown text was built from */
-static uint32_t g_cap_seq     = 0;
-static char    g_cap_text[512];             /* the text last set (or due) */
-static bool    g_cap_have_text = false;
-
-/* Rebuilds the caption from the active tab's title. Sets it only when the text
- * changed, or when force is set (the issue flash overwrote it). While the
- * flash shows, nothing is set. */
-static void window_caption_refresh(HWND hwnd, bool force)
-{
-    char text[512];
-    const char *title = (g_active_session && g_active_session->term)
-                            ? g_active_session->term->title : "";
-    (void)caption_format(title, APP_VERSION, text, sizeof(text));
-    g_cap_session = g_active_session;
-    g_cap_seq = (g_active_session && g_active_session->term)
-                    ? g_active_session->term->title_seq : 0u;
-    if (g_issue_flash || !hwnd) return;
-    if (!force && g_cap_have_text && strcmp(text, g_cap_text) == 0) return;
-    wchar_t wide[512];
-    int n = MultiByteToWideChar(CP_UTF8, 0, text, -1, wide, 512);
-    if (n <= 0) return;
-    /* The window class is ANSI, so SetWindowTextW would thunk through the code
-     * page; DefWindowProcW stores the Unicode text and repaints the caption. */
-    (void)DefWindowProcW(hwnd, WM_SETTEXT, 0, (LPARAM)wide);
-    memcpy(g_cap_text, text, sizeof(g_cap_text));
-    g_cap_have_text = true;
-}
-
-/* The poll tick: rebuild when the active tab or its title changed. */
-static void window_caption_tick(HWND hwnd)
-{
-    uint32_t seq = (g_active_session && g_active_session->term)
-                       ? g_active_session->term->title_seq : 0u;
-    if (g_active_session != g_cap_session || seq != g_cap_seq)
-        window_caption_refresh(hwnd, false);
-}
-
-/* Sends the replies the parser queued (OSC colour queries) to the host. They
- * are the terminal's, not the user's: no write accounting, no input tick, no
- * scroll to the bottom. Runs after every io.poll. */
-static void session_send_reply(Session *s)
-{
-    if (!s || !s->term) return;
-    char buf[256];
-    size_t n = term_take_reply(s->term, buf, sizeof(buf));
-    if (n == 0 || !s->io.ctx) return;
-    int w = -1;
-    if (s->io.write_reply) w = s->io.write_reply(s->io.ctx, buf, n);
-    else if (s->io.write)  w = s->io.write(s->io.ctx, buf, n);
-    if (w < 0)
-        DLOG(DLOG_TERM, DLOG_DEBUG, s->log_id, "term.reply_dropped",
-             "bytes=%d", (int)n);
-}
-
-static Session *create_session(int rows, int cols) {
-    Session *s = xmalloc(sizeof(Session));
-    s->term = term_init(rows, cols,
-                        settings_scrollback_for_new_tab(g_config ? &g_config->settings : NULL));
-    s->log_id = ++g_next_log_id;
-    s->term->log_id = s->log_id;
-    apply_terminal_settings(s);
-    if (g_theme) term_set_default_colors(s->term, g_theme->terminal_fg, g_theme->terminal_bg);
-    render_stuck_init(&s->poll_stuck);
-    render_storm_init(&s->poll_storm);
-    s->last_poll_paint_tick = 0;
-    DLOG(DLOG_GENERAL, DLOG_INFO, s->log_id, "session.new", "rows=%d cols=%d", rows, cols);
-    s->ssh = NULL;
-    s->channel = NULL;
-    memset(&s->io, 0, sizeof(s->io));
-    memset(&s->sel, 0, sizeof(s->sel));   /* xmalloc() does not zero */
-    prt_init(&s->resize_thr);
-    s->resize_why = NULL;
-    s->session_log = NULL;
-    s->conn_state = CONN_IDLE;
-    s->conn_job = NULL;
-    s->admin_start = NULL;
-    s->conn_error[0] = '\0';
-    s->conn_start_ms = 0;
-    s->conn_dots = 0;
-    memset(&s->ai_state, 0, sizeof(s->ai_state));
-    cmd_batch_set_init(&s->ai_state.batches);
-    cmd_run_log_init(&s->ai_state.run_log);
-    /* Unconnected/pre-detect state must be the safe one, not Linux (value 0). */
-    s->ai_state.platform = (int)CMD_PLATFORM_UNKNOWN;
-    s->shell_name[0] = '\0';
-    s->platform_locked = 0;
-    s->platform_scanned = 0;
-    s->platform_scan_ticks = 0;
-    /* xmalloc() does not zero: every DWORD/uint64_t tick field left out of
-     * this list is indeterminate heap content until its own code path
-     * first assigns it. That was harmless for last_user_input_tick (every
-     * real session gets a keystroke, a wheel scroll or an AI-panel
-     * keypress within moments, self-healing the garbage before anything
-     * reads it) and for the SSH-only last_socket_data_tick,
-     * last_keepalive_tick and prev_bytes_read fields (nothing reads them
-     * before session_connect() or the first successful recv() sets them).
-     * last_term_input_tick is different: a session driven entirely from
-     * the AI panel may never
-     * get a single terminal keystroke, and ai_chat_dispatch_tick()'s no-prefix
-     * safety check (SessionIo.last_input_tick, src/term/session_io.h)
-     * reads it on the very first command of such a session -- an
-     * indeterminate value there is compared against GetTickCount() as if
-     * it meant something. Zero reads as "long ago", the correct default
-     * for "never". */
-    s->last_socket_data_tick = 0;
-    s->last_keepalive_tick   = 0;
-    s->last_user_input_tick  = 0;
-    s->last_term_input_tick  = 0;
-    s->last_recv_tick        = 0;
-    write_stats_init(&s->wstats);
-    input_stall_init(&s->input_stall);
-    s->ka_applied_s          = SSH_KEEPALIVE_IDLE_S;
-    s->wheel_accum           = 0;
-    s->hwheel_accum          = 0;
-    mouse_tracker_forget(&s->mouse);
-    s->prev_bytes_read       = 0;
-    s->next = g_session_list;
-    g_session_list = s;
-    return s;
-}
-
-/* The pointer the AI panel is handed: NULL unless this session actually has
- * a transport, so "no session" reads exactly as it did when the panel was
- * given s->channel. */
-static SessionIo *session_io_ptr(Session *s)
-{
-    return (s && s->io.ctx) ? &s->io : NULL;
-}
-
-/* Back to idle: unarmed, the idle keepalive interval assumed (a new transport
- * starts at SSH_KEEPALIVE_IDLE_S), and the tab's warning off. */
-static void session_input_stall_reset(Session *s)
-{
-    if (!s) return;
-    input_stall_init(&s->input_stall);
-    s->ka_applied_s = SSH_KEEPALIVE_IDLE_S;
-    if (g_hwndTabs) {
-        const int ti = tabs_find(g_hwndTabs, s);
-        if (ti >= 0) tabs_set_unanswered(g_hwndTabs, ti, 0);
-    }
-}
-
-/* Tear the transport down through the vtable and put the SSH-specific fields
- * back in sync: io.close() releases the channel and the SSH session together
- * (session_io_ssh(), src/config/ssh_io.c), so both pointers are cleared here.
- * A session that got as far as ssh_session_new() but never opened a channel
- * has no io at all; its session is freed directly. */
-static void mouse_release_capture(HWND hwnd, const Session *s);
-static void session_close_io(Session *s)
-{
-    if (!s) return;
-    /* A dead transport cannot take the program's mouse: the tab goes back to
-     * local selection and wheel, and any capture a held button took is let go. */
-    if (s->term) term_reset_mouse(s->term);
-    /* A reply owed to the dead host must not reach the next connection. */
-    if (s->term) term_drop_reply(s->term);
-    mouse_tracker_forget(&s->mouse);
-    /* A size still held for a local shell: the terminal takes it alone. */
-    int held_cols = 0, held_rows = 0;
-    if (s->term && s->io.kind == SESSION_LOCAL &&
-        prt_flush(&s->resize_thr, (unsigned)GetTickCount(), &held_cols, &held_rows))
-        (void)session_resize_term(s, held_cols, held_rows, s->resize_why);
-    if (!g_active_session || g_active_session == s || g_active_session->mouse.buttons_down == 0)
-        mouse_release_capture(g_hwndTabs ? GetParent(g_hwndTabs) : NULL, s);
-    if (s->io.ctx && s->io.close) {
-        s->io.close(s->io.ctx);
-        s->channel = NULL;
-        s->ssh     = NULL;
-    }
-    memset(&s->io, 0, sizeof(s->io));
-    session_input_stall_reset(s);
-    write_stall_init(&s->wstall);
-    if (s->ssh) { ssh_session_free(s->ssh); s->ssh = NULL; }
-    s->channel = NULL;
-}
-
-/* Defined with session_send_bytes(); the session teardown paths need them. */
-static void session_send_bytes_to(HWND hwnd, Session *s, const char *bytes, size_t n);
-static void mouse_release_all(HWND hwnd, Session *s);
 
 /* Drop the AI panel's pointers into this session before its transport dies.
  * The panel holds a SessionIo * into the Session struct, so it must be
  * cleared BEFORE io.close() -- spec section 2, "EOF and close order". */
-static void ai_panel_detach(Session *s)
+void ai_panel_detach(Session *s)
 {
     if (s == g_active_session && g_hwndAiChat && IsWindow(g_hwndAiChat)) {
         ai_chat_set_session(g_hwndAiChat, NULL, NULL);
         ai_chat_set_shell_name(g_hwndAiChat, NULL);
     }
-}
-
-static void free_session(Session *s) {
-    if (s) {
-        key_oneshot_clear();
-        /* A drag in this session ends with it, and gives the capture back.
-         * end_terminal_drag() forgets the drag even with no window to hand
-         * the capture back through. */
-        if (g_drag_session == s)
-            end_terminal_drag(g_hwndTabs ? GetParent(g_hwndTabs) : NULL);
-        if (s->sel.valid || s->sel.active)
-            DLOG(DLOG_GENERAL, DLOG_DEBUG, s->log_id, "sel.clear", "reason=%s", "close");
-        /* Never free a session under its connection thread: cancel the
-         * attempt and let go of it. The thread frees the job (and any SSH
-         * session it opened) when it finishes. worker_life_cancel() must
-         * run *before* conn_ui_request_cancel(): the worker's conn_ui_ask()
-         * publishes its request and only then checks whether it has been
-         * cancelled (conn_prompt_slot_publish()'s doc explains why that
-         * order matters on its side); cancelling the WorkerLife first
-         * guarantees that check -- whenever it runs -- observes the
-         * cancellation even if conn_ui_request_cancel()'s own claim raced
-         * ahead of the worker's publish and found nothing pending yet.
-         * Reversing these two calls reopens a window where the worker
-         * ends up PostMessage'd and waiting with nobody left to answer it. */
-        if (s->conn_job) {
-            worker_life_cancel(&s->conn_job->life);
-            conn_ui_request_cancel(s->conn_job);
-            conn_job_release(s->conn_job);
-            s->conn_job = NULL;
-        }
-        if (s->admin_start) {
-            admin_pty_close(s->admin_start);
-            s->admin_start = NULL;
-        }
-        mouse_release_all(GetParent(g_hwndTabs), s);   /* before the transport goes */
-        session_close_io(s);
-        if (s->session_log) fclose(s->session_log);
-        DLOG_EV(DLOG_GENERAL, DLOG_INFO, s->log_id, "session.free");
-        /* A tool card's call is answered before its batch goes (spec
-         * decision 20). */
-        ai_chat_cancel_tool_batches_for(g_hwndAiChat, &s->ai_state);
-        cmd_batch_set_free(&s->ai_state.batches);
-        cmd_run_log_free(&s->ai_state.run_log);
-        ai_session_settings_undo_free(&s->ai_state);
-        free(s->ai_state.stream_content);
-        free(s->ai_state.stream_thinking);
-        ai_conv_reset(&s->ai_state.conv);   /* its overflow/attachment buffers */
-        term_free(s->term);
-        free(s);
-    }
-}
-
-static void on_tab_select(int index, void *user_data) {
-    (void)index;
-    key_oneshot_clear();
-    rclick_paste_abort(GetParent(g_hwndTabs));
-    /* A drag belongs to the tab it started in: switching away ends it where
-     * it stands, uncopied, and releases the capture. */
-    if (g_drag_session && g_drag_session != (Session *)user_data) {
-        if (g_drag_session->term)
-            (void)selection_finish(&g_drag_session->sel, g_drag_session->term);
-        end_terminal_drag(GetParent(g_hwndTabs));
-    }
-    /* A program that was told a button is down is told it is up before the
-     * tab changes. */
-    if (g_active_session && g_active_session != (Session *)user_data)
-        mouse_release_all(GetParent(g_hwndTabs), g_active_session);
-    g_active_session = (Session *)user_data;
-    origin_tip_destroy();      /* the bars of the other tab's terminal are gone */
-    if (g_active_session)
-        g_active_session->last_user_input_tick = GetTickCount();
-    HWND hParent = GetParent(g_hwndTabs);
-    window_caption_refresh(hParent, false);
-    /* WM_SIZE only resizes the active session, so a tab that sat in the
-     * background during a resize still has the old grid and PTY size.
-     * Bring it up to date before painting it. */
-    sync_session_grid(hParent, g_active_session);
-    update_scrollbar(hParent);
-    force_full_terminal_repaint(hParent,
-        g_active_session ? g_active_session->term : NULL);
-    SetFocus(hParent);
-
-    /* Switch AI chat to the new session's conversation */
-    if (g_hwndAiChat && IsWindow(g_hwndAiChat) && g_active_session) {
-        ai_chat_switch_session(g_hwndAiChat,
-                               &g_active_session->ai_state,
-                               g_active_session->term,
-                               session_io_ptr(g_active_session),
-                               g_active_session->conn_profile.ai_notes,
-                               g_config->settings.ai_system_notes,
-                               g_active_session->conn_profile.name);
-        ai_chat_set_shell_name(g_hwndAiChat,
-                               g_active_session->shell_name[0]
-                                 ? g_active_session->shell_name : NULL);
-    }
-}
-
-static void on_tab_close(int index, void *user_data) {
-    Session *s = (Session *)user_data;
-    key_oneshot_clear();
-
-    if (s->conn_state == CONN_CONNECTING && !s->admin_start) {
-        (void)notice_dlg_msg(GetParent(g_hwndTabs), NOTICE_MSG_CLOSE_CONNECTING,
-                             NULL, g_theme);
-        return;
-    }
-
-    rclick_paste_abort(GetParent(g_hwndTabs));
-
-    /* A timed/chunked paste (WM_TIMER-driven, see paste_send_next_line())
-     * keeps a raw io_ctx/io_write pair in g_paste that isn't freed until
-     * the paste finishes or is cancelled. free_session() below tears down
-     * s->io through session_close_io(), so an in-progress paste targeting
-     * this tab must be cancelled first -- otherwise the next timer tick
-     * writes through a transport that free_session() just released. */
-    if (g_paste.io_ctx == s->io.ctx)
-        paste_cancel();
-
-    /* Remove from linked list */
-    if (g_session_list == s) {
-        g_session_list = s->next;
-    } else {
-        Session *prev = g_session_list;
-        while (prev && prev->next != s) {
-            prev = prev->next;
-        }
-        if (prev) {
-            prev->next = s->next;
-        }
-    }
-
-    if (g_active_session == s) {
-        g_active_session = NULL;
-        /* The panel must not keep pointers into a session about to be freed. */
-        if (g_hwndAiChat && IsWindow(g_hwndAiChat)) {
-            ai_chat_set_session(g_hwndAiChat, NULL, NULL);
-            ai_chat_set_shell_name(g_hwndAiChat, NULL);
-        }
-    }
-
-    /* Notify AI chat before freeing so it can clear dangling pointers */
-    if (g_hwndAiChat && IsWindow(g_hwndAiChat))
-        ai_chat_notify_session_closed(g_hwndAiChat, &s->ai_state);
-
-    free_session(s);
-    /* If s was the active tab, tabs_remove fires on_tab_select for the
-     * neighbour that takes over, which re-points g_active_session at it and
-     * repaints its terminal.  Closing a non-active tab leaves it untouched. */
-    tabs_remove(g_hwndTabs, index);
-    window_caption_refresh(GetParent(g_hwndTabs), false);
-
-    /* Auto-hide AI panel when no active session remains */
-    if (!g_active_session)
-        hide_ai_panel(GetParent(g_hwndTabs));
-
-    /* Force repaint of terminal area after tab close */
-    force_full_terminal_repaint(GetParent(g_hwndTabs),
-        g_active_session ? g_active_session->term : NULL);
 }
 
 /* The ordinary "not handled specially" step of a message loop --
@@ -1204,7 +578,7 @@ static void get_exe_dir(char *buf, size_t n)
  * already treats an empty path as "nowhere safe to save", see its own
  * top-of-function comment) instead of overwriting a config file this
  * process only failed to READ this run. */
-static const char *active_config_path(void)
+const char *active_config_path(void)
 {
     return g_config_save_disabled ? "" : g_config_path;
 }
@@ -1250,7 +624,7 @@ static FILE *fopen_session_log(const char *path, unsigned log_id)
  * name falls back to hostname (then "session") when empty.
  * Returns NULL if logging_enabled is false or on any error.
  * Caller is responsible for fclose(). */
-static FILE *open_session_log(Session *s, const char *name, const char *hostname)
+FILE *open_session_log(Session *s, const char *name, const char *hostname)
 {
     if (!g_config || !g_config->settings.logging_enabled) return NULL;
 
@@ -1312,30 +686,9 @@ static FILE *open_session_log(Session *s, const char *name, const char *hostname
     return f;
 }
 
-/* ---- Local shell sessions (spec 2026-09-22-local-shell-design.md) -------- */
-
-/* A local profile has kind "local"; everything else, including a profile
- * saved by a version that predates the key, is an SSH profile. */
-static int profile_is_local(const Profile *p)
-{
-    return (p && strcmp(p->kind, "local") == 0) ? 1 : 0;
-}
-
-/* GetEnvironmentVariableA, for the "user@machine" tab status line only --
- * unrelated to local_shell_probe.c's LocalShellProbe callbacks, which are
- * asked only from local_shell_resolve()/local_shell_resolve_bare(). */
-static int env_str(const char *name, char *out, size_t out_size)
-{
-    if (!name || !out || out_size == 0u) return 0;
-    out[0] = '\0';
-    DWORD n = GetEnvironmentVariableA(name, out, (DWORD)out_size);
-    if (n == 0u || n >= (DWORD)out_size) { out[0] = '\0'; return 0; }
-    return out[0] ? 1 : 0;
-}
-
 /* Hand the AI panel this session's terminal, transport and shell name in one
  * place, so the three never drift apart. NULL detaches. */
-static void ai_panel_attach(Session *s)
+void ai_panel_attach(Session *s)
 {
     if (!g_hwndAiChat || !IsWindow(g_hwndAiChat)) return;
     ai_chat_set_session(g_hwndAiChat, s ? s->term : NULL, session_io_ptr(s));
@@ -1345,329 +698,12 @@ static void ai_panel_attach(Session *s)
 
 /* Reopen the AI panel that was closed for the first session -- the SSH path
  * does this in WM_CONN_DONE, which a local session never reaches. */
-static void ai_panel_reopen_if_due(const Session *s)
+void ai_panel_reopen_if_due(const Session *s)
 {
     if (g_ai_reopen_after_connect && s == g_active_session) {
         g_ai_reopen_after_connect = 0;
         on_ai_clicked();
     }
-}
-
-/* The shell did not start: say why in the tab, which is DISCONNECTED now. */
-static void local_shell_failed(Session *s, int tidx, const char *why)
-{
-    if (!why || !why[0]) why = "Could not start the local shell.";
-    DLOG(DLOG_SHELL, DLOG_WARN, s->log_id, "shell.start_failed", "reason=%s", why);
-    char msg[700];
-    int n = snprintf(msg, sizeof(msg), "\r\n%s\r\n", why);
-    if (n > 0) term_say(s->term, msg, strlen(msg));
-    if (tidx >= 0) tabs_set_status(g_hwndTabs, tidx, TAB_DISCONNECTED);
-}
-
-/* A shell runs behind `io`: publish it on `s` and show the tab connected.
- * `name` is local_shell_spec_name()'s, `lock` local_shell_platform_lock()'s. */
-static void local_shell_running(HWND hwnd, Session *s, int tidx, SessionIo io,
-                                const char *name, int lock)
-{
-    /* The constructors only have the transport, not this Session -- fill in
-     * the keystroke-tick pointer the AI dispatcher's no-prefix safety check
-     * reads (SessionIo.last_input_tick, src/term/session_io.h) on the local
-     * copy, then publish s->io in one assignment rather than two, same as the
-     * SSH connect path. Points at last_term_input_tick, not
-     * last_user_input_tick: only a keystroke/paste actually written to this
-     * terminal may hold the dispatcher back, not AI-panel typing or wheel
-     * scrolling. */
-    io.last_input_tick = &s->last_term_input_tick;
-    s->io = io;
-    prt_init(&s->resize_thr);   /* a new transport starts a fresh throttle */
-    session_input_stall_reset(s);
-
-    /* The shell's name, for the AI system prompt (spec section 6). A custom
-     * powershell/pwsh command is named "PowerShell", so the model does not
-     * write bash at it; the kind (and so the platform scan) is unchanged. */
-    (void)snprintf(s->shell_name, sizeof(s->shell_name), "%s", name ? name : "");
-
-    /* Platform. An explicit profile setting always wins (on_session_connect
-     * already locked it). Otherwise a known POSIX-ish shell pins Linux with
-     * no banner scan -- there is no login banner to scan. A known Windows
-     * shell (PowerShell, cmd) is locked the other way: there is no Windows
-     * ruleset for it to resolve to, and letting it auto-detect would mean
-     * its own output -- something it printed, something piped through it --
-     * could otherwise walk the session to a *looser* ruleset than the one it
-     * starts on, which the invariant in CLAUDE.md never allows. A custom
-     * command that isn't positively identified as one of the known POSIX
-     * shells is locked the same strict way (H3): it could be anything, so
-     * it never gets the looser auto-scan by default either.
-     *
-     * H3: `lock` comes from the spec after local_shell_resolve_bare(), which may
-     * have reclassified a custom command whose executable turned out to be, or
-     * to name, a known shell (local_shell.c, M2). The kind from before that let a
-     * custom command pointing at PowerShell or cmd keep the profile's ruleset,
-     * usually `auto`, rather than ever getting this strict lock. */
-    if (!s->platform_locked) {
-        if (lock == LOCAL_SHELL_LOCK_LINUX) {
-            s->ai_state.platform  = (int)CMD_PLATFORM_LINUX;
-            s->platform_locked    = 1;
-            s->platform_scanned   = 1;
-        } else if (lock == LOCAL_SHELL_LOCK_STRICT) {
-            s->ai_state.platform  = (int)CMD_PLATFORM_UNKNOWN;
-            s->platform_locked    = 1;
-            s->platform_scanned   = 1;
-        }
-    }
-
-    DLOG(DLOG_SHELL, DLOG_INFO, s->log_id, "shell.resolve",
-         "shell=%s admin=%d platform_locked=%d profile=%s",
-         s->shell_name[0] ? s->shell_name : "-", s->ai_state.admin_shell, s->platform_locked,
-         s->conn_profile.name[0] ? s->conn_profile.name : "-");
-
-    DWORD tick_now = GetTickCount();
-    s->last_socket_data_tick = tick_now;
-    s->last_keepalive_tick   = tick_now;
-    s->last_user_input_tick  = tick_now;
-    s->conn_state            = CONN_IDLE;
-
-    if (!s->session_log) {
-        /* Host is empty for a local profile, so the log is named after the
-         * profile (spec section 5). */
-        s->session_log = open_session_log(s, s->conn_profile.name, "local");
-    }
-
-    if (tidx >= 0) {
-        char user[256], machine[256];
-        if (!env_str("USERNAME", user, sizeof(user)))
-            (void)snprintf(user, sizeof(user), "%s", "local");
-        if (!env_str("COMPUTERNAME", machine, sizeof(machine)))
-            (void)snprintf(machine, sizeof(machine), "%s", "this PC");
-        tabs_set_connect_info(g_hwndTabs, tidx, user, machine,
-                              (unsigned long long)GetTickCount64());
-        tabs_set_status(g_hwndTabs, tidx, TAB_CONNECTED);
-        tabs_set_logging(g_hwndTabs, tidx, s->session_log ? 1 : 0);
-    }
-
-    if (s == g_active_session) ai_panel_attach(s);
-
-    sync_session_grid(hwnd, s);
-}
-
-/* An administrator shell (spec 2026-12-26): Windows asks for permission first,
- * so the tab is connecting and admin_shell_step() picks up the result. */
-static void start_admin_shell(HWND hwnd, Session *s, int tidx)
-{
-    char err[512];
-    const AdminPtyOpts o = {
-        .owner = hwnd, .shell = s->conn_profile.shell, .log_id = s->log_id,
-        .cols = s->term ? s->term->cols : 0, .rows = s->term ? s->term->rows : 0,
-    };
-    s->admin_start = admin_pty_start(&o, err, sizeof(err));
-    if (!s->admin_start) {
-        local_shell_failed(s, tidx, err);
-        return;
-    }
-    term_say(s->term, "Waiting for permission from Windows", 35);   /* dots follow */
-    s->conn_state    = CONN_CONNECTING;
-    s->conn_start_ms = GetTickCount64();
-    s->conn_dots     = 0;
-    if (tidx >= 0) tabs_set_status(g_hwndTabs, tidx, TAB_CONNECTING);
-}
-
-/* The poll tick of a tab whose administrator shell is starting. */
-static void admin_shell_step(HWND hwnd, Session *s)
-{
-    AdminPty *p = s->admin_start;
-    const AdminPtyState st = admin_pty_state(p);
-    if (st == ADMIN_PTY_STARTING) return;
-    const int tidx = tabs_find(g_hwndTabs, s);
-    s->admin_start = NULL;
-    s->conn_state = CONN_IDLE;
-    if (st == ADMIN_PTY_FAILED) {
-        char why[600];
-        (void)snprintf(why, sizeof(why), "%s\r\nClick the tab's status dot to try again.",
-                       admin_pty_error(p));
-        admin_pty_close(p);
-        local_shell_failed(s, tidx, why);
-    } else {
-        local_shell_running(hwnd, s, tidx, session_io_admin(p), admin_pty_shell_name(p),
-                            admin_pty_platform_lock(p));
-        /* The window may have changed size while Windows was asking. */
-        (void)s->io.resize(s->io.ctx, s->term->cols, s->term->rows);
-        ai_panel_reopen_if_due(s);
-    }
-    update_scrollbar(hwnd);
-    force_full_terminal_repaint(hwnd, s->term);
-}
-
-/* Resolve the shell, spawn it and publish the transport on `s`. Everything
- * happens on the UI thread: there is no handshake and no authentication to
- * wait for, so the connection thread the SSH path needs would only add a
- * round trip. Returns 1 when the shell is running, 0 when it is not (yet: an
- * administrator shell is starting, or the reason is already in the terminal and
- * the tab is DISCONNECTED).
- *
- * `tidx` is the session's tab index, or -1 if it has none. */
-static int start_local_shell(HWND hwnd, Session *s, int tidx)
-{
-    if (!s) return 0;
-
-    /* With the rights already here there is nothing to ask for. */
-    if (config_profile_as_admin(&s->conn_profile) && !admin_is_elevated()) {
-        start_admin_shell(hwnd, s, tidx);
-        return 0;
-    }
-
-    /* LocalShellSpec carries a full PATH, so it is too big for the stack of
-     * a thread with the Windows default reserve; the UI thread has room, but
-     * the heap keeps it honest either way. */
-    LocalShellSpec *spec = (LocalShellSpec *)calloc(1u, sizeof(*spec));
-    if (!spec) {
-        local_shell_failed(s, tidx, "Out of memory starting the local shell.");
-        return 0;
-    }
-
-    char err[512];
-    err[0] = '\0';
-    LocalPty *pty = NULL;
-    if (local_shell_prepare(s->conn_profile.shell, spec, err, sizeof(err))) {
-        int cols = (s->term && s->term->cols > 0) ? s->term->cols : 80;
-        int rows = (s->term && s->term->rows > 0) ? s->term->rows : 24;
-        pty = local_pty_open_ex(spec, cols, rows, s->log_id, 0ul, err, sizeof(err));
-    }
-    if (pty)
-        local_shell_running(hwnd, s, tidx, session_io_local(pty),
-                            local_shell_spec_name(spec), (int)local_shell_platform_lock(spec));
-    else
-        local_shell_failed(s, tidx, err);
-    free(spec);
-    return pty != NULL;
-}
-
-static void on_session_connect(const Profile *info) {
-    RECT rc;
-    GetClientRect(GetParent(g_hwndTabs), &rc);
-    const int ai_w = docked_panel_width(rc.right);
-    int term_w = ai_dock_terminal_width(rc.right, ai_w, CSB_WIDTH, g_left_margin);
-    int term_h = rc.bottom - g_tab_height;
-    if (term_h < 1) term_h = 1;
-
-    int cols = 80;
-    int rows = 24;
-    if (g_renderer.charWidth > 0 && g_renderer.charHeight > 0) {
-        cols = term_w / g_renderer.charWidth;
-        rows = term_h / g_renderer.charHeight;
-    }
-
-    /* First session: close AI panel during connection, reopen after */
-    if (g_session_list == NULL && g_hwndAiChat && IsWindow(g_hwndAiChat)
-        && IsWindowVisible(g_hwndAiChat)) {
-        hide_ai_panel(GetParent(g_hwndTabs));
-        g_ai_reopen_after_connect = 1;
-    }
-
-    /* Open the tab immediately so the user sees activity at once */
-    Session *s = create_session(rows, cols);
-    s->conn_profile  = *info; /* copy profile early — tab callbacks read it */
-
-    /* A local shell is ConPTY, so it is top-anchored from creation (its error
-     * text and every reconnect too); an SSH session is bottom while it
-     * connects and decided from the server's banner at WM_CONN_DONE. */
-    {
-        ProfileKind anchor_kind = profile_kind_of(info->kind);
-        s->term->anchor = (anchor_kind == PROFILE_KIND_SSH)
-            ? TERM_ANCHOR_BOTTOM
-            : session_anchor_for(anchor_kind, TOP_ANCHOR_AUTO, NULL);
-    }
-
-    /* An explicit profile setting always wins: lock the platform so the
-     * poll-site detector (below) never overwrites what the operator chose.
-     * "auto" (and any unrecognised token) maps to CMD_PLATFORM_UNKNOWN,
-     * which leaves the session unlocked and awaiting detection. */
-    s->ai_state.platform = (int)cmd_platform_from_name(s->conn_profile.platform);
-    s->platform_locked   = (s->ai_state.platform != (int)CMD_PLATFORM_UNKNOWN);
-    s->platform_scanned  = 0;
-    s->platform_scan_ticks = 0;
-
-    /* Before the tab exists: selecting it seeds the policy. */
-    int is_local = profile_is_local(info);
-    /* A Nutshell started as administrator gives every local shell those rights. */
-    const int raised = is_local && (config_profile_as_admin(info) || admin_is_elevated());
-    s->ai_state.admin_shell = raised;
-
-    /* A local shell has nothing to connect to, so it never shows the
-     * "Connecting..." animation -- start_local_shell() below either has a
-     * running shell a moment later or an error line in the terminal. */
-    if (!is_local) {
-        if (profile_kind_of(info->kind) == PROFILE_KIND_TELNET) {
-            char line[300];
-            size_t n = tn_status_line(TN_LINE_CONNECTING, info->host, info->port,
-                                      line, sizeof(line));
-            term_say(s->term, line, n);   /* dots appended by 500ms timer */
-        } else {
-            term_say(s->term, "Connecting", 10); /* dots appended by 500ms timer */
-        }
-    }
-
-    char title[32];
-    snprintf(title, sizeof(title), "%s",
-             info->name[0] ? info->name : (info->host[0] ? info->host : "Session"));
-
-    int idx = tabs_add(g_hwndTabs, title, s);
-    if (idx < 0) {
-        /* I-3: tab limit reached — clean up and notify user */
-        (void)notice_dlg_msg(GetParent(g_hwndTabs), NOTICE_MSG_TAB_LIMIT,
-                             NULL, g_theme);
-        if (g_session_list == s) g_session_list = s->next;
-        free_session(s);
-        return;
-    }
-    tabs_set_admin(g_hwndTabs, idx, raised);
-    tabs_set_active(g_hwndTabs, idx);
-    tabs_set_status(g_hwndTabs, idx, TAB_CONNECTING);
-    invalidate_terminal(GetParent(g_hwndTabs));
-
-    if (is_local) {
-        HWND parent = GetParent(g_hwndTabs);
-        s->conn_state = CONN_IDLE;
-        if (start_local_shell(parent, s, idx)) ai_panel_reopen_if_due(s);
-        update_scrollbar(parent);
-        force_full_terminal_repaint(parent, s->term);
-        return;
-    }
-
-    /* Store state for the worker thread */
-    s->conn_state    = CONN_CONNECTING;
-    s->conn_error[0] = '\0';
-    s->conn_start_ms = GetTickCount64();
-    s->conn_dots     = 0;
-
-    if (!start_connection(s, GetParent(g_hwndTabs))) {
-        term_say(s->term, "\r\nFailed to start connection thread.\r\n", 38);
-        tabs_set_status(g_hwndTabs, idx, TAB_DISCONNECTED);
-        s->conn_state = CONN_IDLE;
-    }
-}
-
-static void on_tab_new(void) {
-    Profile p;
-    memset(&p, 0, sizeof(Profile));
-
-    if (SessionManager_Show(g_hInst, GetParent(g_hwndTabs), g_config,
-                            active_config_path(), &p)) {
-        on_session_connect(&p);
-    }
-}
-
-static void apply_config_colors(void)
-{
-    /* g_theme is resolved in WM_CREATE before this window is ever painted
-     * or apply_config_colors() is ever called (Design-System Foundation,
-     * task 10) -- always use the theme's terminal colours, no raw-hex
-     * config fallback needed. */
-    unsigned int tfg = g_theme->terminal_fg;
-    unsigned int tbg = g_theme->terminal_bg;
-    g_renderer.defaultFg = RGB((tfg >> 16) & 0xFF, (tfg >> 8) & 0xFF, tfg & 0xFF);
-    g_renderer.defaultBg = RGB((tbg >> 16) & 0xFF, (tbg >> 8) & 0xFF, tbg & 0xFF);
-    for (Session *cs = g_session_list; cs; cs = cs->next)
-        if (cs->term) term_set_default_colors(cs->term, tfg, tbg);
 }
 
 /* Everything a Save in the Settings window puts into effect (the window stays
@@ -2057,9 +1093,9 @@ static void create_demo_session(HWND hwnd)
          * CONNECTED dot and a user@machine status line, from the real
          * environment, with no process behind it. */
         char user[256], machine[256];
-        if (!env_str("USERNAME", user, sizeof(user)))
+        if (!window_env_str("USERNAME", user, sizeof(user)))
             (void)snprintf(user, sizeof(user), "%s", "local");
-        if (!env_str("COMPUTERNAME", machine, sizeof(machine)))
+        if (!window_env_str("COMPUTERNAME", machine, sizeof(machine)))
             (void)snprintf(machine, sizeof(machine), "%s", "this PC");
         tabs_set_connect_info(g_hwndTabs, idx, user, machine,
                               (unsigned long long)GetTickCount64());
@@ -2156,7 +1192,7 @@ static void create_demo_session(HWND hwnd)
         PostMessage(hwnd, WM_OPEN_DEMO_SETTINGS_VOICE, 0, 0);
 }
 
-static void hide_ai_panel(HWND parent) {
+void hide_ai_panel(HWND parent) {
     if (!g_hwndAiChat || !IsWindow(g_hwndAiChat)) return;
     voice_on_panel_closed();   /* a conversation ends with its panel */
     if (g_ai_docked) {
@@ -2354,109 +1390,6 @@ static void ai_feature_off(HWND hwnd)
     relayout_main(hwnd);
 }
 
-static void on_status_click(int index, void *user_data, TabStatus status) {
-    Session *s = (Session *)user_data;
-    if (!s) return;
-    HWND hParent = GetParent(g_hwndTabs);
-
-    if (status == TAB_CONNECTED) {
-        /* Ask to disconnect */
-        int ans = MessageBoxA(hParent,
-                              "Disconnect this session?",
-                              "Disconnect",
-                              MB_YESNO | MB_ICONQUESTION);
-        if (ans == IDYES) {
-            if (g_paste.io_ctx == s->io.ctx)
-                paste_cancel();
-            term_say(s->term, "\r\n[Disconnected by user]\r\n", 25);
-            ai_panel_detach(s);
-            session_close_io(s);
-            if (s->session_log) { fclose(s->session_log); s->session_log = NULL; }
-            DLOG_EV(DLOG_GENERAL, DLOG_INFO, s->log_id, "session.disconnect_by_user");
-            int tidx = tabs_find(g_hwndTabs, s);
-            if (tidx >= 0) {
-                tabs_set_status(g_hwndTabs, tidx, TAB_DISCONNECTED);
-                tabs_set_logging(g_hwndTabs, tidx, 0);
-            }
-            force_full_terminal_repaint(hParent, s->term);
-            window_caption_refresh(hParent, false);
-        }
-    } else if (status == TAB_DISCONNECTED) {
-        /* Attempt reconnect using stored profile */
-        int is_local = profile_is_local(&s->conn_profile);
-        if (!is_local && s->conn_profile.host[0] == '\0') {
-            (void)notice_dlg_msg(hParent, NOTICE_MSG_NO_RECONNECT_PROFILE,
-                                 NULL, g_theme);
-            return;
-        }
-        /* Clean up any leftover transport state */
-        session_close_io(s);
-        term_reset_mouse(s->term);     /* a new connection starts with the mouse off */
-        term_clear_title(s->term);     /* and with no program title */
-        window_caption_refresh(hParent, false);
-        mouse_tracker_forget(&s->mouse);
-        if (s->session_log) { fclose(s->session_log); s->session_log = NULL; }
-        DLOG_EV(DLOG_GENERAL, DLOG_INFO, s->log_id, "session.reconnect");
-        if (s->term->anchor == TERM_ANCHOR_TOP) term_push_screen_to_scrollback(s->term);
-
-        if (!is_local) {
-            /* Re-populate password from config — it was zeroed after first auth */
-            const Profile *pr = config_find_profile_match(g_config, &s->conn_profile);
-            if (pr)
-                memcpy(s->conn_profile.password, pr->password,
-                       sizeof(s->conn_profile.password));
-            /* An edited Resize setting applies to the new connection. */
-            if (pr)
-                memcpy(s->conn_profile.top_anchor, pr->top_anchor,
-                       sizeof(s->conn_profile.top_anchor));
-        }
-
-        int tidx = tabs_find(g_hwndTabs, s);
-
-        /* A local profile re-spawns its shell instead of launching the
-         * connection thread (spec section 2, "Reconnect"). */
-        if (is_local) {
-            s->conn_state = CONN_IDLE;
-            s->conn_error[0] = '\0';
-            s->shell_name[0] = '\0';
-            term_say(s->term, "\r\n", 2);
-            start_local_shell(hParent, s, tidx);
-            update_scrollbar(hParent);
-            force_full_terminal_repaint(hParent, s->term);
-            return;
-        }
-
-        if (profile_kind_of(s->conn_profile.kind) == PROFILE_KIND_TELNET) {
-            char line[304];
-            line[0] = '\r'; line[1] = '\n';
-            size_t n = tn_status_line(TN_LINE_CONNECTING, s->conn_profile.host,
-                                      s->conn_profile.port, line + 2,
-                                      sizeof(line) - 2);
-            term_say(s->term, line, n + 2);
-        } else {
-            term_say(s->term, "\r\nReconnecting", 14);
-        }
-
-        if (tidx >= 0)
-            tabs_set_status(g_hwndTabs, tidx, TAB_CONNECTING);
-
-        s->conn_state    = CONN_CONNECTING;
-        s->conn_error[0] = '\0';
-        s->conn_start_ms = GetTickCount64();
-        s->conn_dots     = 0;
-
-        if (!start_connection(s, hParent)) {
-            term_say(s->term, "\r\nFailed to start connection thread.\r\n", 38);
-            if (tidx >= 0)
-                tabs_set_status(g_hwndTabs, tidx, TAB_DISCONNECTED);
-            s->conn_state = CONN_IDLE;
-        }
-        force_full_terminal_repaint(hParent, s->term);
-    }
-    /* TAB_CONNECTING and TAB_IDLE: no action */
-    (void)index;
-}
-
 static void on_log_toggle(int index, void *user_data) {
     Session *s = (Session *)user_data;
     if (!s) return;
@@ -2535,7 +1468,7 @@ static int paste_send_next_line(void)
 }
 
 /* Cancel any in-progress paste and free state (no bracket-close sent) */
-static void paste_cancel(void)
+void paste_cancel(void)
 {
     if (g_paste.buf) {
         KillTimer(g_paste.hwnd, PASTE_TIMER_ID);
@@ -2813,54 +1746,6 @@ static void do_paste(HWND hwnd)
     }
 }
 
-/* ---- Scrollbar helper ---------------------------------------------------- */
-
-/* Sync the window's vertical scrollbar to the active terminal's state.
- * Scrollbar: top = oldest lines, bottom = newest (live view).
- * nPos = lines_count - rows - scrollback_offset  (first visible line index).
- *
- * Win64 note: SCROLLINFO fields are 32-bit (int/UINT) regardless of target
- * arch.  nTrackPos is an *output* field — SetScrollInfo ignores it. */
-static void update_scrollbar(HWND hwnd)
-{
-    if (!g_hwndScrollbar) return;
-
-    const int vis_before = IsWindowVisible(g_hwndScrollbar) ? 1 : 0;
-
-    if (!g_active_session || !g_active_session->term) {
-        csb_set_range(g_hwndScrollbar, 0, 0, 1);
-        csb_set_pos(g_hwndScrollbar, 0);
-        if (IsWindowVisible(g_hwndScrollbar))
-            ShowWindow(g_hwndScrollbar, SW_HIDE);
-        DLOG(DLOG_RENDER, DLOG_TRACE, 0u, "scrollbar",
-             "visible_before=%d visible=0 range=0 pos=0", vis_before);
-        return;
-    }
-
-    Terminal *t = g_active_session->term;
-    int total = t->lines_count;
-    int rows  = (t->rows > 0) ? t->rows : 1;
-    int nPos  = (total > rows) ? (total - rows - t->scrollback_offset) : 0;
-    if (nPos < 0) nPos = 0;
-
-    int nMax = (total > 1) ? (total - 1) : 0;
-    csb_set_range(g_hwndScrollbar, 0, nMax, rows);
-    csb_set_pos(g_hwndScrollbar, nPos);
-
-    /* Auto show/hide: only display when content overflows */
-    if (total > rows) {
-        if (!IsWindowVisible(g_hwndScrollbar))
-            ShowWindow(g_hwndScrollbar, SW_SHOWNOACTIVATE);
-    } else {
-        if (IsWindowVisible(g_hwndScrollbar))
-            ShowWindow(g_hwndScrollbar, SW_HIDE);
-    }
-    DLOG(DLOG_RENDER, DLOG_TRACE, g_active_session->log_id, "scrollbar",
-         "visible_before=%d visible=%d range=%d pos=%d", vis_before,
-         total > rows ? 1 : 0, nMax, nPos);
-    (void)hwnd;
-}
-
 /* ---- Cell-snapping helpers ----------------------------------------------- */
 /* Return total non-client pixel size (border + title bar) for hwnd. */
 static void get_nc_size(HWND hwnd, int *nc_w, int *nc_h)
@@ -2872,39 +1757,6 @@ static void get_nc_size(HWND hwnd, int *nc_w, int *nc_h)
                        (DWORD)GetWindowLong(hwnd, GWL_EXSTYLE));
     *nc_w = nc.right  - nc.left;
     *nc_h = nc.bottom - nc.top;
-}
-
-/* ---- Zoom helper --------------------------------------------------------- */
-
-/* Step to the next/previous discrete font size.
- * delta is +1 (zoom in / larger) or -1 (zoom out / smaller). */
-static void apply_zoom_size(HWND hwnd, int new_size)
-{
-    int cur = g_config->settings.font_size;
-    if (new_size == cur)
-        return;
-
-    g_config->settings.font_size = new_size;
-    renderer_free(&g_renderer);
-    renderer_init(&g_renderer, g_config->settings.font, new_size,
-                  get_window_dpi(hwnd));
-    apply_config_colors();
-    themed_apply_title_bar(hwnd, g_theme);
-    origin_tip_destroy();
-
-    /* Mark all rows dirty so the renderer repaints with the new font */
-    if (g_active_session && g_active_session->term)
-        term_mark_all_dirty(g_active_session->term);
-    dispbuf_invalidate(&g_renderer.dispbuf);
-
-    /* Send synthetic WM_SIZE so terminals resize to the new character grid. */
-    send_size_why(hwnd, "zoom");
-    invalidate_terminal(hwnd);
-}
-
-static void apply_zoom(HWND hwnd, int delta)
-{
-    apply_zoom_size(hwnd, app_font_zoom(g_config->settings.font_size, delta));
 }
 
 /* ---- Owner-draw menu for colour-scheme integration ---- */
@@ -3444,7 +2296,7 @@ static KeyOneShot g_key_oneshot_char = KEY_ONESHOT_NONE;
 /* Clears both one-shots when the active session changes or focus leaves the
  * terminal (on_tab_select, on_tab_close, free_session, WM_KILLFOCUS), so a
  * stale arm from a previous tab or window never reaches an unrelated key. */
-static void key_oneshot_clear(void)
+void key_oneshot_clear(void)
 {
     g_key_oneshot      = KEY_ONESHOT_NONE;
     g_key_oneshot_char = KEY_ONESHOT_NONE;
@@ -3498,34 +2350,6 @@ static NsKey key_special_from_vk(WPARAM vk)
     return NSK_NONE;
 }
 
-/* Write bytes to the session and return a scrolled-back view to the live
- * screen. The poll first is kept but is no longer needed for correctness: an
- * SSH write only queues the bytes and makes one non-blocking attempt (the
- * outgoing queue, src/core/out_queue.h), so it cannot block or drop a key
- * for want of a read. */
-static void session_send_bytes_to(HWND hwnd, Session *s, const char *bytes, size_t n)
-{
-    if (!s || !s->term || n == 0) return;
-    if (s->io.ctx) {
-        if (s->io.poll(s->io.ctx, s->term, s->session_log) > 0)
-            s->last_recv_tick = GetTickCount();
-        session_send_reply(s);
-        (void)session_write_noted(s, bytes, n, "key");
-    }
-    if (s->term->scrollback_offset != 0) {
-        s->term->scrollback_offset = 0;
-        if (s == g_active_session) {
-            update_scrollbar(hwnd);
-            invalidate_terminal_why(hwnd, "scroll_to_live");
-        }
-    }
-}
-
-static void session_send_bytes(HWND hwnd, const char *bytes, size_t n)
-{
-    session_send_bytes_to(hwnd, g_active_session, bytes, n);
-}
-
 /* ---- xterm mouse reporting (spec 2026-12-04-mouse-reporting-design.md) ---- */
 
 /* Trace one event sent to the host. */
@@ -3538,7 +2362,7 @@ static void mouse_trace(const Session *s, const MouseEvent *ev, size_t len)
 
 /* Give up the capture a reported press took, once no button is held and no
  * selection drag or splitter drag needs it. */
-static void mouse_release_capture(HWND hwnd, const Session *s)
+void mouse_release_capture(HWND hwnd, const Session *s)
 {
     if (s->mouse.buttons_down == 0 && !g_drag_session && !g_ai_splitter_dragging &&
         hwnd && GetCapture() == hwnd)
@@ -3547,7 +2371,7 @@ static void mouse_release_capture(HWND hwnd, const Session *s)
 
 /* Tell the program every button it thinks is down is up (focus, capture,
  * tab or session lost), then let go of the capture. */
-static void mouse_release_all(HWND hwnd, Session *s)
+void mouse_release_all(HWND hwnd, Session *s)
 {
     if (!s || !s->term || s->mouse.buttons_down == 0) return;
     char buf[MOUSE_REPORT_MAX];
@@ -3663,16 +2487,6 @@ static bool key_layout_has_char(WPARAM vk, LPARAM lParam)
     int rc = ToUnicodeEx((UINT)vk, scan, ks, buf, 8, 0x4u, GetKeyboardLayout(0));
     if (rc < 0) return true;              /* a dead key: the layout is composing */
     return rc > 0 && buf[0] >= 0x20;      /* a control character is not AltGr */
-}
-
-static void close_active_tab(void)
-{
-    /* Close the tab that owns g_active_session -- the same pair the X
-     * button hands on_tab_close -- rather than pairing the strip's active
-     * index with our session pointer and trusting they still agree. */
-    if (!g_active_session) return;
-    int idx = tabs_find(g_hwndTabs, g_active_session);
-    if (idx >= 0) on_tab_close(idx, g_active_session);
 }
 
 /* ---- Debug log: Mark Issue, Open Debug Log Folder ----------------------------
@@ -4002,7 +2816,7 @@ static bool key_on_keydown(HWND hwnd, WPARAM vk, LPARAM lParam)
             else
                 t->scrollback_offset = scroll_page_down(t->scrollback_offset,
                                                         t->rows);
-            update_scrollbar(hwnd);
+            window_update_scrollbar(hwnd);
             invalidate_terminal(hwnd);
             return true;
         }
@@ -4279,7 +3093,7 @@ static int origin_bar_width(void)
     return bw > g_left_margin ? g_left_margin : bw;
 }
 
-static void origin_tip_destroy(void)
+void origin_tip_destroy(void)
 {
     if (g_origin_tip) {
         if (IsWindow(g_origin_tip)) DestroyWindow(g_origin_tip);
@@ -4735,7 +3549,7 @@ static LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lPara
                         term_reset_modes(as->term);
                         mouse_tracker_forget(&as->mouse);
                         mouse_release_capture(hwnd, as);
-                        update_scrollbar(hwnd);
+                        window_update_scrollbar(hwnd);
                         force_full_terminal_repaint(hwnd, as->term);
                     }
                     return 0;
@@ -4992,7 +3806,7 @@ static LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lPara
 
                         if (poll_rc > 0) {
                             s->last_recv_tick = GetTickCount();
-                            update_scrollbar(hwnd);
+                            window_update_scrollbar(hwnd);
 
                             /* Platform auto-detect: only while the profile
                              * didn't pin an explicit platform (platform_locked,
@@ -5977,7 +4791,7 @@ static LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lPara
              * manually resizes. */
             if (conn_result == 0)
                 sync_session_grid(hwnd, s);
-            update_scrollbar(hwnd);
+            window_update_scrollbar(hwnd);
             force_full_terminal_repaint(hwnd, s ? s->term : NULL);
             return 0;
         }
@@ -6082,7 +4896,7 @@ static LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lPara
              * (below/right of the character grid) get filled with the
              * background colour instead of showing GDI artifacts. */
             InvalidateRect(hwnd, NULL, FALSE);
-            update_scrollbar(hwnd);
+            window_update_scrollbar(hwnd);
             /* What a child gained is white until it is painted, and the main
              * area's own paint can come first and be slow. Dragging an edge
              * paints only the tab strip here, which is cheap: a long chat in
@@ -6538,7 +5352,7 @@ static LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lPara
                      g_active_session->wheel_accum, off, max_off);
                 t->scrollback_offset = off;
                 if (g_origin_tip) origin_tip_destroy();   /* the rows moved */
-                update_scrollbar(hwnd);
+                window_update_scrollbar(hwnd);
                 invalidate_terminal(hwnd);
             }
             return 0;
@@ -6839,7 +5653,7 @@ static LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lPara
             if (off > max_off) off = max_off;
             t->scrollback_offset = off;
             if (g_origin_tip) origin_tip_destroy();       /* the rows moved */
-            update_scrollbar(hwnd);
+            window_update_scrollbar(hwnd);
             invalidate_terminal(hwnd);
             return 0;
         }
