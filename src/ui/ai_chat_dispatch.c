@@ -1398,6 +1398,19 @@ static void dispatch_send_button_rest(AiChatData *d)
     InvalidateRect(d->hSendBtn, NULL, TRUE);
 }
 
+/* The one row an ended session gets: a later auto-approved batch dispatched
+ * into the same ended session cancels without another. With a new session
+ * attached already the row was the old one's, and the new one is still owed
+ * its own. */
+static void session_end_row(AiChatData *d)
+{
+    if (d->session_end_row_posted) return;
+    if (!d->active_io) d->session_end_row_posted = 1;
+    chat_msg_append(&d->msg_list, CHAT_ITEM_STATUS,
+                    "[session ended -- remaining commands cancelled]");
+    if (d->hChatList) chat_listview_invalidate(d->hChatList);
+}
+
 /* TIMER_CMD_QUEUE tick: advance the dispatcher (on d->dispatch.batch_id)
  * by at most one command. cmd_dispatch_step() (src/core/cmd_dispatch.h)
  * decides; this does what it says. See
@@ -1425,14 +1438,7 @@ void ai_chat_dispatch_tick(AiChatData *d)
      * closing it at EOF), and the batch must be abandoned visibly rather
      * than waiting for a prompt that cannot come. */
     if (step.action == CMD_DISPATCH_SESSION_ENDED) {
-        /* One row per ended session: a later auto-approved batch dispatched
-         * into the same ended session cancels without another. */
-        if (!d->session_end_row_posted) {
-            d->session_end_row_posted = 1;
-            chat_msg_append(&d->msg_list, CHAT_ITEM_STATUS,
-                            "[session ended -- remaining commands cancelled]");
-            if (d->hChatList) chat_listview_invalidate(d->hChatList);
-        }
+        session_end_row(d);
         /* notify: the model is told which commands ran and which did not,
          * rather than being left to assume the whole batch executed. No
          * Ctrl+C -- active_io is already gone, which is why we're here. */

@@ -219,6 +219,11 @@ static int pump_until(DoneFn done, void *ctx)
     return 1;
 }
 
+static int shown_idle(void *ctx) { return !((const Rig *)ctx)->a.st->busy; }
+
+/* The request that follows a batch has ended (the assistant is off: at once). */
+static int answered(Rig *r) { return pump_until(shown_idle, r); }
+
 /* ---- a queue half run ---- */
 
 int test_ai_panel_runs_a_card_into_its_own_tab(void)
@@ -364,6 +369,38 @@ int test_ai_panel_quick_reconnect_ends_the_queue(void)
     ASSERT_STR_EQ(r.a.typed, CLR "one\r");
     ASSERT_EQ(data(&r)->dispatch.active, 0);
     ASSERT_EQ(row_shown(&r, "remaining commands cancelled"), 1);
+    ASSERT_EQ(rig_close(&r), 0);
+    TEST_END();
+}
+
+/* The "session ended" row of a connection already replaced by a new one is not
+ * the new one's: when that one ends, it gets its own. */
+int test_ai_panel_every_ended_session_has_its_row(void)
+{
+    TEST_BEGIN();
+    Rig r;
+    ASSERT_TRUE(rig_open(&r, NULL));
+    press(&r, IDC_CMD_APPROVE_ALL, card(&r.a, "one", "two", 0));
+    tick(&r);
+    ai_chat_set_session(r.panel, NULL, NULL);
+    ai_chat_set_session(r.panel, r.a.term, &r.a.io);
+    ticks(&r);
+    ASSERT_EQ(row_shown(&r, "remaining commands cancelled"), 1);
+
+    ASSERT_TRUE(answered(&r));
+    out(&r.a, "\r\ntom@web:~$ ");
+    press(&r, IDC_CMD_APPROVE_ALL, card(&r.a, "three", "four", 0));
+    ticks(&r);
+    ASSERT_STR_EQ(r.a.typed, CLR "one\r" CLR "three\r");
+    ai_chat_set_session(r.panel, NULL, NULL);
+    ticks(&r);
+    ASSERT_EQ(row_shown(&r, "remaining commands cancelled"), 2);
+    /* Run on a card in the same ended session adds none. */
+    ASSERT_TRUE(answered(&r));
+    press(&r, IDC_CMD_APPROVE_ALL, card(&r.a, "five", NULL, 0));
+    ticks(&r);
+    ASSERT_EQ(row_shown(&r, "remaining commands cancelled"), 2);
+    ASSERT_STR_EQ(r.a.typed, CLR "one\r" CLR "three\r");
     ASSERT_EQ(rig_close(&r), 0);
     TEST_END();
 }

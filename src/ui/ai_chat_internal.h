@@ -260,7 +260,8 @@ typedef struct {
      * ai_chat_dispatch_tick(). */
     CmdDispatch dispatch;
     int session_end_row_posted;      /* the "session ended" row is out for the
-                                      * session now attached; reset when a
+                                      * ended session now shown (never set with
+                                      * a transport attached); reset when a
                                       * session is (re)attached */
     int save_reasoning;           /* "ai_save_reasoning": AI_SAVE_REASONING_*; ai_chat_set_save_reasoning() sets it, Ask until the host pushes it */
     int fullscreen_typing;        /* "ai_fullscreen_typing": ai_chat_set_fullscreen_typing() sets it; 0 until the host pushes it */
