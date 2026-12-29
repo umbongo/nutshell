@@ -163,15 +163,85 @@ int is_db_cli(const char *tok, size_t len);
 CmdSafetyLevel scan_db_cli_args(const char *base, size_t bl, const char *p,
                                 const char *end, const char **why);
 
-/* ----- cmd_classify.c: sensitive reads: the phrase, the work budget, path and variable rules ----- */
+/* ----- cmd_classify_sens.c: sensitive reads: the phrase, the work budget, path and variable rules ----- */
+
+#define SENS_CRED "reads credentials"
+#define SENS_HIST "reads shell history"
+#define SENS_ENV  "reads the environment"
+#define SENS_VAR  "reads a secret variable"
+#define SENS_STORE "reads stored secrets"
+#define SENS_CRON "reads the crontab"
+#define SENS_NET_PREFIX CMD_PHRASE_NET_SHARE
+
+#define SENS_COMPLEX CMD_PHRASE_TOO_COMPLEX
+
+extern _Thread_local char sens_phrase[CMD_REASON_MAX];
+extern _Thread_local int sens_work_out;
+extern _Thread_local int sens_line_hands_on;
 
 void sens_note(const char *phrase);
+void sens_work_reset(size_t len);
+int sens_spend(size_t units);
+int sens_ci_eq(const char *a, size_t al, const char *lit);
+int sens_ci_prefix(const char *a, size_t al, const char *lit);
+int sens_name_is_secret(const char *n, size_t len);
+int sens_name_is_secret_path(const char *n, size_t len);
+int sens_var_in_word(const char *t, size_t n);
+int sens_has_ci(const char *s, size_t n, const char *lit);
+const char *sens_opaque_path_phrase(const char *w, size_t n);
+void sens_scan_extglob(const char *s, size_t n);
+int sens_line_can_hand_on(const char *s, size_t n);
+void sens_scan_text(const char *seg, size_t n);
 
-/* ----- cmd_classify.c: what a shell makes of a word: ANSI-C text, braces, extglob, expansions ----- */
+/* ----- cmd_classify_sens_expand.c: what a shell makes of a word: ANSI-C text, braces, extglob, expansions ----- */
 
+/* sens_normalise()'s `ansi` bits. */
+#define SENS_ANSI 1
+#define SENS_ANSI_NUL_CUT 2
+#define SENS_ANSI_IN_DQ 4
+
+/* A brace word is listed in full: its words up to SENS_ALT_LEN - 1 bytes
+ * (the chat sends the classifier nothing longer), at most SENS_ALT_MAX of
+ * them, at most SENS_BRACE_COMMAS + 1 alternatives in one group. Past any of
+ * these the word is not listed and the line is marked. */
+#define SENS_ALT_LEN 1024
+#define SENS_ALT_MAX 64
+#define SENS_BRACE_COMMAS 63
+
+extern _Thread_local int sens_ansi_nul;
+
+int sens_plain(const char *tok, size_t len, char *out, size_t cap);
+size_t sens_normalise(const char *seg, size_t n, char *out, int bs_sep, int bt_remove,
+                      int ansi);
 int sens_has_brace_list(const char *w, size_t n);
+int sens_brace_expand(const char *w, size_t n, char (*out)[SENS_ALT_LEN], int cap,
+                      int *cnt, int depth);
+size_t sens_word_unescaped(const char *t, size_t n, char *out, size_t cap);
+int sens_has_extglob(const char *s, size_t n);
+size_t sens_extglob_reading(char *s, size_t n);
+
+/* ----- cmd_classify_sens_unc.c: UNC paths ----- */
+
+extern _Thread_local int sens_net_any;
+extern _Thread_local int sens_net_unread;
+
+void sens_net_reset(void);
+int sens_net_phrase_build(char *out, size_t cap);
+void sens_scan_unc(const char *seg, size_t n);
+
+/* ----- cmd_classify_sens_cmds.c: the command rules of the sensitive reads, and sending a secret on ----- */
+
+extern _Thread_local int sens_sends;
+
+void sens_peel(const char **base, size_t *bl, const char **args);
+void sens_command_rules(const char *base, size_t bl,
+                        const char *args);
+void sens_send_rule(const char *base, size_t bl, const char *args);
+int sens_send_reaches(int sends, const char *seg, size_t n, int piped);
 
 /* ----- cmd_classify.c: the top level ----- */
+
+extern _Thread_local int sens_caret_ruleset;
 
 CmdSafetyLevel classify_core(const char *command, CmdPlatform platform,
                              char *reason_buf, size_t reason_buf_size,
