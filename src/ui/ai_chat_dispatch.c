@@ -1482,6 +1482,10 @@ static void dispatch_session_ended(AiChatData *d)
      * rather than being left to assume the whole batch executed. */
     ai_chat_dispatch_cancel(d, NULL, 1,
                             runcmd_path_plan(RUNCMD_PATH_SESSION_ENDED).cause);
+    /* A new connection may be up already, and a card approved in it was waiting
+     * for this batch. A run_command batch sends no request here, so no reply's
+     * end would start that card. A no-op when a request did go out. */
+    if (active_conn(d)) ai_chat_maybe_start_next_batch(d);
 }
 
 /* TIMER_CMD_QUEUE tick: advance the dispatcher (on d->dispatch.batch_id)

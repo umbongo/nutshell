@@ -796,6 +796,28 @@ int test_ai_panel_run_on_a_dead_link(void)
     TEST_END();
 }
 
+/* A run_command batch ends with its connection; before the tick sees that, the
+ * user presses Run on another card in the new one. That card runs: no request
+ * follows the ended batch, so nothing else would start it. */
+int test_ai_panel_run_in_the_new_connection_is_not_stranded(void)
+{
+    TEST_BEGIN();
+    Rig r;
+    ASSERT_TRUE(rig_open(&r, NULL));
+    press(&r, IDC_CMD_APPROVE_ALL, runcmd_card(&r, "one", "two"));
+    tick(&r);
+    ASSERT_STR_EQ(r.a.typed, CLR "one\r");
+    lose(&r);
+    reconnect(&r);
+    press(&r, IDC_CMD_APPROVE_ALL, card(&r.a, "three", NULL, 0));
+    ticks(&r);
+    ASSERT_STR_EQ(r.a.typed, CLR "one\r" CLR "three\r");
+    ASSERT_EQ(r.a.st->batches.count, 1);
+    ASSERT_EQ(row_shown(&r, "remaining commands cancelled"), 1);
+    ASSERT_EQ(rig_close(&r), 0);
+    TEST_END();
+}
+
 int test_ai_panel_new_chat_drops_the_queue(void)
 {
     TEST_BEGIN();
