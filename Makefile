@@ -5,7 +5,7 @@
 #            Run: make clean && make release
 #   Windows (MSYS2 MINGW64) — build natively with pacman-installed libs:
 #            pacman -S mingw-w64-x86_64-make mingw-w64-x86_64-libssh2 \
-#                      mingw-w64-x86_64-openssl mingw-w64-x86_64-zlib mingw-w64-x86_64-upx
+#                      mingw-w64-x86_64-openssl mingw-w64-x86_64-zlib upx
 #            Run: mingw32-make clean && mingw32-make release
 #            (use mingw32-make, not the MSYS `make`, which mangles gcc's temp path)
 #

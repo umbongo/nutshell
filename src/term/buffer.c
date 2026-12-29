@@ -93,7 +93,9 @@ static void term_ring_free(TermRow **lines, int capacity) {
 }
 
 Terminal *term_init(int rows, int cols, int max_scrollback) {
-    Terminal *term = xmalloc(sizeof(Terminal));
+    /* All zero first: a field that is not set below (the session log's state)
+     * must not start as what the heap held. */
+    Terminal *term = xcalloc(1, sizeof(Terminal));
     term->rows = rows;
     term->cols = cols;
     term->max_scrollback = max_scrollback;
