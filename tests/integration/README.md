@@ -142,6 +142,11 @@ another Nutshell in front.) The cases that use the clipboard
 window, and each window needs its own copy of this folder, for `artifacts\`.
 `81-local-admin` uses helpers from `80-local-shell`, and `91-mouse` from `90-keys`.
 
+A loopback MSYS2 `sshd` needs two settings, or cases fail that have nothing wrong:
+`SetEnv "MSYS2_PS1=\u@\h:\w\$ "`, because the selection cases expect a prompt of one
+line and MSYS2's own has three, and `PasswordAuthentication yes` for
+`ssh_password_box_cancel_reports_in_tab`.
+
 Run a subset with `-Only connect_shows_prompt,pty_resizes_with_window`. A name that did
 not run is listed at the end, and a run of no case at all fails. Exit code is
 non-zero when any case fails. Per-case logs and screenshots are written to
