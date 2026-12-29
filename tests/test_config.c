@@ -4362,3 +4362,62 @@ int test_config_stt_key_survives_provider_change(void)
     remove(path);
     TEST_END();
 }
+
+/* A stored read-aloud key or binding one character too long for its field is
+ * kept as the blob it came in: never cut, and saved back byte for byte. */
+int test_config_tts_key_limits(void)
+{
+    TEST_BEGIN();
+    const char *path = TEST_TMP("nutshell_tts_limits.config");
+    static const struct { size_t for_len, key_len; int fits; } k[] = {
+        { 0, 6, 1 },                                  /* a normal key */
+        { 7, 6, 1 },
+        { 0, CFG_STR_MAX - 1, 1 },                    /* exactly the maximum */
+        { 7, CFG_STR_MAX - 1, 1 },
+        { CFG_STR_MAX - 1, CFG_STR_MAX - 1, 1 },
+        { 0, CFG_STR_MAX, 0 },                        /* one over */
+        { 7, CFG_STR_MAX, 0 },
+        { CFG_STR_MAX, 6, 0 },                        /* the binding one over */
+    };
+    for (size_t i = 0; i < sizeof k / sizeof k[0]; i++) {
+        char bound_for[CFG_STR_MAX + 1], key[CFG_STR_MAX + 1], plain[2 * CFG_STR_MAX + 4];
+        memset(bound_for, 'b', k[i].for_len);
+        bound_for[k[i].for_len] = '\0';
+        memset(key, 'k', k[i].key_len);
+        key[k[i].key_len] = '\0';
+        snprintf(plain, sizeof plain, "%s%s%s", bound_for, k[i].for_len ? "\n" : "", key);
+        char blob[CFG_BLOB_MAX], json[CFG_BLOB_MAX + 128], want[CFG_BLOB_MAX + 32];
+        ASSERT_EQ(crypto_encrypt_dpapi(plain, blob, sizeof blob), CRYPTO_OK);
+        snprintf(json, sizeof json,
+                 "{\"settings\": {\"tts_api_key\": \"%s\"}, \"profiles\": []}", blob);
+        snprintf(want, sizeof want, "\"tts_api_key\": \"%s\"", blob);
+        FILE *f = test_fopen_private(path);
+        ASSERT_NOT_NULL(f);
+        if (!f) break;
+        fputs(json, f);
+        fclose(f);
+        /* load, save, load */
+        for (int pass = 0; pass < 2; pass++) {
+            Config *c = config_load(path);
+            ASSERT_NOT_NULL(c);
+            if (!c) break;
+            ASSERT_STR_EQ(c->settings.tts_api_key, k[i].fits ? key : "");
+            ASSERT_STR_EQ(c->settings.tts_api_key_for, k[i].fits ? bound_for : "");
+            ASSERT_STR_EQ(c->settings.tts_api_key_enc_preserved, k[i].fits ? "" : blob);
+            if (pass == 0) {
+                ASSERT_EQ(config_save(c, path), 0);
+                char text[8192] = "";
+                f = fopen(path, "r");
+                ASSERT_NOT_NULL(f);
+                if (f) {
+                    text[fread(text, 1, sizeof text - 1, f)] = '\0';
+                    fclose(f);
+                }
+                if (!k[i].fits) ASSERT_TRUE(strstr(text, want) != NULL);
+            }
+            config_free(c);
+        }
+    }
+    remove(path);
+    TEST_END();
+}

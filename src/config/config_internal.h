@@ -24,14 +24,6 @@ static inline void field_copy(char *dst, size_t dst_size, const char *src)
     (void)snprintf(dst, dst_size, "%s", src);
 }
 
-/* Copy `len` bytes of `in`, cut to fit, NUL-terminated. */
-static inline void copy_part(char *out, size_t cap, const char *in, size_t len)
-{
-    if (len >= cap) len = cap - 1u;
-    memcpy(out, in, len);
-    out[len] = '\0';
-}
-
 /* ---- config_file.c -------------------------------------------------------- */
 
 /* M3: distinguishes "no file there yet" (the normal first run -- fine to
@@ -56,9 +48,8 @@ void load_secret(const char *raw, char *plain_out, size_t plain_cap,
                  int *out_migrated, size_t tmp_cap);
 int secret_prepare(const char *plain, const char *preserved,
                    char *out, size_t out_cap);
-const char *split_bound_key(const char *plain, int stt, size_t *binding_len,
-                            size_t *key_len);
 void load_stt_key(const char *raw, Settings *s, int *out_migrated);
+void load_tts_key(const char *raw, Settings *s, int *out_migrated);
 int stt_secret_prepare(const Settings *s, char *out, size_t out_cap);
 int tts_secret_prepare(const Settings *s, char *out, size_t out_cap);
 

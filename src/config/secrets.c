@@ -191,7 +191,7 @@ int secret_prepare(const char *plain, const char *preserved,
  * it is a provider id); otherwise the whole value is the key. Returns the key,
  * its length without trailing CR/LF in *key_len and the binding's length in
  * *binding_len. */
-const char *split_bound_key(const char *plain, int stt, size_t *binding_len,
+static const char *split_bound_key(const char *plain, int stt, size_t *binding_len,
                                    size_t *key_len)
 {
     const char *key = plain;
@@ -208,29 +208,56 @@ const char *split_bound_key(const char *plain, int stt, size_t *binding_len,
     return key;
 }
 
-/* The speech-to-text value: "<key>", or "<binding>\n<key>" for a key kept for a
- * provider other than the stored one. A key too long for its field is kept as
- * the blob it came in, not cut. */
-void load_stt_key(const char *raw, Settings *s, int *out_migrated)
+/* Copy `len` bytes of `in`, cut to fit, NUL-terminated. */
+static void copy_part(char *out, size_t cap, const char *in, size_t len)
+{
+    if (len >= cap) len = cap - 1u;
+    memcpy(out, in, len);
+    out[len] = '\0';
+}
+
+/* A speech key's stored value: "<key>", or "<binding>\n<key>" (speech-to-text
+ * writes the second form only for a key kept for a provider other than the
+ * stored one). An encrypted value whose key or binding is too long for its
+ * field is kept as the blob it came in, not cut. */
+static void load_bound_key(const char *raw, int stt, char *key_out, size_t key_cap,
+                           char *for_out, size_t for_cap,
+                           char *preserved_out, size_t preserved_cap,
+                           int *out_migrated)
 {
     char bound[CFG_STR_MAX * 2 + 2];
     int migrated = 0;
     size_t bl = 0, kl = 0;
-    load_secret(raw, bound, sizeof(bound),
-                s->stt_api_key_enc_preserved, sizeof(s->stt_api_key_enc_preserved),
+    load_secret(raw, bound, sizeof(bound), preserved_out, preserved_cap,
                 &migrated, sizeof(bound));
-    const char *key = split_bound_key(bound, 1, &bl, &kl);
-    if (kl >= sizeof(s->stt_api_key) && (crypto_is_dpapi(raw) || crypto_is_encrypted(raw))) {
-        s->stt_api_key[0] = '\0';
-        s->stt_api_key_for[0] = '\0';
-        preserve_blob_or_drop(raw, s->stt_api_key_enc_preserved,
-                              sizeof(s->stt_api_key_enc_preserved));
+    const char *key = split_bound_key(bound, stt, &bl, &kl);
+    if ((kl >= key_cap || bl >= for_cap) &&
+        (crypto_is_dpapi(raw) || crypto_is_encrypted(raw))) {
+        key_out[0] = '\0';
+        for_out[0] = '\0';
+        preserve_blob_or_drop(raw, preserved_out, preserved_cap);
     } else {
-        copy_part(s->stt_api_key_for, sizeof(s->stt_api_key_for), bound, bl);
-        copy_part(s->stt_api_key, sizeof(s->stt_api_key), key, kl);
+        copy_part(for_out, for_cap, bound, bl);
+        copy_part(key_out, key_cap, key, kl);
         if (out_migrated && migrated) *out_migrated = 1;
     }
     secure_zero(bound, sizeof(bound));
+}
+
+void load_stt_key(const char *raw, Settings *s, int *out_migrated)
+{
+    load_bound_key(raw, 1, s->stt_api_key, sizeof(s->stt_api_key),
+                   s->stt_api_key_for, sizeof(s->stt_api_key_for),
+                   s->stt_api_key_enc_preserved, sizeof(s->stt_api_key_enc_preserved),
+                   out_migrated);
+}
+
+void load_tts_key(const char *raw, Settings *s, int *out_migrated)
+{
+    load_bound_key(raw, 0, s->tts_api_key, sizeof(s->tts_api_key),
+                   s->tts_api_key_for, sizeof(s->tts_api_key_for),
+                   s->tts_api_key_enc_preserved, sizeof(s->tts_api_key_enc_preserved),
+                   out_migrated);
 }
 
 /* The key is written plain while it belongs to the stored provider, so an older

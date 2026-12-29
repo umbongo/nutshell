@@ -345,15 +345,7 @@ Config *config_load_report(const char *path, ConfigLoadReport *rep)
             field_copy(s->voice_tts_base, sizeof(s->voice_tts_base), sv);
         }
         if ((sv = json_obj_str(jset, "tts_api_key"))) {
-            char bound[CFG_STR_MAX * 2 + 2];
-            load_secret(sv, bound, sizeof(bound),
-                        s->tts_api_key_enc_preserved, sizeof(s->tts_api_key_enc_preserved),
-                        &migrated, sizeof(bound));
-            size_t bl = 0, kl = 0;
-            const char *key = split_bound_key(bound, 0, &bl, &kl);
-            copy_part(s->tts_api_key_for, sizeof(s->tts_api_key_for), bound, bl);
-            copy_part(s->tts_api_key, sizeof(s->tts_api_key), key, kl);
-            secure_zero(bound, sizeof(bound));
+            load_tts_key(sv, s, &migrated);
         }
         {
             double v = json_obj_num(jset, "voice_speed", (double)s->voice_speed);
