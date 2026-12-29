@@ -751,6 +751,7 @@ SessionIo session_io_local(LocalPty *pty)
     io.resize = local_pty_resize;
     io.close  = local_pty_close;
     io.ctx    = pty;
+    io.conn   = session_io_next_conn();
     return io;
 }
 

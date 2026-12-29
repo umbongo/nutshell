@@ -323,6 +323,8 @@ A card never blocks the input — keep chatting, ask something else, or just scr
 
 With **Auto-approve** on, rows at or below the level are approved and start running the moment they arrive — the card just shows them as executing instead of waiting for a click. After 3 unattended rounds in a row the next batch pauses and waits for a click on its card; the button stays on. Approved commands are sent one at a time: each one waits for the terminal to return to a shell prompt before the next is typed, so a command that stops at a password or confirmation prompt simply holds the queue instead of racing ahead. The dispatcher treats a line ending in `$`, `#`, `%` or `>` as a shell prompt, so a REPL or a running program whose line ends that way can receive the next approved command. Once the last command's prompt has returned, the AI automatically reads the updated terminal output and continues the conversation, reporting results or running additional commands as needed; if another card's commands are waiting to run, they start the moment that continuation finishes. Commands are never sent while a reply is still streaming in: a card you run while a reply is still streaming waits, and its commands start when the reply ends.
 
+A command you approve goes to the connection it was approved in, never to a later one: after a reconnect the host, the folder or the user may be another. When a connection ends, in the tab on screen or in another one, every approved command not yet sent shows as not run, with the line "[session ended -- remaining commands cancelled]", and the AI is told with its next request. A card you have not decided stays, and runs in the connection you click **Run** in. A reply asked for before a reconnect waits on its card even with **Auto-approve** on.
+
 #### Tool Calls
 
 Tools work with Anthropic, OpenAI, DeepSeek and Moonshot (Kimi); the gate below applies to every provider that has them. Gemini and a Custom endpoint get tools only with **Commands as tool calls** set to On, see [Commands as Tool Calls](#commands-as-tool-calls). Moonshot requests carry an output limit of 16384 tokens (half the context window for the small moonshot-v1-8k and -32k), and Kimi's reasoning travels back with its tool calls as its thinking models require. If a provider ends a reply at its output limit, the thread shows "reply cut off at the provider's output limit".
@@ -847,7 +849,7 @@ Selected files by area, not a full listing.
 │   ├── term/                           # Terminal emulator & SSH
 │   │   ├── buffer.c                   #   Ring buffer management (scrollback, resize, reflow)
 │   │   ├── parser.c                   #   VT100/ANSI escape sequence parser
-│   │   ├── session_io.h               #   Transport-neutral session I/O (SSH, telnet, local)
+│   │   ├── session_io.c/.h            #   Transport-neutral session I/O (SSH, telnet, local)
 │   │   ├── term.c/.h                  #   Terminal structs, init, dirty tracking
 │   │   ├── term_wide.c/.h             #   Two-cell characters and the per-row combining-mark store
 │   │   ├── ssh_session.c/.h           #   SSH session lifecycle (connect, auth, disconnect)

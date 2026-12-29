@@ -78,7 +78,7 @@ static CmdBatch *reply_batch_build(AiChatData *d, AiSessionState *owner,
 {
     if (no_entry) *no_entry = 0;
     const AiConversation *conv = ai_chat_owner_conv(d, owner);
-    int evicted_id = 0, paused = 0;
+    int evicted_id = 0, paused = 0, moved = 0;
     ApprovalQueue defaults;
     chat_approval_init(&defaults);
     if (displayed) {
@@ -88,6 +88,13 @@ static CmdBatch *reply_batch_build(AiChatData *d, AiSessionState *owner,
          * (guard-rails spec section 1). */
         defaults.policy = ai_rounds_batch_policy(owner, d->approval_q.policy);
         paused = ai_rounds_paused(owner, d->approval_q.policy);
+        /* Asked for in one connection and answered in the next: the commands
+         * were meant for a host, a directory or a user that may be another now,
+         * so Auto-approve does not speak for them. (With no connection at all
+         * they are approved for none and end as not run.) */
+        defaults.conn = active_conn(d);
+        moved = defaults.conn != 0 && owner->asked_conn != defaults.conn;
+        if (moved) defaults.policy = cmd_policy_attended(defaults.policy);
     } else {
         /* Built while the tab is hidden: Auto-approve forced off, so every
          * row is PENDING or BLOCKED and nothing runs before the user has
@@ -172,6 +179,10 @@ static CmdBatch *reply_batch_build(AiChatData *d, AiSessionState *owner,
                 "\xE2\x80\x94 Run the card to go on]",
                 AI_AUTO_ROUNDS_MAX);
             chat_msg_append(&d->msg_list, CHAT_ITEM_STATUS, pause_text);
+        } else if (moved && cmd_policy_auto_on(d->approval_q.policy)) {
+            chat_msg_append(&d->msg_list, CHAT_ITEM_STATUS,
+                "[Auto-approve skipped: these commands were asked for before the "
+                "session was reconnected \xE2\x80\x94 Run the card to go on]");
         }
         for (int qi = 0; qi < batch->q.count; qi++)
             reply_batch_append_row(d, batch, qi);
@@ -2634,8 +2645,10 @@ void ai_chat_set_session(HWND hwnd, Terminal *term, SessionIo *io)
     d->active_term = term;
     d->active_io = io;
     if (io) d->session_end_row_posted = 0;
-    else cmd_dispatch_session_lost(&d->dispatch);
     d->last_snapshot_len = 0;   /* the old terminal's snapshot is not this one's */
+    /* What was approved for the connection that just ended is over. With a batch
+     * running the dispatcher's next tick sees the change and ends them all. */
+    if (!d->dispatch.active) ai_chat_end_lapsed_batches(d);
     ai_chat_update_panel_state(d);
 }
 
@@ -2986,6 +2999,10 @@ static void do_session_switch(AiChatData *d,
      * along with it. */
     ai_chat_rebuild_display(d);
     ai_chat_update_panel_state(d);
+
+    /* The tab may have lost its connection, or got another one, while it was
+     * hidden: what was approved for the old one ends here. */
+    ai_chat_end_lapsed_batches(d);
 
     /* Pick up the newly displayed session's queue at once rather than
      * after the user's next prompt. Hidden-tab batches are all pending, so

@@ -550,3 +550,75 @@ int test_cmd_batch_release_frees_settings_plan(void) {
     cmd_batch_set_free(&set);
     TEST_END();
 }
+
+/* An approval is for one connection: a batch that still has one for another has
+ * lapsed. What only waits for the user, or is done, has not. */
+int test_cmd_batch_lapsed(void) {
+    TEST_BEGIN();
+    CmdBatchSet set;
+    cmd_batch_set_init(&set);
+    ApprovalQueue defaults;
+    chat_approval_init(&defaults);
+    defaults.conn = 7;
+    CmdBatch *a = cmd_batch_add(&set, &defaults, NULL);
+    CmdBatch *b = cmd_batch_add(&set, &defaults, NULL);
+    CmdBatch *t = cmd_batch_add(&set, &defaults, NULL);
+    ASSERT_TRUE(a && b && t);
+    ASSERT_EQ(a->q.conn, 7u);
+    for (int i = 0; i < 3; i++) {
+        ASSERT_EQ(chat_approval_add(&a->q, "ls", CMD_PLATFORM_LINUX), i);
+        ASSERT_EQ(chat_approval_add(&b->q, "ls", CMD_PLATFORM_LINUX), i);
+    }
+    ASSERT_EQ(cmd_batch_lapsed(a, 8), 0);            /* nothing approved */
+    ASSERT_EQ(chat_approval_approve(&a->q, 1), 0);
+    ASSERT_EQ(a->q.entries[1].conn, 7u);
+    ASSERT_EQ(a->q.entries[0].conn, 0u);
+    ASSERT_EQ(cmd_batch_lapsed(a, 7), 0);
+    ASSERT_EQ(cmd_batch_lapsed(a, 8), 1);
+    ASSERT_EQ(cmd_batch_lapsed(a, 0), 1);            /* no connection at all */
+    a->q.conn = 8;                                   /* one more, in the next connection */
+    ASSERT_EQ(chat_approval_approve(&a->q, 2), 0);
+    ASSERT_EQ(cmd_batch_lapsed(a, 8), 1);            /* the first yes was not for it */
+    chat_approval_set_executing(&a->q, 1);           /* sent: no longer to be held back */
+    ASSERT_EQ(cmd_batch_lapsed(a, 8), 0);
+
+    b->q.conn = 0;                                   /* approved with none attached */
+    ASSERT_EQ(chat_approval_approve_all(&b->q), 3);
+    ASSERT_EQ(cmd_batch_lapsed(b, 0), 0);
+    ASSERT_EQ(cmd_batch_lapsed(b, 8), 1);
+
+    t->tool_stream_id = 5;                           /* a tool card is decided by its click */
+    ASSERT_TRUE(chat_approval_add_tool(&t->q, "tool", "", CMD_READ) >= 0);
+    ASSERT_EQ(chat_approval_approve_all(&t->q), 1);
+    ASSERT_EQ(cmd_batch_lapsed(t, 8), 0);
+    ASSERT_EQ(cmd_batch_lapsed(NULL, 8), 0);
+
+    ASSERT_TRUE(cmd_batch_next_lapsed(&set, 8, 0) == b);
+    ASSERT_TRUE(cmd_batch_next_lapsed(&set, 9, 0) == a);
+    ASSERT_TRUE(cmd_batch_next_lapsed(&set, 9, a->id) == b);
+    ASSERT_NULL(cmd_batch_next_lapsed(&set, 8, b->id));
+    ASSERT_NULL(cmd_batch_next_lapsed(NULL, 8, 0));
+    cmd_batch_set_free(&set);
+    TEST_END();
+}
+
+/* Auto-approve approves for the connection of the moment; a new entry in a used
+ * slot starts without one. */
+int test_approval_is_for_the_queues_connection(void) {
+    TEST_BEGIN();
+    ApprovalQueue q;
+    chat_approval_init(&q);
+    cmd_policy_set_auto(&q.policy, 1);
+    q.conn = 3;
+    ASSERT_EQ(chat_approval_add(&q, "ls", CMD_PLATFORM_LINUX), 0);
+    ASSERT_EQ(q.entries[0].status, APPROVE_APPROVED);
+    ASSERT_EQ(q.entries[0].conn, 3u);
+    q.count = 0;                                     /* the slot keeps its old bytes */
+    cmd_policy_set_auto(&q.policy, 0);
+    ASSERT_EQ(chat_approval_add(&q, "ls", CMD_PLATFORM_LINUX), 0);
+    ASSERT_EQ(q.entries[0].status, APPROVE_PENDING);
+    ASSERT_EQ(q.entries[0].conn, 0u);
+    chat_approval_reset(&q);
+    ASSERT_EQ(q.conn, 3u);
+    TEST_END();
+}

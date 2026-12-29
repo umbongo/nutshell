@@ -2,6 +2,7 @@
 #ifndef NUTSHELL_CHAT_APPROVAL_H
 #define NUTSHELL_CHAT_APPROVAL_H
 
+#include <stdint.h>
 #include "cmd_classify.h"
 #include "cmd_policy.h"
 
@@ -50,6 +51,9 @@ typedef struct {
                                   * only a click decides it, and no command walker
                                   * (next_approved, block_disallowed, unblock_all, the
                                   * continue text) touches it. Zeroed on every add. */
+    uint32_t conn;              /* the queue's `conn` when the entry became APPROVED:
+                                  * the connection the yes was given for. 0 on
+                                  * every add that does not approve. */
 } ApprovalEntry;
 
 typedef struct {
@@ -57,6 +61,9 @@ typedef struct {
     int count;
     CmdPolicy policy;   /* the session's one policy: the `allowed` ceiling and
                           * the `unattended` marker (src/core/cmd_policy.h). */
+    uint32_t conn;      /* the connection (SessionIo.conn) an approval is given for
+                          * from now on: the owner sets it before each one. 0: no
+                          * transport attached. */
 } ApprovalQueue;
 
 /* Initialize approval queue. */
@@ -168,7 +175,7 @@ int chat_approval_unblock_all(ApprovalQueue *q);
  * above policy.allowed. A tool entry is never blocked. Returns number blocked. */
 int chat_approval_block_disallowed(ApprovalQueue *q);
 
-/* Reset the queue (e.g., for new AI response). Preserves the policy. */
+/* Reset the queue (e.g., for new AI response). Preserves the policy and `conn`. */
 void chat_approval_reset(ApprovalQueue *q);
 
 #endif /* NUTSHELL_CHAT_APPROVAL_H */

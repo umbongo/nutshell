@@ -163,8 +163,18 @@ assistant got no turn; it now says what was refused and goes on
 and the rest of the batch was typed into the new shell, with its new folder and new state. Shown in
 the real panel.
 
-**Closed** (`9c4080ef`): the loss is noted when it happens. `test_dispatch_reconnect_between_ticks_ends_the_batch`,
-`test_ai_panel_quick_reconnect_ends_the_queue`.
+**Closed for the running batch only** by `9c4080ef`, which noted the loss of the session on screen. A
+second approved card behind the running one, a card approved in a tab in the background, one approved
+while nothing was connected, and a reply that Auto-approve took after the reconnect still ran in the new
+connection. **Closed** now: every transport carries a number (`SessionIo.conn`), an approval keeps the
+number it was given for, and the dispatcher types a command only where the two agree, so no path has to
+report a loss. Approved cards of an ended connection end as "not run" when the connection ends, or, in a
+background tab, when the tab is shown. A card nobody has decided stays and runs in the connection of its
+Run. `test_dispatch_reconnect_between_ticks_ends_the_batch`,
+`test_dispatch_sends_only_to_the_connection_of_the_approval`, `test_cmd_batch_lapsed`,
+`test_ai_panel_quick_reconnect_ends_the_queue`, `test_ai_panel_reconnect_*`,
+`test_ai_panel_run_in_the_gap_is_not_for_the_next_connection`,
+`test_ai_panel_replaced_transport_gets_nothing`, `test_ai_panel_auto_approve_asks_after_a_reconnect`.
 
 **Bug 7. A config save was not flushed to the disk before the rename.** The rename can reach the disk
 first; a power cut right after a save then leaves an empty or half-written file under the real name.
@@ -271,7 +281,7 @@ of `src/ui`, and a timeout for commands that never return, are both on the Open 
 native, with a fake session and clock. **L**, mostly the move.
 
 **Closed.** What the dispatcher decides is now `src/core/cmd_dispatch.c`, moved with unchanged
-behaviour; the panel keeps the timer, the rows and the cards. 23 native tests (`tests/test_cmd_dispatch.c`,
+behaviour; the panel keeps the timer, the rows and the cards. 26 native tests (`tests/test_cmd_dispatch.c`,
 clock passed in) cover the prompt that is not back, password and yes/no questions, a pager, output that
 looks like a prompt, the 5 s wait, Stop at each step, refused writes, reconnects, withdrawn approval,
 two queues and multi-line commands. The panel tests of gap 4 run it for real. Bugs 5 and 6 came out of
@@ -285,7 +295,7 @@ counts are tested; the order of teardown is not. `CLOSE-1` closes an idle live s
 during a timed paste, and close both while a reply streams from a loopback HTTP server; assert the
 exit code and time. No real host or key needed. **M**
 
-**Closed but for the timed paste.** 17 wintests (`tests/test_ai_panel_win.c`) close, switch and reuse tabs,
+**Closed but for the timed paste.** The wintests (`tests/test_ai_panel_win.c`) close, switch and reuse tabs,
 start a New Chat and destroy the panel with a queue half run, a reply streaming, a reply already posted
 and the Critical question open. Five harness cases (`tests/integration/cases/86-close-in-flight.ps1`)
 close the real app, or a tab, during an SSH handshake, logged output, an AI reply and with Settings

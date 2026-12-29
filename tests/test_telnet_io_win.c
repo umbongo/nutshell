@@ -287,6 +287,7 @@ int test_telnet_io_win_serial_unique(void)
         ASSERT_TRUE(sa != 0u);
         ASSERT_TRUE(sb != 0u);
         ASSERT_TRUE(sa != sb);
+        ASSERT_TRUE(ia.conn != 0u && ib.conn != 0u && ia.conn != ib.conn);
     }
     if (ia.ctx) ia.close(ia.ctx);
     if (ib.ctx) ib.close(ib.ctx);

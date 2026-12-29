@@ -353,6 +353,7 @@ int ai_chat_launch_stream_thread(AiChatData *d, const char *src)
     d->active_state->stream_phase = 0;
 
     d->active_state->busy = 1;
+    d->active_state->asked_conn = active_conn(d);
 
     /* Start activity monitor */
     {

@@ -126,5 +126,6 @@ SessionIo session_io_ssh(SshSession *ssh, SSHChannel *channel)
     io.close  = ssh_io_vt_close;
     io.queued = ssh_io_vt_queued;
     io.ctx    = channel;
+    io.conn   = session_io_next_conn();
     return io;
 }

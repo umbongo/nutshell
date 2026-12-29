@@ -52,6 +52,7 @@ static void rig_open(Rig *r, SessionKind kind, const char *shell)
     r->io.write = rig_write;
     r->io.ctx = r;
     r->io.kind = kind;
+    r->io.conn = session_io_next_conn();
     r->shell = shell;
     r->now = 1000000;
     cmd_batch_set_init(&r->set);
@@ -67,12 +68,14 @@ static void rig_close(Rig *r)
 static void approve(Rig *r, const char *cmd)
 {
     int i = chat_approval_add(&r->b->q, cmd, CMD_PLATFORM_LINUX);
-    if (i >= 0) r->b->q.entries[i].status = APPROVE_APPROVED;
+    if (i < 0) return;
+    r->b->q.entries[i].status = APPROVE_APPROVED;
+    r->b->q.entries[i].conn = r->io.conn;
 }
 
 static int start(Rig *r)
 {
-    return cmd_dispatch_start(&r->d, r->b, 0, r->term, r->now);
+    return cmd_dispatch_start(&r->d, r->b, 0, r->term, r->lost ? NULL : &r->io, r->now);
 }
 
 /* One timer tick `ms` after the last, acted on as the panel does. */
@@ -570,13 +573,12 @@ int test_dispatch_reconnect_between_ticks_ends_the_batch(void)
     TEST_BEGIN();
     Rig r;
     rig_open(&r, SESSION_SSH, NULL);
-    cmd_dispatch_session_lost(&r.d);                  /* nothing runs: no effect */
     approve(&r, "one");
     approve(&r, "two");
     out(&r, "$ ");
     (void)start(&r);
     (void)tick(&r, 400);
-    cmd_dispatch_session_lost(&r.d);
+    r.io.conn = session_io_next_conn();
     out(&r, "\r\n$ ");
     ASSERT_EQ(tick(&r, 250), CMD_DISPATCH_SESSION_ENDED);
     minute(&r);
@@ -589,6 +591,69 @@ int test_dispatch_reconnect_between_ticks_ends_the_batch(void)
     ASSERT_EQ(start(&r), 1);
     ASSERT_EQ(tick(&r, 400), CMD_DISPATCH_SEND);
     rig_close(&r);
+    TEST_END();
+}
+
+/* The last command runs, nothing is left to send, and the connection is another
+ * one: its prompt does not say that the command is done. */
+int test_dispatch_reconnect_does_not_finish_a_command(void)
+{
+    TEST_BEGIN();
+    Rig r;
+    rig_open(&r, SESSION_SSH, NULL);
+    approve(&r, "one");
+    out(&r, "$ ");
+    (void)start(&r);
+    ASSERT_EQ(tick(&r, 400), CMD_DISPATCH_SEND);
+    r.io.conn = session_io_next_conn();
+    out(&r, "\r\n$ ");
+    ASSERT_EQ(tick(&r, 250), CMD_DISPATCH_SESSION_ENDED);
+    ASSERT_EQ(status(&r, 0), APPROVE_EXECUTING);
+    rig_close(&r);
+    TEST_END();
+}
+
+/* A run started, by whatever path, on a batch that was approved for another
+ * connection, for none, or in part for another; and in a transport without a
+ * number. None of it is typed. */
+int test_dispatch_sends_only_to_the_connection_of_the_approval(void)
+{
+    TEST_BEGIN();
+    for (int k = 0; k < 5; k++) {
+        Rig r;
+        rig_open(&r, SESSION_SSH, NULL);
+        out(&r, "$ ");
+        const uint32_t now_conn = r.io.conn;
+        if (k == 0) r.io.conn = now_conn + 100u;      /* the one before */
+        if (k == 1) r.lost = 1, r.io.conn = 0;        /* Run in the gap */
+        if (k == 3) r.io.conn = 0;                    /* nobody numbered it */
+        approve(&r, "one");
+        if (k == 1) { ASSERT_EQ(start(&r), 1); r.lost = 0; }
+        if (k == 2) { r.io.conn = now_conn + 100u; approve(&r, "two"); }
+        if (k != 3) r.io.conn = now_conn;
+        if (k != 1) ASSERT_EQ(start(&r), 1);
+        if (k == 4) {                                 /* this one is right */
+            ASSERT_EQ(tick(&r, 400), CMD_DISPATCH_SEND);
+        } else {
+            ASSERT_EQ(tick(&r, 400), CMD_DISPATCH_SESSION_ENDED);
+            minute(&r);
+            ASSERT_EQ(r.typed_len, 0u);
+            ASSERT_EQ(status(&r, 0), APPROVE_APPROVED);
+        }
+        rig_close(&r);
+    }
+    TEST_END();
+}
+
+int test_session_io_numbers_are_new_and_never_zero(void)
+{
+    TEST_BEGIN();
+    uint32_t last = 0;
+    for (int i = 0; i < 1000; i++) {
+        const uint32_t n = session_io_next_conn();
+        ASSERT_TRUE(n != 0u && n != last);
+        last = n;
+    }
     TEST_END();
 }
 
@@ -626,10 +691,10 @@ int test_dispatch_start_refusals(void)
     ASSERT_EQ(start(&r), 0);                          /* an empty queue */
     (void)chat_approval_add(&r.b->q, "ls /srv", CMD_PLATFORM_LINUX);
     ASSERT_EQ(start(&r), 0);                          /* nothing approved */
-    ASSERT_EQ(cmd_dispatch_start(&r.d, NULL, 0, r.term, r.now), 0);
+    ASSERT_EQ(cmd_dispatch_start(&r.d, NULL, 0, r.term, &r.io, r.now), 0);
     ASSERT_EQ(r.d.active, 0);
     approve(&r, "uptime");
-    ASSERT_EQ(cmd_dispatch_start(&r.d, r.b, 1, r.term, r.now), 0);   /* a reply streams */
+    ASSERT_EQ(cmd_dispatch_start(&r.d, r.b, 1, r.term, &r.io, r.now), 0);   /* a reply streams */
     minute(&r);
     ASSERT_EQ(r.typed_len, 0u);
 
@@ -640,7 +705,7 @@ int test_dispatch_start_refusals(void)
     CmdBatch *second = cmd_batch_add(&r.set, NULL, NULL);
     (void)chat_approval_add(&second->q, "whoami", CMD_PLATFORM_LINUX);
     second->q.entries[0].status = APPROVE_APPROVED;
-    ASSERT_EQ(cmd_dispatch_start(&r.d, second, 0, r.term, r.now), 0);
+    ASSERT_EQ(cmd_dispatch_start(&r.d, second, 0, r.term, &r.io, r.now), 0);
     ASSERT_EQ(r.d.batch_id, id);
     ASSERT_EQ(r.d.sent_count, 1);
     minute(&r);
@@ -667,6 +732,8 @@ int test_dispatch_sends_only_what_is_approved(void)
     q->entries[4].status = APPROVE_APPROVED;
     ASSERT_EQ(chat_approval_add_tool(q, "tool", NULL, CMD_READ), 5);
     q->entries[5].status = APPROVE_APPROVED;
+    q->conn = r.io.conn;
+    q->entries[0].conn = q->entries[4].conn = q->conn;
     out(&r, "$ ");
     (void)start(&r);
     ASSERT_EQ(tick(&r, 400), CMD_DISPATCH_SEND);

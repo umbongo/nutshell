@@ -106,7 +106,8 @@ void cmd_batch_set_free(CmdBatchSet *set);
 
 /* Allocate a new batch, chat_approval_init() its queue, and copy the
  * CmdPolicy from `defaults` (may be NULL, leaving the queue's own default)
- * so the session's policy carries over to the new batch. Appends it
+ * so the session's policy carries over to the new batch, and its `conn`, the
+ * connection an entry the policy approves is approved for. Appends it
  * to the set (oldest-first order). If the set is already at CMD_BATCH_MAX,
  * evicts the oldest batch first (cmd_batch_release; a run_command batch is
  * never the oldest to be evicted, since its conversation ends on the tool_use
@@ -153,5 +154,16 @@ CmdBatch *cmd_batch_first_pending(CmdBatchSet *set);
  * sent, per chat_approval_next_approved(). Tool batches are skipped. NULL if
  * none. */
 CmdBatch *cmd_batch_next_runnable(CmdBatchSet *set);
+
+/* 1 when a command of `b` was approved for another connection than `conn`
+ * (SessionIo.conn, 0 for none) and not sent: that connection is over, the host,
+ * the directory or the user may be another now, so the batch must end without
+ * being typed. A command only waiting for the user is no such thing. 0 for a
+ * tool batch and NULL. */
+int cmd_batch_lapsed(const CmdBatch *b, uint32_t conn);
+
+/* Oldest batch (list order) that has lapsed for `conn`, the one with id
+ * `except_id` (0: none) left out. NULL if none. */
+CmdBatch *cmd_batch_next_lapsed(CmdBatchSet *set, uint32_t conn, int except_id);
 
 #endif /* NUTSHELL_CMD_BATCH_H */

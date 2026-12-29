@@ -19,13 +19,17 @@
  * user" -- used by handlers that can't supply a specific id (the
  * integration harness; see docs/superpowers/specs/
  * 2026-09-09-pending-command-batches.md). NULL if there's no active
- * session or no such batch. */
+ * session or no such batch. Every card action comes through here, so this is
+ * also where the batch learns the connection its next approval is for: the one
+ * attached as the user clicks, not the one the card was made in. */
 CmdBatch *ai_chat_resolve_batch(AiChatData *d, LPARAM lParam)
 {
     if (!d || !d->active_state) return NULL;
     int id = (int)lParam;
-    return id ? cmd_batch_find(&d->active_state->batches, id)
-              : cmd_batch_first_pending(&d->active_state->batches);
+    CmdBatch *batch = id ? cmd_batch_find(&d->active_state->batches, id)
+                         : cmd_batch_first_pending(&d->active_state->batches);
+    if (batch) batch->q.conn = active_conn(d);
+    return batch;
 }
 
 AiConversation *ai_chat_owner_conv(AiChatData *d, AiSessionState *owner)
@@ -1066,7 +1070,7 @@ void ai_chat_dispatch_start(AiChatData *d, int batch_id)
 
     CmdBatch *batch = cmd_batch_find(&d->active_state->batches, batch_id);
     if (!cmd_dispatch_start(&d->dispatch, batch, ACTIVE_BUSY(d), d->active_term,
-                            GetTickCount64()))
+                            d->active_io, GetTickCount64()))
         return;
     ai_chat_voice_busy_changed(d);
 
@@ -1094,6 +1098,72 @@ void ai_chat_dispatch_start(AiChatData *d, int batch_id)
     }
 }
 
+/* What an [EXEC] batch did, for the model (ai_build_continue_text()). The
+ * per-command list can overflow the buffer on a batch with many or long
+ * commands: then the opening sentence alone, so that a continue message is
+ * still sent and ai_chat_maybe_start_next_batch() still gets its turn once it
+ * completes. 1 when there is a text. */
+static int batch_outcome_text(const AiChatData *d, const CmdBatch *batch,
+                              char *buf, size_t cap)
+{
+    const int newer_exchanges = (d->conv.msg_count > batch->conv_mark) ? 1 : 0;
+    char first_cmd[1024] = "";
+    if (batch->q.count > 0)
+        snprintf(first_cmd, sizeof(first_cmd), "%s", batch->q.entries[0].command);
+    return ai_build_continue_text(newer_exchanges, first_cmd, &batch->q, buf, cap) > 0 ||
+           ai_build_continue_text(newer_exchanges, first_cmd, NULL, buf, cap) > 0;
+}
+
+/* The one row an ended session gets: a later auto-approved batch dispatched
+ * into the same ended session cancels without another. With a new session
+ * attached already the row was the old one's, and the new one is still owed
+ * its own. */
+static void session_end_row(AiChatData *d)
+{
+    if (d->session_end_row_posted) return;
+    if (!d->active_io) d->session_end_row_posted = 1;
+    chat_msg_append(&d->msg_list, CHAT_ITEM_STATUS,
+                    "[session ended -- remaining commands cancelled]");
+    if (d->hChatList) chat_listview_invalidate(d->hChatList);
+}
+
+/* End the lapsed batches of the displayed session but `running_id` (0: none).
+ * Their rows read "not run", and the model reads the same with its next
+ * request: a run_command batch's calls are answered, an [EXEC] batch leaves a
+ * note. Returns how many ended. */
+static int end_lapsed(AiChatData *d, int running_id)
+{
+    AiSessionState *st = d->active_state;
+    int ended = 0;
+    CmdBatch *batch;
+    while (st && (batch = cmd_batch_next_lapsed(&st->batches, active_conn(d),
+                                                running_id)) != NULL) {
+        ended++;
+        DLOG(DLOG_AI, DLOG_INFO, 0, "dispatch.lapsed", "batch=%d conn=%lu",
+             batch->id, (unsigned long)active_conn(d));
+        if (batch->runcmd) {
+            ai_chat_runcmd_finish(d, st, batch,
+                                  runcmd_path_plan(RUNCMD_PATH_SESSION_ENDED).cause);
+            continue;
+        }
+        char text[4096] = "";
+        if (batch_outcome_text(d, batch, text, sizeof(text)))
+            (void)ai_chat_owner_add_note(d, st, text);
+        chat_msg_batch_sync_run(&d->msg_list, batch->id, &batch->q, 1);
+        ai_chat_batch_settle_rows(d, batch);
+        ai_chat_batch_remove_recorded(d, st, batch, 1);
+    }
+    if (ended && d->hChatList) chat_listview_invalidate(d->hChatList);
+    return ended;
+}
+
+void ai_chat_end_lapsed_batches(AiChatData *d)
+{
+    if (!d) return;
+    if (end_lapsed(d, d->dispatch.active ? d->dispatch.batch_id : 0))
+        session_end_row(d);
+}
+
 /* If nothing is currently dispatching or streaming, start the oldest
  * batch that has an approved-but-unsent command (rule 3: a batch whose
  * Run was clicked while another was dispatching "is queued and runs
@@ -1103,6 +1173,7 @@ void ai_chat_dispatch_start(AiChatData *d, int batch_id)
 void ai_chat_maybe_start_next_batch(AiChatData *d)
 {
     if (!d || !d->active_state || d->dispatch.active || ACTIVE_BUSY(d)) return;
+    ai_chat_end_lapsed_batches(d);
     CmdBatch *nb = cmd_batch_next_runnable(&d->active_state->batches);
     if (nb) ai_chat_dispatch_start(d, nb->id);
 }
@@ -1125,9 +1196,10 @@ void ai_chat_maybe_start_next_batch(AiChatData *d)
  * `notify` marks the two paths the user can see the end of -- the Stop
  * button and the session ending mid-batch. Those additionally (a) send
  * Ctrl+C when the terminal is sitting at a continuation prompt, so the
- * shell discards the half-finished line and gives the user a prompt back,
- * and (b) tell the model what ran and what did not, instead of leaving it
- * to assume every command it proposed was executed (section 3).
+ * shell discards the half-finished line and gives the user a prompt back
+ * (never to another connection than the batch ran in), and (b) tell the model
+ * what ran and what did not, instead of leaving it to assume every command it
+ * proposed was executed (section 3).
  *
  * A run_command batch never reaches the [EXEC] continue text: it ends through
  * ai_chat_runcmd_finish() with `cause` (the caller's runcmd_path_plan cause),
@@ -1139,6 +1211,8 @@ void ai_chat_dispatch_cancel(AiChatData *d, const char *status_msg, int notify,
 {
     if (!d || !d->dispatch.active) return;
     const int batch_id = d->dispatch.batch_id;
+
+    const int same_conn = active_conn(d) != 0 && active_conn(d) == d->dispatch.conn;
 
     /* Before the batch is removed and before any caller changes the terminal. */
     ai_chat_origin_seal(d);
@@ -1161,26 +1235,9 @@ void ai_chat_dispatch_cancel(AiChatData *d, const char *status_msg, int notify,
         unattended = !batch->user_acted;
         chat_msg_batch_sync_run(&d->msg_list, batch->id, &batch->q, 1);
 
-        if (notify) {
-            int newer_exchanges = (d->conv.msg_count > batch->conv_mark) ? 1 : 0;
-            char first_cmd[1024] = "";
-            if (batch->q.count > 0)
-                snprintf(first_cmd, sizeof(first_cmd), "%s",
-                         batch->q.entries[0].command);
-            have_continue = ai_build_continue_text(newer_exchanges, first_cmd,
-                                                   &batch->q, continue_text,
-                                                   sizeof(continue_text)) > 0;
-            /* The per-command outcomes list can overflow the buffer on a
-             * batch with many/long commands -- fall back to the opening
-             * sentence alone so a continue message is still sent and
-             * ai_chat_maybe_start_next_batch() still gets its turn once it
-             * completes, rather than silently dropping the continue. */
-            if (!have_continue)
-                have_continue = ai_build_continue_text(newer_exchanges,
-                                                       first_cmd, NULL,
-                                                       continue_text,
-                                                       sizeof(continue_text)) > 0;
-        }
+        if (notify)
+            have_continue = batch_outcome_text(d, batch, continue_text,
+                                               sizeof(continue_text));
 
         ai_chat_batch_settle_rows(d, batch);
         ai_chat_batch_remove_recorded(d, d->active_state, batch, 1);
@@ -1191,7 +1248,7 @@ void ai_chat_dispatch_cancel(AiChatData *d, const char *status_msg, int notify,
      * line (an unclosed quote, a half-typed here-doc). Ctrl+C throws it
      * away so the next thing the user types isn't swallowed by it. At a
      * primary prompt nothing is sent, as before. */
-    if (notify)
+    if (notify && same_conn)
         cmd_dispatch_drop_unfinished_line(d->active_io, d->active_term,
                                           d->fullscreen_typing);
 
@@ -1398,19 +1455,6 @@ static void dispatch_send_button_rest(AiChatData *d)
     InvalidateRect(d->hSendBtn, NULL, TRUE);
 }
 
-/* The one row an ended session gets: a later auto-approved batch dispatched
- * into the same ended session cancels without another. With a new session
- * attached already the row was the old one's, and the new one is still owed
- * its own. */
-static void session_end_row(AiChatData *d)
-{
-    if (d->session_end_row_posted) return;
-    if (!d->active_io) d->session_end_row_posted = 1;
-    chat_msg_append(&d->msg_list, CHAT_ITEM_STATUS,
-                    "[session ended -- remaining commands cancelled]");
-    if (d->hChatList) chat_listview_invalidate(d->hChatList);
-}
-
 /* TIMER_CMD_QUEUE tick: advance the dispatcher (on d->dispatch.batch_id)
  * by at most one command. cmd_dispatch_step() (src/core/cmd_dispatch.h)
  * decides; this does what it says. See
@@ -1435,13 +1479,16 @@ void ai_chat_dispatch_tick(AiChatData *d)
     cmd_dispatch_step(&d->dispatch, batch, &env, &step);
 
     /* The transport can vanish mid-batch (window_ai.c clears active_io before
-     * closing it at EOF), and the batch must be abandoned visibly rather
-     * than waiting for a prompt that cannot come. */
+     * closing it at EOF) or be another connection's by now, and the batch must
+     * be abandoned visibly rather than waiting for a prompt that cannot come,
+     * or typed where nobody approved it. */
     if (step.action == CMD_DISPATCH_SESSION_ENDED) {
         session_end_row(d);
+        /* The cards approved behind it end too, and first: what they leave for
+         * the model goes out with the request that tells of the running one. */
+        (void)end_lapsed(d, d->dispatch.batch_id);
         /* notify: the model is told which commands ran and which did not,
-         * rather than being left to assume the whole batch executed. No
-         * Ctrl+C -- active_io is already gone, which is why we're here. */
+         * rather than being left to assume the whole batch executed. */
         ai_chat_dispatch_cancel(d, NULL, 1,
                                 runcmd_path_plan(RUNCMD_PATH_SESSION_ENDED).cause);
         return;
@@ -1533,11 +1580,6 @@ void ai_chat_dispatch_tick(AiChatData *d)
         int batch_id = batch->id;
         /* Read before ai_chat_batch_remove_recorded() below frees the batch. */
         int unattended = !batch->user_acted;
-        int newer_exchanges = (d->conv.msg_count > batch->conv_mark) ? 1 : 0;
-        char first_cmd[1024] = "";
-        if (batch->q.count > 0)
-            snprintf(first_cmd, sizeof(first_cmd), "%s",
-                     batch->q.entries[0].command);
 
         /* Final card states, and the per-command outcome list for the
          * model -- both read the queue, which cmd_batch_remove() is about
@@ -1547,18 +1589,8 @@ void ai_chat_dispatch_tick(AiChatData *d)
         chat_msg_batch_sync_run(&d->msg_list, batch_id, &batch->q, 1);
 
         char continue_text[4096] = "";
-        int have_continue = ai_build_continue_text(newer_exchanges, first_cmd,
-                                                   &batch->q, continue_text,
-                                                   sizeof(continue_text)) > 0;
-        /* The per-command outcomes list can overflow the buffer on a batch
-         * with many/long commands -- fall back to the opening sentence
-         * alone so a continue message is still sent and
-         * ai_chat_maybe_start_next_batch() still gets its turn once it completes,
-         * rather than silently dropping the continue. */
-        if (!have_continue)
-            have_continue = ai_build_continue_text(newer_exchanges, first_cmd,
-                                                    NULL, continue_text,
-                                                    sizeof(continue_text)) > 0;
+        int have_continue = batch_outcome_text(d, batch, continue_text,
+                                               sizeof(continue_text));
 
         dispatch_rest(d);
 

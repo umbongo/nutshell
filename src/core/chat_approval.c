@@ -27,6 +27,14 @@ int chat_approval_add(ApprovalQueue *q, const char *command,
     return chat_approval_add_session(q, command, platform, 0);
 }
 
+/* The one place an entry becomes APPROVED: for the queue's connection, and no
+ * other. (cmd_dispatch_not_sent() only puts a refused one back.) */
+static void entry_approve(const ApprovalQueue *q, ApprovalEntry *e)
+{
+    e->status = APPROVE_APPROVED;
+    e->conn = q->conn;
+}
+
 /* The one place an entry is built. `quoted` marks an [EXEC] marker that sat
  * inside code: it is classified (for the chip) but forced to APPROVE_BLOCKED
  * and never consults the policy. */
@@ -58,6 +66,7 @@ static int approval_add(ApprovalQueue *q, const char *command,
     memset(e->reason, 0, sizeof(e->reason));
     e->quoted = quoted ? 1 : 0;
     e->tool = 0;
+    e->conn = 0;
     e->safety = cmd_classify_session(command, platform, contradicted);
     {
         char why[256];
@@ -72,7 +81,7 @@ static int approval_add(ApprovalQueue *q, const char *command,
     if (quoted || cmd_policy_blocks(q->policy, e->safety)) {
         e->status = APPROVE_BLOCKED;
     } else if (cmd_policy_runs_unattended(q->policy, e->safety_mask)) {
-        e->status = APPROVE_APPROVED;
+        entry_approve(q, e);
     } else {
         e->status = APPROVE_PENDING;
     }
@@ -144,7 +153,7 @@ int chat_approval_approve(ApprovalQueue *q, int index)
 {
     if (index < 0 || index >= q->count) return -1;
     if (q->entries[index].status != APPROVE_PENDING) return -1;
-    q->entries[index].status = APPROVE_APPROVED;
+    entry_approve(q, &q->entries[index]);
     return 0;
 }
 
@@ -161,7 +170,7 @@ int chat_approval_approve_all(ApprovalQueue *q)
     int n = 0;
     for (int i = 0; i < q->count; i++) {
         if (q->entries[i].status == APPROVE_PENDING) {
-            q->entries[i].status = APPROVE_APPROVED;
+            entry_approve(q, &q->entries[i]);
             n++;
         }
     }

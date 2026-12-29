@@ -593,6 +593,7 @@ int test_ssh_open_failures_leave_nothing(void)
     ASSERT_NULL(io.ctx);
     ASSERT_EQ((int)io.kind, (int)SESSION_SSH);
     ASSERT_TRUE(io.close == NULL && io.write == NULL);
+    ASSERT_EQ(io.conn, 0u);                      /* no transport, no connection */
 
     ssh_session_free(s);
     ASSERT_EQ(fake_ssh.sessions_released, 1);
@@ -683,6 +684,11 @@ int test_ssh_io_closes_the_session_it_was_given(void)
         ch->ssh = NULL;
         SessionIo io = session_io_ssh(s, ch);
         ASSERT_TRUE(io.ctx == ch);
+        /* Each one a connection of its own, over the same channel too. */
+        const uint32_t before = io.conn;
+        ASSERT_TRUE(before != 0u);
+        io = session_io_ssh(s, ch);
+        ASSERT_TRUE(io.conn != 0u && io.conn != before);
         io.close(io.ctx);
     }
     ASSERT_EQ(fake_ssh.channels_released, 1);

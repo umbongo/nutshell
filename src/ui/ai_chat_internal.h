@@ -456,6 +456,13 @@ static inline const char *active_shell_name(const AiChatData *d)
     return (d && d->shell_name[0]) ? d->shell_name : NULL;
 }
 
+/* The connection the displayed session is on (SessionIo.conn), 0 for none. What
+ * the user or Auto-approve approves now is approved for it and no other. */
+static inline uint32_t active_conn(const AiChatData *d)
+{
+    return (d && d->active_io) ? d->active_io->conn : 0;
+}
+
 /* Helper: check if the currently active session has a busy AI stream */
 #define ACTIVE_BUSY(d) ((d)->active_state && (d)->active_state->busy)
 
@@ -608,6 +615,10 @@ void ai_chat_runcmd_answer_reply(AiChatData *d, AiSessionState *owner,
 void ai_chat_runcmd_answer_oom(AiChatData *d, AiSessionState *owner);
 void ai_chat_dispatch_start(AiChatData *d, int batch_id);
 void ai_chat_maybe_start_next_batch(AiChatData *d);
+/* End every batch of the displayed session that holds a command approved for a
+ * connection that is over (cmd_batch_lapsed()), the running one excepted: that
+ * is the tick's. Nothing is typed and no request starts. */
+void ai_chat_end_lapsed_batches(AiChatData *d);
 /* Stop the dispatcher (see ai_chat_dispatch.c). `cause` is the RunCmdCause the
  * running batch is answered with when it is a run_command batch (read from
  * runcmd_path_plan(<the path>).cause at each caller); an [EXEC] batch ignores it. */

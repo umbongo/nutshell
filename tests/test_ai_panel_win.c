@@ -5,11 +5,13 @@
  * the provider is the loopback server. Built only by `make wintest`. */
 #ifdef _WIN32
 #include <winsock2.h>
+#include "admin_pty.h"
 #include "ai_chat_internal.h"
 #include "ai_gate.h"
 #include "ai_input_text.h"
 #include "cmd_detail_dlg.h"
 #include "http_loopback_win.h"
+#include "local_pty.h"
 #include "test_framework.h"
 #include "win_own_window.h"
 
@@ -74,6 +76,17 @@ static void tab_connect(Tab *t)
     t->io.write = tab_write;
     t->io.ctx = t;
     t->io.kind = SESSION_SSH;
+    t->io.conn = session_io_next_conn();
+}
+
+/* session_close_io() of a tab, and its next connection: the same struct, a new
+ * transport in it. */
+static void tab_lose(Tab *t) { memset(&t->io, 0, sizeof t->io); }
+static void tab_reconnect(Tab *t)
+{
+    tab_lose(t);
+    tab_connect(t);
+    out(t, "\r\ntom@web:~$ ");
 }
 
 static void tab_open(Tab *t)
@@ -145,6 +158,19 @@ static int rig_close(Rig *r)
     return left;
 }
 
+/* The shown tab's connection is lost; it is up again. */
+static void lose(Rig *r)
+{
+    ai_chat_set_session(r->panel, NULL, NULL);
+    tab_lose(&r->a);
+}
+
+static void reconnect(Rig *r)
+{
+    tab_reconnect(&r->a);
+    ai_chat_set_session(r->panel, r->a.term, &r->a.io);
+}
+
 static void show_tab(Rig *r, Tab *t)
 {
     ai_chat_switch_session(r->panel, t->st, t->term, t->io.ctx ? &t->io : NULL, "", "", "tab");
@@ -165,7 +191,9 @@ static int card(Tab *t, const char *c1, const char *c2, int approved)
     const char *const cmds[2] = { c1, c2 };
     for (int i = 0; i < 2 && cmds[i]; i++) {
         const int at = chat_approval_add(&b->q, cmds[i], CMD_PLATFORM_LINUX);
-        if (at >= 0) b->q.entries[at].status = approved ? APPROVE_APPROVED : APPROVE_PENDING;
+        if (at < 0) continue;
+        b->q.entries[at].status = approved ? APPROVE_APPROVED : APPROVE_PENDING;
+        b->q.entries[at].conn = approved ? t->io.conn : 0;
     }
     return b->id;
 }
@@ -371,14 +399,13 @@ int test_ai_panel_lost_session_ends_the_queue(void)
     ASSERT_TRUE(rig_open(&r, NULL));
     press(&r, IDC_CMD_APPROVE_ALL, card(&r.a, "one", "two", 0));
     tick(&r);
-    ai_chat_set_session(r.panel, NULL, NULL);        /* the connection is lost */
+    lose(&r);
     tick(&r);
     ASSERT_EQ(data(&r)->dispatch.active, 0);
     ASSERT_EQ(row_shown(&r, "remaining commands cancelled"), 1);
     ASSERT_TRUE(conv_has(&data(&r)->conv, "not run (batch stopped)"));
 
-    out(&r.a, "\r\ntom@web:~$ ");
-    ai_chat_set_session(r.panel, r.a.term, &r.a.io);
+    reconnect(&r);
     ticks(&r);
     ASSERT_STR_EQ(r.a.typed, CLR "one\r");
     ASSERT_EQ(rig_close(&r), 0);
@@ -394,13 +421,226 @@ int test_ai_panel_quick_reconnect_ends_the_queue(void)
     ASSERT_TRUE(rig_open(&r, NULL));
     press(&r, IDC_CMD_APPROVE_ALL, card(&r.a, "one", "two", 0));
     tick(&r);
-    ai_chat_set_session(r.panel, NULL, NULL);
-    ai_chat_set_session(r.panel, r.a.term, &r.a.io);
-    out(&r.a, "\r\ntom@web:~$ ");
+    lose(&r);
+    reconnect(&r);
     ticks(&r);
     ASSERT_STR_EQ(r.a.typed, CLR "one\r");
     ASSERT_EQ(data(&r)->dispatch.active, 0);
     ASSERT_EQ(row_shown(&r, "remaining commands cancelled"), 1);
+    ASSERT_EQ(rig_close(&r), 0);
+    TEST_END();
+}
+
+/* ---- approved for one connection, never sent to the next ---- */
+
+/* The local transports number their connections as SSH and telnet do (tested
+ * beside those). The constructors only keep the pointer. */
+int test_local_transports_are_numbered(void)
+{
+    TEST_BEGIN();
+    static long long s_shell;
+    uint32_t seen[4];
+    for (int i = 0; i < 2; i++) {
+        seen[2 * i] = session_io_local((LocalPty *)(void *)&s_shell).conn;
+        seen[2 * i + 1] = session_io_admin((AdminPty *)(void *)&s_shell).conn;
+    }
+    for (int i = 0; i < 4; i++) {
+        ASSERT_TRUE(seen[i] != 0u);
+        for (int k = 0; k < i; k++) ASSERT_TRUE(seen[i] != seen[k]);
+    }
+    ASSERT_EQ(session_io_local(NULL).conn, 0u);
+    ASSERT_EQ(session_io_admin(NULL).conn, 0u);
+    TEST_END();
+}
+
+/* A second approved card waits behind the running one when the connection is
+ * lost: neither is typed after the reconnect, quick or not. */
+int test_ai_panel_reconnect_ends_every_approved_card(void)
+{
+    TEST_BEGIN();
+    for (int quick = 0; quick <= 1; quick++) {
+        Rig r;
+        ASSERT_TRUE(rig_open(&r, NULL));
+        press(&r, IDC_CMD_APPROVE_ALL, card(&r.a, "one", "two", 0));
+        press(&r, IDC_CMD_APPROVE_ALL, card(&r.a, "three", "four", 0));
+        tick(&r);
+        ASSERT_STR_EQ(r.a.typed, CLR "one\r");
+        lose(&r);
+        if (!quick) {
+            tick(&r);
+            ASSERT_TRUE(answered(&r));
+            ticks(&r);
+            ASSERT_EQ(r.a.st->batches.count, 0);
+        }
+        reconnect(&r);
+        ticks(&r);
+        ASSERT_TRUE(answered(&r));
+        ticks(&r);
+        ASSERT_STR_EQ(r.a.typed, CLR "one\r");
+        ASSERT_EQ(data(&r)->dispatch.active, 0);
+        ASSERT_EQ(r.a.st->batches.count, 0);
+        ASSERT_EQ(row_shown(&r, "remaining commands cancelled"), 1);
+        /* The model hears about both. */
+        ASSERT_TRUE(conv_has(&data(&r)->conv, "not run (batch stopped): two"));
+        ASSERT_TRUE(conv_has(&data(&r)->conv, "not run (batch stopped): three"));
+
+        /* What is approved now is for this connection. */
+        press(&r, IDC_CMD_APPROVE_ALL, card(&r.a, "five", NULL, 0));
+        tick(&r);
+        ASSERT_STR_EQ(r.a.typed, CLR "one\r" CLR "five\r");
+        ASSERT_EQ(rig_close(&r), 0);
+    }
+    TEST_END();
+}
+
+/* An approved card waits in a tab in the background, whose connection is lost
+ * there. Shown again, connected again or not, it types nothing. */
+int test_ai_panel_reconnect_in_the_background_ends_the_card(void)
+{
+    TEST_BEGIN();
+    for (int up = 0; up <= 1; up++) {
+        Rig r;
+        ASSERT_TRUE(rig_open(&r, NULL));
+        press(&r, IDC_CMD_APPROVE_ALL, card(&r.a, "one", NULL, 0));
+        press(&r, IDC_CMD_APPROVE_ALL, card(&r.a, "two", NULL, 0));
+        (void)card(&r.a, "asked", NULL, 0);          /* nobody has decided this one */
+        tick(&r);
+        show_tab(&r, &r.b);
+        ASSERT_EQ(r.a.st->batches.count, 2);         /* "two" waits for its tab */
+        tab_lose(&r.a);
+        if (up) tab_reconnect(&r.a);
+        show_tab(&r, &r.a);
+        ticks(&r);
+        ASSERT_TRUE(answered(&r));
+        ticks(&r);
+        ASSERT_STR_EQ(r.a.typed, CLR "one\r");
+        ASSERT_EQ(r.a.st->batches.count, 1);
+        ASSERT_EQ(row_shown(&r, "remaining commands cancelled"), 1);
+        ASSERT_TRUE(conv_has(&data(&r)->conv, "not run (batch stopped): two"));
+
+        /* The undecided card is there and runs, in the connection of its Run. */
+        if (!up) reconnect(&r);
+        press(&r, IDC_CMD_APPROVE_ALL, 0);
+        tick(&r);
+        ASSERT_STR_EQ(r.a.typed, CLR "one\r" CLR "asked\r");
+        ASSERT_EQ(r.b.len, 0u);
+        ASSERT_EQ(rig_close(&r), 0);
+    }
+    TEST_END();
+}
+
+/* The same tab switch with the connection kept: the card goes on. */
+int test_ai_panel_background_card_goes_on_in_its_own_connection(void)
+{
+    TEST_BEGIN();
+    Rig r;
+    ASSERT_TRUE(rig_open(&r, NULL));
+    press(&r, IDC_CMD_APPROVE_ALL, card(&r.a, "one", NULL, 0));
+    press(&r, IDC_CMD_APPROVE_ALL, card(&r.a, "two", NULL, 0));
+    tick(&r);
+    show_tab(&r, &r.b);
+    out(&r.a, "one\r\ntom@web:~$ ");
+    show_tab(&r, &r.a);
+    ticks(&r);
+    ASSERT_STR_EQ(r.a.typed, CLR "one\r" CLR "two\r");
+    ASSERT_EQ(row_shown(&r, "remaining commands cancelled"), 0);
+    ASSERT_EQ(rig_close(&r), 0);
+    TEST_END();
+}
+
+/* Run pressed with no connection is not a yes for the next one, whether the
+ * dispatcher had started on it or a reply was still streaming. */
+int test_ai_panel_run_in_the_gap_is_not_for_the_next_connection(void)
+{
+    TEST_BEGIN();
+    for (int streaming = 0; streaming <= 1; streaming++) {
+        Rig r;
+        ASSERT_TRUE(rig_open(&r, NULL));
+        const int id = card(&r.a, "one", "two", 0);
+        lose(&r);
+        r.a.st->busy = streaming;
+        press(&r, IDC_CMD_APPROVE_ALL, id);
+        ASSERT_EQ(data(&r)->dispatch.active, !streaming);
+        reconnect(&r);
+        r.a.st->busy = 0;
+        ai_chat_maybe_start_next_batch(data(&r));    /* what the end of a reply does */
+        ticks(&r);
+        ASSERT_TRUE(answered(&r));
+        ticks(&r);
+        ASSERT_EQ(r.a.len, 0u);
+        ASSERT_EQ(r.a.st->batches.count, 0);
+        ASSERT_EQ(row_shown(&r, "remaining commands cancelled"), 1);
+        ASSERT_EQ(rig_close(&r), 0);
+    }
+    TEST_END();
+}
+
+/* Approved while a reply streams, and the connection is replaced before it ends. */
+int test_ai_panel_reconnect_while_a_reply_streams(void)
+{
+    TEST_BEGIN();
+    Rig r;
+    ASSERT_TRUE(rig_open(&r, NULL));
+    r.a.st->busy = 1;
+    press(&r, IDC_CMD_APPROVE_ALL, card(&r.a, "one", NULL, 0));
+    ASSERT_EQ(data(&r)->dispatch.active, 0);
+    lose(&r);
+    reconnect(&r);
+    r.a.st->busy = 0;
+    ai_chat_maybe_start_next_batch(data(&r));
+    ticks(&r);
+    ASSERT_EQ(r.a.len, 0u);
+    ASSERT_EQ(r.a.st->batches.count, 0);
+    ASSERT_EQ(row_shown(&r, "remaining commands cancelled"), 1);
+    ASSERT_EQ(rig_close(&r), 0);
+    TEST_END();
+}
+
+/* The transport under the running batch is another one and nobody told the
+ * panel. The new shell waits in the middle of a line: that is not ours to drop. */
+int test_ai_panel_replaced_transport_gets_nothing(void)
+{
+    TEST_BEGIN();
+    Rig r;
+    ASSERT_TRUE(rig_open(&r, NULL));
+    press(&r, IDC_CMD_APPROVE_ALL, card(&r.a, "one", "two", 0));
+    tick(&r);
+    tab_reconnect(&r.a);
+    out(&r.a, "echo '\r\n> ");
+    ticks(&r);
+    ASSERT_STR_EQ(r.a.typed, CLR "one\r");
+    ASSERT_EQ(data(&r)->dispatch.active, 0);
+    ASSERT_EQ(row_shown(&r, "remaining commands cancelled"), 1);
+
+    /* A transport nobody gave a number is not trusted either. */
+    ASSERT_TRUE(answered(&r));
+    out(&r.a, "\r\ntom@web:~$ ");
+    r.a.io.conn = 0;
+    press(&r, IDC_CMD_APPROVE_ALL, card(&r.a, "three", NULL, 0));
+    ticks(&r);
+    ASSERT_STR_EQ(r.a.typed, CLR "one\r");
+    ASSERT_EQ(rig_close(&r), 0);
+    TEST_END();
+}
+
+/* A run_command card approved behind another one: its calls are answered. */
+int test_ai_panel_reconnect_answers_a_waiting_run_command(void)
+{
+    TEST_BEGIN();
+    Rig r;
+    ASSERT_TRUE(rig_open(&r, NULL));
+    press(&r, IDC_CMD_APPROVE_ALL, card(&r.a, "one", NULL, 0));
+    press(&r, IDC_CMD_APPROVE_ALL, runcmd_card(&r, "two", "three"));
+    tick(&r);
+    lose(&r);
+    reconnect(&r);
+    ticks(&r);
+    ASSERT_TRUE(answered(&r));
+    ticks(&r);
+    ASSERT_STR_EQ(r.a.typed, CLR "one\r");
+    ASSERT_EQ(r.a.st->batches.count, 0);
+    ASSERT_EQ(noted(&data(&r)->conv, "cancelled before it was sent (the session ended)"), 2);
+    ASSERT_NULL(ai_conv_open_tool_turn(&data(&r)->conv));
     ASSERT_EQ(rig_close(&r), 0);
     TEST_END();
 }
@@ -414,8 +654,8 @@ int test_ai_panel_every_ended_session_has_its_row(void)
     ASSERT_TRUE(rig_open(&r, NULL));
     press(&r, IDC_CMD_APPROVE_ALL, card(&r.a, "one", "two", 0));
     tick(&r);
-    ai_chat_set_session(r.panel, NULL, NULL);
-    ai_chat_set_session(r.panel, r.a.term, &r.a.io);
+    lose(&r);
+    reconnect(&r);
     ticks(&r);
     ASSERT_EQ(row_shown(&r, "remaining commands cancelled"), 1);
 
@@ -424,7 +664,7 @@ int test_ai_panel_every_ended_session_has_its_row(void)
     press(&r, IDC_CMD_APPROVE_ALL, card(&r.a, "three", "four", 0));
     ticks(&r);
     ASSERT_STR_EQ(r.a.typed, CLR "one\r" CLR "three\r");
-    ai_chat_set_session(r.panel, NULL, NULL);
+    lose(&r);
     ticks(&r);
     ASSERT_EQ(row_shown(&r, "remaining commands cancelled"), 2);
     /* Run on a card in the same ended session adds none. */
@@ -717,6 +957,46 @@ int test_ai_panel_background_commands_wait_in_their_tab(void)
     ASSERT_EQ(r.b.len, 0u);
     ASSERT_EQ(rig_close(&r), 0);
     hl_stop(h);
+    remove(path);
+    TEST_END();
+}
+
+/* Auto-approve, and the connection changes between the question and its reply:
+ * the commands were proposed for the old one, so the card asks. */
+int test_ai_panel_auto_approve_asks_after_a_reconnect(void)
+{
+    TEST_BEGIN();
+    const char *path = TEST_TMP("panel_auto.sse");
+    FILE *f = fopen(path, "wb");
+    ASSERT_NOT_NULL(f);
+    fputs("data: {\"choices\":[{\"delta\":{\"content\":\"[EXEC]uptime[/EXEC]\"},"
+          "\"finish_reason\":\"stop\"}]}\n\ndata: [DONE]\n\n", f);
+    fclose(f);
+    HlAudio body = { 0, 0, 0.0, path };
+    for (int moved = 0; moved <= 1; moved++) {
+        char url[96];
+        HttpLoop *h = serve(HLS_SSE, &body, url, sizeof url);
+        ASSERT_NOT_NULL(h);
+        Rig r;
+        ASSERT_TRUE(rig_open(&r, url));
+        cmd_policy_set_auto(&data(&r)->approval_q.policy, 1);
+        Wait w = { &r, h, 1, NULL };
+        ASSERT_TRUE(ask(&r, "how long is it up"));
+        if (moved) { lose(&r); reconnect(&r); }
+        ASSERT_TRUE(pump_until(a_idle, &w));
+        tick(&r);
+        ASSERT_STR_EQ(r.a.typed, moved ? "" : CLR "uptime\r");
+        ASSERT_EQ(row_shown(&r, "Auto-approve skipped"), moved);
+        if (moved) {
+            ASSERT_EQ(r.a.st->batches.count, 1);
+            press(&r, IDC_CMD_APPROVE_ALL, 0);
+            tick(&r);
+            ASSERT_STR_EQ(r.a.typed, CLR "uptime\r");
+        }
+        ASSERT_EQ(cmd_policy_auto_on(data(&r)->approval_q.policy), 1);
+        ASSERT_EQ(rig_close(&r), 0);
+        hl_stop(h);
+    }
     remove(path);
     TEST_END();
 }

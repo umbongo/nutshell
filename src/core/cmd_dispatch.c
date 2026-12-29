@@ -16,7 +16,8 @@
     "character]"
 
 int cmd_dispatch_start(CmdDispatch *d, const CmdBatch *batch, int stream_busy,
-                       const Terminal *term, unsigned long long now_ms)
+                       const Terminal *term, const SessionIo *io,
+                       unsigned long long now_ms)
 {
     if (!d || d->active || stream_busy) return 0;
     if (!batch || chat_approval_next_approved(&batch->q) < 0) return 0;
@@ -25,6 +26,7 @@ int cmd_dispatch_start(CmdDispatch *d, const CmdBatch *batch, int stream_busy,
     memset(d, 0, sizeof(*d));
     d->active = 1;
     d->batch_id = batch->id;
+    d->conn = io ? io->conn : 0;
     d->seq = term ? term->write_seq : 0;
     d->last_change_tick = now;
     d->last_idx = -1;
@@ -33,10 +35,6 @@ int cmd_dispatch_start(CmdDispatch *d, const CmdBatch *batch, int stream_busy,
     return 1;
 }
 
-void cmd_dispatch_session_lost(CmdDispatch *d)
-{
-    if (d && d->active) d->session_lost = 1;
-}
 
 void cmd_dispatch_stop(CmdDispatch *d)
 {
@@ -155,12 +153,17 @@ void cmd_dispatch_step(CmdDispatch *d, CmdBatch *batch, const CmdDispatchEnv *en
     out->idx = -1;
     if (!d || !d->active) return;
 
-    if (!env->term || !env->io || d->session_lost) {
+    /* No number is no connection we know: refused like another one. */
+    if (!env->term || !env->io || !env->io->conn || env->io->conn != d->conn) {
         out->action = CMD_DISPATCH_SESSION_ENDED;
         return;
     }
     if (!batch) {
         out->action = CMD_DISPATCH_BATCH_GONE;
+        return;
+    }
+    if (cmd_batch_lapsed(batch, d->conn)) {
+        out->action = CMD_DISPATCH_SESSION_ENDED;
         return;
     }
     ApprovalQueue *q = &batch->q;

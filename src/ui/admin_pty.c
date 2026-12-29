@@ -664,6 +664,7 @@ SessionIo session_io_admin(AdminPty *p)
     io.resize = admin_resize;
     io.close  = admin_pty_close;
     io.ctx    = p;
+    io.conn   = session_io_next_conn();
     return io;
 }
 

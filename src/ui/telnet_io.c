@@ -246,6 +246,7 @@ SessionIo session_io_telnet(SOCKET sock, const TnSessionOpts *opts)
     io.queued = telnet_io_queued;
     io.close  = telnet_io_close;
     io.ctx    = t;
+    io.conn   = session_io_next_conn();
     return io;
 }
 

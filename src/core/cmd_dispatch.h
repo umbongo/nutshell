@@ -21,6 +21,10 @@
  * the panel closing, New Chat, Retry) goes through the panel's one cancel,
  * which calls cmd_dispatch_stop(): a stopped dispatcher decides nothing.
  *
+ * A command goes to the connection it was approved for (SessionIo.conn) or
+ * nowhere: the step compares the numbers each time, so it needs nobody to tell
+ * it that a transport ended or was replaced.
+ *
  * Pure: no window, no thread, and the clock is the caller's (GetTickCount64),
  * so it is tested natively (tests/test_cmd_dispatch.c).
  */
@@ -36,8 +40,7 @@ typedef struct {
                                     * sessions' sets: it means nothing once the
                                     * displayed session has changed */
     unsigned long seq;             /* the last Terminal.write_seq seen */
-    int session_lost;              /* 1 once the session was taken away, even if
-                                    * another is attached before the next step */
+    uint32_t conn;                 /* the connection the run started in; 0: none */
     int await_echo;                /* 1 until the terminal changes after a send */
     uint32_t last_change_tick;     /* when seq last changed */
     int last_idx;                  /* queue index of the command sent last, or -1 */
@@ -71,7 +74,8 @@ typedef enum {
     CMD_DISPATCH_SEND,          /* type entry `idx`, which is now EXECUTING */
     CMD_DISPATCH_SETTLED,       /* nothing is left to send and the last command is done */
     CMD_DISPATCH_GIVE_UP,       /* the input line stayed ambiguous too long: cancel */
-    CMD_DISPATCH_SESSION_ENDED, /* no terminal or transport any more: cancel */
+    CMD_DISPATCH_SESSION_ENDED, /* no terminal or transport any more, or another
+                                 * connection than the batch was approved for: cancel */
     CMD_DISPATCH_BATCH_GONE     /* the batch is no longer in the session's set: stop */
 } CmdDispatchAction;
 
@@ -86,13 +90,11 @@ typedef struct {
 
 /* Start running `batch`. Refused (0, nothing changed) while a batch runs, while
  * the session's stream is busy, for a NULL batch and for one with nothing
- * approved. Sends nothing itself. `term` may be NULL. */
+ * approved. Sends nothing itself. `term` and `io` may be NULL: the first step
+ * then ends the run. */
 int cmd_dispatch_start(CmdDispatch *d, const CmdBatch *batch, int stream_busy,
-                       const Terminal *term, unsigned long long now_ms);
-
-/* The session's transport is gone. The batch was approved for that session, so
- * it ends at the next step whatever is attached by then. */
-void cmd_dispatch_session_lost(CmdDispatch *d);
+                       const Terminal *term, const SessionIo *io,
+                       unsigned long long now_ms);
 
 /* The batch is over, however it ended. */
 void cmd_dispatch_stop(CmdDispatch *d);
