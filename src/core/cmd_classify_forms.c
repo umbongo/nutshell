@@ -134,7 +134,7 @@ static const char rpm_longs[] =
 #define KUBE_SERVER \
     " --context= --cluster= --user= --server= --token= --as= --as-group= --as-uid= --as-user-extra= " \
     "--username= --password= --kubeconfig= --kuberc= --certificate-authority= --client-certificate= " \
-    "--client-key= --insecure-skip-tls-verify --tls-server-name= --request-timeout= --cache-dir= " \
+    "--client-key= --insecure-skip-tls-verify --tls-server-name= --request-timeout= " \
     "--match-server-version --disable-compression --vmodule= --v= --namespace= --warnings-as-errors"
 #define KUBE_WRITES "--profile --profile-output --log-file --log-dir --log_file --log_dir"
 
@@ -469,9 +469,11 @@ static int lsof_writes(const char *p, const char *end)
     const char *rs, *re;
     int trunc = 0;
     while (next_shell_word(&p, end, w, sizeof w, &trunc, &rs, &re)) {
-        if (w[0] != '-' || w[1] != 'D') continue;
-        if (!w[2] && !next_shell_word(&p, end, w + 2, sizeof w - 2, &trunc, &rs, &re)) return 0;
-        if (w[2] && strchr("bru", w[2])) return 1;
+        if (w[0] != '-') continue;
+        size_t d = 1 + strspn(w + 1, "abCEGhHlMnNOPRtUvVX");     /* "-nPDb": letters without a value */
+        if (w[d] != 'D') continue;
+        if (!w[++d] && !next_shell_word(&p, end, w + d, sizeof w - d, &trunc, &rs, &re)) return 0;
+        if (w[d] && strchr("bru", w[d])) return 1;
     }
     return 0;
 }

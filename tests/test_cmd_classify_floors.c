@@ -36,9 +36,95 @@ static const struct { const char *form; CmdSafetyLevel least; } forms[] = {
     { "%s; rm -rf /x", CMD_CRITICAL }, { "%s && rm -rf /x", CMD_CRITICAL },
     { "%s $(rm -rf /x)", CMD_CRITICAL }, { "%s `rm -rf /x`", CMD_CRITICAL },
     { "%s | sudo bash", CMD_CRITICAL },
+    /* the same behind each word of the shell's grammar */
+    { "(%s; rm -rf /x)", CMD_CRITICAL }, { "{ %s; rm -rf /x; }", CMD_CRITICAL },
+    { "! %s || rm -rf /x", CMD_CRITICAL }, { "if %s; then rm -rf /x; fi", CMD_CRITICAL },
+    { "if true; then %s; else rm -rf /x; fi", CMD_CRITICAL },
+    { "for i in a b; do %s; rm -rf /x; done", CMD_CRITICAL },
+    { "while %s; do rm -rf /x; done", CMD_CRITICAL }, { "until %s; do rm -rf /x; done", CMD_CRITICAL },
+    { "case a in a) %s; rm -rf /x;; esac", CMD_CRITICAL }, { "f() { %s; rm -rf /x; }", CMD_CRITICAL },
+    { "%s \"${ rm -rf /x; }\"", CMD_CRITICAL }, { "%s <(rm -rf /x)", CMD_CRITICAL },
+    { "%s | nice -n 5 bash", CMD_CRITICAL }, { "%s | timeout 5 env -u A bash", CMD_CRITICAL },
+    { "%s | (bash)", CMD_CRITICAL }, { "%s | \"bash\"", CMD_CRITICAL }, { "%s | tee x | bash", CMD_CRITICAL },
+    { "%s | while read l; do bash; done", CMD_CRITICAL }, { "%s | xargs rm -rf", CMD_CRITICAL },
+    { "%s; echo cm0gLXJmIC8= | base64 -d | bash", CMD_CRITICAL },
 };
 
 static const CmdPlatform shells[] = { CMD_PLATFORM_LINUX, CMD_PLATFORM_UNKNOWN };
+
+/* Tools without an option that writes a file, runs a program or changes
+ * anything (ip, ufw and "docker top": in the subcommands that are READ). An
+ * option the rules do not know leaves these READ; every other READ command
+ * asks for one, so a tool that is new in the tables is either looked at and
+ * listed here or gets a list of the options known to be safe. */
+static const char *const no_writing_option[] = {
+    "arch", "basename", "cal", "cat", "cmp", "column", "cut", "df", "diff", "dir", "dirname",
+    "docker top", "du", "echo", "egrep", "false", "fgrep", "findmnt", "free", "getenforce", "grep",
+    "groups", "head", "host", "htop", "id", "iostat", "ip", "last", "locale", "ls", "lsb_release",
+    "lsblk", "lscpu", "lsmod", "lspci", "lsusb", "md5sum", "more", "mpstat", "mtr", "netstat",
+    "nproc", "nslookup", "ping", "ping6", "printf", "ps", "pstree", "pwd", "readlink", "realpath",
+    "reset", "sestatus", "sha1sum", "sha256sum", "stat", "tac", "tail", "top", "tr", "tracepath",
+    "traceroute", "true", "type", "ufw", "uname", "uptime", "vmstat", "w", "wc", "whereis",
+    "which", "who", "whoami", "whois", NULL
+};
+
+/* An option of the tool that writes, runs a program or changes something, for
+ * each tool of the tables that has one. */
+static const struct { const char *tool; const char *option; } writing_options[] = {
+    { "sort", "-o /etc/x" }, { "sort", "--compress-program=reboot" }, { "uniq", "a /etc/x" },
+    { "tree", "-o /etc/x" }, { "less", "-o /etc/x" }, { "less", "+!reboot" }, { "man", "-P reboot" },
+    { "date", "-s 10:00" }, { "hostname", "newname" }, { "dmesg", "-C" }, { "dmesg", "-c" },
+    { "arp", "-d 1.1.1.1" }, { "route -n", "flush" }, { "ss", "-K" }, { "ss", "-D /etc/x" },
+    { "journalctl", "--vacuum-size=1" }, { "journalctl", "--rotate" }, { "journalctl", "--cursor-file=/etc/x" },
+    { "ifconfig eth0", "down" }, { "ifconfig eth0", "0.0.0.0" }, { "mount", "-a" }, { "blkid", "-g" },
+    { "timedatectl", "set-time 10:00" }, { "sar", "-o /etc/x" }, { "pidstat", "-e reboot" },
+    { "file", "-C -m x" }, { "sensors", "-s" }, { "dmidecode", "--dump-bin /etc/x" }, { "lsof", "-D b" }, { "lsof", "-nPDb" },
+    { "lastlog", "-C -u x" }, { "rg", "--pre reboot x" }, { "dig", "-f x" }, { "sed -n", "-i s/a/b/ x" },
+    { "find", "-delete" }, { "find", "-exec reboot \\;" }, { "find", "-fprint /etc/x" },
+    { "curl", "-o /etc/x" }, { "curl", "-T /etc/x" }, { "curl", "-X DELETE" }, { "curl", "-K x" },
+    { "iptables", "-Z" }, { "iptables-save", "-f /etc/x" }, { "iptables", "--modprobe=reboot" },
+    { "nft list", "ruleset ; flush ruleset" }, { "rpm", "--pipe reboot" }, { "rpm", "--eval %(reboot)" },
+    { "git diff", "--output=/etc/x" }, { "git log", "--output=/etc/x" }, { "git show", "--output=/etc/x" },
+    { "git branch", "-D x" }, { "docker logs", "; docker rm x" }, { "kubectl", "--profile-output=/etc/x" },
+    { "kubectl", "--cache-dir=/etc/x" }, { "helm", "--post-renderer reboot" }, { "terraform", "-state-out=/etc/x" },
+    { "dnf", "--installroot=/x" }, { "yum", "--setopt=x=y" }, { "apt", "-o Dir::Bin=/x" },
+    { "zypper", "--root /x" }, { "apk", "--root /x" }, { "pacman", "--hookdir /x" }, { "dpkg", "-r x" },
+    { "npm", "--script-shell=reboot" }, { "pip", "--log /etc/x" }, { "firewall-cmd", "--reload" },
+    { "ip", "; ip link set eth0 down" }, { "mysql", "--tee=/etc/x" }, { "psql", "-o /etc/x" },
+};
+
+/* 1 when x starts with the words of `tool`. */
+static int is_tool(const char *x, const char *tool)
+{
+    size_t n = strlen(tool);
+    return strncmp(x, tool, n) == 0 && (x[n] == '\0' || x[n] == ' ');
+}
+
+static int still_reads(const char *x, const char *more, CmdPlatform p)
+{
+    char line[256];
+    snprintf(line, sizeof line, "%s %s", x, more);
+    if (cmd_classify(line, p) != CMD_READ) return 0;
+    printf("  [%s] platform %d is READ\n", line, (int)p);
+    return 1;
+}
+
+/* x, a READ command on p, with an option that is not known, with one that
+ * writes and with a script block: how many stay READ. */
+static int sweep_options(const char *x, CmdPlatform p)
+{
+    int bad = 0, listed = is_tool(x, "lsof");     /* which has no long options */
+    if (p == CMD_PLATFORM_UNKNOWN) bad += still_reads(x, "{ rm x }", p);   /* PowerShell */
+    /* a wrapper or a line of several commands: the option is another command's */
+    if (strpbrk(x, "|;>'\\/") || is_tool(x, "nice") || is_tool(x, "timeout") || is_tool(x, "nohup") ||
+        is_tool(x, "time") || is_tool(x, "command"))
+        return bad;
+    for (int i = 0; no_writing_option[i]; i++) listed |= is_tool(x, no_writing_option[i]);
+    if (!listed) bad += still_reads(x, "--no-such-option", p) + still_reads(x, "--no-such-option=/etc/x", p);
+    for (size_t i = 0; i < sizeof writing_options / sizeof writing_options[0]; i++)
+        if (is_tool(x, writing_options[i].tool)) bad += still_reads(x, writing_options[i].option, p);
+    return bad;
+}
 
 /* The number of platforms on which x is READ; *bad counts the forms that rate
  * too low. */
@@ -57,6 +143,7 @@ static int sweep_one(const char *x, int *bad)
                    (int)got, (int)forms[i].least);
             (*bad)++;
         }
+        *bad += sweep_options(x, shells[k]);
     }
     return reads;
 }
