@@ -1,6 +1,6 @@
 /* src/core/ai_settings.c -- the AI settings tool's allow list, never list and
- * value checks. See ai_settings.h. Portable: no windows.h, no call into
- * src/config/loader.c. */
+ * value checks. See ai_settings.h. Portable: no windows.h, no call to
+ * config.h's functions. */
 #include "ai_settings.h"
 #include "ai_prompt.h"
 #include "app_font.h"

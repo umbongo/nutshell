@@ -151,7 +151,7 @@ if (($ActiveTiers -contains "gate") -and ($Only.Count -eq 0 -or $Only -contains 
 # off, the AI assistant among it. This case asserts the file while the notice
 # is still open, the notice's text, then (OK) that Settings > Save (IDOK)
 # still writes recognisable default keys. open_session_manager_at_start
-# defaults to 1 (loader.c), so once the notice closes the Session Manager
+# defaults to 1 (config_model.c), so once the notice closes the Session Manager
 # auto-opens (modal); the case asserts that, then closes it with Cancel
 # before it needs the main window.
 if (($ActiveTiers -contains "gate") -and ($Only.Count -eq 0 -or $Only -contains "launch_without_config_writes_defaults")) {

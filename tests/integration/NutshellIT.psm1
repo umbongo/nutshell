@@ -709,7 +709,7 @@ function New-NutshellTestEnv {
     Copy-Item $Exe (Join-Path $root "nutshell.exe") -Force
 
     # Complete on purpose: exactly the keys config_save() writes (the known-key
-    # table, config_setting_keys() in src/config/loader.c), so a launch finds
+    # table, config_setting_keys() in src/config/config_model.c), so a launch finds
     # nothing to add and shows no "Welcome" notice (the upgrade notice lists
     # every missing key). A key added to that table needs a line here. Values
     # are config_new_default()'s, except those a case relies on (no paste

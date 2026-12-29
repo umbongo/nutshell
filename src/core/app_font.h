@@ -2,7 +2,7 @@
 #define NUTSHELL_APP_FONT_H
 
 /* Canonical list of allowed discrete font sizes.  Defined once here;
- * every other module (loader.c, settings.c, window.c) must use this
+ * every other module (config_model.c, settings.c, window.c) must use this
  * table instead of maintaining its own copy. */
 
 #define APP_FONT_NUM_SIZES 8

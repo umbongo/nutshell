@@ -1,6 +1,7 @@
 #include "test_framework.h"
 #include "ai_prompt.h"
 #include "config.h"
+#include "config_internal.h"
 #include "thinking_mode.h"
 #include "cmd_classify.h"
 #include "conpty_anchor.h"
@@ -20,7 +21,7 @@
 
 /* Any config_load() of an unparseable TMP_CFG renames it to
  * "nutshell_test.config.bad-<timestamp>" beside it (config_backup_unparseable_file()
- * in loader.c). Several tests below trigger that as a side effect without
+ * in config_file.c). Several tests below trigger that as a side effect without
  * caring about it -- these two helpers find/remove those backups so they
  * don't accumulate in TEST_TMP_DIR across runs. */
 static int test_config_find_latest_bad_backup(char *out, size_t out_cap)
@@ -4360,5 +4361,122 @@ int test_config_stt_key_survives_provider_change(void)
         config_free(l);
     }
     remove(path);
+    TEST_END();
+}
+
+/* A stored read-aloud key or binding one character too long for its field is
+ * kept as the blob it came in: never cut, and saved back byte for byte. */
+int test_config_tts_key_limits(void)
+{
+    TEST_BEGIN();
+    const char *path = TEST_TMP("nutshell_tts_limits.config");
+    static const struct { size_t for_len, key_len; int fits; } k[] = {
+        { 0, 6, 1 },                                  /* a normal key */
+        { 7, 6, 1 },
+        { 0, CFG_STR_MAX - 1, 1 },                    /* exactly the maximum */
+        { 7, CFG_STR_MAX - 1, 1 },
+        { CFG_STR_MAX - 1, CFG_STR_MAX - 1, 1 },
+        { 0, CFG_STR_MAX, 0 },                        /* one over */
+        { 7, CFG_STR_MAX, 0 },
+        { CFG_STR_MAX, 6, 0 },                        /* the binding one over */
+    };
+    for (size_t i = 0; i < sizeof k / sizeof k[0]; i++) {
+        char bound_for[CFG_STR_MAX + 1], key[CFG_STR_MAX + 1], plain[2 * CFG_STR_MAX + 4];
+        memset(bound_for, 'b', k[i].for_len);
+        bound_for[k[i].for_len] = '\0';
+        memset(key, 'k', k[i].key_len);
+        key[k[i].key_len] = '\0';
+        snprintf(plain, sizeof plain, "%s%s%s", bound_for, k[i].for_len ? "\n" : "", key);
+        char blob[CFG_BLOB_MAX], json[CFG_BLOB_MAX + 128], want[CFG_BLOB_MAX + 32];
+        ASSERT_EQ(crypto_encrypt_dpapi(plain, blob, sizeof blob), CRYPTO_OK);
+        snprintf(json, sizeof json,
+                 "{\"settings\": {\"tts_api_key\": \"%s\"}, \"profiles\": []}", blob);
+        snprintf(want, sizeof want, "\"tts_api_key\": \"%s\"", blob);
+        FILE *f = test_fopen_private(path);
+        ASSERT_NOT_NULL(f);
+        if (!f) break;
+        fputs(json, f);
+        fclose(f);
+        /* load, save, load */
+        for (int pass = 0; pass < 2; pass++) {
+            Config *c = config_load(path);
+            ASSERT_NOT_NULL(c);
+            if (!c) break;
+            ASSERT_STR_EQ(c->settings.tts_api_key, k[i].fits ? key : "");
+            ASSERT_STR_EQ(c->settings.tts_api_key_for, k[i].fits ? bound_for : "");
+            ASSERT_STR_EQ(c->settings.tts_api_key_enc_preserved, k[i].fits ? "" : blob);
+            if (pass == 0) {
+                ASSERT_EQ(config_save(c, path), 0);
+                char text[8192] = "";
+                f = fopen(path, "r");
+                ASSERT_NOT_NULL(f);
+                if (f) {
+                    text[fread(text, 1, sizeof text - 1, f)] = '\0';
+                    fclose(f);
+                }
+                if (!k[i].fits) ASSERT_TRUE(strstr(text, want) != NULL);
+            }
+            config_free(c);
+        }
+    }
+    remove(path);
+    TEST_END();
+}
+
+/* The text of the config file, unencrypted secrets and all, is zeroed before
+ * it is freed: the file buffer and the parsed tree's strings. */
+#define WIPE_SECRET "bare-plaintext-secret"
+static size_t g_wipe_file_len;
+static int g_wipe_seen[2], g_wipe_left, g_wipe_file_dirty;
+
+static void wipe_probe(const char *p, size_t len, int wiped)
+{
+    const size_t n = strlen(WIPE_SECRET);
+    int found = 0;
+    for (size_t i = 0; i + n <= len; i++)
+        if (memcmp(p + i, WIPE_SECRET, n) == 0) found = 1;
+    const int is_file = len == g_wipe_file_len;
+    if (!wiped) {
+        if (found) g_wipe_seen[is_file] = 1;
+        return;
+    }
+    if (found) g_wipe_left++;
+    for (size_t i = 0; i < len; i++)
+        if (p[i] != 0) { g_wipe_file_dirty += is_file; break; }
+}
+
+int test_config_load_wipes_file_text(void)
+{
+    TEST_BEGIN();
+    const char *path = TEST_TMP("nutshell_wipe.config");
+    static const struct { const char *text; int ok, tree; } k[] = {
+        /* loads */
+        { "{\"settings\": {\"ai_api_key\": \"" WIPE_SECRET "\"}, \"profiles\": []}", 1, 1 },
+        /* does not parse */
+        { "{\"settings\": {\"ai_api_key\": \"" WIPE_SECRET "\"", 0, 0 },
+        /* parses, but is not a config */
+        { "[{\"password\": \"" WIPE_SECRET "\"}]", 0, 1 },
+    };
+    for (size_t i = 0; i < sizeof k / sizeof k[0]; i++) {
+        FILE *f = test_fopen_private(path);
+        ASSERT_NOT_NULL(f);
+        if (!f) break;
+        fputs(k[i].text, f);
+        fclose(f);
+        g_wipe_file_len = strlen(k[i].text) + 1u;
+        g_wipe_seen[0] = g_wipe_seen[1] = g_wipe_left = g_wipe_file_dirty = 0;
+        ConfigLoadReport rep;
+        g_config_wipe_hook = wipe_probe;
+        Config *c = config_load_report(path, &rep);
+        g_config_wipe_hook = NULL;
+        ASSERT_EQ(c != NULL, k[i].ok);
+        ASSERT_EQ(g_wipe_seen[1], 1);       /* the file buffer held it */
+        ASSERT_EQ(g_wipe_seen[0], k[i].tree); /* and so did the tree */
+        ASSERT_EQ(g_wipe_left, 0);
+        ASSERT_EQ(g_wipe_file_dirty, 0);
+        config_free(c);
+        if (rep.bad_path[0]) remove(rep.bad_path);
+        remove(path);
+    }
     TEST_END();
 }

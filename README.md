@@ -746,7 +746,12 @@ Selected files by area, not a full listing.
 │   │   ├── config.h, profile.h         #   Settings and profile structs
 │   │   ├── json_parser.c/.h            #   Recursive-descent JSON parser
 │   │   ├── json_tokenizer.c/.h         #   JSON lexer with Unicode escapes
-│   │   ├── loader.c                    #   Config file read/write (atomic save)
+│   │   ├── loader.c                    #   Config load and migrations
+│   │   ├── saver.c                     #   Config save (atomic)
+│   │   ├── secrets.c                   #   Encrypted secret fields
+│   │   ├── config_file.c               #   Config file reading, bad-file backups, fallback path
+│   │   ├── config_model.c              #   Defaults, validation, settings keys, profile lookup
+│   │   ├── config_internal.h           #   Private header shared by the five above
 │   │   └── ssh_io.c/.h                 #   SSH I/O helpers
 │   ├── core/                           # Portable logic (testable on Linux)
 │   │   ├── ai_agentic.c/.h            #   Agentic loop state (iteration count, rate limits per message)

@@ -1158,7 +1158,7 @@ static INT_PTR CALLBACK SessMgrDlgProc(HWND hwnd, UINT msg,
                  * preserved blob (a password that could not be decrypted
                  * on this PC/user) forward. Otherwise every edit of this
                  * profile, even an unrelated field, would silently drop it.
-                 * secret_prepare() (loader.c) ignores it the moment
+                 * secret_prepare() (secrets.c) ignores it the moment
                  * tmp.password is non-empty, so a real new password still
                  * always wins and replaces it. */
                 memcpy(tmp.password_enc_preserved, pr->password_enc_preserved,

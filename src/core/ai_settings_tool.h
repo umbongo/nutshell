@@ -8,7 +8,7 @@
  * card per change that widens what the AI may do). The stub runs only if that
  * intercept is ever missed.
  *
- * Pure and portable: no windows.h, no call into src/config/loader.c.
+ * Pure and portable: no windows.h, no call to config.h's functions.
  * Spec: docs/superpowers/specs/2026-12-05-ai-settings-tool-design.md (6.1, 6.7, 6.8).
  */
 #ifndef NUTSHELL_AI_SETTINGS_TOOL_H
