@@ -107,11 +107,10 @@ int cmd_policy_blocks(CmdPolicy p, CmdSafetyLevel worst);
  * A set test, not a threshold -- see the spec's section 3 corollary for
  * why it is equivalent to a threshold for today's stops, and why it is
  * still written this way. An empty mask never runs unattended, and neither
- * does any mask carrying CMD_MASK_SENSITIVE (a read of credentials, history,
- * the environment or stored secrets, or a UNC path):
- * it asks at every policy, even Critical
- * with Auto-approve on. The ceiling still blocks it when its category is
- * above `allowed`. */
+ * does one carrying CMD_MASK_ASKS (a UNC path), at every policy, even
+ * Critical with Auto-approve on. CMD_MASK_SENSITIVE is ignored: a command that
+ * exposes secrets is at least CMD_UNKNOWN, and its level decides (maintainer,
+ * 2026-12-29). */
 int cmd_policy_runs_unattended(CmdPolicy p, unsigned safety_mask);
 
 /* Stable config token for a stop: "none" (POLICY_NONE), "read", "unknown",
@@ -138,7 +137,7 @@ const char *cmd_policy_auto_label(int compact);
  * Auto-approve on), in the AI panel and on Save in Settings. */
 #define CMD_POLICY_CONFIRM_TEXT \
     "Run every command the assistant proposes, including ones that can " \
-    "destroy data, without asking?"
+    "destroy data or read your passwords and keys, without asking?"
 
 /* Tooltip for the cell of `level` (0..3): what the level covers and what
  * a click does. `compact` prefixes the letter ("R = Read: ..."); `auto_on`
@@ -164,7 +163,7 @@ typedef struct {
  * level, so it stays unticked-by-policy and will not run. It names the
  * level's key in the AI panel's strip, e.g. "Critical commands aren't allowed
  * yet: click Critical below to allow them." Variants: Unknown reads "Commands
- * of unknown risk aren't allowed yet: ..."; a compact strip names the short
+ * of unknown risk, or that show secrets, aren't allowed yet: ..."; a compact strip names the short
  * label ("click C below to allow them"); a clipped strip says "widen this
  * panel and click Critical (C) below", the full label and its letter, with no
  * "to allow them"; Auto-approve on ends the sentence "; they'll then run

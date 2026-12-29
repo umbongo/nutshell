@@ -1,0 +1,40 @@
+/* src/core/cmd_secret_rules.h
+ *
+ * Word patterns for commands that print secrets, in the pattern language of
+ * cmd_netrules.h. The tables are static const, compiled into the exe.
+ * cmd_classify.c splits the words and decides what a match means. */
+#ifndef NUTSHELL_CMD_SECRET_RULES_H
+#define NUTSHELL_CMD_SECRET_RULES_H
+
+#include <stddef.h>
+#include "cmd_classify.h"
+#include "cmd_netrules.h"
+
+/* 1 when the line is a device command that displays the configuration, for
+ * the platforms with no rule table of their own (Comware, Junos, VyOS,
+ * RouterOS) and for a session whose platform is not known yet. The table
+ * platforms carry NR_SENSITIVE on their rows instead; 0 for them and for
+ * Linux. */
+int cmd_secret_config_display(CmdPlatform platform, const NetWord *words, size_t n);
+
+/* 1 when a rule of cmd_secret_command_phrase(), or of cmd_secret_sender(),
+ * starts with this command word: a cheap test before the arguments are read. */
+int cmd_secret_command_known(const char *word, size_t len);
+int cmd_secret_sender_known(const char *word, size_t len);
+
+/* What a Linux, PowerShell or cmd command line reveals ("reads stored
+ * secrets"), or NULL. words[0] is the command without its path or ".exe";
+ * the words carry no quotes and no backslashes. */
+const char *cmd_secret_command_phrase(const NetWord *words, size_t n);
+
+/* 1 when the command sends what it is given (its input, or its arguments) to
+ * another host: curl, nc, mail, a DNS lookup, a cloud upload. ssh, scp and
+ * sftp are not here: their key options name secrets they do not send. */
+int cmd_secret_sender(const NetWord *words, size_t n);
+
+/* 1 when a file of this name holds credentials: the names cmd_classify.c does
+ * not spell out itself. `prev` is the directory before it (NULL when there is
+ * none); `last` is 1 for the last component of the path. */
+int cmd_secret_file(const char *prev, size_t prev_len, const char *name, size_t len, int last);
+
+#endif

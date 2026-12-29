@@ -13,14 +13,17 @@ static const char *const k_stop_labels[POLICY_STOP_COUNT + 1] = {
 
 static const char *const k_stop_short[POLICY_STOP_COUNT] = { "R", "U", "W", "C" };
 
-/* Tooltip text, spec 2026-10-18 section 4, word for word. */
+/* Tooltip text, spec 2026-10-18 section 4; Unknown names the commands that
+ * show secrets since 2026-12-29 (network CLI spec, section 11). */
 static const char *const k_cell_tips[POLICY_STOP_COUNT] = {
-    "Read: commands that only inspect, such as ls, cat or git status. "
+    "Read: commands that only inspect and show no secrets, such as ls or "
+    "git status. "
     "Click to make this the highest level the assistant may run; anything "
     "above it is blocked.",
     "Unknown: commands the classifier cannot place, including wrappers such "
-    "as sh -c or xargs that hide what they run. Click to allow up to this "
-    "level; Write and Critical stay blocked.",
+    "as sh -c or xargs that hide what they run, and commands that show "
+    "secrets, such as cat .env. Click to allow up to this level; Write and "
+    "Critical stay blocked.",
     "Write: commands that change files or state, such as rm, mv or apt "
     "install. Click to allow up to this level; Critical stays blocked.",
     "Critical: commands that can destroy data or the system, such as "
@@ -147,11 +150,9 @@ int cmd_policy_blocks(CmdPolicy p, CmdSafetyLevel worst)
 
 int cmd_policy_runs_unattended(CmdPolicy p, unsigned safety_mask)
 {
+    if (safety_mask & CMD_MASK_ASKS) return 0;
+    safety_mask &= ~CMD_MASK_SENSITIVE;   /* a label for the card, not a class */
     if (safety_mask == 0u) return 0;
-    /* A sensitive read always asks, at every policy. Checked here, ahead of
-     * the subset test, so the rule does not rest on bit 4 happening to lie
-     * outside cmd_policy_unattended_mask(). */
-    if (safety_mask & CMD_MASK_SENSITIVE) return 0;
     return (safety_mask & ~cmd_policy_unattended_mask(p)) == 0u;
 }
 
@@ -203,10 +204,11 @@ int cmd_policy_held_tick_text(int level, const CmdPolicyHeldView *view,
     int clipped = view && view->clipped;
     int auto_on = view && view->auto_on;
     const char *lbl = cmd_policy_stop_label(level);
-    /* The subject: "Write commands" / "Commands of unknown risk". */
-    char subj[48];
+    /* The subject: "Write commands" / "Commands of unknown risk, or that
+     * show secrets,". */
+    char subj[64];
     if (level == CMD_UNKNOWN)
-        snprintf(subj, sizeof(subj), "Commands of unknown risk");
+        snprintf(subj, sizeof(subj), "Commands of unknown risk, or that show secrets,");
     else
         snprintf(subj, sizeof(subj), "%s commands", lbl);
     /* A clipped strip shows no key, so the text names the widened strip's
@@ -250,17 +252,19 @@ int cmd_policy_auto_tip(int on, int allowed, char *buf, size_t cap)
     if (allowed < CMD_READ) allowed = CMD_READ;
     if (allowed > POLICY_STOP_COUNT - 1) allowed = POLICY_STOP_COUNT - 1;
     const char *lvl = cmd_policy_stop_label(allowed);
+    const char *secrets = allowed >= CMD_UNKNOWN
+        ? ", including ones that show secrets," : "";
     if (on)
         snprintf(buf, cap,
-                 "Auto-approve: on. Commands up to %s run without asking; "
+                 "Auto-approve: on. Commands up to %s%s run without asking; "
                  "anything above is blocked. Keep this tab shown: commands "
                  "proposed while it is hidden wait for your approval. "
-                 "Click to turn off.", lvl);
+                 "Click to turn off.", lvl, secrets);
     else
         snprintf(buf, cap,
                  "Auto-approve: off. Click to run commands up to the %s "
-                 "level without asking. Anything above %s stays blocked.",
-                 lvl, lvl);
+                 "level%s without asking. Anything above %s stays blocked.",
+                 lvl, secrets, lvl);
     return (int)strlen(buf);
 }
 

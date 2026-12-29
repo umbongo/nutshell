@@ -12,6 +12,15 @@ static const NetRule cx_rules[] = {
     { "show* ...", CMD_READ, 0, NULL },
     { "{ping|traceroute|enable|disable|exit|end|dir|diff|less|top} ...", CMD_READ, 0, NULL },
     { "checkpoint diff ...", CMD_READ, 0, NULL },
+    { "show checkpoint {list|summary|post-configuration} ...", CMD_READ, 0, NULL },
+
+    /* Read, but what they print holds passwords, keys or hashes */
+    { "SHow {RUnning-config|STARtup-config|TECh} ...", CMD_UNKNOWN,
+      NR_SENSITIVE, "reads stored secrets" },
+    { "SHow CHeckpoint * ...", CMD_UNKNOWN,
+      NR_SENSITIVE, "reads stored secrets" },
+    { "SHow SNmp COMmunity ...", CMD_UNKNOWN,
+      NR_SENSITIVE, "reads stored secrets" },
 
     /* Critical */
     { "{reload|reboot|start-shell|shutdown} ...", CMD_CRITICAL, 0,
@@ -56,6 +65,13 @@ static const NetRule aos_rules[] = {
     /* Read */
     { "show* ...", CMD_READ, 0, NULL },
     { "{ping|traceroute|enable|disable|exit|end} ...", CMD_READ, 0, NULL },
+    { "show configuration node-hierarchy ...", CMD_READ, 0, NULL },
+
+    /* Read, but what they print holds passwords, keys or hashes */
+    { "SHow {RUnning-config|STARtup-config|CONFiguration|TECh-support} ...",
+      CMD_UNKNOWN, NR_SENSITIVE, "reads stored secrets" },
+    { "SHow {MGmt-user|local-userdb*} ...", CMD_UNKNOWN,
+      NR_SENSITIVE, "reads stored secrets" },
 
     /* Critical */
     { "reload ...",        CMD_CRITICAL, 0, "reload: device reboot" },
@@ -83,6 +99,8 @@ static const NetRule aos_rules[] = {
     /* Write */
     { "enable {secret|password} ...", CMD_WRITE, 0,
       "enable {2}: sets the privileged-mode secret" },
+    /* every later display prints its secrets unmasked */
+    { "encrypt disable ...", CMD_WRITE, NR_SENSITIVE, "shows passwords in clear text" },
     { "local-userdb add ...", CMD_WRITE, 0, "local-userdb add" },
     { "license add ...",      CMD_WRITE, 0, "license add" },
     { "database synchronize ...", CMD_WRITE, 0, "database synchronize" },
@@ -106,6 +124,11 @@ static const NetRule procurve_rules[] = {
     { "show* ...", CMD_READ, 0, NULL },
     { "{ping|traceroute|dir|menu|getmib|walkmib|exit|end|logout|page|terminal} ...",
       CMD_READ, 0, NULL },
+    { "show config {files|status} ...", CMD_READ, 0, NULL },
+
+    /* Read, but what they print holds passwords, keys or hashes */
+    { "SHow {RUnning-config|STARtup-config|CONFiguration|TECh|SNmp-server} ...",
+      CMD_UNKNOWN, NR_SENSITIVE, "reads stored secrets" },
 
     /* Critical */
     { "{reload|boot|factory-reset} ...", CMD_CRITICAL, 0,
@@ -125,6 +148,8 @@ static const NetRule procurve_rules[] = {
     { "copy ... tftp", CMD_WRITE, 0, "copy to tftp: export" },
     { "copy ...",      CMD_WRITE, 0, "copy command" },
     { "no ...",        CMD_WRITE, 0, "no (negation): modifies config" },
+    /* only displays the running configuration, but shares write's level */
+    { "WRite TERminal ...", CMD_WRITE, NR_SENSITIVE, "shows the running configuration" },
     { "{configure|write|vlan|interface|trunk|ip|hostname|snmp-server|setmib|aaa|radius-server"
       "|tacacs-server|spanning-tree|password|time|sntp|logging|qos|lldp|stack|kill} ...",
       CMD_WRITE, 0, "config command: {1}" },

@@ -1,6 +1,7 @@
 /* src/core/cmd_classify.c */
 #include "cmd_classify.h"
 #include "cmd_netrules.h"
+#include "cmd_secret_rules.h"
 #include "xmalloc.h"
 #include <string.h>
 #include <ctype.h>
@@ -4134,8 +4135,8 @@ static int word_is_plain(const char *w)
 
 /* ----- Sensitive reads -----
  * A command recognised as reading credentials, secrets, the environment or
- * shell history carries CMD_MASK_SENSITIVE beside its class (spec decisions 9
- * and 10). Best effort: a read these rules do not name is not flagged.
+ * shell history carries CMD_MASK_SENSITIVE and is at least UNKNOWN (the floor
+ * is classify_mask_top()'s; spec decision 9, as changed on 2026-12-29). Best effort: a read these rules do not name is not flagged.
  *
  * Two kinds of rule, kept apart on purpose:
  *  - Path and variable rules (sens_scan_text) read the raw text of every
@@ -4160,7 +4161,7 @@ static int word_is_plain(const char *w)
 #define SENS_VAR  "reads a secret variable"
 #define SENS_STORE "reads stored secrets"
 #define SENS_CRON "reads the crontab"
-#define SENS_NET_PREFIX "opens a network share"
+#define SENS_NET_PREFIX CMD_PHRASE_NET_SHARE
 
 /* The loopback predicate of the UNC rule (\\localhost\c$ names this
  * machine): one host of localhost, 127.0.0.0/8, ::1 or [::1], with an
@@ -4226,11 +4227,17 @@ static _Thread_local int sens_caret_ruleset = 0;   /* the Unknown ruleset: ^ is 
 static _Thread_local char sens_net_host[SENS_NET_KEEP][SENS_NET_HOST_MAX];
 static _Thread_local int sens_net_stored = 0;
 static _Thread_local int sens_net_any = 0;
+static _Thread_local int sens_net_unread = 0;   /* a word the UNC rule could not finish reading */
+
+/* The segment's command sends what it is given to another host: a set of the
+ * SENS_SEND_* bits (sens_send_rule()). */
+static _Thread_local int sens_sends = 0;
 
 static void sens_net_reset(void)
 {
     sens_net_stored = 0;
     sens_net_any = 0;
+    sens_net_unread = 0;
 }
 
 static void sens_note(const char *phrase)
@@ -4254,7 +4261,7 @@ static void sens_note(const char *phrase)
  * SENS_WORK_PER_BYTE for each byte of the command: the time stays linear in
  * its length, and a long harmless line (a pasted history entry) is read in
  * full rather than marked. */
-#define SENS_COMPLEX "too complex to check for secret reads"
+#define SENS_COMPLEX CMD_PHRASE_TOO_COMPLEX
 #define SENS_WORK_MAX ((size_t)250000)
 #define SENS_WORK_PER_BYTE ((size_t)8)
 static _Thread_local size_t sens_work = 0;
@@ -4286,10 +4293,10 @@ static int sens_spend(size_t units)
 }
 
 /* Notes that the command opens a network share (a UNC path), with the host
- * when one is known. The marker rides the sensitive bit, so the command
- * never runs unattended. The hosts are kept apart from the first-found
- * phrase and used only when no credential, history or environment phrase
- * exists, so "cat ~/.ssh/id_rsa > //h/s/x" still says what it reads. A host
+ * when one is known. It sets CMD_MASK_ASKS, so the command never runs
+ * unattended. The hosts are kept apart from the first-found phrase and named
+ * only when no credential, history or environment phrase exists, so
+ * "cat ~/.ssh/id_rsa > //h/s/x" still says what it reads. A host
  * longer than the room keeps its tail, which is its domain. */
 static void sens_note_net(const char *host, size_t host_len)
 {
@@ -4652,7 +4659,7 @@ static const char *sens_comp_phrase(const char *cs, size_t cl, const char *prev,
         (sens_ci_prefix(cs, cl, "client_secret") && sens_ci_suffix(cs, cl, ".json")) ||
         (prev && sens_ci_eq(prev, prev_len, ".docker") && sens_ci_eq(cs, cl, "config.json")) ||
         (prev && sens_ci_eq(prev, prev_len, "gh") && sens_ci_eq(cs, cl, "hosts.yml")) ||
-        sens_ci_eq(cs, cl, ".git-credentials") ||
+        sens_ci_eq(cs, cl, ".git-credentials") || cmd_secret_file(prev, prev_len, cs, cl, last) ||
         (last && (sens_ci_eq(cs, cl, ".env") || sens_ci_prefix(cs, cl, ".env."))) ||
         (prev && sens_ci_eq(prev, prev_len, ".aws") && sens_ci_eq(cs, cl, "credentials")) ||
         (prev && sens_ci_eq(prev, prev_len, ".kube") && sens_ci_eq(cs, cl, "config")) ||
@@ -4662,7 +4669,7 @@ static const char *sens_comp_phrase(const char *cs, size_t cl, const char *prev,
           sens_ci_eq(cs, cl, "sudoers") || sens_ci_eq(cs, cl, "sudoers.d"))))
         return SENS_CRED;
     if (sens_ci_eq(cs, cl, ".history") || sens_ci_suffix(cs, cl, "_history") ||
-        sens_ci_eq(cs, cl, "ConsoleHost_history.txt"))
+        sens_ci_eq(cs, cl, "ConsoleHost_history.txt") || sens_ci_suffix(cs, cl, ".HistorySavePath"))
         return SENS_HIST;
     if (saw_proc && sens_ci_eq(cs, cl, "environ")) return SENS_ENV;
     return NULL;
@@ -5495,7 +5502,7 @@ static int sens_word_unc(const char *t, size_t n)
          memchr(t, '$', n))) {
         /* The copy is never longer than the word. */
         char *u = n < sizeof buf ? buf : (char *)malloc(n + 1);
-        if (!u) { sens_note(SENS_COMPLEX); return 1; }
+        if (!u) { sens_net_unread = 1; sens_note(SENS_COMPLEX); return 1; }
         size_t m = sens_word_unescaped(t, n, u, n + 1);
         int hit = m != n && sens_word_unc_core_x(u, m, 1);
         if (u != buf) free(u);
@@ -5507,6 +5514,7 @@ static int sens_word_unc(const char *t, size_t n)
         if (!alts || !sens_brace_expand(t, n, alts, SENS_ALT_MAX, &cnt, 0)) {
             /* too many alternatives, too long, or the budget is gone */
             free(alts);
+            sens_net_unread = 1;
             sens_note(SENS_COMPLEX);
             return 1;
         }
@@ -5754,7 +5762,7 @@ static void sens_scan_unc(const char *seg, size_t n)
 }
 
 /* The phrase one word names as a path: "--file=~/.netrc", "host:~/.ssh/id_rsa",
- * "if=.env": the path is the part after an '=' or ':'. */
+ * "if=.env", "@.env": the path is the part after an '=', a ':' or curl's '@'. */
 static const char *sens_word_path_phrase(const char *w, size_t n)
 {
     size_t a = 0;
@@ -5763,6 +5771,7 @@ static const char *sens_word_path_phrase(const char *w, size_t n)
             const char *ph = sens_path_phrase(w + a, k - a);
             if (ph) return ph;
             a = k + 1;
+            if (a < n && w[a] == '@') a++;
         }
     }
     /* A bracket class holds '=' and ':' as members ("shado[w:]",
@@ -6054,7 +6063,7 @@ static __attribute__((noinline)) void sens_scan_text(const char *seg, size_t n)
 
 #define SENS_ARGS_MAX 256
 #define SENS_ARG_LEN 160
-#define SENS_MANY "too many arguments to check"
+#define SENS_MANY CMD_PHRASE_TOO_MANY
 
 typedef struct {
     char (*a)[SENS_ARG_LEN];   /* heap, SENS_ARGS_MAX entries */
@@ -6637,6 +6646,27 @@ static void sens_command_rules_known(const char *base, size_t bl, SensArgs *gp)
     }
 }
 
+/* The arguments as the words of a rule pattern; w[0] is the command. */
+static size_t sens_args_words(const char *base, size_t bl, const SensArgs *g, NetWord *w, size_t cap)
+{
+    size_t n = 1;
+    if (bl > 4 && sens_ci_eq(base + bl - 4, 4, ".exe")) bl -= 4;
+    w[0].s = base;
+    w[0].len = bl;
+    for (int i = 0; i < g->n && n < cap; i++, n++) {
+        w[n].s = g->a[i];
+        w[n].len = strlen(g->a[i]);
+    }
+    return n;
+}
+
+static void sens_command_table(const char *base, size_t bl, const SensArgs *g)
+{
+    NetWord w[SENS_ARGS_MAX + 1];
+    const char *ph = cmd_secret_command_phrase(w, sens_args_words(base, bl, g, w, SENS_ARGS_MAX + 1));
+    if (ph) sens_note(ph);
+}
+
 static __attribute__((noinline)) void sens_command_rules(const char *base, size_t bl,
                                                           const char *args)
 {
@@ -6652,12 +6682,104 @@ static __attribute__((noinline)) void sens_command_rules(const char *base, size_
     int env_reader = (sens_ci_eq(base, bl, "get-content") || sens_ci_eq(base, bl, "gc") ||
                       sens_ci_eq(base, bl, "type") || sens_ci_eq(base, bl, "cat")) &&
                      strchr(args, ':') != NULL;
-    if (!env_reader && !sens_cmd_known(base, bl)) return;
+    int known = env_reader || sens_cmd_known(base, bl);
+    if (!known && !cmd_secret_command_known(base, bl)) return;
     SensArgs g;
     sens_args_read(&g, args);
-    sens_command_rules_known(base, bl, &g);
-    if (!g.over && sens_args_unescape(&g)) sens_command_rules_known(base, bl, &g);
+    for (int pass = 0; pass < 2; pass++) {
+        if (known) sens_command_rules_known(base, bl, &g);
+        sens_command_table(base, bl, &g);
+        if (g.over || !sens_args_unescape(&g)) break;
+    }
     sens_args_free(&g);
+}
+
+/* ----- Reading a secret and sending it to another host -----
+ * "cat ~/.ssh/id_rsa | nc h 80" is a WRITE, so Auto-approve at Unknown does not
+ * run it. The command rule sees whether a segment's command sends; what it
+ * sends is judged by classify_pass(), once the whole segment was read. */
+#define SENS_SEND_INPUT 1   /* its standard input */
+#define SENS_SEND_TEXT  2   /* what its arguments name or expand to */
+#define SENS_SEND_NOW   4   /* a secret among its arguments, seen already */
+
+/* 1 when the local shell puts a secret into this text: a substitution, or a
+ * secret variable, outside single quotes. */
+static int sens_expands_secret(const char *s)
+{
+    int sq = 0;
+    for (; *s; s++) {
+        if (*s == '\'') sq = !sq;
+        else if (sq) continue;
+        else if (*s == '`' || (*s == '$' && s[1] == '(')) return 1;
+        else if (*s == '$' && sens_var_in_word(s, strcspn(s, " \t'"))) return 1;
+    }
+    return 0;
+}
+
+static __attribute__((noinline)) void sens_send_rule(const char *base, size_t bl, const char *args)
+{
+    if (sens_ci_eq(base, bl, "ssh") || sens_ci_eq(base, bl, "sftp")) {
+        sens_sends |= SENS_SEND_INPUT | (sens_expands_secret(args) ? SENS_SEND_NOW : 0);
+        return;
+    }
+    int scp = sens_ci_eq(base, bl, "scp");
+    NetWord w[SENS_ARGS_MAX + 1] = { { base, bl } };
+    if (bl > 4 && sens_ci_eq(base + bl - 4, 4, ".exe")) w[0].len -= 4;
+    if (!scp && !cmd_secret_sender_known(w[0].s, w[0].len)) return;
+    SensArgs g;
+    sens_args_read(&g, args);
+    if (!scp) {
+        if (cmd_secret_sender(w, sens_args_words(base, bl, &g, w, SENS_ARGS_MAX + 1)))
+            sens_sends |= SENS_SEND_INPUT | SENS_SEND_TEXT;
+    } else if (g.n > 0) {
+        /* The last word is where it goes: another host ("u@h:", not "C:"),
+         * and one of the files, not the key after -i, holds a secret. */
+        const char *to = g.a[g.n - 1];
+        const char *colon = strchr(to, ':');
+        if (colon && colon - to > 1) {
+            for (int i = 0; i < g.n - 1; i++) {
+                const char *a = g.a[i];
+                if (a[0] == '-' && a[1] && strchr("cDFiJloPSX", a[1])) {
+                    if (!a[2]) i++;
+                    continue;
+                }
+                size_t l = strlen(a);
+                if (sens_opaque_path_phrase(a, l) || sens_var_in_word(a, l))
+                    sens_sends |= SENS_SEND_NOW;
+            }
+        }
+    }
+    sens_args_free(&g);
+}
+
+/* 1 when the text names a secret, whatever was noted before it. */
+static int sens_text_has_secret(const char *s, size_t n)
+{
+    char saved[sizeof sens_phrase];
+    int saved_subst = sens_in_subst;
+    memcpy(saved, sens_phrase, sizeof saved);
+    sens_phrase[0] = '\0';
+    sens_in_subst = 0;
+    sens_scan_text(s, n);
+    int hit = sens_phrase[0] != '\0' || sens_work_out;
+    memcpy(sens_phrase, saved, sizeof saved);
+    sens_in_subst = saved_subst;
+    return hit;
+}
+
+/* 1 when a segment whose command sends (`sends`) is given a secret: by a pipe
+ * from one that read it (`piped`), by "<", or in its own words. */
+static int sens_send_reaches(int sends, const char *seg, size_t n, int piped)
+{
+    if (sends & SENS_SEND_NOW) return 1;
+    if (!sens_phrase[0]) return 0;
+    if (sends & SENS_SEND_INPUT) {
+        const char *in = memchr(seg, '<', n);
+        if (piped || (in && sens_text_has_secret(in + 1, n - (size_t)(in + 1 - seg)))) return 1;
+    }
+    /* A variable or a substitution can hold what an earlier command read. */
+    return (sends & SENS_SEND_TEXT) &&
+           (memchr(seg, '$', n) || memchr(seg, '`', n) || sens_text_has_secret(seg, n));
 }
 
 static CmdSafetyLevel classify_linux_segment_raw(const char *seg, size_t seg_len,
@@ -6862,11 +6984,12 @@ static CmdSafetyLevel classify_linux_segment_raw(const char *seg, size_t seg_len
 
     /* Sensitive-read command rules: the command word is final here (sudo
      * peeled, wrappers still to recurse into). LINUX and UNKNOWN only. */
-    if (sens_cmd_rules && !sens_phrase[0]) {
+    if (sens_cmd_rules) {
         const char *sb = tok1_start, *sp = p;
         size_t sbl = tok1_len;
         sens_peel(&sb, &sbl, &sp);
-        sens_command_rules(sb, sbl, sp);
+        if (!sens_phrase[0]) sens_command_rules(sb, sbl, sp);
+        sens_send_rule(sb, sbl, sp);
     }
 
     /* "NAME=value cmd" and "exec cmd": the command that follows is judged,
@@ -8351,7 +8474,7 @@ static CmdSafetyLevel classify_net_segment(const NetRuleset *rules, const char *
     const char *p = seg;
     const char *end = seg + strlen(seg);
     NetWord w;
-    int sensitive = 0;
+    const char *secret = NULL;
     CmdSafetyLevel level;
 
     while (next_token_to(&p, end, &w.s, &w.len)) {
@@ -8364,10 +8487,20 @@ static CmdSafetyLevel classify_net_segment(const NetRuleset *rules, const char *
         }
         words[n++] = w;
     }
-    level = netrules_classify(rules, words, n, reason_buf, reason_buf_size, &sensitive);
+    level = netrules_classify(rules, words, n, reason_buf, reason_buf_size, &secret);
     if (words != fixed) free(words);
-    if (sensitive) sens_note("sends credentials off the device");
+    if (secret) sens_note(secret);
     return level;
+}
+
+/* The configuration displays of the platforms without a table. No rule there
+ * looks past its first words, so 32 are plenty. */
+static __attribute__((noinline)) void sens_config_display(CmdPlatform platform, const char *seg)
+{
+    NetWord words[32];
+    size_t n = 0;
+    while (n < sizeof words / sizeof words[0] && next_token(&seg, &words[n].s, &words[n].len)) n++;
+    if (cmd_secret_config_display(platform, words, n)) sens_note(SENS_STORE);
 }
 
 /* ----- Per-segment HPE Comware 5/7 (H3C) classification ----- */
@@ -9666,6 +9799,7 @@ static CmdSafetyLevel classify_pass(const char *command, CmdPlatform platform,
     QuoteScan qs;
     int saved_cmd_rules = sens_cmd_rules;
     int saved_caret = sens_caret_ruleset;
+    int line_sends = sens_sends;
     quote_scan_init(&qs, mode);
     tok_mode = mode;
     /* The command rules of the sensitive-read check belong to the Linux
@@ -9720,6 +9854,8 @@ static CmdSafetyLevel classify_pass(const char *command, CmdPlatform platform,
 
         seg_inner_mask = 0;
         seg_piped_in = outer_piped || is_pipe_target;
+        int piped_secret = seg_piped_in && sens_phrase[0];
+        sens_sends = 0;
         switch (platform) {
         case CMD_PLATFORM_CISCO_IOS:
             seg_level = classify_net_segment(&netrules_cisco_ios, seg_start,
@@ -9818,8 +9954,12 @@ static CmdSafetyLevel classify_pass(const char *command, CmdPlatform platform,
 
         /* Sensitive paths and variables, under every platform ruleset: this
          * runs for whichever classifier rated the segment, so a device
-         * ruleset that returned early cannot hide a credentials read. */
-        if (!sens_phrase[0]) sens_scan_text(seg_start, seg_len);
+         * ruleset that returned early cannot hide a credentials read. It
+         * runs after a phrase was found too: a UNC path further on still
+         * makes the line ask. */
+        sens_scan_text(seg_start, seg_len);
+        if (!sens_phrase[0]) sens_config_display(platform, seg_start);
+        int sends = sens_sends;
 
         if (is_pipe_target) {
             CmdSafetyLevel pipe_level = scan_pipe_target(seg_start);
@@ -9853,6 +9993,16 @@ static CmdSafetyLevel classify_pass(const char *command, CmdPlatform platform,
             }
         }
 
+        if (sends && seg_level < CMD_WRITE &&
+            sens_send_reaches(sends, seg_start, seg_len, piped_secret)) {
+            seg_level = CMD_WRITE;
+            if (worst == CMD_READ && reason_buf && reason_buf_size > 0)
+                snprintf(reason_buf, reason_buf_size, "sends a secret to another host");
+        }
+        /* An outer command may hand its input to this one: "sh -c 'nc h 1'
+         * < .env". */
+        line_sends |= sends;
+
         if (seg_level > worst) worst = seg_level;
         mask |= CMD_MASK_OF(seg_level) | wrapper_mask;
         /* No early-out on CRITICAL: every remaining segment still has
@@ -9867,6 +10017,7 @@ static CmdSafetyLevel classify_pass(const char *command, CmdPlatform platform,
 
     sens_cmd_rules = saved_cmd_rules;
     sens_caret_ruleset = saved_caret;
+    sens_sends = line_sends;
     seg_piped_in = outer_piped;
     if (mask_out) *mask_out = mask ? mask : CMD_MASK_OF(CMD_READ);
     return worst;
@@ -9985,21 +10136,12 @@ static CmdSafetyLevel classify_core(const char *command, CmdPlatform platform,
     return level;
 }
 
-CmdSafetyLevel cmd_classify_ex(const char *command, CmdPlatform platform,
-                                char *reason_buf, size_t reason_buf_size)
-{
-    return classify_core(command, platform, reason_buf, reason_buf_size, NULL);
-}
-
-CmdSafetyLevel cmd_classify(const char *command, CmdPlatform platform)
-{
-    return classify_core(command, platform, NULL, 0, NULL);
-}
-
-/* The mask entry points all come through here: it resets the sensitive-read
- * phrase, classifies, and rides CMD_MASK_SENSITIVE on top of the class bits
- * when any pass, at any depth, found a sensitive read. `why`, when non-NULL,
- * receives that phrase if it is still empty; `level_out` the worst class. */
+/* Every entry point comes through here: it resets the sensitive-read phrase,
+ * classifies, and, when any pass at any depth found a sensitive read, adds
+ * CMD_MASK_SENSITIVE and lifts READ to UNKNOWN in the level and the mask (the
+ * whole line's: which segment read the secret is not kept). `why`, when
+ * non-NULL, receives the phrase if it is still empty; `level_out` the worst
+ * class. */
 static unsigned classify_mask_top(const char *command, CmdPlatform platform,
                                   char *why, char *class_reason, size_t class_cap,
                                   CmdSafetyLevel *level_out)
@@ -10008,13 +10150,41 @@ static unsigned classify_mask_top(const char *command, CmdPlatform platform,
     sens_phrase[0] = '\0';
     sens_net_reset();
     CmdSafetyLevel level = classify_core(command, platform, class_reason, class_cap, &mask);
-    if (!sens_phrase[0]) (void)sens_net_phrase_build(sens_phrase, sizeof sens_phrase);
+    if (sens_net_any || sens_net_unread || sens_work_out) {
+        /* Name the share as well, or a card that asks under Auto-approve
+         * would not say why. */
+        size_t used = strlen(sens_phrase);
+        mask |= CMD_MASK_ASKS;
+        if (!used)
+            (void)sens_net_phrase_build(sens_phrase, sizeof sens_phrase);
+        else if (sens_net_any && used + sizeof "; " SENS_NET_PREFIX <= sizeof sens_phrase)
+            memcpy(sens_phrase + used, "; " SENS_NET_PREFIX, sizeof "; " SENS_NET_PREFIX);
+    }
     if (sens_phrase[0]) {
         mask |= CMD_MASK_SENSITIVE;
+        if (mask & CMD_MASK_OF(CMD_READ))
+            mask = (mask & ~CMD_MASK_OF(CMD_READ)) | CMD_MASK_OF(CMD_UNKNOWN);
+        if (level < CMD_UNKNOWN) {
+            level = CMD_UNKNOWN;
+            if (class_reason && class_cap > 0) snprintf(class_reason, class_cap, "%s", sens_phrase);
+        }
         if (why && !why[0]) snprintf(why, CMD_REASON_MAX, "%s", sens_phrase);
     }
     if (level_out) *level_out = level;
     return mask;
+}
+
+CmdSafetyLevel cmd_classify_ex(const char *command, CmdPlatform platform,
+                                char *reason_buf, size_t reason_buf_size)
+{
+    CmdSafetyLevel level;
+    (void)classify_mask_top(command, platform, NULL, reason_buf, reason_buf_size, &level);
+    return level;
+}
+
+CmdSafetyLevel cmd_classify(const char *command, CmdPlatform platform)
+{
+    return cmd_classify_ex(command, platform, NULL, 0);
 }
 
 unsigned cmd_classify_mask(const char *command, CmdPlatform platform)
@@ -10060,6 +10230,8 @@ unsigned cmd_classify_mask_session_ex(const char *command, CmdPlatform platform,
     if (session_needs_second_ruleset(platform, contradicted)) {
         mask |= classify_mask_top(command, CMD_PLATFORM_UNKNOWN, why, cls2, sizeof cls2, &lvl2);
         if (lvl2 > lvl) snprintf(cls, sizeof cls, "%s", cls2);
+        /* one ruleset may know the display, the other call it a read */
+        if (mask & CMD_MASK_SENSITIVE) mask &= ~CMD_MASK_OF(CMD_READ);
     }
     if (reason && reason_cap > 0)
         snprintf(reason, reason_cap, "%s", (mask & CMD_MASK_SENSITIVE) ? why : cls);
