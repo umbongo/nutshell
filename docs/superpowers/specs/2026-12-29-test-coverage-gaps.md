@@ -11,6 +11,10 @@ is in no test program, and no CI job builds or tests the Windows app. Ten of 20 
 went unnoticed by `make test`: six in the SSH transport, three in saving and recovering the
 config, one in the Windows password encryption. Three bugs were found (section 3).
 
+**Since then**, on the same branch: the three bugs are fixed, gaps 7 and 8 are closed, gap 1 is
+closed but for the sign-in on the connection thread and a real handshake, and gap 6 but for the
+stream thread. What is closed says so where it stands below; everything else is as it was measured.
+
 ## 1. What was measured, and how
 
 Run in copies made with `git archive HEAD`, with gcc 16.2 on Windows 11. From Git Bash,
@@ -40,12 +44,12 @@ Native, by folder, then every file under 90% of lines or 65% of branches:
 | `src/config` | 90.1% | 79.4% | 94.6% / 84.0% for `loader.c` |
 | `src/term` | 89.9% | 75.8% | 98% or more of `buffer.c` and `parser.c` |
 | `src/crypto` | 76.2% | 53.6% | |
-| `config/ssh_io.c` | **2.7%** | 1.8% | the SSH poll, write, resize and close |
+| `config/ssh_io.c` | **2.7%** | 1.8% | the SSH poll, write, resize and close. Now 100% / 79.2% |
 | `crypto/crypto_dpapi.c` | **10.9%** | 4.8% | tests use a stand-in; the Windows calls never run |
-| `term/ssh_channel.c` | **14.3%** | 21.4% | |
-| `term/ssh_session.c` | **32.6%** | 23.8% | receive callback, keepalive, all sign-in calls: 0 |
+| `term/ssh_channel.c` | **14.3%** | 21.4% | now 100% / 82.1% |
+| `term/ssh_session.c` | **32.6%** | 23.8% | receive callback, keepalive, all sign-in calls: 0. Now 92.7% / 70.1% |
 | `core/winhttp_open.c` | 41.7% | 50.0% | the rest runs in wintest |
-| `term/ssh_pty.c` | 48.3% | 36.4% | |
+| `term/ssh_pty.c` | 48.3% | 36.4% | now 100% / 77.3% |
 | `core/app_font.c` | 69.7% | 75.8% | |
 | `core/xmalloc.c` | 75.0% | 31.2% | the out-of-memory `abort()` |
 | `core/chat_activity.c` | 85.7% | 63.6% | |
@@ -80,7 +84,8 @@ Native, by folder, then every file under 90% of lines or 65% of branches:
 
 Bugs 1 and 2 were shown by calling the app's own functions from a scratch program. None was
 seen in the running app: the attempt to drive the real exe against a loopback listener did not
-start (Windows refused the launch) and was not repeated. None is fixed.
+start (Windows refused the launch) and was not repeated. All three are fixed since, and so is a
+fourth, found while gap 1 was closed.
 
 **Bug 1. A reconnected tab keeps the dead program's screen modes.** `on_status_click()`
 (`window.c:3498`) and `session_close_io()` reset the mouse, the title and the parser, but not the
@@ -95,6 +100,9 @@ For the user: a connection lost inside vim, less or htop comes back with no scro
 no cursor and output confined to part of the window, and the assistant told that a full-screen
 program is running. The menu item clears it. The reconnect check of 2026-12-05
 (`done/v1.3.11-mouse-reporting.md` 14) looked at mouse bytes only.
+
+**Closed** (`e6f16526`): reconnecting goes through `term_begin_connection()`; the `test_reconnect_*`
+and `test_disconnect_*` tests (`tests/test_term_reconnect.c`).
 
 **Bug 2. Escape sequences split between two reads leave rubbish in the session log.**
 `ansi_strip()` (`string_utils.c`) starts afresh on every call, and the three `log_chunk()`
@@ -119,6 +127,19 @@ keepalive that the same tick sends. With a two-minute gap the 90 s check says cl
 newer unanswered-input check, which allows for "sleep, a blocked UI thread", says wait. Not tried
 with a real sleep, where the network adapter may have dropped the connection anyway.
 
+**Closed** (`04d855b2`): after a gap in the polls the link gets a fresh 30 s chance
+(`src/core/link_watch.c`); the nine `test_link_watch_*` tests. Still not tried with a real sleep.
+
+**Bug 4. Closing a tab whose server is still there leaked libssh2's whole session**, its keys and
+buffers included. An interactive session does not block, and there `libssh2_session_free()` frees
+nothing and returns EAGAIN while an open channel waits for the server's own close, which cannot have
+come in the same instant; the result was ignored and the pointer dropped. Read in the source of
+libssh2 1.11.1 (`session_free()`, `_libssh2_channel_free()`) and shown with the scripted server, which
+follows that rule; not measured against a real server.
+
+**Closed** by ending the connection before the free (`ssh_session_free()`), so that libssh2 stops
+waiting: `test_ssh_close_live_tab_releases_the_session`.
+
 ## 4. The suite itself
 
 1. **No CI job compiles or runs the Windows app.** All jobs are Ubuntu. `make wintest`, the
@@ -126,20 +147,24 @@ with a real sleep, where the network adapter may have dropped the connection any
    the Windows build shows green. A Windows job that builds the exe and runs wintest is the
    cheapest large gain here (M). Whether the speech, clipboard and window tests pass on a
    hosted runner is not known.
+   **Done** (`995693de`): `.github/workflows/windows.yml`. No run of it had been seen when this was written.
 2. **`test_voice_tts_speed_sets_rate_wine` depends on the PC's load.** It needs real speech at 70%
    to take over 1.5 times as long as at 195% (`test_voice_tts_win.c:366`). It failed in the
    first of three runs (8,047 and 11,969 ms), with other builds running; the others gave 8,031
    and 14,359, and 2,453 and 6,281. The rate itself is asserted exactly beside it, so the timing
-   check could go (S).
+   check could go (S). **Done** (`400a1939`): it is gone.
 3. **Wintest's "1 skipped" is really 13.** Twelve `SKIP:` lines came from tests that count as passed,
    because this PC has a microphone, a speaker and a Windows voice. Eight are recording tests, which
-   run only on a machine with no microphone. They should count as skipped (S).
+   run only on a machine with no microphone. They should count as skipped (S). **Done** (`400a1939`).
 4. **`test_ssh_handshake_timeout_silent_server` cannot fail on Windows:** its body is inside
-   `#ifndef _WIN32`. It does run in CI.
+   `#ifndef _WIN32`. It does run in CI. What the user is told, and that the connection is given up,
+   is now checked on Windows too, with a scripted result: `test_ssh_connect_handshake_fails`.
 5. **`test_local_pty_records_fullscreen_modes` asserts nothing:** it prints a recording, or passes
-   without doing anything where `edit.exe` is missing.
+   without doing anything where `edit.exe` is missing. **Done** (`400a1939`): it asserts that the
+   alternate screen comes and goes, and is a skip without `edit.exe`.
 6. **A hang stops `make test` for good on a PC.** One hand-made fault (a worker freed early) spun
    for five minutes until it was stopped. CI jobs have time limits; the runner has none (S).
+   **Done** (`e5c04b98`): 300 s for each test, and the hung test is named.
 7. The four native skips: three need a captured Mistral reply that is not in the repository (also
    skipped in CI, already accepted in PR #120), and one is covered by wintest.
 
@@ -150,12 +175,12 @@ no flakiness.
 
 | Fault | Noticed by `make test` |
 | --- | --- |
-| "Nothing to read yet" on the socket treated as fatal | **no** |
-| The server closing the session is never reported | **no** |
-| SSH read errors ignored | **no** |
-| SSH error output (stderr) dropped | **no** |
-| Dead-channel flag not kept | **no** |
-| Window size refused once is never sent again | **no** |
+| "Nothing to read yet" on the socket treated as fatal | **no** (closed: `test_ssh_recv_callback_contract`; in the poll, `test_ssh_rx_nothing_yet_is_not_an_error`) |
+| The server closing the session is never reported | **no** (closed: `test_ssh_rx_end_is_reported`) |
+| SSH read errors ignored | **no** (closed: `test_ssh_rx_lost_connection_is_reported`) |
+| SSH error output (stderr) dropped | **no** (closed: `test_ssh_rx_stderr_is_shown`) |
+| Dead-channel flag not kept | **no** (closed: `test_ssh_tx_dead_channel_stays_dead`) |
+| Window size refused once is never sent again | **no** (closed: `test_ssh_resize_last_one_wins`, `test_ssh_resize_failed_is_still_owed`) |
 | Config write failure (disk full) ignored, old file replaced | **no** |
 | Config rename failure ignored | **no** |
 | Damaged config could not be backed up, treated as if it was | **no** |
@@ -171,6 +196,10 @@ no flakiness.
 | Connection worker freed early | yes, as a hang |
 | Reset Terminal Modes forgets bracketed paste | yes |
 
+Afterwards 58 faults, the six SSH ones among them, were put into the four transport files one at a time
+in a copy. Each fails at least one test of `tests/test_ssh_transport.c` or `tests/test_ssh_signin.c`,
+and every test there fails for at least one of them.
+
 ## 6. Gaps, ranked
 
 Sizes: S up to half a day, M one or two days, L more.
@@ -182,6 +211,15 @@ unconnected session, and the harness checks the happy path and a killed shell, b
 one), covering sign-in by password and key, output on both streams, a large paste, resize, normal
 exit, reset mid-output, and a server that goes silent. *Suite:* native, in CI. **L**; a first step
 that puts the libssh2 calls in `ssh_io_poll` behind a table, as `ssh_drain` already does, is **M**.
+
+**Closed** for these four files, without a table: the native runner is linked with ld's `--wrap`, which
+sends their libssh2 calls through a scripted server (`tests/fake_libssh2.c`) while a test asks for it
+and to the real library otherwise. 39 tests cover reading, writing, resize, closing, connecting and
+the sign-in calls, with no server and no waiting (written for Windows and Linux, run on Windows
+so far). Still in no test: the order
+in which the connection thread uses those calls (`conn_authenticate()` and the host key questions in
+`src/ui/window_connect.c`; the plan, the prompts and the known hosts file have tests of their own),
+what `window.c` does with the poll's answer, and a real handshake with real packets.
 
 **2. Losing the connection and reconnecting.** Bugs 1 and 3 live here. `window.c` 3498 and 6138 to
 6518. The harness reconnects a local shell only, after a clean exit, and has no case for a reset,
@@ -219,6 +257,10 @@ decision; the speech requests refuse to. *Test:* wintest, with the loopback serv
 already in `tests/http_loopback_win.c`: whole reply, cut-off reply, HTTP error, stop mid-reply, redirect.
 **S** for the request, **M** with the stream thread.
 
+**The request is closed** (`32e0e60b`, `193290ed`) by the `test_ai_http_chat_*` tests in wintest
+(`tests/test_ai_http_chat_win.c`): no request that carries a key follows a redirect any more. The
+stream thread, `ai_chat_stream.c`, is still in no test.
+
 **7. Windows password encryption.** Saved passwords and API keys that cannot be read back.
 `crypto_dpapi.c`: tests use a stand-in. *Test:* native on Windows or wintest: round trip, damaged
 blob, buffer too small. **S**
@@ -229,7 +271,8 @@ blob, buffer too small. **S**
 three `log_chunk()` copies, so logging stops without a word. *Test:* native, one shared helper fed
 every split point of a sample, and a failing file. **S**
 
-**Closed** by `test_session_log_split_at_every_byte` and `test_session_log_write_failure_is_reported_once`; the user is still not told.
+**Closed** by `test_session_log_split_at_every_byte` and `test_session_log_write_failure_is_reported_once`.
+The user is told once per log (`9bb84912`): `test_session_log_notice_due_once_per_log`.
 
 **9. A telnet link that dies silently.** The tab stays "connected" for ever: `telnet_io.c` sets no
 TCP keepalive and has no silence limit, so only typing reveals it. *Test:* wintest can show that
@@ -263,4 +306,5 @@ connect, and host-key prompts and sign-in kinds on the real exe (harness batch B
 ## 8. Suggested order
 
 The Windows CI job (section 4, item 1); then the small ones that each guard data or a bug found
-here: gaps 2 (first two tests), 5, 7 and 8; then 4 and 6; then the two large ones, 1 and 3.
+here: gaps 2 (first two tests), 5, 7 and 8; then 4 and 6; then the two large ones, 1 and 3. Of these,
+5, 4, the stream thread of 6, and 3 are left.
