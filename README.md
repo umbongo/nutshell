@@ -250,7 +250,7 @@ There is no on/off switch here. Start or stop logging for one tab with **File > 
 #### AI assistant > Provider
 - **Enable AI assistant** — the first box on the page. Off on a new install; on when an API key was already saved in the config when this version first loaded it. While it is off nothing of the assistant is loaded: there is no panel, no View > AI Assist or Undock AI Assist and no File > Save AI Chat..., no **AI** button in the tab strip, **Ctrl+Shift+Space** goes to the terminal, the Keyboard Shortcuts sheet leaves out the AI Assist panel section, and no request is made to any provider. The other AI settings are disabled and kept as they are, and Refresh makes no request until the switch has been saved on. Turning it off while a reply is running asks first, then stops the reply and discards every open conversation (files you saved are untouched)
 - **Provider** — Anthropic (default), OpenAI, Gemini, Moonshot, DeepSeek, or Custom
-- **API key** — encrypted at rest with Windows DPAPI, per Windows user (same protection as saved passwords)
+- **API key** — encrypted at rest with Windows DPAPI, per Windows user (same protection as saved passwords). Nutshell never follows a redirect on a request that carries the key: a provider that answers with one gives an error asking you to check the server address
 - **Model** — type one, or press the refresh button to fetch the provider's model list. Left empty, each provider uses its own default model; the Custom provider has none (left empty it sends `deepseek-chat`), so type the name your server expects
 - **Base URL** — shown only for the Custom provider, for self-hosted or alternative endpoints
 - **Commands as tool calls** — Automatic (default), On or Off: how the assistant runs terminal commands, through its `run_command` tool or through `[EXEC]` markers. Automatic is On for Anthropic, OpenAI and Moonshot and Off for DeepSeek, Gemini and Custom; see [Commands as Tool Calls](#commands-as-tool-calls)
@@ -941,6 +941,10 @@ Always clean before building to ensure a full rebuild.
 | `make clean` | Remove all build artefacts |
 
 (On Windows substitute `mingw32-make` for `make`.)
+
+Each test has a time limit (300 s, four times that under the sanitizers): one that hangs ends the run with a non-zero exit and its name. `NUTSHELL_TEST_TIMEOUT_S` sets another limit, `0` none (for a debugger).
+
+Every pull request that changes code also builds the app on a hosted Windows runner, checks that the exe imports only system DLLs and runs `wintest` and `test` there (`.github/workflows/windows.yml`; not a required check).
 
 ### Memory Audit (Windows)
 

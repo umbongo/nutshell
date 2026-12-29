@@ -74,6 +74,7 @@ Write tests before implementation code. Include corner cases, positive and negat
 
 - Test framework: custom `test_framework.h` with `TEST_BEGIN()`/`TEST_END()`, `ASSERT_EQ`, `ASSERT_STR_EQ`, `ASSERT_TRUE`, `ASSERT_NULL`, `ASSERT_NOT_NULL`.
 - All test functions are declared and called in `tests/runner.c`.
+- Each test has a time limit (`tests/test_watchdog.h`, 300 s, more under the sanitizers): a hang ends the run and names the test. `NUTSHELL_TEST_TIMEOUT_S=0` switches it off for a debugger. A test that cannot run where it is uses `TEST_SKIP()` or `TEST_SKIP_PART()`, never a bare "SKIP" line that counts as passed.
 - Tests run natively on the build host (Linux or Windows) — Win32 UI code is excluded; Win32-only tests (`test_icons.c`, `win_runner.c`) belong to `make wintest`.
 - Tests that write files must build paths from `TEST_TMP_DIR` (in `test_framework.h`), never a literal `/tmp/` — that path does not exist for a MinGW binary.
 - Windows threads default to a 1 MB stack (Linux: 8 MB). The Makefile links the Windows test runner with 16 MB; keep very large structs off the stack in product code anyway.
@@ -404,7 +405,10 @@ quoting what I said, without a test session; a check an automated test proves
 exactly is closed as not needed, naming the test.
 
 `Sanitizers`, `Lint` and `Fuzz` (`.github/workflows/quality.yml`) are
-deterministic, expected green before a merge and not in the ruleset; the
+deterministic, expected green before a merge and not in the ruleset. So is, as
+an extra that is not counted in the seven above, `Windows build and wintest`
+(`.github/workflows/windows.yml`: the release build, system DLL imports only,
+`wintest` and `test` on a hosted Windows runner). The
 weekly `Fuzz (scheduled)` run (`fuzz-weekly.yml`) is not a pull-request check,
 and whoever sees it red opens an issue naming the target and fault class,
 never the crashing input.
