@@ -1,0 +1,124 @@
+name: Windows
+
+# Builds the Windows app from the committed sources and runs both suites on a
+# hosted Windows runner:
+#   "Windows build and wintest" -- mingw32-make with the release flags, a check
+#       that the exe imports only system DLLs, the release target (WAV-seam check
+#       and UPX), `make wintest` (the Win32-only tests) and `make test`.
+# The checks in checks.yml and quality.yml are all Ubuntu, so without this a
+# pull request that breaks the Windows build shows green.
+#
+# It is NOT a required check: it is not in the main ruleset. Making it one is a
+# repository setting (tests/integration/Protect-Main.ps1) for the maintainer.
+#
+# Nothing is committed or uploaded, and no secret is used: `release` rewrites
+# build/win/nutshell.exe in the runner's own checkout, which is thrown away.
+# The toolchain is whatever MSYS2 has today (as on the maintainer's box), not
+# pinned versions.
+#
+# A hosted runner has no sound devices and may lack other things a desktop has;
+# a test that cannot run there counts itself as skipped (see "Skipped:").
+
+on:
+  pull_request:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  # Drop superseded runs; the job holds no machine state.
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  windows:
+    name: Windows build and wintest
+    runs-on: windows-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Decide whether the job has work to do
+        id: scope
+        shell: bash
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+        run: |
+          # The same decision as checks.yml's "Native tests": nothing to run
+          # unless the pull request touches src/, tests/, build-support/, the
+          # Makefile, nutshell.rc, README.md or this workflow. The checkout is
+          # shallow, so fetch the base commit; comparing two trees needs no
+          # history.
+          git fetch --no-tags --depth=1 origin "$BASE_SHA"
+          changed=$(git diff --name-only "$BASE_SHA" HEAD)
+          printf 'changed against %s:\n' "$BASE_SHA"
+          printf '%s\n' "$changed" | sed 's/^/  /'
+          if printf '%s\n' "$changed" | grep -qE '^(src/|tests/|build-support/|Makefile$|nutshell\.rc$|README\.md$|\.github/workflows/windows\.yml$)'; then
+            echo "code=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "code=false" >> "$GITHUB_OUTPUT"
+            echo "no code changed: skipping the Windows build"
+          fi
+
+      - name: Set up MSYS2 (MINGW64)
+        if: steps.scope.outputs.code == 'true'
+        uses: msys2/setup-msys2@44f5200f40cc9c28b5d3fdc83540783f92d61f5e # v2.35.0
+        with:
+          msystem: MINGW64
+          update: false
+          install: >-
+            mingw-w64-x86_64-gcc
+            mingw-w64-x86_64-make
+            mingw-w64-x86_64-libssh2
+            mingw-w64-x86_64-openssl
+            mingw-w64-x86_64-zlib
+            mingw-w64-x86_64-upx
+
+      - name: Build the exe with the release flags
+        if: steps.scope.outputs.code == 'true'
+        shell: msys2 {0}
+        # mingw32-make, never the MSYS make (CLAUDE.md). `clean` removes the
+        # committed exe first, so what is checked below was built here.
+        run: |
+          mingw32-make clean
+          mingw32-make -j"$(nproc)" all
+
+      - name: Check the exe imports only system DLLs
+        if: steps.scope.outputs.code == 'true'
+        shell: msys2 {0}
+        # Before UPX packs it, while the import table is the app's own. The list
+        # is what the exe imports today, all of them part of Windows: a DLL from
+        # MSYS2, or any new static import, fails here (CLAUDE.md, "Optional
+        # features": those are delay-loaded or loaded at run time).
+        run: |
+          allowed='(advapi32|bcrypt|comctl32|comdlg32|gdi32|gdiplus|kernel32|msvcrt|ole32|shell32|shlwapi|user32|ws2_32)\.dll'
+          imports=$(objdump -p build/win/nutshell.exe | sed -n 's/^[[:space:]]*DLL Name: //p' | tr 'A-Z' 'a-z' | sort -u)
+          [ -n "$imports" ] || { echo "FAIL: no imports read from the exe"; exit 1; }
+          printf 'imports:\n%s\n' "$imports"
+          bad=$(printf '%s\n' "$imports" | grep -vxE "$allowed" || true)
+          [ -z "$bad" ] || { printf 'FAIL: not on the list of system DLLs:\n%s\n' "$bad"; exit 1; }
+
+      - name: Run the release target (seam check, UPX)
+        if: steps.scope.outputs.code == 'true'
+        shell: msys2 {0}
+        run: mingw32-make release
+
+      - name: Run the Win32 tests (wintest)
+        if: steps.scope.outputs.code == 'true'
+        shell: msys2 {0}
+        run: mingw32-make wintest
+
+      - name: Confirm the native build will find libssh2
+        if: steps.scope.outputs.code == 'true'
+        shell: msys2 {0}
+        # The Makefile's own probe: without it the suite silently builds
+        # against tests/stubs/libssh2.h.
+        run: |
+          mkdir -p build
+          echo 'int main(void){return 0;}' | gcc -xc - -lssh2 -lssl -lcrypto -o build/libssh2-probe.exe
+
+      - name: Run the native suite
+        if: steps.scope.outputs.code == 'true'
+        shell: msys2 {0}
+        run: mingw32-make -j"$(nproc)" test

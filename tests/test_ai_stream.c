@@ -893,3 +893,44 @@ int test_ai_stream_settings_done_clear(void)
     }
     TEST_END();
 }
+
+int test_ai_http_error_text_reads_the_message(void)
+{
+    TEST_BEGIN();
+    char out[1024];
+    ai_http_error_text("{\"error\":{\"message\":\"No such model\",\"type\":\"x\"}}",
+                       out, sizeof(out));
+    ASSERT_STR_EQ(out, "No such model");
+    ai_http_error_text("{\"type\":\"error\",\"error\":{\"type\":\"overloaded_error\","
+                       "\"message\":\"Overloaded\"}}", out, sizeof(out));
+    ASSERT_STR_EQ(out, "Overloaded");
+    ai_http_error_text("[{\"error\":{\"code\":400,\"message\":\"Bad request\"}}]",
+                       out, sizeof(out));
+    ASSERT_STR_EQ(out, "Bad request");
+    ai_http_error_text("{\"object\":\"error\",\"message\":\"Too long\"}",
+                       out, sizeof(out));
+    ASSERT_STR_EQ(out, "Too long");
+    ai_http_error_text("{\"error\":\"invalid key\"}", out, sizeof(out));
+    ASSERT_STR_EQ(out, "invalid key");
+    TEST_END();
+}
+
+int test_ai_http_error_text_keeps_and_cleans_the_rest(void)
+{
+    TEST_BEGIN();
+    char out[16];
+    ai_http_error_text("<html>\r\n\x1b[31mBad\xE2\x80\xAE</html>", out, sizeof(out));
+    ASSERT_STR_EQ(out, "<html>  [31mBad");           /* no ESC, no bidi override */
+    ai_http_error_text("{\"error\":{\"message\":\"cut off mi", out, sizeof(out));
+    ASSERT_STR_EQ(out, "{\"error\":{\"mess");          /* not JSON: as it came */
+    ai_http_error_text("{\"detail\":1}", out, sizeof(out));
+    ASSERT_STR_EQ(out, "{\"detail\":1}");
+    ai_http_error_text("{\"error\":{\"message\":\"a\\u0007b\\nc\"}}", out, sizeof(out));
+    ASSERT_STR_EQ(out, "ab c");
+    ai_http_error_text("aaaaaaaaaaaaaa\xE2\x82\xAC", out, sizeof(out));
+    ASSERT_STR_EQ(out, "aaaaaaaaaaaaaa");            /* never half a character */
+    ai_http_error_text(NULL, out, sizeof(out));
+    ASSERT_STR_EQ(out, "");
+    ai_http_error_text("x", NULL, 0);
+    TEST_END();
+}

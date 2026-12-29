@@ -242,7 +242,7 @@ int test_telnet_io_win_queued_reports_a_stalled_peer(void)
             q = io.queued(io.ctx, GetTickCount(), &stalled);
         }
         if (q == 0) {
-            printf("  [skip] the socket buffers took everything; no backed-up queue\n");
+            TEST_SKIP_PART("the socket buffers took everything; no backed-up queue");
         } else {
             Sleep(250);
             q = io.queued(io.ctx, GetTickCount(), &stalled);

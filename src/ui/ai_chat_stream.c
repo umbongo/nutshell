@@ -551,7 +551,7 @@ unsigned __stdcall ai_chat_stream_thread_proc(void *raw_arg)
             ai_tools_stream_reset(tool_stream_ptr);
 
         int status = 0;
-        char errbuf[256] = "";
+        char errbuf[AI_HTTP_ERR_TEXT_CAP] = "";
         last_sent_estimate = ai_context_estimate_tokens_ex(
             &s->conv, ai_conv_has_snapshot(&s->conv) ? s->conv.snapshot_len : 0);
         int rc = ai_http_post_stream(url, req_headers, s->body, s->body_len,
@@ -599,9 +599,13 @@ unsigned __stdcall ai_chat_stream_thread_proc(void *raw_arg)
                 /* A broken body says why itself; a clean close does not. */
                 snprintf(msg, sizeof(msg), "%s",
                          errbuf[0] ? errbuf : "connection lost during reply");
-            else if (errbuf[0])
-                snprintf(msg, sizeof(msg), "HTTP %d: %s", status, errbuf);
-            else
+            else if (errbuf[0]) {
+                /* The provider's message out of its JSON; the hint below reads the
+                 * whole body. */
+                char said[1000];
+                ai_http_error_text(errbuf, said, sizeof(said));
+                snprintf(msg, sizeof(msg), "HTTP %d: %s", status, said);
+            } else
                 snprintf(msg, sizeof(msg), "HTTP %d: streaming request failed", status);
             stream_failed = 1;
             DLOG(DLOG_AI, DLOG_WARN, 0, "stream.error",

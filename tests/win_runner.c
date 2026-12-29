@@ -8,10 +8,12 @@
 #include <windows.h>
 #include <commctrl.h>
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 #include "admin_pty.h"
 #include "admin_shell.h"
 #include "test_framework.h"
+#include "test_watchdog.h"
 
 int _tf_failed = 0;
 int _tf_run    = 0;
@@ -121,6 +123,20 @@ int test_ns_check_win_check_state_round_trips(void);
 int test_ns_check_win_click_toggles_and_paints(void);
 int test_ns_check_win_null_and_destroy_are_safe(void);
 int test_ns_check_win_switch_keys(void);
+
+/* test_ai_http_chat_win.c */
+int test_ai_http_chat_stream_never_follows_a_redirect(void);
+int test_ai_http_post_never_follows_a_redirect(void);
+int test_ai_http_post_ct_never_follows_a_redirect(void);
+int test_ai_http_chat_refused_redirect_policy_sends_nothing(void);
+int test_ai_http_chat_stream_whole_reply_in_chunks(void);
+int test_ai_http_chat_stream_cut_off_reply(void);
+int test_ai_http_chat_stream_http_error_with_body(void);
+int test_ai_http_chat_stream_stop_mid_reply(void);
+int test_ai_http_chat_stream_slow_server(void);
+int test_ai_http_chat_error_body_fills_the_buffer(void);
+int test_ai_http_chat_error_body_cut_on_a_character(void);
+int test_ai_http_chat_long_tools_400_gives_the_hint(void);
 
 /* test_admin_pty_win.c */
 int test_admin_pty_win_runs_a_shell(void);
@@ -581,20 +597,29 @@ static int run_pty_cases(void)
     return failed;
 }
 
+/* Adds the child's skips to this run's, from its summary line. */
+static void count_pty_skips(const char *report)
+{
+    const char *p = strstr(report, "[pty child] Tests Run:");
+    if (p) p = strstr(p, "Skipped: ");
+    if (p) _tf_skipped += atoi(p + 9);
+}
+
 /* Spawn ourselves with a console of our own; print what the child said.
- * Returns the child's failure count, or -1 when it could not be run (the
- * caller then says so rather than failing the harness). */
+ * Returns the child's failure count, or -1 when it could not be started (the
+ * caller then says so rather than failing the harness). A child that does not
+ * finish, or that its watchdog ended, is a failure. */
 static int spawn_pty_child(void)
 {
     char self[MAX_PATH];
     if (GetModuleFileNameA(NULL, self, (DWORD)sizeof(self)) == 0u) return -1;
 
-    static const char OUT_NAME[] = "nutshell_wintest_pty.txt";
     char out_path[MAX_PATH * 2];
     char tmp_dir[MAX_PATH];
     DWORD n = GetTempPathA((DWORD)sizeof(tmp_dir), tmp_dir);
     if (n == 0u || n >= sizeof(tmp_dir)) return -1;
-    (void)snprintf(out_path, sizeof(out_path), "%s%s", tmp_dir, OUT_NAME);
+    (void)snprintf(out_path, sizeof(out_path), "%snutshell_wintest_pty_%lu.txt", tmp_dir,
+                   (unsigned long)GetCurrentProcessId());
     DeleteFileA(out_path);
 
     char cmdline[MAX_PATH * 4];
@@ -624,17 +649,24 @@ static int spawn_pty_child(void)
     if (!f) {
         printf("[pty] could not read the child's report at %s\n", out_path);
     } else {
-        char buf[4096];
-        size_t got;
+        static char buf[262144];
+        size_t got = fread(buf, 1u, sizeof(buf) - 1u, f);
+        buf[got] = '\0';
+        fputs(buf, stdout);
+        count_pty_skips(buf);
         while ((got = fread(buf, 1u, sizeof(buf) - 1u, f)) > 0u) {
             buf[got] = '\0';
             fputs(buf, stdout);
+            count_pty_skips(buf);
         }
         fclose(f);
         DeleteFileA(out_path);
     }
-    if (wait_rc != WAIT_OBJECT_0) return -1;
-    return (int)code;
+    if (wait_rc != WAIT_OBJECT_0) {
+        printf("[FAIL] ConPTY cases -- the child did not finish within 300 s\n");
+        return 1;
+    }
+    return code == TF_WATCH_EXIT ? 1 : (int)code;
 }
 
 /* The ns_tip tests need comctl32 v6 (TTM_GETTEXT's buffer size, the V3
@@ -703,13 +735,18 @@ int main(int argc, char **argv)
         }
         nspty_report = fopen(argv[2], "w");
         if (!nspty_report) return 99;
+        tf_watch_set_report(nspty_report);
         int child_failed = run_pty_cases();
-        fprintf(nspty_report, "\n[pty child] Tests Run: %d, Failed: %d\n",
-                _tf_run, _tf_failed);
+        tf_watch_print_slowest(nspty_report);
+        tf_watch_stop();
+        fprintf(nspty_report, "\n[pty child] Tests Run: %d, Failed: %d, Skipped: %d\n",
+                _tf_run, _tf_failed, _tf_skipped);
         fclose(nspty_report);
         return child_failed;
     }
 
+    /* Unbuffered, so that a run the watchdog ends shows the last [RUN ] line. */
+    setvbuf(stdout, NULL, _IONBF, 0);
     int failed = 0;
     failed += test_icons_all_render_non_empty();
     failed += test_icons_render_at_multiple_sizes();
@@ -1084,6 +1121,18 @@ int main(int argc, char **argv)
     failed += test_voice_live_short_utterance_not_committed();
     failed += test_voice_live_exit_wakes_ui();
     failed += test_ai_http_post_ct_rejects_bad_content_type();
+    failed += test_ai_http_chat_stream_never_follows_a_redirect();
+    failed += test_ai_http_post_never_follows_a_redirect();
+    failed += test_ai_http_post_ct_never_follows_a_redirect();
+    failed += test_ai_http_chat_refused_redirect_policy_sends_nothing();
+    failed += test_ai_http_chat_stream_whole_reply_in_chunks();
+    failed += test_ai_http_chat_stream_cut_off_reply();
+    failed += test_ai_http_chat_stream_http_error_with_body();
+    failed += test_ai_http_chat_stream_stop_mid_reply();
+    failed += test_ai_http_chat_stream_slow_server();
+    failed += test_ai_http_chat_error_body_fills_the_buffer();
+    failed += test_ai_http_chat_error_body_cut_on_a_character();
+    failed += test_ai_http_chat_long_tools_400_gives_the_hint();
     failed += test_thread_join_all_finish();
     failed += test_thread_join_is_bounded();
     failed += test_thread_join_full_list_closes_handle();
@@ -1113,6 +1162,7 @@ int main(int argc, char **argv)
     failed += test_renderer_no_linked_glyph_slice_win();
     failed += test_renderer_mark_over_whole_pair_win();
 
+    tf_watch_stop();   /* the child has its own, and this side its 300 s wait */
     printf("\n[pty] re-executing with a console of our own "
            "(see win_runner.c for why)\n");
     int pty_failed = spawn_pty_child();
@@ -1126,7 +1176,9 @@ int main(int argc, char **argv)
         _tf_failed += pty_failed;
     }
 
-    printf("\nTests Run: %d, Failed: %d, Skipped: %d\n", _tf_run, _tf_failed, _tf_skipped);
+    printf("\n");
+    tf_watch_print_slowest(stdout);
+    printf("Tests Run: %d, Failed: %d, Skipped: %d\n", _tf_run, _tf_failed, _tf_skipped);
     return failed ? 1 : 0;
 }
 

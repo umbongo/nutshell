@@ -155,6 +155,7 @@ int test_local_pty_echo_through_cmd(void)
         /* No ConPTY on this host (Windows older than 10 1809): the feature
          * is unavailable, not broken. Say so and pass. */
         RPT("  [skip] local_pty_open failed: %s\n", err);
+        _tf_skipped++;
         ASSERT_TRUE(err[0] != '\0');
         TEST_END();
     }
@@ -209,6 +210,7 @@ int test_local_pty_close_with_sleeping_grandchild(void)
     LocalPty *pty = local_pty_open(&spec, 80, 24, err, sizeof(err));
     if (!pty) {
         RPT("  [skip] local_pty_open failed: %s\n", err);
+        _tf_skipped++;
         ASSERT_TRUE(err[0] != '\0');
         TEST_END();
     }
@@ -253,6 +255,7 @@ int test_local_pty_records_opening_bytes(void)
     LocalPty *pty = local_pty_open(&spec, 80, 24, err, sizeof(err));
     if (!pty) {
         RPT("  [skip] local_pty_open failed: %s\n", err);
+        _tf_skipped++;
         ASSERT_TRUE(err[0] != '\0');
         TEST_END();
     }
@@ -427,6 +430,7 @@ int test_local_pty_records_key_mapping(void)
     LocalPty *pty = local_pty_open(&spec, 100, 60, err, sizeof(err));
     if (!pty) {
         RPT("  [skip] local_pty_open failed: %s\n", err);
+        _tf_skipped++;
         ASSERT_TRUE(err[0] != '\0');
         TEST_END();
     }
@@ -485,8 +489,33 @@ int test_local_pty_records_key_mapping(void)
 /* Run a full-screen console program under the pseudo-console and record
  * whether Nutshell's emulator is told about the alternate screen (?1049h)
  * and application cursor keys (?1h) -- whether ConPTY forwards them. */
+/* The recorder's folder, under the shared temp folder: one to a run. */
+static void temp_log_dir(char *out, size_t cap, const char *tmp_dir)
+{
+    (void)snprintf(out, cap, "%.200snutshell_wintest_logs_%lu", tmp_dir,
+                   (unsigned long)GetCurrentProcessId());
+}
+
+/* Empties and removes it once the recorder is shut down. */
+static void temp_log_dir_remove(const char *tmp_dir)
+{
+    char dir[MAX_PATH * 2], pattern[MAX_PATH * 2 + 4], file[MAX_PATH * 3];
+    temp_log_dir(dir, sizeof(dir), tmp_dir);
+    (void)snprintf(pattern, sizeof(pattern), "%s\\*", dir);
+    WIN32_FIND_DATAA fd;
+    HANDLE h = FindFirstFileA(pattern, &fd);
+    if (h == INVALID_HANDLE_VALUE) return;
+    do {
+        (void)snprintf(file, sizeof(file), "%s\\%s", dir, fd.cFileName);
+        if (!(fd.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY)) (void)DeleteFileA(file);
+    } while (FindNextFileA(h, &fd));
+    FindClose(h);
+    (void)RemoveDirectoryA(dir);
+}
+
 static void record_fullscreen(const char *label, const char *command,
-                              const char *quit_bytes, size_t quit_len)
+                              const char *quit_bytes, size_t quit_len,
+                              bool *alt_while, bool *alt_done)
 {
     LocalShellSpec spec;
     spec_for(&spec, command);
@@ -522,22 +551,26 @@ static void record_fullscreen(const char *label, const char *command,
         cfg.include_content = 1;
         cfg.recorder = 1;
         cfg.recorder_level = DLOG_LVL_TRACE;
-        (void)snprintf(cfg.dir, sizeof(cfg.dir), "%.200snutshell_wintest_logs", tmp_dir);
+        temp_log_dir(cfg.dir, sizeof(cfg.dir), tmp_dir);
         dlog_apply(&cfg);
     }
 
-    drain(pty, term, 2500);
+    for (int i = 0; i < 100 && !term->alt_screen_active; i++) drain(pty, term, 100);
+    drain(pty, term, 1500);
     bool alt_on = term->alt_screen_active;
     bool app_on = term->app_cursor_keys;
 
     (void)local_pty_write(pty, quit_bytes, quit_len);
     drain(pty, term, 1000);
     bool alt_after = term->alt_screen_active;
+    *alt_while = alt_on;
+    *alt_done = alt_after;
 
     static char raw[262144];
     size_t got = dlog_recorder_copy(raw, sizeof(raw) - 1u);
     raw[got] = '\0';
     dlog_shutdown();
+    temp_log_dir_remove(tmp_dir);
 
     RPT("  [%s] while running: alt_screen_active=%s app_cursor_keys=%s; "
         "after quit: alt_screen_active=%s\n", label,
@@ -568,15 +601,17 @@ int test_local_pty_records_fullscreen_modes(void)
     char cmd[MAX_PATH * 3];
     char sysdir[MAX_PATH], edit[MAX_PATH * 2];
     UINT sn = GetSystemDirectoryA(sysdir, (UINT)sizeof(sysdir));
-    if (sn > 0u && sn < sizeof(sysdir)) {
-        (void)snprintf(edit, sizeof(edit), "%s\\edit.exe", sysdir);
-        if (file_exists(edit)) {
-            (void)snprintf(cmd, sizeof(cmd), "\"%s\"", edit);
-            record_fullscreen("edit.exe", cmd, "\x11", 1);   /* Ctrl+Q quits */
-        } else {
-            RPT("  [skip] edit.exe: no %s\n", edit);
-        }
+    ASSERT_TRUE(sn > 0u && sn < sizeof(sysdir));
+    (void)snprintf(edit, sizeof(edit), "%s\\edit.exe", sysdir);
+    if (!file_exists(edit)) {
+        RPT("  [skip] edit.exe: no %s\n", edit);
+        TEST_SKIP("this Windows has no edit.exe to run full screen");
     }
+    (void)snprintf(cmd, sizeof(cmd), "\"%s\"", edit);
+    bool alt_on = false, alt_after = true;
+    record_fullscreen("edit.exe", cmd, "\x11", 1, &alt_on, &alt_after);   /* Ctrl+Q quits */
+    ASSERT_TRUE(alt_on);       /* ConPTY passes the alternate screen on to our terminal */
+    ASSERT_FALSE(alt_after);   /* and takes it back when the program quits */
     TEST_END();
 }
 
@@ -679,7 +714,7 @@ int test_local_pty_records_mouse_modes(void)
         cfg.include_content = 1;
         cfg.recorder = 1;
         cfg.recorder_level = DLOG_LVL_TRACE;
-        (void)snprintf(cfg.dir, sizeof(cfg.dir), "%.200snutshell_wintest_logs", tmp_dir);
+        temp_log_dir(cfg.dir, sizeof(cfg.dir), tmp_dir);
         dlog_apply(&cfg);
     }
 
@@ -692,6 +727,7 @@ int test_local_pty_records_mouse_modes(void)
     size_t got = dlog_recorder_copy(raw, sizeof(raw) - 1u);
     raw[got] = '\0';
     dlog_shutdown();
+    temp_log_dir_remove(tmp_dir);
 
     /* Scan every "\e[?<params>h" (the recorder shows ESC as \e), split the
      * parameters on ';', so a combined request such as ?1003;1006h counts. */
@@ -745,6 +781,7 @@ int test_local_pty_powershell_settles_after_command_error(void)
     LocalPty *pty = local_pty_open(&spec, 100, 30, err, sizeof(err));
     if (!pty) {
         RPT("  [skip] local_pty_open failed: %s\n", err);
+        _tf_skipped++;
         ASSERT_TRUE(err[0] != '\0');
         TEST_END();
     }
@@ -781,6 +818,7 @@ int test_local_pty_powershell_settles_after_command_error(void)
         term_free(term);
         RPT("  [skip] initial PowerShell prompt never settled -- nothing "
             "to regress-test here\n");
+        _tf_skipped++;
         TEST_END();
     }
 
@@ -869,6 +907,7 @@ int test_local_pty_ctrl_c_works_when_inherited_ignored(void)
     (void)SetConsoleCtrlHandler(NULL, FALSE);
     if (!pty) {
         RPT("  [skip] local_pty_open failed: %s\n", err);
+        _tf_skipped++;
         ASSERT_TRUE(err[0] != '\0');
         TEST_END();
     }
@@ -950,8 +989,8 @@ int test_local_pty_open_ex_passes_pcon_flags(void)
         TEST_END();
     }
     char tap_path[MAX_PATH * 2];
-    (void)snprintf(tap_path, sizeof(tap_path), "%snsprobe_tap_check.bin",
-                   tmp_dir);
+    (void)snprintf(tap_path, sizeof(tap_path), "%snsprobe_tap_check_%lu.bin",
+                   tmp_dir, (unsigned long)GetCurrentProcessId());
 
     static const unsigned long FLAGS[2] = { 0ul, PSEUDOCONSOLE_RESIZE_QUIRK };
     for (int f = 0; f < 2; f++) {
@@ -964,6 +1003,7 @@ int test_local_pty_open_ex_passes_pcon_flags(void)
         if (!pty) {
             RPT("  [skip] flags 0x%lx: local_pty_open_ex failed: %s\n",
                 FLAGS[f], err);
+            _tf_skipped++;
             int has_reason = (err[0] != '\0');
             if (!has_reason)
                 RPT("  flags 0x%lx: the open failed with no reason\n", FLAGS[f]);
@@ -1268,8 +1308,8 @@ int test_local_pty_console_probe_dumps(void)
     ASSERT_TRUE(tmp_ok);
     if (!tmp_ok) TEST_END();
     char dump_path[MAX_PATH * 2];
-    (void)snprintf(dump_path, sizeof(dump_path), "%snsprobe_smoke.txt",
-                   tmp_dir);
+    (void)snprintf(dump_path, sizeof(dump_path), "%snsprobe_smoke_%lu.txt",
+                   tmp_dir, (unsigned long)GetCurrentProcessId());
     (void)DeleteFileA(dump_path);
 
     char cmd[MAX_PATH * 6];
@@ -1282,6 +1322,7 @@ int test_local_pty_console_probe_dumps(void)
                                       0ul, err, sizeof(err));
     if (!pty) {
         RPT("  [skip] local_pty_open_ex failed: %s\n", err);
+        _tf_skipped++;
         ASSERT_TRUE(err[0] != '\0');
         TEST_END();
     }
@@ -1466,6 +1507,7 @@ static int probe_scenario(const CpxScenario *s, unsigned long flags,
                                       flags, err, sizeof(err));
     if (!pty) {
         RPT("  [%s] [skip] local_pty_open_ex failed: %s\n", who, err);
+        _tf_skipped++;
         ASSERT_TRUE(err[0] != '\0');
         return _tf_local_fail;
     }

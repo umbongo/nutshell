@@ -254,7 +254,7 @@ int test_voice_ws_shutdown_wakes_receiver(void)
             voice_ws_abort(ws);
             w = WaitForSingleObject(t, 3000);
             if (w != WAIT_OBJECT_0) {
-                printf("  SKIP: wine does not wake a blocked WebSocket receive\n");
+                TEST_SKIP_PART("wine does not wake a blocked WebSocket receive");
                 /* Stopping the fixture closes the server side, which ends the receive. */
                 ws_loop_stop(l);
                 l = NULL;

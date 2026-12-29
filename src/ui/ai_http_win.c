@@ -9,10 +9,6 @@
 #include <windows.h>
 #include <winhttp.h>
 
-/* The most of a failed (300 or more) reply's body read before the request is closed; the
- * status, not the body, decides the failure. */
-#define AI_HTTP_ERR_BODY_MAX (64u * 1024u)
-
 /* Parse a URL to extract host, path, port, and whether it's HTTPS. */
 static int parse_url(const char *url, wchar_t *host, size_t host_sz,
                      wchar_t *path, size_t path_sz,
@@ -135,6 +131,17 @@ void ai_http_test_fail_redirect_policy(int on)
     InterlockedExchange(&g_fail_redirect_policy, on ? 1 : 0);
 }
 
+/* Every request here carries a key (an Authorization or x-api-key header), and WinHTTP's own
+ * redirect policy re-sends those headers to wherever a 3xx points, another host included.
+ * Every request refuses redirects. 0 when WinHTTP will not set that: the caller then fails
+ * closed, with nothing sent. */
+static int req_never_redirect(HINTERNET hRequest)
+{
+    DWORD policy = WINHTTP_OPTION_REDIRECT_POLICY_NEVER;
+    return !g_fail_redirect_policy &&
+           WinHttpSetOption(hRequest, WINHTTP_OPTION_REDIRECT_POLICY, &policy, sizeof(policy));
+}
+
 static int ai_http_post_impl(const char *url, const char * const *headers,
                              const char *content_type,
                              const char *body, size_t body_len,
@@ -193,20 +200,13 @@ static int ai_http_post_impl(const char *url, const char * const *headers,
         sess_close(hSession, own);
         return -1;
     }
-    if (!own) {
-        /* A caller's session carries a bearer key (the voice opener's): never follow a
-         * redirect, which would re-send it to wherever the server points. Fail closed:
-         * nothing has been sent yet. */
-        DWORD policy = WINHTTP_OPTION_REDIRECT_POLICY_NEVER;
-        BOOL ok = !g_fail_redirect_policy &&
-                  WinHttpSetOption(hRequest, WINHTTP_OPTION_REDIRECT_POLICY, &policy, sizeof(policy));
-        if (!ok) {
-            snprintf(resp->error, sizeof(resp->error), "WinHTTP redirect policy refused: %lu",
-                     GetLastError());
-            WinHttpCloseHandle(hRequest);
-            WinHttpCloseHandle(hConnect);
-            return -1;
-        }
+    if (!req_never_redirect(hRequest)) {
+        snprintf(resp->error, sizeof(resp->error), "WinHTTP redirect policy refused: %lu",
+                 GetLastError());
+        WinHttpCloseHandle(hRequest);
+        WinHttpCloseHandle(hConnect);
+        sess_close(hSession, own);
+        return -1;
     }
     if (req_arm(hRequest, nc) != 0) {
         snprintf(resp->error, sizeof(resp->error), "cancelled");
@@ -276,7 +276,7 @@ static int ai_http_post_impl(const char *url, const char * const *headers,
         WINHTTP_HEADER_NAME_BY_INDEX, &status, &sz, WINHTTP_NO_HEADER_INDEX);
     resp->status_code = (int)status;
 
-    if (!own && status >= 300 && status < 400) {
+    if (status >= 300 && status < 400) {
         /* The redirect was not followed (policy above): an error that says so, not a reply. */
         snprintf(resp->error, sizeof(resp->error), "Redirect refused (HTTP %lu)",
                  (unsigned long)status);
@@ -342,9 +342,9 @@ static int ai_http_post_impl(const char *url, const char * const *headers,
     return 0;
 }
 
-/* session NULL: opens (and closes) its own with the 5 minute streaming timeouts and
- * follows redirects as WinHTTP does; a caller's session (the _ex variant) is never
- * closed here, gets 10/10/30 s/recv_ms and a request that never follows a redirect. */
+/* session NULL: opens (and closes) its own with the 5 minute streaming timeouts; a caller's
+ * session (the _ex variant) is never closed here and gets 10/10/30 s/recv_ms. Neither
+ * request follows a redirect. */
 static int ai_http_post_stream_impl(void *session, int recv_ms, const char *content_type,
                                     const char *url, const char * const *headers,
                                     const char *body, size_t body_len,
@@ -407,19 +407,13 @@ static int ai_http_post_stream_impl(void *session, int recv_ms, const char *cont
         sess_close(hSession, own);
         return -1;
     }
-    if (!own) {
-        /* Fail closed: a request under the default policy would follow a redirect
-         * and re-send the Authorization header. Nothing has been sent yet. */
-        DWORD policy = WINHTTP_OPTION_REDIRECT_POLICY_NEVER;
-        BOOL ok = !g_fail_redirect_policy &&
-                  WinHttpSetOption(hRequest, WINHTTP_OPTION_REDIRECT_POLICY, &policy, sizeof(policy));
-        if (!ok) {
-            if (error) snprintf(error, error_size, "WinHTTP redirect policy refused: %lu",
-                                GetLastError());
-            WinHttpCloseHandle(hRequest);
-            WinHttpCloseHandle(hConnect);
-            return -1;
-        }
+    if (!req_never_redirect(hRequest)) {
+        if (error) snprintf(error, error_size, "WinHTTP redirect policy refused: %lu",
+                            GetLastError());
+        WinHttpCloseHandle(hRequest);
+        WinHttpCloseHandle(hConnect);
+        sess_close(hSession, own);
+        return -1;
     }
     if (req_arm(hRequest, nc) != 0) {
         if (error) snprintf(error, error_size, "cancelled");
@@ -489,30 +483,46 @@ static int ai_http_post_stream_impl(void *session, int recv_ms, const char *cont
         WINHTTP_HEADER_NAME_BY_INDEX, &http_status, &ssz, WINHTTP_NO_HEADER_INDEX);
     if (status_out) *status_out = (int)http_status;
 
-    /* On HTTP error, read body into the error buffer instead of streaming */
+    if (http_status >= 300 && http_status < 400) {
+        /* Not followed. The reply's body is not passed on: it may hold the target address. */
+        if (error) snprintf(error, error_size, "%s", AI_HTTP_REDIRECT_TEXT);
+        req_close(hRequest, nc);
+        WinHttpCloseHandle(hConnect);
+        sess_close(hSession, own);
+        return -1;
+    }
+
+    /* On HTTP error, read body into the error buffer instead of streaming: as much of it as
+     * fits, cut on a UTF-8 boundary. */
     if (http_status >= 300) {
-        size_t err_pos = 0, err_total = 0;
+        const size_t room = error && error_size ? error_size - 1 : 0;
+        size_t err_pos = 0;
         char chunk_buf[4096];
         DWORD bytes_read;
         for (;;) {
             if (ai_nc_cancelled(nc)) break;   /* a fired token closed hRequest */
-            if (err_total >= AI_HTTP_ERR_BODY_MAX) break;   /* an endless error body: the status decides */
             DWORD avail = 0;
             if (!WinHttpQueryDataAvailable(hRequest, &avail)) break;
             if (avail == 0) break;
-            DWORD to_read = avail < sizeof(chunk_buf) - 1
-                           ? avail : (DWORD)(sizeof(chunk_buf) - 1);
+            DWORD to_read = avail < sizeof(chunk_buf) ? avail : (DWORD)sizeof(chunk_buf);
             if (!WinHttpReadData(hRequest, chunk_buf, to_read, &bytes_read))
                 break;
             if (bytes_read == 0) break;
-            err_total += (size_t)bytes_read;
-            /* Append to error buffer */
-            if (error && err_pos + (size_t)bytes_read < error_size - 1) {
-                memcpy(error + err_pos, chunk_buf, (size_t)bytes_read);
-                err_pos += (size_t)bytes_read;
-                error[err_pos] = '\0';
+            size_t n = room - err_pos;
+            if (n > (size_t)bytes_read) n = (size_t)bytes_read;
+            if (n) memcpy(error + err_pos, chunk_buf, n);
+            err_pos += n;
+            if (n < (size_t)bytes_read) {
+                /* Full, so the rest is not read (an endless error body ends here too).
+                 * chunk_buf[n] is the first byte left out: while it continues a character,
+                 * the kept part of that character goes as well. */
+                unsigned char next = (unsigned char)chunk_buf[n];
+                while (err_pos > 0 && (next & 0xC0) == 0x80)
+                    next = (unsigned char)error[--err_pos];
+                break;
             }
         }
+        if (error && error_size) error[err_pos] = '\0';
         req_close(hRequest, nc);
         WinHttpCloseHandle(hConnect);
         sess_close(hSession, own);
@@ -608,12 +618,7 @@ static int ai_http_get_impl(const char *url, const char * const *headers,
         WinHttpCloseHandle(hConnect);
         return -1;
     }
-    /* A caller's session carries a key: never follow a redirect. Fail closed: nothing
-     * has been sent yet. */
-    DWORD policy = WINHTTP_OPTION_REDIRECT_POLICY_NEVER;
-    BOOL ok = !g_fail_redirect_policy &&
-              WinHttpSetOption(hRequest, WINHTTP_OPTION_REDIRECT_POLICY, &policy, sizeof(policy));
-    if (!ok) {
+    if (!req_never_redirect(hRequest)) {
         snprintf(resp->error, sizeof(resp->error), "WinHTTP redirect policy refused: %lu",
                  GetLastError());
         WinHttpCloseHandle(hRequest);

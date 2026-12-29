@@ -487,8 +487,8 @@ static DWORD WINAPI fetch_models_thread(LPVOID param)
     for (int i = 0; i < 3 && ctx->headers[i][0]; i++)
         hdrs[i] = ctx->headers[i];
 
-    /* The one GET that never follows a redirect (refresh spec 8): a 3xx is "Error: Redirect
-     * refused (HTTP n)", and the key is not re-sent. Opens through the AI gate. */
+    /* Never follows a redirect (refresh spec 8): a 3xx says to check the address, and the key
+     * is not re-sent. Opens through the AI gate. */
     AiHttpResponse resp;
     int rc;
     HINTERNET sess = ns_winhttp_open(NULL);
@@ -505,7 +505,10 @@ static DWORD WINAPI fetch_models_thread(LPVOID param)
 
     if (rc != 0 || resp.status_code < 200 || resp.status_code >= 300) {
         char err[512];
-        if (resp.error[0])
+        if (resp.status_code >= 300 && resp.status_code < 400)
+            snprintf(err, sizeof(err), "Error: the server redirected the request (HTTP %d): "
+                     "check the server address", resp.status_code);
+        else if (resp.error[0])
             snprintf(err, sizeof(err), "Error: %s", resp.error);
         else
             snprintf(err, sizeof(err), "Error: HTTP %d", resp.status_code);
