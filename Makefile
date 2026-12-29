@@ -207,7 +207,15 @@ FAKE_SSH_CALLS = libssh2_session_init_ex libssh2_session_free libssh2_session_di
                  libssh2_channel_request_pty_ex libssh2_channel_request_pty_size_ex \
                  libssh2_channel_process_startup
 endif
-TEST_WRAP = $(FAKE_SSH_CALLS:%=-Wl,--wrap=%)
+# The file calls a failing config save is made of (tests/test_config_save_faults.c):
+# passed through unless that test asks for a fault. The __imp_ names are how
+# Windows code reaches the ones that live in a DLL.
+ifeq ($(HOST_WINDOWS),yes)
+FAKE_FILE_CALLS = fflush fclose __imp__fdopen __imp__commit __imp_MoveFileExA
+else
+FAKE_FILE_CALLS = fflush fclose fdopen fsync rename
+endif
+TEST_WRAP = $(FAKE_SSH_CALLS:%=-Wl,--wrap=%) $(FAKE_FILE_CALLS:%=-Wl,--wrap=%)
 
 # All test implementation files
 TEST_IMPL_SRCS = $(filter-out $(NON_TEST_IMPL),$(wildcard tests/*.c))

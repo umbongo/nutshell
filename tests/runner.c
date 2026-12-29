@@ -2914,6 +2914,15 @@ int test_file_replace_gives_up_on_a_file_held_for_good(void);
 int test_file_replace_does_not_wait_for_a_read_only_file(void);
 int test_config_save_waits_for_a_held_config(void);
 
+/* test_config_save_faults.c */
+int test_config_save_disk_full_while_writing(void);
+int test_config_save_disk_full_on_close(void);
+int test_config_save_first_save_fails_leaves_nothing(void);
+int test_config_save_folder_missing(void);
+int test_config_save_temporary_name_taken(void);
+int test_config_save_rename_refused(void);
+int test_config_load_backup_refused_keeps_the_file(void);
+
 /* test_glyph_lack.c */
 int test_glyph_lack_unknown_until_set(void);
 int test_glyph_lack_has_lacks_and_neighbours(void);
@@ -8819,6 +8828,13 @@ int main(int argc, char **argv) {
     failed += test_file_replace_gives_up_on_a_file_held_for_good();
     failed += test_file_replace_does_not_wait_for_a_read_only_file();
     failed += test_config_save_waits_for_a_held_config();
+    failed += test_config_save_disk_full_while_writing();
+    failed += test_config_save_disk_full_on_close();
+    failed += test_config_save_first_save_fails_leaves_nothing();
+    failed += test_config_save_folder_missing();
+    failed += test_config_save_temporary_name_taken();
+    failed += test_config_save_rename_refused();
+    failed += test_config_load_backup_refused_keeps_the_file();
     failed += test_glyph_lack_unknown_until_set();
     failed += test_glyph_lack_has_lacks_and_neighbours();
     failed += test_glyph_lack_reset_and_range();
