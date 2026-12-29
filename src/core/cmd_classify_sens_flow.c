@@ -337,7 +337,7 @@ static void flow_judge_line(Flow *f, const char *ts, size_t tl)
 }
 
 /* ssh's short options that take a value. */
-static int flow_ssh_takes(const char *ts, size_t tl)
+int ssh_option_takes(const char *ts, size_t tl)
 {
     return tl == 2 && strchr("bcDEeFIiJLlmOopQRSWw", ts[1]);
 }
@@ -351,7 +351,7 @@ static void flow_judge_remote(Flow *f, const char *p)
     int host = 0;
     while (next_token_to(&p, end, &ts, &tl)) {
         if (ts[0] == '-' && tl > 1) {
-            if (flow_ssh_takes(ts, tl) && !next_token_to(&p, end, &ts, &tl)) return;
+            if (ssh_option_takes(ts, tl) && !next_token_to(&p, end, &ts, &tl)) return;
             continue;
         }
         if (!host) { host = 1; continue; }
@@ -411,10 +411,9 @@ static void flow_new_command(Flow *f)
     f->in_cmd = f->seek = f->values = f->lines = 0;
 }
 
-/* Words the command that follows them runs after. */
+/* Words the command that follows them runs after, beside shell_grammar_words. */
 static const char *const flow_keywords[] = {
-    "then", "do", "else", "elif", "while", "until", "!", "exec", "builtin", "command", "coproc",
-    "noglob", "nocorrect", "and", "or", "not", "begin", "try", "finally", "call", ".", NULL
+    "exec", "command", "begin", "try", "finally", ".", NULL
 };
 
 /* Programs that run the command among their arguments. Which word that is
@@ -704,7 +703,7 @@ static void flow_ssh_word(Flow *f, const char *ts, size_t tl)
 {
     if (f->skip) { f->skip = 0; return; }
     if (ts[0] != '-') { f->remote = 2; return; }
-    if (flow_ssh_takes(ts, tl)) f->skip = 1;
+    if (ssh_option_takes(ts, tl)) f->skip = 1;
 }
 
 /* A word behind a wrapper that the segment's rules do not know: it runs one of
@@ -835,7 +834,7 @@ static void flow_word(Flow *f, const char *ts, size_t tl)
     }
     f->opts = flow_is(ts, tl, "exec");
     flow_loader(f, ts, tl, ts + tl);
-    if (flow_in(ts, tl, flow_keywords)) {
+    if (flow_in(ts, tl, shell_grammar_words) || flow_in(ts, tl, flow_keywords)) {
         if (flow_is(ts, tl, "coproc") && flow_group_after(f, ts + tl, 1)) f->skip = 1;
         return;
     }

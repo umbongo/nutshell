@@ -1410,19 +1410,13 @@ static CmdSafetyLevel classify_linux_segment_rules(const char *seg, size_t seg_l
         return level > redir ? level : redir;
     }
 
-    /* ifconfig <if> down: verb is the last token, target is the middle one */
-    if (tok_eq(base1, base1_len, "ifconfig")) {
-        const char *scan = p;
-        const char *ts;
-        size_t tl;
-        while (next_token(&scan, &ts, &tl)) {
-            if (tok_eq(ts, tl, "down")) {
-                if (reason_buf && reason_buf_size > 0)
-                    snprintf(reason_buf, reason_buf_size, "ifconfig down: drops the interface");
-                return CMD_CRITICAL;
-            }
-        }
-        return redir;
+    /* Their arguments decide; the rule is in cmd_classify_forms.c. */
+    if (tok_eq(base1, base1_len, "ifconfig") || tok_eq(base1, base1_len, "timedatectl")) {
+        char why[128] = "";
+        CmdSafetyLevel level = read_form_level(base1, base1_len, p, seg_end, why, sizeof why);
+        if (level <= redir) return redir;
+        if (reason_buf && reason_buf_size > 0) snprintf(reason_buf, reason_buf_size, "%s", why);
+        return level;
     }
 
     /* find: -delete, -exec/-execdir/-ok/-okdir, -fprint, -fprint0,
@@ -1654,19 +1648,6 @@ static CmdSafetyLevel classify_linux_segment_rules(const char *seg, size_t seg_l
         if (reason_buf && reason_buf_size > 0)
             snprintf(reason_buf, reason_buf_size, "mount: mounts a filesystem");
         return level > redir ? level : redir;
-    }
-
-    /* timedatectl set-*: prefix match on the subcommand */
-    if (tok_eq(base1, base1_len, "timedatectl")) {
-        const char *p2 = p;
-        if (next_token(&p2, &tok2_start, &tok2_len) &&
-            tok_prefix(tok2_start, tok2_len, "set-")) {
-            CmdSafetyLevel level = CMD_WRITE;
-            if (reason_buf && reason_buf_size > 0)
-                snprintf(reason_buf, reason_buf_size, "timedatectl set-*: changes system clock config");
-            return level > redir ? level : redir;
-        }
-        return redir;
     }
 
     if (has_sudo) {

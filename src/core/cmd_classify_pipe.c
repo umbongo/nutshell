@@ -182,7 +182,7 @@ static CmdSafetyLevel pipe_ssh(const char *p, const char *end, int depth)
     int host = 0;
     while (pipe_next(&p, end, &ts, &tl)) {
         if (ts[0] == '-' && tl > 1) {
-            if (tl == 2 && strchr("bcDEeFIiJLlmOopQRSWw", ts[1])) (void)pipe_next(&p, end, &ts, &tl);
+            if (ssh_option_takes(ts, tl)) (void)pipe_next(&p, end, &ts, &tl);
             continue;
         }
         if (!host) { host = 1; continue; }
@@ -343,10 +343,7 @@ static CmdSafetyLevel pipe_options(const char *w, size_t wl, int values, const c
 /* CMD_CRITICAL when the command at p runs what it reads. */
 static CmdSafetyLevel pipe_command(const char *p, const char *end, int how, int depth)
 {
-    static const char *const keywords[] = {
-        "then", "do", "else", "elif", "if", "while", "until", "!", "builtin", "coproc",
-        "noglob", "nocorrect", "and", "or", "not", "call", NULL
-    };
+    static const char *const ifs[] = { "if", NULL };
     static const char *const prefixes[] = { "time", "exec", "command", NULL };
     static const char *const sources[] = { "source", ".", NULL };
     static const char *const stdin_names[] = {
@@ -373,7 +370,7 @@ static CmdSafetyLevel pipe_command(const char *p, const char *end, int how, int 
         if (how == PIPE_LOOP && (evals_words ? memchr(ts, '$', tl) != NULL : ts[strspn(ts, "\"")] == '$'))
             return tok_prefix(ts, tl, "$_.") ? CMD_READ    /* "@{e={$_.Length}}" prints a property */
                                              : CMD_CRITICAL;               /* "read l; do $l" */
-        if (assign_name_len(ts, tl) > 0 || pipe_is(ts, tl, keywords)) continue;
+        if (assign_name_len(ts, tl) > 0 || pipe_is(ts, tl, shell_grammar_words) || pipe_is(ts, tl, ifs)) continue;
         if (tok_in_list(ts, tl, sources)) {
             if (!pipe_next(&p, end, &ts, &tl)) return CMD_READ;
             char f[64];

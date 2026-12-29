@@ -80,6 +80,8 @@ CmdSafetyLevel scan_pipe_target(const char *seg, const char *end, int construct)
 
 /* ----- cmd_classify_forms.c: forms of a reading command that write or run something ----- */
 
+CmdSafetyLevel read_form_level(const char *cmd, size_t cl, const char *p, const char *end,
+                               char *why, size_t cap);
 CmdSafetyLevel classify_forms(const char *seg, size_t seg_len, CmdSafetyLevel rated,
                               char *why, size_t cap);
 int is_package_dry_run(const char *cmd, size_t cl, const char *p, const char *end);
@@ -156,6 +158,7 @@ extern const char *linux_write_cmds[];
 extern const SubcmdRule linux_subcmd_rules[];
 extern const ThreeTokenRule linux_3token_rules[];
 extern const char *linux_read_cmds[];
+extern const char *const shell_grammar_words[];
 extern const FlagSpec sort_spec;
 extern const FlagSpec uniq_spec;
 extern const FlagSpec less_spec;
@@ -293,6 +296,7 @@ typedef struct {
 
 size_t command_word_name(const char *ts, size_t tl, int bs, char out[COMMAND_NAME]);
 int command_word_wraps(const char *ts, size_t tl);
+int ssh_option_takes(const char *ts, size_t tl);
 void sens_flow_reset(void);
 void sens_flow_segment_begin(void);
 void sens_flow_judged(const char *word);

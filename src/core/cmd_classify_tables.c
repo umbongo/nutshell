@@ -382,6 +382,13 @@ const char *linux_read_cmds[] = {
     NULL
 };
 
+/* Words of a shell's grammar, and prefixes without options, that the command
+ * after them runs behind ("then reboot", "| noglob bash"). */
+const char *const shell_grammar_words[] = {
+    "then", "do", "else", "elif", "while", "until", "!", "builtin", "coproc", "noglob",
+    "nocorrect", "and", "or", "not", "call", NULL
+};
+
 /* ----- Flag allow-lists of the READ commands -----
  * The commands below have at least one flag that writes a file, changes
  * system state or runs another program, so they are READ only with the

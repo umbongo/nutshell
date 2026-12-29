@@ -104,7 +104,7 @@ typedef struct {
 
 static const char apt_longs[] =
     "--installed --upgradable --upgradeable --all-versions --names-only --full --quiet --verbose "
-    "--manual-installed --all-versions --no-all-versions --all-names --help --version";
+    "--manual-installed --no-all-versions --all-names --help --version";
 static const char dnf_longs[] =
     "--quiet --assumeyes --verbose --installed --available --updates --upgrades --all --recent "
     "--obsoletes --extras --showduplicates --enabled --disabled --enablerepo= --disablerepo= --repo= "
@@ -370,21 +370,24 @@ static int nft_goes_on(const char *p, const char *end)
     return 0;
 }
 
-/* ifconfig shows one interface, or all; more words set something. */
+/* ifconfig shows one interface, or all; more words set something, and "down"
+ * drops the interface. */
 static CmdSafetyLevel ifconfig_level(const char *p, const char *end)
 {
     char w[128];
     const char *rs, *re;
     int trunc = 0, operands = 0;
+    CmdSafetyLevel level = CMD_READ;
     while (next_shell_word(&p, end, w, sizeof w, &trunc, &rs, &re)) {
         if (!operands && names_have("-a -l -s -v -m -L -C -u -d -r --help --version --all --short", w, strlen(w), 0, NULL))
             continue;
+        if (tok_eq(rs, (size_t)(re - rs), "down")) return CMD_CRITICAL;
         operands++;
         if (operands == 1 && w[0] != '-') continue;
         if (operands == 2 && (strcmp(w, "inet") == 0 || strcmp(w, "inet6") == 0)) continue;
-        return CMD_WRITE;
+        level = CMD_WRITE;
     }
-    return CMD_READ;
+    return level;
 }
 
 static CmdSafetyLevel timedatectl_level(const char *p, const char *end)
@@ -526,14 +529,15 @@ int is_package_dry_run(const char *cmd, size_t cl, const char *p, const char *en
 }
 
 /* What the arguments of a command that would rate Read make of it. */
-static CmdSafetyLevel read_form_level(const char *cmd, size_t cl, const char *p, const char *end,
-                                      char *why, size_t cap)
+CmdSafetyLevel read_form_level(const char *cmd, size_t cl, const char *p, const char *end,
+                               char *why, size_t cap)
 {
     CmdSafetyLevel level = CMD_READ;
     if (is_package_dry_run(cmd, cl, p, end)) return level;
     if (tok_eq(cmd, cl, "ifconfig")) {
         level = ifconfig_level(p, end);
-        return form_says(level, "ifconfig: sets something on the interface", why, cap);
+        return form_says(level, level == CMD_CRITICAL ? "ifconfig down: drops the interface"
+                                                      : "ifconfig: sets something on the interface", why, cap);
     }
     if (tok_eq(cmd, cl, "timedatectl")) {
         level = timedatectl_level(p, end);
