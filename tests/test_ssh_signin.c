@@ -433,3 +433,34 @@ int test_ssh_kbdint_cancel_ends_the_connection(void)
     link_close(&l);
     TEST_END();
 }
+
+/* ---- closing a live session ------------------------------------------------ */
+
+/* The user closes a tab whose server is still there. The session does not block,
+ * so libssh2 answers "try again" until the server's own close has come, and keeps
+ * the session, keys and buffers included, unless the connection is gone. */
+int test_ssh_close_live_tab_releases_the_session(void)
+{
+    TEST_BEGIN();
+    Link l;
+    fake_ssh_begin();
+    fake_ssh.server_open = 1;
+    ASSERT_TRUE(link_open(&l));
+    ASSERT_EQ(l.rc, 0);
+    ssh_session_set_blocking(l.s, false);
+    SSHChannel *ch = ssh_channel_open(l.s);
+    ASSERT_NOT_NULL(ch);
+    SessionIo io = session_io_ssh(l.s, ch);
+    const SOCKET sock = l.s->socket;
+    ASSERT_TRUE(fake_socket_is_open(sock));
+    if (io.close) io.close(io.ctx);
+    ASSERT_FALSE(fake_socket_is_open(sock));
+    l.s = NULL;
+    ASSERT_EQ(fake_ssh.session_disconnects, 1);       /* the server is told */
+    ASSERT_EQ(fake_ssh.channels_released, 1);
+    ASSERT_EQ(fake_ssh.sessions_released, 1);
+    ASSERT_EQ(fake_ssh.misuse, 0);
+    ASSERT_TRUE(fake_socket_closed(l.far_end));
+    link_close(&l);
+    TEST_END();
+}

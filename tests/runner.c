@@ -1438,6 +1438,7 @@ int test_ssh_key_passphrase_wrong_then_right(void);
 int test_ssh_kept_passphrase_is_wiped(void);
 int test_ssh_kbdint_rounds(void);
 int test_ssh_kbdint_cancel_ends_the_connection(void);
+int test_ssh_close_live_tab_releases_the_session(void);
 #endif
 
 /* test_shell_prompt.c */
@@ -7777,6 +7778,7 @@ int main(int argc, char **argv) {
     failed += test_ssh_kept_passphrase_is_wiped();
     failed += test_ssh_kbdint_rounds();
     failed += test_ssh_kbdint_cancel_ends_the_connection();
+    failed += test_ssh_close_live_tab_releases_the_session();
 #endif
 
     printf("\n--- Shell Prompt Detection ---\n");
