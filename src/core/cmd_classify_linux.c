@@ -156,6 +156,33 @@ static int crontab_class(const char *args)
 static _Thread_local const char *as_floor_seg = NULL;
 static _Thread_local size_t as_floor_len = 0;
 
+/* kill with signal 9 is critical, plain kill is write.
+ * 1 when this word of a kill command asks for it: "-9", "-KILL", "-s
+ * KILL", "-n 9", "--signal=9". rest is the text after the word. */
+static int kill_flag_is_9(const char *ts, size_t tl, const char *rest)
+{
+    static const char *const names[] = { "9", "kill", "sigkill" };
+    char sig[16];
+    size_t from = 1, n = 0;
+    if (tl < 2 || ts[0] != '-') return 0;
+    if (tok_eq(ts, tl, "-s") || tok_eq(ts, tl, "-n") || tok_eq(ts, tl, "--signal")) {
+        if (!next_token(&rest, &ts, &tl)) return 0;
+        from = 0;
+    } else if (tl > 9 && memcmp(ts, "--signal=", 9) == 0) {
+        from = 9;
+    } else if (tl > 2 && (ts[1] == 'n' || (ts[1] == 's' && !tok_eq_ci(ts, tl, "-sigkill")))) {
+        from = 2;
+    }
+    for (size_t i = from; i < tl; i++) {
+        if (ts[i] == '\'' || ts[i] == '"' || ts[i] == '\\') continue;
+        if (n == sizeof sig) return 0;
+        sig[n++] = ts[i];
+    }
+    for (size_t i = 0; i < sizeof names / sizeof names[0]; i++)
+        if (tok_eq_ci(sig, n, names[i])) return 1;
+    return 0;
+}
+
 /* The rules, command by command. A return here may forget a redirect or sudo:
  * classify_linux_segment_raw() holds their floors for every one of them. */
 static CmdSafetyLevel classify_linux_segment_rules(const char *seg, size_t seg_len,
@@ -179,7 +206,7 @@ static CmdSafetyLevel classify_linux_segment_rules(const char *seg, size_t seg_l
     if (tok_eq(base1, base1_len, "sudo") || tok_eq(base1, base1_len, "su")
         || tok_eq(base1, base1_len, "doas")) {
         has_sudo = 1;
-        p = sudo_skip_flags(p);
+        p = sudo_skip_flags(p, tok_eq(base1, base1_len, "doas"));
         if (!next_token(&p, &tok1_start, &tok1_len)) {
             CmdSafetyLevel level = CMD_WRITE;
             if (reason_buf && reason_buf_size > 0)
@@ -584,7 +611,7 @@ static CmdSafetyLevel classify_linux_segment_rules(const char *seg, size_t seg_l
         const char *ts;
         size_t tl;
         while (next_token(&scan, &ts, &tl)) {
-            if (tok_in_list(ts, tl, kill_critical_flags)) {
+            if (kill_flag_is_9(ts, tl, scan)) {
                 if (reason_buf && reason_buf_size > 0)
                     snprintf(reason_buf, reason_buf_size, "kill with signal 9");
                 return CMD_CRITICAL;
@@ -1685,7 +1712,7 @@ static CmdSafetyLevel classify_linux_segment_raw(const char *seg, size_t seg_len
     if (next_token(&p, &ts, &tl)) {
         const char *base = strip_path(ts, tl, &bl);
         if (tok_eq(base, bl, "sudo") || tok_eq(base, bl, "su") || tok_eq(base, bl, "doas")) {
-            p = sudo_skip_flags(p);
+            p = sudo_skip_flags(p, tok_eq(base, bl, "doas"));
             if (reason_buf && reason_buf_size > 0 && next_token(&p, &ts, &tl))
                 snprintf(reason_buf, reason_buf_size, "sudo escalation of %.*s", (int)tl, ts);
             return CMD_WRITE;

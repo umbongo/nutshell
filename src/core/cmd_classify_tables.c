@@ -352,9 +352,6 @@ const ThreeTokenRule linux_3token_rules[] = {
     { NULL, NULL, NULL, CMD_READ }
 };
 
-/* kill with -9 flag is critical, plain kill is write */
-const char *kill_critical_flags[] = { "-9", "-KILL", "-SIGKILL", NULL };
-
 /* ----- C2 fix / spec 3.3: Linux SAFE allow-list -----
  * classify_linux_segment() no longer treats "no rule matched" as SAFE --
  * that was audit finding C2, where an unrecognised command classified SAFE

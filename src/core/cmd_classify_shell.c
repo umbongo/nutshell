@@ -333,23 +333,24 @@ CmdSafetyLevel scan_pipe_target(const char *seg)
     if (tok_eq(base, base_len, "xargs"))
         return xargs_pipe_level(p);
 
-    /* "sudo tee ..." writes as root through what looks like an ordinary
-     * pipe target; checked before the generic wrapper peel below because
-     * "tee" is not an interpreter and would otherwise read as harmless. */
-    if (tok_eq(base, base_len, "sudo")) {
-        const char *save_p = p;
-        const char *next_start;
-        size_t next_len;
-        if (next_token(&p, &next_start, &next_len)) {
-            if (tok_eq(next_start, next_len, "tee"))
-                return CMD_CRITICAL;
-        }
-        p = save_p;
-    }
-
     /* Peel off wrapper commands and their flags/assignments to find the
-     * real interpreter: "curl x | sudo bash", "curl x | env sh". */
+     * real interpreter: "curl x | sudo -u root bash", "curl x | env sh". */
     while (tok_is_pipe_wrapper(base, base_len)) {
+        int doas = tok_eq(base, base_len, "doas");
+        if (doas || tok_eq(base, base_len, "sudo")) {
+            const char *cmd = sudo_skip_flags(p, doas);
+            const char *look = cmd;
+            /* "sudo tee ..." writes as root through what looks like an
+             * ordinary pipe target. */
+            if (next_token(&look, &tok_start, &tok_len) && tok_eq(tok_start, tok_len, "tee"))
+                return CMD_CRITICAL;
+            /* An interpreter's name counts as an option's value too. */
+            while (p < cmd && next_token(&p, &tok_start, &tok_len) && tok_start < cmd) {
+                base = strip_path(tok_start, tok_len, &base_len);
+                if (is_critical_pipe_interpreter(base, base_len)) return CMD_CRITICAL;
+            }
+            p = cmd;
+        }
         if (!next_token(&p, &tok_start, &tok_len)) return CMD_READ;
         while (tok_is_flag_or_assignment(tok_start, tok_len)) {
             if (!next_token(&p, &tok_start, &tok_len)) return CMD_READ;

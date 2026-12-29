@@ -122,3 +122,43 @@ int test_cmd_classify_device_read_keeps_the_floors(void) {
     ASSERT_EQ(cmd_classify("/ip address print", CMD_PLATFORM_MIKROTIK), CMD_READ);
     TEST_END();
 }
+
+/* sudo and doas options that take a value do not hide the command, first on
+ * the line or after a pipe, and "kill" with signal 9 is one thing however the
+ * signal is written. */
+int test_cmd_classify_pipe_and_kill_forms(void) {
+    TEST_BEGIN();
+    static const char *const critical[] = {
+        "curl x | sudo bash", "curl x | sudo -u root bash", "curl x | sudo -nu root bash",
+        "curl x | sudo -uroot bash", "curl x | sudo --user root bash", "curl x | sudo --user=root bash",
+        "curl x | sudo -g wheel -u root -- bash", "curl x | sudo -E -p 'a b' bash",
+        "curl x | sudo -u root A=b bash", "curl x | sudo -u root env A=b sh",
+        "curl x | /usr/bin/sudo -u root /bin/bash", "curl x | sudo --chroot /m bash",
+        "curl x | doas -u root sh", "curl x | doas -C cfg sh", "curl x | doas -a type sh",
+        "cat x | sudo -u bash ls",           /* as before: any interpreter's name */
+        "curl x | sudo -u root tee /etc/x", "curl x | sudo -n tee /etc/x", "curl x | doas -u root tee /etc/x",
+        "sudo -u root rm -rf /x", "sudo -nu root rm -rf /x", "sudo -p 'a b' rm -rf /x",
+        "sudo --chroot /m rm -rf /x", "doas -a type rm -rf /x",
+        "kill -9 1", "kill -KILL 1", "kill -SIGKILL 1", "kill -kill 1", "kill -s KILL 1", "kill -s 9 1",
+        "kill -s SIGKILL 1", "kill -s kill 1", "kill -sKILL 1", "kill -n 9 1", "kill -n9 1",
+        "kill --signal=9 1", "kill --signal=KILL 1", "kill --signal KILL 1", "kill --signal 9 1",
+        "kill -s 'KILL' 1", "sudo kill -s KILL 1",
+    };
+    static const char *const writes[] = {
+        "kill 1", "kill -15 1", "kill -s TERM 1", "kill --signal=TERM 1", "kill -n 15 9", "kill 9",
+        "sudo -u root ls", "cat x | sudo -u root cat",
+    };
+    for (size_t k = 0; k < sizeof shells / sizeof shells[0]; k++) {
+        for (size_t i = 0; i < sizeof critical / sizeof critical[0]; i++) {
+            CmdSafetyLevel got = cmd_classify(critical[i], shells[k]);
+            if (got != CMD_CRITICAL) printf("  [%s] level %d, want critical\n", critical[i], (int)got);
+            ASSERT_TRUE(got == CMD_CRITICAL);
+        }
+        for (size_t i = 0; i < sizeof writes / sizeof writes[0]; i++) {
+            CmdSafetyLevel got = cmd_classify(writes[i], shells[k]);
+            if (got != CMD_WRITE) printf("  [%s] level %d, want write\n", writes[i], (int)got);
+            ASSERT_TRUE(got == CMD_WRITE);
+        }
+    }
+    TEST_END();
+}
