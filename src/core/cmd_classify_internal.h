@@ -10,6 +10,7 @@
 #ifndef NUTSHELL_CMD_CLASSIFY_INTERNAL_H
 #define NUTSHELL_CMD_CLASSIFY_INTERNAL_H
 
+#include <stdint.h>
 #include <stddef.h>
 #include "cmd_classify.h"
 #include "cmd_netrules.h"
@@ -318,6 +319,13 @@ CmdSafetyLevel fed_segment_level(const char *seg, size_t n, char *why, size_t ca
 const char *fed_segment_end(const char *seg, const char *end, const char *line_end);
 int ssh_option_takes(const char *ts, size_t tl);
 void sens_flow_reset(void);
+#define FLOW_JUDGED_MAX 16
+typedef struct { uintptr_t at[FLOW_JUDGED_MAX]; int n; } FlowMarks;
+/* What this segment's commands have noted so far. A look at another text takes
+ * it, and puts it back afterwards. */
+typedef struct { FlowMarks judged, read; int sends; unsigned mask; } FlowNotes;
+FlowNotes sens_flow_notes(void);
+void sens_flow_notes_restore(const FlowNotes *n);
 void sens_flow_segment_begin(void);
 void sens_flow_judged(const char *word);
 void sens_flow_line_read(const char *word);

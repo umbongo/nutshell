@@ -32,8 +32,6 @@ static _Thread_local unsigned flow_found = 0;
 
 /* The words of the segment that its own rules took for a command, and those of
  * them whose whole command line they read ("sh -c", eval, xargs). */
-#define FLOW_JUDGED_MAX 16
-typedef struct { uintptr_t at[FLOW_JUDGED_MAX]; int n; } FlowMarks;
 static _Thread_local FlowMarks flow_judged, flow_read;
 
 static _Thread_local size_t flow_bytes = 0;   /* read so far, see flow_settled() */
@@ -201,6 +199,20 @@ void sens_flow_unread(const char *s, size_t n)
     }
 }
 
+FlowNotes sens_flow_notes(void)
+{
+    FlowNotes n = { flow_judged, flow_read, sens_sends, seg_inner_mask };
+    return n;
+}
+
+void sens_flow_notes_restore(const FlowNotes *n)
+{
+    flow_judged = n->judged;
+    flow_read = n->read;
+    sens_sends = n->sends;
+    seg_inner_mask = n->mask;
+}
+
 /* A word in command position, or one behind a wrapper: notes it when it sends.
  * ssh and scp count only when they are given the secret, as everywhere: their
  * keys and hosts are not sent. curl with a login credential where one belongs
@@ -306,19 +318,14 @@ static int flow_judge(Flow *f, const char *ts, const char *end)
     memcpy(copy, ts, n);
     copy[n] = '\0';
     char why[256] = "";
-    FlowMarks judged = flow_judged, read = flow_read;
-    int sends = sens_sends;
-    unsigned inner = seg_inner_mask;
+    FlowNotes notes = sens_flow_notes();
     flow_judged.n = flow_read.n = 0;
     seg_inner_mask = 0;
     CmdSafetyLevel level = sens_caret_ruleset ? classify_unknown_segment(copy, n, why, sizeof why)
                                               : classify_linux_segment(copy, n, why, sizeof why);
     flow_rate(f, level, seg_inner_mask, why);
     if (flow_read.n) f->lines = 0;
-    flow_judged = judged;
-    flow_read = read;
-    sens_sends = sends;
-    seg_inner_mask = inner;
+    sens_flow_notes_restore(&notes);
     free(copy);
     return level != CMD_SENSITIVE;
 }

@@ -524,6 +524,7 @@ static void fed_simple(Fed *f, const char *p, const char *end, int depth)
 
 CmdSafetyLevel fed_segment_level(const char *seg, size_t n, char *why, size_t cap)
 {
+    FlowNotes notes = sens_flow_notes();        /* only what raises the level counts */
     Fed f;
     memset(&f, 0, sizeof f);
     f.level = CMD_READ;
@@ -534,6 +535,7 @@ CmdSafetyLevel fed_segment_level(const char *seg, size_t n, char *why, size_t ca
     if (sens_has_ci(seg, n, "scriptblock]::create") && fed_downloads(seg, seg + n))
         fed_raise(&f, CMD_CRITICAL, "runs what it downloads");
     fed_simple(&f, seg, seg + n, 0);
+    sens_flow_notes_restore(&notes);
     return f.level;
 }
 

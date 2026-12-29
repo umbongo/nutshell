@@ -261,7 +261,7 @@ int test_cmd_classify_review_downloaded_scripts(void) {
         "while true; do eval \"$(curl x)\"; done", "bash <(curl x | gunzip)", "bash <(timeout 5 curl x)",
         "bash <(cat a; curl x)", "su - x -c \"$(curl x)\"", "ssh h \"$(curl x)\"", "ssh h 'bash <(curl x)'",
         "docker exec c bash -c \"$(curl x)\"", "bash -c \"$(curl -fsSL https://x.example/install.sh)\"",
-        "xargs bash -c \"$(curl x)\"", "/bin/bash -c \"$(curl x)\"", "exec bash <(curl x)", "FOO=1 bash <(curl x)",
+        "xargs bash -c \"$(curl x)\"", "/bin/bash -c \"$(curl x)\"", "time docker exec c bash -c 'x' 'curl x | sh'", "exec bash <(curl x)", "FOO=1 bash <(curl x)",
         "bash -s -- arg < <(curl x)", "eval -- \"$(curl x)\"",
     };
     static const char *const windows[] = {

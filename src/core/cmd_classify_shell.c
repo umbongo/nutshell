@@ -298,9 +298,12 @@ CmdSafetyLevel seg_substitution_level(const char *seg, size_t seg_len,
                                              char *reason, size_t reason_cap)
 {
     char reason_b[256];
-    /* Without an escape, a typographic quote or a here-document both readings
-     * are one, but for the "(...)" that only PowerShell runs. */
-    if (!memchr(seg, '\\', seg_len) && !memchr(seg, '`', seg_len) && !memchr(seg, '\xE2', seg_len) &&
+    /* Without an escape, a typographic quote, a here-document or a "(...)", which
+     * only PowerShell runs, both readings are one. */
+    int bare = platform == CMD_PLATFORM_UNKNOWN && seg_len > 0 && seg[0] == '(';
+    for (size_t i = 1; platform == CMD_PLATFORM_UNKNOWN && i < seg_len && !bare; i++)
+        bare = seg[i] == '(' && !strchr("$<>", seg[i - 1]);
+    if (!bare && !memchr(seg, '\\', seg_len) && !memchr(seg, '`', seg_len) && !memchr(seg, '\xE2', seg_len) &&
         !sens_has_ci(seg, seg_len, "<<"))
         return seg_substitution_level_mode(seg, seg_len,
                                            platform == CMD_PLATFORM_UNKNOWN ? QMODE_PWSH : QMODE_POSIX,
@@ -511,11 +514,11 @@ static int is_posix_shell_name(const char *tok, size_t len)
 /* "sh -c BODY": single-letter flags, alone or in a cluster with c, as in -lc,
  * and long options may stand on both sides of -c, and "--" ends them. Returns 0
  * for any other form (a script file, -s). Otherwise *have_body says whether a
- * body word followed, *positional whether words came after the body ($0 and
- * arguments), and *other whether an option may change what BODY does: any but
- * -l -e -x -u -v. */
+ * body word followed, *positional where words came after the body ($0 and
+ * arguments) or NULL, and *other whether an option may change what BODY does: any
+ * but -l -e -x -u -v before the -c. */
 static int shell_c_form(const char *p, const char *seg_end, char *body, size_t body_size,
-                        int *trunc, int *have_body, int *positional, int *other)
+                        int *trunc, int *have_body, const char **positional, int *other)
 {
     const char *scan = p;
     const char *ts;
@@ -523,7 +526,7 @@ static int shell_c_form(const char *p, const char *seg_end, char *body, size_t b
     int has_c = 0;
     *trunc = 0;
     *have_body = 0;
-    *positional = 0;
+    *positional = NULL;
     *other = 0;
     body[0] = '\0';
     for (;;) {
@@ -539,10 +542,12 @@ static int shell_c_form(const char *p, const char *seg_end, char *body, size_t b
         }
         if (tok_eq(ts, tl, "--")) {
             if (!has_c) return 0;
+            *other = 1;
             break;
         }
+        if (memchr(ts, '\'', tl) || memchr(ts, '"', tl)) return 0;       /* part of the body, or no option */
         int value = tok_eq(ts, tl, "--rcfile") || tok_eq(ts, tl, "--init-file");
-        if (ts[1] == '-') *other = 1;
+        if (has_c || ts[1] == '-') *other = 1;
         for (size_t i = 1; ts[1] != '-' && i < tl; i++) {
             if (ts[i] == 'c' && ts[0] == '-') has_c = 1;
             else if (ts[i] == 'o' || ts[i] == 'O') value = *other = 1;
@@ -555,7 +560,8 @@ static int shell_c_form(const char *p, const char *seg_end, char *body, size_t b
         char extra[4];
         int et = 0;
         *have_body = 1;
-        *positional = next_shell_word(&scan, seg_end, extra, sizeof extra, &et, &rs, &re);
+        const char *after = scan;
+        if (next_shell_word(&scan, seg_end, extra, sizeof extra, &et, &rs, &re)) *positional = after;
     }
     return 1;
 }
@@ -610,9 +616,11 @@ int classify_line_wrapper(const char *base, size_t bl, const char *p,
     reason[0] = '\0';
 
     if (is_posix_shell_name(base, bl)) {
-        int have_body = 0, positional = 0, other = 0;
+        int have_body = 0, other = 0;
+        const char *positional = NULL;
         if (!shell_c_form(p, seg_end, line, sizeof line, &trunc, &have_body, &positional, &other))
             return 0;
+        if (!have_body && other) return 0;
         if (!have_body) {
             *lvl = CMD_SENSITIVE;
             snprintf(reason, cap, "%.*s -c without a command line", (int)bl, base);
@@ -629,6 +637,15 @@ int classify_line_wrapper(const char *base, size_t bl, const char *p,
         else if (inner_reason[0])
             snprintf(reason, cap, "%.*s -c: %s", (int)bl, base, inner_reason);
         /* else: the body gave no reason; the caller names what raised it. */
+        const char *rs, *re;
+        int cut = 0;
+        while (other && positional && next_shell_word(&positional, seg_end, line, sizeof line, &cut, &rs, &re)) {
+            /* behind an option not known here, one of them may be the body */
+            CmdSafetyLevel word = classify_inner_line(line, inner_reason, sizeof inner_reason);
+            if (word <= CMD_SENSITIVE || word <= *lvl) continue;
+            *lvl = word;
+            snprintf(reason, cap, "%.*s -c: %s", (int)bl, base, inner_reason);
+        }
         return 1;
     }
 
