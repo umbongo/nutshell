@@ -500,7 +500,8 @@ static int db_selects_secret(const char *s)
         if (tok_eq_ci(w, n, "where") || tok_eq_ci(w, n, "order") || tok_eq_ci(w, n, "group")) select = 0;
         if (!select) continue;
         size_t next = i;
-        while (db_space(s[next]) || s[next] == '"') next++;
+        if (s[next] == '"' && w > s && w[-1] == '"') next++;                    /* the name's own quote */
+        while (db_space(s[next])) next++;
         if (ci_memcmp(s + next, "is ", 3) == 0) continue;                      /* "passwd is null" */
         for (int k = 0; stored[k]; k++)
             if (n > strlen(stored[k]) && ci_memcmp(w + n - strlen(stored[k]), stored[k], strlen(stored[k])) == 0) {

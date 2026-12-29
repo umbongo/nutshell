@@ -48,7 +48,8 @@ int test_cmd_classify_review_redirect_is_not_a_separator(void) {
         "ls >| a | xargs rm -rf", "ls <&0; reboot", "ls <&0 & reboot", "ls 2>&1 & reboot",
         "(ls >| /dev/null; reboot)", "if <&0 reboot; then ls; fi", "ls &>/dev/null; reboot",
         /* dash and cmd.exe read "&>f" as '&' and then ">f" */
-        "ls &>/dev/null reboot", "ls &> /dev/null rm -rf /",
+        "ls &>/dev/null reboot", "ls &> /dev/null rm -rf /", "dir &>f shutdown /r /t 0 &>g", "ls &>a ls &>b reboot",
+        "ls &>a reboot &>b &>c",
     };
     static const char *const reads[] = {
         "ls <&0", "ls 2>&1", "ls 2>&1 | head", "ls &>/dev/null", "ls >&2",
@@ -357,6 +358,11 @@ int test_cmd_classify_review_secrets(void) {
         "docker inspect -f '{{.HostConfig.LogConfig}}' web", "docker inspect -f '{{.State.Status}}{{.Spec}}' web",
         "docker inspect -f '{{.State.Status' web", "docker inspect -f '{{.ContainerConfig.Env}}' img",
         "docker inspect -f '{{if .State}}{{.Args}}{{end}}' web", "docker inspect -f '{{.State}}' a; docker inspect a",
+        "docker inspect -f '{{with .Name}}{{end}}{{.Settings}}' p", "docker inspect -f '{{.HostConfig.Mounts}}' p",
+        "docker inspect -f '{{range .Mounts}}{{end}}{{.Foo}}' p", "docker inspect -f '{{with .Settings}}x{{end}}' p",
+        "docker inspect -f '{{with .Name}}{{else}}{{.Settings}}{{end}}' p", "docker inspect -f '{{end}}{{.Name}}' p",
+        "docker inspect -f '{{with .Name}}{{if .x}}{{end}}{{end}}{{.Settings}}' p", "docker inspect -f '{{.State}}'\"$x\"' p",
+        "psql -c 'select password \"is here\" from users'", "psql -c 'select \"password\" \"is here\" from users'",
     };
     static const char *const plain[] = {
         "cat /etc/passwd", "cat tokenizer.c", "echo $PASSED", "echo $BYPASS", "echo $COMPASS", "echo $PASS_COUNT",
@@ -375,6 +381,10 @@ int test_cmd_classify_review_secrets(void) {
         "docker inspect -f '{{range .Mounts}}{{.Source}} -> {{.Destination}}{{println}}{{end}}' web",
         "docker inspect -f '{{if .State.Running}}up{{else}}down{{end}}' web", "docker inspect -f '{{.Image}}' web",
         "docker inspect -f '{{index .RepoDigests 0}}' img", "docker inspect -f {{.Id}} web",
+        "docker inspect -f '{{with .State}}{{if .Running}}{{.Pid}}{{else}}{{.ExitCode}}{{end}}{{end}}{{.Name}}' web",
+        "docker inspect -f '{{range .Mounts}}{{with .Source}}{{.x}}{{end}}{{.Type}}{{end}}' web",
+        "docker inspect -f '{{with .State.Health}}{{.Status}}{{else}}{{.State.Status}}{{end}}' web",
+        "psql -c 'select \"passwd\" is null from u'",
         "docker inspect -f '{{.State.Status}}' web; tail -f x", "docker inspect -f '{{.State.Status}}' web | grep -c running",
     };
     ASSERT_EQ(marks(secret, COUNT(secret), CMD_SENSITIVE, 1), 0);

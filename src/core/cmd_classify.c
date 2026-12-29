@@ -137,7 +137,8 @@ static CmdSafetyLevel classify_pass(const char *command, CmdPlatform platform,
         if (!*p) break;
 
         const char *seg_start = p;
-        const char *amp = NULL;                    /* an "&>" */
+        const char *amp = NULL;                    /* the first "&>" */
+        QuoteScan at_amp = qs;
         while (*p) {
             const char *here = p;
             /* Quoted or escaped characters never split; quote_step has
@@ -156,7 +157,7 @@ static CmdSafetyLevel classify_pass(const char *command, CmdPlatform platform,
                 const char *op = linux_like && (*p == '<' || *p == '>' || *p == '&')
                                      ? redirect_op_end(p, cmd_end) : NULL;
                 if (op) {
-                    if (*p == '&') amp = p;
+                    if (*p == '&' && !amp) { amp = p; at_amp = qs; }
                     p = op;
                     continue;
                 }
@@ -343,11 +344,19 @@ static CmdSafetyLevel classify_pass(const char *command, CmdPlatform platform,
             }
         }
 
-        /* dash and cmd.exe read "ls &>f reboot" as "ls &" and ">f reboot" */
-        if (amp) {
-            const char *after = amp + 1, *ts;
-            size_t tl, n = (size_t)(p - after);
-            if (next_token_to(&after, p, &ts, &tl) && ts[0] != '-') {
+        /* dash and cmd.exe read "ls &>f reboot" as "ls &" and ">f reboot", and so
+         * on up to the next "&>" */
+        while (amp) {
+            const char *next = redirect_op_end(amp, p), *after = amp + 1, *ts;
+            while (next < p) {
+                const char *here = next, *op;
+                if (!quote_step(&at_amp, &next, p)) continue;
+                if (*here == '&') { next = here; break; }
+                op = *here == '<' || *here == '>' ? redirect_op_end(here, p) : NULL;
+                if (op) next = op;
+            }
+            size_t tl, n = (size_t)(next - after);
+            if (next_token_to(&after, next, &ts, &tl) && ts[0] != '-') {
                 char amp_why[256] = "";
                 CmdSafetyLevel ran = classify_linux_segment(amp + 1, n, amp_why, sizeof amp_why);
                 if (ran > seg_level) {
@@ -356,6 +365,7 @@ static CmdSafetyLevel classify_pass(const char *command, CmdPlatform platform,
                         snprintf(reason_buf, reason_buf_size, "%s", amp_why);
                 }
             }
+            amp = next < p ? next : NULL;
         }
 
         /* What an inner command line (sh -c, eval, watch, xargs) ran adds its
