@@ -1423,6 +1423,21 @@ int test_ssh_open_failures_leave_nothing(void);
 int test_ssh_close_in_every_state(void);
 int test_ssh_close_wipes_unsent_input(void);
 int test_ssh_io_closes_the_session_it_was_given(void);
+
+/* test_ssh_signin.c */
+int test_ssh_connect_sets_the_session_up(void);
+int test_ssh_connect_handshake_fails(void);
+int test_ssh_connect_refuses_a_bad_port(void);
+int test_ssh_recv_callback_contract(void);
+int test_ssh_peer_closed_over_loopback(void);
+int test_ssh_reset_is_not_nothing_yet(void);
+int test_ssh_session_settings_reach_libssh2(void);
+int test_ssh_password_wrong_then_right(void);
+int test_ssh_no_method_in_common(void);
+int test_ssh_key_passphrase_wrong_then_right(void);
+int test_ssh_kept_passphrase_is_wiped(void);
+int test_ssh_kbdint_rounds(void);
+int test_ssh_kbdint_cancel_ends_the_connection(void);
 #endif
 
 /* test_shell_prompt.c */
@@ -7749,6 +7764,19 @@ int main(int argc, char **argv) {
     failed += test_ssh_close_in_every_state();
     failed += test_ssh_close_wipes_unsent_input();
     failed += test_ssh_io_closes_the_session_it_was_given();
+    failed += test_ssh_connect_sets_the_session_up();
+    failed += test_ssh_connect_handshake_fails();
+    failed += test_ssh_connect_refuses_a_bad_port();
+    failed += test_ssh_recv_callback_contract();
+    failed += test_ssh_peer_closed_over_loopback();
+    failed += test_ssh_reset_is_not_nothing_yet();
+    failed += test_ssh_session_settings_reach_libssh2();
+    failed += test_ssh_password_wrong_then_right();
+    failed += test_ssh_no_method_in_common();
+    failed += test_ssh_key_passphrase_wrong_then_right();
+    failed += test_ssh_kept_passphrase_is_wiped();
+    failed += test_ssh_kbdint_rounds();
+    failed += test_ssh_kbdint_cancel_ends_the_connection();
 #endif
 
     printf("\n--- Shell Prompt Detection ---\n");
