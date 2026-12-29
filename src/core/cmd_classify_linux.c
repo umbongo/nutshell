@@ -224,7 +224,7 @@ static CmdSafetyLevel classify_linux_segment_rules(const char *seg, size_t seg_l
         base1 = strip_path(tok1_start, tok1_len, &base1_len);
     }
 
-    /* Sensitive-read command rules: the command word is final here (sudo
+    /* Secret-read command rules: the command word is final here (sudo
      * peeled, wrappers still to recurse into). LINUX and UNKNOWN only. */
     if (sens_cmd_rules) {
         const char *sb = tok1_start, *sp = p;

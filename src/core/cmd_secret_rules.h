@@ -14,7 +14,7 @@
 /* 1 when the line is a device command that displays the configuration, for
  * the platforms with no rule table of their own (Comware, Junos, VyOS,
  * RouterOS) and for a session whose platform is not known yet. The table
- * platforms carry NR_SENSITIVE on their rows instead; 0 for them and for
+ * platforms carry NR_SECRETS on their rows instead; 0 for them and for
  * Linux. */
 int cmd_secret_config_display(CmdPlatform platform, const NetWord *words, size_t n);
 

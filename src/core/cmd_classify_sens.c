@@ -1,4 +1,4 @@
-/* src/core/cmd_classify_sens.c -- Sensitive reads: what the class rules cannot
+/* src/core/cmd_classify_sens.c -- Secret reads: what the class rules cannot
  * say, that a command shows a secret. This file holds the phrase, the work
  * budget of one classification, and the path and variable rules. The readings
  * of a word are in cmd_classify_sens_expand.c, UNC paths in
@@ -10,9 +10,9 @@
 #include <stdio.h>
 #include <stdlib.h>
 
-/* ----- Sensitive reads -----
+/* ----- Secret reads -----
  * A command recognised as reading credentials, secrets, the environment or
- * shell history carries CMD_MASK_SENSITIVE and is at least UNKNOWN (the floor
+ * shell history carries CMD_MASK_SECRETS and is at least UNKNOWN (the floor
  * is classify_mask_top()'s; spec decision 9, as changed on 2026-12-29). Best effort: a read these rules do not name is not flagged.
  *
  * Two kinds of rule, kept apart on purpose:
@@ -200,12 +200,12 @@ static int sens_comp_next(const char **p, const char *end, const char **s, size_
     return 1;
 }
 
-/* A glob-bearing path token ('*', '?', '[' or '{' and a '/') is sensitive
+/* A glob-bearing path token ('*', '?', '[' or '{' and a '/') names a secret
  * when it lies under a home directory's dot-entries (~/. $HOME/. /root/.
  * /home/<x>/.) or names .ssh, .aws, .kube, .gnupg or .config/gcloud: so
- * the glob in a dot-entry of the home directory is sensitive, while a
- * release-file glob under /etc and a bare listing of /home are not. */
-static int sens_glob_path_sensitive(const char *t, size_t n)
+ * the glob in a dot-entry of the home directory names one, while a
+ * release-file glob under /etc and a bare listing of /home do not. */
+static int sens_glob_path_secret(const char *t, size_t n)
 {
     static const char *const homes[] = {
         "~/.", "$HOME/.", "${HOME}/.", "%USERPROFILE%/.", "/root/.", NULL
@@ -456,14 +456,14 @@ static int sens_glob_ends_in(const SensGlobTok *t, int n, const char *ext)
     return reach[el];
 }
 
-/* Parent directories whose children are sensitive by name ("etc/shadow",
+/* Parent directories whose children are secret by name ("etc/shadow",
  * ".aws/credentials"): a glob parent that can be one of them is tried as it.
  * A glob that does not open with '.', '?' or '[' cannot match a dot-name. */
 static const char *const sens_glob_parents[] = { "etc", ".aws", ".kube", ".docker", "gh", "ssh", NULL };
 
-/* The phrase a glob component cs[0..cl) names, NULL when none. A sensitive
+/* The phrase a glob component cs[0..cl) names, NULL when none. A secret
  * name must match it with enough fixed positions (a literal, '?' or a class;
- * '*' fixes nothing): one when the name is sensitive only because of its
+ * '*' fixes nothing): one when the name is secret only because of its
  * parent and the parent is that one (etc/s*, proc/1/en*), two for a dot-file
  * glob (".e*"), three elsewhere ("*_rsa"). "*.json" is judged by its
  * extension alone, so "*.json" and "*.yml" name nothing. */
@@ -491,7 +491,7 @@ static const char *sens_glob_comp_phrase(const char *cs, size_t cl, const char *
         parent = 1;
     size_t elsewhere = (cl > 0 && cs[0] == '.') ? 2 : 3;
     /* Too few fixed positions to name anything: one is the least a name
-     * needs (under a sensitive parent), two otherwise, and an extension
+     * needs (under a secret parent), two otherwise, and an extension
      * needs two. "*" and a run of them name nothing, at no cost. */
     if (fixed < (parent ? 1u : 2u)) return NULL;
     if (!ext_form) {
@@ -520,7 +520,7 @@ static int sens_has_glob(const char *s, size_t n)
 
 #define SENS_PATH_DEPTH 64
 
-/* The phrase for one path-like token, NULL when it names nothing sensitive.
+/* The phrase for one path-like token, NULL when it names nothing secret.
  * Components are separated by '/', and by '\' once the caller has turned it
  * into '/'. "." is skipped and ".." steps back, so "/etc/x/../shadow" is
  * /etc/shadow. */
@@ -571,7 +571,7 @@ static const char *sens_path_phrase(const char *t, size_t n)
         }
         if (prev && !weak && sens_has_glob(prev, prev_len)) {
             /* "/e*" + "/shadow", "/e?c" + "/shado?": the glob parent tried as
-             * each parent that makes a name sensitive. */
+             * each parent that makes a name secret. */
             for (int i = 0; sens_glob_parents[i]; i++) {
                 const char *pn = sens_glob_parents[i];
                 if (pn[0] == '.' && prev[0] != '.' && prev[0] != '?' && prev[0] != '[') continue;
@@ -598,7 +598,7 @@ static const char *sens_path_phrase(const char *t, size_t n)
         sproc[depth] = (unsigned char)(sens_ci_eq(cs, cl, "proc") || pm != 0);
         depth++;
     }
-    return sens_glob_path_sensitive(t, n) ? SENS_CRED : NULL;
+    return sens_glob_path_secret(t, n) ? SENS_CRED : NULL;
 }
 
 static int sens_is_word_break(char c)
@@ -678,7 +678,7 @@ const char *sens_opaque_path_phrase(const char *w, size_t n)
     return ph;
 }
 
-/* The first sensitive phrase in one normalised reading, word by word. */
+/* The first secrets phrase in one normalised reading, word by word. */
 static const char *sens_scan_reading(const char *s, size_t n)
 {
     size_t i = 0;
@@ -804,7 +804,7 @@ static int sens_seg_names_paths_only(const char *seg, size_t n)
     return 0;
 }
 
-/* Scans one segment's text for sensitive paths and variables. Leaf function:
+/* Scans one segment's text for secret paths and variables. Leaf function:
  * it never recurses, so its buffer does not count against the classifier's
  * recursion depth. Allocation failure fails closed. */
 __attribute__((noinline)) void sens_scan_text(const char *seg, size_t n)

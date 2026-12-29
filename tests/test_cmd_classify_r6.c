@@ -121,7 +121,7 @@ static int r6_check(const char *cmd, CmdPlatform plat, CmdSafetyLevel level, int
     CmdSafetyLevel worst = CMD_READ;
     for (int i = 0; i < 4; i++)
         if (m & CMD_MASK_OF(i)) worst = (CmdSafetyLevel)i;
-    int got = (m & CMD_MASK_SENSITIVE) != 0;
+    int got = (m & CMD_MASK_SECRETS) != 0;
     int ok = (level == R6_ANY_LEVEL || worst == level) && got == marker &&
              (!want_reason || strcmp(r, want_reason) == 0);
     if (!ok)

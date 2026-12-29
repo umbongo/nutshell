@@ -164,7 +164,10 @@ int is_db_cli(const char *tok, size_t len);
 CmdSafetyLevel scan_db_cli_args(const char *base, size_t bl, const char *p,
                                 const char *end, const char **why);
 
-/* ----- cmd_classify_sens.c: sensitive reads: the phrase, the work budget, path and variable rules ----- */
+/* ----- cmd_classify_sens.c: secret reads: the phrase, the work budget, path and variable rules ----- */
+
+/* sens_ and SENS_ name the secret-read code: what finds that a command shows
+ * a secret and sets CMD_MASK_SECRETS. */
 
 #define SENS_CRED "reads credentials"
 #define SENS_HIST "reads shell history"
@@ -230,7 +233,7 @@ void sens_net_reset(void);
 int sens_net_phrase_build(char *out, size_t cap);
 void sens_scan_unc(const char *seg, size_t n);
 
-/* ----- cmd_classify_sens_cmds.c: the command rules of the sensitive reads, and sending a secret on ----- */
+/* ----- cmd_classify_sens_cmds.c: the command rules of the secret reads, and sending a secret on ----- */
 
 extern _Thread_local int sens_sends;
 

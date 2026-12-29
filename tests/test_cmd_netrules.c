@@ -265,7 +265,7 @@ static const NetRule nr_base_rows[] = {
     { "nat ...", CMD_WRITE, 0, "base {1}" },
     { "reload ...", CMD_WRITE, 0, "base reload" },
     { "wipe ...", CMD_CRITICAL, 0, "base wipe" },
-    { "export ...", CMD_WRITE, NR_SENSITIVE, "export" },
+    { "export ...", CMD_WRITE, NR_SECRETS, "export" },
     { "quiet ...", CMD_WRITE, 0, NULL },
     { NULL, 0, 0, NULL }
 };
@@ -323,7 +323,7 @@ int test_netrules_stored_command_floor(void) {
     TEST_END();
 }
 
-int test_netrules_sensitive_flag(void) {
+int test_netrules_secrets_flag(void) {
     TEST_BEGIN();
     const char *s = "x";
     (void)nr_c(&nr_base, "show x", NULL, 0, &s);
@@ -400,7 +400,7 @@ int test_netrules_tables_are_well_formed(void) {
                 ok = ok && p[2] == '}';
             }
             /* printed on the card after "Exposes secrets:" */
-            if (r->flags & NR_SENSITIVE)
+            if (r->flags & NR_SECRETS)
                 ok = ok && r->reason && r->reason[0] && !strchr(r->reason, '{') &&
                      strlen(r->reason) + sizeof "; opens a network share" <= CMD_REASON_MAX &&
                      r->level >= CMD_UNKNOWN;

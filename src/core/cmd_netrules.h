@@ -50,10 +50,10 @@
  * later. */
 #define NR_INNER_FLOOR_W 0x02u
 /* The command reveals credentials, keys or hashes: it prints them, sends them
- * off the box or takes the mask off them. Sets CMD_MASK_SENSITIVE. The row's
+ * off the box or takes the mask off them. Sets CMD_MASK_SECRETS. The row's
  * reason is what the approval card prints after "Exposes secrets:", so it is a
  * plain phrase that fits CMD_REASON_MAX, with no placeholder. */
-#define NR_SENSITIVE     0x04u
+#define NR_SECRETS       0x04u
 /* The first word matched after a "..." decides by its position: of the
  * matching rules that carry this flag, only those whose word comes earliest
  * on the line compete. For verbs whose subcommand can follow any number of
@@ -98,7 +98,7 @@ extern const NetRuleset netrules_fortios;
 /* The level of a line, given as its words. No words is CMD_READ. `reason` (may
  * be NULL) is written only when the deciding rule gives one; otherwise it is
  * left as it was. *secret (may be NULL) is set to the reason of the first rule
- * that took part and carries NR_SENSITIVE, else to NULL.
+ * that took part and carries NR_SECRETS, else to NULL.
  *
  * A command behind an NR_INNER rule is judged by the whole ruleset and, where
  * there is one, by the parent alone; the stricter wins, the parent on a tie. */

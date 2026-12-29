@@ -121,7 +121,7 @@ static CmdSafetyLevel classify_pass(const char *command, CmdPlatform platform,
     const char *first_seg = command + strspn(command, " \t");
     quote_scan_init(&qs, mode);
     tok_mode = mode;
-    /* The command rules of the sensitive-read check belong to the Linux
+    /* The command rules of the secret-read check belong to the Linux
      * reading of a line: LINUX, and UNKNOWN (auto, local PowerShell, cmd). */
     sens_cmd_rules = (platform == CMD_PLATFORM_LINUX || platform == CMD_PLATFORM_UNKNOWN);
     sens_caret_ruleset = (platform == CMD_PLATFORM_UNKNOWN);
@@ -274,7 +274,7 @@ static CmdSafetyLevel classify_pass(const char *command, CmdPlatform platform,
             }
         }
 
-        /* Sensitive paths and variables, under every platform ruleset: this
+        /* Secret paths and variables, under every platform ruleset: this
          * runs for whichever classifier rated the segment, so a device
          * ruleset that returned early cannot hide a credentials read. It
          * runs after a phrase was found too: a UNC path further on still
@@ -460,9 +460,9 @@ CmdSafetyLevel classify_core(const char *command, CmdPlatform platform,
     return level;
 }
 
-/* Every entry point comes through here: it resets the sensitive-read phrase,
- * classifies, and, when any pass at any depth found a sensitive read, adds
- * CMD_MASK_SENSITIVE and lifts READ to UNKNOWN in the level and the mask (the
+/* Every entry point comes through here: it resets the secret-read phrase,
+ * classifies, and, when any pass at any depth found a secret read, adds
+ * CMD_MASK_SECRETS and lifts READ to UNKNOWN in the level and the mask (the
  * whole line's: which segment read the secret is not kept). `why`, when
  * non-NULL, receives the phrase if it is still empty; `level_out` the worst
  * class. */
@@ -485,7 +485,7 @@ static unsigned classify_mask_top(const char *command, CmdPlatform platform,
             memcpy(sens_phrase + used, "; " SENS_NET_PREFIX, sizeof "; " SENS_NET_PREFIX);
     }
     if (sens_phrase[0]) {
-        mask |= CMD_MASK_SENSITIVE;
+        mask |= CMD_MASK_SECRETS;
         if (mask & CMD_MASK_OF(CMD_READ))
             mask = (mask & ~CMD_MASK_OF(CMD_READ)) | CMD_MASK_OF(CMD_UNKNOWN);
         if (level < CMD_UNKNOWN) {
@@ -555,10 +555,10 @@ unsigned cmd_classify_mask_session_ex(const char *command, CmdPlatform platform,
         mask |= classify_mask_top(command, CMD_PLATFORM_UNKNOWN, why, cls2, sizeof cls2, &lvl2);
         if (lvl2 > lvl) snprintf(cls, sizeof cls, "%s", cls2);
         /* one ruleset may know the display, the other call it a read */
-        if (mask & CMD_MASK_SENSITIVE) mask &= ~CMD_MASK_OF(CMD_READ);
+        if (mask & CMD_MASK_SECRETS) mask &= ~CMD_MASK_OF(CMD_READ);
     }
     if (reason && reason_cap > 0)
-        snprintf(reason, reason_cap, "%s", (mask & CMD_MASK_SENSITIVE) ? why : cls);
+        snprintf(reason, reason_cap, "%s", (mask & CMD_MASK_SECRETS) ? why : cls);
     return mask;
 }
 

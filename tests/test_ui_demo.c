@@ -354,7 +354,7 @@ int test_ui_demo_build_all_is_union(void)
     TEST_END();
 }
 
-/* The "approval" state shows one sensitive row: a command the classifier
+/* The "approval" state shows one row that exposes secrets: a command the classifier
  * recognises as a credentials read. It always asks (pending, never
  * approved), carries the reason the card prints after the command, and its
  * note like every other row. The number of demo states is pinned by
@@ -368,7 +368,7 @@ int test_ui_demo_approval_has_rows_that_expose_secrets(void)
     int n_pending = 0, n_held = 0;
     for (int i = 0; i < approval.count; i++) {
         const ApprovalEntry *e = &approval.entries[i];
-        if (!(e->safety_mask & CMD_MASK_SENSITIVE)) {
+        if (!(e->safety_mask & CMD_MASK_SECRETS)) {
             /* a row above READ carries the class reason; a READ row none */
             ASSERT_EQ(e->reason[0] != '\0', e->safety > CMD_READ);
             continue;

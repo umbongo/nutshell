@@ -47,7 +47,7 @@ static int r8_check(const char *cmd, CmdPlatform plat, CmdSafetyLevel level, int
     CmdSafetyLevel worst = CMD_READ;
     for (int i = 0; i < 4; i++)
         if (m & CMD_MASK_OF(i)) worst = (CmdSafetyLevel)i;
-    int got = (m & CMD_MASK_SENSITIVE) != 0;
+    int got = (m & CMD_MASK_SECRETS) != 0;
     int ok = (level == R8_ANY || worst == level) && got == marker;
     if (!ok)
         printf("  r8 mismatch: [%.120s] platform %d: class %d marker %d reason \"%s\"; want %d %d\n",
@@ -84,9 +84,9 @@ static int r8_prompt_and_marked(const char *cmd)
     unsigned mu = cmd_classify_mask_session_ex(cmd, CMD_PLATFORM_UNKNOWN, 0, NULL, 0);
     double ms = r8_ms_since(a);
     if (ms > R8_SLOW_MS) printf("  r8 slow input: %.1f ms (both rulesets)\n", ms);
-    if (!(ml & CMD_MASK_SENSITIVE) || !(mu & CMD_MASK_SENSITIVE))
+    if (!(ml & CMD_MASK_SECRETS) || !(mu & CMD_MASK_SECRETS))
         printf("  r8 unmarked hostile input [%.60s...]\n", cmd);
-    return ms <= R8_SLOW_MS && (ml & CMD_MASK_SENSITIVE) && (mu & CMD_MASK_SENSITIVE);
+    return ms <= R8_SLOW_MS && (ml & CMD_MASK_SECRETS) && (mu & CMD_MASK_SECRETS);
 }
 
 /* ----- A: a secret path named through a glob ----- */
@@ -176,7 +176,7 @@ int test_r8_glob_names_a_secret(void) {
     a = clock();
     unsigned mg = cmd_classify_mask_session_ex(b, CMD_PLATFORM_LINUX, 0, NULL, 0);
     ASSERT_TRUE(r8_ms_since(a) <= R8_SLOW_MS);
-    ASSERT_TRUE((mg & CMD_MASK_SENSITIVE) != 0);
+    ASSERT_TRUE((mg & CMD_MASK_SECRETS) != 0);
     free(b);
     TEST_END();
 }

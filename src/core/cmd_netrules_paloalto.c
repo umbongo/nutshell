@@ -20,15 +20,15 @@ static const NetRule panos_rules[] = {
      * last three are configuration mode, where a bare "show" prints the whole
      * tree. */
     { "SHow CONFig {RUNning|CANdidate|MERged|SAVed|pushed-shared-policy|pushed-template}"
-      " ...", CMD_UNKNOWN, NR_SENSITIVE, "reads stored secrets" },
+      " ...", CMD_UNKNOWN, NR_SECRETS, "reads stored secrets" },
     { "SHow SYstem STAte ...", CMD_UNKNOWN,
-      NR_SENSITIVE, "reads stored secrets" },
+      NR_SECRETS, "reads stored secrets" },
     { "SHow", CMD_UNKNOWN,
-      NR_SENSITIVE, "reads stored secrets" },
+      NR_SECRETS, "reads stored secrets" },
     { "SHow {mgt-config|deviceconfig|shared} ...", CMD_UNKNOWN,
-      NR_SENSITIVE, "reads stored secrets" },
+      NR_SECRETS, "reads stored secrets" },
     { "SHow {template|template-stack} ... config ...", CMD_UNKNOWN,
-      NR_SENSITIVE, "reads stored secrets" },
+      NR_SECRETS, "reads stored secrets" },
 
     /* The candidate configuration */
     { "{configure|set|edit|rename|copy|move|override|revert|import} ...", CMD_WRITE, 0,
@@ -36,7 +36,7 @@ static const NetRule panos_rules[] = {
     { "save ...",       CMD_WRITE, 0, "save config" },
     { "scp import ...", CMD_WRITE, 0, "scp import" },
     { "scp ...",        CMD_WRITE, 0, NULL },
-    { "scp export ...", CMD_WRITE, NR_SENSITIVE, "sends device files to another host" },
+    { "scp export ...", CMD_WRITE, NR_SECRETS, "sends device files to another host" },
     { "set deviceconfig system ... {ip-address|netmask|default-gateway} ...", CMD_CRITICAL, 0,
       "set deviceconfig system {+}: can strand management session" },
     { "commit ...",     CMD_CRITICAL, 0, "commit: applies config changes" },

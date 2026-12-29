@@ -2118,17 +2118,17 @@ int test_chat_fold_refresh_marks_changed_group_dirty(void) {
 }
 
 /* The class reason lives in u.cmd.why (popup only); the chip field stays
- * sensitive-only. One cut length, on a UTF-8 boundary, with an ellipsis. */
+ * secrets-only. One cut length, on a UTF-8 boundary, with an ellipsis. */
 int test_chat_msg_class_reason_popup_only(void) {
     TEST_BEGIN();
-    /* A non-sensitive Write entry: chip empty, class reason non-empty, and
+    /* An unmarked Write entry: chip empty, class reason non-empty, and
      * both survive the run log (the replayed row's popup matches the live one). */
     ApprovalQueue q;
     chat_approval_init(&q);
     int idx = chat_approval_add_session(&q, "touch /tmp/x", CMD_PLATFORM_LINUX, 0);
     ASSERT_TRUE(idx >= 0);
     ASSERT_TRUE(q.entries[idx].reason[0] != '\0');
-    ASSERT_EQ((int)(q.entries[idx].safety_mask & CMD_MASK_SENSITIVE), 0);
+    ASSERT_EQ((int)(q.entries[idx].safety_mask & CMD_MASK_SECRETS), 0);
     CmdRunRow row;
     cmd_run_row_from_entry(&q.entries[idx], 0, &row);
     ASSERT_STR_EQ(row.callout, "");
@@ -2143,7 +2143,7 @@ int test_chat_msg_class_reason_popup_only(void) {
     chat_msg_set_why(it, row.why);
     ASSERT_STR_EQ(it->u.cmd.callout, "");
     ASSERT_STR_EQ(it->u.cmd.why, q.entries[idx].reason);
-    /* a sensitive row keeps its chip */
+    /* a row that exposes secrets keeps its chip */
     /* The batch path (a rebuilt display) gives the same split. */
     {
         CmdBatchSet bs;

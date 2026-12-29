@@ -1,6 +1,6 @@
 /* src/core/cmd_classify_sens_expand.c -- What a shell makes of a word before a
  * command sees it: ANSI-C text, quotes and escapes taken off, brace lists,
- * extglob groups and expansions. The sensitive-read rules read every form. */
+ * extglob groups and expansions. The secret-read rules read every form. */
 #include "cmd_classify_internal.h"
 #include <string.h>
 #include <ctype.h>

@@ -11,9 +11,9 @@ static const NetRule fortios_rules[] = {
     /* Read, but they print passwords, keys or hashes: every "show" prints
      * configuration, and the tables that hold secrets grow by release */
     { "SHow ...", CMD_UNKNOWN,
-      NR_SENSITIVE, "reads stored secrets" },
+      NR_SECRETS, "reads stored secrets" },
     { "get system admin ...", CMD_UNKNOWN,
-      NR_SENSITIVE, "reads stored secrets" },
+      NR_SECRETS, "reads stored secrets" },
 
     /* execute */
     { "execute ...", CMD_WRITE, 0, "execute command" },
@@ -30,8 +30,8 @@ static const NetRule fortios_rules[] = {
     { "execute router ... clear ...", CMD_CRITICAL, 0,
       "execute router clear: resets routing adjacency" },
     { "execute {update-now|date|cli} ...", CMD_WRITE, 0, "execute {2}" },
-    { "execute backup ...", CMD_WRITE, NR_SENSITIVE, "sends a backup off the device" },
-    { "execute tac report ...", CMD_WRITE, NR_SENSITIVE, "reads stored secrets" },
+    { "execute backup ...", CMD_WRITE, NR_SECRETS, "sends a backup off the device" },
+    { "execute tac report ...", CMD_WRITE, NR_SECRETS, "reads stored secrets" },
 
     /* diagnose */
     { "diagnose ...", CMD_WRITE, 0, "diagnose command" },

@@ -34,7 +34,7 @@ int LLVMFuzzerTestOneInput(const uint8_t *data, size_t size)
     int ok = (mask & CMD_MASK_OF(plain)) != 0
           && session >= plain
           && session >= unknown
-          && (!(mask & CMD_MASK_SENSITIVE) ||
+          && (!(mask & CMD_MASK_SECRETS) ||
               (plain >= CMD_UNKNOWN && !(mask & CMD_MASK_OF(CMD_READ))));
     free(c);
     if (!ok) abort();

@@ -108,7 +108,7 @@ int cmd_policy_blocks(CmdPolicy p, CmdSafetyLevel worst);
  * why it is equivalent to a threshold for today's stops, and why it is
  * still written this way. An empty mask never runs unattended, and neither
  * does one carrying CMD_MASK_ASKS (a UNC path), at every policy, even
- * Critical with Auto-approve on. CMD_MASK_SENSITIVE is ignored: a command that
+ * Critical with Auto-approve on. CMD_MASK_SECRETS is ignored: a command that
  * exposes secrets is at least CMD_UNKNOWN, and its level decides (maintainer,
  * 2026-12-29). */
 int cmd_policy_runs_unattended(CmdPolicy p, unsigned safety_mask);

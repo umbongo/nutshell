@@ -8,7 +8,7 @@
 int test_cmd_callout_words(void) {
     TEST_BEGIN();
     char b[CMD_CALLOUT_MAX];
-    const unsigned s = CMD_MASK_SENSITIVE, a = CMD_MASK_SENSITIVE | CMD_MASK_ASKS;
+    const unsigned s = CMD_MASK_SECRETS, a = CMD_MASK_SECRETS | CMD_MASK_ASKS;
     ASSERT_EQ((int)cmd_callout_text(s, "reads credentials", b, sizeof b), (int)strlen(b));
     ASSERT_STR_EQ(b, "Exposes secrets: reads credentials");
     cmd_callout_text(a, "opens a network share: srv", b, sizeof b);

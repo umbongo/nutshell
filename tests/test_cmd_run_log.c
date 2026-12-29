@@ -93,7 +93,7 @@ int test_cmd_run_row_every_state(void)
     memset(&q, 0, sizeof(q));
     q.status = APPROVE_BLOCKED;
     q.quoted = 1;
-    q.safety_mask = CMD_MASK_SENSITIVE;
+    q.safety_mask = CMD_MASK_SECRETS;
     snprintf(q.reason, sizeof(q.reason), "reads credentials");
     CmdRunRow qr;
     cmd_run_row_from_entry(&q, 1, &qr);
@@ -143,7 +143,7 @@ int test_cmd_run_log_record_copies(void)
     CmdBatch *b = make_batch(&set, 3, 4);
     ASSERT_NOT_NULL(b);
     ASSERT_EQ(b->q.count, 3);
-    b->q.entries[1].safety_mask = CMD_MASK_SENSITIVE;
+    b->q.entries[1].safety_mask = CMD_MASK_SECRETS;
     snprintf(b->q.entries[1].reason, sizeof(b->q.entries[1].reason),
              "touches keys");
     chat_approval_set_executing(&b->q, 0);

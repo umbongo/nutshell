@@ -151,7 +151,7 @@ int cmd_policy_blocks(CmdPolicy p, CmdSafetyLevel worst)
 int cmd_policy_runs_unattended(CmdPolicy p, unsigned safety_mask)
 {
     if (safety_mask & CMD_MASK_ASKS) return 0;
-    safety_mask &= ~CMD_MASK_SENSITIVE;   /* a label for the card, not a class */
+    safety_mask &= ~CMD_MASK_SECRETS;   /* a label for the card, not a class */
     if (safety_mask == 0u) return 0;
     return (safety_mask & ~cmd_policy_unattended_mask(p)) == 0u;
 }

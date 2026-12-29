@@ -265,7 +265,7 @@ typedef struct {
     const NetWord *w;      /* the words the template's {1} counts from */
     size_t n;
     size_t gap;
-    const char *secret;   /* the reason of the first NR_SENSITIVE rule */
+    const char *secret;   /* the reason of the first NR_SECRETS rule */
 } Verdict;
 
 static Verdict judge(const NetRuleset *rs, const NetWord *w, size_t n)
@@ -291,7 +291,7 @@ static Verdict judge(const NetRuleset *rs, const NetWord *w, size_t n)
             v.reason = t->unknown_reason;
             break;
         }
-        if ((r->flags & NR_SENSITIVE) && !v.secret) v.secret = r->reason;
+        if ((r->flags & NR_SECRETS) && !v.secret) v.secret = r->reason;
         if (!(r->flags & (NR_INNER | NR_INNER_FLOOR_W))) {
             v.level = (CmdSafetyLevel)r->level;
             v.reason = r->reason;

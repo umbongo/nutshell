@@ -13,7 +13,7 @@ size_t cmd_callout_text(unsigned mask, const char *phrase, char *buf, size_t cap
 {
     if (!buf || cap == 0) return 0;
     buf[0] = '\0';
-    if (!(mask & CMD_MASK_SENSITIVE)) return 0;
+    if (!(mask & CMD_MASK_SECRETS)) return 0;
     if (!phrase) phrase = "";
 
     const char *lead = "Exposes secrets";

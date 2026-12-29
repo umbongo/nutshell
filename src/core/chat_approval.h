@@ -40,7 +40,7 @@ typedef struct {
     char reason[CMD_CLASS_REASON_MAX]; /* the classifier's why: what the
                                   * command exposes ("reads credentials", "opens a network
                                   * share: h") when safety_mask has
-                                  * CMD_MASK_SENSITIVE, else the class reason, cut
+                                  * CMD_MASK_SECRETS, else the class reason, cut
                                   * to CMD_CLASS_REASON_MAX with "…". Zeroed on
                                   * every add. */
     char note[CMD_NOTE_MAX];    /* the assistant's explanation for this command
@@ -71,7 +71,7 @@ void chat_approval_init(ApprovalQueue *q);
  *   every category at or below policy.unattended   -> APPROVE_APPROVED
  *   otherwise                                      -> APPROVE_PENDING
  *
- * A command that exposes secrets (CMD_MASK_SENSITIVE in safety_mask, `reason`
+ * A command that exposes secrets (CMD_MASK_SECRETS in safety_mask, `reason`
  * holds the phrase) goes by its level like any other; the level is at least
  * UNKNOWN. One that opens a network share (CMD_MASK_ASKS) is never APPROVED
  * here, at any policy: it is PENDING, or BLOCKED above the ceiling.

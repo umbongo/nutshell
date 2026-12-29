@@ -73,7 +73,7 @@ unsigned cmd_classify_mask_session(const char *command, CmdPlatform platform,
 
 /* Two bits beside the class bits. Neither is a class.
  *
- * CMD_MASK_SENSITIVE: running the command reveals secrets. It is recognised as
+ * CMD_MASK_SECRETS: running the command reveals secrets. It is recognised as
  * reading credentials, stored secrets, the environment or shell history, as
  * displaying a device's configuration, as sending any of those off a device,
  * or as opening a UNC path. Such a command is at least CMD_UNKNOWN, in the
@@ -85,9 +85,9 @@ unsigned cmd_classify_mask_session(const char *command, CmdPlatform platform,
  * CMD_MASK_ASKS: the command is never run unattended, whatever the policy. It
  * is set for a UNC path (\\host\share, //host/share: Windows sends the user's
  * NTLM hash to the host it names), and for a line too long to search for one.
- * Always with CMD_MASK_SENSITIVE. */
-#define CMD_MASK_SENSITIVE (1u << 4)
-#define CMD_MASK_ASKS      (1u << 5)
+ * Always with CMD_MASK_SECRETS. */
+#define CMD_MASK_SECRETS (1u << 4)
+#define CMD_MASK_ASKS    (1u << 5)
 #define CMD_REASON_MAX 64
 /* How the phrases of CMD_MASK_ASKS begin: cmd_callout.c words these rows
  * differently from "Exposes secrets". */
@@ -100,8 +100,8 @@ unsigned cmd_classify_mask_session(const char *command, CmdPlatform platform,
  * produce more (nested wrappers); its buffers are sized separately. */
 #define CMD_CLASS_REASON_MAX 128
 
-/* cmd_classify_mask_session() plus the "why". When CMD_MASK_SENSITIVE is set,
- * `reason` gets the first sensitive phrase in token order, bare ("reads
+/* cmd_classify_mask_session() plus the "why". When CMD_MASK_SECRETS is set,
+ * `reason` gets the first secrets phrase in token order, bare ("reads
  * credentials", "reads shell history", "reads the environment", "reads a
  * secret variable", "reads stored secrets", "reads the crontab", "opens a
  * network share: <host>[, <host>]" with each host cut from its head when long),

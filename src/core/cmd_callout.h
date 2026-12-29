@@ -17,7 +17,7 @@
  *   "Exposes secrets: reads credentials"
  *   "Exposes secrets: your Windows sign-in; opens a network share: host"
  *   "May expose secrets: too complex to check for secret reads"
- * "" when the mask has no CMD_MASK_SENSITIVE. Cut on a UTF-8 boundary to fit.
+ * "" when the mask has no CMD_MASK_SECRETS. Cut on a UTF-8 boundary to fit.
  * Returns the length written. NULL-safe. */
 size_t cmd_callout_text(unsigned mask, const char *phrase, char *buf, size_t cap);
 

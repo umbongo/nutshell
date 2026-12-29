@@ -1,4 +1,4 @@
-/* src/core/cmd_classify_sens_cmds.c -- The command rules of the sensitive reads
+/* src/core/cmd_classify_sens_cmds.c -- The command rules of the secret reads
  * (printenv, history, kubectl get secret, a grep for passwords, ...), and the
  * commands that send what they are given to another host. */
 #include "cmd_classify_internal.h"
@@ -225,7 +225,7 @@ static int sens_pattern_hits(const char *pat)
 /* 1 when a path is a directory that holds credentials, or (recursive) lies in
  * one: "grep x /etc/ssh/sshd_config" reads one file and is not a search of
  * the directory, "grep -r x /etc/ssh" is. */
-static int sens_dir_sensitive(const char *path, int recursive)
+static int sens_dir_secret(const char *path, int recursive)
 {
     static const char *const dirs[] = { ".aws", ".kube", ".gnupg", ".docker", ".azure", ".ssh", NULL };
     const char *p = path;
@@ -318,7 +318,7 @@ static void sens_grep_rule(const SensArgs *g, int rg, int always_rec)
     for (int i = 0; i < np; i++)
         if (sens_pattern_hits(pats[i])) { sens_note(SENS_CRED); return; }
     for (int i = first_file; i < nq; i++)
-        if (sens_dir_sensitive(pos[i], recursive)) { sens_note(SENS_CRED); return; }
+        if (sens_dir_secret(pos[i], recursive)) { sens_note(SENS_CRED); return; }
 }
 
 static int sens_cmd_known(const char *base, size_t bl)

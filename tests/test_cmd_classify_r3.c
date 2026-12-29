@@ -3,7 +3,7 @@
  * Security review 2026-12-05, round 3 (a claude-fable-5-2 re-review of
  * 8e2a437): every input the review measured as a bypass or as a false
  * positive, under both the Linux and the Unknown ruleset. Each row is the
- * worst class and whether the sensitive marker is set. The rules behind them:
+ * worst class and whether the secrets marker is set. The rules behind them:
  *  - since the maintainer's ruling of 2026-12-05 (reading over the network is
  *    a read), network clients, host flags and database hosts carry no
  *    marker; those rows stay as guards of that;
@@ -118,7 +118,7 @@ static int r3_check(const char *cmd, CmdPlatform plat, CmdSafetyLevel level, int
     CmdSafetyLevel worst = CMD_READ;
     for (int i = 0; i < 4; i++)
         if (m & CMD_MASK_OF(i)) worst = (CmdSafetyLevel)i;
-    int got = (m & CMD_MASK_SENSITIVE) != 0;
+    int got = (m & CMD_MASK_SECRETS) != 0;
     int ok = worst == level && got == marker;
     if (!ok)
         printf("  r3 mismatch: [%.200s] platform %d: class %d marker %d reason \"%s\"; want %d %d\n",
@@ -209,12 +209,12 @@ int test_r3_db_loopback_is_strict(void) {
     int bad = 0;
     for (int k = 0; k < 2; k++) {
         for (int i = 0; local[i]; i++)
-            if (cmd_classify_mask_session_ex(local[i], plats[k], 0, NULL, 0) & CMD_MASK_SENSITIVE) {
+            if (cmd_classify_mask_session_ex(local[i], plats[k], 0, NULL, 0) & CMD_MASK_SECRETS) {
                 printf("  loopback marked: [%s]\n", local[i]);
                 bad++;
             }
         for (int i = 0; remote[i]; i++)
-            if (cmd_classify_mask_session_ex(remote[i], plats[k], 0, NULL, 0) & CMD_MASK_SENSITIVE) {
+            if (cmd_classify_mask_session_ex(remote[i], plats[k], 0, NULL, 0) & CMD_MASK_SECRETS) {
                 printf("  remote marked: [%s]\n", remote[i]);
                 bad++;
             }

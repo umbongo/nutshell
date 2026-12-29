@@ -9,9 +9,9 @@
  *  - the secret-path and UNC rules judge every brace alternative and the
  *    word with its escapes and variables ($Q, ${...}, $env:Q, %Q%, ^) taken
  *    out;
- *  - a glob names a secret when a sensitive name matches it with enough
+ *  - a glob names a secret when a secret name matches it with enough
  *    fixed positions ('?' and '[...]' count, '*' does not): one under a
- *    parent that makes the name sensitive (etc, .aws, .kube, proc/<pid>),
+ *    parent that makes the name secret (etc, .aws, .kube, proc/<pid>),
  *    two for a dot-file glob, three elsewhere; "*.ext" is judged by its
  *    extension alone; the matcher is linear;
  *  - assignments: quoted and attached printf -v, subscripts, NAME[i]=;
@@ -203,7 +203,7 @@ static int r5_check(const char *cmd, CmdPlatform plat, CmdSafetyLevel level, int
     CmdSafetyLevel worst = CMD_READ;
     for (int i = 0; i < 4; i++)
         if (m & CMD_MASK_OF(i)) worst = (CmdSafetyLevel)i;
-    int got = (m & CMD_MASK_SENSITIVE) != 0;
+    int got = (m & CMD_MASK_SECRETS) != 0;
     int ok = (level == R5_ANY_LEVEL || worst == level) && got == marker;
     if (!ok)
         printf("  r5 mismatch: [%.200s] platform %d: class %d marker %d reason \"%s\"; want %d %d\n",

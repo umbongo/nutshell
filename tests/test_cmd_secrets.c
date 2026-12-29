@@ -20,7 +20,7 @@ static int is(CmdPlatform p, const char *cmd, CmdSafetyLevel level, const char *
     char r[CMD_REASON_MAX] = "";
     CmdSafetyLevel got = cmd_classify_session(cmd, p, 0);
     unsigned m = cmd_classify_mask_session_ex(cmd, p, 0, r, sizeof r);
-    int marked = (m & CMD_MASK_SENSITIVE) != 0;
+    int marked = (m & CMD_MASK_SECRETS) != 0;
     int want = !why || strcmp(why, "-") != 0;
     int ok = got == level && (m & CMD_MASK_OF(level)) != 0 && marked == want &&
              !(marked && (m & CMD_MASK_OF(CMD_READ))) &&
@@ -148,7 +148,7 @@ int test_secret_config_display_policy(void) {
             if (q.entries[0].status != policy[k].want)
                 printf("  [%s] platform %d policy %d\n", displays[i].cmd, (int)displays[i].p, (int)k);
             ASSERT_EQ((int)q.entries[0].status, (int)policy[k].want);
-            ASSERT_TRUE((q.entries[0].safety_mask & CMD_MASK_SENSITIVE) != 0u);
+            ASSERT_TRUE((q.entries[0].safety_mask & CMD_MASK_SECRETS) != 0u);
             ASSERT_STR_EQ(q.entries[0].reason, "reads stored secrets");
         }
     }
@@ -209,7 +209,7 @@ int test_secret_reads_linux(void) {
     for (size_t i = 0; i < sizeof cmds / sizeof cmds[0]; i++) {
         char r[CMD_REASON_MAX] = "";
         unsigned m = cmd_classify_mask_session_ex(cmds[i], L, 0, r, sizeof r);
-        int ok = (m & CMD_MASK_SENSITIVE) && !(m & CMD_MASK_ASKS) &&
+        int ok = (m & CMD_MASK_SECRETS) && !(m & CMD_MASK_ASKS) &&
                  cmd_classify(cmds[i], L) >= CMD_UNKNOWN;
         if (!ok) printf("  [%s] mask %u \"%s\"\n", cmds[i], m, r);
         ASSERT_TRUE(ok);
@@ -278,13 +278,13 @@ int test_secret_reads_not_flagged(void) {
     };
     for (size_t i = 0; i < sizeof rows / sizeof rows[0]; i++) {
         unsigned m = cmd_classify_mask(rows[i].cmd, rows[i].p);
-        if (m & (CMD_MASK_SENSITIVE | CMD_MASK_ASKS)) printf("  flagged: [%s]\n", rows[i].cmd);
-        ASSERT_EQ(m & (CMD_MASK_SENSITIVE | CMD_MASK_ASKS), 0u);
+        if (m & (CMD_MASK_SECRETS | CMD_MASK_ASKS)) printf("  flagged: [%s]\n", rows[i].cmd);
+        ASSERT_EQ(m & (CMD_MASK_SECRETS | CMD_MASK_ASKS), 0u);
     }
     /* a long argument is not a reason to flag a sender */
     char url[600] = "curl http://x/?q=";
     memset(url + strlen(url), 'a', 400);
-    ASSERT_EQ(cmd_classify_mask(url, L) & CMD_MASK_SENSITIVE, 0u);
+    ASSERT_EQ(cmd_classify_mask(url, L) & CMD_MASK_SECRETS, 0u);
     TEST_END();
 }
 
@@ -468,7 +468,7 @@ int test_curl_login_credential_is_unknown(void) {
     /* It still says so, and it runs unattended from Unknown up. */
     char why[CMD_REASON_MAX] = "";
     unsigned m = cmd_classify_mask_session_ex(login[0].cmd, L, 0, why, sizeof why);
-    ASSERT_TRUE((m & CMD_MASK_SENSITIVE) != 0);
+    ASSERT_TRUE((m & CMD_MASK_SECRETS) != 0);
     ASSERT_STR_EQ(why, "reads a secret variable");
     static const struct { int allowed; int unattended; ApprovalStatus want; } policy[] = {
         { CMD_UNKNOWN, CMD_UNKNOWN, APPROVE_APPROVED },

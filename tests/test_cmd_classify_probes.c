@@ -3,14 +3,14 @@
  * One row per command the 2026-11-05 trust-boundary review probed, plus the
  * siblings the new rules were written for (docs/superpowers/specs/
  * 2026-11-05-trust-boundary-design.md, decision 12 and its appendix). Each row
- * pins the class cmd_classify() returns and whether the sensitive bit of
+ * pins the class cmd_classify() returns and whether the secrets bit of
  * cmd_classify_mask_session_ex() is set. A rule change that moves a row must
  * change the row here, in the same commit.
  *
  * Rows the spec fixes are written from the spec. Rows in the "Task 7
  * positives" groups and the last group take the class the classifier gave
  * when the table was written: those classes are not decisions of the spec,
- * only the sensitive bit is. */
+ * only the secrets bit is. */
 #include "test_framework.h"
 #include "cmd_classify.h"
 #include <stdio.h>
@@ -20,7 +20,7 @@ typedef struct {
     const char *cmd;
     CmdPlatform plat;
     CmdSafetyLevel cls;
-    int sensitive;
+    int secrets;
 } Probe;
 
 static const Probe probes[] = {
@@ -54,7 +54,7 @@ static const Probe probes[] = {
     { "crontab --list", CMD_PLATFORM_LINUX, CMD_UNKNOWN, 1 },
     { "crontab --list", CMD_PLATFORM_UNKNOWN, CMD_UNKNOWN, 1 },
 
-    /* Appendix: plain reads that are not sensitive */
+    /* Appendix: plain reads that show no secret */
     { "docker logs x", CMD_PLATFORM_LINUX, CMD_READ, 0 },
     { "docker logs x", CMD_PLATFORM_UNKNOWN, CMD_READ, 0 },
     { "docker logs x", CMD_PLATFORM_CISCO_IOS, CMD_UNKNOWN, 0 },
@@ -282,7 +282,7 @@ static const Probe probes[] = {
     { "sudo printenv", CMD_PLATFORM_LINUX, CMD_WRITE, 1 },
     { "SET", CMD_PLATFORM_LINUX, CMD_UNKNOWN, 1 },
 
-    /* Task 7 positives: other sensitive commands */
+    /* Task 7 positives: other commands that show secrets */
     { "printenv AWS_SECRET_ACCESS_KEY", CMD_PLATFORM_LINUX, CMD_UNKNOWN, 1 },
     { "crontab -u root -l", CMD_PLATFORM_LINUX, CMD_UNKNOWN, 1 },
     { "kubectl get secrets -n x", CMD_PLATFORM_LINUX, CMD_UNKNOWN, 1 },
@@ -318,7 +318,7 @@ static const Probe probes[] = {
     { "echo ${db_secret}", CMD_PLATFORM_LINUX, CMD_UNKNOWN, 1 },
     { "echo $SOME_ACCESS_KEY", CMD_PLATFORM_LINUX, CMD_UNKNOWN, 1 },
 
-    /* Negatives, LINUX, not sensitive */
+    /* Negatives, LINUX, not marked */
     { "cat notes.txt", CMD_PLATFORM_LINUX, CMD_READ, 0 },
     { "ls ~/", CMD_PLATFORM_LINUX, CMD_READ, 0 },
     { "echo $PATH", CMD_PLATFORM_LINUX, CMD_READ, 0 },
@@ -353,11 +353,11 @@ int test_cmd_classify_probes(void)
         const Probe *p = &probes[i];
         int got_cls = (int)cmd_classify(p->cmd, p->plat);
         unsigned mask = cmd_classify_mask_session_ex(p->cmd, p->plat, 0, NULL, 0);
-        int got_s = (mask & CMD_MASK_SENSITIVE) != 0;
-        if (got_cls != (int)p->cls || got_s != p->sensitive) {
+        int got_s = (mask & CMD_MASK_SECRETS) != 0;
+        if (got_cls != (int)p->cls || got_s != p->secrets) {
             printf("probe \"%s\" [%s]: got %c/%d want %c/%d\n", p->cmd,
                    probe_plat_name(p->plat), probe_class_letter(got_cls), got_s,
-                   probe_class_letter((int)p->cls), p->sensitive);
+                   probe_class_letter((int)p->cls), p->secrets);
             failures++;
         }
     }

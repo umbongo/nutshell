@@ -792,7 +792,7 @@ Selected files by area, not a full listing.
 │   │   ├── cmd_classify_db.c          #   Database CLIs (mysql, psql, sqlite3, redis-cli, mongosh)
 │   │   ├── cmd_classify_linux.c       #   One segment under the Linux rules
 │   │   ├── cmd_classify_device.c      #   One segment under every other platform, and the shell floor of a device line
-│   │   ├── cmd_classify_sens*.c       #   Sensitive reads: paths and variables, command rules, UNC paths, shell expansions
+│   │   ├── cmd_classify_sens*.c       #   Secret reads: paths and variables, command rules, UNC paths, shell expansions
 │   │   ├── cmd_classify_internal.h    #   What the classifier's files share (private to them)
 │   │   ├── cmd_detect.c/.h            #   Device-platform detection from the login banner and prompt
 │   │   ├── cmd_netrules.c/.h          #   Matcher for the network-device rule tables (word patterns to levels)

@@ -1015,7 +1015,7 @@ int test_chat_approval_secrets_follow_the_level(void) {
             if (e < 0) continue;
             ASSERT_EQ((int)q.entries[e].status, (int)policy[k].want);
             /* the label is there in every state */
-            ASSERT_TRUE((q.entries[e].safety_mask & CMD_MASK_SENSITIVE) != 0u);
+            ASSERT_TRUE((q.entries[e].safety_mask & CMD_MASK_SECRETS) != 0u);
             ASSERT_STR_EQ(q.entries[e].reason, reads[i].why);
         }
     }
@@ -1049,7 +1049,7 @@ int test_chat_approval_network_share_always_asks(void) {
     TEST_END();
 }
 
-int test_chat_approval_sensitive_blocked_by_ceiling(void) {
+int test_chat_approval_secrets_blocked_by_ceiling(void) {
     TEST_BEGIN();
     ApprovalQueue q;
     chat_approval_init(&q);
@@ -1062,7 +1062,7 @@ int test_chat_approval_sensitive_blocked_by_ceiling(void) {
     TEST_END();
 }
 
-int test_chat_approval_unblock_keeps_sensitive_pending(void) {
+int test_chat_approval_unblock_keeps_secrets_pending(void) {
     TEST_BEGIN();
     ApprovalQueue q;
     chat_approval_init(&q);
@@ -1080,7 +1080,7 @@ int test_chat_approval_unblock_keeps_sensitive_pending(void) {
     TEST_END();
 }
 
-int test_chat_approval_quoted_records_sensitive_reason(void) {
+int test_chat_approval_quoted_records_secrets_reason(void) {
     TEST_BEGIN();
     ApprovalQueue q;
     chat_approval_init(&q);
@@ -1253,7 +1253,7 @@ int test_chat_approval_policy_walks_skip_tool(void) {
     TEST_END();
 }
 
-/* Every row carries the classifier's reason: the sensitive phrase when the
+/* Every row carries the classifier's reason: the secrets phrase when the
  * command reads secrets, else the class reason. */
 int test_chat_approval_reason_every_level(void) {
     TEST_BEGIN();

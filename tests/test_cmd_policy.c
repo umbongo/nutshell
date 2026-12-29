@@ -700,15 +700,15 @@ int test_policy_secrets_go_by_the_level(void) {
         for (int lvl = CMD_READ; lvl <= CMD_CRITICAL; lvl++) {
             unsigned plain = CMD_MASK_OF(lvl);
             /* the label changes nothing: the level decides */
-            ASSERT_EQ(cmd_policy_runs_unattended(p, plain | CMD_MASK_SENSITIVE),
+            ASSERT_EQ(cmd_policy_runs_unattended(p, plain | CMD_MASK_SECRETS),
                       cmd_policy_runs_unattended(p, plain));
-            ASSERT_EQ(cmd_policy_runs_unattended(p, plain | CMD_MASK_SENSITIVE), lvl <= stop);
+            ASSERT_EQ(cmd_policy_runs_unattended(p, plain | CMD_MASK_SECRETS), lvl <= stop);
             /* a UNC path asks at every policy */
             ASSERT_EQ(cmd_policy_runs_unattended(p, plain | CMD_MASK_ASKS), 0);
-            ASSERT_EQ(cmd_policy_runs_unattended(p, plain | CMD_MASK_SENSITIVE | CMD_MASK_ASKS), 0);
+            ASSERT_EQ(cmd_policy_runs_unattended(p, plain | CMD_MASK_SECRETS | CMD_MASK_ASKS), 0);
         }
         /* no class at all never runs */
-        ASSERT_EQ(cmd_policy_runs_unattended(p, CMD_MASK_SENSITIVE), 0);
+        ASSERT_EQ(cmd_policy_runs_unattended(p, CMD_MASK_SECRETS), 0);
         ASSERT_EQ(cmd_policy_runs_unattended(p, 0u), 0);
     }
     TEST_END();

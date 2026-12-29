@@ -3,7 +3,7 @@
  * Security review 2026-12-05, third round (a claude-fable-5-2 re-review of
  * 37e4d20): every input the re-review measured as a bypass, plus the
  * regressions it listed, asserted under both the Linux and the Unknown
- * ruleset. Each row is the worst class, whether the sensitive marker is set,
+ * ruleset. Each row is the worst class, whether the secrets marker is set,
  * and (when not NULL) the reason line. The structural rules behind them:
  *  - a word that expands ($, backtick, history !) on a database line is WRITE;
  *  - no argument is dropped silently (more than 256 marks the command);
@@ -163,7 +163,7 @@ static int r2_check(const char *cmd, CmdPlatform plat, CmdSafetyLevel level, int
     CmdSafetyLevel worst = CMD_READ;
     for (int i = 0; i < 4; i++)
         if (m & CMD_MASK_OF(i)) worst = (CmdSafetyLevel)i;
-    int got = (m & CMD_MASK_SENSITIVE) != 0;
+    int got = (m & CMD_MASK_SECRETS) != 0;
     int ok = worst == level && got == marker && (!reason || strcmp(r, reason) == 0);
     if (!ok)
         printf("  r2 mismatch: [%s] platform %d: class %d marker %d reason \"%s\"; want %d %d%s%s\n",
@@ -238,11 +238,11 @@ int test_r2_loopback_is_the_whole_value(void) {
     for (int k = 0; k < 2; k++) {
         for (int i = 0; local[i]; i++) {
             unsigned m = cmd_classify_mask_session_ex(local[i], plats[k], 0, NULL, 0);
-            if (m & CMD_MASK_SENSITIVE) { printf("  loopback marked: [%s]\n", local[i]); bad++; }
+            if (m & CMD_MASK_SECRETS) { printf("  loopback marked: [%s]\n", local[i]); bad++; }
         }
         for (int i = 0; remote[i]; i++) {
             unsigned m = cmd_classify_mask_session_ex(remote[i], plats[k], 0, NULL, 0);
-            if (m & CMD_MASK_SENSITIVE) { printf("  remote marked: [%s]\n", remote[i]); bad++; }
+            if (m & CMD_MASK_SECRETS) { printf("  remote marked: [%s]\n", remote[i]); bad++; }
         }
     }
     ASSERT_EQ(bad, 0);
