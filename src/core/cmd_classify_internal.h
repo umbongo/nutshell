@@ -239,8 +239,32 @@ void sens_command_rules(const char *base, size_t bl,
 void sens_send_rule(const char *base, size_t bl, const char *args);
 int sens_send_reaches(int sends, const char *seg, size_t n, int piped);
 
+/* ----- cmd_classify_linux.c: one segment under the Linux rules ----- */
+
+CmdSafetyLevel classify_linux_segment(const char *seg, size_t seg_len,
+                                      char *reason_buf, size_t reason_buf_size);
+
+/* ----- cmd_classify_device.c: one segment under every other platform, and the device floor ----- */
+
+CmdSafetyLevel classify_net_segment(const NetRuleset *rules, const char *seg,
+                                    char *reason_buf, size_t reason_buf_size);
+void sens_config_display(CmdPlatform platform, const char *seg);
+CmdSafetyLevel classify_hp_comware_segment(const char *seg, size_t seg_len,
+                                           char *reason_buf, size_t reason_buf_size);
+CmdSafetyLevel classify_junos_segment(const char *seg, size_t seg_len,
+                                      char *reason_buf, size_t reason_buf_size);
+CmdSafetyLevel classify_vyos_segment(const char *seg, size_t seg_len,
+                                     char *reason_buf, size_t reason_buf_size);
+CmdSafetyLevel classify_mikrotik_segment(const char *seg, size_t seg_len,
+                                         char *reason_buf, size_t reason_buf_size);
+CmdSafetyLevel classify_unknown_segment(const char *seg, size_t seg_len,
+                                        char *reason_buf, size_t reason_buf_size);
+CmdSafetyLevel device_shell_floor(const char *seg, size_t seg_len, CmdPlatform platform,
+                                  char *reason_buf, size_t reason_buf_size);
+
 /* ----- cmd_classify.c: the top level ----- */
 
+extern _Thread_local int sens_cmd_rules;
 extern _Thread_local int sens_caret_ruleset;
 
 CmdSafetyLevel classify_core(const char *command, CmdPlatform platform,
