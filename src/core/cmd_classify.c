@@ -179,7 +179,8 @@ static CmdSafetyLevel classify_pass(const char *command, CmdPlatform platform,
         if (!is_pipe_target) pipeline = seg_start;
 
         CmdSafetyLevel seg_level;
-        (void)class_spend(80 + seg_len);
+        /* a device's rules read the segment several times over */
+        (void)class_spend(linux_like ? 80 + seg_len : 480 + 4 * seg_len);
         TokSpan outer_span = tok_span_set(seg_start, seg_len);
 
         seg_inner_mask = 0;

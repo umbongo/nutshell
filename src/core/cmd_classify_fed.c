@@ -531,6 +531,7 @@ CmdSafetyLevel fed_segment_level(const char *seg, size_t n, char *why, size_t ca
     f.why = why;
     f.cap = cap;
     if (cap > 0) why[0] = '\0';
+    if (class_spend(160 + 2 * n)) return CMD_READ;                     /* the line is a WRITE */
     /* PowerShell: "& ([scriptblock]::Create((irm x)))" */
     if (sens_has_ci(seg, n, "scriptblock]::create") && fed_downloads(seg, seg + n))
         fed_raise(&f, CMD_CRITICAL, "runs what it downloads");
@@ -546,6 +547,7 @@ const char *fed_segment_end(const char *seg, const char *end, const char *line_e
     const char *p = seg;
     FedWord w;
     if (end >= line_end || !memchr(seg, '(', (size_t)(end - seg))) return end;
+    if (class_spend((size_t)(line_end - seg))) return end;
     while (p < end && fed_next(NULL, &p, line_end, &w)) {}
     return p > end ? p : end;
 }
