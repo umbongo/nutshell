@@ -99,7 +99,7 @@ static CmdDispatchAction tick(Rig *r, unsigned ms)
     case CMD_DISPATCH_SEND: {
         const char *cmd = b->q.entries[r->last.idx].command;
         if (cmd_dispatch_send_check(&r->io, cmd) == CMD_SEND_OK &&
-            cmd_dispatch_write(&r->io, cmd, r->last.line_clear)) {
+            cmd_dispatch_write(&r->io, cmd, r->last.line_clear) == CMD_SEND_OK) {
             cmd_dispatch_sent(&r->d, r->last.idx, r->now);
         } else {
             r->refused++;
@@ -791,11 +791,40 @@ int test_dispatch_refused_write_sends_no_enter(void)
         rig_open(&r, SESSION_SSH, NULL);
         r.refuse_from = cases[i].from;
         ASSERT_EQ(cmd_dispatch_write(&r.io, "ls", DISPATCH_LINE_CLEAR_READLINE),
-                  cases[i].from == 0);
+                  cases[i].from ? CMD_SEND_REFUSED : CMD_SEND_OK);
         ASSERT_STR_EQ(r.typed, cases[i].typed);
         ASSERT_EQ(r.writes, cases[i].writes);
         rig_close(&r);
     }
+    TEST_END();
+}
+
+/* The same refusal by a transport that has just died is a lost session, also
+ * when the death was found by a write that still said yes. */
+static int rig_dead(void *ctx)
+{
+    const Rig *r = (const Rig *)ctx;
+    return r->refuse_from && r->writes + 1 >= r->refuse_from;
+}
+
+int test_dispatch_dead_link_is_no_refusal(void)
+{
+    TEST_BEGIN();
+    for (int from = 1; from <= 3; from++) {
+        Rig r;
+        rig_open(&r, SESSION_SSH, NULL);
+        r.io.dead = rig_dead;
+        ASSERT_EQ(cmd_dispatch_send_check(&r.io, "ls"), CMD_SEND_OK);
+        ASSERT_EQ(session_io_live_conn(&r.io), r.io.conn);
+        r.refuse_from = from;
+        ASSERT_EQ(cmd_dispatch_write(&r.io, "ls", DISPATCH_LINE_CLEAR_READLINE),
+                  CMD_SEND_NO_SESSION);
+        ASSERT_EQ(r.writes, from);
+        ASSERT_EQ(cmd_dispatch_send_check(&r.io, "ls"), CMD_SEND_NO_SESSION);
+        ASSERT_EQ(session_io_live_conn(&r.io), 0u);
+        rig_close(&r);
+    }
+    ASSERT_EQ(session_io_live_conn(NULL), 0u);
     TEST_END();
 }
 

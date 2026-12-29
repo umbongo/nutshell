@@ -63,7 +63,17 @@ typedef struct SessionIo {
      * connection before it. A command approved for one number is never sent to
      * another (src/core/cmd_dispatch.h). 0: no transport. */
     uint32_t conn;
+    /* 1 once the transport can take nothing more, before poll() has said so: a
+     * write can meet the loss itself, and a refused write alone does not tell a
+     * lost connection from a full queue. NULL: never. */
+    int (*dead)(void *ctx);
 } SessionIo;
+
+/* The connection of `io` that commands can go to; 0 for none, or a dead one. */
+static inline uint32_t session_io_live_conn(const SessionIo *io)
+{
+    return (io && !(io->dead && io->dead(io->ctx))) ? io->conn : 0;
+}
 
 /* The number for a new connection: never 0, not given twice in 2^32 calls. Any
  * thread. */

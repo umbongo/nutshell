@@ -162,7 +162,12 @@ the first had run. Shown in the real panel with a session that refuses one write
 `test_dispatch_refused_command_reads_not_run`, `test_ai_panel_refused_command_ends_the_queue`. At first
 a `run_command` batch was then answered "session ended", in a session that was still there, and the
 assistant got no turn; it now says what was refused and goes on
-(`test_runcmd_results_refused_command`, `test_ai_panel_refused_run_command_goes_on`).
+(`test_runcmd_results_refused_command`, `test_ai_panel_refused_run_command_goes_on`). A write refused
+because the link has just died is told apart (`SessionIo.dead`) and ends as an ended session, with no
+request for a `run_command` card: `test_dispatch_dead_link_is_no_refusal`,
+`test_ssh_tx_link_dies_under_a_command`, `test_telnet_io_win_reset_under_a_command`,
+`test_ai_panel_link_dies_under_a_command`, `test_ai_panel_run_on_a_dead_link`. For a local shell only the
+live side and the administrator helper's end are tested, not a broken input pipe.
 
 **Bug 6. A queue went on in a reconnected session.** The dispatcher looks for a lost session on its
 250 ms tick. A local shell that ends and is started again between two ticks was never seen as lost,

@@ -580,7 +580,7 @@ own tail (a follow-up).
 | *(2026-12-29)* `ai_chat_end_lapsed_batches`: approved for a connection that is over and not running (behind another batch, in a hidden tab, behind a reply) | `ai_chat_dispatch.c` | no (cause SESSION_ENDED) |
 | *(2026-12-29)* `ai_chat_dispatch_cancel`, a command that could not be sent in a live session | `ai_chat_dispatch.c` | yes |
 | `ai_chat_dispatch_cancel`, Stop (Send while dispatching) | `ai_chat.c` | no (`[EXEC]` sends one today; goal 4) |
-| `ai_chat_dispatch_cancel`, the tick's session-ended branch | `ai_chat_dispatch.c` | no (`[EXEC]` sends one today) |
+| `ai_chat_dispatch_cancel`, the tick's session-ended branch *(2026-12-29: also when the write of a command finds the link lost)* | `ai_chat_dispatch.c` | no (`[EXEC]` sends one today) |
 | `ai_chat_dispatch_cancel`, tab switch (`do_session_switch`) | `ai_chat.c` | no (today's notify 0) |
 | *(round 2)* `ai_chat_dispatch_cancel`, Retry (`IDC_ACTIVITY_RETRY`) | `ai_chat.c` | yes, from the results |
 | *(code)* A typed message while the batch is unsettled | `ai_chat_send.c` | no: the message continues |

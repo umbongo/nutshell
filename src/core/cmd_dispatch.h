@@ -118,8 +118,9 @@ void cmd_dispatch_not_sent(CmdBatch *batch, int idx);
 
 typedef enum {
     CMD_SEND_OK,
-    CMD_SEND_NO_SESSION,   /* no transport */
-    CMD_SEND_UNSAFE        /* a control or bidirectional character in the command */
+    CMD_SEND_NO_SESSION,   /* no transport, or one that is dead */
+    CMD_SEND_UNSAFE,       /* a control or bidirectional character in the command */
+    CMD_SEND_REFUSED       /* the transport lives and did not take it (its queue is full) */
 } CmdSendCheck;
 
 /* May `cmd` be typed at all? The last check before the bytes leave: the reply's
@@ -128,8 +129,9 @@ CmdSendCheck cmd_dispatch_send_check(const SessionIo *io, const char *cmd);
 
 /* Type `cmd`: the clear-line prefix if the mode says so, the command, Enter.
  * Stops at the first refused write, so a command the transport did not take is
- * never followed by a bare Enter. 1 when all of it was taken, else 0. */
-int cmd_dispatch_write(const SessionIo *io, const char *cmd, DispatchLineClearMode mode);
+ * never followed by a bare Enter. OK when all of it was taken; else NO_SESSION
+ * when the link turned out to be lost, REFUSED when it is still there. */
+CmdSendCheck cmd_dispatch_write(const SessionIo *io, const char *cmd, DispatchLineClearMode mode);
 
 /* A batch the user saw end (Stop, the session ending): when the shell holds an
  * unfinished line, send Ctrl+C so that what the user types next is not swallowed

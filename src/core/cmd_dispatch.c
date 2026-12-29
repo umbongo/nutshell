@@ -256,19 +256,20 @@ void cmd_dispatch_sent(CmdDispatch *d, int idx, unsigned long long now_ms)
 
 CmdSendCheck cmd_dispatch_send_check(const SessionIo *io, const char *cmd)
 {
-    if (!io || !io->write) return CMD_SEND_NO_SESSION;
+    if (!io || !io->write || (io->dead && io->dead(io->ctx))) return CMD_SEND_NO_SESSION;
     if (text_has_unsafe_command_char(cmd)) return CMD_SEND_UNSAFE;
     return CMD_SEND_OK;
 }
 
-int cmd_dispatch_write(const SessionIo *io, const char *cmd, DispatchLineClearMode mode)
+CmdSendCheck cmd_dispatch_write(const SessionIo *io, const char *cmd, DispatchLineClearMode mode)
 {
-    if (mode == DISPATCH_LINE_CLEAR_READLINE &&
-        io->write(io->ctx, "\x05\x15", 2) < 0)
-        return 0;
     /* CR = the Enter key, same as WM_CHAR. */
-    return io->write(io->ctx, cmd, strlen(cmd)) >= 0 &&
-           io->write(io->ctx, "\r", 1) >= 0;
+    if ((mode != DISPATCH_LINE_CLEAR_READLINE || io->write(io->ctx, "\x05\x15", 2) >= 0) &&
+        io->write(io->ctx, cmd, strlen(cmd)) >= 0 &&
+        io->write(io->ctx, "\r", 1) >= 0)
+        return CMD_SEND_OK;
+    /* The prefix may have been taken by the very write that lost the link. */
+    return (io->dead && io->dead(io->ctx)) ? CMD_SEND_NO_SESSION : CMD_SEND_REFUSED;
 }
 
 void cmd_dispatch_drop_unfinished_line(const SessionIo *io, const Terminal *term,

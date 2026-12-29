@@ -261,7 +261,7 @@ typedef struct {
     CmdDispatch dispatch;
     int session_end_row_posted;      /* the "session ended" row is out for the
                                       * ended session now shown (never set with
-                                      * a transport attached); reset when a
+                                      * a live transport attached); reset when a
                                       * session is (re)attached */
     int save_reasoning;           /* "ai_save_reasoning": AI_SAVE_REASONING_*; ai_chat_set_save_reasoning() sets it, Ask until the host pushes it */
     int fullscreen_typing;        /* "ai_fullscreen_typing": ai_chat_set_fullscreen_typing() sets it; 0 until the host pushes it */
@@ -456,11 +456,12 @@ static inline const char *active_shell_name(const AiChatData *d)
     return (d && d->shell_name[0]) ? d->shell_name : NULL;
 }
 
-/* The connection the displayed session is on (SessionIo.conn), 0 for none. What
- * the user or Auto-approve approves now is approved for it and no other. */
+/* The connection the displayed session is on (SessionIo.conn), 0 for none or one
+ * that is dead and not yet reported. What the user or Auto-approve approves now
+ * is approved for it and no other. */
 static inline uint32_t active_conn(const AiChatData *d)
 {
-    return (d && d->active_io) ? d->active_io->conn : 0;
+    return d ? session_io_live_conn(d->active_io) : 0;
 }
 
 /* Helper: check if the currently active session has a busy AI stream */

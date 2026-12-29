@@ -1,6 +1,7 @@
 /* An open SSH channel against a scripted server (tests/fake_libssh2.h): what
  * reaches the terminal, what reaches the server, and what is left behind. */
 #include "test_framework.h"
+#include "cmd_dispatch.h"
 #include "fake_libssh2.h"
 #include "paste_write.h"
 #include "ssh_io.h"
@@ -365,11 +366,19 @@ int test_ssh_tx_full_queue_refuses(void)
         ASSERT_EQ(t.io.write(t.io.ctx, text, 30000u), 30000);
         ASSERT_EQ(t.io.write(t.io.ctx, text, 20000u), -1);
         ASSERT_EQ(tick(&t), 0);                  /* full is not dead */
+        ASSERT_EQ(session_io_live_conn(&t.io), t.io.conn);
         fake_ssh.write_after = 0;
         ASSERT_EQ(tick(&t), 0);
         ASSERT_TRUE(server_has(text, 30000u));
         ASSERT_EQ(type(&t, "!"), 1);             /* and there is room again */
         ASSERT_EQ(fake_ssh.rx_len, (size_t)30001u);
+        /* a command too long for what is left: refused by a link that lives */
+        t.ch->outq.cap = 10u;
+        text[100] = '\0';
+        ASSERT_EQ(cmd_dispatch_write(&t.io, text, DISPATCH_LINE_CLEAR_READLINE),
+                  CMD_SEND_REFUSED);
+        ASSERT_EQ(fake_ssh.rx_len, (size_t)30003u);   /* the prefix, no Enter */
+        ASSERT_EQ(session_io_live_conn(&t.io), t.io.conn);
     }
     tab_close(&t);
     free(text);
@@ -423,6 +432,25 @@ int test_ssh_tx_dead_channel_stays_dead(void)
     ASSERT_EQ(ssh_channel_drain(t.ch), -1);
     ASSERT_EQ(fake_ssh.write_calls, calls);
     ASSERT_EQ(fake_ssh.rx_len, (size_t)0);
+    tab_close(&t);
+    TEST_END();
+}
+
+/* A command is typed on a link that is already gone: the clear-line prefix finds
+ * out, and still says it was taken. */
+int test_ssh_tx_link_dies_under_a_command(void)
+{
+    TEST_BEGIN();
+    Tab t;
+    ASSERT_TRUE(tab_open(&t));
+    ASSERT_EQ(session_io_live_conn(&t.io), t.io.conn);
+    fake_ssh.write_rc[0] = LIBSSH2_ERROR_SOCKET_SEND;
+    fake_ssh.n_write = 1;
+    ASSERT_EQ(cmd_dispatch_write(&t.io, "ls", DISPATCH_LINE_CLEAR_READLINE),
+              CMD_SEND_NO_SESSION);
+    ASSERT_EQ(session_io_live_conn(&t.io), 0u);
+    ASSERT_EQ(fake_ssh.rx_len, (size_t)0);
+    ASSERT_EQ(tick(&t), -1);
     tab_close(&t);
     TEST_END();
 }

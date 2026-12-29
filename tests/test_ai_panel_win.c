@@ -49,6 +49,7 @@ typedef struct {
     char            typed[1024];
     size_t          len;
     int             writes, refuse_from;
+    int             dies_at;     /* this write is taken, and the link is gone after it */
 } Tab;
 
 typedef struct {
@@ -61,11 +62,18 @@ static int tab_write(void *ctx, const char *data, size_t len)
     Tab *t = (Tab *)ctx;
     t->writes++;
     if (t->refuse_from && t->writes >= t->refuse_from) return -1;
+    if (t->dies_at && t->writes > t->dies_at) return -1;
     if (len > sizeof t->typed - 1 - t->len) return -1;
     memcpy(t->typed + t->len, data, len);
     t->len += len;
     t->typed[t->len] = '\0';
     return (int)len;
+}
+
+static int tab_dead(void *ctx)
+{
+    const Tab *t = (const Tab *)ctx;
+    return t->dies_at && t->writes >= t->dies_at;
 }
 
 static void out(Tab *t, const char *text) { term_process(t->term, text, strlen(text)); }
@@ -74,7 +82,9 @@ static void tab_connect(Tab *t)
 {
     memset(&t->io, 0, sizeof t->io);
     t->io.write = tab_write;
+    t->io.dead = tab_dead;
     t->io.ctx = t;
+    t->dies_at = 0;
     t->io.kind = SESSION_SSH;
     t->io.conn = session_io_next_conn();
 }
@@ -725,6 +735,64 @@ int test_ai_panel_refused_run_command_goes_on(void)
         ASSERT_TRUE(answered(&r));
         ASSERT_EQ(rig_close(&r), 0);
     }
+    TEST_END();
+}
+
+/* The link is lost and the command's own clear-line prefix finds out, before the
+ * window does: that is an ended session, not a refusal by a live one. */
+int test_ai_panel_link_dies_under_a_command(void)
+{
+    TEST_BEGIN();
+    for (int runcmd = 0; runcmd <= 1; runcmd++) {
+        Rig r;
+        ASSERT_TRUE(rig_open(&r, NULL));
+        press(&r, IDC_CMD_APPROVE_ALL, runcmd ? runcmd_card(&r, "cd /tmp/x", "ls build")
+                                              : card(&r.a, "cd /tmp/x", "ls build", 0));
+        press(&r, IDC_CMD_APPROVE_ALL, card(&r.a, "behind", NULL, 0));
+        r.a.dies_at = r.a.writes + 1;
+        tick(&r);
+        ASSERT_EQ(data(&r)->dispatch.active, 0);
+        ASSERT_EQ(r.a.st->batches.count, 0);
+        ASSERT_EQ(row_shown(&r, "session ended"), 1);
+        ASSERT_EQ(row_shown(&r, "could not be sent"), 0);
+        const AiConversation *c = &data(&r)->conv;
+        if (runcmd) {
+            ASSERT_EQ(r.a.st->busy, 0);              /* nothing asks for more on a dead link */
+            ASSERT_EQ(noted(c, "not run (session ended)"), 1);
+            ASSERT_EQ(noted(c, "cancelled before it was sent (the session ended)"), 1);
+        } else {
+            ASSERT_TRUE(conv_has(c, "session these commands were for has ended"));
+        }
+        ASSERT_TRUE(answered(&r));
+        /* The window hears of it: said once is enough. */
+        lose(&r);
+        ticks(&r);
+        ASSERT_EQ(row_shown(&r, "session ended"), 1);
+        reconnect(&r);
+        ticks(&r);
+        ASSERT_STR_EQ(r.a.typed, CLR);
+        ASSERT_EQ(rig_close(&r), 0);
+    }
+    TEST_END();
+}
+
+/* Approved on a link that is already dead, before the window has noticed. */
+int test_ai_panel_run_on_a_dead_link(void)
+{
+    TEST_BEGIN();
+    Rig r;
+    ASSERT_TRUE(rig_open(&r, NULL));
+    r.a.dies_at = 1;
+    r.a.writes = 1;
+    press(&r, IDC_CMD_APPROVE_ALL, card(&r.a, "one", NULL, 0));
+    ticks(&r);
+    lose(&r);
+    reconnect(&r);
+    ticks(&r);
+    ASSERT_EQ(r.a.len, 0u);
+    ASSERT_EQ(r.a.st->batches.count, 0);
+    ASSERT_EQ(row_shown(&r, "session ended"), 1);
+    ASSERT_EQ(rig_close(&r), 0);
     TEST_END();
 }
 

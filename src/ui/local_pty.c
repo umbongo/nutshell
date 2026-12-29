@@ -111,6 +111,7 @@ struct LocalPty {
     unsigned char first[LOCAL_PTY_FIRST_MAX];
     size_t  first_len;
     volatile LONG wrote_anything; /* set/read with Interlocked*, not under cs */
+    volatile LONG input_gone;     /* the same: a write failed, so the pipe is broken */
 
     int     env_inherited; /* build_env_block() failed: the child got our own
                              * environment verbatim, not spec->env. Cleared by
@@ -624,12 +625,20 @@ int local_pty_write(void *ctx, const char *data, size_t len)
     while (off < len) {
         DWORD wrote = 0;
         DWORD chunk = (DWORD)((len - off > 0x10000u) ? 0x10000u : (len - off));
-        if (!WriteFile(p->in_write, data + off, chunk, &wrote, NULL))
+        /* The pipe blocks when it is full: it fails only when it is broken. */
+        if (!WriteFile(p->in_write, data + off, chunk, &wrote, NULL) || wrote == 0u) {
+            InterlockedExchange(&p->input_gone, 1);
             return -1;
-        if (wrote == 0u) return -1;
+        }
         off += (size_t)wrote;
     }
     return (int)len;
+}
+
+static int local_pty_dead(void *ctx)
+{
+    LocalPty *p = (LocalPty *)ctx;
+    return !p || !p->in_write || InterlockedCompareExchange(&p->input_gone, 0, 0) != 0;
 }
 
 /* ---- resize ------------------------------------------------------------- */
@@ -748,6 +757,7 @@ SessionIo session_io_local(LocalPty *pty)
     if (!pty) return io;          /* ctx stays NULL: no transport */
     io.poll   = local_pty_poll;
     io.write  = local_pty_write;
+    io.dead   = local_pty_dead;
     io.resize = local_pty_resize;
     io.close  = local_pty_close;
     io.ctx    = pty;

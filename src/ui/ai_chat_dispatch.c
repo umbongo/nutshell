@@ -982,25 +982,23 @@ void ai_chat_origin_seal(AiChatData *d)
     d->origin_term = NULL;
 }
 
-/* Returns 1 when the whole command and its Enter were taken, 0 when it did not
- * run (a row says why).
+/* CMD_SEND_OK when the whole command and its Enter were taken; else it did not
+ * run and a row says why, but for NO_SESSION: the caller ends the batch with the
+ * row of an ended session.
  * line_clear_mode is the step's (cmd_dispatch_step()), decided from the same
  * reading as its own no-prefix safety gate and handed in rather than recomputed
  * here, so the prefix actually written can never disagree with the check that
  * decided it was safe to send at all (dispatch_line_clear.h). */
-static int execute_command(AiChatData *d, const char *cmd,
+static CmdSendCheck execute_command(AiChatData *d, const char *cmd,
                              DispatchLineClearMode line_clear_mode,
                              RunCmdCall *call)
 {
-    if (!d || !cmd || !cmd[0]) return 0;
+    if (!d || !cmd || !cmd[0]) return CMD_SEND_REFUSED;
     const CmdSendCheck check = cmd_dispatch_send_check(d->active_io, cmd);
     if (check == CMD_SEND_NO_SESSION) {
-        chat_msg_append(&d->msg_list, CHAT_ITEM_STATUS,
-                        "[error: no active session]");
-        if (d->hChatList) chat_listview_invalidate(d->hChatList);
         /* A run_command call is answered as not run, not "ran". */
         if (call) call->unsent = RUNCMD_UNSENT_NO_SESSION;
-        return 0;
+        return check;
     }
     /* Defense in depth: even though ai_extract_commands() and
      * chat_approval_add() already refuse a command containing a raw
@@ -1012,7 +1010,7 @@ static int execute_command(AiChatData *d, const char *cmd,
             "[command rejected: control characters inside an EXEC block]");
         if (d->hChatList) chat_listview_invalidate(d->hChatList);
         if (call) call->unsent = RUNCMD_UNSENT_UNSAFE;
-        return 0;
+        return check;
     }
 
     /* A run_command call records where its output starts, just before this
@@ -1037,16 +1035,18 @@ static int execute_command(AiChatData *d, const char *cmd,
      * keystroke when no prefix is about to be sent. The outgoing queue refuses
      * a long write at its cap while it still takes one byte, so a refused
      * command is not followed by a bare Enter. */
-    if (!cmd_dispatch_write(d->active_io, cmd, line_clear_mode)) {
+    const CmdSendCheck sent = cmd_dispatch_write(d->active_io, cmd, line_clear_mode);
+    if (sent == CMD_SEND_OK) return sent;
+    if (sent == CMD_SEND_REFUSED) {
         chat_msg_append(&d->msg_list, CHAT_ITEM_STATUS,
                         "[error: the command could not be sent (the session is not accepting input)]");
         if (d->hChatList) chat_listview_invalidate(d->hChatList);
-        if (call) call->unsent = RUNCMD_UNSENT_REFUSED;
-        /* The row does not show the command: the check removes the id. */
-        ai_chat_origin_seal(d);
-        return 0;
     }
-    return 1;
+    if (call) call->unsent = sent == CMD_SEND_REFUSED ? RUNCMD_UNSENT_REFUSED
+                                                      : RUNCMD_UNSENT_NO_SESSION;
+    /* The row does not show the command: the check removes the id. */
+    ai_chat_origin_seal(d);
+    return sent;
 }
 
 /* Start the command dispatcher on one specific batch: sends every command
@@ -1135,7 +1135,7 @@ static int batch_outcome_text(const AiChatData *d, const CmdBatch *batch,
 static void session_end_row(AiChatData *d)
 {
     if (d->session_end_row_posted) return;
-    if (!d->active_io) d->session_end_row_posted = 1;
+    if (!active_conn(d)) d->session_end_row_posted = 1;
     chat_msg_append(&d->msg_list, CHAT_ITEM_STATUS,
                     "[session ended -- remaining commands cancelled]");
     if (d->hChatList) chat_listview_invalidate(d->hChatList);
@@ -1470,6 +1470,20 @@ static void dispatch_send_button_rest(AiChatData *d)
     InvalidateRect(d->hSendBtn, NULL, TRUE);
 }
 
+/* The running batch's connection is gone: it ends, and with it the cards
+ * approved behind it. */
+static void dispatch_session_ended(AiChatData *d)
+{
+    session_end_row(d);
+    /* Those first: what they leave for the model goes out with the request that
+     * tells of the running one. */
+    (void)end_lapsed(d, d->dispatch.batch_id);
+    /* notify: the model is told which commands ran and which did not,
+     * rather than being left to assume the whole batch executed. */
+    ai_chat_dispatch_cancel(d, NULL, 1,
+                            runcmd_path_plan(RUNCMD_PATH_SESSION_ENDED).cause);
+}
+
 /* TIMER_CMD_QUEUE tick: advance the dispatcher (on d->dispatch.batch_id)
  * by at most one command. cmd_dispatch_step() (src/core/cmd_dispatch.h)
  * decides; this does what it says. See
@@ -1498,14 +1512,7 @@ void ai_chat_dispatch_tick(AiChatData *d)
      * be abandoned visibly rather than waiting for a prompt that cannot come,
      * or typed where nobody approved it. */
     if (step.action == CMD_DISPATCH_SESSION_ENDED) {
-        session_end_row(d);
-        /* The cards approved behind it end too, and first: what they leave for
-         * the model goes out with the request that tells of the running one. */
-        (void)end_lapsed(d, d->dispatch.batch_id);
-        /* notify: the model is told which commands ran and which did not,
-         * rather than being left to assume the whole batch executed. */
-        ai_chat_dispatch_cancel(d, NULL, 1,
-                                runcmd_path_plan(RUNCMD_PATH_SESSION_ENDED).cause);
+        dispatch_session_ended(d);
         return;
     }
 
@@ -1549,12 +1556,20 @@ void ai_chat_dispatch_tick(AiChatData *d)
         if (d->hChatList) chat_listview_invalidate(d->hChatList);
         RunCmdCall *rcall = batch->runcmd
             ? runcmd_call_for_entry(batch->runcmd, idx) : NULL;
-        if (!execute_command(d, batch->q.entries[idx].command, step.line_clear, rcall)) {
+        const CmdSendCheck sent = execute_command(d, batch->q.entries[idx].command,
+                                                  step.line_clear, rcall);
+        if (sent != CMD_SEND_OK) {
             /* It did not run, and what follows it may depend on it: the batch
              * ends here, with this command and the rest reported as not run.
-             * The session is still there (the step saw it), so the assistant
-             * goes on from the results as after any other failure. */
+             * When the write found the connection lost (the step still saw it:
+             * the window hears of it on its next poll) that is an ended session.
+             * Else the session is there and the assistant goes on from the
+             * results as after any other failure. */
             cmd_dispatch_not_sent(batch, idx);
+            if (sent == CMD_SEND_NO_SESSION) {
+                dispatch_session_ended(d);
+                return;
+            }
             ai_chat_dispatch_cancel(d, NULL, 1,
                                     runcmd_path_plan(RUNCMD_PATH_NOT_SENT).cause);
             return;

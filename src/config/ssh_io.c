@@ -100,6 +100,12 @@ static size_t ssh_io_vt_queued(void *ctx, unsigned long now_tick, unsigned long 
     return outq_len(&ch->outq);
 }
 
+static int ssh_io_vt_dead(void *ctx)
+{
+    const SSHChannel *ch = (const SSHChannel *)ctx;
+    return !ch || ch->dead;
+}
+
 /* Releases the channel and then the session it was opened on -- the two
  * halves the close paths in window.c used to free one after the other. */
 static void ssh_io_vt_close(void *ctx)
@@ -125,6 +131,7 @@ SessionIo session_io_ssh(SshSession *ssh, SSHChannel *channel)
     io.resize = ssh_io_vt_resize;
     io.close  = ssh_io_vt_close;
     io.queued = ssh_io_vt_queued;
+    io.dead   = ssh_io_vt_dead;
     io.ctx    = channel;
     io.conn   = session_io_next_conn();
     return io;

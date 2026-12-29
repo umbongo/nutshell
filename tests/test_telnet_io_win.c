@@ -10,6 +10,7 @@
 #include <stdio.h>
 #include <string.h>
 #include "test_framework.h"
+#include "cmd_dispatch.h"
 #include "telnet_io.h"
 #include "term_extract.h"
 
@@ -198,6 +199,43 @@ int test_telnet_io_win_eof_reports_closed(void)
         io.close(io.ctx);
     }
     if (T) term_free(T);
+    closesocket(l.lsn);
+    WSACleanup();
+    TEST_END();
+}
+
+/* The connection is reset and a command is typed before the next poll: the write
+ * that finds out still says yes, the one after it does not. */
+int test_telnet_io_win_reset_under_a_command(void)
+{
+    TEST_BEGIN();
+    WSADATA wd; WSAStartup(MAKEWORD(2, 2), &wd);
+    Lsn l;
+    ASSERT_TRUE(lsn_open(&l));
+    SOCKET cs = INVALID_SOCKET;
+    ASSERT_EQ(telnet_io_connect("127.0.0.1", l.port, 3000u, &cs), TN_CONN_OK);
+    SOCKET srv = lsn_accept(&l);
+    ASSERT_TRUE(srv != INVALID_SOCKET);
+    TnSessionOpts o;
+    memset(&o, 0, sizeof(o));
+    o.username = ""; o.password = ""; o.cols = 80; o.rows = 24;
+    o.now_ms = GetTickCount();
+    SessionIo io = session_io_telnet(cs, &o);
+    ASSERT_TRUE(io.ctx != NULL);
+    if (io.ctx && srv != INVALID_SOCKET) {
+        ASSERT_EQ(session_io_live_conn(&io), io.conn);
+        struct linger now = { 1, 0 };                    /* close() resets */
+        setsockopt(srv, SOL_SOCKET, SO_LINGER, (const char *)&now, (int)sizeof(now));
+        closesocket(srv);
+        CmdSendCheck rc = CMD_SEND_OK;
+        for (int i = 0; i < WAIT_MS / 20 && rc == CMD_SEND_OK; i++) {
+            Sleep(20);
+            rc = cmd_dispatch_write(&io, "ls", DISPATCH_LINE_CLEAR_READLINE);
+        }
+        ASSERT_EQ(rc, CMD_SEND_NO_SESSION);
+        ASSERT_EQ(session_io_live_conn(&io), 0u);
+        io.close(io.ctx);
+    }
     closesocket(l.lsn);
     WSACleanup();
     TEST_END();

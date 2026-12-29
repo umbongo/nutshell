@@ -183,6 +183,7 @@ int test_admin_pty_win_runs_a_shell(void)
         ASSERT_TRUE(poll_until(&io, term, "1042", 10000u));
         /* A new size reaches the console. */
         ASSERT_EQ(io.resize(io.ctx, 77, 21), 0);
+        ASSERT_EQ(session_io_live_conn(&io), io.conn);
         ASSERT_TRUE(say(&io, "cls & mode con\r"));
         ASSERT_TRUE(poll_until(&io, term, "77", 10000u));
         /* More than one frame, and more than the pipe holds, arrives whole. */
@@ -194,6 +195,7 @@ int test_admin_pty_win_runs_a_shell(void)
         ASSERT_TRUE(poll_until(&io, term, "goodbye", 10000u));
         ASSERT_TRUE(poll_until(&io, term, NULL, 10000u));
         ASSERT_EQ(io.write(io.ctx, "x", 1u), -1);
+        ASSERT_EQ(session_io_live_conn(&io), 0u);
         ASSERT_EQ((int)WaitForSingleObject(g_helper, 5000u), (int)WAIT_OBJECT_0);
         term_free(term);
     } else {
