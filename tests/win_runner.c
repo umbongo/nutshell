@@ -8,6 +8,7 @@
 #include <windows.h>
 #include <commctrl.h>
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 #include "admin_pty.h"
 #include "admin_shell.h"
@@ -576,20 +577,29 @@ static int run_pty_cases(void)
     return failed;
 }
 
+/* Adds the child's skips to this run's, from its summary line. */
+static void count_pty_skips(const char *report)
+{
+    const char *p = strstr(report, "[pty child] Tests Run:");
+    if (p) p = strstr(p, "Skipped: ");
+    if (p) _tf_skipped += atoi(p + 9);
+}
+
 /* Spawn ourselves with a console of our own; print what the child said.
- * Returns the child's failure count, or -1 when it could not be run (the
- * caller then says so rather than failing the harness). */
+ * Returns the child's failure count, or -1 when it could not be started (the
+ * caller then says so rather than failing the harness). A child that does not
+ * finish is a failure. */
 static int spawn_pty_child(void)
 {
     char self[MAX_PATH];
     if (GetModuleFileNameA(NULL, self, (DWORD)sizeof(self)) == 0u) return -1;
 
-    static const char OUT_NAME[] = "nutshell_wintest_pty.txt";
     char out_path[MAX_PATH * 2];
     char tmp_dir[MAX_PATH];
     DWORD n = GetTempPathA((DWORD)sizeof(tmp_dir), tmp_dir);
     if (n == 0u || n >= sizeof(tmp_dir)) return -1;
-    (void)snprintf(out_path, sizeof(out_path), "%s%s", tmp_dir, OUT_NAME);
+    (void)snprintf(out_path, sizeof(out_path), "%snutshell_wintest_pty_%lu.txt", tmp_dir,
+                   (unsigned long)GetCurrentProcessId());
     DeleteFileA(out_path);
 
     char cmdline[MAX_PATH * 4];
@@ -619,16 +629,23 @@ static int spawn_pty_child(void)
     if (!f) {
         printf("[pty] could not read the child's report at %s\n", out_path);
     } else {
-        char buf[4096];
-        size_t got;
+        static char buf[262144];
+        size_t got = fread(buf, 1u, sizeof(buf) - 1u, f);
+        buf[got] = '\0';
+        fputs(buf, stdout);
+        count_pty_skips(buf);
         while ((got = fread(buf, 1u, sizeof(buf) - 1u, f)) > 0u) {
             buf[got] = '\0';
             fputs(buf, stdout);
+            count_pty_skips(buf);
         }
         fclose(f);
         DeleteFileA(out_path);
     }
-    if (wait_rc != WAIT_OBJECT_0) return -1;
+    if (wait_rc != WAIT_OBJECT_0) {
+        printf("[FAIL] ConPTY cases -- the child did not finish within 300 s\n");
+        return 1;
+    }
     return (int)code;
 }
 
@@ -699,8 +716,8 @@ int main(int argc, char **argv)
         nspty_report = fopen(argv[2], "w");
         if (!nspty_report) return 99;
         int child_failed = run_pty_cases();
-        fprintf(nspty_report, "\n[pty child] Tests Run: %d, Failed: %d\n",
-                _tf_run, _tf_failed);
+        fprintf(nspty_report, "\n[pty child] Tests Run: %d, Failed: %d, Skipped: %d\n",
+                _tf_run, _tf_failed, _tf_skipped);
         fclose(nspty_report);
         return child_failed;
     }

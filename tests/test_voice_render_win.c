@@ -259,8 +259,7 @@ int test_voice_render_real_wine(void)
 {
     TEST_BEGIN();
     if (test_has_speaker()) {
-        printf("    SKIP: a speaker is present; this test would play on it\n");
-        TEST_END();
+        TEST_SKIP("a speaker is present; this test would play on it");
     }
     HWND w = vr_begin(0);
     ASSERT_NOT_NULL(w);

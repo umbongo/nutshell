@@ -24,8 +24,7 @@ static inline int test_has_speaker(void)
 /* First thing in a test that opens the capture device. */
 #define SKIP_IF_MIC() do { \
     if (test_has_mic()) { \
-        printf("    SKIP: a capture device is present; this test would record from it\n"); \
-        TEST_END(); \
+        TEST_SKIP("a capture device is present; this test would record from it"); \
     } } while (0)
 
 #endif
