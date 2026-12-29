@@ -1,6 +1,8 @@
 #include "test_framework.h"
 #include "crypto_dpapi.h"
 #include "fake_dpapi.h"
+#include "test_watchdog.h"
+#include "test_watchdog_selftest.h"
 #include <stdio.h>
 #include <stdlib.h>
 
@@ -6359,7 +6361,10 @@ int test_ais_undo_gate_and_status_texts(void);
 int test_ai_stream_copy_tools_settings(void);
 int test_ai_stream_settings_done_clear(void);
 
-int main(void) {
+int main(int argc, char **argv) {
+    tf_runner_path = argv[0];
+    if (argc > 1 && strcmp(argv[1], "--watchdog-selftest") == 0)
+        return tf_watchdog_selftest_main();
     setvbuf(stdout, NULL, _IONBF, 0); /* unbuffered so a crash shows the last [RUN ] line */
     int failed = 0;
 
@@ -11083,6 +11088,7 @@ int main(void) {
     failed += test_win_only_list_every_win_file_is_listed();
     failed += test_win_only_no_desktop_wide_window_search();
     failed += test_win_test_srcs_cover_ui_includes();
+    failed += test_watchdog_ends_a_hung_test_and_names_it();
     failed += test_shortcuts_every_row_has_section_chord_action();
     failed += test_shortcuts_sections_contiguous_and_in_fixed_order();
     failed += test_shortcuts_no_chord_and_condition_repeat_within_a_section();
@@ -12743,6 +12749,9 @@ int main(void) {
     failed += test_config_stt_key_survives_provider_change();
     failed += test_settings_same_stt_key_binding();
 
-    printf("\nTests Run: %d, Failed: %d, Skipped: %d\n", _tf_run, _tf_failed, _tf_skipped);
+    printf("\n");
+    tf_watch_print_slowest(stdout);
+    tf_watch_stop();
+    printf("Tests Run: %d, Failed: %d, Skipped: %d\n", _tf_run, _tf_failed, _tf_skipped);
     return failed > 0;
 }

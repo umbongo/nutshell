@@ -13,6 +13,7 @@
 #include "admin_pty.h"
 #include "admin_shell.h"
 #include "test_framework.h"
+#include "test_watchdog.h"
 
 int _tf_failed = 0;
 int _tf_run    = 0;
@@ -588,7 +589,7 @@ static void count_pty_skips(const char *report)
 /* Spawn ourselves with a console of our own; print what the child said.
  * Returns the child's failure count, or -1 when it could not be started (the
  * caller then says so rather than failing the harness). A child that does not
- * finish is a failure. */
+ * finish, or that its watchdog ended, is a failure. */
 static int spawn_pty_child(void)
 {
     char self[MAX_PATH];
@@ -646,7 +647,7 @@ static int spawn_pty_child(void)
         printf("[FAIL] ConPTY cases -- the child did not finish within 300 s\n");
         return 1;
     }
-    return (int)code;
+    return code == TF_WATCH_EXIT ? 1 : (int)code;
 }
 
 /* The ns_tip tests need comctl32 v6 (TTM_GETTEXT's buffer size, the V3
@@ -715,13 +716,18 @@ int main(int argc, char **argv)
         }
         nspty_report = fopen(argv[2], "w");
         if (!nspty_report) return 99;
+        tf_watch_set_report(nspty_report);
         int child_failed = run_pty_cases();
+        tf_watch_print_slowest(nspty_report);
+        tf_watch_stop();
         fprintf(nspty_report, "\n[pty child] Tests Run: %d, Failed: %d, Skipped: %d\n",
                 _tf_run, _tf_failed, _tf_skipped);
         fclose(nspty_report);
         return child_failed;
     }
 
+    /* Unbuffered, so that a run the watchdog ends shows the last [RUN ] line. */
+    setvbuf(stdout, NULL, _IONBF, 0);
     int failed = 0;
     failed += test_icons_all_render_non_empty();
     failed += test_icons_render_at_multiple_sizes();
@@ -1122,6 +1128,7 @@ int main(int argc, char **argv)
     failed += test_renderer_no_linked_glyph_slice_win();
     failed += test_renderer_mark_over_whole_pair_win();
 
+    tf_watch_stop();   /* the child has its own, and this side its 300 s wait */
     printf("\n[pty] re-executing with a console of our own "
            "(see win_runner.c for why)\n");
     int pty_failed = spawn_pty_child();
@@ -1135,7 +1142,9 @@ int main(int argc, char **argv)
         _tf_failed += pty_failed;
     }
 
-    printf("\nTests Run: %d, Failed: %d, Skipped: %d\n", _tf_run, _tf_failed, _tf_skipped);
+    printf("\n");
+    tf_watch_print_slowest(stdout);
+    printf("Tests Run: %d, Failed: %d, Skipped: %d\n", _tf_run, _tf_failed, _tf_skipped);
     return failed ? 1 : 0;
 }
 
