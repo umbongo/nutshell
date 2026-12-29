@@ -32,8 +32,8 @@ typedef struct SessionIo {
     /* Pointer to a monotonic tick count (GetTickCount() on Windows,
      * `unsigned long` rather than DWORD so this header stays Windows-free)
      * of the last keystroke or paste actually written to this session's
-     * terminal, owned by whoever holds the SessionIo (window.c's
-     * Session.last_term_input_tick -- deliberately not the broader
+     * terminal, owned by whoever holds the SessionIo (the
+     * Session.last_term_input_tick of window_internal.h -- deliberately not the broader
      * Session.last_user_input_tick, which also counts AI-panel typing and
      * mouse-wheel scrolling; neither can glue text onto a dispatched
      * command, so neither may hold one back) and kept live for as long as

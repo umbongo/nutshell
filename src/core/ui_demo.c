@@ -614,7 +614,7 @@ static const char DEMO_TERM_TEXT[] =
  * removed as an option (2026-09-24; spec 2026-09-22-local-shell-design.md
  * sections 5 and 9). It changes only the terminal transcript; the tab
  * chrome and status line are the win32 side's doing (create_demo_session in
- * window.c) and there is no process behind either. The conversation is left
+ * window_demo.c) and there is no process behind either. The conversation is left
  * empty on purpose: this state is about the terminal and the tab, not the
  * panel.
  * --------------------------------------------------------------------- */

@@ -21,12 +21,12 @@
 int settings_dlg_show(HWND parent, Config *cfg, const char *config_path,
                       int initial_page);
 
-/* Defined in window.c: 1 while the AI assistant is working (a reply streaming,
+/* Defined in window_ai.c: 1 while the AI assistant is working (a reply streaming,
  * a dispatch running or a card waiting in any session). Turning the switch off
  * then asks first. */
 int ui_ai_is_working(void);
 
-/* Defined in window.c: puts the settings just saved into effect in the main
+/* Defined in window_settings.c: puts the settings just saved into effect in the main
  * window, its sessions and the AI panel. ai_was_enabled is the Enable AI
  * assistant switch before the save. The shared fonts may be recreated: the
  * caller fetches its own again. */

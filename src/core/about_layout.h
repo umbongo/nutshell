@@ -11,7 +11,7 @@
  * ns_type.h and is scaled with ns_scale(), so the window sizes itself to
  * its content at any DPI instead of using a fixed pixel height.
  *
- * The Win32 shell (src/ui/window.c) supplies the measured text line
+ * The Win32 shell (src/ui/window_about.c) supplies the measured text line
  * heights and does the drawing.
  */
 

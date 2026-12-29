@@ -460,8 +460,9 @@ pull request and no open CodeQL alert):
   is still on the remote; all 16 of its commit subjects are in `main` (PR
   #149), so it can go when the maintainer says so.
 
-`src/ui/window.c` is 8,181 lines, `chat_listview.c` 5,914, `settings.c` 5,408,
-`ai_chat.c` 3,496 (the nine `ai_chat*.c` files 9,687) on 2026-12-29.
+`chat_listview.c` is 5,914 lines, `settings.c` 5,408, `ai_chat.c` 3,496 (the nine
+`ai_chat*.c` files 9,687) on 2026-12-29. `window.c`, 8,200 lines until then, is 2,857: twelve
+`window_*.c` files took the rest, and `window_internal.h` holds what they share.
 
 ## Local shell and keys, facts that outlive the session
 
@@ -487,6 +488,6 @@ pull request and no open CodeQL alert):
   Ctrl+Backspace, `?1049h` is forwarded to the terminal, `?1h` is not, no
   DSR/DA query on open, a lone ESC arrives as Escape. Never answer `?9001h`.
 - The message loop runs `TranslateMessage` first, so a handled key-down does
-  not stop its `WM_CHAR`; `window.c` removes the queued character by scan
+  not stop its `WM_CHAR`; `window_keys.c` removes the queued character by scan
   code. Alt chords are sent and also passed to `DefWindowProc` so a lone Alt
   tap still opens the menu.

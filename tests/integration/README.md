@@ -77,7 +77,7 @@ Add a batch of cases by adding a new `cases\NN-name.ps1` file (any file matching
   activate the menu bar) — `src/ui/window.c` and the special-keys design spec
   both rely on that.
 - **Modifier chords:** `Send-NutshellChord -Key <name> [-Ctrl] [-Shift] [-Alt]`.
-  `window.c` decides Ctrl+C/V, Ctrl+Shift+C/V, Ctrl+Shift+W/T, Shift+Insert and
+  `window_keys.c` decides Ctrl+C/V, Ctrl+Shift+C/V, Ctrl+Shift+W/T, Shift+Insert and
   Ctrl+=/Ctrl+- with `GetKeyState(VK_CONTROL/VK_SHIFT)` rather than from the
   message, so a bare posted `WM_KEYDOWN` takes the wrong branch. `GetKeyState`
   reads the keyboard-state table of the calling thread's input queue, and
@@ -85,7 +85,7 @@ Add a batch of cases by adding a new `cases\NN-name.ps1` file (any file matching
   attaches to Nutshell's UI thread, `SetKeyboardState`s the modifier down,
   posts the key, waits for a `WM_NULL` round trip, then restores and detaches.
   The app's message loop reads the same table in `TranslateMessage`, so Ctrl+C
-  with no selection — which `window.c` deliberately falls through on — still
+  with no selection — which `window_keys.c` deliberately falls through on — still
   produces the `WM_CHAR` `0x03` that reaches the shell as SIGINT. No real
   input, no input desktop, nothing to lock.
   `-Alt` posts `WM_SYSKEYDOWN`/`WM_SYSKEYUP` (or, with `-Ctrl` also given,
@@ -271,7 +271,7 @@ touches before marking its pull request ready.
 | `minimise_restore_repaints` | (`WINDOW-1`) SW_MINIMIZE then SW_RESTORE: iconic/restored state and the "repaints identically" comparison all asserted normally. Regression guard for the `WM_SIZE` `SIZE_MINIMIZED` bug this case found, fixed in v1.1.12 (see the case comment) |
 | `fullscreen_toggle_changes_pty` | (`WINDOW-2`) `IDM_VIEW_FULLSCREEN` twice: `tput cols` grows then returns to its original value |
 | `close_with_live_session_exits_cleanly` | (`CLOSE-1`) `WM_CLOSE` with a connected tab: process exits within 5s, exit code 0, no dialog (none exists today) |
-| `menus_open_and_list_items` | (`MENU-1`) run twice: with the assistant off (default config) File has no 2007 or its separator and View is Fullscreen (2021) alone; the twin `menus_open_and_list_items_ai_on` (`ai_enabled` true) keeps the full lists. Message-free: `GetMenu`/`GetSubMenu`/`GetMenuItemCount`/`GetMenuItemID` against the 4 top-level menus and every item's real `WM_COMMAND` id (0 = separator, -1 = a popup item), hand-derived from `create_app_menu()` in `src/ui/window.c`, including a walk of the Edit menu's new "Send Key" popup submenu (F1-F12, PgUp/PgDn, Ctrl+V/Shift+Insert/Ctrl+=/Ctrl+-, Send Next Key Raw/with Alt) — captions are **not** checked: the menu is entirely owner-drawn (`MF_OWNERDRAW`, no `MENU` resource in `resource.rc`) so `GetMenuString` returns empty for every item |
+| `menus_open_and_list_items` | (`MENU-1`) run twice: with the assistant off (default config) File has no 2007 or its separator and View is Fullscreen (2021) alone; the twin `menus_open_and_list_items_ai_on` (`ai_enabled` true) keeps the full lists. Message-free: `GetMenu`/`GetSubMenu`/`GetMenuItemCount`/`GetMenuItemID` against the 4 top-level menus and every item's real `WM_COMMAND` id (0 = separator, -1 = a popup item), hand-derived from `create_app_menu()` in `src/ui/window_menu.c`, including a walk of the Edit menu's new "Send Key" popup submenu (F1-F12, PgUp/PgDn, Ctrl+V/Shift+Insert/Ctrl+=/Ctrl+-, Send Next Key Raw/with Alt) — captions are **not** checked: the menu is entirely owner-drawn (`MF_OWNERDRAW`, no `MENU` resource in `resource.rc`) so `GetMenuString` returns empty for every item |
 | `tabs_open_switch_close` | (`TABS-1`) open a second tab (fully posted — no click needed), the tab strip capture changes, Ctrl+Shift+W closes the active one (moved off plain Ctrl+W, which now reaches the shell instead — see `cases\90-keys.ps1`'s `ctrl_w_reaches_shell_and_shift_closes_tab`); the post-close checks (strip hashes back to the one-tab strip, a marker still reaches the surviving tab's log) are asserted normally. Regression guard for the tab-close bug this case found, fixed in v1.1.13 (see the case comment) |
 | `tab_status_dot_colours` | (`TABS-2`) three phases (unroutable host / tompi / `kill -9 $$`), each at a fixed 1200×800 so the tab-strip scan band is meaningful: the status dot samples to the theme's `warning`/`success`/`danger` token colour respectively |
 | `logging_stop_then_restart_new_file` | (`LOG-1`) `IDM_FILE_LOG_STOP` then a marker is absent from the old file; `IDM_FILE_LOG_START` opens a new file and a second marker lands in it |

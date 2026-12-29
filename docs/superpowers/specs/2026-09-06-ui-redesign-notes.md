@@ -981,8 +981,9 @@ Open, in priority order:
       policy, the 1023-byte limit, auto-approve levels), secrets (API keys, profile
       passwords, `secure_zero`, what reaches logs), config loading, host keys, window
       messages, and CI/workflow permissions. Then the general code-health critique
-      (`window.c` size, `src/ui` logic that belongs in `src/core`; `ai_chat.c` was split
-      in PR #86). The external code review of 2026-11-04 and PRs #85, #87, #88, #89 and
+      (`src/ui` logic that belongs in `src/core`; the big files: `ai_chat.c` was split
+      in PR #86, `config/loader.c` and `window.c` on `chore/review-fixes` on 2026-12-29, where
+      `cmd_classify.c` follows; `chat_listview.c` and `settings.c` are still whole). The external code review of 2026-11-04 and PRs #85, #87, #88, #89 and
       #91 covered part of the AI command path, web_fetch and CI; start from what they
       left. Findings ranked by severity, each answered in writing; folds in the open H7/H8
       items below. Known classifier holes to start from (PR #50 review, 2026-09-23):

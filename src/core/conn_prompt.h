@@ -7,7 +7,8 @@
  * prompt (the host-key decision, the key passphrase prompt). Mirrors
  * src/core/worker_life.h's split: pure, portable (no windows.h), GCC
  * atomic builtins, tested natively in tests/test_conn_prompt.c; the Win32
- * event/PostMessage/dialog live in src/ui/window.c.
+ * event and PostMessage live in src/ui/window_connect.c, the dialogs in
+ * src/ui/window.c (WM_CONN_PROMPT).
  *
  * A ConnPromptSlot lives on the ConnJob (one per job -- connection_thread
  * never has more than one prompt in flight at a time, but does ask more
@@ -30,7 +31,7 @@
  * The generation number is what closes the ABA hole address reuse would
  * otherwise open: a WM_CONN_PROMPT message carries the token *and* the
  * generation it was posted for (packed into wParam alongside the job id
- * in window.c, never re-read from the token's own memory -- see
+ * by CONN_PROMPT_WPARAM(), never re-read from the token's own memory -- see
  * conn_prompt_slot_publish()'s doc for why). If that message is somehow
  * still in flight after its request was long since resolved and a *new*
  * request for the same job happens to reuse the exact same address, the
@@ -59,7 +60,7 @@
  * order, as one function specifically so that ordering is itself under
  * test here rather than trusted to every call site getting it right (see
  * tests/test_conn_prompt.c, which walks the dangerous interleavings step
- * by step) -- window.c's conn_ui_request_cancel() calls it, then does the
+ * by step) -- window_connect.c's conn_ui_request_cancel() calls it, then does the
  * Win32 part (writing the answer, SetEvent) on whatever it gets back.
  * The worker's publish-before-check ordering (see
  * conn_prompt_slot_publish()'s doc) is the other half of the same

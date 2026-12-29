@@ -40,7 +40,7 @@ Add-Type -AssemblyName System.Drawing
 # Nutshell dialog turned out to be a plain resource dialog (Session Manager) or a
 # hand-built child-window dialog (Settings, paste preview, passphrase prompt,
 # About) with real Win32 control IDs on every control -- confirmed by reading
-# resource.rc / settings.c / paste_dlg.c / window.c -- so the concrete helpers
+# resource.rc / settings.c / paste_dlg.c / window_about.c -- so the concrete helpers
 # below use GetDlgItem + the recursive EnumChildWindows fallback throughout and
 # never needed to walk the UIA tree. The assemblies stay loaded (best-effort) so
 # a future helper that needs them (e.g. a dialog with no real control ID) has
@@ -95,7 +95,7 @@ public class NutshellNative {
     [DllImport("user32.dll")] public static extern bool IsWindow(IntPtr h);
     [DllImport("user32.dll")] public static extern bool IsWindowEnabled(IntPtr h);
     /* Menu structure (WINDOW-1/MENU-1): the app menu is built entirely in
-     * code (src/ui/window.c's create_app_menu(), MF_OWNERDRAW throughout --
+     * code (src/ui/window_menu.c's create_app_menu(), MF_OWNERDRAW throughout --
      * there is no MENU resource in resource.rc) and every item's text is
      * owner-drawn from the app's own MenuItemData struct, not an MF_STRING,
      * so GetMenuString returns an empty string for every item (confirmed by
@@ -616,15 +616,15 @@ $script:LBN_SELCHANGE      = 1
 # Named keys for Send-NutshellKey: VK code and whether it's an "extended" key
 # (sets bit 24 of the posted lParam, as a real keyboard would for the grey
 # nav-cluster keys). Enter/Tab/Escape/Backspace are not handled specially in
-# window.c's WM_KEYDOWN switch (see the "Let DefWindowProc generate WM_CHAR
+# window_keys.c's key_on_keydown() (see the "Let DefWindowProc generate WM_CHAR
 # for unhandled keys" comment there) -- posting WM_KEYDOWN+WM_KEYUP for them
 # relies on ui_run()'s TranslateMessage(&msg) (window.c, no accelerator table
 # or IsDialogMessage filtering) to synthesize the matching WM_CHAR, exactly as
 # real typing does. PgUp/PgDn/Home/End/arrows/Insert/F-keys ARE handled
 # directly in that switch and never produce a WM_CHAR either way.
 #
-# Letter/other keys are here for Send-NutshellChord's sake: window.c's
-# WM_KEYDOWN switch (and, for Alt+letter, its WM_SYSCHAR path) compares
+# Letter/other keys are here for Send-NutshellChord's sake: window_keys.c's
+# key_on_keydown() (and, for Alt+letter, its WM_SYSCHAR path) compares
 # wParam against character literals like 'C'/'V'/'T'/'W'/'F', which are
 # exactly the VK codes below (VK_SPACE and VK_DELETE are their own constants,
 # not character literals). Add more as chords need them: W (Ctrl+Shift+W tab
@@ -890,7 +890,7 @@ function Send-NutshellText {
 function Send-NutshellKey {
     <# Post a named key (see $script:VK_MAP) as WM_KEYDOWN+WM_KEYUP straight to
        the main window's message queue. Enter/Tab/Escape/Backspace are not
-       handled in window.c's WM_KEYDOWN switch, so what actually reaches the
+       handled in window_keys.c's key_on_keydown(), so what actually reaches the
        shell is the WM_CHAR that ui_run()'s TranslateMessage(&msg) synthesizes
        from the posted key pair (there's no accelerator table or
        IsDialogMessage filtering on the main loop, so this works exactly like
@@ -931,7 +931,7 @@ function Send-NutshellChord {
        Ctrl+= -- with no real input, no foreground window and no unlocked
        desktop.
 
-       The problem: window.c's WM_KEYDOWN switch decides these with
+       The problem: window_keys.c's key_on_keydown() decides these with
        GetKeyState(VK_CONTROL/VK_SHIFT) rather than from anything carried in
        the message, so a bare posted WM_KEYDOWN arrives with the modifier
        "up" and takes the wrong branch (Ctrl+V, for instance, becomes a plain
@@ -946,7 +946,7 @@ function Send-NutshellChord {
        to Nutshell's UI thread, SetKeyboardState with the modifier's high bit
        set, post the key, and the app's GetKeyState answers "down". The same
        table is what its message loop's TranslateMessage(&msg) consults, so
-       Ctrl+C without a selection -- which window.c deliberately falls through
+       Ctrl+C without a selection -- which window_keys.c deliberately falls through
        on -- still turns into the WM_CHAR 0x03 that reaches the shell as
        SIGINT, exactly as a real Ctrl+C does. Nothing here touches the input
        desktop, so it behaves identically locked, unlocked or disconnected.

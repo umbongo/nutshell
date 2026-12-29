@@ -1,7 +1,7 @@
 /* src/ui/cmd_detail_dlg.c -- the command details popup. See
  * cmd_detail_dlg.h and the spec it cites. Window plumbing follows
  * paste_dlg.c (own class, owner disabled, own loop) and the About window
- * in window.c (client size trimmed to the computed layout). */
+ * in window_about.c (client size trimmed to the computed layout). */
 
 #ifdef _WIN32
 

@@ -4,6 +4,13 @@ Every change to `.claude/memory/` or `.claude/skills/` gets a dated entry
 here in the same commit. Newest first. Git history has the diffs; this file
 has the why.
 
+## 2026-12-29 — window.c split
+
+On the Windows box. Models: claude-opus-5-6.
+
+- **`memory/MEMORY.md`**: `window.c` is 2,857 lines, with twelve `window_*.c` files beside it; the
+  queued character is removed in `window_keys.c`.
+
 ## 2026-12-29 — v1.3.56 released
 
 On the Windows box. Models: claude-opus-5-6.

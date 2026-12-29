@@ -838,7 +838,20 @@ Selected files by area, not a full listing.
 │   │   ├── ssh_pty.c/.h              #   PTY allocation and resize
 │   │   └── knownhosts.c/.h           #   TOFU host key verification
 │   └── ui/                             # Win32 UI (excluded from test builds)
-│       ├── window.c                   #   Main window, menu, layout
+│       ├── window.c                   #   Main window: window procedure, creation, layout, message loop
+│       ├── window_internal.h         #   Message ids, types, state and prototypes shared by the window files
+│       ├── window_connect.c          #   SSH and telnet connect thread, its prompts, host key check, authentication
+│       ├── window_session.c          #   Sessions and tabs, reconnect, local shells, writes to a session
+│       ├── window_term.c             #   Repaint requests, grid size, scrollbar, zoom, caption
+│       ├── window_keys.c             #   Keyboard input and the main window's chords
+│       ├── window_mouse.c            #   Selection, right-click paste hold, mouse reporting, AI command bar tooltip
+│       ├── window_paste.c            #   Paste, line by line on a timer
+│       ├── window_ai.c               #   AI panel docking, settings tools' host, AI feature on and off
+│       ├── window_settings.c         #   Config path, saved passwords, applying a Settings save
+│       ├── window_demo.c             #   --ui-demo session and notices
+│       ├── window_menu.c             #   Owner-drawn menu bar
+│       ├── window_about.c            #   About window
+│       ├── window_log.c              #   Session logs, Mark Issue, debug log folder
 │       ├── ai_chat.c/.h              #   AI chat panel: window class, WndProc, public API
 │       ├── ai_chat_internal.h        #   Types, constants and prototypes shared by the ai_chat files
 │       ├── ai_chat_stream.c          #   SSE stream parser and background stream thread

@@ -32,7 +32,7 @@ typedef struct {
 
 /* Limit, in ms, on the connection-setup stages: handshake, authentication,
  * channel open, PTY and shell requests.  It never applies to an
- * established session: window.c clears it with ssh_session_set_timeout(s, 0)
+ * established session: window_connect.c clears it with ssh_session_set_timeout(s, 0)
  * just before the session goes non-blocking. */
 #define SSH_SETUP_TIMEOUT_MS 15000
 
@@ -79,7 +79,7 @@ int ssh_session_peer_closed(const SshSession *s);
 int ssh_auth_kbdint(SshSession *s, const char *user, SshKbdCtx *ctx);
 
 /* Sets the SSH-level keepalive: want_reply 1, `interval_s` seconds, 0 turns it
- * off.  ssh_connect() leaves it off; window.c turns it on once the session is
+ * off.  ssh_connect() leaves it off; window_connect.c turns it on once the session is
  * interactive.  NULL-safe. */
 void ssh_session_set_keepalive(SshSession *s, int interval_s);
 

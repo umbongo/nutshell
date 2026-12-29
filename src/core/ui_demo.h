@@ -119,7 +119,7 @@ void ui_demo_run_log(const char *state, CmdRunLog *log, const AiConversation *co
 int ui_demo_state_valid(const char *state);
 
 /* 1 for "voice-recording" and "voice-transcribing", the demo states that put
- * the mic button in a look over the empty-state panel (window.c opens the
+ * the mic button in a look over the empty-state panel (window_demo.c opens the
  * voice gate's demo override for them, ai_chat.c forces the empty state); 0
  * for every other state, "voice-read-aloud" and NULL included. */
 int ui_demo_is_voice_input_state(const char *state);

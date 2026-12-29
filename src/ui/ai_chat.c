@@ -3213,7 +3213,7 @@ void ai_chat_apply_demo_extras(HWND hwnd, const char *state,
                         (LPARAM)longest->id);
     }
 
-    /* The demo session has no channel (window.c's create_demo_session
+    /* The demo session has no channel (window_demo.c's create_demo_session
      * passes NULL), so ai_chat_update_panel_state() would otherwise read every
      * demo state as AI_STATE_NO_SESSION. "empty", "nokey" and "nosession"
      * are the only states that actually leave msg_list empty (every other
@@ -3236,7 +3236,7 @@ void ai_chat_apply_demo_extras(HWND hwnd, const char *state,
     /* "voice-recording" and "voice-transcribing": the mic button and its cue
      * in that look, through the same two calls the feature controller makes
      * and nothing else -- no audio thread, no COM, no push-to-talk filter.
-     * window.c turned the voice gate's demo override on for these. */
+     * window_demo.c turned the voice gate's demo override on for these. */
     if (state && (strcmp(state, "voice-recording") == 0 ||
                   strcmp(state, "voice-transcribing") == 0)) {
         ai_chat_voice_attach(hwnd, 1);

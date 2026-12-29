@@ -1424,7 +1424,7 @@ void ai_chat_dispatch_tick(AiChatData *d)
 {
     if (!d || !d->dispatch_active) return;
 
-    /* The transport can vanish mid-batch (window.c clears active_io before
+    /* The transport can vanish mid-batch (window_ai.c clears active_io before
      * closing it at EOF), and the batch must be abandoned visibly rather
      * than waiting for a prompt that cannot come. */
     if (!d->active_term || !d->active_io) {

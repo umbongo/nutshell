@@ -310,7 +310,7 @@ int ssh_connect(SshSession *s, const char *host, int port) {
 
     /* A server that accepts TCP and then never speaks must not hang the
      * tab: bound the handshake.  The limit stays in force for the stages
-     * that follow; window.c clears it before the session goes interactive. */
+     * that follow; window_connect.c clears it before the session goes interactive. */
     long limit = ssh_setup_timeout_ms();
     ssh_session_set_timeout(s, limit);
 

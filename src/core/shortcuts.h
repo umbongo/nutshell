@@ -6,7 +6,7 @@
  * has (spec docs/superpowers/specs/2026-10-20-keyboard-cheat-sheet-design.md
  * section 2.1). Portable, no windows.h: the cheat sheet (src/ui/
  * cheatsheet_dlg.c) draws from it, the menu builder (create_app_menu() in
- * src/ui/window.c) takes every accelerator label from it, and README.md's
+ * src/ui/window_menu.c) takes every accelerator label from it, and README.md's
  * "Keyboard Shortcuts" block is generated from it and compared verbatim by
  * tests/test_shortcuts.c.
  *

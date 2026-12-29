@@ -1673,7 +1673,7 @@ int test_local_shell_kind_name_and_is_posix(void)
 
 /* =========================================================================
  * H3: local_shell_platform_lock() -- the platform lock decision, as its own
- * tested core function rather than inline in window.c
+ * tested core function rather than inline in window_session.c
  * ========================================================================= */
 
 int test_local_shell_platform_lock_null_is_none(void)

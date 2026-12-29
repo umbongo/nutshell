@@ -5,7 +5,7 @@
  * main_chords -- which key-downs are the main window's own chords (the ones
  * the main window handles before the key encoder, and that the AI panel
  * forwards to it), and the small decisions behind the tab and zoom chords.
- * Portable, no windows.h: src/ui/window.c, ai_chat_input.c and
+ * Portable, no windows.h: src/ui/window_keys.c, ai_chat_input.c and
  * chat_listview.c ask it; tests/test_main_chords.c covers it.
  *
  * Virtual-key codes are written as numbers so this file needs no windows.h;
