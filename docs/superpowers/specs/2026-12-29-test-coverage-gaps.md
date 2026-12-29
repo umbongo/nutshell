@@ -181,6 +181,10 @@ Run. `test_dispatch_reconnect_between_ticks_ends_the_batch`,
 `test_ai_panel_quick_reconnect_ends_the_queue`, `test_ai_panel_reconnect_*`,
 `test_ai_panel_run_in_the_gap_is_not_for_the_next_connection`,
 `test_ai_panel_replaced_transport_gets_nothing`, `test_ai_panel_auto_approve_asks_after_a_reconnect`.
+The request Nutshell sends by itself after a batch speaks for the connection that batch ran in, not for
+the one attached by then; only a request the user starts (a message, Retry) speaks for that one:
+`test_ai_panel_follow_up_vouches_for_its_own_connection`,
+`test_ai_panel_a_click_vouches_for_the_new_connection`.
 
 **Bug 7. A config save was not flushed to the disk before the rename.** The rename can reach the disk
 first; a power cut right after a save then leaves an empty or half-written file under the real name.

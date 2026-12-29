@@ -654,7 +654,12 @@ void ai_chat_cancel_tool_batches(AiChatData *d, AiSessionState *state);
 
 /* ai_chat_send.c */
 void ai_chat_register_tools(AiChatData *d, int settings_tool_enabled);
-int  ai_chat_launch_stream_thread(AiChatData *d, const char *src);   /* 1 launched, 0 failed (a status row says why) */
+/* 1 launched, 0 failed (a status row says why). `conn` is the connection the
+ * request speaks for: Auto-approve runs nothing its reply proposes in another
+ * one. The attached one (active_conn()) when the user started the request by
+ * typing, speaking or Retry; for one Nutshell starts itself after a batch, the
+ * connection that batch ran in (d->dispatch.conn, 0 for none). */
+int  ai_chat_launch_stream_thread(AiChatData *d, const char *src, uint32_t conn);
 void ai_chat_abort_session_stream(AiChatData *d, AiSessionState *state);
 void ai_chat_drain_stream_messages(HWND hwnd);
 void ai_chat_cancel_active_stream(AiChatData *d);
@@ -664,7 +669,7 @@ VoiceSendStatus ai_chat_send_user_message_ex(AiChatData *d, int voice_turn);
 /* 0: a stream launched (or the text rides a pending relaunch); -1: nothing
  * launched (the next waiting batch has been started). */
 int ai_chat_send_continue_message(AiChatData *d, const char *msg_text,
-                                  int unattended);
+                                  int unattended, uint32_t conn);
 /* Relaunch from a conversation that now ends on a run_command results turn: no
  * USER turn. Same guard as the continue message; counts as a round
  * (ai_rounds_continue), flushes the displayed session's queued notes and
@@ -672,7 +677,7 @@ int ai_chat_send_continue_message(AiChatData *d, const char *msg_text,
  * in flight, 0 when nothing launched (the guard, or a launch that failed and
  * said so in a status row): the run_command finish then takes its no-relaunch
  * tail. */
-int ai_chat_send_tool_results(AiChatData *d, int unattended);
+int ai_chat_send_tool_results(AiChatData *d, int unattended, uint32_t conn);
 
 /* ai_chat_status.c */
 void ai_chat_invalidate_status_line(AiChatData *d);

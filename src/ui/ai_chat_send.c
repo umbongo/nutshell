@@ -81,7 +81,7 @@ static int ctx_buffers_ensure(AiChatData *d);
 /* Build an AiStream from the current AiChatData state -- its own copies of
  * the key, provider, request body, tool registry and conversation -- and
  * launch the background thread on it. Sets active_state->busy = 1. */
-int ai_chat_launch_stream_thread(AiChatData *d, const char *src)
+int ai_chat_launch_stream_thread(AiChatData *d, const char *src, uint32_t conn)
 {
     if (!d || !d->active_state) return 0;
 
@@ -353,7 +353,7 @@ int ai_chat_launch_stream_thread(AiChatData *d, const char *src)
     d->active_state->stream_phase = 0;
 
     d->active_state->busy = 1;
-    d->active_state->asked_conn = active_conn(d);
+    d->active_state->asked_conn = conn;
 
     /* Start activity monitor */
     {
@@ -674,7 +674,7 @@ VoiceSendStatus ai_chat_send_user_message_ex(AiChatData *d, int voice_turn)
     d->stream_display_start = -1;
     ai_chat_start_indicator(d, "thinking");
 
-    const int launched = ai_chat_launch_stream_thread(d, "user");
+    const int launched = ai_chat_launch_stream_thread(d, "user", active_conn(d));
 
     /* The finish above starts no next batch (a request was to follow). When
      * the launch failed, an approved batch waiting behind the one that ended
@@ -737,7 +737,7 @@ void ai_chat_stop_work(AiChatData *d)
  * Returns 0 when a stream was launched (or the text was queued to ride the
  * relaunch of an open run_command turn), -1 when nothing launched. */
 int ai_chat_send_continue_message(AiChatData *d, const char *msg_text,
-                                  int unattended)
+                                  int unattended, uint32_t conn)
 {
     if (!d || !d->active_state || d->active_state->busy) return -1;
     if (!msg_text || !msg_text[0]) return -1;
@@ -765,7 +765,7 @@ int ai_chat_send_continue_message(AiChatData *d, const char *msg_text,
 
     ai_chat_start_indicator(d, "continuing");
 
-    if (ai_chat_launch_stream_thread(d, "continue")) return 0;
+    if (ai_chat_launch_stream_thread(d, "continue", conn)) return 0;
     /* The launch failed (it said so in a status row): no stream will end in
      * ai_chat_maybe_start_next_batch(), so an approved batch waiting behind
      * this one starts here, not never. */
@@ -773,7 +773,7 @@ int ai_chat_send_continue_message(AiChatData *d, const char *msg_text,
     return -1;
 }
 
-int ai_chat_send_tool_results(AiChatData *d, int unattended)
+int ai_chat_send_tool_results(AiChatData *d, int unattended, uint32_t conn)
 {
     if (!d || !d->active_state || d->active_state->busy) return 0;
 
@@ -785,7 +785,7 @@ int ai_chat_send_tool_results(AiChatData *d, int unattended)
 
     ai_chat_start_indicator(d, "continuing");
 
-    ai_chat_launch_stream_thread(d, "continue");
+    ai_chat_launch_stream_thread(d, "continue", conn);
     /* The launch sets busy only when a stream really started; a failure has
      * said so in a status row (launch_failed). */
     return d->active_state->busy ? 1 : 0;

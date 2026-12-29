@@ -1001,6 +1001,94 @@ int test_ai_panel_auto_approve_asks_after_a_reconnect(void)
     TEST_END();
 }
 
+/* Auto-approve, and Nutshell's own follow-up request: it was asked by no user, so
+ * it speaks for the connection its commands ran in and for no later one. Each
+ * reply proposes the same command again. */
+int test_ai_panel_follow_up_vouches_for_its_own_connection(void)
+{
+    TEST_BEGIN();
+    const char *path = TEST_TMP("panel_follow.sse");
+    FILE *f = fopen(path, "wb");
+    ASSERT_NOT_NULL(f);
+    fputs("data: {\"choices\":[{\"delta\":{\"content\":\"[EXEC]uptime[/EXEC]\"},"
+          "\"finish_reason\":\"stop\"}]}\n\ndata: [DONE]\n\n", f);
+    fclose(f);
+    HlAudio body = { 0, 0, 0.0, path };
+    enum { SAME, REPLACED_WHILE_RUNNING, REPLY_IN_THE_GAP, STOPPED_AFTER, CASES };
+    for (int c = 0; c < CASES; c++) {
+        char url[96];
+        HttpLoop *h = serve(HLS_SSE, &body, url, sizeof url);
+        ASSERT_NOT_NULL(h);
+        Rig r;
+        ASSERT_TRUE(rig_open(&r, url));
+        cmd_policy_set_auto(&data(&r)->approval_q.policy, 1);
+        Wait w = { &r, h, 1, NULL };
+        ASSERT_TRUE(ask(&r, "how long is it up"));
+        if (c == REPLY_IN_THE_GAP) lose(&r);
+        ASSERT_TRUE(pump_until(a_idle, &w));
+        if (c != REPLY_IN_THE_GAP) {
+            tick(&r);
+            ASSERT_STR_EQ(r.a.typed, CLR "uptime\r");
+        }
+        if (c == REPLACED_WHILE_RUNNING || c == STOPPED_AFTER) lose(&r);
+        if (c == SAME) out(&r.a, "up 3 days\r\ntom@web:~$ ");
+        else reconnect(&r);
+        r.a.len = 0;
+        r.a.typed[0] = '\0';
+        if (c == STOPPED_AFTER) ai_chat_stop_work(data(&r));
+        else tick(&r);                                    /* the follow-up goes out */
+        ASSERT_EQ(r.a.st->busy, 1);
+        ASSERT_EQ(conv_has(&data(&r)->conv, "session these commands were for has ended"),
+                  c != SAME);
+        ASSERT_TRUE(pump_until(a_idle, &w));
+        tick(&r);
+        ASSERT_STR_EQ(r.a.typed, c == SAME ? CLR "uptime\r" : "");
+        ASSERT_EQ(row_shown(&r, "Auto-approve skipped"), c != SAME);
+        ASSERT_EQ(r.a.st->batches.count, 1);
+        if (c != SAME) {
+            /* Run speaks for this connection, and so does what follows it. */
+            press(&r, IDC_CMD_APPROVE_ALL, 0);
+            tick(&r);
+            ASSERT_STR_EQ(r.a.typed, CLR "uptime\r");
+            out(&r.a, "up 3 days\r\ntom@web:~$ ");
+            tick(&r);
+            ASSERT_TRUE(pump_until(a_idle, &w));
+            tick(&r);
+            ASSERT_STR_EQ(r.a.typed, CLR "uptime\r" CLR "uptime\r");
+            ASSERT_EQ(row_shown(&r, "Auto-approve skipped"), 1);
+        }
+        ASSERT_EQ(rig_close(&r), 0);
+        hl_stop(h);
+    }
+    remove(path);
+    TEST_END();
+}
+
+/* What the user starts speaks for the connection it is started in: a typed
+ * message, and Retry on a run_command batch of the old one. */
+int test_ai_panel_a_click_vouches_for_the_new_connection(void)
+{
+    TEST_BEGIN();
+    for (int c = 0; c <= 2; c++) {
+        Rig r;
+        ASSERT_TRUE(rig_open(&r, NULL));
+        const int id = runcmd_card(&r, "one", "two");
+        if (c == 2) { press(&r, IDC_CMD_APPROVE_ALL, id); tick(&r); }
+        const uint32_t old = r.a.io.conn;
+        r.a.st->asked_conn = old;
+        lose(&r);
+        reconnect(&r);
+        ASSERT_TRUE(r.a.io.conn != old);
+        if (c == 0) { ASSERT_TRUE(ask(&r, "and now")); }
+        else press(&r, IDC_ACTIVITY_RETRY, 0);
+        ASSERT_EQ(r.a.st->busy, 1);
+        ASSERT_EQ(r.a.st->asked_conn, r.a.io.conn);
+        ASSERT_TRUE(answered(&r));
+        ASSERT_EQ(rig_close(&r), 0);
+    }
+    TEST_END();
+}
+
 /* The panel (and with it the app) goes while a reply hangs half way: the thread
  * leaves at once, not at a network timeout. */
 int test_ai_panel_destroyed_while_a_reply_hangs(void)

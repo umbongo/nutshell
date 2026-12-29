@@ -40,7 +40,8 @@ typedef struct {
                                     * sessions' sets: it means nothing once the
                                     * displayed session has changed */
     unsigned long seq;             /* the last Terminal.write_seq seen */
-    uint32_t conn;                 /* the connection the run started in; 0: none */
+    uint32_t conn;                 /* the connection the run started in, 0: none; kept
+                                    * when it stops, for the request that follows */
     int await_echo;                /* 1 until the terminal changes after a send */
     uint32_t last_change_tick;     /* when seq last changed */
     int last_idx;                  /* queue index of the command sent last, or -1 */

@@ -964,9 +964,10 @@ typedef struct {
                                    * `platform`, it describes the session and
                                    * survives ai_session_discard() */
     int activity_phase;          /* ActivityPhase saved on session switch */
-    uint32_t asked_conn;         /* the connection (SessionIo.conn) that was attached when
-                                  * the last request was sent, 0 for none: Auto-approve
-                                  * runs nothing its reply proposes in another one */
+    uint32_t asked_conn;         /* the connection (SessionIo.conn) the last request speaks
+                                  * for, 0 for none: the one attached when the user sent it,
+                                  * or the one the batch ran in that Nutshell followed up.
+                                  * Auto-approve runs nothing its reply proposes in another */
     int last_turn_error;         /* 1 when the last turn ended in an error reply (voice
                                   * conversation reads it); cleared by each send */
     int auto_rounds;             /* consecutive unattended continue rounds

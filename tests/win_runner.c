@@ -140,6 +140,8 @@ int test_ai_panel_reconnect_while_a_reply_streams(void);
 int test_ai_panel_replaced_transport_gets_nothing(void);
 int test_ai_panel_reconnect_answers_a_waiting_run_command(void);
 int test_ai_panel_auto_approve_asks_after_a_reconnect(void);
+int test_ai_panel_follow_up_vouches_for_its_own_connection(void);
+int test_ai_panel_a_click_vouches_for_the_new_connection(void);
 int test_ai_panel_every_ended_session_has_its_row(void);
 int test_ai_panel_refused_command_ends_the_queue(void);
 int test_ai_panel_refused_run_command_goes_on(void);
@@ -1207,6 +1209,8 @@ int main(int argc, char **argv)
     failed += test_ai_panel_replaced_transport_gets_nothing();
     failed += test_ai_panel_reconnect_answers_a_waiting_run_command();
     failed += test_ai_panel_auto_approve_asks_after_a_reconnect();
+    failed += test_ai_panel_follow_up_vouches_for_its_own_connection();
+    failed += test_ai_panel_a_click_vouches_for_the_new_connection();
     failed += test_ai_panel_every_ended_session_has_its_row();
     failed += test_ai_panel_refused_command_ends_the_queue();
     failed += test_ai_panel_refused_run_command_goes_on();

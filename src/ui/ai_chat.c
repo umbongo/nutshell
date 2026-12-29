@@ -88,9 +88,10 @@ static CmdBatch *reply_batch_build(AiChatData *d, AiSessionState *owner,
          * (guard-rails spec section 1). */
         defaults.policy = ai_rounds_batch_policy(owner, d->approval_q.policy);
         paused = ai_rounds_paused(owner, d->approval_q.policy);
-        /* Asked for in one connection and answered in the next: the commands
-         * were meant for a host, a directory or a user that may be another now,
-         * so Auto-approve does not speak for them. (With no connection at all
+        /* Asked for in one connection and answered in the next, or following a
+         * batch of an earlier one: the commands were meant for a host, a
+         * directory or a user that may be another now, so Auto-approve does not
+         * speak for them. (With no connection at all
          * they are approved for none and end as not run.) */
         defaults.conn = active_conn(d);
         moved = defaults.conn != 0 && owner->asked_conn != defaults.conn;
@@ -181,7 +182,7 @@ static CmdBatch *reply_batch_build(AiChatData *d, AiSessionState *owner,
             chat_msg_append(&d->msg_list, CHAT_ITEM_STATUS, pause_text);
         } else if (moved && cmd_policy_auto_on(d->approval_q.policy)) {
             chat_msg_append(&d->msg_list, CHAT_ITEM_STATUS,
-                "[Auto-approve skipped: these commands were asked for before the "
+                "[Auto-approve skipped: these commands go back to before the "
                 "session was reconnected \xE2\x80\x94 Run the card to go on]");
         }
         for (int qi = 0; qi < batch->q.count; qi++)
@@ -1294,7 +1295,7 @@ static LRESULT CALLBACK AiChatWndProc(HWND hwnd, UINT msg,
 
                 /* Re-launch stream */
                 ai_chat_start_indicator(d, "retrying");
-                if (ai_chat_launch_stream_thread(d, "retry"))
+                if (ai_chat_launch_stream_thread(d, "retry", active_conn(d)))
                     voice_on_external_send();   /* R23: Retry is a user launch (relaunch exit) */
                 return 0;
             }

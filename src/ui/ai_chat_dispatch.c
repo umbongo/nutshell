@@ -335,7 +335,8 @@ void ai_chat_runcmd_finish(AiChatData *d, AiSessionState *owner, CmdBatch *batch
      * activity line does not keep reading "Executing". */
     int launched = 0;
     if (runcmd_finish_relaunches(cause, displayed, owner->busy, stored))
-        launched = ai_chat_send_tool_results(d, !user_acted);
+        launched = ai_chat_send_tool_results(d, !user_acted,
+            cause == RUNCMD_CAUSE_RETRY ? active_conn(d) : d->dispatch.conn);
     if (!launched) {
         /* No request follows: the activity line must not keep reading
          * "Executing" for a command that is no longer running. */
@@ -1102,16 +1103,29 @@ void ai_chat_dispatch_start(AiChatData *d, int batch_id)
  * per-command list can overflow the buffer on a batch with many or long
  * commands: then the opening sentence alone, so that a continue message is
  * still sent and ai_chat_maybe_start_next_batch() still gets its turn once it
- * completes. 1 when there is a text. */
+ * completes. `session_ended`: the connection it was approved for is gone, and
+ * the text says so. 1 when there is a text. */
 static int batch_outcome_text(const AiChatData *d, const CmdBatch *batch,
-                              char *buf, size_t cap)
+                              int session_ended, char *buf, size_t cap)
 {
+    static const char ended[] =
+        "\n\nThe terminal session these commands were for has ended. If a "
+        "terminal is attached now, it is a new connection: the host, the "
+        "directory or the user may be another, so check that before you go on.";
+    if (session_ended) {
+        if (cap <= sizeof(ended)) return 0;
+        cap -= sizeof(ended);
+    }
     const int newer_exchanges = (d->conv.msg_count > batch->conv_mark) ? 1 : 0;
     char first_cmd[1024] = "";
     if (batch->q.count > 0)
         snprintf(first_cmd, sizeof(first_cmd), "%s", batch->q.entries[0].command);
-    return ai_build_continue_text(newer_exchanges, first_cmd, &batch->q, buf, cap) > 0 ||
-           ai_build_continue_text(newer_exchanges, first_cmd, NULL, buf, cap) > 0;
+    size_t len = ai_build_continue_text(newer_exchanges, first_cmd, &batch->q, buf, cap);
+    if (len == 0)
+        len = ai_build_continue_text(newer_exchanges, first_cmd, NULL, buf, cap);
+    if (len == 0) return 0;
+    if (session_ended) memcpy(buf + len, ended, sizeof(ended));
+    return 1;
 }
 
 /* The one row an ended session gets: a later auto-approved batch dispatched
@@ -1147,7 +1161,7 @@ static int end_lapsed(AiChatData *d, int running_id)
             continue;
         }
         char text[4096] = "";
-        if (batch_outcome_text(d, batch, text, sizeof(text)))
+        if (batch_outcome_text(d, batch, 1, text, sizeof(text)))
             (void)ai_chat_owner_add_note(d, st, text);
         chat_msg_batch_sync_run(&d->msg_list, batch->id, &batch->q, 1);
         ai_chat_batch_settle_rows(d, batch);
@@ -1236,7 +1250,7 @@ void ai_chat_dispatch_cancel(AiChatData *d, const char *status_msg, int notify,
         chat_msg_batch_sync_run(&d->msg_list, batch->id, &batch->q, 1);
 
         if (notify)
-            have_continue = batch_outcome_text(d, batch, continue_text,
+            have_continue = batch_outcome_text(d, batch, !same_conn, continue_text,
                                                sizeof(continue_text));
 
         ai_chat_batch_settle_rows(d, batch);
@@ -1265,7 +1279,8 @@ void ai_chat_dispatch_cancel(AiChatData *d, const char *status_msg, int notify,
     if (runcmd_batch)
         ai_chat_runcmd_finish(d, d->active_state, runcmd_batch, cause);
     else if (have_continue &&
-             ai_chat_send_continue_message(d, continue_text, unattended) < 0 &&
+             ai_chat_send_continue_message(d, continue_text, unattended,
+                                           d->dispatch.conn) < 0 &&
              !d->dispatch.active && d->activity.phase == ACTIVITY_EXECUTING) {
         /* A cancel's continue that cannot launch leaves no request in
          * flight: the line must not keep reading "Executing". */
@@ -1589,7 +1604,7 @@ void ai_chat_dispatch_tick(AiChatData *d)
         chat_msg_batch_sync_run(&d->msg_list, batch_id, &batch->q, 1);
 
         char continue_text[4096] = "";
-        int have_continue = batch_outcome_text(d, batch, continue_text,
+        int have_continue = batch_outcome_text(d, batch, 0, continue_text,
                                                sizeof(continue_text));
 
         dispatch_rest(d);
@@ -1605,7 +1620,8 @@ void ai_chat_dispatch_tick(AiChatData *d)
          * not keep reading "Executing" (the next waiting batch was started
          * by the failed send itself). */
         if (have_continue &&
-            ai_chat_send_continue_message(d, continue_text, unattended) < 0 &&
+            ai_chat_send_continue_message(d, continue_text, unattended,
+                                          d->dispatch.conn) < 0 &&
             !d->dispatch.active && d->activity.phase == ACTIVITY_EXECUTING) {
             chat_activity_reset(&d->activity);
             ai_chat_header_invalidate(d);
