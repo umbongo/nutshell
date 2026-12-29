@@ -422,6 +422,16 @@ CmdSafetyLevel classify_cmd_line(const char *line, char *reason, size_t cap)
     return classify_inner_line_on(line, CMD_PLATFORM_UNKNOWN, reason, cap);
 }
 
+/* A line that "cmd /c" is given: read as cmd.exe splits it as well, which the
+ * line itself gets, but no text for another shell. */
+CmdSafetyLevel classify_line_for_cmd(const char *line, char *reason, size_t cap)
+{
+    class_for_cmd = 1;
+    CmdSafetyLevel level = classify_cmd_line(line, reason, cap);
+    class_for_cmd = 0;
+    return level;
+}
+
 /* The words from scan to seg_end, unquoted and joined by single spaces (what
  * eval and watch hand to a shell). Returns the word count; *trunc is set when
  * out was too small. Stops at word ":::" / "::::" when stop_at_colons is set

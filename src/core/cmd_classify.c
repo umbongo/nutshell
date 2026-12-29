@@ -13,6 +13,7 @@ _Thread_local int sens_cmd_rules = 0;
 _Thread_local int sens_caret_ruleset = 0;   /* the Unknown ruleset: ^ is cmd's escape */
 
 static _Thread_local int sens_core_depth = 0;   /* classify_core() nesting */
+_Thread_local int class_for_cmd = 0;            /* the next classify_core() reads a line for cmd.exe */
 static _Thread_local const char *sens_top_line = "";   /* the line of the outermost call */
 
 /* ----- Platform names, labels and the dropdown order ----- */
@@ -431,7 +432,7 @@ static CmdSafetyLevel classify_pass(const char *command, CmdPlatform platform,
  * metacharacters, or a quote or escape is left open, the command is
  * ambiguous -- see "Quoting model" above -- and the result is the worse of
  * both readings, never better than CMD_SENSITIVE. classify_core() adds a third,
- * cmd.exe's, on an unresolved platform. */
+ * cmd.exe's, for the line itself on an unresolved platform. */
 static CmdSafetyLevel classify_core_body(const char *command, CmdPlatform platform,
                                          char *reason_buf, size_t reason_buf_size,
                                          unsigned *mask_out)
@@ -527,6 +528,8 @@ CmdSafetyLevel classify_core(const char *command, CmdPlatform platform,
                                     unsigned *mask_out)
 {
     CmdSafetyLevel level;
+    int for_cmd = class_for_cmd || sens_core_depth == 0;
+    class_for_cmd = 0;
     if (reason_buf && reason_buf_size > 0) reason_buf[0] = '\0';
     if (sens_core_depth > 0 && class_spend(80)) {
         if (mask_out) *mask_out = CMD_MASK_OF(CMD_SENSITIVE);
@@ -539,7 +542,7 @@ CmdSafetyLevel classify_core(const char *command, CmdPlatform platform,
         sens_line_hands_on = command && sens_line_can_hand_on(command, strlen(command));
     }
     level = classify_core_body(command, platform, reason_buf, reason_buf_size, mask_out);
-    if (command && platform == CMD_PLATFORM_UNKNOWN) {
+    if (command && for_cmd && platform == CMD_PLATFORM_UNKNOWN) {
         char why[256];
         unsigned more = 0;
         CmdSafetyLevel other = classify_cmd_exe(command, &more, why, sizeof why);

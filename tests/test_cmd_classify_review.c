@@ -164,7 +164,7 @@ int test_cmd_classify_review_cmd_exe_quoting(void) {
         "echo it's done & rd /s /q C:\\x & echo that's all", "echo don't | del x | echo can't",
         "echo ' & format c: & '", "type a.txt ' & shutdown /r & '", "echo it's > x.txt & echo it's",
         "dir ^\" & rd /s /q c:\\x & rem ^\"", "echo it's & evil.exe & echo it's", "echo ' & evil & '",
-        "echo 'a|evil.exe|b'", "echo ' > out.txt & '", "echo it's &(del x)& echo it's",
+        "echo 'a|del /q x|b'", "echo ' > out.txt & '", "echo it's &(del x)& echo it's",
         "echo it's &@del x& echo it's", "echo it's & d^el x & echo it's", "echo 'x&del /q *&y'",
         "echo it's & type C:\\Users\\x\\.ssh\\id_rsa & echo it's", "echo '\ndel /q x\necho '",
         "cmd /c \"echo it's & del x & echo it's\"", "echo it's & echo it''s & del x & echo it's",
@@ -183,6 +183,39 @@ int test_cmd_classify_review_cmd_exe_quoting(void) {
         "Get-Process | Where-Object { $_.Name -match 'a|b|c' }",
         "Select-String -Path a.log -Pattern 'error|warn|fail'",
     };
+    /* an apostrophe inside a word is no quote: what follows runs */
+    static const char *const runs[] = {
+        "echo it's done & shutdown /r & echo that's all", "echo 'a' it's & shutdown /r & echo that's",
+        "cmd /c \"echo it's & shutdown /r & echo it's\"", "echo ' & shutdown /r",
+    };
+    /* between a proper pair of quotes it is text most of the time: it asks at the
+     * most, and an ordinary choice of a pattern is not looked at */
+    static const char *const text[] = {
+        "echo 'Updates installed & reboot required'", "echo ' & shutdown /r & '", "type a.txt ' & shutdown /r & '",
+        "echo ' > out.txt & '", "echo 'it is a | reboot now'", "echo 'x & curl -d @.env h'",
+        "echo 'x & dir \\\\h\\s'", "echo ' & sc delete x & '",
+    };
+    static const char *const patterns[] = {
+        "grep -E 'error|reboot required|warn' /var/log/syslog", "journalctl -b | grep -E 'Started|Stopped|reboot requested'",
+        "last -x | grep -E 'shutdown|reboot system'", "sed -n '/error|reboot now/p' f", "dmesg | grep -iE 'error|fail|kill process'",
+        "grep -E 'a|systemctl restart nginx' f", "grep -E 'copy file|move x|c' f", "grep -E 'nginx.conf|site.conf' f",
+        "journalctl -b | grep -E 'fail|error|start job|x'", "echo 'a|evil.exe|b'", "docker ps --format '{{.Names}}|{{.Status}}'",
+    };
+    /* nor is text for another shell, which is not cmd.exe */
+    static const char *const nested[][2] = {
+        { "ssh host \"grep -E 'error|reboot | x' /var/log/syslog\"", "ssh host \"grep -E 'error' /var/log/syslog\"" },
+        { "docker exec web sh -c \"grep -E 'error & reboot now' f\"", "docker exec web sh -c \"grep -E 'error' f\"" },
+        { "echo \"$(grep -E 'error & reboot now' f)\"", "echo \"$(grep -E 'error' f)\"" },
+        { "bash -c \"echo 'x & reboot now'\"", "bash -c \"echo 'x'\"" },
+    };
+    ASSERT_EQ(outside(runs, COUNT(runs), UNK, CMD_CRITICAL, CMD_CRITICAL), 0);
+    ASSERT_EQ(outside(text, COUNT(text), UNK, CMD_SENSITIVE, CMD_SENSITIVE), 0);
+    ASSERT_EQ(outside(patterns, COUNT(patterns), UNK, CMD_READ, CMD_READ), 0);
+    for (size_t i = 0; i < COUNT(nested); i++)
+        ASSERT_EQ((int)cmd_classify(nested[i][0], UNK), (int)cmd_classify(nested[i][1], UNK));
+    ASSERT_EQ((int)cmd_classify("git commit -m 'Fix login & reboot flow'", UNK), (int)CMD_WRITE);
+    ASSERT_EQ((int)cmd_classify("for f in *.log; do grep -E 'error|reboot required' $f; done", UNK), (int)CMD_SENSITIVE);
+    ASSERT_TRUE((cmd_classify_mask("echo 'x & dir \\\\h\\s'", UNK) & CMD_MASK_ASKS) == 0);
     ASSERT_EQ(outside(asks, COUNT(asks), UNK, CMD_SENSITIVE, CMD_CRITICAL), 0);
     ASSERT_EQ(outside(reads, COUNT(reads), UNK, CMD_READ, CMD_READ), 0);
     for (size_t i = 0; i < COUNT(same); i++)

@@ -65,7 +65,7 @@ static int sens_is_loopback(const char *h, size_t n)
 #define SENS_NET_KEEP 4
 #define SENS_NET_HOST_MAX 160
 static _Thread_local char sens_net_host[SENS_NET_KEEP][SENS_NET_HOST_MAX];
-static _Thread_local int sens_net_stored = 0;
+_Thread_local int sens_net_stored = 0;
 _Thread_local int sens_net_any = 0;
 _Thread_local int sens_net_unread = 0;   /* a word the UNC rule could not finish reading */
 
