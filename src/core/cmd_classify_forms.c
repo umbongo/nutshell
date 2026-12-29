@@ -227,11 +227,35 @@ static CmdSafetyLevel hook_level(const char *value)
 {
     char line[512];
     const char *open = strstr(value, "%(");
-    snprintf(line, sizeof line, "%s", open ? open + 2 : value);
-    char *close = open ? strrchr(line, ')') : NULL;
-    if (close) *close = '\0';
-    CmdSafetyLevel level = classify_quoted_line(line, NULL, 0);
-    return level > CMD_WRITE ? level : CMD_WRITE;
+    CmdSafetyLevel worst = CMD_WRITE;
+    for (const char *from = open ? open + 2 : value; from; from = open ? open + 2 : NULL) {
+        size_t n = 0;
+        int depth = 1;
+        while (from[n] && !(open && from[n] == ')' && --depth == 0)) depth += from[n++] == '(';
+        if (n >= sizeof line) return CMD_CRITICAL;                 /* too long to read */
+        memcpy(line, from, n);
+        line[n] = '\0';
+        CmdSafetyLevel level = classify_quoted_line(line, NULL, 0);
+        if (level > worst) worst = level;
+        open = open ? strstr(from + n, "%(") : NULL;
+    }
+    return worst;
+}
+
+/* A macro of rpm, rpmbuild or rpmspec that runs a command, wherever it stands:
+ * "rpm --eval '%(CMD)'", "--define 'x %(CMD)'". */
+static CmdSafetyLevel rpm_macro_level(const char *p, const char *end)
+{
+    char w[512];
+    const char *rs, *re;
+    int trunc = 0;
+    CmdSafetyLevel level = CMD_READ;
+    while (next_shell_word(&p, end, w, sizeof w, &trunc, &rs, &re)) {
+        if (!strstr(w, "%(")) continue;
+        CmdSafetyLevel l = trunc ? CMD_CRITICAL : hook_level(w);
+        if (l > level) level = l;
+    }
+    return level;
 }
 
 /* A word that the shell makes may be an option or a subcommand that nobody can
@@ -639,6 +663,7 @@ CmdSafetyLevel classify_forms(const char *seg, size_t seg_len, CmdSafetyLevel ra
         "mount", "ps", "pwd", "sleep", "sort", "tee", "type", "wget", "write", NULL
     };
     static const char *const sort[] = { "sort", NULL };
+    static const char *const rpms[] = { "rpm", "rpmbuild", "rpmspec", NULL };
     const char *p = seg, *end = seg + seg_len;
     const char *ts;
     size_t tl;
@@ -652,6 +677,10 @@ CmdSafetyLevel classify_forms(const char *seg, size_t seg_len, CmdSafetyLevel ra
             return form_says(CMD_WRITE, "sort /o: writes to a file", why, cap);
         if (has_script_block(p, end, form_is(name, n, cmdlets)))
             return form_says(CMD_SENSITIVE, "script block: runs a command the rules cannot see", why, cap);
+    }
+    if (form_is(name, n, rpms)) {
+        CmdSafetyLevel macro = rpm_macro_level(p, end);
+        if (macro > rated) return form_says(macro, "rpm: a macro runs a command", why, cap);
     }
     return rated > CMD_SENSITIVE ? CMD_READ : read_form_level(name, n, p, end, why, cap);
 }

@@ -282,3 +282,18 @@ int test_cmd_classify_review_downloaded_scripts(void) {
     ASSERT_EQ((int)cmd_classify("eval \"$(ssh-agent -s)\"", LIN), (int)CMD_SENSITIVE);
     TEST_END();
 }
+
+/* rpm runs the command in a "%( )" of a macro. */
+int test_cmd_classify_review_rpm_macros(void) {
+    TEST_BEGIN();
+    static const char *const critical[] = {
+        "rpm --eval '%(rm -rf /)'", "rpm -E '%(rm -rf /)'", "rpm --eval='%(reboot)'", "rpm -E'%(reboot)'",
+        "rpm -E '%(ls) %(reboot)'", "rpm -E '%{expand:%(ls; reboot)}'", "rpm --define 'x %(reboot)' -E '%x'",
+        "rpmspec --eval '%(reboot)'", "rpmbuild -E '%(reboot)'", "sudo rpm -E '%(reboot)'",
+    };
+    static const char *const writes[] = { "rpm -E '%(ls)'", "rpm -E '%{_topdir}'", "rpm --eval %fedora", "rpm -E '%(ls'" };
+    ATLEAST(critical, CMD_CRITICAL);
+    EXACTLY(writes, CMD_WRITE);
+    TEST_END();
+}
+
