@@ -303,7 +303,7 @@ CmdSafetyLevel seg_substitution_level(const char *seg, size_t seg_len,
     int bare = platform == CMD_PLATFORM_UNKNOWN && seg_len > 0 && seg[0] == '(';
     for (size_t i = 1; platform == CMD_PLATFORM_UNKNOWN && i < seg_len && !bare; i++)
         bare = seg[i] == '(' && !strchr("$<>", seg[i - 1]);
-    if (!bare && !memchr(seg, '\\', seg_len) && !memchr(seg, '`', seg_len) && !memchr(seg, '\xE2', seg_len) &&
+    if (!bare && !memchr(seg, '\\', seg_len) && !memchr(seg, '`', seg_len) && !memchr(seg, 0xE2, seg_len) &&
         !sens_has_ci(seg, seg_len, "<<"))
         return seg_substitution_level_mode(seg, seg_len,
                                            platform == CMD_PLATFORM_UNKNOWN ? QMODE_PWSH : QMODE_POSIX,
