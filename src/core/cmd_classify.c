@@ -330,6 +330,18 @@ static CmdSafetyLevel classify_pass(const char *command, CmdPlatform platform,
         size_t filled = seg_len;
         while (filled > 0 && strchr(" \t", seg_start[filled - 1])) filled--;
 
+        /* "bash <(cat a; curl x)": its first half does not say what it runs */
+        const char *whole = linux_like && seg_level < CMD_CRITICAL ? fed_segment_end(seg_start, p, cmd_end) : p;
+        if (whole > p) {
+            char fed_why[256];
+            CmdSafetyLevel fed = fed_segment_level(seg_start, (size_t)(whole - seg_start), fed_why, sizeof fed_why);
+            if (fed > seg_level) {
+                seg_level = fed;
+                if (worst == CMD_READ && reason_buf && reason_buf_size > 0)
+                    snprintf(reason_buf, reason_buf_size, "%s", fed_why);
+            }
+        }
+
         /* dash and cmd.exe read "ls &>f reboot" as "ls &" and ">f reboot" */
         if (amp) {
             const char *after = amp + 1, *ts;
@@ -544,6 +556,7 @@ static unsigned classify_mask_one(const char *command, CmdPlatform platform,
     sens_phrase[0] = '\0';
     sens_net_reset();
     sens_flow_reset();
+    class_unread = 0;
     CmdSafetyLevel level = classify_core(command, platform, class_reason, class_cap, &mask);
     /* Names, sizes and public files: what the path rules marked by its name. */
     if (sens_phrase[0] && level <= CMD_SENSITIVE && !sens_net_any && !sens_net_unread && !sens_work_out &&
@@ -561,7 +574,8 @@ static unsigned classify_mask_one(const char *command, CmdPlatform platform,
         if (class_reason && class_cap > 0)
             snprintf(class_reason, class_cap, "too many commands inside each other to rate each");
     }
-    if (sens_net_any || sens_net_unread || sens_work_out) {
+    if (class_unread) sens_note(SENS_COMPLEX);
+    if (sens_net_any || sens_net_unread || sens_work_out || class_unread) {
         /* Name the share as well, or a card that asks under Auto-approve
          * would not say why. */
         size_t used = strlen(sens_phrase);

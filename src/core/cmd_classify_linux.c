@@ -94,6 +94,7 @@ static CmdSafetyLevel classify_linux_within(const char *seg, size_t seg_len,
         if (reason_buf && reason_buf_size > 0)
             snprintf(reason_buf, reason_buf_size, "wrappers nested too deeply to classify");
         sens_flow_unread(seg, seg_len);
+        class_unread = 1;
         return CMD_SENSITIVE;
     }
     CmdSafetyLevel res;
@@ -109,6 +110,14 @@ static CmdSafetyLevel classify_linux_within(const char *seg, size_t seg_len,
     if (form > res) {
         res = form;
         if (reason_buf && reason_buf_size > 0) snprintf(reason_buf, reason_buf_size, "%s", form_why);
+    }
+    if (res < CMD_CRITICAL) {
+        char fed_why[256];
+        CmdSafetyLevel fed = fed_segment_level(seg, seg_len, fed_why, sizeof fed_why);
+        if (fed > res) {
+            res = fed;
+            if (reason_buf && reason_buf_size > 0) snprintf(reason_buf, reason_buf_size, "%s", fed_why);
+        }
     }
     seg_nest--;
     return res;
@@ -205,6 +214,13 @@ static int sens_opens_group(const char *ts, size_t tl)
 {
     static const char *const kw[] = { "then", "do", "else", "elif", "if", "while", "until", NULL };
     return tl > 0 && (ts[0] == '(' || ts[0] == '{' || tok_in_list(ts, tl, kw));
+}
+
+/* A sed script; its e command runs what is piped in. */
+static CmdSafetyLevel sed_piped_level(const char *script)
+{
+    CmdSafetyLevel level = sed_script_level(script);
+    return level == CMD_SENSITIVE && seg_piped_in ? CMD_WRITE : level;
 }
 
 /* The rules, command by command. A return here may forget a redirect or sudo:
@@ -538,20 +554,17 @@ static CmdSafetyLevel classify_linux_segment_rules(const char *seg, size_t seg_l
                     if (fl < CMD_SENSITIVE) fl = CMD_SENSITIVE;
                 }
                 if (fl > wlvl) wlvl = fl;
-                if (is_env && (tok_eq(ts, tl, "-S") || tok_prefix(ts, tl, "-S") ||
-                               tok_eq(ts, tl, "--split-string") ||
-                               tok_prefix(ts, tl, "--split-string="))) {
+                const char *split = is_env ? env_split_value(ts, tl) : NULL;
+                if (split) {
                     /* The value is itself a command line. */
                     char buf[1024];
                     const char *v = NULL; size_t vl = 0;
-                    if (takes) {
+                    takes = 0;
+                    if (split == ts + tl) {
                         if (next_token(&scan, &v, &vl)) tok_unquote(v, vl, buf, sizeof buf);
                         else buf[0] = '\0';
-                        takes = 0;
                     } else {
-                        const char *eq = memchr(ts, '=', tl);
-                        const char *vs = eq ? eq + 1 : ts + 2;
-                        tok_unquote(vs, (size_t)((ts + tl) - vs), buf, sizeof buf);
+                        tok_unquote(split, (size_t)((ts + tl) - split), buf, sizeof buf);
                     }
                     if (buf[0]) {
                         CmdSafetyLevel sl = classify_linux_segment(buf, strlen(buf), NULL, 0);
@@ -1256,14 +1269,14 @@ static CmdSafetyLevel classify_linux_segment_rules(const char *seg, size_t seg_l
                 if (level < CMD_SENSITIVE) level = CMD_SENSITIVE;
             }
             if (expect_script) {
-                wlv = sed_script_level(w);
+                wlv = sed_piped_level(w);
                 expect_script = 0;
             } else if (expect_value) {
                 expect_value = 0;
             } else if (!operands_only && wl >= 2 && w[0] == '-' && w[1] == '-') {
                 if (wl == 2) operands_only = 1;
                 else if (tok_prefix(w, wl, "--expression=")) {
-                    wlv = sed_script_level(w + 13);
+                    wlv = sed_piped_level(w + 13);
                     script_seen = 1;
                 } else if (tok_eq(w, wl, "--expression")) {
                     expect_script = 1;
@@ -1286,7 +1299,7 @@ static CmdSafetyLevel classify_linux_segment_rules(const char *seg, size_t seg_l
                     if (c == 'i') { wlv = CMD_WRITE; break; } /* rest: suffix */
                     if (c == 'e') {
                         script_seen = 1;
-                        if (w[i + 1]) wlv = sed_script_level(w + i + 1);
+                        if (w[i + 1]) wlv = sed_piped_level(w + i + 1);
                         else expect_script = 1;
                         break;
                     }
@@ -1307,7 +1320,7 @@ static CmdSafetyLevel classify_linux_segment_rules(const char *seg, size_t seg_l
                     break;
                 }
             } else if (!script_seen) {
-                wlv = sed_script_level(w);
+                wlv = sed_piped_level(w);
                 script_seen = 1;
             }
             if (wlv > level) level = wlv;

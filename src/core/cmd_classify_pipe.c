@@ -76,7 +76,7 @@ static int pipe_glob(const char *g, const char *s)
 /* 1 when the word s[0..n), as written or in one of the ways a shell can read
  * it, is an interpreter: quoted, escaped, with an expansion that is empty
  * ("ba${x}sh"), as a glob ("/bin/b?sh"), or $SHELL and its like. */
-static int pipe_word_interprets(const char *s, size_t n)
+int pipe_word_interprets(const char *s, size_t n)
 {
     static const char *const shell_vars[] = {
         "$SHELL", "${SHELL}", "$BASH", "${BASH}", "$0", "${0}", "$COMSPEC", "%COMSPEC%", NULL
@@ -192,15 +192,29 @@ static CmdSafetyLevel pipe_ssh(const char *p, const char *end, int depth)
     return host ? CMD_CRITICAL : CMD_READ;
 }
 
+/* The options of docker, podman, compose and kubectl whose value is the next word. */
+int container_option_takes(const char *ts, size_t tl)
+{
+    static const char *const takes[] = {
+        "-e", "-u", "-w", "-n", "-c", "-v", "-p", "-l", "-h", "-m", "--env", "--user", "--workdir",
+        "--env-file", "--detach-keys", "--namespace", "--container", "--context", "--volume",
+        "--name", "--network", "--net", "--mount", "--publish", "--platform", "--label",
+        "-f", "-H", "-s", "--file", "--filename", "--host", "--index", "--project-name",
+        "--project-directory", "--profile", "--server", "--cluster", "--kubeconfig",
+        "--pod-running-timeout", NULL
+    };
+    if (tl > 2 && ts[0] == '-' && ts[1] != '-') {                              /* "-itu root" */
+        size_t n = 1;
+        while (n < tl && strchr("itdT", ts[n])) n++;
+        return n > 1 && n + 1 == tl && strchr("uwen", ts[n]) != NULL;
+    }
+    return tok_in_list(ts, tl, takes);
+}
+
 /* docker exec, docker run, kubectl exec: the command inside the container. */
 static CmdSafetyLevel pipe_container(const char *p, const char *end, int depth)
 {
     static const char *const verbs[] = { "exec", "run", "attach", NULL };
-    static const char *const takes[] = {
-        "-e", "-u", "-w", "-n", "-c", "-v", "-p", "-l", "-h", "-m", "--env", "--user", "--workdir",
-        "--env-file", "--detach-keys", "--namespace", "--container", "--context", "--volume",
-        "--name", "--network", "--net", "--mount", "--publish", "--platform", "--label", NULL
-    };
     const char *ts;
     size_t tl;
     int verb = 0, target = 0;
@@ -210,7 +224,7 @@ static CmdSafetyLevel pipe_container(const char *p, const char *end, int depth)
                 if (pipe_next(&p, end, &ts, &tl) && pipe_word_interprets(ts, tl)) return CMD_CRITICAL;
             } else if (tok_prefix(ts, tl, "--entrypoint=")) {
                 if (pipe_word_interprets(ts + 13, tl - 13)) return CMD_CRITICAL;
-            } else if (tok_in_list(ts, tl, takes)) {
+            } else if (container_option_takes(ts, tl)) {
                 (void)pipe_next(&p, end, &ts, &tl);
             }
             continue;
@@ -325,11 +339,11 @@ static CmdSafetyLevel pipe_options(const char *w, size_t wl, int values, const c
         int takes = 0;
         CmdSafetyLevel ignored = CMD_READ;
         int ok = known && wrapper_flag(w, wl, ts, tl, &takes, &ignored);
-        if (env && (tok_prefix(ts, tl, "-S") || tok_prefix(ts, tl, "--split-string"))) {
-            const char *eq = memchr(ts, '=', tl);
-            const char *v = eq ? eq + 1 : ts + 2;
+        const char *split = env ? env_split_value(ts, tl) : NULL;
+        if (split) {
+            const char *v = split;
             size_t vl = (size_t)(ts + tl - v);
-            if (takes && !pipe_next(pp, end, &v, &vl)) return CMD_READ;
+            if (vl == 0 && !pipe_next(pp, end, &v, &vl)) return CMD_READ;
             return pipe_line(v, vl, depth);
         }
         if (takes) (void)pipe_next(pp, end, &ts, &tl);
@@ -357,13 +371,15 @@ static CmdSafetyLevel pipe_command(const char *p, const char *end, int how, int 
     char w[COMMAND_NAME] = "";
     size_t wl = 0;
     int maybe = 0, evals_words = 0;
+    const char *from = p;
     if (depth > 8) return CMD_CRITICAL;
     for (int n = 0; n < 32; n++) {
         p = pipe_skip_redirects(p, end);
         if (p < end && *p == '&') p++;                     /* PowerShell's call operator */
         p = pipe_skip_redirects(p, end);
         if (!pipe_next(&p, end, &ts, &tl)) return how == PIPE_ARGS && n > 0 ? CMD_CRITICAL : CMD_READ;
-        if (pipe_word_interprets(ts, tl)) return CMD_CRITICAL;
+        if (ts > from && ts[-1] == '{' && memchr(ts, ',', tl)) tl = (size_t)((const char *)memchr(ts, ',', tl) - ts);
+        if (pipe_word_interprets(ts, tl)) return CMD_CRITICAL;             /* and "{bash,-s}" */
         if (how == PIPE_LOOP && (evals_words ? memchr(ts, '$', tl) != NULL : ts[strspn(ts, "\"")] == '$'))
             return tok_prefix(ts, tl, "$_.") ? CMD_READ    /* "@{e={$_.Length}}" prints a property */
                                              : CMD_CRITICAL;               /* "read l; do $l" */

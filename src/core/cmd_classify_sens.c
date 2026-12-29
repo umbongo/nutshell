@@ -66,6 +66,7 @@ static _Thread_local size_t sens_work = 0;
 static _Thread_local size_t sens_work_limit = SENS_WORK_MAX;
 _Thread_local int sens_work_out = 0;
 _Thread_local int class_work_out = 0;
+_Thread_local int class_unread = 0;
 
 /* A fresh budget for a top-level call on a command of `len` bytes. */
 void sens_work_reset(size_t len)

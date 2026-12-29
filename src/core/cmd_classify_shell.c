@@ -141,6 +141,7 @@ static CmdSafetyLevel inner_level(const char *open, const char *end, QuoteMode m
     if (n == 0 || n >= sizeof buf || subst_depth >= 4) {
         *mask_out = CMD_MASK_OF(CMD_SENSITIVE);
         sens_flow_unread(open, n);
+        if (n > 0) class_unread = 1;
         return CMD_SENSITIVE;
     }
     memcpy(buf, open, n);
@@ -377,6 +378,7 @@ static CmdSafetyLevel classify_inner_line_on(const char *line, CmdPlatform platf
     if (!line[0] || subst_depth >= 4) {
         seg_inner_mask |= CMD_MASK_OF(CMD_SENSITIVE);
         sens_flow_unread(line, strlen(line));
+        if (line[0]) class_unread = 1;
         if (reason && cap > 0)
             snprintf(reason, cap, line[0] ? "nested too deeply to classify"
                                           : "empty command line");
@@ -476,9 +478,10 @@ CmdSafetyLevel su_command_level(const char *p, const char *seg_end, char *reason
         const char *line = want ? w : NULL;
         want = 0;
         if (!line && w[0] == '-') {
-            static const char *const longs[] = { "--command", "--session-command", NULL };
             size_t nl = strcspn(w, "=");
-            if (tok_in_list(w, nl, longs)) {
+            /* "--comm": a long option can be cut short while it stays unique */
+            if ((nl > 2 && nl <= 9 && memcmp(w, "--command", nl) == 0) ||
+                (nl > 4 && nl <= 17 && memcmp(w, "--session-command", nl) == 0)) {
                 if (w[nl]) line = w + nl + 1;
                 else want = 1;
             } else if (w[1] != '-') {
@@ -505,30 +508,47 @@ static int is_posix_shell_name(const char *tok, size_t len)
     return tok_in_list(tok, len, shells);
 }
 
-/* "sh -c BODY": the options before -c may only be the single-letter flags
- * that change nothing about what BODY does (-l -e -x -u -v, alone or in a
- * cluster with c, as in -lc). Returns 0 for any other form (a script file,
- * -s, a long option). Otherwise *have_body says whether a body word followed,
- * and *positional whether words came after the body ($0 and arguments). */
+/* "sh -c BODY": single-letter flags, alone or in a cluster with c, as in -lc,
+ * and long options may stand on both sides of -c, and "--" ends them. Returns 0
+ * for any other form (a script file, -s). Otherwise *have_body says whether a
+ * body word followed, *positional whether words came after the body ($0 and
+ * arguments), and *other whether an option may change what BODY does: any but
+ * -l -e -x -u -v. */
 static int shell_c_form(const char *p, const char *seg_end, char *body, size_t body_size,
-                        int *trunc, int *have_body, int *positional)
+                        int *trunc, int *have_body, int *positional, int *other)
 {
     const char *scan = p;
     const char *ts;
     size_t tl;
+    int has_c = 0;
     *trunc = 0;
     *have_body = 0;
     *positional = 0;
+    *other = 0;
     body[0] = '\0';
     for (;;) {
-        if (!next_token(&scan, &ts, &tl)) return 0;
-        if (tl < 2 || ts[0] != '-' || ts[1] == '-') return 0;
-        int has_c = 0;
-        for (size_t i = 1; i < tl; i++) {
-            if (ts[i] == 'c') has_c = 1;
-            else if (!strchr("lexuv", ts[i])) return 0;
+        const char *at = scan;
+        if (!next_token(&scan, &ts, &tl)) {
+            if (!has_c) return 0;
+            break;
         }
-        if (has_c) break;
+        if (tl < 2 || (ts[0] != '-' && ts[0] != '+')) {
+            if (!has_c) return 0;
+            scan = at;
+            break;
+        }
+        if (tok_eq(ts, tl, "--")) {
+            if (!has_c) return 0;
+            break;
+        }
+        int value = tok_eq(ts, tl, "--rcfile") || tok_eq(ts, tl, "--init-file");
+        if (ts[1] == '-') *other = 1;
+        for (size_t i = 1; ts[1] != '-' && i < tl; i++) {
+            if (ts[i] == 'c' && ts[0] == '-') has_c = 1;
+            else if (ts[i] == 'o' || ts[i] == 'O') value = *other = 1;
+            else if (!strchr("lexuv", ts[i])) *other = 1;
+        }
+        if (value) (void)next_token(&scan, &ts, &tl);
     }
     const char *rs, *re;
     if (next_shell_word(&scan, seg_end, body, body_size, trunc, &rs, &re)) {
@@ -590,8 +610,8 @@ int classify_line_wrapper(const char *base, size_t bl, const char *p,
     reason[0] = '\0';
 
     if (is_posix_shell_name(base, bl)) {
-        int have_body = 0, positional = 0;
-        if (!shell_c_form(p, seg_end, line, sizeof line, &trunc, &have_body, &positional))
+        int have_body = 0, positional = 0, other = 0;
+        if (!shell_c_form(p, seg_end, line, sizeof line, &trunc, &have_body, &positional, &other))
             return 0;
         if (!have_body) {
             *lvl = CMD_SENSITIVE;
@@ -599,11 +619,13 @@ int classify_line_wrapper(const char *base, size_t bl, const char *p,
             return 1;
         }
         *lvl = classify_inner_line(line, inner_reason, sizeof inner_reason);
-        if ((trunc || positional) && *lvl < CMD_SENSITIVE) *lvl = CMD_SENSITIVE;
+        if ((trunc || positional || other) && *lvl < CMD_SENSITIVE) *lvl = CMD_SENSITIVE;
         if (trunc) snprintf(reason, cap, "%.*s -c: command line too long to classify", (int)bl, base);
         else if (positional && !inner_reason[0])
             snprintf(reason, cap, "%.*s -c: positional arguments follow the command line",
                      (int)bl, base);
+        else if (other && !inner_reason[0])
+            snprintf(reason, cap, "%.*s -c: option outside the known-safe set", (int)bl, base);
         else if (inner_reason[0])
             snprintf(reason, cap, "%.*s -c: %s", (int)bl, base, inner_reason);
         /* else: the body gave no reason; the caller names what raised it. */
@@ -611,6 +633,9 @@ int classify_line_wrapper(const char *base, size_t bl, const char *p,
     }
 
     if (tok_eq(base, bl, "eval")) {
+        const char *after = p, *first;
+        size_t fl;
+        if (next_token(&after, &first, &fl) && tok_eq(first, fl, "--")) p = after;
         int words = join_words(p, seg_end, line, sizeof line, 0, &trunc);
         if (words == 0) {
             *lvl = CMD_SENSITIVE;

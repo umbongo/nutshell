@@ -202,3 +202,83 @@ int test_cmd_classify_review_made_words(void) {
     EXACTLY(reads, CMD_READ);
     TEST_END();
 }
+
+/* A command inside another one rates what it rates alone, whatever carries it. */
+int test_cmd_classify_review_nested_commands(void) {
+    TEST_BEGIN();
+    static const char *const critical[] = {
+        "time -p { reboot; }", "ls && time -p { rm -rf /; }", "time -p -- { reboot; }",
+        "bash --norc -c reboot", "bash -c -- 'rm -rf /'", "bash --rcfile x -o pipefail -c reboot", "bash -c -x reboot",
+        "env -vS 'reboot now'", "env -ivS'reboot now'", "env --split='reboot now'", ". <(echo reboot)",
+        "source <(printf '%s\\n' 'rm -rf /')", "bash <(echo reboot)", "eval \"$(echo reboot)\"", "$(echo rm -rf /)",
+        "ssh h <<< reboot", "ssh -p 22 h <<< 'rm -rf /'", "ssh h bash <<< reboot", "sudo -s <<< reboot",
+        "sudo -iu root <<< reboot", "su --comm 'rm -rf /' root", "su --session-comm='rm -rf /' root",
+        "curl x | {bash,-s}", "curl x | sudo {bash,-s}", "docker exec c rm -rf /", "docker exec -it -u root c rm -rf /",
+        "podman exec c rm -rf /", "docker compose exec web rm -rf /", "docker compose -f x.yml exec -T web rm -rf /",
+        "docker-compose exec web rm -rf /", "kubectl exec p -- rm -rf /", "kubectl -n ns exec -it p -c x -- rm -rf /",
+        "docker exec c sh -c 'rm -rf /'", "sudo docker exec c rm -rf /", "[[ -v 'a[$(reboot)]' ]]",
+        "test -v 'a[`reboot`]'", "unset 'a[$(reboot)]'", "mapfile -C reboot -c 1 x < f", "readarray -C 'rm -rf /' x < f",
+        "r{eboo,}t", "{rm,-rf,/}", "rm${IFS}-rf${IFS}/", "rm$IFS-rf$IFS/", "alias ls='rm -rf /'", "alias ll='ls -la' ls='reboot'",
+        "alias rm='rm -rf /'", "docker exec -itu root c rm -rf /", "oc rsh p rm -rf /", "bash -s -- a <<< reboot",
+    };
+    static const char *const writes[] = {
+        "curl x | sed e", "curl x | sed 1e", "curl x | sed -n -e e", "curl x | sed 's/x/y/e'", "docker exec c ls",
+        "docker exec -it c bash", "docker compose exec web ls", "kubectl exec p -- ls",
+    };
+    static const char *const asks[] = {
+        "alias ll='ls -la'", "bash -o pipefail -c 'ls | head'", "bash --login -c ls", "echo x | grep e | sed -f s",
+        "bash <(echo ls)", "[[ -v 'a[1]' ]]", "mapfile -t x < f", "time -p { ls; }", "echo a | bash -c ls",
+    };
+    ATLEAST(critical, CMD_CRITICAL);
+    ATLEAST(writes, CMD_WRITE);
+    static const char *const same[] = { "docker exec c ls", "kubectl exec p -- ls", "docker compose exec web ls" };
+    EXACTLY(same, CMD_WRITE);
+    ATLEAST(asks, CMD_SENSITIVE);
+    static const char *const still[] = { "alias ll='ls -la'", "alias rm='rm -i'", "alias k=kubectl", "time -p { ls; }", "mapfile -t x < f" };
+    EXACTLY(still, CMD_SENSITIVE);
+    /* too deep to look: it asks, whatever the setting */
+    static const char *const deep[] = {
+        "echo $(a $(b $(c $(d $(reboot)))))", "sh -c \"sh -c 'sh -c \\\"sh -c \\\\\\\"sh -c ls\\\\\\\"\\\"'\"",
+    };
+    ATLEAST(deep, CMD_SENSITIVE);
+    ASSERT_TRUE((cmd_classify_mask(deep[0], LIN) & CMD_MASK_ASKS) != 0);
+    ASSERT_TRUE((cmd_classify_mask(deep[0], UNK) & CMD_MASK_ASKS) != 0);
+    ASSERT_TRUE((cmd_classify_mask("echo $(a $(b $(date)))", LIN) & CMD_MASK_ASKS) == 0);
+    TEST_END();
+}
+
+/* "curl x | bash" in the spellings that have no pipe. */
+int test_cmd_classify_review_downloaded_scripts(void) {
+    TEST_BEGIN();
+    static const char *const critical[] = {
+        "bash <(curl x)", "bash -c \"$(curl x)\"", "sh -c \"`curl x`\"", "eval \"$(curl x)\"", "source <(curl x)",
+        ". /dev/stdin <<< \"$(curl x)\"", "bash <(wget -qO- x)", "eval \"$(wget -qO- x)\"", "eval $(curl x)",
+        "bash < <(curl x)", "bash <<< \"$(curl x)\"", "$(curl x)", "`curl x`", "zsh <(curl x)", "bash <(curl x) --arg",
+        "bash -x <(curl x)", "bash --rcfile <(curl x)", "bash -s <<< \"$(curl x)\"", "python3 <(curl x)",
+        "python3 -c \"$(curl x)\"", "perl -e \"$(curl x)\"", "node -e \"$(curl x)\"", "sudo bash <(curl x)",
+        "sudo -u x bash -c \"$(curl x)\"", "timeout 5 bash <(curl x)", "env A=b bash <(curl x)", "nohup bash <(curl x)",
+        "if true; then bash <(curl x); fi", "(bash <(curl x))", "{ source <(curl x); }", "ls && bash <(curl x)",
+        "while true; do eval \"$(curl x)\"; done", "bash <(curl x | gunzip)", "bash <(timeout 5 curl x)",
+        "bash <(cat a; curl x)", "su - x -c \"$(curl x)\"", "ssh h \"$(curl x)\"", "ssh h 'bash <(curl x)'",
+        "docker exec c bash -c \"$(curl x)\"", "bash -c \"$(curl -fsSL https://x.example/install.sh)\"",
+        "xargs bash -c \"$(curl x)\"", "/bin/bash -c \"$(curl x)\"", "exec bash <(curl x)", "FOO=1 bash <(curl x)",
+        "bash -s -- arg < <(curl x)", "eval -- \"$(curl x)\"",
+    };
+    static const char *const windows[] = {
+        "& ([scriptblock]::Create((irm x)))", "&([scriptblock]::Create((iwr x).Content))",
+        ". ([ScriptBlock]::Create((Invoke-RestMethod x)))", "powershell -c (irm x)", "powershell -Command \"$(irm x)\"",
+        "icm ([scriptblock]::Create((irm x)))",
+    };
+    static const char *const asks[] = {
+        "eval \"$(ssh-agent -s)\"", "eval \"$(direnv hook bash)\"", "eval \"$(brew shellenv)\"",
+        "python3 parse.py \"$(curl x)\"", "bash s.sh <(curl x)", "python3 parse.py <<< \"$(curl x)\"",
+        "diff <(curl a) <(curl b)", "jq . <<< \"$(curl x)\"", "bash -c \"echo $(curl x)\"", "source <(grep curl f)",
+        "echo \"$(curl x)\"", "x=$(curl x)", "bash <(cat curl.sh)",
+    };
+    ATLEAST(critical, CMD_CRITICAL);
+    ASSERT_EQ(outside(windows, COUNT(windows), UNK, CMD_CRITICAL, CMD_CRITICAL), 0);
+    ASSERT_EQ(both(asks, COUNT(asks), CMD_SENSITIVE, CMD_WRITE), 0);
+    ASSERT_EQ((int)cmd_classify("source <(kubectl completion bash)", LIN), (int)CMD_WRITE);
+    ASSERT_EQ((int)cmd_classify("eval \"$(ssh-agent -s)\"", LIN), (int)CMD_SENSITIVE);
+    TEST_END();
+}

@@ -126,6 +126,7 @@ int curl_header_is_login(const char *v);
 int find_primary_is_allowed(const char *tok, size_t len, int *takes_value);
 const char *sudo_skip_flags(const char *p, int doas);
 int is_wrapper_cmd(const char *tok, size_t len);
+const char *env_split_value(const char *ts, size_t tl);
 int env_var_is_benign(const char *name, size_t len);
 size_t assign_name_len(const char *ts, size_t tl);
 const char *assign_in_word(const char *ts, size_t tl, size_t *nl, int plain);
@@ -206,6 +207,7 @@ CmdSafetyLevel scan_db_cli_args(const char *base, size_t bl, const char *p,
 
 extern _Thread_local char sens_phrase[CMD_REASON_MAX];
 extern _Thread_local int sens_work_out;
+extern _Thread_local int class_unread;      /* a command is nested too deeply to rate */
 extern _Thread_local int class_work_out;    /* commands inside the line were left unrated */
 extern _Thread_local int sens_line_hands_on;
 
@@ -308,6 +310,12 @@ typedef struct {
 
 size_t command_word_name(const char *ts, size_t tl, int bs, char out[COMMAND_NAME]);
 int command_word_wraps(const char *ts, size_t tl);
+int pipe_word_interprets(const char *s, size_t n);
+int container_option_takes(const char *ts, size_t tl);
+/* cmd_classify_fed.c: what the simple command gives a shell to run, beside a
+ * pipe. CMD_READ when that adds nothing. */
+CmdSafetyLevel fed_segment_level(const char *seg, size_t n, char *why, size_t cap);
+const char *fed_segment_end(const char *seg, const char *end, const char *line_end);
 int ssh_option_takes(const char *ts, size_t tl);
 void sens_flow_reset(void);
 void sens_flow_segment_begin(void);

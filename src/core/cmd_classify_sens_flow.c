@@ -841,7 +841,7 @@ static void flow_word(Flow *f, const char *ts, size_t tl)
         if (flow_is(ts, tl, "coproc") && flow_group_after(f, ts + tl, 1)) f->skip = 1;
         return;
     }
-    if (flow_is(ts, tl, "time") && flow_group_after(f, ts + tl, 0)) return;
+    if (flow_is(ts, tl, "time") && flow_group_after(f, ts + tl, 0)) { f->opts = 1; return; }
     if (tok_eq(ts, tl, "function")) { f->skip = 1; return; }
     f->cmd = 0;
     if (flow_is(ts, tl, "for") || flow_is(ts, tl, "foreach") || flow_is(ts, tl, "select")) {

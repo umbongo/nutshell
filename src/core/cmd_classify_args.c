@@ -359,6 +359,24 @@ int is_wrapper_cmd(const char *tok, size_t len)
     return tok_in_list(tok, len, wrappers);
 }
 
+/* env's -S, alone, behind the options without a value ("-vS") or by its long
+ * name: where its value starts in the word, or the word's end when the value is
+ * the next word. NULL for any other word. */
+const char *env_split_value(const char *ts, size_t tl)
+{
+    const char *eq;
+    size_t n = 1;
+    if (tl < 2 || ts[0] != '-') return NULL;
+    if (ts[1] == '-') {
+        eq = memchr(ts, '=', tl);
+        n = eq ? (size_t)(eq - ts) : tl;
+        if (n < 4 || n > 14 || memcmp(ts, "--split-string", n) != 0) return NULL;
+        return eq ? eq + 1 : ts + tl;
+    }
+    while (n < tl && strchr("iv0", ts[n])) n++;
+    return n < tl && ts[n] == 'S' ? ts + n + 1 : NULL;
+}
+
 /* Variables an "env NAME=value cmd" may set while the wrapped command keeps
  * its own level. Anything else (LD_PRELOAD, PAGER, LESSOPEN, GIT_*, HOME,
  * PATH, ...) can make a read command load or run another program. */
