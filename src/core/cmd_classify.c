@@ -12,6 +12,7 @@ _Thread_local int sens_cmd_rules = 0;
 _Thread_local int sens_caret_ruleset = 0;   /* the Unknown ruleset: ^ is cmd's escape */
 
 static _Thread_local int sens_core_depth = 0;   /* classify_core() nesting */
+static _Thread_local const char *sens_top_line = "";   /* the line of the outermost call */
 
 /* ----- Platform names, labels and the dropdown order ----- */
 
@@ -281,7 +282,7 @@ static CmdSafetyLevel classify_pass(const char *command, CmdPlatform platform,
         sens_scan_text(seg_start, seg_len);
         if (!sens_phrase[0]) sens_config_display(platform, seg_start);
         int sends = sens_sends;
-        int login_sends = sens_login_narrow(sends, seg_start, seg_len, read_before);
+        int login_sends = sens_login_narrow(sends, sens_top_line, seg_start, seg_len, read_before);
 
         if (is_pipe_target) {
             CmdSafetyLevel pipe_level = scan_pipe_target(seg_start);
@@ -449,6 +450,7 @@ CmdSafetyLevel classify_core(const char *command, CmdPlatform platform,
     if (sens_core_depth++ == 0) {   /* a top-level call: a fresh work budget */
         sens_work_reset(command ? strlen(command) : 0);
         sens_in_subst = 0;
+        sens_top_line = command ? command : "";
         sens_line_hands_on = command && sens_line_can_hand_on(command, strlen(command));
     }
     level = classify_core_body(command, platform, reason_buf, reason_buf_size, mask_out);

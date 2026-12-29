@@ -754,13 +754,103 @@ static int sens_open_paren(const char *s, size_t n)
     return 0;
 }
 
+/* 1 when s[0..n) is one plain command that prints a token or a password
+ * (cmd_secret_prints_one_token). A character with a meaning to a shell other
+ * than quotes and a leading '<' makes it 0. */
+static int sens_prints_token(const char *s, size_t n)
+{
+    char buf[256];
+    NetWord w[12];
+    size_t nw = 0, len = 0;
+    int in_word = 0;
+    char q = 0;
+    for (size_t i = 0; i < n; i++) {
+        char c = s[i];
+        if (q ? c == q : (c == '"' || c == '\'')) { q = q ? 0 : c; continue; }
+        int blank = !q && (c == ' ' || c == '\t');
+        if (blank) { in_word = 0; continue; }
+        int redirect = c == '<' && nw == 0;
+        if (!redirect && !isalnum((unsigned char)c) && !strchr("._-/:=@~+ ", c)) return 0;
+        if (!in_word) {
+            if (nw == sizeof w / sizeof w[0]) return 0;
+            w[nw].s = buf + len;
+            w[nw++].len = 0;
+            in_word = 1;
+        }
+        if (len == sizeof buf) return 0;
+        buf[len++] = c;
+        w[nw - 1].len++;
+        if (redirect) in_word = 0;
+    }
+    return !q && nw > 0 && cmd_secret_prints_one_token(w, nw);
+}
+
+/* 1 when s[0..n) has a command substitution that prints anything but one token
+ * or one password: a key, a file of passwords, the environment, or a command
+ * the rules do not know. */
+static int sens_other_subst(const char *s, size_t n)
+{
+    for (size_t i = 0; i < n; i++) {
+        if (s[i] == '`') return 1;
+        if (s[i] != '$' || i + 1 >= n || s[i + 1] != '(') continue;
+        const char *in = s + i + 2;
+        const char *close = memchr(in, ')', n - i - 2);
+        if (!close || !sens_prints_token(in, (size_t)(close - in))) return 1;
+        i = (size_t)(close - s);
+    }
+    return 0;
+}
+
+/* 1 when the line gives the variable name[0..nl) a value itself: its bare name
+ * stands somewhere ("read T < f", "local T=...", "sv T ..."), or PowerShell's
+ * "$T = ..." with anything but a command that prints one token. */
+static int sens_line_sets(const char *line, const char *name, size_t nl)
+{
+    const char *end = line + strlen(line);
+    for (const char *p = line; *p; p++) {
+        const char *w = p;
+        size_t wl = var_name_len(w, end);
+        if (wl == 0) continue;
+        p = w + wl - 1;
+        if (wl != nl || ci_memcmp(w, name, nl) != 0) continue;
+        const char *before = w;
+        if (before - line >= 4 && ci_memcmp(before - 4, "env:", 4) == 0) before -= 4;
+        if (before > line && before[-1] == '{') before--;
+        if (before == line || before[-1] != '$') return 1;
+        const char *v = w + wl;
+        v += *v == '}';
+        v += strspn(v, " \t");
+        v += *v == '+';
+        if (*v != '=' || v[1] == '=') continue;
+        v++;
+        v += strspn(v, " \t");
+        if (!sens_prints_token(v, strcspn(v, ";&|\r\n"))) return 1;
+    }
+    return 0;
+}
+
+/* 1 when a variable in this login value gets its value on the line. */
+static int sens_login_set_here(const char *line, const char *s, size_t n)
+{
+    for (size_t i = 0; i < n; i++) {
+        if (s[i] != '$') continue;
+        size_t at = i + 1;
+        if (at < n && s[at] == '{') at++;
+        if (n - at >= 4 && ci_memcmp(s + at, "env:", 4) == 0) at += 4;
+        size_t nl = var_name_len(s + at, s + n);
+        if (nl > 0 && sens_line_sets(line, s + at, nl)) return 1;
+    }
+    return 0;
+}
+
 /* s[0..n), as written in the segment, is the value of an option made for a
  * login credential. It is not noted, and so still counts as sent, past the
- * limit and when the shell could make more than one word of it. */
+ * limit, when the shell could make more than one word of it, and when a
+ * substitution in it reads something other than one token. */
 void sens_login_value(const char *s, size_t n)
 {
     if (sens_login_n < 0 || sens_login_n >= SENS_LOGIN_MAX || n == 0) return;
-    if (sens_open_paren(s, n) || sens_has_brace_list(s, n)) return;
+    if (sens_open_paren(s, n) || sens_has_brace_list(s, n) || sens_other_subst(s, n)) return;
     /* a line break would start another header; PowerShell writes it `r`n */
     for (size_t i = 0; i < n; i++)
         if ((unsigned char)s[i] < 0x20 || (s[i] == '`' && tok_mode == QMODE_PWSH) ||
@@ -819,13 +909,17 @@ static int sens_login_rest_sends(const char *s, size_t n, int read_elsewhere)
 /* What is left of `sends` once the login values curl was given are taken out
  * of the segment: only a pipe into it when nothing else there can carry a
  * secret, else `sends` as it was. read_before: an earlier part of the line may
- * have put a secret into a variable. The segment is followed by the rest of
- * the line ("done < .env" feeds a loop). */
-__attribute__((noinline)) int sens_login_narrow(int sends, const char *seg, size_t n, int read_before)
+ * have put a secret into a variable; `line` is the whole of it, the outer one
+ * for a substitution. The segment is followed by the rest of the line ("done <
+ * .env" feeds a loop). */
+__attribute__((noinline)) int sens_login_narrow(int sends, const char *line, const char *seg, size_t n,
+                                                int read_before)
 {
     char rest[SENS_LOGIN_LINE];
     if (!(sends & SENS_SEND_TEXT) || (sends & SENS_SEND_NOW) || sens_login_n <= 0) return sends;
     if (n >= sizeof rest) return sends;
+    const char *after = seg + n;
+    int elsewhere = read_before || strstr(after, "<(") || sens_text_has_secret(after, strlen(after));
     memcpy(rest, seg, n);
     rest[n] = '\0';
     for (int i = 0; i < sens_login_n; i++) {
@@ -833,11 +927,9 @@ __attribute__((noinline)) int sens_login_narrow(int sends, const char *seg, size
         size_t at = (size_t)(sens_login[i].s - (uintptr_t)seg);
         if (at >= n || sens_login[i].n > n - at) return sends;
         if (read_before && !sens_login_all_secret(seg + at, sens_login[i].n)) return sends;
+        if (elsewhere && sens_login_set_here(line, seg + at, sens_login[i].n)) return sends;
         memset(rest + at, 'x', sens_login[i].n);
     }
-    const char *after = seg + n;
-    size_t al = strlen(after);
-    int elsewhere = read_before || strstr(after, "<(") || sens_text_has_secret(after, al);
     if (sens_login_rest_sends(rest, n, elsewhere)) return sends;
     return (sends & ~(SENS_SEND_TEXT | SENS_SEND_INPUT)) | SENS_SEND_PIPE;
 }

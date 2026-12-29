@@ -180,6 +180,79 @@ static const struct { const char *pattern; const char *phrase; } command_rules[]
     { NULL, NULL }
 };
 
+/* ----- Commands that print one token or one password ----- */
+
+static const char *const one_token[] = {
+    "gh auth token ...",
+    "gcloud auth {print-access-token|print-identity-token} ...",
+    "gcloud auth application-default print-access-token ...",
+    "az account get-access-token ...",
+    "aws ecr get-login-password ...",
+    "vault print token",
+    "vault read -field=* *",
+    "vault kv get -field=* *",
+    "vault kv get {-mount=*|-field=*} {-mount=*|-field=*} *",
+    "pass *",
+    "pass show *",
+    "op read *",
+    "op read {-n|--no-newline} *",
+    "op read * {-n|--no-newline}",
+    "op item get * --fields *",
+    "op item get * --fields * --reveal",
+    "op item get * --fields=*",
+    "op item get * --fields=* --reveal",
+    "bw get {password|totp} *",
+    "secret-tool lookup * *",
+    "secret-tool lookup * * * *",
+    "security {find-generic-password|find-internet-password} ... -w",
+    NULL
+};
+
+/* Parts of a name that say "a key or a store", wherever they stand: "pass show
+ * ssh/id_rsa" prints one item, which is not a token. */
+static const char *const not_a_token[] = {
+    "private", "ssh", "id_rsa", "id_dsa", "id_ecdsa", "id_ed25519", ".pem", ".key", ".p12",
+    ".pfx", ".env", "shadow", "passwd", "history", "kubeconfig", "credentials", NULL
+};
+
+static int same_ci(const char *a, const char *lower, size_t n)
+{
+    for (size_t i = 0; i < n; i++)
+        if ((a[i] >= 'A' && a[i] <= 'Z' ? a[i] + 32 : a[i]) != lower[i]) return 0;
+    return 1;
+}
+
+static int word_has(const NetWord *w, const char *lower)
+{
+    size_t n = strlen(lower);
+    for (size_t i = 0; i + n <= w->len; i++)
+        if (same_ci(w->s + i, lower, n)) return 1;
+    return 0;
+}
+
+/* 1 when the last part of the path is called a token, in the singular:
+ * ".vault-token", "github_token.txt", not "tokens.json" or "token.pem". */
+static int token_file(const NetWord *w)
+{
+    size_t from = 0, len = w->len;
+    for (size_t i = 0; i < w->len; i++)
+        if (w->s[i] == '/') from = i + 1;
+    if (len - from > 4 && same_ci(w->s + len - 4, ".txt", 4)) len -= 4;
+    return len - from >= 5 && same_ci(w->s + len - 5, "token", 5);
+}
+
+int cmd_secret_prints_one_token(const NetWord *words, size_t n)
+{
+    for (size_t i = 0; i < n; i++)
+        for (int k = 0; not_a_token[k]; k++)
+            if (word_has(&words[i], not_a_token[k])) return 0;
+    if (netrules_match("{cat|gc|get-content|type|<} *", words, n)) return token_file(&words[1]);
+    if (netrules_match("printenv *", words, n)) return words[1].len > 0 && words[1].s[0] != '-';
+    for (int i = 0; one_token[i]; i++)
+        if (netrules_match(one_token[i], words, n)) return 1;
+    return 0;
+}
+
 /* ----- Commands that send what they are given to another host ----- */
 
 static const char *const senders[] = {

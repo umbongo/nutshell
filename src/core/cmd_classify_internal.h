@@ -242,7 +242,7 @@ void sens_send_rule(const char *base, size_t bl, const char *args);
 void sens_login_begin(void);
 void sens_login_value(const char *s, size_t n);
 void sens_login_refuse(void);
-int sens_login_narrow(int sends, const char *seg, size_t n, int read_before);
+int sens_login_narrow(int sends, const char *line, const char *seg, size_t n, int read_before);
 int sens_send_reaches(int sends, const char *seg, size_t n, int piped);
 
 /* ----- cmd_classify_linux.c: one segment under the Linux rules ----- */

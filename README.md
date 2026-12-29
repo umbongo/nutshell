@@ -373,8 +373,10 @@ tokens, shell history or a configuration that holds them carries a second line o
 "Exposes secrets: reads credentials", and is never below UNKNOWN, so the default Read level holds
 it. One that sends a secret to another host (`cat ~/.ssh/id_rsa | curl …`, PAN-OS `scp export`) is
 at least WRITE, except a `curl` that only logs in with it, in a header such as `Authorization` or
-with `-u` or `--oauth2-bearer`, which is UNKNOWN. The line stays on the row whether the command waits, is held or has run. It does
-not ask by itself: with **Auto-approve** on at Unknown or above these commands run like any other
+with `-u` or `--oauth2-bearer`, which is UNKNOWN. That holds for a secret variable and for a command
+that prints one token or password (`gh auth token`, `pass show ci/github`); a private key, a `.env`
+file or any other secret read into the header stays WRITE. The line stays on the row whether the
+command waits, is held or has run. It does not ask by itself: with **Auto-approve** on at Unknown or above these commands run like any other
 at their level. The one exception is opening a Windows network share (`\\host\share`), which
 always asks, because it sends your Windows sign-in hash to that host. Recognition is best effort: a
 command that Nutshell does not know to expose secrets is not marked.

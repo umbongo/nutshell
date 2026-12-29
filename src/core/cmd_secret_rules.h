@@ -28,6 +28,12 @@ int cmd_secret_sender_known(const char *word, size_t len);
  * the words carry no quotes and no backslashes. */
 const char *cmd_secret_command_phrase(const NetWord *words, size_t n);
 
+/* 1 when the command prints one access token or one password and nothing else
+ * ("gh auth token", "pass show ci/github", "cat ~/.vault-token"), words as for
+ * cmd_secret_command_phrase(). In doubt 0: a private key, a file of passwords
+ * and a dump of the environment are not tokens. */
+int cmd_secret_prints_one_token(const NetWord *words, size_t n);
+
 /* 1 when the command sends what it is given (its input, or its arguments) to
  * another host: curl, nc, mail, a DNS lookup, a cloud upload. ssh, scp and
  * sftp are not here: their key options name secrets they do not send. */

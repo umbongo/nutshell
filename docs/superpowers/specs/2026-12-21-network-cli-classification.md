@@ -1167,7 +1167,14 @@ So, on every platform, not only the devices of this document:
   curl alone, when every secret on its line stands in a header made for a login
   (`Authorization`, `Proxy-Authorization`, `X-Api-Key`, `Api-Key`,
   `X-Auth-Token`, `PRIVATE-TOKEN` and the like), in `-u`/`--user` or in
-  `--oauth2-bearer`. A secret in the URL, a body or form, a cookie or any other
+  `--oauth2-bearer`. The decision is about login tokens: the secret is a
+  variable, or a command substitution that prints one token or one password
+  (`cmd_secret_prints_one_token()`: `gh auth token`, `gcloud auth
+  print-access-token`, one item from `vault`, `pass` or `op`, a file called a
+  token). Any other substitution that reads a secret (a private key,
+  `/etc/shadow`, `.aws/credentials`, a kube config, `.env`, shell history, the
+  environment) is Write, and so is a variable that the line itself sets from
+  one. In doubt, Write. A secret in the URL, a body or form, a cookie or any other
   header is still Write, and so is a curl that is Write for another reason, that
   is given a secret through a pipe, that has an option the rules do not know
   (`-K` too), or that runs inside `sh -c`, `eval` or `xargs`. `wget`,
