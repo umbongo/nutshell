@@ -20,7 +20,7 @@
 
 /* Any config_load() of an unparseable TMP_CFG renames it to
  * "nutshell_test.config.bad-<timestamp>" beside it (config_backup_unparseable_file()
- * in loader.c). Several tests below trigger that as a side effect without
+ * in config_file.c). Several tests below trigger that as a side effect without
  * caring about it -- these two helpers find/remove those backups so they
  * don't accumulate in TEST_TMP_DIR across runs. */
 static int test_config_find_latest_bad_backup(char *out, size_t out_cap)
