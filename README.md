@@ -416,6 +416,7 @@ A session writes a log file with ANSI escape codes stripped (plain text only). S
 - Log files are named `<Log Name Format>_<name>.log` under the configured Log Directory — `<name>` is the session's profile name, falling back to its host. Log Name Format is a strftime format string (default: `%Y-%m-%d_%H-%M-%S`, e.g. `2026-09-07_14-30-00_myserver.log`). An empty or invalid format falls back to the default.
 - The **[L]** button on a tab is green while that tab is logging and grey otherwise; click it to start or stop the log for that tab
 - Logging status is also shown in tab tooltips
+- A log file or log folder that Nutshell creates (session, debug and issue logs) is readable only by you, SYSTEM and Administrators; one that already exists keeps its permissions, and FAT and exFAT drives have none to set. A copy of a log takes the permissions of the folder it is put in; a log moved on the same drive keeps its own
 
 ### Analysing an issue with AI
 
@@ -777,6 +778,7 @@ Selected files by area, not a full listing.
 │   │   ├── key_encode.c/.h            #   Keystroke to xterm byte sequences
 │   │   ├── local_shell.c/.h           #   Local shell resolver and command line (pure; probes injected)
 │   │   ├── admin_shell.c/.h           #   Administrator shell: helper command line and pipe frames (pure)
+│   │   ├── private_file.c/.h          #   Log files and folders private to the current user
 │   │   ├── log_format.c/.h            #   Log filename formatting (strftime)
 │   │   ├── markdown.h                 #   Header-only markdown line classifier and inline parser
 │   │   ├── md_table.c/.h              #   Markdown table parsing/column layout (pure; src/ui/md_render.c paints them)

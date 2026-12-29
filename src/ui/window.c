@@ -49,6 +49,7 @@
 #include "paste_filter.h"
 #include "paste_write.h"
 #include "log_open_error.h"
+#include "private_file.h"
 #include "paint_poll.h"
 #include "ai_chat.h"
 #include "ai_gate.h"
@@ -1718,6 +1719,23 @@ static void save_prompted_password(const Profile *session_profile, const char *p
     DLOG(DLOG_GENERAL, DLOG_INFO, 0, "profile.password_saved", "ok=%d", ok);
 }
 
+/* A session log for append, private to this user when Nutshell creates it
+ * (src/core/private_file.h). Where the folder's volume would not take the
+ * permissions the log is kept all the same, and the debug log says so once. */
+static FILE *fopen_session_log(const char *path, unsigned log_id)
+{
+    static int said;
+    int unrestricted = 0;
+    FILE *f = private_fopen_append(path, &unrestricted);
+    if (unrestricted && !said) {
+        const int err = errno;
+        said = 1;
+        DLOG(DLOG_GENERAL, DLOG_WARN, log_id, "log.acl.none", "restricted=%d", 0);
+        errno = err;
+    }
+    return f;
+}
+
 /* Open a timestamped session log file under log_dir.
  * name falls back to hostname (then "session") when empty.
  * Returns NULL if logging_enabled is false or on any error.
@@ -1737,8 +1755,9 @@ static FILE *open_session_log(Session *s, const char *name, const char *hostname
             (void)snprintf(log_dir, sizeof(log_dir), ".");
     }
 
-    /* Create the directory (OK if already exists) */
-    CreateDirectoryA(log_dir, NULL);
+    /* Create the directory (OK if already exists; its permissions are left
+     * alone then, and a new one is private) */
+    (void)private_create_dir(log_dir);
 
     /* Prefer the profile name, then the host. A local profile has no host at
      * all, so the name is what names the log (spec section 5); "session" is
@@ -1751,7 +1770,7 @@ static FILE *open_session_log(Session *s, const char *name, const char *hostname
                         localtime(&now), path, sizeof(path));
 
     errno = 0;
-    FILE *f = fopen(path, "ab");
+    FILE *f = fopen_session_log(path, s ? s->log_id : 0u);
     if (!f) {
         /* Say so on the tab's own screen (a modal notice at connect would
          * stall the connect): the indicator stays off and the line says why.
@@ -3624,12 +3643,12 @@ static void on_log_toggle(int index, void *user_data) {
         time_t now = time(NULL);
         char path[512];
         /* As open_session_log() does: the folder may not exist yet. */
-        CreateDirectoryA(dir, NULL);
+        (void)private_create_dir(dir);
         log_format_filename(name, dir,
                             g_config ? g_config->settings.log_format : NULL,
                             localtime(&now), path, sizeof(path));
         errno = 0;
-        s->session_log = fopen(path, "ab");
+        s->session_log = fopen_session_log(path, s->log_id);
         if (s->session_log) {
             tabs_set_logging(g_hwndTabs, tidx, 1);
         } else {

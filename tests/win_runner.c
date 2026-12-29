@@ -75,6 +75,15 @@ int test_ai_approval_menu_greyed_win(void);
 int test_ai_approval_menu_radio_win(void);
 int test_ai_approval_menu_ownerdraw_win(void);
 
+/* test_private_file_win.c */
+int test_private_file_new_log_is_private(void);
+int test_private_file_existing_log_keeps_its_permissions(void);
+int test_private_file_appends_and_can_be_read_while_open(void);
+int test_private_file_missing_folder_reads_as_before(void);
+int test_private_file_without_acls_still_logs(void);
+int test_private_file_folders(void);
+int test_private_file_debug_log_platform(void);
+
 /* test_renderer_wide_win.c */
 int test_renderer_pair_draws_one_glyph_win(void);
 int test_renderer_symbol_overhangs_blank_cell_win(void);
@@ -1074,6 +1083,13 @@ int main(int argc, char **argv)
     failed += test_ns_draw_key_win_lip_pressed_and_disabled();
     failed += test_ns_draw_key_win_buffer_is_one_step();
     failed += run_ns_tip_tests();
+    failed += test_private_file_new_log_is_private();
+    failed += test_private_file_existing_log_keeps_its_permissions();
+    failed += test_private_file_appends_and_can_be_read_while_open();
+    failed += test_private_file_missing_folder_reads_as_before();
+    failed += test_private_file_without_acls_still_logs();
+    failed += test_private_file_folders();
+    failed += test_private_file_debug_log_platform();
     failed += test_renderer_pair_draws_one_glyph_win();
     failed += test_origin_margin_bar_and_gap_pixels();
     failed += test_origin_margin_adjacent_split();
