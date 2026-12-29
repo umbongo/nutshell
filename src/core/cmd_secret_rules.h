@@ -28,6 +28,10 @@ int cmd_secret_sender_known(const char *word, size_t len);
  * the words carry no quotes and no backslashes. */
 const char *cmd_secret_command_phrase(const NetWord *words, size_t n);
 
+/* What a request to this URL gets when it is the metadata service of a cloud
+ * and the path names a token or credentials, or NULL. */
+const char *cmd_secret_metadata_url(const NetWord *w);
+
 /* 1 when the command prints one access token or one password and nothing else
  * ("gh auth token", "pass show ci/github", "cat ~/.vault-token"), words as for
  * cmd_secret_command_phrase(). In doubt 0: a private key, a file of passwords

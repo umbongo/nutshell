@@ -154,6 +154,7 @@ static const struct { const char *pattern; const char *phrase; } command_rules[]
     { "systemctl ... show ... {-penvironment*|--property=environment*} ...", ENVIR },
     { "{terraform|tofu} ... output ... {-json|-raw} ...", STORE },
     { "{terraform|tofu} ... state pull ...", STORE },
+    { "{terraform|tofu} ... show ... {-json|--json} ...", STORE },    /* it does not mask them */
 
     { "fc ... -l* ...", HIST },
     { "doskey ... /history ...", HIST },
@@ -305,6 +306,23 @@ static int may_start(const char *pattern, const NetWord *w)
     return 0;
 }
 
+/* The addresses of the service where a cloud machine gets its own credentials. */
+const char *cmd_secret_metadata_url(const NetWord *w)
+{
+    static const char *const hosts[] = {
+        "169.254.169.254", "169.254.170.2", "169.254.170.23", "100.100.100.200", "fd00:ec2::254",
+        "metadata.google.internal", "/computemetadata/", "metadata.azure.internal", NULL
+    };
+    static const char *const paths[] = {
+        "token", "credential", "service-accounts/default/identity", "?recursive=", "&recursive=", NULL
+    };
+    int host = 0;
+    for (int i = 0; hosts[i] && !host; i++) host = word_has(w, hosts[i]);
+    for (int i = 0; host && paths[i]; i++)
+        if (word_has(w, paths[i])) return i ? CREDS : TOKEN;
+    return NULL;
+}
+
 int cmd_secret_sender(const NetWord *words, size_t n)
 {
     for (int i = 0; n && senders[i]; i++)
@@ -326,6 +344,7 @@ static const struct { const char *parent; const char *name; int last_only; } sec
     { "run", "secrets", 0 },              /* /run/secrets, /var/run/secrets */
     { "git", "credentials", 1 },          /* ~/.config/git/credentials */
     { ".cargo", "credentials", 0 },
+    { ".vnc", "passwd", 0 },
     { ".cargo", "credentials.toml", 0 },
     { ".azure", "msal_token_cache.json", 0 },
     { ".azure", "msal_token_cache.bin", 0 },
@@ -422,7 +441,8 @@ int cmd_secret_named(const char *name, size_t len, int shown)
     };
     static const char *const after[] = {
         "0", "1", "2", "3", "4", "5", "6", "7", "8", "9", "old", "new", "backup", "bak", "list",
-        "copy", "export", "final", "all", "prod", "production", "staging", NULL
+        "copy", "export", "final", "all", "prod", "production", "staging",
+        "values", "vars", NULL
     };
     /* the last word of the name, its separators taken out */
     static const char *const words[] = {

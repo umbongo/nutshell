@@ -314,7 +314,7 @@ int test_cmd_classify_holes_read_options(void) {
         "dnf list installed", "dnf list --installed", "dnf info x", "yum list updates -q", "dnf repolist -v", "zypper se -s x",
         "zypper lr -u", "apk info -vv", "snap list --all", "flatpak list --app --columns=name", "pip list --outdated",
         "pip show -f x", "pip freeze --user", "npm ls -g --depth=0", "npm ls --all", "npm view x versions --json",
-        "terraform show -json", "terraform validate -no-color", "firewall-cmd --list-all --zone=x",
+        "terraform validate -no-color", "firewall-cmd --list-all --zone=x",
         "lsof -i :80", "lsof -nP -iTCP -sTCP:LISTEN",
     };
     ASSERT_EQ(below(critical, COUNT(critical), CMD_CRITICAL), 0);

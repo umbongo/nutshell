@@ -809,6 +809,7 @@ int test_cmd_classify_review_made_words(void);
 int test_cmd_classify_review_nested_commands(void);
 int test_cmd_classify_review_downloaded_scripts(void);
 int test_cmd_classify_review_rpm_macros(void);
+int test_cmd_classify_review_secrets(void);
 int test_cmd_classify_review_nxos_close_pipe(void);
 int test_cmd_classify_pipe_and_kill_forms(void);
 int test_secret_sent_by_a_sender_further_on(void);
@@ -7303,6 +7304,7 @@ int main(void) {
     failed += test_cmd_classify_review_nested_commands();
     failed += test_cmd_classify_review_downloaded_scripts();
     failed += test_cmd_classify_review_rpm_macros();
+    failed += test_cmd_classify_review_secrets();
     failed += test_cmd_classify_review_nxos_close_pipe();
     failed += test_cmd_classify_pipe_and_kill_forms();
     failed += test_secret_sent_by_a_sender_further_on();
@@ -12415,6 +12417,7 @@ int main(void) {
         int test_dlog_review_a_held_tail_that_is_not_a_secret_is_delivered_with_the_next_read(void);
         int test_dlog_review_the_held_tail_belongs_to_one_session_and_one_call_kind(void);
         int test_dlog_review_secret_straddling_the_internal_slice_boundary_is_scrubbed(void);
+        int test_dlog_review_secrets_are_reference_counted(void);
         int test_dlog_review_environment_style_assignments_lose_their_value(void);
         int test_dlog_review_paint_lines_differing_only_in_tick_collapse(void);
         int test_dlog_review_us_ms_and_suffix_keys_are_volatile_other_keys_are_not(void);
@@ -12464,6 +12467,7 @@ int main(void) {
         failed += test_dlog_review_a_held_tail_that_is_not_a_secret_is_delivered_with_the_next_read();
         failed += test_dlog_review_the_held_tail_belongs_to_one_session_and_one_call_kind();
         failed += test_dlog_review_secret_straddling_the_internal_slice_boundary_is_scrubbed();
+        failed += test_dlog_review_secrets_are_reference_counted();
         failed += test_dlog_review_environment_style_assignments_lose_their_value();
         failed += test_dlog_review_paint_lines_differing_only_in_tick_collapse();
         failed += test_dlog_review_us_ms_and_suffix_keys_are_volatile_other_keys_are_not();

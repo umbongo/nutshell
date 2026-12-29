@@ -297,6 +297,73 @@ int test_cmd_classify_review_rpm_macros(void) {
     TEST_END();
 }
 
+/* level and mark on both platforms: 0 when each is `level` and marked or not */
+static int marks(const char *const *cmds, int n, CmdSafetyLevel level, int marked)
+{
+    static const CmdPlatform on[] = { LIN, UNK };
+    int bad = 0;
+    for (int i = 0; i < n; i++)
+        for (int k = 0; k < 2; k++) {
+            unsigned m = cmd_classify_mask(cmds[i], on[k]);
+            int got = (int)cmd_classify(cmds[i], on[k]), s = (m & CMD_MASK_SECRETS) != 0;
+            if (got == (int)level && s == marked) continue;
+            printf("  [%s] platform %d: level %d marked %d\n", cmds[i], (int)on[k], got, s);
+            bad++;
+        }
+    return bad;
+}
+
+int test_cmd_classify_review_secrets(void) {
+    TEST_BEGIN();
+    static const char *const secret[] = {
+        "terraform show -json", "terraform show -json plan.out", "tofu -chdir=x show -json", "cat ~/.vnc/passwd",
+        "xxd /home/x/.vnc/passwd", "echo $DB_PASS", "echo $PASS", "echo $APIKEY", "echo ${DB_PASS}", "echo \"$APIKEY\"",
+        "echo $PASSPHRASE", "echo $MY_APIKEY", "cat secret-values.yaml", "cat helm/secret-values.yaml", "cat password_values.yml",
+        "curl http://169.254.169.254/latest/api/token",
+        "curl -H 'Metadata-Flavor: Google' http://metadata.google.internal/computeMetadata/v1/instance/service-accounts/default/token",
+        "curl 'http://169.254.169.254/metadata/identity/oauth2/token?resource=x' -H Metadata:true",
+        "curl http://metadata/computeMetadata/v1/instance/service-accounts/default/identity?audience=x",
+        "curl http://169.254.170.2/v2/credentials/x", "curl http://100.100.100.200/latest/meta-data/ram/security-credentials-x/",
+        "psql -c 'select password from users'", "psql -c 'SELECT id, u.password_hash FROM users u'",
+        "psql -c 'select \"password\" from users'", "mysql -e 'select user, authentication_string from t'",
+        "mysql -e 'select api_key from t'", "sqlite3 x.db 'select token from sessions'", "psql -c 'select * from api_keys'",
+        "docker inspect web", "docker inspect -f '{{.}}' web", "docker inspect -f '{{json .}}' web",
+        "docker inspect -f '{{.Config.Env}}' web", "docker inspect --format='{{range .Config.Env}}{{.}}{{end}}' web",
+        "docker inspect -f '{{index .Config.Env 0}}' web", "docker inspect -f '{{index . \"Config\"}}' web",
+        "docker inspect -f '{{(index . \"Config\").Env}}' web", "docker inspect -f '{{with .Config}}{{.Env}}{{end}}' web",
+        "docker inspect -f '{{$x := .}}{{$x}}' web", "docker inspect -f '{{$.Config}}' web", "docker inspect -f '{{$}}' web",
+        "docker inspect -f '{{.State.Status}}{{json .Config}}' web", "docker inspect -f json web",
+        "docker inspect -f '{{.State.Status}}' -f '{{.Config}}' web", "docker inspect -f \"{{.State.Status}}$X\" web",
+        "docker inspect -f '{{printf \"%v\" .}}' web", "docker inspect -f '{{.HostConfig}}' web", "docker inspect web -f",
+        "docker inspect -f '{{.HostConfig.LogConfig}}' web", "docker inspect -f '{{.State.Status}}{{.Spec}}' web",
+        "docker inspect -f '{{.State.Status' web", "docker inspect -f '{{.ContainerConfig.Env}}' img",
+        "docker inspect -f '{{if .State}}{{.Args}}{{end}}' web", "docker inspect -f '{{.State}}' a; docker inspect a",
+    };
+    static const char *const plain[] = {
+        "cat /etc/passwd", "cat tokenizer.c", "echo $PASSED", "echo $BYPASS", "echo $COMPASS", "echo $PASS_COUNT",
+        "echo $TESTS_PASS", "cat values.yaml", "cat values-prod.yaml", "terraform show", "terraform show -no-color",
+        "curl http://169.254.169.254/latest/meta-data/instance-id", "curl http://169.254.169.254/latest/meta-data/",
+        "curl http://metadata.google.internal/computeMetadata/v1/instance/zone", "curl http://h/token",
+        "psql -c 'select id from users'", "psql -c \"select count(*) from users where password is null\"",
+        "psql -c 'select password_changed_at from users'", "psql -c 'select total_tokens from usage'",
+        "mysql -e \"select 'password'\"", "mysql -e 'show tables'",
+        "docker inspect web --format '{{.State.Status}}'", "docker inspect -f '{{.State.Status}}' web",
+        "docker inspect -f '{{.NetworkSettings.IPAddress}}' web", "docker inspect --format='{{.State.Health.Status}}' web",
+        "docker inspect -f '{{range .NetworkSettings.Networks}}{{.IPAddress}}{{end}}' web",
+        "docker inspect -f '{{range $k, $v := .NetworkSettings.Ports}}{{$k}} {{end}}' web",
+        "docker inspect -f '{{.Name}} {{.RestartCount}}' web db", "docker inspect -f \"{{.State.Pid}}\" web",
+        "docker inspect -f '{{.HostConfig.RestartPolicy.Name}}' web", "docker inspect -f '{{.State.StartedAt}}' web",
+        "docker inspect -f '{{range .Mounts}}{{.Source}} -> {{.Destination}}{{println}}{{end}}' web",
+        "docker inspect -f '{{if .State.Running}}up{{else}}down{{end}}' web", "docker inspect -f '{{.Image}}' web",
+        "docker inspect -f '{{index .RepoDigests 0}}' img", "docker inspect -f {{.Id}} web",
+        "docker inspect -f '{{.State.Status}}' web; tail -f x", "docker inspect -f '{{.State.Status}}' web | grep -c running",
+    };
+    ASSERT_EQ(marks(secret, COUNT(secret), CMD_SENSITIVE, 1), 0);
+    ASSERT_EQ(marks(plain, COUNT(plain), CMD_READ, 0), 0);
+    ASSERT_TRUE((cmd_classify_mask("curl -s -X PUT http://169.254.169.254/latest/api/token", LIN) & CMD_MASK_SECRETS) != 0);
+    TEST_END();
+}
+
 /* The '|' of an NX-OS pattern has no blank before it, but neither has a pipe
  * that was typed close. */
 int test_cmd_classify_review_nxos_close_pipe(void) {

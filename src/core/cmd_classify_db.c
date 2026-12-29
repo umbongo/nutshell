@@ -473,6 +473,46 @@ static int db_names_secret_table(const char *s)
     return 0;
 }
 
+/* 1 when a SELECT names a column that holds a credential, or a table of them:
+ * "select password from users", "select * from api_keys". What stands in '...'
+ * and after WHERE is only compared with. */
+static int db_selects_secret(const char *s)
+{
+    static const char *const ends[] = {
+        "password", "passwd", "passphrase", "secret", "api_key", "apikey", "private_key", "privatekey",
+        "access_key", "accesskey", "secret_key", "secretkey", "token", "authentication_string", "credentials",
+        "passwords", "secrets", "api_keys", "access_tokens", "refresh_tokens", "credential", NULL
+    };
+    static const char *const stored[] = { "_hash", "_digest", "_salt", "_encrypted", "_enc", NULL };
+    int select = 0;
+    for (size_t i = 0; s[i];) {
+        if (s[i] == '\'') {
+            for (i++; s[i] && s[i] != '\''; i++) {}
+            if (s[i]) i++;
+            continue;
+        }
+        size_t n = 0;
+        while (db_ident_char(s[i + n])) n++;
+        if (n == 0) { i++; continue; }
+        const char *w = s + i;
+        i += n;
+        if (tok_eq_ci(w, n, "select")) { select = 1; continue; }
+        if (tok_eq_ci(w, n, "where") || tok_eq_ci(w, n, "order") || tok_eq_ci(w, n, "group")) select = 0;
+        if (!select) continue;
+        for (int k = 0; stored[k]; k++)
+            if (n > strlen(stored[k]) && ci_memcmp(w + n - strlen(stored[k]), stored[k], strlen(stored[k])) == 0) {
+                n -= strlen(stored[k]);
+                break;
+            }
+        if (tok_eq_ci(w, n, "pass") || tok_eq_ci(w, n, "pwd")) return 1;
+        for (int k = 0; ends[k]; k++) {
+            size_t el = strlen(ends[k]);
+            if (n >= el && ci_memcmp(w + n - el, ends[k], el) == 0) return 1;
+        }
+    }
+    return 0;
+}
+
 /* 1 when a word, as the shell reads it, expands: "$X", "`x`", "!*". */
 static int db_word_unsafe(const char *rs, const char *re)
 {
@@ -505,7 +545,7 @@ static CmdSafetyLevel db_sql_level(DbKind kind, const char *s0, const char *rs, 
     int closed = db_strip_strings(buf, u, sizeof u);
     const char *crit = db_crit_scan(closed ? u : buf);
     if (crit) { *why = crit; return CMD_CRITICAL; }
-    if (db_names_secret_table(buf)) sens_note("reads credentials");
+    if (db_names_secret_table(buf) || db_selects_secret(buf)) sens_note("reads credentials");
     if (rf.bs && rf.pipe) { *why = "pipes output to a command"; return CMD_CRITICAL; }
     if (kind == DBK_PSQL && buf[0] == '\\') return db_psql_meta(buf, rf.bt, why);
     if (rf.bt) { *why = "SQL with a backtick"; return CMD_WRITE; }

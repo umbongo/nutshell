@@ -321,6 +321,112 @@ static void sens_grep_rule(const SensArgs *g, int rg, int always_rec)
         if (sens_dir_secret(pos[i], recursive)) { sens_note(SENS_CRED); return; }
 }
 
+/* ----- docker inspect --format ----- */
+
+static int docker_word(const char *s, size_t n, const char *const *list)
+{
+    for (int i = 0; list[i]; i++)
+        if (sens_ci_eq(s, n, list[i])) return 1;
+    return 0;
+}
+
+/* 1 when a Go template cannot print what a container is given to run with: its
+ * variables and arguments. Only what is known is let through: a field of the
+ * object that holds none, and inside a "range" or "with" over one any field but
+ * those; no whole object, "json" or variable that could be one. */
+static int docker_template_safe(const char *t)
+{
+    static const char *const fields[] = {
+        "State", "NetworkSettings", "Name", "Id", "Created", "Image", "RestartCount", "Platform", "Driver",
+        "Mounts", "LogPath", "HostConfig", "RepoTags", "RepoDigests", "Size", "SizeRw", "SizeRootFs",
+        "VirtualSize", "Architecture", "Os", "IPAM", "Scope", "Containers", "Mountpoint", "AppArmorProfile",
+        "Internal", "EnableIPv6", "CreatedAt", "Parent", "Digest", NULL
+    };
+    static const char *const never[] = {
+        "Config", "ContainerConfig", "Env", "Args", "Cmd", "Entrypoint", "Labels", "Spec", "PreviousSpec",
+        "LogConfig", "Options", "DriverOpts", "Healthcheck", "History", "Annotations", NULL
+    };
+    static const char *const words[] = {
+        "if", "else", "end", "range", "with", "eq", "ne", "lt", "le", "gt", "ge", "and", "or", "not", "len",
+        "index", "print", "printf", "println", "lower", "upper", "title", "join", "split", "true", "false",
+        "nil", NULL
+    };
+    int inside = 0, any = 0;
+    while (*t) {
+        if (t[0] != '{' || t[1] != '{') { t++; continue; }
+        any = 1;
+        for (t += 2; t[0] != '}' || t[1] != '}';) {
+            if (!*t) return 0;
+            if (*t == '"') {
+                for (t++; *t != '"'; t++)
+                    if (!*t || (*t == '\\' && !*++t)) return 0;
+                t++;
+            } else if (*t == '.' || *t == '$') {
+                int var = *t == '$', depth = 0;
+                if (var) {
+                    size_t n = strspn(++t, "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_");
+                    if (n == 0) return 0;                                      /* "$" is the object */
+                    t += n;
+                }
+                const char *first = NULL;
+                size_t fl = 0;
+                while (*t == '.') {
+                    size_t n = 0;
+                    t++;
+                    while (isalnum((unsigned char)t[n]) || t[n] == '_') n++;
+                    if (n == 0 || docker_word(t, n, never)) return 0;          /* "." too */
+                    if (depth++ == 0) { first = t; fl = n; }
+                    t += n;
+                }
+                if (var) continue;
+                if (depth == 1 && sens_ci_eq(first, fl, "HostConfig")) return 0;
+                if (!inside && !docker_word(first, fl, fields)) return 0;
+            } else if (isalpha((unsigned char)*t)) {
+                size_t n = 0;
+                while (isalnum((unsigned char)t[n])) n++;
+                if (!docker_word(t, n, words)) return 0;
+                if (sens_ci_eq(t, n, "range") || sens_ci_eq(t, n, "with")) inside = 1;
+                t += n;
+            } else if (isdigit((unsigned char)*t) || strchr(" \t,|():=-", *t)) {
+                t++;
+            } else {
+                return 0;
+            }
+        }
+        t += 2;
+    }
+    return any;
+}
+
+/* 1 when "docker inspect" is given a template, and each one is safe. args is
+ * what follows the command's name. */
+static int docker_format_safe(const char *args)
+{
+    char w[512];
+    const char *p = args, *end = args + strlen(args), *rs, *re;
+    int trunc = 0, seen = 0, want = 0;
+    while (next_shell_word(&p, end, w, sizeof w, &trunc, &rs, &re)) {
+        const char *t = NULL;
+        if (want) t = w;
+        else if (strcmp(w, "-f") == 0 || strcmp(w, "--format") == 0) { want = 1; continue; }
+        else if (strncmp(w, "--format=", 9) == 0) t = w + 9;
+        else if (w[0] == '-' && w[1] != '-' && strchr(w, 'f')) t = w[1] == 'f' ? w + 2 : "";
+        want = 0;
+        if (!t) continue;
+        if (trunc) return 0;
+        const char *q = memchr(rs, '\'', (size_t)(re - rs));
+        /* the shell (or cmd.exe) may change what is not in '...' */
+        if (strpbrk(t, "`%^") || (strchr(t, '$') && (!q || memchr(rs, '"', (size_t)(q - rs)) ||
+                                                     memchr(rs, '$', (size_t)(q - rs)) || re[-1] != '\'' ||
+                                                     memchr(q + 1, '\'', (size_t)(re - q - 2)))))
+            return 0;
+        if (!q && strchr(t, ',') && !memchr(rs, '"', (size_t)(re - rs))) return 0;    /* a brace list */
+        if (!docker_template_safe(t)) return 0;
+        seen = 1;
+    }
+    return seen && !want;
+}
+
 static int sens_cmd_known(const char *base, size_t bl)
 {
     static const char *const words[] = {
@@ -339,7 +445,7 @@ static int sens_cmd_known(const char *base, size_t bl)
  * for device rulesets), before any class rule, and returns nothing: it notes
  * the phrase. Out of line so the recursing caller carries none of its
  * buffers. */
-static void sens_command_rules_known(const char *base, size_t bl, SensArgs *gp)
+static void sens_command_rules_known(const char *base, size_t bl, const char *args, SensArgs *gp)
 {
     SensArgs g = *gp;
     if (g.over) { sens_note(SENS_MANY); return; }
@@ -483,8 +589,8 @@ static void sens_command_rules_known(const char *base, size_t bl, SensArgs *gp)
         if (sens_any_arg(&g, "--export-secret-keys") || sens_any_arg(&g, "--export-secret-subkeys"))
             sens_note(SENS_STORE);
     } else if (sens_ci_eq(base, bl, "docker") || sens_ci_eq(base, bl, "podman")) {
-        if (sens_arg_eq(&g, sens_nonflag(&g, 0), "inspect") ||
-            sens_arg_eq(&g, sens_nonflag(&g, 1), "inspect"))
+        if ((sens_arg_eq(&g, sens_nonflag(&g, 0), "inspect") ||
+             sens_arg_eq(&g, sens_nonflag(&g, 1), "inspect")) && !docker_format_safe(args))
             sens_note(SENS_ENV);
     } else if (sens_ci_eq(base, bl, "git")) {
         int sub = -1;
@@ -642,7 +748,7 @@ __attribute__((noinline)) void sens_command_rules(const char *base, size_t bl,
     SensArgs g;
     sens_args_read(&g, args);
     for (int pass = 0; pass < 2; pass++) {
-        if (known) sens_command_rules_known(base, bl, &g);
+        if (known) sens_command_rules_known(base, bl, args, &g);
         sens_command_table(base, bl, &g);
         if (g.over || !sens_args_unescape(&g)) break;
     }
@@ -699,6 +805,11 @@ __attribute__((noinline)) void sens_send_rule(const char *base, size_t bl, const
     if (!scp) {
         if (cmd_secret_sender(w, sens_args_words(base, bl, &g, w, SENS_ARGS_MAX + 1)))
             sens_sends |= SENS_SEND_INPUT | SENS_SEND_TEXT;
+        for (int i = 0; i < g.n; i++) {
+            NetWord a = { g.a[i], strlen(g.a[i]) };
+            const char *gets = cmd_secret_metadata_url(&a);
+            if (gets) sens_note(gets);
+        }
     } else if (g.n > 0) {
         /* The last word is where it goes: another host ("u@h:", not "C:"),
          * and one of the files, not the key after -i, holds a secret. */

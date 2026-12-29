@@ -126,7 +126,8 @@ static int sens_ci_suffix(const char *a, size_t al, const char *lit)
 }
 
 /* 1 when a variable NAME holds a secret by its spelling: contains SECRET,
- * TOKEN, PASSWORD, PASSWD, PRIVATE, API_KEY or ACCESS_KEY, starts with AWS_,
+ * TOKEN, PASSWORD, PASSWD, PASSPHRASE, PRIVATE, API_KEY, APIKEY or ACCESS_KEY,
+ * is PASS or ends in _PASS (DB_PASS, not BYPASS or TESTS_PASS), starts with AWS_,
  * ends in DATABASE_URL (a URL with its password), case-insensitive; or ends
  * in an upper-case _PWD (MYSQL_PWD: a lower-case "orig_pwd" is a directory),
  * except the directory names OLD_PWD, ORIG_PWD, SAVED_PWD, PREV_PWD and
@@ -134,12 +135,20 @@ static int sens_ci_suffix(const char *a, size_t al, const char *lit)
 int sens_name_is_secret(const char *n, size_t len)
 {
     static const char *const needles[] = {
-        "SECRET", "TOKEN", "PASSWORD", "PASSWD", "PRIVATE", "API_KEY", "ACCESS_KEY", NULL
+        "SECRET", "TOKEN", "PASSWORD", "PASSWD", "PASSPHRASE", "PRIVATE", "API_KEY", "APIKEY", "ACCESS_KEY", NULL
+    };
+    static const char *const joined[] = {
+        "PASS", "DBPASS", "PGPASS", "SSHPASS", "MYSQLPASS", "ROOTPASS", "USERPASS", "ADMINPASS", NULL
     };
     static const char *const dirs[] = { "OLD", "ORIG", "SAVED", "PREV", "LAST", NULL };
     if (len >= 4 && ci_memcmp(n, "AWS_", 4) == 0) return 1;
     if (sens_ci_suffix(n, len, "DATABASE_URL")) return 1;
     if (len > 4 && memcmp(n + len - 4, "_PWD", 4) == 0 && !tok_in_list(n, len - 4, dirs)) return 1;
+    for (int i = 0; joined[i]; i++)
+        if (sens_ci_eq(n, len, joined[i])) return 1;
+    if (sens_ci_suffix(n, len, "_PASS") && !sens_ci_suffix(n, len, "TEST_PASS") &&
+        !sens_ci_suffix(n, len, "TESTS_PASS") && !sens_ci_suffix(n, len, "NUM_PASS"))
+        return 1;
     for (int i = 0; needles[i]; i++) {
         size_t nl = strlen(needles[i]);
         for (size_t j = 0; j + nl <= len; j++)
