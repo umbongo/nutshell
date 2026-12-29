@@ -541,7 +541,7 @@ Done, in order (details in the commit messages and the specs named):
   request of 2026-11-28, a fallback for PCs where echo cancellation does not work).
 - Read aloud, v1.3.8 (PR #131, ffad951; spec `2026-11-28-voice-read-aloud-design.md`, plan
   `docs/superpowers/plans/2026-11-28-voice-read-aloud.md`, hand checks in
-  `docs/test-log/v1.3.8-voice-read-aloud.md`): in Dictation mode each finished AI reply gets one
+  `docs/test-log/done/v1.3.8-voice-read-aloud.md`): in Dictation mode each finished AI reply gets one
   speaker button under its last text row; it reads the whole turn aloud with the Windows voice
   or AI speech, shows an accent Stop while it runs, and stops on dictation, Escape in the panel,
   a tab or chat change, Settings changes, Play sample or a session lock.
@@ -755,7 +755,7 @@ Done, in order (details in the commit messages and the specs named):
 - Closed (PR #174, e047d44e and 6f970963): Live dictation, nothing run on Windows: run with a sound file as the microphone and stand-in
   servers (`done/v1.2.95-voice-live-dictation.md`); `wintest`, `make test` and the release build run on
   Windows. Left: real OpenAI and Mistral, and their upload size limits (`your-checks.md` 8).
-- Closed (PR #174, e047d44e and 6f970963): Read aloud, nothing run on Windows: `v1.3.8-voice-read-aloud.md`, 24 checks pass. Check 24 is
+- Closed (PR #174, e047d44e and 6f970963): Read aloud, nothing run on Windows: `done/v1.3.8-voice-read-aloud.md`, 24 checks pass. Check 24 is
   recorded as failed: at 150 % in the default window, `--ui-demo=voice-read-aloud` opens with the
   first reply scrolled out of view. Left: the lock during a reply (`your-checks.md` 5).
 - Closed (PR #145, fecdb7f8): After a rebuild of the chat list, Nutshell's own continue notes were drawn as user bubbles:
