@@ -465,3 +465,15 @@ int test_cmd_classify_holes_lines_and_spelling(void) {
     ASSERT_TRUE(cmd_classify("ls | select Name,@{n='MB';e={$_.Length/1MB}}", UNK) < CMD_CRITICAL);
     TEST_END();
 }
+
+/* sudo's option value ended after the segment, and the quoted word behind it
+ * was read with a length below zero: a crash. */
+int test_cmd_classify_sudo_value_past_the_segment(void) {
+    TEST_BEGIN();
+    static const char *const cmds[] = {
+        "sudo -u p|x 'y' z", "sudo -u p;x \"y\"", "doas -u p|x $'y", "sudo -u p|ostgres psql$' -c x",
+        "ls | sudo -p a&b 'c'",
+    };
+    ASSERT_EQ(below(cmds, COUNT(cmds), CMD_WRITE), 0);
+    TEST_END();
+}

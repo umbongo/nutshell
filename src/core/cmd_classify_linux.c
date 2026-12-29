@@ -218,7 +218,8 @@ static CmdSafetyLevel classify_linux_segment_rules(const char *seg, size_t seg_l
         || tok_eq(base1, base1_len, "doas")) {
         has_sudo = 1;
         p = sudo_skip_flags(p, tok_eq(base1, base1_len, "doas"));
-        if (!next_token(&p, &tok1_start, &tok1_len)) {
+        /* the value of an option may run past the segment: "sudo -u p|x 'y'" */
+        if (p > seg_end || !next_token(&p, &tok1_start, &tok1_len)) {
             CmdSafetyLevel level = CMD_WRITE;
             if (reason_buf && reason_buf_size > 0)
                 snprintf(reason_buf, reason_buf_size, "sudo/su escalation");
