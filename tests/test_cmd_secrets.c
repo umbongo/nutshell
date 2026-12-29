@@ -631,7 +631,7 @@ int test_secret_file_loaded_into_a_variable(void) {
         { U, "$e = Test-Path .env" }, { U, "$k = \"$HOME/.ssh/id_rsa\"" },
         { U, "$p = Join-Path $HOME .ssh/id_rsa" },
         { U, "$t = $env:GITHUB_TOKEN" }, { U, "$o = ssh -i ~/.ssh/id_rsa u@h uptime" },
-        { U, "$o = kubectl --kubeconfig ~/.kube/config get pods" }, { U, "gc .env | Select-String x" },
+        { U, "$o = kubectl get pods --kubeconfig ~/.kube/config" }, { U, "gc .env | Select-String x" },
     };
     for (size_t i = 0; i < sizeof not_loads / sizeof not_loads[0]; i++)
         ASSERT_TRUE(is(not_loads[i].p, not_loads[i].cmd, CMD_SENSITIVE, NULL));

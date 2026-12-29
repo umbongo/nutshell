@@ -4992,7 +4992,8 @@ int test_nxos_asa_do_own_tables(void) {
         ASSERT_NOT_NULL(strstr(why, "install"));
     }
     /* The own-table rule applies to the platform it belongs to only. */
-    ASSERT_TRUE(cls_is("do install all", CMD_PLATFORM_LINUX, CMD_SENSITIVE));
+    /* "do" opens the body of a loop there, and install copies a file */
+    ASSERT_TRUE(cls_is("do install all", CMD_PLATFORM_LINUX, CMD_WRITE));
     TEST_END();
 }
 

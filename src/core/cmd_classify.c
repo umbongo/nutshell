@@ -288,11 +288,20 @@ static CmdSafetyLevel classify_pass(const char *command, CmdPlatform platform,
         int sends = sens_sends;
         int login_sends = sens_login_narrow(sends, sens_top_line, seg_start, seg_len, read_before);
 
+        unsigned further_mask = 0;
         if (sens_cmd_rules) {
             const SensSegment here = { sens_top_line, seg_start, seg_len, read_before,
                                        piped_secret, seg_piped_in,
                                        is_pipe_target ? pipeline : NULL, &open_groups, &loading };
-            sens_flow_segment(&here);
+            char flow_why[256];
+            unsigned flow_mask = 0;
+            CmdSafetyLevel flow_level = sens_flow_segment(&here, &flow_mask, flow_why, sizeof flow_why);
+            further_mask = flow_mask;
+            if (flow_level > seg_level) {
+                seg_level = flow_level;
+                if (worst == CMD_READ && reason_buf && reason_buf_size > 0)
+                    snprintf(reason_buf, reason_buf_size, "%s", flow_why);
+            }
         }
 
         if (is_pipe_target) {
@@ -302,7 +311,7 @@ static CmdSafetyLevel classify_pass(const char *command, CmdPlatform platform,
 
         /* What an inner command line (sh -c, eval, watch, xargs) ran adds its
          * whole mask to the segment's. */
-        unsigned wrapper_mask = seg_inner_mask;
+        unsigned wrapper_mask = seg_inner_mask | further_mask;
 
         {
             char sub_reason[256];
@@ -491,7 +500,7 @@ static unsigned classify_mask_top(const char *command, CmdPlatform platform,
         (platform == CMD_PLATFORM_LINUX || platform == CMD_PLATFORM_UNKNOWN) && sens_line_harmless(command))
         sens_phrase[0] = '\0';
     const char *flow = sens_phrase[0] ? sens_flow_reason() : NULL;
-    if (flow && level < CMD_WRITE) {
+    if (flow && level <= CMD_WRITE) {
         level = CMD_WRITE;
         mask |= CMD_MASK_OF(CMD_WRITE);
         if (class_reason && class_cap > 0) snprintf(class_reason, class_cap, "%s", flow);

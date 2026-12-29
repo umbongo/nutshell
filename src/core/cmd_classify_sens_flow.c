@@ -9,13 +9,19 @@
  * the line shows a secret anywhere, a sender there makes it a WRITE, and so does
  * a secret file read into a variable ("read T < .env", "$x = gc .env"). It notes
  * what it finds, classify_mask_top() acts on it, and a line with no secret is
- * never changed. Best effort: a command built at run time is not seen. */
+ * never changed by that. Best effort: a command built at run time is not seen.
+ *
+ * The same walk rates those words (flow_judge()): "( reboot )", "then rm -rf
+ * x", "f() { reboot; }", "ssh h reboot" and "bash <<< reboot" are what the
+ * command alone would be, secret or no secret. A word that stands there and
+ * is not known changes nothing. */
 #include "cmd_classify_internal.h"
 #include "cmd_secret_rules.h"
 #include <string.h>
 #include <ctype.h>
 #include <stdlib.h>
 #include <stdint.h>
+#include <stdio.h>
 
 #define FLOW_SEND 1u     /* a sender in command position */
 #define FLOW_LOAD 2u     /* a secret file read into a variable */
@@ -31,6 +37,7 @@ typedef struct { uintptr_t at[FLOW_JUDGED_MAX]; int n; } FlowMarks;
 static _Thread_local FlowMarks flow_judged, flow_read;
 
 static _Thread_local size_t flow_bytes = 0;   /* read so far, see flow_settled() */
+static _Thread_local size_t flow_rated = 0;   /* bytes rated so far, see flow_judge() */
 
 #define FLOW_NAME 64
 #define FLOW_DEPTH 3        /* quoted command lines inside each other */
@@ -40,6 +47,7 @@ void sens_flow_reset(void)
 {
     flow_found = 0;
     flow_bytes = 0;
+    flow_rated = 0;
 }
 
 void sens_flow_segment_begin(void) { flow_judged.n = flow_read.n = 0; }
@@ -72,8 +80,17 @@ const char *sens_flow_reason(void)
     return NULL;
 }
 
+/* The worst that a command further into the segment rates. */
+typedef struct {
+    CmdSafetyLevel level;
+    unsigned mask;
+    char *why;
+    size_t cap;
+} FlowRating;
+
 typedef struct {
     const SensSegment *g;
+    FlowRating *r;          /* NULL in a quoted command line, which is rated whole */
     const char *s, *end;    /* the text walked: the segment, or a quoted command line in it */
     int depth;              /* 0 for the segment itself */
     int words;
@@ -93,6 +110,13 @@ typedef struct {
     int cond;               /* cmd's "if": exist F, not, a==b */
     int skip;               /* the next word is a value */
     int stop;               /* the rest was judged through the wrapper it stands behind */
+    /* what is rated */
+    const char *quiet_to;   /* up to here the text is data: a comment, a here-document */
+    int in_cmd;             /* a command word was read, its arguments follow */
+    int seek;               /* behind a wrapper the rules do not know: words still to try */
+    int values;             /* ... after so many that are its own ("flock FILE") */
+    int lines;              /* a quoted word, or a here-string, is a command line not read yet */
+    int here_string;        /* the redirection just read is "<<<" */
 } Flow;
 
 static void flow_walk(Flow *f);
@@ -218,9 +242,147 @@ static void flow_command(Flow *f, const char *ts, size_t tl)
     if (sends) flow_found |= FLOW_SEND;
 }
 
+/* ----- How the commands further into the line rate ----- */
+
+#define FLOW_RATE_LIMIT (256u * 1024u)  /* bytes rated for one command line */
+#define FLOW_SEEK 16                    /* words tried behind one unknown wrapper */
+
+/* The rating counts only above SENSITIVE: a construct is that already. */
+static void flow_rate(Flow *f, CmdSafetyLevel level, unsigned mask, const char *why)
+{
+    f->r->mask |= mask & (CMD_MASK_OF(CMD_WRITE) | CMD_MASK_OF(CMD_CRITICAL));
+    if (level <= CMD_SENSITIVE) return;
+    f->r->mask |= CMD_MASK_OF(level);
+    if (level <= f->r->level) return;
+    f->r->level = level;
+    snprintf(f->r->why, f->r->cap, "%s", why);
+}
+
+/* 1 when nothing at s is to be rated. Past the limit the line is a WRITE: one
+ * built to have this many commands is not an everyday one. */
+static int flow_unrated(Flow *f, const char *s, size_t n)
+{
+    if (!f->r || s < f->quiet_to || n == 0) return 1;
+    flow_rated += n;
+    if (flow_rated <= FLOW_RATE_LIMIT) return 0;
+    flow_rate(f, CMD_WRITE, 0, "too many commands on one line to rate each");
+    return 1;
+}
+
+/* The end of the simple command that starts at p. */
+static const char *flow_command_end(const char *p, const char *end)
+{
+    QuoteScan qs;
+    int parens = 0, braces = 0;
+    const char *s = p;
+    quote_scan_init(&qs, tok_mode);
+    while (p < end) {
+        const char *here = p;
+        if (!quote_step(&qs, &p, end)) continue;
+        char c = *here;
+        if (c == '(') parens++;
+        else if (c == ')' && parens-- == 0) return here;
+        else if (c == '{') braces++;
+        else if (c == '}' && braces-- == 0) return here;
+        else if (parens || braces) continue;
+        else if (c == ';' || c == '|' || c == '\n') return here;
+        else if (c == '&' && !(here > s && strchr("<>", here[-1])) && !(p < end && *p == '>')) return here;
+    }
+    return end;
+}
+
+/* What the simple command at ts rates alone, folded into the segment's. Returns
+ * 1 when the rules know the command. */
+static int flow_judge(Flow *f, const char *ts, const char *end)
+{
+    size_t n = (size_t)(end - ts);
+    if (flow_unrated(f, ts, n)) return 0;
+    char *copy = (char *)malloc(n + 1);
+    if (!copy) { flow_rate(f, CMD_CRITICAL, 0, "out of memory"); return 1; }
+    memcpy(copy, ts, n);
+    copy[n] = '\0';
+    char why[256] = "";
+    FlowMarks judged = flow_judged, read = flow_read;
+    int sends = sens_sends;
+    unsigned inner = seg_inner_mask;
+    flow_judged.n = flow_read.n = 0;
+    seg_inner_mask = 0;
+    CmdSafetyLevel level = sens_caret_ruleset ? classify_unknown_segment(copy, n, why, sizeof why)
+                                              : classify_linux_segment(copy, n, why, sizeof why);
+    flow_rate(f, level, seg_inner_mask, why);
+    if (flow_read.n) f->lines = 0;
+    flow_judged = judged;
+    flow_read = read;
+    sens_sends = sends;
+    seg_inner_mask = inner;
+    free(copy);
+    return level != CMD_SENSITIVE;
+}
+
+/* A word that a shell behind it runs as a command line. */
+static void flow_judge_line(Flow *f, const char *ts, size_t tl)
+{
+    if (flow_unrated(f, ts, tl)) return;
+    char *line = (char *)malloc(tl + 1);
+    char why[256] = "";
+    if (!line) { flow_rate(f, CMD_CRITICAL, 0, "out of memory"); return; }
+    tok_unquote(ts, tl, line, tl + 1);
+    unsigned inner = seg_inner_mask;
+    seg_inner_mask = 0;
+    CmdSafetyLevel level = classify_quoted_line(line, why, sizeof why);
+    flow_rate(f, level, seg_inner_mask, why);
+    seg_inner_mask = inner;
+    free(line);
+}
+
+/* ssh's short options that take a value. */
+static int flow_ssh_takes(const char *ts, size_t tl)
+{
+    return tl == 2 && strchr("bcDEeFIiJLlmOopQRSWw", ts[1]);
+}
+
+/* The command that ssh runs on the other host: the words after the host and
+ * the options, which may stand on both sides of it. p is just past "ssh". */
+static void flow_judge_remote(Flow *f, const char *p)
+{
+    const char *end = flow_command_end(p, f->end), *ts;
+    size_t tl;
+    int host = 0;
+    while (next_token_to(&p, end, &ts, &tl)) {
+        if (ts[0] == '-' && tl > 1) {
+            if (flow_ssh_takes(ts, tl) && !next_token_to(&p, end, &ts, &tl)) return;
+            continue;
+        }
+        if (!host) { host = 1; continue; }
+        if (flow_unrated(f, ts, (size_t)(end - ts))) return;
+        char why[256] = "";
+        unsigned inner = seg_inner_mask;
+        seg_inner_mask = 0;
+        CmdSafetyLevel level = classify_joined_words(ts, end, why, sizeof why);
+        flow_rate(f, level, seg_inner_mask, why);
+        seg_inner_mask = inner;
+        return;
+    }
+}
+
+/* The brace list "{rm,-rf,x}" in command position runs "rm -rf x". */
+static void flow_judge_list(Flow *f, const char *ts, size_t tl)
+{
+    char *copy = (char *)malloc(tl + 1);
+    if (!copy) { flow_rate(f, CMD_CRITICAL, 0, "out of memory"); return; }
+    for (size_t i = 0; i < tl; i++) copy[i] = ts[i] == ',' ? ' ' : ts[i];
+    copy[tl] = '\0';
+    const char *quiet = f->quiet_to;
+    f->quiet_to = ts > quiet ? copy : copy + tl + 1;
+    (void)flow_judge(f, copy, copy + tl);
+    f->quiet_to = quiet;
+    free(copy);
+}
+
 /* A quoted word that a shell runs as a command line. */
 static void flow_line(Flow *f, const char *ts, size_t tl, int only_its_own_secret)
 {
+    if (f->lines && !only_its_own_secret) flow_judge_line(f, ts, tl);
     if (f->depth >= FLOW_DEPTH) { sens_flow_unread(ts, tl); return; }
     char *copy = (char *)malloc(tl + 1);
     if (!copy) { flow_found |= FLOW_SEND; return; }
@@ -245,6 +407,7 @@ static void flow_new_command(Flow *f)
 {
     f->cmd = 1;
     f->wrap = f->may_wrap = f->shell = f->code = f->remote = f->lhs = f->loop = f->cond = f->skip = f->stop = 0;
+    f->in_cmd = f->seek = f->values = f->lines = 0;
 }
 
 /* Words the command that follows them runs after. */
@@ -264,6 +427,10 @@ static const char *const flow_wrappers[] = {
     "ltrace", "numactl", "prlimit", "cgexec", "dbus-run-session", "xvfb-run", "faketime",
     "fakeroot", "tmux", "screen", "sg", "at", "invoke-command", "icm", "start-job", "forfiles",
     "winpty", "runas", "psexec", "conhost", "trap", "eval", "ssh-agent", NULL
+};
+/* Those of them whose command comes after a word of their own. */
+static const char *const flow_valued[] = {
+    "timeout", "taskset", "chrt", "flock", "chroot", "sg", "faketime", "repeat", NULL
 };
 static const char *const flow_containers[] = {
     "docker", "podman", "nerdctl", "kubectl", "oc", "lxc", "incus", "machinectl", "flatpak",
@@ -529,7 +696,33 @@ static void flow_ssh_word(Flow *f, const char *ts, size_t tl)
 {
     if (f->skip) { f->skip = 0; return; }
     if (ts[0] != '-') { f->remote = 2; return; }
-    if (tl == 2 && strchr("bcDEeFIiJLlmOopQRSWw", ts[1])) f->skip = 1;
+    if (flow_ssh_takes(ts, tl)) f->skip = 1;
+}
+
+/* A word behind a wrapper that the segment's rules do not know: it runs one of
+ * the next words, and the first that the rules know is taken for it. */
+static void flow_seek(Flow *f, const char *ts, size_t tl)
+{
+    if (!f->seek || ts[0] == '-') return;
+    if (f->values > 0) { f->values--; return; }
+    f->seek--;
+    if (flow_is(ts, tl, "ssh")) { flow_judge_remote(f, ts + tl); f->seek = 0; }
+    else if (flow_judge(f, ts, flow_command_end(ts, f->end))) f->seek = 0;
+}
+
+/* The command word ts[0..tl): rates it, unless it is the segment's first, which
+ * the rules read, and sets what its arguments can be. */
+static void flow_take(Flow *f, const char *ts, size_t tl)
+{
+    f->in_cmd = f->lines = 1;
+    f->seek = f->values = 0;
+    if (!f->r) return;
+    int known = f->started && flow_judge(f, ts, flow_command_end(ts, f->end));
+    if (flow_is(ts, tl, "ssh")) flow_judge_remote(f, ts + tl);
+    else if (!known && (flow_in(ts, tl, flow_wrappers) || (sens_caret_ruleset && flow_is(ts, tl, "cmd")))) {
+        f->seek = FLOW_SEEK;
+        f->values = flow_in(ts, tl, flow_valued);
+    }
 }
 
 static void flow_word(Flow *f, const char *ts, size_t tl)
@@ -579,6 +772,7 @@ static void flow_word(Flow *f, const char *ts, size_t tl)
             flow_line(f, ts, tl, 0);
         }
         if (f->code && quoted) sens_flow_unread(ts, tl);
+        flow_seek(f, ts, tl);
         if (f->wrap) {
             if (flow_in(ts, tl, flow_interpreters)) f->code = 1;
             if (flow_in(ts, tl, flow_shells)) f->shell = 1;
@@ -615,12 +809,14 @@ static void flow_word(Flow *f, const char *ts, size_t tl)
     if (flow_is(ts, tl, "if")) { f->cond = 1; f->loop = 1; return; }
     flow_loader(f, ts, tl, ts + tl);
     if (flow_in(ts, tl, flow_keywords)) return;
+    if (tok_eq(ts, tl, "function")) { f->skip = 1; return; }
     f->cmd = 0;
     if (flow_is(ts, tl, "for") || flow_is(ts, tl, "foreach") || flow_is(ts, tl, "select")) {
         f->loop = 1;
         return;
     }
     f->wrap = f->shell = 0;
+    flow_take(f, ts, tl);
     if (f->depth == 0 && !f->grouped && flow_marked(&flow_read, ts, tl)) { f->stop = 1; return; }
     if (flow_in(ts, tl, flow_shells)) f->shell = f->wrap = 1;
     if (flow_in(ts, tl, flow_wrappers)) f->wrap = 1;
@@ -658,6 +854,25 @@ static void flow_group_word(Flow *f, const char *ts, size_t tl)
     else if (tok_eq(ts, tl, "fi") || tok_eq(ts, tl, "done")) flow_group(f, -1);
 }
 
+/* The end of the here-document that starts after the newline at p: the line
+ * that is the word ts[0..tl) without its quotes. */
+static const char *flow_doc_end(const char *p, const char *end, const char *ts, size_t tl)
+{
+    char word[FLOW_NAME];
+    if (tl >= sizeof word) return end;
+    tok_unquote(ts, tl, word, sizeof word);
+    size_t n = strlen(word);
+    while (p < end) {
+        const char *line = p;
+        const char *nl = (const char *)memchr(p, '\n', (size_t)(end - p));
+        const char *stop = nl ? nl : end;
+        while (line < stop && *line == '\t') line++;
+        if ((size_t)(stop - line) == n && memcmp(line, word, n) == 0) return stop;
+        p = nl ? nl + 1 : end;
+    }
+    return end;
+}
+
 /* Reads the words of f->s. A command substitution is part of its word: what it
  * runs is classified as a line of its own, and walked then. */
 static void flow_walk(Flow *f)
@@ -665,6 +880,9 @@ static void flow_walk(Flow *f)
     const char *p = f->s, *w = NULL;
     QuoteScan qs;
     int file = 0;                       /* the next word is a redirection's file */
+    int doc = 0;                        /* 1 it names the end of a here-document */
+    const char *doc_word = NULL;
+    size_t doc_len = 0;
     quote_scan_init(&qs, tok_mode);
     flow_new_command(f);
     for (;;) {
@@ -695,6 +913,27 @@ static void flow_walk(Flow *f)
             size_t n = (size_t)(close - p);
             if (memchr(p, ',', n) && !memchr(p, ' ', n)) { p = close; continue; }
         }
+        if (c == '{' && !w && prev != '@' && f->r) {
+            /* "{a,b}" and "{1..3}" are lists, and outside PowerShell a
+             * brace among the arguments of a command opens nothing. */
+            const char *close = flow_close(p, f->end, '{', '}');
+            size_t n = (size_t)(close - p);
+            int list = !memchr(p, ' ', n) && !memchr(p, '=', n) && !memchr(p, '(', n) &&
+                       (memchr(p, ',', n) || flow_has(p, close, ".."));
+            if (list && f->cmd) flow_judge_list(f, p, n - (close > p && close[-1] == '}'));
+            if (list || (f->in_cmd && !sens_caret_ruleset))
+                if (close > f->quiet_to) f->quiet_to = close;
+        }
+        if (c == '(' && f->in_cmd && f->r && !sens_caret_ruleset) {
+            /* an array or a pattern in a POSIX shell: "a=(kill x)", "!(kill)" */
+            const char *close = flow_close(p, f->end, '(', ')');
+            if (close > f->quiet_to) f->quiet_to = close;
+        }
+        if (c == '#' && !w && !f->depth) {
+            const char *nl = (const char *)memchr(p, '\n', (size_t)(f->end - p));
+            if (!nl) nl = f->end;
+            if (nl > f->quiet_to) f->quiet_to = nl;
+        }
         if (!strchr(" \t\r\n(){};|&<>", c)) {
             if (!w) w = here;
             continue;
@@ -716,7 +955,13 @@ static void flow_walk(Flow *f)
                 /* "2>": the redirection's own number */
             } else if (file) {
                 file = 0;
-                if (f->shell && memchr(w, ' ', n)) flow_line(f, w, n, 0);    /* sh <<< "..." */
+                if (doc) { doc = 0; doc_word = w; doc_len = n; }
+                if (f->here_string && f->shell) flow_judge_line(f, w, n);
+                f->here_string = 0;
+                if (f->shell && memchr(w, ' ', n)) {                         /* sh <<< "..." */
+                    f->lines = 0;
+                    flow_line(f, w, n, 0);
+                }
             } else if (f->cmd && ((c == ')' && f->parens == 0) ||                    /* a case label */
                                   (c == '(' && p < f->end && *p == ')') ||          /* "name()" */
                                   (next < f->end && *next == '=' && w[0] != '$' && w[0] != '[' &&
@@ -735,6 +980,9 @@ static void flow_walk(Flow *f)
         case '<': case '>':
             while (p < f->end && strchr("<>&|", *p)) p++;
             file = 1;
+            doc = p - here == 2 && c == '<' && p[-1] == '<';
+            f->here_string = p - here == 3 && c == '<' && p[-1] == '<';
+            if (doc && p < f->end && *p == '-') p++;
             break;
         case '&':
             if (p < f->end && *p == '>') break;             /* "&>" */
@@ -760,6 +1008,12 @@ static void flow_walk(Flow *f)
             } else if (c == ')' && !w_label) {
                 flow_group(f, -1);          /* closes one of an earlier segment */
             }
+            if (c == '\n' && doc_word) {
+                /* what a shell reads there is commands, anything else data */
+                const char *stop = f->shell ? p : flow_doc_end(p, f->end, doc_word, doc_len);
+                if (stop > f->quiet_to) f->quiet_to = stop;
+                doc_word = NULL;
+            }
             file = 0;
             f->started = 1;
             flow_new_command(f);
@@ -768,15 +1022,24 @@ static void flow_walk(Flow *f)
     }
 }
 
-/* Walks one segment, after its own rules have judged it. */
-__attribute__((noinline)) void sens_flow_segment(const SensSegment *g)
+/* Walks one segment, after its own rules have judged it. Returns the worst that
+ * a command further into it rates, or CMD_READ, with the levels above SENSITIVE
+ * in *mask and the reason in why. */
+__attribute__((noinline)) CmdSafetyLevel sens_flow_segment(const SensSegment *g, unsigned *mask,
+                                                           char *why, size_t cap)
 {
+    FlowRating r = { CMD_READ, 0, why, cap };
     Flow f;
     memset(&f, 0, sizeof f);
+    f.r = &r;
+    f.quiet_to = g->seg;
+    why[0] = '\0';
     f.g = g;
     f.s = g->seg;
     f.end = g->seg + g->n;
     f.grouped = *g->open_groups > 0;
     flow_segment_files(&f);
     flow_walk(&f);
+    *mask = r.mask;
+    return r.level;
 }

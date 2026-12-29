@@ -1718,18 +1718,46 @@ static CmdSafetyLevel classify_linux_segment_raw(const char *seg, size_t seg_len
                                                   char *reason_buf, size_t reason_buf_size)
 {
     CmdSafetyLevel level = classify_linux_segment_rules(seg, seg_len, reason_buf, reason_buf_size);
-    if (level >= CMD_WRITE) return level;
+    if (level == CMD_CRITICAL) return level;
     const char *p = seg, *ts;
     size_t tl, bl;
     if (next_token(&p, &ts, &tl)) {
+        static const char *const again[] = { "sudo", "su", "doas", NULL };
         const char *base = strip_path(ts, tl, &bl);
-        if (tok_eq(base, bl, "sudo") || tok_eq(base, bl, "su") || tok_eq(base, bl, "doas")) {
+        if (tok_eq(base, bl, "su")) {
+            char why[256];
+            CmdSafetyLevel ran = su_command_level(p, seg + seg_len, why, sizeof why);
+            if (ran > CMD_WRITE) {
+                if (reason_buf && reason_buf_size > 0) snprintf(reason_buf, reason_buf_size, "%s", why);
+                return ran;
+            }
+        }
+        if (tok_in_list(base, bl, again)) {
             p = sudo_skip_flags(p, tok_eq(base, bl, "doas"));
-            if (reason_buf && reason_buf_size > 0 && next_token(&p, &ts, &tl))
-                snprintf(reason_buf, reason_buf_size, "sudo escalation of %.*s", (int)tl, ts);
+            if (level < CMD_WRITE && reason_buf && reason_buf_size > 0) {
+                const char *look = p;
+                if (next_token(&look, &ts, &tl))
+                    snprintf(reason_buf, reason_buf_size, "sudo escalation of %.*s", (int)tl, ts);
+            }
+            /* "sudo su - x -c 'reboot'", "sudo sudo reboot" */
+            const char *next = p;
+            if (next_token(&next, &ts, &tl) && ts < seg + seg_len) {
+                base = strip_path(ts, tl, &bl);
+                if (tok_in_list(base, bl, again)) {
+                    char why[256];
+                    CmdSafetyLevel ran = classify_linux_segment(ts, (size_t)(seg + seg_len - ts),
+                                                                why, sizeof why);
+                    if (ran > CMD_WRITE) {
+                        if (reason_buf && reason_buf_size > 0)
+                            snprintf(reason_buf, reason_buf_size, "%s", why);
+                        return ran;
+                    }
+                }
+            }
             return CMD_WRITE;
         }
     }
+    if (level >= CMD_WRITE) return level;
     CmdSafetyLevel redir = scan_redirects(seg, seg_len);
     return level > redir ? level : redir;
 }

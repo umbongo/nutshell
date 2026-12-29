@@ -66,6 +66,9 @@ CmdSafetyLevel seg_substitution_level(const char *seg, size_t seg_len,
 CmdSafetyLevel scan_redirects(const char *seg, size_t seg_len);
 int tok_is_iex_or_invoke_expression(const char *tok, size_t len);
 CmdSafetyLevel scan_pipe_target(const char *seg);
+CmdSafetyLevel classify_quoted_line(const char *line, char *reason, size_t cap);
+CmdSafetyLevel classify_joined_words(const char *scan, const char *seg_end, char *reason, size_t cap);
+CmdSafetyLevel su_command_level(const char *p, const char *seg_end, char *reason, size_t cap);
 int classify_line_wrapper(const char *base, size_t bl, const char *p,
                           const char *seg_end, CmdSafetyLevel *lvl,
                           char *reason, size_t cap);
@@ -252,7 +255,7 @@ int sens_can_send(const char *word, size_t len);
 int sens_sends_only_given(int sends);
 int sens_text_has_secret(const char *s, size_t n);
 
-/* ----- cmd_classify_sens_flow.c: a sender further into the line, and a secret file read into a variable ----- */
+/* ----- cmd_classify_sens_flow.c: the commands further into the line: a sender, a secret file read into a variable, and how each rates ----- */
 
 #define SENS_SENDS "sends a secret to another host"
 #define SENS_LOADS "loads a secret file into a variable"
@@ -274,7 +277,7 @@ void sens_flow_segment_begin(void);
 void sens_flow_judged(const char *word);
 void sens_flow_line_read(const char *word);
 void sens_flow_unread(const char *s, size_t n);
-void sens_flow_segment(const SensSegment *g);
+CmdSafetyLevel sens_flow_segment(const SensSegment *g, unsigned *mask, char *why, size_t cap);
 const char *sens_flow_reason(void);
 
 /* ----- cmd_classify_linux.c: one segment under the Linux rules ----- */

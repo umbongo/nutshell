@@ -213,6 +213,7 @@ static CmdSafetyLevel seg_substitution_level_mode(const char *seg, size_t seg_le
     const char *p = seg;
     int in_sq = 0, in_dq = 0;
     int doc = 0;                    /* 1 a here-document comes after this line, 2 inside it */
+    int comment = 0;
     const char *param = seg;        /* up to here the text is inside "${...}", where a
                                      * single quote does not stop a substitution */
     char esc = (mode == QMODE_POSIX) ? '\\' : '`';
@@ -271,10 +272,11 @@ static CmdSafetyLevel seg_substitution_level_mode(const char *seg, size_t seg_le
         /* A word that is a "(...)": PowerShell, and fish. zsh's "=(...)" is
          * a word of its own too; "a=(1 2)" is an array. */
         int word_start = p == seg || p[-1] == ' ' || p[-1] == '\t';
+        if (c == '#' && word_start && !in_dq && !in_sq) comment = 1;
         const char *paren = c == '=' && word_start && p + 1 < end && p[1] == '(' ? p + 1 : p;
         if (*paren == '(' && !in_dq && !in_sq &&
             (platform == CMD_PLATFORM_UNKNOWN ? (mode == QMODE_PWSH || paren != p)
-             : platform == CMD_PLATFORM_LINUX && word_start && p > seg)) {
+             : platform == CMD_PLATFORM_LINUX && word_start && p > seg && !comment)) {
             subst_fold(paren + 1, end, mode, SUBST_PAREN, platform, &p, &worst, mask_out,
                        reason, reason_cap);
             continue;
@@ -494,7 +496,8 @@ CmdSafetyLevel scan_pipe_target(const char *seg)
 
 /* Classifies an inner command line. An empty line or one nested past the
  * depth limit is SENSITIVE. */
-static CmdSafetyLevel classify_inner_line(const char *line, char *reason, size_t cap)
+static CmdSafetyLevel classify_inner_line_on(const char *line, CmdPlatform platform,
+                                             char *reason, size_t cap)
 {
     if (reason && cap > 0) reason[0] = '\0';
     if (!line[0] || subst_depth >= 4) {
@@ -513,12 +516,25 @@ static CmdSafetyLevel classify_inner_line(const char *line, char *reason, size_t
     int saved_in_subst = sens_in_subst;
     subst_depth++;
     sens_in_subst = 0;
-    CmdSafetyLevel lvl = classify_core(line, CMD_PLATFORM_LINUX, reason, cap, &inner_mask);
+    CmdSafetyLevel lvl = classify_core(line, platform, reason, cap, &inner_mask);
     sens_in_subst = saved_in_subst;
     subst_depth--;
     tok_mode = saved;
     seg_inner_mask = saved_mask | inner_mask;
     return lvl;
+}
+
+static CmdSafetyLevel classify_inner_line(const char *line, char *reason, size_t cap)
+{
+    return classify_inner_line_on(line, CMD_PLATFORM_LINUX, reason, cap);
+}
+
+/* The same for a line that a shell further into the segment runs ("then ssh h
+ * 'reboot'"): read as the segment is, since it may be PowerShell's or cmd's. */
+CmdSafetyLevel classify_quoted_line(const char *line, char *reason, size_t cap)
+{
+    return classify_inner_line_on(line, sens_caret_ruleset ? CMD_PLATFORM_UNKNOWN : CMD_PLATFORM_LINUX,
+                                  reason, cap);
 }
 
 /* The words from scan to seg_end, unquoted and joined by single spaces (what
@@ -554,6 +570,53 @@ static int join_words(const char *scan, const char *seg_end, char *out, size_t o
     }
     out[n] = '\0';
     return words;
+}
+
+/* The words from scan to seg_end as one command line, the way ssh hands them to
+ * the other host. *trunc is set when they do not all fit. */
+CmdSafetyLevel classify_joined_words(const char *scan, const char *seg_end, char *reason, size_t cap)
+{
+    char line[1024];
+    int trunc = 0;
+    if (reason && cap > 0) reason[0] = '\0';
+    if (!join_words(scan, seg_end, line, sizeof line, 0, &trunc)) return CMD_READ;
+    return classify_quoted_line(line, reason, cap);
+}
+
+/* su, runuser and sg: the command line after -c, wherever the user's name
+ * stands ("su root -c 'reboot'", "su - x -lc ls"). p is just past the name of
+ * the command. CMD_READ when there is none. */
+CmdSafetyLevel su_command_level(const char *p, const char *seg_end, char *reason, size_t cap)
+{
+    char w[1024];
+    int trunc = 0, want = 0;
+    const char *rs, *re;
+    CmdSafetyLevel worst = CMD_READ;
+    while (next_shell_word(&p, seg_end, w, sizeof w, &trunc, &rs, &re)) {
+        const char *line = want ? w : NULL;
+        want = 0;
+        if (!line && w[0] == '-') {
+            static const char *const longs[] = { "--command", "--session-command", NULL };
+            size_t nl = strcspn(w, "=");
+            if (tok_in_list(w, nl, longs)) {
+                if (w[nl]) line = w + nl + 1;
+                else want = 1;
+            } else if (w[1] != '-') {
+                const char *c = strchr(w, 'c');
+                if (c && c[1]) line = c + 1;
+                else if (c) want = 1;
+            }
+        }
+        if (!line) continue;
+        char why[256];
+        CmdSafetyLevel l = classify_inner_line(line, why, sizeof why);
+        if (trunc && l < CMD_SENSITIVE) l = CMD_SENSITIVE;
+        if (l > worst) {
+            worst = l;
+            if (reason && cap > 0) snprintf(reason, cap, "%s", why);
+        }
+    }
+    return worst;
 }
 
 static int is_posix_shell_name(const char *tok, size_t len)

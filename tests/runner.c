@@ -787,6 +787,7 @@ int test_secret_sent_to_another_host(void);
 int test_curl_login_credential_is_sensitive(void);
 /* test_cmd_classify_holes.c */
 int test_cmd_classify_holes_brace_substitution(void);
+int test_cmd_classify_holes_shell_grammar(void);
 
 /* test_cmd_classify_floors.c */
 int test_cmd_classify_read_keeps_the_floors(void);
@@ -7266,6 +7267,7 @@ int main(void) {
     failed += test_secret_sent_to_another_host();
     failed += test_curl_login_credential_is_sensitive();
     failed += test_cmd_classify_holes_brace_substitution();
+    failed += test_cmd_classify_holes_shell_grammar();
     failed += test_cmd_classify_read_keeps_the_floors();
     failed += test_cmd_classify_device_read_keeps_the_floors();
     failed += test_cmd_classify_pipe_and_kill_forms();
