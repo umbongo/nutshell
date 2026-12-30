@@ -4,6 +4,13 @@ Every change to `.claude/memory/` or `.claude/skills/` gets a dated entry
 here in the same commit. Newest first. Git history has the diffs; this file
 has the why.
 
+## 2026-12-30 — v1.3.58 released
+
+On the Windows box. Models: claude-opus-5-6.
+
+- **`memory/MEMORY.md`**: v1.3.58 is the latest release; v1.3.57 was never tagged. The maintainer does not
+  want a tab to reconnect by itself after a sleep.
+
 ## 2026-12-30 — the test gaps of PR #199
 
 On the Windows box. Models: claude-opus-5-6.

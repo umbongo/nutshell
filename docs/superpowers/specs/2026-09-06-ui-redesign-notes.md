@@ -13,7 +13,7 @@ from "Todo" below.
 
 The command level this file's history calls UNKNOWN or Unknown is called Sensitive since v1.3.57; its "`sensitive` bit" and "sensitive row" are the "Exposes secrets" marker, `CMD_MASK_SECRETS`.
 
-Branch: `main` — the redesign branch `ui-polish` was renamed to `main` on 2026-09-07 (the pre-redesign main was kept as branch `v1.0.76`). Now at v1.3.56 (2026-12-28). The last release is v1.3.56 (2026-12-29).
+Branch: `main` — the redesign branch `ui-polish` was renamed to `main` on 2026-09-07 (the pre-redesign main was kept as branch `v1.0.76`). Now at v1.3.58 (2026-12-30). The last release is v1.3.58 (2026-12-30).
 
 ## Decisions so far
 
