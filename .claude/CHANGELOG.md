@@ -4,6 +4,13 @@ Every change to `.claude/memory/` or `.claude/skills/` gets a dated entry
 here in the same commit. Newest first. Git history has the diffs; this file
 has the why.
 
+## 2026-12-30 — the test gaps of PR #199
+
+On the Windows box. Models: claude-opus-5-6.
+
+- **`memory/MEMORY.md`**: the new test counts (native, `wintest`, 111 harness gate cases) and the hosted
+  Windows job.
+
 ## 2026-12-29 — window.c split
 
 On the Windows box. Models: claude-opus-5-6.

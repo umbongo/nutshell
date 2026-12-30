@@ -250,10 +250,11 @@ baselines, how to rehearse an upgrade, the Open summary). Before that 2026-12-26
   2026-11).
 - Native suite baseline: 5,986 run, 0 failed, 3 skipped, in the hosted
   `Native tests` run on PR #195's head (real libssh2, 2026-12-28); 5,984 run,
-  4 skipped on the Windows box since PR #196, which added one. `wintest` on Windows: 413 run, 1 skipped
-  (2026-12-29); it was 374 run, 9 skipped under Wine after PR #160. The counts
+  4 skipped on the Windows box since PR #196, which added one. PR #199 (v1.3.58): 6,161 run, 4 skipped on
+  the box, and `wintest` 484 run, 13 skipped there, 5 on GitHub's Windows runner (`windows.yml`, not a
+  required check). `wintest` before: 413 run, 1 skipped (2026-12-29); it was 374 run, 9 skipped under Wine after PR #160. The counts
   fell in v1.3.56, whose web tools took their tests with them. Harness gate
-  tier: 101 cases; the last whole run is in `docs/test-log/harness.md` check 1.
+  tier: 111 cases; the last whole run is in `docs/test-log/harness.md` check 1.
   With the libssh2 stub on `automaton`, 5,790 (PR #160); earlier counts are in
   the retrospectives.
   The 3 hosted skips are the missing Mistral capture fixtures and stay until

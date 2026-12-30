@@ -349,21 +349,26 @@ Invoke-Case "local_resize_keeps_history" @{ debug_enabled = $true; debug_level_t
     $baseSend = @(Get-NutshellResizeSends -Session $s).Count
 
     # Five quick steps down, back to back (-SettleMs 0: no sleep between them).
+    # One size goes out per 100 ms, the first at once and the last when its turn
+    # comes: how many that makes depends on how long the steps took (55 to 135 ms
+    # on the maintainer's PC). 85 leaves room for the 16 ms tick of the app's clock.
     $prevW = $r0.ClientWidth
+    $burst = [Diagnostics.Stopwatch]::StartNew()
     for ($i = 1; $i -le 5; $i++) {
         $f = 0.9 - 0.08 * $i
         $r = Set-NutshellWindowSize -Session $s -Width ([int]($wa.Width * $f)) -Height ([int]($wa.Height * $f)) -SettleMs 0
         Assert-True ($r.ClientWidth -lt $prevW) "shrink step ${i} did not shrink the window: client $prevW -> $($r.ClientWidth)"
         $prevW = $r.ClientWidth
     }
+    $maxSends = 2 + [int][Math]::Floor($burst.ElapsedMilliseconds / 85)
     Start-Sleep -Milliseconds 1500
     $ev = @(Get-NutshellResizeEvents -Session $s)
     $shrink = @($ev | Select-Object -Skip $base)
     Assert-True (@($shrink | Where-Object { $_.Anchor -ne "top" }).Count -eq 0) "a local shell resize was not anchor=top"
     $sends = @(Get-NutshellResizeSends -Session $s)
     $shrinkSends = @($sends | Select-Object -Skip $baseSend)
-    Assert-True ($shrinkSends.Count -ge 1 -and $shrinkSends.Count -le 2) `
-        "the shrink burst sent $($shrinkSends.Count) sizes to the ConPTY, expected at most 2 (throttle)"
+    Assert-True ($shrinkSends.Count -ge 1 -and $shrinkSends.Count -le $maxSends) `
+        "the shrink burst sent $($shrinkSends.Count) sizes to the ConPTY, expected at most $maxSends (throttle)"
     Assert-True ($shrink.Count -eq $shrinkSends.Count) `
         "the terminal took $($shrink.Count) sizes in the shrink, the ConPTY $($shrinkSends.Count): they must change together"
     $last = $shrink[$shrink.Count - 1]; $lastSend = $shrinkSends[$shrinkSends.Count - 1]
@@ -378,12 +383,14 @@ Invoke-Case "local_resize_keeps_history" @{ debug_enabled = $true; debug_level_t
     # And five quick steps back up.
     $base = $ev.Count
     $baseSend = $sends.Count
+    $burst.Restart()
     for ($i = 4; $i -ge 0; $i--) {
         $f = 0.9 - 0.08 * $i
         $r = Set-NutshellWindowSize -Session $s -Width ([int]($wa.Width * $f)) -Height ([int]($wa.Height * $f)) -SettleMs 0
         Assert-True ($r.ClientWidth -gt $prevW) "grow step did not grow the window: client $prevW -> $($r.ClientWidth)"
         $prevW = $r.ClientWidth
     }
+    $maxSends = 2 + [int][Math]::Floor($burst.ElapsedMilliseconds / 85)
     Start-Sleep -Milliseconds 1500
     $grow = @(@(Get-NutshellResizeEvents -Session $s) | Select-Object -Skip $base)
     Assert-True (@($grow | Where-Object { $_.Anchor -ne "top" }).Count -eq 0) "a local shell grow was not anchor=top"
@@ -391,8 +398,8 @@ Invoke-Case "local_resize_keeps_history" @{ debug_enabled = $true; debug_level_t
         Assert-True ($e.Scroll -ge $e.ScrollBefore) "a grow lowered the scrollback depth: $($e.ScrollBefore) -> $($e.Scroll)"
     }
     $growSends = @(@(Get-NutshellResizeSends -Session $s) | Select-Object -Skip $baseSend)
-    Assert-True ($growSends.Count -ge 1 -and $growSends.Count -le 2) `
-        "the grow burst sent $($growSends.Count) sizes to the ConPTY, expected at most 2 (throttle)"
+    Assert-True ($growSends.Count -ge 1 -and $growSends.Count -le $maxSends) `
+        "the grow burst sent $($growSends.Count) sizes to the ConPTY, expected at most $maxSends (throttle)"
     Assert-True ($grow.Count -eq $growSends.Count) `
         "the terminal took $($grow.Count) sizes in the grow, the ConPTY $($growSends.Count): they must change together"
     $lastGrow = $grow[$grow.Count - 1]; $lastGrowSend = $growSends[$growSends.Count - 1]
