@@ -5,6 +5,7 @@
 #include <stdbool.h>
 #include <stddef.h>
 #include "mouse_report.h"
+#include "session_log.h"
 
 #define TERM_ATTR_BOLD      (1 << 0)
 #define TERM_ATTR_UNDERLINE (1 << 1)
@@ -15,6 +16,7 @@
 
 #define TERM_MAX_CSI_PARAMS 16
 #define TERM_TAB_COLS 2048
+#define TERM_CLOSED_LINE_MAX 320   /* a telnet line names the host (255) */
 
 typedef enum {
     TERM_STATE_NORMAL,
@@ -136,6 +138,11 @@ typedef struct {
 
     /* Window title (set by OSC 0/2) */
     char title[128];
+
+    /* The line term_end_connection() put on the alternate screen, kept so that
+     * the main screen gets it too when that screen is left. Empty = none. */
+    char closed_line[TERM_CLOSED_LINE_MAX];
+
     /* Bumped by every OSC 0/2 and by term_clear_title; the window compares it
      * to know when the caption needs rebuilding. */
     uint32_t title_seq;
@@ -250,6 +257,11 @@ typedef struct {
      * term.clear) carry it. */
     unsigned log_id;
 
+    /* The session log's state between two reads (src/core/session_log.h),
+     * kept here because there is one Terminal per session. The file is the
+     * owner's. Not touched by a terminal reset. */
+    SessionLog log;
+
     /* The resize mode; term_init() sets TERM_ANCHOR_BOTTOM. Read at each
      * resize, never moves content by itself. */
     TermAnchor anchor;
@@ -327,6 +339,24 @@ void term_reset_modes(Terminal *term);
 /* Return the escape-sequence parser to its ground state (an unfinished DCS,
  * OSC, CSI or UTF-8 sequence is dropped) before Nutshell writes its own text. */
 void term_reset_parser(Terminal *term);
+/* The connection is gone: say so with `line` (no line breaks in it), and leave
+ * what the user was looking at readable.
+ *  - Main screen: the modes go back to their defaults and the line is printed
+ *    below the last text, so a scroll region or a status line under the cursor
+ *    loses nothing.
+ *  - Alternate screen (vim, less): the screen stays up and only its bottom row
+ *    is replaced by the line. term_begin_connection() or term_reset_modes()
+ *    prints the line on the main screen when the alternate one is left. */
+void term_end_connection(Terminal *term, const char *line);
+/* The terminal is about to serve a new connection: nothing the last one's
+ * programs set may carry over. Leaves the alternate screen (its text goes, as
+ * when its program quits), then resets everything term_reset_modes() does and
+ * also the parser, tab stops, saved cursor, title and unsent replies. Keeps
+ * the main screen's text, the scrollback and the user's settings. The cursor
+ * ends below the last text, or, top-anchored (ConPTY paints from the top), at
+ * the top of an empty screen with the old one in the scrollback. Every
+ * reconnect calls this, whatever the transport. */
+void term_begin_connection(Terminal *term);
 /* Copies the pending replies to buf and empties them; returns their length.
  * Returns 0 when there are none, or when cap < reply_len (then they are kept). */
 size_t term_take_reply(Terminal *term, char *buf, size_t cap);

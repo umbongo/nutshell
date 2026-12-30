@@ -1,6 +1,8 @@
 #include "test_framework.h"
 #include "crypto_dpapi.h"
 #include "fake_dpapi.h"
+#include "test_watchdog.h"
+#include "test_watchdog_selftest.h"
 #include <stdio.h>
 #include <stdlib.h>
 
@@ -1434,6 +1436,50 @@ int test_auth_list_null_and_not_connected(void);
 int test_auth_kbdint_null_and_not_connected(void);
 int test_session_helpers_null_safe(void);
 int test_session_peer_closed(void);
+
+/* test_ssh_transport.c */
+int test_ssh_rx_nothing_yet_is_not_an_error(void);
+int test_ssh_rx_pieces_in_order(void);
+int test_ssh_rx_stderr_is_shown(void);
+int test_ssh_rx_end_is_reported(void);
+int test_ssh_rx_last_output_before_closing_line(void);
+int test_ssh_rx_end_waits_for_stderr(void);
+int test_ssh_rx_lost_connection_is_reported(void);
+int test_ssh_rx_output_before_the_loss(void);
+int test_ssh_rx_flood_is_shared_out(void);
+int test_ssh_tx_short_writes_keep_the_order(void);
+int test_ssh_tx_queued_reports_what_waits(void);
+int test_ssh_tx_full_queue_refuses(void);
+int test_ssh_tx_error_inside_a_paste(void);
+int test_ssh_tx_dead_channel_stays_dead(void);
+int test_ssh_tx_link_dies_under_a_command(void);
+int test_ssh_tx_poll_meets_the_dead_channel(void);
+int test_ssh_pty_request_is_what_the_window_has(void);
+int test_ssh_pty_refused_leaves_the_size_unsent(void);
+int test_ssh_resize_refused_is_sent_again(void);
+int test_ssh_resize_failed_is_still_owed(void);
+int test_ssh_resize_last_one_wins(void);
+int test_ssh_resize_goes_before_new_input(void);
+int test_ssh_open_failures_leave_nothing(void);
+int test_ssh_close_in_every_state(void);
+int test_ssh_close_wipes_unsent_input(void);
+int test_ssh_io_closes_the_session_it_was_given(void);
+
+/* test_ssh_signin.c */
+int test_ssh_connect_sets_the_session_up(void);
+int test_ssh_connect_handshake_fails(void);
+int test_ssh_connect_refuses_a_bad_port(void);
+int test_ssh_recv_callback_contract(void);
+int test_ssh_peer_closed_over_loopback(void);
+int test_ssh_reset_is_not_nothing_yet(void);
+int test_ssh_session_settings_reach_libssh2(void);
+int test_ssh_password_wrong_then_right(void);
+int test_ssh_no_method_in_common(void);
+int test_ssh_key_passphrase_wrong_then_right(void);
+int test_ssh_kept_passphrase_is_wiped(void);
+int test_ssh_kbdint_rounds(void);
+int test_ssh_kbdint_cancel_ends_the_connection(void);
+int test_ssh_close_live_tab_releases_the_session(void);
 #endif
 
 /* test_shell_prompt.c */
@@ -1615,6 +1661,38 @@ int test_dispatch_line_clear_local_readline_shell_windows_prompt_overrides_to_no
 int test_dispatch_line_clear_local_none_shell_windows_prompt_stays_none(void);
 int test_dispatch_line_clear_windows_prompt_false_is_unchanged(void);
 int test_dispatch_line_clear_telnet_is_readline(void);
+
+/* test_cmd_dispatch.c */
+int test_dispatch_sends_one_command_at_each_prompt(void);
+int test_dispatch_old_prompt_is_not_the_next_one(void);
+int test_dispatch_waits_for_quiet(void);
+int test_dispatch_never_answers_a_question(void);
+int test_dispatch_waits_while_text_follows_the_cursor(void);
+int test_dispatch_never_types_into_a_pager(void);
+int test_dispatch_full_screen_setting_needs_a_prompt_there(void);
+int test_dispatch_waits_at_a_continuation_prompt(void);
+int test_dispatch_stop_drops_only_an_unfinished_line(void);
+int test_dispatch_never_adds_to_a_line_being_typed(void);
+int test_dispatch_each_unclear_line_has_its_own_wait(void);
+int test_dispatch_waits_for_a_key_just_pressed(void);
+int test_dispatch_prefix_follows_the_live_prompt(void);
+int test_dispatch_stopped_at_any_step_types_nothing_more(void);
+int test_dispatch_session_ended_ends_the_batch(void);
+int test_dispatch_reconnect_between_ticks_ends_the_batch(void);
+int test_dispatch_reconnect_does_not_finish_a_command(void);
+int test_dispatch_sends_only_to_the_connection_of_the_approval(void);
+int test_session_io_numbers_are_new_and_never_zero(void);
+int test_cmd_batch_lapsed(void);
+int test_approval_is_for_the_queues_connection(void);
+int test_dispatch_missing_batch_stops_the_run(void);
+int test_dispatch_start_refusals(void);
+int test_dispatch_starts_a_card_only_when_it_is_decided(void);
+int test_dispatch_sends_only_what_is_approved(void);
+int test_dispatch_one_command_is_one_line(void);
+int test_dispatch_refused_write_sends_no_enter(void);
+int test_dispatch_dead_link_is_no_refusal(void);
+int test_dispatch_refused_command_reads_not_run(void);
+int test_dispatch_clock_wraps(void);
 int test_dispatch_keystroke_too_recent_zero_elapsed(void);
 int test_dispatch_keystroke_too_recent_just_under_guard(void);
 int test_dispatch_keystroke_too_recent_at_guard_is_not_recent(void);
@@ -1866,6 +1944,24 @@ int test_paint_poll_critical_bypasses_cooldown(void);
 int test_paint_poll_cooldown_boundary_scales_with_cooldown(void);
 int test_paint_force_rows(void);
 
+/* test_reconnect_platform.c */
+int test_reconnect_own_profile_is_matched_by_name_too(void);
+int test_reconnect_named_platform_is_set_and_locked(void);
+int test_reconnect_auto_releases_a_lock(void);
+int test_reconnect_auto_keeps_a_detected_platform(void);
+
+/* test_session_log.c */
+int test_session_log_split_at_every_byte(void);
+int test_session_log_random_chunks(void);
+int test_ansi_strip_intermediate_escapes(void);
+int test_ansi_strip_string_sequences(void);
+int test_session_log_write_failure_is_reported_once(void);
+int test_session_log_restart_starts_clean(void);
+int test_session_log_aside_leaves_the_stream_alone(void);
+int test_session_log_notice_due_once_per_log(void);
+int test_session_log_notice_waits_its_turn(void);
+int test_ansi_strip_feed_unterminated_sequence_is_bounded(void);
+int test_ansi_strip_feed_long_sequence_within_bound(void);
 /* test_log_open_error.c */
 int test_log_open_error_names_path_and_reason(void);
 int test_log_open_error_no_errno_and_no_path(void);
@@ -1893,6 +1989,20 @@ int test_tabmgr_add_reused_slot_is_clean(void);
 int test_input_stall_tick_wraps(void);
 int test_input_stall_keepalive_per_state(void);
 int test_input_stall_null_safe(void);
+int test_link_watch_no_gap(void);
+int test_link_watch_sleep_answered_stays_open(void);
+int test_link_watch_sleep_dead_link_reported(void);
+int test_link_watch_blocked_ui_thread(void);
+int test_link_watch_repeated_short_gaps(void);
+int test_link_watch_repeated_sleeps(void);
+int test_link_watch_tick_wraps(void);
+int test_link_watch_clock_set_back(void);
+int test_link_watch_clock_set_back_and_sleep(void);
+int test_link_watch_clock_set_back_after_typing(void);
+int test_link_watch_keepalive_call(void);
+int test_input_stall_held_neither_warns_nor_closes(void);
+int test_link_watch_several_sessions(void);
+int test_link_watch_limits(void);
 int test_tabmgr_unanswered_flag_and_status(void);
 int test_tabmgr_warning_for_either_cause(void);
 int test_tooltip_append_unanswered_wording(void);
@@ -2857,6 +2967,16 @@ int test_file_replace_gives_up_on_a_file_held_for_good(void);
 int test_file_replace_does_not_wait_for_a_read_only_file(void);
 int test_config_save_waits_for_a_held_config(void);
 
+/* test_config_save_faults.c */
+int test_config_save_disk_full_while_writing(void);
+int test_config_save_disk_full_on_close(void);
+int test_config_save_first_save_fails_leaves_nothing(void);
+int test_config_save_reaches_the_disk_before_the_rename(void);
+int test_config_save_folder_missing(void);
+int test_config_save_temporary_name_taken(void);
+int test_config_save_rename_refused(void);
+int test_config_load_backup_refused_keeps_the_file(void);
+
 /* test_glyph_lack.c */
 int test_glyph_lack_unknown_until_set(void);
 int test_glyph_lack_has_lacks_and_neighbours(void);
@@ -3445,6 +3565,7 @@ int test_cmd_batch_finished_rule(void);
 int test_cmd_run_batches_unkey(void);
 int test_cmd_batch_settled_flag_lifecycle(void);
 int test_cmd_batch_next_runnable_none(void);
+int test_cmd_batch_undecided_card_is_not_runnable(void);
 int test_cmd_batch_add_user_acted_zero(void);
 
 /* test_ai_session_discard.c */
@@ -3821,6 +3942,15 @@ int test_term_wheel_screen_startup_send_arrows_setting(void);
 int test_term_wheel_1007_overrides_setting(void);
 int test_term_wheel_setting_survives_reset(void);
 int test_term_reset_modes_keeps_screen(void);
+int test_reconnect_resets_every_mode(void);
+int test_reconnect_after_vim_scrolls_again(void);
+int test_disconnect_keeps_full_screen_program_on_view(void);
+int test_disconnect_long_line_does_not_scroll_program(void);
+int test_disconnect_region_on_main_screen_loses_nothing(void);
+int test_reconnect_plain_shell_layout_unchanged(void);
+int test_reconnect_unsupported_modes_leave_no_trace(void);
+int test_reconnect_keeps_user_settings(void);
+int test_reset_modes_on_dead_tab_keeps_closed_line(void);
 int test_blank_alt_screen_no_reverse(void);
 int test_blank_ed_el_no_reverse(void);
 int test_blank_keeps_bg_drops_flags(void);
@@ -4059,6 +4189,7 @@ int test_runcmd_path_plan_table(void);
 int test_runcmd_cause_captures_table(void);
 int test_runcmd_finish_relaunches_conditions(void);
 int test_runcmd_results_unsent_command(void);
+int test_runcmd_results_refused_command(void);
 int test_runcmd_cause_starts_next_table(void);
 int test_runcmd_fit_to_notes(void);
 int test_runcmd_fit_multibyte(void);
@@ -4089,6 +4220,8 @@ int test_body_runcmd_note_only(void);
 int test_tool_stream_index_bounded(void);
 int test_tool_stream_anthropic_blocks_bounded(void);
 int test_ai_stream_chunk_error_object_message(void);
+int test_ai_http_error_text_reads_the_message(void);
+int test_ai_http_error_text_keeps_and_cleans_the_rest(void);
 int test_ai_stream_chunk_error_string_form(void);
 int test_ai_stream_chunk_error_not_an_error(void);
 int test_ai_stream_chunk_error_anthropic(void);
@@ -4283,6 +4416,11 @@ int test_chat_approval_add_tool_pending_even_with_auto(void);
 int test_chat_approval_add_tool_refuses(void);
 int test_chat_approval_add_tool_detail_ellipsis(void);
 int test_chat_approval_policy_walks_skip_tool(void);
+int test_approval_mixed_card_waits_as_a_whole(void);
+int test_approval_held_command_makes_the_card_wait(void);
+int test_approval_decided_card_does_not_wait(void);
+int test_approval_mixed_card_leaves_the_other_states(void);
+int test_approval_deny_unsent(void);
 int test_cmd_batch_skips_tool_batches(void);
 int test_cmd_batch_full(void);
 int test_cmd_batch_release_frees_runcmd(void);
@@ -5315,6 +5453,8 @@ int test_notice_msg_session_not_found_formats_name(void);
 int test_notice_msg_text_args(void);
 int test_notice_msg_log_start_failed(void);
 int test_notice_msg_paste_stopped(void);
+int test_notice_log_write_failed_one(void);
+int test_notice_log_write_failed_several(void);
 int test_notice_msg_title_args(void);
 int test_notice_msg_long_arg_truncates(void);
 int test_notice_msg_bad_id(void);
@@ -6413,7 +6553,9 @@ int test_ais_undo_gate_and_status_texts(void);
 int test_ai_stream_copy_tools_settings(void);
 int test_ai_stream_settings_done_clear(void);
 
-int main(void) {
+int main(int argc, char **argv) {
+    if (argc > 1 && strcmp(argv[1], "--watchdog-selftest") == 0)
+        return tf_watchdog_selftest_main();
     setvbuf(stdout, NULL, _IONBF, 0); /* unbuffered so a crash shows the last [RUN ] line */
     int failed = 0;
 
@@ -6780,6 +6922,15 @@ int main(void) {
     failed += test_term_wheel_1007_overrides_setting();
     failed += test_term_wheel_setting_survives_reset();
     failed += test_term_reset_modes_keeps_screen();
+    failed += test_reconnect_resets_every_mode();
+    failed += test_reconnect_after_vim_scrolls_again();
+    failed += test_disconnect_keeps_full_screen_program_on_view();
+    failed += test_disconnect_long_line_does_not_scroll_program();
+    failed += test_disconnect_region_on_main_screen_loses_nothing();
+    failed += test_reconnect_plain_shell_layout_unchanged();
+    failed += test_reconnect_unsupported_modes_leave_no_trace();
+    failed += test_reconnect_keeps_user_settings();
+    failed += test_reset_modes_on_dead_tab_keeps_closed_line();
     failed += test_blank_alt_screen_no_reverse();
     failed += test_blank_ed_el_no_reverse();
     failed += test_blank_keeps_bg_drops_flags();
@@ -7730,6 +7881,46 @@ int main(void) {
     failed += test_auth_kbdint_null_and_not_connected();
     failed += test_session_helpers_null_safe();
     failed += test_session_peer_closed();
+    failed += test_ssh_rx_nothing_yet_is_not_an_error();
+    failed += test_ssh_rx_pieces_in_order();
+    failed += test_ssh_rx_stderr_is_shown();
+    failed += test_ssh_rx_end_is_reported();
+    failed += test_ssh_rx_last_output_before_closing_line();
+    failed += test_ssh_rx_end_waits_for_stderr();
+    failed += test_ssh_rx_lost_connection_is_reported();
+    failed += test_ssh_rx_output_before_the_loss();
+    failed += test_ssh_rx_flood_is_shared_out();
+    failed += test_ssh_tx_short_writes_keep_the_order();
+    failed += test_ssh_tx_queued_reports_what_waits();
+    failed += test_ssh_tx_full_queue_refuses();
+    failed += test_ssh_tx_error_inside_a_paste();
+    failed += test_ssh_tx_dead_channel_stays_dead();
+    failed += test_ssh_tx_link_dies_under_a_command();
+    failed += test_ssh_tx_poll_meets_the_dead_channel();
+    failed += test_ssh_pty_request_is_what_the_window_has();
+    failed += test_ssh_pty_refused_leaves_the_size_unsent();
+    failed += test_ssh_resize_refused_is_sent_again();
+    failed += test_ssh_resize_failed_is_still_owed();
+    failed += test_ssh_resize_last_one_wins();
+    failed += test_ssh_resize_goes_before_new_input();
+    failed += test_ssh_open_failures_leave_nothing();
+    failed += test_ssh_close_in_every_state();
+    failed += test_ssh_close_wipes_unsent_input();
+    failed += test_ssh_io_closes_the_session_it_was_given();
+    failed += test_ssh_connect_sets_the_session_up();
+    failed += test_ssh_connect_handshake_fails();
+    failed += test_ssh_connect_refuses_a_bad_port();
+    failed += test_ssh_recv_callback_contract();
+    failed += test_ssh_peer_closed_over_loopback();
+    failed += test_ssh_reset_is_not_nothing_yet();
+    failed += test_ssh_session_settings_reach_libssh2();
+    failed += test_ssh_password_wrong_then_right();
+    failed += test_ssh_no_method_in_common();
+    failed += test_ssh_key_passphrase_wrong_then_right();
+    failed += test_ssh_kept_passphrase_is_wiped();
+    failed += test_ssh_kbdint_rounds();
+    failed += test_ssh_kbdint_cancel_ends_the_connection();
+    failed += test_ssh_close_live_tab_releases_the_session();
 #endif
 
     printf("\n--- Shell Prompt Detection ---\n");
@@ -7903,6 +8094,36 @@ int main(void) {
     failed += test_dispatch_line_clear_local_none_shell_windows_prompt_stays_none();
     failed += test_dispatch_line_clear_windows_prompt_false_is_unchanged();
     failed += test_dispatch_line_clear_telnet_is_readline();
+    failed += test_dispatch_sends_one_command_at_each_prompt();
+    failed += test_dispatch_old_prompt_is_not_the_next_one();
+    failed += test_dispatch_waits_for_quiet();
+    failed += test_dispatch_never_answers_a_question();
+    failed += test_dispatch_waits_while_text_follows_the_cursor();
+    failed += test_dispatch_never_types_into_a_pager();
+    failed += test_dispatch_full_screen_setting_needs_a_prompt_there();
+    failed += test_dispatch_waits_at_a_continuation_prompt();
+    failed += test_dispatch_stop_drops_only_an_unfinished_line();
+    failed += test_dispatch_never_adds_to_a_line_being_typed();
+    failed += test_dispatch_each_unclear_line_has_its_own_wait();
+    failed += test_dispatch_waits_for_a_key_just_pressed();
+    failed += test_dispatch_prefix_follows_the_live_prompt();
+    failed += test_dispatch_stopped_at_any_step_types_nothing_more();
+    failed += test_dispatch_session_ended_ends_the_batch();
+    failed += test_dispatch_reconnect_between_ticks_ends_the_batch();
+    failed += test_dispatch_reconnect_does_not_finish_a_command();
+    failed += test_dispatch_sends_only_to_the_connection_of_the_approval();
+    failed += test_session_io_numbers_are_new_and_never_zero();
+    failed += test_cmd_batch_lapsed();
+    failed += test_approval_is_for_the_queues_connection();
+    failed += test_dispatch_missing_batch_stops_the_run();
+    failed += test_dispatch_start_refusals();
+    failed += test_dispatch_starts_a_card_only_when_it_is_decided();
+    failed += test_dispatch_sends_only_what_is_approved();
+    failed += test_dispatch_one_command_is_one_line();
+    failed += test_dispatch_refused_write_sends_no_enter();
+    failed += test_dispatch_dead_link_is_no_refusal();
+    failed += test_dispatch_refused_command_reads_not_run();
+    failed += test_dispatch_clock_wraps();
     failed += test_dispatch_keystroke_too_recent_zero_elapsed();
     failed += test_dispatch_keystroke_too_recent_just_under_guard();
     failed += test_dispatch_keystroke_too_recent_at_guard_is_not_recent();
@@ -8722,6 +8943,14 @@ int main(void) {
     failed += test_file_replace_gives_up_on_a_file_held_for_good();
     failed += test_file_replace_does_not_wait_for_a_read_only_file();
     failed += test_config_save_waits_for_a_held_config();
+    failed += test_config_save_disk_full_while_writing();
+    failed += test_config_save_disk_full_on_close();
+    failed += test_config_save_first_save_fails_leaves_nothing();
+    failed += test_config_save_reaches_the_disk_before_the_rename();
+    failed += test_config_save_folder_missing();
+    failed += test_config_save_temporary_name_taken();
+    failed += test_config_save_rename_refused();
+    failed += test_config_load_backup_refused_keeps_the_file();
     failed += test_glyph_lack_unknown_until_set();
     failed += test_glyph_lack_has_lacks_and_neighbours();
     failed += test_glyph_lack_reset_and_range();
@@ -8780,6 +9009,21 @@ int main(void) {
     failed += test_paint_force_rows();
 
     printf("\n--- Log open error ---\n");
+    failed += test_reconnect_own_profile_is_matched_by_name_too();
+    failed += test_reconnect_named_platform_is_set_and_locked();
+    failed += test_reconnect_auto_releases_a_lock();
+    failed += test_reconnect_auto_keeps_a_detected_platform();
+    failed += test_session_log_split_at_every_byte();
+    failed += test_session_log_random_chunks();
+    failed += test_ansi_strip_intermediate_escapes();
+    failed += test_ansi_strip_string_sequences();
+    failed += test_session_log_write_failure_is_reported_once();
+    failed += test_session_log_restart_starts_clean();
+    failed += test_session_log_aside_leaves_the_stream_alone();
+    failed += test_session_log_notice_due_once_per_log();
+    failed += test_session_log_notice_waits_its_turn();
+    failed += test_ansi_strip_feed_unterminated_sequence_is_bounded();
+    failed += test_ansi_strip_feed_long_sequence_within_bound();
     failed += test_log_open_error_names_path_and_reason();
     failed += test_log_open_error_no_errno_and_no_path();
     failed += test_log_open_error_truncates_safely();
@@ -8819,6 +9063,20 @@ int main(void) {
     failed += test_input_stall_tick_wraps();
     failed += test_input_stall_keepalive_per_state();
     failed += test_input_stall_null_safe();
+    failed += test_link_watch_no_gap();
+    failed += test_link_watch_sleep_answered_stays_open();
+    failed += test_link_watch_sleep_dead_link_reported();
+    failed += test_link_watch_blocked_ui_thread();
+    failed += test_link_watch_repeated_short_gaps();
+    failed += test_link_watch_repeated_sleeps();
+    failed += test_link_watch_tick_wraps();
+    failed += test_link_watch_clock_set_back();
+    failed += test_link_watch_clock_set_back_and_sleep();
+    failed += test_link_watch_clock_set_back_after_typing();
+    failed += test_link_watch_keepalive_call();
+    failed += test_input_stall_held_neither_warns_nor_closes();
+    failed += test_link_watch_several_sessions();
+    failed += test_link_watch_limits();
     failed += test_tabmgr_unanswered_flag_and_status();
     failed += test_tabmgr_warning_for_either_cause();
     failed += test_tooltip_append_unanswered_wording();
@@ -9628,6 +9886,7 @@ int main(void) {
     failed += test_cmd_run_batches_unkey();
     failed += test_cmd_batch_settled_flag_lifecycle();
     failed += test_cmd_batch_next_runnable_none();
+    failed += test_cmd_batch_undecided_card_is_not_runnable();
     failed += test_cmd_batch_add_user_acted_zero();
 
     printf("\n--- AI auto rounds ---\n");
@@ -10175,6 +10434,7 @@ int main(void) {
     failed += test_runcmd_cause_captures_table();
     failed += test_runcmd_finish_relaunches_conditions();
     failed += test_runcmd_results_unsent_command();
+    failed += test_runcmd_results_refused_command();
     failed += test_runcmd_cause_starts_next_table();
     failed += test_runcmd_fit_to_notes();
     failed += test_runcmd_fit_multibyte();
@@ -10206,6 +10466,8 @@ int main(void) {
     failed += test_tool_stream_index_reuse_overflows();
     failed += test_tool_stream_anthropic_blocks_bounded();
     failed += test_ai_stream_chunk_error_object_message();
+    failed += test_ai_http_error_text_reads_the_message();
+    failed += test_ai_http_error_text_keeps_and_cleans_the_rest();
     failed += test_ai_stream_chunk_error_string_form();
     failed += test_ai_stream_chunk_error_not_an_error();
     failed += test_ai_stream_chunk_error_anthropic();
@@ -10382,6 +10644,11 @@ int main(void) {
     failed += test_chat_approval_add_tool_refuses();
     failed += test_chat_approval_add_tool_detail_ellipsis();
     failed += test_chat_approval_policy_walks_skip_tool();
+    failed += test_approval_mixed_card_waits_as_a_whole();
+    failed += test_approval_held_command_makes_the_card_wait();
+    failed += test_approval_decided_card_does_not_wait();
+    failed += test_approval_mixed_card_leaves_the_other_states();
+    failed += test_approval_deny_unsent();
     failed += test_cmd_batch_skips_tool_batches();
     failed += test_cmd_batch_full();
     failed += test_cmd_batch_release_frees_runcmd();
@@ -11174,6 +11441,7 @@ int main(void) {
     failed += test_win_only_list_every_win_file_is_listed();
     failed += test_win_only_no_desktop_wide_window_search();
     failed += test_win_test_srcs_cover_ui_includes();
+    failed += test_watchdog_ends_a_hung_test_and_names_it();
     failed += test_shortcuts_every_row_has_section_chord_action();
     failed += test_shortcuts_sections_contiguous_and_in_fixed_order();
     failed += test_shortcuts_no_chord_and_condition_repeat_within_a_section();
@@ -12530,6 +12798,8 @@ int main(void) {
         failed += test_notice_msg_text_args();
         failed += test_notice_msg_log_start_failed();
         failed += test_notice_msg_paste_stopped();
+        failed += test_notice_log_write_failed_one();
+        failed += test_notice_log_write_failed_several();
         failed += test_notice_msg_title_args();
         failed += test_notice_msg_long_arg_truncates();
         failed += test_notice_msg_bad_id();
@@ -12846,6 +13116,9 @@ int main(void) {
     failed += test_config_tts_key_limits();
     failed += test_config_load_wipes_file_text();
 
-    printf("\nTests Run: %d, Failed: %d, Skipped: %d\n", _tf_run, _tf_failed, _tf_skipped);
+    printf("\n");
+    tf_watch_print_slowest(stdout);
+    tf_watch_stop();
+    printf("Tests Run: %d, Failed: %d, Skipped: %d\n", _tf_run, _tf_failed, _tf_skipped);
     return failed > 0;
 }

@@ -119,13 +119,15 @@ typedef struct {
     int      prompt_long;            /* the start row's text did not fit: not recorded */
 } RunCmdCapture;
 
-/* Why the dispatcher never wrote a SLOT call's command although its entry went
- * on through EXECUTING and COMPLETED: set by the UI where the write is refused.
- * NONE: it was written. */
+/* Why the dispatcher never wrote a SLOT call's command, whatever its entry says
+ * (APPROVED again, EXECUTING or COMPLETED): set by the UI where the write is
+ * refused. NONE: it was written, or its turn never came. */
 typedef enum {
     RUNCMD_UNSENT_NONE,
     RUNCMD_UNSENT_NO_SESSION,   /* no transport to write to: "not run (session ended)" */
-    RUNCMD_UNSENT_UNSAFE        /* a control or bidirectional character: refused, is_error 1 */
+    RUNCMD_UNSENT_UNSAFE,       /* a control or bidirectional character: refused, is_error 1 */
+    RUNCMD_UNSENT_REFUSED       /* the transport is there and did not take it:
+                                 * "not run (the session did not accept the command)" */
 } RunCmdUnsent;
 
 typedef struct {
@@ -244,12 +246,13 @@ typedef enum {
     RUNCMD_CAUSE_TAB_SWITCH, RUNCMD_CAUSE_SESSION_ENDED, RUNCMD_CAUSE_TYPED,
     RUNCMD_CAUSE_NEW_CHAT, RUNCMD_CAUSE_SESSION_CLOSED, RUNCMD_CAUSE_PANEL_CLOSED,
     RUNCMD_CAUSE_EVICTED,
+    RUNCMD_CAUSE_NOT_SENT,      /* a command of it could not be sent in a live session */
     /* whole-reply answers, built with q == NULL */
     RUNCMD_CAUSE_NO_SLOT, RUNCMD_CAUSE_SESSION_GONE, RUNCMD_CAUSE_SET_FULL
 } RunCmdCause;
 
 /* 1 when the batch's removal continues the conversation with a request:
- * SETTLED (the tick's end), TIMEOUT, RETRY. 0 for every other cause: DECIDED
+ * SETTLED (the tick's end), TIMEOUT, NOT_SENT, RETRY. 0 for every other cause: DECIDED
  * (a Deny or Deny all that left nothing runnable), NO_SLOT, STOP, the tab
  * switch, session and panel causes, TYPED (the typed message continues), NEW_CHAT
  * and EVICTED (spec decision 8's table and the governing principle: no
@@ -267,7 +270,7 @@ int runcmd_cause_captures(RunCmdCause c);
 
 /* 1 when a finish that starts no request of its own may start the next
  * approved batch (ai_chat_maybe_start_next_batch): the panel and the session
- * stay in place: SETTLED, DECIDED, TIMEOUT, STOP. 0 for the teardown causes
+ * stay in place: SETTLED, DECIDED, TIMEOUT, NOT_SENT, STOP. 0 for the teardown causes
  * (TAB_SWITCH, SESSION_ENDED, NEW_CHAT, SESSION_CLOSED, PANEL_CLOSED: the
  * session is being left or freed), for TYPED and RETRY (a request follows) and
  * for the whole-reply causes (no batch). */
@@ -303,6 +306,7 @@ typedef enum {
     RUNCMD_PATH_TICK_END,         /* the tick's settle branch: every entry done */
     RUNCMD_PATH_DECIDED,          /* Run, Deny or Deny all that left nothing runnable */
     RUNCMD_PATH_TIMEOUT,          /* the ambiguous-prompt timeout */
+    RUNCMD_PATH_NOT_SENT,         /* the write of a command was refused in a live session */
     RUNCMD_PATH_STOP,             /* Send while dispatching */
     RUNCMD_PATH_SESSION_ENDED,    /* the tick finds the session ended */
     RUNCMD_PATH_TAB_SWITCH,       /* do_session_switch */

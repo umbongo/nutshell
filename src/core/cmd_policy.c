@@ -253,7 +253,8 @@ int cmd_policy_auto_tip(int on, int allowed, char *buf, size_t cap)
     if (on)
         snprintf(buf, cap,
                  "Auto-approve: on. Commands up to %s%s run without asking; "
-                 "anything above is blocked. Keep this tab shown: commands "
+                 "anything above is blocked, and commands proposed with it "
+                 "wait for your approval. Keep this tab shown: commands "
                  "proposed while it is hidden wait for your approval. "
                  "Click to turn off.", lvl, secrets);
     else

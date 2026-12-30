@@ -22,6 +22,9 @@ struct HttpLoop {
     volatile LONG64  endless_sent;   /* bytes an endless mode wrote */
     CRITICAL_SECTION lock;
     char             head[4096];
+    char             location[256];   /* the redirect modes' Location, "" for /elsewhere here */
+    const char      *err_body;        /* HLS_ERRBODY */
+    size_t           err_piece;
     unsigned char   *body;       /* the last request body */
     size_t           body_len;
 };
@@ -241,6 +244,28 @@ static int read_request(HttpLoop *h, SOCKET c)
     return 0;
 }
 
+/* The HLS_CHAT modes: a chunked text/event-stream, one event to a chunk. */
+static void send_chat(HttpLoop *h, SOCKET s)
+{
+    static const char *const events[3] = { HL_CHAT_A, HL_CHAT_B, HL_CHAT_DONE };
+    const int slow = h->mode == HLS_CHAT_SLOW;
+    for (int i = 0; slow && i < 30 && !h->stop; i++) Sleep(50);
+    if (send_head(s, "200 OK", "text/event-stream", "Cache-Control: no-cache\r\n", -1) != 0) return;
+    for (int i = 0; i < 3; i++) {
+        if (send_chunk(s, events[i], strlen(events[i])) != 0) return;
+        if (h->mode == HLS_CHAT_CUT) {
+            (void)send_chunk(s, events[1], strlen(events[1]) / 2);
+            return;                             /* no final chunk */
+        }
+        if (h->mode == HLS_CHAT_STALL) {
+            while (!h->stop) Sleep(20);
+            return;
+        }
+        for (int k = 0; k < (slow ? 12 : 1) && !h->stop; k++) Sleep(slow ? 50 : 30);
+    }
+    send_all(s, "0\r\n\r\n", 5);
+}
+
 static void answer(HttpLoop *h, SOCKET c)
 {
     size_t n = 0;
@@ -323,16 +348,35 @@ static void answer(HttpLoop *h, SOCKET c)
     case HLS_404: send_status_body(c, "404 Not Found", "{\"error\":\"no such model\"}"); break;
     case HLS_422: send_status_body(c, "422 Unprocessable Entity", "{\"error\":\"unknown field\"}"); break;
     case HLS_429: send_status_body(c, "429 Too Many Requests", "{\"error\":\"slow down\"}"); break;
-    case HLS_302: {
-        char loc[96];
-        snprintf(loc, sizeof(loc), "Location: http://127.0.0.1:%d/elsewhere\r\n", h->port);
-        send_head(c, "302 Found", "text/plain", loc, 0);
+    case HLS_302:
+    case HLS_307:
+    case HLS_308: {
+        char loc[300];
+        if (h->location[0])
+            snprintf(loc, sizeof(loc), "Location: %s\r\n", h->location);
+        else
+            snprintf(loc, sizeof(loc), "Location: http://127.0.0.1:%d/elsewhere\r\n", h->port);
+        send_head(c, h->mode == HLS_302 ? "302 Found"
+                     : h->mode == HLS_307 ? "307 Temporary Redirect" : "308 Permanent Redirect",
+                  "text/plain", loc, 0);
         break;
     }
-    case HLS_307: {
-        char loc[96];
-        snprintf(loc, sizeof(loc), "Location: http://127.0.0.1:%d/elsewhere\r\n", h->port);
-        send_head(c, "307 Temporary Redirect", "text/plain", loc, 0);
+    case HLS_CHAT:
+    case HLS_CHAT_CUT:
+    case HLS_CHAT_STALL:
+    case HLS_CHAT_SLOW:
+        send_chat(h, c);
+        break;
+    case HLS_ERRBODY: {
+        const size_t len = h->err_body ? strlen(h->err_body) : 0;
+        const size_t piece = h->err_piece ? h->err_piece : len;
+        if (send_head(c, "400 Bad Request", "application/json", "", -1) != 0) break;
+        for (size_t off = 0; off < len; off += piece) {
+            const size_t k = len - off < piece ? len - off : piece;
+            if (send_chunk(c, h->err_body + off, k) != 0) return;
+            Sleep(3);                           /* a separate segment, a separate read */
+        }
+        send_all(c, "0\r\n\r\n", 5);
         break;
     }
     case HLS_HANG:
@@ -359,6 +403,11 @@ static DWORD WINAPI loop_thread(LPVOID p)
 
 HttpLoop *hl_start(int mode, const HlAudio *a)
 {
+    return hl_start_on(mode, a, "127.0.0.1");
+}
+
+HttpLoop *hl_start_on(int mode, const HlAudio *a, const char *ip)
+{
     WSADATA wd;
     if (WSAStartup(MAKEWORD(2, 2), &wd) != 0) return NULL;
     HttpLoop *h = (HttpLoop *)calloc(1, sizeof(*h));
@@ -374,7 +423,7 @@ HttpLoop *hl_start(int mode, const HlAudio *a)
     struct sockaddr_in sa;
     memset(&sa, 0, sizeof(sa));
     sa.sin_family = AF_INET;
-    sa.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
+    sa.sin_addr.s_addr = inet_addr(ip);
     int salen = (int)sizeof(sa);
     if (h->ls == INVALID_SOCKET || bind(h->ls, (struct sockaddr *)&sa, sizeof(sa)) != 0 ||
         listen(h->ls, 4) != 0 || getsockname(h->ls, (struct sockaddr *)&sa, &salen) != 0) {
@@ -397,6 +446,18 @@ HttpLoop *hl_start(int mode, const HlAudio *a)
 }
 
 int hl_port(HttpLoop *h) { return h ? h->port : 0; }
+
+void hl_set_body(HttpLoop *h, const char *body, size_t piece)
+{
+    if (!h) return;
+    h->err_body = body;
+    h->err_piece = piece;
+}
+
+void hl_set_location(HttpLoop *h, const char *url)
+{
+    if (h) snprintf(h->location, sizeof(h->location), "%s", url);
+}
 
 void hl_stop(HttpLoop *h)
 {

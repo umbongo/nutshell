@@ -39,7 +39,7 @@ static AiChatData *panel_data(HWND panel)
 
 static int busy_of(const AiChatData *d)
 {
-    if (ACTIVE_BUSY(d) || d->dispatch_active) return 1;
+    if (ACTIVE_BUSY(d) || d->dispatch.active) return 1;
     if (d->active_state) {
         const CmdBatchSet *bs = &d->active_state->batches;
         for (int i = 0; i < bs->count; i++)
@@ -487,7 +487,7 @@ void ai_chat_voice_cancel_work(HWND panel)
 {
     AiChatData *d = panel_data(panel);
     if (!d) return;
-    if (d->dispatch_active || ACTIVE_BUSY(d)) ai_chat_stop_work(d);
+    if (d->dispatch.active || ACTIVE_BUSY(d)) ai_chat_stop_work(d);
 }
 
 void ai_chat_voice_send_caption(HWND panel, int stop)

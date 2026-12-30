@@ -33,7 +33,7 @@ int test_voice_lock_register_balances(void)
     const int ok = voice_lock_register(w);
     if (!ok) {
         /* Wine may refuse the registration: a defined outcome, not a failure. */
-        printf("  SKIP: WTSRegisterSessionNotification refused; count check skipped\n");
+        TEST_SKIP_PART("WTSRegisterSessionNotification refused; count check skipped");
         ASSERT_EQ(voice_ledger_count(VRES_SESSION_LOCK), 0);
         ASSERT_EQ(voice_lock_registered(), 0);
     } else {
@@ -67,7 +67,7 @@ int test_voice_lock_owners_share_registration(void)
     ai_gate_set_enabled(1);
     voice_gate_set_enabled(1);
     if (!voice_lock_register_for(VLK_READ, w)) {
-        printf("  SKIP: WTSRegisterSessionNotification refused; owner check skipped\n");
+        TEST_SKIP_PART("WTSRegisterSessionNotification refused; owner check skipped");
     } else {
         ASSERT_EQ(voice_lock_register(w), 1);                       /* a recording as well */
         ASSERT_EQ(voice_ledger_count(VRES_SESSION_LOCK), 1);

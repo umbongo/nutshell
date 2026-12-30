@@ -23,7 +23,7 @@
 #include <windows.h>
 #include "local_pty.h"
 #include "pty_ring.h"
-#include "string_utils.h"
+#include "session_log.h"
 #include "dlog.h"
 #include <stdio.h>
 #include <stdlib.h>
@@ -111,6 +111,7 @@ struct LocalPty {
     unsigned char first[LOCAL_PTY_FIRST_MAX];
     size_t  first_len;
     volatile LONG wrote_anything; /* set/read with Interlocked*, not under cs */
+    volatile LONG input_gone;     /* the same: a write failed, so the pipe is broken */
 
     int     env_inherited; /* build_env_block() failed: the child got our own
                              * environment verbatim, not spec->env. Cleared by
@@ -120,28 +121,6 @@ struct LocalPty {
     FILE   *raw_tap;       /* local_pty_set_raw_tap(); NULL = none            */
     HANDLE  data_event;    /* local_pty_set_data_event(); under cs            */
 };
-
-/* ---- log helpers -------------------------------------------------------- */
-
-/* The same helper ssh_io.c has (it is static there, and ssh_io.c is not
- * linked into the Windows test harness), so a local session's session log
- * reads exactly like an SSH one's. The raw bytes go to the debug log as the
- * term.rx event (see local_pty_poll). */
-
-static void log_chunk(FILE *f, const char *data, size_t len)
-{
-    if (!f || len == 0u) return;
-    char strip_buf[4096];
-    while (len > 0u) {
-        size_t slice = (len < sizeof(strip_buf) - 1u)
-                         ? len : (sizeof(strip_buf) - 1u);
-        size_t stripped = ansi_strip(strip_buf, sizeof(strip_buf), data, slice);
-        if (stripped > 0u) fwrite(strip_buf, 1u, stripped, f);
-        data += slice;
-        len  -= slice;
-    }
-    fflush(f);
-}
 
 /* ---- UTF-8 -> UTF-16 ---------------------------------------------------- */
 
@@ -569,7 +548,7 @@ fail:
 void local_pty_deliver(Terminal *term, FILE *log_file, const char *data, size_t len)
 {
     term_process(term, data, len);
-    log_chunk(log_file, data, len);
+    session_log_write(&term->log, log_file, term->log_id, data, len);
     DLOG_CONTENT(DLOG_TERM, DLOG_TRACE, term->log_id, "term.rx", "data", data, len);
 }
 
@@ -646,12 +625,20 @@ int local_pty_write(void *ctx, const char *data, size_t len)
     while (off < len) {
         DWORD wrote = 0;
         DWORD chunk = (DWORD)((len - off > 0x10000u) ? 0x10000u : (len - off));
-        if (!WriteFile(p->in_write, data + off, chunk, &wrote, NULL))
+        /* The pipe blocks when it is full: it fails only when it is broken. */
+        if (!WriteFile(p->in_write, data + off, chunk, &wrote, NULL) || wrote == 0u) {
+            InterlockedExchange(&p->input_gone, 1);
             return -1;
-        if (wrote == 0u) return -1;
+        }
         off += (size_t)wrote;
     }
     return (int)len;
+}
+
+static int local_pty_dead(void *ctx)
+{
+    LocalPty *p = (LocalPty *)ctx;
+    return !p || !p->in_write || InterlockedCompareExchange(&p->input_gone, 0, 0) != 0;
 }
 
 /* ---- resize ------------------------------------------------------------- */
@@ -770,9 +757,11 @@ SessionIo session_io_local(LocalPty *pty)
     if (!pty) return io;          /* ctx stays NULL: no transport */
     io.poll   = local_pty_poll;
     io.write  = local_pty_write;
+    io.dead   = local_pty_dead;
     io.resize = local_pty_resize;
     io.close  = local_pty_close;
     io.ctx    = pty;
+    io.conn   = session_io_next_conn();
     return io;
 }
 

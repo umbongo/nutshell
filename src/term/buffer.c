@@ -93,7 +93,9 @@ static void term_ring_free(TermRow **lines, int capacity) {
 }
 
 Terminal *term_init(int rows, int cols, int max_scrollback) {
-    Terminal *term = xmalloc(sizeof(Terminal));
+    /* All zero first: a field that is not set below (the session log's state)
+     * must not start as what the heap held. */
+    Terminal *term = xcalloc(1, sizeof(Terminal));
     term->rows = rows;
     term->cols = cols;
     term->max_scrollback = max_scrollback;
@@ -137,6 +139,7 @@ Terminal *term_init(int rows, int cols, int max_scrollback) {
     term->utf8_hi = 0xBF;
 
     term->title[0]         = '\0';
+    term->closed_line[0]   = '\0';
     term->title_seq        = 0;
     term->reply_len        = 0;
     term->default_fg       = 0;
@@ -696,19 +699,25 @@ bool term_resize_why(Terminal *term, int rows, int cols, const char *why) {
     return true;
 }
 
+/* The later of the cursor's screen row and the last row with text. */
+static int last_used_row(const Terminal *term) {
+    int last = term->cursor.row;
+    if (last >= term->rows) last = term->rows - 1;
+    if (last < 0) last = 0;
+    for (int r = term->rows - 1; r > last; r--) {
+        const TermRow *row = term->lines[term_screen_to_phys(term, r)];
+        if (row && term_row_extent(row, term->cols) > 0) return r;
+    }
+    return last;
+}
+
 void term_push_screen_to_scrollback(Terminal *term) {
     if (!term) return;
     term_alt_screen_exit(term);
     term->scroll_top = 0;
     term->scroll_bot = term->rows - 1;
 
-    int last = term->cursor.row;
-    if (last >= term->rows) last = term->rows - 1;
-    if (last < 0) last = 0;
-    for (int r = term->rows - 1; r > last; r--) {
-        const TermRow *row = term->lines[term_screen_to_phys(term, r)];
-        if (row && term_row_extent(row, term->cols) > 0) { last = r; break; }
-    }
+    const int last = last_used_row(term);
     for (int i = 0; i <= last; i++) term_scroll(term);
 
     term->cursor.row = 0;
@@ -734,9 +743,10 @@ void term_set_alt_scroll_default(Terminal *term, bool on) {
     term->mouse.alt_scroll = on;
 }
 
-void term_reset_modes(Terminal *term) {
-    if (!term) return;
-    term_alt_screen_exit(term);
+/* Every mode a program can set, back to its default. The one list: RIS, Edit >
+ * Reset Terminal Modes and a new connection all use it, so a mode added to the
+ * parser is added here once. */
+static void term_default_modes(Terminal *term) {
     memset(&term->current_attr, 0, sizeof(term->current_attr));
     term->cursor.visible = true;
     term->scroll_top = 0;
@@ -748,6 +758,46 @@ void term_reset_modes(Terminal *term) {
     term->bracketed_paste_mode = false;
     term_reset_mouse(term);
     term->full_redraw_needed = true;
+}
+
+/* Tab stops and the saved cursor: RIS and a new connection reset them, Reset
+ * Terminal Modes does not. */
+static void term_default_marks(Terminal *term) {
+    term->saved_cursor.row = 0;
+    term->saved_cursor.col = 0;
+    term->saved_cursor.visible = true;
+    term->after_cup_home = false;
+    term_tabs_reset(term);
+}
+
+/* Prints Nutshell's own line on the main screen, below everything already
+ * there. The modes must be at their defaults. */
+static void say_below_text(Terminal *term, const char *line) {
+    const int last = last_used_row(term);
+    if (last != term->cursor.row) {
+        term->cursor.row = last;
+        term->cursor.col = 0;
+    }
+    term_process(term, "\r\n", 2);
+    term_process(term, line, strlen(line));
+    term_process(term, "\r\n", 2);
+}
+
+/* Off the alternate screen with every mode at its default; a line the dead
+ * connection left there moves to the main screen. */
+static void term_leave_program(Terminal *term) {
+    term_alt_screen_exit(term);
+    term_default_modes(term);
+    if (term->closed_line[0] != '\0') {
+        term_reset_parser(term);
+        say_below_text(term, term->closed_line);
+        term->closed_line[0] = '\0';
+    }
+}
+
+void term_reset_modes(Terminal *term) {
+    if (!term) return;
+    term_leave_program(term);
     DLOG(DLOG_TERM, DLOG_DEBUG, term->log_id, "term.reset_modes", "from the menu");
 }
 
@@ -794,6 +844,54 @@ void term_reset_parser(Terminal *term) {
     term->utf8_hi = 0xBF;
 }
 
+void term_end_connection(Terminal *term, const char *line) {
+    if (!term || !line) return;
+    term_reset_parser(term);
+    if (!term->alt_screen_active) {
+        term_default_modes(term);
+        say_below_text(term, line);
+        return;
+    }
+    size_t n = strlen(line);
+    if (n > sizeof(term->closed_line) - 1u) n = sizeof(term->closed_line) - 1u;
+    memcpy(term->closed_line, line, n);
+    term->closed_line[n] = '\0';
+    /* The bottom row only, and no wider than it: a line break or a wrap would
+     * scroll the program's text. */
+    if (n > (size_t)term->cols) n = (size_t)term->cols;
+    memset(&term->current_attr, 0, sizeof(term->current_attr));
+    term->insert_mode = false;
+    term->cursor.row = term->rows - 1;
+    term->cursor.col = 0;
+    term_process(term, "\x1b[2K", 4);
+    term_process(term, term->closed_line, n);
+}
+
+void term_begin_connection(Terminal *term) {
+    if (!term) return;
+    const bool was_alt = term->alt_screen_active;
+    term_reset_parser(term);
+    term_drop_reply(term);
+    term_origin_seal(term);        /* no row of the new connection joins an old command */
+    term_leave_program(term);
+    term_default_marks(term);
+    term_clear_title(term);
+    if (term->anchor == TERM_ANCHOR_TOP) {
+        term_push_screen_to_scrollback(term);
+    } else {
+        const int last = last_used_row(term);
+        if (last != term->cursor.row) {
+            const TermRow *row = term->lines[term_screen_to_phys(term, last)];
+            term->cursor.row = last;
+            term->cursor.col = row ? term_row_extent(row, term->cols) : 0;
+        }
+    }
+    DLOG(DLOG_TERM, DLOG_DEBUG, term->log_id, "term.begin_connection",
+         "was_alt=%d anchor=%s lines=%d cursor=%d,%d", was_alt ? 1 : 0,
+         term->anchor == TERM_ANCHOR_TOP ? "top" : "bottom", term->lines_count,
+         term->cursor.row, term->cursor.col);
+}
+
 /* RIS (ESC c): leave the alternate screen, then blank the primary screen and
  * put every piece of state the parser keeps back to its term_init value. The
  * scrollback and the window title stay (xterm keeps both). */
@@ -801,7 +899,7 @@ void term_reset(Terminal *term) {
     if (!term) return;
     term_alt_screen_exit(term);
 
-    memset(&term->current_attr, 0, sizeof(term->current_attr));
+    term_default_modes(term);
     for (int r = 0; r < term->rows; r++) {
         TermRow *row = term->lines[term_screen_to_phys(term, r)];
         if (!row) continue;
@@ -811,23 +909,8 @@ void term_reset(Terminal *term) {
 
     term->cursor.row = 0;
     term->cursor.col = 0;
-    term->cursor.visible = true;
-    term->saved_cursor.row = 0;
-    term->saved_cursor.col = 0;
-    term->saved_cursor.visible = true;
-    term->scroll_top = 0;
-    term->scroll_bot = term->rows - 1;
-    term->primary_scroll_top = 0;
-    term->primary_scroll_bot = term->rows - 1;
-    term->app_cursor_keys = false;
-    term->insert_mode = false;
-    term->bracketed_paste_mode = false;
-    mouse_modes_reset(&term->mouse, term->alt_scroll_default);
-    term_tabs_reset(term);
-
+    term_default_marks(term);
     term->erase_seq++;              /* a whole-screen erase, as ED 2 counts */
-    term->after_cup_home = false;
-    term->full_redraw_needed = true;
 }
 
 /* Reverse slots [lo, hi) of a ring array in place. */

@@ -15,6 +15,10 @@
  * the length written, NUL excluded; 0 with out untouched when out is NULL or
  * cap is 0.
  */
+/* The reason an errno stands for, in the system's words; 0 or unknown gives
+ * "unknown error". Never NULL. */
+const char *log_error_reason(int err);
+
 size_t log_open_error_text(const char *path, int err, char *out, size_t cap);
 
 #endif

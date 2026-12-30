@@ -121,9 +121,9 @@ DispatchLineClearMode dispatch_line_clear_mode(SessionKind kind,
  * character the user just typed but that has not reached the terminal
  * buffer yet is invisible to term_at_unambiguous_prompt() -- the
  * terminal's write_seq has not changed yet either, so the dispatcher's own
- * "quiet" tracking (PROMPT_QUIET_MS in ai_chat_internal.h) does not catch it -- and
+ * "quiet" tracking (CMD_DISPATCH_QUIET_MS in cmd_dispatch.h) does not catch it -- and
  * the AI's command gets glued onto the front of whatever the user typed
- * (e.g. "xGet-ChildItem"). Set to the same 400 ms as PROMPT_QUIET_MS: the
+ * (e.g. "xGet-ChildItem"). Set to the same 400 ms as CMD_DISPATCH_QUIET_MS: the
  * rest of the dispatcher already treats that as long enough for the
  * terminal to have caught up with anything in flight.
  *
@@ -157,7 +157,7 @@ int dispatch_keystroke_too_recent(unsigned long elapsed_ms);
  * where the user finishing the command resolves it -- so waiting forever
  * is not an option either; the dispatcher would sit forever on a
  * genuinely custom, always-ambiguous prompt shape. 5000 ms is about 12x
- * PROMPT_QUIET_MS (400 ms) and 20x the dispatcher's own poll interval
+ * CMD_DISPATCH_QUIET_MS (400 ms) and 20x the dispatcher's own poll interval
  * (CMD_QUEUE_POLL_MS, 250 ms) -- long enough that a momentary read is
  * never mistaken for a real stall, short enough that a genuine stall is
  * still reported and cleared up within a few seconds rather than left

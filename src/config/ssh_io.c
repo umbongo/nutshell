@@ -1,29 +1,11 @@
 #include "ssh_io.h"
-#include "string_utils.h"
+#include "session_log.h"
 #include "dlog.h"
 #include "ssh_timeout.h"
 #include "../term/ssh_pty.h"
 #include <libssh2.h>
 #include <stdio.h>
 #include <string.h>
-
-/* Write data to the log file with ANSI escapes stripped. */
-static void log_chunk(FILE *f, const char *data, size_t len)
-{
-    if (!f || len == 0u) return;
-    char strip_buf[4096];
-    while (len > 0u) {
-        size_t slice = (len < sizeof(strip_buf) - 1u)
-                         ? len : (sizeof(strip_buf) - 1u);
-        size_t stripped = ansi_strip(strip_buf, sizeof(strip_buf), data, slice);
-        if (stripped > 0u) {
-            fwrite(strip_buf, 1u, stripped, f);
-        }
-        data += slice;
-        len  -= slice;
-    }
-    fflush(f);
-}
 
 int ssh_io_poll(SSHChannel *channel, Terminal *term, FILE *log_file) {
     if (!channel || !term) return -1;
@@ -52,7 +34,7 @@ int ssh_io_poll(SSHChannel *channel, Terminal *term, FILE *log_file) {
         ssize_t rc = libssh2_channel_read(channel->channel, buf, sizeof(buf));
         if (rc > 0) {
             term_process(term, buf, (size_t)rc);
-            log_chunk(log_file, buf, (size_t)rc);
+            session_log_write(&term->log, log_file, term->log_id, buf, (size_t)rc);
             DLOG_CONTENT(DLOG_TERM, DLOG_TRACE, term->log_id, "term.rx", "data",
                          buf, (size_t)rc);
             total_read += (size_t)rc;
@@ -69,7 +51,7 @@ int ssh_io_poll(SSHChannel *channel, Terminal *term, FILE *log_file) {
         rc = libssh2_channel_read_stderr(channel->channel, buf, sizeof(buf));
         if (rc > 0) {
             term_process(term, buf, (size_t)rc);
-            log_chunk(log_file, buf, (size_t)rc);
+            session_log_write(&term->log, log_file, term->log_id, buf, (size_t)rc);
             DLOG_CONTENT(DLOG_TERM, DLOG_TRACE, term->log_id, "term.rx", "data",
                          buf, (size_t)rc);
             total_read += (size_t)rc;
@@ -118,6 +100,12 @@ static size_t ssh_io_vt_queued(void *ctx, unsigned long now_tick, unsigned long 
     return outq_len(&ch->outq);
 }
 
+static int ssh_io_vt_dead(void *ctx)
+{
+    const SSHChannel *ch = (const SSHChannel *)ctx;
+    return !ch || ch->dead;
+}
+
 /* Releases the channel and then the session it was opened on -- the two
  * halves the close paths in window.c used to free one after the other. */
 static void ssh_io_vt_close(void *ctx)
@@ -143,6 +131,8 @@ SessionIo session_io_ssh(SshSession *ssh, SSHChannel *channel)
     io.resize = ssh_io_vt_resize;
     io.close  = ssh_io_vt_close;
     io.queued = ssh_io_vt_queued;
+    io.dead   = ssh_io_vt_dead;
     io.ctx    = channel;
+    io.conn   = session_io_next_conn();
     return io;
 }

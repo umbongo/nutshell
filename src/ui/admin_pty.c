@@ -634,6 +634,16 @@ static int admin_write(void *ctx, const char *data, size_t len)
     return (int)len;
 }
 
+static int admin_dead(void *ctx)
+{
+    AdminPty *p = (AdminPty *)ctx;
+    if (!p) return 1;
+    EnterCriticalSection(&p->cs);
+    const int over = p->over;
+    LeaveCriticalSection(&p->cs);
+    return over;
+}
+
 static int admin_resize(void *ctx, int cols, int rows)
 {
     AdminPty *p = (AdminPty *)ctx;
@@ -661,9 +671,11 @@ SessionIo session_io_admin(AdminPty *p)
     if (!p) return io;
     io.poll   = admin_poll;
     io.write  = admin_write;
+    io.dead   = admin_dead;
     io.resize = admin_resize;
     io.close  = admin_pty_close;
     io.ctx    = p;
+    io.conn   = session_io_next_conn();
     return io;
 }
 

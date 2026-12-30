@@ -577,8 +577,10 @@ own tail (a follow-up).
 | The tick's settle branch (every entry done) | `ai_chat_dispatch.c` | yes |
 | `ai_chat_settle_batch_if_done` from Run, Deny, Deny all (all decided, nothing runnable) | `ai_chat_dispatch.c`, handlers in `ai_chat.c` | *(critique)* no: today it removes the batch with no continue (`ai_chat_dispatch.c:37-57`) |
 | `ai_chat_dispatch_cancel`, ambiguous-prompt timeout | `ai_chat_dispatch.c` | yes |
+| *(2026-12-29)* `ai_chat_end_lapsed_batches`: approved for a connection that is over and not running (behind another batch, in a hidden tab, behind a reply) | `ai_chat_dispatch.c` | no (cause SESSION_ENDED) |
+| *(2026-12-29)* `ai_chat_dispatch_cancel`, a command that could not be sent in a live session | `ai_chat_dispatch.c` | yes |
 | `ai_chat_dispatch_cancel`, Stop (Send while dispatching) | `ai_chat.c` | no (`[EXEC]` sends one today; goal 4) |
-| `ai_chat_dispatch_cancel`, the tick's session-ended branch | `ai_chat_dispatch.c` | no (`[EXEC]` sends one today) |
+| `ai_chat_dispatch_cancel`, the tick's session-ended branch *(2026-12-29: also when the write of a command finds the link lost)* | `ai_chat_dispatch.c` | no (`[EXEC]` sends one today) |
 | `ai_chat_dispatch_cancel`, tab switch (`do_session_switch`) | `ai_chat.c` | no (today's notify 0) |
 | *(round 2)* `ai_chat_dispatch_cancel`, Retry (`IDC_ACTIVITY_RETRY`) | `ai_chat.c` | yes, from the results |
 | *(code)* A typed message while the batch is unsettled | `ai_chat_send.c` | no: the message continues |
@@ -804,6 +806,7 @@ sends the note alone. Trust's 64 KiB cap never cuts a run_command result.
 | *(review of B1-B11, 2026-11-11)* COMPLETED or EXECUTING whose capture never ran | the row's note with "; output not captured" appended: "ran; output not captured"; "the panel stopped waiting; the command may still be running (<reason>); output not captured"; "ran; the panel stopped waiting; the command may still be running (the user retried); output not captured" | no |
 | APPROVED, never sent (tab switch, session ended, panel close, or the ambiguous-prompt timeout) | "cancelled before it was sent (<reason>)" | no |
 | *(round 2)* PENDING or APPROVED-not-sent at Retry | "not run (the user retried)" | no |
+| *(2026-12-29)* The command whose write was refused in a live session; the ones after it | "not run (the session did not accept the command)", or for a control character "not run (command rejected: control characters)" (`is_error` 1); "cancelled before it was sent (an earlier command could not be sent)" | no |
 | DENIED | "not run (denied)" | no |
 | BLOCKED | "not run (blocked by policy: above the command policy ceiling)" | no |
 | PENDING or BLOCKED at a typed message | "not run (the user sent a new message instead)" | no |
@@ -922,7 +925,7 @@ fit never cuts it.
   per call, in call order; the cap for n = 1, 4, 8, 16, multi-byte at each
   cut; `runcmd_fit` to notes only on a near-full conversation;
   `runcmd_retry_plan` (a), (b); *(critique 2026-11-11)* no cause other
-  than SETTLED, TIMEOUT and RETRY relaunches (a reply of INVALID calls
+  than SETTLED, TIMEOUT, NOT_SENT and RETRY relaunches (a reply of INVALID calls
   only, a Deny all, Stop: none); session ended and set full build no batch
   and do not relaunch; *(round 2)* a cut
   5 KB heredoc's `input_json` becomes `{}` and is answered "needs a

@@ -65,6 +65,9 @@
  * (src/ui/notice_dlg.c) over it, the upgrade sample and the invalid-config
  * sample. Not part of "all": the dialog is modal.
  *
+ * "notice-log-failed" (2026-12-29) is the same for the notice of a session log
+ * that cannot be written.
+ *
  * "voice-recording" and "voice-transcribing" (2026-11-23, voice input) build
  * an empty conversation; the win32 side shows the mic button in that state
  * with the cue, with no audio thread and no COM. "settings-voice" opens

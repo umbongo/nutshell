@@ -980,6 +980,31 @@ int ai_stream_chunk_error(const char *provider, const char *json,
     return 1;
 }
 
+/* The message of an error reply's JSON, or NULL. */
+static const char *http_error_message(JsonNode *root)
+{
+    if (root && root->type == JSON_ARRAY && vec_size(&root->as.arr) > 0)
+        root = (JsonNode *)vec_get(&root->as.arr, 0);
+    if (!root || root->type != JSON_OBJECT) return NULL;
+    JsonNode *err = json_obj_get(root, "error");
+    const char *text = NULL;
+    if (err && err->type == JSON_OBJECT) text = json_obj_str(err, "message");
+    else if (err && err->type == JSON_STRING) text = err->as.str_val;
+    if (!text || !text[0]) text = json_obj_str(root, "message");
+    return text && text[0] ? text : NULL;
+}
+
+void ai_http_error_text(const char *body, char *msg_out, size_t msg_size)
+{
+    if (!msg_out || msg_size == 0) return;
+    msg_out[0] = '\0';
+    if (!body) return;
+    JsonNode *root = json_parse(body);
+    const char *text = http_error_message(root);
+    stream_error_sanitise(text ? text : body, msg_out, msg_size, msg_size - 1);
+    json_free(root);
+}
+
 /* ---- read_debug_log ------------------------------------------------------ */
 
 void ai_debug_tool_ctx_init(DebugLogToolContext *ctx)

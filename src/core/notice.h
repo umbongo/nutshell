@@ -54,6 +54,12 @@ void notice_save_failed_launch(Notice *n);
  * opening line. */
 void notice_save_failed(Notice *n, const char *text);
 
+/* Session logs that cannot be written: `names` are the tabs' names, `errs` the
+ * errno of each. One is said in the opening; several in the list. Blank
+ * (title "") when count < 1. */
+void notice_log_write_failed(Notice *n, const char *const *names,
+                             const int *errs, int count);
+
 /* The upgrade notice for the keys `rep` lists as missing. Returns 0, leaving
  * a blank notice, when nothing was added. */
 int  notice_upgrade(Notice *n, const char *version, const ConfigLoadReport *rep,

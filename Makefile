@@ -5,7 +5,7 @@
 #            Run: make clean && make release
 #   Windows (MSYS2 MINGW64) — build natively with pacman-installed libs:
 #            pacman -S mingw-w64-x86_64-make mingw-w64-x86_64-libssh2 \
-#                      mingw-w64-x86_64-openssl mingw-w64-x86_64-zlib mingw-w64-x86_64-upx
+#                      mingw-w64-x86_64-openssl mingw-w64-x86_64-zlib upx
 #            Run: mingw32-make clean && mingw32-make release
 #            (use mingw32-make, not the MSYS `make`, which mangles gcc's temp path)
 #
@@ -175,21 +175,48 @@ endif
 NON_TEST_SRCS = src/main.c $(wildcard src/ui/*.c)
 
 # Win32-only tests belong to the `wintest` harness, never to `test`
-WIN_ONLY_TESTS = tests/test_admin_pty_win.c tests/test_winhttp_open_win.c tests/test_icons.c tests/test_local_pty.c tests/test_renderer_wide_win.c tests/test_origin_margin_win.c tests/win_runner.c tests/test_ns_check_win.c \
+WIN_ONLY_TESTS = tests/test_admin_pty_win.c tests/test_winhttp_open_win.c tests/test_icons.c tests/test_local_pty.c tests/test_crypto_dpapi_win.c tests/test_renderer_wide_win.c tests/test_origin_margin_win.c tests/win_runner.c tests/test_ns_check_win.c \
                  tests/test_md_render_win.c tests/test_chat_select_win.c tests/test_ai_input_text_win.c \
                  tests/test_pw_reveal_win.c tests/test_telnet_io_win.c \
                  tests/test_ns_tip_win.c tests/test_ns_label_win.c tests/test_clipboard_win.c tests/test_ns_show_win.c tests/test_settings_label_win.c \
-                 tests/test_notice_dlg_win.c tests/test_voice_audio_win.c tests/test_voice_render_win.c tests/test_voice_stt_win.c tests/test_voice_net_win.c tests/test_voice_ptt_win.c tests/test_voice_ws_win.c tests/test_voice_live_win.c tests/test_voice_lock_win.c tests/test_voice_tts_win.c tests/test_voice_aispeech_win.c tests/test_voice_conv_win.c tests/test_voice_read_win.c tests/ws_loopback_win.c tests/http_loopback_win.c tests/test_ns_slider_win.c tests/test_ns_draw_level_meter_win.c tests/test_ns_draw_key_win.c tests/test_ai_netcancel_win.c tests/test_ai_approval_menu_win.c tests/test_private_file_win.c
+                 tests/test_notice_dlg_win.c tests/test_voice_audio_win.c tests/test_voice_render_win.c tests/test_voice_stt_win.c tests/test_voice_net_win.c tests/test_voice_ptt_win.c tests/test_voice_ws_win.c tests/test_voice_live_win.c tests/test_voice_lock_win.c tests/test_voice_tts_win.c tests/test_voice_aispeech_win.c tests/test_voice_conv_win.c tests/test_voice_read_win.c tests/ws_loopback_win.c tests/http_loopback_win.c tests/test_ns_slider_win.c tests/test_ns_draw_level_meter_win.c tests/test_ns_draw_key_win.c tests/test_ai_netcancel_win.c tests/test_ai_approval_menu_win.c tests/test_private_file_win.c tests/test_ai_http_chat_win.c tests/test_ai_panel_win.c
 
 # Exclude SSH/knownhosts networking files when libssh2 is unavailable
 # (tests then compile against the stub header in tests/stubs/)
 ifeq ($(HAS_LIBSSH2),no)
 NON_TEST_SRCS += src/term/ssh_session.c src/term/ssh_channel.c src/term/ssh_pty.c \
                  src/config/ssh_io.c src/term/knownhosts.c
-NON_TEST_IMPL = $(WIN_ONLY_TESTS) tests/test_ssh.c tests/session.c tests/test_knownhosts.c tests/test_key_auth.c
+NON_TEST_IMPL = $(WIN_ONLY_TESTS) tests/test_ssh.c tests/session.c tests/test_knownhosts.c tests/test_key_auth.c \
+                tests/fake_libssh2.c tests/test_ssh_transport.c tests/test_ssh_signin.c
 else
 NON_TEST_IMPL = $(WIN_ONLY_TESTS)
+# The libssh2 calls of the SSH transport, sent through tests/fake_libssh2.c in the
+# native test runner only (never the fuzzers, wintest or the app): a test can put a
+# scripted server in their place, and without one they go on to the real libssh2,
+# which stays linked. ld ignores a name the libssh2 at hand does not have.
+FAKE_SSH_CALLS = libssh2_session_init_ex libssh2_session_free libssh2_session_disconnect_ex \
+                 libssh2_session_handshake libssh2_session_abstract \
+                 libssh2_session_callback_set libssh2_session_callback_set2 \
+                 libssh2_session_set_blocking libssh2_session_set_timeout \
+                 libssh2_session_last_errno libssh2_session_banner_get libssh2_keepalive_config \
+                 libssh2_keepalive_send \
+                 libssh2_userauth_list libssh2_userauth_authenticated \
+                 libssh2_userauth_password_ex libssh2_userauth_publickey_fromfile_ex \
+                 libssh2_userauth_keyboard_interactive_ex \
+                 libssh2_channel_open_ex libssh2_channel_close libssh2_channel_free \
+                 libssh2_channel_eof libssh2_channel_read_ex libssh2_channel_write_ex \
+                 libssh2_channel_request_pty_ex libssh2_channel_request_pty_size_ex \
+                 libssh2_channel_process_startup
 endif
+# The file calls a failing config save is made of (tests/test_config_save_faults.c):
+# passed through unless that test asks for a fault. The __imp_ names are how
+# Windows code reaches the ones that live in a DLL.
+ifeq ($(HOST_WINDOWS),yes)
+FAKE_FILE_CALLS = fflush fclose __imp__fdopen __imp__commit __imp_MoveFileExA
+else
+FAKE_FILE_CALLS = fflush fclose fdopen fsync rename
+endif
+TEST_WRAP = $(FAKE_SSH_CALLS:%=-Wl,--wrap=%) $(FAKE_FILE_CALLS:%=-Wl,--wrap=%)
 
 # All test implementation files
 TEST_IMPL_SRCS = $(filter-out $(NON_TEST_IMPL),$(wildcard tests/*.c))
@@ -229,7 +256,7 @@ TEST_OBJS = $(TEST_SRCS:%.c=$(TEST_OBJ_DIR)/%.o)
 #                relinks.
 TEST_FLAGS_STAMP = $(TEST_OBJ_DIR)/flags.stamp
 TEST_SRCS_STAMP  = $(TEST_OBJ_DIR)/srcs.stamp
-TEST_FLAGS_TEXT  = $(TEST_CC) | $(TEST_CFLAGS) | $(TEST_LDFLAGS) | SAN=$(SAN)
+TEST_FLAGS_TEXT  = $(TEST_CC) | $(TEST_CFLAGS) | $(TEST_WRAP) $(TEST_LDFLAGS) | SAN=$(SAN)
 TEST_SRCS_TEXT   = $(sort $(TEST_SRCS))
 
 # $(call write-stamp,path,text): at parse time, create the directory and
@@ -262,7 +289,7 @@ ifeq ($(origin FUZZ_CC),undefined)
 FUZZ_CC := $(firstword $(foreach c,clang clang-18 clang-17 clang-16,$(shell command -v $(c))))
 endif
 FUZZ_TIME    ?= 60
-FUZZ_TARGETS = json jsonscan term exec_markers cmd_classify url runcmd aisse wavstream aisreply voicelist
+FUZZ_TARGETS = json jsonscan term exec_markers cmd_classify url runcmd aisse wavstream aisreply voicelist ansistrip
 FUZZ_DIR     = build/fuzz
 FUZZ_BINS    = $(FUZZ_TARGETS:%=$(FUZZ_DIR)/%)
 FUZZ_CFLAGS  = $(TEST_CFLAGS) -Wno-ignored-attributes -Wno-unknown-warning-option
@@ -306,10 +333,10 @@ WIN_TEST_TARGET  = build/win/test_runner.exe
 WIN_TEST_RES     = build/win/test_runner_res.o
 WIN_TEST_SRCS    = src/ui/icons.c src/ui/local_pty.c \
                    src/core/local_shell.c src/core/pty_ring.c \
-                   src/core/string_utils.c src/core/shell_prompt.c \
+                   src/core/string_utils.c src/core/session_log.c src/core/shell_prompt.c \
                    src/core/xmalloc.c \
                    src/term/buffer.c src/term/parser.c src/term/term.c src/core/mouse_report.c \
-                   src/term/term_wide.c src/core/unicode_width.c \
+                   src/term/term_wide.c src/term/session_io.c src/core/unicode_width.c \
                    src/ui/renderer.c src/core/blink.c src/core/display_buffer.c \
                    src/core/paint_cover.c src/core/term_runs.c src/core/glyph_lack.c \
                    src/core/term_underline.c src/core/paint_poll.c src/core/render_stuck.c \
@@ -351,6 +378,7 @@ WIN_TEST_SRCS    = src/ui/icons.c src/ui/local_pty.c \
                    src/ui/voice_audio_win.c src/core/wav.c src/core/voice_vad.c src/core/voice_listen.c src/core/voice_playq.c src/core/voice_stretch.c src/core/voice_speed.c tests/test_voice_audio_win.c tests/test_voice_render_win.c \
                    src/ui/voice_stt_win.c src/ui/ai_http_win.c src/core/ai_http.c src/core/voice_stt.c src/core/json_scan.c src/core/voice_lang.c src/core/voice_gate.c \
                    src/core/voice_config.c src/core/base64.c src/core/json_validate.c src/config/json_parser.c src/config/json_tokenizer.c src/core/vector.c \
+                   tests/test_ai_http_chat_win.c src/core/ai_stream_end.c \
                    tests/test_voice_stt_win.c src/ui/voice_net_win.c tests/test_voice_net_win.c src/core/voice_ptt.c tests/test_voice_ptt_win.c \
                    src/ui/voice_ws_win.c tests/test_voice_ws_win.c tests/ws_loopback_win.c tests/http_loopback_win.c \
                    src/ui/voice_live_win.c src/core/voice_live.c src/core/voice_resample.c src/core/voice_sgate.c src/core/voice_ledger.c tests/test_voice_live_win.c src/ui/voice_lock_win.c tests/test_voice_lock_win.c \
@@ -361,12 +389,16 @@ WIN_TEST_SRCS    = src/ui/icons.c src/ui/local_pty.c \
                    src/ui/voice_read_win.c src/core/voice_read.c tests/test_voice_read_win.c \
                    src/core/grapheme.c src/core/selection.c src/core/text_lines.c src/ui/ai_input_text.c tests/test_ai_input_text_win.c \
                    src/core/chat_rebuild.c src/core/cmd_run_log.c src/core/cmd_batch.c src/core/chat_approval.c src/core/ai_prompt.c src/core/ai_agentic.c src/core/ai_conv_guard.c src/core/ai_data_block.c src/core/ai_tools.c src/core/cmd_classify.c src/core/cmd_classify_args.c src/core/cmd_classify_db.c src/core/cmd_classify_device.c src/core/cmd_classify_forms.c src/core/cmd_classify_linux.c src/core/cmd_classify_pipe.c src/core/cmd_classify_sens.c src/core/cmd_classify_sens_cmds.c src/core/cmd_classify_sens_dirs.c src/core/cmd_classify_sens_expand.c src/core/cmd_classify_sens_flow.c src/core/cmd_classify_sens_unc.c src/core/cmd_classify_winquote.c src/core/cmd_classify_fed.c src/core/cmd_classify_shell.c src/core/cmd_classify_tables.c src/core/cmd_classify_token.c src/core/cmd_netrules.c src/core/cmd_netrules_cisco.c src/core/cmd_netrules_aruba.c src/core/cmd_netrules_paloalto.c src/core/cmd_netrules_fortinet.c src/core/cmd_secret_rules.c src/core/cmd_callout.c src/core/run_command.c src/core/dlog_query.c \
+                   src/crypto/crypto.c src/crypto/crypto_dpapi.c tests/test_crypto_dpapi_win.c \
+                   src/ui/ai_chat.c src/ui/ai_chat_dispatch.c src/ui/ai_chat_input.c src/ui/ai_chat_send.c src/ui/ai_chat_status.c src/ui/ai_chat_stream.c src/ui/ai_chat_undo.c src/ui/ai_chat_view.c src/ui/ai_chat_voice.c \
+                   src/core/ai_stream.c src/core/worker_life.c src/core/ai_header_layout.c src/core/ai_send_window.c src/core/cmd_dispatch.c src/core/dispatch_alt_stall.c src/core/dispatch_line_clear.c src/core/edit_scroll.c src/core/ns_motion.c src/core/profile_kind.c src/core/ui_demo.c tests/test_ai_panel_win.c \
+                   tests/test_watchdog.c \
                    tests/win_runner.c
 WIN_TEST_CFLAGS  = -std=c11 -Wall -Wextra -Werror -Wpedantic -Wshadow \
-                   -Wformat=2 -Wconversion $(FMT_FIX) \
+                   -Wformat=2 -Wconversion -Wno-format-truncation $(FMT_FIX) \
                    -Isrc -Isrc/core -Isrc/config -Isrc/crypto \
                    $(DEP_INC) -Isrc/term -Isrc/ssh -Isrc/ui -Itests
-WIN_TEST_LDFLAGS = $(DEP_LIB) -lcrypto -lgdiplus -lgdi32 -luser32 -lcomctl32 -lws2_32 -lwinhttp -lole32 -lcrypt32 -lwtsapi32 -lwinmm
+WIN_TEST_LDFLAGS = $(DEP_LIB) -lcrypto -lgdiplus -lgdi32 -luser32 -lcomctl32 -lws2_32 -lwinhttp -lole32 -lcrypt32 -lwtsapi32 -lwinmm -lcomdlg32 -lshlwapi
 
 # ── The WAV-injection seam (spec 2026-11-24, section 12; plan Task 16). A harness-only build
 # reads --voice-wav=<file> in place of the microphone; the code is under
@@ -439,7 +471,7 @@ $(TEST_OBJ_DIR)/%.o: %.c $(TEST_FLAGS_STAMP)
 
 $(TEST_TARGET): $(TEST_OBJS) $(TEST_SRCS_STAMP)
 	@mkdir -p $(dir $@)
-	$(TEST_CC) $(TEST_OBJS) -o $@ $(TEST_LDFLAGS) $(SAN_FLAGS)
+	$(TEST_CC) $(TEST_OBJS) -o $@ $(TEST_WRAP) $(TEST_LDFLAGS) $(SAN_FLAGS)
 
 test: $(TEST_TARGET)
 	./$(TEST_TARGET)

@@ -2,7 +2,7 @@
 
 # Nutshell SSH
 
-**Version**: v1.3.57 \
+**Version**: v1.3.58 \
 **Author**: Thomas Sulkiewicz
 
 ## Overview
@@ -73,7 +73,7 @@ Open the **Session Manager** with **Ctrl+Shift+T** or by clicking the **+** area
 | **Port** | SSH port (default: 22); telnet's default is 23 |
 | **Username** | Login username |
 | **Auth Type** | Password or SSH Key |
-| **Platform** | Which CLI this host speaks, used to classify command safety. **Auto-detect** (the default) reads the login banner and prompt; pin it explicitly to Linux/Unix, Cisco IOS/IOS-XE, Cisco NX-OS, Cisco ASA, HP ProCurve, HPE Comware, Aruba OS-CX, ArubaOS, PAN-OS, Junos, FortiOS, VyOS or RouterOS when you'd rather not rely on detection |
+| **Platform** | Which CLI this host speaks, used to classify command safety. **Auto-detect** (the default) reads the login banner and prompt; pin it explicitly to Linux/Unix, Cisco IOS/IOS-XE, Cisco NX-OS, Cisco ASA, HP ProCurve, HPE Comware, Aruba OS-CX, ArubaOS, PAN-OS, Junos, FortiOS, VyOS or RouterOS when you'd rather not rely on detection. An edit to it applies the next time the tab reconnects; a tab left on Auto-detect keeps what it had detected |
 | **Resize** | SSH only: which line of the screen stays put when the window is resized. **Auto-detect** (the default) keeps the top line when the server says it is OpenSSH for Windows and the bottom line otherwise; **Off** keeps the bottom line, as before; **On** always keeps the top line. Local shells always keep the top line, Telnet the bottom |
 | **Password / Key Path** | Password for password auth, or path to private key file for key auth |
 | **Passphrase** | Passphrase for encrypted SSH keys (shown when auth type is Key) |
@@ -103,6 +103,12 @@ Each tab shows a **status dot**:
 - Red = connection lost
 
 Click a tab's status dot: on a connected tab it asks whether to disconnect; on a lost tab it reconnects with the saved profile. **File > Disconnect** does the same for the active tab.
+
+If the connection drops while a full-screen program such as vim or less is on
+screen, its last screen stays, to be read or copied, with the reason on the
+bottom line. Reconnecting puts the tab back to normal: the main screen and its
+history return, and nothing the program had set (hidden cursor, scroll region,
+colours, bracketed paste, the mouse) carries over.
 
 Each tab has an **[L]** button, green while that tab is logging and grey otherwise. Click it to start or stop the log for that tab.
 
@@ -250,7 +256,7 @@ There is no on/off switch here. Start or stop logging for one tab with **File > 
 #### AI assistant > Provider
 - **Enable AI assistant** — the first box on the page. Off on a new install; on when an API key was already saved in the config when this version first loaded it. While it is off nothing of the assistant is loaded: there is no panel, no View > AI Assist or Undock AI Assist and no File > Save AI Chat..., no **AI** button in the tab strip, **Ctrl+Shift+Space** goes to the terminal, the Keyboard Shortcuts sheet leaves out the AI Assist panel section, and no request is made to any provider. The other AI settings are disabled and kept as they are, and Refresh makes no request until the switch has been saved on. Turning it off while a reply is running asks first, then stops the reply and discards every open conversation (files you saved are untouched)
 - **Provider** — Anthropic (default), OpenAI, Gemini, Moonshot, DeepSeek, or Custom
-- **API key** — encrypted at rest with Windows DPAPI, per Windows user (same protection as saved passwords)
+- **API key** — encrypted at rest with Windows DPAPI, per Windows user (same protection as saved passwords). Nutshell never follows a redirect on a request that carries the key: a provider that answers with one gives an error asking you to check the server address
 - **Model** — type one, or press the refresh button to fetch the provider's model list. Left empty, each provider uses its own default model; the Custom provider has none (left empty it sends `deepseek-chat`), so type the name your server expects
 - **Base URL** — shown only for the Custom provider, for self-hosted or alternative endpoints
 - **Commands as tool calls** — Automatic (default), On or Off: how the assistant runs terminal commands, through its `run_command` tool or through `[EXEC]` markers. Automatic is On for Anthropic, OpenAI and Moonshot and Off for DeepSeek, Gemini and Custom; see [Commands as Tool Calls](#commands-as-tool-calls)
@@ -315,7 +321,9 @@ When the AI suggests commands, they land in an approval card in the chat thread:
 
 A card never blocks the input — keep chatting, ask something else, or just scroll past it, and it stays right there, pending, for as long as the session lasts (a `run_command` card, see [Commands as Tool Calls](#commands-as-tool-calls), also ends when you send a message). Every reply that suggests commands gets its own card, so more than one can be pending at once; acting on one (or letting its approved commands finish running) never touches any other. Sending is only held up while a reply is actually streaming in or the dispatcher is mid-run sending an already-approved batch.
 
-With **Auto-approve** on, rows at or below the level are approved and start running the moment they arrive — the card just shows them as executing instead of waiting for a click. After 3 unattended rounds in a row the next batch pauses and waits for a click on its card; the button stays on. Approved commands are sent one at a time: each one waits for the terminal to return to a shell prompt before the next is typed, so a command that stops at a password or confirmation prompt simply holds the queue instead of racing ahead. The dispatcher treats a line ending in `$`, `#`, `%` or `>` as a shell prompt, so a REPL or a running program whose line ends that way can receive the next approved command. Once the last command's prompt has returned, the AI automatically reads the updated terminal output and continues the conversation, reporting results or running additional commands as needed; if another card's commands are waiting to run, they start the moment that continuation finishes. Commands are never sent while a reply is still streaming in: a card you run while a reply is still streaming waits, and its commands start when the reply ends.
+With **Auto-approve** on, rows at or below the level are approved and start running the moment they arrive — the card just shows them as executing instead of waiting for a click. One command that waits for you (one that opens a network share always does) or is held above the level makes the whole card wait: nothing on it runs until you click **Run N selected** or **Deny all**. A held command still runs only after you raise the level; a quoted one does not make a card wait. After 3 unattended rounds in a row the next batch pauses and waits for a click on its card; the button stays on. Approved commands are sent one at a time: each one waits for the terminal to return to a shell prompt before the next is typed, so a command that stops at a password or confirmation prompt simply holds the queue instead of racing ahead. The dispatcher treats a line ending in `$`, `#`, `%` or `>` as a shell prompt, so a REPL or a running program whose line ends that way can receive the next approved command. Once the last command's prompt has returned, the AI automatically reads the updated terminal output and continues the conversation, reporting results or running additional commands as needed; if another card's commands are waiting to run, they start the moment that continuation finishes. Commands are never sent while a reply is still streaming in: a card you run while a reply is still streaming waits, and its commands start when the reply ends.
+
+A command you approve goes to the connection it was approved in, never to a later one: after a reconnect the host, the folder or the user may be another. When a connection ends, in the tab on screen or in another one, every approved command not yet sent shows as not run, with the line "[session ended -- remaining commands cancelled]", and the AI is told with its next request. A card on which nothing was approved yet stays, and runs in the connection you click **Run** in; one with an approved command ends as a whole, its undecided rows too. With **Auto-approve** on, commands that go back to before a reconnect wait on their card for your **Run**: a reply to a question you asked before it, and the reply to the request Nutshell sends by itself after a batch the reconnect cut short. A reply that arrives while nothing is connected does not wait: what Auto-approve takes of it shows as not run.
 
 #### Tool Calls
 
@@ -345,7 +353,7 @@ With **Commands as tool calls** (Settings > AI assistant > Provider) On, the ass
 - **Which providers** — **Automatic** is On for Anthropic, OpenAI and Moonshot and Off for DeepSeek, Gemini and Custom, whose tool calls are written from their documentation and not yet verified against the live services. **On** enables the tool for any provider, and for Gemini and Custom it also brings the other tools (`get_settings` and `change_settings` while **Let the AI change settings** is on, and `read_debug_log` while debugging is on); with a Custom endpoint, On tells Nutshell the endpoint accepts the OpenAI `tools` field, and a server that silently ignores tools then leaves the assistant unable to run anything. **Off** keeps `[EXEC]` markers. If the provider rejects a request that carried the tool (HTTP 400 or 422) with an error that mentions tools, functions or reasoning_content, a row under the error says to set the option to Off
 - **`[EXEC]` markers** — in a conversation where the tool is on, a marker in a reply is shown "quoted, not run" and never runs; a command comes only from a `run_command` call
 - **Output** — the output of each command goes back to the assistant as data. Each command keeps up to 16 KiB (the first three quarters and the last quarter, with a marker where the middle was cut); when a reply has more than four commands they share 64 KiB, so each gets less. A prompt that changed while the command ran (a new host after `ssh`, a REPL after `python3`) is included as the last line of the output, so the assistant can see it. Older output is dropped to save room: only the two most recent rounds of commands keep theirs, and an older command stays in the conversation with a note that it ran
-- **No new request without your action** — Stop, **Deny all**, and a reply in which no command could run (all refused or held, or the session had ended) start no new request; the results are kept and go with your next typed message. A card you Run, or one Auto-approve ran, continues the conversation when its commands finish, as an `[EXEC]` card does
+- **No new request without your action** — Stop, **Deny all**, and a reply in which no command could run (all refused or held, or the session had ended) start no new request, nor does a card cut short because the session ended; the results are kept and go with your next typed message. A card you Run, or one Auto-approve ran, continues the conversation when its commands finish, as an `[EXEC]` card does, and also when it ends early because the session, still connected, did not take a command, or because Nutshell could not tell that the prompt was free
 - **A full conversation** — a conversation that cannot hold another message refuses a typed message in every case: the text stays in the input box and a row says "[conversation full: your message was not sent; start a New Chat]". A reply it cannot store is shown with "[reply not stored: conversation full; start a New Chat]", and a Nutshell note it cannot store shows a row too
 - **Switching tabs** — a reply that was answered without a card (no command could run) keeps its status row when you switch away and back, and the rows of the last 16 finished, stopped or cancelled cards come back with their chips (a command Nutshell stopped waiting for reads "unfinished"), folded to one "N commands" row each until you click to expand it
 - **Save chat** — the saved text lists each command as `$ command`, followed by its output block
@@ -440,6 +448,7 @@ A session writes a log file with ANSI escape codes stripped (plain text only). S
 - Log files are named `<Log Name Format>_<name>.log` under the configured Log Directory — `<name>` is the session's profile name, falling back to its host. Log Name Format is a strftime format string (default: `%Y-%m-%d_%H-%M-%S`, e.g. `2026-09-07_14-30-00_myserver.log`). An empty or invalid format falls back to the default.
 - The **[L]** button on a tab is green while that tab is logging and grey otherwise; click it to start or stop the log for that tab
 - Logging status is also shown in tab tooltips
+- If a log that is being written cannot be written any more (a full disk, an unplugged drive), a **Session Log** notice says so, names the tab, gives the system's reason and warns that the log may be incomplete. It is shown once for each log; logs that fail together share one notice. It waits until no other dialog is open and you have paused typing for a moment. Logging stays on, in case space comes back
 - A log file or log folder that Nutshell creates (session, debug and issue logs) is readable only by you, SYSTEM and Administrators; one that already exists keeps its permissions, and FAT and exFAT drives have none to set. A copy of a log takes the permissions of the folder it is put in; a log moved on the same drive keeps its own
 
 ### Analysing an issue with AI
@@ -761,6 +770,14 @@ silent command raises no warning. A paste the server is not accepting keeps the
 stall warning instead, with no 20 second timeout. A session you have not typed
 into still disconnects after 90 seconds without any traffic from the server.
 
+Time the PC spent asleep does not count against a session. After a wake
+Nutshell asks each SSH server for a sign of life every 2 seconds, and
+disconnects a session only when 30 seconds pass without one.
+
+Setting the PC's clock back does not count either. The SSH library sends no
+keepalive until the clock is back where it was, so for that time Nutshell does
+not take silence for a lost connection.
+
 ---
 
 ## Directory Structure
@@ -812,6 +829,7 @@ Selected files by area, not a full listing.
 │   │   ├── cmd_classify_sens*.c       #   Secret reads: paths and variables, command rules, UNC paths, shell expansions, paths put together on the line, where a secret goes
 │   │   ├── cmd_classify_internal.h    #   What the classifier's files share (private to them)
 │   │   ├── cmd_detect.c/.h            #   Device-platform detection from the login banner and prompt
+│   │   ├── reconnect_platform.c/.h    #   An edited platform applies on reconnect
 │   │   ├── cmd_netrules.c/.h          #   Matcher for the network-device rule tables (word patterns to levels)
 │   │   ├── cmd_netrules_*.c           #   The rule tables, one file per vendor (Cisco, Aruba, Palo Alto, Fortinet), compiled in
 │   │   ├── cmd_policy.c/.h            #   Allowed level and Auto-approve policy per session
@@ -821,6 +839,7 @@ Selected files by area, not a full listing.
 │   │   ├── edit_scroll.c/.h           #   Scroll math for text editors
 │   │   ├── json_validate.c/.h         #   JSON string escaping for AI request bodies
 │   │   ├── key_encode.c/.h            #   Keystroke to xterm byte sequences
+│   │   ├── link_watch.c/.h            #   Is an SSH link alive: 90 s without a byte, and a fresh 30 s chance after the PC slept
 │   │   ├── local_shell.c/.h           #   Local shell resolver and command line (pure; probes injected)
 │   │   ├── admin_shell.c/.h           #   Administrator shell: helper command line and pipe frames (pure)
 │   │   ├── private_file.c/.h          #   Log files and folders private to the current user
@@ -870,7 +889,7 @@ Selected files by area, not a full listing.
 │   ├── term/                           # Terminal emulator & SSH
 │   │   ├── buffer.c                   #   Ring buffer management (scrollback, resize, reflow)
 │   │   ├── parser.c                   #   VT100/ANSI escape sequence parser
-│   │   ├── session_io.h               #   Transport-neutral session I/O (SSH, telnet, local)
+│   │   ├── session_io.c/.h            #   Transport-neutral session I/O (SSH, telnet, local)
 │   │   ├── term.c/.h                  #   Terminal structs, init, dirty tracking
 │   │   ├── term_wide.c/.h             #   Two-cell characters and the per-row combining-mark store
 │   │   ├── ssh_session.c/.h           #   SSH session lifecycle (connect, auth, disconnect)
@@ -957,7 +976,7 @@ Install the toolchain and libraries once:
 
 ```bash
 pacman -S mingw-w64-x86_64-gcc mingw-w64-x86_64-make mingw-w64-x86_64-libssh2 \
-          mingw-w64-x86_64-openssl mingw-w64-x86_64-zlib mingw-w64-x86_64-upx
+          mingw-w64-x86_64-openssl mingw-w64-x86_64-zlib upx
 ```
 
 Then, from a MINGW64 shell (or any shell with `C:\msys64\mingw64\bin` on PATH):
@@ -1002,6 +1021,10 @@ Always clean before building to ensure a full rebuild.
 | `make clean` | Remove all build artefacts |
 
 (On Windows substitute `mingw32-make` for `make`.)
+
+Each test has a time limit (300 s, four times that under the sanitizers): one that hangs ends the run with a non-zero exit and its name. `NUTSHELL_TEST_TIMEOUT_S` sets another limit, `0` none (for a debugger).
+
+Every pull request that changes code also builds the app on a hosted Windows runner, checks that the exe imports only system DLLs and runs `wintest` and `test` there (`.github/workflows/windows.yml`; not a required check).
 
 ### Memory Audit (Windows)
 

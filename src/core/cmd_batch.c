@@ -57,6 +57,7 @@ CmdBatch *cmd_batch_add(CmdBatchSet *set, const ApprovalQueue *defaults,
     if (defaults) {
         nb->q.policy = defaults->policy;
         cmd_policy_clamp(&nb->q.policy);
+        nb->q.conn = defaults->conn;
     }
 
     set->b[set->count++] = nb;
@@ -117,14 +118,39 @@ CmdBatch *cmd_batch_first_pending(CmdBatchSet *set)
     return NULL;
 }
 
+int cmd_batch_undecided(const CmdBatch *b)
+{
+    return b && !cmd_batch_is_tool(b) && !b->settled && !chat_approval_all_decided(&b->q);
+}
+
 CmdBatch *cmd_batch_next_runnable(CmdBatchSet *set)
 {
     if (!set) return NULL;
     for (int i = 0; i < set->count; i++) {
         if (set->b[i] && !cmd_batch_is_tool(set->b[i]) &&
+            !cmd_batch_undecided(set->b[i]) &&
             chat_approval_next_approved(&set->b[i]->q) >= 0)
             return set->b[i];
     }
+    return NULL;
+}
+
+int cmd_batch_lapsed(const CmdBatch *b, uint32_t conn)
+{
+    if (!b || cmd_batch_is_tool(b)) return 0;
+    for (int i = 0; i < b->q.count; i++) {
+        const ApprovalEntry *e = &b->q.entries[i];
+        if (e->status == APPROVE_APPROVED && !e->tool && e->conn != conn) return 1;
+    }
+    return 0;
+}
+
+CmdBatch *cmd_batch_next_lapsed(CmdBatchSet *set, uint32_t conn, int except_id)
+{
+    if (!set) return NULL;
+    for (int i = 0; i < set->count; i++)
+        if (set->b[i] && set->b[i]->id != except_id && cmd_batch_lapsed(set->b[i], conn))
+            return set->b[i];
     return NULL;
 }
 

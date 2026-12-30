@@ -289,6 +289,38 @@ int test_input_stall_null_safe(void)
     TEST_END();
 }
 
+/* No keepalive can go out (the PC's clock was set back): a program that prints
+ * nothing is not taken for a dead link, however long that lasts. */
+int test_input_stall_held_neither_warns_nor_closes(void)
+{
+    TEST_BEGIN();
+    InputStall st; input_stall_init(&st);
+    (void)input_stall_note_write(&st, 0, 0);
+    unsigned long now = 0;
+    for (int i = 0; i < 3600; i++) {
+        ASSERT_EQ(walk(&st, now, 1000, 0, 0), INPUT_STALL_NONE);
+        now += 1000;
+        input_stall_hold(&st, now);
+    }
+    ASSERT_EQ(st.armed, 1);
+    /* keepalives run again, and still nothing comes back */
+    ASSERT_EQ(walk(&st, now, INPUT_STALL_WARN_MS, 0, 0), INPUT_STALL_BEGIN);
+    now += INPUT_STALL_WARN_MS;
+    /* held with the warning up: it stays up, and the session open */
+    for (int i = 0; i < 60; i++) {
+        input_stall_hold(&st, now);
+        ASSERT_EQ(walk(&st, now, 1000, 0, 0), INPUT_STALL_NONE);
+        now += 1000;
+    }
+    ASSERT_EQ(st.shown, 1);
+    ASSERT_EQ(input_stall_step(&st, now, 5, 0), INPUT_STALL_END);
+    input_stall_hold(&st, now);                       /* not armed: no effect */
+    ASSERT_EQ(st.armed, 0);
+    ASSERT_EQ(input_stall_silent_ms(&st, now + 5), 0UL);
+    input_stall_hold(NULL, now);
+    TEST_END();
+}
+
 int test_input_stall_shown_skips_grace(void)
 {
     TEST_BEGIN();

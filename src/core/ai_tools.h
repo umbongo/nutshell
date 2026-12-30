@@ -249,6 +249,12 @@ int ai_tool_round_should_run(const char *provider, int tool_stop,
 int ai_stream_chunk_error(const char *provider, const char *json,
                           char *msg_out, size_t msg_size);
 
+/* What to show for the body of an HTTP error reply: the message in it (an "error" object
+ * or string, the body itself or the first of an array, or a top-level "message"), else the
+ * body as it came, which covers one cut off mid-JSON. Cleaned as ai_stream_chunk_error()
+ * cleans, and cut on a UTF-8 boundary to msg_size - 1. A NULL or empty body gives "". */
+void ai_http_error_text(const char *body, char *msg_out, size_t msg_size);
+
 /* Drop the empty slots (no name and no id) a provider's index gaps leave in
  * pending_tool_calls, keeping the others in order; pending_tool_count shrinks
  * to match. Returns how many were dropped. NULL gives 0. */

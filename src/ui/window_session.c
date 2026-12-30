@@ -3,6 +3,7 @@
 #ifdef _WIN32
 
 #include "window_internal.h"
+#include "reconnect_platform.h"
 #include "dlog.h"
 #include "conpty_anchor.h"
 #include "xmalloc.h"
@@ -173,9 +174,8 @@ Session *create_session(int rows, int cols) {
      * first assigns it. That was harmless for last_user_input_tick (every
      * real session gets a keystroke, a wheel scroll or an AI-panel
      * keypress within moments, self-healing the garbage before anything
-     * reads it) and for the SSH-only last_socket_data_tick,
-     * last_keepalive_tick and prev_bytes_read fields (nothing reads them
-     * before session_connect() or the first successful recv() sets them).
+     * reads it) and for the SSH-only link (nothing reads it before
+     * WM_CONN_DONE sets it).
      * last_term_input_tick is different: a session driven entirely from
      * the AI panel may never
      * get a single terminal keystroke, and ai_chat_dispatch_tick()'s no-prefix
@@ -184,8 +184,7 @@ Session *create_session(int rows, int cols) {
      * indeterminate value there is compared against GetTickCount() as if
      * it meant something. Zero reads as "long ago", the correct default
      * for "never". */
-    s->last_socket_data_tick = 0;
-    s->last_keepalive_tick   = 0;
+    link_watch_init(&s->link, 0, 0);
     s->last_user_input_tick  = 0;
     s->last_term_input_tick  = 0;
     s->last_recv_tick        = 0;
@@ -195,7 +194,6 @@ Session *create_session(int rows, int cols) {
     s->wheel_accum           = 0;
     s->hwheel_accum          = 0;
     mouse_tracker_forget(&s->mouse);
-    s->prev_bytes_read       = 0;
     s->next = g_session_list;
     g_session_list = s;
     return s;
@@ -503,8 +501,6 @@ static void local_shell_running(HWND hwnd, Session *s, int tidx, SessionIo io,
          s->conn_profile.name[0] ? s->conn_profile.name : "-");
 
     DWORD tick_now = GetTickCount();
-    s->last_socket_data_tick = tick_now;
-    s->last_keepalive_tick   = tick_now;
     s->last_user_input_tick  = tick_now;
     s->conn_state            = CONN_IDLE;
 
@@ -751,7 +747,7 @@ void on_status_click(int index, void *user_data, TabStatus status) {
         if (ans == IDYES) {
             if (g_paste.io_ctx == s->io.ctx)
                 paste_cancel();
-            term_say(s->term, "\r\n[Disconnected by user]\r\n", 25);
+            term_end_connection(s->term, "[Disconnected by user]");
             ai_panel_detach(s);
             session_close_io(s);
             if (s->session_log) { fclose(s->session_log); s->session_log = NULL; }
@@ -774,13 +770,17 @@ void on_status_click(int index, void *user_data, TabStatus status) {
         }
         /* Clean up any leftover transport state */
         session_close_io(s);
-        term_reset_mouse(s->term);     /* a new connection starts with the mouse off */
-        term_clear_title(s->term);     /* and with no program title */
+        term_begin_connection(s->term);   /* none of the old program's modes carry over */
+        window_update_scrollbar(hParent);
         window_caption_refresh(hParent, false);
         mouse_tracker_forget(&s->mouse);
-        if (s->session_log) { fclose(s->session_log); s->session_log = NULL; }
+        if (s->session_log) {
+            fclose(s->session_log);
+            s->session_log = NULL;
+            /* Lit again only by a new log, so not by a failed attempt. */
+            tabs_set_logging(g_hwndTabs, tabs_find(g_hwndTabs, s), 0);
+        }
         DLOG_EV(DLOG_GENERAL, DLOG_INFO, s->log_id, "session.reconnect");
-        if (s->term->anchor == TERM_ANCHOR_TOP) term_push_screen_to_scrollback(s->term);
 
         if (!is_local) {
             /* Re-populate password from config — it was zeroed after first auth */
@@ -792,6 +792,17 @@ void on_status_click(int index, void *user_data, TabStatus status) {
             if (pr)
                 memcpy(s->conn_profile.top_anchor, pr->top_anchor,
                        sizeof(s->conn_profile.top_anchor));
+        }
+
+        /* So does an edited platform, a local shell's too (start_local_shell()
+         * below then locks by the shell what the profile leaves open). */
+        const Profile *own = reconnect_own_profile(g_config, &s->conn_profile);
+        if (own) {
+            memcpy(s->conn_profile.platform, own->platform,
+                   sizeof(s->conn_profile.platform));
+            reconnect_apply_platform(own->platform, &s->ai_state.platform,
+                                     &s->platform_locked, &s->platform_scanned,
+                                     &s->platform_scan_ticks);
         }
 
         int tidx = tabs_find(g_hwndTabs, s);

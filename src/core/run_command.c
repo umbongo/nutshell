@@ -531,7 +531,8 @@ int runcmd_capture_take(RunCmdCapture *c, const Terminal *t, const char *command
 
 int runcmd_cause_relaunches(RunCmdCause c)
 {
-    return c == RUNCMD_CAUSE_SETTLED || c == RUNCMD_CAUSE_TIMEOUT || c == RUNCMD_CAUSE_RETRY;
+    return c == RUNCMD_CAUSE_SETTLED || c == RUNCMD_CAUSE_TIMEOUT ||
+           c == RUNCMD_CAUSE_NOT_SENT || c == RUNCMD_CAUSE_RETRY;
 }
 
 int runcmd_cause_appends(RunCmdCause c)
@@ -549,7 +550,8 @@ int runcmd_cause_captures(RunCmdCause c)
 int runcmd_cause_starts_next(RunCmdCause c)
 {
     return c == RUNCMD_CAUSE_SETTLED || c == RUNCMD_CAUSE_DECIDED ||
-           c == RUNCMD_CAUSE_TIMEOUT || c == RUNCMD_CAUSE_STOP;
+           c == RUNCMD_CAUSE_TIMEOUT || c == RUNCMD_CAUSE_NOT_SENT ||
+           c == RUNCMD_CAUSE_STOP;
 }
 
 int runcmd_finish_relaunches(RunCmdCause c, int displayed, int busy, int stored)
@@ -575,6 +577,7 @@ RunCmdPathPlan runcmd_path_plan(RunCmdPath p)
     case RUNCMD_PATH_TICK_END:       r.cause = RUNCMD_CAUSE_SETTLED;        break;
     case RUNCMD_PATH_DECIDED:        r.cause = RUNCMD_CAUSE_DECIDED;        break;
     case RUNCMD_PATH_TIMEOUT:        r.cause = RUNCMD_CAUSE_TIMEOUT;        break;
+    case RUNCMD_PATH_NOT_SENT:       r.cause = RUNCMD_CAUSE_NOT_SENT;       break;
     case RUNCMD_PATH_STOP:           r.cause = RUNCMD_CAUSE_STOP;           break;
     case RUNCMD_PATH_SESSION_ENDED:  r.cause = RUNCMD_CAUSE_SESSION_ENDED;  break;
     case RUNCMD_PATH_TAB_SWITCH:     r.cause = RUNCMD_CAUSE_TAB_SWITCH;     break;
@@ -617,6 +620,7 @@ static const char *cause_reason(RunCmdCause c)
 {
     switch (c) {
     case RUNCMD_CAUSE_TIMEOUT:       return "the terminal did not show a prompt in time";
+    case RUNCMD_CAUSE_NOT_SENT:      return "an earlier command could not be sent";
     case RUNCMD_CAUSE_RETRY:         return "the user retried";
     case RUNCMD_CAUSE_STOP:          return NOTE_STOP_REASON;
     case RUNCMD_CAUSE_TAB_SWITCH:    return "the user switched tabs";
@@ -693,19 +697,22 @@ static int excerpt_content(const RunCmdCapture *cap, AiToolResult *res)
     return 1;
 }
 
-/* A command the dispatcher never wrote (no session, refused characters) whose
- * entry nonetheless reads EXECUTING or COMPLETED: say it did not run. 1 when
- * the note was written (no excerpt follows). */
+/* A command the dispatcher tried to write and could not (no session, refused
+ * characters, a refused write), whether its entry is APPROVED again or reads
+ * EXECUTING or COMPLETED: say it did not run, and why. 1 when the note was
+ * written (no excerpt follows). */
 static int slot_unsent_note(NoteBuf *nb, const RunCmdCall *c, const ApprovalQueue *q,
                             AiToolResult *res)
 {
     if (c->unsent == RUNCMD_UNSENT_NONE || !q || c->entry < 0 || c->entry >= q->count)
         return 0;
     const ApprovalStatus st = q->entries[c->entry].status;
-    if (st != APPROVE_COMPLETED && st != APPROVE_EXECUTING) return 0;
+    if (st != APPROVE_COMPLETED && st != APPROVE_EXECUTING && st != APPROVE_APPROVED) return 0;
     if (c->unsent == RUNCMD_UNSENT_UNSAFE) {
         note_part(nb, "not run (command rejected: control characters)");
         res->is_error = 1;
+    } else if (c->unsent == RUNCMD_UNSENT_REFUSED) {
+        note_part(nb, "not run (the session did not accept the command)");
     } else {
         note_part(nb, "not run (session ended)");
     }

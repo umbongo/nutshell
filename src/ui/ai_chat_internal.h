@@ -13,7 +13,7 @@
 
 #include "ai_prompt.h"
 #include "ai_conv_guard.h"
-#include "dispatch_alt_stall.h"
+#include "cmd_dispatch.h"
 #include "thinking_mode.h"
 #include "ai_tools.h"
 #include "ai_agentic.h"
@@ -160,7 +160,6 @@ typedef struct {
 #define THINKING_ANIM_MS  400   /* Dot animation interval */
 #define HEARTBEAT_MS      1000  /* Heartbeat interval */
 #define CMD_QUEUE_POLL_MS 250   /* Dispatcher tick interval */
-#define PROMPT_QUIET_MS   400   /* Terminal must be quiet this long at a prompt */
 
 /* Every AiChatData field is read and written on the UI thread only. The AI
  * stream thread (ai_chat_stream_thread_proc) owns nothing here -- it reads and
@@ -256,43 +255,14 @@ typedef struct {
      * time, only once active_term is back at a shell prompt. Any number
      * of batches may be pending at once (see src/core/cmd_batch.h and
      * docs/superpowers/specs/2026-09-09-pending-command-batches.md); the
-     * dispatcher only ever runs one at a time -- dispatch_batch_id says
-     * which. See ai_chat_dispatch_start()/ai_chat_dispatch_tick(). */
-    int dispatch_active;             /* 1 while the dispatcher is running */
+     * dispatcher only ever runs one at a time -- dispatch.batch_id says
+     * which. See src/core/cmd_dispatch.h, ai_chat_dispatch_start() and
+     * ai_chat_dispatch_tick(). */
+    CmdDispatch dispatch;
     int session_end_row_posted;      /* the "session ended" row is out for the
-                                      * session now attached; reset when a
+                                      * ended session now shown (never set with
+                                      * a live transport attached); reset when a
                                       * session is (re)attached */
-    int dispatch_batch_id;           /* CmdBatch id currently being dispatched, or 0 */
-    unsigned long dispatch_seq;      /* last-seen active_term->write_seq */
-    int dispatch_await_echo;         /* 1 until the terminal changes after a send */
-    DWORD dispatch_last_change_tick; /* GetTickCount() of the last write_seq change */
-    int dispatch_last_idx;           /* batch queue index last set EXECUTING, or -1 */
-    int dispatch_sent_count;         /* commands sent so far in this dispatch run */
-    int dispatch_stall_reported;     /* 1 once the "shell is waiting for more
-                                       * input" status line has been posted for
-                                       * the current stall; cleared the moment
-                                       * the terminal produces output again, so
-                                       * the line appears once per stall */
-    /* No-prefix safety wait (dispatch_line_clear.h): set the first tick
-     * the command about to be sent finds the line ambiguous (or a
-     * keystroke too recent) rather than clearly clear; 0 while not
-     * currently waiting on it. Mirrors dispatch_stall_reported's
-     * report-once behaviour, but unlike a continuation-prompt stall this
-     * one is bounded -- see dispatch_ambiguous_prompt_timed_out(). */
-    DWORD dispatch_ambiguous_since_tick;
-    int   dispatch_ambiguous_reported; /* 1 once this stall's status line
-                                         * has been posted */
-    /* Diagnostic-only (dispatch_log_stall_if_due(), %TEMP%\nutshell.log):
-     * dispatch_start_tick is set once per ai_chat_dispatch_start() and never
-     * touched again, for "settled after X ms". dispatch_last_progress_tick
-     * is set at ai_chat_dispatch_start() and every actual send (execute_command())
-     * -- a batch that hasn't moved either in >3 s is "stalled".
-     * dispatch_last_diag_log_tick rate-limits the stall log itself to
-     * once per 2 s so a long-stuck batch does not flood the file. */
-    DWORD dispatch_start_tick;
-    DWORD dispatch_last_progress_tick;
-    DWORD dispatch_last_diag_log_tick;
-    DispatchAltStall alt_stall;   /* the 3 s "full-screen program is open" status row (dispatch_alt_stall.h) */
     int save_reasoning;           /* "ai_save_reasoning": AI_SAVE_REASONING_*; ai_chat_set_save_reasoning() sets it, Ask until the host pushes it */
     int fullscreen_typing;        /* "ai_fullscreen_typing": ai_chat_set_fullscreen_typing() sets it; 0 until the host pushes it */
     int stream_phase;  /* 0=not started, 1=in thinking, 2=in content */
@@ -486,6 +456,14 @@ static inline const char *active_shell_name(const AiChatData *d)
     return (d && d->shell_name[0]) ? d->shell_name : NULL;
 }
 
+/* The connection the displayed session is on (SessionIo.conn), 0 for none or one
+ * that is dead and not yet reported. What the user or Auto-approve approves now
+ * is approved for it and no other. */
+static inline uint32_t active_conn(const AiChatData *d)
+{
+    return d ? session_io_live_conn(d->active_io) : 0;
+}
+
 /* Helper: check if the currently active session has a busy AI stream */
 #define ACTIVE_BUSY(d) ((d)->active_state && (d)->active_state->busy)
 
@@ -638,6 +616,10 @@ void ai_chat_runcmd_answer_reply(AiChatData *d, AiSessionState *owner,
 void ai_chat_runcmd_answer_oom(AiChatData *d, AiSessionState *owner);
 void ai_chat_dispatch_start(AiChatData *d, int batch_id);
 void ai_chat_maybe_start_next_batch(AiChatData *d);
+/* End every batch of the displayed session that holds a command approved for a
+ * connection that is over (cmd_batch_lapsed()), the running one excepted: that
+ * is the tick's. Nothing is typed and no request starts. */
+void ai_chat_end_lapsed_batches(AiChatData *d);
 /* Stop the dispatcher (see ai_chat_dispatch.c). `cause` is the RunCmdCause the
  * running batch is answered with when it is a run_command batch (read from
  * runcmd_path_plan(<the path>).cause at each caller); an [EXEC] batch ignores it. */
@@ -673,7 +655,12 @@ void ai_chat_cancel_tool_batches(AiChatData *d, AiSessionState *state);
 
 /* ai_chat_send.c */
 void ai_chat_register_tools(AiChatData *d, int settings_tool_enabled);
-int  ai_chat_launch_stream_thread(AiChatData *d, const char *src);   /* 1 launched, 0 failed (a status row says why) */
+/* 1 launched, 0 failed (a status row says why). `conn` is the connection the
+ * request speaks for: Auto-approve runs nothing its reply proposes in another
+ * one. The attached one (active_conn()) when the user started the request by
+ * typing, speaking or Retry; for one Nutshell starts itself after a batch, the
+ * connection that batch ran in (d->dispatch.conn, 0 for none). */
+int  ai_chat_launch_stream_thread(AiChatData *d, const char *src, uint32_t conn);
 void ai_chat_abort_session_stream(AiChatData *d, AiSessionState *state);
 void ai_chat_drain_stream_messages(HWND hwnd);
 void ai_chat_cancel_active_stream(AiChatData *d);
@@ -683,7 +670,7 @@ VoiceSendStatus ai_chat_send_user_message_ex(AiChatData *d, int voice_turn);
 /* 0: a stream launched (or the text rides a pending relaunch); -1: nothing
  * launched (the next waiting batch has been started). */
 int ai_chat_send_continue_message(AiChatData *d, const char *msg_text,
-                                  int unattended);
+                                  int unattended, uint32_t conn);
 /* Relaunch from a conversation that now ends on a run_command results turn: no
  * USER turn. Same guard as the continue message; counts as a round
  * (ai_rounds_continue), flushes the displayed session's queued notes and
@@ -691,7 +678,7 @@ int ai_chat_send_continue_message(AiChatData *d, const char *msg_text,
  * in flight, 0 when nothing launched (the guard, or a launch that failed and
  * said so in a status row): the run_command finish then takes its no-relaunch
  * tail. */
-int ai_chat_send_tool_results(AiChatData *d, int unattended);
+int ai_chat_send_tool_results(AiChatData *d, int unattended, uint32_t conn);
 
 /* ai_chat_status.c */
 void ai_chat_invalidate_status_line(AiChatData *d);

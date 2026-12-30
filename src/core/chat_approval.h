@@ -2,6 +2,7 @@
 #ifndef NUTSHELL_CHAT_APPROVAL_H
 #define NUTSHELL_CHAT_APPROVAL_H
 
+#include <stdint.h>
 #include "cmd_classify.h"
 #include "cmd_policy.h"
 
@@ -50,6 +51,9 @@ typedef struct {
                                   * only a click decides it, and no command walker
                                   * (next_approved, block_disallowed, unblock_all, the
                                   * continue text) touches it. Zeroed on every add. */
+    uint32_t conn;              /* the queue's `conn` when the entry became APPROVED:
+                                  * the connection the yes was given for. 0 on
+                                  * every add that does not approve. */
 } ApprovalEntry;
 
 typedef struct {
@@ -57,6 +61,9 @@ typedef struct {
     int count;
     CmdPolicy policy;   /* the session's one policy: the `allowed` ceiling and
                           * the `unattended` marker (src/core/cmd_policy.h). */
+    uint32_t conn;      /* the connection (SessionIo.conn) an approval is given for
+                          * from now on: the owner sets it before each one. 0: no
+                          * transport attached. */
 } ApprovalQueue;
 
 /* Initialize approval queue. */
@@ -128,6 +135,20 @@ int chat_approval_approve(ApprovalQueue *q, int index);
 /* Deny a specific command by index. Returns 0 on success. */
 int chat_approval_deny(ApprovalQueue *q, int index);
 
+/* The user takes back the whole card: deny entry `index` when it is PENDING, or
+ * APPROVED and not sent yet (its connection is forgotten). Returns 0 on success;
+ * -1, and nothing changed, for any other status and for an approved tool entry. */
+int chat_approval_deny_unsent(ApprovalQueue *q, int index);
+
+/* A card waits as a whole. Call once, when every entry of a reply's queue has
+ * been added and before the card is shown or started: with any entry PENDING,
+ * or held above the ceiling (BLOCKED and not quoted), each command the policy
+ * approved by itself goes back to PENDING and forgets its connection, so the
+ * user decides all of them together. Every other entry stays as it is: a held
+ * one runs only once the ceiling is raised. A quoted entry makes nothing wait
+ * (no ceiling lets it run). Returns how many went back. */
+int chat_approval_mixed_waits(ApprovalQueue *q);
+
 /* Approve all pending commands. Returns number approved. */
 int chat_approval_approve_all(ApprovalQueue *q);
 
@@ -140,7 +161,7 @@ int chat_approval_all_decided(const ApprovalQueue *q);
  * -- the card must stay up so the user can raise the policy ceiling
  * and run, or Deny all). Returns 0 for an empty queue, or once every entry
  * is settled into APPROVED/DENIED (with at least one APPROVED alongside
- * any BLOCKED entries -- the auto-approve case, where something runs). */
+ * any BLOCKED entries: the user ran the rest of the card). */
 int chat_approval_needs_user(const ApprovalQueue *q);
 
 /* Get next approved command that hasn't started executing. A tool entry
@@ -168,7 +189,7 @@ int chat_approval_unblock_all(ApprovalQueue *q);
  * above policy.allowed. A tool entry is never blocked. Returns number blocked. */
 int chat_approval_block_disallowed(ApprovalQueue *q);
 
-/* Reset the queue (e.g., for new AI response). Preserves the policy. */
+/* Reset the queue (e.g., for new AI response). Preserves the policy and `conn`. */
 void chat_approval_reset(ApprovalQueue *q);
 
 #endif /* NUTSHELL_CHAT_APPROVAL_H */

@@ -109,6 +109,9 @@ int test_session_helpers_null_safe(void)
     ASSERT_EQ(ssh_session_authenticated(NULL), 0);
     ASSERT_EQ(ssh_session_last_errno(NULL), 0);
     ssh_session_set_keepalive(NULL, 30);               /* must not crash */
+    int next_s = 7;
+    ssh_session_keepalive(NULL, &next_s);
+    ASSERT_EQ(next_s, 0);
 
     /* A fresh session has not authenticated. */
     SshSession *s = ssh_session_new();

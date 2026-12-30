@@ -908,17 +908,21 @@ static LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lPara
                         if (s->io.kind == SESSION_SSH) {
                             DWORD now_tick = GetTickCount();
 
-                            /* Track socket-level liveness via the libssh2 RECV
-                             * callback's byte counter.  Any change since last
-                             * tick — including silently-consumed keepalive
-                             * replies — proves the link is alive. */
-                            if (s->ssh) {
-                                uint64_t curr = s->ssh->bytes_read_total;
-                                if (curr != s->prev_bytes_read) {
-                                    s->last_socket_data_tick = now_tick;
-                                    s->prev_bytes_read = curr;
-                                }
-                            }
+                            /* Socket-level liveness (src/core/link_watch.h), from
+                             * the libssh2 RECV callback's byte counter: any change
+                             * -- a silently consumed keepalive reply included --
+                             * proves the link is alive. After the PC slept or this
+                             * thread was blocked the link gets a fresh chance: the
+                             * keepalive below goes out in this same tick. */
+                            LinkWatchEvent link_ev = LINK_WATCH_NONE;
+                            if (s->ssh)
+                                link_ev = link_watch_step(&s->link, now_tick,
+                                                          s->ssh->bytes_read_total);
+                            if (link_ev == LINK_WATCH_WAKE)
+                                DLOG(DLOG_SSH, DLOG_INFO, s->log_id, "ssh.link.wake",
+                                     "silent_ms=%lu chance_ms=%lu",
+                                     (unsigned long)link_watch_silent_ms(&s->link, now_tick),
+                                     (unsigned long)LINK_WATCH_CHANCE_MS);
 
                             /* Unanswered input (src/core/input_stall.h): a keystroke
                              * written with no byte back -- echo, output or a
@@ -954,8 +958,7 @@ static LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lPara
                                     paste_connection_lost(s);
                                     DLOG(DLOG_SSH, DLOG_WARN, s->log_id, "ssh.timeout.input",
                                          "silent_ms=%lu", silent_ms);
-                                    term_say(s->term,
-                                                 "\r\n[Connection timed out]\r\n", 26);
+                                    term_end_connection(s->term, "[Connection timed out]");
                                     ai_panel_detach(s);
                                     session_close_io(s);   /* also clears the tab's warning */
                                     if (tidx_in >= 0)
@@ -974,7 +977,8 @@ static LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lPara
                                             tabs_set_unanswered(g_hwndTabs, tidx_in, 0);
                                     }
                                     const int want_ka = input_stall_keepalive_s(
-                                        &s->input_stall, now_ul, SSH_KEEPALIVE_IDLE_S);
+                                        &s->input_stall, now_ul,
+                                        link_watch_keepalive_s(&s->link, SSH_KEEPALIVE_IDLE_S));
                                     if (want_ka != s->ka_applied_s) {
                                         ssh_session_set_keepalive(s->ssh, want_ka);
                                         s->ka_applied_s = want_ka;
@@ -982,34 +986,23 @@ static LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lPara
                                 }
                             }
 
-                            /* Drive libssh2 keepalive ~once per second.  The
-                             * library handles the 30s send cadence internally;
-                             * we just need to give it CPU time. */
-                            if (now_tick - s->last_keepalive_tick >= 1000u) {
-                                int next_secs = 0;
-                                /* Called even while a packet is half sent: libssh2 then
-                                 * returns EAGAIN for a different packet and leaves the
-                                 * pending one alone, and a pending keepalive can only be
-                                 * finished by this call, so skipping it could wedge the
-                                 * outbound side (libssh2 1.11 transport.c send_existing). */
-                                if (s->ssh && s->ssh->session)
-                                    libssh2_keepalive_send(s->ssh->session,
-                                                           &next_secs);
-                                s->last_keepalive_tick = now_tick;
-                            }
+                            /* Drive libssh2's keepalive, once a second: it keeps the
+                             * 30 s cadence itself and only needs to be called. */
+                            const int held_s = link_watch_keepalive(
+                                &s->link, &s->input_stall, now_tick, s->ka_applied_s,
+                                ssh_session_keepalive, s->ssh, &link_ev);
+                            if (held_s)
+                                DLOG(DLOG_SSH, DLOG_INFO, s->log_id, "ssh.keepalive.held",
+                                     "next_s=%d interval_s=%d", held_s, s->ka_applied_s);
 
                             /* Network-failure rail: no socket bytes at all
                              * (not even keepalive replies) for the threshold. */
-                            if (poll_rc != -2 && s->io.ctx &&
-                                ssh_network_should_timeout(now_tick,
-                                                           s->last_socket_data_tick,
-                                                           NETWORK_FAILURE_TIMEOUT_MS)) {
+                            if (poll_rc != -2 && s->io.ctx && link_ev == LINK_WATCH_TIMEOUT) {
                                 s->term->full_redraw_needed = true;
                                 paste_connection_lost(s);
                                 DLOG(DLOG_SSH, DLOG_WARN, s->log_id, "ssh.timeout.network",
-                                     "silent_ms=%lu", (unsigned long)(now_tick - s->last_socket_data_tick));
-                                term_say(s->term,
-                                             "\r\n[Connection timed out]\r\n", 26);
+                                     "silent_ms=%lu", (unsigned long)link_watch_silent_ms(&s->link, now_tick));
+                                term_end_connection(s->term, "[Connection timed out]");
                                 ai_panel_detach(s);
                                 session_close_io(s);
                                 int tidx_net = tabs_find(g_hwndTabs, s);
@@ -1026,15 +1019,14 @@ static LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lPara
                                     g_config->settings.ssh_user_idle_timeout_mins)) {
                                 char banner[64];
                                 int n = snprintf(banner, sizeof(banner),
-                                                 "\r\n[Disconnected after %d min idle]\r\n",
+                                                 "[Disconnected after %d min idle]",
                                                  g_config->settings.ssh_user_idle_timeout_mins);
-                                if (n < 0) n = 0;
-                                if (n > (int)sizeof(banner)) n = (int)sizeof(banner) - 1;
+                                if (n < 0) banner[0] = '\0';
                                 s->term->full_redraw_needed = true;
                                 paste_connection_lost(s);
                                 DLOG(DLOG_SSH, DLOG_INFO, s->log_id, "ssh.timeout.idle", "mins=%d",
                                      g_config->settings.ssh_user_idle_timeout_mins);
-                                term_say(s->term, banner, (size_t)n);
+                                term_end_connection(s->term, banner);
                                 ai_panel_detach(s);
                                 session_close_io(s);
                                 int tidx_idle = tabs_find(g_hwndTabs, s);
@@ -1052,7 +1044,7 @@ static LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lPara
                             paste_connection_lost(s);
                             DLOG(DLOG_SSH, DLOG_WARN, s->log_id, "ssh.connection_lost",
                                  "kind=%s", session_kind_name(s->io.kind));
-                            term_say(s->term, "\r\n[Connection lost]\r\n", 21);
+                            term_end_connection(s->term, "[Connection lost]");
                             ai_panel_detach(s);
                             session_close_io(s);
                             int tidx_lost = tabs_find(g_hwndTabs, s);
@@ -1074,14 +1066,11 @@ static LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lPara
                                  session_kind_name(s->io.kind));
                             if (s->io.kind == SESSION_TELNET) {
                                 char line[304];
-                                line[0] = '\r'; line[1] = '\n';
-                                size_t n = tn_status_line(TN_LINE_CLOSED,
-                                    s->conn_profile.host, s->conn_profile.port,
-                                    line + 2, sizeof(line) - 4);
-                                line[n + 2] = '\r'; line[n + 3] = '\n';
-                                term_say(s->term, line, n + 4);
+                                (void)tn_status_line(TN_LINE_CLOSED, s->conn_profile.host,
+                                                     s->conn_profile.port, line, sizeof(line));
+                                term_end_connection(s->term, line);
                             } else {
-                                term_say(s->term, "\r\n[Connection Closed]\r\n", 23);
+                                term_end_connection(s->term, "[Connection Closed]");
                             }
                             ai_panel_detach(s);
                             session_close_io(s);
@@ -1190,6 +1179,8 @@ static LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lPara
                 /* Outside the per-session io.ctx/CONN_IDLE gate above. */
                 selection_tick(hwnd);
                 window_caption_tick(hwnd);
+                /* Whichever path wrote to a log, its failure shows here. */
+                log_notice_poll(hwnd);
             } else if (wParam == 2) {
                 /* 500ms animation: append dots to each connecting session */
                 BOOL needs_repaint = FALSE;
@@ -1312,6 +1303,10 @@ static LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lPara
 
         case WM_OPEN_DEMO_NOTICE:
             show_demo_notice(hwnd, (int)wParam);
+            return 0;
+
+        case WM_LOG_NOTICE:
+            log_notice_show(hwnd);
             return 0;
 
         case WM_NOTICE_LATER: {
@@ -1699,10 +1694,8 @@ static LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lPara
 
             s->conn_state = CONN_IDLE;
             DWORD tick_now = GetTickCount();
-            s->last_socket_data_tick = tick_now;
-            s->last_keepalive_tick   = tick_now;
             s->last_user_input_tick  = tick_now;
-            s->prev_bytes_read       = (s->ssh ? s->ssh->bytes_read_total : 0);
+            link_watch_init(&s->link, tick_now, s->ssh ? s->ssh->bytes_read_total : 0);
 
             if (is_tn && conn_result == 0) {
                 /* The engine copies the credentials; the session's own copy
@@ -2700,6 +2693,7 @@ static LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lPara
             return 1;
 
         case WM_DESTROY:
+            log_notice_app_closing();
             rclick_paste_abort(hwnd);
             origin_tip_destroy();
             /* The AI panel first: its WM_DESTROY saves the conversation into

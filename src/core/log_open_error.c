@@ -3,11 +3,16 @@
 #include <stdio.h>
 #include <string.h>
 
+const char *log_error_reason(int err)
+{
+    const char *reason = (err != 0) ? strerror(err) : NULL;
+    return (reason && reason[0]) ? reason : "unknown error";
+}
+
 size_t log_open_error_text(const char *path, int err, char *out, size_t cap)
 {
     if (!out || cap == 0) return 0;
-    const char *reason = (err != 0) ? strerror(err) : "unknown error";
-    if (!reason || !reason[0]) reason = "unknown error";
+    const char *reason = log_error_reason(err);
     int n = snprintf(out, cap,
                      "Logging was not started. Nutshell could not open the log file\n"
                      "%s\n"

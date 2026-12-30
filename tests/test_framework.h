@@ -4,6 +4,7 @@
 #include <stdio.h>
 #include <string.h>
 #include <stdint.h>
+#include "test_watchdog.h"
 /* test_fopen_private() below needs POSIX open()/fdopen(). Under -std=c11
  * glibc hides those behind __STRICT_ANSI__, and an implicit declaration
  * truncates the returned FILE* to int -- a segfault at the first write,
@@ -82,7 +83,8 @@ extern int _tf_failed;
 extern int _tf_run;
 extern int _tf_skipped;
 
-#define TEST_BEGIN() int _tf_local_fail = 0; printf("[RUN ] %s\n", __func__)
+#define TEST_BEGIN() \
+    int _tf_local_fail = 0; printf("[RUN ] %s\n", __func__); tf_watch_begin(__func__)
 
 #define TEST_END() \
     do { \

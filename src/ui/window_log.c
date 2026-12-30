@@ -14,6 +14,7 @@
 #include "cmd_policy.h"
 #include "gdip_png.h"
 #include "profile_kind.h"
+#include "session_log.h"
 
 static const char *APP_TITLE = "Nutshell v" APP_VERSION;
 
@@ -69,6 +70,7 @@ FILE *open_session_log(Session *s, const char *name, const char *hostname)
 
     errno = 0;
     FILE *f = fopen_session_log(path, s ? s->log_id : 0u);
+    if (f && s && s->term) session_log_reset(&s->term->log);   /* a new log */
     if (!f) {
         /* Say so on the tab's own screen (a modal notice at connect would
          * stall the connect): the indicator stays off and the line says why.
@@ -133,6 +135,7 @@ void on_log_toggle(int index, void *user_data) {
         errno = 0;
         s->session_log = fopen_session_log(path, s->log_id);
         if (s->session_log) {
+            if (s->term) session_log_reset(&s->term->log);
             tabs_set_logging(g_hwndTabs, tidx, 1);
         } else {
             /* Say so: the indicator stays off and the user is told why. */
@@ -143,6 +146,71 @@ void on_log_toggle(int index, void *user_data) {
         }
     }
     (void)index;
+}
+
+/* ---- A session log that cannot be written ------------------------------- */
+
+static int g_app_closing;
+
+void log_notice_app_closing(void)
+{
+    g_app_closing = 1;
+}
+
+/* A tab that is logging and whose failure has not been told. A tab being
+ * closed has left the list, so it is never named. */
+static int log_notice_wanted(const Session *s)
+{
+    return s->session_log && s->term && session_log_notice_due(&s->term->log);
+}
+
+static int log_notice_may_show_now(HWND hwnd)
+{
+    /* A dialog, a notice, a menu or a window being dragged would have the
+     * notice stacked on it; a minimised window would hide it. */
+    GUITHREADINFO gti;
+    memset(&gti, 0, sizeof(gti));
+    gti.cbSize = sizeof(gti);
+    const int in_modal_loop = GetGUIThreadInfo(GetCurrentThreadId(), &gti) &&
+        (gti.flags & (GUI_INMENUMODE | GUI_POPUPMENUMODE |
+                      GUI_SYSTEMMENUMODE | GUI_INMOVESIZE));
+    const int busy = !IsWindowEnabled(hwnd) || IsIconic(hwnd) ||
+                     notice_dlg_is_open() || in_modal_loop;
+    LASTINPUTINFO lii = { sizeof(lii), 0 };
+    const DWORD idle = GetLastInputInfo(&lii) ? GetTickCount() - lii.dwTime
+                                              : SESSION_LOG_NOTICE_QUIET_MS;
+    return session_log_notice_may_show(g_app_closing, busy, idle);
+}
+
+void log_notice_poll(HWND hwnd)
+{
+    for (const Session *s = g_session_list; s; s = s->next) {
+        if (!log_notice_wanted(s)) continue;
+        if (log_notice_may_show_now(hwnd))
+            (void)PostMessage(hwnd, WM_LOG_NOTICE, 0, 0);
+        return;
+    }
+}
+
+/* One notice for every log that is failing now: a full disk takes them all. */
+void log_notice_show(HWND hwnd)
+{
+    if (!log_notice_may_show_now(hwnd)) return;   /* the next tick asks again */
+    const char *names[TABS_MAX];
+    int errs[TABS_MAX];
+    int count = 0;
+    for (Session *s = g_session_list; s && count < TABS_MAX; s = s->next) {
+        if (!log_notice_wanted(s)) continue;
+        names[count] = s->conn_profile.name[0] ? s->conn_profile.name
+                     : s->conn_profile.host[0] ? s->conn_profile.host : "Session";
+        errs[count] = session_log_errno(&s->term->log);
+        session_log_notice_told(&s->term->log);
+        count++;
+    }
+    if (count == 0) return;
+    Notice n;
+    notice_log_write_failed(&n, names, errs, count);
+    (void)notice_dlg_show(hwnd, &n, g_theme);
 }
 
 /* ---- Debug log: Mark Issue, Open Debug Log Folder ----------------------------

@@ -245,6 +245,39 @@ Invoke-IgnoringCtrlC {
     } -ExtraArgs @("-sn", "ps") -ExtraProfiles @(@{ name = "ps"; kind = "local"; shell = "powershell.exe -NoLogo -NoProfile" })
 }
 
+# ---- local_reconnect_after_full_screen_program ---------------------------------
+# The shell ends while a full-screen program's modes are set (the console passes
+# them on), and the tab reconnects: an ordinary shell again, old text kept.
+Invoke-Case "local_reconnect_after_full_screen_program" @{ debug_enabled = $true; debug_level_term = "trace"; debug_log_dir = "debuglogs" } {
+    param($s)
+    Start-NutshellLogging -Session $s | Out-Null
+    Wait-NutshellPowerShellPrompt -Session $s
+    Send-NutshellLine -Session $s -Line '1..60 | % { "OLD{0:D3}" -f $_ }' -SettleMs 1500
+    $modes = '$e=[string][char]27; [Console]::Write("$e[?1049h$e[?1h$e[?2004h$e[?25l$e[1;5r$e[2;1HPAGE" + "TEXT$e[7m"); sleep 2; [Environment]::Exit(0)'
+    Send-NutshellLine -Session $s -Line $modes -SettleMs 4000
+    Assert-True (Wait-NutshellDebugLog -Session $s -Pattern 'term\.alt_screen\.enter' -TimeoutSec 5) `
+        "the console did not pass the alternate screen on: the case proves nothing"
+    Assert-True (Wait-NutshellDebugLog -Session $s -Pattern 'shell\.exit' -TimeoutSec 10) "the shell did not end"
+    Save-NutshellScreenshot -Session $s -Path (Join-Path $Artifacts "local_reconnect-1-ended.png") | Out-Null
+
+    Send-NutshellCommand -Session $s -Id 2003 -SettleMs 1500      # a disconnected tab: reconnect
+    Start-NutshellLogging -Session $s | Out-Null
+    Wait-NutshellPowerShellPrompt -Session $s -TimeoutSec 30
+    Send-NutshellLine -Session $s -Line '1..100 | % { "NEW{0:D3}" -f $_ }' -SettleMs 2500
+    Save-NutshellScreenshot -Session $s -Path (Join-Path $Artifacts "local_reconnect-2-live.png") | Out-Null
+    Set-Clipboard -Value "nutshell-no-selection"
+    Send-NutshellCommand -Session $s -Id 2012 -SettleMs 500
+    Send-NutshellCommand -Session $s -Id 2010 -SettleMs 500
+    $text = [string](Get-Clipboard -Raw)
+    $old = [regex]::Matches($text, 'OLD\d{3}').Count
+    $new = [regex]::Matches($text, 'NEW\d{3}').Count
+    $closed = [regex]::Matches($text, '\[Connection Closed\]').Count
+    Assert-True ($old -eq 60) "the scrollback holds $old of the 60 lines from before the shell ended"
+    Assert-True ($new -eq 100) "the scrollback holds $new of the 100 lines from after the reconnect"
+    Assert-True ($closed -eq 1) "'[Connection Closed]' is there $closed times, expected once"
+    "60 old and 100 new lines in the scrollback, '[Connection Closed]' once"
+} -ExtraArgs @("--local")
+
 # ---- local_resize_keeps_history: a drag-shrink and grow keep every line --------
 # conpty-anchor spec 7.2. A local cmd tab (saved profile "cmd", since --local
 # would pick PowerShell) prints 120 numbered lines and KEEP_MARKER; five quick
@@ -316,21 +349,26 @@ Invoke-Case "local_resize_keeps_history" @{ debug_enabled = $true; debug_level_t
     $baseSend = @(Get-NutshellResizeSends -Session $s).Count
 
     # Five quick steps down, back to back (-SettleMs 0: no sleep between them).
+    # One size goes out per 100 ms, the first at once and the last when its turn
+    # comes: how many that makes depends on how long the steps took (55 to 135 ms
+    # on the maintainer's PC). 85 leaves room for the 16 ms tick of the app's clock.
     $prevW = $r0.ClientWidth
+    $burst = [Diagnostics.Stopwatch]::StartNew()
     for ($i = 1; $i -le 5; $i++) {
         $f = 0.9 - 0.08 * $i
         $r = Set-NutshellWindowSize -Session $s -Width ([int]($wa.Width * $f)) -Height ([int]($wa.Height * $f)) -SettleMs 0
         Assert-True ($r.ClientWidth -lt $prevW) "shrink step ${i} did not shrink the window: client $prevW -> $($r.ClientWidth)"
         $prevW = $r.ClientWidth
     }
+    $maxSends = 2 + [int][Math]::Floor($burst.ElapsedMilliseconds / 85)
     Start-Sleep -Milliseconds 1500
     $ev = @(Get-NutshellResizeEvents -Session $s)
     $shrink = @($ev | Select-Object -Skip $base)
     Assert-True (@($shrink | Where-Object { $_.Anchor -ne "top" }).Count -eq 0) "a local shell resize was not anchor=top"
     $sends = @(Get-NutshellResizeSends -Session $s)
     $shrinkSends = @($sends | Select-Object -Skip $baseSend)
-    Assert-True ($shrinkSends.Count -ge 1 -and $shrinkSends.Count -le 2) `
-        "the shrink burst sent $($shrinkSends.Count) sizes to the ConPTY, expected at most 2 (throttle)"
+    Assert-True ($shrinkSends.Count -ge 1 -and $shrinkSends.Count -le $maxSends) `
+        "the shrink burst sent $($shrinkSends.Count) sizes to the ConPTY, expected at most $maxSends (throttle)"
     Assert-True ($shrink.Count -eq $shrinkSends.Count) `
         "the terminal took $($shrink.Count) sizes in the shrink, the ConPTY $($shrinkSends.Count): they must change together"
     $last = $shrink[$shrink.Count - 1]; $lastSend = $shrinkSends[$shrinkSends.Count - 1]
@@ -345,12 +383,14 @@ Invoke-Case "local_resize_keeps_history" @{ debug_enabled = $true; debug_level_t
     # And five quick steps back up.
     $base = $ev.Count
     $baseSend = $sends.Count
+    $burst.Restart()
     for ($i = 4; $i -ge 0; $i--) {
         $f = 0.9 - 0.08 * $i
         $r = Set-NutshellWindowSize -Session $s -Width ([int]($wa.Width * $f)) -Height ([int]($wa.Height * $f)) -SettleMs 0
         Assert-True ($r.ClientWidth -gt $prevW) "grow step did not grow the window: client $prevW -> $($r.ClientWidth)"
         $prevW = $r.ClientWidth
     }
+    $maxSends = 2 + [int][Math]::Floor($burst.ElapsedMilliseconds / 85)
     Start-Sleep -Milliseconds 1500
     $grow = @(@(Get-NutshellResizeEvents -Session $s) | Select-Object -Skip $base)
     Assert-True (@($grow | Where-Object { $_.Anchor -ne "top" }).Count -eq 0) "a local shell grow was not anchor=top"
@@ -358,8 +398,8 @@ Invoke-Case "local_resize_keeps_history" @{ debug_enabled = $true; debug_level_t
         Assert-True ($e.Scroll -ge $e.ScrollBefore) "a grow lowered the scrollback depth: $($e.ScrollBefore) -> $($e.Scroll)"
     }
     $growSends = @(@(Get-NutshellResizeSends -Session $s) | Select-Object -Skip $baseSend)
-    Assert-True ($growSends.Count -ge 1 -and $growSends.Count -le 2) `
-        "the grow burst sent $($growSends.Count) sizes to the ConPTY, expected at most 2 (throttle)"
+    Assert-True ($growSends.Count -ge 1 -and $growSends.Count -le $maxSends) `
+        "the grow burst sent $($growSends.Count) sizes to the ConPTY, expected at most $maxSends (throttle)"
     Assert-True ($grow.Count -eq $growSends.Count) `
         "the terminal took $($grow.Count) sizes in the grow, the ConPTY $($growSends.Count): they must change together"
     $lastGrow = $grow[$grow.Count - 1]; $lastGrowSend = $growSends[$growSends.Count - 1]
@@ -384,3 +424,50 @@ Invoke-Case "local_resize_keeps_history" @{ debug_enabled = $true; debug_level_t
     Save-NutshellScreenshot -Session $s -Path (Join-Path $Artifacts "local_resize_keeps_history.png") | Out-Null
     "5 shrinks and 5 grows: anchor=top why=size, at most 2 ConPTY sizes per burst, last = final grid, scrollback never shrank, all 120 lines once then KEEP_MARKER and the prompt"
 } -ExtraArgs @("-sn", "cmd") -ExtraProfiles @(@{ name = "cmd"; kind = "local"; shell = "cmd.exe" })
+
+# ---- A session log that cannot be written ---------------------------------------
+# Another handle locks every byte of the log, so the app's next write fails on
+# the real file system, with no disk filled. The notice comes once for that
+# log, and again for a newly started one.
+Invoke-Case "log_write_failure_notice" @{} {
+    param($s)
+
+    function Lock-LogAndWrite {
+        param([string] $Path, [string] $Marker)
+        $fs = [IO.File]::Open($Path, 'Open', 'ReadWrite', 'ReadWrite')
+        $fs.Lock(0, [long]::MaxValue)
+        Send-NutshellLine -Session $s -Line "echo ${Marker}_1"
+        Start-Sleep -Milliseconds 500
+        Send-NutshellLine -Session $s -Line "echo ${Marker}_2"
+        return $fs
+    }
+
+    Start-Sleep -Seconds 2
+    $log1 = Start-NutshellLogging -Session $s
+    Send-NutshellLine -Session $s -Line "echo BEFORE_LOCK"
+    Assert-True (Wait-NutshellLog -Session $s -Pattern "BEFORE_LOCK" -TimeoutSec 15) "the log never received output"
+
+    $fs = Lock-LogAndWrite -Path $log1 -Marker "LOST"
+    try {
+        # Longer than the notice's wait for a pause in typing.
+        $dlg = Wait-NutshellDialog -Session $s -Title "^Session Log$" -TimeoutSec 30
+        Assert-True ($dlg -ne [IntPtr]::Zero) "no Session Log notice although the log cannot be written"
+        Save-NutshellScreenshot -Session $s -Hwnd ([long]$dlg) -Path (Join-Path $Artifacts "log-write-failure-notice.png") | Out-Null
+        [NutshellNative]::PostMessage($dlg, $WM_CLOSE, [IntPtr]::Zero, [IntPtr]::Zero) | Out-Null
+        Start-Sleep -Milliseconds 700
+        Send-NutshellLine -Session $s -Line "echo LOST_AGAIN"
+        $again = Wait-NutshellDialog -Session $s -Title "^Session Log$" -TimeoutSec 5
+        Assert-True ($again -eq [IntPtr]::Zero) "the notice came a second time for the same log"
+    } finally { $fs.Dispose() }
+
+    Send-NutshellCommand -Session $s -Id 2005 -SettleMs 1500   # IDM_FILE_LOG_STOP
+    $log2 = Start-NutshellLogging -Session $s
+    $fs = Lock-LogAndWrite -Path $log2 -Marker "NEWLOG"
+    try {
+        $dlg = Wait-NutshellDialog -Session $s -Title "^Session Log$" -TimeoutSec 30
+        Assert-True ($dlg -ne [IntPtr]::Zero) "no notice for a newly started log"
+        [NutshellNative]::PostMessage($dlg, $WM_CLOSE, [IntPtr]::Zero, [IntPtr]::Zero) | Out-Null
+    } finally { $fs.Dispose() }
+    "one notice per log, again for the next one"
+} -ExtraArgs @("-sn", "lc") -ExtraProfiles @(@{ name = "lc"; kind = "local"; shell = "cmd.exe" })
+

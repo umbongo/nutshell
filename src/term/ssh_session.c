@@ -115,12 +115,30 @@ SshSession *ssh_session_new(void) {
     return s;
 }
 
+/* Ends the connection in both directions, so that whatever waits on it stops.
+ * The socket itself stays open. */
+static void end_connection(SOCKET sock)
+{
+    if (sock == INVALID_SOCKET) return;
+#ifdef _WIN32
+    shutdown(sock, SD_BOTH);
+#else
+    shutdown(sock, SHUT_RDWR);
+#endif
+}
+
 void ssh_session_free(SshSession *s) {
     if (!s) return;
     /* L-1: use secure_zero so the compiler cannot elide the wipe */
     secure_zero(s->cached_passphrase, sizeof(s->cached_passphrase));
     if (s->session) {
         libssh2_session_disconnect(s->session, "Bye");
+        /* On a non-blocking session libssh2 frees nothing and returns EAGAIN
+         * while an open channel waits for the server's close, which cannot have
+         * come yet when the user closes a live tab. With the connection ended
+         * it stops waiting. The socket is closed only afterwards: libssh2 still
+         * reads it here, and its number must not be another one's by then. */
+        end_connection(s->socket);
         libssh2_session_free(s->session);
     }
     if (s->socket != INVALID_SOCKET) {
@@ -382,6 +400,16 @@ void ssh_session_set_keepalive(SshSession *s, int interval_s) {
                              interval_s > 0 ? (unsigned int)interval_s : 0u);
 }
 
+void ssh_session_keepalive(void *ssh, int *next_s) {
+    SshSession *s = (SshSession *)ssh;
+    *next_s = 0;
+    /* Called even while a packet is half sent: libssh2 then returns EAGAIN for a
+     * different packet and leaves the pending one alone, and a pending keepalive
+     * can only be finished by this call, so skipping it could wedge the outbound
+     * side (libssh2 1.11 transport.c send_existing). */
+    if (s && s->session) (void)libssh2_keepalive_send(s->session, next_s);
+}
+
 /* ---- keyboard-interactive adapter ----------------------------------------
  * Nothing here decides anything: the hooks below wrap one libssh2 or socket
  * call each, and kbd_cb passes every argument to ssh_kbd_round() (src/core). */
@@ -405,12 +433,7 @@ static void kbd_set_timeout(void *io_user, long ms)
 static void kbd_abort_io(void *io_user)
 {
     SshSession *ss = (SshSession *)io_user;
-    if (!ss || ss->socket == INVALID_SOCKET) return;
-#ifdef _WIN32
-    shutdown(ss->socket, SD_BOTH);
-#else
-    shutdown(ss->socket, SHUT_RDWR);
-#endif
+    if (ss) end_connection(ss->socket);
 }
 
 static long long kbd_now(void *io_user)

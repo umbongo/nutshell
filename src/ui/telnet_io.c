@@ -189,6 +189,12 @@ static size_t telnet_io_queued(void *ctx, unsigned long now_tick,
     return n;
 }
 
+static int telnet_io_dead(void *ctx)
+{
+    const TelnetIo *t = (const TelnetIo *)ctx;
+    return !t || t->closed;
+}
+
 static int telnet_io_resize(void *ctx, int cols, int rows)
 {
     TelnetIo *t = (TelnetIo *)ctx;
@@ -244,8 +250,10 @@ SessionIo session_io_telnet(SOCKET sock, const TnSessionOpts *opts)
     io.write_reply = telnet_io_write_reply;
     io.resize = telnet_io_resize;
     io.queued = telnet_io_queued;
+    io.dead   = telnet_io_dead;
     io.close  = telnet_io_close;
     io.ctx    = t;
+    io.conn   = session_io_next_conn();
     return io;
 }
 
