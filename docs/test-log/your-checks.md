@@ -1,12 +1,10 @@
 # Your checks
 
-**Two checks are waiting for you.** A new line starts at number 25; the README
+**One check is waiting for you.** A new line starts at number 25; the README
 says how to add one.
 
 23. **The assistant and the internet** (1 minute, an AI key):
     `v1.3.56-web-tools-removed.md` 2.
-24. **Putting the PC to sleep** (5 minutes, an SSH tab):
-    `v1.3.58-wake-from-sleep.md` 1 and 2.
 
 ## Closed on 2026-12-28
 
@@ -47,3 +45,4 @@ one went:
 | 20 | Administrator shell | `done/v1.3.52-admin-local-shell.md` 1 to 5 |
 | 21 | The simpler Voice page | `done/v1.3.54-simpler-voice.md` 5 to 7 |
 | 22 | How fast replies are read | `done/v1.3.55-voice-speed.md` 5, 6 |
+| 24 | Putting the PC to sleep | `done/v1.3.58-wake-from-sleep.md` 1, 2 |

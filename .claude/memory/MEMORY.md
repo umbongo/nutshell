@@ -354,7 +354,7 @@ baselines, how to rehearse an upgrade, the Open summary). Before that 2026-12-26
   `nutshell.exe.sha256` beside it since PR #87. v1.3.14 (tag at `ce84b54`,
   2026-12-05) was the first release since v1.1.21 and the first run of the
   `.sha256` step; both assets published, workflow green. v1.3.46 and v1.3.50
-  followed on 2026-12-24, and v1.3.54 and v1.3.55 on 2026-12-28, and v1.3.56 on 2026-12-29, the latest. A release tag needs the maintainer's word.
+  followed on 2026-12-24, and v1.3.54 and v1.3.55 on 2026-12-28, v1.3.56 on 2026-12-29, and v1.3.58 on 2026-12-30, the latest (v1.3.57 was merged and never tagged). A release tag needs the maintainer's word.
 - CodeQL (`codeql.yml`) runs on pull requests and on pushes to `main`,
   builds `make test` on ubuntu; since 2026-09-24 it installs `libssh2-1-dev`
   too, so the SSH files are scanned for real. `src/ui` is still never
@@ -421,9 +421,11 @@ baselines, how to rehearse an upgrade, the Open summary). Before that 2026-12-26
 ## Open items worth knowing before starting work
 
 See the "Open" list in the notes document for the authoritative version.
-As of 2026-12-29 (`main` at v1.3.56 since PR #195; last release v1.3.56; no other open
+As of 2026-12-30 (`main` at v1.3.58 since PR #199; last release v1.3.58; no other open
 pull request and no open CodeQL alert):
 
+- **No reconnect by itself after a sleep** (maintainer, 2026-12-30): `[Connection lost]` is what they
+  expect then, and they start the reconnect themselves.
 - **OpenAI's speech voices stay** (maintainer, 2026-12-28), although OpenAI shuts
   down `gpt-4o-mini-tts` on 2027-01-06: they expect a new model to pick from the
   list. Do not remove the row or offer to. The code lists a new model by itself only if its id
