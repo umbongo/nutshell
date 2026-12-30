@@ -142,11 +142,11 @@ int chat_approval_deny_unsent(ApprovalQueue *q, int index);
 
 /* A card waits as a whole. Call once, when every entry of a reply's queue has
  * been added and before the card is shown or started: with any entry PENDING,
- * each command the policy approved by itself goes back to PENDING and forgets
- * its connection, so the user decides all of them together. Entries that are
- * BLOCKED (quoted ones too), EXECUTING, COMPLETED or DENIED, and tool entries,
- * stay as they are. With nothing PENDING nothing changes: approved commands
- * beside held ones run without a question. Returns how many went back. */
+ * or held above the ceiling (BLOCKED and not quoted), each command the policy
+ * approved by itself goes back to PENDING and forgets its connection, so the
+ * user decides all of them together. Every other entry stays as it is: a held
+ * one runs only once the ceiling is raised. A quoted entry makes nothing wait
+ * (no ceiling lets it run). Returns how many went back. */
 int chat_approval_mixed_waits(ApprovalQueue *q);
 
 /* Approve all pending commands. Returns number approved. */
@@ -161,7 +161,7 @@ int chat_approval_all_decided(const ApprovalQueue *q);
  * -- the card must stay up so the user can raise the policy ceiling
  * and run, or Deny all). Returns 0 for an empty queue, or once every entry
  * is settled into APPROVED/DENIED (with at least one APPROVED alongside
- * any BLOCKED entries -- the auto-approve case, where something runs). */
+ * any BLOCKED entries: the user ran the rest of the card). */
 int chat_approval_needs_user(const ApprovalQueue *q);
 
 /* Get next approved command that hasn't started executing. A tool entry

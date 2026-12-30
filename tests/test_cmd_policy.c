@@ -670,7 +670,7 @@ int test_policy_auto_tip_off_and_on(void) {
     cmd_policy_auto_tip(0, CMD_WRITE, buf, sizeof(buf));
     ASSERT_STR_EQ(buf, "Auto-approve: off. Click to run commands up to the Write level, including ones that show secrets, without asking. Anything above Write stays blocked.");
     cmd_policy_auto_tip(1, CMD_WRITE, buf, sizeof(buf));
-    ASSERT_STR_EQ(buf, "Auto-approve: on. Commands up to Write, including ones that show secrets, run without asking; anything above is blocked. Keep this tab shown: commands proposed while it is hidden wait for your approval. Click to turn off.");
+    ASSERT_STR_EQ(buf, "Auto-approve: on. Commands up to Write, including ones that show secrets, run without asking; anything above is blocked, and commands proposed with it wait for your approval. Keep this tab shown: commands proposed while it is hidden wait for your approval. Click to turn off.");
     cmd_policy_auto_tip(0, CMD_READ, buf, sizeof(buf));
     ASSERT_STR_EQ(buf, "Auto-approve: off. Click to run commands up to the Read level without asking. Anything above Read stays blocked.");
     TEST_END();

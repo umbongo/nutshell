@@ -6,7 +6,7 @@ says how to add one.
 23. **The assistant and the internet** (1 minute, an AI key):
     `v1.3.56-web-tools-removed.md` 2.
 24. **Putting the PC to sleep** (5 minutes, an SSH tab):
-    `vNEXT-wake-from-sleep.md` 1 and 2.
+    `v1.3.58-wake-from-sleep.md` 1 and 2.
 
 ## Closed on 2026-12-28
 

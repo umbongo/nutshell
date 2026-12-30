@@ -4417,6 +4417,7 @@ int test_chat_approval_add_tool_refuses(void);
 int test_chat_approval_add_tool_detail_ellipsis(void);
 int test_chat_approval_policy_walks_skip_tool(void);
 int test_approval_mixed_card_waits_as_a_whole(void);
+int test_approval_held_command_makes_the_card_wait(void);
 int test_approval_decided_card_does_not_wait(void);
 int test_approval_mixed_card_leaves_the_other_states(void);
 int test_approval_deny_unsent(void);
@@ -10644,6 +10645,7 @@ int main(int argc, char **argv) {
     failed += test_chat_approval_add_tool_detail_ellipsis();
     failed += test_chat_approval_policy_walks_skip_tool();
     failed += test_approval_mixed_card_waits_as_a_whole();
+    failed += test_approval_held_command_makes_the_card_wait();
     failed += test_approval_decided_card_does_not_wait();
     failed += test_approval_mixed_card_leaves_the_other_states();
     failed += test_approval_deny_unsent();

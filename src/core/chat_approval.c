@@ -177,8 +177,13 @@ int chat_approval_deny_unsent(ApprovalQueue *q, int index)
 
 int chat_approval_mixed_waits(ApprovalQueue *q)
 {
-    if (chat_approval_all_decided(q)) return 0;
-    int n = 0;
+    int waits = 0, n = 0;
+    for (int i = 0; i < q->count; i++) {
+        const ApprovalEntry *e = &q->entries[i];
+        if (e->status == APPROVE_PENDING || (e->status == APPROVE_BLOCKED && !e->quoted))
+            waits = 1;
+    }
+    if (!waits) return 0;
     for (int i = 0; i < q->count; i++) {
         ApprovalEntry *e = &q->entries[i];
         if (e->status != APPROVE_APPROVED || e->tool) continue;

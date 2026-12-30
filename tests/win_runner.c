@@ -166,6 +166,7 @@ int test_ai_panel_mixed_card_waits_then_runs_in_order(void);
 int test_ai_panel_unticked_row_of_a_mixed_card_does_not_run(void);
 int test_ai_panel_deny_all_of_a_mixed_card_runs_nothing(void);
 int test_ai_panel_auto_approved_card_runs_at_once(void);
+int test_ai_panel_held_row_makes_the_card_wait(void);
 int test_ai_panel_approved_row_waits_for_the_last_decision(void);
 int test_ai_panel_lowered_level_leaves_an_undecided_card(void);
 int test_ai_panel_mixed_card_outlives_its_connection(void);
@@ -1252,6 +1253,7 @@ int main(int argc, char **argv)
     failed += test_ai_panel_unticked_row_of_a_mixed_card_does_not_run();
     failed += test_ai_panel_deny_all_of_a_mixed_card_runs_nothing();
     failed += test_ai_panel_auto_approved_card_runs_at_once();
+    failed += test_ai_panel_held_row_makes_the_card_wait();
     failed += test_ai_panel_approved_row_waits_for_the_last_decision();
     failed += test_ai_panel_lowered_level_leaves_an_undecided_card();
     failed += test_ai_panel_mixed_card_outlives_its_connection();

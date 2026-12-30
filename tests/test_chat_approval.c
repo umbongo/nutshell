@@ -1317,8 +1317,38 @@ int test_approval_mixed_card_waits_as_a_whole(void) {
     TEST_END();
 }
 
-/* Nothing waits: approved commands, alone or beside held and quoted ones, run
- * as they did. */
+/* A command held above the level makes the card wait too: the held one stays
+ * held, and a yes to the others leaves it so. */
+int test_approval_held_command_makes_the_card_wait(void) {
+    TEST_BEGIN();
+    for (int at = 0; at < 3; at++) {
+        ApprovalQueue q;
+        auto_all(&q);
+        q.policy.allowed = CMD_READ;
+        q.policy.unattended = CMD_READ;
+        for (int i = 0; i < 3; i++)
+            ASSERT_EQ(chat_approval_add(&q, i == at ? "rm -rf /srv" : "uptime",
+                                        CMD_PLATFORM_LINUX), i);
+        ASSERT_EQ(chat_approval_mixed_waits(&q), 2);
+        for (int i = 0; i < 3; i++) {
+            ASSERT_EQ((int)q.entries[i].status,
+                      (int)(i == at ? APPROVE_BLOCKED : APPROVE_PENDING));
+            ASSERT_EQ(q.entries[i].conn, 0u);
+        }
+        ASSERT_EQ(chat_approval_next_approved(&q), -1);
+        ASSERT_TRUE(chat_approval_needs_user(&q));
+        ASSERT_EQ(chat_approval_mixed_waits(&q), 0);
+
+        ASSERT_EQ(chat_approval_approve_all(&q), 2);
+        ASSERT_EQ((int)q.entries[at].status, (int)APPROVE_BLOCKED);
+        ASSERT_TRUE(chat_approval_all_decided(&q));
+        ASSERT_FALSE(chat_approval_needs_user(&q));
+    }
+    TEST_END();
+}
+
+/* Nothing waits: approved commands, alone or beside a quoted one (code the
+ * reply only shows, which no level lets run), run as they did. */
 int test_approval_decided_card_does_not_wait(void) {
     TEST_BEGIN();
     ApprovalQueue q;
@@ -1327,13 +1357,11 @@ int test_approval_decided_card_does_not_wait(void) {
     q.policy.allowed = CMD_READ;
     q.policy.unattended = CMD_READ;
     ASSERT_EQ(chat_approval_add(&q, "uptime", CMD_PLATFORM_LINUX), 0);
-    ASSERT_EQ(chat_approval_add(&q, "rm -rf /srv", CMD_PLATFORM_LINUX), 1);
-    ASSERT_EQ(chat_approval_add_quoted(&q, "uptime", CMD_PLATFORM_LINUX, 0), 2);
+    ASSERT_EQ(chat_approval_add_quoted(&q, "rm -rf /srv", CMD_PLATFORM_LINUX, 0), 1);
     ASSERT_EQ(chat_approval_mixed_waits(&q), 0);
     ASSERT_EQ((int)q.entries[0].status, (int)APPROVE_APPROVED);
     ASSERT_EQ(q.entries[0].conn, 7u);
     ASSERT_EQ((int)q.entries[1].status, (int)APPROVE_BLOCKED);
-    ASSERT_EQ((int)q.entries[2].status, (int)APPROVE_BLOCKED);
     ASSERT_EQ(chat_approval_next_approved(&q), 0);
     TEST_END();
 }

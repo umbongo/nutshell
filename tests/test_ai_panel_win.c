@@ -1410,22 +1410,70 @@ int test_ai_panel_deny_all_of_a_mixed_card_runs_nothing(void)
     TEST_END();
 }
 
-/* No row waits: Auto-approve runs the card at once, a held row beside it or not. */
+/* No row waits and none is held: Auto-approve runs the card at once. */
 int test_ai_panel_auto_approved_card_runs_at_once(void)
 {
     TEST_BEGIN();
     static const char *const both[2] = { "uptime", "date" };
-    static const char *const held[2] = { "uptime", "rm -rf /srv" };
-    for (int c = 0; c < 4; c++) {
-        const int runcmd = c & 1, with_held = c >> 1;
+    for (int runcmd = 0; runcmd <= 1; runcmd++) {
         Rig r;
-        ASSERT_TRUE(rig_reply(&r, runcmd, CMD_READ, with_held ? held : both, 2));
+        ASSERT_TRUE(rig_reply(&r, runcmd, CMD_READ, both, 2));
         ASSERT_EQ(data(&r)->dispatch.active, 1);
         run_out(&r);
-        ASSERT_STR_EQ(r.a.typed, with_held ? CLR "uptime\r" : CLR "uptime\r" CLR "date\r");
+        ASSERT_STR_EQ(r.a.typed, CLR "uptime\r" CLR "date\r");
         ASSERT_STR_EQ(chip(&r, 0), "ran");
-        ASSERT_STR_EQ(chip(&r, 1), with_held ? "held" : "ran");
+        ASSERT_STR_EQ(chip(&r, 1), "ran");
         ASSERT_EQ(r.a.st->batches.count, 0);
+        ASSERT_EQ(rig_close(&r), 0);
+    }
+    TEST_END();
+}
+
+/* One command above the level: Auto-approve types nothing of the card. Then the
+ * user runs the rest, denies all, or allows the level and runs all of it. */
+int test_ai_panel_held_row_makes_the_card_wait(void)
+{
+    TEST_BEGIN();
+    enum { RUN_THE_REST, DENY_ALL, RAISE_THEN_RUN, WAYS };
+    static const char *const held[3] = { "uptime", "mv a b", "date" };
+    for (int c = 0; c < 2 * WAYS; c++) {
+        const int runcmd = c & 1, way = c >> 1;
+        Rig r;
+        ASSERT_TRUE(rig_reply(&r, runcmd, CMD_READ, held, 3));
+        ticks(&r);
+        ai_chat_maybe_start_next_batch(data(&r));
+        ticks(&r);
+        ASSERT_EQ(r.a.len, 0u);
+        ASSERT_EQ(data(&r)->dispatch.active, 0);
+        ASSERT_EQ(r.a.st->batches.count, 1);
+        ASSERT_STR_EQ(chip(&r, 1), "held");
+        ASSERT_NOT_NULL(card_row(&r, 0));
+        ASSERT_NOT_NULL(card_row(&r, 2));
+        if (card_row(&r, 0)) ASSERT_EQ(card_row(&r, 0)->u.cmd.approved, -1);
+        if (card_row(&r, 2)) ASSERT_EQ(card_row(&r, 2)->u.cmd.approved, -1);
+
+        if (way == RAISE_THEN_RUN) {
+            press(&r, IDC_CHAT_POLICY_ALLOW_BASE + CMD_WRITE, 0);
+            ticks(&r);
+            ASSERT_EQ(r.a.len, 0u);                  /* the level alone runs nothing */
+            ASSERT_TRUE(all_wait(&r, 3));
+        }
+        press(&r, way == DENY_ALL ? IDC_CMD_CANCEL_ALL : IDC_CMD_APPROVE_SEL, 0);
+        run_out(&r);
+        ASSERT_STR_EQ(r.a.typed,
+                      way == DENY_ALL ? "" :
+                      way == RUN_THE_REST ? CLR "uptime\r" CLR "date\r"
+                                          : CLR "uptime\r" CLR "mv a b\r" CLR "date\r");
+        ASSERT_STR_EQ(chip(&r, 0), way == DENY_ALL ? "denied" : "ran");
+        ASSERT_STR_EQ(chip(&r, 2), way == DENY_ALL ? "denied" : "ran");
+        if (way == RUN_THE_REST) {
+            ASSERT_STR_EQ(chip(&r, 1), "held");
+            ASSERT_TRUE(told(&r, runcmd,
+                             runcmd ? "not run (blocked by policy: above the command policy ceiling)"
+                                    : "not run (above the command policy ceiling)", "mv a b"));
+        }
+        ASSERT_EQ(r.a.st->batches.count, 0);
+        ASSERT_EQ(data(&r)->dispatch.active, 0);
         ASSERT_EQ(rig_close(&r), 0);
     }
     TEST_END();
